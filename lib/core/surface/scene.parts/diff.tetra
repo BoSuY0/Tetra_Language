@@ -96,7 +96,11 @@ func diff_entry_count(entries: borrow []i32) -> Int:
     return entries[0]
 
 func diff_entry_field_at(entries: borrow []i32, index: Int, field: Int) -> Int:
-    if entries.len < 1 || index < 0 || index >= entries[0] || field < 0 || field >= diff_entry_stride():
+    if entries.len < 1 ||
+       index < 0 ||
+       index >= entries[0] ||
+       field < 0 ||
+       field >= diff_entry_stride():
         return -1
     let offset: Int = 1 + index * diff_entry_stride() + field
     if offset < 1 || offset >= entries.len:
@@ -118,7 +122,13 @@ func diff_entry_new_index_at(entries: borrow []i32, index: Int) -> Int:
 func diff_entry_mask_at(entries: borrow []i32, index: Int) -> Int:
     return diff_entry_field_at(entries, index, 4)
 
-func diff_append_entry(entries: inout []i32, node_key: Key, old_index: Int, new_index: Int, mask: Int) -> Int:
+func diff_append_entry(
+    entries: inout []i32,
+    node_key: Key,
+    old_index: Int,
+    new_index: Int,
+    mask: Int
+) -> Int:
     if entries.len < 1:
         return error_capacity()
     let count: Int = entries[0]
@@ -229,7 +239,10 @@ func resolved_node_at(arena: borrow SceneArena, scene: ResolvedScene, wanted_ind
 func resolved_node_key(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef) -> Key:
     if !resolved_ref_valid(arena, scene, node):
         return key_none()
-    return Key(hi: resolved_get(arena, scene, node.slot + 1), lo: resolved_get(arena, scene, node.slot + 2))
+    return Key(
+        hi: resolved_get(arena, scene, node.slot + 1),
+        lo: resolved_get(arena, scene, node.slot + 2),
+    )
 
 func resolved_find_key(arena: borrow SceneArena, scene: ResolvedScene, wanted: Key) -> NodeRef:
     var index: Int = 0
@@ -260,16 +273,25 @@ func resolved_parent_key(arena: borrow SceneArena, scene: ResolvedScene, node: N
         return key_none()
     return resolved_node_key(arena, scene, NodeRef(slot: parent_slot, epoch: scene.epoch))
 
-func resolved_text_slots_equal(arena: borrow SceneArena, left_scene: ResolvedScene, left_slot: Int, right_scene: ResolvedScene, right_slot: Int) -> Bool:
+func resolved_text_slots_equal(
+    arena: borrow SceneArena,
+    left_scene: ResolvedScene,
+    left_slot: Int,
+    right_scene: ResolvedScene,
+    right_slot: Int
+) -> Bool:
     if left_slot == -1 || right_slot == -1:
         return left_slot == right_slot
-    if resolved_record_tag_at(arena, left_scene, left_slot) != tag_text() || resolved_record_tag_at(arena, right_scene, right_slot) != tag_text():
+    if resolved_record_tag_at(arena, left_scene, left_slot) != tag_text() ||
+       resolved_record_tag_at(arena, right_scene, right_slot) != tag_text():
         return false
     let left_start: Int = resolved_get(arena, left_scene, left_slot + 1)
     let left_len: Int = resolved_get(arena, left_scene, left_slot + 2)
     let right_start: Int = resolved_get(arena, right_scene, right_slot + 1)
     let right_len: Int = resolved_get(arena, right_scene, right_slot + 2)
-    if left_len != right_len || !range_fits(left_start, left_len, arena.text.len / 2) || !range_fits(right_start, right_len, arena.text.len / 2):
+    if left_len != right_len ||
+       !range_fits(left_start, left_len, arena.text.len / 2) ||
+       !range_fits(right_start, right_len, arena.text.len / 2):
         return false
     let text_capacity: Int = arena.text.len / 2
     let left_base: Int = bank_base(left_scene.bank, text_capacity) + left_start
@@ -281,7 +303,13 @@ func resolved_text_slots_equal(arena: borrow SceneArena, left_scene: ResolvedSce
         index = index + 1
     return true
 
-func resolved_record_slots_equal(arena: borrow SceneArena, left_scene: ResolvedScene, left_slot: Int, right_scene: ResolvedScene, right_slot: Int) -> Bool:
+func resolved_record_slots_equal(
+    arena: borrow SceneArena,
+    left_scene: ResolvedScene,
+    left_slot: Int,
+    right_scene: ResolvedScene,
+    right_slot: Int
+) -> Bool:
     if left_slot == -1 || right_slot == -1:
         return left_slot == right_slot
     let left_tag: Int = resolved_record_tag_at(arena, left_scene, left_slot)
@@ -291,41 +319,88 @@ func resolved_record_slots_equal(arena: borrow SceneArena, left_scene: ResolvedS
     let stride: Int = record_stride(left_tag)
     var index: Int = 1
     while index < stride:
-        if resolved_get(arena, left_scene, left_slot + index) != resolved_get(arena, right_scene, right_slot + index):
+        if resolved_get(arena, left_scene, left_slot + index) !=
+           resolved_get(arena, right_scene, right_slot + index):
             return false
         index = index + 1
     return true
 
-func resolved_a11y_slots_equal(arena: borrow SceneArena, left_scene: ResolvedScene, left_slot: Int, right_scene: ResolvedScene, right_slot: Int) -> Bool:
+func resolved_a11y_slots_equal(
+    arena: borrow SceneArena,
+    left_scene: ResolvedScene,
+    left_slot: Int,
+    right_scene: ResolvedScene,
+    right_slot: Int
+) -> Bool:
     if left_slot == -1 || right_slot == -1:
         return left_slot == right_slot
-    if resolved_record_tag_at(arena, left_scene, left_slot) != tag_accessibility() || resolved_record_tag_at(arena, right_scene, right_slot) != tag_accessibility():
+    if resolved_record_tag_at(arena, left_scene, left_slot) != tag_accessibility() ||
+       resolved_record_tag_at(arena, right_scene, right_slot) != tag_accessibility():
         return false
     var field: Int = 1
     while field < 13:
         if field != 2 && field != 3 && field != 4:
-            if resolved_get(arena, left_scene, left_slot + field) != resolved_get(arena, right_scene, right_slot + field):
+            if resolved_get(arena, left_scene, left_slot + field) !=
+               resolved_get(arena, right_scene, right_slot + field):
                 return false
         field = field + 1
-    if !resolved_text_slots_equal(arena, left_scene, resolved_get(arena, left_scene, left_slot + 2), right_scene, resolved_get(arena, right_scene, right_slot + 2)):
+    if !resolved_text_slots_equal(
+       arena,
+       left_scene,
+       resolved_get(arena, left_scene, left_slot + 2),
+       right_scene,
+       resolved_get(arena, right_scene, right_slot + 2)
+       ):
         return false
-    if !resolved_text_slots_equal(arena, left_scene, resolved_get(arena, left_scene, left_slot + 3), right_scene, resolved_get(arena, right_scene, right_slot + 3)):
+    if !resolved_text_slots_equal(
+       arena,
+       left_scene,
+       resolved_get(arena, left_scene, left_slot + 3),
+       right_scene,
+       resolved_get(arena, right_scene, right_slot + 3)
+       ):
         return false
-    return resolved_text_slots_equal(arena, left_scene, resolved_get(arena, left_scene, left_slot + 4), right_scene, resolved_get(arena, right_scene, right_slot + 4))
+    return resolved_text_slots_equal(
+        arena,
+        left_scene,
+        resolved_get(arena, left_scene, left_slot + 4),
+        right_scene,
+        resolved_get(arena, right_scene, right_slot + 4)
+    )
 
-func resolved_text_style_slots_equal(arena: borrow SceneArena, left_scene: ResolvedScene, left_slot: Int, right_scene: ResolvedScene, right_slot: Int) -> Bool:
+func resolved_text_style_slots_equal(
+    arena: borrow SceneArena,
+    left_scene: ResolvedScene,
+    left_slot: Int,
+    right_scene: ResolvedScene,
+    right_slot: Int
+) -> Bool:
     if left_slot == -1 || right_slot == -1:
         return left_slot == right_slot
-    if resolved_record_tag_at(arena, left_scene, left_slot) != tag_text_style() || resolved_record_tag_at(arena, right_scene, right_slot) != tag_text_style():
+    if resolved_record_tag_at(arena, left_scene, left_slot) != tag_text_style() ||
+       resolved_record_tag_at(arena, right_scene, right_slot) != tag_text_style():
         return false
     var field: Int = 1
     while field < text_style_stride():
-        if field != 10 && resolved_get(arena, left_scene, left_slot + field) != resolved_get(arena, right_scene, right_slot + field):
+        if field != 10 &&
+           resolved_get(arena, left_scene, left_slot + field) !=
+           resolved_get(arena, right_scene, right_slot + field):
             return false
         field = field + 1
-    return resolved_text_slots_equal(arena, left_scene, resolved_get(arena, left_scene, left_slot + 10), right_scene, resolved_get(arena, right_scene, right_slot + 10))
+    return resolved_text_slots_equal(
+        arena,
+        left_scene,
+        resolved_get(arena, left_scene, left_slot + 10),
+        right_scene,
+        resolved_get(arena, right_scene, right_slot + 10)
+    )
 
-func diff_scenes(arena: borrow SceneArena, old_scene: ResolvedScene, new_scene: ResolvedScene, counts: inout []i32) -> Int:
+func diff_scenes(
+    arena: borrow SceneArena,
+    old_scene: ResolvedScene,
+    new_scene: ResolvedScene,
+    counts: inout []i32
+) -> Int:
     if !resolved_scene_valid(arena, old_scene) || !resolved_scene_valid(arena, new_scene):
         return error_invalid()
     if counts.len < diff_count_len():
@@ -334,7 +409,6 @@ func diff_scenes(arena: borrow SceneArena, old_scene: ResolvedScene, new_scene: 
     while clear_index < diff_count_len():
         counts[clear_index] = 0
         clear_index = clear_index + 1
-
     var old_index: Int = 0
     let old_count: Int = resolved_node_count(arena, old_scene)
     while old_index < old_count:
@@ -346,27 +420,82 @@ func diff_scenes(arena: borrow SceneArena, old_scene: ResolvedScene, new_scene: 
         else:
             let new_node: NodeRef = resolved_node_at(arena, new_scene, new_index)
             var changed: Bool = false
-            if !resolved_text_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 5), new_scene, resolved_get(arena, new_scene, new_node.slot + 5)) || !resolved_text_style_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 13), new_scene, resolved_get(arena, new_scene, new_node.slot + 13)):
+            if !resolved_text_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 5),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 5)
+               ) ||
+               !resolved_text_style_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 13),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 13)
+               ):
                 counts[diff_text()] = counts[diff_text()] + 1
                 changed = true
-            let paint_equal: Bool = resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 6), new_scene, resolved_get(arena, new_scene, new_node.slot + 6))
-            let asset_equal: Bool = resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 11), new_scene, resolved_get(arena, new_scene, new_node.slot + 11))
+            let paint_equal: Bool = resolved_record_slots_equal(
+                arena,
+                old_scene,
+                resolved_get(arena, old_scene, old_node.slot + 6),
+                new_scene,
+                resolved_get(arena, new_scene, new_node.slot + 6)
+            )
+            let asset_equal: Bool = resolved_record_slots_equal(
+                arena,
+                old_scene,
+                resolved_get(arena, old_scene, old_node.slot + 11),
+                new_scene,
+                resolved_get(arena, new_scene, new_node.slot + 11)
+            )
             if !paint_equal || !asset_equal:
                 counts[diff_paint()] = counts[diff_paint()] + 1
                 changed = true
-            if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 7), new_scene, resolved_get(arena, new_scene, new_node.slot + 7)):
+            if !resolved_record_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 7),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 7)
+               ):
                 counts[diff_layout()] = counts[diff_layout()] + 1
                 changed = true
-            if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 8), new_scene, resolved_get(arena, new_scene, new_node.slot + 8)):
+            if !resolved_record_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 8),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 8)
+               ):
                 counts[diff_event()] = counts[diff_event()] + 1
                 changed = true
-            if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 9), new_scene, resolved_get(arena, new_scene, new_node.slot + 9)):
+            if !resolved_record_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 9),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 9)
+               ):
                 counts[diff_state()] = counts[diff_state()] + 1
                 changed = true
-            if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 10), new_scene, resolved_get(arena, new_scene, new_node.slot + 10)):
+            if !resolved_record_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 10),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 10)
+               ):
                 counts[diff_motion()] = counts[diff_motion()] + 1
                 changed = true
-            if !resolved_a11y_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 12), new_scene, resolved_get(arena, new_scene, new_node.slot + 12)):
+            if !resolved_a11y_slots_equal(
+               arena,
+               old_scene,
+               resolved_get(arena, old_scene, old_node.slot + 12),
+               new_scene,
+               resolved_get(arena, new_scene, new_node.slot + 12)
+               ):
                 counts[diff_accessibility()] = counts[diff_accessibility()] + 1
                 changed = true
             if old_index != new_index:
@@ -380,7 +509,6 @@ func diff_scenes(arena: borrow SceneArena, old_scene: ResolvedScene, new_scene: 
             if !changed:
                 counts[diff_unchanged()] = counts[diff_unchanged()] + 1
         old_index = old_index + 1
-
     var scan_new_index: Int = 0
     let new_count: Int = resolved_node_count(arena, new_scene)
     while scan_new_index < new_count:
@@ -391,29 +519,93 @@ func diff_scenes(arena: borrow SceneArena, old_scene: ResolvedScene, new_scene: 
         scan_new_index = scan_new_index + 1
     return error_ok()
 
-func diff_pair_mask(arena: borrow SceneArena, old_scene: ResolvedScene, old_node: NodeRef, old_index: Int, new_scene: ResolvedScene, new_node: NodeRef, new_index: Int, counts: inout []i32) -> Int:
+func diff_pair_mask(
+    arena: borrow SceneArena,
+    old_scene: ResolvedScene,
+    old_node: NodeRef,
+    old_index: Int,
+    new_scene: ResolvedScene,
+    new_node: NodeRef,
+    new_index: Int,
+    counts: inout []i32
+) -> Int:
     var mask: Int = 0
-    if !resolved_text_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 5), new_scene, resolved_get(arena, new_scene, new_node.slot + 5)) || !resolved_text_style_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 13), new_scene, resolved_get(arena, new_scene, new_node.slot + 13)):
+    if !resolved_text_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 5),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 5)
+       ) ||
+       !resolved_text_style_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 13),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 13)
+       ):
         counts[diff_text()] = counts[diff_text()] + 1
         mask = mask + diff_mask_text()
-    let paint_equal: Bool = resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 6), new_scene, resolved_get(arena, new_scene, new_node.slot + 6))
-    let asset_equal: Bool = resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 11), new_scene, resolved_get(arena, new_scene, new_node.slot + 11))
+    let paint_equal: Bool = resolved_record_slots_equal(
+        arena,
+        old_scene,
+        resolved_get(arena, old_scene, old_node.slot + 6),
+        new_scene,
+        resolved_get(arena, new_scene, new_node.slot + 6)
+    )
+    let asset_equal: Bool = resolved_record_slots_equal(
+        arena,
+        old_scene,
+        resolved_get(arena, old_scene, old_node.slot + 11),
+        new_scene,
+        resolved_get(arena, new_scene, new_node.slot + 11)
+    )
     if !paint_equal || !asset_equal:
         counts[diff_paint()] = counts[diff_paint()] + 1
         mask = mask + diff_mask_paint()
-    if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 7), new_scene, resolved_get(arena, new_scene, new_node.slot + 7)):
+    if !resolved_record_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 7),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 7)
+       ):
         counts[diff_layout()] = counts[diff_layout()] + 1
         mask = mask + diff_mask_layout()
-    if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 8), new_scene, resolved_get(arena, new_scene, new_node.slot + 8)):
+    if !resolved_record_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 8),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 8)
+       ):
         counts[diff_event()] = counts[diff_event()] + 1
         mask = mask + diff_mask_event()
-    if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 9), new_scene, resolved_get(arena, new_scene, new_node.slot + 9)):
+    if !resolved_record_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 9),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 9)
+       ):
         counts[diff_state()] = counts[diff_state()] + 1
         mask = mask + diff_mask_state()
-    if !resolved_record_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 10), new_scene, resolved_get(arena, new_scene, new_node.slot + 10)):
+    if !resolved_record_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 10),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 10)
+       ):
         counts[diff_motion()] = counts[diff_motion()] + 1
         mask = mask + diff_mask_motion()
-    if !resolved_a11y_slots_equal(arena, old_scene, resolved_get(arena, old_scene, old_node.slot + 12), new_scene, resolved_get(arena, new_scene, new_node.slot + 12)):
+    if !resolved_a11y_slots_equal(
+       arena,
+       old_scene,
+       resolved_get(arena, old_scene, old_node.slot + 12),
+       new_scene,
+       resolved_get(arena, new_scene, new_node.slot + 12)
+       ):
         counts[diff_accessibility()] = counts[diff_accessibility()] + 1
         mask = mask + diff_mask_accessibility()
     if old_index != new_index:
@@ -426,7 +618,14 @@ func diff_pair_mask(arena: borrow SceneArena, old_scene: ResolvedScene, old_node
         mask = mask + diff_mask_reparent()
     return mask
 
-func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new_scene: ResolvedScene, index: inout []i32, entries: inout []i32, counts: inout []i32) -> Int:
+func diff_scenes_indexed(
+    arena: borrow SceneArena,
+    old_scene: ResolvedScene,
+    new_scene: ResolvedScene,
+    index: inout []i32,
+    entries: inout []i32,
+    counts: inout []i32
+) -> Int:
     if !resolved_scene_valid(arena, old_scene) || !resolved_scene_valid(arena, new_scene):
         return error_invalid()
     let old_count: Int = resolved_node_count(arena, old_scene)
@@ -435,9 +634,11 @@ func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new
     let required_entries: Int = diff_entries_required(old_count + new_count)
     if old_count < 0 || new_count < 0 || required_index < 0 || required_entries < 0:
         return error_invalid()
-    if counts.len < diff_count_len() || index.len < required_index || index.len % diff_index_stride() != 0 || entries.len < required_entries:
+    if counts.len < diff_count_len() ||
+       index.len < required_index ||
+       index.len % diff_index_stride() != 0 ||
+       entries.len < required_entries:
         return error_capacity()
-
     let cleared: Int = diff_index_clear(index)
     if cleared != error_ok():
         return cleared
@@ -446,7 +647,6 @@ func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new
     while count_index < diff_count_len():
         counts[count_index] = 0
         count_index = count_index + 1
-
     var new_cursor: Int = header_stride()
     var new_node_index: Int = 0
     while new_cursor < new_scene.words_len:
@@ -455,7 +655,10 @@ func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new
         if stride <= 0 || !range_fits(new_cursor, stride, new_scene.words_len):
             return error_invalid()
         if tag == tag_node():
-            let node_key: Key = Key(hi: resolved_get(arena, new_scene, new_cursor + 1), lo: resolved_get(arena, new_scene, new_cursor + 2))
+            let node_key: Key = Key(
+                hi: resolved_get(arena, new_scene, new_cursor + 1),
+                lo: resolved_get(arena, new_scene, new_cursor + 2),
+            )
             let inserted: Int = diff_index_insert(index, node_key, new_cursor, new_node_index)
             if inserted != error_ok():
                 return inserted
@@ -463,7 +666,6 @@ func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new
         new_cursor = new_cursor + stride
     if new_node_index != new_count:
         return error_invalid()
-
     var old_cursor: Int = header_stride()
     var old_node_index: Int = 0
     while old_cursor < old_scene.words_len:
@@ -473,29 +675,52 @@ func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new
             return error_invalid()
         if old_tag == tag_node():
             let old_node: NodeRef = NodeRef(slot: old_cursor, epoch: old_scene.epoch)
-            let old_key: Key = Key(hi: resolved_get(arena, old_scene, old_cursor + 1), lo: resolved_get(arena, old_scene, old_cursor + 2))
+            let old_key: Key = Key(
+                hi: resolved_get(arena, old_scene, old_cursor + 1),
+                lo: resolved_get(arena, old_scene, old_cursor + 2),
+            )
             let old_found: Int = diff_index_find(index, old_key)
             if old_found < 0:
                 counts[diff_removed()] = counts[diff_removed()] + 1
-                let appended_removed: Int = diff_append_entry(entries, old_key, old_node_index, -1, diff_mask_removed())
+                let appended_removed: Int = diff_append_entry(
+                    entries,
+                    old_key,
+                    old_node_index,
+                    -1,
+                    diff_mask_removed()
+                )
                 if appended_removed != error_ok():
                     return appended_removed
             else:
                 let matched_new_index: Int = index[old_found + 3]
                 let new_node: NodeRef = NodeRef(slot: index[old_found + 2], epoch: new_scene.epoch)
                 index[old_found + 4] = 1
-                let mask: Int = diff_pair_mask(arena, old_scene, old_node, old_node_index, new_scene, new_node, matched_new_index, counts)
+                let mask: Int = diff_pair_mask(
+                    arena,
+                    old_scene,
+                    old_node,
+                    old_node_index,
+                    new_scene,
+                    new_node,
+                    matched_new_index,
+                    counts
+                )
                 if mask == 0:
                     counts[diff_unchanged()] = counts[diff_unchanged()] + 1
                 else:
-                    let appended_changed: Int = diff_append_entry(entries, old_key, old_node_index, matched_new_index, mask)
+                    let appended_changed: Int = diff_append_entry(
+                        entries,
+                        old_key,
+                        old_node_index,
+                        matched_new_index,
+                        mask
+                    )
                     if appended_changed != error_ok():
                         return appended_changed
             old_node_index = old_node_index + 1
         old_cursor = old_cursor + old_stride
     if old_node_index != old_count:
         return error_invalid()
-
     new_cursor = header_stride()
     new_node_index = 0
     while new_cursor < new_scene.words_len:
@@ -504,13 +729,22 @@ func diff_scenes_indexed(arena: borrow SceneArena, old_scene: ResolvedScene, new
         if added_stride <= 0 || !range_fits(new_cursor, added_stride, new_scene.words_len):
             return error_invalid()
         if added_tag == tag_node():
-            let added_key: Key = Key(hi: resolved_get(arena, new_scene, new_cursor + 1), lo: resolved_get(arena, new_scene, new_cursor + 2))
+            let added_key: Key = Key(
+                hi: resolved_get(arena, new_scene, new_cursor + 1),
+                lo: resolved_get(arena, new_scene, new_cursor + 2),
+            )
             let added_found: Int = diff_index_find(index, added_key)
             if added_found < 0:
                 return error_invalid()
             if index[added_found + 4] == 0:
                 counts[diff_added()] = counts[diff_added()] + 1
-                let appended_added: Int = diff_append_entry(entries, added_key, -1, new_node_index, diff_mask_added())
+                let appended_added: Int = diff_append_entry(
+                    entries,
+                    added_key,
+                    -1,
+                    new_node_index,
+                    diff_mask_added()
+                )
                 if appended_added != error_ok():
                     return appended_added
             new_node_index = new_node_index + 1

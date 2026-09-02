@@ -1,0 +1,130 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v98",
+  "generation": "product-orchestration-v100",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v100.json",
+      "bytes_u64": "969355",
+      "sha256": "0838ffa9162a7f26a0b755d49d9010ef230e7f49ec96a6341177a312fbe63d20"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v100.json",
+      "bytes_u64": "4900827",
+      "sha256": "68377cec40c357c018da3551ec1744b7bb180f2c2dab14a2f788b27fb4a0abae"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v99.json",
+      "bytes_u64": "32058",
+      "sha256": "aa8675c8cd0c3dd0f18707e1bb9343856aefd4cfe66c1ff0f2ad0257633116be"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v99.json",
+      "bytes_u64": "4770801",
+      "sha256": "f2c3eb6ba1def132b5b82bf355882a54c84a52b5d288d45c44fb3af02c310223"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v100.json",
+      "bytes_u64": "10703419",
+      "sha256": "b6d02771b45764f9cef246248b66c66a2ce7972250cd3d20893b86b1d32e008c"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v100.json",
+      "bytes_u64": "59180217",
+      "sha256": "8f7cb8fc6d890cc8a7bcb63646a2ae5d2b4565656a61e94d9d8ffff4323ccf97"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v102.json",
+      "bytes_u64": "146663",
+      "sha256": "d6882446ba44bca2a3a841ec48ef9d7d5f0b5cc7b4f60433ddb224c7682cda48"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v100.json",
+      "bytes_u64": "87302",
+      "sha256": "282e665aa8604506615fa2b24e8c70a46c808396302736891d1905b6596b3af4"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v99.json",
+      "bytes_u64": "357693",
+      "sha256": "61dd200236b37c50c421a05ea404c532bf82000dcdb2176fc7e7197c5dbbdaa6"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v100.json",
+      "bytes_u64": "4374",
+      "sha256": "ea84c6b9d7203a5b30d7ed346539bde0b6bbce1a1ec4b21dc9ee3a72f082e75b"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v99.json",
+      "bytes_u64": "250819",
+      "sha256": "175d2e01ec9793f0f1629b2d03bc0651c7140bc27b65f60ff363f97ee2fc25c6"
+    },
+    {
+      "path": "docs/plans/2026-08-23-tetra-v1-product-orchestration-v100-v1-063b-generated-sendable-registry-output-phase-successor.md",
+      "bytes_u64": "434",
+      "sha256": "f6b8f2b815d45b1fa15850212e7f246f955406cefccb07d0050d534db356119e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases-v1-023i.v100.json",
+      "bytes_u64": "362943",
+      "sha256": "951349ce5f26ee87a1bf8fcefe28bf6e792ffafa071cc76ccd738bdb9b6dfd2d"
+    }
+  ],
+  "member_count": 13,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v99.json",
+      "bytes_u64": "5803",
+      "sha256": "c73997cffe7dc341299fcfba2c356f430c5c9ea113b4b4a500303537565fe1e8"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v99.py",
+      "bytes_u64": "41806",
+      "sha256": "71b8ed1d7501f66e5a680a86583671eeb25e0eea24e719448e8d1d020d4b75c9"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v99.py",
+      "bytes_u64": "1478",
+      "sha256": "223204925dc86824766d17d38b885ff6d7c97865b2b33442b4e7730557e9a92d"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v99_v1_064q_scheduler_queue_output_phase_successor_test.py",
+      "bytes_u64": "11690",
+      "sha256": "0fecf28a8bd018d69a0a9b90fc53b669018c538196dfd264e03e4a20eee38d59"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v100.py",
+      "bytes_u64": "42043",
+      "sha256": "bcb6e955952b6360bd851754e82e71ffec54c912c08d552b8cb6ff9fac1e900f"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v100.py",
+      "bytes_u64": "1484",
+      "sha256": "13f571f1526a9f12415631ed624738b45cb3a0a8f2c8b549bb95235d2be9a4ea"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v100_v1_063b_generated_sendable_registry_output_phase_successor_test.py",
+      "bytes_u64": "12046",
+      "sha256": "da47db5013bbcc0db0ea22215dffc2c7ddbcc04f7780d9062da91701a3fee7a8"
+    },
+    {
+      "path": "tools/internal/v1roadmapexec/controller/product.go",
+      "bytes_u64": "12633",
+      "sha256": "5e4ffde377b9ed5ef6fe55752f998ee8a98501fa6a217a3944e18dc88f5bd86c"
+    },
+    {
+      "path": "docs/architecture/actor_runtime_v1.md",
+      "bytes_u64": "162160",
+      "sha256": "9299d077346270407d0666e9bc153680460cf1c586de4f3ba200fe2e1e6b29da"
+    },
+    {
+      "path": "docs/release/v1_0/technical_decision_ledger.md",
+      "bytes_u64": "360744",
+      "sha256": "a871f366a091a52b7ff3fde4416b0ca715f9e02a15e985966b0faec68902139c"
+    },
+    {
+      "path": "docs/architecture/actor_state_sendable_registry_output_phase_successor_v1.md",
+      "bytes_u64": "3460",
+      "sha256": "e8ba4d1ef3841c840c48caaa3efbaaea140a822cf34635b2820e907f3750a4fa"
+    }
+  ],
+  "source_row_count": 11
+}

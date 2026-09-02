@@ -3,6 +3,8 @@
 // Effects: capability, mem, surface
 // ```tetra doctest
 // func surface_presenter_v2_doctest() -> Int:
+//     if lib.core.surface_presenter_v2.persistent_presenter_contract() != 1:
+//         return -1
 //     return lib.core.surface_presenter_v2.scaled_pixels(64, 64)
 // ```
 module lib.core.surface_presenter_v2
@@ -19,54 +21,629 @@ func scaled_pixels(logical_26_6: Int, scale_26_6: Int) -> Int:
         return -1
     return (logical_26_6 * scale_26_6 + 4095) / 4096
 
-func render_and_present_cpu_cached(handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, shadow_cache: cpu.ShadowCache, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func persistent_presenter_contract() -> Int:
+    return 1
+
+func persistent_pre_acquire_valid(
+    lane_count: Int,
+    scratch_bytes: Int,
+    guard_bytes: Int,
+    plan_valid: Bool,
+    cache_snapshot_valid: Bool,
+    privacy_digest_valid: Bool
+) -> Bool:
+    if lane_count <= 0 || lane_count > cpu.persistent_lane_limit():
+        return false
+    if scratch_bytes < 0 || scratch_bytes > cpu.persistent_scratch_bytes():
+        return false
+    if guard_bytes != cpu.persistent_guard_bytes(lane_count):
+        return false
+    return plan_valid && cache_snapshot_valid && privacy_digest_valid
+
+func persistent_store_i32(bytes: inout []u8, offset: Int, value: Int, memory: cap.mem) -> Int
+uses mem:
+    unsafe:
+        return core.store_i32(core.ptr_add(bytes.ptr, offset, memory), value, memory)
+    return 0
+
+func persistent_store_ptr(bytes: inout []u8, offset: Int, value: ptr, memory: cap.mem) -> ptr
+uses mem:
+    unsafe:
+        return core.store_ptr(core.ptr_add(bytes.ptr, offset, memory), value, memory)
+    return 0
+
+func persistent_load_i32(bytes: borrow []u8, offset: Int, memory: cap.mem) -> Int
+uses mem:
+    unsafe:
+        return core.load_i32(core.ptr_add(bytes.ptr, offset, memory), memory)
+    return -1
+
+func persistent_load_ptr(bytes: borrow []u8, offset: Int, memory: cap.mem) -> ptr
+uses mem:
+    unsafe:
+        return core.load_ptr(core.ptr_add(bytes.ptr, offset, memory), memory)
+    return 0
+
+func persistent_store_descriptor_digest(bytes: inout []u8, offset: Int, memory: cap.mem) -> Int
+uses mem:
+    persistent_store_i32(bytes, offset, -846861224, memory)
+    persistent_store_i32(bytes, offset + 4, 880556715, memory)
+    persistent_store_i32(bytes, offset + 8, -530726273, memory)
+    persistent_store_i32(bytes, offset + 12, -1160811444, memory)
+    persistent_store_i32(bytes, offset + 16, 149761777, memory)
+    persistent_store_i32(bytes, offset + 20, -1089115554, memory)
+    persistent_store_i32(bytes, offset + 24, -220040178, memory)
+    return persistent_store_i32(bytes, offset + 28, -1565275460, memory)
+
+func persistent_hashes_valid(hashes: borrow []i32) -> Bool:
+    if hashes.len != 24:
+        return false
+    var group: Int = 0
+    while group < 3:
+        var nonzero: Bool = false
+        var index: Int = 0
+        while index < 8:
+            if hashes[group * 8 + index] != 0:
+                nonzero = true
+            index = index + 1
+        if !nonzero:
+            return false
+        group = group + 1
+    return true
+
+func persistent_exec_error(status: Int) -> Int:
+    if status == 0:
+        return scene.error_ok()
+    if status == 1 || status == 10 || status == 11:
+        return scene.error_invalid()
+    if status == 4:
+        return scene.error_capacity()
+    if status == 13:
+        return scene.error_busy()
+    return scene.error_state()
+
+func persistent_abort_prepared(ticket: ptr, result: ptr, domain: ptr, reason: Int) -> Int
+uses mem, surface:
+    unsafe:
+        let cancel_status: Int = core.exec_v1_cancel(ticket, reason)
+        let join_status: Int = core.exec_v1_join(ticket, 0, result)
+        let close_status: Int = core.exec_v1_domain_close(domain)
+        if cancel_status != 0 || join_status != 0 || close_status != 0:
+            return scene.error_state()
+        return scene.error_ok()
+    return 6
+
+func render_and_present_cpu_cached(
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    shadow_cache: cpu.ShadowCache,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
     let generation: Int = scene.display_list_generation(list)
-    if handle <= 0 || generation <= 0 || plan.generation != generation || accessibility_generation < 0 || hashes.len != 24 || runtime_metrics.len != 8 || allocation_before.len < 4 || allocation_after.len < 4 || lease_words.len < 6:
+    if handle <= 0 ||
+       generation <= 0 ||
+       plan.generation != generation ||
+       accessibility_generation < 0 ||
+       hashes.len != 24 ||
+       runtime_metrics.len != 8 ||
+       allocation_before.len < 4 ||
+       allocation_after.len < 4 ||
+       lease_words.len < 6:
         return scene.error_invalid()
     let physical_width: Int = scaled_pixels(width_26_6, scale_26_6)
     let physical_height: Int = scaled_pixels(height_26_6, scale_26_6)
-    if physical_width <= 0 || physical_height <= 0 || physical_width > 536870911 || physical_height > 2147483647 / physical_width / 4:
+    if physical_width <= 0 ||
+       physical_height <= 0 ||
+       physical_width > 536870911 ||
+       physical_height > 2147483647 / physical_width / 4:
         return scene.error_invalid()
     let display_required: Int = packet.display_section_required_bytes(list)
     let resource_required: Int = packet.resource_section_required_bytes(resources, generation)
     let damage_required: Int = packet.damage_section_required_bytes(plan)
     let metrics_required: Int = packet.metrics_section_required_bytes()
-    if display_required < 0 || resource_required < 0 || damage_required < 0 || metrics_required > metrics_storage.len || display_required > display_storage.len || resource_required > resource_storage.len || damage_required > damage_storage.len:
+    if display_required < 0 ||
+       resource_required < 0 ||
+       damage_required < 0 ||
+       metrics_required > metrics_storage.len ||
+       display_required > display_storage.len ||
+       resource_required > resource_storage.len ||
+       damage_required > damage_storage.len:
         return scene.error_capacity()
     var display: []u8 = display_storage.prefix(display_required)
     var resource_section: []u8 = resource_storage.prefix(resource_required)
     var damage: []u8 = damage_storage.prefix(damage_required)
     var metrics: []u8 = metrics_storage.prefix(metrics_required)
-    if packet.write_display_section(display, list) != display_required || packet.write_resource_section(resource_section, resources, generation) != resource_required || packet.write_damage_section(damage, plan) != damage_required:
+    if packet.write_display_section(display, list) != display_required ||
+       packet.write_resource_section(resource_section, resources, generation) !=
+       resource_required ||
+       packet.write_damage_section(damage, plan) != damage_required:
         return scene.error_invalid()
     var empty: []u8 = packet_storage.prefix(0)
-    let packet_required: Int = packet.packet_required_bytes(display.borrow(), resource_section.borrow(), damage.borrow(), metrics.borrow(), empty.borrow())
+    let packet_required: Int = packet.packet_required_bytes(
+        display.borrow(),
+        resource_section.borrow(),
+        damage.borrow(),
+        metrics.borrow(),
+        empty.borrow()
+    )
     if packet_required < 0 || packet_required > packet_storage.len:
         return scene.error_capacity()
     var frame_packet: []u8 = packet_storage.prefix(packet_required)
     let minimum_bytes: Int = physical_width * physical_height * 4
+    let persistent_lanes: Int = cpu.worker_count_for_damage(frame.tile_count(plan))
+    var private_scratch_bytes: Int = 0
+    var lane_private_bytes: Int = 0
+    var total_output_bytes: Int = 0
+    if persistent_lanes > 0:
+        if plan.width != physical_width ||
+           plan.height != physical_height ||
+           scratch.len < cpu.persistent_record_arena_bytes() ||
+           clips.len < cpu.clip_record_stride() + 1:
+            return scene.error_capacity()
+        private_scratch_bytes = cpu.persistent_private_scratch_bytes(
+            scratch.len - cpu.persistent_record_arena_bytes()
+        )
+        lane_private_bytes = cpu.persistent_lane_private_bytes(private_scratch_bytes, clips.len)
+        total_output_bytes = cpu.persistent_total_output_bytes(plan, persistent_lanes)
+        if lane_private_bytes <= 0 ||
+           total_output_bytes <= 0 ||
+           persistent_lanes > (2147483647 - total_output_bytes) / lane_private_bytes:
+            return scene.error_capacity()
+        let committed_bytes: Int = total_output_bytes + persistent_lanes * lane_private_bytes
+        let cache_capacity_valid: Bool = cpu.persistent_cache_capacity_valid(
+            resources.pixels.len,
+            resources.count,
+            0,
+            0,
+            resources.image_pixels.len,
+            resources.image_count,
+            resources.count + resources.image_count
+        )
+        let cache_snapshot_valid: Bool = cache_capacity_valid &&
+            cpu.persistent_shadow_cache_snapshot_valid(shadow_cache)
+        let privacy_digest_valid: Bool = persistent_hashes_valid(hashes)
+        if !persistent_pre_acquire_valid(
+           persistent_lanes,
+           committed_bytes,
+           cpu.persistent_guard_bytes(persistent_lanes),
+           true,
+           cache_snapshot_valid,
+           privacy_digest_valid
+           ):
+            return scene.error_capacity()
+        var preflight_scratch: []u8 = scratch.window(
+            cpu.persistent_record_arena_bytes(),
+            private_scratch_bytes
+        )
+        let preflight_status: Int = cpu.persistent_preflight_at_scale(
+            preflight_scratch,
+            clips,
+            list,
+            resources,
+            plan,
+            scale_26_6
+        )
+        if preflight_status != scene.error_ok():
+            return preflight_status
+    var domain_handle: ptr = 0
+    var ticket_handle: ptr = 0
+    var result_record: ptr = 0
+    var lane_views: ptr = 0
+    var completions: ptr = 0
+    var kernel_prepared: Bool = false
+    var record_arena: []u8 = scratch.prefix(0)
+    if persistent_lanes > 0:
+        var clear_record: Int = 0
+        while clear_record < cpu.persistent_record_arena_bytes():
+            scratch[clear_record] = 0
+            clear_record = clear_record + 1
+        record_arena = scratch.prefix(cpu.persistent_record_arena_bytes())
+        unsafe:
+            let memory: cap.mem = core.cap_mem()
+            let context: ptr = record_arena.ptr
+            let domain_config: ptr = core.ptr_add(record_arena.ptr, 320, memory)
+            let domain_out: ptr = core.ptr_add(record_arena.ptr, 448, memory)
+            let header: ptr = core.ptr_add(record_arena.ptr, 512, memory)
+            let job: ptr = core.ptr_add(record_arena.ptr, 640, memory)
+            lane_views = core.ptr_add(record_arena.ptr, 896, memory)
+            completions = core.ptr_add(record_arena.ptr, 1408, memory)
+            result_record = core.ptr_add(record_arena.ptr, 1920, memory)
+            let ticket_out: ptr = core.ptr_add(record_arena.ptr, 1984, memory)
+            let cancel_state: ptr = core.ptr_add(record_arena.ptr, 1992, memory)
+            persistent_store_i32(record_arena, 0, cpu.persistent_context_magic(), memory)
+            persistent_store_i32(record_arena, 4, cpu.persistent_context_bytes(), memory)
+            persistent_store_i32(record_arena, 8, generation, memory)
+            persistent_store_i32(record_arena, 12, physical_width, memory)
+            persistent_store_i32(record_arena, 16, physical_height, memory)
+            persistent_store_i32(record_arena, 20, plan.tile_size, memory)
+            persistent_store_i32(record_arena, 24, frame.tile_count(plan), memory)
+            persistent_store_i32(record_arena, 28, persistent_lanes, memory)
+            persistent_store_i32(record_arena, 32, scale_26_6, memory)
+            persistent_store_i32(record_arena, 36, list.active_bank, memory)
+            persistent_store_i32(record_arena, 40, list.active_words_len, memory)
+            persistent_store_i32(record_arena, 44, list.active_span_len, memory)
+            persistent_store_i32(record_arena, 48, plan.active_bank, memory)
+            persistent_store_i32(record_arena, 52, frame.tile_count(plan), memory)
+            persistent_store_i32(record_arena, 56, resources.count, memory)
+            persistent_store_i32(record_arena, 60, resources.image_count, memory)
+            persistent_store_i32(record_arena, 64, private_scratch_bytes, memory)
+            persistent_store_i32(record_arena, 68, clips.len, memory)
+            persistent_store_ptr(record_arena, 72, list.words.ptr, memory)
+            persistent_store_i32(record_arena, 80, list.words.len, memory)
+            persistent_store_ptr(record_arena, 88, list.spans.ptr, memory)
+            persistent_store_i32(record_arena, 96, list.spans.len, memory)
+            persistent_store_ptr(record_arena, 104, plan.tiles.ptr, memory)
+            persistent_store_i32(record_arena, 112, plan.tiles.len, memory)
+            persistent_store_ptr(record_arena, 120, resources.entries.ptr, memory)
+            persistent_store_i32(record_arena, 128, resources.entries.len, memory)
+            persistent_store_ptr(record_arena, 136, resources.pixels.ptr, memory)
+            persistent_store_i32(record_arena, 144, resources.pixels.len, memory)
+            persistent_store_ptr(record_arena, 152, resources.image_entries.ptr, memory)
+            persistent_store_i32(record_arena, 160, resources.image_entries.len, memory)
+            persistent_store_ptr(record_arena, 168, resources.image_pixels.ptr, memory)
+            persistent_store_i32(record_arena, 176, resources.image_pixels.len, memory)
+            persistent_store_i32(record_arena, 184, 1, memory)
+            persistent_store_i32(record_arena, 188, 1, memory)
+            var hash_index: Int = 0
+            while hash_index < 24:
+                persistent_store_i32(record_arena, 192 + hash_index * 4, hashes[hash_index], memory)
+                hash_index = hash_index + 1
+            persistent_store_i32(record_arena, 320, 1, memory)
+            persistent_store_i32(record_arena, 324, 80, memory)
+            persistent_store_i32(record_arena, 328, 1, memory)
+            persistent_store_i32(record_arena, 332, 7, memory)
+            persistent_store_i32(record_arena, 336, 1, memory)
+            persistent_store_i32(record_arena, 340, persistent_lanes, memory)
+            persistent_store_i32(record_arena, 344, cpu.persistent_scratch_bytes(), memory)
+            persistent_store_i32(record_arena, 348, 0, memory)
+            persistent_store_i32(record_arena, 352, 1, memory)
+            persistent_store_i32(record_arena, 356, 0, memory)
+            persistent_store_descriptor_digest(record_arena, 360, memory)
+            let domain_status: Int = core.exec_v1_domain_open(1, domain_config, 80, domain_out)
+            if domain_status != 0:
+                return persistent_exec_error(domain_status)
+            domain_handle = persistent_load_ptr(record_arena.borrow(), 448, memory)
+            persistent_store_i32(record_arena, 512, 1, memory)
+            persistent_store_i32(record_arena, 516, 96, memory)
+            persistent_store_i32(record_arena, 520, 1, memory)
+            persistent_store_ptr(record_arena, 528, domain_handle, memory)
+            persistent_store_i32(record_arena, 536, 1, memory)
+            persistent_store_descriptor_digest(record_arena, 544, memory)
+            persistent_store_ptr(record_arena, 576, job, memory)
+            persistent_store_i32(record_arena, 584, 256, memory)
+            persistent_store_ptr(record_arena, 592, result_record, memory)
+            persistent_store_i32(record_arena, 600, persistent_lanes, memory)
+            persistent_store_i32(record_arena, 640, 1, memory)
+            persistent_store_i32(record_arena, 644, 256, memory)
+            persistent_store_i32(record_arena, 648, 1, memory)
+            persistent_store_descriptor_digest(record_arena, 656, memory)
+            persistent_store_i32(record_arena, 720, 1, memory)
+            persistent_store_ptr(record_arena, 728, domain_handle, memory)
+            persistent_store_i32(record_arena, 736, 1, memory)
+            persistent_store_i32(record_arena, 740, 1, memory)
+            persistent_store_i32(record_arena, 744, 1, memory)
+            persistent_store_i32(record_arena, 748, persistent_lanes, memory)
+            persistent_store_ptr(record_arena, 752, context, memory)
+            persistent_store_i32(record_arena, 760, cpu.persistent_context_bytes(), memory)
+            persistent_store_ptr(record_arena, 768, lane_views, memory)
+            persistent_store_i32(record_arena, 776, persistent_lanes * 128, memory)
+            persistent_store_ptr(record_arena, 784, completions, memory)
+            persistent_store_i32(record_arena, 792, persistent_lanes * 128, memory)
+            persistent_store_ptr(record_arena, 800, cancel_state, memory)
+            persistent_store_i32(record_arena, 808, 1, memory)
+            persistent_store_i32(record_arena, 816, 1, memory)
+            var lane: Int = 0
+            while lane < persistent_lanes:
+                let lane_view_offset: Int = 896 + lane * 128
+                let lane_completion_offset: Int = 1408 + lane * 128
+                let lane_completion_record: ptr = core.ptr_add(
+                    record_arena.ptr,
+                    lane_completion_offset,
+                    memory
+                )
+                persistent_store_i32(record_arena, lane_view_offset, 1, memory)
+                persistent_store_i32(record_arena, lane_view_offset + 4, 128, memory)
+                persistent_store_i32(record_arena, lane_view_offset + 8, 1, memory)
+                persistent_store_i32(record_arena, lane_view_offset + 16, 1, memory)
+                persistent_store_i32(record_arena, lane_view_offset + 20, lane, memory)
+                persistent_store_i32(record_arena, lane_view_offset + 24, lane, memory)
+                persistent_store_i32(
+                    record_arena,
+                    lane_view_offset + 28,
+                    cpu.persistent_lane_node_count(plan, lane, persistent_lanes),
+                    memory
+                )
+                persistent_store_ptr(record_arena, lane_view_offset + 32, context, memory)
+                persistent_store_i32(
+                    record_arena,
+                    lane_view_offset + 40,
+                    cpu.persistent_context_bytes(),
+                    memory
+                )
+                persistent_store_ptr(record_arena, lane_view_offset + 48, context, memory)
+                persistent_store_i32(
+                    record_arena,
+                    lane_view_offset + 56,
+                    cpu.persistent_context_bytes(),
+                    memory
+                )
+                persistent_store_i32(
+                    record_arena,
+                    lane_view_offset + 88,
+                    lane_private_bytes,
+                    memory
+                )
+                persistent_store_i32(
+                    record_arena,
+                    lane_view_offset + 104,
+                    cpu.persistent_lane_output_bytes(plan, lane, persistent_lanes),
+                    memory
+                )
+                persistent_store_ptr(
+                    record_arena,
+                    lane_view_offset + 112,
+                    lane_completion_record,
+                    memory
+                )
+                persistent_store_i32(record_arena, lane_view_offset + 120, lane + 1, memory)
+                lane = lane + 1
+            let prepare_status: Int = core.exec_v1_prepare_batch(
+                domain_handle,
+                header,
+                96,
+                ticket_out
+            )
+            if prepare_status != 0:
+                let close_unprepared: Int = core.exec_v1_domain_close(domain_handle)
+                if close_unprepared != 0:
+                    return scene.error_state()
+                return persistent_exec_error(prepare_status)
+            ticket_handle = persistent_load_ptr(record_arena.borrow(), 1984, memory)
+            kernel_prepared = true
     let acquire_status: Int = host.acquire_frame(handle, minimum_bytes, lease_words)
     if acquire_status != scene.error_ok():
+        if kernel_prepared &&
+           persistent_abort_prepared(ticket_handle, result_record, domain_handle, 1) !=
+           scene.error_ok():
+            return scene.error_state()
         return acquire_status
     let lease: Int = lease_words[0]
-    if lease <= 0 || lease_words[1] != 0 || lease_words[4] < minimum_bytes || lease_words[5] < physical_width * 4:
+    if lease <= 0 ||
+       lease_words[1] != 0 ||
+       lease_words[4] < minimum_bytes ||
+       lease_words[5] < physical_width * 4:
         let cancelled_invalid: Int = host.cancel_frame(handle, lease)
+        if kernel_prepared &&
+           persistent_abort_prepared(ticket_handle, result_record, domain_handle, 1) !=
+           scene.error_ok():
+            return scene.error_state()
         return scene.error_state()
-    var render_status: Int = scene.error_state()
+    var render_status: Int = scene.error_ok()
     let raster_start_ms: Int = surface_core.now_ms()
-    unsafe:
-        let memory: cap.mem = core.cap_mem()
-        let mapping: ptr = core.surface_host_v2_frame_mapping(handle, lease)
-        var pixels: []u8 = core.raw_slice_u8_from_parts(mapping, lease_words[4], memory)
-        var packed_pixels: []i32 = core.raw_slice_i32_from_parts(mapping, lease_words[4] / 4, memory)
-        var target: cpu.CpuSurface = cpu.init_packed_cached(pixels, packed_pixels, scratch, clips, shadow_cache, physical_width, physical_height, lease_words[5])
-        render_status = cpu.render_damage_at_scale(target, list, resources, plan, scale_26_6)
+    if persistent_lanes > 0:
+        unsafe:
+            let render_memory: cap.mem = core.cap_mem()
+            let submit_status: Int = core.exec_v1_submit(ticket_handle)
+            if submit_status != 0:
+                render_status = persistent_exec_error(submit_status)
+            if render_status == scene.error_ok():
+                let join_status: Int = core.exec_v1_join(ticket_handle, 0, result_record)
+                if join_status != 0:
+                    render_status = persistent_exec_error(join_status)
+                else:
+                    kernel_prepared = false
+            if render_status != scene.error_ok():
+                let cancelled_kernel: Int = host.cancel_frame(handle, lease)
+                if kernel_prepared &&
+                   persistent_abort_prepared(ticket_handle, result_record, domain_handle, 2) !=
+                   scene.error_ok():
+                    return scene.error_state()
+                return render_status
+            if persistent_load_i32(record_arena.borrow(), 1928, render_memory) != 0 ||
+               persistent_load_i32(record_arena.borrow(), 1940, render_memory) !=
+               persistent_lanes ||
+               persistent_load_i32(record_arena.borrow(), 1944, render_memory) !=
+               persistent_lanes ||
+               persistent_load_i32(record_arena.borrow(), 1948, render_memory) != 0:
+                let close_bad_result: Int = core.exec_v1_domain_close(domain_handle)
+                let cancelled_bad_result: Int = host.cancel_frame(handle, lease)
+                return scene.error_state()
+            var validate_lane: Int = 0
+            while validate_lane < persistent_lanes:
+                let validation_view_offset: Int = 896 + validate_lane * 128
+                let validation_completion_offset: Int = 1408 + validate_lane * 128
+                let expected_nodes: Int = cpu.persistent_lane_node_count(
+                    plan,
+                    validate_lane,
+                    persistent_lanes
+                )
+                let expected_bytes: Int = cpu.persistent_lane_output_bytes(
+                    plan,
+                    validate_lane,
+                    persistent_lanes
+                )
+                var digest_nonzero: Bool = false
+                var digest_word: Int = 0
+                while digest_word < 8:
+                    if persistent_load_i32(
+                       record_arena.borrow(),
+                       validation_completion_offset + 64 + digest_word * 4,
+                       render_memory
+                       ) !=
+                       0:
+                        digest_nonzero = true
+                    digest_word = digest_word + 1
+                if persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 8,
+                   render_memory
+                   ) !=
+                   1 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 12,
+                   render_memory
+                   ) !=
+                   0 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 16,
+                   render_memory
+                   ) !=
+                   1 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 20,
+                   render_memory
+                   ) !=
+                   validate_lane ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 24,
+                   render_memory
+                   ) !=
+                   3 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 28,
+                   render_memory
+                   ) !=
+                   0 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 36,
+                   render_memory
+                   ) !=
+                   1 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 40,
+                   render_memory
+                   ) !=
+                   expected_nodes ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 56,
+                   render_memory
+                   ) !=
+                   expected_bytes ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 60,
+                   render_memory
+                   ) !=
+                   0 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_completion_offset + 100,
+                   render_memory
+                   ) !=
+                   validate_lane + 1 ||
+                   persistent_load_i32(
+                   record_arena.borrow(),
+                   validation_view_offset + 104,
+                   render_memory
+                   ) !=
+                   expected_bytes ||
+                   !digest_nonzero:
+                    let close_bad_completion: Int = core.exec_v1_domain_close(domain_handle)
+                    let cancelled_bad_completion: Int = host.cancel_frame(handle, lease)
+                    return scene.error_state()
+                validate_lane = validate_lane + 1
+            let mapping: ptr = core.surface_host_v2_frame_mapping(handle, lease)
+            var framebuffer: []u8 = core.raw_slice_u8_from_parts(
+                mapping,
+                lease_words[4],
+                render_memory
+            )
+            var copy_lane: Int = 0
+            while copy_lane < persistent_lanes:
+                let copy_view_offset: Int = 896 + copy_lane * 128
+                let lane_bytes: Int = cpu.persistent_lane_output_bytes(
+                    plan,
+                    copy_lane,
+                    persistent_lanes
+                )
+                let lane_output: []u8 = core.raw_slice_u8_from_parts(
+                    persistent_load_ptr(
+                        record_arena.borrow(),
+                        copy_view_offset + 96,
+                        render_memory
+                    ),
+                    lane_bytes,
+                    render_memory
+                )
+                var source_at: Int = 0
+                var tile_index: Int = copy_lane
+                while tile_index < frame.tile_count(plan):
+                    let tile_column: Int = frame.tile_x(plan, tile_index)
+                    let tile_row: Int = frame.tile_y(plan, tile_index)
+                    let tile_left: Int = tile_column * plan.tile_size
+                    let tile_top: Int = tile_row * plan.tile_size
+                    let tile_width: Int = cpu.min_value(plan.tile_size, physical_width - tile_left)
+                    let tile_height: Int = cpu.min_value(plan.tile_size, physical_height - tile_top)
+                    let tile_bytes: Int = cpu.persistent_tile_output_bytes(plan, tile_index)
+                    if tile_column < 0 ||
+                       tile_row < 0 ||
+                       tile_width <= 0 ||
+                       tile_height <= 0 ||
+                       source_at > lane_bytes - tile_bytes:
+                        let close_bad_span: Int = core.exec_v1_domain_close(domain_handle)
+                        let cancelled_bad_span: Int = host.cancel_frame(handle, lease)
+                        return scene.error_state()
+                    var row: Int = 0
+                    while row < tile_height:
+                        let destination_at: Int = (tile_top + row) * lease_words[5] + tile_left * 4
+                        let row_bytes: Int = tile_width * 4
+                        if destination_at < 0 || destination_at > framebuffer.len - row_bytes:
+                            let close_bad_destination: Int = core.exec_v1_domain_close(
+                                domain_handle
+                            )
+                            let cancelled_bad_destination: Int = host.cancel_frame(handle, lease)
+                            return scene.error_state()
+                        var byte_index: Int = 0
+                        while byte_index < row_bytes:
+                            framebuffer[destination_at + byte_index] = lane_output[source_at +
+                                row * row_bytes +
+                                byte_index]
+                            byte_index = byte_index + 1
+                        row = row + 1
+                    source_at = source_at + tile_bytes
+                    tile_index = tile_index + persistent_lanes
+                if source_at != lane_bytes:
+                    let close_short_output: Int = core.exec_v1_domain_close(domain_handle)
+                    let cancelled_short_output: Int = host.cancel_frame(handle, lease)
+                    return scene.error_state()
+                copy_lane = copy_lane + 1
+            let close_status: Int = core.exec_v1_domain_close(domain_handle)
+            if close_status != 0:
+                let cancelled_close: Int = host.cancel_frame(handle, lease)
+                return persistent_exec_error(close_status)
     let raster_done_ms: Int = surface_core.now_ms()
     if render_status != scene.error_ok():
         let cancelled_render: Int = host.cancel_frame(handle, lease)
         return render_status
-    if raster_start_ms < 0 || raster_done_ms < raster_start_ms || raster_done_ms - raster_start_ms > 2147483:
+    if raster_start_ms < 0 ||
+       raster_done_ms < raster_start_ms ||
+       raster_done_ms - raster_start_ms > 2147483:
         let cancelled_timing: Int = host.cancel_frame(handle, lease)
         return scene.error_state()
     runtime_metrics[2] = (raster_done_ms - raster_start_ms) * 1000
@@ -77,14 +654,46 @@ uses capability, mem, surface:
     runtime_metrics[3] = 0
     runtime_metrics[4] = 0
     let allocation_status: Int = surface_core.allocation_snapshot(allocation_after)
-    if allocation_status == surface_core.text_status_ok() && allocation_before[0] >= 0 && allocation_before[1] >= 0 && allocation_after[0] >= allocation_before[0] && allocation_after[1] >= allocation_before[1]:
+    if allocation_status == surface_core.text_status_ok() &&
+       allocation_before[0] >= 0 &&
+       allocation_before[1] >= 0 &&
+       allocation_after[0] >= allocation_before[0] &&
+       allocation_after[1] >= allocation_before[1]:
         runtime_metrics[3] = allocation_after[0] - allocation_before[0]
         runtime_metrics[4] = allocation_after[1] - allocation_before[1]
         runtime_metrics[0] = runtime_metrics[0] + 2
-    if packet.write_metrics_section(metrics, generation, runtime_metrics[0], runtime_metrics[1], runtime_metrics[2], runtime_metrics[3], runtime_metrics[4], runtime_metrics[5], runtime_metrics[6], runtime_metrics[7]) != metrics_required:
+    if packet.write_metrics_section(
+       metrics,
+       generation,
+       runtime_metrics[0],
+       runtime_metrics[1],
+       runtime_metrics[2],
+       runtime_metrics[3],
+       runtime_metrics[4],
+       runtime_metrics[5],
+       runtime_metrics[6],
+       runtime_metrics[7]
+       ) !=
+       metrics_required:
         let cancelled_metrics: Int = host.cancel_frame(handle, lease)
         return scene.error_invalid()
-    if packet.write_packet(frame_packet, handle, generation, width_26_6, height_26_6, scale_26_6, accessibility_generation, display.borrow(), resource_section.borrow(), damage.borrow(), metrics.borrow(), empty.borrow(), hashes) != packet_required || packet.validate_canonical_packet(frame_packet.borrow()) != scene.error_ok():
+    if packet.write_packet(
+       frame_packet,
+       handle,
+       generation,
+       width_26_6,
+       height_26_6,
+       scale_26_6,
+       accessibility_generation,
+       display.borrow(),
+       resource_section.borrow(),
+       damage.borrow(),
+       metrics.borrow(),
+       empty.borrow(),
+       hashes
+       ) !=
+       packet_required ||
+       packet.validate_canonical_packet(frame_packet.borrow()) != scene.error_ok():
         let cancelled_packet: Int = host.cancel_frame(handle, lease)
         return scene.error_invalid()
     let present_status: Int = host.present_damage(handle, frame_packet.borrow())
@@ -93,7 +702,53 @@ uses capability, mem, surface:
         return present_status
     return scene.error_ok()
 
-func render_and_present_cpu(handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func render_and_present_cpu(
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
-    let disabled_cache: cpu.ShadowCache = cpu.ShadowCache(words: clips.prefix(0), pixels: scratch.prefix(0))
-    return render_and_present_cpu_cached(handle, width_26_6, height_26_6, scale_26_6, accessibility_generation, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, disabled_cache, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)
+    let disabled_cache: cpu.ShadowCache = cpu.ShadowCache(
+        words: clips.prefix(0),
+        pixels: scratch.prefix(0),
+    )
+    return render_and_present_cpu_cached(
+        handle,
+        width_26_6,
+        height_26_6,
+        scale_26_6,
+        accessibility_generation,
+        list,
+        resources,
+        plan,
+        hashes,
+        runtime_metrics,
+        allocation_before,
+        allocation_after,
+        disabled_cache,
+        scratch,
+        clips,
+        display_storage,
+        resource_storage,
+        damage_storage,
+        metrics_storage,
+        packet_storage,
+        lease_words
+    )

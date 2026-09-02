@@ -13,7 +13,7 @@ func TestParseFunctionClausePolicyCapturesBudgetAndConsent(t *testing.T) {
 			{Name: "noalloc"},
 			{Name: "noblock"},
 			{Name: "realtime"},
-			{Name: "budget", Value: &frontend.NumberExpr{Value: 42}},
+			{Name: "budget", Value: frontend.NewDecimalNumberExpr(frontend.Position{}, 42)},
 			{Name: "privacy"},
 			{Name: "consent", Value: &frontend.IdentExpr{Name: "token"}},
 		},
@@ -88,5 +88,5 @@ func constI32ForPolicyTests(expr frontend.Expr) (int32, bool) {
 	if !ok {
 		return 0, false
 	}
-	return n.Value, true
+	return n.Int32Value()
 }

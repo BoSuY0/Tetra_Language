@@ -1,0 +1,29 @@
+From: Tetra v1 native substrate
+Subject: [PATCH 5/5] csu: add nonexecuting relink liveness note
+
+diff --git a/csu/tetra-relink-liveness.c b/csu/tetra-relink-liveness.c
+new file mode 100644
+--- /dev/null
++++ b/csu/tetra-relink-liveness.c
+@@ -0,0 +1,20 @@
++#include <stdint.h>
++
++struct tetra_relink_note_v1
++{
++  uint32_t namesz;
++  uint32_t descsz;
++  uint32_t type;
++  char name[8];
++  char desc[28];
++};
++
++__attribute__ ((section (".note.tetra.relink"), used, aligned (4),
++                visibility ("hidden")))
++const struct tetra_relink_note_v1 tetra_relink_liveness_v1 =
++{
++  6,
++  28,
++  1,
++  "TETRA",
++  "TETRA_RELINK_LIVENESS_V1=0"
++};

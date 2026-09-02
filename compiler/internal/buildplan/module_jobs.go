@@ -22,6 +22,8 @@ type ModuleObjectMetadata struct {
 	MemoryPlanDigest     string
 	MemoryLoweringSchema string
 	MemoryLoweringDigest string
+	CodegenCacheVariant  string
+	RequirementProfile   *tobj.ObjectRequirementProfileV1
 	SrcHash              [32]byte
 	WorldSigHash         [32]byte
 }
@@ -101,9 +103,23 @@ func EffectiveWorkerDecision(
 	}
 }
 
-func ApplyModuleObjectMetadata(obj *tobj.Object, metadata ModuleObjectMetadata) {
+func ApplyModuleObjectMetadata(obj *tobj.Object, metadata ModuleObjectMetadata) error {
 	if obj == nil {
-		return
+		return fmt.Errorf("module object metadata: missing object")
+	}
+	if metadata.RequirementProfile == nil {
+		return fmt.Errorf("module object metadata: missing typed object requirement profile")
+	}
+	profile := tobj.CloneObjectRequirementProfileV1(*metadata.RequirementProfile)
+	if profile.Target != metadata.Target {
+		return fmt.Errorf(
+			"module object metadata: requirement target %q does not match object target %q",
+			profile.Target,
+			metadata.Target,
+		)
+	}
+	if err := tobj.ValidateObjectRequirementProfileV1(profile); err != nil {
+		return fmt.Errorf("module object metadata: invalid typed object requirement profile: %w", err)
 	}
 	obj.Target = metadata.Target
 	obj.Module = metadata.Module
@@ -113,6 +129,14 @@ func ApplyModuleObjectMetadata(obj *tobj.Object, metadata ModuleObjectMetadata) 
 	obj.MemoryPlanDigest = metadata.MemoryPlanDigest
 	obj.MemoryLoweringSchema = metadata.MemoryLoweringSchema
 	obj.MemoryLoweringDigest = metadata.MemoryLoweringDigest
+	obj.CodegenCacheVariant = metadata.CodegenCacheVariant
+	obj.RequirementProfile = &profile
 	obj.SrcHash = metadata.SrcHash
 	obj.WorldSigHash = metadata.WorldSigHash
+	for index := range obj.Symbols {
+		if obj.Symbols[index].Section == 0 {
+			obj.Symbols[index].Section = tobj.SymbolSectionCodeV1
+		}
+	}
+	return nil
 }

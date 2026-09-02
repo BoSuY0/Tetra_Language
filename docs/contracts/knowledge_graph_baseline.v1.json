@@ -1,21 +1,8 @@
 {
   "schema": "tetra.knowledge-graph-baseline.v1",
-  "baseline": {
-    "commit": "72d0c0f6646b8c0e08b45cac2852f735ffd28a09",
-    "graph_bytes": 66102149,
-    "nodes": 45684,
-    "edges": 113066,
-    "source_extensions": {
-      ".go": 28065,
-      ".md": 13709,
-      ".sh": 850,
-      ".json": 549,
-      ".mjs": 120,
-      ".yml": 67,
-      ".py": 63,
-      ".tetra": 0,
-      ".t4": 0
-    }
+  "contract": {
+    "query_count": 12,
+    "tools": ["codegraph", "graphify"]
   },
   "queries": [
     {
@@ -23,7 +10,7 @@
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callers", "ParseFile", "--json"],
-      "expected_anchors": ["cli/cmd/tetra/tetra_eco.go"]
+      "expected_anchors": ["compiler/internal/frontend/frontend_core.go"]
     },
     {
       "id": "go-callees-lower",
@@ -44,7 +31,7 @@
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callers", "BuildFileWithStatsOpt", "--json"],
-      "expected_anchors": ["cli/cmd/tetra/tetra_core.go"]
+      "expected_anchors": ["cli/cmd/tetra/tetra_eco.go"]
     },
     {
       "id": "go-tests-compiler-facade",
@@ -72,7 +59,7 @@
       "tool": "graphify",
       "category": "cross_domain",
       "argv": ["path", "docs_spec_policy_cli_contracts", "cli_cmd_tetra_tetra_core_runcli"],
-      "expected_anchors": ["policy/cli_contracts.md", "runCLI()", "implemented_by"]
+      "expected_anchors": ["cli_contracts.md", "runCLI()", "implemented_by"]
     },
     {
       "id": "spec-surface-to-parser",

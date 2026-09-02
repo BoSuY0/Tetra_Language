@@ -18,28 +18,33 @@ func emitDropSpanAware(
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
 	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
 	spanAt := e.JzRel32()
-	emitDropValidateMetadata(ctx, finish)
+	emitDropValidateMetadata(ctx, finish, remoteEnabled)
 	if finish {
 		if remoteEnabled {
 			emitDropMaybeRemote(ctx, false)
 		}
 		emitDropFinishCommit(ctx, remoteEnabled)
 	} else {
-		emitDropBeginCommit(ctx)
+		emitDropBeginCommit(ctx, remoteEnabled)
 	}
 	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
-	emitDropValidateSpan(ctx, finish)
+	emitDropValidateSpan(ctx, finish, remoteEnabled)
+	emitDropSelectSpanCacheClass(ctx)
 	if finish {
 		if remoteEnabled {
 			emitDropMaybeRemote(ctx, true)
 		}
 		emitDropFinishSpan(ctx, remoteEnabled)
 	} else {
-		emitDropBeginSpan(ctx)
+		emitDropBeginSpan(ctx, remoteEnabled)
 	}
 }
 
-func emitDropValidateSpan(ctx memoryRuntimeDropEmitter, finish bool) {
+func emitDropValidateSpan(
+	ctx memoryRuntimeDropEmitter,
+	finish bool,
+	remoteEnabled bool,
+) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()
@@ -120,7 +125,7 @@ func emitDropValidateSpan(ctx memoryRuntimeDropEmitter, finish bool) {
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, requestedBoundAt, len(e.Buf))
 	e.MovMem64RbpDispRax(dropLocalRequested)
-	emitDropValidateSpanTokenAndState(ctx, finish)
+	emitDropValidateSpanTokenAndState(ctx, finish, remoteEnabled)
 
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
 	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
@@ -131,6 +136,15 @@ func emitDropValidateSpan(ctx memoryRuntimeDropEmitter, finish bool) {
 	domainAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2007")
 	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
+	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalAuthority)
+	e.Emit(0x48, 0x39, 0xd0)
+	authorityAt := e.JzRel32()
+	emitDropFatal(ctx, "MEMRT2007")
+	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
 }
 
 func emitDropValidateSpanClassShape(ctx memoryRuntimeDropEmitter) {
@@ -174,7 +188,7 @@ func emitDropValidateSpanClassShape(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, countAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectWorkerIDOffset)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectOwnerRouteHandleOffset)
 	e.TestRaxRax()
 	workerAt := e.JnzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
@@ -242,7 +256,11 @@ func emitDropLocateSpanBlock(ctx memoryRuntimeDropEmitter) {
 	e.MovMem64RbpDispRax(dropLocalSpanBlockRecord)
 }
 
-func emitDropValidateSpanTokenAndState(ctx memoryRuntimeDropEmitter, finish bool) {
+func emitDropValidateSpanTokenAndState(
+	ctx memoryRuntimeDropEmitter,
+	finish bool,
+	remoteEnabled bool,
+) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()
@@ -270,15 +288,23 @@ func emitDropValidateSpanTokenAndState(ctx memoryRuntimeDropEmitter, finish bool
 		want = linuxX64MemoryDirectStateDropping
 	}
 	e.CmpEaxImm32(int32(want))
-	stateAt := e.JzRel32()
+	statePatches := []int{e.JzRel32()}
+	if finish && remoteEnabled {
+		e.CmpEaxImm32(int32(want | linuxX64MemoryDirectStateRemoteLeased))
+		statePatches = append(statePatches, e.JzRel32())
+	}
 	emitDropFatal(ctx, "MEMRT2006")
-	patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
+	for _, stateAt := range statePatches {
+		patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
+	}
 }
 
-func emitDropBeginSpan(ctx memoryRuntimeDropEmitter) {
+func emitDropBeginSpan(ctx memoryRuntimeDropEmitter, remoteEnabled bool) {
 	e := ctx.e
 	emitDropLoadCurrentTLSForTelemetry(ctx)
-	emitDropSelectSpanCacheClass(ctx)
+	if remoteEnabled {
+		emitDropBeginRemoteOrContinue(ctx, true)
+	}
 	emitTelemetrySpanDropBegin(e)
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
 	e.MovRdiRax()
@@ -287,6 +313,7 @@ func emitDropBeginSpan(ctx memoryRuntimeDropEmitter) {
 	e.ShlRaxImm8(32)
 	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateDropping))
 	e.MovMem64RdiDispRax(0)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -294,7 +321,6 @@ func emitDropBeginSpan(ctx memoryRuntimeDropEmitter) {
 func emitDropFinishSpan(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e := ctx.e
 	emitDropLoadCurrentTLSForTelemetry(ctx)
-	emitDropSelectSpanCacheClass(ctx)
 	// Scan every block state before decommit so freeing one local block can
 	// never revoke resident pages that still contain a live neighbor.
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockTable)
@@ -347,6 +373,7 @@ func emitDropDecommitEmptySpan(
 	advisedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, advisedAt, len(e.Buf))
@@ -361,6 +388,7 @@ func emitDropDecommitEmptySpan(
 	protectedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, protectedAt, len(e.Buf))
@@ -391,15 +419,14 @@ func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	e.MovRdiRax()
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(0)
-	emitWorkerLoadRootToRdi(e, dropLocalRoot)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootLiveCountOffset)
-	e.TestRaxRax()
-	liveAt := e.JnzRel32()
-	emitDropFatal(ctx, "MEMRT2008")
-	patchMemoryRuntimeJump(e, liveAt, len(e.Buf))
-	e.Emit(0x48, 0x83, 0xe8, 0x01)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootLiveCountOffset)
+	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
+	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
+	emitDropDebitOwnerLive(ctx)
 	emitTelemetrySpanDropComplete(e)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }

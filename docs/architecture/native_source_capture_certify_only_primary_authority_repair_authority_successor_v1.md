@@ -1,0 +1,141 @@
+# Native source capture certify-only primary-authority repair authority successor
+
+V130 preserves immutable V129 and all twelve consumed HOST_I attempts.
+The V129 HOST_I attempt reached the network once. It resolved the Binutils bound signing
+subkey, then incorrectly required the primary certification key to declare signing capability.
+Its response set and CAS stayed empty. The receipt is consumed and no retry is permitted.
+V130 selects Native V28. Recipe V14 preserves every V27 archive, authentication object,
+signature, derivation, transport identity, and authentication mode. Command registry V13
+moves only capture and pair verification to the V14 schema role.
+The producer always validates primary certification, expiry, and revocation. It requires the
+primary signing flag only when the primary is the actual detached signer. A bound subkey must
+still be valid, signing-capable, and unrevoked. The exact resolved key performs cryptographic
+verification. Every entity, binding, issuer, and signature defect fails closed.
+Generic post-expiry signatures remain forbidden. The Binutils exception binds the exact
+archive, signature, primary, subkey, algorithms, and creation time. Generic OpenPGP SHA-1
+remains forbidden. The exact GCC legacy tuple remains the only SHA-1 exception.
+The destination set and output roots advance with the new authority identities.
+A fresh external receipt is mandatory for the corrected HOST_I generation.
+The network policy is direct anonymous HTTPS with no proxy, credential, repository mount,
+ambient trust store, or retry.
+The two site receipts must bind distinct lease, attempt, and independence-domain identities.
+V1-000A evidence is the invalidation root and waits for the two external site receipts.
+No fixture is promotion evidence.
+No external publication is authorized.
+
+<!-- BEGIN TETRA_V1_CERTIFY_ONLY_PRIMARY_AUTHORITY_REPAIR_AUTHORITY_SUCCESSOR_V1 -->
+```text
+schema=tetra.v1.native-source-capture-certify-only-primary-authority-repair-authority-successor.v1
+decision=ADR-NATIVE-SOURCE-CAPTURE-CERTIFY-ONLY-PRIMARY-AUTHORITY-REPAIR-AUTHORITY-SUCCESSOR-V1
+status=ACTIVE_NORMATIVE_SUCCESSOR
+owner=V1-100
+predecessor_manifest=docs/contracts/release/v1-authority-manifest.v129.json
+predecessor_sha256=5ec3ddc5f00915f399edff32790054cd55b69d3c6cb50dd7cf44291508b320b9
+predecessor_source_commit=3d23eaadae454d46a6eefa0b103124d0aecb6027
+root_phase=V1-000A#evidence
+next_ready_phase=V1-000A#evidence
+readiness=WAITING_EXTERNAL_CAPABILITY
+capability=CAP-NATIVE-SOURCE-CAPTURE-V1
+site_count=2
+site_profiles=HOST_I,HOST_A
+capture_argv_profile=FD_3_4_5_TO_6_7_8
+verify_argv_profile=FD_3_THROUGH_11
+network_policy=DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1
+fixture_receipts=FORBIDDEN
+input_descriptor_access=SEALED_READ_ONLY_REOPEN
+output_descriptor_access=NEW_WRITE_ONLY
+failed_attempts=HOST_I-ATTEMPT-453023ed-5f18-47dc-964d-86651cd7af8e,HOST_I-V119-ATTEMPT-4e1cb97a-f7d5-46a3-8afc-01fa2dc1e809,HOST_I-V120-ATTEMPT-cb07b2e7-0cd4-414d-a66a-bec0743b170f,HOST_I-V121-ATTEMPT-411131b6-d228-48aa-b2f7-264baed50fdb,HOST_I-V122-ATTEMPT-7fb23c03-a3e7-4a50-bfe1-2c6ec96ec4e9,HOST_I-V123-ATTEMPT-80e86f7b-71ba-4aed-b661-7c37987ced33,HOST_I-V124-ATTEMPT-f5b009ea-85f1-4caa-8580-6a2b7ccbde3f,HOST_I-V125-ATTEMPT-222ae420-6af8-4494-9249-c6f877d8caa1,HOST_I-V126-ATTEMPT-c5322fea-cebc-4e4c-a740-6b4c7372bd24,HOST_I-V127-ATTEMPT-4b51ea1e-2fa6-4698-8228-4d5b55ea0a0d,HOST_I-V128-ATTEMPT-42ef60cd-51da-401c-bf3e-53b06d657301,HOST_I-V129-ATTEMPT-6ed8518e-a4cb-4a91-a3a7-d4376bea759b
+latest_failed_capture_attempt=5cbf8ceee41e7ec8166517018d9fbe6aeb93d6860b2296a652f97a316619e565
+latest_failed_attempt_failure=SOURCE_SIGNATURE_INVALID:OPENPGP_PRIMARY_KEY_NOT_SIGNING_CAPABLE
+latest_failed_attempt_network=STARTED
+latest_failed_attempt_receipt=CONSUMED
+latest_failed_attempt_response_set=EMPTY
+latest_failed_attempt_cas=EMPTY
+native_authority=docs/architecture/native_toolchain_capsule_v28.md
+native_authority_sha256=710507f2aa711b40be0f237e79fe2c4fa1750195096192a8a849735ae48ec34f
+recovery_receipt=FRESH_EXTERNAL_RECEIPT_REQUIRED
+distinct_lease_attempt_independence_domains=REQUIRED
+recipe=docs/release/v1_0/native-bootstrap-recipe.v14.json
+recipe_sha256=9c9e28302bc3ecb2110e4e161915b9d74410b4b544ad9322f88da51c0717cb6b
+recipe_id=7a473e7332b95cbddb8f7d77476d968fb74b0b273f81b249aa2348c5f7dec642
+command_registry=docs/release/v1_0/native-command-source-registry.v13.json
+command_registry_sha256=54d798e6692cefa1df211f0007f1ed61d7b8ad7efa6bf186ed16e5ba8edf2aa0
+command_registry_id=4771be2c933709f591f9ee1cc4c3e8831d375e23c48aff125aca0a394c3ead70
+destination_set_sha256=0d4e1280269865c935d20384687897b5f4108280e1ed307cf43abd895d13d587
+live_bootstrap_commit=9a268c4c39cae952b268bc86da342be2175f03d4
+live_bootstrap_tree=a1cdd49e41776ce150b790fe18f93c7611a142ae
+repair_diagnostic=reports/v1_0/provenance/native-toolchain-v27/diagnostics/binutils-certify-only-primary-v130.v1.json
+repair_diagnostic_sha256=8f781ab86b65dae5f9898b1d84f9d36fe94142082a01f9bbc86ce85ffec31079
+repair_diagnostic_evidence_class=REPAIR_DIAGNOSIS_ONLY
+openpgp_authority_scope=EXACT_REQUIRED_FINGERPRINT_ENTITY
+primary_authority_bound_signing_subkey=ALLOWED_AFTER_FULL_BINDING_VALIDATION
+primary_authority_certification_expiry_revocation=ALWAYS_VALIDATED
+primary_authority_signing_capability=REQUIRED_ONLY_WHEN_PRIMARY_IS_ACTUAL_DETACHED_SIGNER
+bound_subkey_signing_capability=REQUIRED
+cryptographic_verifier_key=EXACT_RESOLVED_PRIMARY_OR_SUBKEY_FINGERPRINT
+generic_post_expiry=FORBIDDEN
+binutils_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+binutils_source_id=SL-BINUTILS-2_46_1
+binutils_authentication_mode=OPENPGP_DETACHED_EXACT_POST_EXPIRY_SUBKEY_V1
+binutils_archive_bytes=28636456
+binutils_archive_sha256=e127a709cba24c76de8936cb7083dd768f28cd37eb010492e2f19b71eb1294e4
+binutils_signature_bytes=395
+binutils_signature_sha256=43d12006876d390ea1644cfecfad56fc71871b884dcc4826a0af1a101f677d30
+binutils_primary_fingerprint=5EF3A41171BB77E6110ED2D01F3D03348DB1A3E2
+binutils_issuer_subkey_fingerprint=25A6BB88DD9B764C6B5541C2738409F520DF9190
+binutils_issuer_key_id=738409F520DF9190
+binutils_signature_type=0
+binutils_public_key_algorithm=22
+binutils_hash_algorithm=10
+binutils_signature_creation_time_unix=1780958567
+gcc_source_id=SL-GCC-16_1
+gcc_authentication_mode=OPENPGP_DETACHED_EXACT_SHA1_LEGACY_V1
+gcc_archive_bytes=102456900
+gcc_archive_sha256=50efb4d94c3397aff3b0d61a5abd748b4dd31d9d3f2ab7be05b171d36a510f79
+gcc_signature_bytes=543
+gcc_signature_sha256=33a851c045ea2ef6f580d82b2abfb1dc75d8b270727800028ca5f40c3b4a4246
+gcc_signer_fingerprint=D3A93CAD751C2AF4F8C7AD516C35B99309B5FA62
+gcc_signature_type=0
+gcc_public_key_algorithm=1
+gcc_hash_algorithm=2
+gcc_signature_creation_time_unix=1777541050
+gcc_issuer_key_id=6C35B99309B5FA62
+generic_openpgp_sha1=FORBIDDEN
+exact_gcc_sha1_tuple=REQUIRED
+gnu_keyring_origin=https://ftp.gnu.org
+gnu_keyring_path=/gnu/gnu-keyring.gpg
+gnu_keyring_bytes=3687794
+gnu_keyring_sha256=b136fbe57ade4ee5270ca66c402cae7b50349fd07646b5b3de7962d58d4df608
+gnu_keyring_mutability=FAIL_CLOSED_EXACT_IDENTITY_NO_SERVER_IMMUTABILITY_CLAIM
+glibc_smart_http_repository=https://gitlab.com/x86-glibc/glibc.git
+glibc_tag_object=5d3654a1b7dccb7959df975ab26868612dbcd24e
+glibc_commit=1c9988e52540c844928c6d93ff45305adc2c24a0
+glibc_tree=0fa358553eb3ed41bbebeea5ea153b53b63b75d3
+glibc_archive_sha256=59cbf8ee4222ab5e0f87fe1cc27852cd881e05ac22c535c9c566bca899aa6870
+smart_http_close_policy=BOUNDED_DRAIN_THROUGH_HASHING_OBSERVER_THEN_CLOSE_V1
+smart_http_response_limit_bytes=68719476736
+intel_output=reports/v1_0/provenance/native-toolchain-v28/source-intel
+amd_output=reports/v1_0/provenance/native-toolchain-v28/source-amd
+ca_bundle=tools/roadmapexec/capsule/ca/ca-bundle.pem
+ca_bundle_sha256=d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5
+debian_keyring_sha256=506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
+external_publication=NOT_AUTHORIZED
+source_path_count=132
+source_path_set_sha256=976262d968a01872066d10408f75f48e4d94ce5562a04dec23882376a3a9f216
+repair_row_count=8
+repair_row_set_sha256=ba2b5b3f2d41f7105149c0caad4320e77a2860beada003b864bd5b75e6a9302b
+```
+<!-- END TETRA_V1_CERTIFY_ONLY_PRIMARY_AUTHORITY_REPAIR_AUTHORITY_SUCCESSOR_V1 -->
+
+<!-- BEGIN TETRA_V1_CERTIFY_ONLY_PRIMARY_AUTHORITY_REPAIR_ROWS_V1 -->
+```text
+V1-000A|binutils_exact_policy|V27_EXACT_TUPLE|V28_UNCHANGED_EXACT_TUPLE
+V1-000A|capture_consumer_schema_role|RECIPE_V13|RECIPE_V14
+V1-000A|failed_attempt_receipt|ELEVEN_CONSUMED|TWELVE_CONSUMED_AND_FORBIDDEN
+V1-000A|latest_failure|PRIMARY_AUTHORITY_SUBKEY_FILTER|CERTIFY_ONLY_PRIMARY_SIGN_FLAG
+V1-000A|output_roots|NATIVE_TOOLCHAIN_V27|NATIVE_TOOLCHAIN_V28
+V1-000A|primary_authority_signing_capability|ALWAYS_REQUIRED|REQUIRED_ONLY_FOR_PRIMARY_SIGNER
+V1-000A|recipe_registry_destination|V27_RECIPE_V13_REGISTRY_V12|V28_RECIPE_V14_REGISTRY_V13
+V1-000A|recovery_authority|V129_RETRY|V130_FRESH_RECEIPT_GENERATION
+```
+<!-- END TETRA_V1_CERTIFY_ONLY_PRIMARY_AUTHORITY_REPAIR_ROWS_V1 -->

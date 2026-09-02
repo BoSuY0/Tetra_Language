@@ -37,6 +37,27 @@ func validateInterfaceReleaseContract(report InterfaceFunctionContractsV1) error
 	for _, descriptor := range pool.Descriptors {
 		byID[descriptor.ID] = descriptor
 	}
+	actorPoolBound := false
+	for _, fn := range report.Functions {
+		if fn.Contract.ActorTask == nil ||
+			fn.Contract.ActorTask.StateDescriptor == nil {
+			continue
+		}
+		state := fn.Contract.ActorTask.StateDescriptor
+		if state.ReleasePoolDigest != pool.Digest {
+			return fmt.Errorf(
+				"interface Actor state %s release pool binding mismatch",
+				fn.Name,
+			)
+		}
+		if state.SendableRegistryDigest == "" {
+			return fmt.Errorf(
+				"interface Actor state %s has no Sendable registry binding",
+				fn.Name,
+			)
+		}
+		actorPoolBound = true
+	}
 	refs := interfaceReleaseRefs(report.Functions)
 	reachable := map[string]struct{}{}
 	for _, item := range refs {
@@ -61,6 +82,11 @@ func validateInterfaceReleaseContract(report InterfaceFunctionContractsV1) error
 			item.public,
 		); err != nil {
 			return err
+		}
+	}
+	if actorPoolBound {
+		for id := range byID {
+			reachable[id] = struct{}{}
 		}
 	}
 	unused := make([]string, 0)
@@ -111,6 +137,18 @@ func interfaceReleaseRefs(
 				ref:          *fn.Contract.Throws.ReleaseDescriptor,
 				genericArity: fn.Contract.GenericArity,
 				public:       publicClosure,
+			})
+		}
+		if fn.Contract.ActorTask != nil &&
+			fn.Contract.ActorTask.StateDescriptor != nil {
+			state := fn.Contract.ActorTask.StateDescriptor
+			refs = append(refs, interfaceReleaseRef{
+				scope: fn.Name + ":actor-state",
+				ref: releasecontract.ReleaseDescriptorRefV1{
+					Kind:         releasecontract.DescriptorRefConcrete,
+					DescriptorID: state.ReleaseDescriptorID,
+				},
+				public: true,
 			})
 		}
 	}

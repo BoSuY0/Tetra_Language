@@ -1,6 +1,7 @@
 package buildplan
 
 import (
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/format/tobj"
@@ -89,9 +90,13 @@ func TestApplyModuleObjectMetadata(t *testing.T) {
 	srcHash[0] = 0x11
 	var depHash [32]byte
 	depHash[0] = 0x22
+	profile, err := tobj.DeriveObjectRequirementsV1("linux-x64", nil)
+	if err != nil {
+		t.Fatalf("derive requirement profile: %v", err)
+	}
 
 	obj := &tobj.Object{}
-	ApplyModuleObjectMetadata(obj, ModuleObjectMetadata{
+	if err := ApplyModuleObjectMetadata(obj, ModuleObjectMetadata{
 		Target:               "linux-x64",
 		Module:               "app.main",
 		CompilerVersion:      "test-version",
@@ -100,9 +105,12 @@ func TestApplyModuleObjectMetadata(t *testing.T) {
 		MemoryPlanDigest:     "memory-plan:sha256:abc",
 		MemoryLoweringSchema: tobj.MemoryLoweringSchemaV2,
 		MemoryLoweringDigest: "lowering:sha256:def",
+		RequirementProfile:   &profile,
 		SrcHash:              srcHash,
 		WorldSigHash:         depHash,
-	})
+	}); err != nil {
+		t.Fatalf("ApplyModuleObjectMetadata: %v", err)
+	}
 
 	if obj.Target != "linux-x64" || obj.Module != "app.main" {
 		t.Fatalf("identity = (%q, %q), want linux-x64/app.main", obj.Target, obj.Module)
@@ -122,5 +130,50 @@ func TestApplyModuleObjectMetadata(t *testing.T) {
 	}
 	if obj.SrcHash != srcHash || obj.WorldSigHash != depHash {
 		t.Fatalf("hash metadata was not applied")
+	}
+	if obj.RequirementProfile == nil ||
+		obj.RequirementProfile.Schema != tobj.ObjectRequirementProfileSchemaV1 {
+		t.Fatalf("typed requirement profile was not applied: %#v", obj.RequirementProfile)
+	}
+	profile.Rows[0].Kind = 0
+	if obj.RequirementProfile.Rows[0].Kind == 0 {
+		t.Fatal("typed requirement profile rows alias caller-owned storage")
+	}
+}
+
+func TestApplyModuleObjectMetadataRejectsMissingOrTamperedRequirements(t *testing.T) {
+	valid, err := tobj.DeriveObjectRequirementsV1("linux-x64", nil)
+	if err != nil {
+		t.Fatalf("derive requirement profile: %v", err)
+	}
+	tampered := tobj.CloneObjectRequirementProfileV1(valid)
+	tampered.Rows = tampered.Rows[:len(tampered.Rows)-1]
+	windows := tobj.CloneObjectRequirementProfileV1(valid)
+	windows.Target = "windows-x64"
+
+	for _, tc := range []struct {
+		name    string
+		obj     *tobj.Object
+		profile *tobj.ObjectRequirementProfileV1
+		want    string
+	}{
+		{name: "missing object", obj: nil, profile: &valid, want: "missing object"},
+		{name: "missing profile", obj: &tobj.Object{}, want: "missing typed object requirement profile"},
+		{name: "tampered rows", obj: &tobj.Object{}, profile: &tampered, want: "digest-row identity set"},
+		{name: "target mismatch", obj: &tobj.Object{}, profile: &windows, want: "does not matc" +
+			"h object target"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ApplyModuleObjectMetadata(tc.obj, ModuleObjectMetadata{
+				Target:             "linux-x64",
+				RequirementProfile: tc.profile,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ApplyModuleObjectMetadata error = %v, want %q", err, tc.want)
+			}
+			if tc.obj != nil && tc.obj.Target != "" {
+				t.Fatalf("metadata mutated before validation failure: %#v", tc.obj)
+			}
+		})
 	}
 }

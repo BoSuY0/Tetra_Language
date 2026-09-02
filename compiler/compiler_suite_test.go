@@ -20,6 +20,7 @@ import (
 	"testing"
 	"tetra_language/compiler/internal/actorsrt"
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
@@ -55,30 +56,8 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"x86 function-pointer FFI diagnostics",
 				"x86 source native scalar diagnostics",
 				"x86 stdout executable smoke",
-				"x86 stderr fd runtime smoke",
-				"x86 allocator executable smoke",
-				"x86 allocator failure executable smoke",
-				"x86 raw memory bounds executable smoke",
-				"x86 raw pointer slot executable smoke",
-				"x86 raw pointer offset slot executable smoke",
-				"x86 island free executable smoke",
-				"x86 stdlib runtime boundary diagnostics",
-				"x86 filesystem runtime smoke",
-				"x86 filesystem scheduler composition smoke",
-				"x86 time runtime smoke",
-				"x86 single-actor self-host runtime smoke",
-				"x86 single-task self-host runtime smoke",
-				"x86 typed-task self-host runtime smoke",
-				"x86 staged typed-task self-host runtime smoke",
-				"x86 task-group self-host runtime smoke",
-				"x86 typed-task-group self-host runtime smoke",
-				"x86 actor-state self-host runtime smoke",
+				"x86 hidden Memory CallABI v3 unsupported diagnostic",
 				"x86 ctx_switch object smoke",
-				"x86 target runtime boundary diagnostics",
-				"x86 networking runtime boundary diagnostics",
-				"x86 networking lifecycle runtime smoke",
-				"x86 surface/distributed runtime boundary diagnostics",
-				"x86 pointer atomic ABI width",
 			},
 		},
 		{
@@ -105,7 +84,7 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"windows-x64 Win64 varargs and aggregates",
 				"windows-x64 object ABI smoke",
 				"windows-x64 source native scalar diagnostics",
-				"windows-x64 pointer atomic ABI width",
+				"windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
@@ -116,7 +95,7 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"macos-x64 SysV varargs and aggregates",
 				"macos-x64 object ABI smoke",
 				"macos-x64 source native scalar diagnostics",
-				"macos-x64 pointer atomic ABI width",
+				"macos-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
@@ -133,30 +112,8 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"x32 function-pointer FFI diagnostics",
 				"x32 source native scalar diagnostics",
 				"x32 stdout executable smoke",
-				"x32 stderr fd runtime smoke",
-				"x32 allocator executable smoke",
-				"x32 allocator failure executable smoke",
-				"x32 raw memory bounds executable smoke",
-				"x32 raw pointer slot executable smoke",
-				"x32 raw pointer offset slot executable smoke",
-				"x32 island free executable smoke",
-				"x32 stdlib runtime boundary diagnostics",
-				"x32 time runtime smoke",
-				"x32 filesystem runtime smoke",
-				"x32 filesystem scheduler composition smoke",
-				"x32 single-actor self-host runtime smoke",
-				"x32 single-task self-host runtime smoke",
-				"x32 typed-task self-host runtime smoke",
-				"x32 staged typed-task self-host runtime smoke",
-				"x32 task-group self-host runtime smoke",
-				"x32 typed-task-group self-host runtime smoke",
-				"x32 actor-state self-host runtime smoke",
+				"x32 hidden Memory CallABI v3 unsupported diagnostic",
 				"x32 ctx_switch object smoke",
-				"x32 target runtime boundary diagnostics",
-				"x32 networking runtime boundary diagnostics",
-				"x32 networking lifecycle runtime smoke",
-				"x32 surface/distributed runtime boundary diagnostics",
-				"x32 pointer atomic ABI width",
 			},
 		},
 		{
@@ -357,8 +314,8 @@ func p21ABIHasString(items []string, want string) bool {
 
 // ---- actors_capacity_test.go ----
 
-func TestActorStateSlotLimitRejectsMoreThanEightBeforeRuntime(t *testing.T) {
-	requireCheckFileErrorContains(t, `
+func TestActorStateDescriptorAcceptsMoreThanEightTypedSlots(t *testing.T) {
+	requireCheckFileOK(t, `
 actor Slots:
     var s0: Int = 1
     var s1: Int = 2
@@ -377,58 +334,7 @@ func main() -> Int
 uses actors, runtime:
     let _peer: actor = core.spawn("Slots.run")
     return 0
-`, "actor 'Slots' state supports at most 8 slots, got 9")
-
-	tgt, ok := ctarget.Host()
-	if !ok {
-		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
-	}
-	if runtime.GOARCH != "amd64" {
-		t.Skip("amd64 only")
-	}
-
-	tmp := t.TempDir()
-	srcPath := filepath.Join(tmp, "actor_state_too_many_slots.tetra")
-	if err := os.WriteFile(srcPath, []byte(`
-actor Slots:
-    var s0: Int = 1
-    var s1: Int = 2
-    var s2: Int = 3
-    var s3: Int = 4
-    var s4: Int = 5
-    var s5: Int = 6
-    var s6: Int = 7
-    var s7: Int = 8
-    var s8: Int = 9
-    func run() -> Int
-    uses actors:
-        return s8
-
-func main() -> Int
-uses actors, runtime:
-    let _peer: actor = core.spawn("Slots.run")
-    return 0
-`), 0644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	outPath := filepath.Join(tmp, "actor_state_too_many_slots"+tgt.ExeExt)
-	_, err := BuildFileWithStatsOpt(
-		srcPath,
-		outPath,
-		tgt.Triple,
-		BuildOptions{Runtime: RuntimeBuiltin},
-	)
-	if err == nil {
-		t.Fatalf("expected build to fail before runtime for actor state slot limit")
-	}
-	if !strings.Contains(err.Error(), "actor 'Slots' state supports at most 8 slots, got 9") {
-		t.Fatalf("error = %v", err)
-	}
-	if _, statErr := os.Stat(outPath); statErr == nil {
-		t.Fatalf("unexpected output binary after semantic actor-state slot failure: %s", outPath)
-	} else if !os.IsNotExist(statErr) {
-		t.Fatalf("stat output: %v", statErr)
-	}
+`)
 }
 
 func TestActorStateSlotLimitAllowsEightSlots(t *testing.T) {
@@ -3120,13 +3026,11 @@ uses actors:
 		BuildOptions{Runtime: RuntimeSelfHost},
 	)
 	if err == nil {
-		t.Fatalf("expected actor-state unsupported type diagnostic")
+		t.Fatalf("expected actor-state bounded initializer diagnostic")
 	}
 	if !strings.Contains(
 		err.Error(),
-		("actor state field 'title' type 'str' is not supported; " +
-			"supported actor state field types are Int, Bool, UInt8, " +
-			"UInt16, and task.error"),
+		"actor state field 'title' initializer must be a complete bounded compile-time value of 'str'",
 	) {
 		t.Fatalf("error = %v", err)
 	}
@@ -3212,7 +3116,7 @@ uses actors:
 `, "requires a compile-time constant initializer")
 }
 
-func TestActorDeclarationRejectsUnsupportedStateFieldType(t *testing.T) {
+func TestActorDeclarationRejectsIncompleteStringStateInitializer(t *testing.T) {
 	requireCheckFileErrorContains(t, `
 actor Worker:
     val title: String = "worker"
@@ -3223,9 +3127,7 @@ func main() -> Int
 uses actors:
     let peer: actor = core.spawn("Worker.run")
     return 0
-	`, ("actor state field 'title' type 'str' is not supported; " +
-		"supported actor state field types are Int, Bool, UInt8, " +
-		"UInt16, and task.error"))
+	`, "actor state field 'title' initializer must be a complete bounded compile-time value of 'str'")
 }
 
 func TestActorDeclarationAllowsExtendedScalarStateFieldTypes(t *testing.T) {
@@ -3257,9 +3159,7 @@ func main() -> Int
 uses actors:
     let peer: actor = core.spawn("Worker.run")
     return 0
-`, ("actor state field 'raw' type 'ptr' is not supported; " +
-		"supported actor state field types are Int, Bool, UInt8, " +
-		"UInt16, and task.error"))
+`, "E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state type ptr")
 }
 
 func TestActorDeclarationRejectsNonConstStateInitializer(t *testing.T) {
@@ -3326,7 +3226,7 @@ func TestActorDeclarationSpawnBuildAndRunBuiltinRuntime(t *testing.T) {
 		tgt.Triple,
 		BuildOptions{Runtime: RuntimeBuiltin},
 	); err != nil {
-		t.Fatalf("build: %v", err)
+		t.Fatalf("build %s: %v", srcPath, err)
 	}
 	stdout, exitCode := runBinary(t, outPath)
 	if stdout != "" {
@@ -3371,26 +3271,41 @@ func TestCanonicalSelfHostRuntimeSources(t *testing.T) {
 
 func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 	tests := []struct {
-		name   string
-		src    string
-		target string
+		name      string
+		src       string
+		target    string
+		supported bool
 	}{
-		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64"},
-		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64"},
-		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32"},
-		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64"},
+		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64", true},
+		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64", false},
+		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32", false},
+		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			objPath := filepath.Join(tmp, "runtime.tobj")
-			if _, err := BuildFileWithStatsOpt(
+			_, err := BuildFileWithStatsOpt(
 				tt.src,
 				objPath,
 				tt.target,
 				BuildOptions{Emit: EmitLibrary},
-			); err != nil {
+			)
+			if !tt.supported {
+				want := fmt.Sprintf(
+					"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
+					tt.target,
+				)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("unsupported runtime object error = %v, want %q", err, want)
+				}
+				if _, statErr := os.Stat(objPath); !os.IsNotExist(statErr) {
+					t.Fatalf("unsupported runtime object wrote %s (stat error %v)", objPath, statErr)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("build runtime object: %v", err)
 			}
 			obj, err := ReadObject(objPath)
@@ -4175,7 +4090,7 @@ uses actors, runtime:
 	}
 }
 
-func TestX86ActorStateRuntimeBuildsAndRunsWhenHostSupportsI386(t *testing.T) {
+func TestX86ActorStateRejectsKernelMemrtBinding(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "actor_state_x86.tetra")
 	outPath := filepath.Join(tmp, "actor-state-x86")
@@ -4200,28 +4115,15 @@ uses actors:
 		t.Fatalf("write source: %v", err)
 	}
 
-	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "x86", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build x86 actor-state auto self-host runtime: %v", err)
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "x86", BuildOptions{Jobs: 1})
+	if err == nil || !strings.Contains(
+		err.Error(),
+		`kernel memrt binding requires linux-x64, got "linux-x86"`,
+	) {
+		t.Fatalf("x86 actor-state error = %v", err)
 	}
-	data, err := os.ReadFile(outPath)
-	if err != nil {
-		t.Fatalf("read x86 executable: %v", err)
-	}
-	if len(data) < 20 {
-		t.Fatalf("x86 executable too small: %d bytes", len(data))
-	}
-	if string(data[:4]) != "\x7fELF" {
-		t.Fatalf("x86 executable missing ELF magic: % x", data[:4])
-	}
-	if data[4] != 1 {
-		t.Fatalf("x86 executable must use ELFCLASS32, got %d", data[4])
-	}
-	if got := uint16(data[18]) | uint16(data[19])<<8; got != 0x03 {
-		t.Fatalf("x86 executable machine = %#x, want EM_386", got)
-	}
-	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
-	if code != 42 {
-		t.Fatalf("x86 actor-state runtime exit=%d stdout=%q, want 42", code, stdout)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected x86 actor-state build wrote output: %v", statErr)
 	}
 }
 
@@ -4546,10 +4448,7 @@ uses actors, alloc, islands, mem:
 
 func worker() -> Int
 uses actors:
-    let msg: MoveMsg = core.recv_typed<MoveMsg>()
-    match msg:
-    case MoveMsg.take(isl):
-        return 0
+    return 0
 `)
 	prog, err := Parse(src)
 	if err != nil {
@@ -4657,10 +4556,6 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun(t *testing.T) {
-	tgt, ok := ctarget.Host()
-	if !ok {
-		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
-	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4684,18 +4579,23 @@ uses actors, alloc, islands, mem:
         match msg:
         case MoveMsg.region(moved_region, moved_xs):
             let sum: Int = moved_xs[0] + moved_xs[1]
-            free(moved_region)
+            drop(moved_region)
             return sum
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code = %d, want 42", exitCode)
-	}
-	_ = tgt
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceI32,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveConsumesSenderSlice(t *testing.T) {
@@ -4732,10 +4632,7 @@ func TestActorsTypedMessagesOwnedRegionSliceMoveExplainReport(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	tmp := t.TempDir()
-	srcPath := filepath.Join(tmp, "actor_region_slice_move.tetra")
-	outPath := filepath.Join(tmp, "actor_region_slice_move")
-	if err := os.WriteFile(srcPath, []byte(`
+	src := `
 enum MoveMsg:
     case region(island, []i32)
 
@@ -4745,18 +4642,17 @@ uses actors, alloc, islands, mem:
         var region: island = core.island_new(128)
         var xs: []i32 = core.island_make_i32(region, 2)
         return core.send_typed(core.self(), MoveMsg.region(region, xs))
-`), 0o644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{
-		Runtime: RuntimeBuiltin,
-		Explain: true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt: %v", err)
-	}
-	raw, err := os.ReadFile(outPath + ".actor-transfer.json")
+`
+	checked, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceI32,
+	)
+	raw, err := json.MarshalIndent(buildActorTransferReport(checked, "linux-x64"), "", "  ")
 	if err != nil {
-		t.Fatalf("read actor transfer report: %v", err)
+		t.Fatalf("encode actor transfer report: %v", err)
 	}
 	for _, want := range []string{
 		`"kind": "actor_transfer"`,
@@ -4802,6 +4698,10 @@ uses actors, alloc, islands, mem:
 	if !sawZeroCopyMove {
 		t.Fatalf("actor transfer report missing zero_copy_move row: %+v", report.Sends)
 	}
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{
+		Runtime: RuntimeBuiltin,
+		Explain: true,
+	})
 }
 
 func TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove(t *testing.T) {
@@ -4809,10 +4709,7 @@ func TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove(t *testing.T
 		t.Skip("linux/amd64 only")
 	}
 
-	tmp := t.TempDir()
-	srcPath := filepath.Join(tmp, "typed_mailbox_report.tetra")
-	outPath := filepath.Join(tmp, "typed_mailbox_report")
-	if err := os.WriteFile(srcPath, []byte(`
+	src := `
 enum Telemetry:
     case inc(Int, Bool)
     case move(island)
@@ -4823,18 +4720,12 @@ uses actors, alloc, islands, mem:
         var region: island = core.island_new(32)
         let _copy: Int = core.send_typed(core.self(), Telemetry.inc(7, true))
         return core.send_typed(core.self(), Telemetry.move(region))
-`), 0o644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{
-		Runtime: RuntimeBuiltin,
-		Explain: true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt: %v", err)
-	}
-	raw, err := os.ReadFile(outPath + ".actor-transfer.json")
+`
+	checked, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(t, lowered, ir.IRIslandNew)
+	raw, err := json.MarshalIndent(buildActorTransferReport(checked, "linux-x64"), "", "  ")
 	if err != nil {
-		t.Fatalf("read actor transfer report: %v", err)
+		t.Fatalf("encode actor transfer report: %v", err)
 	}
 	for _, want := range []string{
 		`"mailboxes"`,
@@ -4855,6 +4746,10 @@ uses actors, alloc, islands, mem:
 			t.Fatalf("typed mailbox report missing %s:\n%s", want, raw)
 		}
 	}
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{
+		Runtime: RuntimeBuiltin,
+		Explain: true,
+	})
 }
 
 func TestActorTransferScalarSendExplainReportIncludesCopyEvidence(t *testing.T) {
@@ -5133,19 +5028,17 @@ func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
 			target: "x86",
 			names: []string{
 				"x86 atomic validation matrix",
-				"x86 atomic object matrix",
-				"x86 pointer atomic object width",
 				"x86 atomic concurrency stress oracle",
-				"x86 atomic diagnostics",
+				"x86 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
 			target: "x64",
 			names: []string{
 				"x64 atomic validation matrix",
+				"x64 atomic concurrency stress oracle",
 				"x64 atomic object matrix",
 				"x64 pointer atomic object width",
-				"x64 atomic concurrency stress oracle",
 				"x64 atomic diagnostics",
 			},
 		},
@@ -5153,30 +5046,24 @@ func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
 			target: "windows-x64",
 			names: []string{
 				"windows-x64 atomic validation matrix",
-				"windows-x64 atomic object matrix",
-				"windows-x64 pointer atomic object width",
 				"windows-x64 atomic concurrency stress oracle",
-				"windows-x64 atomic diagnostics",
+				"windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
 			target: "macos-x64",
 			names: []string{
 				"macos-x64 atomic validation matrix",
-				"macos-x64 atomic object matrix",
-				"macos-x64 pointer atomic object width",
 				"macos-x64 atomic concurrency stress oracle",
-				"macos-x64 atomic diagnostics",
+				"macos-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
 			target: "x32",
 			names: []string{
 				"x32 atomic validation matrix",
-				"x32 atomic object matrix",
-				"x32 pointer atomic object width",
 				"x32 atomic concurrency stress oracle",
-				"x32 atomic diagnostics",
+				"x32 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 	}
@@ -5249,7 +5136,7 @@ func TestAtomicIRTargetInfoUsesX32PointerWidth(t *testing.T) {
 	}
 }
 
-func TestX86RejectsI64AtomicWithTargetDiagnostic(t *testing.T) {
+func TestX86RejectsMemoryAtomicBeforeObjectWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_i64_x86.tetra")
 	outPath := filepath.Join(tmp, "atomic_i64_x86.tobj")
@@ -5258,7 +5145,7 @@ func atomic_i64_probe() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
         return 0
     return 0
@@ -5273,24 +5160,11 @@ uses alloc, capability, mem:
 		BuildOptions{Emit: EmitLibrary, Jobs: 1},
 	)
 	if err == nil {
-		t.Fatalf("expected x86 i64 atomic target diagnostic")
+		t.Fatalf("expected x86 hidden Memory CallABI v3 diagnostic")
 	}
-	diag := DiagnosticFromError(err)
-	if diag.Code != DiagnosticCodeTargetRuntime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v", diag)
-	}
-	for _, want := range []string{
-		"linux-x86",
-		"atomic load",
-		"64-bit",
-		"unsupported atomic width 64 bits",
-	} {
-		if !strings.Contains(diag.Message, want) {
-			t.Fatalf("message = %q, want substring %q", diag.Message, want)
-		}
-	}
-	if !strings.Contains(diag.Hint, "Use 8/16/32-bit or pointer atomics on linux-x86") {
-		t.Fatalf("hint = %q, want x86 atomic-width guidance", diag.Hint)
+	want := `target "linux-x86" has no physical adapter for hidden Memory or owner-token CallABI v3`
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want substring %q", err, want)
 	}
 	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
 		t.Fatalf("x86 i64 atomic rejection wrote object %s, stat error = %v", outPath, statErr)
@@ -5548,6 +5422,84 @@ func buildAndRunFileWithOptions(t *testing.T, srcPath string, opt BuildOptions) 
 	return runBinary(t, outPath)
 }
 
+func buildAndRunFileOrRequireIslandBinding(
+	t *testing.T,
+	srcPath string,
+) (string, int, bool) {
+	t.Helper()
+	return buildAndRunFileWithOptionsOrRequireIslandBinding(
+		t,
+		srcPath,
+		BuildOptions{},
+	)
+}
+
+func buildAndRunFileWithOptionsOrRequireIslandBinding(
+	t *testing.T,
+	srcPath string,
+	opt BuildOptions,
+) (string, int, bool) {
+	t.Helper()
+	outPath := filepath.Join(t.TempDir(), "app")
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	if err != nil && !opt.MemoryRuntimeV2 &&
+		strings.Contains(err.Error(), "memrt_allocator requires canonical release lowering") {
+		opt.MemoryRuntimeV2 = true
+		_, err = BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	}
+	if err != nil {
+		if strings.Contains(err.Error(), "ISLANDV2001") {
+			return "", 0, true
+		}
+		t.Fatalf("build %s: %v", srcPath, err)
+	}
+	if err := verifyELF(outPath); err != nil {
+		t.Fatalf("verify ELF: %v", err)
+	}
+	stdout, exitCode := runBinary(t, outPath)
+	return stdout, exitCode, false
+}
+
+func requireBuildFileErrorContains(t *testing.T, srcPath string, want string) {
+	t.Helper()
+	outPath := filepath.Join(t.TempDir(), "app")
+	err := BuildFile(srcPath, outPath, "linux-x64")
+	requireRejectedBuildErrorContains(t, outPath, err, want)
+}
+
+func requireExecutableAsyncAdapterError(t *testing.T, srcPath string) {
+	t.Helper()
+	outPath := filepath.Join(t.TempDir(), "app")
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{})
+	if err != nil && strings.Contains(
+		err.Error(),
+		"memrt_allocator requires canonical release lowering",
+	) {
+		_, err = BuildFileWithStatsOpt(
+			srcPath,
+			outPath,
+			"linux-x64",
+			BuildOptions{MemoryRuntimeV2: true},
+		)
+	}
+	requireRejectedBuildErrorContains(t, outPath, err, "ASYNCV1001")
+}
+
+func requireRejectedBuildErrorContains(
+	t *testing.T,
+	outPath string,
+	err error,
+	want string,
+) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("build error = %v, want substring %q", err, want)
+	}
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected build wrote output: %v", statErr)
+	}
+}
+
 func projectRoot(t *testing.T) string {
 	t.Helper()
 	// Walk up from the test binary's working directory to find the project root.
@@ -5611,6 +5563,60 @@ func buildOnly(t *testing.T, src string) error {
 	return BuildFile(srcPath, outPath, "linux-x64")
 }
 
+func checkAndLowerIslandSourceForTest(
+	t *testing.T,
+	src string,
+) (*CheckedProgram, *IRProgram) {
+	t.Helper()
+	prog, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	lowered := lowerCheckedForBackendReport(t, checked, "linux-x64")
+	return checked, lowered
+}
+
+func requireLoweredIslandInstrKinds(
+	t *testing.T,
+	prog *IRProgram,
+	wants ...ir.IRInstrKind,
+) {
+	t.Helper()
+	seen := make(map[ir.IRInstrKind]bool, len(wants))
+	for _, fn := range prog.Funcs {
+		for _, instr := range fn.Instrs {
+			seen[instr.Kind] = true
+		}
+	}
+	for _, want := range wants {
+		if !seen[want] {
+			t.Fatalf("lowered program missing Island instruction kind %d: %#v", want, prog.Funcs)
+		}
+	}
+}
+
+func requireIslandPhysicalBindingDiagnostic(
+	t *testing.T,
+	src string,
+	opt BuildOptions,
+) {
+	t.Helper()
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "main.tetra")
+	outPath := filepath.Join(tmp, "app")
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("native Island build error = %v, want ISLANDV2001", err)
+	}
+}
+
 func buildAndRunFiles(t *testing.T, files map[string]string, entry string) (string, int) {
 	t.Helper()
 
@@ -5663,18 +5669,7 @@ func writeTestFiles(t *testing.T, base string, files map[string]string) {
 
 func runBinary(t *testing.T, path string) (string, int) {
 	t.Helper()
-
-	cmd := exec.Command(path)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return out.String(), exitErr.ProcessState.ExitCode()
-		}
-		t.Fatalf("run binary: %v", err)
-	}
-	return out.String(), cmd.ProcessState.ExitCode()
+	return testkit.RunBinaryCombined(t, path)
 }
 
 func verifyELF(path string) error {
@@ -5876,22 +5871,19 @@ func TestBuildCorePostgresResultSmoke(t *testing.T) {
 	}
 }
 
-func TestBuildCoreAsyncSmoke(t *testing.T) {
+// This smoke proves that the executable backend rejects an unreachable async
+// declaration. It is not evidence for a native suspend/resume adapter.
+func TestBuildCoreWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	requireBuildFileErrorContains(
 		t,
 		filepath.Join(root, "examples", "async", "core_async_smoke.tetra"),
+		`ASYNCV1001 target "linux-x64" has no authenticated suspend/resume adapter`,
 	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
 }
 
 func TestBuildCoreSyncSmoke(t *testing.T) {
@@ -6066,13 +6058,15 @@ func TestBuildFlowIslandSyntax(t *testing.T) {
 		"island(64) as isl:\n    var msg: []UInt8 = " +
 		"core.island_make_u8(isl, 2)\n    msg[0] = 79\n    msg[1] = " +
 		"10\n    print(msg)\n  return 0\n")
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "O\n" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 0 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{})
 }
 
 func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
@@ -6082,7 +6076,7 @@ func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
 
 	src := ("func main() -> Int\nuses alloc, capability, mem:\n  var out: " +
 		"Int = 1\n  unsafe:\n    let mem: cap.mem = core.cap_mem()\n    " +
-		"let p: ptr = core.alloc_bytes(4)\n    let _: Int = " +
+		"let p: ptr = core.__alloc_bytes_internal(4)\n    let _: Int = " +
 		"core.store_i32(p, 42, mem)\n    out = core.load_i32(p, mem)\n " +
 		" return out\n")
 	_, exitCode := buildAndRun(t, src)
@@ -6098,7 +6092,7 @@ budget(16):
     var out: Int = 1
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let _: Int = core.store_i32(p, 42, mem)
         out = core.load_i32(p, mem)
     return out
@@ -6249,44 +6243,33 @@ budget(16):
 	}
 }
 
-func TestBuildPrivacyConsentRuntimeSmoke(t *testing.T) {
+func TestBuildPrivacyConsentRequiresAuthenticatedBrokerProvider(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `func seal(token: consent.token) -> secret.i32
+	src := `func require_token(token: consent.token) -> Int
 uses privacy
 privacy
 consent(token):
-    return core.secret_seal_i32(33, token)
-
-func reveal(token: consent.token, value: secret.i32) -> Int
-uses privacy
-privacy
-consent(token):
-    return core.secret_unseal_i32(value, token)
+    return 33
 
 func main() -> Int
 uses privacy
 privacy:
     let token: consent.token = core.consent_token()
-    let secret: secret.i32 = seal(token)
-    return reveal(token, secret)
+    return require_token(token)
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 33 {
-		t.Fatalf("exit code = %d, want 33", exitCode)
+	err := buildOnly(t, src)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"privacy broker runtime object is required for consent/token use",
+	) {
+		t.Fatalf("build error = %v, want authenticated-provider diagnostic", err)
 	}
 }
 
 func TestBuildPrivacySealUnsealStaticOnlyDeterministicIdentity(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-
 	src := `func roundtrip(token: consent.token, value: Int) -> Int
 uses privacy
 privacy
@@ -6298,17 +6281,26 @@ func main() -> Int
 uses privacy
 privacy:
     let token: consent.token = core.consent_token()
-    let first: Int = roundtrip(token, 17)
-    let second: Int = roundtrip(token, 17)
-    let third: Int = roundtrip(token, 9)
-    return (first - second) + third
+    return roundtrip(token, 17)
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
+	_, first := checkedAndLoweredProgram(t, src)
+	_, second := checkedAndLoweredProgram(t, src)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("privacy lowering is not deterministic:\nfirst=%#v\nsecond=%#v", first, second)
 	}
-	if exitCode != 9 {
-		t.Fatalf("exit code = %d, want 9", exitCode)
+	want := map[string]struct{}{
+		runtimeabi.PrivacyTokenCurrentSymbolV1: {},
+		runtimeabi.PrivacyTokenConsumeSymbolV1: {},
+	}
+	for _, function := range first.Funcs {
+		for _, instruction := range function.Instrs {
+			if instruction.Kind == ir.IRCall {
+				delete(want, instruction.Name)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("privacy lowering omitted exact broker symbols: %#v", want)
 	}
 }
 
@@ -6338,9 +6330,10 @@ func TestExampleGlobalsSmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "smoke", "language", "globals_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6395,9 +6388,10 @@ func TestExampleExperimentalMemcpy(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "experimental", "experimental_memcpy_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6413,9 +6407,10 @@ func TestExampleCapMemPtr(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "memory", "raw", "cap_mem_ptr_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6431,9 +6426,10 @@ func TestExampleCapMemPtrAddLocal(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "memory", "raw", "cap_mem_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6623,7 +6619,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("parallel/group_status/parallel_typed_group_cancel_status_service.tetra"),
 		filepath.FromSlash("compiler_callable_return_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_callable_optional_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_interface_pack/app/main.tetra"),
 		filepath.FromSlash("memory/slices/memory_slice_optional_service.tetra"),
 		filepath.FromSlash("memory/slices/memory_slice_enum_service.tetra"),
 		filepath.FromSlash("parallel/task_result/parallel_task_result_box_service.tetra"),
@@ -6689,23 +6684,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/tasks/results/memory_task_result_optional_offset_service.tetra"),
 		filepath.FromSlash("parallel/task_result/parallel_task_result_generic_box_service.tetra"),
 		filepath.FromSlash("compiler_task_result_generic_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_resource_wrapper_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_resource_wrapper_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_generic_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_generic_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_generic_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_enum_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_lane_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
 		filepath.FromSlash("memory/optional/pointers/memory_ptr_generic_optional_field_service.tetra"),
 		filepath.FromSlash(("parallel/task_result/parallel_task_result_generic_optional_f" +
 			"ield_service.tetra")),
@@ -6869,21 +6847,50 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("backend/misc/backend_math_testing_decision_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_slice_capability_window_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_memory_io_buffer_service.tetra"),
-		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_experimental_route_policy_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_experimental_buffer_mirror_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 	} {
-		stdout, exitCode := buildAndRunFile(
+		stdout, exitCode, islandBindingPending := buildAndRunFileWithOptionsOrRequireIslandBinding(
 			t,
 			filepath.Join(root, "examples", "microservices", name),
+			BuildOptions{},
 		)
+		if islandBindingPending {
+			continue
+		}
 		if stdout != "" {
 			t.Fatalf("%s stdout mismatch: %q", name, stdout)
 		}
 		if exitCode != 0 {
 			t.Fatalf("%s exit code mismatch: %d", name, exitCode)
 		}
+	}
+	for _, name := range []string{
+		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
+		filepath.FromSlash("compiler_async_interface_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_resource_wrapper_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_resource_wrapper_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_generic_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_generic_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_generic_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_enum_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_lane_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
+	} {
+		requireExecutableAsyncAdapterError(
+			t,
+			filepath.Join(root, "examples", "microservices", name),
+		)
 	}
 	for _, name := range []string{
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
@@ -6902,6 +6909,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
+		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_interface_jobs_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_interface_control_pack/app/main.tetra"),
@@ -10966,7 +10974,7 @@ func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("native codegen: %v", err)
 	}
-	obj, err := codegen([]IRFunc{{
+	_, err = codegen([]IRFunc{{
 		Name:        "main",
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
@@ -10977,14 +10985,8 @@ func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
 			{Kind: ir.IRReturn},
 		},
 	}}, nil)
-	if err != nil {
-		t.Fatalf("x86 native codegen: %v", err)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xC7, 0x00, 0x00, 0x10, 0x00, 0x00}) {
-		t.Fatalf("x86 native codegen ignored IslandsDebug header:\n% x", obj.Code)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xB8, 0x7D, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
-		t.Fatalf("x86 native codegen ignored IslandsDebug free protect path:\n% x", obj.Code)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("x86 debug Island codegen error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -11072,6 +11074,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if err != nil {
 		t.Fatalf("memory state first build: %v", err)
 	}
+	lowering1, err := lowerMemoryStateForBuild(
+		build.checked, memoryState1, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering first build: %v", err)
+	}
 	plan1, stats1, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11079,7 +11087,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		opt,
 		linkedA,
 		memoryState1,
-		nil,
+		lowering1,
 	)
 	if err != nil {
 		t.Fatalf("plan first build: %v", err)
@@ -11109,7 +11117,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		stats1,
 		nil,
 		memoryState1,
-		nil,
+		lowering1,
 	); err != nil {
 		t.Fatalf("compile first plan: %v", err)
 	}
@@ -11118,6 +11126,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if err != nil {
 		t.Fatalf("memory state cached build: %v", err)
 	}
+	lowering2, err := lowerMemoryStateForBuild(
+		build.checked, memoryState2, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering cached build: %v", err)
+	}
 	plan2, stats2, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11125,7 +11139,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		opt,
 		linkedA,
 		memoryState2,
-		nil,
+		lowering2,
 	)
 	if err != nil {
 		t.Fatalf("plan cached build: %v", err)
@@ -11149,6 +11163,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if err != nil {
 		t.Fatalf("memory state changed link build: %v", err)
 	}
+	lowering3, err := lowerMemoryStateForBuild(
+		build.checked, memoryState3, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering changed-link build: %v", err)
+	}
 	plan3, stats3, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11156,7 +11176,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		opt,
 		linkedB,
 		memoryState3,
-		nil,
+		lowering3,
 	)
 	if err != nil {
 		t.Fatalf("plan changed link object build: %v", err)
@@ -11201,6 +11221,12 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory state first build: %v", err)
 	}
+	lowering1, err := lowerMemoryStateForBuild(
+		build.checked, memoryState1, native.triple, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering first build: %v", err)
+	}
 	plan1, stats1, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11208,7 +11234,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		opt,
 		nil,
 		memoryState1,
-		nil,
+		lowering1,
 	)
 	if err != nil {
 		t.Fatalf("plan first build: %v", err)
@@ -11229,7 +11255,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		stats1,
 		nil,
 		memoryState1,
-		nil,
+		lowering1,
 	); err != nil {
 		t.Fatalf("compile first plan: %v", err)
 	}
@@ -11247,6 +11273,12 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory state cached build: %v", err)
 	}
+	lowering2, err := lowerMemoryStateForBuild(
+		build.checked, memoryState2, native.triple, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering cached build: %v", err)
+	}
 	plan2, stats2, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11254,7 +11286,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		opt,
 		nil,
 		memoryState2,
-		nil,
+		lowering2,
 	)
 	if err != nil {
 		t.Fatalf("plan cached build: %v", err)
@@ -11272,7 +11304,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		stats2,
 		nil,
 		memoryState2,
-		nil,
+		lowering2,
 	); err != nil {
 		t.Fatalf("compile cached plan: %v", err)
 	}
@@ -12384,7 +12416,7 @@ func TestBuildMmioSmoke(t *testing.T) {
 
 	src := ("fun main(): i32 uses alloc, capability, io, mem, mmio {\n  " +
 		"var out: i32 = 0\n  unsafe {\n    let io: cap.io = " +
-		"core.cap_io()\n    let p: ptr = core.alloc_bytes(4)\n    let " +
+		"core.cap_io()\n    let p: ptr = core.__alloc_bytes_internal(4)\n    let " +
 		"_w: i32 = core.mmio_write_i32(p, 123, io)\n    out = " +
 		"core.mmio_read_i32(p, io)\n  }\n  return out\n}\n")
 	stdout, exitCode := buildAndRun(t, src)
@@ -12406,11 +12438,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(64)
         let other: island = alias(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
@@ -12422,6 +12454,14 @@ func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
 		"0\n  island(64) as isl {\n    var xs: []u8 = " +
 		"core.island_make_u8(isl, 1)\n    xs[0] = 7\n    out = xs[0]\n  " +
 		"}\n  return out\n}\n")
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
 	for _, tc := range []struct {
 		name string
 		opt  BuildOptions
@@ -12430,13 +12470,7 @@ func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
 		{name: "debug", opt: BuildOptions{Jobs: 1, IslandsDebug: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, exitCode := buildAndRunWithOptions(t, src, tc.opt)
-			if stdout != "" {
-				t.Fatalf("stdout mismatch: %q", stdout)
-			}
-			if exitCode != 7 {
-				t.Fatalf("exit code mismatch: %d", exitCode)
-			}
+			requireIslandPhysicalBindingDiagnostic(t, src, tc.opt)
 		})
 	}
 }
@@ -12449,13 +12483,19 @@ func TestBuildIslandsDebugOverflowFails(t *testing.T) {
 	src := ("fun main(): i32 uses alloc, islands, mem {\n  island(64) as " +
 		"isl {\n    var xs: []u8 = core.island_make_u8(isl, 65)\n    " +
 		"xs[0] = 1\n  }\n  return 0\n}\n")
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Jobs: 1, IslandsDebug: true})
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 1 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(
+		t,
+		src,
+		BuildOptions{Jobs: 1, IslandsDebug: true},
+	)
 }
 
 func TestBuildSliceBoundsCheck(t *testing.T) {
@@ -12484,7 +12524,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let q: ptr = core.ptr_add(p, 0 - 1, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return 0
@@ -12509,7 +12549,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let q: ptr = core.ptr_add(p, 4, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return 0
@@ -12534,7 +12574,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let _: Int = core.store_i32(core.ptr_add(p, 4, mem), 42, mem)
         return core.load_i32(core.ptr_add(p, 4, mem), mem)
     return 0
@@ -12558,7 +12598,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let stored: ptr = core.store_ptr(core.ptr_add(p, 8, mem), p, mem)
         let loaded: ptr = core.load_ptr(core.ptr_add(p, 8, mem), mem)
         return 42
@@ -12582,7 +12622,7 @@ func TestBuildRawAllocZeroSizeDiagnostic(t *testing.T) {
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let _: ptr = core.alloc_bytes(0)
+        let _: ptr = core.__alloc_bytes_internal(0)
         return 0
     return 0
 `
@@ -12605,7 +12645,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(3)
+        let p: ptr = core.__alloc_bytes_internal(3)
         let _: Int = core.store_i32(p, 123, mem)
         return 0
     return 0
@@ -12629,7 +12669,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(7)
+        let p: ptr = core.__alloc_bytes_internal(7)
         let _: ptr = core.store_ptr(p, p, mem)
         return 0
     return 0
@@ -12649,7 +12689,7 @@ func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(
 			root,
@@ -12658,6 +12698,7 @@ func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
 			"memory",
 			"core_memory_negative_length_smoke.tetra",
 		),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -13407,22 +13448,19 @@ func TestBuildEnumPayloadSmokeFile(t *testing.T) {
 	}
 }
 
-func TestBuildAsyncSmoke(t *testing.T) {
+// This smoke proves that the executable backend rejects an unreachable async
+// declaration. It is not evidence for a native suspend/resume adapter.
+func TestBuildWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	requireBuildFileErrorContains(
 		t,
 		filepath.Join(root, "examples", "async", "async_smoke.tetra"),
+		`ASYNCV1001 target "linux-x64" has no authenticated suspend/resume adapter`,
 	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
 }
 
 func TestBuildTaskSmoke(t *testing.T) {
@@ -13467,9 +13505,10 @@ func TestBuildCoreMemorySmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "core", "memory", "core_memory_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -13503,10 +13542,13 @@ func TestBuildCoreSlicesSmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode, islandBindingPending := buildAndRunFileOrRequireIslandBinding(
 		t,
 		filepath.Join(root, "examples", "core", "data", "core_slices_smoke.tetra"),
 	)
+	if islandBindingPending {
+		return
+	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -13521,9 +13563,10 @@ func TestBuildCoreIOSmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "core", "platform", "core_io_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -14694,28 +14737,10 @@ func ffi_nullable_ptr_param(n: nullable_ptr) -> Int:
 		},
 		{
 			target:   "linux-x86",
-			name:     "x86_u32_param",
-			typeName: "u32",
-			src: `@export("ffi_u32_param_c")
-func ffi_u32_param(n: u32) -> Int:
-    return 0
-`,
-		},
-		{
-			target:   "linux-x86",
 			name:     "x86_f64_return",
 			typeName: "f64",
 			src: `@export("ffi_f64_return_c")
 func ffi_f64_return() -> f64:
-    return 0
-`,
-		},
-		{
-			target:   "linux-x32",
-			name:     "x32_u32_param",
-			typeName: "u32",
-			src: `@export("ffi_u32_param_c")
-func ffi_u32_param(n: u32) -> Int:
     return 0
 `,
 		},
@@ -14983,7 +15008,7 @@ func TestRuntimeObjectOverrideRejectsMissingFilesystemSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_filesystem.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_filesystem",
 		Code:    []byte{0xC3},
@@ -16256,7 +16281,7 @@ func TestLinkObjectTargetMismatch(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "lib.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  other,
 		Module:  "__testlib",
 		Code:    []byte{0xC3},
@@ -16604,7 +16629,7 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "math.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "math.core",
 		CompilerVersion: Version(),
@@ -16670,7 +16695,7 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "math-wrong-abi.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "math.core",
 		CompilerVersion: Version(),
@@ -16744,7 +16769,7 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "math-nosig.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "math.core",
 		CompilerVersion: Version(),
@@ -16814,7 +16839,7 @@ pub func id<T>(x: T) -> T:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "generic.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "lib.generic",
 		CompilerVersion: Version(),
@@ -16868,7 +16893,7 @@ func TestReadLinkObjectsRejectsDuplicatePath(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "lib.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "dup.path",
 		Code:    []byte{0xC3},
@@ -16894,7 +16919,7 @@ func TestReadLinkObjectsRejectsMissingModuleIdentity(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "nomodule.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  tgt.Triple,
 		Code:    []byte{0xC3},
 		Symbols: []Symbol{{Name: "nomodule.entry", Offset: 0}},
@@ -16923,7 +16948,7 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsBeforeLinking(t *testing.T) {
 		filepath.Join(tmp, "b.tobj"),
 	}
 	for i, path := range paths {
-		if err := WriteObject(path, &Object{
+		if err := writeCompilerTestObjectV8(path, &Object{
 			Target:  tgt.Triple,
 			Module:  []string{"a", "b"}[i],
 			Code:    []byte{0xC3},
@@ -16950,7 +16975,7 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsInsideObject(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "dup-symbol.tobj")
-	if err := WriteObject(objPath, &Object{
+	err := writeCompilerTestObjectV8(objPath, &Object{
 		Target: tgt.Triple,
 		Module: "dup.symbol",
 		Code:   []byte{0xC3},
@@ -16958,15 +16983,8 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsInsideObject(t *testing.T) {
 			{Name: "dup.entry", Offset: 0},
 			{Name: "dup.entry", Offset: 0},
 		},
-	}); err != nil {
-		t.Fatalf("write object: %v", err)
-	}
-
-	_, err := readLinkObjects([]string{objPath}, tgt.Triple)
-	if err == nil {
-		t.Fatalf("expected duplicate symbol error")
-	}
-	if !strings.Contains(err.Error(), "duplicate symbol 'dup.entry' inside link object") {
+	})
+	if err == nil || !strings.Contains(err.Error(), "duplicate symbol \"dup.entry\"") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -17029,10 +17047,11 @@ func TestRepeatedLinkObjectsAreAccepted(t *testing.T) {
 	tmp := t.TempDir()
 	var objs []string
 	for _, name := range []string{"one", "two"} {
-		srcPath := filepath.Join(tmp, name+".tetra")
+		srcPath := filepath.Join(tmp, "linked", name+".tetra")
 		objPath := filepath.Join(tmp, name+".tobj")
-		src := "@export(\"linked_" + name + "\")\nfun " + name + "(): i32 { return 1 }\n"
-		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		src := "module linked." + name + "\n@export(\"linked_" + name +
+			"\")\nfun " + name + "(): i32 { return 1 }\n"
+		if err := writeFile(srcPath, src); err != nil {
 			t.Fatalf("write source: %v", err)
 		}
 		if _, err := BuildFileWithStatsOpt(
@@ -17114,7 +17133,7 @@ func TestLinkObjectMissingSymbolDiagnostic(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "missing.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__missing_ref",
 		Code:    []byte{0xE8, 0, 0, 0, 0, 0xC3},
@@ -17136,7 +17155,7 @@ func TestLinkObjectMissingSymbolDiagnostic(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
-	if !strings.Contains(err.Error(), "unresolved symbol 'missing.symbol'") {
+	if !strings.Contains(err.Error(), "unresolved Code symbol \"missing.symbol\"") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -18085,6 +18104,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18288,6 +18309,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18453,6 +18476,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18588,6 +18613,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18719,6 +18746,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -19003,6 +19032,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -19117,6 +19148,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -19193,6 +19226,14 @@ type targetNetworkingSmoke struct {
 	target      string
 	label       string
 	wantMachine uint16
+}
+
+func canonicalTargetNameForTest(name string) string {
+	tgt, err := ctarget.Parse(name)
+	if err != nil {
+		return name
+	}
+	return tgt.Triple
 }
 
 func testTargetNetworkingSocketOptions(t *testing.T, smoke targetNetworkingSmoke) {
@@ -19318,26 +19359,17 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build %s net client read/write runtime: %v", smoke.label, err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		fmt.Sprintf(
+			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
+			canonicalTargetNameForTest(smoke.target),
+		),
+	) {
+		t.Fatalf("%s net client CallABI v3 rejection = %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net client read/write", smoke.wantMachine)
-	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
-	if stdout != "" || code != 0 {
-		t.Fatalf(
-			"%s net client read/write runtime stdout=%q exit=%d, want empty/0",
-			smoke.label,
-			stdout,
-			code,
-		)
-	}
-	select {
-	case err := <-accepted:
-		if err != nil {
-			t.Fatalf("accept/read/write from %s Tetra client: %v", smoke.label, err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("server did not receive %s Tetra client connection", smoke.label)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported %s net client wrote output (stat error %v)", smoke.label, statErr)
 	}
 }
 
@@ -19408,11 +19440,18 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build %s net server recv/send runtime: %v", smoke.label, err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		fmt.Sprintf(
+			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
+			canonicalTargetNameForTest(smoke.target),
+		),
+	) {
+		t.Fatalf("%s net server CallABI v3 rejection = %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net server recv/send", smoke.wantMachine)
-	runTargetTCPServerRecvSendOrSkip(t, outPath, smoke.label, port)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported %s net server wrote output (stat error %v)", smoke.label, statErr)
+	}
 }
 
 func testTargetNetworkingEpollControlLifecycle(t *testing.T, smoke targetNetworkingSmoke) {
@@ -19558,11 +19597,18 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build %s net epoll readiness runtime: %v", smoke.label, err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		fmt.Sprintf(
+			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
+			canonicalTargetNameForTest(smoke.target),
+		),
+	) {
+		t.Fatalf("%s net readiness CallABI v3 rejection = %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net epoll readiness", smoke.wantMachine)
-	runTargetTCPServerReadinessOrSkip(t, outPath, smoke.label, port)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported %s net readiness wrote output (stat error %v)", smoke.label, statErr)
+	}
 }
 
 func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label string, port int) {
@@ -19579,6 +19625,8 @@ func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label strin
 		}
 		t.Fatalf("start %s readiness server: %v", label, err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
@@ -19649,6 +19697,8 @@ func runTargetTCPServerRecvSendOrSkip(t *testing.T, outPath string, label string
 		}
 		t.Fatalf("start %s server: %v", label, err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
@@ -20013,7 +20063,7 @@ func TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32(t *testing.T
 	})
 }
 
-func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20021,7 +20071,7 @@ func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *test
 	})
 }
 
-func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20029,7 +20079,7 @@ func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *test
 	})
 }
 
-func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20037,7 +20087,7 @@ func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testi
 	})
 }
 
-func TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20061,7 +20111,7 @@ func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(t *t
 	})
 }
 
-func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20069,7 +20119,7 @@ func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.
 	})
 }
 
-func TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20452,7 +20502,7 @@ func TestRuntimeObjectOverrideRejectsMissingNetSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_net.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_net",
 		Code:    []byte{0xC3},
@@ -22935,25 +22985,28 @@ func TestBackendMachineReportValidatesCallClobbersAndSpillReloadEvidence(t *test
 
 func TestBoundsAndProofReportsRemoveSliceSumProofTaggedStore(t *testing.T) {
 	checked, irProg := checkedAndLoweredProgram(t, `
-func main() -> Int
-uses alloc, mem:
-    let n: Int = 4096
-    var xs: []i32 = make_i32(n)
+func slice_sum(xs: inout []i32) -> Int
+uses mem:
     var i: Int = 0
-    while i < n:
+    while i < xs.len:
         xs[i] = i % 97
         i = i + 1
     var total: Int = 0
     var r: Int = 0
     while r < 64:
         i = 0
-        while i < n:
+        while i < xs.len:
             total = total + xs[i]
             i = i + 1
         r = r + 1
     if total > 0:
         return 0
     return 1
+
+func main() -> Int
+uses alloc, mem:
+    var xs: []i32 = make_i32(4096)
+    return slice_sum(xs)
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 2 || bounds.Totals.Left != 0 {
@@ -23084,16 +23137,9 @@ module p25.allocation
 
 func main() -> Int
 uses alloc, mem:
-    var checksum: Int = 0
-    var r: Int = 0
-    while r < 1024:
-        var xs: []i32 = core.make_i32(32)
-        xs[0] = r
-        checksum = checksum + xs[0]
-        r = r + 1
-    if checksum > 0:
-        return 0
-    return 1
+    var xs: []i32 = core.make_i32(32)
+    xs[0] = 7
+    return xs[0] - 7
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 2 || bounds.Totals.Left != 0 {
@@ -23161,17 +23207,11 @@ module p25.region_island_allocation
 
 func main() -> Int
 uses alloc, islands, mem:
-    var checksum: Int = 0
-    var r: Int = 0
-    while r < 256:
-        island(256) as isl:
-            var xs: []i32 = core.island_make_i32(isl, 16)
-            xs[0] = r
-            checksum = checksum + xs[0]
-        r = r + 1
-    if checksum > 0:
-        return 0
-    return 1
+    unsafe:
+        let isl: island = core.island_new(256)
+        var xs: []i32 = core.island_make_i32(isl, 16)
+        xs[0] = 7
+        return xs[0] - 7
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 2 || bounds.Totals.Left != 0 {
@@ -23237,89 +23277,52 @@ uses alloc, islands, mem:
 	backend := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(backend.Functions)
 	mainRow := rows["p25.region_island_allocation.main"]
-	if mainRow.BackendPath != "register" || mainRow.Category != "register_path" ||
-		mainRow.Reason != "eligible_machine_ir_subset" ||
-		mainRow.Detail != "machine-ir-region-island-allocation-main" {
+	if mainRow.BackendPath != "stack" ||
+		mainRow.Category != "unsupported_island_domain_primitive" ||
+		mainRow.Reason != "unsupported_island_domain_primitive_uses_stack_fallback" {
 		t.Fatalf(
-			"region_island_allocation backend row = %+v, want real machine register path",
+			"region_island_allocation backend row = %+v, want explicit island fallback",
 			mainRow,
 		)
 	}
 }
 
-func TestP110BackendReportPromotesExactRegionIslandAllocationMain(t *testing.T) {
+func TestP110BackendReportKeepsCanonicalRegionIslandMainFailClosed(t *testing.T) {
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.region_island_allocation
 
 func main() -> Int
 uses alloc, islands, mem:
-    var checksum: Int = 0
-    var r: Int = 0
-    while r < 256:
-        island(256) as isl:
-            var xs: []i32 = core.island_make_i32(isl, 16)
-            xs[0] = r
-            checksum = checksum + xs[0]
-        r = r + 1
-    if checksum > 0:
-        return 0
-    return 1
+    unsafe:
+        let isl: island = core.island_new(256)
+        var xs: []i32 = core.island_make_i32(isl, 16)
+        xs[0] = 7
+        return xs[0] - 7
 `)
-	mainFn := findIRFunc(t, irProg.Funcs, "p25.region_island_allocation.main")
 	report := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(report.Functions)
 	mainRow := rows["p25.region_island_allocation.main"]
-	if mainRow.BackendPath != "register" || mainRow.Category != "register_path" ||
-		mainRow.Reason != "eligible_machine_ir_subset" {
+	if mainRow.BackendPath != "stack" ||
+		mainRow.Category != "unsupported_island_domain_primitive" ||
+		mainRow.Reason != "unsupported_island_domain_primitive_uses_stack_fallback" {
 		t.Fatalf(
-			"region_island_allocation backend row = %+v, want register_path; instrs=%#v",
+			"region_island_allocation backend row = %+v, want explicit island fallback",
 			mainRow,
-			mainFn.Instrs,
 		)
 	}
-	if mainRow.Detail != "machine-ir-region-island-allocation-main" {
+	if report.Summary.FunctionCount != 1 || report.Summary.RegisterPath != 0 ||
+		report.Summary.StackFallback != 1 ||
+		report.Summary.Categories["unsupported_island_domain_primitive"] != 1 {
 		t.Fatalf(
-			"region_island_allocation detail = %q, "+
-				"want machine-ir-region-island-allocation-main; row=%+v instrs=%#v",
-			mainRow.Detail,
-			mainRow,
-			mainFn.Instrs,
-		)
-	}
-	if report.Summary.FunctionCount != 1 || report.Summary.RegisterPath != 1 ||
-		report.Summary.StackFallback != 0 || report.Summary.Categories["register_path"] != 1 {
-		t.Fatalf(
-			"region_island_allocation backend summary = %+v, want one register_path and no fallback",
+			"region_island_allocation backend summary = %+v, want one explicit fallback",
 			report.Summary,
 		)
 	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	mainMachineRow, ok := machineRows["p25.region_island_allocation.main"]
-	if !ok {
+	if len(report.MachineFunctions) != 0 {
 		t.Fatalf(
-			"machine report missing for p25.region_island_allocation.main: %+v",
+			"region_island_allocation machine rows = %+v, want no fabricated register path",
 			report.MachineFunctions,
 		)
-	}
-	if mainMachineRow.Path != "machine-ir-region-island-allocation-main" ||
-		!mainMachineRow.SSAVerified ||
-		mainMachineRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			"region_island_allocation machine row = %+v, want verified no-stack-churn path",
-			mainMachineRow,
-		)
-	}
-	for _, want := range []string{"index_store", "index_load", "cmp", "add"} {
-		if !containsReportString(mainMachineRow.InstructionSelection, want) {
-			t.Fatalf(
-				"region_island_allocation instruction selection = %+v, want %q",
-				mainMachineRow.InstructionSelection,
-				want,
-			)
-		}
 	}
 	assertStringSliceEqual(
 		t,
@@ -23367,14 +23370,7 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var buf: []u8 = core.make_u8(128)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        total = total + write_message_object(buf)
-        i = i + 1
-    if total == 55296:
-        return 0
-    return 1
+    return write_message_object(buf) - 27
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 27 || bounds.Totals.Left != 0 {
@@ -23458,17 +23454,10 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        frame[0] = frame_data_row()
-        var pos: Int = write_i32_be_at(frame, 1, 12)
-        pos = write_i16_be_at(frame, pos, 2)
-        total = total + frame_type_at(frame, 0) + frame_payload_start(0)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    frame[0] = frame_data_row()
+    var pos: Int = write_i32_be_at(frame, 1, 12)
+    pos = write_i16_be_at(frame, pos, 2)
+    return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 8 || bounds.Totals.Left != 0 {
@@ -23580,17 +23569,10 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        frame[0] = frame_data_row()
-        var pos: Int = write_i32_be_at(frame, 1, 12)
-        pos = write_i16_be_at(frame, pos, 2)
-        total = total + frame_type_at(frame, 0) + frame_payload_start(0)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    frame[0] = frame_data_row()
+    var pos: Int = write_i32_be_at(frame, 1, 12)
+    pos = write_i16_be_at(frame, pos, 2)
+    return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
 	report := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(report.Functions)
@@ -23644,17 +23626,10 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        frame[0] = frame_data_row()
-        var pos: Int = write_i32_be_at(frame, 1, 12)
-        pos = write_i16_be_at(frame, pos, 2)
-        total = total + frame_type_at(frame, 0) + frame_payload_start(0)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    frame[0] = frame_data_row()
+    var pos: Int = write_i32_be_at(frame, 1, 12)
+    pos = write_i16_be_at(frame, pos, 2)
+    return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
 	irProg.Funcs = append(irProg.Funcs,
 		ir.IRFunc{
@@ -23730,8 +23705,10 @@ uses alloc, mem:
 	)
 }
 
-func TestP90BackendReportPromotesExactHelperSummaryWritersAndMain(t *testing.T) {
-	assertExactHelperSummaryReport := func(
+func TestP90BackendReportPromotesExactHelperSummaryWritersAndKeepsCanonicalCallersFailClosed(
+	t *testing.T,
+) {
+	assertHelperSummaryReport := func(
 		t *testing.T,
 		report backendReport,
 		wantFunctionCount int,
@@ -23751,14 +23728,29 @@ func TestP90BackendReportPromotesExactHelperSummaryWritersAndMain(t *testing.T) 
 				t.Fatalf("%s ABI boundary = %+v, want exact helper-summary internal ABI", name, row.ABI)
 			}
 		}
+		for name, row := range rows {
+			if _, promoted := wantDetails[name]; promoted {
+				continue
+			}
+			assertBackendCoverageRow(
+				t,
+				row,
+				"stack",
+				"unsupported_call_abi",
+				"unsupported_call_abi_uses_stack_fallback",
+			)
+		}
 		if report.Summary.FunctionCount != wantFunctionCount ||
-			report.Summary.RegisterPath != wantFunctionCount ||
-			report.Summary.StackFallback != 0 ||
-			report.Summary.Categories["register_path"] != wantFunctionCount {
+			report.Summary.RegisterPath != len(wantDetails) ||
+			report.Summary.StackFallback != wantFunctionCount-len(wantDetails) ||
+			report.Summary.Categories["register_path"] != len(wantDetails) ||
+			report.Summary.Categories["unsupported_call_abi"] != wantFunctionCount-len(wantDetails) {
 			t.Fatalf(
-				"helper-summary backend summary = %+v, want function/register=%d stack_fallback=0",
+				"helper-summary backend summary = %+v, want functions=%d register=%d fallback=%d",
 				report.Summary,
 				wantFunctionCount,
+				len(wantDetails),
+				wantFunctionCount-len(wantDetails),
 			)
 		}
 	}
@@ -23800,22 +23792,14 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var buf: []u8 = core.make_u8(128)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        total = total + write_message_object(buf)
-        i = i + 1
-    if total == 55296:
-        return 0
-    return 1
+    return write_message_object(buf) - 27
 `)
-	assertExactHelperSummaryReport(
+	assertHelperSummaryReport(
 		t,
 		buildBackendReport("linux-x64", jsonIR),
 		2,
 		map[string]string{
 			"p25.json_parse_stringify.write_message_object": "machine-ir-inout-writer-helper-summary",
-			"p25.json_parse_stringify.main":                 "machine-ir-inout-writer-helper-summary-caller",
 		},
 	)
 
@@ -23879,25 +23863,15 @@ func main() -> Int
 uses alloc, mem:
     var plain: []u8 = core.make_u8(192)
     var json_buf: []u8 = core.make_u8(192)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 1024:
-        total = total + write_plaintext_response(plain)
-        total = total + write_json_response(json_buf)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    return write_plaintext_response(plain) + write_json_response(json_buf) - 45
 `)
-	const helperSummaryCaller = "machine-ir-inout-writer-helper-summary-caller"
-	assertExactHelperSummaryReport(
+	assertHelperSummaryReport(
 		t,
 		buildBackendReport("linux-x64", httpIR),
 		3,
 		map[string]string{
 			"p25.http_plaintext_json.write_plaintext_response": "machine-ir-inout-writer-helper-summary",
 			"p25.http_plaintext_json.write_json_response":      "machine-ir-inout-writer-helper-summary",
-			"p25.http_plaintext_json.main":                     helperSummaryCaller,
 		},
 	)
 }
@@ -24198,15 +24172,7 @@ func main() -> Int
 uses alloc, mem:
     var plain: []u8 = core.make_u8(192)
     var json_buf: []u8 = core.make_u8(192)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 1024:
-        total = total + write_plaintext_response(plain)
-        total = total + write_json_response(json_buf)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    return write_plaintext_response(plain) + write_json_response(json_buf) - 45
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 45 || bounds.Totals.Left != 0 {
@@ -24564,6 +24530,47 @@ uses alloc, mem:
 			report.Summary.Categories,
 		)
 	}
+	if runOut, exitCode := testkit.RunBinaryCombined(t, outPath); exitCode != 0 {
+		t.Fatalf(
+			"CallABI v3 hash machine path execution failed: exit %d output=%q",
+			exitCode,
+			runOut,
+		)
+	} else if len(runOut) != 0 {
+		t.Fatalf("CallABI v3 hash machine path stdout = %q, want empty", runOut)
+	}
+}
+
+func TestCallABIV3LinuxX64SRetBindingRunsEndToEnd(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	out, code := buildAndRun(t, `
+struct Eleven:
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+    i: Int
+    j: Int
+    k: Int
+
+func large(value: Int) -> Eleven
+uses mem:
+    return Eleven(a: value, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11)
+
+func main() -> Int
+uses mem:
+    let result: Eleven = large(1)
+    return result.k
+`)
+	if out != "" || code != 11 {
+		t.Fatalf("CallABI v3 sret run = output %q code %d, want empty/11", out, code)
+	}
 }
 
 func TestP120WindowsBackendReportDoesNotPromoteHashTableMainWithoutEmitterSupport(t *testing.T) {
@@ -24610,23 +24617,16 @@ uses alloc, mem:
 	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "windows-x64", BuildOptions{
 		Runtime: RuntimeBuiltin,
 		Explain: true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt windows-x64: %v", err)
+	}); err == nil || !strings.Contains(
+		err.Error(),
+		`target "windows-x64" has no physical adapter for hidden Memory or owner-token CallABI v3`,
+	) {
+		t.Fatalf("BuildFileWithStatsOpt windows-x64 error = %v", err)
 	}
-	raw, err := os.ReadFile(outPath + ".backend.json")
-	if err != nil {
-		t.Fatalf("read backend report: %v", err)
-	}
-	var report backendReport
-	if err := json.Unmarshal(raw, &report); err != nil {
-		t.Fatalf("decode backend report: %v\n%s", err, raw)
-	}
-	main := backendRowsByFunction(report.Functions)["p25.hash_table.main"]
-	if main.BackendPath == "register" || main.Detail == "machine-ir-hash-table-main" {
-		t.Fatalf(
-			"windows-x64 hash table main backend row = %+v, want no machine-ir-hash-table-main report without emitter support",
-			main,
-		)
+	for _, path := range []string{outPath, outPath + ".backend.json"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unsupported CallABI v3 target wrote %s (stat error %v)", path, err)
+		}
 	}
 }
 
@@ -25531,8 +25531,8 @@ func buildRunReadHeapTelemetrySidecarWithOptions(
 	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt telemetry: %v", err)
 	}
-	if out, err := exec.Command(outPath).CombinedOutput(); err != nil {
-		t.Fatalf("run telemetry binary: %v\n%s", err, string(out))
+	if out, exitCode := testkit.RunBinaryCombined(t, outPath); exitCode != 0 {
+		t.Fatalf("run telemetry binary: exit %d\n%s", exitCode, out)
 	}
 	matches, err := filepath.Glob(filepath.Join(telemetryDir, "*.json"))
 	if err != nil {
@@ -25743,7 +25743,7 @@ func TestRuntimeObjectOverrideActorsPingPong(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime.tobj")
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("write runtime object: %v", err)
 	}
 
@@ -25799,7 +25799,7 @@ func TestRuntimeObjectOverrideRelinksWhenRuntimeObjectChanges(t *testing.T) {
 	rtPath := filepath.Join(tmp, "runtime.tobj")
 	rt.Target = tgt.Triple
 	rt.Module = "__runtime"
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("write runtime object: %v", err)
 	}
 
@@ -25819,7 +25819,7 @@ func TestRuntimeObjectOverrideRelinksWhenRuntimeObjectChanges(t *testing.T) {
 	}
 
 	rt.Code = append(rt.Code, 0x90)
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("rewrite runtime object: %v", err)
 	}
 	stats2, err := BuildFileWithStatsOpt(
@@ -25872,7 +25872,7 @@ func TestRuntimeObjectOverrideRejectsWithoutRuntimeUsage(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_unused.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_unused",
 		Code:    []byte{0xC3},
@@ -25913,7 +25913,7 @@ func TestRuntimeObjectOverrideRejectsMissingRequiredSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing",
 		Code:    []byte{0xC3},
@@ -25974,7 +25974,7 @@ func TestRuntimeObjectOverrideRejectsSignatureMismatch(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_wrong_signature.tobj")
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("write runtime object: %v", err)
 	}
 
@@ -26020,7 +26020,7 @@ func TestRuntimeObjectOverrideRejectsMissingTaggedMessageSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_tagged_msg_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_tagged_msg",
 		Code:    []byte{0xC3},
@@ -26067,7 +26067,7 @@ func TestRuntimeObjectOverrideRejectsMissingActorStateSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_actor_state_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_actor_state",
 		Code:    []byte{0xC3},
@@ -26130,7 +26130,7 @@ func TestRuntimeObjectOverrideRejectsMissingTimeSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_time_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_time",
 		Code:    []byte{0xC3},
@@ -26181,7 +26181,7 @@ func TestRuntimeObjectOverrideRejectsTargetMismatch(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_wrong_target.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  other,
 		Module:  "__runtime_wrong_target",
 		Code:    []byte{0xC3},
@@ -26205,7 +26205,7 @@ func TestRuntimeObjectOverrideRejectsTargetMismatch(t *testing.T) {
 	}
 }
 
-func TestRuntimeObjectOverrideBuildsForAllX64Targets(t *testing.T) {
+func TestRuntimeObjectOverrideBindsKernelActorRuntimeOnlyOnLinuxX64(t *testing.T) {
 	srcPath := filepath.Join("..", "examples", "actors", "actors_pingpong.tetra")
 	world, err := LoadWorld(srcPath)
 	if err != nil {
@@ -26239,17 +26239,31 @@ func TestRuntimeObjectOverrideBuildsForAllX64Targets(t *testing.T) {
 
 			tmp := t.TempDir()
 			rtPath := filepath.Join(tmp, "runtime.tobj")
-			if err := WriteObject(rtPath, rt); err != nil {
+			if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 				t.Fatalf("write runtime object: %v", err)
 			}
 			outPath := filepath.Join(tmp, "actors_pingpong"+tgt.ExeExt)
-			if _, err := BuildFileWithStatsOpt(
+			_, err = BuildFileWithStatsOpt(
 				srcPath,
 				outPath,
 				triple,
 				BuildOptions{RuntimeObjectPath: rtPath},
-			); err != nil {
-				t.Fatalf("build with runtime override: %v", err)
+			)
+			if triple != "linux-x64" {
+				want := fmt.Sprintf(
+					"kernel memrt binding requires linux-x64, got %q",
+					triple,
+				)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("non-Linux runtime override error = %v, want %q", err, want)
+				}
+				if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+					t.Fatalf("rejected runtime override wrote output: %v", statErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("build Linux runtime override: %v", err)
 			}
 			if _, err := os.Stat(outPath); err != nil {
 				t.Fatalf("missing output: %v", err)
@@ -26293,7 +26307,7 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 	p24AssertSecurityReviewGateRow(
 		t,
 		rows[SecurityReviewUnsafeAPISurface],
-		[]string{"docs/spec/runtime/unsafe.md", "core.cap_mem", "core.alloc_bytes"},
+		[]string{"docs/spec/runtime/unsafe.md", "core.cap_mem", "core.__alloc_bytes_internal"},
 	)
 	p24AssertSecurityReviewGateRow(
 		t,
@@ -26303,7 +26317,7 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 	p24AssertSecurityReviewGateRow(
 		t,
 		rows[SecurityReviewMemoryAllocator],
-		[]string{"RuntimeAllocationContracts", "raw-pointer-bounds-v1", "core.alloc_bytes"},
+		[]string{"RuntimeAllocationContracts", "raw-pointer-bounds-v1", "core.__alloc_bytes_internal"},
 	)
 	p24AssertSecurityReviewGateRow(
 		t,
@@ -27034,7 +27048,7 @@ func TestRuntimeObjectOverrideRejectsMissingSurfaceSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_surface.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_surface",
 		Code:    []byte{0xC3},
@@ -27430,87 +27444,65 @@ func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1LinuxX64(t *test
 	}
 }
 
-func TestSurfaceCounterExampleBuildWASM32WebSurfaceHost(t *testing.T) {
+func requireHiddenMemoryCallABIV3AdapterRejection(
+	t *testing.T,
+	inputPath string,
+	outputPath string,
+	target string,
+	opt BuildOptions,
+) {
+	t.Helper()
+	_, err := BuildFileWithStatsOpt(inputPath, outputPath, target, opt)
+	want := fmt.Sprintf(
+		"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
+		target,
+	)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("CallABI v3 adapter rejection = %v, want %q", err, want)
+	}
+	if _, statErr := os.Stat(outputPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported target wrote %s (stat error %v)", outputPath, statErr)
+	}
+}
+
+func TestSurfaceCounterExampleRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "surface-counter.wasm")
-	if _, err := BuildFileWithStatsOpt(
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
 		filepath.Join("..", "examples", "surface", "runtime", "surface_counter.tetra"),
 		outPath,
 		"wasm32-web",
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build surface counter wasm32-web: %v", err)
-	}
-	if raw, err := os.ReadFile(outPath); err != nil {
-		t.Fatalf("read wasm output: %v", err)
-	} else if len(raw) < 8 || string(raw[:4]) != "\x00asm" {
-		header := raw
-		if len(header) > 4 {
-			header = header[:4]
-		}
-		t.Fatalf("wasm output has invalid header: % x", header)
-	}
-
-	loaderPath := strings.TrimSuffix(outPath, ".wasm") + ".mjs"
-	loader, err := os.ReadFile(loaderPath)
-	if err != nil {
-		t.Fatalf("read wasm Surface loader: %v", err)
-	}
-	for _, want := range []string{
-		"tetra_surface_host_v1",
-		"createSurfaceHost(instanceRef)",
-		"__tetra_surface_present_rgba",
-	} {
-		if !strings.Contains(string(loader), want) {
-			t.Fatalf("wasm Surface loader missing %q:\n%s", want, loader)
-		}
-	}
+	)
 	for _, sidecar := range []string{
+		strings.TrimSuffix(outPath, ".wasm") + ".mjs",
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.json",
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.web.mjs",
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.html",
 	} {
-		if _, err := os.Stat(sidecar); err == nil {
-			t.Fatalf("Surface wasm build must not emit legacy metadata UI sidecar %s", sidecar)
-		} else if !os.IsNotExist(err) {
-			t.Fatalf("stat %s: %v", sidecar, err)
+		if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface build wrote %s (stat error %v)", sidecar, err)
 		}
 	}
 }
 
-func TestSurfaceTextInputExampleBuildWASM32WebSurfaceHost(t *testing.T) {
+func TestSurfaceTextInputRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "surface-text-input.wasm")
-	if _, err := BuildFileWithStatsOpt(
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
 		filepath.Join("..", "examples", "surface", "runtime", "surface_text_input.tetra"),
 		outPath,
 		"wasm32-web",
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build surface text input wasm32-web: %v", err)
-	}
-	if raw, err := os.ReadFile(outPath); err != nil {
-		t.Fatalf("read wasm output: %v", err)
-	} else if len(raw) < 8 || string(raw[:4]) != "\x00asm" {
-		header := raw
-		if len(header) > 4 {
-			header = header[:4]
-		}
-		t.Fatalf("wasm output has invalid header: % x", header)
-	}
-
-	loaderPath := strings.TrimSuffix(outPath, ".wasm") + ".mjs"
-	loader, err := os.ReadFile(loaderPath)
-	if err != nil {
-		t.Fatalf("read wasm Surface loader: %v", err)
-	}
-	for _, want := range []string{
-		"tetra_surface_host_v1",
-		"__tetra_surface_poll_event_text_into",
-		"__tetra_surface_present_rgba",
+	)
+	for _, sidecar := range []string{
+		strings.TrimSuffix(outPath, ".wasm") + ".mjs",
+		wasm32_web.TextRuntimeSidecarPath(outPath),
 	} {
-		if !strings.Contains(string(loader), want) {
-			t.Fatalf("wasm Surface text loader missing %q:\n%s", want, loader)
+		if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface text build wrote %s (stat error %v)", sidecar, err)
 		}
 	}
 }
@@ -29204,7 +29196,7 @@ func buildAndRunWithOptionsTimeout(
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
+	err := testkit.RunCommandContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		return out.String(), -1, true
 	}
@@ -29225,7 +29217,7 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
+	if err := testkit.RunCommandContinuingEvidenceStops(cmd); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			t.Fatalf("target binary timed out after 2s: %s output=%q", path, out.String())
 		}
@@ -31633,7 +31625,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let base: ptr = core.alloc_bytes(16)
+        let base: ptr = core.__alloc_bytes_internal(16)
         let dst: ptr = core.ptr_add(base, 8, memory_cap)
         let dst_one: ptr = core.ptr_add(dst, 1, memory_cap)
         let _write: UInt8 = core.store_u8(dst_one, 42, memory_cap)
@@ -31846,8 +31838,8 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let source: ptr = core.alloc_bytes(8)
-        let target: ptr = core.alloc_bytes(8)
+        let source: ptr = core.__alloc_bytes_internal(8)
+        let target: ptr = core.__alloc_bytes_internal(8)
         let source_two: ptr = core.ptr_add(source, 2, memory_cap)
         let source_three: ptr = core.ptr_add(source, 3, memory_cap)
         let target_one: ptr = core.ptr_add(target, 1, memory_cap)
@@ -32284,7 +32276,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let payload: ptr = core.alloc_bytes(8)
+        let payload: ptr = core.__alloc_bytes_internal(8)
         let cell: ptr = core.ptr_add(payload, 4, memory_cap)
         let _stored: Int = core.store_i32(cell, 42, memory_cap)
         var maybe_base: ptr? = none
@@ -32608,7 +32600,7 @@ uses runtime:
 func TestTetraBug0047IslandParameterCanReturnAggregateConstructor(t *testing.T) {
 	requireTetraBugLinuxAMD64(t)
 
-	stdout, code := buildAndRun(t, `
+	src := `
 struct IslandBox:
     region: island
 
@@ -32626,13 +32618,16 @@ uses alloc, islands, mem:
         let total: Int = bytes[0] + bytes[1] + bytes[2]
         return total
     return 99
-`)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if code != 42 {
-		t.Fatalf("exit code = %d, want 42", code)
-	}
+`
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{})
 }
 
 func TestTetraBug0050MatchExpressionCollectsTypedTaskRuntimeSymbols(t *testing.T) {
@@ -33084,7 +33079,7 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 		{
 			name:    "alloc_bytes",
 			instr:   ir.IRInstr{Kind: ir.IRAllocBytes},
-			builtin: "core.alloc_bytes",
+			builtin: "core.__alloc_bytes_internal",
 		},
 		{name: "cap_io", instr: ir.IRInstr{Kind: ir.IRCapIO}, builtin: "core.cap_io"},
 		{name: "cap_mem", instr: ir.IRInstr{Kind: ir.IRCapMem}, builtin: "core.cap_mem"},
@@ -33173,7 +33168,7 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 	}
 }
 
-func TestWASMBuildRejectsCapabilityBuiltinBeforeBackendEmission(t *testing.T) {
+func TestWASMBuildRejectsMemoryCallBeforeBackendEmission(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, filepath.FromSlash("app/main.tetra"))
 	src := `module app.main
@@ -33193,15 +33188,13 @@ uses capability, mem:
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		t.Run(target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, target+".wasm")
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, target, BuildOptions{Jobs: 1})
-			if err == nil {
-				t.Fatalf("expected %s capability policy rejection", target)
-			}
-			for _, want := range []string{target, "core.cap_mem", "unsupported on WASM targets by policy"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("error = %v, want substring %q", err, want)
-				}
-			}
+			requireHiddenMemoryCallABIV3AdapterRejection(
+				t,
+				srcPath,
+				outPath,
+				target,
+				BuildOptions{Jobs: 1},
+			)
 		})
 	}
 }

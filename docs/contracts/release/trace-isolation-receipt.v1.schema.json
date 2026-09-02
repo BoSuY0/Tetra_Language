@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/trace-isolation-receipt.v1.schema.json",
+  "title": "Tetra trace-isolation receipt diagnostic rendering v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "magic_hex",
+    "bytes",
+    "abi",
+    "image_role",
+    "flags",
+    "authenticated_launch_attempt",
+    "build_input_digest",
+    "executable_closure_digest",
+    "elf_property_digest",
+    "process_identity_digest",
+    "kernel_transcript_digest",
+    "boot_negative_set_digest",
+    "parent_receipt_digest",
+    "child_launch_plan_digest",
+    "resolved_seccomp_lineage_digest",
+    "self_digest",
+    "starttime_ticks",
+    "protected_exec_generation",
+    "task_count",
+    "tracer_pid",
+    "dumpable",
+    "kernel_state",
+    "reserved_zero",
+    "receipt_hex",
+    "receipt_sha256"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.security.trace-isolation-receipt.v1"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "magic_hex": {
+      "const": "5445545241545241434549534f563100"
+    },
+    "bytes": {
+      "const": 512
+    },
+    "abi": {
+      "const": 1
+    },
+    "image_role": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 6
+    },
+    "flags": {
+      "const": 31
+    },
+    "authenticated_launch_attempt": {
+      "$ref": "#/$defs/raw32"
+    },
+    "build_input_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "executable_closure_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "elf_property_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "process_identity_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "kernel_transcript_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "boot_negative_set_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "parent_receipt_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "child_launch_plan_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "resolved_seccomp_lineage_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "self_digest": {
+      "$ref": "#/$defs/raw32"
+    },
+    "starttime_ticks": {
+      "$ref": "#/$defs/u64hex"
+    },
+    "protected_exec_generation": {
+      "type": "string",
+      "pattern": "^(?!0000000000000000)[0-9a-f]{16}$"
+    },
+    "task_count": {
+      "const": 1
+    },
+    "tracer_pid": {
+      "const": 0
+    },
+    "dumpable": {
+      "const": 0
+    },
+    "kernel_state": {
+      "const": 1
+    },
+    "reserved_zero": {
+      "type": "string",
+      "pattern": "^0{192}$"
+    },
+    "receipt_hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{1024}$"
+    },
+    "receipt_sha256": {
+      "$ref": "#/$defs/raw32"
+    }
+  },
+  "$defs": {
+    "raw32": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "u64hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    }
+  }
+}

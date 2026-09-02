@@ -27,11 +27,24 @@ func window_spec_required_words(title: borrow String) -> Int:
     let count: Int = window_spec_title_len(title)
     return window_spec_header_words() + (count + 2) / 3
 
-func write_window_spec(out: inout []i32, width_26_6: Int, height_26_6: Int, scale_26_6: Int, flags: Int, parent: Int, title: borrow String) -> Int
+func write_window_spec(
+    out: inout []i32,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    flags: Int,
+    parent: Int,
+    title: borrow String
+) -> Int
 uses mem:
     let title_len: Int = window_spec_title_len(title)
     let required: Int = window_spec_header_words() + (title_len + 2) / 3
-    if width_26_6 <= 0 || height_26_6 <= 0 || scale_26_6 <= 0 || flags < 0 || parent < 0 || title_len > window_spec_max_title_bytes():
+    if width_26_6 <= 0 ||
+       height_26_6 <= 0 ||
+       scale_26_6 <= 0 ||
+       flags < 0 ||
+       parent < 0 ||
+       title_len > window_spec_max_title_bytes():
         return scene.error_invalid()
     if required < window_spec_header_words() || out.len < required:
         return scene.error_capacity()
@@ -68,7 +81,11 @@ func window_spec_title_byte_unchecked(spec: borrow []i32, index: Int) -> Int:
     return word / 65536 % 256
 
 func window_spec_title_byte(spec: borrow []i32, index: Int) -> Int:
-    if spec.len < window_spec_header_words() || spec[6] < 0 || index < 0 || index >= spec[6] || window_spec_header_words() + (spec[6] + 2) / 3 != spec.len:
+    if spec.len < window_spec_header_words() ||
+       spec[6] < 0 ||
+       index < 0 ||
+       index >= spec[6] ||
+       window_spec_header_words() + (spec[6] + 2) / 3 != spec.len:
         return -1
     return window_spec_title_byte_unchecked(spec, index)
 
@@ -80,7 +97,8 @@ func window_spec_utf8_valid(spec: borrow []i32) -> Bool:
         if first <= 127:
             index = index + 1
         else if first >= 194 && first <= 223:
-            if index + 1 >= count || !event_utf8_continuation(window_spec_title_byte_unchecked(spec, index + 1)):
+            if index + 1 >= count ||
+               !event_utf8_continuation(window_spec_title_byte_unchecked(spec, index + 1)):
                 return false
             index = index + 2
         else if first >= 224 && first <= 239:
@@ -107,7 +125,8 @@ func window_spec_utf8_valid(spec: borrow []i32) -> Bool:
                 return false
             if first != 240 && first != 244 && !event_utf8_continuation(fourth_sequence_second):
                 return false
-            if !event_utf8_continuation(window_spec_title_byte_unchecked(spec, index + 2)) || !event_utf8_continuation(window_spec_title_byte_unchecked(spec, index + 3)):
+            if !event_utf8_continuation(window_spec_title_byte_unchecked(spec, index + 2)) ||
+               !event_utf8_continuation(window_spec_title_byte_unchecked(spec, index + 3)):
                 return false
             index = index + 4
         else:
@@ -115,7 +134,16 @@ func window_spec_utf8_valid(spec: borrow []i32) -> Bool:
     return true
 
 func validate_window_spec(spec: borrow []i32) -> Int:
-    if spec.len < window_spec_header_words() || spec[0] != packet_version() || spec[1] <= 0 || spec[2] <= 0 || spec[3] <= 0 || spec[4] < 0 || spec[5] < 0 || spec[6] < 0 || spec[6] > window_spec_max_title_bytes() || spec[7] != 0:
+    if spec.len < window_spec_header_words() ||
+       spec[0] != packet_version() ||
+       spec[1] <= 0 ||
+       spec[2] <= 0 ||
+       spec[3] <= 0 ||
+       spec[4] < 0 ||
+       spec[5] < 0 ||
+       spec[6] < 0 ||
+       spec[6] > window_spec_max_title_bytes() ||
+       spec[7] != 0:
         return scene.error_invalid()
     let title_words: Int = (spec[6] + 2) / 3
     if window_spec_header_words() + title_words != spec.len:
@@ -196,7 +224,13 @@ func align_eight(value: Int) -> Int:
         return -1
     return (value + 7) / 8 * 8
 
-func packet_required_bytes(display: borrow []u8, resources: borrow []u8, damage: borrow []u8, metrics: borrow []u8, accessibility: borrow []u8) -> Int:
+func packet_required_bytes(
+    display: borrow []u8,
+    resources: borrow []u8,
+    damage: borrow []u8,
+    metrics: borrow []u8,
+    accessibility: borrow []u8
+) -> Int:
     var total: Int = packet_header_bytes()
     total = align_eight(total + display.len)
     if total < 0:
@@ -236,14 +270,24 @@ func get_i32(packet: borrow []u8, offset: Int) -> Int:
     if offset < 0 || offset > packet.len - 4:
         return -2147483648
     if packet[offset + 3] >= 128:
-        let magnitude: Int = 255 - packet[offset] + (255 - packet[offset + 1]) * 256 + (255 - packet[offset + 2]) * 65536 + (255 - packet[offset + 3]) * 16777216
+        let magnitude: Int = 255 -
+            packet[offset] +
+            (255 - packet[offset + 1]) * 256 +
+            (255 - packet[offset + 2]) * 65536 +
+            (255 - packet[offset + 3]) * 16777216
         return 0 - magnitude - 1
-    return packet[offset] + packet[offset + 1] * 256 + packet[offset + 2] * 65536 + packet[offset + 3] * 16777216
+    return packet[offset] +
+        packet[offset + 1] * 256 +
+        packet[offset + 2] * 65536 +
+        packet[offset + 3] * 16777216
 
 func display_section_required_bytes(list: borrow scene.DisplayList) -> Int:
-    if scene.display_list_generation(list) <= 0 || list.active_words_len < scene.display_header_stride() || list.active_span_len < scene.display_span_header_stride():
+    if scene.display_list_generation(list) <= 0 ||
+       list.active_words_len < scene.display_header_stride() ||
+       list.active_span_len < scene.display_span_header_stride():
         return -scene.error_invalid()
-    if list.active_words_len > (packet_max_bytes() - section_header_bytes()) / 4 - list.active_span_len:
+    if list.active_words_len >
+       (packet_max_bytes() - section_header_bytes()) / 4 - list.active_span_len:
         return -scene.error_capacity()
     return section_header_bytes() + (list.active_words_len + list.active_span_len) * 4
 
@@ -274,14 +318,25 @@ uses mem:
     return required
 
 func validate_display_section(value: borrow []u8) -> Int:
-    if value.len < section_header_bytes() || get_i32(value, 0) != display_section_magic() || get_i32(value, 4) != packet_version() || get_i32(value, 8) <= 0 || get_i32(value, 20) != 0:
+    if value.len < section_header_bytes() ||
+       get_i32(value, 0) != display_section_magic() ||
+       get_i32(value, 4) != packet_version() ||
+       get_i32(value, 8) <= 0 ||
+       get_i32(value, 20) != 0:
         return scene.error_invalid()
     let word_count: Int = get_i32(value, 12)
     let span_words: Int = get_i32(value, 16)
-    if word_count < scene.display_header_stride() || span_words < scene.display_span_header_stride() || span_words > (value.len - section_header_bytes()) / 4 || word_count > (value.len - section_header_bytes()) / 4 - span_words || section_header_bytes() + (word_count + span_words) * 4 != value.len:
+    if word_count < scene.display_header_stride() ||
+       span_words < scene.display_span_header_stride() ||
+       span_words > (value.len - section_header_bytes()) / 4 ||
+       word_count > (value.len - section_header_bytes()) / 4 - span_words ||
+       section_header_bytes() + (word_count + span_words) * 4 != value.len:
         return scene.error_invalid()
     let words_offset: Int = section_header_bytes()
-    if get_i32(value, words_offset) != scene.display_magic() || get_i32(value, words_offset + 4) != get_i32(value, 8) || get_i32(value, words_offset + 8) != word_count || get_i32(value, words_offset + 16) != scene.error_ok():
+    if get_i32(value, words_offset) != scene.display_magic() ||
+       get_i32(value, words_offset + 4) != get_i32(value, 8) ||
+       get_i32(value, words_offset + 8) != word_count ||
+       get_i32(value, words_offset + 16) != scene.error_ok():
         return scene.error_invalid()
     let command_count: Int = get_i32(value, words_offset + 12)
     if command_count < 0:
@@ -292,7 +347,9 @@ func validate_display_section(value: borrow []u8) -> Int:
         if cursor > word_count - scene.display_command_header_stride():
             return scene.error_invalid()
         let record_length: Int = get_i32(value, words_offset + (cursor + 1) * 4)
-        if record_length < scene.display_command_header_stride() || record_length > word_count || cursor > word_count - record_length:
+        if record_length < scene.display_command_header_stride() ||
+           record_length > word_count ||
+           cursor > word_count - record_length:
             return scene.error_invalid()
         cursor = cursor + record_length
         command = command + 1
@@ -300,12 +357,19 @@ func validate_display_section(value: borrow []u8) -> Int:
         return scene.error_invalid()
     let spans_offset: Int = words_offset + word_count * 4
     let span_count: Int = get_i32(value, spans_offset + 4)
-    if get_i32(value, spans_offset) != scene.display_magic() || span_count < 0 || span_count > (span_words - scene.display_span_header_stride()) / scene.display_span_stride() || scene.display_span_header_stride() + span_count * scene.display_span_stride() != span_words:
+    if get_i32(value, spans_offset) != scene.display_magic() ||
+       span_count < 0 ||
+       span_count >
+       (span_words - scene.display_span_header_stride()) / scene.display_span_stride() ||
+       scene.display_span_header_stride() + span_count * scene.display_span_stride() != span_words:
         return scene.error_invalid()
     return scene.error_ok()
 
 func display_section_matches(value: borrow []u8, list: borrow scene.DisplayList) -> Bool:
-    if validate_display_section(value) != scene.error_ok() || get_i32(value, 8) != scene.display_list_generation(list) || get_i32(value, 12) != list.active_words_len || get_i32(value, 16) != list.active_span_len:
+    if validate_display_section(value) != scene.error_ok() ||
+       get_i32(value, 8) != scene.display_list_generation(list) ||
+       get_i32(value, 12) != list.active_words_len ||
+       get_i32(value, 16) != list.active_span_len:
         return false
     var index: Int = 0
     let words_base: Int = scene.display_active_words_base(list)
@@ -323,7 +387,11 @@ func display_section_matches(value: borrow []u8, list: borrow scene.DisplayList)
     return true
 
 func resource_section_required_bytes(resources: borrow cpu.FrameResources, generation: Int) -> Int:
-    if generation <= 0 || resources.count < 0 || resources.image_count < 0 || resources.count > resources.entries.len / cpu.glyph_entry_stride() || resources.image_count > resources.image_entries.len / cpu.image_entry_stride():
+    if generation <= 0 ||
+       resources.count < 0 ||
+       resources.image_count < 0 ||
+       resources.count > resources.entries.len / cpu.glyph_entry_stride() ||
+       resources.image_count > resources.image_entries.len / cpu.image_entry_stride():
         return -scene.error_invalid()
     var glyph_bytes: Int = 0
     var glyph_index: Int = 0
@@ -346,21 +414,32 @@ func resource_section_required_bytes(resources: borrow cpu.FrameResources, gener
         let image_length: Int = resources.image_entries[image_base + 13]
         if resources.image_entries[image_base + 8] != generation:
             return -scene.error_state()
-        if image_start < 0 || image_length < 0 || image_start > resources.image_pixels.len - image_length:
+        if image_start < 0 ||
+           image_length < 0 ||
+           image_start > resources.image_pixels.len - image_length:
             return -scene.error_invalid()
         if image_start + image_length > image_bytes:
             image_bytes = image_start + image_length
         image_index = image_index + 1
     let glyph_words: Int = resources.count * cpu.glyph_entry_stride()
     let image_words: Int = resources.image_count * cpu.image_entry_stride()
-    if glyph_words < 0 || image_words < 0 || glyph_words > (packet_max_bytes() - resource_section_header_bytes()) / 4 || image_words > (packet_max_bytes() - resource_section_header_bytes()) / 4 - glyph_words:
+    if glyph_words < 0 ||
+       image_words < 0 ||
+       glyph_words > (packet_max_bytes() - resource_section_header_bytes()) / 4 ||
+       image_words > (packet_max_bytes() - resource_section_header_bytes()) / 4 - glyph_words:
         return -scene.error_capacity()
     let metadata_bytes: Int = (glyph_words + image_words) * 4
-    if glyph_bytes > packet_max_bytes() - resource_section_header_bytes() - metadata_bytes || image_bytes > packet_max_bytes() - resource_section_header_bytes() - metadata_bytes - glyph_bytes:
+    if glyph_bytes > packet_max_bytes() - resource_section_header_bytes() - metadata_bytes ||
+       image_bytes >
+       packet_max_bytes() - resource_section_header_bytes() - metadata_bytes - glyph_bytes:
         return -scene.error_capacity()
     return resource_section_header_bytes() + metadata_bytes + glyph_bytes + image_bytes
 
-func write_resource_section(out: inout []u8, resources: borrow cpu.FrameResources, generation: Int) -> Int
+func write_resource_section(
+    out: inout []u8,
+    resources: borrow cpu.FrameResources,
+    generation: Int
+) -> Int
 uses mem:
     let required: Int = resource_section_required_bytes(resources, generation)
     if required <= 0:
@@ -379,7 +458,8 @@ uses mem:
     index = 0
     while index < resources.image_count:
         let image_base: Int = index * cpu.image_entry_stride()
-        let image_end: Int = resources.image_entries[image_base + 12] + resources.image_entries[image_base + 13]
+        let image_end: Int = resources.image_entries[image_base + 12] +
+            resources.image_entries[image_base + 13]
         if image_end > image_bytes:
             image_bytes = image_end
         index = index + 1
@@ -414,7 +494,17 @@ uses mem:
     return required
 
 func validate_resource_section(value: borrow []u8) -> Int:
-    if value.len < resource_section_header_bytes() || get_i32(value, 0) != resource_section_magic() || get_i32(value, 4) != packet_version() || get_i32(value, 8) <= 0 || get_i32(value, 12) < 0 || get_i32(value, 16) != cpu.glyph_entry_stride() || get_i32(value, 20) < 0 || get_i32(value, 24) != cpu.image_entry_stride() || get_i32(value, 28) < 0 || get_i32(value, 32) < 0 || get_i32(value, 36) != 0:
+    if value.len < resource_section_header_bytes() ||
+       get_i32(value, 0) != resource_section_magic() ||
+       get_i32(value, 4) != packet_version() ||
+       get_i32(value, 8) <= 0 ||
+       get_i32(value, 12) < 0 ||
+       get_i32(value, 16) != cpu.glyph_entry_stride() ||
+       get_i32(value, 20) < 0 ||
+       get_i32(value, 24) != cpu.image_entry_stride() ||
+       get_i32(value, 28) < 0 ||
+       get_i32(value, 32) < 0 ||
+       get_i32(value, 36) != 0:
         return scene.error_invalid()
     let generation: Int = get_i32(value, 8)
     let glyph_count: Int = get_i32(value, 12)
@@ -424,7 +514,10 @@ func validate_resource_section(value: borrow []u8) -> Int:
     if glyph_count > (value.len - resource_section_header_bytes()) / 4 / cpu.glyph_entry_stride():
         return scene.error_invalid()
     let glyph_words: Int = glyph_count * cpu.glyph_entry_stride()
-    if image_count > (value.len - resource_section_header_bytes() - glyph_words * 4) / 4 / cpu.image_entry_stride():
+    if image_count >
+       (value.len - resource_section_header_bytes() - glyph_words * 4) /
+       4 /
+       cpu.image_entry_stride():
         return scene.error_invalid()
     let image_words: Int = image_count * cpu.image_entry_stride()
     let metadata_bytes: Int = (glyph_words + image_words) * 4
@@ -480,7 +573,11 @@ func resource_section_image_bytes(value: borrow []u8) -> Int:
 
 func damage_section_required_bytes(plan: borrow frame.FramePlan) -> Int:
     let count: Int = frame.tile_count(plan)
-    if plan.generation <= 0 || plan.width <= 0 || plan.height <= 0 || plan.tile_size <= 0 || count < 0:
+    if plan.generation <= 0 ||
+       plan.width <= 0 ||
+       plan.height <= 0 ||
+       plan.tile_size <= 0 ||
+       count < 0:
         return -scene.error_invalid()
     if count > (packet_max_bytes() - section_header_bytes()) / 8:
         return -scene.error_capacity()
@@ -501,30 +598,50 @@ uses mem:
     let _reserved: Int = put_i32(out, 20, 0)
     var index: Int = 0
     while index < frame.tile_count(plan):
-        let _tile_x: Int = put_i32(out, section_header_bytes() + index * 8, frame.tile_x(plan, index))
-        let _tile_y: Int = put_i32(out, section_header_bytes() + index * 8 + 4, frame.tile_y(plan, index))
+        let _tile_x: Int = put_i32(
+            out,
+            section_header_bytes() + index * 8,
+            frame.tile_x(plan, index)
+        )
+        let _tile_y: Int = put_i32(
+            out,
+            section_header_bytes() + index * 8 + 4,
+            frame.tile_y(plan, index)
+        )
         index = index + 1
     return required
 
 func validate_damage_section(value: borrow []u8) -> Int:
-    if value.len < section_header_bytes() || get_i32(value, 0) != damage_section_magic() || get_i32(value, 4) != packet_version() || get_i32(value, 8) <= 0 || get_i32(value, 16) <= 0 || get_i32(value, 20) != 0:
+    if value.len < section_header_bytes() ||
+       get_i32(value, 0) != damage_section_magic() ||
+       get_i32(value, 4) != packet_version() ||
+       get_i32(value, 8) <= 0 ||
+       get_i32(value, 16) <= 0 ||
+       get_i32(value, 20) != 0:
         return scene.error_invalid()
     let count: Int = get_i32(value, 12)
-    if count < 0 || count > (value.len - section_header_bytes()) / 8 || section_header_bytes() + count * 8 != value.len:
+    if count < 0 ||
+       count > (value.len - section_header_bytes()) / 8 ||
+       section_header_bytes() + count * 8 != value.len:
         return scene.error_invalid()
     var index: Int = 0
     while index < count:
-        if get_i32(value, section_header_bytes() + index * 8) < 0 || get_i32(value, section_header_bytes() + index * 8 + 4) < 0:
+        if get_i32(value, section_header_bytes() + index * 8) < 0 ||
+           get_i32(value, section_header_bytes() + index * 8 + 4) < 0:
             return scene.error_invalid()
         index = index + 1
     return scene.error_ok()
 
 func damage_section_matches(value: borrow []u8, plan: borrow frame.FramePlan) -> Bool:
-    if validate_damage_section(value) != scene.error_ok() || get_i32(value, 8) != plan.generation || get_i32(value, 12) != frame.tile_count(plan) || get_i32(value, 16) != plan.tile_size:
+    if validate_damage_section(value) != scene.error_ok() ||
+       get_i32(value, 8) != plan.generation ||
+       get_i32(value, 12) != frame.tile_count(plan) ||
+       get_i32(value, 16) != plan.tile_size:
         return false
     var index: Int = 0
     while index < frame.tile_count(plan):
-        if get_i32(value, section_header_bytes() + index * 8) != frame.tile_x(plan, index) || get_i32(value, section_header_bytes() + index * 8 + 4) != frame.tile_y(plan, index):
+        if get_i32(value, section_header_bytes() + index * 8) != frame.tile_x(plan, index) ||
+           get_i32(value, section_header_bytes() + index * 8 + 4) != frame.tile_y(plan, index):
             return false
         index = index + 1
     return true
@@ -540,22 +657,46 @@ func damage_tile_count(value: borrow []u8) -> Int:
     return get_i32(value, 12)
 
 func damage_tile_x(value: borrow []u8, index: Int) -> Int:
-    if validate_damage_section(value) != scene.error_ok() || index < 0 || index >= get_i32(value, 12):
+    if validate_damage_section(value) != scene.error_ok() ||
+       index < 0 ||
+       index >= get_i32(value, 12):
         return -1
     return get_i32(value, section_header_bytes() + index * 8)
 
 func damage_tile_y(value: borrow []u8, index: Int) -> Int:
-    if validate_damage_section(value) != scene.error_ok() || index < 0 || index >= get_i32(value, 12):
+    if validate_damage_section(value) != scene.error_ok() ||
+       index < 0 ||
+       index >= get_i32(value, 12):
         return -1
     return get_i32(value, section_header_bytes() + index * 8 + 4)
 
 func metrics_section_required_bytes() -> Int:
     return 48
 
-func write_metrics_section(out: inout []u8, generation: Int, flags: Int, frame_build_us: Int, raster_us: Int, allocation_count: Int, allocated_bytes: Int, input_timestamp_ms: Int, input_serial: Int, worker_wakeups: Int) -> Int
+func write_metrics_section(
+    out: inout []u8,
+    generation: Int,
+    flags: Int,
+    frame_build_us: Int,
+    raster_us: Int,
+    allocation_count: Int,
+    allocated_bytes: Int,
+    input_timestamp_ms: Int,
+    input_serial: Int,
+    worker_wakeups: Int
+) -> Int
 uses mem:
     let required: Int = metrics_section_required_bytes()
-    if generation <= 0 || flags < 0 || flags > 7 || frame_build_us < 0 || raster_us < 0 || allocation_count < 0 || allocated_bytes < 0 || input_timestamp_ms < 0 || input_serial < 0 || worker_wakeups < 0:
+    if generation <= 0 ||
+       flags < 0 ||
+       flags > 7 ||
+       frame_build_us < 0 ||
+       raster_us < 0 ||
+       allocation_count < 0 ||
+       allocated_bytes < 0 ||
+       input_timestamp_ms < 0 ||
+       input_serial < 0 ||
+       worker_wakeups < 0:
         return -scene.error_invalid()
     if out.len < required:
         return -scene.error_capacity()
@@ -574,7 +715,20 @@ uses mem:
     return required
 
 func validate_metrics_section(value: borrow []u8) -> Int:
-    if value.len != metrics_section_required_bytes() || get_i32(value, 0) != metrics_section_magic() || get_i32(value, 4) != packet_version() || get_i32(value, 8) <= 0 || get_i32(value, 12) < 0 || get_i32(value, 12) > 7 || get_i32(value, 16) < 0 || get_i32(value, 20) < 0 || get_i32(value, 24) < 0 || get_i32(value, 28) < 0 || get_i32(value, 32) < 0 || get_i32(value, 36) < 0 || get_i32(value, 40) < 0 || get_i32(value, 44) != 0:
+    if value.len != metrics_section_required_bytes() ||
+       get_i32(value, 0) != metrics_section_magic() ||
+       get_i32(value, 4) != packet_version() ||
+       get_i32(value, 8) <= 0 ||
+       get_i32(value, 12) < 0 ||
+       get_i32(value, 12) > 7 ||
+       get_i32(value, 16) < 0 ||
+       get_i32(value, 20) < 0 ||
+       get_i32(value, 24) < 0 ||
+       get_i32(value, 28) < 0 ||
+       get_i32(value, 32) < 0 ||
+       get_i32(value, 36) < 0 ||
+       get_i32(value, 40) < 0 ||
+       get_i32(value, 44) != 0:
         return scene.error_invalid()
     let flags: Int = get_i32(value, 12)
     if flags % 2 == 0 && (get_i32(value, 16) != 0 || get_i32(value, 20) != 0):
@@ -654,7 +808,11 @@ func packet_scale_26_6(packet: borrow []u8) -> Int:
     return get_i32(packet, 36)
 
 func packet_hash_word(packet: borrow []u8, hash_kind: Int, index: Int) -> Int:
-    if hash_kind < 0 || hash_kind > hash_frame() || index < 0 || index >= 8 || packet.len < packet_header_bytes():
+    if hash_kind < 0 ||
+       hash_kind > hash_frame() ||
+       index < 0 ||
+       index >= 8 ||
+       packet.len < packet_header_bytes():
         return -1
     return get_i32(packet, (24 + hash_kind * 8 + index) * 4)
 
@@ -758,12 +916,38 @@ uses mem:
 func event_record_base(index: Int) -> Int:
     return event_packet_header_words() + index * event_record_words()
 
-func event_packet_set_record(out: inout []i32, index: Int, kind: Int, window: Int, code: Int, x: Int, y: Int, modifiers: Int, timestamp: Int, flags: Int, text_start: Int, text_len: Int, serial: Int) -> Int
+func event_packet_set_record(
+    out: inout []i32,
+    index: Int,
+    kind: Int,
+    window: Int,
+    code: Int,
+    x: Int,
+    y: Int,
+    modifiers: Int,
+    timestamp: Int,
+    flags: Int,
+    text_start: Int,
+    text_len: Int,
+    serial: Int
+) -> Int
 uses mem:
-    if out.len < event_packet_header_words() || out[0] != event_packet_magic() || index < 0 || index >= out[3] || !event_kind_valid(kind) || window <= 0 || timestamp < 0 || text_start < 0 || text_len < 0 || text_start > out[4] - text_len || serial <= 0:
+    if out.len < event_packet_header_words() ||
+       out[0] != event_packet_magic() ||
+       index < 0 ||
+       index >= out[3] ||
+       !event_kind_valid(kind) ||
+       window <= 0 ||
+       timestamp < 0 ||
+       text_start < 0 ||
+       text_len < 0 ||
+       text_start > out[4] - text_len ||
+       serial <= 0:
         return scene.error_invalid()
     let base: Int = event_record_base(index)
-    if base < event_packet_header_words() || base > out[2] - event_record_words() || out[2] > out.len:
+    if base < event_packet_header_words() ||
+       base > out[2] - event_record_words() ||
+       out[2] > out.len:
         return scene.error_capacity()
     out[base] = kind
     out[base + 1] = window
@@ -786,11 +970,19 @@ func event_text_word_base(packet: borrow []i32) -> Int:
 
 func event_packet_set_text_byte(out: inout []i32, index: Int, value: Int) -> Int
 uses mem:
-    if out.len < event_packet_header_words() || out[0] != event_packet_magic() || index < 0 || index >= out[4] || value < 0 || value > 255:
+    if out.len < event_packet_header_words() ||
+       out[0] != event_packet_magic() ||
+       index < 0 ||
+       index >= out[4] ||
+       value < 0 ||
+       value > 255:
         return scene.error_invalid()
     let base: Int = event_text_word_base(out)
     let word_index: Int = base + index / 3
-    if base < event_packet_header_words() || word_index < base || word_index >= out[2] || out[2] > out.len:
+    if base < event_packet_header_words() ||
+       word_index < base ||
+       word_index >= out[2] ||
+       out[2] > out.len:
         return scene.error_capacity()
     var factor: Int = 1
     var byte_index: Int = 0
@@ -802,7 +994,16 @@ uses mem:
     return scene.error_ok()
 
 func validate_event_packet(packet: borrow []i32) -> Int:
-    if packet.len < event_packet_header_words() || packet[0] != event_packet_magic() || packet[1] != packet_version() || packet[2] < event_packet_header_words() || packet[2] > packet.len || packet[3] < 0 || packet[4] < 0 || packet[5] != 0 || packet[6] <= 0 || packet[7] != 0:
+    if packet.len < event_packet_header_words() ||
+       packet[0] != event_packet_magic() ||
+       packet[1] != packet_version() ||
+       packet[2] < event_packet_header_words() ||
+       packet[2] > packet.len ||
+       packet[3] < 0 ||
+       packet[4] < 0 ||
+       packet[5] != 0 ||
+       packet[6] <= 0 ||
+       packet[7] != 0:
         return scene.error_invalid()
     let required: Int = event_packet_required_words(packet[3], packet[4])
     if required < 0 || required != packet[2]:
@@ -813,7 +1014,14 @@ func validate_event_packet(packet: borrow []i32) -> Int:
         let kind: Int = packet[base]
         let text_start: Int = packet[base + 9]
         let text_len: Int = packet[base + 10]
-        if !event_kind_valid(kind) || packet[base + 1] <= 0 || packet[base + 6] < 0 || packet[base + 8] <= 0 || text_start < 0 || text_len < 0 || text_start > packet[4] - text_len || packet[base + 11] != 0:
+        if !event_kind_valid(kind) ||
+           packet[base + 1] <= 0 ||
+           packet[base + 6] < 0 ||
+           packet[base + 8] <= 0 ||
+           text_start < 0 ||
+           text_len < 0 ||
+           text_start > packet[4] - text_len ||
+           packet[base + 11] != 0:
             return scene.error_invalid()
         index = index + 1
     return scene.error_ok()
@@ -874,7 +1082,10 @@ func event_packet_utf8_valid(packet: borrow []i32, start: Int, count: Int) -> Bo
         if first <= 127:
             index = index + 1
         else if first >= 194 && first <= 223:
-            if index + 1 >= count || !event_utf8_continuation(event_packet_text_byte_unchecked(packet, start + index + 1)):
+            if index + 1 >= count ||
+               !event_utf8_continuation(
+               event_packet_text_byte_unchecked(packet, start + index + 1)
+               ):
                 return false
             index = index + 2
         else if first >= 224 && first <= 239:
@@ -894,14 +1105,22 @@ func event_packet_utf8_valid(packet: borrow []i32, start: Int, count: Int) -> Bo
         else if first >= 240 && first <= 244:
             if index + 3 >= count:
                 return false
-            let fourth_sequence_second: Int = event_packet_text_byte_unchecked(packet, start + index + 1)
+            let fourth_sequence_second: Int = event_packet_text_byte_unchecked(
+                packet,
+                start + index + 1
+            )
             if first == 240 && (fourth_sequence_second < 144 || fourth_sequence_second > 191):
                 return false
             if first == 244 && (fourth_sequence_second < 128 || fourth_sequence_second > 143):
                 return false
             if first != 240 && first != 244 && !event_utf8_continuation(fourth_sequence_second):
                 return false
-            if !event_utf8_continuation(event_packet_text_byte_unchecked(packet, start + index + 2)) || !event_utf8_continuation(event_packet_text_byte_unchecked(packet, start + index + 3)):
+            if !event_utf8_continuation(
+               event_packet_text_byte_unchecked(packet, start + index + 2)
+               ) ||
+               !event_utf8_continuation(
+               event_packet_text_byte_unchecked(packet, start + index + 3)
+               ):
                 return false
             index = index + 4
         else:
@@ -909,7 +1128,9 @@ func event_packet_utf8_valid(packet: borrow []i32, start: Int, count: Int) -> Bo
     return true
 
 func event_record_text_allowed(kind: Int) -> Bool:
-    return kind == event_text() || kind == event_composition_update() || kind == event_composition_commit()
+    return kind == event_text() ||
+        kind == event_composition_update() ||
+        kind == event_composition_commit()
 
 func drain_event_packet(runtime: inout scene.EventRuntime, packet: borrow []i32) -> Int
 uses mem:
@@ -922,21 +1143,37 @@ uses mem:
         let kind: Int = packet[base]
         let text_start: Int = packet[base + 9]
         let text_len: Int = packet[base + 10]
-        if text_len > 0 && (!event_record_text_allowed(kind) || !event_packet_utf8_valid(packet, text_start, text_len)):
+        if text_len > 0 &&
+           (!event_record_text_allowed(kind) ||
+           !event_packet_utf8_valid(packet, text_start, text_len)):
             return scene.error_invalid_utf8()
         if text_len == 0 && kind == event_text():
             return scene.error_invalid_utf8()
         required_text = required_text + text_len
         index = index + 1
-    if scene.event_count(runtime) > runtime.events.len / scene.event_stride() - packet[3] || scene.event_text_count(runtime) > runtime.text.len - required_text:
+    if scene.event_count(runtime) > runtime.events.len / scene.event_stride() - packet[3] ||
+       scene.event_text_count(runtime) > runtime.text.len - required_text:
         return scene.error_capacity()
     index = 0
     while index < packet[3]:
         let committed_base: Int = event_record_base(index)
         let committed_kind: Int = packet[committed_base]
-        let value: scene.UiEvent = scene.ui_event(committed_kind, packet[committed_base + 1], packet[committed_base + 2], packet[committed_base + 3], packet[committed_base + 4], packet[committed_base + 5], packet[committed_base + 6], packet[committed_base + 7])
+        let value: scene.UiEvent = scene.ui_event(
+            committed_kind,
+            packet[committed_base + 1],
+            packet[committed_base + 2],
+            packet[committed_base + 3],
+            packet[committed_base + 4],
+            packet[committed_base + 5],
+            packet[committed_base + 6],
+            packet[committed_base + 7]
+        )
         if packet[committed_base + 6] > 0 && packet[committed_base + 8] > 0:
-            let correlation_status: Int = scene.event_record_input_correlation(runtime, packet[committed_base + 6], packet[committed_base + 8])
+            let correlation_status: Int = scene.event_record_input_correlation(
+                runtime,
+                packet[committed_base + 6],
+                packet[committed_base + 8]
+            )
             if correlation_status != scene.error_ok():
                 return correlation_status
         let committed_text_len: Int = packet[committed_base + 10]
@@ -944,9 +1181,17 @@ uses mem:
             let destination: Int = scene.event_text_count(runtime)
             var text_index: Int = 0
             while text_index < committed_text_len:
-                runtime.text[destination + text_index] = event_packet_text_byte_unchecked(packet, packet[committed_base + 9] + text_index)
+                runtime.text[destination + text_index] = event_packet_text_byte_unchecked(
+                    packet,
+                    packet[committed_base + 9] + text_index
+                )
                 text_index = text_index + 1
-            let stored_text: Int = scene.event_store(runtime, value, destination, committed_text_len)
+            let stored_text: Int = scene.event_store(
+                runtime,
+                value,
+                destination,
+                committed_text_len
+            )
             if stored_text != scene.error_ok():
                 return stored_text
             runtime.state[scene.event_state_text_count()] = destination + committed_text_len
@@ -960,16 +1205,29 @@ uses mem:
 func validate_packet(packet: borrow []u8) -> Int:
     if packet.len < packet_header_bytes() || packet.len > packet_max_bytes():
         return scene.error_invalid()
-    if get_i32(packet, 0) != packet_magic() || get_i32(packet, 4) != packet_version() || get_i32(packet, 8) != packet_header_bytes() || get_i32(packet, 12) != packet.len || get_i32(packet, 16) != 0:
+    if get_i32(packet, 0) != packet_magic() ||
+       get_i32(packet, 4) != packet_version() ||
+       get_i32(packet, 8) != packet_header_bytes() ||
+       get_i32(packet, 12) != packet.len ||
+       get_i32(packet, 16) != 0:
         return scene.error_invalid()
-    if get_i32(packet, 20) <= 0 || get_i32(packet, 24) <= 0 || get_i32(packet, 28) <= 0 || get_i32(packet, 32) <= 0 || get_i32(packet, 36) <= 0 || get_i32(packet, 40) <= 0 || get_i32(packet, 44) != section_count():
+    if get_i32(packet, 20) <= 0 ||
+       get_i32(packet, 24) <= 0 ||
+       get_i32(packet, 28) <= 0 ||
+       get_i32(packet, 32) <= 0 ||
+       get_i32(packet, 36) <= 0 ||
+       get_i32(packet, 40) <= 0 ||
+       get_i32(packet, 44) != section_count():
         return scene.error_invalid()
     var expected_offset: Int = packet_header_bytes()
     var section: Int = 0
     while section < section_count():
         let offset: Int = packet_section_offset(packet, section)
         let length: Int = packet_section_length(packet, section)
-        if offset != expected_offset || offset % 8 != 0 || length < 0 || offset > packet.len - length:
+        if offset != expected_offset ||
+           offset % 8 != 0 ||
+           length < 0 ||
+           offset > packet.len - length:
             return scene.error_invalid()
         expected_offset = align_eight(offset + length)
         if expected_offset < 0 || expected_offset > packet.len:
@@ -990,26 +1248,44 @@ func validate_canonical_packet(packet: borrow []u8) -> Int:
     let damage_length: Int = packet_section_length(packet, section_damage())
     let metrics_offset: Int = packet_section_offset(packet, section_metrics())
     let metrics_length: Int = packet_section_length(packet, section_metrics())
-    if display_length < section_header_bytes() || resources_length < resource_section_header_bytes() || damage_length < section_header_bytes():
+    if display_length < section_header_bytes() ||
+       resources_length < resource_section_header_bytes() ||
+       damage_length < section_header_bytes():
         return scene.error_invalid()
-    let display_status: Int = validate_display_section(__method.borrow(packet.window(display_offset, display_length)))
-    let damage_status: Int = validate_damage_section(__method.borrow(packet.window(damage_offset, damage_length)))
+    let display_status: Int = validate_display_section(
+        __method.borrow(packet.window(display_offset, display_length))
+    )
+    let damage_status: Int = validate_damage_section(
+        __method.borrow(packet.window(damage_offset, damage_length))
+    )
     if display_status != scene.error_ok() || damage_status != scene.error_ok():
         return scene.error_invalid()
     let generation: Int = get_i32(packet, 24)
-    if section_generation(__method.borrow(packet.window(display_offset, display_length))) != generation || section_generation(__method.borrow(packet.window(damage_offset, damage_length))) != generation:
+    if section_generation(__method.borrow(packet.window(display_offset, display_length))) !=
+       generation ||
+       section_generation(__method.borrow(packet.window(damage_offset, damage_length))) !=
+       generation:
         return scene.error_state()
-    let resources_status: Int = validate_resource_section(__method.borrow(packet.window(resources_offset, resources_length)))
+    let resources_status: Int = validate_resource_section(
+        __method.borrow(packet.window(resources_offset, resources_length))
+    )
     if resources_status == scene.error_state():
         return scene.error_state()
     if resources_status != scene.error_ok():
         return scene.error_invalid()
-    if resource_section_generation(__method.borrow(packet.window(resources_offset, resources_length))) != generation:
+    if resource_section_generation(
+       __method.borrow(packet.window(resources_offset, resources_length))
+       ) !=
+       generation:
         return scene.error_state()
     if metrics_length > 0:
-        if validate_metrics_section(__method.borrow(packet.window(metrics_offset, metrics_length))) != scene.error_ok():
+        if validate_metrics_section(
+           __method.borrow(packet.window(metrics_offset, metrics_length))
+           ) !=
+           scene.error_ok():
             return scene.error_invalid()
-        if metrics_generation(__method.borrow(packet.window(metrics_offset, metrics_length))) != generation:
+        if metrics_generation(__method.borrow(packet.window(metrics_offset, metrics_length))) !=
+           generation:
             return scene.error_state()
     return scene.error_ok()
 
@@ -1023,14 +1299,34 @@ uses mem:
         index = index + 1
     return align_eight(offset + source.len)
 
-func write_packet(out: inout []u8, window_id: Int, generation: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, display: borrow []u8, resources: borrow []u8, damage: borrow []u8, metrics: borrow []u8, accessibility: borrow []u8, hashes: borrow []i32) -> Int
+func write_packet(
+    out: inout []u8,
+    window_id: Int,
+    generation: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    display: borrow []u8,
+    resources: borrow []u8,
+    damage: borrow []u8,
+    metrics: borrow []u8,
+    accessibility: borrow []u8,
+    hashes: borrow []i32
+) -> Int
 uses mem:
     let required: Int = packet_required_bytes(display, resources, damage, metrics, accessibility)
     if required <= 0:
         return required
     if out.len < required:
         return -scene.error_capacity()
-    if window_id <= 0 || generation <= 0 || width_26_6 <= 0 || height_26_6 <= 0 || scale_26_6 <= 0 || accessibility_generation <= 0 || hashes.len != 24:
+    if window_id <= 0 ||
+       generation <= 0 ||
+       width_26_6 <= 0 ||
+       height_26_6 <= 0 ||
+       scale_26_6 <= 0 ||
+       accessibility_generation <= 0 ||
+       hashes.len != 24:
         return -scene.error_invalid()
     var clear: Int = 0
     while clear < required:
@@ -1048,27 +1344,51 @@ uses mem:
     let _scale: Int = put_i32(out, 36, scale_26_6)
     let _accessibility_generation: Int = put_i32(out, 40, accessibility_generation)
     let _section_count: Int = put_i32(out, 44, section_count())
-
     var offset: Int = packet_header_bytes()
     let _display_offset: Int = put_i32(out, section_offset_word(section_display_list()) * 4, offset)
-    let _display_length: Int = put_i32(out, (section_offset_word(section_display_list()) + 1) * 4, display.len)
+    let _display_length: Int = put_i32(
+        out,
+        (section_offset_word(section_display_list()) + 1) * 4,
+        display.len
+    )
     offset = copy_section(out, offset, display)
     let _resource_offset: Int = put_i32(out, section_offset_word(section_resources()) * 4, offset)
-    let _resource_length: Int = put_i32(out, (section_offset_word(section_resources()) + 1) * 4, resources.len)
+    let _resource_length: Int = put_i32(
+        out,
+        (section_offset_word(section_resources()) + 1) * 4,
+        resources.len
+    )
     offset = copy_section(out, offset, resources)
     let _damage_offset: Int = put_i32(out, section_offset_word(section_damage()) * 4, offset)
-    let _damage_length: Int = put_i32(out, (section_offset_word(section_damage()) + 1) * 4, damage.len)
+    let _damage_length: Int = put_i32(
+        out,
+        (section_offset_word(section_damage()) + 1) * 4,
+        damage.len
+    )
     offset = copy_section(out, offset, damage)
     let _metrics_offset: Int = put_i32(out, section_offset_word(section_metrics()) * 4, offset)
-    let _metrics_length: Int = put_i32(out, (section_offset_word(section_metrics()) + 1) * 4, metrics.len)
+    let _metrics_length: Int = put_i32(
+        out,
+        (section_offset_word(section_metrics()) + 1) * 4,
+        metrics.len
+    )
     offset = copy_section(out, offset, metrics)
-    let _accessibility_offset: Int = put_i32(out, section_offset_word(section_accessibility()) * 4, offset)
-    let _accessibility_length: Int = put_i32(out, (section_offset_word(section_accessibility()) + 1) * 4, accessibility.len)
+    let _accessibility_offset: Int = put_i32(
+        out,
+        section_offset_word(section_accessibility()) * 4,
+        offset
+    )
+    let _accessibility_length: Int = put_i32(
+        out,
+        (section_offset_word(section_accessibility()) + 1) * 4,
+        accessibility.len
+    )
     offset = copy_section(out, offset, accessibility)
     var hash_index: Int = 0
     while hash_index < hashes.len:
         let _hash: Int = put_i32(out, (24 + hash_index) * 4, hashes[hash_index])
         hash_index = hash_index + 1
-    if offset != required || validate_packet(__method.borrow(out.window(0, required))) != scene.error_ok():
+    if offset != required ||
+       validate_packet(__method.borrow(out.window(0, required))) != scene.error_ok():
         return -scene.error_invalid()
     return required

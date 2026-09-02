@@ -87,7 +87,8 @@ func TestEmitCanonicalReleaseCleanupExpandsRootInLeafOrder(t *testing.T) {
 	l := &lowerer{
 		canonicalRelease: releaseFn,
 		localSlots:       8,
-		policyFailLabel:  -1,
+		budgetFailLabel:  -1,
+		privacyFailLabel: -1,
 	}
 	if err := l.emitCanonicalReleaseCleanup("return", frontend.Position{}); err != nil {
 		t.Fatalf("emitCanonicalReleaseCleanup: %v", err)

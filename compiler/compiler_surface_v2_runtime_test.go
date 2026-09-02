@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	debugelf "debug/elf"
 	"encoding/base64"
@@ -16,9 +17,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"tetra_language/compiler/internal/backend/wasm32_web"
+	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const surfaceV2HandshakeProgram = `
@@ -243,7 +248,9 @@ func TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64(t *testing.
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	font, err := os.ReadFile(filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"))
+	font, err := os.ReadFile(
+		filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"),
+	)
 	if err != nil {
 		t.Fatalf("read pinned test font: %v", err)
 	}
@@ -310,7 +317,11 @@ func TestSurfaceV2BuiltinEmojiFontPackShapesAndRastersZWJSequenceLinuxX64(t *tes
 	assertSurfaceV2StaticExecutable(t, out)
 	stdout, exitCode := runBinary(t, out)
 	if stdout != "" || exitCode != 42 {
-		t.Fatalf("Surface v2 builtin emoji font = stdout %q exit %d, want empty/42", stdout, exitCode)
+		t.Fatalf(
+			"Surface v2 builtin emoji font = stdout %q exit %d, want empty/42",
+			stdout,
+			exitCode,
+		)
 	}
 }
 
@@ -318,7 +329,9 @@ func TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	font, err := os.ReadFile(filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"))
+	font, err := os.ReadFile(
+		filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"),
+	)
 	if err != nil {
 		t.Fatalf("read pinned test font: %v", err)
 	}
@@ -340,11 +353,204 @@ func TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64
 	}
 }
 
+func TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	installSurfaceV2TestModule(t, dir)
+	installSurfaceV2RendererTestModules(t, dir)
+	installSurfaceV2PresenterTestModules(t, dir)
+	registry := buildruntime.SurfaceProgramDispatchRegistryV1()
+	for laneCount := 1; laneCount <= int(runtimeabi.MaximumSurfaceLanesV1); laneCount++ {
+		laneCount := laneCount
+		t.Run(fmt.Sprintf("lanes-%d", laneCount), func(t *testing.T) {
+			physicalWidth := laneCount * 64
+			var markChecks strings.Builder
+			for tile := 0; tile < laneCount; tile++ {
+				fmt.Fprintf(
+					&markChecks,
+					" || frame.mark_tile(plan, %d, 0) != scene.error_ok()",
+					tile,
+				)
+			}
+			src := filepath.Join(
+				dir,
+				fmt.Sprintf("surface_persistent_kernel_presenter_%d.tetra", laneCount),
+			)
+			out := filepath.Join(
+				dir,
+				fmt.Sprintf("surface-persistent-kernel-presenter-%d", laneCount),
+			)
+			program := strings.NewReplacer(
+				"__LANE_COUNT__", fmt.Sprint(laneCount),
+				"__PHYSICAL_WIDTH__", fmt.Sprint(physicalWidth),
+				"__MARK_CHECKS__", markChecks.String(),
+			).Replace(`
+module surface_persistent_kernel_presenter___LANE_COUNT__
+
+import lib.core.scene as scene
+import lib.core.surface_frame as frame
+import lib.core.surface_host_runtime_v2 as host
+import lib.core.surface_renderer as cpu
+import lib.core.surface_presenter_v2 as presenter
+
+func main() -> Int
+uses alloc, capability, mem, runtime, surface:
+    var rejection_record: []u8 = core.make_u8(88)
+    unsafe:
+        let rejection_memory: cap.mem = core.cap_mem()
+        let rejection_out: ptr = core.ptr_add(rejection_record.ptr, 80, rejection_memory)
+        if core.exec_v1_domain_open(99, rejection_record.ptr, 80, rejection_out) == 0 || core.exec_v1_prepare_batch(0, rejection_record.ptr, 80, rejection_out) == 0 || core.exec_v1_submit(0) == 0 || core.exec_v1_join(0, 0, rejection_record.ptr) == 0 || core.exec_v1_cancel(0, 1) == 0 || core.exec_v1_domain_close(0) == 0:
+            return 39
+    var command_words: []i32 = core.make_i32(64)
+    var span_words: []i32 = core.make_i32(16)
+    var list: scene.DisplayList = scene.display_list_init(command_words, span_words)
+    if scene.display_list_begin(list, 1) != scene.error_ok() || scene.display_list_commit(list) != scene.error_ok():
+        return 31
+    var tile_words: []i32 = core.make_i32(32)
+    var plan: frame.FramePlan = frame.init(tile_words)
+    if frame.begin(plan, 1, __PHYSICAL_WIDTH__, 64, 64) != scene.error_ok()__MARK_CHECKS__ || frame.commit(plan, 1, __PHYSICAL_WIDTH__, 64, 64) != scene.error_ok():
+        return 32
+    var entries: []i32 = core.make_i32(0)
+    var pixels: []u8 = core.make_u8(0)
+    let resources: cpu.FrameResources = cpu.frame_resources(entries, pixels, 0, entries, pixels, 0)
+    var hashes: []i32 = core.make_i32(24)
+    hashes[0] = 1
+    hashes[8] = 2
+    hashes[16] = 3
+    var runtime_metrics: []i32 = core.make_i32(8)
+    var allocation_before: []i32 = core.make_i32(4)
+    var allocation_after: []i32 = core.make_i32(4)
+    var scratch: []u8 = core.make_u8(67584)
+    var clips: []i32 = core.make_i32(128)
+    var display_storage: []u8 = core.make_u8(4096)
+    var resource_storage: []u8 = core.make_u8(4096)
+    var damage_storage: []u8 = core.make_u8(4096)
+    var metrics_storage: []u8 = core.make_u8(64)
+    var packet_storage: []u8 = core.make_u8(4096)
+    var lease_words: []i32 = core.make_i32(6)
+    var spec: []i32 = core.make_i32(9)
+    var out_handle: []i32 = core.make_i32(1)
+    if host.window_create_configured(spec, out_handle, __PHYSICAL_WIDTH__ * 64, 64 * 64, 64, 0, 0, "x") != scene.error_ok():
+        return 33
+    let handle: Int = out_handle[0]
+    var held_lease_words: []i32 = core.make_i32(6)
+    if host.acquire_frame(handle, 64 * 64 * 4, held_lease_words) != scene.error_ok():
+        let _destroy_after_acquire_failed: Int = host.window_destroy(handle)
+        return 36
+    let canceled_result: Int = presenter.render_and_present_cpu(handle, __PHYSICAL_WIDTH__ * 64, 64 * 64, 64, 1, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)
+    if canceled_result != scene.error_state():
+        let _cancel_failed: Int = host.cancel_frame(handle, held_lease_words[0])
+        let _destroy_after_cancel_failed: Int = host.window_destroy(handle)
+        return 37
+    if host.cancel_frame(handle, held_lease_words[0]) != scene.error_ok():
+        let _destroy_after_held_cancel_failed: Int = host.window_destroy(handle)
+        return 38
+    let result: Int = presenter.render_and_present_cpu(handle, __PHYSICAL_WIDTH__ * 64, 64 * 64, 64, 1, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)
+    if result != scene.error_ok():
+        let _destroy_failed: Int = host.window_destroy(handle)
+        return 34
+    if host.window_destroy(handle) != scene.error_ok():
+        return 35
+    return 42
+			`)
+			if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
+				t.Fatalf("write persistent Surface presenter integration source: %v", err)
+			}
+			if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1}); err != nil {
+				t.Fatalf("build persistent Surface presenter integration: %v", err)
+			}
+			binary, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(binary, registry) {
+				t.Fatal(
+					"persistent Surface presenter executable lacks the exact closed dispatch registry",
+				)
+			}
+			stdout, exitCode := runKernelCombinedBinary(t, out)
+			if stdout != "" || exitCode != 42 {
+				t.Fatalf(
+					"persistent Surface presenter lanes=%d = stdout %q exit %d, want empty/42",
+					laneCount,
+					stdout,
+					exitCode,
+				)
+			}
+		})
+	}
+}
+
+func runKernelCombinedBinary(t *testing.T, path string) (string, int) {
+	t.Helper()
+	outputPath := filepath.Join(t.TempDir(), "output")
+	outputFile, err := os.Create(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, path)
+	command.Stdout = outputFile
+	command.Stderr = outputFile
+	if err := command.Start(); err != nil {
+		_ = outputFile.Close()
+		t.Fatal(err)
+	}
+	pid := command.Process.Pid
+	reaped := false
+	t.Cleanup(func() {
+		if !reaped {
+			_ = command.Process.Kill()
+			_ = syscall.Kill(pid, syscall.SIGCONT)
+			var status syscall.WaitStatus
+			_, _ = syscall.Wait4(pid, &status, 0, nil)
+		}
+		_ = command.Process.Release()
+		_ = outputFile.Close()
+	})
+	var status syscall.WaitStatus
+	if _, err := syscall.Wait4(pid, &status, syscall.WUNTRACED, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Stopped() || status.StopSignal() != syscall.SIGSTOP {
+		t.Fatalf("Kernel combined evidence stop = %v", status)
+	}
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syscall.Wait4(pid, &status, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	reaped = true
+	if err := outputFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("Kernel combined execution timed out: %v", ctx.Err())
+	}
+	if status.Signaled() {
+		t.Fatalf("Kernel combined execution terminated by %v; output %q", status.Signal(), output)
+	}
+	if !status.Exited() {
+		t.Fatalf("Kernel combined execution status = %v; output %q", status, output)
+	}
+	return string(output), status.ExitStatus()
+}
+
 func TestSurfaceV2SelectsFirstCompleteFallbackFontLinuxX64(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	font, err := os.ReadFile(filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"))
+	font, err := os.ReadFile(
+		filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"),
+	)
 	if err != nil {
 		t.Fatalf("read pinned test font: %v", err)
 	}
@@ -374,9 +580,40 @@ func TestSurfaceV2DecodesPinnedPNGJPEGWebPAndHashesBytesLinuxX64(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	png := surfaceV2DecodeBase64(t, "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVQI1wXBAQEAAACCIKb33EAkQ8EBOtwFfL5ifzgAAAAASUVORK5CYII=")
-	jpeg := surfaceV2DecodeBase64(t, "/9j/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAIAAgMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/APzhu/i/48s7ua3t/G3iKCCJ2jjij1adVRQcBQA+AAOMVF/wuj4g/wDQ9+Jv/Bxcf/F1y2qf8hO7/wCuz/8AoRqtW2a5fg1mGISox+OX2V/M/I81Zfg6i550YtvVtxV2/uP/2Q==")
-	webp := surfaceV2DecodeBase64(t, "UklGRi4AAABXRUJQVlA4TCEAAAAvAUAAEB8w/wKCIv9HExAU+T+agKDouuUCeGfCOkT0PwIA")
+	png := surfaceV2DecodeBase64(
+		t,
+		"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVQI1wXBAQEAAACCIKb33EAkQ8EBOtwFf"+
+			"L5ifzgAAAAASUVORK5CYII=",
+	)
+	jpeg := surfaceV2DecodeBase64(
+		t,
+		"/9j/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XG"+
+			"BYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUF"+
+			"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF"+
+			"BQUFBQUFBQUFBQUFP/AABEIAAIAAgMBIgACEQEDE"+
+			"QH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGB"+
+			"wgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSI"+
+			"TFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJC"+
+			"hYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVV"+
+			"ldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk"+
+			"5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFx"+
+			"sfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29"+
+			"/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcIC"+
+			"QoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGE"+
+			"kFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04"+
+			"SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV"+
+			"1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk"+
+			"5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFx"+
+			"sfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+"+
+			"fr/2gAMAwEAAhEDEQA/APzhu/i/48s7ua3t/G3iK"+
+			"CCJ2jjij1adVRQcBQA+AAOMVF/wuj4g/wDQ9+Jv/"+
+			"Bxcf/F1y2qf8hO7/wCuz/8AoRqtW2a5fg1mGISox"+
+			"+OX2V/M/I81Zfg6i550YtvVtxV2/uP/2Q==",
+	)
+	webp := surfaceV2DecodeBase64(
+		t,
+		"UklGRi4AAABXRUJQVlA4TCEAAAAvAUAAEB8w/wKCIv9HExAU+T+agKDouuUCeGfCOkT0PwIA",
+	)
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_assets.tetra")
@@ -424,7 +661,8 @@ func surfaceV2FontWithoutThaiE71(t *testing.T, font []byte) []byte {
 			t.Fatal("pinned fallback cmap has no encoding records")
 		}
 		subtable := offset + int(binary.BigEndian.Uint32(result[offset+8:offset+12]))
-		if subtable < 0 || subtable+20 > len(result) || binary.BigEndian.Uint16(result[subtable:subtable+2]) != 4 {
+		if subtable < 0 || subtable+20 > len(result) ||
+			binary.BigEndian.Uint16(result[subtable:subtable+2]) != 4 {
 			t.Fatal("pinned fallback cmap is not format 4")
 		}
 		segmentCount := int(binary.BigEndian.Uint16(result[subtable+6:subtable+8])) / 2
@@ -432,9 +670,14 @@ func surfaceV2FontWithoutThaiE71(t *testing.T, font []byte) []byte {
 		startCounts := endCounts + segmentCount*2 + 2
 		for segment := 0; segment < segmentCount; segment++ {
 			end := binary.BigEndian.Uint16(result[endCounts+segment*2 : endCounts+segment*2+2])
-			start := binary.BigEndian.Uint16(result[startCounts+segment*2 : startCounts+segment*2+2])
+			start := binary.BigEndian.Uint16(
+				result[startCounts+segment*2 : startCounts+segment*2+2],
+			)
 			if start == 0x0e70 && end == 0x0e71 {
-				binary.BigEndian.PutUint16(result[endCounts+segment*2:endCounts+segment*2+2], 0x0e70)
+				binary.BigEndian.PutUint16(
+					result[endCounts+segment*2:endCounts+segment*2+2],
+					0x0e70,
+				)
 				return result
 			}
 		}
@@ -465,7 +708,9 @@ func TestSurfaceV2FreeTypeMalformedCmapIsContainedLinuxX64(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	font, err := os.ReadFile(filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"))
+	font, err := os.ReadFile(
+		filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"),
+	)
 	if err != nil {
 		t.Fatalf("read pinned test font: %v", err)
 	}
@@ -844,9 +1089,16 @@ uses alloc, mem, surface:
         return 2
 `)
 	for index := 0; index < 8; index++ {
-		fmt.Fprintf(&source, "    if hash_words[%d] != %d:\n        return %d\n", index, int32(binary.BigEndian.Uint32(pngHash[index*4:index*4+4])), 3+index)
+		fmt.Fprintf(
+			&source,
+			"    if hash_words[%d] != %d:\n        return %d\n",
+			index,
+			int32(binary.BigEndian.Uint32(pngHash[index*4:index*4+4])),
+			3+index,
+		)
 	}
-	source.WriteString(`    let limits: assets.DecodeLimits = assets.decode_limits(4096, 64, 64, 4096, 25)
+	source.WriteString(
+		`    let limits: assets.DecodeLimits = assets.decode_limits(4096, 64, 64, 4096, 25)
     var info: []i32 = core.make_i32(6)
     var required: []i32 = core.make_i32(1)
     var tiny: []u8 = core.make_u8(1)
@@ -886,11 +1138,12 @@ uses alloc, mem, surface:
     if limited.status != assets.native_status_limit_exceeded():
         return 17
     return 42
-`)
+`,
+	)
 	return source.String()
 }
 
-func TestSurfaceV2HandshakeBuildsEquivalentWASM32WebImports(t *testing.T) {
+func TestSurfaceV2HandshakeRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_handshake.tetra")
@@ -898,34 +1151,16 @@ func TestSurfaceV2HandshakeBuildsEquivalentWASM32WebImports(t *testing.T) {
 	if err := os.WriteFile(src, []byte(surfaceV2HandshakeProgram), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
 		src,
 		out,
 		"wasm32-web",
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build Surface v2 handshake for Web: %v", err)
-	}
-	raw, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("read Web module: %v", err)
-	}
-	for _, want := range []string{
-		"tetra_surface_runtime_v2",
-		"__tetra_surface_v2_abi_version",
-		"__tetra_surface_v2_text_capabilities",
-	} {
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf("Web module missing %q", want)
-		}
-	}
+	)
 }
 
-func TestSurfaceV2WebBuildEmitsAndRunsBuiltinUkrainianTextRuntime(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found; skipping real Surface v2 Web text execution")
-	}
+func TestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_builtin_font.tetra")
@@ -933,87 +1168,59 @@ func TestSurfaceV2WebBuildEmitsAndRunsBuiltinUkrainianTextRuntime(t *testing.T) 
 	if err := os.WriteFile(src, []byte(surfaceV2BuiltinFontPackProgram([]byte("Привіт"))), 0o644); err != nil {
 		t.Fatalf("write Web text integration source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "wasm32-web", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build Surface v2 Web text integration: %v", err)
-	}
-
-	sidecarPath := wasm32_web.TextRuntimeSidecarPath(out)
-	sidecar, err := os.ReadFile(sidecarPath)
-	if err != nil {
-		t.Fatalf("read Surface v2 Web text runtime sidecar: %v", err)
-	}
-	if got := surfaceV2TestSHA256(sidecar); got != wasm32_web.TextRuntimeWASMSHA256() {
-		t.Fatalf("Surface v2 Web text runtime sidecar SHA-256 = %s, want %s", got, wasm32_web.TextRuntimeWASMSHA256())
-	}
-	manifestRaw, err := os.ReadFile(wasmWebGenerationManifestPath(out))
-	if err != nil {
-		t.Fatalf("read Surface v2 Web generation manifest: %v", err)
-	}
-	var generation wasmWebGenerationManifest
-	if err := json.Unmarshal(manifestRaw, &generation); err != nil {
-		t.Fatalf("decode Surface v2 Web generation manifest: %v", err)
-	}
-	appRaw, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("read Surface v2 Web app: %v", err)
-	}
-	loaderPath := wasmWebLoaderPath(out)
-	loaderRaw, err := os.ReadFile(loaderPath)
-	if err != nil {
-		t.Fatalf("read Surface v2 Web loader: %v", err)
-	}
-	if generation.Schema != wasmWebGenerationManifestSchema ||
-		generation.App.SHA256 != surfaceV2TestSHA256(appRaw) ||
-		generation.Loader.SHA256 != surfaceV2TestSHA256(loaderRaw) ||
-		generation.TextRuntime == nil || generation.TextRuntime.SHA256 != surfaceV2TestSHA256(sidecar) {
-		t.Fatalf("Surface v2 Web generation manifest = %#v", generation)
-	}
-
-	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
-	defer server.Close()
-	script := `
-import { pathToFileURL } from "node:url";
-const loader = await import(pathToFileURL(process.argv[1]));
-const result = await loader.runTetra(process.argv[2]);
-if ((result | 0) !== 42) throw new Error("tetra_main returned " + result + ", want 42");
-console.log("surface-v2-web-loader-text-ok");
-`
-	runLoader := func() ([]byte, error) {
-		return exec.Command(
-			node,
-			"--input-type=module",
-			"-e",
-			strings.TrimSpace(script),
-			loaderPath,
-			server.URL+"/"+filepath.Base(out),
-		).CombinedOutput()
-	}
-	runOut, err := runLoader()
-	if err != nil {
-		t.Fatalf("run Surface v2 Web text loader: %v\n%s", err, runOut)
-	}
-	if !strings.Contains(string(runOut), "surface-v2-web-loader-text-ok") {
-		t.Fatalf("Surface v2 Web text loader output = %q", runOut)
-	}
-	tampered := append([]byte(nil), sidecar...)
-	tampered[len(tampered)-1] ^= 0xff
-	if err := os.WriteFile(sidecarPath, tampered, 0o644); err != nil {
-		t.Fatalf("tamper Surface v2 Web text runtime sidecar: %v", err)
-	}
-	tamperedOut, err := runLoader()
-	if err == nil || !strings.Contains(string(tamperedOut), "text runtime SHA-256 mismatch") {
-		t.Fatalf("tampered Surface v2 Web text runtime = error %v output %q", err, tamperedOut)
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
+		src,
+		out,
+		"wasm32-web",
+		BuildOptions{Jobs: 1},
+	)
+	for _, artifact := range []string{
+		wasm32_web.TextRuntimeSidecarPath(out),
+		wasmWebGenerationManifestPath(out),
+		wasmWebLoaderPath(out),
+	} {
+		if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface text build wrote %s (stat error %v)", artifact, err)
+		}
 	}
 }
 
-func TestSurfaceV2WebBuildDecodesPinnedPNGJPEGWebPAndHashesBytes(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found; skipping real Surface v2 Web asset execution")
-	}
-	png := surfaceV2DecodeBase64(t, "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVQI1wXBAQEAAACCIKb33EAkQ8EBOtwFfL5ifzgAAAAASUVORK5CYII=")
-	jpeg := surfaceV2DecodeBase64(t, "/9j/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAIAAgMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/APzhu/i/48s7ua3t/G3iKCCJ2jjij1adVRQcBQA+AAOMVF/wuj4g/wDQ9+Jv/Bxcf/F1y2qf8hO7/wCuz/8AoRqtW2a5fg1mGISox+OX2V/M/I81Zfg6i550YtvVtxV2/uP/2Q==")
-	webp := surfaceV2DecodeBase64(t, "UklGRi4AAABXRUJQVlA4TCEAAAAvAUAAEB8w/wKCIv9HExAU+T+agKDouuUCeGfCOkT0PwIA")
+func TestSurfaceV2WebAssetsRejectWithoutCallABIV3Adapter(t *testing.T) {
+	png := surfaceV2DecodeBase64(
+		t,
+		"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVQI1wXBAQEAAACCIKb33EAkQ8EBOtwFf"+
+			"L5ifzgAAAAASUVORK5CYII=",
+	)
+	jpeg := surfaceV2DecodeBase64(
+		t,
+		"/9j/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XG"+
+			"BYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUF"+
+			"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUF"+
+			"BQUFBQUFBQUFBQUFP/AABEIAAIAAgMBIgACEQEDE"+
+			"QH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGB"+
+			"wgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSI"+
+			"TFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJC"+
+			"hYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVV"+
+			"ldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk"+
+			"5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFx"+
+			"sfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29"+
+			"/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcIC"+
+			"QoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGE"+
+			"kFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04"+
+			"SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV"+
+			"1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk"+
+			"5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFx"+
+			"sfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+"+
+			"fr/2gAMAwEAAhEDEQA/APzhu/i/48s7ua3t/G3iK"+
+			"CCJ2jjij1adVRQcBQA+AAOMVF/wuj4g/wDQ9+Jv/"+
+			"Bxcf/F1y2qf8hO7/wCuz/8AoRqtW2a5fg1mGISox"+
+			"+OX2V/M/I81Zfg6i550YtvVtxV2/uP/2Q==",
+	)
+	webp := surfaceV2DecodeBase64(
+		t,
+		"UklGRi4AAABXRUJQVlA4TCEAAAAvAUAAEB8w/wKCIv9HExAU+T+agKDouuUCeGfCOkT0PwIA",
+	)
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_assets.tetra")
@@ -1021,40 +1228,28 @@ func TestSurfaceV2WebBuildDecodesPinnedPNGJPEGWebPAndHashesBytes(t *testing.T) {
 	if err := os.WriteFile(src, []byte(surfaceV2AssetProgram(png, jpeg, webp)), 0o644); err != nil {
 		t.Fatalf("write Web asset integration source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "wasm32-web", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build Surface v2 Web asset integration: %v", err)
-	}
-	if _, err := os.Stat(wasm32_web.TextRuntimeSidecarPath(out)); err != nil {
-		t.Fatalf("Web asset build did not publish the pinned support runtime: %v", err)
-	}
-
-	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
-	defer server.Close()
-	script := `
-import { pathToFileURL } from "node:url";
-const loader = await import(pathToFileURL(process.argv[1]));
-const result = await loader.runTetra(process.argv[2]);
-if ((result | 0) !== 42) throw new Error("tetra_main returned " + result + ", want 42");
-console.log("surface-v2-web-assets-ok");
-`
-	runOut, err := exec.Command(
-		node, "--input-type=module", "-e", strings.TrimSpace(script),
-		wasmWebLoaderPath(out), server.URL+"/"+filepath.Base(out),
-	).CombinedOutput()
-	if err != nil {
-		t.Fatalf("run Surface v2 Web asset loader: %v\n%s", err, runOut)
-	}
-	if !strings.Contains(string(runOut), "surface-v2-web-assets-ok") {
-		t.Fatalf("Surface v2 Web asset output = %q", runOut)
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
+		src,
+		out,
+		"wasm32-web",
+		BuildOptions{Jobs: 1},
+	)
+	for _, artifact := range []string{
+		wasm32_web.TextRuntimeSidecarPath(out),
+		wasmWebGenerationManifestPath(out),
+		wasmWebLoaderPath(out),
+	} {
+		if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface asset build wrote %s (stat error %v)", artifact, err)
+		}
 	}
 }
 
-func TestSurfaceV2FallbackSelectionMatchesLinuxOnWASM32Web(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found; skipping Surface v2 Web fallback execution")
-	}
-	font, err := os.ReadFile(filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"))
+func TestSurfaceV2FallbackRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
+	font, err := os.ReadFile(
+		filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"),
+	)
 	if err != nil {
 		t.Fatalf("read pinned test font: %v", err)
 	}
@@ -1065,27 +1260,21 @@ func TestSurfaceV2FallbackSelectionMatchesLinuxOnWASM32Web(t *testing.T) {
 	if err := os.WriteFile(src, []byte(surfaceV2FallbackProgram(surfaceV2FontWithoutThaiE71(t, font), font)), 0o644); err != nil {
 		t.Fatalf("write Web fallback source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "wasm32-web", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build Surface v2 Web fallback integration: %v", err)
-	}
-	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
-	defer server.Close()
-	script := `
-import { pathToFileURL } from "node:url";
-const loader = await import(pathToFileURL(process.argv[1]));
-const result = await loader.runTetra(process.argv[2]);
-if ((result | 0) !== 42) throw new Error("tetra_main returned " + result + ", want 42");
-console.log("surface-v2-web-fallback-ok");
-`
-	runOut, err := exec.Command(
-		node, "--input-type=module", "-e", strings.TrimSpace(script),
-		wasmWebLoaderPath(out), server.URL+"/"+filepath.Base(out),
-	).CombinedOutput()
-	if err != nil {
-		t.Fatalf("run Surface v2 Web fallback loader: %v\n%s", err, runOut)
-	}
-	if !strings.Contains(string(runOut), "surface-v2-web-fallback-ok") {
-		t.Fatalf("Surface v2 Web fallback output = %q", runOut)
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
+		src,
+		out,
+		"wasm32-web",
+		BuildOptions{Jobs: 1},
+	)
+	for _, artifact := range []string{
+		wasm32_web.TextRuntimeSidecarPath(out),
+		wasmWebGenerationManifestPath(out),
+		wasmWebLoaderPath(out),
+	} {
+		if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface fallback build wrote %s (stat error %v)", artifact, err)
+		}
 	}
 }
 
@@ -1119,7 +1308,10 @@ func TestSurfaceV2WebBuildDoesNotLoadOrRetainTextRuntimeWhenUnused(t *testing.T)
 		t.Fatalf("decode unused Web generation manifest: %v", err)
 	}
 	if generation.TextRuntime != nil {
-		t.Fatalf("unused Web generation manifest retained text runtime: %#v", generation.TextRuntime)
+		t.Fatalf(
+			"unused Web generation manifest retained text runtime: %#v",
+			generation.TextRuntime,
+		)
 	}
 
 	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
@@ -1165,7 +1357,8 @@ func TestWASMWebArtifactSetRollbackKeepsPreviousCompleteGeneration(t *testing.T)
 	}
 
 	rename := func(from, to string) error {
-		if to == wasmWebLoaderPath(outputPath) && strings.Contains(from, ".tetra-web-generation-") &&
+		if to == wasmWebLoaderPath(outputPath) &&
+			strings.Contains(from, ".tetra-web-generation-") &&
 			!strings.Contains(from, ".backup-") {
 			return fmt.Errorf("injected loader publish failure")
 		}
@@ -1307,16 +1500,27 @@ func TestSurfaceV2HandshakeLinksVerifiedTrustedNativeObjectsAndArchivesLinuxX64(
 				},
 				"symbols": []map[string]any{
 					{"name": "__tetra_surface_v2_abi_version", "param_slots": 0, "return_slots": 1},
-					{"name": "__tetra_surface_v2_text_capabilities", "param_slots": 0, "return_slots": 1},
+					{
+						"name":         "__tetra_surface_v2_text_capabilities",
+						"param_slots":  0,
+						"return_slots": 1,
+					},
 				},
 				"dependencies": []map[string]any{{
 					"name": "surface-v2-native-integration", "version": "1.0.0",
-					"source_path": filepath.Base(nativeSource), "source_sha256": surfaceV2TestSHA256(nativeSourceRaw),
+					"source_path": filepath.Base(
+						nativeSource,
+					), "source_sha256": surfaceV2TestSHA256(nativeSourceRaw),
 					"license": "Apache-2.0", "license_path": filepath.Base(license),
 					"license_sha256": surfaceV2TestSHA256(licenseRaw),
 					"build": map[string]any{
 						"toolchain": "cc",
-						"flags":     []string{"-O2", "-ffreestanding", "-fno-pic", "-fno-stack-protector"},
+						"flags": []string{
+							"-O2",
+							"-ffreestanding",
+							"-fno-pic",
+							"-fno-stack-protector",
+						},
 					},
 				}},
 				"sbom": map[string]any{
@@ -1350,7 +1554,11 @@ func TestSurfaceV2HandshakeLinksVerifiedTrustedNativeObjectsAndArchivesLinuxX64(
 			}
 			stdout, exitCode := runBinary(t, out)
 			if stdout != "" || exitCode != 2 {
-				t.Fatalf("trusted native handshake = stdout %q exit %d, want empty/2", stdout, exitCode)
+				t.Fatalf(
+					"trusted native handshake = stdout %q exit %d, want empty/2",
+					stdout,
+					exitCode,
+				)
 			}
 		})
 	}
@@ -1371,7 +1579,8 @@ func TestSurfaceV2RejectsUnknownCompilerOwnedTrustedRuntimeBundleID(t *testing.T
 		Jobs:                   1,
 		TrustedRuntimeBundleID: "filesystem:/tmp/untrusted.json",
 	})
-	if err == nil || !strings.Contains(err.Error(), "unknown compiler-owned trusted runtime bundle") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "unknown compiler-owned trusted runtime bundle") {
 		t.Fatalf("unknown trusted runtime bundle error = %v", err)
 	}
 }
@@ -1449,12 +1658,32 @@ func installSurfaceV2RendererTestModules(t *testing.T, root string) {
 		if part.IsDir() || filepath.Ext(part.Name()) != ".tetra" {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", "surface", "scene.parts", part.Name()))
+		raw, err := os.ReadFile(
+			filepath.Join("..", "lib", "core", "surface", "scene.parts", part.Name()),
+		)
 		if err != nil {
 			t.Fatalf("read Surface scene part %s: %v", part.Name(), err)
 		}
 		if err := os.WriteFile(filepath.Join(partsDir, part.Name()), raw, 0o644); err != nil {
 			t.Fatalf("write Surface scene part %s: %v", part.Name(), err)
+		}
+	}
+}
+
+func installSurfaceV2PresenterTestModules(t *testing.T, root string) {
+	t.Helper()
+	coreDir := filepath.Join(root, "lib", "core")
+	for _, name := range []string{
+		"surface_presenter_v2.tetra",
+		"surface_host_v2.tetra",
+		"surface_host_runtime_v2.tetra",
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", name))
+		if err != nil {
+			t.Fatalf("read Surface presenter module %s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(coreDir, name), raw, 0o644); err != nil {
+			t.Fatalf("write Surface presenter module %s: %v", name, err)
 		}
 	}
 }

@@ -22,7 +22,10 @@ func frame_packet_max_records() -> Int:
     return 131072
 
 func frame_packet_scene_is_current(arena: borrow SceneArena, scene: ResolvedScene) -> Bool:
-    return resolved_scene_valid(arena, scene) && scene.epoch == arena.epoch && scene.bank == arena.active_bank && scene.words_len == arena.active_words_len
+    return resolved_scene_valid(arena, scene) &&
+        scene.epoch == arena.epoch &&
+        scene.bank == arena.active_bank &&
+        scene.words_len == arena.active_words_len
 
 func frame_packet_validate_current(arena: borrow SceneArena, scene: ResolvedScene) -> Int:
     if !frame_packet_scene_is_current(arena, scene):
@@ -59,7 +62,8 @@ func frame_packet_required_bytes(arena: borrow SceneArena, scene: ResolvedScene)
         return -validation
     let words_count: Int = scene.words_len
     let text_count: Int = active_text_count(arena)
-    if words_count <= 0 || words_count > (frame_packet_max_bytes() - frame_packet_header_bytes()) / 4:
+    if words_count <= 0 ||
+       words_count > (frame_packet_max_bytes() - frame_packet_header_bytes()) / 4:
         return -error_capacity()
     let scene_bytes: Int = words_count * 4
     let total: Int = frame_packet_header_bytes() + scene_bytes + text_count
@@ -90,16 +94,27 @@ uses mem:
     out[start + 3] = value / 16777216 % 256
     return start + 4
 
-func write_frame_packet(arena: borrow SceneArena, scene: ResolvedScene, width_26_6: Int, height_26_6: Int, scale_26_6: Int, out: inout []u8) -> Int
+func write_frame_packet(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    out: inout []u8
+) -> Int
 uses mem:
     let required: Int = frame_packet_required_bytes(arena, scene)
     if required <= 0:
         return required
-    if width_26_6 <= 0 || height_26_6 <= 0 || scale_26_6 <= 0 || width_26_6 > 2147483647 || height_26_6 > 2147483647 || scale_26_6 > 2147483647:
+    if width_26_6 <= 0 ||
+       height_26_6 <= 0 ||
+       scale_26_6 <= 0 ||
+       width_26_6 > 2147483647 ||
+       height_26_6 > 2147483647 ||
+       scale_26_6 > 2147483647:
         return -error_invalid()
     if out.len < required:
         return -error_capacity()
-
     let scene_offset: Int = frame_packet_header_bytes()
     let text_offset: Int = scene_offset + scene.words_len * 4
     let text_count: Int = active_text_count(arena)
@@ -121,7 +136,6 @@ uses mem:
     offset = frame_packet_write_i32_le(out, offset, text_count)
     offset = frame_packet_write_i32_le(out, offset, resolved_node_count(arena, scene))
     offset = frame_packet_write_i32_le(out, offset, canonical_scene_version())
-
     var index: Int = 0
     while index < header_stride():
         var header_value: Int = active_get(arena, index)
@@ -129,7 +143,6 @@ uses mem:
             header_value = canonical_scene_version()
         offset = frame_packet_write_i32_le(out, offset, header_value)
         index = index + 1
-
     var cursor: Int = header_stride()
     while cursor < scene.words_len:
         let tag: Int = active_get(arena, cursor)
@@ -142,7 +155,6 @@ uses mem:
             offset = frame_packet_write_i32_le(out, offset, record_value)
             field = field + 1
         cursor = cursor + stride
-
     let source_text_base: Int = active_text_base(arena)
     index = 0
     while index < text_count:

@@ -1,0 +1,62 @@
+{
+  "schema": "tetra.v1.native-source-capture-repair-diagnostic.v1",
+  "purpose": "REPAIR_DIAGNOSIS_ONLY",
+  "qualification_evidence": false,
+  "promotion_evidence": false,
+  "receipt_present": false,
+  "network_policy": "READ_ONLY_DIAGNOSTIC_REQUESTS_NO_CAPTURE",
+  "timestamp_state": "SERVER_LAST_MODIFIED_ONLY",
+  "selected_successor_transport": "https://ftp.gnu.org/gnu/gnu-keyring.gpg",
+  "selection_basis": "CURRENT_SERVER_OBJECT_PINNED_BY_EXACT_BYTES_AND_SHA256_WITH_FAIL_CLOSED_SUCCESSOR",
+  "predecessor_identity": {
+    "object_id": "AUTH-GNU-KEYRING",
+    "origin": "https://ftp.gnu.org",
+    "path": "/gnu/gnu-keyring.gpg",
+    "bytes": 3675217,
+    "sha256": "5de4e5fc372d8c32fd6cf154f4250c4d882d1cd4f765fe4f1bc2602bc8bf1510"
+  },
+  "observed_identity": {
+    "object_id": "AUTH-GNU-KEYRING",
+    "origin": "https://ftp.gnu.org",
+    "path": "/gnu/gnu-keyring.gpg",
+    "bytes": 3687794,
+    "sha256": "b136fbe57ade4ee5270ca66c402cae7b50349fd07646b5b3de7962d58d4df608",
+    "last_modified": "Thu, 27 Aug 2026 01:22:41 GMT"
+  },
+  "content_length_diagnosis": {
+    "known_main_artifact_match_count": 38,
+    "unknown_content_length_count": 6,
+    "head_error_count": 2,
+    "full_get_match_count": 1,
+    "full_get_match_source_id": "SL-LIVE-BOOTSTRAP-9A268C4C",
+    "full_get_match_bytes": 627054,
+    "full_get_match_sha256": "382fc4f0b4fc6617935c6173f82260e7a705332d6e825200be90f1fa81116214"
+  },
+  "affected_source_ids": [
+    "SL-GCC-16_1",
+    "SL-BINUTILS-2_46_1",
+    "SL-GMP-6_3",
+    "SL-MPFR-4_2_2",
+    "SL-MPC-1_3_1"
+  ],
+  "selected_successor": {
+    "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V24",
+    "recipe_schema_role": "native-bootstrap-recipe.v10",
+    "command_registry_schema_role": "native-command-source-registry.v9",
+    "source_archive_identities_preserved": true,
+    "transport_locators_preserved": true,
+    "authentication_object_identity_advanced": true,
+    "further_mutation_policy": "FAIL_CLOSED_NO_RETRY"
+  },
+  "caveat": "The GNU keyring locator is mutable. Exact byte count and SHA-256 pin the accepted object for this successor, but do not make the server path immutable.",
+  "v125_failed_attempt": {
+    "path": "reports/v1_0/provenance/native-toolchain-v23/failed-attempts/HOST_I-V125-89af4015-failure.json",
+    "sha256": "d5b33c36872eddac2436526b8678d6ca1a204f35537f77598523b91e4b42f35c",
+    "capture_attempt_id": "89af4015113144e0d3e59c965b4fe3f1276de783d945e614f664cfa88a9319e4",
+    "failure_class": "SOURCE_ARTIFACT_SIZE_MISMATCH",
+    "receipt_consumed": true,
+    "retry_performed": false
+  },
+  "external_upload_performed": false,
+  "publication_state": "NO_PUBLICATION"
+}

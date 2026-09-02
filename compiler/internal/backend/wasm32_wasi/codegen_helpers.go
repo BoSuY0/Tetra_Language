@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 
+	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 )
 
@@ -88,6 +89,9 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 }
 
 func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
+	if pop, push, ok := wasmscalar.StackEffect(instr); ok {
+		return pop, push, true
+	}
 	switch instr.Kind {
 	case ir.IRWrite:
 		return 2, 0, true

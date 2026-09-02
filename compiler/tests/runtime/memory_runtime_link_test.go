@@ -42,7 +42,7 @@ func TestLinuxX64BuildLazyLinksMemoryRuntimeFromFinalRelocations(t *testing.T) {
 	}
 
 	probePath := filepath.Join(tmp, "memrt-probe.tobj")
-	if err := compiler.WriteObject(probePath, &compiler.Object{
+	if err := writeRuntimeObjectV8ForTest(probePath, &compiler.Object{
 		Target: "linux-x64",
 		Module: "memrt.activation.probe",
 		Code:   []byte{0xe8, 0, 0, 0, 0, 0xc3},
@@ -91,7 +91,7 @@ func TestLinuxX64BuildInjectsEmbeddedV2FullProviderForV2MemoryReference(
 		t.Fatalf("write source: %v", err)
 	}
 	probePath := filepath.Join(tmp, "memrt-v2-probe.tobj")
-	if err := compiler.WriteObject(probePath, &compiler.Object{
+	if err := writeRuntimeObjectV8ForTest(probePath, &compiler.Object{
 		Target: "linux-x64",
 		Module: "memrt.v2.activation.probe",
 		Code:   []byte{0xe8, 0, 0, 0, 0, 0xc3},

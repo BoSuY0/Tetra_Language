@@ -74,6 +74,146 @@ func TestDeriveLinuxX64FunctionBorrowedSliceNeedsNoPhysicalTokenABI(t *testing.T
 	}
 }
 
+func TestDeriveLinuxX64FunctionV3OrdinaryCallableNeedsNoTypeTable(t *testing.T) {
+	sig := semantics.FuncSig{
+		ParamTypes:  []string{"OpaqueInterfaceType"},
+		ParamSlots:  1,
+		ReturnType:  "OpaqueInterfaceType",
+		ReturnSlots: 1,
+	}
+	v2, err := DeriveLinuxX64Function("ordinary", sig, nil)
+	if err != nil || v2 != nil {
+		t.Fatalf("ordinary v2 callable physical ABI = %#v, err=%v", v2, err)
+	}
+	v3, err := DeriveLinuxX64FunctionV3("ordinary", sig, nil)
+	if err != nil || v3 != nil {
+		t.Fatalf("ordinary v3 callable physical ABI = %#v, err=%v", v3, err)
+	}
+}
+
+func TestDeriveLinuxX64FunctionV3MemoryThrowUsesStatusLastLayout(t *testing.T) {
+	abi, err := DeriveLinuxX64FunctionV3(
+		"might_fail",
+		semantics.FuncSig{
+			ParamTypes:  []string{"Int"},
+			ParamSlots:  1,
+			ReturnType:  "Int",
+			ThrowsType:  "Failure",
+			ReturnSlots: 2,
+			Effects:     []string{"mem"},
+		},
+		map[string]*semantics.TypeInfo{
+			"Int":     {SlotCount: 1},
+			"Failure": {SlotCount: 1},
+		},
+	)
+	if err != nil {
+		t.Fatalf("DeriveLinuxX64FunctionV3: %v", err)
+	}
+	if abi == nil || !abi.RequiresMemDomain || !abi.Throws ||
+		abi.PhysicalParamSlots != 3 || abi.ResultSlotCount != 3 ||
+		abi.StatusSlot != 2 ||
+		abi.ResultSlots[0].Kind != callabi.LinuxX64SlotResultValueV2 ||
+		abi.ResultSlots[1].Kind != callabi.LinuxX64SlotErrorValueV2 ||
+		abi.ResultSlots[2].Kind != callabi.LinuxX64SlotStatusV2 {
+		t.Fatalf("throwing CallABI v3 = %#v", abi)
+	}
+}
+
+func TestDeriveLinuxX64FunctionV3BorrowedPtrCarriesExactBoundsPrefix(t *testing.T) {
+	abi, err := DeriveLinuxX64FunctionV3(
+		"score_cell",
+		semantics.FuncSig{
+			ParamTypes:     []string{"ptr", "cap.mem"},
+			ParamOwnership: []string{"borrow", "borrow"},
+			ParamSlots:     2,
+			ReturnType:     "Int",
+			ReturnSlots:    1,
+			Effects:        []string{"mem"},
+		},
+		map[string]*semantics.TypeInfo{
+			"ptr":     {SlotCount: 1},
+			"cap.mem": {SlotCount: 1},
+		},
+	)
+	if err != nil {
+		t.Fatalf("DeriveLinuxX64FunctionV3 borrowed ptr: %v", err)
+	}
+	if abi == nil || abi.SourceValueBaseSlot != 4 || abi.PhysicalParamSlots != 6 ||
+		len(abi.RawPointerBounds) != 1 ||
+		abi.RawPointerBounds[0] != (callabi.LinuxX64RawPointerBoundsV3{
+			ParamIndex: 0,
+			BaseSlot:   2,
+			UsableSlot: 3,
+		}) {
+		t.Fatalf("borrowed ptr CallABI v3 = %#v", abi)
+	}
+}
+
+func TestDeriveLinuxX64FunctionV3MemoryBindingIsIndependentOfOwnerTokenMode(t *testing.T) {
+	ref := &releasecontract.ReleaseDescriptorRefV1{
+		Kind:         releasecontract.DescriptorRefConcrete,
+		DescriptorID: "release:sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+	sig := semantics.FuncSig{
+		ParamTypes:              []string{"[]u8"},
+		ParamOwnership:          []string{"consume"},
+		ParamReleaseDescriptors: []*releasecontract.ReleaseDescriptorRefV1{ref},
+		ParamSlots:              2,
+		ReturnType:              "[]u8",
+		ReturnOwnership:         "owned",
+		ReturnReleaseDescriptor: ref,
+		ReturnSlots:             2,
+		Effects:                 []string{"mem"},
+	}
+	types := map[string]*semantics.TypeInfo{"[]u8": {SlotCount: 2}}
+
+	withoutTokens, err := DeriveLinuxX64FunctionV3WithOwnerTokenMode(
+		"relay",
+		sig,
+		types,
+		nil,
+		false,
+	)
+	if err != nil {
+		t.Fatalf("derive hidden binding without owner tokens: %v", err)
+	}
+	withTokens, err := DeriveLinuxX64FunctionV3WithOwnerTokenMode(
+		"relay",
+		sig,
+		types,
+		nil,
+		true,
+	)
+	if err != nil {
+		t.Fatalf("derive hidden binding with owner tokens: %v", err)
+	}
+	if withoutTokens == nil || withTokens == nil {
+		t.Fatalf("missing CallABI v3 contract: without=%#v with=%#v", withoutTokens, withTokens)
+	}
+	if !withoutTokens.RequiresMemDomain || withoutTokens.MemoryDomainSlot != 0 ||
+		withoutTokens.AllocatorAuthoritySlot != 1 || withoutTokens.SourceValueBaseSlot != 2 ||
+		withoutTokens.PhysicalParamSlots != 4 || withoutTokens.ResultSlotCount != 2 ||
+		len(withoutTokens.ParamTokenSlots) != 0 || len(withoutTokens.OwnerTokens.Lanes) != 0 {
+		t.Fatalf("hidden-only CallABI v3 = %#v", withoutTokens)
+	}
+	if withTokens.PhysicalParamSlots != 5 || withTokens.ResultSlotCount != 3 ||
+		len(withTokens.ParamTokenSlots) != 1 || len(withTokens.OwnerTokens.Lanes) != 2 {
+		t.Fatalf("owner-token CallABI v3 = %#v", withTokens)
+	}
+	if withoutTokens.LogicalFunctionContractDigest != withTokens.LogicalFunctionContractDigest ||
+		withoutTokens.LogicalDigest != withTokens.LogicalDigest {
+		t.Fatalf(
+			"owner-token mode changed logical identity: without=%#v with=%#v",
+			withoutTokens,
+			withTokens,
+		)
+	}
+	if withoutTokens.PhysicalDigest == withTokens.PhysicalDigest {
+		t.Fatalf("owner-token mode did not change physical identity: %q", withoutTokens.PhysicalDigest)
+	}
+}
+
 func TestDeriveLinuxX64FunctionCompositeLeafTokensAndDropState(t *testing.T) {
 	dropGuard := func(path string) releasecontract.ReleaseGuardV1 {
 		return releasecontract.ReleaseGuardV1{

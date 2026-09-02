@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	compiler "tetra_language/compiler"
 )
 
 const unicodeVersion = "17.0.0"
@@ -220,7 +222,7 @@ func generate(dir string) ([]byte, error) {
 	out.WriteString("module lib.core.text\n\n")
 	out.WriteString("func unicode_version_major() -> Int:\n    return 17\n\n")
 	out.WriteString("func unicode_version_minor() -> Int:\n    return 0\n\n")
-	out.WriteString("func unicode_version_patch() -> Int:\n    return 0\n\n")
+	out.WriteString("func unicode_version_patch() -> Int:\n    return 0\n")
 	emitLookup(&out, "unicode_grapheme_property", mergeRanges(gcb), 0, false)
 	emitLookup(&out, "unicode_extended_pictographic", mergeRanges(extended), 0, true)
 	emitLookup(&out, "unicode_incb_property", mergeRanges(incb), 0, false)
@@ -230,7 +232,14 @@ func generate(dir string) ([]byte, error) {
 	emitLookup(&out, "unicode_line_break_property", lineBreak, 0, false)
 	emitLookup(&out, "unicode_general_category", generalCategory, 5, false)
 	emitLookup(&out, "unicode_east_asian", mergeRanges(eastAsian), 0, true)
-	return []byte(out.String()), nil
+	formatted, err := compiler.FormatSource(
+		[]byte(out.String()),
+		filepath.FromSlash("lib/core/surface/text.parts/grapheme_data.tetra"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("format generated Unicode table: %w", err)
+	}
+	return formatted, nil
 }
 
 func densePropertyFile(path string, values map[string]int, fallback int, defaults []unicodeRange) ([]unicodeRange, error) {

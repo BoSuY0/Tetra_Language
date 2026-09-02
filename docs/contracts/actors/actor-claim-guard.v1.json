@@ -1,0 +1,280 @@
+{
+  "schema": "tetra.actor.claim-guard.v1",
+  "contract_id": "ACTOR-V1-P00-CLAIM-GUARD",
+  "version": 1,
+  "task_id": "V1-061",
+  "program_id": "ACTOR-P00",
+  "target": "linux-x64",
+  "authority_generation": "product-orchestration-v46",
+  "task_semantic_sha256": "987561cd23a97f01a226bf85d6e71d3af05750161e4018dd83717b29e09758e2",
+  "proof_contract_sha256": "b2f00982593a29f16115b7d77a1231ce65e9e3bb366e49bd2d8a6c87a83829df",
+  "authority_bindings": [
+    {
+      "id": "authority-manifest",
+      "locator": "docs/contracts/release/v1-authority-manifest.v46.json",
+      "bytes_u64": "4964",
+      "sha256": "bf0b04e66b9343c6575a669de7a699b3b9de0820fe87ee68e5a5efd170c82726"
+    },
+    {
+      "id": "external-capabilities",
+      "locator": "docs/contracts/release/v1-external-capabilities.v45.json",
+      "bytes_u64": "29315",
+      "sha256": "86f8aabe992b4fe1552ae3d85768ef600234d61f7d9b539330c716214b4c1e8d"
+    },
+    {
+      "id": "evidence-contracts",
+      "locator": "docs/contracts/release/v1-roadmap-evidence-contracts.v45.json",
+      "bytes_u64": "4673202",
+      "sha256": "c5d94794fd034fec34d373b64cc6e2a05d6fb77081f8b75bf0992b4db98de5a2"
+    },
+    {
+      "id": "proof-cases",
+      "locator": "docs/contracts/release/v1-roadmap-proof-cases.v46.json",
+      "bytes_u64": "57867892",
+      "sha256": "8623caee875b3d67900203cb56eb52497f507b70934113503a477800964eaae5"
+    },
+    {
+      "id": "proof-modules",
+      "locator": "docs/contracts/release/v1-roadmap-proof-modules.v46.json",
+      "bytes_u64": "10347149",
+      "sha256": "e8f34ec5c16e3427fb33856cc81c84f9d4556840ebda274794926110d26d2573"
+    },
+    {
+      "id": "task-graph",
+      "locator": "docs/contracts/release/v1-roadmap-task-graph.v46.json",
+      "bytes_u64": "916198",
+      "sha256": "8836c4aadd99c2fa2b4e033b954b298e43cf6eb6958c05d59e743880f2705eac"
+    },
+    {
+      "id": "task-io",
+      "locator": "docs/contracts/release/v1-roadmap-task-io.v46.json",
+      "bytes_u64": "4773982",
+      "sha256": "41d21578340a2a5496e140cad9f80d149fad447e4cb874d55e9076cb4ea230d0"
+    }
+  ],
+  "required_report_count": 16,
+  "required_reports": [
+    {
+      "index": 1,
+      "id": "ACTOR-FINAL-REPORT-01",
+      "locator": "reports/v1_0/actors/actor-runtime-integrated.json",
+      "owner_task_id": "V1-068",
+      "producer_command_id": "V1-068.producer.0",
+      "producer_identity": "V1-068/producer",
+      "validator_command_id": "V1-068.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 2,
+      "id": "ACTOR-FINAL-REPORT-02",
+      "locator": "reports/v1_0/actors/actor-scheduler-linux-x64.json",
+      "owner_task_id": "V1-064S",
+      "producer_command_id": "V1-064S.producer.0",
+      "producer_identity": "V1-064S/producer",
+      "validator_command_id": "V1-064S.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 3,
+      "id": "ACTOR-FINAL-REPORT-03",
+      "locator": "reports/v1_0/actors/actor-mailbox-memory.json",
+      "owner_task_id": "V1-065",
+      "producer_command_id": "V1-065.producer.0",
+      "producer_identity": "V1-065/producer",
+      "validator_command_id": "V1-065.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 4,
+      "id": "ACTOR-FINAL-REPORT-04",
+      "locator": "reports/v1_0/actors/actor-structured-concurrency.json",
+      "owner_task_id": "V1-066E",
+      "producer_command_id": "V1-066E.producer.0",
+      "producer_identity": "V1-066E/producer",
+      "validator_command_id": "V1-066E.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 5,
+      "id": "ACTOR-FINAL-REPORT-05",
+      "locator": "reports/v1_0/actors/actor-supervision.json",
+      "owner_task_id": "V1-068F",
+      "producer_command_id": "V1-068F.producer.0",
+      "producer_identity": "V1-068F/producer",
+      "validator_command_id": "V1-068F.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 6,
+      "id": "ACTOR-FINAL-REPORT-06",
+      "locator": "reports/v1_0/actors/actor-cluster-membership.json",
+      "owner_task_id": "V1-071",
+      "producer_command_id": "V1-071.producer.0",
+      "producer_identity": "V1-071/producer",
+      "validator_command_id": "V1-071.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 7,
+      "id": "ACTOR-FINAL-REPORT-07",
+      "locator": "reports/v1_0/actors/actor-distributed-runtime-v2.json",
+      "owner_task_id": "V1-069B",
+      "producer_command_id": "V1-069B.producer.0",
+      "producer_identity": "V1-069B/producer",
+      "validator_command_id": "V1-069B.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 8,
+      "id": "ACTOR-FINAL-REPORT-08",
+      "locator": "reports/v1_0/actors/actor-transport-security.json",
+      "owner_task_id": "V1-073",
+      "producer_command_id": "V1-073.producer.0",
+      "producer_identity": "V1-073/producer",
+      "validator_command_id": "V1-073.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 9,
+      "id": "ACTOR-FINAL-REPORT-09",
+      "locator": "reports/v1_0/actors/actor-broker-deployment.json",
+      "owner_task_id": "V1-074",
+      "producer_command_id": "V1-074.producer.0",
+      "producer_identity": "V1-074/producer",
+      "validator_command_id": "V1-074.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 10,
+      "id": "ACTOR-FINAL-REPORT-10",
+      "locator": "reports/v1_0/actors/surface-native-host.json",
+      "owner_task_id": "V1-075",
+      "producer_command_id": "V1-075.producer.0",
+      "producer_identity": "V1-075/producer",
+      "validator_command_id": "V1-075.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 11,
+      "id": "ACTOR-FINAL-REPORT-11",
+      "locator": "reports/v1_0/actors/surface-text-filesystem-app.json",
+      "owner_task_id": "V1-079",
+      "producer_command_id": "V1-079.producer.0",
+      "producer_identity": "V1-079/producer",
+      "validator_command_id": "V1-079.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 12,
+      "id": "ACTOR-FINAL-REPORT-12",
+      "locator": "reports/v1_0/actors/flagship-native-app.json",
+      "owner_task_id": "V1-080",
+      "producer_command_id": "V1-080.producer.0",
+      "producer_identity": "V1-080/producer",
+      "validator_command_id": "V1-080.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 13,
+      "id": "ACTOR-FINAL-REPORT-13",
+      "locator": "reports/v1_0/actors/benchmark-rust-c-parity.json",
+      "owner_task_id": "V1-082",
+      "producer_command_id": "V1-082.producer.0",
+      "producer_identity": "V1-082/producer",
+      "validator_command_id": "V1-082.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 14,
+      "id": "ACTOR-FINAL-REPORT-14",
+      "locator": "reports/v1_0/actors/runtime-stress-invariants.json",
+      "owner_task_id": "V1-084",
+      "producer_command_id": "V1-084.producer.0",
+      "producer_identity": "V1-084/producer",
+      "validator_command_id": "V1-084.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    },
+    {
+      "index": 15,
+      "id": "ACTOR-FINAL-REPORT-15",
+      "locator": "reports/v1_0/actors/artifact-hashes.json",
+      "owner_task_id": "V1-086",
+      "producer_command_id": "V1-086.producer.0",
+      "producer_identity": "V1-086/producer",
+      "validator_command_id": "V1-086.domain_validator.0",
+      "content_kind": "ARTIFACT_HASH_MANIFEST",
+      "schema_id": "tetra.release-artifact-hashes.v1alpha1"
+    },
+    {
+      "index": 16,
+      "id": "ACTOR-FINAL-REPORT-16",
+      "locator": "reports/v1_0/actors/final-readiness.json",
+      "owner_task_id": "V1-086",
+      "producer_command_id": "V1-086.producer.0",
+      "producer_identity": "V1-086/producer",
+      "validator_command_id": "V1-086.domain_validator.0",
+      "content_kind": "EVIDENCE_ENVELOPE",
+      "schema_id": "tetra.release.evidence-envelope.v1"
+    }
+  ],
+  "required_final_verdict": "TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE",
+  "blocked_final_verdict": "NEAR_READY_WITH_BLOCKERS",
+  "promotion_rules": {
+    "exact_report_set_required": true,
+    "evidence_accepted_required": true,
+    "same_source_commit_required": true,
+    "same_source_tree_required": true,
+    "clean_source_worktree_required": true,
+    "exact_final_verdict_required": true,
+    "docs_are_promotion_evidence": false,
+    "manifest_status_is_promotion_evidence": false,
+    "foundation_evidence_is_final_evidence": false,
+    "compatibility_fallback_allowed": false,
+    "stale_evidence_restamp_allowed": false,
+    "acceptance_state": "EVIDENCE_ACCEPTED"
+  },
+  "baseline": {
+    "state": "BLOCKED",
+    "promotion_eligible": false,
+    "current_report_count": 0,
+    "observed_final_verdict": "ABSENT",
+    "blockers": [
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-runtime-integrated.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-scheduler-linux-x64.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-mailbox-memory.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-structured-concurrency.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-supervision.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-cluster-membership.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-distributed-runtime-v2.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-transport-security.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/actor-broker-deployment.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/surface-native-host.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/surface-text-filesystem-app.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/flagship-native-app.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/benchmark-rust-c-parity.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/runtime-stress-invariants.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/artifact-hashes.json",
+      "FINAL_REPORT_MISSING:reports/v1_0/actors/final-readiness.json",
+      "FINAL_VERDICT_ABSENT"
+    ]
+  },
+  "residual_nonclaims": [
+    "P00 is anti-overclaim evidence, not production Actor readiness.",
+    "Foundation evidence, documentation, manifest status and producer verdicts cannot promote the Actor platform.",
+    "No non-Linux distributed Actor, exactly-once delivery or distributed zero-copy claim is admitted."
+  ]
+}

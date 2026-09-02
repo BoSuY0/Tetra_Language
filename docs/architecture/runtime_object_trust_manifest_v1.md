@@ -18,7 +18,7 @@ or a signature inside a serialized object. It is the conjunction of:
 
 1. an in-process, non-serializable origin capability created by the linker;
 2. an exact target/profile/role entry in a toolchain-embedded binary manifest;
-3. exact hashes of the canonical pre-injection TOBJ v8 bytes and their
+3. exact hashes of the canonical pre-injection TOBJ v9 bytes and their
    `Code`, `RData`, `Data`, per-object table image, and ordinary relocations;
 4. an exact ordered allowlist of privileged patch sites outside TOBJ;
 5. injection after every ordinary transform, followed by output attestation.
@@ -27,7 +27,7 @@ An ordinary TOBJ, including a byte-for-byte copy of a trusted unit, has no
 origin capability and therefore cannot receive privileged patches. A cached or
 user-supplied object can never become trusted by matching a name or digest.
 
-This contract becomes active atomically with TOBJ v8. TOBJ v2-v7 remain ordinary
+This contract now binds TOBJ v9. TOBJ v2-v8 remain ordinary
 inputs and are never eligible for lifecycle privilege. There is no mixed mode.
 
 Lifecycle privilege in v1 is implemented only for `linux-x64` ELF. The other
@@ -447,7 +447,7 @@ must be zero. Parsers reject trailing bytes.
 | 28 | 4 | `site_count` | `0..256` |
 | 32 | 4 | `site_bytes` | `112` |
 | 36 | 4 | `target_id` | exact target enum |
-| 40 | 4 | `object_format_id` | `8` for TOBJ v8 |
+| 40 | 4 | `object_format_id` | `9` for TOBJ v9 |
 | 44 | 4 | `hash_alg` | `1` for SHA-256 |
 | 48 | 4 | `flags` | `0` |
 | 52 | 4 | `entries_offset` | `192` |
@@ -485,7 +485,7 @@ Target IDs are:
 | 0 | 4 | `role` | `1..2` |
 | 4 | 4 | `profile` | `1..2` |
 | 8 | 4 | `target_id` | equals header |
-| 12 | 4 | `object_format_id` | `8` |
+| 12 | 4 | `object_format_id` | `9` |
 | 16 | 4 | `module_name_bytes` | `1..63` |
 | 20 | 4 | `generator_version` | nonzero |
 | 24 | 4 | `transform_version` | `1` |

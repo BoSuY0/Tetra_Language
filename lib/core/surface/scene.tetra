@@ -506,38 +506,152 @@ func asset_none() -> AssetRef:
 func accessibility_none() -> AccessibilityRef:
     return AccessibilityRef(slot: -1, epoch: -1)
 
-func paint_layer(kind: Int, r: Int, g: Int, b: Int, a: Int, radius: Int, width: Int, blur: Int, offset_x: Int, offset_y: Int) -> PaintLayer:
-    return PaintLayer(kind: kind, r: r, g: g, b: b, a: a, radius: radius, width: width, blur: blur, offset_x: offset_x, offset_y: offset_y)
+func paint_layer(
+    kind: Int,
+    r: Int,
+    g: Int,
+    b: Int,
+    a: Int,
+    radius: Int,
+    width: Int,
+    blur: Int,
+    offset_x: Int,
+    offset_y: Int
+) -> PaintLayer:
+    return PaintLayer(
+        kind: kind,
+        r: r,
+        g: g,
+        b: b,
+        a: a,
+        radius: radius,
+        width: width,
+        blur: blur,
+        offset_x: offset_x,
+        offset_y: offset_y,
+    )
 
 func paint_layer_empty() -> PaintLayer:
     return paint_layer(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
-func corner_radii(top_left: Int, top_right: Int, bottom_right: Int, bottom_left: Int) -> CornerRadii:
-    return CornerRadii(top_left: top_left, top_right: top_right, bottom_right: bottom_right, bottom_left: bottom_left)
+func corner_radii(
+    top_left: Int,
+    top_right: Int,
+    bottom_right: Int,
+    bottom_left: Int
+) -> CornerRadii:
+    return CornerRadii(
+        top_left: top_left,
+        top_right: top_right,
+        bottom_right: bottom_right,
+        bottom_left: bottom_left,
+    )
 
 func corner_radii_empty() -> CornerRadii:
     return corner_radii(0, 0, 0, 0)
 
-func gradient_props(kind: Int, x0: Int, y0: Int, x1: Int, y1: Int, stop0_rgba: Int, stop0_pos: Int, stop1_rgba: Int, stop1_pos: Int, spread: Int) -> GradientProps:
-    return GradientProps(kind: kind, x0: x0, y0: y0, x1: x1, y1: y1, stop0_rgba: stop0_rgba, stop0_pos: stop0_pos, stop1_rgba: stop1_rgba, stop1_pos: stop1_pos, spread: spread)
+func gradient_props(
+    kind: Int,
+    x0: Int,
+    y0: Int,
+    x1: Int,
+    y1: Int,
+    stop0_rgba: Int,
+    stop0_pos: Int,
+    stop1_rgba: Int,
+    stop1_pos: Int,
+    spread: Int
+) -> GradientProps:
+    return GradientProps(
+        kind: kind,
+        x0: x0,
+        y0: y0,
+        x1: x1,
+        y1: y1,
+        stop0_rgba: stop0_rgba,
+        stop0_pos: stop0_pos,
+        stop1_rgba: stop1_rgba,
+        stop1_pos: stop1_pos,
+        spread: spread,
+    )
 
 func gradient_props_empty() -> GradientProps:
     return gradient_props(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
-func shadow_props(rgba: Int, offset_x: Int, offset_y: Int, blur: Int, spread: Int, flags: Int, opacity: Int) -> ShadowProps:
-    return ShadowProps(rgba: rgba, offset_x: offset_x, offset_y: offset_y, blur: blur, spread: spread, flags: flags, opacity: opacity)
+func shadow_props(
+    rgba: Int,
+    offset_x: Int,
+    offset_y: Int,
+    blur: Int,
+    spread: Int,
+    flags: Int,
+    opacity: Int
+) -> ShadowProps:
+    return ShadowProps(
+        rgba: rgba,
+        offset_x: offset_x,
+        offset_y: offset_y,
+        blur: blur,
+        spread: spread,
+        flags: flags,
+        opacity: opacity,
+    )
 
 func shadow_props_empty() -> ShadowProps:
     return shadow_props(0, 0, 0, 0, 0, 0, 0)
 
-func layout_props(mode: Int, x: Int, y: Int, w: Int, h: Int, min_w: Int, min_h: Int, max_w: Int, max_h: Int, flags: Int) -> LayoutProps:
-    return LayoutProps(mode: mode, x: x, y: y, w: w, h: h, min_w: min_w, min_h: min_h, max_w: max_w, max_h: max_h, flags: flags)
+func layout_props(
+    mode: Int,
+    x: Int,
+    y: Int,
+    w: Int,
+    h: Int,
+    min_w: Int,
+    min_h: Int,
+    max_w: Int,
+    max_h: Int,
+    flags: Int
+) -> LayoutProps:
+    return LayoutProps(
+        mode: mode,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        min_w: min_w,
+        min_h: min_h,
+        max_w: max_w,
+        max_h: max_h,
+        flags: flags,
+    )
 
 func layout_props_empty() -> LayoutProps:
     return layout_props(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
-func legacy_layout_props(mode: Int, x: Int, y: Int, w: Int, h: Int, min_w: Int, min_h: Int, max_w: Int, max_h: Int, flags: Int) -> LegacyLayoutProps:
-    return LegacyLayoutProps(mode: mode, x: x, y: y, w: w, h: h, min_w: min_w, min_h: min_h, max_w: max_w, max_h: max_h, flags: flags)
+func legacy_layout_props(
+    mode: Int,
+    x: Int,
+    y: Int,
+    w: Int,
+    h: Int,
+    min_w: Int,
+    min_h: Int,
+    max_w: Int,
+    max_h: Int,
+    flags: Int
+) -> LegacyLayoutProps:
+    return LegacyLayoutProps(
+        mode: mode,
+        x: x,
+        y: y,
+        w: w,
+        h: h,
+        min_w: min_w,
+        min_h: min_h,
+        max_w: max_w,
+        max_h: max_h,
+        flags: flags,
+    )
 
 func layout_mode_row() -> Int:
     return 1
@@ -647,7 +761,52 @@ func layout_dock_fill() -> Int:
 func layout_constraints_word_count() -> Int:
     return 43
 
-func layout_constraints(values: inout []i32, mode: Int, x: Int, y: Int, width_kind: Int, height_kind: Int, width: Int, height: Int, min_width: Int, min_height: Int, max_width: Int, max_height: Int, gap_main: Int, gap_cross: Int, padding_left: Int, padding_top: Int, padding_right: Int, padding_bottom: Int, margin_left: Int, margin_top: Int, margin_right: Int, margin_bottom: Int, flex_grow: Int, flex_shrink: Int, flex_basis: Int, align_items: Int, align_self: Int, justify_content: Int, wrap: Int, overflow_x: Int, overflow_y: Int, aspect_numerator: Int, aspect_denominator: Int, z_index: Int, grid_columns: Int, grid_rows: Int, grid_column: Int, grid_row: Int, grid_column_span: Int, grid_row_span: Int, dock: Int, scroll_x: Int, scroll_y: Int, flags: Int) -> LayoutConstraints
+func layout_constraints(
+    values: inout []i32,
+    mode: Int,
+    x: Int,
+    y: Int,
+    width_kind: Int,
+    height_kind: Int,
+    width: Int,
+    height: Int,
+    min_width: Int,
+    min_height: Int,
+    max_width: Int,
+    max_height: Int,
+    gap_main: Int,
+    gap_cross: Int,
+    padding_left: Int,
+    padding_top: Int,
+    padding_right: Int,
+    padding_bottom: Int,
+    margin_left: Int,
+    margin_top: Int,
+    margin_right: Int,
+    margin_bottom: Int,
+    flex_grow: Int,
+    flex_shrink: Int,
+    flex_basis: Int,
+    align_items: Int,
+    align_self: Int,
+    justify_content: Int,
+    wrap: Int,
+    overflow_x: Int,
+    overflow_y: Int,
+    aspect_numerator: Int,
+    aspect_denominator: Int,
+    z_index: Int,
+    grid_columns: Int,
+    grid_rows: Int,
+    grid_column: Int,
+    grid_row: Int,
+    grid_column_span: Int,
+    grid_row_span: Int,
+    dock: Int,
+    scroll_x: Int,
+    scroll_y: Int,
+    flags: Int
+) -> LayoutConstraints
 uses mem:
     if values.len != layout_constraints_word_count():
         return LayoutConstraints(values: values)
@@ -697,7 +856,9 @@ uses mem:
     return LayoutConstraints(values: values)
 
 func layout_constraints_value(props: borrow LayoutConstraints, index: Int) -> Int:
-    if props.values.len != layout_constraints_word_count() || index < 0 || index >= layout_constraints_word_count():
+    if props.values.len != layout_constraints_word_count() ||
+       index < 0 ||
+       index >= layout_constraints_word_count():
         return 0
     return props.values[index]
 
@@ -725,44 +886,147 @@ func layout_constraints_valid(props: LayoutConstraints) -> Bool:
         return false
     if props.values[0] < layout_mode_row() || props.values[0] > layout_mode_scroll():
         return false
-    if props.values[3] < layout_size_fixed() || props.values[3] > layout_size_intrinsic() || props.values[4] < layout_size_fixed() || props.values[4] > layout_size_intrinsic():
+    if props.values[3] < layout_size_fixed() ||
+       props.values[3] > layout_size_intrinsic() ||
+       props.values[4] < layout_size_fixed() ||
+       props.values[4] > layout_size_intrinsic():
         return false
-    if props.values[5] < 0 || props.values[6] < 0 || props.values[7] < 0 || props.values[8] < 0 || props.values[9] < 0 || props.values[10] < 0:
+    if props.values[5] < 0 ||
+       props.values[6] < 0 ||
+       props.values[7] < 0 ||
+       props.values[8] < 0 ||
+       props.values[9] < 0 ||
+       props.values[10] < 0:
         return false
-    if props.values[9] != 0 && props.values[9] < props.values[7] || props.values[10] != 0 && props.values[10] < props.values[8]:
+    if props.values[9] != 0 && props.values[9] < props.values[7] ||
+       props.values[10] != 0 && props.values[10] < props.values[8]:
         return false
-    if props.values[11] < 0 || props.values[12] < 0 || props.values[13] < 0 || props.values[14] < 0 || props.values[15] < 0 || props.values[16] < 0:
+    if props.values[11] < 0 ||
+       props.values[12] < 0 ||
+       props.values[13] < 0 ||
+       props.values[14] < 0 ||
+       props.values[15] < 0 ||
+       props.values[16] < 0:
         return false
-    if props.values[21] < 0 || props.values[22] < 0 || props.values[23] < 0 || props.values[24] < layout_align_start() || props.values[24] > layout_align_stretch() || props.values[25] < layout_align_start() || props.values[25] > layout_align_stretch():
+    if props.values[21] < 0 ||
+       props.values[22] < 0 ||
+       props.values[23] < 0 ||
+       props.values[24] < layout_align_start() ||
+       props.values[24] > layout_align_stretch() ||
+       props.values[25] < layout_align_start() ||
+       props.values[25] > layout_align_stretch():
         return false
-    if props.values[26] < layout_justify_start() || props.values[26] > layout_justify_space_evenly() || props.values[27] < layout_wrap_none() || props.values[27] > layout_wrap_enabled():
+    if props.values[26] < layout_justify_start() ||
+       props.values[26] > layout_justify_space_evenly() ||
+       props.values[27] < layout_wrap_none() ||
+       props.values[27] > layout_wrap_enabled():
         return false
-    if props.values[28] < layout_overflow_visible() || props.values[28] > layout_overflow_scroll() || props.values[29] < layout_overflow_visible() || props.values[29] > layout_overflow_scroll():
+    if props.values[28] < layout_overflow_visible() ||
+       props.values[28] > layout_overflow_scroll() ||
+       props.values[29] < layout_overflow_visible() ||
+       props.values[29] > layout_overflow_scroll():
         return false
-    if props.values[30] == 0 && props.values[31] != 0 || props.values[30] != 0 && props.values[31] == 0 || props.values[30] < 0 || props.values[31] < 0:
+    if props.values[30] == 0 && props.values[31] != 0 ||
+       props.values[30] != 0 && props.values[31] == 0 ||
+       props.values[30] < 0 ||
+       props.values[31] < 0:
         return false
-    if props.values[33] < 0 || props.values[34] < 0 || props.values[35] < 0 || props.values[36] < 0 || props.values[37] <= 0 || props.values[38] <= 0:
+    if props.values[33] < 0 ||
+       props.values[34] < 0 ||
+       props.values[35] < 0 ||
+       props.values[36] < 0 ||
+       props.values[37] <= 0 ||
+       props.values[38] <= 0:
         return false
     if props.values[0] == layout_mode_grid() && (props.values[33] <= 0 || props.values[34] <= 0):
         return false
-    if props.values[39] < layout_dock_none() || props.values[39] > layout_dock_fill() || props.values[40] < 0 || props.values[41] < 0:
+    if props.values[39] < layout_dock_none() ||
+       props.values[39] > layout_dock_fill() ||
+       props.values[40] < 0 ||
+       props.values[41] < 0:
         return false
     return true
 
-func interaction_props(pointer_action: Int, key_action: Int, text_action: Int, submit_action: Int, cursor: Int, flags: Int, tab_index: Int, capture: Int, propagation: Int, default_handling: Int) -> InteractionProps:
-    return InteractionProps(pointer_action: pointer_action, key_action: key_action, text_action: text_action, submit_action: submit_action, cursor: cursor, flags: flags, tab_index: tab_index, capture: capture, propagation: propagation, default_handling: default_handling)
+func interaction_props(
+    pointer_action: Int,
+    key_action: Int,
+    text_action: Int,
+    submit_action: Int,
+    cursor: Int,
+    flags: Int,
+    tab_index: Int,
+    capture: Int,
+    propagation: Int,
+    default_handling: Int
+) -> InteractionProps:
+    return InteractionProps(
+        pointer_action: pointer_action,
+        key_action: key_action,
+        text_action: text_action,
+        submit_action: submit_action,
+        cursor: cursor,
+        flags: flags,
+        tab_index: tab_index,
+        capture: capture,
+        propagation: propagation,
+        default_handling: default_handling,
+    )
 
 func interaction_props_empty() -> InteractionProps:
     return interaction_props(0, 0, 0, 0, 0, 0, -1, 0, 0, 0)
 
-func state_props(variant: Int, flags: Int, revision_hi: Int, revision_lo: Int, selected: Int, disabled: Int, error: Int, loading: Int) -> StateProps:
-    return StateProps(variant: variant, flags: flags, revision_hi: revision_hi, revision_lo: revision_lo, selected: selected, disabled: disabled, error: error, loading: loading)
+func state_props(
+    variant: Int,
+    flags: Int,
+    revision_hi: Int,
+    revision_lo: Int,
+    selected: Int,
+    disabled: Int,
+    error: Int,
+    loading: Int
+) -> StateProps:
+    return StateProps(
+        variant: variant,
+        flags: flags,
+        revision_hi: revision_hi,
+        revision_lo: revision_lo,
+        selected: selected,
+        disabled: disabled,
+        error: error,
+        loading: loading,
+    )
 
 func state_props_empty() -> StateProps:
     return state_props(0, 0, 0, 0, 0, 0, 0, 0)
 
-func text_style_props(font_stack: Int, size_26_6: Int, weight: Int, stretch: Int, slant: Int, color_rgba: Int, letter_spacing_26_6: Int, line_height_26_6: Int, direction: Int, language: TextRef, feature_bits: Int, flags: Int) -> TextStyleProps:
-    return TextStyleProps(font_stack: font_stack, size_26_6: size_26_6, weight: weight, stretch: stretch, slant: slant, color_rgba: color_rgba, letter_spacing_26_6: letter_spacing_26_6, line_height_26_6: line_height_26_6, direction: direction, language: language, feature_bits: feature_bits, flags: flags)
+func text_style_props(
+    font_stack: Int,
+    size_26_6: Int,
+    weight: Int,
+    stretch: Int,
+    slant: Int,
+    color_rgba: Int,
+    letter_spacing_26_6: Int,
+    line_height_26_6: Int,
+    direction: Int,
+    language: TextRef,
+    feature_bits: Int,
+    flags: Int
+) -> TextStyleProps:
+    return TextStyleProps(
+        font_stack: font_stack,
+        size_26_6: size_26_6,
+        weight: weight,
+        stretch: stretch,
+        slant: slant,
+        color_rgba: color_rgba,
+        letter_spacing_26_6: letter_spacing_26_6,
+        line_height_26_6: line_height_26_6,
+        direction: direction,
+        language: language,
+        feature_bits: feature_bits,
+        flags: flags,
+    )
 
 func text_style_props_empty() -> TextStyleProps:
     return text_style_props(0, 0, 0, 0, 0, 0, 0, 0, 0, text_none(), 0, 0)
@@ -773,21 +1037,79 @@ func text_style_scale_metric_16_16(value: Int, scale_16_16: Int) -> Int:
     return 0 - ((0 - value) * scale_16_16 + 32768) / 65536
 
 func text_style_scale_16_16(props: TextStyleProps, scale_16_16: Int) -> TextStyleProps:
-    if scale_16_16 < 16384 || scale_16_16 > 262144 || props.size_26_6 <= 0 || props.line_height_26_6 < props.size_26_6 || props.size_26_6 > (2147483647 - 32768) / scale_16_16 || props.line_height_26_6 > (2147483647 - 32768) / scale_16_16 || props.letter_spacing_26_6 < -1048576 || props.letter_spacing_26_6 > 1048576:
+    if scale_16_16 < 16384 ||
+       scale_16_16 > 262144 ||
+       props.size_26_6 <= 0 ||
+       props.line_height_26_6 < props.size_26_6 ||
+       props.size_26_6 > (2147483647 - 32768) / scale_16_16 ||
+       props.line_height_26_6 > (2147483647 - 32768) / scale_16_16 ||
+       props.letter_spacing_26_6 < -1048576 ||
+       props.letter_spacing_26_6 > 1048576:
         return text_style_props_empty()
     let scaled_size: Int = text_style_scale_metric_16_16(props.size_26_6, scale_16_16)
     let scaled_letter: Int = text_style_scale_metric_16_16(props.letter_spacing_26_6, scale_16_16)
     let scaled_line: Int = text_style_scale_metric_16_16(props.line_height_26_6, scale_16_16)
-    return text_style_props(props.font_stack, scaled_size, props.weight, props.stretch, props.slant, props.color_rgba, scaled_letter, scaled_line, props.direction, props.language, props.feature_bits, props.flags)
+    return text_style_props(
+        props.font_stack,
+        scaled_size,
+        props.weight,
+        props.stretch,
+        props.slant,
+        props.color_rgba,
+        scaled_letter,
+        scaled_line,
+        props.direction,
+        props.language,
+        props.feature_bits,
+        props.flags
+    )
 
-func motion_props(duration_ms: Int, delay_ms: Int, easing: Int, flags: Int, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int, opacity_from: Int, opacity_to: Int) -> MotionProps:
-    return MotionProps(duration_ms: duration_ms, delay_ms: delay_ms, easing: easing, flags: flags, translate_x: translate_x, translate_y: translate_y, scale_x: scale_x, scale_y: scale_y, opacity_from: opacity_from, opacity_to: opacity_to)
+func motion_props(
+    duration_ms: Int,
+    delay_ms: Int,
+    easing: Int,
+    flags: Int,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int,
+    opacity_from: Int,
+    opacity_to: Int
+) -> MotionProps:
+    return MotionProps(
+        duration_ms: duration_ms,
+        delay_ms: delay_ms,
+        easing: easing,
+        flags: flags,
+        translate_x: translate_x,
+        translate_y: translate_y,
+        scale_x: scale_x,
+        scale_y: scale_y,
+        opacity_from: opacity_from,
+        opacity_to: opacity_to,
+    )
 
 func motion_props_empty() -> MotionProps:
     return motion_props(0, 0, 0, 0, 0, 0, 64, 64, 255, 255)
 
-func asset_props(kind: Int, hash_words: []i32, width: Int, height: Int, flags: Int, byte_len: Int, content_type: Int) -> AssetProps:
-    return AssetProps(kind: kind, hash_words: hash_words, width: width, height: height, flags: flags, byte_len: byte_len, content_type: content_type)
+func asset_props(
+    kind: Int,
+    hash_words: []i32,
+    width: Int,
+    height: Int,
+    flags: Int,
+    byte_len: Int,
+    content_type: Int
+) -> AssetProps:
+    return AssetProps(
+        kind: kind,
+        hash_words: hash_words,
+        width: width,
+        height: height,
+        flags: flags,
+        byte_len: byte_len,
+        content_type: content_type,
+    )
 
 func asset_hash_word(props: borrow AssetProps, index: Int) -> Int:
     if index < 0 || index >= 8 || index >= props.hash_words.len:
@@ -810,8 +1132,22 @@ func asset_props_empty(hash_words: []i32) -> AssetProps:
 
 func arena_init_for_window(words: []i32, bytes: []u8, window_id: Int) -> SceneArena:
     if window_id <= 0 || window_id > 2047:
-        return SceneArena(words: words, text: bytes, epoch: -1, active_bank: 0, active_words_len: 0, draft_error: -1)
-    return SceneArena(words: words, text: bytes, epoch: window_id * epoch_window_stride(), active_bank: 0, active_words_len: 0, draft_error: -1)
+        return SceneArena(
+            words: words,
+            text: bytes,
+            epoch: -1,
+            active_bank: 0,
+            active_words_len: 0,
+            draft_error: -1,
+        )
+    return SceneArena(
+        words: words,
+        text: bytes,
+        epoch: window_id * epoch_window_stride(),
+        active_bank: 0,
+        active_words_len: 0,
+        draft_error: -1,
+    )
 
 func action_id(hi: Int, lo: Int) -> ActionId:
     return ActionId(hi: hi, lo: lo)
@@ -819,8 +1155,26 @@ func action_id(hi: Int, lo: Int) -> ActionId:
 func queued_action_none() -> QueuedAction:
     return QueuedAction(window_id: -1, action: action_id(-1, -1), payload: 0)
 
-func update_result(rebuild_scope: Int, effects: Int, propagation: Int, default_handling: Int, quit: Bool, diagnostic: Int, revision_hi: Int, revision_lo: Int) -> UpdateResult:
-    return UpdateResult(rebuild_scope: rebuild_scope, effects: effects, propagation: propagation, default_handling: default_handling, quit: quit, diagnostic: diagnostic, revision_hi: revision_hi, revision_lo: revision_lo)
+func update_result(
+    rebuild_scope: Int,
+    effects: Int,
+    propagation: Int,
+    default_handling: Int,
+    quit: Bool,
+    diagnostic: Int,
+    revision_hi: Int,
+    revision_lo: Int
+) -> UpdateResult:
+    return UpdateResult(
+        rebuild_scope: rebuild_scope,
+        effects: effects,
+        propagation: propagation,
+        default_handling: default_handling,
+        quit: quit,
+        diagnostic: diagnostic,
+        revision_hi: revision_hi,
+        revision_lo: revision_lo,
+    )
 
 func update_unchanged() -> UpdateResult:
     return update_result(0, 0, 0, 0, false, 0, 0, 0)
@@ -831,7 +1185,13 @@ func range_fits(start: Int, count: Int, limit: Int) -> Bool:
     return count <= limit - start
 
 func application_init(windows: []i32, dispatcher: []i32, caches: []i32) -> ApplicationRuntime:
-    return ApplicationRuntime(windows: windows, dispatcher: dispatcher, caches: caches, window_count: 0, action_count: 0)
+    return ApplicationRuntime(
+        windows: windows,
+        dispatcher: dispatcher,
+        caches: caches,
+        window_count: 0,
+        action_count: 0,
+    )
 
 func application_window_count(app: borrow ApplicationRuntime) -> Int:
     return app.window_count
@@ -855,7 +1215,12 @@ func application_register_window(app: inout ApplicationRuntime, window_id: Int) 
     app.window_count = app.window_count + 1
     return error_ok()
 
-func application_dispatch(app: inout ApplicationRuntime, window_id: Int, action: ActionId, payload: Int) -> Int:
+func application_dispatch(
+    app: inout ApplicationRuntime,
+    window_id: Int,
+    action: ActionId,
+    payload: Int
+) -> Int:
     if !application_has_window(app, window_id):
         return error_invalid()
     let start: Int = app.action_count * 4
@@ -875,7 +1240,11 @@ func application_action_at(app: borrow ApplicationRuntime, index: Int) -> Queued
     if index < 0 || index >= app.action_count:
         return queued_action_none()
     let start: Int = index * 4
-    return QueuedAction(window_id: app.dispatcher[start], action: action_id(app.dispatcher[start + 1], app.dispatcher[start + 2]), payload: app.dispatcher[start + 3])
+    return QueuedAction(
+        window_id: app.dispatcher[start],
+        action: action_id(app.dispatcher[start + 1], app.dispatcher[start + 2]),
+        payload: app.dispatcher[start + 3],
+    )
 
 func application_begin_action_batch(app: borrow ApplicationRuntime) -> Int:
     if app.action_count < 0 || app.action_count > app.dispatcher.len / 4:
@@ -885,7 +1254,10 @@ func application_begin_action_batch(app: borrow ApplicationRuntime) -> Int:
 // The caller captures processed_count before reducer dispatch. Actions queued
 // during update remain in the caller-owned buffer for the next batch.
 func application_finish_action_batch(app: inout ApplicationRuntime, processed_count: Int) -> Int:
-    if app.action_count < 0 || app.action_count > app.dispatcher.len / 4 || processed_count < 0 || processed_count > app.action_count:
+    if app.action_count < 0 ||
+       app.action_count > app.dispatcher.len / 4 ||
+       processed_count < 0 ||
+       processed_count > app.action_count:
         return error_state()
     let remaining: Int = app.action_count - processed_count
     var word: Int = 0
@@ -900,10 +1272,26 @@ func application_finish_action_batch(app: inout ApplicationRuntime, processed_co
     return error_ok()
 
 func window_init(words: []i32, bytes: []u8, window_id: Int) -> WindowRuntime:
-    return WindowRuntime(scene: arena_init_for_window(words, bytes, window_id), width_26_6: 800 * 64, height_26_6: 600 * 64, scale_26_6: 64, text_scale_16_16: 65536)
+    return WindowRuntime(
+        scene: arena_init_for_window(words, bytes, window_id),
+        width_26_6: 800 * 64,
+        height_26_6: 600 * 64,
+        scale_26_6: 64,
+        text_scale_16_16: 65536,
+    )
 
-func window_set_metrics(window: inout WindowRuntime, width_26_6: Int, height_26_6: Int, scale_26_6: Int, text_scale_16_16: Int) -> Int:
-    if width_26_6 <= 0 || height_26_6 <= 0 || scale_26_6 <= 0 || text_scale_16_16 < 16384 || text_scale_16_16 > 262144:
+func window_set_metrics(
+    window: inout WindowRuntime,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    text_scale_16_16: Int
+) -> Int:
+    if width_26_6 <= 0 ||
+       height_26_6 <= 0 ||
+       scale_26_6 <= 0 ||
+       text_scale_16_16 < 16384 ||
+       text_scale_16_16 > 262144:
         return error_invalid()
     window.width_26_6 = width_26_6
     window.height_26_6 = height_26_6
@@ -932,9 +1320,21 @@ func window_apply_host_metrics(window: inout WindowRuntime, event: UiEvent) -> I
     if event.window_id != window_id(window):
         return error_invalid()
     if event.kind == event_kind_resize():
-        return window_set_metrics(window, event.x, event.y, window.scale_26_6, window.text_scale_16_16)
+        return window_set_metrics(
+            window,
+            event.x,
+            event.y,
+            window.scale_26_6,
+            window.text_scale_16_16
+        )
     if event.kind == event_kind_scale():
-        return window_set_metrics(window, window.width_26_6, window.height_26_6, event.x, window.text_scale_16_16)
+        return window_set_metrics(
+            window,
+            window.width_26_6,
+            window.height_26_6,
+            event.x,
+            window.text_scale_16_16
+        )
     return error_unsupported()
 
 func window_id(window: borrow WindowRuntime) -> Int:
@@ -952,8 +1352,30 @@ func window_rollback_scene(window: inout WindowRuntime) -> Int:
 func window_draft_text(window: inout WindowRuntime, value: borrow String) -> TextRef:
     return draft_text(window.scene, value)
 
-func window_draft_node(window: inout WindowRuntime, node_key: Key, parent: NodeRef, content: TextRef, paint: PaintRef, role: Int, label: TextRef, description: TextRef, actions: Int, hidden: Bool) -> NodeRef:
-    return draft_node(window.scene, node_key, parent, content, paint, role, label, description, actions, hidden)
+func window_draft_node(
+    window: inout WindowRuntime,
+    node_key: Key,
+    parent: NodeRef,
+    content: TextRef,
+    paint: PaintRef,
+    role: Int,
+    label: TextRef,
+    description: TextRef,
+    actions: Int,
+    hidden: Bool
+) -> NodeRef:
+    return draft_node(
+        window.scene,
+        node_key,
+        parent,
+        content,
+        paint,
+        role,
+        label,
+        description,
+        actions,
+        hidden
+    )
 
 func window_ref_valid(window: borrow WindowRuntime, node: NodeRef) -> Bool:
     return ref_valid(window.scene, node)
@@ -962,7 +1384,11 @@ func window_node_count(window: borrow WindowRuntime) -> Int:
     return scene_node_count(window.scene)
 
 func resolved_scene(arena: borrow SceneArena) -> ResolvedScene:
-    return ResolvedScene(epoch: arena.epoch, bank: arena.active_bank, words_len: arena.active_words_len)
+    return ResolvedScene(
+        epoch: arena.epoch,
+        bank: arena.active_bank,
+        words_len: arena.active_words_len,
+    )
 
 func resolved_scene_epoch(scene: borrow ResolvedScene) -> Int:
     return scene.epoch
@@ -974,7 +1400,9 @@ func resolved_scene_valid(arena: borrow SceneArena, scene: ResolvedScene) -> Boo
     if !range_fits(0, scene.words_len, capacity) || scene.words_len < header_stride():
         return false
     let base: Int = bank_base(scene.bank, capacity)
-    return arena.words[base + header_field_magic()] == header_magic() && arena.words[base + header_field_epoch()] == scene.epoch && arena.words[base + header_field_words_len()] == scene.words_len
+    return arena.words[base + header_field_magic()] == header_magic() &&
+        arena.words[base + header_field_epoch()] == scene.epoch &&
+        arena.words[base + header_field_words_len()] == scene.words_len
 
 func resolved_scene_has_record_index(arena: borrow SceneArena, scene: ResolvedScene) -> Bool:
     if !resolved_scene_valid(arena, scene):
@@ -985,11 +1413,20 @@ func resolved_scene_has_record_index(arena: borrow SceneArena, scene: ResolvedSc
     let base: Int = bank_base(scene.bank, capacity) + scene.words_len
     let record_count: Int = arena.words[base + 2]
     let node_count: Int = arena.words[base + 3]
-    if arena.words[base] != record_index_magic() || arena.words[base + 1] != scene.words_len || record_count < 0 || node_count < 0 || record_count > capacity || node_count > record_count:
+    if arena.words[base] != record_index_magic() ||
+       arena.words[base + 1] != scene.words_len ||
+       record_count < 0 ||
+       node_count < 0 ||
+       record_count > capacity ||
+       node_count > record_count:
         return false
     return range_fits(scene.words_len, 4 + record_count + node_count, capacity)
 
-func resolved_record_index_find(arena: borrow SceneArena, scene: ResolvedScene, wanted_slot: Int) -> Int:
+func resolved_record_index_find(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    wanted_slot: Int
+) -> Int:
     if !resolved_scene_has_record_index(arena, scene):
         return -1
     let capacity: Int = arena.words.len / 2
@@ -1008,7 +1445,11 @@ func resolved_record_index_find(arena: borrow SceneArena, scene: ResolvedScene, 
         return low
     return -1
 
-func resolved_scene_indexed_node_slot_at(arena: borrow SceneArena, scene: ResolvedScene, wanted_index: Int) -> Int:
+func resolved_scene_indexed_node_slot_at(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    wanted_index: Int
+) -> Int:
     if !resolved_scene_has_record_index(arena, scene) || wanted_index < 0:
         return -1
     let capacity: Int = arena.words.len / 2
@@ -1019,7 +1460,11 @@ func resolved_scene_indexed_node_slot_at(arena: borrow SceneArena, scene: Resolv
         return -1
     return arena.words[base + 4 + record_count + wanted_index]
 
-func resolved_record_tag_at(arena: borrow SceneArena, scene: ResolvedScene, wanted_slot: Int) -> Int:
+func resolved_record_tag_at(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    wanted_slot: Int
+) -> Int:
     if !resolved_scene_valid(arena, scene):
         return 0
     let capacity: Int = arena.words.len / 2
@@ -1044,7 +1489,10 @@ func resolved_record_tag_at(arena: borrow SceneArena, scene: ResolvedScene, want
     return 0
 
 func resolved_ref_valid(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef) -> Bool:
-    if !resolved_scene_valid(arena, scene) || node.epoch != scene.epoch || node.slot < header_stride() || !range_fits(node.slot, node_stride(), scene.words_len):
+    if !resolved_scene_valid(arena, scene) ||
+       node.epoch != scene.epoch ||
+       node.slot < header_stride() ||
+       !range_fits(node.slot, node_stride(), scene.words_len):
         return false
     return resolved_record_tag_at(arena, scene, node.slot) == tag_node()
 
@@ -1140,7 +1588,17 @@ func begin_scene(arena: inout SceneArena) -> Int:
     let _text: Int = draft_put(arena, header_field_text_len(), 0)
     let _nodes: Int = draft_put(arena, header_field_node_count(), 0)
     let _reserved: Int = draft_put(arena, header_field_reserved(), 0)
-    return _magic + _epoch - _epoch + _words - _words + _text - _text + _nodes - _nodes + _reserved - _reserved
+    return _magic +
+        _epoch -
+        _epoch +
+        _words -
+        _words +
+        _text -
+        _text +
+        _nodes -
+        _nodes +
+        _reserved -
+        _reserved
 
 func rollback_scene(arena: inout SceneArena) -> Int:
     if arena.draft_error < error_ok():
@@ -1220,7 +1678,10 @@ func draft_text_ref_valid(arena: borrow SceneArena, value: TextRef) -> Bool:
         return true
     let words_used: Int = draft_get(arena, header_field_words_len())
     let text_used: Int = draft_get(arena, header_field_text_len())
-    if value.epoch != draft_epoch(arena) || value.slot < header_stride() || !range_fits(value.slot, text_stride(), words_used) || draft_record_tag_at(arena, value.slot) != tag_text():
+    if value.epoch != draft_epoch(arena) ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, text_stride(), words_used) ||
+       draft_record_tag_at(arena, value.slot) != tag_text():
         return false
     let start: Int = draft_get(arena, value.slot + 1)
     let len: Int = draft_get(arena, value.slot + 2)
@@ -1246,49 +1707,71 @@ func draft_layout_ref_valid(arena: borrow SceneArena, value: LayoutRef) -> Bool:
     let tag: Int = draft_record_tag_at(arena, value.slot)
     if tag == tag_layout():
         return range_fits(value.slot, layout_stride(), used)
-    return tag == tag_layout_constraints() && range_fits(value.slot, layout_constraints_stride(), used)
+    return tag == tag_layout_constraints() &&
+        range_fits(value.slot, layout_constraints_stride(), used)
 
 func draft_interaction_ref_valid(arena: borrow SceneArena, value: InteractionRef) -> Bool:
     if interaction_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, interaction_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_interaction()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, interaction_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_interaction()
 
 func draft_state_ref_valid(arena: borrow SceneArena, value: StateRef) -> Bool:
     if state_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, state_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_state()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, state_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_state()
 
 func draft_motion_ref_valid(arena: borrow SceneArena, value: MotionRef) -> Bool:
     if motion_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, motion_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_motion()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, motion_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_motion()
 
 func draft_asset_ref_valid(arena: borrow SceneArena, value: AssetRef) -> Bool:
     if asset_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, asset_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_asset()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, asset_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_asset()
 
 func draft_accessibility_ref_valid(arena: borrow SceneArena, value: AccessibilityRef) -> Bool:
     if accessibility_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, accessibility_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_accessibility()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, accessibility_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_accessibility()
 
 func draft_text_style_ref_valid(arena: borrow SceneArena, value: TextStyleRef) -> Bool:
     if text_style_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, text_style_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_text_style()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, text_style_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_text_style()
 
 func draft_node_ref_valid(arena: borrow SceneArena, value: NodeRef) -> Bool:
     if node_ref_is_none(value):
         return true
     let used: Int = draft_get(arena, header_field_words_len())
-    return value.epoch == draft_epoch(arena) && value.slot >= header_stride() && range_fits(value.slot, node_stride(), used) && draft_record_tag_at(arena, value.slot) == tag_node()
+    return value.epoch == draft_epoch(arena) &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, node_stride(), used) &&
+        draft_record_tag_at(arena, value.slot) == tag_node()
 
 func draft_text(arena: inout SceneArena, value: borrow String) -> TextRef:
     if arena.draft_error != error_ok():
@@ -1296,7 +1779,9 @@ func draft_text(arena: inout SceneArena, value: borrow String) -> TextRef:
     let count: Int = string_len(value)
     let text_start: Int = draft_get(arena, header_field_text_len())
     let record_start: Int = draft_get(arena, header_field_words_len())
-    if !range_fits(text_start, count, text_bank_capacity(arena)) || record_start < header_stride() || !range_fits(record_start, text_stride(), words_bank_capacity(arena)):
+    if !range_fits(text_start, count, text_bank_capacity(arena)) ||
+       record_start < header_stride() ||
+       !range_fits(record_start, text_stride(), words_bank_capacity(arena)):
         let _capacity_error: Int = fail_draft(arena, error_capacity())
         return text_none()
     let base: Int = draft_text_base(arena)
@@ -1323,7 +1808,9 @@ func draft_text_bytes(arena: inout SceneArena, value: borrow []u8) -> TextRef:
     let count: Int = value.len
     let text_start: Int = draft_get(arena, header_field_text_len())
     let record_start: Int = draft_get(arena, header_field_words_len())
-    if !range_fits(text_start, count, text_bank_capacity(arena)) || record_start < header_stride() || !range_fits(record_start, text_stride(), words_bank_capacity(arena)):
+    if !range_fits(text_start, count, text_bank_capacity(arena)) ||
+       record_start < header_stride() ||
+       !range_fits(record_start, text_stride(), words_bank_capacity(arena)):
         let _capacity_error: Int = fail_draft(arena, error_capacity())
         return text_none()
     let base: Int = draft_text_base(arena)
@@ -1360,11 +1847,18 @@ func draft_paint(arena: inout SceneArena, layer: PaintLayer) -> PaintRef:
     let _used: Int = draft_put(arena, header_field_words_len(), start + paint_stride())
     return PaintRef(slot: start, epoch: draft_epoch(arena))
 
-func draft_paint_style(arena: inout SceneArena, layer: PaintLayer, radii: CornerRadii, gradient: GradientProps, shadow: ShadowProps) -> PaintRef:
+func draft_paint_style(
+    arena: inout SceneArena,
+    layer: PaintLayer,
+    radii: CornerRadii,
+    gradient: GradientProps,
+    shadow: ShadowProps
+) -> PaintRef:
     if arena.draft_error != error_ok():
         return paint_none()
     let start: Int = draft_get(arena, header_field_words_len())
-    if start < header_stride() || !range_fits(start, paint_style_stride(), words_bank_capacity(arena)):
+    if start < header_stride() ||
+       !range_fits(start, paint_style_stride(), words_bank_capacity(arena)):
         let _capacity_error: Int = fail_draft(arena, error_capacity())
         return paint_none()
     let _tag: Int = draft_put(arena, start, tag_paint_style())
@@ -1430,7 +1924,8 @@ func draft_layout_constraints(arena: inout SceneArena, props: LayoutConstraints)
         let _invalid: Int = fail_draft(arena, error_invalid())
         return layout_none()
     let start: Int = draft_get(arena, header_field_words_len())
-    if start < header_stride() || !range_fits(start, layout_constraints_stride(), words_bank_capacity(arena)):
+    if start < header_stride() ||
+       !range_fits(start, layout_constraints_stride(), words_bank_capacity(arena)):
         let _capacity_error: Int = fail_draft(arena, error_capacity())
         return layout_none()
     let _tag: Int = draft_put(arena, start, tag_layout_constraints())
@@ -1445,7 +1940,8 @@ func draft_interaction(arena: inout SceneArena, props: InteractionProps) -> Inte
     if arena.draft_error != error_ok():
         return interaction_none()
     let start: Int = draft_get(arena, header_field_words_len())
-    if start < header_stride() || !range_fits(start, interaction_stride(), words_bank_capacity(arena)):
+    if start < header_stride() ||
+       !range_fits(start, interaction_stride(), words_bank_capacity(arena)):
         let _capacity_error: Int = fail_draft(arena, error_capacity())
         return interaction_none()
     let _tag: Int = draft_put(arena, start, tag_interaction())
@@ -1484,11 +1980,25 @@ func draft_state(arena: inout SceneArena, props: StateProps) -> StateRef:
 func draft_text_style(arena: inout SceneArena, props: TextStyleProps) -> TextStyleRef:
     if arena.draft_error != error_ok():
         return text_style_none()
-    if props.font_stack <= 0 || props.size_26_6 <= 0 || props.weight < 1 || props.weight > 1000 || props.stretch < 1 || props.stretch > 1000 || props.slant < 0 || props.slant > 2 || props.line_height_26_6 < props.size_26_6 || props.direction < 0 || props.direction > 2 || props.feature_bits < 0 || props.flags < 0 || !draft_text_ref_valid(arena, props.language):
+    if props.font_stack <= 0 ||
+       props.size_26_6 <= 0 ||
+       props.weight < 1 ||
+       props.weight > 1000 ||
+       props.stretch < 1 ||
+       props.stretch > 1000 ||
+       props.slant < 0 ||
+       props.slant > 2 ||
+       props.line_height_26_6 < props.size_26_6 ||
+       props.direction < 0 ||
+       props.direction > 2 ||
+       props.feature_bits < 0 ||
+       props.flags < 0 ||
+       !draft_text_ref_valid(arena, props.language):
         let _invalid: Int = fail_draft(arena, error_invalid())
         return text_style_none()
     let start: Int = draft_get(arena, header_field_words_len())
-    if start < header_stride() || !range_fits(start, text_style_stride(), words_bank_capacity(arena)):
+    if start < header_stride() ||
+       !range_fits(start, text_style_stride(), words_bank_capacity(arena)):
         let _capacity: Int = fail_draft(arena, error_capacity())
         return text_style_none()
     let _tag: Int = draft_put(arena, start, tag_text_style())
@@ -1553,14 +2063,29 @@ func draft_asset(arena: inout SceneArena, props: AssetProps) -> AssetRef:
     let _used: Int = draft_put(arena, header_field_words_len(), start + asset_stride())
     return AssetRef(slot: start, epoch: draft_epoch(arena))
 
-func draft_accessibility(arena: inout SceneArena, role: Int, label: TextRef, description: TextRef, value: TextRef, labelled_by: Key, described_by: Key, actions: Int, hidden: Bool, focus_order: Int, reading_order: Int) -> AccessibilityRef:
+func draft_accessibility(
+    arena: inout SceneArena,
+    role: Int,
+    label: TextRef,
+    description: TextRef,
+    value: TextRef,
+    labelled_by: Key,
+    described_by: Key,
+    actions: Int,
+    hidden: Bool,
+    focus_order: Int,
+    reading_order: Int
+) -> AccessibilityRef:
     if arena.draft_error != error_ok():
         return accessibility_none()
-    if !draft_text_ref_valid(arena, label) || !draft_text_ref_valid(arena, description) || !draft_text_ref_valid(arena, value):
+    if !draft_text_ref_valid(arena, label) ||
+       !draft_text_ref_valid(arena, description) ||
+       !draft_text_ref_valid(arena, value):
         let _text_error: Int = fail_draft(arena, error_invalid())
         return accessibility_none()
     let start: Int = draft_get(arena, header_field_words_len())
-    if start < header_stride() || !range_fits(start, accessibility_stride(), words_bank_capacity(arena)):
+    if start < header_stride() ||
+       !range_fits(start, accessibility_stride(), words_bank_capacity(arena)):
         let _capacity_error: Int = fail_draft(arena, error_capacity())
         return accessibility_none()
     var hidden_value: Int = 0
@@ -1582,8 +2107,20 @@ func draft_accessibility(arena: inout SceneArena, role: Int, label: TextRef, des
     let _used: Int = draft_put(arena, header_field_words_len(), start + accessibility_stride())
     return AccessibilityRef(slot: start, epoch: draft_epoch(arena))
 
-func draft_source_location(arena: inout SceneArena, node_key: Key, path: TextRef, line: Int, column: Int, kind: Int) -> Int:
-    if key_is_none(node_key) || !draft_key_exists(arena, node_key) || !draft_text_ref_valid(arena, path) || line <= 0 || column <= 0 || kind < 0:
+func draft_source_location(
+    arena: inout SceneArena,
+    node_key: Key,
+    path: TextRef,
+    line: Int,
+    column: Int,
+    kind: Int
+) -> Int:
+    if key_is_none(node_key) ||
+       !draft_key_exists(arena, node_key) ||
+       !draft_text_ref_valid(arena, path) ||
+       line <= 0 ||
+       column <= 0 ||
+       kind < 0:
         return fail_draft(arena, error_invalid())
     let start: Int = draft_get(arena, header_field_words_len())
     if !range_fits(start, source_location_stride(), words_bank_capacity(arena)):
@@ -1599,8 +2136,22 @@ func draft_source_location(arena: inout SceneArena, node_key: Key, path: TextRef
     let _used: Int = draft_put(arena, header_field_words_len(), start + source_location_stride())
     return error_ok()
 
-func draft_token_provenance(arena: inout SceneArena, node_key: Key, token_id: Int, layer: Int, kind: Int, a: Int, b: Int, c: Int, d: Int) -> Int:
-    if key_is_none(node_key) || !draft_key_exists(arena, node_key) || token_id <= 0 || layer < 0 || kind <= 0:
+func draft_token_provenance(
+    arena: inout SceneArena,
+    node_key: Key,
+    token_id: Int,
+    layer: Int,
+    kind: Int,
+    a: Int,
+    b: Int,
+    c: Int,
+    d: Int
+) -> Int:
+    if key_is_none(node_key) ||
+       !draft_key_exists(arena, node_key) ||
+       token_id <= 0 ||
+       layer < 0 ||
+       kind <= 0:
         return fail_draft(arena, error_invalid())
     let start: Int = draft_get(arena, header_field_words_len())
     if !range_fits(start, token_provenance_stride(), words_bank_capacity(arena)):
@@ -1656,29 +2207,71 @@ func draft_layout_constraints_record_valid(arena: borrow SceneArena, slot: Int) 
     let mode: Int = draft_get(arena, slot + 1)
     let width_kind: Int = draft_get(arena, slot + 4)
     let height_kind: Int = draft_get(arena, slot + 5)
-    if mode < layout_mode_row() || mode > layout_mode_scroll() || width_kind < layout_size_fixed() || width_kind > layout_size_intrinsic() || height_kind < layout_size_fixed() || height_kind > layout_size_intrinsic():
+    if mode < layout_mode_row() ||
+       mode > layout_mode_scroll() ||
+       width_kind < layout_size_fixed() ||
+       width_kind > layout_size_intrinsic() ||
+       height_kind < layout_size_fixed() ||
+       height_kind > layout_size_intrinsic():
         return false
-    if draft_get(arena, slot + 6) < 0 || draft_get(arena, slot + 7) < 0 || draft_get(arena, slot + 8) < 0 || draft_get(arena, slot + 9) < 0 || draft_get(arena, slot + 10) < 0 || draft_get(arena, slot + 11) < 0:
+    if draft_get(arena, slot + 6) < 0 ||
+       draft_get(arena, slot + 7) < 0 ||
+       draft_get(arena, slot + 8) < 0 ||
+       draft_get(arena, slot + 9) < 0 ||
+       draft_get(arena, slot + 10) < 0 ||
+       draft_get(arena, slot + 11) < 0:
         return false
-    if draft_get(arena, slot + 10) != 0 && draft_get(arena, slot + 10) < draft_get(arena, slot + 8) || draft_get(arena, slot + 11) != 0 && draft_get(arena, slot + 11) < draft_get(arena, slot + 9):
+    if draft_get(arena, slot + 10) != 0 &&
+       draft_get(arena, slot + 10) < draft_get(arena, slot + 8) ||
+       draft_get(arena, slot + 11) != 0 &&
+       draft_get(arena, slot + 11) < draft_get(arena, slot + 9):
         return false
-    if draft_get(arena, slot + 12) < 0 || draft_get(arena, slot + 13) < 0 || draft_get(arena, slot + 14) < 0 || draft_get(arena, slot + 15) < 0 || draft_get(arena, slot + 16) < 0 || draft_get(arena, slot + 17) < 0:
+    if draft_get(arena, slot + 12) < 0 ||
+       draft_get(arena, slot + 13) < 0 ||
+       draft_get(arena, slot + 14) < 0 ||
+       draft_get(arena, slot + 15) < 0 ||
+       draft_get(arena, slot + 16) < 0 ||
+       draft_get(arena, slot + 17) < 0:
         return false
-    if draft_get(arena, slot + 22) < 0 || draft_get(arena, slot + 23) < 0 || draft_get(arena, slot + 24) < 0 || draft_get(arena, slot + 25) < layout_align_start() || draft_get(arena, slot + 25) > layout_align_stretch() || draft_get(arena, slot + 26) < layout_align_start() || draft_get(arena, slot + 26) > layout_align_stretch():
+    if draft_get(arena, slot + 22) < 0 ||
+       draft_get(arena, slot + 23) < 0 ||
+       draft_get(arena, slot + 24) < 0 ||
+       draft_get(arena, slot + 25) < layout_align_start() ||
+       draft_get(arena, slot + 25) > layout_align_stretch() ||
+       draft_get(arena, slot + 26) < layout_align_start() ||
+       draft_get(arena, slot + 26) > layout_align_stretch():
         return false
-    if draft_get(arena, slot + 27) < layout_justify_start() || draft_get(arena, slot + 27) > layout_justify_space_evenly() || draft_get(arena, slot + 28) < layout_wrap_none() || draft_get(arena, slot + 28) > layout_wrap_enabled():
+    if draft_get(arena, slot + 27) < layout_justify_start() ||
+       draft_get(arena, slot + 27) > layout_justify_space_evenly() ||
+       draft_get(arena, slot + 28) < layout_wrap_none() ||
+       draft_get(arena, slot + 28) > layout_wrap_enabled():
         return false
-    if draft_get(arena, slot + 29) < layout_overflow_visible() || draft_get(arena, slot + 29) > layout_overflow_scroll() || draft_get(arena, slot + 30) < layout_overflow_visible() || draft_get(arena, slot + 30) > layout_overflow_scroll():
+    if draft_get(arena, slot + 29) < layout_overflow_visible() ||
+       draft_get(arena, slot + 29) > layout_overflow_scroll() ||
+       draft_get(arena, slot + 30) < layout_overflow_visible() ||
+       draft_get(arena, slot + 30) > layout_overflow_scroll():
         return false
     let aspect_numerator: Int = draft_get(arena, slot + 31)
     let aspect_denominator: Int = draft_get(arena, slot + 32)
-    if aspect_numerator == 0 && aspect_denominator != 0 || aspect_numerator != 0 && aspect_denominator == 0 || aspect_numerator < 0 || aspect_denominator < 0:
+    if aspect_numerator == 0 && aspect_denominator != 0 ||
+       aspect_numerator != 0 && aspect_denominator == 0 ||
+       aspect_numerator < 0 ||
+       aspect_denominator < 0:
         return false
-    if draft_get(arena, slot + 34) < 0 || draft_get(arena, slot + 35) < 0 || draft_get(arena, slot + 36) < 0 || draft_get(arena, slot + 37) < 0 || draft_get(arena, slot + 38) <= 0 || draft_get(arena, slot + 39) <= 0:
+    if draft_get(arena, slot + 34) < 0 ||
+       draft_get(arena, slot + 35) < 0 ||
+       draft_get(arena, slot + 36) < 0 ||
+       draft_get(arena, slot + 37) < 0 ||
+       draft_get(arena, slot + 38) <= 0 ||
+       draft_get(arena, slot + 39) <= 0:
         return false
-    if mode == layout_mode_grid() && (draft_get(arena, slot + 34) <= 0 || draft_get(arena, slot + 35) <= 0):
+    if mode == layout_mode_grid() &&
+       (draft_get(arena, slot + 34) <= 0 || draft_get(arena, slot + 35) <= 0):
         return false
-    return draft_get(arena, slot + 40) >= layout_dock_none() && draft_get(arena, slot + 40) <= layout_dock_fill() && draft_get(arena, slot + 41) >= 0 && draft_get(arena, slot + 42) >= 0
+    return draft_get(arena, slot + 40) >= layout_dock_none() &&
+        draft_get(arena, slot + 40) <= layout_dock_fill() &&
+        draft_get(arena, slot + 41) >= 0 &&
+        draft_get(arena, slot + 42) >= 0
 
 func draft_key_exists(arena: borrow SceneArena, wanted: Key) -> Bool:
     var cursor: Int = header_stride()
@@ -1686,7 +2279,8 @@ func draft_key_exists(arena: borrow SceneArena, wanted: Key) -> Bool:
     while cursor < used:
         let tag: Int = draft_get(arena, cursor)
         if tag == tag_node():
-            if draft_get(arena, cursor + 1) == wanted.hi && draft_get(arena, cursor + 2) == wanted.lo:
+            if draft_get(arena, cursor + 1) == wanted.hi &&
+               draft_get(arena, cursor + 2) == wanted.lo:
                 return true
         let stride: Int = record_stride(tag)
         if stride <= 0:
@@ -1700,7 +2294,9 @@ func draft_key_count(arena: borrow SceneArena, wanted: Key) -> Int:
     let used: Int = draft_get(arena, header_field_words_len())
     while cursor < used:
         let tag: Int = draft_get(arena, cursor)
-        if tag == tag_node() && draft_get(arena, cursor + 1) == wanted.hi && draft_get(arena, cursor + 2) == wanted.lo:
+        if tag == tag_node() &&
+           draft_get(arena, cursor + 1) == wanted.hi &&
+           draft_get(arena, cursor + 2) == wanted.lo:
             count = count + 1
         let stride: Int = record_stride(tag)
         if stride <= 0 || !range_fits(cursor, stride, used):
@@ -1708,23 +2304,134 @@ func draft_key_count(arena: borrow SceneArena, wanted: Key) -> Int:
         cursor = cursor + stride
     return count
 
-func draft_node(arena: inout SceneArena, node_key: Key, parent: NodeRef, content: TextRef, paint: PaintRef, role: Int, label: TextRef, description: TextRef, actions: Int, hidden: Bool) -> NodeRef:
-    return draft_node_resolved(arena, node_key, parent, content, paint, layout_none(), interaction_none(), state_none(), motion_none(), asset_none(), role, label, description, actions, hidden)
+func draft_node(
+    arena: inout SceneArena,
+    node_key: Key,
+    parent: NodeRef,
+    content: TextRef,
+    paint: PaintRef,
+    role: Int,
+    label: TextRef,
+    description: TextRef,
+    actions: Int,
+    hidden: Bool
+) -> NodeRef:
+    return draft_node_resolved(
+        arena,
+        node_key,
+        parent,
+        content,
+        paint,
+        layout_none(),
+        interaction_none(),
+        state_none(),
+        motion_none(),
+        asset_none(),
+        role,
+        label,
+        description,
+        actions,
+        hidden
+    )
 
-func draft_node_resolved(arena: inout SceneArena, node_key: Key, parent: NodeRef, content: TextRef, paint: PaintRef, layout: LayoutRef, interaction: InteractionRef, state: StateRef, motion: MotionRef, asset: AssetRef, role: Int, label: TextRef, description: TextRef, actions: Int, hidden: Bool) -> NodeRef:
-    let accessibility: AccessibilityRef = draft_accessibility(arena, role, label, description, text_none(), key_none(), key_none(), actions, hidden, -1, -1)
-    return draft_node_resolved_accessible(arena, node_key, parent, content, paint, layout, interaction, state, motion, asset, accessibility)
+func draft_node_resolved(
+    arena: inout SceneArena,
+    node_key: Key,
+    parent: NodeRef,
+    content: TextRef,
+    paint: PaintRef,
+    layout: LayoutRef,
+    interaction: InteractionRef,
+    state: StateRef,
+    motion: MotionRef,
+    asset: AssetRef,
+    role: Int,
+    label: TextRef,
+    description: TextRef,
+    actions: Int,
+    hidden: Bool
+) -> NodeRef:
+    let accessibility: AccessibilityRef = draft_accessibility(
+        arena,
+        role,
+        label,
+        description,
+        text_none(),
+        key_none(),
+        key_none(),
+        actions,
+        hidden,
+        -1,
+        -1
+    )
+    return draft_node_resolved_accessible(
+        arena,
+        node_key,
+        parent,
+        content,
+        paint,
+        layout,
+        interaction,
+        state,
+        motion,
+        asset,
+        accessibility
+    )
 
-func draft_node_resolved_accessible(arena: inout SceneArena, node_key: Key, parent: NodeRef, content: TextRef, paint: PaintRef, layout: LayoutRef, interaction: InteractionRef, state: StateRef, motion: MotionRef, asset: AssetRef, accessibility: AccessibilityRef) -> NodeRef:
-    return draft_node_styled_accessible(arena, node_key, parent, content, paint, layout, interaction, state, motion, asset, text_style_none(), accessibility)
+func draft_node_resolved_accessible(
+    arena: inout SceneArena,
+    node_key: Key,
+    parent: NodeRef,
+    content: TextRef,
+    paint: PaintRef,
+    layout: LayoutRef,
+    interaction: InteractionRef,
+    state: StateRef,
+    motion: MotionRef,
+    asset: AssetRef,
+    accessibility: AccessibilityRef
+) -> NodeRef:
+    return draft_node_styled_accessible(
+        arena,
+        node_key,
+        parent,
+        content,
+        paint,
+        layout,
+        interaction,
+        state,
+        motion,
+        asset,
+        text_style_none(),
+        accessibility
+    )
 
-func draft_node_styled_accessible(arena: inout SceneArena, node_key: Key, parent: NodeRef, content: TextRef, paint: PaintRef, layout: LayoutRef, interaction: InteractionRef, state: StateRef, motion: MotionRef, asset: AssetRef, text_style: TextStyleRef, accessibility: AccessibilityRef) -> NodeRef:
+func draft_node_styled_accessible(
+    arena: inout SceneArena,
+    node_key: Key,
+    parent: NodeRef,
+    content: TextRef,
+    paint: PaintRef,
+    layout: LayoutRef,
+    interaction: InteractionRef,
+    state: StateRef,
+    motion: MotionRef,
+    asset: AssetRef,
+    text_style: TextStyleRef,
+    accessibility: AccessibilityRef
+) -> NodeRef:
     if arena.draft_error != error_ok():
         return ref_none()
     if !draft_text_ref_valid(arena, content) || !draft_paint_ref_valid(arena, paint):
         let _content_error: Int = fail_draft(arena, error_invalid())
         return ref_none()
-    if !draft_layout_ref_valid(arena, layout) || !draft_interaction_ref_valid(arena, interaction) || !draft_state_ref_valid(arena, state) || !draft_motion_ref_valid(arena, motion) || !draft_asset_ref_valid(arena, asset) || !draft_text_style_ref_valid(arena, text_style) || !draft_accessibility_ref_valid(arena, accessibility):
+    if !draft_layout_ref_valid(arena, layout) ||
+       !draft_interaction_ref_valid(arena, interaction) ||
+       !draft_state_ref_valid(arena, state) ||
+       !draft_motion_ref_valid(arena, motion) ||
+       !draft_asset_ref_valid(arena, asset) ||
+       !draft_text_style_ref_valid(arena, text_style) ||
+       !draft_accessibility_ref_valid(arena, accessibility):
         let _record_error: Int = fail_draft(arena, error_invalid())
         return ref_none()
     if !node_ref_is_none(parent) && !draft_node_ref_valid(arena, parent):
@@ -1757,11 +2464,15 @@ func draft_node_styled_accessible(arena: inout SceneArena, node_key: Key, parent
     return NodeRef(slot: start + used - used, epoch: draft_epoch(arena))
 
 func validate_draft(arena: borrow SceneArena) -> Int:
-    if draft_get(arena, header_field_magic()) != header_magic() || draft_get(arena, header_field_epoch()) != draft_epoch(arena):
+    if draft_get(arena, header_field_magic()) != header_magic() ||
+       draft_get(arena, header_field_epoch()) != draft_epoch(arena):
         return error_invalid()
     let used: Int = draft_get(arena, header_field_words_len())
     let text_used: Int = draft_get(arena, header_field_text_len())
-    if used < header_stride() || used > words_bank_capacity(arena) || text_used < 0 || text_used > text_bank_capacity(arena):
+    if used < header_stride() ||
+       used > words_bank_capacity(arena) ||
+       text_used < 0 ||
+       text_used > text_bank_capacity(arena):
         return error_capacity()
     var cursor: Int = header_stride()
     var node_count: Int = 0
@@ -1784,35 +2495,85 @@ func validate_draft(arena: borrow SceneArena) -> Int:
             let label_slot: Int = draft_get(arena, cursor + 2)
             let description_slot: Int = draft_get(arena, cursor + 3)
             let value_slot: Int = draft_get(arena, cursor + 4)
-            let labelled_by: Key = Key(hi: draft_get(arena, cursor + 5), lo: draft_get(arena, cursor + 6))
-            let described_by: Key = Key(hi: draft_get(arena, cursor + 7), lo: draft_get(arena, cursor + 8))
-            if label_slot != -1 && !draft_text_ref_valid(arena, TextRef(slot: label_slot, epoch: draft_epoch(arena))):
+            let labelled_by: Key = Key(
+                hi: draft_get(arena, cursor + 5),
+                lo: draft_get(arena, cursor + 6),
+            )
+            let described_by: Key = Key(
+                hi: draft_get(arena, cursor + 7),
+                lo: draft_get(arena, cursor + 8),
+            )
+            if label_slot != -1 &&
+               !draft_text_ref_valid(arena, TextRef(slot: label_slot, epoch: draft_epoch(arena))):
                 return error_invalid()
-            if description_slot != -1 && !draft_text_ref_valid(arena, TextRef(slot: description_slot, epoch: draft_epoch(arena))):
+            if description_slot != -1 &&
+               !draft_text_ref_valid(
+               arena,
+               TextRef(slot: description_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if value_slot != -1 && !draft_text_ref_valid(arena, TextRef(slot: value_slot, epoch: draft_epoch(arena))):
+            if value_slot != -1 &&
+               !draft_text_ref_valid(arena, TextRef(slot: value_slot, epoch: draft_epoch(arena))):
                 return error_invalid()
             if !key_is_none(labelled_by) && !draft_key_exists(arena, labelled_by):
                 return error_invalid()
             if !key_is_none(described_by) && !draft_key_exists(arena, described_by):
                 return error_invalid()
         if tag == tag_source_location():
-            let source_key: Key = Key(hi: draft_get(arena, cursor + 1), lo: draft_get(arena, cursor + 2))
+            let source_key: Key = Key(
+                hi: draft_get(arena, cursor + 1),
+                lo: draft_get(arena, cursor + 2),
+            )
             let path_slot: Int = draft_get(arena, cursor + 3)
-            if !draft_key_exists(arena, source_key) || !draft_text_ref_valid(arena, TextRef(slot: path_slot, epoch: draft_epoch(arena))) || draft_get(arena, cursor + 4) <= 0 || draft_get(arena, cursor + 5) <= 0 || draft_get(arena, cursor + 6) < 0 || draft_get(arena, cursor + 7) != 0:
+            if !draft_key_exists(arena, source_key) ||
+               !draft_text_ref_valid(
+               arena,
+               TextRef(slot: path_slot, epoch: draft_epoch(arena))
+               ) ||
+               draft_get(arena, cursor + 4) <= 0 ||
+               draft_get(arena, cursor + 5) <= 0 ||
+               draft_get(arena, cursor + 6) < 0 ||
+               draft_get(arena, cursor + 7) != 0:
                 return error_invalid()
         if tag == tag_token_provenance():
-            let token_key: Key = Key(hi: draft_get(arena, cursor + 1), lo: draft_get(arena, cursor + 2))
-            if !draft_key_exists(arena, token_key) || draft_get(arena, cursor + 3) <= 0 || draft_get(arena, cursor + 4) < 0 || draft_get(arena, cursor + 5) <= 0 || draft_get(arena, cursor + 10) != 0:
+            let token_key: Key = Key(
+                hi: draft_get(arena, cursor + 1),
+                lo: draft_get(arena, cursor + 2),
+            )
+            if !draft_key_exists(arena, token_key) ||
+               draft_get(arena, cursor + 3) <= 0 ||
+               draft_get(arena, cursor + 4) < 0 ||
+               draft_get(arena, cursor + 5) <= 0 ||
+               draft_get(arena, cursor + 10) != 0:
                 return error_invalid()
         if tag == tag_text_style():
             let language_slot: Int = draft_get(arena, cursor + 10)
-            if draft_get(arena, cursor + 1) <= 0 || draft_get(arena, cursor + 2) <= 0 || draft_get(arena, cursor + 3) < 1 || draft_get(arena, cursor + 3) > 1000 || draft_get(arena, cursor + 4) < 1 || draft_get(arena, cursor + 4) > 1000 || draft_get(arena, cursor + 5) < 0 || draft_get(arena, cursor + 5) > 2 || draft_get(arena, cursor + 8) < draft_get(arena, cursor + 2) || draft_get(arena, cursor + 9) < 0 || draft_get(arena, cursor + 9) > 2 || draft_get(arena, cursor + 11) < 0 || draft_get(arena, cursor + 12) < 0 || draft_get(arena, cursor + 13) != 0:
+            if draft_get(arena, cursor + 1) <= 0 ||
+               draft_get(arena, cursor + 2) <= 0 ||
+               draft_get(arena, cursor + 3) < 1 ||
+               draft_get(arena, cursor + 3) > 1000 ||
+               draft_get(arena, cursor + 4) < 1 ||
+               draft_get(arena, cursor + 4) > 1000 ||
+               draft_get(arena, cursor + 5) < 0 ||
+               draft_get(arena, cursor + 5) > 2 ||
+               draft_get(arena, cursor + 8) < draft_get(arena, cursor + 2) ||
+               draft_get(arena, cursor + 9) < 0 ||
+               draft_get(arena, cursor + 9) > 2 ||
+               draft_get(arena, cursor + 11) < 0 ||
+               draft_get(arena, cursor + 12) < 0 ||
+               draft_get(arena, cursor + 13) != 0:
                 return error_invalid()
-            if language_slot != -1 && !draft_text_ref_valid(arena, TextRef(slot: language_slot, epoch: draft_epoch(arena))):
+            if language_slot != -1 &&
+               !draft_text_ref_valid(
+               arena,
+               TextRef(slot: language_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
         if tag == tag_node():
-            let node_key: Key = Key(hi: draft_get(arena, cursor + 1), lo: draft_get(arena, cursor + 2))
+            let node_key: Key = Key(
+                hi: draft_get(arena, cursor + 1),
+                lo: draft_get(arena, cursor + 2),
+            )
             let parent_slot: Int = draft_get(arena, cursor + 3)
             let parent_epoch: Int = draft_get(arena, cursor + 4)
             let content_slot: Int = draft_get(arena, cursor + 5)
@@ -1828,30 +2589,72 @@ func validate_draft(arena: borrow SceneArena) -> Int:
                 return error_duplicate_key()
             if parent_slot == -1 && parent_epoch == -1:
                 root_count = root_count + 1
-            else:
-                if parent_epoch != draft_epoch(arena) || parent_slot < header_stride() || parent_slot >= cursor || !range_fits(parent_slot, node_stride(), used) || draft_record_tag_at(arena, parent_slot) != tag_node():
-                    return error_invalid_parent()
-            if content_slot != -1 && !draft_text_ref_valid(arena, TextRef(slot: content_slot, epoch: draft_epoch(arena))):
+            else if parent_epoch != draft_epoch(arena) ||
+               parent_slot < header_stride() ||
+               parent_slot >= cursor ||
+               !range_fits(parent_slot, node_stride(), used) ||
+               draft_record_tag_at(arena, parent_slot) != tag_node():
+                return error_invalid_parent()
+            if content_slot != -1 &&
+               !draft_text_ref_valid(
+               arena,
+               TextRef(slot: content_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if paint_slot != -1 && !draft_paint_ref_valid(arena, PaintRef(slot: paint_slot, epoch: draft_epoch(arena))):
+            if paint_slot != -1 &&
+               !draft_paint_ref_valid(
+               arena,
+               PaintRef(slot: paint_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if layout_slot != -1 && !draft_layout_ref_valid(arena, LayoutRef(slot: layout_slot, epoch: draft_epoch(arena))):
+            if layout_slot != -1 &&
+               !draft_layout_ref_valid(
+               arena,
+               LayoutRef(slot: layout_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if interaction_slot != -1 && !draft_interaction_ref_valid(arena, InteractionRef(slot: interaction_slot, epoch: draft_epoch(arena))):
+            if interaction_slot != -1 &&
+               !draft_interaction_ref_valid(
+               arena,
+               InteractionRef(slot: interaction_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if state_slot != -1 && !draft_state_ref_valid(arena, StateRef(slot: state_slot, epoch: draft_epoch(arena))):
+            if state_slot != -1 &&
+               !draft_state_ref_valid(
+               arena,
+               StateRef(slot: state_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if motion_slot != -1 && !draft_motion_ref_valid(arena, MotionRef(slot: motion_slot, epoch: draft_epoch(arena))):
+            if motion_slot != -1 &&
+               !draft_motion_ref_valid(
+               arena,
+               MotionRef(slot: motion_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if asset_slot != -1 && !draft_asset_ref_valid(arena, AssetRef(slot: asset_slot, epoch: draft_epoch(arena))):
+            if asset_slot != -1 &&
+               !draft_asset_ref_valid(
+               arena,
+               AssetRef(slot: asset_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if accessibility_slot == -1 || !draft_accessibility_ref_valid(arena, AccessibilityRef(slot: accessibility_slot, epoch: draft_epoch(arena))):
+            if accessibility_slot == -1 ||
+               !draft_accessibility_ref_valid(
+               arena,
+               AccessibilityRef(slot: accessibility_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
-            if text_style_slot != -1 && !draft_text_style_ref_valid(arena, TextStyleRef(slot: text_style_slot, epoch: draft_epoch(arena))):
+            if text_style_slot != -1 &&
+               !draft_text_style_ref_valid(
+               arena,
+               TextStyleRef(slot: text_style_slot, epoch: draft_epoch(arena))
+               ):
                 return error_invalid()
             node_count = node_count + 1
         cursor = cursor + stride
-    if cursor != used || node_count <= 0 || root_count != 1 || node_count != draft_get(arena, header_field_node_count()):
+    if cursor != used ||
+       node_count <= 0 ||
+       root_count != 1 ||
+       node_count != draft_get(arena, header_field_node_count()):
         return error_invalid()
     return error_ok()
 
@@ -1919,7 +2722,11 @@ func commit_scene(arena: inout SceneArena) -> Int:
     return error_ok()
 
 func ref_valid(arena: borrow SceneArena, node: NodeRef) -> Bool:
-    return arena.epoch > 0 && node.epoch == arena.epoch && node.slot >= header_stride() && range_fits(node.slot, node_stride(), arena.active_words_len) && active_record_tag_at(arena, node.slot) == tag_node()
+    return arena.epoch > 0 &&
+        node.epoch == arena.epoch &&
+        node.slot >= header_stride() &&
+        range_fits(node.slot, node_stride(), arena.active_words_len) &&
+        active_record_tag_at(arena, node.slot) == tag_node()
 
 func node_key(arena: borrow SceneArena, node: NodeRef) -> Key:
     if !ref_valid(arena, node):
@@ -2064,7 +2871,10 @@ func node_text_style(arena: borrow SceneArena, node: NodeRef) -> TextStyleRef:
     return TextStyleRef(slot: slot, epoch: arena.epoch)
 
 func active_accessibility_ref_valid(arena: borrow SceneArena, value: AccessibilityRef) -> Bool:
-    return value.epoch == arena.epoch && value.slot >= header_stride() && range_fits(value.slot, accessibility_stride(), arena.active_words_len) && active_record_tag_at(arena, value.slot) == tag_accessibility()
+    return value.epoch == arena.epoch &&
+        value.slot >= header_stride() &&
+        range_fits(value.slot, accessibility_stride(), arena.active_words_len) &&
+        active_record_tag_at(arena, value.slot) == tag_accessibility()
 
 func node_a11y_role(arena: borrow SceneArena, node: NodeRef) -> Int:
     let value: AccessibilityRef = node_accessibility(arena, node)
@@ -2138,7 +2948,10 @@ func node_a11y_reading_order(arena: borrow SceneArena, node: NodeRef) -> Int:
 func active_text_ref_valid(arena: borrow SceneArena, value: TextRef) -> Bool:
     if text_ref_is_none(value):
         return false
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, text_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_text():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, text_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_text():
         return false
     let active_text_len: Int = active_get(arena, header_field_text_len())
     let start: Int = active_get(arena, value.slot + 1)
@@ -2209,28 +3022,78 @@ func paint_layer_at(arena: borrow SceneArena, paint: PaintRef, index: Int) -> Pa
     )
 
 func paint_corner_radii(arena: borrow SceneArena, paint: PaintRef) -> CornerRadii:
-    if paint.epoch != arena.epoch || paint.slot < header_stride() || !range_fits(paint.slot, paint_style_stride(), arena.active_words_len) || active_record_tag_at(arena, paint.slot) != tag_paint_style():
+    if paint.epoch != arena.epoch ||
+       paint.slot < header_stride() ||
+       !range_fits(paint.slot, paint_style_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, paint.slot) != tag_paint_style():
         return corner_radii_empty()
-    return corner_radii(active_get(arena, paint.slot + 11), active_get(arena, paint.slot + 12), active_get(arena, paint.slot + 13), active_get(arena, paint.slot + 14))
+    return corner_radii(
+        active_get(arena, paint.slot + 11),
+        active_get(arena, paint.slot + 12),
+        active_get(arena, paint.slot + 13),
+        active_get(arena, paint.slot + 14)
+    )
 
 func paint_gradient(arena: borrow SceneArena, paint: PaintRef) -> GradientProps:
-    if paint.epoch != arena.epoch || paint.slot < header_stride() || !range_fits(paint.slot, paint_style_stride(), arena.active_words_len) || active_record_tag_at(arena, paint.slot) != tag_paint_style():
+    if paint.epoch != arena.epoch ||
+       paint.slot < header_stride() ||
+       !range_fits(paint.slot, paint_style_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, paint.slot) != tag_paint_style():
         return gradient_props_empty()
-    return gradient_props(active_get(arena, paint.slot + 15), active_get(arena, paint.slot + 16), active_get(arena, paint.slot + 17), active_get(arena, paint.slot + 18), active_get(arena, paint.slot + 19), active_get(arena, paint.slot + 20), active_get(arena, paint.slot + 21), active_get(arena, paint.slot + 22), active_get(arena, paint.slot + 23), active_get(arena, paint.slot + 24))
+    return gradient_props(
+        active_get(arena, paint.slot + 15),
+        active_get(arena, paint.slot + 16),
+        active_get(arena, paint.slot + 17),
+        active_get(arena, paint.slot + 18),
+        active_get(arena, paint.slot + 19),
+        active_get(arena, paint.slot + 20),
+        active_get(arena, paint.slot + 21),
+        active_get(arena, paint.slot + 22),
+        active_get(arena, paint.slot + 23),
+        active_get(arena, paint.slot + 24)
+    )
 
 func paint_shadow(arena: borrow SceneArena, paint: PaintRef) -> ShadowProps:
-    if paint.epoch != arena.epoch || paint.slot < header_stride() || !range_fits(paint.slot, paint_style_stride(), arena.active_words_len) || active_record_tag_at(arena, paint.slot) != tag_paint_style():
+    if paint.epoch != arena.epoch ||
+       paint.slot < header_stride() ||
+       !range_fits(paint.slot, paint_style_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, paint.slot) != tag_paint_style():
         return shadow_props_empty()
-    return shadow_props(active_get(arena, paint.slot + 25), active_get(arena, paint.slot + 26), active_get(arena, paint.slot + 27), active_get(arena, paint.slot + 28), active_get(arena, paint.slot + 29), active_get(arena, paint.slot + 30), active_get(arena, paint.slot + 31))
+    return shadow_props(
+        active_get(arena, paint.slot + 25),
+        active_get(arena, paint.slot + 26),
+        active_get(arena, paint.slot + 27),
+        active_get(arena, paint.slot + 28),
+        active_get(arena, paint.slot + 29),
+        active_get(arena, paint.slot + 30),
+        active_get(arena, paint.slot + 31)
+    )
 
 func layout_at(arena: borrow SceneArena, value: LayoutRef) -> LayoutProps:
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, layout_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_layout():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, layout_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_layout():
         return layout_props_empty()
-    return layout_props(active_get(arena, value.slot + 1), active_get(arena, value.slot + 2), active_get(arena, value.slot + 3), active_get(arena, value.slot + 4), active_get(arena, value.slot + 5), active_get(arena, value.slot + 6), active_get(arena, value.slot + 7), active_get(arena, value.slot + 8), active_get(arena, value.slot + 9), active_get(arena, value.slot + 10))
+    return layout_props(
+        active_get(arena, value.slot + 1),
+        active_get(arena, value.slot + 2),
+        active_get(arena, value.slot + 3),
+        active_get(arena, value.slot + 4),
+        active_get(arena, value.slot + 5),
+        active_get(arena, value.slot + 6),
+        active_get(arena, value.slot + 7),
+        active_get(arena, value.slot + 8),
+        active_get(arena, value.slot + 9),
+        active_get(arena, value.slot + 10)
+    )
 
 func copy_layout_constraints(arena: borrow SceneArena, value: LayoutRef, out: inout []i32) -> Int
 uses mem:
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, layout_constraints_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_layout_constraints():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, layout_constraints_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_layout_constraints():
         return -error_invalid()
     if out.len < layout_constraints_word_count():
         return -error_capacity()
@@ -2241,39 +3104,106 @@ uses mem:
     return layout_constraints_word_count()
 
 func interaction_at(arena: borrow SceneArena, value: InteractionRef) -> InteractionProps:
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, interaction_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_interaction():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, interaction_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_interaction():
         return interaction_props_empty()
-    return interaction_props(active_get(arena, value.slot + 1), active_get(arena, value.slot + 2), active_get(arena, value.slot + 3), active_get(arena, value.slot + 4), active_get(arena, value.slot + 5), active_get(arena, value.slot + 6), active_get(arena, value.slot + 7), active_get(arena, value.slot + 8), active_get(arena, value.slot + 9), active_get(arena, value.slot + 10))
+    return interaction_props(
+        active_get(arena, value.slot + 1),
+        active_get(arena, value.slot + 2),
+        active_get(arena, value.slot + 3),
+        active_get(arena, value.slot + 4),
+        active_get(arena, value.slot + 5),
+        active_get(arena, value.slot + 6),
+        active_get(arena, value.slot + 7),
+        active_get(arena, value.slot + 8),
+        active_get(arena, value.slot + 9),
+        active_get(arena, value.slot + 10)
+    )
 
 func state_at(arena: borrow SceneArena, value: StateRef) -> StateProps:
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, state_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_state():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, state_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_state():
         return state_props_empty()
-    return state_props(active_get(arena, value.slot + 1), active_get(arena, value.slot + 2), active_get(arena, value.slot + 3), active_get(arena, value.slot + 4), active_get(arena, value.slot + 5), active_get(arena, value.slot + 6), active_get(arena, value.slot + 7), active_get(arena, value.slot + 8))
+    return state_props(
+        active_get(arena, value.slot + 1),
+        active_get(arena, value.slot + 2),
+        active_get(arena, value.slot + 3),
+        active_get(arena, value.slot + 4),
+        active_get(arena, value.slot + 5),
+        active_get(arena, value.slot + 6),
+        active_get(arena, value.slot + 7),
+        active_get(arena, value.slot + 8)
+    )
 
 func text_style_at(arena: borrow SceneArena, value: TextStyleRef) -> TextStyleProps:
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, text_style_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_text_style():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, text_style_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_text_style():
         return text_style_props_empty()
     let language_slot: Int = active_get(arena, value.slot + 10)
     var language: TextRef = text_none()
     if language_slot != -1:
         language = TextRef(slot: language_slot, epoch: arena.epoch)
-    return text_style_props(active_get(arena, value.slot + 1), active_get(arena, value.slot + 2), active_get(arena, value.slot + 3), active_get(arena, value.slot + 4), active_get(arena, value.slot + 5), active_get(arena, value.slot + 6), active_get(arena, value.slot + 7), active_get(arena, value.slot + 8), active_get(arena, value.slot + 9), language, active_get(arena, value.slot + 11), active_get(arena, value.slot + 12))
+    return text_style_props(
+        active_get(arena, value.slot + 1),
+        active_get(arena, value.slot + 2),
+        active_get(arena, value.slot + 3),
+        active_get(arena, value.slot + 4),
+        active_get(arena, value.slot + 5),
+        active_get(arena, value.slot + 6),
+        active_get(arena, value.slot + 7),
+        active_get(arena, value.slot + 8),
+        active_get(arena, value.slot + 9),
+        language,
+        active_get(arena, value.slot + 11),
+        active_get(arena, value.slot + 12)
+    )
 
 func motion_at(arena: borrow SceneArena, value: MotionRef) -> MotionProps:
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, motion_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_motion():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, motion_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_motion():
         return motion_props_empty()
-    return motion_props(active_get(arena, value.slot + 1), active_get(arena, value.slot + 2), active_get(arena, value.slot + 3), active_get(arena, value.slot + 4), active_get(arena, value.slot + 5), active_get(arena, value.slot + 6), active_get(arena, value.slot + 7), active_get(arena, value.slot + 8), active_get(arena, value.slot + 9), active_get(arena, value.slot + 10))
+    return motion_props(
+        active_get(arena, value.slot + 1),
+        active_get(arena, value.slot + 2),
+        active_get(arena, value.slot + 3),
+        active_get(arena, value.slot + 4),
+        active_get(arena, value.slot + 5),
+        active_get(arena, value.slot + 6),
+        active_get(arena, value.slot + 7),
+        active_get(arena, value.slot + 8),
+        active_get(arena, value.slot + 9),
+        active_get(arena, value.slot + 10)
+    )
 
 func asset_at(arena: borrow SceneArena, value: AssetRef, hash_words: inout []i32) -> AssetProps:
     if hash_words.len < 8:
         return asset_props_empty(hash_words)
-    if value.epoch != arena.epoch || value.slot < header_stride() || !range_fits(value.slot, asset_stride(), arena.active_words_len) || active_record_tag_at(arena, value.slot) != tag_asset():
+    if value.epoch != arena.epoch ||
+       value.slot < header_stride() ||
+       !range_fits(value.slot, asset_stride(), arena.active_words_len) ||
+       active_record_tag_at(arena, value.slot) != tag_asset():
         return asset_props_empty(hash_words)
     var hash_index: Int = 0
     while hash_index < 8:
         hash_words[hash_index] = active_get(arena, value.slot + 2 + hash_index)
         hash_index = hash_index + 1
-    return asset_props(active_get(arena, value.slot + 1), hash_words, active_get(arena, value.slot + 10), active_get(arena, value.slot + 11), active_get(arena, value.slot + 12), active_get(arena, value.slot + 13), active_get(arena, value.slot + 14))
+    return asset_props(
+        active_get(arena, value.slot + 1),
+        hash_words,
+        active_get(arena, value.slot + 10),
+        active_get(arena, value.slot + 11),
+        active_get(arena, value.slot + 12),
+        active_get(arena, value.slot + 13),
+        active_get(arena, value.slot + 14)
+    )
 
 func active_words_count(arena: borrow SceneArena) -> Int:
     return arena.active_words_len

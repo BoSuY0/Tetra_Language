@@ -2,6 +2,7 @@ package linelength
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"tetra_language/tools/cmd/validate/line-length/internal/jsonline"
 	"tetra_language/tools/internal/repohealth"
 )
 
@@ -118,17 +120,20 @@ func scanFileChanged(
 	cfg lineConfig,
 	changedLines map[int]bool,
 ) ([]lineViolation, int, []manualIgnoreIssue, error) {
-	file, err := os.Open(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	defer file.Close()
+	validJSONDocument, _ := jsonline.ClassifyDocument(raw, rel)
+	if validJSONDocument {
+		return nil, 0, nil, nil
+	}
 
 	var violations []lineViolation
 	var manualIgnoreIssues []manualIgnoreIssue
 	manualIgnores := 0
 	inFence := false
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	scanner.Buffer(make([]byte, 64*1024), 10*1024*1024)
 	lineNumber := 0
 	for scanner.Scan() {

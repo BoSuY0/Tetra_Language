@@ -559,7 +559,7 @@ func TestTestAllStabilizationRunsFocusedGates(t *testing.T) {
 		t.Fatalf("summary status = %q", summary.Status)
 	}
 	if !hasTestAllStep(summary, "compiler pipeline focused gate") ||
-		!hasTestAllStep(summary, "api diff no-change") {
+		!hasTestAllStep(summary, "api diff review artifact") {
 		t.Fatalf("stabilization summary missing focused gates: %#v", summary.Steps)
 	}
 	if !hasTestAllStep(summary, "wasi runner smoke") ||

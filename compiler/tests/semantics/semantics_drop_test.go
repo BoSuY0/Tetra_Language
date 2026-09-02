@@ -1242,28 +1242,24 @@ func main() -> Int:
 `, "cannot overwrite 'owned' because it is scheduled for drop by defer")
 }
 
-func TestDropRejectsLegacyFreeAfterDeferredDrop(t *testing.T) {
+func TestLegacyFreeIslandReportsDropMigration(t *testing.T) {
+	testkit.RequireCheckErrorContains(t, `
+func dispose(isl: consume island) -> Int
+uses islands, mem:
+    free(isl)
+    return 0
+
+func main() -> Int:
+    return 0
+`, "free(island) is no longer accepted; use drop(island)")
+}
+
+func TestDropRejectsDropAfterDeferredDrop(t *testing.T) {
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int
 uses islands, mem:
     defer:
         drop(isl)
-    unsafe:
-        free(isl)
-    return 0
-
-func main() -> Int:
-    return 0
-`, "already scheduled for drop by defer")
-}
-
-func TestDropRejectsDropAfterDeferredLegacyFree(t *testing.T) {
-	testkit.RequireCheckErrorContains(t, `
-func dispose(isl: consume island) -> Int
-uses islands, mem:
-    defer:
-        unsafe:
-            free(isl)
     drop(isl)
     return 0
 
@@ -1279,7 +1275,7 @@ uses islands, mem:
     defer:
         unsafe:
             let next: island = core.island_reset(isl)
-            free(next)
+            drop(next)
     drop(isl)
     return 0
 

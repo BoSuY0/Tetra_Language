@@ -6685,3 +6685,39 @@ successor and invalidates every active lease producer and consumer.
 - Product V20 moves that single lock read and phase edge to
   `V1-003#evidence`, versions every direct authority consumer, and keeps all
   external evidence boundaries fail-closed.
+
+## TD-036 — Product V101 exact filesystem-kind contracts
+
+- Status: `DECIDED`.
+- Authority: `docs/architecture/v1_roadmap_filesystem_kind_successor_v1.md`.
+- Parent: Product Orchestration V100, manifest SHA-256
+  `4386ac3d38691e8efe145b71578322753c57392a9af8405315f51decfcf19e83`.
+- Counterexample: V100 declares 21 repository directories as exact files and
+  the linked-worktree `.git` control file as a recursive directory. The
+  controller rejects a selected directory before candidate staging.
+- Decision: change only `kind`, `scope` and `digest_rule` in the exact 22
+  mismatched task rows. Bind every repaired row to its current checkout type
+  and add one exact negative contract per row.
+- Invalidation: invalidate the 258-phase union rooted at the implementation
+  phase of each of the 19 affected tasks. Keep bootstrap trust and product
+  implementation outside the union. Do not reuse prior product evidence.
+- Nonclaims: this repair provides no product implementation, evidence,
+  external capability, publication, release, credential, signature or legal
+  evidence.
+
+## TD-037 — Product V102 strict canonical JSON authority
+
+- Status: `DECIDED`.
+- Authority: `docs/architecture/v1_roadmap_canonical_json_successor_v1.md`.
+- Parent: Product Orchestration V101, manifest SHA-256
+  `a105ac9ee27918d48cf37a8f703eb2cccde69936d853789e79a2a718b481cd93`.
+- Counterexample: the V1-002 domain gate requires strict RFC 8785 bytes, but
+  V101 emits 13 generated authority JSON members as indented JSON.
+- Decision: serialize every generated JSON authority member as strict RFC 8785
+  bytes, canonicalize the five declared V1-002 source JSON outputs, and add one
+  exact negative representation contract.
+- Invalidation: invalidate the 252-phase closure rooted at
+  `V1-002#implementation`. Keep bootstrap trust and product implementation
+  outside the closure. Do not reuse prior product evidence in the closure.
+- Nonclaims: this repair provides no accepted product evidence, external
+  capability, publication, release, credential, signature or legal evidence.

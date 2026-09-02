@@ -582,7 +582,15 @@ func TestAuthorityBlockRegistryTombstoneAndFilesystemMutationCorpus(t *testing.T
 		})
 	}
 
-	temp := t.TempDir()
+	cacheRoot := filepath.Join(repoRoot(t), ".cache")
+	if err := os.MkdirAll(cacheRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	temp, err := os.MkdirTemp(cacheRoot, "a-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(temp) })
 	if err := os.MkdirAll(filepath.Join(temp, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2832,6 +2840,7 @@ func abrMustReadRegular(
 
 func abrMustOpenRoot(t *testing.T, rootPath string) *abrRoot {
 	t.Helper()
+	ensureTestAuthorityPublicationLock(t, rootPath)
 	root, err := abrOpenRoot(rootPath)
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/buildnative"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/semantics"
@@ -23,8 +24,9 @@ import (
 // intentionally explicit and bounded to one caller instead of introducing a
 // process-global cache with invisible lifetime or cross-project aliasing.
 type IncrementalBuildSession struct {
-	mu      sync.Mutex
-	entries map[string]incrementalWebEntry
+	mu            sync.Mutex
+	entries       map[string]incrementalWebEntry
+	nativeEntries map[string]incrementalNativeEntry
 }
 
 type incrementalWebEntry struct {
@@ -41,6 +43,10 @@ type incrementalWebEntry struct {
 	buildState   *incrementalWebBuildState
 }
 
+type incrementalNativeEntry struct {
+	buildState *incrementalWebBuildState
+}
+
 type incrementalWebBuildState struct {
 	lowering        *lower.ProgramResult
 	memory          *memorypipeline.State
@@ -49,10 +55,22 @@ type incrementalWebBuildState struct {
 	validationCache *validation.AllocationSummaryCache
 	moduleHashes    map[string][32]byte
 	publicHashes    map[string]string
+	nativePlan      *incrementalNativePlanState
+}
+
+type incrementalNativePlanState struct {
+	memoryPlanContext         string
+	publicAPIHashes           map[string]string
+	objectRequirementProfiles map[string]tobj.ObjectRequirementProfileV1
+	memoryPlanDigests         map[string]string
+	memoryLoweringDigests     map[string]string
 }
 
 func NewIncrementalBuildSession() *IncrementalBuildSession {
-	return &IncrementalBuildSession{entries: make(map[string]incrementalWebEntry)}
+	return &IncrementalBuildSession{
+		entries:       make(map[string]incrementalWebEntry),
+		nativeEntries: make(map[string]incrementalNativeEntry),
+	}
 }
 
 func (s *IncrementalBuildSession) BuildFileWithStatsOpt(
@@ -61,6 +79,33 @@ func (s *IncrementalBuildSession) BuildFileWithStatsOpt(
 ) (*BuildStats, error) {
 	if s == nil {
 		return nil, fmt.Errorf("compiler: nil incremental build session")
+	}
+	if target == "linux-x64" && nativeIncrementalSessionOptionsSupported(opt) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		key, hashes, _, err := incrementalWebIdentity(inputPath, target, opt)
+		if err != nil {
+			return nil, fmt.Errorf("incremental identity: %w", err)
+		}
+		var previous *incrementalWebBuildState
+		if cached, ok := s.nativeEntries[key]; ok {
+			previous = cached.buildState
+		}
+		stats, buildState, err := buildLinuxX64IncrementalSession(
+			inputPath,
+			outputPath,
+			opt,
+			hashes,
+			previous,
+		)
+		if err != nil {
+			return stats, err
+		}
+		if s.nativeEntries == nil {
+			s.nativeEntries = make(map[string]incrementalNativeEntry)
+		}
+		s.nativeEntries[key] = incrementalNativeEntry{buildState: buildState}
+		return stats, nil
 	}
 	if target != "wasm32-web" {
 		return BuildFileWithStatsOpt(inputPath, outputPath, target, opt)
@@ -101,6 +146,387 @@ func (s *IncrementalBuildSession) BuildFileWithStatsOpt(
 	entry.buildState = buildState
 	s.entries[key] = entry
 	return stats, nil
+}
+
+func nativeIncrementalSessionOptionsSupported(opt BuildOptions) bool {
+	return opt.Emit == EmitExe &&
+		!opt.IslandsDebug &&
+		!opt.DebugInfo &&
+		!opt.ReleaseOptimize &&
+		!opt.SurfaceInspectorEnabled &&
+		!opt.Explain &&
+		!opt.EmitPLIR &&
+		!opt.EmitProof &&
+		!opt.EmitAllocReport &&
+		!opt.EmitBoundsReport &&
+		!opt.EmitMemoryReport &&
+		!opt.EmitRAMContractReport &&
+		!opt.EmitCompilerPhaseReport &&
+		!opt.EmitRuntimeHeapTelemetry &&
+		!opt.OwnedAllocDropLowering &&
+		!opt.PhysicalOwnerTokenABI &&
+		!opt.MemoryRuntimeV2 &&
+		!opt.FailIfHeap &&
+		!opt.FailIfCopy &&
+		!opt.FailIfUnbounded &&
+		opt.RuntimeObjectPath == "" &&
+		opt.TrustedRuntimeBundleID == "" &&
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting == "" &&
+		!opt.SurfaceHostRequired &&
+		opt.SurfaceHostDriver == "" &&
+		opt.SurfaceHostProtocol == "" &&
+		opt.SurfaceHostSocketPath == "" &&
+		len(opt.LinkObjectPaths) == 0 &&
+		!opt.InterfaceOnly
+}
+
+func buildLinuxX64IncrementalSession(
+	inputPath string,
+	outputPath string,
+	opt BuildOptions,
+	moduleHashes map[string][32]byte,
+	previous *incrementalWebBuildState,
+) (*BuildStats, *incrementalWebBuildState, error) {
+	native, handled, _, err := resolveExecutableBuildTarget(
+		inputPath,
+		outputPath,
+		"linux-x64",
+		opt,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if handled {
+		return nil, nil, fmt.Errorf(
+			"linux-x64 incremental session resolved to a non-native build path",
+		)
+	}
+	world, err := loadWorldForBuild(inputPath, opt)
+	if err != nil {
+		return nil, nil, err
+	}
+	modules := make([]string, 0, len(world.ByModule))
+	changed := make(map[string]bool, len(world.ByModule))
+	for module := range world.ByModule {
+		modules = append(modules, module)
+		if previous == nil || previous.moduleHashes[module] != moduleHashes[module] {
+			changed[module] = true
+		}
+	}
+	if previous != nil {
+		for module := range previous.moduleHashes {
+			if _, exists := moduleHashes[module]; !exists {
+				changed[module] = true
+			}
+		}
+	}
+	sort.Strings(modules)
+	functionHashes, err := incrementalFunctionHashes(world, changed)
+	if err != nil {
+		return nil, nil, err
+	}
+	allFunctionHashes := mergeIncrementalFunctionHashes(
+		previous,
+		functionHashes,
+		changed,
+	)
+	changedFunctions := incrementalChangedFunctions(previous, allFunctionHashes)
+	checkOptions := semantics.CheckOptions{RequireMain: true}
+	usedIncrementalSemantics := previous != nil &&
+		previous.checked != nil &&
+		len(previous.functionHashes) > 0
+	if usedIncrementalSemantics {
+		checkOptions.CachedFunctions, checkOptions.CachedFuncSigs = incrementalFunctionCache(
+			previous,
+			allFunctionHashes,
+			changed,
+		)
+	}
+	checked, err := semantics.CheckWorldOpt(world, checkOptions)
+	if err != nil {
+		return nil, nil, fmt.Errorf("incremental semantics: %w", err)
+	}
+	publicHashes := make(map[string]string, len(world.ByModule))
+	for module, file := range world.ByModule {
+		if previous != nil && !changed[module] {
+			if fingerprint, ok := previous.publicHashes[module]; ok {
+				publicHashes[module] = fingerprint
+				continue
+			}
+		}
+		fingerprint, fingerprintErr := interfaceFingerprintFromCheckedProgram(
+			file,
+			checked,
+		)
+		if fingerprintErr != nil {
+			return nil, nil, fmt.Errorf(
+				"incremental interface fingerprint %s: %w",
+				module,
+				fingerprintErr,
+			)
+		}
+		publicHashes[module] = fingerprint
+	}
+	interfaceChangedModules := make(map[string]bool)
+	for _, module := range modules {
+		if previous != nil && previous.publicHashes[module] != publicHashes[module] {
+			interfaceChangedModules[module] = true
+		}
+	}
+	if previous != nil && len(previous.publicHashes) != len(publicHashes) &&
+		len(interfaceChangedModules) == 0 {
+		for _, module := range modules {
+			interfaceChangedModules[module] = true
+		}
+	}
+	if len(interfaceChangedModules) != 0 && usedIncrementalSemantics {
+		affectedModules := incrementalInterfaceAffectedModules(
+			world,
+			interfaceChangedModules,
+		)
+		recheckModules := make(map[string]bool, len(changed)+len(affectedModules))
+		for module, value := range changed {
+			recheckModules[module] = value
+		}
+		for module := range affectedModules {
+			recheckModules[module] = true
+			changed[module] = true
+		}
+		world, err = loadWorldForBuild(inputPath, opt)
+		if err != nil {
+			return nil, nil, err
+		}
+		cachedFunctions, cachedFuncSigs :=
+			incrementalFunctionCacheExcludingModules(previous, recheckModules)
+		checked, err = semantics.CheckWorldOpt(
+			world,
+			semantics.CheckOptions{
+				RequireMain:     true,
+				CachedFunctions: cachedFunctions,
+				CachedFuncSigs:  cachedFuncSigs,
+			},
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf(
+				"affected semantics after interface change: %w",
+				err,
+			)
+		}
+		for module := range affectedModules {
+			file := world.ByModule[module]
+			if file == nil {
+				continue
+			}
+			fingerprint, fingerprintErr := interfaceFingerprintFromCheckedProgram(
+				file,
+				checked,
+			)
+			if fingerprintErr != nil {
+				return nil, nil, fingerprintErr
+			}
+			publicHashes[module] = fingerprint
+		}
+		for _, fn := range checked.Funcs {
+			if affectedModules[fn.Module] {
+				changedFunctions[fn.Name] = true
+			}
+		}
+	}
+	if err := validateTargetExportedFFIABI(checked, native.triple); err != nil {
+		return nil, nil, err
+	}
+	if err := validateNativeRuntimeBeforeCodegen(checked, native.triple); err != nil {
+		return nil, nil, err
+	}
+	for _, fn := range checked.Funcs {
+		if _, sourceBacked := allFunctionHashes[fn.Name]; !sourceBacked && changed[fn.Module] {
+			changedFunctions[fn.Name] = true
+		}
+	}
+	var memoryState *memorypipeline.State
+	if previous != nil {
+		memoryState, err = memorypipeline.BuildIncremental(
+			checked,
+			memorypipeline.Options{
+				Target: native.triple,
+				AllocPlan: allocationPlanOptionsForBuild(
+					native.triple,
+					opt,
+				),
+			},
+			previous.memory,
+			changed,
+		)
+	} else {
+		memoryState, err = buildMemoryStateForTarget(checked, native.triple, opt)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("incremental memory: %w", err)
+	}
+	var previousLowering *lower.ProgramResult
+	if previous != nil {
+		previousLowering = previous.lowering
+	}
+	prepared, err := lower.LowerPlannedProgramIncrementalFunctions(
+		checked,
+		memoryState.Plan,
+		lowerOptionsForBuild(native.triple, opt),
+		previousLowering,
+		changed,
+		changedFunctions,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("incremental lower prepare: %w", err)
+	}
+	var previousValidationCache *validation.AllocationSummaryCache
+	if previous != nil {
+		previousValidationCache = previous.validationCache
+	}
+	loweringResult, validationCache, err := lowerMemoryStateForBuildWithSummaryCache(
+		checked,
+		memoryState,
+		native.triple,
+		opt,
+		prepared,
+		previousValidationCache,
+		changedFunctions,
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("incremental lower validation: %w", err)
+	}
+	linkedObjects, err := prepareLinkedObjects(
+		world,
+		checked,
+		nil,
+		native.triple,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	memoryPlanContext, err := nativeMemoryPlanReuseContext(memoryState)
+	if err != nil {
+		return nil, nil, err
+	}
+	var planReuse *incrementalNativePlanState
+	if previous != nil && previous.nativePlan != nil {
+		planReuse = previous.nativePlan
+		if planReuse.memoryPlanContext != memoryPlanContext {
+			contextBoundReuse := *planReuse
+			contextBoundReuse.memoryPlanDigests = nil
+			planReuse = &contextBoundReuse
+		}
+	}
+	plan, stats, err := planNativeModuleBuildWithReuse(
+		world,
+		checked,
+		native.triple,
+		opt,
+		linkedObjects,
+		memoryState,
+		loweringResult,
+		planReuse,
+		changed,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	loweringResult, err = compileNativeModulePlan(
+		world,
+		checked,
+		native,
+		opt,
+		plan,
+		stats,
+		nil,
+		memoryState,
+		loweringResult,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	objects, err := objectsFromModulePlan(plan)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := linkNativeExecutable(
+		outputPath,
+		native,
+		opt,
+		checked,
+		objects,
+		linkedObjects,
+		nil,
+	); err != nil {
+		return nil, nil, err
+	}
+	if err := emitUIArtifacts(outputPath, native.triple, checked); err != nil {
+		return nil, nil, err
+	}
+	if err := emitExplainReports(
+		outputPath,
+		native.triple,
+		checked,
+		opt,
+		memoryState,
+		loweringResult,
+	); err != nil {
+		return nil, nil, err
+	}
+	return stats, &incrementalWebBuildState{
+		lowering:        loweringResult,
+		memory:          memoryState,
+		checked:         checked,
+		functionHashes:  allFunctionHashes,
+		validationCache: validationCache,
+		moduleHashes:    cloneModuleHashes(moduleHashes),
+		publicHashes:    publicHashes,
+		nativePlan:      captureIncrementalNativePlan(plan, memoryPlanContext),
+	}, nil
+}
+
+func nativeMemoryPlanReuseContext(state *memorypipeline.State) (string, error) {
+	if state == nil || state.PLIR == nil || state.Plan == nil {
+		return "", fmt.Errorf("incremental native plan reuse: incomplete memory state")
+	}
+	payload := struct {
+		Target                string `json:"target"`
+		PLIRReleaseABI        string `json:"plir_release_abi"`
+		PLIRReleasePoolDigest string `json:"plir_release_pool_digest"`
+		PlanReleaseABI        string `json:"plan_release_abi"`
+		PlanReleasePoolDigest string `json:"plan_release_pool_digest"`
+	}{
+		Target:                state.Target,
+		PLIRReleaseABI:        state.PLIR.ReleaseABI,
+		PLIRReleasePoolDigest: state.PLIR.ReleaseDescriptorPool.Digest,
+		PlanReleaseABI:        state.Plan.ReleaseABI,
+		PlanReleasePoolDigest: state.Plan.ReleaseDescriptorPool.Digest,
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("sha256:%x", sum), nil
+}
+
+func captureIncrementalNativePlan(
+	plan moduleBuildPlan,
+	memoryPlanContext string,
+) *incrementalNativePlanState {
+	profiles := make(
+		map[string]tobj.ObjectRequirementProfileV1,
+		len(plan.ObjectRequirementProfiles),
+	)
+	for module, profile := range plan.ObjectRequirementProfiles {
+		profiles[module] = tobj.CloneObjectRequirementProfileV1(profile)
+	}
+	return &incrementalNativePlanState{
+		memoryPlanContext:         memoryPlanContext,
+		publicAPIHashes:           cloneStringMap(plan.PublicAPIHashes),
+		objectRequirementProfiles: profiles,
+		memoryPlanDigests:         cloneStringMap(plan.MemoryPlanDigests),
+		memoryLoweringDigests:     cloneStringMap(plan.MemoryLoweringDigests),
+	}
 }
 
 func incrementalWebIdentity(inputPath, target string, opt BuildOptions) (string, map[string][32]byte, []string, error) {
@@ -275,7 +701,10 @@ func buildWASM32WebIncrementalSession(
 		if err != nil {
 			return nil, nil, err
 		}
-		checked, err = semantics.CheckWorldOpt(world, semantics.CheckOptions{RequireMain: !opt.InterfaceOnly})
+		checked, err = semantics.CheckWorldOpt(
+			world,
+			semantics.CheckOptions{RequireMain: !opt.InterfaceOnly},
+		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("full semantics after interface change: %w", err)
 		}
@@ -462,6 +891,59 @@ func incrementalFunctionCache(previous *incrementalWebBuildState, current map[st
 		funcs[fn.Name], sigs[fn.Name] = fn, sig
 	}
 	return funcs, sigs
+}
+
+func incrementalFunctionCacheExcludingModules(
+	previous *incrementalWebBuildState,
+	excludedModules map[string]bool,
+) (map[string]semantics.CheckedFunc, map[string]semantics.FuncSig) {
+	funcs := make(map[string]semantics.CheckedFunc)
+	sigs := make(map[string]semantics.FuncSig)
+	if previous == nil || previous.checked == nil {
+		return funcs, sigs
+	}
+	for _, fn := range previous.checked.Funcs {
+		if excludedModules[fn.Module] {
+			continue
+		}
+		sig, ok := previous.checked.FuncSigs[fn.Name]
+		if !ok {
+			continue
+		}
+		funcs[fn.Name] = fn
+		sigs[fn.Name] = sig
+	}
+	return funcs, sigs
+}
+
+func incrementalInterfaceAffectedModules(
+	world *World,
+	interfaceChangedModules map[string]bool,
+) map[string]bool {
+	affected := make(map[string]bool, len(interfaceChangedModules))
+	for module := range interfaceChangedModules {
+		affected[module] = true
+	}
+	if world == nil {
+		return affected
+	}
+	for changed := true; changed; {
+		changed = false
+		for module, file := range world.ByModule {
+			if affected[module] || file == nil {
+				continue
+			}
+			for _, imported := range file.Imports {
+				if !affected[imported.Path] {
+					continue
+				}
+				affected[module] = true
+				changed = true
+				break
+			}
+		}
+	}
+	return affected
 }
 
 func mergeIncrementalFunctionHashes(previous *incrementalWebBuildState, current map[string][32]byte, changedModules map[string]bool) map[string][32]byte {

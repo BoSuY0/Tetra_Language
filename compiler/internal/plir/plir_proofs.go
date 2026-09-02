@@ -145,6 +145,7 @@ func (b *builder) addFact(fact Fact) {
 }
 
 func (b *builder) addOperation(op Operation) Operation {
+	b.bindOperationMemoryCallABI(&op)
 	if op.ID == "" {
 		op.ID = fmt.Sprintf("op%d", b.opSeq)
 		b.opSeq++
@@ -1954,14 +1955,18 @@ func affineConstExtentIndexParts(expr frontend.Expr) (string, int64, string, boo
 		return "", 0, "", false
 	}
 	stride, ok := mul.Right.(*frontend.NumberExpr)
-	if !ok || stride == nil || stride.Value <= 0 {
+	if !ok || stride == nil {
+		return "", 0, "", false
+	}
+	strideValue, exact := stride.Int64Value()
+	if !exact || strideValue <= 0 {
 		return "", 0, "", false
 	}
 	right, ok := add.Right.(*frontend.IdentExpr)
 	if !ok || right == nil || right.Name == "" {
 		return "", 0, "", false
 	}
-	return left.Name, int64(stride.Value), right.Name, true
+	return left.Name, strideValue, right.Name, true
 }
 
 func affineConstExtentLoadIndexes(expr frontend.Expr) []*frontend.IndexExpr {
@@ -2129,7 +2134,7 @@ func nonNegativeGuardIndex(expr frontend.Expr) (string, bool) {
 
 func isZeroNumber(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
-	return ok && num != nil && num.Value == 0
+	return ok && num.IsUnsuffixedMagnitude(0)
 }
 
 func (b *builder) valueIDForName(name string) string {
@@ -2266,7 +2271,7 @@ func lenMinusOneBase(expr frontend.Expr) string {
 		return ""
 	}
 	num, ok := bin.Right.(*frontend.NumberExpr)
-	if !ok || num == nil || num.Value != 1 {
+	if !ok || !num.IsUnsuffixedMagnitude(1) {
 		return ""
 	}
 	return lenFieldBase(bin.Left)
@@ -2396,7 +2401,8 @@ func (b *builder) forgetModuloRangeProofForLocal(name string) {
 func (b *builder) exprKnownNonNegative(expr frontend.Expr) bool {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return e != nil && e.Value >= 0
+		_, exact := e.Int64Value()
+		return exact
 	case *frontend.IdentExpr:
 		if e == nil || e.Name == "" {
 			return false
@@ -2457,10 +2463,11 @@ func (b *builder) moduloConstDivisor(expr frontend.Expr) (frontend.Expr, int64, 
 	}
 	switch divisor := bin.Right.(type) {
 	case *frontend.NumberExpr:
-		if divisor == nil {
+		value, exact := divisor.Int64Value()
+		if !exact {
 			return nil, 0, false
 		}
-		return bin.Left, int64(divisor.Value), true
+		return bin.Left, value, true
 	case *frontend.IdentExpr:
 		if divisor == nil || divisor.Name == "" {
 			return nil, 0, false
@@ -2719,7 +2726,7 @@ func (b *builder) isUnitIncrement(expr frontend.Expr, indexName string) bool {
 
 func (b *builder) isUnitStepExpr(expr frontend.Expr) bool {
 	if num, ok := expr.(*frontend.NumberExpr); ok && num != nil {
-		return num.Value == 1
+		return num.IsUnsuffixedMagnitude(1)
 	}
 	id, ok := expr.(*frontend.IdentExpr)
 	if !ok || id == nil {
@@ -2755,7 +2762,7 @@ func (b *builder) constIntValue(expr frontend.Expr) (int64, bool) {
 
 func isZeroExpr(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
-	return ok && num != nil && num.Value == 0
+	return ok && num.IsUnsuffixedMagnitude(0)
 }
 
 func rangeText(indexName string, base string, upper Bound, inclusiveUpper bool) string {

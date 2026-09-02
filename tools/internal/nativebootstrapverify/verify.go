@@ -1,4 +1,4 @@
-// Package nativebootstrapverify implements the source-disjoint V12 two-site verifier.
+// Package nativebootstrapverify implements the source-disjoint V13 two-site verifier.
 package nativebootstrapverify
 
 import (
@@ -22,9 +22,56 @@ import (
 )
 
 const (
-	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V16"
-	maxContractBytes = 256 << 20
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	v16DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	v18DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	v20DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V20"
+	v21DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	v22DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V22"
+	v23DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V23"
+	v24DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V24"
+	v25DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	v26DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v27DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v28DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v29DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v30DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	v31DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	v32DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V32"
+	v33DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	v34DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V34"
+	v35DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V35"
+	v36DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	v37DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V37"
+	v38DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V38"
+	v39DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	v40DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	v41DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	v42DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V42"
+	v43DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V43"
+	v44DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	v45DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	v46DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V46"
+	v47DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V47"
+	v48DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	v49DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V49"
+	v50DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	v51DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V51"
+	v52DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V52"
+	v53DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V53"
+	v54DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V54"
+	v55DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V55"
+	v56DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V56"
+	v57DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V57"
+	v58DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V58"
+	v59DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V59"
+	v60DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V60"
+	v61DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V61"
+	activeDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V62"
+	dynamicPEP740MaxBytes   = uint64(16 << 20)
+	markupSafePEP740CoreSHA = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
+	packagingPEP740CoreSHA  = "bba2287b34d7d9b4f5adce5bb0d8179d53a0d50d9abf17f57f76d82e1eede212"
+	maxContractBytes        = 256 << 20
 )
 
 type Inputs struct {
@@ -60,7 +107,8 @@ type receiptModel struct {
 type recipeAuthority struct {
 	decisionID, planDecisionID                  string
 	recipeDomain, registryDomain, verifierRowID string
-	executableTopology, active                  bool
+	executableVersion                           uint8
+	active                                      bool
 }
 
 func Verify(inputs Inputs) (Outputs, error) {
@@ -82,7 +130,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V16 recipe successor required"),
+			errors.New("active V62 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -102,15 +150,19 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 		bytes.Equal(mustCanonical(intel.transport), mustCanonical(amd.transport)) {
 		return Outputs{}, classified("CAPTURE_TRANSPORT_NOT_DISJOINT", errors.New("site transport identities alias"))
 	}
-	if !bytes.Equal(intel.candidateRaw, amd.candidateRaw) ||
-		!bytes.Equal(mustCanonical(intel.digestSet), mustCanonical(amd.digestSet)) {
+	if !bytes.Equal(intel.candidateRaw, amd.candidateRaw) {
 		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("site candidates disagree"))
 	}
-	if err := verifyCAS(inputs.IntelCASFD, intel); err != nil {
+	intelDigestEvidence, err := verifyCAS(inputs.IntelCASFD, intel)
+	if err != nil {
 		return Outputs{}, err
 	}
-	if err := verifyCAS(inputs.AMDCASFD, amd); err != nil {
+	amdDigestEvidence, err := verifyCAS(inputs.AMDCASFD, amd)
+	if err != nil {
 		return Outputs{}, err
+	}
+	if !bytes.Equal(intelDigestEvidence, amdDigestEvidence) {
+		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("site digest evidence disagrees"))
 	}
 	if err := replayCandidateExpansion(inputs.IntelCASFD, recipe, intel.candidate); err != nil {
 		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("Intel plan replay: %w", err))
@@ -163,13 +215,365 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v48.schema.json":
+		authority = recipeAuthority{
+			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v48",
+			registryDomain:    "tetra.release.native-command-source-registry.v47",
+			verifierRowID:     "3dc7230fada60b576d0f33ccddf8467236d03f280dbed2841fa78869cb43d7c8",
+			executableVersion: 48, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v47.schema.json":
+		authority = recipeAuthority{
+			decisionID: v61DecisionID, planDecisionID: v61DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v47",
+			registryDomain:    "tetra.release.native-command-source-registry.v46",
+			verifierRowID:     "8169de688e21bf1ceffca8a890ca391f50059cf3a6f8b716e8056c6178175074",
+			executableVersion: 47,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v46.schema.json":
+		authority = recipeAuthority{
+			decisionID: v60DecisionID, planDecisionID: v60DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v46",
+			registryDomain:    "tetra.release.native-command-source-registry.v45",
+			verifierRowID:     "b6db6c6a60edad6f369f01d4d7c449148b2385f8ab5c7281b7e518189c666f11",
+			executableVersion: 46,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v45.schema.json":
+		authority = recipeAuthority{
+			decisionID: v59DecisionID, planDecisionID: v59DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v45",
+			registryDomain:    "tetra.release.native-command-source-registry.v44",
+			verifierRowID:     "15668bd336cf5f77a804e15176d687ebb75ba9ace37b20e1c13c0515ffcd9d26",
+			executableVersion: 45,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v44.schema.json":
+		authority = recipeAuthority{
+			decisionID: v58DecisionID, planDecisionID: v58DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v44",
+			registryDomain:    "tetra.release.native-command-source-registry.v43",
+			verifierRowID:     "3c9f7722738c105cf8a9514dfec0b7f46a6ef4b1cacb61c3c90cfdab07bf95fa",
+			executableVersion: 44,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v43.schema.json":
+		authority = recipeAuthority{
+			decisionID: v57DecisionID, planDecisionID: v57DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v43",
+			registryDomain:    "tetra.release.native-command-source-registry.v42",
+			verifierRowID:     "b85a73b85cb4fb96aa212c81a72a53a3c537a67d40393b6d038c24dbc1e1fc95",
+			executableVersion: 43,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v42.schema.json":
+		authority = recipeAuthority{
+			decisionID: v56DecisionID, planDecisionID: v56DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v42",
+			registryDomain:    "tetra.release.native-command-source-registry.v41",
+			verifierRowID:     "5f78a32e75d859c57aab9f77d53d21c8ce9a1ffdfa6633f2947e4fdd00f4490d",
+			executableVersion: 42,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v41.schema.json":
+		authority = recipeAuthority{
+			decisionID: v55DecisionID, planDecisionID: v55DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v41",
+			registryDomain:    "tetra.release.native-command-source-registry.v40",
+			verifierRowID:     "c7c00a6acefaf0f1422debf43598b5292705cecc93c49a8aeacd5c2225e0d54c",
+			executableVersion: 41,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v40.schema.json":
+		authority = recipeAuthority{
+			decisionID: v54DecisionID, planDecisionID: v54DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v40",
+			registryDomain:    "tetra.release.native-command-source-registry.v39",
+			verifierRowID:     "da302ad791c15e6186a019596ac64c4a833867aaaeaf50d0665ca28088eeb7be",
+			executableVersion: 40,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v39.schema.json":
+		authority = recipeAuthority{
+			decisionID: v53DecisionID, planDecisionID: v53DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v39",
+			registryDomain:    "tetra.release.native-command-source-registry.v38",
+			verifierRowID:     "0e5cba6f59b9d9681e607bdc721950f8a5e7759e553e94bfbbe927e47ec34fa2",
+			executableVersion: 39,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v38.schema.json":
+		authority = recipeAuthority{
+			decisionID: v52DecisionID, planDecisionID: v52DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v38",
+			registryDomain:    "tetra.release.native-command-source-registry.v37",
+			verifierRowID:     "d6d4e8e5b7e42e4324da1dbd0e1eae8d971bcbac3a0a7e93d2ff5eea48fb05f5",
+			executableVersion: 38,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v37.schema.json":
+		authority = recipeAuthority{
+			decisionID: v51DecisionID, planDecisionID: v51DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v37",
+			registryDomain:    "tetra.release.native-command-source-registry.v36",
+			verifierRowID:     "0553b69c65d9c3189d385697c444d91a980c9b90d79bc5b870aeb6ed2d62ff6d",
+			executableVersion: 37,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v36.schema.json":
+		authority = recipeAuthority{
+			decisionID: v50DecisionID, planDecisionID: v50DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v36",
+			registryDomain:    "tetra.release.native-command-source-registry.v35",
+			verifierRowID:     "45b8e00b813ced15f4baf912f774e172ce4783aabd0d23e99117ea83f1480760",
+			executableVersion: 36,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v35.schema.json":
+		authority = recipeAuthority{
+			decisionID: v49DecisionID, planDecisionID: v49DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v35",
+			registryDomain:    "tetra.release.native-command-source-registry.v34",
+			verifierRowID:     "c643e85455ff20de29e710e1c173f5f0096e68aac910121da8e43a35ac965f31",
+			executableVersion: 35,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v34.schema.json":
+		authority = recipeAuthority{
+			decisionID: v48DecisionID, planDecisionID: v48DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v34",
+			registryDomain:    "tetra.release.native-command-source-registry.v33",
+			verifierRowID:     "512d682029656065f3c7cab7ee7081355ea8afe372752d308e3cfa853cdd9994",
+			executableVersion: 34,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v33.schema.json":
+		authority = recipeAuthority{
+			decisionID: v47DecisionID, planDecisionID: v47DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v33",
+			registryDomain:    "tetra.release.native-command-source-registry.v32",
+			verifierRowID:     "96b0705d36a016f0a5d1a1114fa71a65d620ef0b09fcbfd39048fa54aba2ff6f",
+			executableVersion: 33,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v32.schema.json":
+		authority = recipeAuthority{
+			decisionID: v46DecisionID, planDecisionID: v46DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v32",
+			registryDomain:    "tetra.release.native-command-source-registry.v31",
+			verifierRowID:     "ebbf088e725882d7f5dc423a48f97fdf598c64ef7977b427ad2804cb9da1972a",
+			executableVersion: 32,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v31.schema.json":
+		authority = recipeAuthority{
+			decisionID: v45DecisionID, planDecisionID: v45DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v31",
+			registryDomain:    "tetra.release.native-command-source-registry.v30",
+			verifierRowID:     "f778fa82d6a389b5ed736a98e9a39ddeca70e2d7c015d014dbe86224560752e7",
+			executableVersion: 31,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v30.schema.json":
+		authority = recipeAuthority{
+			decisionID: v44DecisionID, planDecisionID: v44DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v30",
+			registryDomain:    "tetra.release.native-command-source-registry.v29",
+			verifierRowID:     "fa4c6ec4ed51669a0a81f5be724b4133a472272cc7a18aaed02d8b59b95e8dfa",
+			executableVersion: 30,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v29.schema.json":
+		authority = recipeAuthority{
+			decisionID: v43DecisionID, planDecisionID: v43DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v29",
+			registryDomain:    "tetra.release.native-command-source-registry.v28",
+			verifierRowID:     "5c91d99b69a3ba8a8c0d4d898c4f244ab4c4657bb7a482453a254762901ee9cb",
+			executableVersion: 29,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v28.schema.json":
+		authority = recipeAuthority{
+			decisionID: v42DecisionID, planDecisionID: v42DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v28",
+			registryDomain:    "tetra.release.native-command-source-registry.v27",
+			verifierRowID:     "914a7b392658a400ad1a49e435b9fecdf61582f6a608bf2aa0118d282a48eb67",
+			executableVersion: 28,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v27.schema.json":
+		authority = recipeAuthority{
+			decisionID: v41DecisionID, planDecisionID: v41DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v27",
+			registryDomain:    "tetra.release.native-command-source-registry.v26",
+			verifierRowID:     "f2a2d82e3b52537cd38d4975d67ddf254845b2fd8ca15722f38ec37fe5d875b7",
+			executableVersion: 27,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v26.schema.json":
+		authority = recipeAuthority{
+			decisionID: v40DecisionID, planDecisionID: v40DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v26",
+			registryDomain:    "tetra.release.native-command-source-registry.v25",
+			verifierRowID:     "07543f6e34521ff05269b9e6eafe005afa373a7114013cadbc1c5664c3456c0e",
+			executableVersion: 26,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v25.schema.json":
+		authority = recipeAuthority{
+			decisionID: v39DecisionID, planDecisionID: v39DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v25",
+			registryDomain:    "tetra.release.native-command-source-registry.v24",
+			verifierRowID:     "f4eaa52fa16af50ef6a9e5e8394ce3de5c4b9a4d4e3200be3bd14eff26167854",
+			executableVersion: 25,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v24.schema.json":
+		authority = recipeAuthority{
+			decisionID: v38DecisionID, planDecisionID: v38DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v24",
+			registryDomain:    "tetra.release.native-command-source-registry.v23",
+			verifierRowID:     "825fb01059f070c6486b849d1e07ff1f0192728caa2953983aa44a2f87ed0fa3",
+			executableVersion: 24,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v23.schema.json":
+		authority = recipeAuthority{
+			decisionID: v37DecisionID, planDecisionID: v37DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v23",
+			registryDomain:    "tetra.release.native-command-source-registry.v22",
+			verifierRowID:     "92d590f101f538b10dca324ab1dedeb676ced0dc9d8aff0c6915e0908c2565ee",
+			executableVersion: 23,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v22.schema.json":
+		authority = recipeAuthority{
+			decisionID: v36DecisionID, planDecisionID: v36DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v22",
+			registryDomain:    "tetra.release.native-command-source-registry.v21",
+			verifierRowID:     "6abe9911bd008bee82ac452d1db4b81f4128810e98ef5d71a26dc097e1d60d20",
+			executableVersion: 22,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v21.schema.json":
+		authority = recipeAuthority{
+			decisionID: v35DecisionID, planDecisionID: v35DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v21",
+			registryDomain:    "tetra.release.native-command-source-registry.v20",
+			verifierRowID:     "c82e5e877908221eb02cc7d451289b9556e9b5a0cbc0701932c4dbb0c0ebaaed",
+			executableVersion: 21,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v20.schema.json":
+		authority = recipeAuthority{
+			decisionID: v34DecisionID, planDecisionID: v34DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v20",
+			registryDomain:    "tetra.release.native-command-source-registry.v19",
+			verifierRowID:     "0662ac3755379029d0a115097365ce10b80ccd1ab892491d3f6721bd08427f19",
+			executableVersion: 20,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v19.schema.json":
+		authority = recipeAuthority{
+			decisionID: v33DecisionID, planDecisionID: v33DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v19",
+			registryDomain:    "tetra.release.native-command-source-registry.v18",
+			verifierRowID:     "0c472cb687118af08403c76289269d286ed5d74f2cc5519d5eeb4914997e6902",
+			executableVersion: 19,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v18.schema.json":
+		authority = recipeAuthority{
+			decisionID: v32DecisionID, planDecisionID: v32DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v18",
+			registryDomain:    "tetra.release.native-command-source-registry.v17",
+			verifierRowID:     "63287cee062368ca78659d1a2385ff24f0bd1a872a9efe4713a20435109673e0",
+			executableVersion: 18,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v17.schema.json":
+		authority = recipeAuthority{
+			decisionID: v31DecisionID, planDecisionID: v31DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v17",
+			registryDomain:    "tetra.release.native-command-source-registry.v16",
+			verifierRowID:     "d4d4e91a9840b8690f3e89fc813c185286ffc6e05102045f58ffa1be86186808",
+			executableVersion: 17,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v16.schema.json":
+		authority = recipeAuthority{
+			decisionID: v30DecisionID, planDecisionID: v30DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v16",
+			registryDomain:    "tetra.release.native-command-source-registry.v15",
+			verifierRowID:     "517764b49149d38d305069b79f7796d5f5c81e5c7f1dc5fafb980f2c447dc9a1",
+			executableVersion: 16,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v15.schema.json":
+		authority = recipeAuthority{
+			decisionID: v29DecisionID, planDecisionID: v29DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v15",
+			registryDomain:    "tetra.release.native-command-source-registry.v14",
+			verifierRowID:     "08ff0fe59d769055757c2bf3d412c5924ef3a8a825f18b6424bc84c352a6e037",
+			executableVersion: 15,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v14.schema.json":
+		authority = recipeAuthority{
+			decisionID: v28DecisionID, planDecisionID: v28DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v14",
+			registryDomain:    "tetra.release.native-command-source-registry.v13",
+			verifierRowID:     "e578f69a19a81f9b08926aea30e2efb9df669ab2cdeb9d92d51409ca5c163792",
+			executableVersion: 14,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v13.schema.json":
+		authority = recipeAuthority{
+			decisionID: v27DecisionID, planDecisionID: v27DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v13",
+			registryDomain:    "tetra.release.native-command-source-registry.v12",
+			verifierRowID:     "cd1820b7dafa88e8bc30584ff51498a0db03c75935742d36e89b1fc4c6ad9856",
+			executableVersion: 13,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v12.schema.json":
+		authority = recipeAuthority{
+			decisionID: v26DecisionID, planDecisionID: v26DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v12",
+			registryDomain:    "tetra.release.native-command-source-registry.v11",
+			verifierRowID:     "9955414f16d88f081c150cadc490b650eebe11412ec297f9d7613a6b293217f0",
+			executableVersion: 12,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v11.schema.json":
+		authority = recipeAuthority{
+			decisionID: v25DecisionID, planDecisionID: v25DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v11",
+			registryDomain:    "tetra.release.native-command-source-registry.v10",
+			verifierRowID:     "3e1f7268b3f7da17517672e0b6d24416d7fc0837c97397816617c92513b88916",
+			executableVersion: 11,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v10.schema.json":
+		authority = recipeAuthority{
+			decisionID: v24DecisionID, planDecisionID: v24DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v10",
+			registryDomain:    "tetra.release.native-command-source-registry.v9",
+			verifierRowID:     "c67f6a3272f0a1347da59383c6dd5025d02db874c58f0c25c12d7883ececa6dc",
+			executableVersion: 10,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v9.schema.json":
+		authority = recipeAuthority{
+			decisionID: v23DecisionID, planDecisionID: v23DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v9",
+			registryDomain:    "tetra.release.native-command-source-registry.v8",
+			verifierRowID:     "2b219d39b443bc292bbf72241a7da045dcae9c1239ff469d1507d4902c660210",
+			executableVersion: 9,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v8.schema.json":
+		authority = recipeAuthority{
+			decisionID: v22DecisionID, planDecisionID: v22DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v8",
+			registryDomain:    "tetra.release.native-command-source-registry.v7",
+			verifierRowID:     "13ed5125b850a5c7ada816ec50b11769f556299891f81dc5bd712ae3ccce8860",
+			executableVersion: 8,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v7.schema.json":
+		authority = recipeAuthority{
+			decisionID: v21DecisionID, planDecisionID: v21DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v7",
+			registryDomain:    "tetra.release.native-command-source-registry.v6",
+			verifierRowID:     "e60fdd8e73c1d81bd9fd4064721fc3988bbd8d92f1599d383048812283003b7e",
+			executableVersion: 7,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v6.schema.json":
+		authority = recipeAuthority{
+			decisionID: v20DecisionID, planDecisionID: v20DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v6",
+			registryDomain:    "tetra.release.native-command-source-registry.v5",
+			verifierRowID:     "f34d9170bf7956b53a3d47821aae7b54deaca66ecf7bfb3cf8f96b0ce07aa72c",
+			executableVersion: 6,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v5.schema.json":
+		authority = recipeAuthority{
+			decisionID: v18DecisionID, planDecisionID: v18DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v5",
+			registryDomain:    "tetra.release.native-command-source-registry.v4",
+			verifierRowID:     "a264857c44644fc91477a4f786724154e6d499bbce0b52bef8537bb18fa8f5a2",
+			executableVersion: 5,
+		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v4.schema.json":
 		authority = recipeAuthority{
-			decisionID: activeDecisionID, planDecisionID: decisionID,
-			recipeDomain:       "tetra.release.native-bootstrap-recipe.v4",
-			registryDomain:     "tetra.release.native-command-source-registry.v3",
-			verifierRowID:      "c2fe88fb9519372493eab7679b8c58e35a421ba8d16da2450ca7e3d149ca6de7",
-			executableTopology: true, active: true,
+			decisionID: v16DecisionID, planDecisionID: decisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v4",
+			registryDomain:    "tetra.release.native-command-source-registry.v3",
+			verifierRowID:     "c2fe88fb9519372493eab7679b8c58e35a421ba8d16da2450ca7e3d149ca6de7",
+			executableVersion: 4,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json":
 		authority = recipeAuthority{
@@ -208,13 +612,104 @@ func validateRecipe(
 	if err := validatePlan(plan, authority.planDecisionID); err != nil {
 		return nil, nil, recipeAuthority{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("acquisition plan invalid: %w", err))
 	}
-	if authority.executableTopology {
-		if err := contract.ValidateExecutableRecipeV4(
-			value, projectedSourceLock(plan),
-		); err != nil {
+	if authority.executableVersion != 0 {
+		var executableErr error
+		switch authority.executableVersion {
+		case 48:
+			executableErr = contract.ValidateExecutableRecipeV48(value, projectedSourceLock(plan))
+		case 47:
+			executableErr = contract.ValidateExecutableRecipeV47(value, projectedSourceLock(plan))
+		case 46:
+			executableErr = contract.ValidateExecutableRecipeV46(value, projectedSourceLock(plan))
+		case 45:
+			executableErr = contract.ValidateExecutableRecipeV45(value, projectedSourceLock(plan))
+		case 44:
+			executableErr = contract.ValidateExecutableRecipeV44(value, projectedSourceLock(plan))
+		case 43:
+			executableErr = contract.ValidateExecutableRecipeV43(value, projectedSourceLock(plan))
+		case 42:
+			executableErr = contract.ValidateExecutableRecipeV42(value, projectedSourceLock(plan))
+		case 41:
+			executableErr = contract.ValidateExecutableRecipeV41(value, projectedSourceLock(plan))
+		case 40:
+			executableErr = contract.ValidateExecutableRecipeV40(value, projectedSourceLock(plan))
+		case 39:
+			executableErr = contract.ValidateExecutableRecipeV39(value, projectedSourceLock(plan))
+		case 38:
+			executableErr = contract.ValidateExecutableRecipeV38(value, projectedSourceLock(plan))
+		case 37:
+			executableErr = contract.ValidateExecutableRecipeV37(value, projectedSourceLock(plan))
+		case 36:
+			executableErr = contract.ValidateExecutableRecipeV36(value, projectedSourceLock(plan))
+		case 35:
+			executableErr = contract.ValidateExecutableRecipeV35(value, projectedSourceLock(plan))
+		case 34:
+			executableErr = contract.ValidateExecutableRecipeV34(value, projectedSourceLock(plan))
+		case 33:
+			executableErr = contract.ValidateExecutableRecipeV33(value, projectedSourceLock(plan))
+		case 32:
+			executableErr = contract.ValidateExecutableRecipeV32(value, projectedSourceLock(plan))
+		case 31:
+			executableErr = contract.ValidateExecutableRecipeV31(value, projectedSourceLock(plan))
+		case 30:
+			executableErr = contract.ValidateExecutableRecipeV30(value, projectedSourceLock(plan))
+		case 29:
+			executableErr = contract.ValidateExecutableRecipeV29(value, projectedSourceLock(plan))
+		case 28:
+			executableErr = contract.ValidateExecutableRecipeV28(value, projectedSourceLock(plan))
+		case 27:
+			executableErr = contract.ValidateExecutableRecipeV27(value, projectedSourceLock(plan))
+		case 26:
+			executableErr = contract.ValidateExecutableRecipeV26(value, projectedSourceLock(plan))
+		case 25:
+			executableErr = contract.ValidateExecutableRecipeV25(value, projectedSourceLock(plan))
+		case 24:
+			executableErr = contract.ValidateExecutableRecipeV24(value, projectedSourceLock(plan))
+		case 23:
+			executableErr = contract.ValidateExecutableRecipeV23(value, projectedSourceLock(plan))
+		case 22:
+			executableErr = contract.ValidateExecutableRecipeV22(value, projectedSourceLock(plan))
+		case 21:
+			executableErr = contract.ValidateExecutableRecipeV21(value, projectedSourceLock(plan))
+		case 20:
+			executableErr = contract.ValidateExecutableRecipeV20(value, projectedSourceLock(plan))
+		case 19:
+			executableErr = contract.ValidateExecutableRecipeV19(value, projectedSourceLock(plan))
+		case 18:
+			executableErr = contract.ValidateExecutableRecipeV18(value, projectedSourceLock(plan))
+		case 17:
+			executableErr = contract.ValidateExecutableRecipeV17(value, projectedSourceLock(plan))
+		case 16:
+			executableErr = contract.ValidateExecutableRecipeV16(value, projectedSourceLock(plan))
+		case 15:
+			executableErr = contract.ValidateExecutableRecipeV15(value, projectedSourceLock(plan))
+		case 14:
+			executableErr = contract.ValidateExecutableRecipeV14(value, projectedSourceLock(plan))
+		case 13:
+			executableErr = contract.ValidateExecutableRecipeV13(value, projectedSourceLock(plan))
+		case 12:
+			executableErr = contract.ValidateExecutableRecipeV12(value, projectedSourceLock(plan))
+		case 11:
+			executableErr = contract.ValidateExecutableRecipeV11(value, projectedSourceLock(plan))
+		case 10:
+			executableErr = contract.ValidateExecutableRecipeV10(value, projectedSourceLock(plan))
+		case 9:
+			executableErr = contract.ValidateExecutableRecipeV9(value, projectedSourceLock(plan))
+		case 8:
+			executableErr = contract.ValidateExecutableRecipeV8(value, projectedSourceLock(plan))
+		case 7:
+			executableErr = contract.ValidateExecutableRecipeV7(value, projectedSourceLock(plan))
+		case 6:
+			executableErr = contract.ValidateExecutableRecipeV6(value, projectedSourceLock(plan))
+		case 5:
+			executableErr = contract.ValidateExecutableRecipeV5(value, projectedSourceLock(plan))
+		default:
+			executableErr = contract.ValidateExecutableRecipeV4(value, projectedSourceLock(plan))
+		}
+		if executableErr != nil {
 			return nil, nil, recipeAuthority{}, classified(
 				"NATIVE_SCHEMA_MISMATCH",
-				fmt.Errorf("executable recipe closure: %w", err),
+				fmt.Errorf("executable recipe closure: %w", executableErr),
 			)
 		}
 	}
@@ -254,7 +749,7 @@ func validatePlan(plan map[string]any, expectedDecision string) error {
 			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
 			return errors.New("derivation rule identity mismatch")
 		}
-		if err := validateDerivationRule(rule, literals); err != nil {
+		if err := validateDerivationRule(rule, literals, expectedDecision); err != nil {
 			return err
 		}
 	}
@@ -302,7 +797,27 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 	return map[string]any{"rows": rows}
 }
 
-func validateDerivationRule(rule map[string]any, literals []any) error {
+func requiresDebianInReleaseRedirect(decision string) bool {
+	switch decision {
+	case activeDecisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
+		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
+		v20DecisionID, v18DecisionID:
+		return true
+	default:
+		return false
+	}
+}
+
+func requiresLiveBootstrapArchiveRoot(decision string) bool {
+	return decision == activeDecisionID || decision == v61DecisionID || decision == v60DecisionID || decision == v59DecisionID
+}
+
+func requiresDebianPackageRedirect(decision string) bool {
+	return decision == activeDecisionID || decision == v61DecisionID || decision == v60DecisionID
+}
+
+func validateDerivationRule(rule map[string]any, literals []any, expectedDecision string) error {
 	roots, rootsOK := arrayValue(rule, "root_source_ids")
 	parameters, parametersOK := arrayValue(rule, "parameters")
 	if !rootsOK || len(roots) == 0 || integerValue(rule, "root_source_id_count") != uint64(len(roots)) ||
@@ -342,6 +857,17 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
+	if stringValue(rule, "kind") == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && requiresLiveBootstrapArchiveRoot(expectedDecision) {
+		required = append(required, "archive_root")
+	}
+	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
+		requiresDebianInReleaseRedirect(expectedDecision) {
+		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
+	}
+	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
+		requiresDebianPackageRedirect(expectedDecision) {
+		required = append(required, "package_redirect_policy")
+	}
 	if len(values) != len(required) {
 		return errors.New("derivation parameter closure mismatch")
 	}
@@ -362,9 +888,23 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 		if values["snapshot_origin"] != "https://snapshot.debian.org" || !strings.HasPrefix(values["snapshot_prefix"], "/archive/debian/") {
 			return errors.New("Debian snapshot authority mismatch")
 		}
+		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
+			"InRelease"
+		if requiresDebianInReleaseRedirect(expectedDecision) &&
+			(values["inrelease_redirect_status"] != "302" ||
+				values["inrelease_terminal_path"] != inReleaseTerminal) {
+			return errors.New("Debian InRelease redirect authority mismatch")
+		}
+		if requiresDebianPackageRedirect(expectedDecision) &&
+			values["package_redirect_policy"] != "EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1" {
+			return errors.New("Debian package redirect authority mismatch")
+		}
 	case "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1":
 		if values["mirror_policy"] != "EXACT_HTTPS_CONTENT_MIRROR_V1" || values["mirror_origin"] != "https://live-bootstrap.stikonas.eu" {
 			return errors.New("live-bootstrap mirror authority mismatch")
+		}
+		if requiresLiveBootstrapArchiveRoot(expectedDecision) && values["archive_root"] != liveBootstrapArchiveRoot {
+			return errors.New("live-bootstrap archive root authority mismatch")
 		}
 	case "NORMALIZED_GIT_ARCHIVE_V1":
 		commitTime, err := strconv.ParseInt(values["commit_time_unix"], 10, 64)
@@ -568,64 +1108,226 @@ func validateDigestSet(value map[string]any) error {
 	return nil
 }
 
-func verifyCAS(rootFD int, receipt receiptModel) error {
+func isDynamicPEP740AuthenticationObject(source, object map[string]any) bool {
+	if stringValue(source, "authentication_mode") != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	if stringValue(object, "kind") != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" ||
+		stringValue(object, "origin") != "https://pypi.org" ||
+		integerValue(object, "bytes") != dynamicPEP740MaxBytes ||
+		stringValue(object, "verification_profile") != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	switch stringValue(source, "source_id") {
+	case "SL-MARKUPSAFE-3_0_3":
+		return integerValue(source, "expected_size") == 80313 &&
+			stringValue(source, "sha256") == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
+			stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			stringValue(object, "sha256") == markupSafePEP740CoreSHA
+	case "SL-PACKAGING-26_2":
+		return integerValue(source, "expected_size") == 228134 &&
+			stringValue(source, "sha256") == "ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661" &&
+			stringValue(object, "object_id") == "AUTH-PACKAGING-26_2-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/packaging/26.2/packaging-26.2.tar.gz/provenance" &&
+			stringValue(object, "sha256") == packagingPEP740CoreSHA
+	default:
+		return false
+	}
+}
+
+func receiptDynamicPEP740AuthorityCount(receipt receiptModel) int {
+	count := 0
+	for _, raw := range receipt.sourceRows {
+		capture := raw.(map[string]any)
+		source := capture["source_lock_row"].(map[string]any)
+		objects, _ := arrayValue(source, "authentication_objects")
+		for _, rawObject := range objects {
+			if isDynamicPEP740AuthenticationObject(source, rawObject.(map[string]any)) {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+func pep740StableCoreSHA256(raw []byte) (string, error) {
+	canonicalRaw, err := canonical.CanonicalizeBounded(raw, int(dynamicPEP740MaxBytes))
+	if err != nil {
+		return "", errors.New("PEP 740 stable core envelope invalid")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(canonicalRaw))
+	decoder.UseNumber()
+	var root map[string]any
+	if err := decoder.Decode(&root); err != nil {
+		return "", errors.New("PEP 740 stable core envelope invalid")
+	}
+	bundles, ok := arrayValue(root, "attestation_bundles")
+	if !ok || len(bundles) != 1 {
+		return "", errors.New("PEP 740 stable core bundle cardinality")
+	}
+	bundle, ok := bundles[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core bundle invalid")
+	}
+	attestations, ok := arrayValue(bundle, "attestations")
+	if !ok || len(attestations) != 1 {
+		return "", errors.New("PEP 740 stable core attestation cardinality")
+	}
+	attestation, ok := attestations[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core attestation invalid")
+	}
+	verification, ok := mapValue(attestation, "verification_material")
+	if !ok {
+		return "", errors.New("PEP 740 stable core verification material absent")
+	}
+	entries, ok := arrayValue(verification, "transparency_entries")
+	if !ok || len(entries) != 1 {
+		return "", errors.New("PEP 740 stable core transparency cardinality")
+	}
+	entry, ok := entries[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core transparency entry invalid")
+	}
+	if _, ok := entry["inclusionProof"]; !ok {
+		return "", errors.New("PEP 740 stable core inclusion proof absent")
+	}
+	delete(entry, "inclusionProof")
+	return digestBytes(mustCanonical(root)), nil
+}
+
+func normalizedDigestEvidence(value map[string]any, dynamicBindings map[string]map[string]any) ([]byte, error) {
+	if len(dynamicBindings) == 0 {
+		return mustCanonical(value), nil
+	}
+	normalized := cloneMap(value)
+	rows, ok := arrayValue(normalized, "rows")
+	if !ok {
+		return nil, errors.New("digest set rows absent")
+	}
+	for core, binding := range dynamicBindings {
+		dynamicPath := stringValue(binding, "path")
+		found := 0
+		for _, raw := range rows {
+			row := raw.(map[string]any)
+			if stringValue(row, "path") != dynamicPath {
+				continue
+			}
+			found++
+			row["path"] = "sha256/" + core[:2] + "/" + core
+			row["bytes"] = dynamicPEP740MaxBytes
+			row["sha256"] = core
+			row["object_id"] = core
+		}
+		if found != 1 {
+			return nil, errors.New("dynamic PEP 740 digest row cardinality mismatch")
+		}
+	}
+	sort.Slice(rows, func(left, right int) bool {
+		leftRow := rows[left].(map[string]any)
+		rightRow := rows[right].(map[string]any)
+		leftKey := stringValue(leftRow, "sha256") + "\x00" + stringValue(leftRow, "path")
+		rightKey := stringValue(rightRow, "sha256") + "\x00" + stringValue(rightRow, "path")
+		return leftKey < rightKey
+	})
+	for index, raw := range rows {
+		row := raw.(map[string]any)
+		row["ordinal"] = index
+		row["row_id"] = objectID("tetra.release.source-digest-row.v1", row, "row_id")
+	}
+	normalized["ordered_rows_sha256"] = orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", rows)
+	normalized["set_id"] = objectID("tetra.release.source-digest-set.v1", normalized, "set_id")
+	return mustCanonical(normalized), nil
+}
+
+func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 	manifestRaw, err := readRegularAt(rootFD, "source-cas.v1.json", maxContractBytes)
 	if err != nil || len(manifestRaw) != int(integerValue(receipt.casBinding, "bytes")) || digestBytes(manifestRaw) != stringValue(receipt.casBinding, "sha256") {
-		return classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS manifest binding mismatch: %w", err))
+		return nil, classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS manifest binding mismatch: %w", err))
 	}
 	manifest, canonicalRaw, err := decodeCanonicalObject(manifestRaw)
 	if err != nil || requireKeys(manifest, strings.Fields("schema site object_count objects ordered_objects_sha256 limits nonclaims cas_id")) != nil || !bytes.Equal(manifestRaw, canonicalRaw) || stringValue(manifest, "site") != receipt.site ||
 		objectID("tetra.release.source-cas.v1", manifest, "cas_id") != stringValue(manifest, "cas_id") ||
 		stringValue(manifest, "cas_id") != stringValue(receipt.casBinding, "object_id") {
-		return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS manifest identity mismatch"))
+		return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS manifest identity mismatch"))
 	}
 	objects, ok := arrayValue(manifest, "objects")
 	if !ok || integerValue(manifest, "object_count") != uint64(len(objects)) ||
 		stringValue(manifest, "ordered_objects_sha256") != orderedDigest("tetra.release.source-cas.v1.ordered-rows", objects) {
-		return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object closure mismatch"))
+		return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object closure mismatch"))
 	}
 	byPath := map[string]map[string]any{}
 	byDigest := map[string]map[string]any{}
+	dynamicBindings := map[string]map[string]any{}
 	previousKey := ""
 	for _, raw := range objects {
 		binding, ok := raw.(map[string]any)
 		if !ok || validateBinding(binding) != nil {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object binding invalid"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object binding invalid"))
 		}
 		name := stringValue(binding, "path")
 		key := stringValue(binding, "sha256") + "\x00" + name
 		if previousKey != "" && key <= previousKey {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object order mismatch"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object order mismatch"))
 		}
 		previousKey = key
 		if _, duplicate := byPath[name]; duplicate {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object path duplicate"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object path duplicate"))
 		}
 		if err := verifyRegularAt(rootFD, name, integerValue(binding, "bytes"), stringValue(binding, "sha256")); err != nil {
-			return classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS object mismatch: %s", name))
+			return nil, classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS object mismatch: %s", name))
+		}
+		if stringValue(binding, "object_kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
+			if integerValue(binding, "bytes") == 0 || integerValue(binding, "bytes") > dynamicPEP740MaxBytes {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object outside bound"))
+			}
+			raw, readErr := readRegularAt(rootFD, name, int64(dynamicPEP740MaxBytes))
+			stableCore, coreErr := pep740StableCoreSHA256(raw)
+			if readErr != nil || coreErr != nil {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object invalid"))
+			}
+			if _, duplicate := dynamicBindings[stableCore]; duplicate {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 stable core duplicate"))
+			}
+			dynamicBindings[stableCore] = binding
 		}
 		byPath[name] = binding
 		byDigest[stringValue(binding, "sha256")] = binding
 	}
+	usedDynamicCores := map[string]struct{}{}
 	for _, raw := range receipt.sourceRows {
 		capture := raw.(map[string]any)
 		binding := capture["object_binding"].(map[string]any)
 		if existing, ok := byPath[stringValue(binding, "path")]; !ok || !bytes.Equal(mustCanonical(existing), mustCanonical(binding)) {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("capture row absent from CAS"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("capture row absent from CAS"))
 		}
 		row := capture["source_lock_row"].(map[string]any)
 		authenticationObjects, _ := arrayValue(row, "authentication_objects")
 		for _, rawObject := range authenticationObjects {
 			object := rawObject.(map[string]any)
+			if isDynamicPEP740AuthenticationObject(row, object) {
+				stableCore := stringValue(object, "sha256")
+				dynamicBinding, exists := dynamicBindings[stableCore]
+				if !exists || integerValue(dynamicBinding, "bytes") == 0 ||
+					integerValue(dynamicBinding, "bytes") > integerValue(object, "bytes") {
+					return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("bounded PEP 740 object absent from CAS"))
+				}
+				usedDynamicCores[stableCore] = struct{}{}
+				continue
+			}
 			casObject, exists := byDigest[stringValue(object, "sha256")]
 			if !exists || integerValue(casObject, "bytes") != integerValue(object, "bytes") {
-				return classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("authentication object absent from CAS"))
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("authentication object absent from CAS"))
 			}
 		}
 	}
+	if len(dynamicBindings) != len(usedDynamicCores) || receiptDynamicPEP740AuthorityCount(receipt) != len(dynamicBindings) {
+		return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object authority mismatch"))
+	}
 	digestRows, _ := arrayValue(receipt.digestSet, "rows")
 	if len(digestRows) != len(objects) {
-		return classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS cardinality mismatch"))
+		return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS cardinality mismatch"))
 	}
 	for index, raw := range digestRows {
 		row := raw.(map[string]any)
@@ -634,10 +1336,10 @@ func verifyCAS(rootFD int, receipt receiptModel) error {
 			stringValue(row, "sha256") != stringValue(binding, "sha256") ||
 			integerValue(row, "bytes") != integerValue(binding, "bytes") ||
 			stringValue(row, "object_id") != stringValue(binding, "object_id") {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS order mismatch"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS order mismatch"))
 		}
 	}
-	return nil
+	return normalizedDigestEvidence(receipt.digestSet, dynamicBindings)
 }
 
 func authenticateCandidate(candidate map[string]any) (map[string]any, []map[string]any, error) {

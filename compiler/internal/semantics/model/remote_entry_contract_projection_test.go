@@ -371,7 +371,7 @@ func (w *remoteContractWriter) effects(effects []string) {
 	names := []string{
 		"actors", "alloc", "budget", "capability", "capsule.io",
 		"capsule.mem", "control", "io", "islands", "link", "mem",
-		"mmio", "privacy", "runtime", "surface",
+		"mmio", "privacy", "runtime", "surface", "tasks",
 	}
 	bits := make(map[string]uint32, len(names))
 	for index, name := range names {

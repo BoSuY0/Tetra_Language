@@ -1,0 +1,30 @@
+From: Tetra v1 native substrate
+Subject: [PATCH 2/5] nptl: add private exact worker-stack ABI
+
+The selected build defines only hidden static-link symbols. Public pthread
+create and join are not adapters for this ABI.
+
+diff --git a/nptl/tetra-exact-stack.h b/nptl/tetra-exact-stack.h
+new file mode 100644
+--- /dev/null
++++ b/nptl/tetra-exact-stack.h
+@@ -0,0 +1,18 @@
++#ifndef _TETRA_EXACT_STACK_H
++#define _TETRA_EXACT_STACK_H 1
++
++#include <stdint.h>
++
++#define TETRA_ACTIVE_STACK_BYTES_V1 UINT64_C (2097152)
++#define TETRA_STACK_GUARD_BYTES_V1 UINT64_C (65536)
++#define TETRA_WORKER_MAXIMUM_V1 4
++
++struct tetra_nptl_geometry_v1;
++struct tetra_nptl_worker_desc_v1;
++
++int __tetra_nptl_geometry_v1 (uintptr_t, struct tetra_nptl_geometry_v1 *);
++int __tetra_pthread_create_exact_v1 (
++    void **, const struct tetra_nptl_worker_desc_v1 *);
++int __tetra_nptl_seal_workers_v1 (uint32_t);
++int __tetra_pthread_join_exact_v1 (
++    void *, const struct tetra_nptl_worker_desc_v1 *, void **);
++#endif

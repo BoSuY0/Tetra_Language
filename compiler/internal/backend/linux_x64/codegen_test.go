@@ -6,9 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
@@ -26,8 +28,8 @@ func TestCodegenObjectLinuxX64SetsTargetAndUsesSysVRelocs(t *testing.T) {
 	if len(obj.Code) == 0 {
 		t.Fatalf("expected object code")
 	}
-	if !bytes.Contains(obj.Data, []byte("hello")) {
-		t.Fatalf("data = %q, want hello literal", string(obj.Data))
+	if !bytes.Contains(obj.RData, []byte("hello")) {
+		t.Fatalf("rdata = %q, want hello literal", string(obj.RData))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocIATDisp32) {
 		t.Fatalf("linux object unexpectedly collected Windows IAT relocs: %#v", obj.Relocs)
@@ -51,11 +53,11 @@ func TestCodegenObjectLinuxX64EmptyStringLiteralHasNoDataReloc(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CodegenObjectLinuxX64 empty string: %v", err)
 	}
-	if len(obj.Data) != 0 {
-		t.Fatalf("data = %q, want empty data section", string(obj.Data))
+	if len(obj.RData) != 0 {
+		t.Fatalf("rdata = %q, want empty immutable data section", string(obj.RData))
 	}
-	if hasRelocKind(obj.Relocs, tobj.RelocDataDisp32) {
-		t.Fatalf("empty string emitted data relocation into empty data section: %#v", obj.Relocs)
+	if hasRelocKind(obj.Relocs, tobj.RelocRDataDisp32) {
+		t.Fatalf("empty string emitted RData relocation into empty RData section: %#v", obj.Relocs)
 	}
 	if err := tobj.WriteObject(filepath.Join(t.TempDir(), "empty-string.tobj"), obj); err != nil {
 		t.Fatalf("WriteObject empty-string object: %v", err)
@@ -305,55 +307,13 @@ func TestCodegenObjectLinuxX64AllocationLoopNativePathMatchesStackFallback(t *te
 	}
 }
 
-func TestCodegenObjectLinuxX64RegionIslandAllocationMainNativePathMatchesStackFallback(
+func TestCodegenObjectLinuxX64RegionIslandAllocationRejectsSupersededLowering(
 	t *testing.T,
 ) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
 	funcs := []ir.IRFunc{regionIslandAllocationMainIRFunc()}
-	fastObj, err := CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(fastObj.Code, forbidden) {
-			t.Fatalf(
-				"region_island_allocation native path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				fastObj.Code,
-			)
-		}
-	}
-	loopBound := &x64.Emitter{}
-	loopBound.CmpRcxImm32(256)
-	for _, want := range [][]byte{
-		loopBound.Buf,
-		{0x89, 0x08},
-		{0x8B, 0x00},
-	} {
-		if !bytes.Contains(fastObj.Code, want) {
-			t.Fatalf("region_island_allocation native path missing % x sequence: % x", want, fastObj.Code)
-		}
-	}
-
-	fast := buildLinkRunLinuxX64(
-		t,
-		funcs,
-		x64.CodegenOptions{},
-		"fast-region-island-allocation-main",
-	)
-	stack := buildLinkRunLinuxX64(
-		t,
-		funcs,
-		x64.CodegenOptions{DisableMachinePaths: true},
-		"stack-region-island-allocation-main",
-	)
-	if fast != stack {
-		t.Fatalf("fast region_island_allocation exit = %d, stack fallback exit = %d", fast, stack)
-	}
-	if fast != 0 {
-		t.Fatalf("region_island_allocation benchmark exit = %d, want 0", fast)
+	if _, err := CodegenObjectLinuxX64(funcs); err == nil ||
+		!strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("CodegenObjectLinuxX64 error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -981,17 +941,12 @@ func TestCodegenObjectLinuxX64UsesSharedSmallHeapAllocatorForMakeSlices(t *testi
 	}
 }
 
-func TestCodegenObjectLinuxX64MemoryBackendRuntimeSmoke(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-	if got := buildLinkRunLinuxX64(
-		t,
+func TestCodegenObjectLinuxX64MemoryBackendIslandSmokeRejectsUntilBinding(t *testing.T) {
+	if _, err := CodegenObjectLinuxX64WithOptions(
 		[]ir.IRFunc{memoryBackendSmokeMainIRFunc()},
 		x64.CodegenOptions{},
-		"memory-backend-smoke",
-	); got != 0 {
-		t.Fatalf("memory backend smoke exit = %d, want 0", got)
+	); err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("memory backend Island smoke error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -1187,7 +1142,11 @@ func buildLinkRunLinuxX64(
 	if err != nil {
 		t.Fatalf("%s CodegenObjectLinuxX64WithOptions: %v", name, err)
 	}
-	img, err := linker.LinkLinuxX64([]*tobj.Object{obj}, "main")
+	scalarRuntime, err := scalarrt.BuildLinuxX64Object()
+	if err != nil {
+		t.Fatalf("%s BuildLinuxX64Object: %v", name, err)
+	}
+	img, err := linker.LinkLinuxX64([]*tobj.Object{obj, scalarRuntime}, "main")
 	if err != nil {
 		t.Fatalf("%s LinkLinuxX64: %v", name, err)
 	}

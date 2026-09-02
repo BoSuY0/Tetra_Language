@@ -1,0 +1,18 @@
+// Stable nested actor contract stdlib smoke.
+module examples.core_actor_contracts_smoke
+
+import lib.core.actors.relations as relations
+import lib.core.actors.supervisor as supervisor
+import lib.core.actors.task_payload_v1 as task_payload
+import lib.core.actors.task_scope as task_scope
+import lib.core.actors.typed_actor_v1 as typed_actor
+import lib.core.actors.typed_send_v1 as typed_send
+
+func main() -> Int:
+    let linked: relations.LinkStatus = relations.link_status_v1(0)
+    let strategy: Int = supervisor.strategy_code_v1(supervisor.SupervisorStrategy.one_for_one)
+    match linked:
+    case relations.LinkStatus.linked:
+        return 40 + strategy + 1
+    case _:
+        return 1

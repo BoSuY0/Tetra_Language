@@ -17,6 +17,61 @@ func TestValidateOwnershipAuditAcceptsBlockedAudit(t *testing.T) {
 	}
 }
 
+func TestParseOwnershipAuditRowsSupportsBulletedChecklist(t *testing.T) {
+	rows, err := parseOwnershipAuditRows(`# Audit
+
+## Prompt-To-Artifact Checklist
+
+- **Requirement:** First requirement
+  - **Required artifact or command:** one;
+    two
+  - **Current evidence:** See details.
+  - **Result:** pass
+
+- **Requirement:** Second requirement
+  - **Required artifact or command:** three
+  - **Current evidence:** Current evidence
+    continues here.
+  - **Result:** pass as blocker
+
+## Evidence Details
+`)
+	if err != nil {
+		t.Fatalf("parseOwnershipAuditRows: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("row count = %d, want 2", len(rows))
+	}
+	if rows[0] != (ownershipAuditRow{
+		Requirement: "First requirement",
+		Artifact:    "one; two",
+		Evidence:    "See details.",
+		Result:      "pass",
+	}) {
+		t.Fatalf("first row = %#v", rows[0])
+	}
+	if rows[1] != (ownershipAuditRow{
+		Requirement: "Second requirement",
+		Artifact:    "three",
+		Evidence:    "Current evidence continues here.",
+		Result:      "pass as blocker",
+	}) {
+		t.Fatalf("second row = %#v", rows[1])
+	}
+}
+
+func TestParseOwnershipAuditRowsRejectsOrphanBulletField(t *testing.T) {
+	_, err := parseOwnershipAuditRows(`# Audit
+
+## Prompt-To-Artifact Checklist
+
+  - **Current evidence:** orphaned
+`)
+	if err == nil {
+		t.Fatal("orphaned checklist field was accepted")
+	}
+}
+
 func TestValidateOwnershipAuditAcceptsRowEvidenceDetails(t *testing.T) {
 	audit := validBlockedOwnershipAudit()
 	audit = replaceOwnershipAuditRowEvidence(
@@ -37,6 +92,35 @@ func TestValidateOwnershipAuditAcceptsRowEvidenceDetails(t *testing.T) {
 			err,
 			audit,
 		)
+	}
+}
+
+func TestParseOwnershipAuditRowsAcceptsListChecklist(t *testing.T) {
+	audit := `## Prompt-To-Artifact Checklist
+
+- **Requirement:** Borrow/consume/inout model
+  - **Required artifact or command:** ownership tests;
+    ownership docs
+  - **Current evidence:** Marker checks pass.
+  - **Result:** pass
+
+- **Requirement:** SSA local lifetime analysis
+  - **Required artifact or command:** lifetime tests
+  - **Current evidence:** Join checks pass.
+  - **Result:** pass
+`
+	rows, err := parseOwnershipAuditRows(audit)
+	if err != nil {
+		t.Fatalf("parseOwnershipAuditRows: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+	if rows[0].Artifact != "ownership tests; ownership docs" {
+		t.Fatalf("first artifact = %q", rows[0].Artifact)
+	}
+	if rows[1].Requirement != "SSA local lifetime analysis" {
+		t.Fatalf("second requirement = %q", rows[1].Requirement)
 	}
 }
 
@@ -173,6 +257,7 @@ func TestOwnershipAuditTestsAreSplitByResponsibility(t *testing.T) {
 		"validate_test.go": {
 			"TestValidateOwnershipAuditAcceptsBlockedAudit",
 			"TestValidateOwnershipAuditAcceptsRowEvidenceDetails",
+			"TestParseOwnershipAuditRowsAcceptsListChecklist",
 			"TestValidateOwnershipAuditRejectsMissingRequirement",
 			"TestValidateOwnershipAuditRejectsAchievedStatusWithOpenRows",
 			"TestValidateOwnershipAuditRejectsMockClaim",

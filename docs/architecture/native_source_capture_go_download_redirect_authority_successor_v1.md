@@ -1,0 +1,119 @@
+# Native source capture Go download redirect authority successor
+
+V143 preserves immutable V142 and all twenty-five consumed HOST_I attempts.
+The single V142 Intel capture reached `SL-GO-1_17_13` and failed closed because
+recipe V20 listed no redirect for the exact go.dev source archive. The response
+set and CAS stayed empty. The capability receipt is permanently consumed.
+V143 advances Native V34 to V35, recipe V20 to V21, and registry V19 to V20.
+Only the five later Go source rows change. Each permits one exact HTTP 302 from
+go.dev to dl.google.com with the identical `/go/<basename>` terminal path.
+All source bytes, digests, authentication modes, derivations, and topology stay exact.
+No second capture is authorized in this task. A future Intel capture needs separate
+authority and one fresh receipt. AMD still waits for Intel success.
+No external publication is authorized.
+
+<!-- BEGIN TETRA_V1_GO_DOWNLOAD_REDIRECT_AUTHORITY_SUCCESSOR_V1 -->
+```text
+schema=tetra.v1.native-source-capture-go-download-redirect-authority-successor.v1
+decision=ADR-NATIVE-SOURCE-CAPTURE-GO-DOWNLOAD-REDIRECT-AUTHORITY-SUCCESSOR-V1
+status=ACTIVE_NORMATIVE_SUCCESSOR
+owner=V1-100
+predecessor_manifest=docs/contracts/release/v1-authority-manifest.v142.json
+predecessor_sha256=95d40d487cb6dce81831a8254b583b3b21ee46fa317bfd3d093fe56a58ebcf5d
+predecessor_source_commit=7af918eb9d438d3798db72b1d5a9fdd87acc61ac
+root_phase=V1-000A#evidence
+next_ready_phase=V1-000A#evidence
+readiness=WAITING_EXTERNAL_CAPABILITY
+capability=CAP-NATIVE-SOURCE-CAPTURE-V1
+site_count=2
+site_profiles=HOST_I,HOST_A
+capture_argv_profile=FD_3_4_5_TO_6_7_8
+verify_argv_profile=FD_3_THROUGH_11
+network_policy=DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1
+fixture_receipts=FORBIDDEN
+input_descriptor_access=SEALED_READ_ONLY_REOPEN
+output_descriptor_access=NEW_WRITE_ONLY
+failed_attempts=HOST_I-ATTEMPT-453023ed-5f18-47dc-964d-86651cd7af8e,HOST_I-V119-ATTEMPT-4e1cb97a-f7d5-46a3-8afc-01fa2dc1e809,HOST_I-V120-ATTEMPT-cb07b2e7-0cd4-414d-a66a-bec0743b170f,HOST_I-V121-ATTEMPT-411131b6-d228-48aa-b2f7-264baed50fdb,HOST_I-V122-ATTEMPT-7fb23c03-a3e7-4a50-bfe1-2c6ec96ec4e9,HOST_I-V123-ATTEMPT-80e86f7b-71ba-4aed-b661-7c37987ced33,HOST_I-V124-ATTEMPT-f5b009ea-85f1-4caa-8580-6a2b7ccbde3f,HOST_I-V125-ATTEMPT-222ae420-6af8-4494-9249-c6f877d8caa1,HOST_I-V126-ATTEMPT-c5322fea-cebc-4e4c-a740-6b4c7372bd24,HOST_I-V127-ATTEMPT-4b51ea1e-2fa6-4698-8228-4d5b55ea0a0d,HOST_I-V128-ATTEMPT-42ef60cd-51da-401c-bf3e-53b06d657301,HOST_I-V129-ATTEMPT-6ed8518e-a4cb-4a91-a3a7-d4376bea759b,HOST_I-V130-ATTEMPT-35dd911c-e36f-44d9-981d-56c6cb227ceb,HOST_I-V131-ATTEMPT-2a50e9ac-f068-480a-8d9d-01f3771cb34d,HOST_I-V132-ATTEMPT-715856b3-b254-4d6a-b27c-c28101b8ca61,HOST_I-V133-ATTEMPT-21c1db60-3e70-4388-b357-e2bc313a9916,HOST_I-V134-ATTEMPT-43b26d85-1b24-47a8-bd20-2fdb19a4a029,HOST_I-V135-ATTEMPT-fea9e40d-7cab-4592-b822-d567893a3d83,HOST_I-V136-ATTEMPT-0ba1ba36-6ae1-432d-803f-e336309c247f,HOST_I-V137-ATTEMPT-ac514294-c4b9-45a9-97b6-fbab2b21ac95,HOST_I-V138-ATTEMPT-dd2902af-7a1b-4092-a31b-dd676029a2c3,HOST_I-V139-ATTEMPT-88814ff9-90b5-43e1-8a74-d7600eefc6ac,HOST_I-V140-ATTEMPT-94b29684-c112-4ce3-8cd8-99b4d4b4bafd,HOST_I-V141-ATTEMPT-594f16d2-3772-4b5e-8b9e-d1983367f161,HOST_I-V142-ATTEMPT-2bfb5f92-a695-4df7-b65b-3f9804cb1ace
+latest_failed_capture_attempt=797ac7d738218a7ed917e3af033ededca458b30924179e22c9efd6642d157ced
+latest_failed_attempt_capture_class=SOURCE_SIGNATURE_INVALID
+latest_failed_attempt_analysis=GO_DOWNLOAD_REDIRECT_AUTHORITY_GAP
+latest_failed_attempt_source_id=SL-GO-1_17_13_OBSERVED
+latest_failed_attempt_network=ONE_UNLISTED_GO_DEV_REDIRECT_OBSERVED
+latest_failed_attempt_receipt=CONSUMED
+latest_failed_attempt_response_set=EMPTY
+latest_failed_attempt_cas=EMPTY
+latest_failed_attempt_evidence=reports/v1_0/provenance/native-toolchain-v34/failed-attempts/HOST_I-V142-797ac7d7-failure.json
+latest_failed_attempt_evidence_sha256=c29ba7bea7dc467392fd2a6dd2429460dec24ce108625c644f9132da57a466f7
+latest_failed_attempt_run_log_sha256=ff90a7e581b3234c5fd96ebbe3f52576d4538985c94503572900ac24237cb263
+latest_failed_attempt_source_archive_identity=NOT_DOWNLOADED
+latest_failed_attempt_source_ordinal=31_OBSERVED
+latest_failed_attempt_exit_evidence=FAILURE_RECEIPT_AND_TERMINAL_LOG_WITH_RECOVERED_STATUS_AND_END_FILES
+native_authority=docs/architecture/native_toolchain_capsule_v35.md
+native_authority_sha256=20fe68863e405b23c62b2fe1c5ccbf6f934f9ec5c643984157f940a18404e471
+native_authority_change=V35_DECLARE_EXACT_LATER_GO_REDIRECTS
+current_task_capture=FORBIDDEN_ONE_ATTEMPT_EXHAUSTED
+future_capture=SEPARATE_AUTHORITY_AND_FRESH_EXTERNAL_RECEIPT_REQUIRED
+distinct_lease_attempt_independence_domains=REQUIRED
+recipe=docs/release/v1_0/native-bootstrap-recipe.v21.json
+recipe_sha256=5e8455a128504b2c1425f24a8797674a7250c23cf2f53aeb560cc6cfafc380d1
+recipe_id=dbba1aa950093bd716de1c7a7eee1d10917ad34f45e8b0f483f8e87e25b11932
+command_registry=docs/release/v1_0/native-command-source-registry.v20.json
+command_registry_sha256=628409849599eb5cded11f03c7c83c298c605784d9dadaf915525b6b04e53259
+command_registry_id=e7b1360c274b4e53da3254f9b4834ed12bc0f6a099c6b7e22c810c15441169dd
+destination_set_sha256=f1cc4fa2b73737dd5a63157697312c7d598bbf8c43bfc424a8266a80015931c9
+repair_diagnostic=reports/v1_0/provenance/native-toolchain-v34/diagnostics/go-download-redirect-v143.v1.json
+repair_diagnostic_sha256=aa1a7d5feb491e82cc5f44e82e82e19fa3550567febf01e4cc5340fac6235812
+repair_diagnostic_evidence_class=REPAIR_DIAGNOSIS_ONLY
+acquisition_identity_change=FIVE_EXACT_GO_DOWNLOAD_REDIRECT_ROWS
+capture_acceptance_change=NONE_KEEP_EXACT_REDIRECT_FAIL_CLOSED_VALIDATION
+capture_diagnostic_change=NONE
+capture_producer_change=ACTIVE_V35_AUTHORITY_ONLY
+capture_producer_sha256=74a46ee3adf5617e54fed19123418a80af0c313e2de9c17030b20cce4fce4aa7
+transport_policy_change=NONE
+mrustc_peeled_commit=2d14b09a7e75166bec4413f48f61e3b3cd4de8ca
+mrustc_tree=7a2135bf0768053832312e17c2568005f61d9dec
+pair_verifier_active_authority=V35
+pair_verifier_v28_v34=HISTORICAL_REPLAY
+terminal_acceptance_policy=UNCHANGED_FAIL_CLOSED
+http_user_agent=Tetra-Native-Source-Capture/1.0
+http_user_agent_scope=EVERY_HTTPS_GET
+accept_encoding=identity
+source_locator_change=FIVE_LATER_GO_ROWS_ONLY
+redirect_change=ONE_EXACT_HTTP_302_GO_DEV_TO_DL_GOOGLE_COM_IDENTICAL_BASENAME
+all_other_redirects=UNCHANGED_FAIL_CLOSED
+generic_post_expiry=FORBIDDEN
+gmp_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+mpc_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+binutils_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+generic_openpgp_sha1=FORBIDDEN
+exact_gcc_sha1_tuple=REQUIRED
+smart_http_close_policy=BOUNDED_DRAIN_THROUGH_HASHING_OBSERVER_THEN_CLOSE_V1
+intel_output=reports/v1_0/provenance/native-toolchain-v35/source-intel
+amd_output=reports/v1_0/provenance/native-toolchain-v35/source-amd
+ca_bundle=tools/roadmapexec/capsule/ca/ca-bundle.pem
+ca_bundle_sha256=d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5
+debian_keyring_sha256=506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
+external_publication=NOT_AUTHORIZED
+source_path_count=254
+source_path_set_sha256=6f3df9ee788f3ac763a5a0af6a7e88ad4dbbc915955a4ace354e2f9b82a04858
+repair_row_count=12
+repair_row_set_sha256=a8a90cccbb0a0ea64324d6e7245df397f410d03037c0b7398bb815155bcda3ba
+```
+<!-- END TETRA_V1_GO_DOWNLOAD_REDIRECT_AUTHORITY_SUCCESSOR_V1 -->
+
+<!-- BEGIN TETRA_V1_GO_DOWNLOAD_REDIRECT_ROWS_V1 -->
+```text
+V1-000A|acquisition_identity|FIVE_LATER_GO_ROWS_DIRECT_AT_GO_DEV|FIVE_EXACT_GO_DEV_TO_DL_GOOGLE_COM_REDIRECTS
+V1-000A|capture_acceptance|EXACT_REDIRECT_FAIL_CLOSED|UNCHANGED
+V1-000A|capture_producer|EXACT_REDIRECT_VALIDATION|UNCHANGED
+V1-000A|failed_attempt_receipt|TWENTY_FOUR_CONSUMED|TWENTY_FIVE_CONSUMED_AND_FORBIDDEN
+V1-000A|latest_capture_failure_class|SOURCE_SIGNATURE_INVALID|UNCHANGED
+V1-000A|latest_failure_analysis|GO_DOWNLOAD_REDIRECT_AUTHORITY_GAP|REPAIRED
+V1-000A|latest_failure_source_identity|SL_GO_1_17_13_OBSERVED|UNCHANGED
+V1-000A|output_roots|NATIVE_TOOLCHAIN_V34|NATIVE_TOOLCHAIN_V35
+V1-000A|pair_verifier_authority|V34_ACTIVE_V33_HISTORICAL|V35_ACTIVE_V34_HISTORICAL
+V1-000A|recipe_registry_destination|V34_RECIPE_V20_REGISTRY_V19|V35_RECIPE_V21_REGISTRY_V20
+V1-000A|recovery_authority|V142_RECEIPT_CONSUMED|V143_RECIPE_REPAIR_NO_CURRENT_TASK_CAPTURE
+V1-000A|transport_policy|DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1|UNCHANGED
+```
+<!-- END TETRA_V1_GO_DOWNLOAD_REDIRECT_ROWS_V1 -->

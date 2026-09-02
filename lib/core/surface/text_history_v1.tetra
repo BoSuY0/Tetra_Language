@@ -1,0 +1,72 @@
+// Whole-group bounded undo/redo retention for Text v1.
+// Effects: none
+// ```tetra doctest
+// func text_history_v1_doctest() -> Int:
+//     return lib.core.surface.text_history_v1.history_entry_limit_v1()
+// ```
+module lib.core.surface.text_history_v1
+
+struct TextHistoryWindowV1:
+    oldest_group_entries: Int
+    later_entries: Int
+    payload_bytes: Int
+    payload_limit: Int
+
+func history_entry_limit_v1() -> Int:
+    return 4096
+
+func history_editor_payload_limit_v1() -> Int:
+    return 4194304
+
+func history_domain_payload_limit_v1() -> Int:
+    return 16777216
+
+func evict_oldest_complete_group_v1(value: TextHistoryWindowV1) -> Int:
+    if value.oldest_group_entries <= 0 || value.later_entries < 0:
+        return -1
+    if value.payload_bytes < 0 || value.payload_limit < 0:
+        return -1
+    let retained_entries: Int = value.oldest_group_entries + value.later_entries
+    let entries_fit: Bool = retained_entries <= history_entry_limit_v1()
+    if value.payload_bytes <= value.payload_limit && entries_fit:
+        return 0
+    return value.oldest_group_entries
+
+func redo_clear_scrub_required_v1(redo_entries: Int, redo_payload_bytes: Int) -> Bool:
+    if redo_entries < 0 || redo_payload_bytes < 0:
+        return false
+    if redo_entries == 0:
+        return redo_payload_bytes == 0
+    return redo_payload_bytes > 0
+
+test "text history evicts one complete oldest group":
+    var valid: Bool = evict_oldest_complete_group_v1(
+        TextHistoryWindowV1(
+            oldest_group_entries: 3,
+            later_entries: 4094,
+            payload_bytes: 4194305,
+            payload_limit: 4194304,
+        )
+    ) ==
+        3
+    if valid:
+        valid = evict_oldest_complete_group_v1(
+            TextHistoryWindowV1(
+                oldest_group_entries: 3,
+                later_entries: 3,
+                payload_bytes: 1024,
+                payload_limit: 4194304,
+            )
+        ) ==
+            0
+    expect valid
+
+test "text history clears redo only with exact scrub":
+    var valid: Bool = redo_clear_scrub_required_v1(2, 64)
+    if valid:
+        valid = redo_clear_scrub_required_v1(0, 0)
+    if valid:
+        valid = !redo_clear_scrub_required_v1(2, 0)
+    if valid:
+        valid = !redo_clear_scrub_required_v1(0, 64)
+    expect valid

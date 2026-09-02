@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/physicalabi"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 )
@@ -89,6 +90,12 @@ func RejectTrustedRuntimeOnlyRelocations(obj *tobj.Object, path string) error {
 		if reloc.Kind == tobj.RelocImportCallRel32 {
 			return fmt.Errorf(
 				"link object dynamic import relocations are trusted-runtime-only: %s",
+				path,
+			)
+		}
+		if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
+			return fmt.Errorf(
+				"link object private memrt root relocations are compiler-runtime-only: %s",
 				path,
 			)
 		}
@@ -245,7 +252,7 @@ func ValidateInterfaceImplementationSymbols(
 		wantReturnSlots := want.ReturnSlots
 		var wantCallABI *callABIExpectation
 		if obj != nil && obj.Target == "linux-x64" {
-			abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
+			abi, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
 				name,
 				want,
 				checked.Types,

@@ -797,7 +797,7 @@ func requiredMemoryReleaseArtifacts() []requiredMemoryReleaseArtifact {
 		{
 			Kind:            "island_proof_memory_report",
 			Path:            "island-proof-memory-report.json",
-			Schema:          "tetra.memory-report.v1",
+			Schema:          "tetra.memory-report.v2",
 			CommandFragment: "go run ./tools/cmd/validate-island-proof",
 			RequireHash:     true,
 		},

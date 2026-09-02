@@ -3,24 +3,26 @@ package model
 import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 type CheckedProgram struct {
-	Funcs              []CheckedFunc
-	Enums              []CheckedEnum
-	Structs            []CheckedStruct
-	UIStates           []CheckedUIState
-	UIViews            []CheckedUIView
-	Protocols          []CheckedProtocol
-	FuncSigs           map[string]FuncSig
-	Types              map[string]*TypeInfo
-	GlobalsByModule    map[string]map[string]GlobalInfo
-	GlobalDataByModule map[string][][]byte
-	MainIndex          int
-	MainName           string
-	ReleaseABI         string
-	ReleaseDescriptors []releasecontract.ReleaseDescriptorV1
-	SurfaceApp         *StaticSurfaceAppConvention
+	Funcs                 []CheckedFunc
+	Enums                 []CheckedEnum
+	Structs               []CheckedStruct
+	UIStates              []CheckedUIState
+	UIViews               []CheckedUIView
+	Protocols             []CheckedProtocol
+	FuncSigs              map[string]FuncSig
+	Types                 map[string]*TypeInfo
+	GlobalsByModule       map[string]map[string]GlobalInfo
+	GlobalDataByModule    map[string][][]byte
+	MainIndex             int
+	MainName              string
+	ReleaseABI            string
+	ReleaseDescriptors    []releasecontract.ReleaseDescriptorV1
+	ActorSendableRegistry ActorSendableRegistryV1
+	SurfaceApp            *StaticSurfaceAppConvention
 }
 
 type StaticSurfaceAppConvention struct {
@@ -60,15 +62,21 @@ type CheckedFunc struct {
 	Effects               []string
 	TouchesMutableGlobals bool
 	ReleaseBindings       []releasecontract.ReleaseBindingV1
+	ActorStateDescriptor  *ActorStateDescriptorV1
 }
 
+type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1
+type ActorStateDescriptorFieldV1 = runtimeabi.ActorStateDescriptorFieldV1
+
 type ActorStateField struct {
-	Name     string
-	Slot     int
-	TypeName string
-	Mutable  bool
-	Const    bool
-	Init     int32
+	Name      string
+	Slot      int
+	Slots     int
+	TypeName  string
+	Mutable   bool
+	Const     bool
+	Init      int32
+	InitSlots []int32
 }
 
 type LocalInfo struct {
@@ -80,6 +88,7 @@ type LocalInfo struct {
 	ActorField                    bool
 	ActorFieldSlot                int
 	ActorFieldInit                int32
+	ActorFieldInitSlots           []int32
 	FunctionValue                 string
 	FunctionParamName             string
 	GenericFunctionValue          bool
@@ -222,6 +231,10 @@ type FuncSig struct {
 	ThrowResourceSummary                ReturnResourceSummary
 	ThrowReleaseDescriptor              *releasecontract.ReleaseDescriptorRefV1
 	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
+	ActorTaskSourceAPISchema            string
+	ActorTaskSourceAPIDigest            string
+	ActorStateDescriptor                *ActorStateDescriptorV1
+	Privacy                             *FunctionPrivacySummaryV1
 	Effects                             []string
 	TouchesMutableGlobals               bool
 }
@@ -282,9 +295,17 @@ const (
 	TypeActor
 	TypeEnum
 	TypeOptional
+	TypeU32
+	TypeOpaque
 )
 
-const MaxActorStateSlots = 8
+const (
+	// MaxActorStateSlots is retained as a source compatibility constant only.
+	// Zero means that full-v1 state is descriptor-sized rather than fixed-slot
+	// capped. MaxActorStateBytesV1 is the actual checked resource boundary.
+	MaxActorStateSlots   = 0
+	MaxActorStateBytesV1 = runtimeabi.ActorStateMaxBytesV1
+)
 
 type FieldInfo struct {
 	Name                    string
@@ -318,6 +339,21 @@ type TypeInfo struct {
 	UserConstructible bool
 	UserAssignable    bool
 	ActorSendable     bool
+	Opaque            bool
+	CompilerOwned     bool
+	Affine            bool
+	// HiddenLifetimeParams counts compiler-created lifetime parameters that
+	// are intentionally absent from source type arguments. Structured Task
+	// handles use this field to keep the scope identity invariant without
+	// exposing a forgeable source spelling.
+	HiddenLifetimeParams int
+	// ScopeSubordinate marks a value whose hidden lifetime must match the
+	// lexical TaskScope that owns it.
+	ScopeSubordinate    bool
+	PhantomArgs         []string
+	InvariantArgs       []string
+	OwnerReturnSum      bool
+	VisibleOnlyInModule string
 }
 
 type EnumCaseInfo struct {

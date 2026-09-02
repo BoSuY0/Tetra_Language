@@ -59,6 +59,40 @@ func buildOnlyFiles(t *testing.T, files map[string]string, entry string) error {
 	return compiler.BuildFile(entryPath, outPath, "linux-x64")
 }
 
+func checkIslandSourceForTest(t *testing.T, src string) {
+	t.Helper()
+	prog, err := compiler.Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := compiler.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if _, err := compiler.BuildPLIR(checked); err != nil {
+		t.Fatalf("BuildPLIR: %v", err)
+	}
+}
+
+func requireIslandNativeBindingDiagnostic(t *testing.T, src string) {
+	t.Helper()
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "main.tetra")
+	outPath := filepath.Join(tmp, "app")
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	_, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		"linux-x64",
+		compiler.BuildOptions{Jobs: 1},
+	)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("native Island build error = %v, want ISLANDV2001", err)
+	}
+}
+
 // ---- ir_helpers_test.go ----
 
 func findIRFunc(t *testing.T, funcs []compiler.IRFunc, name string) compiler.IRFunc {

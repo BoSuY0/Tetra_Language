@@ -1,0 +1,36 @@
+// V1-023I integration fixture for the frozen raw Memory owner API.
+module compiler.tests.fixtures.memory_owner_return_v1
+
+func exercise(mem: cap.mem) -> Int throws raw.AllocateError
+uses mem:
+    unsafe:
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 64, alignment: 16),
+            allocator,
+            mem
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        let _: UInt8 = core.store_u8(pointer, 42, mem)
+        let value: UInt8 = core.load_u8(pointer, mem)
+        let result: raw.FreeResult = core.free_raw(allocation, mem)
+        match result:
+        case raw.FreeResult.freed:
+            return value - 42
+        case raw.FreeResult.rejected(returned, error):
+            drop(returned)
+            return 90
+    return 91
+
+func main() -> Int
+uses capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        return catch exercise(mem):
+        case raw.AllocateError.invalid_layout:
+            80
+        case raw.AllocateError.resource_exhausted:
+            81
+        case raw.AllocateError.os_error(detail):
+            detail
+    return 92

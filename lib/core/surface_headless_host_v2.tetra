@@ -13,18 +13,53 @@ import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
 import lib.core.surface_host_v2 as packet
 
-func present(surface: inout cpu.CpuSurface, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, frame_packet: borrow []u8) -> Int:
+func present(
+    surface: inout cpu.CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    frame_packet: borrow []u8
+) -> Int:
     if packet.validate_packet(frame_packet) != scene.error_ok():
         return scene.error_invalid()
-    let display_offset: Int = packet.packet_section_offset(frame_packet, packet.section_display_list())
-    let display_length: Int = packet.packet_section_length(frame_packet, packet.section_display_list())
+    let display_offset: Int = packet.packet_section_offset(
+        frame_packet,
+        packet.section_display_list()
+    )
+    let display_length: Int = packet.packet_section_length(
+        frame_packet,
+        packet.section_display_list()
+    )
     let damage_offset: Int = packet.packet_section_offset(frame_packet, packet.section_damage())
     let damage_length: Int = packet.packet_section_length(frame_packet, packet.section_damage())
     if display_offset < 0 || display_length <= 0 || damage_offset < 0 || damage_length <= 0:
         return scene.error_invalid()
-    if packet.validate_display_section(__method.borrow(frame_packet.window(display_offset, display_length))) != scene.error_ok() || packet.validate_damage_section(__method.borrow(frame_packet.window(damage_offset, damage_length))) != scene.error_ok():
+    if packet.validate_display_section(
+       __method.borrow(frame_packet.window(display_offset, display_length))
+       ) !=
+       scene.error_ok() ||
+       packet.validate_damage_section(
+       __method.borrow(frame_packet.window(damage_offset, damage_length))
+       ) !=
+       scene.error_ok():
         return scene.error_invalid()
     let generation: Int = packet.packet_generation(frame_packet)
-    if generation <= 0 || packet.section_generation(__method.borrow(frame_packet.window(display_offset, display_length))) != generation || packet.section_generation(__method.borrow(frame_packet.window(damage_offset, damage_length))) != generation || scene.display_list_generation(list) != generation || plan.generation != generation:
+    if generation <= 0 ||
+       packet.section_generation(
+       __method.borrow(frame_packet.window(display_offset, display_length))
+       ) !=
+       generation ||
+       packet.section_generation(
+       __method.borrow(frame_packet.window(damage_offset, damage_length))
+       ) !=
+       generation ||
+       scene.display_list_generation(list) != generation ||
+       plan.generation != generation:
         return scene.error_state()
-    return cpu.render_damage_at_scale(surface, list, resources, plan, packet.packet_scale_26_6(frame_packet))
+    return cpu.render_damage_at_scale(
+        surface,
+        list,
+        resources,
+        plan,
+        packet.packet_scale_26_6(frame_packet)
+    )

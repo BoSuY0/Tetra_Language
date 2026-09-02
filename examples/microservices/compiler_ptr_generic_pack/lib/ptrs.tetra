@@ -1,7 +1,7 @@
 module lib.ptrs
 
-func alias_base(base: ptr) -> ptr:
-    return base
+func alias_offset(offset: Int) -> Int:
+    return offset
 
 func id<T>(value: T) -> T:
     return value

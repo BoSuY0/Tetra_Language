@@ -12,6 +12,7 @@ func emitCall(
 	e *emitter,
 	fn ir.IRFunc,
 	instr ir.IRInstr,
+	target *ir.IRFunc,
 	pop func(int) error,
 	push func(int),
 	callPatches *[]callPatch,
@@ -28,22 +29,28 @@ func emitCall(
 			fn.Name,
 		)
 	}
-	if instr.RetSlots > 4 {
+	physicalArgs := instr.ArgSlots
+	physicalReturns := instr.RetSlots
+	if target != nil {
+		physicalArgs = physicalScalarWordCountV1(target.ParamScalarKinds, target.ParamSlots)
+		physicalReturns = physicalScalarWordCountV1(target.ReturnScalarKinds, target.ReturnSlots)
+	}
+	if physicalReturns > 4 {
 		return fmt.Errorf(
 			"x86 backend: unsupported call return slots %d in function '%s' call %q",
-			instr.RetSlots,
+			physicalReturns,
 			fn.Name,
 			instr.Name,
 		)
 	}
-	if err := pop(instr.ArgSlots); err != nil {
+	if err := pop(physicalArgs); err != nil {
 		return err
 	}
-	argBytes := instr.ArgSlots * 4
+	argBytes := physicalArgs * 4
 	if argBytes > 0 {
 		e.subEspImm32(int32(argBytes))
-		for i := 0; i < instr.ArgSlots; i++ {
-			src := int32(argBytes + 4*(instr.ArgSlots-1-i))
+		for i := 0; i < physicalArgs; i++ {
+			src := int32(argBytes + 4*(physicalArgs-1-i))
 			dst := int32(4 * i)
 			e.movEaxFromEspDisp(src)
 			e.movMemEspDispEax(dst)
@@ -54,7 +61,7 @@ func emitCall(
 	if argBytes > 0 {
 		e.addEspImm32(int32(argBytes * 2))
 	}
-	switch instr.RetSlots {
+	switch physicalReturns {
 	case 0:
 	case 1:
 		e.pushEax()
@@ -79,10 +86,11 @@ func emitCall(
 }
 
 func emitReturn(e *emitter, fn ir.IRFunc, pop func(int) error) error {
-	if err := pop(fn.ReturnSlots); err != nil {
+	physicalReturns := physicalScalarWordCountV1(fn.ReturnScalarKinds, fn.ReturnSlots)
+	if err := pop(physicalReturns); err != nil {
 		return err
 	}
-	switch fn.ReturnSlots {
+	switch physicalReturns {
 	case 0:
 	case 1:
 		e.popEax()
@@ -101,12 +109,338 @@ func emitReturn(e *emitter, fn ir.IRFunc, pop func(int) error) error {
 	default:
 		return fmt.Errorf(
 			"x86 backend: unsupported return slots %d in function '%s'",
-			fn.ReturnSlots,
+			physicalReturns,
 			fn.Name,
 		)
 	}
 	e.leave()
 	e.ret()
+	return nil
+}
+
+func scalarKindAtV1(kinds []ir.IRScalarKindV1, slot int) ir.IRScalarKindV1 {
+	if slot >= 0 && slot < len(kinds) {
+		return kinds[slot]
+	}
+	return ir.IRScalarI32V1
+}
+
+func physicalScalarWordCountV1(kinds []ir.IRScalarKindV1, logicalSlots int) int {
+	words := logicalSlots
+	for slot := 0; slot < logicalSlots; slot++ {
+		if scalarKindAtV1(kinds, slot) == ir.IRScalarI64V1 {
+			words++
+		}
+	}
+	return words
+}
+
+func emitScalarTrapCallV1(
+	e *emitter,
+	callPatches *[]callPatch,
+	dataPatches *[]dataPatch,
+	returnedDiagnosticDataIndex int,
+) {
+	e.movEaxImm32(runtimeabi.ScalarTrapIntegerDivideByZeroV1)
+	e.pushEax()
+	at := e.callRel32()
+	*callPatches = append(*callPatches, callPatch{at: at, name: runtimeabi.ScalarTrapSymbolV1})
+	e.addEspImm32(4)
+	// The helper is noreturn. If a hostile or incompatible provider returns,
+	// write the frozen ABI diagnostic, terminate, and never continue into the
+	// arithmetic operation.
+	e.movEaxImm32(4) // sys_write
+	e.movEbxImm32(2) // stderr
+	dataAt := e.movEcxImm32Patch()
+	*dataPatches = append(*dataPatches, dataPatch{
+		at: dataAt, dataIndex: returnedDiagnosticDataIndex,
+	})
+	e.movEdxImm32(uint32(len(runtimeabi.ScalarTrapContractV1().ReturnedDiagnostic)))
+	e.int80()
+	emitExit(e, runtimeabi.ScalarTrapExitEquivalentV1)
+	e.emit(0x0f, 0x0b)
+}
+
+func emitScalarDivRem32V1(
+	e *emitter,
+	unsigned bool,
+	remainder bool,
+	pop func(int) error,
+	push func(int),
+	callPatches *[]callPatch,
+	dataPatches *[]dataPatch,
+	returnedDiagnosticDataIndex int,
+) error {
+	if err := pop(2); err != nil {
+		return err
+	}
+	e.popEcx()
+	e.popEax()
+	e.testEcxEcx()
+	nonzero := e.jnzRel32()
+	if dataPatches == nil || returnedDiagnosticDataIndex < 0 {
+		return fmt.Errorf("x86 scalar trap: missing returned-diagnostic data")
+	}
+	emitScalarTrapCallV1(
+		e,
+		callPatches,
+		dataPatches,
+		returnedDiagnosticDataIndex,
+	)
+	if err := e.patchRel32(nonzero, len(e.buf)); err != nil {
+		return err
+	}
+	if unsigned {
+		e.xorEdxEdx()
+		e.divEcx()
+	} else {
+		e.cmpEaxImm32(0x80000000)
+		normal := []int{e.jnzRel32()}
+		e.cmpEcxImm32(0xffffffff)
+		normal = append(normal, e.jnzRel32())
+		if remainder {
+			e.xorEdxEdx()
+		}
+		done := e.jmpRel32()
+		normalAt := len(e.buf)
+		for _, branch := range normal {
+			if err := e.patchRel32(branch, normalAt); err != nil {
+				return err
+			}
+		}
+		e.cdq()
+		e.idivEcx()
+		if err := e.patchRel32(done, len(e.buf)); err != nil {
+			return err
+		}
+	}
+	if remainder {
+		e.pushEdx()
+	} else {
+		e.pushEax()
+	}
+	push(1)
+	return nil
+}
+
+func emitScalarI64BinaryV1(
+	e *emitter,
+	kind ir.IRInstrKind,
+	pop func(int) error,
+	push func(int),
+) error {
+	if err := pop(4); err != nil {
+		return err
+	}
+	e.popEdi() // rhs high
+	e.popEcx() // rhs low
+	switch kind {
+	case ir.IRAddI64, ir.IRSubI64:
+		e.popEdx() // lhs high
+		e.popEax() // lhs low
+		if kind == ir.IRAddI64 {
+			e.addEaxEcx()
+			e.adcEdxEdi()
+		} else {
+			e.subEaxEcx()
+			e.sbbEdxEdi()
+		}
+	case ir.IRMulI64:
+		e.popEbx() // lhs high
+		e.popEax() // lhs low
+		e.movEsiEax()
+		e.mulEcx()
+		e.imulEdiEsi()
+		e.imulEbxEcx()
+		e.addEdxEdi()
+		e.addEdxEbx()
+	default:
+		return fmt.Errorf("x86 scalar i64: unsupported binary kind %d", kind)
+	}
+	e.pushEax()
+	e.pushEdx()
+	push(2)
+	return nil
+}
+
+func emitScalarI64NegV1(e *emitter, pop func(int) error, push func(int)) error {
+	if err := pop(2); err != nil {
+		return err
+	}
+	e.popEdx()
+	e.popEax()
+	e.negEax()
+	e.adcEdxImm8(0)
+	e.negEdx()
+	e.pushEax()
+	e.pushEdx()
+	push(2)
+	return nil
+}
+
+func emitScalarI64DivRemCallV1(
+	e *emitter,
+	remainder bool,
+	pop func(int) error,
+	push func(int),
+	callPatches *[]callPatch,
+) error {
+	if err := pop(4); err != nil {
+		return err
+	}
+	name := scalarI64DivHelperV1
+	if remainder {
+		name = scalarI64RemHelperV1
+	}
+	at := e.callRel32()
+	*callPatches = append(*callPatches, callPatch{at: at, name: name})
+	e.addEspImm32(16)
+	e.pushEax()
+	e.pushEdx()
+	push(2)
+	return nil
+}
+
+func emitScalarI64CompareV1(
+	e *emitter,
+	kind ir.IRInstrKind,
+	pop func(int) error,
+	push func(int),
+) error {
+	if err := pop(4); err != nil {
+		return err
+	}
+	e.popEdi() // rhs high
+	e.popEcx() // rhs low
+	e.popEdx() // lhs high
+	e.popEax() // lhs low
+	if kind == ir.IRCmpEqI64 || kind == ir.IRCmpNeI64 {
+		e.xorEaxEcx()
+		// EDX/EDI are no longer needed as values, only as a difference.
+		e.emit(0x31, 0xFA) // xor edx, edi
+		e.orEaxEdx()
+		e.setccAl(map[bool]byte{true: 0x94, false: 0x95}[kind == ir.IRCmpEqI64])
+		e.movzxEaxAl()
+		e.pushEax()
+		push(1)
+		return nil
+	}
+
+	e.cmpEdxEdi()
+	trueBranches := make([]int, 0, 3)
+	falseBranches := make([]int, 0, 3)
+	switch kind {
+	case ir.IRCmpLtI64:
+		trueBranches = append(trueBranches, e.jlRel32())
+		falseBranches = append(falseBranches, e.jgRel32())
+		e.cmpEaxEcx()
+		trueBranches = append(trueBranches, e.jbRel32())
+		falseBranches = append(falseBranches, e.jmpRel32())
+	case ir.IRCmpGtI64:
+		trueBranches = append(trueBranches, e.jgRel32())
+		falseBranches = append(falseBranches, e.jlRel32())
+		e.cmpEaxEcx()
+		trueBranches = append(trueBranches, e.jaRel32())
+		falseBranches = append(falseBranches, e.jmpRel32())
+	case ir.IRCmpLeI64:
+		trueBranches = append(trueBranches, e.jlRel32())
+		falseBranches = append(falseBranches, e.jgRel32())
+		e.cmpEaxEcx()
+		falseBranches = append(falseBranches, e.jaRel32())
+		trueBranches = append(trueBranches, e.jmpRel32())
+	case ir.IRCmpGeI64:
+		trueBranches = append(trueBranches, e.jgRel32())
+		falseBranches = append(falseBranches, e.jlRel32())
+		e.cmpEaxEcx()
+		falseBranches = append(falseBranches, e.jbRel32())
+		trueBranches = append(trueBranches, e.jmpRel32())
+	default:
+		return fmt.Errorf("x86 scalar i64: unsupported comparison kind %d", kind)
+	}
+	falseAt := len(e.buf)
+	e.xorEaxEax()
+	done := e.jmpRel32()
+	trueAt := len(e.buf)
+	e.movEaxImm32(1)
+	doneAt := len(e.buf)
+	for _, branch := range trueBranches {
+		if err := e.patchRel32(branch, trueAt); err != nil {
+			return err
+		}
+	}
+	for _, branch := range falseBranches {
+		if err := e.patchRel32(branch, falseAt); err != nil {
+			return err
+		}
+	}
+	if err := e.patchRel32(done, doneAt); err != nil {
+		return err
+	}
+	e.pushEax()
+	push(1)
+	return nil
+}
+
+func emitOptionalScalarConversionV1(
+	e *emitter,
+	kind ir.IRInstrKind,
+	pop func(int) error,
+	push func(int),
+) error {
+	invalid := make([]int, 0, 2)
+	switch kind {
+	case ir.IRI32FromI64Optional:
+		if err := pop(2); err != nil {
+			return err
+		}
+		e.popEdx()
+		e.popEax()
+		e.movEcxEax()
+		e.sarEcxImm8(31)
+		e.cmpEdxEcx()
+		invalid = append(invalid, e.jnzRel32())
+	case ir.IRI32FromU32Optional:
+		if err := pop(1); err != nil {
+			return err
+		}
+		e.popEax()
+		e.cmpEaxImm32(1<<31 - 1)
+		invalid = append(invalid, e.jaRel32())
+	case ir.IRU32FromI32Optional:
+		if err := pop(1); err != nil {
+			return err
+		}
+		e.popEax()
+		e.testEaxEax()
+		invalid = append(invalid, e.jlRel32())
+	case ir.IRU32FromI64Optional:
+		if err := pop(2); err != nil {
+			return err
+		}
+		e.popEdx()
+		e.popEax()
+		e.testEdxEdx()
+		invalid = append(invalid, e.jnzRel32())
+	default:
+		return fmt.Errorf("x86 scalar optional conversion: unsupported kind %d", kind)
+	}
+	e.pushEax()
+	e.movEaxImm32(1)
+	e.pushEax()
+	done := e.jmpRel32()
+	invalidAt := len(e.buf)
+	for _, branch := range invalid {
+		if err := e.patchRel32(branch, invalidAt); err != nil {
+			return err
+		}
+	}
+	e.xorEaxEax()
+	e.pushEax()
+	e.pushEax()
+	if err := e.patchRel32(done, len(e.buf)); err != nil {
+		return err
+	}
+	push(2)
 	return nil
 }
 
@@ -129,6 +463,18 @@ func emitCmp(e *emitter, kind ir.IRInstrKind, pop func(int) error) error {
 	case ir.IRCmpLeI32:
 		e.setccAl(0x9E)
 	case ir.IRCmpNeI32:
+		e.setccAl(0x95)
+	case ir.IRCmpEqU32:
+		e.setccAl(0x94)
+	case ir.IRCmpLtU32:
+		e.setccAl(0x92)
+	case ir.IRCmpGtU32:
+		e.setccAl(0x97)
+	case ir.IRCmpGeU32:
+		e.setccAl(0x93)
+	case ir.IRCmpLeU32:
+		e.setccAl(0x96)
+	case ir.IRCmpNeU32:
 		e.setccAl(0x95)
 	default:
 		return fmt.Errorf("unsupported comparison kind %v", kind)

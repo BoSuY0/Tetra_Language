@@ -13,6 +13,7 @@ import (
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
+	machinebounds "tetra_language/compiler/internal/machine/bounds"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
@@ -363,11 +364,298 @@ func emitScalarLoopCall(
 	return nil
 }
 
+func emitScalarTrapCallV1(
+	e *x64.Emitter,
+	abi x64abi.ABI,
+	dataBlobs *[][]byte,
+	leaPatches *[]x64obj.LeaPatch,
+	callPatches *[]x64obj.CallPatch,
+	importPatches *[]x64obj.ImportPatch,
+	returnedDiagnosticDataIndex int,
+) error {
+	kind, _, ok := scalarCallABIFromBackendABI(abi)
+	if !ok {
+		return fmt.Errorf("x64 scalar trap: unsupported call ABI %T", abi)
+	}
+	if kind == scalarCallABIWin64 {
+		e.MovEcxImm32(runtimeabi.ScalarTrapIntegerDivideByZeroV1)
+	} else {
+		e.MovEdiImm32(runtimeabi.ScalarTrapIntegerDivideByZeroV1)
+	}
+	emitScalarCallFramePrologue(e, kind)
+	at := e.CallRel32()
+	*callPatches = append(*callPatches, x64obj.CallPatch{
+		At:   at,
+		Name: runtimeabi.ScalarTrapSymbolV1,
+	})
+	emitScalarCallFrameEpilogue(e, kind)
+	if dataBlobs == nil || leaPatches == nil || returnedDiagnosticDataIndex < 0 ||
+		returnedDiagnosticDataIndex >= len(*dataBlobs) {
+		return fmt.Errorf("x64 scalar trap: missing returned-diagnostic data")
+	}
+	// The ABI is noreturn. If a hostile or incompatible provider returns, use
+	// the frozen raw stderr/exit guard and never continue into user code.
+	returned := (*dataBlobs)[returnedDiagnosticDataIndex]
+	leaAt := e.LeaRaxRipDisp()
+	e.PushRax()
+	e.MovEaxImm32(uint32(len(returned)))
+	e.PushRax()
+	guardDepth := 2
+	*leaPatches = append(*leaPatches, x64obj.LeaPatch{
+		At: leaAt, DataIndex: returnedDiagnosticDataIndex,
+	})
+	if err := abi.EmitWriteStderr(e, &guardDepth, importPatches); err != nil {
+		return err
+	}
+	if guardDepth != 0 {
+		return fmt.Errorf("x64 scalar trap: returned-diagnostic guard depth = %d", guardDepth)
+	}
+	if err := abi.EmitExit(
+		e,
+		runtimeabi.ScalarTrapExitEquivalentV1,
+		0,
+		importPatches,
+	); err != nil {
+		return err
+	}
+	e.Emit(0x0f, 0x0b) // ud2
+	return nil
+}
+
+type emitScalarTrapV1Func func() error
+
+func patchScalarRel32(e *x64.Emitter, at int, target int) error {
+	if err := x64.PatchRel32(e.Buf, at, target); err != nil {
+		return fmt.Errorf("x64 scalar control-flow patch: %w", err)
+	}
+	return nil
+}
+
+func emitScalarDivRemI32V1(
+	e *x64.Emitter,
+	emitTrap emitScalarTrapV1Func,
+	remainder bool,
+) error {
+	e.TestEcxEcx()
+	nonzero := e.JnzRel32()
+	if err := emitTrap(); err != nil {
+		return err
+	}
+	if err := patchScalarRel32(e, nonzero, len(e.Buf)); err != nil {
+		return err
+	}
+	e.CmpEaxImm32(-1 << 31)
+	normalDividend := e.JnzRel32()
+	e.CmpEcxImm32(-1)
+	normalDivisor := e.JnzRel32()
+	if remainder {
+		e.XorEdxEdx()
+	} else {
+		e.MovEaxImm32(uint32(1 << 31))
+	}
+	done := e.JmpRel32()
+	normalAt := len(e.Buf)
+	if err := patchScalarRel32(e, normalDividend, normalAt); err != nil {
+		return err
+	}
+	if err := patchScalarRel32(e, normalDivisor, normalAt); err != nil {
+		return err
+	}
+	e.Cdq()
+	e.IdivEcx()
+	if err := patchScalarRel32(e, done, len(e.Buf)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func emitScalarDivRemU32V1(
+	e *x64.Emitter,
+	emitTrap emitScalarTrapV1Func,
+) error {
+	e.TestEcxEcx()
+	nonzero := e.JnzRel32()
+	if err := emitTrap(); err != nil {
+		return err
+	}
+	if err := patchScalarRel32(e, nonzero, len(e.Buf)); err != nil {
+		return err
+	}
+	e.XorEdxEdx()
+	e.DivEcx()
+	return nil
+}
+
+func emitScalarDivRemI64V1(
+	e *x64.Emitter,
+	emitTrap emitScalarTrapV1Func,
+	remainder bool,
+) error {
+	e.TestRcxRcx()
+	nonzero := e.JnzRel32()
+	if err := emitTrap(); err != nil {
+		return err
+	}
+	if err := patchScalarRel32(e, nonzero, len(e.Buf)); err != nil {
+		return err
+	}
+	e.MovRdxImm64(uint64(1) << 63)
+	e.CmpRaxRdx()
+	normalDividend := e.JnzRel32()
+	e.CmpRcxImm32(-1)
+	normalDivisor := e.JnzRel32()
+	if remainder {
+		e.XorEdxEdx()
+	} else {
+		e.MovRaxImm64(uint64(1) << 63)
+	}
+	done := e.JmpRel32()
+	normalAt := len(e.Buf)
+	if err := patchScalarRel32(e, normalDividend, normalAt); err != nil {
+		return err
+	}
+	if err := patchScalarRel32(e, normalDivisor, normalAt); err != nil {
+		return err
+	}
+	e.Cqo()
+	e.IdivRcx()
+	if err := patchScalarRel32(e, done, len(e.Buf)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func emitOptionalScalarConversionV1(e *x64.Emitter, kind ir.IRInstrKind) error {
+	e.PopRax()
+	invalidBranches := make([]int, 0, 2)
+	switch kind {
+	case ir.IRI32FromI64Optional:
+		e.MovsxdRdxEax()
+		e.CmpRaxRdx()
+		invalidBranches = append(invalidBranches, e.JnzRel32())
+		e.MovEdxEdx()
+	case ir.IRI32FromU32Optional:
+		e.CmpEaxImm32(1<<31 - 1)
+		invalidBranches = append(invalidBranches, e.JaRel32())
+		e.MovRdxRax()
+	case ir.IRU32FromI32Optional:
+		e.CmpEaxImm32(0)
+		invalidBranches = append(invalidBranches, e.JlRel32())
+		e.MovRdxRax()
+	case ir.IRU32FromI64Optional:
+		e.CmpRaxImm32(0)
+		invalidBranches = append(invalidBranches, e.JlRel32())
+		e.MovRdxImm64(uint64(^uint32(0)))
+		e.CmpRaxRdx()
+		invalidBranches = append(invalidBranches, e.JaRel32())
+		e.MovRdxRax()
+	default:
+		return fmt.Errorf("x64 scalar conversion: unsupported IR kind %d", kind)
+	}
+	e.PushRdx()
+	e.MovEaxImm32(1)
+	e.PushRax()
+	done := e.JmpRel32()
+	invalidAt := len(e.Buf)
+	for _, branch := range invalidBranches {
+		if err := patchScalarRel32(e, branch, invalidAt); err != nil {
+			return err
+		}
+	}
+	e.XorEdxEdx()
+	e.PushRdx()
+	e.XorEaxEax()
+	e.PushRax()
+	return patchScalarRel32(e, done, len(e.Buf))
+}
+
 // ---- emit.go ----
 
 type labelPatch struct {
 	at    int
 	label int
+}
+
+func emitLinuxShadowStackContextSwitch(
+	e *x64.Emitter,
+	resumeLabel int,
+	patches *[]labelPatch,
+) error {
+	// Save a normal-stack frame that does not contain the scheduler-owned r15.
+	e.SubRspImm32(48)
+	e.Emit(0x4c, 0x89, 0x34, 0x24)       // mov [rsp+0],r14
+	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x08) // mov [rsp+8],r13
+	e.Emit(0x4c, 0x89, 0x64, 0x24, 0x10) // mov [rsp+16],r12
+	e.Emit(0x48, 0x89, 0x6c, 0x24, 0x18) // mov [rsp+24],rbp
+	e.Emit(0x48, 0x89, 0x5c, 0x24, 0x20) // mov [rsp+32],rbx
+	resumeAt := e.LeaRaxRipDisp()
+	*patches = append(*patches, labelPatch{at: resumeAt, label: resumeLabel})
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x28) // mov [rsp+40],rax
+	e.MovMem64RdiDispRsp(0)
+
+	// A non-kernel executable can leave SHSTK disabled. RDSSP is then a no-op,
+	// so use the same authenticated normal frame without executing RSTORSSP.
+	e.XorEaxEax()
+	e.Emit(0xf3, 0x48, 0x0f, 0x1e, 0xc8) // rdsspq rax
+	e.TestRaxRax()
+	shadowDisabledAt := e.JzRel32()
+
+	// Save the outgoing restore-token address, then pivot to the target SSP.
+	e.AddRaxImm32(-8)
+	e.MovMem64RdiDispRax(8)
+	e.MovRdiRsi()
+	e.MovRdxFromRdiDisp(8)
+	e.Emit(
+		0xf3, 0x0f, 0x01, 0x2a, // rstorssp [rdx]
+		0xf3, 0x0f, 0x01, 0xea, // saveprevssp
+	)
+	shadowReadyOff := len(e.Buf)
+	if err := x64.PatchRel32(e.Buf, shadowDisabledAt, shadowReadyOff); err != nil {
+		return err
+	}
+
+	e.MovRdiRsi()
+	e.MovRspFromRdiDisp(0)
+	e.Emit(0x4c, 0x8b, 0x34, 0x24)       // mov r14,[rsp+0]
+	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x08) // mov r13,[rsp+8]
+	e.Emit(0x4c, 0x8b, 0x64, 0x24, 0x10) // mov r12,[rsp+16]
+	e.Emit(0x48, 0x8b, 0x6c, 0x24, 0x18) // mov rbp,[rsp+24]
+	e.Emit(0x48, 0x8b, 0x5c, 0x24, 0x20) // mov rbx,[rsp+32]
+	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x28) // mov rax,[rsp+40]
+	e.AddRspImm32(48)
+	e.Emit(0xff, 0xe0) // jmp rax
+	return nil
+}
+
+func emitLegacySysVContextSwitchV2(
+	e *x64.Emitter,
+	resumeLabel int,
+	patches *[]labelPatch,
+) {
+	// Keep the portable SysV frame identical to the authenticated normal-stack
+	// half of the Linux shadow-stack path. The legacy path does not touch r15 or
+	// execute CET instructions, and the shared self-host source can initialize
+	// one 48-byte context frame on every SysV target.
+	e.SubRspImm32(48)
+	e.Emit(0x4c, 0x89, 0x34, 0x24)       // mov [rsp+0],r14
+	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x08) // mov [rsp+8],r13
+	e.Emit(0x4c, 0x89, 0x64, 0x24, 0x10) // mov [rsp+16],r12
+	e.Emit(0x48, 0x89, 0x6c, 0x24, 0x18) // mov [rsp+24],rbp
+	e.Emit(0x48, 0x89, 0x5c, 0x24, 0x20) // mov [rsp+32],rbx
+	resumeAt := e.LeaRaxRipDisp()
+	*patches = append(*patches, labelPatch{at: resumeAt, label: resumeLabel})
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x28) // mov [rsp+40],rax
+	e.MovMem64RdiDispRsp(0)
+	e.MovRdiRsi()
+	e.MovRspFromRdiDisp(0)
+	e.Emit(0x4c, 0x8b, 0x34, 0x24)       // mov r14,[rsp+0]
+	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x08) // mov r13,[rsp+8]
+	e.Emit(0x4c, 0x8b, 0x64, 0x24, 0x10) // mov r12,[rsp+16]
+	e.Emit(0x48, 0x8b, 0x6c, 0x24, 0x18) // mov rbp,[rsp+24]
+	e.Emit(0x48, 0x8b, 0x5c, 0x24, 0x20) // mov rbx,[rsp+32]
+	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x28) // mov rax,[rsp+40]
+	e.AddRspImm32(48)
+	e.Emit(0xff, 0xe0) // jmp rax
 }
 
 func stackSliceMaxElements(kind ir.IRInstrKind) int32 {
@@ -410,6 +698,7 @@ func functionHasTempRegionIR(fn ir.IRFunc) bool {
 
 func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 	smallHeapStateDataIndex := -1
+	scalarTrapReturnedDataIndex := -1
 	var runtimeHeapTelemetry *runtimeHeapTelemetryState
 	return func(
 		e *x64.Emitter,
@@ -432,6 +721,12 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 			return fmt.Errorf("x64 backend: function '%s' has invalid slots", fn.Name)
 		}
+		if err := ir.RejectSynchronousAsyncFallbackV1("x64", fn); err != nil {
+			return err
+		}
+		if _, err := opt.EffectiveTargetFeatures(); err != nil {
+			return fmt.Errorf("x64 backend: invalid target features: %w", err)
+		}
 		pointerWidthBytes, err := opt.PointerWidthBytes()
 		if err != nil {
 			return fmt.Errorf("x64 backend: %w", err)
@@ -442,6 +737,18 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		}
 		if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
 			opt.DisableMachinePaths = true
+		}
+		if irFuncHasScalarDivRemV1(fn) && !irFuncScalarDivRemIsStaticallySafeV1(fn) {
+			// Dynamic v1 div/rem sites must retain the language-level zero and
+			// signed-minimum guards. The exact bounds-check benchmark recognizer
+			// proves both divisors are its frozen nonzero constants even though
+			// one is carried through a local. Every other dynamic shape falls
+			// back to the guarded stack lowering.
+			if _, ok, err := machinebounds.BoundsCheckLoopsPlanFromStackIR(fn); err != nil {
+				return err
+			} else if !ok {
+				opt.DisableMachinePaths = true
+			}
 		}
 
 		labelOffsets := make(map[int]int)
@@ -462,6 +769,29 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			*dataBlobs = append(*dataBlobs, make([]byte, 16))
 			smallHeapStateDataIndex = len(*dataBlobs) - 1
 			return smallHeapStateDataIndex
+		}
+		ensureScalarTrapReturnedData := func() int {
+			if scalarTrapReturnedDataIndex >= 0 {
+				return scalarTrapReturnedDataIndex
+			}
+			contract := runtimeabi.ScalarTrapContractV1()
+			*dataBlobs = append(
+				*dataBlobs,
+				append([]byte(nil), contract.ReturnedDiagnostic...),
+			)
+			scalarTrapReturnedDataIndex = len(*dataBlobs) - 1
+			return scalarTrapReturnedDataIndex
+		}
+		emitScalarTrap := func() error {
+			return emitScalarTrapCallV1(
+				e,
+				abi,
+				dataBlobs,
+				leaPatches,
+				callPatches,
+				importPatches,
+				ensureScalarTrapReturnedData(),
+			)
 		}
 		ensureRuntimeHeapTelemetryState := func() (*runtimeHeapTelemetryState, error) {
 			if runtimeHeapTelemetry != nil {
@@ -556,6 +886,69 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		}
 		guardAllocationBaseRawAccess := func(width int32) error {
 			e.MovEdxImm32(0)
+			return guardAllocationOffsetRawAccess(width)
+		}
+		guardMemoryRawBorrowAccess := func(instr ir.IRInstr, width int32) error {
+			if !instr.HasMemoryRawBounds || width <= 0 {
+				return fmt.Errorf("x64 backend: raw Memory access lacks bounds authority")
+			}
+			baseOff, err := localSlotOffset(instr.MemoryRawBaseLocal)
+			if err != nil {
+				return err
+			}
+			usableOff, err := localSlotOffset(instr.MemoryRawUsableLocal)
+			if err != nil {
+				return err
+			}
+			fatalPatches := make([]int, 0, 9)
+			e.CmpRcxImm32(int32(rawMemoryCapabilityV1))
+			fatalPatches = append(fatalPatches, e.JnzRel32())
+			e.CmpRdxImm32(0)
+			fatalPatches = append(fatalPatches, e.JlRel32())
+			// Validate the effective address, not only the lexical allocation
+			// base. This keeps exact bounds valid after an in-bounds ptr_add
+			// result is stored in a local and used by a later raw access.
+			e.AddRaxRdx()
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.MovR9Rax()
+			e.MovRdiFromRbpDisp(baseOff)
+			e.TestRdiRdi()
+			fatalPatches = append(fatalPatches, e.JzRel32())
+			e.CmpRaxRdi()
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.SubRaxRdi()
+			e.MovRdxRax()
+			e.MovRaxFromRbpDisp(usableOff)
+			e.TestRaxRax()
+			fatalPatches = append(fatalPatches, e.JzRel32())
+			e.CmpRaxImm32(width)
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.SubRaxImm32(width)
+			e.CmpRaxRdx()
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.MovRaxR9()
+			doneAt := e.JmpRel32()
+			fatalOff := len(e.Buf)
+			if err := abi.EmitExit(
+				e,
+				memoryV2AllocationTrapExitCode,
+				stackDepth,
+				importPatches,
+			); err != nil {
+				return err
+			}
+			doneOff := len(e.Buf)
+			for _, at := range fatalPatches {
+				if err := x64.PatchRel32(e.Buf, at, fatalOff); err != nil {
+					return err
+				}
+			}
+			return x64.PatchRel32(e.Buf, doneAt, doneOff)
+		}
+		guardRawOffsetAccess := func(instr ir.IRInstr, width int32) error {
+			if instr.HasMemoryRawBounds {
+				return guardMemoryRawBorrowAccess(instr, width)
+			}
 			return guardAllocationOffsetRawAccess(width)
 		}
 		emitPointerLoad := func() {
@@ -1047,11 +1440,23 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				push(2)
 				*leaPatches = append(
 					*leaPatches,
-					x64obj.LeaPatch{At: leaPos, DataIndex: len(*dataBlobs)},
+					x64obj.LeaPatch{
+						At:        leaPos,
+						DataIndex: len(*dataBlobs),
+						Mutable:   instr.BlobStorage == ir.IRBlobStorageMutableV1,
+					},
 				)
 				*dataBlobs = append(*dataBlobs, instr.Str)
 			case ir.IRConstI32:
 				e.MovEaxImm32(uint32(instr.Imm))
+				e.PushRax()
+				push(1)
+			case ir.IRConstU32:
+				e.MovEaxImm32(uint32(instr.Imm64))
+				e.PushRax()
+				push(1)
+			case ir.IRConstI64:
+				e.MovRaxImm64(instr.Imm64)
 				e.PushRax()
 				push(1)
 			case ir.IRLoadLocal:
@@ -1060,6 +1465,14 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 				e.MovRaxFromRbpDisp(off)
+				e.PushRax()
+				push(1)
+			case ir.IRLocalAddr:
+				off, err := localSlotOffset(instr.Local)
+				if err != nil {
+					return err
+				}
+				e.LeaRaxRbpDisp(off)
 				e.PushRax()
 				push(1)
 			case ir.IRStoreLocal:
@@ -1117,6 +1530,24 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.AddEaxEcx()
 				e.PushRax()
 				push(1)
+			case ir.IRAddU32:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.AddEaxEcx()
+				e.PushRax()
+				push(1)
+			case ir.IRAddI64:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.AddRaxRcx()
+				e.PushRax()
+				push(1)
 			case ir.IRSubI32:
 				if err := pop(2); err != nil {
 					return err
@@ -1126,12 +1557,38 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.SubEaxEcx()
 				e.PushRax()
 				push(1)
+			case ir.IRSubU32:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.SubEaxEcx()
+				e.PushRax()
+				push(1)
+			case ir.IRSubI64:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.SubRaxRcx()
+				e.PushRax()
+				push(1)
 			case ir.IRNegI32:
 				if err := pop(1); err != nil {
 					return err
 				}
 				e.PopRax()
 				e.NegEax()
+				e.PushRax()
+				push(1)
+			case ir.IRNegI64:
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.NegRax()
 				e.PushRax()
 				push(1)
 			case ir.IRCmpEqI32:
@@ -1192,14 +1649,33 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.ImulEaxEcx()
 				e.PushRax()
 				push(1)
+			case ir.IRMulU32:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.ImulEaxEcx()
+				e.PushRax()
+				push(1)
+			case ir.IRMulI64:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				e.ImulRaxRcx()
+				e.PushRax()
+				push(1)
 			case ir.IRDivI32:
 				if err := pop(2); err != nil {
 					return err
 				}
 				e.PopRcx()
 				e.PopRax()
-				e.Cdq()
-				e.IdivEcx()
+				if err := emitScalarDivRemI32V1(e, emitScalarTrap, false); err != nil {
+					return err
+				}
 				e.PushRax()
 				push(1)
 			case ir.IRModI32:
@@ -1208,9 +1684,44 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				}
 				e.PopRcx()
 				e.PopRax()
-				e.Cdq()
-				e.IdivEcx()
+				if err := emitScalarDivRemI32V1(e, emitScalarTrap, true); err != nil {
+					return err
+				}
 				e.PushRdx()
+				push(1)
+			case ir.IRDivU32, ir.IRModU32:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				if err := emitScalarDivRemU32V1(e, emitScalarTrap); err != nil {
+					return err
+				}
+				if instr.Kind == ir.IRModU32 {
+					e.PushRdx()
+				} else {
+					e.PushRax()
+				}
+				push(1)
+			case ir.IRDivI64, ir.IRModI64:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				if err := emitScalarDivRemI64V1(
+					e,
+					emitScalarTrap,
+					instr.Kind == ir.IRModI64,
+				); err != nil {
+					return err
+				}
+				if instr.Kind == ir.IRModI64 {
+					e.PushRdx()
+				} else {
+					e.PushRax()
+				}
 				push(1)
 			case ir.IRCmpGtI32:
 				if err := pop(2); err != nil {
@@ -1256,6 +1767,163 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovzxEaxAl()
 				e.PushRax()
 				push(1)
+			case ir.IRCmpLtI64, ir.IRCmpGtI64, ir.IRCmpGeI64,
+				ir.IRCmpLeI64, ir.IRCmpNeI64,
+				ir.IRCmpEqU32, ir.IRCmpLtU32, ir.IRCmpGtU32,
+				ir.IRCmpGeU32, ir.IRCmpLeU32, ir.IRCmpNeU32:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRax()
+				if instr.Kind >= ir.IRCmpEqU32 && instr.Kind <= ir.IRCmpNeU32 {
+					e.CmpEaxEcx()
+				} else {
+					e.CmpRaxRcx()
+				}
+				switch instr.Kind {
+				case ir.IRCmpEqU32:
+					e.SeteAl()
+				case ir.IRCmpNeI64, ir.IRCmpNeU32:
+					e.SetneAl()
+				case ir.IRCmpLtI64:
+					e.SetlAl()
+				case ir.IRCmpGtI64:
+					e.SetgAl()
+				case ir.IRCmpGeI64:
+					e.SetgeAl()
+				case ir.IRCmpLeI64:
+					e.SetleAl()
+				case ir.IRCmpLtU32:
+					e.SetbAl()
+				case ir.IRCmpGtU32:
+					e.SetaAl()
+				case ir.IRCmpGeU32:
+					e.SetaeAl()
+				case ir.IRCmpLeU32:
+					e.SetbeAl()
+				}
+				e.MovzxEaxAl()
+				e.PushRax()
+				push(1)
+			case ir.IRI64FromI32:
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.MovsxdRaxEax()
+				e.PushRax()
+				push(1)
+			case ir.IRI64FromU32:
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.MovEaxEax()
+				e.PushRax()
+				push(1)
+			case ir.IRI32FromI64Optional, ir.IRI32FromU32Optional,
+				ir.IRU32FromI32Optional, ir.IRU32FromI64Optional:
+				if err := pop(1); err != nil {
+					return err
+				}
+				if err := emitOptionalScalarConversionV1(e, instr.Kind); err != nil {
+					return err
+				}
+				push(2)
+			case ir.IRMemoryRawAllocatorV1:
+				if err := pop(1); err != nil {
+					return err
+				}
+				if instr.ReleaseProducePlan.PlanID == "" ||
+					instr.ReleaseProducePlan.Role != "produce" ||
+					!instr.RequiresMemDomain {
+					return fmt.Errorf("x64 backend: raw Memory allocator lacks release authority")
+				}
+				domainOff, err := localSlotOffset(instr.MemoryDomainLocal)
+				if err != nil {
+					return err
+				}
+				authorityOff, err := localSlotOffset(instr.AllocatorAuthorityLocal)
+				if err != nil {
+					return err
+				}
+				e.PopRax()
+				e.MovRaxFromRbpDisp(domainOff)
+				e.PushRax()
+				e.MovRaxFromRbpDisp(authorityOff)
+				e.PushRax()
+				push(2)
+			case ir.IRMemoryRawAllocatorDropV1:
+				if err := pop(2); err != nil {
+					return err
+				}
+				if instr.ReleasePlan.PlanID == "" || instr.ReleasePlan.Role != "drop" {
+					return fmt.Errorf("x64 backend: raw Memory allocator drop lacks release authority")
+				}
+				e.AddRspImm32(16)
+			case ir.IRMemoryRawAllocateV1:
+				if err := emitMemoryRawAllocateV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemoryRawBorrowV1:
+				if err := emitMemoryRawBorrowV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemorySliceU8BorrowV1:
+				if err := emitMemorySliceU8BorrowV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemoryRawFreeV1:
+				if err := emitMemoryRawFreeV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemoryRawFreeErrorV1:
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.ShrRaxImm8(32)
+				e.MovEaxEax()
+				e.PushRax()
+				push(1)
+			case ir.IRMemoryRawDropV1:
+				if err := emitMemoryRawDropV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
+				}
 			case ir.IRCall:
 				if err := abi.EmitCall(e, instr, &stackDepth, callPatches); err != nil {
 					return err
@@ -1911,7 +2579,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(4); err != nil {
+				if err := guardRawOffsetAccess(instr, 4); err != nil {
 					return err
 				}
 				e.MovEaxFromRaxPtr()
@@ -1925,7 +2593,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(4); err != nil {
+				if err := guardRawOffsetAccess(instr, 4); err != nil {
 					return err
 				}
 				e.MovRdiRax()
@@ -1939,7 +2607,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(1); err != nil {
+				if err := guardRawOffsetAccess(instr, 1); err != nil {
 					return err
 				}
 				e.MovzxEaxBytePtrRax()
@@ -1953,7 +2621,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(1); err != nil {
+				if err := guardRawOffsetAccess(instr, 1); err != nil {
 					return err
 				}
 				e.MovMem8RaxPtrR8b()
@@ -1966,7 +2634,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(pointerWidthBytes); err != nil {
+				if err := guardRawOffsetAccess(instr, pointerWidthBytes); err != nil {
 					return err
 				}
 				emitPointerLoad()
@@ -1980,7 +2648,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(pointerWidthBytes); err != nil {
+				if err := guardRawOffsetAccess(instr, pointerWidthBytes); err != nil {
 					return err
 				}
 				emitPointerStore()
@@ -1994,7 +2662,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(registerWidthBytes); err != nil {
+				if err := guardRawOffsetAccess(instr, registerWidthBytes); err != nil {
 					return err
 				}
 				emitArchPointerStore()
@@ -2007,7 +2675,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(1); err != nil {
+				if err := guardRawOffsetAccess(instr, 1); err != nil {
 					return err
 				}
 				e.PushRax()
@@ -2049,6 +2717,48 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				)
 				e.PushRax()
 				push(1)
+			case ir.IRShadowStackToken:
+				if err := pop(1); err != nil {
+					return err
+				}
+				sysv, ok := abi.(*x64abi.SysVUnix)
+				if !ok || !sysv.ShadowStackSwitch {
+					// The internal self-host runtime source is shared by all x64
+					// targets. Legacy context switches ignore the second context
+					// slot, so consume the requested byte count and materialize a
+					// null token without invoking a foreign syscall.
+					e.PopRax()
+					e.XorEaxEax()
+					e.PushRax()
+					push(1)
+					break
+				}
+				if sysv.SysMapShadowStack == 0 {
+					return fmt.Errorf("shadow_stack_token: missing Linux syscall binding")
+				}
+				e.PopRsi()
+				e.MovEdiImm32(0)
+				e.MovEdxImm32(1)
+				e.MovEaxImm32(sysv.SysMapShadowStack)
+				e.Syscall()
+				e.Emit(0x48, 0x3d, 0x01, 0xf0, 0xff, 0xff) // cmp rax,-4095
+				failedAt := e.JaeRel32()
+				e.AddRaxRsi()
+				e.AddRaxImm32(-8)
+				doneAt := e.JmpRel32()
+				failedOff := len(e.Buf)
+				if err := abi.EmitExit(e, 1, 0, importPatches); err != nil {
+					return err
+				}
+				doneOff := len(e.Buf)
+				if err := x64.PatchRel32(e.Buf, failedAt, failedOff); err != nil {
+					return err
+				}
+				if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
+					return err
+				}
+				e.PushRax()
+				push(1)
 			case ir.IRCtxSwitch:
 				if err := pop(3); err != nil {
 					return err
@@ -2086,24 +2796,25 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				patches = append(patches, labelPatch{at: jmpAt, label: contLabel})
 
 				labelOffsets[switchLabel] = len(e.Buf)
-				switch abi.(type) {
+				switch concreteABI := abi.(type) {
 				case *x64abi.SysVUnix:
-					e.PushRbx()
-					e.PushRbp()
-					e.PushR12()
-					e.PushR13()
-					e.PushR14()
-					e.PushR15()
-					e.MovMem64RdiDispRsp(0)
-					e.MovRdiRsi()
-					e.MovRspFromRdiDisp(0)
-					e.PopR15()
-					e.PopR14()
-					e.PopR13()
-					e.PopR12()
-					e.PopRbp()
-					e.PopRbx()
-					e.Ret()
+					if concreteABI.ShadowStackSwitch {
+						resumeLabel := newInternalLabel()
+						if err := emitLinuxShadowStackContextSwitch(
+							e,
+							resumeLabel,
+							&patches,
+						); err != nil {
+							return err
+						}
+						labelOffsets[resumeLabel] = len(e.Buf)
+						e.Ret()
+					} else {
+						resumeLabel := newInternalLabel()
+						emitLegacySysVContextSwitchV2(e, resumeLabel, &patches)
+						labelOffsets[resumeLabel] = len(e.Buf)
+						e.Ret()
+					}
 				case *x64abi.Win64:
 					e.PushRbx()
 					e.PushRbp()
@@ -2166,6 +2877,53 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 
 		return nil
 	}
+}
+
+func irFuncHasScalarDivRemV1(fn ir.IRFunc) bool {
+	for _, instr := range fn.Instrs {
+		switch instr.Kind {
+		case ir.IRDivI32, ir.IRModI32, ir.IRDivI64, ir.IRModI64,
+			ir.IRDivU32, ir.IRModU32:
+			return true
+		}
+	}
+	return false
+}
+
+func irFuncScalarDivRemIsStaticallySafeV1(fn ir.IRFunc) bool {
+	for index, instr := range fn.Instrs {
+		if instr.Kind != ir.IRDivI32 && instr.Kind != ir.IRModI32 &&
+			instr.Kind != ir.IRDivU32 && instr.Kind != ir.IRModU32 &&
+			instr.Kind != ir.IRDivI64 && instr.Kind != ir.IRModI64 {
+			continue
+		}
+		if index == 0 {
+			return false
+		}
+		divisor := fn.Instrs[index-1]
+		switch instr.Kind {
+		case ir.IRDivI32, ir.IRModI32:
+			if divisor.Kind != ir.IRConstI32 || divisor.Imm == 0 || divisor.Imm == -1 {
+				return false
+			}
+		case ir.IRDivU32, ir.IRModU32:
+			if divisor.Kind == ir.IRConstU32 {
+				if uint32(divisor.Imm64) == 0 {
+					return false
+				}
+				continue
+			}
+			if divisor.Kind != ir.IRConstI32 || divisor.Imm == 0 {
+				return false
+			}
+		case ir.IRDivI64, ir.IRModI64:
+			if divisor.Kind != ir.IRConstI64 || divisor.Imm64 == 0 ||
+				int64(divisor.Imm64) == -1 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validateAnnotatedIslandRelease(instr ir.IRInstr) error {
@@ -3168,7 +3926,7 @@ func emitSmallHeapAllocatorHelper(
 	leaPos := e.LeaRaxRipDisp()
 	*leaPatches = append(
 		*leaPatches,
-		x64obj.LeaPatch{At: leaPos, DataIndex: stateIndex},
+		x64obj.LeaPatch{At: leaPos, DataIndex: stateIndex, Mutable: true},
 	)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)
@@ -4629,7 +5387,7 @@ func emitRuntimeHeapTelemetryLoadBase(
 	leaPos := e.LeaRdxRipDisp()
 	*leaPatches = append(
 		*leaPatches,
-		x64obj.LeaPatch{At: leaPos, DataIndex: state.dataIndex},
+		x64obj.LeaPatch{At: leaPos, DataIndex: state.dataIndex, Mutable: true},
 	)
 }
 
@@ -5837,21 +6595,53 @@ func emitHashTableMainRegisterFunction(
 	emitAddEaxImm8(e, 1)
 	e.MovMem64RbpDispRax(keyOffset)
 
-	e.MovRaxFromRbpDisp(keysPtrOffset)
-	emitMoveRaxToScalarCallArg(e, callKind, 0)
-	e.MovRaxFromRbpDisp(keysLenOffset)
-	emitMoveRaxToScalarCallArg(e, callKind, 1)
-	e.MovRaxFromRbpDisp(valuesPtrOffset)
-	emitMoveRaxToScalarCallArg(e, callKind, 2)
-	e.MovRaxFromRbpDisp(valuesLenOffset)
-	emitMoveRaxToScalarCallArg(e, callKind, 3)
-	e.MovRaxFromRbpDisp(nOffset)
-	emitMoveRaxToScalarCallArg(e, callKind, 4)
-	e.MovRaxFromRbpDisp(keyOffset)
-	emitMoveRaxToScalarCallArg(e, callKind, 5)
-	if err := emitScalarLoopCall(e, callKind, plan.CallName, callPatches); err != nil {
+	callArgs := []int{
+		plan.KeysPtrLocal,
+		plan.KeysLenLocal,
+		plan.ValuesPtrLocal,
+		plan.ValuesLenLocal,
+		plan.NLocal,
+		plan.KeyLocal,
+	}
+	if fn.RequiresMemDomain {
+		callArgs = append(
+			[]int{fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal},
+			callArgs...,
+		)
+	}
+	if len(callArgs) != plan.CallArgSlots {
+		return true, fmt.Errorf(
+			"x64 hash table main: physical CallABI args=%d plan=%d",
+			len(callArgs),
+			plan.CallArgSlots,
+		)
+	}
+	callInstr := ir.IRInstr{}
+	for _, instr := range fn.Instrs {
+		if instr.Kind == ir.IRCall && instr.Name == plan.CallName {
+			callInstr = instr
+			break
+		}
+	}
+	if callInstr.Kind != ir.IRCall {
+		return true, fmt.Errorf("x64 hash table main: missing authenticated call")
+	}
+	stackDepth := 0
+	for _, local := range callArgs {
+		e.MovRaxFromRbpDisp(scalarRegisterSlotOffset(local))
+		e.PushRax()
+		stackDepth++
+	}
+	if err := abi.EmitCall(e, callInstr, &stackDepth, callPatches); err != nil {
 		return true, err
 	}
+	if stackDepth != 1 {
+		return true, fmt.Errorf(
+			"x64 hash table main: CallABI result depth=%d, want 1",
+			stackDepth,
+		)
+	}
+	e.PopRax()
 
 	e.MovEcxEax()
 	e.MovEaxFromRbpDisp(checksumOffset)
@@ -6618,6 +7408,20 @@ func emitVectorCopyU8RegisterFunction(
 	if plan.LaneCount != 16 || !plan.SafeUnaligned {
 		return true, fmt.Errorf("x64 vector copy_u8: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector copy_u8 target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector copy_u8 target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 64
+	} else if useAVX2 {
+		laneCount = 32
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6640,16 +7444,24 @@ func emitVectorCopyU8RegisterFunction(
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquXmm0FromR9Rcx()
-	e.MovdquRdiRcxFromXmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32Zmm0FromR9Rcx()
+		e.Vmovdqu32RdiRcxFromZmm0()
+	} else if useAVX2 {
+		e.VmovdquYmm0FromR9Rcx()
+		e.VmovdquRdiRcxFromYmm0()
+	} else {
+		e.MovdquXmm0FromR9Rcx()
+		e.MovdquRdiRcxFromXmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6658,6 +7470,9 @@ func emitVectorCopyU8RegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F || useAVX2 {
+		e.Vzeroupper()
 	}
 	tailLoopStart := len(e.Buf)
 	e.CmpEdxEcx()
@@ -6709,6 +7524,20 @@ func emitVectorMapI32AddConstRegisterFunction(
 	if plan.LaneCount != 4 || !plan.SafeUnaligned || plan.Addend != 1 {
 		return true, fmt.Errorf("x64 vector map_i32 add-const: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector map_i32 target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector map_i32 target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 16
+	} else if useAVX2 {
+		laneCount = 8
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6726,22 +7555,38 @@ func emitVectorMapI32AddConstRegisterFunction(
 	e.XorEcxEcx()
 	e.MovEaxImm32(uint32(plan.Addend))
 	e.MovdXmm1Eax()
-	e.PshufdXmm1Xmm1Imm8(0)
+	if useAVX512F {
+		e.VpbroadcastdZmm1FromXmm1()
+	} else if useAVX2 {
+		e.VpbroadcastdYmm1FromXmm1()
+	} else {
+		e.PshufdXmm1Xmm1Imm8(0)
+	}
 
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquXmm0FromR9RcxScale4()
-	e.PadddXmm0Xmm1()
-	e.MovdquR9RcxScale4FromXmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32Zmm0FromR9RcxScale4()
+		e.VpadddZmm0Zmm0Zmm1()
+		e.Vmovdqu32R9RcxScale4FromZmm0()
+	} else if useAVX2 {
+		e.VmovdquYmm0FromR9RcxScale4()
+		e.VpadddYmm0Ymm0Ymm1()
+		e.VmovdquR9RcxScale4FromYmm0()
+	} else {
+		e.MovdquXmm0FromR9RcxScale4()
+		e.PadddXmm0Xmm1()
+		e.MovdquR9RcxScale4FromXmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6750,6 +7595,9 @@ func emitVectorMapI32AddConstRegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F || useAVX2 {
+		e.Vzeroupper()
 	}
 	tailLoopStart := len(e.Buf)
 	e.CmpEdxEcx()
@@ -6800,6 +7648,20 @@ func emitVectorMemsetZeroU8RegisterFunction(
 	if plan.LaneCount != 16 || !plan.SafeUnaligned || plan.FillValue != 0 {
 		return true, fmt.Errorf("x64 vector memset_zero_u8: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector memset_zero_u8 target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector memset_zero_u8 target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 64
+	} else if useAVX2 {
+		laneCount = 32
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6815,20 +7677,32 @@ func emitVectorMemsetZeroU8RegisterFunction(
 	e.MovEaxFromRbpDisp(scalarRegisterSlotOffset(scalar.LenLocal))
 	e.MovEdxEax()
 	e.XorEcxEcx()
-	e.PxorXmm0Xmm0()
+	if useAVX512F {
+		e.VpxordZmm0Zmm0Zmm0()
+	} else if useAVX2 {
+		e.VpxorYmm0Ymm0Ymm0()
+	} else {
+		e.PxorXmm0Xmm0()
+	}
 
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquRdiRcxFromXmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32RdiRcxFromZmm0()
+	} else if useAVX2 {
+		e.VmovdquRdiRcxFromYmm0()
+	} else {
+		e.MovdquRdiRcxFromXmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6837,6 +7711,9 @@ func emitVectorMemsetZeroU8RegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F || useAVX2 {
+		e.Vzeroupper()
 	}
 	e.MovEaxImm32(0)
 	tailLoopStart := len(e.Buf)
@@ -6888,6 +7765,20 @@ func emitVectorSliceSumRegisterFunction(
 	if plan.LaneCount != 4 || !plan.SafeUnaligned || plan.ScalarPlan.Step != 1 {
 		return true, fmt.Errorf("x64 vector slice sum: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector slice sum target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector slice sum target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 16
+	} else if useAVX2 {
+		laneCount = 8
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6903,21 +7794,35 @@ func emitVectorSliceSumRegisterFunction(
 	e.MovEaxFromRbpDisp(scalarRegisterSlotOffset(scalar.LenLocal))
 	e.MovEdxEax()
 	e.XorEcxEcx()
-	e.PxorXmm1Xmm1()
+	if useAVX512F {
+		e.VpxordZmm1Zmm1Zmm1()
+	} else if useAVX2 {
+		e.VpxorYmm1Ymm1Ymm1()
+	} else {
+		e.PxorXmm1Xmm1()
+	}
 
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquXmm0FromR9RcxScale4()
-	e.PadddXmm1Xmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32Zmm0FromR9RcxScale4()
+		e.VpadddZmm1Zmm1Zmm0()
+	} else if useAVX2 {
+		e.VmovdquYmm0FromR9RcxScale4()
+		e.VpadddYmm1Ymm1Ymm0()
+	} else {
+		e.MovdquXmm0FromR9RcxScale4()
+		e.PadddXmm1Xmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6926,6 +7831,17 @@ func emitVectorSliceSumRegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F {
+		e.Vextracti64x4Ymm0Zmm1High()
+		e.VpadddYmm1Ymm1Ymm0()
+		e.Vextracti128Xmm0Ymm1High()
+		e.VpadddXmm1Xmm1Xmm0()
+		e.Vzeroupper()
+	} else if useAVX2 {
+		e.Vextracti128Xmm0Ymm1High()
+		e.VpadddXmm1Xmm1Xmm0()
+		e.Vzeroupper()
 	}
 	e.PshufdXmm0Xmm1Imm8(0x4E)
 	e.PadddXmm1Xmm0()

@@ -92,6 +92,8 @@ func emitAllocateDrainRemoteDirectLocked(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(allocateLocalTelemetryRequested)
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectDomainOffset)
 	e.MovMem64RbpDispRax(allocateLocalRemoteDomain)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectAuthorityOffset)
+	e.MovMem64RbpDispRax(allocateLocalRemoteAuthority)
 	emitAllocateLoadRemoteNextLocked(e)
 	emitAllocatePrepareRemotePopLocked(
 		e,
@@ -145,7 +147,7 @@ func emitAllocateValidateRemoteDirectLocked(e *x64.Emitter) {
 	usableAt := e.JzRel32()
 	emitAllocateRemoteCorruptReturn(e)
 	patchMemoryRuntimeJump(e, usableAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
 	e.Emit(0x48, 0x39, 0xc8)
 	mappingAt := e.JzRel32()
 	emitAllocateRemoteCorruptReturn(e)
@@ -414,6 +416,15 @@ func emitAllocateLocateRemoteSpanRecordLocked(e *x64.Emitter) {
 	emitAllocateRemoteCorruptReturn(e)
 	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
 	e.MovMem64RbpDispRax(allocateLocalRemoteDomain)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
+	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.TestRaxRax()
+	authorityAt := e.JnzRel32()
+	emitAllocateRemoteCorruptReturn(e)
+	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
+	e.MovMem64RbpDispRax(allocateLocalRemoteAuthority)
 }
 
 func emitAllocateValidateRemoteSpanShapeLocked(e *x64.Emitter) {
@@ -527,6 +538,11 @@ func emitAllocateReclaimRemoteSpanLocked(e *x64.Emitter) {
 	e.MovRdiRax()
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
+	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
 }
 
 func emitAllocateDecommitRemoteSpanLocked(e *x64.Emitter) {
@@ -562,8 +578,8 @@ func emitAllocateDecommitRemoteSpanLocked(e *x64.Emitter) {
 func emitAllocatePrepareRemotePopLocked(e *x64.Emitter, logicalOffset int32) {
 	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
 	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(linuxX64MemoryRemoteLaneDepthOffset)
-	e.TestEaxEax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteLaneCountOffset)
+	e.TestRaxRax()
 	depthAt := e.JnzRel32()
 	emitAllocateRemoteCorruptReturn(e)
 	patchMemoryRuntimeJump(e, depthAt, len(e.Buf))
@@ -598,7 +614,7 @@ func emitAllocateCommitRemotePopLocked(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalRemoteNextDepth)
-	e.MovMem32RdiDispEax(linuxX64MemoryRemoteLaneDepthOffset)
+	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneCountOffset)
 	e.MovRaxFromRbpDisp(allocateLocalRemoteNextLogical)
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
 	e.MovRaxFromRbpDisp(allocateLocalRemoteNext)

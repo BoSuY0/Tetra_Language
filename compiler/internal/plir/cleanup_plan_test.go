@@ -34,7 +34,7 @@ func TestDeterministicCleanupPlanDeferBeforeOwnedAllocation(t *testing.T) {
 func main() -> Int
 uses alloc, mem, io:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         defer:
             print("cleanup")
         return 0
@@ -57,7 +57,7 @@ enum E:
 func fail(flag: Bool) -> Int throws E
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         if flag:
             throw E.bad
         return 1
@@ -95,7 +95,7 @@ enum Choice:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         if true:
             return 1
         match Choice.two:
@@ -139,7 +139,7 @@ func sink(raw: consume ptr) -> Int:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return sink(p)
 `)
 	for _, action := range fn.CleanupPlan {
@@ -187,7 +187,7 @@ import lib.sink as s
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return s.sink(p)
 `,
 	})
@@ -207,8 +207,8 @@ func TestDeterministicCleanupPlanStableDigest(t *testing.T) {
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return 0
 `
 	left := cleanupPlanFunction(t, src)

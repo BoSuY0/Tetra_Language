@@ -16,6 +16,7 @@ type RuntimeObjectPlanUsage struct {
 	SurfaceV2RuntimeUsed     bool
 	SurfaceHostV2RuntimeUsed bool
 	DistributedActorsUsed    bool
+	ExecutionKernelUsed      bool
 }
 
 type RuntimeObjectPlanDecision struct {
@@ -25,6 +26,7 @@ type RuntimeObjectPlanDecision struct {
 	SurfaceHostV2Runtime bool
 	TimeOnlyRuntime      bool
 	LinuxMinimalRuntime  bool
+	ExecutionKernel      bool
 }
 
 func DecideRuntimeObjectPlan(
@@ -45,7 +47,8 @@ func DecideRuntimeObjectPlan(
 		usage.NetRuntimeUsed ||
 		usage.SurfaceRuntimeUsed ||
 		usage.DistributedActorsUsed
-	runtimeUsed := coreRuntimeUsed || usage.SurfaceV2RuntimeUsed || usage.SurfaceHostV2RuntimeUsed
+	runtimeUsed := coreRuntimeUsed || usage.SurfaceV2RuntimeUsed ||
+		usage.SurfaceHostV2RuntimeUsed || usage.ExecutionKernelUsed
 
 	timeOnlyRuntime := caps.TimeOnlyWithoutScheduler &&
 		!runtimeObjectOverride &&
@@ -59,7 +62,8 @@ func DecideRuntimeObjectPlan(
 		!usage.FilesystemRuntimeUsed &&
 		!usage.NetRuntimeUsed &&
 		!usage.SurfaceRuntimeUsed &&
-		!usage.DistributedActorsUsed
+		!usage.DistributedActorsUsed &&
+		!usage.ExecutionKernelUsed
 
 	linuxMinimalRuntime := (target == "linux-x86" || target == "linux-x32") &&
 		!runtimeObjectOverride &&
@@ -74,7 +78,8 @@ func DecideRuntimeObjectPlan(
 		!usage.TypedTasksUsed &&
 		!usage.TimeRuntimeUsed &&
 		!usage.SurfaceRuntimeUsed &&
-		!usage.DistributedActorsUsed
+		!usage.DistributedActorsUsed &&
+		!usage.ExecutionKernelUsed
 
 	return RuntimeObjectPlanDecision{
 		RuntimeUsed:          runtimeUsed,
@@ -83,5 +88,6 @@ func DecideRuntimeObjectPlan(
 		SurfaceHostV2Runtime: usage.SurfaceHostV2RuntimeUsed,
 		TimeOnlyRuntime:      timeOnlyRuntime,
 		LinuxMinimalRuntime:  linuxMinimalRuntime,
+		ExecutionKernel:      usage.ExecutionKernelUsed,
 	}
 }

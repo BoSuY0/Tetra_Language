@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V33 V1-100 workflow-test ownership repair
+
+V33 preserves immutable V32, the acquire-validated bootstrap trust boundary, the pinned evidence-only actionlint binding, and every completed predecessor implementation. V32 required V1-100 to replace forbidden floating workflow, Action, tool and runner identities while declaring the integration tests that encode those identities read-only. V33 assigns that existing test tree to V1-100 as a recursive implementation output, adds the exact producer edge and proof/mutation closure, recomputes every dependent authority digest, and invalidates only the descendant closure from `V1-100#implementation`. No product evidence is reused and no compatibility sentinel is admitted.

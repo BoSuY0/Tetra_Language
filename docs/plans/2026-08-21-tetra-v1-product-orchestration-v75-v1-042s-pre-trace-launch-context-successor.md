@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V75 pre-trace launch-context repair
+
+V75 preserves immutable V74 and completed work outside the V1-042S descendant closure. C9 retains every C8 descriptor and execution-identity rule. It adds one exact zero-rights 256-byte context for each child before Hello. L5 preserves both contexts, both exact Hellos, kernel credentials, ordered times and zero retries. The child uses no argument, environment, path, embedded attempt or hidden provider. ControlSealFinalELFSetV2 defines the ordered role-labelled digest over candidate, worker and controller bytes. C8, L4 and all prior manifests remain immutable historical inputs.

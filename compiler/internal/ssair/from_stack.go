@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
 )
 
@@ -1121,6 +1122,9 @@ func scalarCountdownLoopSSA(fn ir.IRFunc) Function {
 }
 
 func sliceSumLoopSSA(fn ir.IRFunc) Function {
+	sourceBase, _ := callabi.IRFunctionSourceValueBaseV3(fn)
+	baseID := ValueID(fmt.Sprintf("local%d", sourceBase))
+	lenID := ValueID(fmt.Sprintf("local%d", sourceBase+1))
 	proofID := fn.Instrs[13].ProofID
 	step := fn.Instrs[17].Imm
 	stepValue := Value{ID: "one", Type: TypeI32, Origin: "const"}
@@ -1147,8 +1151,8 @@ func sliceSumLoopSSA(fn ir.IRFunc) Function {
 		Name:       fn.Name,
 		ReturnType: TypeI32,
 		Values: []Value{
-			{ID: "local0", Type: TypePtr, Origin: "param"},
-			{ID: "local1", Type: TypeI32, Origin: "param"},
+			{ID: baseID, Type: TypePtr, Origin: "param"},
+			{ID: lenID, Type: TypeI32, Origin: "param"},
 			{ID: "zero", Type: TypeI32, Origin: "const"},
 			stepValue,
 			{ID: "effect0", Type: TypeEffect, Origin: "entry_effect"},
@@ -1188,7 +1192,7 @@ func sliceSumLoopSSA(fn ir.IRFunc) Function {
 						Kind:   OpCmpLtI32,
 						Result: "cmp",
 						Type:   TypeBool,
-						Args:   []ValueID{"loop.index", "local1"},
+						Args:   []ValueID{"loop.index", lenID},
 					},
 				},
 				Term: Terminator{
@@ -1209,7 +1213,7 @@ func sliceSumLoopSSA(fn ir.IRFunc) Function {
 						Kind:      OpIndexLoadI32,
 						Result:    "elem",
 						Type:      TypeI32,
-						Args:      []ValueID{"local0", "local1", "body.index"},
+						Args:      []ValueID{baseID, lenID, "body.index"},
 						EffectIn:  "body.effect",
 						EffectOut: "load.effect",
 						ProofID:   proofID,
@@ -1402,11 +1406,18 @@ func isScalarConstBoundTwoArgSuccessCallLoop(fn ir.IRFunc) bool {
 
 func isSliceSumLoop(fn ir.IRFunc) bool {
 	in := fn.Instrs
-	return fn.ReturnSlots == 1 && fn.ParamSlots == 2 && fn.LocalSlots >= 4 && len(in) == 24 &&
+	sourceBase, err := callabi.IRFunctionSourceValueBaseV3(fn)
+	if err != nil || (sourceBase > 0 && len(fn.OwnedParams) != 0) {
+		return false
+	}
+	return fn.ReturnSlots == 1 && fn.ParamSlots-sourceBase == 2 &&
+		fn.LocalSlots >= sourceBase+4 && len(in) == 24 &&
 		isConstStore(in[0], in[1], 0) && isConstStore(in[2], in[3], 0) &&
-		in[4].Kind == ir.IRLabel && isLoad(in[5], in[3].Local) && isLoad(in[6], 1) &&
+		in[4].Kind == ir.IRLabel && isLoad(in[5], in[3].Local) &&
+		isLoad(in[6], sourceBase+1) &&
 		in[7].Kind == ir.IRCmpLtI32 && in[8].Kind == ir.IRJmpIfZero &&
-		isLoad(in[9], in[1].Local) && isLoad(in[10], 0) && isLoad(in[11], 1) &&
+		isLoad(in[9], in[1].Local) && isLoad(in[10], sourceBase) &&
+		isLoad(in[11], sourceBase+1) &&
 		isLoad(in[12], in[3].Local) && in[13].Kind == ir.IRIndexLoadI32Unchecked &&
 		strings.HasPrefix(in[13].ProofID, "proof:while:") && in[14].Kind == ir.IRAddI32 &&
 		isStore(in[15], in[1].Local) && isLoad(in[16], in[3].Local) &&

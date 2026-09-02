@@ -78,10 +78,10 @@ uses actors:
 	}
 }
 
-func TestCheckActorStateRejectsUnsupportedType(t *testing.T) {
+func TestCheckActorStateRejectsForbiddenCapabilityType(t *testing.T) {
 	src := []byte(`
 actor Worker:
-    val title: String = "worker"
+    val memory: cap.mem = 0
     func run() -> Int:
         return 0
 
@@ -100,9 +100,7 @@ uses actors:
 	}
 	if !strings.Contains(
 		err.Error(),
-		("actor state field 'title' type 'str' is not supported; " +
-			"supported actor state field types are Int, Bool, UInt8, UInt16, and " +
-			"task.error"),
+		"E_ACTOR_SENDABLE_V1 at $.memory",
 	) {
 		t.Fatalf("error = %v", err)
 	}
@@ -206,8 +204,7 @@ uses actors:
 	}
 	if !strings.Contains(
 		err.Error(),
-		("actor state field 'raw' type 'ptr' is not supported; supported " +
-			"actor state field types are Int, Bool, UInt8, UInt16, and task.error"),
+		"E_ACTOR_SENDABLE_V1 at $.raw",
 	) {
 		t.Fatalf("error = %v", err)
 	}
@@ -227,7 +224,7 @@ func TestCheckActorStateStableDiagnosticsMatrix(t *testing.T) {
 			name: "unsupported field type",
 			src: `
 actor Worker:
-    val title: String = "worker"
+    val memory: cap.mem = 0
     func run() -> Int:
         return 0
 
@@ -236,9 +233,7 @@ uses actors:
     let _peer: actor = core.spawn("Worker.run")
     return 0
 `,
-			want: ("actor state field 'title' type 'str' is not supported; " +
-				"supported actor state field types are Int, Bool, UInt8, UInt16, and " +
-				"task.error"),
+			want:       "E_ACTOR_SENDABLE_V1 at $.memory",
 			rejectText: "MVP",
 		},
 		{
@@ -272,30 +267,6 @@ uses actors:
     return 0
 `,
 			want:       "actor state field 'count' requires a compile-time constant initializer",
-			rejectText: "MVP",
-		},
-		{
-			name: "slot count",
-			src: `
-actor Worker:
-    val s0: Int = 0
-    val s1: Int = 1
-    val s2: Int = 2
-    val s3: Int = 3
-    val s4: Int = 4
-    val s5: Int = 5
-    val s6: Int = 6
-    val s7: Int = 7
-    val s8: Int = 8
-    func run() -> Int:
-        return s0
-
-func main() -> Int
-uses actors:
-    let _peer: actor = core.spawn("Worker.run")
-    return 0
-`,
-			want:       "actor 'Worker' state supports at most 8 slots, got 9",
 			rejectText: "MVP",
 		},
 	}
@@ -586,6 +557,36 @@ func TestActorLifecycleTypesAndBuiltinSignaturesUseRuntimeABIContractSlots(
 				)
 			}
 		})
+	}
+}
+
+func TestActorRelationMonitorAuthorityIsAffineV1(t *testing.T) {
+	types := baseTypes()
+	monitor := types["actor.monitor"]
+	if monitor == nil || !monitor.RuntimeOwned || monitor.UserConstructible ||
+		monitor.UserAssignable || monitor.ActorSendable {
+		t.Fatalf("actor.monitor authority = %#v", monitor)
+	}
+	sigs, err := builtinFuncSigs(types)
+	if err != nil {
+		t.Fatal(err)
+	}
+	demonitor := sigs["core.actor_demonitor"]
+	if len(demonitor.ParamOwnership) != 1 ||
+		demonitor.ParamOwnership[0] != "consume" {
+		t.Fatalf("actor_demonitor ownership = %#v", demonitor.ParamOwnership)
+	}
+	src := `
+func main() -> Int
+uses actors:
+    let monitor: actor.monitor = core.actor_monitor(core.self())
+    let first: Int = core.actor_demonitor(monitor)
+    let second: Int = core.actor_demonitor(monitor)
+    return first + second
+`
+	err = checkActorSystemReceiveError(t, src)
+	if err == nil || !strings.Contains(err.Error(), "consumed") {
+		t.Fatalf("reused MonitorRef diagnostic = %v", err)
 	}
 }
 
@@ -3085,8 +3086,14 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 		t.Fatalf("builtinFuncSigs: %v", err)
 	}
 
-	if len(got) != len(sigs) {
-		t.Fatalf("manifest size = %d, builtin signatures = %d", len(got), len(sigs))
+	visibleCount := 0
+	for name := range sigs {
+		if builtinVisibleInManifest(name) {
+			visibleCount++
+		}
+	}
+	if len(got) != visibleCount {
+		t.Fatalf("manifest size = %d, visible builtin signatures = %d", len(got), visibleCount)
 	}
 
 	entriesByName := make(map[string]BuiltinManifest, len(got))
@@ -3118,6 +3125,12 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 	}
 
 	for name, sig := range sigs {
+		if !builtinVisibleInManifest(name) {
+			if _, ok := entriesByName[name]; ok {
+				t.Fatalf("internal builtin %q leaked into public manifest", name)
+			}
+			continue
+		}
 		entry, ok := entriesByName[name]
 		if !ok {
 			t.Fatalf("manifest missing builtin %q", name)
@@ -4340,10 +4353,11 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Schema:        t4iface.InterfaceContractsSchemaV6,
 		Module:        file.Module,
 		ReleaseABI:    checked.ReleaseABI,
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
 	}
 	for _, fn := range checked.Funcs {
 		if fn.Module != file.Module || fn.Decl == nil || fn.Decl.Synthetic ||
@@ -4358,11 +4372,28 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		if err != nil {
 			return nil, fmt.Errorf("ProjectFunctionContractV1(%s): %w", fn.Name, err)
 		}
-		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
+		entry := t4iface.InterfaceFunctionContractV1{
 			Name:     fn.Name,
 			Digest:   contract.Digest,
 			Contract: contract,
-		})
+		}
+		for _, effect := range contract.Effects {
+			if effect != "mem" {
+				continue
+			}
+			entry.RequiresMemDomain = true
+			entry.LogicalCallABIDigest, err = callabi.DeriveLogicalCallABIDigestV3(
+				callabi.LogicalCallABIRequestV3{
+					FunctionContractDigest: contract.Digest,
+					RequiresMemDomain:      true,
+				},
+			)
+			if err != nil {
+				return nil, fmt.Errorf("logical CallABI for %s: %w", fn.Name, err)
+			}
+			break
+		}
+		report.Functions = append(report.Functions, entry)
 	}
 	pool, err := t09PublicReleaseDescriptorPool(report.Functions, checked)
 	if err != nil {

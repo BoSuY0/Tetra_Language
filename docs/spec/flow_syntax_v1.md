@@ -77,6 +77,32 @@ v0.17 enforces the first MVP effect set: `alloc`, `mem`, `io`, `mmio`,
 `islands`, `capability`, `link`, `control`, `runtime`, and `actors`.
 Aliases `cap.mem` and `cap.io` are accepted for `mem` and `io`.
 
+TD-005-RS relation operations require the `actors` effect and a current Actor
+entry context. The compiler owns typed relation handles, erased lifecycle
+identities, and system-event construction. An integer cast, ordinary mailbox
+send, or erased identity cannot create monitor cancellation authority. The
+generated source and physical binding is
+`docs/contracts/actors/system-message-schema.v1.json`, with active physical
+digest
+`2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4`.
+Generated interface contract blocks repeat this binding and reject a missing or
+stale relation digest before imported declarations are used.
+
+TD-005-RS restart factories are a closed compiler contract, not general
+function values. The accepted initializer signature is exactly
+`(config: borrow []UInt8) -> S`. The declaration must be named, monomorphic,
+synchronous, nonthrowing, noncapturing, and free of ambient effects. Runtime
+config lookup, generic or async factories, closure capture, `throws`, and
+incomplete release descriptors reject before object emission. The current
+concrete byte type spelling in library fixtures is `u8`; it projects to the
+same frozen `UInt8` source-contract type.
+
+An application specification names one static supervisor root. Registry names
+must be canonical static literals. Runtime strings, interpolation, cycles,
+self edges, multiple parents, unreachable specifications, and a second root
+reject before image emission. These forms do not add indirect dispatch or a
+general callable surface.
+
 Function-call argument labels such as `add(a: 1, b: 2)` are planned for a later
 release. The MVP parser keeps `TypeName(field: value)` syntax for type-like
 struct constructors such as `Vec2(x: 40)`, so lowercase/function-like callees
@@ -770,8 +796,12 @@ adds
 `core.task_spawn_i32("worker")`, `core.task_spawn_group_i32(group, "worker")`,
 `core.task_join_i32(task)`, and `core.task_join_result_i32(task)` for
 zero-argument synchronous `i32` workers; these APIs require `uses runtime`.
-Task groups expose typed handles and cancellation state, while structured
-concurrency remains post-v1.
+Those `core.task_*` entries are legacy-profile inputs and are not adapters for
+the full-v1 object boundary. Canonical full-v1 structured concurrency uses the
+opaque, affine `TaskScope<'scope>` and `Task<'scope, E>` contract frozen by
+`docs/architecture/actor_language_api_v1.md`. Its source/type identity is
+mandatory in v1; physical runtime and lifecycle integration remain ordered
+successor work in the active v1 task graph, not a post-v1 deferral.
 
 Typed task handles are currently bounded to native runtime wrappers for slot
 counts `2..8`. Slot counts `2..4` use the direct runtime join ABI, and slot
@@ -958,8 +988,10 @@ slice, richer ADT constructors/destructuring, exhaustive integer match checking,
 collection `for` exhaustiveness improvements, Callable Level 2 captured-closure
 semantics, full first-class function-value/callable matrix, effect
 polymorphism/inference, protocol-bound generic dispatch, implicit receiver-call
-syntax, distributed actors, and structured concurrency are planned for later
-releases.
+syntax, and distributed actors are planned for later releases. Structured
+concurrency is part of the canonical v1 surface under the frozen
+`docs/architecture/actor_language_api_v1.md` contract and its active v1
+successor phases.
 
 These boundaries are negative release guarantees, not undocumented extension
 points. In v1.0 planning, richer ADT constructors/destructuring, nested payload

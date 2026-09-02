@@ -1,0 +1,160 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v95",
+  "generation": "product-orchestration-v97",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v97.json",
+      "bytes_u64": "969226",
+      "sha256": "4614017129dde7278e4abe884669eedfd3c4d1e626b556d85694266c8f24fb08"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v97.json",
+      "bytes_u64": "4892578",
+      "sha256": "d1cbc43e576cf74d4f0e2e996c320ebdc0b0f2142b10e9a17a94f921e588016d"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v96.json",
+      "bytes_u64": "32057",
+      "sha256": "fb1a9f20920461ad8e10a687973e89c5424de13f4b81abda90e27cf3caffa151"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v96.json",
+      "bytes_u64": "4770800",
+      "sha256": "9c7ff44d626a2433d5575b633a747fcddee72eddde9fca4a993ef810cd694b7e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v97.json",
+      "bytes_u64": "10666481",
+      "sha256": "ed910f0c2a018c8d6b29eea0ac252d9c0d8d75df214b8d7185db66128df0ff41"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v97.json",
+      "bytes_u64": "59076751",
+      "sha256": "e8298b8a72880aeb806e0ec3c1bcaf006f0dfb1a52fd445c48c2d1c4ad8c5297"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v99.json",
+      "bytes_u64": "147246",
+      "sha256": "17cce897c26d9d3029608d0764ead58e130a18374fe95e49dfab77093cae4361"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v97.json",
+      "bytes_u64": "87300",
+      "sha256": "6a63ea00a7a303982889f82ed6f2321052c75c593904b4194beb45a15dcffb24"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v96.json",
+      "bytes_u64": "357398",
+      "sha256": "3fdbadc13956c987c83a958fe438bd15acb91060000e445d8c120b2aa8dfc04e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v97.json",
+      "bytes_u64": "5255",
+      "sha256": "af4ded269c6e2f268adc9a9b9cba23ba862091f0e03fa28f775045686cabff06"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v96.json",
+      "bytes_u64": "250524",
+      "sha256": "e26b3adfc5b214f9b05053ceb1dc03b601b8d3c46c137ea09a4e817df80418c7"
+    },
+    {
+      "path": "docs/plans/2026-08-23-tetra-v1-product-orchestration-v97-v1-063a-actor-slot-implementation-output-phase-successor.md",
+      "bytes_u64": "401",
+      "sha256": "f8ddd5cc2fa17928a2e42a128e1662aac8eee401c4c41c8845829bf4fd55d9c8"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases-v1-023i.v97.json",
+      "bytes_u64": "362923",
+      "sha256": "58f2d1787f83f8c9a6a15d0483e51c816814e77656cf482c4f5cd0b761d1bc3b"
+    }
+  ],
+  "member_count": 13,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v96.json",
+      "bytes_u64": "6623",
+      "sha256": "245d26b9e06c7742c516b87e621c5ff09701cf71e23f41e36c4fc6b68f7332b1"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v96.py",
+      "bytes_u64": "55901",
+      "sha256": "341a5797e1b1bc5b4b2055bbce8c5d5fa52aba70e754ed41a0783090152e2cf5"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v96.py",
+      "bytes_u64": "1478",
+      "sha256": "f472b860b816762eb696ea5036d3d62d7bc80bf923a8e433ee54b6d300bce5a3"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v96_v1_045_numerical_closure_producer_phase_successor_test.py",
+      "bytes_u64": "17743",
+      "sha256": "8050b4c4d22a744b26e71ad1752625e76a724fa4aabec1205f396055b30b5ce0"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v97.py",
+      "bytes_u64": "42882",
+      "sha256": "0e23e168f2ce0cbf120f55049ca4815ead8c3bb341a415c89914f69a03e0f245"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v97.py",
+      "bytes_u64": "1478",
+      "sha256": "e3362fa5c31eb248a53008f1b9a2a1f39317215eaeaede5de1e4ed5f1919d132"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v97_v1_063a_actor_slot_output_phase_successor_test.py",
+      "bytes_u64": "11615",
+      "sha256": "9a54fa73bdf9ba4f944d49360d46615adaeec884475f13f68d2819f8ee71dcee"
+    },
+    {
+      "path": "tools/internal/v1roadmapexec/controller/product.go",
+      "bytes_u64": "12633",
+      "sha256": "5e4ffde377b9ed5ef6fe55752f998ee8a98501fa6a217a3944e18dc88f5bd86c"
+    },
+    {
+      "path": "docs/architecture/actor_runtime_v1.md",
+      "bytes_u64": "162160",
+      "sha256": "9299d077346270407d0666e9bc153680460cf1c586de4f3ba200fe2e1e6b29da"
+    },
+    {
+      "path": "docs/architecture/actor_runtime_integrated_v1.md",
+      "bytes_u64": "73654",
+      "sha256": "9cc263f0a91c15677222a3df03608c060612f1f6e3d7dcd06c0078a59c21068e"
+    },
+    {
+      "path": "docs/architecture/actor_task_composite_layout_v1.md",
+      "bytes_u64": "22249",
+      "sha256": "a84cdcaf980f80b30dfc8b18e08f16b86c05ae5ef367b03d394374f86edecc02"
+    },
+    {
+      "path": "docs/architecture/execution_kernel_memrt_binding_v1.md",
+      "bytes_u64": "257375",
+      "sha256": "4c21c4eca584caa3eea47e0884526148a5cbdde02db295c164d4577c9390f64e"
+    },
+    {
+      "path": "docs/architecture/object_contract_digest_table_v1.md",
+      "bytes_u64": "40167",
+      "sha256": "46fcb7f01b9344943f25b7a506ea86cc941cadc0ce4891780db8720fc144ee31"
+    },
+    {
+      "path": "docs/architecture/scalar_abi_v1.md",
+      "bytes_u64": "27970",
+      "sha256": "0f969bdfbf2c1599c2e1b4302bb3542f677d77ee360ba3da4d7335e0e87e74bb"
+    },
+    {
+      "path": "docs/architecture/shared_runtime_digest_cascade_authority_successor_v1.md",
+      "bytes_u64": "6940",
+      "sha256": "11fa7e1efbeaad446d8646474f32cc3a09c7a6c7675c56ff59cb72bafd1c1ebf"
+    },
+    {
+      "path": "docs/architecture/kernel_memrt_runtime_free_row_successor_v1.md",
+      "bytes_u64": "4469",
+      "sha256": "9393d19961cf14f8db3a7835292eb3ab1f0edfa9a083a37150566b0c64749dc8"
+    },
+    {
+      "path": "docs/architecture/actor_slot_implementation_output_phase_successor_v1.md",
+      "bytes_u64": "3811",
+      "sha256": "8e96380d5f9d98c12c4b4619a5e5880fdf259e19a069ecef33dc2cc87c214f62"
+    }
+  ],
+  "source_row_count": 17
+}

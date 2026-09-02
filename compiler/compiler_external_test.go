@@ -255,7 +255,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let _stored: Int = core.store_i32(p, 7, mem)
     return 7
 `
@@ -351,10 +351,24 @@ uses alloc, mem:
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
 			outPath := filepath.Join(dir, strings.ReplaceAll(tt.target, "-", "_"))
-			if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tt.target, compiler.BuildOptions{
+			_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tt.target, compiler.BuildOptions{
 				Jobs:            1,
 				EmitAllocReport: true,
-			}); err != nil {
+			})
+			if tt.target != "linux-x64" {
+				want := "target \"" + tt.target +
+					"\" has no physical adapter for hidden Memory or owner-token CallABI v3"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("BuildFileWithStatsOpt error = %v, want %q", err, want)
+				}
+				for _, artifact := range []string{outPath, outPath + ".alloc.json"} {
+					if _, statErr := os.Stat(artifact); !os.IsNotExist(statErr) {
+						t.Fatalf("unsupported target wrote %s (stat error %v)", artifact, statErr)
+					}
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt: %v", err)
 			}
 
@@ -703,7 +717,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let _: UInt8 = core.store_u8(core.ptr_add(p, 1, mem), 7, mem)
         return core.load_u8(core.ptr_add(p, 1, mem), mem)
     return 0
@@ -735,9 +749,9 @@ uses alloc, capability, mem:
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatalf("parse memory report: %v", err)
 	}
-	if report.SchemaVersion != "tetra.memory-report.v1" {
+	if report.SchemaVersion != "tetra.memory-report.v2" {
 		t.Fatalf(
-			"schema_version = %q, want tetra.memory-report.v1",
+			"schema_version = %q, want tetra.memory-report.v2",
 			report.SchemaVersion,
 		)
 	}
@@ -1371,10 +1385,10 @@ func TestBuildBoundsReportDoesNotClaimProofForInvalidConstructorLoop(t *testing.
 	srcPath := filepath.Join(dir, "app.tetra")
 	outPath := filepath.Join(dir, "app")
 	src := `
-func sum_bad(isl: island) -> Int
-uses alloc, islands, mem:
+func sum_bad() -> Int
+uses alloc, mem:
     var total = 0
-    for x in core.island_make_i32(isl, 0 - 1):
+    for x in make_i32(0 - 1):
         total = total + x
     return total
 
@@ -1587,6 +1601,40 @@ func main() -> Int:
 
 // ---- explain_reports_memory_test.go ----
 
+type memoryReportTestProjection struct {
+	claims            map[string]bool
+	aliasStates       map[string]bool
+	hasPLIRSourceFact bool
+}
+
+func decodeMemoryReportTestProjection(
+	t *testing.T,
+	raw []byte,
+) memoryReportTestProjection {
+	t.Helper()
+	var report struct {
+		Rows []struct {
+			Claim        string `json:"claim"`
+			AliasState   string `json:"alias_state"`
+			SourceFactID string `json:"source_fact_id"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("parse memory report: %v", err)
+	}
+	projection := memoryReportTestProjection{
+		claims:      make(map[string]bool),
+		aliasStates: make(map[string]bool),
+	}
+	for _, row := range report.Rows {
+		projection.claims[row.Claim] = true
+		projection.aliasStates[row.AliasState] = true
+		projection.hasPLIRSourceFact = projection.hasPLIRSourceFact ||
+			strings.HasPrefix(row.SourceFactID, "plir:")
+	}
+	return projection
+}
+
 func TestBuildReportsShowBorrowedReturnNoAllocationAndCopyOwnership(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -1657,15 +1705,16 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
+	projection := decodeMemoryReportTestProjection(t, memoryRaw)
 	for _, want := range []string{
-		`"claim": "borrowed_imm"`,
-		`"claim": "no_escape"`,
-		`"claim": "borrow_owner"`,
-		`"claim": "borrow_source_fact_id"`,
-		`"claim": "copy_owned"`,
-		`"claim": "copy_source_fact_id"`,
+		"borrowed_imm",
+		"no_escape",
+		"borrow_owner",
+		"borrow_source_fact_id",
+		"copy_owned",
+		"copy_source_fact_id",
 	} {
-		if !strings.Contains(string(memoryRaw), want) {
+		if !projection.claims[want] {
 			t.Fatalf("memory report missing %s:\n%s", want, memoryRaw)
 		}
 	}
@@ -1751,10 +1800,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	if !strings.Contains(
-		string(memoryRaw),
-		`"claim": "copy_into_destination_fact_id"`,
-	) {
+	projection := decodeMemoryReportTestProjection(t, memoryRaw)
+	if !projection.claims["copy_into_destination_fact_id"] {
 		t.Fatalf("memory report missing copy_into destination fact:\n%s", memoryRaw)
 	}
 }
@@ -1808,17 +1855,19 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	memoryText := string(memoryRaw)
+	projection := decodeMemoryReportTestProjection(t, memoryRaw)
 	for _, want := range []string{
-		`"claim": "no_alias"`,
-		`"claim": "mutable_exclusive"`,
-		`"claim": "start_inout_exclusive"`,
-		`"claim": "end_inout_exclusive"`,
-		`"alias_state": "mutable_exclusive"`,
+		"no_alias",
+		"mutable_exclusive",
+		"start_inout_exclusive",
+		"end_inout_exclusive",
 	} {
-		if !strings.Contains(memoryText, want) {
-			t.Fatalf("memory report missing %s:\n%s", want, memoryText)
+		if !projection.claims[want] {
+			t.Fatalf("memory report missing %s:\n%s", want, memoryRaw)
 		}
+	}
+	if !projection.aliasStates["mutable_exclusive"] {
+		t.Fatalf("memory report missing mutable_exclusive alias state:\n%s", memoryRaw)
 	}
 }
 
@@ -1832,7 +1881,7 @@ func TestBuildReportsShowFunctionSummaryFacts(t *testing.T) {
 	outPath := filepath.Join(dir, "app")
 	src := `
 enum MoveMsg:
-    case take(island)
+    case take(Int)
 
 var g_counter: i32
 
@@ -1842,10 +1891,6 @@ func worker() -> Int:
 func borrowed(xs: borrow []u8) -> borrow []u8
 uses mem:
     return xs.window(0, 1).borrow()
-
-func owned(xs: borrow []u8) -> []u8
-uses alloc, mem:
-    return xs.copy()
 
 func mutate(dst: inout []u8) -> Int
 uses mem:
@@ -1857,14 +1902,13 @@ uses actors:
     return 0
 
 func main() -> Int
-uses actors, alloc, capability, islands, mem, runtime:
+uses actors, alloc, capability, mem, runtime:
     var xs: []u8 = make_u8(2)
     xs[0] = 3
     let view: []u8 = borrowed(xs)
-    let copied: []u8 = owned(view)
     var dst: []u8 = make_u8(2)
     let _mutated: Int = mutate(dst)
-    g_counter = copied[0]
+    g_counter = view[0]
     let task: task.i32 = core.task_spawn_i32("worker")
     let joined: Int = core.task_join_i32(task)
     let peer: actor = core.spawn("worker")
@@ -1872,9 +1916,8 @@ uses actors, alloc, capability, islands, mem, runtime:
     let _consumed: Int = consume_peer(peer2)
     unsafe:
         let _mem: cap.mem = core.cap_mem()
-        var isl: island = core.island_new(16)
-        let _sent_actor: Int = core.send_typed(peer, MoveMsg.take(isl))
-        let _raw: ptr = core.alloc_bytes(8)
+        let _sent_actor: Int = core.send_typed(peer, MoveMsg.take(42))
+        let _raw: ptr = core.__alloc_bytes_internal(8)
     return g_counter + joined
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -1892,22 +1935,73 @@ uses actors, alloc, capability, islands, mem, runtime:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	memoryText := string(memoryRaw)
+	projections := []memoryReportTestProjection{
+		decodeMemoryReportTestProjection(t, memoryRaw),
+	}
+	ownedSrcPath := filepath.Join(dir, "owned-report.tetra")
+	ownedOutPath := filepath.Join(dir, "owned-report")
+	ownedSrc := `
+func owned(xs: borrow []u8) -> []u8
+uses alloc, mem:
+    return xs.copy()
+
+func main() -> Int
+uses alloc, mem:
+    var xs: []u8 = make_u8(2)
+    let copied: []u8 = owned(xs)
+    return copied[0]
+`
+	if err := os.WriteFile(ownedSrcPath, []byte(ownedSrc), 0o644); err != nil {
+		t.Fatalf("write owned source: %v", err)
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		ownedSrcPath,
+		ownedOutPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			Jobs:             1,
+			EmitPLIR:         true,
+			EmitMemoryReport: true,
+			MemoryRuntimeV2:  true,
+		},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt owned report: %v", err)
+	}
+	ownedMemoryRaw, err := os.ReadFile(ownedOutPath + ".memory.json")
+	if err != nil {
+		t.Fatalf("read owned memory report: %v", err)
+	}
+	projections = append(projections, decodeMemoryReportTestProjection(t, ownedMemoryRaw))
 	for _, want := range []string{
-		`"claim": "returns_borrow_from_param"`,
-		`"claim": "may_return_region"`,
-		`"claim": "returns_owned_new_allocation"`,
-		`"claim": "may_store_global"`,
-		`"claim": "may_escape_to_actor"`,
-		`"claim": "may_escape_to_task"`,
-		`"claim": "may_consume_param"`,
-		`"claim": "may_mutate_inout"`,
-		`"claim": "requires_effects"`,
-		`"source_fact_id": "plir:`,
+		"returns_borrow_from_param",
+		"may_return_region",
+		"returns_owned_new_allocation",
+		"may_store_global",
+		"may_escape_to_actor",
+		"may_escape_to_task",
+		"may_consume_param",
+		"may_mutate_inout",
+		"requires_effects",
 	} {
-		if !strings.Contains(memoryText, want) {
-			t.Fatalf("memory report missing %s:\n%s", want, memoryText)
+		found := false
+		for _, projection := range projections {
+			found = found || projection.claims[want]
 		}
+		if !found {
+			t.Fatalf(
+				"memory reports missing %s:\n%s\n%s",
+				want,
+				memoryRaw,
+				ownedMemoryRaw,
+			)
+		}
+	}
+	hasPLIRSourceFact := false
+	for _, projection := range projections {
+		hasPLIRSourceFact = hasPLIRSourceFact || projection.hasPLIRSourceFact
+	}
+	if !hasPLIRSourceFact {
+		t.Fatalf("memory reports missing PLIR source fact:\n%s\n%s", memoryRaw, ownedMemoryRaw)
 	}
 }
 
@@ -1935,7 +2029,7 @@ uses alloc, capability, mem:
     let copied: []u8 = owned(view)
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let _: UInt8 = core.store_u8(core.ptr_add(p, 1, mem), 7, mem)
     return copied[0]
 `
@@ -2008,6 +2102,7 @@ func buildMemoryReportFactKeys(
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
 		Jobs:             1,
 		EmitMemoryReport: true,
+		MemoryRuntimeV2:  true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt %s: %v", outPath, err)
 	}
@@ -2627,36 +2722,25 @@ uses alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
+	prog, err := compiler.Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := compiler.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if _, err := compiler.BuildPLIR(checked); err != nil {
+		t.Fatalf("BuildPLIR: %v", err)
+	}
+	_, err = compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
 		Jobs:             1,
 		EmitMemoryReport: true,
 		EmitAllocReport:  true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	})
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("native Island build error = %v, want ISLANDV2001", err)
 	}
-
-	raw, err := os.ReadFile(outPath + ".memory.json")
-	if err != nil {
-		t.Fatalf("read memory report: %v", err)
-	}
-	if err := memoryfacts.ValidateReportJSON(raw); err != nil {
-		t.Fatalf("ValidateReportJSON: %v\n%s", err, raw)
-	}
-	var report memoryfacts.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
-		t.Fatalf("parse memory report: %v", err)
-	}
-	for _, row := range report.Rows {
-		if row.ActualLoweringStorage == memoryfacts.StorageExplicitIsland &&
-			row.ClaimLevel == memoryfacts.ClaimValidated &&
-			row.LoweredArtifactID != "" {
-			return
-		}
-	}
-	t.Fatalf(
-		"missing validated ExplicitIsland memory row with lowered artifact: %+v",
-		report.Rows,
-	)
 }
 
 func TestBuildExplainReportsMachineScalarBackendPath(t *testing.T) {

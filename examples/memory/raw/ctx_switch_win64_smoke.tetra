@@ -2,6 +2,9 @@
 // Boots a second stack, switches to it, then switches back.
 var g_main_slot: ptr
 var g_fiber_slot: ptr
+var g_main_slot_storage: [2]i32
+var g_fiber_slot_storage: [2]i32
+var g_stack_storage: [4096]u8
 
 func trampoline() -> i32
 uses capability, control, mem, runtime:
@@ -15,11 +18,11 @@ uses alloc, capability, control, link, mem, runtime:
     var out: i32 = 0
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var main_slot: ptr = core.alloc_bytes(8)
-        var fiber_slot: ptr = core.alloc_bytes(8)
-        g_main_slot = main_slot
-        g_fiber_slot = fiber_slot
-        var stack: ptr = core.alloc_bytes(4096)
+        g_main_slot = g_main_slot_storage.ptr
+        g_fiber_slot = g_fiber_slot_storage.ptr
+        var main_slot: ptr = g_main_slot
+        var fiber_slot: ptr = g_fiber_slot
+        var stack: ptr = g_stack_storage.ptr
         var sp: ptr = core.ptr_add(stack, 4096, mem)
         sp = core.ptr_add(sp, -8, mem)
         var _ret: ptr = core.store_ptr(sp, core.sym_addr("trampoline"), mem)

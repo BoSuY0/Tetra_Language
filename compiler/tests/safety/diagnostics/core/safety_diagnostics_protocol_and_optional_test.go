@@ -389,14 +389,14 @@ uses alloc, islands, mem:
         let choice: Choice = choose()
         match choice:
         case Choice.freeit:
-            free(isl)
+            drop(isl)
         case Choice.keep:
             let kept: Int = 0
-        free(isl)
+        drop(isl)
     }
     return 0
 `,
-			wantText: "may have been freed after control-flow merge",
+			wantText: "may have been dropped after control-flow merge",
 		},
 	}
 
@@ -518,7 +518,7 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         match maybe:
         case some(other):
-            free(other)
+            drop(other)
             return use(maybe)
         case none:
             return 0
@@ -529,7 +529,7 @@ uses alloc, islands, mem:
 		assertOptionalPayloadWholeValueDiagnostic(
 			t,
 			err,
-			"cannot use freed resource 'maybe.$elem'",
+			"cannot use dropped resource 'maybe.$elem'",
 		)
 	})
 
@@ -540,12 +540,12 @@ uses alloc, islands, mem:
 pub func use(value: island?) -> Int:
     return 0
 
-pub func leak(maybe: island?) -> Int
+pub func leak(maybe: consume island?) -> Int
 uses alloc, islands, mem:
     unsafe {
         match maybe:
         case some(other):
-            free(other)
+            drop(other)
             return use(maybe)
         case none:
             return 0
@@ -569,7 +569,7 @@ func main() -> Int:
 		assertOptionalPayloadWholeValueDiagnostic(
 			t,
 			err,
-			"cannot use freed resource 'maybe.$elem'",
+			"cannot use dropped resource 'maybe.$elem'",
 		)
 	})
 }

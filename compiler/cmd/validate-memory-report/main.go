@@ -1,71 +1,100 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"tetra_language/internal/strictjson"
 
 	memoryfacts "tetra_language/compiler/internal/memoryfacts"
+	runtimeabi "tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 )
 
-const reportSchemaV1 = "tetra.memory-report.v1"
+const reportSchemaV2 = "tetra.memory-report.v2"
 
 type memoryReport struct {
-	SchemaVersion string            `json:"schema_version"`
-	Rows          []memoryReportRow `json:"rows"`
+	BudgetRollup    memoryfacts.ReportBudgetRollup    `json:"budget_rollup"`
+	DomainSummaries []memoryfacts.ReportDomainSummary `json:"domain_summaries"`
+	Rows            []memoryReportRow                 `json:"rows"`
+	SchemaVersion   string                            `json:"schema_version"`
+	raw             []byte                            `json:"-"`
 }
 
 type memoryReportRow struct {
-	ProgramID             string `json:"program_id,omitempty"`
-	FunctionID            string `json:"function_id,omitempty"`
-	ContractSchema        string `json:"contract_schema,omitempty"`
-	ContractDigest        string `json:"contract_digest,omitempty"`
-	ValueID               string `json:"value_id,omitempty"`
-	IslandID              string `json:"island_id,omitempty"`
-	Epoch                 int    `json:"epoch,omitempty"`
-	BaseID                string `json:"base_id,omitempty"`
-	SiteID                string `json:"site_id,omitempty"`
-	SourceSpan            string `json:"source_span,omitempty"`
-	SourceFactID          string `json:"source_fact_id,omitempty"`
-	ParentFactID          string `json:"parent_fact_id,omitempty"`
-	LoweredArtifactID     string `json:"lowered_artifact_id,omitempty"`
-	SourceStage           string `json:"source_stage,omitempty"`
-	Claim                 string `json:"claim,omitempty"`
-	ClaimLevel            string `json:"claim_level,omitempty"`
-	ProvenanceClass       string `json:"provenance_class,omitempty"`
-	OwnerID               string `json:"owner_id,omitempty"`
-	DomainKind            string `json:"domain_kind,omitempty"`
-	DomainID              string `json:"domain_id,omitempty"`
-	DomainOwnerID         string `json:"domain_owner_id,omitempty"`
-	TransferKind          string `json:"transfer_kind,omitempty"`
-	TransferProofID       string `json:"transfer_proof_id,omitempty"`
-	SourceConsumed        bool   `json:"source_consumed,omitempty"`
-	LiveBorrowCrossing    bool   `json:"live_borrow_crossing,omitempty"`
-	DestinationActive     bool   `json:"destination_active,omitempty"`
-	ParamIndex            *int   `json:"param_index,omitempty"`
-	ParamPath             string `json:"param_path,omitempty"`
-	BorrowState           string `json:"borrow_state,omitempty"`
-	EscapeState           string `json:"escape_state,omitempty"`
-	AliasState            string `json:"alias_state,omitempty"`
-	UnsafeClass           string `json:"unsafe_class,omitempty"`
-	AllocationSiteID      string `json:"allocation_site_id,omitempty"`
-	PlannedStorage        string `json:"planned_storage,omitempty"`
-	ActualLoweringStorage string `json:"actual_lowering_storage,omitempty"`
-	ProofID               string `json:"proof_id,omitempty"`
-	ProofKind             string `json:"proof_kind,omitempty"`
-	ProofSubjectBaseID    string `json:"proof_subject_base_id,omitempty"`
-	ProofIndexValueID     string `json:"proof_index_value_id,omitempty"`
-	ProofOperation        string `json:"proof_operation,omitempty"`
-	ProofRange            string `json:"proof_range,omitempty"`
-	ValidatorName         string `json:"validator_name,omitempty"`
-	ValidatorStatus       string `json:"validator_status,omitempty"`
-	CostClass             string `json:"cost_class,omitempty"`
-	NormalBuildCheck      bool   `json:"normal_build_check,omitempty"`
-	Reason                string `json:"reason,omitempty"`
+	ProgramID                   string   `json:"program_id,omitempty"`
+	FunctionID                  string   `json:"function_id,omitempty"`
+	ContractSchema              string   `json:"contract_schema,omitempty"`
+	ContractDigest              string   `json:"contract_digest,omitempty"`
+	ValueID                     string   `json:"value_id,omitempty"`
+	IslandID                    string   `json:"island_id,omitempty"`
+	Epoch                       int      `json:"epoch,omitempty"`
+	BaseID                      string   `json:"base_id,omitempty"`
+	SiteID                      string   `json:"site_id,omitempty"`
+	SourceSpan                  string   `json:"source_span,omitempty"`
+	SourceFactID                string   `json:"source_fact_id,omitempty"`
+	ParentFactID                string   `json:"parent_fact_id,omitempty"`
+	LoweredArtifactID           string   `json:"lowered_artifact_id,omitempty"`
+	SourceStage                 string   `json:"source_stage,omitempty"`
+	Claim                       string   `json:"claim,omitempty"`
+	ClaimLevel                  string   `json:"claim_level,omitempty"`
+	ProvenanceClass             string   `json:"provenance_class,omitempty"`
+	OwnerID                     string   `json:"owner_id,omitempty"`
+	DomainKind                  string   `json:"domain_kind,omitempty"`
+	DomainID                    string   `json:"domain_id,omitempty"`
+	DomainOwnerID               string   `json:"domain_owner_id,omitempty"`
+	BudgetMode                  string   `json:"budget_mode,omitempty"`
+	BudgetBytes                 *uint64  `json:"budget_bytes,omitempty"`
+	TransferKind                string   `json:"transfer_kind,omitempty"`
+	TransferProofID             string   `json:"transfer_proof_id,omitempty"`
+	SourceConsumed              bool     `json:"source_consumed,omitempty"`
+	LiveBorrowCrossing          bool     `json:"live_borrow_crossing,omitempty"`
+	DestinationActive           bool     `json:"destination_active,omitempty"`
+	ParamIndex                  *int     `json:"param_index,omitempty"`
+	ParamPath                   string   `json:"param_path,omitempty"`
+	BorrowState                 string   `json:"borrow_state,omitempty"`
+	EscapeState                 string   `json:"escape_state,omitempty"`
+	AliasState                  string   `json:"alias_state,omitempty"`
+	UnsafeClass                 string   `json:"unsafe_class,omitempty"`
+	AllocationSiteID            string   `json:"allocation_site_id,omitempty"`
+	ReleaseDescriptorID         string   `json:"release_descriptor_id,omitempty"`
+	ReleaseBindingID            string   `json:"release_binding_id,omitempty"`
+	ReleaseBindingDigest        string   `json:"release_binding_digest,omitempty"`
+	ReleaseValueID              string   `json:"release_value_id,omitempty"`
+	ReleaseBirthID              string   `json:"release_birth_id,omitempty"`
+	ReleaseAction               string   `json:"release_action,omitempty"`
+	ReleaseUseRole              string   `json:"release_use_role,omitempty"`
+	ReleaseGuardIDs             []string `json:"release_guard_ids,omitempty"`
+	ReleaseLeafPath             string   `json:"release_leaf_path,omitempty"`
+	ReleaseTokenValueID         string   `json:"release_token_value_id,omitempty"`
+	ReleaseTokenOrdinal         *uint32  `json:"release_token_ordinal,omitempty"`
+	ReleaseAllocationKind       string   `json:"release_allocation_kind,omitempty"`
+	ReleaseAllocationValueID    string   `json:"release_allocation_value_id,omitempty"`
+	ReleaseDropFlagID           string   `json:"release_drop_flag_id,omitempty"`
+	ReleaseDropFlagMode         string   `json:"release_drop_flag_mode,omitempty"`
+	ReleaseDropFlagStateValueID string   `json:"release_drop_flag_state_value_id,omitempty"`
+	ReleaseDropFlagWordIndex    *uint32  `json:"release_drop_flag_word_index,omitempty"`
+	ReleaseDropFlagBitIndex     *uint8   `json:"release_drop_flag_bit_index,omitempty"`
+	EarlyReleaseSafe            bool     `json:"early_release_safe,omitempty"`
+	PlannedStorage              string   `json:"planned_storage,omitempty"`
+	ActualLoweringStorage       string   `json:"actual_lowering_storage,omitempty"`
+	ProofID                     string   `json:"proof_id,omitempty"`
+	ProofKind                   string   `json:"proof_kind,omitempty"`
+	ProofSubjectBaseID          string   `json:"proof_subject_base_id,omitempty"`
+	ProofIndexValueID           string   `json:"proof_index_value_id,omitempty"`
+	ProofOperation              string   `json:"proof_operation,omitempty"`
+	ProofRange                  string   `json:"proof_range,omitempty"`
+	ValidatorName               string   `json:"validator_name,omitempty"`
+	ValidatorStatus             string   `json:"validator_status,omitempty"`
+	CostClass                   string   `json:"cost_class,omitempty"`
+	NormalBuildCheck            bool     `json:"normal_build_check,omitempty"`
+	Reason                      string   `json:"reason,omitempty"`
 }
 
 type allocationPlanReport struct {
@@ -117,25 +146,83 @@ type allocationMemoryDomain struct {
 }
 
 func main() {
+	contractsOnly := flag.Bool(
+		"contracts-only",
+		false,
+		"validate the V1-023A memrt v2 contract evidence envelope only",
+	)
 	reportPath := flag.String(
 		"report",
 		"",
-		"path to tetra.memory-report.v1 JSON report",
+		"path to tetra.memory-report.v2 canonical JSON report",
 	)
 	allocReportPath := flag.String(
 		"alloc-report",
 		"",
 		"optional path to paired allocation report for lowered_artifact_id validation",
 	)
+	telemetrySnapshotPath := flag.String(
+		"telemetry-snapshot",
+		"",
+		"path to a tetra.runtime.memory.v4 binary snapshot",
+	)
 	flag.Parse()
-	if *reportPath == "" {
+	if flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "error: positional arguments are forbidden")
+		os.Exit(2)
+	}
+	if strings.TrimSpace(*telemetrySnapshotPath) != "" {
+		if *contractsOnly || strings.TrimSpace(*reportPath) != "" ||
+			strings.TrimSpace(*allocReportPath) != "" {
+			fmt.Fprintln(
+				os.Stderr,
+				"error: --telemetry-snapshot is mutually exclusive with report modes",
+			)
+			os.Exit(2)
+		}
+		if err := validateMemoryTelemetrySnapshot(*telemetrySnapshotPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if strings.TrimSpace(*reportPath) == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
 		os.Exit(2)
+	}
+	if *contractsOnly && strings.TrimSpace(*allocReportPath) != "" {
+		fmt.Fprintln(os.Stderr, "error: --alloc-report is forbidden with --contracts-only")
+		os.Exit(2)
+	}
+	if *contractsOnly {
+		repoRoot, err := os.Getwd()
+		if err == nil {
+			err = validateMemoryRuntimeV2ContractsReport(*reportPath, repoRoot)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := validateMemoryReportWithAllocReport(*reportPath, *allocReportPath); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func validateMemoryTelemetrySnapshot(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(raw); err != nil {
+		return fmt.Errorf("validate telemetry snapshot structure: %w", err)
+	}
+	if err := runtimeabi.ValidateMemoryTelemetryV4FunctionalInvariants(raw); err != nil {
+		return fmt.Errorf("validate telemetry snapshot invariants: %w", err)
+	}
+	return nil
 }
 
 func validateMemoryReport(path string) error {
@@ -182,6 +269,7 @@ func readMemoryReport(path string) (memoryReport, error) {
 			err,
 		)
 	}
+	report.raw = append([]byte(nil), raw...)
 	return report, nil
 }
 
@@ -195,6 +283,156 @@ func readAllocationReport(path string) (allocationPlanReport, error) {
 		return allocationPlanReport{}, fmt.Errorf("parse allocation report: %w", err)
 	}
 	return report, nil
+}
+
+func memoryRuntimeV2ContractsOnlyLocators() []string {
+	locators := runtimeabi.MemoryRuntimeV2ContractArtifactLocators()
+	return append(
+		locators,
+		"docs/contracts/memory/memrt-worker-tls-control.v1.json",
+	)
+}
+
+func validateMemoryRuntimeV2ContractsReport(reportPath, repoRoot string) error {
+	raw, err := os.ReadFile(reportPath)
+	if err != nil {
+		return fmt.Errorf("contracts-only read report: %w", err)
+	}
+	document, err := envelope.Validate(raw)
+	if err != nil {
+		return fmt.Errorf("contracts-only evidence envelope: %w", err)
+	}
+	if document.TaskID != "V1-023A" {
+		return fmt.Errorf(
+			"contracts-only task_id = %q, want V1-023A",
+			document.TaskID,
+		)
+	}
+	if document.ProducerIdentity != "V1-023A/producer" {
+		return fmt.Errorf(
+			"contracts-only producer_identity = %q, want V1-023A/producer",
+			document.ProducerIdentity,
+		)
+	}
+	if document.Verdict != "PASS" {
+		return fmt.Errorf(
+			"contracts-only verdict = %q, want PASS",
+			document.Verdict,
+		)
+	}
+	if err := validateMemoryRuntimeV2ContractNonclaims(document.Nonclaims); err != nil {
+		return err
+	}
+	technical := sha256.Sum256([]byte("technical"))
+	if !hasMemoryRuntimeV2DigestBinding(
+		document.ProfileBindings,
+		"evidence-class:technical",
+		fmt.Sprintf("%x", technical),
+	) {
+		return errors.New(
+			"contracts-only profile binding lacks exact technical evidence class",
+		)
+	}
+
+	architecture, err := os.ReadFile(filepath.Join(
+		repoRoot,
+		filepath.FromSlash("docs/architecture/execution_kernel_memrt_binding_v1.md"),
+	))
+	if err != nil {
+		return fmt.Errorf("contracts-only read memrt authority: %w", err)
+	}
+	generatedLocators := runtimeabi.MemoryRuntimeV2ContractArtifactLocators()
+	generated := make(map[string][]byte, len(generatedLocators))
+	allArtifacts := make(map[string][]byte, len(generatedLocators)+1)
+	for _, locator := range generatedLocators {
+		artifact, err := os.ReadFile(filepath.Join(
+			repoRoot,
+			filepath.FromSlash(locator),
+		))
+		if err != nil {
+			return fmt.Errorf("contracts-only read %s: %w", locator, err)
+		}
+		generated[locator] = artifact
+		allArtifacts[locator] = artifact
+	}
+	if err := runtimeabi.ValidateMemoryRuntimeV2ContractArtifacts(
+		architecture,
+		generated,
+	); err != nil {
+		return err
+	}
+	tlsLocator := "docs/contracts/memory/memrt-worker-tls-control.v1.json"
+	tlsArtifact, err := os.ReadFile(filepath.Join(
+		repoRoot,
+		filepath.FromSlash(tlsLocator),
+	))
+	if err != nil {
+		return fmt.Errorf("contracts-only read %s: %w", tlsLocator, err)
+	}
+	if !runtimeabi.ValidateMemrtWorkerTLSControlProjectionV1(tlsArtifact) {
+		return fmt.Errorf("contracts-only stale or mutated %s", tlsLocator)
+	}
+	allArtifacts[tlsLocator] = tlsArtifact
+
+	outputByLocator := make(map[string]envelope.OutputDigest, len(document.Outputs))
+	for _, output := range document.Outputs {
+		if strings.HasPrefix(output.Locator, "reports/v1_0/memory/") {
+			return fmt.Errorf(
+				"contracts-only runtime claim output is forbidden: %s",
+				output.Locator,
+			)
+		}
+		outputByLocator[output.Locator] = output
+	}
+	for _, locator := range memoryRuntimeV2ContractsOnlyLocators() {
+		output, ok := outputByLocator[locator]
+		if !ok {
+			return fmt.Errorf("contracts-only missing contract output %s", locator)
+		}
+		artifact := allArtifacts[locator]
+		digest := sha256.Sum256(artifact)
+		if output.Kind != "FILE" ||
+			output.BytesU64 != strconv.Itoa(len(artifact)) ||
+			output.SHA256 != fmt.Sprintf("%x", digest) {
+			return fmt.Errorf("contracts-only output digest mismatch for %s", locator)
+		}
+	}
+	return nil
+}
+
+func validateMemoryRuntimeV2ContractNonclaims(nonclaims []string) error {
+	required := map[string]bool{
+		"PRODUCER_VERDICT_IS_NOT_INDEPENDENT_ACCEPTANCE": false,
+		"NO_RELEASE_OR_PROMOTION_AUTHORITY":              false,
+	}
+	if len(nonclaims) != len(required) {
+		return errors.New("contracts-only nonclaims must be the exact closed set")
+	}
+	for _, nonclaim := range nonclaims {
+		if _, ok := required[nonclaim]; !ok {
+			return fmt.Errorf("contracts-only nonclaims contain %q", nonclaim)
+		}
+		required[nonclaim] = true
+	}
+	for nonclaim, present := range required {
+		if !present {
+			return fmt.Errorf("contracts-only nonclaims lack %q", nonclaim)
+		}
+	}
+	return nil
+}
+
+func hasMemoryRuntimeV2DigestBinding(
+	bindings []envelope.DigestBinding,
+	id string,
+	digest string,
+) bool {
+	for _, binding := range bindings {
+		if binding.ID == id && binding.SHA256 == digest {
+			return true
+		}
+	}
+	return false
 }
 
 type allocationArtifact struct {
@@ -619,7 +857,7 @@ func allocationGuardContractForBuiltin(
 	builtin string,
 ) (zero string, negative string, overflow string, ok bool) {
 	switch {
-	case builtin == "core.alloc_bytes":
+	case builtin == "core.__alloc_bytes_internal":
 		return "invalid_precondition", "reject_before_allocation", "reject_before_allocation", true
 	case strings.HasPrefix(builtin, "core.island_make_"):
 		return ("valid_empty_no_metadat" +
@@ -721,14 +959,17 @@ func shouldCompareReportSiteID(id string) bool {
 }
 
 func validateReport(report memoryReport) error {
+	if len(report.raw) > 0 {
+		return memoryfacts.ValidateReportJSON(report.raw)
+	}
 	var issues []string
-	if report.SchemaVersion != reportSchemaV1 {
+	if report.SchemaVersion != reportSchemaV2 {
 		issues = append(
 			issues,
 			fmt.Sprintf(
 				"schema_version is %q, want %q",
 				report.SchemaVersion,
-				reportSchemaV1,
+				reportSchemaV2,
 			),
 		)
 	}

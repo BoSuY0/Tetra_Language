@@ -60,7 +60,7 @@ func TestTypedMessageTagDerivesStableTypeBase(t *testing.T) {
 	}
 }
 
-func TestDecodeRejectsBadHeaderAndInvalidSlotCount(t *testing.T) {
+func TestDecodeMalformedRejectsBadHeaderAndInvalidSlotLimit(t *testing.T) {
 	frame := Frame{
 		Type:         FrameSendI32,
 		SourceNodeID: 1,
@@ -138,7 +138,7 @@ func TestDecodeForActorRuntimeABIV2RejectsOldWireFrame(t *testing.T) {
 	}
 }
 
-func TestEncodeRejectsFramesOutsideProtocolBounds(t *testing.T) {
+func TestEncodeLimitRejectsFramesOutsideProtocolBounds(t *testing.T) {
 	oversized := Frame{
 		Type:         FrameSendTyped,
 		SourceNodeID: 1,

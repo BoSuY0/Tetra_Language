@@ -19,11 +19,14 @@ import (
 	"tetra_language/compiler/internal/backend/wasm32_wasi"
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/backend/windows_x64"
+	"tetra_language/compiler/internal/backend/x64"
 	buildapi "tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/buildlink"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
 	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/buildruntime/memrt"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/buildwasm"
 	"tetra_language/compiler/internal/cache"
 	"tetra_language/compiler/internal/format/tobj"
@@ -31,6 +34,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
@@ -297,6 +301,80 @@ func buildTagFromOptions(opt BuildOptions, linkedObjects []linkedObject) string 
 
 // ---- compiler_native_link.go ----
 
+func attestCompilerGeneratedNativeObject(
+	native nativeBuildTarget,
+	obj *Object,
+) error {
+	if obj == nil {
+		return fmt.Errorf("compiler: missing generated native object")
+	}
+	if err := native.selection.ValidateForTarget(native.target); err != nil {
+		return err
+	}
+	if obj.Target != "" && obj.Target != native.triple {
+		return fmt.Errorf(
+			"compiler: generated native object target %q does not match selection target %q",
+			obj.Target,
+			native.triple,
+		)
+	}
+	want := native.selection.CacheDiscriminator()
+	if obj.CodegenCacheVariant != "" && obj.CodegenCacheVariant != want {
+		return fmt.Errorf(
+			"compiler: generated native object codegen variant %q does not match selection %q",
+			obj.CodegenCacheVariant,
+			want,
+		)
+	}
+	if err := x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		want,
+	); err != nil {
+		return fmt.Errorf("compiler: generated native object emitted ISA requirement: %w", err)
+	}
+	obj.CodegenCacheVariant = want
+	return nil
+}
+
+func normalizeNativeBuildTargetForLink(
+	native nativeBuildTarget,
+	opt BuildOptions,
+) (nativeBuildTarget, error) {
+	triple := strings.TrimSpace(native.triple)
+	if triple == "" {
+		triple = native.target.Triple
+	}
+	if triple == "" {
+		return nativeBuildTarget{}, fmt.Errorf("compiler: missing native target")
+	}
+	if native.target.Triple == "" {
+		target, err := ctarget.Parse(triple)
+		if err != nil {
+			return nativeBuildTarget{}, err
+		}
+		native.target = target
+	}
+	if native.target.Triple != triple {
+		return nativeBuildTarget{}, fmt.Errorf(
+			"compiler: native target %q does not match triple %q",
+			native.target.Triple,
+			triple,
+		)
+	}
+	native.triple = triple
+	if native.selection.TargetTriple() == "" {
+		selection, err := nativeCodegenSelectionForTarget(native.target, opt)
+		if err != nil {
+			return nativeBuildTarget{}, err
+		}
+		native.selection = selection
+	}
+	if err := native.selection.ValidateForTarget(native.target); err != nil {
+		return nativeBuildTarget{}, err
+	}
+	return native, nil
+}
+
 func linkNativeExecutable(
 	outputPath string,
 	native nativeBuildTarget,
@@ -304,7 +382,20 @@ func linkNativeExecutable(
 	checked *semantics.CheckedProgram,
 	objects []*Object,
 	linkedObjects []linkedObject,
+	artifactISARequirements ...*string,
 ) error {
+	if len(artifactISARequirements) > 1 {
+		return fmt.Errorf("compiler: multiple artifact ISA requirement outputs")
+	}
+	var artifactISARequirement *string
+	if len(artifactISARequirements) == 1 {
+		artifactISARequirement = artifactISARequirements[0]
+	}
+	var err error
+	native, err = normalizeNativeBuildTargetForLink(native, opt)
+	if err != nil {
+		return err
+	}
 	actorsUsed, actorEntries, actorSpawnCount, err := collectActorEntries(checked)
 	if err != nil {
 		return err
@@ -323,13 +414,21 @@ func linkNativeExecutable(
 	netRuntimeUsed := netRuntimeUsage.used
 	surfaceRuntimeUsed, surfaceRuntimePos := collectSurfaceRuntimeUsagePosition(checked)
 	surfaceV2RuntimeUsed, surfaceV2RuntimePos := collectSurfaceV2RuntimeUsagePosition(checked)
-	surfaceHostV2RuntimeUsed, surfaceHostV2RuntimePos := collectSurfaceHostV2RuntimeUsagePosition(checked)
+	surfaceHostV2RuntimeUsed, surfaceHostV2RuntimePos := collectSurfaceHostV2RuntimeUsagePosition(
+		checked,
+	)
+	surfacePersistentKernelUsed, surfacePersistentKernelPos :=
+		collectSurfacePersistentKernelUsagePosition(checked)
 	surfaceV2TextRuntimeUsed, _ := collectSurfaceV2TextRuntimeUsagePosition(checked)
 	surfaceV2AssetRuntimeUsed, _ := collectSurfaceV2AssetRuntimeUsagePosition(checked)
-	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos := collectSurfaceV2VulkanRuntimeUsagePosition(checked)
+	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos :=
+		collectSurfaceV2VulkanRuntimeUsagePosition(
+			checked,
+		)
 	distributedActorsUsed, distributedActorsPos := collectDistributedActorRuntimeUsagePosition(
 		checked,
 	)
+	privacyRuntimeUsed := objectsReferencePrivacyBrokerV1(objects)
 	runtimeCaps := nativeRuntimeCapabilitiesForTarget(native.triple)
 	runtimeObjectPlan := buildruntime.DecideRuntimeObjectPlan(
 		native.triple,
@@ -351,10 +450,18 @@ func linkNativeExecutable(
 			SurfaceV2RuntimeUsed:     surfaceV2RuntimeUsed,
 			SurfaceHostV2RuntimeUsed: surfaceHostV2RuntimeUsed,
 			DistributedActorsUsed:    distributedActorsUsed,
+			ExecutionKernelUsed: buildruntime.ObjectsReferenceExecutionKernelV1(objects) ||
+				surfacePersistentKernelUsed,
 		},
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
 	linuxMinimalRuntime := runtimeObjectPlan.LinuxMinimalRuntime
+	if privacyRuntimeUsed && opt.RuntimeObjectPath == "" {
+		return fmt.Errorf(
+			("privacy broker runtime object is required for consent/token use; " +
+				"the compiler does not mint or simulate privacy authority"),
+		)
+	}
 	if netRuntimeUsed {
 		if pos, unsupported := unsupportedNetRuntimeUsagePosition(
 			native.triple,
@@ -367,16 +474,35 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(filesystemRuntimePos, native.triple, "filesystem")
 	}
 	if surfaceV2VulkanRuntimeUsed && native.triple != "linux-x64" {
-		return targetRuntimeDiagnostic(surfaceV2VulkanRuntimePos, native.triple, "Surface v2 Vulkan")
+		return targetRuntimeDiagnostic(
+			surfaceV2VulkanRuntimePos,
+			native.triple,
+			"Surface v2 Vulkan",
+		)
 	}
 	if surfaceRuntimeUsed && !runtimeCaps.surface {
 		return targetRuntimeDiagnostic(surfaceRuntimePos, native.triple, "surface")
 	}
 	if surfaceV2RuntimeUsed && native.triple != "linux-x64" {
-		return targetRuntimeDiagnostic(surfaceV2RuntimePos, native.triple, "Surface v2 trusted runtime")
+		return targetRuntimeDiagnostic(
+			surfaceV2RuntimePos,
+			native.triple,
+			"Surface v2 trusted runtime",
+		)
 	}
 	if surfaceHostV2RuntimeUsed && native.triple != "linux-x64" {
-		return targetRuntimeDiagnostic(surfaceHostV2RuntimePos, native.triple, "Surface Host v2 trusted runtime")
+		return targetRuntimeDiagnostic(
+			surfaceHostV2RuntimePos,
+			native.triple,
+			"Surface Host v2 trusted runtime",
+		)
+	}
+	if surfacePersistentKernelUsed && native.triple != "linux-x64" {
+		return targetRuntimeDiagnostic(
+			surfacePersistentKernelPos,
+			native.triple,
+			"persistent Surface Execution Kernel",
+		)
 	}
 	if opt.SurfaceHostRequired {
 		if native.triple != "linux-x64" {
@@ -414,7 +540,11 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(actorRuntimePos, native.triple, "actors")
 	}
 	if actorSystemReceiveUsed && !runtimeCaps.actors {
-		return targetRuntimeDiagnostic(actorSystemReceivePos, native.triple, "actor system-message receive")
+		return targetRuntimeDiagnostic(
+			actorSystemReceivePos,
+			native.triple,
+			"actor system-message receive",
+		)
 	}
 	if actorStateUsed && !runtimeCaps.actorState {
 		return targetRuntimeDiagnostic(actorStatePos, native.triple, "actors")
@@ -438,6 +568,10 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(tasksPos, native.triple, "staged typed task")
 	}
 	coreRuntimeUsed := runtimeObjectPlan.CoreRuntimeUsed
+	surfaceKernelDirectMain := surfacePersistentKernelUsed &&
+		!actorsUsed && !actorRuntimeUsed && !actorSystemReceiveUsed && !actorStateUsed &&
+		!tasksUsed && !taskGroupsUsed && !typedTasksUsed && !timeRuntimeUsed &&
+		!filesystemRuntimeUsed && !netRuntimeUsed && !distributedActorsUsed
 	if coreRuntimeUsed && len(actorEntries) == 0 {
 		actorEntries = []string{checked.MainName}
 	}
@@ -451,18 +585,50 @@ func linkNativeExecutable(
 	}
 	if opt.TrustedRuntimeBundleID != "" &&
 		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
-		return fmt.Errorf("compiler-owned and unsafe testing runtime bundle selectors are mutually exclusive")
+		return fmt.Errorf(
+			"compiler-owned and unsafe testing runtime bundle selectors are mutually exclusive",
+		)
 	}
 	if (opt.TrustedRuntimeBundleID != "" ||
 		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "") &&
 		!runtimeObjectPlan.SurfaceV2Runtime {
 		return fmt.Errorf("trusted runtime bundle requires Surface v2 runtime usage")
 	}
-	if opt.RuntimeObjectPath != "" && !coreRuntimeUsed {
+	if opt.RuntimeObjectPath != "" && !coreRuntimeUsed && !privacyRuntimeUsed {
 		return fmt.Errorf(
 			("runtime object override requires runtime usage (no actor/task/" +
 				"time/filesystem/networking/surface/distributed actor builtins found)"),
 		)
+	}
+	if privacyRuntimeUsed && !coreRuntimeUsed {
+		rt, err := ReadObject(opt.RuntimeObjectPath)
+		if err != nil {
+			return fmt.Errorf("read privacy broker runtime object: %w", err)
+		}
+		if rt.Target == "" {
+			return fmt.Errorf(
+				"privacy broker runtime object has no target: %s",
+				opt.RuntimeObjectPath,
+			)
+		}
+		if rt.Target != native.triple {
+			return fmt.Errorf(
+				"privacy broker runtime object target mismatch: got=%s want=%s",
+				rt.Target,
+				native.triple,
+			)
+		}
+		if err := buildlink.RejectTrustedRuntimeOnlyRelocations(
+			rt,
+			opt.RuntimeObjectPath,
+		); err != nil {
+			return err
+		}
+		if err := buildruntime.ValidatePrivacyBrokerRuntimeObjectV1(rt); err != nil {
+			return err
+		}
+		rt.Module = "__privacyrt"
+		objects = append(objects, rt)
 	}
 	if runtimeObjectPlan.SurfaceV2Runtime {
 		if opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
@@ -490,6 +656,9 @@ func linkNativeExecutable(
 				return err
 			}
 			rt.Module = "__surface_v2rt"
+			if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+				return err
+			}
 			objects = append(objects, rt)
 		}
 		// Text shaping/rasterization remains compiler-owned even when tests
@@ -500,6 +669,9 @@ func linkNativeExecutable(
 			if err != nil {
 				return err
 			}
+			if err := attestCompilerGeneratedNativeObject(native, textRuntime); err != nil {
+				return err
+			}
 			objects = append(objects, textRuntime)
 		}
 		if surfaceV2AssetRuntimeUsed {
@@ -507,11 +679,17 @@ func linkNativeExecutable(
 			if err != nil {
 				return err
 			}
+			if err := attestCompilerGeneratedNativeObject(native, assetRuntime); err != nil {
+				return err
+			}
 			objects = append(objects, assetRuntime)
 		}
 		if surfaceV2VulkanRuntimeUsed {
 			vulkanRuntime, err := buildnative.BuildCompilerOwnedSurfaceV2VulkanObject()
 			if err != nil {
+				return err
+			}
+			if err := attestCompilerGeneratedNativeObject(native, vulkanRuntime); err != nil {
 				return err
 			}
 			objects = append(objects, vulkanRuntime)
@@ -526,8 +704,14 @@ func linkNativeExecutable(
 		if err := buildruntime.ValidateSurfaceHostV2RuntimeObjectForTarget(hostRuntime, native.triple); err != nil {
 			return err
 		}
+		if err := attestCompilerGeneratedNativeObject(native, hostRuntime); err != nil {
+			return err
+		}
 		objects = append(objects, hostRuntime)
 	}
+	ordinaryDynamicProduct := native.triple == "linux-x64" && !opt.MemoryRuntimeV2 &&
+		(objectsHaveLinuxDynamicImportsV1(objects) ||
+			objectsHaveLinuxDynamicImportsV1(linkedObjectObjects(linkedObjects)))
 	if coreRuntimeUsed {
 		runtimeObjectHandled := false
 		if timeOnlyRuntime {
@@ -541,6 +725,9 @@ func linkNativeExecutable(
 			}
 			rt.Target = native.triple
 			rt.Module = "__selfhosttime"
+			if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+				return err
+			}
 			objects = append(objects, rt)
 			runtimeObjectHandled = true
 		}
@@ -593,6 +780,9 @@ func linkNativeExecutable(
 				} else {
 					rt.Module = "__linux_x32_minrt"
 				}
+			}
+			if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+				return err
 			}
 			objects = append(objects, rt)
 			runtimeObjectHandled = true
@@ -656,9 +846,22 @@ func linkNativeExecutable(
 						return fmt.Errorf("actors runtime is not supported on target %s", native.triple)
 					}
 					if opt.SurfaceHostRequired {
-						rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(actorEntries, actorsrt.SurfaceHostIPCOptions{
+						ipcOptions := actorsrt.SurfaceHostIPCOptions{
 							SocketPath: opt.SurfaceHostSocketPath,
-						})
+						}
+						if ordinaryDynamicProduct {
+							rt, err = actorsrt.BuildLinuxX64OrdinaryDynamicWithSurfaceHostIPC(
+								actorEntries,
+								ipcOptions,
+							)
+						} else {
+							rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(
+								actorEntries,
+								ipcOptions,
+							)
+						}
+					} else if native.triple == "linux-x64" && ordinaryDynamicProduct {
+						rt, err = actorsrt.BuildLinuxX64OrdinaryDynamic(actorEntries)
 					} else {
 						rt, err = native.backend.actorRuntime(actorEntries)
 					}
@@ -690,6 +893,11 @@ func linkNativeExecutable(
 			}
 			if err := validateActorRuntimeObject(rt); err != nil {
 				return err
+			}
+			if privacyRuntimeUsed {
+				if err := buildruntime.ValidatePrivacyBrokerRuntimeObjectV1(rt); err != nil {
+					return err
+				}
 			}
 			if actorSystemReceiveUsed {
 				if err := validateActorSystemReceiveRuntimeObject(rt); err != nil {
@@ -762,6 +970,9 @@ func linkNativeExecutable(
 				return err
 			}
 			if builtGlue {
+				if err := attestCompilerGeneratedNativeObject(native, glueObj); err != nil {
+					return err
+				}
 				objects = append(objects, glueObj)
 			}
 			rt.Target = native.triple
@@ -773,19 +984,91 @@ func linkNativeExecutable(
 			default:
 				rt.Module = "__selfhostrt"
 			}
+			if opt.RuntimeObjectPath == "" {
+				if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+					return err
+				}
+			}
 			objects = append(objects, rt)
-			mainName = "__tetra_entry"
+			if !surfaceKernelDirectMain {
+				mainName = "__tetra_entry"
+			}
 		}
 	}
 
+	var programDispatchRegistry []byte
+	if surfacePersistentKernelUsed {
+		programDispatchRegistry = buildruntime.SurfaceProgramDispatchRegistryV1()
+		dispatchObject, err := buildruntime.BuildSurfaceDispatchObjectV1(
+			native.triple,
+			programDispatchRegistry,
+		)
+		if err != nil {
+			return err
+		}
+		if err := attestCompilerGeneratedNativeObject(native, dispatchObject); err != nil {
+			return err
+		}
+		objects = append(objects, dispatchObject)
+	}
+
+	generatedRequirements := compilerGeneratedObjectRequirementsV1(
+		(actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed) &&
+			!ordinaryDynamicProduct,
+		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed,
+		(opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)) ||
+			surfacePersistentKernelUsed,
+		runtimeObjectPlan.ExecutionKernel,
+	)
+	if err := finalizeCompilerGeneratedObjectsV9(
+		objects,
+		native.triple,
+		generatedRequirements,
+	); err != nil {
+		return err
+	}
 	objects = buildnative.AppendLinkedObjects(objects, linkedObjectObjects(linkedObjects))
-	if opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects) {
-		if actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed {
+	beforeProviderCount := len(objects)
+	objects, err = scalarrt.SelectProvider(native.triple, objects)
+	if err != nil {
+		return err
+	}
+	if err := finalizeCompilerGeneratedObjectsV9(
+		objects[beforeProviderCount:], native.triple, 0,
+	); err != nil {
+		return err
+	}
+	for _, object := range objects[beforeProviderCount:] {
+		if err := attestCompilerGeneratedNativeObject(native, object); err != nil {
+			return err
+		}
+	}
+	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)
+	if ordinaryDynamicProduct != (native.triple == "linux-x64" &&
+		objectsHaveLinuxDynamicImportsV1(objects) && !opt.MemoryRuntimeV2) {
+		return fmt.Errorf("ordinary dynamic product classification changed after runtime selection")
+	}
+	kernelRuntimeTrustProduct := objectsRequireKernelMemrtV1(objects) &&
+		!ordinaryDynamicProduct
+	if memoryRuntimeV2Linked && !kernelRuntimeTrustProduct {
+		mainParamSlots, mainReturnSlots, err := objectSymbolSlotSignature(
+			objects,
+			mainName,
+		)
+		if err != nil {
+			return err
+		}
+		if mainReturnSlots != 1 {
 			return fmt.Errorf(
-				"memory runtime v2 actor/task lifecycle integration is not yet available",
+				"memory runtime v2 main %q returns %d slots, want 1",
+				mainName,
+				mainReturnSlots,
 			)
 		}
-		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(mainName)
+		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(
+			mainName,
+			mainParamSlots,
+		)
 		if err != nil {
 			return err
 		}
@@ -798,24 +1081,211 @@ func linkNativeExecutable(
 		}
 		entryObject.Target = native.triple
 		entryObject.Module = "__memrt_entry"
+		if err := attestCompilerGeneratedNativeObject(native, entryObject); err != nil {
+			return err
+		}
 		objects = append(objects, entryObject)
 		mainName = buildruntime.MemoryRuntimeV2EntrySymbol
 	}
 
-	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
-		native.triple,
+	beforeProviderCount = len(objects)
+	if ordinaryDynamicProduct {
+		objects, err = memrt.SelectProvider(native.triple, objects)
+	} else {
+		objects, err = buildruntime.SelectKernelMemrtBindingV1(
+			native.triple,
+			objects,
+			programDispatchRegistry,
+		)
+	}
+	if err != nil {
+		return err
+	}
+	if err := finalizeCompilerGeneratedObjectsV9(
+		objects[beforeProviderCount:], native.triple, 0,
+	); err != nil {
+		return err
+	}
+	for _, object := range objects[beforeProviderCount:] {
+		if err := attestCompilerGeneratedNativeObject(native, object); err != nil {
+			return err
+		}
+	}
+	requirement, err := buildnative.NativeArtifactISARequirementForExecutable(
 		objects,
+		native.triple,
+		native.selection.CacheDiscriminator(),
 	)
 	if err != nil {
 		return err
 	}
-	return buildnative.LinkExecutable(
+	if err := linkNativeProductV1(
 		outputPath,
-		native.triple,
-		buildNativeExecutableBackend(native.backend),
+		native,
 		objects,
 		mainName,
+		ordinaryDynamicProduct,
+	); err != nil {
+		return err
+	}
+	if artifactISARequirement != nil {
+		*artifactISARequirement = requirement
+	}
+	return nil
+}
+
+func linkNativeProductV1(
+	outputPath string,
+	native nativeBuildTarget,
+	objects []*Object,
+	mainName string,
+	ordinaryDynamicProduct bool,
+) error {
+	profile := runtimeobjecttrust.ProfileStandalone
+	runtimeTrustRequired := false
+	for _, object := range objects {
+		if object == nil || object.RequirementProfile == nil ||
+			!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
+			continue
+		}
+		profile = runtimeobjecttrust.ProfileKernelCombined
+		runtimeTrustRequired = true
+	}
+	if !runtimeTrustRequired {
+		return buildnative.LinkExecutable(
+			outputPath,
+			native.triple,
+			buildNativeExecutableBackend(native.backend),
+			objects,
+			mainName,
+		)
+	}
+	if native.triple != "linux-x64" {
+		return fmt.Errorf("runtime trust Memory product requires linux-x64, got %q", native.triple)
+	}
+	if objectsHaveLinuxDynamicImportsV1(objects) {
+		if !ordinaryDynamicProduct {
+			return fmt.Errorf("dynamic ELF runtime trust image is not permitted")
+		}
+		// A dynamic/FFI image is an ordinary Linux product. It cannot acquire
+		// the static lifecycle-isolation claim merely because its typed object
+		// closure also uses Kernel Memory contracts.
+		return buildnative.LinkExecutable(
+			outputPath,
+			native.triple,
+			buildNativeExecutableBackend(native.backend),
+			objects,
+			mainName,
+		)
+	}
+	if profile == runtimeobjecttrust.ProfileKernelCombined {
+		if err := buildruntime.ValidateKernelMemrtBindingV1(objects); err != nil {
+			return err
+		}
+	}
+	return buildnative.LinkLinuxX64RuntimeTrustV1(
+		outputPath,
+		objects,
+		mainName,
+		profile,
 	)
+}
+
+func objectsHaveLinuxDynamicImportsV1(objects []*Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, relocation := range object.Relocs {
+			if relocation.Kind == tobj.RelocImportCallRel32 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func objectsRequireKernelMemrtV1(objects []*Object) bool {
+	for _, object := range objects {
+		if object != nil && object.RequirementProfile != nil &&
+			object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
+			return true
+		}
+	}
+	return false
+}
+
+func compilerGeneratedObjectRequirementsV1(
+	actorRuntime bool,
+	surfaceRuntime bool,
+	memoryRuntimeV2 bool,
+	executionKernel bool,
+) tobj.ObjectRequirementV1 {
+	var requirements tobj.ObjectRequirementV1
+	if actorRuntime {
+		requirements |= tobj.ObjectRequirementActorRuntimeIntegratedV1
+	}
+	if surfaceRuntime {
+		requirements |= tobj.ObjectRequirementOwnerSurfaceRenderV1 |
+			tobj.ObjectRequirementOwnerSurfaceTextV1
+	}
+	if memoryRuntimeV2 && executionKernel {
+		requirements |= tobj.ObjectRequirementKernelMemrtV1
+	}
+	if executionKernel {
+		requirements |= tobj.ObjectRequirementRuntimeHandle1V1
+	}
+	return requirements
+}
+
+func finalizeCompilerGeneratedObjectsV9(
+	objects []*Object,
+	target string,
+	requirements tobj.ObjectRequirementV1,
+) error {
+	for _, obj := range objects {
+		if obj == nil {
+			return fmt.Errorf("compiler-generated TOBJ v9 object is nil")
+		}
+		if obj.Target == "" {
+			obj.Target = target
+		}
+		if obj.Target != target {
+			return fmt.Errorf(
+				"compiler-generated TOBJ v9 target mismatch: module %q has %q, want %q",
+				obj.Module,
+				obj.Target,
+				target,
+			)
+		}
+		if obj.Module == "" && obj.RequirementProfile == nil {
+			return fmt.Errorf("compiler-generated TOBJ v9 object has empty module")
+		}
+		if obj.RequirementProfile == nil {
+			profile, err := tobj.NewObjectRequirementProfileV1(target, requirements)
+			if err != nil {
+				return fmt.Errorf(
+					"compiler-generated TOBJ v9 profile for module %q: %w",
+					obj.Module,
+					err,
+				)
+			}
+			obj.RequirementProfile = &profile
+		}
+		if err := tobj.ValidateObjectRequirementProfileV1(*obj.RequirementProfile); err != nil {
+			return fmt.Errorf(
+				"compiler-generated TOBJ v9 profile for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		for index := range obj.Symbols {
+			if obj.Symbols[index].Section == 0 {
+				obj.Symbols[index].Section = tobj.SymbolSectionCodeV1
+			}
+		}
+	}
+	return nil
 }
 
 func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
@@ -825,6 +1295,51 @@ func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
 		}
 		for _, reloc := range object.Relocs {
 			if _, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(reloc.Name); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func objectSymbolSlotSignature(
+	objects []*Object,
+	name string,
+) (int, int, error) {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, symbol := range object.Symbols {
+			if symbol.Name != name {
+				continue
+			}
+			if !symbol.HasSignature {
+				return 0, 0, fmt.Errorf(
+					"memory runtime v2 main %q has no slot signature",
+					name,
+				)
+			}
+			return symbol.ParamSlots, symbol.ReturnSlots, nil
+		}
+	}
+	return 0, 0, fmt.Errorf(
+		"memory runtime v2 main %q is missing from linked objects",
+		name,
+	)
+}
+
+func objectsReferencePrivacyBrokerV1(objects []*Object) bool {
+	required := make(map[string]struct{})
+	for _, name := range runtimeabi.RequiredPrivacyBrokerSymbolsV1() {
+		required[name] = struct{}{}
+	}
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, reloc := range object.Relocs {
+			if _, ok := required[reloc.Name]; ok {
 				return true
 			}
 		}
@@ -1232,6 +1747,12 @@ func collectSurfaceHostV2RuntimeUsagePosition(
 	return buildruntime.CollectSurfaceHostV2RuntimeUsagePosition(checked)
 }
 
+func collectSurfacePersistentKernelUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfacePersistentKernelUsagePosition(checked)
+}
+
 // ---- compiler_wasm_ui.go ----
 
 func buildObjectFileWithStatsOpt(
@@ -1350,7 +1871,10 @@ func buildObjectFileWithStatsOpt(
 	}
 	file := world.ByModule[world.EntryModule]
 	if file != nil {
-		obj.SrcHash = sha256.Sum256(file.Src)
+		obj.SrcHash, err = sourceCacheHashV1(file)
+		if err != nil {
+			return nil, err
+		}
 		hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
 		if err != nil {
 			return nil, err
@@ -1463,7 +1987,6 @@ func buildWASM32WASIWithStatsOpt(
 	if err := rejectUnsupportedWASMRuntimeBuiltins(funcs, tgt.Triple); err != nil {
 		return nil, err
 	}
-
 	obj, err := wasm32_wasi.CodegenObjectWithDataPrefix(funcs, checked.MainName, dataPrefix)
 	if err != nil {
 		return nil, err
@@ -1606,7 +2129,6 @@ func buildWASM32WEBWithStatsOpt(
 	if err := rejectUnsupportedWASMRuntimeBuiltins(funcs, tgt.Triple); err != nil {
 		return nil, err
 	}
-
 	obj, err := wasm32_web.CodegenObjectWithDataPrefix(funcs, checked.MainName, dataPrefix)
 	if err != nil {
 		return nil, err
@@ -1731,10 +2253,14 @@ func buildWASMWebGenerationManifest(set wasmWebArtifactSet) ([]byte, error) {
 	manifest := wasmWebGenerationManifest{
 		Schema: wasmWebGenerationManifestSchema,
 		App: wasmWebGenerationArtifact{
-			File: filepath.Base(set.OutputPath), SHA256: wasmWebArtifactDigest(set.App), Bytes: len(set.App),
+			File: filepath.Base(
+				set.OutputPath,
+			), SHA256: wasmWebArtifactDigest(set.App), Bytes: len(set.App),
 		},
 		Loader: wasmWebGenerationArtifact{
-			File: filepath.Base(wasmWebLoaderPath(set.OutputPath)), SHA256: wasmWebArtifactDigest(set.Loader), Bytes: len(set.Loader),
+			File: filepath.Base(
+				wasmWebLoaderPath(set.OutputPath),
+			), SHA256: wasmWebArtifactDigest(set.Loader), Bytes: len(set.Loader),
 		},
 		StateSlots:   set.StateSlots,
 		StateSchema:  set.StateSchema,
@@ -1760,7 +2286,12 @@ func buildWASMWebGenerationManifest(set wasmWebArtifactSet) ([]byte, error) {
 		}
 		manifest.SurfacePage = &artifact
 		if set.HasTextRuntime {
-			manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.TextRuntime, set.SurfacePage)
+			manifest.Generation = wasmWebGenerationDigest(
+				set.App,
+				set.Loader,
+				set.TextRuntime,
+				set.SurfacePage,
+			)
 		} else {
 			manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.SurfacePage)
 		}
@@ -1810,10 +2341,25 @@ func publishWASMWebArtifactSetWithRename(
 	defer os.RemoveAll(staging)
 	items := []wasmWebPublishItem{
 		{path: set.OutputPath, raw: set.App, mode: 0o755, present: true},
-		{path: wasm32_web.TextRuntimeSidecarPath(set.OutputPath), raw: set.TextRuntime, mode: 0o644, present: set.HasTextRuntime},
+		{
+			path:    wasm32_web.TextRuntimeSidecarPath(set.OutputPath),
+			raw:     set.TextRuntime,
+			mode:    0o644,
+			present: set.HasTextRuntime,
+		},
 		{path: wasmWebLoaderPath(set.OutputPath), raw: set.Loader, mode: 0o644, present: true},
-		{path: wasmWebSurfacePagePath(set.OutputPath), raw: set.SurfacePage, mode: 0o644, present: set.HasSurfacePage},
-		{path: wasmWebGenerationManifestPath(set.OutputPath), raw: manifest, mode: 0o644, present: true},
+		{
+			path:    wasmWebSurfacePagePath(set.OutputPath),
+			raw:     set.SurfacePage,
+			mode:    0o644,
+			present: set.HasSurfacePage,
+		},
+		{
+			path:    wasmWebGenerationManifestPath(set.OutputPath),
+			raw:     manifest,
+			mode:    0o644,
+			present: true,
+		},
 	}
 	for index := range items {
 		items[index].staged = filepath.Join(staging, fmt.Sprintf("artifact-%d", index))
@@ -1821,7 +2367,11 @@ func publishWASMWebArtifactSetWithRename(
 		if !items[index].present {
 			continue
 		}
-		file, openErr := os.OpenFile(items[index].staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, items[index].mode)
+		file, openErr := os.OpenFile(
+			items[index].staged,
+			os.O_WRONLY|os.O_CREATE|os.O_EXCL,
+			items[index].mode,
+		)
 		if openErr != nil {
 			return fmt.Errorf("stage wasm32-web artifact %s: %w", items[index].path, openErr)
 		}
@@ -1834,7 +2384,11 @@ func publishWASMWebArtifactSetWithRename(
 			return fmt.Errorf("stage wasm32-web artifact %s: %w", items[index].path, writeErr)
 		}
 		if closeErr != nil {
-			return fmt.Errorf("close staged wasm32-web artifact %s: %w", items[index].path, closeErr)
+			return fmt.Errorf(
+				"close staged wasm32-web artifact %s: %w",
+				items[index].path,
+				closeErr,
+			)
 		}
 	}
 
@@ -1843,11 +2397,13 @@ func publishWASMWebArtifactSetWithRename(
 		var rollbackErr error
 		for index := processed - 1; index >= 0; index-- {
 			item := &items[index]
-			if removeErr := os.Remove(item.path); removeErr != nil && !os.IsNotExist(removeErr) && rollbackErr == nil {
+			if removeErr := os.Remove(item.path); removeErr != nil && !os.IsNotExist(removeErr) &&
+				rollbackErr == nil {
 				rollbackErr = removeErr
 			}
 			if item.hadOld {
-				if restoreErr := rename(item.backup, item.path); restoreErr != nil && rollbackErr == nil {
+				if restoreErr := rename(item.backup, item.path); restoreErr != nil &&
+					rollbackErr == nil {
 					rollbackErr = restoreErr
 				}
 			}
@@ -1860,7 +2416,12 @@ func publishWASMWebArtifactSetWithRename(
 		if _, statErr := os.Stat(item.path); statErr == nil {
 			if err := rename(item.path, item.backup); err != nil {
 				if rollbackErr := rollback(); rollbackErr != nil {
-					return fmt.Errorf("backup wasm32-web artifact %s: %v; rollback: %w", item.path, err, rollbackErr)
+					return fmt.Errorf(
+						"backup wasm32-web artifact %s: %v; rollback: %w",
+						item.path,
+						err,
+						rollbackErr,
+					)
 				}
 				return fmt.Errorf("backup wasm32-web artifact %s: %w", item.path, err)
 			}
@@ -1875,7 +2436,12 @@ func publishWASMWebArtifactSetWithRename(
 		if item.present {
 			if err := rename(item.staged, item.path); err != nil {
 				if rollbackErr := rollback(); rollbackErr != nil {
-					return fmt.Errorf("publish wasm32-web artifact %s: %v; rollback: %w", item.path, err, rollbackErr)
+					return fmt.Errorf(
+						"publish wasm32-web artifact %s: %v; rollback: %w",
+						item.path,
+						err,
+						rollbackErr,
+					)
 				}
 				return fmt.Errorf("publish wasm32-web artifact %s: %w", item.path, err)
 			}

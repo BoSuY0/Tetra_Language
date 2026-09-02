@@ -41,9 +41,28 @@ func TestCompilerOwnedSurfaceV2VulkanObjectCallsPinnedLoaderLazily(t *testing.T)
 			0x31, 0xc0, 0x48, 0x83, 0xc4, 0x18, 0xc3,
 			0xb8, 0x01, 0x00, 0x00, 0x00, 0x48, 0x83, 0xc4, 0x18, 0xc3,
 		},
-		Symbols: []tobj.Symbol{{Name: "surface.vulkan.probe.main", Offset: 0, HasSignature: true, ReturnSlots: 1}},
-		Relocs:  []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 14, Name: "__tetra_surface_v2_vulkan_probe"}},
+		Symbols: []tobj.Symbol{
+			{
+				Name:         "surface.vulkan.probe.main",
+				Section:      tobj.SymbolSectionCodeV1,
+				Offset:       0,
+				HasSignature: true,
+				ReturnSlots:  1,
+			},
+		},
+		Relocs: []tobj.Reloc{
+			{Kind: tobj.RelocCallRel32, At: 14, Name: "__tetra_surface_v2_vulkan_probe"},
+		},
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		main.Target,
+		tobj.ObjectRequirementOwnerSurfaceRenderV1|
+			tobj.ObjectRequirementOwnerSurfaceTextV1,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main.RequirementProfile = &profile
 	image, err := linker.LinkLinuxX64([]*tobj.Object{main, object}, "surface.vulkan.probe.main")
 	if err != nil {
 		t.Fatal(err)

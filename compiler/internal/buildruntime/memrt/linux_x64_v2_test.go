@@ -211,6 +211,34 @@ func lifecycleStateMachineMainForTest() *tobj.Object {
 		emitLifecycleRootQwordCheckForTest(e, offset, 0, 48+i, &doneJumps)
 	}
 	emitLifecycleDigestCheckForTest(e, &doneJumps)
+	for index, check := range []struct {
+		offset int
+		value  uint64
+	}{
+		{13056, 0},
+		{13064, 0},
+		{13072, 0},
+		{13080, 0},
+		{13088, 1 << 32},
+		{13096, 4096},
+		{13104, 0},
+		{13112, 0},
+		{13120, 0},
+		{13128, 0},
+		{13136, 0},
+		{13144, 0},
+		{13152, 0},
+		{13160, 0},
+		{13168, 0},
+	} {
+		emitLifecycleRootExactQwordCheckForTest(
+			e,
+			check.offset,
+			check.value,
+			uint32(76+index),
+			&doneJumps,
+		)
+	}
 
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
 	emitLifecycleStatusCheckForTest(
@@ -307,6 +335,7 @@ func addLifecycleRootProbeForTest(candidate *tobj.Object) *tobj.Object {
 	emitter := &x64.Emitter{Buf: clone.Code}
 	clone.Symbols = append(clone.Symbols, tobj.Symbol{
 		Name:         lifecycleRootProbeSymbolForTest,
+		Section:      tobj.SymbolSectionCodeV1,
 		Offset:       uint32(len(emitter.Buf)),
 		HasSignature: true,
 		ReturnSlots:  1,
@@ -367,7 +396,10 @@ func emitLifecycleStateCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x41, 0x83, 0x3c, 0x24, byte(state)) // cmp dword [r12], state
+	e.Emit(
+		0x41, 0x83, 0x7c, 0x24,
+		byte(linuxX64MemoryRootStateOffset), byte(state),
+	) // cmp dword [r12+state], state
 	ok := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, ok)
@@ -380,17 +412,34 @@ func emitLifecycleRootQwordCheckForTest(
 	failureCode int,
 	doneJumps *[]int,
 ) {
-	e.Emit(
-		0x49,
-		0x83,
-		0x7c,
-		0x24,
-		byte(offset),
-		byte(want),
-	) // cmp qword [r12+offset], imm8
+	e.Emit(0x49, 0x83, 0xbc, 0x24) // cmp qword [r12+disp32], imm8
+	var raw [4]byte
+	binary.LittleEndian.PutUint32(raw[:], uint32(offset))
+	e.Emit(raw[:]...)
+	e.Emit(byte(want))
 	ok := e.JzRel32()
 	emitLifecycleFailureForTest(e, uint32(failureCode), doneJumps)
 	patchRuntimeJumpForTest(e, ok)
+}
+
+func emitLifecycleRootExactQwordCheckForTest(
+	e *x64.Emitter,
+	offset int,
+	want uint64,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x48, 0xb8) // movabs rax, want
+	var value [8]byte
+	binary.LittleEndian.PutUint64(value[:], want)
+	e.Emit(value[:]...)
+	e.Emit(0x49, 0x39, 0x84, 0x24) // cmp [r12+disp32], rax
+	var displacement [4]byte
+	binary.LittleEndian.PutUint32(displacement[:], uint32(offset))
+	e.Emit(displacement[:]...)
+	matched := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, matched)
 }
 
 func emitLifecycleDigestCheckForTest(e *x64.Emitter, doneJumps *[]int) {
@@ -419,17 +468,11 @@ func emitBlockedShutdownCaseForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(counterOffset),
-		0x01,
-		0x00,
-		0x00,
-		0x00,
-	) // mov qword [r12+offset], 1
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // mov qword [r12+disp32], 1
+	var raw [4]byte
+	binary.LittleEndian.PutUint32(raw[:], uint32(counterOffset))
+	e.Emit(raw[:]...)
+	e.Emit(0x01, 0x00, 0x00, 0x00)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(e, status, failureCode, doneJumps)
 	emitLifecycleStateCheckForTest(
@@ -445,17 +488,9 @@ func emitBlockedShutdownCaseForTest(
 		int(failureCode+2),
 		doneJumps,
 	)
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(counterOffset),
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-	) // mov qword [r12+offset], 0
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // mov qword [r12+disp32], 0
+	e.Emit(raw[:]...)
+	e.Emit(0x00, 0x00, 0x00, 0x00)
 }
 
 func runLifecycleCandidateNativeForTest(
@@ -470,6 +505,7 @@ func runLifecycleCandidateNativeForTest(
 		Module: "!memrt.preceding-data",
 		Data:   make([]byte, precedingDataBytes),
 	}
+	prepareMemoryRuntimeObjectsV8ForTest(t, mainObject, candidate, preceding)
 	image, err := linker.LinkLinuxX64(
 		[]*tobj.Object{mainObject, candidate, preceding},
 		"main",

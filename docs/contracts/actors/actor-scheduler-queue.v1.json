@@ -1,0 +1,125 @@
+{
+  "cell_payload": "kernel_activation_ticket_handle_only",
+  "consumes": {
+    "actor_runtime_architecture": {
+      "path": "docs/architecture/actor_runtime_v1.md",
+      "sha256": "9299d077346270407d0666e9bc153680460cf1c586de4f3ba200fe2e1e6b29da"
+    },
+    "actor_slot_layout": {
+      "path": "docs/contracts/actors/actor-slot-layout.v1.json",
+      "sha256": "49c399c7341019355ea0640ecd140672b5084a7ede9c202c39d556dfccb88cda"
+    }
+  },
+  "fairness": {
+    "continuous_ready_dispatch_bound": 8192,
+    "maximum_consecutive_global": 8,
+    "ready_age_saturation": 64,
+    "sample_order": [
+      "current_worker_local_bottom",
+      "global_head",
+      "round_robin_victim_local_top"
+    ],
+    "tie_break_order": [
+      "ready_sequence",
+      "actor_slot",
+      "actor_generation"
+    ]
+  },
+  "forbidden_capabilities": [
+    "execute_actor_or_task_code",
+    "map_normal_or_shadow_stack",
+    "publish_runnable_actor",
+    "pivot_rsp_or_ssp",
+    "create_worker_thread_or_reactor",
+    "claim_scheduler_runtime_evidence"
+  ],
+  "global": {
+    "algorithm": "sequence_ring",
+    "capacity": 4096,
+    "publication_sources": [
+      "initial_ready",
+      "external_wake",
+      "reactor_wake",
+      "non_running_cleanup",
+      "local_capacity_fallback"
+    ]
+  },
+  "lifecycle": {
+    "claim_executes_instructions": false,
+    "claim_maps_stack": false,
+    "claim_publishes_runnable_actor": false,
+    "external_wake_during_running": "set_pending_without_ticket_publication",
+    "publication_target_states": [
+      "SCHEDULED_QUEUED",
+      "CLEANUP_SCHEDULED_QUEUED"
+    ]
+  },
+  "local": {
+    "algorithm": "chase_lev",
+    "capacity": 1024,
+    "consumer_ends": {
+      "bound_worker": "bottom",
+      "stealing_worker": "top_direct_claim"
+    },
+    "instances": "one_per_kernel_worker",
+    "maximum_instances": 64
+  },
+  "non_executable": true,
+  "parking": {
+    "actual_futex_wait": false,
+    "actual_thread_or_worker_creation": false,
+    "global_wake_order": "ascending_worker_id",
+    "protocol": [
+      "check_work_predicate",
+      "snapshot_park_epoch_and_shutdown_generation",
+      "publish_parking_bit",
+      "recheck_predicate_epochs_and_shutdown",
+      "cancel_or_logically_park"
+    ],
+    "targeted_wake": "increment_bound_worker_park_epoch"
+  },
+  "promotion_eligible": false,
+  "publication_order": [
+    "reserve_queue_credit_without_cell",
+    "ticket_dormant_to_reserving",
+    "ready_queue_kind_none_to_local_or_global",
+    "exact_actor_lifecycle_reservation",
+    "fill_non_executable_descriptor",
+    "ticket_reserving_to_published",
+    "publish_exactly_one_handle_cell",
+    "release_producer_credit"
+  ],
+  "queue_kinds": [
+    "NONE",
+    "LOCAL",
+    "GLOBAL"
+  ],
+  "rollback": {
+    "before_lifecycle_mutation": true,
+    "next_state": "DORMANT_AT_NEXT_GENERATION_OR_RETIRED",
+    "order": [
+      "ready_queue_kind_to_none",
+      "release_unclaimed_credit",
+      "clear_descriptor",
+      "advance_ticket_generation"
+    ]
+  },
+  "schema": "tetra.actor.scheduler-queue.v1",
+  "target": "linux-x64",
+  "ticket": {
+    "control_authority": "packed_kernel_activation_ticket_control",
+    "generation_bits": 32,
+    "last_generation_rule": "dormant_no_further_claim_then_successor_unbinding_or_retirement",
+    "ordinary_generation_last": 4292870143,
+    "states": [
+      "DORMANT",
+      "RESERVING",
+      "PUBLISHED",
+      "CLAIMED",
+      "RETIRED"
+    ],
+    "terminal_reserve_first": 4292870144,
+    "unique_prebound_ticket_per_actor_slot": true
+  },
+  "version": 1
+}

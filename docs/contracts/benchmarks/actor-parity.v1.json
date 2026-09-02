@@ -1,0 +1,189 @@
+{
+  "schema": "tetra.benchmarks.actor-parity.v1",
+  "profile_id": "P20_ACTOR_PARITY_FIXTURE_V1",
+  "claim_scope": "FIXTURE_EQUIVALENCE_ONLY",
+  "source_manifest_protocol": "ACTOR_PARITY_V1_COMMENT_BLOCKS",
+  "languages": [
+    {
+      "id": "c",
+      "source": "benchmarks/actor_parity/c/actor_parity.c",
+      "source_sha256": "b63b79ac1e93dcd858a0f6fe308a4146ee0f9094d536ba92dc1c42557e2e6ffa",
+      "compiler": {
+        "id": "CLANG_C17_LINUX_X64_V1",
+        "parameters": [
+          {"key": "argv", "value": "-O3 -std=c17 -fno-omit-frame-pointer -pthread"},
+          {"key": "language", "value": "C17"},
+          {"key": "target", "value": "x86_64-unknown-linux-gnu"},
+          {"key": "tool", "value": "clang"},
+          {"key": "version", "value": "22.1.8"}
+        ],
+        "sha256": "c9b21414885943c327aefce41c43eee8591b61aadf5401637ccce54024c3b1da"
+      },
+      "library": {
+        "id": "ACTOR_PARITY_SEMANTIC_MODEL_LIBRARY_V1",
+        "parameters": [
+          {"key": "actor", "value": "BOUNDED_ACTOR_PING_PONG_MODEL_V1"},
+          {"key": "digest", "value": "SHA256_OF_DECIMAL_RESULT_V1"},
+          {"key": "tls", "value": "TLS13_MTLS_LOOPBACK_TRANSCRIPT_MODEL_V1"},
+          {"key": "usage", "value": "TEST_ONLY_NO_RUNTIME_LIBRARY_CLAIM"}
+        ],
+        "sha256": "5894e91a1d7c017f7e56991c264e02e6b645aee4c519291c44c0adabff87df0c"
+      }
+    },
+    {
+      "id": "rust",
+      "source": "benchmarks/actor_parity/rust/src/main.rs",
+      "source_sha256": "12bd20c57f36586516679a5d8a5393cc1c72b840d01ba0a67f352e53f3591b8b",
+      "compiler": {
+        "id": "RUSTC_LINUX_X64_V1",
+        "parameters": [
+          {"key": "argv", "value": "-C opt-level=3 -C lto=fat -C codegen-units=1"},
+          {"key": "language", "value": "RUST_2024"},
+          {"key": "target", "value": "x86_64-unknown-linux-gnu"},
+          {"key": "tool", "value": "rustc"},
+          {"key": "version", "value": "1.93.1"}
+        ],
+        "sha256": "46c85cf809d838c324477d4a3f8beff29ed9205fe262bb94a57979c8e7b7b065"
+      },
+      "library": {
+        "id": "ACTOR_PARITY_SEMANTIC_MODEL_LIBRARY_V1",
+        "parameters": [
+          {"key": "actor", "value": "BOUNDED_ACTOR_PING_PONG_MODEL_V1"},
+          {"key": "digest", "value": "SHA256_OF_DECIMAL_RESULT_V1"},
+          {"key": "tls", "value": "TLS13_MTLS_LOOPBACK_TRANSCRIPT_MODEL_V1"},
+          {"key": "usage", "value": "TEST_ONLY_NO_RUNTIME_LIBRARY_CLAIM"}
+        ],
+        "sha256": "5894e91a1d7c017f7e56991c264e02e6b645aee4c519291c44c0adabff87df0c"
+      }
+    },
+    {
+      "id": "tetra",
+      "source": "benchmarks/actor_parity/tetra/main.tetra",
+      "source_sha256": "38e8764327b0701830bfebb2d051a0c3d10caef16209207d34d90f4a4c731a3b",
+      "compiler": {
+        "id": "TETRA_LINUX_X64_V1",
+        "parameters": [
+          {"key": "argv", "value": "build --target linux-x64 --release"},
+          {"key": "language", "value": "TETRA_V1"},
+          {"key": "target", "value": "linux-x64"},
+          {"key": "tool", "value": "tetra"},
+          {"key": "version", "value": "v1"}
+        ],
+        "sha256": "f1d9f4ff3a67976087a6b014245ba29ddb405ba5615f39c6d75cfc1557229f5f"
+      },
+      "library": {
+        "id": "ACTOR_PARITY_SEMANTIC_MODEL_LIBRARY_V1",
+        "parameters": [
+          {"key": "actor", "value": "BOUNDED_ACTOR_PING_PONG_MODEL_V1"},
+          {"key": "digest", "value": "SHA256_OF_DECIMAL_RESULT_V1"},
+          {"key": "tls", "value": "TLS13_MTLS_LOOPBACK_TRANSCRIPT_MODEL_V1"},
+          {"key": "usage", "value": "TEST_ONLY_NO_RUNTIME_LIBRARY_CLAIM"}
+        ],
+        "sha256": "5894e91a1d7c017f7e56991c264e02e6b645aee4c519291c44c0adabff87df0c"
+      }
+    }
+  ],
+  "socket": {
+    "id": "LOOPBACK_SOCKET_V1",
+    "parameters": [
+      {"key": "address", "value": "::1"},
+      {"key": "backlog", "value": "256"},
+      {"key": "family", "value": "AF_INET6"},
+      {"key": "nodelay", "value": "true"},
+      {"key": "protocol", "value": "IPPROTO_TCP"},
+      {"key": "read_timeout_ms", "value": "5000"},
+      {"key": "reuse_address", "value": "false"},
+      {"key": "socket_type", "value": "SOCK_STREAM"},
+      {"key": "write_timeout_ms", "value": "5000"}
+    ],
+    "sha256": "b835b07ac5b39a39ef12c07d396c4c95ee7e25560d8034855117b49718d5e27f"
+  },
+  "workloads": [
+    {
+      "id": "compute",
+      "algorithm_id": "BOUNDED_MODULAR_DIGEST_CHAIN_V1",
+      "input_sha256": "faa2c8c78cf97f1f00fd090dc4bcad9ccf617ba1a83f81bdff9d986fff737fa2",
+      "parameters": [
+        {"key": "block_bytes", "value": "64"},
+        {"key": "blocks", "value": "4096"},
+        {"key": "digest", "value": "SHA256_OF_DECIMAL_RESULT_V1"},
+        {"key": "input_generator", "value": "I37_PLUS_116_MOD_256_V1"}
+      ],
+      "parameters_sha256": "762d5d7853844fab210c60a6488f1ed1347173be9e72ca1100677bb54ef7d91f",
+      "protocol_sha256": "3c4b144694525f4a03e4747bbd6eb12259d50f060647f7f91dbb1919a3fe209a",
+      "output": {
+        "checksum_value": 1672211210,
+        "checksum_sha256": "613f1df033a74b04436e372bd8eb5480c8eb1ffb34a923ee0eb4be87a1b34ee7",
+        "transcript_value": 701965447,
+        "transcript_sha256": "2fcb382bb4236674c16ad47b2600c23b60d18cf6cd88fca5fe6f0292f4220d71",
+        "event_count": 4096
+      }
+    },
+    {
+      "id": "local_actor",
+      "algorithm_id": "BOUNDED_ACTOR_PING_PONG_MODEL_V1",
+      "input_sha256": "562124d1b5dd3c735098657f597edb2d951772bcf85dd70b2f4cd67d32e1cf01",
+      "parameters": [
+        {"key": "checksum_scope", "value": "FULL_RUN_INCLUDING_WARMUP_V1"},
+        {"key": "endpoint_count", "value": "2"},
+        {"key": "mailbox_capacity", "value": "256"},
+        {"key": "measured_round_trips", "value": "1000000"},
+        {"key": "ordering", "value": "PING_PONG_SEQUENCE_V1"},
+        {"key": "payload_bytes", "value": "64"},
+        {"key": "warmup_round_trips", "value": "100000"}
+      ],
+      "parameters_sha256": "6cf25e25fed7780abc598c32fa644f983e96a9f4dda3018b666620fa890525c5",
+      "protocol_sha256": "ecf5676acb616252bbfde983e903db93c7c6d46a7a4748752621a057d38cb981",
+      "output": {
+        "checksum_value": 757919286,
+        "checksum_sha256": "b5d9161f07822da526ae75a9643d090d9aadf3e43f5e8f6c1c192ba1b99eaa83",
+        "transcript_value": 110523142,
+        "transcript_sha256": "8c2639d5f088ea0918f45ba28db08f3f6f8e9f8098bb2336a95c2d2ced425a50",
+        "event_count": 1000000
+      }
+    },
+    {
+      "id": "tls_loopback",
+      "algorithm_id": "TLS13_MTLS_LOOPBACK_TRANSCRIPT_MODEL_V1",
+      "input_sha256": "c94d12f5f60fba0df1ad40162b848bc852577a910d5cfe6f510b66274479d804",
+      "parameters": [
+        {"key": "alpn", "value": "tetra-actor-parity/1"},
+        {"key": "cipher_suite", "value": "TLS_AES_128_GCM_SHA256"},
+        {"key": "client_auth", "value": "REQUIRED"},
+        {"key": "connections", "value": "4096"},
+        {"key": "payload_bytes", "value": "32"},
+        {"key": "records_per_connection", "value": "256"},
+        {"key": "server_auth", "value": "REQUIRED"},
+        {"key": "session_resumption", "value": "DISABLED"},
+        {"key": "tls_version", "value": "1.3"}
+      ],
+      "parameters_sha256": "62bfa813864b630da20ce9fbe07f4e32c19e473708c271557bbdf1e3100f5495",
+      "protocol_sha256": "048017b7c43880a7826359e5a19d16da75087bb3c73fffe6fe5b431488bd2255",
+      "output": {
+        "checksum_value": 924932428,
+        "checksum_sha256": "e2e3531881772758f7d486bffe1ac317aa18c06d7ee9b90f38363e204b7b382b",
+        "transcript_value": 2083926306,
+        "transcript_sha256": "6a2e88a620818da2dafff58c8d817f00ade7672ce931d1f20ba84f01964089a7",
+        "event_count": 1048576
+      }
+    }
+  ],
+  "output_protocol": {
+    "prefix": "TETRA_ACTOR_PARITY_V1",
+    "encoding": "UTF-8",
+    "line_ending": "LF",
+    "field_order": [
+      "workload",
+      "checksum_sha256",
+      "transcript_sha256",
+      "events"
+    ],
+    "workload_order": ["compute", "local_actor", "tls_loopback"]
+  },
+  "non_claims": [
+    "Fixture equivalence is not a performance verdict.",
+    "The Actor fixture is a capacity and ordering model, not a live Actor runtime claim.",
+    "The TLS fixture is a transcript model, not a live TLS implementation claim.",
+    "No general C, Rust, or Tetra performance claim is made."
+  ]
+}

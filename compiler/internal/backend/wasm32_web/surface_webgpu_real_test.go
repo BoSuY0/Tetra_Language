@@ -6,7 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1691,8 +1691,7 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 	if err := os.WriteFile(filepath.Join(tmp, "index.html"), []byte(page), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.FileServer(http.Dir(tmp)))
-	defer server.Close()
+	pageURL := (&url.URL{Scheme: "file", Path: filepath.Join(tmp, "index.html")}).String()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -1704,7 +1703,8 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(profile)
-	browser := exec.Command(chromium, "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-webgpu",
+	browser := exec.Command(chromium, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
+		"--allow-file-access-from-files", "--enable-unsafe-webgpu",
 		"--remote-debugging-port="+strconv.Itoa(debugPort), "--user-data-dir="+profile, "about:blank")
 	if err := browser.Start(); err != nil {
 		t.Fatal(err)
@@ -1742,7 +1742,7 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 	}
 	repoRoot := filepath.Clean(filepath.Join("..", "..", "..", ".."))
 	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
-	output, err := exec.Command(node, helper, endpoint, "15000", "", server.URL+"/index.html").CombinedOutput()
+	output, err := exec.Command(node, helper, endpoint, "15000", "", pageURL).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(output)) != "exit:0" {
 		t.Fatalf("real WebGPU canonical DisplayList promotion failed: err=%v output=%q", err, output)
 	}

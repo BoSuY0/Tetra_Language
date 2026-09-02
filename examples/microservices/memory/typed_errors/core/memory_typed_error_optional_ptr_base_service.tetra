@@ -1,33 +1,49 @@
-// Typed-error optional pointer-base memory microservice smoke.
+// Typed-error optional offset memory microservice smoke.
 //
-// The service carries an allocation-base pointer through an optional typed
-// error payload, unwraps it, and derives the checked cell after recovery.
+// The service carries a scalar offset through an optional typed error payload
+// and derives the checked cell from a local borrowed base after recovery.
 module examples.microservices.memory.typed_errors.core.memory_typed_error_optional_ptr_base_service
 
 import lib.core.capability as cap
 
 enum OptionalPtrErr:
-    case maybe(ptr?)
+    case maybe(Int?)
 
-func route_base(raw: ptr) -> ptr? throws OptionalPtrErr:
-    let maybe: ptr? = raw
+func route_base(offset: Int) -> Int? throws OptionalPtrErr:
+    let maybe: Int? = offset
     throw OptionalPtrErr.maybe(maybe)
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let base: ptr = core.alloc_bytes(8)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
         let cell: ptr = core.ptr_add(base, 4, memory_cap)
         let _write: Int = core.store_i32(cell, 42, memory_cap)
-        let recovered_maybe: ptr? = catch route_base(base):
+        let recovered_maybe: Int? = catch route_base(4):
         case OptionalPtrErr.maybe(payload):
             payload
-        if let recovered_base = recovered_maybe:
-            let recovered_cell: ptr = core.ptr_add(recovered_base, 4, memory_cap)
+        if let recovered_offset = recovered_maybe:
+            let recovered_cell: ptr = core.ptr_add(base, recovered_offset, memory_cap)
             let value: Int = core.load_i32(recovered_cell, memory_cap)
             if value == 42:
                 return 0
             return value
         return 98
     return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

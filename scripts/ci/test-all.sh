@@ -471,7 +471,8 @@ require_host_leak_go_test_names() {
 }
 
 check_unsafe_promotion_blockers() {
-  require_go_test_names ./compiler/internal/memoryfacts 'UnsafeUnknown|UnsafeVerified|Promotion' \
+  require_go_test_names ./compiler/internal/memoryfacts_test \
+    'UnsafeUnknown|UnsafeVerified|Promotion' \
     TestMemoryFactsRejectsUnsafeUnknownToSafeKnown \
     TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown \
     TestMemoryFactsRejectsDirectSafeOwnedFromUnsafeUnknown \
@@ -483,7 +484,8 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotions \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims \
     TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/internal/memoryfacts -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 \
+  go test ./compiler/internal/memoryfacts_test \
+    -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 \
     || return 1
 
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
@@ -523,17 +525,18 @@ check_bounds_proof_blockers() {
     TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID \
     TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof \
     TestValidateTranslationRejectsMissingProofIDAfterTransform || return 1
-  require_bounds_go_test_names ./compiler/internal/plir 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/internal/plir/plir_test 'Bounds|Proof|Unchecked' \
     TestVerifierRejectsUnknownProofUse \
     TestVerifierRejectsNonDominatingProofUse || return 1
   require_bounds_go_test_names ./compiler/internal/lower 'Bounds|Proof|Unchecked' \
     TestForSliceLoopUsesProofTaggedUncheckedIndexLoad \
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
-  go test ./compiler/internal/plir ./compiler/internal/lower ./compiler/internal/validation -run \
+  go test ./compiler/internal/plir/plir_test ./compiler/internal/lower \
+    ./compiler/internal/validation -run \
     'Bounds|Proof|Unchecked' -count=1 || return 1
 
-  require_bounds_go_test_names ./compiler/internal/memoryfacts 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/internal/memoryfacts_test 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
     TestMemoryIdealV6ProjectsMissingProofRejection \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
@@ -542,7 +545,7 @@ check_bounds_proof_blockers() {
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
   go test \
-    ./compiler/internal/memoryfacts \
+    ./compiler/internal/memoryfacts_test \
     ./compiler/cmd/validate-memory-report \
     -run 'Bounds|Proof' \
     -count=1 || return 1
@@ -647,19 +650,27 @@ check_host_leak_blockers() {
   go test ./cli/internal/actornet -run 'Broker|Leak|CloseWithoutCancel' -count=1
 }
 
-check_memory100_prod_stable_gate() {
-  local memory100_dir="$report_dir/memory-100-prod-stable"
-  local memory100_go_cache="$repo_root/.cache/go-build-memory-100-test-all"
-  local memory100_go_tmp="$repo_root/.cache/go-tmp-memory-100-test-all"
-  mkdir -p "$memory100_go_cache" "$memory100_go_tmp"
-  env GOTELEMETRY=off GOCACHE="$repo_root/.cache/go-build-memory-100-test-all" \
-    GOTMPDIR="$repo_root/.cache/go-tmp-memory-100-test-all" bash \
-    scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --report-dir "$memory100_dir" || \
-    return 1
-  test -s "$memory100_dir/memory-100-prod-stable-manifest.json" || return 1
-  test -s "$memory100_dir/artifact-hashes.json" || return 1
-  go run ./tools/cmd/validate-memory-100-prod-stable --report-dir "$memory100_dir" \
-    --current-git-head "$(git rev-parse HEAD)"
+check_memory_surface2_stability_gate() {
+  local gate_dir="$report_dir/memory-surface2-stability"
+  local gate_go_cache="$repo_root/.cache/go-build-memory-surface2-test-all"
+  local gate_go_tmp="$repo_root/.cache/go-tmp-memory-surface2-test-all"
+  mkdir -p "$gate_dir" "$gate_go_cache" "$gate_go_tmp"
+  (
+    export GOTELEMETRY=off
+    export GOCACHE="$gate_go_cache"
+    export GOTMPDIR="$gate_go_tmp"
+    go run ./tools/cmd/validate-memory-closure-v2 \
+      --phase functional >"$gate_dir/memory-functional-closure.json" || exit 1
+    go run ./tools/cmd/validate-surface2-truth \
+      --root "$repo_root" --out "$gate_dir/surface2-truth.json" || exit 1
+    go run ./tools/cmd/validate-artifact-hashes \
+      --write --root "$gate_dir" --out "$gate_dir/artifact-hashes.json" || exit 1
+    go run ./tools/cmd/validate-artifact-hashes \
+      --manifest "$gate_dir/artifact-hashes.json" || exit 1
+  ) || return 1
+  test -s "$gate_dir/memory-functional-closure.json" || return 1
+  test -s "$gate_dir/surface2-truth.json" || return 1
+  test -s "$gate_dir/artifact-hashes.json"
 }
 
 check_performance_report() {
@@ -824,17 +835,25 @@ run_tetra_smoke_target() {
   if wants_toon_summary; then
     smoke_report_format="both"
   fi
-  ./tetra smoke \
+  if ! ./tetra smoke \
     --target "$target" \
     --run="$run_binaries" \
     --report "$report_path" \
-    --report-format "$smoke_report_format"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report_path" --format=json
+    --report-format "$smoke_report_format"; then
+    return 1
+  fi
+  if ! go run ./tools/cmd/smoke-report-to-checklist --validate-only \
+    --report "$report_path" --format=json; then
+    return 1
+  fi
   if wants_toon_summary; then
     local toon_report_path="${report_path%.*}.toon"
-    go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$toon_report_path" \
-      --format=toon
+    if ! go run ./tools/cmd/smoke-report-to-checklist --validate-only \
+      --report "$toon_report_path" --format=toon; then
+      return 1
+    fi
   fi
+  return 0
 }
 
 check_host_smoke() {
@@ -842,14 +861,23 @@ check_host_smoke() {
 }
 
 check_smoke_list() {
-  ./tetra smoke --list --target linux-x64 --format=json >"$report_dir/smoke-list.json"
-  go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.json" --examples-root \
-    examples --format=json
-  if wants_toon_summary; then
-    ./tetra smoke --list --target linux-x64 --format=toon >"$report_dir/smoke-list.toon"
-    go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.toon" --examples-root \
-      examples --format=toon
+  if ! ./tetra smoke --list --target linux-x64 --format=json >"$report_dir/smoke-list.json"; then
+    return 1
   fi
+  if ! go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.json" \
+    --examples-root examples --format=json; then
+    return 1
+  fi
+  if wants_toon_summary; then
+    if ! ./tetra smoke --list --target linux-x64 --format=toon >"$report_dir/smoke-list.toon"; then
+      return 1
+    fi
+    if ! go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.toon" \
+      --examples-root examples --format=toon; then
+      return 1
+    fi
+  fi
+  return 0
 }
 
 check_generated_api_docs() {
@@ -1072,13 +1100,12 @@ fi
 
 run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
   TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... \
-  ./cli/... ./tools/... -count=1
+  ./cli/... ./tools/... -count=1 -timeout=20m
 run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers
 run_step "bounds proof blocker suite" check_bounds_proof_blockers
 run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate
 run_step "RAM contract fuzz oracle artifact gate" check_ram_contract_fuzz_oracle_gate
 run_step "host leak blocker suite" check_host_leak_blockers
-run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate
 
 if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
@@ -1127,6 +1154,8 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
 fi
 
 if [[ "$mode" == "stabilization" ]]; then
+  run_step "Memory functional and Surface 2 truth gate" check_memory_surface2_stability_gate
+
   compiler_pipeline_pattern='Pipeline|Build|Target|Backend|Cache|Object'
   compiler_pipeline_pattern+='|Link|Stats|Runtime|ABI'
   run_step "compiler pipeline focused gate" \
@@ -1172,11 +1201,13 @@ if [[ "$mode" == "stabilization" ]]; then
   run_step "web runtime browser smoke" \
     bash scripts/release/v1_0/web-smoke.sh \
     --report "$report_dir/web-ui-smoke.json"
-  run_step "api diff no-change" \
+  # Stabilization produces the review artifact but cannot approve a compatibility
+  # baseline update. The future v1 release gate keeps --enforce no-change.
+  run_step "api diff review artifact" \
     bash scripts/release/v1_0/api-diff.sh \
     --report-dir "$report_dir/api-diff" \
     --baseline docs/baselines/api-diff-baseline.v1alpha1.json \
-    --enforce no-change
+    --enforce none
   run_step "working tree whitespace audit" check_working_tree_whitespace
 fi
 

@@ -1,0 +1,169 @@
+// Stable source projections for TD-005-RS.
+//
+// The compiler owns ActorRef, MonitorRef, erased identities, and system-event
+// construction. This module does not redeclare or manufacture those opaque
+// capabilities. The generated system-message schema binds the complete source
+// and physical contract.
+// Effects: none
+// ```tetra doctest
+// func actor_relations_doctest() -> Int:
+//     let status: lib.core.actors.relations.LinkStatus =
+//         lib.core.actors.relations.link_status_v1(0)
+//     match status:
+//     case lib.core.actors.relations.LinkStatus.linked:
+//         return 1
+//     case _:
+//         return 0
+// ```
+module lib.core.actors.relations
+
+pub enum LinkStatus:
+    case linked
+    case already_linked
+    case target_exited
+    case remote_target
+    case resource_exhausted
+    case invalid
+    case stale
+
+pub enum UnlinkStatus:
+    case unlinked
+    case not_linked
+    case terminal_won
+    case remote_target
+    case invalid
+    case stale
+
+pub enum MonitorStatus:
+    case monitoring(actor.monitor)
+    case target_exited(actor.monitor)
+    case remote_target
+    case resource_exhausted
+    case invalid
+    case stale
+
+pub enum DemonitorStatus:
+    case removed
+    case not_found
+    case terminal_won
+    case suppressed
+    case invalid
+    case stale
+
+pub enum CheckedMonitorRef:
+    case matched
+    case not_equal
+
+pub enum NodeWatchStatus:
+    case watching
+    case already_down
+    case resource_exhausted
+    case invalid
+    case stale
+    case shutdown
+
+pub enum NodeUnwatchStatus:
+    case removed
+    case terminal_won
+    case suppressed
+    case invalid
+    case stale
+    case shutdown
+
+pub enum CheckedNodeWatchRef:
+    case matched
+    case not_equal
+
+pub enum NodeDownReason:
+    case heartbeat_timeout
+    case control_loss
+    case self_node_down
+    case signed_drain
+    case membership_removed
+    case revocation
+    case protocol
+    case broker_session_loss
+
+pub enum RelationSystemEventKind:
+    case exit
+    case down
+    case node_down
+
+pub func link_status_v1(raw: Int) -> LinkStatus:
+    if raw == 0:
+        return LinkStatus.linked
+    if raw == 1:
+        return LinkStatus.already_linked
+    if raw == 2:
+        return LinkStatus.target_exited
+    if raw == 3:
+        return LinkStatus.remote_target
+    if raw == 4:
+        return LinkStatus.resource_exhausted
+    if raw == 6:
+        return LinkStatus.stale
+    return LinkStatus.invalid
+
+pub func unlink_status_v1(raw: Int) -> UnlinkStatus:
+    if raw == 0:
+        return UnlinkStatus.unlinked
+    if raw == 1:
+        return UnlinkStatus.not_linked
+    if raw == 2:
+        return UnlinkStatus.terminal_won
+    if raw == 3:
+        return UnlinkStatus.remote_target
+    if raw == 5:
+        return UnlinkStatus.stale
+    return UnlinkStatus.invalid
+
+pub func demonitor_status_v1(raw: Int) -> DemonitorStatus:
+    if raw == 0:
+        return DemonitorStatus.removed
+    if raw == 1:
+        return DemonitorStatus.not_found
+    if raw == 2:
+        return DemonitorStatus.terminal_won
+    if raw == 3:
+        return DemonitorStatus.suppressed
+    if raw == 5:
+        return DemonitorStatus.stale
+    return DemonitorStatus.invalid
+
+pub func node_watch_status_v1(raw: Int) -> NodeWatchStatus:
+    if raw == 0:
+        return NodeWatchStatus.watching
+    if raw == 1:
+        return NodeWatchStatus.already_down
+    if raw == 2:
+        return NodeWatchStatus.resource_exhausted
+    if raw == 4:
+        return NodeWatchStatus.stale
+    if raw == 5:
+        return NodeWatchStatus.shutdown
+    return NodeWatchStatus.invalid
+
+pub func node_unwatch_status_v1(raw: Int) -> NodeUnwatchStatus:
+    if raw == 0:
+        return NodeUnwatchStatus.removed
+    if raw == 1:
+        return NodeUnwatchStatus.terminal_won
+    if raw == 2:
+        return NodeUnwatchStatus.suppressed
+    if raw == 4:
+        return NodeUnwatchStatus.stale
+    if raw == 5:
+        return NodeUnwatchStatus.shutdown
+    return NodeUnwatchStatus.invalid
+
+test "TD-005-RS relation status ordinals are closed":
+    var valid: Bool = link_status_v1(0) == LinkStatus.linked
+    if valid:
+        valid = unlink_status_v1(2) == UnlinkStatus.terminal_won
+    if valid:
+        valid = demonitor_status_v1(3) == DemonitorStatus.suppressed
+    if valid:
+        valid = node_watch_status_v1(1) == NodeWatchStatus.already_down
+    if valid:
+        valid = node_unwatch_status_v1(2) == NodeUnwatchStatus.suppressed
+    expect valid

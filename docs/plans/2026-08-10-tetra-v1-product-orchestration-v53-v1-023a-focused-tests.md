@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V53 V1-023A focused-test repair
+
+V53 preserves immutable V52, bootstrap trust and every completed predecessor implementation. The exact V1-023A downstream focused command exits zero while both packages report `[no tests to run]`, and V52 gives V1-023A no writable test path in either package. V53 assigns two exact new test outputs to V1-023A, keeps the focused command unchanged, refreshes every selector and dependent proof digest, and invalidates exactly the descendant closure from `V1-023A#implementation`. No production ownership, compatibility fallback, stale restamp, simulated capability or evidence promotion is added.

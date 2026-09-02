@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/semantics"
+	semanticsmodel "tetra_language/compiler/internal/semantics/model"
 )
 
 func TestDepSigHashFromDepsMissingFunctionSignatureDiagnostic(t *testing.T) {
@@ -119,6 +120,46 @@ func TestFormatFuncSigIncludesCanonicalFunctionContractDigest(t *testing.T) {
 
 	if got := formatFuncSig("memory.move", sig); !strings.Contains(got, want) {
 		t.Fatalf("formatFuncSig = %q, want canonical digest %q", got, want)
+	}
+}
+
+func TestWorldSigHashSeparatesTypedActorStateDescriptorIdentity(t *testing.T) {
+	types := map[string]*semanticsmodel.TypeInfo{
+		"i32": {Name: "i32", Kind: semanticsmodel.TypeI32, SlotCount: 1},
+	}
+	typeDigest, err := semanticsmodel.ActorStateTypeDigestV1("i32", types)
+	if err != nil {
+		t.Fatalf("ActorStateTypeDigestV1: %v", err)
+	}
+	makeDescriptor := func(mutable bool) *semantics.ActorStateDescriptorV1 {
+		descriptor, err := semanticsmodel.NewActorStateDescriptorV1(
+			"app.Worker",
+			[]semanticsmodel.ActorStateDescriptorFieldV1{{
+				Name: "count", TypeName: "i32", TypeDigest: typeDigest,
+				Slot: 0, Slots: 1, Mutable: mutable, Const: !mutable,
+			}},
+		)
+		if err != nil {
+			t.Fatalf("NewActorStateDescriptorV1: %v", err)
+		}
+		return &descriptor
+	}
+	baseSig := semantics.FuncSig{
+		ReturnType:           "i32",
+		ReturnRegionParam:    semantics.SummaryParamNone,
+		ReturnResourceParam:  semantics.SummaryParamNone,
+		ActorStateDescriptor: makeDescriptor(true),
+	}
+	changedSig := semanticsmodel.CloneFuncSig(baseSig)
+	changedSig.ActorStateDescriptor = makeDescriptor(false)
+	base := &semantics.CheckedProgram{FuncSigs: map[string]semantics.FuncSig{
+		"app.Worker.run": baseSig,
+	}}
+	changed := &semantics.CheckedProgram{FuncSigs: map[string]semantics.FuncSig{
+		"app.Worker.run": changedSig,
+	}}
+	if WorldSigHash(base) == WorldSigHash(changed) {
+		t.Fatalf("typed Actor state identity did not change world/cache signature")
 	}
 }
 

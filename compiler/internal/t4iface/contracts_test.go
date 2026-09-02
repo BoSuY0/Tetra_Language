@@ -2,6 +2,7 @@ package t4iface
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -173,7 +174,7 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 			edit: func(report *InterfaceFunctionContractsV1) {
 				report.Schema = InterfaceContractsSchemaV3
 			},
-			want: "regenerate for v4",
+			want: "regenerate for v6",
 		},
 		{
 			name: "wrong module",
@@ -219,6 +220,104 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 	}
 }
 
+func TestInterfaceContractV6BindsMemoryCallABIToSemanticContract(t *testing.T) {
+	report := memoryInterfaceContractReport(t, "lib.memory", "lib.memory.allocate")
+	block, err := EncodeInterfaceContractBlock(report)
+	if err != nil {
+		t.Fatalf("EncodeInterfaceContractBlock: %v", err)
+	}
+	decoded, err := DecodeInterfaceContractBlock(block)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if decoded.MemoryCallABI != callabi.MemoryCallABIContractDigestV3 {
+		t.Fatalf("MemoryCallABI = %q", decoded.MemoryCallABI)
+	}
+	if !decoded.Functions[0].RequiresMemDomain {
+		t.Fatal("RequiresMemDomain = false, want true")
+	}
+	want, err := callabi.DeriveLogicalCallABIDigestV3(
+		callabi.LogicalCallABIRequestV3{
+			FunctionContractDigest: decoded.Functions[0].Digest,
+			RequiresMemDomain:      true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("DeriveLogicalCallABIDigestV3: %v", err)
+	}
+	if decoded.Functions[0].LogicalCallABIDigest != want {
+		t.Fatalf(
+			"LogicalCallABIDigest = %q, want %q",
+			decoded.Functions[0].LogicalCallABIDigest,
+			want,
+		)
+	}
+}
+
+func TestInterfaceContractV6RejectsMissingOrSubstitutedMemoryBinding(t *testing.T) {
+	base := memoryInterfaceContractReport(t, "lib.memory", "lib.memory.allocate")
+	tests := []struct {
+		name string
+		edit func(*InterfaceFunctionContractsV1)
+		want string
+	}{
+		{
+			name: "missing top-level contract",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.MemoryCallABI = ""
+			},
+			want: "memory CallABI",
+		},
+		{
+			name: "missing requires bit",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.Functions[0].RequiresMemDomain = false
+			},
+			want: "requires_mem_domain",
+		},
+		{
+			name: "substituted logical digest",
+			edit: func(report *InterfaceFunctionContractsV1) {
+				report.Functions[0].LogicalCallABIDigest =
+					"sha256:" + strings.Repeat("0", 64)
+			},
+			want: "logical CallABI digest",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			report := base
+			report.Functions = append(
+				[]InterfaceFunctionContractV1(nil),
+				base.Functions...,
+			)
+			tt.edit(&report)
+			err := ValidateInterfaceContractBlock(report)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("ValidateInterfaceContractBlock error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestInterfaceContractV4MemoryBindingIsStale(t *testing.T) {
+	report := memoryInterfaceContractReport(t, "lib.memory", "lib.memory.allocate")
+	report.Schema = InterfaceContractsSchemaV4
+	payload, err := json.Marshal(report)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	raw := rawInterfaceContractBlockWithMarkersForT4ITest(
+		payload,
+		ContractBlockBeginV4,
+		ContractBlockEndV4,
+	)
+	_, err = DecodeInterfaceContractBlock(raw)
+	if err == nil || !strings.Contains(err.Error(), "schema v4 is stale") {
+		t.Fatalf("DecodeInterfaceContractBlock error = %v, want stale v4", err)
+	}
+}
+
 func TestDecodeInterfaceContractBlockRejectsStaleV1Markers(t *testing.T) {
 	block, err := EncodeInterfaceContractBlock(
 		sampleInterfaceContractReport("lib.api", "lib.api.f"),
@@ -253,10 +352,11 @@ func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
 	}
 	contract := callableContractForT4ITest(t, captures)
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV4,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                "lib.api",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI:         callabi.MemoryCallABIContractDigestV3,
 		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
 		Functions: []InterfaceFunctionContractV1{{
 			Name:     "lib.api.make_callback",
@@ -330,12 +430,56 @@ func sampleInterfaceContractReport(
 		})
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV4,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                module,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI:         callabi.MemoryCallABIContractDigestV3,
 		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
 		Functions:             functions,
+	}
+}
+
+func memoryInterfaceContractReport(
+	t *testing.T,
+	module string,
+	name string,
+) InterfaceFunctionContractsV1 {
+	t.Helper()
+	contract, err := model.ProjectFunctionContractV1(name, model.FuncSig{
+		Public:              true,
+		ReturnType:          "i32",
+		ReturnSlots:         1,
+		ReturnRegionParam:   model.SummaryParamNone,
+		ReturnResourceParam: model.SummaryParamNone,
+		Effects:             []string{"mem"},
+	})
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	logicalDigest, err := callabi.DeriveLogicalCallABIDigestV3(
+		callabi.LogicalCallABIRequestV3{
+			FunctionContractDigest: contract.Digest,
+			RequiresMemDomain:      true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("DeriveLogicalCallABIDigestV3: %v", err)
+	}
+	return InterfaceFunctionContractsV1{
+		Schema:                InterfaceContractsSchemaV6,
+		Module:                module,
+		ReleaseABI:            releasecontract.ReleaseABIV1,
+		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI:         callabi.MemoryCallABIContractDigestV3,
+		ReleaseDescriptorPool: emptyReleasePoolForT4ITest(),
+		Functions: []InterfaceFunctionContractV1{{
+			Name:                 name,
+			Digest:               contract.Digest,
+			RequiresMemDomain:    true,
+			LogicalCallABIDigest: logicalDigest,
+			Contract:             contract,
+		}},
 	}
 }
 

@@ -870,7 +870,7 @@ func classifyLengthStatus(intent *plir.AllocIntent) LengthStatus {
 	if bytes > maxAllocationByteSize {
 		return LengthStatusRejectedOverflow
 	}
-	if n == 0 && intent.Builtin == "core.alloc_bytes" {
+	if n == 0 && intent.Builtin == "core.__alloc_bytes_internal" {
 		return LengthStatusInvalidContract
 	}
 	if n == 0 {

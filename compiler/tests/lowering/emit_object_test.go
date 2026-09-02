@@ -116,7 +116,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let _stored: Int = core.store_i32(p, 42, mem)
     return 0
 `)
@@ -378,7 +378,7 @@ func TestEmitLibraryLinuxX32WritesRealX32TOBJ(t *testing.T) {
 	}
 }
 
-func TestEmitLibraryLinuxX32BuildsI64AndWeakAtomicObject(t *testing.T) {
+func TestEmitLibraryLinuxX32AtomicRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_x32.tetra")
 	outPath := filepath.Join(tmp, "atomic_x32.tobj")
@@ -387,7 +387,7 @@ func atomic_probe() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
         let exchanged: i64 = core.atomic_exchange_i64_seq_cst(p, loaded, mem)
         let weak64: i64 = core.atomic_compare_exchange_weak_i64_seq_cst(p, loaded, exchanged, mem)
@@ -399,29 +399,19 @@ uses alloc, capability, mem:
 		t.Fatalf("write source: %v", err)
 	}
 
-	if _, err := compiler.BuildFileWithStatsOpt(
+	_, err := compiler.BuildFileWithStatsOpt(
 		srcPath,
 		outPath,
 		"x32",
 		compiler.BuildOptions{Emit: compiler.EmitLibrary},
-	); err != nil {
-		t.Fatalf("emit linux-x32 atomic library object: %v", err)
+	)
+	want := `lower: target "linux-x32" has no physical adapter for hidden Memory or ` +
+		`owner-token CallABI v3`
+	if err == nil || err.Error() != want {
+		t.Fatalf("linux-x32 CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
-	obj, err := compiler.ReadObject(outPath)
-	if err != nil {
-		t.Fatalf("read object: %v", err)
-	}
-	if obj.Target != "linux-x32" {
-		t.Fatalf("target mismatch: got %q want linux-x32", obj.Target)
-	}
-	if !emitObjectHasSymbol(obj, "atomic_probe") {
-		t.Fatalf("object missing atomic_probe symbol: %#v", obj.Symbols)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xF0, 0x4C, 0x0F, 0xB1, 0x07}) {
-		t.Fatalf("missing qword weak-CAS codegen for i64 atomic on x32: % x", obj.Code)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xF0, 0x44, 0x0F, 0xB1, 0x07}) {
-		t.Fatalf("missing dword weak-CAS codegen for i32 atomic on x32: % x", obj.Code)
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("unsupported linux-x32 CallABI v3 build wrote %s (stat error %v)", outPath, err)
 	}
 }
 
@@ -496,18 +486,18 @@ func TestEmitLibraryObjectRelocProfileByTarget(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read object: %v", err)
 			}
-			hasData := false
+			hasRData := false
 			hasIAT := false
 			for _, reloc := range obj.Relocs {
-				if reloc.Kind == compiler.RelocDataDisp32 {
-					hasData = true
+				if reloc.Kind == compiler.RelocRDataDisp32 {
+					hasRData = true
 				}
 				if reloc.Kind == compiler.RelocIATDisp32 {
 					hasIAT = true
 				}
 			}
-			if !hasData {
-				t.Fatalf("expected data relocation for %s", target)
+			if !hasRData {
+				t.Fatalf("expected immutable RData relocation for %s", target)
 			}
 			if target == "windows-x64" && !hasIAT {
 				t.Fatalf("expected IAT relocation for windows-x64")

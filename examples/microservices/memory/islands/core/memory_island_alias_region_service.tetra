@@ -17,7 +17,7 @@ uses alloc, islands, mem:
         bytes[1] = 13
         bytes[2] = 17
         let total: Int = bytes[0] + bytes[1] + bytes[2]
-        free(returned)
+        drop(returned)
         if total == 42:
             return 0
         return total

@@ -28,10 +28,257 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 	types map[string]*semantics.TypeInfo,
 	descriptors []releasecontract.ReleaseDescriptorV1,
 ) (*callabi.LinuxX64CallABIV2, error) {
+	if !functionHasPhysicalReleaseMetadata(sig) {
+		return nil, nil
+	}
+	inputs, err := deriveLinuxX64FunctionABIInputs(
+		name,
+		sig,
+		types,
+		descriptors,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if len(inputs.ownerTokens.Lanes) == 0 {
+		return nil, nil
+	}
+	if sig.ThrowsType != "" {
+		return nil, fmt.Errorf(
+			"physical ABI: function %q owner-token ABI with throws is not yet supported",
+			name,
+		)
+	}
+	abi, err := callabi.DeriveLinuxX64CallABIV2(callabi.LinuxX64CallABIRequestV2{
+		ParamLayouts:     inputs.paramLayouts,
+		ParamValueSlots:  inputs.paramValueSlots,
+		ResultValueSlots: sig.ReturnSlots,
+		InoutValueSlots:  inputs.inoutValueSlots,
+		OwnerTokens:      inputs.ownerTokens,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("physical ABI: function %q linux-x64 layout: %w", name, err)
+	}
+	return &abi, nil
+}
+
+// DeriveLinuxX64FunctionV3 derives the active full-v1 physical call contract.
+// Unlike the legacy owner-token-only v2 helper, a normalized `uses mem`
+// function has a contract even when it carries no ownership lanes.
+func DeriveLinuxX64FunctionV3(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+) (*callabi.LinuxX64CallABIV3, error) {
+	return DeriveLinuxX64FunctionV3WithReleaseDescriptors(name, sig, types, nil)
+}
+
+func DeriveLinuxX64FunctionV3WithReleaseDescriptors(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+) (*callabi.LinuxX64CallABIV3, error) {
+	return DeriveLinuxX64FunctionV3WithOwnerTokenMode(
+		name,
+		sig,
+		types,
+		descriptors,
+		true,
+	)
+}
+
+// DeriveLinuxX64FunctionV3WithOwnerTokenMode keeps the logical function
+// identity unchanged while selecting whether this physical build declares the
+// release-metadata suffix. The hidden Memory binding is independent and is
+// always present for normalized `uses mem`.
+func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+	includeOwnerTokens bool,
+) (*callabi.LinuxX64CallABIV3, error) {
+	requiresMemDomain := functionRequiresMemoryDomainV3(sig)
+	if !requiresMemDomain &&
+		(!includeOwnerTokens || !functionHasPhysicalReleaseMetadata(sig)) {
+		return nil, nil
+	}
+	physicalSig := sig
+	if !includeOwnerTokens {
+		physicalSig.ParamReleaseDescriptors = nil
+		physicalSig.ReturnReleaseDescriptor = nil
+		physicalSig.ThrowReleaseDescriptor = nil
+		descriptors = nil
+	}
+	inputs, err := deriveLinuxX64FunctionABIInputs(
+		name,
+		physicalSig,
+		types,
+		descriptors,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if !requiresMemDomain && len(inputs.ownerTokens.Lanes) == 0 {
+		return nil, nil
+	}
+	resultValueSlots := sig.ReturnSlots
+	errorValueSlots := 0
+	throws := sig.ThrowsType != ""
+	if throws {
+		resultInfo, ok := types[sig.ReturnType]
+		if !ok || resultInfo == nil || resultInfo.SlotCount < 0 {
+			return nil, fmt.Errorf(
+				"physical ABI: function %q cannot resolve result type %q",
+				name,
+				sig.ReturnType,
+			)
+		}
+		errorInfo, ok := types[sig.ThrowsType]
+		if !ok || errorInfo == nil || errorInfo.SlotCount < 0 {
+			return nil, fmt.Errorf(
+				"physical ABI: function %q cannot resolve error type %q",
+				name,
+				sig.ThrowsType,
+			)
+		}
+		resultValueSlots = resultInfo.SlotCount
+		errorValueSlots = errorInfo.SlotCount
+	}
+	functionContractDigest, err := semantics.FunctionContractDigest(name, sig)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"physical ABI: function %q semantic contract: %w",
+			name,
+			err,
+		)
+	}
+	abi, err := callabi.DeriveLinuxX64CallABIV3(callabi.LinuxX64CallABIRequestV3{
+		ParamLayouts:                  inputs.paramLayouts,
+		ParamValueSlots:               inputs.paramValueSlots,
+		ResultValueSlots:              resultValueSlots,
+		InoutValueSlots:               inputs.inoutValueSlots,
+		ErrorValueSlots:               errorValueSlots,
+		Throws:                        throws,
+		OwnerTokens:                   inputs.ownerTokens,
+		RequiresMemDomain:             requiresMemDomain,
+		RawPointerBoundsLeaves:        rawPointerBoundsParamsV3(sig, types, requiresMemDomain),
+		LogicalFunctionContractDigest: functionContractDigest,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("physical ABI: function %q linux-x64 v3 layout: %w", name, err)
+	}
+	return &abi, nil
+}
+
+func rawPointerBoundsParamsV3(
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	requiresMemDomain bool,
+) []callabi.LinuxX64RawPointerParamV3 {
+	if !requiresMemDomain {
+		return nil
+	}
+	params := make([]callabi.LinuxX64RawPointerParamV3, 0)
+	for index, typeName := range sig.ParamTypes {
+		if index >= len(sig.ParamOwnership) || sig.ParamOwnership[index] != "borrow" {
+			continue
+		}
+		for _, valueSlot := range rawPointerValueSlotsV3(
+			typeName,
+			types,
+			map[string]bool{},
+		) {
+			params = append(params, callabi.LinuxX64RawPointerParamV3{
+				ParamIndex: index,
+				ValueSlot:  valueSlot,
+			})
+		}
+	}
+	return params
+}
+
+func rawPointerValueSlotsV3(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+	active map[string]bool,
+) []int {
+	if typeName == "ptr" {
+		return []int{0}
+	}
+	info := types[typeName]
+	if info == nil || active[typeName] {
+		return nil
+	}
+	active[typeName] = true
+	defer delete(active, typeName)
+	slots := make([]int, 0)
+	appendSlots := func(base int, child []int) {
+		for _, slot := range child {
+			slots = append(slots, base+slot)
+		}
+	}
+	switch info.Kind {
+	case semantics.TypeStruct:
+		for _, field := range info.Fields {
+			appendSlots(
+				field.Offset,
+				rawPointerValueSlotsV3(field.TypeName, types, active),
+			)
+		}
+	case semantics.TypeArray:
+		elem := types[info.ElemType]
+		if elem == nil || elem.SlotCount <= 0 {
+			break
+		}
+		child := rawPointerValueSlotsV3(info.ElemType, types, active)
+		for index := 0; index < info.ArrayLen; index++ {
+			appendSlots(index*elem.SlotCount, child)
+		}
+	case semantics.TypeOptional:
+		appendSlots(0, rawPointerValueSlotsV3(info.ElemType, types, active))
+	case semantics.TypeEnum:
+		for _, enumCase := range info.EnumCases {
+			offset := 1
+			for index, payloadType := range enumCase.PayloadTypes {
+				appendSlots(
+					offset,
+					rawPointerValueSlotsV3(payloadType, types, active),
+				)
+				if index < len(enumCase.PayloadSlots) {
+					offset += enumCase.PayloadSlots[index]
+				}
+			}
+		}
+	}
+	sort.Ints(slots)
+	out := slots[:0]
+	for _, slot := range slots {
+		if len(out) == 0 || out[len(out)-1] != slot {
+			out = append(out, slot)
+		}
+	}
+	return out
+}
+
+type linuxX64FunctionABIInputs struct {
+	ownerTokens     callabi.OwnerTokenABIContractV1
+	paramLayouts    []callabi.LinuxX64ParamLayoutV2
+	paramValueSlots int
+	inoutValueSlots int
+}
+
+func deriveLinuxX64FunctionABIInputs(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+) (linuxX64FunctionABIInputs, error) {
 	if len(descriptors) != 0 {
 		pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
 				"physical ABI: function %q release descriptor pool: %w",
 				name,
 				err,
@@ -46,7 +293,7 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 	for _, descriptor := range descriptors {
 		descriptorIndex[descriptor.ID] = descriptor
 	}
-	lanes := make([]callabi.OwnerTokenLaneV1, 0, len(sig.ParamTypes)+1)
+	lanes := make([]callabi.OwnerTokenLaneV1, 0, len(sig.ParamTypes)+2)
 	for index, typeName := range sig.ParamTypes {
 		if index >= len(sig.ParamReleaseDescriptors) ||
 			sig.ParamReleaseDescriptors[index] == nil {
@@ -62,7 +309,7 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 		case "inout":
 			site = callabi.OwnerTokenLaneSiteInoutV1
 		default:
-			return nil, fmt.Errorf(
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
 				"physical ABI: function %q owned slice parameter %d has unsupported mode %q",
 				name,
 				index,
@@ -77,7 +324,7 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 			index,
 		)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
 				"physical ABI: function %q parameter %d: %w",
 				name,
 				index,
@@ -95,7 +342,7 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 			callabi.OwnerTokenNoParamV1,
 		)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
 				"physical ABI: function %q result: %w",
 				name,
 				err,
@@ -103,18 +350,30 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 		}
 		lanes = append(lanes, metadata...)
 	}
-	if len(lanes) == 0 {
-		return nil, nil
-	}
-	if sig.ThrowsType != "" {
-		return nil, fmt.Errorf(
-			"physical ABI: function %q owner-token ABI with throws is not yet supported",
-			name,
+	if sig.ThrowReleaseDescriptor != nil {
+		metadata, err := physicalReleaseMetadataLanes(
+			sig.ThrowReleaseDescriptor,
+			descriptorIndex,
+			isExactOwnedSlice(sig.ThrowsType),
+			callabi.OwnerTokenLaneSiteErrorV1,
+			callabi.OwnerTokenNoParamV1,
 		)
+		if err != nil {
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
+				"physical ABI: function %q error: %w",
+				name,
+				err,
+			)
+		}
+		lanes = append(lanes, metadata...)
 	}
 	ownerTokens, err := callabi.NewOwnerTokenABIContractV1(lanes)
 	if err != nil {
-		return nil, fmt.Errorf("physical ABI: function %q owner-token contract: %w", name, err)
+		return linuxX64FunctionABIInputs{}, fmt.Errorf(
+			"physical ABI: function %q owner-token contract: %w",
+			name,
+			err,
+		)
 	}
 	paramLayouts := make([]callabi.LinuxX64ParamLayoutV2, len(sig.ParamTypes))
 	paramValueSlots := 0
@@ -122,7 +381,7 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 	for index, typeName := range sig.ParamTypes {
 		info, ok := types[typeName]
 		if !ok || info == nil || info.SlotCount < 0 {
-			return nil, fmt.Errorf(
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
 				"physical ABI: function %q cannot resolve parameter %d type %q",
 				name,
 				index,
@@ -141,17 +400,39 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 		paramLayouts[index] = layout
 		paramValueSlots += info.SlotCount
 	}
-	abi, err := callabi.DeriveLinuxX64CallABIV2(callabi.LinuxX64CallABIRequestV2{
-		ParamLayouts:     paramLayouts,
-		ParamValueSlots:  paramValueSlots,
-		ResultValueSlots: sig.ReturnSlots,
-		InoutValueSlots:  inoutValueSlots,
-		OwnerTokens:      ownerTokens,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("physical ABI: function %q linux-x64 layout: %w", name, err)
+	if paramValueSlots != sig.ParamSlots {
+		return linuxX64FunctionABIInputs{}, fmt.Errorf(
+			"physical ABI: function %q parameter slots %d do not match semantic slots %d",
+			name,
+			paramValueSlots,
+			sig.ParamSlots,
+		)
 	}
-	return &abi, nil
+	return linuxX64FunctionABIInputs{
+		ownerTokens:     ownerTokens,
+		paramLayouts:    paramLayouts,
+		paramValueSlots: paramValueSlots,
+		inoutValueSlots: inoutValueSlots,
+	}, nil
+}
+
+func functionRequiresMemoryDomainV3(sig semantics.FuncSig) bool {
+	for _, effect := range sig.Effects {
+		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
+func functionHasPhysicalReleaseMetadata(sig semantics.FuncSig) bool {
+	for _, descriptor := range sig.ParamReleaseDescriptors {
+		if descriptor != nil {
+			return true
+		}
+	}
+	return sig.ReturnReleaseDescriptor != nil && sig.ReturnOwnership != "borrow" ||
+		sig.ThrowReleaseDescriptor != nil
 }
 
 type physicalReleaseShape struct {

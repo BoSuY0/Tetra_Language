@@ -554,7 +554,7 @@ func uiCompoundStateDeltaOperation(
 	return UILoweredCommandOperation{
 		Kind:   kind,
 		Target: target,
-		Value:  fmt.Sprintf("%d", number.Value),
+		Value:  number.Literal.CanonicalSpelling(),
 	}, true
 }
 
@@ -580,14 +580,14 @@ func uiStateDeltaOperation(
 	return UILoweredCommandOperation{
 		Kind:   kind,
 		Target: target,
-		Value:  fmt.Sprintf("%d", number.Value),
+		Value:  number.Literal.CanonicalSpelling(),
 	}, true
 }
 
 func uiExprSummary(expr frontend.Expr) string {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("%d", e.Value)
+		return e.Literal.CanonicalSpelling()
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true"

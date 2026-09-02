@@ -515,8 +515,10 @@ var testAllAllowedExplicitEnvKeys = map[string]struct{}{
 	"TETRA_FAKE_ZERO_DOCTOR_REPORT":            {},
 	"TETRA_TEST_ALL_RELEASE_ARTIFACT":          {},
 	"TETRA_TEST_ALL_RELEASE_VERSION":           {},
+	"TETRA_TEST_TODIUM_SCOPE_LOG":              {},
 	"TETRA_TEST_GO_LOG":                        {},
 	"TETRA_TEST_GOFMT_LOG":                     {},
+	"TETRA_TEST_PYTHON_LOG":                    {},
 }
 
 var testAllProtectedEnvKeys = map[string]struct{}{

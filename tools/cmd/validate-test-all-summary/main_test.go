@@ -96,11 +96,11 @@ func TestValidateTestAllSummaryAcceptsTOONReport(t *testing.T) {
   "release_artifact": "tetra.release.v0_2_0.test-all-summary.v1",
   "steps": [
     {
-      "name": "go test all packages",
+      "name": "compile all Go test packages",
       "status": "pass",
       "duration_seconds": 0,
       "exit_code": 0,
-      "command": "go test",
+      "command": "go test ./compiler/... ./cli/... ./tools/... -run '^$' -count=1",
       "log": "logs/01-step.log"
     },
     {
@@ -143,7 +143,7 @@ func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
   "status": "pass",
   "started_at": "2026-04-25T13:00:00Z",
   "ended_at": "2026-04-25T13:00:01Z",
-  "step_count": 14,
+  "step_count": 15,
   "failed_count": 0,
   "release_artifact": "tetra.release.v0_2_0.test-all-summary.v1",
   "steps": [
@@ -244,7 +244,7 @@ func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
       "log": "logs/12-step.log"
     },
     {
-      "name": "api diff no-change",
+      "name": "api diff review artifact",
       "status": "pass",
       "duration_seconds": 1,
       "exit_code": 0,
@@ -258,6 +258,14 @@ func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
       "exit_code": 0,
       "command": "git diff --check",
       "log": "logs/14-step.log"
+    },
+    {
+      "name": "Memory functional and Surface 2 truth gate",
+      "status": "pass",
+      "duration_seconds": 1,
+      "exit_code": 0,
+      "command": "memory-100-prod-stable-gate",
+      "log": "logs/15-step.log"
     }
   ]
 }`)

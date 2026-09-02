@@ -34,6 +34,13 @@ func LinkMacOSX64(objects []*tobj.Object, mainName string) (*macho.MachOImage, e
 		return nil, err
 	}
 
+	rdataRelocs := make([]macho.DataReloc, 0, len(res.RDataRelocs))
+	for _, reloc := range res.RDataRelocs {
+		rdataRelocs = append(rdataRelocs, macho.DataReloc{
+			At:        reloc.At,
+			TargetOff: uint32(reloc.TargetOff),
+		})
+	}
 	dataRelocs := make([]macho.DataReloc, 0, len(res.DataRelocs))
 	for _, reloc := range res.DataRelocs {
 		dataRelocs = append(dataRelocs, macho.DataReloc{
@@ -43,9 +50,11 @@ func LinkMacOSX64(objects []*tobj.Object, mainName string) (*macho.MachOImage, e
 	}
 
 	return &macho.MachOImage{
-		Text:         res.Text,
-		CString:      res.Data,
-		EntryTextOff: uint32(res.EntryOffset),
-		DataRelocs:   dataRelocs,
+		Text:              res.Text,
+		RData:             res.RData,
+		Data:              res.Data,
+		EntryTextOff:      uint32(res.EntryOffset),
+		DataRelocs:        rdataRelocs,
+		MutableDataRelocs: dataRelocs,
 	}, nil
 }

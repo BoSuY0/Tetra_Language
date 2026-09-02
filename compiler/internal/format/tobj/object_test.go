@@ -11,28 +11,30 @@ import (
 	"testing"
 )
 
-func TestObjectVersionBumpedForCallABIDigests(t *testing.T) {
-	const previousObjectVersion = 6
+func TestObjectVersionBumpedForCodegenAndISAIdentity(t *testing.T) {
+	const previousObjectVersion = 8
 	if objectVersion != previousObjectVersion+1 {
 		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
 	}
 }
 
-func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T) {
+func TestObjectRoundTripPreservesV9MetadataSectionsDigestsAndRelocs(t *testing.T) {
 	digest := sampleContractDigest(0x42)
 	callABIDigest := sampleContractDigest(0x24)
 	obj := &Object{
-		Version:              objectVersion,
-		Target:               "linux-x64",
-		Module:               "app.main",
-		CompilerVersion:      "0.4.0-test",
-		PublicAPIHash:        "api-hash",
-		MemoryPlanSchema:     MemoryPlanSchemaV2,
-		MemoryPlanDigest:     "memory-plan:sha256:abc",
-		MemoryLoweringSchema: MemoryLoweringSchemaV2,
-		MemoryLoweringDigest: "lowering:sha256:def",
-		SrcHash:              sha256.Sum256([]byte("source")),
-		WorldSigHash:         sha256.Sum256([]byte("world")),
+		Version:               objectVersion,
+		Target:                "linux-x64",
+		Module:                "app.main",
+		CompilerVersion:       "0.4.0-test",
+		PublicAPIHash:         "api-hash",
+		MemoryPlanSchema:      MemoryPlanSchemaV2,
+		MemoryPlanDigest:      "memory-plan:sha256:abc",
+		MemoryLoweringSchema:  MemoryLoweringSchemaV2,
+		MemoryLoweringDigest:  "lowering:sha256:def",
+		CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+		EmittedISARequirement: EmittedISARequirementIntelAVX2,
+		SrcHash:               sha256.Sum256([]byte("source")),
+		WorldSigHash:          sha256.Sum256([]byte("world")),
 		Code: []byte{
 			0x90,
 			0x90,
@@ -47,10 +49,12 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 			0x90,
 			0xc3,
 		},
-		Data: []byte("literal!"),
+		RData: []byte("literal!"),
+		Data:  []byte("mutable!"),
 		Symbols: []Symbol{
 			{
 				Name:              "helper",
+				Section:           SymbolSectionCodeV1,
 				Offset:            0,
 				HasSignature:      true,
 				ParamSlots:        1,
@@ -62,6 +66,7 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 			},
 			{
 				Name:         "main",
+				Section:      SymbolSectionCodeV1,
 				Offset:       1,
 				HasSignature: true,
 				ParamSlots:   0,
@@ -79,7 +84,7 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 	}
 
 	path := filepath.Join(t.TempDir(), "main.tobj")
-	if err := WriteObject(path, obj); err != nil {
+	if err := writeObjectV8ForTest(t, path, obj); err != nil {
 		t.Fatalf("WriteObject: %v", err)
 	}
 	got, err := ReadObject(path)
@@ -91,49 +96,19 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 	}
 }
 
-func TestObjectPreviousVersionReadLeavesContractDigestAbsent(t *testing.T) {
-	var raw bytes.Buffer
-	writeObjectHeaderForVersionForTest(t, &raw, 5)
-	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
-	writeSymbolRecordForVersionForTest(t, &raw, 5, "main", 0, false, [32]byte{})
-	writeRelocCountForTest(t, &raw, 0)
-
-	got, err := readObject(bytes.NewReader(raw.Bytes()))
-	if err != nil {
-		t.Fatalf("readObject previous version: %v", err)
-	}
-	if got.Version != 5 {
-		t.Fatalf("version = %d, want 5", got.Version)
-	}
-	if len(got.Symbols) != 1 || got.Symbols[0].HasContractDigest {
-		t.Fatalf("previous version symbol digest = %#v, want absent", got.Symbols)
-	}
-}
-
-func TestObjectPreviousVersionReadLeavesCallABIDigestAbsent(t *testing.T) {
-	var raw bytes.Buffer
-	writeObjectHeaderForVersionForTest(t, &raw, 6)
-	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
-	writeSymbolRecordForVersionForTest(
-		t,
-		&raw,
-		6,
-		"main",
-		0,
-		true,
-		sampleContractDigest(0x41),
-	)
-	writeRelocCountForTest(t, &raw, 0)
-
-	got, err := readObject(bytes.NewReader(raw.Bytes()))
-	if err != nil {
-		t.Fatalf("readObject previous version: %v", err)
-	}
-	if got.Version != 6 {
-		t.Fatalf("version = %d, want 6", got.Version)
-	}
-	if len(got.Symbols) != 1 || got.Symbols[0].HasCallABIDigest {
-		t.Fatalf("previous-version call ABI digest = %#v, want absent", got.Symbols)
+func TestObjectPreviousVersionsRequireStableRebuild(t *testing.T) {
+	for _, version := range []uint8{5, 6, 7, 8} {
+		t.Run(strconv.Itoa(int(version)), func(t *testing.T) {
+			var raw bytes.Buffer
+			raw.WriteString(objectMagic)
+			if err := writeU8(&raw, version); err != nil {
+				t.Fatalf("write version: %v", err)
+			}
+			_, err := readObject(bytes.NewReader(raw.Bytes()))
+			if err == nil || !strings.Contains(err.Error(), StaleObjectRebuildRequiredDiagnosticV1) {
+				t.Fatalf("version %d error = %v, want stable rebuild-required diagnostic", version, err)
+			}
+		})
 	}
 }
 
@@ -167,7 +142,7 @@ func TestSymbolContractDigestRoundTripAndFormatting(t *testing.T) {
 		}},
 	}
 	path := filepath.Join(t.TempDir(), "main.tobj")
-	if err := WriteObject(path, obj); err != nil {
+	if err := writeObjectV8ForTest(t, path, obj); err != nil {
 		t.Fatalf("WriteObject: %v", err)
 	}
 	got, err := ReadObject(path)
@@ -236,7 +211,7 @@ func TestObjectAllowsMissingContractDigestForLegacyTrivialSymbol(t *testing.T) {
 
 func TestWriteObjectRejectsZeroContractDigest(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bad.tobj")
-	err := WriteObject(path, &Object{
+	err := writeObjectV8ForTest(t, path, &Object{
 		Target: "linux-x64",
 		Module: "app.main",
 		Code:   []byte{0xC3},
@@ -256,7 +231,7 @@ func TestWriteObjectRejectsZeroContractDigest(t *testing.T) {
 
 func TestWriteObjectRejectsZeroCallABIDigest(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bad-call-abi.tobj")
-	err := WriteObject(path, &Object{
+	err := writeObjectV8ForTest(t, path, &Object{
 		Target: "linux-x64",
 		Module: "app.main",
 		Code:   []byte{0xC3},
@@ -273,7 +248,7 @@ func TestWriteObjectRejectsZeroCallABIDigest(t *testing.T) {
 
 func TestObjectRejectsDuplicateSymbolWithConflictingDigest(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bad.tobj")
-	err := WriteObject(path, &Object{
+	err := writeObjectV8ForTest(t, path, &Object{
 		Target: "linux-x64",
 		Module: "app.main",
 		Code:   []byte{0xC3},
@@ -302,7 +277,7 @@ func TestObjectRejectsDuplicateSymbolWithConflictingDigest(t *testing.T) {
 
 func TestWriteObjectRejectsNegativeSignatureSlots(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bad.tobj")
-	err := WriteObject(path, &Object{
+	err := writeObjectV8ForTest(t, path, &Object{
 		Target: "linux-x64",
 		Code:   []byte{0xC3},
 		Symbols: []Symbol{
@@ -326,7 +301,7 @@ func TestWriteObjectRejectsSignatureSlotsAboveUint32(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "bad.tobj")
 	tooLarge := int(uint64(^uint32(0)) + 1)
-	err := WriteObject(path, &Object{
+	err := writeObjectV8ForTest(t, path, &Object{
 		Target: "linux-x64",
 		Code:   []byte{0xC3},
 		Symbols: []Symbol{
@@ -416,7 +391,7 @@ func TestWriteObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 			want: "unsupported relocation kind 255",
 		},
 		{
-			name: "named_data_relocation",
+			name: "named_absolute_data_relocation",
 			obj: &Object{
 				Target:  "linux-x64",
 				Module:  "app.main",
@@ -424,7 +399,7 @@ func TestWriteObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 				Data:    []byte("A"),
 				Symbols: []Symbol{{Name: "main", Offset: 0}},
 				Relocs: []Reloc{
-					{Kind: RelocDataDisp32, At: 0, Name: "data.symbol", Addend: 0},
+					{Kind: RelocDataAbs32, At: 0, Name: "data.symbol", Addend: 0},
 				},
 			},
 			want: "data relocation symbol name must be empty",
@@ -434,7 +409,7 @@ func TestWriteObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad.tobj")
-			err := WriteObject(path, tc.obj)
+			err := writeObjectV8ForTest(t, path, tc.obj)
 			if err == nil {
 				t.Fatalf("expected malformed object error")
 			}
@@ -484,7 +459,7 @@ func TestWriteObjectRejectsNonDataRelocationAddends(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad.tobj")
-			err := WriteObject(path, &Object{
+			err := writeObjectV8ForTest(t, path, &Object{
 				Target:  "linux-x64",
 				Module:  "app.main",
 				Code:    []byte{0xE8, 0, 0, 0, 0, 0xC3},
@@ -595,7 +570,7 @@ func TestWriteObjectRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad.tobj")
-			err := WriteObject(path, tc.obj)
+			err := writeObjectV8ForTest(t, path, tc.obj)
 			if err == nil {
 				t.Fatalf("expected malformed range error")
 			}
@@ -616,42 +591,18 @@ func TestReadObjectRejectsInvalidMagicAndBoolEncoding(t *testing.T) {
 	}
 
 	var raw bytes.Buffer
-	raw.WriteString(objectMagic)
-	if err := writeU8(&raw, objectVersion); err != nil {
-		t.Fatalf("write version: %v", err)
-	}
-	for _, s := range []string{
-		"linux-x64",
-		"app.main",
-		"0.4.0-test",
-		"api-hash",
-		MemoryPlanSchemaV2,
-		"plan-digest",
-		MemoryLoweringSchemaV2,
-		"lowering-digest",
-	} {
-		if err := writeString(&raw, s); err != nil {
-			t.Fatalf("write string %q: %v", s, err)
-		}
-		if s == "app.main" {
-			raw.Write(make([]byte, 64))
-		}
-	}
-	if err := writeU32(&raw, 0); err != nil {
-		t.Fatalf("write code len: %v", err)
-	}
-	if err := writeU32(&raw, 0); err != nil {
-		t.Fatalf("write data len: %v", err)
-	}
-	if err := writeU32(&raw, 1); err != nil {
-		t.Fatalf("write symbol count: %v", err)
-	}
+	writeObjectHeaderForTest(t, &raw)
+	writeU32ForTest(t, &raw, 0)
+	writeU32ForTest(t, &raw, 0)
+	writeU32ForTest(t, &raw, 0)
+	writeU32ForTest(t, &raw, 1)
 	if err := writeString(&raw, "main"); err != nil {
 		t.Fatalf("write symbol name: %v", err)
 	}
-	if err := writeU32(&raw, 0); err != nil {
-		t.Fatalf("write symbol offset: %v", err)
+	if err := writeU8(&raw, uint8(SymbolSectionCodeV1)); err != nil {
+		t.Fatalf("write symbol section: %v", err)
 	}
+	writeU32ForTest(t, &raw, 0)
 	if err := writeU8(&raw, 2); err != nil {
 		t.Fatalf("write invalid bool: %v", err)
 	}
@@ -874,13 +825,13 @@ func TestReadObjectRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 			want: "unsupported relocation kind 255",
 		},
 		{
-			name: "named_data_relocation",
+			name: "named_absolute_data_relocation",
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
 				writeObjectPayloadForTest(t, &raw, []byte{0, 0, 0, 0}, []byte("A"))
 				writeSymbolRecordForTest(t, &raw, "main", 0)
-				writeRelocRecordForTest(t, &raw, RelocDataDisp32, 0, "data.symbol", 0)
+				writeRelocRecordForTest(t, &raw, RelocDataAbs32, 0, "data.symbol", 0)
 				return raw.Bytes()
 			},
 			want: "data relocation symbol name must be empty",
@@ -974,10 +925,22 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 			want: "truncated object code section",
 		},
 		{
+			name: "rdata",
+			raw: func(t *testing.T) []byte {
+				var raw bytes.Buffer
+				writeObjectHeaderForTest(t, &raw)
+				writeU32ForTest(t, &raw, 0)
+				writeU32ForTest(t, &raw, 64)
+				return raw.Bytes()
+			},
+			want: "truncated object rdata section",
+		},
+		{
 			name: "data",
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
+				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 64)
 				return raw.Bytes()
@@ -991,6 +954,7 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 				writeObjectHeaderForTest(t, &raw)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
+				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 1)
 				return raw.Bytes()
 			},
@@ -1001,6 +965,7 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
+				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
@@ -1030,6 +995,7 @@ func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byt
 	if _, err := raw.Write(code); err != nil {
 		t.Fatalf("write code: %v", err)
 	}
+	writeU32ForTest(t, raw, 0)
 	writeU32ForTest(t, raw, uint32(len(data)))
 	if _, err := raw.Write(data); err != nil {
 		t.Fatalf("write data: %v", err)
@@ -1067,6 +1033,11 @@ func writeSymbolRecordForVersionForTest(
 	writeU32ForTest(t, raw, 1)
 	if err := writeString(raw, name); err != nil {
 		t.Fatalf("write symbol name: %v", err)
+	}
+	if version >= 8 {
+		if err := writeU8(raw, uint8(SymbolSectionCodeV1)); err != nil {
+			t.Fatalf("write symbol section: %v", err)
+		}
 	}
 	writeU32ForTest(t, raw, offset)
 	if err := writeBool(raw, false); err != nil {
@@ -1156,6 +1127,37 @@ func writeObjectHeaderForVersionForTest(
 			t.Fatalf("write string %q: %v", s, err)
 		}
 	}
+	if version < 8 {
+		return
+	}
+	if version >= 9 {
+		for _, value := range []string{"", ""} {
+			if err := writeString(raw, value); err != nil {
+				t.Fatalf("write TOBJ v9 attestation: %v", err)
+			}
+		}
+	}
+	for raw.Len()%8 != 0 {
+		if err := writeU8(raw, 0); err != nil {
+			t.Fatalf("write contract-table padding: %v", err)
+		}
+	}
+	profile, err := NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("build baseline object profile: %v", err)
+	}
+	writeU32ForTest(t, raw, uint32(len(profile.Rows)))
+	writeU32ForTest(t, raw, 0)
+	if err := writeU64(raw, uint64(profile.Requirements)); err != nil {
+		t.Fatalf("write object requirements: %v", err)
+	}
+	for _, row := range profile.Rows {
+		writeU32ForTest(t, raw, uint32(row.Kind))
+		writeU32ForTest(t, raw, 0)
+		if _, err := raw.Write(row.Digest[:]); err != nil {
+			t.Fatalf("write object contract digest: %v", err)
+		}
+	}
 }
 
 func writeU32ForTest(t *testing.T, raw *bytes.Buffer, v uint32) {
@@ -1167,6 +1169,7 @@ func writeU32ForTest(t *testing.T, raw *bytes.Buffer, v uint32) {
 
 func objectBytesForTest(t *testing.T, obj *Object) []byte {
 	t.Helper()
+	prepareObjectV8ForTest(t, obj)
 	var raw bytes.Buffer
 	if err := writeObject(&raw, obj); err != nil {
 		t.Fatalf("writeObject: %v", err)
@@ -1177,7 +1180,7 @@ func objectBytesForTest(t *testing.T, obj *Object) []byte {
 func objectRoundTripForTest(t *testing.T, obj *Object) *Object {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "main.tobj")
-	if err := WriteObject(path, obj); err != nil {
+	if err := writeObjectV8ForTest(t, path, obj); err != nil {
 		t.Fatalf("WriteObject: %v", err)
 	}
 	got, err := ReadObject(path)
@@ -1185,6 +1188,34 @@ func objectRoundTripForTest(t *testing.T, obj *Object) *Object {
 		t.Fatalf("ReadObject: %v", err)
 	}
 	return got
+}
+
+func writeObjectV8ForTest(t *testing.T, path string, obj *Object) error {
+	t.Helper()
+	prepareObjectV8ForTest(t, obj)
+	return WriteObject(path, obj)
+}
+
+func prepareObjectV8ForTest(t *testing.T, obj *Object) {
+	t.Helper()
+	if obj == nil {
+		return
+	}
+	if obj.Module == "" {
+		obj.Module = "app.main"
+	}
+	if obj.RequirementProfile == nil {
+		profile, err := NewObjectRequirementProfileV1(obj.Target, 0)
+		if err != nil {
+			t.Fatalf("build baseline object profile for %q: %v", obj.Target, err)
+		}
+		obj.RequirementProfile = &profile
+	}
+	for i := range obj.Symbols {
+		if obj.Symbols[i].Section == 0 {
+			obj.Symbols[i].Section = SymbolSectionCodeV1
+		}
+	}
 }
 
 func sampleContractDigest(seed byte) [32]byte {

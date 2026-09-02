@@ -1,0 +1,125 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v88",
+  "generation": "product-orchestration-v90",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v90.json",
+      "bytes_u64": "965971",
+      "sha256": "7b2ad7bf268793a7403e9a66b6ae8a204948eb3d3b2acd7d499e3fec6642daac"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v90.json",
+      "bytes_u64": "4883826",
+      "sha256": "7853eb060ca2d8780658c5359a55adae3ceb07df798cd21e6d2ec492e74ec043"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v89.json",
+      "bytes_u64": "32057",
+      "sha256": "1decada2bf950119f6d2b996b3ea020b6d58a822dc358aceaefa46676d41579d"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v89.json",
+      "bytes_u64": "4768095",
+      "sha256": "fe1c74edec68e5d040e882aebe1c287e0354679e3830dc0d1fa9e87044b4c95f"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v90.json",
+      "bytes_u64": "10656839",
+      "sha256": "0abd850f9e8d828578c1f238e2b373d1f86f0106b8c3db15f6f5409f31a1c4ec"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v90.json",
+      "bytes_u64": "59027495",
+      "sha256": "1638a4edacb77e9eb8837a32fbb28fbc32d04e37e4b5004a525cbcc6d42c36d2"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v92.json",
+      "bytes_u64": "146770",
+      "sha256": "859da863e0cad3ef95a58f16cff028901be60f1419a7ec1d9428f039e27762c0"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v90.json",
+      "bytes_u64": "87300",
+      "sha256": "db13b340ced8e02a60caa74296234462549f1c98115469499fbd78bb2c5fe71e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v89.json",
+      "bytes_u64": "357124",
+      "sha256": "9d7d7c6a32039fd6e035e2b8af0817374b5dae50eb39aadc23ec92469c94c8d6"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v90.json",
+      "bytes_u64": "4205",
+      "sha256": "a9893a9aa855bf3510757e49ff00966a883459f258e715f81aad4f3fd356d997"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v89.json",
+      "bytes_u64": "250325",
+      "sha256": "ff5c00f95ad35bbe8a07088d8f428dd95c44edc8af21bd936039bddfd35ebdeb"
+    },
+    {
+      "path": "docs/plans/2026-08-22-tetra-v1-product-orchestration-v90-v1-042s-seccomp-validator-ownership-successor.md",
+      "bytes_u64": "365",
+      "sha256": "82b197010791bbe6f1085770618caca8adfa6cf456882070ac3f8f8a2069ec23"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases-v1-023i.v90.json",
+      "bytes_u64": "362923",
+      "sha256": "974a4f0a3a040507a316b6b4e84e663e34733eefee77fd3b879333e02cc92849"
+    }
+  ],
+  "member_count": 13,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v89.json",
+      "bytes_u64": "5641",
+      "sha256": "3bcdc2eb3c28dba5e4bed9e213cde4587af177b6f510943bc38b67f2bd659b85"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v89.py",
+      "bytes_u64": "44394",
+      "sha256": "c93ee9c30d56d83ffec7758b157df5596e882509eef84ee53453e70d07925a61"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v89.py",
+      "bytes_u64": "1409",
+      "sha256": "53a86ee1ec98efcbaf82b7c6f2ea0b0a4f0ccd72c4e2757fbe0a3af12b8f098e"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v89_v1_042s_seccomp_c1_r2_cap_successor_test.py",
+      "bytes_u64": "4946",
+      "sha256": "9a3b6673bd037f2375ea918f634cb1a9df98760cf8f60b209296776217f537a1"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v90.py",
+      "bytes_u64": "55025",
+      "sha256": "d2b9407db879314fc7d2824fb2bf09932cefcb7280dabc528c88cee3b9840ef1"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v90.py",
+      "bytes_u64": "1409",
+      "sha256": "0db47c307e81bb30c591eb186a60fcaf35e7a0c8168005a0e212551c57d6617b"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v90_v1_042s_seccomp_validator_ownership_successor_test.py",
+      "bytes_u64": "13355",
+      "sha256": "8aa498b4a3459485a97a082f4dcdd5842d2165cf1f63c7093bcb7ef20d498779"
+    },
+    {
+      "path": "docs/architecture/seccomp_policy_compiler_v2.md",
+      "bytes_u64": "39644",
+      "sha256": "2c580e098500f9125e6df54b14071ab122b4a1307628a2bae34230fec4a5f5a7"
+    },
+    {
+      "path": "docs/architecture/seccomp_policy_compiler_v2_c1_r2_cap_successor_v1.md",
+      "bytes_u64": "4327",
+      "sha256": "82f58d9abc8d2bea838bf3a392de550c1999a702e3279011b88d1c99f094b5e0"
+    },
+    {
+      "path": "docs/architecture/control_seal_seccomp_validator_ownership_successor_v1.md",
+      "bytes_u64": "3645",
+      "sha256": "d6328273166fecdbe5732030efc26b5cbefabb02e121cb2cb20d0035b95efa9d"
+    }
+  ],
+  "source_row_count": 10
+}

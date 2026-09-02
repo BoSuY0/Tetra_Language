@@ -1,0 +1,27 @@
+// Stable status projections for the frozen full-v1 typed Actor API.
+// Runtime entry points and owner-return result sums remain compiler-owned.
+// Effects: none
+// ```tetra doctest
+// func typed_actor_doctest(failure: ActorSpawnFailure) -> Int:
+//     return lib.core.actors.typed_actor_v1.actor_spawn_failure_status_v1(failure)
+// ```
+module lib.core.actors.typed_actor_v1
+
+pub func actor_spawn_failure_status_v1(failure: ActorSpawnFailure) -> Int:
+    match failure:
+    case ActorSpawnFailure.actor_limit:
+        return 1
+    case ActorSpawnFailure.state_too_large:
+        return 2
+    case ActorSpawnFailure.invalid:
+        return 3
+    case ActorSpawnFailure.resource_exhausted:
+        return 4
+    case ActorSpawnFailure.runtime_error:
+        return 5
+
+test "typed Actor full-v1 status projection":
+    var valid: Bool = actor_spawn_failure_status_v1(ActorSpawnFailure.actor_limit) == 1
+    if valid:
+        valid = actor_spawn_failure_status_v1(ActorSpawnFailure.resource_exhausted) == 4
+    expect valid

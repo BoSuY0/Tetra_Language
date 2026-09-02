@@ -12,11 +12,17 @@ import lib.core.surface_host_v2 as packet
 import lib.core.surface_inspector_v2 as inspector
 import lib.core.surface_loop as loop
 import lib.core.surface_motion as motion
+import lib.core.surface_prepared_raster_plan as raster_plan
 import lib.core.surface_presenter_v2 as presenter
 import lib.core.surface_presenter_vulkan_v2 as vulkan
 import lib.core.surface_reload as reload
+import lib.core.surface_render_domain as render_domain
 import lib.core.surface_renderer as renderer
+import lib.core.surface.text_document_v1 as text_document
+import lib.core.surface.text_history_v1 as text_history
+import lib.core.surface.text_snapshot_v1 as text_snapshot
 import lib.core.surface_text_frame as text_frame
+import lib.core.widgets.text_editor as text_editor
 
 func main() -> Int:
     var total: Int = assets.asset_kind_image()
@@ -29,11 +35,17 @@ func main() -> Int:
     total = total + inspector.snapshot_words()
     total = total + loop.status_ok()
     total = total + motion.status_ok()
+    total = total + raster_plan.status_ok()
     total = total + presenter.scaled_pixels(64, 64)
     total = total + vulkan.backend_none()
     total = total + reload.status_ok()
+    total = total + render_domain.owner_count()
     total = total + renderer.clip_record_stride()
+    total = total + text_document.document_utf8_limit_v1()
+    total = total + text_history.history_entry_limit_v1()
+    total = total + text_snapshot.reader_free_v1()
     total = total + text_frame.run_stride()
+    let _: text_editor.TextDiagnostic = text_editor.TextDiagnostic.invalid_utf8
     if total > 0:
         return 42
     return 1

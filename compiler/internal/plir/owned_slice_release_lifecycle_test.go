@@ -326,7 +326,7 @@ uses alloc, mem:
 	}
 }
 
-func TestOwnedSliceTryAwaitCleanupFramesAreQuarantined(t *testing.T) {
+func TestOwnedSliceTryClosesWhileAwaitCleanupFramesRemainQuarantined(t *testing.T) {
 	prog := releaseLifecycleProgram(t, `
 enum Failure:
     case failed
@@ -377,6 +377,14 @@ func main() -> Int:
 		"try_local",
 		"try_rvalue",
 		"try_return",
+	} {
+		fn := findPLIRFunction(t, prog, name)
+		if fn.ReleaseUnsupported != nil || fn.Summary == nil ||
+			fn.Summary.ReleaseLifecycleUnsupported != "" {
+			t.Fatalf("%s retained throwing cleanup-frame quarantine: %#v", name, fn)
+		}
+	}
+	for _, name := range []string{
 		"async_bytes",
 		"await_local",
 		"await_rvalue",
@@ -1151,7 +1159,7 @@ func TestVerifyFunctionRejectsOwnedSliceThrowWithoutContract(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(
 		err.Error(),
-		"owned allocation slice throws require authenticated throw release ABI",
+		"owned allocation slice throw is missing authenticated release metadata",
 	) {
 		t.Fatalf("VerifyFunction error = %v, want owned-slice throw rejection", err)
 	}

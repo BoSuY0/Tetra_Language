@@ -43,6 +43,8 @@ Verification: `cd compiler && go test ./... -count=1`.
   package-private root compiler integration helpers.
 - `compiler_build_provenance_test.go`: native build provenance assertions use
   package-private build-plan and emitted-artifact helpers.
+- `compiler_build_runtime_v1_test.go`: execution-kernel, Memory runtime, and
+  Surface companion assembly checks use package-private runtime build helpers.
 - `compiler_core_runtime_test.go`: core runtime build behavior is split from
   the root compiler suite but still exercises package-private helpers.
 - `compiler_incremental_session_test.go`: Surface 2 incremental-session tests
@@ -65,6 +67,10 @@ Verification: `cd compiler && go test ./... -count=1`.
   validation remains package-private.
 - `compiler_interface_only_resources_test.go`: interface-only resource checks
   use package-private build helpers.
+- `compiler_integer_literal_cache_test.go`: normalized integer literal cache
+  identity checks exercise the package-private source cache hash.
+- `intel_codegen_cache_variant_test.go`: Intel codegen selection, cache variant,
+  and runtime artifact attestation checks use package-private compiler helpers.
 - `compiler_language_world_test.go`: language-world compiler integration
   coverage uses package-private world construction helpers.
 - `compiler_pipeline_stage_test.go`: native build planning and cache pipeline
@@ -105,6 +111,8 @@ Verification: `cd compiler && go test ./... -count=1`.
 - `formal_core_v1_test.go`: P23.2 formal-core report validation reuses
   package-private parse/check/lowering witnesses before a public report command
   exists.
+- `full_v1_feature_ledger_test.go`: the full-v1 feature ledger validates
+  package-private compiler feature and source identities.
 - `fuzz_property_differential_v1_test.go`: P23.1 fuzz/property/differential
   report validation checks package-private compiler witnesses and reducer
   contracts.
@@ -183,6 +191,8 @@ Verification: `cd compiler && go test ./... -count=1`.
 - `translation_validation_v2_test.go`: P23.0 translation validation v2 report
   validation uses package-private optimizer, validator, and backend differential
   witnesses.
+- `v8_object_support_test.go`: version-8 test object construction uses
+  package-private runtime symbol and object migration helpers.
 - `wasm_policy_test.go`: WASM IR policy validation is package-private.
 - `wasm_runtime_diagnostics_test.go`: WASM runtime diagnostic guard is
   package-private.

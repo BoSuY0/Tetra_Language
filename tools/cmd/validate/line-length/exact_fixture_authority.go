@@ -24,8 +24,8 @@ const (
 		"v1-line-length-exact-fixtures.v1.json"
 	exactFixtureSchemaSHA256 = "d8a9287876e05bca0501cc821350bcd9" +
 		"6d5379aafd0326ef5e29593ed46acf17"
-	exactFixtureInstanceSHA256 = "40d3bfa64046ae3351d9619f9c920f02" +
-		"eeab85c70c6e2421b9d8f6a8e536da04"
+	exactFixtureInstanceSHA256 = "1e8a32969a6fd90ba026a725e97aac18" +
+		"b97a94455ab6a6f08895301d572f9508"
 	exactFixtureSchemaMaxBytes   = 65_536
 	exactFixtureInstanceMaxBytes = 131_072
 	exactFixtureMaxRows          = 96
@@ -252,7 +252,7 @@ func decodeExactFixtureAuthorityCore(
 		return nil, fmt.Errorf("decode exact fixture registry: %w", err)
 	}
 	if instance.Schema != exactFixtureSchemaID || instance.ContractVersion != 1 ||
-		instance.Generation != 1 || instance.MaxVisibleCodePoints != 100 {
+		instance.Generation != 3 || instance.MaxVisibleCodePoints != 100 {
 		return nil, fmt.Errorf("exact fixture registry header mismatch")
 	}
 	if instance.FixtureCount != exactFixtureExpectedRows ||

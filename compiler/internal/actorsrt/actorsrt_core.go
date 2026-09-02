@@ -8,6 +8,7 @@ import (
 	"strings"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
+	buildactors "tetra_language/compiler/internal/buildruntime/actors"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/parallelrt"
 )
@@ -62,7 +63,8 @@ const (
 	schedSystemEventAllocFailuresOff   = 4936 // u64
 	schedSystemEventReservedCreditsOff = 4944 // u64
 	schedRuntimeClosingOff             = 4952 // u32
-	schedSize                          = 4960
+	schedShadowTokenOff                = 4960 // u64
+	schedSize                          = 4968
 	actorSizeShift                     = 9 // 512 bytes
 	actorSize                          = 1 << actorSizeShift
 	actorRspOff                        = 0   // u64
@@ -109,6 +111,8 @@ const (
 	actorWaitKindOff                      = 392 // u32
 	actorTerminalReasonKindOff            = 396 // u32
 	actorTerminalReasonCodeOff            = 400 // u32
+	actorShadowStackBaseOff               = 408 // u64
+	actorShadowTokenOff                   = 416 // u64
 	maxActorMonitors                      = 128
 	maxActorMailboxMsgs                   = 256
 	maxActorMailboxBytes                  = maxActorMailboxMsgs * msgSize
@@ -191,11 +195,37 @@ const (
 func BuildLinuxX64(entries []string) (*tobj.Object, error) {
 	abi := x64abi.LinuxSysV()
 	const linuxMapPrivateAnon = 0x22
+	object, err := buildSysVUnixX64(
+		entries,
+		abi.SysMmap,
+		abi.SysMunmap,
+		linuxMapPrivateAnon,
+		true,
+		true,
+		SurfaceHostIPCOptions{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := buildactors.AppendActorSwitchV2LinuxX64(object); err != nil {
+		return nil, err
+	}
+	return object, nil
+}
+
+// BuildLinuxX64OrdinaryDynamic returns the non-promotion Actor runtime used by
+// ordinary Linux dynamic/FFI development images. It deliberately emits no CET
+// pivot and acquires no integrated-runtime requirement. Production linux-x64
+// images must use BuildLinuxX64 and the sealed runtime-trust link path.
+func BuildLinuxX64OrdinaryDynamic(entries []string) (*tobj.Object, error) {
+	abi := x64abi.LinuxSysV()
+	const linuxMapPrivateAnon = 0x22
 	return buildSysVUnixX64(
 		entries,
 		abi.SysMmap,
 		abi.SysMunmap,
 		linuxMapPrivateAnon,
+		false,
 		true,
 		SurfaceHostIPCOptions{},
 	)
@@ -218,11 +248,41 @@ func BuildLinuxX64WithSurfaceHostIPC(
 	}
 	abi := x64abi.LinuxSysV()
 	const linuxMapPrivateAnon = 0x22
+	object, err := buildSysVUnixX64(
+		entries,
+		abi.SysMmap,
+		abi.SysMunmap,
+		linuxMapPrivateAnon,
+		true,
+		true,
+		opt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := buildactors.AppendActorSwitchV2LinuxX64(object); err != nil {
+		return nil, err
+	}
+	return object, nil
+}
+
+// BuildLinuxX64OrdinaryDynamicWithSurfaceHostIPC is the explicit non-promotion
+// counterpart of BuildLinuxX64WithSurfaceHostIPC for ordinary dynamic tests.
+func BuildLinuxX64OrdinaryDynamicWithSurfaceHostIPC(
+	entries []string,
+	opt SurfaceHostIPCOptions,
+) (*tobj.Object, error) {
+	if strings.TrimSpace(opt.SocketPath) == "" {
+		return nil, fmt.Errorf("surface host IPC socket path is required")
+	}
+	abi := x64abi.LinuxSysV()
+	const linuxMapPrivateAnon = 0x22
 	return buildSysVUnixX64(
 		entries,
 		abi.SysMmap,
 		abi.SysMunmap,
 		linuxMapPrivateAnon,
+		false,
 		true,
 		opt,
 	)
@@ -233,6 +293,7 @@ func buildSysVUnixX64(
 	sysMmap uint32,
 	sysMunmap uint32,
 	mapFlags uint32,
+	shadowStackSwitch bool,
 	distributedActorNet bool,
 	surfaceHost SurfaceHostIPCOptions,
 ) (*tobj.Object, error) {
@@ -264,6 +325,7 @@ func buildSysVUnixX64(
 				sysMmap,
 				sysMunmap,
 				mapFlags,
+				shadowStackSwitch,
 				&callPatches,
 				&leaPatches,
 			)
@@ -273,13 +335,13 @@ func buildSysVUnixX64(
 	}
 	if err := emitFunc(
 		"__tetra_switch_to",
-		func() error { return emitSwitchTo(e, &callPatches) },
+		func() error { return emitSwitchTo(e, shadowStackSwitch) },
 	); err != nil {
 		return nil, err
 	}
 	if err := emitFunc(
 		"__tetra_actor_yield",
-		func() error { return emitActorYield(e, &callPatches) },
+		func() error { return emitActorYield(e, shadowStackSwitch, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
@@ -310,7 +372,17 @@ func buildSysVUnixX64(
 
 	if err := emitFunc(
 		"__tetra_actor_spawn",
-		func() error { return emitSpawn(e, sysMmap, mapFlags, &callPatches, &leaPatches) },
+		func() error {
+			return emitSpawn(
+				e,
+				sysMmap,
+				sysMunmap,
+				mapFlags,
+				shadowStackSwitch,
+				&callPatches,
+				&leaPatches,
+			)
+		},
 	); err != nil {
 		return nil, err
 	}
@@ -510,7 +582,13 @@ func buildSysVUnixX64(
 	}
 	if err := emitFunc(
 		"__tetra_task_spawn_i32",
-		func() error { return emitTaskSpawnI32(e, &callPatches) },
+		func() error {
+			return emitTaskSpawnI32(
+				e,
+				actorSavedGroupFrameOffset(shadowStackSwitch),
+				&callPatches,
+			)
+		},
 	); err != nil {
 		return nil, err
 	}
@@ -868,7 +946,14 @@ func buildSysVUnixX64(
 	}
 	if err := emitFunc(
 		"__tetra_task_spawn_group_i32",
-		func() error { return emitTaskSpawnGroupI32(e, "__tetra_actor_spawn", &callPatches) },
+		func() error {
+			return emitTaskSpawnGroupI32(
+				e,
+				"__tetra_actor_spawn",
+				actorSavedGroupFrameOffset(shadowStackSwitch),
+				&callPatches,
+			)
+		},
 	); err != nil {
 		return nil, err
 	}
@@ -2133,7 +2218,45 @@ func emitMmapAnon(e *x64.Emitter, length int32, sysMmap uint32, mapFlags uint32)
 	e.Syscall()
 }
 
-func emitTrimDoneActorStacks(e *x64.Emitter, sysMunmap uint32) error {
+func emitInitActorShadowStackForSavedActor(
+	e *x64.Emitter,
+	replace bool,
+	sysMunmap uint32,
+) {
+	// The actor pointer is immediately below the current native stack top.
+	// Preserve the normal-stack initial RSP across both syscalls.
+	e.PushRcx()
+	if replace {
+		emitMovRdiFromRspDisp(e, 8)
+		e.MovRaxFromRdiDisp(actorShadowStackBaseOff)
+		e.MovRdiRax()
+		e.MovEaxImm32(ActorShadowStackExtentBytesV1)
+		e.MovRsiRax()
+		e.MovEaxImm32(sysMunmap)
+		e.Syscall()
+	}
+
+	// map_shadow_stack(0, 65536, SHADOW_STACK_SET_TOKEN)
+	e.MovEdiImm32(0)
+	e.MovEaxImm32(ActorShadowStackExtentBytesV1)
+	e.MovRsiRax()
+	e.MovEdxImm32(1)
+	e.MovEaxImm32(453)
+	e.Syscall()
+
+	e.MovRdxRax()
+	emitMovRdiFromRspDisp(e, 8)
+	e.MovMem64RdiDispRdx(actorShadowStackBaseOff)
+	e.AddRaxImm32(ActorShadowStackExtentBytesV1 - 8)
+	e.MovMem64RdiDispRax(actorShadowTokenOff)
+	e.PopRcx()
+}
+
+func emitTrimDoneActorStacks(
+	e *x64.Emitter,
+	sysMunmap uint32,
+	shadowStackSwitch bool,
+) error {
 	e.XorEaxEax() // actor slot index
 	e.XorEdxEdx() // retained done-stack count
 
@@ -2176,7 +2299,7 @@ func emitTrimDoneActorStacks(e *x64.Emitter, sysMunmap uint32) error {
 	if err := x64.PatchRel32(e.Buf, releaseAt, releaseOff); err != nil {
 		return err
 	}
-	if err := emitReleaseDoneActorStack(e, sysMunmap); err != nil {
+	if err := emitReleaseDoneActorStack(e, sysMunmap, shadowStackSwitch); err != nil {
 		return err
 	}
 
@@ -2202,9 +2325,17 @@ func emitTrimDoneActorStacks(e *x64.Emitter, sysMunmap uint32) error {
 	return x64.PatchRel32(e.Buf, doneAt, doneOff)
 }
 
-func emitReleaseDoneActorStack(e *x64.Emitter, sysMunmap uint32) error {
+func emitReleaseDoneActorStack(
+	e *x64.Emitter,
+	sysMunmap uint32,
+	shadowStackSwitch bool,
+) error {
 	e.PushRdi()
-	e.AddRaxImm32(-stackSize + 56)
+	frameBytes := int32(56)
+	if shadowStackSwitch {
+		frameBytes = 48
+	}
+	e.AddRaxImm32(-stackSize + frameBytes)
 	e.MovRdiRax()
 	e.MovEaxImm32(stackSize)
 	e.MovRsiRax()
@@ -2214,9 +2345,23 @@ func emitReleaseDoneActorStack(e *x64.Emitter, sysMunmap uint32) error {
 	failedAt := e.JnzRel32()
 
 	e.PopRdi()
+	if shadowStackSwitch {
+		e.PushRdi()
+		e.MovRaxFromRdiDisp(actorShadowStackBaseOff)
+		e.MovRdiRax()
+		e.MovEaxImm32(ActorShadowStackExtentBytesV1)
+		e.MovRsiRax()
+		e.MovEaxImm32(sysMunmap)
+		e.Syscall()
+		e.PopRdi()
+	}
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(actorRspOff)
 	e.MovMem64RdiDispRax(actorStackInitRspOff)
+	if shadowStackSwitch {
+		e.MovMem64RdiDispRax(actorShadowStackBaseOff)
+		e.MovMem64RdiDispRax(actorShadowTokenOff)
+	}
 	doneAt := e.JmpRel32()
 
 	failedOff := len(e.Buf)
@@ -2235,6 +2380,7 @@ func emitEntry(
 	sysMmap uint32,
 	sysMunmap uint32,
 	mapFlags uint32,
+	shadowStackSwitch bool,
 	callPatches *[]callPatch,
 	leaPatches *[]leaPatch,
 ) error {
@@ -2262,6 +2408,10 @@ func emitEntry(
 	e.MovMem32RdiDispImm32(schedNodeIDOff, 0)
 	e.MovMem32RdiDispImm32(schedNetStatusOff, 1)
 	e.MovMem32RdiDispImm32(schedRuntimeClosingOff, 0)
+	if shadowStackSwitch {
+		e.XorEaxEax()
+		e.MovMem64RdiDispRax(schedShadowTokenOff)
+	}
 	e.MovMem32RdiDispImm32(schedMonitorNextIDOff, 1)
 	e.MovMem32RdiDispImm32(schedMonitorCountOff, 0)
 
@@ -2317,8 +2467,18 @@ func emitEntry(
 
 	// Allocate actor0 stack and initialize its starting context. initRsp is in rcx.
 	e.PushRdx()
-	if err := emitInitActorStack(e, sysMmap, mapFlags, leaPatches); err != nil {
+	e.MovRdiRdx()
+	if err := emitInitActorStack(
+		e,
+		sysMmap,
+		mapFlags,
+		shadowStackSwitch,
+		leaPatches,
+	); err != nil {
 		return err
+	}
+	if shadowStackSwitch {
+		emitInitActorShadowStackForSavedActor(e, false, sysMunmap)
 	}
 	e.PopRdx()
 	// Store actor0.rsp = initRsp
@@ -2329,16 +2489,27 @@ func emitEntry(
 	e.MovMem32RdiDispImm32(actorStatusOff, statusRunning)
 
 	// Switch to actor0 to start execution.
-	e.MovRdiR15()
-	e.AddRdiImm32(schedRspOff)
-	e.MovRaxRdx()
-	e.MovRsiRax()
+	if shadowStackSwitch {
+		e.MovRsiRdx()
+		e.MovRdiRdx()
+		e.MovRdxFromRdiDisp(actorShadowTokenOff)
+		e.MovRaxR15()
+		e.AddRaxImm32(schedShadowTokenOff)
+		e.MovRcxRax()
+		e.MovRdiR15()
+		e.AddRdiImm32(schedRspOff)
+	} else {
+		e.MovRdiR15()
+		e.AddRdiImm32(schedRspOff)
+		e.MovRaxRdx()
+		e.MovRsiRax()
+	}
 	at := e.CallRel32()
 	*callPatches = append(*callPatches, callPatch{at: at, name: "__tetra_switch_to"})
 
 	// Scheduler loop.
 	loopStart := len(e.Buf)
-	if err := emitTrimDoneActorStacks(e, sysMunmap); err != nil {
+	if err := emitTrimDoneActorStacks(e, sysMunmap, shadowStackSwitch); err != nil {
 		return err
 	}
 
@@ -2527,7 +2698,10 @@ func emitEntry(
 	e.PopRax()
 	e.PushRax()
 	e.MovRdiRax()
-	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e)
+	storeActorSavedGroupForActorPtrInRdiGroupInRdx(
+		e,
+		actorSavedGroupFrameOffset(shadowStackSwitch),
+	)
 	e.PopRax()
 	e.PushRax()
 	e.MovRdiRax()
@@ -2535,9 +2709,20 @@ func emitEntry(
 	e.PopRax()
 
 	// switch_to(&sched.rsp, &actor.rsp)
-	e.MovRdiR15()
-	e.AddRdiImm32(schedRspOff)
-	e.MovRsiRax()
+	if shadowStackSwitch {
+		e.MovRsiRax()
+		e.MovRdiRax()
+		e.MovRdxFromRdiDisp(actorShadowTokenOff)
+		e.MovRaxR15()
+		e.AddRaxImm32(schedShadowTokenOff)
+		e.MovRcxRax()
+		e.MovRdiR15()
+		e.AddRdiImm32(schedRspOff)
+	} else {
+		e.MovRdiR15()
+		e.AddRdiImm32(schedRspOff)
+		e.MovRsiRax()
+	}
 	at = e.CallRel32()
 	*callPatches = append(*callPatches, callPatch{at: at, name: "__tetra_switch_to"})
 	backAt := e.JmpRel32()
@@ -2616,8 +2801,10 @@ func emitEntry(
 	return nil
 }
 
-func emitSwitchTo(e *x64.Emitter, callPatches *[]callPatch) error {
-	_ = callPatches
+func emitSwitchTo(e *x64.Emitter, shadowStackSwitch bool) error {
+	if shadowStackSwitch {
+		return emitShadowStackSwitchTo(e)
+	}
 	// Signature:
 	//   __tetra_switch_to(fromRspPtr: ptr, toRspPtr: ptr)
 	//
@@ -2644,6 +2831,54 @@ func emitSwitchTo(e *x64.Emitter, callPatches *[]callPatch) error {
 	e.PopRbx()
 	e.Ret()
 	return nil
+}
+
+func emitShadowStackSwitchTo(e *x64.Emitter) error {
+	// Signature:
+	//   __tetra_switch_to(
+	//       fromRspPtr: ptr,
+	//       toRspPtr: ptr,
+	//       toRestoreToken: ptr,
+	//       fromRestoreTokenPtr: ptr,
+	//   )
+	//
+	// The normal-stack frame is r14,r13,r12,rbp,rbx,resume_rip. The
+	// process-local scheduler pointer in r15 stays authenticated by the only
+	// Linux scheduler thread and never enters an Actor-owned frame.
+	e.SubRspImm32(48)
+	e.Emit(0x4c, 0x89, 0x34, 0x24)       // mov [rsp+0],r14
+	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x08) // mov [rsp+8],r13
+	e.Emit(0x4c, 0x89, 0x64, 0x24, 0x10) // mov [rsp+16],r12
+	e.Emit(0x48, 0x89, 0x6c, 0x24, 0x18) // mov [rsp+24],rbp
+	e.Emit(0x48, 0x89, 0x5c, 0x24, 0x20) // mov [rsp+32],rbx
+	resumeAddressPatch := e.LeaRaxRipDisp()
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x28) // mov [rsp+40],rax
+	e.MovMem64RdiDispRsp(0)
+
+	// CALL placed the caller's continuation on the outgoing shadow stack.
+	// SAVEPREVSSP writes its restore token at outgoing_ssp-8.
+	e.Emit(0xf3, 0x48, 0x0f, 0x1e, 0xc8) // rdsspq rax
+	e.AddRaxImm32(-8)
+	e.Emit(0x48, 0x89, 0x01) // mov [rcx],rax
+	e.Emit(
+		0xf3, 0x0f, 0x01, 0x2a, // rstorssp [rdx]
+		0xf3, 0x0f, 0x01, 0xea, // saveprevssp
+	)
+
+	e.MovRdiRsi()
+	e.MovRspFromRdiDisp(0)
+	e.Emit(0x4c, 0x8b, 0x34, 0x24)       // mov r14,[rsp+0]
+	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x08) // mov r13,[rsp+8]
+	e.Emit(0x4c, 0x8b, 0x64, 0x24, 0x10) // mov r12,[rsp+16]
+	e.Emit(0x48, 0x8b, 0x6c, 0x24, 0x18) // mov rbp,[rsp+24]
+	e.Emit(0x48, 0x8b, 0x5c, 0x24, 0x20) // mov rbx,[rsp+32]
+	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x28) // mov rax,[rsp+40]
+	e.AddRspImm32(48)
+	e.Emit(0xff, 0xe0) // jmp rax
+
+	resume := len(e.Buf)
+	e.Ret()
+	return x64.PatchRel32(e.Buf, resumeAddressPatch, resume)
 }
 
 func emitAdvanceClockToNextSleepingWake(e *x64.Emitter, loopStart int) error {
@@ -2888,7 +3123,11 @@ func emitWaitingTaskWakeCheck(e *x64.Emitter) ([]int, []int, error) {
 	return []int{readyAt}, []int{noDeadlineAt, notReadyAt}, nil
 }
 
-func emitActorYield(e *x64.Emitter, callPatches *[]callPatch) error {
+func emitActorYield(
+	e *x64.Emitter,
+	shadowStackSwitch bool,
+	callPatches *[]callPatch,
+) error {
 	// switch_to(&actor.rsp, &sched.rsp)
 	// rdi = &actor.rsp (actorPtr)
 	actorPtrInRax(e)
@@ -2902,9 +3141,21 @@ func emitActorYield(e *x64.Emitter, callPatches *[]callPatch) error {
 		return err
 	}
 	// rsi = &sched.rsp
-	e.MovRaxR15()
-	e.MovRsiRax()
-	e.AddRsiImm32(schedRspOff)
+	if shadowStackSwitch {
+		e.MovRdiR15()
+		e.MovRdxFromRdiDisp(schedShadowTokenOff)
+		actorPtrInRax(e)
+		e.MovRdiRax()
+		e.AddRaxImm32(actorShadowTokenOff)
+		e.MovRcxRax()
+		e.MovRaxR15()
+		e.MovRsiRax()
+		e.AddRsiImm32(schedRspOff)
+	} else {
+		e.MovRaxR15()
+		e.MovRsiRax()
+		e.AddRsiImm32(schedRspOff)
+	}
 	at := e.CallRel32()
 	*callPatches = append(*callPatches, callPatch{at: at, name: "__tetra_switch_to"})
 	e.Ret()
@@ -3654,13 +3905,23 @@ func emitActorTrampoline(e *x64.Emitter, callPatches *[]callPatch) error {
 	return nil
 }
 
-func emitTaskSpawnI32(e *x64.Emitter, callPatches *[]callPatch) error {
-	return emitTaskSpawnI32To(e, "__tetra_actor_spawn", callPatches)
+func emitTaskSpawnI32(
+	e *x64.Emitter,
+	savedGroupFrameOffset int32,
+	callPatches *[]callPatch,
+) error {
+	return emitTaskSpawnI32To(
+		e,
+		"__tetra_actor_spawn",
+		savedGroupFrameOffset,
+		callPatches,
+	)
 }
 
 func emitTaskSpawnI32To(
 	e *x64.Emitter,
 	actorSpawn string,
+	savedGroupFrameOffset int32,
 	callPatches *[]callPatch,
 ) error {
 	// Argument: entryID in edi.
@@ -3714,7 +3975,7 @@ func emitTaskSpawnI32To(
 	e.MovRaxFromRdiDisp(schedActorsPtrOff)
 	e.AddRaxRbx()
 	e.MovRdiRax()
-	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e)
+	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e, savedGroupFrameOffset)
 	e.PopRax()
 	e.MovEdxImm32(0)
 	e.Ret()
@@ -4074,14 +4335,24 @@ func storeActorGroupForHandleInRaxGroupInRdx(e *x64.Emitter) {
 	e.PopRax()
 }
 
-func storeActorSavedGroupForActorPtrInRdiGroupInRdx(e *x64.Emitter) {
+func actorSavedGroupFrameOffset(shadowStackSwitch bool) int32 {
+	if shadowStackSwitch {
+		return 0
+	}
+	return 8
+}
+
+func storeActorSavedGroupForActorPtrInRdiGroupInRdx(
+	e *x64.Emitter,
+	frameOffset int32,
+) {
 	e.MovEaxEdx()
 	e.MovMem32RdiDispEax(actorTaskGroupOff)
 	e.PushRdx()
 	e.MovRaxFromRdiDisp(actorRspOff)
 	e.MovRdiRax()
 	e.PopRax()
-	e.MovMem64RdiDispRax(8)
+	e.MovMem64RdiDispRax(frameOffset)
 }
 
 func setPendingSpawnGroupFromEdx(e *x64.Emitter) {
@@ -5382,6 +5653,7 @@ func emitTaskGroupClose(e *x64.Emitter, callPatches *[]callPatch) error {
 func emitTaskSpawnGroupI32(
 	e *x64.Emitter,
 	actorSpawn string,
+	savedGroupFrameOffset int32,
 	callPatches *[]callPatch,
 ) error {
 	// Arguments: rdi=task.group handle, rsi=entryID.
@@ -5444,7 +5716,7 @@ func emitTaskSpawnGroupI32(
 	e.MovRaxFromRdiDisp(schedActorsPtrOff)
 	e.AddRaxRbx()
 	e.MovRdiRax()
-	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e)
+	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e, savedGroupFrameOffset)
 	e.PopRax()
 	e.MovEdxImm32(0)
 	e.Ret()
@@ -5494,7 +5766,9 @@ func emitDispatch(e *x64.Emitter, entries []string, callPatches *[]callPatch) er
 func emitSpawn(
 	e *x64.Emitter,
 	sysMmap uint32,
+	sysMunmap uint32,
 	mapFlags uint32,
+	shadowStackSwitch bool,
 	callPatches *[]callPatch,
 	leaPatches *[]leaPatch,
 ) error {
@@ -5526,7 +5800,15 @@ func emitSpawn(
 	e.PushRax()
 	e.PushRdx()
 	actorPtrFromEaxToRdi(e)
-	if err := emitSpawnSlotInit(e, sysMmap, mapFlags, leaPatches, true); err != nil {
+	if err := emitSpawnSlotInit(
+		e,
+		sysMmap,
+		sysMunmap,
+		mapFlags,
+		shadowStackSwitch,
+		leaPatches,
+		true,
+	); err != nil {
 		return err
 	}
 
@@ -5580,13 +5862,23 @@ func emitSpawn(
 	e.AddRaxRbx()
 	e.MovRdiRax() // actorPtr
 
-	return emitSpawnSlotInit(e, sysMmap, mapFlags, leaPatches, false)
+	return emitSpawnSlotInit(
+		e,
+		sysMmap,
+		sysMunmap,
+		mapFlags,
+		shadowStackSwitch,
+		leaPatches,
+		false,
+	)
 }
 
 func emitSpawnSlotInit(
 	e *x64.Emitter,
 	sysMmap uint32,
+	sysMunmap uint32,
 	mapFlags uint32,
+	shadowStackSwitch bool,
 	leaPatches *[]leaPatch,
 	reuseGeneration bool,
 ) error {
@@ -5628,24 +5920,49 @@ func emitSpawnSlotInit(
 		e.TestRaxRax()
 		allocateStackAt := e.JzRel32()
 		e.MovRcxRax()
-		if err := emitFillActorStackFrameInRcx(e, leaPatches); err != nil {
+		if err := emitFillActorStackFrameInRcx(
+			e,
+			shadowStackSwitch,
+			leaPatches,
+		); err != nil {
 			return err
+		}
+		if shadowStackSwitch {
+			emitInitActorShadowStackForSavedActor(e, true, sysMunmap)
 		}
 		stackReadyAt := e.JmpRel32()
 		allocateStackTo := len(e.Buf)
 		if err := x64.PatchRel32(e.Buf, allocateStackAt, allocateStackTo); err != nil {
 			return err
 		}
-		if err := emitInitActorStack(e, sysMmap, mapFlags, leaPatches); err != nil {
+		if err := emitInitActorStack(
+			e,
+			sysMmap,
+			mapFlags,
+			shadowStackSwitch,
+			leaPatches,
+		); err != nil {
 			return err
+		}
+		if shadowStackSwitch {
+			emitInitActorShadowStackForSavedActor(e, true, sysMunmap)
 		}
 		stackReadyTo := len(e.Buf)
 		if err := x64.PatchRel32(e.Buf, stackReadyAt, stackReadyTo); err != nil {
 			return err
 		}
 	} else {
-		if err := emitInitActorStack(e, sysMmap, mapFlags, leaPatches); err != nil {
+		if err := emitInitActorStack(
+			e,
+			sysMmap,
+			mapFlags,
+			shadowStackSwitch,
+			leaPatches,
+		); err != nil {
 			return err
+		}
+		if shadowStackSwitch {
+			emitInitActorShadowStackForSavedActor(e, false, sysMunmap)
 		}
 	}
 
@@ -5668,7 +5985,10 @@ func emitSpawnSlotInit(
 	}
 	e.MovMem32RdiDispImm32(schedSpawnGroupOff, 0)
 	e.PopRdi()
-	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e)
+	storeActorSavedGroupForActorPtrInRdiGroupInRdx(
+		e,
+		actorSavedGroupFrameOffset(shadowStackSwitch),
+	)
 
 	// return local actor ref for newIdx
 	e.PopRax()
@@ -9666,21 +9986,51 @@ func emitInitActorStack(
 	e *x64.Emitter,
 	sysMmap uint32,
 	mapFlags uint32,
+	shadowStackSwitch bool,
 	leaPatches *[]leaPatch,
 ) error {
 	// Stack mapping.
 	emitMmapAnon(e, stackSize, sysMmap, mapFlags)
-	// initRsp = base + stackSize - 56
+	frameBytes := int32(56)
+	if shadowStackSwitch {
+		frameBytes = 48
+	}
+	// initRsp = base + stackSize - frameBytes
 	e.AddRaxImm32(stackSize)
-	e.AddRaxImm32(-56)
+	e.AddRaxImm32(-frameBytes)
 	e.MovRcxRax() // initRsp in rcx
 
-	return emitFillActorStackFrameInRcx(e, leaPatches)
+	return emitFillActorStackFrameInRcx(e, shadowStackSwitch, leaPatches)
 }
 
-func emitFillActorStackFrameInRcx(e *x64.Emitter, leaPatches *[]leaPatch) error {
+func emitFillActorStackFrameInRcx(
+	e *x64.Emitter,
+	shadowStackSwitch bool,
+	leaPatches *[]leaPatch,
+) error {
 	// Fill saved regs + return address.
 	e.MovRdiRcx()
+	if shadowStackSwitch {
+		// saved r14..rbx = 0
+		e.XorEaxEax()
+		e.MovMem64RdiDispRax(0)
+		e.MovMem64RdiDispRax(8)
+		e.MovMem64RdiDispRax(16)
+		e.MovMem64RdiDispRax(24)
+		e.MovMem64RdiDispRax(32)
+
+		// resume RIP = __tetra_actor_trampoline
+		if leaPatches == nil {
+			return fmt.Errorf("missing leaPatches")
+		}
+		leaAt := e.LeaRaxRipDisp()
+		*leaPatches = append(
+			*leaPatches,
+			leaPatch{at: leaAt, name: "__tetra_actor_trampoline"},
+		)
+		e.MovMem64RdiDispRax(40)
+		return nil
+	}
 	// saved r15
 	e.MovRaxR15()
 	e.MovMem64RdiDispRax(0)
@@ -10198,6 +10548,7 @@ func BuildMacOSX64(entries []string) (*tobj.Object, error) {
 		abi.SysMmap,
 		abi.SysMunmap,
 		macMapPrivateAnon,
+		false,
 		false,
 		SurfaceHostIPCOptions{},
 	)
@@ -10991,7 +11342,14 @@ func BuildWindowsX64(entries []string) (*tobj.Object, error) {
 	}
 	if err := emitFunc(
 		"__tetra_task_spawn_i32_impl",
-		func() error { return emitTaskSpawnI32To(e, "__tetra_actor_spawn_impl", &callPatches) },
+		func() error {
+			return emitTaskSpawnI32To(
+				e,
+				"__tetra_actor_spawn_impl",
+				8,
+				&callPatches,
+			)
+		},
 	); err != nil {
 		return nil, err
 	}
@@ -11068,7 +11426,7 @@ func BuildWindowsX64(entries []string) (*tobj.Object, error) {
 		return nil, err
 	}
 	if err := emitFunc("__tetra_task_spawn_group_i32_impl", func() error {
-		return emitTaskSpawnGroupI32(e, "__tetra_actor_spawn_impl", &callPatches)
+		return emitTaskSpawnGroupI32(e, "__tetra_actor_spawn_impl", 8, &callPatches)
 	}); err != nil {
 		return nil, err
 	}
@@ -11858,7 +12216,7 @@ func emitEntryWindowsX64(
 	e.PopRax()
 	e.PushRax()
 	e.MovRdiRax()
-	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e)
+	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e, 8)
 	e.PopRax()
 
 	// switch_to(&sched.rsp, &actor.rsp)
@@ -11955,7 +12313,7 @@ func emitSwitchToWindowsX64(e *x64.Emitter) error {
 }
 
 func emitActorYieldWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
-	return emitActorYield(e, callPatches)
+	return emitActorYield(e, false, callPatches)
 }
 
 func emitActorExitWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
@@ -12110,7 +12468,7 @@ func emitSpawnWindowsX64(
 	}
 	e.MovMem32RdiDispImm32(schedSpawnGroupOff, 0)
 	e.PopRdi()
-	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e)
+	storeActorSavedGroupForActorPtrInRdiGroupInRdx(e, 8)
 
 	// return newIdx (= sched.count - 1)
 	e.MovRdiR15()

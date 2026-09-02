@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV16Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV62Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v4.json",
+		"native-bootstrap-recipe.v48.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +32,279 @@ func TestValidateRecipeAcceptsActiveV16Topology(t *testing.T) {
 	}
 	if integerValue(recipe, "command_row_count") != 33 {
 		t.Fatal("active executable topology cardinality differs")
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV27Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v13.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v27DecisionID || authority.executableVersion != 13 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV28ThroughV61Topologies(t *testing.T) {
+	for _, fixture := range []struct {
+		version, decision string
+		executableVersion uint8
+	}{
+		{"14", v28DecisionID, 14},
+		{"15", v29DecisionID, 15},
+		{"16", v30DecisionID, 16},
+		{"17", v31DecisionID, 17},
+		{"18", v32DecisionID, 18},
+		{"19", v33DecisionID, 19},
+		{"20", v34DecisionID, 20},
+		{"21", v35DecisionID, 21},
+		{"22", v36DecisionID, 22},
+		{"23", v37DecisionID, 23},
+		{"24", v38DecisionID, 24},
+		{"25", v39DecisionID, 25},
+		{"26", v40DecisionID, 26},
+		{"27", v41DecisionID, 27},
+		{"28", v42DecisionID, 28},
+		{"29", v43DecisionID, 29},
+		{"30", v44DecisionID, 30},
+		{"31", v45DecisionID, 31},
+		{"32", v46DecisionID, 32},
+		{"33", v47DecisionID, 33},
+		{"34", v48DecisionID, 34},
+		{"35", v49DecisionID, 35},
+		{"36", v50DecisionID, 36},
+		{"37", v51DecisionID, 37},
+		{"38", v52DecisionID, 38},
+		{"39", v53DecisionID, 39},
+		{"40", v54DecisionID, 40},
+		{"41", v55DecisionID, 41},
+		{"42", v56DecisionID, 42},
+		{"43", v57DecisionID, 43},
+		{"44", v58DecisionID, 44},
+		{"45", v59DecisionID, 45},
+		{"46", v60DecisionID, 46},
+		{"47", v61DecisionID, 47},
+	} {
+		raw, err := os.ReadFile(filepath.Join(
+			"..", "..", "..", "docs", "release", "v1_0",
+			"native-bootstrap-recipe.v"+fixture.version+".json",
+		))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, authority, err := validateRecipe(raw)
+		if err != nil {
+			t.Fatalf("V%s: %v", fixture.version, err)
+		}
+		if authority.active || authority.decisionID != fixture.decision ||
+			authority.executableVersion != fixture.executableVersion {
+			t.Fatalf("V%s authority = %#v", fixture.version, authority)
+		}
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV26Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v12.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v26DecisionID || authority.executableVersion != 12 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestDynamicPEP740DigestEvidenceNormalizesBothInclusionProofs(t *testing.T) {
+	fixture := func(name, expectedCore string) ([]byte, []byte, map[string]any) {
+		raw, err := os.ReadFile(filepath.Join(
+			"..", "..", "cmd", "capture-native-bootstrap-sources", "testdata", name,
+		))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if digest, err := pep740StableCoreSHA256(raw); err != nil || digest != expectedCore {
+			t.Fatalf("%s stable core = %s, %v", name, digest, err)
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		var document map[string]any
+		if err := decoder.Decode(&document); err != nil {
+			t.Fatal(err)
+		}
+		entry := document["attestation_bundles"].([]any)[0].(map[string]any)["attestations"].([]any)[0].(map[string]any)["verification_material"].(map[string]any)["transparency_entries"].([]any)[0].(map[string]any)
+		entry["inclusionProof"].(map[string]any)["checkpoint"].(map[string]any)["envelope"] = "different verified checkpoint for " + name
+		mutated := mustCanonical(document)
+		if digest, err := pep740StableCoreSHA256(mutated); err != nil || digest != expectedCore {
+			t.Fatalf("%s dynamic proof changed stable core = %s, %v", name, digest, err)
+		}
+		return raw, mutated, document
+	}
+
+	markupSafe, mutatedMarkupSafe, markupSafeDocument := fixture(
+		"markupsafe-3.0.3.provenance.json", markupSafePEP740CoreSHA,
+	)
+	packaging, mutatedPackaging, _ := fixture(
+		"packaging-26.2.provenance.json", packagingPEP740CoreSHA,
+	)
+
+	makeEvidence := func(payloads map[string][]byte) ([]byte, error) {
+		rows := make([]any, 0, len(payloads))
+		bindings := make(map[string]map[string]any, len(payloads))
+		for core, payload := range payloads {
+			digest := digestBytes(payload)
+			path := "sha256/" + digest[:2] + "/" + digest
+			row := map[string]any{
+				"ordinal": len(rows), "role": "SOURCE_OBJECT", "path": path,
+				"bytes": len(payload), "sha256": digest, "object_id": digest,
+			}
+			row["row_id"] = objectID("tetra.release.source-digest-row.v1", row, "row_id")
+			rows = append(rows, row)
+			bindings[core] = map[string]any{"path": path}
+		}
+		set := map[string]any{
+			"schema":      "https://tetra-lang.org/schemas/release/source-digest-set.v1.schema.json",
+			"decision_id": activeDecisionID, "rust_signature": map[string]any{},
+			"row_count": len(rows), "rows": rows,
+			"ordered_rows_sha256": orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", rows),
+		}
+		set["set_id"] = objectID("tetra.release.source-digest-set.v1", set, "set_id")
+		return normalizedDigestEvidence(set, bindings)
+	}
+	first, err := makeEvidence(map[string][]byte{
+		markupSafePEP740CoreSHA: markupSafe,
+		packagingPEP740CoreSHA:  packaging,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := makeEvidence(map[string][]byte{
+		markupSafePEP740CoreSHA: mutatedMarkupSafe,
+		packagingPEP740CoreSHA:  mutatedPackaging,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatal("dynamic inclusion proofs changed normalized digest evidence")
+	}
+	markupSafeDocument["attestation_bundles"].([]any)[0].(map[string]any)["publisher"].(map[string]any)["repository"] = "attacker/repository"
+	if digest, err := pep740StableCoreSHA256(mustCanonical(markupSafeDocument)); err != nil || digest == markupSafePEP740CoreSHA {
+		t.Fatalf("publisher mutation retained stable core = %s, %v", digest, err)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV25Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v11.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v25DecisionID || authority.executableVersion != 11 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV23Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v9.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v23DecisionID || authority.executableVersion != 9 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV22Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v8.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v22DecisionID || authority.executableVersion != 8 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV21Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v7.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v21DecisionID || authority.executableVersion != 7 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV20Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v6.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v20DecisionID || authority.executableVersion != 6 {
+		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV18Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v5.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v18DecisionID || authority.executableVersion != 5 {
+		t.Fatalf("historical authority = %#v", authority)
 	}
 }
 
@@ -404,6 +677,38 @@ func TestVerifyAuthenticatesEqualDisjointCandidates(t *testing.T) {
 	} {
 		if len(raw) == 0 || raw[len(raw)-1] == '\n' {
 			t.Fatalf("%s is empty or noncanonical", name)
+		}
+	}
+}
+
+func TestReplayDerivedDebianSnapshotRedirectRejectsUnboundedPaths(t *testing.T) {
+	projection := replayProjection{
+		urlPath: "/archive/debian/20260715T000000Z/pool/main/b/bash/bash_5.2.15-2+b13_amd64.deb",
+	}
+	candidate := func(destinationHost, destinationPath string) map[string]any {
+		redirect := identified("tetra.release.source-redirect-row.v1", map[string]any{
+			"ordinal": 0, "status": 302, "source_host": "snapshot.debian.org",
+			"destination_host": destinationHost, "destination_path": destinationPath,
+		}, "row_id")
+		return map[string]any{
+			"redirect_count": 1, "redirects": []any{redirect},
+			"terminal_host": "snapshot.debian.org", "terminal_path": destinationPath,
+		}
+	}
+	valid := "/file/c3d560d63523ba240e565376b57724de72e89e6b/bash_5.2.15-2%2Bb13_amd64.deb"
+	if _, _, err := replayDerivedDebianSnapshotRedirect(
+		projection, candidate("snapshot.debian.org", valid),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for name, row := range map[string]map[string]any{
+		"host":           candidate("example.invalid", valid),
+		"short-object":   candidate("snapshot.debian.org", "/file/c3d560d63523ba240e565376b57724de72e89e6/bash_5.2.15-2%2Bb13_amd64.deb"),
+		"wrong-basename": candidate("snapshot.debian.org", "/file/c3d560d63523ba240e565376b57724de72e89e6b/other.deb"),
+		"encoded-slash":  candidate("snapshot.debian.org", "/file/c3d560d63523ba240e565376b57724de72e89e6b/bash%2Fbash_5.2.15-2%2Bb13_amd64.deb"),
+	} {
+		if _, _, err := replayDerivedDebianSnapshotRedirect(projection, row); err == nil {
+			t.Fatalf("accepted %s redirect mutation", name)
 		}
 	}
 }

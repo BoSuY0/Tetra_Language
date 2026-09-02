@@ -18,7 +18,7 @@ func TestRuntimeAllocationContractsCoverP5Entrypoints(t *testing.T) {
 	}
 
 	for _, api := range []string{
-		"core.alloc_bytes",
+		"core.__alloc_bytes_internal",
 		"make_u8",
 		"make_u16",
 		"make_i32",
@@ -77,9 +77,9 @@ func TestRuntimeAllocationContractForMakeSlice(t *testing.T) {
 }
 
 func TestRuntimeAllocationContractDistinguishesAllocBytesAndIsland(t *testing.T) {
-	raw, ok := RuntimeAllocationContractForAPI("core.alloc_bytes")
+	raw, ok := RuntimeAllocationContractForAPI("core.__alloc_bytes_internal")
 	if !ok {
-		t.Fatal("missing core.alloc_bytes contract")
+		t.Fatal("missing core.__alloc_bytes_internal contract")
 	}
 	if raw.ZeroSizeBehavior != AllocationZeroInvalidPrecondition {
 		t.Fatalf(

@@ -272,7 +272,7 @@ cat > "$integrated_manifest_path" << MANIFEST
     {
       "path": "memory/island-proof-memory-report.json",
       "kind": "island_proof_memory_report",
-      "schema": "tetra.memory-report.v1"
+      "schema": "tetra.memory-report.v2"
     },
     {
       "path": "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json",

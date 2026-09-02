@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"tetra_language/compiler/internal/backend/islandv2"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
@@ -36,11 +37,19 @@ func CodegenObjectLinuxX86WithOptionsAndDataPrefix(
 	dataPrefix [][]byte,
 	opt x64.CodegenOptions,
 ) (*tobj.Object, error) {
+	if err := islandv2.ValidateCodegenTarget("linux-x86", funcs); err != nil {
+		return nil, err
+	}
 	obj, err := buildObject(funcs, dataPrefix, opt)
 	if err != nil {
 		return nil, err
 	}
 	obj.Target = "linux-x86"
+	profile, err := tobj.DeriveObjectRequirementsV1(obj.Target, funcs)
+	if err != nil {
+		return nil, err
+	}
+	obj.RequirementProfile = &profile
 	return obj, nil
 }
 
@@ -108,8 +117,12 @@ func (e *emitter) cdq()                { e.emit(0x99) }
 func (e *emitter) int80()              { e.emit(0xCD, 0x80) }
 func (e *emitter) mfenceCompat()       { e.emit(0xF0, 0x83, 0x0C, 0x24, 0x00) }
 func (e *emitter) xorEaxEax()          { e.emit(0x31, 0xC0) }
+func (e *emitter) xorEdxEdx()          { e.emit(0x31, 0xD2) }
+func (e *emitter) xorEaxEdx()          { e.emit(0x31, 0xD0) }
+func (e *emitter) xorEaxEcx()          { e.emit(0x31, 0xC8) }
 func (e *emitter) movEaxEcx()          { e.emit(0x89, 0xC8) }
 func (e *emitter) movEcxEax()          { e.emit(0x89, 0xC1) }
+func (e *emitter) movEsiEax()          { e.emit(0x89, 0xC6) }
 func (e *emitter) movEdxEax()          { e.emit(0x89, 0xC2) }
 func (e *emitter) movEdiEax()          { e.emit(0x89, 0xC7) }
 func (e *emitter) movEaxEdi()          { e.emit(0x89, 0xF8) }
@@ -118,22 +131,38 @@ func (e *emitter) movEbxEax()          { e.emit(0x89, 0xC3) }
 func (e *emitter) movEbxEcx()          { e.emit(0x89, 0xCB) }
 func (e *emitter) movEaxEcxValue()     { e.emit(0x89, 0xC8) }
 func (e *emitter) addEaxEcx()          { e.emit(0x01, 0xC8) }
+func (e *emitter) addEdxEbx()          { e.emit(0x01, 0xDA) }
+func (e *emitter) addEdxEdi()          { e.emit(0x01, 0xFA) }
+func (e *emitter) adcEdxEdi()          { e.emit(0x11, 0xFA) }
 func (e *emitter) addEaxEdx()          { e.emit(0x01, 0xD0) }
 func (e *emitter) addEdxEax()          { e.emit(0x01, 0xC2) }
 func (e *emitter) addEdiEcx()          { e.emit(0x01, 0xCF) }
 func (e *emitter) subEaxEcx()          { e.emit(0x29, 0xC8) }
+func (e *emitter) subEdxEbx()          { e.emit(0x29, 0xDA) }
+func (e *emitter) subEdxEdi()          { e.emit(0x29, 0xFA) }
+func (e *emitter) sbbEdxEbx()          { e.emit(0x19, 0xDA) }
+func (e *emitter) sbbEdxEdi()          { e.emit(0x19, 0xFA) }
 func (e *emitter) subEcxEdx()          { e.emit(0x29, 0xD1) }
 func (e *emitter) subEaxEdi()          { e.emit(0x29, 0xF8) }
 func (e *emitter) imulEaxEcx()         { e.emit(0x0F, 0xAF, 0xC1) }
+func (e *emitter) imulEdiEsi()         { e.emit(0x0F, 0xAF, 0xFE) }
+func (e *emitter) imulEbxEcx()         { e.emit(0x0F, 0xAF, 0xD9) }
+func (e *emitter) mulEcx()             { e.emit(0xF7, 0xE1) }
 func (e *emitter) idivEcx()            { e.emit(0xF7, 0xF9) }
+func (e *emitter) divEcx()             { e.emit(0xF7, 0xF1) }
 func (e *emitter) negEax()             { e.emit(0xF7, 0xD8) }
 func (e *emitter) negEcx()             { e.emit(0xF7, 0xD9) }
+func (e *emitter) negEdx()             { e.emit(0xF7, 0xDA) }
 func (e *emitter) cmpEaxEcx()          { e.emit(0x39, 0xC8) }
+func (e *emitter) cmpEdxEbx()          { e.emit(0x39, 0xDA) }
+func (e *emitter) cmpEdxEdi()          { e.emit(0x39, 0xFA) }
 func (e *emitter) cmpEdxEcx()          { e.emit(0x39, 0xCA) }
 func (e *emitter) cmpEbxEcx()          { e.emit(0x39, 0xCB) }
 func (e *emitter) cmpEdiEbx()          { e.emit(0x39, 0xDF) }
 func (e *emitter) testEaxEax()         { e.emit(0x85, 0xC0) }
 func (e *emitter) testEcxEcx()         { e.emit(0x85, 0xC9) }
+func (e *emitter) testEdxEdx()         { e.emit(0x85, 0xD2) }
+func (e *emitter) orEaxEdx()           { e.emit(0x09, 0xD0) }
 func (e *emitter) xorEbxEbx()          { e.emit(0x31, 0xDB) }
 func (e *emitter) xorEbpEbp()          { e.emit(0x31, 0xED) }
 func (e *emitter) movzxEaxAl()         { e.emit(0x0F, 0xB6, 0xC0) }
@@ -258,6 +287,11 @@ func (e *emitter) movEaxImm32Patch() int {
 	return len(e.buf) - 4
 }
 
+func (e *emitter) movEcxImm32Patch() int {
+	e.emit(0xB9, 0, 0, 0, 0)
+	return len(e.buf) - 4
+}
+
 func (e *emitter) movEaxFromEbpDisp(disp int32) {
 	e.emit(0x8B, 0x85)
 	e.imm32(uint32(disp))
@@ -265,6 +299,36 @@ func (e *emitter) movEaxFromEbpDisp(disp int32) {
 
 func (e *emitter) movMemEbpDispEax(disp int32) {
 	e.emit(0x89, 0x85)
+	e.imm32(uint32(disp))
+}
+
+func (e *emitter) movMemEbpDispEdx(disp int32) {
+	e.emit(0x89, 0x95)
+	e.imm32(uint32(disp))
+}
+
+func (e *emitter) movEcxFromEbpDisp(disp int32) {
+	e.emit(0x8B, 0x8D)
+	e.imm32(uint32(disp))
+}
+
+func (e *emitter) movEdxFromEbpDisp(disp int32) {
+	e.emit(0x8B, 0x95)
+	e.imm32(uint32(disp))
+}
+
+func (e *emitter) movEbxFromEbpDisp(disp int32) {
+	e.emit(0x8B, 0x9D)
+	e.imm32(uint32(disp))
+}
+
+func (e *emitter) movMemEbpDispEcx(disp int32) {
+	e.emit(0x89, 0x8D)
+	e.imm32(uint32(disp))
+}
+
+func (e *emitter) movMemEbpDispEbx(disp int32) {
+	e.emit(0x89, 0x9D)
 	e.imm32(uint32(disp))
 }
 
@@ -320,6 +384,11 @@ func (e *emitter) andEdiImm32(v int32) {
 	e.imm32(uint32(v))
 }
 
+func (e *emitter) andEaxImm32(v uint32) {
+	e.emit(0x25)
+	e.imm32(v)
+}
+
 func (e *emitter) cmpEcxImm8(v byte) {
 	e.emit(0x83, 0xF9, v)
 }
@@ -341,6 +410,23 @@ func (e *emitter) cmpEbxImm32(v uint32) {
 func (e *emitter) cmpEaxImm32(v uint32) {
 	e.emit(0x3D)
 	e.imm32(v)
+}
+
+func (e *emitter) cmpEdxImm32(v uint32) {
+	e.emit(0x81, 0xFA)
+	e.imm32(v)
+}
+
+func (e *emitter) adcEdxImm8(v byte) { e.emit(0x83, 0xD2, v) }
+func (e *emitter) orEaxImm8(v byte)  { e.emit(0x83, 0xC8, v) }
+func (e *emitter) shlEaxImm8(v byte) { e.emit(0xC1, 0xE0, v) }
+func (e *emitter) rclEdxImm8(v byte) { e.emit(0xC1, 0xD2, v) }
+func (e *emitter) shrEaxImm8(v byte) { e.emit(0xC1, 0xE8, v) }
+func (e *emitter) sarEcxImm8(v byte) { e.emit(0xC1, 0xF9, v) }
+
+func (e *emitter) decMemEbpDisp(disp int32) {
+	e.emit(0xFF, 0x8D)
+	e.imm32(uint32(disp))
 }
 
 func (e *emitter) shlEcxImm8(v byte) {
@@ -367,6 +453,11 @@ func (e *emitter) jaeRel32() int {
 
 func (e *emitter) jaRel32() int {
 	e.emit(0x0F, 0x87, 0, 0, 0, 0)
+	return len(e.buf) - 4
+}
+
+func (e *emitter) jbRel32() int {
+	e.emit(0x0F, 0x82, 0, 0, 0, 0)
 	return len(e.buf) - 4
 }
 

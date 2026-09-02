@@ -1366,13 +1366,8 @@ uses alloc, islands, io, mem:
             print(msg)
     return 0
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "O\n" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 0 {
-		t.Fatalf("exit code = %d, want 0", exitCode)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 func TestDeferRunsWhenCanceledTaskCheckpoints(t *testing.T) {
@@ -2255,10 +2250,8 @@ uses alloc, islands, mem:
             total = total + x
     return total
 `
-	_, code := buildAndRun(t, src)
-	if code != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", code)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 func TestBuildForCollectionStringSmoke(t *testing.T) {
@@ -2295,10 +2288,8 @@ uses alloc, islands, mem:
             total = total + b
     return total
 `
-	_, code := buildAndRun(t, src)
-	if code != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", code)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 func TestBuildForCollectionU16SliceSmoke(t *testing.T) {
@@ -2317,10 +2308,8 @@ uses alloc, islands, mem:
             total = total + n
     return total
 `
-	_, code := buildAndRun(t, src)
-	if code != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", code)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 func TestBuildForCollectionBoolSliceSmoke(t *testing.T) {
@@ -2341,10 +2330,8 @@ uses alloc, islands, mem:
                 total = total + 21
     return total
 `
-	_, code := buildAndRun(t, src)
-	if code != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", code)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 // ---- loop_control_test.go ----

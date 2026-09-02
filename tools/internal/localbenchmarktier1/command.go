@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"tetra_language/internal/evidencestop"
 	"tetra_language/tools/internal/heaptelemetry"
 	"tetra_language/tools/internal/localbenchmarktier1/specs"
 	"tetra_language/tools/internal/rsstelemetry"
@@ -695,7 +696,7 @@ func runCommand(
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	start := time.Now()
-	err := cmd.Run()
+	err := evidencestop.Run(cmd)
 	elapsed := time.Since(start)
 	if ctx.Err() == context.DeadlineExceeded {
 		return stdout.Bytes(), stderr.Bytes(), -1, elapsed, ctx.Err()
@@ -743,6 +744,8 @@ func runCommandWithRSS(
 		sample.ExitStatus = 255
 		return stdout.Bytes(), stderr.Bytes(), -1, elapsed, sample, err
 	}
+	stopEvidenceContinues := evidencestop.Continue(cmd)
+	defer stopEvidenceContinues()
 	if cmd.Process != nil {
 		sample.PID = cmd.Process.Pid
 	}

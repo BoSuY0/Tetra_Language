@@ -27,31 +27,67 @@ const (
 const (
 	linuxX64MemoryRootAlignment = 64
 
-	linuxX64MemoryRootStateOffset              = 0
-	linuxX64MemoryRootProcessHandleOffset      = 8
-	linuxX64MemoryRootWorkerCountOffset        = 16
-	linuxX64MemoryRootLiveCountOffset          = 24
-	linuxX64MemoryRootRemoteCountOffset        = 32
-	linuxX64MemoryRootNonprocessCountOffset    = 40
-	linuxX64MemoryRootProviderDigestOffset     = 48
-	linuxX64MemoryRootTelemetrySequenceOffset  = 80
-	linuxX64MemoryRootWorkerRegistryLockOffset = 88
-	linuxX64MemoryRootWorkerGenerationOffset   = 96
-	linuxX64MemoryRootWorkerArenaOffset        = 104
-	linuxX64MemoryRootDomainIssuedOffset       = 112
-	linuxX64MemoryRootDomainArenaOffset        = 120
-	linuxX64MemoryRootDirectIssuedOffset       = 128
-	linuxX64MemoryRootDirectEpochOffset        = 136
-	linuxX64MemoryRootDirectMetadataOffset     = 144
-	linuxX64MemoryRootPageMapArenaOffset       = 152
-	linuxX64MemoryRootPageMapNodeCountOffset   = 160
-	linuxX64MemoryRootSpanBlockArenaOffset     = 168
-	linuxX64MemoryRootSpanIssuedOffset         = 176
-	linuxX64MemoryRootRemoteArenaOffset        = 184
-	linuxX64MemoryRootTelemetryStorageOffset   = 192
-	linuxX64MemoryTelemetryCounterCount        = 30
-	linuxX64MemoryTelemetryCounterBytes        = 8
-	linuxX64MemoryTelemetryScopeBytes          = linuxX64MemoryTelemetryCounterCount *
+	linuxX64MemoryRootABIVersionOffset              = 0
+	linuxX64MemoryRootBytesOffset                   = 4
+	linuxX64MemoryRootStateOffset                   = 8
+	linuxX64MemoryRootFlagsOffset                   = 12
+	linuxX64MemoryRootProcessHandleOffset           = 16
+	linuxX64MemoryRootProviderDigestOffset          = 24
+	linuxX64MemoryRootGenerationOffset              = 120
+	linuxX64MemoryRootWorkerCountOffset             = 128
+	linuxX64MemoryRootLiveCountOffset               = 136
+	linuxX64MemoryRootLiveLogicalBytesOffset        = 144
+	linuxX64MemoryRootRemoteCountOffset             = 152
+	linuxX64MemoryRootRemoteLogicalBytesOffset      = 160
+	linuxX64MemoryRootNonprocessCountOffset         = 168
+	linuxX64MemoryRootTelemetrySequenceOffset       = 176
+	linuxX64MemoryRootWorkerRegistryLockOffset      = 184
+	linuxX64MemoryRootWorkerGenerationOffset        = 192
+	linuxX64MemoryRootWorkerArenaOffset             = 200
+	linuxX64MemoryRootDomainArenaGenerationOffset   = 208
+	linuxX64MemoryRootDomainArenaOffset             = 216
+	linuxX64MemoryRootDirectIssuedOffset            = 224
+	linuxX64MemoryRootDirectEpochOffset             = 232
+	linuxX64MemoryRootDirectMetadataOffset          = 240
+	linuxX64MemoryRootPageMapArenaOffset            = 248
+	linuxX64MemoryRootPageMapNodeCountOffset        = 256
+	linuxX64MemoryRootSpanBlockArenaOffset          = 264
+	linuxX64MemoryRootSpanIssuedOffset              = 272
+	linuxX64MemoryRootRemoteArenaOffset             = 280
+	linuxX64MemoryRootRemoteArenaBytesOffset        = 288
+	linuxX64MemoryRootRemoteRouteDigestOffset       = 296
+	linuxX64MemoryRootCachedVirtualBytesOffset      = 328
+	linuxX64MemoryRootCachedMappingCountOffset      = 336
+	linuxX64MemoryRootCachedVirtualPeakOffset       = 344
+	linuxX64MemoryRootCachedMappingPeakOffset       = 352
+	linuxX64MemoryRootCacheRejectionCountOffset     = 360
+	linuxX64MemoryRootCacheEvictionCountOffset      = 368
+	linuxX64MemoryRootCachedVirtualCapOffset        = 376
+	linuxX64MemoryRootCachedMappingCapOffset        = 384
+	linuxX64MemoryRootMaxLiveCountOffset            = 392
+	linuxX64MemoryRootMaxLiveLogicalBytesOffset     = 400
+	linuxX64MemoryRootTelemetryStorageOffset        = 456
+	linuxX64MemoryRootAuthorityArenaOffset          = 11736
+	linuxX64MemoryRootAuthorityArenaBytesOffset     = 11744
+	linuxX64MemoryRootAuthorityCountOffset          = 11752
+	linuxX64MemoryRootAuthorityGenerationOffset     = 11760
+	linuxX64MemoryRootProcessAuthorityOffset        = 11968
+	linuxX64MemoryRootDomainArenaBytesOffset        = 12008
+	linuxX64MemoryRootExpectedDirectoryMaskOffset   = 12184
+	linuxX64MemoryRootTypedOwnerDirectoryOffset     = 12288
+	linuxX64MemoryRootProcessAuthorityRecordOffset  = 12992
+	linuxX64MemoryRootIslandReservedVirtualOffset   = 13056
+	linuxX64MemoryRootIslandReservedMappingOffset   = 13064
+	linuxX64MemoryRootIslandRetainedVirtualOffset   = 13072
+	linuxX64MemoryRootIslandRetainedMappingOffset   = 13080
+	linuxX64MemoryRootIslandVirtualCapOffset        = 13088
+	linuxX64MemoryRootIslandMappingCapOffset        = 13096
+	linuxX64MemoryRootIslandRetentionSequenceOffset = 13104
+	linuxX64MemoryRootIslandProviderDigestOffset    = 13112
+	linuxX64MemoryRootIslandLayoutDigestOffset      = 13144
+	linuxX64MemoryTelemetryCounterCount             = 30
+	linuxX64MemoryTelemetryCounterBytes             = 8
+	linuxX64MemoryTelemetryScopeBytes               = linuxX64MemoryTelemetryCounterCount *
 		linuxX64MemoryTelemetryCounterBytes
 	linuxX64MemoryTelemetryProcessScopeCount = 1
 	linuxX64MemoryTelemetryClassScopeCount   = 46
@@ -60,7 +96,7 @@ const (
 	linuxX64MemoryTelemetryStorageBytes = linuxX64MemoryTelemetryStoredScopeCount *
 		linuxX64MemoryTelemetryScopeBytes
 
-	linuxX64MemoryRootBytes       = 11520
+	linuxX64MemoryRootBytes       = 16384
 	linuxX64MemoryRootWindowBytes = linuxX64MemoryRootAlignment - 1 +
 		linuxX64MemoryRootBytes
 	linuxX64MemoryStatusPathOffset = linuxX64MemoryRootWindowBytes
@@ -80,6 +116,10 @@ const (
 	linuxX64MemoryWorkerTLSBytes               = 64
 	linuxX64MemoryWorkerShardStorageOffset     = 64
 	linuxX64MemoryWorkerShardStorageBytes      = 64
+	linuxX64MemoryWorkerOwnerRouteHandleOffset = 368
+	linuxX64MemoryWorkerPublisherRouteOffset   = 376
+	linuxX64MemoryWorkerParkEpochOffset        = 384
+	linuxX64MemoryWorkerMaintenanceFlagsOffset = 392
 	linuxX64MemoryWorkerTelemetryStorageOffset = 128
 	linuxX64MemoryWorkerTelemetryStorageBytes  = linuxX64MemoryTelemetryScopeBytes
 	linuxX64MemoryWorkerSlotBytes              = 512
@@ -96,8 +136,9 @@ func validateLinuxX64MemoryRootLayout() error {
 	if linuxX64MemoryRootBytes%linuxX64MemoryRootAlignment != 0 {
 		return fmt.Errorf("memory runtime root size must preserve root alignment")
 	}
-	if linuxX64MemoryRootStateOffset != 0 {
-		return fmt.Errorf("memory runtime lifecycle state must start the root")
+	if linuxX64MemoryRootABIVersionOffset != 0 ||
+		linuxX64MemoryRootStateOffset != 8 {
+		return fmt.Errorf("memory runtime root prefix is not canonical v2")
 	}
 	fields := []struct {
 		name      string
@@ -105,18 +146,24 @@ func validateLinuxX64MemoryRootLayout() error {
 		bytes     int
 		alignment int
 	}{
+		{"abi_version", linuxX64MemoryRootABIVersionOffset, 4, 4},
+		{"root_bytes", linuxX64MemoryRootBytesOffset, 4, 4},
 		{"state", linuxX64MemoryRootStateOffset, 4, 4},
+		{"flags", linuxX64MemoryRootFlagsOffset, 4, 4},
 		{"process_handle", linuxX64MemoryRootProcessHandleOffset, 8, 8},
+		{"provider_digest", linuxX64MemoryRootProviderDigestOffset, 32, 8},
+		{"root_generation", linuxX64MemoryRootGenerationOffset, 8, 8},
 		{"worker_count", linuxX64MemoryRootWorkerCountOffset, 8, 8},
 		{"live_count", linuxX64MemoryRootLiveCountOffset, 8, 8},
+		{"live_logical_bytes", linuxX64MemoryRootLiveLogicalBytesOffset, 8, 8},
 		{"remote_count", linuxX64MemoryRootRemoteCountOffset, 8, 8},
+		{"remote_logical_bytes", linuxX64MemoryRootRemoteLogicalBytesOffset, 8, 8},
 		{"nonprocess_count", linuxX64MemoryRootNonprocessCountOffset, 8, 8},
-		{"provider_digest", linuxX64MemoryRootProviderDigestOffset, 32, 8},
 		{"telemetry_sequence", linuxX64MemoryRootTelemetrySequenceOffset, 8, 8},
 		{"worker_registry_lock", linuxX64MemoryRootWorkerRegistryLockOffset, 4, 4},
 		{"worker_generation", linuxX64MemoryRootWorkerGenerationOffset, 8, 8},
 		{"worker_arena", linuxX64MemoryRootWorkerArenaOffset, 8, 8},
-		{"domain_issued", linuxX64MemoryRootDomainIssuedOffset, 8, 8},
+		{"domain_arena_generation", linuxX64MemoryRootDomainArenaGenerationOffset, 8, 8},
 		{"domain_arena", linuxX64MemoryRootDomainArenaOffset, 8, 8},
 		{"direct_issued", linuxX64MemoryRootDirectIssuedOffset, 8, 8},
 		{"direct_epoch", linuxX64MemoryRootDirectEpochOffset, 8, 8},
@@ -126,8 +173,57 @@ func validateLinuxX64MemoryRootLayout() error {
 		{"span_block_arena", linuxX64MemoryRootSpanBlockArenaOffset, 8, 8},
 		{"span_issued", linuxX64MemoryRootSpanIssuedOffset, 8, 8},
 		{"remote_arena", linuxX64MemoryRootRemoteArenaOffset, 8, 8},
+		{"remote_arena_bytes", linuxX64MemoryRootRemoteArenaBytesOffset, 8, 8},
+		{"remote_route_layout_digest", linuxX64MemoryRootRemoteRouteDigestOffset, 32, 8},
+		{"cached_virtual_bytes", linuxX64MemoryRootCachedVirtualBytesOffset, 8, 8},
+		{"cached_mapping_count", linuxX64MemoryRootCachedMappingCountOffset, 8, 8},
+		{"cached_virtual_peak", linuxX64MemoryRootCachedVirtualPeakOffset, 8, 8},
+		{"cached_mapping_peak", linuxX64MemoryRootCachedMappingPeakOffset, 8, 8},
+		{"cache_rejection_count", linuxX64MemoryRootCacheRejectionCountOffset, 8, 8},
+		{"cache_eviction_count", linuxX64MemoryRootCacheEvictionCountOffset, 8, 8},
+		{"cached_virtual_cap", linuxX64MemoryRootCachedVirtualCapOffset, 8, 8},
+		{"cached_mapping_cap", linuxX64MemoryRootCachedMappingCapOffset, 8, 8},
+		{"max_live_count", linuxX64MemoryRootMaxLiveCountOffset, 8, 8},
+		{"max_live_logical_bytes", linuxX64MemoryRootMaxLiveLogicalBytesOffset, 8, 8},
 		{"telemetry_storage", linuxX64MemoryRootTelemetryStorageOffset,
 			linuxX64MemoryTelemetryStorageBytes, 8},
+		{"allocator_authority_arena", linuxX64MemoryRootAuthorityArenaOffset, 8, 8},
+		{"allocator_authority_arena_bytes", linuxX64MemoryRootAuthorityArenaBytesOffset, 8, 8},
+		{"allocator_authority_count", linuxX64MemoryRootAuthorityCountOffset, 4, 4},
+		{"allocator_authority_generation", linuxX64MemoryRootAuthorityGenerationOffset, 8, 8},
+		{"process_allocator_authority", linuxX64MemoryRootProcessAuthorityOffset, 8, 8},
+		{"domain_arena_bytes", linuxX64MemoryRootDomainArenaBytesOffset, 8, 8},
+		{"typed_owner_directory", linuxX64MemoryRootTypedOwnerDirectoryOffset, 704, 64},
+		{"process_authority_record", linuxX64MemoryRootProcessAuthorityRecordOffset, 64, 64},
+		{
+			"island_debug_reserved_virtual_bytes",
+			linuxX64MemoryRootIslandReservedVirtualOffset,
+			8,
+			8,
+		},
+		{
+			"island_debug_reserved_mapping_count",
+			linuxX64MemoryRootIslandReservedMappingOffset,
+			8,
+			8,
+		},
+		{
+			"island_debug_retained_virtual_bytes",
+			linuxX64MemoryRootIslandRetainedVirtualOffset,
+			8,
+			8,
+		},
+		{
+			"island_debug_retained_mapping_count",
+			linuxX64MemoryRootIslandRetainedMappingOffset,
+			8,
+			8,
+		},
+		{"island_debug_virtual_cap", linuxX64MemoryRootIslandVirtualCapOffset, 8, 8},
+		{"island_debug_mapping_cap", linuxX64MemoryRootIslandMappingCapOffset, 8, 8},
+		{"island_debug_retention_sequence", linuxX64MemoryRootIslandRetentionSequenceOffset, 8, 8},
+		{"island_backing_provider_digest", linuxX64MemoryRootIslandProviderDigestOffset, 32, 8},
+		{"island_layout_digest", linuxX64MemoryRootIslandLayoutDigestOffset, 32, 8},
 	}
 	previousEnd := 0
 	for _, field := range fields {
@@ -213,6 +309,7 @@ func BuildLinuxX64Object() (*tobj.Object, error) {
 	for _, contract := range runtimeabi.MemoryRuntimeV1SymbolContracts() {
 		symbols = append(symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            uint32(len(emitter.Buf)),
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
@@ -248,6 +345,14 @@ func BuildLinuxX64Object() (*tobj.Object, error) {
 		Data:    data,
 		Symbols: symbols,
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		obj.Target,
+		tobj.ObjectRequirementUsesMemoryV1,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("memory runtime object contract: %w", err)
+	}
+	obj.RequirementProfile = &profile
 	if footprintPathRelocAt >= 0 {
 		obj.Relocs = []tobj.Reloc{{
 			Kind: tobj.RelocDataDisp32, At: uint32(footprintPathRelocAt),

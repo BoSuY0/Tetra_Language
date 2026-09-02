@@ -201,6 +201,23 @@ func (a *Win64) EmitWriteStdout(
 	stackDepth *int,
 	importPatches *[]x64obj.ImportPatch,
 ) error {
+	return a.emitWriteStandardHandle(e, stackDepth, importPatches, 0xfffffff5)
+}
+
+func (a *Win64) EmitWriteStderr(
+	e *x64.Emitter,
+	stackDepth *int,
+	importPatches *[]x64obj.ImportPatch,
+) error {
+	return a.emitWriteStandardHandle(e, stackDepth, importPatches, 0xfffffff4)
+}
+
+func (a *Win64) emitWriteStandardHandle(
+	e *x64.Emitter,
+	stackDepth *int,
+	importPatches *[]x64obj.ImportPatch,
+	standardHandle uint32,
+) error {
 	if stackDepth == nil || importPatches == nil {
 		return fmt.Errorf("internal error: missing stackDepth/importPatches")
 	}
@@ -211,7 +228,7 @@ func (a *Win64) EmitWriteStdout(
 			frameBytes += 8
 		}
 		e.SubRspImm32(frameBytes)
-		e.MovEcxImm32(0xFFFFFFF5)
+		e.MovEcxImm32(standardHandle)
 		at := e.CallRipDisp32()
 		*importPatches = append(
 			*importPatches,

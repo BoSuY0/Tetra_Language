@@ -11,6 +11,7 @@ import (
 
 type featureManifest = verifydocs.FeatureManifest
 type memoryProductionContractDocPaths = verifydocs.MemoryProductionContractDocPaths
+type memoryLanguagePublicSurfacePaths = verifydocs.MemoryLanguagePublicSurfacePaths
 type networkingRuntimeBoundaryDocPaths = verifydocs.NetworkingRuntimeBoundaryDocPaths
 type ramContractCompilerDocPaths = verifydocs.RAMContractCompilerDocPaths
 
@@ -20,7 +21,8 @@ var (
 	verifySpecCodeBlocks        = verifydocs.Testing.VerifySpecCodeBlocks
 	verifyWASMBackendPlan       = verifydocs.Testing.VerifyWASMBackendPlan
 
-	verifyMemoryProductionContractDocs = verifydocs.Testing.VerifyMemoryProductionContractDocs
+	verifyMemoryProductionContractDocs  = verifydocs.Testing.VerifyMemoryProductionContractDocs
+	verifyMemoryLanguagePublicSurfaceV1 = verifydocs.VerifyMemoryLanguagePublicSurfaceV1
 
 	memoryProductionContractRequirements = verifydocs.Testing.MemoryProductionContractRequirements
 
@@ -337,6 +339,94 @@ func TestVerifyMemoryProductionContractDocsRejectsIncompleteContract(t *testing.
 			t.Fatalf("expected %q in error, got %v", want, err)
 		}
 	}
+}
+
+func TestVerifyMemoryLanguagePublicSurfaceRejectsRemovedAllocator(t *testing.T) {
+	paths := writeMemoryLanguagePublicSurfaceFixture(t)
+	guide, err := os.ReadFile(paths.PlatformGuide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guide = append(guide, []byte("\nlet p: ptr = core.alloc_bytes(4)\n")...)
+	if err := os.WriteFile(paths.PlatformGuide, guide, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err = verifyMemoryLanguagePublicSurfaceV1(paths)
+	if err == nil {
+		t.Fatal("expected removed public allocator rejection")
+	}
+	for _, want := range []string{
+		paths.PlatformGuide,
+		`removed public Memory surface "core.alloc_bytes"`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %q in error, got %v", want, err)
+		}
+	}
+}
+
+func TestVerifyMemoryLanguagePublicSurfaceAcceptsFrozenAPI(t *testing.T) {
+	paths := writeMemoryLanguagePublicSurfaceFixture(t)
+	if err := verifyMemoryLanguagePublicSurfaceV1(paths); err != nil {
+		t.Fatalf("verify frozen Memory language public surface: %v", err)
+	}
+}
+
+func writeMemoryLanguagePublicSurfaceFixture(
+	t *testing.T,
+) memoryLanguagePublicSurfacePaths {
+	t.Helper()
+	dir := t.TempDir()
+	paths := memoryLanguagePublicSurfacePaths{
+		Contract:         filepath.Join(dir, "memory_language_api_v1.md"),
+		CallABISuccessor: filepath.Join(dir, "memory_callabi_raw_bounds_successor_v1.md"),
+		PlatformGuide:    filepath.Join(dir, "platform_standard_library_guide.md"),
+		UserGuide:        filepath.Join(dir, "standard_library_guide.md"),
+		CoreIO:           filepath.Join(dir, "io.tetra"),
+	}
+	contract := strings.Join([]string{
+		"pub opaque affine raw.Allocator",
+		"pub opaque move_only raw.Allocation",
+		"pub record raw.Layout",
+		"pub enum raw.FreeResult",
+		"core.memrt_allocator",
+		"core.allocate_raw",
+		"core.borrow_raw",
+		"core.free_raw",
+		"adf9b83af6b75c1a95b54953e240f183afe16aef8f4c1f88d99a442f495b3634",
+		"ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867",
+		"b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e",
+	}, "\n")
+	successor := strings.Join([]string{
+		"Status: `DECIDED`",
+		"Predecessor hidden-call-ABI SHA-256",
+		"raw_bounds_identity|source_parameter_index_plus_flattened_value_slot",
+		"raw_bounds_order|canonical_parameter_then_value_slot_order_after_" +
+			"memory_binding_before_source_values",
+		"a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064",
+		"no compatibility adapter",
+	}, "\n")
+	guide := strings.Join([]string{
+		"core.memrt_allocator",
+		"core.allocate_raw",
+		"core.borrow_raw",
+		"raw.Layout(bytes: 4, alignment: 4)",
+		"raw.Allocation",
+		"deterministic implicit CFG cleanup",
+	}, "\n")
+	for path, body := range map[string]string{
+		paths.Contract:         contract,
+		paths.CallABISuccessor: successor,
+		paths.PlatformGuide:    guide,
+		paths.UserGuide:        guide,
+		paths.CoreIO:           guide,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return paths
 }
 
 func TestVerifyMemoryProductionContractDocsAcceptsRequiredContract(t *testing.T) {

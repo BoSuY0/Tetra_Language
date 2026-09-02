@@ -28,15 +28,56 @@ socket.onmessage = event => {
 };
 
 await new Promise((resolve, reject) => {
-  socket.onopen = resolve;
-  socket.onerror = () => reject(new Error("CDP WebSocket connection failed"));
+  let settled = false;
+  const finish = (callback, value) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    callback(value);
+  };
+  const timer = setTimeout(() => {
+    try { socket.close(); } catch {}
+    finish(reject, new Error("CDP WebSocket connection timed out"));
+  }, timeoutMS);
+  socket.onopen = () => finish(resolve);
+  socket.onerror = () => finish(reject, new Error("CDP WebSocket connection failed"));
+  socket.onclose = () => finish(reject, new Error("CDP WebSocket connection closed"));
 });
+
+function rejectPending(error) {
+  const waiters = Array.from(pending.values());
+  pending.clear();
+  for (const waiter of waiters) waiter.reject(error);
+}
+
+socket.onerror = () => rejectPending(new Error("CDP WebSocket connection failed"));
+socket.onclose = () => rejectPending(new Error("CDP WebSocket connection closed"));
 
 function command(method, params = {}) {
   const id = nextID++;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    socket.send(JSON.stringify({ id, method, params }));
+    const timer = setTimeout(() => {
+      if (!pending.delete(id)) return;
+      try { socket.close(); } catch {}
+      reject(new Error(`CDP command timed out: ${method}`));
+    }, timeoutMS);
+    const waiter = {
+      resolve: value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      reject: error => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    };
+    pending.set(id, waiter);
+    try {
+      socket.send(JSON.stringify({ id, method, params }));
+    } catch (error) {
+      pending.delete(id);
+      waiter.reject(error);
+    }
   });
 }
 

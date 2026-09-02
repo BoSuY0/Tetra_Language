@@ -88,7 +88,15 @@ func divider_block(i: Int, p: Int, rect: surface.Rect) -> block.LegacyBlock:
     let props: block.LegacyBlockProps = divider_props(rect, paint)
     return block.make(block.id(i), block.id(p), props)
 
-func tb(i: Int, p: Int, r: surface.Rect, l: Int, fs: Int, w: Int, c: surface.Color) -> block.LegacyBlock:
+func tb(
+    i: Int,
+    p: Int,
+    r: surface.Rect,
+    l: Int,
+    fs: Int,
+    w: Int,
+    c: surface.Color
+) -> block.LegacyBlock:
     let text: block.TextSpec = txt(l, c, fs, w)
     let props: block.LegacyBlockProps = text_props(r, text, l)
     return block.make(block.id(i), block.id(p), props)

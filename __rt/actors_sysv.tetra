@@ -716,16 +716,22 @@ func store_context_ptr_at(base: ptr, off: i32, value: ptr, mem: cap.mem) -> ptr:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(131072)
-        var sp: ptr = core.ptr_add(stack, 131016, mem)
-        var _ret: ptr = store_context_ptr_at(stack, 131064, core.sym_addr("__tetra_actor_trampoline"), mem)
+        var shadow_token: ptr = core.__shadow_stack_token_internal(65536)
+        var stack: ptr = core.__alloc_bytes_internal(131072)
+        var sp: ptr = core.ptr_add(stack, 131024, mem)
+        var _ret: ptr = store_context_ptr_at(
+            stack,
+            131064,
+            core.sym_addr("__tetra_actor_trampoline"),
+            mem
+        )
         var _rbx: ptr = store_context_ptr_at(stack, 131056, 0, mem)
         var _rbp: ptr = store_context_ptr_at(stack, 131048, 0, mem)
         var _r12: ptr = store_context_ptr_at(stack, 131040, 0, mem)
         var _r13: ptr = store_context_ptr_at(stack, 131032, 0, mem)
         var _r14: ptr = store_context_ptr_at(stack, 131024, 0, mem)
-        var _r15: ptr = store_context_ptr_at(stack, 131016, 0, mem)
         var _set: ptr = store_context_ptr_at(slot, 0, sp, mem)
+        var _shadow: ptr = store_context_ptr_at(slot, 8, shadow_token, mem)
         return slot
     return slot
 
@@ -764,8 +770,8 @@ func tetra_entry() -> i32:
     unsafe:
         var mem: cap.mem = core.cap_mem()
         var sw: i32 = 0
-        g_sched_slot = core.alloc_bytes(8)
-        g_main_slot = core.alloc_bytes(8)
+        g_sched_slot = core.__alloc_bytes_internal(16)
+        g_main_slot = core.__alloc_bytes_internal(16)
         g_current = 0
         g_main_status = STATUS_READY
         g_pong_status = STATUS_DONE
@@ -787,9 +793,9 @@ func tetra_entry() -> i32:
         g_pong_task_group = 0
         g_ping_task_group = 0
         g_task_result_actor = 0
-        g_main_state_ptr = core.alloc_bytes(4096)
-        g_pong_state_ptr = core.alloc_bytes(4096)
-        g_ping_state_ptr = core.alloc_bytes(4096)
+        g_main_state_ptr = core.__alloc_bytes_internal(4096)
+        g_pong_state_ptr = core.__alloc_bytes_internal(4096)
+        g_ping_state_ptr = core.__alloc_bytes_internal(4096)
         var _ms: ptr = build_actor_stack(g_main_slot)
         sw = core.ctx_switch(g_sched_slot, g_main_slot, mem)
         while 1:
@@ -833,7 +839,7 @@ func actor_spawn(entry_id: i32) -> actor:
     unsafe:
         if g_pong_spawned == 0:
             g_pong_entry_id = entry_id
-            g_pong_slot = core.alloc_bytes(8)
+            g_pong_slot = core.__alloc_bytes_internal(16)
             var _ps: ptr = build_actor_stack(g_pong_slot)
             g_pong_status = STATUS_READY
             g_pong_waiting_task = -1
@@ -842,7 +848,7 @@ func actor_spawn(entry_id: i32) -> actor:
             return core.actor_ref_local(1, 1)
         if g_ping_spawned == 0:
             g_ping_entry_id = entry_id
-            g_ping_slot = core.alloc_bytes(8)
+            g_ping_slot = core.__alloc_bytes_internal(16)
             var _pis: ptr = build_actor_stack(g_ping_slot)
             g_ping_status = STATUS_READY
             g_ping_waiting_task = -1
@@ -1178,7 +1184,11 @@ func rt_task_join_typed_3(handle: i32, slot1: i32, error: i32) -> task_join_type
     if error != 0:
         return task_join_typed_3(r0: 0, r1: error, r2: 1)
     var _status: i32 = rt_task_join_i32(handle, error)
-    return task_join_typed_3(r0: task_result_slot_value(0), r1: task_result_slot_value(1), r2: task_result_slot_value(2))
+    return task_join_typed_3(
+        r0: task_result_slot_value(0),
+        r1: task_result_slot_value(1),
+        r2: task_result_slot_value(2)
+    )
 
 @export("__tetra_task_join_typed_4")
 func rt_task_join_typed_4(handle: i32, slot1: i32, slot2: i32, error: i32) -> task_join_typed_4:
@@ -1187,7 +1197,12 @@ func rt_task_join_typed_4(handle: i32, slot1: i32, slot2: i32, error: i32) -> ta
     if error != 0:
         return task_join_typed_4(r0: 0, r1: 0, r2: error, r3: 1)
     var _status: i32 = rt_task_join_i32(handle, error)
-    return task_join_typed_4(r0: task_result_slot_value(0), r1: task_result_slot_value(1), r2: task_result_slot_value(2), r3: task_result_slot_value(3))
+    return task_join_typed_4(
+        r0: task_result_slot_value(0),
+        r1: task_result_slot_value(1),
+        r2: task_result_slot_value(2),
+        r3: task_result_slot_value(3)
+    )
 
 func staged_typed_join_status(handle: i32, error: i32, slots: i32) -> i32:
     var status: i32 = error
@@ -1206,7 +1221,14 @@ func rt_task_join_typed_5(handle: i32, slot1: i32, slot2: i32, slot3: i32, error
     return staged_typed_join_status(handle, error, 5)
 
 @export("__tetra_task_join_typed_6")
-func rt_task_join_typed_6(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, error: i32) -> i32:
+func rt_task_join_typed_6(
+    handle: i32,
+    slot1: i32,
+    slot2: i32,
+    slot3: i32,
+    slot4: i32,
+    error: i32
+) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3
@@ -1214,7 +1236,15 @@ func rt_task_join_typed_6(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4
     return staged_typed_join_status(handle, error, 6)
 
 @export("__tetra_task_join_typed_7")
-func rt_task_join_typed_7(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, slot5: i32, error: i32) -> i32:
+func rt_task_join_typed_7(
+    handle: i32,
+    slot1: i32,
+    slot2: i32,
+    slot3: i32,
+    slot4: i32,
+    slot5: i32,
+    error: i32
+) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3
@@ -1223,7 +1253,16 @@ func rt_task_join_typed_7(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4
     return staged_typed_join_status(handle, error, 7)
 
 @export("__tetra_task_join_typed_8")
-func rt_task_join_typed_8(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, slot5: i32, slot6: i32, error: i32) -> i32:
+func rt_task_join_typed_8(
+    handle: i32,
+    slot1: i32,
+    slot2: i32,
+    slot3: i32,
+    slot4: i32,
+    slot5: i32,
+    slot6: i32,
+    error: i32
+) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3

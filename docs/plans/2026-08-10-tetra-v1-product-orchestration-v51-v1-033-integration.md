@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V51 V1-033 integration repair
+
+V51 preserves immutable V50, bootstrap trust and all completed product implementations. The V50 V1-033 evidence integration command filters the docs-verifier package with `Safety|Privacy`, but that package has no matching test name, so Go reports success after executing zero tests. V51 replaces only that command with the complete docs-verifier suite, records the zero-test negative, refreshes every versioned selector and dependent proof digest, and invalidates exactly the descendant closure from `V1-033#evidence`. The ready `V1-033#implementation` phase is retained. No compatibility command, stale restamp, simulated capability or evidence promotion is admitted.

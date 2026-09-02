@@ -161,9 +161,52 @@ refs mapping to public `dead` status plus `WaitResult.invalid` /
 for local actor status queries, invalid/stale preflight taxonomy for
 `StopResult`, `LinkResult`, and `MonitorResult`, local stop requests, bounded
 link/unlink propagation, monitor/demonitor cleanup, and trap-exit toggling.
-This is not a supervision, restart, remote lifecycle, or OTP-style lifecycle
-guarantee; several public result cases are reserved for later P06/P10
-production semantics.
+These wrappers do not provide remote lifecycle or OTP compatibility. Local
+restart ownership is defined separately by the sealed TD-005-RS supervisor
+contract below.
+
+### TD-005-RS relation contract
+
+The generated local relation ABI is
+`compiler/internal/runtimeabi/actor_relations_v1.go`. Its active physical
+digest is
+`2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4`.
+`docs/contracts/actors/system-message-schema.v1.json` is the generated schema.
+`compiler/internal/actorsrt/relations_v1.go` is the bounded concurrent contract
+implementation for pair claims, dual admission, relation credits, terminal
+arbitration, suppression, completion-owner node-watch fanout, and the private
+system-event lane. Generated interface blocks carry the same physical and
+source-API digests through `compiler/internal/t4iface`. The compiler owns
+relation handles and event construction. User code cannot construct a system
+event or convert an erased identity into cancellation authority.
+
+`lib.core.actors.relations` provides closed status projections. It does not
+manufacture compiler-owned capabilities. Authenticated remote monitoring and
+node-watch production remain under TD-005-D.
+
+### TD-005-RS local supervisor contract
+
+`lib.core.actors.supervisor` exposes the closed `one_for_one` and
+`rest_for_one` strategies and the `permanent`, `transient`, and `temporary`
+restart policies. A restart factory is named, monomorphic, synchronous,
+nonthrowing, noncapturing, and free of ambient effects. Its only accepted
+initializer type is `(config: borrow []UInt8) -> S`; the compiler packages the
+immutable config bytes and emits no ordinary function value.
+
+The generated registry is
+`docs/contracts/actors/supervisor-factory-registry.v1.json`. It binds at most
+4,096 dense factory IDs in `0x1000..0x1fff`, direct-rel32 init and drop
+switches, Runtime owner handle 5, and the exact local relation ABI. Supervisor
+children stop from high ordinal to low ordinal and restart from low ordinal to
+high ordinal. Five replacement starts in ten seconds are allowed. A sixth
+inside the half-open window escalates. A published child that is not closed at
+the exact 5,000ms deadline causes fail-stop status 70; the runtime does not
+force-reclaim its state.
+
+Application specifications form one static rooted tree. The linker rejects
+cycles, multiple parents, unreachable specifications, depth above 32, more
+than 1,024 supervisors, and more than 4,096 initial Actors. This contract is
+local only. Distributed supervision remains out of scope.
 
 ## Scheduling semantics
 

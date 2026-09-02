@@ -70,7 +70,7 @@ func TestValidateMemoryReportVocabularyMatchesRegistry(t *testing.T) {
 func TestValidateMemoryReportRejectsUnregisteredClaimVocabulary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "new_zero_cost_magic_claim"`,
 		1,
@@ -94,7 +94,7 @@ func TestValidateMemoryReportRejectsIslandProofClaimWithoutIslandVerifier(
 ) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "`+memoryfacts.ClaimIslandProofVerified+`"`,
 		1,

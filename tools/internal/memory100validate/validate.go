@@ -539,7 +539,7 @@ var requiredMemory100MemoryReleaseArtifacts = []memory100RequiredMemoryReleaseAr
 	{
 		Path:            "island-proof-memory-report.json",
 		Kind:            "island_proof_memory_report",
-		Schema:          "tetra.memory-report.v1",
+		Schema:          "tetra.memory-report.v2",
 		CommandFragment: "go run ./tools/cmd/validate-island-proof",
 	},
 	{
@@ -653,7 +653,7 @@ var requiredMemory100IntegratedArtifacts = []memory100RequiredIntegratedArtifact
 	{
 		Path:   "memory/island-proof-memory-report.json",
 		Kind:   "island_proof_memory_report",
-		Schema: "tetra.memory-report.v1",
+		Schema: "tetra.memory-report.v2",
 	},
 	{
 		Path:   "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json",

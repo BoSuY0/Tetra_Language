@@ -25,7 +25,7 @@ func testFunctionSummaryContract(
 	if err != nil {
 		t.Fatalf("FunctionContractDigest(%s): %v", name, err)
 	}
-	summary.ContractSchema = semantics.FunctionContractSchemaV2
+	summary.ContractSchema = semantics.FunctionContractSchemaV4
 	summary.ContractDigest = digest
 	return summary
 }
@@ -853,7 +853,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 					ID:     "op_task",
 					Kind:   plir.OpCall,
 					Source: "test.tetra:17:5",
-					Inputs: []string{"worker"},
+					Inputs: []string{"task:worker"},
 					Note:   "core.task_spawn_i32",
 				},
 				{
@@ -957,6 +957,34 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 					"authorization without safe provenance/noalias proof"),
 				row,
 			)
+		}
+	}
+	if err := ValidateReport(report); err != nil {
+		t.Fatalf("ValidateReport: %v", err)
+	}
+	for _, tc := range []struct {
+		claim  string
+		kind   DomainKind
+		id     string
+		owner  string
+		budget uint64
+	}{
+		{
+			claim: "may_escape_to_actor", kind: DomainActor,
+			id: "domain:actor:peer", owner: "peer",
+			budget: runtimeabi.MemoryActorBudgetBytesV2,
+		},
+		{
+			claim: "may_escape_to_task", kind: DomainTask,
+			id: "domain:task:worker", owner: "worker",
+			budget: runtimeabi.MemoryTaskBudgetBytesV2,
+		},
+	} {
+		row, ok := reportRowByClaim(report, tc.claim)
+		if !ok || row.DomainKind != tc.kind || row.DomainID != tc.id ||
+			row.DomainOwnerID != tc.owner || row.BudgetMode != ReportBudgetFinite ||
+			row.BudgetBytes == nil || *row.BudgetBytes != tc.budget {
+			t.Fatalf("%s row = %+v, want exact typed domain budget", tc.claim, row)
 		}
 	}
 }
@@ -1089,7 +1117,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 					LengthExpr:       "16",
 					LengthConstKnown: true,
 					LengthConst:      16,
-					Builtin:          "core.alloc_bytes",
+					Builtin:          "core.__alloc_bytes_internal",
 					Source:           "test.tetra:4:17",
 					RawPointerBoundsStatus: string(
 						runtimeabi.RawPointerBoundsAllocationBase,
@@ -1228,7 +1256,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 				Kind:    plir.FactProvenanceKnown,
 				ValueID: "alloc_intent:p",
 				Source:  "test.tetra:4:17",
-				Reason:  "core.alloc_bytes allocation-base metadata",
+				Reason:  "core.__alloc_bytes_internal allocation-base metadata",
 			},
 			{
 				ID:      "f_alloc_region",
@@ -1254,7 +1282,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 			SiteID:                 "alloc:main:p",
 			ValueID:                "alloc_intent:p",
 			Source:                 "test.tetra:4:17",
-			Builtin:                "core.alloc_bytes",
+			Builtin:                "core.__alloc_bytes_internal",
 			ElementType:            "raw_bytes",
 			PlannedStorage:         allocplan.StorageHeap,
 			ActualLoweringStorage:  allocplan.StorageHeap,
@@ -1396,7 +1424,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 		if row.ValueID == "alloc_intent:p" &&
 			(row.Claim == "provenance_known" || row.Claim == "region_alive") {
 			t.Fatalf(
-				"core.alloc_bytes verified root emitted generic unsafe_verified_root row: %+v",
+				"core.__alloc_bytes_internal verified root emitted generic unsafe_verified_root row: %+v",
 				row,
 			)
 		}
@@ -1420,6 +1448,42 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 	}
 }
 
+func TestBuildGraphFromPLIRValidatesRawOwnerAllocationBaseMetadata(t *testing.T) {
+	prog := &plir.Program{Funcs: []plir.Function{{
+		Name: "main",
+		Ops: []plir.Operation{{
+			ID:          "op_owner_base",
+			Kind:        plir.OpUnsafe,
+			Source:      "test.tetra:9:22",
+			Inputs:      []string{"allocation"},
+			Outputs:     []string{"p"},
+			UnsafeClass: plir.UnsafeVerifiedRoot,
+			Note: ("core.borrow_raw raw_pointer_bounds: allocation_base_metadata " +
+				"base:p bytes:16 owner:allocation"),
+		}},
+	}}}
+
+	graph, err := BuildGraphFromPLIRAndPlan("program", prog, nil)
+	if err != nil {
+		t.Fatalf("BuildGraphFromPLIRAndPlan: %v", err)
+	}
+	report := BuildReportFromGraph(graph)
+	for _, row := range report.Rows {
+		if row.Claim != "allocation_base_metadata" {
+			continue
+		}
+		if row.ProvenanceClass != ProvenanceUnsafeVerifiedRoot ||
+			row.UnsafeClass != UnsafeVerifiedRoot ||
+			row.ClaimLevel != ClaimValidated ||
+			row.ValidatorName != "unsafe_verified_root_bounds_validator" ||
+			row.ValidatorStatus != ValidatorPass {
+			t.Fatalf("raw owner allocation-base row = %+v", row)
+		}
+		return
+	}
+	t.Fatalf("missing validated raw owner allocation-base row: %+v", report.Rows)
+}
+
 func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "rawUnsafeV5",
@@ -1436,7 +1500,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 					LengthExpr:       "16",
 					LengthConstKnown: true,
 					LengthConst:      16,
-					Builtin:          "core.alloc_bytes",
+					Builtin:          "core.__alloc_bytes_internal",
 					Source:           "test.tetra:4:17",
 					RawPointerBoundsStatus: string(
 						runtimeabi.RawPointerBoundsAllocationBase,
@@ -1505,7 +1569,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 				Kind:    plir.FactProvenanceKnown,
 				ValueID: "alloc_intent:p",
 				Source:  "test.tetra:4:17",
-				Reason:  "core.alloc_bytes allocation-base metadata",
+				Reason:  "core.__alloc_bytes_internal allocation-base metadata",
 			},
 			{
 				ID:      "f_external_unknown",
@@ -1523,7 +1587,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 			SiteID:                 "alloc:rawUnsafeV5:p",
 			ValueID:                "alloc_intent:p",
 			Source:                 "test.tetra:4:17",
-			Builtin:                "core.alloc_bytes",
+			Builtin:                "core.__alloc_bytes_internal",
 			ElementType:            "raw_bytes",
 			PlannedStorage:         allocplan.StorageHeap,
 			ActualLoweringStorage:  allocplan.StorageHeap,

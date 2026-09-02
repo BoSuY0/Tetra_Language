@@ -1,0 +1,105 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v37",
+  "generation": "product-orchestration-v39",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v39.json",
+      "bytes_u64": "915441",
+      "sha256": "206260b03756d2ed22bcfed098e68c0e7c66da30d3ae74724efae1e02f764dac"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v39.json",
+      "bytes_u64": "4772262",
+      "sha256": "d25d12d440445f005c06635f407f6a72354dc3ba1bb0c369c80381a6c48ae248"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v38.json",
+      "bytes_u64": "29315",
+      "sha256": "cf5c4467293ba8dd9805275564680e923a7ab9f32a15b52f1317482a6f800237"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v38.json",
+      "bytes_u64": "4673624",
+      "sha256": "3257bcc7dd185db530cc112805d5aeea6ecde28c105a8e6389d85463b068373b"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v39.json",
+      "bytes_u64": "10347571",
+      "sha256": "6158771d933c4534d51c5f3e0e4da2325bf465b4e27e235ac646ce7e51ece9c4"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v39.json",
+      "bytes_u64": "57867892",
+      "sha256": "025ebbf00b7d7676633495723af8be5b79cb0c4c2ed69545cbe10c13ffb146a2"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v39.json",
+      "bytes_u64": "142135",
+      "sha256": "0effebe59b1ed48eff910a612b1fc16f256375264b002bec23a3ab7601aadc4e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v39.json",
+      "bytes_u64": "87300",
+      "sha256": "f567a8cbce950e4ac03cd83a92f9a743fdd58d2d3654be17e64bd6e71e1693e1"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v38.json",
+      "bytes_u64": "349548",
+      "sha256": "ba7a7c9071be9e30252eb098fddc8d29f898c61b83cfed6f9893a6eaacf509f4"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v39.json",
+      "bytes_u64": "3494",
+      "sha256": "c4fd7230c511661fa0b4743b8beade01142ce41dec9299429627bb7b8d74289e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v38.json",
+      "bytes_u64": "244936",
+      "sha256": "8ee61ae406b748f0bd0d8aa0255a16ec0662ce8788c85d16f39a5cc3a8b8b0f1"
+    },
+    {
+      "path": "docs/plans/2026-08-10-tetra-v1-product-orchestration-v39-v1-040-integration.md",
+      "bytes_u64": "605",
+      "sha256": "63eec09cd035118a267c2a04fbb91b3e817541abf78cfcedc80941d772f58eb3"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v38.json",
+      "bytes_u64": "4698",
+      "sha256": "16efad66a9dfe589cca65f50ce8d73a373b7bf39b78bffbf7043bff99af4f18c"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v38.py",
+      "bytes_u64": "29210",
+      "sha256": "8b4c1ed20e2111c466a49f9b226ea79925155cf1d7de934cb9fd5f400d836f99"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v38.py",
+      "bytes_u64": "2047",
+      "sha256": "68c004bf26df6c137ea2c5cadae19cf4429c4f0eb2f265f49eb176e8c98edaf2"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v38_v1_032r_runner_bindings_test.py",
+      "bytes_u64": "5536",
+      "sha256": "3234891fc35d6a3b2c78b51b0b52bd6924daa9e70bd5dda12e42259e136423ed"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v39.py",
+      "bytes_u64": "27932",
+      "sha256": "09f4c383a507437fca14912b291fa12d007580e9ab3447ec2b91a8b680ef6129"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v39.py",
+      "bytes_u64": "2047",
+      "sha256": "5a2817889f39c7b82898ebfdba40aea6c786b4de8ff8cb213b063a8a22498d65"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v39_v1_040_integration_test.py",
+      "bytes_u64": "4258",
+      "sha256": "d873c60dfbba78c7d40d34dc55848dd78b75a4863945c622f10581d003a8a6fa"
+    }
+  ],
+  "source_row_count": 7
+}

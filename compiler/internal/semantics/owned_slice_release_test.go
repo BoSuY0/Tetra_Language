@@ -283,7 +283,7 @@ uses alloc, mem:
 func main() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let raw: ptr = core.alloc_bytes(4)
+        let raw: ptr = core.__alloc_bytes_internal(4)
         let cap: cap.mem = core.cap_mem()
         let view: []u8 = core.raw_slice_u8_from_parts(raw, 4, cap)
         drop(view)
@@ -460,7 +460,7 @@ uses alloc, mem:
 	}
 }
 
-func TestOwnedSliceThrowFailsClosed(t *testing.T) {
+func TestOwnedSliceThrowCarriesAuthenticatedReleaseDescriptor(t *testing.T) {
 	tests := []struct {
 		name   string
 		source string
@@ -488,19 +488,6 @@ func main() -> Int:
     return 0
 `,
 		},
-		{
-			name: "function parameter",
-			source: `
-enum Boom:
-    case bad
-
-func invoke(cb: fn() -> Int throws []u8) -> Int throws Boom:
-    return try cb()
-
-func main() -> Int:
-    return 0
-`,
-		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -508,11 +495,56 @@ func main() -> Int:
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			_, err = Check(program)
-			if err == nil || !strings.Contains(err.Error(), "owned slice throw") {
-				t.Fatalf("Check error = %v, want owned-slice throw rejection", err)
+			checked, err := Check(program)
+			if err != nil {
+				t.Fatalf("Check: %v", err)
+			}
+			sig := checked.FuncSigs["fail"]
+			if sig.ThrowReleaseDescriptor == nil ||
+				sig.ThrowReleaseDescriptor.Kind != releasecontract.DescriptorRefConcrete {
+				t.Fatalf("throw release descriptor = %#v", sig.ThrowReleaseDescriptor)
+			}
+			found := false
+			for _, descriptor := range checked.ReleaseDescriptors {
+				if descriptor.ID == sig.ThrowReleaseDescriptor.DescriptorID {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf(
+					"throw release root %q is absent from the pool",
+					sig.ThrowReleaseDescriptor.DescriptorID,
+				)
 			}
 		})
+	}
+}
+
+func TestFunctionTypedOwnedSliceThrowUsesCanonicalDerivedReleaseABI(t *testing.T) {
+	program, err := frontend.Parse([]byte(`
+func fail() -> Int throws []u8
+uses alloc, mem:
+    throw core.make_u8(1)
+
+func invoke(cb: fn() -> Int throws []u8 uses alloc, mem) -> Int throws []u8
+uses alloc, mem:
+    return try cb()
+
+func main() -> Int:
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(program)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	for _, name := range []string{"fail", "invoke"} {
+		if checked.FuncSigs[name].ThrowReleaseDescriptor == nil {
+			t.Fatalf("%s has no authenticated throw release descriptor", name)
+		}
 	}
 }
 
@@ -1476,7 +1508,7 @@ uses alloc, islands, mem:
 func external() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let raw: ptr = core.alloc_bytes(1)
+        let raw: ptr = core.__alloc_bytes_internal(1)
         let cap: cap.mem = core.cap_mem()
         let box: Box = Box(bytes: core.raw_slice_u8_from_parts(raw, 1, cap))
         return box.bytes.len
@@ -1710,7 +1742,7 @@ func main() -> Int:
 	}
 }
 
-func TestThrowingOwnedReleaseLifecycleIsQuarantined(t *testing.T) {
+func TestThrowingOwnedReleaseLifecycleIsNoLongerCleanupFrameQuarantined(t *testing.T) {
 	program, err := frontend.Parse([]byte(`
 enum Failure:
     case failed
@@ -1746,8 +1778,8 @@ func main() -> Int:
 	}
 	for _, name := range []string{"owned_return", "local_then_try", "caller"} {
 		got := checked.FuncSigs[name].ReleaseLifecycleUnsupported
-		if got != ReleaseLifecycleUnsupportedCleanupFrameV1 {
-			t.Fatalf("%s throwing release quarantine = %q", name, got)
+		if got != "" {
+			t.Fatalf("%s throwing release quarantine = %q, want none", name, got)
 		}
 	}
 	if got := checked.FuncSigs["scalar"].ReleaseLifecycleUnsupported; got != "" {

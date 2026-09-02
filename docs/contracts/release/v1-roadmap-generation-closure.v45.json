@@ -1,0 +1,110 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v45",
+  "generation": "product-orchestration-v47",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v47.json",
+      "bytes_u64": "917887",
+      "sha256": "a5de584812ba2e7bfc1d5015bcb435a8fa374930dc8b8f675156fc28a60e3f29"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v47.json",
+      "bytes_u64": "4778668",
+      "sha256": "fe37e1fd213cdb4897a86aba699e70fdd7bbd2a67288f8ecb7cb65e9e1c77593"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v46.json",
+      "bytes_u64": "31726",
+      "sha256": "25e3989f04e4889240c8c80f9b856f6e9e8e8e3fe709b22cef37a7f86aceac50"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v46.json",
+      "bytes_u64": "4673202",
+      "sha256": "816a43088be5c0374db6601183573c6576b57cbc014bdfe93141717d23843c92"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v47.json",
+      "bytes_u64": "10347149",
+      "sha256": "6d6fc98a5e8da0f085a6faa71c1e5d7d5f6ad6dca0bd4f52bebb80578bbeed28"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v47.json",
+      "bytes_u64": "57867892",
+      "sha256": "437d4727a6938a5ace479c6867d7221fd7f8ad49515cd747ea50438bccb81ee8"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v47.json",
+      "bytes_u64": "143045",
+      "sha256": "d2ba2048a3139ae03e13b3c11c4594bb858af9edf285ac92d7f6bb92ba01d4a7"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v47.json",
+      "bytes_u64": "87300",
+      "sha256": "15ed0d0fa53eb2471b4c7ca9f9f28e172c9e160328994ac9ce75cb3c5da4e06d"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v46.json",
+      "bytes_u64": "349584",
+      "sha256": "dca617c8c6df26bda67b2f97fd31e79b7f5b02d9e0b2795a3ef2feb5c6c2d917"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v47.json",
+      "bytes_u64": "3678",
+      "sha256": "4cc4230e92848cce30ed9b185456771b759ec0cc1519719a07f0039240789275"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v46.json",
+      "bytes_u64": "244972",
+      "sha256": "d0d648955806ee07fba6be6bd4eb42c8a36d8355a3dc86045dba128c80b9f7e5"
+    },
+    {
+      "path": "docs/plans/2026-08-10-tetra-v1-product-orchestration-v47-v1-041v-qemu-authority.md",
+      "bytes_u64": "857",
+      "sha256": "9cefd52ffc714e332b914dddbe40a6fae35e73958bfe79ed8fffc2c88611593f"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v46.json",
+      "bytes_u64": "4964",
+      "sha256": "bf0b04e66b9343c6575a669de7a699b3b9de0820fe87ee68e5a5efd170c82726"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v46.py",
+      "bytes_u64": "38013",
+      "sha256": "45b81d1a625be67bb4c48a0ca26e507082a442a053fba1c1b143d858092a243b"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v46.py",
+      "bytes_u64": "2047",
+      "sha256": "65beb24c2e2e0df1dc467f380b5665f848a9b7c2fb6f50c4f775b873efd92980"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v46_v1_076a_generation_successor_test.py",
+      "bytes_u64": "10517",
+      "sha256": "990dee163bac666be74f2c4939655740d4c05c83980f95ab7ef87f05eba7b25a"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v47.py",
+      "bytes_u64": "48770",
+      "sha256": "fb9e23f3e26b0f393432d55422ff7147b3e07ccae6112dc4d33dab9e84a6c05f"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v47.py",
+      "bytes_u64": "2047",
+      "sha256": "a3970796680c2fd36fced2e603aa4ae68e5c07a3d022d049748c601c069bf6a7"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v47_v1_041v_qemu_authority_successor_test.py",
+      "bytes_u64": "9807",
+      "sha256": "3dd710d4e6b3d8de4a2129f00da77c77c1ca5ebd5f45591003128d91bbabf1d4"
+    },
+    {
+      "path": "docs/architecture/linux_trace_isolation_runtime_successor_v1.md",
+      "bytes_u64": "3035",
+      "sha256": "d99147a2e13f9f410e6d91b1873ebb7c17faec2e7fe960d3623d459902b1979b"
+    }
+  ],
+  "source_row_count": 8
+}

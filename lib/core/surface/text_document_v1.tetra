@@ -1,0 +1,174 @@
+// Bounded Text v1 document, rope admission, and Surface TEXT identity rules.
+// The compiler/internal/surfacetext package owns the physical transaction.
+// Effects: none
+// ```tetra doctest
+// func text_document_v1_doctest() -> Int:
+//     return lib.core.surface.text_document_v1.document_utf8_limit_v1()
+// ```
+module lib.core.surface.text_document_v1
+
+struct TextDocumentLimitsV1:
+    utf8_bytes: Int
+    scalars: Int
+    graphemes: Int
+    hard_lines: Int
+    paragraph_bytes: Int
+    grapheme_bytes: Int
+
+struct TextDomainIdentityV1:
+    ordinal: Int
+    owner_handle: Int
+    owner_generation: Int
+    root_generation: Int
+    privacy_digest_nonzero: Bool
+
+func document_utf8_limit_v1() -> Int:
+    return 1000000
+
+func document_scalar_limit_v1() -> Int:
+    return 1000000
+
+func document_grapheme_limit_v1() -> Int:
+    return 1000000
+
+func document_hard_line_limit_v1() -> Int:
+    return 65536
+
+func paragraph_utf8_limit_v1() -> Int:
+    return 262144
+
+func grapheme_utf8_limit_v1() -> Int:
+    return 4096
+
+func leaf_minimum_bytes_v1() -> Int:
+    return 2048
+
+func leaf_payload_bytes_v1() -> Int:
+    return 4096
+
+func leaf_count_limit_v1() -> Int:
+    return 512
+
+func limits_accept_v1(value: TextDocumentLimitsV1) -> Bool:
+    return value.utf8_bytes >= 0 &&
+        value.utf8_bytes <= document_utf8_limit_v1() &&
+        value.scalars >= 0 &&
+        value.scalars <= document_scalar_limit_v1() &&
+        value.graphemes >= 0 &&
+        value.graphemes <= document_grapheme_limit_v1() &&
+        value.hard_lines >= 0 &&
+        value.hard_lines <= document_hard_line_limit_v1() &&
+        value.paragraph_bytes >= 0 &&
+        value.paragraph_bytes <= paragraph_utf8_limit_v1() &&
+        value.grapheme_bytes >= 0 &&
+        value.grapheme_bytes <= grapheme_utf8_limit_v1()
+
+func leaf_edge_legal_v1(
+    start_atom: Int,
+    end_atom: Int,
+    byte_count: Int,
+    begins_document: Bool,
+    ends_document: Bool
+) -> Bool:
+    if start_atom < 0 || end_atom <= start_atom || byte_count <= 0:
+        return false
+    if byte_count > leaf_payload_bytes_v1():
+        return false
+    if byte_count >= leaf_minimum_bytes_v1():
+        return true
+    if end_atom == start_atom + 1:
+        return true
+    return begins_document || ends_document
+
+func text_domain_identity_valid_v1(value: TextDomainIdentityV1) -> Bool:
+    return value.ordinal >= 0 &&
+        value.ordinal < 14 &&
+        value.owner_handle == value.ordinal + 1 &&
+        value.owner_generation > 0 &&
+        value.root_generation == 1 &&
+        value.privacy_digest_nonzero
+
+func allocator_pair_kind_valid_v1(kind: Int) -> Bool:
+    // SURFACE_TEXT is the sole accepted kind. Runtime, RENDER, caller,
+    // Actor, Task, Request, Island, and ExecDomain substitutions reject.
+    return kind == 8
+
+test "text document exact limits and plus one":
+    let exact: TextDocumentLimitsV1 = TextDocumentLimitsV1(
+        utf8_bytes: 1000000,
+        scalars: 1000000,
+        graphemes: 1000000,
+        hard_lines: 65536,
+        paragraph_bytes: 262144,
+        grapheme_bytes: 4096,
+    )
+    var valid: Bool = limits_accept_v1(exact)
+    if valid:
+        valid = !limits_accept_v1(
+            TextDocumentLimitsV1(
+                utf8_bytes: 1000001,
+                scalars: exact.scalars,
+                graphemes: exact.graphemes,
+                hard_lines: exact.hard_lines,
+                paragraph_bytes: exact.paragraph_bytes,
+                grapheme_bytes: exact.grapheme_bytes,
+            )
+        )
+    if valid:
+        valid = !limits_accept_v1(
+            TextDocumentLimitsV1(
+                utf8_bytes: exact.utf8_bytes,
+                scalars: exact.scalars,
+                graphemes: exact.graphemes,
+                hard_lines: exact.hard_lines,
+                paragraph_bytes: exact.paragraph_bytes + 1,
+                grapheme_bytes: exact.grapheme_bytes,
+            )
+        )
+    if valid:
+        valid = !limits_accept_v1(
+            TextDocumentLimitsV1(
+                utf8_bytes: exact.utf8_bytes,
+                scalars: exact.scalars,
+                graphemes: exact.graphemes,
+                hard_lines: exact.hard_lines,
+                paragraph_bytes: exact.paragraph_bytes,
+                grapheme_bytes: exact.grapheme_bytes + 1,
+            )
+        )
+    expect valid
+
+test "text rope legal leaf boundaries":
+    var valid: Bool = leaf_edge_legal_v1(0, 2, 2048, true, false)
+    if valid:
+        valid = leaf_edge_legal_v1(2, 3, 4096, false, false)
+    if valid:
+        valid = leaf_edge_legal_v1(3, 5, 1024, false, true)
+    if valid:
+        valid = !leaf_edge_legal_v1(3, 5, 1024, false, false)
+    if valid:
+        valid = !leaf_edge_legal_v1(3, 4, 4097, false, false)
+    expect valid
+
+test "text document authenticates only the Surface TEXT row":
+    let identity: TextDomainIdentityV1 = TextDomainIdentityV1(
+        ordinal: 3,
+        owner_handle: 4,
+        owner_generation: 1,
+        root_generation: 1,
+        privacy_digest_nonzero: true,
+    )
+    var valid: Bool = text_domain_identity_valid_v1(identity) && allocator_pair_kind_valid_v1(8)
+    if valid:
+        valid = !allocator_pair_kind_valid_v1(7) && !allocator_pair_kind_valid_v1(6)
+    if valid:
+        valid = !text_domain_identity_valid_v1(
+            TextDomainIdentityV1(
+                ordinal: identity.ordinal,
+                owner_handle: 5,
+                owner_generation: identity.owner_generation,
+                root_generation: identity.root_generation,
+                privacy_digest_nonzero: identity.privacy_digest_nonzero,
+            )
+        )
+    expect valid

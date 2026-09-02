@@ -41,7 +41,7 @@ func TestStaticRangeFromConditionLessEqualLenMinusOne(t *testing.T) {
 				Field: "len",
 			},
 			Op:    frontend.TokenMinus,
-			Right: &frontend.NumberExpr{Value: 1},
+			Right: frontend.NewDecimalNumberExpr(frontend.Position{}, 1),
 		},
 	}
 
@@ -62,7 +62,7 @@ func TestBranchRangeConditionAcceptsNonNegativeGuardInEitherOrder(t *testing.T) 
 	lowerGuard := &frontend.BinaryExpr{
 		Left:  &frontend.IdentExpr{Name: "i"},
 		Op:    frontend.TokenGreaterEq,
-		Right: &frontend.NumberExpr{Value: 0},
+		Right: frontend.NewDecimalNumberExpr(frontend.Position{}, 0),
 	}
 	upperGuard := &frontend.BinaryExpr{
 		Left: &frontend.IdentExpr{Name: "i"},
@@ -91,7 +91,7 @@ func TestModuloDivisorNameAndProofID(t *testing.T) {
 		Left: &frontend.BinaryExpr{
 			Left:  &frontend.IdentExpr{Name: "i"},
 			Op:    frontend.TokenStar,
-			Right: &frontend.NumberExpr{Value: 17},
+			Right: frontend.NewDecimalNumberExpr(frontend.Position{}, 17),
 		},
 		Op:    frontend.TokenPercent,
 		Right: &frontend.IdentExpr{Name: "n"},
@@ -109,7 +109,7 @@ func TestModuloDivisorNameAndProofID(t *testing.T) {
 	if _, _, ok := ModuloDivisorName(&frontend.BinaryExpr{
 		Left:  &frontend.IdentExpr{Name: "i"},
 		Op:    frontend.TokenPercent,
-		Right: &frontend.NumberExpr{Value: 4},
+		Right: frontend.NewDecimalNumberExpr(frontend.Position{}, 4),
 	}); ok {
 		t.Fatalf("numeric divisor should not produce an allocation-length alias proof")
 	}

@@ -403,6 +403,16 @@ func functionNeedsControlFlowReleaseQuarantine(
 	if fn == nil || !releaseQuarantineStmtsContainControlFlow(fn.Body) {
 		return false
 	}
+	if functionHasClosedMemoryRawReleaseLifecycleV1(
+		fn,
+		sig,
+		funcs,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
 	for index, ownership := range sig.ParamOwnership {
 		if index >= len(sig.ParamTypes) {
 			continue
@@ -437,7 +447,17 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 	module string,
 	imports map[string]string,
 ) bool {
-	if fn == nil || (!sig.Async && sig.ThrowsType == "") {
+	if fn == nil || !sig.Async {
+		return false
+	}
+	if functionHasClosedMemoryRawReleaseLifecycleV1(
+		fn,
+		sig,
+		funcs,
+		types,
+		module,
+		imports,
+	) {
 		return false
 	}
 	for index, ownership := range sig.ParamOwnership {
@@ -446,12 +466,14 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 		}
 		typeName := sig.ParamTypes[index]
 		if typeName == "island" || ownedAllocationSliceType(typeName) ||
+			isMemoryRawReleaseType(typeName) ||
 			typeContainsOwnedAllocationSlice(typeName, types, nil) {
 			return true
 		}
 	}
 	if semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
 		(sig.ReturnType == "island" || ownedAllocationSliceType(sig.ReturnType) ||
+			isMemoryRawReleaseType(sig.ReturnType) ||
 			typeContainsOwnedAllocationSlice(sig.ReturnType, types, nil)) {
 		return true
 	}
@@ -740,6 +762,8 @@ func releaseQuarantineExprMaterializesLifecycle(
 			if sig, ok := funcs[resolved]; ok &&
 				(sig.ReleaseLifecycleUnsupported != "" ||
 					(sig.ReturnType == "island" &&
+						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") ||
+					(isMemoryRawReleaseType(sig.ReturnType) &&
 						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") ||
 					sig.ReturnReleaseDescriptor != nil ||
 					sig.ThrowReleaseDescriptor != nil ||

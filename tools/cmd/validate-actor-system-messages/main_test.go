@@ -305,6 +305,31 @@ func TestValidateActorSystemMessagesRequiresLibCoreActorsLifecycleSurface(
 	}
 }
 
+func TestValidateActorSystemMessagesRequiresGeneratedRelationDigest(t *testing.T) {
+	root := t.TempDir()
+	copyActorSystemMessageValidatorInputs(t, root)
+	path := filepath.Join(
+		root,
+		filepath.FromSlash("docs/contracts/actors/system-message-schema.v1.json"),
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(
+		string(raw),
+		"2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4",
+		strings.Repeat("0", 64),
+	)
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = validateActorSystemMessages(root)
+	if err == nil || !strings.Contains(err.Error(), "active_physical_abi_sha256") {
+		t.Fatalf("expected stale relation digest rejection, got %v", err)
+	}
+}
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()
@@ -324,6 +349,13 @@ func copyActorSystemMessageValidatorInputs(t *testing.T, root string) {
 	paths := []string{
 		"docs/design/actor_system_messages_v1.md",
 		"lib/core/actors/actors.tetra",
+		"lib/core/actors/relations.tetra",
+		"compiler/internal/actorrelationsabi/generate.go",
+		"compiler/internal/actorrelationsabi/generate_test.go",
+		"compiler/internal/runtimeabi/actor_relations_v1.go",
+		"compiler/internal/actorsrt/relations_v1.go",
+		"compiler/internal/actorsrt/relations_v1_test.go",
+		"docs/contracts/actors/system-message-schema.v1.json",
 		"compiler/internal/formats/formats.go",
 		"compiler/internal/formats/formats_test.go",
 		"tools/validators/actorsystem/report.go",

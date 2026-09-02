@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V49 V1-041S output-phase repair
+
+V49 preserves immutable V48, bootstrap trust, and every completed predecessor implementation. V48 binds the normative kernel-linux-x64-substrate.v1.json contract to the V1-041S implementation producer while marking its writable task-I/O and local catalog rows evidence-only, so the controller rejects the sole ready phase before staging. V49 makes only that normative contract an exact implementation output, retains the generated substrate report as evidence-only, refreshes selectors, recomputes every dependent authority and proof digest, and invalidates exactly 200 descendants from V1-041S#implementation. No compatibility producer, stale restamp, simulated capability or evidence promotion is admitted.

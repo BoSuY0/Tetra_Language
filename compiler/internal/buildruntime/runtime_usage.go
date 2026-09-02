@@ -1,10 +1,32 @@
 package buildruntime
 
 import (
+	"strings"
+
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func ObjectsReferenceExecutionKernelV1(objects []*tobj.Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		if object.RequirementProfile != nil &&
+			object.RequirementProfile.HasRequirement(tobj.ObjectRequirementRuntimeHandle1V1) {
+			return true
+		}
+		for _, relocation := range object.Relocs {
+			if strings.HasPrefix(relocation.Name, "__tetra_exec_v1_") ||
+				strings.HasPrefix(relocation.Name, "__tetra_exec_native_io_v1_") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func CollectDistributedActorRuntimeUsagePosition(
 	checked *semantics.CheckedProgram,
@@ -755,6 +777,12 @@ func CollectSurfaceHostV2RuntimeUsagePosition(
 	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceHostV2RuntimeBuiltin)
 }
 
+func CollectSurfacePersistentKernelUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfacePersistentKernelBuiltin)
+}
+
 func collectSurfaceRuntimeUsagePosition(
 	checked *semantics.CheckedProgram,
 	matches func(string) bool,
@@ -943,6 +971,16 @@ func isSurfaceHostV2RuntimeBuiltin(name string) bool {
 		"core.surface_host_v2_set_cursor", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
 		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility",
 		"core.surface_host_v2_metrics":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSurfacePersistentKernelBuiltin(name string) bool {
+	switch name {
+	case "core.exec_v1_domain_open", "core.exec_v1_prepare_batch", "core.exec_v1_submit",
+		"core.exec_v1_join", "core.exec_v1_cancel", "core.exec_v1_domain_close":
 		return true
 	default:
 		return false

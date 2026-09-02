@@ -5,35 +5,63 @@ import lib.core.capability as capability
 import lib.core.io as io
 import lib.core.memory as memory
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, io, mem, mmio:
     unsafe:
         let mem_cap: cap.mem = capability.mem()
         let io_cap: cap.io = io.capability_io()
-        let src: ptr = core.alloc_bytes(8)
-        let dst: ptr = core.alloc_bytes(8)
-        if memory.memset_u8(src, 0, 8, mem_cap) != 0:
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            mem_cap
+        )
+        let src: ptr = core.borrow_raw(raw_allocation_1)
+        let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem_cap)
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_2,
+            mem_cap
+        )
+        let dst: ptr = core.borrow_raw(raw_allocation_2)
+        if memory.memset_raw_u8(raw_allocation_1, 0, 8, mem_cap) != 0:
             return 1
-        if memory.memset_u8(dst, 9, 8, mem_cap) != 0:
+        if memory.memset_raw_u8(raw_allocation_2, 9, 8, mem_cap) != 0:
             return 2
-        if memory.memcpy_u8(dst, src, 0, mem_cap) != 0:
+        if memory.memcpy_raw_u8(raw_allocation_2, raw_allocation_1, 0, mem_cap) != 0:
             return 3
         if core.load_u8(dst, mem_cap) != 9:
             return 4
-        if memory.memset_u8(src, 42, 4, mem_cap) != 0:
+        if memory.memset_raw_u8(raw_allocation_1, 42, 4, mem_cap) != 0:
             return 5
-        if memory.memcpy_u8(dst, src, 4, mem_cap) != 0:
+        if memory.memcpy_raw_u8(raw_allocation_2, raw_allocation_1, 4, mem_cap) != 0:
             return 6
         if core.load_u8(dst, mem_cap) != 42:
             return 7
-        if memory.memset_u8(dst, 1, -1, mem_cap) != 2:
+        if memory.memset_raw_u8(raw_allocation_2, 1, -1, mem_cap) != 2:
             return 8
-        if memory.memcpy_u8(dst, src, -1, mem_cap) != 2:
+        if memory.memcpy_raw_u8(raw_allocation_2, raw_allocation_1, -1, mem_cap) != 2:
             return 9
-        let mmio_cell: ptr = core.alloc_bytes(4)
-        let written: Int = io.mmio_write_i32(mmio_cell, 1234, io_cap)
-        let observed: Int = io.mmio_read_i32(mmio_cell, io_cap)
+        let raw_allocator_3: raw.Allocator = core.memrt_allocator(mem_cap)
+        let raw_allocation_3: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_3,
+            mem_cap
+        )
+        let mmio_cell: ptr = core.borrow_raw(raw_allocation_3)
+        let written: Int = core.mmio_write_i32(mmio_cell, 1234, io_cap)
+        let observed: Int = core.mmio_read_i32(mmio_cell, io_cap)
         if written != 1234 || observed != 1234:
             return 10
         return 0
     return 99
+
+func main() -> Int
+uses alloc, capability, io, mem, mmio:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

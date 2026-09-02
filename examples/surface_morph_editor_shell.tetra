@@ -10,12 +10,50 @@ func root_block(rect: surface.Rect) -> block.LegacyBlock:
         block.paint_layer_fill_radius(surface.Color(r: 16, g: 19, b: 24, a: 255), 0),
         block.paint_layer_overlay(surface.Color(r: 144, g: 126, b: 244, a: 255), 28, 0)
     )
-    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 12), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(12), block.asset_none())
+    let props: block.LegacyBlockProps = block.props(
+        block.layout_row(rect, 12),
+        paint,
+        block.text_none(),
+        block.image_none(),
+        block.input_none(),
+        block.event_none(),
+        block.state_base(),
+        block.motion_none(),
+        block.accessibility_text(12),
+        block.asset_none()
+    )
     return block.make(block.id(1), block.id_none(), props)
 
-func code_line(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int) -> block.LegacyBlock:
-    let text: block.TextSpec = block.text_styled(text_len, morph.accent(), block.text_family_monospace(), 13, 500, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
-    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 6), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(text_len), block.asset_font(3, 8303))
+func code_line(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    text_len: Int
+) -> block.LegacyBlock:
+    let text: block.TextSpec = block.text_styled(
+        text_len,
+        morph.accent(),
+        block.text_family_monospace(),
+        13,
+        500,
+        18,
+        block.text_align_start(),
+        block.text_wrap_none(),
+        block.text_overflow_ellipsis(),
+        255
+    )
+    let props: block.LegacyBlockProps = block.props(
+        block.layout_row(rect, 6),
+        block.paint_empty(),
+        text,
+        block.image_none(),
+        block.input_none(),
+        block.event_none(),
+        block.state_base(),
+        block.motion_none(),
+        block.accessibility_text(text_len),
+        block.asset_font(3, 8303)
+    )
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func scene_checksum() -> Int:
@@ -51,11 +89,9 @@ uses alloc, mem:
     let code_rect: surface.Rect = surface.Rect(x: 174, y: 84, w: 288, h: 166)
     let line_a_rect: surface.Rect = surface.Rect(x: 184, y: 102, w: 260, h: 22)
     let line_b_rect: surface.Rect = surface.Rect(x: 184, y: 130, w: 260, h: 22)
-
     let capsule: morph.Capsule = morph.capsule_default()
     let panel_recipe: morph.Recipe = morph.recipe_region_panel()
     let tab_recipe: morph.Recipe = morph.recipe_control_action()
-
     var tree: block.BlockTree = block.tree_init(10)
     let root: Int = block.tree_add_root(tree, root_block(root_rect), root_rect)
     let rail: Int = block.tree_add_child(
@@ -100,14 +136,12 @@ uses alloc, mem:
         code_line(8, 6, line_b_rect, 32),
         line_b_rect
     )
-
     let rail_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(2))
     let editor_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(3))
     let tab_expansion: morph.RecipeExpansion = morph.recipe_expansion(tab_recipe, block.id(4))
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus1: Int = block.id_value(block.focus_order_at(tree, 1))
-
     if root == 1 &&
        rail == 2 &&
        editor == 3 &&
@@ -117,7 +151,8 @@ uses alloc, mem:
        line_a == 7 &&
        line_b == 8 &&
        valid == block.tree_error_ok() &&
-       focus0 == 4 && focus1 == 5 &&
+       focus0 == 4 &&
+       focus1 == 5 &&
        morph.capsule_valid(capsule) &&
        morph.expansion_valid(rail_expansion) &&
        morph.expansion_valid(editor_expansion) &&

@@ -225,17 +225,21 @@ func mailbox_last_sender(idx: i32) -> i32:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(131072)
+        var stack: ptr = core.__alloc_bytes_internal(131072)
         var sp: ptr = core.ptr_add(stack, 131000, mem)
-        var _ret: ptr = core.store_ptr(core.ptr_add(stack, 131064, mem), core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _ret: ptr = core.store_ptr(
+            core.ptr_add(stack, 131064, mem),
+            core.sym_addr("__tetra_actor_trampoline"),
+            mem
+        )
         var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 131056, mem), 0, mem)
         var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 131048, mem), 0, mem)
         var _rdi: ptr = core.store_ptr(core.ptr_add(stack, 131040, mem), 0, mem)
+        // Win64 callee-saved set used by ctx_switch: rbx, rbp, rdi, rsi, r12-r15.
         var _rsi: ptr = core.store_ptr(core.ptr_add(stack, 131032, mem), 0, mem)
         var _r12: ptr = core.store_ptr(core.ptr_add(stack, 131024, mem), 0, mem)
         var _r13: ptr = core.store_ptr(core.ptr_add(stack, 131016, mem), 0, mem)
         var _r14: ptr = core.store_ptr(core.ptr_add(stack, 131008, mem), 0, mem)
-        // Win64 callee-saved set used by ctx_switch: rbx, rbp, rdi, rsi, r12-r15.
         var _r15: ptr = core.store_ptr(core.ptr_add(stack, 131000, mem), 0, mem)
         var _set: ptr = core.store_ptr(slot, sp, mem)
         return slot
@@ -266,8 +270,8 @@ func tetra_entry() -> i32:
     unsafe:
         var mem: cap.mem = core.cap_mem()
         var sw: i32 = 0
-        g_sched_slot = core.alloc_bytes(8)
-        g_main_slot = core.alloc_bytes(8)
+        g_sched_slot = core.__alloc_bytes_internal(8)
+        g_main_slot = core.__alloc_bytes_internal(8)
         g_current = 0
         g_main_status = STATUS_READY
         g_pong_status = STATUS_DONE
@@ -302,7 +306,7 @@ func actor_spawn(entry_id: i32) -> actor:
         if g_pong_spawned == 1:
             return core.actor_ref_local(1, 1)
         g_pong_entry_id = entry_id
-        g_pong_slot = core.alloc_bytes(8)
+        g_pong_slot = core.__alloc_bytes_internal(8)
         var _ps: ptr = build_actor_stack(g_pong_slot)
         g_pong_status = STATUS_READY
         g_pong_spawned = 1

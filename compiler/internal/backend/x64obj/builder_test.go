@@ -46,8 +46,8 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 	if len(obj.Code) != 5 {
 		t.Fatalf("code len = %d, want 5", len(obj.Code))
 	}
-	if string(obj.Data) != "blob" {
-		t.Fatalf("data = %q, want blob", string(obj.Data))
+	if string(obj.RData) != "blob" {
+		t.Fatalf("rdata = %q, want blob", string(obj.RData))
 	}
 	hasKind := func(kind tobj.RelocKind) bool {
 		for _, r := range obj.Relocs {
@@ -58,12 +58,37 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 		return false
 	}
 	if !hasKind(tobj.RelocCallRel32) || !hasKind(tobj.RelocIATDisp32) ||
-		!hasKind(tobj.RelocDataDisp32) {
+		!hasKind(tobj.RelocRDataDisp32) {
 		t.Fatalf("missing expected reloc kinds: %#v", obj.Relocs)
 	}
 	if len(obj.Symbols) != 2 || obj.Symbols[0].Name != "entry" ||
 		obj.Symbols[1].Name != "main" {
 		t.Fatalf("unexpected symbols ordering/content: %#v", obj.Symbols)
+	}
+}
+
+func TestBuildObjectRejectsEmittedISARequirementAboveOptions(t *testing.T) {
+	emit := func(
+		e *x64.Emitter,
+		_ ir.IRFunc,
+		_ *[][]byte,
+		_ *[]LeaPatch,
+		_ *[]CallPatch,
+		_ *[]ImportPatch,
+		_ x64.CodegenOptions,
+	) error {
+		e.Vmovdqu32Zmm0FromR9Rcx()
+		return nil
+	}
+	_, err := BuildObject(
+		[]ir.IRFunc{{Name: "main", ReturnSlots: 1}},
+		emit,
+		x64.CodegenOptions{},
+		Options{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "x64 object ISA requirement") ||
+		!strings.Contains(err.Error(), "intel_avx512f") {
+		t.Fatalf("BuildObject ISA requirement error = %v", err)
 	}
 }
 

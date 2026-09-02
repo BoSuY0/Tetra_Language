@@ -44,7 +44,12 @@ func TestLinuxX64DynamicImportExecutesThroughPinnedSONAME(t *testing.T) {
 		},
 	}
 
-	image, err := LinkLinuxX64([]*tobj.Object{obj}, "dynamic.import.probe.main")
+	image, err := linkELFV8ForTest(
+		t,
+		LinkLinuxX64,
+		[]*tobj.Object{obj},
+		"dynamic.import.probe.main",
+	)
 	if err != nil {
 		t.Fatalf("link dynamic import probe: %v", err)
 	}
@@ -90,8 +95,18 @@ func TestLinuxX64DynamicImportKeepsDataFunctionRelocationsInDynamicCodeLayout(t 
 		Code:   code,
 		Data:   make([]byte, 4),
 		Symbols: []tobj.Symbol{
-			{Name: "dynamic.data.function.probe.main", Offset: 0, HasSignature: true, ReturnSlots: 1},
-			{Name: "dynamic.data.function.probe.target", Offset: 31, HasSignature: true, ReturnSlots: 1},
+			{
+				Name:         "dynamic.data.function.probe.main",
+				Offset:       0,
+				HasSignature: true,
+				ReturnSlots:  1,
+			},
+			{
+				Name:         "dynamic.data.function.probe.target",
+				Offset:       31,
+				HasSignature: true,
+				ReturnSlots:  1,
+			},
 		},
 		Relocs: []tobj.Reloc{
 			{Kind: tobj.RelocImportCallRel32, At: 5, Name: "libc.so.6:getpid"},
@@ -99,7 +114,12 @@ func TestLinuxX64DynamicImportKeepsDataFunctionRelocationsInDynamicCodeLayout(t 
 			{Kind: tobj.RelocDataFuncDisp32, At: 0, Addend: 31},
 		},
 	}
-	image, err := LinkLinuxX64([]*tobj.Object{obj}, "dynamic.data.function.probe.main")
+	image, err := linkELFV8ForTest(
+		t,
+		LinkLinuxX64,
+		[]*tobj.Object{obj},
+		"dynamic.data.function.probe.main",
+	)
 	if err != nil {
 		t.Fatalf("link dynamic data-function probe: %v", err)
 	}
@@ -129,7 +149,7 @@ func TestLinuxX64DynamicImportRejectsUnversionedOrMalformedIdentity(t *testing.T
 					Name: name,
 				}},
 			}
-			_, err := LinkLinuxX64([]*tobj.Object{obj}, "main")
+			_, err := linkELFV8ForTest(t, LinkLinuxX64, []*tobj.Object{obj}, "main")
 			if err == nil || !strings.Contains(err.Error(), "dynamic import") {
 				t.Fatalf("error = %v, want dynamic import rejection", err)
 			}

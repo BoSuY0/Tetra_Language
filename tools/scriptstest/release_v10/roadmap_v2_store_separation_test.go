@@ -67,7 +67,6 @@ func materializeRoadmapStoreFixture(t *testing.T) (string, []byte) {
 		"scripts/release/v1_0/roadmap_schema_stores_v2.py",
 		"scripts/release/v1_0/build-roadmap-schema-closure-v2.py",
 		"scripts/release/v1_0/p74_exact_draft202012_v1.py",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/.authority-publication.v1.lock",
 	}
 	for _, relative := range paths {
 		source := filepath.Join(sourceRoot, filepath.FromSlash(relative))
@@ -90,6 +89,14 @@ func materializeRoadmapStoreFixture(t *testing.T) (string, []byte) {
 		if err := os.WriteFile(destination, payload, mode); err != nil {
 			t.Fatalf("write fixture input: %v", err)
 		}
+	}
+	ensureTestAuthorityPublicationLock(t, destinationRoot)
+	lockPath := filepath.Join(
+		destinationRoot,
+		filepath.FromSlash(testAuthorityPublicationLockPath),
+	)
+	if err := os.Chmod(lockPath, 0o644); err != nil {
+		t.Fatalf("set historical fixture lock mode: %v", err)
 	}
 	runBuilder := func(relative string) {
 		t.Helper()

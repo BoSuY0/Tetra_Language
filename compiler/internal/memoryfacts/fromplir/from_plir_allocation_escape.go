@@ -78,8 +78,7 @@ func applyBoundaryTransferEvidence(fact *Fact, evidence boundaryTransferEvidence
 	if fact == nil || evidence.DomainKind == "" {
 		return
 	}
-	fact.DomainKind = evidence.DomainKind
-	fact.DomainOwnerID = evidence.DomainOwnerID
+	applyTypedDomainIdentity(fact, evidence.DomainKind, evidence.DomainOwnerID)
 	fact.TransferKind = evidence.TransferKind
 	fact.TransferProofID = evidence.TransferProofID
 	fact.SourceConsumed = evidence.SourceConsumed
@@ -262,7 +261,7 @@ func explicitIslandTrustedStorageFact(functionName string, value plir.Value) Fac
 }
 
 func provenanceClassForAllocationIntent(value plir.Value) ProvenanceClass {
-	if value.Alloc != nil && value.Alloc.Builtin == "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin == "core.__alloc_bytes_internal" {
 		return ProvenanceUnsafeVerifiedRoot
 	}
 	switch value.Provenance.Kind {
@@ -274,7 +273,7 @@ func provenanceClassForAllocationIntent(value plir.Value) ProvenanceClass {
 }
 
 func unsafeClassForAllocationIntent(value plir.Value) UnsafeClass {
-	if value.Alloc != nil && value.Alloc.Builtin == "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin == "core.__alloc_bytes_internal" {
 		return UnsafeVerifiedRoot
 	}
 	switch value.Provenance.Kind {
@@ -286,7 +285,7 @@ func unsafeClassForAllocationIntent(value plir.Value) UnsafeClass {
 }
 
 func claimForAllocationEscape(value plir.Value, escape EscapeState) string {
-	if value.Alloc != nil && value.Alloc.Builtin == "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin == "core.__alloc_bytes_internal" {
 		return "allocation_base_metadata"
 	}
 	switch escape {

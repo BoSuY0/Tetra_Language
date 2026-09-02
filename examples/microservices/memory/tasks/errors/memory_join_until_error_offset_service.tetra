@@ -9,7 +9,7 @@ uses runtime:
     let _sleep: Int = core.sleep_ms(5)
     return 4
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem, runtime:
     let task: task.i32 = core.task_spawn_i32("slow_worker")
     let result: task.result_i32 = core.task_join_until_i32(task, core.deadline_ms(1))
@@ -17,7 +17,13 @@ uses alloc, capability, mem, runtime:
         return 10 + result.error
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let base: ptr = core.alloc_bytes(4)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
         let cell: ptr = core.ptr_add(base, result.error, memory_cap)
         let _write: u8 = core.store_u8(cell, 42, memory_cap)
         let value: Int = core.load_u8(cell, memory_cap)
@@ -29,3 +35,13 @@ uses alloc, capability, mem, runtime:
     if final.value != 4:
         return 30 + final.value
     return 0
+
+func main() -> Int
+uses alloc, capability, mem, runtime:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

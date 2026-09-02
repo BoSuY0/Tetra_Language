@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/actor-broker-relink.v1.schema.json",
+  "title": "ActorBrokerReleaseRelinkV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "task_id",
+    "toolchain_lock_sha256",
+    "lane_row_id",
+    "source_offer_sha256",
+    "selected_objects_sha256",
+    "link_map_sha256",
+    "baseline_image_sha256",
+    "mutation_image_sha256",
+    "note_only_mutation",
+    "clean_root_count",
+    "network_policy",
+    "status",
+    "promotable",
+    "authority"
+  ],
+  "properties": {
+    "schema": { "const": "tetra.release.actor-broker-relink.v1" },
+    "task_id": { "const": "V1-069C" },
+    "toolchain_lock_sha256": { "$ref": "#/$defs/digest" },
+    "lane_row_id": { "$ref": "#/$defs/digest" },
+    "source_offer_sha256": { "$ref": "#/$defs/digest" },
+    "selected_objects_sha256": { "$ref": "#/$defs/digest" },
+    "link_map_sha256": { "$ref": "#/$defs/digest" },
+    "baseline_image_sha256": { "$ref": "#/$defs/digest" },
+    "mutation_image_sha256": { "$ref": "#/$defs/digest" },
+    "note_only_mutation": { "const": true },
+    "clean_root_count": { "const": 2 },
+    "network_policy": { "const": "NO_SOCKET" },
+    "status": { "const": "PASS" },
+    "promotable": { "const": false },
+    "authority": { "const": "NONAUTHORITY_FOR_V1_104" }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

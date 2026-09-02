@@ -38,6 +38,12 @@ type cleanupPlanBuilder struct {
 	builder           *builder
 	actions           []CleanupAction
 	releaseBirthIndex map[string]int
+	loops             []cleanupPlanLoopScope
+}
+
+type cleanupPlanLoopScope struct {
+	deferStart int
+	ownerStart int
 }
 
 func CleanupPlanDigest(actions []CleanupAction) (string, error) {
@@ -176,6 +182,9 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.MatchStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		if next, ok := p.walkClosedMemoryRawFreeResultMatchV1(s, state); ok {
+			return next
+		}
 		for i := range s.Cases {
 			c := &s.Cases[i]
 			p.walkExprForTransfers(c.Guard, &state)
@@ -185,13 +194,41 @@ func (p *cleanupPlanBuilder) walkStmt(
 	case *frontend.WhileStmt:
 		p.walkExprForTransfers(s.Cond, &state)
 		bodyState := p.cloneState(state)
+		p.pushLoopScope(bodyState)
 		p.walkBlock(s.Body, s.At, bodyState)
+		p.popLoopScope()
 	case *frontend.ForRangeStmt:
 		p.walkExprForTransfers(s.Start, &state)
 		p.walkExprForTransfers(s.End, &state)
 		p.walkExprForTransfers(s.Iterable, &state)
 		bodyState := p.cloneState(state)
+		p.pushLoopScope(bodyState)
 		p.walkBlock(s.Body, s.At, bodyState)
+		p.popLoopScope()
+	case *frontend.BreakStmt:
+		if loop, ok := p.currentLoopScope(); ok {
+			p.emitCleanupEdge(
+				"break",
+				s.At,
+				state,
+				loop.deferStart,
+				loop.ownerStart,
+				"",
+			)
+			state.stopped = true
+		}
+	case *frontend.ContinueStmt:
+		if loop, ok := p.currentLoopScope(); ok {
+			p.emitCleanupEdge(
+				"continue",
+				s.At,
+				state,
+				loop.deferStart,
+				loop.ownerStart,
+				"",
+			)
+			state.stopped = true
+		}
 	case *frontend.IslandStmt:
 		p.walkExprForTransfers(s.Size, &state)
 		state.owners = append(state.owners, cleanupPlanItem{
@@ -210,6 +247,30 @@ func (p *cleanupPlanBuilder) walkStmt(
 		state = p.walkBlock(s.Body, s.At, state)
 	}
 	return state
+}
+
+func (p *cleanupPlanBuilder) pushLoopScope(state cleanupPlanState) {
+	if p == nil {
+		return
+	}
+	p.loops = append(p.loops, cleanupPlanLoopScope{
+		deferStart: len(state.defers),
+		ownerStart: len(state.owners),
+	})
+}
+
+func (p *cleanupPlanBuilder) popLoopScope() {
+	if p == nil || len(p.loops) == 0 {
+		return
+	}
+	p.loops = p.loops[:len(p.loops)-1]
+}
+
+func (p *cleanupPlanBuilder) currentLoopScope() (cleanupPlanLoopScope, bool) {
+	if p == nil || len(p.loops) == 0 {
+		return cleanupPlanLoopScope{}, false
+	}
+	return p.loops[len(p.loops)-1], true
 }
 
 func removeCleanupOwnersForPath(
@@ -339,7 +400,7 @@ func (p *cleanupPlanBuilder) isOwnedAllocationLet(stmt *frontend.LetStmt) bool {
 	if !ok || call == nil {
 		return false
 	}
-	return cleanupResolvedCallName(call) == "core.alloc_bytes"
+	return cleanupResolvedCallName(call) == "core.__alloc_bytes_internal"
 }
 
 func (p *cleanupPlanBuilder) walkExprForTransfers(
@@ -370,6 +431,7 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 		p.walkExprForTransfers(e.X, state)
 	case *frontend.TryExpr:
 		p.walkExprForTransfers(e.X, state)
+		p.emitCleanupEdge("try_error", e.At, *state, 0, 0, "")
 	case *frontend.AwaitExpr:
 		p.walkExprForTransfers(e.X, state)
 	case *frontend.IndexExpr:
@@ -394,6 +456,59 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 			p.walkExprForTransfers(c.Value, state)
 		}
 	}
+}
+
+func (p *cleanupPlanBuilder) walkClosedMemoryRawFreeResultMatchV1(
+	match *frontend.MatchStmt,
+	state cleanupPlanState,
+) (cleanupPlanState, bool) {
+	if p == nil || p.builder == nil {
+		return state, false
+	}
+	rootName, rejectedOwner, ok :=
+		p.builder.closedMemoryRawFreeResultMatchShapeV1(match)
+	if !ok {
+		return state, false
+	}
+	rootIndex := -1
+	var root cleanupPlanItem
+	for index := len(state.owners) - 1; index >= 0; index-- {
+		if state.owners[index].ownerPath == rootName {
+			rootIndex = index
+			root = state.owners[index]
+			break
+		}
+	}
+	if rootIndex < 0 || root.releaseBindingID == "" {
+		return state, false
+	}
+	state.owners = append(
+		append([]cleanupPlanItem(nil), state.owners[:rootIndex]...),
+		state.owners[rootIndex+1:]...,
+	)
+	allStopped := true
+	for index := range match.Cases {
+		matchCase := &match.Cases[index]
+		caseState := p.cloneState(state)
+		if pattern, rejected := matchCase.Pattern.(*frontend.EnumCasePatternExpr); rejected &&
+			pattern.CaseName == "rejected" {
+			owner := root
+			owner.ownerPath = rejectedOwner
+			owner.source = sourceString(matchCase.At)
+			p.clearTransferred(rejectedOwner, &caseState)
+			caseState.owners = append(caseState.owners, owner)
+		}
+		caseState = p.walkBlock(matchCase.Body, matchCase.At, caseState)
+		allStopped = allStopped && caseState.stopped
+	}
+	state.stopped = allStopped
+	if allStopped {
+		// walkBlock restores lexical owner depth even for a stopped path. Keep
+		// the consumed root as unreachable bookkeeping so that invariant holds;
+		// no cleanup edge observes this state after both exhaustive cases stop.
+		state.owners = append(state.owners, root)
+	}
+	return state, true
 }
 
 func (p *cleanupPlanBuilder) markTransferred(path string, state *cleanupPlanState) {

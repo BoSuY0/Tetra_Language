@@ -237,6 +237,88 @@ func TestLoadTrustedNativeBundleRejectsUnallowlistedCodeAndFilesystemIndirection
 	})
 }
 
+func TestReadCompilerOwnedELFObjectWithInternalLinksKeepsStaticClosure(t *testing.T) {
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("cc is required for compiler-owned native object coverage")
+	}
+	dir := t.TempDir()
+	source := filepath.Join(dir, "companion.c")
+	objectPath := filepath.Join(dir, "companion.o")
+	sourceRaw := []byte(strings.Join([]string{
+		"extern unsigned long __tetra_exec_v1_dispatch(void);",
+		"unsigned long __tetra_exec_surface_v1_submit(void) {",
+		"  return __tetra_exec_v1_dispatch();",
+		"}",
+		"",
+	}, "\n"))
+	if err := os.WriteFile(source, sourceRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(
+		cc,
+		"-c",
+		"-O2",
+		"-ffreestanding",
+		"-fno-pic",
+		"-fno-stack-protector",
+		"-o",
+		objectPath,
+		source,
+	)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("compile compiler-owned fixture: %v\n%s", err, output)
+	}
+	raw, err := os.ReadFile(objectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signatures := map[string]TrustedNativeSymbol{
+		"__tetra_exec_surface_v1_submit": {
+			Name: "__tetra_exec_surface_v1_submit", ParamSlots: 0, ReturnSlots: 1,
+		},
+	}
+	allowedGlobals := map[string]struct{}{
+		"__tetra_exec_surface_v1_submit": {},
+	}
+	allowedInternal := map[string]struct{}{
+		"__tetra_exec_v1_dispatch": {},
+	}
+	object, err := ReadCompilerOwnedELFObjectWithInternalLinksV1(
+		raw,
+		"surface-companion-test",
+		"object",
+		signatures,
+		allowedGlobals,
+		allowedInternal,
+	)
+	if err != nil {
+		t.Fatalf("ReadCompilerOwnedELFObjectWithInternalLinksV1: %v", err)
+	}
+	found := false
+	for _, relocation := range object.Relocs {
+		if relocation.Name == "__tetra_exec_v1_dispatch" {
+			if relocation.Kind != tobj.RelocCallRel32 {
+				t.Fatalf("internal relocation kind = %d, want static call", relocation.Kind)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("compiler-owned internal call was not preserved")
+	}
+	if _, err := ReadCompilerOwnedELFObjectWithInternalLinksV1(
+		raw,
+		"surface-companion-test",
+		"object",
+		signatures,
+		allowedGlobals,
+		nil,
+	); err == nil || !strings.Contains(err.Error(), "unresolved external relocation") {
+		t.Fatalf("unallowlisted internal target error = %v", err)
+	}
+}
+
 func TestReadTrustedRegularFileRejectsOversizedInputBeforeAllocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "oversized.bin")
 	if err := os.WriteFile(path, nil, 0o644); err != nil {

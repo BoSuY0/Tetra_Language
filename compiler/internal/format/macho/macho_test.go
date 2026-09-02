@@ -31,7 +31,7 @@ func TestWriteMachO64MacOSX64RejectsEntryOffsetOutOfRange(t *testing.T) {
 func TestWriteMachO64MacOSX64RejectsOverflowSizedDataRelocOffset(t *testing.T) {
 	err := WriteMachO64MacOSX64(t.TempDir()+"/bad-reloc", &MachOImage{
 		Text:       []byte{0x90, 0x90, 0x90, 0x90},
-		CString:    []byte("literal"),
+		RData:      []byte("literal"),
 		DataRelocs: []DataReloc{{At: int(^uint(0) >> 1)}},
 	})
 	if err == nil {
@@ -45,7 +45,7 @@ func TestWriteMachO64MacOSX64RejectsOverflowSizedDataRelocOffset(t *testing.T) {
 func TestWriteMachO64MacOSX64RejectsDataRelocTargetOutOfRange(t *testing.T) {
 	err := WriteMachO64MacOSX64(t.TempDir()+"/bad-target", &MachOImage{
 		Text:       []byte{0x90, 0x90, 0x90, 0x90},
-		CString:    []byte("x"),
+		RData:      []byte("x"),
 		DataRelocs: []DataReloc{{At: 0, TargetOff: 1}},
 	})
 	if err == nil {

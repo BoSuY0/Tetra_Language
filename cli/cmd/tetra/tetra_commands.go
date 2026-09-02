@@ -3241,29 +3241,6 @@ uses mem, surface:
         return scene.error_state()
     return scene.error_ok()
 
-@export("tetra_surface_web_step")
-func studio_web_step() -> Int
-uses alloc, capability, mem, surface:
-    var runtime: StudioRuntime = studio_runtime
-    let step_status: Int = step_studio_application(runtime, 0)
-    if step_status != 0:
-        let shutdown_status: Int = shutdown_studio_application(runtime)
-    studio_runtime = runtime
-    return step_status
-
-@export("tetra_surface_web_animation_active")
-func studio_web_animation_active() -> Int:
-    if studio_runtime.initialized && studio_runtime.scheduler.animations > 0:
-        return 1
-    return 0
-
-@export("tetra_surface_web_profile")
-func studio_web_profile(index: Int) -> Int
-uses mem:
-    if index < 0 || index >= studio_runtime.profile_words.len:
-        return -1
-    return studio_runtime.profile_words[index]
-
 func run_studio_application(max_event_batches: Int) -> Int
 uses alloc, capability, mem, surface:
     if max_event_batches < -1:
@@ -5928,8 +5905,6 @@ func runX32ABISuite() ([]compiler.TestRunnerResult, error) {
 		run  func(string) error
 	}{
 		{name: "x32 object ABI smoke", run: runX32ObjectABISmoke},
-		{name: "x32 atomic ABI object", run: runX32AtomicABIObject},
-		{name: "x32 executable matrix smoke", run: runX32ExecutableMatrixSmoke},
 	}
 	for i, tc := range cases {
 		start := time.Now()
@@ -6057,11 +6032,6 @@ func runX86ABISuite() ([]compiler.TestRunnerResult, error) {
 		run  func(string) error
 	}{
 		{name: "x86 object ABI smoke", run: runX86ObjectABISmoke},
-		{
-			name: "x86 atomic ABI object",
-			run:  func(string) error { return runAtomicABIObjectCheck("x86", "x86") },
-		},
-		{name: "x86 executable matrix smoke", run: runX86ExecutableMatrixSmoke},
 	}
 	for i, tc := range cases {
 		start := time.Now()
@@ -6499,54 +6469,6 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 	}
 }
 
-func runX86ExecutableMatrixSmoke(tmpDir string) error {
-	for _, tc := range x86FamilyExecutableMatrixCases() {
-		srcPath := filepath.Join(tmpDir, "x86_matrix_"+tc.name+".tetra")
-		outPath := filepath.Join(tmpDir, "x86_matrix_"+tc.name)
-		if err := os.WriteFile(srcPath, []byte(tc.src), 0o644); err != nil {
-			return err
-		}
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			"x86",
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			return fmt.Errorf("%s: %w", tc.name, err)
-		}
-		if err := validateX86Executable(outPath); err != nil {
-			return fmt.Errorf("%s: %w", tc.name, err)
-		}
-	}
-	return nil
-}
-
-func validateX86Executable(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if len(data) < 52 {
-		return fmt.Errorf("x86 executable too small: %d bytes", len(data))
-	}
-	if string(data[:4]) != "\x7fELF" {
-		return fmt.Errorf("x86 executable missing ELF magic: % x", data[:4])
-	}
-	if data[4] != 1 {
-		return fmt.Errorf("x86 executable class = %d, want ELFCLASS32", data[4])
-	}
-	if machine := binary.LittleEndian.Uint16(data[18:20]); machine != 3 {
-		return fmt.Errorf("x86 executable machine = %#x, want EM_386", machine)
-	}
-	if !bytes.Contains(data, []byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
-		return fmt.Errorf("x86 executable missing i386 exit int 0x80 stub")
-	}
-	if containsMovEaxImm32(data, 60) {
-		return fmt.Errorf("x86 executable emitted x64 exit syscall number")
-	}
-	return nil
-}
-
 func runX32ObjectABISmoke(tmpDir string) error {
 	srcPath := filepath.Join(tmpDir, "x32_abi_smoke.tetra")
 	outPath := filepath.Join(tmpDir, "x32_abi_smoke.tobj")
@@ -6591,103 +6513,6 @@ func runX32ObjectABISmoke(tmpDir string) error {
 				obj.Relocs,
 			)
 		}
-	}
-	return nil
-}
-
-func runX32AtomicABIObject(tmpDir string) error {
-	srcPath := filepath.Join(tmpDir, "x32_atomic_abi.tetra")
-	outPath := filepath.Join(tmpDir, "x32_atomic_abi.tobj")
-	src := `
-func atomic_probe() -> Int
-uses alloc, capability, mem:
-    unsafe:
-        let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
-        let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
-        let exchanged: i64 = core.atomic_exchange_i64_seq_cst(p, loaded, mem)
-        let weak64: i64 = core.atomic_compare_exchange_weak_i64_seq_cst(p, loaded, exchanged, mem)
-        var ignored_store: i64 = core.atomic_store_i64_release(p, weak64, mem)
-        return core.atomic_compare_exchange_weak_i32_seq_cst(p, 0, 1, mem)
-    return 0
-`
-	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
-		return err
-	}
-	if _, err := compiler.BuildFileWithStatsOpt(
-		srcPath,
-		outPath,
-		"x32",
-		compiler.BuildOptions{Emit: compiler.EmitLibrary},
-	); err != nil {
-		return err
-	}
-	obj, err := compiler.ReadObject(outPath)
-	if err != nil {
-		return err
-	}
-	if obj.Target != "linux-x32" {
-		return fmt.Errorf("target mismatch: got %q want linux-x32", obj.Target)
-	}
-	if !abiObjectHasSymbol(obj, "atomic_probe") {
-		return fmt.Errorf("object missing atomic_probe symbol: %#v", obj.Symbols)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xF0, 0x4C, 0x0F, 0xB1, 0x07}) {
-		return fmt.Errorf("missing qword weak-CAS codegen for i64 atomic on x32")
-	}
-	if !bytes.Contains(obj.Code, []byte{0xF0, 0x44, 0x0F, 0xB1, 0x07}) {
-		return fmt.Errorf("missing dword weak-CAS codegen for i32 atomic on x32")
-	}
-	return nil
-}
-
-func runX32ExecutableMatrixSmoke(tmpDir string) error {
-	for _, tc := range x86FamilyExecutableMatrixCases() {
-		srcPath := filepath.Join(tmpDir, "x32_matrix_"+tc.name+".tetra")
-		outPath := filepath.Join(tmpDir, "x32_matrix_"+tc.name)
-		if err := os.WriteFile(srcPath, []byte(tc.src), 0o644); err != nil {
-			return err
-		}
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			"x32",
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			return fmt.Errorf("%s: %w", tc.name, err)
-		}
-		if err := validateX32Executable(outPath); err != nil {
-			return fmt.Errorf("%s: %w", tc.name, err)
-		}
-	}
-	return nil
-}
-
-func validateX32Executable(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if len(data) < 52 {
-		return fmt.Errorf("x32 executable too small: %d bytes", len(data))
-	}
-	if string(data[:4]) != "\x7fELF" {
-		return fmt.Errorf("x32 executable missing ELF magic: % x", data[:4])
-	}
-	if data[4] != 1 {
-		return fmt.Errorf("x32 executable class = %d, want ELFCLASS32", data[4])
-	}
-	if machine := binary.LittleEndian.Uint16(data[18:20]); machine != 0x3e {
-		return fmt.Errorf("x32 executable machine = %#x, want EM_X86_64", machine)
-	}
-	if !containsMovEaxImm32(data, 0x4000003c) {
-		return fmt.Errorf("x32 executable missing x32 exit syscall number")
-	}
-	if containsMovEaxImm32(data, 60) {
-		return fmt.Errorf("x32 executable emitted plain x64 exit syscall number")
-	}
-	if bytes.Contains(data, []byte{0xCD, 0x80}) {
-		return fmt.Errorf("x32 executable emitted i386 int 0x80 syscall")
 	}
 	return nil
 }

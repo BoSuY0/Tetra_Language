@@ -25,7 +25,7 @@ func TestCallableContractConsolidationAllocationConsumesFact(t *testing.T) {
 		Name:   "make_callback",
 		Module: "app",
 		Summary: &plir.FunctionSummary{
-			ContractSchema: semantics.FunctionContractSchemaV2,
+			ContractSchema: semantics.FunctionContractSchemaV4,
 			ContractDigest: contractDigest,
 			ReturnType:     "i32",
 		},

@@ -25,7 +25,7 @@ func run(args []string, stdout io.Writer, stderr io.Writer) int {
 	memoryReportPath := fs.String(
 		"memory-report",
 		"",
-		"path to tetra.memory-report.v1 JSON report",
+		"path to tetra.memory-report.v2 JSON report",
 	)
 	currentGitHead := fs.String(
 		"current-git-head",

@@ -63,7 +63,8 @@ func (o CodegenOptions) RegisterWidthBytes() (int32, error) {
 }
 
 type Emitter struct {
-	Buf []byte
+	Buf                   []byte
+	emittedISARequirement EmittedISARequirement
 }
 
 func (e *Emitter) Emit(b ...byte) {

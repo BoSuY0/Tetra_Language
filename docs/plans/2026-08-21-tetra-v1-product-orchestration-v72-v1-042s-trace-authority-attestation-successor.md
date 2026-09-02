@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V72 trace-authority attestation repair
+
+V72 preserves immutable V71 and completed work outside the V1-042S descendant closure. C6 keeps protocol ABI 3 and the descriptor-only runtime inputs. It binds fd4 to an exact kernel endpoint and one contract Ed25519 key. After the two pidfd exchanges, a finalize request causes the provider to sign the exact transcript and its request-side kernel observations. L4 preserves that signature so the independent validator can authenticate the provider without fd4 or a producer verdict. C5, L3 and all prior manifests remain immutable historical inputs.

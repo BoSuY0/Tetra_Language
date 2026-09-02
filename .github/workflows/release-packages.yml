@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   release-packages:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
@@ -53,13 +53,13 @@ jobs:
         && 'true'
         || 'false' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
 
       - name: Prepare release metadata
         id: meta
@@ -102,7 +102,7 @@ jobs:
 
       - name: Upload JSON/TOON release assurance
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: json-toon-assurance-release-${{ github.sha }}
           path: ${{ steps.meta.outputs.out_dir }}/json-toon-assurance
@@ -275,7 +275,7 @@ jobs:
             bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --report-dir "$report_dir"
 
       - name: Upload package artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-${{ steps.meta.outputs.version }}-${{ github.sha }}-release-packages
           path: |

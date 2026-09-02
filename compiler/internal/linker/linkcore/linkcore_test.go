@@ -1,6 +1,7 @@
 package linkcore
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
 	"math/rand"
@@ -11,8 +12,74 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 )
 
+func TestExactCompilerRuntimeObjectV1AuthenticatesPayloadAcrossCodegenAttestation(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("NewObjectRequirementProfileV1: %v", err)
+	}
+	base := &tobj.Object{
+		Target:             "linux-x64",
+		Module:             "__fixed_provider",
+		RequirementProfile: &profile,
+		Code:               []byte{0xC3},
+	}
+	wire, err := tobj.MarshalObject(base)
+	if err != nil {
+		t.Fatalf("MarshalObject: %v", err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(wire))
+
+	attested := *base
+	attested.CodegenCacheVariant = "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1"
+	attested.EmittedISARequirement = tobj.EmittedISARequirementPortable
+	if !exactCompilerRuntimeObjectV1(&attested, digest) {
+		t.Fatal("target-feature envelope changed the authenticated provider identity")
+	}
+	attested.Code = []byte{0x90, 0xC3}
+	if exactCompilerRuntimeObjectV1(&attested, digest) {
+		t.Fatal("changed executable payload retained the authenticated provider identity")
+	}
+}
+
 func readI32LE(b []byte) int32 {
 	return int32(binary.LittleEndian.Uint32(b))
+}
+
+func linkX64ObjectsV8ForTest(
+	t *testing.T,
+	objects []*tobj.Object,
+	mainName string,
+	entryStub []byte,
+	entryStubCallAt int,
+	entryOffset int,
+	expectedEntryParamSlots ...int,
+) (*Result, error) {
+	t.Helper()
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		if object.RequirementProfile == nil {
+			profile, err := tobj.NewObjectRequirementProfileV1(object.Target, 0)
+			if err != nil {
+				return nil, err
+			}
+			object.RequirementProfile = &profile
+		}
+		for index := range object.Symbols {
+			if object.Symbols[index].Section == 0 {
+				object.Symbols[index].Section = tobj.SymbolSectionCodeV1
+			}
+		}
+	}
+	return LinkX64Objects(
+		objects,
+		mainName,
+		entryStub,
+		entryStubCallAt,
+		entryOffset,
+		expectedEntryParamSlots...,
+	)
 }
 
 func TestLinkX64ObjectsPatchesEntryAndCalls(t *testing.T) {
@@ -33,7 +100,7 @@ func TestLinkX64ObjectsPatchesEntryAndCalls(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: "main"}},
 	}
 
-	res, err := LinkX64Objects(
+	res, err := linkX64ObjectsV8ForTest(t,
 		[]*tobj.Object{objCaller, objMain},
 		"main",
 		stub,
@@ -48,8 +115,8 @@ func TestLinkX64ObjectsPatchesEntryAndCalls(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing main symbol")
 	}
-	if mainOff != len(stub) {
-		t.Fatalf("main offset mismatch: got=%d want=%d", mainOff, len(stub))
+	if mainOff != objectCodeAlignment {
+		t.Fatalf("main offset mismatch: got=%d want=%d", mainOff, objectCodeAlignment)
 	}
 
 	stubDisp := readI32LE(res.Text[stubCallAt : stubCallAt+4])
@@ -58,7 +125,7 @@ func TestLinkX64ObjectsPatchesEntryAndCalls(t *testing.T) {
 		t.Fatalf("stub rel32 mismatch: got=%d want=%d", stubDisp, wantStubDisp)
 	}
 
-	callerTextBase := len(stub) + len(objMain.Code)
+	callerTextBase := res.Symbols["caller"]
 	callAt := callerTextBase + 1
 	callDisp := readI32LE(res.Text[callAt : callAt+4])
 	wantCallDisp := int32(mainOff - (callAt + 4))
@@ -94,7 +161,7 @@ func TestLinkX64ObjectsPatchesFunctionAddressRelocs(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocFuncAddrDisp32, At: 3, Name: "main"}},
 	}
 
-	res, err := LinkX64Objects(
+	res, err := linkX64ObjectsV8ForTest(t,
 		[]*tobj.Object{objAddr, objMain},
 		"main",
 		stub,
@@ -106,7 +173,7 @@ func TestLinkX64ObjectsPatchesFunctionAddressRelocs(t *testing.T) {
 	}
 
 	mainOff := res.Symbols["main"]
-	funcAddrAt := len(stub) + len(objMain.Code) + 3
+	funcAddrAt := res.Symbols["addr_user"] + 3
 	disp := readI32LE(res.Text[funcAddrAt : funcAddrAt+4])
 	want := int32(mainOff - (funcAddrAt + 4))
 	if disp != want {
@@ -132,7 +199,7 @@ func TestLinkX64ObjectsCollectsAbsoluteFunctionAddressRelocs(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocFuncAddrAbs32, At: 1, Name: "main"}},
 	}
 
-	res, err := LinkX64Objects(
+	res, err := linkX64ObjectsV8ForTest(t,
 		[]*tobj.Object{objAddr, objMain},
 		"main",
 		stub,
@@ -145,18 +212,18 @@ func TestLinkX64ObjectsCollectsAbsoluteFunctionAddressRelocs(t *testing.T) {
 	if len(res.FuncAbsRelocs) != 1 {
 		t.Fatalf("expected 1 absolute function reloc, got %d", len(res.FuncAbsRelocs))
 	}
-	if res.FuncAbsRelocs[0].At != len(stub)+len(objMain.Code)+1 {
+	if res.FuncAbsRelocs[0].At != res.Symbols["addr_user"]+1 {
 		t.Fatalf(
 			"absolute function reloc at mismatch: got=%d want=%d",
 			res.FuncAbsRelocs[0].At,
-			len(stub)+len(objMain.Code)+1,
+			res.Symbols["addr_user"]+1,
 		)
 	}
-	if res.FuncAbsRelocs[0].TargetOff != len(stub) {
+	if res.FuncAbsRelocs[0].TargetOff != res.Symbols["main"] {
 		t.Fatalf(
 			"absolute function reloc target mismatch: got=%d want=%d",
 			res.FuncAbsRelocs[0].TargetOff,
-			len(stub),
+			res.Symbols["main"],
 		)
 	}
 }
@@ -183,7 +250,7 @@ func TestLinkX64ObjectsCollectsDataRelocs(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocDataDisp32, At: 3, Addend: 1}},
 	}
 
-	res, err := LinkX64Objects([]*tobj.Object{obj}, "main", stub, stubCallAt, 0)
+	res, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{obj}, "main", stub, stubCallAt, 0)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
@@ -193,11 +260,11 @@ func TestLinkX64ObjectsCollectsDataRelocs(t *testing.T) {
 	if len(res.DataRelocs) != 1 {
 		t.Fatalf("expected 1 data reloc, got %d", len(res.DataRelocs))
 	}
-	if res.DataRelocs[0].At != len(stub)+3 {
+	if res.DataRelocs[0].At != res.Symbols["main"]+3 {
 		t.Fatalf(
 			"data reloc at mismatch: got=%d want=%d",
 			res.DataRelocs[0].At,
-			len(stub)+3,
+			res.Symbols["main"]+3,
 		)
 	}
 	if res.DataRelocs[0].TargetOff != 1 {
@@ -209,7 +276,7 @@ func TestLinkX64ObjectsCollectsDataRelocs(t *testing.T) {
 	}
 }
 
-func TestLinkX64ObjectsKeepsEveryObjectDataBaseSixteenByteAligned(t *testing.T) {
+func TestLinkX64ObjectsKeepsEveryObjectDataBaseCacheLineAligned(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	first := &tobj.Object{
 		Target: "linux-x64", Module: "a", Code: []byte{0xC3}, Data: make([]byte, 8),
@@ -220,15 +287,22 @@ func TestLinkX64ObjectsKeepsEveryObjectDataBaseSixteenByteAligned(t *testing.T) 
 		Symbols: []tobj.Symbol{{Name: "aligned_data_user", Offset: 0}},
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocDataDisp32, At: 3, Addend: 0}},
 	}
-	res, err := LinkX64Objects([]*tobj.Object{second, first}, "main", stub, 1, 0)
+	res, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{second, first}, "main", stub, 1, 0)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
-	if len(res.DataRelocs) != 1 || res.DataRelocs[0].TargetOff != 16 {
-		t.Fatalf("second object data relocation = %#v, want 16-byte base", res.DataRelocs)
+	if len(res.DataRelocs) != 1 || res.DataRelocs[0].TargetOff != objectDataAlignment {
+		t.Fatalf(
+			"second object data relocation = %#v, want %d-byte base",
+			res.DataRelocs,
+			objectDataAlignment,
+		)
 	}
-	if len(res.Data) != 32 {
-		t.Fatalf("linked data size = %d, want 8 bytes + 8-byte alignment pad + 16 bytes", len(res.Data))
+	if len(res.Data) != objectDataAlignment+16 {
+		t.Fatalf(
+			"linked data size = %d, want 8 bytes + cache-line padding + 16 bytes",
+			len(res.Data),
+		)
 	}
 }
 
@@ -245,7 +319,7 @@ func TestLinkX64ObjectsCollectsAbsoluteDataRelocs(t *testing.T) {
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocDataAbs32, At: 1, Addend: 4}},
 	}
 
-	res, err := LinkX64Objects([]*tobj.Object{obj}, "main", stub, stubCallAt, 0)
+	res, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{obj}, "main", stub, stubCallAt, 0)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
@@ -255,11 +329,11 @@ func TestLinkX64ObjectsCollectsAbsoluteDataRelocs(t *testing.T) {
 	if len(res.DataAbsRelocs) != 1 {
 		t.Fatalf("expected 1 absolute data reloc, got %d", len(res.DataAbsRelocs))
 	}
-	if res.DataAbsRelocs[0].At != len(stub)+1 {
+	if res.DataAbsRelocs[0].At != res.Symbols["main"]+1 {
 		t.Fatalf(
 			"absolute data reloc at mismatch: got=%d want=%d",
 			res.DataAbsRelocs[0].At,
-			len(stub)+1,
+			res.Symbols["main"]+1,
 		)
 	}
 	if res.DataAbsRelocs[0].TargetOff != 4 {
@@ -293,18 +367,18 @@ func TestLinkX64ObjectsCollectsIATRelocs(t *testing.T) {
 		},
 	}
 
-	res, err := LinkX64Objects([]*tobj.Object{obj}, "main", stub, stubCallAt, 0)
+	res, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{obj}, "main", stub, stubCallAt, 0)
 	if err != nil {
 		t.Fatalf("LinkX64Objects: %v", err)
 	}
 	if len(res.IATRelocs) != 1 {
 		t.Fatalf("expected 1 IAT reloc, got %d", len(res.IATRelocs))
 	}
-	if res.IATRelocs[0].At != len(stub)+2 {
+	if res.IATRelocs[0].At != res.Symbols["main"]+2 {
 		t.Fatalf(
 			"IAT reloc at mismatch: got=%d want=%d",
 			res.IATRelocs[0].At,
-			len(stub)+2,
+			res.Symbols["main"]+2,
 		)
 	}
 	if res.IATRelocs[0].Name != "kernel32.VirtualAlloc" {
@@ -328,7 +402,7 @@ func TestCollectImportsSortsAndDedupes(t *testing.T) {
 func TestLinkX64ObjectsRejectsMissingTarget(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
-	_, err := LinkX64Objects([]*tobj.Object{
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 		{
 			Module:  "m",
 			Code:    []byte{0xC3},
@@ -370,7 +444,7 @@ func TestLinkX64ObjectsRejectsIncompatibleEntrySignature(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := LinkX64Objects([]*tobj.Object{
+			_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 				{
 					Target:  "linux-x64",
 					Module:  "m",
@@ -383,7 +457,7 @@ func TestLinkX64ObjectsRejectsIncompatibleEntrySignature(t *testing.T) {
 			}
 			if !strings.Contains(
 				err.Error(),
-				"entry symbol 'main' has incompatible signature",
+				"entry symbol \"main\" has incompatible signature",
 			) {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -394,7 +468,7 @@ func TestLinkX64ObjectsRejectsIncompatibleEntrySignature(t *testing.T) {
 func TestLinkX64ObjectsRejectsMixedTargets(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
-	_, err := LinkX64Objects([]*tobj.Object{
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 		{
 			Target:  "linux-x64",
 			Module:  "a",
@@ -405,6 +479,148 @@ func TestLinkX64ObjectsRejectsMixedTargets(t *testing.T) {
 	}, "main", stub, stubCallAt, 0)
 	if err == nil {
 		t.Fatalf("expected error, got nil")
+	}
+}
+
+func TestLinkX64ObjectsRejectsMixedCodegenCacheVariants(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+		{
+			Target: "linux-x64",
+			Module: "main",
+			CodegenCacheVariant: ("x64-target-features-v1|" +
+				"portable_baseline|sse2"),
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+		{
+			Target: "linux-x64",
+			Module: "intel",
+			CodegenCacheVariant: ("x64-target-features-v1|" +
+				"intel_cpuid|avx2,sse2,sse4.1"),
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "intel.helper", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(err.Error(), "mixed codegen cache variants") {
+		t.Fatalf("LinkX64Objects error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsAllowsLegacyObjectBesideAttestedSet(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	const variant = "x64-target-features-v1|portable_baseline|sse2"
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+		{
+			Target:              "linux-x64",
+			Module:              "main",
+			CodegenCacheVariant: variant,
+			Code:                []byte{0xC3},
+			Symbols:             []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+		{
+			Target:  "linux-x64",
+			Module:  "legacy_runtime",
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "legacy.helper", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err != nil {
+		t.Fatalf("LinkX64Objects: %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsInvalidCodegenCacheVariantAttestation(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+		{
+			Target:              "linux-x64",
+			Module:              "main",
+			CodegenCacheVariant: " x64-target-features-v1|portable_baseline|sse2",
+			Code:                []byte{0xC3},
+			Symbols:             []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"invalid codegen cache variant attestation",
+	) {
+		t.Fatalf("LinkX64Objects error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsCrossTargetIntelVariant(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+		{
+			Target:                "linux-x86",
+			Module:                "main",
+			CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+			EmittedISARequirement: tobj.EmittedISARequirementPortable,
+			Code:                  []byte{0xC3},
+			Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(err.Error(), "requires a 64-bit x64 register target") {
+		t.Fatalf("LinkX64Objects cross-target Intel error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsEmittedISARequirementAboveVariant(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+		{
+			Target:                "linux-x64",
+			Module:                "main",
+			CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+			EmittedISARequirement: tobj.EmittedISARequirementIntelAVX512F,
+			Code:                  []byte{0xC3},
+			Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(err.Error(), "intel_avx512f emission exceeds") {
+		t.Fatalf("LinkX64Objects error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsAllowsLowerEmittedISARequirementUnderHigherVariant(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+		{
+			Target: "linux-x64",
+			Module: "main",
+			CodegenCacheVariant: ("x64-target-features-v1|intel_cpuid|" +
+				"avx2,avx512f,sse2,sse4.1"),
+			EmittedISARequirement: tobj.EmittedISARequirementIntelAVX2,
+			Code:                  []byte{0xC3},
+			Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err != nil {
+		t.Fatalf("LinkX64Objects: %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsInvalidOrUnattestedIntelISARequirement(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	for name, requirement := range map[string]string{
+		"invalid":    "intel_avx",
+		"unattested": tobj.EmittedISARequirementIntelAVX2,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
+				{
+					Target:                "linux-x64",
+					Module:                "main",
+					EmittedISARequirement: requirement,
+					Code:                  []byte{0xC3},
+					Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+				},
+			}, "main", stub, 1, 0)
+			if err == nil || !strings.Contains(err.Error(), "emitted ISA requirement") {
+				t.Fatalf("LinkX64Objects error = %v", err)
+			}
+		})
 	}
 }
 
@@ -419,7 +635,7 @@ func TestLinkX64ObjectsRejectsSymbolOffsetOutOfRange(t *testing.T) {
 		{name: "past_end", offset: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := LinkX64Objects([]*tobj.Object{
+			_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 				{
 					Target:  "linux-x64",
 					Module:  "m",
@@ -440,7 +656,7 @@ func TestLinkX64ObjectsRejectsSymbolOffsetOutOfRange(t *testing.T) {
 func TestLinkX64ObjectsRejectsEmptySymbolName(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
-	_, err := LinkX64Objects([]*tobj.Object{
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 		{
 			Target:  "linux-x64",
 			Module:  "m",
@@ -451,7 +667,7 @@ func TestLinkX64ObjectsRejectsEmptySymbolName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected empty symbol name error, got nil")
 	}
-	if !strings.Contains(err.Error(), "empty symbol name") {
+	if !strings.Contains(err.Error(), "invalid symbol name") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -459,7 +675,7 @@ func TestLinkX64ObjectsRejectsEmptySymbolName(t *testing.T) {
 func TestLinkX64ObjectsRejectsEmptyCallRelocName(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
-	_, err := LinkX64Objects([]*tobj.Object{
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 		{
 			Target:  "linux-x64",
 			Module:  "m",
@@ -471,7 +687,7 @@ func TestLinkX64ObjectsRejectsEmptyCallRelocName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected empty call relocation symbol name error, got nil")
 	}
-	if !strings.Contains(err.Error(), "call relocation with empty symbol name") {
+	if !strings.Contains(err.Error(), "code relocation kind 1 has invalid name or addend") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -479,7 +695,7 @@ func TestLinkX64ObjectsRejectsEmptyCallRelocName(t *testing.T) {
 func TestLinkX64ObjectsRejectsEmptyIATRelocName(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
-	_, err := LinkX64Objects([]*tobj.Object{
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 		{
 			Target:  "windows-x64",
 			Module:  "m",
@@ -491,7 +707,7 @@ func TestLinkX64ObjectsRejectsEmptyIATRelocName(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected empty IAT relocation symbol name error, got nil")
 	}
-	if !strings.Contains(err.Error(), "IAT relocation with empty symbol name") {
+	if !strings.Contains(err.Error(), "IAT relocation has invalid name or addend") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -517,7 +733,7 @@ func TestLinkX64ObjectsRejectsEmptyFunctionAddressRelocName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := LinkX64Objects([]*tobj.Object{
+			_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 				{
 					Target:  "linux-x64",
 					Module:  "m",
@@ -533,7 +749,7 @@ func TestLinkX64ObjectsRejectsEmptyFunctionAddressRelocName(t *testing.T) {
 			}
 			if !strings.Contains(
 				err.Error(),
-				"function address relocation with empty symbol name",
+				"invalid name or addend",
 			) {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -557,7 +773,7 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 				Name:   "main",
 				Addend: 7,
 			},
-			want: "call relocation addend must be zero",
+			want: "code relocation kind 1 has invalid name or addend",
 		},
 		{
 			name: "iat",
@@ -567,7 +783,7 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 				Name:   "kernel32.VirtualAlloc",
 				Addend: 7,
 			},
-			want: "IAT relocation addend must be zero",
+			want: "IAT relocation has invalid name or addend",
 		},
 		{
 			name: "function_address",
@@ -577,7 +793,7 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 				Name:   "main",
 				Addend: 7,
 			},
-			want: "function address relocation addend must be zero",
+			want: "code relocation kind 4 has invalid name or addend",
 		},
 		{
 			name: "absolute_function_address",
@@ -587,12 +803,12 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 				Name:   "main",
 				Addend: 7,
 			},
-			want: "function address relocation addend must be zero",
+			want: "function address relocation has invalid name or addend",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := LinkX64Objects([]*tobj.Object{
+			_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 				{
 					Target:  "linux-x64",
 					Module:  "m",
@@ -611,10 +827,10 @@ func TestLinkX64ObjectsRejectsNonDataRelocationAddends(t *testing.T) {
 	}
 }
 
-func TestLinkX64ObjectsRejectsNamedDataRelocation(t *testing.T) {
+func TestLinkX64ObjectsRejectsUnresolvedNamedDataRelocation(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
-	_, err := LinkX64Objects([]*tobj.Object{
+	_, err := linkX64ObjectsV8ForTest(t, []*tobj.Object{
 		{
 			Target:  "linux-x64",
 			Module:  "m",
@@ -629,7 +845,7 @@ func TestLinkX64ObjectsRejectsNamedDataRelocation(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected named data relocation error")
 	}
-	if !strings.Contains(err.Error(), "data relocation symbol name must be empty") {
+	if !strings.Contains(err.Error(), "unresolved Data symbol \"data.symbol\"") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -676,7 +892,7 @@ func TestLinkX64ObjectsRandomizedCallRel32Patches(t *testing.T) {
 			func(i, j int) { objects[i], objects[j] = objects[j], objects[i] },
 		)
 
-		res, err := LinkX64Objects(objects, "main", stub, stubCallAt, 0)
+		res, err := linkX64ObjectsV8ForTest(t, objects, "main", stub, stubCallAt, 0)
 		if err != nil {
 			t.Fatalf("iter %d: LinkX64Objects: %v", iter, err)
 		}
@@ -693,13 +909,11 @@ func TestLinkX64ObjectsRandomizedCallRel32Patches(t *testing.T) {
 			func(i, j int) bool { return objsSorted[i].Module < objsSorted[j].Module },
 		)
 
-		textBase := len(stub)
 		for _, obj := range objsSorted {
 			if len(obj.Relocs) == 0 {
-				textBase += len(obj.Code)
 				continue
 			}
-			callAt := textBase + 1
+			callAt := res.Symbols[obj.Symbols[0].Name] + 1
 			disp := readI32LE(res.Text[callAt : callAt+4])
 			want := int32(mainOff - (callAt + 4))
 			if disp != want {
@@ -711,7 +925,6 @@ func TestLinkX64ObjectsRandomizedCallRel32Patches(t *testing.T) {
 					want,
 				)
 			}
-			textBase += len(obj.Code)
 		}
 	}
 }

@@ -567,7 +567,7 @@ func callResultPath(call *frontend.CallExpr) string {
 	if _, ok := makeSliceElem(name); ok {
 		return syntheticCallPath("alloc", call)
 	}
-	if name == "core.alloc_bytes" {
+	if name == "core.__alloc_bytes_internal" {
 		return syntheticCallPath("raw_alloc", call)
 	}
 	if rawSliceBuiltin(name) {
@@ -669,7 +669,8 @@ func exprPath(expr frontend.Expr) string {
 		}
 		return base + "." + e.Field
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("%d", e.Value)
+		identity := e.Literal.SemanticIdentity()
+		return fmt.Sprintf("%d%s", identity.MagnitudeU64, identity.Suffix.String())
 	case *frontend.StringLitExpr:
 		return stringLiteralPath(string(e.Value))
 	case *frontend.CallExpr:
@@ -732,7 +733,7 @@ func evalConstInt64(expr frontend.Expr) (int64, bool) {
 	case nil:
 		return 0, false
 	case *frontend.NumberExpr:
-		return int64(e.Value), true
+		return e.Int64Value()
 	case *frontend.UnaryExpr:
 		v, ok := evalConstInt64(e.X)
 		if !ok {

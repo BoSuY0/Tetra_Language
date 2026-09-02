@@ -1,11 +1,15 @@
 package buildnative
 
 import (
+	debugelf "debug/elf"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -91,6 +95,36 @@ func TestCodegenOptionsForTarget(t *testing.T) {
 	}
 }
 
+func TestNativeCodegenRejectsIslandUntilTD004IPhysicalBindingIsActive(t *testing.T) {
+	funcs := []ir.IRFunc{{
+		Name:        "main",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 8},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRReturn},
+		},
+	}}
+	for _, target := range []string{
+		"linux-x64",
+		"linux-x32",
+		"linux-x86",
+		"macos-x64",
+		"windows-x64",
+	} {
+		t.Run(target, func(t *testing.T) {
+			codegen, err := CodegenForTarget(mustTarget(t, target), buildapi.BuildOptions{})
+			if err != nil {
+				t.Fatalf("CodegenForTarget: %v", err)
+			}
+			if _, err = codegen(funcs, nil); err == nil ||
+				!strings.Contains(err.Error(), "ISLANDV2001") {
+				t.Fatalf("Island codegen error = %v, want ISLANDV2001", err)
+			}
+		})
+	}
+}
+
 func TestValidateRuntimeHeapTelemetryBuildOptions(t *testing.T) {
 	linuxX64 := mustTarget(t, "linux-x64")
 	err := ValidateRuntimeHeapTelemetryBuildOptions(
@@ -171,5 +205,59 @@ func TestLinkExecutableDispatchesBackend(t *testing.T) {
 	if err == nil ||
 		!strings.Contains(err.Error(), "target backend has no linker: linux-x64") {
 		t.Fatalf("missing linker error = %v, want target diagnostic", err)
+	}
+}
+
+func TestRuntimeObjectManifestV1ExplicitLinuxBackendEmitsLifecycleImage(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("object requirement profile: %v", err)
+	}
+	object := &tobj.Object{
+		Target:             "linux-x64",
+		Module:             "app",
+		RequirementProfile: &profile,
+		Code:               []byte{0x31, 0xc0, 0xc3},
+		Symbols: []tobj.Symbol{{
+			Name: "main", Section: tobj.SymbolSectionCodeV1,
+		}},
+	}
+	output := filepath.Join(t.TempDir(), "standalone")
+	if err := LinkLinuxX64RuntimeTrustV1(
+		output,
+		[]*tobj.Object{object},
+		"main",
+		runtimeobjecttrust.ProfileStandalone,
+	); err != nil {
+		t.Fatalf("explicit lifecycle linux-x64 link: %v", err)
+	}
+	binary, err := debugelf.Open(output)
+	if err != nil {
+		t.Fatalf("open linked ELF: %v", err)
+	}
+	defer binary.Close()
+	for _, name := range []string{
+		".bss.tetra.memrt.lifecycle.control",
+		".bss.tetra.memrt.lifecycle.evidence",
+		".bss.tetra.memrt.plan",
+	} {
+		section := binary.Section(name)
+		if section == nil || section.Type != debugelf.SHT_NOBITS {
+			t.Fatalf("explicit linux-x64 output lacks lifecycle NOBITS section %q", name)
+		}
+	}
+	symbols, err := binary.Symbols()
+	if err != nil {
+		t.Fatalf("read static symbols: %v", err)
+	}
+	found := false
+	for _, symbol := range symbols {
+		if symbol.Name == "__tetra_memrt_freeze_teardown_plan_v5" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("explicit linux-x64 output lacks the private lifecycle freeze-helper symbol")
 	}
 }

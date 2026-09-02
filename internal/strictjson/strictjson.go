@@ -191,6 +191,17 @@ func DecodeUseNumber(raw []byte, output any, limits Limits) error {
 	return decoder.Decode(output)
 }
 
+// DecodeExtensibleUseNumber applies bounded RFC 8259 preflight validation,
+// preserves generic numbers as json.Number, and permits unknown fields.
+func DecodeExtensibleUseNumber(raw []byte, output any, limits Limits) error {
+	if err := Validate(raw, limits); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode(output)
+}
+
 // DecodeExtensible applies the same bounded RFC 8259 preflight as Decode while
 // allowing unknown fields in typed destinations intended as extensible schemas.
 func DecodeExtensible(raw []byte, output any, limits Limits) error {

@@ -351,7 +351,7 @@ func TestAnnotatedMemoryV2OwnedSliceEmitsAllocateBeginFinishCalls(t *testing.T) 
 	drop := testAllocationReleasePlanRef("drop", "drop")
 	fn := ir.IRFunc{
 		Name:        "__test_memory_v2_owned_slice",
-		LocalSlots:  3,
+		LocalSlots:  5,
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 16},
@@ -402,13 +402,16 @@ func annotatedMemoryV2Instr(
 	tokenLocal int,
 ) ir.IRInstr {
 	return ir.IRInstr{
-		Kind:            kind,
-		LayoutID:        "layout:owned-allocation:v2",
-		OwnershipDomain: ir.IROwnershipDomainHeap,
-		ReleaseKind:     ir.IRReleaseKindWorkerSpanHeapV2,
-		ReleasePlan:     ref,
-		OwnerTokenLocal: tokenLocal,
-		HasOwnerToken:   true,
+		Kind:                    kind,
+		LayoutID:                "layout:owned-allocation:v2",
+		OwnershipDomain:         ir.IROwnershipDomainHeap,
+		ReleaseKind:             ir.IRReleaseKindWorkerSpanHeapV2,
+		ReleasePlan:             ref,
+		OwnerTokenLocal:         tokenLocal,
+		HasOwnerToken:           true,
+		RequiresMemDomain:       true,
+		MemoryDomainLocal:       3,
+		AllocatorAuthorityLocal: 4,
 	}
 }
 
@@ -1979,34 +1982,17 @@ func findCtxSwitchInternalTarget(t *testing.T, buf []byte) (callOp int, target i
 		if target < 0 || target >= len(buf) {
 			continue
 		}
-		// Both SysV and Win64 save RBX first.
-		if buf[target] == 0x53 {
+		legacy := buf[target] == 0x53
+		linuxShadow := target+7 <= len(buf) && bytes.Equal(
+			buf[target:target+7],
+			[]byte{0x48, 0x81, 0xec, 0x30, 0x00, 0x00, 0x00},
+		)
+		if legacy || linuxShadow {
 			return i, target
 		}
 	}
 	t.Fatalf("ctx_switch internal call target not found")
 	return 0, 0
-}
-
-func expectedCtxSwitchSysV() []byte {
-	e := &x64.Emitter{}
-	e.PushRbx()
-	e.PushRbp()
-	e.PushR12()
-	e.PushR13()
-	e.PushR14()
-	e.PushR15()
-	e.MovMem64RdiDispRsp(0)
-	e.MovRdiRsi()
-	e.MovRspFromRdiDisp(0)
-	e.PopR15()
-	e.PopR14()
-	e.PopR13()
-	e.PopR12()
-	e.PopRbp()
-	e.PopRbx()
-	e.Ret()
-	return e.Buf
 }
 
 func expectedCtxSwitchWin64() []byte {
@@ -2035,7 +2021,7 @@ func expectedCtxSwitchWin64() []byte {
 	return e.Buf
 }
 
-func TestCtxSwitchEmissionSysV(t *testing.T) {
+func TestCtxSwitchEmissionLinuxSysVPivotsShadowStack(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "__test_ctx_switch_sysv",
 		ParamSlots:  0,
@@ -2052,29 +2038,108 @@ func TestCtxSwitchEmissionSysV(t *testing.T) {
 
 	buf := emitOneFunc(t, x64abi.LinuxSysV(), fn)
 	_, target := findCtxSwitchInternalTarget(t, buf)
-
-	want := expectedCtxSwitchSysV()
-	if target+len(want) > len(buf) {
-		t.Fatalf(
-			"ctx_switch target slice out of bounds: target=%d want=%d len=%d",
-			target,
-			len(want),
-			len(buf),
-		)
+	end := bytes.Index(buf[target:], []byte{0xff, 0xe0, 0xc3})
+	if end < 0 {
+		t.Fatalf("ctx_switch Linux SysV stub lacks jmp/ret resume tail: % x", buf[target:])
 	}
-	got := buf[target : target+len(want)]
-	if !bytes.Equal(got, want) {
-		t.Fatalf(
-			"ctx_switch SysV internal stub mismatch\n got=% x\nwant=% x",
-			got,
-			want,
-		)
+	stub := buf[target : target+end+3]
+	pivot := []byte{
+		0xf3, 0x0f, 0x01, 0x2a,
+		0xf3, 0x0f, 0x01, 0xea,
+	}
+	if bytes.Count(stub, pivot) != 1 {
+		t.Fatalf("ctx_switch Linux SysV stub lacks one shadow-stack pivot: % x", stub)
+	}
+	if !bytes.Contains(stub, []byte{0xf3, 0x48, 0x0f, 0x1e, 0xc8}) {
+		t.Fatalf("ctx_switch Linux SysV stub does not save the outgoing SSP: % x", stub)
+	}
+	optionalShadow := []byte{
+		0x31, 0xc0,
+		0xf3, 0x48, 0x0f, 0x1e, 0xc8,
+		0x48, 0x85, 0xc0,
+		0x0f, 0x84,
+	}
+	if !bytes.Contains(stub, optionalShadow) {
+		t.Fatalf("ctx_switch Linux SysV stub does not guard a disabled SHSTK: % x", stub)
+	}
+	if bytes.Contains(stub, []byte{0x41, 0x57}) ||
+		bytes.Contains(stub, []byte{0x41, 0x5f}) {
+		t.Fatalf("ctx_switch Linux SysV stub stores unauthenticated r15: % x", stub)
 	}
 
 	shadow := &x64.Emitter{}
 	shadow.SubRspImm32(32)
 	if bytes.Contains(buf, shadow.Buf) {
 		t.Fatalf("unexpected Win64 shadow-space adjustment in SysV ctx_switch")
+	}
+}
+
+func TestCtxSwitchEmissionMacSysVUsesPortableV2Frame(t *testing.T) {
+	fn := ir.IRFunc{
+		Name:        "__test_ctx_switch_macos_sysv",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRConstI32, Imm: 2},
+			{Kind: ir.IRConstI32, Imm: 3},
+			{Kind: ir.IRCtxSwitch},
+			{Kind: ir.IRReturn},
+		},
+	}
+	buf := emitOneFunc(t, x64abi.MacSysV(), fn)
+	_, target := findCtxSwitchInternalTarget(t, buf)
+	end := bytes.Index(buf[target:], []byte{0xff, 0xe0, 0xc3})
+	if end < 0 {
+		t.Fatalf("portable ctx_switch lacks jmp/ret resume tail: % x", buf[target:])
+	}
+	stub := buf[target : target+end+3]
+	if !bytes.HasPrefix(stub, []byte{0x48, 0x81, 0xec, 0x30, 0x00, 0x00, 0x00}) {
+		t.Fatalf("portable ctx_switch lacks 48-byte frame: % x", stub)
+	}
+	if bytes.Contains(stub, []byte{0xf3, 0x0f, 0x01, 0x2a}) ||
+		bytes.Contains(stub, []byte{0xf3, 0x48, 0x0f, 0x1e, 0xc8}) {
+		t.Fatalf("portable ctx_switch emitted CET instructions: % x", stub)
+	}
+	if bytes.Contains(stub, []byte{0x41, 0x57}) ||
+		bytes.Contains(stub, []byte{0x41, 0x5f}) {
+		t.Fatalf("portable ctx_switch stores r15: % x", stub)
+	}
+}
+
+func TestShadowStackTokenEmitsLinuxMapShadowStack(t *testing.T) {
+	code := emitOneFunc(t, x64abi.LinuxSysV(), ir.IRFunc{
+		Name:        "__test_shadow_stack_token",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 65536},
+			{Kind: ir.IRShadowStackToken},
+			{Kind: ir.IRReturn},
+		},
+	})
+	wantSyscall := []byte{0xb8, 0xc5, 0x01, 0x00, 0x00, 0x0f, 0x05}
+	if !bytes.Contains(code, wantSyscall) {
+		t.Fatalf("shadow_stack_token lacks map_shadow_stack syscall: % x", code)
+	}
+	if !bytes.Contains(code, []byte{0x48, 0x3d, 0x01, 0xf0, 0xff, 0xff}) {
+		t.Fatalf("shadow_stack_token lacks Linux syscall error guard: % x", code)
+	}
+}
+
+func TestShadowStackTokenEmitsNullForLegacySysV(t *testing.T) {
+	code := emitOneFunc(t, x64abi.MacSysV(), ir.IRFunc{
+		Name:        "__test_legacy_shadow_stack_token",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 65536},
+			{Kind: ir.IRShadowStackToken},
+			{Kind: ir.IRReturn},
+		},
+	})
+	if bytes.Contains(code, []byte{0xb8, 0xc5, 0x01, 0x00, 0x00, 0x0f, 0x05}) {
+		t.Fatalf("legacy shadow token emitted Linux map_shadow_stack syscall: % x", code)
+	}
+	if !bytes.Contains(code, []byte{0x58, 0x31, 0xc0, 0x50}) {
+		t.Fatalf("legacy shadow token lacks pop/null/push sequence: % x", code)
 	}
 }
 
@@ -2299,6 +2364,33 @@ func TestABIDiagnosticEmitSharedRejectsInvalidFrameSlots(t *testing.T) {
 				t.Fatalf("emitted %d bytes before rejecting invalid slots", len(e.Buf))
 			}
 		})
+	}
+}
+
+func TestEmitSharedRejectsForgedIntelTargetFeatureSource(t *testing.T) {
+	emitFn := NewEmitFunc(x64abi.LinuxSysV())
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	err := emitFn(
+		e,
+		ir.IRFunc{Name: "__test_forged_intel_target"},
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{TargetFeatures: x64.TargetFeatures{
+			Source:   x64.TargetFeatureSourceIntelCPUID,
+			Features: []x64.TargetFeature{x64.TargetFeatureSSE2},
+		}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "requires a validated Intel profile") {
+		t.Fatalf("forged Intel target feature error = %v", err)
+	}
+	if len(e.Buf) != 0 {
+		t.Fatalf("emitted %d bytes before rejecting forged Intel target features", len(e.Buf))
 	}
 }
 

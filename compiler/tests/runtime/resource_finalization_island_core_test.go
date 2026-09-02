@@ -12,11 +12,11 @@ func main() -> Int
 uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
-        free(isl)
-        free(isl)
+        drop(isl)
+        drop(isl)
     }
     return 0
-`, "cannot use freed resource 'isl'")
+`, "cannot use dropped resource 'isl'")
 }
 
 func TestIslandFinalizationRejectsIslandMakeAfterFree(t *testing.T) {
@@ -25,11 +25,11 @@ func main() -> Int
 uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
-        free(isl)
+        drop(isl)
         let xs: []u8 = core.island_make_u8(isl, 1)
     }
     return 0
-`, "cannot use freed resource 'isl'")
+`, "cannot use dropped resource 'isl'")
 }
 
 func TestIslandResetConsumesSourceToken(t *testing.T) {
@@ -39,8 +39,8 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let next: island = core.island_reset(isl)
-        free(isl)
-        free(next)
+        drop(isl)
+        drop(next)
     }
     return 0
 `, "cannot use consumed value 'isl'")
@@ -55,7 +55,7 @@ uses alloc, islands, mem:
         let alias: island = isl
         let next: island = core.island_reset(isl)
         let xs: []u8 = core.island_make_u8(alias, 1)
-        free(next)
+        drop(next)
         return xs[0]
     }
     return 0
@@ -70,7 +70,7 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         let old: []u8 = core.island_make_u8(isl, 1)
         let next: island = core.island_reset(isl)
-        free(next)
+        drop(next)
         return old[0]
     }
     return 0
@@ -85,7 +85,7 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         let old: []u8 = core.island_make_u8(isl, 1)
         let next: island = core.island_reset(isl)
-        free(next)
+        drop(next)
     }
     return 0
 `, "cannot reset island 'isl' while borrowed slice 'old' is alive")
@@ -102,7 +102,7 @@ uses alloc, islands, mem:
         let next: island = core.island_reset(isl)
         let fresh: []u8 = core.island_make_u8(next, 1)
         let value: Int = old[0] + fresh[0]
-        free(next)
+        drop(next)
         return value
     }
     return 0
@@ -118,7 +118,7 @@ uses alloc, islands, mem:
         let next: island = core.island_reset(isl)
         let fresh: []u8 = core.island_make_u8(next, 1)
         let value: Int = fresh[0]
-        free(next)
+        drop(next)
         return value
     }
     return 0
@@ -132,11 +132,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         if 1:
-            free(isl)
-        free(isl)
+            drop(isl)
+        drop(isl)
     }
     return 0
-`, "may have been freed after control-flow merge")
+`, "may have been dropped after control-flow merge")
 }
 
 func TestIslandFinalizationReportsMaybeFreedAfterLoop(t *testing.T) {
@@ -147,12 +147,12 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         var i: Int = 0
         while i < 1:
-            free(isl)
+            drop(isl)
             i = i + 1
-        free(isl)
+        drop(isl)
     }
     return 0
-`, "may have been freed after control-flow merge")
+`, "may have been dropped after control-flow merge")
 }
 
 func TestIslandFinalizationReportsMaybeFreedAfterMatch(t *testing.T) {
@@ -171,13 +171,13 @@ uses alloc, islands, mem:
         let choice: Choice = choose()
         match choice:
         case Choice.freeit:
-            free(isl)
+            drop(isl)
         case Choice.keep:
             let kept: Int = 0
-        free(isl)
+        drop(isl)
     }
     return 0
-`, "may have been freed after control-flow merge")
+`, "may have been dropped after control-flow merge")
 }
 
 func TestIslandFinalizationRejectsAliasDoubleFree(t *testing.T) {
@@ -187,11 +187,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let alias: island = isl
-        free(isl)
-        free(alias)
+        drop(isl)
+        drop(alias)
     }
     return 0
-`, "cannot use freed resource 'alias'")
+`, "cannot use dropped resource 'alias'")
 }
 
 func TestIslandFinalizationRejectsStructFieldAliasDoubleFree(t *testing.T) {
@@ -204,11 +204,11 @@ uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let alias: IslandBox = box
-        free(box.handle)
-        free(alias.handle)
+        drop(box.handle)
+        drop(alias.handle)
     }
     return 0
-`, "cannot use freed resource 'alias.handle'")
+`, "cannot use dropped resource 'alias.handle'")
 }
 
 func TestIslandFinalizationRejectsGenericStructFieldAliasDoubleFree(t *testing.T) {
@@ -221,11 +221,11 @@ uses alloc, islands, mem:
     unsafe {
         let box: Box<island> = Box<island>{value: core.island_new(16)}
         let alias: Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
-`, "cannot use freed resource 'alias.value'")
+`, "cannot use dropped resource 'alias.value'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleGenericStructFieldAliasDoubleFree(
@@ -245,8 +245,8 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.Box<island> = resources.Box<island>{value: core.island_new(16)}
         let alias: resources.Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `,
@@ -255,7 +255,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'alias.value'",
+		"cannot use dropped resource 'alias.value'",
 	)
 }
 
@@ -269,11 +269,11 @@ uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let alias: island = box.handle
-        free(box.handle)
-        free(alias)
+        drop(box.handle)
+        drop(alias)
     }
     return 0
-`, "cannot use freed resource 'alias'")
+`, "cannot use dropped resource 'alias'")
 }
 
 func TestIslandTransferRejectsAggregateAliasFieldReuse(t *testing.T) {
@@ -290,7 +290,7 @@ uses alloc, islands, mem:
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let alias: IslandBox = box
         let _: OuterBox = OuterBox(inner: box)
-        free(alias.handle)
+        drop(alias.handle)
     }
     return 0
 `, "cannot use consumed value 'alias.handle'")
@@ -314,7 +314,7 @@ uses alloc, islands, mem:
         let holder: HolderBox = HolderBox(inner: box)
         let alias: IslandBox = holder.inner
         let _: OuterBox = OuterBox(inner: holder.inner)
-        free(alias.handle)
+        drop(alias.handle)
     }
     return 0
 `, "cannot use consumed value 'alias.handle'")
@@ -329,7 +329,7 @@ func main() -> Int
 uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
-        free(box.handle)
+        drop(box.handle)
     }
     return 0
 `)
@@ -348,7 +348,7 @@ uses alloc, islands, mem:
         var box: IslandBox = IslandBox(handle: left)
         if 1:
             box = IslandBox(handle: right)
-        free(box.handle)
+        drop(box.handle)
     }
     return 0
 `, "ambiguous resource provenance for 'box.handle'")
@@ -369,11 +369,11 @@ uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let other: island = unwrap(box)
-        free(box.handle)
-        free(other)
+        drop(box.handle)
+        drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsInterproceduralStructFieldReturnAmbiguity(
@@ -394,7 +394,7 @@ uses alloc, islands, mem:
     unsafe {
         let pair: Pair = Pair(left: core.island_new(16), right: core.island_new(32))
         let picked: island = pick(pair, 1)
-        free(picked)
+        drop(picked)
     }
     return 0
 `, "return mixes resource provenance")
@@ -410,11 +410,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = alias(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsTransitiveInterproceduralAliasDoubleFree(
@@ -432,11 +432,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleTransitiveInterproceduralAliasDoubleFree(
@@ -459,8 +459,8 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = resources.alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `,
@@ -469,7 +469,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }
 
@@ -485,11 +485,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = branch_alias(isl, 1)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsAmbiguousResourceReturn(t *testing.T) {
@@ -505,7 +505,7 @@ uses alloc, islands, mem:
         let left: island = core.island_new(16)
         let right: island = core.island_new(16)
         let picked: island = choose_island(left, right, 1)
-        free(picked)
+        drop(picked)
     }
     return 0
 `, "return mixes resource provenance")
@@ -525,7 +525,7 @@ uses alloc, islands, mem:
         let left: island = core.island_new(16)
         let right: island = core.island_new(16)
         let picked: island = choose_island(left, right, 1)
-        free(picked)
+        drop(picked)
     }
     return 0
 `, "ambiguous resource provenance for 'picked'")
@@ -566,8 +566,8 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = recursive_alias(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `, "ambiguous resource provenance for 'other'")
@@ -585,11 +585,11 @@ uses alloc, islands, mem:
         match msg:
         case MoveMsg.take(other):
             let alias: island = other
-            free(other)
-            free(alias)
+            drop(other)
+            drop(alias)
     }
     return 0
-`, "cannot use freed resource 'alias'")
+`, "cannot use dropped resource 'alias'")
 }
 
 func TestIslandFinalizationRejectsInterproceduralEnumPayloadAliasDoubleFree(
@@ -611,11 +611,11 @@ uses alloc, islands, mem:
         let other: island = unwrap(msg)
         match msg:
         case MoveMsg.take(handle):
-            free(handle)
-            free(other)
+            drop(handle)
+            drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleEnumPayloadAliasDoubleFree(t *testing.T) {
@@ -640,8 +640,8 @@ uses alloc, islands, mem:
         let other: island = resources.unwrap(msg)
         match msg:
         case resources.MoveMsg.take(handle):
-            free(handle)
-            free(other)
+            drop(handle)
+            drop(other)
     }
     return 0
 `,
@@ -650,6 +650,6 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }

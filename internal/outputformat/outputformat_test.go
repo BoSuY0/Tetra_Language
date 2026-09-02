@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -133,6 +134,45 @@ func TestWriteStructuredFilesBothWritesJSONAndTOONFromSameModel(t *testing.T) {
 		jsonValue.(map[string]any)["status"] != toonValue.(map[string]any)["status"] ||
 		jsonValue.(map[string]any)["count"] != toonValue.(map[string]any)["count"] {
 		t.Fatalf("json/toon semantic mismatch:\njson=%s\ntoon=%s\nconverted=%s", jsonRaw, toonRaw, converted)
+	}
+}
+
+func TestWriteStructuredFilesCanonicalJSONKeepsBothPayloadsEquivalent(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "summary.json")
+	value := map[string]any{"z": 2, "a": 1}
+	written, err := WriteStructuredFilesCanonicalJSON(path, Both, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(written) != 2 {
+		t.Fatalf("written paths = %#v", written)
+	}
+	jsonRaw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(jsonRaw) != `{"a":1,"z":2}` {
+		t.Fatalf("canonical JSON = %q", jsonRaw)
+	}
+	toonRaw, err := os.ReadFile(filepath.Join(dir, "summary.toon"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	converted, err := toon.ConvertTOONToJSON(toonRaw, toon.DefaultDecoderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jsonValue any
+	var toonValue any
+	if err := json.Unmarshal(jsonRaw, &jsonValue); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(converted, &toonValue); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(jsonValue, toonValue) {
+		t.Fatalf("json/toon semantic mismatch: json=%s toon=%s", jsonRaw, toonRaw)
 	}
 }
 

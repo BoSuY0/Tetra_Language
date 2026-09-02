@@ -186,11 +186,35 @@ extension ControlCenterSurface:
         return 0
 
 func flagship_root_block(rect: surface.Rect) -> block.LegacyBlock:
-    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 42, 0))
-    let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(24), block.asset_none())
+    let paint: block.PaintSpec = block.paint_stack2(
+        block.paint_layer_fill_radius(morph.theme_dark(), 0),
+        block.paint_layer_overlay(morph.accent(), 42, 0)
+    )
+    let props: block.LegacyBlockProps = block.props(
+        block.layout_overlay(rect, 0),
+        paint,
+        block.text_none(),
+        block.image_none(),
+        block.input_none(),
+        block.event_none(),
+        block.state_base(),
+        block.motion_none(),
+        block.accessibility_region(24),
+        block.asset_none()
+    )
     return block.make(block.id(1), block.id_none(), props)
 
-func build_flagship_recipe_evidence(active_screen: Int, selected_profile: Int, dry_run: Bool, refresh_count: Int, command_open: Bool, settings_edit_count: Int, selected_log: Int, error_retry_count: Int, blocked_dialog_open: Bool) -> FlagshipRecipeEvidence
+func build_flagship_recipe_evidence(
+    active_screen: Int,
+    selected_profile: Int,
+    dry_run: Bool,
+    refresh_count: Int,
+    command_open: Bool,
+    settings_edit_count: Int,
+    selected_log: Int,
+    error_retry_count: Int,
+    blocked_dialog_open: Bool
+) -> FlagshipRecipeEvidence
 uses alloc, mem:
     let root_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 1180, h: 760)
     let shell_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 1180, h: 760)
@@ -234,9 +258,23 @@ uses alloc, mem:
     let shell_block: block.LegacyBlock = morph.expand_region_panel(2, 1, shell_rect, 18)
     let shell: Int = block.tree_add_child(tree, parent_root, shell_block, shell_rect)
     let nav_active: Bool = active_screen == 2
-    let nav_block: block.LegacyBlock = morph.expand_control_action(3, 2, nav_rect, 10, 1401, nav_active)
+    let nav_block: block.LegacyBlock = morph.expand_control_action(
+        3,
+        2,
+        nav_rect,
+        10,
+        1401,
+        nav_active
+    )
     let nav: Int = block.tree_add_child(tree, parent_shell, nav_block, nav_rect)
-    let tb: block.LegacyBlock = morph.expand_control_action(4, 2, toolbar_rect, 12, 1402, command_open)
+    let tb: block.LegacyBlock = morph.expand_control_action(
+        4,
+        2,
+        toolbar_rect,
+        12,
+        1402,
+        command_open
+    )
     let toolbar: Int = block.tree_add_child(tree, parent_shell, tb, toolbar_rect)
     let dashboard_block: block.LegacyBlock = morph.expand_region_panel(5, 2, dashboard_rect, 16)
     let dashboard: Int = block.tree_add_child(tree, parent_shell, dashboard_block, dashboard_rect)
@@ -245,29 +283,85 @@ uses alloc, mem:
     let settings_block: block.LegacyBlock = morph.expand_field_text(7, 5, 18, settings_rect, 18, 8)
     let settings: Int = block.tree_add_child(tree, parent_dashboard, settings_block, settings_rect)
     let log_active: Bool = selected_log > 0
-    let logs_block: block.LegacyBlock = morph.expand_control_action(8, 5, logs_rect, 14, 1403, log_active)
+    let logs_block: block.LegacyBlock = morph.expand_control_action(
+        8,
+        5,
+        logs_rect,
+        14,
+        1403,
+        log_active
+    )
     let logs: Int = block.tree_add_child(tree, parent_dashboard, logs_block, logs_rect)
     let status_block: block.LegacyBlock = morph.expand_label(9, 2, 6, status_rect, 18)
     let status: Int = block.tree_add_child(tree, parent_shell, status_block, status_rect)
     let error_active: Bool = error_retry_count > 0
-    let eb: block.LegacyBlock = morph.expand_control_action(10, 5, error_rect, 13, 1404, error_active)
+    let eb: block.LegacyBlock = morph.expand_control_action(
+        10,
+        5,
+        error_rect,
+        13,
+        1404,
+        error_active
+    )
     let error: Int = block.tree_add_child(tree, parent_dashboard, eb, error_rect)
     let dialog_block: block.LegacyBlock = morph.expand_region_panel(11, 2, dialog_rect, 20)
     let dialog: Int = block.tree_add_child(tree, parent_shell, dialog_block, dialog_rect)
-    let metric_b: block.LegacyBlock = morph.expand_control_action(12, 5, metric_rect, 12, 1405, dry_run)
+    let metric_b: block.LegacyBlock = morph.expand_control_action(
+        12,
+        5,
+        metric_rect,
+        12,
+        1405,
+        dry_run
+    )
     let metric: Int = block.tree_add_child(tree, parent_dashboard, metric_b, metric_rect)
     let toast_active: Bool = refresh_count > 0
-    let tt: block.LegacyBlock = morph.expand_control_action(13, 5, toast_rect, 15, 1406, toast_active)
+    let tt: block.LegacyBlock = morph.expand_control_action(
+        13,
+        5,
+        toast_rect,
+        15,
+        1406,
+        toast_active
+    )
     let toast: Int = block.tree_add_child(tree, parent_dashboard, tt, toast_rect)
     let tab_active: Bool = active_screen == 5
-    let tab_block: block.LegacyBlock = morph.expand_control_action(14, 5, tab_rect, 10, 1407, tab_active)
+    let tab_block: block.LegacyBlock = morph.expand_control_action(
+        14,
+        5,
+        tab_rect,
+        10,
+        1407,
+        tab_active
+    )
     let tab: Int = block.tree_add_child(tree, parent_dashboard, tab_block, tab_rect)
-    let empty_block: block.LegacyBlock = morph.expand_control_action(15, 5, empty_rect, 11, 1408, false)
+    let empty_block: block.LegacyBlock = morph.expand_control_action(
+        15,
+        5,
+        empty_rect,
+        11,
+        1408,
+        false
+    )
     let empty: Int = block.tree_add_child(tree, parent_dashboard, empty_block, empty_rect)
-    let rb: block.LegacyBlock = morph.expand_control_action(16, 5, rebuild_rect, 14, 1409, toast_active)
+    let rb: block.LegacyBlock = morph.expand_control_action(
+        16,
+        5,
+        rebuild_rect,
+        14,
+        1409,
+        toast_active
+    )
     let rebuild: Int = block.tree_add_child(tree, parent_dashboard, rb, rebuild_rect)
     let profile_active: Bool = selected_profile == 3
-    let pb: block.LegacyBlock = morph.expand_control_action(17, 5, profile_rect, 12, 1410, profile_active)
+    let pb: block.LegacyBlock = morph.expand_control_action(
+        17,
+        5,
+        profile_rect,
+        12,
+        1410,
+        profile_active
+    )
     let profile: Int = block.tree_add_child(tree, parent_dashboard, pb, profile_rect)
     let app_state_block: block.LegacyBlock = morph.expand_label(18, 2, 7, state_rect, 18)
     let app_state: Int = block.tree_add_child(tree, parent_shell, app_state_block, state_rect)
@@ -364,8 +458,28 @@ uses alloc, mem:
     let metrics_ok: Bool = metric == 12 && toast == 13 && tab == 14 && empty == 15
     let action_ids_ok: Bool = rebuild == 16 && profile == 17 && app_state == 18
     if shell_ok && dashboard_ok && status_ids_ok && metrics_ok && action_ids_ok:
-        return FlagshipRecipeEvidence(recipe_count: 16, block_count: block.tree_len(tree), product_surface_count: 9, interaction_count: interaction_count, app_shell_state_count: app_shell_state_count, tree_status: valid, recipes_safe: recipes_safe, expansions_valid: expansions_valid, a11y_projection: morph.accessibility_projection_ok(18, 7, 18))
-    return FlagshipRecipeEvidence(recipe_count: 0, block_count: block.tree_len(tree), product_surface_count: 0, interaction_count: interaction_count, app_shell_state_count: app_shell_state_count, tree_status: valid, recipes_safe: false, expansions_valid: false, a11y_projection: false)
+        return FlagshipRecipeEvidence(
+            recipe_count: 16,
+            block_count: block.tree_len(tree),
+            product_surface_count: 9,
+            interaction_count: interaction_count,
+            app_shell_state_count: app_shell_state_count,
+            tree_status: valid,
+            recipes_safe: recipes_safe,
+            expansions_valid: expansions_valid,
+            a11y_projection: morph.accessibility_projection_ok(18, 7, 18),
+        )
+    return FlagshipRecipeEvidence(
+        recipe_count: 0,
+        block_count: block.tree_len(tree),
+        product_surface_count: 0,
+        interaction_count: interaction_count,
+        app_shell_state_count: app_shell_state_count,
+        tree_status: valid,
+        recipes_safe: false,
+        expansions_valid: false,
+        a11y_projection: false,
+    )
 
 func bool_count(value: Bool) -> Int:
     if value:
@@ -388,25 +502,125 @@ func rect_contains(rect: surface.Rect, x: Int, y: Int) -> Bool:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: ControlCenterSurface = ControlCenterSurface(activeScreen: 1, selectedProfile: 2, dryRunEnabled: true, refreshCount: 0, commandPaletteOpen: false, settingsEditCount: 0, selectedLog: 0, errorRetryCount: 0, blockedDialogOpen: false)
+    var app: ControlCenterSurface = ControlCenterSurface(
+        activeScreen: 1,
+        selectedProfile: 2,
+        dryRunEnabled: true,
+        refreshCount: 0,
+        commandPaletteOpen: false,
+        settingsEditCount: 0,
+        selectedLog: 0,
+        errorRetryCount: 0,
+        blockedDialogOpen: false,
+    )
     var win: surface.Surface = surface.open("Surface Migration Control Center", 1180, 760)
-    let open_profiles: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 48, y: 140, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 1, text_len: 0)
+    let open_profiles: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 48,
+        y: 140,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 1,
+        text_len: 0,
+    )
     let profiles_status: Int = ControlCenterSurface.event(app, open_profiles)
-    let choose_performance: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 580, y: 264, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 2, text_len: 0)
+    let choose_performance: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 580,
+        y: 264,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 2,
+        text_len: 0,
+    )
     let performance_status: Int = ControlCenterSurface.event(app, choose_performance)
-    let toggle_dry_run: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 300, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 3, text_len: 0)
+    let toggle_dry_run: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 300,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 3,
+        text_len: 0,
+    )
     let dry_run_status: Int = ControlCenterSurface.event(app, toggle_dry_run)
-    let refresh: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 480, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 4, text_len: 0)
+    let refresh: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 480,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 4,
+        text_len: 0,
+    )
     let refresh_status: Int = ControlCenterSurface.event(app, refresh)
-    let open_command: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 680, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 5, text_len: 0)
+    let open_command: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 680,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 5,
+        text_len: 0,
+    )
     let command_status: Int = ControlCenterSurface.event(app, open_command)
-    let edit_settings: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 300, y: 400, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 6, text_len: 0)
+    let edit_settings: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 300,
+        y: 400,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 6,
+        text_len: 0,
+    )
     let settings_status: Int = ControlCenterSurface.event(app, edit_settings)
-    let select_log: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 320, y: 452, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 7, text_len: 0)
+    let select_log: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 320,
+        y: 452,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 7,
+        text_len: 0,
+    )
     let log_status: Int = ControlCenterSurface.event(app, select_log)
-    let retry_error: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 680, y: 452, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 8, text_len: 0)
+    let retry_error: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 680,
+        y: 452,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 8,
+        text_len: 0,
+    )
     let error_status: Int = ControlCenterSurface.event(app, retry_error)
-    let open_blocked_dialog: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 840, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 9, text_len: 0)
+    let open_blocked_dialog: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 840,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 9,
+        text_len: 0,
+    )
     let blocked_dialog_status: Int = ControlCenterSurface.event(app, open_blocked_dialog)
     let a: Int = app.activeScreen
     let p: Int = app.selectedProfile

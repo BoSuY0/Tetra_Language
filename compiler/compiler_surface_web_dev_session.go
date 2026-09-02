@@ -321,7 +321,7 @@ func countASTNumberLiteral(root any, literal int32) int {
 			}
 			seen[pointer] = true
 			if expr, ok := value.Interface().(*frontend.NumberExpr); ok {
-				if expr.Value == literal {
+				if exact, ok := expr.Int32Value(); ok && exact == literal {
 					count++
 				}
 				return

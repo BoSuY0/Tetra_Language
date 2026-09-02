@@ -19,20 +19,25 @@ release_artifact="${TETRA_TEST_RELEASE_ARTIFACT:-tetra.release.v${release_slug}.
 
 usage() {
   cat <<'USAGE'
-Usage: bash scripts/ci/test.sh [--frontend-focused]
+Usage: bash scripts/ci/test.sh [--frontend-focused | --knowledge-graph-focused]
 
 Runs the canonical Go test suite:
 - gofmt -l formatting gate for tracked and untracked Go files
 - line-length validator for maintained source, scripts, docs, and CI files
-- go test ./compiler/... -count=1
-- go test ./cli/... -count=1
-- go test ./tools/... -count=1
+- knowledge-graph entrypoint regression tests
+- go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
 
 Focused targets:
+- --knowledge-graph-focused:
+  - formatting and line-length gates
+  - knowledge-graph and Todium Scope Engine integration tests
+  - knowledge-graph known-answer baseline
+  - focused test-script contract test
+  - no broad compiler, CLI, or tools Go test suite
 - --frontend-focused:
   - go test ./compiler/internal/frontend ./compiler -run 'Lex|Parser|Flow|Diagnostic|Stabilization'
-    -count=1
-  - go test ./compiler/internal/backend/wasm32_web -count=1
+    -count=1 -timeout=45m
+  - go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m
 USAGE
 }
 
@@ -45,6 +50,10 @@ if [[ $# -gt 0 ]]; then
       ;;
     --frontend-focused)
       mode="frontend-focused"
+      shift
+      ;;
+    --knowledge-graph-focused)
+      mode="knowledge-graph-focused"
       shift
       ;;
     *)
@@ -96,17 +105,29 @@ GOTELEMETRY=off \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
 
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tools.test_knowledge_graph
+bash scripts/tools/test_todium_scope.sh
+PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
+
 case "$mode" in
   canonical)
-    go test ./compiler/... -count=1
-    go test ./cli/... -count=1
-    go test ./tools/... -count=1
+    go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
     ;;
   frontend-focused)
     go test ./compiler/internal/frontend ./compiler \
       -run 'Lex|Parser|Flow|Diagnostic|Stabilization' \
-      -count=1
-    go test ./compiler/internal/backend/wasm32_web -count=1
+      -count=1 \
+      -timeout=45m
+    go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m
+    ;;
+  knowledge-graph-focused)
+    GOTELEMETRY=off \
+      GOCACHE="$repo_root/.cache/go-build-line-length" \
+      GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
+      go test ./tools/scriptstest/test_all \
+      -run 'TestCanonicalTestScript.*FocusedTargets' \
+      -count=1 \
+      -timeout=5m
     ;;
 esac
 

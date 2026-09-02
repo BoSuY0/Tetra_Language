@@ -7,6 +7,9 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/backend/islandv2"
+	"tetra_language/compiler/internal/backend/wasmrdata"
+	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
 )
@@ -19,12 +22,15 @@ const (
 )
 
 type Function struct {
-	Name        string
-	ExportName  string
-	ParamSlots  int
-	LocalSlots  int
-	ReturnSlots int
-	Instrs      []ir.IRInstr
+	Name              string
+	ExportName        string
+	ParamSlots        int
+	LocalSlots        int
+	ReturnSlots       int
+	ParamScalarKinds  []ir.IRScalarKindV1
+	LocalScalarKinds  []ir.IRScalarKindV1
+	ReturnScalarKinds []ir.IRScalarKindV1
+	Instrs            []ir.IRInstr
 }
 
 type Object struct {
@@ -77,6 +83,14 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 	imports := []wasmImportSpec{
 		{Module: webImportModule, Name: "console_log", ParamSlots: 2, ReturnSlots: 0},
 		{Module: webImportModule, Name: "panic", ParamSlots: 3, ReturnSlots: 0},
+	}
+	for _, fn := range funcs {
+		if wasmscalar.HasDivisionTrap(fn.Instrs) {
+			imports = append(imports, wasmImportSpec{
+				Module: "tetra.runtime", Name: "scalar_trap_v1", ParamSlots: 1, ReturnSlots: 0,
+			})
+			break
+		}
 	}
 	usedSurface := make(map[string]struct{})
 	usedSurfaceV2 := make(map[string]struct{})
@@ -197,8 +211,16 @@ func codegenObjectWithDataPrefix(
 	dataPrefix [][]byte,
 	reserveDevStringGrowth bool,
 ) (*Object, error) {
+	if err := islandv2.ValidateCodegenTarget("wasm32-web", funcs); err != nil {
+		return nil, err
+	}
 	if len(funcs) == 0 {
 		return nil, fmt.Errorf("wasm backend: no functions to compile")
+	}
+	for _, fn := range funcs {
+		if err := ir.RejectSynchronousAsyncFallbackV1("wasm32-web", fn); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]Function, 0, len(funcs))
 	globalSlots := 0
@@ -219,12 +241,15 @@ func codegenObjectWithDataPrefix(
 			return nil, err
 		}
 		out = append(out, Function{
-			Name:        fn.Name,
-			ExportName:  fn.ExportName,
-			ParamSlots:  fn.ParamSlots,
-			LocalSlots:  fn.LocalSlots,
-			ReturnSlots: fn.ReturnSlots,
-			Instrs:      fn.Instrs,
+			Name:              fn.Name,
+			ExportName:        fn.ExportName,
+			ParamSlots:        fn.ParamSlots,
+			LocalSlots:        fn.LocalSlots,
+			ReturnSlots:       fn.ReturnSlots,
+			ParamScalarKinds:  append([]ir.IRScalarKindV1(nil), fn.ParamScalarKinds...),
+			LocalScalarKinds:  append([]ir.IRScalarKindV1(nil), fn.LocalScalarKinds...),
+			ReturnScalarKinds: append([]ir.IRScalarKindV1(nil), fn.ReturnScalarKinds...),
+			Instrs:            fn.Instrs,
 		})
 		functionSigs[fn.Name] = wasmFunctionSignature{
 			ParamSlots:  fn.ParamSlots,
@@ -304,18 +329,24 @@ func LinkObject(obj *Object) ([]byte, error) {
 
 	typeIdxBySig := map[string]uint32{}
 	var typeEntries []wasmFuncType
-	typeIndex := func(params int, returns int) uint32 {
-		key := fmt.Sprintf("p%d-r%d", params, returns)
+	typeIndexTypes := func(params []byte, returns []byte) uint32 {
+		key := string(params) + "|" + string(returns)
 		if idx, ok := typeIdxBySig[key]; ok {
 			return idx
 		}
 		idx := uint32(len(typeEntries))
 		typeIdxBySig[key] = idx
 		typeEntries = append(typeEntries, wasmFuncType{
-			paramCount:  params,
-			returnCount: returns,
+			paramTypes:  append([]byte(nil), params...),
+			returnTypes: append([]byte(nil), returns...),
 		})
 		return idx
+	}
+	typeIndex := func(params int, returns int) uint32 {
+		return typeIndexTypes(
+			repeatWasmValueType(wasmscalar.I32ValueType, params),
+			repeatWasmValueType(wasmscalar.I32ValueType, returns),
+		)
 	}
 
 	imports := wasmImportsForObject(obj.Functions)
@@ -329,6 +360,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("wasm backend: missing console_log import")
 	}
+	scalarTrapImport := wasmscalar.NoTrapImport
+	if idx, exists := importIndexByName["scalar_trap_v1"]; exists {
+		scalarTrapImport = idx
+	}
 
 	funcIndexByName := make(map[string]uint32, len(obj.Functions))
 	returnSlotsByName := make(map[string]int, len(obj.Functions))
@@ -339,7 +374,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 	for i, fn := range obj.Functions {
 		funcIndexByName[fn.Name] = uint32(len(imports) + i)
 		returnSlotsByName[fn.Name] = fn.ReturnSlots
-		funcTypeIdx = append(funcTypeIdx, typeIndex(fn.ParamSlots, fn.ReturnSlots))
+		funcTypeIdx = append(funcTypeIdx, typeIndexTypes(
+			wasmscalar.Types(fn.ParamScalarKinds, fn.ParamSlots),
+			wasmscalar.Types(fn.ReturnScalarKinds, fn.ReturnSlots),
+		))
 	}
 	mainFuncIdx, ok := funcIndexByName[mainName]
 	if !ok {
@@ -362,7 +400,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 		return explicitExports[i].ExportName < explicitExports[j].ExportName
 	})
 
-	data := newDataBuilder(obj.ReserveDevStringGrowth)
+	data, err := newDataBuilder(obj.Functions, obj.ReserveDevStringGrowth)
+	if err != nil {
+		return nil, err
+	}
 	codeBodies := make([][]byte, 0, len(obj.Functions))
 	devPatches := make([]devFunctionPatches, 0, len(obj.Functions))
 	const heapGlobalIndex = uint32(0)
@@ -373,6 +414,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 			data,
 			funcIndexByName,
 			int(consoleLogImport),
+			scalarTrapImport,
 			heapGlobalIndex,
 			obj.ReserveDevStringGrowth,
 			&patches,
@@ -382,7 +424,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 		}
 		codeBodies = append(codeBodies, body)
 		if len(patches) > 0 {
-			devPatches = append(devPatches, devFunctionPatches{Name: fn.Name, Ordinal: uint32(ordinal), Patches: patches})
+			devPatches = append(
+				devPatches,
+				devFunctionPatches{Name: fn.Name, Ordinal: uint32(ordinal), Patches: patches},
+			)
 		}
 	}
 
@@ -401,14 +446,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 		writeULEB(sec, uint32(len(typeEntries)))
 		for _, t := range typeEntries {
 			sec.WriteByte(0x60)
-			writeULEB(sec, uint32(t.paramCount))
-			for i := 0; i < t.paramCount; i++ {
-				sec.WriteByte(0x7f) // i32
-			}
-			writeULEB(sec, uint32(t.returnCount))
-			for i := 0; i < t.returnCount; i++ {
-				sec.WriteByte(0x7f) // i32
-			}
+			writeULEB(sec, uint32(len(t.paramTypes)))
+			sec.Write(t.paramTypes)
+			writeULEB(sec, uint32(len(t.returnTypes)))
+			sec.Write(t.returnTypes)
 		}
 	})
 
@@ -483,15 +524,23 @@ func LinkObject(obj *Object) ([]byte, error) {
 		}
 	})
 
-	if len(data.bytes) > 0 {
+	if data.segmentCount() > 0 {
 		writeSection(&module, 11, func(sec *bytes.Buffer) {
-			writeULEB(sec, 1)   // one segment
-			sec.WriteByte(0x00) // active segment for memidx 0
-			sec.WriteByte(0x41) // i32.const
-			writeULEB(sec, dataBase)
-			sec.WriteByte(0x0b) // end expr
-			writeULEB(sec, uint32(len(data.bytes)))
-			sec.Write(data.bytes)
+			writeULEB(sec, data.segmentCount())
+			if len(data.rdata) > 0 {
+				writeWasmActiveDataSegmentV1(
+					sec,
+					dataBase,
+					wasmrdata.PublishBeforeInstance(data.rdata),
+				)
+			}
+			if len(data.mutable) > 0 {
+				writeWasmActiveDataSegmentV1(
+					sec,
+					data.mutableBase(),
+					append([]byte(nil), data.mutable...),
+				)
+			}
 		})
 	}
 
@@ -522,6 +571,11 @@ func LoaderModule(wasmFileName string) []byte {
 	}
 	textRuntimeFileName := escapeJSLiteral(textRuntimeFileName(wasmFileName))
 	wasmFileName = escapeJSLiteral(wasmFileName)
+	scalarTrap := runtimeabi.ScalarTrapContractV1()
+	divideByZeroDiagnostic := escapeJSLiteral(
+		string(scalarTrap.IntegerDivideByZeroDiagnostic),
+	)
+	unknownCodeDiagnostic := escapeJSLiteral(string(scalarTrap.UnknownCodeDiagnostic))
 	src := strings.Join([]string{
 		"const TETRA_WASM_URL = new URL(\"" + wasmFileName + "\", import.meta.url);",
 		"const TETRA_TEXT_RUNTIME_URL = new URL(\"" + textRuntimeFileName + "\", import.meta.url);",
@@ -535,6 +589,30 @@ func LoaderModule(wasmFileName string) []byte {
 		"const TETRA_TEXT_INPUT_MAX_BYTES = 1024 * 1024;",
 		"const TETRA_TEXT_SHAPE_OUTPUT_MAX_BYTES = 1024 * 1024;",
 		"const TETRA_TEXT_RASTER_OUTPUT_MAX_BYTES = 1024 * 1024;",
+		"const TETRA_SCALAR_TRAP_EXIT_EQUIVALENT = 70;",
+		"const TETRA_SCALAR_DIVIDE_BY_ZERO_DIAGNOSTIC = \"" + divideByZeroDiagnostic + "\";",
+		"const TETRA_SCALAR_ABI_MISMATCH_DIAGNOSTIC = \"" + unknownCodeDiagnostic + "\";",
+		"",
+		"class TetraScalarTrapV1 extends Error {",
+		"  constructor(code, diagnostic) {",
+		"    super(diagnostic);",
+		"    this.name = \"TetraScalarTrapV1\";",
+		"    this.trapCode = code >>> 0;",
+		"    this.diagnosticUTF8 = diagnostic;",
+		"    this.exitEquivalent = TETRA_SCALAR_TRAP_EXIT_EQUIVALENT;",
+		"  }",
+		"}",
+		"",
+		"function createScalarRuntimeV1() {",
+		"  return {",
+		"    scalar_trap_v1(code) {",
+		"      const trapCode = code >>> 0;",
+		"      const diagnostic = trapCode === 1 ? TETRA_SCALAR_DIVIDE_BY_ZERO_DIAGNOSTIC : TE" +
+			"TRA_SCALAR_ABI_MISMATCH_DIAGNOSTIC;",
+		"      throw new TetraScalarTrapV1(trapCode, diagnostic);",
+		"    },",
+		"  };",
+		"}",
 		"",
 		"function memoryView(instance) {",
 		"  const memory = instance.exports.memory;",
@@ -1082,6 +1160,7 @@ func LoaderModule(wasmFileName string) []byte {
 		"        throw new Error(\"tetra panic(\" + (code | 0) + \"): \" + message);",
 		"      },",
 		"    },",
+		"    \"tetra.runtime\": createScalarRuntimeV1(),",
 		"    tetra_surface_host_v1: surfaceHost || createSurfaceHost(instanceRef),",
 		"    tetra_surface_host_v2: resolveSurfaceHostV2(instanceRef, surfaceHostV2),",
 		"    tetra_surface_runtime_v2: createSurfaceRuntimeV2(instanceRef, textRuntime),",
@@ -1325,34 +1404,159 @@ func escapeJSLiteral(s string) string {
 }
 
 type wasmFuncType struct {
-	paramCount  int
-	returnCount int
+	paramTypes  []byte
+	returnTypes []byte
+}
+
+func repeatWasmValueType(valueType byte, count int) []byte {
+	out := make([]byte, count)
+	for i := range out {
+		out[i] = valueType
+	}
+	return out
+}
+
+func writeWasmFunctionLocalsV1(body *bytes.Buffer, fn Function, baseLocals int, extraI32 int) {
+	types := make([]byte, 0, baseLocals+extraI32+2)
+	for slot := fn.ParamSlots; slot < fn.LocalSlots; slot++ {
+		kind := ir.IRScalarI32V1
+		if slot < len(fn.LocalScalarKinds) {
+			kind = fn.LocalScalarKinds[slot]
+		}
+		types = append(types, wasmscalar.ValueType(kind))
+	}
+	types = append(types, repeatWasmValueType(wasmscalar.I32ValueType, extraI32)...)
+	if wasmscalar.NeedsI64Temps(fn.Instrs) {
+		types = append(types, wasmscalar.I64ValueType, wasmscalar.I64ValueType)
+	}
+	type localGroup struct {
+		count     uint32
+		valueType byte
+	}
+	groups := make([]localGroup, 0, len(types))
+	for _, valueType := range types {
+		if len(groups) > 0 && groups[len(groups)-1].valueType == valueType {
+			groups[len(groups)-1].count++
+			continue
+		}
+		groups = append(groups, localGroup{count: 1, valueType: valueType})
+	}
+	writeULEB(body, uint32(len(groups)))
+	for _, group := range groups {
+		writeULEB(body, group.count)
+		body.WriteByte(group.valueType)
+	}
+}
+
+func wasmScalarTempsV1(fn Function, tempIdx int, tempVal int, tempByteLen int) wasmscalar.Temps {
+	return wasmscalar.Temps{
+		I32A:  uint32(tempIdx),
+		I32B:  uint32(tempVal),
+		I32OK: uint32(tempByteLen),
+		I64A:  uint32(fn.LocalSlots + 6),
+		I64B:  uint32(fn.LocalSlots + 7),
+	}
 }
 
 type dataBuilder struct {
-	bytes         []byte
-	seen          map[string]uint32
+	rdata         []byte
+	mutable       []byte
+	rdataSeen     map[string]uint32
+	mutableSeen   map[string]uint32
 	reserveGrowth bool
 }
 
-func newDataBuilder(reserveGrowth bool) *dataBuilder {
-	return &dataBuilder{seen: make(map[string]uint32), reserveGrowth: reserveGrowth}
-}
-
-func (d *dataBuilder) addString(raw []byte) uint32 {
-	key := string(raw)
-	if off, ok := d.seen[key]; ok {
-		return off
+func newDataBuilder(functions []Function, reserveGrowth bool) (*dataBuilder, error) {
+	d := &dataBuilder{
+		rdataSeen:     make(map[string]uint32),
+		mutableSeen:   make(map[string]uint32),
+		reserveGrowth: reserveGrowth,
 	}
-	off := uint32(len(d.bytes))
-	d.bytes = append(d.bytes, raw...)
-	if d.reserveGrowth {
-		for len(d.bytes) < int(off)+dataStringSlotCapacity(len(raw)) {
-			d.bytes = append(d.bytes, 0)
+	for _, fn := range functions {
+		for _, instr := range fn.Instrs {
+			if instr.Kind != ir.IRStrLit {
+				continue
+			}
+			if err := d.addString(instr.Str, instr.BlobStorage); err != nil {
+				return nil, fmt.Errorf(
+					"wasm backend: function '%s' string/blob: %w",
+					fn.Name,
+					err,
+				)
+			}
 		}
 	}
-	d.seen[key] = off
-	return off
+	if uint64(dataBase)+uint64(len(d.rdata))+uint64(len(d.mutable)) > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("wasm backend: static data exceeds addressable heap layout")
+	}
+	return d, nil
+}
+
+func (d *dataBuilder) addString(raw []byte, storage ir.IRBlobStorageV1) error {
+	key := string(raw)
+	var payload *[]byte
+	var seen map[string]uint32
+	switch storage {
+	case ir.IRBlobStorageImmutableV1:
+		payload = &d.rdata
+		seen = d.rdataSeen
+	case ir.IRBlobStorageMutableV1:
+		payload = &d.mutable
+		seen = d.mutableSeen
+	default:
+		return fmt.Errorf("invalid blob storage class %d", storage)
+	}
+	if _, ok := seen[key]; ok {
+		return nil
+	}
+	off := uint32(len(*payload))
+	*payload = append(*payload, raw...)
+	if d.reserveGrowth {
+		for len(*payload) < int(off)+dataStringSlotCapacity(len(raw)) {
+			*payload = append(*payload, 0)
+		}
+	}
+	seen[key] = off
+	return nil
+}
+
+func (d *dataBuilder) address(raw []byte, storage ir.IRBlobStorageV1) (uint32, error) {
+	key := string(raw)
+	switch storage {
+	case ir.IRBlobStorageImmutableV1:
+		off, ok := d.rdataSeen[key]
+		if !ok {
+			return 0, fmt.Errorf("wasm backend: immutable blob was not collected")
+		}
+		return dataBase + off, nil
+	case ir.IRBlobStorageMutableV1:
+		off, ok := d.mutableSeen[key]
+		if !ok {
+			return 0, fmt.Errorf("wasm backend: mutable blob was not collected")
+		}
+		return d.mutableBase() + off, nil
+	default:
+		return 0, fmt.Errorf("wasm backend: invalid blob storage class %d", storage)
+	}
+}
+
+func (d *dataBuilder) mutableBase() uint32 {
+	return dataBase + uint32(len(d.rdata))
+}
+
+func (d *dataBuilder) rdataInterval() wasmrdata.IntervalV1 {
+	return wasmrdata.IntervalV1{Offset: dataBase, Bytes: uint32(len(d.rdata))}
+}
+
+func (d *dataBuilder) segmentCount() uint32 {
+	var count uint32
+	if len(d.rdata) > 0 {
+		count++
+	}
+	if len(d.mutable) > 0 {
+		count++
+	}
+	return count
 }
 
 func dataStringSlotCapacity(length int) int {
@@ -1362,7 +1566,59 @@ func dataStringSlotCapacity(length int) int {
 }
 
 func (d *dataBuilder) maxUsed() uint32 {
-	return dataBase + uint32(len(d.bytes))
+	return dataBase + uint32(len(d.rdata)) + uint32(len(d.mutable))
+}
+
+func writeWasmActiveDataSegmentV1(sec *bytes.Buffer, offset uint32, payload []byte) {
+	sec.WriteByte(0x00) // active segment for memidx 0
+	sec.WriteByte(0x41) // i32.const
+	writeSLEB32(sec, int32(offset))
+	sec.WriteByte(0x0b) // end expr
+	writeULEB(sec, uint32(len(payload)))
+	sec.Write(payload)
+}
+
+func emitImmutableRDataStoreGuardV1(
+	body *bytes.Buffer,
+	data *dataBuilder,
+	addressLocal int,
+	storeBytes uint32,
+) error {
+	lower, end, active, err := wasmrdata.GuardBoundsV1(
+		data.rdataInterval(),
+		storeBytes,
+	)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return nil
+	}
+	body.WriteByte(0x20) // local.get effective address
+	writeULEB(body, uint32(addressLocal))
+	writeI32Const(body, int32(lower))
+	body.WriteByte(0x4f) // i32.ge_u
+	body.WriteByte(0x20) // local.get effective address
+	writeULEB(body, uint32(addressLocal))
+	writeI32Const(body, int32(end))
+	body.WriteByte(0x49) // i32.lt_u
+	body.WriteByte(0x71) // i32.and
+	body.WriteByte(0x04) // if
+	body.WriteByte(0x40) // blocktype empty
+	body.WriteByte(0x00) // unreachable
+	body.WriteByte(0x0b) // end
+	return nil
+}
+
+func wasmIndexStoreBytesV1(kind ir.IRInstrKind) uint32 {
+	switch kind {
+	case ir.IRIndexStoreI32:
+		return 4
+	case ir.IRIndexStoreU16:
+		return 2
+	default:
+		return 1
+	}
 }
 
 func alignedWASMHeapBase(maxUsed uint32) (uint32, error) {
@@ -1439,6 +1695,7 @@ func compileFunction(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	consoleLogImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	devConstants bool,
 	devPatches *[]devCodePatch,
@@ -1447,23 +1704,15 @@ func compileFunction(
 		return nil, fmt.Errorf("wasm backend: function '%s' has invalid local slots", fn.Name)
 	}
 
-	localDeclCount := fn.LocalSlots - fn.ParamSlots
+	baseLocals := fn.LocalSlots - fn.ParamSlots
 	tempPtr := fn.LocalSlots
 	tempLen := fn.LocalSlots + 1
 	tempIdx := fn.LocalSlots + 2
 	tempVal := fn.LocalSlots + 3
 	tempByteLen := fn.LocalSlots + 4
 	pcLocal := fn.LocalSlots + 5
-	localDeclCount += 6
-
 	var body bytes.Buffer
-	if localDeclCount > 0 {
-		writeULEB(&body, 1) // one local group
-		writeULEB(&body, uint32(localDeclCount))
-		body.WriteByte(0x7f) // i32
-	} else {
-		writeULEB(&body, 0)
-	}
+	writeWasmFunctionLocalsV1(&body, fn, baseLocals, 6)
 
 	hasControlFlow := false
 	for _, instr := range fn.Instrs {
@@ -1479,6 +1728,7 @@ func compileFunction(
 			data,
 			funcIndexByName,
 			consoleLogImport,
+			scalarTrapImport,
 			heapGlobalIndex,
 			tempPtr,
 			tempLen,
@@ -1504,10 +1754,27 @@ func compileFunction(
 	push := func(n int) { stackDepth += n }
 
 	for _, instr := range fn.Instrs {
+		handled, err := wasmscalar.Emit(
+			&body,
+			instr,
+			scalarTrapImport,
+			wasmScalarTempsV1(fn, tempIdx, tempVal, tempByteLen),
+			pop,
+			push,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if handled {
+			continue
+		}
 		switch instr.Kind {
 		case ir.IRStrLit:
-			dataOff := data.addString(instr.Str)
-			writeI32Const(&body, int32(dataBase+dataOff))
+			dataAddr, err := data.address(instr.Str, instr.BlobStorage)
+			if err != nil {
+				return nil, err
+			}
+			writeI32Const(&body, int32(dataAddr))
 			writeI32Const(&body, int32(len(instr.Str)))
 			push(2)
 		case ir.IRConstI32:
@@ -1847,6 +2114,18 @@ func compileFunction(
 				body.WriteByte(0x74)
 			}
 			body.WriteByte(0x6a)
+			body.WriteByte(0x21)
+			writeULEB(&body, uint32(tempPtr))
+			if err := emitImmutableRDataStoreGuardV1(
+				&body,
+				data,
+				tempPtr,
+				wasmIndexStoreBytesV1(instr.Kind),
+			); err != nil {
+				return nil, err
+			}
+			body.WriteByte(0x20)
+			writeULEB(&body, uint32(tempPtr))
 			body.WriteByte(0x20)
 			writeULEB(&body, uint32(tempVal))
 			switch instr.Kind {

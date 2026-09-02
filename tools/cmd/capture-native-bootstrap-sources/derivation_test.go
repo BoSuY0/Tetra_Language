@@ -93,8 +93,18 @@ func TestVerifyOfficialDebianSignedIndexesWhenRequested(t *testing.T) {
 	objects := func(source []byte) []map[string]any {
 		return []map[string]any{
 			{"kind": "SOURCE_INDEX", "bytes": json.Number(strconv.Itoa(len(source))), "sha256": digestBytes(source), "signer_fingerprint": ""},
-			{"kind": "INRELEASE", "bytes": json.Number(strconv.Itoa(len(inRelease))), "sha256": digestBytes(inRelease), "signer_fingerprint": "4CB50190207B4758A3F73A796ED0E7B82643E131"},
-			{"kind": "INRELEASE", "bytes": json.Number(strconv.Itoa(len(inRelease))), "sha256": digestBytes(inRelease), "signer_fingerprint": "4D64FEC119C2029067D6E791F8D2585B8783D481"},
+			{
+				"kind": "SIGNED_INDEX", "object_id": "AUTH-DEBIAN-BOOKWORM-INRELEASE",
+				"bytes":              json.Number(strconv.Itoa(len(inRelease))),
+				"sha256":             digestBytes(inRelease),
+				"signer_fingerprint": debianSignerOne + "+" + debianSignerTwo,
+			},
+			{
+				"kind": "KEYRING", "object_id": "AUTH-DEBIAN-ARCHIVE-KEYRING",
+				"bytes":              json.Number(strconv.Itoa(len(keyring))),
+				"sha256":             digestBytes(keyring),
+				"signer_fingerprint": debianSignerOne + "+" + debianSignerTwo,
+			},
 		}
 	}
 	for _, fixture := range []struct {
@@ -106,8 +116,12 @@ func TestVerifyOfficialDebianSignedIndexesWhenRequested(t *testing.T) {
 		{"Sources.xz", "/archive/debian/20260715T000000Z/dists/bookworm/main/source/Sources.xz", "92d11a035571df011f06f28c61cb9825130ef1d92abb2f2e0525e8674dc44af8", 9491888},
 	} {
 		sourceRaw := read(filepath.Join(root, fixture.name))
-		staged := []stagedObject{stage(sourceRaw), stage(inRelease)}
-		byDigest := map[string]int{digestBytes(sourceRaw): 0, digestBytes(inRelease): 1}
+		staged := []stagedObject{stage(sourceRaw), stage(inRelease), stage(keyring)}
+		byDigest := map[string]int{
+			digestBytes(sourceRaw): 0,
+			digestBytes(inRelease): 1,
+			digestBytes(keyring):   2,
+		}
 		source := sourceModel{path: fixture.path, expectedBytes: fixture.bytes, expectedSHA256: fixture.sha, authenticationMode: "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1", authenticationObjects: objects(sourceRaw)}
 		if err := verifyDebianSignedIndex(source, staged, byDigest, keyring); err != nil {
 			t.Fatalf("%s: %v", fixture.name, err)
@@ -360,7 +374,7 @@ func TestDeriveOfficialLiveBootstrapClosureWhenRequested(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := "live-bootstrap-9a268c4c39cae952b268bc86da342be2175f03d4"
-	closure, err := deriveLiveBootstrapClosure(raw, root+"/steps/manifest", root+"/steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	closure, err := deriveLiveBootstrapClosure(raw, root, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,12 +436,41 @@ func TestDeriveLiveBootstrapClosureStopsAtCutAndUsesExactHTTPSMirror(t *testing.
 		"steps/gcc-10.5.0/sources": []byte("f https://mirror.invalid/gcc.tar.xz " + testSHA('2') + "\n"),
 		"steps/gcc-15.2.0/sources": []byte("f https://mirror.invalid/future.tar.xz " + testSHA('3') + "\n"),
 	})
-	got, err := deriveLiveBootstrapClosure(repository, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	got, err := deriveLiveBootstrapClosure(repository, "", "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].URL != "https://live-bootstrap.stikonas.eu/a.tar" || got[1].Filename != "gcc.tar.xz" {
 		t.Fatalf("closure = %#v", got)
+	}
+}
+
+func TestDeriveLiveBootstrapClosureStripsOnlyBoundArchiveRoot(t *testing.T) {
+	repository := makeTar(t, map[string][]byte{
+		liveBootstrapArchiveRoot + "/steps/manifest":     []byte("build: seed\nbuild: gcc-10.5.0\n"),
+		liveBootstrapArchiveRoot + "/steps/seed/sources": []byte("f https://mirror.invalid/seed.tar " + testSHA('1') + "\n"),
+	})
+	got, err := deriveLiveBootstrapClosure(repository, liveBootstrapArchiveRoot, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Filename != "seed.tar" {
+		t.Fatalf("closure = %#v", got)
+	}
+
+	wrongRoot := makeTar(t, map[string][]byte{
+		"wrong/steps/manifest": []byte("build: gcc-10.5.0\n"),
+	})
+	if _, err := deriveLiveBootstrapClosure(wrongRoot, liveBootstrapArchiveRoot, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu"); err == nil || err.Error() != "live-bootstrap archive member outside bound root" {
+		t.Fatalf("wrong root error = %v", err)
+	}
+
+	mixedRoot := makeTar(t, map[string][]byte{
+		liveBootstrapArchiveRoot + "/steps/manifest": []byte("build: gcc-10.5.0\n"),
+		"outside": []byte("forbidden\n"),
+	})
+	if _, err := deriveLiveBootstrapClosure(mixedRoot, liveBootstrapArchiveRoot, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu"); err == nil || err.Error() != "live-bootstrap archive member outside bound root" {
+		t.Fatalf("mixed root error = %v", err)
 	}
 }
 
@@ -668,6 +711,7 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 		testRule("DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", []string{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES"}, []string{
 			"binary_all_source_id=DEB-ALL", "binary_amd64_source_id=DEB-AMD64", "sources_source_id=DEB-SOURCES",
 			"snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/snapshot", "root_packages=root",
+			"package_redirect_policy=EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1",
 		}, 3),
 		testRule("LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", []string{"LIVE-REPO"}, []string{
 			"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0",
@@ -687,11 +731,24 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 		got[2].kind != "LIVE_BOOTSTRAP_SOURCE" || got[3].kind != "LIVE_BOOTSTRAP_SOURCE" || got[4].kind != "NORMALIZED_GIT_ARCHIVE" {
 		t.Fatalf("descriptors = %#v", got)
 	}
+	if !got[0].debianSnapshotRedirect || !got[1].debianSnapshotRedirect {
+		t.Fatalf("Debian redirect policy was not projected: %#v %#v", got[0], got[1])
+	}
 	if got[2].origin != "https://live-bootstrap.stikonas.eu" || got[2].urlPath != "/a.tar" ||
 		got[3].urlPath != "/project-v1.tar.gz" {
 		t.Fatalf("live-bootstrap mirror descriptors = %#v, %#v", got[2], got[3])
 	}
 	for index := range got {
+		if got[index].debianSnapshotRedirect {
+			destination := "/file/" + strings.Repeat("a", 40) + "/" + got[index].filename
+			redirect := map[string]any{
+				"ordinal": json.Number("0"), "status": json.Number("302"),
+				"source_host": "snapshot.debian.org", "destination_host": "snapshot.debian.org",
+				"destination_path": destination,
+			}
+			redirect["row_id"] = objectID("tetra.release.source-redirect-row.v1", redirect, "row_id")
+			got[index].redirects, got[index].terminalPath = []any{redirect}, destination
+		}
 		size := uint64(1)
 		if got[index].expectedBytes != nil {
 			size = *got[index].expectedBytes
@@ -764,6 +821,85 @@ func sortedMapKeys(values map[string][]byte) []string {
 		}
 	}
 	return keys
+}
+
+func TestReconcileDerivedDebianStageDeduplicatesOnlyAfterVerifiedDownload(t *testing.T) {
+	stageFile := func(name string) *os.File {
+		t.Helper()
+		file, err := os.CreateTemp(t.TempDir(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = file.Close() })
+		return file
+	}
+	digest := strings.Repeat("a", 64)
+
+	t.Run("alias reuses content and closes duplicate stage", func(t *testing.T) {
+		existingFile := stageFile("existing")
+		duplicateFile := stageFile("duplicate")
+		existing := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: existingFile}
+		downloaded := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: duplicateFile}
+		selected, stages, aggregate, err := reconcileDerivedDebianStage(
+			[]stagedObject{existing}, map[string]int{digest: 0}, 7, downloaded,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stages) != 1 || aggregate != 7 || selected.file != existingFile {
+			t.Fatalf("alias reconciliation = stages:%d aggregate:%d selected_existing:%t", len(stages), aggregate, selected.file == existingFile)
+		}
+		if _, err := duplicateFile.Stat(); err == nil {
+			t.Fatal("duplicate verified transport stage remained open")
+		}
+		if _, err := existingFile.Stat(); err != nil {
+			t.Fatalf("retained content stage was closed: %v", err)
+		}
+	})
+
+	t.Run("new content stays open and counts once", func(t *testing.T) {
+		downloadedFile := stageFile("unique")
+		downloaded := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: downloadedFile}
+		byDigest := map[string]int{}
+		selected, stages, aggregate, err := reconcileDerivedDebianStage(
+			nil, byDigest, 11, downloaded,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stages) != 1 || aggregate != 18 || byDigest[digest] != 0 || selected.file != downloadedFile {
+			t.Fatalf("unique reconciliation = stages:%d aggregate:%d index:%d", len(stages), aggregate, byDigest[digest])
+		}
+		if _, err := downloadedFile.Stat(); err != nil {
+			t.Fatalf("unique content stage was closed: %v", err)
+		}
+	})
+
+	t.Run("aliased size mismatch fails closed", func(t *testing.T) {
+		existingFile := stageFile("mismatch-existing")
+		downloadedFile := stageFile("mismatch-downloaded")
+		existing := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: existingFile}
+		downloaded := stagedObject{capturedObject: capturedObject{
+			bytes: 8, sha256: digest,
+		}, file: downloadedFile}
+		_, _, _, err := reconcileDerivedDebianStage(
+			[]stagedObject{existing}, map[string]int{digest: 0}, 7, downloaded,
+		)
+		if err == nil || !strings.Contains(err.Error(), "SOURCE_ARTIFACT_SIZE_MISMATCH") {
+			t.Fatalf("size mismatch error = %v", err)
+		}
+		if _, err := downloadedFile.Stat(); err == nil {
+			t.Fatal("mismatched downloaded stage remained open")
+		}
+	})
 }
 
 func testSHA(character byte) string { return fmt.Sprintf("%064s", string(character)) }

@@ -983,7 +983,7 @@ func TestBuildGraphFromPLIRAndPlanKeepsUnvalidatedAllocPlanCostsNonZero(t *testi
 				SiteID:                "alloc:main:raw-root",
 				ValueID:               "alloc_intent:raw_root",
 				Source:                "test.tetra:6:17",
-				Builtin:               "core.alloc_bytes",
+				Builtin:               "core.__alloc_bytes_internal",
 				ElementType:           "u8",
 				PlannedStorage:        allocplan.StorageHeap,
 				ActualLoweringStorage: allocplan.StorageHeap,

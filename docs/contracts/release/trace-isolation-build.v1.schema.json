@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/trace-isolation-build.v1.schema.json",
+  "title": "Tetra deterministic Linux trace-isolation build receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "task_id",
+    "claim_scope",
+    "kernel_source",
+    "toolchain_lock",
+    "inputs",
+    "projections",
+    "build",
+    "outputs",
+    "nonclaims"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.security.trace-isolation-build.v1"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "task_id": {
+      "const": "V1-041T"
+    },
+    "claim_scope": {
+      "const": "STATIC_BUILD_CONSISTENCY_ONLY"
+    },
+    "kernel_source": {
+      "$ref": "#/$defs/source"
+    },
+    "toolchain_lock": {
+      "$ref": "#/$defs/toolchainLock"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/object"
+      }
+    },
+    "projections": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "$ref": "#/$defs/projection"
+      }
+    },
+    "build": {
+      "$ref": "#/$defs/build"
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "$ref": "#/$defs/object"
+      }
+    },
+    "nonclaims": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "NO_BOOT_OR_RUNTIME_ISOLATION_CLAIM",
+          "NO_HARDWARE_QUALIFICATION_CLAIM"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordinal", "path", "bytes", "sha256"],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "version", "archive_bytes", "archive_sha256"],
+      "properties": {
+        "source_id": {
+          "const": "SL-LINUX-6_18_38"
+        },
+        "version": {
+          "const": "6.18.38"
+        },
+        "archive_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "archive_sha256": {
+          "const": "ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045"
+        }
+      }
+    },
+    "toolchainLock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "lock_id", "lane_kind", "lane_row_id"],
+      "properties": {
+        "path": {
+          "const": "docs/release/v1_0/toolchain-lock.v2.json"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "lock_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "lane_kind": {
+          "const": "LINUX_TRACE_KERNEL_NATIVE"
+        },
+        "lane_row_id": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ordinal", "name", "bytes", "sha256"],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "name": {
+          "enum": [
+            "LINUX_TRACE_ISOLATION_V1",
+            "TRACE_ISOLATION_HOOKS_V1",
+            "TRACE_ISOLATION_CONFIG_POLICY_V1",
+            "TRACE_ISOLATION_RECEIPT_HASHES_V1",
+            "TRACE_ISOLATION_BUNDLE_V1"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "network_policy",
+        "clean_root_count",
+        "double_clean",
+        "jobs",
+        "argv",
+        "environment",
+        "module_count",
+        "config_equal",
+        "kernel_equal",
+        "initramfs_equal",
+        "manifest_equal"
+      ],
+      "properties": {
+        "network_policy": {
+          "const": "DENY"
+        },
+        "clean_root_count": {
+          "const": 2
+        },
+        "double_clean": {
+          "const": true
+        },
+        "jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "KBUILD_BUILD_HOST",
+            "KBUILD_BUILD_TIMESTAMP",
+            "KBUILD_BUILD_USER",
+            "KBUILD_BUILD_VERSION",
+            "LC_ALL",
+            "SOURCE_DATE_EPOCH",
+            "TZ"
+          ],
+          "properties": {
+            "KBUILD_BUILD_HOST": {"const": "tetra"},
+            "KBUILD_BUILD_TIMESTAMP": {"const": "1970-01-01 00:00:00 +0000"},
+            "KBUILD_BUILD_USER": {"const": "tetra"},
+            "KBUILD_BUILD_VERSION": {"const": "1"},
+            "LC_ALL": {"const": "C"},
+            "SOURCE_DATE_EPOCH": {"const": "0"},
+            "TZ": {"const": "UTC"}
+          }
+        },
+        "module_count": {
+          "const": 0
+        },
+        "config_equal": {"const": true},
+        "kernel_equal": {"const": true},
+        "initramfs_equal": {"const": true},
+        "manifest_equal": {"const": true}
+      }
+    }
+  }
+}

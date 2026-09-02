@@ -874,7 +874,17 @@ func islandProofFuzzValidProof() string {
 
 func islandProofFuzzValidMemoryReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+  "domain_summaries": [
+    {
+      "budget_bytes": 0,
+      "budget_mode": "unlimited",
+      "domain_id": "domain:process",
+      "domain_kind": "process",
+      "domain_owner_id": "current",
+      "row_count": 0
+    }
+  ],
   "rows": [
     {
       "source_fact_id": "fact:fuzz:island-proof:1",
@@ -895,6 +905,7 @@ func islandProofFuzzValidMemoryReport() string {
       "validator_name": "validate-island-proof",
       "validator_status": "pass"
     }
-  ]
+  ],
+  "schema_version": "tetra.memory-report.v2"
 }` + "\n"
 }

@@ -8,7 +8,7 @@ import (
 )
 
 func TestProofStoreFromProgramAdaptsTypedProofTerms(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "main",
 		ProofGuards: []ProofGuard{{
 			ID:     "proof:while:i:xs:1:1",

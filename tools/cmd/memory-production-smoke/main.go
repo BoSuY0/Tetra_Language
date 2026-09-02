@@ -185,6 +185,7 @@ func (r *smokeRunner) runPositiveApp(ctx context.Context) error {
 		"build",
 		"--target",
 		"linux-x64",
+		"--memory-runtime-v2",
 		"-o",
 		outPath,
 		sourcePath,
@@ -192,7 +193,7 @@ func (r *smokeRunner) runPositiveApp(ctx context.Context) error {
 	r.recordProcess(
 		"memory smoke build",
 		"build",
-		r.tetraPath+" build --target linux-x64",
+		r.tetraPath+" build --target linux-x64 --memory-runtime-v2",
 		build,
 	)
 	if build.err != nil {
@@ -267,6 +268,7 @@ func (r *smokeRunner) runCheckedInExamples(ctx context.Context) error {
 			"build",
 			"--target",
 			"linux-x64",
+			"--memory-runtime-v2",
 			"-o",
 			outPath,
 			sourcePath,
@@ -333,6 +335,7 @@ func (r *smokeRunner) runStressApp(ctx context.Context) error {
 		"build",
 		"--target",
 		"linux-x64",
+		"--memory-runtime-v2",
 		"-o",
 		outPath,
 		sourcePath,
@@ -340,7 +343,7 @@ func (r *smokeRunner) runStressApp(ctx context.Context) error {
 	r.recordProcess(
 		"memory stress build",
 		"build",
-		r.tetraPath+" build --target linux-x64",
+		r.tetraPath+" build --target linux-x64 --memory-runtime-v2",
 		build,
 	)
 	if build.err != nil {
@@ -380,6 +383,7 @@ func (r *smokeRunner) runFuzzApp(ctx context.Context) error {
 		"build",
 		"--target",
 		"linux-x64",
+		"--memory-runtime-v2",
 		"-o",
 		outPath,
 		sourcePath,
@@ -387,7 +391,7 @@ func (r *smokeRunner) runFuzzApp(ctx context.Context) error {
 	r.recordProcess(
 		"memory fuzz build",
 		"build",
-		r.tetraPath+" build --target linux-x64",
+		r.tetraPath+" build --target linux-x64 --memory-runtime-v2",
 		build,
 	)
 	if build.err != nil {
@@ -502,6 +506,7 @@ func (r *smokeRunner) runRuntimeDiagnosticCases(ctx context.Context) error {
 			"build",
 			"--target",
 			"linux-x64",
+			"--memory-runtime-v2",
 			"-o",
 			outPath,
 			sourcePath,
@@ -978,6 +983,7 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 		"build",
 		"--target",
 		"linux-x64",
+		"--memory-runtime-v2",
 		"--emit-alloc-report",
 		"--emit-memory-report",
 		"-o",
@@ -987,7 +993,8 @@ func (r *smokeRunner) runRawPointerBoundsMetadataReport(ctx context.Context) err
 	r.recordProcess(
 		"raw pointer bounds metadata report build",
 		"benchmark",
-		r.tetraPath+" build --target linux-x64 --emit-alloc-report --emit-memory-report",
+		(r.tetraPath + " build --target linux-x64 --memory-runtime-v2 " +
+			"--emit-alloc-report --emit-memory-report"),
 		build,
 	)
 	if build.err != nil {

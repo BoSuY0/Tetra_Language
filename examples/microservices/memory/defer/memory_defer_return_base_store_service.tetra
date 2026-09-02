@@ -4,7 +4,7 @@
 // raw-memory write runs before an early return.
 module examples.microservices.memory.defer.memory_defer_return_base_store_service
 
-func return_with_defer(base: ptr, memory_cap: cap.mem) -> Int
+func return_with_defer(base: borrow ptr, memory_cap: cap.mem) -> Int
 uses mem:
     unsafe:
         defer:
@@ -13,11 +13,17 @@ uses mem:
         return 7
     return 99
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let base: ptr = core.alloc_bytes(8)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
         let returned: Int = return_with_defer(base, memory_cap)
         if returned != 7:
             return returned
@@ -27,3 +33,13 @@ uses alloc, capability, mem:
             return 0
         return value
     return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

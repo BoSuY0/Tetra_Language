@@ -1,13 +1,17 @@
 // Stable v1 core IO helpers promoted from lib.experimental.io.
 // Effects: capability, io, mmio
 // ```tetra doctest
-// func io_doctest() -> Int
-// uses alloc, capability, io, mem, mmio:
+// func io_doctest(mem: cap.mem) -> Int throws raw.AllocateError
+// uses capability, io, mem, mmio:
 //     unsafe:
 //         let io_cap: cap.io = lib.core.io.capability_io()
-//         let p: ptr = core.alloc_bytes(4)
+//         let allocator: raw.Allocator = core.memrt_allocator(mem)
+//         let allocation: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 4), allocator, mem)
+//         let p: ptr = core.borrow_raw(allocation)
 //         let _: Int = lib.core.io.mmio_write_i32(p, 9, io_cap)
-//         return lib.core.io.mmio_read_i32(p, io_cap)
+//         let value: Int = lib.core.io.mmio_read_i32(p, io_cap)
+//         drop(allocation)
+//         return value
 //     return 0
 // ```
 module lib.core.io

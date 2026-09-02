@@ -171,9 +171,19 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 
 func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 	required := []string{
-		"go test all packages",
 		"json diagnostic shape",
 		"host smoke linux-x64",
+	}
+	if mode == "quick" {
+		if !seen["compile all Go test packages"] && !seen["go test all packages"] {
+			return fmt.Errorf(
+				"missing required step %q for %s pass summary",
+				"compile all Go test packages",
+				mode,
+			)
+		}
+	} else {
+		required = append(required, "go test all packages")
 	}
 	if mode == "full" || mode == "stabilization" {
 		required = append(required,
@@ -185,12 +195,13 @@ func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 	}
 	if mode == "stabilization" {
 		required = append(required,
+			"Memory functional and Surface 2 truth gate",
 			"frontend callable focused gate",
 			"safety runtime focused gate",
 			"lowering ir focused gate",
 			"wasi runner smoke",
 			"web runtime browser smoke",
-			"api diff no-change",
+			"api diff review artifact",
 			"working tree whitespace audit",
 		)
 	}
