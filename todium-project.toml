@@ -1,0 +1,91 @@
+schema_version = 2
+project = "Tetra Language"
+check = []
+refresh = []
+validation = ["scripts/ci/test.sh"]
+extra_text_suffixes = [".tetra"]
+tool_contract = [
+    "go.mod",
+    "go.sum",
+    "scripts/ci/test.sh",
+    "todium-project.toml",
+]
+write_roots = [".todium/cache/scope"]
+commands = []
+prepare_timeout_seconds = 600
+
+[[validation_routes]]
+id = "knowledge-graph-focused"
+prefixes = [
+    ".codegraph-tool/",
+    ".graphify-tool/",
+    ".graphifyignore",
+    "AGENTS.md",
+    "docs/contracts/knowledge_graph",
+    "docs/schemas/tetra.knowledge-graph",
+    "docs/tooling/knowledge_graph_workflow.md",
+    "scripts/ci/test.sh",
+    "scripts/tools/knowledge_graph.py",
+    "scripts/tools/knowledge_graph.sh",
+    "tools/knowledge_graph/",
+]
+command = [
+    "scripts/ci/test.sh",
+    "--knowledge-graph-focused",
+]
+task_kinds = [
+    "localized-fix",
+    "multi-file",
+    "standard",
+]
+risk = "focused"
+escalation = ["Use the canonical Go gate when Go behavior or a cross-cutting acceptance contract can change."]
+covers = [
+    "scripts/tests/",
+    "scripts/tools/knowledge_graph.py",
+    "scripts/tools/knowledge_graph.sh",
+    "tools/knowledge_graph/",
+]
+
+[[validation_routes]]
+id = "canonical-go"
+prefixes = [
+    "cli/",
+    "compiler/",
+    "create_dumps.go",
+    "create_dumps_test.go",
+    "internal/",
+    "tetra",
+    "tools/",
+]
+command = ["scripts/ci/test.sh"]
+task_kinds = [
+    "analysis",
+    "review",
+    "investigation",
+    "diagnosis",
+    "localized-fix",
+    "multi-file",
+    "standard",
+]
+risk = "cross-cutting"
+escalation = ["Use test-all --quick when the changed paths cross the canonical Go boundary or the focused gate reports incomplete coverage."]
+covers = [
+    "cli/",
+    "compiler/",
+    "create_dumps_test.go",
+    "internal/",
+    "tools/",
+]
+
+[[runtime_requirements]]
+environment = "CODEGRAPH_BIN"
+required_for = ["codegraph"]
+
+[[runtime_requirements]]
+environment = "GRAPHIFY_BIN"
+required_for = ["graphify"]
+
+[[runtime_requirements]]
+environment = "RTK_BIN"
+required_for = ["output-presentation"]

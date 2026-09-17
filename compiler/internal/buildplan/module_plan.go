@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/buildlink"
 	"tetra_language/compiler/internal/cache"
+	"tetra_language/compiler/internal/codegenvariant"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/semantics"
+	ctarget "tetra_language/compiler/target"
 )
 
 type ModuleBuildJob struct {
@@ -24,6 +27,8 @@ type ModuleBuildPlan struct {
 	MemoryPlanDigests     map[string]string
 	MemoryLoweringDigests map[string]string
 	BuildTag              string
+	TargetTriple          string
+	CodegenCacheVariant   cache.CodegenCacheVariant
 	ObjectsByModule       map[string]*tobj.Object
 	ObjectlessModules     map[string]bool
 	ToCompile             []ModuleBuildJob
@@ -75,6 +80,9 @@ func BuildTagFromOptions(
 	}
 	if opt.MemoryRuntimeV2 {
 		tags = append(tags, "linux-x64-memory-runtime-v2")
+	}
+	if opt.InheritedMemoryCallABIV3 {
+		tags = append(tags, "linux-x64-inherited-memory-call-abi-v3")
 	}
 	if opt.SurfaceHostRequired {
 		tags = append(
@@ -142,6 +150,30 @@ func SortStats(stats *buildapi.BuildStats) {
 }
 
 func ObjectsFromModulePlan(plan ModuleBuildPlan) ([]*tobj.Object, error) {
+	expectedVariant := plan.CodegenCacheVariant.Discriminator()
+	if _, err := cache.NewCodegenCacheVariant(expectedVariant); err != nil {
+		return nil, fmt.Errorf("module build plan: %w", err)
+	}
+	if plan.TargetTriple == "" {
+		return nil, fmt.Errorf("module build plan: missing target triple")
+	}
+	tgt, err := ctarget.Parse(plan.TargetTriple)
+	if err != nil {
+		return nil, fmt.Errorf("module build plan target: %w", err)
+	}
+	if tgt.Triple != plan.TargetTriple {
+		return nil, fmt.Errorf(
+			"module build plan target %q is not canonical; use %q",
+			plan.TargetTriple,
+			tgt.Triple,
+		)
+	}
+	if err := codegenvariant.ValidateIntelTargetBinding(
+		plan.TargetTriple,
+		expectedVariant,
+	); err != nil {
+		return nil, fmt.Errorf("module build plan: %w", err)
+	}
 	objects := make([]*tobj.Object, 0, len(plan.Modules))
 	for _, moduleName := range plan.Modules {
 		obj := plan.ObjectsByModule[moduleName]
@@ -150,6 +182,39 @@ func ObjectsFromModulePlan(plan ModuleBuildPlan) ([]*tobj.Object, error) {
 				continue
 			}
 			return nil, fmt.Errorf("missing object for module '%s'", moduleName)
+		}
+		if obj.CodegenCacheVariant != expectedVariant {
+			return nil, fmt.Errorf(
+				("module %q codegen cache variant %q does not match " +
+					"module build plan %q"),
+				moduleName,
+				obj.CodegenCacheVariant,
+				expectedVariant,
+			)
+		}
+		if obj.Target != plan.TargetTriple {
+			return nil, fmt.Errorf(
+				"module %q target %q does not match module build plan target %q",
+				moduleName,
+				obj.Target,
+				plan.TargetTriple,
+			)
+		}
+		if err := codegenvariant.ValidateIntelTargetBinding(
+			obj.Target,
+			obj.CodegenCacheVariant,
+		); err != nil {
+			return nil, fmt.Errorf("module %q: %w", moduleName, err)
+		}
+		if err := x64.ValidatePersistedEmittedISARequirement(
+			obj.EmittedISARequirement,
+			obj.CodegenCacheVariant,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"module %q emitted ISA requirement: %w",
+				moduleName,
+				err,
+			)
 		}
 		objects = append(objects, obj)
 	}

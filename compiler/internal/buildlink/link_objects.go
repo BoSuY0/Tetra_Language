@@ -20,6 +20,12 @@ type LinkedObject struct {
 	ContentHash [32]byte
 }
 
+// InterfaceValidationOptions selects a checked compiler-internal ABI mode.
+// It is passed by the compiler build boundary, never inferred from an object.
+type InterfaceValidationOptions struct {
+	InheritedMemoryCallABIV3 bool
+}
+
 func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -127,6 +133,17 @@ func ValidateInterfaceImplementationProviders(
 	checked *semantics.CheckedProgram,
 	linked []LinkedObject,
 ) error {
+	return ValidateInterfaceImplementationProvidersWithOptions(
+		world, checked, linked, InterfaceValidationOptions{},
+	)
+}
+
+func ValidateInterfaceImplementationProvidersWithOptions(
+	world *module.World,
+	checked *semantics.CheckedProgram,
+	linked []LinkedObject,
+	opt InterfaceValidationOptions,
+) error {
 	modules := SortedInterfaceModules(world)
 	if len(modules) == 0 {
 		return nil
@@ -172,12 +189,13 @@ func ValidateInterfaceImplementationProviders(
 				linked.Path,
 			)
 		}
-		if err := ValidateInterfaceImplementationSymbols(
+		if err := ValidateInterfaceImplementationSymbolsWithOptions(
 			world,
 			checked,
 			obj.Module,
 			obj,
 			linked.Path,
+			opt,
 		); err != nil {
 			return err
 		}
@@ -201,6 +219,19 @@ func ValidateInterfaceImplementationSymbols(
 	moduleName string,
 	obj *tobj.Object,
 	path string,
+) error {
+	return ValidateInterfaceImplementationSymbolsWithOptions(
+		world, checked, moduleName, obj, path, InterfaceValidationOptions{},
+	)
+}
+
+func ValidateInterfaceImplementationSymbolsWithOptions(
+	world *module.World,
+	checked *semantics.CheckedProgram,
+	moduleName string,
+	obj *tobj.Object,
+	path string,
+	opt InterfaceValidationOptions,
 ) error {
 	symbols := make(map[string]tobj.Symbol, len(obj.Symbols))
 	for _, sym := range obj.Symbols {
@@ -245,19 +276,37 @@ func ValidateInterfaceImplementationSymbols(
 		wantReturnSlots := want.ReturnSlots
 		var wantCallABI *callABIExpectation
 		if obj != nil && obj.Target == "linux-x64" {
-			abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
-				name,
-				want,
-				checked.Types,
-				checked.ReleaseDescriptors,
-			)
-			if err != nil {
-				return fmt.Errorf("interface function '%s' physical ABI: %w", name, err)
-			}
-			if abi != nil {
+			if opt.InheritedMemoryCallABIV3 && hasMemoryEffect(want) {
+				if err := physicalabi.ValidateInheritedMemoryValueSignatureV3(
+					name, want, checked.Types,
+				); err != nil {
+					return fmt.Errorf("interface %w", err)
+				}
+				abi, err := physicalabi.DeriveLinuxX64CheckedFunctionV3(
+					name, want, checked.Types, checked.ReleaseDescriptors,
+					physicalabi.LinuxX64TetraFunctionV3,
+				)
+				if err != nil {
+					return fmt.Errorf("interface function '%s' physical ABI v3: %w", name, err)
+				}
 				wantParamSlots = abi.PhysicalParamSlots
 				wantReturnSlots = abi.ResultSlotCount
 				wantCallABI = &callABIExpectation{digest: abi.Digest}
+			} else {
+				abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
+					name,
+					want,
+					checked.Types,
+					checked.ReleaseDescriptors,
+				)
+				if err != nil {
+					return fmt.Errorf("interface function '%s' physical ABI: %w", name, err)
+				}
+				if abi != nil {
+					wantParamSlots = abi.PhysicalParamSlots
+					wantReturnSlots = abi.ResultSlotCount
+					wantCallABI = &callABIExpectation{digest: abi.Digest}
+				}
 			}
 		}
 		if sym.ParamSlots != wantParamSlots || sym.ReturnSlots != wantReturnSlots {
@@ -295,6 +344,15 @@ func ValidateInterfaceImplementationSymbols(
 		}
 	}
 	return nil
+}
+
+func hasMemoryEffect(sig semantics.FuncSig) bool {
+	for _, effect := range sig.Effects {
+		if effect == "mem" {
+			return true
+		}
+	}
+	return false
 }
 
 type callABIExpectation struct {

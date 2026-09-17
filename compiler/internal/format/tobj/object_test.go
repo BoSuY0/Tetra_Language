@@ -11,28 +11,30 @@ import (
 	"testing"
 )
 
-func TestObjectVersionBumpedForCallABIDigests(t *testing.T) {
-	const previousObjectVersion = 6
+func TestObjectVersionBumpedForSectionLayout(t *testing.T) {
+	const previousObjectVersion = 9
 	if objectVersion != previousObjectVersion+1 {
 		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
 	}
 }
 
-func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T) {
+func TestObjectRoundTripPreservesV9MetadataSymbolsDigestsAndRelocs(t *testing.T) {
 	digest := sampleContractDigest(0x42)
 	callABIDigest := sampleContractDigest(0x24)
 	obj := &Object{
-		Version:              objectVersion,
-		Target:               "linux-x64",
-		Module:               "app.main",
-		CompilerVersion:      "0.4.0-test",
-		PublicAPIHash:        "api-hash",
-		MemoryPlanSchema:     MemoryPlanSchemaV2,
-		MemoryPlanDigest:     "memory-plan:sha256:abc",
-		MemoryLoweringSchema: MemoryLoweringSchemaV2,
-		MemoryLoweringDigest: "lowering:sha256:def",
-		SrcHash:              sha256.Sum256([]byte("source")),
-		WorldSigHash:         sha256.Sum256([]byte("world")),
+		Version:               objectVersion,
+		Target:                "linux-x64",
+		Module:                "app.main",
+		CompilerVersion:       "0.4.0-test",
+		PublicAPIHash:         "api-hash",
+		MemoryPlanSchema:      MemoryPlanSchemaV2,
+		MemoryPlanDigest:      "memory-plan:sha256:abc",
+		MemoryLoweringSchema:  MemoryLoweringSchemaV2,
+		MemoryLoweringDigest:  "lowering:sha256:def",
+		CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+		EmittedISARequirement: EmittedISARequirementIntelAVX2,
+		SrcHash:               sha256.Sum256([]byte("source")),
+		WorldSigHash:          sha256.Sum256([]byte("world")),
 		Code: []byte{
 			0x90,
 			0x90,
@@ -47,7 +49,11 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 			0x90,
 			0xc3,
 		},
-		Data: []byte("literal!"),
+		Data:       []byte("literal!"),
+		RData:      []byte("frozen-profile-bytes"),
+		RDataAlign: 64,
+		BSSBytes:   8192,
+		BSSAlign:   4096,
 		Symbols: []Symbol{
 			{
 				Name:              "helper",
@@ -91,10 +97,30 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 	}
 }
 
+func TestReadObjectRejectsTrailingPayloadAfterRelocationTable(t *testing.T) {
+	obj := &Object{
+		Target:                "linux-x64",
+		Module:                "app.trailing",
+		CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+		EmittedISARequirement: EmittedISARequirementPortable,
+		Code:                  []byte{0xc3},
+		Symbols:               []Symbol{{Name: "main", Offset: 0}},
+	}
+	var raw bytes.Buffer
+	if err := writeObject(&raw, obj); err != nil {
+		t.Fatalf("writeObject: %v", err)
+	}
+	raw.WriteString("shadow-payload")
+	if _, err := readObject(bytes.NewReader(raw.Bytes())); err == nil ||
+		!strings.Contains(err.Error(), "trailing object data") {
+		t.Fatalf("readObject trailing payload error = %v", err)
+	}
+}
+
 func TestObjectPreviousVersionReadLeavesContractDigestAbsent(t *testing.T) {
 	var raw bytes.Buffer
 	writeObjectHeaderForVersionForTest(t, &raw, 5)
-	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
+	writeObjectPayloadForVersionForTest(t, &raw, 5, []byte{0xC3}, nil)
 	writeSymbolRecordForVersionForTest(t, &raw, 5, "main", 0, false, [32]byte{})
 	writeRelocCountForTest(t, &raw, 0)
 
@@ -113,7 +139,7 @@ func TestObjectPreviousVersionReadLeavesContractDigestAbsent(t *testing.T) {
 func TestObjectPreviousVersionReadLeavesCallABIDigestAbsent(t *testing.T) {
 	var raw bytes.Buffer
 	writeObjectHeaderForVersionForTest(t, &raw, 6)
-	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
+	writeObjectPayloadForVersionForTest(t, &raw, 6, []byte{0xC3}, nil)
 	writeSymbolRecordForVersionForTest(
 		t,
 		&raw,
@@ -134,6 +160,96 @@ func TestObjectPreviousVersionReadLeavesCallABIDigestAbsent(t *testing.T) {
 	}
 	if len(got.Symbols) != 1 || got.Symbols[0].HasCallABIDigest {
 		t.Fatalf("previous-version call ABI digest = %#v, want absent", got.Symbols)
+	}
+}
+
+func TestObjectV7ReadLeavesCodegenCacheVariantAttestationAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 7)
+	writeObjectPayloadForVersionForTest(t, &raw, 7, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(
+		t,
+		&raw,
+		7,
+		"main",
+		0,
+		true,
+		sampleContractDigest(0x41),
+	)
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject v7: %v", err)
+	}
+	if got.Version != 7 || got.CodegenCacheVariant != "" {
+		t.Fatalf("v7 codegen cache variant = %#v", got)
+	}
+}
+
+func TestObjectV8ReadLeavesEmittedISARequirementAttestationAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 8)
+	writeObjectPayloadForVersionForTest(t, &raw, 8, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(
+		t,
+		&raw,
+		8,
+		"main",
+		0,
+		true,
+		sampleContractDigest(0x41),
+	)
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject v8: %v", err)
+	}
+	if got.Version != 8 || got.EmittedISARequirement != "" {
+		t.Fatalf("v8 emitted ISA requirement = %#v", got)
+	}
+}
+
+func TestObjectRejectsInvalidCodegenCacheVariantAttestation(t *testing.T) {
+	for _, value := range []string{
+		" leading",
+		"trailing ",
+		"embedded\x00nul",
+		strings.Repeat("x", 1025),
+	} {
+		path := filepath.Join(t.TempDir(), "invalid-variant.tobj")
+		err := WriteObject(path, &Object{
+			Target:              "linux-x64",
+			Module:              "app.main",
+			CodegenCacheVariant: value,
+			Code:                []byte{0xC3},
+			Symbols:             []Symbol{{Name: "main", Offset: 0}},
+		})
+		if err == nil || !strings.Contains(err.Error(), "codegen cache variant") {
+			t.Fatalf("WriteObject variant %q error = %v", value, err)
+		}
+	}
+}
+
+func TestObjectRejectsInvalidEmittedISARequirementAttestation(t *testing.T) {
+	for _, value := range []string{
+		"intel_avx",
+		" intel_avx2",
+		"intel_avx2 ",
+		"INTEL_AVX512F",
+	} {
+		path := filepath.Join(t.TempDir(), "invalid-isa-requirement.tobj")
+		err := WriteObject(path, &Object{
+			Target:                "linux-x64",
+			Module:                "app.main",
+			EmittedISARequirement: value,
+			Code:                  []byte{0xC3},
+			Symbols:               []Symbol{{Name: "main", Offset: 0}},
+		})
+		if err == nil || !strings.Contains(err.Error(), "emitted ISA requirement") {
+			t.Fatalf("WriteObject ISA requirement %q error = %v", value, err)
+		}
 	}
 }
 
@@ -637,12 +753,19 @@ func TestReadObjectRejectsInvalidMagicAndBoolEncoding(t *testing.T) {
 			raw.Write(make([]byte, 64))
 		}
 	}
+	if err := writeString(&raw, ""); err != nil {
+		t.Fatalf("write empty codegen cache variant: %v", err)
+	}
+	if err := writeString(&raw, ""); err != nil {
+		t.Fatalf("write empty emitted ISA requirement: %v", err)
+	}
 	if err := writeU32(&raw, 0); err != nil {
 		t.Fatalf("write code len: %v", err)
 	}
 	if err := writeU32(&raw, 0); err != nil {
 		t.Fatalf("write data len: %v", err)
 	}
+	writeEmptySectionsV10ForTest(t, &raw)
 	if err := writeU32(&raw, 1); err != nil {
 		t.Fatalf("write symbol count: %v", err)
 	}
@@ -985,12 +1108,25 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 			want: "truncated object data section",
 		},
 		{
+			name: "rdata",
+			raw: func(t *testing.T) []byte {
+				var raw bytes.Buffer
+				writeObjectHeaderForTest(t, &raw)
+				writeU32ForTest(t, &raw, 0)
+				writeU32ForTest(t, &raw, 0)
+				writeU32ForTest(t, &raw, 64)
+				return raw.Bytes()
+			},
+			want: "truncated object read-only data section",
+		},
+		{
 			name: "symbols",
 			raw: func(t *testing.T) []byte {
 				var raw bytes.Buffer
 				writeObjectHeaderForTest(t, &raw)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
+				writeEmptySectionsV10ForTest(t, &raw)
 				writeU32ForTest(t, &raw, 1)
 				return raw.Bytes()
 			},
@@ -1003,6 +1139,7 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 				writeObjectHeaderForTest(t, &raw)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
+				writeEmptySectionsV10ForTest(t, &raw)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 1)
 				return raw.Bytes()
@@ -1026,6 +1163,25 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 
 func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byte) {
 	t.Helper()
+	writeObjectPayloadForVersionForTest(t, raw, objectVersion, code, data)
+}
+
+// writeEmptySectionsV10ForTest writes the version 10 section trailer that
+// follows the data section: no read-only data, no NOBITS, default alignments.
+func writeEmptySectionsV10ForTest(t *testing.T, raw *bytes.Buffer) {
+	t.Helper()
+	for _, v := range []uint32{0, 0, 0, 0} {
+		writeU32ForTest(t, raw, v)
+	}
+}
+
+func writeObjectPayloadForVersionForTest(
+	t *testing.T,
+	raw *bytes.Buffer,
+	version uint8,
+	code, data []byte,
+) {
+	t.Helper()
 	writeU32ForTest(t, raw, uint32(len(code)))
 	if _, err := raw.Write(code); err != nil {
 		t.Fatalf("write code: %v", err)
@@ -1033,6 +1189,9 @@ func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byt
 	writeU32ForTest(t, raw, uint32(len(data)))
 	if _, err := raw.Write(data); err != nil {
 		t.Fatalf("write data: %v", err)
+	}
+	if version >= 10 {
+		writeEmptySectionsV10ForTest(t, raw)
 	}
 }
 
@@ -1156,6 +1315,16 @@ func writeObjectHeaderForVersionForTest(
 			t.Fatalf("write string %q: %v", s, err)
 		}
 	}
+	if version >= 8 {
+		if err := writeString(raw, ""); err != nil {
+			t.Fatalf("write empty codegen cache variant: %v", err)
+		}
+	}
+	if version >= 9 {
+		if err := writeString(raw, ""); err != nil {
+			t.Fatalf("write empty emitted ISA requirement: %v", err)
+		}
+	}
 }
 
 func writeU32ForTest(t *testing.T, raw *bytes.Buffer, v uint32) {
@@ -1190,4 +1359,77 @@ func objectRoundTripForTest(t *testing.T, obj *Object) *Object {
 func sampleContractDigest(seed byte) [32]byte {
 	sum := sha256.Sum256(bytes.Repeat([]byte{seed}, 64))
 	return sum
+}
+
+func TestObjectV9ReadLeavesSectionsAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 9)
+	writeObjectPayloadForVersionForTest(t, &raw, 9, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(t, &raw, 9, "main", 0, false, [32]byte{})
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject v9: %v", err)
+	}
+	if got.Version != 9 || len(got.RData) != 0 || got.RDataAlign != 0 ||
+		got.BSSBytes != 0 || got.BSSAlign != 0 {
+		t.Fatalf("v9 object sections = %+v, want absent", got)
+	}
+}
+
+func TestObjectSectionRelocationsRoundTripAndValidate(t *testing.T) {
+	code := []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0xC3}
+	obj := &Object{
+		Target: "linux-x64", Module: "app.sections", Code: code,
+		RData: []byte("read-only"), RDataAlign: 64, BSSBytes: 4096, BSSAlign: 4096,
+		Symbols: []Symbol{{Name: "main", Offset: 0}},
+		Relocs: []Reloc{
+			{Kind: RelocRDataDisp32, At: 3, Addend: 4},
+			{Kind: RelocBSSDisp32, At: 10, Addend: 4095},
+		},
+	}
+	got, err := readObject(bytes.NewReader(objectBytesForTest(t, obj)))
+	if err != nil {
+		t.Fatalf("readObject sections: %v", err)
+	}
+	if string(got.RData) != "read-only" || got.RDataAlign != 64 ||
+		got.BSSBytes != 4096 || got.BSSAlign != 4096 ||
+		!reflect.DeepEqual(got.Relocs, obj.Relocs) {
+		t.Fatalf("sections round trip = %+v", got)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(o *Object)
+		want   string
+	}{
+		{"rdata addend", func(o *Object) { o.Relocs[0].Addend = 9 },
+			"read-only data relocation addend out of range"},
+		{"rdata name", func(o *Object) { o.Relocs[0].Name = "x" },
+			"read-only data relocation symbol name must be empty"},
+		{"bss addend", func(o *Object) { o.Relocs[1].Addend = 4096 },
+			"NOBITS relocation addend out of range"},
+		{"bss name", func(o *Object) { o.Relocs[1].Name = "x" },
+			"NOBITS relocation symbol name must be empty"},
+		{"rdata align", func(o *Object) { o.RDataAlign = 48 },
+			"read-only data section alignment 48 is not a power of two"},
+		{"bss align", func(o *Object) { o.BSSAlign = 8192 },
+			"NOBITS section alignment 8192 is not a power of two up to 4096"},
+		{"empty rdata align", func(o *Object) { o.RData = nil; o.Relocs = o.Relocs[1:] },
+			"read-only data alignment declared for an empty section"},
+		{"empty bss align", func(o *Object) { o.BSSBytes = 0; o.Relocs = o.Relocs[:1] },
+			"NOBITS alignment declared for an empty section"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clone := *obj
+			clone.Relocs = append([]Reloc(nil), obj.Relocs...)
+			tc.mutate(&clone)
+			var raw bytes.Buffer
+			err := writeObject(&raw, &clone)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("writeObject error = %v, want %q", err, tc.want)
+			}
+		})
+	}
 }

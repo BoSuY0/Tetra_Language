@@ -2,6 +2,7 @@ package fromplir
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"tetra_language/compiler/internal/plir"
@@ -231,7 +232,7 @@ func releaseGuardIDs(descriptor releasecontract.ReleaseDescriptorV1) []string {
 		}
 	}
 	sort.Strings(ids)
-	return ids
+	return slices.Compact(ids)
 }
 
 func scopedReleaseGuardIDs(
@@ -308,6 +309,7 @@ func addReleaseUseFacts(
 			BindingID:    action.ReleaseBindingID,
 			DescriptorID: action.ReleaseDescriptorID,
 			GuardIDs:     action.GuardIDs,
+			LeafPath:     action.LeafPath,
 		}
 		fact := releaseUseFact(
 			fn.Name,
@@ -360,6 +362,7 @@ func releaseUseFact(
 		ReleaseBirthID:       binding.BirthID,
 		ReleaseAction:        string(descriptor.Action.Kind),
 		ReleaseUseRole:       string(use.Role),
+		ReleaseLeafPath:      use.LeafPath,
 		ReleaseGuardIDs:      append([]string(nil), use.GuardIDs...),
 		EarlyReleaseSafe:     descriptor.EarlyReleaseSafe,
 		Claim:                ClaimReleaseUse,

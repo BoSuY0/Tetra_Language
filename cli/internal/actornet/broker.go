@@ -18,6 +18,9 @@ import (
 type Config struct {
 	Addr       string
 	ReportPath string
+	// HandshakeTimeout bounds the first frame and its acknowledgement.
+	// Non-positive values use the five-second default.
+	HandshakeTimeout time.Duration
 }
 
 type Report struct {
@@ -40,6 +43,7 @@ type Broker struct {
 
 	mu     sync.Mutex
 	nodes  map[uint16]*nodeConn
+	conns  map[net.Conn]struct{}
 	report Report
 	closed bool
 	done   chan struct{}
@@ -59,6 +63,9 @@ func NewBroker(cfg Config) (*Broker, error) {
 	if cfg.Addr == "" {
 		cfg.Addr = "127.0.0.1:0"
 	}
+	if cfg.HandshakeTimeout <= 0 {
+		cfg.HandshakeTimeout = 5 * time.Second
+	}
 	listener, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return nil, err
@@ -67,6 +74,7 @@ func NewBroker(cfg Config) (*Broker, error) {
 		cfg:      cfg,
 		listener: listener,
 		nodes:    make(map[uint16]*nodeConn),
+		conns:    make(map[net.Conn]struct{}),
 		done:     make(chan struct{}),
 		report: Report{
 			Runtime:    "actornet",
@@ -105,10 +113,13 @@ func (b *Broker) Serve(ctx context.Context) error {
 			b.recordError(err)
 			return err
 		}
-		b.recordAcceptedConnection()
-		b.wg.Add(1)
+		if !b.trackConnection(conn) {
+			_ = conn.Close()
+			return ctx.Err()
+		}
 		go func() {
 			defer b.wg.Done()
+			defer b.untrackConnection(conn)
 			b.handleConn(conn)
 		}()
 	}
@@ -125,9 +136,9 @@ func (b *Broker) Close() error {
 		if b.done != nil {
 			close(b.done)
 		}
-		conns := make([]net.Conn, 0, len(b.nodes))
-		for _, node := range b.nodes {
-			conns = append(conns, node.conn)
+		conns := make([]net.Conn, 0, len(b.conns))
+		for conn := range b.conns {
+			conns = append(conns, conn)
 		}
 		b.mu.Unlock()
 
@@ -163,32 +174,49 @@ func (b *Broker) handleConn(conn net.Conn) {
 	defer conn.Close()
 
 	var registeredNode uint16
+	defer func() {
+		if registeredNode != 0 {
+			b.unregisterNode(registeredNode, conn)
+		}
+	}()
+	if err := conn.SetDeadline(time.Now().Add(b.cfg.HandshakeTimeout)); err != nil {
+		b.recordError(err)
+		return
+	}
 	for {
 		frame, err := readFrame(conn)
 		if err != nil {
 			if !isClosedConnError(err) {
 				b.recordError(err)
 			}
-			if registeredNode != 0 {
-				b.unregisterNode(registeredNode, conn)
-			}
 			return
 		}
 
 		if frame.Type == actorwire.FrameHello {
+			if registeredNode != 0 {
+				b.rejectFrame(conn, registeredNode, frame, actorwire.StatusDecodeError)
+				return
+			}
 			node, ok := b.registerNode(frame.SourceNodeID, conn)
 			if !ok {
 				return
 			}
 			registeredNode = node.nodeID
-			_ = node.write(actorwire.Frame{
+			if err := node.write(actorwire.Frame{
 				Type:         actorwire.FrameHelloAck,
 				SourceNodeID: frame.SourceNodeID,
 				DestNodeID:   frame.SourceNodeID,
 				SequenceID:   frame.SequenceID,
 				Status:       actorwire.StatusOK,
 				Payload:      []int32{1},
-			})
+			}); err != nil {
+				b.recordError(err)
+				return
+			}
+			if err := conn.SetDeadline(time.Time{}); err != nil {
+				b.recordError(err)
+				return
+			}
 			continue
 		}
 
@@ -198,7 +226,6 @@ func (b *Broker) handleConn(conn net.Conn) {
 		}
 		if frame.SourceNodeID != registeredNode {
 			b.rejectFrame(conn, registeredNode, frame, actorwire.StatusDecodeError)
-			b.unregisterNode(registeredNode, conn)
 			return
 		}
 
@@ -210,6 +237,10 @@ func (b *Broker) handleConn(conn net.Conn) {
 
 func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil, false
+	}
 	if existing := b.nodes[nodeID]; existing != nil && existing.conn != conn {
 		b.report.DroppedFrames++
 		b.mu.Unlock()
@@ -326,9 +357,22 @@ func (b *Broker) handleClosedRouteWrite(
 	return true
 }
 
-func (b *Broker) recordAcceptedConnection() {
+func (b *Broker) trackConnection(conn net.Conn) bool {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return false
+	}
+	// Serialize Add with Close's closed flag before it can call Wait.
+	b.wg.Add(1)
+	b.conns[conn] = struct{}{}
 	b.report.AcceptedConnections++
+	return true
+}
+
+func (b *Broker) untrackConnection(conn net.Conn) {
+	b.mu.Lock()
+	delete(b.conns, conn)
 	b.mu.Unlock()
 }
 

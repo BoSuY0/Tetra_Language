@@ -100,6 +100,7 @@ func TestApplyModuleObjectMetadata(t *testing.T) {
 		MemoryPlanDigest:     "memory-plan:sha256:abc",
 		MemoryLoweringSchema: tobj.MemoryLoweringSchemaV2,
 		MemoryLoweringDigest: "lowering:sha256:def",
+		CodegenCacheVariant:  "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
 		SrcHash:              srcHash,
 		WorldSigHash:         depHash,
 	})
@@ -119,6 +120,10 @@ func TestApplyModuleObjectMetadata(t *testing.T) {
 		obj.MemoryLoweringSchema != tobj.MemoryLoweringSchemaV2 ||
 		obj.MemoryLoweringDigest != "lowering:sha256:def" {
 		t.Fatalf("memory metadata was not applied: %#v", obj)
+	}
+	if obj.CodegenCacheVariant !=
+		"x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1" {
+		t.Fatalf("codegen cache variant was not applied: %#v", obj)
 	}
 	if obj.SrcHash != srcHash || obj.WorldSigHash != depHash {
 		t.Fatalf("hash metadata was not applied")

@@ -290,8 +290,12 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 	if schedRuntimeClosingOff != schedSystemEventReservedCreditsOff+8 {
 		t.Fatalf("schedRuntimeClosingOff=%d, want after system-event reserved credits", schedRuntimeClosingOff)
 	}
-	if schedSize != schedRuntimeClosingOff+8 {
-		t.Fatalf("schedSize=%d, want 8-byte-aligned size after runtime closing flag", schedSize)
+	if schedNetRecvCountOff != schedRuntimeClosingOff+4 ||
+		schedNetRecvBufferOff != schedNetRecvCountOff+4 {
+		t.Fatal("network prefix fields must follow the runtime closing flag without overlap")
+	}
+	if want := (schedNetRecvBufferOff + actorWireFrameSize + 63) &^ 63; schedSize != want {
+		t.Fatalf("schedSize=%d, want %d for the bounded frame buffer and alignment", schedSize, want)
 	}
 }
 
@@ -1296,8 +1300,8 @@ func TestLinuxRuntimeRemoteRefsUseSchedulerNodeEpochTable(t *testing.T) {
 		t.Fatalf("linux runtime missing __tetra_actor_node_connect")
 	}
 	ackEpochValidation := append([]byte{}, movEaxRspDispEncoding(0x20+actorWireOffsetValue)...)
-	ackEpochValidation = append(ackEpochValidation, andEaxImm32Encoding(0xFFFF)...)
-	ackEpochValidation = append(ackEpochValidation, testEaxEaxEncoding()...)
+	ackEpochValidation = append(ackEpochValidation, cmpEaxImm32Encoding(0xFFFF)...)
+	ackEpochValidation = append(ackEpochValidation, 0x0F, 0x87) // ja: reject, never truncate
 	if !bytes.Contains(nodeConnect, ackEpochValidation) {
 		t.Fatalf(
 			"__tetra_actor_node_connect missing HelloAck node epoch validation sequence % x",

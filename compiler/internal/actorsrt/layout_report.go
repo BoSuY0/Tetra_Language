@@ -100,6 +100,8 @@ func ActorSystemLayoutReport() ActorSystemLayout {
 			Size:      schedSize,
 			Alignment: 64,
 			Fields: []LayoutField{
+				layoutField("network_recv_count", schedNetRecvCountOff, 4),
+				layoutField("network_recv_buffer", schedNetRecvBufferOff, actorWireFrameSize),
 				layoutField(
 					"remote_generation_table",
 					schedRemoteGeneration0Off,

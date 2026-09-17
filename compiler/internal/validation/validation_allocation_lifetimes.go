@@ -695,6 +695,9 @@ func stepExplicitIslandLifetimeState(
 		tag := explicitIslandHandleTag(fn.Name, cur.idx)
 		delete(freed, tag)
 		stack = append(rest, tag)
+	case ir.IRDropOwned:
+		// The ownership check leaves the handle on the stack. Its paired
+		// physical free must still retire the same tracked island identity.
 	case ir.IRIslandFree:
 		popped, rest := popStackTags(stack, pop)
 		tag := firstExplicitIslandHandleTag(popped)

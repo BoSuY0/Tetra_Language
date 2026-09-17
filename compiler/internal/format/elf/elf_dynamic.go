@@ -17,11 +17,43 @@ const (
 )
 
 func LinuxX64DynamicDataStartRel(codeSize, importCount int) int {
-	return linuxX64DynamicDataOffset(codeSize, importCount) - linuxX64DynamicCodeOffset()
+	return linuxX64DynamicDataOffset(codeSize, importCount, 0, 0) - linuxX64DynamicCodeOffset()
 }
 
 func LinuxX64DynamicDataVaddr(codeSize, importCount int) int {
-	return LinuxX64BaseVaddr + linuxX64DynamicDataOffset(codeSize, importCount)
+	return LinuxX64BaseVaddr + linuxX64DynamicDataOffset(codeSize, importCount, 0, 0)
+}
+
+// LinuxX64DynamicLayoutInfo is the section placement of a dynamic image.
+// Every offset is relative to the image base and equals the file offset for
+// file-backed sections.
+type LinuxX64DynamicLayoutInfo struct {
+	CodeOffset  int
+	RDataOffset int
+	DataOffset  int
+	BSSOffset   int
+	MemSize     int
+}
+
+// LinuxX64DynamicSectionLayout resolves the section placement the dynamic
+// writer will use for the given sizes and import set.
+func LinuxX64DynamicSectionLayout(
+	sizes SectionSizes,
+	dynamicImports []DynamicImport,
+) (LinuxX64DynamicLayoutInfo, error) {
+	imports, _, libraries, err := validateDynamicImports(dynamicImports)
+	if err != nil {
+		return LinuxX64DynamicLayoutInfo{}, err
+	}
+	dynstr, _ := buildDynamicStringTable(imports, libraries)
+	layout := makeLinuxX64DynamicLayout(sizes, len(imports), len(libraries), len(dynstr))
+	return LinuxX64DynamicLayoutInfo{
+		CodeOffset:  layout.codeOffset,
+		RDataOffset: layout.rdataOffset,
+		DataOffset:  layout.dataOffset,
+		BSSOffset:   layout.dataOffset + layout.bssOffset,
+		MemSize:     layout.memSize,
+	}, nil
 }
 
 func LinuxX64DynamicCodeVaddr() int {
@@ -32,14 +64,28 @@ func linuxX64DynamicCodeOffset() int {
 	return alignUp(linuxX64DynamicHeaderBytes+len(linuxX64Interpreter), 16)
 }
 
-func linuxX64DynamicDataOffset(codeSize, importCount int) int {
+func linuxX64DynamicRDataOffset(codeSize, importCount, rdataSize, rdataAlign int) int {
 	pltBytes := (importCount + 1) * linuxX64PLTEntryBytes
-	return alignUp(linuxX64DynamicCodeOffset()+codeSize+pltBytes, 0x1000)
+	offset := linuxX64DynamicCodeOffset() + codeSize + pltBytes
+	if rdataSize > 0 {
+		offset = alignUp(offset, SectionAlignment(rdataAlign))
+	}
+	return offset
+}
+
+func linuxX64DynamicDataOffset(codeSize, importCount, rdataSize, rdataAlign int) int {
+	return alignUp(
+		linuxX64DynamicRDataOffset(codeSize, importCount, rdataSize, rdataAlign)+rdataSize,
+		0x1000,
+	)
 }
 
 type linuxX64DynamicLayout struct {
 	codeOffset    int
+	rdataOffset   int
 	dataOffset    int
+	bssOffset     int
+	memSize       int
 	gotOffset     int
 	relaOffset    int
 	dynsymOffset  int
@@ -65,7 +111,9 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 		return fmt.Errorf("dynamic ELF requires imports and call relocations")
 	}
 	dynstr, stringOffsets := buildDynamicStringTable(imports, libraries)
-	layout := makeLinuxX64DynamicLayout(len(img.Code), len(img.Data), len(imports), len(libraries), len(dynstr))
+	layout := makeLinuxX64DynamicLayout(
+		imageSectionSizes(img), len(imports), len(libraries), len(dynstr),
+	)
 
 	text := append([]byte(nil), img.Code...)
 	pltOffset := len(text)
@@ -140,6 +188,15 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	if _, err := out.Write(text); err != nil {
 		return err
 	}
+	if out.Len() > layout.rdataOffset {
+		return fmt.Errorf("dynamic ELF text overlaps read-only data")
+	}
+	if _, err := out.Write(make([]byte, layout.rdataOffset-out.Len())); err != nil {
+		return err
+	}
+	if _, err := out.Write(img.RData); err != nil {
+		return err
+	}
 	if out.Len() > layout.dataOffset {
 		return fmt.Errorf("dynamic ELF text overlaps data")
 	}
@@ -206,11 +263,20 @@ func buildDynamicStringTable(imports []DynamicImport, libraries []string) ([]byt
 	return data, offsets
 }
 
-func makeLinuxX64DynamicLayout(codeSize, dataSize, importCount, libraryCount, dynstrSize int) linuxX64DynamicLayout {
+func makeLinuxX64DynamicLayout(
+	sizes SectionSizes,
+	importCount, libraryCount, dynstrSize int,
+) linuxX64DynamicLayout {
 	layout := linuxX64DynamicLayout{
 		codeOffset: linuxX64DynamicCodeOffset(),
-		dataOffset: linuxX64DynamicDataOffset(codeSize, importCount),
+		rdataOffset: linuxX64DynamicRDataOffset(
+			sizes.CodeSize, importCount, sizes.RDataSize, sizes.RDataAlign,
+		),
+		dataOffset: linuxX64DynamicDataOffset(
+			sizes.CodeSize, importCount, sizes.RDataSize, sizes.RDataAlign,
+		),
 	}
+	dataSize := sizes.DataSize
 	cursor := alignUp(dataSize, 8)
 	layout.gotOffset = cursor
 	cursor += (importCount + 3) * 8
@@ -227,6 +293,12 @@ func makeLinuxX64DynamicLayout(codeSize, dataSize, importCount, libraryCount, dy
 	layout.dynamicOffset = cursor
 	layout.dynamicSize = (libraryCount + 11) * 16
 	layout.rwSize = cursor + layout.dynamicSize
+	layout.bssOffset = layout.rwSize
+	layout.memSize = layout.rwSize
+	if sizes.BSSSize > 0 {
+		layout.bssOffset = alignUp(layout.rwSize, SectionAlignment(sizes.BSSAlign))
+		layout.memSize = layout.bssOffset + sizes.BSSSize
+	}
 	return layout
 }
 
@@ -338,7 +410,10 @@ func writeDynamicProgramHeaders(out *bytes.Buffer, interpOffset int, layout linu
 	headers := [][8]uint64{
 		{3, 4, uint64(interpOffset), uint64(LinuxX64BaseVaddr + interpOffset), uint64(LinuxX64BaseVaddr + interpOffset), uint64(len(linuxX64Interpreter)), uint64(len(linuxX64Interpreter)), 1},
 		{1, 5, 0, LinuxX64BaseVaddr, LinuxX64BaseVaddr, uint64(layout.dataOffset), uint64(layout.dataOffset), 0x1000},
-		{1, 6, uint64(layout.dataOffset), dataVaddr, dataVaddr, uint64(layout.rwSize), uint64(layout.rwSize), 0x1000},
+		{
+			1, 6, uint64(layout.dataOffset), dataVaddr, dataVaddr,
+			uint64(layout.rwSize), uint64(layout.memSize), 0x1000,
+		},
 		{2, 6, uint64(layout.dataOffset + layout.dynamicOffset), dataVaddr + uint64(layout.dynamicOffset), dataVaddr + uint64(layout.dynamicOffset), uint64(layout.dynamicSize), uint64(layout.dynamicSize), 8},
 		{0x6474e551, 6, 0, 0, 0, 0, 0, 16},
 	}

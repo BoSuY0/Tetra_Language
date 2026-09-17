@@ -121,3 +121,13 @@ func TestEffectOptimizationFactsComeOnlyFromCheckerEnforcedEffects(t *testing.T)
 		t.Fatalf("release facts = %#v, want %#v", releaseFacts, wantRelease)
 	}
 }
+
+func TestMemoryEffectDoesNotProveNoHeapAllocation(t *testing.T) {
+	for _, effects := range [][]string{{"mem"}, {"capability", "mem"}, {"actors", "mem"}} {
+		for _, fact := range EffectFactsFromEnforcedEffects(effects) {
+			if fact == "no_heap_allocation" {
+				t.Fatalf("raw allocation permission %v yielded %q", effects, fact)
+			}
+		}
+	}
+}

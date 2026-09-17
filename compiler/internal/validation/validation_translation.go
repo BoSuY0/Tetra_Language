@@ -51,6 +51,9 @@ func ValidateTranslation(
 		if err := validateTranslationFunctionShape(beforeFuncs[name], afterFuncs[name]); err != nil {
 			return TranslationReport{}, err
 		}
+		if err := validateReleaseAuthorityV1(beforeFuncs[name], afterFuncs[name]); err != nil {
+			return TranslationReport{}, err
+		}
 	}
 	beforeProofs, err := CheckBoundsProofs(before)
 	if err != nil {
@@ -240,7 +243,16 @@ func stableIRText(prog *ir.IRProgram) string {
 			fn.Policy.HasBudget,
 			fn.Policy.HasConsent,
 		)
+		if len(fn.OwnedParams) != 0 {
+			fmt.Fprintf(&b, "  owned_params:%#v\n", fn.OwnedParams)
+		}
+		if fn.UsesCanonicalSRetV2 {
+			fmt.Fprintln(&b, "  canonical_sret:v2")
+		}
 		for _, instr := range fn.Instrs {
+			if instr.HasReleaseAuthorityV1() {
+				fmt.Fprintf(&b, "  release_authority:%#v\n", instr)
+			}
 			fmt.Fprintf(
 				&b,
 				"  kind:%d imm:%d local:%d label:%d name:%s args:%d rets:%d proof:%s str:%x\n",
@@ -254,6 +266,9 @@ func stableIRText(prog *ir.IRProgram) string {
 				instr.ProofID,
 				instr.Str,
 			)
+			if instr.Kind == ir.IRConstU64 {
+				fmt.Fprintf(&b, "  u64:%d\n", instr.ImmU64)
+			}
 		}
 	}
 	return b.String()
@@ -418,6 +433,14 @@ func symbolicReturnExpr(fn ir.IRFunc) (string, bool) {
 		switch instr.Kind {
 		case ir.IRConstI32:
 			stack = append(stack, symbolicConst(instr.Imm))
+		case ir.IRConstU64:
+			stack = append(stack, symbolicExpr("u64:"+strconv.FormatUint(instr.ImmU64, 10)))
+		case ir.IRClearBitI64:
+			value, ok := popSymbolic(&stack)
+			if !ok {
+				return "", false
+			}
+			stack = append(stack, symbolicExpr(fmt.Sprintf("clear_u64(%s,%d)", value.expr, instr.Imm)))
 		case ir.IRLoadLocal:
 			value, ok := locals[instr.Local]
 			if !ok {

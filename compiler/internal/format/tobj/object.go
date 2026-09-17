@@ -12,7 +12,7 @@ import (
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 7
+	objectVersion = 10
 
 	ContractDigestPrefix = "sha256:"
 
@@ -20,24 +20,44 @@ const (
 	MemoryLoweringSchemaV2 = "tetra.memory-lowering.v2"
 
 	maxSignatureSlotValue = int64(^uint32(0))
+
+	// SectionAlignmentDefault applies when an object declares no alignment for
+	// its read-only data or NOBITS section. SectionAlignmentMax bounds any
+	// declared alignment to one page so linkers can place page-extent regions.
+	SectionAlignmentDefault = 16
+	SectionAlignmentMax     = 4096
 )
 
 type Object struct {
-	Version              uint8
-	Target               string
-	Module               string
-	CompilerVersion      string
-	PublicAPIHash        string
-	MemoryPlanSchema     string
-	MemoryPlanDigest     string
-	MemoryLoweringSchema string
-	MemoryLoweringDigest string
-	SrcHash              [32]byte
-	WorldSigHash         [32]byte
-	Code                 []byte
-	Data                 []byte
-	Symbols              []Symbol
-	Relocs               []Reloc
+	Version               uint8
+	Target                string
+	Module                string
+	CompilerVersion       string
+	PublicAPIHash         string
+	MemoryPlanSchema      string
+	MemoryPlanDigest      string
+	MemoryLoweringSchema  string
+	MemoryLoweringDigest  string
+	CodegenCacheVariant   string
+	EmittedISARequirement string
+	SrcHash               [32]byte
+	WorldSigHash          [32]byte
+	Code                  []byte
+	Data                  []byte
+	// RData holds read-only initialized bytes. The linker places it in a
+	// read-only mapping and resolves RelocRDataDisp32 against it.
+	RData []byte
+	// RDataAlign is the required base alignment of RData: a power of two up to
+	// SectionAlignmentMax, or zero for SectionAlignmentDefault.
+	RDataAlign uint32
+	// BSSBytes is the size of the zero-initialized NOBITS section. The linker
+	// reserves it after the writable data without storing bytes in the image.
+	BSSBytes uint32
+	// BSSAlign is the required base alignment of the NOBITS section with the
+	// same encoding as RDataAlign.
+	BSSAlign uint32
+	Symbols  []Symbol
+	Relocs   []Reloc
 }
 
 type Symbol struct {
@@ -71,6 +91,12 @@ const (
 	RelocDataFuncAbs64 RelocKind = 9
 	// RelocDataDataAbs64 patches an absolute data address stored in Data.
 	RelocDataDataAbs64 RelocKind = 10
+	// RelocRDataDisp32 patches a PC-relative displacement in Code to
+	// RData[Addend].
+	RelocRDataDisp32 RelocKind = 11
+	// RelocBSSDisp32 patches a PC-relative displacement in Code to the NOBITS
+	// section at Addend.
+	RelocBSSDisp32 RelocKind = 12
 )
 
 type Reloc struct {
@@ -149,6 +175,15 @@ func writeObject(w io.Writer, obj *Object) error {
 	if err := validateSymbolTable(obj.Symbols, len(obj.Code)); err != nil {
 		return err
 	}
+	if err := validateSectionLayout(obj.sectionLayout()); err != nil {
+		return err
+	}
+	if err := ValidateCodegenCacheVariantAttestation(obj.CodegenCacheVariant); err != nil {
+		return err
+	}
+	if err := ValidateEmittedISARequirementAttestation(obj.EmittedISARequirement); err != nil {
+		return err
+	}
 	if _, err := w.Write([]byte(objectMagic)); err != nil {
 		return err
 	}
@@ -185,6 +220,12 @@ func writeObject(w io.Writer, obj *Object) error {
 	if err := writeString(w, obj.MemoryLoweringDigest); err != nil {
 		return err
 	}
+	if err := writeString(w, obj.CodegenCacheVariant); err != nil {
+		return err
+	}
+	if err := writeString(w, obj.EmittedISARequirement); err != nil {
+		return err
+	}
 	if err := writeU32(w, uint32(len(obj.Code))); err != nil {
 		return err
 	}
@@ -195,6 +236,21 @@ func writeObject(w io.Writer, obj *Object) error {
 		return err
 	}
 	if _, err := w.Write(obj.Data); err != nil {
+		return err
+	}
+	if err := writeU32(w, uint32(len(obj.RData))); err != nil {
+		return err
+	}
+	if _, err := w.Write(obj.RData); err != nil {
+		return err
+	}
+	if err := writeU32(w, obj.RDataAlign); err != nil {
+		return err
+	}
+	if err := writeU32(w, obj.BSSBytes); err != nil {
+		return err
+	}
+	if err := writeU32(w, obj.BSSAlign); err != nil {
 		return err
 	}
 	if err := writeU32(w, uint32(len(obj.Symbols))); err != nil {
@@ -237,7 +293,7 @@ func writeObject(w io.Writer, obj *Object) error {
 		return err
 	}
 	for _, reloc := range obj.Relocs {
-		if err := validateRelocRecord(reloc, len(obj.Code), len(obj.Data)); err != nil {
+		if err := validateRelocRecord(reloc, obj.sectionLayout()); err != nil {
 			return err
 		}
 		if err := writeU8(w, uint8(reloc.Kind)); err != nil {
@@ -268,8 +324,7 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != 5 && version != 6 &&
-		version != objectVersion {
+	if version < 2 || version > objectVersion {
 		if version > objectVersion {
 			return nil, fmt.Errorf(
 				"unsupported future object version %d (max %d)",
@@ -311,6 +366,8 @@ func readObject(r io.Reader) (*Object, error) {
 	memoryPlanDigest := ""
 	memoryLoweringSchema := ""
 	memoryLoweringDigest := ""
+	codegenCacheVariant := ""
+	emittedISARequirement := ""
 	if version >= 5 {
 		memoryPlanSchema, err = readString(r)
 		if err != nil {
@@ -329,6 +386,24 @@ func readObject(r io.Reader) (*Object, error) {
 			return nil, err
 		}
 	}
+	if version >= 8 {
+		codegenCacheVariant, err = readString(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateCodegenCacheVariantAttestation(codegenCacheVariant); err != nil {
+			return nil, err
+		}
+	}
+	if version >= 9 {
+		emittedISARequirement, err = readString(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateEmittedISARequirementAttestation(emittedISARequirement); err != nil {
+			return nil, err
+		}
+	}
 	codeLen, err := readU32(r)
 	if err != nil {
 		return nil, err
@@ -343,6 +418,34 @@ func readObject(r io.Reader) (*Object, error) {
 	}
 	data, err := readObjectBytes(r, "data section", dataLen)
 	if err != nil {
+		return nil, err
+	}
+	var rdata []byte
+	var rdataAlign, bssBytes, bssAlign uint32
+	if version >= 10 {
+		rdataLen, err := readU32(r)
+		if err != nil {
+			return nil, err
+		}
+		rdata, err = readObjectBytes(r, "read-only data section", rdataLen)
+		if err != nil {
+			return nil, err
+		}
+		if rdataAlign, err = readU32(r); err != nil {
+			return nil, err
+		}
+		if bssBytes, err = readU32(r); err != nil {
+			return nil, err
+		}
+		if bssAlign, err = readU32(r); err != nil {
+			return nil, err
+		}
+	}
+	layout := sectionLayout{
+		codeLen: len(code), dataLen: len(data), rdataLen: len(rdata),
+		rdataAlign: rdataAlign, bssLen: int(bssBytes), bssAlign: bssAlign,
+	}
+	if err := validateSectionLayout(layout); err != nil {
 		return nil, err
 	}
 	symCount, err := readU32(r)
@@ -461,28 +564,144 @@ func readObject(r io.Reader) (*Object, error) {
 			return nil, err
 		}
 		reloc := Reloc{Kind: RelocKind(kind), At: at, Name: name, Addend: addend}
-		if err := validateRelocRecord(reloc, len(code), len(data)); err != nil {
+		if err := validateRelocRecord(reloc, layout); err != nil {
 			return nil, err
 		}
 		relocs = append(relocs, reloc)
 	}
+	if err := validateObjectEOF(r); err != nil {
+		return nil, err
+	}
 	return &Object{
-		Version:              version,
-		Target:               target,
-		Module:               module,
-		CompilerVersion:      compilerVersion,
-		PublicAPIHash:        publicAPIHash,
-		MemoryPlanSchema:     memoryPlanSchema,
-		MemoryPlanDigest:     memoryPlanDigest,
-		MemoryLoweringSchema: memoryLoweringSchema,
-		MemoryLoweringDigest: memoryLoweringDigest,
-		SrcHash:              srcHash,
-		WorldSigHash:         worldSig,
-		Code:                 code,
-		Data:                 data,
-		Symbols:              symbols,
-		Relocs:               relocs,
+		Version:               version,
+		Target:                target,
+		Module:                module,
+		CompilerVersion:       compilerVersion,
+		PublicAPIHash:         publicAPIHash,
+		MemoryPlanSchema:      memoryPlanSchema,
+		MemoryPlanDigest:      memoryPlanDigest,
+		MemoryLoweringSchema:  memoryLoweringSchema,
+		MemoryLoweringDigest:  memoryLoweringDigest,
+		CodegenCacheVariant:   codegenCacheVariant,
+		EmittedISARequirement: emittedISARequirement,
+		SrcHash:               srcHash,
+		WorldSigHash:          worldSig,
+		Code:                  code,
+		Data:                  data,
+		RData:                 rdata,
+		RDataAlign:            rdataAlign,
+		BSSBytes:              bssBytes,
+		BSSAlign:              bssAlign,
+		Symbols:               symbols,
+		Relocs:                relocs,
 	}, nil
+}
+
+// sectionLayout is the section extent set a relocation may address.
+type sectionLayout struct {
+	codeLen    int
+	dataLen    int
+	rdataLen   int
+	rdataAlign uint32
+	bssLen     int
+	bssAlign   uint32
+}
+
+func (obj *Object) sectionLayout() sectionLayout {
+	return sectionLayout{
+		codeLen:    len(obj.Code),
+		dataLen:    len(obj.Data),
+		rdataLen:   len(obj.RData),
+		rdataAlign: obj.RDataAlign,
+		bssLen:     int(obj.BSSBytes),
+		bssAlign:   obj.BSSAlign,
+	}
+}
+
+// SectionAlignment resolves a declared section alignment to its effective
+// power-of-two value.
+func SectionAlignment(declared uint32) (int, error) {
+	if declared == 0 {
+		return SectionAlignmentDefault, nil
+	}
+	if declared&(declared-1) != 0 || declared > SectionAlignmentMax {
+		return 0, fmt.Errorf(
+			"section alignment %d is not a power of two up to %d",
+			declared,
+			SectionAlignmentMax,
+		)
+	}
+	return int(declared), nil
+}
+
+func validateSectionLayout(layout sectionLayout) error {
+	if _, err := SectionAlignment(layout.rdataAlign); err != nil {
+		return fmt.Errorf("read-only data %w", err)
+	}
+	if _, err := SectionAlignment(layout.bssAlign); err != nil {
+		return fmt.Errorf("NOBITS %w", err)
+	}
+	if layout.rdataLen == 0 && layout.rdataAlign != 0 {
+		return fmt.Errorf("read-only data alignment declared for an empty section")
+	}
+	if layout.bssLen == 0 && layout.bssAlign != 0 {
+		return fmt.Errorf("NOBITS alignment declared for an empty section")
+	}
+	return nil
+}
+
+func validateObjectEOF(r io.Reader) error {
+	var trailing [1]byte
+	n, err := r.Read(trailing[:])
+	if n != 0 {
+		return fmt.Errorf("trailing object data after relocation table")
+	}
+	if err == io.EOF {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read object trailer: %w", err)
+	}
+	return fmt.Errorf("read object trailer made no progress")
+}
+
+const (
+	EmittedISARequirementPortable     = "portable"
+	EmittedISARequirementIntelAVX2    = "intel_avx2"
+	EmittedISARequirementIntelAVX512F = "intel_avx512f"
+)
+
+// ValidateEmittedISARequirementAttestation accepts only canonical requirements
+// recorded by typed x64 emitter methods. Empty denotes a legacy or opaque
+// object whose emitted ISA requirement is unknown.
+func ValidateEmittedISARequirementAttestation(value string) error {
+	switch value {
+	case "",
+		EmittedISARequirementPortable,
+		EmittedISARequirementIntelAVX2,
+		EmittedISARequirementIntelAVX512F:
+		return nil
+	default:
+		return fmt.Errorf("invalid emitted ISA requirement attestation %q", value)
+	}
+}
+
+// ValidateCodegenCacheVariantAttestation validates the generic TOBJ envelope
+// for a codegen variant. The empty value denotes a legacy or opaque object.
+func ValidateCodegenCacheVariantAttestation(value string) error {
+	if value == "" {
+		return nil
+	}
+	if strings.TrimSpace(value) != value {
+		return fmt.Errorf("non-canonical codegen cache variant attestation")
+	}
+	if strings.ContainsRune(value, '\x00') {
+		return fmt.Errorf("codegen cache variant attestation contains NUL")
+	}
+	if len(value) > 1024 {
+		return fmt.Errorf("codegen cache variant attestation exceeds 1024 bytes")
+	}
+	return nil
 }
 
 func validateSymbolTable(symbols []Symbol, codeLen int) error {
@@ -545,7 +764,8 @@ func zeroContractDigest(digest [32]byte) bool {
 	return digest == [32]byte{}
 }
 
-func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
+func validateRelocRecord(reloc Reloc, layout sectionLayout) error {
+	codeLen, dataLen := layout.codeLen, layout.dataLen
 	switch reloc.Kind {
 	case RelocCallRel32, RelocImportCallRel32:
 		if reloc.Name == "" {
@@ -575,6 +795,20 @@ func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
 	case RelocDataFuncDisp32, RelocDataFuncAbs64, RelocDataDataAbs64:
 		if reloc.Name != "" {
 			return fmt.Errorf("data-to-function relocation symbol name must be empty")
+		}
+	case RelocRDataDisp32:
+		if reloc.Name != "" {
+			return fmt.Errorf("read-only data relocation symbol name must be empty")
+		}
+		if uint64(reloc.Addend) >= uint64(layout.rdataLen) {
+			return fmt.Errorf("read-only data relocation addend out of range")
+		}
+	case RelocBSSDisp32:
+		if reloc.Name != "" {
+			return fmt.Errorf("NOBITS relocation symbol name must be empty")
+		}
+		if uint64(reloc.Addend) >= uint64(layout.bssLen) {
+			return fmt.Errorf("NOBITS relocation addend out of range")
 		}
 	default:
 		return fmt.Errorf("unsupported relocation kind %d", reloc.Kind)

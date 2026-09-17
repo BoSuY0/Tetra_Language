@@ -994,6 +994,46 @@ func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int)
 	}
 }
 
+func TestFormatSourceBorrowReturnOwnershipIsCanonicalAndIdempotent(t *testing.T) {
+	src := []byte(`protocol BufferViews:
+    func view(src: borrow []u8) -> borrow []u8
+
+closure local(src: borrow []u8) -> borrow []u8:
+    return src
+
+func pass(
+    src: borrow []u8,
+    callback: borrow fn(borrow []u8) -> borrow []u8
+) -> borrow []u8:
+    return callback(src)
+`)
+	once, err := compiler.FormatSource(src, "borrow_return.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	twice, err := compiler.FormatSource(once, "borrow_return.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != string(once) {
+		t.Fatalf(
+			"format not idempotent:\nonce:\n%s\ntwice:\n%s",
+			string(once),
+			string(twice),
+		)
+	}
+	for _, want := range []string{
+		"func view(src: borrow []u8) -> borrow []u8",
+		"closure local(src: borrow []u8) -> borrow []u8:",
+		"callback: borrow fn(borrow []u8) -> borrow []u8",
+		") -> borrow []u8:",
+	} {
+		if !strings.Contains(string(once), want) {
+			t.Fatalf("formatted source missing %q:\n%s", want, string(once))
+		}
+	}
+}
+
 func TestFormatSourceClosureLiteralIsIdempotent(t *testing.T) {
 	src := []byte(`func main() -> Int:
     let f: ptr = fn(x: Int) -> Int:

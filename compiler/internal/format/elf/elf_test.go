@@ -179,3 +179,63 @@ func TestWriteELF32LinuxX32RejectsInvalidImage(t *testing.T) {
 		t.Fatalf("entry offset error = %v", err)
 	}
 }
+
+func TestLinuxX64SectionLayoutPlacesReadOnlyDataAndNOBITS(t *testing.T) {
+	layout := LinuxX64SectionLayout(SectionSizes{
+		CodeSize: 3, RDataSize: 20, RDataAlign: 64, DataSize: 5, BSSSize: 100, BSSAlign: 4096,
+	})
+	want := LinuxX64LayoutInfo{
+		CodeOffset: 176, RDataOffset: 192, DataOffset: 0x1000, BSSOffset: 0x2000,
+		FileSize: 0x1005, MemSize: 0x1064,
+	}
+	if layout != want {
+		t.Fatalf("section layout = %+v, want %+v", layout, want)
+	}
+	plain := LinuxX64SectionLayout(SectionSizes{CodeSize: 3, DataSize: 5})
+	if plain.RDataOffset != 179 || plain.BSSOffset != 0x1005 || plain.MemSize != 5 ||
+		plain != LinuxX64Layout(3, 5) {
+		t.Fatalf("plain layout = %+v", plain)
+	}
+}
+
+func TestWriteELF64LinuxX64EmitsReadOnlyDataAndNOBITS(t *testing.T) {
+	path := t.TempDir() + "/sections"
+	img := &Image{
+		Code: []byte{0xc3}, RData: []byte("ro-bytes"), RDataAlign: 64,
+		Data: []byte{0x2a}, BSSSize: 4096, BSSAlign: 4096,
+	}
+	if err := WriteELF64LinuxX64(path, img); err != nil {
+		t.Fatalf("write ELF: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read ELF: %v", err)
+	}
+	layout := LinuxX64SectionLayout(SectionSizes{
+		CodeSize: 1, RDataSize: 8, RDataAlign: 64, DataSize: 1,
+		BSSSize: 4096, BSSAlign: 4096,
+	})
+	if len(raw) != layout.FileSize || string(raw[layout.RDataOffset:layout.RDataOffset+8]) != "ro-bytes" {
+		t.Fatalf("file size %d, rdata %q", len(raw), raw[layout.RDataOffset:layout.RDataOffset+8])
+	}
+	if binary.LittleEndian.Uint16(raw[56:58]) != 2 {
+		t.Fatalf("program header count = %d, want 2", binary.LittleEndian.Uint16(raw[56:58]))
+	}
+	text := raw[64 : 64+56]
+	data := raw[64+56 : 64+112]
+	if binary.LittleEndian.Uint64(text[32:40]) != uint64(layout.DataOffset) ||
+		binary.LittleEndian.Uint64(text[40:48]) != uint64(layout.DataOffset) {
+		t.Fatalf("text segment sizes = % x", text[32:48])
+	}
+	if binary.LittleEndian.Uint64(data[32:40]) != 1 ||
+		binary.LittleEndian.Uint64(data[40:48]) != uint64(layout.MemSize) ||
+		layout.MemSize != 8192 {
+		t.Fatalf("data segment filesz/memsz = % x, memsize %d", data[32:48], layout.MemSize)
+	}
+	for _, write := range []func(string, *Image) error{WriteELF32LinuxX32, WriteELF32LinuxX86} {
+		err := write(t.TempDir()+"/reject", img)
+		if err == nil || !strings.Contains(err.Error(), "not supported") {
+			t.Fatalf("32-bit writer accepted sections: %v", err)
+		}
+	}
+}

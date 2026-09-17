@@ -231,7 +231,11 @@ func build_actor_stack(slot: ptr) -> ptr:
         var mem: cap.mem = core.cap_mem()
         var stack: ptr = core.alloc_bytes(131072)
         var sp: ptr = core.ptr_add(stack, 131016, mem)
-        var _ret: ptr = core.store_ptr(core.ptr_add(stack, 131064, mem), core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _ret: ptr = core.store_ptr(
+            core.ptr_add(stack, 131064, mem),
+            core.sym_addr("__tetra_actor_trampoline"),
+            mem
+        )
         var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 131056, mem), 0, mem)
         var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 131048, mem), 0, mem)
         var _r12: ptr = core.store_ptr(core.ptr_add(stack, 131040, mem), 0, mem)

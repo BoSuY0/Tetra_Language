@@ -60,6 +60,9 @@ func validateReleaseFact(f Fact) error {
 }
 
 func validateReleaseUseRole(f Fact) error {
+	if f.ReleaseLeafPath != "" && f.ReleaseUseRole != "drop" {
+		return fmt.Errorf("memoryfacts: leaf-scoped release use requires drop")
+	}
 	switch f.ReleaseUseRole {
 	case "produce", "consume", "transfer", "drop":
 		return nil

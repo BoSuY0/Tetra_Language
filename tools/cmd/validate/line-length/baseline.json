@@ -25407,6 +25407,42 @@
       "reason": "existing debt"
     },
     {
+      "path": "docs/contracts/memory/memory-domain-binding-layout.v1.json",
+      "line_hash": "sha256:fad7dde315a7db0c042dbf41e67cc0a886bec1f2c5ef5cdc3e00af5a5736478e",
+      "length": 1602,
+      "reason": "canonical single-line memory contract projection; matches memrt-worker-tls-control.v1.json format"
+    },
+    {
+      "path": "docs/contracts/memory/memory-domain-owner-layout.v1.json",
+      "line_hash": "sha256:7d67c68d83f4b1bb2f61e1a5da46ed7f980770fd05175cfcfa05c6df7cdd4fd7",
+      "length": 18345,
+      "reason": "canonical single-line memory contract projection; matches memrt-worker-tls-control.v1.json format"
+    },
+    {
+      "path": "docs/contracts/memory/memrt-allocator-authority-layout.v1.json",
+      "line_hash": "sha256:6429db5f99ddad1d1a97034f99698c229381ced536e6ed03934e4736051436e0",
+      "length": 1707,
+      "reason": "canonical single-line memory contract projection; matches memrt-worker-tls-control.v1.json format"
+    },
+    {
+      "path": "docs/contracts/memory/memrt-lifecycle-binding.v1.json",
+      "line_hash": "sha256:81af039441a6334fdc3146f8ec2571f064289a3e245fd4434f232d675b6b0c33",
+      "length": 48140,
+      "reason": "canonical single-line memory contract projection; matches memrt-worker-tls-control.v1.json format"
+    },
+    {
+      "path": "docs/contracts/memory/memrt-process-root-layout.v2.json",
+      "line_hash": "sha256:b2761890bb42f26937f2c1803c756e1caaecee8928e20453c872ad7f9e015ad0",
+      "length": 14781,
+      "reason": "canonical single-line memory contract projection; matches memrt-worker-tls-control.v1.json format"
+    },
+    {
+      "path": "docs/contracts/memory/memrt-typed-owner-directory-layout.v2.json",
+      "line_hash": "sha256:02652523ab8b98c954d32e06b8608442d59b89528a00fbe0cf3306cfc66f0775",
+      "length": 6337,
+      "reason": "canonical single-line memory contract projection; matches memrt-worker-tls-control.v1.json format"
+    },
+    {
       "path": "docs/contracts/memory/memrt-worker-tls-control.v1.json",
       "line_hash": "sha256:4d08a10061ee5cbf5d8b522679ed6816e55c401fb00251120a1b3c4c8093ee5d",
       "length": 3987,
@@ -29722,7 +29758,7 @@
     },
     {
       "path": "docs/contracts/release/v1-line-length-exact-fixtures.v1.json",
-      "line_hash": "sha256:40d3bfa64046ae3351d9619f9c920f02eeab85c70c6e2421b9d8f6a8e536da04",
+      "line_hash": "sha256:c841a76169834934e87d5824d25ba476c3245855032ca16784f36d581ccd65df",
       "length": 56639,
       "reason": "existing debt"
     },

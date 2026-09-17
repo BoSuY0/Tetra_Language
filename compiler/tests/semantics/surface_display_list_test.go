@@ -314,7 +314,9 @@ uses alloc, mem:
     let glyph_width: Int = scene.display_list_command_payload_at(list, 5, 2)
     if glyph_width != 1010:
         return 82
-    if scene.display_list_command_payload_at(list, 5, 3) != 1088:
+    // Payload 3 is the baseline offset inside the 17px line box of 14px text:
+    // half leading 96 plus 50/64 em (700) = 796 in 26.6 fixed point.
+    if scene.display_list_command_payload_at(list, 5, 3) != 796:
         return 83
     if scene.display_list_command_payload_at(list, 5, 4) != 7:
         return 84

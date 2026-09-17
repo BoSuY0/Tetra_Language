@@ -18,6 +18,7 @@ import (
 	"tetra_language/compiler/internal/backend/macos_x64"
 	"tetra_language/compiler/internal/backend/windows_x64"
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/buildlink"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
 	"tetra_language/compiler/internal/cache"
@@ -331,10 +332,11 @@ type nativeExecutableBackend struct {
 }
 
 type nativeBuildTarget struct {
-	target  ctarget.Target
-	triple  string
-	backend nativeExecutableBackend
-	codegen nativeCodegenFunc
+	target    ctarget.Target
+	triple    string
+	backend   nativeExecutableBackend
+	selection buildnative.CodegenSelection
+	codegen   nativeCodegenFunc
 }
 
 type checkedBuildWorld struct {
@@ -356,7 +358,29 @@ func BuildFileWithStats(inputPath, outputPath, target string) (*BuildStats, erro
 func BuildFileWithStatsOpt(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
+) (*BuildStats, error) {
+	return buildFileWithStatsOptAndCodegenSelection(
+		inputPath,
+		outputPath,
+		target,
+		opt,
+		nil,
+	)
+}
+
+// buildFileWithStatsOptAndCodegenSelection is the internal executable-build
+// boundary for an explicit sealed target-feature selection. The public entry
+// passes nil and therefore keeps the portable baseline.
+func buildFileWithStatsOptAndCodegenSelection(
+	inputPath, outputPath, target string,
+	opt BuildOptions,
+	explicitSelection *buildnative.CodegenSelection,
 ) (stats *BuildStats, err error) {
+	if explicitSelection != nil && (opt.Emit != EmitExe || opt.InterfaceOnly) {
+		return nil, fmt.Errorf(
+			"compiler: explicit codegen selection requires executable codegen",
+		)
+	}
 	profiler := newCompilerPhaseProfiler(inputPath, outputPath, target, opt)
 	profileWritten := false
 	var build checkedBuildWorld
@@ -413,6 +437,12 @@ func BuildFileWithStatsOpt(
 	if handled || err != nil {
 		return stats, err
 	}
+	if explicitSelection != nil {
+		if err := explicitSelection.ValidateForTarget(native.target); err != nil {
+			return nil, err
+		}
+		native.selection = *explicitSelection
+	}
 
 	build, err = loadCheckedBuildWorldProfiled(
 		inputPath,
@@ -448,11 +478,15 @@ func BuildFileWithStatsOpt(
 		}
 		opt.RuntimeHeapTelemetryActorDomains = actorDomains
 	}
+	if err := configureNativeBuildTargetCodegen(&native, opt); err != nil {
+		return nil, err
+	}
 	linkedObjects, err = prepareLinkedObjects(
 		build.world,
 		build.checked,
 		opt.LinkObjectPaths,
 		native.triple,
+		opt,
 	)
 	if err != nil {
 		return nil, err
@@ -474,7 +508,7 @@ func BuildFileWithStatsOpt(
 		}
 	}
 
-	plan, stats, err = planNativeModuleBuild(
+	plan, stats, err = planNativeModuleBuildWithCodegenSelection(
 		build.world,
 		build.checked,
 		native.triple,
@@ -482,10 +516,12 @@ func BuildFileWithStatsOpt(
 		linkedObjects,
 		memoryState,
 		loweringResult,
+		native.selection,
 	)
 	if err != nil {
 		return nil, err
 	}
+	stats.CodegenCacheVariant = native.selection.CacheDiscriminator()
 	if build.checked.SurfaceApp != nil {
 		stats.SurfaceStateSlots = build.checked.SurfaceApp.StateSlots
 		stats.SurfaceStateSchemaSHA256 = build.checked.SurfaceApp.StateSchemaSHA256
@@ -506,7 +542,7 @@ func BuildFileWithStatsOpt(
 		)
 		profiler.setWorkerDecision(decision.Count, decision.Reason)
 	}
-	loweringResult, err = compileNativeModulePlan(
+	loweringResult, err = compileNativeModulePlanWithCodegenSelection(
 		build.world,
 		build.checked,
 		native,
@@ -516,6 +552,7 @@ func BuildFileWithStatsOpt(
 		profiler,
 		memoryState,
 		loweringResult,
+		native.selection,
 	)
 	if err != nil {
 		return nil, err
@@ -526,6 +563,7 @@ func BuildFileWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
+	var artifactISARequirement string
 	if err := linkNativeExecutable(
 		outputPath,
 		native,
@@ -533,8 +571,22 @@ func BuildFileWithStatsOpt(
 		build.checked,
 		objects,
 		linkedObjects,
+		&artifactISARequirement,
 	); err != nil {
 		return nil, err
+	}
+	stats.NativeArtifactISARequirement = artifactISARequirement
+	if explicitSelection != nil {
+		manifestPath, err := buildnative.WriteNativeArtifactCodegenManifestForFileWithISARequirement(
+			outputPath,
+			native.triple,
+			stats.CodegenCacheVariant,
+			stats.NativeArtifactISARequirement,
+		)
+		if err != nil {
+			return nil, err
+		}
+		stats.NativeArtifactCodegenManifestPath = manifestPath
 	}
 	if profiler != nil {
 		if compilerProcessMemoryRelease != nil {
@@ -610,6 +662,103 @@ func BuildFileWithStatsOpt(
 	return stats, nil
 }
 
+// buildFileWithStatsOptAndBoundIntelSelection carries the exact sealed Intel
+// host receipt through a full executable build. It validates the produced
+// manifest and artifact against the same bound selection before it returns.
+func buildFileWithStatsOptAndBoundIntelSelection(
+	inputPath, outputPath, target string,
+	opt BuildOptions,
+	bound buildnative.BoundIntelCodegenSelection,
+) (*BuildStats, error) {
+	if bound == nil {
+		return nil, fmt.Errorf("compiler: missing bound Intel codegen selection")
+	}
+	selection, err := bound.Selection()
+	if err != nil {
+		return nil, err
+	}
+	stats, err := buildFileWithStatsOptAndCodegenSelection(
+		inputPath,
+		outputPath,
+		target,
+		opt,
+		&selection,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := bound.ValidateArtifactVariant(stats.CodegenCacheVariant); err != nil {
+		return nil, err
+	}
+	evidence, err := bound.HostEvidence()
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := buildnative.LoadAndResolveIntelNativeArtifactForCapturedHost(
+		outputPath,
+		evidence,
+	)
+	if err != nil {
+		return nil, err
+	}
+	reportedManifestPath, err := filepath.Abs(
+		stats.NativeArtifactCodegenManifestPath,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("resolve reported native artifact manifest path: %w", err)
+	}
+	if resolved.ManifestPath() != reportedManifestPath {
+		return nil, fmt.Errorf(
+			"compiler: validated manifest path %q does not match BuildStats path %q",
+			resolved.ManifestPath(),
+			reportedManifestPath,
+		)
+	}
+	receiptPath, err :=
+		buildnative.WriteIntelArtifactCompatibilityReceiptForResolvedArtifact(
+			outputPath,
+			resolved,
+		)
+	if err != nil {
+		return nil, err
+	}
+	compatibility, err :=
+		buildnative.LoadAndValidateIntelArtifactCompatibilityForCapturedHost(
+			outputPath,
+			evidence,
+		)
+	if err != nil {
+		return nil, err
+	}
+	if compatibility.ReceiptPath() != receiptPath {
+		return nil, fmt.Errorf(
+			"compiler: validated compatibility receipt path %q does not match written path %q",
+			compatibility.ReceiptPath(),
+			receiptPath,
+		)
+	}
+	fingerprint, err := compatibility.HostSnapshotSHA256()
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := compatibility.Manifest()
+	if err != nil {
+		return nil, err
+	}
+	receiptDigest, err := compatibility.ReceiptSHA256()
+	if err != nil {
+		return nil, err
+	}
+	stats.IntelArtifactCompatibilityReceiptPath = receiptPath
+	stats.IntelArtifactCompatibilityReceiptSHA256 = receiptDigest
+	stats.IntelHostCPUIDSnapshotSHA256 = fingerprint
+	stats.NativeArtifactSHA256 = manifest.ArtifactSHA256
+	if err := compatibility.ValidateBuildStats(stats); err != nil {
+		return nil, err
+	}
+	return stats, nil
+}
+
 func resolveExecutableBuildTarget(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
@@ -630,6 +779,11 @@ func resolveExecutableBuildTarget(
 	if opt.MemoryRuntimeV2 && opt.OwnedAllocDropLowering {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"memory runtime v2 conflicts with legacy OwnedAllocDropLowering",
+		)
+	}
+	if opt.InheritedMemoryCallABIV3 && !opt.MemoryRuntimeV2 {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"inherited memory CallABI v3 requires memory runtime v2",
 		)
 	}
 	if opt.DebugInfo && !tgt.SupportsDebugInfo {
@@ -675,10 +829,6 @@ func resolveExecutableBuildTarget(
 			opt.Emit,
 		)
 	}
-	codegen, err := nativeCodegenForTarget(tgt, opt)
-	if err != nil {
-		return nativeBuildTarget{}, false, nil, err
-	}
 	backend, ok := nativeExecutableBackendForTarget(tgt)
 	if !ok {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
@@ -686,12 +836,40 @@ func resolveExecutableBuildTarget(
 			tgt.Triple,
 		)
 	}
-	return nativeBuildTarget{
+	native := nativeBuildTarget{
 		target:  tgt,
 		triple:  tgt.Triple,
 		backend: backend,
-		codegen: codegen,
-	}, false, nil, nil
+	}
+	if err := configureNativeBuildTargetCodegen(&native, opt); err != nil {
+		return nativeBuildTarget{}, false, nil, err
+	}
+	return native, false, nil, nil
+}
+
+func configureNativeBuildTargetCodegen(
+	native *nativeBuildTarget,
+	opt BuildOptions,
+) error {
+	if native == nil {
+		return fmt.Errorf("compiler: missing native build target")
+	}
+	if native.backend.codegen == nil {
+		return fmt.Errorf("compiler: native target %q has no codegen backend", native.triple)
+	}
+	selection := native.selection
+	var err error
+	if selection.TargetTriple() == "" {
+		selection, err = nativeCodegenSelectionForTarget(native.target, opt)
+	} else {
+		selection, err = selection.WithBuildOptions(opt)
+	}
+	if err != nil {
+		return err
+	}
+	native.selection = selection
+	native.codegen = native.backend.codegen(selection.Options())
+	return nil
 }
 
 func nativeCodegenForTarget(
@@ -720,6 +898,13 @@ func nativeCodegenOptionsForTarget(
 	opt BuildOptions,
 ) x64.CodegenOptions {
 	return buildnative.CodegenOptionsForTarget(tgt, opt)
+}
+
+func nativeCodegenSelectionForTarget(
+	tgt ctarget.Target,
+	opt BuildOptions,
+) (buildnative.CodegenSelection, error) {
+	return buildnative.CodegenSelectionForTarget(tgt, opt)
 }
 
 func validateRuntimeHeapTelemetryBuildOptions(
@@ -854,7 +1039,7 @@ func loadCheckedBuildWorldProfiled(
 	}
 	checked, err := semantics.CheckWorldOpt(
 		world,
-		semanticsCheckOptionsForTarget(requireMain, target),
+		semanticsCheckOptionsForTarget(requireMain, target, opt.MemoryRuntimeV2),
 	)
 	if err != nil {
 		return checkedBuildWorld{}, err
@@ -878,10 +1063,12 @@ func loadCheckedBuildWorldProfiled(
 func semanticsCheckOptionsForTarget(
 	requireMain bool,
 	target string,
+	canonicalAggregate bool,
 ) semantics.CheckOptions {
 	return semantics.CheckOptions{
-		RequireMain:              requireMain,
-		EnableILP32NativeScalars: target == "linux-x86" || target == "linux-x32",
+		RequireMain:                 requireMain,
+		EnableILP32NativeScalars:    target == "linux-x86" || target == "linux-x32",
+		CanonicalAggregateReleaseV1: canonicalAggregate && target == "linux-x64",
 	}
 }
 
@@ -908,12 +1095,20 @@ func prepareLinkedObjects(
 	checked *semantics.CheckedProgram,
 	paths []string,
 	target string,
+	opt BuildOptions,
 ) ([]linkedObject, error) {
 	linkedObjects, err := readLinkObjects(paths, target)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateInterfaceImplementationProviders(world, checked, linkedObjects); err != nil {
+	if err := buildlink.ValidateInterfaceImplementationProvidersWithOptions(
+		world,
+		checked,
+		buildLinkedObjects(linkedObjects),
+		buildlink.InterfaceValidationOptions{
+			InheritedMemoryCallABIV3: opt.InheritedMemoryCallABIV3,
+		},
+	); err != nil {
 		return nil, err
 	}
 	return linkedObjects, nil
@@ -990,6 +1185,11 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	if err := optimizeMemoryStateForBuild(state, result, opt); err != nil {
 		return nil, nil, err
 	}
+	if opt.MemoryRuntimeV2 {
+		if err := result.VerifyCanonicalReleaseV1(); err != nil {
+			return nil, nil, err
+		}
+	}
 	cache := validation.BuildAllocationSummaryCache(result.Program, previousCache, changedFunctions)
 	if err := validation.ValidateAllocationLoweringWithSummaryCache(state.Plan, result.Program, cache); err != nil {
 		return nil, nil, err
@@ -1045,14 +1245,58 @@ func planNativeModuleBuild(
 	memoryState *memorypipeline.State,
 	expectedLowering *lower.ProgramResult,
 ) (moduleBuildPlan, *BuildStats, error) {
+	tgt, err := ctarget.Parse(target)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	selection, err := nativeCodegenSelectionForTarget(tgt, opt)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	return planNativeModuleBuildWithCodegenSelection(
+		world,
+		checked,
+		target,
+		opt,
+		linkedObjects,
+		memoryState,
+		expectedLowering,
+		selection,
+	)
+}
+
+func planNativeModuleBuildWithCodegenSelection(
+	world *World,
+	checked *semantics.CheckedProgram,
+	target string,
+	opt BuildOptions,
+	linkedObjects []linkedObject,
+	memoryState *memorypipeline.State,
+	expectedLowering *lower.ProgramResult,
+	selection buildnative.CodegenSelection,
+) (moduleBuildPlan, *BuildStats, error) {
 	if memoryState == nil {
 		return moduleBuildPlan{}, nil, fmt.Errorf(
 			"compiler: missing memory pipeline state",
 		)
 	}
+	validateABI := semantics.ValidateActorExecutableABIV1
+	if opt.MemoryRuntimeV2 {
+		validateABI = semantics.ValidateActorTypesExecutableABIV1
+	}
+	if err := validateABI(checked); err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
 	sigMap := cache.BuildSigMap(checked)
 	depsByModule := deps.CollectExternalCalleesByModule(checked)
 	typeDepsByModule := deps.CollectExternalTypesByModule(checked)
+	tgt, err := ctarget.Parse(target)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	if err := selection.ValidateForTarget(tgt); err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
 	typeSigMap, err := cache.BuildTypeSigMap(checked.Types)
 	if err != nil {
 		return moduleBuildPlan{}, nil, err
@@ -1127,13 +1371,14 @@ func planNativeModuleBuild(
 			return moduleBuildPlan{}, nil, err
 		}
 		if !opt.EmitRuntimeHeapTelemetry {
-			obj, hit, err := cache.LoadCachedObject(
+			obj, hit, err := cache.LoadCachedObjectForCodegenVariant(
 				world.Root,
 				target,
 				buildTag,
 				module,
 				srcHash,
 				depHash,
+				selection.CacheVariant(),
 				memoryPlanDigest,
 				expectedMemoryLoweringDigest,
 			)
@@ -1158,6 +1403,8 @@ func planNativeModuleBuild(
 		MemoryPlanDigests:     memoryPlanDigests,
 		MemoryLoweringDigests: memoryLoweringDigests,
 		BuildTag:              buildTag,
+		TargetTriple:          selection.TargetTriple(),
+		CodegenCacheVariant:   selection.CacheVariant(),
 		ObjectsByModule:       objectsByModule,
 		ObjectlessModules:     make(map[string]bool),
 		ToCompile:             toCompile,
@@ -1186,6 +1433,53 @@ func compileNativeModulePlan(
 	memoryState *memorypipeline.State,
 	preparedLowering *lower.ProgramResult,
 ) (*lower.ProgramResult, error) {
+	selection, err := nativeCodegenSelectionForTarget(native.target, opt)
+	if err != nil {
+		return nil, err
+	}
+	return compileNativeModulePlanWithCodegenSelection(
+		world,
+		checked,
+		native,
+		opt,
+		plan,
+		stats,
+		profiler,
+		memoryState,
+		preparedLowering,
+		selection,
+	)
+}
+
+func compileNativeModulePlanWithCodegenSelection(
+	world *World,
+	checked *semantics.CheckedProgram,
+	native nativeBuildTarget,
+	opt BuildOptions,
+	plan moduleBuildPlan,
+	stats *BuildStats,
+	profiler *compilerPhaseProfiler,
+	memoryState *memorypipeline.State,
+	preparedLowering *lower.ProgramResult,
+	selection buildnative.CodegenSelection,
+) (*lower.ProgramResult, error) {
+	if err := selection.ValidateForTarget(native.target); err != nil {
+		return nil, err
+	}
+	if plan.CodegenCacheVariant.Discriminator() != selection.CacheDiscriminator() {
+		return nil, fmt.Errorf(
+			"compiler: module plan codegen cache variant %q does not match selection %q",
+			plan.CodegenCacheVariant.Discriminator(),
+			selection.CacheDiscriminator(),
+		)
+	}
+	if plan.TargetTriple != selection.TargetTriple() {
+		return nil, fmt.Errorf(
+			"compiler: module plan target %q does not match selection target %q",
+			plan.TargetTriple,
+			selection.TargetTriple(),
+		)
+	}
 	if memoryState == nil {
 		return nil, fmt.Errorf("compiler: missing memory pipeline state")
 	}
@@ -1314,7 +1608,7 @@ func compileNativeModulePlan(
 		return firstErr
 	}
 
-	codegen := native.backend.codegen(nativeCodegenOptionsForTarget(native.target, opt))
+	codegen := native.backend.codegen(selection.Options())
 	var releaseReachable map[string]bool
 	if opt.ReleaseOptimize && opt.Emit == EmitExe {
 		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
@@ -1368,11 +1662,18 @@ func compileNativeModulePlan(
 				MemoryPlanDigest:     plan.MemoryPlanDigests[job.Module],
 				MemoryLoweringSchema: tobj.MemoryLoweringSchemaV2,
 				MemoryLoweringDigest: memoryLoweringDigest,
+				CodegenCacheVariant:  selection.CacheDiscriminator(),
 				SrcHash:              job.SrcHash,
 				WorldSigHash:         job.DepHash,
 			})
 			if !opt.EmitRuntimeHeapTelemetry {
-				if err := cache.StoreCachedObject(world.Root, native.triple, plan.BuildTag, obj); err != nil {
+				if err := cache.StoreCachedObjectForCodegenVariant(
+					world.Root,
+					native.triple,
+					plan.BuildTag,
+					selection.CacheVariant(),
+					obj,
+				); err != nil {
 					setErr(err)
 					continue
 				}
@@ -5390,6 +5691,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 		fn.Async,
 		name+typeParams,
 		fn.Params,
+		fn.ReturnOwnership,
 		fn.ReturnType,
 		fn.HasThrows,
 		fn.Throws,
@@ -5414,6 +5716,7 @@ func (p *sourcePrinter) protocolRequirementDecl(
 		sig.Async,
 		sig.Name+typeParams,
 		sig.Params,
+		sig.ReturnOwnership,
 		sig.ReturnType,
 		sig.HasThrows,
 		sig.Throws,
@@ -5456,7 +5759,7 @@ func (p *sourcePrinter) stmts(stmts []frontend.Stmt, indent int) {
 }
 
 func (p *sourcePrinter) ifStmt(s *frontend.IfStmt, indent int, prefix string) {
-	p.line(indent, prefix+" "+p.formatExpr(s.Cond)+":")
+	p.emitExprStatement(indent, prefix+" ", s.Cond, ":")
 	p.stmts(s.Then, indent+1)
 	p.elseStmts(s.Else, indent)
 }
@@ -5466,7 +5769,7 @@ func (p *sourcePrinter) ifLetStmt(s *frontend.IfLetStmt, indent int, prefix stri
 	if s.Pattern != nil {
 		binding = p.formatExpr(s.Pattern)
 	}
-	p.line(indent, prefix+" let "+binding+" = "+p.formatExpr(s.Value)+":")
+	p.emitExprStatement(indent, prefix+" let "+binding+" = ", s.Value, ":")
 	p.stmts(s.Then, indent+1)
 	p.elseStmts(s.Else, indent)
 }
@@ -5584,9 +5887,9 @@ func (p *sourcePrinter) emitDropMultilineExprStatement(
 func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 	switch s := stmt.(type) {
 	case *frontend.PrintStmt:
-		p.line(indent, "print("+p.formatExpr(s.Value)+")")
+		p.emitExprStatement(indent, "print(", s.Value, ")")
 	case *frontend.ExpectStmt:
-		p.line(indent, "expect "+p.formatExpr(s.Cond))
+		p.emitExprStatement(indent, "expect ", s.Cond, "")
 	case *frontend.ReturnStmt:
 		if p.emitClosureValueStatement(indent, "return ", s.Value) {
 			return
@@ -5597,18 +5900,12 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		if p.emitCatchExprStatement(indent, "return ", s.Value) {
 			return
 		}
-		if p.emitMultilineExprStatement(indent, "return ", s.Value) {
-			return
-		}
-		p.line(indent, "return "+p.formatExpr(s.Value))
+		p.emitExprStatement(indent, "return ", s.Value, "")
 	case *frontend.ThrowStmt:
 		if p.emitClosureValueStatement(indent, "throw ", s.Value) {
 			return
 		}
-		if p.emitMultilineExprStatement(indent, "throw ", s.Value) {
-			return
-		}
-		p.line(indent, "throw "+p.formatExpr(s.Value))
+		p.emitExprStatement(indent, "throw ", s.Value, "")
 	case *frontend.DeferStmt:
 		p.line(indent, "defer:")
 		p.stmts(s.Body, indent+1)
@@ -5637,19 +5934,27 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		if p.emitCatchExprStatement(indent, line, s.Value) {
 			return
 		}
-		if p.emitMultilineExprStatement(indent, line, s.Value) {
-			return
-		}
-		p.line(indent, line+p.formatExpr(s.Value))
+		p.emitExprStatement(indent, line, s.Value, "")
 	case *frontend.AssignStmt:
 		if s.Op != 0 && s.CompoundValue != nil {
-			p.line(
-				indent,
-				p.formatExpr(s.Target)+" "+compoundAssignmentOp(s.Op)+"= "+p.formatExpr(s.CompoundValue),
-			)
+			prefix := p.formatExpr(s.Target) + " " + compoundAssignmentOp(s.Op) + "= "
+			p.emitExprStatement(indent, prefix, s.CompoundValue, "")
 			return
 		}
-		target := p.formatExpr(s.Target) + " = "
+		formattedTarget := p.formatExpr(s.Target)
+		if sourceLineWidth(indent, formattedTarget+" =") > sourceFormatMaxVisibleWidth {
+			formattedTarget = p.formatExprForWidth(s.Target, indent, "", " =")
+			targetLines := strings.Split(formattedTarget, "\n")
+			for index, line := range targetLines {
+				if index == len(targetLines)-1 {
+					line += " ="
+				}
+				p.line(indent, line)
+			}
+			p.emitExprStatement(indent+1, "", s.Value, "")
+			return
+		}
+		target := formattedTarget + " = "
 		if p.emitClosureValueStatement(indent, target, s.Value) {
 			return
 		}
@@ -5659,16 +5964,13 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		if p.emitCatchExprStatement(indent, target, s.Value) {
 			return
 		}
-		if p.emitMultilineExprStatement(indent, target, s.Value) {
-			return
-		}
-		p.line(indent, target+p.formatExpr(s.Value))
+		p.emitExprStatement(indent, target, s.Value, "")
 	case *frontend.IfStmt:
 		p.ifStmt(s, indent, "if")
 	case *frontend.IfLetStmt:
 		p.ifLetStmt(s, indent, "if")
 	case *frontend.WhileStmt:
-		p.line(indent, "while "+p.formatExpr(s.Cond)+":")
+		p.emitExprStatement(indent, "while ", s.Cond, ":")
 		p.stmts(s.Body, indent+1)
 	case *frontend.ForRangeStmt:
 		if s.Iterable != nil {
@@ -5698,20 +6000,17 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		p.line(indent, "island("+p.formatExpr(s.Size)+") as "+s.Name+":")
 		p.stmts(s.Body, indent+1)
 	case *frontend.FreeStmt:
-		p.line(indent, "free("+p.formatExpr(s.Value)+")")
+		p.emitExprStatement(indent, "free(", s.Value, ")")
 	case *frontend.DropStmt:
 		if p.emitDropMultilineExprStatement(indent, s.Value) {
 			return
 		}
-		p.line(indent, "drop("+p.formatExpr(s.Value)+")")
+		p.emitExprStatement(indent, "drop(", s.Value, ")")
 	case *frontend.ExprStmt:
 		if p.emitClosureValueStatement(indent, "", s.Expr) {
 			return
 		}
-		if p.emitMultilineExprStatement(indent, "", s.Expr) {
-			return
-		}
-		p.line(indent, p.formatExpr(s.Expr))
+		p.emitExprStatement(indent, "", s.Expr, "")
 	}
 }
 
@@ -5722,29 +6021,50 @@ func (p *sourcePrinter) line(indent int, s string) {
 }
 
 func (p *sourcePrinter) exprBlock(indent int, expr frontend.Expr) {
-	for _, line := range strings.Split(p.formatExpr(expr), "\n") {
+	formatted := p.formatExprForWidth(expr, indent, "", "")
+	for _, line := range strings.Split(formatted, "\n") {
 		p.line(indent, line)
 	}
 }
 
-func (p *sourcePrinter) emitMultilineExprStatement(
+func (p *sourcePrinter) emitExprStatement(
 	indent int,
 	prefix string,
 	expr frontend.Expr,
-) bool {
+	suffix string,
+) {
 	if expr == nil {
-		return false
+		p.line(indent, prefix+suffix)
+		return
 	}
-	formatted := p.formatExpr(expr)
-	if !strings.Contains(formatted, "\n") {
-		return false
-	}
+	formatted := p.formatExprForWidth(expr, indent, prefix, suffix)
 	lines := strings.Split(formatted, "\n")
+	if strings.HasSuffix(prefix, "= ") &&
+		sourceLineWidth(indent, prefix+lines[0]+suffix) > sourceFormatMaxVisibleWidth {
+		p.line(indent, strings.TrimSuffix(prefix, " "))
+		formatted = p.formatExprForWidth(expr, indent+1, "", suffix)
+		lines = strings.Split(formatted, "\n")
+		indent++
+		prefix = ""
+	}
+	if suffix == ":" && len(lines) > 1 &&
+		(strings.HasPrefix(prefix, "if ") || strings.HasPrefix(prefix, "else if ") ||
+			strings.HasPrefix(prefix, "while ")) {
+		for index := 1; index < len(lines); index++ {
+			lines[index] = "   " + strings.TrimLeft(lines[index], " ")
+		}
+	}
+	if len(lines) == 1 {
+		p.line(indent, prefix+lines[0]+suffix)
+		return
+	}
 	p.line(indent, prefix+lines[0])
-	for _, line := range lines[1:] {
+	for index, line := range lines[1:] {
+		if index == len(lines)-2 {
+			line += suffix
+		}
 		p.line(indent, line)
 	}
-	return true
 }
 
 func (p *sourcePrinter) blank() {
@@ -5789,6 +6109,9 @@ func formatTypeRef(ref frontend.TypeRef) string {
 		ret := "?"
 		if ref.Return != nil {
 			ret = formatTypeRef(*ref.Return)
+		}
+		if ref.ReturnOwnership != "" {
+			ret = ref.ReturnOwnership + " " + ret
 		}
 		out := "fn(" + strings.Join(params, ", ") + ") -> " + ret
 		if ref.Throws != nil {
@@ -5836,6 +6159,7 @@ func (p *sourcePrinter) functionHeaderLayout(
 	async bool,
 	name string,
 	params []frontend.ParamDecl,
+	returnOwnership string,
 	retType frontend.TypeRef,
 	hasThrows bool,
 	throws frontend.TypeRef,
@@ -5857,7 +6181,11 @@ func (p *sourcePrinter) functionHeaderLayout(
 		open += " " + name
 	}
 	open += "("
-	close := ") -> " + formatTypeRef(retType)
+	ret := formatTypeRef(retType)
+	if returnOwnership != "" {
+		ret = returnOwnership + " " + ret
+	}
+	close := ") -> " + ret
 	if hasThrows {
 		close += " throws " + formatTypeRef(throws)
 	}
@@ -5869,6 +6197,7 @@ func (p *sourcePrinter) functionHeader(
 	async bool,
 	name string,
 	params []frontend.ParamDecl,
+	returnOwnership string,
 	retType frontend.TypeRef,
 	hasThrows bool,
 	throws frontend.TypeRef,
@@ -5878,6 +6207,7 @@ func (p *sourcePrinter) functionHeader(
 		async,
 		name,
 		params,
+		returnOwnership,
 		retType,
 		hasThrows,
 		throws,
@@ -5973,6 +6303,7 @@ func (p *sourcePrinter) closureHeader(fn *frontend.FuncDecl) string {
 		false,
 		"",
 		fn.Params,
+		fn.ReturnOwnership,
 		fn.ReturnType,
 		fn.HasThrows,
 		fn.Throws,
@@ -6046,10 +6377,14 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 	case *frontend.SomePatternExpr:
 		return "some(" + e.Name + ")"
 	case *frontend.EnumCasePatternExpr:
-		if !e.HasPayload {
-			return e.TypeName + "." + e.CaseName
+		owner := e.TypeName
+		if e.TypeOwner != nil {
+			owner = formatTypeRef(*e.TypeOwner)
 		}
-		return e.TypeName + "." + e.CaseName + "(" + strings.Join(e.Bindings, ", ") + ")"
+		if !e.HasPayload {
+			return owner + "." + e.CaseName
+		}
+		return owner + "." + e.CaseName + "(" + strings.Join(e.Bindings, ", ") + ")"
 	case *frontend.MatchExpr:
 		var b strings.Builder
 		b.WriteString("match ")
@@ -6141,7 +6476,8 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 			}
 			typeArgs = "<" + strings.Join(parts, ", ") + ">"
 		}
-		return e.Name + typeArgs + "(" + strings.Join(args, ", ") + ")"
+		name := formatGenericOwnerCallName(e)
+		return name + typeArgs + "(" + strings.Join(args, ", ") + ")"
 	case *frontend.StructLitExpr:
 		fields := make([]string, 0, len(e.Fields))
 		for _, f := range e.Fields {
@@ -6178,6 +6514,9 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 		}
 		return header + " = " + p.formatExpr(value)
 	case *frontend.FieldAccessExpr:
+		if e.TypeOwner != nil {
+			return formatTypeRef(*e.TypeOwner) + "." + e.Field
+		}
 		return p.formatExprPrec(e.Base, 8) + "." + e.Field
 	case *frontend.IndexExpr:
 		return p.formatExprPrec(e.Base, 8) + "[" + p.formatExpr(e.Index) + "]"

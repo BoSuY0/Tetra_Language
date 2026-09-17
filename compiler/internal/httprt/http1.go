@@ -122,10 +122,10 @@ func ParseRequest(input []byte, limits Limits) (Request, int, error) {
 	if err := applyHeaderMetadata(&req, limits); err != nil {
 		return Request{}, 0, err
 	}
-	consumed := headerBytes + req.ContentLength
-	if len(input) < consumed {
+	if req.ContentLength > len(input)-headerBytes {
 		return Request{}, 0, ErrIncomplete
 	}
+	consumed := headerBytes + req.ContentLength
 	if req.ContentLength > 0 {
 		req.Body = input[headerBytes:consumed]
 	}
@@ -189,21 +189,13 @@ func parseHeaderLine(line string) (Header, error) {
 }
 
 func applyHeaderMetadata(req *Request, limits Limits) error {
-	if value := req.Header("Transfer-Encoding"); value != "" &&
-		!strings.EqualFold(value, "identity") {
-		return ErrUnsupportedTransferEncoding
-	}
-	req.ContentLength = 0
-	if value := req.Header("Content-Length"); value != "" {
-		n, err := strconv.Atoi(value)
-		if err != nil || n < 0 {
-			return ErrMalformedHeader
+	var framing requestFraming
+	for _, header := range req.Headers {
+		if err := framing.add([]byte(header.Name), []byte(header.Value), limits); err != nil {
+			return err
 		}
-		if n > limits.MaxBodyBytes {
-			return ErrBodyTooLarge
-		}
-		req.ContentLength = n
 	}
+	req.ContentLength = framing.contentLength
 	connection := strings.ToLower(req.Header("Connection"))
 	switch req.Version {
 	case "HTTP/1.1":

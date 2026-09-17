@@ -463,7 +463,7 @@ func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 2, 0, true
 	case ir.IRStrLit:
 		return 0, 2, true
-	case ir.IRConstI32, ir.IRLoadLocal, ir.IRLoadGlobal:
+	case ir.IRConstI32, ir.IRConstU64, ir.IRLoadLocal, ir.IRLoadGlobal:
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
@@ -471,7 +471,7 @@ func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		ir.IRMulI32, ir.IRDivI32, ir.IRModI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true
-	case ir.IRNegI32:
+	case ir.IRNegI32, ir.IRTestBitI64, ir.IRClearBitI64:
 		return 1, 1, true
 	case ir.IRCall:
 		return instr.ArgSlots, instr.RetSlots, true

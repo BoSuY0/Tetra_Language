@@ -9,7 +9,39 @@ import (
 	"testing"
 )
 
-func TestCanonicalTestScriptHasFrontendFocusedTarget(t *testing.T) {
+func writePassingPython(t *testing.T, binDir string) {
+	t.Helper()
+	if err := os.WriteFile(
+		filepath.Join(binDir, "python3"),
+		[]byte("#!/usr/bin/env bash\nset -euo pipefail\n"+
+			"if [[ -n \"${TETRA_TEST_PYTHON_LOG:-}\" ]]; then\n"+
+			"  printf '%s\\n' \"$*\" >>\"$TETRA_TEST_PYTHON_LOG\"\n"+
+			"fi\nexit 0\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writePassingTodiumScopeTest(t *testing.T, root string) {
+	t.Helper()
+	toolsDir := filepath.Join(root, "scripts", "tools")
+	if err := os.MkdirAll(toolsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(toolsDir, "test_todium_scope.sh"),
+		[]byte("#!/usr/bin/env bash\nset -euo pipefail\n"+
+			"if [[ -n \"${TETRA_TEST_TODIUM_SCOPE_LOG:-}\" ]]; then\n"+
+			"  printf 'todium-scope\\n' >>\"$TETRA_TEST_TODIUM_SCOPE_LOG\"\n"+
+			"fi\nexit 0\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCanonicalTestScriptHasFocusedTargets(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
@@ -24,10 +56,12 @@ func TestCanonicalTestScriptHasFrontendFocusedTarget(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	writePassingTodiumScopeTest(t, root)
 	binDir := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writePassingPython(t, binDir)
 	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(`#!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
@@ -52,6 +86,8 @@ exit 0
 		t.Fatal(err)
 	}
 	goLog := filepath.Join(root, "go.log")
+	pythonLog := filepath.Join(root, "python.log")
+	todiumScopeLog := filepath.Join(root, "todium-scope.log")
 	if err := os.WriteFile(filepath.Join(binDir, "go"), []byte(`#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${TETRA_TEST_GO_LOG:?}"
@@ -65,7 +101,11 @@ exit 0
 		root,
 		root,
 		"scripts/ci/test.sh",
-		[]string{"TETRA_TEST_GO_LOG=" + goLog},
+		[]string{
+			"TETRA_TEST_GO_LOG=" + goLog,
+			"TETRA_TEST_PYTHON_LOG=" + pythonLog,
+			"TETRA_TEST_TODIUM_SCOPE_LOG=" + todiumScopeLog,
+		},
 		"--frontend-focused",
 	)
 	out, err := cmd.CombinedOutput()
@@ -99,8 +139,141 @@ exit 0
 			)
 		}
 	}
+	rawPythonLog, err := os.ReadFile(pythonLog)
+	if err != nil {
+		t.Fatalf("read python log: %v", err)
+	}
+	pythonCalls := string(rawPythonLog)
+	for _, want := range []string{
+		"-m unittest scripts.tools.test_knowledge_graph",
+	} {
+		if !strings.Contains(pythonCalls, want) {
+			t.Fatalf("canonical graph gate missing %q; python calls:\n%s", want, pythonCalls)
+		}
+	}
+	if strings.Contains(pythonCalls, "verify_baseline.py") {
+		t.Fatalf("frontend-focused target required generated graph data: %s", pythonCalls)
+	}
+	if _, err := os.Stat(todiumScopeLog); !os.IsNotExist(err) {
+		t.Fatalf("frontend-focused target invoked the personal Todium runtime: %v", err)
+	}
 	if !strings.Contains(string(out), "OK") {
 		t.Fatalf("frontend-focused target should print OK; output:\n%s", out)
+	}
+
+	if err := os.WriteFile(goLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pythonLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(todiumScopeLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd = newTestAllCommand(
+		t,
+		root,
+		root,
+		"scripts/ci/test.sh",
+		[]string{
+			"TETRA_TEST_GO_LOG=" + goLog,
+			"TETRA_TEST_PYTHON_LOG=" + pythonLog,
+			"TETRA_TEST_TODIUM_SCOPE_LOG=" + todiumScopeLog,
+		},
+		"--knowledge-graph-focused",
+	)
+	out, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("knowledge-graph-focused target failed: %v\n%s", err, out)
+	}
+	rawLog, err = os.ReadFile(goLog)
+	if err != nil {
+		t.Fatalf("read go log: %v", err)
+	}
+	log = string(rawLog)
+	wantFocusedContract := "test ./tools/scriptstest/test_all -run " +
+		"TestCanonicalTestScript.*FocusedTargets -count=1 -timeout=5m"
+	if !strings.Contains(log, wantFocusedContract) {
+		t.Fatalf(
+			"knowledge-graph-focused target missing %q; go calls:\n%s",
+			wantFocusedContract,
+			log,
+		)
+	}
+	for _, forbidden := range []string{
+		"test ./compiler/...",
+		"test ./cli/...",
+		"test ./tools/...",
+	} {
+		if strings.Contains(log, forbidden) {
+			t.Fatalf(
+				"knowledge-graph-focused target ran broad %q; go calls:\n%s",
+				forbidden,
+				log,
+			)
+		}
+	}
+	rawPythonLog, err = os.ReadFile(pythonLog)
+	if err != nil {
+		t.Fatalf("read python log: %v", err)
+	}
+	pythonCalls = string(rawPythonLog)
+	for _, want := range []string{
+		"-m unittest scripts.tools.test_knowledge_graph",
+		"tools/knowledge_graph/verify_baseline.py",
+	} {
+		if !strings.Contains(pythonCalls, want) {
+			t.Fatalf(
+				"knowledge-graph-focused target missing %q; python calls:\n%s",
+				want,
+				pythonCalls,
+			)
+		}
+	}
+	rawTodiumScopeLog, err := os.ReadFile(todiumScopeLog)
+	if err != nil || !strings.Contains(string(rawTodiumScopeLog), "todium-scope") {
+		t.Fatalf(
+			"focused Todium Scope Engine gate did not run: %v; log=%q",
+			err,
+			rawTodiumScopeLog,
+		)
+	}
+	if !strings.Contains(string(out), "OK") {
+		t.Fatalf("knowledge-graph-focused target should print OK; output:\n%s", out)
+	}
+
+	// A clean CI checkout has neither a personal Todium runtime nor graph output.
+	todiumTestPath := filepath.Join(root, "scripts", "tools", "test_todium_scope.sh")
+	if err := os.Remove(todiumTestPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pythonLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(goLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd = newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+		"TETRA_TEST_GO_LOG=" + goLog,
+		"TETRA_TEST_PYTHON_LOG=" + pythonLog,
+	})
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("canonical target required local graph tools: %v\n%s", err, out)
+	}
+	rawPythonLog, err = os.ReadFile(pythonLog)
+	if err != nil || strings.Contains(string(rawPythonLog), "verify_baseline.py") {
+		t.Fatalf("canonical target required a generated graph: %v; %s", err, rawPythonLog)
+	}
+	rawLog, err = os.ReadFile(goLog)
+	if err != nil || !strings.Contains(string(rawLog),
+		"test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m") {
+		t.Fatalf("canonical Go suite did not run: %v; %s", err, rawLog)
+	}
+	cmd = newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+		"TETRA_TEST_GO_LOG=" + goLog,
+	}, "--knowledge-graph-focused")
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("explicit integration target passed with missing prerequisites: %s", out)
 	}
 }
 
@@ -151,10 +324,12 @@ func TestCanonicalTestScriptArtifactFollowsTetraVersion(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	writePassingTodiumScopeTest(t, root)
 	binDir := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writePassingPython(t, binDir)
 	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(`#!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
@@ -227,6 +402,7 @@ func TestCanonicalTestScriptSkipsDeletedTrackedGoFilesDuringFormatCheck(t *testi
 	); err != nil {
 		t.Fatal(err)
 	}
+	writePassingTodiumScopeTest(t, root)
 	if err := os.WriteFile(
 		filepath.Join(root, "existing.go"),
 		[]byte("package main\n"),
@@ -246,6 +422,7 @@ func TestCanonicalTestScriptSkipsDeletedTrackedGoFilesDuringFormatCheck(t *testi
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	writePassingPython(t, binDir)
 	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(`#!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
@@ -323,20 +500,19 @@ exit 0
 	}
 }
 
-func TestCanonicalTestScriptUsageDocumentsFrontendFocusedTarget(t *testing.T) {
+func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "ci", "test.sh"))
 	if err != nil {
 		t.Fatalf("read ci test script: %v", err)
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/ci/test.sh [--frontend-focused]",
+		"Usage: bash scripts/ci/test.sh [--frontend-focused | --knowledge-graph-focused]",
 		"--frontend-focused",
-		"go test ./compiler/... -count=1",
-		"go test ./cli/... -count=1",
-		"go test ./tools/... -count=1",
+		"--knowledge-graph-focused",
+		"go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m",
 		"go test ./compiler/internal/frontend ./compiler -run",
-		"go test ./compiler/internal/backend/wasm32_web",
+		"go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("scripts/ci/test.sh missing usage/contract text %q", want)

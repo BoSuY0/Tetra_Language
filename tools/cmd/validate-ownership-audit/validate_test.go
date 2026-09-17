@@ -40,6 +40,35 @@ func TestValidateOwnershipAuditAcceptsRowEvidenceDetails(t *testing.T) {
 	}
 }
 
+func TestParseOwnershipAuditRowsAcceptsListChecklist(t *testing.T) {
+	audit := `## Prompt-To-Artifact Checklist
+
+- **Requirement:** Borrow/consume/inout model
+  - **Required artifact or command:** ownership tests;
+    ownership docs
+  - **Current evidence:** Marker checks pass.
+  - **Result:** pass
+
+- **Requirement:** SSA local lifetime analysis
+  - **Required artifact or command:** lifetime tests
+  - **Current evidence:** Join checks pass.
+  - **Result:** pass
+`
+	rows, err := parseOwnershipAuditRows(audit)
+	if err != nil {
+		t.Fatalf("parseOwnershipAuditRows: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+	if rows[0].Artifact != "ownership tests; ownership docs" {
+		t.Fatalf("first artifact = %q", rows[0].Artifact)
+	}
+	if rows[1].Requirement != "SSA local lifetime analysis" {
+		t.Fatalf("second requirement = %q", rows[1].Requirement)
+	}
+}
+
 func TestValidateOwnershipAuditRejectsMissingRequirement(t *testing.T) {
 	audit := strings.Replace(
 		validBlockedOwnershipAudit(),
@@ -173,6 +202,7 @@ func TestOwnershipAuditTestsAreSplitByResponsibility(t *testing.T) {
 		"validate_test.go": {
 			"TestValidateOwnershipAuditAcceptsBlockedAudit",
 			"TestValidateOwnershipAuditAcceptsRowEvidenceDetails",
+			"TestParseOwnershipAuditRowsAcceptsListChecklist",
 			"TestValidateOwnershipAuditRejectsMissingRequirement",
 			"TestValidateOwnershipAuditRejectsAchievedStatusWithOpenRows",
 			"TestValidateOwnershipAuditRejectsMockClaim",

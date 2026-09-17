@@ -1516,6 +1516,9 @@ capsule %s:
 }
 
 func surfaceAppSourceV2(spec surfaceAppTemplateSpec) string {
+	if spec.Kind != "studio" {
+		return surfaceAppRuntimeSourceV2(spec)
+	}
 	childKind := "recipe_kind_button"
 	title := "Tetra Surface"
 	childLabel := "Готово"
@@ -3740,6 +3743,9 @@ func surfaceAppStudioNodesV2() string {
 
 func surfaceAppTemplateMetadataV2(name string, spec surfaceAppTemplateSpec, target string) string {
 	imports := `"lib.core.scene", "lib.core.morph"`
+	if spec.Kind != "studio" {
+		imports += `, "lib.core.surface_runtime"`
+	}
 	if spec.Kind == "studio" {
 		imports += `, "lib.core.surface", "lib.core.text", "lib.core.surface_text_frame", "lib.core.surface_host_v2", "lib.core.surface_loop", "lib.core.surface_motion", "lib.core.surface_host_runtime_v2", "lib.core.surface_frame", "lib.core.surface_renderer", "lib.core.surface_gpu", "lib.core.surface_presenter_vulkan_v2", "lib.core.surface_inspector_v2"`
 	}
@@ -3765,7 +3771,7 @@ func surfaceAppReadmeV2(name string, spec surfaceAppTemplateSpec) string {
 Surface 2 template: %s
 
 This project uses static `+"`init/update/view`"+`, canonical `+"`ResolvedScene`"+`
-and typed `+"`Morph 2`"+` recipes.
+and typed `+"`Morph 2`"+` recipes.%s
 
 `+"```bash"+`
 tetra check .
@@ -3773,7 +3779,21 @@ tetra build --target linux-x64 .
 tetra run --target linux-x64 .
 tetra build --target wasm32-web .
 `+"```"+`
-`, name, spec.Kind)
+`, name, spec.Kind, surfaceAppReadmeRuntimeNoteV2(spec))
+}
+
+func surfaceAppReadmeRuntimeNoteV2(spec surfaceAppTemplateSpec) string {
+	if spec.Kind == "studio" {
+		return ""
+	}
+	return `
+
+The view tree is declared with the Morph builder (` + "`morph.ui_*`" + `) and the
+window, event loop and wasm32-web entry points come from
+` + "`lib.core.surface_runtime`" + `. ` + "`tetra run`" + ` opens a native window
+when a display is available and otherwise executes the headless self-check
+in ` + "`self_check`" + `, which builds one frame, presses the primary action and
+verifies the reducer. See ` + "`docs/user/surface/surface_app_runtime.md`" + `.`
 }
 
 func surfaceAppTemplateTestSource() string {

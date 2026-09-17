@@ -18,9 +18,15 @@ type IRFunc struct {
 	RequiresContractDigest bool
 	CallABIDigest          string
 	RequiresCallABIDigest  bool
-	OwnedParams            []IROwnedParam
-	Policy                 IRPolicy
-	Instrs                 []IRInstr
+	// UsesInheritedMemoryBindingV3 records that local slots zero and one hold
+	// the inherited memory domain and allocator authority for x64 codegen.
+	UsesInheritedMemoryBindingV3 bool
+	// The backend passes the canonical aligned SRet frame in implicit ABI slot
+	// zero. ParamSlots excludes that pointer; ReturnSlots describes its payload.
+	UsesCanonicalSRetV2 bool
+	OwnedParams         []IROwnedParam
+	Policy              IRPolicy
+	Instrs              []IRInstr
 }
 
 type IROwnedParam struct {
@@ -46,6 +52,7 @@ type IRReleasePlanRefV1 struct {
 	ActionID         string
 	ActionSource     string
 	Role             string
+	LeafPath         string
 	BindingID        string
 	BindingDigest    string
 	DescriptorID     string
@@ -200,6 +207,43 @@ const (
 	IRCmpEqI64
 	// IRTestBitI64 pops one u64 and pushes 1 iff the immediate bit is set.
 	IRTestBitI64
+	// IRConstU64 pushes one complete unsigned 64-bit internal ABI word.
+	IRConstU64
+	// IRClearBitI64 pops a u64 and pushes it with the immediate bit cleared.
+	IRClearBitI64
+	// IRMemoryV2Init calls the memory runtime v2 init symbol with the address
+	// of the object-private 16-byte process binding record and pushes the
+	// status. Only the generated memory runtime entry object may emit it.
+	IRMemoryV2Init
+	// IRMemoryV2ProcessBinding pushes the object-private process binding as
+	// (domain_handle, allocator_authority) with the authority on top.
+	IRMemoryV2ProcessBinding
+	// IRRawAllocateV1 consumes (bytes, alignment, domain, authority, cap.mem)
+	// and pushes (ptr, token, usable, domain, authority, error, detail, status).
+	// The last three words are zero on success; status is one on source error.
+	IRRawAllocateV1
+	// IRRawDropV1 consumes the five opaque allocation words and returns nothing.
+	// Its trusted cleanup uses the record's binding, with no capability lookup.
+	IRRawDropV1
+	// IRRawFreeV1 consumes five allocation words and cap.mem, then pushes the
+	// six physical FreeResult words (packed tag/error followed by allocation).
+	// Source FreeResult has seven logical slots and requires explicit unpacking.
+	IRRawFreeV1
+	// IRRawAllocatorV1 consumes cap.mem and copies the inherited binding pair.
+	// It is valid only in a function marked UsesInheritedMemoryBindingV3.
+	IRRawAllocatorV1
+	// IRRawAllocatorDropV1 zeroes and consumes the two affine allocator words.
+	// It does not revoke authority, close a domain or call the runtime.
+	IRRawAllocatorDropV1
+	// Raw scalar access consumes (owner_base, owner_usable, loan_base, cap.mem)
+	// for loads, or the same tuple with a scalar before cap.mem for stores.
+	// It returns one scalar. Source admission must prove the live opaque owner
+	// and the lexical loan; these instructions do not authenticate an arbitrary
+	// address supplied by untrusted code.
+	IRRawLoadI32V1
+	IRRawStoreI32V1
+	IRRawLoadU8V1
+	IRRawStoreU8V1
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -284,11 +328,13 @@ const (
 type IRInstr struct {
 	Kind                   IRInstrKind
 	Imm                    int32
+	ImmU64                 uint64
 	Local                  int
 	Label                  int
 	Name                   string
 	ArgSlots               int
 	RetSlots               int
+	UsesCanonicalSRetV2    bool
 	OwnedReturnSlot        int
 	OwnedReturnConditional bool
 	OwnsErrorSlot          bool
@@ -301,8 +347,13 @@ type IRInstr struct {
 	ReleaseLeafPath        string
 	ReleaseLeafDescriptor  string
 	ReleaseConsumePlan     IRReleasePlanRefV1
+	ReleaseConsumePlans    []IRReleasePlanRefV1
 	ReleaseProducePlan     IRReleasePlanRefV1
 	ReleaseTransferPlan    IRReleasePlanRefV1
+	ReleaseInstallSource   string
+	// RawLoanGroupV1 binds a lexical loan instruction to an immutable
+	// source-derived projection, access or clearing group.
+	RawLoanGroupV1         string
 	OwnerTokenLocal        int
 	HasOwnerToken          bool
 	ConsumeOwnerTokenLocal int
@@ -319,6 +370,7 @@ const (
 	IROwnershipDomainIsland IROwnershipDomain = "island"
 	IROwnershipDomainTask   IROwnershipDomain = "task"
 	IROwnershipDomainActor  IROwnershipDomain = "actor"
+	IROwnershipDomainRaw    IROwnershipDomain = "raw"
 )
 
 type IRReleaseKind string
@@ -329,4 +381,6 @@ const (
 	IRReleaseKindScopedSingleMappingV0 IRReleaseKind = "scoped_single_mapping_v0"
 	IRReleaseKindIslandMappingV1       IRReleaseKind = "island_mapping_v1"
 	IRReleaseKindWorkerSpanHeapV2      IRReleaseKind = "worker_span_heap_v2"
+	IRReleaseKindRawAllocatorV1        IRReleaseKind = "raw_allocator_v1"
+	IRReleaseKindRawAllocationV1       IRReleaseKind = "raw_allocation_v1"
 )

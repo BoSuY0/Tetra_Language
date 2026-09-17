@@ -164,6 +164,7 @@ func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out := lowerOptionsForTarget(target)
 	out.OwnedAllocDropLowering = opt.OwnedAllocDropLowering
 	out.PhysicalOwnerTokenABI = opt.PhysicalOwnerTokenABI || opt.MemoryRuntimeV2
+	out.InheritedMemoryCallABIV3 = opt.InheritedMemoryCallABIV3
 	out.CanonicalReleaseLowering = opt.MemoryRuntimeV2
 	out.SurfaceInspectorEnabled = opt.SurfaceInspectorEnabled || !opt.ReleaseOptimize
 	if opt.MemoryRuntimeV2 {

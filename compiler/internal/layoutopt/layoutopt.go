@@ -149,7 +149,9 @@ func EffectFactsFromEnforcedEffectsOpt(
 	if !declared["actors"] {
 		out = append(out, "no_actor_send")
 	}
-	if !declared["alloc"] && !declared["islands"] {
+	// The raw allocator API is authorized by mem without the alloc effect.
+	// Absence of alloc alone cannot prove absence of provider allocation.
+	if !declared["alloc"] && !declared["islands"] && !declared["mem"] {
 		out = append(out, "no_heap_allocation")
 	}
 	if !declared["mem"] && !declared["mmio"] && !opt.ReleasesMemory {

@@ -8,6 +8,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/physicalabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -181,6 +182,109 @@ func TestValidateInterfaceImplementationSymbolsContractDigest(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %v, want substring %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateInterfaceImplementationSymbolsInheritedMemoryCallABIV3(t *testing.T) {
+	const (
+		moduleName = "math.core"
+		fnName     = "memory_id"
+		fullName   = moduleName + "." + fnName
+	)
+	sig := trivialSig()
+	sig.Effects = []string{"mem"}
+	types := map[string]*semantics.TypeInfo{
+		"i32": {Name: "i32", Kind: semantics.TypeI32, SlotCount: 1},
+	}
+	abi, err := physicalabi.DeriveLinuxX64FunctionV3(
+		fullName, sig, types, nil, physicalabi.LinuxX64TetraFunctionV3,
+	)
+	if err != nil {
+		t.Fatalf("DeriveLinuxX64FunctionV3: %v", err)
+	}
+	digest, err := tobj.ParseContractDigest(abi.Digest)
+	if err != nil {
+		t.Fatalf("ParseContractDigest: %v", err)
+	}
+	symbol := symbolForContract(t, fullName, sig)
+	symbol.ParamSlots = abi.PhysicalParamSlots
+	symbol.ReturnSlots = abi.ResultSlotCount
+	symbol.HasCallABIDigest = true
+	symbol.CallABIDigest = digest
+	world := interfaceWorld(moduleName, fnName)
+	checked := &semantics.CheckedProgram{
+		FuncSigs: map[string]semantics.FuncSig{fullName: sig},
+		Types:    types,
+	}
+	object := implementationObject(symbol)
+	opt := InterfaceValidationOptions{InheritedMemoryCallABIV3: true}
+	if err := ValidateInterfaceImplementationSymbolsWithOptions(
+		world, checked, moduleName, object, "math.core.tobj", opt,
+	); err != nil {
+		t.Fatalf("v3 matching implementation: %v", err)
+	}
+	t.Run("allocation-memory-effects", func(t *testing.T) {
+		allocationSig := trivialSig()
+		allocationSig.Effects = []string{"alloc", "mem"}
+		allocationABI, err := physicalabi.DeriveLinuxX64FunctionV3(
+			fullName, allocationSig, types, nil, physicalabi.LinuxX64TetraFunctionV3,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		allocationDigest, err := tobj.ParseContractDigest(allocationABI.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		allocationSymbol := symbolForContract(t, fullName, allocationSig)
+		allocationSymbol.ParamSlots = allocationABI.PhysicalParamSlots
+		allocationSymbol.ReturnSlots = allocationABI.ResultSlotCount
+		allocationSymbol.HasCallABIDigest = true
+		allocationSymbol.CallABIDigest = allocationDigest
+		allocationProgram := &semantics.CheckedProgram{
+			FuncSigs: map[string]semantics.FuncSig{fullName: allocationSig}, Types: types,
+		}
+		if err := ValidateInterfaceImplementationSymbolsWithOptions(
+			world, allocationProgram, moduleName, implementationObject(allocationSymbol),
+			"math.core.tobj", opt,
+		); err != nil {
+			t.Fatalf("matching allocation V3 import: %v", err)
+		}
+	})
+
+	missing := symbol
+	missing.HasCallABIDigest = false
+	if err := ValidateInterfaceImplementationSymbolsWithOptions(
+		world, checked, moduleName, implementationObject(missing), "math.core.tobj", opt,
+	); err == nil || !strings.Contains(err.Error(), "missing call ABI digest") {
+		t.Fatalf("v3 missing digest error = %v", err)
+	}
+	if err := ValidateInterfaceImplementationSymbols(
+		world, checked, moduleName, object, "math.core.tobj",
+	); err == nil || !strings.Contains(err.Error(), "signature mismatch") {
+		t.Fatalf("v2 default accepted v3 symbol: %v", err)
+	}
+	for name, change := range map[string]func(*semantics.FuncSig){
+		"extra-effect": func(s *semantics.FuncSig) { s.Effects = []string{"actors", "mem"} },
+		"effect-order": func(s *semantics.FuncSig) { s.Effects = []string{"mem", "alloc"} },
+		"inout":        func(s *semantics.FuncSig) { s.ParamOwnership = []string{"inout"} },
+		"aggregate":    func(s *semantics.FuncSig) { s.ParamTypes = []string{"[]u8"} },
+		"throws":       func(s *semantics.FuncSig) { s.ThrowsType = "Unknown" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			unsupported := trivialSig()
+			unsupported.Effects = []string{"mem"}
+			change(&unsupported)
+			unsupportedProgram := &semantics.CheckedProgram{
+				FuncSigs: map[string]semantics.FuncSig{fullName: unsupported}, Types: types,
+			}
+			err := ValidateInterfaceImplementationSymbolsWithOptions(
+				world, unsupportedProgram, moduleName, object, "math.core.tobj", opt,
+			)
+			if err == nil || !strings.Contains(err.Error(), "inherited memory CallABI v3") {
+				t.Fatalf("unsupported V3 import did not fail at the scalar boundary: %v", err)
 			}
 		})
 	}

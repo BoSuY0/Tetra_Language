@@ -8,8 +8,16 @@ import (
 )
 
 type Image struct {
-	Code              []byte
-	Data              []byte
+	Code []byte
+	Data []byte
+	// RData is read-only initialized data placed after the code inside the
+	// executable segment at RDataAlign (a power of two, default 16).
+	RData      []byte
+	RDataAlign int
+	// BSSSize bytes of zero NOBITS memory follow the writable data at
+	// BSSAlign (a power of two, default 16) without occupying file bytes.
+	BSSSize           int
+	BSSAlign          int
 	EntryOffset       uint64
 	DynamicImports    []DynamicImport
 	DynamicCallRelocs []DynamicCallReloc
@@ -32,8 +40,17 @@ const LinuxX86BaseVaddr = 0x08048000
 
 type LinuxX64LayoutInfo struct {
 	CodeOffset int
-	DataOffset int
-	FileSize   int
+	// RDataOffset is the file offset of the read-only data inside the
+	// executable segment; it equals the code end when there is none.
+	RDataOffset int
+	DataOffset  int
+	// BSSOffset is the offset from the image base of the NOBITS region; it
+	// equals FileSize when there is none.
+	BSSOffset int
+	FileSize  int
+	// MemSize is the memory extent of the writable segment: data plus any
+	// alignment padding and NOBITS bytes.
+	MemSize int
 }
 
 type LinuxX32LayoutInfo struct {
@@ -49,6 +66,32 @@ type LinuxX86LayoutInfo struct {
 }
 
 func LinuxX64Layout(codeSize, dataSize int) LinuxX64LayoutInfo {
+	return LinuxX64SectionLayout(SectionSizes{CodeSize: codeSize, DataSize: dataSize})
+}
+
+// SectionSizes describes every linked section an ELF layout places.
+type SectionSizes struct {
+	CodeSize   int
+	RDataSize  int
+	RDataAlign int
+	DataSize   int
+	BSSSize    int
+	BSSAlign   int
+}
+
+// SectionAlignment normalizes a declared section alignment: zero or values
+// below the 16-byte object data alignment fall back to 16.
+func SectionAlignment(align int) int {
+	if align < 16 {
+		return 16
+	}
+	return align
+}
+
+// LinuxX64SectionLayout places code, read-only data, writable data and
+// NOBITS. Images without read-only data or NOBITS keep the exact historical
+// two-segment layout.
+func LinuxX64SectionLayout(sizes SectionSizes) LinuxX64LayoutInfo {
 	const (
 		elfHeaderSize  = 64
 		programHdrSize = 56
@@ -57,14 +100,45 @@ func LinuxX64Layout(codeSize, dataSize int) LinuxX64LayoutInfo {
 	)
 
 	codeOffset := elfHeaderSize + (programHdrSize * programHdrNum)
-	textEnd := codeOffset + codeSize
-	dataOffset := alignUp(textEnd, pageAlign)
-	fileSize := dataOffset + dataSize
-	return LinuxX64LayoutInfo{
-		CodeOffset: codeOffset,
-		DataOffset: dataOffset,
-		FileSize:   fileSize,
+	rdataOffset := codeOffset + sizes.CodeSize
+	if sizes.RDataSize > 0 {
+		rdataOffset = alignUp(rdataOffset, SectionAlignment(sizes.RDataAlign))
 	}
+	textEnd := rdataOffset + sizes.RDataSize
+	dataOffset := alignUp(textEnd, pageAlign)
+	fileSize := dataOffset + sizes.DataSize
+	bssOffset := fileSize
+	memSize := sizes.DataSize
+	if sizes.BSSSize > 0 {
+		bssOffset = dataOffset + alignUp(sizes.DataSize, SectionAlignment(sizes.BSSAlign))
+		memSize = bssOffset - dataOffset + sizes.BSSSize
+	}
+	return LinuxX64LayoutInfo{
+		CodeOffset:  codeOffset,
+		RDataOffset: rdataOffset,
+		DataOffset:  dataOffset,
+		BSSOffset:   bssOffset,
+		FileSize:    fileSize,
+		MemSize:     memSize,
+	}
+}
+
+func imageSectionSizes(img *Image) SectionSizes {
+	return SectionSizes{
+		CodeSize:   len(img.Code),
+		RDataSize:  len(img.RData),
+		RDataAlign: img.RDataAlign,
+		DataSize:   len(img.Data),
+		BSSSize:    img.BSSSize,
+		BSSAlign:   img.BSSAlign,
+	}
+}
+
+func rejectSectionsForTarget(img *Image, target string) error {
+	if len(img.RData) != 0 || img.BSSSize != 0 {
+		return fmt.Errorf("read-only data and NOBITS sections are not supported for %s", target)
+	}
+	return nil
 }
 
 func LinuxX32Layout(codeSize, dataSize int) LinuxX32LayoutInfo {
@@ -116,7 +190,7 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 		return fmt.Errorf("entry offset out of range")
 	}
 
-	layout := LinuxX64Layout(len(img.Code), len(img.Data))
+	layout := LinuxX64SectionLayout(imageSectionSizes(img))
 	entry := uint64(LinuxX64BaseVaddr+layout.CodeOffset) + img.EntryOffset
 
 	var buf bytes.Buffer
@@ -214,7 +288,7 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 	if err := writeLE(&buf, uint64(len(img.Data))); err != nil {
 		return err
 	}
-	if err := writeLE(&buf, uint64(len(img.Data))); err != nil {
+	if err := writeLE(&buf, uint64(layout.MemSize)); err != nil {
 		return err
 	}
 	if err := writeLE(&buf, uint64(0x1000)); err != nil {
@@ -229,6 +303,15 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 		return err
 	}
 	if _, err := buf.Write(img.Code); err != nil {
+		return err
+	}
+	if buf.Len() > layout.RDataOffset {
+		return fmt.Errorf("unexpected code size")
+	}
+	if _, err := buf.Write(make([]byte, layout.RDataOffset-buf.Len())); err != nil {
+		return err
+	}
+	if _, err := buf.Write(img.RData); err != nil {
 		return err
 	}
 	if buf.Len() > layout.DataOffset {
@@ -258,6 +341,9 @@ func WriteELF32LinuxX32(path string, img *Image) error {
 		return fmt.Errorf("entry offset out of range")
 	}
 
+	if err := rejectSectionsForTarget(img, "linux-x32"); err != nil {
+		return err
+	}
 	layout := LinuxX32Layout(len(img.Code), len(img.Data))
 	entry := uint64(LinuxX32BaseVaddr+layout.CodeOffset) + img.EntryOffset
 	const maxUint32 = uint64(^uint32(0))
@@ -404,6 +490,9 @@ func WriteELF32LinuxX86(path string, img *Image) error {
 		return fmt.Errorf("entry offset out of range")
 	}
 
+	if err := rejectSectionsForTarget(img, "linux-x86"); err != nil {
+		return err
+	}
 	layout := LinuxX86Layout(len(img.Code), len(img.Data))
 	entry := uint64(LinuxX86BaseVaddr+layout.CodeOffset) + img.EntryOffset
 	const maxUint32 = uint64(^uint32(0))

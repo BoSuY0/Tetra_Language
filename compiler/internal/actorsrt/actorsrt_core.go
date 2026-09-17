@@ -62,7 +62,9 @@ const (
 	schedSystemEventAllocFailuresOff   = 4936 // u64
 	schedSystemEventReservedCreditsOff = 4944 // u64
 	schedRuntimeClosingOff             = 4952 // u32
-	schedSize                          = 4960
+	schedNetRecvCountOff               = 4956 // u32, retained stream prefix length
+	schedNetRecvBufferOff              = 4960 // byte[actorWireFrameSize]
+	schedSize                          = (schedNetRecvBufferOff + actorWireFrameSize + 63) &^ 63
 	actorSizeShift                     = 9 // 512 bytes
 	actorSize                          = 1 << actorSizeShift
 	actorRspOff                        = 0   // u64
@@ -339,6 +341,11 @@ func buildSysVUnixX64(
 		return nil, err
 	}
 	if distributedActorNet {
+		if err := emitFunc("__tetra_actor_net_wait", func() error {
+			return emitActorNetWait(e)
+		}); err != nil {
+			return nil, err
+		}
 		if err := emitFunc(
 			"__tetra_actor_net_pump",
 			func() error { return emitActorNetPump(e) },
@@ -346,6 +353,11 @@ func buildSysVUnixX64(
 			return nil, err
 		}
 	} else {
+		if err := emitFunc("__tetra_actor_net_wait", func() error {
+			return emitActorNetPumpNoop(e)
+		}); err != nil {
+			return nil, err
+		}
 		if err := emitFunc(
 			"__tetra_actor_net_pump",
 			func() error { return emitActorNetPumpNoop(e) },
@@ -2596,6 +2608,15 @@ func emitEntry(
 		return err
 	}
 	if err := emitAdvanceClockToNextSleepingWake(e, loopStart); err != nil {
+		return err
+	}
+	// An open connection can wake blocked actors after this scheduler scan.
+	// Wait only after runnable actors and logical deadlines have been exhausted.
+	at = e.CallRel32()
+	*callPatches = append(*callPatches, callPatch{at: at, name: "__tetra_actor_net_wait"})
+	e.TestEaxEax()
+	networkWakeAt := e.JnzRel32()
+	if err := x64.PatchRel32(e.Buf, networkWakeAt, loopStart); err != nil {
 		return err
 	}
 	if err := emitMarkRuntimeClosingAndWakeSystemWaiters(e, loopStart); err != nil {
@@ -4953,6 +4974,14 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 	e.SubRspImm32(128)
 	e.Emit(0x89, 0x7C, 0x24, 0x70) // node id spill
 	e.Emit(0x89, 0x74, 0x24, 0x74) // port spill
+	invalidPorts, err := emitNetRejectInvalidTCPPort(e)
+	if err != nil {
+		return err
+	}
+	failReturnJumps = append(failReturnJumps, invalidPorts...)
+	e.MovEaxEsi()
+	e.TestEaxEax()
+	failReturnJumps = append(failReturnJumps, e.JzRel32())
 
 	e.CmpEdiImm32(1)
 	nodeLowOK := e.JgeRel32()
@@ -4965,8 +4994,8 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 	failReturnJumps = append(failReturnJumps, e.JaRel32())
 
 	e.MovEdiImm32(2)
-	e.Emit(0xBE, 0x01, 0, 0, 0) // mov esi, SOCK_STREAM
-	e.Emit(0x31, 0xD2)          // xor edx, edx
+	e.MovEsiImm32(0x80801) // SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC
+	e.Emit(0x31, 0xD2)     // xor edx, edx
 	e.MovEaxImm32(linuxSysSocket)
 	e.Syscall()
 	e.TestEaxEax()
@@ -4991,8 +5020,14 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 	e.MovEaxImm32(linuxSysConnect)
 	e.Syscall()
 	e.TestEaxEax()
-	connectOK := e.JgeRel32()
-	failCloseJumps = append(failCloseJumps, e.JmpRel32())
+	connectOK := e.JzRel32()
+	e.CmpEaxImm32(-115) // EINPROGRESS on the nonblocking socket
+	failCloseJumps = append(failCloseJumps, e.JnzRel32())
+	if err := emitActorConnectWait(e, 0x78); err != nil {
+		return err
+	}
+	e.TestEaxEax()
+	failCloseJumps = append(failCloseJumps, e.JnzRel32())
 	connectOKTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, connectOK, connectOKTo); err != nil {
 		return err
@@ -5002,11 +5037,9 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 	e.MovEaxFromRspDisp(0x70)
 	emitMovMem16RspDispAx(e, 0x20+actorWireOffsetSrc)
 	emitMovMem16RspDispAx(e, 0x20+actorWireOffsetDest)
-	e.Emit(0x8B, 0x7C, 0x24, 0x78)
-	emitLeaRsiRspDisp(e, 0x20)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysWrite)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0x20, 0x78, true, false); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	writeOK := e.JzRel32()
 	failCloseJumps = append(failCloseJumps, e.JmpRel32())
@@ -5015,11 +5048,9 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 		return err
 	}
 
-	e.Emit(0x8B, 0x7C, 0x24, 0x78)
-	emitLeaRsiRspDisp(e, 0x20)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysRead)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0x20, 0x78, false, false); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	readOK := e.JzRel32()
 	failCloseJumps = append(failCloseJumps, e.JmpRel32())
@@ -5035,6 +5066,19 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 	if err := x64.PatchRel32(e.Buf, ackMagicOK, ackMagicOKTo); err != nil {
 		return err
 	}
+	emitMovzxEaxWordRspDisp(e, 0x20+actorWireOffsetVer)
+	e.CmpEaxImm32(actorWireVersion)
+	failCloseJumps = append(failCloseJumps, e.JnzRel32())
+	for _, offset := range []byte{actorWireOffsetSrc, actorWireOffsetDest} {
+		emitMovzxEaxWordRspDisp(e, 0x20+offset)
+		e.MovEcxEax()
+		e.MovEaxFromRspDisp(0x70)
+		e.CmpEaxEcx()
+		failCloseJumps = append(failCloseJumps, e.JnzRel32())
+	}
+	emitMovzxEaxWordRspDisp(e, 0x20+actorWireOffsetSlots)
+	e.CmpEaxImm32(1)
+	failCloseJumps = append(failCloseJumps, e.JnzRel32())
 	emitMovzxEaxWordRspDisp(e, 0x20+actorWireOffsetType)
 	e.CmpEaxImm32(actorWireFrameHelloAck)
 	ackTypeOK := e.JzRel32()
@@ -5052,13 +5096,9 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 		return err
 	}
 
-	e.MovRdiR15()
-	e.MovEaxFromRspDisp(0x78)
-	e.MovMem32RdiDispEax(schedNetFDOff)
-	e.MovEaxFromRspDisp(0x70)
-	e.MovMem32RdiDispEax(schedNodeIDOff)
 	emitMovEaxRspDisp(e, 0x20+actorWireOffsetValue)
-	emitAndEaxImm32(e, 0xFFFF)
+	e.CmpEaxImm32(0xFFFF)
+	failCloseJumps = append(failCloseJumps, e.JaRel32())
 	e.TestEaxEax()
 	ackEpochOK := e.JnzRel32()
 	failCloseJumps = append(failCloseJumps, e.JmpRel32())
@@ -5066,6 +5106,23 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 	if err := x64.PatchRel32(e.Buf, ackEpochOK, ackEpochOKTo); err != nil {
 		return err
 	}
+	emitMovMem32RspDispEax(e, 0x7C) // validated epoch; not yet published
+	e.MovRdiR15()
+	e.MovEaxFromRdiDisp(schedNetFDOff)
+	e.TestEaxEax()
+	noOldConnection := e.JzRel32()
+	emitActorNetDisconnect(e)
+	if err := x64.PatchRel32(e.Buf, noOldConnection, len(e.Buf)); err != nil {
+		return err
+	}
+	// Commit the new connection only after validating the complete ACK.
+	e.MovRdiR15()
+	e.MovEaxFromRspDisp(0x78)
+	e.MovMem32RdiDispEax(schedNetFDOff)
+	e.MovEaxFromRspDisp(0x70)
+	e.MovMem32RdiDispEax(schedNodeIDOff)
+	e.MovMem32RdiDispImm32(schedNetRecvCountOff, 0)
+	e.MovEaxFromRspDisp(0x7C)
 	e.PushRax()
 	e.MovEaxFromRspDisp(0x78)
 	remoteNodeEpochPtrFromEaxToRdi(e)
@@ -5094,7 +5151,13 @@ func emitActorNodeConnect(e *x64.Emitter) error {
 		}
 	}
 	e.MovRdiR15()
+	e.MovEaxFromRdiDisp(schedNetFDOff)
+	e.TestEaxEax()
+	keepOldStatus := e.JnzRel32()
 	e.MovMem32RdiDispImm32(schedNetStatusOff, 1)
+	if err := x64.PatchRel32(e.Buf, keepOldStatus, len(e.Buf)); err != nil {
+		return err
+	}
 	e.MovEaxImm32(1)
 	e.Leave()
 	e.Ret()
@@ -5140,11 +5203,9 @@ func emitActorSpawnRemote(e *x64.Emitter) error {
 	e.MovEaxFromRspDisp(0x64)
 	e.Emit(0x89, 0x44, 0x24, actorWireOffsetTag)
 
-	e.Emit(0x8B, 0x7C, 0x24, 0x68)
-	emitLeaRsiRspDisp(e, 0)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysWrite)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0, 0x68, true, true); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	writeOK := e.JzRel32()
 	failJumps = append(failJumps, e.JmpRel32())
@@ -5153,11 +5214,9 @@ func emitActorSpawnRemote(e *x64.Emitter) error {
 		return err
 	}
 
-	e.Emit(0x8B, 0x7C, 0x24, 0x68)
-	emitLeaRsiRspDisp(e, 0)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysRead)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0, 0x68, false, true); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	readOK := e.JzRel32()
 	failJumps = append(failJumps, e.JmpRel32())
@@ -5847,11 +5906,9 @@ func emitRemoteSendI32(e *x64.Emitter) error {
 	e.MovEaxFromRspDisp(0x44)
 	emitMovMem32RspDispEax(e, actorWireOffsetValue)
 
-	e.Emit(0x8B, 0x7C, 0x24, 0x48)
-	emitLeaRsiRspDisp(e, 0)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysWrite)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0, 0x48, true, true); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	writeOK := e.JzRel32()
 	failJumps = append(failJumps, e.JmpRel32())
@@ -6050,11 +6107,9 @@ func emitRemoteSendMsg(e *x64.Emitter) error {
 	e.MovEaxFromRspDisp(0x44)
 	emitMovMem32RspDispEax(e, actorWireOffsetValue)
 
-	e.Emit(0x8B, 0x7C, 0x24, 0x4C)
-	emitLeaRsiRspDisp(e, 0)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysWrite)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0, 0x4C, true, true); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	writeOK := e.JzRel32()
 	failJumps = append(failJumps, e.JmpRel32())
@@ -6354,11 +6409,9 @@ func emitRemoteSendCommit(e *x64.Emitter) error {
 		emitMovMem32RspDispEax(e, byte(actorWireOffsetValue+slot*4))
 	}
 
-	e.Emit(0x8B, 0x7C, 0x24, 0x4C)
-	emitLeaRsiRspDisp(e, 0)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysWrite)
-	e.Syscall()
+	if err := emitActorFrameIO(e, 0, 0x4C, true, true); err != nil {
+		return err
+	}
 	e.CmpEaxImm32(actorWireFrameSize)
 	writeOK := e.JzRel32()
 	failJumps = append(failJumps, e.JmpRel32())
@@ -6394,6 +6447,8 @@ func emitActorNetPump(e *x64.Emitter) error {
 	var retJumps []int
 	var netFailureJumps []int
 	var successJumps []int
+	var closedJumps []int
+	var rejectedJumps []int
 
 	e.PushRbp()
 	e.MovRbpRsp()
@@ -6431,25 +6486,12 @@ func emitActorNetPump(e *x64.Emitter) error {
 		return err
 	}
 
-	e.MovRdiR15()
-	e.MovEaxFromRdiDisp(schedNetFDOff)
-	e.MovEdiEax()
-	emitLeaRsiRspDisp(e, 0)
-	e.MovEdxImm32(actorWireFrameSize)
-	e.MovEaxImm32(linuxSysRead)
-	e.Syscall()
-	e.CmpEaxImm32(actorWireFrameSize)
-	frameReadAt := e.JzRel32()
-	retJumps = append(retJumps, e.JmpRel32())
-	frameReadTo := len(e.Buf)
-	if err := x64.PatchRel32(e.Buf, frameReadAt, frameReadTo); err != nil {
-		return err
-	}
+	emitActorNetReadFrame(e, &retJumps, &closedJumps)
 
 	emitMovEaxRspDisp(e, actorWireOffsetMagic)
 	e.CmpEaxImm32(actorWireMagic)
 	magicOKAt := e.JzRel32()
-	retJumps = append(retJumps, e.JmpRel32())
+	rejectedJumps = append(rejectedJumps, e.JmpRel32())
 	magicOKTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, magicOKAt, magicOKTo); err != nil {
 		return err
@@ -6457,11 +6499,25 @@ func emitActorNetPump(e *x64.Emitter) error {
 	emitMovzxEaxWordRspDisp(e, actorWireOffsetVer)
 	e.CmpEaxImm32(actorWireVersion)
 	versionOKAt := e.JzRel32()
-	retJumps = append(retJumps, e.JmpRel32())
+	rejectedJumps = append(rejectedJumps, e.JmpRel32())
 	versionOKTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, versionOKAt, versionOKTo); err != nil {
 		return err
 	}
+	// Match the wire decoder's bounded node/slot fields before mailbox access.
+	emitMovzxEaxWordRspDisp(e, actorWireOffsetSlots)
+	e.CmpEaxImm32(8)
+	rejectedJumps = append(rejectedJumps, e.JaRel32())
+	emitMovzxEaxWordRspDisp(e, actorWireOffsetSrc)
+	e.TestEaxEax()
+	rejectedJumps = append(rejectedJumps, e.JzRel32())
+	e.CmpEaxImm32(maxActors - 1)
+	rejectedJumps = append(rejectedJumps, e.JaRel32())
+	emitMovzxEaxWordRspDisp(e, actorWireOffsetDest)
+	e.MovRdiR15()
+	e.MovEcxFromRdiDisp(schedNodeIDOff)
+	e.CmpEaxEcx()
+	rejectedJumps = append(rejectedJumps, e.JnzRel32())
 	emitMovzxEaxWordRspDisp(e, actorWireOffsetType)
 	e.CmpEaxImm32(actorWireFrameSendI32)
 	sendI32At := e.JzRel32()
@@ -6541,8 +6597,16 @@ func emitActorNetPump(e *x64.Emitter) error {
 
 	emitMovzxEaxWordRspDisp(e, actorWireOffsetActor)
 	e.CmpEaxImm32(maxActors - 1)
-	retJumps = append(retJumps, e.JaRel32())
+	rejectedJumps = append(rejectedJumps, e.JaRel32())
 	emitMovMem32RspDispEax(e, 0x48) // actor id
+	e.MovRdiR15()
+	e.MovEcxFromRdiDisp(schedCountOff)
+	e.CmpEaxEcx()
+	rejectedJumps = append(rejectedJumps, e.JaeRel32())
+	e.MovEcxEax()
+	rejectedJumps = append(rejectedJumps, emitDoneActorCheckForReceiverInEcx(e)...)
+	budgetAt := emitMailboxByteBudgetCheckForReceiverInEcx(e)
+	fullAt := emitMailboxFullCheckForReceiverInEcx(e)
 
 	overflowAt := emitCheckedMessagePoolAlloc(e)
 	netFailureJumps = append(netFailureJumps, overflowAt)
@@ -6613,6 +6677,25 @@ func emitActorNetPump(e *x64.Emitter) error {
 	e.MovMem32RdiDispEax(msgCountOff)
 	successJumps = append(successJumps, e.JmpRel32())
 
+	backpressureTo := len(e.Buf)
+	for _, at := range []int{budgetAt, fullAt} {
+		if err := x64.PatchRel32(e.Buf, at, backpressureTo); err != nil {
+			return err
+		}
+	}
+	emitAccountActorByteBackpressureInRdi(e)
+	rejectedTo := len(e.Buf)
+	for _, at := range rejectedJumps {
+		if err := x64.PatchRel32(e.Buf, at, rejectedTo); err != nil {
+			return err
+		}
+	}
+	// The legacy wire has no admission NACK. Surface rejection through its
+	// existing node status without allocating or changing the destination queue.
+	e.MovRdiR15()
+	e.MovMem32RdiDispImm32(schedNetStatusOff, actorWireStatusDown)
+	successJumps = append(successJumps, e.JmpRel32())
+
 	netFailureTo := len(e.Buf)
 	for _, at := range netFailureJumps {
 		if err := x64.PatchRel32(e.Buf, at, netFailureTo); err != nil {
@@ -6622,6 +6705,15 @@ func emitActorNetPump(e *x64.Emitter) error {
 	emitMessagePoolAllocationFailure(e)
 	e.MovRdiR15()
 	e.MovMem32RdiDispImm32(schedNetStatusOff, actorWireStatusDown)
+	successJumps = append(successJumps, e.JmpRel32())
+
+	closedTo := len(e.Buf)
+	for _, at := range closedJumps {
+		if err := x64.PatchRel32(e.Buf, at, closedTo); err != nil {
+			return err
+		}
+	}
+	emitActorNetDisconnect(e)
 	successJumps = append(successJumps, e.JmpRel32())
 
 	retTo := len(e.Buf)

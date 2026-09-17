@@ -16406,7 +16406,12 @@ func TestNewSurfaceAppScaffoldCreatesRunnableSurface2Project(t *testing.T) {
 		"func init() -> State",
 		"func update(state: inout State, action: Action) -> scene.UpdateResult",
 		"func view(state: borrow State, window: inout scene.WindowRuntime) -> Int",
-		"morph.recipe_draft",
+		"import lib.core.surface_runtime as runtime",
+		"morph.precision_token_table",
+		"morph.ui_begin",
+		"runtime.open(",
+		"runtime.open_headless(",
+		"@export(\"tetra_surface_web_step\")",
 	} {
 		if !strings.Contains(sourceText, want) {
 			t.Fatalf("src/main.tetra missing %q:\n%s", want, sourceText)
@@ -16448,6 +16453,8 @@ func TestNewSurfaceAppScaffoldCreatesRunnableSurface2Project(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
+	// Without a display the generated application runs its headless self-check.
+	t.Setenv("WAYLAND_DISPLAY", "")
 	code = runCLI([]string{"run", "--target", mustHostTarget(t), appDir}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
@@ -16508,12 +16515,23 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 				t.Fatal(err)
 			}
 			sourceText := string(sourceRaw)
-			for _, want := range []string{
+			wanted := []string{
 				"import lib.core.scene as scene",
 				"import lib.core.morph as morph",
 				"morph.precision_token_table",
-				"morph.recipe_draft",
-			} {
+			}
+			if kind == "studio" {
+				wanted = append(wanted, "morph.recipe_draft")
+			} else {
+				wanted = append(
+					wanted,
+					"import lib.core.surface_runtime as runtime",
+					"morph.ui_begin",
+					"runtime.open(",
+					"func self_check() -> Int",
+				)
+			}
+			for _, want := range wanted {
 				if !strings.Contains(sourceText, want) {
 					t.Fatalf("%s source missing %q:\n%s", kind, want, sourceText)
 				}
@@ -16674,6 +16692,8 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// Without a display the generated application runs its headless self-check.
+			t.Setenv("WAYLAND_DISPLAY", "")
 			if code = runCLI([]string{"run", "--target", mustHostTarget(t), appDir}, &stdout, &stderr); code != 0 {
 				t.Fatalf("host run %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
 			}
@@ -16722,14 +16742,15 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 			if err := json.Unmarshal(manifestRaw, &generation); err != nil {
 				t.Fatalf("decode Web generation manifest for %s: %v", kind, err)
 			}
-			expectedStateSlots := 1
+			// Runtime templates keep page, count, theme, revision and backend in State.
+			expectedStateSlots := 5
 			if kind == "studio" {
 				expectedStateSlots = 17
 			}
 			if generation.StateSlots != expectedStateSlots || len(generation.StateSchema) != 64 {
 				t.Fatalf("Web state schema for %s = %#v", kind, generation)
 			}
-			expectedActionCount := 1
+			expectedActionCount := 3
 			if kind == "studio" {
 				expectedActionCount = 26
 			}
@@ -18595,15 +18616,15 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 	}{
 		"surface_migration_ui_web_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 2,
+			expectedExit: 26,
 		},
 		"surface_migration_ui_native_shell_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 11,
+			expectedExit: 27,
 		},
 		"surface_migration_dogfood_web_ui": {
 			src:          "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 3,
+			expectedExit: 43,
 		},
 	}
 	for _, c := range report.Cases {
@@ -20161,7 +20182,7 @@ if [[ "${1:-}" == "test" ]]; then
   done
   if [[ "$list_mode" == true ]]; then
     case "$pkg" in
-      ./compiler/internal/memoryfacts)
+      ./compiler/internal/memoryfacts_test)
         cat <<'TESTS'
 TestMemoryFactsRejectsUnsafeUnknownToSafeKnown
 TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown
@@ -20209,7 +20230,7 @@ TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof
 TestValidateTranslationRejectsMissingProofIDAfterTransform
 TESTS
         ;;
-      ./compiler/internal/plir)
+      ./compiler/internal/plir/plir_test)
         printf '%s\n' TestVerifierRejectsUnknownProofUse TestVerifierRejectsNonDominatingProofUse
         ;;
       ./compiler/internal/lower)
@@ -20435,10 +20456,11 @@ esac
 	if err := json.Unmarshal(out, &summary); err != nil {
 		t.Fatalf("summary JSON: %v\n%s", err, string(out))
 	}
-	if summary.Status != "fail" || len(summary.Steps) != 19 {
+	if summary.Status != "fail" || len(summary.Steps) != 18 {
 		t.Fatalf("summary = %#v", summary)
 	}
-	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
+	if summary.Steps[0].Name != "compile all Go test packages" ||
+		summary.Steps[0].Status != "fail" {
 		t.Fatalf("first step = %#v", summary.Steps[0])
 	}
 	if summary.Steps[1].Name != "unsafe promotion blocker suite" ||
@@ -20459,8 +20481,8 @@ esac
 	if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
 		t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
 	}
-	if summary.Steps[6].Name != "Memory100 prod-stable gate" || summary.Steps[6].Status != "pass" {
-		t.Fatalf("Memory100 prod-stable gate step = %#v", summary.Steps[6])
+	if summary.Steps[6].Name != "bootstrap" || summary.Steps[6].Status != "pass" {
+		t.Fatalf("bootstrap step = %#v", summary.Steps[6])
 	}
 	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
 		summary.Steps[len(summary.Steps)-1].Status != "pass" {

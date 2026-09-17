@@ -18,9 +18,9 @@ Usage: bash scripts/ci/test-all.sh [--quick|--full|--stabilization]
        [--report-format json|toon|both]
 
 Modes:
-  --quick          Run the fast stabilization gate for local iteration.
-  --full           Run the full selected-release stabilization gate with logs and summaries.
-  --stabilization  Run --full plus v0.3/v1.0-pre focused stabilization gates.
+  --quick          Compile all packages and run fast local checks.
+  --full           Run complete repository verification with logs and summaries.
+  --stabilization  Run --full plus release evidence and focused stabilization gates.
 
 Output:
   --keep-going  Run remaining steps after a failure and exit 1 at the end.
@@ -36,6 +36,7 @@ Artifacts:
   It also includes top-level step_count and failed_count fields.
   release_artifact defaults to tetra.release.<version-slug>.test-all-summary.v1.
   If DIR is omitted, reports/test-all-<UTC timestamp> is used.
+  Full and stabilization DIR values must resolve inside the repository.
 
 Exit codes:
   0  All selected checks passed.
@@ -126,6 +127,7 @@ fi
 # shellcheck source=scripts/ci/test-all/helpers.sh
 source "$script_dir/test-all/helpers.sh"
 
+normalize_release_report_dir
 check_report_dir_fresh
 
 logs_dir="$report_dir/logs"
@@ -471,7 +473,9 @@ require_host_leak_go_test_names() {
 }
 
 check_unsafe_promotion_blockers() {
-  require_go_test_names ./compiler/internal/memoryfacts 'UnsafeUnknown|UnsafeVerified|Promotion' \
+  require_go_test_names \
+    ./compiler/internal/memoryfacts_test \
+    'UnsafeUnknown|UnsafeVerified|Promotion' \
     TestMemoryFactsRejectsUnsafeUnknownToSafeKnown \
     TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown \
     TestMemoryFactsRejectsDirectSafeOwnedFromUnsafeUnknown \
@@ -483,8 +487,9 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotions \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims \
     TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/internal/memoryfacts -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 \
-    || return 1
+  go test ./compiler/internal/memoryfacts_test \
+    -run 'UnsafeUnknown|UnsafeVerified|Promotion' \
+    -count=1 || return 1
 
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
   require_go_test_names ./compiler/cmd/validate-memory-report "$unsafe_report_pattern" \
@@ -523,17 +528,21 @@ check_bounds_proof_blockers() {
     TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID \
     TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof \
     TestValidateTranslationRejectsMissingProofIDAfterTransform || return 1
-  require_bounds_go_test_names ./compiler/internal/plir 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/internal/plir/plir_test 'Bounds|Proof|Unchecked' \
     TestVerifierRejectsUnknownProofUse \
     TestVerifierRejectsNonDominatingProofUse || return 1
   require_bounds_go_test_names ./compiler/internal/lower 'Bounds|Proof|Unchecked' \
     TestForSliceLoopUsesProofTaggedUncheckedIndexLoad \
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
-  go test ./compiler/internal/plir ./compiler/internal/lower ./compiler/internal/validation -run \
+  go test \
+    ./compiler/internal/plir/plir_test \
+    ./compiler/internal/lower \
+    ./compiler/internal/validation \
+    -run \
     'Bounds|Proof|Unchecked' -count=1 || return 1
 
-  require_bounds_go_test_names ./compiler/internal/memoryfacts 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/internal/memoryfacts_test 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
     TestMemoryIdealV6ProjectsMissingProofRejection \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
@@ -542,7 +551,7 @@ check_bounds_proof_blockers() {
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
   go test \
-    ./compiler/internal/memoryfacts \
+    ./compiler/internal/memoryfacts_test \
     ./compiler/cmd/validate-memory-report \
     -run 'Bounds|Proof' \
     -count=1 || return 1
@@ -1070,19 +1079,23 @@ if [[ "$json_only" != true ]]; then
   printf 'report_dir: %s\n\n' "$report_dir"
 fi
 
-run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
-  TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... \
-  ./cli/... ./tools/... -count=1
+if [[ "$mode" == "quick" ]]; then
+  run_step "compile all Go test packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+    TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test \
+    ./compiler/... ./cli/... ./tools/... -run '^$' -count=1
+else
+  run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+    TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF \
+    bash scripts/ci/test.sh
+fi
 run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers
 run_step "bounds proof blocker suite" check_bounds_proof_blockers
 run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate
 run_step "RAM contract fuzz oracle artifact gate" check_ram_contract_fuzz_oracle_gate
 run_step "host leak blocker suite" check_host_leak_blockers
-run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate
 
-if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
-  run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
-    TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh
+if [[ "$mode" == "stabilization" ]]; then
+  run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate
 fi
 
 run_step "bootstrap" bash scripts/dev/bootstrap.sh

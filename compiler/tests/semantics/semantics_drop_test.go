@@ -737,8 +737,8 @@ uses alloc, islands, mem:
 `, "owned slice inout assignment to 'out.bytes' is unsupported")
 }
 
-func TestInoutCallTransfersWholeAggregateOwnersWithSiblingPrecision(t *testing.T) {
-	testkit.RequireCheckOK(t, `
+func TestInoutCallRejectsBorrowedAggregateForOwnedConsume(t *testing.T) {
+	testkit.RequireCheckErrorContains(t, `
 struct Pair:
     left: []u8
     right: []u8
@@ -761,6 +761,56 @@ uses alloc, islands, mem:
         let value: Int = out.right[0]
         drop(second)
         return value
+`, "aggregate consume parameter requires owned allocation authority")
+}
+
+func TestInoutCallCopiesAggregateViewsWithSiblingPrecision(t *testing.T) {
+	source := `
+struct Pair:
+    left: []u8
+    right: []u8
+
+func copy_views(src: inout Pair, out: inout Pair) -> Int:
+    out = src
+    return 0
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(16)
+        let first_bytes: []u8 = core.island_make_u8(first, 1)
+        let second: island = core.island_new(16)
+        let second_bytes: []u8 = core.island_make_u8(second, 1)
+        var src: Pair = Pair(left: first_bytes, right: second_bytes)
+        var out: Pair = Pair(left: make_u8(0), right: make_u8(0))
+        copy_views(src, out)
+        drop(first)
+        let value: Int = out.right[0]
+        drop(second)
+        return value
+`
+	testkit.RequireCheckOK(t, source)
+	testkit.RequireCheckErrorContains(t,
+		strings.Replace(source, "let value: Int = out.right[0]", "let value: Int = out.left[0]", 1),
+		"cannot use consumed value 'out.left'",
+	)
+}
+
+func TestInoutCallTransfersOwnedAggregateLeaves(t *testing.T) {
+	testkit.RequireCheckOK(t, `
+struct Pair:
+    left: []u8
+    right: []u8
+
+func move(src: consume Pair, out: inout Pair) -> Int:
+    out = src
+    return 0
+
+func main() -> Int uses alloc, mem:
+    let src: Pair = Pair(left: make_u8(1), right: make_u8(2))
+    var out: Pair = Pair(left: make_u8(0), right: make_u8(0))
+    move(src, out)
+    return out.left.len + out.right.len
 `)
 }
 

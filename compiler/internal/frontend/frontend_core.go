@@ -363,6 +363,9 @@ type AssignStmt struct {
 	Value         Expr
 	Op            TokenType
 	CompoundValue Expr
+
+	// Set by semantics. Native lowering requires a field-generation release plan.
+	AllocationFieldWriteV1 bool
 }
 
 func (s *AssignStmt) stmtNode() {}
@@ -625,6 +628,7 @@ func (e *SomePatternExpr) Pos() Position {
 type EnumCasePatternExpr struct {
 	At           Position
 	TypeName     string
+	TypeOwner    *TypeRef `json:",omitempty"`
 	CaseName     string
 	Bindings     []string
 	HasPayload   bool
@@ -692,12 +696,14 @@ func (e *AwaitExpr) Pos() Position {
 }
 
 type CallExpr struct {
-	At           Position
-	Name         string
-	TypeArgs     []TypeRef
-	Args         []Expr
-	ArgLabels    []string
-	ResolvedType string
+	At               Position
+	Name             string
+	TypeArgs         []TypeRef
+	TypeOwner        *TypeRef `json:",omitempty"`
+	Args             []Expr
+	ArgLabels        []string
+	ResolvedType     string
+	ActorOperationV1 uint16 `json:",omitempty"`
 }
 
 func (e *CallExpr) exprNode() {}
@@ -755,6 +761,7 @@ type FieldAccessExpr struct {
 	At          Position
 	Base        Expr
 	Field       string
+	TypeOwner   *TypeRef `json:",omitempty"`
 	EnumType    string
 	EnumOrdinal int32
 }
@@ -3449,6 +3456,9 @@ func (p *parser) parsePrimary() (Expr, error) {
 			return nil, err
 		}
 		name := strings.Join(parts, ".")
+		if value, matched, err := p.tryParseGenericOwnerValue(parts, pos); matched || err != nil {
+			return value, err
+		}
 		typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
 		if err != nil {
 			return nil, err
@@ -4627,7 +4637,7 @@ func (p *parser) parseMatchStmt() (Stmt, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			guard, err = p.parseExpr()
+			guard, err = p.parseMatchGuard()
 			if err != nil {
 				return nil, err
 			}
@@ -4699,7 +4709,7 @@ func (p *parser) parseMatchExpr() (Expr, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			guard, err = p.parseExpr()
+			guard, err = p.parseMatchGuard()
 			if err != nil {
 				return nil, err
 			}
@@ -4788,7 +4798,7 @@ func (p *parser) parseCatchExpr() (Expr, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			guard, err = p.parseExpr()
+			guard, err = p.parseMatchGuard()
 			if err != nil {
 				return nil, err
 			}
@@ -4825,6 +4835,9 @@ func (p *parser) parseMatchValue() (Expr, error) {
 			return nil, err
 		}
 		name := strings.Join(parts, ".")
+		if value, matched, err := p.tryParseGenericOwnerValue(parts, pos); matched || err != nil {
+			return value, err
+		}
 		typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
 		if err != nil {
 			return nil, err
@@ -4885,6 +4898,23 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 		parts, err := p.parsePathParts()
 		if err != nil {
 			return nil, err
+		}
+		owner, member, matched, err := p.tryParseGenericOwnerMember(parts, pos)
+		if err != nil {
+			return nil, err
+		}
+		if matched {
+			if p.cur.typ != TokenLParen {
+				return genericOwnerField(owner, member), nil
+			}
+			bindings, err := p.parseEnumPayloadPatternBindings()
+			if err != nil {
+				return nil, err
+			}
+			return &EnumCasePatternExpr{
+				At: pos, TypeName: owner.Name, TypeOwner: owner, CaseName: member,
+				Bindings: bindings, HasPayload: true,
+			}, nil
 		}
 		if p.cur.typ == TokenLParen {
 			if len(parts) == 1 && parts[0] == "some" {

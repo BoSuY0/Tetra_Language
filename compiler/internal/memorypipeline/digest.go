@@ -190,11 +190,17 @@ func cloneFunction(fn plir.Function) plir.Function {
 	for i, action := range fn.CleanupPlan {
 		out.CleanupPlan[i] = action
 		out.CleanupPlan[i].GuardIDs = append([]string(nil), action.GuardIDs...)
+		out.CleanupPlan[i].AggregateFieldCleanup =
+			append([]plir.AggregateRestoreStageV1(nil), action.AggregateFieldCleanup...)
 	}
 	out.Values = append([]plir.Value(nil), fn.Values...)
 	out.Ops = make([]plir.Operation, len(fn.Ops))
 	for i, op := range fn.Ops {
 		out.Ops[i] = op
+		if op.AggregateStageDrop != nil {
+			drop := *op.AggregateStageDrop
+			out.Ops[i].AggregateStageDrop = &drop
+		}
 		out.Ops[i].Inputs = append([]string(nil), op.Inputs...)
 		out.Ops[i].Outputs = append([]string(nil), op.Outputs...)
 		out.Ops[i].ReleaseUses = make([]plir.ReleaseUseV1, len(op.ReleaseUses))

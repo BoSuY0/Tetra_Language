@@ -22,12 +22,12 @@ func DeriveLinuxX64Function(
 	)
 }
 
-func DeriveLinuxX64FunctionWithReleaseDescriptors(
+func deriveLinuxX64OwnerTokenLanes(
 	name string,
 	sig semantics.FuncSig,
-	types map[string]*semantics.TypeInfo,
 	descriptors []releasecontract.ReleaseDescriptorV1,
-) (*callabi.LinuxX64CallABIV2, error) {
+	includeError bool,
+) ([]callabi.OwnerTokenLaneV1, error) {
 	if len(descriptors) != 0 {
 		pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
 		if err != nil {
@@ -102,6 +102,32 @@ func DeriveLinuxX64FunctionWithReleaseDescriptors(
 			)
 		}
 		lanes = append(lanes, metadata...)
+	}
+	if includeError && sig.ThrowReleaseDescriptor != nil {
+		metadata, err := physicalReleaseMetadataLanes(
+			sig.ThrowReleaseDescriptor,
+			descriptorIndex,
+			isExactOwnedSlice(sig.ThrowsType),
+			callabi.OwnerTokenLaneSiteErrorV1,
+			callabi.OwnerTokenNoParamV1,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("physical ABI: function %q error: %w", name, err)
+		}
+		lanes = append(lanes, metadata...)
+	}
+	return lanes, nil
+}
+
+func DeriveLinuxX64FunctionWithReleaseDescriptors(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+) (*callabi.LinuxX64CallABIV2, error) {
+	lanes, err := deriveLinuxX64OwnerTokenLanes(name, sig, descriptors, false)
+	if err != nil {
+		return nil, err
 	}
 	if len(lanes) == 0 {
 		return nil, nil

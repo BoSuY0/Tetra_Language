@@ -3778,37 +3778,9 @@ func unpackCapsule(pkgPath string, outDir string) error {
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
-	entries := map[string][]byte{}
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA {
-			return fmt.Errorf("unsupported archive entry type for %s", header.Name)
-		}
-		name := filepath.Clean(header.Name)
-		if name == "." || strings.HasPrefix(name, "..") || filepath.IsAbs(name) {
-			return fmt.Errorf("unsafe archive path %q", header.Name)
-		}
-		normalizedName := filepath.ToSlash(name)
-		if normalizedName != header.Name {
-			return fmt.Errorf("archive path %q is not normalized", header.Name)
-		}
-		if _, exists := entries[normalizedName]; exists {
-			return fmt.Errorf("duplicate archive path %q", header.Name)
-		}
-		raw, err := io.ReadAll(tr)
-		if err != nil {
-			return err
-		}
-		if header.Size >= 0 && int64(len(raw)) != header.Size {
-			return fmt.Errorf("archive size mismatch for %s", header.Name)
-		}
-		entries[normalizedName] = raw
+	entries, err := readEcoArchive(tr, defaultEcoArchiveLimits())
+	if err != nil {
+		return err
 	}
 	if err := validateEcoPackageEntries(entries); err != nil {
 		return err

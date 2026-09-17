@@ -10,6 +10,23 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  container-build-linux:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container without publishing
+        run: docker build --tag tetra-ci .
+      - name: Container compiler smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none tetra-ci tetra version
+          docker run --rm --network none \
+            --volume "$PWD/examples/flow/flow_hello.tetra:/work/hello.tetra:ro" \
+            tetra-ci sh -ec 'tetra check hello.tetra; \
+              tetra build --target linux-x64 -o /work/hello hello.tetra; /work/hello'
   canary:
     runs-on: ubuntu-latest
     timeout-minutes: 5
