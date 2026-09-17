@@ -10,7 +10,7 @@ import (
 )
 
 func TestLinuxX64RemoteLaneLayoutIsBoundedAndSeparate(t *testing.T) {
-	if linuxX64MemoryRootRemoteArenaOffset != 184 ||
+	if linuxX64MemoryRootRemoteArenaOffset != 280 ||
 		linuxX64MemoryRemoteOwnerRouteCount != 65536 ||
 		linuxX64MemoryRemoteOwnerRouteBytes != 512*1024 ||
 		linuxX64MemoryRemoteLaneCount != 9 ||

@@ -31,8 +31,13 @@ const (
 	lifecycleSharedStatus1Offset = 24
 	lifecycleSharedHandle1Offset = 32
 	lifecycleSharedBytes         = 4096
-	lifecycleChildStackBytes     = 64 * 1024
-	lifecycleConcurrentRounds    = 100
+	// lifecycleSharedStatusUnset marks a child that died before publishing
+	// its status: a second init or a shutdown racing the bootstrap is
+	// fatal70 under the successor lifecycle contract.
+	lifecycleSharedStatusUnset = 0x7e7e
+	lifecycleFatalWaitStatus   = uint32(runtimeabi.MemoryRuntimeV2FatalExitCode) << 8
+	lifecycleChildStackBytes   = 64 * 1024
+	lifecycleConcurrentRounds  = 100
 )
 
 type lifecycleConcurrentScenario uint8
@@ -93,20 +98,12 @@ func lifecycleConcurrentMainForTest(
 
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.MovR15Rax()
-	if scenario == lifecycleConcurrentShutdownShutdown {
-		emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
-		emitLifecycleStatusCheckForTest(
-			e,
-			runtimeabi.MemoryRuntimeV2StatusOK,
-			81,
-			&doneJumps,
-		)
-		emitLifecycleReturnedHandleCheckForTest(e, 82, &doneJumps)
-	}
 
 	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
 	emitLifecycleMmapCheckForTest(e, 83, &doneJumps)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
+	emitLifecycleSharedStatusUnsetForTest(e, lifecycleSharedStatus0Offset)
+	emitLifecycleSharedStatusUnsetForTest(e, lifecycleSharedStatus1Offset)
 	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
 	emitLifecycleMmapCheckForTest(e, 84, &doneJumps)
 	e.MovR13Rax()
@@ -117,8 +114,9 @@ func lifecycleConcurrentMainForTest(
 	child0At := emitLifecycleCloneForTest(e, 13, 86, &doneJumps)
 	child1At := emitLifecycleCloneForTest(e, 14, 87, &doneJumps)
 	emitLifecycleReleaseChildrenForTest(e)
-	emitLifecycleWaitChildForTest(e, 88, &doneJumps)
-	emitLifecycleWaitChildForTest(e, 89, &doneJumps)
+	fatalAllowed := scenario != lifecycleConcurrentShutdownShutdown
+	emitLifecycleWaitChildOrFatalForTest(e, 88, fatalAllowed, &doneJumps)
+	emitLifecycleWaitChildOrFatalForTest(e, 89, fatalAllowed, &doneJumps)
 	emitLifecycleConcurrentValidationForTest(e, scenario, &doneJumps)
 	e.XorEaxEax()
 
@@ -246,9 +244,22 @@ func emitLifecycleReleaseChildrenIfMappedForTest(e *x64.Emitter) {
 	patchRuntimeJumpForTest(e, notMappedAt)
 }
 
+// emitLifecycleWaitChildForTest reaps one child and requires a clean exit.
 func emitLifecycleWaitChildForTest(
 	e *x64.Emitter,
 	failureCode uint32,
+	doneJumps *[]int,
+) {
+	emitLifecycleWaitChildOrFatalForTest(e, failureCode, false, doneJumps)
+}
+
+// emitLifecycleWaitChildOrFatalForTest reaps one child. A clean exit is
+// always accepted; when fatalAllowed is set, exit_group(70) from the
+// lifecycle gate is accepted too and the child's shared status stays unset.
+func emitLifecycleWaitChildOrFatalForTest(
+	e *x64.Emitter,
+	failureCode uint32,
+	fatalAllowed bool,
 	doneJumps *[]int,
 ) {
 	emitLifecycleWait4ForTest(e)
@@ -258,8 +269,22 @@ func emitLifecycleWaitChildForTest(
 	patchRuntimeJumpForTest(e, waitReturned)
 	e.Emit(0x83, 0x3c, 0x24, 0x00) // cmp dword [rsp], 0
 	childSucceeded := e.JzRel32()
+	var childFatal int
+	if fatalAllowed {
+		e.Emit(0x81, 0x3c, 0x24) // cmp dword [rsp], imm32
+		emitLifecycleUint32ForTest(e, lifecycleFatalWaitStatus)
+		childFatal = e.JzRel32()
+	}
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, childSucceeded)
+	if fatalAllowed {
+		patchRuntimeJumpForTest(e, childFatal)
+	}
+}
+
+func emitLifecycleSharedStatusUnsetForTest(e *x64.Emitter, offset int) {
+	e.Emit(0x49, 0xc7, 0x44, 0x24, byte(offset)) // mov qword [r12+off], imm32
+	emitLifecycleUint32ForTest(e, lifecycleSharedStatusUnset)
 }
 
 func emitLifecycleWaitChildIgnoringErrorsForTest(e *x64.Emitter) {
@@ -289,8 +314,13 @@ func emitLifecycleChildForTest(
 	waitJumpAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, waitJumpAt, waitAt)
 	patchRuntimeJumpForTest(e, startedAt)
-	e.XorEdxEdx()
-	emitRuntimeCallForTest(e, relocs, operation)
+	if operation == runtimeabi.MemoryRuntimeInitV2Symbol {
+		// init(out16): the handle is read back from the out record into rdx.
+		emitInitCallForTest(e, relocs)
+	} else {
+		e.XorEdxEdx()
+		emitRuntimeCallForTest(e, relocs, operation)
+	}
 	e.Emit(0x49, 0x89, 0x44, 0x24, byte(statusOffset)) // mov [r12+off], rax
 	e.Emit(0x49, 0x89, 0x54, 0x24, byte(handleOffset)) // mov [r12+off], rdx
 	e.Emit(0x31, 0xff)                                 // xor edi, edi
@@ -306,10 +336,15 @@ func emitLifecycleConcurrentValidationForTest(
 ) {
 	switch scenario {
 	case lifecycleConcurrentInitInit:
-		emitLifecycleSharedStatusCheckForTest(e, lifecycleSharedStatus0Offset, 90, doneJumps)
-		emitLifecycleSharedStatusCheckForTest(e, lifecycleSharedStatus1Offset, 91, doneJumps)
-		emitLifecycleSharedHandleCheckForTest(e, lifecycleSharedHandle0Offset, 92, doneJumps)
-		emitLifecycleSharedHandleCheckForTest(e, lifecycleSharedHandle1Offset, 93, doneJumps)
+		// Each init either wins (OK with the process handle) or observes the
+		// other claim in flight and dies fatal70; the claimant always wins.
+		emitLifecycleSharedInitOutcomeCheckForTest(
+			e, lifecycleSharedStatus0Offset, lifecycleSharedHandle0Offset, 90, doneJumps,
+		)
+		emitLifecycleSharedInitOutcomeCheckForTest(
+			e, lifecycleSharedStatus1Offset, lifecycleSharedHandle1Offset, 91, doneJumps,
+		)
+		emitLifecycleSharedAnyOKCheckForTest(e, 92, doneJumps)
 		emitLifecycleR15StateCheckForTest(
 			e,
 			linuxX64MemoryLifecycleActive,
@@ -317,10 +352,12 @@ func emitLifecycleConcurrentValidationForTest(
 			doneJumps,
 		)
 	case lifecycleConcurrentShutdownShutdown:
+		// Two shutdowns racing on an UNCLAIMED root both answer
+		// NOT_INITIALIZED and neither claims or mutates the root.
 		emitLifecycleShutdownPairCheckForTest(e, 95, doneJumps)
 		emitLifecycleR15StateCheckForTest(
 			e,
-			linuxX64MemoryLifecycleShutDown,
+			linuxX64MemoryLifecycleUninitialized,
 			96,
 			doneJumps,
 		)
@@ -346,6 +383,41 @@ func emitLifecycleSharedStatusCheckForTest(
 	patchRuntimeJumpForTest(e, matched)
 }
 
+// emitLifecycleSharedInitOutcomeCheckForTest accepts an unset status (the
+// child died fatal70 before publishing) or OK with a valid process handle.
+func emitLifecycleSharedInitOutcomeCheckForTest(
+	e *x64.Emitter,
+	statusOffset int,
+	handleOffset int,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x44, 0x24, byte(statusOffset)) // mov rax, [r12+off]
+	e.CmpRaxImm32(lifecycleSharedStatusUnset)
+	unsetAt := e.JzRel32()
+	emitLifecycleSharedStatusCheckForTest(e, statusOffset, failureCode, doneJumps)
+	emitLifecycleSharedHandleCheckForTest(e, handleOffset, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, unsetAt)
+}
+
+// emitLifecycleSharedAnyOKCheckForTest requires at least one child to have
+// published OK: two racing inits can never both die.
+func emitLifecycleSharedAnyOKCheckForTest(
+	e *x64.Emitter,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x44, 0x24, lifecycleSharedStatus0Offset)
+	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusOK))
+	firstOKAt := e.JzRel32()
+	e.Emit(0x49, 0x8b, 0x44, 0x24, lifecycleSharedStatus1Offset)
+	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusOK))
+	secondOKAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, firstOKAt)
+	patchRuntimeJumpForTest(e, secondOKAt)
+}
+
 func emitLifecycleSharedHandleCheckForTest(
 	e *x64.Emitter,
 	offset int,
@@ -361,24 +433,13 @@ func emitLifecycleShutdownPairCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x49, 0x8b, 0x44, 0x24, lifecycleSharedStatus0Offset)
-	e.Emit(0x49, 0x8b, 0x54, 0x24, lifecycleSharedStatus1Offset)
-	e.TestRaxRax()
-	firstWasShutdownAt := e.JnzRel32()
-	e.Emit(0x48, 0x83, 0xfa, byte(runtimeabi.MemoryRuntimeV2StatusShutDown))
-	matchedAt := e.JzRel32()
-	firstWasShutdownTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, firstWasShutdownAt, firstWasShutdownTarget)
-	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusShutDown))
-	failedAt := e.JnzRel32()
-	e.Emit(0x48, 0x85, 0xd2) // test rdx, rdx
-	matchedReverseAt := e.JzRel32()
-	failureTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, failedAt, failureTarget)
-	emitLifecycleFailureForTest(e, failureCode, doneJumps)
-	matchedTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, matchedAt, matchedTarget)
-	patchMemoryRuntimeJump(e, matchedReverseAt, matchedTarget)
+	for _, offset := range []int{lifecycleSharedStatus0Offset, lifecycleSharedStatus1Offset} {
+		e.Emit(0x49, 0x8b, 0x44, 0x24, byte(offset)) // mov rax, [r12+off]
+		e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusNotInitialized))
+		matchedAt := e.JzRel32()
+		emitLifecycleFailureForTest(e, failureCode, doneJumps)
+		patchRuntimeJumpForTest(e, matchedAt)
+	}
 }
 
 func emitLifecycleInitShutdownPairCheckForTest(
@@ -386,32 +447,26 @@ func emitLifecycleInitShutdownPairCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
+	// The shutdown child answers NOT_INITIALIZED before the claim or dies
+	// fatal70 once the claim is visible (status stays unset): a direct
+	// shutdown never completes against a claimed root, so the init child's
+	// ACTIVE root always survives.
 	e.Emit(0x49, 0x8b, 0x44, 0x24, lifecycleSharedStatus1Offset)
 	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusNotInitialized))
 	notInitializedAt := e.JzRel32()
-	e.TestRaxRax()
-	shutdownSucceededAt := e.JzRel32()
+	e.CmpRaxImm32(lifecycleSharedStatusUnset)
+	unsetAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 
 	notInitializedTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, notInitializedAt, notInitializedTarget)
+	patchMemoryRuntimeJump(e, unsetAt, notInitializedTarget)
 	emitLifecycleR15StateCheckForTest(
 		e,
 		linuxX64MemoryLifecycleActive,
 		failureCode,
 		doneJumps,
 	)
-	doneAt := e.JmpRel32()
-
-	shutdownSucceededTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, shutdownSucceededAt, shutdownSucceededTarget)
-	emitLifecycleR15StateCheckForTest(
-		e,
-		linuxX64MemoryLifecycleShutDown,
-		failureCode,
-		doneJumps,
-	)
-	patchRuntimeJumpForTest(e, doneAt)
 }
 
 func emitLifecycleR15StateCheckForTest(
@@ -420,7 +475,9 @@ func emitLifecycleR15StateCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x41, 0x83, 0x3f, byte(state)) // cmp dword [r15], state
+	e.Emit(
+		0x41, 0x83, 0x7f, linuxX64MemoryRootStateOffset, byte(state),
+	) // cmp dword [r15+state], state
 	matched := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, matched)

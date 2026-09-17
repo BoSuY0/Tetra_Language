@@ -195,6 +195,7 @@ func verifyFunctionReleasePlanForProgram(
 			)
 		}
 		if release.Role != spec.use.Role ||
+			release.LeafPath != spec.use.LeafPath ||
 			release.BindingID != binding.ID ||
 			release.BindingDigest != binding.Digest ||
 			release.DescriptorID != descriptor.ID ||

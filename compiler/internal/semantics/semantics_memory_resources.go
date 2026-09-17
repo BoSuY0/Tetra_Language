@@ -670,6 +670,9 @@ func isClosureCaptureTypeVisiting(
 	types map[string]*TypeInfo,
 	visiting map[string]bool,
 ) bool {
+	if isMemoryRawOpaqueOrContaining(typeName, types) {
+		return false
+	}
 	info, ok := types[typeName]
 	if !ok {
 		return false
@@ -1599,6 +1602,7 @@ type regionState struct {
 	consumedResources      map[int]frontend.Position
 	resourceVars           map[string]int
 	unknownResources       map[int]bool
+	rawRejectedOwners      map[int]frontend.Position
 	finalizedResources     map[int]resourceFinalization
 	pendingDeferredDrops   map[int]deferredDropReservation
 	nextResourceID         int
@@ -1630,6 +1634,11 @@ type regionState struct {
 	returnResourceUnknown  bool
 	throwResourceSummary   ReturnResourceSummary
 	actorStateFields       map[string]ActorStateField
+
+	checkedOwnedSendResults    map[*frontend.CallExpr]string
+	checkedActorResultCalls    map[*frontend.CallExpr]string
+	actorAllocationReturnSet   bool
+	actorAllocationReturnOwned bool
 }
 
 func (s *regionState) recordOwnedAllocationSliceReturn(owned bool) bool {
@@ -1710,6 +1719,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		consumedResources:      make(map[int]frontend.Position),
 		resourceVars:           make(map[string]int),
 		unknownResources:       make(map[int]bool),
+		rawRejectedOwners:      make(map[int]frontend.Position),
 		finalizedResources:     make(map[int]resourceFinalization),
 		pendingDeferredDrops:   make(map[int]deferredDropReservation),
 		nextResourceID:         1,
@@ -1803,6 +1813,15 @@ func (s *regionState) checkAssignableOwnershipPath(
 func (s *regionState) bindOwnershipAlias(name string, source string) {
 	if s == nil || name == "" {
 		return
+	}
+	// Pattern projections can alias an aggregate that already aliases its owner.
+	// Store the ultimate source so consuming any projection invalidates that owner.
+	for remaining := len(s.ownershipAliases); remaining > 0; remaining-- {
+		next, ok := s.ownershipAliasSource(source)
+		if !ok || next == source {
+			break
+		}
+		source = next
 	}
 	if source == "" || source == name {
 		delete(s.ownershipAliases, name)
@@ -2080,6 +2099,20 @@ func (s *regionState) borrowedPtrAliasOwnerInTree(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (s *regionState) checkBorrowedPtrAliasUsable(
+	name string,
+	pos frontend.Position,
+) error {
+	owner, borrowed := s.borrowedPtrAliasOwnerInTree(name)
+	if !borrowed {
+		return nil
+	}
+	if err := s.checkNotConsumed(owner, pos); err != nil {
+		return err
+	}
+	return s.checkResourceNotFinalized(owner, pos)
 }
 
 func (s *regionState) checkNotConsumed(name string, pos frontend.Position) error {
@@ -2456,6 +2489,12 @@ func (s *regionState) bindTransferredResource(name string, source string) {
 	id := s.allocateResourceID()
 	s.resourceVars[name] = id
 	if sourceID, ok := s.resourceID(source); ok {
+		if pos, marked := s.rawRejectedOwners[sourceID]; marked {
+			if s.rawRejectedOwners == nil {
+				s.rawRejectedOwners = make(map[int]frontend.Position)
+			}
+			s.rawRejectedOwners[id] = pos
+		}
 		if idx, idxOK := s.resourceParamIndex[sourceID]; idxOK {
 			s.resourceParamIndex[id] = idx
 		}
@@ -2483,6 +2522,33 @@ func (s *regionState) resourceUnknown(name string) bool {
 		return false
 	}
 	return s.unknownResources[id]
+}
+
+func (s *regionState) markMemoryRawRejectedOwner(
+	name string,
+	pos frontend.Position,
+) {
+	if s == nil || name == "" {
+		return
+	}
+	if id, ok := s.resourceID(name); ok {
+		if s.rawRejectedOwners == nil {
+			s.rawRejectedOwners = make(map[int]frontend.Position)
+		}
+		s.rawRejectedOwners[id] = pos
+	}
+}
+
+func (s *regionState) memoryRawRejectedOwner(name string) bool {
+	if s == nil || name == "" {
+		return false
+	}
+	id, ok := s.resourceID(name)
+	if !ok {
+		return false
+	}
+	_, marked := s.rawRejectedOwners[id]
+	return marked
 }
 
 func (s *regionState) resourceFinalization(name string) (resourceFinalization, bool) {
@@ -2658,7 +2724,8 @@ func (s *regionState) consumedAt(name string) (frontend.Position, bool) {
 
 func isResourceHandleType(typeName string) bool {
 	switch typeName {
-	case "actor", "island", "task.group", "task.i32", surfaceSurfaceTypeName:
+	case "actor", "island", "task.group", "task.i32", surfaceSurfaceTypeName,
+		memoryRawAllocatorType, memoryRawAllocationType:
 		return true
 	default:
 		return strings.HasPrefix(typeName, "task.i32.throws.")
@@ -4357,6 +4424,9 @@ func (s *regionState) pruneUnreferencedResourceState() {
 	for id := range s.resourceParamPath {
 		ids[id] = struct{}{}
 	}
+	for id := range s.rawRejectedOwners {
+		ids[id] = struct{}{}
+	}
 	for id := range ids {
 		if s.resourceIDReferenced(id) {
 			continue
@@ -4366,6 +4436,7 @@ func (s *regionState) pruneUnreferencedResourceState() {
 		delete(s.finalizedResources, id)
 		delete(s.resourceParamIndex, id)
 		delete(s.resourceParamPath, id)
+		delete(s.rawRejectedOwners, id)
 	}
 }
 

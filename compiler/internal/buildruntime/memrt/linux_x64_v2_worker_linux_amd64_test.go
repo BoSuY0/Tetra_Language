@@ -44,32 +44,10 @@ func TestLinuxX64WorkerCandidateReturnsPackedMmapOSErrorWithoutPartialAttach(
 	runWorkerNativeMainForTest(t, candidate, mainObject, "mmap-failure")
 }
 
-func TestLinuxX64WorkerCandidateKeepsRuntimeActiveOnShutdownUnmapError(
-	t *testing.T,
-) {
-	candidate := workerNativeCandidateForTest(t)
-	mainObject := workerShutdownUnmapFailureObjectForTest()
-	runWorkerNativeMainForTest(t, candidate, mainObject, "shutdown-unmap-failure")
-}
-
 func TestLinuxX64WorkerCandidateRetiresAllBoundedTLSHandles(t *testing.T) {
 	candidate := workerNativeCandidateForTest(t)
 	mainObject := workerHandleRetirementObjectForTest()
 	runWorkerNativeMainForTest(t, candidate, mainObject, "handle-retirement")
-}
-
-func TestLinuxX64WorkerCandidateSerializesAttachAgainstShutdown(t *testing.T) {
-	candidate := workerNativeCandidateForTest(t)
-	mainObject := workerAttachShutdownRaceObjectForTest()
-	path := linkLifecycleConcurrentBinaryForTest(
-		t,
-		candidate,
-		mainObject,
-		"attach-shutdown-race",
-	)
-	for round := 0; round < 100; round++ {
-		runLifecycleConcurrentRoundForTest(t, path, round)
-	}
 }
 
 func TestLinuxX64WorkerCandidateSerializesConcurrentPreparedWorkers(t *testing.T) {
@@ -127,7 +105,7 @@ func workerMainTLSLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	emitWorkerZeroSecondResultForTest(e, 104, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -190,6 +168,8 @@ func workerMainTLSLifecycleObjectForTest() *tobj.Object {
 		109,
 		&doneJumps,
 	)
+
+	emitWorkerAttachStaleProcessAuthorityChecksForTest(e, &relocs, &doneJumps)
 
 	emitWorkerAttachForTest(e, &relocs, 101, 0x12345678, 0, 1)
 	emitLifecycleStatusCheckForTest(
@@ -293,13 +273,6 @@ func workerMainTLSLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	emitWorkerZeroSecondResultForTest(e, 118, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusBusy,
-		119,
-		&doneJumps,
-	)
 
 	emitWorkerDetachForTest(e, &relocs, 13, 8, 1)
 	emitLifecycleStatusCheckForTest(
@@ -336,18 +309,11 @@ func workerMainTLSLifecycleObjectForTest() *tobj.Object {
 		126,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		127,
-		&doneJumps,
-	)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootWorkerArenaOffset,
-		0,
-		128,
 		&doneJumps,
 	)
 	emitWorkerDetachForTest(e, &relocs, 13, 0, 1)
@@ -376,7 +342,7 @@ func workerPreparedCloneObjectForTest() *tobj.Object {
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -457,13 +423,6 @@ func workerPreparedCloneObjectForTest() *tobj.Object {
 		136,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusBusy,
-		140,
-		&doneJumps,
-	)
 
 	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
 	emitLifecycleMmapCheckForTest(e, 146, &doneJumps)
@@ -511,7 +470,7 @@ func workerPreparedCloneObjectForTest() *tobj.Object {
 		154,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -572,7 +531,7 @@ func workerForeignFSLifecycleObjectForTest() *tobj.Object {
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -606,7 +565,7 @@ func workerForeignFSLifecycleObjectForTest() *tobj.Object {
 	patchRuntimeJumpForTest(e, foreignRestoredAt)
 	emitWorkerArchSetFSRegisterForTest(e, 0, 178, &doneJumps)
 	emitWorkerMunmapIfMappedForTest(e, 14, lifecycleSharedBytes)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -624,7 +583,7 @@ func workerMmapFailureObjectForTest() *tobj.Object {
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -669,7 +628,7 @@ func workerMmapFailureObjectForTest() *tobj.Object {
 		177,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -687,7 +646,7 @@ func workerHandleRetirementObjectForTest() *tobj.Object {
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -752,7 +711,7 @@ func workerHandleRetirementObjectForTest() *tobj.Object {
 		189,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -763,136 +722,6 @@ func workerHandleRetirementObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func workerShutdownUnmapFailureObjectForTest() *tobj.Object {
-	e := &x64.Emitter{}
-	relocs := make([]tobj.Reloc, 0, 3)
-	doneJumps := make([]int, 0, 12)
-	emitWorkerTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
-	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		191,
-		&doneJumps,
-	)
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootWorkerArenaOffset),
-		0x01,
-		0x00,
-		0x00,
-		0x00,
-	) // mov qword [r12+worker_arena], 1
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	const packedEINVAL = uint64(22)<<32 |
-		uint64(runtimeabi.MemoryRuntimeV2StatusOSError)
-	emitWorkerPackedStatusCheckForTest(e, packedEINVAL, 192, &doneJumps)
-	emitLifecycleStateCheckForTest(
-		e,
-		linuxX64MemoryLifecycleActive,
-		193,
-		&doneJumps,
-	)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootWorkerArenaOffset,
-		1,
-		194,
-		&doneJumps,
-	)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootWorkerRegistryLockOffset,
-		0,
-		195,
-		&doneJumps,
-	)
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootWorkerArenaOffset),
-		0,
-		0,
-		0,
-		0,
-	) // clear test-only invalid arena
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		196,
-		&doneJumps,
-	)
-	emitWorkerTestEpilogue(e, doneJumps)
-	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
-}
-
-func workerAttachShutdownRaceObjectForTest() *tobj.Object {
-	e := &x64.Emitter{}
-	relocs := make([]tobj.Reloc, 0, 10)
-	doneJumps := make([]int, 0, 24)
-	emitWorkerTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
-	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		201,
-		&doneJumps,
-	)
-	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
-	emitLifecycleMmapCheckForTest(e, 202, &doneJumps)
-	e.MovR13Rax()
-	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
-	emitLifecycleMmapCheckForTest(e, 203, &doneJumps)
-	e.Emit(0x49, 0x89, 0xc6) // mov r14, rax
-	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
-	emitLifecycleMmapCheckForTest(e, 204, &doneJumps)
-	e.MovR15Rax()
-	attachChildAt := emitWorkerRaceCloneForTest(e, 14, 205, &doneJumps)
-	shutdownChildAt := emitWorkerRaceCloneForTest(e, 15, 206, &doneJumps)
-	emitWorkerReleaseRaceChildrenForTest(e)
-	emitLifecycleWaitChildForTest(e, 207, &doneJumps)
-	emitLifecycleWaitChildForTest(e, 208, &doneJumps)
-	emitWorkerAttachShutdownOutcomeCheckForTest(e, &relocs, &doneJumps)
-	e.XorEaxEax()
-
-	parentDoneAt := len(e.Buf)
-	for _, jump := range doneJumps {
-		patchMemoryRuntimeJump(e, jump, parentDoneAt)
-	}
-	e.Emit(0x89, 0xc3) // mov ebx, eax
-	emitWorkerMunmapIfMappedForTest(e, 14, lifecycleChildStackBytes)
-	emitWorkerMunmapIfMappedForTest(e, 15, lifecycleChildStackBytes)
-	emitWorkerMunmapIfMappedForTest(e, 13, lifecycleSharedBytes)
-	e.Emit(0x89, 0xd8) // mov eax, ebx
-	emitWorkerTestRestoreAndReturn(e)
-
-	attachChildTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, attachChildAt, attachChildTarget)
-	emitWorkerRaceChildWaitForTest(e)
-	emitWorkerAttachForTest(e, &relocs, 401, 0x55aa, 0, 2)
-	e.Emit(0x49, 0x89, 0x45, 0x08) // mov [r13+8], rax
-	e.Emit(0x49, 0x89, 0x55, 0x10) // mov [r13+16], rdx
-	emitWorkerChildExitForTest(e, 0)
-
-	shutdownChildTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, shutdownChildAt, shutdownChildTarget)
-	emitWorkerRaceChildWaitForTest(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	e.Emit(0x49, 0x89, 0x45, 0x18) // mov [r13+24], rax
-	emitWorkerChildExitForTest(e, 0)
-	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
-}
-
 func workerConcurrentPrepareObjectForTest() *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 10)
@@ -900,7 +729,7 @@ func workerConcurrentPrepareObjectForTest() *tobj.Object {
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -996,18 +825,11 @@ func workerConcurrentPrepareObjectForTest() *tobj.Object {
 		234,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		235,
-		&doneJumps,
-	)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootWorkerArenaOffset,
-		0,
-		236,
 		&doneJumps,
 	)
 	e.XorEaxEax()
@@ -1116,73 +938,6 @@ func emitWorkerRaceChildWaitForTest(e *x64.Emitter) {
 	patchRuntimeJumpForTest(e, startedAt)
 }
 
-func emitWorkerAttachShutdownOutcomeCheckForTest(
-	e *x64.Emitter,
-	relocs *[]tobj.Reloc,
-	doneJumps *[]int,
-) {
-	e.Emit(0x49, 0x8b, 0x45, 0x08) // mov rax, [r13+8]
-	e.TestRaxRax()
-	attachSucceededAt := e.JzRel32()
-	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusShutDown))
-	attachLostAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 209, doneJumps)
-
-	attachSucceededTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, attachSucceededAt, attachSucceededTarget)
-	e.Emit(0x49, 0x8b, 0x45, 0x18) // mov rax, [r13+24]
-	e.CmpRaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusBusy))
-	shutdownBusyAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 210, doneJumps)
-	patchRuntimeJumpForTest(e, shutdownBusyAt)
-	e.Emit(0x49, 0x8b, 0x7d, 0x10)       // mov rdi, [r13+16]
-	e.Emit(0xbe, 0x02, 0x00, 0x00, 0x00) // mov esi, abort_prepared
-	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		211,
-		doneJumps,
-	)
-	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		212,
-		doneJumps,
-	)
-	doneAt := e.JmpRel32()
-
-	attachLostTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, attachLostAt, attachLostTarget)
-	e.Emit(0x49, 0x8b, 0x45, 0x18) // mov rax, [r13+24]
-	e.TestRaxRax()
-	shutdownSucceededAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 213, doneJumps)
-	patchRuntimeJumpForTest(e, shutdownSucceededAt)
-	e.Emit(0x49, 0x83, 0x7d, 0x10, 0x00) // cmp qword [r13+16], 0
-	zeroTLSAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 214, doneJumps)
-	patchRuntimeJumpForTest(e, zeroTLSAt)
-
-	finishedTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, doneAt, finishedTarget)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootWorkerCountOffset,
-		0,
-		215,
-		doneJumps,
-	)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootWorkerArenaOffset,
-		0,
-		216,
-		doneJumps,
-	)
-}
-
 func emitWorkerTestPrologue(e *x64.Emitter) {
 	e.PushRbx()
 	e.PushR12()
@@ -1209,6 +964,54 @@ func emitWorkerTestRestoreAndReturn(e *x64.Emitter) {
 	e.PopR12()
 	e.PopRbx()
 	e.Ret()
+}
+
+// emitWorkerAttachStaleProcessAuthorityChecksForTest proves that attach
+// answers STALE_HANDLE without touching the worker registry while the
+// process allocator authority is not the ACTIVE same-ordinal handle. r12
+// holds the process root; both corruptions are restored afterwards.
+func emitWorkerAttachStaleProcessAuthorityChecksForTest(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	doneJumps *[]int,
+) {
+	// Revoking authority record.
+	e.Emit(0x41, 0xc7, 0x84, 0x24) // mov dword [r12+record.control], imm32
+	emitLifecycleUint32ForTest(e, linuxX64MemoryRootProcessAuthorityRecordOffset)
+	emitLifecycleUint32ForTest(e, linuxX64MemoryAllocatorAuthorityStateRevoking)
+	emitWorkerAttachForTest(e, relocs, 101, 0x12345678, 0, 1)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 240, doneJumps,
+	)
+	emitWorkerZeroSecondResultForTest(e, 241, doneJumps)
+	e.Emit(0x41, 0xc7, 0x84, 0x24) // mov dword [r12+record.control], imm32
+	emitLifecycleUint32ForTest(e, linuxX64MemoryRootProcessAuthorityRecordOffset)
+	emitLifecycleUint32ForTest(e, linuxX64MemoryAllocatorAuthorityStateActive)
+
+	// Foreign process authority handle.
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // mov qword [r12+process_authority], imm32
+	emitLifecycleUint32ForTest(e, linuxX64MemoryRootProcessAllocatorAuthorityOffset)
+	emitLifecycleUint32ForTest(e, 1)
+	emitWorkerAttachForTest(e, relocs, 101, 0x12345678, 0, 1)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 242, doneJumps,
+	)
+	emitWorkerZeroSecondResultForTest(e, 243, doneJumps)
+	emitWorkerMovRdxImm64(e, linuxX64MemoryProcessAllocatorAuthorityHandle)
+	e.Emit(0x49, 0x89, 0x94, 0x24) // mov [r12+process_authority], rdx
+	emitLifecycleUint32ForTest(e, linuxX64MemoryRootProcessAllocatorAuthorityOffset)
+
+	emitWorkerArchGetFSForTest(e, 244, doneJumps)
+	e.TestRaxRax()
+	fsUntouchedAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 245, doneJumps)
+	patchRuntimeJumpForTest(e, fsUntouchedAt)
+	emitLifecycleRootQwordCheckForTest(
+		e, linuxX64MemoryRootWorkerCountOffset, 0, 246, doneJumps,
+	)
+	emitLifecycleRootQwordCheckForTest(
+		e, linuxX64MemoryRootWorkerGenerationOffset, 0, 247, doneJumps,
+	)
 }
 
 func emitWorkerAttachForTest(
@@ -1464,7 +1267,7 @@ func emitWorkerRootQwordCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x49, 0x8b, 0x44, 0x24, byte(offset)) // mov rax, [r12+offset]
+	emitRootLoadRaxForTest(e, offset)
 	e.CmpRaxImm32(want)
 	matched := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)

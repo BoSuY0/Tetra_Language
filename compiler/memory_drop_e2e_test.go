@@ -1167,13 +1167,13 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "inout whole aggregate sibling precision",
+			name: "inout aggregate view copy sibling precision",
 			src: `
 struct Pair:
     left: []u8
     right: []u8
 
-func move(src: consume Pair, out: inout Pair) -> Int:
+func copy_views(src: inout Pair, out: inout Pair) -> Int:
     out = src
     return 0
 
@@ -1184,7 +1184,7 @@ uses alloc, capability, islands, mem:
         let first_bytes: []u8 = core.island_make_u8(first, 1)
         let second: island = core.island_new(16)
         let second_bytes: []u8 = core.island_make_u8(second, 1)
-        let src: Pair = Pair(left: first_bytes, right: second_bytes)
+        var src: Pair = Pair(left: first_bytes, right: second_bytes)
         let initial_left: []u8 = make_u8(1)
         let initial_right: []u8 = make_u8(1)
         let raw_mem: cap.mem = core.cap_mem()
@@ -1195,7 +1195,7 @@ uses alloc, capability, islands, mem:
             initial_right.ptr, initial_right.len, raw_mem
         )
         var out: Pair = Pair(left: raw_left, right: raw_right)
-        move(src, out)
+        copy_views(src, out)
         drop(first)
         let value: Int = out.right[0]
         drop(second)

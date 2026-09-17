@@ -46,11 +46,11 @@ func spanFatalObjectForTest(code string) *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 201, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1301, 0x9911, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 202, &doneJumps)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 203, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -66,7 +66,7 @@ func spanFatalObjectForTest(code string) *tobj.Object {
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 204, &doneJumps)
 		emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 205, &doneJumps)
-		emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+		emitDirectAllocateForTest(e, &relocs, 17, 16)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 206, &doneJumps)
 		e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 		e.Emit(0x4d, 0x89, 0xfe) // stale token -> r14
@@ -157,14 +157,14 @@ func spanChurnObjectForTest(rounds uint32) *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 90, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1501, 0xbb33, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 91, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
 	e.Emit(0x45, 0x31, 0xff)
 	loopAt := len(e.Buf)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 92, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -199,12 +199,12 @@ func spanDecommitRetryObjectForTest(failingSyscall uint32) *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 70, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1401, 0xaa22, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 71, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 72, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -253,19 +253,19 @@ func spanReuseLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(64)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 1, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1201, 0x8899, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 2, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3) // preserve worker handle
 
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 3, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)       // first payload -> r13
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08) // first token -> r14
 	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x30) // preserve first payload
 	emitSpanPublishedMetadataCheckForTest(e, 51, &doneJumps)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 4, &doneJumps)
 	e.Emit(0x48, 0x8b, 0x04, 0x24)
 	e.Emit(0x48, 0x89, 0x44, 0x24, 0x20) // save second payload
@@ -293,7 +293,7 @@ func spanReuseLifecycleObjectForTest() *tobj.Object {
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 9, &doneJumps)
 	emitSpanRequireProtectedPagesForTest(e, 61, &doneJumps)
 
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 10, &doneJumps)
 	e.Emit(0x48, 0x8b, 0x04, 0x24)
 	e.Emit(0x48, 0x3b, 0x44, 0x24, 0x30) // cmp rax, original first payload
@@ -414,7 +414,7 @@ func spanBoundaryLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -440,7 +440,7 @@ func spanBoundaryLifecycleObjectForTest() *tobj.Object {
 		}{uint32(sizeClass), uint32(sizeClass)})
 	}
 	for index, row := range rows {
-		emitDirectAllocateForTest(e, &relocs, row.requested, 16, 0)
+		emitDirectAllocateForTest(e, &relocs, row.requested, 16)
 		emitLifecycleStatusCheckForTest(
 			e,
 			runtimeabi.MemoryRuntimeV2StatusOK,

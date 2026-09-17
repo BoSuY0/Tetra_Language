@@ -153,6 +153,15 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		}
 		checked.FuncSigs[name] = sig
 	}
+	if err := populateActorResultReleaseContractsV1(checked); err != nil {
+		return err
+	}
+	if err := populateInoutAllocationReleaseV1(checked); err != nil {
+		return err
+	}
+	if err := populateMemoryRawReleaseContractsV1(checked); err != nil {
+		return err
+	}
 	return mergeSemanticReleaseDescriptors(checked, derivedDescriptors)
 }
 
@@ -176,6 +185,23 @@ func deriveSemanticOwnedAllocationSliceDescriptor(
 
 func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 	seen := make(map[string]struct{})
+	visited := make(map[string]bool)
+	var includeType func(string)
+	includeType = func(typeName string) {
+		if visited[typeName] {
+			return
+		}
+		visited[typeName] = true
+		if ownedAllocationSliceType(typeName) {
+			seen[typeName] = struct{}{}
+			return
+		}
+		if info := checked.Types[typeName]; info != nil && info.Kind == TypeStruct {
+			for _, field := range info.Fields {
+				includeType(field.TypeName)
+			}
+		}
+	}
 	for _, sig := range checked.FuncSigs {
 		if !sig.ReleaseContractLocal {
 			continue
@@ -205,9 +231,9 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 			seen[fn.ReturnType] = struct{}{}
 		}
 		for _, local := range fn.Locals {
-			if ownedAllocationSliceType(local.TypeName) {
-				seen[local.TypeName] = struct{}{}
-			}
+			// Inline constructor allocations have no separate slice local.
+			// Their leaf types still need authenticated producer descriptors.
+			includeType(local.TypeName)
 		}
 	}
 	out := make([]string, 0, len(seen))

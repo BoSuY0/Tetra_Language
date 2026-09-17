@@ -207,6 +207,17 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRAtomicFenceAcquire, cost: 1},
 	{kind: ir.IRAtomicFenceRelease, cost: 1},
 	{kind: ir.IRAtomicFenceAcqRel, cost: 1},
+	{kind: ir.IRMemoryV2Init, cost: 1},
+	{kind: ir.IRMemoryV2ProcessBinding, cost: 1},
+	{kind: ir.IRRawAllocateV1, cost: 1},
+	{kind: ir.IRRawDropV1, cost: 1},
+	{kind: ir.IRRawFreeV1, cost: 1},
+	{kind: ir.IRRawAllocatorV1, cost: 1},
+	{kind: ir.IRRawAllocatorDropV1, cost: 1},
+	{kind: ir.IRRawLoadI32V1, cost: 1},
+	{kind: ir.IRRawStoreI32V1, cost: 1},
+	{kind: ir.IRRawLoadU8V1, cost: 1},
+	{kind: ir.IRRawStoreU8V1, cost: 1},
 	{kind: ir.IRAtomicLoadI32, cost: 1},
 	{kind: ir.IRAtomicStoreI32, cost: 1},
 	{kind: ir.IRAtomicExchangeI32, cost: 1},
@@ -3869,27 +3880,42 @@ func lowerCheckedFuncWithOptions(
 			fn.Name,
 		)
 	}
-	physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
+	if err := rejectMemoryRawFunctionLoweringWithOptionsV1(
+		fn,
+		sig,
+		types,
+		funcs,
+		opt.InheritedMemoryCallABIV3 && opt.CanonicalReleaseLowering && opt.Target == "linux-x64",
+	); err != nil {
+		return ir.IRFunc{}, err
+	}
+	physicalOwnerTokenABI, err := deriveLinuxX64MemoryLoweringABI(
 		fn.Name,
 		sig,
 		types,
 		descriptors,
 		opt.Target,
 		opt.PhysicalOwnerTokenABI,
+		opt.InheritedMemoryCallABIV3,
 	)
 	if err != nil {
 		return ir.IRFunc{}, err
 	}
 	logicalParamSlots := fn.ParamSlots
 	if physicalOwnerTokenABI != nil {
-		hidden := physicalOwnerTokenABI.contract.PhysicalParamSlots - logicalParamSlots
+		hidden := physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI) - logicalParamSlots
 		if hidden < 0 {
 			return ir.IRFunc{}, fmt.Errorf(
 				"function '%s' physical parameter layout underflow",
 				fn.Name,
 			)
 		}
-		fn = shiftCheckedFuncLocalsForHiddenOwnerTokens(fn, hidden)
+		if physicalOwnerTokenABI.hasInheritedMemoryBinding() {
+			fn = shiftCheckedFuncLocalsForInheritedMemoryBinding(
+				fn, len(physicalOwnerTokenABI.paramTokenSlots()))
+		} else {
+			fn = shiftCheckedFuncLocalsForHiddenOwnerTokens(fn, hidden)
+		}
 	}
 	throwSuccessSlots := 0
 	throwErrorSlots := 0
@@ -3904,6 +3930,9 @@ func lowerCheckedFuncWithOptions(
 		)
 		if err != nil {
 			return ir.IRFunc{}, err
+		}
+		if physicalOwnerTokenABI.hasInheritedMemoryBinding() {
+			throwCompact = false
 		}
 		throwScratchBase = fn.LocalSlots - throwErrorSlots
 		if throwScratchBase < 0 {
@@ -3934,63 +3963,65 @@ func lowerCheckedFuncWithOptions(
 	}
 	abiReturnSlots := effectiveReturnSlots + inoutReturnSlotCount(inoutReturnLocals)
 	if physicalOwnerTokenABI != nil {
-		abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
+		abiReturnSlots = physicalResultSlots(abiReturnSlots, physicalOwnerTokenABI)
 	}
 	l := &lowerer{
-		locals:                     fn.Locals,
-		actorState:                 fn.ActorState,
-		globals:                    globals,
-		types:                      types,
-		releaseDescriptors:         descriptors,
-		funcs:                      funcs,
-		imports:                    fn.Imports,
-		module:                     fn.Module,
-		localSlots:                 localSlots,
-		returnType:                 fn.ReturnType,
-		throwsType:                 fn.ThrowsType,
-		returnSlots:                effectiveReturnSlots,
-		abiReturnSlots:             abiReturnSlots,
-		inoutReturnLocals:          inoutReturnLocals,
-		throwSuccessSlots:          throwSuccessSlots,
-		throwErrorSlots:            throwErrorSlots,
-		throwCompact:               throwCompact,
-		throwScratchBase:           throwScratchBase,
-		policyFailLabel:            -1,
-		budgetEnabled:              policy.hasBudget,
-		budgetLocal:                budgetLocal,
-		discardLocal:               -1,
-		budgetScratchBase:          -1,
-		stagedTaskTarget:           stagedTarget,
-		callableParamTargets:       callableParamTargets,
-		ownedReturnSummaries:       ownedReturnSummaries,
-		ownedThrowSummaries:        ownedThrowSummaries,
-		allocationPlan:             allocationPlan,
-		stackAllocationLowering:    opt.StackAllocationLowering,
-		functionTempRegionLowering: opt.FunctionTempRegionLowering,
-		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
-		canonicalRelease:           canonicalRelease,
-		surfaceInspectorEnabled:    opt.SurfaceInspectorEnabled,
-		ownedLocalScopeDepth:       map[int]int{},
-		movedOwnedLocals:           map[int]int{},
-		nonOwnedEnumLocalTags:      map[int]int32{},
-		scalarSlices:               map[string]scalarSliceLocal{},
-		islandSliceLocals:          map[string]string{},
-		rawPtrOffsetLocals:         map[int]rawPtrOffsetLocal{},
-		rawPtrAllocationBytes:      map[int]int64{},
-		islandLocalAliases:         map[string]string{},
-		zeroLocals:                 map[string]bool{},
-		constIntLocals:             map[string]int64{},
-		lenBoundLocals:             map[string]string{},
-		callBoundaryLenProof:       callBoundaryProof,
-		helperSummaryProof:         helperSummaryProof,
-		helperOffsetProof:          helperOffsetProof,
-		externalSliceLocals:        map[string]bool{},
-		invalidSliceLocals:         map[string]bool{},
-		islandSliceOwnerTokens:     map[string]int{},
-		callResultOwnerTokens:      map[*frontend.CallExpr]int{},
-		physicalOwnerTokenABI:      physicalOwnerTokenABI,
-		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
-		target:                     opt.Target,
+		locals:                          fn.Locals,
+		actorState:                      fn.ActorState,
+		globals:                         globals,
+		types:                           types,
+		releaseDescriptors:              descriptors,
+		funcs:                           funcs,
+		imports:                         fn.Imports,
+		module:                          fn.Module,
+		localSlots:                      localSlots,
+		returnType:                      fn.ReturnType,
+		throwsType:                      fn.ThrowsType,
+		returnSlots:                     effectiveReturnSlots,
+		abiReturnSlots:                  abiReturnSlots,
+		inoutReturnLocals:               inoutReturnLocals,
+		throwSuccessSlots:               throwSuccessSlots,
+		throwErrorSlots:                 throwErrorSlots,
+		throwCompact:                    throwCompact,
+		throwScratchBase:                throwScratchBase,
+		policyFailLabel:                 -1,
+		budgetEnabled:                   policy.hasBudget,
+		budgetLocal:                     budgetLocal,
+		discardLocal:                    -1,
+		budgetScratchBase:               -1,
+		stagedTaskTarget:                stagedTarget,
+		callableParamTargets:            callableParamTargets,
+		ownedReturnSummaries:            ownedReturnSummaries,
+		ownedThrowSummaries:             ownedThrowSummaries,
+		allocationPlan:                  allocationPlan,
+		stackAllocationLowering:         opt.StackAllocationLowering,
+		functionTempRegionLowering:      opt.FunctionTempRegionLowering,
+		ownedAllocDropLowering:          opt.OwnedAllocDropLowering,
+		canonicalRelease:                canonicalRelease,
+		surfaceInspectorEnabled:         opt.SurfaceInspectorEnabled,
+		ownedLocalScopeDepth:            map[int]int{},
+		movedOwnedLocals:                map[int]int{},
+		nonOwnedEnumLocalTags:           map[int]int32{},
+		scalarSlices:                    map[string]scalarSliceLocal{},
+		islandSliceLocals:               map[string]string{},
+		rawPtrOffsetLocals:              map[int]rawPtrOffsetLocal{},
+		rawPtrAllocationBytes:           map[int]int64{},
+		islandLocalAliases:              map[string]string{},
+		zeroLocals:                      map[string]bool{},
+		constIntLocals:                  map[string]int64{},
+		lenBoundLocals:                  map[string]string{},
+		callBoundaryLenProof:            callBoundaryProof,
+		helperSummaryProof:              helperSummaryProof,
+		helperOffsetProof:               helperOffsetProof,
+		externalSliceLocals:             map[string]bool{},
+		invalidSliceLocals:              map[string]bool{},
+		islandSliceOwnerTokens:          map[string]int{},
+		callResultOwnerTokens:           map[*frontend.CallExpr]int{},
+		physicalOwnerTokenABI:           physicalOwnerTokenABI,
+		physicalOwnerTokenEnabled:       opt.PhysicalOwnerTokenABI,
+		inheritedMemoryCallABIV3Enabled: opt.InheritedMemoryCallABIV3,
+		inheritedMemoryCallABIV3:        physicalOwnerTokenABI.hasInheritedMemoryBinding(),
+		target:                          opt.Target,
 		trackIslandSliceOwners: stmtsContainExplicitIslandFinalizer(fn.Decl.Body) ||
 			physicalOwnerTokenABI != nil || opt.PhysicalOwnerTokenABI,
 	}
@@ -4054,7 +4085,18 @@ func lowerCheckedFuncWithOptions(
 		}
 	}
 	if err := l.lowerBlock(fn.Decl.Body, fn.Decl.Pos); err != nil {
+		if l.memoryRawLoweringErr != nil {
+			return ir.IRFunc{}, l.memoryRawLoweringErr
+		}
 		return ir.IRFunc{}, err
+	}
+	if l.memoryRawLoweringErr != nil {
+		return ir.IRFunc{}, l.memoryRawLoweringErr
+	}
+	if physicalOwnerTokenABI.hasInheritedMemoryBinding() {
+		if err := rejectInheritedMemoryCallABIV3Body(fn.Name, l.instrs); err != nil {
+			return ir.IRFunc{}, err
+		}
 	}
 	if l.policyFailLabel >= 0 {
 		l.emitPolicyFailureHandler(fn.Decl.Pos)
@@ -4082,18 +4124,20 @@ func lowerCheckedFuncWithOptions(
 	instrs = append(instrs, l.islandSliceTokenInits...)
 	instrs = append(instrs, l.instrs...)
 	return ir.IRFunc{
-		Name:                   fn.Name,
-		ExportName:             fn.Decl.ExportName,
-		ParamSlots:             physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI),
-		LocalSlots:             l.localSlots,
-		ReturnSlots:            l.abiReturnSlots,
-		ContractDigest:         contractDigest,
-		RequiresContractDigest: true,
-		CallABIDigest:          physicalCallABIDigest(physicalOwnerTokenABI),
-		RequiresCallABIDigest:  physicalOwnerTokenABI != nil,
-		OwnedParams:            append([]ir.IROwnedParam(nil), l.ownedParams...),
-		Policy:                 irPolicy,
-		Instrs:                 instrs,
+		Name:                         fn.Name,
+		ExportName:                   fn.Decl.ExportName,
+		ParamSlots:                   physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI),
+		LocalSlots:                   l.localSlots,
+		ReturnSlots:                  l.abiReturnSlots,
+		ContractDigest:               contractDigest,
+		RequiresContractDigest:       true,
+		CallABIDigest:                physicalCallABIDigest(physicalOwnerTokenABI),
+		RequiresCallABIDigest:        physicalOwnerTokenABI != nil,
+		UsesInheritedMemoryBindingV3: physicalOwnerTokenABI.hasInheritedMemoryBinding(),
+		UsesCanonicalSRetV2:          physicalOwnerTokenABI.implicitSRetSlotsV2() != 0,
+		OwnedParams:                  append([]ir.IROwnedParam(nil), l.ownedParams...),
+		Policy:                       irPolicy,
+		Instrs:                       instrs,
 	}, nil
 }
 
@@ -4174,6 +4218,14 @@ func (l *lowerer) matchStmtMayFallthrough(s *frontend.MatchStmt) bool {
 		if l.blockMayFallthrough(c.Body) {
 			return true
 		}
+	}
+	if l.canonicalRelease != nil &&
+		l.canonicalRelease.rawMatchOpsV1[releaseSource(s.At)].RawMatch != nil {
+		// Canonical raw matches use their source owner directly, without the
+		// generic match's synthetic scrutinee local. Their authenticated two
+		// variants are exhaustive; both bodies above must still terminate.
+		_, _, complete := semantics.CanonicalRawFreeResultMatchV1(s)
+		return !complete
 	}
 	return !l.matchStmtHasCompleteCoverage(s)
 }
@@ -4415,7 +4467,13 @@ func (l *lowerer) prepareGlobalStringFieldAccessesForStmt(
 	return prepared
 }
 
-func (l *lowerer) lowerStmt(stmt frontend.Stmt) error {
+func (l *lowerer) lowerStmt(stmt frontend.Stmt) (resultErr error) {
+	start := len(l.instrs)
+	defer func() {
+		if resultErr == nil {
+			resultErr = l.sealInheritedSliceStatementV3(stmt, start)
+		}
+	}()
 	prepared := l.prepareGlobalStringFieldAccessesForStmt(stmt)
 	if len(prepared) == 0 {
 		return l.lowerStmtPrepared(stmt)
@@ -4492,6 +4550,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: s.At})
 		}
 	case *frontend.DropStmt:
+		if handled, err := l.lowerAggregateStageDropV1(s); handled || err != nil {
+			return err
+		}
 		owner := s.OwnerPath
 		if owner == "" {
 			if ident, ok := s.Value.(*frontend.IdentExpr); ok {
@@ -4502,7 +4563,21 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err != nil {
 			return err
 		}
+		if releaseRef.PlanID == "" {
+			if local, exists := l.locals[owner]; exists {
+				if info := l.types[local.TypeName]; info != nil && info.Kind == semantics.TypeStruct {
+					return fmt.Errorf("ACTV1098: aggregate drop requires canonical release lowering")
+				}
+			}
+		}
 		if releaseRef.PlanID != "" {
+			if releaseRef.LeafPath != "" {
+				path, ok := islandLocalPath(s.Value)
+				if !ok || path != owner {
+					return fmt.Errorf("lower: partial drop expression does not match checked owner")
+				}
+				return l.emitCanonicalPartialDropV1(releaseRef, s.At)
+			}
 			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(releaseRef)
 			if !ok {
 				return canonicalReleaseUnsupported(
@@ -4510,22 +4585,49 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 					"drop binding token local",
 				)
 			}
-			if binding.storage == canonicalReleaseStorageAllocation {
-				slots, err := l.lowerExpr(s.Value)
-				if err != nil {
+			if binding.composite {
+				if err := l.emitCanonicalLocalAggregateDropClaimV1(releaseRef.BindingID, s.At); err != nil {
 					return err
 				}
-				if slots != 2 {
-					return fmt.Errorf(
-						"%s: owned allocation drop expects slice (2 slots)",
-						frontend.FormatPos(s.At),
-					)
+				return l.emitCanonicalCompositeDropV1(binding, releaseRef, s.At)
+			}
+			if binding.storage == canonicalReleaseStorageRawFreeResult {
+				return l.emitCanonicalRawFreeResultDropV1(binding, releaseRef, s.At)
+			}
+			if binding.storage == canonicalReleaseStorageRawAllocator ||
+				binding.storage == canonicalReleaseStorageRawAllocation {
+				ident, named := s.Value.(*frontend.IdentExpr)
+				if !named || ident.Name != binding.localName {
+					return fmt.Errorf("lower: raw allocator drop requires the checked owner local")
 				}
-				l.emit(ir.IRInstr{
-					Kind:  ir.IRStoreLocal,
-					Local: l.ensureDiscardLocal(),
-					Pos:   s.At,
-				})
+				if binding.storage == canonicalReleaseStorageRawAllocation {
+					return l.emitCanonicalRawAllocationDropV1(binding, releaseRef, s.At)
+				}
+				return l.emitCanonicalRawAllocatorDropV1(binding, releaseRef, s.At)
+			}
+			if binding.storage == canonicalReleaseStorageAllocation {
+				if ident, named := s.Value.(*frontend.IdentExpr); named &&
+					ident.Name == binding.localName {
+					// The canonical binding already proves this exact slice.
+					// Destruction needs its pointer, not a dead length temporary.
+					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local, Pos: s.At})
+				} else {
+					slots, err := l.lowerExpr(s.Value)
+					if err != nil {
+						return err
+					}
+					if slots != 2 {
+						return fmt.Errorf(
+							"%s: owned allocation drop expects slice (2 slots)",
+							frontend.FormatPos(s.At),
+						)
+					}
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRStoreLocal,
+						Local: l.ensureDiscardLocal(),
+						Pos:   s.At,
+					})
+				}
 				l.emit(canonicalAllocationReleaseInstr(
 					ir.IRDropOwned,
 					releaseRef,
@@ -4690,6 +4792,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				}
 			}
 		}
+		if err := l.storeInlineAllocationHeaderV1(s.Value); err != nil {
+			return err
+		}
 		expectedSlots := l.returnSlots
 		if l.throwsType != "" {
 			expectedSlots = l.throwSuccessSlots
@@ -4711,11 +4816,18 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
+		inoutStart, inoutRelease := 0, false
 		if l.throwsType == "" {
-			if err := l.emitLinuxX64ReturnOwnerToken(s.Value, s.At); err != nil {
+			inoutStart, inoutRelease, err = l.emitCanonicalInoutReturnV1(s.At)
+			if err != nil {
 				return err
 			}
-			l.emitInoutReturnSlots(s.At)
+			if !inoutRelease {
+				if err := l.emitLinuxX64ReturnOwnerToken(s.Value, s.At); err != nil {
+					return err
+				}
+				l.emitInoutReturnSlots(s.At)
+			}
 		}
 		l.emitFunctionTempRegionReset(s.At)
 		l.emit(ir.IRInstr{
@@ -4725,6 +4837,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			HasOwnerToken:       hasTransferToken,
 			Pos:                 s.At,
 		})
+		if inoutRelease {
+			return l.recordCompositeLifecycleGroupV1("inout-return:"+releaseSource(s.At), inoutStart)
+		}
 	case *frontend.ThrowStmt:
 		if l.throwsType == "" {
 			return fmt.Errorf("%s: throw is only allowed in throwing functions", frontend.FormatPos(s.At))
@@ -4927,6 +5042,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if !ok {
 			return fmt.Errorf("unknown local '%s'", s.Name)
 		}
+		if handled, err := l.lowerRawLoanLetV1(s); handled || err != nil {
+			return err
+		}
 		if err := l.rejectLocalStagedOwnedEnumPayloadValue(s.Value, info.TypeName, s.At); err != nil {
 			return err
 		}
@@ -5059,7 +5177,23 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if info.SlotCount == 1 {
 			l.rememberRawPtrOffsetAlias(info.Base, s.Value)
 		}
+		if err := l.transferInheritedSliceLetV3(s); err != nil {
+			return err
+		}
 	case *frontend.AssignStmt:
+		if s.AllocationFieldWriteV1 {
+			if handled, err := l.lowerAggregateFieldStageV1(s); handled || err != nil {
+				return err
+			}
+			if handled, err := l.lowerAggregateFieldRestoreV1(s); handled || err != nil {
+				return err
+			}
+			if handled, err := l.lowerPendingAggregateFieldReplacementV1(s); handled || err != nil {
+				return err
+			}
+			return fmt.Errorf("%s: ACTV1098: allocation field assignment requires "+
+				"complete native token and initialized-state writeback", frontend.FormatPos(s.At))
+		}
 		if id, ok := s.Target.(*frontend.IdentExpr); ok {
 			if info, ok := l.locals[id.Name]; ok && info.ActorField {
 				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(info.ActorFieldSlot), Pos: s.At})
@@ -5225,6 +5359,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		assignmentSourceOwner := ""
 		if id, ok := s.Value.(*frontend.IdentExpr); ok {
 			assignmentSourceOwner = id.Name
+		}
+		if handled, err := l.lowerCanonicalAggregateOverwriteV1(s); handled || err != nil {
+			return err
+		}
+		if handled, err := l.lowerCanonicalCompositeMoveV1(s); handled || err != nil {
+			return err
 		}
 		assignmentRelease, err := l.canonicalRelease.takeAssignmentRelease(
 			assignmentOwner,
@@ -5677,6 +5817,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.popLoop()
 	case *frontend.MatchStmt:
 		info, ok := l.locals[s.ScrutineeLocal]
+		if l.canonicalRelease != nil && l.canonicalRelease.rawTryV1 {
+			return l.lowerRawMatchV1(s)
+		}
 		if !ok {
 			return fmt.Errorf("%s: unknown match scrutinee local", frontend.FormatPos(s.At))
 		}
@@ -5854,76 +5997,79 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 // ---- lower_types_tasks.go ----
 
 type lowerer struct {
-	instrs                     []ir.IRInstr
-	locals                     map[string]semantics.LocalInfo
-	actorState                 map[string]semantics.ActorStateField
-	globals                    map[string]semantics.GlobalInfo
-	types                      map[string]*semantics.TypeInfo
-	releaseDescriptors         []releasecontract.ReleaseDescriptorV1
-	funcs                      map[string]semantics.FuncSig
-	imports                    map[string]string
-	module                     string
-	localSlots                 int
-	returnType                 string
-	throwsType                 string
-	returnSlots                int
-	abiReturnSlots             int
-	inoutReturnLocals          []inoutReturnLocal
-	throwSuccessSlots          int
-	throwErrorSlots            int
-	throwCompact               bool
-	throwScratchBase           int
-	policyFailLabel            int
-	budgetEnabled              bool
-	budgetLocal                int
-	discardLocal               int
-	budgetScratchBase          int
-	budgetScratchSlots         int
-	stagedTaskTarget           typedTaskStagedTarget
-	callableParamTargets       map[string][]string
-	allocationPlan             map[string]allocplan.Allocation
-	stackAllocationLowering    bool
-	functionTempRegionLowering bool
-	functionTempRegionEntered  bool
-	ownedAllocDropLowering     bool
-	canonicalRelease           *canonicalReleaseFunction
-	surfaceInspectorEnabled    bool
-	ownedCleanupScopeDepth     int
-	ownedAllocCleanups         []ownedAllocCleanup
-	ownedLocalScopeDepth       map[int]int
-	movedOwnedLocals           map[int]int
-	nonOwnedEnumLocalTags      map[int]int32
-	ownedReturnSummaries       map[string]ownedReturnSummary
-	ownedThrowSummaries        map[string]ownedThrowSummary
-	ownedParams                []ir.IROwnedParam
-	scalarSlices               map[string]scalarSliceLocal
-	islandSliceLocals          map[string]string
-	islandSliceOwnerTokens     map[string]int
-	islandSliceTokenInits      []ir.IRInstr
-	callResultOwnerTokens      map[*frontend.CallExpr]int
-	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
-	physicalOwnerTokenEnabled  bool
-	target                     string
-	trackIslandSliceOwners     bool
-	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
-	rawPtrAllocationBytes      map[int]int64
-	preparedStringFields       map[string]bool
-	islandLocalAliases         map[string]string
-	zeroLocals                 map[string]bool
-	constIntLocals             map[string]int64
-	lenBoundLocals             map[string]string
-	callBoundaryLenProof       corerangeproof.CallBoundaryLenProof
-	helperSummaryProof         corerangeproof.HelperSummaryProof
-	helperOffsetProof          corerangeproof.HelperOffsetProof
-	externalSliceLocals        map[string]bool
-	invalidSliceLocals         map[string]bool
-	whileRangeProofs           []whileRangeProof
-	stackHeight                int
-	nextLabel                  int
-	cleanupIslands             []islandCleanup
-	cleanupIslandSliceLocals   [][]string
-	deferFrames                []deferFrame
-	loopStack                  []loopLabels
+	instrs                          []ir.IRInstr
+	locals                          map[string]semantics.LocalInfo
+	actorState                      map[string]semantics.ActorStateField
+	globals                         map[string]semantics.GlobalInfo
+	types                           map[string]*semantics.TypeInfo
+	releaseDescriptors              []releasecontract.ReleaseDescriptorV1
+	funcs                           map[string]semantics.FuncSig
+	imports                         map[string]string
+	module                          string
+	localSlots                      int
+	returnType                      string
+	throwsType                      string
+	returnSlots                     int
+	abiReturnSlots                  int
+	inoutReturnLocals               []inoutReturnLocal
+	throwSuccessSlots               int
+	throwErrorSlots                 int
+	throwCompact                    bool
+	throwScratchBase                int
+	policyFailLabel                 int
+	budgetEnabled                   bool
+	budgetLocal                     int
+	discardLocal                    int
+	budgetScratchBase               int
+	budgetScratchSlots              int
+	stagedTaskTarget                typedTaskStagedTarget
+	callableParamTargets            map[string][]string
+	allocationPlan                  map[string]allocplan.Allocation
+	stackAllocationLowering         bool
+	functionTempRegionLowering      bool
+	functionTempRegionEntered       bool
+	ownedAllocDropLowering          bool
+	canonicalRelease                *canonicalReleaseFunction
+	surfaceInspectorEnabled         bool
+	ownedCleanupScopeDepth          int
+	ownedAllocCleanups              []ownedAllocCleanup
+	ownedLocalScopeDepth            map[int]int
+	movedOwnedLocals                map[int]int
+	nonOwnedEnumLocalTags           map[int]int32
+	ownedReturnSummaries            map[string]ownedReturnSummary
+	ownedThrowSummaries             map[string]ownedThrowSummary
+	ownedParams                     []ir.IROwnedParam
+	scalarSlices                    map[string]scalarSliceLocal
+	islandSliceLocals               map[string]string
+	islandSliceOwnerTokens          map[string]int
+	islandSliceTokenInits           []ir.IRInstr
+	callResultOwnerTokens           map[*frontend.CallExpr]int
+	physicalOwnerTokenABI           *linuxX64OwnerTokenLoweringABI
+	physicalOwnerTokenEnabled       bool
+	inheritedMemoryCallABIV3Enabled bool
+	inheritedMemoryCallABIV3        bool
+	target                          string
+	trackIslandSliceOwners          bool
+	rawPtrOffsetLocals              map[int]rawPtrOffsetLocal
+	rawPtrAllocationBytes           map[int]int64
+	preparedStringFields            map[string]bool
+	islandLocalAliases              map[string]string
+	zeroLocals                      map[string]bool
+	constIntLocals                  map[string]int64
+	lenBoundLocals                  map[string]string
+	callBoundaryLenProof            corerangeproof.CallBoundaryLenProof
+	helperSummaryProof              corerangeproof.HelperSummaryProof
+	helperOffsetProof               corerangeproof.HelperOffsetProof
+	externalSliceLocals             map[string]bool
+	invalidSliceLocals              map[string]bool
+	memoryRawLoweringErr            error
+	whileRangeProofs                []whileRangeProof
+	stackHeight                     int
+	nextLabel                       int
+	cleanupIslands                  []islandCleanup
+	cleanupIslandSliceLocals        [][]string
+	deferFrames                     []deferFrame
+	loopStack                       []loopLabels
 }
 
 type scalarSliceLocal struct {
@@ -6206,8 +6352,10 @@ type typedTaskWrapper = lowertasks.Wrapper
 type typedTaskStagedTarget = lowertasks.StagedTarget
 
 type inoutReturnLocal struct {
-	Base      int
-	SlotCount int
+	Base       int
+	SlotCount  int
+	ParamIndex int
+	Name       string
 }
 
 type inoutWriteback struct {
@@ -6218,7 +6366,7 @@ type inoutWriteback struct {
 
 func collectInoutReturnLocals(fn semantics.CheckedFunc) ([]inoutReturnLocal, error) {
 	locals := make([]inoutReturnLocal, 0)
-	for _, param := range fn.Decl.Params {
+	for index, param := range fn.Decl.Params {
 		if param.Ownership != "inout" {
 			continue
 		}
@@ -6232,7 +6380,8 @@ func collectInoutReturnLocals(fn semantics.CheckedFunc) ([]inoutReturnLocal, err
 		}
 		locals = append(
 			locals,
-			inoutReturnLocal{Base: info.Base, SlotCount: info.SlotCount},
+			inoutReturnLocal{Base: info.Base, SlotCount: info.SlotCount,
+				ParamIndex: index, Name: param.Name},
 		)
 	}
 	return locals, nil
@@ -9783,6 +9932,9 @@ func (l *lowerer) lowerTypedTaskJoin(
 			frontend.FormatPos(call.At),
 		)
 	}
+	if memoryRawTypeCheckerV1(l.types)(errorType) {
+		return 0, memoryRawUnsupportedFunctionV1(call.Name)
+	}
 	if errorType != l.throwsType {
 		return 0, fmt.Errorf(
 			"%s: thrown error type mismatch: expected '%s', got '%s'",
@@ -9945,6 +10097,9 @@ func (l *lowerer) lowerTypedTaskJoinForCatch(
 			"%s: task_join_i32_typed missing resolved error type",
 			frontend.FormatPos(call.At),
 		)
+	}
+	if memoryRawTypeCheckerV1(l.types)(errorType) {
+		return 0, memoryRawUnsupportedFunctionV1(call.Name)
 	}
 	if info, ok := l.types[errorType]; !ok || info.Kind != semantics.TypeEnum {
 		return 0, fmt.Errorf(
@@ -10394,6 +10549,20 @@ func VerifyFunc(fn ir.IRFunc) error {
 			fn.LocalSlots,
 		)
 	}
+	if fn.UsesInheritedMemoryBindingV3 {
+		if !fn.RequiresCallABIDigest {
+			return irVerifierError(
+				"ir verifier: %s inherited memory binding v3 requires a call ABI digest",
+				fn.Name,
+			)
+		}
+		if fn.ParamSlots < 2 || fn.LocalSlots < 2 {
+			return irVerifierError(
+				"ir verifier: %s inherited memory binding v3 requires domain and authority locals",
+				fn.Name,
+			)
+		}
+	}
 	for i, param := range fn.OwnedParams {
 		if param.Local < 0 || param.Local >= fn.LocalSlots {
 			return irVerifierError(
@@ -10463,6 +10632,23 @@ func VerifyFunc(fn ir.IRFunc) error {
 			!instr.HasOwnerToken {
 			return verifyError(fn, i, "memory v2 instruction is missing owner token")
 		}
+		if instr.Kind == ir.IRRawAllocatorV1 &&
+			(!fn.UsesInheritedMemoryBindingV3 || fn.ParamSlots < 2) {
+			return verifyError(fn, i, "raw allocator requires inherited memory binding v3")
+		}
+		if fn.UsesInheritedMemoryBindingV3 && inheritedMemoryCallABIV3ForbiddenInstr(instr) {
+			return verifyError(
+				fn,
+				i,
+				"inherited memory binding v3 does not support process-bound, raw, or island memory operations",
+			)
+		}
+		if fn.UsesInheritedMemoryBindingV3 &&
+			(instr.Kind == ir.IRStoreLocal && instr.Local < 2 ||
+				instr.HasOwnerToken && instr.OwnerTokenLocal < 2 ||
+				instr.HasConsumeOwnerToken && instr.ConsumeOwnerTokenLocal < 2) {
+			return verifyError(fn, i, "inherited memory binding v3 locals are immutable")
+		}
 		switch instr.Kind {
 		case ir.IRJmp, ir.IRJmpIfZero:
 			if instr.Label < 0 {
@@ -10481,7 +10667,7 @@ func VerifyFunc(fn ir.IRFunc) error {
 					fn.LocalSlots,
 				)
 			}
-		case ir.IRTestBitI64:
+		case ir.IRTestBitI64, ir.IRClearBitI64:
 			if instr.Imm < 0 || instr.Imm > 63 {
 				return verifyError(
 					fn,
@@ -10986,7 +11172,7 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 2, 0, true
 	case ir.IRStrLit:
 		return 0, 2, true
-	case ir.IRConstI32, ir.IRLoadLocal, ir.IRLoadGlobal:
+	case ir.IRConstI32, ir.IRConstU64, ir.IRLoadLocal, ir.IRLoadGlobal:
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
@@ -10994,7 +11180,7 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		ir.IRMulI32, ir.IRDivI32, ir.IRModI32, ir.IRCmpGtI32,
 		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		return 2, 1, true
-	case ir.IRNegI32, ir.IRTestBitI64:
+	case ir.IRNegI32, ir.IRTestBitI64, ir.IRClearBitI64:
 		return 1, 1, true
 	case ir.IRCall:
 		return instr.ArgSlots, instr.RetSlots, true
@@ -11006,6 +11192,24 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 0, 0, true
 	case ir.IRAllocBytes, ir.IRIslandNew:
 		return 1, 1, true
+	case ir.IRMemoryV2Init:
+		return 0, 1, true
+	case ir.IRMemoryV2ProcessBinding:
+		return 0, 2, true
+	case ir.IRRawAllocateV1:
+		return 5, 8, true
+	case ir.IRRawDropV1:
+		return 5, 0, true
+	case ir.IRRawFreeV1:
+		return 6, 6, true
+	case ir.IRRawAllocatorV1:
+		return 1, 2, true
+	case ir.IRRawAllocatorDropV1:
+		return 2, 0, true
+	case ir.IRRawLoadI32V1, ir.IRRawLoadU8V1:
+		return 4, 1, true
+	case ir.IRRawStoreI32V1, ir.IRRawStoreU8V1:
+		return 5, 1, true
 	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32,
 		ir.IRRegionMakeSliceU8, ir.IRRegionMakeSliceU16, ir.IRRegionMakeSliceI32:

@@ -512,6 +512,9 @@ func (l *lowerer) lowerStructLiteralExpr(
 			if err != nil {
 				return 0, err
 			}
+			if err := l.storeInlineAllocationHeaderV1(expr); err != nil {
+				return 0, err
+			}
 		}
 		if slots != field.SlotCount {
 			return 0, fmt.Errorf(
@@ -1012,7 +1015,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		info, ok := l.locals[e.Name]
 		if !ok {
 			if g, ok := l.globals[e.Name]; ok {
+				if memoryRawTypeCheckerV1(l.types)(g.TypeName) {
+					return 0, memoryRawUnsupportedFunctionV1(e.Name)
+				}
 				if g.FunctionTypeValue && g.FunctionValue != "" {
+					rawType := memoryRawTypeCheckerV1(l.types)
+					if memoryRawGlobalInfoV1(g, rawType, l.funcs, map[string]bool{}) {
+						return 0, memoryRawUnsupportedFunctionV1(e.Name)
+					}
 					if g.Mutable {
 						l.emitGlobalFunctionValueInitIfNeeded(g, e.At)
 						slotCount := gSlotCount(g.TypeName, l.types)
@@ -1040,6 +1050,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 						frontend.FormatPos(e.At),
 						e.Name,
 					)
+				}
+				if err := rejectMemoryRawCalleeLoweringV1(
+					e.Name,
+					sig,
+					l.types,
+					l.funcs,
+				); err != nil {
+					return 0, err
 				}
 				return l.emitFunctionSymbolValue(e.Name, nil, e.At), nil
 			}
@@ -1085,6 +1103,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		return info.SlotCount, nil
 	case *frontend.FieldAccessExpr:
 		if e.EnumType != "" {
+			if semantics.IsMemoryRawFreedConstructorV1(e) {
+				return l.lowerRawFreedV1(e)
+			}
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: e.EnumOrdinal, Pos: e.At})
 			info, ok := l.types[e.EnumType]
 			if !ok {
@@ -1163,6 +1184,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			return 0, fmt.Errorf("%s: try expects a throwing function call", frontend.FormatPos(e.At))
 		}
 		call = lowerCallExprWithBuiltinAlias(call)
+		if call.Name == "core.allocate_raw" && l.canonicalRelease != nil &&
+			l.canonicalRelease.rawTryV1 && l.inheritedMemoryCallABIV3 {
+			return l.lowerRawTryAllocateV1(e, call)
+		}
 		var dynamicFunctionValueSig *semantics.FuncSig
 		if local, ok := l.locals[call.Name]; ok &&
 			local.FunctionTypeValue &&
@@ -1206,6 +1231,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				return 0, fmt.Errorf("%s: unknown function '%s'", frontend.FormatPos(call.At), call.Name)
 			}
 		}
+		if err := l.rejectMemoryRawDirectCalleeV3(call.Name, sig); err != nil {
+			return 0, err
+		}
 		if sig.ThrowsType == "" {
 			return 0, fmt.Errorf("%s: try expects a throwing function call", frontend.FormatPos(e.At))
 		}
@@ -1220,6 +1248,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		expectedReturnSlots := sig.ReturnSlots
 		if expectedReturnSlots == 0 {
 			expectedReturnSlots = throwingReturnSlotCount(callSuccessSlots, callErrorSlots)
+		}
+		callCompact, expectedReturnSlots, err = l.throwingCallPhysicalLayoutV3(
+			call.Name, sig, callCompact, expectedReturnSlots,
+		)
+		if err != nil {
+			return 0, err
 		}
 		slots, err := l.lowerExpr(call)
 		if err != nil {
@@ -1244,7 +1278,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.throwScratchBase + slot, Pos: e.At})
 			}
 			for slot := 0; slot < callSuccessSlots; slot++ {
-				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.throwScratchBase, Pos: e.At})
+				// The saved error tag occupies throwScratchBase. Discarding the
+				// inactive success words there would replace that tag with zero.
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: e.At})
 			}
 		}
 
@@ -1310,7 +1346,11 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	case *frontend.CallExpr:
 		return l.lowerCallExpr(e)
 	case *frontend.ClosureExpr:
-		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: l.closureSymbolName(e), Pos: e.At})
+		name := l.closureSymbolName(e)
+		if err := rejectMemoryRawFunctionSymbolLoweringV1(name, l.types, l.funcs); err != nil {
+			return 0, err
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: name, Pos: e.At})
 		return 1, nil
 	case *frontend.UnaryExpr:
 		slots, err := l.lowerExpr(e.X)
@@ -1484,10 +1524,14 @@ func (l *lowerer) closureSymbolName(closure *frontend.ClosureExpr) string {
 func (l *lowerer) lowerExprAs(expr frontend.Expr, expectedType string) (int, error) {
 	if expectedType == "ptr" {
 		if closure, ok := expr.(*frontend.ClosureExpr); ok {
+			name := l.closureSymbolName(closure)
+			if err := rejectMemoryRawFunctionSymbolLoweringV1(name, l.types, l.funcs); err != nil {
+				return 0, err
+			}
 			l.emit(
 				ir.IRInstr{
 					Kind: ir.IRSymAddr,
-					Name: l.closureSymbolName(closure),
+					Name: name,
 					Pos:  closure.At,
 				},
 			)
@@ -1628,6 +1672,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerStoredFunctionCall(e, fieldInfo, base)
 	}
 	if local, ok := l.locals[e.Name]; ok && local.FunctionTypeValue {
+		rawType := memoryRawTypeCheckerV1(l.types)
+		if memoryRawLocalInfoV1(local, rawType, l.funcs, map[string]bool{}) {
+			return 0, memoryRawUnsupportedFunctionV1(e.Name)
+		}
 		if local.FunctionHandleValue {
 			return l.lowerFunctionTypedParamCall(e, local)
 		}
@@ -1642,15 +1690,38 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 					local.FunctionParamOwnership...),
 				FunctionReturnType: local.FunctionReturnType,
 				FunctionThrowsType: local.FunctionThrowsType,
+				CallableContract:   local.CallableContract,
 			}, local.Base)
 		}
 		return l.lowerFunctionTypedParamCall(e, local)
 	}
 	if global, ok := l.globals[e.Name]; ok && global.FunctionTypeValue {
+		rawType := memoryRawTypeCheckerV1(l.types)
+		if memoryRawGlobalInfoV1(global, rawType, l.funcs, map[string]bool{}) {
+			return 0, memoryRawUnsupportedFunctionV1(e.Name)
+		}
 		l.emitGlobalFunctionValueInitIfNeeded(global, e.At)
 		return l.lowerGlobalStoredFunctionCall(e, global)
 	}
 	e = lowerCallExprWithBuiltinAlias(e)
+	if l.canonicalRelease != nil &&
+		l.canonicalRelease.rawAccessOpsV1[releaseSource(e.At)].RawAccess != nil {
+		return l.lowerRawLoanAccessV1(e)
+	}
+	if l.canonicalRelease != nil &&
+		l.canonicalRelease.rawCallOpsV3[releaseSource(e.At)].RawCall != nil {
+		return l.lowerRawOwnerCallV3(e)
+	}
+	if e.Name == "core.memrt_allocator" && l.inheritedMemoryCallABIV3 && l.canonicalRelease != nil {
+		return l.lowerRawAllocatorV1(e)
+	}
+	if e.Name == "core.free_raw" && l.inheritedMemoryCallABIV3 && l.canonicalRelease != nil &&
+		l.canonicalRelease.rawTryV1 {
+		return l.lowerRawFreeResultV1(e)
+	}
+	if isMemoryRawIntrinsicV1(e.Name) {
+		return 0, fmt.Errorf("%s: %s", memoryRawLoweringUnavailableV1, e.Name)
+	}
 	if slots, ok, err := l.lowerRawOffsetCall(e); ok {
 		return slots, err
 	}
@@ -1894,6 +1965,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				name,
 			)
 		}
+		if err := rejectMemoryRawCalleeLoweringV1(name, sig, l.types, l.funcs); err != nil {
+			return 0, err
+		}
 		if sig.ReturnSlots != 1 {
 			return 0, fmt.Errorf(
 				"%s: task_spawn_i32 target must return 1 slot",
@@ -1928,6 +2002,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
+		if memoryRawTypeCheckerV1(l.types)(errorType) {
+			return 0, memoryRawUnsupportedFunctionV1(e.Name)
+		}
 		_, handleInfo, err := semantics.EnsureTypedTaskHandleType(errorType, l.types)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %v", frontend.FormatPos(e.TypeArgs[0].At), err)
@@ -1959,6 +2036,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 				name,
 			)
+		}
+		if err := rejectMemoryRawCalleeLoweringV1(name, sig, l.types, l.funcs); err != nil {
+			return 0, err
 		}
 		if handleInfo.SlotCount <= 4 {
 			if sig.ReturnSlots != handleInfo.SlotCount {
@@ -2011,6 +2091,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
+		if memoryRawTypeCheckerV1(l.types)(errorType) {
+			return 0, memoryRawUnsupportedFunctionV1(e.Name)
+		}
 		_, handleInfo, err := semantics.EnsureTypedTaskHandleType(errorType, l.types)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %v", frontend.FormatPos(e.TypeArgs[0].At), err)
@@ -2021,18 +2104,6 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		groupSlots, err := l.lowerExpr(e.Args[0])
-		if err != nil {
-			return 0, err
-		}
-		if groupSlots != 1 {
-			return 0, fmt.Errorf(
-				"%s: task_spawn_group_i32_typed expects a 1-slot task.group handle",
-				frontend.FormatPos(e.At),
-			)
-		}
-		groupLocal := l.allocScratchSlots(1)
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: groupLocal, Pos: e.At})
 		lit, ok := e.Args[1].(*frontend.StringLitExpr)
 		if !ok {
 			return 0, fmt.Errorf(
@@ -2055,6 +2126,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				name,
 			)
 		}
+		if err := rejectMemoryRawCalleeLoweringV1(name, sig, l.types, l.funcs); err != nil {
+			return 0, err
+		}
 		if handleInfo.SlotCount <= 4 {
 			if sig.ReturnSlots != handleInfo.SlotCount {
 				return 0, fmt.Errorf(
@@ -2068,7 +2142,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-
+		groupSlots, err := l.lowerExpr(e.Args[0])
+		if err != nil {
+			return 0, err
+		}
+		if groupSlots != 1 {
+			return 0, fmt.Errorf(
+				"%s: task_spawn_group_i32_typed expects a 1-slot task.group handle",
+				frontend.FormatPos(e.At),
+			)
+		}
+		groupLocal := l.allocScratchSlots(1)
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: groupLocal, Pos: e.At})
 		activeLabel := l.newLabel()
 		endLabel := l.newLabel()
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: groupLocal, Pos: e.At})
@@ -2113,18 +2198,6 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		groupSlots, err := l.lowerExpr(e.Args[0])
-		if err != nil {
-			return 0, err
-		}
-		if groupSlots != 1 {
-			return 0, fmt.Errorf(
-				"%s: task_spawn_group_i32 expects a 1-slot task.group handle",
-				frontend.FormatPos(e.At),
-			)
-		}
-		groupLocal := l.allocScratchSlots(1)
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: groupLocal, Pos: e.At})
 		lit, ok := e.Args[1].(*frontend.StringLitExpr)
 		if !ok {
 			return 0, fmt.Errorf(
@@ -2147,13 +2220,27 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				name,
 			)
 		}
+		if err := rejectMemoryRawCalleeLoweringV1(name, sig, l.types, l.funcs); err != nil {
+			return 0, err
+		}
 		if sig.ReturnSlots != 1 {
 			return 0, fmt.Errorf(
 				"%s: task_spawn_group_i32 target must return 1 slot",
 				frontend.FormatPos(e.At),
 			)
 		}
-
+		groupSlots, err := l.lowerExpr(e.Args[0])
+		if err != nil {
+			return 0, err
+		}
+		if groupSlots != 1 {
+			return 0, fmt.Errorf(
+				"%s: task_spawn_group_i32 expects a 1-slot task.group handle",
+				frontend.FormatPos(e.At),
+			)
+		}
+		groupLocal := l.allocScratchSlots(1)
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: groupLocal, Pos: e.At})
 		activeLabel := l.newLabel()
 		endLabel := l.newLabel()
 		// group == 0 => canceled handle
@@ -2466,6 +2553,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
+		if err := rejectMemoryRawFunctionSymbolLoweringV1(name, l.types, l.funcs); err != nil {
+			return 0, err
+		}
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: name, Pos: e.At})
 		return 1, nil
 	case "core.actor_recv_system":
@@ -2477,7 +2567,48 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	}
 	total := 0
 	callSig, hasCallSig := l.funcs[e.Name]
-	spillArguments := false
+	var physicalOwnerTokenABI *linuxX64OwnerTokenLoweringABI
+	if hasCallSig {
+		if err := l.rejectMemoryRawDirectCalleeV3(e.Name, callSig); err != nil {
+			return 0, err
+		}
+		var err error
+		// Allocation and capability intrinsics emit IR in the current frame.
+		// They do not cross a source call boundary through CallABI V3.
+		frameBuiltin := inheritedMemoryAllocationBuiltin(e.Name) || e.Name == "core.cap_mem"
+		if !l.inheritedMemoryCallABIV3Enabled || !frameBuiltin {
+			physicalOwnerTokenABI, err = deriveLinuxX64MemoryLoweringABI(
+				e.Name, callSig, l.types, l.releaseDescriptors, l.target,
+				l.physicalOwnerTokenEnabled, l.inheritedMemoryCallABIV3Enabled,
+			)
+		}
+		if err != nil {
+			return 0, err
+		}
+		if physicalOwnerTokenABI.hasInheritedMemoryBinding() && !l.inheritedMemoryCallABIV3 {
+			return 0, fmt.Errorf(
+				"%s: inherited memory CallABI v3 call to %q requires a memory-effect caller",
+				frontend.FormatPos(e.At), e.Name,
+			)
+		}
+	}
+	spillArguments := physicalOwnerTokenABI.hasInheritedMemoryBinding()
+	directInheritedOwner := spillArguments && len(physicalOwnerTokenABI.paramTokenSlots()) != 0
+	if directInheritedOwner {
+		// Owning records use source-bound loads, without an unowned header
+		// spill. Their hidden pair and source values form one verified group.
+		if l.canonicalRelease == nil || callSig.ThrowsType != "" {
+			return 0, fmt.Errorf("lower: inherited aggregate call requires canonical nonthrowing proof")
+		}
+		for _, arg := range e.Args {
+			if _, named := arg.(*frontend.IdentExpr); !named {
+				return 0, fmt.Errorf("lower: inherited aggregate call requires named arguments")
+			}
+		}
+		spillArguments = false
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: 1, Pos: e.At})
+	}
 	for _, arg := range e.Args {
 		if expressionMayBranch(arg) {
 			spillArguments = true
@@ -2523,6 +2654,12 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		total += slots
 	}
 	if spillArguments {
+		if physicalOwnerTokenABI.hasInheritedMemoryBinding() {
+			// V3 requires the inherited pair before every source value. Force-spill
+			// above kept argument evaluation from leaving source values on stack.
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: 1, Pos: e.At})
+		}
 		for _, arg := range spilled {
 			for slot := 0; slot < arg.slots; slot++ {
 				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: arg.base + slot, Pos: e.At})
@@ -4062,6 +4199,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				e.Name,
 			)
 		}
+		if err := l.rejectMemoryRawDirectCalleeV3(e.Name, sig); err != nil {
+			return 0, err
+		}
 		consumedOwnedLocals := l.consumedOwnedAllocLocals(e.Args, sig.ParamOwnership)
 		writebacks := []inoutWriteback(nil)
 		if sig.ThrowsType == "" {
@@ -4071,27 +4211,21 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				return 0, err
 			}
 		}
-		physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
-			e.Name,
-			sig,
-			l.types,
-			l.releaseDescriptors,
-			l.target,
-			l.physicalOwnerTokenEnabled,
-		)
-		if err != nil {
-			return 0, err
-		}
 		if err := l.emitLinuxX64CallOwnerTokens(e, physicalOwnerTokenABI); err != nil {
 			return 0, err
 		}
-		consumeRef, produceRef, produceTokenLocal, hasProduceToken, err :=
+		consumeRefs, produceRef, produceTokenLocal, hasProduceToken, err :=
 			l.canonicalRelease.takeCallPlans(e.At)
 		if err != nil {
 			return 0, err
 		}
 		consumeTokenLocal := 0
 		hasConsumeToken := false
+		consumeRef := ir.IRReleasePlanRefV1{}
+		if len(consumeRefs) == 1 {
+			consumeRef = consumeRefs[0]
+			consumeRefs = nil
+		}
 		if consumeRef.PlanID != "" {
 			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(consumeRef)
 			if !ok {
@@ -4108,15 +4242,17 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
 		physicalArgSlots := total
 		if physicalOwnerTokenABI != nil {
-			physicalArgSlots = physicalOwnerTokenABI.contract.PhysicalParamSlots
-			abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
+			physicalArgSlots = physicalParamSlots(physicalArgSlots, physicalOwnerTokenABI)
+			abiReturnSlots = physicalResultSlots(abiReturnSlots, physicalOwnerTokenABI)
 		}
 		callInstr := ir.IRInstr{
 			Kind:                   ir.IRCall,
 			Name:                   e.Name,
 			ArgSlots:               physicalArgSlots,
 			RetSlots:               abiReturnSlots,
+			UsesCanonicalSRetV2:    physicalOwnerTokenABI.implicitSRetSlotsV2() != 0,
 			ReleaseConsumePlan:     consumeRef,
+			ReleaseConsumePlans:    consumeRefs,
 			ReleaseProducePlan:     produceRef,
 			OwnerTokenLocal:        produceTokenLocal,
 			HasOwnerToken:          hasProduceToken,
@@ -4162,31 +4298,40 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			callInstr,
 		)
-		if err := l.captureLinuxX64CallResultOwnerTokenTo(
-			e,
-			physicalOwnerTokenABI,
-			produceTokenLocal,
-			hasProduceToken,
-		); err != nil {
+		inoutCaptured, err := l.captureCanonicalInoutResultV1(e, sig, physicalOwnerTokenABI)
+		if err != nil {
 			return 0, err
 		}
-		if hasProduceToken {
-			binding, _, ok := l.canonicalRelease.bindingForRef(produceRef)
-			if !ok {
-				return 0, canonicalReleaseUnsupported(
-					l.canonicalRelease.name,
-					"call result binding",
-				)
+		if !inoutCaptured {
+			if err := l.captureLinuxX64CallResultOwnerTokenTo(
+				e,
+				physicalOwnerTokenABI,
+				produceTokenLocal,
+				hasProduceToken,
+			); err != nil {
+				return 0, err
 			}
-			l.islandSliceOwnerTokens[binding.localName] = produceTokenLocal
-		}
-		l.emitInoutWritebacks(writebacks, e.At)
-		if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
-			return 0, err
+			if hasProduceToken {
+				binding, _, ok := l.canonicalRelease.bindingForRef(produceRef)
+				if !ok {
+					return 0, canonicalReleaseUnsupported(
+						l.canonicalRelease.name,
+						"call result binding",
+					)
+				}
+				l.islandSliceOwnerTokens[binding.localName] = produceTokenLocal
+			}
+			l.emitInoutWritebacks(writebacks, e.At)
+			if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
+				return 0, err
+			}
 		}
 		for _, local := range consumedOwnedLocals {
 			l.markMovedOwnedLocal(local, -1)
 			l.forgetOwnedAllocCleanupLocal(local)
+		}
+		if physicalOwnerTokenABI.hasInheritedMemoryBinding() && sig.ThrowsType != "" {
+			return abiReturnSlots, nil
 		}
 		return sig.ReturnSlots, nil
 	}
@@ -5139,6 +5284,9 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		if !ok {
 			return 0, fmt.Errorf("%s: unknown function '%s'", frontend.FormatPos(call.At), call.Name)
 		}
+		if err := l.rejectMemoryRawDirectCalleeV3(call.Name, sig); err != nil {
+			return 0, err
+		}
 		if sig.ThrowsType == "" {
 			return 0, fmt.Errorf("%s: catch expects a throwing function call", frontend.FormatPos(e.At))
 		}
@@ -5152,6 +5300,12 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 			return 0, err
 		}
 		expectedReturnSlots = sig.ReturnSlots
+		callCompact, expectedReturnSlots, err = l.throwingCallPhysicalLayoutV3(
+			call.Name, sig, callCompact, expectedReturnSlots,
+		)
+		if err != nil {
+			return 0, err
+		}
 	}
 	if callSuccessSlots != resultInfo.SlotCount ||
 		callErrorSlots != errorInfo.SlotCount {
@@ -6176,6 +6330,9 @@ func (l *lowerer) resolveLValue(expr frontend.Expr) (lvalueInfo, error) {
 					targetType,
 				)
 			}
+			if memoryRawTypeCheckerV1(l.types)(targetType) {
+				return lvalueInfo{}, memoryRawUnsupportedFunctionV1(baseName)
+			}
 			return lvalueInfo{
 				Base:      offset,
 				SlotCount: slotCount,
@@ -6206,6 +6363,9 @@ func (l *lowerer) resolveLValue(expr frontend.Expr) (lvalueInfo, error) {
 			frontend.FormatPos(pos),
 			targetType,
 		)
+	}
+	if memoryRawTypeCheckerV1(l.types)(targetType) {
+		return lvalueInfo{}, memoryRawUnsupportedFunctionV1(baseName)
 	}
 	return lvalueInfo{
 		Base:      offset,
@@ -6436,8 +6596,14 @@ func (l *lowerer) lowerCopyBuiltinFromStack(
 		l.callResultOwnerTokens[call] = makeInstr.OwnerTokenLocal
 	}
 	l.emit(makeInstr)
-	dstLen := l.allocScratchSlots(1)
-	dstPtr := l.allocScratchSlots(1)
+	dstLen, dstPtr := -1, -1
+	binding, _, hasBinding := l.canonicalRelease.bindingForRef(makeInstr.ReleasePlan)
+	if hasBinding && binding.inline {
+		dstPtr, dstLen = binding.local, binding.local+1
+	} else {
+		dstLen = l.allocScratchSlots(1)
+		dstPtr = l.allocScratchSlots(1)
+	}
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstLen, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstPtr, Pos: pos})
 

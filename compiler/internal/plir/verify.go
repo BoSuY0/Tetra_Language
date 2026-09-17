@@ -29,7 +29,7 @@ func VerifyProgram(prog *Program) error {
 			return err
 		}
 	}
-	return nil
+	return verifyRawOwnerCallTargetsV3(prog)
 }
 
 func verifyProgramReleaseContracts(prog *Program) error {
@@ -134,6 +134,12 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		if err := verifyReleaseAssignContinuity(fn, functionBindings); err != nil {
 			return err
 		}
+		if err := verifyAggregateReleaseContinuityV1(fn, functionBindings, descriptors); err != nil {
+			return err
+		}
+		if err := VerifyInactiveInoutInputsV1(fn, prog.ReleaseDescriptorPool); err != nil {
+			return err
+		}
 		if err := verifyFunctionReleaseSummary(fn, descriptors); err != nil {
 			return err
 		}
@@ -156,7 +162,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		}
 		for _, action := range fn.CleanupPlan {
 			if action.ReleaseBindingID == "" && action.ReleaseDescriptorID == "" &&
-				len(action.GuardIDs) == 0 {
+				len(action.GuardIDs) == 0 && action.LeafPath == "" && len(action.AggregateFieldCleanup) == 0 {
 				continue
 			}
 			use := ReleaseUseV1{
@@ -164,6 +170,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 				BindingID:    action.ReleaseBindingID,
 				DescriptorID: action.ReleaseDescriptorID,
 				GuardIDs:     action.GuardIDs,
+				LeafPath:     action.LeafPath,
 			}
 			if err := verifyReleaseUse(
 				fn.Name,
@@ -180,6 +187,282 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		if err := verifyStraightLineReleaseLifecycle(fn); err != nil {
 			return err
 		}
+		if err := verifyCanonicalLoopLocalAllocationDropLifecycle(fn); err != nil &&
+			!ReleaseLifecycleHasCanonicalAllocationEarlyReturnV1(fn) &&
+			!ReleaseLifecycleHasCanonicalRawTryV1(fn, prog.ReleaseDescriptorPool) {
+			return err
+		}
+		if hasRawTryMetadataV1(fn) {
+			if err := verifyCanonicalRawTryReleaseV1(fn, prog.ReleaseDescriptorPool); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// verifyCanonicalLoopLocalAllocationDropLifecycle proves the bounded loop CFG
+// release shape. The header has an absent owner on the preheader edge.
+// The body transfer is absent -> present -> absent. Its backedge therefore
+// reaches the same header state, and the zero-iteration exit is also absent.
+func verifyCanonicalLoopLocalAllocationDropLifecycle(fn Function) error {
+	if len(fn.ReleaseBindings) == 0 || releaseLifecycleIsStraightLine(fn) {
+		return nil
+	}
+	blocks := make(map[string]BasicBlock, len(fn.Blocks))
+	for _, block := range fn.Blocks {
+		blocks[block.ID] = block
+	}
+	if len(blocks) != 4 {
+		return fmt.Errorf(
+			"plir verifier: %s non-linear release lifecycle is not a canonical loop",
+			fn.Name,
+		)
+	}
+	var header, body, after BasicBlock
+	for _, block := range fn.Blocks {
+		switch block.Kind {
+		case "while_header":
+			if header.ID != "" {
+				return fmt.Errorf("plir verifier: %s has multiple release loop headers", fn.Name)
+			}
+			header = block
+		case "while_body":
+			if body.ID != "" {
+				return fmt.Errorf("plir verifier: %s has multiple release loop bodies", fn.Name)
+			}
+			body = block
+		case "while_after":
+			if after.ID != "" {
+				return fmt.Errorf("plir verifier: %s has multiple release loop exits", fn.Name)
+			}
+			after = block
+		}
+	}
+	if header.ID == "" || body.ID == "" || after.ID == "" ||
+		len(header.Preds) != 2 || len(header.Succs) != 2 ||
+		len(body.Preds) != 1 || len(body.Succs) != 1 ||
+		len(after.Preds) != 1 || len(after.Succs) != 0 ||
+		!containsPLIRBlockID(header.Preds, body.ID) ||
+		!containsPLIRBlockID(header.Succs, body.ID) ||
+		!containsPLIRBlockID(header.Succs, after.ID) ||
+		body.Preds[0] != header.ID || body.Succs[0] != header.ID ||
+		after.Preds[0] != header.ID {
+		return fmt.Errorf("plir verifier: %s has invalid canonical release loop edges", fn.Name)
+	}
+	var entry BasicBlock
+	for _, block := range fn.Blocks {
+		if block.Entry {
+			if entry.ID != "" {
+				return fmt.Errorf("plir verifier: %s has multiple loop entries", fn.Name)
+			}
+			entry = block
+		}
+	}
+	if entry.ID == "" || entry.Kind != "entry" || len(entry.Preds) != 0 ||
+		!sameUniquePLIRIDs(entry.Succs, []string{header.ID}) ||
+		!sameUniquePLIRIDs(header.Preds, []string{entry.ID, body.ID}) ||
+		!sameUniquePLIRIDs(header.Succs, []string{body.ID, after.ID}) ||
+		!sameUniquePLIRIDs(body.Preds, []string{header.ID}) ||
+		!sameUniquePLIRIDs(body.Succs, []string{header.ID}) ||
+		!sameUniquePLIRIDs(after.Preds, []string{header.ID}) {
+		return fmt.Errorf(
+			"plir verifier: %s has invalid canonical release loop entry edges",
+			fn.Name,
+		)
+	}
+	for _, block := range fn.Blocks {
+		if block.ID != entry.ID && block.Entry {
+			return fmt.Errorf("plir verifier: %s has misplaced loop entry", fn.Name)
+		}
+	}
+	if err := verifyCanonicalLoopOperationMembership(fn, blocks); err != nil {
+		return err
+	}
+	for _, action := range fn.CleanupPlan {
+		if action.ReleaseBindingID != "" {
+			return fmt.Errorf("plir verifier: %s loop-local release binding has cleanup", fn.Name)
+		}
+	}
+	bodyOrder := make(map[string]int, len(body.Ops))
+	for index, id := range body.Ops {
+		bodyOrder[id] = index
+	}
+	uses := make(map[string][]struct {
+		op  Operation
+		use ReleaseUseV1
+	}, len(fn.ReleaseBindings))
+	guardCount := 0
+	values := make(map[string]Value, len(fn.Values))
+	for _, value := range fn.Values {
+		values[value.ID] = value
+	}
+	for _, op := range fn.Ops {
+		if op.Kind == OpGuard {
+			guardCount++
+		}
+		if op.Kind == OpForSlice || op.Kind == OpControlFlowBoundary ||
+			(op.Kind == OpGuard && op.Block != header.ID) ||
+			(op.Block == body.ID && op.Kind == OpReturn) {
+			return fmt.Errorf("plir verifier: %s has unsupported release control flow", fn.Name)
+		}
+		for _, use := range op.ReleaseUses {
+			uses[use.BindingID] = append(uses[use.BindingID], struct {
+				op  Operation
+				use ReleaseUseV1
+			}{op: op, use: use})
+		}
+	}
+	if guardCount != 1 {
+		return fmt.Errorf(
+			"plir verifier: %s canonical release loop must have one header guard",
+			fn.Name,
+		)
+	}
+	for _, binding := range fn.ReleaseBindings {
+		if strings.HasPrefix(binding.BirthID, "entry:param:") {
+			return fmt.Errorf("plir verifier: %s loop lifecycle has entry binding %q", fn.Name, binding.ID)
+		}
+		bindingUses := uses[binding.ID]
+		value, exists := values[binding.ValueID]
+		if !exists || value.Escape != EscapeNoEscape || value.Borrow != BorrowNone {
+			return fmt.Errorf(
+				"plir verifier: %s loop binding %q can escape or borrow",
+				fn.Name,
+				binding.ID,
+			)
+		}
+		if len(bindingUses) != 2 {
+			return fmt.Errorf(
+				"plir verifier: %s loop binding %q must have one produce and one drop",
+				fn.Name,
+				binding.ID,
+			)
+		}
+		produce, drop := -1, -1
+		for _, event := range bindingUses {
+			if event.op.Block != body.ID || event.use.LeafPath != "" {
+				return fmt.Errorf("plir verifier: %s loop binding %q escapes its body", fn.Name, binding.ID)
+			}
+			ordinal, exists := bodyOrder[event.op.ID]
+			if !exists {
+				return fmt.Errorf(
+					"plir verifier: %s loop binding %q has an unbound body operation",
+					fn.Name,
+					binding.ID,
+				)
+			}
+			switch event.use.Role {
+			case ReleaseUseProduce:
+				if produce >= 0 {
+					return fmt.Errorf(
+						"plir verifier: %s loop binding %q has duplicate produce",
+						fn.Name,
+						binding.ID,
+					)
+				}
+				birthOrdinal := exactReleaseOutputOrdinal(binding.ValueID, event.op.Outputs)
+				wantBirth := fmt.Sprintf("%s:output:%d", event.op.ID, birthOrdinal)
+				if birthOrdinal < 0 || binding.BirthID != wantBirth {
+					return fmt.Errorf(
+						"plir verifier: %s loop binding %q has invalid produce birth",
+						fn.Name,
+						binding.ID,
+					)
+				}
+				produce = ordinal
+			case ReleaseUseDrop:
+				if drop >= 0 {
+					return fmt.Errorf("plir verifier: %s loop binding %q has duplicate drop", fn.Name, binding.ID)
+				}
+				drop = ordinal
+			default:
+				return fmt.Errorf(
+					"plir verifier: %s loop binding %q has unsupported role %q",
+					fn.Name,
+					binding.ID,
+					event.use.Role,
+				)
+			}
+		}
+		if produce < 0 || drop < 0 || produce >= drop {
+			return fmt.Errorf(
+				"plir verifier: %s loop binding %q does not return to the absent state",
+				fn.Name,
+				binding.ID,
+			)
+		}
+		if err := verifyCanonicalLoopBindingDoesNotEscape(
+			fn,
+			binding.ValueID,
+			bindingUses[0].op.ID,
+			bindingUses[1].op.ID,
+		); err != nil {
+			return err
+		}
+		// The unique produce/drop pair has no bypass or escape. Starting
+		// absent on the preheader edge therefore gives absent on each
+		// backedge, by induction, and on the zero-iteration exit.
+	}
+	return nil
+}
+
+func sameUniquePLIRIDs(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	seen := make(map[string]bool, len(got))
+	for _, id := range got {
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	for _, id := range want {
+		if !seen[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func verifyCanonicalLoopOperationMembership(fn Function, blocks map[string]BasicBlock) error {
+	counts := map[string]int{}
+	for _, block := range fn.Blocks {
+		for _, opID := range block.Ops {
+			counts[opID]++
+		}
+	}
+	for _, op := range fn.Ops {
+		if op.Block == "" || counts[op.ID] != 1 {
+			return fmt.Errorf(
+				"plir verifier: %s loop operation %q has invalid block membership",
+				fn.Name,
+				op.ID,
+			)
+		}
+		block := blocks[op.Block]
+		if !containsPLIRBlockID(block.Ops, op.ID) {
+			return fmt.Errorf("plir verifier: %s loop operation %q is not in its block", fn.Name, op.ID)
+		}
+	}
+	return nil
+}
+
+func verifyCanonicalLoopBindingDoesNotEscape(fn Function, valueID, firstID, secondID string) error {
+	for _, op := range fn.Ops {
+		if op.ID == firstID || op.ID == secondID {
+			continue
+		}
+		if releaseOperationValuesContain(valueID, op.Inputs) ||
+			releaseOperationValuesContain(valueID, op.Outputs) {
+			return fmt.Errorf(
+				"plir verifier: %s loop owner value %q escapes through %s",
+				fn.Name,
+				valueID,
+				op.ID,
+			)
+		}
 	}
 	return nil
 }
@@ -188,6 +471,9 @@ func verifyProgramReleaseContracts(prog *Program) error {
 // PLIR has no control-flow split. Branch/loop path soundness requires a
 // separate CFG dataflow lattice and is not approximated by counting uses.
 func verifyStraightLineReleaseLifecycle(fn Function) error {
+	if err := VerifyAggregateOverwriteContinuityV1(fn); err != nil {
+		return err
+	}
 	if len(fn.ReleaseBindings) == 0 || !releaseLifecycleIsStraightLine(fn) {
 		return nil
 	}
@@ -198,6 +484,7 @@ func verifyStraightLineReleaseLifecycle(fn Function) error {
 		terminal      bool
 	}
 	states := make(map[string]lifecycleState, len(fn.ReleaseBindings))
+	partialLeaves := map[string]map[string]bool{}
 	bindings := make(map[string]releasecontract.ReleaseBindingV1, len(fn.ReleaseBindings))
 	for _, binding := range fn.ReleaseBindings {
 		entry := strings.HasPrefix(binding.BirthID, "entry:param:")
@@ -234,7 +521,10 @@ func verifyStraightLineReleaseLifecycle(fn Function) error {
 			)
 		}
 	}
-	apply := func(actionID string, use ReleaseUseV1) error {
+	apply := func(actionID string, use ReleaseUseV1, cleanup bool) error {
+		if use.LeafPath != "" && use.Role != ReleaseUseDrop {
+			return fmt.Errorf("plir verifier: scoped release must be a leaf drop")
+		}
 		state, ok := states[use.BindingID]
 		if !ok {
 			return nil
@@ -275,6 +565,21 @@ func verifyStraightLineReleaseLifecycle(fn Function) error {
 				actionID,
 			)
 		}
+		if use.LeafPath != "" {
+			if partialLeaves[use.BindingID] == nil {
+				partialLeaves[use.BindingID] = map[string]bool{}
+			}
+			if partialLeaves[use.BindingID][use.LeafPath] {
+				return fmt.Errorf("plir verifier: duplicate partial drop of %s", use.LeafPath)
+			}
+			partialLeaves[use.BindingID][use.LeafPath] = true
+			state.needsTerminal = true
+			states[use.BindingID] = state
+			return nil
+		}
+		if len(partialLeaves[use.BindingID]) != 0 && !cleanup {
+			return fmt.Errorf("plir verifier: partially dropped binding %s escapes", use.BindingID)
+		}
 		state.terminal = true
 		states[use.BindingID] = state
 		return nil
@@ -295,7 +600,9 @@ func verifyStraightLineReleaseLifecycle(fn Function) error {
 					)
 				}
 			}
-			if err := apply(op.ID, use); err != nil {
+			restored := op.AggregateFieldRestore != nil && use.Role == ReleaseUseTransfer &&
+				use.BindingID == op.AggregateFieldRestore.PreviousBindingID
+			if err := apply(op.ID, use, op.AggregateOverwriteOrigin != "" || restored); err != nil {
 				return err
 			}
 		}
@@ -309,7 +616,8 @@ func verifyStraightLineReleaseLifecycle(fn Function) error {
 			BindingID:    action.ReleaseBindingID,
 			DescriptorID: action.ReleaseDescriptorID,
 			GuardIDs:     action.GuardIDs,
-		}); err != nil {
+			LeafPath:     action.LeafPath,
+		}, true); err != nil {
 			return err
 		}
 	}
@@ -348,6 +656,9 @@ func exactReleaseOutputOrdinal(bindingValue string, outputs []string) int {
 }
 
 func releaseLifecycleIsStraightLine(fn Function) bool {
+	if hasRawOwnerEntryV1(fn) {
+		return false
+	}
 	if len(fn.Blocks) > 1 {
 		return false
 	}
@@ -358,7 +669,10 @@ func releaseLifecycleIsStraightLine(fn Function) bool {
 	}
 	for _, op := range fn.Ops {
 		if op.Kind == OpGuard || op.Kind == OpForSlice ||
-			op.Kind == OpControlFlowBoundary {
+			op.Kind == OpControlFlowBoundary || op.CallOutcome != nil || op.Kind == OpTryFailure ||
+			op.Kind == OpRawMatch || op.RawMatch != nil || op.RawCall != nil || op.Kind == OpRawFreed ||
+			op.RawBorrow != nil || op.RawAccess != nil ||
+			op.Kind == OpCall && op.CallTarget == "core.allocate_raw" {
 			return false
 		}
 	}
@@ -370,6 +684,14 @@ func releaseLifecycleIsStraightLine(fn Function) bool {
 // this returns false.
 func ReleaseLifecycleIsStraightLineV1(fn Function) bool {
 	return releaseLifecycleIsStraightLine(fn)
+}
+
+// ReleaseLifecycleHasCanonicalLoopLocalAllocationDropV1 reports whether the
+// non-linear release metadata satisfies the closed loop-local lifecycle proof.
+// Lowering uses this exact verifier boundary before it emits owner-token code.
+func ReleaseLifecycleHasCanonicalLoopLocalAllocationDropV1(fn Function) bool {
+	return len(fn.ReleaseBindings) != 0 && !releaseLifecycleIsStraightLine(fn) &&
+		verifyCanonicalLoopLocalAllocationDropLifecycle(fn) == nil
 }
 
 func entryReleaseBindingNeedsTerminal(
@@ -398,18 +720,22 @@ func ProgramHasReleaseMetadata(prog *Program) bool {
 		return true
 	}
 	for _, fn := range prog.Funcs {
-		if fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) > 0 ||
+		if hasRawTryMetadataV1(fn) || fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) > 0 ||
 			functionSummaryHasReleaseRefs(fn.Summary) {
 			return true
 		}
 		for _, op := range fn.Ops {
-			if len(op.ReleaseUses) > 0 {
+			if len(op.ReleaseUses) > 0 || len(op.InactiveInout) != 0 ||
+				op.AggregateOverwriteOrigin != "" ||
+				op.AggregateFieldReplacement != nil || op.AggregateFieldRestore != nil ||
+				op.AggregateFieldStage != nil || op.AggregateStageDrop != nil {
 				return true
 			}
 		}
 		for _, action := range fn.CleanupPlan {
 			if action.ReleaseBindingID != "" ||
-				action.ReleaseDescriptorID != "" || len(action.GuardIDs) != 0 {
+				action.ReleaseDescriptorID != "" || len(action.GuardIDs) != 0 ||
+				action.LeafPath != "" || len(action.AggregateFieldCleanup) != 0 {
 				return true
 			}
 		}
@@ -647,6 +973,17 @@ func verifyReleaseUse(
 			expectedGuards,
 		)
 	}
+	if use.LeafPath != "" {
+		matched := op == nil && releaseOperationValueMatches(binding.ValueID, cleanupOwnerPath)
+		if op != nil {
+			matched = op.Kind == OpRelease &&
+				releaseLeafOperationMatchesV1(binding.ValueID, use.LeafPath, op.Inputs)
+		}
+		if use.Role != ReleaseUseDrop || !matched {
+			return fmt.Errorf("plir verifier: partial drop scope does not match source operation")
+		}
+		return releasecontract.ValidateLeafDropV1(binding, use.LeafPath, descriptors)
+	}
 	if op == nil {
 		if use.Role != ReleaseUseDrop ||
 			!releaseOperationValueMatches(binding.ValueID, cleanupOwnerPath) {
@@ -820,7 +1157,8 @@ func verifyReleaseTokenBirthShape(
 			)
 		}
 	case OpAggregate:
-		if len(binding.Tokens) != 0 {
+		if len(binding.Tokens) != 0 && len(op.AggregateTransfers) == 0 &&
+			op.AggregateFieldRestore == nil {
 			return fmt.Errorf(
 				("plir verifier: %s release binding %q owned allocation aggregate " +
 					"birth is unsupported without exact input-binding continuity"),
@@ -888,6 +1226,10 @@ func verifyReleaseMoveTokenContinuity(
 				fn.Name,
 				op.ID,
 			)
+		}
+		if !sameReleaseDropFlagTransferV1(source.DropFlags, target.DropFlags) {
+			return fmt.Errorf("plir verifier: %s operation %s assignment changes release drop state",
+				fn.Name, op.ID)
 		}
 	}
 	return nil
@@ -1035,7 +1377,7 @@ func verifyReleaseUseOperationRole(
 	case ReleaseUseProduce:
 		valid = releaseOperationValuesContain(binding.ValueID, op.Outputs)
 	case ReleaseUseConsume:
-		valid = op.Kind == OpCall &&
+		valid = (op.Kind == OpCall || op.Kind == OpRawMatch) &&
 			releaseOperationValuesContain(binding.ValueID, op.Inputs)
 	case ReleaseUseTransfer:
 		valid = op.Kind != OpRelease &&

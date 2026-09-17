@@ -215,7 +215,8 @@ func wrapped(owner: island, size: Int) -> borrow Box
 uses alloc, islands, mem:
     return Box(bytes: chained(owner, size))
 
-func main() -> Int:
+func main() -> Int
+uses alloc, mem:
     return 0
 `))
 	if err != nil {
@@ -1112,7 +1113,7 @@ uses alloc, mem:
     var box: Box = Box(bytes: initial)
     let replacement: []u8 = core.make_u8(2)
     box.bytes = replacement
-    return initial.len + replacement.len + box.bytes.len - 5
+    return box.bytes.len - 2
 `))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -1143,7 +1144,7 @@ uses alloc, mem:
     var box: Box = Box(bytes: initial.borrow())
     let replacement: []u8 = core.make_u8(2)
     box.bytes = replacement
-    return initial.len + replacement.len + box.bytes.len - 5
+    return initial.len + box.bytes.len - 3
 `))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -1565,6 +1566,33 @@ func main() -> Int:
 				checked.FuncSigs[name].ReleaseLifecycleUnsupported,
 			)
 		}
+	}
+}
+
+func TestOwnedSliceLoopLocalAllocationDropDoesNotRequireQuarantine(t *testing.T) {
+	program, err := frontend.Parse([]byte(`
+func loop(count: Int) -> Int
+uses alloc, mem:
+    var index: Int = 0
+    while index < count:
+        let bytes: []u8 = core.make_u8(8)
+        drop(bytes)
+        index = index + 1
+    return index
+
+func main() -> Int
+uses alloc, mem:
+    return loop(3)
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(program)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if got := checked.FuncSigs["loop"].ReleaseLifecycleUnsupported; got != "" {
+		t.Fatalf("loop release lifecycle quarantine = %q", got)
 	}
 }
 

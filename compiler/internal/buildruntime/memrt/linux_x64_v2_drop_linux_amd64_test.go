@@ -146,31 +146,19 @@ func directDropLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	e.Emit(0x45, 0x31, 0xed) // xor r13d, r13d
 	e.Emit(0x45, 0x31, 0xf6) // xor r14d, r14d
-	emitDirectDropCallForTest(
-		e,
-		&relocs,
-		runtimeabi.MemoryRuntimeDropBeginV2Symbol,
-	)
+	// The hidden lifecycle gate precedes every input check: before init even
+	// the empty pair answers NOT_INITIALIZED.
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
 	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		20,
-		&doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusNotInitialized, 20, &doneJumps,
 	)
-	emitDirectDropCallForTest(
-		e,
-		&relocs,
-		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
-	)
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
 	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		21,
-		&doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusNotInitialized, 21, &doneJumps,
 	)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -185,8 +173,13 @@ func directDropLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
+	// ACTIVE: the empty pair is a no-op for both drop phases.
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 22, &doneJumps)
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 23, &doneJumps)
 	emitDirectAllocationRecordSentinelForTest(e)
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -237,13 +230,6 @@ func directDropLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 9, &doneJumps)
-	emitDirectRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootPageMapArenaOffset,
-		0,
-		11,
-		&doneJumps,
-	)
 	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
@@ -253,25 +239,24 @@ func directDropFatalObjectForTest(code string) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 12)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(32)
-	if code == "MEMRT2003" {
-		emitDirectMovR13Imm64ForTest(e, 1)
-		emitDirectMovR14Imm64ForTest(e, 0)
-		emitDirectDropCallForTest(
-			e,
-			&relocs,
-			runtimeabi.MemoryRuntimeDropBeginV2Symbol,
-		)
-		emitWorkerChildExitForTest(e, 99)
-		return memoryRuntimeMainObjectForTest(e.Buf, relocs)
-	}
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		90,
 	)
+	emitDomainBindRequestOwnerForTest(e, &relocs)
+	if code == "MEMRT2003" {
+		// The hidden lifecycle gate runs first, so a malformed pair is only
+		// fatal once the runtime is ACTIVE.
+		emitDirectMovR13Imm64ForTest(e, 1)
+		emitDirectMovR14Imm64ForTest(e, 0)
+		emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
+		emitWorkerChildExitForTest(e, 99)
+		return memoryRuntimeMainObjectForTest(e.Buf, relocs)
+	}
 	if code == "MEMRT2001" {
 		emitDirectMovR13Imm64ForTest(e, 0x1000)
 		emitDirectMovR14Imm64ForTest(e, 0x0000000100000001)
@@ -290,7 +275,7 @@ func directDropFatalObjectForTest(code string) *tobj.Object {
 		91,
 	)
 	emitDirectAllocationRecordSentinelForTest(e)
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -331,19 +316,26 @@ func directDropFatalObjectForTest(code string) *tobj.Object {
 	case "MEMRT2008":
 		emitDirectCorruptPageMapLeafForTest(e)
 	}
-	if code == "MEMRT2007" {
+	switch code {
+	case "MEMRT2007":
+		// A live foreign pair: the first child domain and its issued authority.
+		emitDomainOpenImmediateForTest(
+			e, &relocs, runtimeabi.MemoryProcessRootDomainHandleV2,
+			runtimeabi.MemoryDomainRequestV2, runtimeabi.MemoryDomainOwnerRequestV2,
+			17, runtimeabi.MemoryDomainBudgetRequestV2)
+		emitWorkerChildStatusOrExitForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 95)
 		emitDirectDropCallDomainForTest(
-			e,
-			&relocs,
-			runtimeabi.MemoryRuntimeDropBeginV2Symbol,
-			0x0000000100000002,
+			e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol,
+			directDropFirstChildDomainForTest, directDropFirstChildDomainForTest,
 		)
-	} else {
-		emitDirectDropCallForTest(
-			e,
-			&relocs,
-			runtimeabi.MemoryRuntimeDropBeginV2Symbol,
+	case "MEMRT2015":
+		// The process domain with an authority whose arena slot is EMPTY.
+		emitDirectDropCallDomainForTest(
+			e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol,
+			runtimeabi.MemoryProcessRootDomainHandleV2, 0x0000000100000002,
 		)
+	default:
+		emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
 	}
 	emitWorkerChildExitForTest(e, 99)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
@@ -356,7 +348,7 @@ func directDropNodeCorruptionObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -368,7 +360,7 @@ func directDropNodeCorruptionObjectForTest() *tobj.Object {
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		96,
 	)
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -393,7 +385,7 @@ func directDropShapeCorruptionObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -405,7 +397,7 @@ func directDropShapeCorruptionObjectForTest() *tobj.Object {
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		99,
 	)
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -435,7 +427,7 @@ func directDropChurnObjectForTest(rounds uint32) *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -452,7 +444,7 @@ func directDropChurnObjectForTest(rounds uint32) *tobj.Object {
 	e.Emit(0x48, 0x89, 0xd3)
 	e.Emit(0x45, 0x31, 0xff) // xor r15d, r15d
 	loopAt := len(e.Buf)
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -508,7 +500,7 @@ func directDropMunmapRetryObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -522,8 +514,8 @@ func directDropMunmapRetryObjectForTest() *tobj.Object {
 		111,
 		&doneJumps,
 	)
-	e.Emit(0x48, 0x89, 0x54, 0x24, 0x18) // save main TLS
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	e.Emit(0x48, 0x89, 0x54, 0x24, 0x28) // save main TLS
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -579,7 +571,7 @@ func directDropMunmapRetryObjectForTest() *tobj.Object {
 		121,
 		&doneJumps,
 	)
-	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x18)
+	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x28)
 	e.Emit(0xbe)
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
@@ -589,7 +581,7 @@ func directDropMunmapRetryObjectForTest() *tobj.Object {
 		122,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -636,7 +628,7 @@ func directDropConcurrentBeginObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -651,7 +643,7 @@ func directDropConcurrentBeginObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, 32769, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32769, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -717,6 +709,8 @@ func emitDirectConcurrentBeginChildForTest(
 	e.Emit(0x49, 0x8b, 0x7d, 0x00)
 	e.Emit(0x49, 0x8b, 0x75, 0x08)
 	emitWorkerMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	e.Emit(0x48, 0xb9) // movabs rcx, process allocator authority
+	emitWorkerUint64ForTest(e, linuxX64MemoryProcessAllocatorAuthorityHandle)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
 	e.TestRaxRax()
 	okAt := e.JzRel32()
@@ -750,26 +744,36 @@ func emitDirectWaitAndAccumulateExitForTest(
 	e.Emit(0x48, 0x01, 0x44, 0x24, 0x08)
 }
 
+// directDropFirstChildDomainForTest is the first child domain handle; its
+// issued allocator authority carries the same generation and ordinal.
+const directDropFirstChildDomainForTest = 0x0000000200000001
+
 func emitDirectDropCallForTest(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,
 	symbol string,
 ) {
-	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
-	e.Emit(0x4c, 0x89, 0xf6) // mov rsi, r14
-	emitWorkerMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
-	emitRuntimeCallForTest(e, relocs, symbol)
+	emitDirectDropCallDomainForTest(
+		e, relocs, symbol,
+		runtimeabi.MemoryProcessRootDomainHandleV2,
+		linuxX64MemoryProcessAllocatorAuthorityHandle,
+	)
 }
 
+// emitDirectDropCallDomainForTest drops (r13, r14) with an explicit expected
+// (domain, authority) pair.
 func emitDirectDropCallDomainForTest(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,
 	symbol string,
 	domain uint64,
+	authority uint64,
 ) {
-	e.Emit(0x4c, 0x89, 0xef)
-	e.Emit(0x4c, 0x89, 0xf6)
+	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	e.Emit(0x4c, 0x89, 0xf6) // mov rsi, r14
 	emitWorkerMovRdxImm64(e, domain)
+	e.Emit(0x48, 0xb9) // movabs rcx, expected allocator authority
+	emitWorkerUint64ForTest(e, authority)
 	emitRuntimeCallForTest(e, relocs, symbol)
 }
 

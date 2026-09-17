@@ -100,31 +100,6 @@ func emitAllocatePublishOwnerRouteLocked(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(0)
 }
 
-func emitMemoryRuntimeShutdownRemoteArena(e *x64.Emitter) {
-	e.Emit(0x4c, 0x89, 0xe7)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteArenaOffset)
-	e.TestRaxRax()
-	noArenaAt := e.JzRel32()
-	e.MovRdiRax()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, linuxX64MemoryRemoteArenaBytes)
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	unmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5)
-	e.Emit(0x4c, 0x89, 0xe7)
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7)
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootRemoteArenaOffset)
-	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
-}
-
 func emitWorkerDrainRemoteIfPresent(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(workerDetachLocalRoot)
 	e.MovMem64RbpDispRax(allocateLocalRoot)
@@ -218,18 +193,29 @@ func emitDropValidateRemoteCurrent(ctx memoryRuntimeDropEmitter) {
 	alignedAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
+	e.AddRaxImm32(1)
+	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(dropLocalCurrentTLS)
 	e.MovRdiRax()
+	// Authenticate the full worker control word before touching self. A
+	// detached owner is terminal and cannot be used for a remote publication.
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitDropFatal(ctx, "MEMRT2008")
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
+	activeAt := e.JzRel32()
+	emitDropFatal(ctx, "MEMRT2008")
+	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 	e.MovRdxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
+	e.MovRaxFromRbpDisp(dropLocalCurrentTLS)
 	e.Emit(0x48, 0x39, 0xd0)
 	selfAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, selfAt, len(e.Buf))
-	e.MovEaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.CmpEaxImm32(int32(linuxX64MemoryWorkerStateActive))
-	activeAt := e.JzRel32()
-	emitDropFatal(ctx, "MEMRT2008")
-	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 }
 
 func emitDropValidateRemoteOwner(ctx memoryRuntimeDropEmitter) {
@@ -255,9 +241,28 @@ func emitDropValidateRemoteOwner(ctx memoryRuntimeDropEmitter) {
 	alignedAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
+	e.AddRaxImm32(1)
+	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
 	e.MovRdiRax()
+	// The route may outlive its producer metadata, but it must never read a
+	// worker slot after DETACHED publication.
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitDropFatal(ctx, "MEMRT2008")
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
+	activeAt := e.JzRel32()
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateDetached))
+	detachedAt := e.JzRel32()
+	emitDropFatal(ctx, "MEMRT2008")
+	activeTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, activeAt, activeTarget)
 	e.MovRdxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
+	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
 	e.Emit(0x48, 0x39, 0xd0)
 	selfAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
@@ -271,6 +276,10 @@ func emitDropValidateRemoteOwner(ctx memoryRuntimeDropEmitter) {
 	workerIDAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, workerIDAt, len(e.Buf))
+	// A detached owner may retain live metadata until another active worker
+	// drains its route. The control word authenticates the slot generation;
+	// no detached slot identity field is read after terminal publication.
+	patchMemoryRuntimeJump(e, detachedAt, len(e.Buf))
 	emitWorkerLoadRootToRdi(e, dropLocalRoot)
 	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
 	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
@@ -280,12 +289,6 @@ func emitDropValidateRemoteOwner(ctx memoryRuntimeDropEmitter) {
 	e.Emit(0x49, 0x89, 0xc0)
 	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20)
-	e.Emit(0x4c, 0x39, 0xc0)
-	generationAt := e.JzRel32()
-	emitDropFatal(ctx, "MEMRT2008")
-	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
 }
 
 func emitDropSelectRemoteLane(ctx memoryRuntimeDropEmitter, span bool) {

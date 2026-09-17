@@ -16,9 +16,11 @@ import (
 )
 
 type ProgramResult struct {
-	Program     *ir.IRProgram
-	Evidence    LoweringEvidence
-	moduleIndex map[string][]int
+	Program         *ir.IRProgram
+	Evidence        LoweringEvidence
+	moduleIndex     map[string][]int
+	releaseVerifier *canonicalReleaseProgram
+	releaseShapes   map[string]canonicalReleaseFunctionShapeV1
 }
 
 type LoweringEvidence = loweringevidence.Evidence
@@ -31,6 +33,9 @@ func LowerPlannedProgram(
 ) (*ProgramResult, error) {
 	if checked == nil {
 		return nil, fmt.Errorf("missing checked program")
+	}
+	if err := validateActorExecutableABIV1(checked, opt); err != nil {
+		return nil, err
 	}
 	if len(checked.Funcs) == 0 {
 		return nil, fmt.Errorf("expected at least one function")
@@ -106,6 +111,9 @@ func LowerPlannedProgramIncrementalFunctions(
 	}
 	if checked == nil {
 		return nil, fmt.Errorf("missing checked program")
+	}
+	if err := validateActorExecutableABIV1(checked, opt); err != nil {
+		return nil, err
 	}
 	if len(checked.Funcs) == 0 {
 		return nil, fmt.Errorf("expected at least one function")
@@ -209,6 +217,7 @@ func lowerWithVerifiedPlanIncremental(
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
 	for _, fn := range checked.Funcs {
 		releaseFn := canonicalRelease.function(fn.Name)
+		var cachedRelease *ir.IRFunc
 		if previous != nil &&
 			(!changedModules[fn.Module] ||
 				changedFunctions != nil && !changedFunctions[fn.Name]) {
@@ -223,11 +232,17 @@ func lowerWithVerifiedPlanIncremental(
 			if err := VerifyFunc(cached); err != nil {
 				return nil, err
 			}
-			if err := releaseFn.validateIR(cached); err != nil {
-				return nil, err
+			if releaseFn == nil || (len(releaseFn.bindings) == 0 && len(releaseFn.expected) == 0) {
+				if err := releaseFn.validateIR(cached); err != nil {
+					return nil, err
+				}
+				recordFunc(fn.Module, cached)
+				continue
 			}
-			recordFunc(fn.Module, cached)
-			continue
+			// Reconstruct source-bound locals and cleanup groups before reuse.
+			// Cached IR cannot serve as the witness for its own release proof.
+			// Keep cached scalar optimizations after checking this fresh witness.
+			cachedRelease = &cached
 		}
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
@@ -254,6 +269,15 @@ func lowerWithVerifiedPlanIncremental(
 		}
 		if err := releaseFn.validateIR(irFunc); err != nil {
 			return nil, err
+		}
+		if cachedRelease != nil {
+			if err := canonicalReleaseShapeV1(irFunc).validate(*cachedRelease); err != nil {
+				return nil, err
+			}
+			if err := releaseFn.validateIR(*cachedRelease); err != nil {
+				return nil, err
+			}
+			irFunc = *cachedRelease
 		}
 		recordFunc(fn.Module, irFunc)
 	}
@@ -283,9 +307,11 @@ func lowerWithVerifiedPlanIncremental(
 		return nil, err
 	}
 	return &ProgramResult{
-		Program:     &prog,
-		Evidence:    evidence,
-		moduleIndex: moduleIndex,
+		Program:         &prog,
+		Evidence:        evidence,
+		moduleIndex:     moduleIndex,
+		releaseVerifier: canonicalRelease,
+		releaseShapes:   canonicalReleaseFunctionShapesV1(&prog, canonicalRelease),
 	}, nil
 }
 

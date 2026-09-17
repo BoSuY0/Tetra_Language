@@ -26,6 +26,10 @@ func (l *lowerer) emitFunctionSymbolValue(
 	envLocals []int,
 	pos frontend.Position,
 ) int {
+	if err := rejectMemoryRawFunctionSymbolLoweringV1(name, l.types, l.funcs); err != nil {
+		l.rememberMemoryRawLoweringError(name)
+		return 0
+	}
 	l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: name, Pos: pos})
 	for i := 0; i < semantics.FnPtrEnvSlotCount; i++ {
 		if i < len(envLocals) && envLocals[i] >= 0 {
@@ -42,6 +46,10 @@ func (l *lowerer) emitCallableHandleValue(
 	captures []frontend.ClosureCapture,
 	pos frontend.Position,
 ) int {
+	if err := rejectMemoryRawFunctionSymbolLoweringV1(name, l.types, l.funcs); err != nil {
+		l.rememberMemoryRawLoweringError(name)
+		return 0
+	}
 	envLocals := l.closureEnvLocalsUnbounded(captures)
 	envPtrLocal := l.allocScratchSlots(1)
 	discardLocal := l.ensureDiscardLocal()
@@ -284,6 +292,13 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 			e.Name,
 		)
 	}
+	rawType := memoryRawTypeCheckerV1(l.types)
+	if memoryRawLocalInfoV1(local, rawType, l.funcs, map[string]bool{}) {
+		return 0, memoryRawUnsupportedFunctionV1(e.Name)
+	}
+	if err := l.rejectMemoryRawCalleeTargetsV1(targets); err != nil {
+		return 0, err
+	}
 	total := 0
 	for i, arg := range e.Args {
 		slots, err := l.lowerCallableExplicitArgument(arg, local.FunctionParamTypes, i)
@@ -499,6 +514,14 @@ func (l *lowerer) lowerCallableHandleLocalCall(
 			target,
 		)
 	}
+	if err := rejectMemoryRawCalleeLoweringV1(
+		target,
+		sig,
+		l.types,
+		l.funcs,
+	); err != nil {
+		return 0, err
+	}
 	if sig.ThrowsType != local.FunctionThrowsType {
 		return 0, fmt.Errorf(
 			"%s: callback target '%s' throws type mismatch: expected '%s', got '%s'",
@@ -587,6 +610,18 @@ func (l *lowerer) lowerStoredFunctionCall(
 			frontend.FormatPos(e.At),
 			e.Name,
 		)
+	}
+	rawType := memoryRawTypeCheckerV1(l.types)
+	if memoryRawFunctionFieldInfoV1(
+		fieldInfo,
+		rawType,
+		l.funcs,
+		map[string]bool{},
+	) {
+		return 0, memoryRawUnsupportedFunctionV1(e.Name)
+	}
+	if err := l.rejectMemoryRawCalleeTargetsV1(targets); err != nil {
+		return 0, err
 	}
 	total := 0
 	for i, arg := range e.Args {
@@ -768,6 +803,10 @@ func (l *lowerer) lowerGlobalStoredFunctionCall(
 	e *frontend.CallExpr,
 	global semantics.GlobalInfo,
 ) (int, error) {
+	rawType := memoryRawTypeCheckerV1(l.types)
+	if memoryRawGlobalInfoV1(global, rawType, l.funcs, map[string]bool{}) {
+		return 0, memoryRawUnsupportedFunctionV1(e.Name)
+	}
 	slotCount := gSlotCount(global.TypeName, l.types)
 	fnptrBase := l.ensureCallableScratchBase(slotCount)
 	for slot := 0; slot < slotCount; slot++ {
@@ -788,6 +827,7 @@ func (l *lowerer) lowerGlobalStoredFunctionCall(
 		FunctionParamOwnership: append([]string(nil), global.FunctionParamOwnership...),
 		FunctionReturnType:     global.FunctionReturnType,
 		FunctionThrowsType:     global.FunctionThrowsType,
+		CallableContract:       global.CallableContract,
 	}, fnptrBase)
 }
 

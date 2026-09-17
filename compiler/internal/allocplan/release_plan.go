@@ -26,6 +26,7 @@ type ReleasePlanV1 struct {
 	ActionID           string                                     `json:"action_id"`
 	ActionSource       string                                     `json:"action_source,omitempty"`
 	Role               plir.ReleaseUseRole                        `json:"role"`
+	LeafPath           string                                     `json:"leaf_path,omitempty"`
 	BindingID          string                                     `json:"binding_id"`
 	BindingDigest      string                                     `json:"binding_digest"`
 	DescriptorID       string                                     `json:"descriptor_id"`
@@ -315,6 +316,9 @@ func canonicalDropFlags(
 }
 
 func validateReleasePlanFields(plan ReleasePlanV1) error {
+	if plan.LeafPath != "" && plan.Role != plir.ReleaseUseDrop {
+		return fmt.Errorf("allocplan: partial leaf scope requires a drop action")
+	}
 	if plan.Schema != ReleasePlanSchemaV1 {
 		return fmt.Errorf(
 			"allocplan release schema %q, want %q",
@@ -736,6 +740,11 @@ func verifyReleasePlanReferences(
 			release.ID,
 			binding.ID,
 		)
+	}
+	if release.LeafPath != "" {
+		if err := releasecontract.ValidateLeafDropV1(binding, release.LeafPath, descriptors); err != nil {
+			return fmt.Errorf("allocplan verifier: invalid partial drop scope: %w", err)
+		}
 	}
 	sourceFacts := make(map[string]struct{}, len(release.SourceReleaseFacts))
 	for _, factID := range release.SourceReleaseFacts {

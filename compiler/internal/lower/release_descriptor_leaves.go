@@ -2,6 +2,7 @@ package lower
 
 import (
 	"fmt"
+	"strings"
 
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
@@ -149,6 +150,13 @@ func resolveCanonicalStructReleaseLeaves(
 				}
 				key := flagKey{path: scoped.path, id: guard.FlagID}
 				flag, ok := flagsByKey[key]
+				if ok && flag.Mode == releasecontract.ReleaseDropFlagAlwaysSet &&
+					!strings.HasPrefix(binding.BirthID, "entry:param:") {
+					// The straight-line local claim owns every leaf. Its whole
+					// cleanup is terminal, so no mutable state word is required.
+					usedFlags[key] = struct{}{}
+					continue
+				}
 				if !ok || flag.Mode != releasecontract.ReleaseDropFlagBitset {
 					return fmt.Errorf(
 						"lower: release leaf %q guard %q has no bitset binding",

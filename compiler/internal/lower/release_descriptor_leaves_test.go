@@ -54,7 +54,8 @@ func TestEmitCanonicalReleaseCleanupExpandsRootInLeafOrder(t *testing.T) {
 		name: "dispose",
 		bindings: map[string]canonicalReleaseBinding{
 			"binding:root": {
-				binding: releasecontract.ReleaseBindingV1{ID: "binding:root"},
+				binding:   releasecontract.ReleaseBindingV1{ID: "binding:root"},
+				composite: true,
 				leaves: []canonicalReleaseLeaf{
 					{
 						path:         "second",

@@ -383,6 +383,9 @@ func (b *builder) attachCallReleaseLifecycle(
 	if !ok {
 		return
 	}
+	defer b.attachInoutCallReleaseLifecycleV1(opIndex, call, sig)
+	defer b.attachRawOwnerCallV3(opIndex, call)
+	defer b.attachRawBorrowCallV1(opIndex, call)
 	if len(sig.ParamReleaseDescriptors) != 0 &&
 		len(sig.ParamReleaseDescriptors) != len(sig.ParamTypes) {
 		b.setReleaseError(
@@ -529,12 +532,12 @@ func (b *builder) attachLocalMoveReleaseLifecycle(
 	binding := releasecontract.ReleaseBindingV1{
 		ID:           fmt.Sprintf("binding:%s:%s:output:0", b.fn.Name, op.ID),
 		FunctionID:   b.fn.Name,
-		ValueID:      valueID(ValueLocal, targetName),
+		ValueID:      b.valueIDForName(targetName),
 		BirthID:      op.ID + ":output:0",
 		TypeName:     source.TypeName,
 		DescriptorID: source.DescriptorID,
 		Tokens:       releaseMovedTokenBindings(source.Tokens, "owner-token:"+op.ID+":output:0"),
-		DropFlags:    append([]releasecontract.ReleaseDropFlagBindingV1(nil), source.DropFlags...),
+		DropFlags:    releaseMovedDropFlagsV1(source.DropFlags, "drop-state:"+op.ID+":output:0"),
 	}
 	finalized, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
 	if err != nil {
@@ -542,6 +545,10 @@ func (b *builder) attachLocalMoveReleaseLifecycle(
 		return
 	}
 	if err := b.addCallResultReleaseValues(finalized, targetName, op); err != nil {
+		b.setReleaseError("%v", err)
+		return
+	}
+	if err := b.addLocalAggregateStateValuesV1(finalized, op); err != nil {
 		b.setReleaseError("%v", err)
 		return
 	}

@@ -258,6 +258,17 @@ func decommitFirstFailureMainObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
+// emitInitCallForTest calls init(out16) with a private 16-byte record and
+// leaves rax=status plus rdx=the returned process domain handle (zero unless
+// the status is OK) so lifecycle fixtures keep their register expectations.
+func emitInitCallForTest(e *x64.Emitter, relocs *[]tobj.Reloc) {
+	e.SubRspImm32(16)
+	e.LeaRdiRspDisp(0)
+	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	e.MovRdxFromRspDisp(0)
+	e.AddRspImm32(16)
+}
+
 func emitRuntimeCallForTest(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,

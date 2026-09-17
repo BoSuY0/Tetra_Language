@@ -51,11 +51,11 @@ func remoteForgedOwnerRouteObjectForTest(validOtherTLS bool) *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 120, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2001, 0x3303, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 121, &doneJumps)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 122, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -215,12 +215,12 @@ func remoteForgedLaneLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 110, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1901, 0x2202, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 111, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 112, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -231,7 +231,7 @@ func remoteForgedLaneLifecycleObjectForTest() *tobj.Object {
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneTailOffset)
 	e.MovEaxImm32(20)
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
@@ -253,7 +253,7 @@ func remoteForgedLaneLifecycleObjectForTest() *tobj.Object {
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 116, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 117, &doneJumps)
 	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
@@ -275,7 +275,7 @@ func remoteFourWorkerLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 70, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1801, 0x1101, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 71, &doneJumps)
@@ -284,7 +284,7 @@ func remoteFourWorkerLifecycleObjectForTest() *tobj.Object {
 	emitLifecycleMmapCheckForTest(e, 72, &doneJumps)
 	e.MovR15Rax()
 	for index := 0; index < 3; index++ {
-		emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+		emitDirectAllocateForTest(e, &relocs, 17, 16)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 73, &doneJumps)
 		emitRemoteStoreSharedRecordForTest(e, index)
 	}
@@ -309,7 +309,7 @@ func remoteFourWorkerLifecycleObjectForTest() *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootLiveCountOffset), 3, 79, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 80, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 81, &doneJumps,
@@ -328,7 +328,7 @@ func remoteFourWorkerLifecycleObjectForTest() *tobj.Object {
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 85, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 86, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
@@ -393,7 +393,7 @@ func remoteDepth64LifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 40, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1701, 0xee66, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 41, &doneJumps)
@@ -402,7 +402,7 @@ func remoteDepth64LifecycleObjectForTest() *tobj.Object {
 	emitLifecycleMmapCheckForTest(e, 42, &doneJumps)
 	e.MovR15Rax()
 	for index := 0; index < 64; index++ {
-		emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+		emitDirectAllocateForTest(e, &relocs, 17, 16)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 43, &doneJumps)
 		emitRemoteStoreSharedRecordForTest(e, index)
 	}
@@ -421,7 +421,7 @@ func remoteDepth64LifecycleObjectForTest() *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootLiveCountOffset), 64, 49, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, 17, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 17, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 50, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 51, &doneJumps,
@@ -446,7 +446,7 @@ func remoteDepth64LifecycleObjectForTest() *tobj.Object {
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 56, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 57, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
@@ -523,12 +523,12 @@ func remoteLifecycleObjectForTest(
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 1, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 1601, 0xcc44, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 2, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3) // owner TLS
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 3, &doneJumps)
 	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
 	emitLifecycleMmapCheckForTest(e, 4, &doneJumps)
@@ -565,11 +565,11 @@ func remoteLifecycleObjectForTest(
 		emitDirectRootQwordCheckForTest(
 			e, uint32(linuxX64MemoryRootLiveCountOffset), 0, 13, &doneJumps,
 		)
-		emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+		emitLifecycleExitCallForTest(e, &relocs)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 14, &doneJumps)
 	} else {
 
-		emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+		emitDirectAllocateForTest(e, &relocs, requested, 16)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 11, &doneJumps)
 		emitDirectRootQwordCheckForTest(
 			e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 12, &doneJumps,
@@ -596,7 +596,7 @@ func remoteLifecycleObjectForTest(
 		emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 		emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 17, &doneJumps)
-		emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+		emitLifecycleExitCallForTest(e, &relocs)
 		emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 18, &doneJumps)
 	}
 	e.XorEaxEax()

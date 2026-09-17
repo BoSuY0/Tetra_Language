@@ -44,22 +44,23 @@ type SurfaceActionConvention struct {
 }
 
 type CheckedFunc struct {
-	Name                  string
-	Module                string
-	Decl                  *frontend.FuncDecl
-	Imports               map[string]string
-	Locals                map[string]LocalInfo
-	ActorState            map[string]ActorStateField
-	LocalSlots            int
-	ParamSlots            int
-	ReturnType            string
-	ReturnOwnership       string
-	ThrowsType            string
-	Async                 bool
-	ReturnSlots           int
-	Effects               []string
-	TouchesMutableGlobals bool
-	ReleaseBindings       []releasecontract.ReleaseBindingV1
+	Name                    string
+	Module                  string
+	Decl                    *frontend.FuncDecl
+	Imports                 map[string]string
+	Locals                  map[string]LocalInfo
+	ActorState              map[string]ActorStateField
+	LocalSlots              int
+	ParamSlots              int
+	ReturnType              string
+	ReturnOwnership         string
+	ThrowsType              string
+	Async                   bool
+	ReturnSlots             int
+	Effects                 []string
+	TouchesMutableGlobals   bool
+	ReleaseBindings         []releasecontract.ReleaseBindingV1
+	LocalReleaseDescriptors map[string]*releasecontract.ReleaseDescriptorRefV1 `json:",omitempty"`
 }
 
 type ActorStateField struct {
@@ -282,6 +283,7 @@ const (
 	TypeActor
 	TypeEnum
 	TypeOptional
+	TypeActorOpaque
 )
 
 const MaxActorStateSlots = 8
@@ -318,6 +320,14 @@ type TypeInfo struct {
 	UserConstructible bool
 	UserAssignable    bool
 	ActorSendable     bool
+	ActorOpaqueName   string
+	ActorResultName   string
+	TypeArguments     []string
+	// MemoryRawKind identifies a compiler-owned type from the frozen Memory v1
+	// source prelude. It is semantic metadata, not a runtime authentication
+	// or capability marker.
+	MemoryRawKind          string
+	MemoryRawPhysicalSlots int
 }
 
 type EnumCaseInfo struct {

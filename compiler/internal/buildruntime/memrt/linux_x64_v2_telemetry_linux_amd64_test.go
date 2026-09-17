@@ -26,14 +26,14 @@ func TestLinuxX64TelemetrySnapshotWireIsNativelyDecodable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("telemetry child: %v", err)
 	}
-	header, err := runtimeabi.DecodeMemoryTelemetryV3Header(output)
+	header, err := runtimeabi.DecodeMemoryTelemetryV4Header(output)
 	if err != nil {
-		t.Fatalf("DecodeMemoryTelemetryV3Header: %v", err)
+		t.Fatalf("DecodeMemoryTelemetryV4Header: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v; header=%+v", err, header)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v; header=%+v", err, header)
 	}
-	if header.DirectoryCount != 47 || header.CounterRecordCount != 47*30 ||
+	if header.DirectoryCount != 47 || header.CounterRecordCount != 47*30+6 ||
 		header.TotalBytes != uint64(len(output)) || header.SnapshotSequence != 1 {
 		t.Fatalf("telemetry header = %+v, bytes=%d", header, len(output))
 	}
@@ -54,10 +54,10 @@ func TestLinuxX64TelemetrySizingNoWriteAndLifecycleAreExact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("telemetry sizing child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
-	header, err := runtimeabi.DecodeMemoryTelemetryV3Header(output)
+	header, err := runtimeabi.DecodeMemoryTelemetryV4Header(output)
 	if err != nil || header.SnapshotSequence != 1 {
 		t.Fatalf("sizing snapshot header = %+v, %v", header, err)
 	}
@@ -78,18 +78,18 @@ func TestLinuxX64TelemetryDirectLifecycleCountersAreAuthoritative(t *testing.T) 
 	if err != nil {
 		t.Fatalf("telemetry direct child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	for _, scope := range []struct {
-		kind runtimeabi.MemoryTelemetryV3ScopeKind
+		kind runtimeabi.MemoryTelemetryV4ScopeKind
 		id   uint64
 	}{
-		{runtimeabi.MemoryTelemetryV3ScopeProcess,
+		{runtimeabi.MemoryTelemetryV4ScopeProcess,
 			runtimeabi.MemoryProcessRootDomainHandleV2},
-		{runtimeabi.MemoryTelemetryV3ScopeShard, 1},
-		{runtimeabi.MemoryTelemetryV3ScopeClass,
-			runtimeabi.MemoryTelemetryV3DirectClassID},
+		{runtimeabi.MemoryTelemetryV4ScopeShard, 1},
+		{runtimeabi.MemoryTelemetryV4ScopeClass,
+			runtimeabi.MemoryTelemetryV4DirectClassID},
 	} {
 		counters := telemetryCountersForScopeForTest(
 			t,
@@ -97,25 +97,25 @@ func TestLinuxX64TelemetryDirectLifecycleCountersAreAuthoritative(t *testing.T) 
 			scope.kind,
 			scope.id,
 		)
-		want := map[runtimeabi.MemoryTelemetryV3CounterID]uint64{
-			runtimeabi.MemoryTelemetryV3CounterRequestedBytes:        0,
-			runtimeabi.MemoryTelemetryV3CounterUsableBytes:           0,
-			runtimeabi.MemoryTelemetryV3CounterLiveBytes:             0,
-			runtimeabi.MemoryTelemetryV3CounterPeakLiveBytes:         65536,
-			runtimeabi.MemoryTelemetryV3CounterLiveAllocations:       0,
-			runtimeabi.MemoryTelemetryV3CounterAllocSuccess:          1,
-			runtimeabi.MemoryTelemetryV3CounterFreeComplete:          1,
-			runtimeabi.MemoryTelemetryV3CounterLocalFree:             1,
-			runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue:         0,
-			runtimeabi.MemoryTelemetryV3CounterRemoteDrain:           0,
-			runtimeabi.MemoryTelemetryV3CounterRemotePending:         0,
-			runtimeabi.MemoryTelemetryV3CounterReservedBytes:         65536,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes:        0,
-			runtimeabi.MemoryTelemetryV3CounterDecommittedBytes:      65536,
-			runtimeabi.MemoryTelemetryV3CounterReleasedBytes:         0,
-			runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes: 65536,
-			runtimeabi.MemoryTelemetryV3CounterDropBegin:             1,
-			runtimeabi.MemoryTelemetryV3CounterDropComplete:          1,
+		want := map[runtimeabi.MemoryTelemetryV4CounterID]uint64{
+			runtimeabi.MemoryTelemetryV4CounterRequestedBytes:        0,
+			runtimeabi.MemoryTelemetryV4CounterUsableBytes:           0,
+			runtimeabi.MemoryTelemetryV4CounterLiveBytes:             0,
+			runtimeabi.MemoryTelemetryV4CounterPeakLiveBytes:         65536,
+			runtimeabi.MemoryTelemetryV4CounterLiveAllocations:       0,
+			runtimeabi.MemoryTelemetryV4CounterAllocSuccess:          1,
+			runtimeabi.MemoryTelemetryV4CounterFreeComplete:          1,
+			runtimeabi.MemoryTelemetryV4CounterLocalFree:             1,
+			runtimeabi.MemoryTelemetryV4CounterRemoteEnqueue:         0,
+			runtimeabi.MemoryTelemetryV4CounterRemoteDrain:           0,
+			runtimeabi.MemoryTelemetryV4CounterRemotePending:         0,
+			runtimeabi.MemoryTelemetryV4CounterReservedBytes:         65536,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes:        0,
+			runtimeabi.MemoryTelemetryV4CounterDecommittedBytes:      65536,
+			runtimeabi.MemoryTelemetryV4CounterReleasedBytes:         0,
+			runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes: 65536,
+			runtimeabi.MemoryTelemetryV4CounterDropBegin:             1,
+			runtimeabi.MemoryTelemetryV4CounterDropComplete:          1,
 		}
 		for counter, value := range want {
 			if counters[counter] != value {
@@ -129,14 +129,14 @@ func TestLinuxX64TelemetryDirectLifecycleCountersAreAuthoritative(t *testing.T) 
 				)
 			}
 		}
-		if counters[runtimeabi.MemoryTelemetryV3CounterAllocSuccess] !=
-			counters[runtimeabi.MemoryTelemetryV3CounterFreeComplete]+
-				counters[runtimeabi.MemoryTelemetryV3CounterLiveAllocations] {
+		if counters[runtimeabi.MemoryTelemetryV4CounterAllocSuccess] !=
+			counters[runtimeabi.MemoryTelemetryV4CounterFreeComplete]+
+				counters[runtimeabi.MemoryTelemetryV4CounterLiveAllocations] {
 			t.Fatalf("scope %d/%d allocation equality failed", scope.kind, scope.id)
 		}
-		if counters[runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue] !=
-			counters[runtimeabi.MemoryTelemetryV3CounterRemoteDrain]+
-				counters[runtimeabi.MemoryTelemetryV3CounterRemotePending] {
+		if counters[runtimeabi.MemoryTelemetryV4CounterRemoteEnqueue] !=
+			counters[runtimeabi.MemoryTelemetryV4CounterRemoteDrain]+
+				counters[runtimeabi.MemoryTelemetryV4CounterRemotePending] {
 			t.Fatalf("scope %d/%d remote equality failed", scope.kind, scope.id)
 		}
 	}
@@ -164,32 +164,32 @@ func TestLinuxX64TelemetrySpanLifecyclePreservesExactRequestedBytes(t *testing.T
 	if err != nil {
 		t.Fatalf("telemetry span child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	for _, scope := range []struct {
-		kind runtimeabi.MemoryTelemetryV3ScopeKind
+		kind runtimeabi.MemoryTelemetryV4ScopeKind
 		id   uint64
 	}{
-		{runtimeabi.MemoryTelemetryV3ScopeProcess,
+		{runtimeabi.MemoryTelemetryV4ScopeProcess,
 			runtimeabi.MemoryProcessRootDomainHandleV2},
-		{runtimeabi.MemoryTelemetryV3ScopeShard, 1},
-		{runtimeabi.MemoryTelemetryV3ScopeClass,
+		{runtimeabi.MemoryTelemetryV4ScopeShard, 1},
+		{runtimeabi.MemoryTelemetryV4ScopeClass,
 			uint64(allocationClass.ClassIndex)},
 	} {
 		counters := telemetryCountersForScopeForTest(t, output, scope.kind, scope.id)
-		want := map[runtimeabi.MemoryTelemetryV3CounterID]uint64{
-			runtimeabi.MemoryTelemetryV3CounterRequestedBytes:        0,
-			runtimeabi.MemoryTelemetryV3CounterUsableBytes:           0,
-			runtimeabi.MemoryTelemetryV3CounterPeakLiveBytes:         allocationClass.UsableBytes,
-			runtimeabi.MemoryTelemetryV3CounterAllocSuccess:          1,
-			runtimeabi.MemoryTelemetryV3CounterFreeComplete:          1,
-			runtimeabi.MemoryTelemetryV3CounterReservedBytes:         allocationClass.SpanBytes,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes:        0,
-			runtimeabi.MemoryTelemetryV3CounterDecommittedBytes:      allocationClass.SpanBytes,
-			runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes: allocationClass.SpanBytes,
-			runtimeabi.MemoryTelemetryV3CounterDropBegin:             1,
-			runtimeabi.MemoryTelemetryV3CounterDropComplete:          1,
+		want := map[runtimeabi.MemoryTelemetryV4CounterID]uint64{
+			runtimeabi.MemoryTelemetryV4CounterRequestedBytes:        0,
+			runtimeabi.MemoryTelemetryV4CounterUsableBytes:           0,
+			runtimeabi.MemoryTelemetryV4CounterPeakLiveBytes:         allocationClass.UsableBytes,
+			runtimeabi.MemoryTelemetryV4CounterAllocSuccess:          1,
+			runtimeabi.MemoryTelemetryV4CounterFreeComplete:          1,
+			runtimeabi.MemoryTelemetryV4CounterReservedBytes:         allocationClass.SpanBytes,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes:        0,
+			runtimeabi.MemoryTelemetryV4CounterDecommittedBytes:      allocationClass.SpanBytes,
+			runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes: allocationClass.SpanBytes,
+			runtimeabi.MemoryTelemetryV4CounterDropBegin:             1,
+			runtimeabi.MemoryTelemetryV4CounterDropComplete:          1,
 		}
 		for counter, value := range want {
 			if counters[counter] != value {
@@ -228,7 +228,7 @@ func testLinuxX64TelemetryRemoteEquality(
 	}
 	classID := uint64(allocationClass.ClassIndex)
 	if allocationClass.ClassIndex < 0 {
-		classID = uint64(runtimeabi.MemoryTelemetryV3DirectClassID)
+		classID = uint64(runtimeabi.MemoryTelemetryV4DirectClassID)
 	}
 	candidate, err := buildLinuxX64TelemetryCandidateObject()
 	if err != nil {
@@ -244,28 +244,28 @@ func testLinuxX64TelemetryRemoteEquality(
 	if err != nil {
 		t.Fatalf("telemetry remote child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	for _, scope := range []struct {
-		kind runtimeabi.MemoryTelemetryV3ScopeKind
+		kind runtimeabi.MemoryTelemetryV4ScopeKind
 		id   uint64
 	}{
-		{runtimeabi.MemoryTelemetryV3ScopeProcess,
+		{runtimeabi.MemoryTelemetryV4ScopeProcess,
 			runtimeabi.MemoryProcessRootDomainHandleV2},
-		{runtimeabi.MemoryTelemetryV3ScopeShard, 1},
-		{runtimeabi.MemoryTelemetryV3ScopeClass, classID},
+		{runtimeabi.MemoryTelemetryV4ScopeShard, 1},
+		{runtimeabi.MemoryTelemetryV4ScopeClass, classID},
 	} {
 		counters := telemetryCountersForScopeForTest(t, output, scope.kind, scope.id)
-		want := map[runtimeabi.MemoryTelemetryV3CounterID]uint64{
-			runtimeabi.MemoryTelemetryV3CounterLiveAllocations: 1,
-			runtimeabi.MemoryTelemetryV3CounterAllocSuccess:    2,
-			runtimeabi.MemoryTelemetryV3CounterFreeComplete:    1,
-			runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue:   1,
-			runtimeabi.MemoryTelemetryV3CounterRemoteDrain:     1,
-			runtimeabi.MemoryTelemetryV3CounterRemotePending:   0,
-			runtimeabi.MemoryTelemetryV3CounterQueueDepth:      0,
-			runtimeabi.MemoryTelemetryV3CounterReuse:           1,
+		want := map[runtimeabi.MemoryTelemetryV4CounterID]uint64{
+			runtimeabi.MemoryTelemetryV4CounterLiveAllocations: 1,
+			runtimeabi.MemoryTelemetryV4CounterAllocSuccess:    2,
+			runtimeabi.MemoryTelemetryV4CounterFreeComplete:    1,
+			runtimeabi.MemoryTelemetryV4CounterRemoteEnqueue:   1,
+			runtimeabi.MemoryTelemetryV4CounterRemoteDrain:     1,
+			runtimeabi.MemoryTelemetryV4CounterRemotePending:   0,
+			runtimeabi.MemoryTelemetryV4CounterQueueDepth:      0,
+			runtimeabi.MemoryTelemetryV4CounterReuse:           1,
 		}
 		for counter, value := range want {
 			if counters[counter] != value {
@@ -277,11 +277,11 @@ func testLinuxX64TelemetryRemoteEquality(
 		}
 	}
 	foreign := telemetryCountersForScopeForTest(
-		t, output, runtimeabi.MemoryTelemetryV3ScopeShard, 2,
+		t, output, runtimeabi.MemoryTelemetryV4ScopeShard, 2,
 	)
-	if foreign[runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue] != 0 ||
-		foreign[runtimeabi.MemoryTelemetryV3CounterRemoteDrain] != 0 ||
-		foreign[runtimeabi.MemoryTelemetryV3CounterDropComplete] != 1 {
+	if foreign[runtimeabi.MemoryTelemetryV4CounterRemoteEnqueue] != 0 ||
+		foreign[runtimeabi.MemoryTelemetryV4CounterRemoteDrain] != 0 ||
+		foreign[runtimeabi.MemoryTelemetryV4CounterDropComplete] != 1 {
 		t.Fatalf("foreign shard counters = %+v", foreign)
 	}
 }
@@ -301,33 +301,33 @@ func TestLinuxX64TelemetryWorkerAndDomainScopesAreCanonical(t *testing.T) {
 	if err != nil {
 		t.Fatalf("telemetry worker/domain child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
-	header, err := runtimeabi.DecodeMemoryTelemetryV3Header(output)
+	header, err := runtimeabi.DecodeMemoryTelemetryV4Header(output)
 	if err != nil || header.DirectoryCount != 50 {
 		t.Fatalf("worker/domain header = %+v, %v", header, err)
 	}
 	entries := telemetryDirectoryEntriesForTest(t, output)
-	parentHandle := uint64(0x0000000100000002)
-	childHandle := uint64(0x0000000200000003)
-	wantPrefix := []runtimeabi.MemoryTelemetryV3DirectoryEntry{
+	parentHandle := uint64(0x0000000200000001)
+	childHandle := uint64(0x0000000300000002)
+	wantPrefix := []runtimeabi.MemoryTelemetryV4DirectoryEntry{
 		{
-			ScopeKind: runtimeabi.MemoryTelemetryV3ScopeProcess,
+			ScopeKind: runtimeabi.MemoryTelemetryV4ScopeProcess,
 			ScopeID:   runtimeabi.MemoryProcessRootDomainHandleV2,
 		},
 		{
-			ScopeKind:     runtimeabi.MemoryTelemetryV3ScopeShard,
+			ScopeKind:     runtimeabi.MemoryTelemetryV4ScopeShard,
 			ScopeID:       1,
 			ParentScopeID: runtimeabi.MemoryProcessRootDomainHandleV2,
 		},
 		{
-			ScopeKind:     runtimeabi.MemoryTelemetryV3ScopeDomain,
+			ScopeKind:     runtimeabi.MemoryTelemetryV4ScopeDomain,
 			ScopeID:       parentHandle,
 			ParentScopeID: runtimeabi.MemoryProcessRootDomainHandleV2,
 		},
 		{
-			ScopeKind:     runtimeabi.MemoryTelemetryV3ScopeDomain,
+			ScopeKind:     runtimeabi.MemoryTelemetryV4ScopeDomain,
 			ScopeID:       childHandle,
 			ParentScopeID: parentHandle,
 		},
@@ -342,22 +342,22 @@ func TestLinuxX64TelemetryWorkerAndDomainScopesAreCanonical(t *testing.T) {
 	process := telemetryCountersForScopeForTest(
 		t,
 		output,
-		runtimeabi.MemoryTelemetryV3ScopeProcess,
+		runtimeabi.MemoryTelemetryV4ScopeProcess,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
 	)
-	if process[runtimeabi.MemoryTelemetryV3CounterWorkerCount] != 1 ||
-		process[runtimeabi.MemoryTelemetryV3CounterAllocatorMode] != 1 {
+	if process[runtimeabi.MemoryTelemetryV4CounterWorkerCount] != 1 ||
+		process[runtimeabi.MemoryTelemetryV4CounterAllocatorMode] != 1 {
 		t.Fatalf("process worker/mode counters = %+v", process)
 	}
 	shard := telemetryCountersForScopeForTest(
-		t, output, runtimeabi.MemoryTelemetryV3ScopeShard, 1,
+		t, output, runtimeabi.MemoryTelemetryV4ScopeShard, 1,
 	)
-	if shard[runtimeabi.MemoryTelemetryV3CounterAllocatorMode] != 1 {
+	if shard[runtimeabi.MemoryTelemetryV4CounterAllocatorMode] != 1 {
 		t.Fatalf("shard allocator mode = %+v", shard)
 	}
 	for _, handle := range []uint64{parentHandle, childHandle} {
 		domain := telemetryCountersForScopeForTest(
-			t, output, runtimeabi.MemoryTelemetryV3ScopeDomain, handle,
+			t, output, runtimeabi.MemoryTelemetryV4ScopeDomain, handle,
 		)
 		for counter, value := range domain {
 			if value != 0 {
@@ -382,29 +382,29 @@ func TestLinuxX64TelemetryFailedAllocationDoesNotAdvanceCounters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("telemetry allocation fault child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	for _, scope := range []struct {
-		kind runtimeabi.MemoryTelemetryV3ScopeKind
+		kind runtimeabi.MemoryTelemetryV4ScopeKind
 		id   uint64
 	}{
-		{runtimeabi.MemoryTelemetryV3ScopeProcess,
+		{runtimeabi.MemoryTelemetryV4ScopeProcess,
 			runtimeabi.MemoryProcessRootDomainHandleV2},
-		{runtimeabi.MemoryTelemetryV3ScopeShard, 1},
-		{runtimeabi.MemoryTelemetryV3ScopeClass,
-			uint64(runtimeabi.MemoryTelemetryV3DirectClassID)},
+		{runtimeabi.MemoryTelemetryV4ScopeShard, 1},
+		{runtimeabi.MemoryTelemetryV4ScopeClass,
+			uint64(runtimeabi.MemoryTelemetryV4DirectClassID)},
 	} {
 		counters := telemetryCountersForScopeForTest(t, output, scope.kind, scope.id)
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterRequestedBytes,
-			runtimeabi.MemoryTelemetryV3CounterUsableBytes,
-			runtimeabi.MemoryTelemetryV3CounterLiveBytes,
-			runtimeabi.MemoryTelemetryV3CounterPeakLiveBytes,
-			runtimeabi.MemoryTelemetryV3CounterLiveAllocations,
-			runtimeabi.MemoryTelemetryV3CounterAllocSuccess,
-			runtimeabi.MemoryTelemetryV3CounterReservedBytes,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterRequestedBytes,
+			runtimeabi.MemoryTelemetryV4CounterUsableBytes,
+			runtimeabi.MemoryTelemetryV4CounterLiveBytes,
+			runtimeabi.MemoryTelemetryV4CounterPeakLiveBytes,
+			runtimeabi.MemoryTelemetryV4CounterLiveAllocations,
+			runtimeabi.MemoryTelemetryV4CounterAllocSuccess,
+			runtimeabi.MemoryTelemetryV4CounterReservedBytes,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes,
 		} {
 			if counters[counter] != 0 {
 				t.Fatalf(
@@ -433,7 +433,7 @@ func TestLinuxX64TelemetryTrimReleasesCachedMappingsExactly(t *testing.T) {
 			classID := uint64(allocationClass.ClassIndex)
 			mappingBytes := allocationClass.SpanBytes
 			if allocationClass.ClassIndex < 0 {
-				classID = uint64(runtimeabi.MemoryTelemetryV3DirectClassID)
+				classID = uint64(runtimeabi.MemoryTelemetryV4DirectClassID)
 				mappingBytes = allocationClass.UsableBytes
 			}
 			candidate, err := buildLinuxX64TelemetryCandidateObject()
@@ -450,30 +450,30 @@ func TestLinuxX64TelemetryTrimReleasesCachedMappingsExactly(t *testing.T) {
 			if err != nil {
 				t.Fatalf("telemetry trim child: %v", err)
 			}
-			if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-				t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+			if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+				t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 			}
 			for _, scope := range []struct {
-				kind runtimeabi.MemoryTelemetryV3ScopeKind
+				kind runtimeabi.MemoryTelemetryV4ScopeKind
 				id   uint64
 			}{
-				{runtimeabi.MemoryTelemetryV3ScopeProcess,
+				{runtimeabi.MemoryTelemetryV4ScopeProcess,
 					runtimeabi.MemoryProcessRootDomainHandleV2},
-				{runtimeabi.MemoryTelemetryV3ScopeShard, 1},
-				{runtimeabi.MemoryTelemetryV3ScopeClass, classID},
+				{runtimeabi.MemoryTelemetryV4ScopeShard, 1},
+				{runtimeabi.MemoryTelemetryV4ScopeClass, classID},
 			} {
 				counters := telemetryCountersForScopeForTest(
 					t, output, scope.kind, scope.id,
 				)
-				want := map[runtimeabi.MemoryTelemetryV3CounterID]uint64{
-					runtimeabi.MemoryTelemetryV3CounterReservedBytes:         0,
-					runtimeabi.MemoryTelemetryV3CounterCommittedBytes:        0,
-					runtimeabi.MemoryTelemetryV3CounterDecommittedBytes:      mappingBytes,
-					runtimeabi.MemoryTelemetryV3CounterReleasedBytes:         mappingBytes,
-					runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes: 0,
-					runtimeabi.MemoryTelemetryV3CounterLiveAllocations:       0,
-					runtimeabi.MemoryTelemetryV3CounterAllocSuccess:          1,
-					runtimeabi.MemoryTelemetryV3CounterFreeComplete:          1,
+				want := map[runtimeabi.MemoryTelemetryV4CounterID]uint64{
+					runtimeabi.MemoryTelemetryV4CounterReservedBytes:         0,
+					runtimeabi.MemoryTelemetryV4CounterCommittedBytes:        0,
+					runtimeabi.MemoryTelemetryV4CounterDecommittedBytes:      mappingBytes,
+					runtimeabi.MemoryTelemetryV4CounterReleasedBytes:         mappingBytes,
+					runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes: 0,
+					runtimeabi.MemoryTelemetryV4CounterLiveAllocations:       0,
+					runtimeabi.MemoryTelemetryV4CounterAllocSuccess:          1,
+					runtimeabi.MemoryTelemetryV4CounterFreeComplete:          1,
 				}
 				for counter, value := range want {
 					if counters[counter] != value {
@@ -495,19 +495,19 @@ func TestLinuxX64TelemetryTrimReleasesCachedMappingsExactly(t *testing.T) {
 func telemetryDirectoryEntriesForTest(
 	t *testing.T,
 	snapshot []byte,
-) []runtimeabi.MemoryTelemetryV3DirectoryEntry {
+) []runtimeabi.MemoryTelemetryV4DirectoryEntry {
 	t.Helper()
-	header, err := runtimeabi.DecodeMemoryTelemetryV3Header(snapshot)
+	header, err := runtimeabi.DecodeMemoryTelemetryV4Header(snapshot)
 	if err != nil {
-		t.Fatalf("DecodeMemoryTelemetryV3Header: %v", err)
+		t.Fatalf("DecodeMemoryTelemetryV4Header: %v", err)
 	}
-	entries := make([]runtimeabi.MemoryTelemetryV3DirectoryEntry, 0, header.DirectoryCount)
+	entries := make([]runtimeabi.MemoryTelemetryV4DirectoryEntry, 0, header.DirectoryCount)
 	for index := uint32(0); index < header.DirectoryCount; index++ {
 		offset := int(header.DirectoryOffset) +
-			int(index)*runtimeabi.MemoryRuntimeTelemetryDirectoryEntryBytesV3
-		entry, err := runtimeabi.DecodeMemoryTelemetryV3DirectoryEntry(snapshot[offset:])
+			int(index)*runtimeabi.MemoryRuntimeTelemetryDirectoryEntryBytesV4
+		entry, err := runtimeabi.DecodeMemoryTelemetryV4DirectoryEntry(snapshot[offset:])
 		if err != nil {
-			t.Fatalf("DecodeMemoryTelemetryV3DirectoryEntry: %v", err)
+			t.Fatalf("DecodeMemoryTelemetryV4DirectoryEntry: %v", err)
 		}
 		entries = append(entries, entry)
 	}
@@ -517,35 +517,35 @@ func telemetryDirectoryEntriesForTest(
 func telemetryCountersForScopeForTest(
 	t *testing.T,
 	snapshot []byte,
-	kind runtimeabi.MemoryTelemetryV3ScopeKind,
+	kind runtimeabi.MemoryTelemetryV4ScopeKind,
 	id uint64,
-) map[runtimeabi.MemoryTelemetryV3CounterID]uint64 {
+) map[runtimeabi.MemoryTelemetryV4CounterID]uint64 {
 	t.Helper()
-	header, err := runtimeabi.DecodeMemoryTelemetryV3Header(snapshot)
+	header, err := runtimeabi.DecodeMemoryTelemetryV4Header(snapshot)
 	if err != nil {
-		t.Fatalf("DecodeMemoryTelemetryV3Header: %v", err)
+		t.Fatalf("DecodeMemoryTelemetryV4Header: %v", err)
 	}
 	for index := uint32(0); index < header.DirectoryCount; index++ {
 		offset := int(header.DirectoryOffset) +
-			int(index)*runtimeabi.MemoryRuntimeTelemetryDirectoryEntryBytesV3
-		entry, err := runtimeabi.DecodeMemoryTelemetryV3DirectoryEntry(
+			int(index)*runtimeabi.MemoryRuntimeTelemetryDirectoryEntryBytesV4
+		entry, err := runtimeabi.DecodeMemoryTelemetryV4DirectoryEntry(
 			snapshot[offset:],
 		)
 		if err != nil {
-			t.Fatalf("DecodeMemoryTelemetryV3DirectoryEntry: %v", err)
+			t.Fatalf("DecodeMemoryTelemetryV4DirectoryEntry: %v", err)
 		}
 		if entry.ScopeKind != kind || entry.ScopeID != id {
 			continue
 		}
-		out := make(map[runtimeabi.MemoryTelemetryV3CounterID]uint64)
+		out := make(map[runtimeabi.MemoryTelemetryV4CounterID]uint64)
 		for recordIndex := uint32(0); recordIndex < entry.RecordCount; recordIndex++ {
 			recordOffset := int(entry.RecordsOffset) +
-				int(recordIndex)*runtimeabi.MemoryRuntimeTelemetryCounterRecordBytesV3
-			record, err := runtimeabi.DecodeMemoryTelemetryV3CounterRecord(
+				int(recordIndex)*runtimeabi.MemoryRuntimeTelemetryCounterRecordBytesV4
+			record, err := runtimeabi.DecodeMemoryTelemetryV4CounterRecord(
 				snapshot[recordOffset:],
 			)
 			if err != nil {
-				t.Fatalf("DecodeMemoryTelemetryV3CounterRecord: %v", err)
+				t.Fatalf("DecodeMemoryTelemetryV4CounterRecord: %v", err)
 			}
 			out[record.CounterID] = record.Value
 		}
@@ -560,7 +560,7 @@ func telemetrySnapshotMainObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 4)
 	doneJumps := make([]int, 0, 8)
 	emitWorkerTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -626,7 +626,7 @@ func telemetrySnapshotMainObjectForTest() *tobj.Object {
 	unmappedAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, 75, &doneJumps)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -657,7 +657,7 @@ func telemetrySizingMainObjectForTest() *tobj.Object {
 	emitLifecycleFailureForTest(e, 141, &doneJumps)
 	patchMemoryRuntimeJump(e, preInitSizeZeroAt, len(e.Buf))
 
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 142, &doneJumps,
 	)
@@ -744,7 +744,7 @@ func telemetrySizingMainObjectForTest() *tobj.Object {
 	patchMemoryRuntimeJump(e, undersizedUnmappedAt, len(e.Buf))
 
 	emitTelemetrySnapshotWriteForTest(e, &relocs, 153, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 158, &doneJumps,
 	)
@@ -767,7 +767,7 @@ func telemetryLifecycleMainObjectForTest(requested uint32) *tobj.Object {
 	doneJumps := make([]int, 0, 16)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -782,7 +782,7 @@ func telemetryLifecycleMainObjectForTest(requested uint32) *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -870,7 +870,7 @@ func telemetryRemoteSpanMainObjectForTest(requested uint32) *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 100, &doneJumps,
 	)
@@ -879,7 +879,7 @@ func telemetryRemoteSpanMainObjectForTest(requested uint32) *tobj.Object {
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 101, &doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 102, &doneJumps,
 	)
@@ -904,7 +904,7 @@ func telemetryRemoteSpanMainObjectForTest(requested uint32) *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 1, 108, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 109, &doneJumps,
 	)
@@ -976,10 +976,11 @@ func telemetryWorkerDomainMainObjectForTest() *tobj.Object {
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 160, &doneJumps,
 	)
+	emitDomainBindRequestOwnerForTest(e, &relocs)
 	emitWorkerAttachForTest(e, &relocs, 5201, 0x7171, 0, 1)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 161, &doneJumps,
@@ -989,30 +990,30 @@ func telemetryWorkerDomainMainObjectForTest() *tobj.Object {
 		e,
 		&relocs,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
-		runtimeabi.MemoryDomainTaskV2,
-		runtimeabi.MemoryDomainOwnerTaskV2,
+		runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2,
 		7001,
-		0,
-	)
+		runtimeabi.MemoryDomainBudgetRequestV2)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 162, &doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd5)       // mov r13, rdx
 	e.Emit(0x48, 0x89, 0x14, 0x24) // mov [rsp], rdx
+	emitDomainForgeNestedParentForTest(e, &relocs, 13, 7001, 7002)
 	emitDomainOpenRegisterForTest(
 		e,
 		&relocs,
 		13,
-		runtimeabi.MemoryDomainActorV2,
-		runtimeabi.MemoryDomainOwnerActorV2,
+		runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2,
 		7002,
-		0,
-	)
+		runtimeabi.MemoryDomainBudgetRequestV2)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 163, &doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd6)             // mov r14, rdx
 	e.Emit(0x48, 0x89, 0x54, 0x24, 0x08) // mov [rsp+8], rdx
+	emitDomainRestoreNestedParentForTest(e, &relocs, 13)
 	emitTelemetrySnapshotWriteForTest(e, &relocs, 164, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x7c, 0x24, 0x08) // mov r15, [rsp+8]
 	emitDomainCloseRegisterForTest(e, &relocs, 15)
@@ -1035,7 +1036,7 @@ func telemetryAllocationFaultMainObjectForTest() *tobj.Object {
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 180, &doneJumps,
 	)
@@ -1069,7 +1070,7 @@ func telemetryAllocationFaultMainObjectForTest() *tobj.Object {
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
 
 	emitDirectInstallSyscallErrnoFilterForTest(e, linuxSysMmap, 5, 184)
-	emitDirectAllocateForTest(e, &relocs, 65536, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 65536, 16)
 	const packedEIO = uint64(5)<<32 |
 		uint64(runtimeabi.MemoryRuntimeV2StatusOSError)
 	emitWorkerPackedStatusCheckForTest(e, packedEIO, 186, &doneJumps)
@@ -1111,7 +1112,7 @@ func telemetryTrimMainObjectForTest(requested uint32) *tobj.Object {
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 200, &doneJumps,
 	)
@@ -1120,7 +1121,7 @@ func telemetryTrimMainObjectForTest(requested uint32) *tobj.Object {
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 201, &doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 202, &doneJumps,
 	)

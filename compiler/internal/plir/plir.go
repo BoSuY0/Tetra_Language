@@ -49,13 +49,15 @@ type Function struct {
 }
 
 type CleanupAction struct {
-	Kind                string   `json:"kind"`
-	OwnerPath           string   `json:"owner_path,omitempty"`
-	Source              string   `json:"source"`
-	Order               int      `json:"order"`
-	ReleaseBindingID    string   `json:"release_binding_id,omitempty"`
-	ReleaseDescriptorID string   `json:"release_descriptor_id,omitempty"`
-	GuardIDs            []string `json:"guard_ids,omitempty"`
+	Kind                  string                    `json:"kind"`
+	OwnerPath             string                    `json:"owner_path,omitempty"`
+	Source                string                    `json:"source"`
+	Order                 int                       `json:"order"`
+	ReleaseBindingID      string                    `json:"release_binding_id,omitempty"`
+	ReleaseDescriptorID   string                    `json:"release_descriptor_id,omitempty"`
+	GuardIDs              []string                  `json:"guard_ids,omitempty"`
+	LeafPath              string                    `json:"leaf_path,omitempty"`
+	AggregateFieldCleanup []AggregateRestoreStageV1 `json:"aggregate_field_cleanup,omitempty"`
 }
 
 type FunctionSummary struct {
@@ -414,17 +416,34 @@ const (
 )
 
 type Operation struct {
-	ID           string         `json:"id"`
-	Kind         OperationKind  `json:"kind"`
-	Block        string         `json:"block,omitempty"`
-	Source       string         `json:"source,omitempty"`
-	Inputs       []string       `json:"inputs,omitempty"`
-	Outputs      []string       `json:"outputs,omitempty"`
-	CallDispatch CallDispatch   `json:"call_dispatch,omitempty"`
-	CallTarget   string         `json:"call_target,omitempty"`
-	UnsafeClass  UnsafeClass    `json:"unsafe_class,omitempty"`
-	Note         string         `json:"note,omitempty"`
-	ReleaseUses  []ReleaseUseV1 `json:"release_uses,omitempty"`
+	ID                   string                       `json:"id"`
+	Kind                 OperationKind                `json:"kind"`
+	Block                string                       `json:"block,omitempty"`
+	Source               string                       `json:"source,omitempty"`
+	Inputs               []string                     `json:"inputs,omitempty"`
+	Outputs              []string                     `json:"outputs,omitempty"`
+	CallDispatch         CallDispatch                 `json:"call_dispatch,omitempty"`
+	CallTarget           string                       `json:"call_target,omitempty"`
+	UnsafeClass          UnsafeClass                  `json:"unsafe_class,omitempty"`
+	Note                 string                       `json:"note,omitempty"`
+	ReleaseUses          []ReleaseUseV1               `json:"release_uses,omitempty"`
+	CallOutcome          *CallOutcomeV1               `json:"call_outcome,omitempty"`
+	RawMatch             *RawMatchV1                  `json:"raw_match,omitempty"`
+	RawCall              *RawCallV3                   `json:"raw_call,omitempty"`
+	RawBorrow            *RawBorrowV1                 `json:"raw_borrow,omitempty"`
+	RawAccess            *RawAccessV1                 `json:"raw_access,omitempty"`
+	AggregateTransfers   []ReleaseAggregateTransferV1 `json:"aggregate_release_transfers,omitempty"`
+	AggregateConstructor []ReleaseAggregateTransferV1 `json:"aggregate_release_construction,omitempty"`
+	AggregateOrigin      string                       `json:"aggregate_release_origin,omitempty"`
+	AggregateViews       []AggregateViewFieldV1       `json:"aggregate_view_fields,omitempty"`
+	InactiveInout        []InactiveInoutArgumentV1    `json:"inactive_inout_arguments,omitempty"`
+
+	AggregateOverwriteOrigin string `json:"aggregate_overwrite_origin,omitempty"`
+
+	AggregateFieldReplacement *AggregateFieldDeltaV1 `json:"aggregate_field_replacement,omitempty"`
+	AggregateFieldRestore     *AggregateRestoreV1    `json:"aggregate_field_restore,omitempty"`
+	AggregateFieldStage       *AggregateStageV1      `json:"aggregate_field_stage,omitempty"`
+	AggregateStageDrop        *AggregateStageDropV1  `json:"aggregate_stage_drop,omitempty"`
 }
 
 type ReleaseUseRole string
@@ -438,6 +457,7 @@ const (
 
 type ReleaseUseV1 struct {
 	Role         ReleaseUseRole `json:"role"`
+	LeafPath     string         `json:"leaf_path,omitempty"`
 	BindingID    string         `json:"binding_id"`
 	DescriptorID string         `json:"descriptor_id"`
 	GuardIDs     []string       `json:"guard_ids,omitempty"`
@@ -460,6 +480,23 @@ type BasicBlock struct {
 	Succs  []string `json:"succs,omitempty"`
 	Ops    []string `json:"ops,omitempty"`
 	Source string   `json:"source,omitempty"`
+}
+
+// CallOutcomeV1 separates the exceptional edge from successful owner birth.
+// A produce use on this call applies only to SuccessBlock. Argument consumes
+// precede both edges. FailureBlock must end in authenticated try cleanup.
+type CallOutcomeV1 struct {
+	TrySource    string `json:"try_source"`
+	SuccessBlock string `json:"success_block"`
+	FailureBlock string `json:"failure_block"`
+}
+
+// RawMatchV1 consumes one raw.FreeResult input before either edge. Outputs
+// are the returned raw.Allocation and raw.FreeError, published only on the
+// rejected edge. Both case paths must terminate without a join.
+type RawMatchV1 struct {
+	FreedBlock    string `json:"freed_block"`
+	RejectedBlock string `json:"rejected_block"`
 }
 
 type DominatorRow struct {
@@ -548,6 +585,10 @@ const (
 	OpReturn              OperationKind = "return"
 	OpSliceWindow         OperationKind = "slice_window"
 	OpUnsafe              OperationKind = "unsafe_boundary"
+	OpScopeExit           OperationKind = "scope_exit"
+	OpTryFailure          OperationKind = "try_failure"
+	OpRawMatch            OperationKind = "raw_match"
+	OpRawFreed            OperationKind = "raw_freed"
 )
 
 type FactKind int
@@ -814,46 +855,50 @@ func operationCallTarget(note string) string {
 }
 
 type builder struct {
-	fn                      semantics.CheckedFunc
-	funcs                   map[string]semantics.FuncSig
-	globals                 map[string]semantics.GlobalInfo
-	types                   map[string]*semantics.TypeInfo
-	values                  map[string]Value
-	valueSeq                int
-	factSeq                 int
-	opSeq                   int
-	blockSeq                int
-	blockIndex              map[string]int
-	current                 string
-	ops                     []Operation
-	facts                   []Fact
-	blocks                  []BasicBlock
-	proofGuards             []ProofGuard
-	proofUses               []ProofUse
-	proofTerms              []ProofTerm
-	rangeFacts              []RangeFact
-	activeProof             []rangeProof
-	zeroLocals              map[string]bool
-	constIntLocals          map[string]int64
-	lenBoundLocals          map[string]string
-	externalLocals          map[string]bool
-	invalidLocals           map[string]bool
-	rawExposedRoots         map[string]bool
-	noAliasInvalidatedRoots map[string]string
-	islandTokens            map[string]islandTokenState
-	rawPointerRoots         map[string]string
-	rawPointerBytes         map[string]int64
-	rawPointerOffsets       map[string]int64
-	callBoundaryLenProof    corerangeproof.CallBoundaryLenProof
-	helperSummaryProof      corerangeproof.HelperSummaryProof
-	helperOffsetProof       corerangeproof.HelperOffsetProof
-	releasePool             ReleaseDescriptorPoolV1
-	releaseBindings         []ReleaseBindingV1
-	releaseBindingByValue   map[string]string
-	releaseBindingByID      map[string]ReleaseBindingV1
-	releaseBirthByOwner     map[string][]string
-	releaseExpectedByValue  map[string]string
-	releaseErr              error
+	rawBorrowScopes            []string
+	rawBorrowValues            map[string]RawBorrowV1
+	fn                         semantics.CheckedFunc
+	funcs                      map[string]semantics.FuncSig
+	globals                    map[string]semantics.GlobalInfo
+	types                      map[string]*semantics.TypeInfo
+	values                     map[string]Value
+	valueSeq                   int
+	factSeq                    int
+	opSeq                      int
+	blockSeq                   int
+	blockIndex                 map[string]int
+	current                    string
+	ops                        []Operation
+	facts                      []Fact
+	blocks                     []BasicBlock
+	proofGuards                []ProofGuard
+	proofUses                  []ProofUse
+	proofTerms                 []ProofTerm
+	rangeFacts                 []RangeFact
+	activeProof                []rangeProof
+	zeroLocals                 map[string]bool
+	constIntLocals             map[string]int64
+	lenBoundLocals             map[string]string
+	externalLocals             map[string]bool
+	invalidLocals              map[string]bool
+	rawExposedRoots            map[string]bool
+	noAliasInvalidatedRoots    map[string]string
+	islandTokens               map[string]islandTokenState
+	rawPointerRoots            map[string]string
+	rawPointerBytes            map[string]int64
+	rawPointerOffsets          map[string]int64
+	callBoundaryLenProof       corerangeproof.CallBoundaryLenProof
+	helperSummaryProof         corerangeproof.HelperSummaryProof
+	helperOffsetProof          corerangeproof.HelperOffsetProof
+	releasePool                ReleaseDescriptorPoolV1
+	releaseBindings            []ReleaseBindingV1
+	releaseBindingByValue      map[string]string
+	releaseBindingByID         map[string]ReleaseBindingV1
+	releaseBirthByOwner        map[string][]string
+	releaseExpectedByValue     map[string]string
+	releaseErr                 error
+	aggregateReleaseCandidates map[string]aggregateReleaseCandidateV1
+	aggregateFieldStages       map[string]map[string]AggregateRestoreStageV1
 }
 
 type islandTokenState struct {
@@ -1069,7 +1114,12 @@ func (b *builder) function() (Function, error) {
 			return Function{}, err
 		}
 	} else if b.releaseLifecycleHasControlFlow() &&
-		b.hasMaterializedReleaseLifecycle() {
+		b.hasMaterializedReleaseLifecycle() &&
+		!b.hasCanonicalLoopLocalAllocationDropLifecycle() &&
+		!b.hasCanonicalAllocationEarlyReturnV1() && !b.hasCanonicalRawTryReleaseV1() {
+		if b.releaseErr != nil {
+			return Function{}, b.releaseErr
+		}
 		return Function{}, fmt.Errorf(
 			("plir: %s materialized control-flow release lifecycle lacks " +
 				"semantic quarantine"),
@@ -1078,6 +1128,8 @@ func (b *builder) function() (Function, error) {
 	}
 	if releaseUnsupported != nil {
 		b.clearNonLinearReleaseLifecycle()
+	} else if err := b.verifyLocalAggregateCleanupBindingsV1(); err != nil {
+		return Function{}, err
 	}
 	values := make([]Value, 0, len(b.values))
 	for _, value := range b.values {
@@ -1108,6 +1160,9 @@ func (b *builder) function() (Function, error) {
 	cleanupPlan := []CleanupAction(nil)
 	if releaseUnsupported == nil {
 		cleanupPlan = b.cleanupPlan()
+		if b.releaseErr != nil {
+			return Function{}, b.releaseErr
+		}
 	}
 	cleanupDigest, err := CleanupPlanDigest(cleanupPlan)
 	if err != nil {
@@ -1150,6 +1205,145 @@ func (b *builder) hasMaterializedReleaseLifecycle() bool {
 	return false
 }
 
+// hasCanonicalLoopLocalAllocationDropLifecycle recognizes the only non-linear
+// lifecycle admitted without a semantic unsupported marker. A while header and
+// its zero-iteration exit begin with no live owner. Each body traversal creates
+// and drops every binding before its backedge, so the same empty state is the
+// fixed point at the header.
+func (b *builder) hasCanonicalLoopLocalAllocationDropLifecycle() bool {
+	if b == nil || len(b.releaseBindings) == 0 {
+		return false
+	}
+	blocks := make(map[string]BasicBlock, len(b.blocks))
+	for _, block := range b.blocks {
+		blocks[block.ID] = block
+	}
+	if len(blocks) != 4 {
+		return false
+	}
+	entry := BasicBlock{}
+	header := BasicBlock{}
+	body := BasicBlock{}
+	after := BasicBlock{}
+	for _, block := range b.blocks {
+		if block.Entry {
+			if entry.ID != "" {
+				return false
+			}
+			entry = block
+		}
+		switch block.Kind {
+		case "while_header":
+			header = block
+		case "while_body":
+			body = block
+		case "while_after":
+			after = block
+		}
+	}
+	if entry.ID == "" || entry.Kind != "entry" || len(entry.Preds) != 0 ||
+		header.ID == "" || body.ID == "" || after.ID == "" ||
+		!sameUniquePLIRIDs(entry.Succs, []string{header.ID}) ||
+		!sameUniquePLIRIDs(header.Preds, []string{entry.ID, body.ID}) ||
+		!sameUniquePLIRIDs(header.Succs, []string{body.ID, after.ID}) ||
+		!sameUniquePLIRIDs(body.Preds, []string{header.ID}) ||
+		!sameUniquePLIRIDs(body.Succs, []string{header.ID}) ||
+		!sameUniquePLIRIDs(after.Preds, []string{header.ID}) || len(after.Succs) != 0 {
+		return false
+	}
+	uses := make(map[string][]Operation, len(b.releaseBindings))
+	roles := make(map[string][]ReleaseUseV1, len(b.releaseBindings))
+	for _, op := range b.ops {
+		if op.Kind == OpForSlice || op.Kind == OpControlFlowBoundary {
+			return false
+		}
+		if op.Kind == OpGuard {
+			block, ok := blocks[op.Block]
+			if !ok || block.Kind != "while_header" {
+				return false
+			}
+		}
+		for _, use := range op.ReleaseUses {
+			uses[use.BindingID] = append(uses[use.BindingID], op)
+			roles[use.BindingID] = append(roles[use.BindingID], use)
+		}
+	}
+	for _, binding := range b.releaseBindings {
+		if strings.HasPrefix(binding.BirthID, "entry:param:") {
+			return false
+		}
+		bindingUses := uses[binding.ID]
+		if len(bindingUses) != 2 || len(roles[binding.ID]) != 2 {
+			return false
+		}
+		var bodyID string
+		produces, drops := 0, 0
+		for index, use := range roles[binding.ID] {
+			op := bindingUses[index]
+			block, ok := blocks[op.Block]
+			if !ok || block.Kind != "while_body" || use.LeafPath != "" {
+				return false
+			}
+			if bodyID == "" {
+				bodyID = block.ID
+			} else if bodyID != block.ID {
+				return false
+			}
+			switch use.Role {
+			case ReleaseUseProduce:
+				produces++
+			case ReleaseUseDrop:
+				drops++
+			default:
+				return false
+			}
+		}
+		if produces != 1 || drops != 1 || !canonicalWhileBodyBackedge(blocks, bodyID) {
+			return false
+		}
+	}
+	for _, binding := range b.releaseBindings {
+		value := b.values[binding.ValueID]
+		value.Escape = EscapeNoEscape
+		value.Borrow = BorrowNone
+		b.values[binding.ValueID] = value
+	}
+	return true
+}
+
+func canonicalWhileBodyBackedge(blocks map[string]BasicBlock, bodyID string) bool {
+	body, ok := blocks[bodyID]
+	if !ok || len(body.Succs) != 1 {
+		return false
+	}
+	header, ok := blocks[body.Succs[0]]
+	if !ok || header.Kind != "while_header" ||
+		!containsPLIRBlockID(header.Succs, bodyID) || len(header.Succs) != 2 ||
+		!containsPLIRBlockID(header.Preds, bodyID) {
+		return false
+	}
+	for _, successor := range header.Succs {
+		if successor == bodyID {
+			continue
+		}
+		after, ok := blocks[successor]
+		if !ok || after.Kind != "while_after" ||
+			!containsPLIRBlockID(after.Preds, header.ID) {
+			return false
+		}
+	}
+	return true
+}
+
+func containsPLIRBlockID(ids []string, want string) bool {
+	for _, id := range ids {
+		if id == want {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *builder) clearNonLinearReleaseLifecycle() {
 	if b == nil {
 		return
@@ -1161,6 +1355,16 @@ func (b *builder) clearNonLinearReleaseLifecycle() {
 	b.releaseExpectedByValue = map[string]string{}
 	for index := range b.ops {
 		b.ops[index].ReleaseUses = nil
+		b.ops[index].AggregateTransfers = nil
+		b.ops[index].AggregateConstructor = nil
+		b.ops[index].AggregateViews = nil
+		b.ops[index].InactiveInout = nil
+		b.ops[index].AggregateOrigin = ""
+		b.ops[index].AggregateOverwriteOrigin = ""
+		b.ops[index].AggregateFieldReplacement = nil
+		b.ops[index].AggregateFieldRestore = nil
+		b.ops[index].AggregateFieldStage = nil
+		b.ops[index].AggregateStageDrop = nil
 	}
 	for id, value := range b.values {
 		if value.Kind == ValueOwnerToken || value.Kind == ValueDropState {

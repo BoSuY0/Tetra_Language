@@ -20,11 +20,11 @@ func TestLinuxX64WorkerCandidateExtendsLifecycleWithoutAdvertisingV2(
 	}
 	v1Count := len(runtimeabi.MemoryRuntimeV1SymbolContracts())
 	wantV2 := runtimeabi.MemoryRuntimeV2SymbolContracts()[:4]
-	if len(candidate.Symbols) != v1Count+len(wantV2) {
-		t.Fatalf("candidate symbols = %d, want v1 plus four v2", len(candidate.Symbols))
+	if len(providerSymbolsForTest(candidate)) != v1Count+len(wantV2) {
+		t.Fatalf("candidate symbols = %d, want v1 plus four v2", len(providerSymbolsForTest(candidate)))
 	}
 	for i, contract := range wantV2 {
-		symbol := candidate.Symbols[v1Count+i]
+		symbol := providerSymbolsForTest(candidate)[v1Count+i]
 		if symbol.Name != contract.Name || symbol.ParamSlots != contract.ParamSlots ||
 			symbol.ReturnSlots != contract.ReturnSlots {
 			t.Fatalf("candidate v2 symbol %d = %+v, want %+v", i, symbol, contract)

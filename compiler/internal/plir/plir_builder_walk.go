@@ -32,14 +32,28 @@ type rangeProof struct {
 func (b *builder) walkStmt(stmt frontend.Stmt) {
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
+		if b.canonicalRawTrySourceV1() && semantics.IsMemoryRawFreedConstructorV1(s.Value) {
+			b.materializeRawFreedV1(s)
+			return
+		}
 		b.walkExpr(s.Value, s.Name)
 		if !exprStoresDirectlyIntoTarget(s.Value) {
 			opIndex := b.recordLocalAssignment(s.Name, s.Value, s.At)
 			b.attachLocalMoveReleaseLifecycle(opIndex, exprPath(s.Value), s.Name)
+			b.attachRawBorrowAliasV1(opIndex, s.Value)
 		}
 		b.rememberLocalProofMetadata(s.Name, s.Value)
 		b.rememberAliasMetadata(s.Name, s.Value)
 	case *frontend.AssignStmt:
+		if b.walkAggregateFieldRestoreV1(s) {
+			return
+		}
+		if b.walkPendingAggregateFieldReplacementV1(s) {
+			return
+		}
+		if b.walkLocalAggregateOverwriteV1(s) {
+			return
+		}
 		if id, ok := s.Target.(*frontend.IdentExpr); ok &&
 			!b.isGlobalName(id.Name) && b.walkOwnedReleaseOverwrite(s, id.Name) {
 			return
@@ -100,6 +114,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		}
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
+		b.materializeLocalAggregateCleanupV1(s.At)
 		input := exprPath(s.Value)
 		if _, call := wrappedCallExpr(s.Value); call {
 			if binding, exists := b.releaseBindingForValue("$return"); exists {
@@ -132,7 +147,11 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		); ok {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
+		b.attachInoutAllocationReturnV1(&op)
 		b.addOperation(op)
+		if b.canonicalRawTrySourceV1() {
+			b.markExit(b.current)
+		}
 	case *frontend.ThrowStmt:
 		b.walkExpr(s.Value, "")
 	case *frontend.PrintStmt:
@@ -143,7 +162,11 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			Inputs: []string{exprPath(s.Value)},
 		})
 	case *frontend.DropStmt:
+		if b.walkAggregateStageDropV1(s) {
+			return
+		}
 		input := exprPath(s.Value)
+		b.materializeLocalAggregateDropV1(input, s.At)
 		walkTarget := ""
 		if call, ok := wrappedCallExpr(s.Value); ok {
 			walkTarget = b.syntheticTargetName("drop", call)
@@ -171,7 +194,9 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		if b.releaseLifecycleHasControlFlow() {
 			expectedDescriptor = ""
 		}
-		if use, ok := b.terminalReleaseUseForValue(
+		if use, ok := b.partialLeafDropUseV1(input); ok {
+			op.ReleaseUses = []ReleaseUseV1{use}
+		} else if use, ok := b.terminalReleaseUseForValue(
 			input,
 			ReleaseUseDrop,
 			expectedDescriptor,
@@ -193,6 +218,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.ForRangeStmt:
 		b.walkForRangeStmt(s)
 	case *frontend.MatchStmt:
+		if b.canonicalRawTrySourceV1() {
+			b.materializeRawMatchV1(s)
+			break
+		}
 		b.addControlFlowBoundary(s.At, "match CFG is not materialized")
 		b.walkExpr(s.Value, s.ScrutineeLocal)
 		for _, c := range s.Cases {
@@ -203,6 +232,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		b.walkExpr(s.Size, "")
 		b.walkBlock(s.Body)
 	case *frontend.UnsafeStmt:
+		b.rawBorrowScopes = append(b.rawBorrowScopes, sourceString(s.At))
 		b.addOperation(
 			Operation{
 				Kind:   OpUnsafe,
@@ -211,6 +241,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			},
 		)
 		b.walkBlock(s.Body)
+		if b.canonicalRawTrySourceV1() && !b.blocks[b.blockIndex[b.current]].Exit {
+			b.addOperation(Operation{Kind: OpScopeExit, Source: sourceString(s.At)})
+		}
+		b.rawBorrowScopes = b.rawBorrowScopes[:len(b.rawBorrowScopes)-1]
 	case *frontend.DeferStmt:
 		b.walkBlock(s.Body)
 	}
@@ -219,6 +253,9 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 func (b *builder) walkBlock(stmts []frontend.Stmt) {
 	for _, stmt := range stmts {
 		b.walkStmt(stmt)
+		if b.canonicalRawTrySourceV1() && b.blocks[b.blockIndex[b.current]].Exit {
+			break
+		}
 	}
 }
 
@@ -227,6 +264,9 @@ func (b *builder) releaseLifecycleHasControlFlow() bool {
 		return false
 	}
 	for _, op := range b.ops {
+		if op.CallOutcome != nil {
+			return true
+		}
 		switch op.Kind {
 		case OpGuard, OpForSlice, OpControlFlowBoundary:
 			return true
@@ -316,7 +356,13 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt) {
 	}
 	thenEnd := b.current
 	thenState := b.snapshotLocalProofState()
-	b.addEdge(thenEnd, joinBlock)
+	// This bounded source shape ends its then arm with a return. Its release
+	// proof needs the actual terminal edge, not a synthetic path to the join.
+	if !b.canonicalAllocationEarlyReturnSourceV1() {
+		b.addEdge(thenEnd, joinBlock)
+	} else {
+		b.markExit(thenEnd)
+	}
 	elseState := branchState
 	if elseBlock != "" {
 		b.restoreLocalProofState(branchState)
@@ -480,6 +526,10 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
 			name = builtin
 		}
+		if b.materializeRawAccessV1(e, targetName) {
+			return
+		}
+		b.materializeAggregateCallInputsV1(e, name)
 		ownership := b.callParamOwnership(name)
 		b.invalidateActiveProofsForMutableCallArgs(e.Args, ownership)
 		note := b.callSummaryNote(name)
@@ -538,16 +588,41 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		b.walkExpr(e.X, "")
 	case *frontend.TryExpr:
 		b.walkExpr(e.X, targetName)
+		if b.canonicalRawTrySourceV1() {
+			b.materializeRawTryEdgesV1(e)
+		} else if b.hasRawOwnerLocalsV1() {
+			b.addOperation(Operation{
+				Kind: OpControlFlowBoundary, Source: sourceString(e.At),
+				Note: "raw owner exceptional cleanup requires a control-flow proof",
+			})
+		}
 	case *frontend.AwaitExpr:
 		b.walkExpr(e.X, targetName)
 	case *frontend.StructLitExpr:
+		b.rememberStructReleaseCandidateV1(targetName, e)
 		inputs := make([]string, 0, len(e.Fields))
 		for _, field := range e.Fields {
-			b.walkExpr(field.Value, "")
-			if input := exprPath(field.Value); input != "" {
+			nestedTarget := ""
+			if targetName != "" {
+				switch value := field.Value.(type) {
+				case *frontend.StructLitExpr:
+					nestedTarget = targetName + "." + field.Name
+				case *frontend.CallExpr:
+					if ownedAllocationReleaseBuiltin(value.Name) {
+						nestedTarget = inlineAllocationTargetV1(targetName, field.Name, value)
+					}
+				}
+			}
+			b.walkExpr(field.Value, nestedTarget)
+			input := exprPath(field.Value)
+			if nestedTarget != "" {
+				input = nestedTarget
+			}
+			if input != "" {
 				inputs = append(inputs, input)
 			}
 		}
+		b.finishInlineStructReleaseCandidateV1(targetName, e)
 		if len(inputs) > 0 {
 			var outputs []string
 			if targetName != "" {
@@ -562,6 +637,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 					Note:    "struct aggregate",
 				},
 			)
+			b.recordStructReleaseOriginV1(targetName, len(b.ops)-1)
 		}
 	case *frontend.IndexExpr:
 		b.walkExpr(e.Base, "")

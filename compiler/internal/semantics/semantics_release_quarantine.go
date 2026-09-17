@@ -403,6 +403,21 @@ func functionNeedsControlFlowReleaseQuarantine(
 	if fn == nil || !releaseQuarantineStmtsContainControlFlow(fn.Body) {
 		return false
 	}
+	if HasCanonicalAllocationEarlyReturnV1(fn, sig, types) {
+		return false
+	}
+	if HasCanonicalRawTryReleaseWithCallsV3(fn, sig, funcs) {
+		return false
+	}
+	if functionHasCanonicalLoopLocalAllocationDropLifecycle(
+		fn,
+		sig,
+		funcs,
+		module,
+		imports,
+	) {
+		return false
+	}
 	for index, ownership := range sig.ParamOwnership {
 		if index >= len(sig.ParamTypes) {
 			continue
@@ -429,6 +444,122 @@ func functionNeedsControlFlowReleaseQuarantine(
 	)
 }
 
+// functionHasCanonicalLoopLocalAllocationDropLifecycle is the bounded loop
+// shape admitted by the v1 release proof. Each owned allocation is born and
+// explicitly dropped in the same straight-line while body. Therefore the
+// header, the zero-iteration exit, and the backedge all carry no live owner.
+// Other shapes require their own release proof or stay quarantined.
+func functionHasCanonicalLoopLocalAllocationDropLifecycle(
+	fn *frontend.FuncDecl,
+	sig FuncSig,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+) bool {
+	if fn == nil || sig.Async || sig.ThrowsType != "" ||
+		(ownedAllocationSliceType(sig.ReturnType) &&
+			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") {
+		return false
+	}
+	for index, ownership := range sig.ParamOwnership {
+		if index >= len(sig.ParamTypes) {
+			continue
+		}
+		normalized := semanticNormalizeOwnership(ownership)
+		if sig.ParamTypes[index] == "island" &&
+			(normalized == "consume" || normalized == "inout") {
+			return false
+		}
+		if normalized == "consume" && ownedAllocationSliceType(sig.ParamTypes[index]) {
+			return false
+		}
+	}
+	var loop *frontend.WhileStmt
+	outer := make([]frontend.Stmt, 0, len(fn.Body))
+	for _, stmt := range fn.Body {
+		if candidate, ok := stmt.(*frontend.WhileStmt); ok {
+			if loop != nil {
+				return false
+			}
+			loop = candidate
+			continue
+		}
+		outer = append(outer, stmt)
+	}
+	if loop == nil || releaseQuarantineExprMaterializesLifecycle(
+		loop.Cond, funcs, module, imports,
+	) || releaseQuarantineStmtsMaterializeLifecycle(
+		outer, funcs, module, imports,
+	) {
+		return false
+	}
+	return whileBodyHasCanonicalLoopLocalAllocationDropLifecycle(
+		loop.Body,
+		funcs,
+		module,
+		imports,
+	)
+}
+
+func whileBodyHasCanonicalLoopLocalAllocationDropLifecycle(
+	stmts []frontend.Stmt,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+) bool {
+	found := false
+	for index := 0; index < len(stmts); index++ {
+		switch stmts[index].(type) {
+		case *frontend.ReturnStmt, *frontend.ThrowStmt, *frontend.BreakStmt,
+			*frontend.ContinueStmt, *frontend.DeferStmt, *frontend.UnsafeStmt,
+			*frontend.IslandStmt:
+			return false
+		}
+		let, ok := stmts[index].(*frontend.LetStmt)
+		if !ok || !canonicalOwnedAllocationCall(let.Value) {
+			if releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{stmts[index]}) ||
+				releaseQuarantineStmtsMaterializeLifecycle(
+					[]frontend.Stmt{stmts[index]}, funcs, module, imports,
+				) {
+				return false
+			}
+			continue
+		}
+		if index+1 >= len(stmts) || !canonicalDropOf(stmts[index+1], let.Name) {
+			return false
+		}
+		found = true
+		index++
+	}
+	return found
+}
+
+func canonicalOwnedAllocationCall(expr frontend.Expr) bool {
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return false
+	}
+	name := call.Name
+	if resolved, ok := ResolveBuiltinAlias(name); ok {
+		name = resolved
+	}
+	switch name {
+	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":
+		return true
+	default:
+		return false
+	}
+}
+
+func canonicalDropOf(stmt frontend.Stmt, name string) bool {
+	drop, ok := stmt.(*frontend.DropStmt)
+	if !ok {
+		return false
+	}
+	ident, ok := drop.Value.(*frontend.IdentExpr)
+	return ok && ident.Name == name
+}
+
 func functionNeedsCleanupFrameReleaseQuarantine(
 	fn *frontend.FuncDecl,
 	sig FuncSig,
@@ -438,6 +569,9 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 	imports map[string]string,
 ) bool {
 	if fn == nil || (!sig.Async && sig.ThrowsType == "") {
+		return false
+	}
+	if HasCanonicalRawTryReleaseWithCallsV3(fn, sig, funcs) {
 		return false
 	}
 	for index, ownership := range sig.ParamOwnership {
@@ -726,7 +860,9 @@ func releaseQuarantineExprMaterializesLifecycle(
 		if resolved, ok := ResolveBuiltinAlias(name); ok {
 			name = resolved
 		}
-		if ownedAllocationSliceBuiltin(name) || name == "core.island_new" {
+		if ownedAllocationSliceBuiltin(name) || name == "core.island_new" ||
+			name == memoryRawAllocatorIntrinsic || name == memoryRawAllocateIntrinsic ||
+			name == memoryRawFreeIntrinsic {
 			return true
 		}
 		resolved, err := resolveCheckedCallName(

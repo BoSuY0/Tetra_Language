@@ -162,6 +162,9 @@ func checkExprWithEffects(
 		if err := state.checkResourceNotFinalized(e.Name, e.At); err != nil {
 			return "", regionNone, err
 		}
+		if err := state.checkBorrowedPtrAliasUsable(e.Name, e.At); err != nil {
+			return "", regionNone, err
+		}
 		if state.resourceUnknown(e.Name) {
 			return "", regionNone, ownershipDiagnosticf(e.At, (("ambiguous resource provenance for " +
 				"'%s' after control-flow ") +
@@ -277,6 +280,16 @@ func checkExprWithEffects(
 		targetInfo, targetType, err := ResolveFieldAccessType(e, locals, globals, types)
 		if err != nil {
 			return "", regionNone, err
+		}
+		if targetType == "ptr" {
+			if owner, borrowed := borrowedPtrOwnerFromExpr(e, state, nil); borrowed {
+				if err := state.checkNotConsumed(owner, e.At); err != nil {
+					return "", regionNone, err
+				}
+				if err := state.checkResourceNotFinalized(owner, e.At); err != nil {
+					return "", regionNone, err
+				}
+			}
 		}
 		path, pathOK := resourcePathForExpr(e)
 		baseRegion := regionNone
@@ -467,6 +480,13 @@ func checkExprWithEffects(
 			if err != nil {
 				return "", regionNone, err
 			}
+			if enumType == memoryRawFreeResultType && caseInfo.Name == "rejected" {
+				return "", regionNone, fmt.Errorf(
+					"%s: raw.FreeResult.rejected can only be produced by '%s'",
+					frontend.FormatPos(e.At),
+					memoryRawFreeIntrinsic,
+				)
+			}
 			if len(e.ArgLabels) > 0 {
 				for _, label := range e.ArgLabels {
 					if label != "" {
@@ -652,6 +672,9 @@ func checkExprWithEffects(
 			state.allowAwaitDepth--
 			state.allowAwaitCall = nil
 			if err == nil {
+				if rawErr := rejectMemoryRawLocalsAcrossAwait(awaitPos, locals, state, types); rawErr != nil {
+					return "", regionNone, rawErr
+				}
 				state.invalidateBorrowedRegionsAfterAwait(awaitPos, locals, types)
 			}
 		}
@@ -700,6 +723,9 @@ func checkExprWithEffects(
 		state.allowAwaitDepth--
 		state.allowAwaitCall = nil
 		if err == nil {
+			if rawErr := rejectMemoryRawLocalsAcrossAwait(e.At, locals, state, types); rawErr != nil {
+				return "", regionNone, rawErr
+			}
 			state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
 		}
 		return tname, regionID, err
@@ -714,6 +740,13 @@ func checkExprWithEffects(
 			return "", regionNone, fmt.Errorf("%s: %v", frontend.FormatPos(e.At), err)
 		}
 		if info.RuntimeOwned && !info.UserConstructible {
+			if isMemoryRawAffineType(resolved) {
+				return "", regionNone, fmt.Errorf(
+					"%s: opaque raw memory type '%s' cannot be constructed",
+					frontend.FormatPos(e.At),
+					resolved,
+				)
+			}
 			return "", regionNone, runtimeOwnedConstructionError(e.At, resolved)
 		}
 		if info.Kind != TypeStruct {
@@ -3346,7 +3379,7 @@ func checkTypedTaskBuiltin(
 
 // ---- exprs_calls.go ----
 
-func checkCallExprWithEffects(
+func checkCallExprWithEffectsCore(
 	e *frontend.CallExpr,
 	locals map[string]LocalInfo,
 	globals map[string]GlobalInfo,
@@ -3358,6 +3391,12 @@ func checkCallExprWithEffects(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) (string, int, error) {
+	if err := ensureActorClockBuiltinV1(e.Name, locals, globals, funcs, types); err != nil {
+		return "", regionNone, err
+	}
+	if _, err := prepareActorSendV1(e, locals, globals, funcs, types, module, imports); err != nil {
+		return "", regionNone, err
+	}
 	callerSig, hasCallerSig := currentCallerSignature(effects, funcs)
 	if rewritten, err := rewriteSliceViewMethodCall(e, locals, globals, types); rewritten ||
 		err != nil {
@@ -3465,6 +3504,31 @@ func checkCallExprWithEffects(
 				return "", regionNone, fmt.Errorf((("%s: type mismatch for function-typed struct " +
 					"field call '%s' ") +
 					"arg %d"), frontend.FormatPos(arg.Pos()), e.Name, i+1)
+			}
+			rejectedOwner, err := memoryRawRejectedOwnerInExpr(
+				arg,
+				argType,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+			)
+			if err != nil {
+				return "", regionNone, err
+			}
+			if rejectedOwner && ownershipAt(fieldInfo.FunctionParamOwnership, i) != "borrow" {
+				return "", regionNone, memoryRawRejectedOwnerEscapeError(arg.Pos())
+			}
+			if argType == "ptr" {
+				if owner, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+					if err := state.checkNotConsumed(owner, arg.Pos()); err != nil {
+						return "", regionNone, err
+					}
+					if err := state.checkResourceNotFinalized(owner, arg.Pos()); err != nil {
+						return "", regionNone, err
+					}
+				}
 			}
 			paramOwnership := ownershipAt(fieldInfo.FunctionParamOwnership, i)
 			if paramOwnership != "consume" {
@@ -3579,6 +3643,9 @@ func checkCallExprWithEffects(
 					); err != nil {
 						return "", regionNone, err
 					}
+				}
+				if err := rejectFunctionTypedAggregateAllocationConsumeV1(arg, argType, types); err != nil {
+					return "", regionNone, err
 				}
 				if err := requireOwnedAllocationSliceConsumeAuthority(
 					arg,
@@ -3963,6 +4030,11 @@ func checkCallExprWithEffects(
 						); err != nil {
 							return "", regionNone, err
 						}
+					}
+					if err := rejectFunctionTypedAggregateAllocationConsumeV1(
+						arg, argType, types,
+					); err != nil {
+						return "", regionNone, err
 					}
 					if err := requireOwnedAllocationSliceConsumeAuthority(
 						arg,
@@ -4747,6 +4819,32 @@ func checkCallExprWithEffects(
 				i+1,
 			)
 		}
+		rejectedOwner, err := memoryRawRejectedOwnerInExpr(
+			arg,
+			argType,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		)
+		if err != nil {
+			return "", regionNone, err
+		}
+		if rejectedOwner && ownershipAt(sig.ParamOwnership, i) != "borrow" &&
+			resolved != memoryRawFreeIntrinsic {
+			return "", regionNone, memoryRawRejectedOwnerEscapeError(arg.Pos())
+		}
+		if argType == "ptr" {
+			if owner, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+				if err := state.checkNotConsumed(owner, arg.Pos()); err != nil {
+					return "", regionNone, err
+				}
+				if err := state.checkResourceNotFinalized(owner, arg.Pos()); err != nil {
+					return "", regionNone, err
+				}
+			}
+		}
 		markOwnedAllocationAggregateCoercion(
 			sig.ParamTypes[i],
 			argType,
@@ -4897,6 +4995,16 @@ func checkCallExprWithEffects(
 				); err != nil {
 					return "", regionNone, err
 				}
+			}
+			if preserveDynamicCallName {
+				if err := rejectFunctionTypedAggregateAllocationConsumeV1(arg, argType, types); err != nil {
+					return "", regionNone, err
+				}
+			}
+			if err := requireActorConsumeAllocationV1(
+				arg, sig, i, funcs, types, module, imports, state,
+			); err != nil {
+				return "", regionNone, err
 			}
 			if err := requireOwnedAllocationSliceConsumeAuthority(
 				arg,
@@ -5103,6 +5211,7 @@ func checkCallExprWithEffects(
 	); err != nil {
 		return "", regionNone, err
 	}
+	applyInoutAllocationAuthorityV1(e, sig, funcs, types, module, imports, state)
 	if handleArg, ok := surfaceHostABIHandleArgIndex(resolved); ok &&
 		handleArg < len(e.Args) {
 		if owner, ok := surfaceHandleOwnerPathExprWithAnalysis(
@@ -5566,6 +5675,13 @@ func checkCallExprWithEffects(
 	}
 	if !preserveDynamicCallName {
 		e.Name = resolved
+		if info := types[sig.ReturnType]; state != nil && info != nil &&
+			(info.ActorResultName != "" || localAggregateResultHasReleaseContractV1(sig, types)) {
+			if state.checkedActorResultCalls == nil {
+				state.checkedActorResultCalls = map[*frontend.CallExpr]string{}
+			}
+			state.checkedActorResultCalls[e] = resolved
+		}
 	}
 	regionID := regionNone
 	if isExplicitBorrowBuiltin(resolved) && len(e.Args) == 1 {
@@ -5580,6 +5696,18 @@ func checkCallExprWithEffects(
 		}
 		regionID = state.bindExplicitBorrow(owner)
 		return sig.ReturnType, regionID, nil
+	}
+	if resolved == "core.ptr_add" && len(argRegions) > 0 && argRegions[0] != regionNone {
+		// Preserve a raw.borrow_raw lexical region through pointer arithmetic.
+		// Pointers produced from ordinary untracked values remain unscoped.
+		if argRegions[0] == regionUnknown {
+			return "", regionNone, fmt.Errorf(
+				"%s: ambiguous region for '%s' return",
+				frontend.FormatPos(e.At),
+				resolved,
+			)
+		}
+		return sig.ReturnType, argRegions[0], nil
 	}
 	if len(sig.ReturnRegionSummary) > 0 {
 		tree := make(map[string]int, len(sig.ReturnRegionSummary))
@@ -5788,7 +5916,7 @@ func isExplicitBorrowBuiltin(name string) bool {
 	if target, ok := ResolveBuiltinAlias(name); ok {
 		name = target
 	}
-	if name == "core.string_borrow" {
+	if name == "core.string_borrow" || memoryRawBorrowIntrinsicName(name) {
 		return true
 	}
 	return strings.HasPrefix(name, "core.slice_borrow_")
@@ -6040,6 +6168,11 @@ func checkWholeOwnershipValueAvailableForType(
 			}
 		}
 	case *frontend.CallExpr:
+		if e.Name != "" && state.checkedActorResultCalls[e] == e.Name {
+			// The checked function call already consumed its arguments. Its
+			// result fields are not positional aliases of those arguments.
+			return nil
+		}
 		if e.ResolvedType == "" {
 			return nil
 		}
@@ -6286,6 +6419,9 @@ func checkFunctionTypedCallArguments(
 				); err != nil {
 					return nil, err
 				}
+			}
+			if err := rejectFunctionTypedAggregateAllocationConsumeV1(arg, argType, types); err != nil {
+				return nil, err
 			}
 			if err := requireOwnedAllocationSliceConsumeAuthority(
 				arg,
@@ -6593,6 +6729,11 @@ func borrowedOwnerFromExpr(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) (string, bool, error) {
+	if call, ok := expr.(*frontend.CallExpr); ok && state != nil {
+		if _, checkedOwned := state.checkedOwnedSendResults[call]; checkedOwned {
+			return "", false, nil
+		}
+	}
 	if explicitCopyResultExpr(expr) {
 		return "", false, nil
 	}
@@ -8267,6 +8408,10 @@ func resolveBareEnumPatternParts(
 	module string,
 	imports map[string]string,
 ) (string, string, bool) {
+	if field.TypeOwner != nil {
+		typeName, err := resolveTypeName(field.TypeOwner, module, imports)
+		return typeName, field.Field, err == nil
+	}
 	baseName, fields, pos, ok := splitFieldPath(field.Base)
 	if !ok {
 		return "", "", false
@@ -11769,6 +11914,14 @@ func (ctx *genericStructContext) rewriteTypeRef(
 		}
 		base := *ref
 		base.TypeArgs = nil
+		if _, known := actorPreludeArityV1(ref.Name); known {
+			name, _, err := resolveActorPreludeTypeV1(ref, module, imports)
+			if err != nil {
+				return err
+			}
+			ref.Name, ref.TypeArgs = name, nil
+			return nil
+		}
 		resolved, err := resolveTypeName(&base, module, imports)
 		if err != nil {
 			return err
@@ -12060,6 +12213,11 @@ func (ctx *genericStructContext) rewriteExpr(
 ) error {
 	if expr == nil {
 		return nil
+	}
+	if owner := actorGenericOwnerV1(expr); owner != nil {
+		if err := ctx.rewriteTypeRef(owner, module, imports); err != nil {
+			return err
+		}
 	}
 	switch e := expr.(type) {
 	case *frontend.BinaryExpr:
@@ -12545,6 +12703,22 @@ func monomorphizeExpr(
 		if enumTypeName, ok := monomorphizeEnumConstructorTypeName(e, enumDecls, module, imports); ok {
 			return enumTypeName, nil
 		}
+		if _, shadowed := env[e.Name]; !shadowed && len(argTypes) == 2 {
+			if e.Name == "send_typed" || e.Name == "core.send_typed" ||
+				(e.ActorOperationV1 == 5 && strings.HasPrefix(e.Name, actorSendSymbolPrefixV1)) {
+				if message, full := actorRefMessageV1(argTypes[0]); full {
+					return "SendResult<" + message + ">", nil
+				}
+			}
+		}
+		if _, shadowed := env[e.Name]; !shadowed {
+			if clock, known := actorClockBuiltinV1(e.Name); known {
+				if clock == "core.instant_after_ms" {
+					return "Instant?", nil
+				}
+				return "Instant", nil
+			}
+		}
 
 		resolved := e.Name
 		if localGenericClosure, ok := env[genericClosureBindingKey(e.Name)]; ok {
@@ -12779,6 +12953,10 @@ func bindGenericType(
 		if len(param.TypeArgs) == 0 {
 			return nil
 		}
+		matched, err := bindActorPreludeArgumentsV1(param, actual, typeParams, subst)
+		if matched || err != nil {
+			return err
+		}
 		if matched, err := bindGenericNamedTypeArgs(param, actual, typeParams, subst); err != nil ||
 			matched {
 			return err
@@ -12990,7 +13168,8 @@ func cloneStmts(stmts []frontend.Stmt, subst map[string]string) []frontend.Stmt 
 				), Value: cloneExpr(
 					s.Value,
 					subst,
-				), Op: s.Op, CompoundValue: compoundValue},
+				), Op: s.Op, CompoundValue: compoundValue,
+					AllocationFieldWriteV1: s.AllocationFieldWriteV1},
 			)
 		case *frontend.IfStmt:
 			out = append(
@@ -13113,6 +13292,7 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 		return &frontend.EnumCasePatternExpr{
 			At:           e.At,
 			TypeName:     e.TypeName,
+			TypeOwner:    cloneActorGenericOwnerV1(e.TypeOwner, subst),
 			CaseName:     e.CaseName,
 			Bindings:     append([]string(nil), e.Bindings...),
 			HasPayload:   e.HasPayload,
@@ -13128,7 +13308,8 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 		return &frontend.FieldAccessExpr{At: e.At, Base: cloneExpr(
 			e.Base,
 			subst,
-		), Field: e.Field, EnumType: e.EnumType, EnumOrdinal: e.EnumOrdinal}
+		), Field: e.Field, EnumType: e.EnumType, EnumOrdinal: e.EnumOrdinal,
+			TypeOwner: cloneActorGenericOwnerV1(e.TypeOwner, subst)}
 	case *frontend.IndexExpr:
 		return &frontend.IndexExpr{At: e.At, Base: cloneExpr(
 			e.Base,
@@ -13188,12 +13369,14 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 			typeArgs[i] = substituteTypeRef(e.TypeArgs[i], subst)
 		}
 		return &frontend.CallExpr{
-			At:           e.At,
-			Name:         e.Name,
-			TypeArgs:     typeArgs,
-			Args:         args,
-			ArgLabels:    labels,
-			ResolvedType: e.ResolvedType,
+			At:               e.At,
+			Name:             e.Name,
+			TypeOwner:        cloneActorGenericOwnerV1(e.TypeOwner, subst),
+			TypeArgs:         typeArgs,
+			Args:             args,
+			ArgLabels:        labels,
+			ResolvedType:     e.ResolvedType,
+			ActorOperationV1: e.ActorOperationV1,
 		}
 	case *frontend.StructLitExpr:
 		fields := make([]frontend.StructFieldInit, 0, len(e.Fields))
@@ -14817,9 +15000,22 @@ func monomorphizeEnumConstructorTypeName(
 		Kind: frontend.TypeRefNamed,
 		Name: strings.Join(parts[:len(parts)-1], "."),
 	}
+	if call.TypeOwner != nil {
+		typeRef = *call.TypeOwner
+	}
 	typeName, err := resolveTypeName(&typeRef, module, imports)
 	if err != nil {
 		return "", false
+	}
+	if base, _, found := actorPreludeApplicationV1(typeName); found {
+		if definition, owned := actorResultDefinitionsV1[base]; owned {
+			for _, row := range definition.cases {
+				if row.name == caseName {
+					return typeName, true
+				}
+			}
+			return "", false
+		}
 	}
 	enumDecl, ok := enumDecls[typeName]
 	if !ok {

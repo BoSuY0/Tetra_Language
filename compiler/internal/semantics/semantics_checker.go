@@ -53,6 +53,9 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 type CheckOptions struct {
 	RequireMain              bool
 	EnableILP32NativeScalars bool
+	// CanonicalAggregateReleaseV1 enables source admission for lifecycle forms
+	// supported by canonical memory lowering. It does not enable the legacy ABI.
+	CanonicalAggregateReleaseV1 bool
 	// CachedFunctions are accepted only from a caller that has verified the
 	// exact function AST and every public dependency contract unchanged. They
 	// skip body analysis while declarations, whole-world topology and final app
@@ -68,6 +71,12 @@ func CheckWorld(world *module.World) (*CheckedProgram, error) {
 func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, error) {
 	if world == nil || len(world.Files) == 0 {
 		return nil, fmt.Errorf("no functions found")
+	}
+	if err := validateActorPreludeDeclarationsV1(world); err != nil {
+		return nil, err
+	}
+	if err := validateMemoryRawPreludeDeclarationsV1(world); err != nil {
+		return nil, err
 	}
 	if err := monomorphizeGenerics(world); err != nil {
 		return nil, err
@@ -279,6 +288,26 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	var buildType func(name string) (*TypeInfo, error)
 	buildType = func(name string) (*TypeInfo, error) {
 		if info, ok := types[name]; ok {
+			return info, nil
+		}
+		if info, args, ok := buildActorOpaqueTypeV1(name); ok {
+			for _, arg := range args {
+				// A phantom may name its enclosing struct. It has no storage edge.
+				if state[arg] == 1 {
+					continue
+				}
+				if _, err := buildType(arg); err != nil {
+					return nil, err
+				}
+			}
+			types[name] = info
+			return info, nil
+		}
+		if info, known, err := buildActorResultTypeV1(name, buildType); known || err != nil {
+			if err != nil {
+				return nil, err
+			}
+			types[name] = info
 			return info, nil
 		}
 		if elem, ok := optionalElemName(name); ok {
@@ -1420,6 +1449,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	); err != nil {
 		return nil, err
 	}
+	if err := seedActorResultReleaseContractsV1(
+		checked.FuncSigs, interproceduralFuncs, types,
+	); err != nil {
+		return nil, err
+	}
+	if opt.CanonicalAggregateReleaseV1 {
+		if err := seedLocalAggregateResultReleaseV1(
+			checked.FuncSigs, interproceduralFuncs, types,
+		); err != nil {
+			return nil, err
+		}
+	}
 	functionReturnSecretTaint := make(map[string]bool)
 	functionParamSecretTaint := make(map[string]map[string]bool)
 	interproceduralNames := make([]string, 0, len(interproceduralFuncs))
@@ -1633,6 +1674,31 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					initParamRegions(fn.Params, state, types)
 					initOwnedAllocationSliceParams(fn.Params, state)
 					sig := checked.FuncSigs[fullName]
+					if sig.Async {
+						for _, param := range fn.Params {
+							if exposed, ok := memoryRawABIExposureForType(param.Type.Name, types); ok {
+								return nil, fmt.Errorf(
+									"%s: async function cannot carry opaque raw memory type '%s'",
+									frontend.FormatPos(param.At), exposed,
+								)
+							}
+						}
+						if exposed, ok := memoryRawABIExposureForType(sig.ReturnType, types); ok {
+							return nil, fmt.Errorf(
+								"%s: async function cannot return opaque raw memory type '%s'",
+								frontend.FormatPos(fn.ReturnType.At), exposed,
+							)
+						}
+						if exposed, ok := memoryRawABIExposureForType(sig.ThrowsType, types); ok {
+							return nil, fmt.Errorf(
+								"%s: async function cannot throw opaque raw memory type '%s'",
+								frontend.FormatPos(fn.Pos), exposed,
+							)
+						}
+					}
+					if err := initActorConsumeAllocationParamsV1(fn.Params, sig, types, state); err != nil {
+						return nil, err
+					}
 					state.throwType = sig.ThrowsType
 					state.async = sig.Async
 					effects := newEffectContext(
@@ -1735,6 +1801,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							sig.ReturnReleaseDescriptor = returnRelease
 							checked.FuncSigs[fullName] = sig
 						}
+					}
+					if state.actorAllocationReturnSet && !state.actorAllocationReturnOwned {
+						kind := "actor"
+						if localAggregateResultHasReleaseContractV1(sig, types) {
+							kind = "aggregate"
+						}
+						return nil, ownershipDiagnosticf(fn.ReturnType.At,
+							"%s result return lacks owned allocation authority", kind)
 					}
 					newInoutSliceOwnerSummary := inoutSliceOwnerSummaryForState(
 						fn.Params,
@@ -1995,6 +2069,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err := validateExportedThrowingABISignature(module, fn, sig.ThrowsType); err != nil {
 				return nil, err
 			}
+			if err := validateExportedFFIMemoryEffect(fn); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := validateBudgetContexts(world, checked.FuncSigs); err != nil {
@@ -2205,6 +2282,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	markPublicSyntheticCallableTargets(world, checked.FuncSigs)
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
 		return nil, err
+	}
+	if opt.CanonicalAggregateReleaseV1 {
+		if err := populateLocalAggregateResultReleaseV1(&checked); err != nil {
+			return nil, err
+		}
+		if err := admitCanonicalAggregateReleaseV1(&checked); err != nil {
+			return nil, err
+		}
 	}
 
 	return &checked, nil
@@ -3131,6 +3216,9 @@ func exprSecretTainted(
 
 func actorMailboxSendHasSecretPayload(resolved string, taintedArgIndexes []int) bool {
 	for _, idx := range taintedArgIndexes {
+		if idx == 1 && strings.HasPrefix(resolved, actorSendSymbolPrefixV1) {
+			return true
+		}
 		switch resolved {
 		case "core.send", "core.send_typed":
 			if idx == 1 {
@@ -5117,6 +5205,9 @@ func checkDeferBody(
 	savedConsumedResources := copyConsumedResources(state.consumedResources)
 	savedResourceVars := copyResourceVars(state.resourceVars)
 	savedUnknownResources := copyUnknownResources(state.unknownResources)
+	savedMemoryRawRejectedOwners := copyPositionByIntMap(
+		state.rawRejectedOwners,
+	)
 	savedFinalizedResources := copyFinalizedResources(state.finalizedResources)
 	savedSecretTaint := analysis.copySecretTaint()
 	savedNextResourceID := state.nextResourceID
@@ -5147,6 +5238,7 @@ func checkDeferBody(
 		state.consumedResources = savedConsumedResources
 		state.resourceVars = savedResourceVars
 		state.unknownResources = savedUnknownResources
+		state.rawRejectedOwners = savedMemoryRawRejectedOwners
 		state.finalizedResources = savedFinalizedResources
 		analysis.restoreSecretTaint(savedSecretTaint)
 		state.nextResourceID = savedNextResourceID
@@ -8804,6 +8896,9 @@ func isSupportedGlobalScalarType(name string) bool {
 }
 
 func isSupportedGlobalType(name string, types map[string]*TypeInfo) bool {
+	if isMemoryRawOpaqueOrContaining(name, types) {
+		return false
+	}
 	if isSupportedGlobalScalarType(name) {
 		return true
 	}
@@ -12103,6 +12198,18 @@ func borrowedPtrOwnerFromExpr(
 			if owner, borrowed := state.borrowedPtrAliasOwnerInTree(source); borrowed {
 				return owner, true
 			}
+		}
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		name := call.Name
+		if target, resolved := ResolveBuiltinAlias(name); resolved {
+			name = target
+		}
+		if name == memoryRawBorrowIntrinsic && len(call.Args) == 1 {
+			if path, pathOK := resourcePathForExpr(call.Args[0]); pathOK {
+				return path, true
+			}
+			return borrowedPtrOwnerFromExpr(call.Args[0], state, borrowedParams)
 		}
 	}
 	return "", false
@@ -16113,6 +16220,15 @@ func validateExportedOpaqueABISignature(
 	allowRuntimeHandles := isInternalRuntimeABIExport(module, fn)
 	for _, param := range fn.Params {
 		paramType := paramTypes[param.Name]
+		if exposure, ok := memoryRawABIExposureForType(paramType, types); ok {
+			return effectDiagnosticf(
+				param.At,
+				"exported function '%s' cannot expose opaque raw memory type '%s' in parameter '%s'",
+				fn.Name,
+				exposure,
+				param.Name,
+			)
+		}
 		if param.Ownership != "" {
 			return effectDiagnosticf(
 				param.At,
@@ -16201,6 +16317,14 @@ func validateExportedOpaqueABISignature(
 			returnType,
 		)
 	}
+	if exposure, ok := memoryRawABIExposureForType(returnType, types); ok {
+		return effectDiagnosticf(
+			fn.ReturnType.At,
+			"exported function '%s' cannot expose opaque raw memory type '%s' in return type",
+			fn.Name,
+			exposure,
+		)
+	}
 	if isOpaqueIslandHandleType(returnType) {
 		return effectDiagnosticf(
 			fn.ReturnType.At,
@@ -16278,6 +16402,37 @@ func validateExportedOpaqueABISignature(
 			fn.Name,
 			exposure.TypeName,
 		)
+	}
+	return nil
+}
+
+// surfaceWebExportPrefix names the Surface Host ABI v2 cooperative entry
+// points that the wasm32-web host calls each frame. They are runtime-owned
+// boundaries, not ordinary FFI, so they may mutate application state.
+const surfaceWebExportPrefix = "tetra_surface_web_"
+
+func validateExportedFFIMemoryEffect(
+	fn *frontend.FuncDecl,
+) error {
+	if fn == nil || fn.ExportName == "" {
+		return nil
+	}
+	if strings.HasPrefix(fn.ExportName, surfaceWebExportPrefix) {
+		return nil
+	}
+	effects, err := normalizeEffects(fn.Uses, fn.Pos)
+	if err != nil {
+		return err
+	}
+	for _, effect := range effects {
+		if effect == "mem" {
+			return effectDiagnosticf(
+				fn.Pos,
+				("exported function '%s' cannot use effect 'mem' at the FFI " +
+					"boundary"),
+				fn.Name,
+			)
+		}
 	}
 	return nil
 }
@@ -16469,6 +16624,7 @@ type flowSnapshot struct {
 	consumedResources      map[int]frontend.Position
 	resourceVars           map[string]int
 	unknownResources       map[int]bool
+	rawRejectedOwners      map[int]frontend.Position
 	finalizedResources     map[int]resourceFinalization
 	deferCaptureFrames     []map[string]frontend.Position
 }
@@ -16501,8 +16657,11 @@ func snapshotFlow(state *regionState) flowSnapshot {
 		consumedResources:      copyConsumedResources(state.consumedResources),
 		resourceVars:           copyResourceVars(state.resourceVars),
 		unknownResources:       copyUnknownResources(state.unknownResources),
-		finalizedResources:     copyFinalizedResources(state.finalizedResources),
-		deferCaptureFrames:     copyDeferCaptureFrames(state.deferCaptureFrames),
+		rawRejectedOwners: copyPositionByIntMap(
+			state.rawRejectedOwners,
+		),
+		finalizedResources: copyFinalizedResources(state.finalizedResources),
+		deferCaptureFrames: copyDeferCaptureFrames(state.deferCaptureFrames),
 	}
 }
 
@@ -16521,6 +16680,9 @@ func restoreFlow(state *regionState, snap flowSnapshot) {
 	state.consumedResources = copyConsumedResources(snap.consumedResources)
 	state.resourceVars = copyResourceVars(snap.resourceVars)
 	state.unknownResources = copyUnknownResources(snap.unknownResources)
+	state.rawRejectedOwners = copyPositionByIntMap(
+		snap.rawRejectedOwners,
+	)
 	state.finalizedResources = copyFinalizedResources(snap.finalizedResources)
 	state.deferCaptureFrames = copyDeferCaptureFrames(snap.deferCaptureFrames)
 }
@@ -16542,6 +16704,7 @@ func mergeFlowWithLabels(
 		flowJoinOptions(state),
 	)
 	restoreFlow(state, flowSnapshotFromCanonical(joined))
+	mergeMemoryRawRejectedOwnerResources(state, a, b)
 }
 
 func canonicalFlowStateFromSnapshot(
@@ -17240,6 +17403,7 @@ func mergeControlFlowWithLabels(
 			flowJoinOptions(state),
 		)
 		restoreCanonicalFlowState(state, joined)
+		mergeMemoryRawRejectedOwnerResources(state, leftFlow, rightFlow)
 		analysis.restoreSecretTaint(mergeSecretTaintMaps(leftTaint, rightTaint))
 		recordMergeConflicts(state, leftVars, rightVars, leftLabel, rightLabel)
 	}
@@ -17262,8 +17426,34 @@ func mergeExpressionFlowWithLabels(
 		flowJoinOptions(state),
 	)
 	restoreCanonicalFlowState(state, joined)
+	mergeMemoryRawRejectedOwnerResources(state, leftFlow, rightFlow)
 	recordMergeConflicts(state, leftVars, rightVars, leftLabel, rightLabel)
 	return copyRegionVars(state.regionVars), snapshotFlow(state)
+}
+
+func mergeMemoryRawRejectedOwnerResources(
+	state *regionState,
+	left flowSnapshot,
+	right flowSnapshot,
+) {
+	if state == nil {
+		return
+	}
+	for _, snap := range []flowSnapshot{left, right} {
+		for name, id := range snap.resourceVars {
+			pos, marked := snap.rawRejectedOwners[id]
+			if !marked {
+				continue
+			}
+			joinedID, exists := state.resourceVars[name]
+			if exists {
+				if state.rawRejectedOwners == nil {
+					state.rawRejectedOwners = make(map[int]frontend.Position)
+				}
+				state.rawRejectedOwners[joinedID] = pos
+			}
+		}
+	}
 }
 
 type resourceSourceResult struct {
@@ -17333,7 +17523,18 @@ func bindResourceTreeFromExpr(
 	if state == nil || name == "" {
 		return nil
 	}
+	defer bindOwnedAllocationTreeFromExpr(
+		name, typeName, expr, funcs, types, module, imports, state,
+	)
 	state.clearResourceTree(name)
+	if typeName == memoryRawFreeResultType {
+		freed, err := memoryRawExprKnownFreedResults(expr, typeName, types, module, imports)
+		if err != nil || freed {
+			// The freed constructor has no active resource leaf. Its qualified
+			// name is a variant, not a resource path to copy as unknown authority.
+			return err
+		}
+	}
 	if !typeContainsResourceHandle(typeName, types) {
 		state.bindResource(name, "", false)
 		return nil
@@ -18285,6 +18486,18 @@ func bindResourceTreeFromCallSummary(
 		}
 		state.bindResource(dstLeaf, source.name, true)
 	}
+	if err := markMemoryRawRejectedOwnerFromCall(
+		name,
+		typeName,
+		call,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+	); err != nil {
+		return true, err
+	}
 	return true, nil
 }
 
@@ -18909,6 +19122,20 @@ func returnResourceSummaryForExpr(
 ) (ReturnResourceSummary, bool, error) {
 	if state == nil || !typeContainsResourceHandle(typeName, types) {
 		return nil, false, nil
+	}
+	if typeName == memoryRawFreeResultType && isMemoryRawFreedResultExpr(expr) {
+		return nil, false, nil
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		enumType, caseInfo, constructor, err := resolveEnumCaseConstructorCall(
+			call, types, module, imports,
+		)
+		if err != nil {
+			return nil, false, err
+		}
+		if constructor && enumType == memoryRawFreeResultType && caseInfo.Name == "freed" {
+			return nil, false, nil
+		}
 	}
 	summary := ReturnResourceSummary{}
 	for _, leaf := range resourceLeafPaths(typeName, types, "") {
@@ -19956,6 +20183,21 @@ func checkReturnStmt(
 	if callerSigOK && callerSig.ReturnFunctionType && !handledFunctionReturn {
 		return unsupportedFunctionTypedReturnSourceError(s.At)
 	}
+	rejectedOwner, err := memoryRawRejectedOwnerInExpr(
+		s.Value,
+		returnType,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+	)
+	if err != nil {
+		return err
+	}
+	if rejectedOwner {
+		return memoryRawRejectedOwnerEscapeError(s.At)
+	}
 	if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 		return err
 	}
@@ -19978,6 +20220,23 @@ func checkReturnStmt(
 			)
 		}
 	}
+	if callerSigOK && callerSig.ReturnOwnership != "borrow" {
+		_, supported, err := actorResultReleaseV1(returnType, types)
+		if err != nil {
+			return err
+		}
+		if supported || localAggregateResultHasReleaseContractV1(callerSig, types) {
+			owned := actorResultAllocationReturnProvenV1(
+				s.Value, returnType, funcs, types, module, imports, state,
+			)
+			if !state.actorAllocationReturnSet {
+				state.actorAllocationReturnOwned = owned
+			} else {
+				state.actorAllocationReturnOwned = state.actorAllocationReturnOwned && owned
+			}
+			state.actorAllocationReturnSet = true
+		}
+	}
 	if surfaceType, ok := surfaceEphemeralValueType(returnType, types); ok &&
 		!surfaceEphemeralReturnAllowed(analysis, surfaceType) {
 		return lifetimeDiagnosticf(
@@ -19998,8 +20257,10 @@ func checkReturnStmt(
 	exactOwnedSliceReturn := callerSigOK &&
 		ownedAllocationSliceType(returnType) &&
 		callerSig.ReturnOwnership != "borrow"
+	exactOwnedAggregateReturn := callerSigOK &&
+		localAggregateResultHasReleaseContractV1(callerSig, types)
 	if (typeMayContainRegion(tname, types) || typeMayContainPtr(tname, types)) &&
-		!exactOwnedSliceReturn {
+		!exactOwnedSliceReturn && !exactOwnedAggregateReturn {
 		if err := checkBorrowedReturnContract(
 			s.Value,
 			returnType,
@@ -20061,6 +20322,12 @@ func checkReturnStmt(
 	}
 	if tname == "ptr" {
 		if borrowedName, borrowed := borrowedPtrOwnerFromExpr(s.Value, state, borrowedParams); borrowed {
+			if err := state.checkNotConsumed(borrowedName, s.At); err != nil {
+				return err
+			}
+			if err := state.checkResourceNotFinalized(borrowedName, s.At); err != nil {
+				return err
+			}
 			return lifetimeDiagnosticf(
 				s.At,
 				"borrowed local '%s' cannot escape via return",
@@ -20315,10 +20582,20 @@ func checkStmts(
 	analysis *functionAnalysisState,
 ) error {
 	if state != nil {
+		outerObservations := state.checkedOwnedSendResults
+		outerCalls := state.checkedActorResultCalls
+		defer func() {
+			state.checkedOwnedSendResults = outerObservations
+			state.checkedActorResultCalls = outerCalls
+		}()
 		state.pushDeferCaptureFrame()
 		defer state.popDeferCaptureFrame()
 	}
 	for _, stmt := range stmts {
+		if state != nil {
+			state.checkedOwnedSendResults = nil
+			state.checkedActorResultCalls = nil
+		}
 		switch s := stmt.(type) {
 		case *frontend.PrintStmt:
 			if err := effects.require(s.At, "io"); err != nil {
@@ -20478,7 +20755,20 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
-			if tname != "island" {
+			if tname == memoryRawFreeResultType {
+				if err := checkMemoryRawFreeResultDropV1(s, locals, types, state); err != nil {
+					return err
+				}
+				break
+			}
+			if tname != "island" && !isMemoryRawAffineType(tname) {
+				if handled, err := checkAggregateAllocationDropV1(
+					s, tname, funcs, types, module, imports, state, effects, analysis,
+				); err != nil {
+					return err
+				} else if handled {
+					break
+				}
 				if !ownedAllocationSliceType(tname) {
 					return ownershipDiagnosticf(
 						s.At,
@@ -21472,7 +21762,15 @@ func checkStmts(
 			if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 				return err
 			}
-			quarantinedOwnedSliceLocalField := false
+			if !targetInfo.Global {
+				if _, inout := inoutParams[targetInfo.Name]; !inout {
+					if err := prepareAggregateAllocationOverwriteV1(
+						s, targetType, funcs, types, module, imports, state, effects,
+					); err != nil {
+						return err
+					}
+				}
+			}
 			if _, field := s.Target.(*frontend.FieldAccessExpr); field {
 				markOwnedAllocationAggregateFieldTransfer(
 					valType,
@@ -21520,7 +21818,12 @@ func checkStmts(
 							targetPath,
 						)
 					}
-					quarantinedOwnedSliceLocalField = true
+					if err := prepareAggregateFieldAllocationOverwriteV1(
+						s, targetPath, targetInfo.Name, locals[targetInfo.Name].TypeName, types, state, effects,
+					); err != nil {
+						return err
+					}
+					s.AllocationFieldWriteV1 = true
 				}
 			}
 			secretTainted := false
@@ -21794,6 +22097,9 @@ func checkStmts(
 					state,
 					borrowedParams,
 				)
+				retireAllocationAliasesForOverwriteV1(
+					targetResourceName, targetType, s.Value, types, state, s.At,
+				)
 				if err := bindResourceTreeFromExpr(
 					targetResourceName,
 					targetType,
@@ -21820,7 +22126,11 @@ func checkStmts(
 				); err != nil {
 					return err
 				}
-				if !quarantinedOwnedSliceLocalField {
+				if s.AllocationFieldWriteV1 {
+					bindAggregateFieldAllocationV1(
+						targetResourceName, targetType, s.Value, funcs, types, module, imports, state,
+					)
+				} else {
 					bindOwnedAllocationSliceFromExpr(
 						targetResourceName,
 						targetType,
@@ -22817,6 +23127,11 @@ func checkStmts(
 				mergedFlow = snapshotFlow(state)
 				mergedTaint = analysis.copySecretTaint()
 				labels = append(labels, fmt.Sprintf("case %d", i+1))
+			}
+			if scrutInfoOK && scrutInfo.ActorResultName != "" &&
+				!matchHasCompleteEnumPatterns(s, locals, globals, funcs, types, module, imports) {
+				return fmt.Errorf("%s: actor result match must be exhaustive for '%s'",
+					frontend.FormatPos(s.At), scrutType)
 			}
 			if seenDefault {
 				state.regionVars = merged

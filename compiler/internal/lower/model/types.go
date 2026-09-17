@@ -1,8 +1,12 @@
 package model
 
 type Options struct {
-	Target                     string
-	PhysicalOwnerTokenABI      bool
+	Target                string
+	PhysicalOwnerTokenABI bool
+	// InheritedMemoryCallABIV3 enables the internal linux-x64 ABI that passes
+	// the authenticated memory binding through memory-effect function calls.
+	// It has no public source or CLI surface.
+	InheritedMemoryCallABIV3   bool
 	StackAllocationLowering    bool
 	FunctionTempRegionLowering bool
 	OwnedAllocDropLowering     bool

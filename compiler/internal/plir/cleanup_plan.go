@@ -28,16 +28,20 @@ type cleanupPlanItem struct {
 }
 
 type cleanupPlanState struct {
-	defers  []cleanupPlanItem
-	owners  []cleanupPlanItem
-	moved   map[string]bool
-	stopped bool
+	defers          []cleanupPlanItem
+	owners          []cleanupPlanItem
+	moved           map[string]bool
+	claimedBindings map[string]bool
+	stopped         bool
 }
 
 type cleanupPlanBuilder struct {
 	builder           *builder
 	actions           []CleanupAction
 	releaseBirthIndex map[string]int
+	aggregateClaims   map[aggregateCleanupCallV1][]string
+	aggregateReturns  map[string][]string
+	aggregateDrops    map[string][]string
 }
 
 func CleanupPlanDigest(actions []CleanupAction) (string, error) {
@@ -125,6 +129,9 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.AssignStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markPendingFieldReplacementDropV1(s, &state)
+		p.markAggregateFieldRestoreV1(s, &state)
+		p.markAggregateOverwriteTransfersV1(s, &state)
 		p.markIdentityTransfer(s.Value, &state)
 		if target, ok := s.Target.(*frontend.IdentExpr); ok {
 			if exprPath(s.Value) != target.Name {
@@ -147,9 +154,12 @@ func (p *cleanupPlanBuilder) walkStmt(
 		p.markTransferred(exprPath(s.Value), &state)
 	case *frontend.DropStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markAggregateDropTransfersV1(s, &state)
 		p.markTransferred(exprPath(s.Value), &state)
 	case *frontend.ReturnStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markAggregateReturnTransfersV1(s, &state)
+		p.markInoutAllocationReturnsV1(&state)
 		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))
 		state.stopped = true
 	case *frontend.ThrowStmt:
@@ -176,12 +186,27 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.MatchStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		_, rejected, rawMatch := semantics.CanonicalRawFreeResultMatchV1(s)
+		rawMatch = rawMatch && p.builder.canonicalRawTrySourceV1()
+		if rawMatch {
+			p.markTransferred(exprPath(s.Value), &state)
+		}
+		allStopped := rawMatch
 		for i := range s.Cases {
 			c := &s.Cases[i]
 			p.walkExprForTransfers(c.Guard, &state)
 			caseState := p.cloneState(state)
-			p.walkBlock(c.Body, c.At, caseState)
+			if rawMatch && i == rejected {
+				owner := c.Pattern.(*frontend.EnumCasePatternExpr).Bindings[0]
+				if item, ok := p.nextReleaseOwnerItem(owner, sourceString(s.At)); ok {
+					p.clearTransferred(owner, &caseState)
+					caseState.owners = append(caseState.owners, item)
+				}
+			}
+			caseState = p.walkBlock(c.Body, c.At, caseState)
+			allStopped = allStopped && caseState.stopped
 		}
+		state.stopped = allStopped
 	case *frontend.WhileStmt:
 		p.walkExprForTransfers(s.Cond, &state)
 		bodyState := p.cloneState(state)
@@ -245,7 +270,11 @@ func (p *cleanupPlanBuilder) emitCleanupEdge(
 	}
 	for i := len(state.owners) - 1; i >= ownerStart; i-- {
 		item := state.owners[i]
-		if item.ownerPath == transferPath || state.moved[item.ownerPath] {
+		if item.ownerPath == transferPath || state.moved[item.ownerPath] ||
+			state.claimedBindings[item.releaseBindingID] {
+			continue
+		}
+		if p.appendAggregateStageCleanupV1(item, source) {
 			continue
 		}
 		p.appendAction(item, source)
@@ -357,12 +386,14 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 		if !ok {
 			return
 		}
+		p.markAggregateClaimTransfersV1(e, state)
 		for i, arg := range e.Args {
 			if i >= len(sig.ParamOwnership) || sig.ParamOwnership[i] != "consume" {
 				continue
 			}
 			p.markTransferred(exprPath(arg), state)
 		}
+		p.replaceInoutCallOwnersV1(e, sig, state)
 	case *frontend.BinaryExpr:
 		p.walkExprForTransfers(e.Left, state)
 		p.walkExprForTransfers(e.Right, state)
@@ -370,6 +401,11 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 		p.walkExprForTransfers(e.X, state)
 	case *frontend.TryExpr:
 		p.walkExprForTransfers(e.X, state)
+		if p.builder.canonicalRawTrySourceV1() {
+			// The result owner is appended by the enclosing let only on success.
+			// Argument transfers have already happened on both outcome edges.
+			p.emitCleanupEdge("try", e.At, *state, 0, 0, "")
+		}
 	case *frontend.AwaitExpr:
 		p.walkExprForTransfers(e.X, state)
 	case *frontend.IndexExpr:
@@ -426,12 +462,16 @@ func (p *cleanupPlanBuilder) clearTransferred(
 
 func (p *cleanupPlanBuilder) cloneState(state cleanupPlanState) cleanupPlanState {
 	out := cleanupPlanState{
-		defers: append([]cleanupPlanItem(nil), state.defers...),
-		owners: append([]cleanupPlanItem(nil), state.owners...),
-		moved:  make(map[string]bool, len(state.moved)),
+		defers:          append([]cleanupPlanItem(nil), state.defers...),
+		owners:          append([]cleanupPlanItem(nil), state.owners...),
+		moved:           make(map[string]bool, len(state.moved)),
+		claimedBindings: make(map[string]bool, len(state.claimedBindings)),
 	}
 	for key, value := range state.moved {
 		out.moved[key] = value
+	}
+	for key, value := range state.claimedBindings {
+		out.claimedBindings[key] = value
 	}
 	return out
 }
@@ -503,7 +543,7 @@ func verifyCleanupPlan(fn Function) error {
 				i,
 			)
 		}
-		key := action.Kind + "\x00" + action.OwnerPath + "\x00" + action.Source
+		key := action.Kind + "\x00" + action.OwnerPath + "\x00" + action.Source + "\x00" + action.LeafPath
 		if seen[key] {
 			return fmt.Errorf(
 				"plir verifier: %s duplicate cleanup action %q for %q",

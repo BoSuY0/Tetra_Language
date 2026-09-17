@@ -15,12 +15,17 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 	if err := validateLinuxX64MemoryRootLayout(); err != nil {
 		t.Fatalf("validateLinuxX64MemoryRootLayout: %v", err)
 	}
-	if linuxX64MemoryRootDomainIssuedOffset != 112 ||
-		linuxX64MemoryRootDomainArenaOffset != 120 ||
-		linuxX64MemoryRootBytes != 11520 {
+	if err := validateLinuxX64MemoryDomainLayout(); err != nil {
+		t.Fatalf("validateLinuxX64MemoryDomainLayout: %v", err)
+	}
+	if linuxX64MemoryRootReservedZeroTeardownLegacyOffset != 408 ||
+		linuxX64MemoryRootDomainArenaGenerationOffset != 208 ||
+		linuxX64MemoryRootDomainArenaOffset != 216 ||
+		linuxX64MemoryRootBytes != 16384 {
 		t.Fatalf(
-			"domain root layout = issued:%d arena:%d bytes:%d",
-			linuxX64MemoryRootDomainIssuedOffset,
+			"domain root layout = reserved:%d generation:%d arena:%d bytes:%d",
+			linuxX64MemoryRootReservedZeroTeardownLegacyOffset,
+			linuxX64MemoryRootDomainArenaGenerationOffset,
 			linuxX64MemoryRootDomainArenaOffset,
 			linuxX64MemoryRootBytes,
 		)
@@ -28,48 +33,81 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 	if linuxX64MemoryDomainHeaderBytes != 4096 ||
 		linuxX64MemoryDomainSlotBytes != 128 ||
 		linuxX64MemoryDomainSlotCount != 65536 ||
-		linuxX64MemoryDomainSlotsPerPage != 32 ||
-		linuxX64MemoryDomainPageCount != 2048 ||
-		linuxX64MemoryDomainArenaBytes != 8_392_704 {
+		linuxX64MemoryDomainArenaBytes != 8_392_704 ||
+		linuxX64MemoryDomainHeaderABIVersion != 2 ||
+		linuxX64MemoryDomainIssueSequenceInitial != 1 ||
+		linuxX64MemoryDomainArenaGenerationInitial != 1 {
 		t.Fatalf(
-			"domain arena = header:%d slot:%d count:%d per_page:%d pages:%d bytes:%d",
+			"domain arena = header:%d slot:%d count:%d bytes:%d",
 			linuxX64MemoryDomainHeaderBytes,
 			linuxX64MemoryDomainSlotBytes,
 			linuxX64MemoryDomainSlotCount,
-			linuxX64MemoryDomainSlotsPerPage,
-			linuxX64MemoryDomainPageCount,
 			linuxX64MemoryDomainArenaBytes,
 		)
 	}
-	if linuxX64MemoryDomainRetiredBitmapOffset != 0 ||
-		linuxX64MemoryDomainRetiredBitmapBytes != 256 ||
-		linuxX64MemoryDomainOpenCountOffset != 256 ||
-		linuxX64MemoryDomainOpenCountBytes != 2048 ||
-		linuxX64MemoryDomainOpenCountOffset+
-			linuxX64MemoryDomainOpenCountBytes > linuxX64MemoryDomainHeaderBytes {
-		t.Fatal("domain arena header layout changed")
+	schema := runtimeabi.MemrtSuccessorDomainOwnerLayoutSchemaV1
+	headerRecord, ok := runtimeabi.MemrtSuccessorRecordV3(schema, "MemoryDomainArenaHeaderV2")
+	if !ok || headerRecord.Size != linuxX64MemoryDomainHeaderBytes {
+		t.Fatalf("MemoryDomainArenaHeaderV2 = %+v, %v", headerRecord, ok)
 	}
-	wantSlotOffsets := []int{0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120}
-	gotSlotOffsets := []int{
-		linuxX64MemoryDomainControlOffset,
-		linuxX64MemoryDomainHandleOffset,
-		linuxX64MemoryDomainParentOffset,
-		linuxX64MemoryDomainKindOffset,
-		linuxX64MemoryDomainOwnerKindOffset,
-		linuxX64MemoryDomainOwnerIDOffset,
-		linuxX64MemoryDomainBudgetOffset,
-		linuxX64MemoryDomainOperationPinsOffset,
-		linuxX64MemoryDomainLiveBlocksOffset,
-		linuxX64MemoryDomainLiveBytesOffset,
-		linuxX64MemoryDomainRemotePendingOffset,
-		linuxX64MemoryDomainChildCountOffset,
-		linuxX64MemoryDomainRequestedBytesOffset,
-		linuxX64MemoryDomainUsableBytesOffset,
-		linuxX64MemoryDomainPeakLiveBytesOffset,
-		linuxX64MemoryDomainParentBindingOffset,
+	headerFields := map[string]int{
+		"abi_version":        linuxX64MemoryDomainHeaderABIVersionOffset,
+		"header_bytes":       linuxX64MemoryDomainHeaderBytesOffset,
+		"slot_bytes":         linuxX64MemoryDomainHeaderSlotBytesOffset,
+		"slot_count":         linuxX64MemoryDomainHeaderSlotCountOffset,
+		"virgin_cursor":      linuxX64MemoryDomainHeaderVirginCursorOffset,
+		"free_head_plus_one": linuxX64MemoryDomainHeaderFreeHeadPlusOneOffset,
+		"free_count":         linuxX64MemoryDomainHeaderFreeCountOffset,
+		"retired_count":      linuxX64MemoryDomainHeaderRetiredCountOffset,
+		"live_slot_count":    linuxX64MemoryDomainHeaderLiveSlotCountOffset,
+		"registry_lock":      linuxX64MemoryDomainHeaderRegistryLockOffset,
+		"issue_sequence":     linuxX64MemoryDomainHeaderIssueSequenceOffset,
+		"arena_generation":   linuxX64MemoryDomainHeaderArenaGenerationOffset,
+		"layout_digest":      linuxX64MemoryDomainHeaderLayoutDigestOffset,
+		"reserved_zero":      linuxX64MemoryDomainHeaderReservedZeroOffset,
 	}
-	if !reflect.DeepEqual(gotSlotOffsets, wantSlotOffsets) {
-		t.Fatalf("domain slot offsets = %v, want %v", gotSlotOffsets, wantSlotOffsets)
+	for name, offset := range headerFields {
+		field, ok := runtimeabi.MemrtSuccessorFieldV3(schema, "domain_header", name)
+		if !ok || int(field.Offset) != offset {
+			t.Fatalf("header field %s = %+v, %v, want offset %d", name, field, ok, offset)
+		}
+	}
+	slotRecord, ok := runtimeabi.MemrtSuccessorRecordV3(schema, "MemoryDomainSlotV2")
+	if !ok || slotRecord.Size != linuxX64MemoryDomainSlotBytes {
+		t.Fatalf("MemoryDomainSlotV2 = %+v, %v", slotRecord, ok)
+	}
+	slotFields := map[string]int{
+		"control":                 linuxX64MemoryDomainControlOffset,
+		"domain_handle":           linuxX64MemoryDomainHandleOffset,
+		"parent_domain":           linuxX64MemoryDomainParentOffset,
+		"parent_authority":        linuxX64MemoryDomainParentAuthorityOffset,
+		"kind_owner":              linuxX64MemoryDomainKindOwnerOffset,
+		"owner_handle":            linuxX64MemoryDomainOwnerHandleOffset,
+		"owner_generation":        linuxX64MemoryDomainOwnerGenerationOffset,
+		"budget_bytes":            linuxX64MemoryDomainBudgetOffset,
+		"operation_pins":          linuxX64MemoryDomainOperationPinsOffset,
+		"live_blocks":             linuxX64MemoryDomainLiveBlocksOffset,
+		"live_logical_bytes":      linuxX64MemoryDomainLiveBytesOffset,
+		"remote_pending":          linuxX64MemoryDomainRemotePendingOffset,
+		"child_count":             linuxX64MemoryDomainChildCountOffset,
+		"requested_bytes":         linuxX64MemoryDomainRequestedBytesOffset,
+		"usable_bytes":            linuxX64MemoryDomainUsableBytesOffset,
+		"peak_live_logical_bytes": linuxX64MemoryDomainPeakLiveBytesOffset,
+	}
+	for name, offset := range slotFields {
+		field, ok := runtimeabi.MemrtSuccessorFieldV3(schema, "slot", name)
+		if !ok || int(field.Offset) != offset {
+			t.Fatalf("slot field %s = %+v, %v, want offset %d", name, field, ok, offset)
+		}
+	}
+	// Leaf line: control|state|bits=0..2|UNUSED=0|OPENING=1|OPEN=2|CLOSING=3|
+	// CLOSED=4|RETIRED=5. The projection generators do not expand this
+	// multi-value control line into the enum table, so the values are pinned.
+	if linuxX64MemoryDomainStateUnused != 0 || linuxX64MemoryDomainStateOpening != 1 ||
+		linuxX64MemoryDomainStateOpen != 2 || linuxX64MemoryDomainStateClosing != 3 ||
+		linuxX64MemoryDomainStateClosed != 4 || linuxX64MemoryDomainStateRetired != 5 ||
+		linuxX64MemoryDomainGenerationShift != 32 {
+		t.Fatal("domain slot control encoding changed")
 	}
 }
 
@@ -88,11 +126,11 @@ func TestLinuxX64DomainCandidateRemainsPartialAndFailClosed(t *testing.T) {
 		v2Contracts[7],
 		v2Contracts[9],
 	}
-	if len(candidate.Symbols) != v1Count+len(wantV2) {
-		t.Fatalf("candidate symbols = %d, want v1 plus six v2", len(candidate.Symbols))
+	if len(providerSymbolsForTest(candidate)) != v1Count+len(wantV2) {
+		t.Fatalf("candidate symbols = %d, want v1 plus six v2", len(providerSymbolsForTest(candidate)))
 	}
 	for index, contract := range wantV2 {
-		symbol := candidate.Symbols[v1Count+index]
+		symbol := providerSymbolsForTest(candidate)[v1Count+index]
 		if symbol.Name != contract.Name || symbol.ParamSlots != contract.ParamSlots ||
 			symbol.ReturnSlots != contract.ReturnSlots || !symbol.HasContractDigest ||
 			symbol.ContractDigest != contract.Digest {

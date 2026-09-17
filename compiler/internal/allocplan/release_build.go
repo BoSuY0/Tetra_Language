@@ -2,6 +2,7 @@ package allocplan
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -44,7 +45,7 @@ func functionHasReleaseContract(fn plir.Function) bool {
 	}
 	for _, action := range fn.CleanupPlan {
 		if action.ReleaseBindingID != "" || action.ReleaseDescriptorID != "" ||
-			len(action.GuardIDs) != 0 {
+			len(action.GuardIDs) != 0 || action.LeafPath != "" || len(action.AggregateFieldCleanup) != 0 {
 			return true
 		}
 	}
@@ -221,7 +222,7 @@ func releaseDescriptorDirectGuardIDs(
 			out = append(out, guard.ID)
 		}
 	}
-	return canonicalStrings(out)
+	return slices.Compact(canonicalStrings(out))
 }
 
 func releaseBindingsFromEvidence(
@@ -517,6 +518,7 @@ func releaseActionsFromEvidence(
 			ActionID:         spec.id,
 			ActionSource:     spec.source,
 			Role:             spec.use.Role,
+			LeafPath:         spec.use.LeafPath,
 			BindingID:        binding.ID,
 			BindingDigest:    binding.Digest,
 			DescriptorID:     descriptor.ID,
@@ -563,7 +565,7 @@ func releaseActionSpecs(fn plir.Function) []releaseActionSpec {
 	}
 	for index, action := range fn.CleanupPlan {
 		if action.ReleaseBindingID == "" && action.ReleaseDescriptorID == "" &&
-			len(action.GuardIDs) == 0 {
+			len(action.GuardIDs) == 0 && action.LeafPath == "" && len(action.AggregateFieldCleanup) == 0 {
 			continue
 		}
 		actionID := "cleanup:" + strconv.Itoa(action.Order)
@@ -582,6 +584,7 @@ func releaseActionSpecs(fn plir.Function) []releaseActionSpec {
 				BindingID:    action.ReleaseBindingID,
 				DescriptorID: action.ReleaseDescriptorID,
 				GuardIDs:     action.GuardIDs,
+				LeafPath:     action.LeafPath,
 			},
 		})
 	}
@@ -601,6 +604,7 @@ func validateReleaseActionFact(
 		fact.ReleaseBindingDigest != binding.Digest ||
 		fact.ReleaseDescriptorID != descriptor.ID ||
 		fact.ReleaseUseRole != string(spec.use.Role) ||
+		fact.ReleaseLeafPath != spec.use.LeafPath ||
 		fact.ReleaseAction != string(descriptor.Action.Kind) ||
 		fact.EarlyReleaseSafe != descriptor.EarlyReleaseSafe ||
 		!sameCanonicalStrings(fact.ReleaseGuardIDs, spec.use.GuardIDs) {

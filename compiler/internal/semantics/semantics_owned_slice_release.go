@@ -100,6 +100,10 @@ func bindOwnedAllocationSliceFromExpr(
 	if state == nil || target == "" {
 		return
 	}
+	if !ownedAllocationSliceType(typeName) {
+		moveOwnedAllocationTreeFromPath(target, typeName, expr, types, state)
+		return
+	}
 	owned := ownedAllocationSliceType(typeName) &&
 		ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state)
 	delete(state.ownedAllocationSlices, target)
@@ -122,10 +126,10 @@ func ownedAllocationSliceExprHasAuthority(
 ) bool {
 	switch value := expr.(type) {
 	case *frontend.IdentExpr:
-		return state != nil && state.ownedAllocationSlices[value.Name]
+		return ownedAllocationPathHasAuthority(value.Name, state)
 	case *frontend.FieldAccessExpr:
 		path, ok := resourcePathForExpr(value)
-		return ok && state != nil && state.ownedAllocationSlices[path]
+		return ok && ownedAllocationPathHasAuthority(path, state)
 	case *frontend.TryExpr:
 		return ownedAllocationSliceExprHasAuthority(
 			value.X,

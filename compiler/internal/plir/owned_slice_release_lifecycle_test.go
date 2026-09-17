@@ -643,6 +643,250 @@ func main() -> Int:
 	}
 }
 
+func TestOwnedSliceLoopLocalAllocationDropHasCFGProof(t *testing.T) {
+	prog := releaseLifecycleProgram(t, `
+func loop(count: Int) -> Int
+uses alloc, mem:
+    var index: Int = 0
+    while index < count:
+        let bytes: []u8 = core.make_u8(8)
+        drop(bytes)
+        index = index + 1
+    return index
+
+func main() -> Int
+uses alloc, mem:
+    return loop(3)
+`)
+	fn := findPLIRFunction(t, prog, "loop")
+	if fn.ReleaseUnsupported != nil {
+		t.Fatalf("loop release unsupported marker = %#v", fn.ReleaseUnsupported)
+	}
+	if len(fn.ReleaseBindings) != 1 {
+		t.Fatalf("loop release bindings = %#v", fn.ReleaseBindings)
+	}
+	binding := fn.ReleaseBindings[0]
+	requireReleaseRoleForBinding(t, fn, binding.ID, ReleaseUseProduce)
+	requireReleaseRoleForBinding(t, fn, binding.ID, ReleaseUseDrop)
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v", err)
+	}
+}
+
+func TestVerifyProgramRejectsLoopLocalAllocationDropLifecycleMutations(t *testing.T) {
+	source := `
+func loop(count: Int) -> Int
+uses alloc, mem:
+    var index: Int = 0
+    while index < count:
+        let bytes: []u8 = core.make_u8(8)
+        drop(bytes)
+        index = index + 1
+    return index
+
+func main() -> Int
+uses alloc, mem:
+    return loop(3)
+`
+	for _, mutation := range []struct {
+		name  string
+		apply func(*Program, int, string)
+	}{
+		{
+			name: "missing drop",
+			apply: func(prog *Program, index int, bindingID string) {
+				for opIndex := range prog.Funcs[index].Ops {
+					uses := prog.Funcs[index].Ops[opIndex].ReleaseUses[:0]
+					for _, use := range prog.Funcs[index].Ops[opIndex].ReleaseUses {
+						if use.BindingID == bindingID && use.Role == ReleaseUseDrop {
+							continue
+						}
+						uses = append(uses, use)
+					}
+					prog.Funcs[index].Ops[opIndex].ReleaseUses = uses
+				}
+			},
+		},
+		{
+			name: "drop moved to header",
+			apply: func(prog *Program, index int, bindingID string) {
+				headerID := ""
+				for _, block := range prog.Funcs[index].Blocks {
+					if block.Kind == "while_header" {
+						headerID = block.ID
+						break
+					}
+				}
+				for opIndex := range prog.Funcs[index].Ops {
+					for useIndex := range prog.Funcs[index].Ops[opIndex].ReleaseUses {
+						use := &prog.Funcs[index].Ops[opIndex].ReleaseUses[useIndex]
+						if use.BindingID == bindingID && use.Role == ReleaseUseDrop {
+							prog.Funcs[index].Ops[opIndex].Block = headerID
+							return
+						}
+					}
+				}
+			},
+		},
+		{
+			name: "duplicate drop",
+			apply: func(prog *Program, index int, bindingID string) {
+				for opIndex := range prog.Funcs[index].Ops {
+					for _, use := range prog.Funcs[index].Ops[opIndex].ReleaseUses {
+						if use.BindingID == bindingID && use.Role == ReleaseUseDrop {
+							prog.Funcs[index].Ops[opIndex].ReleaseUses = append(
+								prog.Funcs[index].Ops[opIndex].ReleaseUses,
+								use,
+							)
+							return
+						}
+					}
+				}
+			},
+		},
+		{
+			name: "missing entry edge",
+			apply: func(prog *Program, index int, _ string) {
+				for blockIndex := range prog.Funcs[index].Blocks {
+					if prog.Funcs[index].Blocks[blockIndex].Entry {
+						prog.Funcs[index].Blocks[blockIndex].Succs = nil
+					}
+				}
+			},
+		},
+		{
+			name: "duplicate entry edge",
+			apply: func(prog *Program, index int, _ string) {
+				for blockIndex := range prog.Funcs[index].Blocks {
+					block := &prog.Funcs[index].Blocks[blockIndex]
+					if block.Entry {
+						block.Succs = append(block.Succs, block.Succs[0])
+					}
+				}
+			},
+		},
+		{
+			name: "extra entry",
+			apply: func(prog *Program, index int, _ string) {
+				for blockIndex := range prog.Funcs[index].Blocks {
+					if prog.Funcs[index].Blocks[blockIndex].Kind == "while_after" {
+						prog.Funcs[index].Blocks[blockIndex].Entry = true
+					}
+				}
+			},
+		},
+		{
+			name: "exit backedge",
+			apply: func(prog *Program, index int, _ string) {
+				var headerID string
+				for _, block := range prog.Funcs[index].Blocks {
+					if block.Kind == "while_header" {
+						headerID = block.ID
+					}
+				}
+				for blockIndex := range prog.Funcs[index].Blocks {
+					if prog.Funcs[index].Blocks[blockIndex].Kind == "while_after" {
+						prog.Funcs[index].Blocks[blockIndex].Succs = []string{headerID}
+					}
+				}
+			},
+		},
+		{
+			name: "duplicate operation membership",
+			apply: func(prog *Program, index int, _ string) {
+				var bodyOp string
+				for _, block := range prog.Funcs[index].Blocks {
+					if block.Kind == "while_body" {
+						bodyOp = block.Ops[0]
+					}
+				}
+				for blockIndex := range prog.Funcs[index].Blocks {
+					if prog.Funcs[index].Blocks[blockIndex].Kind == "while_header" {
+						prog.Funcs[index].Blocks[blockIndex].Ops = append(
+							prog.Funcs[index].Blocks[blockIndex].Ops, bodyOp,
+						)
+					}
+				}
+			},
+		},
+		{
+			name: "owner escape",
+			apply: func(prog *Program, index int, bindingID string) {
+				valueID := prog.Funcs[index].ReleaseBindings[0].ValueID
+				for valueIndex := range prog.Funcs[index].Values {
+					if prog.Funcs[index].Values[valueIndex].ID == valueID {
+						prog.Funcs[index].Values[valueIndex].Escape = EscapeClosure
+					}
+				}
+				_ = bindingID
+			},
+		},
+		{
+			name: "owner alias input",
+			apply: func(prog *Program, index int, _ string) {
+				valueID := prog.Funcs[index].ReleaseBindings[0].ValueID
+				for opIndex := range prog.Funcs[index].Ops {
+					if prog.Funcs[index].Ops[opIndex].Kind == OpGuard {
+						prog.Funcs[index].Ops[opIndex].Inputs = append(
+							prog.Funcs[index].Ops[opIndex].Inputs, valueID,
+						)
+						return
+					}
+				}
+			},
+		},
+		{
+			name: "owner borrow",
+			apply: func(prog *Program, index int, _ string) {
+				valueID := prog.Funcs[index].ReleaseBindings[0].ValueID
+				for valueIndex := range prog.Funcs[index].Values {
+					if prog.Funcs[index].Values[valueIndex].ID == valueID {
+						prog.Funcs[index].Values[valueIndex].Borrow = BorrowImm
+					}
+				}
+			},
+		},
+		{
+			name: "return in loop body",
+			apply: func(prog *Program, index int, _ string) {
+				bodyID := ""
+				for _, block := range prog.Funcs[index].Blocks {
+					if block.Kind == "while_body" {
+						bodyID = block.ID
+					}
+				}
+				for opIndex := range prog.Funcs[index].Ops {
+					op := &prog.Funcs[index].Ops[opIndex]
+					if op.Block == bodyID && len(op.ReleaseUses) == 0 {
+						op.Kind = OpReturn
+						return
+					}
+				}
+			},
+		},
+		{
+			name: "missing header guard",
+			apply: func(prog *Program, index int, _ string) {
+				for opIndex := range prog.Funcs[index].Ops {
+					if prog.Funcs[index].Ops[opIndex].Kind == OpGuard {
+						prog.Funcs[index].Ops[opIndex].Kind = OpPrint
+					}
+				}
+			},
+		},
+	} {
+		t.Run(mutation.name, func(t *testing.T) {
+			prog := releaseLifecycleProgram(t, source)
+			index := findPLIRFunctionIndex(t, prog, "loop")
+			bindingID := prog.Funcs[index].ReleaseBindings[0].ID
+			mutation.apply(prog, index, bindingID)
+			if err := VerifyProgram(prog); err == nil {
+				t.Fatal("VerifyProgram accepted mutated loop lifecycle")
+			}
+		})
+	}
+}
+
 func TestOwnedSliceAutomaticCleanupIsLIFOAndCFGIsFailClosed(t *testing.T) {
 	straight := releaseLifecycleProgram(t, `
 func cleanup() -> Int
@@ -832,7 +1076,7 @@ uses alloc, mem:
     var box: Box = Box(bytes: initial)
     let replacement: []u8 = core.make_u8(2)
     box.bytes = replacement
-    return initial.len + replacement.len + box.bytes.len - 5
+    return box.bytes.len - 2
 
 func local_overwrite_only() -> Int
 uses alloc, mem:
@@ -840,7 +1084,7 @@ uses alloc, mem:
     var box: Box = Box(bytes: initial.borrow())
     let replacement: []u8 = core.make_u8(2)
     box.bytes = replacement
-    return initial.len + replacement.len + box.bytes.len - 5
+    return initial.len + box.bytes.len - 3
 
 func main() -> Int:
     return 0

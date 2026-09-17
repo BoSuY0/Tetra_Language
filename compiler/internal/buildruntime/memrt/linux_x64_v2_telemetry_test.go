@@ -15,7 +15,8 @@ func TestLinuxX64TelemetryCandidateAddsExactSnapshotSymbol(t *testing.T) {
 	if len(candidate.Symbols) == 0 {
 		t.Fatal("telemetry candidate has no symbols")
 	}
-	last := candidate.Symbols[len(candidate.Symbols)-1]
+	advertised := providerSymbolsForTest(candidate)
+	last := advertised[len(advertised)-1]
 	contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(
 		runtimeabi.MemoryRuntimeTelemetrySnapshotV2Symbol,
 	)

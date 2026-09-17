@@ -15,30 +15,30 @@ func TestMemoryRuntimeV2ContractsFreezeExactLinuxX64ABI(t *testing.T) {
 		returns int
 		digest  string
 	}{
-		{MemoryRuntimeInitV2Symbol, 0, 2,
-			"e08ccaffa1608d61cd5b2137f58331a36c6b496ae03213938014a18ab510232f"},
+		{MemoryRuntimeInitV2Symbol, 1, 1,
+			"fbf11399b2c958f2efc5c62fcd4f56bbff9cb54e3a3ab17a07eae09dbc0449e7"},
 		{MemoryRuntimeShutdownV2Symbol, 0, 1,
-			"a59ea4b85a527b07cc87632c04cbd08ae348a9bf6a21c75d12a8be51d6648bcd"},
+			"58a45303b75c3a1130dedd09f3dfa4bd0d9fe6f65df0435999956d051d76fcd9"},
 		{MemoryRuntimeWorkerAttachV2Symbol, 5, 2,
-			"008014094a1b047f08a59f190d3373f9abdedc394a91f1a6a3b329406f5666d7"},
+			"e947f9d158651645fcfbbb815e1ced3a88f743aea2c972779a9ff1ec86d6bb86"},
 		{MemoryRuntimeWorkerDetachV2Symbol, 2, 1,
-			"824b58249d2963998c59815492743225adf7c4967d6bc9ebacb59b7d0d54ead7"},
+			"4ed8b7c10415bd6dd6a4987e5ac2954b03677eceac530807945917639baae27b"},
 		{MemoryRuntimeAllocateV2Symbol, 5, 1,
-			"81c64c81ceba2d05aa7a2efc7f58e53d08dfb9e8cde80366bad72107ea422b5c"},
-		{MemoryRuntimeDropBeginV2Symbol, 3, 1,
-			"48c43ccc09dfdd9dfc9f10503b239f7510f3bcd0685b8f3f5e278559aad580bf"},
-		{MemoryRuntimeDropFinishV2Symbol, 3, 1,
-			"16b5ba09adf959561c550f388ad47a0ebf88cda1b38b34462069f69a27f2a3c7"},
-		{MemoryRuntimeDomainOpenV2Symbol, 5, 2,
-			"8be772866d1064cf8e594ee68c66d87530741b110d9ba727177bde52cd9b6a63"},
-		{MemoryRuntimeDomainMoveV2Symbol, 6, 1,
-			"176171ecbb9ec03c62119210e911df85b22b740b71833411edc89eb8ed401076"},
-		{MemoryRuntimeDomainCloseV2Symbol, 1, 1,
-			"e924d5e8bcf44c68351ae28577b790ea804d064995803e9e810f12fb685cc089"},
+			"c2f0746b3dd8bb166f2dcaa45f23947e90c3efca9aec63b2388f3abc56628f97"},
+		{MemoryRuntimeDropBeginV2Symbol, 4, 1,
+			"41d492f671c837735279a41a62c920de89978c771ff454983d6b8e3a7359c423"},
+		{MemoryRuntimeDropFinishV2Symbol, 4, 1,
+			"de3fbc2eba183460570e0e8ac7b74d6190a5d87f076e2ebac76a7d9eb53323ec"},
+		{MemoryRuntimeDomainOpenV2Symbol, 8, 1,
+			"0b134adf1d5af73426588b95d77dc8d9f552c703f91a010239fa1698095f5dbb"},
+		{MemoryRuntimeDomainMoveV2Symbol, 7, 1,
+			"0ee78c3f5c1b13442bffd4b2ef173ff5420177244fb1f39ebda429282d907688"},
+		{MemoryRuntimeDomainCloseV2Symbol, 5, 1,
+			"dab602fe857c984f5d851d638a44d9df845c10ca57e0d21a9bfd9ffe96c8c741"},
 		{MemoryRuntimeTrimV2Symbol, 0, 1,
-			"99752e2cc6cd00cd2d189f23ccde06822a5c5e8ec4195199fa7910a763ecd9ce"},
+			"a6a320e2587d665fe0fd8326c37fcb35b9cab9486f6cb295935dde6890930cd4"},
 		{MemoryRuntimeTelemetrySnapshotV2Symbol, 3, 2,
-			"69743feaf3fd74e45fba64f8432af24d77303edcca73c86826bf5293ed7d8a10"},
+			"f4325ddb22b7908d0291f11445ec83eb0b023f04bcce752fe8de68f8d1531cdf"},
 	}
 	contracts := MemoryRuntimeV2SymbolContracts()
 	if len(contracts) != len(want) {
@@ -50,7 +50,9 @@ func TestMemoryRuntimeV2ContractsFreezeExactLinuxX64ABI(t *testing.T) {
 			contract.ReturnSlots != expected.returns {
 			t.Fatalf("contract[%d] = %+v, want %+v", i, contract, expected)
 		}
-		if contract.ParamSlots > 6 || contract.ReturnSlots > 2 {
+		// Six scalar register slots plus at most two stack slots
+		// (domain_open budget and out pointer, domain_move flags).
+		if contract.ParamSlots > 8 || contract.ReturnSlots > 2 {
 			t.Fatalf("contract[%d] exceeds scalar SysV slots: %+v", i, contract)
 		}
 		if contract.Schema != MemoryRuntimeV2ContractSchema ||
@@ -82,7 +84,14 @@ func TestMemoryRuntimeV2FullProviderDigestIncludesV1AndV2(t *testing.T) {
 	if got := RequiredMemoryRuntimeV2FullProviderSymbols(); !reflect.DeepEqual(got, wantSymbols) {
 		t.Fatalf("full provider symbols = %#v, want %#v", got, wantSymbols)
 	}
-	const wantDigest = "12ce4a16fba04c57d037180fd62ed9d9ece88d1762c900bfac30149c0113aa10"
+	// Every live row is on the successor contract, so the live full-provider
+	// digest is the generated MemrtSuccessorFullProviderSHA256V3.
+	const wantDigest = "7388830e6fa9f9604bf27fcd935db87b" +
+		"b25f2e93cbc1f536717709b7d8a05c61"
+	if wantDigest != MemrtSuccessorFullProviderSHA256V3 {
+		t.Fatalf("successor full digest = %s, want %s",
+			MemrtSuccessorFullProviderSHA256V3, wantDigest)
+	}
 	if got := MemoryRuntimeV2FullProviderDigest(); hex.EncodeToString(got[:]) != wantDigest {
 		t.Fatalf("full provider digest = %x, want %s", got, wantDigest)
 	}
@@ -140,7 +149,9 @@ func TestMemoryRuntimeV2WireLayoutsAndEnumsAreStable(t *testing.T) {
 	if MemoryAllocationRecordV2PayloadOffset != 0 ||
 		MemoryAllocationRecordV2TokenOffset != 8 ||
 		MemoryAllocationRecordV2UsableBytesOffset != 16 ||
-		MemoryAllocationRecordV2Size != 24 || MemoryAllocationRecordV2Alignment != 8 {
+		MemoryAllocationRecordV2DomainOffset != 24 ||
+		MemoryAllocationRecordV2AuthorityOffset != 32 ||
+		MemoryAllocationRecordV2Size != 40 || MemoryAllocationRecordV2Alignment != 8 {
 		t.Fatalf("allocation record layout changed")
 	}
 	allocation := MemoryAllocationRecordV2{}
@@ -148,11 +159,15 @@ func TestMemoryRuntimeV2WireLayoutsAndEnumsAreStable(t *testing.T) {
 		unsafe.Offsetof(allocation.PayloadPtr) != MemoryAllocationRecordV2PayloadOffset ||
 		unsafe.Offsetof(allocation.Token) != MemoryAllocationRecordV2TokenOffset ||
 		unsafe.Offsetof(allocation.UsableBytes) !=
-			MemoryAllocationRecordV2UsableBytesOffset {
+			MemoryAllocationRecordV2UsableBytesOffset ||
+		unsafe.Offsetof(allocation.DomainHandle) != MemoryAllocationRecordV2DomainOffset ||
+		unsafe.Offsetof(allocation.AllocatorAuthority) !=
+			MemoryAllocationRecordV2AuthorityOffset {
 		t.Fatalf("allocation record Go layout changed")
 	}
 	if MemoryMoveEntryV2PointerOffset != 0 || MemoryMoveEntryV2TokenOffset != 8 ||
-		MemoryMoveEntryV2SourceDomainOffset != 16 || MemoryMoveEntryV2Size != 24 ||
+		MemoryMoveEntryV2SourceDomainOffset != 16 ||
+		MemoryMoveEntryV2SourceAuthorityOffset != 24 || MemoryMoveEntryV2Size != 32 ||
 		MemoryMoveEntryV2Alignment != 8 {
 		t.Fatalf("move entry layout changed")
 	}
@@ -161,7 +176,9 @@ func TestMemoryRuntimeV2WireLayoutsAndEnumsAreStable(t *testing.T) {
 		unsafe.Offsetof(move.Pointer) != MemoryMoveEntryV2PointerOffset ||
 		unsafe.Offsetof(move.Token) != MemoryMoveEntryV2TokenOffset ||
 		unsafe.Offsetof(move.ExpectedSourceDomain) !=
-			MemoryMoveEntryV2SourceDomainOffset {
+			MemoryMoveEntryV2SourceDomainOffset ||
+		unsafe.Offsetof(move.ExpectedSourceAuthority) !=
+			MemoryMoveEntryV2SourceAuthorityOffset {
 		t.Fatalf("move entry Go layout changed")
 	}
 	if MemoryDomainProcessV2 != 1 || MemoryDomainTaskV2 != 2 ||
@@ -180,8 +197,8 @@ func TestMemoryRuntimeV2WireLayoutsAndEnumsAreStable(t *testing.T) {
 		MemoryTransferTaskResultV2 != 3 || MemoryAllocateFlagsNoneV2 != 0 {
 		t.Fatalf("transfer or allocation enum changed")
 	}
-	if MemoryRuntimeTelemetrySchemaV3 != "tetra.runtime.memory.v3" {
-		t.Fatalf("telemetry schema = %q", MemoryRuntimeTelemetrySchemaV3)
+	if MemoryRuntimeTelemetrySchemaV4 != "tetra.runtime.memory.v4" {
+		t.Fatalf("telemetry schema = %q", MemoryRuntimeTelemetrySchemaV4)
 	}
 }
 
@@ -312,6 +329,7 @@ func TestMemoryRuntimeV2FatalDiagnosticsAreStable(t *testing.T) {
 		{Code: "MEMRT2006", Slug: "double_drop_or_invalid_block_state"},
 		{Code: "MEMRT2007", Slug: "drop_domain_mismatch"},
 		{Code: "MEMRT2008", Slug: "page_map_or_metadata_corruption"},
+		{Code: "MEMRT2015", Slug: "drop_authority_mismatch"},
 	}
 	if got := MemoryRuntimeV2FatalDiagnostics(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("fatal diagnostics = %#v, want %#v", got, want)
@@ -330,6 +348,120 @@ func TestMemoryRuntimeV2FatalDiagnosticsAreStable(t *testing.T) {
 	}
 	if message, ok := MemoryRuntimeV2FatalMessage("MEMRT2999"); ok || message != "" {
 		t.Fatalf("unknown fatal code formatted as %q,%v", message, ok)
+	}
+}
+
+func TestMemoryRuntimeV2DomainFatalDiagnosticsAreStable(t *testing.T) {
+	want := []MemoryRuntimeV2FatalDiagnostic{
+		{Code: "MEMRT2016", Slug: "domain_close_owner_mismatch"},
+		{Code: "MEMRT2017", Slug: "domain_close_accounting_violation"},
+		{Code: "MEMRT2018", Slug: "domain_directory_operation_violation"},
+	}
+	if got := MemoryRuntimeV2DomainFatalDiagnostics(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("domain fatal diagnostics = %#v, want %#v", got, want)
+	}
+	for _, diagnostic := range want {
+		wantMessage := "tetra: fatal memory " + diagnostic.Code + " " +
+			diagnostic.Slug + "\n"
+		message, ok := MemoryRuntimeV2DomainFatalMessage(diagnostic.Code)
+		if !ok || message != wantMessage {
+			t.Fatalf("domain fatal message for %s = %q,%v, want %q",
+				diagnostic.Code, message, ok, wantMessage)
+		}
+		if _, ok := MemoryRuntimeV2FatalMessage(diagnostic.Code); ok {
+			t.Fatalf("domain diagnostic %s must stay outside the drop catalog",
+				diagnostic.Code)
+		}
+		if _, ok := MemoryRuntimeV2LifecycleFatalMessage(diagnostic.Code); ok {
+			t.Fatalf("domain diagnostic %s must stay outside the lifecycle catalog",
+				diagnostic.Code)
+		}
+	}
+	if MemoryRuntimeV2DomainCloseOwnerFatalMessage !=
+		"tetra: fatal memory MEMRT2016 domain_close_owner_mismatch\n" ||
+		MemoryRuntimeV2DomainCloseAccountingFatalMessage !=
+			"tetra: fatal memory MEMRT2017 domain_close_accounting_violation\n" ||
+		MemoryRuntimeV2DomainDirectoryFatalMessage !=
+			"tetra: fatal memory MEMRT2018 domain_directory_operation_violation\n" {
+		t.Fatalf("domain fatal constants changed")
+	}
+	if message, ok := MemoryRuntimeV2DomainFatalMessage("MEMRT2999"); ok || message != "" {
+		t.Fatalf("unknown domain fatal code formatted as %q,%v", message, ok)
+	}
+}
+
+func TestMemoryRuntimeV2LifecycleFatalDiagnosticsAreStable(t *testing.T) {
+	want := []MemoryRuntimeV2FatalDiagnostic{
+		{Code: "MEMRT2010", Slug: "lifecycle_authority_control_violation"},
+		{Code: "MEMRT2011", Slug: "lifecycle_freeze_transaction_violation"},
+		{Code: "MEMRT2012", Slug: "lifecycle_freeze_coordinator_violation"},
+		{Code: "MEMRT2013", Slug: "lifecycle_teardown_plan_violation"},
+		{Code: "MEMRT2014", Slug: "lifecycle_control_seal_violation"},
+		{Code: "MEMRT2019", Slug: "lifecycle_exit_coordinator_violation"},
+	}
+	if got := MemoryRuntimeV2LifecycleFatalDiagnostics(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("lifecycle fatal diagnostics = %#v, want %#v", got, want)
+	}
+	const wantMessage = "tetra: fatal memory MEMRT2010 lifecycle_authority_control_violation\n"
+	message, ok := MemoryRuntimeV2LifecycleFatalMessage("MEMRT2010")
+	if !ok || message != wantMessage {
+		t.Fatalf("lifecycle fatal message = %q (ok=%v), want %q", message, ok, wantMessage)
+	}
+	if MemoryRuntimeV2LifecycleAuthorityFatalMessage != wantMessage {
+		t.Fatalf("lifecycle fatal constant = %q", MemoryRuntimeV2LifecycleAuthorityFatalMessage)
+	}
+	for _, code := range []string{
+		"MEMRT2010", "MEMRT2011", "MEMRT2012", "MEMRT2013", "MEMRT2014", "MEMRT2019",
+	} {
+		if _, ok := MemoryRuntimeV2FatalMessage(code); ok {
+			t.Fatalf("lifecycle diagnostic %s must stay outside the allocation/drop catalog", code)
+		}
+	}
+	const wantFreeze = "tetra: fatal memory MEMRT2011 lifecycle_freeze_transaction_violation\n"
+	if MemoryRuntimeV2LifecycleFreezeFatalMessage != wantFreeze {
+		t.Fatalf("freeze fatal constant = %q", MemoryRuntimeV2LifecycleFreezeFatalMessage)
+	}
+	const wantTeardown = "tetra: fatal memory MEMRT2013 lifecycle_teardown_plan_violation\n"
+	if MemoryRuntimeV2LifecycleTeardownFatalMessage != wantTeardown {
+		t.Fatalf("teardown fatal constant = %q", MemoryRuntimeV2LifecycleTeardownFatalMessage)
+	}
+	const wantSeal = "tetra: fatal memory MEMRT2014 lifecycle_control_seal_violation\n"
+	if MemoryRuntimeV2LifecycleSealFatalMessage != wantSeal {
+		t.Fatalf("seal fatal constant = %q", MemoryRuntimeV2LifecycleSealFatalMessage)
+	}
+	const wantExit = "tetra: fatal memory MEMRT2019 lifecycle_exit_coordinator_violation\n"
+	if MemoryRuntimeV2LifecycleExitFatalMessage != wantExit {
+		t.Fatalf("exit fatal constant = %q", MemoryRuntimeV2LifecycleExitFatalMessage)
+	}
+	if MemoryRuntimeV2ExitCoordinatorSymbol != "__tetra_memrt_exit_coordinator_v1" {
+		t.Fatalf("exit coordinator symbol = %q", MemoryRuntimeV2ExitCoordinatorSymbol)
+	}
+}
+
+func TestMemoryRuntimeV2WorkerFatalDiagnosticsAreStable(t *testing.T) {
+	want := []MemoryRuntimeV2FatalDiagnostic{
+		{
+			Code: "MEMRT2009",
+			Slug: "worker_tls_fs_restore_failure",
+		},
+	}
+	if got := MemoryRuntimeV2WorkerFatalDiagnostics(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("worker fatal diagnostics = %#v, want %#v", got, want)
+	}
+	const wantMessage = "tetra: fatal memory MEMRT2009 worker_tls_fs_restore_failure\n"
+	for _, diagnostic := range want {
+		message, ok := MemoryRuntimeV2WorkerFatalMessage(diagnostic.Code)
+		if !ok || message != wantMessage {
+			t.Fatalf("worker fatal message for %s = %q,%v, want %q",
+				diagnostic.Code, message, ok, wantMessage)
+		}
+	}
+	if MemoryRuntimeV2WorkerFSRestoreFatalMessage != wantMessage {
+		t.Fatalf("worker fatal message constant = %q, want %q",
+			MemoryRuntimeV2WorkerFSRestoreFatalMessage, wantMessage)
+	}
+	if message, ok := MemoryRuntimeV2WorkerFatalMessage("MEMRT2999"); ok || message != "" {
+		t.Fatalf("unknown worker fatal code formatted as %q,%v", message, ok)
 	}
 }
 

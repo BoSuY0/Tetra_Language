@@ -21,6 +21,15 @@ const (
 	linuxX64MemoryWorkerStateDetached
 )
 
+// The worker control word is the private runtime ABI. Keep the emitter-side
+// literals tied to the generated ABI instead of duplicating the frozen masks.
+const (
+	linuxX64MemoryWorkerControlStateMask       = uint32(runtimeabi.MemrtTLSControlStateMaskV1)
+	linuxX64MemoryWorkerControlReservedMask    = uint32(runtimeabi.MemrtTLSControlReservedMaskV1)
+	linuxX64MemoryWorkerControlGenerationMax   = uint32(runtimeabi.MemrtTLSSlotCountV1)
+	linuxX64MemoryWorkerControlFatalDiagnostic = "MEMRT2008"
+)
+
 const (
 	workerAttachLocalWorkerID    int32 = -8
 	workerAttachLocalDomain            = -16
@@ -31,15 +40,18 @@ const (
 	workerAttachLocalCurrentFS         = -56
 	workerAttachLocalSlot              = -64
 	workerAttachLocalErrno             = -72
-	workerAttachFrameBytes             = 80
+	workerAttachLocalAuthority         = -80
+	workerAttachFrameBytes             = 96
 )
 
 const (
-	workerDetachLocalTLS   int32 = -8
-	workerDetachLocalMode        = -16
-	workerDetachLocalRoot        = -24
-	workerDetachLocalFS          = -32
-	workerDetachLocalErrno       = -40
+	// Keep detach locals outside the allocation/remote-drain scratch window.
+	// Detach drains remote work before it restores FS and publishes DETACHED.
+	workerDetachLocalTLS   int32 = -456
+	workerDetachLocalMode        = -464
+	workerDetachLocalRoot        = -472
+	workerDetachLocalFS          = -480
+	workerDetachLocalErrno       = -488
 	workerDetachFrameBytes       = allocateFrameBytes
 )
 
@@ -69,28 +81,25 @@ func buildLinuxX64WorkerCandidateObject() (*tobj.Object, error) {
 			HasContractDigest: true,
 			ContractDigest:    contract.Digest,
 		})
-		var rootRelocAt int
+		var relocs []tobj.Reloc
 		switch contract.Name {
 		case runtimeabi.MemoryRuntimeWorkerAttachV2Symbol:
-			rootRelocAt = emitMemoryRuntimeWorkerAttachV2(emitter)
+			relocs = emitMemoryRuntimeWorkerAttachV2(emitter)
 		case runtimeabi.MemoryRuntimeWorkerDetachV2Symbol:
-			rootRelocAt = emitMemoryRuntimeWorkerDetachV2(emitter)
+			relocs = emitMemoryRuntimeWorkerDetachV2(emitter)
 		default:
 			return nil, fmt.Errorf(
 				"unsupported memory runtime worker symbol %q",
 				contract.Name,
 			)
 		}
-		obj.Relocs = append(obj.Relocs, tobj.Reloc{
-			Kind: tobj.RelocDataDisp32,
-			At:   uint32(rootRelocAt),
-		})
+		obj.Relocs = append(obj.Relocs, relocs...)
 	}
 	obj.Code = emitter.Buf
 	return obj, nil
 }
 
-func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) int {
+func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(workerAttachFrameBytes)
@@ -99,10 +108,12 @@ func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) int {
 	e.MovMem64RbpDispRdx(workerAttachLocalScheduler)
 	e.MovMem64RbpDispRcx(workerAttachLocalExistingTLS)
 	e.MovMem64RbpDispR8(workerAttachLocalMode)
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	relocs := []tobj.Reloc{{
+		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
+	}}
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(workerAttachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, false, true)
+	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, false, true, &relocs)
 
 	e.MovRaxFromRbpDisp(workerAttachLocalWorkerID)
 	e.TestRaxRax()
@@ -115,6 +126,7 @@ func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) int {
 	domainValidAt := e.JzRel32()
 	emitWorkerAttachReturn(e, runtimeabi.MemoryRuntimeV2StatusDomainMismatch)
 	patchMemoryRuntimeJump(e, domainValidAt, len(e.Buf))
+	emitWorkerAttachRequireProcessAuthorityHandle(e)
 
 	e.MovRaxFromRbpDisp(workerAttachLocalMode)
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerAttachCurrentMainV2))
@@ -136,12 +148,13 @@ func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) int {
 	modeActivateTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, modeActivateAt, modeActivateTarget)
 	emitMemoryRuntimeWorkerActivateClone(e)
-	return rootRelocAt
+	return relocs
 }
 
 func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
 	emitWorkerAcquireRegistryLock(e, workerAttachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true)
+	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true, nil)
+	emitWorkerAttachRequireProcessAuthorityLocked(e)
 	emitWorkerArchGetFS(e, workerAttachLocalCurrentFS)
 	fsReadAt := e.JgeRel32()
 	e.NegEax()
@@ -170,10 +183,18 @@ func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
 	fsSetAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(workerAttachLocalErrno)
-	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateDetached)
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStatePrepared,
+		linuxX64MemoryWorkerStateDetached,
+	)
 	emitWorkerAttachLockedOSError(e)
 	patchMemoryRuntimeJump(e, fsSetAt, len(e.Buf))
-	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateActive)
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStatePrepared,
+		linuxX64MemoryWorkerStateActive,
+	)
 	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, 1)
 	emitWorkerRecheckAfterMainPublication(e)
 	emitWorkerAttachLockedSuccess(e)
@@ -186,7 +207,8 @@ func emitMemoryRuntimeWorkerPrepareClone(e *x64.Emitter) {
 	emitWorkerAttachReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, existingZeroAt, len(e.Buf))
 	emitWorkerAcquireRegistryLock(e, workerAttachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true)
+	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true, nil)
+	emitWorkerAttachRequireProcessAuthorityLocked(e)
 	e.XorEaxEax()
 	e.MovMem64RbpDispRax(workerAttachLocalCurrentFS)
 	emitWorkerAllocateTLSRecord(
@@ -206,7 +228,8 @@ func emitMemoryRuntimeWorkerActivateClone(e *x64.Emitter) {
 	emitWorkerAttachReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, existingNonzeroAt, len(e.Buf))
 	emitWorkerAcquireRegistryLock(e, workerAttachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true)
+	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true, nil)
+	emitWorkerAttachRequireProcessAuthorityLocked(e)
 	emitWorkerValidateTLSPointer(
 		e,
 		workerAttachLocalRoot,
@@ -235,7 +258,11 @@ func emitMemoryRuntimeWorkerActivateClone(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, selfMatchesAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(workerAttachLocalExistingTLS)
 	e.MovMem64RbpDispRax(workerAttachLocalSlot)
-	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateActive)
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStatePrepared,
+		linuxX64MemoryWorkerStateActive,
+	)
 	emitWorkerRecheckAfterActivation(e)
 	emitWorkerAttachLockedSuccess(e)
 }
@@ -256,9 +283,13 @@ func emitWorkerRecheckAfterMainPublication(e *x64.Emitter) {
 	fsRestoredAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(workerAttachLocalErrno)
-	emitWorkerAttachLockedOSError(e)
+	emitWorkerFatalFSRestoreFailure(e)
 	patchMemoryRuntimeJump(e, fsRestoredAt, len(e.Buf))
-	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateDetached)
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStateActive,
+		linuxX64MemoryWorkerStateDetached,
+	)
 	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, -1)
 	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
@@ -269,7 +300,11 @@ func emitWorkerRecheckAfterPreparedPublication(e *x64.Emitter) {
 	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
 	activeAt := e.JzRel32()
-	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateDetached)
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStatePrepared,
+		linuxX64MemoryWorkerStateDetached,
+	)
 	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, -1)
 	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
@@ -280,21 +315,45 @@ func emitWorkerRecheckAfterActivation(e *x64.Emitter) {
 	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
 	activeAt := e.JzRel32()
-	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStatePrepared)
+	// Activation has already published ACTIVE. The only legal rollback is
+	// ACTIVE -> DETACHED after restoring the inherited FS value.
+	e.MovRaxFromRbpDisp(workerAttachLocalExistingTLS)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerPreviousFSOffset)
+	e.MovRsiRax()
+	e.MovEdiImm32(linuxArchSetFS)
+	e.MovEaxImm32(linuxSysArchPrctl)
+	e.Syscall()
+	e.TestRaxRax()
+	fsRestoredAt := e.JgeRel32()
+	e.NegEax()
+	e.MovMem32RbpDispEax(workerAttachLocalErrno)
+	emitWorkerFatalFSRestoreFailure(e)
+	patchMemoryRuntimeJump(e, fsRestoredAt, len(e.Buf))
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStateActive,
+		linuxX64MemoryWorkerStateDetached,
+	)
+	// PrepareClone already admitted this worker into the root count. The
+	// terminal rollback must retire that admission after DETACHED publication.
+	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, -1)
 	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 }
 
-func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter) int {
+func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(workerDetachFrameBytes)
 	e.MovMem64RbpDispRdi(workerDetachLocalTLS)
 	e.MovMem64RbpDispRsi(workerDetachLocalMode)
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	relocs := []tobj.Reloc{{
+		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
+	}}
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(workerDetachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, false, false)
+	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, false, false, &relocs)
 	e.MovRaxFromRbpDisp(workerDetachLocalMode)
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	modeCurrentAt := e.JzRel32()
@@ -309,12 +368,12 @@ func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter) int {
 	modeAbortTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, modeAbortAt, modeAbortTarget)
 	emitMemoryRuntimeWorkerAbortPrepared(e)
-	return rootRelocAt
+	return relocs
 }
 
 func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	emitWorkerAcquireRegistryLock(e, workerDetachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, true, false)
+	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, true, false, nil)
 	emitWorkerValidateTLSPointer(
 		e,
 		workerDetachLocalRoot,
@@ -356,14 +415,14 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	e.MovMem32RbpDispEax(workerDetachLocalErrno)
 	emitWorkerDetachLockedOSError(e)
 	patchMemoryRuntimeJump(e, fsRestoredAt, len(e.Buf))
-	emitWorkerPublishDetachedTLSState(e)
+	emitWorkerPublishDetachedTLSState(e, linuxX64MemoryWorkerStateActive)
 	emitWorkerAtomicRootCount(e, workerDetachLocalRoot, -1)
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
 func emitMemoryRuntimeWorkerAbortPrepared(e *x64.Emitter) {
 	emitWorkerAcquireRegistryLock(e, workerDetachLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, true, false)
+	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, true, false, nil)
 	emitWorkerValidateTLSPointer(
 		e,
 		workerDetachLocalRoot,
@@ -386,17 +445,28 @@ func emitMemoryRuntimeWorkerAbortPrepared(e *x64.Emitter) {
 		runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached,
 	)
 	patchMemoryRuntimeJump(e, notCurrentAt, len(e.Buf))
-	emitWorkerPublishDetachedTLSState(e)
+	emitWorkerPublishDetachedTLSState(e, linuxX64MemoryWorkerStatePrepared)
 	emitWorkerAtomicRootCount(e, workerDetachLocalRoot, -1)
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
+// emitWorkerRequireActiveLifecycle gates a worker-class entry on the root
+// state. A non-nil relocs sink marks the unlocked entry check, which first
+// performs the hidden lifecycle authority gate.
 func emitWorkerRequireActiveLifecycle(
 	e *x64.Emitter,
 	rootLocal int32,
 	locked bool,
 	attach bool,
+	relocs *[]tobj.Reloc,
 ) {
+	if relocs != nil {
+		emitMemoryRuntimeLifecycleGate(
+			e, relocs, func(status runtimeabi.MemoryRuntimeV2StatusCode) {
+				emitWorkerStatusReturn(e, rootLocal, locked, attach, status)
+			},
+		)
+	}
 	retryAt := len(e.Buf)
 	emitWorkerLoadRootToRdi(e, rootLocal)
 	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
@@ -412,6 +482,11 @@ func emitWorkerRequireActiveLifecycle(
 	emitWorkerStatusReturn(e, rootLocal, locked, attach,
 		runtimeabi.MemoryRuntimeV2StatusShutDown)
 	patchMemoryRuntimeJump(e, notShutDownAt, len(e.Buf))
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShutdownPending))
+	notPendingAt := e.JnzRel32()
+	emitWorkerStatusReturn(e, rootLocal, locked, attach,
+		runtimeabi.MemoryRuntimeV2StatusBusy)
+	patchMemoryRuntimeJump(e, notPendingAt, len(e.Buf))
 	if locked {
 		emitWorkerStatusReturn(e, rootLocal, true, attach,
 			runtimeabi.MemoryRuntimeV2StatusBusy)
@@ -439,6 +514,56 @@ func emitWorkerStatusReturn(
 	}
 	e.Leave()
 	e.Ret()
+}
+
+// emitWorkerAttachRequireProcessAuthorityHandle rejects a stale process
+// authority handle before mode dispatch. The complete authority record is
+// checked after each mode has acquired the registry lock.
+func emitWorkerAttachRequireProcessAuthorityHandle(e *x64.Emitter) {
+	emitWorkerLoadRootToRdi(e, workerAttachLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootProcessAllocatorAuthorityOffset)
+	e.MovMem64RbpDispRax(workerAttachLocalAuthority)
+	emitWorkerMovRdxImm64(e, linuxX64MemoryProcessAllocatorAuthorityHandle)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	handleAt := e.JzRel32()
+	emitWorkerAttachReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, handleAt, len(e.Buf))
+}
+
+// emitWorkerAttachRequireProcessAuthorityLocked reloads and authenticates the
+// complete process authority after the worker registry lock is held. This
+// closes the interval between mode admission and every TLS or worker-registry
+// mutation; failures release the lock through the locked return path.
+func emitWorkerAttachRequireProcessAuthorityLocked(e *x64.Emitter) {
+	emitWorkerLoadRootToRdi(e, workerAttachLocalRoot)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootProcessAllocatorAuthorityOffset)
+	e.MovMem64RbpDispRax(workerAttachLocalAuthority)
+	emitWorkerMovRdxImm64(e, linuxX64MemoryProcessAllocatorAuthorityHandle)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	handleAt := e.JzRel32()
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, handleAt, len(e.Buf))
+	e.AddRdiImm32(linuxX64MemoryRootProcessAuthorityRecordOffset)
+	e.MovEaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityControlOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryAllocatorAuthorityStateActive))
+	activeAt := e.JzRel32()
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityDomainHandleOffset)
+	emitWorkerMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	boundAt := e.JzRel32()
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, boundAt, len(e.Buf))
+	invalid := emitAllocatorAuthorityIdentityChecks(
+		e, workerAttachLocalRoot, workerAttachLocalAuthority,
+	)
+	validAt := e.JmpRel32()
+	for _, at := range invalid {
+		patchMemoryRuntimeJump(e, at, len(e.Buf))
+	}
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, validAt, len(e.Buf))
 }
 
 func emitWorkerAttachReturn(
@@ -560,33 +685,31 @@ func emitWorkerRejectNestedRuntimeFS(e *x64.Emitter) {
 	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(workerAttachLocalCurrentFS)
 	e.MovRdiRax()
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
+	activeAt := e.JzRel32()
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateDetached))
+	detachedAt := e.JzRel32()
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
+	detachedTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, detachedAt, detachedTarget)
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	activeTarget := len(e.Buf)
+	patchMemoryRuntimeJump(e, activeAt, activeTarget)
 	e.MovRdxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
-	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	e.MovRaxFromRbpDisp(workerAttachLocalCurrentFS)
+	e.Emit(0x48, 0x39, 0xd0) // cmp self, current FS
 	selfAt := e.JzRel32()
 	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, selfAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.MovRdxRax()
-	e.Emit(0x48, 0xc1, 0xea, 0x20) // shr rdx, 32
-	e.Emit(0x4c, 0x39, 0xc2)       // cmp rdx, r8
-	generationAt := e.JzRel32()
-	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
-	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
-	e.MovEdxEax()
-	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
-	notActiveAt := e.JnzRel32()
 	emitWorkerAttachLockedReturn(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusWorkerAlreadyAttached,
-	)
-	patchMemoryRuntimeJump(e, notActiveAt, len(e.Buf))
-	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateDetached))
-	notDetachedAt := e.JnzRel32()
-	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
-	patchMemoryRuntimeJump(e, notDetachedAt, len(e.Buf))
-	emitWorkerAttachLockedReturn(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached,
 	)
 	foreignTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, foreignOrZeroAt, foreignTarget)
@@ -640,7 +763,13 @@ func emitWorkerAllocateTLSRecord(
 	e.MovRaxFromRbpDisp(previousFSLocal)
 	e.MovMem64RdiDispRax(linuxX64MemoryWorkerPreviousFSOffset)
 	e.MovRaxR9()
-	e.MovMem64RdiDispRax(linuxX64MemoryWorkerControlOffset)
+	e.MovR8Rax()
+	e.AddRdiImm32(linuxX64MemoryWorkerControlOffset)
+	e.XorEaxEax()
+	e.LockCmpxchgMem64RdiPtrR8()
+	constructorAt := e.JzRel32()
+	emitWorkerFatalTLSControl(e)
+	patchMemoryRuntimeJump(e, constructorAt, len(e.Buf))
 }
 
 func emitWorkerEnsureArena(e *x64.Emitter) {
@@ -669,26 +798,58 @@ func emitWorkerEnsureArena(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, arenaReadyAt, len(e.Buf))
 }
 
-func emitWorkerPublishTLSState(e *x64.Emitter, state uint32) {
+func emitWorkerPublishTLSState(e *x64.Emitter, from, to uint32) {
+	emitWorkerLoadRootToRdi(e, workerAttachLocalRoot)
+	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
+	e.MovRaxFromRbpDisp(workerAttachLocalSlot)
+	e.Emit(0x48, 0x29, 0xd0) // sub slot, arena
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
+	e.AddRaxImm32(1)
+	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(workerAttachLocalSlot)
 	e.MovRdiRax()
-	emitWorkerPublishStateAtRdi(e, state)
+	emitWorkerPublishStateAtRdi(e, from, to)
 }
 
-func emitWorkerPublishDetachedTLSState(e *x64.Emitter) {
+func emitWorkerPublishDetachedTLSState(e *x64.Emitter, from uint32) {
+	emitWorkerLoadRootToRdi(e, workerDetachLocalRoot)
+	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
+	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
+	e.Emit(0x48, 0x29, 0xd0) // sub slot, arena
+	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
+	e.AddRaxImm32(1)
+	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
 	e.MovRdiRax()
-	emitWorkerPublishStateAtRdi(e, linuxX64MemoryWorkerStateDetached)
+	emitWorkerPublishStateAtRdi(e, from, linuxX64MemoryWorkerStateDetached)
 }
 
-func emitWorkerPublishStateAtRdi(e *x64.Emitter, state uint32) {
+func emitWorkerPublishStateAtRdi(e *x64.Emitter, from, to uint32) {
+	// Load the complete word. Reserved-bit corruption is authenticated
+	// runtime corruption, not a public stale-handle result.
 	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20)        // shr rax, 32
-	e.Emit(0x48, 0xc1, 0xe0, 0x20)        // shl rax, 32
-	e.Emit(0x48, 0x83, 0xc8, byte(state)) // or rax, state
+	// R8 contains the exact ordinal generation for this slot. Validate the
+	// complete word before constructing the desired transition word.
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitWorkerFatalTLSControl(e)
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(from))
+	fromAt := e.JzRel32()
+	emitWorkerFatalTLSControl(e)
+	patchMemoryRuntimeJump(e, fromAt, len(e.Buf))
+	// RAX remains the complete expected word. Build the complete desired
+	// word from it, then compare-exchange the whole atomic u64.
 	e.MovR8Rax()
+	e.Emit(0x49, 0x83, 0xe0, 0xfc)     // and r8, ^state_mask
+	e.Emit(0x49, 0x83, 0xc8, byte(to)) // or r8, to
 	e.AddRdiImm32(linuxX64MemoryWorkerControlOffset)
-	e.XchgMem64RdiPtrR8()
+	e.LockCmpxchgMem64RdiPtrR8()
+	successAt := e.JzRel32()
+	emitWorkerFatalTLSControl(e)
+	patchMemoryRuntimeJump(e, successAt, len(e.Buf))
 }
 
 func emitWorkerAtomicRootCount(e *x64.Emitter, rootLocal int32, delta int) {
@@ -734,17 +895,93 @@ func emitWorkerValidateTLSPointer(
 	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(tlsLocal)
 	e.MovRdiRax()
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitWorkerStaleLockedReturn(e, attach)
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(0)
+	emptyAt := e.JzRel32()
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateDetached))
+	detachedAt := e.JzRel32()
+	stateValidAt := e.JmpRel32()
+	stateRejectAt := len(e.Buf)
+	emitWorkerStaleLockedReturn(e, attach)
+	stateReadyAt := len(e.Buf)
+	patchMemoryRuntimeJump(e, emptyAt, stateRejectAt)
+	patchMemoryRuntimeJump(e, detachedAt, stateRejectAt)
+	patchMemoryRuntimeJump(e, stateValidAt, stateReadyAt)
+	// Control validation must complete before reading self or any other
+	// non-control field.
 	e.MovRdxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
+	e.MovRaxFromRbpDisp(tlsLocal)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
 	selfAt := e.JzRel32()
 	emitWorkerStaleLockedReturn(e, attach)
 	patchMemoryRuntimeJump(e, selfAt, len(e.Buf))
+}
+
+// emitWorkerValidateTLSControlAtRdi performs the acquire control-word load
+// required before any non-control slot field. R8 contains the exact ordinal
+// generation derived from the authenticated slot base. A generation mismatch
+// is a stable stale-handle result for the public caller; reserved-bit
+// corruption is an authenticated fatal70 condition.
+func emitWorkerValidateTLSControlAtRdi(e *x64.Emitter, invalid func()) {
 	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20) // shr rax, 32
-	e.Emit(0x4c, 0x39, 0xc0)       // cmp rax, r8
+	e.MovRdxRax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlReservedMask))
+	reservedAt := e.JzRel32()
+	emitWorkerFatalTLSControl(e)
+	patchMemoryRuntimeJump(e, reservedAt, len(e.Buf))
+	e.MovRdxRax()
+	e.Emit(0x48, 0xc1, 0xea, 0x20)
+	e.Emit(0x4c, 0x39, 0xc2) // cmp rdx, r8
 	generationAt := e.JzRel32()
-	emitWorkerStaleLockedReturn(e, attach)
+	invalid()
 	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+}
+
+func emitWorkerFatalTLSControl(e *x64.Emitter) {
+	emitWorkerFatalDiagnostic(
+		e,
+		linuxX64MemoryWorkerControlFatalDiagnostic,
+		runtimeabi.MemoryRuntimeV2FatalMessage,
+	)
+}
+
+func emitWorkerFatalFSRestoreFailure(e *x64.Emitter) {
+	emitWorkerFatalDiagnostic(
+		e,
+		runtimeabi.MemoryRuntimeV2WorkerFSRestoreFatalDiagnosticCode,
+		runtimeabi.MemoryRuntimeV2WorkerFatalMessage,
+	)
+}
+
+func emitWorkerFatalDiagnostic(
+	e *x64.Emitter,
+	code string,
+	lookup func(string) (string, bool),
+) {
+	message, ok := lookup(code)
+	if !ok {
+		panic("missing worker fatal diagnostic")
+	}
+	e.MovEdiImm32(uint32(runtimeabi.MemoryRuntimeV2FatalRawWriteFD))
+	leaAt := e.LeaRsiRipDisp()
+	e.MovEdxImm32(uint32(len(message)))
+	e.MovEaxImm32(linuxSysWrite)
+	e.Syscall()
+	e.MovEdiImm32(uint32(runtimeabi.MemoryRuntimeV2FatalExitCode))
+	e.MovEaxImm32(linuxSysExitGroup)
+	e.Syscall()
+	e.Emit(0x0f, 0x0b)
+	messageAt := len(e.Buf)
+	e.Emit([]byte(message)...)
+	if err := x64.PatchRel32(e.Buf, leaAt, messageAt); err != nil {
+		panic(err)
+	}
 }
 
 func emitWorkerStaleLockedReturn(e *x64.Emitter, attach bool) {
@@ -758,16 +995,15 @@ func emitWorkerStaleLockedReturn(e *x64.Emitter, attach bool) {
 func emitWorkerRequireTLSStateForActivate(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(workerAttachLocalExistingTLS)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.Emit(0x48, 0x89, 0xc2)       // mov rdx, rax
-	e.Emit(0x48, 0xc1, 0xea, 0x20) // shr rdx, 32
-	e.Emit(0x48, 0x85, 0xd2)       // test rdx, rdx
-	generationAt := e.JnzRel32()
-	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
-	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
-	e.CmpEaxImm32(int32(linuxX64MemoryWorkerStatePrepared))
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStatePrepared))
 	preparedAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryWorkerStateActive))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
 	notActiveAt := e.JnzRel32()
 	emitWorkerAttachLockedReturn(
 		e,
@@ -806,16 +1042,15 @@ func emitWorkerRequireTLSStateForDetach(
 ) {
 	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.Emit(0x48, 0x89, 0xc2)       // mov rdx, rax
-	e.Emit(0x48, 0xc1, 0xea, 0x20) // shr rdx, 32
-	e.Emit(0x48, 0x85, 0xd2)       // test rdx, rdx
-	generationAt := e.JnzRel32()
-	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
-	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
-	e.CmpEaxImm32(int32(want))
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(want))
 	wantedAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryWorkerStateDetached))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateDetached))
 	notDetachedAt := e.JnzRel32()
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, notDetachedAt, len(e.Buf))

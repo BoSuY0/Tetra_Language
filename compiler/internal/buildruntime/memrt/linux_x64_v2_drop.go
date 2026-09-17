@@ -37,6 +37,7 @@ const (
 	dropLocalSpanClassIndex
 	dropLocalSpanCacheShard
 	dropLocalRequested
+	dropLocalAuthority
 	dropFrameBytes = 224
 )
 
@@ -64,7 +65,7 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
 	} {
 		contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(name)
-		if !ok || contract.ParamSlots != 3 || contract.ReturnSlots != 1 {
+		if !ok || contract.ParamSlots != 4 || contract.ReturnSlots != 1 {
 			return nil, fmt.Errorf("memory runtime v2 drop contract changed")
 		}
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
@@ -109,7 +110,7 @@ func addLinuxX64DropCandidate(
 		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
 	} {
 		contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(name)
-		if !ok || contract.ParamSlots != 3 || contract.ReturnSlots != 1 {
+		if !ok || contract.ParamSlots != 4 || contract.ReturnSlots != 1 {
 			return nil, fmt.Errorf("memory runtime v2 drop contract changed")
 		}
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
@@ -157,13 +158,16 @@ func emitMemoryRuntimeDirectDropV2(
 	e.MovMem64RbpDispRdi(dropLocalPointer)
 	e.MovMem64RbpDispRsi(dropLocalToken)
 	e.MovMem64RbpDispRdx(dropLocalDomain)
-	emitDropValidateIdentityPair(ctx)
+	e.MovMem64RbpDispRcx(dropLocalAuthority)
 	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(dropLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, false, false)
+	// The hidden lifecycle control is acquired before the inputs are judged.
+	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, false, false, ctx.relocs)
+	emitDropValidateIdentityPair(ctx)
 	emitWorkerAcquireRegistryLock(e, dropLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, true, false)
+	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, true, false, nil)
+	emitDropValidateExpectedAuthority(ctx)
 	emitDropLookupMetadata(ctx)
 	if spanEnabled {
 		emitDropSpanAware(ctx, finish, remoteEnabled)
@@ -176,6 +180,65 @@ func emitMemoryRuntimeDirectDropV2(
 		}
 	}
 	return rootRelocAt
+}
+
+// emitDropValidateExpectedAuthority proves the caller's (expected_domain,
+// expected_authority) pair names one ACTIVE allocator authority before any
+// page-map or metadata access: the authority ordinal selects the arena slot,
+// the slot must be ACTIVE, bound to the expected domain, and carry the
+// authority generation. Its issuer epoch, provider, ABI, flags and full digest
+// must also match before metadata access. Every mismatch is fatal MEMRT2015.
+func emitDropValidateExpectedAuthority(ctx memoryRuntimeDropEmitter) {
+	e := ctx.e
+	var fatalAt []int
+	e.MovRaxFromRbpDisp(dropLocalDomain)
+	e.TestRaxRax()
+	fatalAt = append(fatalAt, e.JzRel32())
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalAuthority)
+	e.Emit(0x89, 0xd0) // mov eax, edx: authority ordinal plus one
+	e.TestEaxEax()
+	fatalAt = append(fatalAt, e.JzRel32())
+	e.SubEaxImm32(1)
+	e.CmpEaxImm32(int32(linuxX64MemoryDomainSlotCount))
+	e.Emit(0x0f, 0x83, 0, 0, 0, 0) // jae fatal
+	fatalAt = append(fatalAt, len(e.Buf)-4)
+	e.Emit(0x89, 0xc0) // mov eax, eax
+	e.ShlRaxImm8(6)
+	e.MovRdiFromRbpDisp(dropLocalRoot)
+	e.Emit(0x48, 0x3b, 0x97) // cmp rdx, [rdi+process_allocator_authority]
+	emitWorkerUint32(e, int(linuxX64MemoryRootProcessAllocatorAuthorityOffset))
+	arenaAt := e.JnzRel32()
+	// The process authority record is embedded in the root; arena ordinal 0
+	// belongs to the first child domain of a later generation.
+	e.AddRdiImm32(linuxX64MemoryRootProcessAuthorityRecordOffset)
+	recordAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, arenaAt, len(e.Buf))
+	e.Emit(0x48, 0x8b, 0x8f) // mov rcx, [rdi+allocator_authority_arena]
+	emitWorkerUint32(e, int(linuxX64MemoryRootAllocatorAuthorityArenaOffset))
+	e.Emit(0x48, 0x01, 0xc1) // add rcx, rax
+	e.MovRdiRcx()
+	patchMemoryRuntimeJump(e, recordAt, len(e.Buf))
+	e.MovEaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityControlOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryAllocatorAuthorityStateActive))
+	fatalAt = append(fatalAt, e.JnzRel32())
+	e.MovRaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityDomainHandleOffset)
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalDomain)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	fatalAt = append(fatalAt, e.JnzRel32())
+	e.MovRaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityControlOffset)
+	e.Emit(0x48, 0xc1, 0xe8, 0x20) // shr rax, 32
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalAuthority)
+	e.Emit(0x48, 0xc1, 0xea, 0x20) // shr rdx, 32
+	e.Emit(0x48, 0x39, 0xd0)       // cmp rax, rdx
+	fatalAt = append(fatalAt, e.JnzRel32())
+	fatalAt = append(fatalAt,
+		emitAllocatorAuthorityIdentityChecks(e, dropLocalRoot, dropLocalAuthority)...)
+	okAt := e.JmpRel32()
+	for _, at := range fatalAt {
+		patchMemoryRuntimeJump(e, at, len(e.Buf))
+	}
+	emitDropFatal(ctx, "MEMRT2015")
+	patchMemoryRuntimeJump(e, okAt, len(e.Buf))
 }
 
 func emitDropValidateIdentityPair(ctx memoryRuntimeDropEmitter) {
@@ -530,8 +593,10 @@ func emitDropDebitCurrentDomain(ctx memoryRuntimeDropEmitter, span bool) {
 		arena:   dropLocalRemoteArena,
 		slot:    dropLocalOwnerTLS,
 		ordinal: dropLocalRemoteLane,
-		page:    dropLocalRemoteLogical,
-		openAPI: false,
+		// A failed close leaves the exact child pair ACTIVE while the domain
+		// is CLOSING. Its already-live allocation must still release these
+		// counters so a later close retry can finish.
+		allowClosing: true,
 	})
 	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
 	e.MovRdiRax()

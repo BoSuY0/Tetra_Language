@@ -57,6 +57,28 @@ func TestInstallLinuxX64EntryMetadataLocalsRejectsMissingLeafLane(t *testing.T) 
 	}
 }
 
+func TestInstallLinuxX64InoutMetadataMatchesDeclaredSite(t *testing.T) {
+	for _, declaredInout := range []bool{false, true} {
+		for _, laneInout := range []bool{false, true} {
+			binding := compositeEntryMetadataBinding()
+			releaseFn := compositeEntryReleaseFunction(binding)
+			fn := compositeEntryCheckedFunc()
+			if declaredInout {
+				fn.Decl.Params[0].Ownership = "inout"
+			}
+			abi := compositeEntryMetadataABI(t, true, laneInout)
+			err := releaseFn.installLinuxX64EntryMetadataLocals(fn, abi,
+				&lowerer{islandSliceOwnerTokens: map[string]int{}})
+			if (err == nil) != (declaredInout == laneInout) {
+				t.Fatalf("declaration inout=%t metadata inout=%t: %v", declaredInout, laneInout, err)
+			}
+			if err == nil && (len(releaseFn.tokenLocals) != 2 || len(releaseFn.dropStateLocals) != 1) {
+				t.Fatal("entry metadata did not bind each token and state word")
+			}
+		}
+	}
+}
+
 func TestVerifyFuncRejectsOutOfRangeReleaseGuardBit(t *testing.T) {
 	for _, bit := range []int32{-1, 64} {
 		fn := ir.IRFunc{
@@ -78,6 +100,7 @@ func TestVerifyFuncRejectsOutOfRangeReleaseGuardBit(t *testing.T) {
 func compositeEntryMetadataABI(
 	t *testing.T,
 	includeSecond bool,
+	inout ...bool,
 ) *linuxX64OwnerTokenLoweringABI {
 	t.Helper()
 	lanes := []callabi.OwnerTokenLaneV1{
@@ -101,17 +124,25 @@ func compositeEntryMetadataABI(
 			Kind:       callabi.OwnerTokenLaneAuthorityV1,
 		})
 	}
+	layout := callabi.LinuxX64ParamLayoutV2{
+		Mode: callabi.LinuxX64ParamInputV2, InputValueSlots: 4,
+	}
+	if len(inout) != 0 && inout[0] {
+		layout.Mode = callabi.LinuxX64ParamInoutV2
+		layout.InoutValueSlots = 4
+		for i := range lanes {
+			lanes[i].Site = callabi.OwnerTokenLaneSiteInoutV1
+		}
+	}
 	contract, err := callabi.NewOwnerTokenABIContractV1(lanes)
 	if err != nil {
 		t.Fatalf("NewOwnerTokenABIContractV1: %v", err)
 	}
 	abi, err := callabi.DeriveLinuxX64CallABIV2(
 		callabi.LinuxX64CallABIRequestV2{
-			ParamLayouts: []callabi.LinuxX64ParamLayoutV2{{
-				Mode:            callabi.LinuxX64ParamInputV2,
-				InputValueSlots: 4,
-			}},
+			ParamLayouts:    []callabi.LinuxX64ParamLayoutV2{layout},
 			ParamValueSlots: 4,
+			InoutValueSlots: layout.InoutValueSlots,
 			OwnerTokens:     contract,
 		},
 	)

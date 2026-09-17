@@ -26,9 +26,11 @@ func TestLinuxX64LargeCacheBoundsAndReusesEvictedMetadata(t *testing.T) {
 }
 
 func TestLinuxX64LargeCacheShutdownUnmapsRetainedExtent(t *testing.T) {
-	candidate, err := buildLinuxX64RemoteCandidateObject()
+	// The exit coordinator releases retained extents through the final
+	// trim, so this needs the trim candidate rather than the trim stub.
+	candidate, err := buildLinuxX64TrimCandidateObject()
 	if err != nil {
-		t.Fatalf("buildLinuxX64RemoteCandidateObject: %v", err)
+		t.Fatalf("buildLinuxX64TrimCandidateObject: %v", err)
 	}
 	runWorkerNativeMainForTest(
 		t,
@@ -139,12 +141,12 @@ func largeCacheRemotePopCorruptionLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 30, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 3501, 0x1717, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 31, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 32, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -171,7 +173,7 @@ func largeCacheRemotePopCorruptionLifecycleObjectForTest() *tobj.Object {
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
 	emitDirectSetRootQwordForTest(e, uint32(linuxX64MemoryRootRemoteCountOffset), 1)
 
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted, 34, &doneJumps,
 	)
@@ -199,7 +201,7 @@ func largeCacheRemotePopCorruptionLifecycleObjectForTest() *tobj.Object {
 	emitLargeCacheOwnerDirectLaneForTest(e)
 	e.MovEaxImm32(largeCacheTestExtentBytes)
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 40, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 41, &doneJumps,
@@ -218,7 +220,7 @@ func largeCacheEvictionFaultLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 221, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 3401, 0x1616, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 222, &doneJumps)
@@ -282,12 +284,12 @@ func largeCacheRecommitFaultLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 200, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 3301, 0x1515, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 201, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 202, &doneJumps)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 203, &doneJumps)
 	e.MovEaxImm32(57)
@@ -301,7 +303,7 @@ func largeCacheRecommitFaultLifecycleObjectForTest() *tobj.Object {
 	emitLargeCacheAccountingCheckForTest(
 		e, 1, largeCacheTestExtentBytes, 206, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 208, &doneJumps)
 	emitLargeCacheAccountingCheckForTest(e, 0, 0, 209, &doneJumps)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 211, &doneJumps)
@@ -310,7 +312,7 @@ func largeCacheRecommitFaultLifecycleObjectForTest() *tobj.Object {
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 	emitDirectInstallSyscallErrnoFilterForTest(e, linuxSysMprotect, 5, 214)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitSpanCacheChildRequirePackedEIOForTest(e, 216)
 	emitLargeCacheChildAccountingCheckForTest(
 		e, 1, largeCacheTestExtentBytes, 217,
@@ -333,12 +335,12 @@ func largeCacheFinishFaultLifecycleObjectForTest(failingSyscall uint32) *tobj.Ob
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 170, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 3201, 0x1414, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 171, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 172, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -387,7 +389,7 @@ func largeCacheRemoteDrainLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 120, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 3101, 0x1212, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 121, &doneJumps)
@@ -423,7 +425,7 @@ func largeCacheRemoteDrainLifecycleObjectForTest() *tobj.Object {
 	emitLargeCacheMetadataStateCheckForTest(
 		e, 16, linuxX64MemoryDirectStateEvicted, 150, &doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 151, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
@@ -476,12 +478,12 @@ func largeCacheDetachedWorkerLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 100, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 3001, 0x1010, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 101, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 102, &doneJumps)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 103, &doneJumps)
 	emitLargeCacheShardAtIndexCheckForTest(
@@ -495,7 +497,7 @@ func largeCacheDetachedWorkerLifecycleObjectForTest() *tobj.Object {
 	emitWorkerAttachForTest(e, &relocs, 3001, 0x1111, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 107, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 108, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootDirectIssuedOffset), 2, 109, &doneJumps,
@@ -521,13 +523,13 @@ func largeCacheSizePolicyLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 70, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2901, 0xff0f, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 71, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
 	emitDirectAllocateForTest(
-		e, &relocs, linuxX64MemoryLargeCacheMaxBytes+4096, 16, 0,
+		e, &relocs, linuxX64MemoryLargeCacheMaxBytes+4096, 16,
 	)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 72, &doneJumps)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 73, &doneJumps)
@@ -536,13 +538,13 @@ func largeCacheSizePolicyLifecycleObjectForTest() *tobj.Object {
 		e, 0, linuxX64MemoryDirectStateEvicted, 76, &doneJumps,
 	)
 
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 77, &doneJumps)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 78, &doneJumps)
 	emitLargeCacheAccountingCheckForTest(
 		e, 1, largeCacheTestExtentBytes, 79, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes+16, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes+16, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 81, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootDirectIssuedOffset), 3, 82, &doneJumps,
@@ -555,7 +557,7 @@ func largeCacheSizePolicyLifecycleObjectForTest() *tobj.Object {
 		e, 2, 2*largeCacheTestExtentBytes+16, 86, &doneJumps,
 	)
 
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 88, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootDirectIssuedOffset), 3, 89, &doneJumps,
@@ -577,12 +579,12 @@ func largeCacheShutdownLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 60, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2801, 0xee0e, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 61, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 62, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -614,7 +616,7 @@ func largeCacheBoundLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 1, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2701, 0xdd0d, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 2, &doneJumps)
@@ -653,7 +655,7 @@ func emitLargeCacheBurstForTest(
 	doneJumps *[]int,
 ) {
 	for index := 0; index < 17; index++ {
-		emitDirectAllocateForTest(e, relocs, largeCacheTestExtentBytes, 16, 0)
+		emitDirectAllocateForTest(e, relocs, largeCacheTestExtentBytes, 16)
 		emitLifecycleStatusCheckForTest(
 			e, runtimeabi.MemoryRuntimeV2StatusOK,
 			failureCode+uint32(index), doneJumps,

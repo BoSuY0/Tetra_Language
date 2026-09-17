@@ -96,12 +96,12 @@ func spanCacheDetachedWorkerObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 180, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2601, 0xbb0b, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 181, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, 32768, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32768, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 182, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -120,7 +120,7 @@ func spanCacheDetachedWorkerObjectForTest() *tobj.Object {
 	emitWorkerAttachForTest(e, &relocs, 2601, 0xcc0c, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 188, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, 32768, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32768, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 189, &doneJumps)
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootSpanIssuedOffset), 2, 190, &doneJumps,
@@ -151,7 +151,7 @@ func spanCacheRemoteDrainObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 120, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2501, 0x9909, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 121, &doneJumps)
@@ -188,7 +188,7 @@ func spanCacheRemoteDrainObjectForTest() *tobj.Object {
 	)
 	emitSpanCacheBoundChecksForTest(e, 150, &doneJumps)
 	emitSpanCacheEvictedHeaderCheckForTest(e, 152, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 153, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
@@ -241,12 +241,12 @@ func spanCacheRecommitFailureObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 50, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2301, 0x7707, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 51, &doneJumps)
 	e.Emit(0x48, 0x89, 0xd3)
-	emitDirectAllocateForTest(e, &relocs, 32768, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32768, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 52, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -265,7 +265,7 @@ func spanCacheRecommitFailureObjectForTest() *tobj.Object {
 	emitSpanCacheShardCheckForTest(
 		e, 44, 1, runtimeabi.WorkerSpanHeapV2MediumSpanBytes, 57, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, 32768, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32768, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 58, &doneJumps)
 	emitSpanCacheShardCheckForTest(e, 44, 0, 0, 59, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
@@ -279,7 +279,7 @@ func spanCacheRecommitFailureObjectForTest() *tobj.Object {
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 	emitDirectInstallSyscallErrnoFilterForTest(e, linuxSysMprotect, 5, 64)
-	emitDirectAllocateForTest(e, &relocs, 32768, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 32768, 16)
 	emitSpanCacheChildRequirePackedEIOForTest(e, 66)
 	emitSpanCacheChildShardCheckForTest(
 		e, 44, 1, runtimeabi.WorkerSpanHeapV2MediumSpanBytes, 67,
@@ -299,7 +299,7 @@ func spanCacheEvictionFailureObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 80, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2401, 0x8808, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 81, &doneJumps)
@@ -360,7 +360,7 @@ func spanCacheEightMiBLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 30, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2201, 0x6606, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 31, &doneJumps)
@@ -393,7 +393,7 @@ func spanCacheEightMiBLifecycleObjectForTest() *tobj.Object {
 	emitLifecycleFailureForTest(e, 34, &doneJumps)
 	patchRuntimeJumpForTest(e, bytesAt)
 
-	emitDirectAllocateForTest(e, &relocs, 256, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 256, 16)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 35, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
@@ -417,7 +417,7 @@ func spanCacheEightMiBLifecycleObjectForTest() *tobj.Object {
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 40, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 41, &doneJumps)
 	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
@@ -440,7 +440,7 @@ func emitSpanCacheClassCycleForTest(
 	doneJumps *[]int,
 ) {
 	for index := 0; index < allocations; index++ {
-		emitDirectAllocateForTest(e, relocs, sizeClass, 16, 0)
+		emitDirectAllocateForTest(e, relocs, sizeClass, 16)
 		emitLifecycleStatusCheckForTest(
 			e, runtimeabi.MemoryRuntimeV2StatusOK, failureCode, doneJumps,
 		)
@@ -467,7 +467,7 @@ func spanCacheThreeSpanLifecycleObjectForTest() *tobj.Object {
 	e.SubRspImm32(32)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 1, &doneJumps)
 	emitWorkerAttachForTest(e, &relocs, 2101, 0x5505, 0, 1)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 2, &doneJumps)
@@ -493,7 +493,7 @@ func spanCacheThreeSpanLifecycleObjectForTest() *tobj.Object {
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 16, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 17, &doneJumps)
 	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
@@ -506,7 +506,7 @@ func emitSpanCacheBurstForTest(
 	doneJumps *[]int,
 ) {
 	for index := 0; index < 17; index++ {
-		emitDirectAllocateForTest(e, relocs, 32768, 16, 0)
+		emitDirectAllocateForTest(e, relocs, 32768, 16)
 		emitLifecycleStatusCheckForTest(
 			e,
 			runtimeabi.MemoryRuntimeV2StatusOK,

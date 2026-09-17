@@ -504,6 +504,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.load_i32": {
 			ParamTypes:        []string{"ptr", capMem.Name},
+			ParamOwnership:    []string{"borrow", ""},
 			ParamSlots:        2,
 			ReturnType:        "i32",
 			ReturnSlots:       1,
@@ -511,6 +512,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.store_i32": {
 			ParamTypes:        []string{"ptr", "i32", capMem.Name},
+			ParamOwnership:    []string{"borrow", "", ""},
 			ParamSlots:        3,
 			ReturnType:        "i32",
 			ReturnSlots:       1,
@@ -518,6 +520,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.load_u8": {
 			ParamTypes:        []string{"ptr", capMem.Name},
+			ParamOwnership:    []string{"borrow", ""},
 			ParamSlots:        2,
 			ReturnType:        "u8",
 			ReturnSlots:       1,
@@ -525,6 +528,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.store_u8": {
 			ParamTypes:        []string{"ptr", "u8", capMem.Name},
+			ParamOwnership:    []string{"borrow", "", ""},
 			ParamSlots:        3,
 			ReturnType:        "u8",
 			ReturnSlots:       1,
@@ -1454,6 +1458,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnRegionParam: regionNone,
 		},
 	}
+	addMemoryRawBuiltinSpecs(specs)
 	addAtomicBuiltinSpecs(specs, capMem.Name)
 	sigs := make(map[string]FuncSig, len(specs))
 	for name, spec := range specs {
@@ -1752,6 +1757,10 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 	}
 	switch name {
 	case "core.alloc_bytes",
+		memoryRawAllocatorIntrinsic,
+		memoryRawAllocateIntrinsic,
+		memoryRawBorrowIntrinsic,
+		memoryRawFreeIntrinsic,
 		"core.island_new",
 		"core.island_reset",
 		"core.cap_io",
@@ -1798,6 +1807,8 @@ func builtinCapsulePermission(
 	case "core.cap_io", "core.mmio_read_i32", "core.mmio_write_i32":
 		return "capsule.io", "io"
 	case "core.cap_mem",
+		memoryRawAllocatorIntrinsic, memoryRawAllocateIntrinsic,
+		memoryRawBorrowIntrinsic, memoryRawFreeIntrinsic,
 		"core.raw_slice_u8_from_parts", "core.raw_slice_u16_from_parts",
 		"core.raw_slice_i32_from_parts", "core.raw_slice_bool_from_parts",
 		"core.load_i32", "core.store_i32",
@@ -1811,6 +1822,9 @@ func builtinCapsulePermission(
 }
 
 func ResolveBuiltinAlias(name string) (string, bool) {
+	if resolved, known := actorClockBuiltinV1(name); known {
+		return resolved, true
+	}
 	switch name {
 	case "alloc_bytes":
 		return "core.alloc_bytes", true
@@ -2726,6 +2740,15 @@ func inferExprTypeForDecl(
 		}
 		return resolved, nil
 	case *frontend.CallExpr:
+		if err := ensureActorClockBuiltinV1(e.Name, locals, globals, funcs, types); err != nil {
+			return "", err
+		}
+		if full, err := prepareActorSendV1(e, locals, globals, funcs, types, module, imports); full {
+			if err != nil {
+				return "", err
+			}
+			return funcs[e.Name].ReturnType, nil
+		}
 		if enumType, _, ok, err := resolveEnumCaseConstructorCall(
 			e,
 			types,
@@ -3179,8 +3202,15 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
+	case memoryRawAllocateIntrinsic:
+		effects = []string{"mem"}
 	case "core.alloc_bytes":
 		effects = []string{"alloc", "mem"}
+	case memoryRawAllocatorIntrinsic, memoryRawFreeIntrinsic:
+		effects = []string{"mem"}
+	case memoryRawBorrowIntrinsic:
+		// Borrowing the opaque allocation is a compiler-only lexical operation.
+		effects = nil
 	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":
 		effects = []string{"alloc", "mem"}
 	case "core.slice_copy_u8",
@@ -3497,6 +3527,9 @@ func resolveTypeName(
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
 		}
+		if name, known, err := resolveActorPreludeTypeV1(ref, module, imports); known {
+			return name, err
+		}
 		if canonical, ok := canonicalBuiltinType(ref.Name); ok {
 			return canonical, nil
 		}
@@ -3625,6 +3658,13 @@ func resolveEnumCaseExpr(
 	if !ok {
 		return "", EnumCaseInfo{}, false, nil
 	}
+	if field.TypeOwner != nil {
+		if _, err := resolveActorResultOwnerV1(
+			field.TypeOwner, frontend.TypeRef{}, types, module, imports,
+		); err != nil {
+			return "", EnumCaseInfo{}, false, err
+		}
+	}
 	baseName, fields, pos, ok := splitFieldPath(field.Base)
 	if !ok {
 		return "", EnumCaseInfo{}, false, nil
@@ -3641,7 +3681,7 @@ func resolveEnumCaseExpr(
 		Kind: frontend.TypeRefNamed,
 		Name: strings.Join(parts, "."),
 	}
-	typeName, err := resolveTypeName(&ref, module, imports)
+	typeName, err := resolveActorResultOwnerV1(field.TypeOwner, ref, types, module, imports)
 	if err != nil {
 		return "", EnumCaseInfo{}, false, err
 	}
@@ -3693,7 +3733,7 @@ func resolveEnumCasePattern(
 		Kind: frontend.TypeRefNamed,
 		Name: pattern.TypeName,
 	}
-	typeName, err := resolveTypeName(&ref, module, imports)
+	typeName, err := resolveActorResultOwnerV1(pattern.TypeOwner, ref, types, module, imports)
 	if err != nil {
 		return "", EnumCaseInfo{}, false, err
 	}
@@ -3737,7 +3777,7 @@ func resolveEnumCaseConstructorCall(
 		Kind: frontend.TypeRefNamed,
 		Name: strings.Join(parts[:len(parts)-1], "."),
 	}
-	typeName, err := resolveTypeName(&typeRef, module, imports)
+	typeName, err := resolveActorResultOwnerV1(e.TypeOwner, typeRef, types, module, imports)
 	if err != nil {
 		return "", EnumCaseInfo{}, false, err
 	}
@@ -3758,6 +3798,12 @@ func resolveEnumCaseConstructorCall(
 			frontend.FormatPos(e.At),
 			caseName,
 			displayTypeName(typeName, module),
+		)
+	}
+	if len(e.TypeArgs) != 0 {
+		return "", EnumCaseInfo{}, true, fmt.Errorf(
+			"%s: enum case '%s' does not accept function type arguments",
+			frontend.FormatPos(e.At), caseName,
 		)
 	}
 	return typeName, caseInfo, true, nil
@@ -5106,20 +5152,21 @@ const (
 	CallableEscapeGlobal        = model.CallableEscapeGlobal
 	CallableEscapeThread        = model.CallableEscapeThread
 
-	TypeI32      = model.TypeI32
-	TypeI64      = model.TypeI64
-	TypeU8       = model.TypeU8
-	TypeBool     = model.TypeBool
-	TypePtr      = model.TypePtr
-	TypeSlice    = model.TypeSlice
-	TypeStr      = model.TypeStr
-	TypeStruct   = model.TypeStruct
-	TypeArray    = model.TypeArray
-	TypeIsland   = model.TypeIsland
-	TypeCap      = model.TypeCap
-	TypeActor    = model.TypeActor
-	TypeEnum     = model.TypeEnum
-	TypeOptional = model.TypeOptional
+	TypeI32         = model.TypeI32
+	TypeI64         = model.TypeI64
+	TypeU8          = model.TypeU8
+	TypeBool        = model.TypeBool
+	TypePtr         = model.TypePtr
+	TypeSlice       = model.TypeSlice
+	TypeStr         = model.TypeStr
+	TypeStruct      = model.TypeStruct
+	TypeArray       = model.TypeArray
+	TypeIsland      = model.TypeIsland
+	TypeCap         = model.TypeCap
+	TypeActor       = model.TypeActor
+	TypeEnum        = model.TypeEnum
+	TypeOptional    = model.TypeOptional
+	TypeActorOpaque = model.TypeActorOpaque
 
 	MaxActorStateSlots = model.MaxActorStateSlots
 )
@@ -5404,6 +5451,7 @@ func baseTypes() map[string]*TypeInfo {
 	} {
 		types[name].Repr = frontend.StructReprC
 	}
+	addMemoryRawPreludeTypes(types)
 	return types
 }
 
@@ -5523,6 +5571,23 @@ func EnsureTypedTaskHandleType(
 
 func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) {
 	if info, ok := types[name]; ok {
+		return info, nil
+	}
+	if info, args, known := buildActorOpaqueTypeV1(name); known {
+		for _, arg := range args {
+			if _, err := ensureTypeInfo(arg, types); err != nil {
+				return nil, err
+			}
+		}
+		types[name] = info
+		return info, nil
+	}
+	build := func(child string) (*TypeInfo, error) { return ensureTypeInfo(child, types) }
+	if info, known, err := buildActorResultTypeV1(name, build); known || err != nil {
+		if err != nil {
+			return nil, err
+		}
+		types[name] = info
 		return info, nil
 	}
 	if elem, ok := optionalElemName(name); ok {
