@@ -111,6 +111,12 @@ remain canonical JSON compatibility files.
 
 ## Packing Modes
 
+Unpacking limits each archive to 4,096 regular-file entries, 64 MiB per entry,
+and 256 MiB of total decompressed file data. Package metadata counts toward these
+limits. The unpacker checks declared sizes before allocating buffers and validates
+the package before writing output files. An archive that exceeds a limit is rejected;
+compressed download size alone does not determine whether it can be unpacked.
+
 `tetra eco pack Capsule.t4 -o manifest-only.tdx` writes a manifest-only Todex archive. Use it when
 you only need to move or inspect the package manifest. It does not include source roots such as
 `src/`, so unpacking it is not expected to pass `go run ./tools/cmd/validate-eco-unpack --dir out`.

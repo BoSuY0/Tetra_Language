@@ -214,6 +214,13 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
   - **Target group:** native
   - **Expected behavior:** exits 42; does not claim promotion evidence
 
+- **Example:** `examples/core/surface_app/core_surface_runtime_smoke.tetra`
+  - **Purpose:** Current Surface 2 application runtime smoke: headless window, Morph builder
+    view, one rendered frame and pointer-driven action routing through
+    `lib.core.surface_runtime`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42
+
 - **Example:** `examples/core/surface_app/core_surface_smoke.tetra`
   - **Purpose:** Planned Tetra Surface core type-contract smoke for `Size`, `Rect`, and host
     wrappers.
@@ -232,6 +239,10 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
 
 ## Release-Supported Surface Examples
 
+- `examples/surface/app/showcase.tetra` with `examples/surface/app/showcase_ui.tetra`: the
+  Surface 2 desktop showcase built on `lib.core.surface_runtime` and the Morph builder; opens a
+  Wayland window on linux-x64, builds for wasm32-web and runs a headless self-check when no
+  display exists (exits 0).
 - `examples/surface/release/surface_release_counter.tetra`: release counter/input evidence for
   linux-x64 real-window and wasm32-web browser-canvas host validation.
 - `examples/surface/release/surface_release_form.tetra`: scoped `production-widgets-v1` release

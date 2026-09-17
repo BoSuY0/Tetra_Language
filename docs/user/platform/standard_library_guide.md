@@ -137,6 +137,11 @@ generated docs run.
   - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem`
 
+- **Need:** Surface 2 application runtime (window, turns, events, headless)
+  - **Import:** `import lib.core.surface_runtime as runtime`
+  - **Example:** `examples/core/surface_app/core_surface_runtime_smoke.tetra`
+  - **Effects:** `alloc, capability, mem, surface`
+
 - **Need:** Frozen Surface 2 in-process Host ABI calls
   - **Import:** `import lib.core.surface_host_runtime_v2 as host_runtime`
   - **Example:** `examples/core/surface/core_surface2_smoke.tetra`

@@ -31,7 +31,7 @@ Full production ownership requires:
 
 - **Requirement:** Borrow/consume/inout model
   - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
-    `docs/spec/ownership_v1.md`; `examples/ownership_smoke.tetra`
+    `docs/spec/runtime/ownership_v1.md`; `examples/memory/ownership/ownership_smoke.tetra`
   - **Current evidence:** See `Evidence Details / Borrow/consume/inout model`.
   - **Result:** pass
 
@@ -62,7 +62,7 @@ Full production ownership requires:
 
 - **Requirement:** Partial moves for struct/enum fields
   - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
-    `examples/ownership_smoke.tetra`
+    `examples/memory/ownership/ownership_smoke.tetra`
   - **Current evidence:** See `Evidence Details / Partial moves for struct/enum fields`.
   - **Result:** pass
 
@@ -88,7 +88,7 @@ Full production ownership requires:
   - **Required artifact or command:** `compiler/tests/ownership/actor_task_ownership_test.go`;
     `compiler/tests/runtime/resource_finalization_test.go`;
     `compiler/tests/safety/safety_diagnostics_test.go`; `cli/cmd/tetra/test_command_test.go`;
-    `docs/spec/ownership_v1.md`
+    `docs/spec/runtime/ownership_v1.md`
   - **Current evidence:** See `Evidence Details / Actor/task/island/resource transfer rules`.
   - **Result:** pass
 
@@ -99,9 +99,9 @@ Full production ownership requires:
   - **Result:** pass
 
 - **Requirement:** Spec/docs/examples/tests evidence
-  - **Required artifact or command:** `docs/spec/ownership_v1.md`;
-    `docs/spec/current_supported_surface.md`; `docs/spec/flow_syntax_v1.md`;
-    `examples/ownership_smoke.tetra`; compiler tests
+  - **Required artifact or command:** `docs/spec/runtime/ownership_v1.md`;
+    `docs/spec/core/current_supported_surface.md`; `docs/spec/flow/flow_syntax_v1.md`;
+    `examples/memory/ownership/ownership_smoke.tetra`; compiler tests
   - **Current evidence:** See `Evidence Details / Spec/docs/examples/tests evidence`.
   - **Result:** pass
 
@@ -557,13 +557,14 @@ are covered in tests and gates.
 ### Spec/docs/examples/tests evidence
 
 Specs, supported surface docs, syntax docs, runnable smoke, and focused compiler
-tests exist for the current local profile. `examples/ownership_smoke.tetra` is
+tests exist for the current local profile. `examples/memory/ownership/ownership_smoke.tetra` is
 part of the evidence set.
 
 ### Dedicated ownership validator evidence
 
 The dedicated validator checks this audit for required rows, status consistency,
-missing-work summary, forbidden filler claims, required `examples/ownership_smoke.tetra`
+missing-work summary, forbidden filler claims, required
+`examples/memory/ownership/ownership_smoke.tetra`
 evidence in the spec/docs/examples row, required branch/match/loop task-handle
 maybe-joined, task-group maybe-closed, and island maybe-freed evidence in the
 SSA row, and required same-module/interface-only cross-module per-field

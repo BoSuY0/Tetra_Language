@@ -76,6 +76,38 @@ Cross-domain moves and copies must carry source, destination, and proof evidence
 Borrowed values cannot cross actor/task/request boundaries unless the typed
 evidence proves a supported copy or owned move.
 
+### Native shutdown recovery
+
+The Linux-x64 provider closes admission before it checks for live workers,
+allocations, transfers, and nonprocess domains. If admission fails, the provider
+remains active. If an unmap fails before any mapping was released, the provider
+can also restore active admission.
+
+Once an unmap succeeds, shutdown is irreversible. A later OS error leaves the
+provider in a private retry-only state. Initialization, worker attachment,
+allocation, domain creation, trimming, and telemetry return `BUSY` in that state;
+they must not use partially dismantled metadata or wait for a retry that the
+caller has not requested. The allocation failure result remains empty.
+
+A subsequent shutdown call resumes under the same registry lock. Every released
+span or extent is marked evicted before proceeding. Retry must never unmap an
+address now owned by a different mapping. Completed arena pointers are cleared,
+and final shutdown remains idempotent.
+
+After worker attachment publishes `ACTIVE`, a failed `ARCH_SET_FS` restore during
+main-publication or clone-activation rollback is an internal lifecycle failure.
+The provider writes the fixed `MEMRT2009 worker_tls_fs_restore_failure`
+diagnostic to standard error and calls `exit_group(70)`. It does not return a
+packed `OS_ERROR` with a zero TLS base while retaining an `ACTIVE` slot and
+worker count. Ordinary current-worker detach restore failures remain packed
+`OS_ERROR` results and retain their retry behavior.
+
+Executable evidence is
+`compiler/internal/buildruntime/memrt/linux_x64_v2_shutdown_retry_linux_amd64_test.go`
+and `compiler/internal/buildruntime/memrt/linux_x64_v2_tls_control_linux_amd64_test.go`.
+These implementation checks do not approve the separate Memory v1 successor ABI
+or a release candidate.
+
 ## Islands
 
 Island memory is the first complete domain. Island decisions route through

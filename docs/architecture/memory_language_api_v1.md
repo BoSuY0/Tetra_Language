@@ -220,6 +220,12 @@ cross-owner transfer paths; raw allocation has no such API.
 pointer cannot escape, outlive the allocation, be converted back to ownership
 or be used to adopt a foreign/interior pointer.
 
+The scalar access intrinsics `core.load_i32`, `core.store_i32`, `core.load_u8`
+and `core.store_u8` borrow their pointer argument for the access. They do not
+retain that pointer or return ownership. Access still requires `unsafe`,
+`cap.mem`, a live allocation and authenticated bounds. A borrowing signature
+does not waive native access validation.
+
 `core.free_raw` consumes the allocation at entry. A capability rejection before
 the provider call returns the identical still-live allocation. Once provider
 drop begins, no recoverable path exists. A moved/zero record, stale binding,

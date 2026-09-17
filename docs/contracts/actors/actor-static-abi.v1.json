@@ -1,0 +1,668 @@
+{
+  "schema": "tetra.actor.static-abi.v1",
+  "target": "linux-x64-sysv",
+  "endian": "little",
+  "authority": [
+    {
+      "source": "docs/architecture/actor_language_api_v1.md",
+      "schema": "tetra.actor.language.source-api.v1",
+      "sha256": "fef7f0078340c658d53312ce1fbc96fe48bfb09e9e1fc390f6ca85d04cf41301"
+    },
+    {
+      "source": "docs/architecture/actor_language_api_v1.md",
+      "schema": "tetra.actor.language.physical-abi.v1",
+      "sha256": "e070852f92905ade5bfc98712c18fa641eec2ebafd4d55c34d3255726428eb24"
+    },
+    {
+      "source": "docs/architecture/actor_language_api_v1.md",
+      "schema": "tetra.actor.task-result-header.physical-abi.v1",
+      "sha256": "591668f1d210e217c10f75cf769453a8b49746b8eceb10d17fc1d10831dcd4aa"
+    },
+    {
+      "source": "docs/architecture/actor_runtime_v1.md",
+      "schema": "tetra.actor.runtime.base-physical-abi.v1",
+      "sha256": "39bb0d75e6a7b5ae7f2df6a373fc0ede999636e15186af2698d55522f15bbc37"
+    },
+    {
+      "source": "docs/architecture/actor_task_entry_abi_v1.md",
+      "schema": "tetra.actor-task.entry-abi.linux-x64.v1",
+      "sha256": "e54f5bbbe295b85a038be1785324a869b55d45b3141c6ceae9d675e85034c95e"
+    }
+  ],
+  "layouts": [
+    {
+      "name": "actor_ref",
+      "bytes": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "actor_slot",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "route_index",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "generation",
+          "offset": 8,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "actor_entry",
+      "bytes": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "entry_id",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 4,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "name": "task_scope_ref",
+      "bytes": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "row_plus_one",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "generation",
+          "offset": 8,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "task_handle",
+      "bytes": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "task_slot",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "route_zero",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "generation",
+          "offset": 8,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "task_entry",
+      "bytes": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "entry_id",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 4,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "name": "instant",
+      "bytes": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "monotonic_nanoseconds",
+          "offset": 0,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "actor_spawn_result_header",
+      "bytes": 40,
+      "align": 8,
+      "fields": [
+        {
+          "name": "status",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "detail",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "returned_offset",
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "name": "actor_ref",
+          "offset": 16,
+          "bytes": 16
+        },
+        {
+          "name": "total_bytes",
+          "offset": 32,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 36,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "name": "receive_result_header",
+      "bytes": 24,
+      "align": 8,
+      "fields": [
+        {
+          "name": "status",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "detail",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "message_offset",
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "name": "total_bytes",
+          "offset": 16,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 20,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "name": "send_result_header",
+      "bytes": 24,
+      "align": 8,
+      "fields": [
+        {
+          "name": "status",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "detail",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "returned_offset",
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "name": "total_bytes",
+          "offset": 16,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 20,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "name": "task_scope_open_header",
+      "bytes": 32,
+      "align": 8,
+      "fields": [
+        {
+          "name": "status",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "scope_ref",
+          "offset": 8,
+          "bytes": 16
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 24,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "task_spawn_result_header",
+      "bytes": 40,
+      "align": 8,
+      "fields": [
+        {
+          "name": "status",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "detail",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "returned_offset",
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "name": "task_handle",
+          "offset": 16,
+          "bytes": 16
+        },
+        {
+          "name": "total_bytes",
+          "offset": 32,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 36,
+          "bytes": 4
+        }
+      ]
+    },
+    {
+      "name": "task_result_header",
+      "bytes": 32,
+      "align": 8,
+      "fields": [
+        {
+          "name": "terminal",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "value",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "cancel_cause",
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "name": "error_offset",
+          "offset": 16,
+          "bytes": 4
+        },
+        {
+          "name": "total_bytes",
+          "offset": 20,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 24,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "task_acquire_result_header",
+      "bytes": 48,
+      "align": 8,
+      "fields": [
+        {
+          "name": "outcome",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "flags",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "detail",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "transfer_failure",
+          "offset": 12,
+          "bytes": 4
+        },
+        {
+          "name": "task_handle",
+          "offset": 16,
+          "bytes": 16
+        },
+        {
+          "name": "result_offset",
+          "offset": 32,
+          "bytes": 4
+        },
+        {
+          "name": "total_bytes",
+          "offset": 36,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 40,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "task_scope_state_header",
+      "bytes": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "outcome",
+          "offset": 0,
+          "bytes": 4
+        },
+        {
+          "name": "cancel_cause",
+          "offset": 4,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 8,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "context_frame",
+      "bytes": 48,
+      "align": 8,
+      "fields": [
+        {
+          "name": "r14",
+          "offset": 0,
+          "bytes": 8
+        },
+        {
+          "name": "r13",
+          "offset": 8,
+          "bytes": 8
+        },
+        {
+          "name": "r12",
+          "offset": 16,
+          "bytes": 8
+        },
+        {
+          "name": "rbp",
+          "offset": 24,
+          "bytes": 8
+        },
+        {
+          "name": "rbx",
+          "offset": 32,
+          "bytes": 8
+        },
+        {
+          "name": "resume_rip",
+          "offset": 40,
+          "bytes": 8
+        }
+      ]
+    },
+    {
+      "name": "runtime_call",
+      "bytes": 128,
+      "align": 16,
+      "fields": [
+        {
+          "name": "abi_version",
+          "offset": 0,
+          "bytes": 2
+        },
+        {
+          "name": "struct_bytes",
+          "offset": 2,
+          "bytes": 2
+        },
+        {
+          "name": "operation",
+          "offset": 4,
+          "bytes": 2
+        },
+        {
+          "name": "flags",
+          "offset": 6,
+          "bytes": 2
+        },
+        {
+          "name": "value_frame_ptr",
+          "offset": 8,
+          "bytes": 8
+        },
+        {
+          "name": "value_frame_bytes",
+          "offset": 16,
+          "bytes": 8
+        },
+        {
+          "name": "call_shape_ptr",
+          "offset": 24,
+          "bytes": 8
+        },
+        {
+          "name": "result_ptr",
+          "offset": 32,
+          "bytes": 8
+        },
+        {
+          "name": "result_capacity",
+          "offset": 40,
+          "bytes": 8
+        },
+        {
+          "name": "primary_ref",
+          "offset": 48,
+          "bytes": 16
+        },
+        {
+          "name": "secondary_ref",
+          "offset": 64,
+          "bytes": 16
+        },
+        {
+          "name": "deadline_ns",
+          "offset": 80,
+          "bytes": 8
+        },
+        {
+          "name": "entry_id",
+          "offset": 88,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero",
+          "offset": 92,
+          "bytes": 4
+        },
+        {
+          "name": "call_shape_digest",
+          "offset": 96,
+          "bytes": 32
+        }
+      ]
+    },
+    {
+      "name": "call_shape",
+      "bytes": 256,
+      "align": 64,
+      "fields": [
+        {
+          "name": "row_version",
+          "offset": 0,
+          "bytes": 2
+        },
+        {
+          "name": "row_bytes",
+          "offset": 2,
+          "bytes": 2
+        },
+        {
+          "name": "operation",
+          "offset": 4,
+          "bytes": 2
+        },
+        {
+          "name": "entry_kind",
+          "offset": 6,
+          "bytes": 2
+        },
+        {
+          "name": "input_value_bytes",
+          "offset": 8,
+          "bytes": 4
+        },
+        {
+          "name": "input_token_count",
+          "offset": 12,
+          "bytes": 2
+        },
+        {
+          "name": "reserved_zero0",
+          "offset": 14,
+          "bytes": 2
+        },
+        {
+          "name": "result_value_bytes",
+          "offset": 16,
+          "bytes": 4
+        },
+        {
+          "name": "result_token_count",
+          "offset": 20,
+          "bytes": 2
+        },
+        {
+          "name": "result_align",
+          "offset": 22,
+          "bytes": 1
+        },
+        {
+          "name": "reserved_zero1",
+          "offset": 23,
+          "bytes": 1
+        },
+        {
+          "name": "row_flags",
+          "offset": 24,
+          "bytes": 4
+        },
+        {
+          "name": "reserved_zero2",
+          "offset": 28,
+          "bytes": 4
+        },
+        {
+          "name": "source_signature_digest",
+          "offset": 32,
+          "bytes": 32
+        },
+        {
+          "name": "input_layout_digest",
+          "offset": 64,
+          "bytes": 32
+        },
+        {
+          "name": "input_owner_token_digest",
+          "offset": 96,
+          "bytes": 32
+        },
+        {
+          "name": "result_layout_digest",
+          "offset": 128,
+          "bytes": 32
+        },
+        {
+          "name": "result_owner_token_digest",
+          "offset": 160,
+          "bytes": 32
+        },
+        {
+          "name": "entry_abi_contract_digest",
+          "offset": 192,
+          "bytes": 32
+        },
+        {
+          "name": "row_digest",
+          "offset": 224,
+          "bytes": 32
+        }
+      ]
+    }
+  ]
+}

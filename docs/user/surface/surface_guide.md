@@ -253,22 +253,23 @@ for target-host accessibility evidence.
 
 ## Project Templates
 
-Use `tetra new surface-app` to start a Block/Morph Surface app:
+Use `tetra new surface-app` to start a Surface 2 application:
 
 ```text
-tetra new surface-app --template command-palette my-palette
-tetra new surface-app --template settings my-settings
+tetra new surface-app --template minimal my-app
 tetra new surface-app --template dashboard my-dashboard
-tetra new surface-app --template editor-shell my-editor
-tetra new surface-app --template studio-shell my-studio
-tetra new surface-app --template multi-window-notes my-notes
-tetra new surface-app --template web-canvas my-web-canvas
+tetra new surface-app --template settings my-settings
+tetra new surface-app --template studio my-studio
 ```
 
 Generated projects include `Capsule.t4`, `src/main.tetra`, `surface-template.json`, design
-token/recipe marker files, and a README. They target linux-x64 plus wasm32-web, use Block/Morph
-recipe expansion, and avoid core widget primitives in template source. Validate the full onboarding
-path with:
+token/recipe marker files, and a README. They target linux-x64 plus wasm32-web and avoid core
+widget primitives in template source. The `minimal`, `dashboard` and `settings` templates are
+complete window applications: they declare the view with the Morph builder, open a Wayland
+window through `lib.core.surface_runtime`, export the wasm32-web cooperative entry points and
+run a headless self-check when no display is available (see
+`docs/user/surface/surface_app_runtime.md`). The `studio` template is the static reducer and
+scene-trace evidence shell. Validate the full onboarding path with:
 
 ```text
 bash scripts/release/surface/surface-template-smoke.sh \

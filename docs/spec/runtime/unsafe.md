@@ -19,6 +19,39 @@ island runtime semantics).
 - Required effects: `alloc`, `mem`.
 - Capability argument: none.
 
+### `core.memrt_allocator`
+
+- Unsafe policy: always.
+- Required effects: `mem`.
+- Capability argument: `cap.mem`.
+- Returns an opaque allocator for the inherited memory domain and authority.
+
+### `core.allocate_raw`
+
+- Unsafe policy: always.
+- Required effects: `mem`.
+- Capability argument: `cap.mem`.
+- Borrows `raw.Allocator` and returns a move-only `raw.Allocation`.
+
+### `core.borrow_raw`
+
+- Unsafe policy: always.
+- Required effects: none.
+- Capability argument: none.
+- Borrows `raw.Allocation` and projects its base pointer for the lexical borrow.
+
+### `core.free_raw`
+
+- Unsafe policy: always.
+- Required effects: `mem`.
+- Capability argument: `cap.mem`.
+- Consumes `raw.Allocation`; capability rejection returns the identical owner.
+
+These four Raw Memory v1 intrinsics have semantic checks, but source lowering
+currently rejects them. This registry records their declared unsafe policy; it
+does not claim executable backend support. See the
+[memory language API](../../architecture/memory_language_api_v1.md).
+
 ### `core.island_new`
 
 - Unsafe policy: always.

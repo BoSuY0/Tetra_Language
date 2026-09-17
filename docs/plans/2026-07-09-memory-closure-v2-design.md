@@ -183,10 +183,16 @@ the packed `detail:u32 | status:u32`; a second result uses `RDX`.
 | `__tetra_memory_telemetry_snapshot_v2` | `3/2` | `tetra.runtime.memory.v3` snapshot |
 
 The full v2 provider is the ordered six v1 symbols followed by these twelve
-symbols. Its frozen aggregate digest is
-`12ce4a16fba04c57d037180fd62ed9d9ece88d1762c900bfac30149c0113aa10`.
+symbols. Its current executable v2 aggregate digest is
+`cdd90cb410d16996728d8c55233e08aa44b4f501c3a59cb34c516bb1f3754dce`.
 Per-symbol digests bind name, slots, target, module, and the declared executable
 contract.
+
+The worker-attach contract includes the fixed fatal diagnostic
+`MEMRT2009 worker_tls_fs_restore_failure` for failed FS restoration after
+ACTIVE publication. This supersedes the earlier aggregate digest
+`12ce4a16fba04c57d037180fd62ed9d9ece88d1762c900bfac30149c0113aa10`.
+It does not select the distinct Memory v1 successor lifecycle or ABI.
 
 Allocation and move records are each 24 bytes with three 64-bit fields. Tokens
 and domain handles use nonzero `epoch:u32 | generation_or_index:u32`; wrap

@@ -676,6 +676,19 @@
       "unsafe_policy": "always"
     },
     {
+      "name": "core.allocate_raw",
+      "param_types": [
+        "raw.Layout",
+        "raw.Allocator",
+        "cap.mem"
+      ],
+      "return_type": "raw.Allocation",
+      "effects": [
+        "mem"
+      ],
+      "unsafe_policy": "always"
+    },
+    {
       "name": "core.atomic_compare_exchange_i32_acq_rel",
       "param_types": [
         "ptr",
@@ -3756,6 +3769,14 @@
       "unsafe_policy": "always"
     },
     {
+      "name": "core.borrow_raw",
+      "param_types": [
+        "raw.Allocation"
+      ],
+      "return_type": "ptr",
+      "unsafe_policy": "always"
+    },
+    {
       "name": "core.cap_io",
       "return_type": "cap.io",
       "effects": [
@@ -3814,6 +3835,18 @@
         "runtime"
       ],
       "unsafe_policy": "never"
+    },
+    {
+      "name": "core.free_raw",
+      "param_types": [
+        "raw.Allocation",
+        "cap.mem"
+      ],
+      "return_type": "raw.FreeResult",
+      "effects": [
+        "mem"
+      ],
+      "unsafe_policy": "always"
     },
     {
       "name": "core.fs_exists",
@@ -4028,6 +4061,17 @@
         "mem"
       ],
       "unsafe_policy": "never"
+    },
+    {
+      "name": "core.memrt_allocator",
+      "param_types": [
+        "cap.mem"
+      ],
+      "return_type": "raw.Allocator",
+      "effects": [
+        "mem"
+      ],
+      "unsafe_policy": "always"
     },
     {
       "name": "core.mmio_read_i32",
