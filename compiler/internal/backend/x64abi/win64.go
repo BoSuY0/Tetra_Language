@@ -56,6 +56,9 @@ func (a *Win64) EmitCall(
 	stackDepth *int,
 	callPatches *[]x64obj.CallPatch,
 ) error {
+	if instr.UsesCanonicalSRetV2 {
+		return fmt.Errorf("canonical SRet v2 requires linux-x64")
+	}
 	if stackDepth == nil || callPatches == nil {
 		return fmt.Errorf("internal error: missing stackDepth/callPatches")
 	}

@@ -107,6 +107,12 @@ func (a *SysVUnix) EmitCall(
 	if *stackDepth < instr.ArgSlots {
 		return fmt.Errorf("stack underflow in call to '%s'", instr.Name)
 	}
+	if instr.UsesCanonicalSRetV2 {
+		if a.SysExit != 60 {
+			return fmt.Errorf("canonical SRet v2 requires linux-x64")
+		}
+		return emitCanonicalSRetCallV2(e, instr, stackDepth, callPatches)
+	}
 	stackBefore := *stackDepth
 	*stackDepth -= instr.ArgSlots
 

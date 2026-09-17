@@ -33,6 +33,9 @@ func LinkMacOSX64(objects []*tobj.Object, mainName string) (*macho.MachOImage, e
 	if err != nil {
 		return nil, err
 	}
+	if len(res.RData) != 0 || res.BSSSize != 0 {
+		return nil, fmt.Errorf("read-only data and NOBITS sections are not supported for macos-x64")
+	}
 
 	dataRelocs := make([]macho.DataReloc, 0, len(res.DataRelocs))
 	for _, reloc := range res.DataRelocs {

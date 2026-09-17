@@ -31,6 +31,9 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 	if err != nil {
 		return nil, err
 	}
+	if len(res.RData) != 0 || res.BSSSize != 0 {
+		return nil, fmt.Errorf("read-only data and NOBITS sections are not supported for windows-x64")
+	}
 
 	iatRelocs := make([]pe.IATReloc, 0, len(res.IATRelocs)+1)
 	iatRelocs = append(

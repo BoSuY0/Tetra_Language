@@ -8,10 +8,13 @@ import (
 
 type TargetFeature string
 
+const targetFeatureCacheDiscriminatorSchemaV1 = "x64-target-features-v1"
+
 const (
-	TargetFeatureSSE2  TargetFeature = "sse2"
-	TargetFeatureSSE41 TargetFeature = "sse4.1"
-	TargetFeatureAVX2  TargetFeature = "avx2"
+	TargetFeatureSSE2    TargetFeature = "sse2"
+	TargetFeatureSSE41   TargetFeature = "sse4.1"
+	TargetFeatureAVX2    TargetFeature = "avx2"
+	TargetFeatureAVX512F TargetFeature = "avx512f"
 )
 
 type TargetFeatureSource string
@@ -19,11 +22,13 @@ type TargetFeatureSource string
 const (
 	TargetFeatureSourcePortableBaseline TargetFeatureSource = "portable_baseline"
 	TargetFeatureSourceExplicit         TargetFeatureSource = "explicit"
+	TargetFeatureSourceIntelCPUID       TargetFeatureSource = "intel_cpuid"
 )
 
 type TargetFeatures struct {
-	Source   TargetFeatureSource `json:"source,omitempty"`
-	Features []TargetFeature     `json:"features,omitempty"`
+	Source          TargetFeatureSource `json:"source,omitempty"`
+	Features        []TargetFeature     `json:"features,omitempty"`
+	intelCPUIDProof string
 }
 
 type TargetFeatureEvidence struct {
@@ -44,12 +49,34 @@ func (o CodegenOptions) TargetFeatureEvidence() (TargetFeatureEvidence, error) {
 		return TargetFeatureEvidence{}, err
 	}
 	return TargetFeatureEvidence{
-		Source:                            string(features.Source),
-		Features:                          features.FeatureNames(),
-		PortableBaselineFallback:          features.Source == TargetFeatureSourcePortableBaseline,
-		ChangesSafeSemantics:              false,
-		EnablesTargetSpecificOptimization: false,
+		Source:                   string(features.Source),
+		Features:                 features.FeatureNames(),
+		PortableBaselineFallback: features.Source == TargetFeatureSourcePortableBaseline,
+		ChangesSafeSemantics:     false,
+		EnablesTargetSpecificOptimization: features.Source == TargetFeatureSourceIntelCPUID &&
+			features.Has(TargetFeatureAVX2),
 	}, nil
+}
+
+// TargetFeatureCacheDiscriminator returns the stable input that cache layers
+// must bind when target features can change emitted machine bytes.
+func (o CodegenOptions) TargetFeatureCacheDiscriminator() (string, error) {
+	features, err := o.EffectiveTargetFeatures()
+	if err != nil {
+		return "", err
+	}
+	return targetFeatureCacheDiscriminatorSchemaV1 + "|" + string(features.Source) + "|" +
+		strings.Join(features.FeatureNames(), ","), nil
+}
+
+// TargetFeatureCacheDiscriminatorClaimsIntelCPUID reports whether a persisted
+// discriminator claims the Intel CPUID source. Callers must still use the
+// strict Intel tier parser before they trust the claimed variant.
+func TargetFeatureCacheDiscriminatorClaimsIntelCPUID(discriminator string) bool {
+	parts := strings.SplitN(discriminator, "|", 3)
+	return len(parts) == 3 &&
+		parts[0] == targetFeatureCacheDiscriminatorSchemaV1 &&
+		parts[1] == string(TargetFeatureSourceIntelCPUID)
 }
 
 func (o CodegenOptions) AllowsTargetFeature(feature TargetFeature) (bool, error) {
@@ -61,6 +88,29 @@ func (o CodegenOptions) AllowsTargetFeature(feature TargetFeature) (bool, error)
 		return false, err
 	}
 	return features.Has(feature), nil
+}
+
+// AllowsIntelAVX2Codegen reports whether validated Intel CPUID evidence allows
+// the guarded AVX2 machine paths. An explicit feature list is evidence only and
+// cannot enable Intel-specific instructions.
+func (o CodegenOptions) AllowsIntelAVX2Codegen() (bool, error) {
+	features, err := o.EffectiveTargetFeatures()
+	if err != nil {
+		return false, err
+	}
+	return features.Source == TargetFeatureSourceIntelCPUID &&
+		features.Has(TargetFeatureAVX2), nil
+}
+
+// AllowsIntelAVX512FCodegen reports whether sealed Intel CPUID evidence allows
+// the guarded AVX-512F machine paths.
+func (o CodegenOptions) AllowsIntelAVX512FCodegen() (bool, error) {
+	features, err := o.EffectiveTargetFeatures()
+	if err != nil {
+		return false, err
+	}
+	return features.Source == TargetFeatureSourceIntelCPUID &&
+		features.Has(TargetFeatureAVX512F), nil
 }
 
 func ResolveTargetFeatures(
@@ -92,7 +142,7 @@ func ResolveTargetFeatures(
 			Source:   TargetFeatureSourcePortableBaseline,
 			Features: baseline,
 		}, nil
-	case TargetFeatureSourceExplicit:
+	case TargetFeatureSourceExplicit, TargetFeatureSourceIntelCPUID:
 		features, err := canonicalTargetFeatures(requested.Features)
 		if err != nil {
 			return TargetFeatures{}, err
@@ -100,9 +150,16 @@ func ResolveTargetFeatures(
 		if err := requirePortableBaseline(features, baseline); err != nil {
 			return TargetFeatures{}, err
 		}
+		if source == TargetFeatureSourceIntelCPUID &&
+			requested.intelCPUIDProof != intelCPUIDFeatureProof(registerWidthBits, features) {
+			return TargetFeatures{}, fmt.Errorf(
+				"target features: intel_cpuid source requires a validated Intel profile",
+			)
+		}
 		return TargetFeatures{
-			Source:   TargetFeatureSourceExplicit,
-			Features: features,
+			Source:          source,
+			Features:        features,
+			intelCPUIDProof: requested.intelCPUIDProof,
 		}, nil
 	default:
 		return TargetFeatures{}, fmt.Errorf(
@@ -110,6 +167,28 @@ func ResolveTargetFeatures(
 			requested.Source,
 		)
 	}
+}
+
+func validatedIntelTargetFeatures(features []TargetFeature) (TargetFeatures, error) {
+	canonical, err := canonicalTargetFeatures(features)
+	if err != nil {
+		return TargetFeatures{}, err
+	}
+	requested := TargetFeatures{
+		Source:          TargetFeatureSourceIntelCPUID,
+		Features:        canonical,
+		intelCPUIDProof: intelCPUIDFeatureProof(64, canonical),
+	}
+	return ResolveTargetFeatures(64, requested)
+}
+
+func intelCPUIDFeatureProof(registerWidthBits int, features []TargetFeature) string {
+	names := TargetFeatures{Features: features}.FeatureNames()
+	return fmt.Sprintf(
+		"intel-cpuid-features-v1|%d|%s",
+		registerWidthBits,
+		strings.Join(names, ","),
+	)
 }
 
 func (f TargetFeatures) Has(feature TargetFeature) bool {
@@ -164,7 +243,8 @@ func canonicalTargetFeatures(features []TargetFeature) ([]TargetFeature, error) 
 
 func validateKnownTargetFeature(feature TargetFeature) error {
 	switch feature {
-	case TargetFeatureSSE2, TargetFeatureSSE41, TargetFeatureAVX2:
+	case TargetFeatureSSE2, TargetFeatureSSE41, TargetFeatureAVX2,
+		TargetFeatureAVX512F:
 		return nil
 	default:
 		return fmt.Errorf("target features: unknown target feature %q", feature)

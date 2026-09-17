@@ -367,9 +367,10 @@ func TestAnnotatedMemoryV2OwnedSliceEmitsAllocateBeginFinishCalls(t *testing.T) 
 	}
 	artifacts := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
 	assertCallPatchCounts(t, artifacts.callPatches, map[string]int{
-		runtimeabi.MemoryRuntimeAllocateV2Symbol:   1,
-		runtimeabi.MemoryRuntimeDropBeginV2Symbol:  1,
-		runtimeabi.MemoryRuntimeDropFinishV2Symbol: 1,
+		runtimeabi.MemoryRuntimeV2ProcessBindingSymbol: 3,
+		runtimeabi.MemoryRuntimeAllocateV2Symbol:       1,
+		runtimeabi.MemoryRuntimeDropBeginV2Symbol:      1,
+		runtimeabi.MemoryRuntimeDropFinishV2Symbol:     1,
 	})
 }
 
@@ -2299,6 +2300,33 @@ func TestABIDiagnosticEmitSharedRejectsInvalidFrameSlots(t *testing.T) {
 				t.Fatalf("emitted %d bytes before rejecting invalid slots", len(e.Buf))
 			}
 		})
+	}
+}
+
+func TestEmitSharedRejectsForgedIntelTargetFeatureSource(t *testing.T) {
+	emitFn := NewEmitFunc(x64abi.LinuxSysV())
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	err := emitFn(
+		e,
+		ir.IRFunc{Name: "__test_forged_intel_target"},
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{TargetFeatures: x64.TargetFeatures{
+			Source:   x64.TargetFeatureSourceIntelCPUID,
+			Features: []x64.TargetFeature{x64.TargetFeatureSSE2},
+		}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "requires a validated Intel profile") {
+		t.Fatalf("forged Intel target feature error = %v", err)
+	}
+	if len(e.Buf) != 0 {
+		t.Fatalf("emitted %d bytes before rejecting forged Intel target features", len(e.Buf))
 	}
 }
 

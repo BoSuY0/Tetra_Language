@@ -19,6 +19,7 @@ func emitMemoryV2MakeSlice(
 	abi x64abi.ABI,
 	callPatches *[]x64obj.CallPatch,
 	importPatches *[]x64obj.ImportPatch,
+	usesInheritedBindingV3 bool,
 ) error {
 	if stackDepth == nil || callPatches == nil {
 		return fmt.Errorf("x64 backend: missing memory v2 make-slice state")
@@ -50,6 +51,13 @@ func emitMemoryV2MakeSlice(
 		overflowAt = e.JgRel32()
 	}
 	e.PushRax()
+	*stackDepth = baseDepth + 1
+	if err := emitMemoryV2Binding(
+		e, stackDepth, abi, callPatches, usesInheritedBindingV3,
+	); err != nil {
+		return err
+	}
+	e.MovRaxFromRspDisp(0)
 	if instr.Kind == ir.IRMakeSliceU16 {
 		e.ShlRaxImm8(1)
 	} else if instr.Kind == ir.IRMakeSliceI32 {
@@ -57,9 +65,7 @@ func emitMemoryV2MakeSlice(
 	}
 	e.MovRdiRax()
 	e.MovEsiImm32(16)
-	e.MovRdxImm64(runtimeabi.MemoryProcessRootDomainHandleV2)
-	e.MovEcxImm32(0)
-	const outBytes int32 = 24
+	const outBytes int32 = runtimeabi.MemoryAllocationRecordV2Size
 	needAlign := (baseDepth+1+int(outBytes/8))%2 != 0
 	alignBytes := int32(0)
 	e.SubRspImm32(outBytes)
@@ -135,6 +141,7 @@ func emitMemoryV2Drop(
 	callPatches *[]x64obj.CallPatch,
 	importPatches *[]x64obj.ImportPatch,
 	finish bool,
+	usesInheritedBindingV3 bool,
 ) error {
 	if stackDepth == nil || callPatches == nil {
 		return fmt.Errorf("x64 backend: missing memory v2 drop state")
@@ -145,11 +152,15 @@ func emitMemoryV2Drop(
 	if err := validateAnnotatedAllocationRelease(instr, "drop"); err != nil {
 		return err
 	}
-	e.PopRdi()
-	e.PushRdi()
+	if err := emitMemoryV2Binding(
+		e, stackDepth, abi, callPatches, usesInheritedBindingV3,
+	); err != nil {
+		return err
+	}
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(-int32((instr.OwnerTokenLocal + 1) * 8))
 	e.MovRsiRax()
-	e.MovRdxImm64(runtimeabi.MemoryProcessRootDomainHandleV2)
 	needAlign := *stackDepth%2 != 0
 	if needAlign {
 		e.SubRspImm32(8)
@@ -183,6 +194,50 @@ func emitMemoryV2Drop(
 	return nil
 }
 
+// emitMemoryV2Binding places the provider binding in rdx and rcx. V2 loads it
+// from the object-private accessor. A marked V3 IR function already received
+// it in hidden locals zero and one, so it must not consult that accessor.
+func emitMemoryV2Binding(
+	e *x64.Emitter,
+	stackDepth *int,
+	abi x64abi.ABI,
+	callPatches *[]x64obj.CallPatch,
+	usesInheritedBindingV3 bool,
+) error {
+	if usesInheritedBindingV3 {
+		e.MovRaxFromRbpDisp(-8)
+		e.MovRdxRax()
+		e.MovRaxFromRbpDisp(-16)
+		e.MovRcxRax()
+		return nil
+	}
+	return emitMemoryV2ProcessBindingCall(e, stackDepth, abi, callPatches)
+}
+
+// emitMemoryV2ProcessBindingCall loads the process (domain, authority) pair
+// published by the memory runtime v2 entry object into rdx and rcx, the
+// allocate and drop provider argument registers. The accessor is a generated
+// function, so the stack depth stays exact across the call.
+func emitMemoryV2ProcessBindingCall(
+	e *x64.Emitter,
+	stackDepth *int,
+	abi x64abi.ABI,
+	callPatches *[]x64obj.CallPatch,
+) error {
+	if err := abi.EmitCall(e, ir.IRInstr{
+		Kind:     ir.IRCall,
+		Name:     runtimeabi.MemoryRuntimeV2ProcessBindingSymbol,
+		ArgSlots: 0,
+		RetSlots: 2,
+	}, stackDepth, callPatches); err != nil {
+		return err
+	}
+	e.PopRcx()
+	e.PopRdx()
+	*stackDepth -= 2
+	return nil
+}
+
 func validateAnnotatedAllocationRelease(instr ir.IRInstr, role string) error {
 	ref := instr.ReleasePlan
 	if ref.PlanID == "" || ref.PlanDigest == "" || ref.ActionID == "" ||
@@ -192,7 +247,16 @@ func validateAnnotatedAllocationRelease(instr ir.IRInstr, role string) error {
 			"x64 backend: annotated allocation release has incomplete plan ref",
 		)
 	}
-	if ref.Role != role || ref.DescriptorAction != "release_allocation" {
+	// A composite cleanup keeps the authenticated parent plan reference. The
+	// lower verifier proves membership and order of each projected leaf; codegen
+	// must not replace that parent reference with a fabricated allocation plan.
+	leafProjection := role == "drop" && ref.DescriptorAction == "children" &&
+		instr.ReleaseLeafPath != "" && instr.ReleaseLeafDescriptor != "" &&
+		(ref.LeafPath == "" || ref.LeafPath == instr.ReleaseLeafPath) &&
+		instr.ReleaseLeafDescriptor != ref.DescriptorID
+	rootAllocation := ref.DescriptorAction == "release_allocation" &&
+		instr.ReleaseLeafPath == "" && instr.ReleaseLeafDescriptor == ""
+	if ref.Role != role || !rootAllocation && !leafProjection {
 		return fmt.Errorf(
 			"x64 backend: annotated allocation release has role %q and action %q",
 			ref.Role,

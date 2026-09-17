@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/codegenvariant"
 	"tetra_language/compiler/internal/format/tobj"
 )
 
@@ -43,6 +44,20 @@ type IATDisp32Reloc struct {
 	Name string
 }
 
+// RDataDisp32Reloc is a PC-relative code reference into the merged
+// read-only data; TargetOff is relative to the read-only data start.
+type RDataDisp32Reloc struct {
+	At        int
+	TargetOff int
+}
+
+// BSSDisp32Reloc is a PC-relative code reference into the merged NOBITS
+// region; TargetOff is relative to the NOBITS start.
+type BSSDisp32Reloc struct {
+	At        int
+	TargetOff int
+}
+
 type ImportCallRel32Reloc struct {
 	At   int
 	Name string
@@ -51,8 +66,16 @@ type ImportCallRel32Reloc struct {
 type Result struct {
 	Text []byte
 	Data []byte
+	// RData is the merged read-only data; the target places it at RDataAlign.
+	RData      []byte
+	RDataAlign int
+	// BSSSize bytes of NOBITS memory are reserved at BSSAlign by the target.
+	BSSSize  int
+	BSSAlign int
 
 	Symbols            map[string]int
+	RDataRelocs        []RDataDisp32Reloc
+	BSSRelocs          []BSSDisp32Reloc
 	DataRelocs         []DataDisp32Reloc
 	DataAbsRelocs      []DataAbs32Reloc
 	FuncAbsRelocs      []FuncAbs32Reloc
@@ -68,6 +91,10 @@ const objectDataAlignment = 16
 
 func alignObjectData(value int) int {
 	return (value + objectDataAlignment - 1) &^ (objectDataAlignment - 1)
+}
+
+func alignSection(value, align int) int {
+	return (value + align - 1) &^ (align - 1)
 }
 
 func LinkX64Objects(
@@ -92,6 +119,8 @@ func LinkX64Objects(
 
 	objs := make([]*tobj.Object, 0, len(objects))
 	var target string
+	var codegenCacheVariant string
+	var codegenCacheVariantModule string
 	for _, obj := range objects {
 		if obj == nil {
 			return nil, fmt.Errorf("nil object")
@@ -108,6 +137,47 @@ func LinkX64Objects(
 				obj.Target,
 				obj.Module,
 			)
+		}
+		if err := tobj.ValidateCodegenCacheVariantAttestation(
+			obj.CodegenCacheVariant,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"invalid codegen cache variant attestation for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		if err := codegenvariant.ValidateIntelTargetBinding(
+			obj.Target,
+			obj.CodegenCacheVariant,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"invalid Intel codegen variant target binding for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		if err := validateObjectEmittedISARequirement(obj); err != nil {
+			return nil, fmt.Errorf(
+				"invalid emitted ISA requirement for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		if obj.CodegenCacheVariant != "" {
+			if codegenCacheVariant == "" {
+				codegenCacheVariant = obj.CodegenCacheVariant
+				codegenCacheVariantModule = obj.Module
+			} else if obj.CodegenCacheVariant != codegenCacheVariant {
+				return nil, fmt.Errorf(
+					("mixed codegen cache variants: module %q uses %q; " +
+						"module %q uses %q"),
+					codegenCacheVariantModule,
+					codegenCacheVariant,
+					obj.Module,
+					obj.CodegenCacheVariant,
+				)
+			}
 		}
 		objs = append(objs, obj)
 	}
@@ -132,6 +202,12 @@ func LinkX64Objects(
 	symbolSigs := make(map[string]tobj.Symbol)
 	objTextBases := make(map[*tobj.Object]int)
 	objDataBases := make(map[*tobj.Object]int)
+	objRDataBases := make(map[*tobj.Object]int)
+	objBSSBases := make(map[*tobj.Object]int)
+	var rdata []byte
+	rdataAlign := objectDataAlignment
+	bssSize := 0
+	bssAlign := objectDataAlignment
 	textOffset := len(entryStub)
 	dataOffset := 0
 	for _, obj := range objs {
@@ -143,6 +219,35 @@ func LinkX64Objects(
 		}
 		objTextBases[obj] = textBase
 		objDataBases[obj] = dataBase
+		if len(obj.RData) > 0 {
+			align, err := tobj.SectionAlignment(obj.RDataAlign)
+			if err != nil {
+				return nil, fmt.Errorf("module '%s' read-only data: %w", obj.Module, err)
+			}
+			base := alignSection(len(rdata), align)
+			rdata = append(rdata, make([]byte, base-len(rdata))...)
+			rdata = append(rdata, obj.RData...)
+			objRDataBases[obj] = base
+			if align > rdataAlign {
+				rdataAlign = align
+			}
+		} else if obj.RDataAlign != 0 {
+			return nil, fmt.Errorf("module '%s' declares alignment for empty read-only data", obj.Module)
+		}
+		if obj.BSSBytes > 0 {
+			align, err := tobj.SectionAlignment(obj.BSSAlign)
+			if err != nil {
+				return nil, fmt.Errorf("module '%s' NOBITS: %w", obj.Module, err)
+			}
+			base := alignSection(bssSize, align)
+			objBSSBases[obj] = base
+			bssSize = base + int(obj.BSSBytes)
+			if align > bssAlign {
+				bssAlign = align
+			}
+		} else if obj.BSSAlign != 0 {
+			return nil, fmt.Errorf("module '%s' declares alignment for empty NOBITS", obj.Module)
+		}
 		for _, sym := range obj.Symbols {
 			if sym.Name == "" {
 				return nil, fmt.Errorf("empty symbol name in module '%s'", obj.Module)
@@ -185,6 +290,8 @@ func LinkX64Objects(
 		return nil, err
 	}
 
+	var rdataRelocs []RDataDisp32Reloc
+	var bssRelocs []BSSDisp32Reloc
 	var dataRelocs []DataDisp32Reloc
 	var dataAbsRelocs []DataAbs32Reloc
 	var funcAbsRelocs []FuncAbs32Reloc
@@ -368,6 +475,42 @@ func LinkX64Objects(
 					At:        dataBase + int(reloc.At),
 					TargetOff: dataBase + int(reloc.Addend),
 				})
+			case tobj.RelocRDataDisp32:
+				if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.RData)) {
+					return nil, fmt.Errorf(
+						"read-only data relocation out of range in '%s'",
+						obj.Module,
+					)
+				}
+				at := textBase + int(reloc.At)
+				if at < 0 || at+4 > len(text) {
+					return nil, fmt.Errorf(
+						"read-only data relocation out of range for '%s'",
+						obj.Module,
+					)
+				}
+				rdataRelocs = append(rdataRelocs, RDataDisp32Reloc{
+					At:        at,
+					TargetOff: objRDataBases[obj] + int(reloc.Addend),
+				})
+			case tobj.RelocBSSDisp32:
+				if reloc.Name != "" || uint64(reloc.Addend) >= uint64(obj.BSSBytes) {
+					return nil, fmt.Errorf(
+						"NOBITS relocation out of range in '%s'",
+						obj.Module,
+					)
+				}
+				at := textBase + int(reloc.At)
+				if at < 0 || at+4 > len(text) {
+					return nil, fmt.Errorf(
+						"NOBITS relocation out of range for '%s'",
+						obj.Module,
+					)
+				}
+				bssRelocs = append(bssRelocs, BSSDisp32Reloc{
+					At:        at,
+					TargetOff: objBSSBases[obj] + int(reloc.Addend),
+				})
 			case tobj.RelocIATDisp32:
 				if reloc.Name == "" {
 					return nil, fmt.Errorf(
@@ -416,7 +559,13 @@ func LinkX64Objects(
 	return &Result{
 		Text:               text,
 		Data:               data,
+		RData:              rdata,
+		RDataAlign:         rdataAlign,
+		BSSSize:            bssSize,
+		BSSAlign:           bssAlign,
 		Symbols:            symbols,
+		RDataRelocs:        rdataRelocs,
+		BSSRelocs:          bssRelocs,
 		DataRelocs:         dataRelocs,
 		DataAbsRelocs:      dataAbsRelocs,
 		FuncAbsRelocs:      funcAbsRelocs,
@@ -427,6 +576,21 @@ func LinkX64Objects(
 		ImportCalls:        importCalls,
 		EntryOffset:        entryOffset,
 	}, nil
+}
+
+func validateObjectEmittedISARequirement(obj *tobj.Object) error {
+	if obj == nil {
+		return fmt.Errorf("missing object")
+	}
+	if err := tobj.ValidateEmittedISARequirementAttestation(
+		obj.EmittedISARequirement,
+	); err != nil {
+		return err
+	}
+	return x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		obj.CodegenCacheVariant,
+	)
 }
 
 func CollectImports(iatRelocs []IATDisp32Reloc, extra []string) []string {

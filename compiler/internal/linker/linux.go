@@ -19,6 +19,59 @@ func LinkLinuxX64(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 	})
 }
 
+// linuxSectionSizes describes the linked sections the ELF layout must place.
+func linuxSectionSizes(res *linkcore.Result) elf.SectionSizes {
+	return elf.SectionSizes{
+		CodeSize:   len(res.Text),
+		RDataSize:  len(res.RData),
+		RDataAlign: res.RDataAlign,
+		DataSize:   len(res.Data),
+		BSSSize:    res.BSSSize,
+		BSSAlign:   res.BSSAlign,
+	}
+}
+
+// linuxX64SectionStartRels resolves the code-relative displacement bases of
+// the read-only data, the writable data and the NOBITS region, plus the
+// absolute code and data addresses, for a static or dynamic linux-x64 image.
+func linuxX64SectionStartRels(
+	res *linkcore.Result,
+	dynamicImports []elf.DynamicImport,
+) (rdataStartRel, dataStartRel, bssStartRel int, codeVaddr, dataVaddr uint64, err error) {
+	sizes := linuxSectionSizes(res)
+	if len(dynamicImports) == 0 {
+		layout := elf.LinuxX64SectionLayout(sizes)
+		return layout.RDataOffset - layout.CodeOffset,
+			layout.DataOffset - layout.CodeOffset,
+			layout.BSSOffset - layout.CodeOffset,
+			uint64(elf.LinuxX64BaseVaddr + layout.CodeOffset),
+			uint64(elf.LinuxX64BaseVaddr + layout.DataOffset),
+			nil
+	}
+	layout, err := elf.LinuxX64DynamicSectionLayout(sizes, dynamicImports)
+	if err != nil {
+		return 0, 0, 0, 0, 0, err
+	}
+	return layout.RDataOffset - layout.CodeOffset,
+		layout.DataOffset - layout.CodeOffset,
+		layout.BSSOffset - layout.CodeOffset,
+		uint64(elf.LinuxX64BaseVaddr + layout.CodeOffset),
+		uint64(elf.LinuxX64BaseVaddr + layout.DataOffset),
+		nil
+}
+
+func patchSectionRelocs(text []byte, startRel int, relocs []struct{ At, TargetOff int }) error {
+	for _, reloc := range relocs {
+		if reloc.At < 0 || reloc.At+4 > len(text) || reloc.TargetOff < 0 {
+			return fmt.Errorf("section relocation out of range")
+		}
+		if err := x64.PatchRel32(text, reloc.At, startRel+reloc.TargetOff); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func LinkLinuxX32(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 	const x32SyscallBit = 0x40000000
 	return linkLinuxSysV(
@@ -51,6 +104,9 @@ func LinkLinuxX86(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 	res, err := linkcore.LinkX64Objects(objects, mainName, stub, stubCallAt, 0)
 	if err != nil {
 		return nil, err
+	}
+	if len(res.RData) != 0 || res.BSSSize != 0 {
+		return nil, fmt.Errorf("read-only data and NOBITS sections are not supported for linux-x86")
 	}
 	dataStartRel := func(codeSize, dataSize int) int {
 		layout := elf.LinuxX86Layout(codeSize, dataSize)
@@ -137,10 +193,40 @@ func linkLinuxSysV(
 	dataStartRel := dataStartRelFor(len(res.Text), len(res.Data))
 	dataVaddr := elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).DataOffset
 	codeVaddr := uint64(elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).CodeOffset)
-	if len(dynamicImports) != 0 {
-		dataStartRel = elf.LinuxX64DynamicDataStartRel(len(res.Text), len(dynamicImports))
-		dataVaddr = elf.LinuxX64DynamicDataVaddr(len(res.Text), len(dynamicImports))
-		codeVaddr = uint64(elf.LinuxX64DynamicCodeVaddr())
+	if expectedTarget == "linux-x64" {
+		var rdataStartRel, bssStartRel int
+		var dataVaddr64 uint64
+		rdataStartRel, dataStartRel, bssStartRel, codeVaddr, dataVaddr64, err =
+			linuxX64SectionStartRels(res, dynamicImports)
+		if err != nil {
+			return nil, err
+		}
+		dataVaddr = int(dataVaddr64)
+		rdataRelocs := make([]struct{ At, TargetOff int }, 0, len(res.RDataRelocs))
+		for _, reloc := range res.RDataRelocs {
+			if reloc.TargetOff >= len(res.RData) {
+				return nil, fmt.Errorf("read-only data relocation target out of range")
+			}
+			rdataRelocs = append(rdataRelocs, struct{ At, TargetOff int }{reloc.At, reloc.TargetOff})
+		}
+		if err := patchSectionRelocs(res.Text, rdataStartRel, rdataRelocs); err != nil {
+			return nil, fmt.Errorf("read-only data relocation: %w", err)
+		}
+		bssRelocs := make([]struct{ At, TargetOff int }, 0, len(res.BSSRelocs))
+		for _, reloc := range res.BSSRelocs {
+			if reloc.TargetOff >= res.BSSSize {
+				return nil, fmt.Errorf("NOBITS relocation target out of range")
+			}
+			bssRelocs = append(bssRelocs, struct{ At, TargetOff int }{reloc.At, reloc.TargetOff})
+		}
+		if err := patchSectionRelocs(res.Text, bssStartRel, bssRelocs); err != nil {
+			return nil, fmt.Errorf("NOBITS relocation: %w", err)
+		}
+	} else if len(res.RData) != 0 || res.BSSSize != 0 {
+		return nil, fmt.Errorf(
+			"read-only data and NOBITS sections are not supported for %s",
+			expectedTarget,
+		)
 	}
 
 	for _, reloc := range res.FuncAbsRelocs {
@@ -215,6 +301,10 @@ func linkLinuxSysV(
 	return &elf.Image{
 		Code:              res.Text,
 		Data:              res.Data,
+		RData:             res.RData,
+		RDataAlign:        res.RDataAlign,
+		BSSSize:           res.BSSSize,
+		BSSAlign:          res.BSSAlign,
 		EntryOffset:       uint64(res.EntryOffset),
 		DynamicImports:    dynamicImports,
 		DynamicCallRelocs: dynamicCalls,

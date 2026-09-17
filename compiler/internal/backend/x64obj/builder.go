@@ -125,6 +125,9 @@ func BuildObjectWithDataPrefix(
 			return nil, err
 		}
 	}
+	if err := e.ValidateEmittedISARequirement(opt); err != nil {
+		return nil, fmt.Errorf("x64 object ISA requirement: %w", err)
+	}
 
 	code := e.Buf
 	var relocs []tobj.Reloc
@@ -232,7 +235,26 @@ func BuildObjectWithDataPrefix(
 		symbols = append(symbols, sym)
 	}
 
-	return &tobj.Object{Code: code, Data: data, Symbols: symbols, Relocs: relocs}, nil
+	return &tobj.Object{
+		EmittedISARequirement: emittedISARequirementAttestation(e.EmittedISARequirement()),
+		Code:                  code,
+		Data:                  data,
+		Symbols:               symbols,
+		Relocs:                relocs,
+	}, nil
+}
+
+func emittedISARequirementAttestation(requirement x64.EmittedISARequirement) string {
+	switch requirement {
+	case x64.EmittedISARequirementPortable:
+		return tobj.EmittedISARequirementPortable
+	case x64.EmittedISARequirementIntelAVX2:
+		return tobj.EmittedISARequirementIntelAVX2
+	case x64.EmittedISARequirementIntelAVX512F:
+		return tobj.EmittedISARequirementIntelAVX512F
+	default:
+		return ""
+	}
 }
 
 func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error) {
@@ -242,6 +264,11 @@ func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error)
 		HasSignature: true,
 		ParamSlots:   fn.ParamSlots,
 		ReturnSlots:  fn.ReturnSlots,
+	}
+	// Stack IR excludes the backend-owned pointer. Object signatures describe
+	// the complete physical contract, which includes canonical SRet slot zero.
+	if fn.UsesCanonicalSRetV2 {
+		sym.ParamSlots++
 	}
 	if fn.ContractDigest == "" {
 		if fn.RequiresContractDigest {
@@ -295,6 +322,9 @@ func validateObjectLocalCallSignatures(
 		target, ok := functionSigs[instr.Name]
 		if !ok {
 			continue
+		}
+		if instr.UsesCanonicalSRetV2 != target.UsesCanonicalSRetV2 {
+			return fmt.Errorf("function '%s' call %q return transport mismatch", fn.Name, instr.Name)
 		}
 		if instr.ArgSlots != target.ParamSlots || instr.RetSlots != target.ReturnSlots {
 			return fmt.Errorf(
