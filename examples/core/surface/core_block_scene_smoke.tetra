@@ -11,28 +11,69 @@ uses alloc, mem:
     var arena: scene.SceneArena = scene.arena_init_for_window(words, bytes, 29)
     if scene.begin_scene(arena) != scene.error_ok():
         return 1
-
     let content: scene.TextRef = scene.draft_text(arena, "Привіт, Block")
     let label: scene.TextRef = scene.draft_text(arena, "Канонічний вузол")
-    let paint: scene.PaintRef = scene.draft_paint(arena, scene.paint_layer(3, 17, 34, 51, 238, 14, 2, 19, 4, 7))
-    let layout: scene.LayoutRef = scene.draft_layout(arena, scene.layout_props(2, 64, 128, 320, 96, 160, 48, 640, 192, 5))
-    let interaction: scene.InteractionRef = scene.draft_interaction(arena, scene.interaction_props(41, 42, 43, 44, 2, 9, 3, 1, 2, 3))
-    let state: scene.StateRef = scene.draft_state(arena, scene.state_props(7, 11, 13, 17, 1, 0, 0, 1))
-    let motion: scene.MotionRef = scene.draft_motion(arena, scene.motion_props(180, 20, 4, 3, 8, 9, 64, 64, 220, 255))
-    let asset: scene.AssetRef = scene.draft_asset(arena, scene.asset_props(2, 101, 202, 32, 32, 5, 4096, 7))
-    let accessibility: scene.AccessibilityRef = scene.draft_accessibility(arena, 7, label, scene.text_none(), scene.text_none(), scene.key_none(), scene.key_none(), 13, false, 2, 3)
-    let root: block.Block = block.draft(arena, scene.key(41, 99), scene.ref_none(), content, paint, layout, interaction, state, motion, asset, accessibility)
+    let paint: scene.PaintRef = scene.draft_paint(
+        arena,
+        scene.paint_layer(3, 17, 34, 51, 238, 14, 2, 19, 4, 7)
+    )
+    let layout: scene.LayoutRef = scene.draft_layout(
+        arena,
+        scene.layout_props(2, 64, 128, 320, 96, 160, 48, 640, 192, 5)
+    )
+    let interaction: scene.InteractionRef = scene.draft_interaction(
+        arena,
+        scene.interaction_props(41, 42, 43, 44, 2, 9, 3, 1, 2, 3)
+    )
+    let state: scene.StateRef = scene.draft_state(
+        arena,
+        scene.state_props(7, 11, 13, 17, 1, 0, 0, 1)
+    )
+    let motion: scene.MotionRef = scene.draft_motion(
+        arena,
+        scene.motion_props(180, 20, 4, 3, 8, 9, 64, 64, 220, 255)
+    )
+    let asset: scene.AssetRef = scene.draft_asset(
+        arena,
+        scene.asset_props(2, 101, 202, 32, 32, 5, 4096, 7)
+    )
+    let accessibility: scene.AccessibilityRef = scene.draft_accessibility(
+        arena,
+        7,
+        label,
+        scene.text_none(),
+        scene.text_none(),
+        scene.key_none(),
+        scene.key_none(),
+        13,
+        false,
+        2,
+        3
+    )
+    let root: block.Block = block.draft(
+        arena,
+        scene.key(41, 99),
+        scene.ref_none(),
+        content,
+        paint,
+        layout,
+        interaction,
+        state,
+        motion,
+        asset,
+        accessibility
+    )
     if scene.node_ref_is_none(block.node_ref(root)):
         return 2
     if scene.commit_scene(arena) != scene.error_ok():
         return 3
-
     let resolved: scene.ResolvedScene = scene.resolved_scene(arena)
     let committed: scene.NodeRef = block.node_ref(root)
     let key: scene.Key = scene.node_key(arena, committed)
     let committed_layout: scene.LayoutRef = scene.node_layout(arena, committed)
     let committed_accessibility: scene.AccessibilityRef = scene.node_accessibility(arena, committed)
-    let exact: Bool = key.hi == 41 && key.lo == 99 &&
+    let exact: Bool = key.hi == 41 &&
+        key.lo == 99 &&
         scene.text_equals(arena, scene.node_text(arena, committed), "Привіт, Block") &&
         committed_layout.slot == layout.slot &&
         committed_accessibility.slot == accessibility.slot &&

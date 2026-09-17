@@ -1,0 +1,495 @@
+// Tetra Surface showcase model and view: the application state, the action
+// enum and the declarative Morph view tree. This module has no window entry
+// point, so the same view runs in the native window, on wasm32-web and in the
+// headless test harness.
+module examples.surface.app.showcase_ui
+
+import lib.core.scene as scene
+import lib.core.morph as morph
+import lib.core.text as text
+import lib.core.surface_runtime as runtime
+
+struct State:
+    page: Int
+    theme: Int
+    density: Int
+    count: Int
+    deploys: Int
+    notes: text.TextModel
+    revision: Int
+    // 1 while the runtime presented the last frame through Vulkan.
+    backend: Int
+
+enum Action:
+    case select_page(Int)
+    case cycle_theme
+    case cycle_density
+    case deploy
+    case increment
+    case decrement
+    case notes_changed
+
+// Preallocated storage for the Morph builder, owned by the entry module.
+struct UiStorage:
+    token_words: []i32
+    layout_words: []i32
+    parent_slots: []i32
+    parent_epochs: []i32
+
+func action_theme() -> Int:
+    return 10
+
+func action_density() -> Int:
+    return 11
+
+func action_deploy() -> Int:
+    return 12
+
+func action_page_base() -> Int:
+    return 20
+
+func action_notes() -> Int:
+    return 30
+
+func action_decrement() -> Int:
+    return 40
+
+func action_increment() -> Int:
+    return 41
+
+func init() -> State
+uses alloc, mem:
+    // The model keeps 2 + 2 * history copies of the text capacity.
+    var notes_bytes: []u8 = core.make_u8(512 * 10)
+    var notes_words: []i32 = core.make_i32(256)
+    var notes: text.TextModel = text.model_init(notes_bytes, notes_words, 512, 64, 0, 4)
+    let _seed: text.TextEditResult = text.model_insert_string(
+        notes,
+        "Release notes\nShip Surface 2 with the runtime and Morph builder."
+    )
+    return State(
+        page: 0,
+        theme: 0,
+        density: 1,
+        count: 0,
+        deploys: 0,
+        notes: notes,
+        revision: 0,
+        backend: 0,
+    )
+
+func changed(state: inout State) -> scene.UpdateResult:
+    state.revision = state.revision + 1
+    return scene.update_result(1, 0, 0, 0, false, 0, 0, state.revision)
+
+func update(state: inout State, action: Action) -> scene.UpdateResult:
+    match action:
+        case Action.select_page(page):
+            if page < 0 || page > 3:
+                return scene.update_result(0, 0, 0, 0, false, scene.error_invalid(), 0, 0)
+            state.page = page
+            return changed(state)
+        case Action.cycle_theme:
+            state.theme = (state.theme + 1) % 3
+            return changed(state)
+        case Action.cycle_density:
+            state.density = (state.density + 1) % 3
+            return changed(state)
+        case Action.deploy:
+            state.deploys = state.deploys + 1
+            return changed(state)
+        case Action.increment:
+            state.count = state.count + 1
+            return changed(state)
+        case Action.decrement:
+            state.count = state.count - 1
+            return changed(state)
+        case Action.notes_changed:
+            return changed(state)
+    return scene.update_result(0, 0, 0, 0, false, scene.error_invalid(), 0, 0)
+
+func backend_text(backend: Int) -> String:
+    if backend == 1:
+        return "linux-x64 · Wayland · Vulkan renderer"
+    return "linux-x64 · Wayland · CPU renderer"
+
+func page_title(page: Int) -> String:
+    if page == 1:
+        return "Projects"
+    if page == 2:
+        return "Editor"
+    if page == 3:
+        return "Settings"
+    return "Overview"
+
+func page_caption(page: Int, backend: Int) -> String:
+    if page == 1:
+        return "Twelve capsules across three targets"
+    if page == 2:
+        return "Unicode text core with IME and undo"
+    if page == 3:
+        return "Theme, density and typography live here"
+    if backend == 1:
+        return "Rendered by the Vulkan presenter, verified against the CPU renderer"
+    return "Rendered by the canonical CPU pipeline"
+
+func count_text(value: Int) -> String:
+    if value <= -3:
+        return "−3 or less"
+    if value == -2:
+        return "−2"
+    if value == -1:
+        return "−1"
+    if value == 0:
+        return "0"
+    if value == 1:
+        return "1"
+    if value == 2:
+        return "2"
+    if value == 3:
+        return "3"
+    if value == 4:
+        return "4"
+    if value == 5:
+        return "5"
+    return "6 or more"
+
+func view_nav(
+    window: inout scene.WindowRuntime,
+    ui: inout morph.Ui,
+    state: borrow State
+) -> Bool
+uses mem:
+    let rail_box: morph.UiBox = morph.ui_box_gap(
+        morph.ui_box_pad(morph.ui_box_width(morph.px(208)), morph.px(12), morph.px(16)),
+        morph.px(4)
+    )
+    if !morph.ui_rail(window, ui, morph.ui_key(20), rail_box):
+        return false
+    let caption_box: morph.UiBox = morph.ui_box_pad(morph.ui_box_text(), morph.px(12), 0)
+    let _section: scene.NodeRef = morph.ui_caption(
+        window,
+        ui,
+        morph.ui_key(21),
+        "WORKSPACE",
+        caption_box
+    )
+    let item: morph.UiBox = morph.ui_box_text()
+    var page: Int = 0
+    while page < 4:
+        let key: scene.Key = morph.ui_key_at(22, page)
+        let _nav: scene.NodeRef = morph.ui_button_ghost(
+            window,
+            ui,
+            key,
+            page_title(page),
+            action_page_base() + page,
+            state.page == page,
+            item
+        )
+        page = page + 1
+    let _gap: scene.NodeRef = morph.ui_spacer(window, ui, morph.ui_key(23), morph.ui_box_grow(1))
+    let _hint: scene.NodeRef = morph.ui_caption(
+        window,
+        ui,
+        morph.ui_key(24),
+        "Tab moves focus\nEnter activates",
+        caption_box
+    )
+    return morph.ui_pop(ui) == scene.error_ok()
+
+func view_stat_card(
+    window: inout scene.WindowRuntime,
+    ui: inout morph.Ui,
+    key_base: Int,
+    title: borrow String,
+    value: borrow String,
+    note: borrow String,
+    progress_per_mille: Int
+) -> Bool
+uses mem:
+    let card_box: morph.UiBox = morph.ui_box_gap(
+        morph.ui_box_pad(morph.ui_box_grow(1), morph.px(20), morph.px(18)),
+        morph.px(8)
+    )
+    if !morph.ui_card(window, ui, morph.ui_key(key_base), card_box):
+        return false
+    let _title: scene.NodeRef = morph.ui_caption(
+        window,
+        ui,
+        morph.ui_key(key_base + 1),
+        title,
+        morph.ui_box_text()
+    )
+    let _value: scene.NodeRef = morph.ui_heading(
+        window,
+        ui,
+        morph.ui_key(key_base + 2),
+        value,
+        morph.ui_box_text()
+    )
+    let _note: scene.NodeRef = morph.ui_label(
+        window,
+        ui,
+        morph.ui_key(key_base + 3),
+        note,
+        morph.ui_box_text()
+    )
+    let _space: scene.NodeRef = morph.ui_spacer(
+        window,
+        ui,
+        morph.ui_key(key_base + 4),
+        morph.ui_box_grow(1)
+    )
+    let bar_key: scene.Key = morph.ui_key(key_base + 5)
+    if !morph.ui_progress(window, ui, bar_key, progress_per_mille, morph.ui_box_text()):
+        return false
+    return morph.ui_pop(ui) == scene.error_ok()
+
+func view_content(
+    window: inout scene.WindowRuntime,
+    ui: inout morph.Ui,
+    state: borrow State
+) -> Bool
+uses mem:
+    let content_box: morph.UiBox = morph.ui_box_gap(
+        morph.ui_box_pad(morph.ui_box_grow(1), morph.px(28), morph.px(24)),
+        morph.px(16)
+    )
+    if !morph.ui_column(window, ui, morph.ui_key(40), content_box):
+        return false
+    let _title: scene.NodeRef = morph.ui_heading(
+        window,
+        ui,
+        morph.ui_key(41),
+        page_title(state.page),
+        morph.ui_box_text()
+    )
+    let _caption: scene.NodeRef = morph.ui_caption(
+        window,
+        ui,
+        morph.ui_key(42),
+        page_caption(state.page, state.backend),
+        morph.ui_box_text()
+    )
+    let cards_box: morph.UiBox = morph.ui_box_gap(morph.ui_box_height(morph.px(168)), morph.px(16))
+    if !morph.ui_row(window, ui, morph.ui_key(43), cards_box):
+        return false
+    if !view_stat_card(window, ui, 50, "BUILDS", "428", "+12 this week", 720):
+        return false
+    if !view_stat_card(window, ui, 60, "TESTS PASSING", "94%", "3 flaky, 0 failing", 940):
+        return false
+    if !view_stat_card(window, ui, 70, "DEPLOYS", "2 min ago", "linux-x64 · wasm32-web", 1000):
+        return false
+    if morph.ui_pop(ui) != scene.error_ok():
+        return false
+    let notes_box: morph.UiBox = morph.ui_box_gap(
+        morph.ui_box_pad(morph.ui_box_grow(1), morph.px(20), morph.px(18)),
+        morph.px(10)
+    )
+    if !morph.ui_card(window, ui, morph.ui_key(80), notes_box):
+        return false
+    let header_box: morph.UiBox = morph.ui_box_space_between(morph.ui_box_height(morph.px(28)))
+    if !morph.ui_row(window, ui, morph.ui_key(81), header_box):
+        return false
+    let _notes_title: scene.NodeRef = morph.ui_label(
+        window,
+        ui,
+        morph.ui_key(82),
+        "Notes",
+        morph.ui_box_auto()
+    )
+    let _badge: scene.NodeRef = morph.ui_badge(
+        window,
+        ui,
+        morph.ui_key(83),
+        "AUTOSAVED",
+        morph.ui_box_auto()
+    )
+    if morph.ui_pop(ui) != scene.error_ok():
+        return false
+    let editor_box: morph.UiBox = morph.ui_box_pad(morph.ui_box_grow(1), morph.px(12), morph.px(10))
+    let _notes: scene.NodeRef = morph.ui_textbox(
+        window,
+        ui,
+        morph.ui_key(84),
+        state.notes.bytes.prefix(text.model_len(state.notes)).borrow(),
+        action_notes(),
+        editor_box
+    )
+    let counter_box: morph.UiBox = morph.ui_box_gap(morph.ui_box_height(morph.px(36)), morph.px(12))
+    if !morph.ui_row(window, ui, morph.ui_key(85), counter_box):
+        return false
+    let control: morph.UiBox = morph.ui_box_fixed(morph.px(44), morph.px(36))
+    let _minus: scene.NodeRef = morph.ui_button(
+        window,
+        ui,
+        morph.ui_key(86),
+        "−",
+        action_decrement(),
+        control
+    )
+    let _plus: scene.NodeRef = morph.ui_button(
+        window,
+        ui,
+        morph.ui_key(87),
+        "+",
+        action_increment(),
+        control
+    )
+    let count_box: morph.UiBox = morph.ui_box_pad(
+        morph.ui_box_fixed(morph.px(120), morph.px(36)),
+        morph.px(4),
+        morph.px(8)
+    )
+    let _count: scene.NodeRef = morph.ui_label(
+        window,
+        ui,
+        morph.ui_key(88),
+        count_text(state.count),
+        count_box
+    )
+    if morph.ui_pop(ui) != scene.error_ok():
+        return false
+    if morph.ui_pop(ui) != scene.error_ok():
+        return false
+    return morph.ui_pop(ui) == scene.error_ok()
+
+func view_with(
+    window: inout scene.WindowRuntime,
+    ui: inout morph.Ui,
+    state: borrow State
+) -> Int
+uses mem:
+    if !morph.ui_begin(window, ui, morph.ui_key(1)):
+        return 0
+    let toolbar_box: morph.UiBox = morph.ui_box_gap(
+        morph.ui_box_pad(morph.ui_box_height(morph.px(56)), morph.px(20), morph.px(10)),
+        morph.px(8)
+    )
+    if !morph.ui_toolbar(window, ui, morph.ui_key(2), toolbar_box):
+        return 0
+    let brand_box: morph.UiBox = morph.ui_box_self_center(morph.ui_box_auto())
+    let _brand: scene.NodeRef = morph.ui_heading(
+        window,
+        ui,
+        morph.ui_key(3),
+        "Tetra Surface",
+        brand_box
+    )
+    let _tag: scene.NodeRef = morph.ui_badge(
+        window,
+        ui,
+        morph.ui_key(4),
+        "SHOWCASE",
+        morph.ui_box_self_center(morph.ui_box_auto())
+    )
+    let _flex: scene.NodeRef = morph.ui_spacer(window, ui, morph.ui_key(5), morph.ui_box_grow(1))
+    let tool: morph.UiBox = morph.ui_box_self_center(morph.ui_box_auto())
+    let _theme: scene.NodeRef = morph.ui_button_ghost(
+        window,
+        ui,
+        morph.ui_key(6),
+        "Theme",
+        action_theme(),
+        false,
+        tool
+    )
+    let _density: scene.NodeRef = morph.ui_button_ghost(
+        window,
+        ui,
+        morph.ui_key(7),
+        "Density",
+        action_density(),
+        false,
+        tool
+    )
+    let _deploy: scene.NodeRef = morph.ui_button_primary(
+        window,
+        ui,
+        morph.ui_key(8),
+        "Deploy",
+        action_deploy(),
+        tool
+    )
+    if morph.ui_pop(ui) != scene.error_ok():
+        return 0
+    if !morph.ui_row(window, ui, morph.ui_key(10), morph.ui_box_grow(1)):
+        return 0
+    if !view_nav(window, ui, state):
+        return 0
+    if !view_content(window, ui, state):
+        return 0
+    if morph.ui_pop(ui) != scene.error_ok():
+        return 0
+    let status_box: morph.UiBox = morph.ui_box_gap(
+        morph.ui_box_pad(morph.ui_box_height(morph.px(32)), morph.px(20), morph.px(6)),
+        morph.px(16)
+    )
+    if !morph.ui_status(window, ui, morph.ui_key(90), status_box):
+        return 0
+    let _ready: scene.NodeRef = morph.ui_caption(
+        window,
+        ui,
+        morph.ui_key(91),
+        "Ready",
+        morph.ui_box_auto()
+    )
+    let _target: scene.NodeRef = morph.ui_caption(
+        window,
+        ui,
+        morph.ui_key(92),
+        backend_text(state.backend),
+        morph.ui_box_auto()
+    )
+    if morph.ui_pop(ui) != scene.error_ok():
+        return 0
+    if state.deploys > 0:
+        let toast_box: morph.UiBox = morph.ui_box_z(
+            morph.ui_box_absolute(
+                scene.window_width_26_6(window) - morph.px(260),
+                scene.window_height_26_6(window) - morph.px(86),
+                morph.px(232),
+                morph.px(44)
+            ),
+            40
+        )
+        let _toast: scene.NodeRef = morph.ui_toast(
+            window,
+            ui,
+            morph.ui_key(95),
+            "Deployed to production",
+            toast_box
+        )
+    return morph.ui_end(window, ui)
+
+func ui_for(
+    state: borrow State,
+    interaction: morph.UiInteraction,
+    storage: UiStorage
+) -> morph.Ui
+uses mem:
+    var theme: Int = morph.theme_graphite_id()
+    var contrast: Int = morph.contrast_standard_id()
+    if state.theme == 1:
+        theme = morph.theme_light_id()
+    else if state.theme == 2:
+        contrast = morph.contrast_high_id()
+    var density: Int = morph.density_normal_id()
+    if state.density == 0:
+        density = morph.density_compact_id()
+    else if state.density == 2:
+        density = morph.density_comfortable_id()
+    let tokens: morph.TokenTable = morph.precision_token_table(storage.token_words)
+    var ui: morph.Ui = morph.ui_init(
+        tokens,
+        storage.layout_words,
+        storage.parent_slots,
+        storage.parent_epochs,
+        theme,
+        contrast,
+        density,
+        65536
+    )
+    let _interaction: Int = morph.ui_set_interaction(ui, interaction)
+    return ui

@@ -17,8 +17,22 @@ struct FlagshipRecipeEvidence:
     a11y_projection: Bool
 
 func flagship_root_block(rect: surface.Rect) -> block.LegacyBlock:
-    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 42, 0))
-    let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(24), block.asset_none())
+    let paint: block.PaintSpec = block.paint_stack2(
+        block.paint_layer_fill_radius(morph.theme_dark(), 0),
+        block.paint_layer_overlay(morph.accent(), 42, 0)
+    )
+    let props: block.LegacyBlockProps = block.props(
+        block.layout_overlay(rect, 0),
+        paint,
+        block.text_none(),
+        block.image_none(),
+        block.input_none(),
+        block.event_none(),
+        block.state_base(),
+        block.motion_none(),
+        block.accessibility_region(24),
+        block.asset_none()
+    )
     return block.make(block.id(1), block.id_none(), props)
 
 func build_flagship_recipe_evidence(input: FlagshipRecipeInput) -> FlagshipRecipeEvidence
@@ -230,21 +244,39 @@ uses alloc, mem:
         morph.expansion_valid(error_expansion) &&
         morph.expansion_valid(action_expansion) &&
         morph.expansion_valid(region_expansion)
-    let app_shell_state_count: Int = input.active_screen + input.selected_profile +
-        input.refresh_count + input.settings_edit_count +
-        input.selected_log + input.error_retry_count
+    let app_shell_state_count: Int = input.active_screen +
+        input.selected_profile +
+        input.refresh_count +
+        input.settings_edit_count +
+        input.selected_log +
+        input.error_retry_count
     let blocked_dialog_count: Int = bool_count(input.blocked_dialog_open)
-    let interaction_count: Int = input.refresh_count + input.settings_edit_count +
-        input.selected_log + input.error_retry_count +
-        bool_count(input.command_open) + blocked_dialog_count + input.selected_profile
+    let interaction_count: Int = input.refresh_count +
+        input.settings_edit_count +
+        input.selected_log +
+        input.error_retry_count +
+        bool_count(input.command_open) +
+        blocked_dialog_count +
+        input.selected_profile
     let valid: Int = block.tree_validate(tree)
-    if root == 1 && shell == 2 && nav == 3 &&
-       toolbar == 4 && dashboard == 5 &&
-       command == 6 && settings == 7 && logs == 8 &&
-       status == 9 && error == 10 && dialog == 11 &&
-       metric == 12 && toast == 13 && tab == 14 &&
-       empty == 15 && rebuild == 16 &&
-       profile_view == 17 && app_state == 18:
+    if root == 1 &&
+       shell == 2 &&
+       nav == 3 &&
+       toolbar == 4 &&
+       dashboard == 5 &&
+       command == 6 &&
+       settings == 7 &&
+       logs == 8 &&
+       status == 9 &&
+       error == 10 &&
+       dialog == 11 &&
+       metric == 12 &&
+       toast == 13 &&
+       tab == 14 &&
+       empty == 15 &&
+       rebuild == 16 &&
+       profile_view == 17 &&
+       app_state == 18:
         return FlagshipRecipeEvidence(
             recipe_count: 16,
             block_count: block.tree_len(tree),
@@ -254,7 +286,7 @@ uses alloc, mem:
             tree_status: valid,
             recipes_safe: recipes_safe,
             expansions_valid: expansions_valid,
-            a11y_projection: morph.accessibility_projection_ok(18, 7, 18)
+            a11y_projection: morph.accessibility_projection_ok(18, 7, 18),
         )
     return FlagshipRecipeEvidence(
         recipe_count: 0,
@@ -265,7 +297,7 @@ uses alloc, mem:
         tree_status: valid,
         recipes_safe: false,
         expansions_valid: false,
-        a11y_projection: false
+        a11y_projection: false,
     )
 
 func bool_count(value: Bool) -> Int:
@@ -298,7 +330,7 @@ uses alloc, mem, surface:
         settings_edit_count: 1,
         selected_log: 1,
         error_retry_count: 1,
-        blocked_dialog_open: true
+        blocked_dialog_open: true,
     )
     let recipe_evidence: FlagshipRecipeEvidence = build_flagship_recipe_evidence(recipe_input)
     let recipe_status: Int = flagship_recipe_ready(recipe_evidence)

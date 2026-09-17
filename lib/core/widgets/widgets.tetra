@@ -80,64 +80,115 @@ struct Spacer:
 
 func role_label() -> Int:
     return component.accessibility_role_label()
+
 func role_status() -> Int:
     return 3
+
 func action_submit() -> Int:
     return 1
+
 func action_reset() -> Int:
     return 2
+
 func action_save() -> Int:
     return 3
+
 func action_cancel() -> Int:
     return 4
+
 func action_changed() -> Int:
     return 5
+
 func default_padding() -> Int:
     return 8
+
 func default_gap() -> Int:
     return 8
+
 func label_height() -> Int:
     return 24
+
 func textbox_height() -> Int:
     return 44
+
 func button_height() -> Int:
     return 44
 
 func add_panel(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
+
 func add_column(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_column(), false, bounds)
+
 func add_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
+
 func add_label(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-func add_status_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
+
+func add_status_text(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect
+) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
+
 func add_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds)
+
 func add_checkbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
+
 func add_row(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_row(), false, bounds)
+
 func add_stack(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
+
 func add_scroll(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
+
 func add_spacer(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
+
 func add_button(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
-func add_accessible_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect, labelled_by: Int) -> Int:
+
+func add_accessible_textbox(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect,
+    labelled_by: Int
+) -> Int:
     let role: Int = accessibility.role_textbox()
-    return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds) + role - role + labelled_by - labelled_by
+    return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds) +
+        role -
+        role +
+        labelled_by -
+        labelled_by
 
-func add_accessible_button(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect, action: Int) -> Int:
+func add_accessible_button(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect,
+    action: Int
+) -> Int:
     let role: Int = accessibility.role_button()
-    return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds) + role - role + action - action
+    return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds) +
+        role -
+        role +
+        action -
+        action
 
-func add_accessible_status(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
+func add_accessible_status(
+    tree: inout component.ComponentTree,
+    parent_id: Int,
+    bounds: surface.Rect
+) -> Int:
     let role: Int = accessibility.role_status()
-    return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds) + role - role
+    return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds) +
+        role -
+        role
 
 func panel_init(panel: inout Panel, rect: surface.Rect, padding: Int) -> Int:
     panel.rect = rect
@@ -164,7 +215,12 @@ func label_init(label: inout Label, rect: surface.Rect, text_len: Int, labelled_
     label.labelled_for = labelled_for
     return text_len + labelled_for - labelled_for
 
-func status_text_init(status: inout StatusText, rect: surface.Rect, text_len: Int, status_code: Int) -> Int:
+func status_text_init(
+    status: inout StatusText,
+    rect: surface.Rect,
+    text_len: Int,
+    status_code: Int
+) -> Int:
     status.rect = rect
     status.role = role_status()
     status.text_len = text_len
@@ -240,18 +296,49 @@ func migration_textbox_equivalence(box: borrow TextBox, block_width: Int) -> Boo
 func panel_content_rect(panel: borrow Panel) -> surface.Rect:
     return component.inset_rect(panel.rect, panel.padding)
 
-func column_layout(tree: inout component.ComponentTree, column_id: Int, rect: surface.Rect, padding: Int, gap: Int) -> Int:
+func column_layout(
+    tree: inout component.ComponentTree,
+    column_id: Int,
+    rect: surface.Rect,
+    padding: Int,
+    gap: Int
+) -> Int:
     return component.tree_layout_column(tree, column_id, rect, padding, gap)
 
-func row_layout(tree: inout component.ComponentTree, row_id: Int, rect: surface.Rect, gap: Int) -> Int:
+func row_layout(
+    tree: inout component.ComponentTree,
+    row_id: Int,
+    rect: surface.Rect,
+    gap: Int
+) -> Int:
     return component.tree_layout_row(tree, row_id, rect, gap)
 
 func column_child_bounds(column: borrow Column, child_index: Int) -> surface.Rect:
     let content_w: Int = column.rect.w - column.padding * 2
-    let label_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: column.rect.y + column.padding, w: content_w, h: 24)
-    let textbox_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: label_rect.y + label_rect.h + column.gap, w: content_w, h: 44)
-    let row_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: textbox_rect.y + textbox_rect.h + column.gap + 4, w: content_w, h: 44)
-    let status_rect: surface.Rect = surface.Rect(x: column.rect.x + column.padding, y: row_rect.y + row_rect.h + column.gap, w: content_w, h: 24)
+    let label_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: column.rect.y + column.padding,
+        w: content_w,
+        h: 24,
+    )
+    let textbox_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: label_rect.y + label_rect.h + column.gap,
+        w: content_w,
+        h: 44,
+    )
+    let row_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: textbox_rect.y + textbox_rect.h + column.gap + 4,
+        w: content_w,
+        h: 44,
+    )
+    let status_rect: surface.Rect = surface.Rect(
+        x: column.rect.x + column.padding,
+        y: row_rect.y + row_rect.h + column.gap,
+        w: content_w,
+        h: 24,
+    )
     if child_index == 0:
         return label_rect
     if child_index == 1:
@@ -270,39 +357,51 @@ func row_child_bounds(row: borrow Row, child_index: Int) -> surface.Rect:
 func text_set_rect(text: inout Text, rect: surface.Rect) -> Int:
     text.rect = rect
     return rect.w
+
 func textbox_set_rect(box: inout TextBox, rect: surface.Rect) -> Int:
     box.rect = rect
     return rect.w
+
 func row_set_rect(row: inout Row, rect: surface.Rect) -> Int:
     row.rect = rect
     return rect.w
+
 func column_set_rect(column: inout Column, rect: surface.Rect) -> Int:
     column.rect = rect
     return rect.w
+
 func panel_set_rect(panel: inout Panel, rect: surface.Rect) -> Int:
     panel.rect = rect
     return rect.w
+
 func button_set_rect(button: inout Button, rect: surface.Rect) -> Int:
     button.rect = rect
     return rect.w
+
 func label_set_rect(label: inout Label, rect: surface.Rect) -> Int:
     label.rect = rect
     return rect.w
+
 func status_text_set_rect(status: inout StatusText, rect: surface.Rect) -> Int:
     status.rect = rect
     return rect.w
+
 func checkbox_set_rect(checkbox: inout Checkbox, rect: surface.Rect) -> Int:
     checkbox.rect = rect
     return rect.w
+
 func stack_set_rect(stack: inout Stack, rect: surface.Rect) -> Int:
     stack.rect = rect
     return rect.w
+
 func scroll_set_rect(scroll: inout Scroll, rect: surface.Rect) -> Int:
     scroll.rect = rect
     return rect.w
+
 func spacer_set_rect(spacer: inout Spacer, rect: surface.Rect) -> Int:
     spacer.rect = rect
     return rect.w
+
 func text_set_status(text: inout Text, status_code: Int) -> Int:
     text.status_code = status_code
     return status_code
@@ -428,7 +527,19 @@ func button_pointer_event(button: inout Button, button_code: Int) -> Int:
         return 1
     return 0
 
-func hit_test(root: borrow component.TreeNode, panel: borrow component.TreeNode, column: borrow component.TreeNode, label: borrow component.TreeNode, textbox: borrow component.TreeNode, row: borrow component.TreeNode, submit: borrow component.TreeNode, reset: borrow component.TreeNode, status: borrow component.TreeNode, x: Int, y: Int) -> Int:
+func hit_test(
+    root: borrow component.TreeNode,
+    panel: borrow component.TreeNode,
+    column: borrow component.TreeNode,
+    label: borrow component.TreeNode,
+    textbox: borrow component.TreeNode,
+    row: borrow component.TreeNode,
+    submit: borrow component.TreeNode,
+    reset: borrow component.TreeNode,
+    status: borrow component.TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !component.node_hit(root, x, y):
         return component.focus_none()
     if component.node_hit(row, x, y):
@@ -449,7 +560,22 @@ func hit_test(root: borrow component.TreeNode, panel: borrow component.TreeNode,
         return panel.id
     return root.id
 
-func hit_test_accessibility_settings(root: borrow component.TreeNode, panel: borrow component.TreeNode, column: borrow component.TreeNode, title: borrow component.TreeNode, name_label: borrow component.TreeNode, name_box: borrow component.TreeNode, email_label: borrow component.TreeNode, email_box: borrow component.TreeNode, row: borrow component.TreeNode, save: borrow component.TreeNode, reset: borrow component.TreeNode, status: borrow component.TreeNode, x: Int, y: Int) -> Int:
+func hit_test_accessibility_settings(
+    root: borrow component.TreeNode,
+    panel: borrow component.TreeNode,
+    column: borrow component.TreeNode,
+    title: borrow component.TreeNode,
+    name_label: borrow component.TreeNode,
+    name_box: borrow component.TreeNode,
+    email_label: borrow component.TreeNode,
+    email_box: borrow component.TreeNode,
+    row: borrow component.TreeNode,
+    save: borrow component.TreeNode,
+    reset: borrow component.TreeNode,
+    status: borrow component.TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !component.node_hit(root, x, y):
         return component.focus_none()
     if component.node_hit(row, x, y):
@@ -476,7 +602,28 @@ func hit_test_accessibility_settings(root: borrow component.TreeNode, panel: bor
         return panel.id
     return root.id
 
-func hit_test_release_form(root: borrow component.TreeNode, panel: borrow component.TreeNode, stack: borrow component.TreeNode, column: borrow component.TreeNode, title: borrow component.TreeNode, description: borrow component.TreeNode, name_label: borrow component.TreeNode, name_box: borrow component.TreeNode, email_label: borrow component.TreeNode, email_box: borrow component.TreeNode, checkbox: borrow component.TreeNode, scroll: borrow component.TreeNode, terms: borrow component.TreeNode, row: borrow component.TreeNode, save: borrow component.TreeNode, reset: borrow component.TreeNode, spacer: borrow component.TreeNode, status: borrow component.TreeNode, x: Int, y: Int) -> Int:
+func hit_test_release_form(
+    root: borrow component.TreeNode,
+    panel: borrow component.TreeNode,
+    stack: borrow component.TreeNode,
+    column: borrow component.TreeNode,
+    title: borrow component.TreeNode,
+    description: borrow component.TreeNode,
+    name_label: borrow component.TreeNode,
+    name_box: borrow component.TreeNode,
+    email_label: borrow component.TreeNode,
+    email_box: borrow component.TreeNode,
+    checkbox: borrow component.TreeNode,
+    scroll: borrow component.TreeNode,
+    terms: borrow component.TreeNode,
+    row: borrow component.TreeNode,
+    save: borrow component.TreeNode,
+    reset: borrow component.TreeNode,
+    spacer: borrow component.TreeNode,
+    status: borrow component.TreeNode,
+    x: Int,
+    y: Int
+) -> Int:
     if !component.node_hit(root, x, y):
         return component.focus_none()
     if component.node_hit(row, x, y):

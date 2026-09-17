@@ -115,14 +115,32 @@ func event_modifier_has(modifiers: Int, flag: Int) -> Bool:
 func event_kind_valid(kind: Int) -> Bool:
     return kind >= event_kind_close() && kind <= event_kind_accessibility_focus()
 
-func ui_event(kind: Int, window_id: Int, code: Int, x: Int, y: Int, modifiers: Int, timestamp: Int, flags: Int) -> UiEvent:
+func ui_event(
+    kind: Int,
+    window_id: Int,
+    code: Int,
+    x: Int,
+    y: Int,
+    modifiers: Int,
+    timestamp: Int,
+    flags: Int
+) -> UiEvent:
     var normalized_kind: Int = kind
     if !event_kind_valid(kind):
         normalized_kind = event_kind_none()
     var normalized_timestamp: Int = timestamp
     if normalized_timestamp < 0:
         normalized_timestamp = 0
-    return UiEvent(kind: normalized_kind, window_id: window_id, code: code, x: x, y: y, modifiers: modifiers, timestamp: normalized_timestamp, flags: flags)
+    return UiEvent(
+        kind: normalized_kind,
+        window_id: window_id,
+        code: code,
+        x: x,
+        y: y,
+        modifiers: modifiers,
+        timestamp: normalized_timestamp,
+        flags: flags,
+    )
 
 func ui_event_none() -> UiEvent:
     return ui_event(event_kind_none(), -1, 0, 0, 0, 0, 0, 0)
@@ -205,13 +223,22 @@ func event_state_last_input_timestamp() -> Int:
 func event_state_last_input_serial() -> Int:
     return 23
 
-func event_runtime_init(events: []i32, event_text: []u8, route: []i32, state: []i32) -> EventRuntime:
+func event_runtime_init(
+    events: []i32,
+    event_text: []u8,
+    route: []i32,
+    state: []i32
+) -> EventRuntime:
     return EventRuntime(events: events, text: event_text, route: route, state: state)
 
 func event_runtime_ready(runtime: borrow EventRuntime) -> Bool:
     return runtime.state.len >= event_runtime_state_len()
 
-func event_record_input_correlation(runtime: inout EventRuntime, timestamp: Int, serial: Int) -> Int:
+func event_record_input_correlation(
+    runtime: inout EventRuntime,
+    timestamp: Int,
+    serial: Int
+) -> Int:
     if !event_runtime_ready(runtime) || timestamp <= 0 || serial <= 0:
         return error_invalid()
     runtime.state[event_state_last_input_timestamp()] = timestamp
@@ -281,7 +308,7 @@ func event_at(runtime: borrow EventRuntime, index: Int) -> UiEvent:
         y: runtime.events[start + 4],
         modifiers: runtime.events[start + 5],
         timestamp: runtime.events[start + 6],
-        flags: runtime.events[start + 7]
+        flags: runtime.events[start + 7],
     )
 
 func event_text_start(runtime: borrow EventRuntime, index: Int) -> Int:
@@ -297,7 +324,9 @@ func event_text_len(runtime: borrow EventRuntime, index: Int) -> Int:
 func event_text_equals(runtime: borrow EventRuntime, index: Int, expected: borrow String) -> Bool:
     let start: Int = event_text_start(runtime, index)
     let count: Int = event_text_len(runtime, index)
-    if start < 0 || count != string_len(expected) || !range_fits(start, count, event_text_count(runtime)):
+    if start < 0 ||
+       count != string_len(expected) ||
+       !range_fits(start, count, event_text_count(runtime)):
         return false
     var cursor: Int = 0
     for ch in expected:
@@ -306,18 +335,30 @@ func event_text_equals(runtime: borrow EventRuntime, index: Int, expected: borro
         cursor = cursor + 1
     return cursor == count
 
-func event_can_replace_last_motion(runtime: borrow EventRuntime, value: UiEvent, text_len: Int) -> Bool:
+func event_can_replace_last_motion(
+    runtime: borrow EventRuntime,
+    value: UiEvent,
+    text_len: Int
+) -> Bool:
     let count: Int = event_count(runtime)
     if count <= 0 || value.kind != event_kind_pointer_move() || text_len != 0:
         return false
     let last_index: Int = count - 1
     let read_index: Int = runtime.state[event_state_read_index()]
-    if last_index < read_index || (event_route_active(runtime) && last_index == read_index):
+    if last_index < read_index || event_route_active(runtime) && last_index == read_index:
         return false
     let last: Int = event_record_start(last_index)
-    return runtime.events[last] == event_kind_pointer_move() && runtime.events[last + 1] == value.window_id && runtime.events[last + 7] == value.flags && runtime.events[last + 9] == 0
+    return runtime.events[last] == event_kind_pointer_move() &&
+        runtime.events[last + 1] == value.window_id &&
+        runtime.events[last + 7] == value.flags &&
+        runtime.events[last + 9] == 0
 
-func event_store(runtime: inout EventRuntime, value: UiEvent, text_start: Int, text_len: Int) -> Int:
+func event_store(
+    runtime: inout EventRuntime,
+    value: UiEvent,
+    text_start: Int,
+    text_len: Int
+) -> Int:
     if !event_runtime_ready(runtime) || !event_kind_valid(value.kind) || value.window_id <= 0:
         return error_invalid()
     var index: Int = event_count(runtime)
@@ -343,13 +384,18 @@ func event_store(runtime: inout EventRuntime, value: UiEvent, text_start: Int, t
 func event_enqueue(runtime: inout EventRuntime, value: UiEvent) -> Int:
     return event_store(runtime, value, 0, 0)
 
-func event_enqueue_text(runtime: inout EventRuntime, value: UiEvent, event_text: borrow String) -> Int:
+func event_enqueue_text(
+    runtime: inout EventRuntime,
+    value: UiEvent,
+    event_text: borrow String
+) -> Int:
     if !event_runtime_ready(runtime) || !event_kind_valid(value.kind) || value.window_id <= 0:
         return error_invalid()
     let count: Int = string_len(event_text)
     let text_start: Int = event_text_count(runtime)
     let record_start: Int = event_record_start(event_count(runtime))
-    if !range_fits(record_start, event_stride(), runtime.events.len) || !range_fits(text_start, count, runtime.text.len):
+    if !range_fits(record_start, event_stride(), runtime.events.len) ||
+       !range_fits(text_start, count, runtime.text.len):
         return error_capacity()
     var index: Int = 0
     for ch in event_text:
@@ -413,7 +459,11 @@ func event_route_count(runtime: borrow EventRuntime) -> Int:
 func event_route_active(runtime: borrow EventRuntime) -> Bool:
     return event_runtime_ready(runtime) && runtime.state[event_state_route_active()] == 1
 
-func event_resolved_parent(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef) -> NodeRef:
+func event_resolved_parent(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef
+) -> NodeRef:
     if !resolved_ref_valid(arena, scene, node):
         return ref_none()
     let parent_slot: Int = resolved_get(arena, scene, node.slot + 3)
@@ -425,7 +475,11 @@ func event_resolved_parent(arena: borrow SceneArena, scene: ResolvedScene, node:
         return ref_none()
     return parent
 
-func event_resolved_layout(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef) -> LayoutProps:
+func event_resolved_layout(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef
+) -> LayoutProps:
     if !resolved_ref_valid(arena, scene, node):
         return layout_props_empty()
     let slot: Int = resolved_get(arena, scene, node.slot + 7)
@@ -444,7 +498,11 @@ func event_resolved_layout(arena: borrow SceneArena, scene: ResolvedScene, node:
         resolved_get(arena, scene, slot + 10)
     )
 
-func event_resolved_interaction(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef) -> InteractionProps:
+func event_resolved_interaction(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef
+) -> InteractionProps:
     if !resolved_ref_valid(arena, scene, node):
         return interaction_props_empty()
     let slot: Int = resolved_get(arena, scene, node.slot + 8)
@@ -473,7 +531,12 @@ func event_key_from_state(runtime: borrow EventRuntime, hi_index: Int, lo_index:
         return key_none()
     return key(runtime.state[hi_index], runtime.state[lo_index])
 
-func event_node_within_scope(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, scope: Key) -> Bool:
+func event_node_within_scope(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    scope: Key
+) -> Bool:
     if key_is_none(scope):
         return true
     var current: NodeRef = node
@@ -491,64 +554,150 @@ func event_store_key(runtime: inout EventRuntime, hi_index: Int, lo_index: Int, 
     runtime.state[lo_index] = value.lo
     return error_ok()
 
-func event_set_focus_scope(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, scope: Key) -> Int:
+func event_set_focus_scope(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    scope: Key
+) -> Int:
     let node: NodeRef = resolved_find_key(arena, scene, scope)
     if !key_is_none(scope) && !resolved_ref_valid(arena, scene, node):
         return error_invalid()
-    let status: Int = event_store_key(runtime, event_state_focus_scope_hi(), event_state_focus_scope_lo(), scope)
+    let status: Int = event_store_key(
+        runtime,
+        event_state_focus_scope_hi(),
+        event_state_focus_scope_lo(),
+        scope
+    )
     if status != error_ok():
         return status
-    let focused: Key = event_key_from_state(runtime, event_state_focus_key_hi(), event_state_focus_key_lo())
+    let focused: Key = event_key_from_state(
+        runtime,
+        event_state_focus_key_hi(),
+        event_state_focus_key_lo()
+    )
     let focused_node: NodeRef = resolved_find_key(arena, scene, focused)
     if !key_is_none(focused) && !event_node_within_scope(arena, scene, focused_node, scope):
-        let _clear: Int = event_store_key(runtime, event_state_focus_key_hi(), event_state_focus_key_lo(), key_none())
+        let _clear: Int = event_store_key(
+            runtime,
+            event_state_focus_key_hi(),
+            event_state_focus_key_lo(),
+            key_none()
+        )
     return error_ok()
 
-func event_set_modal_scope(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, scope: Key) -> Int:
+func event_set_modal_scope(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    scope: Key
+) -> Int:
     let node: NodeRef = resolved_find_key(arena, scene, scope)
     if !key_is_none(scope) && !resolved_ref_valid(arena, scene, node):
         return error_invalid()
-    let stored: Int = event_store_key(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo(), scope)
+    let stored: Int = event_store_key(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo(),
+        scope
+    )
     if stored != error_ok():
         return stored
     let focus_status: Int = event_set_focus_scope(runtime, arena, scene, scope)
     if focus_status != error_ok():
         return focus_status
-    let captured: Key = event_key_from_state(runtime, event_state_capture_key_hi(), event_state_capture_key_lo())
+    let captured: Key = event_key_from_state(
+        runtime,
+        event_state_capture_key_hi(),
+        event_state_capture_key_lo()
+    )
     let captured_node: NodeRef = resolved_find_key(arena, scene, captured)
     if !key_is_none(captured) && !event_node_within_scope(arena, scene, captured_node, scope):
         runtime.state[event_state_captured_pointer()] = -1
-        let _clear_capture: Int = event_store_key(runtime, event_state_capture_key_hi(), event_state_capture_key_lo(), key_none())
+        let _clear_capture: Int = event_store_key(
+            runtime,
+            event_state_capture_key_hi(),
+            event_state_capture_key_lo(),
+            key_none()
+        )
     return error_ok()
 
-func event_request_focus(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, wanted: Key) -> Int:
+func event_request_focus(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    wanted: Key
+) -> Int:
     let node: NodeRef = resolved_find_key(arena, scene, wanted)
     if !resolved_ref_valid(arena, scene, node):
         return error_invalid()
     let input: InteractionProps = event_resolved_interaction(arena, scene, node)
-    let focus_scope: Key = event_key_from_state(runtime, event_state_focus_scope_hi(), event_state_focus_scope_lo())
-    let modal_scope: Key = event_key_from_state(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo())
-    if input.tab_index < 0 || !event_node_within_scope(arena, scene, node, focus_scope) || !event_node_within_scope(arena, scene, node, modal_scope):
+    let focus_scope: Key = event_key_from_state(
+        runtime,
+        event_state_focus_scope_hi(),
+        event_state_focus_scope_lo()
+    )
+    let modal_scope: Key = event_key_from_state(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo()
+    )
+    if input.tab_index < 0 ||
+       !event_node_within_scope(arena, scene, node, focus_scope) ||
+       !event_node_within_scope(arena, scene, node, modal_scope):
         return error_invalid()
     return event_store_key(runtime, event_state_focus_key_hi(), event_state_focus_key_lo(), wanted)
 
-func event_focus_candidate_allowed(runtime: borrow EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef) -> Bool:
+func event_focus_candidate_allowed(
+    runtime: borrow EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef
+) -> Bool:
     if !resolved_ref_valid(arena, scene, node) || node_a11y_hidden(arena, node):
         return false
     let input: InteractionProps = event_resolved_interaction(arena, scene, node)
     let state: StateProps = state_at(arena, node_state(arena, node))
-    let focus_scope: Key = event_key_from_state(runtime, event_state_focus_scope_hi(), event_state_focus_scope_lo())
-    let modal_scope: Key = event_key_from_state(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo())
-    return input.tab_index >= 0 && state.disabled == 0 && event_node_within_scope(arena, scene, node, focus_scope) && event_node_within_scope(arena, scene, node, modal_scope)
+    let focus_scope: Key = event_key_from_state(
+        runtime,
+        event_state_focus_scope_hi(),
+        event_state_focus_scope_lo()
+    )
+    let modal_scope: Key = event_key_from_state(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo()
+    )
+    return input.tab_index >= 0 &&
+        state.disabled == 0 &&
+        event_node_within_scope(arena, scene, node, focus_scope) &&
+        event_node_within_scope(arena, scene, node, modal_scope)
 
-func event_focus_tuple_after(tab_index: Int, node_index: Int, current_tab: Int, current_index: Int) -> Bool:
-    return tab_index > current_tab || (tab_index == current_tab && node_index > current_index)
+func event_focus_tuple_after(
+    tab_index: Int,
+    node_index: Int,
+    current_tab: Int,
+    current_index: Int
+) -> Bool:
+    return tab_index > current_tab || tab_index == current_tab && node_index > current_index
 
-func event_focus_tuple_before(tab_index: Int, node_index: Int, current_tab: Int, current_index: Int) -> Bool:
-    return tab_index < current_tab || (tab_index == current_tab && node_index < current_index)
+func event_focus_tuple_before(
+    tab_index: Int,
+    node_index: Int,
+    current_tab: Int,
+    current_index: Int
+) -> Bool:
+    return tab_index < current_tab || tab_index == current_tab && node_index < current_index
 
-func event_move_focus(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, direction: Int) -> Int:
-    if !event_runtime_ready(runtime) || !resolved_scene_valid(arena, scene) || (direction != 1 && direction != -1):
+func event_move_focus(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    direction: Int
+) -> Int:
+    if !event_runtime_ready(runtime) ||
+       !resolved_scene_valid(arena, scene) ||
+       direction != 1 && direction != -1:
         return error_invalid()
     let count: Int = resolved_node_count(arena, scene)
     let current_key: Key = event_focused_key(runtime)
@@ -559,7 +708,11 @@ func event_move_focus(runtime: inout EventRuntime, arena: borrow SceneArena, sce
         let current_node: NodeRef = resolved_node_at(arena, scene, scan)
         let scan_key: Key = node_key(arena, current_node)
         if scan_key.hi == current_key.hi && scan_key.lo == current_key.lo:
-            let current_input: InteractionProps = event_resolved_interaction(arena, scene, current_node)
+            let current_input: InteractionProps = event_resolved_interaction(
+                arena,
+                scene,
+                current_node
+            )
             current_tab = current_input.tab_index
             current_index = scan
         scan = scan + 1
@@ -572,19 +725,45 @@ func event_move_focus(runtime: inout EventRuntime, arena: borrow SceneArena, sce
         while index < count:
             let candidate: NodeRef = resolved_node_at(arena, scene, index)
             if event_focus_candidate_allowed(runtime, arena, scene, candidate):
-                let candidate_input: InteractionProps = event_resolved_interaction(arena, scene, candidate)
+                let candidate_input: InteractionProps = event_resolved_interaction(
+                    arena,
+                    scene,
+                    candidate
+                // Canonical Surface 2 hit testing uses the same laid-out cache as rendering.
+                // The legacy variant above remains only for tag_layout compatibility fixtures.
+                )
                 let candidate_tab: Int = candidate_input.tab_index
                 var eligible: Bool = current_index < 0 || pass == 1
                 if current_index >= 0 && pass == 0 && direction == 1:
-                    eligible = event_focus_tuple_after(candidate_tab, index, current_tab, current_index)
+                    eligible = event_focus_tuple_after(
+                        candidate_tab,
+                        index,
+                        current_tab,
+                        current_index
+                    )
                 else if current_index >= 0 && pass == 0:
-                    eligible = event_focus_tuple_before(candidate_tab, index, current_tab, current_index)
+                    eligible = event_focus_tuple_before(
+                        candidate_tab,
+                        index,
+                        current_tab,
+                        current_index
+                    )
                 if eligible:
                     var better: Bool = node_ref_is_none(selected)
                     if !better && direction == 1:
-                        better = event_focus_tuple_before(candidate_tab, index, selected_tab, selected_index)
+                        better = event_focus_tuple_before(
+                            candidate_tab,
+                            index,
+                            selected_tab,
+                            selected_index
+                        )
                     else if !better && direction == -1:
-                        better = event_focus_tuple_after(candidate_tab, index, selected_tab, selected_index)
+                        better = event_focus_tuple_after(
+                            candidate_tab,
+                            index,
+                            selected_tab,
+                            selected_index
+                        )
                     if better:
                         selected = candidate
                         selected_tab = candidate_tab
@@ -598,73 +777,145 @@ func event_move_focus(runtime: inout EventRuntime, arena: borrow SceneArena, sce
 func event_focused_key(runtime: borrow EventRuntime) -> Key:
     return event_key_from_state(runtime, event_state_focus_key_hi(), event_state_focus_key_lo())
 
-func event_capture_pointer(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, pointer_id: Int, wanted: Key) -> Int:
+func event_capture_pointer(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    pointer_id: Int,
+    wanted: Key
+) -> Int:
     let node: NodeRef = resolved_find_key(arena, scene, wanted)
-    let modal_scope: Key = event_key_from_state(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo())
-    if pointer_id < 0 || !resolved_ref_valid(arena, scene, node) || !event_node_within_scope(arena, scene, node, modal_scope):
+    let modal_scope: Key = event_key_from_state(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo()
+    )
+    if pointer_id < 0 ||
+       !resolved_ref_valid(arena, scene, node) ||
+       !event_node_within_scope(arena, scene, node, modal_scope):
         return error_invalid()
     runtime.state[event_state_captured_pointer()] = pointer_id
-    return event_store_key(runtime, event_state_capture_key_hi(), event_state_capture_key_lo(), wanted)
+    return event_store_key(
+        runtime,
+        event_state_capture_key_hi(),
+        event_state_capture_key_lo(),
+        wanted
+    )
 
 func event_release_pointer(runtime: inout EventRuntime, pointer_id: Int) -> Int:
     if !event_runtime_ready(runtime) || runtime.state[event_state_captured_pointer()] != pointer_id:
         return error_invalid()
     runtime.state[event_state_captured_pointer()] = -1
-    return event_store_key(runtime, event_state_capture_key_hi(), event_state_capture_key_lo(), key_none())
+    return event_store_key(
+        runtime,
+        event_state_capture_key_hi(),
+        event_state_capture_key_lo(),
+        key_none()
+    )
 
-func event_point_passes_clips(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, x: Int, y: Int) -> Bool:
+func event_point_passes_clips(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    x: Int,
+    y: Int
+) -> Bool:
     var current: NodeRef = node
     while resolved_ref_valid(arena, scene, current):
         let layout: LayoutProps = event_resolved_layout(arena, scene, current)
-        if layout.flags / event_layout_flag_clip_hit() % 2 == 1 && !event_point_in_layout(layout, x, y):
+        if layout.flags / event_layout_flag_clip_hit() % 2 == 1 &&
+           !event_point_in_layout(layout, x, y):
             return false
         current = event_resolved_parent(arena, scene, current)
     return true
 
-func event_hit_target(arena: borrow SceneArena, scene: ResolvedScene, runtime: borrow EventRuntime, value: UiEvent) -> NodeRef:
+func event_hit_target(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    runtime: borrow EventRuntime,
+    value: UiEvent
+) -> NodeRef:
     if !resolved_scene_valid(arena, scene):
         return ref_none()
-    let modal_scope: Key = event_key_from_state(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo())
+    let modal_scope: Key = event_key_from_state(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo()
+    )
     var index: Int = resolved_node_count(arena, scene) - 1
     while index >= 0:
         let node: NodeRef = resolved_node_at(arena, scene, index)
         let layout: LayoutProps = event_resolved_layout(arena, scene, node)
         let input: InteractionProps = event_resolved_interaction(arena, scene, node)
-        if input.pointer_action != 0 && event_point_in_layout(layout, value.x, value.y) && event_node_within_scope(arena, scene, node, modal_scope) && event_point_passes_clips(arena, scene, node, value.x, value.y):
+        if input.pointer_action != 0 &&
+           event_point_in_layout(layout, value.x, value.y) &&
+           event_node_within_scope(arena, scene, node, modal_scope) &&
+           event_point_passes_clips(arena, scene, node, value.x, value.y):
             return node
         index = index - 1
     return ref_none()
 
-// Canonical Surface 2 hit testing uses the same laid-out cache as rendering.
-// The legacy variant above remains only for tag_layout compatibility fixtures.
-func event_hit_target_with_layout(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runtime: borrow EventRuntime, value: UiEvent) -> NodeRef:
+func event_hit_target_with_layout(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runtime: borrow EventRuntime,
+    value: UiEvent
+) -> NodeRef:
     if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch:
         return ref_none()
-    let modal_scope: Key = event_key_from_state(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo())
+    let modal_scope: Key = event_key_from_state(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo()
+    )
     var winner: NodeRef = ref_none()
     var winner_z: Int = -2147483648
     var index: Int = cache.count - 1
     while index >= 0:
-        let node: NodeRef = NodeRef(slot: layout_cache_entry_get(cache, index, layout_entry_node_slot()), epoch: scene.epoch)
+        let node: NodeRef = NodeRef(
+            slot: layout_cache_entry_get(cache, index, layout_entry_node_slot()),
+            epoch: scene.epoch,
+        )
         let input: InteractionProps = event_resolved_interaction(arena, scene, node)
         let box: LayoutBox = layout_box_at(cache, index)
-        if input.pointer_action != 0 && box.z_index > winner_z && layout_point_in_box(box, value.x, value.y) && layout_point_passes_clips(arena, scene, cache, index, value.x, value.y) && event_node_within_scope(arena, scene, node, modal_scope):
+        if input.pointer_action != 0 &&
+           box.z_index > winner_z &&
+           layout_point_in_box(box, value.x, value.y) &&
+           layout_point_passes_clips(arena, scene, cache, index, value.x, value.y) &&
+           event_node_within_scope(arena, scene, node, modal_scope):
             winner = node
             winner_z = box.z_index
         index = index - 1
     return winner
 
-func event_inspector_hit_target_with_layout(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runtime: borrow EventRuntime, value: UiEvent) -> NodeRef:
+func event_inspector_hit_target_with_layout(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runtime: borrow EventRuntime,
+    value: UiEvent
+) -> NodeRef:
     if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch:
         return ref_none()
-    let modal_scope: Key = event_key_from_state(runtime, event_state_modal_scope_hi(), event_state_modal_scope_lo())
+    let modal_scope: Key = event_key_from_state(
+        runtime,
+        event_state_modal_scope_hi(),
+        event_state_modal_scope_lo()
+    )
     var winner: NodeRef = ref_none()
     var winner_z: Int = -2147483648
     var index: Int = cache.count - 1
     while index >= 0:
-        let node: NodeRef = NodeRef(slot: layout_cache_entry_get(cache, index, layout_entry_node_slot()), epoch: scene.epoch)
+        let node: NodeRef = NodeRef(
+            slot: layout_cache_entry_get(cache, index, layout_entry_node_slot()),
+            epoch: scene.epoch,
+        )
         let box: LayoutBox = layout_box_at(cache, index)
-        if box.z_index > winner_z && layout_point_in_box(box, value.x, value.y) && layout_point_passes_clips(arena, scene, cache, index, value.x, value.y) && event_node_within_scope(arena, scene, node, modal_scope):
+        if box.z_index > winner_z &&
+           layout_point_in_box(box, value.x, value.y) &&
+           layout_point_passes_clips(arena, scene, cache, index, value.x, value.y) &&
+           event_node_within_scope(arena, scene, node, modal_scope):
             winner = node
             winner_z = box.z_index
         index = index - 1
@@ -677,7 +928,8 @@ func event_is_key(kind: Int) -> Bool:
     return kind == event_kind_key_down() || kind == event_kind_key_up()
 
 func event_is_text(kind: Int) -> Bool:
-    return kind == event_kind_text() || (kind >= event_kind_composition_start() && kind <= event_kind_composition_cancel())
+    return kind == event_kind_text() ||
+        kind >= event_kind_composition_start() && kind <= event_kind_composition_cancel()
 
 func event_phase_mask(phase: Int) -> Int:
     if phase == event_phase_capture():
@@ -688,7 +940,13 @@ func event_phase_mask(phase: Int) -> Int:
         return event_phase_mask_bubble()
     return 0
 
-func event_action_for(arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, value: UiEvent, phase: Int) -> ActionId:
+func event_action_for(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    value: UiEvent,
+    phase: Int
+) -> ActionId:
     if value.kind == event_kind_close() && phase == event_phase_target():
         return event_system_action(value)
     let input: InteractionProps = event_resolved_interaction(arena, scene, node)
@@ -708,39 +966,73 @@ func event_action_for(arena: borrow SceneArena, scene: ResolvedScene, node: Node
         local = input.submit_action
     return action_id(event_action_namespace(), local)
 
-func event_target_for(arena: borrow SceneArena, scene: ResolvedScene, runtime: borrow EventRuntime, value: UiEvent) -> NodeRef:
+func event_target_for(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    runtime: borrow EventRuntime,
+    value: UiEvent
+) -> NodeRef:
     if value.kind == event_kind_close():
         return resolved_node_at(arena, scene, 0)
     if event_is_pointer(value.kind):
         let captured_pointer: Int = runtime.state[event_state_captured_pointer()]
         if captured_pointer == value.flags:
-            let captured_key: Key = event_key_from_state(runtime, event_state_capture_key_hi(), event_state_capture_key_lo())
+            let captured_key: Key = event_key_from_state(
+                runtime,
+                event_state_capture_key_hi(),
+                event_state_capture_key_lo()
+            )
             let captured: NodeRef = resolved_find_key(arena, scene, captured_key)
             if resolved_ref_valid(arena, scene, captured):
                 return captured
         return event_hit_target(arena, scene, runtime, value)
-    if value.kind == event_kind_accessibility_action() || value.kind == event_kind_accessibility_focus():
+    if value.kind == event_kind_accessibility_action() ||
+       value.kind == event_kind_accessibility_focus():
         return resolved_find_key(arena, scene, Key(hi: value.x, lo: value.y))
-    let focused_key: Key = event_key_from_state(runtime, event_state_focus_key_hi(), event_state_focus_key_lo())
+    let focused_key: Key = event_key_from_state(
+        runtime,
+        event_state_focus_key_hi(),
+        event_state_focus_key_lo()
+    )
     return resolved_find_key(arena, scene, focused_key)
 
-func event_target_for_with_layout(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runtime: borrow EventRuntime, value: UiEvent) -> NodeRef:
+func event_target_for_with_layout(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runtime: borrow EventRuntime,
+    value: UiEvent
+) -> NodeRef:
     if value.kind == event_kind_close():
         return resolved_node_at(arena, scene, 0)
     if event_is_pointer(value.kind):
         let captured_pointer: Int = runtime.state[event_state_captured_pointer()]
         if captured_pointer == value.flags:
-            let captured_key: Key = event_key_from_state(runtime, event_state_capture_key_hi(), event_state_capture_key_lo())
+            let captured_key: Key = event_key_from_state(
+                runtime,
+                event_state_capture_key_hi(),
+                event_state_capture_key_lo()
+            )
             let captured: NodeRef = resolved_find_key(arena, scene, captured_key)
             if resolved_ref_valid(arena, scene, captured):
                 return captured
         return event_hit_target_with_layout(arena, scene, cache, runtime, value)
-    if value.kind == event_kind_accessibility_action() || value.kind == event_kind_accessibility_focus():
+    if value.kind == event_kind_accessibility_action() ||
+       value.kind == event_kind_accessibility_focus():
         return resolved_find_key(arena, scene, Key(hi: value.x, lo: value.y))
-    let focused_key: Key = event_key_from_state(runtime, event_state_focus_key_hi(), event_state_focus_key_lo())
+    let focused_key: Key = event_key_from_state(
+        runtime,
+        event_state_focus_key_hi(),
+        event_state_focus_key_lo()
+    )
     return resolved_find_key(arena, scene, focused_key)
 
-func event_ancestor_at(arena: borrow SceneArena, scene: ResolvedScene, target: NodeRef, steps_up: Int) -> NodeRef:
+func event_ancestor_at(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    target: NodeRef,
+    steps_up: Int
+) -> NodeRef:
     var current: NodeRef = target
     var step: Int = 0
     while step < steps_up && resolved_ref_valid(arena, scene, current):
@@ -748,7 +1040,14 @@ func event_ancestor_at(arena: borrow SceneArena, scene: ResolvedScene, target: N
         step = step + 1
     return current
 
-func event_route_put(runtime: inout EventRuntime, index: Int, node: NodeRef, phase: Int, action: ActionId, event_index: Int) -> Int:
+func event_route_put(
+    runtime: inout EventRuntime,
+    index: Int,
+    node: NodeRef,
+    phase: Int,
+    action: ActionId,
+    event_index: Int
+) -> Int:
     let start: Int = index * event_route_stride()
     if !range_fits(start, event_route_stride(), runtime.route.len):
         return error_capacity()
@@ -760,8 +1059,17 @@ func event_route_put(runtime: inout EventRuntime, index: Int, node: NodeRef, pha
     runtime.route[start + 5] = event_index
     return error_ok()
 
-func event_prepare_route(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, event_index: Int, value: UiEvent, target: NodeRef) -> Int:
-    if !event_runtime_ready(runtime) || !resolved_scene_valid(arena, scene) || event_route_active(runtime):
+func event_prepare_route(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    event_index: Int,
+    value: UiEvent,
+    target: NodeRef
+) -> Int:
+    if !event_runtime_ready(runtime) ||
+       !resolved_scene_valid(arena, scene) ||
+       event_route_active(runtime):
         return error_state()
     if event_index < 0 || event_index >= event_count(runtime):
         return error_invalid()
@@ -773,7 +1081,6 @@ func event_prepare_route(runtime: inout EventRuntime, arena: borrow SceneArena, 
     runtime.state[event_state_route_active()] = 1
     if !resolved_ref_valid(arena, scene, target):
         return error_ok()
-
     var depth: Int = 0
     var scan: NodeRef = target
     while resolved_ref_valid(arena, scene, scan):
@@ -783,30 +1090,66 @@ func event_prepare_route(runtime: inout EventRuntime, arena: borrow SceneArena, 
     if required > 1024 || !range_fits(0, required * event_route_stride(), runtime.route.len):
         runtime.state[event_state_route_active()] = 0
         return error_capacity()
-
     var route_index: Int = 0
     var ancestor_steps: Int = depth - 1
     while ancestor_steps > 0:
         let capture_node: NodeRef = event_ancestor_at(arena, scene, target, ancestor_steps)
-        let capture_action: ActionId = event_action_for(arena, scene, capture_node, value, event_phase_capture())
-        let capture_status: Int = event_route_put(runtime, route_index, capture_node, event_phase_capture(), capture_action, event_index)
+        let capture_action: ActionId = event_action_for(
+            arena,
+            scene,
+            capture_node,
+            value,
+            event_phase_capture()
+        )
+        let capture_status: Int = event_route_put(
+            runtime,
+            route_index,
+            capture_node,
+            event_phase_capture(),
+            capture_action,
+            event_index
+        )
         if capture_status != error_ok():
             runtime.state[event_state_route_active()] = 0
             return capture_status
         route_index = route_index + 1
         ancestor_steps = ancestor_steps - 1
-
-    let target_action: ActionId = event_action_for(arena, scene, target, value, event_phase_target())
-    let target_status: Int = event_route_put(runtime, route_index, target, event_phase_target(), target_action, event_index)
+    let target_action: ActionId = event_action_for(
+        arena,
+        scene,
+        target,
+        value,
+        event_phase_target()
+    )
+    let target_status: Int = event_route_put(
+        runtime,
+        route_index,
+        target,
+        event_phase_target(),
+        target_action,
+        event_index
+    )
     if target_status != error_ok():
         runtime.state[event_state_route_active()] = 0
         return target_status
     route_index = route_index + 1
-
     var bubble: NodeRef = event_resolved_parent(arena, scene, target)
     while resolved_ref_valid(arena, scene, bubble):
-        let bubble_action: ActionId = event_action_for(arena, scene, bubble, value, event_phase_bubble())
-        let bubble_status: Int = event_route_put(runtime, route_index, bubble, event_phase_bubble(), bubble_action, event_index)
+        let bubble_action: ActionId = event_action_for(
+            arena,
+            scene,
+            bubble,
+            value,
+            event_phase_bubble()
+        )
+        let bubble_status: Int = event_route_put(
+            runtime,
+            route_index,
+            bubble,
+            event_phase_bubble(),
+            bubble_action,
+            event_index
+        )
         if bubble_status != error_ok():
             runtime.state[event_state_route_active()] = 0
             return bubble_status
@@ -815,8 +1158,14 @@ func event_prepare_route(runtime: inout EventRuntime, arena: borrow SceneArena, 
     runtime.state[event_state_route_count()] = route_index
     return error_ok()
 
-func event_prepare_next(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene) -> Int:
-    if !event_runtime_ready(runtime) || !resolved_scene_valid(arena, scene) || event_route_active(runtime):
+func event_prepare_next(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene
+) -> Int:
+    if !event_runtime_ready(runtime) ||
+       !resolved_scene_valid(arena, scene) ||
+       event_route_active(runtime):
         return error_state()
     let event_index: Int = runtime.state[event_state_read_index()]
     if event_index < 0 || event_index >= event_count(runtime):
@@ -825,8 +1174,19 @@ func event_prepare_next(runtime: inout EventRuntime, arena: borrow SceneArena, s
     let target: NodeRef = event_target_for(arena, scene, runtime, value)
     return event_prepare_route(runtime, arena, scene, event_index, value, target)
 
-func event_prepare_next_with_layout(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache) -> Int:
-    if !event_runtime_ready(runtime) || !resolved_scene_valid(arena, scene) || event_route_active(runtime) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene) || cache.dirty_roots.len <= 0 || cache.dirty_roots[0] != 0:
+func event_prepare_next_with_layout(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache
+) -> Int:
+    if !event_runtime_ready(runtime) ||
+       !resolved_scene_valid(arena, scene) ||
+       event_route_active(runtime) ||
+       cache.generation != scene.epoch ||
+       cache.count != resolved_node_count(arena, scene) ||
+       cache.dirty_roots.len <= 0 ||
+       cache.dirty_roots[0] != 0:
         return error_state()
     let event_index: Int = runtime.state[event_state_read_index()]
     if event_index < 0 || event_index >= event_count(runtime):
@@ -837,13 +1197,18 @@ func event_prepare_next_with_layout(runtime: inout EventRuntime, arena: borrow S
 
 func event_route_step_at(runtime: borrow EventRuntime, index: Int) -> EventRouteStep:
     if !event_runtime_ready(runtime) || index < 0 || index >= event_route_count(runtime):
-        return EventRouteStep(node: ref_none(), phase: 0, action: action_id(-1, -1), event_index: -1)
+        return EventRouteStep(
+            node: ref_none(),
+            phase: 0,
+            action: action_id(-1, -1),
+            event_index: -1,
+        )
     let start: Int = index * event_route_stride()
     return EventRouteStep(
         node: NodeRef(slot: runtime.route[start], epoch: runtime.route[start + 1]),
         phase: runtime.route[start + 2],
         action: action_id(runtime.route[start + 3], runtime.route[start + 4]),
-        event_index: runtime.route[start + 5]
+        event_index: runtime.route[start + 5],
     )
 
 func event_route_target(runtime: borrow EventRuntime) -> NodeRef:
@@ -910,7 +1275,11 @@ func event_apply_update_result(runtime: inout EventRuntime, result: UpdateResult
 func event_default_prevented(runtime: borrow EventRuntime) -> Bool:
     return event_route_active(runtime) && runtime.state[event_state_default_prevented()] == 1
 
-func event_apply_default(runtime: inout EventRuntime, arena: borrow SceneArena, scene: ResolvedScene) -> Int:
+func event_apply_default(
+    runtime: inout EventRuntime,
+    arena: borrow SceneArena,
+    scene: ResolvedScene
+) -> Int:
     if !event_route_active(runtime) || !resolved_scene_valid(arena, scene):
         return error_state()
     if event_default_prevented(runtime):
@@ -918,9 +1287,16 @@ func event_apply_default(runtime: inout EventRuntime, arena: borrow SceneArena, 
     let value: UiEvent = event_at(runtime, runtime.state[event_state_route_event()])
     if value.kind == event_kind_accessibility_focus():
         let previous: Key = event_focused_key(runtime)
-        let focus_status: Int = event_request_focus(runtime, arena, scene, Key(hi: value.x, lo: value.y))
+        let focus_status: Int = event_request_focus(
+            runtime,
+            arena,
+            scene,
+            Key(hi: value.x, lo: value.y)
+        )
         let focused: Key = event_focused_key(runtime)
-        if focus_status == error_ok() && (previous.hi != focused.hi || previous.lo != focused.lo) && runtime.state[event_state_deferred_rebuild()] < 1:
+        if focus_status == error_ok() &&
+           (previous.hi != focused.hi || previous.lo != focused.lo) &&
+           runtime.state[event_state_deferred_rebuild()] < 1:
             runtime.state[event_state_deferred_rebuild()] = 1
         return focus_status
     if value.kind == event_kind_key_down() && value.code == event_key_tab():
@@ -930,7 +1306,9 @@ func event_apply_default(runtime: inout EventRuntime, arena: borrow SceneArena, 
         let tab_previous: Key = event_focused_key(runtime)
         let tab_focus_status: Int = event_move_focus(runtime, arena, scene, direction)
         let tab_focused: Key = event_focused_key(runtime)
-        if tab_focus_status == error_ok() && (tab_previous.hi != tab_focused.hi || tab_previous.lo != tab_focused.lo) && runtime.state[event_state_deferred_rebuild()] < 1:
+        if tab_focus_status == error_ok() &&
+           (tab_previous.hi != tab_focused.hi || tab_previous.lo != tab_focused.lo) &&
+           runtime.state[event_state_deferred_rebuild()] < 1:
             runtime.state[event_state_deferred_rebuild()] = 1
         return tab_focus_status
     return error_ok()

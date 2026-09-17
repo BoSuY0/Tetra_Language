@@ -1,0 +1,94 @@
+// Stable Surface 2 application runtime smoke: opens a headless window through
+// lib.core.surface_runtime, declares a view with the Morph builder, renders one
+// frame, injects a pointer press and routes the resulting action.
+module examples.core.surface_app.core_surface_runtime_smoke
+
+import lib.core.scene as scene
+import lib.core.morph as morph
+import lib.core.surface_runtime as runtime
+
+struct State:
+    pressed: Int
+    revision: Int
+
+enum Action:
+    case press
+
+func init() -> State:
+    return State(pressed: 0, revision: 0)
+
+func update(state: inout State, action: Action) -> scene.UpdateResult:
+    state.pressed = state.pressed + 1
+    state.revision = state.revision + 1
+    return scene.update_result(1, 0, 0, 0, false, 0, 0, state.revision)
+
+func view(state: borrow State, window: inout scene.WindowRuntime) -> Int
+uses alloc, mem:
+    var token_words: []i32 = core.make_i32(morph.precision_token_word_count())
+    var layout_words: []i32 = core.make_i32(scene.layout_constraints_word_count())
+    var slots: []i32 = core.make_i32(morph.ui_stack_capacity())
+    var epochs: []i32 = core.make_i32(morph.ui_stack_capacity())
+    let tokens: morph.TokenTable = morph.precision_token_table(token_words)
+    var ui: morph.Ui = morph.ui_init(
+        tokens,
+        layout_words,
+        slots,
+        epochs,
+        morph.theme_light_id(),
+        morph.contrast_standard_id(),
+        morph.density_normal_id(),
+        65536
+    )
+    if !morph.ui_begin(window, ui, morph.ui_key(1)):
+        return 0
+    let body: morph.UiBox = morph.ui_box_pad(morph.ui_box_fill(), morph.px(24), morph.px(24))
+    if !morph.ui_column(window, ui, morph.ui_key(2), morph.ui_box_gap(body, morph.px(12))):
+        return 0
+    let _title: scene.NodeRef = morph.ui_heading(
+        window,
+        ui,
+        morph.ui_key(3),
+        "Surface runtime",
+        morph.ui_box_text()
+    )
+    let _press: scene.NodeRef = morph.ui_button_primary(
+        window,
+        ui,
+        morph.ui_key(4),
+        "Press",
+        7,
+        morph.ui_box_fixed(morph.px(120), morph.px(36))
+    )
+    if morph.ui_pop(ui) != scene.error_ok():
+        return 0
+    return morph.ui_end(window, ui)
+
+func main() -> Int
+uses alloc, capability, mem, surface:
+    var app: runtime.App = runtime.app_init()
+    var state: State = init()
+    var pixels: []u8 = core.make_u8(320 * 240 * 4)
+    if runtime.open_headless(app, pixels, 320, 240) != scene.error_ok():
+        return 1
+    if runtime.begin_turn(app, 0) != runtime.turn_build():
+        return 2
+    let nodes: Int = view(state, app.window)
+    if nodes != 4 || runtime.end_build(app, nodes) != scene.error_ok():
+        return 3
+    var box: []i32 = core.make_i32(4)
+    if runtime.node_box(app, morph.ui_key(4), box) != scene.error_ok():
+        return 4
+    let kind: Int = scene.event_kind_pointer_down()
+    if runtime.inject_pointer(app, kind, box[0] + 64 * 8, box[1] + 64 * 8) != scene.error_ok():
+        return 5
+    if runtime.begin_turn(app, 0) != runtime.turn_events():
+        return 6
+    while runtime.next_event(app):
+        let event: runtime.AppEvent = runtime.current_event(app)
+        if event.action == 7 && runtime.event_activates(event):
+            let _applied: Int = runtime.apply(app, update(state, Action.press))
+    if runtime.end_events(app) != scene.error_ok() || state.pressed != 1:
+        return 7
+    if runtime.close(app) != scene.error_ok():
+        return 8
+    return 42

@@ -1,0 +1,205 @@
+// Tetra Surface showcase entry: a complete desktop application authored with
+// the static init/update/view convention, the Morph declarative builder and
+// the Surface runtime. It runs natively through the Wayland Host and
+// cooperatively on wasm32-web from the same source.
+module examples.surface.app.showcase
+
+import lib.core.scene as scene
+import lib.core.morph as morph
+import lib.core.surface_runtime as runtime
+import examples.surface.app.showcase_ui as showcase_ui
+
+struct Showcase:
+    app: runtime.App
+    state: showcase_ui.State
+    storage: showcase_ui.UiStorage
+
+var showcase: Showcase
+
+func init() -> showcase_ui.State
+uses alloc, mem:
+    return showcase_ui.init()
+
+func update(
+    state: inout showcase_ui.State,
+    action: showcase_ui.Action
+) -> scene.UpdateResult:
+    return showcase_ui.update(state, action)
+
+func view(state: borrow showcase_ui.State, window: inout scene.WindowRuntime) -> Int
+uses alloc, mem:
+    var ui: morph.Ui = showcase_ui.ui_for(
+        state,
+        morph.ui_interaction_none(),
+        showcase.storage
+    )
+    return showcase_ui.view_with(window, ui, state)
+
+func dispatch(
+    app: inout runtime.App,
+    state: inout showcase_ui.State,
+    event: runtime.AppEvent
+) -> Int
+uses alloc, mem:
+    let action: Int = event.action
+    if action == showcase_ui.action_notes():
+        if runtime.editor_apply(app, state.notes, event):
+            return runtime.apply(app, update(state, showcase_ui.Action.notes_changed))
+        return scene.error_ok()
+    if !runtime.event_activates(event):
+        return scene.error_ok()
+    if action == showcase_ui.action_theme():
+        return runtime.apply(app, update(state, showcase_ui.Action.cycle_theme))
+    if action == showcase_ui.action_density():
+        return runtime.apply(app, update(state, showcase_ui.Action.cycle_density))
+    if action == showcase_ui.action_deploy():
+        return runtime.apply(app, update(state, showcase_ui.Action.deploy))
+    if action == showcase_ui.action_increment():
+        return runtime.apply(app, update(state, showcase_ui.Action.increment))
+    if action == showcase_ui.action_decrement():
+        return runtime.apply(app, update(state, showcase_ui.Action.decrement))
+    let page_base: Int = showcase_ui.action_page_base()
+    if action >= page_base && action < page_base + 4:
+        let selected: showcase_ui.Action = showcase_ui.Action.select_page(action - page_base)
+        return runtime.apply(app, update(state, selected))
+    return scene.error_ok()
+
+func backend_flag(app: borrow runtime.App) -> Int:
+    if runtime.gpu_backend(app) == runtime.backend_vulkan():
+        return 1
+    return 0
+
+// One runtime turn: build a frame or route one event batch.
+func step(timeout_ms: Int) -> Int
+uses alloc, capability, mem, surface:
+    var app: runtime.App = showcase.app
+    var state: showcase_ui.State = showcase.state
+    let turn: Int = runtime.begin_turn(app, timeout_ms)
+    var status: Int = turn
+    if turn == runtime.turn_build():
+        state.backend = backend_flag(app)
+        var ui: morph.Ui = showcase_ui.ui_for(
+            state,
+            runtime.interaction(app),
+            showcase.storage
+        )
+        let nodes: Int = showcase_ui.view_with(app.window, ui, state)
+        status = runtime.end_build(app, nodes)
+        if status == scene.error_ok() && runtime.frame_count(app) == 1:
+            status = runtime.focus(app, morph.ui_key(84))
+        // The status bar names the backend that presented the frame, so a
+        // backend change repaints once.
+        if status == scene.error_ok() && backend_flag(app) != state.backend:
+            status = runtime.request_repaint(app)
+        if status != scene.error_ok():
+            status = -status
+    else if turn == runtime.turn_events():
+        var routed: Bool = runtime.next_event(app)
+        while routed && status >= 0:
+            let event: runtime.AppEvent = runtime.current_event(app)
+            let dispatched: Int = dispatch(app, state, event)
+            if dispatched != scene.error_ok():
+                status = -dispatched
+            routed = runtime.next_event(app)
+        if status >= 0:
+            status = runtime.end_events(app)
+            if status != scene.error_ok():
+                status = -status
+    showcase.app = app
+    showcase.state = state
+    return status
+
+@export("tetra_surface_web_step")
+func web_step() -> Int
+uses alloc, capability, mem, surface:
+    let status: Int = step(0)
+    if status == runtime.turn_quit() || status < 0:
+        var app: runtime.App = showcase.app
+        let _closed: Int = runtime.close(app)
+        showcase.app = app
+        return 1
+    return 0
+
+@export("tetra_surface_web_animation_active")
+func web_animation_active() -> Int:
+    if runtime.animation_active(showcase.app):
+        return 1
+    return 0
+
+@export("tetra_surface_web_profile")
+func web_profile(index: Int) -> Int:
+    return runtime.profile_word(showcase.app, index)
+
+// Headless self-check used when no display is available: build one frame at
+// the window size and press the deploy action through the runtime.
+func self_check() -> Int
+uses alloc, capability, mem, surface:
+    var app: runtime.App = runtime.app_init()
+    var pixels: []u8 = core.make_u8(1120 * 720 * 4)
+    let opened: Int = runtime.open_headless(app, pixels, 1120, 720)
+    if opened != scene.error_ok():
+        return opened
+    showcase.app = app
+    if step(0) != scene.error_ok():
+        return 1
+    var box: []i32 = core.make_i32(4)
+    var running: runtime.App = showcase.app
+    if runtime.node_box(running, morph.ui_key(8), box) != scene.error_ok():
+        return 2
+    let kind: Int = scene.event_kind_pointer_down()
+    let injected: Int = runtime.inject_pointer(running, kind, box[0] + 64 * 8, box[1] + 64 * 8)
+    showcase.app = running
+    if injected != scene.error_ok():
+        return 3
+    // The press moves focus away from the notes editor first, so allow a
+    // few turns for the activation to reach the reducer.
+    var rounds: Int = 0
+    while rounds < 4 && showcase.state.deploys != 1:
+        if step(0) < 0:
+            return 4
+        rounds = rounds + 1
+    if showcase.state.deploys != 1:
+        return 5
+    running = showcase.app
+    let closed: Int = runtime.close(running)
+    showcase.app = running
+    return closed
+
+func main() -> Int
+uses alloc, capability, mem, surface:
+    var app: runtime.App = runtime.app_init()
+    // Present through Vulkan when the host has a device; otherwise the CPU.
+    let _mode: Int = runtime.set_gpu_mode(app, runtime.gpu_mode_prefer())
+    var state: showcase_ui.State = init()
+    var token_words: []i32 = core.make_i32(morph.precision_token_word_count())
+    var layout_words: []i32 = core.make_i32(scene.layout_constraints_word_count())
+    var parent_slots: []i32 = core.make_i32(morph.ui_stack_capacity())
+    var parent_epochs: []i32 = core.make_i32(morph.ui_stack_capacity())
+    var storage: showcase_ui.UiStorage = showcase_ui.UiStorage(
+        token_words: token_words,
+        layout_words: layout_words,
+        parent_slots: parent_slots,
+        parent_epochs: parent_epochs,
+    )
+    var local: Showcase = Showcase(
+        app: app,
+        state: state,
+        storage: storage,
+    )
+    showcase = local
+    var opening: runtime.App = showcase.app
+    let opened: Int = runtime.open(opening, "Tetra Surface Showcase", 1120, 720)
+    showcase.app = opening
+    if opened != scene.error_ok():
+        return self_check()
+    if runtime.is_cooperative(showcase.app):
+        return 0
+    var status: Int = 0
+    while status >= 0 && status != runtime.turn_quit():
+        status = step(-1)
+    var running: runtime.App = showcase.app
+    let closed: Int = runtime.close(running)
+    showcase.app = running
+    if status < 0:
+        return -status
+    return closed

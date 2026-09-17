@@ -1,0 +1,1886 @@
+// Surface 2 application runtime. One caller-owned App value owns the window,
+// fonts, event routing, layout, text, DisplayList, damage, renderer/presenter
+// policy, persistence and clipboard plumbing so an application is only its
+// static init/update/view plus a short main loop. No closure, function value
+// or callback crosses this module: the application drives turns explicitly.
+// Effects: alloc, capability, mem, surface
+// ```tetra doctest
+// func surface_runtime_doctest() -> Int:
+//     return lib.core.surface_runtime.turn_build()
+// ```
+module lib.core.surface_runtime
+
+import lib.core.scene as scene
+import lib.core.morph as morph
+import lib.core.surface as surface
+import lib.core.text as text
+import lib.core.surface_text_frame as text_frame
+import lib.core.surface_host_v2 as host_packet
+import lib.core.surface_loop as surface_loop
+import lib.core.surface_motion as motion
+import lib.core.surface_host_runtime_v2 as host_runtime
+import lib.core.surface_frame as frame
+import lib.core.surface_renderer as cpu
+import lib.core.surface_gpu as gpu
+import lib.core.surface_presenter_vulkan_v2 as presenter
+
+// One routed interaction delivered to the application. `action` is the
+// application action id authored on the target node; `key` is that node's
+// key. Text payloads are read through event_text().
+struct AppEvent:
+    valid: Bool
+    kind: Int
+    action: Int
+    key: scene.Key
+    event: scene.UiEvent
+    text_start: Int
+    text_len: Int
+
+struct App:
+    scene_words: []i32
+    scene_bytes: []u8
+    window: scene.WindowRuntime
+    width_26_6: Int
+    height_26_6: Int
+    scale_26_6: Int
+    text_scale_16_16: Int
+    spec_words: []i32
+    handle_words: []i32
+    handle: Int
+    common_font: surface.FontRegistration
+    emoji_font: surface.FontRegistration
+    arabic_font: surface.FontRegistration
+    fallback_handles: []i32
+    fallback: text.FontFallbackChain
+    event_words: []i32
+    event_text: []u8
+    event_route: []i32
+    event_state: []i32
+    events: scene.EventRuntime
+    host_words: []i32
+    retry_words: []i32
+    required_words: []i32
+    metrics_words: []i32
+    diff_index: []i32
+    diff_entries: []i32
+    diff_counts: []i32
+    layout_entries: []i32
+    layout_index: []i32
+    dirty_roots: []i32
+    layout_cache: scene.LayoutCache
+    intrinsic_words: []i32
+    intrinsic: scene.IntrinsicMeasurements
+    run_words: []i32
+    glyph_words: []i32
+    glyph_entries: []i32
+    glyph_pixels: []u8
+    text_builder: text_frame.TextFrameBuilder
+    text_scratch: []u8
+    shape_scratch: []i32
+    raster_scratch: []u8
+    glyph_metrics: []i32
+    text_required: []i32
+    display_words: []i32
+    display_spans: []i32
+    display: scene.DisplayList
+    previous_scene: scene.ResolvedScene
+    previous_display: scene.DisplayList
+    tile_words: []i32
+    damage_plan: frame.FramePlan
+    hashes: []i32
+    runtime_metrics: []i32
+    allocation_before: []i32
+    allocation_after: []i32
+    gpu_policy: gpu.GpuPolicy
+    gpu_device: []i32
+    gpu_command_scratch: []i32
+    gpu_resource_packet: []i32
+    gpu_backend: []i32
+    gpu_probe_metrics: []i32
+    gpu_probe_cpu_us: Int
+    gpu_probe_gpu_us: Int
+    gpu_probe_equivalent: Bool
+    gpu_probe_status: Int
+    gpu_device_created: Bool
+    gpu_mode: Int
+    motion_words: []i32
+    motion_scheduler: motion.MotionScheduler
+    motion_override_words: []i32
+    motion_overrides: scene.MotionOverrides
+    motion_keys: []i32
+    shadow_cache_words: []i32
+    shadow_cache_pixels: []u8
+    shadow_cache: cpu.ShadowCache
+    render_scratch: []u8
+    render_clips: []i32
+    display_storage: []u8
+    resource_storage: []u8
+    damage_storage: []u8
+    metrics_storage: []u8
+    packet_storage: []u8
+    accessibility_storage: []u8
+    lease_words: []i32
+    scheduler: surface_loop.FrameScheduler
+    settings_bytes: []u8
+    settings_required: []i32
+    clipboard_bytes: []u8
+    clipboard_required: []i32
+    profile_words: []i32
+    headless: Bool
+    headless_pixels: []u8
+    headless_surface: cpu.CpuSurface
+    hovered: scene.Key
+    pressed: scene.Key
+    pending_focus: scene.Key
+    batch_count: Int
+    event_index: Int
+    route_index: Int
+    route_active: Bool
+    saw_pointer_move: Bool
+    pointer_move_target: scene.Key
+    current: AppEvent
+    quit: Bool
+    diagnostic: Int
+    effects: Int
+    frame_count: Int
+    initialized: Bool
+    cooperative: Bool
+
+func turn_idle() -> Int:
+    return 0
+
+func turn_build() -> Int:
+    return 1
+
+func turn_events() -> Int:
+    return 2
+
+func turn_quit() -> Int:
+    return 3
+
+func event_none() -> AppEvent:
+    return AppEvent(
+        valid: false,
+        kind: 0,
+        action: 0,
+        key: scene.key_none(),
+        event: scene.ui_event(scene.event_kind_none(), 0, 0, 0, 0, 0, 0, 0),
+        text_start: 0,
+        text_len: 0,
+    )
+
+// Allocates every bounded buffer once. Sizes cover a 1280x800 window at 2x
+// with a few hundred nodes; nothing else allocates per frame.
+// Nodes one committed scene can hold. Every per-node buffer is sized from it.
+func node_capacity() -> Int:
+    return 1024
+
+// Scene arena words for two banks of `node_capacity()` fully styled nodes.
+func scene_word_capacity() -> Int:
+    return 2 * 128 * node_capacity()
+
+func app_init() -> App
+uses alloc, mem:
+    var words: []i32 = core.make_i32(scene_word_capacity())
+    var bytes: []u8 = core.make_u8(65536)
+    var event_words: []i32 = core.make_i32(256)
+    var event_text: []u8 = core.make_u8(2048)
+    var event_route: []i32 = core.make_i32(1024)
+    var event_state: []i32 = core.make_i32(scene.event_runtime_state_len())
+    var layout_entries: []i32 = core.make_i32(20 * node_capacity())
+    var layout_index: []i32 = core.make_i32(2 * node_capacity() + 2)
+    var dirty_roots: []i32 = core.make_i32(node_capacity() + 2)
+    var intrinsic_words: []i32 = core.make_i32(1)
+    var run_words: []i32 = core.make_i32(32768)
+    var glyph_words: []i32 = core.make_i32(131072)
+    var glyph_entries: []i32 = core.make_i32(65536)
+    var glyph_pixels: []u8 = core.make_u8(2097152)
+    var display_words: []i32 = core.make_i32(262144)
+    var display_spans: []i32 = core.make_i32(8192)
+    var tile_words: []i32 = core.make_i32(16384)
+    var motion_words: []i32 = core.make_i32(motion.track_stride() * 4)
+    var motion_override_words: []i32 = core.make_i32(scene.motion_override_stride() * 5)
+    var shadow_cache_words: []i32 = core.make_i32(40)
+    var shadow_cache_pixels: []u8 = core.make_u8(1048576)
+    let gpu_scratch_len: Int = 3 +
+        gpu.mixed_command_limit() * 11 +
+        gpu.mixed_resource_word_limit()
+    var alloc_spec_words: []i32 = core.make_i32(64)
+    var alloc_handle_words: []i32 = core.make_i32(1)
+    var alloc_fallback_handles: []i32 = core.make_i32(3)
+    var alloc_host_words: []i32 = core.make_i32(256)
+    var alloc_retry_words: []i32 = core.make_i32(4096)
+    var alloc_required_words: []i32 = core.make_i32(1)
+    var alloc_metrics_words: []i32 = core.make_i32(host_runtime.window_metrics_word_count())
+    var alloc_diff_index: []i32 = core.make_i32(scene.diff_index_required(node_capacity()))
+    var alloc_diff_entries: []i32 = core.make_i32(
+        scene.diff_entries_required(node_capacity() * 2)
+    )
+    var alloc_diff_counts: []i32 = core.make_i32(scene.diff_count_len())
+    var alloc_text_scratch: []u8 = core.make_u8(2048)
+    var alloc_shape_scratch: []i32 = core.make_i32(4096)
+    var alloc_raster_scratch: []u8 = core.make_u8(32768)
+    var alloc_glyph_metrics: []i32 = core.make_i32(8)
+    var alloc_text_required: []i32 = core.make_i32(1)
+    var alloc_hashes: []i32 = core.make_i32(24)
+    var alloc_runtime_metrics: []i32 = core.make_i32(8)
+    var alloc_allocation_before: []i32 = core.make_i32(4)
+    var alloc_allocation_after: []i32 = core.make_i32(4)
+    var alloc_gpu_device: []i32 = core.make_i32(32)
+    var alloc_gpu_command_scratch: []i32 = core.make_i32(gpu_scratch_len)
+    var alloc_gpu_resource_packet: []i32 = core.make_i32(gpu.mixed_resource_word_limit())
+    var alloc_gpu_backend: []i32 = core.make_i32(1)
+    var alloc_gpu_probe_metrics: []i32 = core.make_i32(12)
+    var alloc_motion_keys: []i32 = core.make_i32(8)
+    var alloc_render_scratch: []u8 = core.make_u8(8388608)
+    var alloc_render_clips: []i32 = core.make_i32(512)
+    var alloc_display_storage: []u8 = core.make_u8(1048576)
+    var alloc_resource_storage: []u8 = core.make_u8(4194304)
+    var alloc_damage_storage: []u8 = core.make_u8(65536)
+    var alloc_metrics_storage: []u8 = core.make_u8(48)
+    var alloc_packet_storage: []u8 = core.make_u8(8388608)
+    var alloc_accessibility_storage: []u8 = core.make_u8(262144)
+    var alloc_lease_words: []i32 = core.make_i32(6)
+    var alloc_settings_bytes: []u8 = core.make_u8(4096)
+    var alloc_settings_required: []i32 = core.make_i32(1)
+    var alloc_clipboard_bytes: []u8 = core.make_u8(4096)
+    var alloc_clipboard_required: []i32 = core.make_i32(1)
+    var alloc_profile_words: []i32 = core.make_i32(16)
+    var alloc_headless_pixels: []u8 = core.make_u8(0)
+    var fallback_seed: []i32 = core.make_i32(3)
+    var empty_pixels: []u8 = core.make_u8(0)
+    var empty_scratch: []u8 = core.make_u8(0)
+    var empty_clips: []i32 = core.make_i32(0)
+    var window: scene.WindowRuntime = scene.window_init(words, bytes, 1)
+    var display: scene.DisplayList = scene.display_list_init(display_words, display_spans)
+    return App(
+        scene_words: words,
+        scene_bytes: bytes,
+        window: window,
+        width_26_6: 0,
+        height_26_6: 0,
+        scale_26_6: 64,
+        text_scale_16_16: 65536,
+        spec_words: alloc_spec_words,
+        handle_words: alloc_handle_words,
+        handle: 0,
+        common_font: surface.FontRegistration(status: -1, font: surface.FontHandle(value: 0)),
+        emoji_font: surface.FontRegistration(status: -1, font: surface.FontHandle(value: 0)),
+        arabic_font: surface.FontRegistration(status: -1, font: surface.FontHandle(value: 0)),
+        fallback_handles: alloc_fallback_handles,
+        fallback: text.font_fallback_chain(fallback_seed, 0, text.font_pack_emoji()),
+        event_words: event_words,
+        event_text: event_text,
+        event_route: event_route,
+        event_state: event_state,
+        events: scene.event_runtime_init(event_words, event_text, event_route, event_state),
+        host_words: alloc_host_words,
+        retry_words: alloc_retry_words,
+        required_words: alloc_required_words,
+        metrics_words: alloc_metrics_words,
+        diff_index: alloc_diff_index,
+        diff_entries: alloc_diff_entries,
+        diff_counts: alloc_diff_counts,
+        layout_entries: layout_entries,
+        layout_index: layout_index,
+        dirty_roots: dirty_roots,
+        layout_cache: scene.layout_cache_init(layout_entries, layout_index, dirty_roots),
+        intrinsic_words: intrinsic_words,
+        intrinsic: scene.intrinsic_measurements(intrinsic_words, 0),
+        run_words: run_words,
+        glyph_words: glyph_words,
+        glyph_entries: glyph_entries,
+        glyph_pixels: glyph_pixels,
+        text_builder: text_frame.init(run_words, glyph_words, glyph_entries, glyph_pixels),
+        text_scratch: alloc_text_scratch,
+        shape_scratch: alloc_shape_scratch,
+        raster_scratch: alloc_raster_scratch,
+        glyph_metrics: alloc_glyph_metrics,
+        text_required: alloc_text_required,
+        display_words: display_words,
+        display_spans: display_spans,
+        display: display,
+        previous_scene: scene.resolved_scene(window.scene),
+        previous_display: display,
+        tile_words: tile_words,
+        damage_plan: frame.init(tile_words),
+        hashes: alloc_hashes,
+        runtime_metrics: alloc_runtime_metrics,
+        allocation_before: alloc_allocation_before,
+        allocation_after: alloc_allocation_after,
+        gpu_policy: gpu.policy(16777216),
+        gpu_device: alloc_gpu_device,
+        gpu_command_scratch: alloc_gpu_command_scratch,
+        gpu_resource_packet: alloc_gpu_resource_packet,
+        gpu_backend: alloc_gpu_backend,
+        gpu_probe_metrics: alloc_gpu_probe_metrics,
+        gpu_probe_cpu_us: 0,
+        gpu_probe_gpu_us: 0,
+        gpu_probe_equivalent: false,
+        gpu_probe_status: 0,
+        gpu_device_created: false,
+        gpu_mode: 0,
+        motion_words: motion_words,
+        motion_scheduler: motion.scheduler(motion_words, false),
+        motion_override_words: motion_override_words,
+        motion_overrides: scene.motion_overrides(motion_override_words, 1),
+        motion_keys: alloc_motion_keys,
+        shadow_cache_words: shadow_cache_words,
+        shadow_cache_pixels: shadow_cache_pixels,
+        shadow_cache: cpu.shadow_cache_init(shadow_cache_words, shadow_cache_pixels),
+        render_scratch: alloc_render_scratch,
+        render_clips: alloc_render_clips,
+        display_storage: alloc_display_storage,
+        resource_storage: alloc_resource_storage,
+        damage_storage: alloc_damage_storage,
+        metrics_storage: alloc_metrics_storage,
+        packet_storage: alloc_packet_storage,
+        accessibility_storage: alloc_accessibility_storage,
+        lease_words: alloc_lease_words,
+        scheduler: surface_loop.scheduler_init(),
+        settings_bytes: alloc_settings_bytes,
+        settings_required: alloc_settings_required,
+        clipboard_bytes: alloc_clipboard_bytes,
+        clipboard_required: alloc_clipboard_required,
+        profile_words: alloc_profile_words,
+        headless: false,
+        headless_pixels: alloc_headless_pixels,
+        headless_surface: cpu.init(empty_pixels, empty_scratch, empty_clips, 0, 0, 0),
+        hovered: scene.key_none(),
+        pressed: scene.key_none(),
+        pending_focus: scene.key_none(),
+        batch_count: 0,
+        event_index: 0,
+        route_index: 0,
+        route_active: false,
+        saw_pointer_move: false,
+        pointer_move_target: scene.key_none(),
+        current: event_none(),
+        quit: false,
+        diagnostic: 0,
+        effects: 0,
+        frame_count: 0,
+        initialized: false,
+        cooperative: false,
+    )
+
+func release_fonts(app: inout App) -> Int
+uses mem, surface:
+    var status: Int = scene.error_ok()
+    if app.common_font.status == surface.text_status_ok():
+        if surface.release_font(app.common_font.font) != surface.text_status_ok():
+            status = scene.error_state()
+        app.common_font.status = -1
+    if app.emoji_font.status == surface.text_status_ok():
+        if surface.release_font(app.emoji_font.font) != surface.text_status_ok():
+            status = scene.error_state()
+        app.emoji_font.status = -1
+    if app.arabic_font.status == surface.text_status_ok():
+        if surface.release_font(app.arabic_font.font) != surface.text_status_ok():
+            status = scene.error_state()
+        app.arabic_font.status = -1
+    return status
+
+func register_fonts(app: inout App) -> Int
+uses alloc, mem, surface:
+    var font_handle_words: []i32 = core.make_i32(1)
+    app.common_font = surface.register_font_pack(text.font_pack_common(), font_handle_words)
+    app.emoji_font = surface.register_font_pack(text.font_pack_emoji(), font_handle_words)
+    app.arabic_font = surface.register_font_pack(text.font_pack_arabic(), font_handle_words)
+    if app.common_font.status != surface.text_status_ok() ||
+       app.emoji_font.status != surface.text_status_ok() ||
+       app.arabic_font.status != surface.text_status_ok():
+        let _release: Int = release_fonts(app)
+        return scene.error_state()
+    app.fallback_handles[0] = app.common_font.font.value
+    app.fallback_handles[1] = app.emoji_font.font.value
+    app.fallback_handles[2] = app.arabic_font.font.value
+    app.fallback = text.font_fallback_chain(app.fallback_handles, 3, text.font_pack_emoji())
+    return scene.error_ok()
+
+func reset_runtime_state(app: inout App) -> Int
+uses mem:
+    app.events = scene.event_runtime_init(
+        app.event_words,
+        app.event_text,
+        app.event_route,
+        app.event_state
+    )
+    if scene.event_runtime_reset(app.events) != scene.error_ok():
+        return scene.error_state()
+    app.layout_cache = scene.layout_cache_init(
+        app.layout_entries,
+        app.layout_index,
+        app.dirty_roots
+    )
+    app.intrinsic = scene.intrinsic_measurements(app.intrinsic_words, 0)
+    app.text_builder = text_frame.init(
+        app.run_words,
+        app.glyph_words,
+        app.glyph_entries,
+        app.glyph_pixels
+    )
+    app.display = scene.display_list_init(app.display_words, app.display_spans)
+    app.damage_plan = frame.init(app.tile_words)
+    app.gpu_policy = gpu.policy(16777216)
+    app.gpu_probe_cpu_us = 0
+    app.gpu_probe_gpu_us = 0
+    app.gpu_probe_equivalent = false
+    app.gpu_probe_status = 0
+    app.gpu_device_created = false
+    app.motion_scheduler = motion.scheduler(app.motion_words, false)
+    app.motion_overrides = scene.motion_overrides(app.motion_override_words, 1)
+    var key_index: Int = 0
+    while key_index < app.motion_keys.len:
+        app.motion_keys[key_index] = 0
+        key_index = key_index + 1
+    app.shadow_cache = cpu.shadow_cache_init(app.shadow_cache_words, app.shadow_cache_pixels)
+    app.scheduler = surface_loop.scheduler_init()
+    app.hovered = scene.key_none()
+    app.pressed = scene.key_none()
+    app.pending_focus = scene.key_none()
+    app.batch_count = 0
+    app.event_index = 0
+    app.route_index = 0
+    app.route_active = false
+    app.current = event_none()
+    app.quit = false
+    app.diagnostic = 0
+    app.effects = 0
+    app.frame_count = 0
+    return scene.error_ok()
+
+// Opens a native window through the in-process Host and binds the scene to
+// its handle. Fonts are registered from the pinned packs.
+func open(app: inout App, title: borrow String, width_px: Int, height_px: Int) -> Int
+uses alloc, mem, surface:
+    if app.initialized || width_px <= 0 || height_px <= 0:
+        return scene.error_state()
+    app.headless = false
+    app.width_26_6 = width_px * 64
+    app.height_26_6 = height_px * 64
+    app.scale_26_6 = 64
+    let open_status: Int = host_runtime.window_create_configured(
+        app.spec_words,
+        app.handle_words,
+        app.width_26_6,
+        app.height_26_6,
+        app.scale_26_6,
+        0,
+        0,
+        title
+    )
+    if open_status != scene.error_ok():
+        return open_status
+    app.handle = app.handle_words[0]
+    app.window = scene.window_init(app.scene_words, app.scene_bytes, app.handle)
+    let metrics_status: Int = host_runtime.metrics(
+        app.handle,
+        host_runtime.metrics_window(),
+        app.metrics_words
+    )
+    if metrics_status != scene.error_ok():
+        let _close: Int = host_runtime.window_destroy(app.handle)
+        return metrics_status
+    app.width_26_6 = host_runtime.window_metrics_width_26_6(app.metrics_words)
+    app.height_26_6 = host_runtime.window_metrics_height_26_6(app.metrics_words)
+    app.scale_26_6 = host_runtime.window_metrics_scale_26_6(app.metrics_words)
+    let model: Int = host_runtime.window_metrics_execution_model(app.metrics_words)
+    app.cooperative = model == host_runtime.execution_model_cooperative()
+    let synchronized: Int = scene.window_set_metrics(
+        app.window,
+        app.width_26_6,
+        app.height_26_6,
+        app.scale_26_6,
+        app.text_scale_16_16
+    )
+    if synchronized != scene.error_ok():
+        let _close_metrics: Int = host_runtime.window_destroy(app.handle)
+        return synchronized
+    let font_status: Int = register_fonts(app)
+    if font_status != scene.error_ok():
+        let _close_fonts: Int = host_runtime.window_destroy(app.handle)
+        return font_status
+    if reset_runtime_state(app) != scene.error_ok():
+        let _release: Int = release_fonts(app)
+        let _close_state: Int = host_runtime.window_destroy(app.handle)
+        return scene.error_state()
+    app.initialized = true
+    return scene.error_ok()
+
+// Opens a deterministic in-process target without a Host. Frames render
+// into the caller-owned BGRA `pixels` through the same canonical renderer,
+// and events are injected with inject()/inject_text().
+func open_headless(app: inout App, pixels: []u8, width_px: Int, height_px: Int) -> Int
+uses alloc, mem, surface:
+    if app.initialized || width_px <= 0 || height_px <= 0 || width_px * height_px > 4194304:
+        return scene.error_state()
+    if pixels.len < width_px * height_px * 4:
+        return scene.error_capacity()
+    app.headless = true
+    app.cooperative = false
+    app.handle = 1
+    app.width_26_6 = width_px * 64
+    app.height_26_6 = height_px * 64
+    app.scale_26_6 = 64
+    app.window = scene.window_init(app.scene_words, app.scene_bytes, app.handle)
+    let metrics_status: Int = scene.window_set_metrics(
+        app.window,
+        app.width_26_6,
+        app.height_26_6,
+        app.scale_26_6,
+        app.text_scale_16_16
+    )
+    if metrics_status != scene.error_ok():
+        return metrics_status
+    app.headless_pixels = pixels
+    app.headless_surface = cpu.init(
+        pixels,
+        app.render_scratch,
+        app.render_clips,
+        width_px,
+        height_px,
+        width_px * 4
+    )
+    let font_status: Int = register_fonts(app)
+    if font_status != scene.error_ok():
+        return font_status
+    if reset_runtime_state(app) != scene.error_ok():
+        let _release: Int = release_fonts(app)
+        return scene.error_state()
+    app.initialized = true
+    return scene.error_ok()
+
+func is_open(app: borrow App) -> Bool:
+    return app.initialized
+
+func is_headless(app: borrow App) -> Bool:
+    return app.headless
+
+func is_cooperative(app: borrow App) -> Bool:
+    return app.cooperative
+
+func frame_count(app: borrow App) -> Int:
+    return app.frame_count
+
+func diagnostic(app: borrow App) -> Int:
+    return app.diagnostic
+
+func width_26_6(app: borrow App) -> Int:
+    return scene.window_width_26_6(app.window)
+
+func height_26_6(app: borrow App) -> Int:
+    return scene.window_height_26_6(app.window)
+
+func text_scale_16_16(app: borrow App) -> Int:
+    return app.text_scale_16_16
+
+// Requests a new typography scale; the next build re-lays out every node.
+func set_text_scale(app: inout App, scale_16_16: Int) -> Int
+uses mem:
+    if scale_16_16 < 16384 || scale_16_16 > 262144:
+        return scene.error_invalid()
+    if app.text_scale_16_16 != scale_16_16:
+        app.text_scale_16_16 = scale_16_16
+        return request_rebuild(app)
+    return scene.error_ok()
+
+func request_rebuild(app: inout App) -> Int
+uses mem:
+    if surface_loop.scheduler_request_frame(app.scheduler, surface_loop.dirty_scene()) !=
+       surface_loop.status_ok():
+        return scene.error_state()
+    return scene.error_ok()
+
+func request_repaint(app: inout App) -> Int
+uses mem:
+    if surface_loop.scheduler_request_frame(app.scheduler, surface_loop.dirty_paint()) !=
+       surface_loop.status_ok():
+        return scene.error_state()
+    return scene.error_ok()
+
+func focused_key(app: borrow App) -> scene.Key:
+    return scene.event_focused_key(app.events)
+
+func hovered_key(app: borrow App) -> scene.Key:
+    return app.hovered
+
+func pressed_key(app: borrow App) -> scene.Key:
+    return app.pressed
+
+// Interaction facts for the next view build.
+func interaction(app: borrow App) -> morph.UiInteraction:
+    return morph.ui_interaction(scene.event_focused_key(app.events), app.hovered, app.pressed)
+
+// Moves keyboard focus to `key` after the next committed scene.
+func focus(app: inout App, key: scene.Key) -> Int
+uses mem:
+    app.pending_focus = key
+    return request_rebuild(app)
+
+func take_effects(app: inout App) -> Int
+uses mem:
+    let value: Int = app.effects
+    app.effects = 0
+    return value
+
+// Starts an opacity animation for the node with `key`. The value is sampled
+// each animated frame and applied as a motion override.
+func animate_opacity(app: inout App, key: scene.Key, duration_ms: Int, from: Int, to: Int) -> Int
+uses mem, surface:
+    let now_ms: Int = surface.now_ms()
+    if now_ms < 0:
+        return scene.error_state()
+    var slot: Int = -1
+    var index: Int = 0
+    while index < app.motion_keys.len / 2:
+        let hi: Int = app.motion_keys[index * 2]
+        let lo: Int = app.motion_keys[index * 2 + 1]
+        if hi == key.hi && lo == key.lo:
+            slot = index
+        else if slot < 0 && hi == 0 && lo == 0:
+            slot = index
+        index = index + 1
+    if slot < 0:
+        return scene.error_capacity()
+    app.motion_keys[slot * 2] = key.hi
+    app.motion_keys[slot * 2 + 1] = key.lo
+    let started: Int = motion.start(
+        app.motion_scheduler,
+        motion.key(key.hi, key.lo),
+        now_ms,
+        duration_ms,
+        from,
+        to,
+        motion.easing_linear()
+    )
+    if started != motion.status_ok():
+        return scene.error_state()
+    if motion.sync_frame_scheduler(app.motion_scheduler, app.scheduler) != motion.status_ok():
+        return scene.error_state()
+    return request_repaint(app)
+
+func animation_active(app: borrow App) -> Bool:
+    return app.initialized && app.scheduler.animations > 0
+
+func clipboard_write(app: inout App, bytes: borrow []u8) -> Int
+uses mem, surface:
+    if !app.initialized || app.headless:
+        return scene.error_unsupported()
+    if bytes.len > app.clipboard_bytes.len:
+        return scene.error_capacity()
+    var index: Int = 0
+    while index < bytes.len:
+        app.clipboard_bytes[index] = bytes[index]
+        index = index + 1
+    var exact: []u8 = app.clipboard_bytes.prefix(bytes.len)
+    return host_runtime.clipboard(
+        app.handle,
+        host_runtime.clipboard_write(),
+        exact,
+        app.clipboard_required
+    )
+
+// Reads the clipboard into `out` and returns the byte count or a negative
+// scene error code.
+func clipboard_read(app: inout App, out: inout []u8) -> Int
+uses mem, surface:
+    if !app.initialized || app.headless:
+        return -scene.error_unsupported()
+    let status: Int = host_runtime.clipboard(
+        app.handle,
+        host_runtime.clipboard_read(),
+        app.clipboard_bytes,
+        app.clipboard_required
+    )
+    if status != scene.error_ok():
+        return -status
+    let count: Int = app.clipboard_required[0]
+    if count < 0 || count > app.clipboard_bytes.len || count > out.len:
+        return -scene.error_capacity()
+    var index: Int = 0
+    while index < count:
+        out[index] = app.clipboard_bytes[index]
+        index = index + 1
+    return count
+
+// Loads persisted bytes for `key` into `out`; returns the byte count, zero
+// when nothing was stored, or a negative scene error code.
+func settings_load(app: inout App, key: borrow []u8, out: inout []u8) -> Int
+uses mem, surface:
+    if !app.initialized:
+        return -scene.error_state()
+    if app.headless:
+        return 0
+    let status: Int = host_runtime.settings(
+        app.handle,
+        host_runtime.settings_load(),
+        key,
+        app.settings_bytes,
+        app.settings_required
+    )
+    if status == scene.error_unsupported():
+        return 0
+    if status != scene.error_ok():
+        return -status
+    let count: Int = app.settings_required[0]
+    if count < 0 || count > app.settings_bytes.len || count > out.len:
+        return -scene.error_capacity()
+    var index: Int = 0
+    while index < count:
+        out[index] = app.settings_bytes[index]
+        index = index + 1
+    return count
+
+func settings_save(app: inout App, key: borrow []u8, bytes: borrow []u8) -> Int
+uses mem, surface:
+    if !app.initialized:
+        return scene.error_state()
+    if app.headless:
+        return scene.error_ok()
+    if bytes.len > app.settings_bytes.len:
+        return scene.error_capacity()
+    var index: Int = 0
+    while index < bytes.len:
+        app.settings_bytes[index] = bytes[index]
+        index = index + 1
+    var exact: []u8 = app.settings_bytes.prefix(bytes.len)
+    let status: Int = host_runtime.settings(
+        app.handle,
+        host_runtime.settings_save(),
+        key,
+        exact,
+        app.settings_required
+    )
+    if status == scene.error_unsupported():
+        return scene.error_ok()
+    return status
+
+// ---------------------------------------------------------------------------
+// Turns
+
+func drain_host_events(app: inout App, timeout_ms: Int) -> Int
+uses alloc, mem, surface:
+    let wait_status: Int = host_runtime.wait_events(
+        app.host_words,
+        app.required_words,
+        timeout_ms
+    )
+    var used: Int = app.required_words[0]
+    var packet_words: []i32 = app.host_words
+    if wait_status == scene.error_capacity():
+        if used < host_packet.event_packet_header_words() || used > app.retry_words.len:
+            return scene.error_capacity()
+        let retry_status: Int = host_runtime.wait_events(
+            app.retry_words,
+            app.required_words,
+            timeout_ms
+        )
+        if retry_status != scene.error_ok():
+            return retry_status
+        used = app.required_words[0]
+        packet_words = app.retry_words
+    else if wait_status != scene.error_ok():
+        return wait_status
+    if used < host_packet.event_packet_header_words() || used > packet_words.len:
+        return scene.error_capacity()
+    let exact: []i32 = packet_words.prefix(used)
+    let drained: Int = host_packet.drain_event_packet(app.events, exact.borrow())
+    if drained != scene.error_ok():
+        return drained
+    app.batch_count = host_packet.event_packet_count(exact.borrow())
+    return scene.error_ok()
+
+// Decides the next unit of work. Returns turn_build() when the application
+// must call its view and then end_build(); turn_events() when routed events
+// are ready for next_event()/apply()/end_events(); turn_idle() when a
+// cooperative host has nothing to do; turn_quit() after close was requested;
+// or a negative scene error code.
+func begin_turn(app: inout App, timeout_ms: Int) -> Int
+uses alloc, capability, mem, surface:
+    if !app.initialized:
+        return -scene.error_state()
+    if app.quit:
+        return turn_quit()
+    if app.diagnostic != 0:
+        return -app.diagnostic
+    let should_build: Bool = surface_loop.scheduler_should_build(app.scheduler)
+    if should_build && !app.headless && timeout_ms < 0 && app.scheduler.animations > 0:
+        // A blocking native loop lets compositor release/frame callbacks
+        // arrive before it attempts the next persistent-buffer frame.
+        let paced: Int = drain_host_events(app, 16)
+        if paced != scene.error_ok():
+            return -paced
+        return start_event_batch(app)
+    if should_build:
+        let prepared: Int = prepare_build(app)
+        if prepared != scene.error_ok():
+            return -prepared
+        return turn_build()
+    if app.headless:
+        app.batch_count = scene.event_count(app.events)
+        if app.batch_count <= 0:
+            return turn_idle()
+        return start_event_batch(app)
+    if !surface_loop.scheduler_should_wait(app.scheduler):
+        return turn_idle()
+    if surface_loop.scheduler_host_waited(app.scheduler) != surface_loop.status_ok():
+        return -scene.error_state()
+    let drained: Int = drain_host_events(app, timeout_ms)
+    if drained != scene.error_ok():
+        return -drained
+    return start_event_batch(app)
+
+func start_event_batch(app: inout App) -> Int
+uses mem:
+    app.event_index = 0
+    app.route_index = 0
+    app.route_active = false
+    app.current = event_none()
+    return turn_events()
+
+func prepare_build(app: inout App) -> Int
+uses mem, surface:
+    if !app.headless:
+        if surface.allocation_snapshot(app.allocation_before) != surface.text_status_ok():
+            return scene.error_state()
+    let sync_status: Int = scene.window_set_metrics(
+        app.window,
+        scene.window_width_26_6(app.window),
+        scene.window_height_26_6(app.window),
+        scene.window_scale_26_6(app.window),
+        app.text_scale_16_16
+    )
+    if sync_status != scene.error_ok():
+        return sync_status
+    let now_ms: Int = surface.now_ms()
+    if now_ms < 0:
+        return scene.error_state()
+    let was_active: Bool = app.scheduler.animations > 0
+    if motion.tick(app.motion_scheduler, now_ms) != motion.status_ok():
+        return scene.error_state()
+    if motion.sync_frame_scheduler(app.motion_scheduler, app.scheduler) != motion.status_ok():
+        return scene.error_state()
+    if was_active && app.scheduler.animations == 0:
+        let final_frame: Int = surface_loop.scheduler_request_frame(
+            app.scheduler,
+            surface_loop.dirty_paint()
+        )
+        if final_frame != surface_loop.status_ok():
+            return scene.error_state()
+    if surface_loop.scheduler_begin_frame(app.scheduler) != surface_loop.status_frame():
+        return scene.error_state()
+    app.previous_scene = scene.resolved_scene(app.window.scene)
+    app.previous_display = app.display
+    app.profile_words[0] = now_ms
+    return scene.error_ok()
+
+func abort_build(app: inout App, code: Int) -> Int
+uses mem:
+    let _abort: Int = surface_loop.scheduler_abort_frame(app.scheduler)
+    return code
+
+func apply_motion_overrides(app: inout App, epoch: Int) -> Int
+uses mem:
+    app.motion_overrides = scene.motion_overrides(app.motion_override_words, epoch)
+    var index: Int = 0
+    while index < app.motion_keys.len / 2:
+        let hi: Int = app.motion_keys[index * 2]
+        let lo: Int = app.motion_keys[index * 2 + 1]
+        if hi != 0 || lo != 0:
+            let track: motion.MotionKey = motion.key(hi, lo)
+            let sample: motion.MotionSample = motion.sample(app.motion_scheduler, track)
+            if sample.status == motion.status_ok() && sample.value < 255:
+                let put: Int = scene.motion_override_put(
+                    app.motion_overrides,
+                    scene.key(hi, lo),
+                    0,
+                    0,
+                    65536,
+                    65536,
+                    sample.value
+                )
+                if put != scene.error_ok():
+                    return put
+            if sample.status == motion.status_ok() && sample.finished:
+                app.motion_keys[index * 2] = 0
+                app.motion_keys[index * 2 + 1] = 0
+        index = index + 1
+    return scene.error_ok()
+
+// Presents the committed damage plan. A frame without damage rasterizes
+// nothing, so it keeps the backend that presented the previous frame.
+func present_frame(app: inout App, generation: Int) -> Int
+uses alloc, capability, mem, surface:
+    let previous_backend: Int = app.gpu_backend[0]
+    let status: Int = present_damage(app, generation)
+    if status == scene.error_ok() &&
+       previous_backend != presenter.backend_none() &&
+       !frame.has_damage(app.damage_plan):
+        app.gpu_backend[0] = previous_backend
+    return status
+
+func present_damage(app: inout App, generation: Int) -> Int
+uses alloc, capability, mem, surface:
+    let resources: cpu.FrameResources = text_frame.frame_resources(app.text_builder)
+    if app.headless:
+        return present_headless_frame(app, resources)
+    let probe_ready: Bool = app.gpu_policy.state == gpu.state_probe_pending() &&
+        app.gpu_device.len > 0 &&
+        app.gpu_device[0] > 0
+    let present_status: Int = present_native_frame(
+        app,
+        generation,
+        resources,
+        gpu.gpu_active(app.gpu_policy) || probe_ready,
+        probe_ready
+    )
+    if present_status != scene.error_state() ||
+       app.gpu_mode != gpu_mode_prefer() ||
+       !app.gpu_device_created:
+        return present_status
+    // A preferred device that fails mid-frame falls back to the CPU renderer
+    // once instead of failing the build. The failed lease was cancelled.
+    let dropped: Int = drop_gpu_device(app, gpu.status_state())
+    if dropped != scene.error_ok():
+        return dropped
+    app.gpu_probe_status = gpu.status_state()
+    return present_native_frame(app, generation, resources, false, false)
+
+func present_native_frame(
+    app: inout App,
+    generation: Int,
+    resources: borrow cpu.FrameResources,
+    enable_vulkan: Bool,
+    verify_probe: Bool
+) -> Int
+uses capability, mem, surface:
+    return presenter.render_and_present_auto(
+        enable_vulkan,
+        verify_probe,
+        app.handle,
+        scene.window_width_26_6(app.window),
+        scene.window_height_26_6(app.window),
+        scene.window_scale_26_6(app.window),
+        generation,
+        app.display,
+        resources,
+        app.damage_plan,
+        app.hashes,
+        app.runtime_metrics,
+        app.allocation_before.borrow(),
+        app.allocation_after,
+        app.gpu_device,
+        app.gpu_command_scratch,
+        app.gpu_resource_packet,
+        app.gpu_backend,
+        app.gpu_probe_metrics,
+        app.shadow_cache,
+        app.render_scratch,
+        app.render_clips,
+        app.display_storage,
+        app.resource_storage,
+        app.damage_storage,
+        app.metrics_storage,
+        app.packet_storage,
+        app.lease_words
+    )
+
+// A headless target renders through the CPU renderer, or through the Vulkan
+// device into a packed word mirror when the application prefers the GPU.
+func present_headless_frame(app: inout App, resources: borrow cpu.FrameResources) -> Int
+uses alloc, capability, mem, surface:
+    let width: Int = app.headless_surface.width
+    let height: Int = app.headless_surface.height
+    let scale_26_6: Int = scene.window_scale_26_6(app.window)
+    if app.gpu_mode != gpu_mode_prefer() || !app.gpu_device_created:
+        let cpu_status: Int = cpu.render_damage_at_scale(
+            app.headless_surface,
+            app.display,
+            resources,
+            app.damage_plan,
+            scale_26_6
+        )
+        if cpu_status == scene.error_ok():
+            app.gpu_backend[0] = presenter.backend_cpu()
+        return cpu_status
+    // The mirror starts from the current bytes so partial damage keeps the
+    // pixels that an earlier frame drew.
+    var words: []i32 = core.make_i32(width * height)
+    let packed: Int = pack_headless_words(app, words)
+    if packed != scene.error_ok():
+        return packed
+    var target: cpu.CpuSurface = cpu.init_packed_cached(
+        app.headless_pixels,
+        words,
+        app.render_scratch,
+        app.render_clips,
+        app.shadow_cache,
+        width,
+        height,
+        width * 4
+    )
+    let render_status: Int = presenter.render_mapping_vulkan_or_cpu(
+        true,
+        app.gpu_device,
+        target,
+        app.display,
+        resources,
+        app.damage_plan,
+        scale_26_6,
+        app.gpu_command_scratch,
+        app.gpu_resource_packet,
+        app.gpu_backend
+    )
+    if render_status != scene.error_ok():
+        return render_status
+    return unpack_headless_words(app, words.borrow())
+
+func pack_headless_words(app: borrow App, words: inout []i32) -> Int
+uses mem:
+    let count: Int = app.headless_surface.width * app.headless_surface.height
+    if app.headless_pixels.len < count * 4:
+        return scene.error_state()
+    var index: Int = 0
+    while index < count && index < words.len:
+        words[index] = cpu.resource_byte_word(app.headless_pixels.borrow(), 0, index)
+        index = index + 1
+    return scene.error_ok()
+
+// Splits packed BGRA words into bytes with exact 32-bit arithmetic: every
+// division happens after its remainder was removed, so negative words with
+// an alpha of 128 or more unpack without wider integers.
+func unpack_headless_words(app: inout App, words: borrow []i32) -> Int
+uses mem:
+    let count: Int = app.headless_surface.width * app.headless_surface.height
+    if app.headless_pixels.len < count * 4:
+        return scene.error_state()
+    var index: Int = 0
+    while index < count && index < words.len:
+        let word: Int = words[index]
+        var blue: Int = word % 256
+        if blue < 0:
+            blue = blue + 256
+        let after_blue: Int = (word - blue) / 256
+        var green: Int = after_blue % 256
+        if green < 0:
+            green = green + 256
+        let after_green: Int = (after_blue - green) / 256
+        var red: Int = after_green % 256
+        if red < 0:
+            red = red + 256
+        var alpha: Int = (after_green - red) / 256
+        if alpha < 0:
+            alpha = alpha + 256
+        let base: Int = index * 4
+        app.headless_pixels[base] = blue
+        app.headless_pixels[base + 1] = green
+        app.headless_pixels[base + 2] = red
+        app.headless_pixels[base + 3] = alpha
+        index = index + 1
+    return scene.error_ok()
+
+// Destroys a created device and returns the policy to the CPU renderer.
+func drop_gpu_device(app: inout App, diagnostic: Int) -> Int
+uses mem, surface:
+    if app.gpu_device_created:
+        let destroy_status: Int = core.surface_v2_vulkan_device_destroy(app.gpu_device)
+        app.gpu_device_created = false
+        if destroy_status != gpu.status_ok():
+            return scene.error_state()
+    if app.gpu_policy.state == gpu.state_gpu_ready() ||
+       app.gpu_policy.state == gpu.state_probe_pending():
+        let lost: Int = gpu.device_lost(app.gpu_policy, diagnostic)
+        let fallback: Int = gpu.fallback_cpu(app.gpu_policy)
+        if lost != gpu.status_ok() || fallback != gpu.status_ok():
+            return scene.error_state()
+    return scene.error_ok()
+
+func prepare_gpu_probe(app: inout App) -> Int
+uses alloc, mem, surface:
+    let prefer: Bool = app.gpu_mode == gpu_mode_prefer()
+    if app.headless && !prefer:
+        return scene.error_ok()
+    if app.gpu_mode == gpu_mode_cpu():
+        return drop_gpu_device(app, 0)
+    // A probe needs pixels to verify, so it waits for a frame with damage.
+    if prefer &&
+       app.gpu_policy.state == gpu.state_cpu() &&
+       !app.gpu_device_created &&
+       frame.has_damage(app.damage_plan):
+        let requested: Int = gpu.request_probe(app.gpu_policy)
+        if requested == gpu.status_unsupported():
+            return scene.error_ok()
+        if requested != gpu.status_ok():
+            return scene.error_state()
+    // In auto mode a static frame never retains or wakes the Vulkan backend.
+    if !prefer &&
+       app.scheduler.animations == 0 &&
+       app.gpu_policy.state != gpu.state_probe_pending():
+        return drop_gpu_device(app, 0)
+    if app.gpu_policy.state != gpu.state_probe_pending() || app.gpu_device_created:
+        return scene.error_ok()
+    if !prefer && app.scheduler.animations > 0:
+        return scene.error_ok()
+    if gpu.begin_backend(app.gpu_policy, gpu.backend_vulkan()) != gpu.status_ok():
+        app.gpu_probe_status = gpu.status_state()
+        return scene.error_state()
+    if core.surface_v2_vulkan_abi_version() != 1:
+        app.gpu_probe_status = gpu.status_unsupported()
+        return drop_gpu_device(app, gpu.status_unsupported())
+    let create_status: Int = core.surface_v2_vulkan_device_create(app.gpu_device)
+    if create_status != gpu.status_ok():
+        app.gpu_probe_status = create_status
+        return drop_gpu_device(app, create_status)
+    app.gpu_device_created = true
+    return scene.error_ok()
+
+func finish_gpu_probe(app: inout App, generation: Int) -> Int
+uses mem, surface:
+    if app.gpu_policy.state != gpu.state_probe_pending():
+        return scene.error_ok()
+    let prefer: Bool = app.gpu_mode == gpu_mode_prefer()
+    if !app.headless:
+        app.gpu_probe_status = app.gpu_probe_metrics[0]
+    var required_reduction: Int = app.gpu_probe_cpu_us / 10
+    if app.gpu_probe_cpu_us % 10 != 0:
+        required_reduction = required_reduction + 1
+    let vulkan_frame: Bool = app.gpu_backend[0] == presenter.backend_vulkan() &&
+        (app.headless || app.gpu_probe_metrics[0] == 1)
+    if vulkan_frame && !app.headless:
+        app.gpu_probe_gpu_us = app.gpu_probe_metrics[1]
+        app.gpu_probe_equivalent = true
+    if vulkan_frame && prefer:
+        return gpu.commit_backend_ready(app.gpu_policy, gpu.backend_vulkan(), generation)
+    if vulkan_frame &&
+       app.gpu_probe_cpu_us > 0 &&
+       app.gpu_probe_metrics[1] <= app.gpu_probe_cpu_us - required_reduction:
+        return gpu.commit_backend_ready(app.gpu_policy, gpu.backend_vulkan(), generation)
+    if app.headless || prefer:
+        app.gpu_probe_status = gpu.status_unsupported()
+    return drop_gpu_device(app, gpu.status_unsupported())
+
+func observe_gpu_frame(app: inout App) -> Int
+uses mem:
+    var transform_layers: Int = 0
+    var opacity_layers: Int = 0
+    if app.scheduler.animations > 0:
+        var command: Int = 0
+        while command < scene.display_list_command_count(app.display):
+            let opcode: Int = scene.display_list_command_opcode(app.display, command)
+            if opcode == scene.display_op_transform():
+                transform_layers = transform_layers + 1
+            else if opcode == scene.display_op_push_opacity():
+                opacity_layers = opacity_layers + 1
+            command = command + 1
+    if app.gpu_backend[0] == presenter.backend_cpu() && transform_layers + opacity_layers > 0:
+        app.gpu_probe_cpu_us = app.runtime_metrics[2]
+    var estimate_us: Int = 0
+    if gpu.gpu_active(app.gpu_policy) && app.gpu_backend[0] == presenter.backend_vulkan():
+        estimate_us = app.runtime_metrics[2]
+    return gpu.observe_frame(
+        app.gpu_policy,
+        transform_layers,
+        opacity_layers,
+        0,
+        app.gpu_probe_cpu_us,
+        estimate_us
+    )
+
+func finish_gpu_frame(app: inout App, generation: Int) -> Int
+uses mem, surface:
+    let prefer: Bool = app.gpu_mode == gpu_mode_prefer()
+    if app.headless && !prefer:
+        return scene.error_ok()
+    if app.gpu_policy.state != gpu.state_probe_pending() || app.gpu_device_created:
+        let finish_status: Int = finish_gpu_probe(app, generation)
+        if finish_status != scene.error_ok():
+            return finish_status
+    if prefer:
+        // A preferred device stays alive across static frames.
+        return scene.error_ok()
+    if app.scheduler.animations == 0 && app.gpu_policy.state == gpu.state_gpu_ready():
+        let dropped: Int = drop_gpu_device(app, 0)
+        if dropped != scene.error_ok():
+            return dropped
+    if observe_gpu_frame(app) != gpu.status_ok():
+        return scene.error_state()
+    let schedule_probe: Bool = app.scheduler.animations == 0 &&
+        app.gpu_policy.state == gpu.state_probe_pending() &&
+        !app.gpu_device_created
+    if schedule_probe:
+        return request_repaint(app)
+    return scene.error_ok()
+
+// Completes a build after the application committed its view through
+// `window`. Runs layout, text, DisplayList, exact damage, accessibility and
+// presentation. A busy Host keeps the frame dirty and returns error_ok().
+func end_build(app: inout App, node_count: Int) -> Int
+uses alloc, capability, mem, surface:
+    if !app.initialized:
+        return scene.error_state()
+    if node_count <= 0:
+        return abort_build(app, scene.error_invalid())
+    let old_scene: scene.ResolvedScene = app.previous_scene
+    let old_display: scene.DisplayList = app.previous_display
+    let had_previous: Bool = app.frame_count > 0 && scene.display_list_generation(old_display) > 0
+    let presentation_changed: Bool = app.width_26_6 != scene.window_width_26_6(app.window) ||
+        app.height_26_6 != scene.window_height_26_6(app.window) ||
+        app.scale_26_6 != scene.window_scale_26_6(app.window)
+    let resolved: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+    if resolved.epoch <= old_scene.epoch:
+        // The view did not commit a new scene generation.
+        return abort_build(app, scene.error_state())
+    if !scene.key_is_none(app.pending_focus):
+        let focus_status: Int = scene.event_request_focus(
+            app.events,
+            app.window.scene,
+            resolved,
+            app.pending_focus
+        )
+        app.pending_focus = scene.key_none()
+        if focus_status != scene.error_ok():
+            return abort_build(app, focus_status)
+    let bind_status: Int = scene.layout_cache_bind(app.layout_cache, app.window.scene, resolved)
+    if bind_status != scene.error_ok():
+        return abort_build(app, 20)
+    let layout_status: Int = scene.layout_cache_compute(
+        app.layout_cache,
+        app.window.scene,
+        resolved,
+        scene.window_width_26_6(app.window),
+        scene.window_height_26_6(app.window),
+        app.intrinsic
+    )
+    if layout_status != scene.error_ok():
+        return abort_build(app, 30)
+    var text_status: Int = scene.error_ok()
+    if had_previous:
+        text_status = text_frame.build_incremental(
+            app.text_builder,
+            app.window.scene,
+            old_scene,
+            resolved,
+            app.fallback,
+            app.text_scratch,
+            app.shape_scratch,
+            app.raster_scratch,
+            app.glyph_metrics,
+            app.text_required
+        )
+    else:
+        text_status = text_frame.build(
+            app.text_builder,
+            app.window.scene,
+            resolved,
+            app.fallback,
+            app.text_scratch,
+            app.shape_scratch,
+            app.raster_scratch,
+            app.glyph_metrics,
+            app.text_required
+        )
+    if text_status != scene.error_ok():
+        return abort_build(app, 40 + text_status)
+    let runs: scene.GlyphRunTable = text_frame.glyph_runs(app.text_builder)
+    let override_status: Int = apply_motion_overrides(app, resolved.epoch)
+    if override_status != scene.error_ok():
+        return abort_build(app, 50)
+    let display_status: Int = scene.display_list_build_animated_snapped(
+        app.display,
+        app.window.scene,
+        resolved,
+        app.layout_cache,
+        runs,
+        app.motion_overrides,
+        app.gpu_mode == gpu_mode_prefer()
+    )
+    if display_status != scene.error_ok():
+        return abort_build(app, 50)
+    let generation: Int = scene.display_list_generation(app.display)
+    let physical_width: Int = scene.window_width_26_6(app.window) *
+        scene.window_scale_26_6(app.window) /
+        4096
+    let physical_height: Int = scene.window_height_26_6(app.window) *
+        scene.window_scale_26_6(app.window) /
+        4096
+    var damage_status: Int = scene.error_ok()
+    if had_previous && !presentation_changed:
+        let diff_status: Int = scene.diff_scenes_indexed(
+            app.window.scene,
+            old_scene,
+            resolved,
+            app.diff_index,
+            app.diff_entries,
+            app.diff_counts
+        )
+        if diff_status != scene.error_ok():
+            damage_status = diff_status
+        else:
+            damage_status = frame.build_from_display_diff(
+                app.damage_plan,
+                generation,
+                physical_width,
+                physical_height,
+                64,
+                old_display,
+                app.display,
+                app.diff_entries
+            )
+            if damage_status == scene.error_ok() && app.scheduler.animations > 0:
+                damage_status = mark_animated_spans(
+                    app,
+                    old_display,
+                    physical_width,
+                    physical_height
+                )
+    else:
+        damage_status = frame.begin(
+            app.damage_plan,
+            generation,
+            physical_width,
+            physical_height,
+            64
+        )
+        if damage_status == scene.error_ok():
+            damage_status = frame.mark_rect(
+                app.damage_plan,
+                0,
+                0,
+                scene.window_width_26_6(app.window),
+                scene.window_height_26_6(app.window),
+                physical_width,
+                physical_height,
+                scene.window_scale_26_6(app.window)
+            )
+    if damage_status != scene.error_ok():
+        return abort_build(app, 60)
+    let commit_status: Int = frame.commit(
+        app.damage_plan,
+        generation,
+        physical_width,
+        physical_height,
+        64
+    )
+    if commit_status != scene.error_ok():
+        return abort_build(app, 80)
+    let accessibility_written: Int = scene.serialize_accessibility_payload_with_focus(
+        app.window.scene,
+        resolved,
+        app.layout_cache,
+        scene.event_focused_key(app.events),
+        app.accessibility_storage
+    )
+    if accessibility_written <= 0:
+        return abort_build(app, 55)
+    if !app.headless:
+        let accessibility_status: Int = host_runtime.accessibility(
+            app.handle,
+            generation,
+            app.accessibility_storage.prefix(accessibility_written).borrow()
+        )
+        if accessibility_status != scene.error_ok():
+            return abort_build(app, 56)
+    let input_timestamp_ms: Int = scene.event_last_input_timestamp(app.events)
+    let input_serial: Int = scene.event_last_input_serial(app.events)
+    if app.runtime_metrics[0] / 4 % 2 == 1:
+        app.runtime_metrics[0] = app.runtime_metrics[0] - 4
+    app.runtime_metrics[5] = 0
+    app.runtime_metrics[6] = 0
+    if input_timestamp_ms > 0 && input_serial > 0:
+        app.runtime_metrics[0] = app.runtime_metrics[0] + 4
+        app.runtime_metrics[5] = input_timestamp_ms
+        app.runtime_metrics[6] = input_serial
+    let probe_status: Int = prepare_gpu_probe(app)
+    if probe_status != scene.error_ok():
+        return abort_build(app, 86)
+    let present_status: Int = present_frame(app, generation)
+    if present_status != scene.error_ok():
+        let _abort: Int = surface_loop.scheduler_abort_frame(app.scheduler)
+        if present_status == scene.error_busy():
+            return scene.error_ok()
+        return 90 + present_status
+    let gpu_status: Int = finish_gpu_frame(app, generation)
+    if gpu_status != scene.error_ok():
+        return abort_build(app, 93)
+    if scene.event_clear_input_correlation(app.events) != scene.error_ok():
+        return abort_build(app, 94)
+    app.width_26_6 = scene.window_width_26_6(app.window)
+    app.height_26_6 = scene.window_height_26_6(app.window)
+    app.scale_26_6 = scene.window_scale_26_6(app.window)
+    app.frame_count = app.frame_count + 1
+    let now_ms: Int = surface.now_ms()
+    app.profile_words[1] = now_ms - app.profile_words[0]
+    app.profile_words[2] = scene.display_list_command_count(app.display)
+    app.profile_words[3] = frame.tile_count(app.damage_plan)
+    app.profile_words[4] = text_frame.run_count(app.text_builder)
+    app.profile_words[5] = text_frame.glyph_count(app.text_builder)
+    app.profile_words[6] = app.scheduler.animations
+    app.profile_words[7] = app.gpu_backend[0]
+    if surface_loop.scheduler_commit_frame(app.scheduler, true, true) != surface_loop.status_ok():
+        return 95
+    return scene.error_ok()
+
+func mark_animated_spans(
+    app: inout App,
+    old_display: scene.DisplayList,
+    physical_width: Int,
+    physical_height: Int
+) -> Int
+uses mem:
+    var index: Int = 0
+    while index < app.motion_keys.len / 2:
+        let hi: Int = app.motion_keys[index * 2]
+        let lo: Int = app.motion_keys[index * 2 + 1]
+        if hi != 0 || lo != 0:
+            let old_span: Int = scene.display_list_span_find(old_display, scene.key(hi, lo))
+            let new_span: Int = scene.display_list_span_find(app.display, scene.key(hi, lo))
+            let old_marked: Int = frame.mark_display_span_for_diff(
+                app.damage_plan,
+                old_display,
+                old_span,
+                scene.diff_mask_motion(),
+                physical_width,
+                physical_height,
+                64
+            )
+            let new_marked: Int = frame.mark_display_span_for_diff(
+                app.damage_plan,
+                app.display,
+                new_span,
+                scene.diff_mask_motion(),
+                physical_width,
+                physical_height,
+                64
+            )
+            if old_marked != scene.error_ok() || new_marked != scene.error_ok():
+                return scene.error_invalid()
+        index = index + 1
+    return scene.error_ok()
+
+// Profile facts for the last build: [0] start ms, [1] duration ms,
+// [2] DisplayList commands, [3] damage tiles, [4] text runs, [5] glyphs,
+// [6] active animations, [7] presenter backend.
+func profile_word(app: borrow App, index: Int) -> Int:
+    if index < 0 || index >= app.profile_words.len:
+        return -1
+    return app.profile_words[index]
+
+// ---------------------------------------------------------------------------
+// GPU presentation
+
+// `gpu_mode_auto` promotes animated frames with a measured Vulkan benefit and
+// releases the device on static frames. `gpu_mode_prefer` probes Vulkan on
+// the next frame and keeps the device for every frame while it renders
+// exactly like the CPU renderer; an unusable or failing device falls back to
+// the CPU renderer once. `gpu_mode_cpu` never creates a device.
+func gpu_mode_auto() -> Int:
+    return 0
+
+func gpu_mode_prefer() -> Int:
+    return 1
+
+func gpu_mode_cpu() -> Int:
+    return 2
+
+func backend_none() -> Int:
+    return presenter.backend_none()
+
+func backend_cpu() -> Int:
+    return presenter.backend_cpu()
+
+func backend_vulkan() -> Int:
+    return presenter.backend_vulkan()
+
+// Selects the GPU mode. Call it before `open` so the first frame probes the
+// device; a later call schedules a repaint that runs the probe.
+func set_gpu_mode(app: inout App, mode: Int) -> Int
+uses mem, surface:
+    if mode < gpu_mode_auto() || mode > gpu_mode_cpu():
+        return scene.error_invalid()
+    app.gpu_mode = mode
+    if mode == gpu_mode_cpu():
+        return drop_gpu_device(app, 0)
+    if app.initialized && app.frame_count > 0:
+        return request_repaint(app)
+    return scene.error_ok()
+
+func gpu_mode(app: borrow App) -> Int:
+    return app.gpu_mode
+
+// Backend that presented the last frame: `backend_none()` before the first
+// frame, `backend_cpu()` or `backend_vulkan()` afterwards.
+func gpu_backend(app: borrow App) -> Int:
+    return app.gpu_backend[0]
+
+// True while the policy holds a verified Vulkan device for the next frame.
+func gpu_ready(app: borrow App) -> Bool:
+    return gpu.gpu_active(app.gpu_policy)
+
+// Status of the last probe or device failure; zero while none failed.
+func gpu_diagnostic(app: borrow App) -> Int:
+    return app.gpu_probe_status
+
+// ---------------------------------------------------------------------------
+// Events
+
+func activates_control(event: scene.UiEvent) -> Bool:
+    if event.kind == scene.event_kind_pointer_down():
+        return true
+    if event.kind == scene.event_kind_accessibility_action():
+        return true
+    if event.kind == scene.event_kind_submit():
+        return true
+    if event.kind != scene.event_kind_key_down():
+        return false
+    return event.code == scene.event_key_enter() || event.code == 32
+
+// True when `event` is the activation gesture of a control: pointer press,
+// Enter, Space, submit or an accessibility action.
+func event_activates(event: AppEvent) -> Bool:
+    return event.valid && activates_control(event.event)
+
+func event_is_text_input(event: AppEvent) -> Bool:
+    return event.valid && (scene.event_is_key(event.kind) || scene.event_is_text(event.kind))
+
+func current_event(app: borrow App) -> AppEvent:
+    return app.current
+
+// Copies the UTF-8 payload of the current text or composition event into
+// `out` and returns its length, or a negative scene error code.
+func event_text(app: borrow App, out: inout []u8) -> Int:
+    let current: AppEvent = app.current
+    if !current.valid || current.text_len <= 0:
+        return 0
+    if current.text_start < 0 ||
+       current.text_start > app.events.text.len ||
+       current.text_len > app.events.text.len - current.text_start ||
+       current.text_len > out.len:
+        return -scene.error_capacity()
+    var index: Int = 0
+    while index < current.text_len:
+        out[index] = app.events.text[current.text_start + index]
+        index = index + 1
+    return current.text_len
+
+func finish_current_route(app: inout App) -> Int
+uses mem:
+    let resolved: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+    let default_status: Int = scene.event_apply_default(app.events, app.window.scene, resolved)
+    let finish_status: Int = scene.event_finish_route(app.events)
+    app.route_active = false
+    app.event_index = app.event_index + 1
+    if app.saw_pointer_move:
+        app.hovered = app.pointer_move_target
+        app.saw_pointer_move = false
+    if default_status != scene.error_ok():
+        return default_status
+    return finish_status
+
+func prepare_current_route(app: inout App) -> Int
+uses mem:
+    let resolved: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+    let read_index: Int = app.events.state[scene.event_state_read_index()]
+    let host_event: scene.UiEvent = scene.event_at(app.events, read_index)
+    var prepared: Int = scene.error_state()
+    if app.frame_count > 0:
+        prepared = scene.event_prepare_next_with_layout(
+            app.events,
+            app.window.scene,
+            resolved,
+            app.layout_cache
+        )
+    else:
+        prepared = scene.event_prepare_next(app.events, app.window.scene, resolved)
+    if prepared != scene.error_ok():
+        return prepared
+    app.route_active = true
+    app.route_index = 0
+    app.saw_pointer_move = host_event.kind == scene.event_kind_pointer_move()
+    app.pointer_move_target = scene.key_none()
+    if host_event.kind == scene.event_kind_resize() || host_event.kind == scene.event_kind_scale():
+        let metrics_status: Int = scene.window_apply_host_metrics(app.window, host_event)
+        if metrics_status != scene.error_ok():
+            return metrics_status
+        let _rebuild: Int = request_rebuild(app)
+    if host_event.kind == scene.event_kind_pointer_up() ||
+       host_event.kind == scene.event_kind_pointer_cancel():
+        app.pressed = scene.key_none()
+    return scene.error_ok()
+
+// Advances to the next routed target event. Returns false when the batch is
+// exhausted; the application then calls end_events().
+func next_event(app: inout App) -> Bool
+uses mem:
+    app.current = event_none()
+    if !app.initialized || app.diagnostic != 0:
+        return false
+    var searching: Bool = true
+    while searching:
+        if !app.route_active:
+            if app.event_index >= app.batch_count:
+                return false
+            let prepared: Int = prepare_current_route(app)
+            if prepared != scene.error_ok():
+                app.diagnostic = prepared
+                return false
+        while searching && app.route_index < scene.event_route_count(app.events):
+            let step: scene.EventRouteStep = scene.event_route_step_at(app.events, app.route_index)
+            let _marked: Int = scene.event_mark_route_step_enqueued(app.events, app.route_index)
+            app.route_index = app.route_index + 1
+            if step.phase == scene.event_phase_target():
+                let routed: scene.UiEvent = scene.event_at(app.events, step.event_index)
+                if step.action.hi == scene.event_system_action_namespace():
+                    if step.action.lo == scene.event_kind_close():
+                        app.quit = true
+                        let close_result: scene.UpdateResult = scene.update_result(
+                            0,
+                            0,
+                            0,
+                            0,
+                            true,
+                            0,
+                            0,
+                            0
+                        )
+                        let _close: Int = scene.event_apply_update_result(app.events, close_result)
+                else if step.action.hi == scene.event_action_namespace():
+                    let routed_key: scene.Key = scene.node_key(app.window.scene, step.node)
+                    if routed.kind == scene.event_kind_pointer_move():
+                        app.pointer_move_target = routed_key
+                    if routed.kind == scene.event_kind_pointer_down():
+                        app.pressed = routed_key
+                    if step.action.lo != 0:
+                        app.current = AppEvent(
+                            valid: true,
+                            kind: routed.kind,
+                            action: step.action.lo,
+                            key: routed_key,
+                            event: routed,
+                            text_start: scene.event_text_start(app.events, step.event_index),
+                            text_len: scene.event_text_len(app.events, step.event_index),
+                        )
+                        searching = false
+        if searching:
+            let finished: Int = finish_current_route(app)
+            if finished != scene.error_ok():
+                app.diagnostic = finished
+                return false
+    return app.current.valid
+
+// Records the application's update result for the current event.
+func apply(app: inout App, result: scene.UpdateResult) -> Int
+uses mem:
+    if result.diagnostic != 0:
+        app.diagnostic = result.diagnostic
+        return result.diagnostic
+    if result.quit:
+        app.quit = true
+    if result.effects != 0:
+        app.effects = result.effects
+    return scene.event_apply_update_result(app.events, result)
+
+// Finishes the batch: default focus handling already ran per event; deferred
+// rebuild requests become the next build turn.
+func end_events(app: inout App) -> Int
+uses mem:
+    if !app.initialized:
+        return scene.error_state()
+    if app.route_active:
+        let finished: Int = finish_current_route(app)
+        if finished != scene.error_ok():
+            app.diagnostic = finished
+    while app.event_index < app.batch_count && app.diagnostic == 0:
+        let prepared: Int = prepare_current_route(app)
+        if prepared != scene.error_ok():
+            app.diagnostic = prepared
+        else:
+            let _skipped: Int = finish_current_route(app)
+    if app.diagnostic != 0:
+        return app.diagnostic
+    let batch_status: Int = scene.event_finish_batch(app.events)
+    app.batch_count = 0
+    app.event_index = 0
+    if batch_status != scene.error_ok():
+        app.diagnostic = batch_status
+        return batch_status
+    let deferred_effects: Int = scene.event_take_deferred_effects(app.events)
+    if deferred_effects != 0:
+        app.effects = deferred_effects
+    let rebuild_scope: Int = scene.event_take_deferred_rebuild_scope(app.events)
+    if rebuild_scope > 0:
+        return request_rebuild(app)
+    return scene.error_ok()
+
+// Queues one synthetic Host event (headless testing and automation).
+func inject(app: inout App, event: scene.UiEvent) -> Int
+uses mem:
+    var value: scene.UiEvent = event
+    value.window_id = scene.window_id(app.window)
+    return scene.event_enqueue(app.events, value)
+
+func inject_text(app: inout App, event: scene.UiEvent, value: borrow String) -> Int
+uses mem:
+    var routed: scene.UiEvent = event
+    routed.window_id = scene.window_id(app.window)
+    return scene.event_enqueue_text(app.events, routed, value)
+
+func inject_key(app: inout App, code: Int, modifiers: Int) -> Int
+uses mem:
+    let kind: Int = scene.event_kind_key_down()
+    let event: scene.UiEvent = scene.ui_event(kind, 0, code, 0, 0, modifiers, 1, 0)
+    return inject(app, event)
+
+func inject_pointer(app: inout App, kind: Int, x_26_6: Int, y_26_6: Int) -> Int
+uses mem:
+    let event: scene.UiEvent = scene.ui_event(kind, 0, 0, x_26_6, y_26_6, 0, 1, 0)
+    return inject(app, event)
+
+func inject_close(app: inout App) -> Int
+uses mem:
+    let event: scene.UiEvent = scene.ui_event(scene.event_kind_close(), 0, 0, 0, 0, 0, 1, 0)
+    return inject(app, event)
+
+// Standard editing semantics for a text control bound to `model`. Returns
+// true when the model changed and a rebuild is required.
+func editor_apply(app: inout App, model: inout text.TextModel, event: AppEvent) -> Bool
+uses alloc, mem:
+    if !event.valid:
+        return false
+    let kind: Int = event.kind
+    if kind == scene.event_kind_composition_start():
+        return text.model_composition_begin(model) == text.error_none()
+    if kind == scene.event_kind_composition_commit():
+        let edit_1: text.TextEditResult = text.model_composition_commit(model)
+        return edit_1.ok
+    if kind == scene.event_kind_composition_cancel():
+        let edit_2: text.TextEditResult = text.model_composition_cancel(model)
+        return edit_2.ok
+    if kind == scene.event_kind_key_down():
+        let value: scene.UiEvent = event.event
+        let extend: Bool = scene.event_modifier_has(value.modifiers, scene.event_modifier_shift())
+        let control_flag: Int = scene.event_modifier_control()
+        let control: Bool = scene.event_modifier_has(value.modifiers, control_flag)
+        let meta: Bool = scene.event_modifier_has(value.modifiers, scene.event_modifier_meta())
+        let command: Bool = control || meta
+        if command:
+            if value.code == 90 || value.code == 122:
+                if extend:
+                    let edit_3: text.TextEditResult = text.model_redo(model)
+                    return edit_3.ok
+                let edit_4: text.TextEditResult = text.model_undo(model)
+                return edit_4.ok
+            if value.code == 89 || value.code == 121:
+                let edit_5: text.TextEditResult = text.model_redo(model)
+                return edit_5.ok
+            if value.code == 65 || value.code == 97:
+                return text.model_select(model, 0, text.model_len(model)) == text.error_none()
+            return false
+        if value.code == scene.event_key_backspace():
+            let edit_6: text.TextEditResult = text.model_backspace(model)
+            return edit_6.ok
+        if value.code == scene.event_key_delete():
+            let edit_7: text.TextEditResult = text.model_delete(model)
+            return edit_7.ok
+        if value.code == scene.event_key_left():
+            let _left: Int = text.model_move_left(model, extend)
+            return true
+        if value.code == scene.event_key_right():
+            let _right: Int = text.model_move_right(model, extend)
+            return true
+        if value.code == scene.event_key_home():
+            let _home: Int = text.model_move_home(model, extend)
+            return true
+        if value.code == scene.event_key_end():
+            let _end: Int = text.model_move_end(model, extend)
+            return true
+        if value.code == scene.event_key_enter():
+            let edit_8: text.TextEditResult = text.model_insert_string(model, "\n")
+            return edit_8.ok
+        return false
+    if kind == scene.event_kind_text() || kind == scene.event_kind_composition_update():
+        if event.text_len <= 0:
+            return false
+        var payload: []u8 = core.make_u8(event.text_len)
+        let copied: Int = event_text(app, payload)
+        if copied != event.text_len:
+            return false
+        if kind == scene.event_kind_composition_update():
+            let edit_9: text.TextEditResult = text.model_composition_replace_bytes(
+                model,
+                payload.borrow()
+            )
+            return edit_9.ok
+        let edit_10: text.TextEditResult = text.model_insert_bytes(model, payload.borrow())
+        return edit_10.ok
+    return false
+
+// ---------------------------------------------------------------------------
+// Headless inspection
+
+func headless_width(app: borrow App) -> Int:
+    return app.headless_surface.width
+
+func headless_height(app: borrow App) -> Int:
+    return app.headless_surface.height
+
+// Packed 0xAARRGGBB value of one rendered pixel, or -1 outside the surface.
+func headless_pixel(app: borrow App, x: Int, y: Int) -> Int:
+    if !app.headless || x < 0 || y < 0:
+        return -1
+    if x >= app.headless_surface.width || y >= app.headless_surface.height:
+        return -1
+    let base: Int = y * app.headless_surface.stride + x * 4
+    let b: Int = app.headless_pixels[base]
+    let g: Int = app.headless_pixels[base + 1]
+    let r: Int = app.headless_pixels[base + 2]
+    let a: Int = app.headless_pixels[base + 3]
+    return ((a * 256 + r) * 256 + g) * 256 + b
+
+func headless_channel(app: borrow App, x: Int, y: Int, channel: Int) -> Int:
+    if !app.headless || x < 0 || y < 0 || channel < 0 || channel > 3:
+        return -1
+    if x >= app.headless_surface.width || y >= app.headless_surface.height:
+        return -1
+    return app.headless_pixels[y * app.headless_surface.stride + x * 4 + channel]
+
+// Layout box of a committed node in 26.6 units: [x, y, width, height].
+func node_box(app: borrow App, key: scene.Key, out: inout []i32) -> Int:
+    if out.len < 4:
+        return scene.error_capacity()
+    let box: scene.LayoutBox = scene.layout_box_for_key(app.layout_cache, key)
+    out[0] = box.x
+    out[1] = box.y
+    out[2] = box.width
+    out[3] = box.height
+    return scene.error_ok()
+
+// ---------------------------------------------------------------------------
+// Shutdown
+
+func close(app: inout App) -> Int
+uses mem, surface:
+    if !app.initialized:
+        return scene.error_ok()
+    let release_status: Int = release_fonts(app)
+    var gpu_status: Int = gpu.status_ok()
+    if app.gpu_device_created:
+        gpu_status = core.surface_v2_vulkan_device_destroy(app.gpu_device)
+        app.gpu_device_created = false
+    var close_status: Int = scene.error_ok()
+    if !app.headless:
+        close_status = host_runtime.window_destroy(app.handle)
+    app.initialized = false
+    if release_status != scene.error_ok() ||
+       gpu_status != gpu.status_ok() ||
+       close_status != scene.error_ok():
+        return scene.error_state()
+    return scene.error_ok()
+
+// Maps a turn or build status to a process exit code: zero for a clean quit.
+func exit_code(status: Int) -> Int:
+    if status == turn_quit() || status == scene.error_ok():
+        return 0
+    if status < 0:
+        return -status
+    return status
