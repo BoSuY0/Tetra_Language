@@ -5905,6 +5905,7 @@ func runX32ABISuite() ([]compiler.TestRunnerResult, error) {
 		run  func(string) error
 	}{
 		{name: "x32 object ABI smoke", run: runX32ObjectABISmoke},
+		{name: "x32 executable matrix smoke", run: runX32ExecutableMatrixSmoke},
 	}
 	for i, tc := range cases {
 		start := time.Now()
@@ -6032,6 +6033,7 @@ func runX86ABISuite() ([]compiler.TestRunnerResult, error) {
 		run  func(string) error
 	}{
 		{name: "x86 object ABI smoke", run: runX86ObjectABISmoke},
+		{name: "x86 executable matrix smoke", run: runX86ExecutableMatrixSmoke},
 	}
 	for i, tc := range cases {
 		start := time.Now()
@@ -6160,86 +6162,54 @@ func runX64ObjectABISmoke(tmpDir string) error {
 	return nil
 }
 
-func runX64ExecutableMatrixSmoke(tmpDir string) error {
-	cases := []struct {
-		name string
-		src  string
-	}{
-		{
-			name: "control",
-			src: tetraSource(
-				"func add(a: Int, b: Int) -> Int:",
-				"    return a + b",
-				"",
-				"func main() -> Int:",
-				"    var i: Int = 0",
-				"    var acc: Int = 0",
-				"    while i < 3:",
-				"        acc = acc + i",
-				"        i = i + 1",
-				"    return add(acc, 39)",
-			),
-		},
-		{
-			name: "aggregates",
-			src: tetraSource(
-				"struct Pair:",
-				"    left: Int",
-				"    right: Int",
-				"",
-				"enum Msg:",
-				"    case value(Pair)",
-				"    case empty",
-				"",
-				"func pick() -> Msg:",
-				"    return Msg.value(Pair(left: 40, right: 2))",
-				"",
-				"func main() -> Int:",
-				"    match pick():",
-				"    case Msg.value(pair):",
-				"        return pair.left + pair.right",
-				"    case Msg.empty:",
-				"        return 0",
-			),
-		},
-		{
-			name: "memory",
-			src: tetraSource(
-				"fun main(): i32 uses alloc, mem {",
-				"  var bytes: []u8 = make_u8(2)",
-				"  var words: []u16 = make_u16(2)",
-				"  var flags: []bool = make_bool(1)",
-				"  bytes[0] = 40",
-				"  bytes[1] = 1",
-				"  words[0] = bytes[0] + bytes[1]",
-				"  flags[0] = true",
-				"  if flags[0] {",
-				"    return words[0] + 1",
-				"  }",
-				"  return 0",
-				"}",
-			),
-		},
-	}
-	for _, tc := range cases {
-		srcPath := filepath.Join(tmpDir, "x64_matrix_"+tc.name+".tetra")
-		outPath := filepath.Join(tmpDir, "x64_matrix_"+tc.name)
+// runExecutableMatrixSmoke builds every matrix case the target can lower and
+// checks the image it produced. A target that can lower nothing is a mistake in
+// the case table, not a pass.
+func runExecutableMatrixSmoke(
+	tmpDir string,
+	target string,
+	validate func(string) error,
+) error {
+	built := 0
+	for _, tc := range executableMatrixCases() {
+		if !tc.runsOn(target) {
+			continue
+		}
+		stem := target + "_matrix_" + tc.name
+		srcPath := filepath.Join(tmpDir, stem+".tetra")
+		outPath := filepath.Join(tmpDir, stem)
 		if err := os.WriteFile(srcPath, []byte(tc.src), 0o644); err != nil {
 			return err
 		}
 		if _, err := compiler.BuildFileWithStatsOpt(
 			srcPath,
 			outPath,
-			"x64",
+			target,
 			compiler.BuildOptions{Jobs: 1},
 		); err != nil {
 			return fmt.Errorf("%s: %w", tc.name, err)
 		}
-		if err := validateX64Executable(outPath); err != nil {
+		if err := validate(outPath); err != nil {
 			return fmt.Errorf("%s: %w", tc.name, err)
 		}
+		built++
+	}
+	if built == 0 {
+		return fmt.Errorf("no executable matrix case runs on %s", target)
 	}
 	return nil
+}
+
+func runX64ExecutableMatrixSmoke(tmpDir string) error {
+	return runExecutableMatrixSmoke(tmpDir, "x64", validateX64Executable)
+}
+
+func runX86ExecutableMatrixSmoke(tmpDir string) error {
+	return runExecutableMatrixSmoke(tmpDir, "x86", validateX86Executable)
+}
+
+func runX32ExecutableMatrixSmoke(tmpDir string) error {
+	return runExecutableMatrixSmoke(tmpDir, "x32", validateX32Executable)
 }
 
 func validateX64Executable(path string) error {
@@ -6267,6 +6237,61 @@ func validateX64Executable(path string) error {
 	}
 	if bytes.Contains(data, []byte{0xCD, 0x80}) {
 		return fmt.Errorf("x64 executable emitted i386 int 0x80 syscall")
+	}
+	return nil
+}
+
+func validateX86Executable(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(data) < 52 {
+		return fmt.Errorf("x86 executable too small: %d bytes", len(data))
+	}
+	if string(data[:4]) != "\x7fELF" {
+		return fmt.Errorf("x86 executable missing ELF magic: % x", data[:4])
+	}
+	if data[4] != 1 {
+		return fmt.Errorf("x86 executable class = %d, want ELFCLASS32", data[4])
+	}
+	if machine := binary.LittleEndian.Uint16(data[18:20]); machine != 3 {
+		return fmt.Errorf("x86 executable machine = %#x, want EM_386", machine)
+	}
+	if !bytes.Contains(data, []byte{0x89, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
+		return fmt.Errorf("x86 executable missing i386 exit int 0x80 stub")
+	}
+	if containsMovEaxImm32(data, 60) {
+		return fmt.Errorf("x86 executable emitted x64 exit syscall number")
+	}
+	return nil
+}
+
+func validateX32Executable(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if len(data) < 52 {
+		return fmt.Errorf("x32 executable too small: %d bytes", len(data))
+	}
+	if string(data[:4]) != "\x7fELF" {
+		return fmt.Errorf("x32 executable missing ELF magic: % x", data[:4])
+	}
+	if data[4] != 1 {
+		return fmt.Errorf("x32 executable class = %d, want ELFCLASS32", data[4])
+	}
+	if machine := binary.LittleEndian.Uint16(data[18:20]); machine != 0x3e {
+		return fmt.Errorf("x32 executable machine = %#x, want EM_X86_64", machine)
+	}
+	if !containsMovEaxImm32(data, 0x4000003c) {
+		return fmt.Errorf("x32 executable missing x32 exit syscall number")
+	}
+	if containsMovEaxImm32(data, 60) {
+		return fmt.Errorf("x32 executable emitted plain x64 exit syscall number")
+	}
+	if bytes.Contains(data, []byte{0xCD, 0x80}) {
+		return fmt.Errorf("x32 executable emitted i386 int 0x80 syscall")
 	}
 	return nil
 }
@@ -6319,16 +6344,30 @@ func runX86ObjectABISmoke(tmpDir string) error {
 type executableMatrixCase struct {
 	name string
 	src  string
+	// targets names the build targets that can lower this case today. A case
+	// with no targets is parked: it is written against a surface this tree
+	// does not expose, and the comment on the case says which.
+	targets []string
+}
+
+func (c executableMatrixCase) runsOn(target string) bool {
+	for _, candidate := range c.targets {
+		if candidate == target {
+			return true
+		}
+	}
+	return false
 }
 
 func tetraSource(lines ...string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-func x86FamilyExecutableMatrixCases() []executableMatrixCase {
+func executableMatrixCases() []executableMatrixCase {
 	return []executableMatrixCase{
 		{
-			name: "recursion",
+			name:    "recursion",
+			targets: []string{"x86", "x32", "x64"},
 			src: tetraSource(
 				"func fact(n: Int) -> Int:",
 				"    if n <= 1:",
@@ -6340,7 +6379,8 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
-			name: "globals_strings",
+			name:    "globals_strings",
+			targets: []string{"x86", "x32", "x64"},
 			src: tetraSource(
 				`val greeting: String = "hello"`,
 				"var answer: Int = 1",
@@ -6352,7 +6392,8 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
-			name: "direct_callback",
+			name:    "direct_callback",
+			targets: []string{"x86", "x32", "x64"},
 			src: tetraSource(
 				"func add1(x: Int) -> Int:",
 				"    return x + 1",
@@ -6365,7 +6406,8 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
-			name: "control",
+			name:    "control",
+			targets: []string{"x86", "x32", "x64"},
 			src: tetraSource(
 				"func add(a: Int, b: Int) -> Int:",
 				"    return a + b",
@@ -6380,7 +6422,8 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
-			name: "aggregates",
+			name:    "aggregates",
+			targets: []string{"x86", "x32", "x64"},
 			src: tetraSource(
 				"struct Pair:",
 				"    left: Int",
@@ -6402,7 +6445,10 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
-			name: "memory",
+			// Hidden Memory needs the owner-token CallABI v3 physical
+			// adapter, which only linux-x64 binds.
+			name:    "memory",
+			targets: []string{"x64"},
 			src: tetraSource(
 				"fun main(): i32 uses alloc, mem {",
 				"  var bytes: []u8 = make_u8(2)",
@@ -6420,6 +6466,10 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
+			// Parked: core.alloc_bytes is no longer a public builtin. The
+			// raw allocation surface is core.__alloc_bytes_internal, which
+			// is deliberately absent from the builtin manifest, so this case
+			// has no target it can be written against today.
 			name: "raw_memory",
 			src: tetraSource(
 				"func main() -> Int",
@@ -6437,6 +6487,9 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
+			// Parked: linux-x64 refuses island_new until its TD-004-I
+			// physical binding is active (ISLANDV2001), and linux-x86 and
+			// linux-x32 have no hidden Memory adapter at all.
 			name: "scoped_island",
 			src: tetraSource(
 				"fun main(): i32 uses alloc, islands, mem {",
@@ -6452,6 +6505,7 @@ func x86FamilyExecutableMatrixCases() []executableMatrixCase {
 			),
 		},
 		{
+			// Parked for the same reason as raw_memory.
 			name: "mmio",
 			src: tetraSource(
 				"func main() -> Int",

@@ -20459,7 +20459,8 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 				"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
 				"PASS x86 ctx_switch object smoke",
 				"PASS x86 object ABI smoke",
-				"Tetra tests: 14/14 passed",
+				"PASS x86 executable matrix smoke",
+				"Tetra tests: 15/15 passed",
 			},
 		},
 		{
@@ -20499,7 +20500,8 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 				"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
 				"PASS x32 ctx_switch object smoke",
 				"PASS x32 object ABI smoke",
-				"Tetra tests: 14/14 passed",
+				"PASS x32 executable matrix smoke",
+				"Tetra tests: 15/15 passed",
 			},
 		},
 	} {
@@ -20570,11 +20572,13 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 		"PASS x86 target model",
 		"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
 		"PASS x86 object ABI smoke",
+		"PASS x86 executable matrix smoke",
 		"PASS x86 atomic validation matrix",
 		"PASS x86 layout fuzz",
 		"PASS x32 SysV classifier",
 		"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
 		"PASS x32 object ABI smoke",
+		"PASS x32 executable matrix smoke",
 		"PASS x32 atomic concurrency stress oracle",
 		"PASS x32 object signature fuzz",
 		"PASS x64 pointer FFI regression smoke",
@@ -20587,7 +20591,7 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 		"PASS macos-x64 object signature fuzz",
 		"PASS windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
 		"PASS windows-x64 target alias fuzz",
-		"Tetra tests: 86/86 passed",
+		"Tetra tests: 88/88 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
@@ -20631,8 +20635,8 @@ func assertAllTargetsBrutalJSONReport(t *testing.T, args []string) {
 		} `json:"results"`
 	}
 	runCLIJSONStdout(t, args, 0, &report)
-	if report.Total != 86 || report.Passed != 86 || report.Failed != 0 ||
-		len(report.Results) != 86 || report.Target != "" {
+	if report.Total != 88 || report.Passed != 88 || report.Failed != 0 ||
+		len(report.Results) != 88 || report.Target != "" {
 		t.Fatalf("report summary = %#v", report)
 	}
 	expectedFiles := map[string]bool{
@@ -20853,7 +20857,8 @@ func TestTestCommandRunsUnsupportedMemoryABISuites(t *testing.T) {
 				"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
 				"PASS x32 ctx_switch object smoke",
 				"PASS x32 object ABI smoke",
-				"Tetra tests: 14/14 passed",
+				"PASS x32 executable matrix smoke",
+				"Tetra tests: 15/15 passed",
 			},
 		},
 		{
@@ -20873,7 +20878,8 @@ func TestTestCommandRunsUnsupportedMemoryABISuites(t *testing.T) {
 				"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
 				"PASS x86 ctx_switch object smoke",
 				"PASS x86 object ABI smoke",
-				"Tetra tests: 14/14 passed",
+				"PASS x86 executable matrix smoke",
+				"Tetra tests: 15/15 passed",
 			},
 		},
 	} {
@@ -20958,12 +20964,12 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		} `json:"results"`
 	}
 	runCLIJSONStdout(t, []string{"test", "--target", "x32", "--abi", "--report=json"}, 0, &report)
-	if report.Total != 14 || report.Passed != 14 || report.Failed != 0 ||
-		len(report.Results) != 14 || report.Target != "linux-x32" {
+	if report.Total != 15 || report.Passed != 15 || report.Failed != 0 ||
+		len(report.Results) != 15 || report.Target != "linux-x32" {
 		t.Fatalf("report = %#v", report)
 	}
 	if len(report.Files) != 1 || report.Files[0].Filename != "tetra:x32-abi" ||
-		report.Files[0].Total != 14 || report.Files[0].Passed != 14 || report.Files[0].Failed != 0 {
+		report.Files[0].Total != 15 || report.Files[0].Passed != 15 || report.Files[0].Failed != 0 {
 		t.Fatalf("files = %#v", report.Files)
 	}
 	wantNames := []string{
@@ -20981,6 +20987,7 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		"x32 hidden Memory CallABI v3 unsupported diagnostic",
 		"x32 ctx_switch object smoke",
 		"x32 object ABI smoke",
+		"x32 executable matrix smoke",
 	}
 	for i, want := range wantNames {
 		if report.Results[i].Name != want || report.Results[i].Filename != "tetra:x32-abi" ||
