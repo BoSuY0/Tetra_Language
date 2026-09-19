@@ -5905,6 +5905,7 @@ func runX32ABISuite() ([]compiler.TestRunnerResult, error) {
 		run  func(string) error
 	}{
 		{name: "x32 object ABI smoke", run: runX32ObjectABISmoke},
+		{name: "x32 atomic ABI object", run: runX32AtomicABIObject},
 		{name: "x32 executable matrix smoke", run: runX32ExecutableMatrixSmoke},
 	}
 	for i, tc := range cases {
@@ -6033,6 +6034,10 @@ func runX86ABISuite() ([]compiler.TestRunnerResult, error) {
 		run  func(string) error
 	}{
 		{name: "x86 object ABI smoke", run: runX86ObjectABISmoke},
+		{
+			name: "x86 atomic ABI object",
+			run:  func(string) error { return runAtomicABIObjectCheck("x86", "x86") },
+		},
 		{name: "x86 executable matrix smoke", run: runX86ExecutableMatrixSmoke},
 	}
 	for i, tc := range cases {
@@ -6094,6 +6099,56 @@ func runX64ABISuite() ([]compiler.TestRunnerResult, error) {
 		)
 	}
 	return results, nil
+}
+
+// runX32AtomicABIObject checks the x32 object itself rather than reusing the
+// shared atomic object matrix result. x32 mixes 64-bit registers with 32-bit
+// pointers, so the qword and dword lock-cmpxchg encodings are the part worth
+// pinning: a regression there reads as a plain width mistake in the object.
+func runX32AtomicABIObject(tmpDir string) error {
+	srcPath := filepath.Join(tmpDir, "x32_atomic_abi.tetra")
+	outPath := filepath.Join(tmpDir, "x32_atomic_abi.tobj")
+	src := `
+func atomic_probe() -> Int
+uses alloc, capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        let p: ptr = core.__alloc_bytes_internal(8)
+        let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
+        let exchanged: i64 = core.atomic_exchange_i64_seq_cst(p, loaded, mem)
+        let weak64: i64 = core.atomic_compare_exchange_weak_i64_seq_cst(p, loaded, exchanged, mem)
+        var ignored_store: i64 = core.atomic_store_i64_release(p, weak64, mem)
+        return core.atomic_compare_exchange_weak_i32_seq_cst(p, 0, 1, mem)
+    return 0
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		return err
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		"x32",
+		compiler.BuildOptions{Emit: compiler.EmitLibrary},
+	); err != nil {
+		return err
+	}
+	obj, err := compiler.ReadObject(outPath)
+	if err != nil {
+		return err
+	}
+	if obj.Target != "linux-x32" {
+		return fmt.Errorf("target mismatch: got %q want linux-x32", obj.Target)
+	}
+	if !abiObjectHasSymbol(obj, "atomic_probe") {
+		return fmt.Errorf("object missing atomic_probe symbol: %#v", obj.Symbols)
+	}
+	if !bytes.Contains(obj.Code, []byte{0xF0, 0x4C, 0x0F, 0xB1, 0x07}) {
+		return fmt.Errorf("missing qword weak-CAS codegen for i64 atomic on x32")
+	}
+	if !bytes.Contains(obj.Code, []byte{0xF0, 0x44, 0x0F, 0xB1, 0x07}) {
+		return fmt.Errorf("missing dword weak-CAS codegen for i32 atomic on x32")
+	}
+	return nil
 }
 
 func runAtomicABIObjectCheck(targetName string, prefix string) error {

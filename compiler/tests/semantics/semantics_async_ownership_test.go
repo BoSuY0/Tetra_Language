@@ -3649,12 +3649,17 @@ uses alloc, mem:
 			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
 		)
 	}
-	for _, target := range []string{"linux-x86"} {
-		outPath := filepath.Join(tmp, "app-"+target+".tobj")
-		requireMemoryCallABIV3Unsupported(
-			t, srcPath, outPath, target,
-			compiler.BuildOptions{Jobs: 1, Emit: compiler.EmitLibrary},
-		)
+	// linux-x86 belongs on the other side of this boundary. The hidden Memory
+	// domain needs no physical adapter, so borrow/copy lowers there as it did
+	// before CallABI v3; only the wasm targets are still unprobed.
+	x86Out := filepath.Join(tmp, "app-linux-x86.tobj")
+	if _, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		x86Out,
+		"linux-x86",
+		compiler.BuildOptions{Jobs: 1, Emit: compiler.EmitLibrary},
+	); err != nil {
+		t.Fatalf("linux-x86 borrow/copy library build: %v", err)
 	}
 }
 

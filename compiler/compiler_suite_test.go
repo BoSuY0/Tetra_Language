@@ -56,8 +56,29 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"x86 function-pointer FFI diagnostics",
 				"x86 source native scalar diagnostics",
 				"x86 stdout executable smoke",
-				"x86 hidden Memory CallABI v3 unsupported diagnostic",
+				"x86 stderr fd runtime smoke",
+				"x86 allocator executable smoke",
+				"x86 allocator failure executable smoke",
+				"x86 raw memory bounds executable smoke",
+				"x86 raw pointer slot executable smoke",
+				"x86 raw pointer offset slot executable smoke",
+				"x86 stdlib runtime boundary diagnostics",
+				"x86 filesystem runtime smoke",
+				"x86 filesystem scheduler composition smoke",
+				"x86 time runtime smoke",
+				"x86 single-actor self-host runtime smoke",
+				"x86 single-task self-host runtime smoke",
+				"x86 typed-task self-host runtime smoke",
+				"x86 staged typed-task self-host runtime smoke",
+				"x86 task-group self-host runtime smoke",
+				"x86 typed-task-group self-host runtime smoke",
 				"x86 ctx_switch object smoke",
+				"x86 target runtime boundary diagnostics",
+				"x86 networking runtime boundary diagnostics",
+				"x86 networking lifecycle runtime smoke",
+				"x86 surface/distributed runtime boundary diagnostics",
+				"x86 pointer atomic ABI width",
+				"x86 owner-token CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
@@ -112,8 +133,29 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"x32 function-pointer FFI diagnostics",
 				"x32 source native scalar diagnostics",
 				"x32 stdout executable smoke",
-				"x32 hidden Memory CallABI v3 unsupported diagnostic",
+				"x32 stderr fd runtime smoke",
+				"x32 allocator executable smoke",
+				"x32 allocator failure executable smoke",
+				"x32 raw memory bounds executable smoke",
+				"x32 raw pointer slot executable smoke",
+				"x32 raw pointer offset slot executable smoke",
+				"x32 stdlib runtime boundary diagnostics",
+				"x32 time runtime smoke",
+				"x32 filesystem runtime smoke",
+				"x32 filesystem scheduler composition smoke",
+				"x32 single-actor self-host runtime smoke",
+				"x32 single-task self-host runtime smoke",
+				"x32 typed-task self-host runtime smoke",
+				"x32 staged typed-task self-host runtime smoke",
+				"x32 task-group self-host runtime smoke",
+				"x32 typed-task-group self-host runtime smoke",
 				"x32 ctx_switch object smoke",
+				"x32 target runtime boundary diagnostics",
+				"x32 networking runtime boundary diagnostics",
+				"x32 networking lifecycle runtime smoke",
+				"x32 surface/distributed runtime boundary diagnostics",
+				"x32 pointer atomic ABI width",
+				"x32 owner-token CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
@@ -3278,7 +3320,7 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 	}{
 		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64", true},
 		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64", false},
-		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32", false},
+		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32", true},
 		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64", false},
 	}
 
@@ -5028,17 +5070,19 @@ func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
 			target: "x86",
 			names: []string{
 				"x86 atomic validation matrix",
+				"x86 atomic object matrix",
+				"x86 pointer atomic object width",
 				"x86 atomic concurrency stress oracle",
-				"x86 hidden Memory CallABI v3 unsupported diagnostic",
+				"x86 atomic diagnostics",
 			},
 		},
 		{
 			target: "x64",
 			names: []string{
 				"x64 atomic validation matrix",
-				"x64 atomic concurrency stress oracle",
 				"x64 atomic object matrix",
 				"x64 pointer atomic object width",
+				"x64 atomic concurrency stress oracle",
 				"x64 atomic diagnostics",
 			},
 		},
@@ -5062,8 +5106,10 @@ func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
 			target: "x32",
 			names: []string{
 				"x32 atomic validation matrix",
+				"x32 atomic object matrix",
+				"x32 pointer atomic object width",
 				"x32 atomic concurrency stress oracle",
-				"x32 hidden Memory CallABI v3 unsupported diagnostic",
+				"x32 atomic diagnostics",
 			},
 		},
 	}
@@ -5136,7 +5182,7 @@ func TestAtomicIRTargetInfoUsesX32PointerWidth(t *testing.T) {
 	}
 }
 
-func TestX86RejectsMemoryAtomicBeforeObjectWithoutCallABIV3Adapter(t *testing.T) {
+func TestX86RejectsI64AtomicWidthBeforeObject(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_i64_x86.tetra")
 	outPath := filepath.Join(tmp, "atomic_i64_x86.tobj")
@@ -5153,6 +5199,11 @@ uses alloc, capability, mem:
 		t.Fatalf("write source: %v", err)
 	}
 
+	// linux-x86 lowers the hidden Memory domain again: a mem effect alone needs
+	// no physical adapter, and CallABI v3 only ever owed one for owner tokens.
+	// What still refuses this source is the i386 atomic width itself, which is
+	// the honest reason. Pinning the CallABI v3 message here hid a real 32-bit
+	// property behind an unrelated one.
 	_, err := BuildFileWithStatsOpt(
 		srcPath,
 		outPath,
@@ -5160,9 +5211,9 @@ uses alloc, capability, mem:
 		BuildOptions{Emit: EmitLibrary, Jobs: 1},
 	)
 	if err == nil {
-		t.Fatalf("expected x86 hidden Memory CallABI v3 diagnostic")
+		t.Fatalf("expected linux-x86 64-bit atomic width diagnostic")
 	}
-	want := `target "linux-x86" has no physical adapter for hidden Memory or owner-token CallABI v3`
+	want := "linux-x86 unsupported atomic width 64 bits (max=32)"
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %v, want substring %q", err, want)
 	}
@@ -19359,17 +19410,26 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err == nil || !strings.Contains(
-		err.Error(),
-		fmt.Sprintf(
-			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
-			canonicalTargetNameForTest(smoke.target),
-		),
-	) {
-		t.Fatalf("%s net client CallABI v3 rejection = %v", smoke.label, err)
+	); err != nil {
+		t.Fatalf("build %s net client read/write runtime: %v", smoke.label, err)
 	}
-	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-		t.Fatalf("unsupported %s net client wrote output (stat error %v)", smoke.label, statErr)
+	assertELF32Machine(t, outPath, smoke.label+" net client read/write", smoke.wantMachine)
+	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
+	if stdout != "" || code != 0 {
+		t.Fatalf(
+			"%s net client read/write runtime stdout=%q exit=%d, want empty/0",
+			smoke.label,
+			stdout,
+			code,
+		)
+	}
+	select {
+	case err := <-accepted:
+		if err != nil {
+			t.Fatalf("accept/read/write from %s Tetra client: %v", smoke.label, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("server did not receive %s Tetra client connection", smoke.label)
 	}
 }
 
@@ -19440,18 +19500,11 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err == nil || !strings.Contains(
-		err.Error(),
-		fmt.Sprintf(
-			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
-			canonicalTargetNameForTest(smoke.target),
-		),
-	) {
-		t.Fatalf("%s net server CallABI v3 rejection = %v", smoke.label, err)
+	); err != nil {
+		t.Fatalf("build %s net server recv/send runtime: %v", smoke.label, err)
 	}
-	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-		t.Fatalf("unsupported %s net server wrote output (stat error %v)", smoke.label, statErr)
-	}
+	assertELF32Machine(t, outPath, smoke.label+" net server recv/send", smoke.wantMachine)
+	runTargetTCPServerRecvSendOrSkip(t, outPath, smoke.label, port)
 }
 
 func testTargetNetworkingEpollControlLifecycle(t *testing.T, smoke targetNetworkingSmoke) {
@@ -19597,18 +19650,11 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err == nil || !strings.Contains(
-		err.Error(),
-		fmt.Sprintf(
-			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
-			canonicalTargetNameForTest(smoke.target),
-		),
-	) {
-		t.Fatalf("%s net readiness CallABI v3 rejection = %v", smoke.label, err)
+	); err != nil {
+		t.Fatalf("build %s net epoll readiness runtime: %v", smoke.label, err)
 	}
-	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-		t.Fatalf("unsupported %s net readiness wrote output (stat error %v)", smoke.label, statErr)
-	}
+	assertELF32Machine(t, outPath, smoke.label+" net epoll readiness", smoke.wantMachine)
+	runTargetTCPServerReadinessOrSkip(t, outPath, smoke.label, port)
 }
 
 func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label string, port int) {
@@ -20063,7 +20109,7 @@ func TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32(t *testing.T
 	})
 }
 
-func TestX86NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20071,7 +20117,7 @@ func TestX86NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testin
 	})
 }
 
-func TestX32NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20079,7 +20125,7 @@ func TestX32NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testin
 	})
 }
 
-func TestX86NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20087,7 +20133,7 @@ func TestX86NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing
 	})
 }
 
-func TestX32NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20111,7 +20157,7 @@ func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(t *t
 	})
 }
 
-func TestX86NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20119,7 +20165,7 @@ func TestX86NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T)
 	})
 }
 
-func TestX32NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",

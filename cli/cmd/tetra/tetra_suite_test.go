@@ -17841,12 +17841,22 @@ func assertTargetRunRejection(
 	}
 }
 
+// pendingIslandBindingDiagnostic is the refusal every target still gets for
+// island_new. It is not a 32-bit gap: linux-x64 is refused by the same check in
+// compiler/internal/backend/islandv2, and V1-042 owns the owner-arena mapping
+// that must land before any target can lower it.
+func pendingIslandBindingDiagnostic(target string, fn string) string {
+	return "ISLANDV2001 target \"" + target +
+		"\" cannot lower island_new in function \"" + fn +
+		"\" until its exact TD-004-I physical binding is active"
+}
+
 func missingMemoryCallABIDiagnostic(target string) string {
 	return "target \"" + target +
 		"\" has no physical adapter for hidden Memory or owner-token CallABI v3"
 }
 
-func TestRunCommandRejectsLinuxX86MakeI32SliceCallABI(t *testing.T) {
+func TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -17859,9 +17869,12 @@ func TestRunCommandRejectsLinuxX86MakeI32SliceCallABI(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
-	)
+	if code != 30 {
+		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("run stderr = %q", stderr.String())
+	}
 }
 
 func TestRunCommandRejectsRetiredLinuxX86AllocBytes(t *testing.T) {
@@ -17954,7 +17967,7 @@ func TestRunCommandPropagatesLinuxX86PrintStringStdout(t *testing.T) {
 	}
 }
 
-func TestRunCommandRejectsLinuxX86PrintSliceCallABI(t *testing.T) {
+func TestRunCommandPropagatesLinuxX86PrintSliceStdout(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -17967,12 +17980,18 @@ func TestRunCommandRejectsLinuxX86PrintSliceCallABI(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
-	)
+	if code != 0 {
+		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if stdout.String() != "AB" {
+		t.Fatalf("run stdout = %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("run stderr = %q", stderr.String())
+	}
 }
 
-func TestRunCommandRejectsLinuxX86ScopedIslandCallABI(t *testing.T) {
+func TestRunCommandRejectsLinuxX86ScopedIslandUntilTD004I(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -17987,11 +18006,11 @@ func TestRunCommandRejectsLinuxX86ScopedIslandCallABI(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+		t, code, &stdout, &stderr, pendingIslandBindingDiagnostic("linux-x86", "main"),
 	)
 }
 
-func TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI(t *testing.T) {
+func TestRunCommandRejectsLinuxX86ScopedIslandDebugUntilTD004I(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18006,11 +18025,11 @@ func TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", "--islands-debug", srcPath}, &stdout, &stderr)
 	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+		t, code, &stdout, &stderr, pendingIslandBindingDiagnostic("linux-x86", "main"),
 	)
 }
 
-func TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI(t *testing.T) {
+func TestRunCommandRejectsLinuxX86ScopedIslandOverflowUntilTD004I(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18024,7 +18043,7 @@ func TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
 	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+		t, code, &stdout, &stderr, pendingIslandBindingDiagnostic("linux-x86", "main"),
 	)
 }
 
@@ -18050,10 +18069,9 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	tests := []struct {
-		name      string
-		src       string
-		want      int
-		wantError string
+		name string
+		src  string
+		want int
 	}{
 		{
 			name: "recursion",
@@ -18091,14 +18109,14 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 			src: ("fun main(): i32 uses alloc, mem {\n  var xs: []u16 = " +
 				"make_u16(2)\n  xs[0] = 40\n  xs[1] = 2\n  return xs[0] + xs[1]" +
 				"\n}\n"),
-			wantError: missingMemoryCallABIDiagnostic("linux-x86"),
+			want: 42,
 		},
 		{
 			name: "bool_slice",
 			src: ("func main() -> Int\nuses alloc, mem:\n    var flags: []bool = " +
 				"make_bool(2)\n    flags[0] = true\n    flags[1] = false\n    " +
 				"if flags[0]:\n        return 42\n    return 1\n"),
-			wantError: missingMemoryCallABIDiagnostic("linux-x86"),
+			want: 42,
 		},
 	}
 
@@ -18111,10 +18129,6 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 			}
 			var stdout, stderr bytes.Buffer
 			code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-			if tt.wantError != "" {
-				assertTargetRunRejection(t, code, &stdout, &stderr, tt.wantError)
-				return
-			}
 			if code != tt.want {
 				t.Fatalf(
 					"run exit code = %d, want %d, stdout=%q stderr=%q",
@@ -20404,12 +20418,10 @@ func TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported(t *testing.T) 
 	}
 }
 
-func TestTestCommandRejectsLinuxX32SourceTestHarnessCallABI(t *testing.T) {
+func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
 	restoreHost := stubLinuxX32HostSupport(true)
 	defer restoreHost()
-	executed := false
 	restoreExec := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
-		executed = true
 		if err := requireX32ExecutableFile(path); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -20429,11 +20441,16 @@ func TestTestCommandRejectsLinuxX32SourceTestHarnessCallABI(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", srcPath}, &stdout, &stderr)
-	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x32"),
-	)
-	if executed {
-		t.Fatal("rejected linux-x32 source test executed a binary")
+	if code != 0 {
+		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("test stderr = %q", stderr.String())
+	}
+	for _, want := range []string{"PASS math", "Tetra tests: 1/1 passed"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("test stdout missing %q: %q", want, stdout.String())
+		}
 	}
 }
 
@@ -20456,11 +20473,33 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 				"PASS x86 function-pointer FFI diagnostics",
 				"PASS x86 source native scalar diagnostics",
 				"PASS x86 stdout executable smoke",
-				"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
+				"PASS x86 stderr fd runtime smoke",
+				"PASS x86 allocator executable smoke",
+				"PASS x86 allocator failure executable smoke",
+				"PASS x86 raw memory bounds executable smoke",
+				"PASS x86 raw pointer slot executable smoke",
+				"PASS x86 raw pointer offset slot executable smoke",
+				"PASS x86 stdlib runtime boundary diagnostics",
+				"PASS x86 filesystem runtime smoke",
+				"PASS x86 filesystem scheduler composition smoke",
+				"PASS x86 time runtime smoke",
+				"PASS x86 single-actor self-host runtime smoke",
+				"PASS x86 single-task self-host runtime smoke",
+				"PASS x86 typed-task self-host runtime smoke",
+				"PASS x86 staged typed-task self-host runtime smoke",
+				"PASS x86 task-group self-host runtime smoke",
+				"PASS x86 typed-task-group self-host runtime smoke",
 				"PASS x86 ctx_switch object smoke",
+				"PASS x86 target runtime boundary diagnostics",
+				"PASS x86 networking runtime boundary diagnostics",
+				"PASS x86 networking lifecycle runtime smoke",
+				"PASS x86 surface/distributed runtime boundary diagnostics",
+				"PASS x86 pointer atomic ABI width",
+				"PASS x86 owner-token CallABI v3 unsupported diagnostic",
 				"PASS x86 object ABI smoke",
+				"PASS x86 atomic ABI object",
 				"PASS x86 executable matrix smoke",
-				"Tetra tests: 15/15 passed",
+				"Tetra tests: 37/37 passed",
 			},
 		},
 		{
@@ -20497,11 +20536,33 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 				"PASS x32 function-pointer FFI diagnostics",
 				"PASS x32 source native scalar diagnostics",
 				"PASS x32 stdout executable smoke",
-				"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
+				"PASS x32 stderr fd runtime smoke",
+				"PASS x32 allocator executable smoke",
+				"PASS x32 allocator failure executable smoke",
+				"PASS x32 raw memory bounds executable smoke",
+				"PASS x32 raw pointer slot executable smoke",
+				"PASS x32 raw pointer offset slot executable smoke",
+				"PASS x32 stdlib runtime boundary diagnostics",
+				"PASS x32 time runtime smoke",
+				"PASS x32 filesystem runtime smoke",
+				"PASS x32 filesystem scheduler composition smoke",
+				"PASS x32 single-actor self-host runtime smoke",
+				"PASS x32 single-task self-host runtime smoke",
+				"PASS x32 typed-task self-host runtime smoke",
+				"PASS x32 staged typed-task self-host runtime smoke",
+				"PASS x32 task-group self-host runtime smoke",
+				"PASS x32 typed-task-group self-host runtime smoke",
 				"PASS x32 ctx_switch object smoke",
+				"PASS x32 target runtime boundary diagnostics",
+				"PASS x32 networking runtime boundary diagnostics",
+				"PASS x32 networking lifecycle runtime smoke",
+				"PASS x32 surface/distributed runtime boundary diagnostics",
+				"PASS x32 pointer atomic ABI width",
+				"PASS x32 owner-token CallABI v3 unsupported diagnostic",
 				"PASS x32 object ABI smoke",
+				"PASS x32 atomic ABI object",
 				"PASS x32 executable matrix smoke",
-				"Tetra tests: 15/15 passed",
+				"Tetra tests: 37/37 passed",
 			},
 		},
 	} {
@@ -20570,16 +20631,28 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"PASS x86 target model",
-		"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
+		"PASS x86 owner-token CallABI v3 unsupported diagnostic",
+		"PASS x86 single-actor self-host runtime smoke",
+		"PASS x86 networking lifecycle runtime smoke",
 		"PASS x86 object ABI smoke",
+		"PASS x86 atomic ABI object",
 		"PASS x86 executable matrix smoke",
 		"PASS x86 atomic validation matrix",
+		"PASS x86 atomic object matrix",
+		"PASS x86 pointer atomic object width",
+		"PASS x86 atomic diagnostics",
 		"PASS x86 layout fuzz",
 		"PASS x32 SysV classifier",
-		"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
+		"PASS x32 owner-token CallABI v3 unsupported diagnostic",
+		"PASS x32 single-actor self-host runtime smoke",
+		"PASS x32 networking lifecycle runtime smoke",
 		"PASS x32 object ABI smoke",
+		"PASS x32 atomic ABI object",
 		"PASS x32 executable matrix smoke",
+		"PASS x32 atomic object matrix",
+		"PASS x32 pointer atomic object width",
 		"PASS x32 atomic concurrency stress oracle",
+		"PASS x32 atomic diagnostics",
 		"PASS x32 object signature fuzz",
 		"PASS x64 pointer FFI regression smoke",
 		"PASS x64 atomic ABI object",
@@ -20591,7 +20664,7 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 		"PASS macos-x64 object signature fuzz",
 		"PASS windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
 		"PASS windows-x64 target alias fuzz",
-		"Tetra tests: 88/88 passed",
+		"Tetra tests: 136/136 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
@@ -20635,8 +20708,8 @@ func assertAllTargetsBrutalJSONReport(t *testing.T, args []string) {
 		} `json:"results"`
 	}
 	runCLIJSONStdout(t, args, 0, &report)
-	if report.Total != 88 || report.Passed != 88 || report.Failed != 0 ||
-		len(report.Results) != 88 || report.Target != "" {
+	if report.Total != 136 || report.Passed != 136 || report.Failed != 0 ||
+		len(report.Results) != 136 || report.Target != "" {
 		t.Fatalf("report summary = %#v", report)
 	}
 	expectedFiles := map[string]bool{
@@ -20785,9 +20858,11 @@ func TestTestCommandRunsX32AtomicStressSuite(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"PASS x32 atomic validation matrix",
+		"PASS x32 atomic object matrix",
+		"PASS x32 pointer atomic object width",
 		"PASS x32 atomic concurrency stress oracle",
-		"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
-		"Tetra tests: 3/3 passed",
+		"PASS x32 atomic diagnostics",
+		"Tetra tests: 5/5 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
@@ -20825,9 +20900,11 @@ func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"PASS x86 atomic validation matrix",
+		"PASS x86 atomic object matrix",
+		"PASS x86 pointer atomic object width",
 		"PASS x86 atomic concurrency stress oracle",
-		"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
-		"Tetra tests: 3/3 passed",
+		"PASS x86 atomic diagnostics",
+		"Tetra tests: 5/5 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
@@ -20835,70 +20912,123 @@ func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
 	}
 }
 
-func TestTestCommandRunsUnsupportedMemoryABISuites(t *testing.T) {
-	for _, tc := range []struct {
-		target string
-		want   []string
-	}{
-		{
-			target: "x32",
-			want: []string{
-				"PASS x32 target model",
-				"PASS x32 SysV classifier",
-				"PASS x32 SysV varargs and aggregates",
-				"PASS x32 pointer FFI object smoke",
-				"PASS x32 c_int FFI object smoke",
-				"PASS x32 c_uint FFI object smoke",
-				"PASS x32 ILP32 native/libc FFI object smoke",
-				"PASS x32 ref FFI null-return diagnostics",
-				"PASS x32 function-pointer FFI diagnostics",
-				"PASS x32 source native scalar diagnostics",
-				"PASS x32 stdout executable smoke",
-				"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
-				"PASS x32 ctx_switch object smoke",
-				"PASS x32 object ABI smoke",
-				"PASS x32 executable matrix smoke",
-				"Tetra tests: 15/15 passed",
-			},
-		},
-		{
-			target: "x86",
-			want: []string{
-				"PASS x86 target model",
-				"PASS x86 i386 SysV classifier",
-				"PASS x86 varargs and sret ABI",
-				"PASS x86 pointer FFI object smoke",
-				"PASS x86 c_int FFI object smoke",
-				"PASS x86 c_uint FFI object smoke",
-				"PASS x86 ILP32 native/libc FFI object smoke",
-				"PASS x86 ref FFI null-return diagnostics",
-				"PASS x86 function-pointer FFI diagnostics",
-				"PASS x86 source native scalar diagnostics",
-				"PASS x86 stdout executable smoke",
-				"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
-				"PASS x86 ctx_switch object smoke",
-				"PASS x86 object ABI smoke",
-				"PASS x86 executable matrix smoke",
-				"Tetra tests: 15/15 passed",
-			},
-		},
+func TestTestCommandRunsX32ABISuite(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"test", "--target", "x32", "--abi"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"PASS x32 target model",
+		"PASS x32 SysV classifier",
+		"PASS x32 SysV varargs and aggregates",
+		"PASS x32 pointer FFI object smoke",
+		"PASS x32 c_int FFI object smoke",
+		"PASS x32 c_uint FFI object smoke",
+		"PASS x32 ILP32 native/libc FFI object smoke",
+		"PASS x32 ref FFI null-return diagnostics",
+		"PASS x32 function-pointer FFI diagnostics",
+		"PASS x32 source native scalar diagnostics",
+		"PASS x32 stdout executable smoke",
+		"PASS x32 stderr fd runtime smoke",
+		"PASS x32 allocator executable smoke",
+		"PASS x32 allocator failure executable smoke",
+		"PASS x32 raw memory bounds executable smoke",
+		"PASS x32 raw pointer slot executable smoke",
+		"PASS x32 raw pointer offset slot executable smoke",
+		"PASS x32 stdlib runtime boundary diagnostics",
+		"PASS x32 time runtime smoke",
+		"PASS x32 filesystem runtime smoke",
+		"PASS x32 filesystem scheduler composition smoke",
+		"PASS x32 single-actor self-host runtime smoke",
+		"PASS x32 single-task self-host runtime smoke",
+		"PASS x32 typed-task self-host runtime smoke",
+		"PASS x32 staged typed-task self-host runtime smoke",
+		"PASS x32 task-group self-host runtime smoke",
+		"PASS x32 typed-task-group self-host runtime smoke",
+		"PASS x32 ctx_switch object smoke",
+		"PASS x32 target runtime boundary diagnostics",
+		"PASS x32 networking runtime boundary diagnostics",
+		"PASS x32 networking lifecycle runtime smoke",
+		"PASS x32 surface/distributed runtime boundary diagnostics",
+		"PASS x32 pointer atomic ABI width",
+		"PASS x32 owner-token CallABI v3 unsupported diagnostic",
+		"PASS x32 object ABI smoke",
+		"PASS x32 atomic ABI object",
+		"PASS x32 executable matrix smoke",
+		"Tetra tests: 37/37 passed",
 	} {
-		t.Run(tc.target, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			code := runCLI([]string{"test", "--target", tc.target, "--abi"}, &stdout, &stderr)
-			if code != 0 || stderr.Len() != 0 {
-				t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(stdout.String(), want) {
-					t.Fatalf("test stdout missing %q: %q", want, stdout.String())
-				}
-			}
-		})
+		if !strings.Contains(out, want) {
+			t.Fatalf("test stdout missing %q: %q", want, out)
+		}
 	}
 }
 
-func TestTestCommandRejectsLinuxX86SourceTestHarnessCallABI(t *testing.T) {
+func TestTestCommandRunsX86ABISuite(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"test", "--target", "x86", "--abi"}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf(
+			"test exit code = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"PASS x86 target model",
+		"PASS x86 i386 SysV classifier",
+		"PASS x86 varargs and sret ABI",
+		"PASS x86 pointer FFI object smoke",
+		"PASS x86 c_int FFI object smoke",
+		"PASS x86 c_uint FFI object smoke",
+		"PASS x86 ILP32 native/libc FFI object smoke",
+		"PASS x86 ref FFI null-return diagnostics",
+		"PASS x86 function-pointer FFI diagnostics",
+		"PASS x86 source native scalar diagnostics",
+		"PASS x86 stdout executable smoke",
+		"PASS x86 stderr fd runtime smoke",
+		"PASS x86 allocator executable smoke",
+		"PASS x86 allocator failure executable smoke",
+		"PASS x86 raw memory bounds executable smoke",
+		"PASS x86 raw pointer slot executable smoke",
+		"PASS x86 raw pointer offset slot executable smoke",
+		"PASS x86 stdlib runtime boundary diagnostics",
+		"PASS x86 filesystem runtime smoke",
+		"PASS x86 filesystem scheduler composition smoke",
+		"PASS x86 time runtime smoke",
+		"PASS x86 single-actor self-host runtime smoke",
+		"PASS x86 single-task self-host runtime smoke",
+		"PASS x86 typed-task self-host runtime smoke",
+		"PASS x86 staged typed-task self-host runtime smoke",
+		"PASS x86 task-group self-host runtime smoke",
+		"PASS x86 typed-task-group self-host runtime smoke",
+		"PASS x86 ctx_switch object smoke",
+		"PASS x86 target runtime boundary diagnostics",
+		"PASS x86 networking runtime boundary diagnostics",
+		"PASS x86 networking lifecycle runtime smoke",
+		"PASS x86 surface/distributed runtime boundary diagnostics",
+		"PASS x86 pointer atomic ABI width",
+		"PASS x86 owner-token CallABI v3 unsupported diagnostic",
+		"PASS x86 object ABI smoke",
+		"PASS x86 atomic ABI object",
+		"PASS x86 executable matrix smoke",
+		"Tetra tests: 37/37 passed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("test stdout missing %q: %q", want, out)
+		}
+	}
+}
+
+func TestTestCommandRunsLinuxX86SourceTestsWhenKernelSupports(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -20910,9 +21040,18 @@ func TestTestCommandRejectsLinuxX86SourceTestHarnessCallABI(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", srcPath}, &stdout, &stderr)
-	assertTargetRunRejection(
-		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
-	)
+	if code != 0 {
+		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("test stderr = %q", stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"PASS math", "Tetra tests: 1/1 passed"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("test stdout missing %q: %q", want, out)
+		}
+	}
 }
 
 func TestTestCommandRunsX64ABISuite(t *testing.T) {
@@ -20964,12 +21103,13 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		} `json:"results"`
 	}
 	runCLIJSONStdout(t, []string{"test", "--target", "x32", "--abi", "--report=json"}, 0, &report)
-	if report.Total != 15 || report.Passed != 15 || report.Failed != 0 ||
-		len(report.Results) != 15 || report.Target != "linux-x32" {
+	if report.Total != 37 || report.Passed != 37 || report.Failed != 0 ||
+		len(report.Results) != 37 || report.Target != "linux-x32" {
 		t.Fatalf("report = %#v", report)
 	}
 	if len(report.Files) != 1 || report.Files[0].Filename != "tetra:x32-abi" ||
-		report.Files[0].Total != 15 || report.Files[0].Passed != 15 || report.Files[0].Failed != 0 {
+		report.Files[0].Total != 37 || report.Files[0].Passed != 37 ||
+		report.Files[0].Failed != 0 {
 		t.Fatalf("files = %#v", report.Files)
 	}
 	wantNames := []string{
@@ -20984,9 +21124,31 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		"x32 function-pointer FFI diagnostics",
 		"x32 source native scalar diagnostics",
 		"x32 stdout executable smoke",
-		"x32 hidden Memory CallABI v3 unsupported diagnostic",
+		"x32 stderr fd runtime smoke",
+		"x32 allocator executable smoke",
+		"x32 allocator failure executable smoke",
+		"x32 raw memory bounds executable smoke",
+		"x32 raw pointer slot executable smoke",
+		"x32 raw pointer offset slot executable smoke",
+		"x32 stdlib runtime boundary diagnostics",
+		"x32 time runtime smoke",
+		"x32 filesystem runtime smoke",
+		"x32 filesystem scheduler composition smoke",
+		"x32 single-actor self-host runtime smoke",
+		"x32 single-task self-host runtime smoke",
+		"x32 typed-task self-host runtime smoke",
+		"x32 staged typed-task self-host runtime smoke",
+		"x32 task-group self-host runtime smoke",
+		"x32 typed-task-group self-host runtime smoke",
 		"x32 ctx_switch object smoke",
+		"x32 target runtime boundary diagnostics",
+		"x32 networking runtime boundary diagnostics",
+		"x32 networking lifecycle runtime smoke",
+		"x32 surface/distributed runtime boundary diagnostics",
+		"x32 pointer atomic ABI width",
+		"x32 owner-token CallABI v3 unsupported diagnostic",
 		"x32 object ABI smoke",
+		"x32 atomic ABI object",
 		"x32 executable matrix smoke",
 	}
 	for i, want := range wantNames {
@@ -21993,16 +22155,16 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 			"TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode",
 			"TestRunCommandPropagatesLinuxX86GlobalExitCode",
 			"TestRunCommandPropagatesLinuxX86DirectCallbackExitCode",
-			"TestRunCommandRejectsLinuxX86MakeI32SliceCallABI",
+			"TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode",
 			"TestRunCommandRejectsRetiredLinuxX86AllocBytes",
 			"TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation",
 			"TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation",
 			"TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation",
 			"TestRunCommandPropagatesLinuxX86PrintStringStdout",
-			"TestRunCommandRejectsLinuxX86PrintSliceCallABI",
-			"TestRunCommandRejectsLinuxX86ScopedIslandCallABI",
-			"TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI",
-			"TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI",
+			"TestRunCommandPropagatesLinuxX86PrintSliceStdout",
+			"TestRunCommandRejectsLinuxX86ScopedIslandUntilTD004I",
+			"TestRunCommandRejectsLinuxX86ScopedIslandDebugUntilTD004I",
+			"TestRunCommandRejectsLinuxX86ScopedIslandOverflowUntilTD004I",
 			"TestRunCommandRejectsRetiredLinuxX86MMIOAllocation",
 			"TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary",
 		},
@@ -22366,16 +22528,16 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 		"TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode",
 		"TestRunCommandPropagatesLinuxX86GlobalExitCode",
 		"TestRunCommandPropagatesLinuxX86DirectCallbackExitCode",
-		"TestRunCommandRejectsLinuxX86MakeI32SliceCallABI",
+		"TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode",
 		"TestRunCommandRejectsRetiredLinuxX86AllocBytes",
 		"TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation",
 		"TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation",
 		"TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation",
 		"TestRunCommandPropagatesLinuxX86PrintStringStdout",
-		"TestRunCommandRejectsLinuxX86PrintSliceCallABI",
-		"TestRunCommandRejectsLinuxX86ScopedIslandCallABI",
-		"TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI",
-		"TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI",
+		"TestRunCommandPropagatesLinuxX86PrintSliceStdout",
+		"TestRunCommandRejectsLinuxX86ScopedIslandUntilTD004I",
+		"TestRunCommandRejectsLinuxX86ScopedIslandDebugUntilTD004I",
+		"TestRunCommandRejectsLinuxX86ScopedIslandOverflowUntilTD004I",
 		"TestRunCommandRejectsRetiredLinuxX86MMIOAllocation",
 		"TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary",
 		"TestDefaultOutputUsesTargetExtensionAndEmitMode",

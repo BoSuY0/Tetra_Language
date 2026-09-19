@@ -378,7 +378,7 @@ func TestEmitLibraryLinuxX32WritesRealX32TOBJ(t *testing.T) {
 	}
 }
 
-func TestEmitLibraryLinuxX32AtomicRejectsWithoutCallABIV3Adapter(t *testing.T) {
+func TestEmitLibraryLinuxX32AtomicLowersWithoutOwnerTokenAdapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_x32.tetra")
 	outPath := filepath.Join(tmp, "atomic_x32.tobj")
@@ -399,19 +399,58 @@ uses alloc, capability, mem:
 		t.Fatalf("write source: %v", err)
 	}
 
-	_, err := compiler.BuildFileWithStatsOpt(
+	// A mem effect alone needs no physical adapter. linux-x32 lowered this
+	// source until CallABI v3 conflated the hidden Memory domain with the
+	// owner-token adapter and refused both on every target but linux-x64,
+	// which silently cost the 32-bit targets their whole runtime ABI surface.
+	if _, err := compiler.BuildFileWithStatsOpt(
 		srcPath,
 		outPath,
 		"x32",
 		compiler.BuildOptions{Emit: compiler.EmitLibrary},
+	); err != nil {
+		t.Fatalf("linux-x32 atomic library build: %v", err)
+	}
+	obj, err := compiler.ReadObject(outPath)
+	if err != nil {
+		t.Fatalf("ReadObject: %v", err)
+	}
+	if obj.Target != "linux-x32" {
+		t.Fatalf("target = %q, want linux-x32", obj.Target)
+	}
+}
+
+func TestEmitLibraryLinuxX32RejectsOwnerTokenAdapter(t *testing.T) {
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "owner_token_x32.tetra")
+	outPath := filepath.Join(tmp, "owner_token_x32.tobj")
+	src := `
+func relay(value: consume []u8) -> []u8:
+    return value
+
+func main() -> Int
+uses alloc, mem:
+    let original: []u8 = core.make_u8(1)
+    let returned: []u8 = relay(original)
+    return 0
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+
+	_, err := compiler.BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		"x32",
+		compiler.BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
 	)
-	want := `lower: target "linux-x32" has no physical adapter for hidden Memory or ` +
+	want := `target "linux-x32" has no physical adapter for hidden Memory or ` +
 		`owner-token CallABI v3`
-	if err == nil || err.Error() != want {
-		t.Fatalf("linux-x32 CallABI v3 adapter rejection = %v, want %q", err, want)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("linux-x32 owner-token rejection = %v, want %q", err, want)
 	}
 	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
-		t.Fatalf("unsupported linux-x32 CallABI v3 build wrote %s (stat error %v)", outPath, err)
+		t.Fatalf("rejected linux-x32 owner-token build wrote %s (stat error %v)", outPath, err)
 	}
 }
 
