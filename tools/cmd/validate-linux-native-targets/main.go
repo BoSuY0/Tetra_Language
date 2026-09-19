@@ -20,6 +20,34 @@ type validateOptions struct {
 	ArtifactHashesManifest string
 	TargetReports          []targetReportInput
 	RunnerReports          []targetRunnerInput
+	// SuitesOnly checks the ABI, atomic and fuzz reports that were handed in and
+	// nothing else. A release still needs runner, brutal and artifact-hash
+	// evidence; this mode exists so the ordinary test loop can catch evidence
+	// disappearing from the suites without paying for a full release rehearsal.
+	SuitesOnly bool
+	// PendingNames are required results that are known to be absent because the
+	// capability behind them is not built yet. They are reported instead of
+	// failing, and only in SuitesOnly mode. Every entry is a promise someone has
+	// to keep, so the list belongs in the caller where a reviewer sees it.
+	PendingNames []string
+}
+
+type pendingNameFlags []string
+
+func (f *pendingNameFlags) String() string {
+	if f == nil {
+		return ""
+	}
+	return strings.Join(*f, ",")
+}
+
+func (f *pendingNameFlags) Set(value string) error {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return fmt.Errorf("--pending requires a result name")
+	}
+	*f = append(*f, trimmed)
+	return nil
 }
 
 type targetReportInput struct {
@@ -233,9 +261,25 @@ func main() {
 			"passing test report or no-host-fallback diagnostic for build-only " +
 			"targets"),
 	)
+	var pending pendingNameFlags
+	flag.BoolVar(
+		&options.SuitesOnly,
+		"suites-only",
+		false,
+		("check only the supplied ABI/atomic/fuzz reports; skip the runner, " +
+			"brutal and artifact-hash evidence a release still requires"),
+	)
+	flag.Var(
+		&pending,
+		"pending",
+		("a required result name that is known to be absent because its " +
+			"capability is unbuilt; reported instead of failing, --suites-only " +
+			"only; repeatable"),
+	)
 	flag.Parse()
 	options.TargetReports = append(options.TargetReports, targets...)
 	options.RunnerReports = append(options.RunnerReports, runners...)
+	options.PendingNames = append(options.PendingNames, pending...)
 	if err := validateLinuxNativeTargets(options); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -257,7 +301,7 @@ func validateLinuxNativeTargets(options validateOptions) error {
 	if len(inputIssues) > 0 {
 		return errors.New(strings.Join(inputIssues, "; "))
 	}
-	if strings.TrimSpace(options.ArtifactHashesManifest) == "" {
+	if !options.SuitesOnly && strings.TrimSpace(options.ArtifactHashesManifest) == "" {
 		issues = append(issues, "--artifact-hashes is required")
 	}
 
@@ -277,6 +321,7 @@ func validateLinuxNativeTargets(options validateOptions) error {
 		byTriple[entry.Triple] = entry
 	}
 	seenInputs := map[string]bool{}
+	var seenPending []string
 	for _, input := range options.TargetReports {
 		triple := canonicalLinuxTarget(input.Triple)
 		if !isLinuxNativeFamilyTarget(triple) {
@@ -300,30 +345,26 @@ func validateLinuxNativeTargets(options validateOptions) error {
 			continue
 		}
 		issues = append(issues, validateLinuxTargetMetadata(entry)...)
-		issues = append(
-			issues,
-			validateSuiteReportForTarget(
-				input.ABIReport,
-				triple+" ABI report",
-				requiredABINames(triple),
-				triple,
-			)...)
-		issues = append(
-			issues,
-			validateSuiteReportForTarget(
-				input.AtomicReport,
-				triple+" atomic report",
-				requiredAtomicNames(triple),
-				triple,
-			)...)
-		issues = append(
-			issues,
-			validateSuiteReportForTarget(
-				input.FuzzReport,
-				triple+" fuzz report",
-				requiredFuzzNames(triple),
-				triple,
-			)...)
+		for _, suite := range []struct {
+			path     string
+			label    string
+			required []string
+		}{
+			{input.ABIReport, triple + " ABI report", requiredABINames(triple)},
+			{input.AtomicReport, triple + " atomic report", requiredAtomicNames(triple)},
+			{input.FuzzReport, triple + " fuzz report", requiredFuzzNames(triple)},
+		} {
+			enforced, deferred := options.deferPending(suite.required)
+			seenPending = append(seenPending, deferred...)
+			issues = append(
+				issues,
+				validateSuiteReportForTarget(
+					suite.path,
+					suite.label,
+					enforced,
+					triple,
+				)...)
+		}
 	}
 	seenRunnerInputs := map[string]bool{}
 	for _, input := range options.RunnerReports {
@@ -351,7 +392,7 @@ func validateLinuxNativeTargets(options validateOptions) error {
 			validateRunnerReport(input.Report, triple, byTriple[triple])...)
 	}
 	for triple := range seenInputs {
-		if !seenRunnerInputs[triple] {
+		if !options.SuitesOnly && !seenRunnerInputs[triple] {
 			issues = append(
 				issues,
 				fmt.Sprintf("%s runner report is required for target evidence", triple),
@@ -365,7 +406,7 @@ func validateLinuxNativeTargets(options validateOptions) error {
 			issues = append(issues, fmt.Sprintf("targets report missing %s", triple))
 		}
 	}
-	if fullLinuxFamilyEvidence(seenInputs) &&
+	if !options.SuitesOnly && fullLinuxFamilyEvidence(seenInputs) &&
 		strings.TrimSpace(options.BrutalReport) == "" {
 		issues = append(
 			issues,
@@ -399,10 +440,55 @@ func validateLinuxNativeTargets(options validateOptions) error {
 				evidenceArtifactPaths(options),
 			)...)
 	}
+	issues = append(issues, unmatchedPendingNames(options, seenPending)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
 	}
+	reportPendingNames(seenPending)
 	return nil
+}
+
+// unmatchedPendingNames rejects a --pending entry that does not name a required
+// result. A typo there would silently excuse nothing while looking like it
+// excused something, which is the failure mode this whole flag exists to avoid.
+func unmatchedPendingNames(options validateOptions, seen []string) []string {
+	if len(options.PendingNames) == 0 {
+		return nil
+	}
+	matched := make(map[string]bool, len(seen))
+	for _, name := range seen {
+		matched[name] = true
+	}
+	var issues []string
+	for _, name := range options.PendingNames {
+		if !matched[name] {
+			issues = append(
+				issues,
+				fmt.Sprintf("pending result %q is not required by any supplied report", name),
+			)
+		}
+	}
+	return issues
+}
+
+func reportPendingNames(seen []string) {
+	if len(seen) == 0 {
+		return
+	}
+	unique := map[string]bool{}
+	names := make([]string, 0, len(seen))
+	for _, name := range seen {
+		if unique[name] {
+			continue
+		}
+		unique[name] = true
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	fmt.Printf("pending evidence (%d):\n", len(names))
+	for _, name := range names {
+		fmt.Printf("  %s\n", name)
+	}
 }
 
 func validateRunnerReport(
@@ -1316,6 +1402,29 @@ func validateSuiteReport(path string, label string, requiredNames []string) []st
 		}
 	}
 	return issues
+}
+
+// deferPending splits required result names into the ones this run enforces and
+// the ones the caller declared pending. Outside --suites-only nothing is
+// deferred: a release must still show every result.
+func (o validateOptions) deferPending(required []string) ([]string, []string) {
+	if !o.SuitesOnly || len(o.PendingNames) == 0 {
+		return required, nil
+	}
+	pending := make(map[string]bool, len(o.PendingNames))
+	for _, name := range o.PendingNames {
+		pending[name] = true
+	}
+	enforced := make([]string, 0, len(required))
+	var deferred []string
+	for _, name := range required {
+		if pending[name] {
+			deferred = append(deferred, name)
+			continue
+		}
+		enforced = append(enforced, name)
+	}
+	return enforced, deferred
 }
 
 func validateSuiteReportForTarget(

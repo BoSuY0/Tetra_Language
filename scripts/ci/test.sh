@@ -26,6 +26,8 @@ Runs the canonical Go test suite:
 - line-length validator for maintained source, scripts, docs, and CI files
 - knowledge-graph entrypoint regression tests
 - go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
+- Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
+  checked against the release validator's required result list
 
 Focused targets:
 - --knowledge-graph-focused:
@@ -105,6 +107,53 @@ GOTELEMETRY=off \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
 
+# check_linux_native_evidence runs the ABI, atomic and fuzz suites for the three
+# Linux native targets and hands the reports to the release validator. The
+# validator is the only place that states how much evidence a target owes, and
+# until now nothing outside a release rehearsal ever ran it: 23 checks per 32-bit
+# target were deleted in one commit and stayed gone for a year because the suites
+# themselves happily reported a shorter list. --suites-only skips the runner,
+# brutal and artifact-hash evidence a real release still needs.
+#
+# Every --pending entry is evidence that is required but not yet buildable.
+# Adding one is a promotion decision and belongs in a reviewed diff, not in a
+# silently shorter suite. Removing one is what finishing the capability looks
+# like.
+check_linux_native_evidence() {
+  local report_dir="$repo_root/.cache/ci-linux-native"
+  rm -rf "$report_dir"
+  mkdir -p "$report_dir"
+
+  local tetra_bin="$report_dir/tetra"
+  go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+
+  "$tetra_bin" targets --format=json >"$report_dir/targets.json"
+
+  local target_args=()
+  local triple
+  for triple in x86 x64 x32; do
+    "$tetra_bin" test --target "$triple" --abi --report=json \
+      >"$report_dir/$triple-abi.json"
+    "$tetra_bin" test --target "$triple" --atomic-stress --report=json \
+      >"$report_dir/$triple-atomic.json"
+    "$tetra_bin" test --target "$triple" --fuzz --report=json \
+      >"$report_dir/$triple-fuzz.json"
+    local suites="$report_dir/$triple-abi.json"
+    suites="$suites:$report_dir/$triple-atomic.json"
+    suites="$suites:$report_dir/$triple-fuzz.json"
+    target_args+=(--target "linux-$triple:$suites")
+  done
+
+  go run -buildvcs=false ./tools/cmd/validate-linux-native-targets \
+    --suites-only \
+    --targets "$report_dir/targets.json" \
+    "${target_args[@]}" \
+    --pending "x86 island free executable smoke" \
+    --pending "x86 actor-state self-host runtime smoke" \
+    --pending "x32 island free executable smoke" \
+    --pending "x32 actor-state self-host runtime smoke"
+}
+
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tools.test_knowledge_graph
 bash scripts/tools/test_todium_scope.sh
 PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
@@ -112,6 +161,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
 case "$mode" in
   canonical)
     go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
+    check_linux_native_evidence
     ;;
   frontend-focused)
     go test ./compiler/internal/frontend ./compiler \
