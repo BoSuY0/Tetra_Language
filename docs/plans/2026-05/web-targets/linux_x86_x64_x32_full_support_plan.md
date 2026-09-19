@@ -8,21 +8,20 @@ smoke, fuzz, and release-gate evidence is real.
 **Current truth:** `linux-x64` is supported. `linux-x86` and `linux-x32` are
 build-only, host-probed targets. `linux-x86` has a narrow self-host logical
 time-runtime smoke for time-only programs and a bounded two-spawn i386 self-host
-actors/task/task-group smoke, single-spawn typed-task/staged typed-task/typed task-group/actor-state
+actors/task/task-group smoke, single-spawn typed-task/staged typed-task/typed task-group
 smoke, plus `fs_exists` filesystem runtime
 and filesystem+scheduler composition smokes, plus current `core.net`
 networking runtime smokes including epoll readiness, with no-runtime executable
 stdout/string-literal, `core.net_write(2)` stderr fd, allocator
-success/failure executable, raw memory bounds executable, raw pointer-slot
-base/offset executables, and scoped island/free executable ABI smoke coverage.
+success/failure executable, and raw memory bounds plus raw pointer-slot
+base/offset executables.
 `linux-x32` has self-host time, bounded two-spawn actors/task/task-group, single-spawn
-typed-task/staged typed-task/typed task-group,
-and actor-state runtime build evidence plus its own `fs_exists` filesystem runtime
+typed-task/staged typed-task/typed task-group
+runtime build evidence plus its own `fs_exists` filesystem runtime
 smoke, x32 filesystem+scheduler composition smoke, current `core.net`
 networking runtime smokes, and no-runtime executable stdout/string-literal plus
 `core.net_write(2)` stderr fd plus allocator success/failure executable, raw
-memory bounds executable, raw pointer-slot base/offset executables, and scoped
-island/free executable ABI smoke coverage.
+memory bounds executable, and raw pointer-slot base/offset executables.
 x86/x64/x32 ABI
 reports now build canonical pointer plus `c_int`/`c_uint` `@export` FFI object smokes, and
 `linux-x64` has filesystem+scheduler composition and networking runtime
@@ -35,6 +34,34 @@ remain build-only/host-probed evidence. They may run source/test slices only on 
 execute the
 exact target ABI, and unsupported surfaces must emit target-aware diagnostics
 with no output artifact.
+
+**Pending on both 32-bit targets:** scoped island/free executable ABI smoke and
+the actor-state self-host runtime smoke. Neither is a 32-bit defect.
+
+`island_new` is refused on *every* target, linux-x64 included:
+`islandv2.ValidateCodegenTarget` returns `ISLANDV2001` until the exact TD-004-I
+physical binding is active, and V1-042 owns the linux-x64 owner-arena mapping that
+has to land first. The release validator asks x86 and x32 for evidence that
+linux-x64 is not required to supply, so this entry is mis-scoped in the validator
+as much as it is unbuilt in the backend; fix the capability, then the list.
+
+The actor-state smoke needs the memrt kernel binding, and
+`SelectKernelMemrtBindingV1` is linux-x64 only: the Memory provider and the
+two-symbol Kernel extension are prebuilt x64 objects. Supplying them for i386 and
+x32 is a runtime port, not a compiler repair.
+
+Both names stay in the release validator's required list and are declared as
+`--pending` by `scripts/ci/test.sh`. Adding an entry to that list is a promotion
+decision; removing one is what finishing the capability looks like.
+
+**CallABI v3 boundary:** hidden Memory lowers on all three Linux native targets.
+The owner-token adapter is linux-x64 only, and the `<prefix> owner-token CallABI v3
+unsupported diagnostic` ABI check pins that refusal on x86 and x32 so the boundary
+cannot widen unnoticed. This paragraph exists because commit `19b623f0` conflated
+the two: it gated any function carrying the `mem` effect on the x64 adapter, which
+silently removed 23 ABI checks and two atomic checks from each 32-bit target. The
+release validator kept demanding them the whole time, but nothing ran it outside a
+release rehearsal. `scripts/ci/test.sh` now runs it on every canonical test pass.
 
 ## Non-Negotiables
 
