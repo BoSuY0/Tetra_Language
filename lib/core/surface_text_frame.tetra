@@ -561,9 +561,14 @@ uses mem, surface:
     var bounds_right: Int = -2147483647
     var bounds_bottom: Int = -2147483647
     var bounds_pen_x: Int = 0
-    var bounds_pen_y: Int = style.line_height_26_6
-    if bounds_pen_y <= 0:
-        bounds_pen_y = style.size_26_6
+    // Ink bounds are measured from the same baseline the display list writes,
+    // so a run's recorded visual box covers exactly the rows the renderers
+    // paint. Measuring from the line box bottom instead would push the box
+    // down by the descent and hide the ascender rows from bounds consumers.
+    var bounds_pen_y: Int = scene.text_baseline_26_6(
+        style.size_26_6,
+        style.line_height_26_6
+    )
     glyph_index = 0
     while glyph_index < glyphs_in_run:
         let glyph_word_base: Int = glyph_draft_base +

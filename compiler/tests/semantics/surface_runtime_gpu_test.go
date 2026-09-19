@@ -166,9 +166,8 @@ func pixels_match(cpu_app: borrow runtime.App, gpu_app: borrow runtime.App) -> B
 // both applications afterwards so a created device never outlives main. A host
 // without a usable device renders both frames on the CPU and must match the
 // CPU-mode frames pixel for pixel. A host that presents through Vulkan reports
-// the backend, the held device and a clean diagnostic; the device still drops
-// the ascender rows of every glyph run, so this path does not claim pixel
-// parity yet.
+// the backend, the held device and a clean diagnostic, and presents the same
+// pixels the CPU renderer produces.
 func verdict(
     cpu_app: borrow runtime.App,
     gpu_app: borrow runtime.App,
@@ -177,6 +176,8 @@ func verdict(
     if gpu_out[0] == runtime.backend_vulkan() && gpu_out[1] == runtime.backend_vulkan():
         if gpu_out[2] != 1 || gpu_out[3] != 0:
             return 47
+        if !pixels_match(cpu_app, gpu_app):
+            return 251
         return 42
     if gpu_out[0] != runtime.backend_cpu() || gpu_out[1] != runtime.backend_cpu():
         return 44
@@ -218,6 +219,8 @@ uses alloc, capability, mem, surface:
 		t.Log("preferred Vulkan device presented both headless frames and held the device")
 	case 43:
 		t.Log("no usable Vulkan device on this host; the preferred mode fell back to the CPU")
+	case 251:
+		t.Fatalf("Vulkan presenter frame differs from the CPU frame: stdout=%q exit=%d", stdout, code)
 	default:
 		t.Fatalf("Surface runtime GPU preference mismatch: stdout=%q exit=%d", stdout, code)
 	}
