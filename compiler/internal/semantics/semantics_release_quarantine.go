@@ -413,6 +413,15 @@ func functionNeedsControlFlowReleaseQuarantine(
 	) {
 		return false
 	}
+	if functionHasCanonicalLoopLocalAllocationDropLifecycleV1(
+		fn,
+		sig,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
 	for index, ownership := range sig.ParamOwnership {
 		if index >= len(sig.ParamTypes) {
 			continue

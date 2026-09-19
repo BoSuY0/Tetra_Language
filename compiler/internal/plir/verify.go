@@ -280,7 +280,12 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		}
 		if len(fn.ReleaseBindings) != 0 && !releaseLifecycleIsStraightLine(fn) {
 			if err := verifyClosedMemoryRawReleaseLifecycleV1(fn); err != nil {
-				return err
+				// The canonical loop-local allocate/drop shape is the one other
+				// CFG with a proof. Report the closed-raw diagnostic when
+				// neither proof holds, so existing errors keep their text.
+				if verifyCanonicalLoopLocalAllocationDropLifecycle(fn) != nil {
+					return err
+				}
 			}
 		}
 	}

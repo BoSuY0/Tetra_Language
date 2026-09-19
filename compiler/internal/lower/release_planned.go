@@ -613,8 +613,9 @@ func buildCanonicalReleaseFunction(
 		}
 	}
 	closedRawLifecycle := plir.ReleaseLifecycleIsClosedMemoryRawV1(prog)
+	loopLocalLifecycle := plir.ReleaseLifecycleHasCanonicalLoopLocalAllocationDropV1(prog)
 	if releaseRelevant && !plir.ReleaseLifecycleIsStraightLineV1(prog) &&
-		!closedRawLifecycle {
+		!closedRawLifecycle && !loopLocalLifecycle {
 		return nil, canonicalReleaseUnsupported(
 			checked.Name,
 			"CFG release lifecycle",

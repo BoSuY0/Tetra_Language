@@ -1308,6 +1308,11 @@ func (b *builder) function() (Function, error) {
 			b.fn,
 			b.funcs,
 			b.types,
+		) &&
+		!semantics.CheckedFunctionHasCanonicalLoopLocalAllocationDropLifecycleV1(
+			b.fn,
+			b.funcs,
+			b.types,
 		) {
 		return Function{}, fmt.Errorf(
 			("plir: %s materialized control-flow release lifecycle lacks " +
