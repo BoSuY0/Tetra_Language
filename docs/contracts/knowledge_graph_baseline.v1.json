@@ -9,7 +9,7 @@
       "id": "go-callers-parse-file",
       "tool": "codegraph",
       "category": "go_call_impact",
-      "argv": ["callers", "ParseFile", "--json"],
+      "argv": ["callers", "ParseFile", "--limit", "2000", "--json"],
       "expected_anchors": ["compiler/internal/frontend/frontend_core.go"]
     },
     {
@@ -30,7 +30,7 @@
       "id": "go-callers-build-file-with-stats",
       "tool": "codegraph",
       "category": "go_call_impact",
-      "argv": ["callers", "BuildFileWithStatsOpt", "--json"],
+      "argv": ["callers", "BuildFileWithStatsOpt", "--limit", "2000", "--json"],
       "expected_anchors": ["cli/cmd/tetra/tetra_eco.go"]
     },
     {
@@ -51,7 +51,7 @@
       "id": "go-tests-cli-dispatch",
       "tool": "codegraph",
       "category": "affected_tests",
-      "argv": ["callers", "runCLI", "--json"],
+      "argv": ["callers", "runCLI", "--limit", "2000", "--json"],
       "expected_anchors": ["cli/cmd/tetra/tetra_suite_test.go"]
     },
     {

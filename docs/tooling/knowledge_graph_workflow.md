@@ -1,20 +1,11 @@
 # Knowledge graph workflow
 
-Durable coding tasks use the checkout-bound compact MCP gateway
-`todium.workflow`. Start with `action=start`, one semantic `scope_kind`, and
-criterion-specific proof. Retain the returned task ID, revision, source receipt,
-and active criterion. Follow `next_action_code`. Use `action=inspect` only when
-the compact response is insufficient. The short skill adapter and MCP contract,
-not this document, own the lifecycle and response schema.
+For task-relevant code intelligence, use checkout-bound Graphify and CodeGraph
+indexes and verify decisive conclusions against current source. If an index is
+stale or unavailable, use targeted source navigation and report the coverage gap.
+Do not start a task-lifecycle service merely to inspect or change source.
 
-The Scope Engine reads used by `start`, `context`, and read-only verification do
-not change source or graph outputs and do not use the network. `prepare` performs
-local index maintenance and publishes a checkout-bound generation under
-`.todium/cache/scope/`. Use only matches from an index marked `FRESH`. If an index
-is stale or unavailable, use current source navigation and report the coverage
-gap. Repeated preparation reuses a matching generation instead of refreshing it.
-
-The lower-level local index entry point is:
+The local index entry point is:
 
 ```sh
 bash scripts/tools/knowledge_graph.sh check
@@ -22,7 +13,7 @@ bash scripts/tools/knowledge_graph.sh refresh
 ```
 
 Neither entry point performs semantic extraction or sends repository data to an
-external service. Use the lower-level command directly only for graph diagnosis,
+external service. Use the entry point directly for graph diagnosis,
 repair, or its own verification.
 
 ## Routine behavior
@@ -93,6 +84,21 @@ The supported Graphify fork is
 [upstream PR #2491](https://github.com/Graphify-Labs/graphify/pull/2491) is released.
 During fork development, set `GRAPHIFY_TETRA_BIN` to a verified compiler binary.
 
+A targeted update copies the changed files into a temporary patch root and runs
+Graphify there. Two environment facts decide whether the Tetra layer survives it:
+
+- The Tetra extractor resolves the compiler from `GRAPHIFY_TETRA_BIN`, then `tetra`
+  on `PATH`, then `go run ./cli/cmd/tetra` only when that root has a `go.work`. A
+  patch root has none of the three. Without `GRAPHIFY_TETRA_BIN` every `.tetra`
+  file falls back to a bare file node, and the whole `sends`, `spawns`,
+  `uses_effect`, and Tetra `calls` edge layer is dropped while the nodes remain.
+- `TMPDIR` must resolve outside the checkout. Inside it, the patch rebuild reports
+  `No code files found` and the update aborts without changing the graph.
+
+A graph rewrite also removes the materialized repository links for every path it
+touches. `refresh` restores them in its own step; a direct targeted update must
+rematerialize them before the cross-domain baseline queries are meaningful.
+
 CodeGraph installation is an explicit setup action, not a routine task action:
 
 ```sh
@@ -136,7 +142,7 @@ followed or replaced automatically.
 
 ## Acceptance and limits
 
-The focused canonical gate for knowledge-graph and Todium Scope Engine integration
+The focused canonical gate for knowledge-graph tooling
 runs formatting, line-length, both graph-tool regression suites, and the
 known-answer baseline:
 
@@ -151,6 +157,10 @@ an isolated graph-tooling change.
 The versioned known-answer corpus is
 `docs/contracts/knowledge_graph_baseline.v1.json`. It contains stable queries and
 expected anchors, not a mutable commit, graph size, or node count.
+
+Every `codegraph callers` query in the corpus passes an explicit `--limit`. The
+command defaults to twenty results, which silently truncates a hot symbol's caller
+set and turns a healthy index into a baseline failure.
 
 `graphify-out/graph.json` has a 112 MiB warning threshold and a 128 MiB hard release
 limit. Remove proven generated noise before proposing a contract limit change.
