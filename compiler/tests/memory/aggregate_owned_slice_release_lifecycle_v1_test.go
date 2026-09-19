@@ -165,12 +165,15 @@ func TestAggregateOwnedSliceReleaseShapesRunNatively(t *testing.T) {
 			"    drop(pair.first)\n    drop(pair.second)\n    return 0\n",
 		"whole-aggregate-drop": "    let pair: Pair = Pair(first: first, second: second)\n" +
 			"    drop(pair)\n    return 0\n",
-		"whole-aggregate-drop-of-a-mutable-local": "    var pair: Pair = Pair(first: first, second: second)\n" +
+		"whole-aggregate-drop-of-a-mutable-local": "    var pair: Pair = " +
+			"Pair(first: first, second: second)\n" +
 			"    drop(pair)\n    return 0\n",
-		"whole-drop-leaves-the-other-aggregate-to-cleanup": "    let a: Pair = Pair(first: first, second: second)\n" +
+		"whole-drop-leaves-the-other-aggregate-to-cleanup": "    let a: Pair = " +
+			"Pair(first: first, second: second)\n" +
 			"    let b: Pair = Pair(first: first, second: second)\n" +
 			"    drop(a)\n    return 0\n",
-		"whole-drop-of-a-partly-scalar-aggregate": "    let box: Mixed = Mixed(bytes: first, count: 7)\n" +
+		"whole-drop-of-a-partly-scalar-aggregate": "    let box: Mixed = " +
+			"Mixed(bytes: first, count: 7)\n" +
 			"    drop(box)\n    return second.len - 37\n",
 		"whole-drop-of-three-fields": "    let third: []u8 = core.make_u8(5)\n" +
 			"    let trio: Trio = Trio(a: first, b: second, c: third)\n" +
@@ -208,7 +211,8 @@ func TestAggregateOwnedSliceReleaseBoundaryShapesNeverDisagree(t *testing.T) {
 		"field-written-after-construction": "    var pair: Pair = Pair(first: first, second: second)\n" +
 			"    pair.first = core.make_u8(11)\n" +
 			"    drop(pair.first)\n    drop(pair.second)\n    return 0\n",
-		"field-built-from-a-call": "    let pair: Pair = Pair(first: core.make_u8(19), second: second)\n" +
+		"field-built-from-a-call": "    let pair: Pair = " +
+			"Pair(first: core.make_u8(19), second: second)\n" +
 			"    drop(pair.first)\n    drop(pair.second)\n    return 0\n",
 		"nested-aggregate": "    let tail: []u8 = core.make_u8(5)\n" +
 			"    let pair: Pair = Pair(first: first, second: second)\n" +
