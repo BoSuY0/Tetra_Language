@@ -209,6 +209,13 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
   - **Target group:** native
   - **Expected behavior:** exits 42; does not claim promotion evidence
 
+- **Example:** `examples/core/surface_app/core_surface_runtime_smoke.tetra`
+  - **Purpose:** Surface 2 application runtime smoke for the headless window, a Morph-built
+    view, one committed frame, an injected pointer press and the routed action.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; renders headless into a caller-owned buffer and does not
+    open a display or claim GPU presentation
+
 - **Example:** `examples/core/surface_app/core_surface_v2_app_smoke.tetra`
   - **Purpose:** Surface 2 static app-convention and window-scene smoke.
   - **Target group:** native
