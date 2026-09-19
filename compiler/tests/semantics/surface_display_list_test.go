@@ -314,7 +314,10 @@ uses alloc, mem:
     let glyph_width: Int = scene.display_list_command_payload_at(list, 5, 2)
     if glyph_width != 1010:
         return 82
-    if scene.display_list_command_payload_at(list, 5, 3) != 1088:
+    // Payload 3 of a glyph run is the baseline offset from the run top, which
+    // render_glyph_run adds to the pen. A 14px run on a 17px line leaves 3px of
+    // leading, half above the em box, and the baseline sits 50/64 em below it.
+    if scene.display_list_command_payload_at(list, 5, 3) != 96 + 700:
         return 83
     if scene.display_list_command_payload_at(list, 5, 4) != 7:
         return 84
