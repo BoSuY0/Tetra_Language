@@ -100,6 +100,16 @@ func bindOwnedAllocationSliceFromExpr(
 	if state == nil || target == "" {
 		return
 	}
+	bindOwnedAllocationSliceAggregateFieldsV1(
+		target,
+		typeName,
+		expr,
+		funcs,
+		types,
+		module,
+		imports,
+		state,
+	)
 	owned := ownedAllocationSliceType(typeName) &&
 		ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state)
 	delete(state.ownedAllocationSlices, target)
