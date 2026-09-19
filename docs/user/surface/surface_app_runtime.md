@@ -145,9 +145,11 @@ renders through the same device into the pixel buffer, so tests compare both bac
 The prefer mode also snaps paint geometry to whole device pixels when the display list is
 built: box edges, corner radii, border widths, clips and shadow metrics round to the nearest
 pixel while layout and hit testing keep their 26.6 precision. The Vulkan renderer rasterizes
-whole-pixel geometry only, so snapping lets it accept every command a flow layout produces
-and keeps the CPU fallback pixel-identical to the GPU frame. Auto and CPU modes keep the
-sub-pixel display list.
+whole-pixel geometry only, so snapping lets it accept every command a flow layout produces.
+A frame that never reaches a device is pixel-identical to the same frame in CPU mode. A frame
+that a device presents is not yet: the device drops the ascender rows of every glyph run, so
+text renders shorter than the CPU renderer draws it. Auto and CPU modes keep the sub-pixel
+display list.
 
 ## Capacity
 
@@ -160,8 +162,10 @@ arena and `end_build` fails with the layout or text status, so a view never rend
 - `compiler/tests/semantics/surface_runtime_test.go` builds the Morph tree, checks the resolved
   layout boxes, renders headless, injects a press and confirms the reducer observed it.
 - `compiler/tests/semantics/surface_runtime_gpu_test.go` renders the same two frames in CPU
-  mode and in preferred GPU mode and requires identical pixels; on a host with a Vulkan device
-  both frames must report `backend_vulkan()`.
+  mode and in preferred GPU mode. A host without a usable device must fall back and match the
+  CPU frames pixel for pixel; a host with a Vulkan device must report `backend_vulkan()` for
+  both frames, hold the device and keep a clean diagnostic. Pixel parity on a device waits on
+  the glyph ascender defect above.
 - `cli/cmd/tetra/tetra_suite_test.go` generates every `tetra new surface-app` template, checks,
   builds and runs it without a display.
 - `examples/surface/app/showcase.tetra` is the full desktop showcase with themes, density, a

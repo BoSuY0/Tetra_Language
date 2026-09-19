@@ -63,6 +63,24 @@ func recipe_kind_error() -> Int:
 func recipe_kind_loading() -> Int:
     return 20
 
+func recipe_kind_heading() -> Int:
+    return 21
+
+func recipe_kind_label() -> Int:
+    return 22
+
+func recipe_kind_caption() -> Int:
+    return 23
+
+func recipe_kind_card() -> Int:
+    return 24
+
+func recipe_kind_divider() -> Int:
+    return 25
+
+func recipe_kind_badge() -> Int:
+    return 26
+
 func recipe_bool(value: Bool) -> Int:
     if value:
         return 1
@@ -80,7 +98,26 @@ func recipe_has_flag(flags: Int, flag: Int) -> Bool:
     return flags / flag % 2 == 1
 
 func recipe_kind_valid(kind: Int) -> Bool:
-    return kind >= recipe_kind_shell() && kind <= recipe_kind_loading()
+    return kind >= recipe_kind_shell() && kind <= recipe_kind_badge()
+
+func recipe_is_text(kind: Int) -> Bool:
+    return kind == recipe_kind_heading() ||
+        kind == recipe_kind_label() ||
+        kind == recipe_kind_caption()
+
+// Scaled line height in 26.6 units for the typography role of a recipe kind.
+func recipe_text_line(tokens: borrow TokenTable, context: borrow TokenContext, kind: Int) -> Int:
+    var line_id: TokenID = token_id_text_line_body()
+    if kind == recipe_kind_heading():
+        line_id = token_id_text_line_title()
+    else if kind == recipe_kind_caption() || kind == recipe_kind_badge():
+        line_id = token_id_text_line_caption()
+    let line: TokenResolveResult = token_resolve(tokens, line_id, context)
+    if line.status != token_status_ok():
+        return 0
+    if context.text_scale_16_16 < 16384 || context.text_scale_16_16 > 262144:
+        return line.value.a
+    return (line.value.a * context.text_scale_16_16 + 32768) / 65536
 
 func recipe_is_control(kind: Int) -> Bool:
     return kind == recipe_kind_button() ||
@@ -126,6 +163,7 @@ func recipe_layout_mode(kind: Int) -> Int:
        kind == recipe_kind_panel() ||
        kind == recipe_kind_rail() ||
        kind == recipe_kind_menu() ||
+       kind == recipe_kind_card() ||
        kind == recipe_kind_dialog():
         return scene.layout_mode_column()
     return scene.layout_mode_overlay()
@@ -248,6 +286,23 @@ uses mem:
         if resolved_height <= 0:
             resolved_height = 4 * 64
         padding = 0
+    else if recipe_is_text(kind):
+        if resolved_height <= 0:
+            resolved_height = recipe_text_line(tokens, resolved_context, kind)
+        padding = 0
+    else if kind == recipe_kind_card():
+        height_kind = scene.layout_size_fill()
+        padding = 16 * 64
+        gap_main = 12 * 64
+        gap_cross = 12 * 64
+    else if kind == recipe_kind_divider():
+        if resolved_height <= 0:
+            resolved_height = 64
+        padding = 0
+    else if kind == recipe_kind_badge():
+        if resolved_height <= 0:
+            resolved_height = recipe_text_line(tokens, resolved_context, kind) + 8 * 64
+        padding = 4 * 64
     else if recipe_is_control(kind) &&
        resolved_height <= 0 &&
        control_height.status == token_status_ok():
@@ -349,26 +404,42 @@ uses mem:
         token_id_focus_ring(),
         resolved_context
     )
-    let text_value: TokenResolveResult = token_resolve(
+    let raised: TokenResolveResult = token_resolve(
         tokens,
-        token_id_text_primary(),
+        token_id_surface_raised(),
         resolved_context
     )
-    let text_size: TokenResolveResult = token_resolve(
+    let border_value: TokenResolveResult = token_resolve(
         tokens,
-        token_id_text_size_body(),
+        token_id_border(),
         resolved_context
     )
-    let text_line: TokenResolveResult = token_resolve(
-        tokens,
-        token_id_text_line_body(),
-        resolved_context
-    )
-    let text_weight: TokenResolveResult = token_resolve(
-        tokens,
-        token_id_text_weight_body(),
-        resolved_context
-    )
+    var text_color_id: TokenID = token_id_text_primary()
+    var text_size_id: TokenID = token_id_text_size_body()
+    var text_line_id: TokenID = token_id_text_line_body()
+    var text_weight_id: TokenID = token_id_text_weight_body()
+    if spec.kind == recipe_kind_heading():
+        text_size_id = token_id_text_size_title()
+        text_line_id = token_id_text_line_title()
+        text_weight_id = token_id_text_weight_title()
+    else if spec.kind == recipe_kind_caption():
+        text_size_id = token_id_text_size_caption()
+        text_line_id = token_id_text_line_caption()
+        text_color_id = token_id_text_secondary()
+    else if spec.kind == recipe_kind_badge():
+        text_size_id = token_id_text_size_caption()
+        text_line_id = token_id_text_line_caption()
+        text_color_id = token_id_text_on_accent()
+    if resolved_context.contrast == contrast_high_id() &&
+       resolved_state == state_focus_id() &&
+       recipe_uses_control_fill(spec.kind):
+        // High contrast paints the focused control in the focus colour, so its
+        // text takes the on-accent colour to stay readable.
+        text_color_id = token_id_text_on_accent()
+    let text_value: TokenResolveResult = token_resolve(tokens, text_color_id, resolved_context)
+    let text_size: TokenResolveResult = token_resolve(tokens, text_size_id, resolved_context)
+    let text_line: TokenResolveResult = token_resolve(tokens, text_line_id, resolved_context)
+    let text_weight: TokenResolveResult = token_resolve(tokens, text_weight_id, resolved_context)
     var control_id: TokenID = token_id_control_fill()
     if resolved_state == state_hover_id():
         control_id = token_id_control_hover()
@@ -388,11 +459,15 @@ uses mem:
         control_id = token_id_accent()
     let control_fill: TokenResolveResult = token_resolve(tokens, control_id, resolved_context)
     var radius_id: TokenID = token_id_radius_medium()
-    if recipe_is_structural_surface(spec.kind):
+    if recipe_is_structural_surface(spec.kind) ||
+       recipe_is_text(spec.kind) ||
+       spec.kind == recipe_kind_divider():
         radius_id = token_id_radius_none()
-    else if recipe_is_control(spec.kind):
+    else if recipe_is_control(spec.kind) || spec.kind == recipe_kind_badge():
         radius_id = token_id_radius_small()
-    else if spec.kind == recipe_kind_panel() || spec.kind == recipe_kind_dialog():
+    else if spec.kind == recipe_kind_panel() ||
+       spec.kind == recipe_kind_dialog() ||
+       spec.kind == recipe_kind_card():
         radius_id = token_id_radius_large()
     let radius_value: TokenResolveResult = token_resolve(tokens, radius_id, resolved_context)
     let motion_value: TokenResolveResult = token_resolve(
@@ -405,6 +480,8 @@ uses mem:
        canvas.status != token_status_ok() ||
        accent_value.status != token_status_ok() ||
        focus_value.status != token_status_ok() ||
+       raised.status != token_status_ok() ||
+       border_value.status != token_status_ok() ||
        text_value.status != token_status_ok() ||
        text_size.status != token_status_ok() ||
        text_line.status != token_status_ok() ||
@@ -426,11 +503,21 @@ uses mem:
         fill = control_fill.value
         fill_id = control_id
         fill_stage = control_fill.stage
-    else if spec.kind == recipe_kind_progress():
+    else if spec.kind == recipe_kind_progress() || spec.kind == recipe_kind_badge():
         fill = accent_value.value
         fill_id = token_id_accent()
         fill_stage = accent_value.stage
+    else if spec.kind == recipe_kind_card():
+        fill = raised.value
+        fill_id = token_id_surface_raised()
+        fill_stage = raised.stage
+    else if spec.kind == recipe_kind_divider():
+        fill = border_value.value
+        fill_id = token_id_border()
+        fill_stage = border_value.stage
     var alpha: Int = fill.d
+    if recipe_is_text(spec.kind):
+        alpha = 0
     if resolved_state == state_disabled_id():
         alpha = alpha / 2
     var border_width: Int = 0
@@ -465,6 +552,8 @@ uses mem:
         shadow = scene.shadow_props(focus_rgba, 0, 0, 0, 2 * 64, 2, 255)
     else if recipe_is_overlay(spec.kind):
         shadow = scene.shadow_props(255, 0, 2 * 64, 8 * 64, 0, 2, 96)
+    else if spec.kind == recipe_kind_card():
+        shadow = scene.shadow_props(255, 0, 2 * 64, 10 * 64, 0, 2, 48)
     let paint: scene.PaintRef = scene.draft_paint_style(
         arena,
         layer,

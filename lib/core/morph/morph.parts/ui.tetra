@@ -1,0 +1,1143 @@
+// Declarative Morph 2 view builder. A view is authored as nested container and
+// leaf calls that resolve typed tokens into canonical scene records. The
+// builder owns no application state, allocates nothing per frame, and never
+// draws pixels; it only drafts one keyed ResolvedScene transaction.
+module lib.core.morph
+
+func px(value: Int) -> Int:
+    return value * 64
+
+func ui_size_auto() -> Int:
+    return 99
+
+func ui_stack_capacity() -> Int:
+    return 64
+
+func ui_key(id: Int) -> scene.Key:
+    return scene.key(id, 1)
+
+func ui_key_at(id: Int, index: Int) -> scene.Key:
+    return scene.key(id, index + 1)
+
+func ui_interaction_none() -> UiInteraction:
+    return UiInteraction(
+        focused_hi: 0,
+        focused_lo: 0,
+        hovered_hi: 0,
+        hovered_lo: 0,
+        pressed_hi: 0,
+        pressed_lo: 0,
+    )
+
+func ui_interaction(focused: scene.Key, hovered: scene.Key, pressed: scene.Key) -> UiInteraction:
+    return UiInteraction(
+        focused_hi: focused.hi,
+        focused_lo: focused.lo,
+        hovered_hi: hovered.hi,
+        hovered_lo: hovered.lo,
+        pressed_hi: pressed.hi,
+        pressed_lo: pressed.lo,
+    )
+
+func ui_box(width_kind: Int, width: Int, height_kind: Int, height: Int) -> UiBox:
+    return UiBox(
+        width_kind: width_kind,
+        width: width,
+        height_kind: height_kind,
+        height: height,
+        grow: 0,
+        x: 0,
+        y: 0,
+        padding_x: 0,
+        padding_y: 0,
+        gap: 0,
+        z_index: 0,
+        scroll: false,
+        wrap: false,
+        align_items: scene.layout_align_stretch(),
+        align_self: scene.layout_align_start(),
+        justify: scene.layout_justify_start(),
+    )
+
+// Fill both axes of the parent.
+func ui_box_fill() -> UiBox:
+    return ui_box(scene.layout_size_fill(), 0, scene.layout_size_fill(), 0)
+
+// Exact size on both axes.
+func ui_box_fixed(width: Int, height: Int) -> UiBox:
+    return ui_box(scene.layout_size_fixed(), width, scene.layout_size_fixed(), height)
+
+// Exact width, fill height.
+func ui_box_width(width: Int) -> UiBox:
+    return ui_box(scene.layout_size_fixed(), width, scene.layout_size_fill(), 0)
+
+// Fill width, exact height.
+func ui_box_height(height: Int) -> UiBox:
+    return ui_box(scene.layout_size_fill(), 0, scene.layout_size_fixed(), height)
+
+// Same box with an exact height.
+func ui_box_with_height(value: UiBox, height: Int) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: scene.layout_size_fixed(),
+        height: height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+// Size derived from the element's text plus recipe padding. Height follows
+// the typography role; width estimates the shaped advance.
+func ui_box_auto() -> UiBox:
+    return ui_box(ui_size_auto(), 0, ui_size_auto(), 0)
+
+// Fill width, height derived from text.
+func ui_box_text() -> UiBox:
+    return ui_box(scene.layout_size_fill(), 0, ui_size_auto(), 0)
+
+// Share of the remaining main-axis space inside a row or column.
+func ui_box_grow(weight: Int) -> UiBox:
+    let value: UiBox = ui_box_fill()
+    return ui_box_with_grow(value, weight)
+
+func ui_box_with_grow(value: UiBox, weight: Int) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: weight,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+// Absolute placement relative to the parent origin.
+func ui_box_absolute(x: Int, y: Int, width: Int, height: Int) -> UiBox:
+    let value: UiBox = ui_box_fixed(width, height)
+    return ui_box_offset(value, x, y)
+
+func ui_box_pad(value: UiBox, padding_x: Int, padding_y: Int) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: padding_x,
+        padding_y: padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+func ui_box_gap(value: UiBox, gap: Int) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+func ui_box_z(value: UiBox, z_index: Int) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+func ui_box_scroll(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: true,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+func ui_box_wrap(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: true,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+func ui_box_offset(value: UiBox, x: Int, y: Int) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: x,
+        y: y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: value.justify,
+    )
+
+// Center children along both axes.
+func ui_box_center(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: scene.layout_align_center(),
+        align_self: value.align_self,
+        justify: scene.layout_justify_center(),
+    )
+
+// Push children to the end of the main axis.
+func ui_box_end(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: scene.layout_justify_end(),
+    )
+
+func ui_box_space_between(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: value.align_self,
+        justify: scene.layout_justify_space_between(),
+    )
+
+// Align this element on the cross axis of its parent.
+func ui_box_self_center(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: scene.layout_align_center(),
+        justify: value.justify,
+    )
+
+func ui_box_self_end(value: UiBox) -> UiBox:
+    return UiBox(
+        width_kind: value.width_kind,
+        width: value.width,
+        height_kind: value.height_kind,
+        height: value.height,
+        grow: value.grow,
+        x: value.x,
+        y: value.y,
+        padding_x: value.padding_x,
+        padding_y: value.padding_y,
+        gap: value.gap,
+        z_index: value.z_index,
+        scroll: value.scroll,
+        wrap: value.wrap,
+        align_items: value.align_items,
+        align_self: scene.layout_align_end(),
+        justify: value.justify,
+    )
+
+func ui_init(
+    tokens: TokenTable,
+    layout_words: []i32,
+    parent_slots: []i32,
+    parent_epochs: []i32,
+    theme: Int,
+    contrast: Int,
+    density: Int,
+    text_scale_16_16: Int
+) -> Ui:
+    return Ui(
+        tokens: tokens,
+        layout_words: layout_words,
+        parent_slots: parent_slots,
+        parent_epochs: parent_epochs,
+        theme: theme,
+        contrast: contrast,
+        density: density,
+        text_scale_16_16: text_scale_16_16,
+        reduced_motion: false,
+        interaction: ui_interaction_none(),
+        depth: 0,
+        node_count: 0,
+        error: scene.error_ok(),
+        key_hi: 0,
+        key_lo: 0,
+    )
+
+func ui_valid(ui: borrow Ui) -> Bool:
+    return ui.tokens.sealed &&
+        ui.layout_words.len == scene.layout_constraints_word_count() &&
+        ui.parent_slots.len > 0 &&
+        ui.parent_epochs.len == ui.parent_slots.len &&
+        ui.text_scale_16_16 >= 16384 &&
+        ui.text_scale_16_16 <= 262144
+
+func ui_set_interaction(ui: inout Ui, interaction: UiInteraction) -> Int:
+    ui.interaction = interaction
+    return scene.error_ok()
+
+func ui_set_reduced_motion(ui: inout Ui, reduced: Bool) -> Int:
+    ui.reduced_motion = reduced
+    return scene.error_ok()
+
+func ui_node_count(ui: borrow Ui) -> Int:
+    return ui.node_count
+
+func ui_error(ui: borrow Ui) -> Int:
+    return ui.error
+
+func ui_depth(ui: borrow Ui) -> Int:
+    return ui.depth
+
+func ui_context(ui: borrow Ui, variant: Int, state: Int) -> TokenContext:
+    return token_context_scaled(
+        ui.theme,
+        ui.contrast,
+        ui.density,
+        variant,
+        state,
+        ui.text_scale_16_16
+    )
+
+func ui_parent(ui: borrow Ui) -> scene.NodeRef:
+    if ui.depth <= 0:
+        return scene.ref_none()
+    return scene.NodeRef(slot: ui.parent_slots[ui.depth - 1], epoch: ui.parent_epochs[ui.depth - 1])
+
+func ui_push(ui: inout Ui, node: scene.NodeRef) -> Bool:
+    if ui.depth >= ui.parent_slots.len:
+        ui.error = scene.error_capacity()
+        return false
+    ui.parent_slots[ui.depth] = node.slot
+    ui.parent_epochs[ui.depth] = node.epoch
+    ui.depth = ui.depth + 1
+    return true
+
+func ui_pop(ui: inout Ui) -> Int:
+    if ui.depth <= 0:
+        ui.error = scene.error_state()
+        return ui.error
+    ui.depth = ui.depth - 1
+    return scene.error_ok()
+
+func ui_key_matches(hi: Int, lo: Int, wanted: scene.Key) -> Bool:
+    return hi != 0 && hi == wanted.hi && lo == wanted.lo
+
+// Visual state for a control: pressed, focus, selected and hover in priority
+// order, with disabled and error states always preserved.
+func ui_control_state(ui: borrow Ui, key: scene.Key, base_state: Int, action: Int) -> Int:
+    if base_state == state_disabled_id() ||
+       base_state == state_error_id() ||
+       base_state == state_loading_id():
+        return base_state
+    if action == 0:
+        return base_state
+    let interaction: UiInteraction = ui.interaction
+    if ui_key_matches(interaction.pressed_hi, interaction.pressed_lo, key):
+        return state_pressed_id()
+    if ui_key_matches(interaction.focused_hi, interaction.focused_lo, key):
+        return state_focus_id()
+    if base_state == state_selected_id():
+        return base_state
+    if ui_key_matches(interaction.hovered_hi, interaction.hovered_lo, key):
+        return state_hover_id()
+    return base_state
+
+func ui_text_size(ui: borrow Ui, kind: Int) -> Int:
+    var size_id: TokenID = token_id_text_size_body()
+    if kind == recipe_kind_heading():
+        size_id = token_id_text_size_title()
+    else if kind == recipe_kind_caption() || kind == recipe_kind_badge():
+        size_id = token_id_text_size_caption()
+    let size: TokenResolveResult = token_resolve(ui.tokens, size_id, ui_context(ui, 0, 0))
+    if size.status != token_status_ok():
+        return 14 * 64
+    return (size.value.a * ui.text_scale_16_16 + 32768) / 65536
+
+// Measures UTF-8 text: line count and the longest line in code points.
+func ui_measure_bytes(ui: borrow Ui, kind: Int, value: borrow []u8) -> UiTextMetrics:
+    var lines: Int = 1
+    var columns: Int = 0
+    var current: Int = 0
+    var index: Int = 0
+    while index < value.len:
+        let byte: Int = value[index]
+        if byte == 10:
+            lines = lines + 1
+            if current > columns:
+                columns = current
+            current = 0
+        else if byte < 128 || byte >= 192:
+            current = current + 1
+        index = index + 1
+    if current > columns:
+        columns = current
+    return UiTextMetrics(
+        line_height: recipe_text_line(ui.tokens, ui_context(ui, 0, 0), kind),
+        lines: lines,
+        columns: columns,
+        size: ui_text_size(ui, kind),
+    )
+
+func ui_measure(ui: borrow Ui, kind: Int, value: borrow String) -> UiTextMetrics:
+    var lines: Int = 1
+    var columns: Int = 0
+    var current: Int = 0
+    for ch in value:
+        let byte: Int = ch
+        if byte == 10:
+            lines = lines + 1
+            if current > columns:
+                columns = current
+            current = 0
+        else if byte < 128 || byte >= 192:
+            current = current + 1
+    if current > columns:
+        columns = current
+    return UiTextMetrics(
+        line_height: recipe_text_line(ui.tokens, ui_context(ui, 0, 0), kind),
+        lines: lines,
+        columns: columns,
+        size: ui_text_size(ui, kind),
+    )
+
+func ui_control_height(ui: borrow Ui) -> Int:
+    let height: TokenResolveResult = token_resolve(
+        ui.tokens,
+        token_id_control_height(),
+        ui_context(ui, 0, 0)
+    )
+    var resolved: Int = 32 * 64
+    if height.status == token_status_ok():
+        resolved = height.value.a
+    let line: Int = recipe_text_line(ui.tokens, ui_context(ui, 0, 0), recipe_kind_button())
+    if line + 8 * 64 > resolved:
+        resolved = line + 8 * 64
+    return resolved
+
+// Estimated advance for a text run: average glyph width of 0.66 em, which
+// covers short mixed-case words such as "Theme" without clipping.
+func ui_estimate_width(kind: Int, metrics: UiTextMetrics) -> Int:
+    // Badges carry upper-case text, which runs wider than mixed case.
+    if kind == recipe_kind_badge():
+        return metrics.columns * metrics.size * 70 / 100
+    return metrics.columns * metrics.size * 66 / 100
+
+func ui_default_padding_x(kind: Int) -> Int:
+    if recipe_is_text(kind) || kind == recipe_kind_divider():
+        return 0
+    if kind == recipe_kind_badge():
+        return 8 * 64
+    if recipe_is_control(kind):
+        return 12 * 64
+    return 0
+
+// Resolves auto sizes and vertical text centering for one element.
+func ui_resolve_box(ui: borrow Ui, kind: Int, metrics: UiTextMetrics, box: UiBox) -> UiBox:
+    var padding_x: Int = box.padding_x
+    if padding_x == 0:
+        padding_x = ui_default_padding_x(kind)
+    var padding_y: Int = box.padding_y
+    let text_height: Int = metrics.line_height * metrics.lines
+    var width_kind: Int = box.width_kind
+    var width: Int = box.width
+    var height_kind: Int = box.height_kind
+    var height: Int = box.height
+    if height_kind == ui_size_auto():
+        height_kind = scene.layout_size_fixed()
+        if recipe_is_control(kind):
+            height = ui_control_height(ui)
+        else if kind == recipe_kind_badge():
+            height = text_height + 8 * 64
+        else if kind == recipe_kind_divider():
+            height = 64
+        else:
+            height = text_height + box.padding_y * 2
+    if width_kind == ui_size_auto():
+        width_kind = scene.layout_size_fixed()
+        width = ui_estimate_width(kind, metrics) + padding_x * 2
+    if height_kind == scene.layout_size_fixed() &&
+       metrics.lines > 0 &&
+       (recipe_is_control(kind) || kind == recipe_kind_badge()):
+        let inner: Int = height - text_height
+        if inner > 0:
+            padding_y = inner / 2
+    return UiBox(
+        width_kind: width_kind,
+        width: width,
+        height_kind: height_kind,
+        height: height,
+        grow: box.grow,
+        x: box.x,
+        y: box.y,
+        padding_x: padding_x,
+        padding_y: padding_y,
+        gap: box.gap,
+        z_index: box.z_index,
+        scroll: box.scroll,
+        wrap: box.wrap,
+        align_items: box.align_items,
+        align_self: box.align_self,
+        justify: box.justify,
+    )
+
+func ui_draft_layout(ui: inout Ui, mode: Int, box: UiBox) -> scene.LayoutConstraints
+uses mem:
+    var overflow_y: Int = scene.layout_overflow_clip()
+    var resolved_mode: Int = mode
+    if box.scroll:
+        overflow_y = scene.layout_overflow_scroll()
+        resolved_mode = scene.layout_mode_scroll()
+    var wrap: Int = scene.layout_wrap_none()
+    if box.wrap:
+        wrap = scene.layout_wrap_enabled()
+    // Exact sizes never shrink. Growing boxes shrink by their weight and a
+    // plain fill box shrinks by one, so flow overflow is absorbed by the
+    // flexible boxes only.
+    var shrink: Int = 0
+    if box.grow > 0:
+        shrink = box.grow
+    else if box.width_kind == scene.layout_size_fill() &&
+       box.height_kind == scene.layout_size_fill():
+        shrink = 1
+    return scene.layout_constraints(
+        ui.layout_words,
+        resolved_mode,
+        box.x,
+        box.y,
+        box.width_kind,
+        box.height_kind,
+        box.width,
+        box.height,
+        0,
+        0,
+        0,
+        0,
+        box.gap,
+        box.gap,
+        box.padding_x,
+        box.padding_y,
+        box.padding_x,
+        box.padding_y,
+        0,
+        0,
+        0,
+        0,
+        box.grow,
+        shrink,
+        0,
+        box.align_items,
+        box.align_self,
+        box.justify,
+        wrap,
+        scene.layout_overflow_clip(),
+        overflow_y,
+        0,
+        0,
+        box.z_index,
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+        scene.layout_dock_none(),
+        0,
+        0,
+        0
+    )
+
+func ui_flags(ui: borrow Ui) -> Int:
+    if ui.reduced_motion:
+        return recipe_flag_reduced_motion()
+    return 0
+
+// Drafts one recipe node under the current parent and returns it.
+func ui_draft(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    kind: Int,
+    content: scene.TextRef,
+    mode: Int,
+    box: UiBox,
+    action: Int,
+    variant: Int,
+    state: Int
+) -> scene.NodeRef
+uses mem:
+    if ui.error != scene.error_ok():
+        return scene.ref_none()
+    let constraints: scene.LayoutConstraints = ui_draft_layout(ui, mode, box)
+    let layout: scene.LayoutRef = scene.draft_layout_constraints(window.scene, constraints)
+    let resolved_state: Int = ui_control_state(ui, key, state, action)
+    let context: TokenContext = ui_context(ui, variant, resolved_state)
+    var width: Int = 0
+    var height: Int = 0
+    if box.width_kind == scene.layout_size_fixed():
+        width = box.width
+    if box.height_kind == scene.layout_size_fixed():
+        height = box.height
+    let spec: MorphRecipeSpec = MorphRecipeSpec(
+        key: key,
+        parent: ui_parent(ui),
+        content: content,
+        layout: layout,
+        kind: kind,
+        action: action,
+        state: resolved_state,
+        width: width,
+        height: height,
+        flags: ui_flags(ui),
+    )
+    let node: scene.NodeRef = recipe_draft(window.scene, ui.tokens, context, spec)
+    if scene.node_ref_is_none(node):
+        var code: Int = window.scene.draft_error
+        if code <= scene.error_ok():
+            code = scene.error_invalid()
+        ui.error = code
+        return node
+    ui.node_count = ui.node_count + 1
+    ui.key_hi = key.hi
+    ui.key_lo = key.lo
+    return node
+
+func ui_draft_text_node(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    kind: Int,
+    value: borrow String,
+    mode: Int,
+    box: UiBox,
+    action: Int,
+    variant: Int,
+    state: Int
+) -> scene.NodeRef
+uses mem:
+    if ui.error != scene.error_ok():
+        return scene.ref_none()
+    let metrics: UiTextMetrics = ui_measure(ui, kind, value)
+    let resolved: UiBox = ui_resolve_box(ui, kind, metrics, box)
+    let content: scene.TextRef = scene.window_draft_text(window, value)
+    return ui_draft(window, ui, key, kind, content, mode, resolved, action, variant, state)
+
+func ui_draft_bytes_node(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    kind: Int,
+    value: borrow []u8,
+    mode: Int,
+    box: UiBox,
+    action: Int,
+    variant: Int,
+    state: Int
+) -> scene.NodeRef
+uses mem:
+    if ui.error != scene.error_ok():
+        return scene.ref_none()
+    let metrics: UiTextMetrics = ui_measure_bytes(ui, kind, value)
+    let resolved: UiBox = ui_resolve_box(ui, kind, metrics, box)
+    var content: scene.TextRef = scene.text_none()
+    if value.len > 0:
+        content = scene.draft_text_bytes(window.scene, value)
+    return ui_draft(window, ui, key, kind, content, mode, resolved, action, variant, state)
+
+// Begins a view: opens the scene transaction and drafts the shell root that
+// fills the window. Children of the shell flow as a column.
+func ui_begin(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key) -> Bool
+uses mem:
+    ui.depth = 0
+    ui.node_count = 0
+    ui.error = scene.error_ok()
+    if !ui_valid(ui):
+        ui.error = scene.error_invalid()
+        return false
+    if scene.window_begin_scene(window) != scene.error_ok():
+        ui.error = scene.error_state()
+        return false
+    let width: Int = scene.window_width_26_6(window)
+    let height: Int = scene.window_height_26_6(window)
+    let box: UiBox = ui_box_absolute(0, 0, width, height)
+    let root: scene.NodeRef = ui_draft(
+        window,
+        ui,
+        key,
+        recipe_kind_shell(),
+        scene.text_none(),
+        scene.layout_mode_column(),
+        box,
+        0,
+        variant_default_id(),
+        state_default_id()
+    )
+    if scene.node_ref_is_none(root):
+        let _rollback: Int = scene.window_rollback_scene(window)
+        return false
+    return ui_push(ui, root)
+
+// Commits the view and returns the node count, or zero after rollback.
+func ui_end(window: inout scene.WindowRuntime, ui: inout Ui) -> Int
+uses mem:
+    ui.depth = 0
+    if ui.error != scene.error_ok():
+        let _rollback: Int = scene.window_rollback_scene(window)
+        return 0
+    if scene.window_commit_scene(window) != scene.error_ok():
+        ui.error = scene.error_state()
+        return 0
+    return ui.node_count
+
+func ui_container(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    kind: Int,
+    mode: Int,
+    box: UiBox,
+    state: Int
+) -> Bool
+uses mem:
+    let node: scene.NodeRef = ui_draft(
+        window,
+        ui,
+        key,
+        kind,
+        scene.text_none(),
+        mode,
+        box,
+        0,
+        variant_default_id(),
+        state
+    )
+    if scene.node_ref_is_none(node):
+        return false
+    return ui_push(ui, node)
+
+// Unpainted vertical flow container.
+func ui_column(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    return ui_container(window, ui, key, recipe_kind_label(), mode, box, state_default_id())
+
+// Unpainted horizontal flow container.
+func ui_row(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_row()
+    return ui_container(window, ui, key, recipe_kind_label(), mode, box, state_default_id())
+
+// Painted panel surface; children flow as a column.
+func ui_panel(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    return ui_container(window, ui, key, recipe_kind_panel(), mode, box, state_default_id())
+
+// Raised card with a soft shadow; children flow as a column.
+func ui_card(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    return ui_container(window, ui, key, recipe_kind_card(), mode, box, state_default_id())
+
+// Top bar; children flow as a row.
+func ui_toolbar(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_row()
+    return ui_container(window, ui, key, recipe_kind_toolbar(), mode, box, state_default_id())
+
+// Side navigation rail; children flow as a column.
+func ui_rail(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    return ui_container(window, ui, key, recipe_kind_rail(), mode, box, state_default_id())
+
+// Bottom status bar; children flow as a row.
+func ui_status(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_row()
+    return ui_container(window, ui, key, recipe_kind_status(), mode, box, state_default_id())
+
+// Floating menu surface; children flow as a column above other content.
+func ui_menu(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    return ui_container(window, ui, key, recipe_kind_menu(), mode, box, state_default_id())
+
+// Modal dialog surface; children flow as a column above other content.
+func ui_dialog(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    return ui_container(window, ui, key, recipe_kind_dialog(), mode, box, state_default_id())
+
+// Scrolling list surface; children flow as a column.
+func ui_list(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key, box: UiBox) -> Bool
+uses mem:
+    let mode: Int = scene.layout_mode_column()
+    let scrolled: UiBox = ui_box_scroll(box)
+    return ui_container(window, ui, key, recipe_kind_list(), mode, scrolled, state_default_id())
+
+func ui_heading(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_heading()
+    return ui_draft_text_node(window, ui, key, kind, value, mode, box, 0, 0, state_default_id())
+
+func ui_label(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_label()
+    return ui_draft_text_node(window, ui, key, kind, value, mode, box, 0, 0, state_default_id())
+
+func ui_caption(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_caption()
+    return ui_draft_text_node(window, ui, key, kind, value, mode, box, 0, 0, state_default_id())
+
+// Text from caller-owned UTF-8 bytes, for example a TextModel prefix.
+func ui_label_bytes(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow []u8,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_label()
+    return ui_draft_bytes_node(window, ui, key, kind, value, mode, box, 0, 0, state_default_id())
+
+func ui_badge(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_badge()
+    return ui_draft_text_node(window, ui, key, kind, value, mode, box, 0, 0, state_default_id())
+
+// Full-width hairline separator.
+func ui_divider(window: inout scene.WindowRuntime, ui: inout Ui, key: scene.Key) -> scene.NodeRef
+uses mem:
+    let box: UiBox = ui_box_height(64)
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_divider()
+    let content: scene.TextRef = scene.text_none()
+    return ui_draft(window, ui, key, kind, content, mode, box, 0, 0, state_default_id())
+
+// Empty flexible or fixed space.
+func ui_spacer(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_label()
+    let content: scene.TextRef = scene.text_none()
+    return ui_draft(window, ui, key, kind, content, mode, box, 0, 0, state_default_id())
+
+func ui_button_styled(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    action: Int,
+    variant: Int,
+    state: Int,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_button()
+    return ui_draft_text_node(window, ui, key, kind, value, mode, box, action, variant, state)
+
+// Standard control that dispatches `action` on click, Enter, Space and
+// accessibility activation.
+func ui_button(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    action: Int,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let variant: Int = variant_default_id()
+    let state: Int = state_default_id()
+    return ui_button_styled(window, ui, key, value, action, variant, state, box)
+
+// Accent-filled call to action.
+func ui_button_primary(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    action: Int,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let variant: Int = variant_primary_id()
+    let state: Int = state_default_id()
+    return ui_button_styled(window, ui, key, value, action, variant, state, box)
+
+// Transparent control that only paints on hover, focus and selection.
+func ui_button_ghost(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    action: Int,
+    selected: Bool,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    var state: Int = state_default_id()
+    if selected:
+        state = state_selected_id()
+    let variant: Int = variant_ghost_id()
+    return ui_button_styled(window, ui, key, value, action, variant, state, box)
+
+// Editable single or multi-line text bound to caller-owned UTF-8 bytes. Key,
+// text and composition events route to `action` while the control is focused.
+func ui_textbox(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow []u8,
+    action: Int,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_overlay()
+    let kind: Int = recipe_kind_textbox()
+    let state: Int = state_default_id()
+    return ui_draft_bytes_node(window, ui, key, kind, value, mode, box, action, 0, state)
+
+// Determinate progress track. `value_per_mille` fills 0..1000 of the width
+// through exact flex weights, so no width measurement is needed.
+func ui_progress(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value_per_mille: Int,
+    box: UiBox
+) -> Bool
+uses mem:
+    var filled: Int = value_per_mille
+    if filled < 0:
+        filled = 0
+    if filled > 1000:
+        filled = 1000
+    var track: UiBox = box
+    if box.height_kind == ui_size_auto():
+        track = ui_box_with_height(box, 6 * 64)
+    let row_mode: Int = scene.layout_mode_row()
+    let track_kind: Int = recipe_kind_divider()
+    let base_state: Int = state_default_id()
+    let opened: Bool = ui_container(window, ui, key, track_kind, row_mode, track, base_state)
+    if !opened:
+        return false
+    let fill_key: scene.Key = scene.key(key.hi, key.lo + 1000)
+    let rest_key: scene.Key = scene.key(key.hi, key.lo + 2000)
+    let fill_box: UiBox = ui_box_grow(filled)
+    let rest_box: UiBox = ui_box_grow(1000 - filled)
+    let overlay: Int = scene.layout_mode_overlay()
+    let no_text: scene.TextRef = scene.text_none()
+    let progress: Int = recipe_kind_progress()
+    let fill: scene.NodeRef = ui_draft(
+        window,
+        ui,
+        fill_key,
+        progress,
+        no_text,
+        overlay,
+        fill_box,
+        0,
+        0,
+        0
+    )
+    if scene.node_ref_is_none(fill):
+        return false
+    if filled < 1000:
+        let label: Int = recipe_kind_label()
+        let rest: scene.NodeRef = ui_draft(
+            window,
+            ui,
+            rest_key,
+            label,
+            no_text,
+            overlay,
+            rest_box,
+            0,
+            0,
+            0
+        )
+        if scene.node_ref_is_none(rest):
+            return false
+    return ui_pop(ui) == scene.error_ok()
+
+// Transient notification anchored by the caller's box.
+func ui_toast(
+    window: inout scene.WindowRuntime,
+    ui: inout Ui,
+    key: scene.Key,
+    value: borrow String,
+    box: UiBox
+) -> scene.NodeRef
+uses mem:
+    let mode: Int = scene.layout_mode_row()
+    let kind: Int = recipe_kind_toast()
+    var padding_x: Int = box.padding_x
+    var padding_y: Int = box.padding_y
+    if padding_x == 0:
+        padding_x = 16 * 64
+    if padding_y == 0:
+        padding_y = 12 * 64
+    let resolved: UiBox = ui_box_pad(box, padding_x, padding_y)
+    let state: Int = state_default_id()
+    return ui_draft_text_node(window, ui, key, kind, value, mode, resolved, 0, 0, state)

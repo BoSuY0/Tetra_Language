@@ -165,6 +165,48 @@ func token_id_text_line_body() -> TokenID:
 func token_id_text_weight_body() -> TokenID:
     return TokenID(value: 502)
 
+func token_id_surface_raised() -> TokenID:
+    return TokenID(value: 110)
+
+func token_id_border() -> TokenID:
+    return TokenID(value: 111)
+
+func token_id_text_secondary() -> TokenID:
+    return TokenID(value: 112)
+
+func token_id_text_on_accent() -> TokenID:
+    return TokenID(value: 113)
+
+func token_id_accent_hover() -> TokenID:
+    return TokenID(value: 114)
+
+func token_id_text_size_title() -> TokenID:
+    return TokenID(value: 503)
+
+func token_id_text_line_title() -> TokenID:
+    return TokenID(value: 504)
+
+func token_id_text_weight_title() -> TokenID:
+    return TokenID(value: 505)
+
+func token_id_text_size_caption() -> TokenID:
+    return TokenID(value: 506)
+
+func token_id_text_line_caption() -> TokenID:
+    return TokenID(value: 507)
+
+func variant_default_id() -> Int:
+    return 0
+
+func variant_primary_id() -> Int:
+    return 1
+
+func variant_ghost_id() -> Int:
+    return 2
+
+func variant_danger_id() -> Int:
+    return 3
+
 func token_color_value(r: Int, g: Int, b: Int, a: Int) -> TokenValue:
     return TokenValue(kind: token_value_color(), a: r, b: g, c: b, d: a)
 
@@ -197,7 +239,7 @@ func token_entry_stride() -> Int:
     return 8
 
 func precision_token_word_count() -> Int:
-    return 44 * token_entry_stride()
+    return 80 * token_entry_stride()
 
 func token_table(words: []i32) -> TokenTable:
     return TokenTable(words: words, count: 0, sealed: false)
@@ -635,5 +677,75 @@ uses mem:
         0,
         token_integer_value(400)
     )
+    let _extended: Int = precision_add_extended(table)
     let _sealed: Int = token_table_seal(table)
     return table
+
+func precision_add_color(
+    table: inout TokenTable,
+    id: TokenID,
+    stage: Int,
+    qualifier: Int,
+    r: Int,
+    g: Int,
+    b: Int,
+    a: Int
+) -> Int:
+    return token_table_add(table, id, stage, qualifier, token_color_value(r, g, b, a))
+
+func precision_add_length(table: inout TokenTable, id: TokenID, value_26_6: Int) -> Int:
+    return token_table_add(table, id, token_stage_base(), 0, token_length_value(value_26_6))
+
+// Extended Tetra Precision entries: raised surfaces, borders, secondary and
+// on-accent text, title/caption typography and primary/ghost/danger variants.
+func precision_add_extended(table: inout TokenTable) -> Int:
+    let base: Int = token_stage_base()
+    let theme: Int = token_stage_theme()
+    let contrast: Int = token_stage_contrast()
+    let variant: Int = token_stage_variant()
+    let dark: Int = theme_graphite_id()
+    let high: Int = contrast_high_id()
+    let primary: Int = variant_primary_id()
+    let ghost: Int = variant_ghost_id()
+    let danger: Int = variant_danger_id()
+    let raised: TokenID = token_id_surface_raised()
+    let border: TokenID = token_id_border()
+    let secondary: TokenID = token_id_text_secondary()
+    let on_accent: TokenID = token_id_text_on_accent()
+    let accent_hover: TokenID = token_id_accent_hover()
+    let fill: TokenID = token_id_control_fill()
+    let hover: TokenID = token_id_control_hover()
+    let focus: TokenID = token_id_control_focus()
+    let text: TokenID = token_id_text_primary()
+    var status: Int = token_status_ok()
+    status = status + precision_add_color(table, raised, base, 0, 255, 255, 255, 255)
+    status = status + precision_add_color(table, raised, theme, dark, 42, 49, 64, 255)
+    status = status + precision_add_color(table, raised, contrast, high, 24, 24, 24, 255)
+    status = status + precision_add_color(table, border, base, 0, 222, 226, 234, 255)
+    status = status + precision_add_color(table, border, theme, dark, 52, 60, 76, 255)
+    status = status + precision_add_color(table, border, contrast, high, 255, 255, 255, 255)
+    status = status + precision_add_color(table, secondary, base, 0, 96, 104, 120, 255)
+    status = status + precision_add_color(table, secondary, theme, dark, 150, 160, 178, 255)
+    status = status + precision_add_color(table, secondary, contrast, high, 255, 255, 255, 255)
+    status = status + precision_add_color(table, on_accent, base, 0, 255, 255, 255, 255)
+    status = status + precision_add_color(table, on_accent, contrast, high, 0, 0, 0, 255)
+    status = status + precision_add_color(table, accent_hover, base, 0, 52, 84, 214, 255)
+    status = status + precision_add_color(table, accent_hover, contrast, high, 255, 255, 255, 255)
+    status = status + precision_add_color(table, fill, variant, primary, 64, 99, 238, 255)
+    status = status + precision_add_color(table, hover, variant, primary, 52, 84, 214, 255)
+    status = status + precision_add_color(table, focus, variant, primary, 64, 99, 238, 255)
+    status = status + precision_add_color(table, fill, variant, ghost, 128, 128, 128, 0)
+    status = status + precision_add_color(table, hover, variant, ghost, 128, 128, 128, 40)
+    status = status + precision_add_color(table, focus, variant, ghost, 128, 128, 128, 48)
+    status = status + precision_add_color(table, fill, variant, danger, 196, 48, 64, 255)
+    status = status + precision_add_color(table, hover, variant, danger, 176, 40, 56, 255)
+    status = status + precision_add_color(table, focus, variant, danger, 196, 48, 64, 255)
+    status = status + precision_add_color(table, text, variant, primary, 255, 255, 255, 255)
+    status = status + precision_add_color(table, text, variant, danger, 255, 255, 255, 255)
+    status = status + precision_add_length(table, token_id_text_size_title(), 20 * 64)
+    status = status + precision_add_length(table, token_id_text_line_title(), 28 * 64)
+    status = status + precision_add_length(table, token_id_text_size_caption(), 12 * 64)
+    status = status + precision_add_length(table, token_id_text_line_caption(), 16 * 64)
+    status = status +
+        token_table_add(table, token_id_text_weight_title(), base, 0, token_integer_value(600))
+    return status

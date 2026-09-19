@@ -86,7 +86,8 @@ func stableModuleExamplePath(moduleName string) string {
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/platform/core_%s_smoke.tetra", moduleName),
 		)
-	case "i18n", "surface", "surface_app", "surface_app_shell", "text", "widgets":
+	case "i18n", "surface", "surface_app", "surface_app_shell", "surface_runtime", "text",
+		"widgets":
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/surface_app/core_%s_smoke.tetra", moduleName),
 		)

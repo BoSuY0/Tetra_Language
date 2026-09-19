@@ -51,3 +51,57 @@ struct MorphRecipeSpec:
     width: Int
     height: Int
     flags: Int
+
+// Interaction facts the runtime observed for the frame being built. Views
+// copy this value into the builder so focus, hover and pressed visuals are
+// applied automatically to controls with matching keys.
+struct UiInteraction:
+    focused_hi: Int
+    focused_lo: Int
+    hovered_hi: Int
+    hovered_lo: Int
+    pressed_hi: Int
+    pressed_lo: Int
+
+// Box sizing for one element. Lengths are 26.6 fixed-point logical pixels;
+// use px() to convert whole pixels.
+struct UiBox:
+    width_kind: Int
+    width: Int
+    height_kind: Int
+    height: Int
+    grow: Int
+    x: Int
+    y: Int
+    padding_x: Int
+    padding_y: Int
+    gap: Int
+    z_index: Int
+    scroll: Bool
+    wrap: Bool
+    align_items: Int
+    align_self: Int
+    justify: Int
+
+struct Ui:
+    tokens: TokenTable
+    layout_words: []i32
+    parent_slots: []i32
+    parent_epochs: []i32
+    theme: Int
+    contrast: Int
+    density: Int
+    text_scale_16_16: Int
+    reduced_motion: Bool
+    interaction: UiInteraction
+    depth: Int
+    node_count: Int
+    error: Int
+    key_hi: Int
+    key_lo: Int
+
+struct UiTextMetrics:
+    line_height: Int
+    lines: Int
+    columns: Int
+    size: Int

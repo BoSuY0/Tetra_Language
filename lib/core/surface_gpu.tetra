@@ -117,6 +117,17 @@ func observe_frame(
         value.state = state_probe_pending()
     return status_ok()
 
+// Requests a probe without a benefit streak. A preferred backend probes on
+// the next frame unless an earlier probe proved the device unusable.
+func request_probe(value: inout GpuPolicy) -> Int:
+    if value.state != state_cpu():
+        return status_state()
+    if value.diagnostic != 0:
+        return status_unsupported()
+    value.state = state_probe_pending()
+    value.benefit_streak = 0
+    return status_ok()
+
 func begin_backend(value: inout GpuPolicy, backend: Int) -> Int:
     if value.state != state_probe_pending() ||
        backend < backend_vulkan() ||

@@ -202,6 +202,11 @@ generated docs run.
   - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `capability, mem, surface`
 
+- **Need:** Surface 2 application runtime (window, turns, events, headless)
+  - **Import:** `import lib.core.surface_runtime as runtime`
+  - **Example:** `examples/core/surface_app/core_surface_runtime_smoke.tetra`
+  - **Effects:** `alloc, capability, mem, surface`
+
 - **Need:** Surface 2 transactional hot-reload state migration
   - **Import:** `import lib.core.surface_reload as reload`
   - **Example:** `examples/core/surface/core_surface2_smoke.tetra`

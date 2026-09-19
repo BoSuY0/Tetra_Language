@@ -320,6 +320,8 @@ func display_draft_update_translation(
             list,
             8,
             display_draft_restore_translation_axis(list, current_start, 9)
+        // Generation is carried in the typed NodeRef header, but excluded from the
+        // structural hash so unchanged keyed spans remain reusable across commits.
         )
         let _restore_matrix_b: Int = display_draft_put(
             list,
@@ -369,8 +371,6 @@ func display_list_append_payload(
     let base: Int = display_draft_words_base(list) + start
     var hash_hi: Int = display_hash_mix(17, opcode)
     hash_hi = display_hash_mix(hash_hi, node.slot)
-    // Generation is carried in the typed NodeRef header, but excluded from the
-    // structural hash so unchanged keyed spans remain reusable across commits.
     var hash_lo: Int = 31
     var index: Int = 0
     while index < payload_count:
@@ -405,6 +405,8 @@ func display_list_append_payload(
     let visual_result: Int = display_draft_write_visual_bounds(list, base, opcode, payload_count)
     if visual_result != error_ok():
         return display_draft_fail(list, visual_result)
+    // Asset records are tag + kind + 8 SHA-256 words + dimensions, flags,
+    // encoded byte length and content type. The tag is implicit in the opcode.
     let transform_result: Int = display_draft_update_translation(list, base, opcode, payload_count)
     if transform_result != error_ok():
         return display_draft_fail(list, transform_result)
@@ -472,8 +474,6 @@ func display_image_payload_value(
         return box.width
     if index == 3:
         return box.height
-    // Asset records are tag + kind + 8 SHA-256 words + dimensions, flags,
-    // encoded byte length and content type. The tag is implicit in the opcode.
     return resolved_get(arena, scene, asset_slot + index - 3)
 
 func display_list_append_image(
@@ -1433,6 +1433,9 @@ func display_shadow_payload_value(
     if index == 7:
         return blur
     if index == 8:
+        // MotionProps describes the recipe transition contract. The scheduler
+        // publishes active transform/opacity values separately; merely having
+        // static motion metadata must not make the canonical scene unpaintable.
         return spread
     if index == 9:
         return flags
@@ -1445,6 +1448,33 @@ func display_shadow_payload_value(
     if index == 13:
         return radius_br
     return radius_bl
+
+// Pixel snapping rounds paint geometry to whole device pixels. A builder that
+// snaps emits box edges, radii, border widths and shadow metrics as multiples
+// of one pixel, so the CPU renderer and the Vulkan presenter rasterize the
+// same command identically. Layout boxes and hit testing keep their 26.6
+// precision; only the display list changes.
+func display_snap_26_6(value: Int) -> Int:
+    if value >= 0:
+        return (value + 32) / 64 * 64
+    return 0 - (0 - value + 32) / 64 * 64
+
+func display_snap_value(value: Int, snap_pixels: Bool) -> Int:
+    if !snap_pixels:
+        return value
+    return display_snap_26_6(value)
+
+func display_snap_box(box: LayoutBox) -> LayoutBox:
+    var snapped: LayoutBox = box
+    let left: Int = display_snap_26_6(box.x)
+    let top: Int = display_snap_26_6(box.y)
+    let right: Int = display_snap_26_6(box.x + box.width)
+    let bottom: Int = display_snap_26_6(box.y + box.height)
+    snapped.x = left
+    snapped.y = top
+    snapped.width = right - left
+    snapped.height = bottom - top
+    return snapped
 
 func display_list_append_shadow_rrect(
     list: inout DisplayList,
@@ -1515,6 +1545,18 @@ func display_list_append_shadow_rrect(
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
+// Baseline offset from the top of a text line. The em box is centred in the
+// line box and the baseline sits at 50/64 em below its top, so ascenders and
+// descenders of common UI fonts both stay inside the line box.
+func text_baseline_26_6(size_26_6: Int, line_height_26_6: Int) -> Int:
+    var line: Int = line_height_26_6
+    if line <= 0:
+        line = size_26_6
+    var half_leading: Int = (line - size_26_6) / 2
+    if half_leading < 0:
+        half_leading = 0
+    return half_leading + size_26_6 * 50 / 64
+
 func display_list_append_glyph_run(
     list: inout DisplayList,
     node: NodeRef,
@@ -1538,6 +1580,8 @@ func display_list_append_glyph_run(
         return display_draft_fail(list, error_invalid())
     let glyph_word_start: Int = glyph_start * 6
     let glyph_word_count: Int = glyph_count * 6
+    // The draft command stream is contiguous; each span is hashed in
+    // one linear pass regardless of the number of earlier nodes.
     if !range_fits(glyph_word_start, glyph_word_count, table.glyphs.len):
         return display_draft_fail(list, error_invalid())
     let payload_count: Int = 9 + glyph_word_count
@@ -1688,7 +1732,8 @@ func display_list_append_clip_for_index(
     arena: borrow SceneArena,
     scene: ResolvedScene,
     cache: borrow LayoutCache,
-    index: Int
+    index: Int,
+    snap_pixels: Bool
 ) -> Int:
     if index < 0 || index >= cache.count:
         return error_invalid()
@@ -1700,7 +1745,9 @@ func display_list_append_clip_for_index(
        layout_overflow_visible():
         return error_ok()
     let paint_slot: Int = resolved_get(arena, scene, node.slot + 6)
-    let box: LayoutBox = layout_box_at(cache, index)
+    var box: LayoutBox = layout_box_at(cache, index)
+    if snap_pixels:
+        box = display_snap_box(box)
     let asset_slot: Int = resolved_get(arena, scene, node.slot + 11)
     if asset_slot >= header_stride() &&
        resolved_record_tag_at(arena, scene, asset_slot) == tag_asset() &&
@@ -1715,10 +1762,10 @@ func display_list_append_clip_for_index(
         box.y,
         box.width,
         box.height,
-        display_resolved_paint_value(arena, scene, paint_slot, 10),
-        display_resolved_paint_value(arena, scene, paint_slot, 11),
-        display_resolved_paint_value(arena, scene, paint_slot, 12),
-        display_resolved_paint_value(arena, scene, paint_slot, 13),
+        display_snap_value(display_resolved_paint_value(arena, scene, paint_slot, 10), snap_pixels),
+        display_snap_value(display_resolved_paint_value(arena, scene, paint_slot, 11), snap_pixels),
+        display_snap_value(display_resolved_paint_value(arena, scene, paint_slot, 12), snap_pixels),
+        display_snap_value(display_resolved_paint_value(arena, scene, paint_slot, 13), snap_pixels),
         0,
         0,
         0,
@@ -1736,6 +1783,29 @@ func display_list_build_with_motion(
     override_words: borrow []i32,
     override_count: Int,
     override_generation: Int
+) -> Int:
+    return display_list_build_with_motion_options(
+        list,
+        arena,
+        scene,
+        cache,
+        runs,
+        override_words,
+        override_count,
+        override_generation,
+        false
+    )
+
+func display_list_build_with_motion_options(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runs: borrow GlyphRunTable,
+    override_words: borrow []i32,
+    override_count: Int,
+    override_generation: Int,
+    snap_pixels: Bool
 ) -> Int:
     if !resolved_scene_valid(arena, scene) ||
        cache.generation != scene.epoch ||
@@ -1757,7 +1827,9 @@ func display_list_build_with_motion(
             return display_list_commit(list)
         let node: NodeRef = resolved_node_at(arena, scene, node_index)
         let node_key: Key = resolved_node_key(arena, scene, node)
-        let box: LayoutBox = layout_box_at(cache, node_index)
+        var box: LayoutBox = layout_box_at(cache, node_index)
+        if snap_pixels:
+            box = display_snap_box(box)
         let paint_slot: Int = resolved_get(arena, scene, node.slot + 6)
         let layout_slot: Int = resolved_get(arena, scene, node.slot + 7)
         let text_slot: Int = resolved_get(arena, scene, node.slot + 5)
@@ -1860,18 +1932,27 @@ func display_list_build_with_motion(
                    ) !=
                    error_ok():
                     return display_list_commit(list)
-        // MotionProps describes the recipe transition contract. The scheduler
-        // publishes active transform/opacity values separately; merely having
-        // static motion metadata must not make the canonical scene unpaintable.
         if display_resolved_paint_value(arena, scene, paint_slot, 7) != 0 ||
            display_resolved_paint_value(arena, scene, paint_slot, 8) != 0 ||
            display_resolved_paint_value(arena, scene, paint_slot, 9) != 0:
             let _layer_effect_unsupported: Int = display_draft_fail(list, error_unsupported())
             return display_list_commit(list)
-        let radius_tl: Int = display_resolved_paint_value(arena, scene, paint_slot, 10)
-        let radius_tr: Int = display_resolved_paint_value(arena, scene, paint_slot, 11)
-        let radius_br: Int = display_resolved_paint_value(arena, scene, paint_slot, 12)
-        let radius_bl: Int = display_resolved_paint_value(arena, scene, paint_slot, 13)
+        let radius_tl: Int = display_snap_value(
+            display_resolved_paint_value(arena, scene, paint_slot, 10),
+            snap_pixels
+        )
+        let radius_tr: Int = display_snap_value(
+            display_resolved_paint_value(arena, scene, paint_slot, 11),
+            snap_pixels
+        )
+        let radius_br: Int = display_snap_value(
+            display_resolved_paint_value(arena, scene, paint_slot, 12),
+            snap_pixels
+        )
+        let radius_bl: Int = display_snap_value(
+            display_resolved_paint_value(arena, scene, paint_slot, 13),
+            snap_pixels
+        )
         var ancestor_depth: Int = 0
         var ancestor: Int = layout_cache_entry_get(cache, node_index, layout_entry_parent())
         while ancestor >= 0:
@@ -1879,7 +1960,14 @@ func display_list_build_with_motion(
             ancestor = layout_cache_entry_get(cache, ancestor, layout_entry_parent())
         while ancestor_depth > 0:
             let ancestor_index: Int = display_ancestor_index(cache, node_index, ancestor_depth)
-            if display_list_append_clip_for_index(list, arena, scene, cache, ancestor_index) !=
+            if display_list_append_clip_for_index(
+               list,
+               arena,
+               scene,
+               cache,
+               ancestor_index,
+               snap_pixels
+               ) !=
                error_ok():
                 return display_list_commit(list)
             ancestor_depth = ancestor_depth - 1
@@ -1894,10 +1982,19 @@ func display_list_build_with_motion(
                node,
                box,
                shadow_rgba,
+               display_snap_value(
                display_resolved_paint_value(arena, scene, paint_slot, 25),
+               snap_pixels
+               ),
+               display_snap_value(
                display_resolved_paint_value(arena, scene, paint_slot, 26),
+               snap_pixels
+               ),
                display_resolved_paint_value(arena, scene, paint_slot, 27),
+               display_snap_value(
                display_resolved_paint_value(arena, scene, paint_slot, 28),
+               snap_pixels
+               ),
                display_resolved_paint_value(arena, scene, paint_slot, 29),
                shadow_opacity,
                radius_tl,
@@ -1907,7 +2004,15 @@ func display_list_build_with_motion(
                ) !=
                error_ok():
                 return display_list_commit(list)
-        if display_list_append_clip_for_index(list, arena, scene, cache, node_index) != error_ok():
+        if display_list_append_clip_for_index(
+           list,
+           arena,
+           scene,
+           cache,
+           node_index,
+           snap_pixels
+           ) !=
+           error_ok():
             return display_list_commit(list)
         let gradient_kind: Int = display_resolved_paint_value(arena, scene, paint_slot, 14)
         if path_asset && gradient_kind != 0:
@@ -1951,7 +2056,10 @@ func display_list_build_with_motion(
                ) !=
                error_ok():
                 return display_list_commit(list)
-        let border_width: Int = display_resolved_paint_value(arena, scene, paint_slot, 6)
+        let border_width: Int = display_snap_value(
+            display_resolved_paint_value(arena, scene, paint_slot, 6),
+            snap_pixels
+        )
         if !path_asset && border_width > 0:
             if display_list_append_payload(
                list,
@@ -2005,6 +2113,10 @@ func display_list_build_with_motion(
             if run_line_height <= 0:
                 let _text_line_height_invalid: Int = display_draft_fail(list, error_invalid())
                 return display_list_commit(list)
+            let run_baseline: Int = text_baseline_26_6(
+                resolved_get(arena, scene, text_style_slot + 2),
+                run_line_height
+            )
             while next_run >= 0:
                 let run_base: Int = next_run * runs.stride
                 if runs.runs[run_base + 5] != resolved_get(arena, scene, text_style_slot + 2) ||
@@ -2015,7 +2127,7 @@ func display_list_build_with_motion(
                     x: run_x,
                     y: run_y,
                     width: box.content_width,
-                    height: run_line_height,
+                    height: run_baseline,
                     content_width: box.content_width,
                     content_height: box.content_height,
                     z_index: box.z_index,
@@ -2119,8 +2231,6 @@ func display_list_build_with_motion(
         let command_count: Int = display_draft_get(list, 3) - command_start
         var command_word: Int = command_word_start
         while command_word < display_draft_get(list, 2):
-            // The draft command stream is contiguous; each span is hashed in
-            // one linear pass regardless of the number of earlier nodes.
             span_hi = display_hash_mix(
                 span_hi,
                 list.words[display_draft_words_base(list) + command_word + 4]
@@ -2172,7 +2282,21 @@ func display_list_build_animated(
     runs: borrow GlyphRunTable,
     overrides: borrow MotionOverrides
 ) -> Int:
-    return display_list_build_with_motion(
+    return display_list_build_animated_snapped(list, arena, scene, cache, runs, overrides, false)
+
+// Builds the animated display list and optionally snaps paint geometry to
+// whole device pixels. Apps that prefer the GPU presenter enable snapping so
+// the Vulkan renderer accepts every command and matches the CPU renderer.
+func display_list_build_animated_snapped(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runs: borrow GlyphRunTable,
+    overrides: borrow MotionOverrides,
+    snap_pixels: Bool
+) -> Int:
+    return display_list_build_with_motion_options(
         list,
         arena,
         scene,
@@ -2180,5 +2304,6 @@ func display_list_build_animated(
         runs,
         overrides.words,
         overrides.count,
-        overrides.generation
+        overrides.generation,
+        snap_pixels
     )
