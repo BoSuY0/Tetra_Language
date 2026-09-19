@@ -159,6 +159,13 @@ func (p *cleanupPlanBuilder) walkStmt(
 		// from. The checker resolved that alias into OwnerPath, so retire that
 		// owner too or the frame would free the same allocation again.
 		p.markTransferred(s.OwnerPath, &state)
+		// A whole aggregate drop closes one allocation per owned field, each
+		// under its own cleanup owner.
+		if p.builder != nil {
+			for _, owner := range p.builder.fn.AggregateDropOwners[s] {
+				p.markTransferred(owner, &state)
+			}
+		}
 	case *frontend.ReturnStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))

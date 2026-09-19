@@ -172,3 +172,26 @@ func TestAggregateOwnedSliceFieldAliasesKeepDistinctAllocationsApart(t *testing.
 			"    drop(a.first)\n    drop(b.second)\n    return 0\n",
 	)
 }
+
+// A whole aggregate drop closes every allocation its fields hold, so every
+// other path that reaches one of them — a sibling aggregate, a field, or the
+// local the field took it from — must be invalid afterwards.
+func TestAggregateWholeDropInvalidatesEveryAliasOfItsFields(t *testing.T) {
+	for name, tail := range map[string]string{
+		"the same aggregate again":     "    drop(a)\n    drop(a)\n    return 0\n",
+		"a sibling aggregate whole":    "    drop(a)\n    drop(b)\n    return 0\n",
+		"a sibling aggregate's field":  "    drop(a)\n    drop(b.second)\n    return 0\n",
+		"a field of the dropped one":   "    drop(a)\n    drop(a.first)\n    return 0\n",
+		"reading a source local":       "    drop(a)\n    return first.len\n",
+		"reading a sibling's field":    "    drop(a)\n    return b.first.len\n",
+		"a source local dropped first": "    drop(first)\n    drop(a)\n    return 0\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			testkit.RequireFileSemanticCheckErrorContains(
+				t,
+				aggregateOwnedSliceTwoPairsPrologueV1+tail,
+				"cannot use consumed value",
+			)
+		})
+	}
+}

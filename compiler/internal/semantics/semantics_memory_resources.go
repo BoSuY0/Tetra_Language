@@ -1630,6 +1630,28 @@ type regionState struct {
 	returnResourceUnknown  bool
 	throwResourceSummary   ReturnResourceSummary
 	actorStateFields       map[string]ActorStateField
+	// aggregateDropOwners records, for a drop written against a whole
+	// aggregate, the locals that own the allocations its owned fields took.
+	// The alias chain that answers this is checker state, and the frontend AST
+	// is a frozen wire contract, so the answer travels to lowering on the
+	// checked function instead of on the statement.
+	aggregateDropOwners map[*frontend.DropStmt][]string
+}
+
+// recordAggregateDropOwners remembers the owners a whole aggregate drop closes.
+// Lowering reads them from the checked function, which is where the resolution
+// lands once checking is done.
+func (s *regionState) recordAggregateDropOwners(
+	stmt *frontend.DropStmt,
+	owners []string,
+) {
+	if s == nil || stmt == nil || len(owners) == 0 {
+		return
+	}
+	if s.aggregateDropOwners == nil {
+		s.aggregateDropOwners = map[*frontend.DropStmt][]string{}
+	}
+	s.aggregateDropOwners[stmt] = owners
 }
 
 func (s *regionState) recordOwnedAllocationSliceReturn(owned bool) bool {

@@ -17,6 +17,15 @@ struct Pair:
     first: []u8
     second: []u8
 
+struct Trio:
+    a: []u8
+    b: []u8
+    c: []u8
+
+struct Mixed:
+    bytes: []u8
+    count: Int
+
 struct Nest:
     inner: Pair
     tail: []u8
@@ -24,10 +33,10 @@ struct Nest:
 `
 
 // aggregateReleaseRoundsV1 builds a straight-line program that moves two fresh
-// allocations into an aggregate once per round. With `release` it drops both
-// fields; without it the allocations stay live until the function returns, so
-// the two programs differ only in whether the releases happen.
-func aggregateReleaseRoundsV1(rounds int, release bool) string {
+// allocations into an aggregate once per round. `release` says how the round
+// closes it: through each field, through the whole aggregate, or not at all, so
+// the programs differ only in whether and how the releases happen.
+func aggregateReleaseRoundsV1(rounds int, release string) string {
 	var body strings.Builder
 	body.WriteString(aggregateReleaseTypesV1)
 	body.WriteString("func main() -> Int\nuses alloc, mem:\n")
@@ -39,9 +48,12 @@ func aggregateReleaseRoundsV1(rounds int, release bool) string {
 			"    let p%d: Pair = Pair(first: a%d, second: b%d)\n",
 			round, round, round,
 		)
-		if release {
+		switch release {
+		case "fields":
 			fmt.Fprintf(&body, "    drop(p%d.first)\n    drop(p%d.second)\n", round, round)
-		} else {
+		case "whole":
+			fmt.Fprintf(&body, "    drop(p%d)\n", round)
+		default:
 			fmt.Fprintf(
 				&body,
 				"    let live%d: Int = p%d.first.len + p%d.second.len\n",
@@ -87,7 +99,7 @@ func runUnderAddressSpaceLimitV1(binaryPath string, kilobytes int) error {
 // field is dropped. Exit status alone cannot tell a release from a leak, so the
 // program is run with its address space capped below what the same program
 // needs when nothing is released: the reference build proves the cap binds.
-func TestAggregateOwnedSliceFieldDropReleasesNatively(t *testing.T) {
+func TestAggregateOwnedSliceDropReleasesNatively(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -95,7 +107,7 @@ func TestAggregateOwnedSliceFieldDropReleasesNatively(t *testing.T) {
 	const addressSpaceKB = 1000000
 	leaking := buildAggregateReleaseProgramV1(
 		t,
-		aggregateReleaseRoundsV1(rounds, false),
+		aggregateReleaseRoundsV1(rounds, "none"),
 	)
 	if err := runUnderAddressSpaceLimitV1(leaking, addressSpaceKB); err == nil {
 		t.Skipf(
@@ -104,17 +116,22 @@ func TestAggregateOwnedSliceFieldDropReleasesNatively(t *testing.T) {
 			rounds,
 		)
 	}
-	releasing := buildAggregateReleaseProgramV1(
-		t,
-		aggregateReleaseRoundsV1(rounds, true),
-	)
-	if err := runUnderAddressSpaceLimitV1(releasing, addressSpaceKB); err != nil {
-		t.Fatalf(
-			"aggregate field drops did not release: %v (%d rounds under %d KB)",
-			err,
-			rounds,
-			addressSpaceKB,
-		)
+	for _, release := range []string{"fields", "whole"} {
+		t.Run(release, func(t *testing.T) {
+			releasing := buildAggregateReleaseProgramV1(
+				t,
+				aggregateReleaseRoundsV1(rounds, release),
+			)
+			if err := runUnderAddressSpaceLimitV1(releasing, addressSpaceKB); err != nil {
+				t.Fatalf(
+					"drop by %s did not release: %v (%d rounds under %d KB)",
+					release,
+					err,
+					rounds,
+					addressSpaceKB,
+				)
+			}
+		})
 	}
 }
 
@@ -146,6 +163,18 @@ func TestAggregateOwnedSliceReleaseShapesRunNatively(t *testing.T) {
 			"    return 0\n",
 		"mutable-aggregate-without-a-write": "    var pair: Pair = Pair(first: first, second: second)\n" +
 			"    drop(pair.first)\n    drop(pair.second)\n    return 0\n",
+		"whole-aggregate-drop": "    let pair: Pair = Pair(first: first, second: second)\n" +
+			"    drop(pair)\n    return 0\n",
+		"whole-aggregate-drop-of-a-mutable-local": "    var pair: Pair = Pair(first: first, second: second)\n" +
+			"    drop(pair)\n    return 0\n",
+		"whole-drop-leaves-the-other-aggregate-to-cleanup": "    let a: Pair = Pair(first: first, second: second)\n" +
+			"    let b: Pair = Pair(first: first, second: second)\n" +
+			"    drop(a)\n    return 0\n",
+		"whole-drop-of-a-partly-scalar-aggregate": "    let box: Mixed = Mixed(bytes: first, count: 7)\n" +
+			"    drop(box)\n    return second.len - 37\n",
+		"whole-drop-of-three-fields": "    let third: []u8 = core.make_u8(5)\n" +
+			"    let trio: Trio = Trio(a: first, b: second, c: third)\n" +
+			"    drop(trio)\n    return 0\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			binaryPath := buildAggregateReleaseProgramV1(t, head+tail)
@@ -172,8 +201,10 @@ func TestAggregateOwnedSliceReleaseBoundaryShapesNeverDisagree(t *testing.T) {
 		"    let first: []u8 = core.make_u8(19)\n" +
 		"    let second: []u8 = core.make_u8(37)\n"
 	for name, tail := range map[string]string{
-		"whole-aggregate-drop": "    let pair: Pair = Pair(first: first, second: second)\n" +
-			"    drop(pair)\n    return 0\n",
+		"whole-drop-of-a-nested-aggregate": "    let tail: []u8 = core.make_u8(5)\n" +
+			"    let pair: Pair = Pair(first: first, second: second)\n" +
+			"    let nest: Nest = Nest(inner: pair, tail: tail)\n" +
+			"    drop(nest)\n    return 0\n",
 		"field-written-after-construction": "    var pair: Pair = Pair(first: first, second: second)\n" +
 			"    pair.first = core.make_u8(11)\n" +
 			"    drop(pair.first)\n    drop(pair.second)\n    return 0\n",

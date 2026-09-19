@@ -63,6 +63,13 @@ type CheckedFunc struct {
 	TouchesMutableGlobals bool
 	ReleaseBindings       []releasecontract.ReleaseBindingV1
 	ActorStateDescriptor  *ActorStateDescriptorV1
+	// AggregateDropOwners names, for a drop written against a whole aggregate,
+	// the locals that own the allocations its owned fields took, in field
+	// declaration order. The frontend AST is a frozen wire contract, so the
+	// checker reports this resolution beside it rather than on the statement.
+	// A drop that closes a single allocation has no entry: DropStmt.OwnerPath
+	// already describes it.
+	AggregateDropOwners map[*frontend.DropStmt][]string
 }
 
 type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1

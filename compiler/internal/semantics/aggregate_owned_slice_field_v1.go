@@ -142,6 +142,15 @@ func checkWholeAggregateOwnedSliceDropV1(
 	if len(owned) == 0 {
 		return false, nil
 	}
+	// Resolve every owner before consuming anything: consuming a field can
+	// change what the alias chain answers for its siblings.
+	owners := make([]string, 0, len(owned))
+	for _, field := range owned {
+		owners = append(
+			owners,
+			canonicalOwnedAllocationSliceOwnerV1(field.path, state),
+		)
+	}
 	for _, field := range owned {
 		markConsumedResourceValue(
 			field.path,
@@ -154,6 +163,10 @@ func checkWholeAggregateOwnedSliceDropV1(
 	}
 	markConsumedResourceValue(path, typeName, types, state, stmt.At)
 	stmt.OwnerPath = path
+	// Lowering keys a release by the local that owns the allocation, and a
+	// whole aggregate drop closes one allocation per owned field, so every
+	// owner has to reach it.
+	state.recordAggregateDropOwners(stmt, owners)
 	return true, nil
 }
 

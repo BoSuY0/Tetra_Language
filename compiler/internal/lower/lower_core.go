@@ -4001,6 +4001,7 @@ func lowerCheckedFuncWithOptions(
 		functionTempRegionLowering: opt.FunctionTempRegionLowering,
 		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
 		canonicalRelease:           canonicalRelease,
+		aggregateDropOwners:        fn.AggregateDropOwners,
 		surfaceInspectorEnabled:    opt.SurfaceInspectorEnabled,
 		ownedLocalScopeDepth:       map[int]int{},
 		movedOwnedLocals:           map[int]int{},
@@ -4819,6 +4820,59 @@ func (l *lowerer) surfaceInspectorCompileTimeCondition(expr frontend.Expr) (bool
 	return false, false
 }
 
+// lowerWholeAggregateDrop closes every allocation a whole aggregate still owns.
+// The aggregate holds no allocation of its own: each owned field took one from
+// a local, and the checker reported those locals on the checked function. Each
+// is released here exactly as a drop written against that local would be, so
+// the release plan and the allocator token see the shape they expect.
+func (l *lowerer) lowerWholeAggregateDrop(
+	stmt *frontend.DropStmt,
+	owners []string,
+) error {
+	for _, owner := range owners {
+		releaseRef, err := l.canonicalRelease.takeExplicitDrop(owner, stmt.At)
+		if err != nil {
+			return err
+		}
+		binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(releaseRef)
+		if releaseRef.PlanID == "" || !ok ||
+			binding.storage != canonicalReleaseStorageAllocation {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"aggregate drop owner binding",
+			)
+		}
+		slots, err := l.lowerExpr(&frontend.IdentExpr{Name: owner, At: stmt.At})
+		if err != nil {
+			return err
+		}
+		if slots != 2 {
+			return fmt.Errorf(
+				"%s: owned allocation drop expects slice (2 slots)",
+				frontend.FormatPos(stmt.At),
+			)
+		}
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRStoreLocal,
+			Local: l.ensureDiscardLocal(),
+			Pos:   stmt.At,
+		})
+		l.emit(l.canonicalAllocationReleaseInstr(
+			ir.IRDropOwned,
+			releaseRef,
+			tokenLocal,
+			stmt.At,
+		))
+		l.emit(l.canonicalAllocationReleaseInstr(
+			ir.IRReleaseAllocation,
+			releaseRef,
+			tokenLocal,
+			stmt.At,
+		))
+	}
+	return nil
+}
+
 func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 	switch s := stmt.(type) {
 	case *frontend.PrintStmt:
@@ -4841,6 +4895,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if ident, ok := s.Value.(*frontend.IdentExpr); ok {
 				owner = ident.Name
 			}
+		}
+		if owners := l.aggregateDropOwners[s]; len(owners) != 0 &&
+			l.canonicalRelease != nil {
+			return l.lowerWholeAggregateDrop(s, owners)
 		}
 		releaseRef, err := l.canonicalRelease.takeExplicitDrop(owner, s.At)
 		if err != nil {
@@ -6302,6 +6360,7 @@ type lowerer struct {
 	islandSliceLocals          map[string]string
 	islandSliceOwnerTokens     map[string]int
 	islandSliceTokenInits      []ir.IRInstr
+	aggregateDropOwners        map[*frontend.DropStmt][]string
 	callResultOwnerTokens      map[*frontend.CallExpr]int
 	callErrorOwnerTokens       map[*frontend.CallExpr]int
 	callResultMemoryRawBorrows map[*frontend.CallExpr]memoryRawBorrowBindingV1

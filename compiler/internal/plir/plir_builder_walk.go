@@ -180,6 +180,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			walkTarget = b.syntheticTargetName("drop", call)
 		}
 		b.walkExpr(s.Value, walkTarget)
+		if owners := b.fn.AggregateDropOwners[s]; len(owners) != 0 {
+			b.walkWholeAggregateDrop(s, owners)
+			return
+		}
 		if binding, exists := b.releaseBindingForValue(walkTarget); exists {
 			input = binding.ValueID
 		} else if b.closedMemoryRawReleaseV1 {
@@ -1449,4 +1453,34 @@ func plirExprIsExplicitCopy(expr frontend.Expr) bool {
 		name = target
 	}
 	return copyBuiltin(name)
+}
+
+// walkWholeAggregateDrop materializes a drop written against a whole aggregate
+// as one release per allocation the aggregate still owns. The aggregate itself
+// carries no release binding: its fields took their allocations from locals,
+// and the checker resolved each of those to the owner named here.
+func (b *builder) walkWholeAggregateDrop(
+	stmt *frontend.DropStmt,
+	owners []string,
+) {
+	for _, owner := range owners {
+		op := Operation{
+			Kind:   OpRelease,
+			Source: sourceString(stmt.At),
+			Inputs: []string{owner},
+			Note:   "drop:owned owner=" + owner + " of=" + stmt.OwnerPath,
+		}
+		expectedDescriptor := b.requiredReleaseDescriptorForValue(owner)
+		if b.releaseLifecycleHasControlFlow() {
+			expectedDescriptor = ""
+		}
+		if use, ok := b.terminalReleaseUseForValue(
+			owner,
+			ReleaseUseDrop,
+			expectedDescriptor,
+		); ok {
+			op.ReleaseUses = []ReleaseUseV1{use}
+		}
+		b.addOperation(op)
+	}
 }

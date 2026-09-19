@@ -160,9 +160,10 @@ func (s *aggregateReleaseScanV1) admitsAggregateConstruction(
 func (s *aggregateReleaseScanV1) admitsDrop(stmt *frontend.DropStmt) bool {
 	switch target := stmt.Value.(type) {
 	case *frontend.IdentExpr:
-		// Dropping a whole aggregate would have to retire every field owner at
-		// once, which lowering cannot plan yet.
-		return !s.aggregates[target.Name]
+		// Either a plain owned local or a whole aggregate. The checker records
+		// one owner per owned field for the latter, so lowering closes them
+		// all; both are shapes the release plan can follow.
+		return true
 	case *frontend.FieldAccessExpr:
 		base, named := target.Base.(*frontend.IdentExpr)
 		return named && s.aggregates[base.Name]

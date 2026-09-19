@@ -164,6 +164,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	protocols := make(map[string]protocolContext)
 	actors := make([]actorContext, 0)
 	actorStateFieldsByMethod := make(map[string]map[string]ActorStateField)
+	// Whole aggregate drops resolved while checking a body, keyed by function.
+	// The assembly loop below hands them to the checked function so lowering
+	// can close every allocation the aggregate still owns.
+	aggregateDropOwnersByFunc := make(map[string]map[*frontend.DropStmt][]string)
 	actorStateDescriptorsByMethod := make(map[string]*ActorStateDescriptorV1)
 	checked := CheckedProgram{
 		MainIndex:          -1,
@@ -1927,6 +1931,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
+					if len(state.aggregateDropOwners) != 0 {
+						aggregateDropOwnersByFunc[fullName] =
+							state.aggregateDropOwners
+					}
 					if ownedAllocationSliceType(sig.ReturnType) &&
 						sig.ReturnOwnership != "borrow" &&
 						state.ownedSliceReturnSet && !state.ownedSliceReturn {
@@ -2464,6 +2472,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				Effects:               append([]string(nil), sig.Effects...),
 				TouchesMutableGlobals: sig.TouchesMutableGlobals,
 				ActorStateDescriptor:  cloneActorStateDescriptorV1(actorStateDescriptorsByMethod[fullName]),
+				AggregateDropOwners:   aggregateDropOwnersByFunc[fullName],
 			})
 		}
 	}
