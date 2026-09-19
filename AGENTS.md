@@ -6,7 +6,6 @@
 
 ## Code intelligence
 
-- For durable, resumable, multi-step, audit, migration, or explicitly requested Todium work, activate `todium-superpower`. Its MCP contract owns task lifecycle, receipts, criterion scope, and response handling.
 - Use Graphify for broad project navigation. Use CodeGraph for Go symbols, callers, callees, call paths, impact, and affected-test candidates. For exact Tetra symbols, use `./tetra inspect symbols [PATH...] --format=json`; after compiler or CLI source changes, first rebuild the local CLI with `bash scripts/dev/bootstrap.sh`.
 - Use only current checkout-bound index results. A graph is not an exhaustive inventory or completion proof. Verify decisive claims against current source. Use a canonical manifest or filesystem enumeration for a complete target set.
 - Follow `docs/tooling/knowledge_graph_workflow.md` for the repository entry point, index roles, repair, setup, coverage states, and failure handling. Do not use stale semantic nodes to guide a change.
