@@ -201,6 +201,19 @@ func linkLinuxSysV(
 		codeVaddr = uint64(elf.LinuxX64DynamicCodeVaddrV8(
 			len(res.Text), len(res.RData), len(dynamicImports),
 		))
+		if res.BSSSize > 0 {
+			dynamicBSSStartRel, err := elf.LinuxX64DynamicBSSStartRelV8(
+				len(res.Text),
+				len(res.RData),
+				len(res.Data),
+				dynamicImports,
+				elf.NOBITSRequest{Size: res.BSSSize, Align: res.BSSAlign},
+			)
+			if err != nil {
+				return nil, err
+			}
+			bssStartRel = dynamicBSSStartRel
+		}
 	}
 	for _, reloc := range res.BSSRelocs {
 		if res.BSSSize == 0 {

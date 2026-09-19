@@ -51,6 +51,32 @@ func LinuxX64DynamicCodeVaddrV8(codeSize, rdataSize, importCount int) int {
 	return LinuxX64BaseVaddr + LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount).CodeOffset
 }
 
+// LinuxX64DynamicBSSStartRelV8 reports the code-relative start of the generic
+// NOBITS region of a dynamic linux-x64 image. The region follows the dynamic
+// metadata inside the writable segment, so its place depends on the imports the
+// image links against and on the string table they build.
+func LinuxX64DynamicBSSStartRelV8(
+	codeSize, rdataSize, dataSize int,
+	rawImports []DynamicImport,
+	nobits NOBITSRequest,
+) (int, error) {
+	imports, _, libraries, err := validateDynamicImports(rawImports)
+	if err != nil {
+		return 0, err
+	}
+	dynstr, _ := buildDynamicStringTable(imports, libraries)
+	layout := makeLinuxX64DynamicLayout(
+		codeSize,
+		rdataSize,
+		dataSize,
+		len(imports),
+		len(libraries),
+		len(dynstr),
+		nobits,
+	)
+	return layout.dataOffset + layout.bssOffset - layout.codeOffset, nil
+}
+
 func linuxX64DynamicCodeOffset() int {
 	return alignUp(linuxX64DynamicHeaderBytes+len(linuxX64Interpreter), 16)
 }
@@ -67,6 +93,10 @@ type linuxX64DynamicLayout struct {
 	dynamicOffset int
 	dynamicSize   int
 	rwSize        int
+	// bssOffset is the data-relative start of the generic NOBITS region and is
+	// zero for an image without one; memSize covers the region in memory.
+	bssOffset int
+	memSize   int
 }
 
 func writeELF64LinuxX64Dynamic(path string, img *Image) error {
@@ -91,6 +121,7 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 		len(imports),
 		len(libraries),
 		len(dynstr),
+		NOBITSRequest{Size: img.BSSSize, Align: img.BSSAlign},
 	)
 
 	text := append([]byte(nil), img.Code...)
@@ -260,6 +291,7 @@ func buildDynamicStringTable(
 
 func makeLinuxX64DynamicLayout(
 	codeSize, rdataSize, dataSize, importCount, libraryCount, dynstrSize int,
+	nobits NOBITSRequest,
 ) linuxX64DynamicLayout {
 	segmentLayout := LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount)
 	layout := linuxX64DynamicLayout{
@@ -283,6 +315,15 @@ func makeLinuxX64DynamicLayout(
 	layout.dynamicOffset = cursor
 	layout.dynamicSize = (libraryCount + 11) * 16
 	layout.rwSize = cursor + layout.dynamicSize
+	layout.memSize = layout.rwSize
+	if nobits.Size > 0 {
+		align := nobits.Align
+		if align <= 0 {
+			align = 16
+		}
+		layout.bssOffset = alignUp(layout.rwSize, align)
+		layout.memSize = layout.bssOffset + nobits.Size
+	}
 	return layout
 }
 
@@ -448,7 +489,7 @@ func writeDynamicProgramHeaders(
 			dataVaddr,
 			dataVaddr,
 			uint64(layout.rwSize),
-			uint64(layout.rwSize),
+			uint64(layout.memSize),
 			0x1000,
 		},
 		{

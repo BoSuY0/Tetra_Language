@@ -1,6 +1,8 @@
 package linker
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"os/exec"
 	"strings"
@@ -9,6 +11,19 @@ import (
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 )
+
+// staticNOBITSStartRelForTest reports where a non-dynamic image of the same
+// shape would place its NOBITS region.
+func staticNOBITSStartRelForTest(image *elf.Image) int {
+	layout := elf.LinuxX64LayoutV8(
+		len(image.Code),
+		len(image.RData),
+		len(image.Data),
+		false,
+		elf.NOBITSRequest{Size: image.BSSSize, Align: image.BSSAlign},
+	)
+	return layout.BSSOffset - layout.CodeOffset
+}
 
 func TestLinuxX64DynamicImportExecutesThroughPinnedSONAME(t *testing.T) {
 	// int main(void) { write(1, message, 25); return 42; }
@@ -154,5 +169,86 @@ func TestLinuxX64DynamicImportRejectsUnversionedOrMalformedIdentity(t *testing.T
 				t.Fatalf("error = %v, want dynamic import rejection", err)
 			}
 		})
+	}
+}
+
+// A dynamic image that also owns a NOBITS region must reach that region at
+// runtime. The writable load segment carries the extent and the relocation
+// resolves against the dynamic layout, not the static one.
+func TestLinuxX64DynamicImportReachesNOBITSRegionAtRuntime(t *testing.T) {
+	// int main(void) { getpid(); slot = 42; return slot; } with slot in NOBITS.
+	code := []byte{
+		0x48, 0x83, 0xec, 0x08,
+		0xe8, 0, 0, 0, 0,
+		0x48, 0x8d, 0x05, 0, 0, 0, 0,
+		0xc7, 0x00, 42, 0, 0, 0,
+		0x8b, 0x00,
+		0x48, 0x83, 0xc4, 0x08,
+		0xc3,
+	}
+	obj := &tobj.Object{
+		Target:   "linux-x64",
+		Module:   "dynamic.nobits.probe",
+		Code:     code,
+		Data:     []byte("mutable"),
+		BSSBytes: 4096,
+		BSSAlign: 64,
+		Symbols: []tobj.Symbol{{
+			Name:         "dynamic.nobits.probe.main",
+			Offset:       0,
+			HasSignature: true,
+			ReturnSlots:  1,
+		}},
+		Relocs: []tobj.Reloc{
+			{Kind: tobj.RelocImportCallRel32, At: 5, Name: "libc.so.6:getpid"},
+			{Kind: tobj.RelocBSSDisp32, At: 12, Addend: 2048},
+		},
+	}
+	image, err := linkELFV8ForTest(
+		t,
+		LinkLinuxX64,
+		[]*tobj.Object{obj},
+		"dynamic.nobits.probe.main",
+	)
+	if err != nil {
+		t.Fatalf("link dynamic NOBITS probe: %v", err)
+	}
+	if image.BSSSize != 4096 {
+		t.Fatalf("image BSS size = %d, want 4096", image.BSSSize)
+	}
+	dynamicStartRel, err := elf.LinuxX64DynamicBSSStartRelV8(
+		len(image.Code),
+		len(image.RData),
+		len(image.Data),
+		image.DynamicImports,
+		elf.NOBITSRequest{Size: image.BSSSize, Align: image.BSSAlign},
+	)
+	if err != nil {
+		t.Fatalf("dynamic NOBITS start: %v", err)
+	}
+	staticStartRel := staticNOBITSStartRelForTest(image)
+	if dynamicStartRel == staticStartRel {
+		t.Fatalf("static and dynamic NOBITS starts both = %d, probe proves nothing", staticStartRel)
+	}
+	// The entry stub precedes the module code, so find the store the linked
+	// image patched rather than the offset the object declared.
+	store := bytes.Index(image.Code, []byte{0xc7, 0x00, 42, 0, 0, 0})
+	if store < 7 {
+		t.Fatalf("NOBITS store not found in the linked code")
+	}
+	at := store - 4
+	disp := int(int32(binary.LittleEndian.Uint32(image.Code[at : at+4])))
+	if got, want := at+4+disp, dynamicStartRel+2048; got != want {
+		t.Fatalf("NOBITS relocation resolves to %d, want %d", got, want)
+	}
+	path := t.TempDir() + "/dynamic-nobits-probe"
+	if err := elf.WriteELF64LinuxX64(path, image); err != nil {
+		t.Fatalf("write dynamic NOBITS ELF: %v", err)
+	}
+	cmd := exec.Command(path)
+	output, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 42 {
+		t.Fatalf("run dynamic NOBITS ELF: err=%v output=%q", err, output)
 	}
 }
