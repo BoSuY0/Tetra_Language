@@ -66,8 +66,15 @@ func emitDropMaybeRemote(ctx memoryRuntimeDropEmitter, span bool) {
 	emitDropLoadOwnerRemoteRoute(ctx, true)
 	emitDropRequirePublisherSlot(ctx)
 	emitDropPublishRemotePendingState(ctx, span)
-	e.MovEaxImm32(2) // matching begin pin plus this finish admission pin
+	// The matching begin pin plus this finish admission pin, but only when a
+	// child domain was pinned at all: the process root domain keeps no
+	// operation pin and has no resolved slot to release against.
+	e.MovRaxFromRbpDisp(dropLocalDomainOperationAcquired)
+	e.TestRaxRax()
+	noDomainPinAt := e.JzRel32()
+	e.MovEaxImm32(2)
 	e.MovMem64RbpDispRax(dropLocalDomainOperationAcquired)
+	patchMemoryRuntimeJump(e, noDomainPinAt, len(e.Buf))
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 
 	emitDropSelectRemoteLane(ctx, span)

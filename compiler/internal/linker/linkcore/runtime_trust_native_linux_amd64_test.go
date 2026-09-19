@@ -302,8 +302,11 @@ func TestRuntimeObjectManifestV1TrustedCoordinatorBuildsRetainedIslandPlanEntryN
 	if err := runtimeabi.ValidateMemoryTeardownPlanV5(wire, configurationDigest); err != nil {
 		t.Fatalf("native retained-Island PlanV5 validation: %v", err)
 	}
-	if got := binary.LittleEndian.Uint32(wire[8:12]); got != 4 {
-		t.Fatalf("native retained-Island PlanV5 entry count = %d, want 4", got)
+	// The successor memrt creates the local domain arena lazily in domain_open,
+	// so a probe that opens no domain publishes three rows: the retained Island,
+	// the allocator authority arena and the root itself.
+	if got := binary.LittleEndian.Uint32(wire[8:12]); got != 3 {
+		t.Fatalf("native retained-Island PlanV5 entry count = %d, want 3", got)
 	}
 	entryStart := int(runtimeabi.MemoryTeardownPlanHeaderBytesV5)
 	entryEnd := entryStart + runtimeabi.MemoryTeardownPlanEntryBytesV5
@@ -354,7 +357,9 @@ func TestRuntimeObjectManifestV1TrustedCoordinatorRejectsRetainedIslandCounterMi
 	if !ok || !status.Exited() || status.ExitStatus() != 70 {
 		t.Fatalf("native retained-Island counter-mismatch status = %v, output %q", status, output)
 	}
-	if len(output) != 0 {
+	// memrt owns the freeze transaction now, so the rejection carries its own
+	// hidden-freeze diagnostic instead of the retired coordinator's silence.
+	if string(output) != runtimeabi.MemoryRuntimeV2LifecycleFreezeFatalMessage {
 		t.Fatalf(
 			"native retained-Island counter mismatch emitted %d bytes: %q",
 			len(output),
@@ -381,7 +386,9 @@ func TestRuntimeObjectManifestV1TrustedCoordinatorRejectsPlanExtentOverlapNative
 	if !ok || !status.Exited() || status.ExitStatus() != 70 {
 		t.Fatalf("native PlanV5 extent-overlap status = %v, output %q", status, output)
 	}
-	if len(output) != 0 {
+	// The overlap is caught while memrt populates PlanV5, so the hidden freeze
+	// transaction reports it.
+	if string(output) != runtimeabi.MemoryRuntimeV2LifecycleFreezeFatalMessage {
 		t.Fatalf("native PlanV5 extent overlap emitted %d bytes: %q", len(output), output)
 	}
 }
@@ -470,7 +477,9 @@ func TestRuntimeObjectManifestV1TrustedCoordinatorTeardownRetryRawMunmapFailureN
 		}
 		wire := result.output[:runtimeabi.MemoryTeardownPlanBytesV5]
 		entryCount := binary.LittleEndian.Uint32(wire[8:12])
-		if entryCount != 4 || binary.LittleEndian.Uint32(
+		// Three rows: the retained Island, the allocator authority arena and the
+		// root. The domain arena is opened lazily and this probe opens no domain.
+		if entryCount != 3 || binary.LittleEndian.Uint32(
 			wire[runtimeabi.MemoryTeardownPlanHeaderBytesV5+8:runtimeabi.MemoryTeardownPlanHeaderBytesV5+12],
 		) != uint32(runtimeabi.MemrtTeardownStageRetainedIslandV1) {
 			t.Fatalf("native retained-Island retry PlanV5 header/stage is invalid: %x", wire[:80])
@@ -522,7 +531,9 @@ func TestRuntimeObjectManifestV1TrustedCoordinatorTeardownRetryRawMunmapFailureN
 				result.munmapAttempts,
 			)
 		}
-		if result.stderr != "memrt_lifecycle_control_error\n" {
+		// Exhausting the retry budget is a plan-driven shutdown violation, which
+		// memrt reports directly.
+		if result.stderr != runtimeabi.MemoryRuntimeV2LifecycleTeardownFatalMessage {
 			t.Fatalf("native retry exhaustion stderr = %q", result.stderr)
 		}
 	})
@@ -552,7 +563,8 @@ func TestRuntimeObjectManifestV1TeardownRetryRejectsPlanSourcePointerSubstitutio
 	if !result.sourceMutated {
 		t.Fatal("native source substitution hook did not mutate the frozen source")
 	}
-	if result.stderr != "memrt_lifecycle_control_error\n" {
+	// The substituted source pointer fails memrt's per-row plan authentication.
+	if result.stderr != runtimeabi.MemoryRuntimeV2LifecycleTeardownFatalMessage {
 		t.Fatalf("native source substitution stderr = %q", result.stderr)
 	}
 }
@@ -824,7 +836,12 @@ func runtimeTrustRunPtracedMunmapFailuresV1(
 			}
 			if currentSyscall == uint64(syscall.SYS_CLOCK_GETTIME) {
 				clockGettimeExits++
-				if len(rootSlotMutationVAddr) == 1 && clockGettimeExits == 2 {
+			}
+			// The successor memrt samples the freeze deadline once and then seals
+			// the plan page, so the first mprotect after the first clock_gettime
+			// is the moment the plan exists and no row has been torn down yet.
+			if currentSyscall == uint64(syscall.SYS_MPROTECT) && clockGettimeExits >= 1 {
+				if len(rootSlotMutationVAddr) == 1 && !result.sourceMutated {
 					var word [8]byte
 					if count, err := syscall.PtracePeekData(
 						process.Pid,

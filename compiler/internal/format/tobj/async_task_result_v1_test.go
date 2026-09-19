@@ -7,7 +7,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 )
 
-func TestAsyncIRBindsExactTaskResultContractIntoTOBJv9(t *testing.T) {
+func TestAsyncIRBindsExactTaskResultContractIntoTOBJv10(t *testing.T) {
 	profile, err := DeriveObjectRequirementsV1("linux-x64", []ir.IRFunc{{
 		Name: "app.async",
 		Instrs: []ir.IRInstr{{
@@ -43,15 +43,15 @@ func TestAsyncIRBindsExactTaskResultContractIntoTOBJv9(t *testing.T) {
 	}
 	wire, err := MarshalObject(object)
 	if err != nil {
-		t.Fatalf("marshal TOBJ v9: %v", err)
+		t.Fatalf("marshal TOBJ v10: %v", err)
 	}
 	parsed, err := ParseObject(wire)
 	if err != nil {
-		t.Fatalf("parse TOBJ v9: %v", err)
+		t.Fatalf("parse TOBJ v10: %v", err)
 	}
-	if parsed.WireVersion() != 9 || parsed.RequirementProfile == nil ||
+	if parsed.WireVersion() != 10 || parsed.RequirementProfile == nil ||
 		!parsed.RequirementProfile.HasRequirement(ObjectRequirementTaskResultV1) {
-		t.Fatalf("TOBJ v9 round trip lost Task-result identity: %#v", parsed)
+		t.Fatalf("TOBJ v10 round trip lost Task-result identity: %#v", parsed)
 	}
 
 	for name, mutate := range map[string]func(*ObjectRequirementProfileV1){

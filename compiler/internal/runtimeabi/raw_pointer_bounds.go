@@ -112,7 +112,7 @@ func NewRawAllocationBounds(
 		BaseBytes:              byteSize,
 		OffsetBytes:            0,
 		VerifiedAllocationRoot: true,
-		Reason:                 "core.__alloc_bytes_internal allocation root",
+		Reason:                 "core.alloc_bytes allocation root",
 	}, nil
 }
 

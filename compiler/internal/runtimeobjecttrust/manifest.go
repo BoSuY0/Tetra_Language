@@ -13,12 +13,20 @@ const (
 	ManifestHeaderBytesV1 = 192
 	ManifestEntryBytesV1  = 448
 	ManifestSiteBytesV1   = 112
-	ManifestMaxBytesV1    = 30656
 	ObjectFormatIDV1      = 9
 	HashAlgorithmSHA256V1 = 1
 
 	maxManifestEntriesV1 = 4
-	maxManifestSitesV1   = 256
+	// The full Memory provider declares one privileged site per lifecycle
+	// region load it makes, so the site capacity has to hold every region load
+	// of both provider profiles beside the coordinator's per-field sites.
+	maxManifestSitesV1 = 512
+
+	// ManifestMaxBytesV1 is the capacity above expressed in wire bytes. It is
+	// derived so the two can never disagree.
+	ManifestMaxBytesV1 = ManifestHeaderBytesV1 +
+		maxManifestEntriesV1*ManifestEntryBytesV1 +
+		maxManifestSitesV1*ManifestSiteBytesV1
 )
 
 var manifestMagicV1 = [8]byte{'T', 'R', 'T', 'M', 'V', '1', 0, 0}
@@ -100,6 +108,7 @@ const (
 	AccessSealedContentHashReadV1   AccessClassV1 = 9
 	AccessWholeVMAMprotectReadV1    AccessClassV1 = 10
 	AccessFreezeTransactionCallV1   AccessClassV1 = 11
+	AccessAuthorityRecordBaseV1     AccessClassV1 = 12
 )
 
 type ManifestV1 struct {
@@ -612,6 +621,14 @@ func validAccessTupleV1(site PrivilegedSiteV1) bool {
 	case AccessAuthorityFieldAtomicV1:
 		return site.TargetKind == TargetLifecycleAuthorityV1 &&
 			tupleInV1(offset, extent, authorityFieldTuplesV1)
+	case AccessAuthorityRecordBaseV1:
+		// The Memory provider reaches the authority record through one base
+		// register and base+displacement field accesses, so the site it
+		// declares is the record itself rather than a single field. Only the
+		// provider owns that shape; the coordinator still declares one site per
+		// field it touches.
+		return site.TargetKind == TargetLifecycleAuthorityV1 && offset == 0 &&
+			extent == 256 && entryRoleForSiteV1(site.EntryIndex) == RoleMemrtProvider
 	case AccessMutableBootstrapRWV1:
 		return site.TargetKind == TargetLifecycleMutableV1 && offset == 0 && extent == 192
 	case AccessMutableManifestRWV1:

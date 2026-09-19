@@ -12,7 +12,7 @@ import (
 )
 
 func TestObjectVersionBumpedForCodegenAndISAIdentity(t *testing.T) {
-	const previousObjectVersion = 8
+	const previousObjectVersion = 9
 	if objectVersion != previousObjectVersion+1 {
 		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
 	}
@@ -595,6 +595,7 @@ func TestReadObjectRejectsInvalidMagicAndBoolEncoding(t *testing.T) {
 	writeU32ForTest(t, &raw, 0)
 	writeU32ForTest(t, &raw, 0)
 	writeU32ForTest(t, &raw, 0)
+	writeSectionShapeForTest(t, &raw)
 	writeU32ForTest(t, &raw, 1)
 	if err := writeString(&raw, "main"); err != nil {
 		t.Fatalf("write symbol name: %v", err)
@@ -955,6 +956,7 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
+				writeSectionShapeForTest(t, &raw)
 				writeU32ForTest(t, &raw, 1)
 				return raw.Bytes()
 			},
@@ -968,6 +970,7 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 0)
+				writeSectionShapeForTest(t, &raw)
 				writeU32ForTest(t, &raw, 0)
 				writeU32ForTest(t, &raw, 1)
 				return raw.Bytes()
@@ -989,6 +992,17 @@ func TestReadObjectRejectsTruncatedDeclaredSections(t *testing.T) {
 	}
 }
 
+// writeSectionShapeForTest writes the three v10 words that follow the section
+// bytes: the read-only data alignment and the NOBITS size and alignment. A
+// hand-built stream must carry them or the reader parses the symbol count as
+// an alignment.
+func writeSectionShapeForTest(t *testing.T, raw *bytes.Buffer) {
+	t.Helper()
+	writeU32ForTest(t, raw, 0)
+	writeU32ForTest(t, raw, 0)
+	writeU32ForTest(t, raw, 0)
+}
+
 func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byte) {
 	t.Helper()
 	writeU32ForTest(t, raw, uint32(len(code)))
@@ -1000,6 +1014,7 @@ func writeObjectPayloadForTest(t *testing.T, raw *bytes.Buffer, code, data []byt
 	if _, err := raw.Write(data); err != nil {
 		t.Fatalf("write data: %v", err)
 	}
+	writeSectionShapeForTest(t, raw)
 }
 
 func writeSymbolRecordForTest(

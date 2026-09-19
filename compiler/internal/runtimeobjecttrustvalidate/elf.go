@@ -539,11 +539,25 @@ func validateTrustedCodeV1(
 			freezeSiteCount,
 		)
 	}
-	freezeSymbol := symbols["__tetra_memrt_freeze_teardown_plan_v5"]
-	if freezeSymbol.Value < helperOffset {
+	// The declared call site targets the helper itself, so its TargetOffset is
+	// the addend on top of the helper address and never the helper's place in
+	// the provider. That place comes from the regenerated preimage, which is
+	// the same object the linker laid out.
+	if helperOffset != 0 {
+		return nil, nil, nil, fmt.Errorf(
+			"RTM2112 freeze helper call site offset %d, want 0",
+			helperOffset,
+		)
+	}
+	freezeSymbol := symbols[memrtFreezeHelperSymbolV1]
+	freezeCodeOffset, freezeErr := codeSymbolOffsetV1(providerObject, memrtFreezeHelperSymbolV1)
+	if freezeErr != nil {
+		return nil, nil, nil, freezeErr
+	}
+	if freezeSymbol.Value < freezeCodeOffset {
 		return nil, nil, nil, fmt.Errorf("RTM2112 freeze helper base underflow")
 	}
-	providerCodeBase := freezeSymbol.Value - helperOffset
+	providerCodeBase := freezeSymbol.Value - freezeCodeOffset
 	providerEntry := bundle.Manifest.Entries[selectedIndexes[0]]
 	if providerCodeBase < text.Addr || providerCodeBase-text.Addr > text.Size {
 		return nil, nil, nil, fmt.Errorf("RTM2112 provider base precedes or exceeds .text")
@@ -597,7 +611,7 @@ func validateTrustedCodeV1(
 		runtimeobjecttrust.TargetLifecycleMutableV1:        symbols["__tetra_memrt_lifecycle_mutable_v2"].Value,
 		runtimeobjecttrust.TargetLifecycleEvidenceV1:       symbols["__tetra_memrt_lifecycle_evidence_v1"].Value,
 		runtimeobjecttrust.TargetTeardownPlanV1:            symbols["__tetra_memrt_teardown_plan_v5"].Value,
-		runtimeobjecttrust.TargetPrivateFreezeHelperCodeV1: providerCodeBase,
+		runtimeobjecttrust.TargetPrivateFreezeHelperCodeV1: freezeSymbol.Value,
 	}
 
 	selected := make([]selectedEntryFactV1, 0, 2)
@@ -829,6 +843,20 @@ func validateSelectedSectionV1(
 		return fmt.Errorf("RTM2112 selected entry %d %s digest mismatch", entryIndex, name)
 	}
 	return nil
+}
+
+// memrtFreezeHelperSymbolV1 is the linked address of the provider's private
+// freeze helper. The linker exports it, so the provider's code base is that
+// address less the helper's own place in the regenerated provider object.
+const memrtFreezeHelperSymbolV1 = "__tetra_memrt_freeze_teardown_plan_v5"
+
+func codeSymbolOffsetV1(object *tobj.Object, name string) (uint64, error) {
+	for _, symbol := range object.Symbols {
+		if symbol.Name == name && symbol.Section == tobj.SymbolSectionCodeV1 {
+			return uint64(symbol.Offset), nil
+		}
+	}
+	return 0, fmt.Errorf("RTM2112 regenerated provider omits Code symbol %q", name)
 }
 
 func validateOrdinaryRelocationsV1(

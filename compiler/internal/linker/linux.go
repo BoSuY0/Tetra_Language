@@ -167,10 +167,18 @@ func linkLinuxSysV(
 	rdataStartRel := 0
 	dataVaddr := elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).DataOffset
 	codeVaddr := uint64(elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).CodeOffset)
+	bssStartRel := 0
 	if expectedTarget == "linux-x64" {
-		layout := elf.LinuxX64LayoutV8(len(res.Text), len(res.RData), len(res.Data), false)
+		layout := elf.LinuxX64LayoutV8(
+			len(res.Text),
+			len(res.RData),
+			len(res.Data),
+			false,
+			elf.NOBITSRequest{Size: res.BSSSize, Align: res.BSSAlign},
+		)
 		rdataStartRel = layout.RDataOffset - layout.CodeOffset
 		dataStartRel = layout.DataOffset - layout.CodeOffset
+		bssStartRel = layout.BSSOffset - layout.CodeOffset
 		dataVaddr = elf.LinuxX64BaseVaddr + layout.DataOffset
 		codeVaddr = uint64(elf.LinuxX64BaseVaddr + layout.CodeOffset)
 	} else if expectedTarget == "linux-x32" {
@@ -193,6 +201,22 @@ func linkLinuxSysV(
 		codeVaddr = uint64(elf.LinuxX64DynamicCodeVaddrV8(
 			len(res.Text), len(res.RData), len(dynamicImports),
 		))
+	}
+	for _, reloc := range res.BSSRelocs {
+		if res.BSSSize == 0 {
+			return nil, fmt.Errorf("NOBITS relocation without a NOBITS region")
+		}
+		if reloc.At < 0 || reloc.At+4 > len(res.Text) {
+			return nil, fmt.Errorf("NOBITS relocation out of range")
+		}
+		if reloc.TargetOff < 0 || reloc.TargetOff >= res.BSSSize {
+			return nil, fmt.Errorf("NOBITS relocation target out of range")
+		}
+		if err := x64.PatchRel32(
+			res.Text, reloc.At, bssStartRel+reloc.TargetOff,
+		); err != nil {
+			return nil, err
+		}
 	}
 	for _, reloc := range res.RDataRelocs {
 		if reloc.At < 0 || reloc.At+4 > len(res.Text) {
@@ -278,7 +302,10 @@ func linkLinuxSysV(
 	return &elf.Image{
 		Code:              res.Text,
 		RData:             res.RData,
+		RDataAlign:        res.RDataAlign,
 		Data:              res.Data,
+		BSSSize:           res.BSSSize,
+		BSSAlign:          res.BSSAlign,
 		EntryOffset:       uint64(res.EntryOffset),
 		DynamicImports:    dynamicImports,
 		DynamicCallRelocs: dynamicCalls,

@@ -19,6 +19,25 @@ const (
 	RuntimeTrustedPatchCallV1   uint32 = 2
 )
 
+// Privileged target kinds and access classes, mirroring the runtime object
+// trust manifest vocabulary the linker validates these sites against.
+const (
+	runtimeTrustedTargetLifecycleProfileV1      uint32 = 1
+	runtimeTrustedTargetTeardownConfigurationV1 uint32 = 2
+	runtimeTrustedTargetLifecycleAuthorityV1    uint32 = 3
+	runtimeTrustedTargetLifecycleMutableV1      uint32 = 4
+	runtimeTrustedTargetLifecycleEvidenceV1     uint32 = 5
+	runtimeTrustedTargetTeardownPlanV1          uint32 = 6
+
+	runtimeTrustedAccessImmutableHashReadV1    uint32 = 2
+	runtimeTrustedAccessAuthorityFieldAtomicV1 uint32 = 3
+	runtimeTrustedAccessMutableBootstrapRWV1   uint32 = 4
+	runtimeTrustedAccessEvidenceRecordRWV1     uint32 = 7
+	runtimeTrustedAccessPlanBuildRWV1          uint32 = 8
+	runtimeTrustedAccessWholeVMAMprotectReadV1 uint32 = 10
+	runtimeTrustedAccessAuthorityRecordBaseV1  uint32 = 12
+)
+
 type RuntimeTrustedClosedTargetV1 struct {
 	Namespace      uint32
 	RelocKindMask  uint32
@@ -105,20 +124,18 @@ func buildRuntimeTrustedUnitV1(
 	case RuntimeTrustedRoleProviderV1:
 		module = "__memrt"
 		entryName = "__rtm_memrt_provider_entry_v1"
-		unit.FreezeHelperCodeOffset = 0
-		var freezeRootSlotPatchAt []uint32
-		code, sites, freezeRootSlotPatchAt, err = buildRuntimeTrustedFreezeHelperV1(profile)
-		if err != nil {
-			return RuntimeTrustedUnitV1{}, err
-		}
+		// The full Memory provider owns the freeze transaction. Its own
+		// __tetra_memrt_freeze_teardown_plan_v5 is the private freeze helper the
+		// coordinator calls, so this lane carries no second implementation.
 		code, rdata, data, symbols, relocs, sites, closedTargets, err =
 			buildRuntimeTrustedMemrtProviderV1(
 				profile,
 				provider,
-				code,
+				nil,
 				sites,
-				freezeRootSlotPatchAt,
+				nil,
 				&requirements,
+				&unit,
 			)
 		if err != nil {
 			return RuntimeTrustedUnitV1{}, err

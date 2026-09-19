@@ -226,6 +226,21 @@ func emitMaintenanceResolveDomainSlot(e *x64.Emitter) {
 	ordinalAt := e.JzRel32()
 	emitWorkerRemoteFatal(e)
 	patchMemoryRuntimeJump(e, ordinalAt, len(e.Buf))
+	// The process root domain owns no arena slot: it shares the root record and
+	// keeps its accounting on the root counters alone. Every other lane
+	// short-circuits the handle before resolving a child slot, and the drain
+	// lane must do the same or it dereferences a domain arena that a
+	// root-only program never creates.
+	e.MovRaxFromRbpDisp(workerMaintenanceLocalDomain)
+	emitDomainMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	childDomainAt := e.JnzRel32()
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(workerMaintenanceLocalDomainSlot)
+	processDomainAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, childDomainAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(workerMaintenanceLocalDomain)
+	e.MovEdxEax()
 	e.MovEaxEdx()
 	e.AddRaxImm32(-1)
 	e.CmpRaxImm32(linuxX64MemoryDomainSlotCount - 1)
@@ -275,15 +290,32 @@ func emitMaintenanceResolveDomainSlot(e *x64.Emitter) {
 	domainReadyAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, domainOpenAt, domainReadyAt)
 	patchMemoryRuntimeJump(e, domainClosingAt, domainReadyAt)
+	patchMemoryRuntimeJump(e, processDomainAt, len(e.Buf))
 
+	// The process allocator authority is the embedded root record, and the
+	// arena slot of the same ordinal belongs to a child domain of a later
+	// generation. Only the exact root handle selects the embedded record, so
+	// the ordinal alone can never be the discriminator.
 	e.MovRaxFromRbpDisp(workerMaintenanceLocalAuthority)
 	e.MovEdxEax()
+	e.TestEdxEdx()
+	authorityOrdinalAt := e.JnzRel32()
+	emitWorkerRemoteFatal(e)
+	patchMemoryRuntimeJump(e, authorityOrdinalAt, len(e.Buf))
 	e.MovEaxEdx()
 	e.AddRaxImm32(-1)
-	e.TestRaxRax()
-	nonprocessAt := e.JnzRel32()
+	e.CmpRaxImm32(linuxX64MemoryDomainSlotCount - 1)
+	authorityBoundAt := emitAllocateJbeRel32(e)
+	emitWorkerRemoteFatal(e)
+	patchMemoryRuntimeJump(e, authorityBoundAt, len(e.Buf))
+	e.ShlRaxImm8(linuxX64MemoryAuthoritySlotShift)
+	e.MovR8Rax()
 	e.MovRaxFromRbpDisp(workerMaintenanceLocalRoot)
 	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootProcessAllocatorAuthorityOffset)
+	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalAuthority)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	nonprocessAt := e.JnzRel32()
 	e.AddRdiImm32(linuxX64MemoryRootProcessAuthorityRecordOffset)
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(workerMaintenanceLocalAuthoritySlot)
@@ -292,17 +324,12 @@ func emitMaintenanceResolveDomainSlot(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, nonprocessAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(workerMaintenanceLocalRoot)
 	e.MovRdiRax()
-	e.MovRdxFromRdiDisp(linuxX64MemoryRootAuthorityArenaOffset)
+	e.MovRdxFromRdiDisp(linuxX64MemoryRootAllocatorAuthorityArenaOffset)
 	e.TestRdxRdx()
 	authorityArenaAt := e.JnzRel32()
 	emitWorkerRemoteFatal(e)
 	patchMemoryRuntimeJump(e, authorityArenaAt, len(e.Buf))
-	e.MovMem64RbpDispRdx(workerMaintenanceLocalAuthoritySlot)
-	e.MovRaxFromRbpDisp(workerMaintenanceLocalAuthority)
-	e.MovEaxEax()
-	e.AddRaxImm32(-1)
-	e.ShlRaxImm8(linuxX64MemoryAuthoritySlotShift)
-	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalAuthoritySlot)
+	e.Emit(0x4c, 0x89, 0xc0) // mov rax, slot byte offset
 	e.AddRaxRdx()
 	e.MovMem64RbpDispRax(workerMaintenanceLocalAuthoritySlot)
 	patchMemoryRuntimeJump(e, authorityReadyAt, len(e.Buf))
@@ -357,6 +384,11 @@ func emitMaintenanceResolveDomainSlot(e *x64.Emitter) {
 
 func emitMaintenancePrepareLoadedNodeAccounting(e *x64.Emitter) {
 	emitMaintenanceResolveDomainSlot(e)
+	// A zero slot marks the process root domain, which keeps no per-domain
+	// counters to validate or debit.
+	e.MovRaxFromRbpDisp(workerMaintenanceLocalDomainSlot)
+	e.TestRaxRax()
+	noDomainSlotAt := e.JzRel32()
 	for _, field := range []struct {
 		base   int32
 		offset int32
@@ -376,13 +408,26 @@ func emitMaintenancePrepareLoadedNodeAccounting(e *x64.Emitter) {
 			false,
 		},
 		{
+			// live_bytes carries usable, the same value allocate credited.
 			workerMaintenanceLocalDomainSlot,
 			linuxX64MemoryDomainLiveBytesOffset,
-			workerMaintenanceLocalRequested,
+			workerMaintenanceLocalUsable,
 			false,
 		},
 		{workerMaintenanceLocalDomainSlot, linuxX64MemoryDomainLiveBlocksOffset, 0, true},
 		{workerMaintenanceLocalDomainSlot, linuxX64MemoryDomainRemotePendingOffset, 0, true},
+	} {
+		emitMaintenanceRequireCounterAtLeast(
+			e, field.base, field.offset, field.local, field.one,
+		)
+	}
+	patchMemoryRuntimeJump(e, noDomainSlotAt, len(e.Buf))
+	for _, field := range []struct {
+		base   int32
+		offset int32
+		local  int32
+		one    bool
+	}{
 		{
 			workerMaintenanceLocalLane,
 			linuxX64MemoryRemoteLaneLogicalBytesOffset,
@@ -464,13 +509,18 @@ func emitMaintenanceRequireCounterAtLeast(
 }
 
 func emitMaintenanceDebitDomain(e *x64.Emitter) {
+	// The process root domain resolves to a zero slot and carries its
+	// accounting on the root counters alone.
+	e.MovRaxFromRbpDisp(workerMaintenanceLocalDomainSlot)
+	e.TestRaxRax()
+	noDomainSlotAt := e.JzRel32()
 	for _, field := range []struct {
 		offset int32
 		local  int32
 	}{
 		{linuxX64MemoryDomainRequestedBytesOffset, workerMaintenanceLocalRequested},
 		{linuxX64MemoryDomainUsableBytesOffset, workerMaintenanceLocalUsable},
-		{linuxX64MemoryDomainLiveBytesOffset, workerMaintenanceLocalRequested},
+		{linuxX64MemoryDomainLiveBytesOffset, workerMaintenanceLocalUsable},
 	} {
 		e.MovRaxFromRbpDisp(workerMaintenanceLocalDomainSlot)
 		e.MovRdiRax()
@@ -486,6 +536,7 @@ func emitMaintenanceDebitDomain(e *x64.Emitter) {
 		e.AddRdiImm32(offset)
 		emitMaintenanceAtomicSubOneOrFatal(e)
 	}
+	patchMemoryRuntimeJump(e, noDomainSlotAt, len(e.Buf))
 }
 
 func emitMaintenanceDebitRemoteCounters(e *x64.Emitter) {

@@ -98,7 +98,7 @@ func workerMaintenanceRemoteBatchMainForTest(
 	relocs := make([]tobj.Reloc, 0, 48)
 	doneJumps := make([]int, 0, 64)
 	emitMaintenanceTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 100, &doneJumps,
 	)
@@ -175,7 +175,9 @@ func workerMaintenanceRemoteBatchMainForTest(
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 147, &doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	// Shutdown is reachable only from FROZEN; the exit coordinator runs the
+	// whole trim/freeze/shutdown/seal sequence the binding contract requires.
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 148, &doneJumps,
 	)
@@ -331,11 +333,11 @@ func emitMaintenanceRootCountersViaTelemetryForTest(
 	e.Emit(0x49, 0x8b, 0x44, 0x24, 0x78) // mov rax, [r12+120]
 	e.Emit(0x4c, 0x01, 0xe0)             // add rax, r12
 	for index, row := range []struct {
-		counter runtimeabi.MemoryTelemetryV3CounterID
+		counter runtimeabi.MemoryTelemetryV4CounterID
 		want    uint32
 	}{
-		{runtimeabi.MemoryTelemetryV3CounterRemotePending, remotePending},
-		{runtimeabi.MemoryTelemetryV3CounterLiveAllocations, liveAllocations},
+		{runtimeabi.MemoryTelemetryV4CounterRemotePending, remotePending},
+		{runtimeabi.MemoryTelemetryV4CounterLiveAllocations, liveAllocations},
 	} {
 		e.Emit(0x48, 0x8b, 0x90) // mov rdx, [rax+counter value]
 		emitWorkerUint32ForTest(

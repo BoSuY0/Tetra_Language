@@ -285,11 +285,8 @@ func TestRuntimeObjectManifestV1MaintenanceRootBindsAuthenticatedProviderData(t 
 }
 
 func TestRuntimeObjectManifestV1MaintenanceRootRejectsNoncanonicalLoad(t *testing.T) {
-	code := []byte{
-		0x49, 0x8d, 0x3d, 0, 0, 0, 0,
-		0x48, 0x81, 0xc7, 0x3f, 0, 0, 0,
-		0x48, 0x81, 0xe7, 0xc0, 0xff, 0xff, 0xff,
-	}
+	code := runtimeabi.MemoryRuntimePrivateProcessRootLoadV1()
+	code[0] = 0x49
 	plan := &RuntimeTrustPlanV1{
 		ordinaryBinding: &runtimeTrustOrdinaryBindingV1{
 			deferredPrivateRoots: []int{3},

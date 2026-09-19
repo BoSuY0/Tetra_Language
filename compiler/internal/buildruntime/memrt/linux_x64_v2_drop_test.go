@@ -45,11 +45,11 @@ func TestLinuxX64DirectDropCandidateIsExactAndFailClosed(t *testing.T) {
 	wantV2 := []runtimeabi.MemoryRuntimeV2SymbolContract{
 		v2[0], v2[1], v2[2], v2[3], v2[7], v2[9], v2[4], v2[5], v2[6],
 	}
-	if len(candidate.Symbols) != v1Count+len(wantV2) {
-		t.Fatalf("candidate symbols = %d, want v1 plus nine v2", len(candidate.Symbols))
+	if len(providerSymbolsForTest(candidate)) != v1Count+len(wantV2) {
+		t.Fatalf("candidate symbols = %d, want v1 plus nine v2", len(providerSymbolsForTest(candidate)))
 	}
 	for index, contract := range wantV2 {
-		symbol := candidate.Symbols[v1Count+index]
+		symbol := providerSymbolsForTest(candidate)[v1Count+index]
 		if symbol.Name != contract.Name || symbol.ParamSlots != contract.ParamSlots ||
 			symbol.ReturnSlots != contract.ReturnSlots || !symbol.HasContractDigest ||
 			symbol.ContractDigest != contract.Digest {

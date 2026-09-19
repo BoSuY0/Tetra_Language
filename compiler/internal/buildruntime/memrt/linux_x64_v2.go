@@ -2,6 +2,7 @@ package memrt
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 
 	"tetra_language/compiler/internal/backend/x64"
@@ -18,6 +19,9 @@ const (
 	linuxX64MemoryLifecycleActive
 	linuxX64MemoryLifecycleShuttingDown
 	linuxX64MemoryLifecycleShutDown
+	// Once any unmap succeeds, rollback to ACTIVE would expose dismantled
+	// metadata. Only shutdown retries may enter this state, under the lock.
+	linuxX64MemoryLifecycleShutdownPending
 )
 
 // buildLinuxX64LifecycleCandidateObject is deliberately package-private. It
@@ -31,12 +35,29 @@ func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
 	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
+	digests, err := resolveMemoryRootLeafDigests()
+	if err != nil {
+		return nil, err
+	}
+	regions := linuxX64MemoryLifecycleRegions(digests)
+	attachLinuxX64LifecycleRegions(obj, regions)
+	ctx := memoryRuntimeLifecycleEmitter{
+		e: emitter, relocs: &obj.Relocs, digests: digests, regions: regions,
+	}
 	contracts := runtimeabi.MemoryRuntimeV2SymbolContracts()
 	if len(contracts) < 2 ||
 		contracts[0].Name != runtimeabi.MemoryRuntimeInitV2Symbol ||
 		contracts[1].Name != runtimeabi.MemoryRuntimeShutdownV2Symbol {
 		return nil, fmt.Errorf("memory runtime v2 lifecycle contract order changed")
 	}
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name:         linuxX64MemorySha256Symbol,
+		Section:      tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
+		HasSignature: true,
+		ParamSlots:   3,
+	})
+	emitMemoryRuntimeSha256(ctx)
 	for _, contract := range contracts[:2] {
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
 			Name:              contract.Name,
@@ -48,23 +69,50 @@ func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
 			HasContractDigest: true,
 			ContractDigest:    contract.Digest,
 		})
-		var rootRelocAt int
 		switch contract.Name {
 		case runtimeabi.MemoryRuntimeInitV2Symbol:
-			rootRelocAt = emitMemoryRuntimeInitV2(emitter)
+			emitMemoryRuntimeInitV2(ctx)
 		case runtimeabi.MemoryRuntimeShutdownV2Symbol:
-			rootRelocAt = emitMemoryRuntimeShutdownV2(emitter)
+			emitMemoryRuntimeShutdownV2(ctx)
 		default:
 			return nil, fmt.Errorf(
 				"unsupported memory runtime lifecycle symbol %q",
 				contract.Name,
 			)
 		}
-		obj.Relocs = append(obj.Relocs, tobj.Reloc{
-			Kind: tobj.RelocDataDisp32,
-			At:   uint32(rootRelocAt),
-		})
 	}
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name:         linuxX64MemoryFreezeTeardownPlanSymbol,
+		Section:      tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
+		HasSignature: true,
+		ReturnSlots:  1,
+	})
+	emitMemoryRuntimeFreezeTeardownPlanV5(ctx)
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name:         linuxX64MemoryFreezeCoordinatorSymbol,
+		Section:      tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
+		HasSignature: true,
+		ReturnSlots:  1,
+	})
+	emitMemoryRuntimeFreezeCoordinatorV1(ctx)
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name:         linuxX64MemorySealCoordinatorSymbol,
+		Section:      tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
+		HasSignature: true,
+		ReturnSlots:  1,
+	})
+	emitMemoryRuntimeSealCoordinatorV1(ctx)
+	obj.Symbols = append(obj.Symbols, tobj.Symbol{
+		Name:         linuxX64MemoryExitCoordinatorSymbol,
+		Section:      tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
+		HasSignature: true,
+		ReturnSlots:  1,
+	})
+	emitMemoryRuntimeExitCoordinatorV1(ctx)
 	obj.Code = emitter.Buf
 	return obj, nil
 }
@@ -77,31 +125,62 @@ func emitLinuxX64MemoryRootAddress(e *x64.Emitter) int {
 	return relocAt
 }
 
-const (
-	initLocalOutput int32 = -8 * (iota + 1)
-	initLocalRoot
-	initLocalDomainArena
-	initLocalAuthorityArena
-	initLocalErrno
-	initFrameBytes = 48
-)
+// emitMemoryRuntimeInitV2 implements the successor init(out16) contract:
+// rdi is the caller's 16-byte MemoryDomainBindingV1 record and rax the only
+// return. The record is validated without dereference, the body claims the
+// hidden lifecycle control before any root access, and only then is out16
+// written: the exact process (domain, authority) pair on OK, zero on every
+// other status. ACTIVE re-entry returns the original binding from the root.
+func emitMemoryRuntimeInitV2(ctx memoryRuntimeLifecycleEmitter) {
+	e := ctx.e
+	e.PushRbx()
+	e.Emit(0x48, 0x89, 0xfb) // mov rbx, rdi
+	e.Emit(0x48, 0x85, 0xff) // test rdi, rdi
+	nonzeroAt := e.JnzRel32()
+	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+	e.PopRbx()
+	e.Ret()
+	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
+	e.Emit(0x40, 0xf6, 0xc7, 0x07) // test dil, 7
+	alignedAt := e.JzRel32()
+	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+	e.PopRbx()
+	e.Ret()
+	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
+	bodyCallAt := e.CallRel32()
+	e.TestEaxEax()
+	failAt := e.JnzRel32()
+	// OK: rdx is the process domain handle. The body does not preserve rdi,
+	// so the wrapper resolves the root itself before reading the authority.
+	e.Emit(0x48, 0x89, 0x13) // mov [rbx], rdx
+	emitMemoryRuntimeRootReloc(ctx.relocs, emitLinuxX64MemoryRootAddress(e))
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootProcessAllocatorAuthorityOffset)
+	e.Emit(0x48, 0x89, 0x43, 0x08) // mov [rbx+8], rax
+	e.XorEaxEax()
+	e.PopRbx()
+	e.Ret()
+	patchMemoryRuntimeJump(e, failAt, len(e.Buf))
+	e.Emit(0x48, 0xc7, 0x03, 0, 0, 0, 0)       // mov qword [rbx], 0
+	e.Emit(0x48, 0xc7, 0x43, 0x08, 0, 0, 0, 0) // mov qword [rbx+8], 0
+	e.PopRbx()
+	e.Ret()
+	patchMemoryRuntimeJump(e, bodyCallAt, len(e.Buf))
+	emitMemoryRuntimeInitBodyV2(ctx)
+}
 
-// emitMemoryRuntimeInitV2 implements the frozen SysV 1/1 contract. The sole
-// output is the caller-owned 16-byte MemoryDomainBindingV1 at rdi; rax is the
-// packed status word. No binding is returned in registers.
-func emitMemoryRuntimeInitV2(e *x64.Emitter) int {
-	e.PushRbp()
-	e.MovRbpRsp()
-	e.SubRspImm32(initFrameBytes)
-	e.MovMem64RbpDispRdi(initLocalOutput)
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
-	e.MovRaxRdi()
-	e.MovMem64RbpDispRax(initLocalRoot)
-	e.AddRdiImm32(linuxX64MemoryRootStateOffset)
+// emitMemoryRuntimeInitBodyV2 is the init subroutine behind the out16
+// wrapper: rax=status and rdx=process-root handle on OK. The hidden
+// lifecycle authority is claimed before the first root access; an authority
+// that is already ACTIVE_NONE1 re-enters through the root path.
+func emitMemoryRuntimeInitBodyV2(ctx memoryRuntimeLifecycleEmitter) {
+	e := ctx.e
+	claimActiveAt := emitMemoryRuntimeInitLifecycleClaim(ctx)
+	patchMemoryRuntimeJump(e, claimActiveAt, len(e.Buf))
+	emitMemoryRuntimeRootReloc(ctx.relocs, emitLinuxX64MemoryRootAddress(e))
 	retryAt := len(e.Buf)
 	e.XorEaxEax()
 	e.MovR8dImm32(linuxX64MemoryLifecycleInitializing)
-	e.LockCmpxchgMem32RdiPtrR8d()
+	emitMemoryRuntimeLockCmpxchgRootState(e)
 	initializeAt := e.JzRel32()
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
 	activeAt := e.JzRel32()
@@ -109,453 +188,247 @@ func emitMemoryRuntimeInitV2(e *x64.Emitter) int {
 	waitInitializingAt := e.JzRel32()
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShuttingDown))
 	waitShutdownAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShutdownPending))
+	notPendingAt := e.JnzRel32()
+	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusBusy)
+	e.XorEdxEdx()
+	e.Ret()
+	patchMemoryRuntimeJump(e, notPendingAt, len(e.Buf))
 
-	emitMemoryRuntimeInitZeroOutput(e, false, false)
-	emitMemoryRuntimeInitReturn(e, runtimeabi.MemoryRuntimeV2StatusShutDown)
+	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusShutDown)
+	e.XorEdxEdx()
+	e.Ret()
 
 	waitAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, waitInitializingAt, waitAt)
 	patchMemoryRuntimeJump(e, waitShutdownAt, waitAt)
 	e.Emit(0xf3, 0x90) // pause
-	e.MovRaxFromRbpDisp(initLocalRoot)
-	e.MovRdiRax()
-	e.AddRdiImm32(linuxX64MemoryRootStateOffset)
 	retryJumpAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
 
 	initializeTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, initializeAt, initializeTarget)
-	emitMemoryRuntimeInitZeroOutput(e, true, true)
-	emitMemoryRuntimeInitStaticRoot(e)
-	emitMemoryRuntimeInitMapDomainArena(e)
-	emitMemoryRuntimeInitMapAuthorityArena(e)
-	emitMemoryRuntimeInitDomainArena(e)
-	emitMemoryRuntimeInitAuthorityState(e)
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
+	emitMemoryRuntimeInitAllocatorAuthorityArena(ctx)
+	emitMemoryRuntimeProcessHandle(e)
+	e.MovMem64RdiDispRax(linuxX64MemoryRootProcessHandleOffset)
+	emitMemoryRuntimeRootDigest(
+		e,
+		linuxX64MemoryRootProviderDigestOffset,
+		runtimeabi.MemoryRuntimeV2FullProviderDigest(),
+	)
+	emitMemoryRuntimeRootConstants(e, ctx.digests)
+	emitMemoryRuntimeRootCacheGovernorCaps(e)
+	emitMemoryRuntimeInitLifecycleRoot(ctx)
+	emitMemoryRuntimeInitProcessAuthority(e)
+	emitMemoryRuntimeInitTypedOwnerDirectory(e)
 	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
+	emitMemoryRuntimeInitLifecyclePublishActive(ctx)
 
 	activeTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, activeAt, activeTarget)
-	emitMemoryRuntimeInitZeroOutput(e, true, false)
-	e.MovRaxFromRbpDisp(initLocalOutput)
-	e.MovRdiRax()
-	emitMemoryRuntimeProcessHandle(e)
-	e.MovMem64RdiDispRax(runtimeabi.MemoryDomainBindingV1DomainOffset)
-	e.MovRaxImm64(runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
-	e.MovMem64RdiDispRax(runtimeabi.MemoryDomainBindingV1AuthorityOffset)
-	emitMemoryRuntimeInitReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
-	return rootRelocAt
-}
-
-func emitMemoryRuntimeInitZeroOutput(e *x64.Emitter, required, abort bool) {
-	e.MovRaxFromRbpDisp(initLocalOutput)
-	e.TestRaxRax()
-	nonzeroAt := e.JnzRel32()
-	if required {
-		if abort {
-			emitWorkerLoadRootToRdi(e, initLocalRoot)
-			emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShutDown)
-		}
-		emitMemoryRuntimeInitReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
-	}
-	doneAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0x07, 0, 0, 0) // test rax, 7
-	alignedAt := e.JzRel32()
-	if abort {
-		emitWorkerLoadRootToRdi(e, initLocalRoot)
-		emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShutDown)
-	}
-	emitMemoryRuntimeInitReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
-	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
-	e.MovRdiRax()
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(0)
-	e.MovMem64RdiDispRax(8)
-	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-}
-
-func emitMemoryRuntimeInitStaticRoot(e *x64.Emitter) {
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.MovMem32RdiDispImm32(linuxX64MemoryRootABIVersionOffset, 2)
-	e.MovMem32RdiDispImm32(linuxX64MemoryRootBytesOffset, linuxX64MemoryRootBytes)
-	e.MovMem32RdiDispImm32(linuxX64MemoryRootFlagsOffset, 0)
-	emitMemoryRuntimeProcessHandle(e)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootProcessHandleOffset)
-	e.MovRaxImm64(1)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootGenerationOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaGenerationOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootAuthorityGenerationOffset)
-	e.MovRaxImm64(runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootProcessAuthorityOffset)
-	e.MovRaxImm64(linuxX64MemoryRemoteArenaBytes)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootRemoteArenaBytesOffset)
-	emitMemoryRuntimeDigestAtRdi(
-		e,
-		runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1(),
-		linuxX64MemoryRootRemoteRouteDigestOffset,
-	)
-	// The standalone profile has one execution worker, so P=1.
-	e.MovRaxImm64(linuxX64MemoryProcessCacheVirtualPerWorker)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootCachedVirtualCapOffset)
-	e.MovRaxImm64(4 * 1024 * 1024 * 1024)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootMaxLiveLogicalBytesOffset)
-	e.MovRaxImm64(linuxX64MemoryProcessCacheMappingPerWorker)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootCachedMappingCapOffset)
-	e.MovRaxImm64(16_842_752)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootMaxLiveCountOffset)
-	e.MovRaxImm64(4 * 1024 * 1024 * 1024)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootIslandVirtualCapOffset)
-	e.MovRaxImm64(4096)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootIslandMappingCapOffset)
-	e.MovRaxImm64(linuxX64MemoryAuthorityArenaBytes)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootAuthorityArenaBytesOffset)
-	e.MovRaxImm64(linuxX64MemoryDomainArenaBytes)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaBytesOffset)
-	e.MovMem32RdiDispImm32(
-		linuxX64MemoryRootAuthorityCountOffset,
-		linuxX64MemoryAuthoritySlotCount,
-	)
-	emitMemoryRuntimeDigestAtRdi(
-		e, runtimeabi.MemoryRuntimeV2FullProviderDigest(),
-		linuxX64MemoryRootProviderDigestOffset,
-	)
-}
-
-func emitMemoryRuntimeInitMapDomainArena(e *x64.Emitter) {
-	emitMemoryRuntimeInitMapAnonymous(e, linuxX64MemoryDomainArenaBytes)
-	e.TestRaxRax()
-	mappedAt := e.JgeRel32()
-	e.NegEax()
-	e.MovMem32RbpDispEax(initLocalErrno)
-	emitMemoryRuntimeInitAbort(e, false)
-	patchMemoryRuntimeJump(e, mappedAt, len(e.Buf))
-	e.MovMem64RbpDispRax(initLocalDomainArena)
-	e.MovRdxRax()
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.MovMem64RdiDispRdx(linuxX64MemoryRootDomainArenaOffset)
-}
-
-func emitMemoryRuntimeInitMapAuthorityArena(e *x64.Emitter) {
-	emitMemoryRuntimeInitMapAnonymous(e, linuxX64MemoryAuthorityArenaBytes)
-	e.TestRaxRax()
-	mappedAt := e.JgeRel32()
-	e.NegEax()
-	e.MovMem32RbpDispEax(initLocalErrno)
-	emitMemoryRuntimeInitAbort(e, true)
-	patchMemoryRuntimeJump(e, mappedAt, len(e.Buf))
-	e.MovMem64RbpDispRax(initLocalAuthorityArena)
-	e.MovRdxRax()
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.MovMem64RdiDispRdx(linuxX64MemoryRootAuthorityArenaOffset)
-}
-
-func emitMemoryRuntimeInitMapAnonymous(e *x64.Emitter, bytes int) {
-	e.XorEaxEax()
-	e.MovRdiRax()
-	e.MovRaxImm64(uint64(bytes))
-	e.MovRsiRax()
-	e.MovEdxImm32(3)
-	e.MovR10dImm32(0x22)
-	e.Emit(0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff)
-	e.Emit(0x45, 0x31, 0xc9)
-	e.MovEaxImm32(linuxSysMmap)
-	e.Syscall()
-}
-
-func emitMemoryRuntimeInitDomainArena(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(initLocalDomainArena)
-	e.MovRdiRax()
-	for _, field := range []struct {
-		offset int32
-		value  int32
-	}{
-		{linuxX64MemoryDomainHeaderABIVersionOffset, 2},
-		{linuxX64MemoryDomainHeaderBytesOffset, linuxX64MemoryDomainHeaderBytes},
-		{linuxX64MemoryDomainHeaderSlotBytesOffset, linuxX64MemoryDomainSlotBytes},
-		{linuxX64MemoryDomainHeaderSlotCountOffset, linuxX64MemoryDomainSlotCount},
-		{linuxX64MemoryDomainHeaderVirginCursorOffset, 1},
-		{linuxX64MemoryDomainHeaderLiveCountOffset, 1},
-	} {
-		e.MovMem32RdiDispImm32(field.offset, field.value)
-	}
-	e.MovRaxImm64(1)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainHeaderIssueSequenceOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainHeaderGenerationOffset)
-	emitMemoryRuntimeDigestAtRdi(
-		e, runtimeabi.MemoryRuntimeDomainOwnerLayoutDigest(),
-		linuxX64MemoryDomainHeaderLayoutDigestOffset,
-	)
-	e.AddRdiImm32(linuxX64MemoryDomainHeaderBytes)
-	e.MovRaxImm64(uint64(1)<<32 | uint64(linuxX64MemoryDomainStateOpen))
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainControlOffset)
-	e.MovRaxImm64(runtimeabi.MemoryProcessRootDomainHandleV2)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainHandleOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainKindOwnerOffset)
-	e.MovRaxImm64(1)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainOwnerHandleOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainOwnerGenerationOffset)
-	e.MovRaxImm64(runtimeabi.MemoryDomainUnlimitedBudgetV2)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainBudgetOffset)
-}
-
-func emitMemoryRuntimeInitAuthorityState(e *x64.Emitter) {
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.AddRdiImm32(linuxX64MemoryRootTypedOwnerDirectoryOffset)
-	e.MovMem32RdiDispImm32(0, 2)
-	e.MovMem32RdiDispImm32(4, 704)
-	e.MovRaxImm64(uint64(1)<<32 | 1)
-	e.MovMem64RdiDispRax(8)
-	e.MovMem32RdiDispImm32(16, 6)
-	e.MovMem32RdiDispImm32(20, 96)
-	e.MovRaxImm64(uint64(1) << 32)
-	for ordinal := int32(0); ordinal < linuxX64MemoryTypedDirectoryEntryCount; ordinal++ {
-		e.MovMem64RdiDispRax(
-			linuxX64MemoryTypedDirectoryEntriesOffset +
-				ordinal*linuxX64MemoryTypedDirectoryEntryBytes,
-		)
-	}
-
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.AddRdiImm32(linuxX64MemoryRootProcessAuthorityRecordOffset)
-	e.MovRaxImm64(uint64(1)<<32 | uint64(linuxX64MemoryAuthorityStateActive))
-	e.MovMem64RdiDispRax(linuxX64MemoryAuthorityControlOffset)
-	e.MovRaxImm64(runtimeabi.MemoryProcessRootDomainHandleV2)
-	e.MovMem64RdiDispRax(linuxX64MemoryAuthorityDomainOffset)
-	e.MovRaxImm64(uint64(2)<<32 | 2)
-	e.MovMem64RdiDispRax(linuxX64MemoryAuthorityProviderABIOffset)
-	e.MovRaxImm64(1)
-	e.MovMem64RdiDispRax(linuxX64MemoryAuthorityIssuerEpochOffset)
-	emitMemoryRuntimeDigestAtRdi(
-		e, runtimeabi.MemoryRuntimeV2FullProviderDigest(),
-		linuxX64MemoryAuthorityProviderDigestOffset,
-	)
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.MovMem32RdiDispImm32(linuxX64MemoryRootFlagsOffset, 8|32)
-}
-
-func emitMemoryRuntimeInitAbort(e *x64.Emitter, unmapDomain bool) {
-	if unmapDomain {
-		e.MovRaxFromRbpDisp(initLocalDomainArena)
-		e.MovRdiRax()
-		e.MovRaxImm64(linuxX64MemoryDomainArenaBytes)
-		e.MovRsiRax()
-		e.MovEaxImm32(linuxSysMunmap)
-		e.Syscall()
-	}
-	emitWorkerLoadRootToRdi(e, initLocalRoot)
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootAuthorityArenaOffset)
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShutDown)
-	emitWorkerPackedOSError(e, initLocalErrno, false)
-}
-
-func emitMemoryRuntimeInitReturn(
-	e *x64.Emitter,
-	status runtimeabi.MemoryRuntimeV2StatusCode,
-) {
-	emitMemoryRuntimeV2Status(e, status)
-	e.Leave()
+	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusOK)
+	e.MovRdxFromRdiDisp(linuxX64MemoryRootProcessHandleOffset)
 	e.Ret()
 }
 
-// emitMemoryRuntimeShutdownV2 preserves the frozen SysV 0/1 contract. The
-// worker registry lock and SHUTTING_DOWN publication close admission before
-// counters are inspected.
-func emitMemoryRuntimeShutdownV2(e *x64.Emitter) int {
+// emitMemoryRuntimeShutdownV2 is __tetra_memory_shutdown_v2 on the successor
+// contract: one generated call from FROZEN_COORDINATOR1 runs the plan-driven
+// teardown to ROOT_GONE_COORDINATOR1 and returns OK from registers only.
+// UNCLAIMED answers NOT_INITIALIZED and every terminal tuple answers
+// SHUT_DOWN without touching the root. ACTIVE (direct shutdown without the
+// frozen proof), the bootstrap and quiesce tuples and an in-progress teardown
+// (duplicate signal or reentry) are fatal70; shutdown never returns BUSY.
+func emitMemoryRuntimeShutdownV2(ctx memoryRuntimeLifecycleEmitter) {
+	e := ctx.e
 	e.PushR12()
 	e.PushR13()
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
-	e.Emit(0x49, 0x89, 0xfc) // mov r12, rdi
-	retryAt := len(e.Buf)
-	emitMemoryRuntimeShutdownAcquireWorkerLock(e)
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
-	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
-	claimedAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleUninitialized))
-	notInitializedAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShutDown))
-	shutDownAt := e.JzRel32()
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	e.Emit(0xf3, 0x90) // pause while init or another transition completes
-	retryJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
-
-	notInitializedTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, notInitializedAt, notInitializedTarget)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownReturn(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusNotInitialized,
-	)
-
-	shutDownTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, shutDownAt, shutDownTarget)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusShutDown)
-
-	claimedTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, claimedAt, claimedTarget)
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShuttingDown)
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	domainNotEmptyAt := emitMemoryRuntimeCounterNonzeroJump(
-		e,
-		linuxX64MemoryRootNonprocessCountOffset,
-	)
-	busyJumps := []int{
-		emitMemoryRuntimeCounterNonzeroJump(
-			e,
-			linuxX64MemoryRootWorkerCountOffset,
-		),
-		emitMemoryRuntimeCounterNonzeroJump(
-			e,
-			linuxX64MemoryRootLiveCountOffset,
-		),
-		emitMemoryRuntimeCounterNonzeroJump(
-			e,
-			linuxX64MemoryRootRemoteCountOffset,
-		),
+	emitMemoryRuntimeLifecycleAuthorityToRax(e, ctx.relocs)
+	e.Emit(0x48, 0x8b, 0x00) // mov rax, [rax]: acquire load of the control word
+	e.CmpRaxImm32(int32(linuxX64MemoryLifecycleControlFrozen))
+	frozenAt := e.JzRel32()
+	e.TestRaxRax()
+	claimedAt := e.JnzRel32()
+	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusNotInitialized)
+	patchMemoryRuntimeJump(e, claimedAt, len(e.Buf))
+	for _, control := range memoryRuntimeLifecycleTerminalControls() {
+		e.CmpRaxImm32(int32(control))
+		nextAt := e.JnzRel32()
+		emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusShutDown)
+		patchMemoryRuntimeJump(e, nextAt, len(e.Buf))
 	}
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
-	e.TestRaxRax()
-	noArenaAt := e.JzRel32()
-	e.MovRdiRax()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, linuxX64MemoryWorkerArenaBytes)
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	unmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootWorkerArenaOffset)
-	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainArenaOffset)
-	e.TestRaxRax()
-	noDomainArenaAt := e.JzRel32()
-	e.MovRdiRax()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, linuxX64MemoryDomainArenaBytes)
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	domainUnmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, domainUnmappedAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootDomainArenaOffset)
-	patchMemoryRuntimeJump(e, noDomainArenaAt, len(e.Buf))
-	emitMemoryRuntimeShutdownLargeCacheStorage(e)
-	emitMemoryRuntimeShutdownRemoteArena(e)
-	emitMemoryRuntimeShutdownSpanStorage(e)
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootPageMapArenaOffset)
-	e.TestRaxRax()
-	noPageMapAt := e.JzRel32()
-	e.MovRdiRax()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, linuxX64MemoryPageMapArenaBytes)
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	pageMapUnmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, pageMapUnmappedAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootPageMapArenaOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootPageMapNodeCountOffset)
-	patchMemoryRuntimeJump(e, noPageMapAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectMetadataOffset)
-	e.TestRaxRax()
-	noDirectMetadataAt := e.JzRel32()
-	e.MovRdiRax()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, linuxX64MemoryDirectMetadataArenaBytes)
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	directMetadataUnmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, directMetadataUnmappedAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectMetadataOffset)
-	patchMemoryRuntimeJump(e, noDirectMetadataAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleShutDown)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
-
-	domainNotEmptyTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, domainNotEmptyAt, domainNotEmptyTarget)
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownReturn(
+	emitWorkerFatalDiagnostic(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusDomainNotEmpty,
+		runtimeabi.MemoryRuntimeV2LifecycleTeardownFatalDiagnosticCode,
+		runtimeabi.MemoryRuntimeV2LifecycleFatalMessage,
 	)
-
-	busyTarget := len(e.Buf)
-	for _, jump := range busyJumps {
-		patchMemoryRuntimeJump(e, jump, busyTarget)
-	}
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
-	return rootRelocAt
+	patchMemoryRuntimeJump(e, frozenAt, len(e.Buf))
+	emitMemoryRuntimeShutdownFrozenPlan(ctx)
 }
 
-func emitMemoryRuntimeShutdownAcquireWorkerLock(e *x64.Emitter) {
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
-	retryAt := len(e.Buf)
-	e.XorEaxEax()
-	e.MovR8dImm32(1)
-	e.LockCmpxchgMem32RdiPtrR8d()
-	acquiredAt := e.JzRel32()
-	e.Emit(0xf3, 0x90) // pause
-	retryJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
-	patchMemoryRuntimeJump(e, acquiredAt, len(e.Buf))
+func emitMemoryRuntimeRootReloc(relocs *[]tobj.Reloc, at int) {
+	*relocs = append(*relocs, tobj.Reloc{
+		Kind: tobj.RelocDataDisp32, At: uint32(at),
+	})
 }
 
-func emitMemoryRuntimeShutdownReleaseWorkerLock(e *x64.Emitter) {
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
-	e.Emit(0x45, 0x31, 0xc0) // xor r8d, r8d
-	e.XchgMem32RdiPtrR8d()
+// emitMemoryRuntimeInitAllocatorAuthorityArena maps the allocator authority
+// arena while the root is INITIALIZING and before any other root field is
+// written. rdi holds the private root and survives the syscall. When mmap
+// fails the root returns to UNINITIALIZED, the lifecycle authority seals
+// INIT_ABORTED_NONE1, and the call returns OS_ERROR with the errno detail and
+// a zero handle.
+func emitMemoryRuntimeInitAllocatorAuthorityArena(ctx memoryRuntimeLifecycleEmitter) {
+	e := ctx.e
+	e.PushRdi()
+	e.Emit(0x31, 0xff) // xor edi, edi
+	e.Emit(0xbe)       // mov esi, imm32
+	emitMemoryRuntimeUint32(e, linuxX64MemoryRootAllocatorAuthorityArenaSize)
+	e.MovEdxImm32(3)                                 // PROT_READ | PROT_WRITE
+	e.MovR10dImm32(0x22)                             // MAP_PRIVATE | MAP_ANONYMOUS
+	e.Emit(0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff) // mov r8, -1
+	e.Emit(0x45, 0x31, 0xc9)                         // xor r9d, r9d
+	e.MovEaxImm32(linuxSysMmap)
+	e.Syscall()
+	e.PopRdi()
+	e.TestRaxRax()
+	mappedAt := e.JgeRel32()
+	e.NegEax()
+	e.MovEcxEax()
+	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleUninitialized)
+	e.MovRaxRcx()
+	e.ShlRaxImm8(32)
+	e.MovEcxImm32(uint32(runtimeabi.MemoryRuntimeV2StatusOSError))
+	e.Emit(0x48, 0x09, 0xc8) // or rax, rcx
+	emitMemoryRuntimeInitLifecycleAbort(ctx)
+	patchMemoryRuntimeJump(e, mappedAt, len(e.Buf))
+	e.MovMem64RdiDispRax(linuxX64MemoryRootAllocatorAuthorityArenaOffset)
+}
+
+// emitMemoryRuntimeInitProcessAuthority publishes the arena generation, the
+// process authority handle and the embedded process authority record, then
+// raises AUTHORITY_READY. rdi holds the private root; the process handle is
+// already stored in the root.
+func emitMemoryRuntimeInitProcessAuthority(e *x64.Emitter) {
+	record := linuxX64MemoryRootProcessAuthorityRecordOffset
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		linuxX64MemoryRootAllocatorAuthorityArenaGenerationOffset,
+		linuxX64MemoryAllocatorAuthorityArenaGenerationInitial,
+	)
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		linuxX64MemoryRootProcessAllocatorAuthorityOffset,
+		linuxX64MemoryProcessAllocatorAuthorityHandle,
+	)
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		record+linuxX64MemoryAllocatorAuthorityControlOffset,
+		uint64(linuxX64MemoryProcessAllocatorAuthorityHandle>>32)<<
+			linuxX64MemoryAllocatorAuthorityGenerationShift|
+			linuxX64MemoryAllocatorAuthorityStateActive,
+	)
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootProcessHandleOffset)
+	e.MovMem64RdiDispRax(
+		int32(record + linuxX64MemoryAllocatorAuthorityDomainHandleOffset),
+	)
+	emitMemoryRuntimeStoreRootDword(
+		e,
+		record+linuxX64MemoryAllocatorAuthorityProviderIDOffset,
+		linuxX64MemoryAllocatorAuthorityProviderID,
+	)
+	// abi_major (u16) followed by the zero flags (u16) share one dword.
+	emitMemoryRuntimeStoreRootDword(
+		e,
+		record+linuxX64MemoryAllocatorAuthorityABIMajorOffset,
+		linuxX64MemoryAllocatorAuthorityABIMajor,
+	)
+	// The issuer epoch is the root generation that issued the authority.
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		record+linuxX64MemoryAllocatorAuthorityIssuerEpochOffset,
+		linuxX64MemoryRootGenerationInitial,
+	)
+	emitMemoryRuntimeRootDigest(
+		e,
+		record+linuxX64MemoryAllocatorAuthorityDigestOffset,
+		runtimeabi.MemoryRuntimeV2FullProviderDigest(),
+	)
+	emitMemoryRuntimeOrRootDword(
+		e,
+		linuxX64MemoryRootFlagsOffset,
+		linuxX64MemoryRootFlagAuthorityReady,
+	)
+}
+
+// emitMemoryRuntimeInitTypedOwnerDirectory initializes the embedded
+// MemoryTypedOwnerDirectoryV2: header constants, zero bound mask, six zero
+// entries and zero reserved bytes, then releases the directory ACTIVE with
+// generation 1 and raises OWNER_DIRECTORY_READY before the root turns
+// ACTIVE. The standalone profile expects no bound owner class. rdi holds
+// the private root.
+func emitMemoryRuntimeInitTypedOwnerDirectory(e *x64.Emitter) {
+	directory := linuxX64MemoryRootTypedOwnerDirectoryOffset
+	emitMemoryRuntimeStoreRootDword(
+		e,
+		directory+linuxX64MemoryTypedOwnerDirectoryABIVersionOffset,
+		linuxX64MemoryTypedOwnerDirectoryABIVersion,
+	)
+	emitMemoryRuntimeStoreRootDword(
+		e,
+		directory+linuxX64MemoryTypedOwnerDirectoryBytesOffset,
+		linuxX64MemoryRootTypedOwnerDirectoryBytes,
+	)
+	emitMemoryRuntimeStoreRootDword(
+		e,
+		directory+linuxX64MemoryTypedOwnerDirectoryEntryCountOffset,
+		linuxX64MemoryTypedOwnerDirectoryEntryCount,
+	)
+	emitMemoryRuntimeStoreRootDword(
+		e,
+		directory+linuxX64MemoryTypedOwnerDirectoryEntryBytesOffset,
+		linuxX64MemoryTypedOwnerDirectoryEntryBytes,
+	)
+	emitMemoryRuntimeStoreRootQword(
+		e, directory+linuxX64MemoryTypedOwnerDirectoryBoundMaskOffset, 0,
+	)
+	emitMemoryRuntimeStoreRootQword(
+		e, linuxX64MemoryRootExpectedDirectoryBoundMaskOffset, 0,
+	)
+	// Zero reserved_zero0 and the six entries in one pass: 672 bytes.
+	zeroFrom := directory + linuxX64MemoryTypedOwnerDirectoryReservedZeroOffset
+	zeroQwords := (linuxX64MemoryRootTypedOwnerDirectoryBytes -
+		linuxX64MemoryTypedOwnerDirectoryReservedZeroOffset) / 8
+	e.PushRdi()
+	e.Emit(0x48, 0x8d, 0xbf) // lea rdi, [rdi+disp32]
+	emitMemoryRuntimeUint32(e, uint32(zeroFrom))
+	e.XorEaxEax()
+	e.MovEcxImm32(uint32(zeroQwords))
+	e.Emit(0xf3, 0x48, 0xab) // rep stosq
+	e.PopRdi()
+	// An entry is EMPTY at generation one, never all-zero: the binder CASes
+	// EMPTY to BINDING on the full control word, so a zero generation would
+	// reject every first binding.
+	for entry := 0; entry < linuxX64MemoryTypedOwnerDirectoryEntryCount; entry++ {
+		emitMemoryRuntimeStoreRootQword(
+			e,
+			directory+linuxX64MemoryTypedOwnerDirectoryEntriesOffset+
+				entry*linuxX64MemoryTypedOwnerDirectoryEntryBytes+
+				linuxX64MemoryTypedOwnerEntryControlOffset,
+			uint64(linuxX64MemoryTypedOwnerDirectoryGenerationInitial)<<
+				linuxX64MemoryTypedOwnerDirectoryGenerationShift|
+				linuxX64MemoryTypedOwnerEntryStateEmpty,
+		)
+	}
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		directory+linuxX64MemoryTypedOwnerDirectoryControlOffset,
+		linuxX64MemoryTypedOwnerDirectoryActiveControl,
+	)
+	emitMemoryRuntimeOrRootDword(
+		e,
+		linuxX64MemoryRootFlagsOffset,
+		linuxX64MemoryRootFlagOwnerDirectoryReady,
+	)
 }
 
 func emitMemoryRuntimeShutdownReturn(
@@ -568,35 +441,23 @@ func emitMemoryRuntimeShutdownReturn(
 	e.Ret()
 }
 
-func emitMemoryRuntimeShutdownOSError(e *x64.Emitter) {
-	e.MovEaxR13d()
-	e.MovEcxEax()
-	e.MovRaxRcx()
-	e.ShlRaxImm8(32)
-	e.MovEcxImm32(uint32(runtimeabi.MemoryRuntimeV2StatusOSError))
-	e.Emit(0x48, 0x09, 0xc8) // or rax, rcx
-	e.PopR13()
-	e.PopR12()
-	e.Ret()
-}
-
-func emitMemoryRuntimeCounterNonzeroJump(e *x64.Emitter, offset int) int {
-	if offset >= -128 && offset <= 127 {
-		e.Emit(0x48, 0x83, 0x7f, byte(offset), 0x00)
-	} else {
-		e.Emit(0x48, 0x83, 0xbf)
-		var raw [4]byte
-		binary.LittleEndian.PutUint32(raw[:], uint32(int32(offset)))
-		e.Emit(raw[:]...)
-		e.Emit(0x00)
-	}
-	return e.JnzRel32()
-}
-
+// emitMemoryRuntimeAtomicState publishes the root lifecycle dword with rdi
+// holding the private root base.
 func emitMemoryRuntimeAtomicState(e *x64.Emitter, state uint32) {
-	e.AddRdiImm32(linuxX64MemoryRootStateOffset)
 	e.MovR8dImm32(state)
-	e.XchgMem32RdiPtrR8d()
+	e.Emit(0x44, 0x87, 0x47, linuxX64MemoryRootStateOffset) // xchg [rdi+state], r8d
+}
+
+// emitMemoryRuntimeLockCmpxchgRootState compares eax with the root lifecycle
+// dword and stores r8d on match, with rdi holding the private root base.
+func emitMemoryRuntimeLockCmpxchgRootState(e *x64.Emitter) {
+	e.Emit(0xf0, 0x44, 0x0f, 0xb1, 0x47, linuxX64MemoryRootStateOffset)
+}
+
+func emitMemoryRuntimeUint32(e *x64.Emitter, value uint32) {
+	var raw [4]byte
+	binary.LittleEndian.PutUint32(raw[:], value)
+	e.Emit(raw[:]...)
 }
 
 func emitMemoryRuntimeV2Status(
@@ -610,31 +471,167 @@ func emitMemoryRuntimeV2Status(
 	e.MovEaxImm32(uint32(word))
 }
 
-func emitMemoryRuntimeProviderDigest(e *x64.Emitter) {
-	emitMemoryRuntimeDigestAtRdi(
+func emitMemoryRuntimeRootDigest(e *x64.Emitter, offset int, digest [32]byte) {
+	for word := 0; word < len(digest)/8; word++ {
+		emitMemoryRuntimeMovabsRax(e, binary.LittleEndian.Uint64(digest[word*8:]))
+		e.MovMem64RdiDispRax(int32(offset + word*8))
+	}
+}
+
+func emitMemoryRuntimeMovabsRax(e *x64.Emitter, value uint64) {
+	e.Emit(0x48, 0xb8) // movabs rax, imm64
+	var raw [8]byte
+	binary.LittleEndian.PutUint64(raw[:], value)
+	e.Emit(raw[:]...)
+}
+
+func emitMemoryRuntimeStoreRootQword(e *x64.Emitter, offset int, value uint64) {
+	emitMemoryRuntimeMovabsRax(e, value)
+	e.MovMem64RdiDispRax(int32(offset))
+}
+
+func emitMemoryRuntimeStoreRootDword(e *x64.Emitter, offset int, value uint32) {
+	e.Emit(0xc7, 0x87) // mov dword [rdi+disp32], imm32
+	emitMemoryRuntimeUint32(e, uint32(offset))
+	emitMemoryRuntimeUint32(e, value)
+}
+
+func emitMemoryRuntimeOrRootDword(e *x64.Emitter, offset int, mask uint32) {
+	e.Emit(0x81, 0x8f) // or dword [rdi+disp32], imm32
+	emitMemoryRuntimeUint32(e, uint32(offset))
+	emitMemoryRuntimeUint32(e, mask)
+}
+
+func emitMemoryRuntimeAndRootDword(e *x64.Emitter, offset int, mask uint32) {
+	e.Emit(0x81, 0xa7) // and dword [rdi+disp32], imm32
+	emitMemoryRuntimeUint32(e, uint32(offset))
+	emitMemoryRuntimeUint32(e, mask)
+}
+
+// memoryRootLeafDigests carries the layout digests that init publishes into
+// the process root. Each one is the SHA-256 of the compiled successor leaf.
+type memoryRootLeafDigests struct {
+	allocatorAuthority  [32]byte
+	processRoot         [32]byte
+	domainOwner         [32]byte
+	typedOwnerDirectory [32]byte
+	lifecycleBinding    [32]byte
+	statusABI           [32]byte
+}
+
+func resolveMemoryRootLeafDigests() (memoryRootLeafDigests, error) {
+	var out memoryRootLeafDigests
+	targets := []struct {
+		schema string
+		into   *[32]byte
+	}{
+		{runtimeabi.MemrtSuccessorAllocatorAuthorityLayoutSchemaV1, &out.allocatorAuthority},
+		{runtimeabi.MemrtSuccessorProcessRootLayoutSchemaV2, &out.processRoot},
+		{runtimeabi.MemrtSuccessorDomainOwnerLayoutSchemaV1, &out.domainOwner},
+		{runtimeabi.MemrtSuccessorTypedOwnerDirectorySchemaV2, &out.typedOwnerDirectory},
+		{runtimeabi.MemrtSuccessorLifecycleBindingSchemaV1, &out.lifecycleBinding},
+		{runtimeabi.MemrtSuccessorStatusABISchemaV2, &out.statusABI},
+	}
+	leaves := runtimeabi.MemrtSuccessorContractLeavesV3()
+	for _, target := range targets {
+		found := false
+		for _, leaf := range leaves {
+			if leaf.Schema != target.schema {
+				continue
+			}
+			raw, err := hex.DecodeString(leaf.LeafSHA256)
+			if err != nil || len(raw) != 32 {
+				return out, fmt.Errorf("memory runtime leaf %q digest is malformed", leaf.Schema)
+			}
+			copy(target.into[:], raw)
+			found = true
+			break
+		}
+		if !found {
+			return out, fmt.Errorf("memory runtime leaf %q is absent", target.schema)
+		}
+	}
+	return out, nil
+}
+
+// emitMemoryRuntimeRootConstants publishes every leaf-declared constant field of
+// tetra.memrt.process-root-layout.v2 while rdi holds the private root base and
+// the root is still INITIALIZING. Fields owned by later successor steps stay
+// zero: teardown, lifecycle, island, kernel and maintenance digests.
+func emitMemoryRuntimeRootConstants(e *x64.Emitter, digests memoryRootLeafDigests) {
+	emitMemoryRuntimeStoreRootDword(
+		e, linuxX64MemoryRootABIVersionOffset, linuxX64MemoryRootABIVersion,
+	)
+	emitMemoryRuntimeStoreRootDword(
+		e, linuxX64MemoryRootBytesOffset, linuxX64MemoryRootBytes,
+	)
+	for _, field := range []struct {
+		offset int
+		value  uint64
+	}{
+		{linuxX64MemoryRootGenerationOffset, linuxX64MemoryRootGenerationInitial},
+		{linuxX64MemoryRootRemoteArenaBytesOffset, linuxX64MemoryRemoteArenaBytes},
+		{linuxX64MemoryRootMaxLiveCountOffset, linuxX64MemoryRootMaxLiveCount},
+		{linuxX64MemoryRootMaxLiveLogicalBytesOffset, linuxX64MemoryRootMaxLiveLogicalBytes},
+		{linuxX64MemoryRootAllocatorAuthorityArenaBytesOffset,
+			linuxX64MemoryRootAllocatorAuthorityArenaSize},
+		{linuxX64MemoryRootTeardownPlanBytesOffset, linuxX64MemoryRootTeardownPlanSize},
+		{linuxX64MemoryRootDomainArenaBytesOffset, linuxX64MemoryDomainArenaBytes},
+		{linuxX64MemoryRootIslandDebugVirtualCapOffset, linuxX64MemoryRootIslandDebugVirtualCap},
+		{linuxX64MemoryRootIslandDebugMappingCapOffset, linuxX64MemoryRootIslandDebugMappingCap},
+	} {
+		emitMemoryRuntimeStoreRootQword(e, field.offset, field.value)
+	}
+	for _, field := range []struct {
+		offset int
+		value  uint32
+	}{
+		{linuxX64MemoryRootAllocatorAuthorityCountOffset,
+			linuxX64MemoryRootAllocatorAuthorityCount},
+		{linuxX64MemoryRootLifecycleAuthorityBytesOffset,
+			linuxX64MemoryRootLifecycleAuthoritySize},
+		{linuxX64MemoryRootLifecycleMutableBytesOffset,
+			linuxX64MemoryRootLifecycleMutableSize},
+	} {
+		emitMemoryRuntimeStoreRootDword(e, field.offset, field.value)
+	}
+	emitMemoryRuntimeRootDigest(
+		e, linuxX64MemoryRootAllocatorAuthorityLayoutDigestOffset, digests.allocatorAuthority,
+	)
+	emitMemoryRuntimeRootDigest(
+		e, linuxX64MemoryRootProcessRootLayoutDigestOffset, digests.processRoot,
+	)
+	emitMemoryRuntimeRootDigest(
+		e, linuxX64MemoryRootDomainOwnerLayoutDigestOffset, digests.domainOwner,
+	)
+	// The maintenance and remote-route lane re-derives MemrtRemoteRouteV1 from
+	// the root and refuses to touch the arena unless this digest already
+	// matches, so the root must carry it before it leaves INITIALIZING.
+	emitMemoryRuntimeRootDigest(
 		e,
-		runtimeabi.MemoryRuntimeV2FullProviderDigest(),
-		linuxX64MemoryRootProviderDigestOffset,
+		linuxX64MemoryRootRemoteRouteLayoutDigestOffset,
+		runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1(),
 	)
 }
 
-func emitMemoryRuntimeDigestAtRdi(
-	e *x64.Emitter,
-	digest [32]byte,
-	offset int,
-) {
-	for word := 0; word < len(digest)/8; word++ {
-		e.Emit(0x48, 0xb8) // movabs rax, provider digest word
-		var raw [8]byte
-		binary.LittleEndian.PutUint64(
-			raw[:],
-			binary.LittleEndian.Uint64(digest[word*8:]),
-		)
-		e.Emit(raw[:]...)
-		e.MovMem64RdiDispRax(
-			int32(offset + word*8),
-		)
-	}
+// emitMemoryRuntimeRootCacheGovernorCaps publishes the two process-wide cache
+// caps while rdi holds the private root base. The layout leaf leaves both
+// fields unvalued because they scale with the worker count; the standalone
+// profile runs one execution worker, so P=1 fixes them at build time. The
+// cache governor and the maintenance drain lane both refuse to admit a
+// reservation against a zero cap, so they must be published before the root
+// leaves INITIALIZING.
+func emitMemoryRuntimeRootCacheGovernorCaps(e *x64.Emitter) {
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		linuxX64MemoryRootCachedVirtualCapOffset,
+		linuxX64MemoryProcessCacheVirtualPerWorker,
+	)
+	emitMemoryRuntimeStoreRootQword(
+		e,
+		linuxX64MemoryRootCachedMappingCapOffset,
+		linuxX64MemoryProcessCacheMappingPerWorker,
+	)
 }
 
 func emitMemoryRuntimeProcessHandle(e *x64.Emitter) {

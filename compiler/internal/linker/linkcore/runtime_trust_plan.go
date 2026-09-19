@@ -867,14 +867,10 @@ func (plan *RuntimeTrustPlanV1) patchRuntimeTrustOrdinaryInputV1(
 				index,
 			)
 		}
-		const rootLoadBytes = 21
+		const rootLoadBytes = runtimeabi.MemoryRuntimePrivateProcessRootLoadBytesV1
 		start := at - 3
 		end := start + rootLoadBytes
-		canonical := []byte{
-			0x48, 0x8d, 0x3d, 0, 0, 0, 0,
-			0x48, 0x81, 0xc7, 0x3f, 0, 0, 0,
-			0x48, 0x81, 0xe7, 0xc0, 0xff, 0xff, 0xff,
-		}
+		canonical := runtimeabi.MemoryRuntimePrivateProcessRootLoadV1()
 		if start < 0 || end > len(input.Code) ||
 			!bytes.Equal(input.Code[start:end], canonical) {
 			return fmt.Errorf(

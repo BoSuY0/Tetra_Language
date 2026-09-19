@@ -49,6 +49,13 @@ type DataDataAbs64Reloc struct {
 	TargetOff int
 }
 
+// BSSDisp32Reloc is a PC-relative code reference into the merged NOBITS
+// region. The target resolves it once it knows the region's virtual address.
+type BSSDisp32Reloc struct {
+	At        int
+	TargetOff int
+}
+
 type IATDisp32Reloc struct {
 	At   int
 	Name string
@@ -92,6 +99,14 @@ type Result struct {
 	DataDataAbsRelocs  []DataDataAbs64Reloc
 	IATRelocs          []IATDisp32Reloc
 	ImportCalls        []ImportCallRel32Reloc
+	BSSRelocs          []BSSDisp32Reloc
+
+	// RDataAlign is the alignment the target must give the read-only region,
+	// and BSSSize bytes of zero NOBITS memory must follow the writable data at
+	// BSSAlign. Both alignments are powers of two; zero means the default.
+	RDataAlign int
+	BSSSize    int
+	BSSAlign   int
 
 	ObjectContractProfile tobj.ObjectRequirementProfileV1
 	ObjectContractTable   []byte
@@ -100,6 +115,7 @@ type Result struct {
 
 	privateMemrtRootDataOffset int
 	hasPrivateMemrtRoot        bool
+	objectBSSBases             map[*tobj.Object]int
 	runtimeTrustOrdinary       *runtimeTrustOrdinaryBindingV1
 }
 
@@ -356,6 +372,10 @@ func linkX64ObjectsV1(
 	textBases := make(map[*tobj.Object]int, len(objs))
 	rdataBases := make(map[*tobj.Object]int, len(objs))
 	dataBases := make(map[*tobj.Object]int, len(objs))
+	bssBases := make(map[*tobj.Object]int, len(objs))
+	rdataAlign := 0
+	bssSize := 0
+	bssAlign := 0
 	for _, obj := range objs {
 		text = appendAlignment(text, objectCodeAlignment)
 		textBases[obj] = len(text)
@@ -366,12 +386,43 @@ func linkX64ObjectsV1(
 		}
 		rdataBases[obj] = len(rdata)
 		rdata = append(rdata, obj.RData...)
+		if len(obj.RData) != 0 || obj.RDataAlign != 0 {
+			align, err := tobj.SectionAlignment(obj.RDataAlign)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"module %q read-only data: %w", obj.Module, err,
+				)
+			}
+			if align > rdataAlign {
+				rdataAlign = align
+			}
+		}
 
 		if len(obj.Data) != 0 {
 			data = appendAlignment(data, objectDataAlignment)
 		}
 		dataBases[obj] = len(data)
 		data = append(data, obj.Data...)
+
+		if obj.BSSBytes > 0 {
+			align, err := tobj.SectionAlignment(obj.BSSAlign)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"module %q NOBITS: %w", obj.Module, err,
+				)
+			}
+			if align > bssAlign {
+				bssAlign = align
+			}
+			base := alignUpInt(bssSize, align)
+			bssBases[obj] = base
+			bssSize = base + int(obj.BSSBytes)
+		} else if obj.BSSAlign != 0 {
+			return nil, fmt.Errorf(
+				"module %q declares a NOBITS alignment without NOBITS bytes",
+				obj.Module,
+			)
+		}
 	}
 
 	codeSymbols := make(map[string]int)
@@ -442,6 +493,10 @@ func linkX64ObjectsV1(
 		ObjectContractTable:   append([]byte(nil), table...),
 		CapabilityUnionDigest: unionDigest,
 		EntryOffset:           entryOffset,
+		RDataAlign:            rdataAlign,
+		BSSSize:               bssSize,
+		BSSAlign:              bssAlign,
+		objectBSSBases:        bssBases,
 		runtimeTrustOrdinary:  runtimeTrust,
 	}
 	for _, obj := range objs {
@@ -562,7 +617,8 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 		obj.MemoryLoweringSchema,
 		obj.MemoryLoweringDigest,
 	} {
-		if tobj.IsLifecycleReservedSymbolV1(value) {
+		if tobj.IsLifecycleReservedSymbolV1(value) &&
+			!tobj.MayDefineLifecycleSymbolsV1(obj.Module) {
 			return fmt.Errorf("ordinary object names reserved lifecycle symbol %q", value)
 		}
 	}
@@ -575,7 +631,8 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 			return fmt.Errorf("duplicate symbol %q inside module %q", sym.Name, obj.Module)
 		}
 		local[sym.Name] = struct{}{}
-		if tobj.IsLifecycleReservedSymbolV1(sym.Name) {
+		if tobj.IsLifecycleReservedSymbolV1(sym.Name) &&
+			!tobj.MayDefineLifecycleSymbolsV1(obj.Module) {
 			return fmt.Errorf("ordinary object defines reserved lifecycle symbol %q", sym.Name)
 		}
 		if sym.Name == tobj.ObjectContractUnionSymbolV1 {
@@ -614,7 +671,8 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 		if !utf8.ValidString(reloc.Name) || strings.IndexByte(reloc.Name, 0) >= 0 {
 			return fmt.Errorf("invalid relocation name in module %q", obj.Module)
 		}
-		if tobj.IsLifecycleReservedSymbolV1(reloc.Name) {
+		if tobj.IsLifecycleReservedSymbolV1(reloc.Name) &&
+			!tobj.MayDefineLifecycleSymbolsV1(obj.Module) {
 			return fmt.Errorf("ordinary object relocates reserved lifecycle symbol %q", reloc.Name)
 		}
 		if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 &&
@@ -773,6 +831,30 @@ func applyObjectRelocations(
 			result.FuncAbsRelocs = append(
 				result.FuncAbsRelocs,
 				FuncAbs32Reloc{At: at, TargetOff: target},
+			)
+		case tobj.RelocBSSDisp32:
+			if reloc.Name != "" ||
+				uint64(reloc.Addend) >= uint64(obj.BSSBytes) {
+				return fmt.Errorf(
+					"NOBITS relocation out of range in module %q", obj.Module,
+				)
+			}
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"NOBITS relocation",
+			)
+			if err != nil {
+				return err
+			}
+			result.BSSRelocs = append(
+				result.BSSRelocs,
+				BSSDisp32Reloc{
+					At:        at,
+					TargetOff: result.objectBSSBases[obj] + int(reloc.Addend),
+				},
 			)
 		case tobj.RelocRDataDisp32:
 			target, err := resolveRDataTarget(result, obj, rdataBase, reloc)
@@ -1008,12 +1090,12 @@ func isExactMemoryRuntimeV2FullProviderV1(obj *tobj.Object) bool {
 }
 
 const (
-	exactMemoryRuntimeMaintenanceObjectSHA256V1 = "00a3afc88586b6beae06edc23110b2ff" +
-		"fd395de00d5f23e1a9a10d056f9a03a1"
-	exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1 = "c2ae965e7de12a271f97d5bc2a3e854e" +
-		"07d71353c8a81a5f9ab35d8cc62710c3"
-	exactMemoryRuntimeV2FullObjectSHA256V1 = "7985c71de0eaab94b2a256649054dd69" +
-		"6c54ac9a53604009f86bfe2c768eef7a"
+	exactMemoryRuntimeMaintenanceObjectSHA256V1 = "eca9e2ce87b42ceeb17c19991dd97116" +
+		"d3ef83e153debd889c0986cf71f594fc"
+	exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1 = "b1c60874ad76aba9f52b6f09f14e16f1" +
+		"ba08dc067146ba632a07282f3dc3d3b5"
+	exactMemoryRuntimeV2FullObjectSHA256V1 = "135bfa64d3950d2dcd55159d497bc5a4" +
+		"845c8aa25034f342285e04c2feac8afe"
 )
 
 func exactCompilerRuntimeObjectV1(obj *tobj.Object, expected string) bool {
@@ -1047,6 +1129,15 @@ func checkedPatchOffset(base int, offset uint32, width, limit int, label string)
 		return 0, fmt.Errorf("%s out of range", label)
 	}
 	return int(start), nil
+}
+
+// alignUpInt rounds value up to the next multiple of align, which must be a
+// power of two.
+func alignUpInt(value, align int) int {
+	if align <= 1 {
+		return value
+	}
+	return (value + align - 1) &^ (align - 1)
 }
 
 func appendAlignment(raw []byte, alignment int) []byte {

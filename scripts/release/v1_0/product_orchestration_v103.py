@@ -76,7 +76,7 @@ BOUND_SOURCE_SHA256 = {
         "cca31261bbb57f7640427efb105292c37e29dfd39ffbdd1fa57d9016245c2601"
     ),
     "compiler/internal/lower/lower_core.go": (
-        "f0399b64b7269e05186a562fdcf6d2743f0a9d96d6d6cea3688945409b90aa74"
+        "403e5a3acbf5541ae6600d39a843a0a26e9a1bb4a3fb33a25728d795a0be0cf5"
     ),
     "compiler/internal/lower/lower_expressions.go": (
         "c50e0a4e1156c2dd3425320a97d4583e3df0990a587b1269b9d3b9614560678d"

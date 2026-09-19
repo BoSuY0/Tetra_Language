@@ -25,16 +25,13 @@ func buildLinuxX64TrimCandidateObject() (*tobj.Object, error) {
 	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Symbols = append(obj.Symbols, tobj.Symbol{
-		Name: contract.Name, Section: tobj.SymbolSectionCodeV1,
-		Offset:       uint32(len(emitter.Buf)),
+		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		Section:      tobj.SymbolSectionCodeV1,
 		HasSignature: true, ParamSlots: contract.ParamSlots,
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeTrimV2(emitter)
-	obj.Relocs = append(obj.Relocs, tobj.Reloc{
-		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
-	})
+	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeTrimV2(emitter)...)
 	if err := patchLinuxX64TrimV1Bridge(
 		emitter,
 		obj.Symbols,
@@ -88,18 +85,21 @@ func patchLinuxX64TrimV1Bridge(
 	return x64.PatchRel32(e.Buf, v1Offset+callAt, v2Offset)
 }
 
-func emitMemoryRuntimeTrimV2(e *x64.Emitter) int {
+func emitMemoryRuntimeTrimV2(e *x64.Emitter) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(allocateFrameBytes)
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	relocs := []tobj.Reloc{{
+		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
+	}}
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(allocateLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, false, false)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, false, false, &relocs)
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false, nil)
 	emitTrimLoadArenasLocked(e)
-	emitTrimDrainAllWorkersLocked(e)
+	emitTrimResolveCurrentWorkerLocked(e)
+	emitTrimDrainAllWorkersLocked(e, &relocs)
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteCountOffset)
 	e.TestRaxRax()
@@ -108,10 +108,10 @@ func emitMemoryRuntimeTrimV2(e *x64.Emitter) int {
 	patchMemoryRuntimeJump(e, remoteEmptyAt, len(e.Buf))
 	emitTrimUnmapCachedMetadataLocked(e)
 	emitTrimClearEvictedLeavesLocked(e)
-	emitTrimRequireCacheAccountingZeroLocked(e)
+	emitTrimZeroShardCachesLocked(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
-	return rootRelocAt
+	return relocs
 }
 
 func emitTrimLoadArenasLocked(e *x64.Emitter) {
@@ -130,34 +130,97 @@ func emitTrimLoadArenasLocked(e *x64.Emitter) {
 	}
 }
 
-func emitTrimDrainAllWorkersLocked(e *x64.Emitter) {
+// emitTrimResolveCurrentWorkerLocked records the calling worker's slot, or
+// zero when the caller holds no memrt binding.
+//
+// Trim reports its released bytes in the caller's worker scope. The final
+// process trim runs after every worker has detached and a foreign thread
+// carries a foreign FS, so the base is authenticated against the worker arena
+// and against the slot's own self pointer and control word before it is kept.
+// A caller that fails any of those checks simply has no worker scope.
+func emitTrimResolveCurrentWorkerLocked(e *x64.Emitter) {
+	foreign := make([]int, 0, 8)
+	emitWorkerArchGetFS(e, allocateLocalWorkerTLS)
+	foreign = append(foreign, e.JlRel32())
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
+	e.Emit(0x48, 0x85, 0xd2) // test rdx, rdx
+	foreign = append(foreign, e.JzRel32())
+	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	foreign = append(foreign, emitWorkerJbRel32(e))
+	e.Emit(0x48, 0x29, 0xd0) // sub rax, rdx
+	e.CmpRaxImm32(linuxX64MemoryWorkerArenaBytes)
+	insideAt := emitWorkerJbRel32(e)
+	foreign = append(foreign, e.JmpRel32())
+	patchMemoryRuntimeJump(e, insideAt, len(e.Buf))
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, linuxX64MemoryWorkerSlotBytes-1)
+	foreign = append(foreign, e.JnzRel32())
+	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalWorkerTLS)
+	e.Emit(0x48, 0x39, 0xd0)
+	foreign = append(foreign, e.JnzRel32())
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
+	foreign = append(foreign, e.JnzRel32())
+	boundAt := e.JmpRel32()
+	foreignAt := len(e.Buf)
+	for _, at := range foreign {
+		patchMemoryRuntimeJump(e, at, foreignAt)
+	}
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(allocateLocalWorkerTLS)
+	patchMemoryRuntimeJump(e, boundAt, len(e.Buf))
+}
+
+// emitTrimDrainAllWorkersLocked reclaims every open route's remote work.
+//
+// The trim contract is `quiesce_workers+drain_remote+unmap_caches`, and the
+// caller holds the registry lock, so this is the process-wide counterpart of
+// the owner's own maintenance call. The sweep is route-driven: routes live in
+// the remote arena, while a detached worker's slot must never be read again,
+// and a detached route is REVOKED with its work already proven zero. Each
+// route is drained in whole quanta until it stops making progress; a route
+// that still holds work afterwards leaves the process remote counter nonzero
+// and the caller reports it.
+func emitTrimDrainAllWorkersLocked(e *x64.Emitter, relocs *[]tobj.Reloc) {
 	e.MovRaxFromRbpDisp(allocateLocalRemoteArena)
 	e.TestRaxRax()
 	noRemoteAt := e.JzRel32()
-	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSlot)
-	e.TestRaxRax()
-	noWorkersAt := e.JzRel32()
-	e.XorEaxEax()
+	e.MovEaxImm32(1)
 	e.MovMem64RbpDispRax(allocateLocalRequested)
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootWorkerGenerationOffset)
-	e.MovMem64RbpDispRax(allocateLocalAlignment)
 	loopAt := len(e.Buf)
 	e.MovRaxFromRbpDisp(allocateLocalRequested)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalAlignment)
-	e.Emit(0x48, 0x39, 0xd0)
-	doneAt := e.JaeRel32()
-	e.ShlRaxImm8(linuxX64MemoryWorkerSlotShift)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanBlockSlot)
+	e.CmpRaxImm32(linuxX64MemoryRemoteRouteCount)
+	doneAt := emitAllocateJaRel32(e)
+	routeAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalRequested)
+	e.AddRaxImm32(-1)
+	e.ShlRaxImm8(linuxX64MemoryRemoteRouteShift)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
 	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(allocateLocalWorkerTLS)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteRoutePendingCountOffset)
+	e.TestRaxRax()
+	emptyAt := e.JzRel32()
+	emitTrimDrainRouteLocked(e, relocs, allocateLocalRequested)
+	e.Emit(0x89, 0xd2) // mov edx, edx (drained item count)
+	e.Emit(0x85, 0xd2) // test edx, edx
+	retryAt := e.JnzRel32()
+	patchMemoryRuntimeJump(e, retryAt, routeAt)
+	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(allocateLocalRequested)
 	e.AddRaxImm32(1)
 	e.MovMem64RbpDispRax(allocateLocalRequested)
 	nextAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, nextAt, loopAt)
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, noWorkersAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, noRemoteAt, len(e.Buf))
 }
 
@@ -182,14 +245,14 @@ func emitTrimUnmapCachedMetadataLocked(e *x64.Emitter) {
 	e.MovEdxEax()
 	e.Emit(0x81, 0xe2)
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
-	e.MovMem64RbpDispRdx(allocateLocalTrimKind)
+	e.MovMem64RbpDispRdx(allocateLocalAuthority)
 	e.Emit(0x25)
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
 	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateDecommitted))
 	directAt := e.JzRel32()
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
 	nextStateAt := e.JnzRel32()
-	e.MovRaxFromRbpDisp(allocateLocalTrimKind)
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
 	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
 	nextKindAt := e.JnzRel32()
 	cacheAt := len(e.Buf)
@@ -198,16 +261,21 @@ func emitTrimUnmapCachedMetadataLocked(e *x64.Emitter) {
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectPayloadOffset)
 	e.MovMem64RbpDispRax(allocateLocalPayload)
-	e.MovRaxFromRbpDisp(allocateLocalTrimKind)
-	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
-	spanMappingAt := e.JzRel32()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
-	mappingReadyAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, spanMappingAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
-	patchMemoryRuntimeJump(e, mappingReadyAt, len(e.Buf))
 	e.MovMem64RbpDispRax(allocateLocalUsable)
 	e.MovMem64RbpDispRax(allocateLocalRemoteMapping)
+	// A direct row is exactly its own mapping, so usable_bytes is its length.
+	// A span row is not: usable_bytes holds the block count and the length of
+	// the whole span mapping lives in mapping_bytes. Releasing a cached span
+	// must unmap and report the span, never one block's worth of bytes.
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
+	e.TestRaxRax()
+	directMappingAt := e.JzRel32()
+	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
+	e.MovMem64RbpDispRax(allocateLocalRemoteMapping)
+	patchMemoryRuntimeJump(e, directMappingAt, len(e.Buf))
 	emitTrimPrepareCacheRemovalLocked(e)
 	e.MovRaxFromRbpDisp(allocateLocalPayload)
 	e.MovRdiRax()
@@ -228,7 +296,7 @@ func emitTrimUnmapCachedMetadataLocked(e *x64.Emitter) {
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
 	e.Emit(0x48, 0xc1, 0xe8, 0x20)
 	e.ShlRaxImm8(32)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalTrimKind)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalAuthority)
 	e.Emit(0x48, 0x85, 0xd2)
 	directStateAt := e.JzRel32()
 	e.Emit(0x48, 0x0d)
@@ -263,7 +331,7 @@ func emitTrimPrepareCacheRemovalLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, ownerHandleAt, len(e.Buf))
 	e.MovMem64RbpDispRax(allocateLocalOwnerRouteHandle)
 	emitTrimValidateCacheOwnerLocked(e)
-	e.MovRaxFromRbpDisp(allocateLocalTrimKind)
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
 	e.TestRaxRax()
 	spanAt := e.JnzRel32()
 	emitAllocatePrepareLargeCacheRemovalLocked(e)
@@ -382,7 +450,7 @@ func emitTrimValidateCacheOwnerLocked(e *x64.Emitter) {
 }
 
 func emitTrimCommitCacheRemovalLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalTrimKind)
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
 	e.TestRaxRax()
 	spanAt := e.JnzRel32()
 	emitAllocateCommitLargeCacheRemovalLocked(e)
@@ -479,18 +547,7 @@ func emitTrimClearEvictedLeavesLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, noPageMapAt, len(e.Buf))
 }
 
-func emitTrimRequireCacheAccountingZeroLocked(e *x64.Emitter) {
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	for _, offset := range []int32{
-		linuxX64MemoryRootCachedVirtualBytesOffset,
-		linuxX64MemoryRootCachedMappingCountOffset,
-	} {
-		e.MovRaxFromRdiDisp(offset)
-		e.TestRaxRax()
-		zeroAt := e.JzRel32()
-		emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-		patchMemoryRuntimeJump(e, zeroAt, len(e.Buf))
-	}
+func emitTrimZeroShardCachesLocked(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(allocateLocalRemoteArena)
 	e.TestRaxRax()
 	noRemoteAt := e.JzRel32()
@@ -523,11 +580,8 @@ func emitTrimRequireCacheAccountingZeroLocked(e *x64.Emitter) {
 	e.Emit(0x48, 0x39, 0xd0)
 	zeroDoneAt := e.JaeRel32()
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.TestRaxRax()
-	zeroAt := e.JzRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-	patchMemoryRuntimeJump(e, zeroAt, len(e.Buf))
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
 	e.MovRaxFromRbpDisp(allocateLocalRemoteNode)
 	e.AddRaxImm32(8)
 	e.MovMem64RbpDispRax(allocateLocalRemoteNode)

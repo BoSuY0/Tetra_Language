@@ -24,89 +24,25 @@ func buildLinuxX64SpanCandidateObject() (*tobj.Object, error) {
 	return addLinuxX64DropCandidate(obj, true, false)
 }
 
-func emitMemoryRuntimeShutdownSpanStorage(e *x64.Emitter) {
-	// No span can be LIVE after the shutdown admission barrier and live-count
-	// check. Walk authenticated metadata before its arena is unmapped and
-	// release every retained decommitted span mapping.
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectMetadataOffset)
-	e.TestRaxRax()
-	noMetadataAt := e.JzRel32()
-	e.Emit(0x49, 0x89, 0xc0) // mov r8, rax
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectIssuedOffset)
-	e.Emit(0x49, 0x89, 0xc1) // mov r9, rax
-	loopAt := len(e.Buf)
-	e.Emit(0x4d, 0x85, 0xc9) // test r9, r9
-	doneAt := e.JzRel32()
-	e.Emit(0x41, 0x8b, 0x00) // mov eax, [r8]
-	e.Emit(0x25)
-	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
-	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
-	nextAt := e.JnzRel32()
-	e.Emit(0x41, 0x8b, 0x00)
-	e.Emit(0x25)
-	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
-	e.CmpEaxImm32(int32(linuxX64MemorySpanStateEvicted))
-	nextEvictedAt := e.JzRel32()
-	e.Emit(0x49, 0x8b, 0x78, byte(linuxX64MemoryDirectPayloadOffset))
-	e.Emit(0x49, 0x8b, 0x70, byte(linuxX64MemoryDirectMappingBytesOffset))
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	unmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5) // mov r13d, eax
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, nextAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, nextEvictedAt, len(e.Buf))
-	e.Emit(0x49, 0x83, 0xc0, byte(linuxX64MemoryDirectMetadataSlotBytes))
-	e.Emit(0x49, 0x83, 0xe9, 0x01)
-	loopJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
-	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, noMetadataAt, len(e.Buf))
-
-	e.Emit(0x4c, 0x89, 0xe7) // mov rdi, r12
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootSpanBlockArenaOffset)
-	e.TestRaxRax()
-	noArenaAt := e.JzRel32()
-	e.MovRdiRax()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, linuxX64MemorySpanBlockArenaBytes)
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	arenaUnmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5)
-	e.Emit(0x4c, 0x89, 0xe7)
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, arenaUnmappedAt, len(e.Buf))
-	e.Emit(0x4c, 0x89, 0xe7)
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(linuxX64MemoryRootSpanBlockArenaOffset)
-	e.MovMem64RdiDispRax(linuxX64MemoryRootSpanIssuedOffset)
-	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
-}
-
-func emitAllocateSpanV2(e *x64.Emitter, remoteEnabled bool) {
+func emitAllocateSpanV2(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	remoteEnabled bool,
+) {
 	emitAllocateSelectSpanClass(e)
 	emitAllocateReadCurrentWorker(e)
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false, nil)
 	emitAllocateValidateCurrentWorkerLocked(e)
-	emitAllocateValidateProcessDomainLocked(e)
+	emitAllocateValidateWorkerProcessDomainLocked(e)
+	emitAllocateValidateRequestedDomainAuthorityLocked(e)
+	emitAllocatePreflightCurrentChildDomainLocked(e, allocateLocalSpanBlockSize)
 	emitAllocateEnsurePageMapArenaLocked(e)
 	emitAllocateEnsureMetadataArenaLocked(e)
 	emitAllocateEnsureSpanBlockArenaLocked(e)
 	if remoteEnabled {
 		emitAllocateEnsureRemoteArenaLocked(e)
+		emitAllocateDrainRemoteLocked(e, relocs, allocateLocalWorkerTLS)
 	}
 	emitAllocateTryReuseSpanLocked(e, remoteEnabled)
 	emitAllocatePrepareIdentityLocked(e)
@@ -114,7 +50,7 @@ func emitAllocateSpanV2(e *x64.Emitter, remoteEnabled bool) {
 	emitAllocateMapPayloadLocked(e)
 	emitAllocateEnsurePageMapPathsLocked(e)
 	emitAllocateValidatePageMapLeavesLocked(e)
-	emitAllocateCommitSpanLocked(e)
+	emitAllocateCommitSpanLocked(e, remoteEnabled)
 }
 
 func emitAllocateTryReuseSpanLocked(e *x64.Emitter, cacheEnabled bool) {
@@ -151,10 +87,17 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter, cacheEnabled bool) {
 	stateReadyAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, decommittedAt, stateReadyAt)
+	// Ownership is proved by the row's owner_route_handle. The remote arena
+	// holds 64-byte routes indexed by route handle, not one owner word per
+	// metadata slot, so there is no per-slot owner row to read here.
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectOwnerRouteHandleOffset)
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalOwnerRouteHandle)
 	e.Emit(0x48, 0x39, 0xd0)
 	nextWorkerAt := e.JnzRel32()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectDomainOffset)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalDomain)
+	e.Emit(0x48, 0x39, 0xd0)
+	nextDomainAt := e.JnzRel32()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanBlockSize)
 	e.Emit(0x48, 0x39, 0xd0)
@@ -245,6 +188,7 @@ func emitAllocateTryReuseSpanLocked(e *x64.Emitter, cacheEnabled bool) {
 	patchMemoryRuntimeJump(e, nextMetadataAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextStateAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextWorkerAt, metadataNextTarget)
+	patchMemoryRuntimeJump(e, nextDomainAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextClassAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextTableStartAt, metadataNextTarget)
 	patchMemoryRuntimeJump(e, nextTableAlignedAt, metadataNextTarget)
@@ -270,6 +214,7 @@ func emitAllocateRecommitSpanIfNeededLocked(
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
 	activeAt := e.JnzRel32()
 	if cacheEnabled {
+		emitAllocateSelectCurrentCacheShard(e)
 		emitAllocatePrepareSpanCacheRemovalLocked(e)
 		e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 		e.MovRdiRax()
@@ -305,7 +250,16 @@ func emitAllocateRecommitSpanIfNeededLocked(
 }
 
 func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
-	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+	// A live neighbor keeps the span committed, so reuse cannot rely on the
+	// kernel to erase the previous owner's bytes. Clear the full usable block
+	// before publishing its new generation, domain, or allocation record.
+	e.MovRaxFromRbpDisp(allocateLocalSpanReusePayload)
+	e.MovRdiRax()
+	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSize)
+	e.MovRcxRax()
+	e.XorEaxEax()
+	e.Emit(0xfc, 0xf3, 0xaa) // cld; rep stosb
+
 	// temporary token local currently contains the new 32-bit generation
 	e.MovRaxFromRbpDisp(allocateLocalToken)
 	e.ShlRaxImm8(32)
@@ -322,6 +276,9 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalDomain)
 	e.MovMem64RdiDispRax(0)
+	// The foreign-drain and remote-lease lanes reconstruct the drop context
+	// from the block record alone, so the owning authority is stored next to
+	// the owning domain.
 	e.MovRaxFromRbpDisp(allocateLocalSpanBlockCursor)
 	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
 	e.MovRdiRax()
@@ -337,7 +294,8 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 	e.Emit(0x48, 0x09, 0xd0)
 	e.MovMem64RbpDispRax(allocateLocalToken)
 
-	emitAllocateCreditDomainLocked(e, allocateLocalSpanBlockSize)
+	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+	emitAllocateCreditCurrentChildDomainLocked(e, allocateLocalSpanBlockSize)
 	e.MovRaxFromRbpDisp(allocateLocalSpanReuseState)
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
 	decommittedAt := e.JzRel32()
@@ -361,7 +319,6 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
-	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -445,8 +402,7 @@ func emitAllocatePrepareSpanSlotLocked(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(allocateLocalSpanBlockSlot)
 }
 
-func emitAllocateCommitSpanLocked(e *x64.Emitter) {
-	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+func emitAllocateCommitSpanLocked(e *x64.Emitter, remoteEnabled bool) {
 	// First allocation in a fresh span always uses block zero, generation one.
 	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSlot)
 	e.MovRdiRax()
@@ -499,12 +455,17 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter) {
 		e.MovMem64RdiDispRax(field.offset)
 	}
 	emitAllocatePublishPageMapLocked(e)
+	// No per-allocation route publication: MemrtRemoteRouteV1 is 64 bytes and
+	// is published once per worker by emitWorkerEnsureRemoteRoute. The row
+	// above already stored this worker's owner_route_handle at word seven.
+
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootDirectIssuedOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootSpanIssuedOffset)
-	emitAllocateCreditDomainLocked(e, allocateLocalSpanBlockSize)
+	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+	emitAllocateCreditCurrentChildDomainLocked(e, allocateLocalSpanBlockSize)
 	emitTelemetrySpanAllocationCommitted(e, true, true, false, false)
 
 	e.MovRaxFromRbpDisp(allocateLocalOutput)
@@ -522,7 +483,6 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter) {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
-	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }

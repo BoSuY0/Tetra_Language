@@ -303,6 +303,9 @@ func SurfaceV2Symbols() []string {
 }
 
 func SignatureForSymbol(name string) (Signature, bool) {
+	if signature, ok := ActorTaskSignatureV1(name); ok {
+		return signature, true
+	}
 	if signature, ok := ExecutionKernelSignatureV1(name); ok {
 		return signature, true
 	}

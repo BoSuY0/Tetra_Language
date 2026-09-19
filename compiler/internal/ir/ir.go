@@ -295,6 +295,13 @@ const (
 	// depend on a target-sized arithmetic representation.
 	IRMemoryRawFreeErrorV1
 	IRMemoryRawDropV1
+	// IRMemoryV2Init calls the memory runtime v2 init symbol with the address
+	// of the object-private 16-byte process binding record and pushes the
+	// status. Only the generated memory runtime entry object may emit it.
+	IRMemoryV2Init
+	// IRMemoryV2ProcessBinding pushes the object-private process binding as
+	// (domain_handle, allocator_authority) with the authority on top.
+	IRMemoryV2ProcessBinding
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

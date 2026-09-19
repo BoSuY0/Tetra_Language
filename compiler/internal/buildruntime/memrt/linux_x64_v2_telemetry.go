@@ -28,19 +28,65 @@ const (
 	telemetryFrameBytes = 112
 )
 
+// Wire sizes of tetra.runtime.memory.v4: every scope row carries the 30
+// shared counter records; the single process row additionally carries the
+// six process-only debug Island governor records (ids 31..36).
 const (
-	linuxX64MemoryTelemetryHeaderBytes     = 96
-	linuxX64MemoryTelemetryDirectoryBytes  = 48
-	linuxX64MemoryTelemetryRecordBytes     = 16
-	linuxX64MemoryTelemetryRecordsPerScope = 30
-	linuxX64MemoryTelemetryProcessRecords  = 36
-	linuxX64MemoryTelemetryBytesPerScope   = linuxX64MemoryTelemetryDirectoryBytes +
+	linuxX64MemoryTelemetryHeaderBytes        = 96
+	linuxX64MemoryTelemetryDirectoryBytes     = 48
+	linuxX64MemoryTelemetryRecordBytes        = 16
+	linuxX64MemoryTelemetryRecordsPerScope    = runtimeabi.MemoryTelemetryV4SharedCounterCount
+	linuxX64MemoryTelemetryProcessOnlyRecords = runtimeabi.MemoryTelemetryV4ProcessCounterCount -
+		runtimeabi.MemoryTelemetryV4SharedCounterCount
+	linuxX64MemoryTelemetryBytesPerScope = linuxX64MemoryTelemetryDirectoryBytes +
 		linuxX64MemoryTelemetryRecordsPerScope*
 			linuxX64MemoryTelemetryRecordBytes
-	linuxX64MemoryTelemetryFixedBytes = linuxX64MemoryTelemetryHeaderBytes +
-		(linuxX64MemoryTelemetryProcessRecords-linuxX64MemoryTelemetryRecordsPerScope)*
-			linuxX64MemoryTelemetryRecordBytes
+	linuxX64MemoryTelemetryProcessOnlyBytes = linuxX64MemoryTelemetryProcessOnlyRecords *
+		linuxX64MemoryTelemetryRecordBytes
 )
+
+// telemetryProcessOnlyCounterRootOffsets maps the process-only counters
+// 31..36 to the root fields that publish the debug Island governor state. It
+// is built from a pair slice so the long counter and offset identifiers each
+// stay on their own line.
+var telemetryProcessOnlyCounterRootOffsets = buildTelemetryProcessOnlyOffsets()
+
+func buildTelemetryProcessOnlyOffsets() map[runtimeabi.MemoryTelemetryV4CounterID]int32 {
+	pairs := []struct {
+		counter runtimeabi.MemoryTelemetryV4CounterID
+		offset  int32
+	}{
+		{
+			counter: runtimeabi.MemoryTelemetryV4CounterDebugIslandReservedVirtualBytes,
+			offset:  linuxX64MemoryRootIslandDebugReservedVirtualBytesOffset,
+		},
+		{
+			counter: runtimeabi.MemoryTelemetryV4CounterDebugIslandReservedMappingCount,
+			offset:  linuxX64MemoryRootIslandDebugReservedMappingCountOffset,
+		},
+		{
+			counter: runtimeabi.MemoryTelemetryV4CounterDebugIslandRetainedVirtualBytes,
+			offset:  linuxX64MemoryRootIslandDebugRetainedVirtualBytesOffset,
+		},
+		{
+			counter: runtimeabi.MemoryTelemetryV4CounterDebugIslandRetainedMappingCount,
+			offset:  linuxX64MemoryRootIslandDebugRetainedMappingCountOffset,
+		},
+		{
+			counter: runtimeabi.MemoryTelemetryV4CounterDebugIslandVirtualCap,
+			offset:  linuxX64MemoryRootIslandDebugVirtualCapOffset,
+		},
+		{
+			counter: runtimeabi.MemoryTelemetryV4CounterDebugIslandMappingCap,
+			offset:  linuxX64MemoryRootIslandDebugMappingCapOffset,
+		},
+	}
+	offsets := make(map[runtimeabi.MemoryTelemetryV4CounterID]int32, len(pairs))
+	for _, pair := range pairs {
+		offsets[pair.counter] = pair.offset
+	}
+	return offsets
+}
 
 func buildLinuxX64TelemetryCandidateObject() (*tobj.Object, error) {
 	obj, err := buildLinuxX64TrimCandidateObject()
@@ -57,16 +103,13 @@ func buildLinuxX64TelemetryCandidateObject() (*tobj.Object, error) {
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
 	obj.Symbols = append(obj.Symbols, tobj.Symbol{
-		Name: contract.Name, Section: tobj.SymbolSectionCodeV1,
-		Offset:       uint32(len(emitter.Buf)),
+		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		Section:      tobj.SymbolSectionCodeV1,
 		HasSignature: true, ParamSlots: contract.ParamSlots,
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeTelemetrySnapshotV2(emitter)
-	obj.Relocs = append(obj.Relocs, tobj.Reloc{
-		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
-	})
+	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeTelemetrySnapshotV2(emitter)...)
 	obj.Code = emitter.Buf
 	orderLinuxX64MemorySymbols(obj)
 	return obj, nil
@@ -94,7 +137,7 @@ func orderLinuxX64MemorySymbols(obj *tobj.Object) {
 	obj.Symbols = append(ordered, other...)
 }
 
-func emitMemoryRuntimeTelemetrySnapshotV2(e *x64.Emitter) int {
+func emitMemoryRuntimeTelemetrySnapshotV2(e *x64.Emitter) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(telemetryFrameBytes)
@@ -103,7 +146,9 @@ func emitMemoryRuntimeTelemetrySnapshotV2(e *x64.Emitter) int {
 	e.MovMem64RbpDispRdx(telemetryLocalFlags)
 	e.XorEaxEax()
 	e.MovMem64RbpDispRax(telemetryLocalRequired)
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	relocs := []tobj.Reloc{{
+		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
+	}}
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(telemetryLocalRoot)
 
@@ -113,17 +158,24 @@ func emitMemoryRuntimeTelemetrySnapshotV2(e *x64.Emitter) int {
 	emitTelemetryReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument, false)
 	patchMemoryRuntimeJump(e, flagsOKAt, len(e.Buf))
 
-	emitTelemetryRequireActive(e, false)
+	emitTelemetryRequireActive(e, false, &relocs)
 	emitWorkerAcquireRegistryLock(e, telemetryLocalRoot)
-	emitTelemetryRequireActive(e, true)
+	emitTelemetryRequireActive(e, true, nil)
 	emitTelemetryComputeSizeLocked(e)
 	emitTelemetryValidateDestinationLocked(e)
 	emitTelemetryWriteSnapshotLocked(e)
 	emitTelemetryReturn(e, runtimeabi.MemoryRuntimeV2StatusOK, true)
-	return rootRelocAt
+	return relocs
 }
 
-func emitTelemetryRequireActive(e *x64.Emitter, locked bool) {
+func emitTelemetryRequireActive(e *x64.Emitter, locked bool, relocs *[]tobj.Reloc) {
+	if relocs != nil {
+		emitMemoryRuntimeLifecycleGate(
+			e, relocs, func(status runtimeabi.MemoryRuntimeV2StatusCode) {
+				emitTelemetryReturn(e, status, locked)
+			},
+		)
+	}
 	emitWorkerLoadRootToRdi(e, telemetryLocalRoot)
 	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
@@ -149,7 +201,9 @@ func emitTelemetryComputeSizeLocked(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(telemetryLocalDirectoryCount)
 	e.Emit(0x48, 0x69, 0xc0)
 	emitTelemetryUint32(e, linuxX64MemoryTelemetryBytesPerScope)
-	e.AddRaxImm32(linuxX64MemoryTelemetryFixedBytes)
+	e.AddRaxImm32(
+		linuxX64MemoryTelemetryHeaderBytes + linuxX64MemoryTelemetryProcessOnlyBytes,
+	)
 	e.MovMem64RbpDispRax(telemetryLocalRequired)
 }
 
@@ -215,8 +269,7 @@ func emitTelemetryWriteHeader(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(40)
 	e.MovRaxFromRbpDisp(telemetryLocalDirectoryCount)
 	e.Emit(0x48, 0x6b, 0xc0, byte(linuxX64MemoryTelemetryRecordsPerScope))
-	e.AddRaxImm32(linuxX64MemoryTelemetryProcessRecords -
-		linuxX64MemoryTelemetryRecordsPerScope)
+	e.AddRaxImm32(linuxX64MemoryTelemetryProcessOnlyRecords)
 	e.MovMem64RdiDispRax(48)
 	digest := runtimeabi.MemoryRuntimeV2FullProviderDigest()
 	for word := 0; word < len(digest)/8; word++ {
@@ -283,14 +336,10 @@ func emitTelemetryWriteDomainScopes(e *x64.Emitter) {
 	e.TestRaxRax()
 	noArenaAt := e.JzRel32()
 	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(linuxX64MemoryDomainHeaderVirginCursorOffset)
-	e.TestEaxEax()
-	noIssuedAt := e.JzRel32()
-	e.SubEaxImm32(1)
-	e.MovMem64RbpDispRax(telemetryLocalScopeRemaining)
-	e.MovRaxRdi()
-	e.AddRaxImm32(linuxX64MemoryDomainHeaderBytes + linuxX64MemoryDomainSlotBytes)
+	e.AddRaxImm32(linuxX64MemoryDomainHeaderBytes)
 	e.MovMem64RbpDispRax(telemetryLocalScopeCursor)
+	e.MovEaxFromRdiDisp(linuxX64MemoryDomainHeaderVirginCursorOffset)
+	e.MovMem64RbpDispRax(telemetryLocalScopeRemaining)
 	loopAt := len(e.Buf)
 	e.MovRaxFromRbpDisp(telemetryLocalScopeRemaining)
 	e.TestRaxRax()
@@ -317,7 +366,6 @@ func emitTelemetryWriteDomainScopes(e *x64.Emitter) {
 	backAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, backAt, loopAt)
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, noIssuedAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
 }
 
@@ -369,59 +417,59 @@ func emitTelemetryWriteScope(
 	emitWorkerMovRdxFromRbpDisp(e, telemetryLocalDestination)
 	e.Emit(0x48, 0x29, 0xd0) // sub rax, rdx
 	e.MovMem64RdiDispRax(24)
-	recordCount := linuxX64MemoryTelemetryRecordsPerScope
 	budgetMode := runtimeabi.MemoryTelemetryV4BudgetNA
-	if kind == runtimeabi.MemoryTelemetryV4ScopeProcess {
-		recordCount = linuxX64MemoryTelemetryProcessRecords
+	switch kind {
+	case runtimeabi.MemoryTelemetryV4ScopeProcess:
 		budgetMode = runtimeabi.MemoryTelemetryV4BudgetUnlimited
-	} else if domain {
+	case runtimeabi.MemoryTelemetryV4ScopeDomain:
 		budgetMode = runtimeabi.MemoryTelemetryV4BudgetFinite
 	}
-	entryTail := uint64(recordCount) |
+	entryTail := uint64(runtimeabi.MemoryTelemetryV4ScopeCounterCount(kind)) |
 		uint64(linuxX64MemoryTelemetryRecordBytes)<<32 |
 		uint64(budgetMode)<<48
-	emitTelemetryStoreImm64(e, 32, entryTail)
+	emitTelemetryStoreImm64(
+		e, runtimeabi.MemoryTelemetryV4DirectoryRecordCountOffset, entryTail,
+	)
 	if domain {
+		// The domain row publishes the exact slot budget, zero included.
 		e.MovRaxFromRbpDisp(telemetryLocalValueBase)
 		e.MovRdiRax()
-		e.MovRdxFromRdiDisp(linuxX64MemoryDomainBudgetOffset)
+		e.MovRaxFromRdiDisp(linuxX64MemoryDomainBudgetOffset)
+		e.MovRdxRax()
 		e.MovRaxFromRbpDisp(telemetryLocalDirectoryCursor)
 		e.MovRdiRax()
-		e.MovMem64RdiDispRdx(40)
+		e.MovMem64RdiDispRdx(runtimeabi.MemoryTelemetryV4DirectoryBudgetBytesOffset)
 	} else {
 		e.XorEaxEax()
-		e.MovMem64RdiDispRax(40)
+		e.MovMem64RdiDispRax(runtimeabi.MemoryTelemetryV4DirectoryBudgetBytesOffset)
 	}
 	e.MovRaxFromRbpDisp(telemetryLocalDirectoryCursor)
 	e.AddRaxImm32(linuxX64MemoryTelemetryDirectoryBytes)
 	e.MovMem64RbpDispRax(telemetryLocalDirectoryCursor)
-	emitTelemetryWriteCounterRecords(e, domain, kind, recordCount)
+	emitTelemetryWriteCounterRecords(e, domain, kind)
 }
 
 func emitTelemetryWriteCounterRecords(
 	e *x64.Emitter,
 	domain bool,
 	kind runtimeabi.MemoryTelemetryV4ScopeKind,
-	recordCount int,
 ) {
-	for counter := 1; counter <= recordCount; counter++ {
+	count := int(runtimeabi.MemoryTelemetryV4ScopeCounterCount(kind))
+	for counter := 1; counter <= count; counter++ {
 		e.MovRaxFromRbpDisp(telemetryLocalRecordCursor)
 		e.MovRdiRax()
 		e.MovEaxImm32(uint32(counter))
 		e.MovMem64RdiDispRax(0)
 		if counter > linuxX64MemoryTelemetryCounterCount {
-			switch runtimeabi.MemoryTelemetryV4CounterID(counter) {
-			case runtimeabi.MemoryTelemetryV4CounterDebugIslandVirtualCap:
-				emitTelemetryMovRaxImm64(
-					e, runtimeabi.MemoryRuntimeDebugIslandVirtualCapV4,
-				)
-			case runtimeabi.MemoryTelemetryV4CounterDebugIslandMappingCap:
-				emitTelemetryMovRaxImm64(
-					e, runtimeabi.MemoryRuntimeDebugIslandMappingCapV4,
-				)
-			default:
-				e.XorEaxEax()
+			// Process-only debug Island governor counters read the root
+			// fields directly; they have no per-scope storage.
+			id := runtimeabi.MemoryTelemetryV4CounterID(counter)
+			rootOffset, ok := telemetryProcessOnlyCounterRootOffsets[id]
+			if !ok {
+				panic("memory telemetry v4 counter without a root field")
 			}
+			emitWorkerLoadRootToRdi(e, telemetryLocalRoot)
+			e.MovRaxFromRdiDisp(rootOffset)
 		} else if domain {
 			emitTelemetryLoadDomainCounter(e, counter)
 		} else if runtimeabi.MemoryTelemetryV4CounterID(counter) ==
@@ -445,13 +493,13 @@ func emitTelemetryWriteCounterRecords(
 
 func emitTelemetryLoadProcessCurrentCounter(e *x64.Emitter, counter int) bool {
 	rootOffset := int32(-1)
-	switch runtimeabi.MemoryTelemetryV3CounterID(counter) {
-	case runtimeabi.MemoryTelemetryV3CounterLiveAllocations:
+	switch runtimeabi.MemoryTelemetryV4CounterID(counter) {
+	case runtimeabi.MemoryTelemetryV4CounterLiveAllocations:
 		rootOffset = linuxX64MemoryRootLiveCountOffset
-	case runtimeabi.MemoryTelemetryV3CounterRemotePending,
-		runtimeabi.MemoryTelemetryV3CounterQueueDepth:
+	case runtimeabi.MemoryTelemetryV4CounterRemotePending,
+		runtimeabi.MemoryTelemetryV4CounterQueueDepth:
 		rootOffset = linuxX64MemoryRootRemoteCountOffset
-	case runtimeabi.MemoryTelemetryV3CounterWorkerCount:
+	case runtimeabi.MemoryTelemetryV4CounterWorkerCount:
 		rootOffset = linuxX64MemoryRootWorkerCountOffset
 	}
 	if rootOffset < 0 {
@@ -464,18 +512,18 @@ func emitTelemetryLoadProcessCurrentCounter(e *x64.Emitter, counter int) bool {
 
 func emitTelemetryLoadDomainCounter(e *x64.Emitter, counter int) {
 	offset := int32(-1)
-	switch runtimeabi.MemoryTelemetryV3CounterID(counter) {
-	case runtimeabi.MemoryTelemetryV3CounterRequestedBytes:
+	switch runtimeabi.MemoryTelemetryV4CounterID(counter) {
+	case runtimeabi.MemoryTelemetryV4CounterRequestedBytes:
 		offset = linuxX64MemoryDomainRequestedBytesOffset
-	case runtimeabi.MemoryTelemetryV3CounterUsableBytes:
+	case runtimeabi.MemoryTelemetryV4CounterUsableBytes:
 		offset = linuxX64MemoryDomainUsableBytesOffset
-	case runtimeabi.MemoryTelemetryV3CounterLiveBytes:
+	case runtimeabi.MemoryTelemetryV4CounterLiveBytes:
 		offset = linuxX64MemoryDomainLiveBytesOffset
-	case runtimeabi.MemoryTelemetryV3CounterPeakLiveBytes:
+	case runtimeabi.MemoryTelemetryV4CounterPeakLiveBytes:
 		offset = linuxX64MemoryDomainPeakLiveBytesOffset
-	case runtimeabi.MemoryTelemetryV3CounterLiveAllocations:
+	case runtimeabi.MemoryTelemetryV4CounterLiveAllocations:
 		offset = linuxX64MemoryDomainLiveBlocksOffset
-	case runtimeabi.MemoryTelemetryV3CounterRemotePending:
+	case runtimeabi.MemoryTelemetryV4CounterRemotePending:
 		offset = linuxX64MemoryDomainRemotePendingOffset
 	}
 	if offset < 0 {
@@ -553,7 +601,7 @@ func emitTelemetryLoadClassBase(
 
 func emitTelemetryAddLocalCounter(
 	e *x64.Emitter,
-	counter runtimeabi.MemoryTelemetryV3CounterID,
+	counter runtimeabi.MemoryTelemetryV4CounterID,
 	valueLocal int32,
 	value uint32,
 	subtract bool,
@@ -574,8 +622,8 @@ func emitTelemetryAddLocalCounter(
 }
 
 func emitTelemetryUpdatePeak(e *x64.Emitter) {
-	liveOffset := int32(runtimeabi.MemoryTelemetryV3CounterLiveBytes-1) * 8
-	peakOffset := int32(runtimeabi.MemoryTelemetryV3CounterPeakLiveBytes-1) * 8
+	liveOffset := int32(runtimeabi.MemoryTelemetryV4CounterLiveBytes-1) * 8
+	peakOffset := int32(runtimeabi.MemoryTelemetryV4CounterPeakLiveBytes-1) * 8
 	e.MovRaxFromRdiDisp(liveOffset)
 	e.MovRdxFromRdiDisp(peakOffset)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
@@ -594,35 +642,35 @@ func emitTelemetryAllocationForBase(
 	reused bool,
 ) {
 	emitTelemetryAddLocalCounter(
-		e, runtimeabi.MemoryTelemetryV3CounterRequestedBytes,
+		e, runtimeabi.MemoryTelemetryV4CounterRequestedBytes,
 		requestedLocal, 0, false,
 	)
-	for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-		runtimeabi.MemoryTelemetryV3CounterUsableBytes,
-		runtimeabi.MemoryTelemetryV3CounterLiveBytes,
+	for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+		runtimeabi.MemoryTelemetryV4CounterUsableBytes,
+		runtimeabi.MemoryTelemetryV4CounterLiveBytes,
 	} {
 		emitTelemetryAddLocalCounter(e, counter, usableLocal, 0, false)
 	}
 	emitTelemetryAddLocalCounter(
-		e, runtimeabi.MemoryTelemetryV3CounterLiveAllocations, 0, 1, false,
+		e, runtimeabi.MemoryTelemetryV4CounterLiveAllocations, 0, 1, false,
 	)
 	emitTelemetryAddLocalCounter(
-		e, runtimeabi.MemoryTelemetryV3CounterAllocSuccess, 0, 1, false,
+		e, runtimeabi.MemoryTelemetryV4CounterAllocSuccess, 0, 1, false,
 	)
 	if reused {
 		emitTelemetryAddLocalCounter(
-			e, runtimeabi.MemoryTelemetryV3CounterReuse, 0, 1, false,
+			e, runtimeabi.MemoryTelemetryV4CounterReuse, 0, 1, false,
 		)
 	}
 	if reserved {
 		emitTelemetryAddLocalCounter(
-			e, runtimeabi.MemoryTelemetryV3CounterReservedBytes,
+			e, runtimeabi.MemoryTelemetryV4CounterReservedBytes,
 			mappingLocal, 0, false,
 		)
 	}
 	if committed {
 		emitTelemetryAddLocalCounter(
-			e, runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
+			e, runtimeabi.MemoryTelemetryV4CounterCommittedBytes,
 			mappingLocal, 0, false,
 		)
 	}
@@ -645,7 +693,7 @@ func emitTelemetryDirectAllocationCommitted(
 		func(out *x64.Emitter) {
 			emitTelemetryLoadClassBase(
 				out, allocateLocalRoot, 0,
-				int(runtimeabi.MemoryTelemetryV3DirectClassID),
+				int(runtimeabi.MemoryTelemetryV4DirectClassID),
 			)
 		},
 	} {
@@ -662,7 +710,7 @@ func emitTelemetryDirectAllocationCommitted(
 		if cacheDecrease {
 			emitTelemetryAddLocalCounter(
 				e,
-				runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes,
+				runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes,
 				allocateLocalUsable,
 				0,
 				true,
@@ -682,13 +730,13 @@ func emitTelemetryDirectDropBegin(e *x64.Emitter) {
 		func(out *x64.Emitter) {
 			emitTelemetryLoadClassBase(
 				out, dropLocalRoot, 0,
-				int(runtimeabi.MemoryTelemetryV3DirectClassID),
+				int(runtimeabi.MemoryTelemetryV4DirectClassID),
 			)
 		},
 	} {
 		loadBase(e)
 		emitTelemetryAddLocalCounter(
-			e, runtimeabi.MemoryTelemetryV3CounterDropBegin, 0, 1, false,
+			e, runtimeabi.MemoryTelemetryV4CounterDropBegin, 0, 1, false,
 		)
 	}
 }
@@ -704,19 +752,19 @@ func emitTelemetryDirectDropComplete(e *x64.Emitter, cached bool) {
 		func(out *x64.Emitter) {
 			emitTelemetryLoadClassBase(
 				out, dropLocalRoot, 0,
-				int(runtimeabi.MemoryTelemetryV3DirectClassID),
+				int(runtimeabi.MemoryTelemetryV4DirectClassID),
 			)
 		},
 	} {
 		loadBase(e)
 		emitTelemetryAddLocalCounter(
-			e, runtimeabi.MemoryTelemetryV3CounterRequestedBytes,
+			e, runtimeabi.MemoryTelemetryV4CounterRequestedBytes,
 			dropLocalSpanBlockSize, 0, true,
 		)
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterUsableBytes,
-			runtimeabi.MemoryTelemetryV3CounterLiveBytes,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterUsableBytes,
+			runtimeabi.MemoryTelemetryV4CounterLiveBytes,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes,
 		} {
 			emitTelemetryAddLocalCounter(
 				e, counter, dropLocalUsable, 0, true,
@@ -724,22 +772,22 @@ func emitTelemetryDirectDropComplete(e *x64.Emitter, cached bool) {
 		}
 		emitTelemetryAddLocalCounter(
 			e,
-			runtimeabi.MemoryTelemetryV3CounterLiveAllocations,
+			runtimeabi.MemoryTelemetryV4CounterLiveAllocations,
 			0,
 			1,
 			true,
 		)
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterFreeComplete,
-			runtimeabi.MemoryTelemetryV3CounterLocalFree,
-			runtimeabi.MemoryTelemetryV3CounterDropComplete,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterFreeComplete,
+			runtimeabi.MemoryTelemetryV4CounterLocalFree,
+			runtimeabi.MemoryTelemetryV4CounterDropComplete,
 		} {
 			emitTelemetryAddLocalCounter(e, counter, 0, 1, false)
 		}
 		if cached {
-			for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-				runtimeabi.MemoryTelemetryV3CounterDecommittedBytes,
-				runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes,
+			for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+				runtimeabi.MemoryTelemetryV4CounterDecommittedBytes,
+				runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes,
 			} {
 				emitTelemetryAddLocalCounter(
 					e, counter, dropLocalUsable, 0, false,
@@ -747,11 +795,11 @@ func emitTelemetryDirectDropComplete(e *x64.Emitter, cached bool) {
 			}
 		} else {
 			emitTelemetryAddLocalCounter(
-				e, runtimeabi.MemoryTelemetryV3CounterReservedBytes,
+				e, runtimeabi.MemoryTelemetryV4CounterReservedBytes,
 				dropLocalUsable, 0, true,
 			)
 			emitTelemetryAddLocalCounter(
-				e, runtimeabi.MemoryTelemetryV3CounterReleasedBytes,
+				e, runtimeabi.MemoryTelemetryV4CounterReleasedBytes,
 				dropLocalUsable, 0, false,
 			)
 		}
@@ -794,7 +842,7 @@ func emitTelemetrySpanAllocationCommitted(
 		if cacheDecrease {
 			emitTelemetryAddLocalCounter(
 				e,
-				runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes,
+				runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes,
 				allocateLocalSpanBytes,
 				0,
 				true,
@@ -806,7 +854,7 @@ func emitTelemetrySpanAllocationCommitted(
 func emitTelemetrySpanDropBegin(e *x64.Emitter) {
 	emitTelemetrySpanForEachDropBase(e, func(out *x64.Emitter) {
 		emitTelemetryAddLocalCounter(
-			out, runtimeabi.MemoryTelemetryV3CounterDropBegin, 0, 1, false,
+			out, runtimeabi.MemoryTelemetryV4CounterDropBegin, 0, 1, false,
 		)
 	})
 }
@@ -815,14 +863,14 @@ func emitTelemetrySpanDropComplete(e *x64.Emitter) {
 	emitTelemetrySpanForEachDropBase(e, func(out *x64.Emitter) {
 		emitTelemetryAddLocalCounter(
 			out,
-			runtimeabi.MemoryTelemetryV3CounterRequestedBytes,
+			runtimeabi.MemoryTelemetryV4CounterRequestedBytes,
 			dropLocalRequested,
 			0,
 			true,
 		)
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterUsableBytes,
-			runtimeabi.MemoryTelemetryV3CounterLiveBytes,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterUsableBytes,
+			runtimeabi.MemoryTelemetryV4CounterLiveBytes,
 		} {
 			emitTelemetryAddLocalCounter(
 				out, counter, dropLocalSpanBlockSize, 0, true,
@@ -830,15 +878,15 @@ func emitTelemetrySpanDropComplete(e *x64.Emitter) {
 		}
 		emitTelemetryAddLocalCounter(
 			out,
-			runtimeabi.MemoryTelemetryV3CounterLiveAllocations,
+			runtimeabi.MemoryTelemetryV4CounterLiveAllocations,
 			0,
 			1,
 			true,
 		)
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterFreeComplete,
-			runtimeabi.MemoryTelemetryV3CounterLocalFree,
-			runtimeabi.MemoryTelemetryV3CounterDropComplete,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterFreeComplete,
+			runtimeabi.MemoryTelemetryV4CounterLocalFree,
+			runtimeabi.MemoryTelemetryV4CounterDropComplete,
 		} {
 			emitTelemetryAddLocalCounter(out, counter, 0, 1, false)
 		}
@@ -849,14 +897,14 @@ func emitTelemetrySpanMappingDecommitted(e *x64.Emitter, cached bool) {
 	emitTelemetrySpanForEachDropBase(e, func(out *x64.Emitter) {
 		emitTelemetryAddLocalCounter(
 			out,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes,
 			dropLocalSpanMapping,
 			0,
 			true,
 		)
 		emitTelemetryAddLocalCounter(
 			out,
-			runtimeabi.MemoryTelemetryV3CounterDecommittedBytes,
+			runtimeabi.MemoryTelemetryV4CounterDecommittedBytes,
 			dropLocalSpanMapping,
 			0,
 			false,
@@ -864,7 +912,7 @@ func emitTelemetrySpanMappingDecommitted(e *x64.Emitter, cached bool) {
 		if cached {
 			emitTelemetryAddLocalCounter(
 				out,
-				runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes,
+				runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes,
 				dropLocalSpanMapping,
 				0,
 				false,
@@ -875,9 +923,9 @@ func emitTelemetrySpanMappingDecommitted(e *x64.Emitter, cached bool) {
 
 func emitTelemetrySpanMappingReleased(e *x64.Emitter) {
 	emitTelemetrySpanForEachDropBase(e, func(out *x64.Emitter) {
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterReservedBytes,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterReservedBytes,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes,
 		} {
 			emitTelemetryAddLocalCounter(
 				out, counter, dropLocalSpanMapping, 0, true,
@@ -885,7 +933,7 @@ func emitTelemetrySpanMappingReleased(e *x64.Emitter) {
 		}
 		emitTelemetryAddLocalCounter(
 			out,
-			runtimeabi.MemoryTelemetryV3CounterReleasedBytes,
+			runtimeabi.MemoryTelemetryV4CounterReleasedBytes,
 			dropLocalSpanMapping,
 			0,
 			false,
@@ -917,20 +965,27 @@ func emitTelemetrySpanForEachDropBase(
 
 func emitTelemetryTrimRelease(e *x64.Emitter) {
 	for scope := 0; scope < 3; scope++ {
+		skipAt := -1
 		switch scope {
 		case 0:
 			emitTelemetryLoadProcessBase(e, allocateLocalRoot)
 		case 1:
+			// The final process trim runs after every worker has detached, and
+			// a foreign caller has no slot at all: that release belongs to no
+			// worker scope and is reported in the process and class scopes only.
+			e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
+			e.TestRaxRax()
+			skipAt = e.JzRel32()
 			emitTelemetryLoadWorkerBase(e, allocateLocalWorkerTLS)
 		case 2:
-			e.MovRaxFromRbpDisp(allocateLocalTrimKind)
+			e.MovRaxFromRbpDisp(allocateLocalAuthority)
 			e.TestRaxRax()
 			spanAt := e.JnzRel32()
 			emitTelemetryLoadClassBase(
 				e,
 				allocateLocalRoot,
 				0,
-				int(runtimeabi.MemoryTelemetryV3DirectClassID),
+				int(runtimeabi.MemoryTelemetryV4DirectClassID),
 			)
 			classDoneAt := e.JmpRel32()
 			patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
@@ -942,9 +997,9 @@ func emitTelemetryTrimRelease(e *x64.Emitter) {
 			)
 			patchMemoryRuntimeJump(e, classDoneAt, len(e.Buf))
 		}
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterReservedBytes,
-			runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterReservedBytes,
+			runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes,
 		} {
 			emitTelemetryAddLocalCounter(
 				e, counter, allocateLocalRemoteMapping, 0, true,
@@ -952,22 +1007,25 @@ func emitTelemetryTrimRelease(e *x64.Emitter) {
 		}
 		emitTelemetryAddLocalCounter(
 			e,
-			runtimeabi.MemoryTelemetryV3CounterReleasedBytes,
+			runtimeabi.MemoryTelemetryV4CounterReleasedBytes,
 			allocateLocalRemoteMapping,
 			0,
 			false,
 		)
+		if skipAt >= 0 {
+			patchMemoryRuntimeJump(e, skipAt, len(e.Buf))
+		}
 	}
 }
 
 func emitTelemetryRemoteEnqueue(ctx memoryRuntimeDropEmitter, span bool) {
 	e := ctx.e
 	addProcessAndClass := func(out *x64.Emitter) {
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue,
-			runtimeabi.MemoryTelemetryV3CounterRemotePending,
-			runtimeabi.MemoryTelemetryV3CounterQueueDepth,
-			runtimeabi.MemoryTelemetryV3CounterDropComplete,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterRemoteEnqueue,
+			runtimeabi.MemoryTelemetryV4CounterRemotePending,
+			runtimeabi.MemoryTelemetryV4CounterQueueDepth,
+			runtimeabi.MemoryTelemetryV4CounterDropComplete,
 		} {
 			emitTelemetryAddLocalCounter(out, counter, 0, 1, false)
 		}
@@ -983,21 +1041,21 @@ func emitTelemetryRemoteEnqueue(ctx memoryRuntimeDropEmitter, span bool) {
 			e,
 			dropLocalRoot,
 			0,
-			int(runtimeabi.MemoryTelemetryV3DirectClassID),
+			int(runtimeabi.MemoryTelemetryV4DirectClassID),
 		)
 	}
 	addProcessAndClass(e)
 	emitTelemetryLoadWorkerBase(e, dropLocalRemoteOwnerTLS)
-	for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-		runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue,
-		runtimeabi.MemoryTelemetryV3CounterRemotePending,
-		runtimeabi.MemoryTelemetryV3CounterQueueDepth,
+	for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+		runtimeabi.MemoryTelemetryV4CounterRemoteEnqueue,
+		runtimeabi.MemoryTelemetryV4CounterRemotePending,
+		runtimeabi.MemoryTelemetryV4CounterQueueDepth,
 	} {
 		emitTelemetryAddLocalCounter(e, counter, 0, 1, false)
 	}
 	emitTelemetryLoadWorkerBase(e, dropLocalCurrentTLS)
 	emitTelemetryAddLocalCounter(
-		e, runtimeabi.MemoryTelemetryV3CounterDropComplete, 0, 1, false,
+		e, runtimeabi.MemoryTelemetryV4CounterDropComplete, 0, 1, false,
 	)
 }
 
@@ -1005,78 +1063,58 @@ func emitTelemetryRemoteDrain(e *x64.Emitter, span bool) {
 	if span {
 		emitTelemetrySelectRemoteSpanClass(e)
 	}
-	usableLocal := allocateLocalRemoteMapping
-	if span {
-		usableLocal = allocateLocalSpanBlockSize
-	}
-	emitTelemetryRemoteDrainAt(
-		e,
-		span,
-		allocateLocalRoot,
-		allocateLocalWorkerTLS,
-		allocateLocalTelemetryRequested,
-		usableLocal,
-		allocateLocalSpanClassIndex,
-	)
-}
-
-func emitTelemetryRemoteDrainAt(
-	e *x64.Emitter,
-	span bool,
-	rootLocal int32,
-	workerLocal int32,
-	requestedLocal int32,
-	usableLocal int32,
-	classLocal int32,
-) {
 	for scope := 0; scope < 3; scope++ {
 		switch scope {
 		case 0:
-			emitTelemetryLoadProcessBase(e, rootLocal)
+			emitTelemetryLoadProcessBase(e, allocateLocalRoot)
 		case 1:
-			emitTelemetryLoadWorkerBase(e, workerLocal)
+			emitTelemetryLoadWorkerBase(e, allocateLocalWorkerTLS)
 		case 2:
 			if span {
 				emitTelemetryLoadClassBase(
 					e,
-					rootLocal,
-					classLocal,
+					allocateLocalRoot,
+					allocateLocalSpanClassIndex,
 					0,
 				)
 			} else {
 				emitTelemetryLoadClassBase(
 					e,
-					rootLocal,
+					allocateLocalRoot,
 					0,
-					int(runtimeabi.MemoryTelemetryV3DirectClassID),
+					int(runtimeabi.MemoryTelemetryV4DirectClassID),
 				)
 			}
 		}
 		emitTelemetryAddLocalCounter(
 			e,
-			runtimeabi.MemoryTelemetryV3CounterRequestedBytes,
-			requestedLocal,
+			runtimeabi.MemoryTelemetryV4CounterRequestedBytes,
+			allocateLocalTelemetryRequested,
 			0,
 			true,
 		)
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterUsableBytes,
-			runtimeabi.MemoryTelemetryV3CounterLiveBytes,
+		usableLocal := allocateLocalRemoteMapping
+		if span {
+			usableLocal = allocateLocalSpanBlockSize
+		}
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterUsableBytes,
+			runtimeabi.MemoryTelemetryV4CounterLiveBytes,
 		} {
 			emitTelemetryAddLocalCounter(
 				e, counter, usableLocal, 0, true,
 			)
 		}
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterLiveAllocations,
-			runtimeabi.MemoryTelemetryV3CounterRemotePending,
-			runtimeabi.MemoryTelemetryV3CounterQueueDepth,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterLiveAllocations,
+			runtimeabi.MemoryTelemetryV4CounterRemotePending,
+			runtimeabi.MemoryTelemetryV4CounterQueueDepth,
 		} {
 			emitTelemetryAddLocalCounter(e, counter, 0, 1, true)
 		}
-		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-			runtimeabi.MemoryTelemetryV3CounterFreeComplete,
-			runtimeabi.MemoryTelemetryV3CounterRemoteDrain,
+		for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+			runtimeabi.MemoryTelemetryV4CounterFreeComplete,
+			runtimeabi.MemoryTelemetryV4CounterRemoteDrain,
 		} {
 			emitTelemetryAddLocalCounter(e, counter, 0, 1, false)
 		}
@@ -1106,65 +1144,45 @@ func emitTelemetryRemoteMappingTransition(
 	span bool,
 	cached bool,
 ) {
-	emitTelemetryRemoteMappingTransitionAt(
-		e,
-		span,
-		cached,
-		allocateLocalRoot,
-		allocateLocalWorkerTLS,
-		allocateLocalRemoteMapping,
-		allocateLocalSpanClassIndex,
-	)
-}
-
-func emitTelemetryRemoteMappingTransitionAt(
-	e *x64.Emitter,
-	span bool,
-	cached bool,
-	rootLocal int32,
-	workerLocal int32,
-	mappingLocal int32,
-	classLocal int32,
-) {
 	for scope := 0; scope < 3; scope++ {
 		switch scope {
 		case 0:
-			emitTelemetryLoadProcessBase(e, rootLocal)
+			emitTelemetryLoadProcessBase(e, allocateLocalRoot)
 		case 1:
-			emitTelemetryLoadWorkerBase(e, workerLocal)
+			emitTelemetryLoadWorkerBase(e, allocateLocalWorkerTLS)
 		case 2:
 			if span {
 				emitTelemetryLoadClassBase(
 					e,
-					rootLocal,
-					classLocal,
+					allocateLocalRoot,
+					allocateLocalSpanClassIndex,
 					0,
 				)
 			} else {
 				emitTelemetryLoadClassBase(
 					e,
-					rootLocal,
+					allocateLocalRoot,
 					0,
-					int(runtimeabi.MemoryTelemetryV3DirectClassID),
+					int(runtimeabi.MemoryTelemetryV4DirectClassID),
 				)
 			}
 		}
 		emitTelemetryAddLocalCounter(
 			e,
-			runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
-			mappingLocal,
+			runtimeabi.MemoryTelemetryV4CounterCommittedBytes,
+			allocateLocalRemoteMapping,
 			0,
 			true,
 		)
 		if cached {
-			for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
-				runtimeabi.MemoryTelemetryV3CounterDecommittedBytes,
-				runtimeabi.MemoryTelemetryV3CounterDecommittedCacheBytes,
+			for _, counter := range []runtimeabi.MemoryTelemetryV4CounterID{
+				runtimeabi.MemoryTelemetryV4CounterDecommittedBytes,
+				runtimeabi.MemoryTelemetryV4CounterDecommittedCacheBytes,
 			} {
 				emitTelemetryAddLocalCounter(
 					e,
 					counter,
-					mappingLocal,
+					allocateLocalRemoteMapping,
 					0,
 					false,
 				)
@@ -1173,15 +1191,15 @@ func emitTelemetryRemoteMappingTransitionAt(
 		}
 		emitTelemetryAddLocalCounter(
 			e,
-			runtimeabi.MemoryTelemetryV3CounterReservedBytes,
-			mappingLocal,
+			runtimeabi.MemoryTelemetryV4CounterReservedBytes,
+			allocateLocalRemoteMapping,
 			0,
 			true,
 		)
 		emitTelemetryAddLocalCounter(
 			e,
-			runtimeabi.MemoryTelemetryV3CounterReleasedBytes,
-			mappingLocal,
+			runtimeabi.MemoryTelemetryV4CounterReleasedBytes,
+			allocateLocalRemoteMapping,
 			0,
 			false,
 		)
@@ -1195,14 +1213,14 @@ func emitTelemetryDomainMoveCommit(e *x64.Emitter) {
 	actorAt := e.JzRel32()
 	emitTelemetryAddLocalCounter(
 		e,
-		runtimeabi.MemoryTelemetryV3CounterTaskMovedBytes,
+		runtimeabi.MemoryTelemetryV4CounterTaskMovedBytes,
 		domainMoveLocalMovedBytes,
 		0,
 		false,
 	)
 	emitTelemetryAddLocalCounter(
 		e,
-		runtimeabi.MemoryTelemetryV3CounterTaskLogicalPayloadBytes,
+		runtimeabi.MemoryTelemetryV4CounterTaskLogicalPayloadBytes,
 		domainMoveLocalLogicalBytes,
 		0,
 		false,
@@ -1211,14 +1229,14 @@ func emitTelemetryDomainMoveCommit(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, actorAt, len(e.Buf))
 	emitTelemetryAddLocalCounter(
 		e,
-		runtimeabi.MemoryTelemetryV3CounterActorMovedBytes,
+		runtimeabi.MemoryTelemetryV4CounterActorMovedBytes,
 		domainMoveLocalMovedBytes,
 		0,
 		false,
 	)
 	emitTelemetryAddLocalCounter(
 		e,
-		runtimeabi.MemoryTelemetryV3CounterActorLogicalPayloadBytes,
+		runtimeabi.MemoryTelemetryV4CounterActorLogicalPayloadBytes,
 		domainMoveLocalLogicalBytes,
 		0,
 		false,

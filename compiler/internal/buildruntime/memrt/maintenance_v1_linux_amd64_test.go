@@ -273,7 +273,7 @@ func workerMaintenanceRemoteDropMainWithOptionsForTest(
 	doneJumps := make([]int, 0, 32)
 	var signalPatches maintenanceSignalPatchesForTest
 	emitMaintenanceTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -364,7 +364,9 @@ func workerMaintenanceRemoteDropMainWithOptionsForTest(
 		50,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	// Shutdown is reachable only from FROZEN; the exit coordinator runs the
+	// whole trim/freeze/shutdown/seal sequence the binding contract requires.
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -658,7 +660,7 @@ func workerMaintenanceEmptyDrainMainForTest(t *testing.T) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 8)
 	doneJumps := make([]int, 0, 16)
 	emitMaintenanceTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -724,7 +726,9 @@ func workerMaintenanceEmptyDrainMainForTest(t *testing.T) *tobj.Object {
 		28,
 		&doneJumps,
 	)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	// Shutdown is reachable only from FROZEN; the exit coordinator runs the
+	// whole trim/freeze/shutdown/seal sequence the binding contract requires.
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -759,7 +763,7 @@ func typedOwnerMaintenanceNativeMainForTest(t *testing.T) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 4)
 	doneJumps := make([]int, 0, 8)
 	emitMaintenanceTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -882,7 +886,7 @@ func typedOwnerIslandMaintenanceNativeMainForTest(t *testing.T) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 4)
 	doneJumps := make([]int, 0, 8)
 	emitMaintenanceTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,

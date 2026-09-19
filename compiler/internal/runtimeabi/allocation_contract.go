@@ -258,7 +258,7 @@ func heapContract(
 }
 
 func allocBytesContract() RuntimeAllocationContract {
-	contract := heapContract("core.__alloc_bytes_internal", AllocationZeroInvalidPrecondition)
+	contract := heapContract("core.alloc_bytes", AllocationZeroInvalidPrecondition)
 	contract.ReportHooks = append(contract.ReportHooks,
 		AllocationReportRawPointerBounds,
 		AllocationReportRawPointerBase,

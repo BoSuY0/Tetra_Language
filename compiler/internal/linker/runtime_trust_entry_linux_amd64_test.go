@@ -407,8 +407,12 @@ func TestRuntimeObjectManifestV1KernelMemrtAuthenticatesRetainedIslandTerminalPr
 	planVAddr := uint64(elf.LinuxX64BaseVaddr + layout.LifecyclePlanOffset)
 	evidenceVAddr := uint64(elf.LinuxX64BaseVaddr + layout.LifecycleEvidenceOffset)
 
+	// memrt publishes its private process root behind a pointer slot at the
+	// start of its own Data, followed by the root window and the status path.
+	// The successor aligns the root to a page, so the window is that much
+	// wider than the predecessor's 64-byte one.
 	const memoryRootBytesV1 = 16_384
-	const memoryRootAlignmentV1 = 64
+	const memoryRootAlignmentV1 = runtimeabi.MemoryRuntimeProcessRootAlignmentV1
 	const memoryStatusPathOffsetV1 = memoryRootAlignmentV1 - 1 + memoryRootBytesV1
 	statusPath := []byte("/proc/self/status\x00")
 	statusAt := bytes.Index(image.Data, statusPath)
@@ -699,7 +703,9 @@ func TestRuntimeObjectManifestV1KernelMemrtAuthenticatesRetiredRequestOwnerTermi
 	layout := elf.LinuxX64LayoutV8(len(image.Code), len(image.RData), len(image.Data), true)
 	dataVAddr := uint64(elf.LinuxX64BaseVaddr + layout.DataOffset)
 	evidenceVAddr := uint64(elf.LinuxX64BaseVaddr + layout.LifecycleEvidenceOffset)
-	const memoryStatusPathOffsetV1 = 64 - 1 + 16_384
+	// The successor aligns the private process root to a page: see the
+	// retained-Island proof above for the full Data shape.
+	const memoryStatusPathOffsetV1 = runtimeabi.MemoryRuntimeProcessRootAlignmentV1 - 1 + 16_384
 	statusPath := []byte("/proc/self/status\x00")
 	statusAt := bytes.Index(image.Data, statusPath)
 	if statusAt < memoryStatusPathOffsetV1 ||

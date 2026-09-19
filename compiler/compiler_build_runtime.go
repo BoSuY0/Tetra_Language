@@ -375,6 +375,26 @@ func normalizeNativeBuildTargetForLink(
 	return native, nil
 }
 
+func mainUsesInheritedMemoryCallABIV3(
+	checked *semantics.CheckedProgram,
+	mainName string,
+	opt BuildOptions,
+) bool {
+	if !opt.InheritedMemoryCallABIV3 || checked == nil {
+		return false
+	}
+	sig, ok := checked.FuncSigs[mainName]
+	if !ok {
+		return false
+	}
+	for _, effect := range sig.Effects {
+		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
 func linkNativeExecutable(
 	outputPath string,
 	native nativeBuildTarget,
@@ -1043,7 +1063,9 @@ func linkNativeExecutable(
 			return err
 		}
 	}
-	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)
+	mainUsesInheritedBinding := mainUsesInheritedMemoryCallABIV3(checked, mainName, opt)
+	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 &&
+		(objectsReferenceMemoryRuntimeV2(objects) || mainUsesInheritedBinding)
 	if ordinaryDynamicProduct != (native.triple == "linux-x64" &&
 		objectsHaveLinuxDynamicImportsV1(objects) && !opt.MemoryRuntimeV2) {
 		return fmt.Errorf("ordinary dynamic product classification changed after runtime selection")
@@ -1065,17 +1087,30 @@ func linkNativeExecutable(
 				mainReturnSlots,
 			)
 		}
-		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(
+		if mainParamSlots != 0 && mainParamSlots != 2 {
+			return fmt.Errorf(
+				"memory runtime v2 main %q takes %d slots, want 0 or 2",
+				mainName,
+				mainParamSlots,
+			)
+		}
+		// The linked main decides the pair, not the build option: a memory main
+		// that already takes (domain, allocator authority) receives the exact
+		// process binding, and a main that takes neither is called with neither.
+		mainUsesInheritedBinding = mainParamSlots == 2
+		entry, binding, err := buildruntime.BuildMemoryRuntimeV2EntryFuncsWithBinding(
 			mainName,
-			mainParamSlots,
+			mainUsesInheritedBinding,
 		)
 		if err != nil {
 			return err
 		}
-		if err := lower.VerifyFunc(entry); err != nil {
-			return err
+		for _, fn := range []ir.IRFunc{entry, binding} {
+			if err := lower.VerifyFunc(fn); err != nil {
+				return err
+			}
 		}
-		entryObject, err := native.codegen([]ir.IRFunc{entry}, nil)
+		entryObject, err := native.codegen([]ir.IRFunc{entry, binding}, nil)
 		if err != nil {
 			return err
 		}

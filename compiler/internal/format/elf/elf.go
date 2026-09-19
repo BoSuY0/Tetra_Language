@@ -9,9 +9,17 @@ import (
 )
 
 type Image struct {
-	Code              []byte
-	RData             []byte
-	Data              []byte
+	Code []byte
+	// RData is read-only initialized data placed after the code; RDataAlign is
+	// the alignment its objects asked for (a power of two, zero means default).
+	RData      []byte
+	RDataAlign int
+	Data       []byte
+	// BSSSize bytes of zero NOBITS memory follow the writable data at BSSAlign
+	// without occupying file bytes. LifecycleV1 images carve their own fixed
+	// NOBITS regions instead and leave these zero.
+	BSSSize           int
+	BSSAlign          int
 	LifecycleV1       bool
 	Lifecycle         *LifecycleMetadataV1
 	EntryOffset       uint64
@@ -57,6 +65,9 @@ type LinuxX64LayoutInfo struct {
 	LifecyclePageExtentBytes int
 	DataMemorySize           int
 	FileSize                 int
+	// BSSOffset is the file-relative offset a generic NOBITS region would start
+	// at; it is zero for LifecycleV1 images and for images without one.
+	BSSOffset int
 }
 
 type LinuxX32LayoutInfo struct {
@@ -77,8 +88,20 @@ func LinuxX64Layout(codeSize, dataSize int) LinuxX64LayoutInfo {
 	return LinuxX64LayoutV8(codeSize, 0, dataSize, false)
 }
 
+// NOBITSRequest describes a generic zero-filled region placed after the
+// writable data. It occupies memory but no file bytes.
+type NOBITSRequest struct {
+	Size  int
+	Align int
+}
+
+// LinuxX64LayoutV8 places the segments of a static linux-x64 image. A
+// LifecycleV1 image carves its own fixed control, evidence and plan pages; any
+// other image may instead request one generic NOBITS region through nobits.
 func LinuxX64LayoutV8(
-	codeSize, rdataSize, dataSize int, lifecycleV1 bool,
+	codeSize, rdataSize, dataSize int,
+	lifecycleV1 bool,
+	nobits ...NOBITSRequest,
 ) LinuxX64LayoutInfo {
 	const (
 		elfHeaderSize  = 64
@@ -111,7 +134,17 @@ func LinuxX64LayoutV8(
 		dataFileSize = controlOffset - dataOffset
 		dataMemorySize = dataFileSize + LifecyclePageExtentBytesV1
 	}
+	bssOffset := 0
+	if !lifecycleV1 && len(nobits) != 0 && nobits[0].Size > 0 {
+		align := nobits[0].Align
+		if align <= 0 {
+			align = 16
+		}
+		bssOffset = alignUp(dataEnd, align)
+		dataMemorySize = bssOffset - dataOffset + nobits[0].Size
+	}
 	return LinuxX64LayoutInfo{
+		BSSOffset:                bssOffset,
 		CodeOffset:               codeOffset,
 		RDataOffset:              rdataOffset,
 		DataOffset:               dataOffset,
@@ -217,6 +250,7 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 		len(img.RData),
 		len(img.Data),
 		img.LifecycleV1,
+		NOBITSRequest{Size: img.BSSSize, Align: img.BSSAlign},
 	)
 	entry := uint64(LinuxX64BaseVaddr+layout.CodeOffset) + img.EntryOffset
 

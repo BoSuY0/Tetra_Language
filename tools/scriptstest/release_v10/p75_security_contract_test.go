@@ -37,9 +37,9 @@ const (
 		"validate-p75-security-contract.py"
 	p75TestRelative = "tools/scriptstest/release_v10/" +
 		"p75_security_contract_test.go"
-	p75GraphSHA256      = "11cbc3cf54d1f80b86f873acd9d81795f072bee7e7b4be1b081751957c35caa0"
-	p75AuthoritySHA256  = "319d6e93bedf32f3ba8040dd7f3b6a8b5c6b5588331742476d8b89ff920eed3f"
-	p75GraphValueSHA256 = "77d82b0a24c667307cbbd77cda870b5a770db57d9377b5278a2af00ba1e275f1"
+	p75GraphSHA256      = "78e06c10073c744547744b934f8d81620deda49b64e72b857eb8c2a2d48b2843"
+	p75AuthoritySHA256  = "46e41395a17ea4d9cd3fb17f09d9665b71efd47eaf6c32574d6a0d8c6b2f85e6"
+	p75GraphValueSHA256 = "66e5839cd4f3697b851f72f451d746d3f359674b116467f18c6f4e55f122e9cd"
 )
 
 type p75AuthorityNode struct {
@@ -702,8 +702,8 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 		{
 			name: "predecessor_graph",
 			current: [2]string{
-				"11cbc3cf54d1f80b86f873acd9d81795",
-				"f072bee7e7b4be1b081751957c35caa0",
+				"78e06c10073c744547744b934f8d8162",
+				"0deda49b64e72b857eb8c2a2d48b2843",
 			},
 			predecessor: [2]string{
 				"cb033d5c0cb09d6bc748eafeca1ed52d",
@@ -726,8 +726,8 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 		{
 			name: "predecessor_closure",
 			current: [2]string{
-				"319d6e93bedf32f3ba8040dd7f3b6a8",
-				"b5c6b5588331742476d8b89ff920eed3f",
+				"46e41395a17ea4d9cd3fb17f09d9665b",
+				"71efd47eaf6c32574d6a0d8c6b2f85e6",
 			},
 			predecessor: [2]string{
 				"1fd831b60b1b33e91406ccbf3013556f",
@@ -738,8 +738,8 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 		{
 			name: "predecessor_graph_value",
 			current: [2]string{
-				"77d82b0a24c667307cbbd77cda870b5a",
-				"770db57d9377b5278a2af00ba1e275f1",
+				"66e5839cd4f3697b851f72f451d746d3",
+				"f359674b116467f18c6f4e55f122e9cd",
 			},
 			predecessor: [2]string{
 				"2f6af3b4dd6ec3cd85d7e0b379770e6",
@@ -750,8 +750,8 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 		{
 			name: "predecessor_contract_projection",
 			current: [2]string{
-				"a5b05e569fbf1b668a14ffd872530176c",
-				"cc2af5eb6a9ef0d53afe7280ba7a1ff",
+				"246dd92ab1785c99f16fc024f118277f",
+				"9e09414f5c516c562bc7b2f9e52ba4cf",
 			},
 			predecessor: [2]string{
 				"4c0d7546f107345c2fb63244dade4e43",

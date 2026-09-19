@@ -76,12 +76,12 @@ Audited source SHA-256 values:
 The authoritative security input is the versioned 18-node, 37-edge graph in:
 
 - `docs/contracts/release/v1-security-authority-graph.v1.json`, SHA-256
-  `11cbc3cf54d1f80b86f873acd9d81795f072bee7e7b4be1b081751957c35caa0`;
+  `78e06c10073c744547744b934f8d81620deda49b64e72b857eb8c2a2d48b2843`;
 - `docs/contracts/release/v1-security-authority-graph.v1.schema.json`, SHA-256
   `84006ec7c2dac91070e599a3c4c9434d480c31d1b45e161e3510db655e773332`;
 - `docs/architecture/security_authority_graph_v1.md`, which freezes authority
   closure SHA-256
-  `319d6e93bedf32f3ba8040dd7f3b6a8b5c6b5588331742476d8b89ff920eed3f`.
+  `46e41395a17ea4d9cd3fb17f09d9665b71efd47eaf6c32574d6a0d8c6b2f85e6`.
 
 The Supply Chain node has one semantic owner, V1-104, and exactly seven direct
 parents: Broker readiness, Broker supervision, control-seal evidence,
@@ -1343,10 +1343,10 @@ cannot substitute for a changed parent digest.
 schema=tetra.security.supply-chain.v1
 decision=TD-013-P
 implementation_owner=V1-104
-parent.BROKER_READINESS.projection_sha256=c55a30ed4a9d72f80c0380a6e8d89c4d446e04e67b0ef3603932cef7a4b86455
-parent.BROKER_SUPERVISION.projection_sha256=27db207f289000c16aab3f76f58545228e39228dcc1b00cca670607e0e321bef
-parent.CONTROL_SEAL_EVIDENCE.projection_sha256=df7c628c97ba7f39db6d73db42bc489d1298cf0d95165bfcbd7c0400d7d07684
-parent.RUNTIME_OBJECT_TRUST.projection_sha256=d922e050b19b0400fc03592b3410312c67fe4971df665d0f6d89940ea9f2dc26
+parent.BROKER_READINESS.projection_sha256=f15c14713dae217c392607697e853d550abc4b0bed8aed2c15734f7f025d3213
+parent.BROKER_SUPERVISION.projection_sha256=a241118c6303be51900f657fdc28234e8513dd4dea569701d62ab8323beac2f1
+parent.CONTROL_SEAL_EVIDENCE.projection_sha256=84ad5b1f637aa2e1d8df3e1a0e2cd6cdff130fd62f4d602fbe8813b524052202
+parent.RUNTIME_OBJECT_TRUST.projection_sha256=68162a20c4183a6ad25f324e36ec3536efdd348e6b69f0dd3d176fb9ae81a2e5
 parent.SECURITY_PRIVACY.projection_sha256=0a3f63b8587006fb0553d554f757349f92d0c9f2fcb4c3bc949eff9590d1384d
 parent.SURFACE_HOST_CAPABILITY.projection_sha256=776f2bdeb0e83bb80cab8d1438ea571d0206149350e1b330540fee11c3f4074f
 parent.ACTOR_CREDENTIAL_RUNTIME.projection_sha256=b426a7582f2aebbfe0c98fcdd937e452e962fbe4e86bd4f2eafa67d3b52d25c4
@@ -1369,7 +1369,7 @@ fallback=FORBIDDEN
 <!-- END SUPPLY_CHAIN_SECURITY_V1 -->
 <!-- TETRA-AUTHORITY-DIGEST-V1
 entry_id=7940227594b8df701723a56ffffb706be2e499a7d982589113b643f2a295061c
-payload_sha256=68293311d04dede607f263fac802be61e7100d519295b4e8170a20429ad6028c
+payload_sha256=f65a23b151c9be71a7a27b2dd0a6fd8774523a48fd8607b824c5909a47420d7b
 -->
 
 The exact inner UTF-8/LF bytes with one final LF form this projection.

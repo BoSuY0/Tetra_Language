@@ -223,7 +223,7 @@ func emitMemoryRuntimeWorkerMaintenanceV1(ctx maintenanceRuntimeEmitterV1) int {
 	notAttachedPatches = append(notAttachedPatches, e.JnzRel32())
 	digest := runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1()
 	for word := 0; word < 4; word++ {
-		e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteRouteDigestOffset + int32(word*8))
+		e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteRouteLayoutDigestOffset + int32(word*8))
 		emitDomainMovRdxImm64(
 			e,
 			binary.LittleEndian.Uint64(digest[word*8:(word+1)*8]),

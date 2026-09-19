@@ -194,7 +194,7 @@ Every path is a normalized repository-relative path.
     owner=V1-073R
     owner_output_ordinal=1
     projection_bytes=1210
-    sha256=c5f245562357cd2a31d9f2f1376c7ef455275cacf904b720fbfcaa21bdf26784
+    sha256=b58202549285c0941bd73e25d7781e7e09ae8aef490e62a68dcd2c3f887b5666
 
 ### BROKER_ALLOCATOR
 
@@ -214,7 +214,7 @@ Every path is a normalized repository-relative path.
     owner=V1-074
     owner_output_ordinal=1
     projection_bytes=1456
-    sha256=c55a30ed4a9d72f80c0380a6e8d89c4d446e04e67b0ef3603932cef7a4b86455
+    sha256=f15c14713dae217c392607697e853d550abc4b0bed8aed2c15734f7f025d3213
 
 ### BROKER_SUPERVISION
 
@@ -224,7 +224,7 @@ Every path is a normalized repository-relative path.
     owner=V1-074
     owner_output_ordinal=2
     projection_bytes=1009
-    sha256=27db207f289000c16aab3f76f58545228e39228dcc1b00cca670607e0e321bef
+    sha256=a241118c6303be51900f657fdc28234e8513dd4dea569701d62ab8323beac2f1
 
 ### CONTROL_SEAL_EVIDENCE
 
@@ -234,7 +234,7 @@ Every path is a normalized repository-relative path.
     owner=V1-042S
     owner_output_ordinal=1
     projection_bytes=1358
-    sha256=df7c628c97ba7f39db6d73db42bc489d1298cf0d95165bfcbd7c0400d7d07684
+    sha256=84ad5b1f637aa2e1d8df3e1a0e2cd6cdff130fd62f4d602fbe8813b524052202
 
 ### EXECUTION_KERNEL_SECURITY
 
@@ -254,7 +254,7 @@ Every path is a normalized repository-relative path.
     owner=V1-042
     owner_output_ordinal=2
     projection_bytes=1139
-    sha256=d015c60ada41b606d32ad928fadf7d452181355c67361a57097871adbd6bf474
+    sha256=f22d25fba1d46036dc63bcabcc5fad5363b40a9283065da310f86ecac7df5c72
 
 ### LINUX_CONTROL_FLOW
 
@@ -284,7 +284,7 @@ Every path is a normalized repository-relative path.
     owner=V1-032R
     owner_output_ordinal=1
     projection_bytes=753
-    sha256=d922e050b19b0400fc03592b3410312c67fe4971df665d0f6d89940ea9f2dc26
+    sha256=68162a20c4183a6ad25f324e36ec3536efdd348e6b69f0dd3d176fb9ae81a2e5
 
 ### SECCOMP_COMPILER
 
@@ -324,7 +324,7 @@ Every path is a normalized repository-relative path.
     owner=V1-104
     owner_output_ordinal=1
     projection_bytes=1534
-    sha256=68293311d04dede607f263fac802be61e7100d519295b4e8170a20429ad6028c
+    sha256=f65a23b151c9be71a7a27b2dd0a6fd8774523a48fd8607b824c5909a47420d7b
 
 ### SURFACE_HOST_CAPABILITY
 
@@ -540,11 +540,11 @@ The authority-closure preimage is:
 
 The preimage is 10,378 bytes. Its SHA-256 is:
 
-    319d6e93bedf32f3ba8040dd7f3b6a8b5c6b5588331742476d8b89ff920eed3f
+    46e41395a17ea4d9cd3fb17f09d9665b71efd47eaf6c32574d6a0d8c6b2f85e6
 
 The graph file SHA-256 is:
 
-    11cbc3cf54d1f80b86f873acd9d81795f072bee7e7b4be1b081751957c35caa0
+    78e06c10073c744547744b934f8d81620deda49b64e72b857eb8c2a2d48b2843
 
 A semantic graph-value digest is also available. Recursively sort object keys,
 emit canonical compact JSON with no insignificant whitespace or final LF, then
@@ -556,7 +556,7 @@ hash:
 
 The canonical value has 9,804 bytes. Its domain-separated SHA-256 is:
 
-    77d82b0a24c667307cbbd77cda870b5a770db57d9377b5278a2af00ba1e275f1
+    66e5839cd4f3697b851f72f451d746d3f359674b116467f18c6f4e55f122e9cd
 
 The architecture input digest uses the same FRAME operation:
 
@@ -993,9 +993,9 @@ claim_scope=ARCHITECTURE_ONLY
 node_count=18
 edge_count=37
 graph_schema=tetra.v1.security-authority-graph.v2
-graph_sha256=11cbc3cf54d1f80b86f873acd9d81795f072bee7e7b4be1b081751957c35caa0
-authority_sha256=319d6e93bedf32f3ba8040dd7f3b6a8b5c6b5588331742476d8b89ff920eed3f
-graph_value_sha256=77d82b0a24c667307cbbd77cda870b5a770db57d9377b5278a2af00ba1e275f1
+graph_sha256=78e06c10073c744547744b934f8d81620deda49b64e72b857eb8c2a2d48b2843
+authority_sha256=46e41395a17ea4d9cd3fb17f09d9665b71efd47eaf6c32574d6a0d8c6b2f85e6
+graph_value_sha256=66e5839cd4f3697b851f72f451d746d3f359674b116467f18c6f4e55f122e9cd
 report_schema=tetra.release.security-architecture-validation-report.v2
 success=PLAN_CONSISTENT_ONLY
 implementation_evidence=NOT_EVALUATED
@@ -1019,4 +1019,4 @@ Projection bytes: 1,091.
 
 Projection SHA-256:
 
-    a5b05e569fbf1b668a14ffd872530176ccc2af5eb6a9ef0d53afe7280ba7a1ff
+    246dd92ab1785c99f16fc024f118277f9e09414f5c516c562bc7b2f9e52ba4cf

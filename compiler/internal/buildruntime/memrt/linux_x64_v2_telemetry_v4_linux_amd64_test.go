@@ -45,8 +45,13 @@ func TestLinuxX64TelemetrySnapshotUsesCurrentV4Wire(t *testing.T) {
 		header.TotalBytes != uint64(len(output)) {
 		t.Fatalf("telemetry v4 header = %+v, bytes=%d", header, len(output))
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err == nil {
-		t.Fatal("current telemetry output was accepted as stale v3")
+	// The stale v3 wire no longer has a decoder in this tree, so the rejection
+	// is proved the way runtimeabi proves it: the current snapshot carrying the
+	// retired magic must not validate.
+	stale := append([]byte(nil), output...)
+	copy(stale[runtimeabi.MemoryTelemetryV4HeaderMagicOffset:], "TETMEM3\x00")
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(stale); err == nil {
+		t.Fatal("telemetry output carrying the stale v3 magic was accepted")
 	}
 	entry, err := runtimeabi.DecodeMemoryTelemetryV4DirectoryEntry(
 		output[runtimeabi.MemoryRuntimeTelemetryHeaderBytesV4:],

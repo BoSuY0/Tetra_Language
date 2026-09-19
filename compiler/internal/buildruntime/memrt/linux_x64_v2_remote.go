@@ -141,7 +141,7 @@ func emitWorkerEnsureRemoteRoute(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, bytesAt, len(e.Buf))
 	digest := runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1()
 	for word := 0; word < 4; word++ {
-		e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteRouteDigestOffset + int32(word*8))
+		e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteRouteLayoutDigestOffset + int32(word*8))
 		emitDomainMovRdxImm64(
 			e,
 			binary.LittleEndian.Uint64(
@@ -258,6 +258,10 @@ func emitWorkerPublishRemoteRouteOpen(e *x64.Emitter) {
 
 func emitWorkerCloseRemoteRoute(e *x64.Emitter) {
 	emitWorkerLoadRemoteRouteToRdi(e, workerDetachLocalRoot, workerDetachLocalTLS)
+	// Admission close proves every route counter zero. A remote publisher can
+	// never mutate a CLOSING or REVOKED route, so a live allocation left behind
+	// by its owner would be unfreeable: detach cannot close a route with a
+	// nonzero owner-live count.
 	for _, offset := range []int32{
 		linuxX64MemoryRemoteRouteOwnerLiveCountOffset,
 		linuxX64MemoryRemoteRouteOwnerLiveLogicalOffset,
@@ -521,23 +525,17 @@ func emitMemoryRuntimeShutdownRemoteArena(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
 }
 
-func emitWorkerDrainRemoteIfPresent(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(workerDetachLocalRoot)
-	e.MovMem64RbpDispRax(allocateLocalRoot)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteArenaOffset)
-	e.TestRaxRax()
-	noRemoteAt := e.JzRel32()
-	e.MovMem64RbpDispRax(allocateLocalRemoteArena)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootPageMapArenaOffset)
-	e.MovMem64RbpDispRax(allocateLocalPageMapArena)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectMetadataOffset)
-	e.MovMem64RbpDispRax(allocateLocalMetadataArena)
-	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
-	e.MovMem64RbpDispRax(allocateLocalWorkerTLS)
-	emitAllocateDrainRemoteSpansLocked(e)
-	emitAllocateDrainRemoteDirectLocked(e)
-	patchMemoryRuntimeJump(e, noRemoteAt, len(e.Buf))
+// emitAllocateRemoteCorruptReturn leaves a remote-facing locked path that has
+// observed state the owner cannot trust. MemrtRemoteLaneV1 carries no lock
+// word, so there is nothing to release here: the lane is single-consumer and
+// the registry lock is the only lock the caller holds.
+func emitAllocateRemoteCorruptReturn(e *x64.Emitter) {
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
+}
+
+// emitAllocateRemoteLockedOSError is the same exit for a failed syscall.
+func emitAllocateRemoteLockedOSError(e *x64.Emitter) {
+	emitAllocateLockedOSError(e)
 }
 
 func legacyEmitDropMaybeRemote(ctx memoryRuntimeDropEmitter, span bool) {

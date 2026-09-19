@@ -230,11 +230,14 @@ func testLinuxX64TelemetryRemoteEquality(
 	if allocationClass.ClassIndex < 0 {
 		classID = uint64(runtimeabi.MemoryTelemetryV4DirectClassID)
 	}
-	path := linkRemoteMaintenanceRootProbeBinaryForTest(
+	candidate, err := buildLinuxX64TelemetryCandidateObject()
+	if err != nil {
+		t.Fatalf("buildLinuxX64TelemetryCandidateObject: %v", err)
+	}
+	path := linkLifecycleConcurrentBinaryForTest(
 		t,
-		func(rootProbe maintenanceRootProbeForTest) *tobj.Object {
-			return telemetryRemoteSpanMainObjectForTest(requested, rootProbe)
-		},
+		addLifecycleRootProbeForTest(candidate),
+		telemetryRemoteSpanMainObjectForTest(requested),
 		"telemetry-remote-"+allocationKind,
 	)
 	output, err := exec.Command(path).Output()
@@ -306,8 +309,8 @@ func TestLinuxX64TelemetryWorkerAndDomainScopesAreCanonical(t *testing.T) {
 		t.Fatalf("worker/domain header = %+v, %v", header, err)
 	}
 	entries := telemetryDirectoryEntriesForTest(t, output)
-	parentHandle := uint64(0x0000000100000002)
-	childHandle := uint64(0x0000000100000003)
+	parentHandle := uint64(0x0000000200000001)
+	childHandle := uint64(0x0000000300000002)
 	wantPrefix := []runtimeabi.MemoryTelemetryV4DirectoryEntry{
 		{
 			ScopeKind: runtimeabi.MemoryTelemetryV4ScopeProcess,
@@ -557,7 +560,7 @@ func telemetrySnapshotMainObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 4)
 	doneJumps := make([]int, 0, 8)
 	emitWorkerTestPrologue(e)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -623,7 +626,7 @@ func telemetrySnapshotMainObjectForTest() *tobj.Object {
 	unmappedAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, 75, &doneJumps)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -654,7 +657,7 @@ func telemetrySizingMainObjectForTest() *tobj.Object {
 	emitLifecycleFailureForTest(e, 141, &doneJumps)
 	patchMemoryRuntimeJump(e, preInitSizeZeroAt, len(e.Buf))
 
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 142, &doneJumps,
 	)
@@ -741,7 +744,7 @@ func telemetrySizingMainObjectForTest() *tobj.Object {
 	patchMemoryRuntimeJump(e, undersizedUnmappedAt, len(e.Buf))
 
 	emitTelemetrySnapshotWriteForTest(e, &relocs, 153, &doneJumps)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleExitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 158, &doneJumps,
 	)
@@ -763,8 +766,8 @@ func telemetryLifecycleMainObjectForTest(requested uint32) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 12)
 	doneJumps := make([]int, 0, 16)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(48)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	e.SubRspImm32(32)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -779,7 +782,7 @@ func telemetryLifecycleMainObjectForTest(requested uint32) *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -855,22 +858,26 @@ func telemetryLifecycleMainObjectForTest(requested uint32) *tobj.Object {
 		&doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 90, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
+	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
 func telemetryRemoteSpanMainObjectForTest(
 	requested uint32,
-	rootProbe maintenanceRootProbeForTest,
+	rootProbe ...maintenanceRootProbeForTest,
 ) *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 40)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(48)
-	emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe)
+	e.SubRspImm32(32)
+	if len(rootProbe) != 0 {
+		emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe[0])
+	} else {
+		emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	}
 	e.Emit(0x49, 0x89, 0xc4)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 100, &doneJumps,
 	)
@@ -879,7 +886,7 @@ func telemetryRemoteSpanMainObjectForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 101, &doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 102, &doneJumps,
 	)
@@ -904,26 +911,11 @@ func telemetryRemoteSpanMainObjectForTest(
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 1, 108, &doneJumps,
 	)
-	e.Emit(0x48, 0x89, 0xdf) // mov rdi, owner TLS
-	e.MovEsiImm32(1)
-	e.MovEdxImm32(1)
-	emitRuntimeCallForTest(
-		e,
-		&relocs,
-		runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol,
-	)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 109, &doneJumps,
 	)
-	e.CmpRdxImm32(1)
-	maintenanceProgressAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 110, &doneJumps)
-	patchRuntimeJumpForTest(e, maintenanceProgressAt)
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
-	emitLifecycleStatusCheckForTest(
-		e, runtimeabi.MemoryRuntimeV2StatusOK, 111, &doneJumps,
-	)
-	emitTelemetrySnapshotWriteForTest(e, &relocs, 112, &doneJumps)
+	emitTelemetrySnapshotWriteForTest(e, &relocs, 110, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
 	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
@@ -934,7 +926,7 @@ func telemetryRemoteSpanMainObjectForTest(
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 117, &doneJumps,
 	)
-	emitDirectDetachAndShutdownForTest(e, &relocs, 118, &doneJumps)
+	emitDirectDetachAndShutdownForTest(e, &relocs, 118, &doneJumps, rootProbe...)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
 	for _, jump := range doneJumps {
@@ -948,7 +940,7 @@ func telemetryRemoteSpanMainObjectForTest(
 	e.MovEaxImm32(linuxSysMunmap)
 	e.Syscall()
 	e.Emit(0x89, 0xd8)
-	e.AddRspImm32(48)
+	e.AddRspImm32(32)
 	emitWorkerTestRestoreAndReturn(e)
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
@@ -990,11 +982,12 @@ func telemetryWorkerDomainMainObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 16)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(48)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	e.SubRspImm32(32)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 160, &doneJumps,
 	)
+	emitDomainBindRequestOwnerForTest(e, &relocs)
 	emitWorkerAttachForTest(e, &relocs, 5201, 0x7171, 0, 1)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 161, &doneJumps,
@@ -1004,16 +997,16 @@ func telemetryWorkerDomainMainObjectForTest() *tobj.Object {
 		e,
 		&relocs,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
-		runtimeabi.MemoryDomainTaskV2,
-		runtimeabi.MemoryDomainOwnerTaskV2,
-		3001,
-		0,
-	)
+		runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2,
+		7001,
+		runtimeabi.MemoryDomainBudgetRequestV2)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 162, &doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd5)       // mov r13, rdx
 	e.Emit(0x48, 0x89, 0x14, 0x24) // mov [rsp], rdx
+	emitDomainForgeNestedParentForTest(e, &relocs, 13, 7001, 7002)
 	emitDomainOpenRegisterForTest(
 		e,
 		&relocs,
@@ -1021,13 +1014,13 @@ func telemetryWorkerDomainMainObjectForTest() *tobj.Object {
 		runtimeabi.MemoryDomainRequestV2,
 		runtimeabi.MemoryDomainOwnerRequestV2,
 		7002,
-		0,
-	)
+		runtimeabi.MemoryDomainBudgetRequestV2)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 163, &doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd6)             // mov r14, rdx
 	e.Emit(0x48, 0x89, 0x54, 0x24, 0x08) // mov [rsp+8], rdx
+	emitDomainRestoreNestedParentForTest(e, &relocs, 13)
 	emitTelemetrySnapshotWriteForTest(e, &relocs, 164, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x7c, 0x24, 0x08) // mov r15, [rsp+8]
 	emitDomainCloseRegisterForTest(e, &relocs, 15)
@@ -1040,7 +1033,7 @@ func telemetryWorkerDomainMainObjectForTest() *tobj.Object {
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 170, &doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 171, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
+	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -1049,8 +1042,8 @@ func telemetryAllocationFaultMainObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 16)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(48)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	e.SubRspImm32(32)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 180, &doneJumps,
 	)
@@ -1084,7 +1077,7 @@ func telemetryAllocationFaultMainObjectForTest() *tobj.Object {
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
 
 	emitDirectInstallSyscallErrnoFilterForTest(e, linuxSysMmap, 5, 184)
-	emitDirectAllocateForTest(e, &relocs, 65536, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, 65536, 16)
 	const packedEIO = uint64(5)<<32 |
 		uint64(runtimeabi.MemoryRuntimeV2StatusOSError)
 	emitWorkerPackedStatusCheckForTest(e, packedEIO, 186, &doneJumps)
@@ -1116,7 +1109,7 @@ func telemetryAllocationFaultMainObjectForTest() *tobj.Object {
 	emitLifecycleFailureForTest(e, 189, &doneJumps)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
 	emitDirectDetachAndShutdownForTest(e, &relocs, 190, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
+	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -1125,8 +1118,8 @@ func telemetryTrimMainObjectForTest(requested uint32) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 16)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(48)
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	e.SubRspImm32(32)
+	emitInitCallForTest(e, &relocs)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 200, &doneJumps,
 	)
@@ -1135,7 +1128,7 @@ func telemetryTrimMainObjectForTest(requested uint32) *tobj.Object {
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 201, &doneJumps,
 	)
 	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitDirectAllocateForTest(e, &relocs, requested, 16)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 202, &doneJumps,
 	)
@@ -1146,7 +1139,7 @@ func telemetryTrimMainObjectForTest(requested uint32) *tobj.Object {
 	)
 	emitTelemetrySnapshotWriteForTest(e, &relocs, 205, &doneJumps)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 210, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
+	emitDirectAllocationTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 

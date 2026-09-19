@@ -69,7 +69,17 @@ func validateMemrtProviderSeparationV1(full, maintenance *tobj.Object) error {
 	if err != nil {
 		return err
 	}
-	if profile != memrt.MemoryRuntimeProviderProfileV2Full || len(full.Symbols) != 18 {
+	// The frozen provider set is selected by the __tetra_memory_ prefix. The
+	// full object also carries hidden lifecycle symbols (the freeze
+	// transaction, the exit coordinator, the private sha256 helper); they are
+	// not part of the eighteen and must not be counted here.
+	providerSymbols := 0
+	for _, symbol := range full.Symbols {
+		if strings.HasPrefix(symbol.Name, runtimeabi.MemoryRuntimeV1SymbolPrefix) {
+			providerSymbols++
+		}
+	}
+	if profile != memrt.MemoryRuntimeProviderProfileV2Full || providerSymbols != 18 {
 		return fmt.Errorf("MEMRT3009 maintenance requires the exact 18-symbol Memory provider")
 	}
 	if err := memrt.ValidateMaintenanceObject(maintenance); err != nil {
@@ -95,7 +105,18 @@ func validateNoPrivilegedMemrtRelocationsV1(objects []*tobj.Object) error {
 		if object == nil {
 			continue
 		}
+		// The full provider owns the lifecycle: it defines the freeze, seal and
+		// teardown entries and calls them from its own code. A relocation the
+		// same object resolves exposes nothing, so only references that leave
+		// an object are privileged.
+		defined := make(map[string]struct{}, len(object.Symbols))
+		for _, symbol := range object.Symbols {
+			defined[symbol.Name] = struct{}{}
+		}
 		for _, relocation := range object.Relocs {
+			if _, internal := defined[relocation.Name]; internal {
+				continue
+			}
 			if strings.HasPrefix(relocation.Name, "__tetra_memrt_lifecycle_") ||
 				relocation.Name == "__tetra_memrt_teardown_configuration_v3" ||
 				relocation.Name == "__tetra_memrt_teardown_plan_v5" ||

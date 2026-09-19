@@ -46,6 +46,19 @@ func IsLifecycleReservedSymbolV1(name string) bool {
 	return ok
 }
 
+// LifecycleProviderModuleV1 is the one module allowed to define and relocate
+// the reserved lifecycle symbols. The reservation exists so that an ordinary
+// object cannot forge the memrt lifecycle records; memrt itself emits them as
+// its own RData and NOBITS sections, which is what the binding contract
+// describes, so the check is scoped rather than absolute.
+const LifecycleProviderModuleV1 = "__memrt"
+
+// MayDefineLifecycleSymbolsV1 reports whether an object identifying itself as
+// module is the lifecycle provider.
+func MayDefineLifecycleSymbolsV1(module string) bool {
+	return module == LifecycleProviderModuleV1
+}
+
 var scalarPhysicalDigestByTargetV1 = map[string]string{
 	"linux-x64":   "8211f85401d37de51375a81e1bfcd9b936f566b25660af352f804f1e8e234521",
 	"windows-x64": "4cd25f614a87e8cd39ff1af3058a6ed4c0a9a96f5c07b6f76b16609a051aa1cf",

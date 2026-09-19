@@ -698,6 +698,7 @@ func functionHasTempRegionIR(fn ir.IRFunc) bool {
 
 func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 	smallHeapStateDataIndex := -1
+	memoryBindingDataIndex := -1
 	scalarTrapReturnedDataIndex := -1
 	var runtimeHeapTelemetry *runtimeHeapTelemetryState
 	return func(
@@ -761,6 +762,18 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			id := nextInternalLabel
 			nextInternalLabel--
 			return id
+		}
+		// ensureMemoryBindingState reserves the object-private process binding
+		// record that memory runtime v2 init fills and the binding accessor reads.
+		ensureMemoryBindingState := func() int {
+			if memoryBindingDataIndex >= 0 {
+				return memoryBindingDataIndex
+			}
+			*dataBlobs = append(
+				*dataBlobs, make([]byte, runtimeabi.MemoryDomainBindingBytesV1),
+			)
+			memoryBindingDataIndex = len(*dataBlobs) - 1
+			return memoryBindingDataIndex
 		}
 		ensureSmallHeapState := func() int {
 			if smallHeapStateDataIndex >= 0 {
@@ -2699,6 +2712,42 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovMem32RaxPtrEcx()
 				e.PushRcx()
 				push(1)
+			case ir.IRMemoryV2Init:
+				leaPos := e.LeaRaxRipDisp()
+				*leaPatches = append(
+					*leaPatches,
+					x64obj.LeaPatch{
+						At:        leaPos,
+						DataIndex: ensureMemoryBindingState(),
+						Mutable:   true,
+					},
+				)
+				e.PushRax()
+				push(1)
+				if err := abi.EmitCall(e, ir.IRInstr{
+					Kind:     ir.IRCall,
+					Name:     runtimeabi.MemoryRuntimeInitV2Symbol,
+					ArgSlots: 1,
+					RetSlots: 1,
+				}, &stackDepth, callPatches); err != nil {
+					return err
+				}
+			case ir.IRMemoryV2ProcessBinding:
+				leaPos := e.LeaRaxRipDisp()
+				*leaPatches = append(
+					*leaPatches,
+					x64obj.LeaPatch{
+						At:        leaPos,
+						DataIndex: ensureMemoryBindingState(),
+						Mutable:   true,
+					},
+				)
+				e.MovRdiRax()
+				e.MovRaxFromRdiDisp(runtimeabi.MemoryDomainBindingDomainOffsetV1)
+				e.PushRax()
+				e.MovRaxFromRdiDisp(runtimeabi.MemoryDomainBindingAuthorityOffsetV1)
+				e.PushRax()
+				push(2)
 			case ir.IRSymAddr:
 				if instr.Name == "" {
 					return fmt.Errorf(

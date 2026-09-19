@@ -116,8 +116,26 @@ func TestMemrtBindingSelectsExactSeparatedProviders(t *testing.T) {
 		profile != buildruntime.MemoryRuntimeProviderProfileV2Full {
 		t.Fatalf("full provider = (%d,%v)", profile, err)
 	}
-	if len(full.Symbols) != 18 {
-		t.Fatalf("full Memory provider symbols = %d", len(full.Symbols))
+	// The successor provider publishes the eighteen contract symbols plus its
+	// own hidden coordinators. The coordinators are memrt private: they carry
+	// the __tetra_memrt_ prefix and no contract names them, so the contract
+	// surface is exactly what the ordered registry froze.
+	contractSymbols := 0
+	for _, symbol := range full.Symbols {
+		if strings.HasPrefix(symbol.Name, "__tetra_memrt_") {
+			continue
+		}
+		if !strings.HasPrefix(symbol.Name, "__tetra_memory_") {
+			t.Fatalf("full Memory provider exports foreign symbol %q", symbol.Name)
+		}
+		contractSymbols++
+	}
+	if contractSymbols != runtimeabi.MemrtSuccessorFullProviderSymbolCountV3 {
+		t.Fatalf(
+			"full Memory provider contract symbols = %d, want %d",
+			contractSymbols,
+			runtimeabi.MemrtSuccessorFullProviderSymbolCountV3,
+		)
 	}
 	if err := buildruntime.ValidateMemoryRuntimeMaintenanceProviderObject(maintenance); err != nil {
 		t.Fatalf("maintenance provider: %v", err)

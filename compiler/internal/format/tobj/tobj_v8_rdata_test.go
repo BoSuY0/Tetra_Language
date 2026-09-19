@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestTOBJv9RDataGoldenRoundTrip(t *testing.T) {
+func TestTOBJv10RDataGoldenRoundTrip(t *testing.T) {
 	profile, err := NewObjectRequirementProfileV1("linux-x64", 0)
 	if err != nil {
 		t.Fatalf("baseline profile: %v", err)
@@ -38,10 +38,10 @@ func TestTOBJv9RDataGoldenRoundTrip(t *testing.T) {
 
 	var wire bytes.Buffer
 	if err := writeObject(&wire, obj); err != nil {
-		t.Fatalf("write v9 object: %v", err)
+		t.Fatalf("write v10 object: %v", err)
 	}
-	if got := wire.Bytes()[4]; got != 9 {
-		t.Fatalf("wire version = %d, want 9", got)
+	if got := wire.Bytes()[4]; got != 10 {
+		t.Fatalf("wire version = %d, want 10", got)
 	}
 	tableOff := objectContractTableOffsetV8ForTest(t, wire.Bytes())
 	if tableOff%8 != 0 {
@@ -72,9 +72,9 @@ func TestTOBJv9RDataGoldenRoundTrip(t *testing.T) {
 
 	got, err := readObject(bytes.NewReader(wire.Bytes()))
 	if err != nil {
-		t.Fatalf("read v9 object: %v", err)
+		t.Fatalf("read v10 object: %v", err)
 	}
-	if got.Version != 9 || !bytes.Equal(got.RData, obj.RData) || !bytes.Equal(got.Data, obj.Data) {
+	if got.Version != 10 || !bytes.Equal(got.RData, obj.RData) || !bytes.Equal(got.Data, obj.Data) {
 		t.Fatalf(
 			"round trip sections = version %d rdata %q data %q",
 			got.Version,
@@ -146,9 +146,9 @@ func TestTOBJv8RDataRejectsMalformedContractTable(t *testing.T) {
 	}
 }
 
-func TestTOBJv9RDataRejectsStaleAndMissingProfiles(t *testing.T) {
-	if CurrentObjectVersion() != 9 {
-		t.Fatalf("current object version = %d, want 9", CurrentObjectVersion())
+func TestTOBJv10RDataRejectsStaleAndMissingProfiles(t *testing.T) {
+	if CurrentObjectVersion() != 10 {
+		t.Fatalf("current object version = %d, want 10", CurrentObjectVersion())
 	}
 	_, err := readObject(bytes.NewReader([]byte{'T', 'O', 'B', 'J', 7}))
 	if err == nil || !strings.Contains(err.Error(), StaleObjectRebuildRequiredDiagnosticV1) {

@@ -246,7 +246,8 @@ func TestSelectProviderRetainsStableSymbolAndTargetDiagnostics(t *testing.T) {
 	t.Run("unknown provider symbol", func(t *testing.T) {
 		unknown := cloneProviderForSelectionTest(full)
 		unknown.Symbols = append(unknown.Symbols, tobj.Symbol{
-			Name: "__tetra_memory_future_v9",
+			Name:    "__tetra_memory_future_v9",
+			Section: tobj.SymbolSectionCodeV1,
 		})
 		_, err := SelectProvider("linux-x64", []*tobj.Object{unknown})
 		requireMemoryRuntimeErrorCodeForSelectionTest(t, err, "MEMRT1002")
@@ -286,6 +287,7 @@ func exactV2FullProviderForSelectionTest() *tobj.Object {
 	for _, contract := range runtimeabi.MemoryRuntimeV1SymbolContracts() {
 		provider.Symbols = append(provider.Symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
 			ReturnSlots:       contract.ReturnSlots,
@@ -296,6 +298,7 @@ func exactV2FullProviderForSelectionTest() *tobj.Object {
 	for _, contract := range runtimeabi.MemoryRuntimeV2SymbolContracts() {
 		provider.Symbols = append(provider.Symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
 			ReturnSlots:       contract.ReturnSlots,

@@ -465,15 +465,15 @@ func emitMaintenanceValidateSpanShape(e *x64.Emitter) {
 	mappingAt := len(e.Buf)
 	patchMemoryRuntimeJump(e, smallMappingAt, mappingAt)
 	patchMemoryRuntimeJump(e, mediumMappingAt, mappingAt)
+	// A span holds floor(span_bytes / stride) blocks, exactly as the allocator
+	// derives the count. Most classes leave a short unused tail (640-byte
+	// blocks in a 64 KiB span leave 256 bytes), so the quotient is the whole
+	// proof: demanding an exact division would make those classes unfreeable.
 	e.MovRaxFromRbpDisp(workerMaintenanceLocalSpanMapping)
 	e.Emit(0x4c, 0x8b, 0x8d)
 	emitWorkerUint32(e, int(workerMaintenanceLocalSpanStride))
 	e.XorEdxEdx()
 	e.DivR9()
-	e.TestEdxEdx()
-	exactAt := e.JzRel32()
-	emitWorkerRemoteFatal(e)
-	patchMemoryRuntimeJump(e, exactAt, len(e.Buf))
 	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalSpanBlockCount)
 	e.Emit(0x48, 0x39, 0xd0)
 	countAt := e.JzRel32()

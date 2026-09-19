@@ -25,7 +25,7 @@ func TestMemoryTelemetryV4SchemaDigestBindsCurrentAuthority(t *testing.T) {
 	}
 }
 
-func TestMemoryTelemetryV4WireLayoutAndEnumsAreStable(t *testing.T) {
+func TestMemoryTelemetryV4WirePreimageIsStable(t *testing.T) {
 	if MemoryRuntimeTelemetryMagicV4 != "TETMEM4\x00" ||
 		MemoryRuntimeTelemetryVersionV4 != 4 ||
 		MemoryRuntimeTelemetryHeaderBytesV4 != 96 ||
@@ -54,8 +54,8 @@ func TestMemoryTelemetryV4SnapshotAcceptsExactScopesBudgetsAndCounters(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := memoryTelemetryV4SnapshotForTest(t, []memoryTelemetryV4EntryForTest{
-		memoryTelemetryV4ProcessEntryForTest(),
+	snapshot := memoryTelemetryV4WireSnapshotForTest(t, []memoryTelemetryV4WireEntryForTest{
+		memoryTelemetryV4WireProcessEntryForTest(),
 		{
 			kind:       MemoryTelemetryV4ScopeShard,
 			id:         7,
@@ -135,9 +135,9 @@ func TestMemoryTelemetryV4SnapshotRejectsStaleV3AndWireDrift(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			snapshot := memoryTelemetryV4SnapshotForTest(
+			snapshot := memoryTelemetryV4WireSnapshotForTest(
 				t,
-				[]memoryTelemetryV4EntryForTest{memoryTelemetryV4ProcessEntryForTest()},
+				[]memoryTelemetryV4WireEntryForTest{memoryTelemetryV4WireProcessEntryForTest()},
 			)
 			test.mutate(snapshot)
 			if err := ValidateMemoryTelemetryV4Snapshot(snapshot); err == nil {
@@ -168,9 +168,9 @@ func TestMemoryTelemetryV4FunctionalInvariantsRejectFabricatedCounts(t *testing.
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			snapshot := memoryTelemetryV4SnapshotForTest(
+			snapshot := memoryTelemetryV4WireSnapshotForTest(
 				t,
-				[]memoryTelemetryV4EntryForTest{memoryTelemetryV4ProcessEntryForTest()},
+				[]memoryTelemetryV4WireEntryForTest{memoryTelemetryV4WireProcessEntryForTest()},
 			)
 			offset := memoryTelemetryV4RecordOffsetForTest(
 				t,
@@ -192,7 +192,7 @@ func TestMemoryTelemetryV4FunctionalInvariantsRejectFabricatedCounts(t *testing.
 	}
 }
 
-type memoryTelemetryV4EntryForTest struct {
+type memoryTelemetryV4WireEntryForTest struct {
 	kind       MemoryTelemetryV4ScopeKind
 	id         uint64
 	parent     uint64
@@ -201,8 +201,8 @@ type memoryTelemetryV4EntryForTest struct {
 	counters   map[MemoryTelemetryV4CounterID]uint64
 }
 
-func memoryTelemetryV4ProcessEntryForTest() memoryTelemetryV4EntryForTest {
-	return memoryTelemetryV4EntryForTest{
+func memoryTelemetryV4WireProcessEntryForTest() memoryTelemetryV4WireEntryForTest {
+	return memoryTelemetryV4WireEntryForTest{
 		kind:       MemoryTelemetryV4ScopeProcess,
 		id:         MemoryProcessRootDomainHandleV2,
 		budgetMode: MemoryTelemetryV4BudgetUnlimited,
@@ -213,9 +213,9 @@ func memoryTelemetryV4ProcessEntryForTest() memoryTelemetryV4EntryForTest {
 	}
 }
 
-func memoryTelemetryV4SnapshotForTest(
+func memoryTelemetryV4WireSnapshotForTest(
 	t *testing.T,
-	entries []memoryTelemetryV4EntryForTest,
+	entries []memoryTelemetryV4WireEntryForTest,
 ) []byte {
 	t.Helper()
 	directoryBytes := len(entries) * MemoryRuntimeTelemetryDirectoryEntryBytesV4

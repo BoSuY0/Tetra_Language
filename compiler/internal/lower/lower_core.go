@@ -209,6 +209,8 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRAtomicFenceAcquire, cost: 1},
 	{kind: ir.IRAtomicFenceRelease, cost: 1},
 	{kind: ir.IRAtomicFenceAcqRel, cost: 1},
+	{kind: ir.IRMemoryV2Init, cost: 1},
+	{kind: ir.IRMemoryV2ProcessBinding, cost: 1},
 	{kind: ir.IRAtomicLoadI32, cost: 1},
 	{kind: ir.IRAtomicStoreI32, cost: 1},
 	{kind: ir.IRAtomicExchangeI32, cost: 1},
@@ -11944,6 +11946,10 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 1, 0, true
 	case ir.IRReturn:
 		return 0, 0, true
+	case ir.IRMemoryV2Init:
+		return 0, 1, true
+	case ir.IRMemoryV2ProcessBinding:
+		return 0, 2, true
 	case ir.IRAllocBytes, ir.IRIslandNew:
 		return 1, 1, true
 	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,

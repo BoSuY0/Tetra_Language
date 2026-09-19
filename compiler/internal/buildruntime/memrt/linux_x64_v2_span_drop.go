@@ -29,7 +29,6 @@ func emitDropSpanAware(
 	}
 	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
 	emitDropValidateSpan(ctx, finish, remoteEnabled)
-	emitDropSelectSpanCacheClass(ctx)
 	if finish {
 		if remoteEnabled {
 			emitDropMaybeRemote(ctx, true)
@@ -136,15 +135,6 @@ func emitDropValidateSpan(
 	domainAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2007")
 	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
-	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	emitWorkerMovRdxFromRbpDisp(e, dropLocalAuthority)
-	e.Emit(0x48, 0x39, 0xd0)
-	authorityAt := e.JzRel32()
-	emitDropFatal(ctx, "MEMRT2007")
-	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
 }
 
 func emitDropValidateSpanClassShape(ctx memoryRuntimeDropEmitter) {
@@ -302,6 +292,7 @@ func emitDropValidateSpanTokenAndState(
 func emitDropBeginSpan(ctx memoryRuntimeDropEmitter, remoteEnabled bool) {
 	e := ctx.e
 	emitDropLoadCurrentTLSForTelemetry(ctx)
+	emitDropSelectSpanCacheClass(ctx)
 	if remoteEnabled {
 		emitDropBeginRemoteOrContinue(ctx, true)
 	}
@@ -321,6 +312,7 @@ func emitDropBeginSpan(ctx memoryRuntimeDropEmitter, remoteEnabled bool) {
 func emitDropFinishSpan(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e := ctx.e
 	emitDropLoadCurrentTLSForTelemetry(ctx)
+	emitDropSelectSpanCacheClass(ctx)
 	// Scan every block state before decommit so freeing one local block can
 	// never revoke resident pages that still contain a live neighbor.
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockTable)

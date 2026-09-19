@@ -1,646 +1,103 @@
 package memrt
 
 import (
+	"errors"
+
 	"tetra_language/compiler/internal/backend/x64"
-	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/format/tobj"
 )
 
-func emitAllocateDrainRemoteSpansLocked(e *x64.Emitter) {
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
-	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
-	e.Emit(0x48, 0x29, 0xd0)
-	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
-	e.Emit(0x48, 0xc1, 0xe0, byte(linuxX64MemoryRemoteShardShift))
-	e.AddRaxImm32(linuxX64MemoryRemoteOwnerRouteBytes)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(allocateLocalRemoteShard)
-	e.XorEaxEax()
-	e.MovMem64RbpDispRax(allocateLocalRemoteLaneIndex)
+// linuxX64MemoryRemoteDrainSymbol names the hidden private owner drain.
+//
+// A remote lane is a single-consumer queue whose only consumer is the route
+// owner, and the maintenance companion already carries the frozen drain
+// algorithm: route and shard authentication, round-robin lane classification
+// over the persistent drain cursor, the bounded reclamation quantum and the
+// drain epoch. The provider embeds that exact body once under a private symbol
+// instead of keeping a second implementation of a frozen contract. Allocate,
+// span allocate and worker detach call it so a remote free is reclaimed on the
+// owner's next visit, which is what `trim_v2` and `domain_close_v2` need to
+// observe zero pending work without a separate maintenance call.
+const linuxX64MemoryRemoteDrainSymbol = "__tetra_memrt_remote_drain_v1"
 
-	laneLoopAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLaneIndex)
-	e.CmpRaxImm32(8)
-	doneAt := e.JaeRel32()
-	e.ShlRaxImm8(5)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteShard)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(allocateLocalRemoteLane)
-	emitAllocateAcquireRemoteLane(e)
+// linuxX64MemoryRemoteDrainMaxItems is the per-call reclamation cap. The
+// contract admits one to sixty-four items and the owner-side drain takes the
+// whole quantum: it runs only where the caller already holds the registry lock
+// and is about to need the reclaimed rows.
+const linuxX64MemoryRemoteDrainMaxItems = 64
 
-	nodeLoopAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteLaneHeadOffset)
-	e.TestRaxRax()
-	laneEmptyAt := e.JzRel32()
-	e.MovMem64RbpDispRax(allocateLocalRemoteNode)
-	emitAllocateLookupRemoteMetadataLocked(e, true)
-	emitAllocateLocateRemoteSpanRecordLocked(e)
-	emitAllocateLoadRemoteNextLocked(e)
-	emitAllocatePrepareRemotePopLocked(
-		e,
-		linuxX64MemoryDirectRequestedBytesOffset,
-	)
-	emitAllocateReclaimRemoteSpanLocked(e)
-	emitTelemetryRemoteDrain(e, true)
-	emitAllocateDebitRemoteDomain(e, true)
-	emitAllocateCommitRemotePopLocked(e)
-	nodeLoopJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, nodeLoopJumpAt, nodeLoopAt)
-
-	patchMemoryRuntimeJump(e, laneEmptyAt, len(e.Buf))
-	emitAllocateReleaseRemoteLane(e)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLaneIndex)
-	e.AddRaxImm32(1)
-	e.MovMem64RbpDispRax(allocateLocalRemoteLaneIndex)
-	laneLoopJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, laneLoopJumpAt, laneLoopAt)
-	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-}
-
-func emitAllocateDrainRemoteDirectLocked(e *x64.Emitter) {
-	emitAllocateSelectCurrentCacheShard(e)
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
-	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
-	e.Emit(0x48, 0x29, 0xd0)
-	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
-	e.Emit(0x48, 0xc1, 0xe0, byte(linuxX64MemoryRemoteShardShift))
-	e.AddRaxImm32(
-		linuxX64MemoryRemoteOwnerRouteBytes +
-			8*linuxX64MemoryRemoteLaneBytes,
-	)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(allocateLocalRemoteLane)
-	emitAllocateAcquireRemoteLane(e)
-
-	loopAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteLaneHeadOffset)
-	e.TestRaxRax()
-	doneAt := e.JzRel32()
-	e.MovMem64RbpDispRax(allocateLocalRemoteNode)
-	emitAllocateLookupRemoteMetadataLocked(e, false)
-	emitAllocateValidateRemoteDirectLocked(e)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
-	e.MovMem64RbpDispRax(allocateLocalTelemetryRequested)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectDomainOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteDomain)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectAuthorityOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteAuthority)
-	emitAllocateLoadRemoteNextLocked(e)
-	emitAllocatePrepareRemotePopLocked(
-		e,
-		linuxX64MemoryDirectUsableBytesOffset,
-	)
-	emitAllocateReclaimRemoteDirectCachedLocked(e)
-	emitTelemetryRemoteDrain(e, false)
-	emitAllocateDebitRemoteDomain(e, false)
-	emitAllocateCommitRemotePopLocked(e)
-	loopJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
-	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-	emitAllocateReleaseRemoteLane(e)
-}
-
-func emitAllocateLoadRemoteNextLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNode)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.MovMem64RbpDispRax(allocateLocalRemoteNext)
-}
-
-func emitAllocateValidateRemoteDirectLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectPayloadOffset)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteNode)
-	e.Emit(0x48, 0x39, 0xd0)
-	payloadAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, payloadAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0x0f, 0, 0)
-	alignedAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
-	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
-	directAt := emitAllocateJaRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, directAt, len(e.Buf))
-	emitAllocateMovRdxImm64(e, uint64(^uint64(0)>>1)-15)
-	e.Emit(0x48, 0x39, 0xd0)
-	boundedAt := emitAllocateJbeRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, boundedAt, len(e.Buf))
-	e.AddRaxImm32(15)
-	e.Emit(0x48, 0x83, 0xe0, 0xf0)
-	e.Emit(0x48, 0x89, 0xc1)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
-	e.Emit(0x48, 0x39, 0xc8)
-	usableAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, usableAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
-	e.Emit(0x48, 0x39, 0xc8)
-	mappingAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, mappingAt, len(e.Buf))
-	e.MovMem64RbpDispRax(allocateLocalRemoteMapping)
-	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
-	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateRemotePending))
-	stateAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
-}
-
-func emitAllocateAcquireRemoteLane(e *x64.Emitter) {
-	retryAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
-	e.MovRdiRax()
-	e.XorEaxEax()
-	e.MovR8dImm32(1)
-	e.LockCmpxchgMem32RdiPtrR8d()
-	acquiredAt := e.JzRel32()
-	e.Emit(0xbe)
-	emitWorkerUint32(e, 128)
-	e.MovEdxImm32(1)
-	e.Emit(0x45, 0x31, 0xd2)
-	e.Emit(0x45, 0x31, 0xc0)
-	e.Emit(0x45, 0x31, 0xc9)
-	e.MovEaxImm32(linuxSysFutex)
-	e.Syscall()
-	retryJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
-	patchMemoryRuntimeJump(e, acquiredAt, len(e.Buf))
-}
-
-func emitAllocateReleaseRemoteLane(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
-	e.MovRdiRax()
-	e.XorEaxEax()
-	e.Emit(0x87, 0x07)
-	e.Emit(0xbe)
-	emitWorkerUint32(e, 129)
-	e.MovEdxImm32(1)
-	e.Emit(0x45, 0x31, 0xd2)
-	e.Emit(0x45, 0x31, 0xc0)
-	e.Emit(0x45, 0x31, 0xc9)
-	e.MovEaxImm32(linuxSysFutex)
-	e.Syscall()
-}
-
-func emitAllocateLookupRemoteMetadataLocked(e *x64.Emitter, span bool) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNode)
-	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryPageShift))
-	e.MovMem64RbpDispRax(allocateLocalPageCurrent)
-	emitAllocateLookupRemotePageMapLeafLocked(e)
-	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.TestRaxRax()
-	metadataAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, metadataAt, len(e.Buf))
-	e.MovMem64RbpDispRax(allocateLocalRemoteMetadata)
-
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
-	e.Emit(0x48, 0x39, 0xd0)
-	startAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, startAt, len(e.Buf))
-	e.Emit(0x48, 0x29, 0xd0)
-	e.Emit(0x48, 0xf7, 0xc0, 0x3f, 0, 0, 0)
-	alignedAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
-	e.Emit(0x48, 0x89, 0xc1)
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	e.MovRdxFromRdiDisp(linuxX64MemoryRootDirectIssuedOffset)
-	e.Emit(0x48, 0xc1, 0xe2, byte(linuxX64MemoryDirectMetadataSlotShift))
-	e.Emit(0x48, 0x39, 0xd1)
-	issuedAt := emitWorkerJbRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, issuedAt, len(e.Buf))
-
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
-	e.Emit(0x25)
-	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
-	wantKind := linuxX64MemoryMetadataKindDirect
-	if span {
-		wantKind = linuxX64MemoryMetadataKindSpan
-	}
-	e.CmpEaxImm32(int32(wantKind))
-	kindAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, kindAt, len(e.Buf))
-	if span {
-		e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-		e.MovRdiRax()
-		e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
-		e.Emit(0x25)
-		emitWorkerUint32(
-			e,
-			int(linuxX64MemoryMetadataKindMask|linuxX64MemoryMetadataStateMask),
+// addLinuxX64RemoteDrainThunk appends the private drain to obj. The body is
+// the maintenance worker entry, so it authenticates the caller's own TLS,
+// route and shard before touching a lane and returns WORKER_NOT_ATTACHED
+// rather than draining when the caller is not that owner.
+func addLinuxX64RemoteDrainThunk(obj *tobj.Object) (*tobj.Object, error) {
+	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
+	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
+	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
+	// The maintenance body reports a failed reclamation syscall through its own
+	// diagnostic, which it addresses as read-only data at offset zero. The
+	// provider's read-only data is the frozen lifecycle region set and cannot
+	// grow, while its writable data already carries every fatal message, so the
+	// string is appended there and the body's relocations are rebased onto it.
+	obj.Data = append([]byte(nil), obj.Data...)
+	if len(obj.Data) == 0 {
+		// A data displacement of zero is the canonical private root load, so
+		// the diagnostic must never sit at offset zero.
+		return nil, errors.New(
+			"memrt remote drain requires the provider fatal messages",
 		)
-		e.CmpEaxImm32(
-			int32(linuxX64MemoryMetadataKindSpan | linuxX64MemorySpanStateActive),
-		)
-		activeAt := e.JzRel32()
-		emitAllocateRemoteCorruptReturn(e)
-		patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 	}
-
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
-	e.Emit(0x48, 0x29, 0xd0)
-	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryDirectMetadataSlotShift))
-	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteArena)
-	e.AddRaxRdx()
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalWorkerTLS)
-	e.Emit(0x48, 0x39, 0xd0)
-	ownerAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, ownerAt, len(e.Buf))
-}
-
-func emitAllocateLookupRemotePageMapLeafLocked(e *x64.Emitter) {
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalPageMapArena)
-	e.Emit(0x48, 0x85, 0xd2)
-	arenaAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, arenaAt, len(e.Buf))
-	emitAllocatePageMapEntryAddress(e, 24, allocateLocalPageMapArena)
-	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
-	e.MovRdiRax()
-	e.MovRdxFromRdiDisp(0)
-	e.Emit(0x48, 0x85, 0xd2)
-	levelTwoAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, levelTwoAt, len(e.Buf))
-	e.MovMem64RbpDispRdx(allocateLocalPageNode)
-	emitAllocateValidateRemotePageMapNodeLocked(e)
-	emitAllocatePageMapEntryAddress(e, 12, allocateLocalPageNode)
-	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
-	e.MovRdiRax()
-	e.MovRdxFromRdiDisp(0)
-	e.Emit(0x48, 0x85, 0xd2)
-	levelThreeAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, levelThreeAt, len(e.Buf))
-	e.MovMem64RbpDispRdx(allocateLocalPageNode)
-	emitAllocateValidateRemotePageMapNodeLocked(e)
-	emitAllocatePageMapEntryAddress(e, 0, allocateLocalPageNode)
-}
-
-func emitAllocateValidateRemotePageMapNodeLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalPageNode)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalPageMapArena)
-	e.Emit(0x48, 0x39, 0xd0)
-	startAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, startAt, len(e.Buf))
-	e.Emit(0x48, 0x29, 0xd0)
-	e.CmpRaxImm32(linuxX64MemoryPageMapNodeBytes)
-	notRootAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, notRootAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0x7f, 0, 0)
-	alignedAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
-	e.Emit(0x48, 0x89, 0xc1)
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	e.MovRdxFromRdiDisp(linuxX64MemoryRootPageMapNodeCountOffset)
-	e.Emit(0x48, 0x85, 0xd2)
-	countAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, countAt, len(e.Buf))
-	e.Emit(0x48, 0x81, 0xfa)
-	emitWorkerUint32(e, linuxX64MemoryPageMapNodeCount)
-	boundedAt := emitAllocateJbeRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, boundedAt, len(e.Buf))
-	e.Emit(0x48, 0xc1, 0xe2, byte(linuxX64MemoryPageMapNodeShift))
-	e.Emit(0x48, 0x39, 0xd1)
-	endAt := emitWorkerJbRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, endAt, len(e.Buf))
-}
-
-func emitAllocateLocateRemoteSpanRecordLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectPayloadOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteBase)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteMapping)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectRequestedBytesOffset)
-	e.MovMem64RbpDispRax(allocateLocalSpanBlockSize)
-	e.AddRaxImm32(int32(runtimeabi.WorkerSpanHeapV2Alignment - 1))
-	e.Emit(0x48, 0x83, 0xe0, 0xf0)
-	e.MovMem64RbpDispRax(allocateLocalRemoteStride)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteBlockCount)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectTokenOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteBlockTable)
-	emitAllocateValidateRemoteSpanShapeLocked(e)
-
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNode)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteBase)
-	e.Emit(0x48, 0x39, 0xd0)
-	startAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, startAt, len(e.Buf))
-	e.Emit(0x48, 0x29, 0xd0)
-	e.Emit(0x48, 0x89, 0xc1)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteMapping)
-	e.Emit(0x48, 0x39, 0xd1)
-	endAt := emitWorkerJbRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, endAt, len(e.Buf))
-	e.Emit(0x4c, 0x8b, 0x8d)
-	emitWorkerUint32(e, int(allocateLocalRemoteStride))
-	e.XorEdxEdx()
-	e.DivR9()
-	e.TestEdxEdx()
-	exactAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, exactAt, len(e.Buf))
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteBlockCount)
-	e.Emit(0x48, 0x39, 0xd0)
-	indexAt := emitWorkerJbRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, indexAt, len(e.Buf))
-	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteBlockTable)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(allocateLocalRemoteRecord)
-	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(0)
-	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateRemotePending))
-	stateAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.AddRaxImm32(linuxX64MemorySpanRequestedTableOffset)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.TestRaxRax()
-	requestedAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, requestedAt, len(e.Buf))
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalSpanBlockSize)
-	e.Emit(0x48, 0x39, 0xd0)
-	requestedBoundAt := emitAllocateJbeRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, requestedBoundAt, len(e.Buf))
-	e.MovMem64RbpDispRax(allocateLocalTelemetryRequested)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.TestRaxRax()
-	domainAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
-	e.MovMem64RbpDispRax(allocateLocalRemoteDomain)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.TestRaxRax()
-	authorityAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
-	e.MovMem64RbpDispRax(allocateLocalRemoteAuthority)
-}
-
-func emitAllocateValidateRemoteSpanShapeLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBase)
-	e.TestRaxRax()
-	baseAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, baseAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0x0f, 0, 0)
-	alignedAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMapping)
-	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SmallSpanBytes))
-	smallAt := e.JzRel32()
-	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2MediumSpanBytes))
-	mediumAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	mappingAt := len(e.Buf)
-	patchMemoryRuntimeJump(e, smallAt, mappingAt)
-	patchMemoryRuntimeJump(e, mediumAt, mappingAt)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteStride)
-	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2Alignment))
-	strideStartAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, strideStartAt, len(e.Buf))
-	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
-	strideEndAt := emitAllocateJbeRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, strideEndAt, len(e.Buf))
-	e.Emit(0x48, 0xf7, 0xc0, 0x0f, 0, 0, 0)
-	strideAlignedAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, strideAlignedAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBlockCount)
-	e.TestRaxRax()
-	countStartAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, countStartAt, len(e.Buf))
-	e.CmpRaxImm32(linuxX64MemorySpanBlockRecordsPerSpan)
-	countEndAt := emitAllocateJbeRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, countEndAt, len(e.Buf))
-
-	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-	e.MovRdxFromRdiDisp(linuxX64MemoryRootSpanBlockArenaOffset)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBlockTable)
-	e.Emit(0x48, 0x39, 0xd0)
-	tableStartAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, tableStartAt, len(e.Buf))
-	e.Emit(0x48, 0x29, 0xd0)
-	e.Emit(0x48, 0xf7, 0xc0, 0xff, 0x7f, 0, 0)
-	tableAlignedAt := e.JzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, tableAlignedAt, len(e.Buf))
-	e.Emit(0x48, 0x89, 0xc1)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootSpanIssuedOffset)
-	e.Emit(0x48, 0xc1, 0xe0, byte(linuxX64MemorySpanBlockSlotShift))
-	e.Emit(0x48, 0x39, 0xc1)
-	tableEndAt := emitWorkerJbRel32(e)
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, tableEndAt, len(e.Buf))
-}
-
-func emitAllocateReclaimRemoteSpanLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBlockTable)
-	e.MovMem64RbpDispRax(allocateLocalRemoteCursor)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBlockCount)
-	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteBlockTable)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(allocateLocalRemoteEnd)
-	loopAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteEnd)
-	e.Emit(0x48, 0x39, 0xd0)
-	emptyAt := e.JaeRel32()
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRemoteRecord)
-	e.Emit(0x48, 0x39, 0xd0)
-	skipAt := e.JzRel32()
-	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(0)
-	e.TestEaxEax()
-	occupiedAt := e.JnzRel32()
-	patchMemoryRuntimeJump(e, skipAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteCursor)
-	e.AddRaxImm32(linuxX64MemorySpanBlockRecordBytes)
-	e.MovMem64RbpDispRax(allocateLocalRemoteCursor)
-	loopJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
-
-	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
-	emitAllocateDecommitRemoteSpanLocked(e)
-	freeAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, occupiedAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, freeAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20)
-	e.ShlRaxImm8(32)
-	e.MovMem64RdiDispRax(0)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.AddRaxImm32(linuxX64MemorySpanRequestedTableOffset)
-	e.MovRdiRax()
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(0)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.AddRaxImm32(linuxX64MemorySpanDomainTableOffset)
-	e.MovRdiRax()
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(0)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteRecord)
-	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
-	e.MovRdiRax()
-	e.XorEaxEax()
-	e.MovMem64RdiDispRax(0)
-}
-
-func emitAllocateDecommitRemoteSpanLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBase)
-	e.MovRdiRax()
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMapping)
-	e.MovRsiRax()
-	e.MovEdxImm32(4)
-	e.MovEaxImm32(linuxSysMadvise)
-	e.Syscall()
-	e.TestRaxRax()
-	advisedAt := e.JgeRel32()
-	e.NegEax()
-	e.MovMem32RbpDispEax(allocateLocalErrno)
-	emitAllocateRemoteLockedOSError(e)
-	patchMemoryRuntimeJump(e, advisedAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRemoteBase)
-	e.MovRdiRax()
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMapping)
-	e.MovRsiRax()
-	e.XorEdxEdx()
-	e.MovEaxImm32(linuxSysMprotect)
-	e.Syscall()
-	e.TestRaxRax()
-	protectedAt := e.JgeRel32()
-	e.NegEax()
-	e.MovMem32RbpDispEax(allocateLocalErrno)
-	emitAllocateRemoteLockedOSError(e)
-	patchMemoryRuntimeJump(e, protectedAt, len(e.Buf))
-	emitAllocatePublishBoundedRemoteSpanCacheLocked(e)
-}
-
-func emitAllocatePrepareRemotePopLocked(e *x64.Emitter, logicalOffset int32) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteLaneCountOffset)
-	e.TestRaxRax()
-	depthAt := e.JnzRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, depthAt, len(e.Buf))
-	e.Emit(0x83, 0xe8, 0x01)
-	e.MovMem64RbpDispRax(allocateLocalRemoteNextDepth)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteLaneLogicalBytesOffset)
-	e.MovMem64RbpDispRax(allocateLocalRemoteNextLogical)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteMetadata)
-	e.MovRdiRax()
-	e.MovRdxFromRdiDisp(logicalOffset)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNextLogical)
-	e.Emit(0x48, 0x39, 0xd0)
-	logicalAt := e.JaeRel32()
-	emitAllocateRemoteCorruptReturn(e)
-	patchMemoryRuntimeJump(e, logicalAt, len(e.Buf))
-	e.Emit(0x48, 0x29, 0xd0)
-	e.MovMem64RbpDispRax(allocateLocalRemoteNextLogical)
-	for _, offset := range []int32{
-		linuxX64MemoryRootRemoteCountOffset,
-		linuxX64MemoryRootLiveCountOffset,
+	diagnosticAt := uint32(len(obj.Data))
+	obj.Data = append(obj.Data, maintenanceOSErrorDiagnosticV1...)
+	firstReloc := len(obj.Relocs)
+	ctx := maintenanceRuntimeEmitterV1{e: emitter, relocations: &obj.Relocs}
+	for _, body := range []struct {
+		name  string
+		emit  func(maintenanceRuntimeEmitterV1) int
+		param int
+	}{
+		{linuxX64MemoryRemoteDrainSymbol, emitMemoryRuntimeWorkerMaintenanceV1, 3},
+		{linuxX64MemoryRemoteRouteDrainSymbol, emitMemoryRuntimeRouteDrainV1, 2},
 	} {
-		emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-		e.MovRaxFromRdiDisp(offset)
-		e.TestRaxRax()
-		countAt := e.JnzRel32()
-		emitAllocateRemoteCorruptReturn(e)
-		patchMemoryRuntimeJump(e, countAt, len(e.Buf))
+		obj.Symbols = append(obj.Symbols, tobj.Symbol{
+			Name:         body.name,
+			Section:      tobj.SymbolSectionCodeV1,
+			Offset:       uint32(len(emitter.Buf)),
+			HasSignature: true,
+			ParamSlots:   body.param,
+			ReturnSlots:  1,
+		})
+		obj.Relocs = append(obj.Relocs, tobj.Reloc{
+			Kind: tobj.RelocDataDisp32, At: uint32(body.emit(ctx)),
+		})
 	}
+	for index := firstReloc; index < len(obj.Relocs); index++ {
+		if obj.Relocs[index].Kind != tobj.RelocRDataDisp32 {
+			continue
+		}
+		obj.Relocs[index].Kind = tobj.RelocDataDisp32
+		obj.Relocs[index].Addend += diagnosticAt
+	}
+	obj.Code = emitter.Buf
+	return obj, nil
 }
 
-func emitAllocateCommitRemotePopLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRemoteLane)
+// emitAllocateDrainRemoteLocked reclaims the calling worker's own remote lane
+// while the caller holds the registry lock. The drain itself takes no lock:
+// the lane is single-consumer and the owner is the caller.
+func emitAllocateDrainRemoteLocked(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	tlsLocal int32,
+) {
+	e.MovRaxFromRbpDisp(tlsLocal)
 	e.MovRdiRax()
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNextDepth)
-	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneCountOffset)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNextLogical)
-	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
-	e.MovRaxFromRbpDisp(allocateLocalRemoteNext)
-	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneHeadOffset)
-	e.TestRaxRax()
-	nonemptyAt := e.JnzRel32()
-	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneTailOffset)
-	patchMemoryRuntimeJump(e, nonemptyAt, len(e.Buf))
-
-	for _, offset := range []int32{
-		linuxX64MemoryRootRemoteCountOffset,
-		linuxX64MemoryRootLiveCountOffset,
-	} {
-		emitWorkerLoadRootToRdi(e, allocateLocalRoot)
-		e.MovRaxFromRdiDisp(offset)
-		e.Emit(0x48, 0x83, 0xe8, 0x01)
-		e.MovMem64RdiDispRax(offset)
-	}
-}
-
-func emitAllocateRemoteCorruptReturn(e *x64.Emitter) {
-	emitAllocateReleaseRemoteLane(e)
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-}
-
-func emitAllocateRemoteLockedOSError(e *x64.Emitter) {
-	emitAllocateReleaseRemoteLane(e)
-	emitAllocateLockedOSError(e)
+	e.MovEsiImm32(linuxX64MemoryRemoteDrainMaxItems)
+	e.MovEdxImm32(1)
+	at := e.CallRel32()
+	*relocs = append(*relocs, tobj.Reloc{
+		Kind: tobj.RelocCallRel32,
+		At:   uint32(at),
+		Name: linuxX64MemoryRemoteDrainSymbol,
+	})
 }

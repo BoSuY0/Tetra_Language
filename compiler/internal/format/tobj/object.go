@@ -13,7 +13,7 @@ import (
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 9
+	objectVersion = 10
 
 	ObjectFormatIdentityV8 = "TOBJ-v8"
 	ObjectFormatIdentityV9 = "TOBJ-v9"
@@ -48,9 +48,43 @@ type Object struct {
 	WorldSigHash       [32]byte
 	Code               []byte
 	RData              []byte
-	Data               []byte
-	Symbols            []Symbol
-	Relocs             []Reloc
+	// RDataAlign is the required base alignment of RData: a power of two up to
+	// SectionAlignmentMax, or zero for SectionAlignmentDefault.
+	RDataAlign uint32
+	Data       []byte
+	// BSSBytes is the size of the zero-initialized NOBITS section. The linker
+	// reserves it without storing any bytes in the artifact.
+	BSSBytes uint32
+	// BSSAlign is the required base alignment of the NOBITS section with the
+	// same encoding as RDataAlign.
+	BSSAlign uint32
+	Symbols  []Symbol
+	Relocs   []Reloc
+}
+
+// SectionAlignmentDefault applies when an object declares no alignment for
+// its read-only data or NOBITS section. SectionAlignmentMax bounds any
+// declared alignment.
+const (
+	SectionAlignmentDefault = 16
+	SectionAlignmentMax     = 4096
+)
+
+// SectionAlignment resolves a declared section alignment to its effective
+// byte alignment. Zero selects the default; any other value must be a power
+// of two no greater than SectionAlignmentMax.
+func SectionAlignment(declared uint32) (int, error) {
+	if declared == 0 {
+		return SectionAlignmentDefault, nil
+	}
+	if declared&(declared-1) != 0 || declared > SectionAlignmentMax {
+		return 0, fmt.Errorf(
+			"section alignment %d is not a power of two up to %d",
+			declared,
+			SectionAlignmentMax,
+		)
+	}
+	return int(declared), nil
 }
 
 type SymbolSectionV1 uint8
@@ -94,6 +128,9 @@ const (
 	RelocDataFuncAbs64 RelocKind = 11
 	// RelocDataDataAbs64 patches an absolute data address stored in Data.
 	RelocDataDataAbs64 RelocKind = 12
+	// RelocBSSDisp32 patches a PC-relative displacement in Code to the NOBITS
+	// section of the same object. Its addend is the byte offset in that section.
+	RelocBSSDisp32 RelocKind = 13
 )
 
 type Reloc struct {
@@ -226,6 +263,14 @@ func writeObject(w io.Writer, obj *Object) error {
 	if len(profile.Rows) > 64 {
 		return fmt.Errorf("object contract table row count %d exceeds 64", len(profile.Rows))
 	}
+	if err := validateSectionLayout(sectionLayout{
+		rdataLen:   len(obj.RData),
+		rdataAlign: obj.RDataAlign,
+		bssLen:     int(obj.BSSBytes),
+		bssAlign:   obj.BSSAlign,
+	}); err != nil {
+		return err
+	}
 	if err := validateSymbolTable(obj.Symbols, len(obj.Code), len(obj.RData), len(obj.Data)); err != nil {
 		return err
 	}
@@ -319,6 +364,15 @@ func writeObject(w io.Writer, obj *Object) error {
 	if _, err := buf.Write(obj.Data); err != nil {
 		return err
 	}
+	if err := writeU32(&buf, obj.RDataAlign); err != nil {
+		return err
+	}
+	if err := writeU32(&buf, obj.BSSBytes); err != nil {
+		return err
+	}
+	if err := writeU32(&buf, obj.BSSAlign); err != nil {
+		return err
+	}
 	if err := writeU32(&buf, uint32(len(obj.Symbols))); err != nil {
 		return err
 	}
@@ -362,7 +416,10 @@ func writeObject(w io.Writer, obj *Object) error {
 		return err
 	}
 	for _, reloc := range obj.Relocs {
-		if err := validateRelocRecord(reloc, len(obj.Code), len(obj.RData), len(obj.Data)); err != nil {
+		err := validateRelocRecord(
+			reloc, len(obj.Code), len(obj.RData), len(obj.Data), int(obj.BSSBytes),
+		)
+		if err != nil {
 			return err
 		}
 		if err := writeU8(&buf, uint8(reloc.Kind)); err != nil {
@@ -567,6 +624,26 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
+	rdataAlign, err := readU32(r)
+	if err != nil {
+		return nil, err
+	}
+	bssBytes, err := readU32(r)
+	if err != nil {
+		return nil, err
+	}
+	bssAlign, err := readU32(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateSectionLayout(sectionLayout{
+		rdataLen:   len(rdata),
+		rdataAlign: rdataAlign,
+		bssLen:     int(bssBytes),
+		bssAlign:   bssAlign,
+	}); err != nil {
+		return nil, err
+	}
 	symCount, err := readU32(r)
 	if err != nil {
 		return nil, err
@@ -681,7 +758,9 @@ func readObject(r io.Reader) (*Object, error) {
 			return nil, err
 		}
 		reloc := Reloc{Kind: RelocKind(kind), At: at, Name: name, Addend: addend}
-		if err := validateRelocRecord(reloc, len(code), len(rdata), len(data)); err != nil {
+		if err := validateRelocRecord(
+			reloc, len(code), len(rdata), len(data), int(bssBytes),
+		); err != nil {
 			return nil, err
 		}
 		relocs = append(relocs, reloc)
@@ -706,7 +785,10 @@ func readObject(r io.Reader) (*Object, error) {
 		WorldSigHash:          worldSig,
 		Code:                  code,
 		RData:                 rdata,
+		RDataAlign:            rdataAlign,
 		Data:                  data,
+		BSSBytes:              bssBytes,
+		BSSAlign:              bssAlign,
 		Symbols:               symbols,
 		Relocs:                relocs,
 	}
@@ -877,13 +959,14 @@ func validateObjectReservedNames(obj *Object) error {
 		obj.CodegenCacheVariant,
 		obj.EmittedISARequirement,
 	}
+	lifecycleProvider := MayDefineLifecycleSymbolsV1(obj.Module)
 	for _, value := range fields {
-		if IsLifecycleReservedSymbolV1(value) {
+		if IsLifecycleReservedSymbolV1(value) && !lifecycleProvider {
 			return fmt.Errorf("ordinary TOBJ names reserved lifecycle symbol %q", value)
 		}
 	}
 	for _, sym := range obj.Symbols {
-		if IsLifecycleReservedSymbolV1(sym.Name) {
+		if IsLifecycleReservedSymbolV1(sym.Name) && !lifecycleProvider {
 			return fmt.Errorf("ordinary TOBJ defines reserved lifecycle symbol %q", sym.Name)
 		}
 		if sym.Name == ObjectContractUnionSymbolV1 {
@@ -894,7 +977,7 @@ func validateObjectReservedNames(obj *Object) error {
 		}
 	}
 	for _, reloc := range obj.Relocs {
-		if IsLifecycleReservedSymbolV1(reloc.Name) {
+		if IsLifecycleReservedSymbolV1(reloc.Name) && !lifecycleProvider {
 			return fmt.Errorf("ordinary TOBJ relocates reserved lifecycle symbol %q", reloc.Name)
 		}
 	}
@@ -920,7 +1003,32 @@ func checkedSectionLengths(obj *Object) error {
 	return nil
 }
 
-func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen int) error {
+type sectionLayout struct {
+	rdataLen   int
+	rdataAlign uint32
+	bssLen     int
+	bssAlign   uint32
+}
+
+// validateSectionLayout proves the declared section alignments are legal and
+// that no alignment is declared for an absent section.
+func validateSectionLayout(layout sectionLayout) error {
+	if _, err := SectionAlignment(layout.rdataAlign); err != nil {
+		return fmt.Errorf("read-only data %w", err)
+	}
+	if _, err := SectionAlignment(layout.bssAlign); err != nil {
+		return fmt.Errorf("NOBITS %w", err)
+	}
+	if layout.rdataLen == 0 && layout.rdataAlign != 0 {
+		return fmt.Errorf("read-only data alignment declared for an empty section")
+	}
+	if layout.bssLen == 0 && layout.bssAlign != 0 {
+		return fmt.Errorf("NOBITS alignment declared for an empty section")
+	}
+	return nil
+}
+
+func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen, bssLen int) error {
 	switch reloc.Kind {
 	case RelocCallRel32, RelocImportCallRel32:
 		if reloc.Name == "" {
@@ -963,6 +1071,13 @@ func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen int) error {
 	case RelocDataFuncDisp32, RelocDataFuncAbs64, RelocDataDataAbs64:
 		if reloc.Name != "" {
 			return fmt.Errorf("data-to-function relocation symbol name must be empty")
+		}
+	case RelocBSSDisp32:
+		if reloc.Name != "" {
+			return fmt.Errorf("NOBITS relocation symbol name must be empty")
+		}
+		if bssLen == 0 || uint64(reloc.Addend) >= uint64(bssLen) {
+			return fmt.Errorf("NOBITS relocation addend out of range")
 		}
 	default:
 		return fmt.Errorf("unsupported relocation kind %d", reloc.Kind)

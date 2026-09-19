@@ -13,7 +13,8 @@ func TestRawBoundsSuccessorRuntimeConstantsAreAtomic(t *testing.T) {
 		},
 		"process root": {
 			MemoryRuntimeProcessRootLayoutDigestHex,
-			"e4c96c549e46bbf59a11aa6b1dc043b6975c836cbea7608aa1bb320958c76260",
+			// Successor process root v2 (16384 bytes) replaced the pre-successor layout.
+			"c0af2b45eb58f91707dfda21e31ccaa0f128fad658b0a2e3e3b585d0dfb6aa33",
 		},
 		"worker maintenance": {
 			MemoryRuntimeWorkerMaintenanceContractDigestV1Hex,

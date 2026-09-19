@@ -24,8 +24,8 @@ const (
 		"v1-line-length-exact-fixtures.v1.json"
 	exactFixtureSchemaSHA256 = "d8a9287876e05bca0501cc821350bcd9" +
 		"6d5379aafd0326ef5e29593ed46acf17"
-	exactFixtureInstanceSHA256 = "1e8a32969a6fd90ba026a725e97aac18" +
-		"b97a94455ab6a6f08895301d572f9508"
+	exactFixtureInstanceSHA256 = "d2592e803ec897846d440440dadefc1c" +
+		"43dbe60973bd9fc6f3d99fd4409e0941"
 	exactFixtureSchemaMaxBytes   = 65_536
 	exactFixtureInstanceMaxBytes = 131_072
 	exactFixtureMaxRows          = 96

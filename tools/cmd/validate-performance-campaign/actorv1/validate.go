@@ -126,7 +126,7 @@ func validateAuthority(authority AuthorityBinding) error {
 		{Path: FixtureProfilePath, SHA256: FixtureProfileSHA256},
 		{
 			Path:   "docs/architecture/actor_distribution_v1.md",
-			SHA256: "02b23183736eb573ba779dce311277d04561c68e12baecdbd21e6dbf028291bc",
+			SHA256: "5b221957a3cde8c6ab58e8aa18d6a1c219eb4e7b0457b6fe1f09fc5dcdf6afe9",
 		},
 		{
 			Path:   "docs/release/v1_0/technical_decision_ledger.md",

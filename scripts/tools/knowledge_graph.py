@@ -1824,7 +1824,11 @@ def _repository_link_endpoint_node(
     if symbol is not None:
         candidates = [item for item in candidates if item.get("label") == symbol]
     else:
-        labels = {path, Path(path).name}
+        # Graphify labels a file node with its basename, and prefixes as many
+        # parent directories as a duplicated basename needs to stay unique, so
+        # the label is some trailing run of the path components.
+        parts = Path(path).as_posix().split("/")
+        labels = {"/".join(parts[index:]) for index in range(len(parts))}
         candidates = [
             item
             for item in candidates

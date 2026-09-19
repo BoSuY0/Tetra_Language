@@ -18756,6 +18756,10 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRAtomicFenceAcquire:       1,
 		ir.IRAtomicFenceRelease:       1,
 		ir.IRAtomicFenceAcqRel:        1,
+		// The generated memory runtime entry pays for the process binding it
+		// materializes, exactly like the ordinary calls around it.
+		ir.IRMemoryV2Init:             1,
+		ir.IRMemoryV2ProcessBinding:   1,
 		ir.IRAtomicLoadI32:            1,
 		ir.IRAtomicStoreI32:           1,
 		ir.IRAtomicExchangeI32:        1,

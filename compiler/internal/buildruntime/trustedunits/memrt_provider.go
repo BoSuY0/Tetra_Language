@@ -13,11 +13,12 @@ import (
 
 const runtimeTrustedMemrtControlDiagnosticV1 = "memrt_lifecycle_control_error\n"
 
+const runtimeTrustedMemrtRootLoadBytesV1 = runtimeabi.MemoryRuntimePrivateProcessRootLoadBytesV1
+
 const (
 	runtimeTrustedMemrtRootBytesV1                = 16_384
 	runtimeTrustedMemrtAuthorityArenaOffsetV1     = 11_736
 	runtimeTrustedMemrtAuthorityArenaBytesV1      = 4_194_304
-	runtimeTrustedMemrtRootLoadInstructionBytesV1 = 21
 	runtimeTrustedShutdownStackBytesV1            = 120
 	runtimeTrustedShutdownManifestDigestOffsetV1  = 0
 	runtimeTrustedShutdownPlanDigestOffsetV1      = 32
@@ -88,6 +89,7 @@ func buildRuntimeTrustedMemrtProviderV1(
 	sites []RuntimeTrustedSiteV1,
 	freezeRootSlotPatchAt []uint32,
 	requirements *tobj.ObjectRequirementProfileV1,
+	unit *RuntimeTrustedUnitV1,
 ) (
 	[]byte,
 	[]byte,
@@ -98,7 +100,7 @@ func buildRuntimeTrustedMemrtProviderV1(
 	[]RuntimeTrustedClosedTargetV1,
 	error,
 ) {
-	if provider == nil || requirements == nil {
+	if provider == nil || requirements == nil || unit == nil {
 		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
 			"runtime trusted memrt provider is absent",
 		)
@@ -204,6 +206,14 @@ func buildRuntimeTrustedMemrtProviderV1(
 		providerSymbols[symbol.Name] = symbol
 		symbols = append(symbols, symbol)
 	}
+	freezeSymbol, ok := providerSymbols[runtimeabi.MemoryRuntimeFreezeTeardownPlanV5Symbol]
+	if !ok || freezeSymbol.Section != tobj.SymbolSectionCodeV1 {
+		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
+			"runtime trusted memrt provider omits %q",
+			runtimeabi.MemoryRuntimeFreezeTeardownPlanV5Symbol,
+		)
+	}
+	unit.FreezeHelperCodeOffset = uint64(freezeSymbol.Offset)
 
 	dataTargets := make(map[uint32]string)
 	relocs := make(
@@ -223,26 +233,97 @@ func buildRuntimeTrustedMemrtProviderV1(
 		})
 		dataTargets[0] = runtimeTrustedMemrtDataTargetNameV1(0)
 	}
+	rdataTargets := make(map[uint32]string)
+	regionSites := make([]RuntimeTrustedSiteV1, 0, 32)
+	internalCalls := make([]runtimeTrustedMemrtInternalCallV1, 0, 64)
+	definedSymbols := make(map[string]tobj.Symbol, len(provider.Symbols))
+	for _, symbol := range provider.Symbols {
+		definedSymbols[symbol.Name] = symbol
+	}
 	for _, source := range provider.Relocs {
-		if source.Kind != tobj.RelocDataDisp32 || source.Name != "" {
+		at := providerCodeBase + shiftRuntimeTrustedMemrtOffsetV1(insertions, source.At, true)
+		if uint64(at)+4 > uint64(len(code)) {
+			return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
+				"runtime trusted memrt provider relocation at %d is out of range",
+				source.At,
+			)
+		}
+		switch {
+		case source.Kind == tobj.RelocDataDisp32 && source.Name == "":
+			if source.Addend >= uint32(len(provider.Data)) {
+				return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
+					"runtime trusted memrt provider data target is out of range",
+				)
+			}
+			name := runtimeTrustedMemrtDataTargetNameV1(source.Addend)
+			dataTargets[source.Addend] = name
+			relocs = append(relocs, tobj.Reloc{Kind: source.Kind, At: at, Name: name})
+		case source.Kind == tobj.RelocRDataDisp32 && source.Name == "" &&
+			runtimeTrustedMemrtIsRecordLoadV1(code, at, source.Addend):
+			// The lifecycle profile and the teardown configuration are link-time
+			// records with one copy each. The provider reads them through
+			// `lea r11`, so the reference leaves its object as a privileged site
+			// into the record the linker filled rather than a second image.
+			site, err := runtimeTrustedMemrtRecordSiteV1(code, at, source.Addend)
+			if err != nil {
+				return nil, nil, nil, nil, nil, nil, nil, err
+			}
+			regionSites = append(regionSites, site)
+		case source.Kind == tobj.RelocRDataDisp32 && source.Name == "":
+			// The provider's read-only tables travel with it. Naming each one
+			// turns an anonymous section-relative displacement into a declared
+			// closed target, which is the only form the trusted lane admits.
+			if source.Addend >= uint32(len(provider.RData)) {
+				return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
+					"runtime trusted memrt provider rdata target is out of range",
+				)
+			}
+			name := runtimeTrustedMemrtRDataTargetNameV1(source.Addend)
+			rdataTargets[source.Addend] = name
+			relocs = append(relocs, tobj.Reloc{Kind: source.Kind, At: at, Name: name})
+		case source.Kind == tobj.RelocBSSDisp32 && source.Name == "":
+			// The lifecycle regions are not part of the unit: the linker
+			// synthesizes them and patches each declared site. The provider
+			// reaches them through `lea r11`, so the NOBITS relocation becomes a
+			// privileged site and leaves the object.
+			site, err := runtimeTrustedMemrtLifecycleSiteV1(code, at, source.Addend)
+			if err != nil {
+				return nil, nil, nil, nil, nil, nil, nil, err
+			}
+			regionSites = append(regionSites, site)
+		case source.Kind == tobj.RelocCallRel32 && source.Name != "":
+			// A call the provider resolves inside itself never reaches the
+			// linker: both ends are already placed in this unit's Code, so the
+			// producer patches the displacement and the relocation disappears
+			// instead of demanding a closed target for a private helper.
+			target, ok := definedSymbols[source.Name]
+			if !ok || target.Section != tobj.SymbolSectionCodeV1 {
+				return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
+					"runtime trusted memrt provider call target %q is not local code",
+					source.Name,
+				)
+			}
+			internalCalls = append(internalCalls, runtimeTrustedMemrtInternalCallV1{
+				at: at,
+				target: providerCodeBase + shiftRuntimeTrustedMemrtOffsetV1(
+					insertions,
+					target.Offset,
+					true,
+				),
+			})
+		default:
 			return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
 				"runtime trusted memrt provider has unsupported relocation kind=%d name=%q",
 				source.Kind,
 				source.Name,
 			)
 		}
-		if source.Addend >= uint32(len(provider.Data)) {
-			return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
-				"runtime trusted memrt provider data target is out of range",
-			)
-		}
-		name := runtimeTrustedMemrtDataTargetNameV1(source.Addend)
-		dataTargets[source.Addend] = name
-		relocs = append(relocs, tobj.Reloc{
-			Kind: source.Kind,
-			At:   providerCodeBase + shiftRuntimeTrustedMemrtOffsetV1(insertions, source.At, true),
-			Name: name,
-		})
+	}
+	for _, call := range internalCalls {
+		binary.LittleEndian.PutUint32(
+			code[call.at:call.at+4],
+			call.target-(call.at+4),
+		)
 	}
 	dataTargets[diagnosticOffset] = diagnosticName
 	relocs = append(relocs,
@@ -296,12 +377,39 @@ func buildRuntimeTrustedMemrtProviderV1(
 		}
 	}
 
+	sites = append(sites, regionSites...)
+	// The manifest partitions sites per entry in strictly ascending patch order,
+	// so the producer publishes one canonical order regardless of the order the
+	// freeze helper, the gates and the provider's own region loads were built in.
+	sort.Slice(sites, func(left, right int) bool {
+		return sites[left].PatchOffset < sites[right].PatchOffset
+	})
+	for index := range sites {
+		sites[index].SiteOrdinal = uint32(index)
+	}
+	for index := 1; index < len(sites); index++ {
+		if sites[index].PatchOffset <
+			sites[index-1].PatchOffset+uint64(sites[index-1].PatchWidth) {
+			return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf(
+				"runtime trusted memrt provider privileged sites overlap at %d",
+				sites[index].PatchOffset,
+			)
+		}
+	}
+
 	offsets := make([]uint32, 0, len(dataTargets))
 	for offset := range dataTargets {
 		offsets = append(offsets, offset)
 	}
 	sort.Slice(offsets, func(left, right int) bool { return offsets[left] < offsets[right] })
-	closed := make([]RuntimeTrustedClosedTargetV1, 0, len(offsets)+2)
+	rdataOffsets := make([]uint32, 0, len(rdataTargets))
+	for offset := range rdataTargets {
+		rdataOffsets = append(rdataOffsets, offset)
+	}
+	sort.Slice(rdataOffsets, func(left, right int) bool {
+		return rdataOffsets[left] < rdataOffsets[right]
+	})
+	closed := make([]RuntimeTrustedClosedTargetV1, 0, len(offsets)+len(rdataOffsets)+2)
 	for _, name := range []string{
 		runtimeabi.MemoryRuntimeInitV2Symbol,
 		runtimeabi.MemoryRuntimeShutdownV2Symbol,
@@ -327,6 +435,15 @@ func buildRuntimeTrustedMemrtProviderV1(
 		})
 		closed = append(closed, RuntimeTrustedClosedTargetV1{
 			Namespace: 1, RelocKindMask: 1 << 7, Name: name, UseMask: 4,
+		})
+	}
+	for _, offset := range rdataOffsets {
+		name := rdataTargets[offset]
+		symbols = append(symbols, tobj.Symbol{
+			Name: name, Section: tobj.SymbolSectionRDataV1, Offset: offset,
+		})
+		closed = append(closed, RuntimeTrustedClosedTargetV1{
+			Namespace: 1, RelocKindMask: 1 << 6, Name: name, UseMask: 4,
 		})
 	}
 	sortRuntimeTrustedClosedTargetsV1(closed)
@@ -375,22 +492,18 @@ func buildRuntimeTrustedMemrtDispatcherV1() (runtimeTrustedMemrtDispatcherV1, er
 }
 
 func rewriteRuntimeTrustedMemrtRootLoadsV1(code []byte, relocs []tobj.Reloc) error {
-	want := []byte{
-		0x48, 0x8d, 0x3d, 0, 0, 0, 0, // lea rdi,[rip+provider_data]
-		0x48, 0x81, 0xc7, 0x3f, 0, 0, 0, // add rdi,63
-		0x48, 0x81, 0xe7, 0xc0, 0xff, 0xff, 0xff, // and rdi,-64
-	}
+	want := runtimeabi.MemoryRuntimePrivateProcessRootLoadV1()
 	rootLoads := 0
 	for _, reloc := range relocs {
 		if reloc.Kind != tobj.RelocDataDisp32 || reloc.Name != "" || reloc.Addend != 0 {
 			continue
 		}
 		start := int(reloc.At) - 3
-		end := start + runtimeTrustedMemrtRootLoadInstructionBytesV1
+		end := start + runtimeTrustedMemrtRootLoadBytesV1
 		if start < 0 || end > len(code) || !bytes.Equal(code[start:end], want) {
 			return fmt.Errorf("runtime trusted memrt root load at %d is not canonical", reloc.At)
 		}
-		replacement := make([]byte, runtimeTrustedMemrtRootLoadInstructionBytesV1)
+		replacement := make([]byte, runtimeTrustedMemrtRootLoadBytesV1)
 		copy(replacement, []byte{0x48, 0x8b, 0x3d, 0, 0, 0, 0}) // mov rdi,[rip+root_slot]
 		for index := 7; index < len(replacement); index++ {
 			replacement[index] = 0x90
@@ -558,21 +671,15 @@ func buildRuntimeTrustedMemrtInitGateV1(
 	emitter.label("shut_down")
 	emitter.appendStatusReturnV1(contract, runtimeabi.MemoryRuntimeV2StatusShutDown, true)
 
+	// The full Memory provider owns every control-word transition of the
+	// initialization chain: UNCLAIMED -> CLAIMING -> INITIALIZING -> ACTIVE, and
+	// the INITIALIZING -> CLAIMING and CLAIMING -> INIT_ABORTED unwinds. The gate
+	// classifies the entry state, supplies the root mapping and the bootstrap
+	// identity this profile requires, and reports the provider's own result.
 	if profile == RuntimeTrustedProfileStandaloneV1 {
 		emitter.label("standalone_claim")
-		emitter.saveAuthorityV1()
-		emitter.controlCASV1(
-			runtimeTrustedMemrtControlUnclaimedV1,
-			runtimeTrustedMemrtControlClaimingV1,
-		)
-		emitter.jmp("standalone_after_save")
 		emitter.label("standalone_handoff")
 		emitter.saveAuthorityV1()
-		emitter.label("standalone_after_save")
-		emitter.controlCASV1(
-			runtimeTrustedMemrtControlClaimingV1,
-			runtimeTrustedMemrtControlInitializingV1,
-		)
 		emitter.appendRequireBootstrapZeroV1()
 		emitter.ensureRootMappingV1()
 		emitter.call("provider_body")
@@ -580,10 +687,6 @@ func buildRuntimeTrustedMemrtInitGateV1(
 	} else {
 		emitter.label("combined_handoff")
 		emitter.saveAuthorityV1()
-		emitter.controlCASV1(
-			runtimeTrustedMemrtControlClaimingV1,
-			runtimeTrustedMemrtControlInitializingV1,
-		)
 		emitter.appendCombinedBootstrapValidationV1()
 		emitter.ensureRootMappingV1()
 		emitter.call("provider_body")
@@ -609,10 +712,6 @@ func buildRuntimeTrustedMemrtShutdownGateV1(
 	emitter runtimeTrustedGateEmitterV1,
 	contract runtimeabi.MemoryRuntimeV2SymbolContract,
 ) ([]byte, uint32, []uint32, []RuntimeTrustedSiteV1, error) {
-	sha256Code, err := buildRuntimeTrustedSHA256V1()
-	if err != nil {
-		return nil, 0, nil, nil, err
-	}
 	emitter.cmpR10Imm32(runtimeTrustedMemrtControlFrozenV1)
 	emitter.je("shutdown_handoff")
 	emitter.cmpR10Imm32(runtimeTrustedMemrtControlUnclaimedV1)
@@ -633,15 +732,14 @@ func buildRuntimeTrustedMemrtShutdownGateV1(
 	emitter.appendStatusReturnV1(contract, runtimeabi.MemoryRuntimeV2StatusNotInitialized, false)
 	emitter.label("shut_down")
 	emitter.appendStatusReturnV1(contract, runtimeabi.MemoryRuntimeV2StatusShutDown, true)
+	// The full Memory provider owns the teardown transaction: it takes
+	// FROZEN -> TEARDOWN itself, replays its own plan and publishes the
+	// terminal control word. The gate only authenticates the entry state and
+	// hands the frozen process to it.
 	emitter.label("shutdown_handoff")
 	emitter.saveAuthorityV1()
-	emitter.controlCASV1(
-		runtimeTrustedMemrtControlFrozenV1,
-		runtimeTrustedMemrtControlMemrtTeardownV1,
-	)
-	emitter.appendPlanShutdownV1()
-	emitter.label("shutdown_sha256")
-	emitter.code = append(emitter.code, sha256Code...)
+	emitter.call("provider_body")
+	emitter.restoreAuthorityAndReturnV1()
 	emitter.label("provider_body")
 	if err := emitter.patch(); err != nil {
 		return nil, 0, nil, nil, err
@@ -771,11 +869,11 @@ func (emitter *runtimeTrustedGateEmitterV1) appendInitResultV1(profile uint32) {
 	} else {
 		emitter.appendRequireBootstrapZeroV1()
 	}
+	// The provider publishes the root's lifecycle mirrors and takes the process
+	// ACTIVE itself. The owner masks and the Island digests come from the
+	// teardown configuration, which is this lane's region, so the gate still
+	// validates that record against the root and publishes it.
 	emitter.appendRootLifecycleConfigurationBindingV1(profile)
-	emitter.controlCASV1(
-		runtimeTrustedMemrtControlInitializingV1,
-		runtimeTrustedMemrtControlActiveV1,
-	)
 	emitter.restoreProviderResultAndReturnV1()
 	emitter.label("init_failure_with_root")
 	emitter.cleanupRootMappingV1()
@@ -785,10 +883,6 @@ func (emitter *runtimeTrustedGateEmitterV1) appendInitResultV1(profile uint32) {
 	} else {
 		emitter.appendRequireBootstrapZeroV1()
 	}
-	emitter.controlCASV1(
-		runtimeTrustedMemrtControlInitializingV1,
-		runtimeTrustedMemrtControlClaimingV1,
-	)
 	emitter.restoreProviderResultAndReturnV1()
 }
 
@@ -2531,6 +2625,184 @@ func (emitter *runtimeTrustedGateEmitterV1) patch() error {
 
 func runtimeTrustedMemrtDataTargetNameV1(offset uint32) string {
 	return fmt.Sprintf("__rtm_memrt_data_%08x", offset)
+}
+
+func runtimeTrustedMemrtRDataTargetNameV1(offset uint32) string {
+	return fmt.Sprintf("__rtm_memrt_rdata_%08x", offset)
+}
+
+// runtimeTrustedMemrtInternalCallV1 is a call the producer resolves itself.
+// Both offsets are already final unit Code offsets.
+type runtimeTrustedMemrtInternalCallV1 struct {
+	at     uint32
+	target uint32
+}
+
+// Lifecycle region offsets inside the linker-synthesized NOBITS region, as
+// docs/architecture/execution_kernel_memrt_binding_v1.md fixes them. The full
+// Memory provider addends carry exactly these four values.
+// runtimeTrustedMemrtIsRecordLoadV1 reports whether an RData reference names a
+// link-time lifecycle record through the privileged `lea r11` template. Every
+// other read-only reference is provider-private table data.
+func runtimeTrustedMemrtIsRecordLoadV1(code []byte, at uint32, addend uint32) bool {
+	if addend != runtimeTrustedMemrtRecordProfileV1 &&
+		addend != runtimeTrustedMemrtRecordConfigurationV1 {
+		return false
+	}
+	return at >= 3 && bytes.Equal(code[at-3:at], []byte{0x4c, 0x8d, 0x1d})
+}
+
+const (
+	runtimeTrustedMemrtRecordProfileV1       uint32 = 0
+	runtimeTrustedMemrtRecordConfigurationV1 uint32 = 256
+
+	runtimeTrustedMemrtRegionAuthorityV1 uint32 = 0
+	runtimeTrustedMemrtRegionMutableV1   uint32 = 256
+	runtimeTrustedMemrtRegionEvidenceV1  uint32 = 4096
+	runtimeTrustedMemrtRegionPlanV1      uint32 = 8192
+)
+
+// runtimeTrustedMemrtLifecycleSiteV1 converts one NOBITS displacement into the
+// privileged site that replaces it. The instruction must be the exact `lea r11`
+// template, which is the only shape a declared site may carry, and the region
+// the addend names fixes the privileged target and the access the provider is
+// permitted to make through it.
+// runtimeTrustedMemrtRecordSiteV1 declares one privileged read of a link-time
+// lifecycle record. The provider hashes each record whole, so the only shape it
+// declares is the record base with its exact extent.
+func runtimeTrustedMemrtRecordSiteV1(
+	code []byte,
+	at uint32,
+	record uint32,
+) (RuntimeTrustedSiteV1, error) {
+	site, err := runtimeTrustedMemrtPrivilegedSiteV1(code, at)
+	if err != nil {
+		return RuntimeTrustedSiteV1{}, err
+	}
+	switch record {
+	case runtimeTrustedMemrtRecordProfileV1:
+		site.TargetKind = runtimeTrustedTargetLifecycleProfileV1
+		site.AccessBytes = 256
+	case runtimeTrustedMemrtRecordConfigurationV1:
+		site.TargetKind = runtimeTrustedTargetTeardownConfigurationV1
+		site.AccessBytes = 512
+	default:
+		return RuntimeTrustedSiteV1{}, fmt.Errorf(
+			"runtime trusted memrt record %d is not privileged",
+			record,
+		)
+	}
+	site.AccessClass = runtimeTrustedAccessImmutableHashReadV1
+	return site, nil
+}
+
+// runtimeTrustedMemrtPrivilegedSiteV1 recognises the `lea r11` template every
+// privileged site patch is written over.
+func runtimeTrustedMemrtPrivilegedSiteV1(
+	code []byte,
+	at uint32,
+) (RuntimeTrustedSiteV1, error) {
+	if at < 3 {
+		return RuntimeTrustedSiteV1{}, fmt.Errorf(
+			"runtime trusted memrt privileged load at %d has no instruction prefix",
+			at,
+		)
+	}
+	instruction := at - 3
+	if !bytes.Equal(code[instruction:instruction+3], []byte{0x4c, 0x8d, 0x1d}) {
+		return RuntimeTrustedSiteV1{}, fmt.Errorf(
+			"runtime trusted memrt privileged load at %d is not lea r11",
+			instruction,
+		)
+	}
+	return RuntimeTrustedSiteV1{
+		PatchKind:         RuntimeTrustedPatchLEAR11V1,
+		InstructionOffset: uint64(instruction),
+		PatchOffset:       uint64(at),
+		PatchWidth:        4, TargetOffset: 0,
+		InstructionBytes: 7, DisplacementOffset: 3,
+	}, nil
+}
+
+// runtimeTrustedMemrtPlanSealTemplateV1 is the only instruction sequence a
+// class-10 site may carry: the privileged register hands the plan base to an
+// inline mprotect of the exact page extent with PROT_READ. No memory of the
+// region is touched, so the seal reads nothing and writes nothing.
+func runtimeTrustedMemrtPlanSealTemplateV1() []byte {
+	template := []byte{0x4c, 0x89, 0xdf, 0xbe} // mov rdi,r11; mov esi,imm32
+	template = binary.LittleEndian.AppendUint32(template, runtimeTrustedPlanPageExtentV1)
+	template = append(template, 0xba, 1, 0, 0, 0)  // mov edx,PROT_READ
+	template = append(template, 0xb8, 10, 0, 0, 0) // mov eax,SYS_mprotect
+	return append(template, 0x0f, 0x05)            // syscall
+}
+
+// runtimeTrustedMemrtIsPlanSealV1 reports whether the plan-region load at the
+// given displacement opens the whole-VMA seal instead of ordinary plan
+// construction. Both start from the same region base, so the shape that follows
+// is what separates them.
+func runtimeTrustedMemrtIsPlanSealV1(code []byte, at uint32) bool {
+	template := runtimeTrustedMemrtPlanSealTemplateV1()
+	start := int(at) + 4
+	if start+len(template) > len(code) {
+		return false
+	}
+	return bytes.Equal(code[start:start+len(template)], template)
+}
+
+func runtimeTrustedMemrtLifecycleSiteV1(
+	code []byte,
+	at uint32,
+	region uint32,
+) (RuntimeTrustedSiteV1, error) {
+	if at < 3 {
+		return RuntimeTrustedSiteV1{}, fmt.Errorf(
+			"runtime trusted memrt lifecycle load at %d has no instruction prefix",
+			at,
+		)
+	}
+	instruction := at - 3
+	if !bytes.Equal(code[instruction:instruction+3], []byte{0x4c, 0x8d, 0x1d}) {
+		return RuntimeTrustedSiteV1{}, fmt.Errorf(
+			"runtime trusted memrt lifecycle load at %d is not lea r11",
+			instruction,
+		)
+	}
+	var targetKind, accessClass, accessBytes uint32
+	switch region {
+	case runtimeTrustedMemrtRegionAuthorityV1:
+		targetKind = runtimeTrustedTargetLifecycleAuthorityV1
+		accessClass = runtimeTrustedAccessAuthorityRecordBaseV1
+		accessBytes = 256
+	case runtimeTrustedMemrtRegionMutableV1:
+		targetKind = runtimeTrustedTargetLifecycleMutableV1
+		accessClass = runtimeTrustedAccessMutableBootstrapRWV1
+		accessBytes = 192
+	case runtimeTrustedMemrtRegionEvidenceV1:
+		targetKind = runtimeTrustedTargetLifecycleEvidenceV1
+		accessClass = runtimeTrustedAccessEvidenceRecordRWV1
+		accessBytes = 128
+	case runtimeTrustedMemrtRegionPlanV1:
+		targetKind = runtimeTrustedTargetTeardownPlanV1
+		accessClass = runtimeTrustedAccessPlanBuildRWV1
+		accessBytes = runtimeTrustedPlanLogicalBytesV1
+		if runtimeTrustedMemrtIsPlanSealV1(code, at) {
+			accessClass = runtimeTrustedAccessWholeVMAMprotectReadV1
+			accessBytes = runtimeTrustedPlanPageExtentV1
+		}
+	default:
+		return RuntimeTrustedSiteV1{}, fmt.Errorf(
+			"runtime trusted memrt lifecycle region %d is not privileged",
+			region,
+		)
+	}
+	return RuntimeTrustedSiteV1{
+		PatchKind:         RuntimeTrustedPatchLEAR11V1,
+		InstructionOffset: uint64(instruction),
+		PatchOffset:       uint64(at),
+		PatchWidth:        4, TargetKind: targetKind, TargetOffset: 0,
+		InstructionBytes: 7, DisplacementOffset: 3,
+		AccessClass: accessClass, AccessBytes: accessBytes,
+	}, nil
 }
 
 func runtimeTrustedProviderEntryDigestsV1() ([32]byte, [32]byte) {

@@ -27,7 +27,38 @@ const (
 	MemoryRuntimeRemoteRouteLayoutDigestV1Hex         = "133018c09f953254c0db0fd2d4d5d0665526a3d2d6ee8a04a335fa55711a4cdb"
 
 	MemrtTeardownConfigurationBytesV3 = 512
+
+	// MemoryRuntimeProcessRootAlignmentV1 is the alignment the full Memory
+	// provider gives its private process root inside its own Data section. The
+	// root is a teardown extent of its own, so it starts on a page; that also
+	// satisfies the process-root leaf's minimum alignment of 64.
+	MemoryRuntimeProcessRootAlignmentV1 = 4096
+
+	// MemoryRuntimePrivateProcessRootLoadBytesV1 is the length of the load
+	// sequence MemoryRuntimePrivateProcessRootLoadV1 describes.
+	MemoryRuntimePrivateProcessRootLoadBytesV1 = 21
 )
+
+// MemoryRuntimePrivateProcessRootLoadV1 returns the exact instructions the full
+// Memory provider emits wherever it needs its private root: the object data
+// section carries no alignment metadata, so the provider aligns its relocated
+// own-data base at runtime. Every producer that rewrites such a load to the
+// authenticated root slot must first recognise this shape, and each one derives
+// it here so the provider's alignment can never drift away from its readers.
+//
+//	lea rdi, [rip+provider_data]
+//	add rdi, alignment-1
+//	and rdi, -alignment
+func MemoryRuntimePrivateProcessRootLoadV1() []byte {
+	const alignment = MemoryRuntimeProcessRootAlignmentV1
+	load := make([]byte, 0, MemoryRuntimePrivateProcessRootLoadBytesV1)
+	load = append(load, 0x48, 0x8d, 0x3d, 0, 0, 0, 0)
+	load = append(load, 0x48, 0x81, 0xc7)
+	load = binary.LittleEndian.AppendUint32(load, uint32(alignment-1))
+	load = append(load, 0x48, 0x81, 0xe7)
+	load = binary.LittleEndian.AppendUint32(load, ^uint32(alignment-1))
+	return load
+}
 
 const memoryRuntimeWorkerMaintenanceContractPreimageV1 = "schema=tetra.memrt.kernel-extension.symbol-contract.v1\n" +
 	"target=linux-x64\n" +

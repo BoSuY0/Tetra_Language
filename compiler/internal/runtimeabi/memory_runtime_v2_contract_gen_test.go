@@ -1,258 +1,291 @@
 package runtimeabi
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
 
-const memoryRuntimeV2ArchitectureForTest = "../../../docs/architecture/execution_kernel_memrt_binding_v1.md"
-
-type memoryRuntimeV2ArtifactForTest struct {
-	Schema        string `json:"schema"`
-	SchemaVersion int    `json:"schema_version"`
-	Target        string `json:"target"`
-	Authority     struct {
-		Source          string `json:"source"`
-		Selector        string `json:"selector"`
-		CanonicalSHA256 string `json:"canonical_sha256"`
-	} `json:"authority"`
-	CanonicalPreimage struct {
-		Encoding   string   `json:"encoding"`
-		LineEnding string   `json:"line_ending"`
-		TerminalLF bool     `json:"terminal_lf"`
-		Lines      []string `json:"lines"`
-	} `json:"canonical_preimage"`
+func memrtContractDir() string {
+	return filepath.Join("..", "..", "..", "docs", "contracts", "memory")
 }
 
-func TestMemoryRuntimeV2ContractGeneratorsReproduceExactArtifacts(t *testing.T) {
-	architecture := readMemoryRuntimeV2ArchitectureForTest(t)
-	primary, err := GenerateMemoryRuntimeV2ContractArtifacts(architecture)
-	if err != nil {
-		t.Fatalf("primary generator: %v", err)
+func TestMemoryRuntimeV2ContractGenTableIsInternallyConsistent(t *testing.T) {
+	if err := ValidateMemrtSuccessorContractV3(); err != nil {
+		t.Fatal(err)
 	}
-	independent, err := IndependentlyGenerateMemoryRuntimeV2ContractArtifacts(architecture)
-	if err != nil {
-		t.Fatalf("independent generator: %v", err)
+	if got := len(MemrtSuccessorSymbolContractsV3()); got != 18 {
+		t.Fatalf("successor symbol count = %d, want 18", got)
 	}
-	if !reflect.DeepEqual(primary, independent) {
-		t.Fatal("independent generator bytes differ from primary generator bytes")
+	digest := MemrtSuccessorFullProviderDigestV3()
+	if hex.EncodeToString(digest[:]) != MemrtSuccessorFullProviderSHA256V3 {
+		t.Fatalf("aggregate digest = %x", digest)
 	}
-	if err := ValidateMemoryRuntimeV2ContractArtifacts(architecture, primary); err != nil {
-		t.Fatalf("ValidateMemoryRuntimeV2ContractArtifacts: %v", err)
-	}
+}
 
-	wantLocators := []string{
-		"docs/contracts/memory/memory-domain-binding-layout.v1.json",
-		"docs/contracts/memory/memory-domain-owner-layout.v1.json",
-		"docs/contracts/memory/memory-runtime-v2-full-provider.v1.json",
-		"docs/contracts/memory/memrt-allocator-authority-layout.v1.json",
-		"docs/contracts/memory/memrt-lifecycle-binding.v1.json",
-		"docs/contracts/memory/memrt-process-root-layout.v2.json",
-		"docs/contracts/memory/memrt-typed-owner-directory-layout.v2.json",
-	}
-	if got := MemoryRuntimeV2ContractArtifactLocators(); !reflect.DeepEqual(got, wantLocators) {
-		t.Fatalf("artifact locators = %#v, want %#v", got, wantLocators)
-	}
-	for _, locator := range wantLocators {
-		generated, ok := primary[locator]
-		if !ok {
-			t.Fatalf("primary generator omitted %s", locator)
+func TestMemoryRuntimeV2ContractGenProjectionsMatchProductFiles(t *testing.T) {
+	seen := 0
+	for _, leaf := range MemrtSuccessorContractLeavesV3() {
+		if leaf.ProjectionFile == "" {
+			continue
 		}
-		committed, err := os.ReadFile(filepath.Join("../../..", locator))
+		seen++
+		raw, err := os.ReadFile(filepath.Join(memrtContractDir(), leaf.ProjectionFile))
 		if err != nil {
-			t.Fatalf("read committed %s: %v", locator, err)
+			t.Fatal(err)
 		}
-		if !bytes.Equal(generated, committed) {
-			t.Fatalf("committed %s differs from both generators", locator)
+		if len(raw) != leaf.ProjectionBytes {
+			t.Fatalf("%s: projection bytes = %d, want %d", leaf.ProjectionFile, len(raw),
+				leaf.ProjectionBytes)
 		}
-		var document memoryRuntimeV2ArtifactForTest
-		if err := json.Unmarshal(generated, &document); err != nil {
-			t.Fatalf("decode %s: %v", locator, err)
+		sum := sha256.Sum256(raw)
+		if hex.EncodeToString(sum[:]) != leaf.ProjectionSHA256 {
+			t.Fatalf("%s: projection digest = %x", leaf.ProjectionFile, sum)
 		}
-		if document.Schema == "" || document.SchemaVersion != 1 ||
-			document.Target != "linux-x64" ||
-			document.Authority.Source != "docs/architecture/execution_kernel_memrt_binding_v1.md" ||
-			document.Authority.Selector != "schema="+document.Schema ||
-			document.CanonicalPreimage.Encoding != "UTF-8" ||
-			document.CanonicalPreimage.LineEnding != "LF" ||
-			!document.CanonicalPreimage.TerminalLF {
-			t.Fatalf("noncanonical generated document %s: %+v", locator, document)
+		var value struct {
+			Schema        string `json:"schema"`
+			CanonicalLeaf struct {
+				Schema      string   `json:"schema"`
+				SHA256      string   `json:"sha256"`
+				SourceLines []string `json:"source_lines"`
+			} `json:"canonical_leaf"`
 		}
-		preimage := strings.Join(append(document.CanonicalPreimage.Lines, ""), "\n")
-		digest := sha256.Sum256([]byte(preimage))
-		if hex.EncodeToString(digest[:]) != document.Authority.CanonicalSHA256 {
-			t.Fatalf("%s canonical digest = %x, document = %s",
-				locator, digest, document.Authority.CanonicalSHA256)
+		if err := json.Unmarshal(raw, &value); err != nil {
+			t.Fatalf("%s: %v", leaf.ProjectionFile, err)
+		}
+		if value.Schema != "tetra.memory.contract-projection.v1" ||
+			value.CanonicalLeaf.Schema != leaf.Schema ||
+			value.CanonicalLeaf.SHA256 != leaf.LeafSHA256 ||
+			len(value.CanonicalLeaf.SourceLines) != leaf.Lines {
+			t.Fatalf("%s: projection identity differs from generated table", leaf.ProjectionFile)
+		}
+		reconstructed := strings.Join(value.CanonicalLeaf.SourceLines, "\n") + "\n"
+		leafSum := sha256.Sum256([]byte(reconstructed))
+		if hex.EncodeToString(leafSum[:]) != leaf.LeafSHA256 {
+			t.Fatalf("%s: reconstructed leaf digest = %x", leaf.ProjectionFile, leafSum)
 		}
 	}
-}
-
-func TestMemoryRuntimeV2ProviderOrderAndDigestAreExact(t *testing.T) {
-	contracts := MemoryRuntimeV2SymbolContracts()
-	if err := ValidateMemoryRuntimeV2ProviderOrder(contracts); err != nil {
-		t.Fatalf("ValidateMemoryRuntimeV2ProviderOrder: %v", err)
-	}
-	wantNames := []string{
-		MemoryRuntimeInitV2Symbol,
-		MemoryRuntimeShutdownV2Symbol,
-		MemoryRuntimeWorkerAttachV2Symbol,
-		MemoryRuntimeWorkerDetachV2Symbol,
-		MemoryRuntimeAllocateV2Symbol,
-		MemoryRuntimeDropBeginV2Symbol,
-		MemoryRuntimeDropFinishV2Symbol,
-		MemoryRuntimeDomainOpenV2Symbol,
-		MemoryRuntimeDomainMoveV2Symbol,
-		MemoryRuntimeDomainCloseV2Symbol,
-		MemoryRuntimeTrimV2Symbol,
-		MemoryRuntimeTelemetrySnapshotV2Symbol,
-	}
-	if got := contractNamesV2(contracts); !reflect.DeepEqual(got, wantNames) {
-		t.Fatalf("v2 extension order = %#v, want %#v", got, wantNames)
-	}
-	if len(RequiredMemoryBackendSymbols()) != 6 || len(contracts) != 12 ||
-		len(RequiredMemoryRuntimeV2FullProviderSymbols()) != 18 {
-		t.Fatalf("provider terminology/counts are not exact 6/12/18")
-	}
-	if got := MemoryRuntimeV2FullProviderDigest(); hex.EncodeToString(
-		got[:],
-	) != MemoryRuntimeV2FullProviderDigestHex {
-		t.Fatalf("full provider digest = %x, want %s", got, MemoryRuntimeV2FullProviderDigestHex)
-	}
-
-	permuted := append([]MemoryRuntimeV2SymbolContract(nil), contracts...)
-	permuted[0], permuted[1] = permuted[1], permuted[0]
-	if err := ValidateMemoryRuntimeV2ProviderOrder(permuted); err == nil {
-		t.Fatal("permuted provider order accepted")
-	}
-	omitted := append([]MemoryRuntimeV2SymbolContract(nil), contracts[:len(contracts)-1]...)
-	if err := ValidateMemoryRuntimeV2ProviderOrder(omitted); err == nil {
-		t.Fatal("omitted provider slot accepted")
+	if seen != 7 {
+		t.Fatalf("projected leaves = %d, want 7", seen)
 	}
 }
 
-func TestMemoryRuntimeV2AllocatorAuthorityLayoutIsExact(t *testing.T) {
-	document := generatedMemoryRuntimeV2ArtifactForTest(
-		t,
-		"docs/contracts/memory/memrt-allocator-authority-layout.v1.json",
-	)
-	requireMemoryRuntimeV2CanonicalLinesForTest(t, document,
-		"arena_bytes=4194304",
-		"slot_count=65536",
-		"MemrtAllocatorAuthorityV1|size=64|align=64",
-		"32|memory_runtime_full_provider_digest|u8[32]",
-		"memory_runtime_full_provider_sha256|"+MemoryRuntimeV2FullProviderDigestHex,
-	)
-}
-
-func TestMemoryRuntimeV2DomainBindingLayoutIsExact(t *testing.T) {
-	document := generatedMemoryRuntimeV2ArtifactForTest(
-		t,
-		"docs/contracts/memory/memory-domain-binding-layout.v1.json",
-	)
-	requireMemoryRuntimeV2CanonicalLinesForTest(t, document,
-		"MemoryDomainBindingV1|size=16|align=8",
-		"0|domain_handle|u64|nonzero_ACTIVE",
-		"8|allocator_authority|u64|nonzero_ACTIVE",
-		"invalid|exactly_one_zero|stale_generation|revoked|cross_domain_authority",
-	)
-}
-
-func TestMemoryRuntimeV2ContractLifecycleAndOwnerLayoutsAreExact(t *testing.T) {
-	want := map[string][]string{
-		"docs/contracts/memory/memrt-lifecycle-binding.v1.json": {
-			"profile_symbol=__tetra_memrt_lifecycle_profile_v1|hidden|RData|size=256|align=64",
-			"authority_symbol=__tetra_memrt_lifecycle_authority_v1|hidden|size=256|align=64",
-			"memory_plan=MemoryTeardownPlanV5|abi5|symbol___tetra_memrt_teardown_plan_v5|capacity_entries4104_equal_retained_Island4096_plus_fixed8|entry_bytes128|capacity_bytes525376|max_live_entries4104|header64_plus_exact_MemrtTeardownEntryIdentityV1_rows|cached_span_or_direct_row_forbidden_after_final_trim|full_capacity_digest_including_unused_zero_rows|R_NX_no_writable_alias_after_builder|immutable_through_SEALED_and_exit",
-			"freeze_set=bytes_832|align64|header192|raw_receipts_5x128_fixed_order_SURFACE_ACTOR_TASK_RUNTIME_ISLAND_REQUEST|absent_slots_exact_zero|sha256_exact_all832",
-			"external_plan=bytes_384|header_64|capacity_5x64|entry_count_0_to_5|unused_entries_exact_zero|sha256_exact_all_bytes|immutable_through_SEALED_and_exit",
-			"terminal_mapping_proof=MemrtExternalOwnerTerminalProofV1_bytes192_align8|abi_u32_1@0|proof_bytes_u32_192@4|class_u32@8|flags_u32_READ_ONLY_SEALED1@12|lifecycle_generation_u64_1@16|mapping_generation_u64@24|mapping_base_u64@32|mapping_bytes_u64_exact_original_length@40|layout_digest_bytes32@48|mapping_content_digest_bytes32_sha256_exact_original_length_after_PROT_READ@80|child_receipt_merkle_root_bytes32_zero_iff_no_children@112|semantic_contract_digest_bytes32_exact_class_terminal_contract@144|live_count_u32_0@176|pending_count_u32_0@180|nonzero_pair_count_u32_0@184|child_receipt_count_u32_exact_class_order_count@188",
-		},
-		"docs/contracts/memory/memory-domain-owner-layout.v1.json": {
-			"arena_bytes=8392704",
-			"slot_count=65536",
-			"MemoryDomainSlotV2|size=128|align=64",
-			"DomainMoveEntryV2|size=32|align=8",
-		},
-		"docs/contracts/memory/memrt-typed-owner-directory-layout.v2.json": {
-			"MemoryTypedOwnerDirectoryV2|size=704|align=64",
-			"MemoryTypedOwnerDirectoryEntryV2|size=96|align=8|count=6",
-		},
-		"docs/contracts/memory/memrt-process-root-layout.v2.json": {
-			"size=16384",
-			"alignment=64",
-			"teardown_plan|MemoryTeardownPlanV5|profile_neutral_static_full_capacity|capacity_entries=4104|capacity_bytes=525376|page_extent=528384|max_live_entries=4104|entry_bytes=128|unused_rows_exact_zero|immutable_R_NX_through_SEALED_and_process_exit",
-		},
+func TestMemoryRuntimeV2ContractGenProviderOrderIsSixPrefixTwelveExtension(t *testing.T) {
+	order := MemrtSuccessorProviderOrderV3()
+	want := append(append([]string(nil), RequiredMemoryBackendSymbols()...),
+		RequiredMemoryRuntimeV2Symbols()...)
+	if len(order) != 18 || len(want) != 18 {
+		t.Fatalf("order lengths = %d/%d", len(order), len(want))
 	}
-	for locator, lines := range want {
-		document := generatedMemoryRuntimeV2ArtifactForTest(t, locator)
-		requireMemoryRuntimeV2CanonicalLinesForTest(t, document, lines...)
-	}
-}
-
-func TestMemoryRuntimeV2ContractGeneratorRejectsMutatedArtifact(t *testing.T) {
-	architecture := readMemoryRuntimeV2ArchitectureForTest(t)
-	artifacts, err := GenerateMemoryRuntimeV2ContractArtifacts(architecture)
-	if err != nil {
-		t.Fatalf("generate artifacts: %v", err)
-	}
-	mutated := make(map[string][]byte, len(artifacts))
-	for locator, raw := range artifacts {
-		mutated[locator] = append([]byte(nil), raw...)
-	}
-	locator := "docs/contracts/memory/memrt-process-root-layout.v2.json"
-	mutated[locator] = bytes.Replace(
-		mutated[locator], []byte(`"size=16384"`), []byte(`"size=16385"`), 1,
-	)
-	if err := ValidateMemoryRuntimeV2ContractArtifacts(architecture, mutated); err == nil {
-		t.Fatal("mutated process-root layout accepted")
-	}
-}
-
-func readMemoryRuntimeV2ArchitectureForTest(t *testing.T) []byte {
-	t.Helper()
-	raw, err := os.ReadFile(memoryRuntimeV2ArchitectureForTest)
-	if err != nil {
-		t.Fatalf("read architecture: %v", err)
-	}
-	return raw
-}
-
-func generatedMemoryRuntimeV2ArtifactForTest(
-	t *testing.T,
-	locator string,
-) memoryRuntimeV2ArtifactForTest {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("../../..", locator))
-	if err != nil {
-		t.Fatalf("read %s: %v", locator, err)
-	}
-	var document memoryRuntimeV2ArtifactForTest
-	if err := json.Unmarshal(raw, &document); err != nil {
-		t.Fatalf("decode %s: %v", locator, err)
-	}
-	return document
-}
-
-func requireMemoryRuntimeV2CanonicalLinesForTest(
-	t *testing.T,
-	document memoryRuntimeV2ArtifactForTest,
-	want ...string,
-) {
-	t.Helper()
-	seen := make(map[string]bool, len(document.CanonicalPreimage.Lines))
-	for _, line := range document.CanonicalPreimage.Lines {
-		seen[line] = true
-	}
-	for _, line := range want {
-		if !seen[line] {
-			t.Fatalf("canonical preimage %q omits %q", document.Schema, line)
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("provider order[%d] = %q, want %q", i, order[i], want[i])
 		}
+	}
+	contracts := MemrtSuccessorSymbolContractsV3()
+	for i, contract := range contracts {
+		wantSchema := "tetra.memrt.symbol-contract.v1"
+		if i >= MemrtSuccessorProviderV1PrefixSymbolCountV3 {
+			wantSchema = MemoryRuntimeV2ContractSchema
+		}
+		if contract.Schema != wantSchema {
+			t.Fatalf("%s schema = %q, want %q", contract.Name, contract.Schema, wantSchema)
+		}
+	}
+	// A reordered table must fail before any runtime-object selection.
+	swapped := append([]MemrtSuccessorSymbolContractV3(nil), memrtSuccessorSymbolContractsV3...)
+	swapped[0], swapped[1] = swapped[1], swapped[0]
+	original := memrtSuccessorSymbolContractsV3
+	memrtSuccessorSymbolContractsV3 = swapped
+	defer func() { memrtSuccessorSymbolContractsV3 = original }()
+	err := ValidateMemrtSuccessorContractV3()
+	if err == nil || !strings.Contains(err.Error(), "MEMRT1008") {
+		t.Fatalf("reordered successor table error = %v", err)
+	}
+}
+
+func TestMemoryRuntimeV2ContractGenLiveProviderHasNoDrift(t *testing.T) {
+	// Every executable provider row carries the successor semantics and the
+	// aggregate digest equals the generated full-provider digest, so the
+	// explicit drift report is empty. A future row change must reappear here
+	// as an explicit drift line, never as a silent digest change.
+	if drift := MemrtLiveProviderSuccessorDriftV3(); len(drift) != 0 {
+		t.Fatalf("drift = %v, want none", drift)
+	}
+	for _, contract := range memoryRuntimeV2SymbolContracts {
+		successor, ok := MemrtSuccessorSymbolContractV3ForName(contract.Name)
+		if !ok {
+			t.Fatalf("%s missing from successor table", contract.Name)
+		}
+		if successor.Semantics != contract.Semantics ||
+			successor.ParamSlots != contract.ParamSlots ||
+			successor.ReturnSlots != contract.ReturnSlots {
+			t.Fatalf("%s: live row differs from the successor row", contract.Name)
+		}
+	}
+	live := MemoryRuntimeV2FullProviderDigest()
+	if hex.EncodeToString(live[:]) != MemrtSuccessorFullProviderSHA256V3 {
+		t.Fatalf("full provider digest = %x, want %s", live, MemrtSuccessorFullProviderSHA256V3)
+	}
+}
+
+func TestMemoryRuntimeV2ContractGenStatusCodesMatchLiveEnum(t *testing.T) {
+	codes := MemrtSuccessorStatusCodesV2()
+	want := []string{
+		"OK", "INVALID_ARGUMENT", "SIZE_OVERFLOW", "UNSUPPORTED_ALIGNMENT",
+		"RESOURCE_EXHAUSTED", "BUDGET_EXCEEDED", "NOT_INITIALIZED", "SHUT_DOWN",
+		"WORKER_ALREADY_ATTACHED", "WORKER_NOT_ATTACHED", "STALE_HANDLE",
+		"DOMAIN_CLOSED", "DOMAIN_NOT_EMPTY", "DOMAIN_MISMATCH", "BUFFER_TOO_SMALL",
+		"BUSY", "OS_ERROR",
+	}
+	if len(codes) != len(want) {
+		t.Fatalf("status codes = %d, want %d", len(codes), len(want))
+	}
+	for i, code := range codes {
+		if code.Name != want[i] || int(code.Code) != i {
+			t.Fatalf("status code %d = %+v, want %s", i, code, want[i])
+		}
+	}
+	if MemoryRuntimeV2StatusOSError != MemoryRuntimeV2StatusCode(codes[16].Code) {
+		t.Fatal("live OS_ERROR code differs from the successor status ABI")
+	}
+}
+
+func TestMemoryRuntimeV2ContractGenAllocatorAuthorityLayout(t *testing.T) {
+	const leaf = "tetra.memrt.allocator-authority-layout.v1"
+	record, ok := MemrtSuccessorRecordV3(leaf, "MemrtAllocatorAuthorityV1")
+	if !ok || record.Size != 64 || record.Align != 64 {
+		t.Fatalf("allocator authority record = %+v", record)
+	}
+	fields := []struct {
+		name   string
+		offset int
+		typ    string
+	}{
+		{"control", 0, "atomic_u64"},
+		{"domain_handle", 8, "u64"},
+		{"provider_id", 16, "u32=2"},
+		{"abi_major", 20, "u16=2"},
+		{"flags", 22, "u16=0"},
+		{"issuer_epoch", 24, "u64"},
+		{"memory_runtime_full_provider_digest", 32, "u8[32]"},
+	}
+	for _, want := range fields {
+		field, ok := MemrtSuccessorFieldV3(leaf, "", want.name)
+		if !ok || field.Offset != want.offset || field.Type != want.typ {
+			t.Fatalf("field %s = %+v, want offset %d type %s", want.name, field, want.offset,
+				want.typ)
+		}
+	}
+	states := []string{"EMPTY", "ISSUING", "ACTIVE", "REVOKING", "REVOKED", "RETIRED"}
+	for value, name := range states {
+		got, ok := MemrtSuccessorEnumV3(leaf, "control_state", name)
+		if !ok || got != value {
+			t.Fatalf("control_state %s = %d (%v), want %d", name, got, ok, value)
+		}
+	}
+	digestField, _ := MemrtSuccessorFieldV3(leaf, "", "memory_runtime_full_provider_digest")
+	if digestField.Offset+32 != record.Size {
+		t.Fatalf("provider digest field must end the 64-byte authority record")
+	}
+}
+
+func TestMemoryRuntimeV2ContractGenDomainBindingLayout(t *testing.T) {
+	const leaf = "tetra.memory.domain-binding.v1"
+	record, ok := MemrtSuccessorRecordV3(leaf, "MemoryDomainBindingV1")
+	if !ok || record.Size != 16 || record.Align != 8 {
+		t.Fatalf("domain binding record = %+v", record)
+	}
+	domain, ok := MemrtSuccessorFieldV3(leaf, "", "domain_handle")
+	if !ok || domain.Offset != 0 || domain.Type != "u64" || domain.Rest != "nonzero_ACTIVE" {
+		t.Fatalf("domain_handle = %+v", domain)
+	}
+	authority, ok := MemrtSuccessorFieldV3(leaf, "", "allocator_authority")
+	if !ok || authority.Offset != 8 || authority.Type != "u64" {
+		t.Fatalf("allocator_authority = %+v", authority)
+	}
+	if MemoryDomainBindingBytesV1 != record.Size {
+		t.Fatalf("MemoryDomainBindingBytesV1 = %d, want %d", MemoryDomainBindingBytesV1,
+			record.Size)
+	}
+}
+
+func TestMemoryRuntimeV2ContractGenProcessRootAndOwnerLayouts(t *testing.T) {
+	root := "tetra.memrt.process-root-layout.v2"
+	record, ok := MemrtSuccessorRecordV3(root, root)
+	if !ok || record.Size != 16384 || record.Align != 64 {
+		t.Fatalf("process root record = %+v", record)
+	}
+	for _, want := range []struct {
+		name   string
+		offset int
+	}{
+		{"abi_version", 0}, {"root_bytes", 4}, {"state", 8}, {"process_domain_handle", 16},
+		{"memory_v2_full_provider_digest", 24}, {"root_generation", 120},
+		{"worker_count", 128}, {"nonprocess_domain_count", 168},
+	} {
+		field, ok := MemrtSuccessorFieldV3(root, "", want.name)
+		if !ok || field.Offset != want.offset {
+			t.Fatalf("process root %s = %+v, want offset %d", want.name, field, want.offset)
+		}
+	}
+	owner := "tetra.memory.domain-owner-layout.v1"
+	header, ok := MemrtSuccessorRecordV3(owner, "MemoryDomainArenaHeaderV2")
+	if !ok || header.Size != 4096 || header.Align != 4096 {
+		t.Fatalf("domain arena header = %+v", header)
+	}
+	for name, want := range map[string]int{
+		"PROCESS": 1, "TASK": 2, "ACTOR": 3, "ISLAND": 4, "REQUEST": 5, "EXTERNAL": 6,
+		"SURFACE_RENDER": 7, "SURFACE_TEXT": 8,
+	} {
+		got, ok := MemrtSuccessorEnumV3(owner, "domain_kind", name)
+		if !ok || got != want {
+			t.Fatalf("domain_kind %s = %d (%v), want %d", name, got, ok, want)
+		}
+	}
+	for name, want := range map[string]int{
+		"PROCESS": 1, "TASK": 2, "ACTOR": 3, "REQUEST": 4, "ISLAND": 5, "RUNTIME": 6,
+		"SURFACE_RENDER": 7, "SURFACE_TEXT": 8,
+	} {
+		got, ok := MemrtSuccessorEnumV3(owner, "owner_kind", name)
+		if !ok || got != want {
+			t.Fatalf("owner_kind %s = %d (%v), want %d", name, got, ok, want)
+		}
+	}
+	directory := "tetra.memrt.typed-owner-directory-layout.v2"
+	dir, ok := MemrtSuccessorRecordV3(directory, "MemoryTypedOwnerDirectoryV2")
+	if !ok || dir.Size != 704 || dir.Align != 64 {
+		t.Fatalf("typed owner directory = %+v", dir)
+	}
+	entry, ok := MemrtSuccessorRecordV3(directory, "MemoryTypedOwnerDirectoryEntryV2")
+	if !ok || entry.Size != 96 {
+		t.Fatalf("typed owner directory entry = %+v", entry)
+	}
+	lifecycle := "tetra.memrt.lifecycle-binding.v1"
+	control, ok := MemrtSuccessorFieldV3(lifecycle, "authority_layout", "control_atomic_u64")
+	if !ok || control.Offset != 0 {
+		t.Fatalf("lifecycle authority control = %+v", control)
+	}
+	profile, ok := MemrtSuccessorFieldV3(lifecycle, "profile_layout",
+		"memory_full_provider_digest_bytes32")
+	if !ok || profile.Offset != 48 {
+		t.Fatalf("lifecycle profile provider digest = %+v", profile)
+	}
+}
+
+func TestMemoryRuntimeV2ContractGenAccessorsReturnCopies(t *testing.T) {
+	symbols := MemrtSuccessorSymbolContractsV3()
+	symbols[0].Name = "mutated"
+	if memrtSuccessorSymbolContractsV3[0].Name == "mutated" {
+		t.Fatal("symbol accessor aliases the generated table")
+	}
+	fields := MemrtSuccessorFieldsV3()
+	fields[0].Offset = 12345
+	if memrtSuccessorFieldsV3[0].Offset == 12345 {
+		t.Fatal("field accessor aliases the generated table")
 	}
 }

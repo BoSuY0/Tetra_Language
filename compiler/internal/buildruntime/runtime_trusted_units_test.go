@@ -183,20 +183,29 @@ func TestPrivilegedRelocLifecycleSealsEveryDedicatedMutableVMA(t *testing.T) {
 		t.Fatalf("unit count = %d, want 4", len(units))
 	}
 	mprotect := []byte{0xb8, 10, 0, 0, 0, 0x0f, 0x05}
+	// memrt is the memory provider of both profiles, so the three lifecycle
+	// seals live in its own hidden coordinators instead of the retired
+	// coordinator-owned freeze helper that once preceded the first symbol:
+	// the plan page in the freeze transaction, the freeze receipt in the
+	// freeze coordinator and the control page in the seal coordinator.
 	for _, unit := range units[:2] {
-		helperEnd := len(unit.Object.Code)
-		for _, symbol := range unit.Object.Symbols {
-			if symbol.Section == tobj.SymbolSectionCodeV1 && symbol.Offset > 0 &&
-				int(symbol.Offset) < helperEnd {
-				helperEnd = int(symbol.Offset)
+		for _, sealed := range []string{
+			"__tetra_memrt_freeze_teardown_plan_v5",
+			"__tetra_memrt_freeze_coordinator_v1",
+			"__tetra_memrt_seal_coordinator_v1",
+		} {
+			span, ok := runtimeTrustedCodeSpanV1(unit.Object, sealed)
+			if !ok {
+				t.Fatalf("provider profile %d lacks %q", unit.Profile, sealed)
 			}
-		}
-		if got := bytes.Count(unit.Object.Code[:helperEnd], mprotect); got != 1 {
-			t.Fatalf(
-				"provider profile %d freeze-helper mprotect count = %d, want plan seal 1",
-				unit.Profile,
-				got,
-			)
+			if got := bytes.Count(span, mprotect); got != 1 {
+				t.Fatalf(
+					"provider profile %d %s mprotect count = %d, want its one seal",
+					unit.Profile,
+					sealed,
+					got,
+				)
+			}
 		}
 	}
 	for _, unit := range units[2:] {
@@ -216,4 +225,29 @@ func TestPrivilegedRelocLifecycleSealsEveryDedicatedMutableVMA(t *testing.T) {
 			)
 		}
 	}
+}
+
+// runtimeTrustedCodeSpanV1 returns the Code bytes of one symbol: from its own
+// offset to the next Code symbol that starts after it.
+func runtimeTrustedCodeSpanV1(obj *tobj.Object, name string) ([]byte, bool) {
+	start := -1
+	for _, symbol := range obj.Symbols {
+		if symbol.Section == tobj.SymbolSectionCodeV1 && symbol.Name == name {
+			start = int(symbol.Offset)
+			break
+		}
+	}
+	if start < 0 {
+		return nil, false
+	}
+	end := len(obj.Code)
+	for _, symbol := range obj.Symbols {
+		if symbol.Section != tobj.SymbolSectionCodeV1 {
+			continue
+		}
+		if offset := int(symbol.Offset); offset > start && offset < end {
+			end = offset
+		}
+	}
+	return obj.Code[start:end], true
 }

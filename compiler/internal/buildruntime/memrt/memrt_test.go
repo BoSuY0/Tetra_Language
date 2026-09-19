@@ -99,7 +99,6 @@ func runMemoryRuntimeMainAtNameForTest(
 	name string,
 ) {
 	t.Helper()
-	prepareMemoryRuntimeObjectsV8ForTest(t, mainObject)
 	objects, err := SelectProvider("linux-x64", []*tobj.Object{mainObject})
 	if err != nil {
 		t.Fatalf("SelectProvider: %v", err)
@@ -259,27 +258,26 @@ func decommitFirstFailureMainObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
+// emitInitCallForTest calls init(out16) with a private 16-byte record and
+// leaves rax=status plus rdx=the returned process domain handle (zero unless
+// the status is OK) so lifecycle fixtures keep their register expectations.
+func emitInitCallForTest(e *x64.Emitter, relocs *[]tobj.Reloc) {
+	e.SubRspImm32(16)
+	e.LeaRdiRspDisp(0)
+	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	e.MovRdxFromRspDisp(0)
+	e.AddRspImm32(16)
+}
+
 func emitRuntimeCallForTest(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,
 	symbol string,
 ) {
-	if symbol == runtimeabi.MemoryRuntimeInitV2Symbol {
-		// Invoke the frozen init(out16) ABI directly. Keep the returned process
-		// binding in rdx/r11 for the older low-level fixture builders while the
-		// provider itself returns only the status word in rax.
-		e.SubRspImm32(runtimeabi.MemoryDomainBindingV1Size)
-		e.Emit(0x48, 0x89, 0xe7) // mov rdi, rsp
-	}
 	at := e.CallRel32()
 	*relocs = append(*relocs, tobj.Reloc{
 		Kind: tobj.RelocCallRel32, At: uint32(at), Name: symbol,
 	})
-	if symbol == runtimeabi.MemoryRuntimeInitV2Symbol {
-		e.Emit(0x48, 0x8b, 0x14, 0x24)       // mov rdx, [rsp]
-		e.Emit(0x4c, 0x8b, 0x5c, 0x24, 0x08) // mov r11, [rsp+8]
-		e.AddRspImm32(runtimeabi.MemoryDomainBindingV1Size)
-	}
 }
 
 func emitMappingArgsForTest(e *x64.Emitter) {
@@ -302,13 +300,31 @@ func patchRuntimeJumpForTest(e *x64.Emitter, at int) {
 }
 
 func memoryRuntimeMainObjectForTest(code []byte, relocs []tobj.Reloc) *tobj.Object {
-	return &tobj.Object{
+	object := &tobj.Object{
 		Target: "linux-x64",
 		Module: "memrt.native.test",
 		Code:   code,
 		Symbols: []tobj.Symbol{{
 			Name: "main", Offset: 0, HasSignature: true, ReturnSlots: 1,
+			Section: tobj.SymbolSectionCodeV1,
 		}},
 		Relocs: relocs,
 	}
+	// TOBJ v9 and later require every linked object to carry its contract
+	// table; these synthetic test mains declare the memory requirement they
+	// actually exercise.
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		object.Target,
+		tobj.ObjectRequirementUsesMemoryV1,
+	)
+	if err != nil {
+		panic("memrt test object contract: " + err.Error())
+	}
+	object.RequirementProfile = &profile
+	for index := range object.Symbols {
+		if object.Symbols[index].Section == 0 {
+			object.Symbols[index].Section = tobj.SymbolSectionCodeV1
+		}
+	}
+	return object
 }

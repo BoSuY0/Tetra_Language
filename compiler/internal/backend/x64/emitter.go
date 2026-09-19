@@ -101,6 +101,14 @@ func (e *Emitter) LeaRaxRipDisp() int {
 	return len(e.Buf) - 4
 }
 
+// LeaR11RipDisp emits the RIP-relative load the runtime object trust manifest
+// recognises as a privileged site: r11 is the only register a declared site may
+// name, so every lifecycle region address travels through it.
+func (e *Emitter) LeaR11RipDisp() int {
+	e.Emit(0x4C, 0x8D, 0x1D, 0x00, 0x00, 0x00, 0x00)
+	return len(e.Buf) - 4
+}
+
 func (e *Emitter) LeaRaxRbpDisp(disp int32) {
 	e.Emit(0x48, 0x8D, 0x85)
 	var buf [4]byte

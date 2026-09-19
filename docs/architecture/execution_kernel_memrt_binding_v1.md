@@ -3476,7 +3476,7 @@ implementation_owner=V1-042
 owner_output_ordinal=2
 parent.EXECUTION_KERNEL_SECURITY.projection_sha256=1ff25e7fa994d93445f92ade46b84b7fda7180d87e3b2d428d60fbcabcb7dd88
 parent.MEMRT_BINDING_SECURITY.projection_sha256=28fddaa2083afaa7c7e4a769657b58f02ae70f6af6c19a202e23d2c30d4b5a1c
-parent.RUNTIME_OBJECT_TRUST.projection_sha256=d922e050b19b0400fc03592b3410312c67fe4971df665d0f6d89940ea9f2dc26
+parent.RUNTIME_OBJECT_TRUST.projection_sha256=68162a20c4183a6ad25f324e36ec3536efdd348e6b69f0dd3d176fb9ae81a2e5
 join=EXACT_PROVIDER_DIGEST_PLUS_WORKER_BINDING_GENERATION
 attach=KERNEL_PREPARES_MEMRT_PUBLISHES_KERNEL_COMMITS
 detach=DRAIN_ROUTE_CLOSING_RESTORE_FS_ABSOLUTE_MEMRT_DETACHED_ROUTE_REVOKED
@@ -3495,7 +3495,7 @@ fallback=FORBIDDEN
 <!-- END KERNEL_MEMRT_COMBINED_SECURITY_V1 -->
 <!-- TETRA-AUTHORITY-DIGEST-V1
 entry_id=41fe5c7d3758e8d305583c05d63dcf01cae998decf28ebbd96ee262ebc4a4ecf
-payload_sha256=d015c60ada41b606d32ad928fadf7d452181355c67361a57097871adbd6bf474
+payload_sha256=f22d25fba1d46036dc63bcabcc5fad5363b40a9283065da310f86ecac7df5c72
 -->
 
 The exact inner UTF-8/LF bytes with one final LF form this projection.
@@ -3511,9 +3511,9 @@ file description after both processes have passed trace-isolation admission.
 schema=tetra.security.control-seal-evidence.v1
 decision=ADR-CONTROL-SEAL-EVIDENCE-V1
 implementation_owner=V1-042S
-parent.KERNEL_MEMRT_COMBINED.projection_sha256=d015c60ada41b606d32ad928fadf7d452181355c67361a57097871adbd6bf474
+parent.KERNEL_MEMRT_COMBINED.projection_sha256=f22d25fba1d46036dc63bcabcc5fad5363b40a9283065da310f86ecac7df5c72
 parent.LINUX_CONTROL_FLOW.projection_sha256=9a542e6e9f4304f60d82a6a94994aeb5d4795acbacfa2d4fcdcd7a0e35776dd0
-parent.RUNTIME_OBJECT_TRUST.projection_sha256=d922e050b19b0400fc03592b3410312c67fe4971df665d0f6d89940ea9f2dc26
+parent.RUNTIME_OBJECT_TRUST.projection_sha256=68162a20c4183a6ad25f324e36ec3536efdd348e6b69f0dd3d176fb9ae81a2e5
 parent.SECURITY_PRIVACY.projection_sha256=0a3f63b8587006fb0553d554f757349f92d0c9f2fcb4c3bc949eff9590d1384d
 processes=ONE_CONTROLLER_ONE_CANDIDATE_ONE_CAPTURE_WORKER
 admission=BOTH_CHILDREN_EXTERNAL_TWO_SAMPLE_TRACE_RECEIPT_FIRST
@@ -3537,7 +3537,7 @@ fallback=FORBIDDEN
 <!-- END CONTROL_SEAL_EVIDENCE_SECURITY_V1 -->
 <!-- TETRA-AUTHORITY-DIGEST-V1
 entry_id=9ab435a554bf04aa3bd6f0b160e28c9facc54fa360f13345e4b71d72990cfbd0
-payload_sha256=df7c628c97ba7f39db6d73db42bc489d1298cf0d95165bfcbd7c0400d7d07684
+payload_sha256=84ad5b1f637aa2e1d8df3e1a0e2cd6cdff130fd62f4d602fbe8813b524052202
 -->
 
 The exact inner UTF-8/LF bytes with one final LF form this projection.

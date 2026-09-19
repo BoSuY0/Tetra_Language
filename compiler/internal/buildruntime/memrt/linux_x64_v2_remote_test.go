@@ -11,7 +11,7 @@ import (
 
 func TestLinuxX64RemoteLaneLayoutIsBoundedAndSeparate(t *testing.T) {
 	if linuxX64MemoryRootRemoteArenaOffset != 280 ||
-		linuxX64MemoryRootRemoteRouteDigestOffset != 296 ||
+		linuxX64MemoryRootRemoteRouteLayoutDigestOffset != 296 ||
 		linuxX64MemoryRemoteRouteCount != 16_384 ||
 		linuxX64MemoryRemoteRouteBytes != 64 ||
 		linuxX64MemoryRemoteOwnerRouteBytes != 1_048_576 ||

@@ -26,8 +26,12 @@ const (
 		linuxX64MemorySpanBlockRecordsPerSpan
 	linuxX64MemorySpanDomainTableOffset = linuxX64MemorySpanRequestedTableOffset +
 		linuxX64MemorySpanBlockRecordBytes*linuxX64MemorySpanBlockRecordsPerSpan
+	// Fourth table of the 128-KiB block slot: the exact allocator authority
+	// of each span block. Three tables of 4096 eight-byte records end at
+	// 98,304, so the authority table closes the slot exactly.
 	linuxX64MemorySpanAuthorityTableOffset = linuxX64MemorySpanDomainTableOffset +
 		linuxX64MemorySpanBlockRecordBytes*linuxX64MemorySpanBlockRecordsPerSpan
+
 	linuxX64MemorySpanBlockSlotBytes  = 131072
 	linuxX64MemorySpanBlockSlotShift  = 17
 	linuxX64MemorySpanCount           = 4096
@@ -41,17 +45,17 @@ const (
 )
 
 const (
-	linuxX64MemoryDirectControlOffset      int32 = 0
-	linuxX64MemoryDirectTokenOffset              = 8
-	linuxX64MemoryDirectPayloadOffset            = 16
-	linuxX64MemoryDirectMappingBytesOffset       = 24
-	// Direct rows use word three for the exact allocator authority. Span
-	// headers retain the same word as their mapping extent; each span block
-	// carries its authority in the fourth table of the 128-KiB block slot.
-	linuxX64MemoryDirectAuthorityOffset        = 24
-	linuxX64MemoryDirectRequestedBytesOffset   = 32
-	linuxX64MemoryDirectUsableBytesOffset      = 40
-	linuxX64MemoryDirectDomainOffset           = 48
+	linuxX64MemoryDirectControlOffset        int32 = 0
+	linuxX64MemoryDirectTokenOffset                = 8
+	linuxX64MemoryDirectPayloadOffset              = 16
+	linuxX64MemoryDirectMappingBytesOffset         = 24
+	linuxX64MemoryDirectRequestedBytesOffset       = 32
+	linuxX64MemoryDirectUsableBytesOffset          = 40
+	linuxX64MemoryDirectDomainOffset               = 48
+	// Direct rows reuse word three for the exact allocator authority; span
+	// headers keep the same word as their mapping extent and carry the
+	// authority in the span block's fourth table instead.
+	linuxX64MemoryDirectAuthorityOffset        = linuxX64MemoryDirectMappingBytesOffset
 	linuxX64MemoryDirectOwnerRouteHandleOffset = 56
 )
 
@@ -64,6 +68,9 @@ const (
 	linuxX64MemoryDirectStateEvicted
 )
 
+// A remote-leased row is a live row whose payload has been handed to the owner
+// worker's remote lane; the bit rides above the state enum so both survive one
+// full-word compare-exchange.
 const linuxX64MemoryDirectStateRemoteLeased uint32 = 1 << 16
 
 const (
@@ -120,20 +127,17 @@ const (
 	allocateLocalTelemetryRequested
 	allocateLocalDomainArena
 	allocateLocalDomainSlot
-	allocateLocalAuthorityArena
-	allocateLocalAuthoritySlot
 	allocateLocalDomainOrdinal
 	allocateLocalDomainPage
-	allocateLocalDomainOperationAcquired
 	allocateLocalRemoteDomain
+	// These three locals retain the authenticated child slot through remote
+	// draining and cache lookup. Those paths use the older domain locals for
+	// their own allocation records.
+	allocateLocalRequestDomainArena
+	allocateLocalRequestDomainSlot
+	allocateLocalRequestDomainOrdinal
+	// Remote-route scratch owned by the maintenance lane.
 	allocateLocalRemoteAuthority
-	allocateLocalRemoteDomainArena
-	allocateLocalRemoteAuthorityArena
-	allocateLocalRemoteDomainSlot
-	allocateLocalRemoteAuthoritySlot
-	allocateLocalRemoteDomainOrdinal
-	allocateLocalRemoteDomainPage
-	allocateLocalTrimKind
 	allocateFrameBytes = 624
 )
 
@@ -164,11 +168,7 @@ func buildLinuxX64DirectAllocationCandidateObject() (*tobj.Object, error) {
 		HasContractDigest: true,
 		ContractDigest:    contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeAllocateV2(emitter, false, false)
-	obj.Relocs = append(obj.Relocs, tobj.Reloc{
-		Kind: tobj.RelocDataDisp32,
-		At:   uint32(rootRelocAt),
-	})
+	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeAllocateV2(emitter, false, false)...)
 	obj.Code = emitter.Buf
 	return obj, nil
 }
@@ -188,20 +188,16 @@ func addLinuxX64AllocationCandidate(
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
 	obj.Symbols = append(obj.Symbols, tobj.Symbol{
-		Name: contract.Name, Section: tobj.SymbolSectionCodeV1,
-		Offset:       uint32(len(emitter.Buf)),
+		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		Section:      tobj.SymbolSectionCodeV1,
 		HasSignature: true, ParamSlots: contract.ParamSlots,
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,
 	})
-	rootRelocAt := emitMemoryRuntimeAllocateV2(
-		emitter,
-		spanEnabled,
-		remoteEnabled,
+	obj.Relocs = append(
+		obj.Relocs,
+		emitMemoryRuntimeAllocateV2(emitter, spanEnabled, remoteEnabled)...,
 	)
-	obj.Relocs = append(obj.Relocs, tobj.Reloc{
-		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),
-	})
 	obj.Code = emitter.Buf
 	return obj, nil
 }
@@ -210,7 +206,7 @@ func emitMemoryRuntimeAllocateV2(
 	e *x64.Emitter,
 	spanEnabled bool,
 	remoteEnabled bool,
-) int {
+) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(allocateFrameBytes)
@@ -219,24 +215,29 @@ func emitMemoryRuntimeAllocateV2(
 	e.MovMem64RbpDispRdx(allocateLocalDomain)
 	e.MovMem64RbpDispRcx(allocateLocalAuthority)
 	e.MovMem64RbpDispR8(allocateLocalOutput)
-	e.XorEaxEax()
-	e.MovMem64RbpDispRax(allocateLocalDomainOperationAcquired)
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
+	relocs := []tobj.Reloc{{
+		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
+	}}
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(allocateLocalRoot)
 
-	emitAllocateValidateAndZeroOutput(e)
-	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, false, false)
+	// out40 is validated without dereference, the hidden lifecycle control is
+	// acquired before the first output access (QUIESCING or later zeroes the
+	// record and returns SHUT_DOWN), then the record is prezeroed exactly.
+	emitAllocateValidateOutputPointer(e)
+	emitMemoryRuntimeLifecycleGate(
+		e, &relocs, func(status runtimeabi.MemoryRuntimeV2StatusCode) {
+			emitAllocateZeroOutput(e)
+			emitAllocateReturn(e, status)
+		},
+	)
+	emitAllocateZeroOutput(e)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, false, false, nil)
 	emitAllocateValidateRequest(e)
 
 	e.MovRaxFromRbpDisp(allocateLocalRequested)
 	e.TestRaxRax()
 	nonzeroAt := e.JnzRel32()
-	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
-	emitAllocateValidateProcessDomainLocked(e)
-	emitAllocateReleaseDomainOperation(e)
-	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
 
@@ -244,7 +245,7 @@ func emitMemoryRuntimeAllocateV2(
 	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
 	directAt := emitAllocateJaRel32(e)
 	if spanEnabled {
-		emitAllocateSpanV2(e, remoteEnabled)
+		emitAllocateSpanV2(e, &relocs, remoteEnabled)
 	} else {
 		emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
 	}
@@ -254,24 +255,27 @@ func emitMemoryRuntimeAllocateV2(
 	emitAllocateValidatePageBound(e)
 	emitAllocateReadCurrentWorker(e)
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
-	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false)
+	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false, nil)
 	emitAllocateValidateCurrentWorkerLocked(e)
-	emitAllocateValidateProcessDomainLocked(e)
+	emitAllocateValidateWorkerProcessDomainLocked(e)
+	emitAllocateValidateRequestedDomainAuthorityLocked(e)
+	emitAllocatePreflightCurrentChildDomainLocked(e, allocateLocalUsable)
 	emitAllocateEnsurePageMapArenaLocked(e)
 	emitAllocateEnsureMetadataArenaLocked(e)
 	if remoteEnabled {
 		emitAllocateEnsureRemoteArenaLocked(e)
+		emitAllocateDrainRemoteLocked(e, &relocs, allocateLocalWorkerTLS)
 		emitAllocateTryReuseDirectLocked(e)
 	}
 	emitAllocatePrepareIdentityLocked(e)
 	emitAllocateMapPayloadLocked(e)
 	emitAllocateEnsurePageMapPathsLocked(e)
 	emitAllocateValidatePageMapLeavesLocked(e)
-	emitAllocateCommitLocked(e)
-	return rootRelocAt
+	emitAllocateCommitLocked(e, remoteEnabled)
+	return relocs
 }
 
-func emitAllocateValidateAndZeroOutput(e *x64.Emitter) {
+func emitAllocateValidateOutputPointer(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(allocateLocalOutput)
 	e.TestRaxRax()
 	nonzeroAt := e.JnzRel32()
@@ -281,6 +285,11 @@ func emitAllocateValidateAndZeroOutput(e *x64.Emitter) {
 	alignedAt := e.JzRel32()
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
+}
+
+// emitAllocateZeroOutput prezeroes the exact 40-byte MemoryRawAllocationV1.
+func emitAllocateZeroOutput(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalOutput)
 	e.MovRdiRax()
 	e.XorEaxEax()
 	for _, offset := range []int32{
@@ -295,6 +304,13 @@ func emitAllocateValidateAndZeroOutput(e *x64.Emitter) {
 }
 
 func emitAllocateValidateRequest(e *x64.Emitter) {
+	// A zero allocator authority never names an ACTIVE pair.
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
+	e.TestRaxRax()
+	authorityAt := e.JnzRel32()
+	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
+
 	e.MovRaxFromRbpDisp(allocateLocalAlignment)
 	e.TestRaxRax()
 	alignmentNonzeroAt := e.JnzRel32()
@@ -379,21 +395,31 @@ func emitAllocateValidateCurrentWorkerLocked(e *x64.Emitter) {
 
 	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
 	e.MovRdiRax()
+	// Authenticate the complete control word before reading self or any
+	// other worker field. A detached slot is terminal and is never consumed.
+	emitWorkerValidateTLSControlAtRdi(e, func() {
+		emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
+	})
+	e.MovEdxEax()
+	e.Emit(0x81, 0xe2)
+	emitWorkerUint32(e, int(linuxX64MemoryWorkerControlStateMask))
+	e.CmpEdxImm32(int32(linuxX64MemoryWorkerStateActive))
+	activeAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
+	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
 	e.MovRdxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
 	selfAt := e.JzRel32()
 	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, selfAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerControlOffset)
-	e.CmpEaxImm32(int32(linuxX64MemoryWorkerStateActive))
-	activeAt := e.JzRel32()
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerIDOffset)
+	e.TestRaxRax()
+	idAt := e.JnzRel32()
 	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
-	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
-	e.Emit(0x48, 0xc1, 0xe8, 0x20) // shr rax, 32
-	e.Emit(0x4c, 0x39, 0xc0)       // cmp rax, r8
-	generationAt := e.JzRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
-	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, idAt, len(e.Buf))
+	// Allocation metadata word seven carries owner_route_handle, not a physical
+	// worker ID, so the attached worker must already own a published route.
 	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerOwnerRouteHandleOffset)
 	e.TestRaxRax()
 	routeAt := e.JnzRel32()
@@ -402,151 +428,52 @@ func emitAllocateValidateCurrentWorkerLocked(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(allocateLocalOwnerRouteHandle)
 }
 
-func emitAllocateValidateProcessDomainLocked(e *x64.Emitter) {
-	e.XorEaxEax()
-	e.MovMem64RbpDispRax(allocateLocalDomainSlot)
-	e.MovMem64RbpDispRax(allocateLocalAuthoritySlot)
-	emitDomainLoadArenas(
-		e,
-		allocateLocalRoot,
-		allocateLocalDomainArena,
-		allocateLocalAuthorityArena,
-		false,
-	)
-	emitDomainResolveOpenHandle(e, domainHandleLocals{
-		handle:         allocateLocalDomain,
-		authority:      allocateLocalAuthority,
-		root:           allocateLocalRoot,
-		arena:          allocateLocalDomainArena,
-		authorityArena: allocateLocalAuthorityArena,
-		slot:           allocateLocalDomainSlot,
-		authoritySlot:  allocateLocalAuthoritySlot,
-		ordinal:        allocateLocalDomainOrdinal,
-		page:           allocateLocalDomainPage,
-	})
-	e.MovRaxFromRbpDisp(allocateLocalDomainSlot)
+func emitAllocateValidateWorkerProcessDomainLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalWorkerTLS)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainOperationPinsOffset)
-	e.TestRaxRax()
-	lockClearAt := e.JgeRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
-	patchMemoryRuntimeJump(e, lockClearAt, len(e.Buf))
-	emitAllocateMovRdxImm64(e, math.MaxInt64)
-	e.Emit(0x48, 0x39, 0xd0)
-	pinsAt := emitWorkerJbRel32(e)
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-	patchMemoryRuntimeJump(e, pinsAt, len(e.Buf))
-	e.AddRaxImm32(1)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainOperationPinsOffset)
-	e.MovEaxImm32(1)
-	e.MovMem64RbpDispRax(allocateLocalDomainOperationAcquired)
-	emitAllocateValidateDomainBudgetLocked(e)
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerDomainOffset)
+	emitAllocateMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	workerDomainAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusDomainMismatch)
+	patchMemoryRuntimeJump(e, workerDomainAt, len(e.Buf))
 }
 
-func emitAllocateValidateDomainBudgetLocked(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalRequested)
-	e.TestRaxRax()
-	nonzeroAt := e.JnzRel32()
-	doneAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalDomainSlot)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainLiveBytesOffset)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRequested)
-	e.AddRaxRdx()
-	logicalAt := e.JaeRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-	patchMemoryRuntimeJump(e, logicalAt, len(e.Buf))
-	e.Emit(0x49, 0x89, 0xc0) // mov r8, rax
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainKindOwnerOffset)
-	e.CmpEaxImm32(int32(runtimeabi.MemoryDomainProcessV2))
-	nonprocessAt := e.JnzRel32()
-	emitAllocateMovRdxImm64(e, runtimeabi.MemoryProcessLiveCapBytesV2)
-	budgetReadyAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, nonprocessAt, len(e.Buf))
-	e.MovRdxFromRdiDisp(linuxX64MemoryDomainBudgetOffset)
-	patchMemoryRuntimeJump(e, budgetReadyAt, len(e.Buf))
-	e.Emit(0x4c, 0x39, 0xc2) // cmp rdx, r8
-	budgetAt := e.JaeRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBudgetExceeded)
-	patchMemoryRuntimeJump(e, budgetAt, len(e.Buf))
-
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainRequestedBytesOffset)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRequested)
-	e.AddRaxRdx()
-	requestedAt := e.JaeRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-	patchMemoryRuntimeJump(e, requestedAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalRequested)
-	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
-	directAt := emitAllocateJaRel32(e)
-	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSize)
-	usableReadyAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, directAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalUsable)
-	patchMemoryRuntimeJump(e, usableReadyAt, len(e.Buf))
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalDomainSlot)
-	e.MovRdiRdx()
-	e.MovRdxFromRdiDisp(linuxX64MemoryDomainUsableBytesOffset)
-	e.AddRaxRdx()
-	usableAt := e.JaeRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-	patchMemoryRuntimeJump(e, usableAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainLiveBlocksOffset)
-	e.CmpRaxImm32(-1)
-	blocksAt := e.JnzRel32()
-	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
-	patchMemoryRuntimeJump(e, blocksAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-}
-
-func emitAllocateCreditDomainLocked(e *x64.Emitter, usableLocal int32) {
-	e.MovRaxFromRbpDisp(allocateLocalDomainSlot)
-	e.MovRdiRax()
-	for _, field := range []struct {
-		offset int32
-		local  int32
-	}{
-		{linuxX64MemoryDomainLiveBytesOffset, allocateLocalRequested},
-		{linuxX64MemoryDomainRequestedBytesOffset, allocateLocalRequested},
-		{linuxX64MemoryDomainUsableBytesOffset, usableLocal},
-	} {
-		e.MovRaxFromRdiDisp(field.offset)
-		emitWorkerMovRdxFromRbpDisp(e, field.local)
-		e.AddRaxRdx()
-		e.MovMem64RdiDispRax(field.offset)
+// emitAllocateValidateProcessAuthorityLocked proves the caller's allocator
+// authority is the exact ACTIVE process authority before any metadata is
+// touched: the handle must equal the root record and the process authority
+// slot must have the exact generation, ACTIVE control, issuer epoch and
+// provider identity. A matching handle alone does not authenticate the record.
+func emitAllocateValidateProcessAuthorityLocked(e *x64.Emitter) {
+	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalRoot)
+	e.Emit(0x48, 0x8b, 0x92) // mov rdx, [rdx+process_allocator_authority]
+	emitWorkerUint32(e, int(linuxX64MemoryRootProcessAllocatorAuthorityOffset))
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	handleAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, handleAt, len(e.Buf))
+	// The process authority record is embedded in the root, not in the arena.
+	e.AddRdiImm32(linuxX64MemoryRootProcessAuthorityRecordOffset)
+	e.MovEaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityControlOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryAllocatorAuthorityStateActive))
+	activeAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryAllocatorAuthorityDomainHandleOffset)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalDomain)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	boundAt := e.JzRel32()
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, boundAt, len(e.Buf))
+	invalid := emitAllocatorAuthorityIdentityChecks(e, allocateLocalRoot, allocateLocalAuthority)
+	validAt := e.JmpRel32()
+	for _, at := range invalid {
+		patchMemoryRuntimeJump(e, at, len(e.Buf))
 	}
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainLiveBlocksOffset)
-	e.AddRaxImm32(1)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainLiveBlocksOffset)
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainLiveBytesOffset)
-	e.MovRdxFromRdiDisp(linuxX64MemoryDomainPeakLiveBytesOffset)
-	e.Emit(0x48, 0x39, 0xd0)
-	notPeakAt := emitAllocateJbeRel32(e)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainPeakLiveBytesOffset)
-	patchMemoryRuntimeJump(e, notPeakAt, len(e.Buf))
-}
-
-func emitAllocateReleaseDomainOperation(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalDomainOperationAcquired)
-	e.TestRaxRax()
-	missingAt := e.JzRel32()
-	e.XorEaxEax()
-	e.MovMem64RbpDispRax(allocateLocalDomainOperationAcquired)
-	e.MovRaxFromRbpDisp(allocateLocalDomainSlot)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainOperationPinsOffset)
-	e.TestRaxRax()
-	nonzeroAt := e.JnzRel32()
-	// A missing operation pin is committed allocator corruption.
-	e.MovEaxImm32(uint32(runtimeabi.MemoryRuntimeV2FatalExitCode))
-	e.MovEdiEax()
-	e.MovEaxImm32(linuxSysExitGroup)
-	e.Syscall()
-	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
-	e.Emit(0x48, 0x83, 0xe8, 0x01)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainOperationPinsOffset)
-	patchMemoryRuntimeJump(e, missingAt, len(e.Buf))
+	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	patchMemoryRuntimeJump(e, validAt, len(e.Buf))
 }
 
 func emitAllocatePrepareIdentityLocked(e *x64.Emitter) {
@@ -641,8 +568,7 @@ func emitAllocateMapPayloadLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, committedAt, len(e.Buf))
 }
 
-func emitAllocateCommitLocked(e *x64.Emitter) {
-	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+func emitAllocateCommitLocked(e *x64.Emitter, remoteEnabled bool) {
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.ShlRaxImm8(32)
 	e.Emit(0x48, 0x83, 0xc8, 0x01) // or rax, 1
@@ -670,12 +596,16 @@ func emitAllocateCommitLocked(e *x64.Emitter) {
 		e.MovMem64RdiDispRax(field.offset)
 	}
 	emitAllocatePublishPageMapLocked(e)
-	emitAllocateCreditDomainLocked(e, allocateLocalUsable)
+	// No per-allocation route publication: MemrtRemoteRouteV1 is 64 bytes and
+	// is published once per worker by emitWorkerEnsureRemoteRoute. The row
+	// above already stored this worker's owner_route_handle at word seven.
 
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootDirectIssuedOffset)
+	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+	emitAllocateCreditCurrentChildDomainLocked(e, allocateLocalUsable)
 	emitTelemetryDirectAllocationCommitted(e, false, true, false)
 
 	e.MovRaxFromRbpDisp(allocateLocalOutput)
@@ -693,7 +623,6 @@ func emitAllocateCommitLocked(e *x64.Emitter) {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
-	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -718,13 +647,11 @@ func emitAllocateLockedReturn(
 	e *x64.Emitter,
 	status runtimeabi.MemoryRuntimeV2StatusCode,
 ) {
-	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, status)
 }
 
 func emitAllocateLockedOSError(e *x64.Emitter) {
-	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitWorkerPackedOSError(e, allocateLocalErrno, false)
 }

@@ -444,7 +444,7 @@ must be zero. Parsers reject trailing bytes.
 | 16 | 4 | `manifest_bytes` | exact formula below |
 | 20 | 4 | `entry_count` | `0..4` |
 | 24 | 4 | `entry_bytes` | `448` |
-| 28 | 4 | `site_count` | `0..256` |
+| 28 | 4 | `site_count` | `0..512` |
 | 32 | 4 | `site_bytes` | `112` |
 | 36 | 4 | `target_id` | exact target enum |
 | 40 | 4 | `object_format_id` | `9` for TOBJ v9 |
@@ -464,7 +464,7 @@ The exact size is:
 manifest_bytes = 192 + entry_count * 448 + site_count * 112
 ```
 
-The maximum is 30,656 bytes. `entry_count=0` requires `site_count=0` and denotes
+The maximum is 59,328 bytes. `entry_count=0` requires `site_count=0` and denotes
 a denial manifest. Linux requires `entry_count=4`; all other target IDs require
 zero entries.
 
@@ -496,7 +496,7 @@ Target IDs are:
 | 44 | 4 | `object_table_image_bytes` | `16..2576`, exact extent |
 | 48 | 4 | `ordinary_reloc_count` | `0..65536` |
 | 52 | 4 | `privileged_site_first` | first global site index |
-| 56 | 4 | `privileged_site_count` | `1..256` |
+| 56 | 4 | `privileged_site_count` | `1..512` |
 | 60 | 4 | `allowed_target_count` | `0..64` |
 | 64 | 8 | `requirement_bits` | exact selected declaration bits |
 | 72 | 8 | `preinjection_wire_bytes` | `1..67108864` |
@@ -1116,7 +1116,7 @@ The deterministic inventory requires exactly these top-level keys and types:
 | `schema` | exact inventory schema string |
 | `target` | exact `linux-x64` |
 | `target_id` | integer `1` |
-| `manifest_bytes` | integer `192..30656`, equals binary header |
+| `manifest_bytes` | integer `192..59328`, equals binary header |
 | `manifest_sha256` | lowercase `sha256:` plus 64 hex |
 | `toolchain_contract_sha256` | same hash lexical form |
 | `rtm_architecture_contract_sha256` | same hash lexical form |
@@ -1124,7 +1124,7 @@ The deterministic inventory requires exactly these top-level keys and types:
 | `producer_set_sha256` | same hash lexical form |
 | `entries` | exactly four inventory entry rows in manifest order |
 | `declarations` | exactly four declaration rows in manifest order |
-| `site_count` | integer `1..256`, equals binary header |
+| `site_count` | integer `1..512`, equals binary header |
 | `denial_manifests` | exactly four rows in target-ID order `2,3,4,5` |
 | `generator` | exact tool identity object |
 | `inputs` | nonempty ordered input rows |
@@ -2055,9 +2055,9 @@ executes.
 
 The verifier enforces all bounds before allocation:
 
-- manifest bytes: at most 30,656;
+- manifest bytes: at most 59,328;
 - entries: at most 4;
-- privileged sites: at most 256 total;
+- privileged sites: at most 512 total;
 - privileged-site bytes: exactly count times 112;
 - lifecycle RData: exactly 768 bytes across two hidden records;
 - lifecycle NOBITS: logical 527,168 and page extents 536,576 bytes;
@@ -2516,10 +2516,10 @@ capability_union_digest=sha256_exact_final_closed_union_bytes
 cycle_rule=union_digest_never_embedded_in_its_own_row
 manifest_header=bytes192_align8
 manifest_entry=bytes448_align8_count0to4
-manifest_site=bytes112_align8_count0to256
+manifest_site=bytes112_align8_count0to512
 manifest_site_grant=target_kind_target_offset_access_class_access_bytes_exact
 manifest_size=192_plus_entry_count_times448_plus_site_count_times112
-manifest_max_bytes=30656
+manifest_max_bytes=59328
 manifest_digest=sha256_exact_manifest_bytes_not_self_embedded
 rtm_architecture_contract_digest=sha256_exact_this_canonical_preimage
 manifest_declarations=exact_embedded_slice_and_digest_per_entry
@@ -2648,11 +2648,11 @@ decision_authority=user-delegated_autonomous_technical_adjudication
 ```
 <!-- TETRA-AUTHORITY-DIGEST-V1
 entry_id=b9293921b4c48dc47c581aa5e2229309403425b4ecb7b9ccecfe1ea39f085adb
-payload_sha256=1f18f8351d49e1c841caf6870d605901365b9eb215a5029f9c69730795d39333
+payload_sha256=d69d16e546cac8b3148e2a40da3cd6118bd7ed355f686aae87bd06fe01190597
 -->
 
 RTM v1 architecture contract SHA-256:
-`1f18f8351d49e1c841caf6870d605901365b9eb215a5029f9c69730795d39333`.
+`d69d16e546cac8b3148e2a40da3cd6118bd7ed355f686aae87bd06fe01190597`.
 
 The architecture-review gate recomputes this value independently before
 generation. It never accepts a value copied from historical evidence.
@@ -2687,7 +2687,7 @@ roles=MEMRT_PROVIDER,LIFECYCLE_COORDINATOR
 profiles=STANDALONE,KERNEL_COMBINED
 private_preimage=DEEP_COPY_HASH_ONCE_PARSE_SAME_BYTES
 trusted_pipeline=POST_LTO_NO_ICF_NO_MERGE_NO_USER_CACHE
-manifest=HEADER192_ENTRY448_SITE112_MAX30656
+manifest=HEADER192_ENTRY448_SITE112_MAX59328
 site_classes=EXACT_CLOSED_PRIVILEGED_PATCH_SITES
 relocations=EXACT_SITE_TARGET_ACCESS_CLASS_AND_BYTES
 patching=RESOLVE_CLOSED_TARGETS_INJECT_ONCE_ATTEST_FINAL_ELF
@@ -2697,7 +2697,7 @@ fallback=FORBIDDEN
 <!-- END RUNTIME_OBJECT_TRUST_SECURITY_V1 -->
 <!-- TETRA-AUTHORITY-DIGEST-V1
 entry_id=5d928f50420a1c0326dee16d1c0c307f5ebcd880dafe8a2581923f577d8e6ce1
-payload_sha256=d922e050b19b0400fc03592b3410312c67fe4971df665d0f6d89940ea9f2dc26
+payload_sha256=68162a20c4183a6ad25f324e36ec3536efdd348e6b69f0dd3d176fb9ae81a2e5
 -->
 
 The exact inner UTF-8/LF bytes with one final LF form this projection.

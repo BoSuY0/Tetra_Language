@@ -25,6 +25,21 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	e.MovMem64RbpDispRax(dropLocalRequested)
 	emitDropSelectSpanCacheShard(ctx)
 
+	e.MovRaxFromRbpDisp(dropLocalUsable)
+	e.CmpRaxImm32(linuxX64MemoryLargeCacheMaxBytes)
+	evictSizeAt := emitAllocateJaRel32(e)
+	e.MovRaxFromRbpDisp(dropLocalSpanCacheShard)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryLargeCacheCountOffset)
+	e.CmpRaxImm32(linuxX64MemoryLargeCacheMaxCount)
+	evictCountAt := e.JaeRel32()
+	e.MovRaxFromRdiDisp(linuxX64MemoryLargeCacheBytesOffset)
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalUsable)
+	e.AddRaxRdx()
+	e.CmpRaxImm32(linuxX64MemoryLargeCacheMaxBytes)
+	evictBytesAt := emitAllocateJaRel32(e)
+	e.MovMem64RbpDispRax(dropLocalSpanClassIndex)
+
 	e.MovRaxFromRbpDisp(dropLocalPayload)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(dropLocalUsable)
@@ -56,33 +71,6 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, protectedAt, len(e.Buf))
 
-	e.MovRaxFromRbpDisp(dropLocalUsable)
-	e.CmpRaxImm32(linuxX64MemoryLargeCacheMaxBytes)
-	evictPatches := []int{emitAllocateJaRel32(e)}
-	e.MovRaxFromRbpDisp(dropLocalSpanCacheShard)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryLargeCacheCountOffset)
-	e.CmpRaxImm32(linuxX64MemoryLargeCacheMaxCount)
-	evictPatches = append(evictPatches, e.JaeRel32())
-	e.MovRaxFromRdiDisp(linuxX64MemoryLargeCacheBytesOffset)
-	emitWorkerMovRdxFromRbpDisp(e, dropLocalUsable)
-	e.AddRaxRdx()
-	evictPatches = append(evictPatches, e.JbRel32())
-	e.CmpRaxImm32(linuxX64MemoryLargeCacheMaxBytes)
-	evictPatches = append(evictPatches, emitAllocateJaRel32(e))
-	e.MovMem64RbpDispRax(dropLocalSpanClassIndex)
-	evictPatches = append(
-		evictPatches,
-		emitMemoryCacheTryAdmit(
-			e,
-			dropLocalRoot,
-			dropLocalUsable,
-			dropLocalCacheBytesNew,
-			dropLocalCacheMappingsNew,
-			func() { emitDropFatal(ctx, "MEMRT2008") },
-		)...,
-	)
-
 	e.MovRaxFromRbpDisp(dropLocalSpanCacheShard)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(dropLocalSpanClassIndex)
@@ -96,10 +84,9 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	finishedAt := e.JmpRel32()
 
 	evictAt := len(e.Buf)
-	for _, at := range evictPatches {
-		patchMemoryRuntimeJump(e, at, evictAt)
-	}
-	emitMemoryCacheRecordRejection(e, dropLocalRoot)
+	patchMemoryRuntimeJump(e, evictSizeAt, evictAt)
+	patchMemoryRuntimeJump(e, evictCountAt, evictAt)
+	patchMemoryRuntimeJump(e, evictBytesAt, evictAt)
 	e.MovRaxFromRbpDisp(dropLocalPayload)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(dropLocalUsable)
@@ -114,7 +101,6 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	emitMemoryCacheRecordEviction(e, dropLocalRoot)
 	emitDropPublishDirectState(ctx, linuxX64MemoryDirectStateEvicted)
 	emitTelemetryDirectDropComplete(e, false)
 	emitDropDebitCurrentDomain(ctx, false)
@@ -278,10 +264,6 @@ func emitAllocateTryReuseDirectLocked(e *x64.Emitter) {
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalDomain)
 	e.Emit(0x48, 0x39, 0xd0)
 	nextDomainAt := e.JnzRel32()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectAuthorityOffset)
-	emitWorkerMovRdxFromRbpDisp(e, allocateLocalAuthority)
-	e.Emit(0x48, 0x39, 0xd0)
-	nextAuthorityAt := e.JnzRel32()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectTokenOffset)
 	e.CmpEaxImm32(-1)
 	nextGenerationAt := e.JzRel32()
@@ -338,7 +320,6 @@ func emitAllocateTryReuseDirectLocked(e *x64.Emitter) {
 		nextSizeAt,
 		nextWorkerAt,
 		nextDomainAt,
-		nextAuthorityAt,
 		nextGenerationAt,
 	} {
 		patchMemoryRuntimeJump(e, jump, nextTarget)
@@ -351,6 +332,11 @@ func emitAllocateTryReuseDirectLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 
+// emitAllocateRequireCurrentDirectOwnerLocked leaves the flags of the row's
+// owner comparison. Metadata word seven is owner_route_handle and the route
+// record is the only mapping from it to a worker, so ownership is proved from
+// the row itself: the remote arena holds routes and shards, never a per-slot
+// owner word.
 func emitAllocateRequireCurrentDirectOwnerLocked(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovRdiRax()
@@ -380,12 +366,6 @@ func emitAllocatePrepareLargeCacheRemovalLocked(e *x64.Emitter) {
 }
 
 func emitAllocateCommitLargeCacheRemovalLocked(e *x64.Emitter) {
-	emitMemoryCacheRemoveMapping(
-		e,
-		allocateLocalRoot,
-		allocateLocalUsable,
-		func() { emitWorkerRemoteFatal(e) },
-	)
 	e.MovRaxFromRbpDisp(allocateLocalRemoteShard)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalSpanBlockCount)
@@ -395,7 +375,6 @@ func emitAllocateCommitLargeCacheRemovalLocked(e *x64.Emitter) {
 }
 
 func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
-	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovMem64RbpDispRax(allocateLocalMetadataSlot)
 	e.MovRdiRax()
@@ -428,10 +407,11 @@ func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
 	notRemappedAt := e.JnzRel32()
 	emitAllocatePublishPageMapLocked(e)
 	patchMemoryRuntimeJump(e, notRemappedAt, len(e.Buf))
-	emitAllocateCreditDomainLocked(e, allocateLocalUsable)
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
+	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
+	emitAllocateCreditCurrentChildDomainLocked(e, allocateLocalUsable)
 	e.MovRaxFromRbpDisp(allocateLocalSpanReuseState)
 	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateDecommitted))
 	decommittedAt := e.JzRel32()
@@ -457,54 +437,4 @@ func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
 	}
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
-}
-
-func emitMemoryRuntimeShutdownLargeCacheStorage(e *x64.Emitter) {
-	e.Emit(0x4c, 0x89, 0xe7)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectMetadataOffset)
-	e.TestRaxRax()
-	noMetadataAt := e.JzRel32()
-	e.Emit(0x49, 0x89, 0xc0)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDirectIssuedOffset)
-	e.Emit(0x49, 0x89, 0xc1)
-	loopAt := len(e.Buf)
-	e.Emit(0x4d, 0x85, 0xc9)
-	doneAt := e.JzRel32()
-	e.Emit(0x41, 0x8b, 0x00)
-	e.MovEdxEax()
-	e.Emit(0x81, 0xe2)
-	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
-	e.TestEdxEdx()
-	nextKindAt := e.JnzRel32()
-	e.Emit(0x25)
-	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
-	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateDecommitted))
-	nextStateAt := e.JnzRel32()
-	e.Emit(0x49, 0x8b, 0x78, byte(linuxX64MemoryDirectPayloadOffset))
-	e.Emit(0x49, 0x8b, 0x70, byte(linuxX64MemoryDirectUsableBytesOffset))
-	e.MovEaxImm32(linuxSysMunmap)
-	e.Syscall()
-	e.TestRaxRax()
-	unmappedAt := e.JgeRel32()
-	e.NegEax()
-	e.Emit(0x41, 0x89, 0xc5)
-	e.Emit(0x4c, 0x89, 0xe7)
-	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
-	emitMemoryRuntimeShutdownReleaseWorkerLock(e)
-	emitMemoryRuntimeShutdownOSError(e)
-	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	e.Emit(0x49, 0x8b, 0x00)
-	e.Emit(0x48, 0xc1, 0xe8, 0x20)
-	e.ShlRaxImm8(32)
-	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateEvicted))
-	e.Emit(0x49, 0x89, 0x00)
-	nextTarget := len(e.Buf)
-	patchMemoryRuntimeJump(e, nextKindAt, nextTarget)
-	patchMemoryRuntimeJump(e, nextStateAt, nextTarget)
-	e.Emit(0x49, 0x83, 0xc0, byte(linuxX64MemoryDirectMetadataSlotBytes))
-	e.Emit(0x49, 0x83, 0xe9, 0x01)
-	nextAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, nextAt, loopAt)
-	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, noMetadataAt, len(e.Buf))
 }

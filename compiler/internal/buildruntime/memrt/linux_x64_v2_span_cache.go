@@ -25,30 +25,14 @@ func emitDropPublishBoundedSpanCache(ctx memoryRuntimeDropEmitter) {
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(0)
 	e.CmpEaxImm32(linuxX64MemorySpanCacheMaxPerClass)
-	evictPatches := []int{e.JaeRel32()}
+	evictCountAt := e.JaeRel32()
 	e.MovRaxFromRbpDisp(dropLocalSpanCacheShard)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemorySpanCacheBytesOffset)
 	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanMapping)
 	e.AddRaxRdx()
-	evictPatches = append(evictPatches, e.JbRel32())
 	e.CmpRaxImm32(linuxX64MemorySpanCacheMaxBytes)
-	evictPatches = append(evictPatches, emitAllocateJaRel32(e))
-	e.MovMem64RbpDispRax(dropLocalCacheShardBytesNew)
-	evictPatches = append(
-		evictPatches,
-		emitMemoryCacheTryAdmit(
-			e,
-			dropLocalRoot,
-			dropLocalSpanMapping,
-			dropLocalCacheBytesNew,
-			dropLocalCacheMappingsNew,
-			func() { emitDropFatal(ctx, "MEMRT2008") },
-		)...,
-	)
-	e.MovRaxFromRbpDisp(dropLocalSpanCacheShard)
-	e.MovRdiRax()
-	e.MovRaxFromRbpDisp(dropLocalCacheShardBytesNew)
+	evictBytesAt := emitAllocateJaRel32(e)
 	e.MovMem64RdiDispRax(linuxX64MemorySpanCacheBytesOffset)
 	e.MovRaxFromRbpDisp(dropLocalSpanClassIndex)
 	e.ShlRaxImm8(2)
@@ -63,10 +47,8 @@ func emitDropPublishBoundedSpanCache(ctx memoryRuntimeDropEmitter) {
 	emitTelemetrySpanMappingDecommitted(e, true)
 	doneAt := e.JmpRel32()
 	evictAt := len(e.Buf)
-	for _, at := range evictPatches {
-		patchMemoryRuntimeJump(e, at, evictAt)
-	}
-	emitMemoryCacheRecordRejection(e, dropLocalRoot)
+	patchMemoryRuntimeJump(e, evictCountAt, evictAt)
+	patchMemoryRuntimeJump(e, evictBytesAt, evictAt)
 	e.MovRaxFromRbpDisp(dropLocalPayload)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(dropLocalSpanMapping)
@@ -81,7 +63,6 @@ func emitDropPublishBoundedSpanCache(ctx memoryRuntimeDropEmitter) {
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
-	emitMemoryCacheRecordEviction(e, dropLocalRoot)
 	emitDropPublishSpanState(ctx, linuxX64MemorySpanStateEvicted)
 	emitTelemetrySpanMappingReleased(e)
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
@@ -110,6 +91,8 @@ func emitDropSelectSpanCacheShard(ctx memoryRuntimeDropEmitter) {
 	e := ctx.e
 	emitWorkerLoadRootToRdi(e, dropLocalRoot)
 	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)
+	// The cache shard belongs to the worker that performs the release. A
+	// foreign drop never reaches here: it is queued to the owner instead.
 	e.MovRaxFromRbpDisp(dropLocalCurrentTLS)
 	e.Emit(0x48, 0x29, 0xd0)
 	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryWorkerSlotShift))
@@ -135,8 +118,12 @@ func emitDropPublishSpanState(
 	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
 }
 
+// emitAllocatePrepareSpanCacheRemovalLocked debits the span-cache class of the
+// shard already resolved into allocateLocalRemoteShard. The allocate path
+// selects the current worker's shard; trim keeps the shard of the route that
+// owns the cached row, which is not the worker the trim loop happened to visit
+// last.
 func emitAllocatePrepareSpanCacheRemovalLocked(e *x64.Emitter) {
-	emitAllocateSelectCurrentCacheShard(e)
 	e.MovRaxFromRbpDisp(allocateLocalSpanClassIndex)
 	e.ShlRaxImm8(2)
 	e.AddRaxImm32(linuxX64MemorySpanCacheCountsOffset)
@@ -163,12 +150,6 @@ func emitAllocatePrepareSpanCacheRemovalLocked(e *x64.Emitter) {
 }
 
 func emitAllocateCommitSpanCacheRemovalLocked(e *x64.Emitter) {
-	emitMemoryCacheRemoveMapping(
-		e,
-		allocateLocalRoot,
-		allocateLocalSpanBytes,
-		func() { emitWorkerRemoteFatal(e) },
-	)
 	e.MovRaxFromRbpDisp(allocateLocalRemoteShard)
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalUsable)
