@@ -274,8 +274,8 @@ func parseRequestView(
 	if err := applyHeaderMetadataView(&req, limits); err != nil {
 		return RequestView{}, 0, report, err
 	}
-	consumed := headerBytes + req.ContentLength
-	if len(input) < consumed {
+	consumed, ok := bodyEnd(headerBytes, req.ContentLength)
+	if !ok || len(input) < consumed {
 		return RequestView{}, 0, report, ErrIncomplete
 	}
 	if req.ContentLength > 0 {
@@ -339,21 +339,13 @@ func parseHeaderLineView(line []byte) (HeaderView, error) {
 }
 
 func applyHeaderMetadataView(req *RequestView, limits Limits) error {
-	if value := req.Header("Transfer-Encoding"); len(value) > 0 &&
-		!asciiEqualFoldBytesString(value, "identity") {
-		return ErrUnsupportedTransferEncoding
-	}
-	req.ContentLength = 0
-	if value := req.Header("Content-Length"); len(value) > 0 {
-		n, ok := parseNonNegativeIntBytes(value)
-		if !ok {
-			return ErrMalformedHeader
+	var framing requestFraming
+	for _, header := range req.Headers {
+		if err := framing.add(header.Name, header.Value, limits); err != nil {
+			return err
 		}
-		if n > limits.MaxBodyBytes {
-			return ErrBodyTooLarge
-		}
-		req.ContentLength = n
 	}
+	req.ContentLength = framing.contentLength
 	connection := req.Header("Connection")
 	switch {
 	case bytesEqualString(req.Version, "HTTP/1.1"):
@@ -455,6 +447,8 @@ func containsControlBytes(value []byte) bool {
 	return false
 }
 
+const maxIntValue = int(^uint(0) >> 1)
+
 func parseNonNegativeIntBytes(value []byte) (int, bool) {
 	if len(value) == 0 {
 		return 0, false
@@ -464,11 +458,11 @@ func parseNonNegativeIntBytes(value []byte) (int, bool) {
 		if c < '0' || c > '9' {
 			return 0, false
 		}
-		next := n*10 + int(c-'0')
-		if next < n {
+		digit := int(c - '0')
+		if n > (maxIntValue-digit)/10 {
 			return 0, false
 		}
-		n = next
+		n = n*10 + digit
 	}
 	return n, true
 }
