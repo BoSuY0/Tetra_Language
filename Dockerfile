@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.20-bookworm AS build
+FROM golang:1.25-bookworm AS build
 
 WORKDIR /src
 COPY . .
 
 ARG TETRA_VERSION=v0.4.0
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tetra ./cli/cmd/tetra \
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -ldflags="-s -w" -o /out/tetra ./cli/cmd/tetra \
     && cp /out/tetra /out/t
 
 FROM debian:bookworm-slim
