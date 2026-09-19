@@ -41,8 +41,13 @@ type Broker struct {
 	cfg      Config
 	listener net.Listener
 
-	mu     sync.Mutex
-	nodes  map[uint16]*nodeConn
+	mu    sync.Mutex
+	nodes map[uint16]*nodeConn
+	// conns holds every accepted connection, whether or not it has finished a
+	// handshake. Close needs the whole set: a client that never said hello is
+	// absent from nodes, and Wait would sit on its worker until the peer
+	// happened to disconnect.
+	conns  map[net.Conn]struct{}
 	report Report
 	closed bool
 	done   chan struct{}
@@ -70,6 +75,7 @@ func NewBroker(cfg Config) (*Broker, error) {
 		cfg:      cfg,
 		listener: listener,
 		nodes:    make(map[uint16]*nodeConn),
+		conns:    make(map[net.Conn]struct{}),
 		done:     make(chan struct{}),
 		report: Report{
 			Runtime:    "actornet",
@@ -113,10 +119,13 @@ func (b *Broker) Serve(ctx context.Context) error {
 			b.recordError(err)
 			return err
 		}
-		b.recordAcceptedConnection()
-		b.wg.Add(1)
+		if !b.trackConnection(conn) {
+			_ = conn.Close()
+			return ctx.Err()
+		}
 		go func() {
 			defer b.wg.Done()
+			defer b.untrackConnection(conn)
 			b.handleConn(conn)
 		}()
 	}
@@ -133,9 +142,9 @@ func (b *Broker) Close() error {
 		if b.done != nil {
 			close(b.done)
 		}
-		conns := make([]net.Conn, 0, len(b.nodes))
-		for _, node := range b.nodes {
-			conns = append(conns, node.conn)
+		conns := make([]net.Conn, 0, len(b.conns))
+		for conn := range b.conns {
+			conns = append(conns, conn)
 		}
 		b.mu.Unlock()
 
@@ -218,6 +227,10 @@ func (b *Broker) handleConn(conn net.Conn) {
 
 func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil, false
+	}
 	if existing := b.nodes[nodeID]; existing != nil && existing.conn != conn {
 		b.report.DroppedFrames++
 		b.mu.Unlock()
@@ -334,9 +347,26 @@ func (b *Broker) handleClosedRouteWrite(
 	return true
 }
 
-func (b *Broker) recordAcceptedConnection() {
+// trackConnection admits a worker for an accepted connection, or reports that
+// the broker is closing. It answers under the same lock that sets the closed
+// flag, so a connection accepted in the race with Close is refused rather than
+// counted.
+func (b *Broker) trackConnection(conn net.Conn) bool {
 	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return false
+	}
+	// Serialize Add with Close's closed flag before it can call Wait.
+	b.wg.Add(1)
+	b.conns[conn] = struct{}{}
 	b.report.AcceptedConnections++
+	return true
+}
+
+func (b *Broker) untrackConnection(conn net.Conn) {
+	b.mu.Lock()
+	delete(b.conns, conn)
 	b.mu.Unlock()
 }
 
