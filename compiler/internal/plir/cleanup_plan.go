@@ -154,6 +154,11 @@ func (p *cleanupPlanBuilder) walkStmt(
 	case *frontend.DropStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.markTransferred(exprPath(s.Value), &state)
+		// A drop written through an aggregate field names the field, while the
+		// cleanup owner is keyed by the local the field took the allocation
+		// from. The checker resolved that alias into OwnerPath, so retire that
+		// owner too or the frame would free the same allocation again.
+		p.markTransferred(s.OwnerPath, &state)
 	case *frontend.ReturnStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))

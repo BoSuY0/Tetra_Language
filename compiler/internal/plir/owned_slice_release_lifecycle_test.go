@@ -783,6 +783,9 @@ func main() -> Int:
 	}
 }
 
+// `struct_transfer` builds its field from a call rather than from a local the
+// checker can alias. That is deliberate: a field taken from a local is now a
+// proven release lifecycle, so it would carry no quarantine to clear here.
 func TestAggregateTransferQuarantineClearsWholeReleaseLifecycle(t *testing.T) {
 	prog := releaseLifecycleProgram(t, `
 struct Box:
@@ -797,9 +800,8 @@ enum MaybeBytes:
 
 func struct_transfer() -> Int
 uses alloc, mem:
-    let source: []u8 = core.make_u8(1)
-    let box: Box = Box(bytes: source)
-    return source.len + box.bytes.len - 2
+    let box: Box = Box(bytes: core.make_u8(1))
+    return box.bytes.len - 1
 
 func optional_transfer() -> Int
 uses alloc, mem:
@@ -896,6 +898,9 @@ func main() -> Int:
 	}
 }
 
+// The subject only has to be a quarantined function; what is under test is the
+// marker, not the aggregate. `aggregate` builds its field from a call for that
+// reason, since a field taken from a local is proven and carries no marker.
 func TestVerifyProgramRejectsForgedOrMixedAggregateTransferMarker(t *testing.T) {
 	prog := releaseLifecycleProgram(t, `
 struct Box:
@@ -903,8 +908,7 @@ struct Box:
 
 func aggregate() -> Int
 uses alloc, mem:
-    let source: []u8 = core.make_u8(1)
-    let box: Box = Box(bytes: source)
+    let box: Box = Box(bytes: core.make_u8(1))
     return box.bytes.len - 1
 
 func plain() -> Int

@@ -193,6 +193,17 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		if input == "" {
 			input = s.OwnerPath
 		}
+		// A drop written through an aggregate field names the field, but the
+		// allocation is bound to the local the field took it from. The checker
+		// resolved that alias into OwnerPath, so prefer it when the written
+		// path carries no binding of its own.
+		if s.OwnerPath != "" && s.OwnerPath != input {
+			if _, bound := b.releaseBindingForValue(input); !bound {
+				if _, bound := b.releaseBindingForValue(s.OwnerPath); bound {
+					input = s.OwnerPath
+				}
+			}
+		}
 		inputs := []string(nil)
 		if input != "" {
 			inputs = []string{input}

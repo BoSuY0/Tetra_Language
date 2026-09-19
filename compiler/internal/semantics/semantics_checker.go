@@ -1937,6 +1937,21 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							sig.ReturnType,
 						)
 					}
+					// Clearing the aggregate transfer marker comes before the
+					// whole-function quarantines below, so a function that also
+					// branches or needs a cleanup frame still picks up the
+					// marker those checks raise.
+					if analysis.releaseLifecycleUnsupported ==
+						ReleaseLifecycleUnsupportedAggregateTransferV1 &&
+						functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
+							fn,
+							sig,
+							types,
+							module,
+							imports,
+						) {
+						analysis.releaseLifecycleUnsupported = ""
+					}
 					if functionNeedsCleanupFrameReleaseQuarantine(
 						fn,
 						sig,

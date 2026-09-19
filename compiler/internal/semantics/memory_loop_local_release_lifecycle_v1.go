@@ -21,23 +21,8 @@ func functionHasCanonicalLoopLocalAllocationDropLifecycleV1(
 	module string,
 	imports map[string]string,
 ) bool {
-	if fn == nil || sig.Async {
-		return false
-	}
-	for index, typeName := range sig.ParamTypes {
-		ownership := semanticNormalizeOwnership(semanticStringAt(sig.ParamOwnership, index))
-		if ownership != "consume" && ownership != "inout" {
-			continue
-		}
-		if semanticTypeNeedsReleaseLifecycleV1(typeName, types) {
-			return false
-		}
-	}
-	if semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
-		semanticTypeNeedsReleaseLifecycleV1(sig.ReturnType, types) {
-		return false
-	}
-	if semanticTypeNeedsReleaseLifecycleV1(sig.ThrowsType, types) {
+	if fn == nil || sig.Async ||
+		releaseLifecycleCrossesFunctionSignatureV1(sig, types) {
 		return false
 	}
 	var loop *frontend.WhileStmt
@@ -45,7 +30,7 @@ func functionHasCanonicalLoopLocalAllocationDropLifecycleV1(
 		while, isWhile := stmt.(*frontend.WhileStmt)
 		if !isWhile {
 			owns, ok := loopLocalStmtOwnsReleaseV1(stmt, types, module, imports)
-			if loopLocalStmtIsStraightLineV1(stmt) && ok && !owns {
+			if releaseQuarantineStmtIsStraightLineV1(stmt) && ok && !owns {
 				continue
 			}
 			return false
@@ -73,7 +58,7 @@ func loopLocalBodyClosesEveryOwnerV1(
 	owners := map[string]int{}
 	dropped := map[string]int{}
 	for index, stmt := range stmts {
-		if !loopLocalStmtIsStraightLineV1(stmt) {
+		if !releaseQuarantineStmtIsStraightLineV1(stmt) {
 			return false
 		}
 		switch value := stmt.(type) {
@@ -123,10 +108,11 @@ func loopLocalBodyClosesEveryOwnerV1(
 	return true
 }
 
-// loopLocalStmtIsStraightLineV1 reports whether one statement adds no control
-// flow of its own. The canonical loop has exactly four PLIR blocks, so a nested
-// branch, loop, match or early return leaves the proven shape.
-func loopLocalStmtIsStraightLineV1(stmt frontend.Stmt) bool {
+// releaseQuarantineStmtIsStraightLineV1 reports whether one statement adds no
+// control flow of its own. Every release lifecycle shape proven so far is built
+// out of straight-line statements, so a nested branch, loop, match or early
+// return leaves the proven shape.
+func releaseQuarantineStmtIsStraightLineV1(stmt frontend.Stmt) bool {
 	switch value := stmt.(type) {
 	case *frontend.LetStmt:
 		return !releaseQuarantineExprContainsControlFlow(value.Value)
@@ -264,4 +250,30 @@ func CheckedFunctionHasCanonicalLoopLocalAllocationDropLifecycleV1(
 		fn.Module,
 		fn.Imports,
 	)
+}
+
+// releaseLifecycleCrossesFunctionSignatureV1 reports whether the function moves
+// a release-bearing value across its own signature: a consumed or inout
+// parameter, an owned return, or a thrown payload. A proof that reasons only
+// about locals cannot speak for such a function.
+func releaseLifecycleCrossesFunctionSignatureV1(
+	sig FuncSig,
+	types map[string]*TypeInfo,
+) bool {
+	for index, typeName := range sig.ParamTypes {
+		ownership := semanticNormalizeOwnership(
+			semanticStringAt(sig.ParamOwnership, index),
+		)
+		if ownership != "consume" && ownership != "inout" {
+			continue
+		}
+		if semanticTypeNeedsReleaseLifecycleV1(typeName, types) {
+			return true
+		}
+	}
+	if semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
+		semanticTypeNeedsReleaseLifecycleV1(sig.ReturnType, types) {
+		return true
+	}
+	return semanticTypeNeedsReleaseLifecycleV1(sig.ThrowsType, types)
 }

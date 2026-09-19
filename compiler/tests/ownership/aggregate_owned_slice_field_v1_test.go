@@ -128,3 +128,47 @@ func main() -> Int:
     return 0
 `, "drop expects an owned value")
 }
+
+const aggregateOwnedSliceTwoPairsPrologueV1 = `
+struct Pair:
+    first: []u8
+    second: []u8
+
+func main() -> Int
+uses alloc, mem:
+    let first: []u8 = core.make_u8(19)
+    let second: []u8 = core.make_u8(37)
+    let a: Pair = Pair(first: first, second: second)
+    let b: Pair = Pair(first: first, second: second)
+`
+
+// Two aggregates may name the same allocation through their own field paths.
+// Releasing it through one path must invalidate every other path that reaches
+// it, or the program could release one allocation twice.
+func TestAggregateOwnedSliceFieldAliasesAcrossAggregates(t *testing.T) {
+	for name, tail := range map[string]string{
+		"same field of both aggregates": "    drop(a.first)\n    drop(b.first)\n    return 0\n",
+		"source local then field":       "    drop(first)\n    drop(a.first)\n    return 0\n",
+		"field then source local":       "    drop(a.first)\n    drop(first)\n    return 0\n",
+		"read the source afterwards":    "    drop(a.first)\n    return first.len\n",
+		"read the other aggregate":      "    drop(a.first)\n    return b.first.len\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			testkit.RequireFileSemanticCheckErrorContains(
+				t,
+				aggregateOwnedSliceTwoPairsPrologueV1+tail,
+				"cannot use consumed value",
+			)
+		})
+	}
+}
+
+// Distinct allocations reached through distinct paths stay independent: closing
+// one aggregate's field must not retire the allocation the other field holds.
+func TestAggregateOwnedSliceFieldAliasesKeepDistinctAllocationsApart(t *testing.T) {
+	testkit.RequireFileSemanticCheckOK(
+		t,
+		aggregateOwnedSliceTwoPairsPrologueV1+
+			"    drop(a.first)\n    drop(b.second)\n    return 0\n",
+	)
+}

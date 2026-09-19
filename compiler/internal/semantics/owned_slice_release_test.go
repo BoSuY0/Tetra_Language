@@ -1193,6 +1193,11 @@ uses alloc, mem:
 	}
 }
 
+// Moving an allocation into an aggregate field leaves the source local
+// readable: the field and the local name one allocation through an ownership
+// alias, and it is the release that invalidates both, not the construction.
+// This shape used to be quarantined for lack of a release plan; it now has one,
+// so the marker must be clear.
 func TestOwnedSliceAggregateConstructorPreservesSourceForPLIRMarker(t *testing.T) {
 	program, err := frontend.Parse([]byte(`
 struct Box:
@@ -1210,6 +1215,33 @@ uses alloc, mem:
 	checked, err := Check(program)
 	if err != nil {
 		t.Fatalf("Check aggregate source-preserving handoff: %v", err)
+	}
+	if checked.FuncSigs["main"].ReleaseLifecycleUnsupported != "" {
+		t.Fatalf(
+			"aggregate release quarantine = %q",
+			checked.FuncSigs["main"].ReleaseLifecycleUnsupported,
+		)
+	}
+}
+
+// A field built from a call result has no local to alias, so the release plan
+// has nothing to key the allocation by and the quarantine still stands.
+func TestOwnedSliceAggregateConstructorFromCallKeepsPLIRMarker(t *testing.T) {
+	program, err := frontend.Parse([]byte(`
+struct Box:
+    bytes: []u8
+
+func main() -> Int
+uses alloc, mem:
+    let box: Box = Box(bytes: core.make_u8(1))
+    return box.bytes.len - 1
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(program)
+	if err != nil {
+		t.Fatalf("Check aggregate call-built field: %v", err)
 	}
 	if checked.FuncSigs["main"].ReleaseLifecycleUnsupported !=
 		ReleaseLifecycleUnsupportedAggregateTransferV1 {

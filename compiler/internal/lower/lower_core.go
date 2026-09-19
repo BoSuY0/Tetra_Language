@@ -4855,7 +4855,16 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				)
 			}
 			if binding.storage == canonicalReleaseStorageAllocation {
-				slots, err := l.lowerExpr(s.Value)
+				// A drop written through an aggregate field names the field,
+				// but the release plan is keyed by the local the field took
+				// the allocation from. Both name one allocation, so load the
+				// owner's slots: that is the pair the release validator and
+				// the allocator token agree on.
+				value := s.Value
+				if owner != "" && owner != simpleExprPath(s.Value) {
+					value = &frontend.IdentExpr{Name: owner, At: s.At}
+				}
+				slots, err := l.lowerExpr(value)
 				if err != nil {
 					return err
 				}
