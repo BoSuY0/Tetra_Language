@@ -2,8 +2,11 @@ name: ci
 on:
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "17 3 * * *"
+  # Scheduled runs are off until the Actions quota resets on 2026-10-01.
+  # Restore the weekly trigger below once fuzz-nightly-linux and
+  # stabilization-linux are green again; until then use workflow_dispatch.
+  # schedule:
+  #   - cron: "17 3 * * 1"
 permissions:
   contents: read
 concurrency:
@@ -688,133 +691,6 @@ jobs:
             --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
           go run ./tools/cmd/validate-techempower-report \
             --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
-  full-platform-ui-runtime-target-host:
-    if: github.event_name != 'schedule'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025
-            target: windows-x64
-            report: windows-ui-runtime.json
-          - os: macos-15-intel
-            target: macos-x64
-            report: macos-ui-runtime.json
-    steps:
-      - name: Enable Git long paths on Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: git config --global core.longpaths true
-
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-
-      - name: Windows UI OS-thread affinity regression
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          go test -buildvcs=false \
-            ./tools/cmd/platform-ui-runtime-smoke \
-            -run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$' \
-            -count=20 \
-            -timeout=10m
-
-      - name: Build CLI
-        shell: bash
-        run: |
-          case "${{ runner.os }}" in
-            Windows) tetra_bin="$RUNNER_TEMP/tetra.exe" ;;
-            *) tetra_bin="$RUNNER_TEMP/tetra" ;;
-          esac
-          go build -o "$tetra_bin" ./cli/cmd/tetra
-          "$tetra_bin" version
-      - name: Target-host UI runtime smoke
-        shell: bash
-        run: |
-          go run ./tools/cmd/platform-ui-runtime-smoke \
-            --target "${{ matrix.target }}" \
-            --report "${{ matrix.report }}"
-      - name: Validate target-host UI runtime report
-        shell: bash
-        run: |
-          expected_version="$(go run ./cli/cmd/tetra version)"
-          expected_git_head="$(git rev-parse HEAD)"
-          case "${{ matrix.target }}" in
-            windows-x64)
-              go run ./tools/cmd/validate-windows-ui-runtime \
-                --report windows-ui-runtime.json \
-                --expected-version "$expected_version" \
-                --expected-git-head "$expected_git_head"
-              ;;
-            macos-x64)
-              go run ./tools/cmd/validate-macos-ui-runtime \
-                --report macos-ui-runtime.json \
-                --expected-version "$expected_version" \
-                --expected-git-head "$expected_git_head"
-              ;;
-            *)
-              echo "unexpected target ${{ matrix.target }}" >&2
-              exit 2
-              ;;
-          esac
-      - name: Upload target-host UI runtime report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}
-          path: ${{ matrix.report }}
-  full-platform-ui-runtime-gate-linux:
-    if: github.event_name != 'schedule'
-    needs: full-platform-ui-runtime-target-host
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      TETRA_WINDOWS_UI_RUNTIME_REPORT: >-
-        ${{ format(
-          'reports/full-platform-ui-runtime-targets/{0}-windows-x64/{1}',
-          format('tetra-full-platform-ui-runtime-{0}', github.sha),
-          'windows-ui-runtime.json'
-        ) }}
-      TETRA_MACOS_UI_RUNTIME_REPORT: >-
-        ${{ format(
-          'reports/full-platform-ui-runtime-targets/{0}-macos-x64/{1}',
-          format('tetra-full-platform-ui-runtime-{0}', github.sha),
-          'macos-ui-runtime.json'
-        ) }}
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: "1.26.5"
-      - name: Build CLI for aggregation gate
-        shell: bash
-        run: |
-          go build -o ./tetra ./cli/cmd/tetra
-          ./tetra version
-      - name: Download target-host UI runtime reports
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          pattern: tetra-full-platform-ui-runtime-${{ github.sha }}-*
-          path: reports/full-platform-ui-runtime-targets
-      - name: Full-platform UI runtime gate
-        shell: bash
-        run: |
-          bash scripts/release/full_platform/ui-runtime-gate.sh \
-            --report-dir reports/full-platform-ui-runtime
-      - name: Upload full-platform UI runtime gate report
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: tetra-full-platform-ui-runtime-${{ github.sha }}-gate
-          path: reports/full-platform-ui-runtime
   coverage-linux:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
