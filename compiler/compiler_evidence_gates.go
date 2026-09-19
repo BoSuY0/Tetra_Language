@@ -98,11 +98,83 @@ func runX86ABIChecks(tgt ctarget.Target) []ABICheck {
 			run:  func() error { return checkSourceNativeScalarDiagnostics(tgt) },
 		},
 		{name: "x86 stdout executable smoke", run: checkX86StdoutExecutableSmoke},
+		{name: "x86 stderr fd runtime smoke", run: checkX86StderrFDRuntimeSmoke},
+		{name: "x86 allocator executable smoke", run: checkX86AllocatorExecutableSmoke},
 		{
-			name: "x86 hidden Memory CallABI v3 unsupported diagnostic",
-			run:  func() error { return checkHiddenMemoryCallABIV3Unsupported(tgt) },
+			name: "x86 allocator failure executable smoke",
+			run:  checkX86AllocatorFailureExecutableSmoke,
+		},
+		{
+			name: "x86 raw memory bounds executable smoke",
+			run:  checkX86RawMemoryBoundsExecutableSmoke,
+		},
+		{
+			name: "x86 raw pointer slot executable smoke",
+			run:  checkX86RawPointerSlotExecutableSmoke,
+		},
+		{
+			name: "x86 raw pointer offset slot executable smoke",
+			run:  checkX86RawPointerOffsetSlotExecutableSmoke,
+		},
+		{
+			name: "x86 stdlib runtime boundary diagnostics",
+			run:  func() error { return checkStdlibRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{name: "x86 filesystem runtime smoke", run: checkX86FilesystemRuntimeSmoke},
+		{
+			name: "x86 filesystem scheduler composition smoke",
+			run:  checkX86FilesystemSchedulerCompositionSmoke,
+		},
+		{name: "x86 time runtime smoke", run: checkX86TimeRuntimeSmoke},
+		{
+			name: "x86 single-actor self-host runtime smoke",
+			run:  checkX86SingleActorSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x86 single-task self-host runtime smoke",
+			run:  checkX86SingleTaskSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x86 typed-task self-host runtime smoke",
+			run:  checkX86TypedTaskSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x86 staged typed-task self-host runtime smoke",
+			run:  checkX86StagedTypedTaskSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x86 task-group self-host runtime smoke",
+			run:  checkX86TaskGroupSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x86 typed-task-group self-host runtime smoke",
+			run:  checkX86TypedTaskGroupSelfHostRuntimeSmoke,
 		},
 		{name: "x86 ctx_switch object smoke", run: checkX86CtxSwitchObjectSmoke},
+		{
+			name: "x86 target runtime boundary diagnostics",
+			run:  func() error { return checkTargetRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{
+			name: "x86 networking runtime boundary diagnostics",
+			run:  func() error { return checkNetworkingRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{
+			name: "x86 networking lifecycle runtime smoke",
+			run:  checkX86NetworkingLifecycleRuntimeSmoke,
+		},
+		{
+			name: "x86 surface/distributed runtime boundary diagnostics",
+			run:  func() error { return checkSurfaceDistributedRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{
+			name: "x86 pointer atomic ABI width",
+			run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
+		},
+		{
+			name: "x86 owner-token CallABI v3 unsupported diagnostic",
+			run:  func() error { return checkOwnerTokenCallABIV3Unsupported(tgt) },
+		},
 	})
 }
 
@@ -251,11 +323,83 @@ func runX32ABIChecks(tgt ctarget.Target) []ABICheck {
 			run:  func() error { return checkSourceNativeScalarDiagnostics(tgt) },
 		},
 		{name: "x32 stdout executable smoke", run: checkX32StdoutExecutableSmoke},
+		{name: "x32 stderr fd runtime smoke", run: checkX32StderrFDRuntimeSmoke},
+		{name: "x32 allocator executable smoke", run: checkX32AllocatorExecutableSmoke},
 		{
-			name: "x32 hidden Memory CallABI v3 unsupported diagnostic",
-			run:  func() error { return checkHiddenMemoryCallABIV3Unsupported(tgt) },
+			name: "x32 allocator failure executable smoke",
+			run:  checkX32AllocatorFailureExecutableSmoke,
+		},
+		{
+			name: "x32 raw memory bounds executable smoke",
+			run:  checkX32RawMemoryBoundsExecutableSmoke,
+		},
+		{
+			name: "x32 raw pointer slot executable smoke",
+			run:  checkX32RawPointerSlotExecutableSmoke,
+		},
+		{
+			name: "x32 raw pointer offset slot executable smoke",
+			run:  checkX32RawPointerOffsetSlotExecutableSmoke,
+		},
+		{
+			name: "x32 stdlib runtime boundary diagnostics",
+			run:  func() error { return checkStdlibRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{name: "x32 time runtime smoke", run: checkX32TimeRuntimeSmoke},
+		{name: "x32 filesystem runtime smoke", run: checkX32FilesystemRuntimeSmoke},
+		{
+			name: "x32 filesystem scheduler composition smoke",
+			run:  checkX32FilesystemSchedulerCompositionSmoke,
+		},
+		{
+			name: "x32 single-actor self-host runtime smoke",
+			run:  checkX32SingleActorSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x32 single-task self-host runtime smoke",
+			run:  checkX32SingleTaskSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x32 typed-task self-host runtime smoke",
+			run:  checkX32TypedTaskSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x32 staged typed-task self-host runtime smoke",
+			run:  checkX32StagedTypedTaskSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x32 task-group self-host runtime smoke",
+			run:  checkX32TaskGroupSelfHostRuntimeSmoke,
+		},
+		{
+			name: "x32 typed-task-group self-host runtime smoke",
+			run:  checkX32TypedTaskGroupSelfHostRuntimeSmoke,
 		},
 		{name: "x32 ctx_switch object smoke", run: checkX32CtxSwitchObjectSmoke},
+		{
+			name: "x32 target runtime boundary diagnostics",
+			run:  func() error { return checkTargetRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{
+			name: "x32 networking runtime boundary diagnostics",
+			run:  func() error { return checkNetworkingRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{
+			name: "x32 networking lifecycle runtime smoke",
+			run:  checkX32NetworkingLifecycleRuntimeSmoke,
+		},
+		{
+			name: "x32 surface/distributed runtime boundary diagnostics",
+			run:  func() error { return checkSurfaceDistributedRuntimeBoundaryDiagnostics(tgt) },
+		},
+		{
+			name: "x32 pointer atomic ABI width",
+			run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
+		},
+		{
+			name: "x32 owner-token CallABI v3 unsupported diagnostic",
+			run:  func() error { return checkOwnerTokenCallABIV3Unsupported(tgt) },
+		},
 	})
 }
 
@@ -268,6 +412,61 @@ func runABIChecks(cases []struct {
 		checks = append(checks, abisuite.Case{Name: tc.name, Run: tc.run})
 	}
 	return abisuite.RunChecks(checks)
+}
+
+const ownerTokenAdapterProbeSource = `
+func relay(value: consume []u8) -> []u8:
+    return value
+
+func main() -> Int
+uses alloc, mem:
+    let original: []u8 = core.make_u8(1)
+    let returned: []u8 = relay(original)
+    return 0
+`
+
+// checkOwnerTokenCallABIV3Unsupported pins the half of the CallABI v3 gate that
+// is still real for linux-x86 and linux-x32. Those targets lower hidden Memory
+// again, because a mem effect alone needs no physical adapter, but the
+// owner-token adapter is genuine linux-x64 backend work and must keep refusing
+// until it is built. Without this check the relaxation could widen unnoticed.
+func checkOwnerTokenCallABIV3Unsupported(tgt ctarget.Target) error {
+	tmpDir, err := os.MkdirTemp("", "tetra-owner-token-unsupported-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmpDir)
+	srcPath := filepath.Join(tmpDir, "owner_token_probe.tetra")
+	outPath := filepath.Join(tmpDir, "owner_token_probe")
+	if err := os.WriteFile(
+		srcPath,
+		[]byte(ownerTokenAdapterProbeSource),
+		0o644,
+	); err != nil {
+		return err
+	}
+	_, err = BuildFileWithStatsOpt(
+		srcPath,
+		outPath,
+		tgt.Triple,
+		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
+	)
+	want := fmt.Sprintf(
+		"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
+		tgt.Triple,
+	)
+	if err == nil {
+		return fmt.Errorf("%s unexpectedly accepted owner-token CallABI v3", tgt.Triple)
+	}
+	if !strings.Contains(err.Error(), want) {
+		return fmt.Errorf(
+			"%s owner-token CallABI v3 diagnostic = %q, want %q",
+			tgt.Triple,
+			err.Error(),
+			want,
+		)
+	}
+	return nil
 }
 
 func checkHiddenMemoryCallABIV3Unsupported(tgt ctarget.Target) error {
@@ -868,53 +1067,60 @@ func RunTargetAtomicStressChecks(targetName string) ([]AtomicStressCheck, error)
 		)
 	}
 	prefix := atomicSuiteTargetPrefix(tgt)
-	cases := []struct {
+	type atomicCase = struct {
 		name string
 		run  func() error
-	}{
+	}
+	cases := []atomicCase{
 		{
 			name: prefix + " atomic validation matrix",
 			run:  func() error { return checkAtomicValidationMatrix(tgt) },
 		},
-		{
-			name: prefix + " atomic concurrency stress oracle",
-			run:  func() error { return checkAtomicConcurrencyStressOracle(tgt) },
-		},
 	}
-	if tgt.Triple == "linux-x64" {
+	// The object-level atomic evidence needs a build that carries the hidden
+	// Memory domain. The three Linux native targets lower it; macos-x64 and
+	// windows-x64 still have no adapter and get the refusal diagnostic instead.
+	if linuxNativeMemDomainTarget(tgt.Triple) {
 		cases = append(cases,
-			struct {
-				name string
-				run  func() error
-			}{
+			atomicCase{
 				name: prefix + " atomic object matrix",
 				run:  func() error { return checkAtomicObjectMatrix(tgt) },
 			},
-			struct {
-				name string
-				run  func() error
-			}{
+			atomicCase{
 				name: prefix + " pointer atomic object width",
 				run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
 			},
-			struct {
-				name string
-				run  func() error
-			}{
-				name: prefix + " atomic diagnostics",
-				run:  func() error { return checkAtomicDiagnostics(tgt) },
-			},
 		)
+	}
+	cases = append(cases, atomicCase{
+		name: prefix + " atomic concurrency stress oracle",
+		run:  func() error { return checkAtomicConcurrencyStressOracle(tgt) },
+	})
+	if linuxNativeMemDomainTarget(tgt.Triple) {
+		cases = append(cases, atomicCase{
+			name: prefix + " atomic diagnostics",
+			run:  func() error { return checkAtomicDiagnostics(tgt) },
+		})
 	} else {
-		cases = append(cases, struct {
-			name string
-			run  func() error
-		}{
+		cases = append(cases, atomicCase{
 			name: prefix + " hidden Memory CallABI v3 unsupported diagnostic",
 			run:  func() error { return checkHiddenMemoryCallABIV3Unsupported(tgt) },
 		})
 	}
 	return runAtomicStressChecks(cases), nil
+}
+
+// linuxNativeMemDomainTarget reports whether target lowers a function carrying
+// the hidden Memory domain. It mirrors the lowering gate in
+// compiler/internal/lower/lower_owner_token_abi.go; the two must agree, or the
+// evidence suites ask a target for objects it cannot build.
+func linuxNativeMemDomainTarget(triple string) bool {
+	switch triple {
+	case "linux-x64", "linux-x86", "linux-x32":
+		return true
+	default:
+		return false
+	}
 }
 
 func runAtomicStressChecks(cases []struct {

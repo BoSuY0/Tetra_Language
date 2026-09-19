@@ -72,7 +72,8 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	requiresMemDomain := functionRequiresMemoryDomain(name, sig)
 	requiresOwnerTokenAdapter := enabled && functionRequiresOwnerTokenAdapter(sig)
 	if target != "" && target != "linux-x64" &&
-		(requiresMemDomain || requiresOwnerTokenAdapter) {
+		(requiresMemDomain || requiresOwnerTokenAdapter) &&
+		!memDomainOnlyLoweringV1(target, requiresOwnerTokenAdapter) {
 		return nil, fmt.Errorf(
 			("lower: target %q has no physical adapter for hidden Memory or " +
 				"owner-token CallABI v3"),
@@ -96,6 +97,22 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 		return nil, nil
 	}
 	return &linuxX64OwnerTokenLoweringABI{contract: *abi}, nil
+}
+
+// memDomainOnlyLoweringV1 reports whether target may lower a function that needs
+// the hidden Memory domain but not the owner-token adapter. linux-x86 and
+// linux-x32 carry no physical memory-domain binding in their call ABI, which is
+// the state the whole family was in before CallABI v3 landed, so such a function
+// lowers there exactly as it did then. Every other non-linux-x64 target keeps the
+// hard error: macos-x64, windows-x64 and the wasm targets have never been probed
+// for this surface, and promoting them by omission is how the 32-bit evidence was
+// lost in the first place. A function that does need the owner-token adapter has
+// no physical home outside linux-x64 regardless of target.
+func memDomainOnlyLoweringV1(target string, requiresOwnerTokenAdapter bool) bool {
+	if requiresOwnerTokenAdapter {
+		return false
+	}
+	return target == "linux-x86" || target == "linux-x32"
 }
 
 func functionRequiresMemoryDomain(name string, sig semantics.FuncSig) bool {
