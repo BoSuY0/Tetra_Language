@@ -311,7 +311,7 @@ func validateTranslationFunctionShape(before ir.IRFunc, after ir.IRFunc) error {
 	if before.Policy != after.Policy {
 		return fmt.Errorf("translation validation: %s policy changed", before.Name)
 	}
-	return nil
+	return validateReleaseAuthorityV1(before, after)
 }
 
 func validateProofFactMultiset(before ProofReport, after ProofReport) (int, error) {
