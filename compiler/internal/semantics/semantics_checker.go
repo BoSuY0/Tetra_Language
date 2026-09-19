@@ -22243,6 +22243,18 @@ func checkStmts(
 			}
 			if tname != "island" && !isMemoryRawReleaseType(tname) {
 				if !ownedAllocationSliceType(tname) {
+					handled, err := checkWholeAggregateOwnedSliceDropV1(
+						s,
+						tname,
+						types,
+						state,
+					)
+					if err != nil {
+						return err
+					}
+					if handled {
+						break
+					}
 					return ownershipDiagnosticf(
 						s.At,
 						"drop expects an owned value, got '%s'",

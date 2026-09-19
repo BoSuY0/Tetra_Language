@@ -76,3 +76,55 @@ func TestAggregateOwnedSliceFieldRejectsUseAfterDrop(t *testing.T) {
 		})
 	}
 }
+
+// Dropping the aggregate itself releases every owned field it still holds, so
+// a caller need not name each field to close an aggregate it owns.
+func TestAggregateWholeDropReleasesEveryOwnedField(t *testing.T) {
+	testkit.RequireFileSemanticCheckOK(
+		t,
+		aggregateOwnedSlicePairPrologueV1+"    drop(pair)\n    return 0\n",
+	)
+}
+
+// The whole-aggregate drop consumes the same allocations the field paths name,
+// so nothing may be released or read through them afterwards.
+func TestAggregateWholeDropConsumesFieldsAndSources(t *testing.T) {
+	for name, tail := range map[string]string{
+		"field-after-whole":  "    drop(pair)\n    drop(pair.first)\n    return 0\n",
+		"read-after-whole":   "    drop(pair)\n    return pair.second.len\n",
+		"source-after-whole": "    drop(pair)\n    return first.len\n",
+		"whole-twice":        "    drop(pair)\n    drop(pair)\n    return 0\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			testkit.RequireFileSemanticCheckErrorContains(
+				t,
+				aggregateOwnedSlicePairPrologueV1+tail,
+				"consumed",
+			)
+		})
+	}
+}
+
+// A partially released aggregate cannot be closed as a whole: the remaining
+// fields would be released correctly but the released one twice.
+func TestAggregateWholeDropRejectsPartiallyReleasedAggregate(t *testing.T) {
+	testkit.RequireFileSemanticCheckErrorContains(
+		t,
+		aggregateOwnedSlicePairPrologueV1+"    drop(pair.first)\n    drop(pair)\n    return 0\n",
+		"consumed",
+	)
+}
+
+// An aggregate without any owned field is not a release target, so the old
+// diagnostic must still reject it.
+func TestAggregateWholeDropRejectsAggregateWithoutOwnedFields(t *testing.T) {
+	testkit.RequireFileSemanticCheckErrorContains(t, `
+struct Plain:
+    count: Int
+
+func main() -> Int:
+    let plain: Plain = Plain(count: 1)
+    drop(plain)
+    return 0
+`, "drop expects an owned value")
+}

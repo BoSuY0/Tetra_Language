@@ -82,3 +82,77 @@ func clearOwnedAllocationSliceFieldsV1(target string, state *regionState) {
 		}
 	}
 }
+
+// checkWholeAggregateOwnedSliceDropV1 releases every owned allocation slice an
+// aggregate still holds, so `drop(pair)` closes the aggregate without naming
+// each field. It reports whether it handled the drop; a value that holds no
+// owned field is not a release target and keeps the caller's diagnostic.
+//
+// Every field is checked before any is consumed. A partially released
+// aggregate must be rejected whole rather than release its remaining fields
+// and leave the statement half applied.
+func checkWholeAggregateOwnedSliceDropV1(
+	stmt *frontend.DropStmt,
+	typeName string,
+	types map[string]*TypeInfo,
+	state *regionState,
+) (bool, error) {
+	if stmt == nil || state == nil || ownedAllocationSliceType(typeName) ||
+		!typeContainsOwnedAllocationSlice(typeName, types, nil) {
+		return false, nil
+	}
+	info := types[typeName]
+	if info == nil || info.Kind != TypeStruct {
+		return false, nil
+	}
+	path, ok := resourcePathForExpr(stmt.Value)
+	if !ok || path == "" {
+		return false, nil
+	}
+	type ownedField struct {
+		path     string
+		typeName string
+	}
+	var candidates, owned []ownedField
+	for _, field := range info.Fields {
+		if !ownedAllocationSliceType(field.TypeName) {
+			continue
+		}
+		entry := ownedField{
+			path:     path + "." + field.Name,
+			typeName: field.TypeName,
+		}
+		candidates = append(candidates, entry)
+		if state.ownedAllocationSlices[entry.path] {
+			owned = append(owned, entry)
+		}
+	}
+	if len(candidates) == 0 {
+		return false, nil
+	}
+	// Check every field the type declares, not only the ones that still hold
+	// authority: an aggregate this statement already closed holds none, and
+	// reporting it as "not an owned value" would blame the type rather than
+	// the second release.
+	for _, field := range candidates {
+		if err := state.checkNotConsumed(field.path, stmt.At); err != nil {
+			return true, err
+		}
+	}
+	if len(owned) == 0 {
+		return false, nil
+	}
+	for _, field := range owned {
+		markConsumedResourceValue(
+			field.path,
+			field.typeName,
+			types,
+			state,
+			stmt.At,
+		)
+		delete(state.ownedAllocationSlices, field.path)
+	}
+	markConsumedResourceValue(path, typeName, types, state, stmt.At)
+	stmt.OwnerPath = path
+	return true, nil
+}
