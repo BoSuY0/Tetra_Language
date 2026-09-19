@@ -22275,7 +22275,11 @@ func checkStmts(
 					)
 				}
 				if path, ok := resourcePathForExpr(s.Value); ok {
-					s.OwnerPath = path
+					// Lowering keys a release by the local that owns the
+					// allocation. An aggregate field names the same allocation
+					// through an alias, so report the canonical owner while
+					// consuming the path the program actually wrote.
+					s.OwnerPath = canonicalOwnedAllocationSliceOwnerV1(path, state)
 					markConsumedResourceValue(
 						path,
 						tname,

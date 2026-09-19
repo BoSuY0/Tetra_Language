@@ -156,3 +156,25 @@ func checkWholeAggregateOwnedSliceDropV1(
 	stmt.OwnerPath = path
 	return true, nil
 }
+
+// canonicalOwnedAllocationSliceOwnerV1 resolves an access path to the local
+// that owns the allocation it names. An aggregate field and the local that
+// supplied it are one allocation under two names, and lowering keys a release
+// by the local, so the canonical name is the one it must be told.
+func canonicalOwnedAllocationSliceOwnerV1(
+	path string,
+	state *regionState,
+) string {
+	if state == nil || path == "" {
+		return path
+	}
+	seen := map[string]bool{path: true}
+	for {
+		source, ok := state.ownershipAliasSource(path)
+		if !ok || source == "" || seen[source] {
+			return path
+		}
+		seen[source] = true
+		path = source
+	}
+}
