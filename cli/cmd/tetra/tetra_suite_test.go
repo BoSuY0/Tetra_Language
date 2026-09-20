@@ -17848,7 +17848,7 @@ func assertTargetRunRejection(
 func pendingIslandBindingDiagnostic(target string, fn string) string {
 	return "ISLANDV2001 target \"" + target +
 		"\" cannot lower island_new in function \"" + fn +
-		"\" until its exact TD-004-I physical binding is active"
+		"\": islands are unimplemented"
 }
 
 func missingMemoryCallABIDiagnostic(target string) string {
