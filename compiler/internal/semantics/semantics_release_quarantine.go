@@ -553,11 +553,33 @@ func releaseQuarantineStmtsContainControlFlow(stmts []frontend.Stmt) bool {
 	return false
 }
 
+// releaseQuarantineExprContainsControlFlow reports whether an expression
+// carries control flow of its own. It is the trigger half of the release
+// quarantine, and true is its fail-closed answer: every caller either keeps the
+// quarantine on true (functionNeedsControlFlowReleaseQuarantine) or denies a
+// quarantine-lifting exemption on true (releaseQuarantineStmtIsStraightLineV1
+// and the canonical loop proof in memory_loop_local_release_lifecycle_v1.go).
+//
+// Only the expression shapes proven to carry no control flow answer false, and
+// they are listed explicitly. Anything this walker cannot decompose — including
+// an AST node added after it was written — reaches the default and rejects,
+// the same construction loopLocalExprMentionsNameV1 uses.
 func releaseQuarantineExprContainsControlFlow(expr frontend.Expr) bool {
 	switch value := expr.(type) {
 	case nil:
 		return false
+	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.StringLitExpr,
+		*frontend.BoolLitExpr, *frontend.NoneLitExpr,
+		*frontend.SomePatternExpr, *frontend.EnumCasePatternExpr:
+		// Leaves. A literal, a name and a pattern head hold no nested
+		// expression, so none of them can hide control flow.
+		return false
 	case *frontend.MatchExpr, *frontend.CatchExpr:
+		return true
+	case *frontend.ClosureExpr:
+		// A closure carries its own FuncDecl body, and nothing on this path
+		// ever walks into it. That body may hold arbitrary control flow, so
+		// the closure itself has to count as control flow.
 		return true
 	case *frontend.BinaryExpr:
 		if value.Op == frontend.TokenAmpAmp ||
@@ -578,21 +600,32 @@ func releaseQuarantineExprContainsControlFlow(expr frontend.Expr) bool {
 				return true
 			}
 		}
+		return false
 	case *frontend.StructLitExpr:
 		for _, field := range value.Fields {
 			if releaseQuarantineExprContainsControlFlow(field.Value) {
 				return true
 			}
 		}
+		return false
 	case *frontend.IndexExpr:
 		return releaseQuarantineExprContainsControlFlow(value.Base) ||
 			releaseQuarantineExprContainsControlFlow(value.Index)
 	case *frontend.FieldAccessExpr:
 		return releaseQuarantineExprContainsControlFlow(value.Base)
+	default:
+		return true
 	}
-	return false
 }
 
+// releaseQuarantineStmtsMaterializeLifecycle reports whether a statement list
+// materialises a release lifecycle. True is its fail-closed answer: both
+// callers return it directly as the verdict of a needs-quarantine predicate
+// (functionNeedsControlFlowReleaseQuarantine and
+// functionNeedsCleanupFrameReleaseQuarantine), so true keeps the quarantine.
+//
+// Only statements proven to carry nothing releasable answer false. A statement
+// shape this walker cannot decompose reaches the default and rejects.
 func releaseQuarantineStmtsMaterializeLifecycle(
 	stmts []frontend.Stmt,
 	funcs map[string]FuncSig,
@@ -601,6 +634,8 @@ func releaseQuarantineStmtsMaterializeLifecycle(
 ) bool {
 	for _, stmt := range stmts {
 		switch value := stmt.(type) {
+		case *frontend.BreakStmt, *frontend.ContinueStmt:
+			// Position only: no expression and no body to materialise from.
 		case *frontend.DropStmt, *frontend.FreeStmt, *frontend.IslandStmt:
 			return true
 		case *frontend.LetStmt:
@@ -642,6 +677,24 @@ func releaseQuarantineStmtsMaterializeLifecycle(
 		case *frontend.ExprStmt:
 			if releaseQuarantineExprMaterializesLifecycle(
 				value.Expr,
+				funcs,
+				module,
+				imports,
+			) {
+				return true
+			}
+		case *frontend.PrintStmt:
+			if releaseQuarantineExprMaterializesLifecycle(
+				value.Value,
+				funcs,
+				module,
+				imports,
+			) {
+				return true
+			}
+		case *frontend.ExpectStmt:
+			if releaseQuarantineExprMaterializesLifecycle(
+				value.Cond,
 				funcs,
 				module,
 				imports,
@@ -710,8 +763,24 @@ func releaseQuarantineStmtsMaterializeLifecycle(
 				return true
 			}
 		case *frontend.MatchStmt:
+			// The scrutinee is evaluated before any arm runs, and a guard is
+			// evaluated before its arm body. Both can materialise a lifecycle,
+			// so neither may be skipped in favour of the bodies alone.
+			if releaseQuarantineExprMaterializesLifecycle(
+				value.Value,
+				funcs,
+				module,
+				imports,
+			) {
+				return true
+			}
 			for _, matchCase := range value.Cases {
-				if releaseQuarantineStmtsMaterializeLifecycle(
+				if releaseQuarantineExprMaterializesLifecycle(
+					matchCase.Guard,
+					funcs,
+					module,
+					imports,
+				) || releaseQuarantineStmtsMaterializeLifecycle(
 					matchCase.Body,
 					funcs,
 					module,
@@ -738,11 +807,21 @@ func releaseQuarantineStmtsMaterializeLifecycle(
 			) {
 				return true
 			}
+		default:
+			return true
 		}
 	}
 	return false
 }
 
+// releaseQuarantineExprMaterializesLifecycle reports whether an expression
+// materialises a release lifecycle. True is its fail-closed answer for the
+// same reason as the statement walker above: it flows straight out of
+// functionNeedsControlFlowReleaseQuarantine and
+// functionNeedsCleanupFrameReleaseQuarantine as "keep the quarantine".
+//
+// Only leaves proven to materialise nothing answer false; an expression shape
+// this walker cannot decompose reaches the default and rejects.
 func releaseQuarantineExprMaterializesLifecycle(
 	expr frontend.Expr,
 	funcs map[string]FuncSig,
@@ -752,6 +831,29 @@ func releaseQuarantineExprMaterializesLifecycle(
 	switch value := expr.(type) {
 	case nil:
 		return false
+	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.StringLitExpr,
+		*frontend.BoolLitExpr, *frontend.NoneLitExpr,
+		*frontend.SomePatternExpr, *frontend.EnumCasePatternExpr:
+		// Leaves. Naming or reading a value allocates nothing; only the call
+		// that produced it can materialise a lifecycle, and that call is
+		// walked where it appears.
+		return false
+	case *frontend.ClosureExpr:
+		// The closure body is a separate FuncDecl, so walk it: what it
+		// allocates is what this expression materialises. Assuming the worst
+		// instead would quarantine every function that merely defines a
+		// closure, including one that captures a single Int and allocates
+		// nothing. A closure with no body to inspect keeps the fail-closed
+		// answer, since nothing here can rule a lifecycle out.
+		if value.Decl == nil {
+			return true
+		}
+		return releaseQuarantineStmtsMaterializeLifecycle(
+			value.Decl.Body,
+			funcs,
+			module,
+			imports,
+		)
 	case *frontend.CallExpr:
 		name := value.Name
 		if resolved, ok := ResolveBuiltinAlias(name); ok {
@@ -790,6 +892,26 @@ func releaseQuarantineExprMaterializesLifecycle(
 				return true
 			}
 		}
+		return false
+	case *frontend.IndexExpr:
+		return releaseQuarantineExprMaterializesLifecycle(
+			value.Base,
+			funcs,
+			module,
+			imports,
+		) || releaseQuarantineExprMaterializesLifecycle(
+			value.Index,
+			funcs,
+			module,
+			imports,
+		)
+	case *frontend.FieldAccessExpr:
+		return releaseQuarantineExprMaterializesLifecycle(
+			value.Base,
+			funcs,
+			module,
+			imports,
+		)
 	case *frontend.BinaryExpr:
 		return releaseQuarantineExprMaterializesLifecycle(
 			value.Left,
@@ -834,6 +956,7 @@ func releaseQuarantineExprMaterializesLifecycle(
 				return true
 			}
 		}
+		return false
 	case *frontend.MatchExpr:
 		for _, matchCase := range value.Cases {
 			if releaseQuarantineExprMaterializesLifecycle(
@@ -845,6 +968,7 @@ func releaseQuarantineExprMaterializesLifecycle(
 				return true
 			}
 		}
+		return false
 	case *frontend.CatchExpr:
 		for _, catchCase := range value.Cases {
 			if releaseQuarantineExprMaterializesLifecycle(
@@ -856,8 +980,10 @@ func releaseQuarantineExprMaterializesLifecycle(
 				return true
 			}
 		}
+		return false
+	default:
+		return true
 	}
-	return false
 }
 
 func semanticReleaseRefsPresent(
