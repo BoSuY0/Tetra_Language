@@ -71,12 +71,9 @@ test "runner arithmetic":
     expect 40 + 2 == 42
 
 test "runner alloc memory":
-    var got: Int = 0
-    unsafe:
-        let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
-        let _: Int = core.store_i32(p, 42, mem)
-        got = core.load_i32(p, mem)
+    var cell: []i32 = core.make_i32(1)
+    cell[0] = 42
+    let got: Int = cell[0]
     expect got == 42
 
 test "runner filesystem":

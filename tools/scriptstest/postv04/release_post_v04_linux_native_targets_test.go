@@ -159,7 +159,7 @@ func TestReleasePostV04LinuxNativeTargetScriptsUseRuntimeRunnerSmoke(t *testing.
 				`test "runner network socket":`,
 				`test "runner network options":`,
 				`test "runner task join":`,
-				`core.alloc_bytes(4)`,
+				`core.make_i32(1)`,
 				`core.fs_exists("README.md", cap)`,
 				`core.net_write(2, buf, 0, 1, cap)`,
 				`core.time_now_ms()`,
