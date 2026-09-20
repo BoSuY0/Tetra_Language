@@ -279,12 +279,10 @@ func verifyProgramReleaseContracts(prog *Program) error {
 			return err
 		}
 		if len(fn.ReleaseBindings) != 0 && !releaseLifecycleIsStraightLine(fn) {
-			if err := verifyClosedMemoryRawReleaseLifecycleV1(fn); err != nil {
-				// The canonical loop-local allocate/drop shape is the one other
-				// CFG with a proof. Report the closed-raw diagnostic when
-				// neither proof holds, so existing errors keep their text.
-				if verifyCanonicalLoopLocalAllocationDropLifecycle(fn) != nil {
-					return err
+			if rawErr := verifyClosedMemoryRawReleaseLifecycleV1(fn); rawErr != nil {
+				loopErr := verifyCanonicalLoopLocalAllocationDropLifecycle(fn)
+				if loopErr != nil {
+					return nonStraightLineReleaseLifecycleError(fn, loopErr, rawErr)
 				}
 			}
 		}
@@ -478,6 +476,58 @@ func releaseLifecycleIsStraightLine(fn Function) bool {
 // this returns false.
 func ReleaseLifecycleIsStraightLineV1(fn Function) bool {
 	return releaseLifecycleIsStraightLine(fn)
+}
+
+// nonStraightLineReleaseLifecycleError picks the diagnostic that names the
+// proof the function was actually reaching for.
+//
+// Two independent proofs cover a non-straight-line release lifecycle: the
+// canonical loop-local allocate/drop shape, and the closed raw Memory
+// boundary. When both fail, reporting a fixed one of them points the reader at
+// a subsystem that need not be involved at all -- a loop over an owned []u8
+// used to be reported as a raw Memory lifecycle violation. The function's own
+// shape decides instead: a while header means the loop-local proof was the
+// applicable one, and bindings that are all raw Memory types mean the raw
+// proof was. When neither signal is present, both failures are reported, since
+// neither can be singled out honestly.
+//
+// This only selects error text. The accept/reject decision is made by the
+// caller and is unchanged.
+func nonStraightLineReleaseLifecycleError(fn Function, loopErr, rawErr error) error {
+	if functionHasWhileHeaderBlock(fn) {
+		return loopErr
+	}
+	if releaseBindingsAreAllMemoryRawV1(fn) {
+		return rawErr
+	}
+	return fmt.Errorf(
+		("plir verifier: %s has no non-straight-line release lifecycle proof: " +
+			"loop-local: %v; closed raw Memory: %v"),
+		fn.Name,
+		loopErr,
+		rawErr,
+	)
+}
+
+func functionHasWhileHeaderBlock(fn Function) bool {
+	for _, block := range fn.Blocks {
+		if block.Kind == "while_header" {
+			return true
+		}
+	}
+	return false
+}
+
+func releaseBindingsAreAllMemoryRawV1(fn Function) bool {
+	if len(fn.ReleaseBindings) == 0 {
+		return false
+	}
+	for _, binding := range fn.ReleaseBindings {
+		if !memoryRawReleaseTypeV1(binding.TypeName) {
+			return false
+		}
+	}
+	return true
 }
 
 func entryReleaseBindingNeedsTerminal(
@@ -2083,6 +2133,7 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 		}
 		ops[op.ID] = op
 	}
+	opOwner := map[string]string{}
 	for _, block := range fn.Blocks {
 		for _, pred := range block.Preds {
 			if _, ok := blocks[pred]; !ok {
@@ -2123,9 +2174,133 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 					op.Block,
 				)
 			}
+			// An operation is a member of exactly one block. Two blocks
+			// listing the same operation would let a path-sensitive proof read
+			// the same effect as happening on two different paths.
+			if owner, duplicate := opOwner[opID]; duplicate {
+				return nil, nil, fmt.Errorf(
+					"plir verifier: %s operation %q is listed by blocks %q and %q",
+					fn.Name,
+					opID,
+					owner,
+					block.ID,
+				)
+			}
+			opOwner[opID] = block.ID
 		}
 	}
+	if err := verifyCFGStructure(fn, blocks); err != nil {
+		return nil, nil, err
+	}
 	return blocks, ops, nil
+}
+
+// verifyCFGStructure checks the properties every path-sensitive PLIR proof
+// reads off the CFG without re-deriving them: that the edge relation agrees
+// with itself, that the function has one entry, and that no reachable block
+// hides in a disconnected region.
+func verifyCFGStructure(fn Function, blocks map[string]BasicBlock) error {
+	if len(fn.Blocks) == 0 {
+		return nil
+	}
+	for _, block := range fn.Blocks {
+		for _, succ := range block.Succs {
+			if !containsString(blocks[succ].Preds, block.ID) {
+				return fmt.Errorf(
+					("plir verifier: %s block %q lists successor %q that does not " +
+						"list it as a predecessor"),
+					fn.Name,
+					block.ID,
+					succ,
+				)
+			}
+		}
+		for _, pred := range block.Preds {
+			if !containsString(blocks[pred].Succs, block.ID) {
+				return fmt.Errorf(
+					("plir verifier: %s block %q lists predecessor %q that does not " +
+						"list it as a successor"),
+					fn.Name,
+					block.ID,
+					pred,
+				)
+			}
+		}
+	}
+	entry := ""
+	for _, block := range fn.Blocks {
+		if !block.Entry {
+			continue
+		}
+		if entry != "" {
+			return fmt.Errorf(
+				"plir verifier: %s has entry blocks %q and %q, want exactly one",
+				fn.Name,
+				entry,
+				block.ID,
+			)
+		}
+		entry = block.ID
+	}
+	if entry == "" {
+		return fmt.Errorf("plir verifier: %s has no entry block", fn.Name)
+	}
+	if preds := blocks[entry].Preds; len(preds) != 0 {
+		return fmt.Errorf(
+			"plir verifier: %s entry block %q has predecessor %q",
+			fn.Name,
+			entry,
+			preds[0],
+		)
+	}
+	live := reachableCFGBlocks(blocks, []string{entry})
+	// Blocks the entry cannot reach are admitted only as dead continuations.
+	// The builder materializes a join block before it walks the branches, so
+	// an if whose branches all return leaves that join -- and anything the
+	// source wrote after it -- with no path from entry. Such a region always
+	// starts at a block with no predecessors. A region that has no such root
+	// is instead a cycle disconnected from entry, which no builder path can
+	// emit and which pred/succ symmetry alone does not catch.
+	deadRoots := []string(nil)
+	for _, block := range fn.Blocks {
+		if !live[block.ID] && len(block.Preds) == 0 {
+			deadRoots = append(deadRoots, block.ID)
+		}
+	}
+	reached := reachableCFGBlocks(blocks, deadRoots)
+	for _, block := range fn.Blocks {
+		if live[block.ID] || reached[block.ID] {
+			continue
+		}
+		return fmt.Errorf(
+			("plir verifier: %s block %q is unreachable from entry block %q and " +
+				"from every dead continuation"),
+			fn.Name,
+			block.ID,
+			entry,
+		)
+	}
+	return nil
+}
+
+func reachableCFGBlocks(blocks map[string]BasicBlock, roots []string) map[string]bool {
+	reached := make(map[string]bool, len(blocks))
+	pending := append([]string(nil), roots...)
+	for _, root := range roots {
+		reached[root] = true
+	}
+	for len(pending) != 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		for _, succ := range blocks[id].Succs {
+			if reached[succ] {
+				continue
+			}
+			reached[succ] = true
+			pending = append(pending, succ)
+		}
+	}
+	return reached
 }
 
 func verifyProofWiring(

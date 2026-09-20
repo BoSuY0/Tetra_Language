@@ -122,6 +122,11 @@ func (p *cleanupPlanBuilder) walkStmt(
 		if item, ok := p.nextReleaseOwnerItem(s.Name, sourceString(s.At)); ok {
 			p.clearTransferred(s.Name, &state)
 			state.owners = append(state.owners, item)
+		} else if items := p.aggregateFieldReleaseOwnerItems(s); len(items) != 0 {
+			for _, item := range items {
+				p.clearTransferred(item.ownerPath, &state)
+				state.owners = append(state.owners, item)
+			}
 		} else if p.isOwnedAllocationLet(s) {
 			state.owners = append(state.owners, cleanupPlanItem{
 				kind:      cleanupKindOwnedAllocation,
@@ -388,6 +393,37 @@ func (p *cleanupPlanBuilder) nextReleaseOwnerItem(
 			binding.DescriptorID,
 		),
 	}, true
+}
+
+// aggregateFieldReleaseOwnerItems collects the cleanup owners of a let whose
+// aggregate fields were born in place.
+//
+// A field filled by an allocation builtin has no local, so its release binding
+// is anchored on the field path rather than on the let target. Looking only
+// under the target's own name left such a binding with a birth and no terminal,
+// which the PLIR verifier reports. The fields are visited in literal order, the
+// same order the builder created the births in, so the cleanup frame retires
+// them in the reverse of that order.
+func (p *cleanupPlanBuilder) aggregateFieldReleaseOwnerItems(
+	stmt *frontend.LetStmt,
+) []cleanupPlanItem {
+	if p == nil || stmt == nil || stmt.Name == "" {
+		return nil
+	}
+	literal, ok := stmt.Value.(*frontend.StructLitExpr)
+	if !ok {
+		return nil
+	}
+	source := sourceString(stmt.At)
+	var items []cleanupPlanItem
+	for _, field := range literal.Fields {
+		item, born := p.nextReleaseOwnerItem(stmt.Name+"."+field.Name, source)
+		if !born {
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 func (p *cleanupPlanBuilder) markIdentityTransfer(

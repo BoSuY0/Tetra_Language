@@ -4820,6 +4820,25 @@ func (l *lowerer) surfaceInspectorCompileTimeCondition(expr frontend.Expr) (bool
 	return false, false
 }
 
+// canonicalReleaseOwnerExprV1 rebuilds the expression that reads a release
+// owner's storage from the owner path the checker recorded.
+//
+// An owner that came from a local is a plain name. An allocation born straight
+// into an aggregate field has no local, so its owner is the field path, and
+// reading it needs the field access the path spells rather than a local lookup
+// that would fail on the dotted name.
+func canonicalReleaseOwnerExprV1(
+	owner string,
+	pos frontend.Position,
+) frontend.Expr {
+	parts := strings.Split(owner, ".")
+	var expr frontend.Expr = &frontend.IdentExpr{Name: parts[0], At: pos}
+	for _, field := range parts[1:] {
+		expr = &frontend.FieldAccessExpr{Base: expr, Field: field, At: pos}
+	}
+	return expr
+}
+
 // lowerWholeAggregateDrop closes every allocation a whole aggregate still owns.
 // The aggregate holds no allocation of its own: each owned field took one from
 // a local, and the checker reported those locals on the checked function. Each
@@ -4842,7 +4861,7 @@ func (l *lowerer) lowerWholeAggregateDrop(
 				"aggregate drop owner binding",
 			)
 		}
-		slots, err := l.lowerExpr(&frontend.IdentExpr{Name: owner, At: stmt.At})
+		slots, err := l.lowerExpr(canonicalReleaseOwnerExprV1(owner, stmt.At))
 		if err != nil {
 			return err
 		}
@@ -4920,7 +4939,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				// the allocator token agree on.
 				value := s.Value
 				if owner != "" && owner != simpleExprPath(s.Value) {
-					value = &frontend.IdentExpr{Name: owner, At: s.At}
+					value = canonicalReleaseOwnerExprV1(owner, s.At)
 				}
 				slots, err := l.lowerExpr(value)
 				if err != nil {
@@ -4961,6 +4980,22 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 					return err
 				}
 				return nil
+			}
+		}
+		// Everything below lowers a drop of an ISLAND. An explicit drop of an
+		// owned allocation is only lowerable through a canonical release plan,
+		// so when no plan is available the island path would report an
+		// island-shaped error about a target that is not an island. Name the
+		// real constraint instead.
+		if releaseRef.PlanID == "" {
+			if path, ok := l.ownedAllocationDropTargetPath(s.Value); ok {
+				return fmt.Errorf(
+					"%s: drop of owned allocation '%s' requires canonical"+
+						" release lowering; rebuild with --memory-runtime-v2"+
+						" (linux-x64)",
+					frontend.FormatPos(s.At),
+					path,
+				)
 			}
 		}
 		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
@@ -6974,6 +7009,9 @@ func (l *lowerer) emitClearIslandScopedSliceLocals(
 		for slot := slotCount - 1; slot >= 0; slot-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos})
 		}
+		if l.releasePlanOwnsIslandSliceToken(path) {
+			continue
+		}
 		if tokenLocal, ok := l.islandSliceOwnerTokens[path]; ok {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
@@ -6995,6 +7033,9 @@ func (l *lowerer) emitClearIslandScopedSliceLocalsRaw(
 			l.emitRaw(
 				ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos},
 			)
+		}
+		if l.releasePlanOwnsIslandSliceToken(path) {
+			continue
 		}
 		if tokenLocal, ok := l.islandSliceOwnerTokens[path]; ok {
 			l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
@@ -7040,12 +7081,47 @@ func (l *lowerer) rememberCanonicalAssignedSliceLocal(
 	return l.bindIslandSliceLocalTree(name, info.TypeName, expr)
 }
 
+// releasePlanOwnsIslandSliceToken reports whether the canonical release plan
+// owns this tracker's current owner token for path, and drops the tracker's
+// claim on the path when it does.
+//
+// The two trackers share one local on purpose: an owned allocation's produce
+// token is published into islandSliceOwnerTokens so island owner queries find
+// the same token the plan installed. Sharing is what keeps a physical and a
+// canonical owner token equal where both exist, so a tracker write that carries
+// a real owner is not the problem. Zeroing the shared local is, and only that:
+// the plan installs the token at the allocation's birth and still owes a
+// release through it, so a zero there hands the runtime a token the plan never
+// wrote and it faults as MEMRT2003 at run time instead of failing the build.
+//
+// Dropping the claim is what makes the collision impossible rather than merely
+// detected. The sweep that clears a subtree is immediately followed by the bind
+// that re-establishes it, and with the claim gone that bind allocates this
+// tracker a scratch slot of its own instead of reusing the plan's local.
+func (l *lowerer) releasePlanOwnsIslandSliceToken(path string) bool {
+	if l == nil {
+		return false
+	}
+	tokenLocal, ok := l.islandSliceOwnerTokens[path]
+	if !ok || !l.canonicalRelease.ownsTokenLocal(tokenLocal) {
+		return false
+	}
+	delete(l.islandSliceOwnerTokens, path)
+	return true
+}
+
 func (l *lowerer) clearIslandSliceLocalTree(
 	prefix string,
 	pos frontend.Position,
 ) {
 	for path, tokenLocal := range l.islandSliceOwnerTokens {
 		if path != prefix && !strings.HasPrefix(path, prefix+".") {
+			continue
+		}
+		// Reachable as soon as a release binding is anchored at a dotted path:
+		// the allocation is born into `agg.field`, and the very statement that
+		// binds `agg` then sweeps its whole subtree.
+		if l.releasePlanOwnsIslandSliceToken(path) {
 			continue
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
@@ -8066,6 +8142,58 @@ func (l *lowerer) rememberIslandLocalAliasForLet(
 	l.islandLocalAliases[name] = l.canonicalIslandLocalName(source)
 }
 
+// dropTargetStorageKindV1 classifies what a drop/free target resolves to in
+// this function's local storage. The island finalizer path can only lower a
+// real island, so the other owner shapes have to be told apart from it rather
+// than reported as broken islands.
+type dropTargetStorageKindV1 int
+
+const (
+	// dropTargetStorageUnresolvedV1 means the target's storage could not be
+	// resolved at all, so nothing may be concluded about what it owns.
+	dropTargetStorageUnresolvedV1 dropTargetStorageKindV1 = iota
+	// dropTargetStorageIslandV1 is an island owner: type "island", one slot.
+	dropTargetStorageIslandV1
+	// dropTargetStorageOwnedAllocationV1 is an owned heap allocation: a slice
+	// carrying base and length, two slots.
+	dropTargetStorageOwnedAllocationV1
+	// dropTargetStorageOtherV1 resolved, but owns neither of the above.
+	dropTargetStorageOtherV1
+)
+
+// classifyDropTargetStorage resolves a drop/free target's local path against
+// the checked local and type tables this function was lowered with. It never
+// guesses from the name: an unresolvable path stays unresolved.
+func (l *lowerer) classifyDropTargetStorage(path string) dropTargetStorageKindV1 {
+	_, slots, typeName, found := l.islandSliceLocalStorage(path)
+	if !found {
+		return dropTargetStorageUnresolvedV1
+	}
+	if typeName == "island" && slots == 1 {
+		return dropTargetStorageIslandV1
+	}
+	if info, ok := l.types[typeName]; ok && info != nil &&
+		info.Kind == semantics.TypeSlice && slots == 2 {
+		return dropTargetStorageOwnedAllocationV1
+	}
+	return dropTargetStorageOtherV1
+}
+
+// ownedAllocationDropTargetPath reports the local path of a drop target that
+// provably names an owned heap allocation rather than an island.
+func (l *lowerer) ownedAllocationDropTargetPath(
+	expr frontend.Expr,
+) (string, bool) {
+	path, ok := islandLocalPath(expr)
+	if !ok {
+		return "", false
+	}
+	if l.classifyDropTargetStorage(path) != dropTargetStorageOwnedAllocationV1 {
+		return "", false
+	}
+	return path, true
+}
+
 func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(
 	expr frontend.Expr,
 	pos frontend.Position,
@@ -8074,7 +8202,20 @@ func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(
 	if !ok {
 		return nil
 	}
-	if l.trackIslandSliceOwners && len(l.islandSliceOwnerTokens) > 0 {
+	// This helper only clears island-scoped slice locals. A target that
+	// provably owns a heap allocation owns no island-scoped slices, so it is
+	// not this helper's business: skipping the owner-token comparison is the
+	// honest answer, not an owner-storage error naming island machinery.
+	//
+	// The exemption stops there on purpose. A target that did not resolve at
+	// all keeps the loud error below, because an island whose storage cannot
+	// be found is a real internal inconsistency. A target that resolved to
+	// some other shape keeps it too: that error is the only thing standing
+	// between a one-slot non-island owner and an island free emitted over it.
+	trackingOwnerTokens := l.trackIslandSliceOwners &&
+		len(l.islandSliceOwnerTokens) > 0 &&
+		l.classifyDropTargetStorage(path) != dropTargetStorageOwnedAllocationV1
+	if trackingOwnerTokens {
 		ownerBase, ownerSlots, ownerType, found := l.islandSliceLocalStorage(path)
 		if !found || ownerSlots != 1 || ownerType != "island" {
 			return fmt.Errorf(

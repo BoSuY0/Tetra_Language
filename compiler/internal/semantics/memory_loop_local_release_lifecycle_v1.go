@@ -48,7 +48,22 @@ func functionHasCanonicalLoopLocalAllocationDropLifecycleV1(
 
 // loopLocalBodyClosesEveryOwnerV1 reports whether the loop body is straight
 // line and every release-bearing local it declares is dropped by name later in
-// the same body, with no mention of that name after the drop.
+// the same body, is mentioned only through an element or field path between its
+// declaration and that drop, and is not mentioned at all after it.
+//
+// The window between birth and drop is deliberately not closed: reading and
+// writing the buffer is the reason the allocation exists. It is narrowed to
+// element and field paths because those are exactly the mentions the PLIR
+// proof can confine to one operation. A bare mention of the name hands the
+// owner itself to a call, an aggregate, another local or the runtime, any of
+// which can hold it past the drop, and the PLIR proof rejects every one of
+// them. Admitting such a shape here would lift the quarantine from a function
+// the verifier then refuses, which surfaces as an internal consistency error
+// rather than as a diagnostic.
+//
+// No scan runs before the birth: the checker rejects a redeclaration of a name
+// already in scope, so no statement earlier in this body can mention the local
+// this one declares.
 func loopLocalBodyClosesEveryOwnerV1(
 	stmts []frontend.Stmt,
 	types map[string]*TypeInfo,
@@ -99,6 +114,11 @@ func loopLocalBodyClosesEveryOwnerV1(
 		if !exists || death <= birth {
 			return false
 		}
+		for index := birth + 1; index < death; index++ {
+			if loopLocalStmtMentionsNameOutsideElementPathV1(stmts[index], name) {
+				return false
+			}
+		}
 		for index := death + 1; index < len(stmts); index++ {
 			if loopLocalStmtMentionsNameV1(stmts[index], name) {
 				return false
@@ -106,6 +126,113 @@ func loopLocalBodyClosesEveryOwnerV1(
 		}
 	}
 	return true
+}
+
+// loopLocalStmtMentionsNameOutsideElementPathV1 reports whether a statement
+// mentions the named local anywhere other than as the base of an element or
+// field path. It is the statement-level half of the birth-to-drop window rule;
+// a statement shape this walker does not decompose counts as such a mention, so
+// an unhandled node makes the predicate reject rather than admit.
+func loopLocalStmtMentionsNameOutsideElementPathV1(
+	stmt frontend.Stmt,
+	name string,
+) bool {
+	switch value := stmt.(type) {
+	case *frontend.LetStmt:
+		// Redeclaring the name inside the window would give the drop a second
+		// birth to close, which this proof does not cover.
+		return value.Name == name ||
+			loopLocalExprMentionsNameOutsideElementPathV1(value.Value, name)
+	case *frontend.AssignStmt:
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.Target, name) ||
+			loopLocalExprMentionsNameOutsideElementPathV1(value.Value, name)
+	case *frontend.ExprStmt:
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.Expr, name)
+	case *frontend.PrintStmt:
+		// `print(a)` hands the buffer itself to the runtime, and `print(a[0])`
+		// hands it an element. The expression walker separates the two.
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.Value, name)
+	case *frontend.DropStmt:
+		// A second drop inside the window is a double free, and dropping any
+		// path rooted at the owner closes part of a lifecycle this proof
+		// already resolved.
+		return loopLocalExprMentionsNameV1(value.Value, name)
+	case *frontend.ReturnStmt:
+		// Returning anything rooted at the owner moves it across the function
+		// signature, which the loop proof cannot speak for.
+		return loopLocalExprMentionsNameV1(value.Value, name)
+	default:
+		return true
+	}
+}
+
+// loopLocalExprMentionsNameOutsideElementPathV1 reports whether an expression
+// mentions the named local in a position that can yield the local itself
+// rather than one of its elements or fields.
+//
+// `a[i]` and `a.len` read through the owner and produce something else, so the
+// base position of an index or field access is not such a mention. Every other
+// appearance of the bare name is: as a call argument, an aggregate field, an
+// assigned value or an index operand it passes the owner on unchanged. Any
+// expression shape this walker does not decompose counts as a mention, so an
+// unhandled node makes the predicate reject rather than admit.
+func loopLocalExprMentionsNameOutsideElementPathV1(
+	expr frontend.Expr,
+	name string,
+) bool {
+	switch value := expr.(type) {
+	case nil:
+		return false
+	case *frontend.IdentExpr:
+		return value.Name == name
+	case *frontend.NumberExpr, *frontend.StringLitExpr, *frontend.BoolLitExpr,
+		*frontend.NoneLitExpr:
+		return false
+	case *frontend.BinaryExpr:
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.Left, name) ||
+			loopLocalExprMentionsNameOutsideElementPathV1(value.Right, name)
+	case *frontend.UnaryExpr:
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.X, name)
+	case *frontend.IndexExpr:
+		// The index operand is a separate value; only the base reads through
+		// the owner, and only when it names the owner directly. A base that is
+		// some larger expression, such as a call that takes the owner, is still
+		// walked.
+		if !loopLocalExprIsNameV1(value.Base, name) &&
+			loopLocalExprMentionsNameOutsideElementPathV1(value.Base, name) {
+			return true
+		}
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.Index, name)
+	case *frontend.FieldAccessExpr:
+		if loopLocalExprIsNameV1(value.Base, name) {
+			return false
+		}
+		return loopLocalExprMentionsNameOutsideElementPathV1(value.Base, name)
+	case *frontend.CallExpr:
+		if value.Name == name {
+			return true
+		}
+		for _, arg := range value.Args {
+			if loopLocalExprMentionsNameOutsideElementPathV1(arg, name) {
+				return true
+			}
+		}
+		return false
+	case *frontend.StructLitExpr:
+		for _, field := range value.Fields {
+			if loopLocalExprMentionsNameOutsideElementPathV1(field.Value, name) {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
+}
+
+func loopLocalExprIsNameV1(expr frontend.Expr, name string) bool {
+	ident, isIdent := expr.(*frontend.IdentExpr)
+	return isIdent && ident.Name == name
 }
 
 // releaseQuarantineStmtIsStraightLineV1 reports whether one statement adds no

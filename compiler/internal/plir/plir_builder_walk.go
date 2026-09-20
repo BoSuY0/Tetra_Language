@@ -31,7 +31,28 @@ type rangeProof struct {
 	Derivation      []string
 }
 
+// loopTargets names the two CFG blocks a break or continue inside a
+// materialized while body transfers control to. A nil *loopTargets means the
+// statement stream being walked is not directly inside a materialized loop
+// body, so break/continue must not invent an edge (see walkLoopTransfer).
+type loopTargets struct {
+	header string
+	after  string
+}
+
+// walkStmt walks one statement with no enclosing materialized loop in scope.
+// It is the entry point used by the function-level body walk and by the
+// closed raw Memory match lowering; both ignore the termination result.
 func (b *builder) walkStmt(stmt frontend.Stmt) {
+	b.walkStmtInLoop(stmt, nil)
+}
+
+// walkStmtInLoop walks one statement and reports whether control flow left the
+// statement stream, that is whether the statement ended in a return, a throw,
+// or a break/continue whose CFG edge this builder materialized. A statement
+// that reports true has no fallthrough: the caller must not add an edge from
+// the current block to whatever syntactically follows.
+func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
 		b.walkExpr(s.Value, s.Name)
@@ -44,7 +65,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.AssignStmt:
 		if id, ok := s.Target.(*frontend.IdentExpr); ok &&
 			!b.isGlobalName(id.Name) && b.walkOwnedReleaseOverwrite(s, id.Name) {
-			return
+			return false
 		}
 		assignmentWalked := false
 		if id, ok := s.Target.(*frontend.IdentExpr); ok {
@@ -135,6 +156,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
 		b.addOperation(op)
+		// A return leaves the function: the block that holds it has no
+		// fallthrough successor, so no enclosing join or loop backedge may be
+		// drawn from it.
+		return true
 	case *frontend.ThrowStmt:
 		b.walkExpr(s.Value, "$throw")
 		input := exprPath(s.Value)
@@ -166,6 +191,8 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
 		b.addOperation(op)
+		// A throw leaves the function the same way a return does.
+		return true
 	case *frontend.PrintStmt:
 		b.walkExpr(s.Value, "")
 		b.addOperation(Operation{
@@ -182,7 +209,7 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		b.walkExpr(s.Value, walkTarget)
 		if owners := b.fn.AggregateDropOwners[s]; len(owners) != 0 {
 			b.walkWholeAggregateDrop(s, owners)
-			return
+			return false
 		}
 		if binding, exists := b.releaseBindingForValue(walkTarget); exists {
 			input = binding.ValueID
@@ -232,8 +259,12 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		b.addOperation(op)
 	case *frontend.ExprStmt:
 		b.walkExpr(s.Expr, "")
+	case *frontend.BreakStmt:
+		return b.walkLoopTransfer(loop, loopTransferBreak)
+	case *frontend.ContinueStmt:
+		return b.walkLoopTransfer(loop, loopTransferContinue)
 	case *frontend.IfStmt:
-		b.walkIfStmt(s)
+		return b.walkIfStmt(s, loop)
 	case *frontend.IfLetStmt:
 		b.addControlFlowBoundary(s.At, "if-let CFG is not materialized")
 		b.walkExpr(s.Value, s.ValueLocal)
@@ -241,6 +272,9 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		b.walkBlock(s.Else)
 	case *frontend.WhileStmt:
 		b.walkWhileStmt(s)
+		// The while_after block is always a successor of the header, so the
+		// statement after a loop stays reachable even when every body path
+		// transfers control.
 	case *frontend.ForRangeStmt:
 		b.walkForRangeStmt(s)
 	case *frontend.MatchStmt:
@@ -254,8 +288,10 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			b.walkBlock(c.Body)
 		}
 	case *frontend.IslandStmt:
+		// An island body is walked inline into the current block, so an
+		// enclosing loop stays directly in scope for break/continue.
 		b.walkExpr(s.Size, "")
-		b.walkBlock(s.Body)
+		return b.walkBlockInLoop(s.Body, loop)
 	case *frontend.UnsafeStmt:
 		b.addOperation(
 			Operation{
@@ -264,16 +300,64 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 				Note:   "unsafe block requires conservative provenance/escape assumptions",
 			},
 		)
-		b.walkBlock(s.Body)
+		// An unsafe body is also walked inline into the current block.
+		return b.walkBlockInLoop(s.Body, loop)
 	case *frontend.DeferStmt:
+		// A deferred body does not run at this point in the stream, so it can
+		// neither terminate it nor carry an enclosing loop transfer.
 		b.walkBlock(s.Body)
 	}
+	return false
 }
 
+// walkBlock walks a statement stream with no enclosing materialized loop in
+// scope.
 func (b *builder) walkBlock(stmts []frontend.Stmt) {
+	b.walkBlockInLoop(stmts, nil)
+}
+
+// walkBlockInLoop walks a statement stream and reports whether control flow
+// left it. Statements after the transfer are still walked so that the
+// operation stream keeps its existing shape; they are simply unreachable, and
+// the reported termination is what suppresses the false fallthrough edge.
+func (b *builder) walkBlockInLoop(stmts []frontend.Stmt, loop *loopTargets) bool {
+	terminated := false
 	for _, stmt := range stmts {
-		b.walkStmt(stmt)
+		if b.walkStmtInLoop(stmt, loop) {
+			terminated = true
+		}
 	}
+	return terminated
+}
+
+const (
+	loopTransferBreak    = "break"
+	loopTransferContinue = "continue"
+)
+
+// walkLoopTransfer materializes the CFG edge a break or continue takes.
+//
+// The edge is only drawn when the statement sits directly inside a
+// materialized while body. Inside a construct whose CFG this builder does not
+// materialize -- a for-range body, a match arm, an if-let arm or a catch arm
+// -- loop is nil, and the construct's own opaque OpControlFlowBoundary keeps
+// covering the transfer. Drawing an edge out of a block those constructs never
+// materialized would claim a transfer the IR cannot express, and reporting
+// termination there would delete a fallthrough that the sibling arms still
+// take. Both are therefore left to the existing boundary.
+func (b *builder) walkLoopTransfer(loop *loopTargets, kind string) bool {
+	if loop == nil {
+		return false
+	}
+	target := loop.after
+	if kind == loopTransferContinue {
+		target = loop.header
+	}
+	if target == "" {
+		return false
+	}
+	b.addEdge(b.current, target)
+	return true
 }
 
 func (b *builder) releaseLifecycleHasControlFlow() bool {
@@ -333,7 +417,11 @@ func stmtListContainsDrop(stmts []frontend.Stmt) bool {
 	return false
 }
 
-func (b *builder) walkIfStmt(s *frontend.IfStmt) {
+// walkIfStmt materializes the branch CFG and reports whether the statement
+// after the if is still reachable through it. loop is the enclosing
+// materialized while body, threaded down so that a break or continue written
+// inside a branch edges to that loop rather than falling through to the join.
+func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 	b.walkExpr(s.Cond, "")
 	condOp := b.addOperation(
 		Operation{
@@ -364,24 +452,36 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt) {
 		b.pushActiveProof(*proof)
 	}
 	branchState := b.snapshotLocalProofState()
-	b.walkBlock(s.Then)
+	thenTerminated := b.walkBlockInLoop(s.Then, loop)
 	if proof != nil {
 		b.popActiveProof()
 	}
 	thenEnd := b.current
 	thenState := b.snapshotLocalProofState()
-	b.addEdge(thenEnd, joinBlock)
+	// A branch that already returned, threw, broke or continued never reaches
+	// the join, so the structural fallthrough edge would give the join an
+	// incoming path the program cannot take.
+	if !thenTerminated {
+		b.addEdge(thenEnd, joinBlock)
+	}
 	elseState := branchState
+	elseTerminated := false
 	if elseBlock != "" {
 		b.restoreLocalProofState(branchState)
 		b.current = elseBlock
-		b.walkBlock(s.Else)
+		elseTerminated = b.walkBlockInLoop(s.Else, loop)
 		elseEnd := b.current
 		elseState = b.snapshotLocalProofState()
-		b.addEdge(elseEnd, joinBlock)
+		if !elseTerminated {
+			b.addEdge(elseEnd, joinBlock)
+		}
 	}
 	b.current = joinBlock
 	b.mergeLocalProofState(thenState, elseState)
+	// Without an else branch the condition block already falls through to the
+	// join, so the statement after the if stays reachable. With one, the if
+	// only terminates the stream when both branches do.
+	return elseBlock != "" && thenTerminated && elseTerminated
 }
 
 func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
@@ -413,11 +513,20 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 	for _, proof := range proofs {
 		b.pushActiveProof(proof)
 	}
-	b.walkBlock(s.Body)
+	bodyTerminated := b.walkBlockInLoop(
+		s.Body,
+		&loopTargets{header: header, after: after},
+	)
 	for range proofs {
 		b.popActiveProof()
 	}
-	b.addEdge(b.current, header)
+	// The backedge is a real transfer only when the body can fall out of its
+	// last statement. A body whose every path returns, throws, breaks or
+	// continues has already edged where it goes, so an unconditional backedge
+	// would claim an iteration the program never performs.
+	if !bodyTerminated {
+		b.addEdge(b.current, header)
+	}
 	b.current = after
 	for _, proof := range proofs {
 		b.zeroLocals[proof.IndexName] = false
@@ -516,8 +625,13 @@ func (b *builder) walkForRangeStmt(s *frontend.ForRangeStmt) {
 		})
 	}
 	b.current = body
-	b.walkBlock(s.Body)
-	b.addEdge(b.current, header)
+	// The for-range body keeps the opaque loop treatment: break and continue
+	// inside it are still covered by the construct's own boundary rather than
+	// by a materialized edge. Only the false backedge out of a body that
+	// already returned or threw is withdrawn.
+	if !b.walkBlockInLoop(s.Body, nil) {
+		b.addEdge(b.current, header)
+	}
 	b.current = after
 }
 
@@ -597,10 +711,19 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		b.walkExpr(e.X, targetName)
 		b.bindAsyncSuspendPointV1(start)
 	case *frontend.StructLitExpr:
+		fieldTargets := b.structLiteralAllocationFieldTargets(e, targetName)
 		inputs := make([]string, 0, len(e.Fields))
 		for _, field := range e.Fields {
-			b.walkExpr(field.Value, "")
-			if input := exprPath(field.Value); input != "" {
+			fieldTarget := fieldTargets[field.Name]
+			b.walkExpr(field.Value, fieldTarget)
+			input := exprPath(field.Value)
+			if fieldTarget != "" {
+				// The allocation was born straight into the field's storage,
+				// so the aggregate takes the field path the release binding is
+				// anchored on rather than the call's synthetic result name.
+				input = fieldTarget
+			}
+			if input != "" {
 				inputs = append(inputs, input)
 			}
 		}
@@ -799,6 +922,82 @@ func (b *builder) ensureCallResultValue(
 		Escape: EscapeNoEscape,
 	})
 	return id
+}
+
+// structLiteralAllocationFieldTargets names the owned allocation slice fields
+// of a struct literal that an allocation builtin fills in place, mapping each
+// to the path its allocation is born into.
+//
+// A field filled from a local inherits that local's release binding, so the
+// field needs no target of its own. A field filled by a call has no local at
+// all: walking the call with an empty target makes attachCallReleaseLifecycle
+// return at its target guard, so the birth gets no binding and no produce use,
+// and the release plan later has nothing to retire. The field path is the name
+// of the storage the allocation lands in, so it is the name the binding is
+// anchored on.
+//
+// Only the allocation builtins qualify. Any other call has a result shape the
+// canonical release lowering has no plan for, and the semantic quarantine still
+// covers it.
+func (b *builder) structLiteralAllocationFieldTargets(
+	lit *frontend.StructLitExpr,
+	targetName string,
+) map[string]string {
+	if b == nil || lit == nil || targetName == "" ||
+		b.releaseLifecycleQuarantinedV1() {
+		return nil
+	}
+	info, ok := b.types[b.typeNameForValuePath(targetName)]
+	if !ok || info == nil || info.Kind != semantics.TypeStruct {
+		return nil
+	}
+	var targets map[string]string
+	for _, field := range lit.Fields {
+		declared, found := info.FieldMap[field.Name]
+		if !found || !plirOwnedAllocationSliceFieldTypeV1(declared.TypeName) {
+			continue
+		}
+		call, isCall := field.Value.(*frontend.CallExpr)
+		if !isCall || !ownedAllocationReleaseBuiltin(call.Name) {
+			continue
+		}
+		if targets == nil {
+			targets = make(map[string]string, len(lit.Fields))
+		}
+		targets[field.Name] = targetName + "." + field.Name
+	}
+	return targets
+}
+
+// releaseLifecycleQuarantinedV1 reports whether the checker refused to prove
+// this function's release lifecycle.
+//
+// A quarantined function keeps no release state at all, so anchoring a binding
+// inside one would only manufacture a conflict that the quarantine then hides
+// - a field overwritten after construction, for instance, would bind the same
+// value twice and fail as an internal inconsistency instead of reporting the
+// documented refusal. Anchoring follows the proof.
+func (b *builder) releaseLifecycleQuarantinedV1() bool {
+	if b == nil {
+		return false
+	}
+	sig, ok := b.funcs[b.fn.Name]
+	return ok && sig.ReleaseLifecycleUnsupported != ""
+}
+
+// plirOwnedAllocationSliceFieldTypeV1 lists the slice types the semantics
+// checker treats as owned allocations. It is deliberately spelled out here
+// rather than shared with the verifier's narrower list: a field type this
+// builder declined while the semantic predicate admitted it would lift the
+// quarantine on a program whose birth never gets a binding, which is an
+// internal consistency error rather than a documented refusal.
+func plirOwnedAllocationSliceFieldTypeV1(typeName string) bool {
+	switch typeName {
+	case "[]u8", "[]u16", "[]i32", "[]bool":
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *builder) typeNameForValuePath(path string) string {

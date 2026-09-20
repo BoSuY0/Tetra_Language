@@ -83,7 +83,7 @@ func verifyCanonicalLoopLocalAllocationDropLifecycle(fn Function) error {
 				binding.ID,
 			)
 		}
-		produce, drop, err := canonicalLoopProduceDropV1(
+		window, err := canonicalLoopProduceDropV1(
 			fn,
 			binding.ID,
 			binding.ValueID,
@@ -95,7 +95,7 @@ func verifyCanonicalLoopLocalAllocationDropLifecycle(fn Function) error {
 		if err != nil {
 			return err
 		}
-		if produce >= drop {
+		if window.produceOrdinal >= window.dropOrdinal {
 			return fmt.Errorf(
 				"plir verifier: %s loop binding %q does not return to the absent state",
 				fn.Name,
@@ -105,13 +105,16 @@ func verifyCanonicalLoopLocalAllocationDropLifecycle(fn Function) error {
 		if err := verifyCanonicalLoopBindingDoesNotEscape(
 			fn,
 			binding.ValueID,
-			bindingUses[0].op.ID,
-			bindingUses[1].op.ID,
+			binding.TypeName,
+			window,
+			body.ID,
+			bodyOrder,
 		); err != nil {
 			return err
 		}
-		// The unique produce/drop pair has no bypass and no escape, so an
-		// absent owner on the preheader edge stays absent on every backedge.
+		// The unique produce/drop pair has no bypass, and every other mention
+		// of the owner is a confined element access strictly between them, so
+		// an absent owner on the preheader edge stays absent on every backedge.
 	}
 	return nil
 }
@@ -222,6 +225,18 @@ func canonicalLoopReleaseUsesV1(
 	return uses, guardCount, nil
 }
 
+// canonicalLoopOwnerWindowV1 names the single produce/drop pair of one loop
+// owner, both by body ordinal and by operation identity. The identities matter
+// as much as the ordinals: the confinement proof has to skip exactly the two
+// operations that carry the lifecycle and judge every other mention, so it
+// cannot rely on the incidental order of a binding's release-use slice.
+type canonicalLoopOwnerWindowV1 struct {
+	produceOrdinal int
+	dropOrdinal    int
+	produceOpID    string
+	dropOpID       string
+}
+
 func canonicalLoopProduceDropV1(
 	fn Function,
 	bindingID string,
@@ -230,11 +245,11 @@ func canonicalLoopProduceDropV1(
 	events []canonicalLoopReleaseEventV1,
 	bodyID string,
 	bodyOrder map[string]int,
-) (int, int, error) {
-	produce, drop := -1, -1
+) (canonicalLoopOwnerWindowV1, error) {
+	window := canonicalLoopOwnerWindowV1{produceOrdinal: -1, dropOrdinal: -1}
 	for _, event := range events {
 		if event.op.Block != bodyID || event.op.Kind == OpReturn {
-			return 0, 0, fmt.Errorf(
+			return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 				"plir verifier: %s loop binding %q escapes its body",
 				fn.Name,
 				bindingID,
@@ -242,7 +257,7 @@ func canonicalLoopProduceDropV1(
 		}
 		ordinal, exists := bodyOrder[event.op.ID]
 		if !exists {
-			return 0, 0, fmt.Errorf(
+			return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 				"plir verifier: %s loop binding %q has an unbound body operation",
 				fn.Name,
 				bindingID,
@@ -250,8 +265,8 @@ func canonicalLoopProduceDropV1(
 		}
 		switch event.use.Role {
 		case ReleaseUseProduce:
-			if produce >= 0 {
-				return 0, 0, fmt.Errorf(
+			if window.produceOpID != "" {
+				return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 					"plir verifier: %s loop binding %q has duplicate produce",
 					fn.Name,
 					bindingID,
@@ -260,24 +275,26 @@ func canonicalLoopProduceDropV1(
 			birthOrdinal := exactReleaseOutputOrdinal(valueID, event.op.Outputs)
 			wantBirth := fmt.Sprintf("%s:output:%d", event.op.ID, birthOrdinal)
 			if birthOrdinal < 0 || birthID != wantBirth {
-				return 0, 0, fmt.Errorf(
+				return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 					"plir verifier: %s loop binding %q has invalid produce birth",
 					fn.Name,
 					bindingID,
 				)
 			}
-			produce = ordinal
+			window.produceOrdinal = ordinal
+			window.produceOpID = event.op.ID
 		case ReleaseUseDrop:
-			if drop >= 0 {
-				return 0, 0, fmt.Errorf(
+			if window.dropOpID != "" {
+				return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 					"plir verifier: %s loop binding %q has duplicate drop",
 					fn.Name,
 					bindingID,
 				)
 			}
-			drop = ordinal
+			window.dropOrdinal = ordinal
+			window.dropOpID = event.op.ID
 		default:
-			return 0, 0, fmt.Errorf(
+			return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 				"plir verifier: %s loop binding %q has unsupported role %q",
 				fn.Name,
 				bindingID,
@@ -285,14 +302,17 @@ func canonicalLoopProduceDropV1(
 			)
 		}
 	}
-	if produce < 0 || drop < 0 {
-		return 0, 0, fmt.Errorf(
+	// An empty operation identity, not a negative ordinal, is the test for a
+	// missing half: body ordinal zero is a legitimate position.
+	if window.produceOpID == "" || window.dropOpID == "" ||
+		window.produceOpID == window.dropOpID {
+		return canonicalLoopOwnerWindowV1{}, fmt.Errorf(
 			"plir verifier: %s loop binding %q must have one produce and one drop",
 			fn.Name,
 			bindingID,
 		)
 	}
-	return produce, drop, nil
+	return window, nil
 }
 
 func verifyCanonicalLoopOperationMembership(fn Function, blocks map[string]BasicBlock) error {
@@ -321,22 +341,158 @@ func verifyCanonicalLoopOperationMembership(fn Function, blocks map[string]Basic
 	return nil
 }
 
-func verifyCanonicalLoopBindingDoesNotEscape(fn Function, valueID, firstID, secondID string) error {
+// verifyCanonicalLoopBindingDoesNotEscape proves that the owner value cannot
+// outlive its drop. It is deliberately not a proof that the owner is never
+// used: reading or writing the buffer an owner points at is exactly what the
+// allocation is for, and the semantic loop-local predicate already sanctions
+// such a use. Every mention outside the produce/drop pair must instead be a
+// confined element access, which consumes the pointer inside one operation and
+// yields nothing that holds it afterwards. Anything else is an escape.
+func verifyCanonicalLoopBindingDoesNotEscape(
+	fn Function,
+	valueID string,
+	typeName string,
+	window canonicalLoopOwnerWindowV1,
+	bodyID string,
+	bodyOrder map[string]int,
+) error {
 	for _, op := range fn.Ops {
-		if op.ID == firstID || op.ID == secondID {
+		if op.ID == window.produceOpID || op.ID == window.dropOpID {
 			continue
 		}
-		if releaseOperationValuesContain(valueID, op.Inputs) ||
-			releaseOperationValuesContain(valueID, op.Outputs) {
-			return fmt.Errorf(
-				"plir verifier: %s loop owner value %q escapes through %s",
-				fn.Name,
-				valueID,
-				op.ID,
-			)
+		if !releaseOperationValuesContain(valueID, op.Inputs) &&
+			!releaseOperationValuesContain(valueID, op.Outputs) {
+			continue
 		}
+		if canonicalLoopOwnerUseIsConfinedV1(
+			op,
+			valueID,
+			typeName,
+			window,
+			bodyID,
+			bodyOrder,
+		) {
+			continue
+		}
+		return fmt.Errorf(
+			"plir verifier: %s loop owner value %q escapes through %s",
+			fn.Name,
+			valueID,
+			op.ID,
+		)
 	}
 	return nil
+}
+
+// canonicalLoopOwnerUseIsConfinedV1 reports whether one operation that mentions
+// the owner value is provably unable to let that value outlive its drop.
+//
+// The canonical loop body is straight line, so a position in the body operation
+// order is a position in time: an operation between the produce and the drop
+// runs after the allocation exists and before it is released, on every path
+// through the iteration. Three conditions together make the use confined.
+//
+//  1. The operation sits in the same block as the produce and the drop. A
+//     mention from the header, the preheader or the loop exit reaches the owner
+//     on an iteration where it is absent.
+//  2. Its position is strictly after the produce and strictly before the drop.
+//     A mention at or after the drop is a use-after-free; one at or before the
+//     produce reads the previous iteration's released buffer.
+//  3. Its opcode cannot retain the value, and the value appears only in the
+//     element-base operand. This is an allow-list, so an opcode added to PLIR
+//     later is rejected until it is classified here by hand.
+//
+// A mention in the operation outputs is never confined, whatever the opcode: an
+// operation that defines the owner value is a re-definition, not a use, and the
+// lifecycle proof reasons about exactly one birth.
+func canonicalLoopOwnerUseIsConfinedV1(
+	op Operation,
+	valueID string,
+	typeName string,
+	window canonicalLoopOwnerWindowV1,
+	bodyID string,
+	bodyOrder map[string]int,
+) bool {
+	if op.Block != bodyID {
+		return false
+	}
+	ordinal, exists := bodyOrder[op.ID]
+	if !exists || ordinal <= window.produceOrdinal ||
+		ordinal >= window.dropOrdinal {
+		return false
+	}
+	if releaseOperationValuesContain(valueID, op.Outputs) {
+		return false
+	}
+	if !canonicalLoopConfinedOwnerOpcodeV1(op.Kind) {
+		return false
+	}
+	// Both confined opcodes are emitted with exactly the element base and the
+	// element index, in that order. Requiring the shape rather than scanning
+	// for the value keeps the proof fail-closed: an operand added to either
+	// opcode later fails this test instead of passing unexamined.
+	if len(op.Inputs) != 2 ||
+		!releaseOperationValueMatches(valueID, op.Inputs[0]) ||
+		releaseOperationValueMatches(valueID, op.Inputs[1]) {
+		return false
+	}
+	return canonicalLoopScalarElementOwnerTypeV1(typeName)
+}
+
+// canonicalLoopConfinedOwnerOpcodeV1 is the allow-list of operations that may
+// mention a loop owner value between its produce and its drop.
+//
+// OpIndexLoad reads one element out of the buffer the owner points at. The
+// pointer is consumed inside the operation and the result is the element, so
+// nothing that survives the operation holds the owner.
+//
+// OpIndexStore writes one element into that buffer. The owner is the
+// destination base; the stored element is not an operand of the operation, so
+// the operation cannot place the owner anywhere.
+//
+// Every other opcode is rejected, and the cases below record why so that the
+// classification survives the next reader:
+//
+//	alloc_intent          a second definition of the same owner value
+//	aggregate             places the owner in a struct that outlives the drop
+//	assign                copies the owner into another local
+//	actor_send            hands the owner to another actor
+//	call                  a callee may retain the owner
+//	closure_capture       a closure holds the owner past the iteration
+//	control_flow_boundary unmaterialized CFG; position proves nothing
+//	for_slice             unmaterialized loop CFG; position proves nothing
+//	global_store          stores the owner into a global
+//	guard                 only the header guard is legal, and that is not the body
+//	print                 hands the buffer to the runtime with no retention proof
+//	release               a second drop of the same owner is a double free
+//	return                the owner leaves the function
+//	throw                 the owner leaves the function as a payload
+//	slice_window          derives an alias that can outlive the owner
+//	unsafe_boundary       unconstrained by construction
+//
+// The default arm rejects, so an opcode introduced after this proof was written
+// is denied until someone classifies it here.
+func canonicalLoopConfinedOwnerOpcodeV1(kind OperationKind) bool {
+	switch kind {
+	case OpIndexLoad, OpIndexStore:
+		return true
+	default:
+		return false
+	}
+}
+
+// canonicalLoopScalarElementOwnerTypeV1 restricts the confined element access
+// to owners whose element type is a scalar. An element load from such a buffer
+// yields a value, never another owner, so the load cannot hand out a second
+// pointer into the allocation. An owner type this list does not name keeps the
+// stricter never-used proof.
+func canonicalLoopScalarElementOwnerTypeV1(typeName string) bool {
+	switch typeName {
+	case "[]u8", "[]u16", "[]i32", "[]bool":
+		return true
+	default:
+		return false
+	}
 }
 
 func sameUniquePLIRIDs(got, want []string) bool {
@@ -362,7 +518,8 @@ func sameUniquePLIRIDs(got, want []string) bool {
 // fresh allocation intent carries EscapeConservative until the memory-facts
 // pass refines it, so an unrefined state is not evidence of an escape here;
 // verifyCanonicalLoopBindingDoesNotEscape supplies the real proof by showing
-// the owner value reaches no operation but its own produce and drop.
+// that every operation mentioning the owner value is either its own produce,
+// its own drop, or a confined element access strictly between the two.
 func canonicalLoopValueEscapesV1(value Value) bool {
 	switch value.Escape {
 	case EscapeNoEscape, EscapeUnknown, EscapeConservative:

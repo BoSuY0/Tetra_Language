@@ -1224,9 +1224,12 @@ uses alloc, mem:
 	}
 }
 
-// A field built from a call result has no local to alias, so the release plan
-// has nothing to key the allocation by and the quarantine still stands.
-func TestOwnedSliceAggregateConstructorFromCallKeepsPLIRMarker(t *testing.T) {
+// A field built by an allocation builtin called in place has no local to alias,
+// but the allocation is born into the field's own storage, which the release
+// plan anchors the binding on. The lifecycle is proven, so the marker is clear.
+func TestOwnedSliceAggregateConstructorFromAllocationCallClearsPLIRMarker(
+	t *testing.T,
+) {
 	program, err := frontend.Parse([]byte(`
 struct Box:
     bytes: []u8
@@ -1242,6 +1245,38 @@ uses alloc, mem:
 	checked, err := Check(program)
 	if err != nil {
 		t.Fatalf("Check aggregate call-built field: %v", err)
+	}
+	if checked.FuncSigs["main"].ReleaseLifecycleUnsupported != "" {
+		t.Fatalf(
+			"aggregate release quarantine = %q",
+			checked.FuncSigs["main"].ReleaseLifecycleUnsupported,
+		)
+	}
+}
+
+// A field built from any other call has no birth the plan can anchor: the
+// result arrives through a call boundary with no allocation intent of its own,
+// so the quarantine still stands.
+func TestOwnedSliceAggregateConstructorFromOpaqueCallKeepsPLIRMarker(t *testing.T) {
+	program, err := frontend.Parse([]byte(`
+struct Box:
+    bytes: []u8
+
+func mk() -> []u8
+uses alloc, mem:
+    return core.make_u8(1)
+
+func main() -> Int
+uses alloc, mem:
+    let box: Box = Box(bytes: mk())
+    return box.bytes.len - 1
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(program)
+	if err != nil {
+		t.Fatalf("Check aggregate opaque-call field: %v", err)
 	}
 	if checked.FuncSigs["main"].ReleaseLifecycleUnsupported !=
 		ReleaseLifecycleUnsupportedAggregateTransferV1 {

@@ -539,6 +539,30 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 				seen[local.TypeName] = struct{}{}
 			}
 		}
+		// A value shape that carries an owned allocation slice inside it owns
+		// that allocation just as a bare local would. Harvesting only the flat
+		// locals left an aggregate whose only owned slice lives in a field
+		// without a derived root, so the allocation builtin that fills the
+		// field kept a nil return descriptor and the release plan had nothing
+		// to bind. The reachable leaf types complete the harvest.
+		collectOwnedAllocationSliceFieldTypes(fn.ReturnType, checked.Types, seen)
+		collectOwnedAllocationSliceFieldTypes(fn.ThrowsType, checked.Types, seen)
+		if fn.Decl != nil {
+			for _, param := range fn.Decl.Params {
+				collectOwnedAllocationSliceFieldTypes(
+					param.Type.Name,
+					checked.Types,
+					seen,
+				)
+			}
+		}
+		for _, local := range fn.Locals {
+			collectOwnedAllocationSliceFieldTypes(
+				local.TypeName,
+				checked.Types,
+				seen,
+			)
+		}
 	}
 	out := make([]string, 0, len(seen))
 	for typeName := range seen {
@@ -546,6 +570,70 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// collectOwnedAllocationSliceFieldTypes records every owned allocation slice
+// type reachable through the fields, elements or payloads of typeName. The type
+// itself is not recorded: the callers above already decide whether a flat owned
+// slice in that position needs a root, and this walk is only about the ones a
+// composite value carries.
+func collectOwnedAllocationSliceFieldTypes(
+	typeName string,
+	types map[string]*TypeInfo,
+	seen map[string]struct{},
+) {
+	if typeName == "" || ownedAllocationSliceType(typeName) ||
+		!typeContainsOwnedAllocationSlice(typeName, types, nil) {
+		return
+	}
+	collectOwnedAllocationSliceLeafTypes(typeName, types, map[string]bool{}, seen)
+}
+
+func collectOwnedAllocationSliceLeafTypes(
+	typeName string,
+	types map[string]*TypeInfo,
+	visited map[string]bool,
+	seen map[string]struct{},
+) {
+	if typeName == "" {
+		return
+	}
+	if ownedAllocationSliceType(typeName) {
+		seen[typeName] = struct{}{}
+		return
+	}
+	if visited[typeName] {
+		return
+	}
+	visited[typeName] = true
+	info := types[typeName]
+	if info == nil {
+		return
+	}
+	switch info.Kind {
+	case TypeArray, TypeOptional:
+		collectOwnedAllocationSliceLeafTypes(info.ElemType, types, visited, seen)
+	case TypeStruct:
+		for _, field := range info.Fields {
+			collectOwnedAllocationSliceLeafTypes(
+				field.TypeName,
+				types,
+				visited,
+				seen,
+			)
+		}
+	case TypeEnum:
+		for _, enumCase := range info.EnumCases {
+			for _, payloadType := range enumCase.PayloadTypes {
+				collectOwnedAllocationSliceLeafTypes(
+					payloadType,
+					types,
+					visited,
+					seen,
+				)
+			}
+		}
+	}
 }
 
 func cloneSemanticReleaseRefs(

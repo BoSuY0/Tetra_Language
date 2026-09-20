@@ -582,6 +582,53 @@ func releaseUnsupportedMarkersEqual(
 		left.Digest == right.Digest
 }
 
+// canonicalReleaseAggregateFieldStorage resolves a dotted release binding name
+// to the storage the field occupies inside its aggregate local, presented as
+// the LocalInfo the binding validation below expects.
+//
+// Only struct fields are walked, and only from a plain local root. An optional
+// or enum payload path reaches storage whose liveness is conditional, so the
+// straight-line release plan cannot prove a single birth and a single terminal
+// for it; those keep the release quarantine instead of being resolved here.
+func canonicalReleaseAggregateFieldStorage(
+	checked semantics.CheckedFunc,
+	types map[string]*semantics.TypeInfo,
+	path string,
+) (semantics.LocalInfo, bool) {
+	parts := strings.Split(path, ".")
+	if len(parts) < 2 {
+		return semantics.LocalInfo{}, false
+	}
+	root, ok := checked.Locals[parts[0]]
+	if !ok {
+		return semantics.LocalInfo{}, false
+	}
+	base := root.Base
+	typeName := root.TypeName
+	for _, fieldName := range parts[1:] {
+		info, ok := types[typeName]
+		if !ok || info == nil || info.Kind != semantics.TypeStruct {
+			return semantics.LocalInfo{}, false
+		}
+		field, ok := info.FieldMap[fieldName]
+		if !ok {
+			return semantics.LocalInfo{}, false
+		}
+		base += field.Offset
+		typeName = field.TypeName
+	}
+	info, ok := types[typeName]
+	if !ok || info == nil {
+		return semantics.LocalInfo{}, false
+	}
+	return semantics.LocalInfo{
+		Base:      base,
+		SlotCount: info.SlotCount,
+		TypeName:  typeName,
+		Mutable:   root.Mutable,
+	}, true
+}
+
 func buildCanonicalReleaseFunction(
 	checked semantics.CheckedFunc,
 	prog plir.Function,
@@ -679,6 +726,21 @@ func buildCanonicalReleaseFunction(
 			if base, synthetic := canonicalOverwriteAllocationLocal(name); synthetic {
 				localName = base
 				local, ok = checked.Locals[localName]
+			}
+		}
+		if !ok {
+			// An allocation born straight into an aggregate field has no local
+			// of its own, but it does have storage: the aggregate's base plus
+			// the field offset, for the field's own slot count. That storage is
+			// the owner the plan retires, so resolve the path to it.
+			if resolved, found := canonicalReleaseAggregateFieldStorage(
+				checked,
+				types,
+				name,
+			); found {
+				localName = name
+				local = resolved
+				ok = true
 			}
 		}
 		if !ok && (kind == "local" || kind == "alloc_intent") &&
@@ -1346,6 +1408,34 @@ func (f *canonicalReleaseFunction) installTokenLocals(l *lowerer) error {
 		f.tokenLocals[valueID] = l.allocScratchSlots(1)
 	}
 	return nil
+}
+
+// ownsTokenLocal reports whether a function local is the owner token of one of
+// this plan's release bindings.
+//
+// Such a local is the plan's own state. The plan installs it at the
+// allocation's birth and retires it at the matching drop or cleanup, and the
+// runtime rejects a release whose token is zero or malformed. Anything that
+// writes to it behind the plan's back therefore turns a planned release into a
+// fatal MEMRT2003 at run time, so the trackers that keep their own scratch
+// tokens have to be able to tell the plan's locals apart from their own.
+func (f *canonicalReleaseFunction) ownsTokenLocal(tokenLocal int) bool {
+	if f == nil || tokenLocal < 0 {
+		return false
+	}
+	for _, candidate := range f.tokenLocals {
+		if candidate == tokenLocal {
+			return true
+		}
+	}
+	for _, binding := range f.bindings {
+		for _, leaf := range binding.leaves {
+			if leaf.tokenLocal == tokenLocal {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (f *canonicalReleaseFunction) bindingForRef(

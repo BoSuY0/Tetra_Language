@@ -16,10 +16,10 @@ import (
 // release through either path retires the single cleanup owner the plan holds.
 //
 // The predicate is deliberately narrower than the quarantine it lifts. It
-// rejects nested aggregates, fields built from call results, whole-aggregate
-// drops and any write to an aggregate after construction, because lowering has
-// no proof for those and would fail an internal consistency check instead of
-// reporting the documented quarantine.
+// rejects nested aggregates, any write to an aggregate after construction, and
+// every field source other than an owned local or an allocation builtin called
+// in place, because lowering has no proof for those and would fail an internal
+// consistency check instead of reporting the documented quarantine.
 func functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
 	fn *frontend.FuncDecl,
 	sig FuncSig,
@@ -123,10 +123,10 @@ func (s *aggregateReleaseScanV1) admitsAggregateConstruction(
 	if info == nil || info.Kind != TypeStruct {
 		return false
 	}
-	owned := map[string]bool{}
+	owned := map[string]string{}
 	for _, field := range info.Fields {
 		if ownedAllocationSliceType(field.TypeName) {
-			owned[field.Name] = true
+			owned[field.Name] = field.TypeName
 			continue
 		}
 		// A field that carries owned slices without being one is a nested
@@ -141,20 +141,90 @@ func (s *aggregateReleaseScanV1) admitsAggregateConstruction(
 		return false
 	}
 	seen := map[string]bool{}
+	births := 0
 	for _, init := range literal.Fields {
-		if !owned[init.Name] {
+		fieldType, isOwned := owned[init.Name]
+		if !isOwned {
 			if !s.admitsReadOnlyExpr(init.Value) {
 				return false
 			}
 			continue
 		}
-		source, named := init.Value.(*frontend.IdentExpr)
-		if !named || !s.sources[source.Name] {
+		if !s.admitsOwnedFieldSource(fieldType, init.Value) {
 			return false
+		}
+		if _, isCall := init.Value.(*frontend.CallExpr); isCall {
+			births++
 		}
 		seen[init.Name] = true
 	}
+	// One literal can hold at most one allocation born in place. The release
+	// plan proves a birth by finding the stores that put the new slice into the
+	// binding's own storage, and it stops that search at the next birth. A
+	// second allocation call in the same literal is evaluated before either
+	// slice is stored, so the first binding's stores sit past a birth the
+	// search will not cross and the plan rejects a function this scan admitted.
+	// Declining here keeps the two in agreement: the shape stays behind the
+	// documented quarantine instead of reaching lowering as an internal error.
+	if births > 1 {
+		return false
+	}
 	return len(seen) == len(owned)
+}
+
+// admitsOwnedFieldSource reports whether one owned allocation slice field is
+// filled by something the release plan can anchor an owner on.
+//
+// Two shapes qualify. A local declared earlier in this body carries its own
+// release binding, and construction aliases the field onto it. An allocation
+// builtin called in place has no local, but it is still a birth the plan can
+// bind: the field path names the storage the allocation lands in, so the
+// binding is anchored there instead. Anything else - a user function, a
+// borrowed view, an arbitrary expression - has no birth this proof can point
+// at, so the aggregate transfer quarantine still covers it.
+func (s *aggregateReleaseScanV1) admitsOwnedFieldSource(
+	fieldType string,
+	expr frontend.Expr,
+) bool {
+	switch value := expr.(type) {
+	case *frontend.IdentExpr:
+		return s.sources[value.Name]
+	case *frontend.CallExpr:
+		return ownedAllocationSliceFieldBirthCallV1(value, fieldType) &&
+			s.admitsReadOnlyCallArgs(value)
+	default:
+		return false
+	}
+}
+
+func (s *aggregateReleaseScanV1) admitsReadOnlyCallArgs(
+	call *frontend.CallExpr,
+) bool {
+	for _, arg := range call.Args {
+		if !s.admitsReadOnlyExpr(arg) {
+			return false
+		}
+	}
+	return true
+}
+
+// ownedAllocationSliceFieldBirthCallV1 reports whether a call placed directly
+// in an aggregate field is one of the allocation builtins whose result the
+// release plan already knows how to bind, and whose element type is the one the
+// field declares. A mismatch is not this proof's to lift.
+func ownedAllocationSliceFieldBirthCallV1(
+	call *frontend.CallExpr,
+	fieldType string,
+) bool {
+	if call == nil || !ownedAllocationSliceType(fieldType) {
+		return false
+	}
+	name := call.Name
+	if resolved, ok := ResolveBuiltinAlias(name); ok {
+		name = resolved
+	}
+	returnType, ok := canonicalOwnedAllocationSliceBuiltinReturnType(name)
+	return ok && returnType == fieldType
 }
 
 func (s *aggregateReleaseScanV1) admitsDrop(stmt *frontend.DropStmt) bool {
