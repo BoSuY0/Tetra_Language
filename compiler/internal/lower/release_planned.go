@@ -34,6 +34,10 @@ type canonicalReleaseFunction struct {
 	types              map[string]*semantics.TypeInfo
 	descriptors        map[string]releasecontract.ReleaseDescriptorV1
 	closedRawLifecycle bool
+	// branchDiamondLifecycle records that the PLIR branch proof accepted this
+	// function, which is what allows a binding to carry one terminal use per
+	// arm instead of exactly one for the whole function.
+	branchDiamondLifecycle bool
 }
 
 type canonicalReleaseStorage uint8
@@ -590,6 +594,35 @@ func releaseUnsupportedMarkersEqual(
 // or enum payload path reaches storage whose liveness is conditional, so the
 // straight-line release plan cannot prove a single birth and a single terminal
 // for it; those keep the release quarantine instead of being resolved here.
+// canonicalReleaseAdoptedAggregateBirthV1 recognises the one birth that does
+// not name its allocation as the whole result of an operation: a call that
+// returns an aggregate the callee allocated.
+//
+// Every other birth produces the allocation itself, so the op has one output
+// and it is the bound value. Here the op produces the aggregate, and the
+// allocation is one field inside it. The call carries both -- the aggregate
+// first, then the field the claim is anchored on -- because the caller has no
+// local of its own for an allocation born in the callee, and the field path is
+// the only name the release plan can retire it under.
+//
+// The shape is checked rather than assumed: two outputs, the second exactly
+// the bound value, and the bound local a field of the aggregate the first
+// output names. A call with any other output list is not this birth.
+func canonicalReleaseAdoptedAggregateBirthV1(
+	op plir.Operation,
+	binding canonicalReleaseBinding,
+) bool {
+	if op.Kind != plir.OpCall || len(op.Outputs) != 2 ||
+		op.Outputs[1] != binding.binding.ValueID {
+		return false
+	}
+	_, aggregate, ok := strings.Cut(op.Outputs[0], ":")
+	if !ok || aggregate == "" {
+		return false
+	}
+	return strings.HasPrefix(binding.localName, aggregate+".")
+}
+
 func canonicalReleaseAggregateFieldStorage(
 	checked semantics.CheckedFunc,
 	types map[string]*semantics.TypeInfo,
@@ -661,8 +694,15 @@ func buildCanonicalReleaseFunction(
 	}
 	closedRawLifecycle := plir.ReleaseLifecycleIsClosedMemoryRawV1(prog)
 	loopLocalLifecycle := plir.ReleaseLifecycleHasCanonicalLoopLocalAllocationDropV1(prog)
+	blockLocalLifecycle := plir.ReleaseLifecycleHasCanonicalBlockLocalReleaseV1(prog)
+	branchDiamondLifecycle :=
+		plir.ReleaseLifecycleHasCanonicalBranchDiamondReleaseV1(prog)
+	cleanupOnlyLifecycle :=
+		plir.ReleaseLifecycleHasCanonicalCleanupOnlyReleaseV1(prog)
+	result.branchDiamondLifecycle = branchDiamondLifecycle
 	if releaseRelevant && !plir.ReleaseLifecycleIsStraightLineV1(prog) &&
-		!closedRawLifecycle && !loopLocalLifecycle {
+		!closedRawLifecycle && !loopLocalLifecycle && !blockLocalLifecycle &&
+		!branchDiamondLifecycle && !cleanupOnlyLifecycle {
 		return nil, canonicalReleaseUnsupported(
 			checked.Name,
 			"CFG release lifecycle",
@@ -933,6 +973,12 @@ func buildCanonicalReleaseFunction(
 				validBirth = len(op.Outputs) == 1 &&
 					op.Outputs[0] == binding.localName
 			}
+			if ok && !validBirth {
+				validBirth = canonicalReleaseAdoptedAggregateBirthV1(
+					op,
+					binding,
+				)
+			}
 			switch binding.storage {
 			case canonicalReleaseStorageIsland:
 				validBirth = validBirth && op.Kind == plir.OpCall &&
@@ -1032,6 +1078,29 @@ func buildCanonicalReleaseFunction(
 		terminalOK := terminalCounts[id] == 1
 		if closedRawLifecycle && canonicalReleaseStorageIsRawV1(binding.storage) &&
 			terminalCounts[id] > 0 {
+			terminalOK = true
+		}
+		// One terminal use per binding is the straight-line rule: a single
+		// place that ends the ownership, so the emitted code needs no state to
+		// know whether the storage is still held. A branch diamond has one
+		// terminal use per arm instead, and the counting rule cannot tell that
+		// apart from the same drop written twice in a row.
+		//
+		// The branch proof can. It walks the CFG and accepts only when every
+		// path out of the producing block reaches exactly one of the drops, so
+		// more than one terminal use here still means exactly one at run time.
+		// Only then is the count relaxed, and only to "at least one" -- zero
+		// terminal uses is a leak under any proof.
+		if branchDiamondLifecycle && terminalCounts[id] > 0 {
+			terminalOK = true
+		}
+		// A cleanup-only lifecycle is the same relaxation for the same reason,
+		// read off the cleanup plan instead of off drop operations. Its proof
+		// matches the plan's actions against the function's exits one for one:
+		// every exit carries an action for this binding, and no exit carries
+		// two. So more than one terminal use here is one function exit each,
+		// and exactly one of them runs.
+		if cleanupOnlyLifecycle && terminalCounts[id] > 0 {
 			terminalOK = true
 		}
 		if produceCounts[id] != wantProduce || !terminalOK {
@@ -1419,6 +1488,45 @@ func (f *canonicalReleaseFunction) installTokenLocals(l *lowerer) error {
 // writes to it behind the plan's back therefore turns a planned release into a
 // fatal MEMRT2003 at run time, so the trackers that keep their own scratch
 // tokens have to be able to tell the plan's locals apart from their own.
+// ownerTokenLocalForAggregateFieldV1 names the token local the plan holds for
+// the one owned field inside an aggregate.
+//
+// The plan takes that local out of islandSliceOwnerTokens as soon as the
+// aggregate is bound: the sweep over the new local's subtree hands the claim
+// to the plan, which is what keeps the two trackers from writing one slot. So
+// a call that consumes the aggregate cannot find the token where island owner
+// queries look, and has to ask the plan instead -- which answers by the field
+// path it bound the claim under.
+//
+// Exactly one such binding is the shape both halves of the sink admit. None
+// means this local carries no claim, and more than one means a shape no proof
+// has spoken for; both are refused rather than guessed at.
+func (f *canonicalReleaseFunction) ownerTokenLocalForAggregateFieldV1(
+	path string,
+) (int, bool) {
+	if f == nil || path == "" {
+		return 0, false
+	}
+	prefix := path + "."
+	found := 0
+	local := 0
+	for _, binding := range f.bindings {
+		if !strings.HasPrefix(binding.localName, prefix) {
+			continue
+		}
+		tokenLocal, ok := f.tokenLocals[binding.tokenValueID]
+		if !ok {
+			return 0, false
+		}
+		found++
+		local = tokenLocal
+	}
+	if found != 1 {
+		return 0, false
+	}
+	return local, true
+}
+
 func (f *canonicalReleaseFunction) ownsTokenLocal(tokenLocal int) bool {
 	if f == nil || tokenLocal < 0 {
 		return false

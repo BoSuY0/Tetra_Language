@@ -282,7 +282,24 @@ func verifyProgramReleaseContracts(prog *Program) error {
 			if rawErr := verifyClosedMemoryRawReleaseLifecycleV1(fn); rawErr != nil {
 				loopErr := verifyCanonicalLoopLocalAllocationDropLifecycle(fn)
 				if loopErr != nil {
-					return nonStraightLineReleaseLifecycleError(fn, loopErr, rawErr)
+					blockErr := verifyCanonicalBlockLocalReleaseLifecycleV1(fn)
+					if blockErr != nil {
+						branchErr := verifyCanonicalBranchDiamondReleaseLifecycleV1(fn)
+						if branchErr != nil {
+							cleanupErr :=
+								verifyCanonicalCleanupOnlyReleaseLifecycleV1(fn)
+							if cleanupErr != nil {
+								return nonStraightLineReleaseLifecycleError(
+									fn,
+									loopErr,
+									rawErr,
+									blockErr,
+									branchErr,
+									cleanupErr,
+								)
+							}
+						}
+					}
 				}
 			}
 		}
@@ -481,32 +498,114 @@ func ReleaseLifecycleIsStraightLineV1(fn Function) bool {
 // nonStraightLineReleaseLifecycleError picks the diagnostic that names the
 // proof the function was actually reaching for.
 //
-// Two independent proofs cover a non-straight-line release lifecycle: the
-// canonical loop-local allocate/drop shape, and the closed raw Memory
-// boundary. When both fail, reporting a fixed one of them points the reader at
-// a subsystem that need not be involved at all -- a loop over an owned []u8
-// used to be reported as a raw Memory lifecycle violation. The function's own
-// shape decides instead: a while header means the loop-local proof was the
-// applicable one, and bindings that are all raw Memory types mean the raw
-// proof was. When neither signal is present, both failures are reported, since
-// neither can be singled out honestly.
+// Four independent proofs cover a non-straight-line release lifecycle: the
+// canonical loop-local allocate/drop shape, the closed raw Memory boundary, the
+// block-local birth/release pair, and the branch diamond. When all four fail,
+// reporting a fixed one of them points the reader at a subsystem that need not
+// be involved at all -- a loop over an owned []u8 used to be reported as a raw
+// Memory lifecycle violation. The function's own shape decides instead: a while
+// header means the loop-local proof was the applicable one, bindings that are
+// all raw Memory types mean the raw proof was, and bindings that are all owned
+// allocation slices mean one of the two owned-slice proofs was, chosen by
+// whether the function has a branch join. When no signal is present, all four
+// failures are reported, since none can be singled out honestly.
 //
 // This only selects error text. The accept/reject decision is made by the
 // caller and is unchanged.
-func nonStraightLineReleaseLifecycleError(fn Function, loopErr, rawErr error) error {
+func nonStraightLineReleaseLifecycleError(
+	fn Function,
+	loopErr, rawErr, blockErr, branchErr, cleanupErr error,
+) error {
+	// A function with no drop operation at all was never a candidate for any
+	// of the four proofs that start from one: each of them would report that
+	// the owner is never released, which is exactly what the author meant and
+	// not what went wrong. Only the cleanup-only proof speaks about this
+	// function, so only its diagnostic can name the real refusal.
+	if releaseBindingsHaveNoDropUseV1(fn) {
+		return cleanupErr
+	}
 	if functionHasWhileHeaderBlock(fn) {
 		return loopErr
 	}
 	if releaseBindingsAreAllMemoryRawV1(fn) {
 		return rawErr
 	}
+	if releaseBindingsAreAllOwnedAllocationSlicesV1(fn) {
+		// Both owned-slice proofs speak for this function. The one to report
+		// is the one whose shape it has: an owner that crosses a branch join
+		// was never a candidate for the block-local proof, so its diagnostic
+		// would only describe a shape the author did not write.
+		if functionHasBranchJoinBlockV1(fn) {
+			return branchErr
+		}
+		return blockErr
+	}
 	return fmt.Errorf(
 		("plir verifier: %s has no non-straight-line release lifecycle proof: " +
-			"loop-local: %v; closed raw Memory: %v"),
+			"loop-local: %v; closed raw Memory: %v; block-local: %v; " +
+			"branch: %v; cleanup-only: %v"),
 		fn.Name,
 		loopErr,
 		rawErr,
+		blockErr,
+		branchErr,
+		cleanupErr,
 	)
+}
+
+// releaseBindingsHaveNoDropUseV1 reports whether nothing in this function
+// retires a release binding by hand: it has at least one birth, and every
+// release use it carries is a produce at one.
+//
+// The birth is part of the question and not an aside. A function whose
+// operations say nothing at all about its bindings has not shown that its
+// releases are planned; it has shown nothing, and the proofs that speak from a
+// drop still describe it better than one that assumes a plan.
+func releaseBindingsHaveNoDropUseV1(fn Function) bool {
+	if len(fn.ReleaseBindings) == 0 {
+		return false
+	}
+	births := 0
+	for _, op := range fn.Ops {
+		for _, use := range op.ReleaseUses {
+			if use.Role != ReleaseUseProduce {
+				return false
+			}
+			births++
+		}
+	}
+	return births != 0
+}
+
+// functionHasBranchJoinBlockV1 reports whether the CFG has a materialized
+// branch join, which is what separates an owner living across an edge from one
+// confined to a single block.
+//
+// The short-circuit joins are here for the same reason as the rest: `&&` and
+// `||` compile to a real branch, walkShortCircuitBinaryV1 draws it, and a
+// function whose only branch is one of them has an owner living across an edge
+// exactly like a function whose only branch is an `if`.
+func functionHasBranchJoinBlockV1(fn Function) bool {
+	for _, block := range fn.Blocks {
+		switch block.Kind {
+		case "if_join", "if_let_join", "match_join", "catch_join",
+			"and_join", "or_join":
+			return true
+		}
+	}
+	return false
+}
+
+func releaseBindingsAreAllOwnedAllocationSlicesV1(fn Function) bool {
+	if len(fn.ReleaseBindings) == 0 {
+		return false
+	}
+	for _, binding := range fn.ReleaseBindings {
+		if !plirOwnedAllocationSliceType(binding.TypeName) {
+			return false
+		}
+	}
+	return true
 }
 
 func functionHasWhileHeaderBlock(fn Function) bool {
@@ -1821,8 +1920,23 @@ func verifyProgramCallABIIdentities(prog *Program) error {
 	return nil
 }
 
+// plirOwnedAllocationSliceType names the slice types an allocation is born
+// into, and it must name exactly the set the checker names in
+// ownedAllocationSliceType. The two are read by different halves of the same
+// decision -- the checker decides which frames carry a claim, this file
+// decides which of them the plan is allowed to leave unauthenticated -- so a
+// type in one list and not the other is a hole rather than a difference of
+// opinion. []bool was missing here while core.make_bool sat beside the other
+// three in the allocation plan, the release materializer and the release
+// proofs; the two refusals that read this predicate therefore let a []bool
+// throw and a []bool indirect call through without release metadata.
 func plirOwnedAllocationSliceType(typeName string) bool {
-	return typeName == "[]u8" || typeName == "[]u16" || typeName == "[]i32"
+	switch typeName {
+	case "[]u8", "[]u16", "[]i32", "[]bool":
+		return true
+	default:
+		return false
+	}
 }
 
 func verifyReleaseUnsupportedMarker(fn Function) error {
@@ -2817,6 +2931,17 @@ func verifySummaryParameterMetadata(fn Function, values map[string]Value) error 
 		name := summaryParamNameForValue(value)
 		index := indexOfString(fn.Summary.ParamNames, name)
 		if index < 0 {
+			if root, inside := summaryParamFieldRootV1(name); inside {
+				if rootIndex := indexOfString(
+					fn.Summary.ParamNames,
+					root,
+				); rootIndex >= 0 {
+					name = root
+					index = rootIndex
+				}
+			}
+		}
+		if index < 0 {
 			return fmt.Errorf(
 				"plir verifier: %s summary completeness: param_names missing memory-bearing parameter %q",
 				fn.Name,
@@ -2934,6 +3059,22 @@ func summaryOwnerPath(path string) string {
 		path = strings.TrimPrefix(path, "derived:")
 	}
 	return path
+}
+
+// summaryParamFieldRootV1 names the parameter a field path stands inside.
+//
+// A consumed aggregate's owned field is a value of the frame -- the release
+// plan binds it, so it has to exist -- but it is not a parameter of its own.
+// The parameter is the aggregate the field lives in, and that is the entry
+// the summary carries a type and an ownership under. So the field is checked
+// against its root instead of being looked for under a name no signature ever
+// declared.
+func summaryParamFieldRootV1(name string) (string, bool) {
+	root, _, inside := strings.Cut(name, ".")
+	if !inside || root == "" {
+		return "", false
+	}
+	return root, true
 }
 
 func summaryParamNameForValue(value Value) string {

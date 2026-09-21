@@ -50,18 +50,16 @@ func verifyClosedMemoryRawReleaseLifecycleV1(fn Function) error {
 	for _, op := range fn.Ops {
 		switch op.Kind {
 		case OpControlFlowBoundary:
+			// Only the two authority markers below are still emitted. Every
+			// frontend boundary is gone -- the catch-expression entry that
+			// stood here left with the boundary it named, now that that CFG is
+			// materialized -- so a case for one would allow a string nothing
+			// emits.
 			switch op.Note {
 			case memoryRawReleaseLifecycleAuthorityV1:
 				authorityMarkers++
 			case memoryRawFreeResultSameFrameMatchV1:
 				matchMarkers++
-			case "if-let CFG is not materialized",
-				"match CFG is not materialized",
-				"range-loop CFG is not materialized",
-				"match expression CFG is not materialized",
-				"catch expression CFG is not materialized":
-				// These exact frontend boundaries are independently constrained by
-				// the semantic raw-lifecycle predicate.
 			default:
 				return fmt.Errorf(
 					"plir verifier: %s raw Memory lifecycle has boundary %q",

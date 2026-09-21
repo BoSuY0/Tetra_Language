@@ -1094,7 +1094,7 @@ func motion_props_empty() -> MotionProps:
 
 func asset_props(
     kind: Int,
-    hash_words: []i32,
+    hash_words: inout []i32,
     width: Int,
     height: Int,
     flags: Int,
@@ -1127,7 +1127,7 @@ func asset_hash_valid(props: borrow AssetProps) -> Bool:
         index = index + 1
     return nonzero
 
-func asset_props_empty(hash_words: []i32) -> AssetProps:
+func asset_props_empty(hash_words: inout []i32) -> AssetProps:
     return asset_props(0, hash_words, 0, 0, 0, 0, 0)
 
 func arena_init_for_window(words: []i32, bytes: []u8, window_id: Int) -> SceneArena:

@@ -425,3 +425,109 @@ func TestReleaseQuarantineMaterializeInertStmtsStayProven(t *testing.T) {
 		t.Fatal("an empty body materialises nothing")
 	}
 }
+
+// releaseQuarantineStmtsContainControlFlow is the entry gate of the whole
+// control-flow quarantine: answering false there skips every check below it.
+// These pin the fail-closed answers it gained after the walker was found to
+// return false for statement kinds it simply did not name.
+
+func TestReleaseQuarantineContainsControlFlowUnknownStmtFailsClosed(t *testing.T) {
+	if !releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{
+		newFailClosedUnknownStmt(),
+	}) {
+		t.Fatal("a statement shape this walker cannot decompose must count as" +
+			" control flow: a false answer here lifts the whole quarantine")
+	}
+	// The default arm has to survive the bodies the walker descends into.
+	nested := map[string][]frontend.Stmt{
+		"island": {&frontend.IslandStmt{Body: []frontend.Stmt{newFailClosedUnknownStmt()}}},
+		"unsafe": {&frontend.UnsafeStmt{Body: []frontend.Stmt{newFailClosedUnknownStmt()}}},
+		"defer":  {&frontend.DeferStmt{Body: []frontend.Stmt{newFailClosedUnknownStmt()}}},
+	}
+	for name, stmts := range nested {
+		if !releaseQuarantineStmtsContainControlFlow(stmts) {
+			t.Fatalf("an unknown statement in a %s body must reject", name)
+		}
+	}
+}
+
+// break and continue leave the enclosing body. They are legal only inside a
+// loop, which the walker already answers true for, but it also descends into
+// island, unsafe and defer bodies, where nothing else would catch them.
+func TestReleaseQuarantineContainsControlFlowJumpsAreControlFlow(t *testing.T) {
+	jumps := map[string]frontend.Stmt{
+		"break":    &frontend.BreakStmt{},
+		"continue": &frontend.ContinueStmt{},
+	}
+	for name, stmt := range jumps {
+		if !releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{stmt}) {
+			t.Fatalf("%s must count as control flow", name)
+		}
+		if !releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{
+			&frontend.UnsafeStmt{Body: []frontend.Stmt{stmt}},
+		}) {
+			t.Fatalf("%s nested in an unsafe body must count as control flow", name)
+		}
+	}
+}
+
+// An assignment holds three expressions, not one. The target is a path that can
+// carry an arbitrary index expression, and a compound assignment keeps its
+// original right-hand side in a second field.
+func TestReleaseQuarantineAssignStmtJudgesEveryExpression(t *testing.T) {
+	controlFlow := func() frontend.Expr {
+		return &frontend.CatchExpr{
+			Cases: []frontend.CatchExprCase{{Value: &frontend.NumberExpr{}}},
+		}
+	}
+	benign := func() frontend.Expr { return &frontend.IdentExpr{Name: "b"} }
+	cases := map[string]*frontend.AssignStmt{
+		"target": {
+			Target: &frontend.IndexExpr{Base: benign(), Index: controlFlow()},
+			Value:  benign(),
+		},
+		"value": {Target: benign(), Value: controlFlow()},
+		"compound value": {
+			Target:        benign(),
+			Value:         benign(),
+			CompoundValue: controlFlow(),
+		},
+	}
+	for name, stmt := range cases {
+		if !releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{stmt}) {
+			t.Fatalf("control flow in the assignment %s must be seen", name)
+		}
+		if releaseQuarantineStmtIsStraightLineV1(stmt) {
+			t.Fatalf("an assignment with control flow in its %s is not straight line", name)
+		}
+	}
+	// The other direction: an assignment over proven parts must stay proven,
+	// or every function that assigns anything would be quarantined.
+	plain := &frontend.AssignStmt{
+		Target: &frontend.IndexExpr{Base: benign(), Index: &frontend.NumberExpr{}},
+		Value:  &frontend.NumberExpr{},
+	}
+	if releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{plain}) {
+		t.Fatal("a plain element assignment carries no control flow")
+	}
+	if !releaseQuarantineStmtIsStraightLineV1(plain) {
+		t.Fatal("a plain element assignment is straight line")
+	}
+}
+
+// An expect condition is an expression like any other, and an expect that
+// fails leaves the function, so control flow hidden in it must be seen.
+func TestReleaseQuarantineContainsControlFlowExpectCondIsWalked(t *testing.T) {
+	if !releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{
+		&frontend.ExpectStmt{Cond: &frontend.MatchExpr{
+			Cases: []frontend.MatchExprCase{{Value: &frontend.NumberExpr{}}},
+		}},
+	}) {
+		t.Fatal("control flow in an expect condition must be seen")
+	}
+	if releaseQuarantineStmtsContainControlFlow([]frontend.Stmt{
+		&frontend.ExpectStmt{Cond: &frontend.BoolLitExpr{Value: true}},
+	}) {
+		t.Fatal("an expect over a literal carries no control flow")
+	}
+}

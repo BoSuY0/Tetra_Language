@@ -57,13 +57,25 @@ func (b *builder) initializeParamReleaseBindings() error {
 			)
 		}
 		param := b.fn.Decl.Params[index]
-		value := valueID(ValueParam, param.Name)
+		// An aggregate parameter is not itself the claim: the allocation sits
+		// on one field inside it, and that field path is the only name the
+		// release plan can retire it under -- the same name the caller hands
+		// the claim over as. A bare owned allocation slice parameter keeps its
+		// own name, which is what this answers for every shape but the one.
+		ownerPath, bindingType := b.consumedReleaseClaimV1(
+			param.Name,
+			sig.ParamTypes[index],
+		)
+		value := valueID(ValueParam, ownerPath)
+		if ownerPath != param.Name {
+			b.addConsumedAggregateFieldParamValue(ownerPath, bindingType)
+		}
 		binding := releasecontract.ReleaseBindingV1{
 			ID:           fmt.Sprintf("binding:%s:param:%d", b.fn.Name, index),
 			FunctionID:   b.fn.Name,
 			ValueID:      value,
-			BirthID:      "entry:param:" + param.Name,
-			TypeName:     sig.ParamTypes[index],
+			BirthID:      "entry:param:" + ownerPath,
+			TypeName:     bindingType,
 			DescriptorID: ref.DescriptorID,
 			Tokens: releaseInheritedTokenBindings(
 				b.releasePool,
@@ -102,7 +114,7 @@ func (b *builder) initializeParamReleaseBindings() error {
 				Region: "fn:" + b.fn.Name,
 				Provenance: Provenance{
 					Kind: ProvenanceParam,
-					Root: "owner-token:" + param.Name,
+					Root: "owner-token:" + ownerPath,
 				},
 				Lifetime: Lifetime{
 					Birth: finalized.BirthID,
@@ -112,15 +124,41 @@ func (b *builder) initializeParamReleaseBindings() error {
 				Borrow: BorrowMove,
 			})
 		}
-		if err := b.addParamReleaseDropStateValues(finalized, param.Name); err != nil {
+		if err := b.addParamReleaseDropStateValues(finalized, ownerPath); err != nil {
 			return err
 		}
-		if err := b.registerReleaseBinding(finalized, param.Name); err != nil {
+		if err := b.registerReleaseBinding(finalized, ownerPath); err != nil {
 			return err
 		}
-		b.appendReleaseBirth(param.Name, finalized.ID)
+		b.appendReleaseBirth(ownerPath, finalized.ID)
 	}
 	return nil
+}
+
+// addConsumedAggregateFieldParamValue declares the value a consumed
+// aggregate parameter's owned field stands for.
+//
+// The parameter itself already has a value; the field inside it does not,
+// because nothing in the callee names it. The release binding does, so it has
+// to exist, and it is a parameter value like the aggregate it lives in: it
+// arrived with the frame and no operation here produced it.
+func (b *builder) addConsumedAggregateFieldParamValue(
+	ownerPath string,
+	fieldType string,
+) {
+	id := valueID(ValueParam, ownerPath)
+	if _, exists := b.values[id]; exists {
+		return
+	}
+	b.addValue(Value{
+		ID:         id,
+		Kind:       ValueParam,
+		Type:       fieldType,
+		Region:     "fn:" + b.fn.Name,
+		Provenance: Provenance{Kind: ProvenanceParam, Root: ownerPath},
+		Lifetime:   Lifetime{Birth: "entry:param:" + ownerPath, Death: "return"},
+		Borrow:     BorrowMove,
+	})
 }
 
 func (b *builder) addParamReleaseDropStateValues(
@@ -412,7 +450,22 @@ func (b *builder) attachCallReleaseLifecycle(
 			)
 			return
 		}
-		path := exprPath(arg)
+		path := b.consumedReleasePathV1(
+			exprPath(arg),
+			semanticStringAtV1(sig.ParamTypes, index),
+		)
+		if _, held := b.releaseBindingForValue(path); !held &&
+			b.frameIsReleaseQuarantinedV1() {
+			// A quarantined frame materializes no release lifecycle, so a
+			// claim it cannot hand over is the quarantine speaking and not a
+			// defect to report from here. Saying otherwise would replace
+			// `unsupported: aggregate transfer` with an internal message
+			// about a binding the frame was never going to have -- measured
+			// on the shape where the aggregate is this frame's own owner
+			// passed through a packer, which the checker refuses and PLIR
+			// must not pre-empt.
+			continue
+		}
 		use, live := b.terminalReleaseUseForValue(
 			path,
 			ReleaseUseConsume,
@@ -427,6 +480,7 @@ func (b *builder) attachCallReleaseLifecycle(
 			)
 			return
 		}
+		b.carryConsumedAggregateFieldV1(opIndex, exprPath(arg), path, use)
 		uses = append(uses, use)
 	}
 	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, uses...)
@@ -447,26 +501,70 @@ func (b *builder) attachCallReleaseLifecycle(
 		return
 	}
 	output := b.ops[opIndex].Outputs[0]
+	ownerPath := targetName
+	bindingType := sig.ReturnType
+	ordinal := 0
+	if fieldName, fieldType, escapes := semantics.AggregateEscapeOwnedFieldV1(
+		sig.ReturnType,
+		b.types,
+	); escapes {
+		// The adopted field has to be the allocation itself. The owned field
+		// of an aggregate may be a second aggregate that carries one deeper
+		// still, and the plan has no name for what is inside it: the binding
+		// would be anchored on a struct, the owner token would be minted for
+		// a struct, and the release would have nothing to free. Measured on a
+		// frame that forwards a producer call one struct deeper: with the
+		// claim unmodelled the program builds, runs and then dies at exit
+		// with "tetra: fatal memory MEMRT2011
+		// lifecycle_freeze_transaction_violation", the teardown freeze
+		// refusing a root whose live counters are not zero. Nothing in the
+		// language reaches this today -- the aggregate transfer quarantine
+		// holds the shape shut -- so this is the fail-closed answer waiting
+		// for the proof that opens it.
+		if !plirOwnedAllocationSliceType(fieldType) {
+			b.setReleaseError(
+				("plir: call %s hands back owned field %q of type %q, which " +
+					"the release plan cannot anchor an allocation on"),
+				resolvedName,
+				fieldName,
+				fieldType,
+			)
+			return
+		}
+		if !b.callAdoptsAggregateEscapeV1(call) {
+			return
+		}
+		ownerPath = targetName + "." + fieldName
+		bindingType = fieldType
+		output = b.addAdoptedAggregateFieldValue(
+			ownerPath,
+			fieldType,
+			b.ops[opIndex],
+		)
+		ordinal = len(b.ops[opIndex].Outputs)
+		b.ops[opIndex].Outputs = append(b.ops[opIndex].Outputs, output)
+	}
+	birthID := fmt.Sprintf("%s:output:%d", b.ops[opIndex].ID, ordinal)
 	tokens := releaseInheritedTokenBindings(
 		b.releasePool,
 		ref.DescriptorID,
-		"owner-token:"+b.ops[opIndex].ID+":output:0",
+		"owner-token:"+birthID,
 	)
 	if b.ops[opIndex].Kind == OpAllocIntent &&
 		ownedAllocationReleaseBuiltin(resolvedName) {
 		tokens = releaseAllocationIntentTokenBindings(
 			b.releasePool,
 			ref.DescriptorID,
-			"owner-token:"+b.ops[opIndex].ID+":output:0",
+			"owner-token:"+birthID,
 			output,
 		)
 	}
 	binding := releasecontract.ReleaseBindingV1{
-		ID:           fmt.Sprintf("binding:%s:%s:output:0", b.fn.Name, b.ops[opIndex].ID),
+		ID:           fmt.Sprintf("binding:%s:%s", b.fn.Name, birthID),
 		FunctionID:   b.fn.Name,
 		ValueID:      output,
-		BirthID:      b.ops[opIndex].ID + ":output:0",
-		TypeName:     sig.ReturnType,
+		BirthID:      birthID,
+		TypeName:     bindingType,
 		DescriptorID: ref.DescriptorID,
 		Tokens:       tokens,
 		DropFlags:    releaseAlwaysSetDropFlags(b.releasePool, ref.DescriptorID),
@@ -476,15 +574,15 @@ func (b *builder) attachCallReleaseLifecycle(
 		b.setReleaseError("plir: call %s result release binding: %v", resolvedName, err)
 		return
 	}
-	if err := b.addCallResultReleaseValues(finalized, targetName, b.ops[opIndex]); err != nil {
+	if err := b.addCallResultReleaseValues(finalized, ownerPath, b.ops[opIndex]); err != nil {
 		b.setReleaseError("%v", err)
 		return
 	}
-	if err := b.registerReleaseBinding(finalized, targetName); err != nil {
+	if err := b.registerReleaseBinding(finalized, ownerPath); err != nil {
 		b.setReleaseError("%v", err)
 		return
 	}
-	b.appendReleaseBirth(targetName, finalized.ID)
+	b.appendReleaseBirth(ownerPath, finalized.ID)
 	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, ReleaseUseV1{
 		Role:         ReleaseUseProduce,
 		BindingID:    finalized.ID,
@@ -494,6 +592,182 @@ func (b *builder) attachCallReleaseLifecycle(
 			finalized.DescriptorID,
 		),
 	})
+}
+
+// frameIsReleaseQuarantinedV1 reports whether the checker has already refused
+// to give this frame a release lifecycle.
+func (b *builder) frameIsReleaseQuarantinedV1() bool {
+	if b == nil {
+		return false
+	}
+	sig, ok := b.funcs[b.fn.Name]
+	return ok && sig.ReleaseLifecycleUnsupported != ""
+}
+
+// carryConsumedAggregateFieldV1 makes the field the callee takes an input of
+// the call that takes it.
+//
+// A bare owned allocation slice argument is already an input: it is the
+// argument. An aggregate's owned field is not -- the argument is the struct,
+// and the field is a name only the release plan knows. The verifier holds a
+// `consume` use to naming a value the operation actually reads, so the field
+// has to travel beside the aggregate here, in the same way the adopting call
+// carries it beside the aggregate on the way out.
+//
+// Nothing downstream widens the call. A call is emitted from the argument
+// list in the AST, and these inputs are read by the release plan and its
+// verifier and by nothing else.
+func (b *builder) carryConsumedAggregateFieldV1(
+	opIndex int,
+	argPath string,
+	claimPath string,
+	use ReleaseUseV1,
+) {
+	if claimPath == "" || claimPath == argPath {
+		return
+	}
+	// The binding is read by its own ID rather than by the path, because
+	// taking the terminal use above has already retired the path: the claim
+	// is spent, and the only name left for it is the one the use carries.
+	binding, ok := b.releaseBindingByID[use.BindingID]
+	if !ok || binding.ValueID == "" {
+		return
+	}
+	for _, input := range b.ops[opIndex].Inputs {
+		if releaseOperationValueMatches(binding.ValueID, input) {
+			return
+		}
+	}
+	b.ops[opIndex].Inputs = append(b.ops[opIndex].Inputs, binding.ValueID)
+}
+
+// consumedReleasePathV1 names the value a `consume` argument hands over.
+//
+// For an owned allocation slice the argument itself is the claim, and the path
+// is the argument's own. For an aggregate the claim sits on one field inside
+// it -- the frame that built it bound `box.bytes`, not `box` -- so the path
+// the callee takes is that field's. The aggregate is by construction the
+// one-owned-field shape, because that is the only shape the checker's consume
+// sink proof admits and the only one a parameter release descriptor is seeded
+// for.
+//
+// An argument with no path of its own -- a literal, a call result -- keeps the
+// empty string and fails the live-binding check below, which is the honest
+// answer: nothing in this frame holds the claim it would hand over.
+func (b *builder) consumedReleasePathV1(path string, typeName string) string {
+	claimPath, _ := b.consumedReleaseClaimV1(path, typeName)
+	return claimPath
+}
+
+// consumedReleaseClaimV1 is the same question with the claim's type attached,
+// for the callee half, which has to bind the field as well as name it.
+func (b *builder) consumedReleaseClaimV1(
+	path string,
+	typeName string,
+) (string, string) {
+	if path == "" || typeName == "" || plirOwnedAllocationSliceType(typeName) {
+		return path, typeName
+	}
+	fieldName, fieldType, single := semantics.AggregateEscapeOwnedFieldV1(
+		typeName,
+		b.types,
+	)
+	if !single {
+		return path, typeName
+	}
+	return path + "." + fieldName, fieldType
+}
+
+// semanticStringAtV1 reads one entry out of a signature list that may be
+// shorter than the argument list it is read beside.
+func semanticStringAtV1(values []string, index int) string {
+	if index < 0 || index >= len(values) {
+		return ""
+	}
+	return values[index]
+}
+
+// callAdoptsAggregateEscapeV1 reports whether the frame may take the release
+// claim an aggregate-returning call hands back.
+//
+// A call fed an allocation this frame still holds a binding for is a
+// pass-through: the caller keeps the claim on the value it handed over, and
+// the aggregate it gets back is an alias of it. Adopting a second claim there
+// would plan two releases for one allocation. A call fed nothing of this
+// frame's allocated whatever it returns, so the claim is new and this frame is
+// the only one that can close it. It mirrors the authority rule in
+// bindOwnedAllocationSliceProducerFieldsV1 exactly, so the checker and the
+// plan agree on which frame owns the allocation.
+func (b *builder) callAdoptsAggregateEscapeV1(call *frontend.CallExpr) bool {
+	if b == nil || call == nil {
+		return false
+	}
+	for _, arg := range call.Args {
+		if b.exprHoldsLiveReleaseBindingV1(arg) {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *builder) exprHoldsLiveReleaseBindingV1(expr frontend.Expr) bool {
+	if expr == nil {
+		return false
+	}
+	if path := exprPath(expr); path != "" {
+		if _, live := b.releaseBindingForValue(path); live {
+			return true
+		}
+	}
+	switch value := expr.(type) {
+	case *frontend.CallExpr:
+		for _, arg := range value.Args {
+			if b.exprHoldsLiveReleaseBindingV1(arg) {
+				return true
+			}
+		}
+	case *frontend.BinaryExpr:
+		return b.exprHoldsLiveReleaseBindingV1(value.Left) ||
+			b.exprHoldsLiveReleaseBindingV1(value.Right)
+	case *frontend.UnaryExpr:
+		return b.exprHoldsLiveReleaseBindingV1(value.X)
+	case *frontend.IndexExpr:
+		return b.exprHoldsLiveReleaseBindingV1(value.Base) ||
+			b.exprHoldsLiveReleaseBindingV1(value.Index)
+	case *frontend.FieldAccessExpr:
+		return b.exprHoldsLiveReleaseBindingV1(value.Base)
+	case *frontend.StructLitExpr:
+		for _, field := range value.Fields {
+			if b.exprHoldsLiveReleaseBindingV1(field.Value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// addAdoptedAggregateFieldValue declares the value the adopted claim is
+// anchored on: the owned field of the aggregate the call returned. The frame
+// has no local of its own for it -- the allocation was born in the callee --
+// so the field path is the only name the release plan can carry, and a value
+// under that name has to exist before the binding can reference it.
+func (b *builder) addAdoptedAggregateFieldValue(
+	ownerPath string,
+	fieldType string,
+	op Operation,
+) string {
+	id := valueID(ValueLocal, ownerPath)
+	if _, exists := b.values[id]; !exists {
+		b.addValue(Value{
+			ID:         id,
+			Kind:       ValueLocal,
+			Type:       fieldType,
+			Source:     op.Source,
+			Region:     "fn:" + b.fn.Name,
+			Provenance: Provenance{Kind: ProvenanceStack, Root: id},
+		})
+	}
+	return id
 }
 
 func (b *builder) attachLocalMoveReleaseLifecycle(

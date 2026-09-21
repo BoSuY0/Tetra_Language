@@ -1906,6 +1906,11 @@ func main() -> Int:
 	}, "surface frame pixels cannot escape via return")
 }
 
+// A frame built in this very function now carries a release claim on its
+// pixels -- the aggregate escape gave `begin_frame` a return release
+// descriptor, and the caller adopts it under `frame.pixels`. So the general
+// owned-slice rule reaches this assignment first and refuses it there. The
+// escape is still refused, one rule earlier and for a stricter reason.
 func TestSurfaceFramePixelsCannotEscapeViaInoutAssignment(t *testing.T) {
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
@@ -1914,6 +1919,26 @@ import lib.core.surface as surface
 func leak(win: borrow surface.Surface, out: inout []u8) -> Int
 uses alloc, mem, surface:
     let frame: surface.Frame = surface.begin_frame(win)
+    out = frame.pixels
+    return 0
+
+func main() -> Int:
+    return 0
+`,
+	}, "owned slice inout assignment to 'out' is unsupported")
+}
+
+// The surface-specific rule with the frame arriving from somewhere else, so
+// that nothing in this function holds a claim on its pixels and the general
+// rule has nothing to say. Measured: this is the spelling that still reaches
+// surfaceFramePixelsEscapeExpr.
+func TestSurfaceBorrowedFramePixelsCannotEscapeViaInoutAssignment(t *testing.T) {
+	requireSurfaceCheckErrorContains(t, map[string]string{
+		"app/main.t4": `module app.main
+import lib.core.surface as surface
+
+func leak(frame: borrow surface.Frame, out: inout []u8) -> Int
+uses alloc, mem, surface:
     out = frame.pixels
     return 0
 
@@ -2190,6 +2215,11 @@ uses alloc, mem, surface:
 	}, "cannot use consumed value 'ctx.frame.height'")
 }
 
+// Binding the pixels to a local now moves the claim the frame was adopted
+// with, so presenting the frame afterwards is a use of something already
+// consumed and the ownership checker says so before the surface rule is
+// reached. The alias is still refused, and the DrawContext sibling below
+// still pins the surface-specific diagnostic.
 func TestSurfaceFramePixelsAliasCannotBeUsedAfterPresent(t *testing.T) {
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
@@ -2205,7 +2235,7 @@ uses alloc, mem, surface:
     let closed: Int = surface.close(win)
     return presented + closed
 `,
-	}, "surface frame pixels alias 'pixels' cannot be used after frame 'frame' was presented")
+	}, "cannot use consumed value 'frame.pixels'")
 }
 
 func TestSurfaceDrawContextFramePixelsAliasCannotBeUsedAfterPresent(t *testing.T) {

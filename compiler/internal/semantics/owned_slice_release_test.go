@@ -1374,15 +1374,20 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("Check generic aggregate quarantine: %v", err)
 	}
-	for _, name := range []string{"wrap", "main"} {
-		if checked.FuncSigs[name].ReleaseLifecycleUnsupported !=
-			ReleaseLifecycleUnsupportedAggregateTransferV1 {
-			t.Fatalf(
-				"%s release quarantine = %q",
-				name,
-				checked.FuncSigs[name].ReleaseLifecycleUnsupported,
-			)
-		}
+	if checked.FuncSigs["wrap"].ReleaseLifecycleUnsupported !=
+		ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		t.Fatalf(
+			"wrap release quarantine = %q",
+			checked.FuncSigs["wrap"].ReleaseLifecycleUnsupported,
+		)
+	}
+	// The caller is clear from the eighteenth slice on. `wrap` does not
+	// consume `source`, so `main` still holds the allocation it made, reads
+	// it back through a binding that never moved, and releases it once; the
+	// struct it received is an alias it never frees. Measured: this exact
+	// program builds and exits zero on both lanes.
+	if got := checked.FuncSigs["main"].ReleaseLifecycleUnsupported; got != "" {
+		t.Fatalf("main release quarantine = %q, want none", got)
 	}
 }
 
@@ -1479,8 +1484,8 @@ struct Outer:
 struct GenericBox<T>:
     value: T
 
-func observe(box: Box) -> Int:
-    return box.bytes.len
+func hand_back(box: Box) -> Box:
+    return box
 
 func branch(box: consume Outer, flag: Bool) -> Int:
     if flag:
@@ -1509,8 +1514,15 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("Check aggregate parameter signature quarantine: %v", err)
 	}
+	// This list used to open with `observe(box: Box) -> Int`, a frame that
+	// reads a field out of the aggregate and returns a scalar. The
+	// seventeenth slice cleared that shape: such a frame holds no release
+	// at all, so pinning it as unsupported recorded a limitation as if it
+	// were a contract. The parameter shape this test is about is unchanged
+	// -- `hand_back` still takes the aggregate by value -- but it also
+	// carries the allocation back out, which is what keeps it quarantined.
 	for _, name := range []string{
-		"observe",
+		"hand_back",
 		"branch",
 		"generic_observe",
 		"generic_optional",

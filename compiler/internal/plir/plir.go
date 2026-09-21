@@ -1313,6 +1313,31 @@ func (b *builder) function() (Function, error) {
 			b.fn,
 			b.funcs,
 			b.types,
+		) &&
+		!semantics.CheckedFunctionHasCanonicalBlockLocalReleaseLifecycleV1(
+			b.fn,
+			b.funcs,
+			b.types,
+		) &&
+		!semantics.CheckedFunctionHasCanonicalBranchDiamondReleaseLifecycleV1(
+			b.fn,
+			b.funcs,
+			b.types,
+		) &&
+		!semantics.CheckedFunctionHasCanonicalCleanupOnlyReleaseLifecycleV1(
+			b.fn,
+			b.funcs,
+			b.types,
+		) &&
+		!semantics.CheckedFunctionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
+			b.fn,
+			b.funcs,
+			b.types,
+		) &&
+		!semantics.CheckedFunctionHasCanonicalAggregateEscapeV1(
+			b.fn,
+			b.funcs,
+			b.types,
 		) {
 		return Function{}, fmt.Errorf(
 			("plir: %s materialized control-flow release lifecycle lacks " +

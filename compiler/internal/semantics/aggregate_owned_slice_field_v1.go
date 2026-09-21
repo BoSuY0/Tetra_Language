@@ -10,9 +10,13 @@ import (
 // rejects it and the allocation can never be released; the source local would
 // also keep an authority it no longer owns, which is a double release.
 //
-// Only a literal construction is tracked. A value that arrives from a call or
-// any other expression has no per-field provenance here, so its fields keep no
-// authority and the release quarantine still covers it.
+// Two constructions are tracked. A literal written here names the local each
+// field took its allocation from, so the field and the local are recorded as
+// one alias. A call to a frame that allocated the aggregate itself names no
+// local at all -- the allocation was born there and arrives owned -- so the
+// field takes the authority outright, with nothing to alias it to. Every other
+// expression has no per-field provenance here, so its fields keep no authority
+// and the release quarantine still covers it.
 //
 // Construction deliberately does not consume the source local: main keeps the
 // source readable afterwards and covers the aggregate with the release
@@ -35,12 +39,23 @@ func bindOwnedAllocationSliceAggregateFieldsV1(
 		return
 	}
 	clearOwnedAllocationSliceFieldsV1(target, state)
-	literal, ok := expr.(*frontend.StructLitExpr)
-	if !ok {
-		return
-	}
 	info := types[typeName]
 	if info == nil || info.Kind != TypeStruct {
+		return
+	}
+	literal, ok := expr.(*frontend.StructLitExpr)
+	if !ok {
+		bindOwnedAllocationSliceProducerFieldsV1(
+			target,
+			typeName,
+			expr,
+			info,
+			funcs,
+			types,
+			module,
+			imports,
+			state,
+		)
 		return
 	}
 	for _, init := range literal.Fields {
@@ -65,6 +80,67 @@ func bindOwnedAllocationSliceAggregateFieldsV1(
 		if source, ok := resourcePathForExpr(init.Value); ok && source != path {
 			state.bindOwnershipAlias(path, source)
 		}
+	}
+}
+
+// bindOwnedAllocationSliceProducerFieldsV1 gives a frame the release authority
+// over an aggregate a call allocated for it.
+//
+// A frame that builds the aggregate out of its own locals keeps the authority
+// on those locals and the field is recorded as an alias of one. A frame that
+// allocated nothing has no such local: the allocation was born in the callee
+// and left inside the returned value, so the authority has to land on the
+// field path itself or nothing in this frame can ever release it -- `drop`
+// answers "drop requires owned allocation authority" and the allocation
+// outlives the program.
+//
+// The condition that keeps this from doubling an authority is the argument
+// list. A call handed an allocation this frame still owns is a pass-through:
+// the caller keeps the authority on the local it handed over, and granting the
+// field one as well would put two claims on one allocation. So authority moves
+// only when every argument is something this frame does not own.
+func bindOwnedAllocationSliceProducerFieldsV1(
+	target string,
+	typeName string,
+	expr frontend.Expr,
+	info *TypeInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) {
+	call, isCall := expr.(*frontend.CallExpr)
+	if !isCall {
+		return
+	}
+	name, err := resolveCheckedCallName(
+		call.Name, funcs, module, imports, call.At,
+	)
+	if err != nil {
+		return
+	}
+	sig, found := funcs[name]
+	if !found || sig.ReturnType != typeName ||
+		semanticNormalizeOwnership(sig.ReturnOwnership) == "borrow" {
+		return
+	}
+	for _, arg := range call.Args {
+		if ownedAllocationSliceExprHasAuthority(
+			arg,
+			funcs,
+			module,
+			imports,
+			state,
+		) {
+			return
+		}
+	}
+	for _, field := range info.Fields {
+		if !ownedAllocationSliceType(field.TypeName) {
+			continue
+		}
+		state.ownedAllocationSlices[target+"."+field.Name] = true
 	}
 }
 

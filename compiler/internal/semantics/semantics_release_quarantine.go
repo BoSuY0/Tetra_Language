@@ -30,11 +30,23 @@ func seedAggregateReleaseQuarantine(
 			if !ok {
 				continue
 			}
+			// The signature rule marks a by-value aggregate parameter
+			// without reading the body. A frame that owns nothing of its
+			// own holds no release at all, so there is nothing for the
+			// canonical lowering to get wrong; see
+			// functionHasCanonicalNonOwningAggregateFrameV1.
 			needsSignatureQuarantine :=
-				functionSignatureNeedsAggregateReleaseQuarantine(
+				(functionSignatureNeedsAggregateReleaseQuarantine(
 					sig,
 					types,
-				) || genericFunctionSignatureMayCarryAggregateAuthority(fn)
+				) && !functionHasCanonicalNonOwningAggregateFrameV1(
+					fn,
+					sig,
+					funcs,
+					types,
+					file.Module,
+					imports,
+				)) || genericFunctionSignatureMayCarryAggregateAuthority(fn)
 			needsBodyQuarantine := len(fn.TypeParams) != 0 &&
 				genericFunctionNeedsAggregateReleaseQuarantine(
 					fn,
@@ -422,6 +434,65 @@ func functionNeedsControlFlowReleaseQuarantine(
 	) {
 		return false
 	}
+	if functionHasCanonicalBlockLocalReleaseLifecycleV1(
+		fn,
+		sig,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
+	if functionHasCanonicalBranchDiamondReleaseLifecycleV1(
+		fn,
+		sig,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
+	if functionHasCanonicalCleanupOnlyReleaseLifecycleV1(
+		fn,
+		sig,
+		funcs,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
+	// The aggregate proof reads the whole body, nested statements included,
+	// and admits control flow only where it cannot change what the frame
+	// owns: no birth, no drop and no rebinding inside a branch or a loop. A
+	// frame it admits therefore holds the same single owner on every path,
+	// which is the claim this quarantine exists to doubt.
+	if functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
+		fn,
+		sig,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
+	// The escape proof reads the whole body the same way and answers the
+	// same doubt from the other side: the frame keeps no owner at all. It
+	// admits a branch or a loop only where neither a birth nor an exit
+	// stands, so the single allocation is made on the path that always runs
+	// and handed out at the single exit, whichever way the control flow
+	// went. Asking through the wrapper keeps this and the aggregate
+	// transfer carve-out reading the one decision the descriptor records.
+	if functionClearsAggregateEscapeQuarantineV1(
+		fn,
+		sig,
+		funcs,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
 	for index, ownership := range sig.ParamOwnership {
 		if index >= len(sig.ParamTypes) {
 			continue
@@ -509,7 +580,12 @@ func releaseQuarantineStmtsContainControlFlow(stmts []frontend.Stmt) bool {
 				return true
 			}
 		case *frontend.AssignStmt:
-			if releaseQuarantineExprContainsControlFlow(value.Value) {
+			// The target is an expression too: an index path can hold
+			// arbitrary control flow, and a compound assignment keeps its
+			// original right-hand side in a second field.
+			if releaseQuarantineExprContainsControlFlow(value.Target) ||
+				releaseQuarantineExprContainsControlFlow(value.Value) ||
+				releaseQuarantineExprContainsControlFlow(value.CompoundValue) {
 				return true
 			}
 		case *frontend.ReturnStmt:
@@ -548,6 +624,22 @@ func releaseQuarantineStmtsContainControlFlow(stmts []frontend.Stmt) bool {
 			if releaseQuarantineStmtsContainControlFlow(value.Body) {
 				return true
 			}
+		case *frontend.ExpectStmt:
+			if releaseQuarantineExprContainsControlFlow(value.Cond) {
+				return true
+			}
+		case *frontend.BreakStmt, *frontend.ContinueStmt:
+			// Both leave the enclosing body. They are legal only inside a loop,
+			// which already answers true at that level, but this walker also
+			// descends into island, unsafe and defer bodies, so neither may
+			// reach the default and be read as straight line.
+			return true
+		default:
+			// This answer opens the whole quarantine: false here skips every
+			// check below it. A statement shape this walker does not know is
+			// therefore assumed to carry control flow, so a statement kind
+			// added later is quarantined until someone classifies it.
+			return true
 		}
 	}
 	return false

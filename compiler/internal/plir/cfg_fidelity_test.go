@@ -418,11 +418,16 @@ func TestVerifyCFGRejectsOperationInTwoBlocks(t *testing.T) {
 // an owned slice is not a raw Memory lifecycle problem, and used to be
 // reported as one.
 //
-// The fixture is a loop whose body returns. The plain read-then-drop loop that
-// once stood here is now proven by the loop-local lane and compiles, so it can
-// no longer witness a rejection. A body that returns still fails the loop-local
-// proof, on its CFG shape rather than on owner confinement, which keeps this a
-// test of which proof gets named rather than of any one rejection reason.
+// The fixture is built from a loop the compiler accepts, then moved out of
+// shape by hand: the release is relocated to the loop exit block, which leaves
+// the owner live across the backedge.
+//
+// It is built that way because no source program reaches this path any more.
+// Every owned-slice loop the semantic predicates admit is now also proven by
+// PLIR, and every one they decline keeps the quarantine and never reaches the
+// verifier. Relocating the release reproduces the exact CFG the selector has to
+// describe without depending on a semantics/PLIR disagreement that should not
+// exist.
 
 func TestLoopReleaseFailureReportsLoopLocalDiagnostic(t *testing.T) {
 	checked := checkedProgram(t, `
@@ -432,13 +437,17 @@ uses alloc, mem:
     while index < 8:
         var a: []u8 = core.make_u8(16)
         drop(a)
-        return 0
+        index = index + 1
     return index - 8
 `)
 	prog, err := FromCheckedProgram(checked)
 	if err != nil {
 		t.Fatalf("FromCheckedProgram: %v", err)
 	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram(accepted loop) = %v, want the fixture to start valid", err)
+	}
+	moveReleaseToLoopExit(t, prog)
 	verifyErr := VerifyProgram(prog)
 	if verifyErr == nil {
 		t.Fatalf("VerifyProgram = nil, want the loop-local proof to reject")
@@ -450,14 +459,23 @@ uses alloc, mem:
 			got,
 		)
 	}
-	if !strings.Contains(got, "canonical release loop") {
+	if !strings.Contains(got, "loop binding") {
 		t.Fatalf("VerifyProgram error = %q, want the loop-local diagnostic", got)
+	}
+	if strings.Contains(got, "block binding") {
+		t.Fatalf(
+			"VerifyProgram error = %q, want the loop proof named for a function with a while header",
+			got,
+		)
 	}
 }
 
 func TestNonStraightLineReleaseLifecycleErrorSelection(t *testing.T) {
 	loopErr := errors.New("loop-local failure")
 	rawErr := errors.New("raw failure")
+	blockErr := errors.New("block-local failure")
+	branchErr := errors.New("branch failure")
+	cleanupErr := errors.New("cleanup-only failure")
 
 	for _, tc := range []struct {
 		name string
@@ -488,7 +506,33 @@ func TestNonStraightLineReleaseLifecycleErrorSelection(t *testing.T) {
 			want: "raw failure",
 		},
 		{
-			name: "neither signal reports both failures",
+			name: "owned slice bindings with no loop pick the block-local proof",
+			fn: Function{
+				Name:   "branched",
+				Blocks: []BasicBlock{{ID: "entry", Kind: "entry"}},
+				ReleaseBindings: []ReleaseBindingV1{
+					{ID: "b0", TypeName: "[]u8"},
+					{ID: "b1", TypeName: "[]i32"},
+				},
+			},
+			want: "block-local failure",
+		},
+		{
+			name: "owned slice bindings across a join pick the branch proof",
+			fn: Function{
+				Name: "diamond",
+				Blocks: []BasicBlock{
+					{ID: "entry", Kind: "entry"},
+					{ID: "join", Kind: "if_join"},
+				},
+				ReleaseBindings: []ReleaseBindingV1{
+					{ID: "b0", TypeName: "[]u8"},
+				},
+			},
+			want: "branch failure",
+		},
+		{
+			name: "no signal reports every failure",
 			fn: Function{
 				Name:   "mixed",
 				Blocks: []BasicBlock{{ID: "entry", Kind: "entry"}},
@@ -497,14 +541,117 @@ func TestNonStraightLineReleaseLifecycleErrorSelection(t *testing.T) {
 					{ID: "b1", TypeName: "[]u8"},
 				},
 			},
-			want: "loop-local: loop-local failure; closed raw Memory: raw failure",
+			want: "loop-local: loop-local failure; closed raw Memory: raw failure; " +
+				"block-local: block-local failure; branch: branch failure; " +
+				"cleanup-only: cleanup-only failure",
+		},
+		{
+			// A function that births a binding and never retires one was
+			// never a candidate for the four proofs that start from a drop.
+			// This signal is read before every other, including the while
+			// header this row also carries, because a loop around a planned
+			// release is still a planned release.
+			name: "a birth with no drop picks the cleanup-only proof",
+			fn: Function{
+				Name:   "planned",
+				Blocks: []BasicBlock{{ID: "h", Kind: "while_header"}},
+				ReleaseBindings: []ReleaseBindingV1{
+					{ID: "b0", TypeName: "[]u8"},
+				},
+				Ops: []Operation{{
+					ID:   "op0",
+					Kind: OpAllocIntent,
+					ReleaseUses: []ReleaseUseV1{
+						{Role: ReleaseUseProduce, BindingID: "b0"},
+					},
+				}},
+			},
+			want: "cleanup-only failure",
+		},
+		{
+			// One drop is enough to take it back out again, even though
+			// every other use is a produce.
+			name: "a drop beside a birth leaves the cleanup-only proof",
+			fn: Function{
+				Name:   "dropped",
+				Blocks: []BasicBlock{{ID: "h", Kind: "while_header"}},
+				ReleaseBindings: []ReleaseBindingV1{
+					{ID: "b0", TypeName: "[]u8"},
+				},
+				Ops: []Operation{{
+					ID:   "op0",
+					Kind: OpAllocIntent,
+					ReleaseUses: []ReleaseUseV1{
+						{Role: ReleaseUseProduce, BindingID: "b0"},
+						{Role: ReleaseUseDrop, BindingID: "b0"},
+					},
+				}},
+			},
+			want: "loop-local failure",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := nonStraightLineReleaseLifecycleError(tc.fn, loopErr, rawErr).Error()
+			got := nonStraightLineReleaseLifecycleError(
+				tc.fn,
+				loopErr,
+				rawErr,
+				blockErr,
+				branchErr,
+				cleanupErr,
+			).Error()
 			if !strings.Contains(got, tc.want) {
 				t.Fatalf("error = %q, want it to contain %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// moveReleaseToLoopExit relocates the single release operation of the single
+// function into the loop exit block. The operation keeps its identity and its
+// release use, so the CFG stays structurally valid and only the lifecycle
+// proofs can object.
+func moveReleaseToLoopExit(t *testing.T, prog *Program) {
+	t.Helper()
+	if len(prog.Funcs) != 1 {
+		t.Fatalf("program has %d functions, want 1", len(prog.Funcs))
+	}
+	fn := &prog.Funcs[0]
+	releaseID := ""
+	for index := range fn.Ops {
+		if fn.Ops[index].Kind != OpRelease {
+			continue
+		}
+		if releaseID != "" {
+			t.Fatalf("function %s has more than one release operation", fn.Name)
+		}
+		releaseID = fn.Ops[index].ID
+	}
+	if releaseID == "" {
+		t.Fatalf("function %s has no release operation", fn.Name)
+	}
+	exit := -1
+	for index := range fn.Blocks {
+		if fn.Blocks[index].Kind == "while_after" {
+			exit = index
+		}
+	}
+	if exit < 0 {
+		t.Fatalf("function %s has no loop exit block", fn.Name)
+	}
+	for index := range fn.Blocks {
+		kept := make([]string, 0, len(fn.Blocks[index].Ops))
+		for _, opID := range fn.Blocks[index].Ops {
+			if opID != releaseID {
+				kept = append(kept, opID)
+			}
+		}
+		fn.Blocks[index].Ops = kept
+	}
+	exitBlock := &fn.Blocks[exit]
+	exitBlock.Ops = append([]string{releaseID}, exitBlock.Ops...)
+	for index := range fn.Ops {
+		if fn.Ops[index].ID == releaseID {
+			fn.Ops[index].Block = exitBlock.ID
+		}
 	}
 }

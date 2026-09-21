@@ -313,6 +313,30 @@ func (b *builder) mergeLocalProofState(
 	}
 }
 
+// mergeLocalProofStatesV1 folds an N-way join down to the pairwise merge a
+// two-arm branch already uses. The pairwise rules -- and for zero, equal-or-drop
+// for the constant and length facts, or for the external and invalid marks --
+// are associative, so the order of the fold does not change the result.
+//
+// With no arm reaching the join, nothing there can read the state at all, and
+// the state at the branch is kept so that a dead continuation still walks.
+func (b *builder) mergeLocalProofStatesV1(
+	arms []localProofState,
+	branchState localProofState,
+) {
+	if len(arms) == 0 {
+		b.restoreLocalProofState(branchState)
+		return
+	}
+	merged := arms[0]
+	for _, arm := range arms[1:] {
+		b.restoreLocalProofState(merged)
+		b.mergeLocalProofState(merged, arm)
+		merged = b.snapshotLocalProofState()
+	}
+	b.restoreLocalProofState(merged)
+}
+
 func cloneBoolMap(in map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(in))
 	for key, value := range in {

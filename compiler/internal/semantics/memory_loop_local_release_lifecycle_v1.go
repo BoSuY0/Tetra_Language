@@ -85,6 +85,16 @@ func loopLocalBodyClosesEveryOwnerV1(
 			if !owns {
 				continue
 			}
+			// The owner must be born by an allocation here. An initialiser
+			// that only receives storage created elsewhere -- a call to a user
+			// function returning an owned slice -- is a transfer, and the PLIR
+			// proof rejects it as an escaping or borrowed binding. Admitting
+			// it here would lift the quarantine from a function the verifier
+			// then refuses, which surfaces as an internal consistency error
+			// rather than as a diagnostic.
+			if !blockLocalBirthIsAllocationV1(value.Value) {
+				return false
+			}
 			if _, exists := owners[value.Name]; exists {
 				return false
 			}
@@ -225,6 +235,52 @@ func loopLocalExprMentionsNameOutsideElementPathV1(
 			}
 		}
 		return false
+	case *frontend.CatchExpr:
+		// A catch reads its call, then the guard and the value of whichever
+		// arm accepts the error. The two locals it names -- the success result
+		// and the bound error -- are read the same way the match walker reads
+		// its scrutinee and result.
+		if value.ErrorLocal == name || value.ResultLocal == name ||
+			loopLocalExprMentionsNameOutsideElementPathV1(value.Call, name) {
+			return true
+		}
+		for index := range value.Cases {
+			catchCase := &value.Cases[index]
+			if loopLocalExprMentionsNameOutsideElementPathV1(
+				catchCase.Guard,
+				name,
+			) ||
+				loopLocalExprMentionsNameOutsideElementPathV1(
+					catchCase.Value,
+					name,
+				) {
+				return true
+			}
+		}
+		return false
+	case *frontend.MatchExpr:
+		// The scrutinee, then one arm's guard and value: that is everything a
+		// match expression reads. Each is put to the same element-path
+		// question, so `a[i]` inside an arm stays a read through the owner and
+		// a bare `a` there stays a mention of the owner itself.
+		if value.ScrutineeLocal == name || value.ResultLocal == name ||
+			loopLocalExprMentionsNameOutsideElementPathV1(value.Value, name) {
+			return true
+		}
+		for index := range value.Cases {
+			matchCase := &value.Cases[index]
+			if loopLocalExprMentionsNameOutsideElementPathV1(
+				matchCase.Guard,
+				name,
+			) ||
+				loopLocalExprMentionsNameOutsideElementPathV1(
+					matchCase.Value,
+					name,
+				) {
+				return true
+			}
+		}
+		return false
 	default:
 		return true
 	}
@@ -244,7 +300,12 @@ func releaseQuarantineStmtIsStraightLineV1(stmt frontend.Stmt) bool {
 	case *frontend.LetStmt:
 		return !releaseQuarantineExprContainsControlFlow(value.Value)
 	case *frontend.AssignStmt:
-		return !releaseQuarantineExprContainsControlFlow(value.Value)
+		// The target is an expression too, and a compound assignment keeps its
+		// original right-hand side in a second field. Both can hide control
+		// flow, so neither may go unjudged.
+		return !releaseQuarantineExprContainsControlFlow(value.Target) &&
+			!releaseQuarantineExprContainsControlFlow(value.Value) &&
+			!releaseQuarantineExprContainsControlFlow(value.CompoundValue)
 	case *frontend.ExprStmt:
 		return !releaseQuarantineExprContainsControlFlow(value.Expr)
 	case *frontend.PrintStmt:
@@ -346,6 +407,42 @@ func loopLocalExprMentionsNameV1(expr frontend.Expr, name string) bool {
 	case *frontend.StructLitExpr:
 		for _, field := range value.Fields {
 			if loopLocalExprMentionsNameV1(field.Value, name) {
+				return true
+			}
+		}
+		return false
+	case *frontend.CatchExpr:
+		// The same decomposition as the match arm below, over a catch's call
+		// and arms. A payload pattern can shadow the name inside one arm's
+		// value; counting a read there as a mention anyway only ever refuses
+		// more, which is the safe direction.
+		if value.ErrorLocal == name || value.ResultLocal == name ||
+			loopLocalExprMentionsNameV1(value.Call, name) {
+			return true
+		}
+		for index := range value.Cases {
+			catchCase := &value.Cases[index]
+			if loopLocalExprMentionsNameV1(catchCase.Guard, name) ||
+				loopLocalExprMentionsNameV1(catchCase.Value, name) {
+				return true
+			}
+		}
+		return false
+	case *frontend.MatchExpr:
+		// A match expression reads its scrutinee, then the guard and the value
+		// of whichever arm accepts. Those are all of it, so decomposing them is
+		// complete. A pattern that binds a payload name equal to the one asked
+		// about shadows it inside that arm's value, and a read there names a
+		// different value; counting it as a mention anyway only ever refuses
+		// more, which is the safe direction.
+		if value.ScrutineeLocal == name || value.ResultLocal == name ||
+			loopLocalExprMentionsNameV1(value.Value, name) {
+			return true
+		}
+		for index := range value.Cases {
+			matchCase := &value.Cases[index]
+			if loopLocalExprMentionsNameV1(matchCase.Guard, name) ||
+				loopLocalExprMentionsNameV1(matchCase.Value, name) {
 				return true
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"tetra_language/compiler/internal/frontend"
@@ -173,10 +174,12 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.ReturnStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markAggregateEscape(s.Value, &state)
 		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))
 		state.stopped = true
 	case *frontend.ThrowStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markAggregateEscape(s.Value, &state)
 		p.emitCleanupEdge("throw", s.At, state, 0, 0, exprPath(s.Value))
 		state.stopped = true
 	case *frontend.IfStmt:
@@ -188,6 +191,18 @@ func (p *cleanupPlanBuilder) walkStmt(
 		if len(s.Else) > 0 && thenState.stopped && elseState.stopped {
 			state.stopped = true
 		}
+		var reaching []cleanupPlanState
+		if !thenState.stopped {
+			reaching = append(reaching, thenState)
+		}
+		if len(s.Else) == 0 {
+			// The path that skips the then arm reaches the join carrying the
+			// state as it stood before the branch.
+			reaching = append(reaching, p.cloneState(state))
+		} else if !elseState.stopped {
+			reaching = append(reaching, elseState)
+		}
+		state = p.mergeBranchCleanupState(state, reaching)
 	case *frontend.IfLetStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		thenState := p.cloneState(state)
@@ -197,17 +212,41 @@ func (p *cleanupPlanBuilder) walkStmt(
 		if len(s.Else) > 0 && thenState.stopped && elseState.stopped {
 			state.stopped = true
 		}
+		var reaching []cleanupPlanState
+		if !thenState.stopped {
+			reaching = append(reaching, thenState)
+		}
+		if len(s.Else) == 0 {
+			// The path on which the pattern did not match reaches the join
+			// carrying the state as it stood before the test.
+			reaching = append(reaching, p.cloneState(state))
+		} else if !elseState.stopped {
+			reaching = append(reaching, elseState)
+		}
+		state = p.mergeBranchCleanupState(state, reaching)
 	case *frontend.MatchStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		if next, ok := p.walkClosedMemoryRawFreeResultMatchV1(s, state); ok {
 			return next
 		}
+		var reaching []cleanupPlanState
 		for i := range s.Cases {
 			c := &s.Cases[i]
 			p.walkExprForTransfers(c.Guard, &state)
 			caseState := p.cloneState(state)
-			p.walkBlock(c.Body, c.At, caseState)
+			caseState = p.walkBlock(c.Body, c.At, caseState)
+			if !caseState.stopped {
+				reaching = append(reaching, caseState)
+			}
 		}
+		if !p.builder.matchStatementIsClosedV1(s) || len(s.Cases) == 0 {
+			// The path that matched no arm reaches the join carrying the state
+			// as it stood before the first test.
+			reaching = append(reaching, p.cloneState(state))
+		} else if len(reaching) == 0 {
+			state.stopped = true
+		}
+		state = p.mergeBranchCleanupState(state, reaching)
 	case *frontend.WhileStmt:
 		p.walkExprForTransfers(s.Cond, &state)
 		bodyState := p.cloneState(state)
@@ -264,6 +303,87 @@ func (p *cleanupPlanBuilder) walkStmt(
 		state = p.walkBlock(s.Body, s.At, state)
 	}
 	return state
+}
+
+// mergeBranchCleanupState carries out of a branch what every arm that reaches
+// the join agrees on.
+//
+// Each arm is walked on its own clone, so an owner a branch arm released was
+// retired only inside that clone. Discarding the clones left the owner live
+// after the branch, and the frame at the next return freed an allocation the
+// arm had already freed -- the runtime reports that as
+// double_drop_or_invalid_block_state. Keeping an arm's retirement
+// unconditionally is the opposite error: the other arm never released it, so
+// that path would leak.
+//
+// The answer is the agreement. An owner survives the join only where every
+// reaching arm still holds it, so an owner released on one arm and not the
+// other stays live and the frame still covers the path that needs it. An arm
+// that returned, threw, broke or continued never reaches the join and does not
+// vote. Owners an arm declared itself are scoped to that arm and never
+// survive, because the merge only ever keeps owners the branch started with.
+func (p *cleanupPlanBuilder) mergeBranchCleanupState(
+	before cleanupPlanState,
+	reaching []cleanupPlanState,
+) cleanupPlanState {
+	if p == nil {
+		return before
+	}
+	out := p.cloneState(before)
+	out.stopped = before.stopped
+	if len(reaching) == 0 {
+		// No arm reaches the join, so nothing after the branch runs.
+		out.stopped = true
+		return out
+	}
+	kept := make([]cleanupPlanItem, 0, len(out.owners))
+	for _, owner := range out.owners {
+		held := true
+		for _, arm := range reaching {
+			if !cleanupOwnersHoldV1(arm.owners, owner) {
+				held = false
+				break
+			}
+		}
+		if held {
+			kept = append(kept, owner)
+		}
+	}
+	out.owners = kept
+	moved := map[string]bool{}
+	for path := range reaching[0].moved {
+		retiredEverywhere := true
+		for _, arm := range reaching[1:] {
+			if !arm.moved[path] {
+				retiredEverywhere = false
+				break
+			}
+		}
+		if retiredEverywhere {
+			moved[path] = true
+		}
+	}
+	// What was already retired before the branch stays retired: no arm can
+	// give an owner back.
+	for path := range before.moved {
+		moved[path] = true
+	}
+	out.moved = moved
+	return out
+}
+
+// cleanupOwnersHoldV1 reports whether a list still carries one owner. Identity
+// is the owner path together with the release binding it closes, so two births
+// of the same name are not mistaken for each other.
+func cleanupOwnersHoldV1(owners []cleanupPlanItem, want cleanupPlanItem) bool {
+	for _, owner := range owners {
+		if owner.ownerPath == want.ownerPath &&
+			owner.releaseBindingID == want.releaseBindingID &&
+			owner.source == want.source && owner.kind == want.kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *cleanupPlanBuilder) pushLoopScope(state cleanupPlanState) {
@@ -354,14 +474,43 @@ func (p *cleanupPlanBuilder) consumeParamOwners() []cleanupPlanItem {
 		if param.Ownership != "consume" {
 			continue
 		}
-		if item, ok := p.nextReleaseOwnerItem(
-			param.Name,
-			"entry:param:"+param.Name,
-		); ok {
-			out = append(out, item)
+		for _, path := range p.consumeParamOwnerPaths(param.Name) {
+			if item, ok := p.nextReleaseOwnerItem(
+				path,
+				"entry:param:"+path,
+			); ok {
+				out = append(out, item)
+			}
 		}
 	}
 	return out
+}
+
+// consumeParamOwnerPaths names the owners one `consume` parameter carries in.
+//
+// A bare owned allocation slice parameter is the owner, and its own name is
+// the path. An aggregate parameter is not: the claim sits on a field inside
+// it, so the frame bound `box.bytes` and that is the name the plan has to
+// retire. Reading the births rather than the declared type keeps the two
+// halves from drifting -- whatever the release builder bound under this
+// parameter is exactly what gets released, and a parameter it bound nothing
+// for releases nothing.
+//
+// Sorting keeps the plan deterministic for a parameter that ever carries more
+// than one, the same way the adopting `let` does.
+func (p *cleanupPlanBuilder) consumeParamOwnerPaths(name string) []string {
+	if _, direct := p.builder.releaseBirthByOwner[name]; direct {
+		return []string{name}
+	}
+	prefix := name + "."
+	var paths []string
+	for path := range p.builder.releaseBirthByOwner {
+		if strings.HasPrefix(path, prefix) {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 func (p *cleanupPlanBuilder) nextReleaseOwnerItem(
@@ -410,20 +559,48 @@ func (p *cleanupPlanBuilder) aggregateFieldReleaseOwnerItems(
 	if p == nil || stmt == nil || stmt.Name == "" {
 		return nil
 	}
-	literal, ok := stmt.Value.(*frontend.StructLitExpr)
-	if !ok {
-		return nil
-	}
 	source := sourceString(stmt.At)
 	var items []cleanupPlanItem
-	for _, field := range literal.Fields {
-		item, born := p.nextReleaseOwnerItem(stmt.Name+"."+field.Name, source)
+	for _, path := range p.aggregateFieldOwnerPaths(stmt) {
+		item, born := p.nextReleaseOwnerItem(path, source)
 		if !born {
 			continue
 		}
 		items = append(items, item)
 	}
 	return items
+}
+
+// aggregateFieldOwnerPaths names the field paths a let may have births under.
+//
+// A literal supplies them in the order it was written, which is the order the
+// builder created the births in. A call supplies none -- there is no literal
+// to read -- so the births themselves are what names the field: an aggregate
+// adopted from a producer carries its claim on one field path and nothing
+// else in this frame refers to it. Sorting keeps the plan deterministic for a
+// frame that ever adopts more than one.
+func (p *cleanupPlanBuilder) aggregateFieldOwnerPaths(
+	stmt *frontend.LetStmt,
+) []string {
+	if literal, ok := stmt.Value.(*frontend.StructLitExpr); ok {
+		paths := make([]string, 0, len(literal.Fields))
+		for _, field := range literal.Fields {
+			paths = append(paths, stmt.Name+"."+field.Name)
+		}
+		return paths
+	}
+	if _, isCall := stmt.Value.(*frontend.CallExpr); !isCall {
+		return nil
+	}
+	prefix := stmt.Name + "."
+	var paths []string
+	for path := range p.builder.releaseBirthByOwner {
+		if strings.HasPrefix(path, prefix) {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	return paths
 }
 
 func (p *cleanupPlanBuilder) markIdentityTransfer(
@@ -434,6 +611,55 @@ func (p *cleanupPlanBuilder) markIdentityTransfer(
 		return
 	}
 	p.markTransferred(exprPath(expr), state)
+}
+
+// markAggregateEscape retires every owner a struct literal carries out of the
+// frame through an exit.
+//
+// `exprPath` answers with one path, and a struct literal has none: it is a
+// value built here out of several. So a `return Box(bytes: raw)` reached
+// `emitCleanupEdge` with an empty transfer path, nothing recorded `raw` as
+// having left, and the exit released the very allocation the returned value
+// points at. The caller then read freed memory.
+//
+// The field values are judged against the owners the frame actually holds,
+// not against the aggregate's declared field types: `state.owners` is what
+// the release builder bound, so a field that never carried an allocation
+// names no owner and nothing is retired for it. A literal nested inside
+// another is walked the same way, since it escapes with its parent.
+func (p *cleanupPlanBuilder) markAggregateEscape(
+	expr frontend.Expr,
+	state *cleanupPlanState,
+) {
+	literal, ok := expr.(*frontend.StructLitExpr)
+	if !ok || state == nil {
+		return
+	}
+	for _, field := range literal.Fields {
+		p.markAggregateEscape(field.Value, state)
+		path := exprPath(field.Value)
+		if path == "" || !cleanupStateOwnsPath(state, path) {
+			continue
+		}
+		p.markTransferred(path, state)
+	}
+}
+
+// cleanupStateOwnsPath reports whether the frame still holds a cleanup owner
+// that `path` names, either exactly or as the root of an aggregate field
+// owner. It mirrors the removal rule in markTransferred, so a path this
+// answers true for is one that retiring actually clears.
+func cleanupStateOwnsPath(state *cleanupPlanState, path string) bool {
+	if state == nil || path == "" {
+		return false
+	}
+	for _, owner := range state.owners {
+		if owner.ownerPath == path ||
+			strings.HasPrefix(owner.ownerPath, path+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *cleanupPlanBuilder) isOwnedAllocationLet(stmt *frontend.LetStmt) bool {

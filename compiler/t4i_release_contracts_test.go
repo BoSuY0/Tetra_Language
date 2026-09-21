@@ -725,6 +725,18 @@ uses alloc, mem:
 	}
 }
 
+// The library function here used to be a pure pass-through, `wrap(value) ->
+// Box(bytes: value)`. That shape is no longer quarantined: the allocation is
+// born in the *caller's* frame, so this frame holds no release for it, and
+// functionHasCanonicalAggregateParameterTransferV1 clears the marker. Pinning
+// it as unsupported recorded a limitation as if it were a contract.
+//
+// What this test is for -- a quarantine computed in a library crossing the
+// `.t4i` boundary and being re-read by the importer -- is unchanged, so the
+// body became the shape the quarantine actually protects: an allocation born
+// *here* and returned inside the struct. On the canonical release lane that is
+// a measured use-after-free (the plan frees it at the return and the caller
+// reads freed memory, rc=139 on linux-x64), which is why it is still refused.
 func TestImportedAggregateReleaseQuarantineSurvivesModuleBoundary(t *testing.T) {
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
@@ -732,8 +744,10 @@ module lib.buffers
 pub struct Box:
     bytes: []u8
 
-pub func wrap(value: []u8) -> Box:
-    return Box(bytes: value)
+pub func wrap(value: []u8) -> Box
+uses alloc, mem:
+    let copied: []u8 = core.make_u8(value.len)
+    return Box(bytes: copied)
 `), "lib/buffers.t4")
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
@@ -777,15 +791,355 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("CheckWorldOpt: %v", err)
 	}
+	if checked.FuncSigs["lib.buffers.wrap"].ReleaseLifecycleUnsupported !=
+		semantics.ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		t.Fatalf(
+			"imported aggregate quarantine = %q",
+			checked.FuncSigs["lib.buffers.wrap"].ReleaseLifecycleUnsupported,
+		)
+	}
+	// The caller is clear, and that is the eighteenth slice rather than a
+	// hole. `wrap` does not consume `source`, so `main` still holds the one
+	// allocation it made and reads it back through a binding that never
+	// moved; it never releases the struct it received. The hazard belongs to
+	// `wrap`, whose quarantine above is what stops the whole module from
+	// lowering -- measured: this program is still refused at build time on
+	// the canonical lane, naming `lib.buffers.wrap`.
+	if got := checked.FuncSigs["app.main.main"].
+		ReleaseLifecycleUnsupported; got != "" {
+		t.Fatalf("app.main.main quarantine = %q, want none", got)
+	}
+}
+
+// The other side of the boundary the test above moved: a pass-through carries
+// no quarantine, and the importer must see that too. Without this pin the
+// carve-out could silently regress into "quarantined again" and only the
+// corpus would notice.
+func TestImportedAggregatePassThroughCrossesTheBoundaryClear(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.buffers
+
+pub struct Box:
+    bytes: []u8
+
+pub func wrap(value: []u8) -> Box:
+    return Box(bytes: value)
+`), "lib/buffers.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		report.Functions[0].Contract.ReleaseLifecycleUnsupported != "" {
+		t.Fatalf(
+			"generated pass-through quarantine = %q",
+			report.Functions[0].Contract.ReleaseLifecycleUnsupported,
+		)
+	}
+
+	iface, err := frontend.ParseFile(ifaceRaw, "lib/buffers.t4i")
+	if err != nil {
+		t.Fatalf("ParseFile(interface): %v", err)
+	}
+	app, err := frontend.ParseFile([]byte(`
+module app.main
+import lib.buffers as buffers
+
+func main() -> Int
+uses alloc, mem:
+    let source: []u8 = core.make_u8(1)
+    let box: buffers.Box = buffers.wrap(source)
+    return box.bytes.len - 1
+`), "app/main.t4")
+	if err != nil {
+		t.Fatalf("ParseFile(app): %v", err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule:      "app.main",
+		Files:            []*frontend.FileAST{iface, app},
+		InterfaceModules: map[string]bool{"lib.buffers": true},
+		ByModule: map[string]*frontend.FileAST{
+			"lib.buffers": iface,
+			"app.main":    app,
+		},
+	}, semantics.CheckOptions{RequireMain: true})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
+	}
+	// The importing frame is the receiving half: it hands its owner over once
+	// and only reads the struct it gets back, so it is clear as well.
 	for _, name := range []string{"lib.buffers.wrap", "app.main.main"} {
-		if checked.FuncSigs[name].ReleaseLifecycleUnsupported !=
-			semantics.ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		if got := checked.FuncSigs[name].ReleaseLifecycleUnsupported; got != "" {
+			t.Fatalf("%s imported quarantine = %q, want none", name, got)
+		}
+	}
+}
+
+// A frame handed an aggregate it only reads holds no release at all, and the
+// seventeenth slice stopped quarantining one. Two separate rules used to mark
+// these functions and both are pinned here: `total` carries the aggregate as a
+// by-value parameter, which the signature rule marked without reading the
+// body, and `find` hands a borrowed one straight into a call, which marked the
+// calling frame at the argument.
+func TestImportedReadOnlyAggregateFrameCrossesTheBoundaryClear(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.stores
+
+pub struct Store:
+    words: []i32
+    count: Int
+
+pub func total(store: Store) -> Int:
+    return store.count
+
+pub func word_at(store: borrow Store, index: Int) -> i32:
+    if index < 0 || index >= store.count:
+        return 0
+    return store.words[index]
+
+pub func find(store: borrow Store, needle: i32) -> Int:
+    var index: Int = 0
+    while index < store.count:
+        if word_at(store, index) == needle:
+            return index
+        index = index + 1
+    return -1
+`), "lib/stores.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 3 {
+		t.Fatalf("generated %d contracts, want 3", len(report.Functions))
+	}
+	for _, fn := range report.Functions {
+		if fn.Contract.ReleaseLifecycleUnsupported != "" {
 			t.Fatalf(
-				"%s imported aggregate quarantine = %q",
-				name,
-				checked.FuncSigs[name].ReleaseLifecycleUnsupported,
+				"%s quarantine = %q, want none",
+				fn.Name,
+				fn.Contract.ReleaseLifecycleUnsupported,
 			)
 		}
+	}
+}
+
+// The eighteenth slice across the boundary. `build` allocates, hands the
+// allocation to a packer that does not consume it, reads the owner back, and
+// hands the struct it got to a reader -- the whole caller half in one frame.
+// The contract it publishes must say the release is canonical, because the
+// module that imports it reads this and nothing else.
+func TestImportedNonConsumingHandOffCrossesTheBoundaryClear(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.stores
+
+pub struct Store:
+    words: []i32
+    count: Int
+
+pub func pack(words: []i32, count: Int) -> Store:
+    return Store(words: words, count: count)
+
+pub func total(store: Store) -> Int:
+    return store.count
+
+pub func build(seed: i32) -> Int
+uses alloc, mem:
+    var words: []i32 = core.make_i32(4)
+    words[0] = seed
+    let first: Store = pack(words, 1)
+    let second: Store = pack(words, 2)
+    return first.words[0] + words[0] + total(second) + second.count
+`), "lib/stores.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 3 {
+		t.Fatalf("generated %d contracts, want 3", len(report.Functions))
+	}
+	for _, fn := range report.Functions {
+		if fn.Contract.ReleaseLifecycleUnsupported != "" {
+			t.Fatalf(
+				"%s quarantine = %q, want none",
+				fn.Name,
+				fn.Contract.ReleaseLifecycleUnsupported,
+			)
+		}
+	}
+}
+
+// The nineteenth slice across the boundary: `put` is handed a store it does
+// not own, hands it to a reader, then writes an element and a field through
+// it. Neither store creates, strands or moves an allocation, so the contract
+// the importing module reads must say the release is canonical.
+func TestImportedNonOwningMutatingFrameCrossesTheBoundaryClear(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.stores
+
+pub struct Store:
+    words: []i32
+    count: Int
+
+pub func find(store: borrow Store, needle: i32) -> Int:
+    var index: Int = 0
+    while index < store.count:
+        if store.words[index] == needle:
+            return index
+        index = index + 1
+    return -1
+
+pub func put(store: inout Store, value: i32) -> Int:
+    let existing: Int = find(store, value)
+    if existing >= 0:
+        return existing
+    store.words[store.count] = value
+    store.count = store.count + 1
+    return store.count
+`), "lib/stores.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 2 {
+		t.Fatalf("generated %d contracts, want 2", len(report.Functions))
+	}
+	for _, fn := range report.Functions {
+		if fn.Contract.ReleaseLifecycleUnsupported != "" {
+			t.Fatalf(
+				"%s quarantine = %q, want none",
+				fn.Name,
+				fn.Contract.ReleaseLifecycleUnsupported,
+			)
+		}
+	}
+}
+
+// The boundary of that store rule. `swap_words` overwrites a field that
+// carries an allocation, which strands one and adopts another, so the frame
+// keeps its quarantine across the boundary.
+func TestImportedAdoptingAggregateStoreKeepsItsQuarantine(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.stores
+
+pub struct Store:
+    words: []i32
+    count: Int
+
+pub func find(store: borrow Store, needle: i32) -> Int:
+    var index: Int = 0
+    while index < store.count:
+        if store.words[index] == needle:
+            return index
+        index = index + 1
+    return -1
+
+pub func swap_words(store: inout Store, other: Store) -> Int:
+    let existing: Int = find(store, 0)
+    store.words = other.words
+    return existing
+`), "lib/stores.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	quarantined := 0
+	for _, fn := range report.Functions {
+		if fn.Contract.ReleaseLifecycleUnsupported != "" {
+			quarantined++
+		}
+	}
+	if quarantined == 0 {
+		t.Fatal("no contract kept its quarantine")
+	}
+}
+
+// The boundary of that relaxation. `widen` consumes the struct, so the frame
+// that hands it over does lose the release, and both frames stay quarantined
+// across the boundary.
+func TestImportedConsumingAggregateHandOffKeepsItsQuarantine(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.stores
+
+pub struct Store:
+    words: []i32
+    count: Int
+
+pub func pack(words: []i32, count: Int) -> Store:
+    return Store(words: words, count: count)
+
+pub func widen(store: consume Store) -> Int:
+    return store.count
+
+pub func build(seed: i32) -> Int
+uses alloc, mem:
+    var words: []i32 = core.make_i32(4)
+    words[0] = seed
+    let store: Store = pack(words, 1)
+    return widen(store)
+`), "lib/stores.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	quarantined := 0
+	for _, fn := range report.Functions {
+		if fn.Contract.ReleaseLifecycleUnsupported != "" {
+			quarantined++
+		}
+	}
+	if quarantined == 0 {
+		t.Fatal("a consuming aggregate hand-off crossed the boundary clear")
+	}
+}
+
+// The other side of the same line. This frame reads the aggregate too, but it
+// also allocates, so it holds a release of its own and the seventeenth slice's
+// argument -- an empty release plan is canonical by construction -- does not
+// apply to it. The quarantine has to survive the boundary.
+func TestImportedAllocatingAggregateFrameKeepsItsQuarantine(t *testing.T) {
+	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
+module lib.stores
+
+pub struct Store:
+    words: []i32
+    count: Int
+
+pub func grow(store: Store) -> Int
+uses alloc, mem:
+    var extra: []i32 = core.make_i32(4)
+    extra[0] = store.count
+    return extra[0]
+`), "lib/stores.t4")
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(ifaceRaw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 {
+		t.Fatalf("generated %d contracts, want 1", len(report.Functions))
+	}
+	if got := report.Functions[0].Contract.ReleaseLifecycleUnsupported; got == "" {
+		t.Fatal("an allocating aggregate frame crossed the boundary clear")
 	}
 }
 

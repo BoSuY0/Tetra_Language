@@ -800,6 +800,10 @@ enum MaybeBytes:
     case some([]u8)
     case empty
 
+enum TwoBytes:
+    case first([]u8)
+    case second([]u8)
+
 func struct_transfer() -> Int
 uses alloc, mem:
     let outer: Outer = Outer(inner: Box(bytes: core.make_u8(1)))
@@ -817,11 +821,17 @@ uses alloc, mem:
     let maybe: MaybeBytes = MaybeBytes.some(source)
     return source.len - 1
 
+func two_case_enum_transfer() -> Int
+uses alloc, mem:
+    let source: []u8 = core.make_u8(1)
+    let maybe: TwoBytes = TwoBytes.first(source)
+    return source.len - 1
+
 func nested_transfer(inner: Box) -> Outer:
     return Outer(inner: inner)
 
-func observe(box: Box) -> Int:
-    return box.bytes.len
+func hand_back(box: Box) -> Box:
+    return box
 
 func consume_branch(outer: consume Outer, flag: Bool) -> Int:
     if flag:
@@ -860,9 +870,22 @@ func main() -> Int:
 	for _, name := range []string{
 		"struct_transfer",
 		"optional_transfer",
-		"enum_transfer",
+		// `enum_transfer` stood here: one case of the enum carries the
+		// allocation and every other case carries nothing, so the tag
+		// picks the payload and adds no storage of its own to the leaf.
+		// The twenty-third slice proved that shape, exactly as the
+		// fifteenth proved the flat struct. `two_case_enum_transfer`
+		// keeps an enum in the list: two cases carrying an allocation
+		// leave the plan a choice of owners it cannot make.
+		"two_case_enum_transfer",
 		"nested_transfer",
-		"observe",
+		// `observe(box: Box) -> Int` stood here: a frame that reads a
+		// field out of the aggregate and returns a scalar. The
+		// seventeenth slice cleared that shape, because such a frame
+		// holds no release at all. `hand_back` keeps the by-value
+		// aggregate parameter and carries the allocation back out,
+		// which is what the marker is really for.
+		"hand_back",
 		"consume_branch",
 		"store_unknown",
 		"call_store_unknown",
@@ -894,6 +917,20 @@ func main() -> Int:
 				t.Fatalf("%s retained hidden release value: %#v", name, value)
 			}
 		}
+	}
+	// The single-payload enum is the other side of the same boundary, and it
+	// has to be proven rather than merely unquarantined: a cleared marker with
+	// no release binding behind it would be a leak.
+	proven := findPLIRFunction(t, prog, "enum_transfer")
+	if proven.ReleaseUnsupported != nil {
+		t.Fatalf("enum_transfer release marker = %#v", proven.ReleaseUnsupported)
+	}
+	if len(proven.ReleaseBindings) == 0 || len(proven.CleanupPlan) == 0 {
+		t.Fatalf(
+			"enum_transfer proved no release: %d bindings, %d actions",
+			len(proven.ReleaseBindings),
+			len(proven.CleanupPlan),
+		)
 	}
 	if err := VerifyProgram(prog); err != nil {
 		t.Fatalf("VerifyProgram aggregate quarantine: %v", err)

@@ -3,6 +3,7 @@ package lower
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
@@ -550,9 +551,21 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 	return nil
 }
 
+// checkedParamIndexByName finds the parameter a release binding sits on.
+//
+// The name is usually a parameter's own. It is a field path -- `box.bytes` --
+// when the parameter is a consumed aggregate: the claim sits on one field
+// inside it, so the release plan binds the field, while the owner token that
+// carries the claim still arrives in the aggregate's own entry lane. Cutting
+// at the first `.` is what maps one to the other; a name with no `.` is
+// unchanged by it.
 func checkedParamIndexByName(fn semantics.CheckedFunc, name string) int {
 	if fn.Decl == nil {
 		return -1
+	}
+	root, _, inside := strings.Cut(name, ".")
+	if inside && root != "" {
+		name = root
 	}
 	for index, param := range fn.Decl.Params {
 		if param.Name == name {
@@ -583,6 +596,9 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 		}
 		local, ok := l.islandSliceOwnerTokenForExpr(call.Args[index])
 		if !ok {
+			local, ok = l.consumedAggregateFieldOwnerTokenV1(call.Args[index])
+		}
+		if !ok {
 			return fmt.Errorf(
 				"%s: cannot resolve physical owner token for argument %d of %q",
 				frontend.FormatPos(call.Args[index].Pos()),
@@ -593,6 +609,25 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: call.At})
 	}
 	return nil
+}
+
+// consumedAggregateFieldOwnerTokenV1 finds the owner token a consumed
+// aggregate argument carries.
+//
+// The argument names the struct; the token was registered under the field
+// inside it, because that is where the allocation lives and what the release
+// plan bound. One owned field is the whole shape the consume sink admits, so
+// exactly one registration under `box.` is an answer here -- none means this
+// argument carries no claim, and more than one means a shape no proof on
+// either side has spoken for.
+func (l *lowerer) consumedAggregateFieldOwnerTokenV1(
+	expr frontend.Expr,
+) (int, bool) {
+	path, named := islandLocalPath(expr)
+	if !named || path == "" {
+		return 0, false
+	}
+	return l.canonicalRelease.ownerTokenLocalForAggregateFieldV1(path)
 }
 
 func (l *lowerer) captureLinuxX64CallResultOwnerToken(

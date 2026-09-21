@@ -155,7 +155,7 @@ func TestStraightLineOwnedIslandLifecycleIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestReleaseLifecycleMarksUnmaterializedMatchCFGAsNonLinear(t *testing.T) {
+func TestReleaseLifecycleMarksMatchCFGAsNonLinear(t *testing.T) {
 	prog := releaseLifecycleProgram(t, `
 enum Message:
     case region(island)
@@ -172,8 +172,15 @@ uses alloc, islands, mem:
     return 0
 `)
 	fn := findPLIRFunction(t, prog, "main")
-	if !functionHasOperationKind(fn, OpControlFlowBoundary) {
-		t.Fatalf("match has no honest unmaterialized-CFG marker: %#v", fn.Ops)
+	// The match materializes into arms and a join, so the lifecycle is not
+	// straight-line by its CFG rather than by an opaque marker standing in for
+	// one. An island released inside an arm is still not a shape any release
+	// proof covers, so the function must carry no lifecycle metadata at all.
+	if functionHasOperationKind(fn, OpControlFlowBoundary) {
+		t.Fatalf("match CFG is still carried by a boundary marker: %#v", fn.Ops)
+	}
+	if !functionHasBranchJoinBlockV1(fn) {
+		t.Fatalf("match CFG has no materialized join: %#v", fn.Blocks)
 	}
 	if releaseLifecycleIsStraightLine(fn) {
 		t.Fatalf("match was classified as straight-line lifecycle: %#v", fn)

@@ -1639,6 +1639,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 	if err := seedOwnedAllocationSliceReturnGreatestFixedPoint(
 		checked.FuncSigs,
+		types,
+		interproceduralFuncs,
+	); err != nil {
+		return nil, err
+	}
+	if err := seedAggregateConsumeSinkParamFixedPointV1(
+		checked.FuncSigs,
+		types,
 		interproceduralFuncs,
 	); err != nil {
 		return nil, err
@@ -1951,13 +1959,53 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					// marker those checks raise.
 					if analysis.releaseLifecycleUnsupported ==
 						ReleaseLifecycleUnsupportedAggregateTransferV1 &&
-						functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
+						(functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
 							fn,
 							sig,
 							types,
 							module,
 							imports,
-						) {
+						) ||
+							functionHasCanonicalAggregateParameterTransferV1(
+								fn,
+								sig,
+								checked.FuncSigs,
+								types,
+								module,
+								imports,
+							) ||
+							functionHasCanonicalAggregateCallResultReadV1(
+								fn,
+								sig,
+								checked.FuncSigs,
+								types,
+								module,
+								imports,
+							) ||
+							functionHasCanonicalNonOwningAggregateFrameV1(
+								fn,
+								sig,
+								checked.FuncSigs,
+								types,
+								module,
+								imports,
+							) ||
+							functionClearsAggregateEscapeQuarantineV1(
+								fn,
+								sig,
+								checked.FuncSigs,
+								types,
+								module,
+								imports,
+							) ||
+							functionHasCanonicalAggregateConsumeSinkV1(
+								fn,
+								sig,
+								checked.FuncSigs,
+								types,
+								module,
+								imports,
+							)) {
 						analysis.releaseLifecycleUnsupported = ""
 					}
 					if functionNeedsCleanupFrameReleaseQuarantine(
@@ -7738,6 +7786,7 @@ func restoreSemanticCallSnapshotsV1(
 
 func seedOwnedAllocationSliceReturnGreatestFixedPoint(
 	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
 	contexts map[string]semanticInterproceduralFunction,
 ) error {
 	names := make([]string, 0, len(contexts))
@@ -7753,13 +7802,27 @@ func seedOwnedAllocationSliceReturnGreatestFixedPoint(
 		}
 		sig, ok := funcs[name]
 		if !ok || !sig.ReleaseContractLocal ||
-			!ownedAllocationSliceType(sig.ReturnType) ||
 			semanticNormalizeOwnership(sig.ReturnOwnership) == "borrow" ||
 			sig.ReturnReleaseDescriptor != nil {
 			continue
 		}
+		descriptorType := sig.ReturnType
+		if !ownedAllocationSliceType(descriptorType) {
+			fieldType, escapes := aggregateEscapeReturnFieldTypeV1(
+				context.fn,
+				sig,
+				funcs,
+				types,
+				context.module,
+				context.imports,
+			)
+			if !escapes {
+				continue
+			}
+			descriptorType = fieldType
+		}
 		derived, err := deriveSemanticOwnedAllocationSliceDescriptor(
-			sig.ReturnType,
+			descriptorType,
 		)
 		if err != nil {
 			return fmt.Errorf(
@@ -7772,6 +7835,94 @@ func seedOwnedAllocationSliceReturnGreatestFixedPoint(
 		funcs[name] = sig
 	}
 	return nil
+}
+
+// seedAggregateConsumeSinkParamFixedPointV1 gives a `consume` aggregate
+// parameter the release descriptor that makes its allocation releasable, and
+// lifts the signature quarantine off the frame in the same breath.
+//
+// Both halves are one decision on purpose. The quarantine is seeded on the
+// signature alone, before any body is read, and the descriptor is what PLIR
+// reads to mint the binding the frame's exits retire. A frame cleared without
+// a descriptor would reach lowering with an empty owner list and leak; a
+// descriptor without the clearance would advertise a claim on a function the
+// build refuses. Deciding both here, from one call to the proof, keeps them
+// from ever disagreeing.
+//
+// The marker is cleared under both names the quarantine seeder wrote it to --
+// the qualified one and the bare one -- because a caller may resolve either.
+func seedAggregateConsumeSinkParamFixedPointV1(
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	contexts map[string]semanticInterproceduralFunction,
+) error {
+	names := make([]string, 0, len(contexts))
+	for name := range contexts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		context := contexts[name]
+		if context.interfaceModule || context.fn == nil ||
+			len(context.fn.Body) == 0 {
+			continue
+		}
+		sig, ok := funcs[name]
+		if !ok || !sig.ReleaseContractLocal {
+			continue
+		}
+		index, fieldType, sinks := aggregateConsumeSinkFieldTypeV1(
+			context.fn,
+			sig,
+			funcs,
+			types,
+			context.module,
+			context.imports,
+		)
+		if !sinks || index >= len(sig.ParamTypes) ||
+			semanticReleaseRefAt(sig.ParamReleaseDescriptors, index) != nil {
+			continue
+		}
+		derived, err := deriveSemanticOwnedAllocationSliceDescriptor(fieldType)
+		if err != nil {
+			return fmt.Errorf(
+				"seed aggregate consume sink for %s: %w",
+				name,
+				err,
+			)
+		}
+		for _, alias := range []string{name, context.fn.Name} {
+			aliased, found := funcs[alias]
+			if !found || aliased.ReturnType != sig.ReturnType ||
+				len(aliased.ParamTypes) != len(sig.ParamTypes) {
+				continue
+			}
+			roots := cloneSemanticReleaseRefs(
+				aliased.ParamReleaseDescriptors,
+				len(aliased.ParamTypes),
+			)
+			roots[index] = cloneSemanticReleaseRef(derived.Root)
+			aliased.ParamReleaseDescriptors = roots
+			if aliased.ReleaseLifecycleUnsupported ==
+				ReleaseLifecycleUnsupportedAggregateTransferV1 {
+				aliased.ReleaseLifecycleUnsupported = ""
+			}
+			funcs[alias] = aliased
+		}
+	}
+	return nil
+}
+
+// semanticReleaseRefAt reads one release root out of a parameter list that may
+// be shorter than the signature it belongs to.
+func semanticReleaseRefAt(
+	refs []*releasecontract.ReleaseDescriptorRefV1,
+	index int,
+) *releasecontract.ReleaseDescriptorRefV1 {
+	if index < 0 || index >= len(refs) {
+		return nil
+	}
+	return refs[index]
 }
 
 func buildSemanticInterproceduralPlan(
@@ -9252,33 +9403,19 @@ func stmtEndsWithReturnTyped(
 	}
 }
 
+// matchHasDefault, matchHasCompleteOptionalPatterns and
+// matchExprHasCompleteOptionalPatterns delegate to the arm-based helpers in
+// match_closedness_v1.go so the exhaustiveness the checker enforces and the
+// closedness the release proofs read are one answer. Two transcriptions of
+// the same rule could drift, and a drift here would let the PLIR builder
+// draw a fall-through edge the checker had already ruled out, or withhold
+// one it had not.
 func matchHasDefault(s *frontend.MatchStmt) bool {
-	for _, c := range s.Cases {
-		if c.Default && c.Guard == nil {
-			return true
-		}
-	}
-	return false
+	return matchArmsHaveDefaultV1(matchStatementArmsV1(s))
 }
 
 func matchHasCompleteOptionalPatterns(s *frontend.MatchStmt) bool {
-	hasNone := false
-	hasSome := false
-	for _, c := range s.Cases {
-		if c.Guard != nil {
-			continue
-		}
-		if c.Default {
-			return true
-		}
-		if _, ok := c.Pattern.(*frontend.NoneLitExpr); ok {
-			hasNone = true
-		}
-		if _, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
-			hasSome = true
-		}
-	}
-	return hasNone && hasSome
+	return matchArmsCoverOptionalV1(matchStatementArmsV1(s))
 }
 
 func matchHasCompleteEnumPatterns(
@@ -9350,23 +9487,7 @@ func matchHasCompleteEnumPatterns(
 }
 
 func matchExprHasCompleteOptionalPatterns(e *frontend.MatchExpr) bool {
-	seenNone := false
-	seenSome := false
-	for _, c := range e.Cases {
-		if c.Guard != nil {
-			continue
-		}
-		if c.Default {
-			return true
-		}
-		if _, ok := c.Pattern.(*frontend.NoneLitExpr); ok {
-			seenNone = true
-		}
-		if _, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
-			seenSome = true
-		}
-	}
-	return seenNone && seenSome
+	return matchArmsCoverOptionalV1(matchExpressionArmsV1(e))
 }
 
 func matchExprHasCompleteEnumPatterns(

@@ -87,10 +87,13 @@ uses alloc, mem:
 }
 
 func TestDeterministicCleanupPlanBranchMatchLoopEarlyReturn(t *testing.T) {
+	// Choice.three is named by no arm, so the statements below the match stay
+	// reachable and every return below keeps its cleanup edge.
 	fn := cleanupPlanFunction(t, `
 enum Choice:
     case one
     case two
+    case three
 
 func main() -> Int
 uses alloc, mem:
@@ -108,11 +111,11 @@ uses alloc, mem:
         return 5
 `)
 	required := map[string]bool{
-		"return@line 11:13": false,
-		"return@line 14:13": false,
-		"return@line 16:13": false,
-		"return@line 18:13": false,
-		"return@line 19:11": false,
+		"return@line 12:13": false,
+		"return@line 15:13": false,
+		"return@line 17:13": false,
+		"return@line 19:13": false,
+		"return@line 20:11": false,
 	}
 	for _, action := range fn.CleanupPlan {
 		if action.Kind != cleanupKindOwnedAllocation || action.OwnerPath != "p" {
@@ -128,6 +131,49 @@ uses alloc, mem:
 		if !seen {
 			t.Fatalf("cleanup plan missing edge %s: %#v", edge, fn.CleanupPlan)
 		}
+	}
+}
+
+// A match that always enters an arm, every arm of which returns, leaves nothing
+// reachable below it. Planning a cleanup for a return that cannot run would let
+// the frame free an allocation an arm has already handed back.
+func TestDeterministicCleanupPlanClosedMatchEndsTheFunction(t *testing.T) {
+	fn := cleanupPlanFunction(t, `
+enum Choice:
+    case one
+    case two
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.__alloc_bytes_internal(16)
+        match Choice.two:
+        case Choice.one:
+            return 2
+        case Choice.two:
+            return 3
+        return 5
+`)
+	planned := map[string]bool{}
+	for _, action := range fn.CleanupPlan {
+		if action.Kind != cleanupKindOwnedAllocation || action.OwnerPath != "p" {
+			continue
+		}
+		for _, edge := range []string{
+			"return@line 12:13",
+			"return@line 14:13",
+			"return@line 16:11",
+		} {
+			if hasSourceEdge(action, edge) {
+				planned[edge] = true
+			}
+		}
+	}
+	if planned["return@line 16:11"] {
+		t.Errorf("cleanup planned for an unreachable return: %#v", fn.CleanupPlan)
+	}
+	if !planned["return@line 12:13"] || !planned["return@line 14:13"] {
+		t.Errorf("an arm return lost its cleanup: %#v", fn.CleanupPlan)
 	}
 }
 

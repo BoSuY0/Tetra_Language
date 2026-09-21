@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,6 +166,111 @@ uses alloc, mem:
 			}
 			t.Logf("quarantined as expected: %v", err)
 		})
+	}
+}
+
+// The loop proof judges only the operations that mention the owner, so nothing
+// in it rules out an operation between the birth and the drop that leaves the
+// loop body and skips the release. The only Tetra statement that can do so is a
+// call to a throwing function, which the language requires to be marked `try`.
+//
+// The two programs below differ in exactly one token: the call in the window is
+// `try mayThrow(index)` in one and `touch(index)` in the other. Everything else
+// -- the throwing signature on `work`, the `catch` in `main`, the allocation,
+// the element access, the drop -- is identical, so the non-throwing half proves
+// the quarantine on the throwing half is about unwinding and nothing else.
+//
+// The caller catches and keeps running, so admitting the throwing half would be
+// a real, observable leak. This test is that boundary: widen the loop proof to
+// admit calls in the window and it fails, and whoever widens it has to answer
+// for unwinding first.
+func TestLoopLocalThrowingCallInsideTheWindowStaysQuarantined(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	// %s is the call that sits between the birth and the drop, and the return
+	// adjustment that makes a successful run exit zero.
+	const template = `
+enum Boom:
+    case bad
+
+func mayThrow(x: Int) -> Int throws Boom:
+    if x > 1:
+        throw Boom.bad
+    return x
+
+func touch(x: Int) -> Int:
+    return x
+
+func work() -> Int throws Boom
+uses alloc, mem:
+    var index: Int = 0
+    var total: Int = 0
+    while index < 4:
+        var a: []u8 = core.make_u8(4096)
+        a[0] = 1
+        var k: Int = %s
+        total = total + k + a[0]
+        drop(a)
+        index = index + 1
+    return total
+
+func main() -> Int
+uses alloc, mem:
+    var total: Int = 0
+    var round: Int = 0
+    while round < 4:
+        let r: Int = catch work():
+        case Boom.bad:
+            1
+        total = total + r
+        round = round + 1
+    return total - %d
+`
+	buildWindowCall := func(t *testing.T, name, call string, adjust int) error {
+		t.Helper()
+		dir := t.TempDir()
+		sourcePath := filepath.Join(dir, name+".tetra")
+		binaryPath := filepath.Join(dir, name)
+		source := fmt.Sprintf(template, call, adjust)
+		if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil {
+			t.Fatalf("write source: %v", err)
+		}
+		_, err := compiler.BuildFileWithStatsOpt(
+			sourcePath,
+			binaryPath,
+			"linux-x64",
+			compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+		)
+		if err != nil {
+			return err
+		}
+		if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+			t.Fatalf("%s did not run clean: %v\n%s", name, runErr, output)
+		}
+		return nil
+	}
+	// The control. Four rounds of four iterations each add index plus the byte
+	// read back, so a clean run exits zero and proves the shape is otherwise
+	// fully supported.
+	if err := buildWindowCall(t, "inert-window-call", "touch(index)", 40); err != nil {
+		t.Fatalf("the non-throwing control was refused, so the differential proves nothing: %v", err)
+	}
+	err := buildWindowCall(t, "throwing-window-call", "try mayThrow(index)", 0)
+	if err == nil {
+		t.Fatal("a throwing call between birth and drop built, so every unwind leaks")
+	}
+	message := err.Error()
+	if !strings.Contains(message, "release lifecycle unsupported") {
+		t.Fatalf("shape was refused for the wrong reason: %v", err)
+	}
+	// A predicate wider than the proof behind it refuses through an internal
+	// consistency error instead of this diagnostic, which is a defect of its
+	// own even when the refusal is correct.
+	for _, internal := range []string{"lacks semantic quarantine", "plir verifier:"} {
+		if strings.Contains(message, internal) {
+			t.Fatalf("shape reached an internal error %q: %v", internal, err)
+		}
 	}
 }
 

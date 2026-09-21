@@ -155,6 +155,9 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		); ok {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
+		escapeUses, escapePaths := b.aggregateEscapeReleaseUses(s.Value)
+		op.Inputs = append(op.Inputs, escapePaths...)
+		op.ReleaseUses = append(op.ReleaseUses, escapeUses...)
 		b.addOperation(op)
 		// A return leaves the function: the block that holds it has no
 		// fallthrough successor, so no enclosing join or loop backedge may be
@@ -190,9 +193,11 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		); ok {
 			op.ReleaseUses = []ReleaseUseV1{use}
 		}
+		escapeUses, escapePaths := b.aggregateEscapeReleaseUses(s.Value)
+		op.Inputs = append(op.Inputs, escapePaths...)
+		op.ReleaseUses = append(op.ReleaseUses, escapeUses...)
 		b.addOperation(op)
 		// A throw leaves the function the same way a return does.
-		return true
 	case *frontend.PrintStmt:
 		b.walkExpr(s.Value, "")
 		b.addOperation(Operation{
@@ -266,10 +271,7 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 	case *frontend.IfStmt:
 		return b.walkIfStmt(s, loop)
 	case *frontend.IfLetStmt:
-		b.addControlFlowBoundary(s.At, "if-let CFG is not materialized")
-		b.walkExpr(s.Value, s.ValueLocal)
-		b.walkBlock(s.Then)
-		b.walkBlock(s.Else)
+		return b.walkIfLetStmt(s, loop)
 	case *frontend.WhileStmt:
 		b.walkWhileStmt(s)
 		// The while_after block is always a successor of the header, so the
@@ -281,12 +283,7 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		if b.walkClosedMemoryRawFreeResultMatchV1(s) {
 			break
 		}
-		b.addControlFlowBoundary(s.At, "match CFG is not materialized")
-		b.walkExpr(s.Value, s.ScrutineeLocal)
-		for _, c := range s.Cases {
-			b.walkExpr(c.Guard, "")
-			b.walkBlock(c.Body)
-		}
+		return b.walkMatchStmt(s, loop)
 	case *frontend.IslandStmt:
 		// An island body is walked inline into the current block, so an
 		// enclosing loop stays directly in scope for break/continue.
@@ -337,14 +334,14 @@ const (
 
 // walkLoopTransfer materializes the CFG edge a break or continue takes.
 //
-// The edge is only drawn when the statement sits directly inside a
-// materialized while body. Inside a construct whose CFG this builder does not
-// materialize -- a for-range body, a match arm, an if-let arm or a catch arm
-// -- loop is nil, and the construct's own opaque OpControlFlowBoundary keeps
-// covering the transfer. Drawing an edge out of a block those constructs never
-// materialized would claim a transfer the IR cannot express, and reporting
-// termination there would delete a fallthrough that the sibling arms still
-// take. Both are therefore left to the existing boundary.
+// The edge is drawn wherever the statement sits inside a loop this builder gave
+// targets to, which is now every while body and every for-range body, numeric
+// and collection alike. Inside a catch arm loop is still nil: that construct
+// keeps its own opaque OpControlFlowBoundary, so a transfer out of it is
+// covered by the boundary rather than by an edge. Drawing an edge out of a
+// block whose loop targets this builder never created would claim a transfer
+// the IR cannot express, and reporting termination there would delete a
+// fallthrough that the sibling arms still take.
 func (b *builder) walkLoopTransfer(loop *loopTargets, kind string) bool {
 	if loop == nil {
 		return false
@@ -452,12 +449,14 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 		b.pushActiveProof(*proof)
 	}
 	branchState := b.snapshotLocalProofState()
+	branchRelease := b.snapshotReleaseBindingsV1()
 	thenTerminated := b.walkBlockInLoop(s.Then, loop)
 	if proof != nil {
 		b.popActiveProof()
 	}
 	thenEnd := b.current
 	thenState := b.snapshotLocalProofState()
+	thenRelease := b.snapshotReleaseBindingsV1()
 	// A branch that already returned, threw, broke or continued never reaches
 	// the join, so the structural fallthrough edge would give the join an
 	// incoming path the program cannot take.
@@ -465,23 +464,231 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 		b.addEdge(thenEnd, joinBlock)
 	}
 	elseState := branchState
+	// With no else arm the condition block falls through to the join, so the
+	// path that skips the then arm carries the state as it was at the branch.
+	elseRelease := branchRelease
 	elseTerminated := false
 	if elseBlock != "" {
 		b.restoreLocalProofState(branchState)
+		// The arms are alternatives, so the else arm starts from the release
+		// state at the branch and not from whatever the then arm released.
+		b.restoreReleaseBindingsV1(branchRelease)
 		b.current = elseBlock
 		elseTerminated = b.walkBlockInLoop(s.Else, loop)
 		elseEnd := b.current
 		elseState = b.snapshotLocalProofState()
+		elseRelease = b.snapshotReleaseBindingsV1()
 		if !elseTerminated {
 			b.addEdge(elseEnd, joinBlock)
 		}
 	}
 	b.current = joinBlock
 	b.mergeLocalProofState(thenState, elseState)
+	reaching := []releaseBindingsAtBranchV1(nil)
+	if !thenTerminated {
+		reaching = append(reaching, thenRelease)
+	}
+	if !elseTerminated {
+		reaching = append(reaching, elseRelease)
+	}
+	b.mergeReleaseBindingsV1(branchRelease, reaching)
 	// Without an else branch the condition block already falls through to the
 	// join, so the statement after the if stays reachable. With one, the if
 	// only terminates the stream when both branches do.
 	return elseBlock != "" && thenTerminated && elseTerminated
+}
+
+// walkIfLetStmt materializes the if-let branch CFG and reports whether the
+// statement after it is still reachable through it.
+//
+// An if-let is a two-arm branch on whether the pattern matched: the then arm
+// runs with the payload bound to a name, the else arm runs without it. That is
+// the shape walkIfStmt already materializes, so the arms get the same save,
+// restore and merge of the local proof state and of the release bindings, and
+// loop is threaded down so that a break or continue written inside an arm
+// edges to the enclosing loop rather than falling through to the join.
+//
+// Until now the whole statement was covered by a single opaque boundary
+// operation. That was honest -- the CFG did not describe the program -- but it
+// also meant every release proof refused the function on sight, which put an
+// allocation released inside an if-let arm out of reach of all of them.
+// Materializing the arms is what lets those proofs read the shape at all; it
+// does not by itself decide that any particular shape is legal.
+func (b *builder) walkIfLetStmt(s *frontend.IfLetStmt, loop *loopTargets) bool {
+	b.walkExpr(s.Value, s.ValueLocal)
+	b.addOperation(
+		Operation{
+			Kind:   OpGuard,
+			Source: sourceString(s.At),
+			Inputs: []string{exprPath(s.Value)},
+			Note:   exprPath(s.Value),
+		},
+	)
+	testBlock := b.current
+	thenBlock := b.newBlock("if_let_then", s.At, false)
+	elseBlock := ""
+	joinBlock := b.newBlock("if_let_join", s.At, false)
+	b.addEdge(testBlock, thenBlock)
+	if len(s.Else) > 0 {
+		elseBlock = b.newBlock("if_let_else", s.At, false)
+		b.addEdge(testBlock, elseBlock)
+	} else {
+		b.addEdge(testBlock, joinBlock)
+	}
+	branchState := b.snapshotLocalProofState()
+	branchRelease := b.snapshotReleaseBindingsV1()
+	b.current = thenBlock
+	thenTerminated := b.walkBlockInLoop(s.Then, loop)
+	thenEnd := b.current
+	thenState := b.snapshotLocalProofState()
+	thenRelease := b.snapshotReleaseBindingsV1()
+	// A branch that already returned, threw, broke or continued never reaches
+	// the join, so the structural fallthrough edge would give the join an
+	// incoming path the program cannot take.
+	if !thenTerminated {
+		b.addEdge(thenEnd, joinBlock)
+	}
+	elseState := branchState
+	// With no else arm the test block falls through to the join, so the path
+	// that skips the then arm carries the state as it was at the branch.
+	elseRelease := branchRelease
+	elseTerminated := false
+	if elseBlock != "" {
+		b.restoreLocalProofState(branchState)
+		// The arms are alternatives, so the else arm starts from the release
+		// state at the branch and not from whatever the then arm released.
+		b.restoreReleaseBindingsV1(branchRelease)
+		b.current = elseBlock
+		elseTerminated = b.walkBlockInLoop(s.Else, loop)
+		elseEnd := b.current
+		elseState = b.snapshotLocalProofState()
+		elseRelease = b.snapshotReleaseBindingsV1()
+		if !elseTerminated {
+			b.addEdge(elseEnd, joinBlock)
+		}
+	}
+	b.current = joinBlock
+	b.mergeLocalProofState(thenState, elseState)
+	reaching := []releaseBindingsAtBranchV1(nil)
+	if !thenTerminated {
+		reaching = append(reaching, thenRelease)
+	}
+	if !elseTerminated {
+		reaching = append(reaching, elseRelease)
+	}
+	b.mergeReleaseBindingsV1(branchRelease, reaching)
+	// Without an else arm the test block already falls through to the join, so
+	// the statement after the if-let stays reachable. With one, the if-let only
+	// terminates the stream when both arms do.
+	return elseBlock != "" && thenTerminated && elseTerminated
+}
+
+// walkMatchStmt materializes the match CFG and reports whether the statement
+// after the match is still reachable through it.
+//
+// A match is a chain of tests sharing one join. The scrutinee is evaluated once,
+// in the block the match started in. Each case then gets a test block reached
+// only after every earlier pattern failed, and a body block entered when its
+// own pattern -- and its guard, when it carries one -- accepted. Every body that
+// runs to its end edges to the join, and the join merges what those bodies agree
+// on, exactly as the two arms of an if do.
+//
+// The edge out of the last test is what decides whether the join is honest. A
+// match that always enters an arm cannot reach it, so drawing that edge would
+// hand the join a path the program never takes and make every owner released in
+// the arms look as if it escaped them unreleased. A match that can fall past its
+// last test does take that path, and the edge is what keeps a leak there
+// visible. semantics.MatchStatementIsClosedV1 answers that question for both
+// this builder and the semantic carve-outs, so the two cannot disagree.
+// matchStatementIsClosedV1 is the builder's one route to the closedness
+// answer, so the CFG it draws and the cleanup plan walked beside it cannot
+// disagree about whether a match can fall past its last test.
+func (b *builder) matchStatementIsClosedV1(s *frontend.MatchStmt) bool {
+	if b == nil {
+		return false
+	}
+	return semantics.MatchStatementIsClosedV1(
+		s,
+		b.types,
+		b.fn.Module,
+		b.fn.Imports,
+	)
+}
+
+func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
+	b.walkExpr(s.Value, s.ScrutineeLocal)
+	joinBlock := b.newBlock("match_join", s.At, false)
+	branchState := b.snapshotLocalProofState()
+	branchRelease := b.snapshotReleaseBindingsV1()
+	closed := b.matchStatementIsClosedV1(s)
+	armStates := []localProofState(nil)
+	reaching := []releaseBindingsAtBranchV1(nil)
+	reachesJoin := false
+	testBlock := b.current
+	for index := range s.Cases {
+		matchCase := &s.Cases[index]
+		// Each test is reached only after the tests above it failed, so it
+		// starts from the state at the match and not from a sibling arm.
+		b.current = testBlock
+		b.restoreLocalProofState(branchState)
+		b.restoreReleaseBindingsV1(branchRelease)
+		b.walkExpr(matchCase.Guard, "")
+		// A guard operation is the branch test itself, so it belongs only where
+		// control can still go two ways. The last arm of a closed match is not
+		// a test: everything that reached it enters it, which is exactly why
+		// its block gets no fall-through edge below. Emitting a guard there
+		// would describe a choice the CFG does not have, and every proof that
+		// reads guards would have to carve out the difference.
+		if index+1 < len(s.Cases) || !closed {
+			b.addOperation(
+				Operation{
+					Kind:   OpGuard,
+					Source: sourceString(matchCase.At),
+					Inputs: []string{exprPath(s.Value)},
+					Note:   exprPath(s.Value),
+				},
+			)
+		}
+		// Same guard as walkWhileStmt's: a guard is an expression, and an
+		// expression can now leave the walk in a different block than it
+		// started in. Every edge out of the test leaves from where the test
+		// finished.
+		testEnd := b.current
+		bodyBlock := b.newBlock("match_case", matchCase.At, false)
+		b.addEdge(testEnd, bodyBlock)
+		nextTest := ""
+		switch {
+		case index+1 < len(s.Cases):
+			nextTest = b.newBlock("match_test", s.Cases[index+1].At, false)
+			b.addEdge(testEnd, nextTest)
+		case !closed:
+			b.addEdge(testEnd, joinBlock)
+			armStates = append(armStates, branchState)
+			reaching = append(reaching, branchRelease)
+			reachesJoin = true
+		}
+		b.current = bodyBlock
+		if !b.walkBlockInLoop(matchCase.Body, loop) {
+			b.addEdge(b.current, joinBlock)
+			armStates = append(armStates, b.snapshotLocalProofState())
+			reaching = append(reaching, b.snapshotReleaseBindingsV1())
+			reachesJoin = true
+		}
+		testBlock = nextTest
+	}
+	if len(s.Cases) == 0 {
+		// A match with no arms tests nothing and falls straight through.
+		b.addEdge(testBlock, joinBlock)
+		armStates = append(armStates, branchState)
+		reaching = append(reaching, branchRelease)
+		reachesJoin = true
+	}
+	b.current = joinBlock
+	b.mergeLocalProofStatesV1(armStates, branchState)
+	b.mergeReleaseBindingsV1(branchRelease, reaching)
+	// The statement after the match is unreachable exactly when no arm and no
+	// fall-through reaches the join.
+	return !reachesJoin
 }
 
 func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
@@ -492,6 +699,16 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 	b.addEdge(preheader, header)
 	b.current = header
 	b.walkExpr(s.Cond, "")
+	// Walking an expression can now move the current block: a match expression
+	// is materialized rather than standing behind an opaque boundary, so it
+	// leaves the walk in its own join. Today's grammar cannot put the block
+	// form of one in a while condition, so this is a guard against a
+	// dependency rather than a fix for a shape that exists -- but the guard
+	// costs one local and the dependency would be silent, producing a header
+	// whose two exits leave from a block the condition never finished in.
+	// The preheader edge and the backedge still target the entry, because that
+	// is where the condition starts over.
+	test := b.current
 	condOp := b.addOperation(
 		Operation{
 			Kind:   OpGuard,
@@ -500,8 +717,8 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 			Note:   exprPath(s.Cond),
 		},
 	)
-	b.addEdge(header, body)
-	b.addEdge(header, after)
+	b.addEdge(test, body)
+	b.addEdge(test, after)
 
 	proofs := b.whileRangeProofs(s)
 	for _, proof := range proofs {
@@ -533,12 +750,72 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 	}
 }
 
+// walkNumericForRangeStmt materializes `for i in start..<end` as a real loop.
+//
+// The two bounds are evaluated once, in the preheader, which is where the
+// program evaluates them: a numeric range loop re-reads neither end. The header
+// then carries the one test the loop performs and edges to the body and to the
+// block after the loop, so the body sits under a guard and break and continue
+// inside it have somewhere to go.
+//
+// What this replaces is an opaque boundary operation that stood for the whole
+// construct. Under that boundary an owner born and released inside one
+// iteration was indistinguishable from an owner carried across iterations, so
+// the quarantine had to refuse both. With the CFG drawn, the block-local and
+// branch-diamond proofs read the body the same way they read a while body.
+func (b *builder) walkNumericForRangeStmt(s *frontend.ForRangeStmt) {
+	b.walkExpr(s.Start, "")
+	b.walkExpr(s.End, s.EndLocal)
+	indexID := b.addLoopIndex(s)
+	preheader := b.current
+	header := b.newBlock("for_header", s.At, false)
+	body := b.newBlock("for_body", s.At, false)
+	after := b.newBlock("for_after", s.At, false)
+	b.addEdge(preheader, header)
+	b.current = header
+	b.addOperation(
+		Operation{
+			Kind:   OpGuard,
+			Source: sourceString(s.At),
+			Inputs: []string{indexID},
+			Note:   numericForRangeConditionV1(s),
+		},
+	)
+	b.addEdge(header, body)
+	b.addEdge(header, after)
+	b.current = body
+	// The backedge is a real transfer only when the body can fall out of its
+	// last statement, exactly as in a while loop.
+	if !b.walkBlockInLoop(
+		s.Body,
+		&loopTargets{header: header, after: after},
+	) {
+		b.addEdge(b.current, header)
+	}
+	b.current = after
+}
+
+// numericForRangeConditionV1 spells the header test the loop performs. The
+// upper bound is named by the hidden local the frontend evaluates it into when
+// it has one, and by its source path otherwise.
+func numericForRangeConditionV1(s *frontend.ForRangeStmt) string {
+	index := s.IndexLocal
+	if index == "" {
+		index = s.Name
+	}
+	end := exprPath(s.End)
+	if end == "" {
+		end = s.EndLocal
+	}
+	if index == "" || end == "" {
+		return "range: " + sourceString(s.At)
+	}
+	return index + " < " + end
+}
+
 func (b *builder) walkForRangeStmt(s *frontend.ForRangeStmt) {
 	if s.Iterable == nil {
-		b.addControlFlowBoundary(s.At, "range-loop CFG is not materialized")
-		b.walkExpr(s.Start, "")
-		b.walkExpr(s.End, s.EndLocal)
-		b.walkBlock(s.Body)
+		b.walkNumericForRangeStmt(s)
 		return
 	}
 	b.walkExpr(s.Iterable, s.IterableLocal)
@@ -625,11 +902,14 @@ func (b *builder) walkForRangeStmt(s *frontend.ForRangeStmt) {
 		})
 	}
 	b.current = body
-	// The for-range body keeps the opaque loop treatment: break and continue
-	// inside it are still covered by the construct's own boundary rather than
-	// by a materialized edge. Only the false backedge out of a body that
-	// already returned or threw is withdrawn.
-	if !b.walkBlockInLoop(s.Body, nil) {
+	// The collection range loop already had real header, body and after blocks;
+	// what it lacked was loop targets, so a break or continue inside the body
+	// drew no edge at all. It draws one now, which is what lets the release
+	// proofs read this body instead of the quarantine having to refuse it.
+	if !b.walkBlockInLoop(
+		s.Body,
+		&loopTargets{header: header, after: after},
+	) {
 		b.addEdge(b.current, header)
 	}
 	b.current = after
@@ -700,6 +980,10 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		b.addOperation(op)
 		b.attachCallReleaseLifecycle(opIndex, e, targetName, name)
 	case *frontend.BinaryExpr:
+		if e.Op == frontend.TokenAmpAmp || e.Op == frontend.TokenPipePipe {
+			b.walkShortCircuitBinaryV1(e)
+			break
+		}
 		b.walkExpr(e.Left, "")
 		b.walkExpr(e.Right, "")
 	case *frontend.UnaryExpr:
@@ -762,19 +1046,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	case *frontend.FieldAccessExpr:
 		b.walkExpr(e.Base, "")
 	case *frontend.MatchExpr:
-		b.addControlFlowBoundary(e.At, "match expression CFG is not materialized")
-		b.walkExpr(e.Value, e.ScrutineeLocal)
-		for _, c := range e.Cases {
-			b.walkExpr(c.Guard, "")
-			b.walkExpr(c.Value, "")
-		}
+		b.walkMatchExprV1(e)
 	case *frontend.CatchExpr:
-		b.addControlFlowBoundary(e.At, "catch expression CFG is not materialized")
-		b.walkExpr(e.Call, "")
-		for _, c := range e.Cases {
-			b.walkExpr(c.Guard, "")
-			b.walkExpr(c.Value, "")
-		}
+		b.walkCatchExprV1(e)
 	case *frontend.ClosureExpr:
 		inputs := make([]string, 0, len(e.Captures))
 		for _, capture := range e.Captures {
@@ -1169,6 +1443,281 @@ func (b *builder) rhsExactlyConsumesReleaseBinding(
 		}
 	}
 	return matches == 1
+}
+
+// matchExpressionIsClosedV1 is the builder's one route to the closedness
+// answer for a match expression, for the same reason matchStatementIsClosedV1
+// is for a statement: the CFG drawn here and the semantic carve-outs read
+// beside it cannot be allowed to disagree about whether a match can fall past
+// its last test.
+func (b *builder) matchExpressionIsClosedV1(e *frontend.MatchExpr) bool {
+	if b == nil {
+		return false
+	}
+	return semantics.MatchExpressionIsClosedV1(
+		e,
+		b.types,
+		b.fn.Module,
+		b.fn.Imports,
+	)
+}
+
+// walkMatchExprV1 materializes the CFG of a match expression.
+//
+// The shape is the one walkMatchStmt draws: the scrutinee is evaluated once in
+// the block the match started in, each arm gets a test reached only after every
+// earlier pattern failed, and every arm edges to one join. Two things differ,
+// and both are consequences of an arm being an expression rather than a body.
+// An arm cannot return, throw, break or continue, so every arm reaches the join
+// and there is no reachability answer to report. And an arm declares nothing
+// and releases nothing, so what this walker buys the release proofs is not a
+// new place to look for a drop -- it is the removal of the opaque boundary that
+// used to stand in for the whole construct and quarantined every function
+// containing one.
+//
+// Arm values are walked with no target name, exactly as they were under the
+// boundary. Naming the result local here would create release bindings where
+// the builder previously created none, which is a separate change from drawing
+// the CFG and does not belong in the same step.
+//
+// The state save, restore and merge are not optional once the arms are real
+// blocks. Walked in source order in one block, the arms would retire a release
+// binding on the first arm that used it and leave the rest describing a drop
+// the plan never heard of; that is the bug releaseBindingsAtBranchV1 exists to
+// prevent, and a branch is a branch whether it is spelled as a statement or as
+// an expression.
+func (b *builder) walkMatchExprV1(e *frontend.MatchExpr) {
+	b.walkExpr(e.Value, e.ScrutineeLocal)
+	joinBlock := b.newBlock("match_join", e.At, false)
+	branchState := b.snapshotLocalProofState()
+	branchRelease := b.snapshotReleaseBindingsV1()
+	closed := b.matchExpressionIsClosedV1(e)
+	armStates := []localProofState(nil)
+	reaching := []releaseBindingsAtBranchV1(nil)
+	testBlock := b.current
+	for index := range e.Cases {
+		matchCase := &e.Cases[index]
+		// Each test is reached only after the tests above it failed, so it
+		// starts from the state at the match and not from a sibling arm.
+		b.current = testBlock
+		b.restoreLocalProofState(branchState)
+		b.restoreReleaseBindingsV1(branchRelease)
+		b.walkExpr(matchCase.Guard, "")
+		// A guard operation is the branch test itself, so it belongs only
+		// where control can still go two ways. The last arm of a closed match
+		// is not a test: everything that reached it enters it, which is why
+		// its block gets no fall-through edge below.
+		if index+1 < len(e.Cases) || !closed {
+			b.addOperation(
+				Operation{
+					Kind:   OpGuard,
+					Source: sourceString(matchCase.At),
+					Inputs: []string{exprPath(e.Value)},
+					Note:   exprPath(e.Value),
+				},
+			)
+		}
+		bodyBlock := b.newBlock("match_case", matchCase.At, false)
+		b.addEdge(b.current, bodyBlock)
+		nextTest := ""
+		switch {
+		case index+1 < len(e.Cases):
+			nextTest = b.newBlock("match_test", e.Cases[index+1].At, false)
+			b.addEdge(b.current, nextTest)
+		case !closed:
+			b.addEdge(b.current, joinBlock)
+			armStates = append(armStates, branchState)
+			reaching = append(reaching, branchRelease)
+		}
+		b.current = bodyBlock
+		b.walkExpr(matchCase.Value, "")
+		b.addEdge(b.current, joinBlock)
+		armStates = append(armStates, b.snapshotLocalProofState())
+		reaching = append(reaching, b.snapshotReleaseBindingsV1())
+		testBlock = nextTest
+	}
+	if len(e.Cases) == 0 {
+		// A match with no arms tests nothing and falls straight through. The
+		// checker refuses such a match expression as inexhaustive long before
+		// this runs; drawing the honest edge costs nothing and keeps the walker
+		// total.
+		b.addEdge(testBlock, joinBlock)
+		armStates = append(armStates, branchState)
+		reaching = append(reaching, branchRelease)
+	}
+	b.current = joinBlock
+	b.mergeLocalProofStatesV1(armStates, branchState)
+	b.mergeReleaseBindingsV1(branchRelease, reaching)
+}
+
+func (b *builder) catchExpressionIsClosedV1(e *frontend.CatchExpr) bool {
+	if b == nil {
+		return false
+	}
+	return semantics.CatchExpressionIsClosedV1(
+		e,
+		b.types,
+		b.fn.Module,
+		b.fn.Imports,
+	)
+}
+
+// walkCatchExprV1 materializes the CFG of a catch expression, the last
+// construct the builder used to stand in for with an opaque boundary.
+//
+// The shape is a match chain with one extra edge in front of it. The call is
+// walked where the catch is written, and the block it ends in has two
+// successors: the join, taken when the callee returns normally and no arm runs
+// at all, and the first arm test, taken when it throws. From there it is
+// walkMatchExprV1's shape exactly -- a test per arm reached only after the arms
+// above it refused, a body block per arm, and one join.
+//
+// That success edge is the whole structural difference, and it is the same
+// shape an `if` with no `else` already draws: a path from the branch to the
+// join carrying no operations. It is drawn unconditionally, because it does not
+// depend on the arms; closedness decides only whether the last arm can also
+// refuse, exactly as it does for a match.
+//
+// Nothing here makes a throw safe that was not safe before. What it makes
+// visible is that a throw out of this call is *handled*: the semantic side can
+// now let a call sit between an owner's birth and its release when the call is
+// written inside an exhaustive catch, because both of the edges above reach the
+// statement below. A bare call still draws no edges and is still refused.
+//
+// The call and the arm values are walked with no target name, as they were
+// under the boundary, for walkMatchExprV1's reason: naming e.ResultLocal here
+// would create release bindings the builder did not create before, which is a
+// separate change from drawing the CFG.
+func (b *builder) walkCatchExprV1(e *frontend.CatchExpr) {
+	b.walkExpr(e.Call, "")
+	callBlock := b.current
+	joinBlock := b.newBlock("catch_join", e.At, false)
+	branchState := b.snapshotLocalProofState()
+	branchRelease := b.snapshotReleaseBindingsV1()
+	closed := b.catchExpressionIsClosedV1(e)
+	// The success path contributes the state at the call, because it runs none
+	// of the arms.
+	armStates := []localProofState{branchState}
+	reaching := []releaseBindingsAtBranchV1{branchRelease}
+	b.addEdge(callBlock, joinBlock)
+	testBlock := b.newBlock("catch_test", e.At, false)
+	b.addEdge(callBlock, testBlock)
+	for index := range e.Cases {
+		catchCase := &e.Cases[index]
+		// Each test is reached only after the tests above it failed, so it
+		// starts from the state at the call and not from a sibling arm.
+		b.current = testBlock
+		b.restoreLocalProofState(branchState)
+		b.restoreReleaseBindingsV1(branchRelease)
+		b.walkExpr(catchCase.Guard, "")
+		// A guard operation is the branch test itself, so it belongs only
+		// where control can still go two ways. The last arm of an exhaustive
+		// catch is not a test: every error that reached it enters it.
+		if index+1 < len(e.Cases) || !closed {
+			b.addOperation(
+				Operation{
+					Kind:   OpGuard,
+					Source: sourceString(catchCase.At),
+					Inputs: []string{e.ErrorLocal},
+					Note:   e.ErrorLocal,
+				},
+			)
+		}
+		bodyBlock := b.newBlock("catch_case", catchCase.At, false)
+		b.addEdge(b.current, bodyBlock)
+		nextTest := ""
+		switch {
+		case index+1 < len(e.Cases):
+			nextTest = b.newBlock("catch_test", e.Cases[index+1].At, false)
+			b.addEdge(b.current, nextTest)
+		case !closed:
+			b.addEdge(b.current, joinBlock)
+			armStates = append(armStates, branchState)
+			reaching = append(reaching, branchRelease)
+		}
+		b.current = bodyBlock
+		b.walkExpr(catchCase.Value, "")
+		b.addEdge(b.current, joinBlock)
+		armStates = append(armStates, b.snapshotLocalProofState())
+		reaching = append(reaching, b.snapshotReleaseBindingsV1())
+		testBlock = nextTest
+	}
+	if len(e.Cases) == 0 {
+		// A catch with no arms handles nothing. The checker refuses one as
+		// inexhaustive long before this runs; drawing the honest edge costs
+		// nothing and keeps the walker total.
+		b.addEdge(testBlock, joinBlock)
+		armStates = append(armStates, branchState)
+		reaching = append(reaching, branchRelease)
+	}
+	b.current = joinBlock
+	b.mergeLocalProofStatesV1(armStates, branchState)
+	b.mergeReleaseBindingsV1(branchRelease, reaching)
+}
+
+// walkShortCircuitBinaryV1 materializes the branch `&&` and `||` compile to.
+//
+// Every other construct this builder learned to draw was opaque before it was
+// drawn: a boundary operation stood where the CFG had no edges, and the
+// quarantine refused anything behind it. Short-circuit is the opposite
+// mistake, and the last one of its kind. Both operands were walked into one
+// block, in order, with no edge between them -- a claim that the right operand
+// always runs. Lowering has never agreed: it emits `IRJmpIfZero` over the left
+// operand and jumps past the right one, so the right operand is conditional in
+// the emitted code and was unconditional in the proof.
+//
+// Nothing was unsound in practice, because the release quarantine counts `&&`
+// and `||` as control flow and refuses every function that reaches a release
+// through one. That refusal was the mitigation for this gap, and drawing the
+// edges is what lets it be narrowed to the operands that really carry
+// something.
+//
+// The shape is the one an `if` with no `else` draws, and the one
+// walkCatchExprV1 draws: the block the left operand ends in gets two
+// successors -- the right operand's block, and the join. Which edge is the
+// short circuit differs between the operators, `&&` skipping on false and `||`
+// on true, but the CFG is the same either way, because the proofs ask whether
+// every path releases exactly once and not which value took which path.
+func (b *builder) walkShortCircuitBinaryV1(e *frontend.BinaryExpr) {
+	b.walkExpr(e.Left, "")
+	kind := "and"
+	if e.Op == frontend.TokenPipePipe {
+		kind = "or"
+	}
+	b.addOperation(
+		Operation{
+			Kind:   OpGuard,
+			Source: sourceString(e.At),
+			Inputs: []string{exprPath(e.Left)},
+			Note:   exprPath(e.Left),
+		},
+	)
+	// The left operand may itself have branched, so the test is wherever the
+	// walk actually ended and not the block this call started in.
+	testBlock := b.current
+	rhsBlock := b.newBlock(kind+"_rhs", e.At, false)
+	joinBlock := b.newBlock(kind+"_join", e.At, false)
+	branchState := b.snapshotLocalProofState()
+	branchRelease := b.snapshotReleaseBindingsV1()
+	b.addEdge(testBlock, rhsBlock)
+	// The short-circuit edge, taken when the left operand already decides the
+	// result. It contributes the state at the test, because on that path the
+	// right operand does not run at all.
+	b.addEdge(testBlock, joinBlock)
+	b.current = rhsBlock
+	b.walkExpr(e.Right, "")
+	b.addEdge(b.current, joinBlock)
+	rhsState := b.snapshotLocalProofState()
+	rhsRelease := b.snapshotReleaseBindingsV1()
+	b.current = joinBlock
+	b.mergeLocalProofStatesV1(
+		[]localProofState{branchState, rhsState},
+		branchState,
+	)
+	b.mergeReleaseBindingsV1(
+		branchRelease,
+		[]releaseBindingsAtBranchV1{branchRelease, rhsRelease},
+	)
 }
 
 func (b *builder) addControlFlowBoundary(pos frontend.Position, note string) {
@@ -1682,4 +2231,54 @@ func (b *builder) walkWholeAggregateDrop(
 		}
 		b.addOperation(op)
 	}
+}
+
+// aggregateEscapeReleaseUses returns one transfer use for every live release
+// binding a struct literal carries out of the frame at an exit.
+//
+// The single use an exit already emits is for the value the exit names, and a
+// struct literal names none: `exprPath` answers with one path and a literal is
+// built from several. Without these uses the binding for an allocation packed
+// into the returned struct would reach the straight-line verifier produced and
+// never terminated, which is the same gap the cleanup plan had on the other
+// side -- there the exit freed the allocation it handed out, here the lifecycle
+// simply never closed.
+//
+// The paths are returned beside the uses because the exit operation has to
+// name them too: a transfer use is only valid on an operation that carries the
+// bound value among its inputs, and until now the only input an exit had was
+// the one path `exprPath` produced.
+//
+// A field value with no live binding contributes nothing, so a literal built
+// out of scalars and borrows is unchanged. A literal nested in another is
+// walked first, since it escapes with its parent.
+func (b *builder) aggregateEscapeReleaseUses(
+	expr frontend.Expr,
+) ([]ReleaseUseV1, []string) {
+	literal, isLiteral := expr.(*frontend.StructLitExpr)
+	if b == nil || !isLiteral {
+		return nil, nil
+	}
+	var uses []ReleaseUseV1
+	var paths []string
+	for _, field := range literal.Fields {
+		nestedUses, nestedPaths := b.aggregateEscapeReleaseUses(field.Value)
+		uses = append(uses, nestedUses...)
+		paths = append(paths, nestedPaths...)
+		path := exprPath(field.Value)
+		if path == "" {
+			continue
+		}
+		use, found := b.terminalReleaseUseForValue(
+			path,
+			ReleaseUseTransfer,
+			"",
+		)
+		if !found {
+			continue
+		}
+		uses = append(uses, use)
+		paths = append(paths, path)
+	}
+	return uses, paths
 }
