@@ -23,6 +23,85 @@ func TestLinuxX64SpanCacheEvictsThirdSpanAndReusesMetadata(t *testing.T) {
 	)
 }
 
+func TestLinuxX64SpanCacheRemapClearsEvictedOldLeaves(t *testing.T) {
+	candidate, err := buildLinuxX64RemoteCandidateObject()
+	if err != nil {
+		t.Fatalf("buildLinuxX64RemoteCandidateObject: %v", err)
+	}
+	runWorkerNativeMainForTest(
+		t,
+		addLifecycleRootProbeForTest(candidate),
+		spanCacheOldLeafRemapLifecycleObjectForTest(),
+		"span-cache-old-leaf-remap",
+	)
+}
+
+func spanCacheOldLeafRemapLifecycleObjectForTest() *tobj.Object {
+	e := &x64.Emitter{}
+	relocs := make([]tobj.Reloc, 0, 160)
+	doneJumps := make([]int, 0, 56)
+	emitWorkerTestPrologue(e)
+	e.SubRspImm32(64)
+	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
+	emitInitCallForTest(e, &relocs)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 160, &doneJumps)
+	emitWorkerAttachForTest(e, &relocs, 2102, 0x5506, 0, 1)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 161, &doneJumps)
+	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
+	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
+	emitLifecycleMmapCheckForTest(e, 162, &doneJumps)
+	e.MovR15Rax()
+	e.MovMem64RspDispRax(48)
+	emitSpanCacheBurstForTest(e, &relocs, 163, &doneJumps)
+	emitSpanCacheDropBurstForTest(e, &relocs, 180, &doneJumps)
+	emitSpanCacheEvictedHeaderCheckForTest(e, 181, &doneJumps)
+	e.Emit(0x49, 0x8b, 0x84, 0x24)
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDirectMetadataOffset))
+	e.AddRaxImm32(2*linuxX64MemoryDirectMetadataSlotBytes + linuxX64MemoryDirectPayloadOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.MovMem64RspDispRax(40) // old payload of the evicted third span
+	e.MovRdiRax()
+	e.MovEsiImm32(1 << linuxX64MemoryPageShift)
+	e.XorEdxEdx()
+	e.MovR10dImm32(0x100022) // MAP_FIXED_NOREPLACE | PRIVATE | ANONYMOUS
+	e.Emit(0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff)
+	e.Emit(0x45, 0x31, 0xc9)
+	e.MovEaxImm32(linuxSysMmap)
+	e.Syscall()
+	e.MovRdxFromRspDisp(40)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, old payload
+	reservedAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 182, &doneJumps)
+	patchMemoryRuntimeJump(e, reservedAt, len(e.Buf))
+	emitSpanCacheBurstForTest(e, &relocs, 183, &doneJumps)
+	e.MovRaxFromRspDisp(40)
+	e.MovR15Rax()
+	emitLargeCacheOldLeafAddressForTest(e)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.TestRaxRax()
+	clearedAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 200, &doneJumps)
+	patchMemoryRuntimeJump(e, clearedAt, len(e.Buf))
+	e.MovRaxFromRspDisp(48)
+	e.MovR15Rax()
+	e.MovRaxFromRspDisp(40)
+	e.MovRdiRax()
+	e.MovEsiImm32(1 << linuxX64MemoryPageShift)
+	e.MovEaxImm32(linuxSysMunmap)
+	e.Syscall()
+	e.TestRaxRax()
+	unmappedAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 201, &doneJumps)
+	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
+	emitSpanCacheDropBurstForTest(e, &relocs, 202, &doneJumps)
+	emitDirectDetachAndShutdownForTest(e, &relocs, 203, &doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 64)
+	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
+}
+
 func TestLinuxX64SpanCacheEnforcesEightMiBShardBound(t *testing.T) {
 	candidate, err := buildLinuxX64RemoteCandidateObject()
 	if err != nil {

@@ -99,7 +99,8 @@ func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 	descriptors []releasecontract.ReleaseDescriptorV1,
 	includeOwnerTokens bool,
 ) (*callabi.LinuxX64CallABIV3, error) {
-	requiresMemDomain := functionRequiresMemoryDomainV3(sig)
+	requiresMemDomain := functionRequiresMemoryDomainV3(sig) ||
+		includeOwnerTokens && functionHasAllocationMetadataV1(sig, types, descriptors)
 	if !requiresMemDomain &&
 		(!includeOwnerTokens || !functionHasPhysicalReleaseMetadata(sig)) {
 		return nil, nil
@@ -305,7 +306,7 @@ func deriveLinuxX64FunctionABIInputs(
 		}
 		site := callabi.OwnerTokenLaneSiteParamV1
 		switch ownership {
-		case "consume":
+		case "consume", "", "owned":
 		case "inout":
 			site = callabi.OwnerTokenLaneSiteInoutV1
 		default:
@@ -419,6 +420,66 @@ func deriveLinuxX64FunctionABIInputs(
 func functionRequiresMemoryDomainV3(sig semantics.FuncSig) bool {
 	for _, effect := range sig.Effects {
 		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
+func functionHasAllocationMetadataV1(
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+) bool {
+	pool := map[string]releasecontract.ReleaseDescriptorV1{}
+	for _, descriptor := range descriptors {
+		pool[descriptor.ID] = descriptor
+	}
+	seen := map[string]bool{}
+	var allocation func(string) bool
+	allocation = func(id string) bool {
+		if seen[id] {
+			return false
+		}
+		seen[id] = true
+		descriptor := pool[id]
+		if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation {
+			return true
+		}
+		for _, child := range descriptor.Children {
+			if allocation(child.DescriptorID) {
+				return true
+			}
+		}
+		return false
+	}
+	for index, ref := range sig.ParamReleaseDescriptors {
+		if ref == nil {
+			continue
+		}
+		ownership := ""
+		if index < len(sig.ParamOwnership) {
+			ownership = sig.ParamOwnership[index]
+		}
+		composite := pool[ref.DescriptorID].Action.Kind == releasecontract.ReleaseActionChildren
+		collection := false
+		if index < len(sig.ParamTypes) {
+			info := types[sig.ParamTypes[index]]
+			collection = info != nil && info.Kind == semantics.TypeSlice &&
+				info.CollectionElement != nil &&
+				len(info.CollectionElement.OwnedLeaves) != 0
+		}
+		if (composite || collection || ownership == "" || ownership == "owned" ||
+			ownership == "consume") &&
+			allocation(ref.DescriptorID) {
+			return true
+		}
+	}
+	for _, ref := range []*releasecontract.ReleaseDescriptorRefV1{
+		sig.ReturnReleaseDescriptor, sig.ThrowReleaseDescriptor,
+	} {
+		if ref != nil && pool[ref.DescriptorID].Action.Kind ==
+			releasecontract.ReleaseActionChildren && allocation(ref.DescriptorID) {
 			return true
 		}
 	}

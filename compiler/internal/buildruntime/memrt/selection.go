@@ -219,7 +219,7 @@ func memoryRuntimeContractForName(
 	return memoryRuntimeSymbolContract{}, false
 }
 
-func SelectProvider(target string, objects []*tobj.Object) ([]*tobj.Object, error) {
+func selectMemoryProvider(target string, objects []*tobj.Object) ([]*tobj.Object, error) {
 	requiredProfile := MemoryRuntimeProviderProfileNone
 	firstV2Reference := ""
 	providerObjects := make([]*tobj.Object, 0, 1)

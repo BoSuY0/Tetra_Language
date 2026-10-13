@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"tetra_language/compiler/internal/actorsrt"
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/backend/linux_x64"
 	"tetra_language/compiler/internal/backend/linux_x86"
@@ -40,6 +42,7 @@ import (
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
+	semanticsworld "tetra_language/compiler/internal/semantics/world"
 	"tetra_language/compiler/internal/surfaceassets"
 	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/validation"
@@ -357,8 +360,42 @@ type nativeBuildTarget struct {
 }
 
 type checkedBuildWorld struct {
-	world   *World
-	checked *semantics.CheckedProgram
+	world                              *World
+	checked                            *semantics.CheckedProgram
+	autoMemoryRuntimeRoute             autoMemoryRuntimeRoute
+	closedIslandSourceSnapshot         *autoIslandClosedSourceSnapshotV2
+	explicitIslandStaticSourceSnapshot *explicitIslandStaticSourceSnapshotV2
+}
+
+type autoMemoryRuntimeRoute uint8
+
+const (
+	autoMemoryRuntimeNone autoMemoryRuntimeRoute = iota
+	autoMemoryRuntimeOrdinary
+	autoMemoryRuntimeIslandStandalone
+	autoMemoryRuntimeIslandClosedV2
+)
+
+func resolveMemoryRuntimePolicyForBuild(opt *BuildOptions) error {
+	if opt == nil {
+		return fmt.Errorf("memory runtime policy has no build options")
+	}
+	switch opt.MemoryRuntimePolicy {
+	case MemoryRuntimeAuto:
+		if opt.MemoryRuntimeV2 {
+			// The old bool remains an explicit positive choice, not Auto.
+			opt.MemoryRuntimePolicy = MemoryRuntimeV2
+		}
+	case MemoryRuntimeLegacy:
+		if opt.MemoryRuntimeV2 {
+			return fmt.Errorf("legacy memory runtime conflicts with MemoryRuntimeV2")
+		}
+	case MemoryRuntimeV2:
+		opt.MemoryRuntimeV2 = true
+	default:
+		return fmt.Errorf("invalid memory runtime policy %d", opt.MemoryRuntimePolicy)
+	}
+	return nil
 }
 
 type moduleBuildJob = buildplan.ModuleBuildJob
@@ -393,6 +430,10 @@ func buildFileWithStatsOptAndCodegenSelection(
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
 ) (stats *BuildStats, err error) {
+	requestedExplicitMemoryRuntimeV2 := opt.MemoryRuntimePolicy == MemoryRuntimeV2
+	if err := resolveMemoryRuntimePolicyForBuild(&opt); err != nil {
+		return nil, err
+	}
 	if explicitSelection != nil && (opt.Emit != EmitExe || opt.InterfaceOnly) {
 		return nil, fmt.Errorf(
 			"compiler: explicit codegen selection requires executable codegen",
@@ -471,6 +512,28 @@ func buildFileWithStatsOptAndCodegenSelection(
 	if err != nil {
 		return nil, translateTargetExportedFFISemanticError(err, native.triple)
 	}
+	if build.autoMemoryRuntimeRoute != autoMemoryRuntimeNone {
+		opt.MemoryRuntimeV2 = true
+	}
+	opt, err = lower.SelectSendTypedOwnedActorRuntimeV2(build.checked, native.triple, opt)
+	if err != nil {
+		return nil, err
+	}
+	if !opt.InterfaceOnly && opt.Emit == EmitExe &&
+		lower.CheckedSendTypedOwnedMailboxNeedV2(build.checked) {
+		native.backend.actorRuntime = actorsrt.BuildLinuxX64SendTypedOwnedV2
+	}
+	if err := requireExplicitLoopCurrentOwnerPolicyV1(
+		build.checked, requestedExplicitMemoryRuntimeV2,
+	); err != nil {
+		return nil, err
+	}
+	if checkedLoopCurrentOwnerFacadeShapeV1(build.checked) && !opt.InterfaceOnly &&
+		(len(opt.LinkObjectPaths) != 0 || opt.RuntimeObjectPath != "" ||
+			opt.TrustedRuntimeBundleID != "" ||
+			opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "") {
+		return nil, fmt.Errorf("compiler: loop current owner cannot use linked objects")
+	}
 	if opt.InterfaceOnly {
 		return interfaceOnlyBuildStats(build.world), nil
 	}
@@ -507,6 +570,9 @@ func buildFileWithStatsOptAndCodegenSelection(
 	if err != nil {
 		return nil, err
 	}
+	if checkedLoopCurrentOwnerFacadeShapeV1(build.checked) && len(linkedObjects) != 0 {
+		return nil, fmt.Errorf("compiler: loop current owner cannot use linked objects")
+	}
 	memoryState, err = buildMemoryStateForTarget(build.checked, native.triple, opt)
 	if err != nil {
 		return nil, err
@@ -522,6 +588,18 @@ func buildFileWithStatsOptAndCodegenSelection(
 		if err != nil {
 			return nil, err
 		}
+	}
+	if explicitSelection == nil {
+		if selectedStats, selected, selectedErr := buildLiteralIslandLoopSelectedOutputV2(
+			inputPath, outputPath, native.triple, opt, build, memoryState, loweringResult,
+			native.selection, linkedObjects,
+		); selected {
+			// Exact literal V2 uses authenticated source/object/provider output.
+			return selectedStats, selectedErr
+		}
+	}
+	if err := refuseLoopCurrentOwnerSelectedOutputV1(build.checked, memoryState); err != nil {
+		return nil, err
 	}
 
 	plan, stats, err = planNativeModuleBuildWithCodegenSelection(
@@ -573,20 +651,66 @@ func buildFileWithStatsOptAndCodegenSelection(
 	if err != nil {
 		return nil, err
 	}
-	build.world = nil
+	if build.autoMemoryRuntimeRoute != autoMemoryRuntimeIslandClosedV2 &&
+		build.explicitIslandStaticSourceSnapshot == nil {
+		build.world = nil
+	}
 
 	objects, err = objectsFromModulePlan(plan)
 	if err != nil {
 		return nil, err
 	}
+	objects, err = lower.AppendSendTypedOwnedRootBindingV2(build.checked, native.triple, opt,
+		objects, native.codegen, func(object *Object) error {
+			return attestCompilerGeneratedNativeObject(native, object)
+		})
+	if err != nil {
+		return nil, err
+	}
+	var closedIslandReceipt *autoIslandClosedCheckedSourceReceiptV2
+	var explicitIslandReceipt *explicitIslandStaticCheckedSourceReceiptV2
+	if build.autoMemoryRuntimeRoute == autoMemoryRuntimeIslandClosedV2 {
+		closedIslandReceipt, err = prepareAutoIslandClosedCheckedSourceReceiptV2(
+			build.closedIslandSourceSnapshot,
+			build,
+			loweringResult,
+			memoryState,
+			plan,
+			native.selection,
+			opt,
+			linkedObjects,
+		)
+		if err != nil {
+			return nil, err
+		}
+		build.world = nil
+	} else if build.explicitIslandStaticSourceSnapshot != nil {
+		explicitIslandReceipt, err = prepareExplicitIslandStaticCheckedSourceReceiptV2(
+			build.explicitIslandStaticSourceSnapshot,
+			build,
+			loweringResult,
+			memoryState,
+			plan,
+			native.selection,
+			opt,
+			linkedObjects,
+		)
+		if err != nil {
+			return nil, err
+		}
+		build.world = nil
+	}
 	var artifactISARequirement string
-	if err := linkNativeExecutable(
+	if err := linkNativeExecutableWithClosedIslandReceiptsV2(
 		outputPath,
 		native,
 		opt,
 		build.checked,
 		objects,
 		linkedObjects,
+		build.autoMemoryRuntimeRoute,
+		closedIslandReceipt,
+		explicitIslandReceipt,
 		&artifactISARequirement,
 	); err != nil {
 		return nil, err
@@ -1049,12 +1173,46 @@ func loadCheckedBuildWorldProfiled(
 			),
 		)
 	}
-	checked, err := semantics.CheckWorldOpt(
-		world,
-		semanticsCheckOptionsForTarget(requireMain, target),
-	)
+	checkOptions := semanticsCheckOptionsForTarget(requireMain, target)
+	autoMemoryRuntimeRoute := autoMemoryRuntimeNone
+	var collectionProduct *autoCollectionSourceProductV3
+	if autoMemoryRuntimeV2WorldEligible(world, opt, requireMain, target) {
+		autoMemoryRuntimeRoute = autoMemoryRuntimeOrdinary
+	} else if collectionProduct = captureAutoCollectionSourceProductV3(
+		world, opt, requireMain, target,
+	); collectionProduct != nil {
+		autoMemoryRuntimeRoute = autoMemoryRuntimeOrdinary
+	} else if autoIslandClosedSourceProductEligibleV2(world, opt, requireMain, target) {
+		autoMemoryRuntimeRoute = autoMemoryRuntimeIslandClosedV2
+	}
+	var closedIslandSourceSnapshot *autoIslandClosedSourceSnapshotV2
+	var explicitIslandStaticSourceSnapshot *explicitIslandStaticSourceSnapshotV2
+	if autoMemoryRuntimeRoute == autoMemoryRuntimeIslandClosedV2 {
+		closedIslandSourceSnapshot, err = captureAutoIslandClosedSourceSnapshotV2(world, opt)
+		if err != nil {
+			return checkedBuildWorld{}, err
+		}
+	} else if target == "linux-x64" && requireMain &&
+		explicitIslandStaticSourceEligibleV2(world, opt) {
+		explicitIslandStaticSourceSnapshot, err = captureExplicitIslandStaticSourceSnapshotV2(world, opt)
+		if err != nil {
+			return checkedBuildWorld{}, err
+		}
+	}
+	checkOptions.CanonicalAggregateReleaseV1 =
+		(opt.MemoryRuntimeV2 || autoMemoryRuntimeRoute != autoMemoryRuntimeNone) && target == "linux-x64"
+	// opt.MemoryRuntimeV2 is still the caller's explicit choice here: the
+	// build sets it for an auto route only after this check. Only that choice
+	// admits the conditional consume join release (decision D-02a).
+	checkOptions.ExplicitMemoryRuntimeV2 = opt.MemoryRuntimeV2 && target == "linux-x64"
+	checked, err := semantics.CheckWorldOpt(world, checkOptions)
 	if err != nil {
 		return checkedBuildWorld{}, err
+	}
+	if collectionProduct != nil {
+		if err := validateAutoCollectionCheckedSourceProductV3(collectionProduct, checked); err != nil {
+			return checkedBuildWorld{}, err
+		}
 	}
 	if profiler != nil {
 		profiler.capture(
@@ -1069,7 +1227,519 @@ func loadCheckedBuildWorldProfiled(
 			),
 		)
 	}
-	return checkedBuildWorld{world: world, checked: checked}, nil
+	return checkedBuildWorld{
+		world: world, checked: checked,
+		autoMemoryRuntimeRoute:             autoMemoryRuntimeRoute,
+		closedIslandSourceSnapshot:         closedIslandSourceSnapshot,
+		explicitIslandStaticSourceSnapshot: explicitIslandStaticSourceSnapshot,
+	}, nil
+}
+
+// Auto admits only a closed source-module product whose complete call graph
+// is visible before semantic checking. Unknown features keep the legacy path.
+// The final object check independently rejects a mistaken classification.
+func autoMemoryRuntimeV2WorldEligible(
+	world *World,
+	opt BuildOptions,
+	requireMain bool,
+	target string,
+) bool {
+	return autoMemoryRuntimeV2WorldEligibleWithCollectionV3(world, opt, requireMain, target, nil)
+}
+
+func autoMemoryRuntimeV2WorldEligibleWithCollectionV3(
+	world *World,
+	opt BuildOptions,
+	requireMain bool,
+	target string,
+	collectionProduct *autoCollectionSourceProductV3,
+) bool {
+	if target != "linux-x64" || opt.Emit != EmitExe || !requireMain ||
+		opt.InterfaceOnly || opt.MemoryRuntimePolicy != MemoryRuntimeAuto ||
+		opt.MemoryRuntimeV2 || opt.OwnedAllocDropLowering ||
+		opt.PhysicalOwnerTokenABI || opt.InheritedMemoryCallABIV3 ||
+		opt.Runtime != RuntimeAuto || opt.RuntimeObjectPath != "" ||
+		opt.TrustedRuntimeBundleID != "" ||
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" ||
+		opt.SurfaceHostRequired || opt.SurfaceInspectorEnabled ||
+		opt.EmitRuntimeHeapTelemetry || len(opt.LinkObjectPaths) != 0 ||
+		world == nil || len(world.Files) == 0 ||
+		len(world.ByModule) != len(world.Files) {
+		return false
+	}
+	if len(world.Files) > 1 &&
+		(world.EntryModule == "" || world.Files[0] == nil ||
+			world.Files[0].Module != world.EntryModule) {
+		return false
+	}
+	declarations := make(map[string]bool)
+	importsByModule := make(map[string]map[string]string, len(world.Files))
+	seen := make(map[string]bool, len(world.Files))
+	for _, file := range world.Files {
+		if file == nil || seen[file.Module] ||
+			world.ByModule[file.Module] != file ||
+			world.InterfaceModules[file.Module] || file.InterfaceHash != "" ||
+			len(file.Actors) != 0 || len(file.Capsules) != 0 ||
+			len(file.States) != 0 || len(file.Views) != 0 ||
+			len(file.Protocols) != 0 || len(file.Extensions) != 0 ||
+			len(file.Impls) != 0 || len(file.Globals) != 0 ||
+			len(file.Tests) != 0 || len(file.Funcs) == 0 {
+			return false
+		}
+		seen[file.Module] = true
+		if len(world.Files) > 1 && file.Module == "" {
+			return false
+		}
+		for _, fn := range file.Funcs {
+			if fn == nil {
+				return false
+			}
+		}
+		for _, declaration := range file.Structs {
+			if declaration == nil || declaration.Repr == frontend.StructReprC {
+				return false
+			}
+		}
+		for _, declaration := range file.Enums {
+			if declaration == nil {
+				return false
+			}
+		}
+		imports, err := semanticsworld.CollectImportAliases(file)
+		if err != nil {
+			return false
+		}
+		importsByModule[file.Module] = imports
+		for _, imp := range file.Imports {
+			if imp.Path == "" || world.ByModule[imp.Path] == nil ||
+				world.InterfaceModules[imp.Path] {
+				return false
+			}
+		}
+		for _, fn := range file.Funcs {
+			if fn == nil || fn.Name == "" || strings.Contains(fn.Name, ".") ||
+				fn.Async || fn.Synthetic || fn.Closure ||
+				fn.ExportName != "" || fn.SurfaceTextIntrinsic != "" ||
+				fn.ExtensionOf != "" || len(fn.TypeParams) != 0 ||
+				len(fn.TypeParamBounds) != 0 ||
+				len(fn.SemanticClauses) != 0 {
+				return false
+			}
+			if _, builtin := semantics.ResolveBuiltinAlias(fn.Name); builtin {
+				return false
+			}
+			fullName := semanticsworld.QualifyName(file.Module, fn.Name)
+			if strings.HasPrefix(fullName, "core.") ||
+				strings.HasPrefix(fullName, "__method.") || declarations[fullName] {
+				return false
+			}
+			for _, effect := range fn.Uses {
+				if effect != "alloc" && effect != "mem" {
+					return false
+				}
+			}
+			declarations[fullName] = true
+		}
+	}
+	for _, file := range world.Files {
+		for _, fn := range file.Funcs {
+			names := autoMemoryRuntimeV2CallNames{
+				declarations:       declarations,
+				bound:              make(map[string]bool),
+				module:             file.Module,
+				imports:            importsByModule[file.Module],
+				collectionProduct:  collectionProduct,
+				collectionFunction: fn,
+			}
+			for _, param := range fn.Params {
+				names.bound[param.Name] = true
+			}
+			// The first walk collects bindings from every nested scope. The
+			// second checks calls against the complete set.
+			if !autoMemoryRuntimeV2StmtsEligible(fn.Body, names) ||
+				!autoMemoryRuntimeV2StmtsEligible(fn.Body, names) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// AutoIslandStandalone is a separate, deliberately small source proof. It
+// accepts one scoped Island in a closed, source-only main. The type checker
+// still owns effect, region, and ownership diagnostics; this shape only
+// selects that canonical lane before checking begins.
+func autoIslandStandaloneWorldEligible(
+	world *World,
+	opt BuildOptions,
+	requireMain bool,
+	target string,
+) bool {
+	return opt.MemoryRuntimePolicy == MemoryRuntimeAuto &&
+		!opt.MemoryRuntimeV2 &&
+		islandStandaloneLiteralShapeEligibleV2(world, opt, requireMain, target)
+}
+
+// The exact one-Island literal shape is independent of how the caller chose
+// V2. Auto and explicit routes apply separate policy and receipt checks.
+func islandStandaloneLiteralShapeEligibleV2(
+	world *World,
+	opt BuildOptions,
+	requireMain bool,
+	target string,
+) bool {
+	if target != "linux-x64" || opt.Emit != EmitExe || !requireMain ||
+		opt.InterfaceOnly || opt.OwnedAllocDropLowering ||
+		opt.PhysicalOwnerTokenABI || opt.InheritedMemoryCallABIV3 ||
+		opt.Runtime != RuntimeAuto || opt.RuntimeObjectPath != "" ||
+		opt.TrustedRuntimeBundleID != "" ||
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" ||
+		opt.SurfaceHostRequired || opt.SurfaceInspectorEnabled ||
+		opt.EmitRuntimeHeapTelemetry || len(opt.LinkObjectPaths) != 0 ||
+		world == nil || len(world.Files) != 1 || len(world.ByModule) != 1 {
+		return false
+	}
+	file := world.Files[0]
+	if file == nil || world.ByModule[file.Module] != file ||
+		len(world.InterfaceModules) != 0 || file.InterfaceHash != "" ||
+		(world.EntryModule != "" && world.EntryModule != file.Module) ||
+		len(file.Imports) != 0 || len(file.Actors) != 0 ||
+		len(file.Capsules) != 0 || len(file.States) != 0 ||
+		len(file.Views) != 0 || len(file.Protocols) != 0 ||
+		len(file.Extensions) != 0 || len(file.Impls) != 0 ||
+		len(file.Globals) != 0 || len(file.Tests) != 0 ||
+		len(file.Structs) != 0 || len(file.Enums) != 0 ||
+		len(file.Funcs) != 1 {
+		return false
+	}
+	fn := file.Funcs[0]
+	if fn == nil || fn.Name != "main" || fn.Async || fn.Synthetic ||
+		fn.Closure || fn.ExportName != "" || fn.SurfaceTextIntrinsic != "" ||
+		fn.ExtensionOf != "" || len(fn.TypeParams) != 0 ||
+		len(fn.TypeParamBounds) != 0 || len(fn.SemanticClauses) != 0 ||
+		len(fn.Params) != 0 || fn.HasThrows || fn.ReturnOwnership != "" ||
+		fn.ReturnType.Kind != frontend.TypeRefNamed ||
+		fn.ReturnType.Name != "Int" || len(fn.Uses) != 3 ||
+		len(fn.Body) != 2 {
+		return false
+	}
+	effects := make(map[string]bool, 3)
+	for _, effect := range fn.Uses {
+		if effects[effect] {
+			return false
+		}
+		effects[effect] = true
+	}
+	if !effects["alloc"] || !effects["islands"] || !effects["mem"] {
+		return false
+	}
+	island, ok := fn.Body[0].(*frontend.IslandStmt)
+	if !ok || island.Name == "" || island.Name == "core" ||
+		len(island.Body) != 2 {
+		return false
+	}
+	capacity, ok := island.Size.(*frontend.NumberExpr)
+	if !ok || capacity.Literal.MagnitudeU64 == 0 ||
+		capacity.Literal.MagnitudeU64 > 1<<20 {
+		return false
+	}
+	binding, ok := island.Body[0].(*frontend.LetStmt)
+	if !ok || binding.Name == "" || binding.Name == "core" ||
+		binding.Name == island.Name || binding.Type.Kind != frontend.TypeRefSlice ||
+		binding.Type.Elem == nil ||
+		binding.Type.Elem.Kind != frontend.TypeRefNamed {
+		return false
+	}
+	makeCall, ok := binding.Value.(*frontend.CallExpr)
+	if !ok || len(makeCall.TypeArgs) != 0 || len(makeCall.ArgLabels) != 0 ||
+		len(makeCall.Args) != 2 {
+		return false
+	}
+	var element string
+	var elementBytes uint64
+	switch makeCall.Name {
+	case "core.island_make_u8":
+		element, elementBytes = "u8", 1
+	case "core.island_make_u16":
+		element, elementBytes = "u16", 2
+	case "core.island_make_i32":
+		element, elementBytes = "i32", 4
+	case "core.island_make_bool":
+		element, elementBytes = "bool", 1
+	default:
+		return false
+	}
+	if binding.Type.Elem.Name != element {
+		return false
+	}
+	owner, ok := makeCall.Args[0].(*frontend.IdentExpr)
+	if !ok || owner.Name != island.Name {
+		return false
+	}
+	length, ok := makeCall.Args[1].(*frontend.NumberExpr)
+	if !ok || length.Literal.MagnitudeU64 == 0 ||
+		length.Literal.MagnitudeU64 > capacity.Literal.MagnitudeU64/elementBytes {
+		return false
+	}
+	drop, ok := island.Body[1].(*frontend.DropStmt)
+	if !ok {
+		return false
+	}
+	dropped, ok := drop.Value.(*frontend.IdentExpr)
+	if !ok || dropped.Name != island.Name {
+		return false
+	}
+	returned, ok := fn.Body[1].(*frontend.ReturnStmt)
+	if !ok {
+		return false
+	}
+	zero, ok := returned.Value.(*frontend.NumberExpr)
+	return ok && zero.Literal.MagnitudeU64 == 0
+}
+
+type autoMemoryRuntimeV2CallNames struct {
+	declarations       map[string]bool
+	bound              map[string]bool
+	module             string
+	imports            map[string]string
+	collectionProduct  *autoCollectionSourceProductV3
+	collectionFunction *frontend.FuncDecl
+}
+
+func autoMemoryRuntimeV2StmtsEligible(
+	stmts []frontend.Stmt,
+	locals autoMemoryRuntimeV2CallNames,
+) bool {
+	for _, stmt := range stmts {
+		switch value := stmt.(type) {
+		case *frontend.PrintStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+		case *frontend.ReturnStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+		case *frontend.ThrowStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+		case *frontend.DeferStmt:
+			if !autoMemoryRuntimeV2StmtsEligible(value.Body, locals) {
+				return false
+			}
+		case *frontend.LetStmt:
+			locals.bound[value.Name] = true
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+		case *frontend.AssignStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Target, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(value.Value, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(value.CompoundValue, locals) {
+				return false
+			}
+		case *frontend.IfStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Cond, locals) ||
+				!autoMemoryRuntimeV2StmtsEligible(value.Then, locals) ||
+				!autoMemoryRuntimeV2StmtsEligible(value.Else, locals) {
+				return false
+			}
+		case *frontend.IfLetStmt:
+			locals.bound[value.Name] = true
+			if !autoMemoryRuntimeV2PatternBindings(value.Pattern, locals.bound) {
+				return false
+			}
+			if !autoMemoryRuntimeV2ExprEligible(value.Pattern, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(value.Value, locals) ||
+				!autoMemoryRuntimeV2StmtsEligible(value.Then, locals) ||
+				!autoMemoryRuntimeV2StmtsEligible(value.Else, locals) {
+				return false
+			}
+		case *frontend.WhileStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Cond, locals) ||
+				!autoMemoryRuntimeV2StmtsEligible(value.Body, locals) {
+				return false
+			}
+		case *frontend.ForRangeStmt:
+			locals.bound[value.Name] = true
+			if !autoMemoryRuntimeV2ExprEligible(value.Start, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(value.End, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(value.Iterable, locals) ||
+				!autoMemoryRuntimeV2StmtsEligible(value.Body, locals) {
+				return false
+			}
+		case *frontend.MatchStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+			for _, arm := range value.Cases {
+				if !autoMemoryRuntimeV2PatternBindings(arm.Pattern, locals.bound) {
+					return false
+				}
+				if !autoMemoryRuntimeV2ExprEligible(arm.Pattern, locals) ||
+					!autoMemoryRuntimeV2ExprEligible(arm.Guard, locals) ||
+					!autoMemoryRuntimeV2StmtsEligible(arm.Body, locals) {
+					return false
+				}
+			}
+		case *frontend.FreeStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+		case *frontend.DropStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+				return false
+			}
+		case *frontend.ExprStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Expr, locals) {
+				return false
+			}
+		case *frontend.ExpectStmt:
+			if !autoMemoryRuntimeV2ExprEligible(value.Cond, locals) {
+				return false
+			}
+		case *frontend.BreakStmt, *frontend.ContinueStmt:
+		case *frontend.UnsafeStmt, *frontend.IslandStmt:
+			return false
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func autoMemoryRuntimeV2ExprEligible(expr frontend.Expr, locals autoMemoryRuntimeV2CallNames) bool {
+	switch value := expr.(type) {
+	case nil, *frontend.NumberExpr, *frontend.BoolLitExpr,
+		*frontend.NoneLitExpr, *frontend.SomePatternExpr,
+		*frontend.EnumCasePatternExpr, *frontend.IdentExpr,
+		*frontend.StringLitExpr:
+		return true
+	case *frontend.BinaryExpr:
+		return autoMemoryRuntimeV2ExprEligible(value.Left, locals) &&
+			autoMemoryRuntimeV2ExprEligible(value.Right, locals)
+	case *frontend.UnaryExpr:
+		return autoMemoryRuntimeV2ExprEligible(value.X, locals)
+	case *frontend.TryExpr:
+		return autoMemoryRuntimeV2ExprEligible(value.X, locals)
+	case *frontend.CallExpr:
+		if len(value.TypeArgs) != 0 {
+			if !autoCollectionNewCallEligibleV3(value, locals) {
+				return false
+			}
+		} else if !autoMemoryRuntimeV2CallEligible(value, locals) {
+			return false
+		}
+		for _, arg := range value.Args {
+			if !autoMemoryRuntimeV2ExprEligible(arg, locals) {
+				return false
+			}
+		}
+		return true
+	case *frontend.StructLitExpr:
+		for _, field := range value.Fields {
+			if !autoMemoryRuntimeV2ExprEligible(field.Value, locals) {
+				return false
+			}
+		}
+		return true
+	case *frontend.FieldAccessExpr:
+		return autoMemoryRuntimeV2ExprEligible(value.Base, locals)
+	case *frontend.IndexExpr:
+		return autoMemoryRuntimeV2ExprEligible(value.Base, locals) &&
+			autoMemoryRuntimeV2ExprEligible(value.Index, locals)
+	case *frontend.MatchExpr:
+		if !autoMemoryRuntimeV2ExprEligible(value.Value, locals) {
+			return false
+		}
+		for _, arm := range value.Cases {
+			if !autoMemoryRuntimeV2PatternBindings(arm.Pattern, locals.bound) {
+				return false
+			}
+			if !autoMemoryRuntimeV2ExprEligible(arm.Pattern, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(arm.Guard, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(arm.Value, locals) {
+				return false
+			}
+		}
+		return true
+	case *frontend.CatchExpr:
+		if !autoMemoryRuntimeV2ExprEligible(value.Call, locals) {
+			return false
+		}
+		for _, arm := range value.Cases {
+			if !autoMemoryRuntimeV2PatternBindings(arm.Pattern, locals.bound) {
+				return false
+			}
+			if !autoMemoryRuntimeV2ExprEligible(arm.Pattern, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(arm.Guard, locals) ||
+				!autoMemoryRuntimeV2ExprEligible(arm.Value, locals) {
+				return false
+			}
+		}
+		return true
+	default:
+		// Await, closures, and new syntax need separate product proof.
+		return false
+	}
+}
+
+func autoMemoryRuntimeV2PatternBindings(pattern frontend.Expr, bound map[string]bool) bool {
+	switch value := pattern.(type) {
+	case nil, *frontend.NumberExpr, *frontend.BoolLitExpr,
+		*frontend.NoneLitExpr, *frontend.StringLitExpr:
+		return true
+	case *frontend.IdentExpr:
+		bound[value.Name] = true
+		return true
+	case *frontend.SomePatternExpr:
+		bound[value.Name] = true
+		return true
+	case *frontend.EnumCasePatternExpr:
+		for _, name := range value.Bindings {
+			bound[name] = true
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func autoMemoryRuntimeV2CallEligible(
+	call *frontend.CallExpr,
+	locals autoMemoryRuntimeV2CallNames,
+) bool {
+	root := call.Name
+	if dot := strings.IndexByte(root, '.'); dot >= 0 {
+		root = root[:dot]
+	}
+	if locals.bound[call.Name] || locals.bound[root] {
+		return false
+	}
+	switch call.Name {
+	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool",
+		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32",
+		"core.slice_copy_bool":
+		return locals.imports["core"] == ""
+	case "__method.copy":
+		// A literal String has the built-in copy method. The source checker
+		// must see this case so Auto cannot bypass canonical ownership errors.
+		if len(call.Args) != 1 {
+			return false
+		}
+		_, literal := call.Args[0].(*frontend.StringLitExpr)
+		return literal && locals.imports["__method"] == ""
+	}
+	if _, builtin := semantics.ResolveBuiltinAlias(call.Name); builtin {
+		return false
+	}
+	resolved, err := semanticsworld.ResolveKnownCallName(
+		call.Name,
+		func(name string) bool { return locals.declarations[name] },
+		locals.module, locals.imports, call.At,
+	)
+	return err == nil && locals.declarations[resolved]
 }
 
 func semanticsCheckOptionsForTarget(
@@ -1154,6 +1824,155 @@ func lowerMemoryStateForBuild(
 	return result, err
 }
 
+// refuseLoopCurrentOwnerSelectedOutputV1 keeps the selected object path closed
+// independently of the fresh IR and final-validation route. A private State
+// latch still refuses when mutable public rows have been removed.
+func refuseLoopCurrentOwnerSelectedOutputV1(
+	checked *semantics.CheckedProgram,
+	state *memorypipeline.State,
+) error {
+	if checked != nil {
+		for _, fn := range checked.Funcs {
+			if semantics.CheckedLoopCurrentOwnerRefusalShapeV1(fn, checked.Types) {
+				return fmt.Errorf("compiler: loop current owner selected output remains unavailable")
+			}
+		}
+	}
+	if state != nil {
+		if err := state.RefuseLoopCurrentOwnerPhysicalV1(); err != nil {
+			return fmt.Errorf("compiler: %w", err)
+		}
+		if state.Plan != nil && len(state.Plan.LoopCurrentOwnerPhysicalV1) != 0 {
+			return fmt.Errorf("compiler: loop current owner selected output remains unavailable")
+		}
+	}
+	return nil
+}
+
+func checkedLoopCurrentOwnerFacadeShapeV1(checked *semantics.CheckedProgram) bool {
+	if checked == nil {
+		return false
+	}
+	for _, fn := range checked.Funcs {
+		if semantics.CheckedLoopCurrentOwnerRefusalShapeV1(fn, checked.Types) {
+			return true
+		}
+	}
+	return false
+}
+
+func requireExplicitLoopCurrentOwnerPolicyV1(
+	checked *semantics.CheckedProgram,
+	requestedExplicitMemoryRuntimeV2 bool,
+) error {
+	if checkedLoopCurrentOwnerFacadeShapeV1(checked) &&
+		!requestedExplicitMemoryRuntimeV2 {
+		return fmt.Errorf("compiler: loop current owner requires explicit MemoryRuntimeV2 policy")
+	}
+	return nil
+}
+
+// freshLoopCurrentOwnerFacadeV1 selects only the exact checked source whose
+// logical row can be replayed. Lowering and State still prove the physical row.
+func freshLoopCurrentOwnerFacadeV1(
+	checked *semantics.CheckedProgram,
+	state *memorypipeline.State,
+	target string,
+	opt BuildOptions,
+	prepared *lower.ProgramResult,
+	previousCache *validation.AllocationSummaryCache,
+	changedFunctions map[string]bool,
+) (bool, error) {
+	if !checkedLoopCurrentOwnerFacadeShapeV1(checked) {
+		return false, nil
+	}
+	var selected *semantics.CheckedFunc
+	var candidate semantics.LoopCurrentOwnerCandidateV1
+	for index := range checked.Funcs {
+		fn := &checked.Funcs[index]
+		if !semantics.CheckedLoopCurrentOwnerRefusalShapeV1(*fn, checked.Types) {
+			continue
+		}
+		shape, ok := semantics.CheckedLoopCurrentOwnerCandidateV1(*fn, checked.Types)
+		if selected != nil || !ok {
+			return false, fmt.Errorf(
+				"compiler: loop current owner physical proof is unavailable: checked source is not unique " +
+					"and canonical",
+			)
+		}
+		selected, candidate = fn, shape
+	}
+	if selected == nil || state == nil || state.Plan == nil || state.PLIR == nil ||
+		state.Phase != memorypipeline.PhasePlanned ||
+		target != "linux-x64" || state.Target != target ||
+		opt.Emit != EmitExe || opt.InterfaceOnly ||
+		opt.MemoryRuntimePolicy != MemoryRuntimeV2 || !opt.MemoryRuntimeV2 ||
+		opt.OwnedAllocDropLowering ||
+		len(opt.LinkObjectPaths) != 0 || opt.RuntimeObjectPath != "" ||
+		opt.TrustedRuntimeBundleID != "" ||
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" ||
+		prepared != nil || previousCache != nil || changedFunctions != nil ||
+		len(state.Plan.LoopCurrentOwnerPhisV1) != 1 ||
+		len(state.Plan.LoopCurrentOwnerPhysicalV1) != 0 {
+		return false, fmt.Errorf(
+			"compiler: loop current owner physical proof is unavailable: expected a fresh explicit Linux " +
+				"x64 MemoryRuntimeV2 State",
+		)
+	}
+	row := state.Plan.LoopCurrentOwnerPhisV1[0].Source
+	if row.FunctionID != selected.Name || row.Module != selected.Module ||
+		row.RootName != candidate.RootName || row.RootType != candidate.RootType ||
+		row.HeldOrdinal != candidate.HeldOrdinal {
+		return false, fmt.Errorf(
+			"compiler: loop current owner physical proof is unavailable: checked source and Plan differ",
+		)
+	}
+	if err := allocplan.VerifyLoopCurrentOwnerPhiForPLIRV1(state.Plan, state.PLIR); err != nil {
+		return false, fmt.Errorf(
+			"compiler: loop current owner physical proof is unavailable: Plan replay: %w",
+			err,
+		)
+	}
+	return true, nil
+}
+
+func optimizeFreshLoopCurrentOwnerForBuildV1(
+	state *memorypipeline.State,
+	result *lower.ProgramResult,
+	opt BuildOptions,
+) error {
+	if state == nil || result == nil || result.Program == nil {
+		return fmt.Errorf("compiler: missing fresh loop current owner optimization input")
+	}
+	ticket, err := state.LoopCurrentOwnerOptimizerTicketV1()
+	if err != nil {
+		return err
+	}
+	if ticket == nil {
+		return fmt.Errorf("compiler: missing loop current owner optimizer ticket")
+	}
+	if !opt.ReleaseOptimize {
+		return state.SkipOptimizationWithLoopCurrentOwnerTicketV1(ticket, result.Program)
+	}
+	snapshot, err := state.Snapshot()
+	if err != nil {
+		return err
+	}
+	report, err := optimizer.NewManager().RunWithOptions(
+		result.Program,
+		optimizer.Options{MemoryFacts: snapshot, OmitDumps: true, LoopCurrentOwnerV1: ticket},
+		optimizer.RegisteredPasses()...,
+	)
+	if err != nil {
+		return err
+	}
+	delta, err := fromoptimizer.Delta(report)
+	if err != nil {
+		return err
+	}
+	return state.ApplyOptimizationWithLoopCurrentOwnerTicketV1(ticket, result.Program, delta)
+}
+
 func lowerMemoryStateForBuildWithSummaryCache(
 	checked *semantics.CheckedProgram,
 	state *memorypipeline.State,
@@ -1166,17 +1985,59 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	if state == nil {
 		return nil, nil, fmt.Errorf("compiler: missing memory pipeline state")
 	}
+	if checked == nil {
+		return nil, nil, fmt.Errorf("compiler: missing checked program")
+	}
+	loopCurrent, err := freshLoopCurrentOwnerFacadeV1(
+		checked, state, target, opt, prepared, previousCache, changedFunctions,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !loopCurrent {
+		if err := state.RefuseLoopCurrentOwnerPhysicalV1(); err != nil {
+			return nil, nil, fmt.Errorf("compiler: %w", err)
+		}
+	}
 	result := prepared
 	if result == nil {
-		var err error
+		lowerOptions := lowerOptionsForBuild(target, opt)
+		if loopCurrent {
+			lowerOptions.AllowIsolatedLegacyIslandLowering = false
+		}
 		result, err = lower.LowerPlannedProgram(
 			checked,
 			state.Plan,
-			lowerOptionsForBuild(target, opt),
+			lowerOptions,
 		)
 		if err != nil {
 			return nil, nil, err
 		}
+	}
+	if loopCurrent {
+		if err := state.ApplyLowering(result.Program, result.Evidence); err != nil {
+			return nil, nil, err
+		}
+		if err := optimizeFreshLoopCurrentOwnerForBuildV1(state, result, opt); err != nil {
+			return nil, nil, err
+		}
+		capability, err := state.LoopCurrentOwnerFinalCapabilityV1(result.Program)
+		if err != nil {
+			return nil, nil, err
+		}
+		if capability == nil {
+			return nil, nil, fmt.Errorf("compiler: loop current owner final capability is missing")
+		}
+		if err := validation.ValidateAllocationLoweringWithLoopCurrentOwnerFinalCapabilityV1(
+			capability, state.Plan, result.Program, result.Program,
+		); err != nil {
+			return nil, nil, err
+		}
+		if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
+			return nil, nil, err
+		}
+		cache := validation.BuildAllocationSummaryCache(result.Program, nil, nil)
+		return result, cache, nil
 	}
 	if state.Phase != memorypipeline.PhaseLowered &&
 		state.Phase != memorypipeline.PhaseOptimized {
@@ -1209,9 +2070,21 @@ func optimizeMemoryStateForBuild(
 		return fmt.Errorf("compiler: missing lowering result")
 	}
 	if state.Phase == memorypipeline.PhaseOptimized {
-		return nil
+		if state.Plan != nil && len(state.Plan.GuardedConsumeViewCFGV3) != 0 {
+			return state.VerifyOptimizedGuardedConsumeViewProgramV3(result.Program)
+		}
+		// A private V3 seal must not disappear through a changed public Plan.
+		_, err := state.GuardedConsumeViewOptimizerTicketV3()
+		return err
+	}
+	ticket, err := state.GuardedConsumeViewOptimizerTicketV3()
+	if err != nil {
+		return err
 	}
 	if !opt.ReleaseOptimize {
+		if ticket != nil {
+			return state.SkipOptimizationWithGuardedConsumeViewTicketV3(ticket, result.Program)
+		}
 		return state.SkipOptimization()
 	}
 	snapshot, err := state.Snapshot()
@@ -1220,7 +2093,7 @@ func optimizeMemoryStateForBuild(
 	}
 	report, err := optimizer.NewManager().RunWithOptions(
 		result.Program,
-		optimizer.Options{MemoryFacts: snapshot, OmitDumps: true},
+		optimizer.Options{MemoryFacts: snapshot, OmitDumps: true, GuardedConsumeViewV3: ticket},
 		optimizer.RegisteredPasses()...,
 	)
 	if err != nil {
@@ -1229,6 +2102,9 @@ func optimizeMemoryStateForBuild(
 	delta, err := fromoptimizer.Delta(report)
 	if err != nil {
 		return err
+	}
+	if ticket != nil {
+		return state.ApplyOptimizationWithGuardedConsumeViewTicketV3(ticket, result.Program, delta)
 	}
 	return state.ApplyOptimization(delta)
 }
@@ -1272,6 +2148,9 @@ func planNativeModuleBuildWithCodegenSelection(
 	expectedLowering *lower.ProgramResult,
 	selection buildnative.CodegenSelection,
 ) (moduleBuildPlan, *BuildStats, error) {
+	if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
 	return planNativeModuleBuildWithReuse(
 		world,
 		checked,
@@ -1298,10 +2177,51 @@ func planNativeModuleBuildWithReuse(
 	changedModules map[string]bool,
 	selections ...buildnative.CodegenSelection,
 ) (moduleBuildPlan, *BuildStats, error) {
+	if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	return planNativeModuleBuildWithReuseCore(
+		world, checked, target, opt, linkedObjects, memoryState,
+		expectedLowering, reuse, changedModules, nil, selections...,
+	)
+}
+
+// The only non-nil permit is minted from original checked source and complete
+// committed IR. Ordinary callers keep their refusal and cache behavior.
+func planNativeModuleBuildWithReuseCore(
+	world *World,
+	checked *semantics.CheckedProgram,
+	target string,
+	opt BuildOptions,
+	linkedObjects []linkedObject,
+	memoryState *memorypipeline.State,
+	expectedLowering *lower.ProgramResult,
+	reuse *incrementalNativePlanState,
+	changedModules map[string]bool,
+	permit *loopCurrentOwnerNativeSourceIRPermitV1,
+	selections ...buildnative.CodegenSelection,
+) (moduleBuildPlan, *BuildStats, error) {
+	if permit == nil {
+		if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
+	}
+	if permit != nil {
+		if err := permit.verifyPlanningInputsV1(
+			world, checked, target, opt, linkedObjects, memoryState,
+			expectedLowering, reuse, changedModules,
+		); err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
+	}
 	if memoryState == nil {
 		return moduleBuildPlan{}, nil, fmt.Errorf(
 			"compiler: missing memory pipeline state",
 		)
+	}
+	cacheAllowed, err := nativeObjectCacheAllowedForLoopCurrentOwnerV1(permit, opt)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
 	}
 	sigMap := cache.BuildSigMap(checked)
 	depsByModule := deps.CollectExternalCalleesByModule(checked)
@@ -1324,6 +2244,11 @@ func planNativeModuleBuildWithReuse(
 	}
 	if err := selection.ValidateForTarget(tgt); err != nil {
 		return moduleBuildPlan{}, nil, err
+	}
+	if permit != nil {
+		if err := permit.verifySelectionV1(selection); err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
 	}
 	if expectedLowering == nil {
 		expectedLowering, err = lowerMemoryStateForBuild(
@@ -1462,7 +2387,7 @@ func planNativeModuleBuildWithReuse(
 		if err != nil {
 			return moduleBuildPlan{}, nil, err
 		}
-		if !opt.EmitRuntimeHeapTelemetry {
+		if cacheAllowed {
 			requirementProfile, ok := objectRequirementProfiles[module]
 			if !ok {
 				return moduleBuildPlan{}, nil, fmt.Errorf(
@@ -1497,7 +2422,7 @@ func planNativeModuleBuildWithReuse(
 		)
 	}
 
-	return moduleBuildPlan{
+	plan := moduleBuildPlan{
 		Modules:                   modules,
 		PublicAPIHashes:           publicAPIHashes,
 		MemoryPlanDigests:         memoryPlanDigests,
@@ -1509,7 +2434,13 @@ func planNativeModuleBuildWithReuse(
 		ObjectsByModule:           objectsByModule,
 		ObjectlessModules:         make(map[string]bool),
 		ToCompile:                 toCompile,
-	}, stats, nil
+	}
+	if permit != nil {
+		if err := permit.verifySourceIRV1(); err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
+	}
+	return plan, stats, nil
 }
 
 func modulesMissingOrChanged(
@@ -1592,6 +2523,66 @@ func compileNativeModulePlanWithCodegenSelection(
 	preparedLowering *lower.ProgramResult,
 	selection buildnative.CodegenSelection,
 ) (*lower.ProgramResult, error) {
+	if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
+		return nil, err
+	}
+	return compileNativeModulePlanWithCodegenSelectionCore(
+		world, checked, native, opt, plan, stats, profiler,
+		memoryState, preparedLowering, selection, nil,
+	)
+}
+
+func compileNativeModulePlanWithCodegenSelectionCore(
+	world *World,
+	checked *semantics.CheckedProgram,
+	native nativeBuildTarget,
+	opt BuildOptions,
+	plan moduleBuildPlan,
+	stats *BuildStats,
+	profiler *compilerPhaseProfiler,
+	memoryState *memorypipeline.State,
+	preparedLowering *lower.ProgramResult,
+	selection buildnative.CodegenSelection,
+	permit *loopCurrentOwnerNativeSourceIRPermitV1,
+) (*lower.ProgramResult, error) {
+	if permit == nil {
+		if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := permit.verifyPlanningInputsV1(
+			world, checked, native.triple, opt, nil, memoryState,
+			preparedLowering, nil, nil,
+		); err != nil {
+			return nil, err
+		}
+		if err := permit.verifySelectionV1(selection); err != nil {
+			return nil, err
+		}
+		if err := permit.verifyCompilePlanV1(plan); err != nil {
+			return nil, err
+		}
+		if stats == nil || len(stats.CacheHits) != 0 ||
+			len(stats.CompiledModules) != 0 || len(stats.LoweredModules) != 0 {
+			return nil, fmt.Errorf(
+				"compiler: loop current owner native compilation requires fresh statistics",
+			)
+		}
+		// A caller-supplied backend cannot replace the target's constructor.
+		target, err := ctarget.Parse(permit.target)
+		if err != nil || !reflect.DeepEqual(native.target, target) {
+			return nil, fmt.Errorf("compiler: loop current owner native target changed")
+		}
+		backend, ok := nativeExecutableBackendForTarget(target)
+		if !ok {
+			return nil, fmt.Errorf("compiler: loop current owner native backend is absent")
+		}
+		native.backend = backend
+	}
+	cacheAllowed, err := nativeObjectCacheAllowedForLoopCurrentOwnerV1(permit, opt)
+	if err != nil {
+		return nil, err
+	}
 	if err := selection.ValidateForTarget(native.target); err != nil {
 		return nil, err
 	}
@@ -1673,15 +2664,18 @@ func compileNativeModulePlanWithCodegenSelection(
 			),
 		)
 	}
-	loweringResult, err := lowerMemoryStateForBuild(
-		checked,
-		memoryState,
-		native.triple,
-		opt,
-		preparedLowering,
-	)
-	if err != nil {
-		return nil, err
+	loweringResult := preparedLowering
+	if permit == nil {
+		loweringResult, err = lowerMemoryStateForBuild(
+			checked,
+			memoryState,
+			native.triple,
+			opt,
+			preparedLowering,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 	moduleFuncViews := make(map[string][]ir.IRFunc, len(plan.Modules))
 	for _, moduleName := range plan.Modules {
@@ -1754,6 +2748,11 @@ func compileNativeModulePlanWithCodegenSelection(
 		return firstErr
 	}
 
+	if permit != nil {
+		if err := permit.verifySourceIRV1(); err != nil {
+			return nil, err
+		}
+	}
 	codegen := native.backend.codegen(selection.Options())
 	var releaseReachable map[string]bool
 	if opt.ReleaseOptimize && opt.Emit == EmitExe {
@@ -1851,7 +2850,7 @@ func compileNativeModulePlanWithCodegenSelection(
 				setErr(fmt.Errorf("compile module %q: %w", job.Module, err))
 				continue
 			}
-			if !opt.EmitRuntimeHeapTelemetry {
+			if cacheAllowed {
 				if err := cache.StoreCachedObjectForCodegenVariant(
 					world.Root,
 					native.triple,
@@ -1881,6 +2880,11 @@ func compileNativeModulePlanWithCodegenSelection(
 	wg.Wait()
 	if err := getErr(); err != nil {
 		return nil, err
+	}
+	if permit != nil {
+		if err := permit.verifySourceIRV1(); err != nil {
+			return nil, err
+		}
 	}
 	sortBuildStats(stats)
 	if profiler != nil {
@@ -5263,6 +6267,10 @@ func FeatureRegistry() []FeatureInfo {
 
 // FormatSource returns canonical Flow formatting for the supported v1 surface.
 func FormatSource(src []byte, filename string) ([]byte, error) {
+	return formatSourceWithInlineComments(src, filename, formatSourceWithoutInlineComments)
+}
+
+func formatSourceWithoutInlineComments(src []byte, filename string) ([]byte, error) {
 	comments, err := collectLineComments(src, filename)
 	if err != nil {
 		return nil, err
@@ -5830,9 +6838,10 @@ func leadingWhitespace(line string) string {
 }
 
 type sourcePrinter struct {
-	b             bytes.Buffer
-	closures      map[string]*frontend.FuncDecl
-	emitSynthetic map[string]struct{}
+	preserveNestedElse bool
+	b                  bytes.Buffer
+	closures           map[string]*frontend.FuncDecl
+	emitSynthetic      map[string]struct{}
 }
 
 type actorMethodGroup struct {
@@ -6310,7 +7319,7 @@ func (p *sourcePrinter) elseStmts(stmts []frontend.Stmt, indent int) {
 	if len(stmts) == 0 {
 		return
 	}
-	if len(stmts) == 1 {
+	if len(stmts) == 1 && !p.preserveNestedElse {
 		switch nested := stmts[0].(type) {
 		case *frontend.IfStmt:
 			p.ifStmt(nested, indent, "else if")
@@ -6622,6 +7631,9 @@ func formatTypeRefPresent(ref frontend.TypeRef) bool {
 }
 
 func formatTypeRef(ref frontend.TypeRef) string {
+	if name, grouped := frontend.FormatGroupedCollectionTypeV4(ref, formatTypeRef); grouped {
+		return name
+	}
 	switch ref.Kind {
 	case frontend.TypeRefSlice:
 		return "[]" + formatTypeRef(*ref.Elem)
@@ -10324,6 +11336,9 @@ func formatLSPFuncSigDecl(sig frontend.FuncSigDecl) string {
 }
 
 func formatLSPTypeRef(ref frontend.TypeRef) string {
+	if name, grouped := frontend.FormatGroupedCollectionTypeV4(ref, formatLSPTypeRef); grouped {
+		return name
+	}
 	switch ref.Kind {
 	case frontend.TypeRefSlice:
 		return "[]" + formatLSPTypeRef(*ref.Elem)

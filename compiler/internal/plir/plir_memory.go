@@ -951,6 +951,13 @@ func (b *builder) recordCopyCall(
 		targetName = b.syntheticTargetName("copy", call)
 	}
 	id := valueID(ValueAllocIntent, targetName)
+	if _, exists := b.values[id]; exists {
+		// One local can receive copies from more than one allocation site. Each
+		// site needs its own allocation identity; the assignment below carries
+		// the later result into the local.
+		targetName = b.syntheticTargetName("copy", call)
+		id = valueID(ValueAllocIntent, targetName)
+	}
 	source := firstArgPath(call)
 	lengthExpr := "expr.len"
 	if source != "" {

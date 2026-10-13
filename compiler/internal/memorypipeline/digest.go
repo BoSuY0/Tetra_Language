@@ -59,10 +59,21 @@ func incrementalPLIRFunctionDigests(prog *plir.Program, previous *State, changed
 	if prog == nil {
 		return nil, fmt.Errorf("memorypipeline: missing PLIR program")
 	}
+	previousLoopFunctions := make(map[string]bool)
+	if previous != nil && previous.PLIR != nil {
+		for _, fn := range previous.PLIR.Funcs {
+			if len(fn.LoopCurrentOwnerPhisV1) != 0 {
+				previousLoopFunctions[functionKey(fn)] = true
+			}
+		}
+	}
 	out := make(map[string]string, len(prog.Funcs))
 	for _, fn := range prog.Funcs {
 		name := functionKey(fn)
-		if previous != nil && !changedModules[fn.Module] {
+		// A row-bearing function must be re-minted from the current PLIR even
+		// when an incremental caller marks its module unchanged.
+		if previous != nil && !previous.loopCurrentOwnerPhiV1 && !changedModules[fn.Module] &&
+			len(fn.LoopCurrentOwnerPhisV1) == 0 && !previousLoopFunctions[name] {
 			if digest, ok := previous.functionDigests[name]; ok {
 				out[name] = digest
 				continue
@@ -102,8 +113,31 @@ func (s *State) ModulePlanDigests(modules []string) (map[string]string, error) {
 	if s.Plan == nil {
 		return nil, fmt.Errorf("memorypipeline: missing allocation plan")
 	}
+	if s.loopCurrentOwnerPhiV1 {
+		switch s.Phase {
+		case PhasePlanned:
+			if err := s.loopCurrentOwnerBuildSealV1.verify(s); err != nil {
+				return nil, err
+			}
+		case PhaseLowered, PhaseOptimized:
+			if err := s.loopCurrentOwnerSealV1.verifyState(s, s.Phase); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, fmt.Errorf("memorypipeline: loop current owner cache phase %q is unproved", s.Phase)
+		}
+	}
 	if err := verifyPlanForDigest(s.Phase, s.Plan); err != nil {
 		return nil, fmt.Errorf("memorypipeline: invalid allocation plan: %w", err)
+	}
+	if s.loopCurrentOwnerPhiV1 &&
+		(len(s.Plan.LoopCurrentOwnerPhisV1) == 0 || !programHasLoopCurrentOwnerPhiV1(s.PLIR)) {
+		return nil, fmt.Errorf("memorypipeline: checked loop current owner row was removed")
+	}
+	if len(s.Plan.LoopCurrentOwnerPhisV1) != 0 || programHasLoopCurrentOwnerPhiV1(s.PLIR) {
+		if err := allocplan.VerifyLoopCurrentOwnerPhiForPLIRV1(s.Plan, s.PLIR); err != nil {
+			return nil, err
+		}
 	}
 	normalized := normalizePLIR(s.PLIR)
 	functionsByModule, namesByModule := indexModuleFunctions(normalized)
@@ -133,6 +167,24 @@ func (s *State) ModulePlanDigests(modules []string) (map[string]string, error) {
 				functionPlansByName,
 				names,
 			),
+			GuardedConsumeSourcesV2: moduleGuardedConsumeSourcesV2(
+				s.Plan.GuardedConsumeSourcesV2, names,
+			),
+			GuardedConsumePhysicalV2: moduleGuardedConsumePhysicalV2(
+				s.Plan.GuardedConsumePhysicalV2, names,
+			),
+			GuardedConsumeViewCFGV3: moduleGuardedConsumeViewCFGV3(
+				s.Plan.GuardedConsumeViewCFGV3, names,
+			),
+			GuardedConsumeViewPhysicalV3: moduleGuardedConsumeViewPhysicalV3(
+				s.Plan.GuardedConsumeViewPhysicalV3, names,
+			),
+			LoopCurrentOwnerPhisV1: moduleLoopCurrentOwnerPhisV1(
+				s.Plan.LoopCurrentOwnerPhisV1, module, names,
+			),
+			LoopCurrentOwnerPhysicalV1: moduleLoopCurrentOwnerPhysicalV1(
+				s.Plan.LoopCurrentOwnerPhysicalV1, module, names,
+			),
 			SourceFactIDs: moduleSourceFactIDsFromIndex(
 				factIDsByFunction,
 				names,
@@ -158,7 +210,19 @@ type modulePlanDigestPayload struct {
 	PlanReleasePoolDigest string                   `json:"plan_release_pool_digest"`
 	Functions             []plir.Function          `json:"functions"`
 	FunctionPlans         []allocplan.FunctionPlan `json:"function_plans"`
-	SourceFactIDs         []string                 `json:"source_fact_ids"`
+	// line-length: ignore-next-line
+	GuardedConsumeSourcesV2 []allocplan.GuardedConsumeSourceV2 `json:"guarded_consume_sources_v2,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumePhysicalV2 []allocplan.GuardedConsumePhysicalV2 `json:"guarded_consume_physical_v2,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumeViewCFGV3 []allocplan.GuardedConsumeViewCFGV3 `json:"guarded_consume_view_cfg_v3,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumeViewPhysicalV3 []allocplan.GuardedConsumeViewPhysicalV3 `json:"guarded_consume_view_physical_v3,omitempty"`
+	// line-length: ignore-next-line
+	LoopCurrentOwnerPhisV1 []allocplan.LoopCurrentOwnerPhiPlanV1 `json:"loop_current_owner_phis_v1,omitempty"`
+	// line-length: ignore-next-line
+	LoopCurrentOwnerPhysicalV1 []allocplan.LoopCurrentOwnerPhysicalV1 `json:"loop_current_owner_physical_v1,omitempty"`
+	SourceFactIDs              []string                               `json:"source_fact_ids"`
 }
 
 func verifyPlanForDigest(phase Phase, plan *allocplan.Plan) error {
@@ -204,7 +268,16 @@ func normalizePLIR(prog *plir.Program) plir.Program {
 func cloneFunction(fn plir.Function) plir.Function {
 	out := fn
 	out.Summary = cloneSummary(fn.Summary)
+	if fn.LoopCurrentOwnerPhisV1 != nil {
+		out.LoopCurrentOwnerPhisV1 = make([]plir.LoopCurrentOwnerPhiV1, len(fn.LoopCurrentOwnerPhisV1))
+		for index, row := range fn.LoopCurrentOwnerPhisV1 {
+			out.LoopCurrentOwnerPhisV1[index] = plir.CloneLoopCurrentOwnerPhiV1(row)
+		}
+	}
 	out.ReleaseBindings = make([]releasecontract.ReleaseBindingV1, len(fn.ReleaseBindings))
+	out.GuardedViewPatternAliasesV3 = append(
+		[]plir.GuardedViewPatternAliasV3(nil), fn.GuardedViewPatternAliasesV3...,
+	)
 	for i := range fn.ReleaseBindings {
 		out.ReleaseBindings[i] = releasecontract.CanonicalReleaseBindingV1(
 			fn.ReleaseBindings[i],
@@ -219,7 +292,14 @@ func cloneFunction(fn plir.Function) plir.Function {
 	out.Ops = make([]plir.Operation, len(fn.Ops))
 	for i, op := range fn.Ops {
 		out.Ops[i] = op
+		if op.GuardedThrowCaseV3 != nil {
+			caseCopy := *op.GuardedThrowCaseV3
+			out.Ops[i].GuardedThrowCaseV3 = &caseCopy
+		}
 		out.Ops[i].Inputs = append([]string(nil), op.Inputs...)
+		out.Ops[i].CallArgDirectLocalsV2 = append(
+			[]string(nil), op.CallArgDirectLocalsV2...,
+		)
 		out.Ops[i].Outputs = append([]string(nil), op.Outputs...)
 		out.Ops[i].ReleaseUses = make([]plir.ReleaseUseV1, len(op.ReleaseUses))
 		for j, use := range op.ReleaseUses {
@@ -524,6 +604,88 @@ func moduleFunctionPlansFromIndex(
 		out = append(out, plansByName[name]...)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func moduleGuardedConsumeSourcesV2(
+	rows []allocplan.GuardedConsumeSourceV2, names map[string]struct{},
+) []allocplan.GuardedConsumeSourceV2 {
+	var out []allocplan.GuardedConsumeSourceV2
+	for _, row := range rows {
+		if _, ok := names[row.Caller]; ok {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func moduleGuardedConsumePhysicalV2(
+	rows []allocplan.GuardedConsumePhysicalV2, names map[string]struct{},
+) []allocplan.GuardedConsumePhysicalV2 {
+	var out []allocplan.GuardedConsumePhysicalV2
+	for _, row := range rows {
+		if _, ok := names[row.Caller]; ok {
+			out = append(out, allocplan.CloneGuardedConsumePhysicalV2(row))
+		}
+	}
+	return out
+}
+
+func moduleGuardedConsumeViewCFGV3(
+	rows []allocplan.GuardedConsumeViewCFGV3, names map[string]struct{},
+) []allocplan.GuardedConsumeViewCFGV3 {
+	var out []allocplan.GuardedConsumeViewCFGV3
+	for _, row := range rows {
+		if _, ok := names[row.Source.Function]; ok {
+			out = append(out, allocplan.CloneGuardedConsumeViewCFGV3(row))
+		}
+	}
+	return out
+}
+
+func moduleGuardedConsumeViewPhysicalV3(
+	rows []allocplan.GuardedConsumeViewPhysicalV3, names map[string]struct{},
+) []allocplan.GuardedConsumeViewPhysicalV3 {
+	var out []allocplan.GuardedConsumeViewPhysicalV3
+	for _, row := range rows {
+		if _, ok := names[row.Function]; ok {
+			out = append(out, allocplan.CloneGuardedConsumeViewPhysicalV3(row))
+		}
+	}
+	return out
+}
+
+func moduleLoopCurrentOwnerPhisV1(
+	rows []allocplan.LoopCurrentOwnerPhiPlanV1,
+	module string,
+	names map[string]struct{},
+) []allocplan.LoopCurrentOwnerPhiPlanV1 {
+	var out []allocplan.LoopCurrentOwnerPhiPlanV1
+	for _, row := range rows {
+		if row.Source.Module != module {
+			continue
+		}
+		if _, ok := names[row.Source.FunctionID]; ok {
+			out = append(out, allocplan.CloneLoopCurrentOwnerPhiPlanV1(row))
+		}
+	}
+	return out
+}
+
+func moduleLoopCurrentOwnerPhysicalV1(
+	rows []allocplan.LoopCurrentOwnerPhysicalV1,
+	module string,
+	names map[string]struct{},
+) []allocplan.LoopCurrentOwnerPhysicalV1 {
+	var out []allocplan.LoopCurrentOwnerPhysicalV1
+	for _, row := range rows {
+		if row.Module != module {
+			continue
+		}
+		if _, ok := names[row.Function]; ok {
+			out = append(out, allocplan.CloneLoopCurrentOwnerPhysicalV1(row))
+		}
+	}
 	return out
 }
 

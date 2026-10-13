@@ -43,6 +43,54 @@ func TestEmitCanonicalReleaseLeafGuardsUsesExactStateBits(t *testing.T) {
 	}
 }
 
+func TestEmitCanonicalReleaseLeafGuardsUsesRuntimeDiscriminantsV1(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		guard canonicalReleaseLeafGuard
+		want  []ir.IRInstr
+	}{
+		{
+			name: "enum tag",
+			guard: canonicalReleaseLeafGuard{
+				kind:       releasecontract.ReleaseGuardEnumTagEq,
+				valueLocal: 4, expectedOrdinal: 2,
+			},
+			want: []ir.IRInstr{
+				{Kind: ir.IRLoadLocal, Local: 4},
+				{Kind: ir.IRConstI32, Imm: 2},
+				{Kind: ir.IRCmpEqI32},
+				{Kind: ir.IRJmpIfZero, Label: 9},
+			},
+		},
+		{
+			name: "optional presence",
+			guard: canonicalReleaseLeafGuard{
+				kind:       releasecontract.ReleaseGuardOptionalPresent,
+				valueLocal: 5,
+			},
+			want: []ir.IRInstr{
+				{Kind: ir.IRLoadLocal, Local: 5},
+				{Kind: ir.IRJmpIfZero, Label: 9},
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			l := &lowerer{localSlots: 8}
+			leaf := canonicalReleaseLeaf{path: "payload", guards: []canonicalReleaseLeafGuard{
+				test.guard,
+			}}
+			if err := l.emitCanonicalReleaseLeafGuards(
+				leaf, 9, frontend.Position{},
+			); err != nil {
+				t.Fatalf("emitCanonicalReleaseLeafGuards: %v", err)
+			}
+			if !reflect.DeepEqual(l.instrs, test.want) {
+				t.Fatalf("guard instructions = %#v, want %#v", l.instrs, test.want)
+			}
+		})
+	}
+}
+
 func TestEmitCanonicalReleaseCleanupExpandsRootInLeafOrder(t *testing.T) {
 	release := allocplan.ReleasePlanV1{
 		ID:           "release:root",
@@ -54,7 +102,8 @@ func TestEmitCanonicalReleaseCleanupExpandsRootInLeafOrder(t *testing.T) {
 		name: "dispose",
 		bindings: map[string]canonicalReleaseBinding{
 			"binding:root": {
-				binding: releasecontract.ReleaseBindingV1{ID: "binding:root"},
+				binding:   releasecontract.ReleaseBindingV1{ID: "binding:root"},
+				composite: true,
 				leaves: []canonicalReleaseLeaf{
 					{
 						path:         "second",
@@ -133,6 +182,85 @@ func TestEmitCanonicalReleaseCleanupExpandsRootInLeafOrder(t *testing.T) {
 	if err := releaseFn.validateIR(tampered); err == nil ||
 		!strings.Contains(err.Error(), "composite leaf mismatch") {
 		t.Fatalf("tampered composite leaf validation error = %v", err)
+	}
+}
+
+func TestCompositeConsumeUsesTheExactRuntimeArmLeafV1(t *testing.T) {
+	bindingID := "binding:root"
+	rootDescriptor := "descriptor:root"
+	leafDescriptor := "descriptor:leaf"
+	leafPath := "not_sent.0"
+	binding := canonicalReleaseBinding{
+		binding: releasecontract.ReleaseBindingV1{
+			ID: bindingID, ValueID: "local:r", DescriptorID: rootDescriptor,
+			Tokens: []releasecontract.ReleaseTokenBindingV1{
+				{LeafPath: "indeterminate.0", TokenValueID: "token:other"},
+				{LeafPath: leafPath, TokenValueID: "token:selected"},
+			},
+		},
+		localName: "r",
+		composite: true,
+		leaves: []canonicalReleaseLeaf{
+			{path: "indeterminate.0", descriptorID: leafDescriptor, tokenLocal: 6},
+			{path: leafPath, descriptorID: leafDescriptor, tokenLocal: 7},
+		},
+	}
+	proof := "release_leaf@op1@" + leafPath
+	if got, ok := canonicalCompositeConsumeLeafV1(
+		plir.Operation{Kind: plir.OpCall, Inputs: []string{proof}},
+		binding,
+		map[string]string{proof: "r"},
+		map[string]string{proof: leafPath},
+	); !ok || got != leafPath {
+		t.Fatalf("composite consume leaf = %q, %v", got, ok)
+	}
+
+	release := allocplan.ReleasePlanV1{
+		ID:               "release:consume",
+		ActionID:         "op1",
+		ActionSource:     "source",
+		Role:             plir.ReleaseUseConsume,
+		BindingID:        bindingID,
+		DescriptorID:     rootDescriptor,
+		DescriptorAction: releasecontract.ReleaseActionV1{Kind: releasecontract.ReleaseActionChildren},
+	}
+	ref := releasePlanIRRef(release)
+	releaseFn := &canonicalReleaseFunction{
+		name:              "consume_arm",
+		bindings:          map[string]canonicalReleaseBinding{bindingID: binding},
+		expected:          map[string]allocplan.ReleasePlanV1{release.ID: release},
+		consumeLeafByPlan: map[string]string{release.ID: leafPath},
+	}
+	valid := ir.IRFunc{Name: "consume_arm", Instrs: []ir.IRInstr{{
+		Kind:                   ir.IRCall,
+		ReleaseConsumePlan:     ref,
+		ConsumeOwnerTokenLocal: 7,
+		HasConsumeOwnerToken:   true,
+		ReleaseLeafPath:        leafPath,
+		ReleaseLeafDescriptor:  leafDescriptor,
+	}}}
+	if err := releaseFn.validateIR(valid); err != nil {
+		t.Fatalf("validate exact composite consume: %v", err)
+	}
+	for _, test := range []struct {
+		name   string
+		mutate func(*ir.IRInstr)
+	}{
+		{"path", func(instr *ir.IRInstr) { instr.ReleaseLeafPath = "indeterminate.0" }},
+		{"descriptor", func(instr *ir.IRInstr) {
+			instr.ReleaseLeafDescriptor = "descriptor:forged"
+		}},
+		{"token", func(instr *ir.IRInstr) { instr.ConsumeOwnerTokenLocal = 6 }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tampered := valid
+			tampered.Instrs = append([]ir.IRInstr(nil), valid.Instrs...)
+			test.mutate(&tampered.Instrs[0])
+			if err := releaseFn.validateIR(tampered); err == nil ||
+				!strings.Contains(err.Error(), "call consume token mismatch") {
+				t.Fatalf("tampered composite consume error = %v", err)
+			}
+		})
 	}
 }
 

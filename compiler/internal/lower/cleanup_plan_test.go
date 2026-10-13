@@ -57,6 +57,84 @@ uses alloc, mem, io:
 	}
 }
 
+func TestDeterministicCleanupPlanLowersDeferredOwnedDropsOnExitV1(t *testing.T) {
+	for _, test := range []struct {
+		name, source, function string
+		exit                   ir.IRInstrKind
+		wantDrops              int
+	}{
+		{
+			name: "return_lifo",
+			source: `
+func main() -> Int
+uses alloc, mem:
+    let first: []u8 = core.make_u8(4)
+    defer:
+        drop(first)
+    let before: Int = first.len
+    let second: []u8 = core.make_u8(8)
+    defer:
+        drop(second)
+    return before - 4
+`,
+			function:  "main",
+			exit:      ir.IRReturn,
+			wantDrops: 2,
+		},
+		{
+			name: "throw",
+			source: `
+enum Failure:
+    case failed
+func work() -> Int throws Failure
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    throw Failure.failed
+func main() -> Int:
+    return 0
+`,
+			function:  "work",
+			exit:      ir.IRReturn,
+			wantDrops: 1,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			checked, state := aggregateDataflowCheckedStateV1(t, test.source, true)
+			result, err := LowerPlannedProgram(checked, state.Plan, Options{
+				Target: "linux-x64", CanonicalReleaseLowering: true,
+				PhysicalOwnerTokenABI: true,
+			})
+			if err != nil {
+				t.Fatalf("LowerPlannedProgram: %v", err)
+			}
+			fn := findIRFuncByName(t, result.Program.Funcs, test.function)
+			if got := len(dropLayoutOrder(fn)); got != test.wantDrops {
+				t.Fatalf("deferred drop count = %d, want %d", got, test.wantDrops)
+			}
+			exitIndex := firstInstrKindIndex(fn, test.exit)
+			if exitIndex < 0 {
+				t.Fatalf("missing exit %v: %#v", test.exit, fn.Instrs)
+			}
+			seenPlans := map[string]bool{}
+			for index, instr := range fn.Instrs {
+				if instr.Kind != ir.IRDropOwned {
+					continue
+				}
+				if index > exitIndex || instr.ReleasePlan.PlanID == "" ||
+					seenPlans[instr.ReleasePlan.PlanID] {
+					t.Fatalf("invalid deferred release at %d: %#v", index, instr)
+				}
+				seenPlans[instr.ReleasePlan.PlanID] = true
+			}
+			if err := VerifyProgram(result.Program); err != nil {
+				t.Fatalf("VerifyProgram: %v", err)
+			}
+		})
+	}
+}
+
 func TestDeterministicCleanupPlanLowerDeferBeforeScopedIsland(t *testing.T) {
 	prog := lowerDeterministicCleanupProgram(t, `
 func main() -> Int

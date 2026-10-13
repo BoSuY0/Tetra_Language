@@ -17,6 +17,7 @@ import (
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/machine"
 	"tetra_language/compiler/internal/memoryfacts"
+	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/ssair"
 	"tetra_language/compiler/internal/validation"
@@ -1334,13 +1335,50 @@ func (s *inlineSmallPureState) run(ctx *PassContext) error {
 	s.decisions = nil
 	funcs := make(map[string]ir.IRFunc, len(prog.Funcs))
 	candidates := make(map[string]inlineCandidate, len(prog.Funcs))
+	protected := make(map[string]bool, len(prog.Funcs))
 	for _, fn := range prog.Funcs {
+		retained, err := sealedOwnedFunctionProtectedV1(ctx, fn.Name)
+		if err != nil {
+			return fmt.Errorf("inline-small-pure: %w", err)
+		}
+		protected[fn.Name] = retained
 		funcs[fn.Name] = fn
-		candidates[fn.Name] = analyzeInlineCandidate(fn)
+		candidate := analyzeInlineCandidate(fn)
+		if retained {
+			candidate.ok = false
+			candidate.reason = "guarded_consume_view_v3"
+			if ctx.loopCurrentOwnerV1 != nil {
+				candidate.reason = "loop_current_owner_v1"
+			}
+		}
+		candidates[fn.Name] = candidate
 	}
 	promoteInlineWrapperCandidates(funcs, candidates)
+	for name, retained := range protected {
+		if !retained {
+			continue
+		}
+		candidate := candidates[name]
+		candidate.ok = false
+		candidate.reason = "guarded_consume_view_v3"
+		if ctx.loopCurrentOwnerV1 != nil {
+			candidate.reason = "loop_current_owner_v1"
+		}
+		candidates[name] = candidate
+	}
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
+		if protected[fn.Name] {
+			reason := "guarded_consume_view_v3"
+			if ctx.loopCurrentOwnerV1 != nil {
+				reason = "loop_current_owner_v1"
+			}
+			s.decisions = append(s.decisions, PassDecision{
+				Action: "not_inlined", Caller: fn.Name, Site: 0,
+				Reason: reason,
+			})
+			continue
+		}
 		localSlots := fn.LocalSlots
 		instrs := append([]ir.IRInstr(nil), fn.Instrs...)
 		for {
@@ -1390,6 +1428,10 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	}
 	if instr.HasAsyncSuspendPoint {
 		s.notInlined(caller, instr.Name, site, "async_suspend_point")
+		return nil, false
+	}
+	if instr.HasReleaseAuthorityV1() {
+		s.notInlined(caller, instr.Name, site, "release_authority")
 		return nil, false
 	}
 	target, ok := funcs[instr.Name]
@@ -1458,6 +1500,10 @@ func (s *inlineSmallPureState) notInlined(
 
 func analyzeInlineCandidate(fn ir.IRFunc) inlineCandidate {
 	candidate := inlineCandidate{fn: fn}
+	if inlineFunctionHasReleaseAuthorityV1(fn) {
+		candidate.reason = "release_authority"
+		return candidate
+	}
 	if fn.Policy.HasBudget || fn.Policy.HasConsent {
 		candidate.reason = "unsupported_effect"
 		return candidate
@@ -1526,6 +1572,10 @@ func analyzeInlineWrapperCandidate(
 	candidates map[string]inlineCandidate,
 ) (inlineCandidate, bool) {
 	candidate := inlineCandidate{fn: fn}
+	if inlineFunctionHasReleaseAuthorityV1(fn) {
+		candidate.reason = "release_authority"
+		return candidate, false
+	}
 	if fn.Policy.HasBudget || fn.Policy.HasConsent {
 		candidate.reason = "unsupported_effect"
 		return candidate, false
@@ -1582,6 +1632,20 @@ func analyzeInlineWrapperCandidate(
 	candidate.reason = "small_pure_wrapper"
 	candidate.bodyInstrs = bodyInstrs
 	return candidate, true
+}
+
+// Inlining scalar instructions cannot translate an affine release schedule.
+// Include the terminal return, which can carry the only transfer annotation.
+func inlineFunctionHasReleaseAuthorityV1(fn ir.IRFunc) bool {
+	if len(fn.OwnedParams) != 0 {
+		return true
+	}
+	for _, instr := range fn.Instrs {
+		if instr.HasReleaseAuthorityV1() {
+			return true
+		}
+	}
+	return false
 }
 
 func inlineInstrTouchesProof(instr ir.IRInstr) bool {
@@ -1650,6 +1714,13 @@ func (s *licmPureInvariantState) run(ctx *PassContext) error {
 	}
 	s.decisions = nil
 	for i := range prog.Funcs {
+		retained, err := sealedOwnedFunctionProtectedV1(ctx, prog.Funcs[i].Name)
+		if err != nil {
+			return fmt.Errorf("licm-pure-invariant: %w", err)
+		}
+		if retained {
+			continue
+		}
 		s.rewriteFunc(ctx, &prog.Funcs[i])
 	}
 	return nil
@@ -2018,6 +2089,13 @@ func (s *loopCanonicalizationState) run(ctx *PassContext) error {
 	}
 	s.decisions = nil
 	for i := range prog.Funcs {
+		retained, err := sealedOwnedFunctionProtectedV1(ctx, prog.Funcs[i].Name)
+		if err != nil {
+			return fmt.Errorf("loop-canonicalization: %w", err)
+		}
+		if retained {
+			continue
+		}
 		s.rewriteFunc(ctx, &prog.Funcs[i])
 	}
 	return nil
@@ -2361,10 +2439,12 @@ type Pass struct {
 type Manager struct{}
 
 type Options struct {
-	OnlyPass     string
-	ProfileInput *ProfileCollection
-	MemoryFacts  memoryfacts.Snapshot
-	OmitDumps    bool
+	OnlyPass             string
+	ProfileInput         *ProfileCollection
+	MemoryFacts          memoryfacts.Snapshot
+	OmitDumps            bool
+	GuardedConsumeViewV3 *memorypipeline.GuardedConsumeViewOptimizerTicketV3
+	LoopCurrentOwnerV1   *memorypipeline.LoopCurrentOwnerOptimizerTicketV1
 }
 
 type Report struct {
@@ -2435,10 +2515,12 @@ type MemoryContext struct {
 }
 
 type PassContext struct {
-	Program     *ir.IRProgram
-	PassName    string
-	Memory      *MemoryContext
-	memoryDelta memoryfacts.Delta
+	Program              *ir.IRProgram
+	PassName             string
+	Memory               *MemoryContext
+	memoryDelta          memoryfacts.Delta
+	guardedConsumeViewV3 *memorypipeline.GuardedConsumeViewOptimizerTicketV3
+	loopCurrentOwnerV1   *memorypipeline.LoopCurrentOwnerOptimizerTicketV1
 }
 
 func ctxProgram(ctx *PassContext) *ir.IRProgram {
@@ -2672,6 +2754,21 @@ func (m Manager) runSelected(
 	passes ...Pass,
 ) (Report, error) {
 	report := Report{Passes: make([]PassReport, 0, len(passes))}
+	if opt.GuardedConsumeViewV3 != nil && opt.LoopCurrentOwnerV1 != nil {
+		return report, fmt.Errorf(
+			"mixed V3 view and loop owner optimizer tickets need a separate joint proof",
+		)
+	}
+	if opt.GuardedConsumeViewV3 != nil {
+		if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {
+			return report, fmt.Errorf("V3 guarded consume view optimizer input: %w", err)
+		}
+	}
+	if opt.LoopCurrentOwnerV1 != nil {
+		if err := opt.LoopCurrentOwnerV1.VerifyProgram(prog); err != nil {
+			return report, fmt.Errorf("loop current owner optimizer input: %w", err)
+		}
+	}
 	memoryCtx := newMemoryContext(opt.MemoryFacts)
 	if memoryCtx.Enabled {
 		report.MemorySnapshotBefore = memoryCtx.Snapshot.Digest()
@@ -2679,6 +2776,16 @@ func (m Manager) runSelected(
 		report.MemoryDelta.Stage = memoryfacts.StageOptimization
 	}
 	for passIndex, pass := range passes {
+		if opt.GuardedConsumeViewV3 != nil {
+			if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {
+				return report, fmt.Errorf("%s V3 guarded consume view input: %w", pass.Name, err)
+			}
+		}
+		if opt.LoopCurrentOwnerV1 != nil {
+			if err := opt.LoopCurrentOwnerV1.VerifyProgram(prog); err != nil {
+				return report, fmt.Errorf("%s loop current owner input: %w", pass.Name, err)
+			}
+		}
 		if err := validatePassMetadata(pass); err != nil {
 			return report, err
 		}
@@ -2698,10 +2805,26 @@ func (m Manager) runSelected(
 			row.BeforeDump = FormatProgram(prog)
 		}
 		before := cloneProgram(prog)
-		passCtx := &PassContext{Program: prog, PassName: pass.Name, Memory: memoryCtx}
+		passCtx := &PassContext{
+			Program: prog, PassName: pass.Name, Memory: memoryCtx,
+			guardedConsumeViewV3: opt.GuardedConsumeViewV3,
+			loopCurrentOwnerV1:   opt.LoopCurrentOwnerV1,
+		}
 		if err := pass.Run(passCtx); err != nil {
 			report.Passes = append(report.Passes, row)
 			return report, fmt.Errorf("%s failed: %w", pass.Name, err)
+		}
+		if opt.GuardedConsumeViewV3 != nil {
+			if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {
+				report.Passes = append(report.Passes, row)
+				return report, fmt.Errorf("%s V3 guarded consume view preservation failed: %w", pass.Name, err)
+			}
+		}
+		if opt.LoopCurrentOwnerV1 != nil {
+			if err := opt.LoopCurrentOwnerV1.VerifyProgram(prog); err != nil {
+				report.Passes = append(report.Passes, row)
+				return report, fmt.Errorf("%s loop current owner preservation failed: %w", pass.Name, err)
+			}
 		}
 		if err := validateAsyncSuspendPointPreservation(before, prog); err != nil {
 			report.Passes = append(report.Passes, row)
@@ -3550,7 +3673,13 @@ func cloneProgram(prog *ir.IRProgram) *ir.IRProgram {
 	out.Funcs = make([]ir.IRFunc, len(prog.Funcs))
 	for i, fn := range prog.Funcs {
 		out.Funcs[i] = fn
+		out.Funcs[i].OwnedParams = append([]ir.IROwnedParam(nil), fn.OwnedParams...)
 		out.Funcs[i].Instrs = append([]ir.IRInstr(nil), fn.Instrs...)
+		for j := range out.Funcs[i].Instrs {
+			out.Funcs[i].Instrs[j].IslandResultPlansV2 = ir.CloneIslandResultPlansV2(
+				fn.Instrs[j].IslandResultPlansV2,
+			)
+		}
 	}
 	return &out
 }
@@ -3683,6 +3812,24 @@ func (s *mem2regState) run(ctx *PassContext) error {
 	s.decisions = nil
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
+		guardedConsume, err := authenticatedGuardedConsumeTransportV2(*fn)
+		if err != nil {
+			return fmt.Errorf("mem2reg-single-assignment: %w", err)
+		}
+		if guardedConsume {
+			s.decisions = append(s.decisions, PassDecision{
+				Action: "not_promoted", Caller: fn.Name, Site: 0,
+				Reason: "guarded_consume_transport",
+			})
+			continue
+		}
+		retained, err := sealedOwnedFunctionProtectedV1(ctx, fn.Name)
+		if err != nil {
+			return fmt.Errorf("mem2reg-single-assignment: %w", err)
+		}
+		if retained {
+			continue
+		}
 		if fn.Policy.HasBudget || fn.Policy.HasConsent {
 			s.decisions = append(
 				s.decisions,
@@ -6396,6 +6543,20 @@ func runBasicScalarPass(ctx *PassContext) error {
 	}
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
+		guardedConsume, err := authenticatedGuardedConsumeTransportV2(*fn)
+		if err != nil {
+			return fmt.Errorf("basic-scalar: %w", err)
+		}
+		if guardedConsume {
+			continue
+		}
+		retained, err := sealedOwnedFunctionProtectedV1(ctx, fn.Name)
+		if err != nil {
+			return fmt.Errorf("basic-scalar: %w", err)
+		}
+		if retained {
+			continue
+		}
 		if !basicScalarFuncEligible(*fn) {
 			continue
 		}
@@ -6426,6 +6587,30 @@ func runBasicScalarPass(ctx *PassContext) error {
 		}
 	}
 	return nil
+}
+
+// These two scalar passes cannot yet rebase the exact source-root transport
+// witness after removing a spill or store. Leave only a physically verified
+// guarded caller unchanged. Other pass and final-plan validators remain
+// responsible for the checked semantic root and release authority.
+func authenticatedGuardedConsumeTransportV2(fn ir.IRFunc) (bool, error) {
+	found := false
+	for index, instr := range fn.Instrs {
+		witness := instr.GuardedConsumeTransportV2
+		if !instr.HasGuardedConsumeTransportV2 {
+			if !reflect.DeepEqual(witness, ir.IRGuardedConsumeTransportV2{}) {
+				return false, fmt.Errorf("%s: unflagged guarded consume transport at %d", fn.Name, index)
+			}
+			continue
+		}
+		if instr.Kind != ir.IRCall || instr.Name == "" ||
+			witness.ParamIndex < 0 ||
+			!ir.VerifyGuardedConsumeTransportV2(fn, index, witness) {
+			return false, fmt.Errorf("%s: invalid guarded consume transport at %d", fn.Name, index)
+		}
+		found = true
+	}
+	return found, nil
 }
 
 func basicScalarFuncEligible(fn ir.IRFunc) bool {
@@ -6813,12 +6998,28 @@ func propagateLocalCopies(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 func eliminateSimpleDeadStores(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 	remove := make([]bool, len(instrs))
 	live := map[int]bool{}
+	storedLocals := map[int]struct{}{}
+	for _, instr := range instrs {
+		if instr.Kind == ir.IRStoreLocal {
+			storedLocals[instr.Local] = struct{}{}
+		}
+	}
 	changed := false
 	for i := len(instrs) - 1; i >= 0; i-- {
 		if remove[i] {
 			continue
 		}
 		instr := instrs[i]
+		// Lifetime validation observes local borrow copies at a release or
+		// transfer. A zero store ends such a borrow even without a later load.
+		// Keep these stores until a proof-aware pass can remove both the copy
+		// and its lifetime end together.
+		if instr.Kind == ir.IRIslandFree || instr.Kind == ir.IRIslandReset ||
+			instr.ReleaseConsumePlan.PlanID != "" || instr.ReleaseTransferPlan.PlanID != "" {
+			for local := range storedLocals {
+				live[local] = true
+			}
+		}
 		switch instr.Kind {
 		case ir.IRLoadLocal:
 			live[instr.Local] = true
@@ -7795,6 +7996,13 @@ func (s *sccpState) run(ctx *PassContext) error {
 	s.decisions = nil
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
+		retained, err := sealedOwnedFunctionProtectedV1(ctx, fn.Name)
+		if err != nil {
+			return fmt.Errorf("sccp-constant-branch: %w", err)
+		}
+		if retained {
+			continue
+		}
 		if fn.Policy.HasBudget || fn.Policy.HasConsent {
 			s.decisions = append(
 				s.decisions,
@@ -7816,8 +8024,80 @@ func (s *sccpState) reportDecisions() []PassDecision {
 	return append([]PassDecision(nil), s.decisions...)
 }
 
+// A release guard is part of a checked drop, not a disposable scalar branch.
+// Lowering has already matched the descriptor and physical slots. Keep only
+// branches in its exact contiguous guard prefix; SCCP may fold other branches
+// in the same function.
+func sccpReleaseGuardBranchesV2(instrs []ir.IRInstr) map[int]bool {
+	protected := make(map[int]bool)
+	labelCounts := make(map[int]int)
+	for _, instr := range instrs {
+		if instr.Kind == ir.IRLabel {
+			labelCounts[instr.Label]++
+		}
+	}
+	for index, instr := range instrs {
+		if !instr.HasReleaseAuthorityV1() || instr.ReleasePlan.PlanID == "" ||
+			instr.ReleasePlan.PlanDigest == "" || instr.ReleasePlan.BindingID == "" ||
+			instr.ReleasePlan.Role != "drop" {
+			continue
+		}
+		loads, after := 0, 0
+		switch instr.Kind {
+		case ir.IRDropOwned:
+			loads, after = 1, index+2
+			if index+1 >= len(instrs) ||
+				(instrs[index+1].Kind != ir.IRIslandFree &&
+					instrs[index+1].Kind != ir.IRReleaseAllocation) ||
+				instrs[index+1].ReleasePlan != instr.ReleasePlan {
+				continue
+			}
+		case ir.IRMemoryRawDropV1:
+			loads, after = 5, index+1
+		default:
+			continue
+		}
+		if index < loads || after >= len(instrs) ||
+			instrs[after].Kind != ir.IRLabel ||
+			labelCounts[instrs[after].Label] != 1 {
+			continue
+		}
+		skip := instrs[after].Label
+		for end := index - loads; end >= 2; {
+			jump := instrs[end-1]
+			if jump.Kind != ir.IRJmpIfZero || jump.Label != skip {
+				break
+			}
+			width := 0
+			last := instrs[end-2]
+			switch {
+			case last.Kind == ir.IRLoadLocal && last.Local >= 0:
+				width = 2
+			case last.Kind == ir.IRTestBitI64 && last.Imm >= 0 &&
+				last.Imm < 64 && end >= 3 &&
+				instrs[end-3].Kind == ir.IRLoadLocal &&
+				instrs[end-3].Local >= 0:
+				width = 3
+			case last.Kind == ir.IRCmpEqI32 && end >= 4 &&
+				instrs[end-3].Kind == ir.IRConstI32 &&
+				instrs[end-3].Imm >= 0 &&
+				instrs[end-4].Kind == ir.IRLoadLocal &&
+				instrs[end-4].Local >= 0:
+				width = 4
+			}
+			if width == 0 {
+				break
+			}
+			protected[end-1] = true
+			end -= width
+		}
+	}
+	return protected
+}
+
 func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr {
 	out := make([]ir.IRInstr, 0, len(instrs))
+	guardBranches := sccpReleaseGuardBranchesV2(instrs)
 	knownLocals := map[int]int32{}
 	knownZeroLocals := map[int]bool{}
 	knownNonZeroLocals := map[int]bool{}
@@ -7829,7 +8109,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 	pendingLabelNonZeroFacts := map[int]map[int]bool{}
 	for i := 0; i < len(instrs); i++ {
 		if i+1 < len(instrs) && instrs[i].Kind == ir.IRConstI32 &&
-			instrs[i+1].Kind == ir.IRJmpIfZero {
+			instrs[i+1].Kind == ir.IRJmpIfZero && !guardBranches[i+1] {
 			branch := instrs[i+1]
 			if instrs[i].Imm == 0 {
 				out = append(
@@ -7895,7 +8175,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			continue
 		}
 		if i+1 < len(instrs) && instrs[i].Kind == ir.IRLoadLocal &&
-			instrs[i+1].Kind == ir.IRJmpIfZero {
+			instrs[i+1].Kind == ir.IRJmpIfZero && !guardBranches[i+1] {
 			branch := instrs[i+1]
 			local := instrs[i].Local
 			if value, ok := knownLocals[local]; ok {
@@ -8068,6 +8348,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			continue
 		}
 		if i+1 < len(instrs) && i >= 1 && instrs[i+1].Kind == ir.IRJmpIfZero &&
+			!guardBranches[i+1] &&
 			isPureLocalUnaryOp(instrs[i].Kind) {
 			operand, operandOK := knownBranchOperandConst(instrs[i-1], knownLocals)
 			value, folded := foldConstUnaryI32V1(instrs[i].Kind, operand)
@@ -8142,6 +8423,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			}
 		}
 		if i+1 < len(instrs) && i >= 2 && instrs[i+1].Kind == ir.IRJmpIfZero &&
+			!guardBranches[i+1] &&
 			isPureLocalBinaryOp(instrs[i].Kind) {
 			left, leftOK := knownBranchOperandConst(instrs[i-2], knownLocals)
 			right, rightOK := knownBranchOperandConst(instrs[i-1], knownLocals)

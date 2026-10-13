@@ -100,8 +100,17 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 }
 
 type CheckOptions struct {
-	RequireMain              bool
-	EnableILP32NativeScalars bool
+	RequireMain                 bool
+	EnableILP32NativeScalars    bool
+	CanonicalAggregateReleaseV1 bool
+	// ExplicitMemoryRuntimeV2 is true only when the build explicitly selected
+	// the V2 memory runtime, never for the auto memory-runtime route. It is
+	// copied into every CheckedFunc and admits the PLIR conditional consume
+	// join release. Together with CanonicalAggregateReleaseV1 it also enables
+	// the aggregate collection rules (aggregate_collection_field_v1.go) and
+	// the collection defer replay; every other canonical rule keys off
+	// CanonicalAggregateReleaseV1 alone.
+	ExplicitMemoryRuntimeV2 bool
 	// CachedFunctions are accepted only from a caller that has verified the
 	// exact function AST and every public dependency contract unchanged. They
 	// skip body analysis while declarations, whole-world topology and final app
@@ -168,6 +177,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	// The assembly loop below hands them to the checked function so lowering
 	// can close every allocation the aggregate still owns.
 	aggregateDropOwnersByFunc := make(map[string]map[*frontend.DropStmt][]string)
+	sumPayloadFactsByFuncV3 := make(map[string]*sumPayloadMoveFactsV3)
+	consumeArgTemporariesByFuncV2 := make(map[string]map[frontend.Expr]ConsumeArgTemporaryV2)
+	borrowArgTemporariesByFuncV2 := make(map[string]map[frontend.Expr]BorrowArgTemporaryV2)
+	inoutOwnedSlicesByFuncV2 := make(map[string]map[int]bool)
+	sendTypedOwnedByFuncV2 := make(map[string]semanticsmodel.SendTypedOwnedCallsV2)
 	actorStateDescriptorsByMethod := make(map[string]*ActorStateDescriptorV1)
 	checked := CheckedProgram{
 		MainIndex:          -1,
@@ -337,6 +351,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	var buildType func(name string) (*TypeInfo, error)
 	buildType = func(name string) (*TypeInfo, error) {
 		if info, ok := types[name]; ok {
+			if opt.CanonicalAggregateReleaseV1 &&
+				info.CollectionValue == nil &&
+				(info.Kind == TypeSlice || info.Kind == TypeArray || info.Kind == TypeStruct) {
+				layout, err := collectionElementLayoutV1(name, types)
+				if err == nil {
+					info.CollectionValue = layout
+				}
+			}
 			return info, nil
 		}
 		if elem, ok := optionalElemName(name); ok {
@@ -370,18 +392,36 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if elem == "" {
 				return nil, fmt.Errorf("invalid slice type '%s'", name)
 			}
-			if isArrayTypeName(elem) {
+			if isArrayTypeName(elem) && !opt.CanonicalAggregateReleaseV1 {
 				return nil, fmt.Errorf("array element types are not supported yet")
 			}
 			elemInfo, err := buildType(elem)
 			if err != nil {
 				return nil, err
 			}
-			if !isSupportedCollectionElemType(elemInfo) {
+			if !isSupportedCollectionElemTypeV1(
+				elemInfo,
+				types,
+				opt.CanonicalAggregateReleaseV1,
+			) {
 				return nil, fmt.Errorf("slice element type '%s' is not supported", elem)
 			}
 			info := makeSliceTypeInfo(name, elem)
+			if opt.CanonicalAggregateReleaseV1 {
+				layout, err := collectionElementLayoutV1(elem, types)
+				if err != nil {
+					return nil, err
+				}
+				info.CollectionElement = layout
+			}
 			types[name] = info
+			if opt.CanonicalAggregateReleaseV1 {
+				valueLayout, err := collectionElementLayoutV1(name, types)
+				if err != nil {
+					return nil, err
+				}
+				info.CollectionValue = valueLayout
+			}
 			return info, nil
 		}
 		if n, elem, ok := parseArrayTypeName(name); ok {
@@ -392,10 +432,21 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
-			if !isSupportedCollectionElemType(elemInfo) {
+			if !isSupportedCollectionElemTypeV1(
+				elemInfo,
+				types,
+				opt.CanonicalAggregateReleaseV1,
+			) {
 				return nil, fmt.Errorf("array element type '%s' is not supported", elem)
 			}
 			info := makeArrayTypeInfo(name, elem, n)
+			if opt.CanonicalAggregateReleaseV1 {
+				layout, err := collectionElementLayoutV1(elem, types)
+				if err != nil {
+					return nil, err
+				}
+				info.CollectionElement = layout
+			}
 			types[name] = info
 			return info, nil
 		}
@@ -540,6 +591,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			SlotCount: slotCount,
 		}
 		types[name] = info
+		if opt.CanonicalAggregateReleaseV1 {
+			layout, err := collectionElementLayoutV1(name, types)
+			if err == nil {
+				info.CollectionValue = layout
+			}
+		}
 		state[name] = 2
 		return info, nil
 	}
@@ -994,8 +1051,25 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err != nil {
 		return nil, err
 	}
+	if opt.CanonicalAggregateReleaseV1 {
+		for name, info := range types {
+			if info == nil || info.Kind != TypeSlice || !ownedAllocationSliceType(name) {
+				continue
+			}
+			layout, layoutErr := collectionElementLayoutV1(name, types)
+			if layoutErr != nil {
+				return nil, layoutErr
+			}
+			info.CollectionValue = layout
+		}
+	}
 
-	if err := collectWorldGlobals(world, &checked, types); err != nil {
+	if err := collectWorldGlobals(
+		world,
+		&checked,
+		types,
+		opt.CanonicalAggregateReleaseV1,
+	); err != nil {
 		return nil, err
 	}
 
@@ -1023,6 +1097,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			return nil, err
 		}
 		for _, fn := range file.Funcs {
+			if err := validateIslandPrivateDeclarationV2(fn); err != nil {
+				return nil, err
+			}
 			if fn.Name == "deinit" || strings.HasSuffix(fn.Name, ".deinit") {
 				return nil, fmt.Errorf(
 					("%s: user-defined 'deinit' is reserved and unsupported " +
@@ -1199,6 +1276,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						module,
 						imports,
+						opt.CanonicalAggregateReleaseV1,
 					):
 						sig.ReleaseLifecycleUnsupported =
 							ReleaseLifecycleUnsupportedCleanupFrameV1
@@ -1209,6 +1287,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						module,
 						imports,
+						opt.CanonicalAggregateReleaseV1,
+						opt.ExplicitMemoryRuntimeV2,
 					):
 						sig.ReleaseLifecycleUnsupported =
 							ReleaseLifecycleUnsupportedControlFlowV1
@@ -1507,6 +1587,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		world.InterfaceModules,
 		checked.FuncSigs,
 		types,
+		opt.CanonicalAggregateReleaseV1,
 	); err != nil {
 		return nil, err
 	}
@@ -1641,6 +1722,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		checked.FuncSigs,
 		types,
 		interproceduralFuncs,
+		opt.CanonicalAggregateReleaseV1,
 	); err != nil {
 		return nil, err
 	}
@@ -1648,6 +1730,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		checked.FuncSigs,
 		types,
 		interproceduralFuncs,
+		opt.CanonicalAggregateReleaseV1,
 	); err != nil {
 		return nil, err
 	}
@@ -1834,6 +1917,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							return nil, err
 						}
 					}
+					if err := prepareCollectionOptionalLocalTypesV4(
+						fn, types, module, imports, opt,
+					); err != nil {
+						return nil, err
+					}
 					if err := collectLocals(
 						fn.Body,
 						locals,
@@ -1886,12 +1974,22 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						return nil, err
 					}
 					state := newRegionState(scopeInfo)
+					state.canonicalAggregateReleaseV1 = opt.CanonicalAggregateReleaseV1
+					state.explicitMemoryRuntimeV2 = opt.CanonicalAggregateReleaseV1 &&
+						opt.ExplicitMemoryRuntimeV2
+					state.inoutReleaseParams = fn.Params
+					state.borrowArgFactsV2 = newBorrowArgFactsV2(fn, state.explicitMemoryRuntimeV2)
 					if fields, ok := actorStateFieldsByMethod[fullName]; ok {
 						state.actorStateFields = fields
 					}
 					initParamRegions(fn.Params, state, types)
-					initOwnedAllocationSliceParams(fn.Params, state)
 					sig := checked.FuncSigs[fullName]
+					initOwnedAllocationSliceParams(fn.Params, state, types)
+					inoutOwnedSlicesByFuncV2[fullName], err = checkInoutOwnedSliceReassignV2(
+						fn, sig, checked.FuncSigs, types, module, imports, state.explicitMemoryRuntimeV2)
+					if err != nil {
+						return nil, err
+					}
 					state.throwType = sig.ThrowsType
 					state.async = sig.Async
 					effects := newEffectContext(
@@ -1922,6 +2020,60 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						functionParamSecretTaint,
 						types,
 					)
+					// This is a source-shape candidate, not release admission. The
+					// checked loop body and predecessor-indexed PLIR row still have
+					// independent obligations after this semantic fixed point.
+					if opt.CanonicalAggregateReleaseV1 {
+						// The literal loop still needs the predecessor and physical proofs.
+						candidate, found := precheckedLoopCurrentOwnerCandidateV1(
+							CheckedFunc{
+								CanonicalAggregateReleaseV1: true,
+								ExplicitMemoryRuntimeV2:     opt.ExplicitMemoryRuntimeV2,
+								Decl:                        fn, Module: module, Imports: imports,
+								ReturnType: sig.ReturnType, ThrowsType: sig.ThrowsType,
+								Async: sig.Async,
+							}, types,
+						)
+						if found {
+							analysis.loopCurrentOwnerCandidateV1 = &candidate
+						}
+					}
+					if err := rejectOwnedSliceBranchAggregateEscapeV2(
+						fn, sig, types, module, imports, state,
+					); err != nil {
+						return nil, err
+					}
+					if err := rejectOwnedSliceTryLiteralV2(
+						fn, checked.FuncSigs, types, module, imports, state,
+					); err != nil {
+						return nil, err
+					}
+					if err := validateAggregateCollectionBoundaryV1(
+						fn,
+						sig,
+						types,
+						module,
+						state,
+					); err != nil {
+						return nil, err
+					}
+					if err := validateCollectionOwnershipV1(
+						fn,
+						locals,
+						globals,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+						state,
+					); err != nil {
+						return nil, err
+					}
+					if err := rejectStalePayloadReplacementV4(
+						fn.Body, locals, globals, checked.FuncSigs, types, module, imports, state,
+					); err != nil {
+						return nil, err
+					}
 					if err := checkStmts(
 						fn.Body,
 						locals,
@@ -1939,9 +2091,28 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
+					if err := validateSendTypedOwnedAdmissionV2(fn, analysis); err != nil {
+						return nil, err
+					}
+					if err := refuseOwnedOptionalStructReturnV3(fn, sig, types, state); err != nil {
+						return nil, err
+					}
+					refinedSumReturnV3 := checkedOwnedSumReturnContractV3(fn, sig, state)
+					refinedSumReturnV3 = checkedOwnedSliceReturnProjectionV2(
+						refinedSumReturnV3, state)
+					if refinedSumReturnV3.ReturnOwnership != sig.ReturnOwnership {
+						sig = refinedSumReturnV3
+						checked.FuncSigs[fullName] = sig
+					}
 					if len(state.aggregateDropOwners) != 0 {
 						aggregateDropOwnersByFunc[fullName] =
 							state.aggregateDropOwners
+					}
+					sumPayloadFactsByFuncV3[fullName] = state.sumPayloadMovesV3
+					consumeArgTemporariesByFuncV2[fullName] = state.consumeArgTemporariesV2
+					sendTypedOwnedByFuncV2[fullName] = analysis.sendTypedOwnedCallsV2
+					if state.borrowArgFactsV2 != nil {
+						borrowArgTemporariesByFuncV2[fullName] = state.borrowArgFactsV2.owners
 					}
 					if ownedAllocationSliceType(sig.ReturnType) &&
 						sig.ReturnOwnership != "borrow" &&
@@ -1957,56 +2128,35 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					// whole-function quarantines below, so a function that also
 					// branches or needs a cleanup frame still picks up the
 					// marker those checks raise.
+					// Only the canonical lane asks the release dataflow; the
+					// default lane keeps its legacy carve-outs and markers.
+					canonicalDataflow := opt.CanonicalAggregateReleaseV1 &&
+						functionCanUseReleaseDataflowV1(
+							fn, sig, checked.FuncSigs, types, module, imports, true,
+							opt.ExplicitMemoryRuntimeV2,
+						)
+					if sig.ReleaseLifecycleUnsupported ==
+						ReleaseLifecycleUnsupportedAggregateTransferV1 && canonicalDataflow {
+						sig.ReleaseLifecycleUnsupported = ""
+						checked.FuncSigs[fullName] = sig
+					}
 					if analysis.releaseLifecycleUnsupported ==
 						ReleaseLifecycleUnsupportedAggregateTransferV1 &&
-						(functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
-							fn,
-							sig,
-							types,
-							module,
-							imports,
-						) ||
-							functionHasCanonicalAggregateParameterTransferV1(
-								fn,
-								sig,
-								checked.FuncSigs,
-								types,
-								module,
-								imports,
-							) ||
-							functionHasCanonicalAggregateCallResultReadV1(
-								fn,
-								sig,
-								checked.FuncSigs,
-								types,
-								module,
-								imports,
-							) ||
-							functionHasCanonicalNonOwningAggregateFrameV1(
-								fn,
-								sig,
-								checked.FuncSigs,
-								types,
-								module,
-								imports,
-							) ||
-							functionClearsAggregateEscapeQuarantineV1(
-								fn,
-								sig,
-								checked.FuncSigs,
-								types,
-								module,
-								imports,
-							) ||
-							functionHasCanonicalAggregateConsumeSinkV1(
-								fn,
-								sig,
-								checked.FuncSigs,
-								types,
-								module,
-								imports,
+						(canonicalDataflow ||
+							functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
+								fn, sig, types, module, imports,
+							) || !opt.CanonicalAggregateReleaseV1 &&
+							legacyAggregateTransferProofV1(
+								fn, sig, checked.FuncSigs, types, module, imports,
 							)) {
 						analysis.releaseLifecycleUnsupported = ""
+					}
+					if opt.CanonicalAggregateReleaseV1 &&
+						functionNeedsAggregateDataflowQuarantineV1(
+							fn, checked.FuncSigs, types, module, imports, true,
+							opt.ExplicitMemoryRuntimeV2,
+						) {
+						markReleaseLifecycleAggregateTransfer(analysis)
 					}
 					if functionNeedsCleanupFrameReleaseQuarantine(
 						fn,
@@ -2015,6 +2165,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						module,
 						imports,
+						opt.CanonicalAggregateReleaseV1,
 					) {
 						markReleaseLifecycleCleanupFrame(analysis)
 					}
@@ -2025,6 +2176,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						module,
 						imports,
+						opt.CanonicalAggregateReleaseV1,
+						opt.ExplicitMemoryRuntimeV2,
 					) {
 						markReleaseLifecycleControlFlow(analysis)
 					}
@@ -2034,8 +2187,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							analysis.releaseLifecycleUnsupported
 						checked.FuncSigs[fullName] = sig
 					}
-					if ownedAllocationSliceType(sig.ReturnType) &&
-						sig.ReturnOwnership != "borrow" {
+					if ownedAllocationValueTypeV1(
+						sig.ReturnType, opt.CanonicalAggregateReleaseV1,
+					) && sig.ReturnOwnership != "borrow" {
 						var returnRelease *releasecontract.ReleaseDescriptorRefV1
 						if state.ownedSliceReturnSet && state.ownedSliceReturn {
 							derived, err := deriveSemanticOwnedAllocationSliceDescriptor(
@@ -2059,6 +2213,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						state,
 					)
+					if state.canonicalAggregateReleaseV1 {
+						newInoutSliceOwnerSummary = mergeInoutReleaseExitsV1(
+							newInoutSliceOwnerSummary, state.inoutReleaseExits,
+						)
+						state.refineInoutReleaseSummaryV1(newInoutSliceOwnerSummary)
+					}
 					if !reflect.DeepEqual(
 						sig.InoutSliceOwnerSummary,
 						newInoutSliceOwnerSummary,
@@ -2109,6 +2269,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					}
 					newReturnOwnerSummary := cloneReturnResourceSummary(
 						state.returnOwnerSummary,
+					)
+					newReturnOwnerSummary = refineAggregateBorrowReturnPathsV2(
+						fn, sig, newReturnOwnerSummary, locals, checked.FuncSigs, types,
+						module, imports, state.explicitMemoryRuntimeV2,
 					)
 					if !returnResourceSummariesEqual(
 						sig.ReturnOwnerSummary,
@@ -2474,6 +2638,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					return nil, err
 				}
 			}
+			if err := prepareCollectionOptionalLocalTypesV4(
+				fn, types, module, imports, opt,
+			); err != nil {
+				return nil, err
+			}
 			if err := collectLocals(
 				fn.Body,
 				locals,
@@ -2489,6 +2658,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 			sig := checked.FuncSigs[fullName]
 			localSlots := slotIndex
+			materializeConsumeArgTemporaryLocalsV2(consumeArgTemporariesByFuncV2[fullName],
+				locals, &localSlots, types)
+			materializeBorrowArgTemporaryLocalsV2(borrowArgTemporariesByFuncV2[fullName],
+				locals, &localSlots, types)
+			materializeSendTypedOwnedLocalsV2(sendTypedOwnedByFuncV2[fullName], locals, &localSlots, types)
 			if sig.ThrowsType != "" {
 				throwInfo, err := ensureTypeInfo(sig.ThrowsType, types)
 				if err != nil {
@@ -2504,23 +2678,35 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}
 			}
 			checked.Funcs = append(checked.Funcs, CheckedFunc{
-				Name:                  fullName,
-				Module:                module,
-				Decl:                  fn,
-				Imports:               cloneStringMap(imports),
-				Locals:                locals,
-				ActorState:            actorState,
-				LocalSlots:            localSlots,
-				ParamSlots:            sig.ParamSlots,
-				ReturnType:            sig.ReturnType,
-				ReturnOwnership:       sig.ReturnOwnership,
-				ThrowsType:            sig.ThrowsType,
-				Async:                 sig.Async,
-				ReturnSlots:           sig.ReturnSlots,
-				Effects:               append([]string(nil), sig.Effects...),
-				TouchesMutableGlobals: sig.TouchesMutableGlobals,
-				ActorStateDescriptor:  cloneActorStateDescriptorV1(actorStateDescriptorsByMethod[fullName]),
-				AggregateDropOwners:   aggregateDropOwnersByFunc[fullName],
+				CanonicalAggregateReleaseV1: opt.CanonicalAggregateReleaseV1,
+				ExplicitMemoryRuntimeV2:     opt.ExplicitMemoryRuntimeV2,
+				Name:                        fullName,
+				Module:                      module,
+				Decl:                        fn,
+				Imports:                     cloneStringMap(imports),
+				Locals:                      locals,
+				ActorState:                  actorState,
+				LocalSlots:                  localSlots,
+				ParamSlots:                  sig.ParamSlots,
+				ReturnType:                  sig.ReturnType,
+				ReturnOwnership:             sig.ReturnOwnership,
+				ThrowsType:                  sig.ThrowsType,
+				Async:                       sig.Async,
+				ReturnSlots:                 sig.ReturnSlots,
+				Effects:                     append([]string(nil), sig.Effects...),
+				TouchesMutableGlobals:       sig.TouchesMutableGlobals,
+				ActorStateDescriptor: cloneActorStateDescriptorV1(
+					actorStateDescriptorsByMethod[fullName],
+				),
+				AggregateDropOwners: aggregateDropOwnersByFunc[fullName],
+
+				SumPayloadMatchMovesV3: sumMatchPayloadMovesV3(sumPayloadFactsByFuncV3[fullName]),
+				SumPayloadIfLetMovesV3: sumIfLetPayloadMovesV3(sumPayloadFactsByFuncV3[fullName]),
+
+				ConsumeArgTemporariesV2: consumeArgTemporariesByFuncV2[fullName],
+				BorrowArgTemporariesV2:  borrowArgTemporariesByFuncV2[fullName],
+				InoutOwnedSlicesV2:      inoutOwnedSlicesByFuncV2[fullName],
+				SendTypedOwnedV2:        sendTypedOwnedByFuncV2[fullName],
 			})
 		}
 	}
@@ -2539,6 +2725,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
+		return nil, err
+	}
+	if err := validateConsumeArgTemporaryContractsV2(&checked); err != nil {
 		return nil, err
 	}
 
@@ -4572,7 +4761,7 @@ func typeUsesSecretVisited(
 	}
 	if strings.HasPrefix(typeName, "[]") {
 		return typeUsesSecretVisited(
-			strings.TrimPrefix(typeName, "[]"),
+			ungroupCollectionElementNameV4(strings.TrimPrefix(typeName, "[]")),
 			types,
 			visiting,
 		)
@@ -5423,6 +5612,8 @@ type functionAnalysisState struct {
 	surfaceFrameOwners                  map[string]string
 	surfaceHandleOwners                 map[string]string
 	releaseLifecycleUnsupported         string
+	loopCurrentOwnerCandidateV1         *LoopCurrentOwnerCandidateV1
+	sendTypedOwnedCallsV2               semanticsmodel.SendTypedOwnedCallsV2
 }
 
 func newFunctionAnalysisState(
@@ -6652,8 +6843,12 @@ func deferredResourceFinalizers(stmts []frontend.Stmt) []deferredResourceFinaliz
 	for _, stmt := range stmts {
 		switch s := stmt.(type) {
 		case *frontend.DropStmt:
+			ownerPath := s.OwnerPath
+			if ownerPath == "" {
+				ownerPath, _ = resourcePathForExpr(s.Value)
+			}
 			finalizers = append(finalizers, deferredResourceFinalizer{
-				ownerPath: s.OwnerPath,
+				ownerPath: ownerPath,
 				pos:       s.At,
 			})
 		case *frontend.FreeStmt:
@@ -6661,27 +6856,6 @@ func deferredResourceFinalizers(stmts []frontend.Stmt) []deferredResourceFinaliz
 				ownerPath: s.OwnerPath,
 				pos:       s.At,
 			})
-		case *frontend.IfStmt:
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Then)...)
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Else)...)
-		case *frontend.IfLetStmt:
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Then)...)
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Else)...)
-		case *frontend.WhileStmt:
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
-		case *frontend.ForRangeStmt:
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
-		case *frontend.MatchStmt:
-			for _, matchCase := range s.Cases {
-				finalizers = append(
-					finalizers,
-					deferredResourceFinalizers(matchCase.Body)...,
-				)
-			}
-		case *frontend.IslandStmt:
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
-		case *frontend.UnsafeStmt:
-			finalizers = append(finalizers, deferredResourceFinalizers(s.Body)...)
 		}
 	}
 	return finalizers
@@ -7398,7 +7572,7 @@ func applySemanticInterfaceGenericReleaseContract(
 			break
 		}
 		param := contract.Params[index]
-		if !ownedAllocationSliceType(sig.ParamTypes[index]) ||
+		if !ownedAllocationValueTypeV1(sig.ParamTypes[index], true) ||
 			param.Type != sig.ParamTypes[index] ||
 			semanticNormalizeOwnership(param.Ownership) != "consume" ||
 			semanticNormalizeOwnership(
@@ -7411,7 +7585,7 @@ func applySemanticInterfaceGenericReleaseContract(
 			sig.ParamReleaseDescriptors[index] = cloneSemanticReleaseRef(ref)
 		}
 	}
-	if ownedAllocationSliceType(sig.ReturnType) &&
+	if ownedAllocationValueTypeV1(sig.ReturnType, true) &&
 		contract.Result.Type == sig.ReturnType &&
 		semanticNormalizeOwnership(contract.Result.Ownership) != "borrow" &&
 		semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" {
@@ -7788,7 +7962,16 @@ func seedOwnedAllocationSliceReturnGreatestFixedPoint(
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	contexts map[string]semanticInterproceduralFunction,
+	canonical bool,
 ) error {
+	aggregateRoots := map[string]*releasecontract.ReleaseDescriptorRefV1{}
+	if canonical {
+		var err error
+		aggregateRoots, _, err = deriveSemanticAggregateDescriptorsV1(types, true)
+		if err != nil {
+			return fmt.Errorf("seed aggregate return descriptors: %w", err)
+		}
+	}
 	names := make([]string, 0, len(contexts))
 	for name := range contexts {
 		names = append(names, name)
@@ -7808,6 +7991,20 @@ func seedOwnedAllocationSliceReturnGreatestFixedPoint(
 		}
 		descriptorType := sig.ReturnType
 		if !ownedAllocationSliceType(descriptorType) {
+			if canonical {
+				if _, supported := OwnedReleaseSumLeavesV2(descriptorType, types); !supported ||
+					aggregateRoots[descriptorType] == nil {
+					continue
+				}
+				sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(
+					aggregateRoots[descriptorType],
+				)
+				funcs[name] = sig
+				continue
+			}
+			// The canonical lane gives an aggregate return its composite
+			// descriptor; the single-field escape descriptor is the default
+			// lane's.
 			fieldType, escapes := aggregateEscapeReturnFieldTypeV1(
 				context.fn,
 				sig,
@@ -7855,6 +8052,7 @@ func seedAggregateConsumeSinkParamFixedPointV1(
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	contexts map[string]semanticInterproceduralFunction,
+	canonical bool,
 ) error {
 	names := make([]string, 0, len(contexts))
 	for name := range contexts {
@@ -7868,7 +8066,7 @@ func seedAggregateConsumeSinkParamFixedPointV1(
 			continue
 		}
 		sig, ok := funcs[name]
-		if !ok || !sig.ReleaseContractLocal {
+		if canonical || !ok || !sig.ReleaseContractLocal {
 			continue
 		}
 		index, fieldType, sinks := aggregateConsumeSinkFieldTypeV1(
@@ -10556,14 +10754,23 @@ func isSupportedGlobalScalarType(name string) bool {
 	}
 }
 
-func isSupportedGlobalType(name string, types map[string]*TypeInfo) bool {
+func isSupportedGlobalType(
+	name string,
+	types map[string]*TypeInfo,
+	canonical bool,
+) bool {
 	if isSupportedGlobalScalarType(name) {
 		return true
 	}
 	if isSupportedOptionalAggregateGlobalType(name, types) {
 		return true
 	}
-	return isSupportedZeroedAggregateGlobalType(name, types, map[string]bool{})
+	return isSupportedZeroedAggregateGlobalType(
+		name,
+		types,
+		map[string]bool{},
+		canonical,
+	)
 }
 
 func isSupportedOptionalAggregateGlobalType(
@@ -10577,16 +10784,18 @@ func isSupportedOptionalAggregateGlobalType(
 	if isSupportedGlobalScalarType(elem) {
 		return false
 	}
-	return isSupportedZeroedAggregateGlobalType(elem, types, map[string]bool{})
+	return isSupportedZeroedAggregateGlobalType(elem, types, map[string]bool{}, false)
 }
 
 func isSupportedZeroedAggregateGlobalType(
 	name string,
 	types map[string]*TypeInfo,
 	visiting map[string]bool,
+	canonical bool,
 ) bool {
 	if _, elem, ok := parseArrayTypeName(name); ok {
-		return isSupportedGlobalScalarType(elem)
+		return isSupportedGlobalScalarType(elem) || canonical &&
+			isSupportedZeroedAggregateGlobalType(elem, types, visiting, true)
 	}
 	if visiting[name] {
 		return false
@@ -10599,7 +10808,10 @@ func isSupportedZeroedAggregateGlobalType(
 	defer delete(visiting, name)
 	switch info.Kind {
 	case TypeArray:
-		return isSupportedGlobalScalarType(info.ElemType)
+		return isSupportedGlobalScalarType(info.ElemType) || canonical &&
+			isSupportedZeroedAggregateGlobalType(info.ElemType, types, visiting, true)
+	case TypeSlice:
+		return canonical && ownedAllocationSliceType(info.Name)
 	case TypeStruct:
 		for _, field := range info.Fields {
 			if field.FunctionTypeValue {
@@ -10608,7 +10820,12 @@ func isSupportedZeroedAggregateGlobalType(
 			if isSupportedGlobalScalarType(field.TypeName) {
 				continue
 			}
-			if !isSupportedZeroedAggregateGlobalType(field.TypeName, types, visiting) {
+			if !isSupportedZeroedAggregateGlobalType(
+				field.TypeName,
+				types,
+				visiting,
+				canonical,
+			) {
 				return false
 			}
 		}
@@ -10623,7 +10840,12 @@ func isSupportedZeroedAggregateGlobalType(
 				if isSupportedGlobalScalarType(payloadType) {
 					continue
 				}
-				if !isSupportedZeroedAggregateGlobalType(payloadType, types, visiting) {
+				if !isSupportedZeroedAggregateGlobalType(
+					payloadType,
+					types,
+					visiting,
+					canonical,
+				) {
 					return false
 				}
 			}
@@ -14225,7 +14447,24 @@ func checkBorrowedReturnContract(
 			return err
 		}
 		if !borrowed {
-			return nil
+			if err := rejectBorrowedCollectionReturnV1(
+				expr,
+				borrowed,
+				returnType,
+				locals,
+				types,
+				module,
+				state,
+				pos,
+			); err != nil {
+				return err
+			}
+			return checkBorrowReturnParameterSourceV2(expr, returnType, borrowedName, borrowed,
+				borrowedParams, locals, globals, funcs, types, module, imports, state, pos)
+		}
+		if err := checkBorrowReturnParameterSourceV2(expr, returnType, borrowedName, borrowed,
+			borrowedParams, locals, globals, funcs, types, module, imports, state, pos); err != nil {
+			return err
 		}
 		if borrowedName == "<borrow>" {
 			kind, _ := borrowedReturnTypeLabels(returnType, types)
@@ -14235,7 +14474,7 @@ func checkBorrowedReturnContract(
 				kind,
 			)
 		}
-		if borrowedReturnOwnerIsParameterDerived(borrowedName, borrowedParams) {
+		if borrowedReturnOwnerIsCallerDerivedV2(borrowedName, borrowedParams, state) {
 			if decision := islandkernel.CanBorrow(
 				islandKernelSemanticBorrowRequest(
 					borrowedName,
@@ -14248,6 +14487,18 @@ func checkBorrowedReturnContract(
 					borrowedName,
 					decision.Reason.Code,
 				)
+			}
+			if err := rejectBorrowedCollectionReturnV1(
+				expr,
+				borrowed,
+				returnType,
+				locals,
+				types,
+				module,
+				state,
+				pos,
+			); err != nil {
+				return err
 			}
 			if err := recordBorrowedReturnOwner(analysis, borrowedName, pos); err != nil {
 				return err
@@ -19246,7 +19497,47 @@ func bindResourceTreeFromExpr(
 	if isResourceHandleType(typeName) {
 		return bindResourceFromExpr(name, typeName, expr, funcs, module, imports, state)
 	}
+	if stateCanonicalReleaseV1(state) && typeContainsIslandReleaseV2(typeName, types, nil) {
+		if value, ok := expr.(*frontend.FieldAccessExpr); ok && value.EnumType == typeName {
+			info := types[typeName]
+			if info != nil && info.Kind == TypeEnum {
+				variant, found := info.CaseMap[value.Field]
+				if found && variant.Ordinal == value.EnumOrdinal && len(variant.PayloadTypes) == 0 {
+					// A checked payloadless case creates no resource provenance.
+					return nil
+				}
+			}
+		}
+	}
 	if info, ok := types[typeName]; ok && info.Kind == TypeOptional {
+		if stateCanonicalReleaseV1(state) && typeContainsIslandReleaseV2(info.ElemType, types, nil) {
+			if _, none := expr.(*frontend.NoneLitExpr); none {
+				return nil
+			}
+			inject := false
+			switch value := expr.(type) {
+			case *frontend.StructLitExpr:
+				inject = true // The checked optional coercion proved the payload type.
+			case *frontend.CallExpr:
+				resolved, err := resolveCheckedCallName(value.Name, funcs, module, imports, value.At)
+				if err != nil {
+					return err
+				}
+				inject = funcs[resolved].ReturnType == info.ElemType
+				if !inject {
+					enumType, _, found, err := resolveEnumCaseConstructorCall(
+						value, types, module, imports)
+					if err != nil {
+						return err
+					}
+					inject = found && enumType == info.ElemType
+				}
+			}
+			if inject {
+				return bindResourceTreeFromExpr(resourceElementPath(name), info.ElemType,
+					expr, funcs, types, module, imports, state)
+			}
+		}
 		if sourcePrefix, ok := resourcePathForExpr(expr); ok &&
 			resourceTreeHasPath(sourcePrefix, info.ElemType, types, state) {
 			copyResourceTreeFromPath(
@@ -20154,7 +20445,7 @@ func bindResourceTreeFromCallSummary(
 	state *regionState,
 ) (bool, error) {
 	if len(sig.ReturnResourceSummary) == 0 {
-		return false, nil
+		return freshIslandAggregateResultV2(name, typeName, sig, types, state), nil
 	}
 	for _, leaf := range resourceLeafPaths(typeName, types, "") {
 		dstLeaf := joinResourcePath(name, leaf)
@@ -20310,13 +20601,21 @@ func bindPatternOwnershipAliases(
 		if fallbackName == "" || info.Kind != TypeOptional {
 			return nil
 		}
-		state.bindOwnershipAlias(fallbackName, resourceElementPath(scrutineePath))
+		source := resourceElementPath(scrutineePath)
+		state.bindOwnershipAlias(fallbackName, source)
+		bindPatternOwnedAllocationAuthorityV1(
+			fallbackName, info.ElemType, scrutineePath+".value", scrutineePath, types, state,
+		)
 		return nil
 	}
 	switch p := pattern.(type) {
 	case *frontend.SomePatternExpr:
 		if info.Kind == TypeOptional {
-			state.bindOwnershipAlias(p.Name, resourceElementPath(scrutineePath))
+			source := resourceElementPath(scrutineePath)
+			state.bindOwnershipAlias(p.Name, source)
+			bindPatternOwnedAllocationAuthorityV1(
+				p.Name, info.ElemType, scrutineePath+".value", scrutineePath, types, state,
+			)
 		}
 	case *frontend.EnumCasePatternExpr:
 		caseType, caseInfo, found, err := resolveEnumCasePattern(p, types, module, imports)
@@ -20330,10 +20629,83 @@ func bindPatternOwnershipAliases(
 			if i >= len(caseInfo.PayloadTypes) {
 				break
 			}
-			state.bindOwnershipAlias(binding, resourceEnumPayloadPath(scrutineePath, caseInfo.Ordinal, i))
+			source := resourceEnumPayloadPath(scrutineePath, caseInfo.Ordinal, i)
+			state.bindOwnershipAlias(binding, source)
+			releaseSource := fmt.Sprintf("%s.%s.%d", scrutineePath, caseInfo.Name, i)
+			bindPatternOwnedAllocationAuthorityV1(
+				binding,
+				caseInfo.PayloadTypes[i],
+				releaseSource,
+				scrutineePath,
+				types,
+				state,
+			)
 		}
 	}
 	return nil
+}
+
+func bindPatternOwnedAllocationAuthorityV1(
+	binding string,
+	typeName string,
+	releaseSource string,
+	scrutineePath string,
+	types map[string]*TypeInfo,
+	state *regionState,
+) {
+	if binding == "" || releaseSource == "" || state == nil ||
+		!state.canonicalAggregateReleaseV1 {
+		return
+	}
+	rootOwnsGuardedSum := state.ownedAllocationSlices[scrutineePath]
+	if state.explicitMemoryRuntimeV2 {
+		// A binder is a fresh scoped name: authority an earlier arm or match
+		// gave the same spelling must not reach this one.
+		delete(state.ownedAllocationSlices, binding)
+		clearOwnedAllocationSliceFieldsV1(binding, state)
+	}
+	// On an explicit V2 build a sum local built with a statically known case
+	// owns that case's leaves under their release paths. The binder names the
+	// same allocation, so it takes the authority to move or drop it.
+	leafOwned := func(path string) bool {
+		return state.explicitMemoryRuntimeV2 && state.ownedAllocationSlices[path]
+	}
+	if ownedAllocationSliceType(typeName) {
+		if rootOwnsGuardedSum || leafOwned(releaseSource) {
+			state.ownedAllocationSlices[binding] = true
+		}
+		return
+	}
+	leaves, supported := OwnedAllocationLeavesV1(typeName, types)
+	if !supported {
+		return
+	}
+	for _, leaf := range leaves {
+		if rootOwnsGuardedSum || leafOwned(joinResourcePath(releaseSource, leaf.Path)) {
+			state.ownedAllocationSlices[joinResourcePath(binding, leaf.Path)] = true
+		}
+	}
+}
+
+// sumPayloadBinderOwnsV1 reports whether path is a match or if-let binder that
+// holds owned allocation authority over an enum payload or an optional value
+// on an explicit V2 build. Its ownership alias names the payload slot of the
+// scrutinee, which has no storage spelling of its own.
+func sumPayloadBinderOwnsV1(path string, state *regionState) bool {
+	if state == nil || !state.explicitMemoryRuntimeV2 || !state.ownedAllocationSlices[path] {
+		return false
+	}
+	source, ok := state.ownershipAliasSource(path)
+	if !ok || source == "" {
+		return false
+	}
+	parts := strings.Split(source, ".")
+	last := parts[len(parts)-1]
+	if last == "$elem" {
+		return len(parts) > 1
+	}
+	return len(parts) > 2 && strings.HasPrefix(last, "payload") &&
+		strings.HasPrefix(parts[len(parts)-2], "$case")
 }
 
 func bindPatternBorrowedPtrAliases(
@@ -20563,6 +20935,10 @@ func copyResourceTreeFromPath(
 	types map[string]*TypeInfo,
 	state *regionState,
 ) {
+	knownSum := false
+	if stateCanonicalReleaseV1(state) && typeContainsIslandReleaseV2(typeName, types, nil) {
+		_, knownSum = OwnedReleaseSumLeavesV2(typeName, types)
+	}
 	for _, leaf := range resourceLeafPaths(typeName, types, "") {
 		dstLeaf := joinResourcePath(dst, leaf)
 		srcLeaf := joinResourcePath(src, leaf)
@@ -20572,6 +20948,11 @@ func copyResourceTreeFromPath(
 				continue
 			}
 			state.resourceVars[dstLeaf] = id
+			continue
+		}
+		if _, exists := state.resourceID(srcLeaf); !exists && knownSum {
+			// Checked local constructors omit inactive payloads. Preserve that
+			// absence across a whole-sum copy; unknown payloads retain their IDs.
 			continue
 		}
 		state.bindUnknownResource(dstLeaf)
@@ -20998,6 +21379,9 @@ func resourceSourceForExprLeaf(
 	imports map[string]string,
 	state *regionState,
 ) (resourceSourceResult, error) {
+	if islandEmptyCaseV2(expr, typeName, types) {
+		return resourceSourceResult{}, nil
+	}
 	if leaf == "" {
 		return resourceSourceForExpr(expr, funcs, module, imports, state)
 	}
@@ -21016,6 +21400,9 @@ func resourceSourceForExprLeaf(
 			); handled ||
 				err != nil {
 				return wrapped, err
+			}
+			if stateCanonicalReleaseV1(state) && islandSumResourceLeafV2(typeName, leaf, types) {
+				return resourceSourceResult{}, nil
 			}
 			return resourceSourceResult{unknown: true}, nil
 		}
@@ -21868,8 +22255,28 @@ func checkReturnStmt(
 	if err := rejectMemoryRawRejectedOwnerTransferV1(s.Value, locals, state); err != nil {
 		return err
 	}
-	if callerSigOK && ownedAllocationSliceType(returnType) &&
+	if err := rejectCanonicalNestedOwnedStringV1(s.Value, funcs, module, imports, state); err != nil {
+		return err
+	}
+	if returnType != "str" {
+		if err := rejectCanonicalOwnedStringLeafV1(
+			s.Value,
+			tname,
+			fmt.Sprintf("a '%s' return value", returnType),
+			funcs,
+			module,
+			imports,
+			state,
+		); err != nil {
+			return err
+		}
+	}
+	if callerSigOK &&
+		ownedAllocationValueTypeV1(returnType, state.canonicalAggregateReleaseV1) &&
 		callerSig.ReturnOwnership != "borrow" {
+		if err := rejectWholeSumPartialTransferV3(s.Value, state); err != nil {
+			return err
+		}
 		mixedAuthority := state.recordOwnedAllocationSliceReturn(
 			ownedAllocationSliceExprHasAuthority(
 				s.Value,
@@ -21882,8 +22289,9 @@ func checkReturnStmt(
 		if mixedAuthority {
 			return ownershipDiagnosticf(
 				s.At,
-				("owned slice return mixes owned allocation and borrowed authority; " +
+				("owned %s return mixes owned allocation and borrowed authority; " +
 					"split the return contract or copy the borrowed branch"),
+				ownedAllocationKindV1(returnType),
 			)
 		}
 	}
@@ -21907,7 +22315,18 @@ func checkReturnStmt(
 	exactOwnedSliceReturn := callerSigOK &&
 		ownedAllocationSliceType(returnType) &&
 		callerSig.ReturnOwnership != "borrow"
-	if (typeMayContainRegion(tname, types) || typeMayContainPtr(tname, types)) &&
+	ownedIslandReturn := tname == "island" && returnType == "island" &&
+		(!callerSigOK || callerSig.ReturnOwnership != "borrow")
+	ownedIslandCallResult := (!callerSigOK || callerSig.ReturnOwnership != "borrow") &&
+		freshIslandOnlyCallResultV2(s.Value, returnType, funcs, types, module, imports, state)
+	if ownedIslandReturn || ownedIslandCallResult {
+		// These results carry only owned Island regions. Their expression
+		// was checked above. Re-evaluation would consume arguments or a
+		// reset predecessor twice; use the already checked result region.
+		if owner, borrowed := borrowedOwnerForRegion(regionID, state); borrowed {
+			return lifetimeDiagnosticf(s.At, "borrowed local '%s' cannot escape via return", owner)
+		}
+	} else if (typeMayContainRegion(tname, types) || typeMayContainPtr(tname, types)) &&
 		!exactOwnedSliceReturn {
 		if err := checkBorrowedReturnContract(
 			s.Value,
@@ -21948,8 +22367,12 @@ func checkReturnStmt(
 	}
 	if typeMayContainRegion(returnType, types) {
 		tree := regionTreeForExpr(returnType, s.Value, regionID, types, state)
+		clearOwnedSumPayloadReturnRegionsV3(s.Value, exactOwnedSliceReturn, state, tree)
 		if err := checkRegionTreeWithinScope(tree, regionNone, s.At, state); err != nil {
 			return err
+		}
+		if state.canonicalAggregateReleaseV1 && callerSig.ReturnOwnership != "borrow" {
+			removeOwnedIslandResultRegionsV2(tree, returnType, types)
 		}
 		if !typeContainsResourceHandle(returnType, types) {
 			if err := state.recordReturnRegionSummary(tree, s.At); err != nil {
@@ -21994,6 +22417,10 @@ func checkReturnStmt(
 		if err != nil {
 			return err
 		}
+		if ownedIslandReturn ||
+			state.canonicalAggregateReleaseV1 && callerSig.ReturnOwnership != "borrow" {
+			summary = islandOwnedReturnResourceSummaryV2(summary, callerSig, types)
+		}
 		if unknown {
 			state.recordUnknownReturnResource()
 		} else if err := state.recordReturnResourceSummary(summary, s.At); err != nil {
@@ -22001,7 +22428,17 @@ func checkReturnStmt(
 		}
 	}
 	if len(state.returnRegionSummary) == 0 {
-		if err := state.recordReturnRegion(regionID, s.At); err != nil {
+		returnedRegion := regionID
+		returnedRegion = ownedSumPayloadReturnRegionV3(
+			s.Value, exactOwnedSliceReturn, state, returnedRegion,
+		)
+		if ownedIslandReturn {
+			// Scope and borrowed-owner checks have already run. An affine
+			// capability return transfers ownership, not a borrowed region.
+			// Reset and pass-through branches may therefore share a result.
+			returnedRegion = regionNone
+		}
+		if err := state.recordReturnRegion(returnedRegion, s.At); err != nil {
 			return err
 		}
 	}
@@ -22384,10 +22821,21 @@ func checkStmts(
 				analysis,
 			)
 			if err != nil {
+				if path, ok := resourcePathForExpr(s.Value); ok &&
+					state.canonicalAggregateReleaseV1 &&
+					state.ownedAllocationSlices[path] {
+					if _, at, _, _, consumed := state.consumedPath(path); consumed {
+						return ownershipDiagnosticf(
+							s.At, "owned allocation '%s' is released twice "+
+								"(cannot use consumed value '%s'; consumed at %s)",
+							path, path, frontend.FormatPos(at),
+						)
+					}
+				}
 				return err
 			}
 			if tname != "island" && !isMemoryRawReleaseType(tname) {
-				if !ownedAllocationSliceType(tname) {
+				if !ownedAllocationValueTypeV1(tname, state.canonicalAggregateReleaseV1) {
 					handled, err := checkWholeAggregateOwnedSliceDropV1(
 						s,
 						tname,
@@ -22425,6 +22873,11 @@ func checkStmts(
 					// through an alias, so report the canonical owner while
 					// consuming the path the program actually wrote.
 					s.OwnerPath = canonicalOwnedAllocationSliceOwnerV1(path, state)
+					if sumPayloadBinderOwnsV1(path, state) {
+						// A match or if-let binder that moved its payload out
+						// is the name lowering knows the payload by.
+						s.OwnerPath = path
+					}
 					markConsumedResourceValue(
 						path,
 						tname,
@@ -22507,6 +22960,20 @@ func checkStmts(
 				}
 			}
 		case *frontend.ReturnStmt:
+			if path, ok := resourcePathForExpr(s.Value); ok {
+				if scheduledPath, deferredAt, pending := state.pendingDeferredDropForPath(
+					path,
+				); pending {
+					return ownershipDiagnosticf(
+						s.At,
+						("cannot return '%s' because '%s' is scheduled for drop by " +
+							"defer at %s"),
+						path,
+						scheduledPath,
+						frontend.FormatPos(deferredAt),
+					)
+				}
+			}
 			if err := checkReturnStmt(
 				s,
 				locals,
@@ -22522,6 +22989,12 @@ func checkStmts(
 				analysis,
 			); err != nil {
 				return err
+			}
+			if state.canonicalAggregateReleaseV1 {
+				state.inoutReleaseExits = mergeInoutReleaseExitsV1(
+					state.inoutReleaseExits,
+					inoutSliceOwnerSummaryForState(state.inoutReleaseParams, types, state),
+				)
 			}
 		case *frontend.ThrowStmt:
 			if state.throwType == "" {
@@ -22738,6 +23211,25 @@ func checkStmts(
 				}
 			}
 			captures := collectDeferCaptures(s.Body, locals)
+			finalizers := deferredResourceFinalizers(s.Body)
+			if finalizer, closed := conditionalDeferredOwnedSliceFinalizerV1(
+				s.Body, funcs, module, imports, state,
+			); closed {
+				finalizers = []deferredResourceFinalizer{finalizer}
+			}
+			finalizers = deferredReleaseFinalizersV2(s.Body, finalizers, funcs, module, imports, state)
+			for _, finalizer := range finalizers {
+				if deferredAt, pending := state.pendingDeferredDrop(
+					finalizer.ownerPath,
+				); pending {
+					return ownershipDiagnosticf(
+						finalizer.pos,
+						("resource '%s' is already scheduled for drop by defer at %s"),
+						finalizer.ownerPath,
+						frontend.FormatPos(deferredAt),
+					)
+				}
+			}
 			if err := withActiveScope(state, scopeID, func() error {
 				return checkDeferBody(
 					s.Body,
@@ -22757,8 +23249,13 @@ func checkStmts(
 			}); err != nil {
 				return err
 			}
-			for _, finalizer := range deferredResourceFinalizers(s.Body) {
-				state.registerPendingDeferredDrop(finalizer.ownerPath, finalizer.pos)
+			for _, finalizer := range finalizers {
+				if err := state.registerPendingDeferredDrop(
+					finalizer.ownerPath,
+					finalizer.pos,
+				); err != nil {
+					return err
+				}
 			}
 			state.registerDeferCaptures(captures)
 		case *frontend.IslandStmt:
@@ -22848,6 +23345,10 @@ func checkStmts(
 					}
 				}
 			}
+			if err := rejectAggregateCollectionBirthMoveV1(s.Value, state); err != nil {
+				return err
+			}
+			markAggregateCollectionBirthsV1(s.Name, resolved, s.Value, types, state)
 			if !handledFunctionSymbol {
 				var checkErr error
 				valType, valRegion, checkErr = checkExprWithEffects(
@@ -22890,6 +23391,11 @@ func checkStmts(
 				analysis,
 			)
 			if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
+				return err
+			}
+			if err := consumeOptionalCollectionLocalSourceV1(
+				s.Value, resolved, locals, types, state,
+			); err != nil {
 				return err
 			}
 			secretTainted, err := exprSecretTainted(
@@ -23036,9 +23542,28 @@ func checkStmts(
 			); err != nil {
 				return err
 			}
+			if err := rejectCanonicalNestedOwnedStringV1(
+				s.Value, funcs, module, imports, state,
+			); err != nil {
+				return err
+			}
+			if resolved != "str" {
+				if err := rejectCanonicalOwnedStringLeafV1(
+					s.Value,
+					valType,
+					fmt.Sprintf("'%s' of type '%s'", s.Name, resolved),
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
+			}
 			bindOwnedAllocationSliceFromExpr(
 				s.Name,
 				resolved,
+				valType,
 				s.Value,
 				funcs,
 				types,
@@ -23209,7 +23734,7 @@ func checkStmts(
 						state,
 						analysis,
 					)
-					if ownedAllocationSliceType(g.TypeName) &&
+					if ownedAllocationValueTypeV1(g.TypeName, state.canonicalAggregateReleaseV1) &&
 						ownedAllocationSliceExprHasAuthority(
 							s.Value,
 							funcs,
@@ -23343,7 +23868,7 @@ func checkStmts(
 					); err != nil {
 						return err
 					}
-					if ownedAllocationSliceType(valType) &&
+					if ownedAllocationValueTypeV1(valType, state.canonicalAggregateReleaseV1) &&
 						ownedAllocationSliceExprHasAuthority(
 							s.Value,
 							funcs,
@@ -23514,7 +24039,47 @@ func checkStmts(
 			); err != nil {
 				return err
 			}
-			if ownedAllocationSliceType(targetType) &&
+			if err := rejectAggregateCollectionScopeEscapeV1(
+				targetInfo, targetType, s.Value, locals, funcs, types,
+				module, imports, state, s.At,
+			); err != nil {
+				return err
+			}
+			if err := rejectAggregateCollectionBirthOverwriteV1(s.Target, state, s.At); err != nil {
+				return err
+			}
+			if err := rejectAggregateCollectionBirthMoveV1(s.Value, state); err != nil {
+				return err
+			}
+			if err := rejectCanonicalNestedOwnedStringV1(
+				s.Value, funcs, module, imports, state,
+			); err != nil {
+				return err
+			}
+			if _, field := s.Target.(*frontend.FieldAccessExpr); field || targetType != "str" {
+				if err := rejectCanonicalOwnedStringLeafV1(
+					s.Value,
+					valType,
+					fmt.Sprintf("'%s'", targetOwnershipPath),
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return err
+				}
+			}
+			if targetType == "str" && state.canonicalAggregateReleaseV1 &&
+				state.ownedAllocationSlices[targetOwnershipPath] &&
+				!ownedAllocationSliceExprHasAuthority(s.Value, funcs, module, imports, state) {
+				return ownershipDiagnosticf(
+					s.At,
+					("owned String '%s' can only be overwritten with another owned String; " +
+						"use '.copy()'"),
+					targetOwnershipPath,
+				)
+			}
+			if ownedAllocationValueTypeV1(targetType, state.canonicalAggregateReleaseV1) &&
 				state.ownedAllocationSlices[targetOwnershipPath] &&
 				!ownedAllocationSliceAssignmentPreservesAllocation(
 					targetOwnershipPath,
@@ -23544,6 +24109,14 @@ func checkStmts(
 			if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 				return err
 			}
+			if err := consumeOptionalCollectionLocalSourceV1(
+				s.Value, targetType, locals, types, state,
+			); err != nil {
+				return err
+			}
+			invalidateReassignedHeapRootViewsV2(
+				targetOwnershipPath, targetType, s.Value, s.At, types, state,
+			)
 			quarantinedOwnedSliceLocalField := false
 			if _, field := s.Target.(*frontend.FieldAccessExpr); field {
 				markOwnedAllocationAggregateFieldTransfer(
@@ -23558,7 +24131,7 @@ func checkStmts(
 					analysis,
 				)
 			}
-			if ownedAllocationSliceType(targetType) &&
+			if ownedAllocationValueTypeV1(targetType, state.canonicalAggregateReleaseV1) &&
 				ownedAllocationSliceExprHasAuthority(
 					s.Value,
 					funcs,
@@ -23570,12 +24143,14 @@ func checkStmts(
 				if targetInfo.Global {
 					return ownershipDiagnosticf(
 						s.At,
-						("owned slice global store to '%s' is unsupported until " +
+						("owned %s global store to '%s' is unsupported until " +
 							"global token sidecars and overwrite cleanup are available"),
+						ownedAllocationKindV1(targetType),
 						targetPath,
 					)
 				}
-				if _, outParam := inoutParams[targetInfo.Name]; outParam {
+				if _, outParam := inoutParams[targetInfo.Name]; outParam &&
+					!state.canonicalAggregateReleaseV1 {
 					return ownershipDiagnosticf(
 						s.At,
 						("owned slice inout assignment to '%s' is unsupported until " +
@@ -23592,7 +24167,14 @@ func checkStmts(
 							targetPath,
 						)
 					}
-					quarantinedOwnedSliceLocalField = true
+					// The default lane keeps the old field binding quarantined;
+					// only the canonical dataflow retires the overwritten claim.
+					if !state.canonicalAggregateReleaseV1 {
+						quarantinedOwnedSliceLocalField = true
+					} else if state.ownedAllocationSlices[targetPath] {
+						markConsumedResourceValue(targetPath, targetType, types, state, s.At)
+						state.bindOwnershipAlias(targetPath, "")
+					}
 				}
 			}
 			secretTainted := false
@@ -23925,6 +24507,7 @@ func checkStmts(
 					state,
 					borrowedParams,
 				)
+				retireIslandReplacementViewsV2(s, targetResourceName, targetType, types, state)
 				if err := transferMemoryRawOwnerLocalV1(
 					targetResourceName,
 					targetType,
@@ -23965,6 +24548,7 @@ func checkStmts(
 					bindOwnedAllocationSliceFromExpr(
 						targetResourceName,
 						targetType,
+						valType,
 						s.Value,
 						funcs,
 						types,
@@ -23975,7 +24559,10 @@ func checkStmts(
 				}
 			}
 			if targetOwnershipPath != "" {
-				state.clearConsumedTree(targetOwnershipPath)
+				if !clearConsumedReassignedHeapRootV2(targetOwnershipPath, targetType, types, state) {
+					state.clearConsumedTree(targetOwnershipPath)
+				}
+				state.recordInoutReleaseWriteV1(targetOwnershipPath, types)
 			}
 			if err := consumeConsentTokenMoveSourcesV1(
 				s.Value,
@@ -24364,6 +24951,8 @@ func checkStmts(
 					valuePrivacyValue,
 					analysis,
 				)
+				defer state.finishSumPayloadIfLetV3(s,
+					state.beginSumPayloadArmV3(s.Pattern, s.Name, valueOwnershipPath, valueType, types))
 				return analysis.withSecretControlSourcesV1(
 					valueSecretTainted,
 					valuePrivacySources,
@@ -24518,9 +25107,50 @@ func checkStmts(
 			var bodyTaint map[string]bool
 			entryFlow := canonicalFlowStateFromSnapshot(state, before, beforeFlow)
 			entryFlow.SecretTaint = cloneBoolMap(beforeTaint)
+			loopCurrent := analysis.loopCurrentOwnerCandidateV1
+			if loopCurrent != nil && loopCurrent.While != s {
+				loopCurrent = nil
+			}
+			joinOptions := flowJoinOptions(state)
+			entryResourceID, currentPhiID, lastBodyResourceID := 0, 0, 0
+			unexpectedLoopMerge := false
+			if loopCurrent != nil {
+				entryIdentity, exact := loopCurrentLeafIdentityV1(
+					entryFlow, loopCurrent.ResourceLeaf,
+				)
+				if !exact || entryIdentity.Unknown ||
+					!loopCurrentNoRetiredResourceStateV1(entryFlow) {
+					return ownershipDiagnosticf(s.At,
+						"loop-current Island entry has an unproved resource alias or state")
+				}
+				entryResourceID = entryIdentity.ID
+				currentPhiID = state.allocateResourceID()
+				joinOptions.AllocateResourceID = func(merge semanticsflow.ResourceMerge) int {
+					if merge.LeftID != entryResourceID ||
+						merge.RightID != lastBodyResourceID ||
+						merge.Left.Unknown || merge.Right.Unknown ||
+						currentPhiID == entryResourceID {
+						unexpectedLoopMerge = true
+						return state.allocateResourceID()
+					}
+					return currentPhiID
+				}
+			}
 			converged, _, err := semanticsflow.FixedPointLoop(
 				entryFlow,
 				func(header semanticsflow.FlowState) (semanticsflow.FlowState, error) {
+					if loopCurrent != nil {
+						identity, exact := loopCurrentLeafIdentityV1(
+							header, loopCurrent.ResourceLeaf,
+						)
+						if !exact || !loopCurrentNoRetiredResourceStateV1(header) ||
+							identity.ID != entryResourceID && identity.ID != currentPhiID ||
+							identity.ID == entryResourceID && identity.Unknown ||
+							identity.ID == currentPhiID && !identity.Unknown {
+							return semanticsflow.FlowState{}, ownershipDiagnosticf(s.At,
+								"loop-current Island header has an unproved current generation")
+						}
+					}
 					restoreCanonicalFlowState(state, header)
 					analysis.restoreSecretTaint(header.SecretTaint)
 					state.loopDepth++
@@ -24552,6 +25182,14 @@ func checkStmts(
 						state.loopDepth--
 						return semanticsflow.FlowState{}, err
 					}
+					if loopCurrent != nil {
+						if !checkedLoopCurrentConstructorsV1(*loopCurrent, types) {
+							popLoopFlowFrame(state)
+							state.loopDepth--
+							return semanticsflow.FlowState{}, ownershipDiagnosticf(s.At,
+								"loop-current Island constructors lack checked type and leaf origins")
+						}
+					}
 					loopFrame = popLoopFlowFrame(state)
 					state.loopDepth--
 					clearInactiveLocalFlowExits(state, loopFrame.continues)
@@ -24572,13 +25210,29 @@ func checkStmts(
 						)
 					}
 					backEdges = append(backEdges, loopFrame.continues...)
-					return canonicalLoopFlowExits(state, backEdges), nil
+					bodyExit := canonicalLoopFlowExits(state, backEdges)
+					if loopCurrent != nil {
+						identity, exact := loopCurrentLeafIdentityV1(
+							bodyExit, loopCurrent.ResourceLeaf,
+						)
+						if !exact || identity.Unknown ||
+							identity.ID == entryResourceID || identity.ID == currentPhiID ||
+							!loopCurrentNoRetiredResourceStateV1(bodyExit) ||
+							len(loopFrame.breaks) != 0 || len(loopFrame.continues) != 0 ||
+							!bodyFlow.reachable {
+							return semanticsflow.FlowState{}, ownershipDiagnosticf(s.At,
+								"loop-current Island backedge lacks one fresh unaliased generation")
+						}
+						lastBodyResourceID = identity.ID
+					}
+					return bodyExit, nil
 				},
-				semanticsflow.LoopOptions{
-					MaxIterations: 32,
-					JoinOptions:   flowJoinOptions(state),
-				},
+				checkedIslandLoopOptionsV2(loopCurrent, s, entryFlow, joinOptions, locals, types, state),
 			)
+			if unexpectedLoopMerge {
+				return ownershipDiagnosticf(s.At,
+					"loop-current Island fixed point merged a foreign resource")
+			}
 			if err != nil {
 				if errors.Is(err, semanticsflow.ErrFlowFixedPointNonConvergence) {
 					return fmt.Errorf("%s: flow fixed point did not converge", frontend.FormatPos(s.At))
@@ -24598,14 +25252,13 @@ func checkStmts(
 			markUnknownRegions(state)
 		case *frontend.ForRangeStmt:
 			if s.Iterable != nil {
-				if err := rejectUnboundOwnedAllocationSliceRvalue(
-					s.Iterable,
-					funcs,
-					module,
-					imports,
-					state,
-				); err != nil {
-					return err
+				if !state.canonicalAggregateReleaseV1 ||
+					!ownedAllocationSliceExprHasAuthority(s.Iterable, funcs, module, imports, state) {
+					if err := rejectUnboundOwnedAllocationSliceRvalue(
+						s.Iterable, funcs, module, imports, state,
+					); err != nil {
+						return err
+					}
 				}
 				iterType, _, err := checkExprWithEffects(
 					s.Iterable,
@@ -24993,6 +25646,8 @@ func checkStmts(
 					); err != nil {
 						return err
 					}
+					defer state.finishSumPayloadMatchV3(&s.Cases[i],
+						state.beginSumPayloadArmV3(c.Pattern, "", scrutineeOwnershipPath, scrutType, types))
 					if err := bindPatternBorrowedPtrAliases(
 						c.Pattern,
 						"",
@@ -25283,6 +25938,7 @@ func collectWorldGlobals(
 	world *module.World,
 	checked *CheckedProgram,
 	types map[string]*TypeInfo,
+	canonical bool,
 ) error {
 	for _, file := range world.Files {
 		module := file.Module
@@ -25390,7 +26046,11 @@ func collectWorldGlobals(
 				resolved = inferred
 			}
 			glob.Type.Name = resolved
-			if !isSupportedGlobalType(resolved, types) {
+			if !isSupportedGlobalType(
+				resolved,
+				types,
+				canonical,
+			) {
 				return fmt.Errorf(
 					("%s: global '%s' has unsupported type '%s' (allowed: i32, " +
 						"bool, ptr, str, u8, u16, task.error)"),
@@ -25657,6 +26317,7 @@ func collectWorldGlobals(
 							resolved,
 							types,
 							map[string]bool{},
+							canonical,
 						) {
 							return fmt.Errorf(
 								"%s: global var '%s' initializer for type %s must be omitted",
@@ -25715,6 +26376,7 @@ func collectWorldGlobals(
 						resolved,
 						types,
 						map[string]bool{},
+						canonical,
 					) {
 						dataBlobs = append(dataBlobs, slotData...)
 						continue
@@ -25835,6 +26497,7 @@ func collectWorldGlobals(
 					resolved,
 					types,
 					map[string]bool{},
+					canonical,
 				) {
 					return fmt.Errorf(
 						"%s: global val '%s' initializer for type %s must be omitted",

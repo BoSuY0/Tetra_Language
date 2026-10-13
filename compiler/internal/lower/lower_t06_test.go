@@ -18,13 +18,10 @@ func TestModuleLoweringPayloadSHA256MatchesCanonicalMarshalBytes(t *testing.T) {
 	payload := moduleLoweringDigestPayload{
 		Schema: "tetra.lowering.module.v1",
 		Module: "<module>&",
-		Funcs: []ir.IRFunc{{
-			Name: "main",
-			Instrs: []ir.IRInstr{{
-				Kind: ir.IRStrLit,
-				Str:  []byte("alpha"),
-			}},
-		}},
+		Funcs: []ir.IRFunc{
+			{Name: "main", Instrs: []ir.IRInstr{{Kind: ir.IRStrLit, Str: []byte("alpha")}}},
+			{Name: "native", NativeIslandCapabilityV2: true},
+		},
 		Evidence: []AllocationLoweringEvidence{{
 			Function:     "main",
 			AllocationID: "beta",

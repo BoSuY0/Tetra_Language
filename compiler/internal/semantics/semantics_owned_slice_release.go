@@ -1,6 +1,10 @@
 package semantics
 
-import "tetra_language/compiler/internal/frontend"
+import (
+	"strings"
+
+	"tetra_language/compiler/internal/frontend"
+)
 
 func ownedAllocationSliceType(typeName string) bool {
 	switch typeName {
@@ -9,6 +13,28 @@ func ownedAllocationSliceType(typeName string) bool {
 	default:
 		return false
 	}
+}
+
+// ownedAllocationValueTypeV1 widens the owned allocation value types on the
+// canonical lane: a String copied with `.copy()` owns its bytes there. A
+// literal or borrowed String has the same type and never gains authority, so
+// the widening only matters where a value's authority is already proven.
+func ownedAllocationValueTypeV1(typeName string, canonical bool) bool {
+	return ownedAllocationSliceType(typeName) || canonical &&
+		(typeName == "str" || strings.HasPrefix(typeName, "[]") &&
+			!strings.HasSuffix(typeName, "?"))
+}
+
+// ownedAllocationKindV1 names an owned allocation value type in diagnostics.
+func ownedAllocationKindV1(typeName string) string {
+	if typeName == "str" {
+		return "String"
+	}
+	return "slice"
+}
+
+func stateCanonicalReleaseV1(state *regionState) bool {
+	return state != nil && state.canonicalAggregateReleaseV1
 }
 
 func ownedAllocationSliceBuiltin(name string) bool {
@@ -75,21 +101,66 @@ func genericOwnedAllocationSliceReturnExprProven(
 func initOwnedAllocationSliceParams(
 	params []frontend.ParamDecl,
 	state *regionState,
+	types map[string]*TypeInfo,
 ) {
 	if state == nil {
 		return
 	}
 	for _, param := range params {
-		if !ownedAllocationSliceType(param.Type.Name) || param.Ownership != "consume" {
+		if param.Ownership != "consume" {
 			continue
 		}
-		state.ownedAllocationSlices[param.Name] = true
+		if param.Type.Name == "str" {
+			if state.canonicalAggregateReleaseV1 {
+				state.ownedAllocationSlices[param.Name] = true
+			}
+			continue
+		}
+		if canonicalOwnedCollectionTypeV1(
+			param.Type.Name,
+			state.canonicalAggregateReleaseV1,
+		) {
+			state.ownedAllocationSlices[param.Name] = true
+			continue
+		}
+		if state.canonicalAggregateReleaseV1 {
+			_, guardedSum := OwnedAllocationSumLeavesV1(param.Type.Name, types)
+			if !guardedSum {
+				if leaves, supported := OwnedReleaseGuardedLeavesV2(param.Type.Name, types); supported {
+					for _, leaf := range leaves {
+						if leaf.TypeName == "island" && len(leaf.Guards) > 1 {
+							_, guardedSum = OwnedReleaseSumLeavesV2(param.Type.Name, types)
+							break
+						}
+					}
+				}
+			}
+			if guardedSum {
+				// Contract materialization authenticates this consume parameter's
+				// descriptor after checking. Exactly one runtime arm is this frame's
+				// authority, and a match can lend that active leaf a scoped name.
+				state.ownedAllocationSlices[param.Name] = true
+				continue
+			}
+		}
+		leaves, supported := ownedAllocationLeavesForStateV2(param.Type.Name, types, state)
+		if !supported {
+			continue
+		}
+		for _, leaf := range leaves {
+			path := param.Name
+			if leaf.Path != "" {
+				path += "." + leaf.Path
+			}
+			state.ownedAllocationSlices[path] = true
+		}
 	}
 }
 
 func bindOwnedAllocationSliceFromExpr(
 	target string,
 	typeName string,
+	valueType string,
 	expr frontend.Expr,
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
@@ -98,6 +169,25 @@ func bindOwnedAllocationSliceFromExpr(
 	state *regionState,
 ) {
 	if state == nil || target == "" {
+		return
+	}
+	if bindSendTypedOwnedReceiveV2(target, typeName, expr, types, state) {
+		return
+	}
+	if bindIndependentHeapSumResultV3(target, typeName, valueType, expr, funcs, types, state) {
+		return
+	}
+	if bindThrowingSingleHeapSumResultV3(target, typeName, valueType, expr, funcs, types, state) {
+		return
+	}
+	if bindThrowingHeapStructCatchV4(
+		target, typeName, valueType, expr, funcs, types, module, imports, state,
+	) {
+		return
+	}
+	if bindOwnedAllocationSumLeavesV1(
+		target, typeName, valueType, expr, funcs, types, module, imports, state,
+	) {
 		return
 	}
 	bindOwnedAllocationSliceAggregateFieldsV1(
@@ -110,7 +200,7 @@ func bindOwnedAllocationSliceFromExpr(
 		imports,
 		state,
 	)
-	owned := ownedAllocationSliceType(typeName) &&
+	owned := ownedAllocationValueTypeV1(typeName, state.canonicalAggregateReleaseV1) &&
 		ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state)
 	delete(state.ownedAllocationSlices, target)
 	if !owned {
@@ -136,6 +226,8 @@ func ownedAllocationSliceExprHasAuthority(
 	case *frontend.FieldAccessExpr:
 		path, ok := resourcePathForExpr(value)
 		return ok && state != nil && state.ownedAllocationSlices[path]
+	case *frontend.IndexExpr:
+		return state != nil && state.collectionTakeExprs[value]
 	case *frontend.TryExpr:
 		return ownedAllocationSliceExprHasAuthority(
 			value.X,
@@ -153,11 +245,17 @@ func ownedAllocationSliceExprHasAuthority(
 			state,
 		)
 	case *frontend.CallExpr:
+		if stateCanonicalReleaseV1(state) && collectionNewBuiltinV1(value.Name) {
+			return true
+		}
 		if _, ok := canonicalOwnedAllocationSliceBuiltinReturnType(value.Name); ok {
 			return true
 		}
+		if stateCanonicalReleaseV1(state) && canonicalOwnedStringBirthV1(value.Name) {
+			return true
+		}
 		sig, ok := ownedAllocationSliceCallSig(value, funcs)
-		if !ok || !ownedAllocationSliceType(sig.ReturnType) ||
+		if !ok || !ownedAllocationValueTypeV1(sig.ReturnType, stateCanonicalReleaseV1(state)) ||
 			semanticNormalizeOwnership(sig.ReturnOwnership) == "borrow" {
 			return false
 		}
@@ -167,6 +265,94 @@ func ownedAllocationSliceExprHasAuthority(
 	}
 }
 
+// canonicalOwnedStringBirthV1 names the String builtin that allocates a new
+// owner. string_borrow and string_copy_into never create one.
+func canonicalOwnedStringBirthV1(name string) bool {
+	if resolved, ok := ResolveBuiltinAlias(name); ok {
+		name = resolved
+	}
+	return name == "core.string_copy"
+}
+
+// canonicalOwnedStringRvalueV1 reports whether expr itself creates a new owned
+// String: a core.string_copy call or a call whose result is an owned String.
+func canonicalOwnedStringRvalueV1(
+	expr frontend.Expr,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) bool {
+	switch value := expr.(type) {
+	case *frontend.TryExpr:
+		return canonicalOwnedStringRvalueV1(value.X, funcs, module, imports, state)
+	case *frontend.AwaitExpr:
+		return canonicalOwnedStringRvalueV1(value.X, funcs, module, imports, state)
+	case *frontend.CallExpr:
+		if !stateCanonicalReleaseV1(state) ||
+			!ownedAllocationSliceExprHasAuthority(value, funcs, module, imports, state) {
+			return false
+		}
+		if canonicalOwnedStringBirthV1(value.Name) {
+			return true
+		}
+		sig, ok := ownedAllocationSliceCallSig(value, funcs)
+		return ok && sig.ReturnType == "str"
+	default:
+		return false
+	}
+}
+
+// rejectCanonicalOwnedStringLeafV1 refuses an owned String, new or held by a
+// local, stored into a struct field, an enum payload or an optional. The v2
+// lane has no release plan for a String leaf inside another value yet: a new
+// allocation would have no owner, and a local owner would be released while
+// the outer value still points at it.
+func rejectCanonicalOwnedStringLeafV1(
+	expr frontend.Expr,
+	valueType string,
+	targetPhrase string,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) error {
+	if !stateCanonicalReleaseV1(state) || valueType != "str" ||
+		!ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state) {
+		return nil
+	}
+	return ownershipDiagnosticf(
+		expr.Pos(),
+		("owned String cannot be stored in %s on the memory runtime v2 lane; " +
+			"store a literal or a borrowed String instead"),
+		targetPhrase,
+	)
+}
+
+// rejectCanonicalNestedOwnedStringV1 refuses an owned String birth nested in
+// a match or catch arm of a value. Only a birth that is the whole value gets
+// an owner.
+func rejectCanonicalNestedOwnedStringV1(
+	expr frontend.Expr,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) error {
+	if !stateCanonicalReleaseV1(state) ||
+		canonicalOwnedStringRvalueV1(expr, funcs, module, imports, state) {
+		return nil
+	}
+	culprit := firstOwnedAllocationSliceRvalue(expr, funcs, module, imports, state)
+	if culprit == nil || !canonicalOwnedStringRvalueV1(culprit, funcs, module, imports, state) {
+		return nil
+	}
+	return ownershipDiagnosticf(
+		culprit.Pos(),
+		"owned String rvalue requires an ownership target; bind it to a local String first",
+	)
+}
+
 func rejectUnboundOwnedAllocationSliceRvalue(
 	expr frontend.Expr,
 	funcs map[string]FuncSig,
@@ -174,6 +360,9 @@ func rejectUnboundOwnedAllocationSliceRvalue(
 	imports map[string]string,
 	state *regionState,
 ) error {
+	if registeredBorrowArgTemporaryV2(expr, state) {
+		return nil
+	}
 	culprit := firstOwnedAllocationSliceRvalue(
 		expr,
 		funcs,
@@ -183,6 +372,12 @@ func rejectUnboundOwnedAllocationSliceRvalue(
 	)
 	if culprit == nil {
 		return nil
+	}
+	if canonicalOwnedStringRvalueV1(culprit, funcs, module, imports, state) {
+		return ownershipDiagnosticf(
+			culprit.Pos(),
+			"owned String rvalue requires an ownership target; bind it to a local String first",
+		)
 	}
 	return ownershipDiagnosticf(
 		culprit.Pos(),
@@ -273,16 +468,32 @@ func requireOwnedAllocationSliceConsumeAuthority(
 	imports map[string]string,
 	state *regionState,
 ) error {
-	if !ownedAllocationSliceType(typeName) || ownedAllocationSliceExprHasAuthority(
-		expr,
-		funcs,
-		module,
-		imports,
-		state,
-	) {
+	if err := rejectWholeSumPartialTransferV3(expr, state); err != nil {
+		return err
+	}
+	if !ownedAllocationValueTypeV1(typeName, stateCanonicalReleaseV1(state)) ||
+		ownedAllocationSliceExprHasAuthority(
+			expr,
+			funcs,
+			module,
+			imports,
+			state,
+		) {
 		return nil
 	}
 	path, _ := resourcePathForExpr(expr)
+	if typeName == "str" {
+		if path == "" {
+			path = "<String>"
+		}
+		return ownershipDiagnosticf(
+			expr.Pos(),
+			("consume parameter of %s requires an owned String for '%s'; " +
+				"pass a literal or borrowed String as '.copy()'"),
+			targetPhrase,
+			path,
+		)
+	}
 	if path == "" {
 		path = "<slice>"
 	}
@@ -317,7 +528,7 @@ func rejectOwnedAllocationSliceBorrowOverwrite(
 	pos frontend.Position,
 ) error {
 	if state == nil || targetPath == "" ||
-		!ownedAllocationSliceType(typeName) ||
+		!ownedAllocationValueTypeV1(typeName, state.canonicalAggregateReleaseV1) ||
 		!state.ownedAllocationSlices[targetPath] {
 		return nil
 	}
@@ -393,115 +604,190 @@ func rejectDeferredOwnedAllocationDrops(
 	imports map[string]string,
 	state *regionState,
 ) error {
-	for _, stmt := range stmts {
-		switch value := stmt.(type) {
-		case *frontend.DropStmt:
-			if ownedAllocationSliceExprHasAuthority(
-				value.Value,
+	pos, found := deferredOwnedAllocationDropV1(
+		stmts,
+		funcs,
+		module,
+		imports,
+		state,
+	)
+	if !found {
+		return nil
+	}
+	if stateCanonicalReleaseV1(state) {
+		if _, closed := conditionalDeferredOwnedSliceFinalizerV1(
+			stmts, funcs, module, imports, state,
+		); closed {
+			return nil
+		}
+		for _, stmt := range stmts {
+			drop, ok := stmt.(*frontend.DropStmt)
+			if !ok || !deferredDropHasOwnedAuthorityV1(
+				drop,
 				funcs,
 				module,
 				imports,
 				state,
 			) {
 				return ownershipDiagnosticf(
-					value.At,
-					("owned allocation drop in defer requires cleanup-frame " +
-						"release lowering"),
+					pos,
+					("owned allocation drop in defer must be an unconditional " +
+						"top-level cleanup"),
 				)
 			}
+		}
+		return nil
+	}
+	return ownershipDiagnosticf(
+		pos,
+		("owned allocation drop in defer requires cleanup-frame " +
+			"release lowering"),
+	)
+}
+
+func deferredOwnedAllocationDropV1(
+	stmts []frontend.Stmt,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) (frontend.Position, bool) {
+	for _, stmt := range stmts {
+		switch value := stmt.(type) {
+		case *frontend.DropStmt:
+			if deferredDropHasOwnedAuthorityV1(
+				value,
+				funcs,
+				module,
+				imports,
+				state,
+			) {
+				return value.At, true
+			}
 		case *frontend.IfStmt:
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Then,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Else,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
 		case *frontend.IfLetStmt:
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Then,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Else,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
 		case *frontend.WhileStmt:
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Body,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
 		case *frontend.ForRangeStmt:
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Body,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
 		case *frontend.MatchStmt:
 			for _, matchCase := range value.Cases {
-				if err := rejectDeferredOwnedAllocationDrops(
+				if pos, found := deferredOwnedAllocationDropV1(
 					matchCase.Body,
 					funcs,
 					module,
 					imports,
 					state,
-				); err != nil {
-					return err
+				); found {
+					return pos, true
 				}
 			}
 		case *frontend.IslandStmt:
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Body,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
 		case *frontend.UnsafeStmt:
-			if err := rejectDeferredOwnedAllocationDrops(
+			if pos, found := deferredOwnedAllocationDropV1(
 				value.Body,
 				funcs,
 				module,
 				imports,
 				state,
-			); err != nil {
-				return err
+			); found {
+				return pos, true
 			}
 		}
 	}
-	return nil
+	return frontend.Position{}, false
+}
+
+func deferredDropHasOwnedAuthorityV1(
+	stmt *frontend.DropStmt,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) bool {
+	if stmt == nil {
+		return false
+	}
+	if ownedAllocationSliceExprHasAuthority(
+		stmt.Value,
+		funcs,
+		module,
+		imports,
+		state,
+	) {
+		return true
+	}
+	path, ok := resourcePathForExpr(stmt.Value)
+	if !ok || state == nil {
+		return false
+	}
+	for ownedPath, owned := range state.ownedAllocationSlices {
+		if owned && ownershipPathPrefix(path, ownedPath) {
+			return true
+		}
+	}
+	return false
 }
 
 func ownedAllocationSliceCallSig(

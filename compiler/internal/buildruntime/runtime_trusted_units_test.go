@@ -209,8 +209,8 @@ func TestPrivilegedRelocLifecycleSealsEveryDedicatedMutableVMA(t *testing.T) {
 		}
 	}
 	for _, unit := range units[2:] {
-		want := 2
-		wantDetail := "evidence and control seals"
+		want := 3
+		wantDetail := "Island downgrade, shared evidence seal, and control seal"
 		if unit.Profile == uint32(runtimeobjecttrust.ProfileKernelCombined) {
 			want = 5
 			wantDetail = "three external-owner downgrades plus evidence and control seals"

@@ -9,6 +9,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/physicalabi"
+	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
@@ -382,14 +383,14 @@ func (l *lowerer) installLinuxX64ParamOwnerTokens(
 		return releaseFn.installLinuxX64EntryMetadataLocals(fn, abi, l)
 	}
 	for _, token := range abi.contract.ParamTokenSlots {
-		if token.Lane.Site != callabi.OwnerTokenLaneSiteParamV1 {
+		if token.Lane.Site != callabi.OwnerTokenLaneSiteParamV1 &&
+			token.Lane.Site != callabi.OwnerTokenLaneSiteInoutV1 {
 			return fmt.Errorf(
 				"lower: function %q inout owner-token transport is not yet supported",
 				fn.Name,
 			)
 		}
-		if token.Lane.Kind != callabi.OwnerTokenLaneAuthorityV1 ||
-			token.Lane.LeafPath != "" {
+		if token.Lane.Kind != callabi.OwnerTokenLaneAuthorityV1 {
 			return fmt.Errorf(
 				("lower: function %q composite owner-token/drop-state " +
 					"transport is not yet materialized"),
@@ -400,7 +401,11 @@ func (l *lowerer) installLinuxX64ParamOwnerTokens(
 		if index < 0 || index >= len(fn.Decl.Params) {
 			return fmt.Errorf("lower: function %q owner-token parameter index is invalid", fn.Name)
 		}
-		l.islandSliceOwnerTokens[fn.Decl.Params[index].Name] =
+		name := fn.Decl.Params[index].Name
+		if token.Lane.LeafPath != "" {
+			name += "." + strings.ReplaceAll(token.Lane.LeafPath, "/", ".")
+		}
+		l.islandSliceOwnerTokens[name] =
 			physicalMetadataLocalSlot(abi, token.Slot)
 	}
 	return nil
@@ -414,7 +419,7 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 	if f == nil || abi == nil || l == nil {
 		return fmt.Errorf("lower: missing canonical entry metadata context")
 	}
-	entryByParam := make(map[int]canonicalReleaseBinding)
+	entryByParam := make(map[int][]canonicalReleaseBinding)
 	for _, binding := range f.bindings {
 		if !binding.entry {
 			continue
@@ -426,13 +431,7 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 				"entry metadata parameter binding",
 			)
 		}
-		if _, duplicate := entryByParam[index]; duplicate {
-			return canonicalReleaseUnsupported(
-				f.name,
-				"duplicate entry metadata parameter binding",
-			)
-		}
-		entryByParam[index] = binding
+		entryByParam[index] = append(entryByParam[index], binding)
 	}
 	type laneKey struct {
 		param int
@@ -443,7 +442,8 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 	lanes := make(map[laneKey]int, len(abi.contract.ParamTokenSlots))
 	for _, slot := range abi.contract.ParamTokenSlots {
 		lane := slot.Lane
-		if lane.Site != callabi.OwnerTokenLaneSiteParamV1 {
+		if lane.Site != callabi.OwnerTokenLaneSiteParamV1 &&
+			lane.Site != callabi.OwnerTokenLaneSiteInoutV1 {
 			return canonicalReleaseUnsupported(
 				f.name,
 				"inout entry metadata transport",
@@ -467,58 +467,83 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 	}
 	sort.Ints(paramIndexes)
 	for _, paramIndex := range paramIndexes {
-		binding := entryByParam[paramIndex]
-		for _, token := range binding.binding.Tokens {
-			key := laneKey{
-				param: paramIndex,
-				kind:  callabi.OwnerTokenLaneAuthorityV1,
-				path:  token.LeafPath,
+		for _, binding := range entryByParam[paramIndex] {
+			for _, token := range binding.binding.Tokens {
+				key := laneKey{
+					param: paramIndex,
+					kind:  callabi.OwnerTokenLaneAuthorityV1,
+					path:  token.LeafPath,
+				}
+				if _, suffix, found := strings.Cut(binding.localName, "."); found &&
+					!binding.composite {
+					if binding.guardedParam != nil {
+						key.path = binding.guardedParam.lanePath
+					} else {
+						key.path = strings.ReplaceAll(suffix, ".", "/")
+					}
+				}
+				local, ok := lanes[key]
+				if !ok {
+					return canonicalReleaseUnsupported(
+						f.name,
+						"missing physical leaf authority lane",
+					)
+				}
+				f.tokenLocals[token.TokenValueID] = local
+				used[key] = struct{}{}
 			}
-			local, ok := lanes[key]
-			if !ok {
-				return canonicalReleaseUnsupported(
-					f.name,
-					"missing physical leaf authority lane",
-				)
+			statesByWord := map[uint32]string{}
+			for _, flag := range binding.binding.DropFlags {
+				if flag.Mode != releasecontract.ReleaseDropFlagBitset {
+					continue
+				}
+				if previous := statesByWord[flag.WordIndex]; previous != "" &&
+					previous != flag.StateValueID {
+					return canonicalReleaseUnsupported(
+						f.name,
+						"ambiguous physical drop-state word",
+					)
+				}
+				statesByWord[flag.WordIndex] = flag.StateValueID
 			}
-			f.tokenLocals[token.TokenValueID] = local
-			used[key] = struct{}{}
+			for word, stateValueID := range statesByWord {
+				key := laneKey{
+					param: paramIndex,
+					kind:  callabi.OwnerTokenLaneDropStateV1,
+					word:  word,
+				}
+				local, ok := lanes[key]
+				if !ok {
+					return canonicalReleaseUnsupported(
+						f.name,
+						"missing physical drop-state lane",
+					)
+				}
+				f.dropStateLocals[stateValueID] = local
+				used[key] = struct{}{}
+			}
+			if len(binding.binding.Tokens) == 1 &&
+				binding.binding.Tokens[0].LeafPath == "" {
+				l.islandSliceOwnerTokens[binding.localName] =
+					f.tokenLocals[binding.binding.Tokens[0].TokenValueID]
+			}
 		}
-		statesByWord := map[uint32]string{}
-		for _, flag := range binding.binding.DropFlags {
-			if flag.Mode != releasecontract.ReleaseDropFlagBitset {
-				continue
-			}
-			if previous := statesByWord[flag.WordIndex]; previous != "" &&
-				previous != flag.StateValueID {
-				return canonicalReleaseUnsupported(
-					f.name,
-					"ambiguous physical drop-state word",
-				)
-			}
-			statesByWord[flag.WordIndex] = flag.StateValueID
+	}
+	for key, local := range lanes {
+		if _, found := used[key]; found || key.param < 0 || key.param >= len(fn.Decl.Params) {
+			continue
 		}
-		for word, stateValueID := range statesByWord {
-			key := laneKey{
-				param: paramIndex,
-				kind:  callabi.OwnerTokenLaneDropStateV1,
-				word:  word,
-			}
-			local, ok := lanes[key]
-			if !ok {
-				return canonicalReleaseUnsupported(
-					f.name,
-					"missing physical drop-state lane",
-				)
-			}
-			f.dropStateLocals[stateValueID] = local
-			used[key] = struct{}{}
+		param := fn.Decl.Params[key.param]
+		if param.Ownership == "consume" ||
+			key.kind != callabi.OwnerTokenLaneAuthorityV1 {
+			continue
 		}
-		if len(binding.binding.Tokens) == 1 &&
-			binding.binding.Tokens[0].LeafPath == "" {
-			l.islandSliceOwnerTokens[binding.localName] =
-				f.tokenLocals[binding.binding.Tokens[0].TokenValueID]
+		name := param.Name
+		if key.path != "" {
+			name += "." + strings.ReplaceAll(key.path, "/", ".")
 		}
+		l.islandSliceOwnerTokens[name] = local
+		used[key] = struct{}{}
 	}
 	if len(used) != len(lanes) {
 		return canonicalReleaseUnsupported(
@@ -527,7 +552,7 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 		)
 	}
 	for id, binding := range f.bindings {
-		if !binding.composite {
+		if !binding.composite || !binding.entry {
 			continue
 		}
 		leaves, err := resolveCanonicalStructReleaseLeaves(
@@ -584,9 +609,9 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 	}
 	for _, token := range abi.contract.ParamTokenSlots {
 		index := token.Lane.ParamIndex
-		if token.Lane.Site != callabi.OwnerTokenLaneSiteParamV1 ||
+		if (token.Lane.Site != callabi.OwnerTokenLaneSiteParamV1 &&
+			token.Lane.Site != callabi.OwnerTokenLaneSiteInoutV1) ||
 			token.Lane.Kind != callabi.OwnerTokenLaneAuthorityV1 ||
-			token.Lane.LeafPath != "" ||
 			index < 0 || index >= len(call.Args) {
 			return fmt.Errorf(
 				"%s: unsupported physical owner-token input for %q",
@@ -594,11 +619,29 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 				call.Name,
 			)
 		}
-		local, ok := l.islandSliceOwnerTokenForExpr(call.Args[index])
+		local, ok := l.aggregateLeafOwnerTokenV1(call.Args[index], token.Lane.LeafPath)
 		if !ok {
 			local, ok = l.consumedAggregateFieldOwnerTokenV1(call.Args[index])
 		}
 		if !ok {
+			sig, known := l.funcs[call.Name]
+			if known && index < len(sig.ParamTypes) &&
+				index < len(sig.ParamOwnership) && sig.ParamOwnership[index] == "consume" &&
+				l.nestedConsumedParamInactiveTokenV2(call, call.Args[index],
+					sig.ParamTypes[index], token.Lane.LeafPath) {
+				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: call.At})
+				continue
+			}
+		}
+		if !ok {
+			sig, known := l.funcs[call.Name]
+			if known && index < len(sig.ParamOwnership) &&
+				sig.ParamOwnership[index] != "consume" {
+				// Non-consuming arguments can carry views. No release claim
+				// is created for a zero metadata token in the receiving frame.
+				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: call.At})
+				continue
+			}
 			return fmt.Errorf(
 				"%s: cannot resolve physical owner token for argument %d of %q",
 				frontend.FormatPos(call.Args[index].Pos()),
@@ -674,6 +717,7 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 	resultValues := make([]int, 0, successSlots)
 	errorValues := make([]int, 0, errorSlots)
 	resultTokens := make([]int, 0, 1)
+	resultLeafTokens := make(map[string]int)
 	errorTokens := make([]int, 0, 1)
 	statusLocal := -1
 	for index, slot := range abi.contract.ResultSlots {
@@ -690,6 +734,20 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 			resultValues = append(resultValues, local)
 		case callabi.LinuxX64SlotResultTokenV2:
 			resultTokens = append(resultTokens, local)
+			if slot.Token == nil {
+				return fmt.Errorf(
+					"%s: throwing CallABI v3 result token has no leaf identity for %q",
+					frontend.FormatPos(call.At), call.Name,
+				)
+			}
+			path := strings.ReplaceAll(slot.Token.LeafPath, "/", ".")
+			if _, exists := resultLeafTokens[path]; exists {
+				return fmt.Errorf(
+					"%s: duplicate throwing result token leaf for %q",
+					frontend.FormatPos(call.At), call.Name,
+				)
+			}
+			resultLeafTokens[path] = local
 		case callabi.LinuxX64SlotErrorValueV2:
 			errorValues = append(errorValues, local)
 		case callabi.LinuxX64SlotErrorTokenV2:
@@ -713,7 +771,7 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 		}
 	}
 	if len(resultValues) != successSlots || len(errorValues) != errorSlots ||
-		len(resultTokens) > 1 || len(errorTokens) > 1 || statusLocal < 0 {
+		len(errorTokens) > 1 || statusLocal < 0 {
 		return fmt.Errorf(
 			"%s: throwing CallABI v3 value/token shape mismatch for %q",
 			frontend.FormatPos(call.At),
@@ -722,6 +780,19 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 	}
 	if len(resultTokens) == 1 {
 		l.callResultOwnerTokens[call] = resultTokens[0]
+	}
+	_, hasRootResultToken := resultLeafTokens[""]
+	if len(resultTokens) > 1 && hasRootResultToken {
+		return fmt.Errorf(
+			"%s: throwing aggregate result mixes root and leaf authority for %q",
+			frontend.FormatPos(call.At), call.Name,
+		)
+	}
+	if len(resultTokens) > 1 || (len(resultTokens) == 1 && !hasRootResultToken) {
+		if l.callResultLeafOwnerTokens == nil {
+			l.callResultLeafOwnerTokens = make(map[*frontend.CallExpr]map[string]int)
+		}
+		l.callResultLeafOwnerTokens[call] = resultLeafTokens
 	}
 	if len(errorTokens) == 1 {
 		l.callErrorOwnerTokens[call] = errorTokens[0]
@@ -766,11 +837,36 @@ func (l *lowerer) captureLinuxX64CallResultOwnerTokenTo(
 	tokenLocal int,
 	hasTokenLocal bool,
 ) error {
+	if handled, err := l.captureAggregateCallTokensV1(call, abi); handled {
+		if err != nil {
+			return err
+		}
+		capturedLocal, captured := l.callResultOwnerTokens[call]
+		if hasTokenLocal && captured && capturedLocal != tokenLocal {
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: capturedLocal, Pos: call.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: call.At})
+			l.callResultOwnerTokens[call] = tokenLocal
+		}
+		return nil
+	}
 	if capturedLocal, captured := l.callResultOwnerTokens[call]; captured {
 		if hasTokenLocal && capturedLocal != tokenLocal {
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: capturedLocal, Pos: call.At})
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: call.At})
 			l.callResultOwnerTokens[call] = tokenLocal
+		}
+		return nil
+	}
+	if leaves := l.callResultLeafOwnerTokens[call]; len(leaves) > 1 {
+		if hasTokenLocal {
+			sourceLocal, err := l.throwingResultLeafForTokenLocalV3(
+				call, tokenLocal, leaves,
+			)
+			if err != nil {
+				return err
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceLocal, Pos: call.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: call.At})
 		}
 		return nil
 	}
@@ -810,12 +906,59 @@ func (l *lowerer) captureLinuxX64CallResultOwnerTokenTo(
 	return nil
 }
 
+func (l *lowerer) throwingResultLeafForTokenLocalV3(
+	call *frontend.CallExpr, tokenLocal int, leaves map[string]int,
+) (int, error) {
+	if l.canonicalRelease == nil {
+		return 0, fmt.Errorf(
+			"%s: aggregate result has no canonical release binding",
+			frontend.FormatPos(call.At),
+		)
+	}
+	source := releaseSource(call.At)
+	matchedLocal := -1
+	for _, plan := range l.canonicalRelease.expected {
+		if plan.Role != plir.ReleaseUseProduce || plan.ActionSource != source {
+			continue
+		}
+		binding := l.canonicalRelease.bindings[plan.BindingID]
+		if binding.storage != canonicalReleaseStorageAllocation ||
+			l.canonicalRelease.tokenLocals[binding.tokenValueID] != tokenLocal {
+			continue
+		}
+		for path, local := range leaves {
+			if path == "" ||
+				(binding.localName != path &&
+					!strings.HasSuffix(binding.localName, "."+path)) {
+				continue
+			}
+			if matchedLocal >= 0 && matchedLocal != local {
+				return 0, fmt.Errorf(
+					"%s: aggregate result release leaf is ambiguous",
+					frontend.FormatPos(call.At),
+				)
+			}
+			matchedLocal = local
+		}
+	}
+	if matchedLocal < 0 {
+		return 0, fmt.Errorf(
+			"%s: aggregate result release leaf is missing",
+			frontend.FormatPos(call.At),
+		)
+	}
+	return matchedLocal, nil
+}
+
 func (l *lowerer) emitLinuxX64ReturnOwnerToken(
 	expr frontend.Expr,
 	pos frontend.Position,
 	transferTokenLocal int,
 	hasTransferToken bool,
 ) error {
+	if handled, err := l.emitAggregateReturnTokensV1(expr, pos); handled {
+		return err
+	}
 	if l.physicalOwnerTokenABI == nil {
 		return nil
 	}
@@ -942,6 +1085,17 @@ func (l *lowerer) emitLinuxX64ThrowSuccessLayoutV3(
 			"%s: physical throwing result layout is not canonical",
 			frontend.FormatPos(pos),
 		)
+	}
+	if handled, err := l.emitAggregateExitTokensV1(
+		expr, pos, callabi.LinuxX64SlotResultTokenV2,
+	); handled {
+		if err != nil {
+			return 0, false, err
+		}
+		l.emitZeroSlots(l.throwErrorSlots, pos)
+		l.emitZeroSlots(l.physicalThrowTokenCountV3(callabi.LinuxX64SlotErrorTokenV2), pos)
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		return transferTokenLocal, hasTransferToken, nil
 	}
 	tokenLocal, hasToken, err := l.emitLinuxX64ThrowOwnerTokenV3(
 		callabi.LinuxX64SlotResultTokenV2,

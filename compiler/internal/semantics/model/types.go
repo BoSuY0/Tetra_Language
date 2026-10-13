@@ -46,23 +46,28 @@ type SurfaceActionConvention struct {
 }
 
 type CheckedFunc struct {
-	Name                  string
-	Module                string
-	Decl                  *frontend.FuncDecl
-	Imports               map[string]string
-	Locals                map[string]LocalInfo
-	ActorState            map[string]ActorStateField
-	LocalSlots            int
-	ParamSlots            int
-	ReturnType            string
-	ReturnOwnership       string
-	ThrowsType            string
-	Async                 bool
-	ReturnSlots           int
-	Effects               []string
-	TouchesMutableGlobals bool
-	ReleaseBindings       []releasecontract.ReleaseBindingV1
-	ActorStateDescriptor  *ActorStateDescriptorV1
+	CanonicalAggregateReleaseV1 bool
+	Name                        string
+	Module                      string
+	Decl                        *frontend.FuncDecl
+	Imports                     map[string]string
+	Locals                      map[string]LocalInfo
+	ActorState                  map[string]ActorStateField
+	LocalSlots                  int
+	ParamSlots                  int
+	ReturnType                  string
+	ReturnOwnership             string
+	ThrowsType                  string
+	Async                       bool
+	ReturnSlots                 int
+	Effects                     []string
+	TouchesMutableGlobals       bool
+	ReleaseBindings             []releasecontract.ReleaseBindingV1
+	ActorStateDescriptor        *ActorStateDescriptorV1
+	// ExplicitMemoryRuntimeV2 is CheckOptions.ExplicitMemoryRuntimeV2: the
+	// build explicitly selected the V2 memory runtime. The auto memory-runtime
+	// route sets CanonicalAggregateReleaseV1 but never this.
+	ExplicitMemoryRuntimeV2 bool
 	// AggregateDropOwners names, for a drop written against a whole aggregate,
 	// the locals that own the allocations its owned fields took, in field
 	// declaration order. The frontend AST is a frozen wire contract, so the
@@ -70,6 +75,14 @@ type CheckedFunc struct {
 	// A drop that closes a single allocation has no entry: DropStmt.OwnerPath
 	// already describes it.
 	AggregateDropOwners map[*frontend.DropStmt][]string
+
+	SumPayloadMatchMovesV3 map[*frontend.MatchCase]*OwnedSumPayloadArmV3
+	SumPayloadIfLetMovesV3 map[*frontend.IfLetStmt]*OwnedSumPayloadArmV3
+
+	ConsumeArgTemporariesV2 map[frontend.Expr]ConsumeArgTemporaryV2
+	BorrowArgTemporariesV2  map[frontend.Expr]BorrowArgTemporaryV2
+	InoutOwnedSlicesV2      map[int]bool
+	SendTypedOwnedV2        SendTypedOwnedCallsV2
 }
 
 type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1
@@ -330,6 +343,31 @@ type FieldInfo struct {
 	FunctionEffects         []string
 }
 
+// CollectionOwnedLeafLayoutV1 describes one independently owned allocation in
+// a collection element record. ValueOffset is the byte offset of the leaf's
+// two-slot slice header. TokenOffset and LiveOffset address compiler-owned
+// metadata in the same record.
+type CollectionOwnedLeafLayoutV1 struct {
+	Path        string
+	TypeName    string
+	ValueOffset uint32
+	TokenOffset uint32
+	LiveOffset  uint32
+}
+
+// CollectionElementLayoutV1 is the checked linux-x64 backing layout for one
+// collection element. ValueSlotOffsets contains one byte offset for each
+// language value slot. Stride includes the compiler-owned token/live table.
+type CollectionElementLayoutV1 struct {
+	ValueBytes       uint32
+	Alignment        uint32
+	Stride           uint32
+	ValueSlotOffsets []uint32
+	OwnedLeaves      []CollectionOwnedLeafLayoutV1
+
+	OptionalV4 *CollectionOptionalElementLayoutV4 `json:",omitempty"`
+}
+
 type TypeInfo struct {
 	Name              string
 	Kind              TypeKind
@@ -340,6 +378,8 @@ type TypeInfo struct {
 	SlotCount         int
 	ElemType          string
 	ArrayLen          int
+	CollectionValue   *CollectionElementLayoutV1
+	CollectionElement *CollectionElementLayoutV1
 	EnumCases         []EnumCaseInfo
 	CaseMap           map[string]EnumCaseInfo
 	RuntimeOwned      bool

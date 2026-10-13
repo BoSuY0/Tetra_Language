@@ -270,6 +270,10 @@ func TestLinuxX64FreezeOffsetsMatchLeafV1(t *testing.T) {
 // contract digests each row publishes.
 func TestLinuxX64FreezePlanSourcesFollowStageOrder(t *testing.T) {
 	sources := freezePlanEntrySources()
+	digests, err := resolveMemoryRootLeafDigests()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(sources) != linuxX64MemoryTeardownStageRoot {
 		t.Fatalf("stage table has %d rows, want %d", len(sources), linuxX64MemoryTeardownStageRoot)
 	}
@@ -289,6 +293,16 @@ func TestLinuxX64FreezePlanSourcesFollowStageOrder(t *testing.T) {
 		}
 		if !source.mandatory && len(source.absentZero) == 0 {
 			t.Fatalf("optional stage %d has no absent predicate", source.stage)
+		}
+		if !source.digestFromRoot {
+			digest := source.digest(digests, memoryRuntimeLifecycleRegions{})
+			if digest == [32]byte{} {
+				t.Fatalf("stage %d has no source contract digest", source.stage)
+			}
+			if source.stage == linuxX64MemoryTeardownStageRemoteArena &&
+				digest != runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1() {
+				t.Fatal("remote arena teardown does not bind the remote-route contract")
+			}
 		}
 	}
 	if mandatory != linuxX64MemoryPlanMandatoryEntryCount {

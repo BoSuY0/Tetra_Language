@@ -4,6 +4,12 @@ import "tetra_language/compiler/internal/allocplan"
 
 type Evidence struct {
 	Allocations []Allocation `json:"allocations,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumePhysicalV2 []allocplan.GuardedConsumePhysicalV2 `json:"guarded_consume_physical_v2,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumeViewPhysicalV3 []allocplan.GuardedConsumeViewPhysicalV3 `json:"guarded_consume_view_physical_v3,omitempty"`
+	// line-length: ignore-next-line
+	LoopCurrentOwnerPhysicalV1 []allocplan.LoopCurrentOwnerPhysicalV1 `json:"loop_current_owner_physical_v1,omitempty"`
 }
 
 type Allocation struct {

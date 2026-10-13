@@ -446,6 +446,38 @@ func memoryRawContainedOwnerTypeV1(
 	return "", false
 }
 
+// memoryRawViewConstructorV1 names the constructors that build a slice view
+// over raw memory from a pointer, a length and the mem capability.
+func memoryRawViewConstructorV1(name string) bool {
+	switch name {
+	case "core.raw_slice_u8_from_parts", "core.raw_slice_u16_from_parts",
+		"core.raw_slice_i32_from_parts", "core.raw_slice_bool_from_parts":
+		return true
+	default:
+		return false
+	}
+}
+
+// memoryRawBorrowedViewOperandAllowedV1 lets a pointer borrowed from a live
+// raw.Allocation reach a raw view constructor on the canonical lane. The view
+// takes the pointer's borrow region, so it stays a borrow of the allocation:
+// it cannot outlive, release or escape the owner. A pointer derived through
+// ptr_add carries no region and stays refused.
+func memoryRawBorrowedViewOperandAllowedV1(
+	callName string,
+	paramIndex int,
+	borrowedOwner string,
+	locals map[string]LocalInfo,
+	state *regionState,
+) bool {
+	if !stateCanonicalReleaseV1(state) || paramIndex != 0 ||
+		!memoryRawViewConstructorV1(callName) {
+		return false
+	}
+	local, ok := locals[borrowedOwner]
+	return ok && local.TypeName == rawAllocationTypeName
+}
+
 func memoryRawBorrowedPointerOperandAllowedV1(
 	callName string,
 	paramIndex int,

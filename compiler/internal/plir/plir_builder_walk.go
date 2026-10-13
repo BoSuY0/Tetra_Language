@@ -2,6 +2,8 @@ package plir
 
 import (
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 
 	"tetra_language/compiler/internal/callabi"
@@ -53,16 +55,89 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 // that reports true has no fallthrough: the caller must not add an edge from
 // the current block to whatever syntactically follows.
 func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
+	defer b.finishBorrowArgStatementV2(stmt)
+	switch stmt.(type) {
+	case *frontend.LetStmt, *frontend.AssignStmt:
+		start := len(b.releaseBindings)
+		defer func() {
+			if b.releaseStatementBindings == nil {
+				b.releaseStatementBindings = map[frontend.Stmt][]string{}
+			}
+			for _, binding := range b.releaseBindings[start:] {
+				b.checkInoutReleaseBirthV1(stmt, binding)
+				b.releaseStatementBindings[stmt] = append(
+					b.releaseStatementBindings[stmt], binding.ID,
+				)
+			}
+		}()
+	}
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
-		b.walkExpr(s.Value, s.Name)
-		if !exprStoresDirectlyIntoTarget(s.Value) {
+		if b.walkCollectionOptionalLocalV4(s) {
+			break
+		}
+		if b.walkOptionalEmptyRootLetV2(s) {
+			break
+		}
+		if b.walkThrowingHeapStructCatchLetV4(s) {
+			break
+		}
+		if b.walkOwnedSliceBranchLetV1(s) {
+			break
+		}
+		walkTarget := s.Name
+		optionalInput, optionalInjection := b.optionalCallInjectionV1(s.Value, s.Name)
+		if optionalInjection {
+			walkTarget = optionalInput
+		}
+		b.walkExpr(s.Value, walkTarget)
+		index, collectionTake := s.Value.(*frontend.IndexExpr)
+		if optionalInjection {
+			b.addOperation(Operation{
+				Kind:    OpAggregate,
+				Source:  sourceString(s.At),
+				Inputs:  []string{optionalInput},
+				Outputs: []string{s.Name},
+				Note:    "optional aggregate injection",
+			})
+		} else if !exprStoresDirectlyIntoTarget(s.Value) &&
+			(!collectionTake || !b.collectionTakeExprs[index]) {
 			opIndex := b.recordLocalAssignment(s.Name, s.Value, s.At)
 			b.attachLocalMoveReleaseLifecycle(opIndex, exprPath(s.Value), s.Name)
 		}
 		b.rememberLocalProofMetadata(s.Name, s.Value)
 		b.rememberAliasMetadata(s.Name, s.Value)
+		b.defineGuardedViewLocalV3(s.Name, "let", sourceString(s.At), 0)
 	case *frontend.AssignStmt:
+		// checked literal loop stages its bare Island successor
+		if b.walkLiteralIslandLoopAssignmentV2(s) {
+			return false
+		}
+		if b.walkOptionalRootReplacementV2(s) {
+			return false
+		}
+		if b.walkCollectionPutV1(s) {
+			if index, ok := s.Target.(*frontend.IndexExpr); ok {
+				b.recordCollectionElementStoreIfUnmarkedV4(index)
+			}
+			return false
+		}
+		if b.walkIslandOptionalReplacementV2(s) {
+			return false
+		}
+		if b.walkIslandTryReplacementV2(s) {
+			return false
+		}
+		if b.walkAggregateReleaseOverwriteV1(s) {
+			return false
+		}
+		if b.walkIslandFieldReplacementV2(s) {
+			return false
+		}
+		if field, ok := s.Target.(*frontend.FieldAccessExpr); ok &&
+			b.walkOwnedReleaseOverwrite(s, exprPath(field)) {
+			return false
+		}
 		if id, ok := s.Target.(*frontend.IdentExpr); ok &&
 			!b.isGlobalName(id.Name) && b.walkOwnedReleaseOverwrite(s, id.Name) {
 			return false
@@ -119,7 +194,18 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 			}
 		}
 		if field, ok := s.Target.(*frontend.FieldAccessExpr); ok {
-			b.recordFieldAssignment(field, s.Value, s.At)
+			path := exprPath(field)
+			if _, owned := b.releaseBindingForValue(exprPath(s.Value)); owned &&
+				plirOwnedAllocationSliceType(b.typeNameForValuePath(path)) {
+				index := b.recordLocalAssignmentPath(path, exprPath(s.Value), s.At)
+				b.attachLocalMoveReleaseLifecycle(index, exprPath(s.Value), path)
+			} else {
+				_, call := wrappedCallExpr(s.Value)
+				root, _, _ := strings.Cut(path, ".")
+				if !call || b.isGlobalName(root) || b.frameIsReleaseQuarantinedV1() {
+					b.recordFieldAssignment(field, s.Value, s.At)
+				}
+			}
 		}
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
@@ -154,11 +240,29 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 			expectedDescriptor,
 		); ok {
 			op.ReleaseUses = []ReleaseUseV1{use}
+			binding := b.releaseBindingByID[use.BindingID]
+			if binding.TypeName == "island" &&
+				!releaseOperationValueMatches(binding.ValueID, input) {
+				// Preserve the written alias and the exact owner it transfers.
+				// The physical return verifier must prove the same capability.
+				op.Inputs = append(op.Inputs, binding.ValueID)
+			} else if b.sumPayloadReleaseAliasV1(input, binding) {
+				// A payload binder is the leaf it was lent: return that
+				// leaf's own owned value, as a drop through it does.
+				op.Inputs = []string{binding.ValueID}
+			}
+			b.attachCheckedSumPayloadReturnInputV3(&op, input, binding)
 		}
 		escapeUses, escapePaths := b.aggregateEscapeReleaseUses(s.Value)
 		op.Inputs = append(op.Inputs, escapePaths...)
 		op.ReleaseUses = append(op.ReleaseUses, escapeUses...)
+		inlineUses, inlinePaths := b.aggregatePathReleaseUsesV1("$return")
+		op.Inputs = append(op.Inputs, inlinePaths...)
+		op.ReleaseUses = append(op.ReleaseUses, inlineUses...)
+		b.attachInoutReturnReleaseV1(&op)
+		b.replayDeferredReleaseExitV2(&op)
 		b.addOperation(op)
+		b.rememberReleaseCleanupPointV1(stmt)
 		// A return leaves the function: the block that holds it has no
 		// fallthrough successor, so no enclosing join or loop backedge may be
 		// drawn from it.
@@ -174,9 +278,10 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 			}
 		}
 		op := Operation{
-			Kind:   OpThrow,
-			Source: sourceString(s.At),
-			Inputs: []string{input},
+			Kind:               OpThrow,
+			Source:             sourceString(s.At),
+			Inputs:             []string{input},
+			GuardedThrowCaseV3: b.checkedGuardedThrowCaseV3(s.Value),
 		}
 		expectedDescriptor := ""
 		if sig, ok := b.funcs[b.fn.Name]; ok && sig.ThrowReleaseDescriptor != nil {
@@ -196,8 +301,14 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		escapeUses, escapePaths := b.aggregateEscapeReleaseUses(s.Value)
 		op.Inputs = append(op.Inputs, escapePaths...)
 		op.ReleaseUses = append(op.ReleaseUses, escapeUses...)
+		inlineUses, inlinePaths := b.aggregatePathReleaseUsesV1("$throw")
+		op.Inputs = append(op.Inputs, inlinePaths...)
+		op.ReleaseUses = append(op.ReleaseUses, inlineUses...)
+		b.replayDeferredReleaseExitV2(&op)
 		b.addOperation(op)
+		b.rememberReleaseCleanupPointV1(stmt)
 		// A throw leaves the function the same way a return does.
+		return true
 	case *frontend.PrintStmt:
 		b.walkExpr(s.Value, "")
 		b.addOperation(Operation{
@@ -240,6 +351,10 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 				}
 			}
 		}
+		if binding, bound := b.releaseBindingForValue(input); bound &&
+			!releaseOperationValueMatches(binding.ValueID, input) {
+			input = binding.ValueID
+		}
 		inputs := []string(nil)
 		if input != "" {
 			inputs = []string{input}
@@ -265,9 +380,13 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 	case *frontend.ExprStmt:
 		b.walkExpr(s.Expr, "")
 	case *frontend.BreakStmt:
-		return b.walkLoopTransfer(loop, loopTransferBreak)
+		terminated := b.walkLoopTransfer(loop, loopTransferBreak)
+		b.rememberReleaseCleanupPointV1(stmt)
+		return terminated
 	case *frontend.ContinueStmt:
-		return b.walkLoopTransfer(loop, loopTransferContinue)
+		terminated := b.walkLoopTransfer(loop, loopTransferContinue)
+		b.rememberReleaseCleanupPointV1(stmt)
+		return terminated
 	case *frontend.IfStmt:
 		return b.walkIfStmt(s, loop)
 	case *frontend.IfLetStmt:
@@ -302,9 +421,57 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 	case *frontend.DeferStmt:
 		// A deferred body does not run at this point in the stream, so it can
 		// neither terminate it nor carry an enclosing loop transfer.
-		b.walkBlock(s.Body)
+		if b.registerDeferredReleaseV2(s) {
+			break
+		}
+		if b.registerConditionalDeferredOwnedSliceV1(s) {
+			break
+		}
+		if !b.isDirectDeferredOwnedDropBodyV1(s.Body) {
+			b.walkBlock(s.Body)
+		}
 	}
 	return false
+}
+
+func (b *builder) isDirectDeferredOwnedDropBodyV1(stmts []frontend.Stmt) bool {
+	if b == nil || len(stmts) == 0 {
+		return false
+	}
+	for _, stmt := range stmts {
+		drop, ok := stmt.(*frontend.DropStmt)
+		if !ok {
+			return false
+		}
+		paths := b.deferredOwnedDropPathsV1(drop)
+		if len(paths) == 0 {
+			return false
+		}
+		for _, path := range paths {
+			binding, bound := b.releaseBindingForValue(path)
+			if !bound || !plirOwnedAllocationSliceType(binding.TypeName) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (b *builder) deferredOwnedDropPathsV1(drop *frontend.DropStmt) []string {
+	if b == nil || drop == nil {
+		return nil
+	}
+	if owners := b.fn.AggregateDropOwners[drop]; len(owners) != 0 {
+		return append([]string(nil), owners...)
+	}
+	path := drop.OwnerPath
+	if path == "" {
+		path = exprPath(drop.Value)
+	}
+	if path == "" {
+		return nil
+	}
+	return []string{path}
 }
 
 // walkBlock walks a statement stream with no enclosing materialized loop in
@@ -318,11 +485,19 @@ func (b *builder) walkBlock(stmts []frontend.Stmt) {
 // operation stream keeps its existing shape; they are simply unreachable, and
 // the reported termination is what suppresses the false fallthrough edge.
 func (b *builder) walkBlockInLoop(stmts []frontend.Stmt, loop *loopTargets) bool {
+	deferredFrameV2 := b.beginDeferredReleaseFrameV2(loop)
+	previousDefinitions := b.snapshotGuardedViewDefinitionsV3()
+	defer func() { b.guardedViewDefinitionsV3 = previousDefinitions }()
 	terminated := false
 	for _, stmt := range stmts {
 		if b.walkStmtInLoop(stmt, loop) {
 			terminated = true
+			break
 		}
+	}
+	b.endDeferredReleaseFrameV2(deferredFrameV2, terminated)
+	if !terminated && len(stmts) != 0 {
+		b.rememberReleaseCleanupPointV1(stmts[0])
 	}
 	return terminated
 }
@@ -353,6 +528,7 @@ func (b *builder) walkLoopTransfer(loop *loopTargets, kind string) bool {
 	if target == "" {
 		return false
 	}
+	b.replayDeferredLoopTransferV2(loop)
 	b.addEdge(b.current, target)
 	return true
 }
@@ -433,7 +609,7 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 	elseBlock := ""
 	joinBlock := b.newBlock("if_join", s.At, false)
 	b.addEdge(condBlock, thenBlock)
-	if len(s.Else) > 0 {
+	if len(s.Else) > 0 || b.ownsInoutReleaseV1() {
 		elseBlock = b.newBlock("if_else", s.At, false)
 		b.addEdge(condBlock, elseBlock)
 	} else {
@@ -455,6 +631,7 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 		b.popActiveProof()
 	}
 	thenEnd := b.current
+	thenCleanup := b.currentReleaseCleanupPointV1()
 	thenState := b.snapshotLocalProofState()
 	thenRelease := b.snapshotReleaseBindingsV1()
 	// A branch that already returned, threw, broke or continued never reaches
@@ -468,6 +645,7 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 	// path that skips the then arm carries the state as it was at the branch.
 	elseRelease := branchRelease
 	elseTerminated := false
+	elseCleanup := releaseCleanupPointV1{}
 	if elseBlock != "" {
 		b.restoreLocalProofState(branchState)
 		// The arms are alternatives, so the else arm starts from the release
@@ -476,12 +654,14 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 		b.current = elseBlock
 		elseTerminated = b.walkBlockInLoop(s.Else, loop)
 		elseEnd := b.current
+		elseCleanup = b.currentReleaseCleanupPointV1()
 		elseState = b.snapshotLocalProofState()
 		elseRelease = b.snapshotReleaseBindingsV1()
 		if !elseTerminated {
 			b.addEdge(elseEnd, joinBlock)
 		}
 	}
+	b.recordReleaseArmCleanupPointsV1(s, thenCleanup, elseCleanup)
 	b.current = joinBlock
 	b.mergeLocalProofState(thenState, elseState)
 	reaching := []releaseBindingsAtBranchV1(nil)
@@ -516,6 +696,8 @@ func (b *builder) walkIfStmt(s *frontend.IfStmt, loop *loopTargets) bool {
 // does not by itself decide that any particular shape is legal.
 func (b *builder) walkIfLetStmt(s *frontend.IfLetStmt, loop *loopTargets) bool {
 	b.walkExpr(s.Value, s.ValueLocal)
+	b.bindAggregatePathAliasesV1(s.Name, exprPath(s.Value)+".value")
+	b.bindCheckedSumPayloadArmV3(b.fn.SumPayloadIfLetMovesV3[s])
 	b.addOperation(
 		Operation{
 			Kind:   OpGuard,
@@ -524,6 +706,7 @@ func (b *builder) walkIfLetStmt(s *frontend.IfLetStmt, loop *loopTargets) bool {
 			Note:   exprPath(s.Value),
 		},
 	)
+	guardOperation := b.ops[len(b.ops)-1].ID
 	testBlock := b.current
 	thenBlock := b.newBlock("if_let_then", s.At, false)
 	elseBlock := ""
@@ -537,8 +720,15 @@ func (b *builder) walkIfLetStmt(s *frontend.IfLetStmt, loop *loopTargets) bool {
 	}
 	branchState := b.snapshotLocalProofState()
 	branchRelease := b.snapshotReleaseBindingsV1()
+	previousGuardedIfLet := b.guardedViewIfLetV3
+	b.guardedViewIfLetV3 = b.checkedGuardedViewIfLetContextV3(s, guardOperation, thenBlock)
+	previousDefinitions := b.snapshotGuardedViewDefinitionsV3()
+	b.defineGuardedViewLocalV3(s.Name, "if_let", sourceString(s.At), 0)
+	b.bindGuardedViewPatternDefinitionsV3(s.Pattern, sourceString(s.At))
 	b.current = thenBlock
 	thenTerminated := b.walkBlockInLoop(s.Then, loop)
+	b.guardedViewDefinitionsV3 = previousDefinitions
+	b.guardedViewIfLetV3 = previousGuardedIfLet
 	thenEnd := b.current
 	thenState := b.snapshotLocalProofState()
 	thenRelease := b.snapshotReleaseBindingsV1()
@@ -625,6 +815,8 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 	reaching := []releaseBindingsAtBranchV1(nil)
 	reachesJoin := false
 	testBlock := b.current
+	armPoints := []releaseCleanupPointV1(nil)
+	fallPoint := releaseCleanupPointV1{}
 	for index := range s.Cases {
 		matchCase := &s.Cases[index]
 		// Each test is reached only after the tests above it failed, so it
@@ -639,6 +831,7 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 		// its block gets no fall-through edge below. Emitting a guard there
 		// would describe a choice the CFG does not have, and every proof that
 		// reads guards would have to carve out the difference.
+		caseTestOperation := ""
 		if index+1 < len(s.Cases) || !closed {
 			b.addOperation(
 				Operation{
@@ -648,6 +841,7 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 					Note:   exprPath(s.Value),
 				},
 			)
+			caseTestOperation = b.ops[len(b.ops)-1].ID
 		}
 		// Same guard as walkWhileStmt's: a guard is an expression, and an
 		// expression can now leave the walk in a different block than it
@@ -661,6 +855,17 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 		case index+1 < len(s.Cases):
 			nextTest = b.newBlock("match_test", s.Cases[index+1].At, false)
 			b.addEdge(testEnd, nextTest)
+		case !closed && b.ownsInoutReleaseV1():
+			// The path past the last test needs a block of its own, so an
+			// inout owner moved out in an arm can be retired on it.
+			fall := b.newBlock("match_else", s.At, false)
+			b.addEdge(testEnd, fall)
+			b.current = fall
+			fallPoint = b.currentReleaseCleanupPointV1()
+			b.addEdge(fall, joinBlock)
+			armStates = append(armStates, branchState)
+			reaching = append(reaching, branchRelease)
+			reachesJoin = true
 		case !closed:
 			b.addEdge(testEnd, joinBlock)
 			armStates = append(armStates, branchState)
@@ -668,7 +873,19 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 			reachesJoin = true
 		}
 		b.current = bodyBlock
-		if !b.walkBlockInLoop(matchCase.Body, loop) {
+		b.bindSumPatternReleaseAliasesV1(
+			matchCase.Pattern,
+			exprPath(s.Value),
+			b.typeNameForValuePath(exprPath(s.Value)),
+		)
+		b.bindCheckedSumPayloadArmV3(b.fn.SumPayloadMatchMovesV3[matchCase])
+		b.checkedGuardedViewPatternAliasesForCaseV3(s, matchCase, bodyBlock, caseTestOperation)
+		previousDefinitions := b.snapshotGuardedViewDefinitionsV3()
+		b.bindGuardedViewPatternDefinitionsV3(matchCase.Pattern, sourceString(matchCase.At))
+		terminated := b.walkBlockInLoop(matchCase.Body, loop)
+		b.guardedViewDefinitionsV3 = previousDefinitions
+		armPoints = append(armPoints, b.currentReleaseCleanupPointV1())
+		if !terminated {
 			b.addEdge(b.current, joinBlock)
 			armStates = append(armStates, b.snapshotLocalProofState())
 			reaching = append(reaching, b.snapshotReleaseBindingsV1())
@@ -683,6 +900,10 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 		reaching = append(reaching, branchRelease)
 		reachesJoin = true
 	}
+	if len(s.Cases) != 0 && !closed {
+		armPoints = append(armPoints, fallPoint)
+	}
+	b.recordReleaseArmCleanupPointsV1(s, armPoints...)
 	b.current = joinBlock
 	b.mergeLocalProofStatesV1(armStates, branchState)
 	b.mergeReleaseBindingsV1(branchRelease, reaching)
@@ -692,7 +913,15 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 }
 
 func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
+	loopRelease := b.snapshotReleaseBindingsV1()
 	preheader := b.current
+	loopCurrent, hasLoopCurrent := b.checkedLoopCurrentOwnerCandidateV1(s)
+	if hasLoopCurrent {
+		if err := b.beginLoopCurrentOwnerPhiV1(loopCurrent, preheader); err != nil {
+			b.setReleaseError("plir: loop-current entry: %v", err)
+			return
+		}
+	}
 	header := b.newBlock("while_header", s.At, false)
 	body := b.newBlock("while_body", s.At, false)
 	after := b.newBlock("while_after", s.At, false)
@@ -717,6 +946,12 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 			Note:   exprPath(s.Cond),
 		},
 	)
+	if hasLoopCurrent {
+		b.loopCurrentOwnerPhiV1.HeaderBlock = header
+		b.loopCurrentOwnerPhiV1.GuardOpID = condOp.ID
+		b.loopCurrentOwnerPhiV1.BodyBlock = body
+		b.loopCurrentOwnerPhiV1.AfterBlock = after
+	}
 	b.addEdge(test, body)
 	b.addEdge(test, after)
 
@@ -742,9 +977,19 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 	// continues has already edged where it goes, so an unconditional backedge
 	// would claim an iteration the program never performs.
 	if !bodyTerminated {
+		if hasLoopCurrent {
+			if err := b.finishLoopCurrentOwnerBodyV1(loopCurrent); err != nil {
+				b.setReleaseError("plir: loop-current body: %v", err)
+				return
+			}
+		}
 		b.addEdge(b.current, header)
 	}
 	b.current = after
+	b.restoreLoopEntryReleaseBindingsV1(loopRelease)
+	if hasLoopCurrent {
+		b.restoreLoopCurrentOwnerAfterV1()
+	}
 	for _, proof := range proofs {
 		b.zeroLocals[proof.IndexName] = false
 	}
@@ -764,6 +1009,7 @@ func (b *builder) walkWhileStmt(s *frontend.WhileStmt) {
 // the quarantine had to refuse both. With the CFG drawn, the block-local and
 // branch-diamond proofs read the body the same way they read a while body.
 func (b *builder) walkNumericForRangeStmt(s *frontend.ForRangeStmt) {
+	loopRelease := b.snapshotReleaseBindingsV1()
 	b.walkExpr(s.Start, "")
 	b.walkExpr(s.End, s.EndLocal)
 	indexID := b.addLoopIndex(s)
@@ -793,6 +1039,7 @@ func (b *builder) walkNumericForRangeStmt(s *frontend.ForRangeStmt) {
 		b.addEdge(b.current, header)
 	}
 	b.current = after
+	b.restoreLoopEntryReleaseBindingsV1(loopRelease)
 }
 
 // numericForRangeConditionV1 spells the header test the loop performs. The
@@ -819,6 +1066,7 @@ func (b *builder) walkForRangeStmt(s *frontend.ForRangeStmt) {
 		return
 	}
 	b.walkExpr(s.Iterable, s.IterableLocal)
+	loopRelease := b.snapshotReleaseBindingsV1()
 	base := exprPath(s.Iterable)
 	if base == "" {
 		base = s.IterableLocal
@@ -913,17 +1161,23 @@ func (b *builder) walkForRangeStmt(s *frontend.ForRangeStmt) {
 		b.addEdge(b.current, header)
 	}
 	b.current = after
+	b.restoreLoopEntryReleaseBindingsV1(loopRelease)
+	b.rememberReleaseCleanupPointV1(s)
 }
 
 func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	if expr == nil {
 		return
 	}
+	if b.walkSendTypedOwnedV2(expr, targetName) {
+		return
+	}
+	if b.walkSumAggregateV1(expr, targetName) {
+		return
+	}
 	switch e := expr.(type) {
 	case *frontend.CallExpr:
-		for _, arg := range e.Args {
-			b.walkExpr(arg, "")
-		}
+		e = b.walkConsumeArgTemporariesV2(e)
 		name := e.Name
 		if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
 			name = builtin
@@ -947,6 +1201,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		opStart := len(b.ops)
 		if name != e.Name {
 			if b.recordBuiltinCall(name, e, targetName) {
+				b.bindGuardedViewAllocationOwnerV3(opStart, name, e)
 				b.attachCallReleaseLifecycle(
 					b.releaseCallOperationIndex(opStart, targetName),
 					e,
@@ -956,6 +1211,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 				return
 			}
 		} else if b.recordBuiltinCall(name, e, targetName) {
+			b.bindGuardedViewAllocationOwnerV3(opStart, name, e)
 			b.attachCallReleaseLifecycle(
 				b.releaseCallOperationIndex(opStart, targetName),
 				e,
@@ -966,12 +1222,18 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		}
 		dispatch, callTarget := b.callDispatch(e.Name, name)
 		op := Operation{
-			Kind:         OpCall,
-			Source:       sourceString(e.At),
-			Inputs:       callInputs(e.Args),
-			CallDispatch: dispatch,
-			CallTarget:   callTarget,
-			Note:         note,
+			Kind:   OpCall,
+			Source: sourceString(e.At),
+			Inputs: callInputs(e.Args),
+			CallArgDirectLocalsV2: b.guardedConsumeCallArgDirectLocalsV2(
+				callTarget, dispatch, e.Args,
+			),
+			GuardedCallExplicitV2: b.guardedConsumeCallExplicitV2(callTarget, dispatch, e.Args),
+			CallDispatch:          dispatch,
+			CallTarget:            callTarget,
+			Note:                  note,
+
+			ConsumeArgTemporariesV2: b.consumeArgTemporaryNamesV2(e.Args),
 		}
 		if targetName != "" {
 			op.Outputs = []string{b.ensureCallResultValue(targetName, name, e.At)}
@@ -989,7 +1251,21 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	case *frontend.UnaryExpr:
 		b.walkExpr(e.X, "")
 	case *frontend.TryExpr:
-		b.walkExpr(e.X, targetName)
+		if b.walkBorrowArgTemporaryTryV2(e, targetName) {
+			break
+		}
+		if b.walkConsumeArgTemporaryTryV2(e, targetName) {
+			break
+		}
+		if b.walkThrowingOwnedSliceTryV2(e, targetName) {
+			break
+		}
+		if b.walkThrowingSingleHeapSumTryV3(e, targetName) {
+			break
+		}
+		if !b.walkScalarThrowingConsumedParamTryV3(e, targetName) {
+			b.walkThrowingAggregateTryV1(e, targetName)
+		}
 	case *frontend.AwaitExpr:
 		start := len(b.ops)
 		b.walkExpr(e.X, targetName)
@@ -1000,6 +1276,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		for _, field := range e.Fields {
 			fieldTarget := fieldTargets[field.Name]
 			b.walkExpr(field.Value, fieldTarget)
+			b.bindAggregateExpressionAliasesV1(targetName+"."+field.Name, field.Value)
 			input := exprPath(field.Value)
 			if fieldTarget != "" {
 				// The allocation was born straight into the field's storage,
@@ -1027,12 +1304,17 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 			)
 		}
 	case *frontend.IndexExpr:
+		if b.walkCollectionTakeV1(e, targetName) {
+			break
+		}
 		b.walkExpr(e.Base, "")
 		b.walkExpr(e.Index, "")
 		op := b.addOperation(Operation{
 			Kind:   OpIndexLoad,
 			Source: sourceString(e.At),
 			Inputs: []string{exprPath(e.Base), exprPath(e.Index)},
+
+			CollectionElementReadV2: b.collectionElementReadV2(e),
 		})
 		if proof, ok := b.activeProofForIndex(e); ok {
 			b.proofUses = append(b.proofUses, ProofUse{
@@ -1072,6 +1354,202 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 			)
 		}
 	}
+}
+
+func (b *builder) guardedConsumeCallArgDirectLocalsV2(
+	target string, dispatch CallDispatch, args []frontend.Expr,
+) []string {
+	if dispatch != CallDispatchDirect || b == nil {
+		return nil
+	}
+	sig, found := b.funcs[target]
+	if !found || len(sig.ParamTypes) != len(args) ||
+		len(sig.ParamTypes) != len(sig.ParamOwnership) {
+		return nil
+	}
+	guarded := false
+	for index, typeName := range sig.ParamTypes {
+		if sig.ParamOwnership[index] != "consume" {
+			continue
+		}
+		leaves, supported := semantics.OwnedReleaseGuardedLeavesV2(typeName, b.types)
+		if !supported {
+			continue
+		}
+		for _, leaf := range leaves {
+			if leaf.TypeName == "island" &&
+				(b.fn.ExplicitMemoryRuntimeV2 &&
+					semantics.IslandConsumedGuardChainV2(typeName, leaf, b.types) ||
+					!b.fn.ExplicitMemoryRuntimeV2 && len(leaf.Guards) == 2) {
+				guarded = true
+			}
+		}
+	}
+	if !guarded {
+		return nil
+	}
+	direct := make([]string, len(args))
+	for index, arg := range args {
+		if ident, ok := arg.(*frontend.IdentExpr); ok && ident != nil {
+			direct[index] = ident.Name
+		}
+	}
+	return direct
+}
+
+// The call owns its result only on the success edge. The error block mirrors
+// try's propagated return in lowering; it never reads the result outputs.
+func (b *builder) walkThrowingAggregateTryV1(
+	e *frontend.TryExpr, targetName string,
+) {
+	call, direct := e.X.(*frontend.CallExpr)
+	if !direct || call == nil || b.frameIsReleaseQuarantinedV1() {
+		b.walkExpr(e.X, targetName)
+		return
+	}
+	sig, found := b.funcSigForReleaseCall(call, call.Name)
+	if !found || sig.ThrowsType == "" || !b.fn.CanonicalAggregateReleaseV1 {
+		b.walkExpr(e.X, targetName)
+		return
+	}
+	leaves, supported := semantics.OwnedReleaseLeavesV2(sig.ReturnType, b.types)
+	nestedIslandSum := false
+	if !supported || len(leaves) == 0 {
+		if _, sumSupported := semantics.OwnedReleaseSumLeavesV2(sig.ReturnType, b.types); sumSupported {
+			if guarded, guardedSupported := semantics.OwnedReleaseGuardedLeavesV2(
+				sig.ReturnType, b.types); guardedSupported {
+				for _, leaf := range guarded {
+					nestedIslandSum = nestedIslandSum ||
+						leaf.TypeName == "island" && len(leaf.Guards) > 1
+				}
+			}
+		}
+	}
+	if (!supported || len(leaves) == 0) && !nestedIslandSum ||
+		plirOwnedAllocationSliceType(sig.ReturnType) {
+		b.walkExpr(e.X, targetName)
+		return
+	}
+	if !sig.ReleaseContractLocal || sig.ReleaseLifecycleUnsupported != "" ||
+		sig.ReturnReleaseDescriptor == nil {
+		b.setReleaseError("plir: throwing aggregate try lacks authenticated result descriptor")
+		return
+	}
+	if nestedIslandSum {
+		if _, supported := b.conditionalIslandResultLeavesV2(
+			sig.ReturnType, sig.ReturnReleaseDescriptor.DescriptorID); !supported {
+			b.setReleaseError("plir: throwing nested sum try lacks guarded result descriptor")
+			return
+		}
+	}
+	start := len(b.ops)
+	b.walkExpr(call, targetName)
+	if b.releaseErr != nil {
+		return
+	}
+	if len(b.ops) <= start {
+		b.setReleaseError("plir: throwing aggregate try has no call operation")
+		return
+	}
+	op := b.ops[len(b.ops)-1]
+	if op.Kind != OpCall || op.CallDispatch != CallDispatchDirect ||
+		op.CallNoUnwind || op.CallTarget == "" || op.Block != b.current {
+		b.setReleaseError("plir: throwing aggregate try lacks direct throwing call")
+		return
+	}
+	callBlock := b.current
+	errorBlock := b.newBlock("try_error", e.At, false)
+	successBlock := b.newBlock("try_success", e.At, false)
+	b.addEdge(callBlock, errorBlock)
+	b.addEdge(callBlock, successBlock)
+	b.current = errorBlock
+	b.addOperation(Operation{
+		Kind:   OpThrow,
+		Source: sourceString(e.At),
+		Inputs: []string{"$try_error"},
+	})
+	b.current = successBlock
+}
+
+// The scalar success result is not an owner. The call consumes its checked
+// aggregate argument before either continuation; the propagated error path
+// therefore cannot read or release a success-only result.
+func (b *builder) walkScalarThrowingConsumedParamTryV3(
+	e *frontend.TryExpr, targetName string,
+) bool {
+	if b.walkScalarThrowingHeapConsumeTryV3(e, targetName) {
+		return true
+	}
+	if b == nil || e == nil || b.frameIsReleaseQuarantinedV1() {
+		return false
+	}
+	call, ok := e.X.(*frontend.CallExpr)
+	if !ok || call == nil {
+		return false
+	}
+	sig, found := b.funcSigForReleaseCall(call, call.Name)
+	if !found || sig.ThrowsType == "" || sig.ReturnType != "i32" ||
+		len(sig.ParamOwnership) == 0 || sig.ParamOwnership[0] != "consume" {
+		return false
+	}
+	root, direct, _, valid := b.nestedConsumedScalarTrySourceV3(e, targetName)
+	if !valid || direct != call {
+		b.setReleaseError(
+			"plir: scalar throwing consumed-parameter try lacks exact checked direct source",
+		)
+		return true
+	}
+	start := len(b.ops)
+	b.walkExpr(call, targetName)
+	if b.releaseErr != nil {
+		return true
+	}
+	if len(b.ops) != start+1 {
+		b.setReleaseError("plir: scalar throwing consumed-parameter try has no unique call")
+		return true
+	}
+	op := b.ops[start]
+	if op.Kind != OpCall || op.CallDispatch != CallDispatchDirect ||
+		op.CallNoUnwind || op.CallTarget != call.Name || op.Block != b.current ||
+		len(op.Outputs) != 1 || op.Outputs[0] != valueID(ValueLocal, targetName) ||
+		len(op.CallArgDirectLocalsV2) != 2 ||
+		op.CallArgDirectLocalsV2[0] != root.Name {
+		b.setReleaseError(
+			"plir: scalar throwing consumed-parameter try lost direct call or result origin",
+		)
+		return true
+	}
+	wantConsumes := 0
+	if _, held := root.Value.(*frontend.CallExpr); held {
+		wantConsumes = 2
+	}
+	if count, general := b.nestedConsumedGeneralTryOwnerCountV2(root, sig); general {
+		wantConsumes = count
+	}
+	if len(op.ReleaseUses) != wantConsumes {
+		b.setReleaseError("plir: scalar throwing consumed-parameter try changed active owner count")
+		return true
+	}
+	seen := map[string]bool{}
+	for _, use := range op.ReleaseUses {
+		if use.Role != ReleaseUseConsume || use.BindingID == "" ||
+			use.DescriptorID == "" || seen[use.BindingID] {
+			b.setReleaseError("plir: scalar throwing consumed-parameter try changed owner transfer")
+			return true
+		}
+		seen[use.BindingID] = true
+	}
+	callBlock := b.current
+	errorBlock := b.newBlock("try_error", e.At, false)
+	successBlock := b.newBlock("try_success", e.At, false)
+	b.addEdge(callBlock, errorBlock)
+	b.addEdge(callBlock, successBlock)
+	b.current = errorBlock
+	b.addOperation(Operation{
+		Kind: OpThrow, Source: sourceString(e.At), Inputs: []string{"$try_error"},
+	})
+	b.current = successBlock
+	return true
 }
 
 func (b *builder) bindAsyncSuspendPointV1(start int) {
@@ -1116,6 +1594,89 @@ func (b *builder) bindAsyncSuspendPointV1(start int) {
 		point.AwaitedLogicalCallABIDigest = b.ops[index].LogicalCallABIDigest
 	}
 	b.ops[index].AsyncSuspendPoint = point
+}
+
+func (b *builder) materializeAsyncCleanupFramesV1(cleanupDigest string) error {
+	if b == nil {
+		return nil
+	}
+	birthAt := map[string]int{}
+	for _, binding := range b.releaseBindings {
+		if strings.HasPrefix(binding.BirthID, "entry:param:") {
+			birthAt[binding.ID] = -1
+		}
+	}
+	for index, op := range b.ops {
+		for _, use := range op.ReleaseUses {
+			if use.Role == ReleaseUseProduce {
+				birthAt[use.BindingID] = index
+			}
+		}
+	}
+	bindings := append([]ReleaseBindingV1(nil), b.releaseBindings...)
+	sort.Slice(bindings, func(i, j int) bool { return bindings[i].ID < bindings[j].ID })
+	for index := range b.ops {
+		op := &b.ops[index]
+		point := op.AsyncSuspendPoint
+		if point == nil {
+			continue
+		}
+		roles := map[string]string{}
+		for _, use := range op.ReleaseUses {
+			switch use.Role {
+			case ReleaseUseProduce:
+				roles[use.BindingID] = AsyncFrameBindingAdoptV1
+			case ReleaseUseConsume, ReleaseUseTransfer:
+				roles[use.BindingID] = AsyncFrameBindingTransferV1
+			}
+		}
+		point.ReleaseBindings = nil
+		for _, binding := range bindings {
+			born, known := birthAt[binding.ID]
+			role, usedAtSuspend := roles[binding.ID]
+			if !known && !usedAtSuspend || known && born > index {
+				continue
+			}
+			if role == "" {
+				role = AsyncFrameBindingCaptureV1
+			}
+			frameBinding := AsyncFrameReleaseBindingV1{
+				BindingID:    binding.ID,
+				ValueID:      binding.ValueID,
+				DescriptorID: binding.DescriptorID,
+				Role:         role,
+			}
+			for _, token := range binding.Tokens {
+				frameBinding.TokenValueIDs = append(
+					frameBinding.TokenValueIDs,
+					token.TokenValueID,
+				)
+			}
+			for _, flag := range binding.DropFlags {
+				if flag.StateValueID != "" {
+					frameBinding.LiveStateValueIDs = append(
+						frameBinding.LiveStateValueIDs,
+						flag.StateValueID,
+					)
+				}
+			}
+			if len(frameBinding.LiveStateValueIDs) == 0 {
+				frameBinding.TokenIsLiveState = true
+			}
+			point.ReleaseBindings = append(point.ReleaseBindings, frameBinding)
+		}
+		point.CleanupDigest = cleanupDigest
+		point.ResumeEdgeID = op.ID + ":resume"
+		point.CancelEdgeID = op.ID + ":cancel"
+		point.DestroyEdgeID = op.ID + ":destroy"
+		point.TerminalPolicy = AsyncFrameTerminalPolicyV1
+		digest, err := AsyncFrameLayoutDigestV1(*point)
+		if err != nil {
+			return fmt.Errorf("plir: async frame layout %q: %w", op.ID, err)
+		}
+		point.FrameLayoutDigest = digest
+	}
+	return nil
 }
 
 func (b *builder) callDispatch(sourceName string, resolvedName string) (CallDispatch, string) {
@@ -1198,9 +1759,9 @@ func (b *builder) ensureCallResultValue(
 	return id
 }
 
-// structLiteralAllocationFieldTargets names the owned allocation slice fields
-// of a struct literal that an allocation builtin fills in place, mapping each
-// to the path its allocation is born into.
+// structLiteralAllocationFieldTargets names the owned allocation fields and
+// canonical Island fields of a struct literal, including nested structs. Each
+// birth or alias must retain the exact path of the storage it occupies.
 //
 // A field filled from a local inherits that local's release binding, so the
 // field needs no target of its own. A field filled by a call has no local at
@@ -1210,9 +1771,8 @@ func (b *builder) ensureCallResultValue(
 // of the storage the allocation lands in, so it is the name the binding is
 // anchored on.
 //
-// Only the allocation builtins qualify. Any other call has a result shape the
-// canonical release lowering has no plan for, and the semantic quarantine still
-// covers it.
+// A target alone grants no release authority. The call must still carry its
+// checked descriptor, and the resulting lifecycle must pass the plan verifier.
 func (b *builder) structLiteralAllocationFieldTargets(
 	lit *frontend.StructLitExpr,
 	targetName string,
@@ -1228,11 +1788,27 @@ func (b *builder) structLiteralAllocationFieldTargets(
 	var targets map[string]string
 	for _, field := range lit.Fields {
 		declared, found := info.FieldMap[field.Name]
-		if !found || !plirOwnedAllocationSliceFieldTypeV1(declared.TypeName) {
+		if !found {
 			continue
 		}
-		call, isCall := field.Value.(*frontend.CallExpr)
-		if !isCall || !ownedAllocationReleaseBuiltin(call.Name) {
+		if b.collectionFieldBirthV1(declared.TypeName, field.Value) {
+			if targets == nil {
+				targets = make(map[string]string, len(lit.Fields))
+			}
+			targets[field.Name] = targetName + "." + field.Name
+			continue
+		}
+		leaves, supported := semantics.OwnedAllocationLeavesV1(declared.TypeName, b.types)
+		sumLeaves, sumSupported := semantics.OwnedReleaseSumLeavesV2(declared.TypeName, b.types)
+		if (!supported || len(leaves) == 0) &&
+			(!b.fn.CanonicalAggregateReleaseV1 ||
+				!b.structContainsIslandLeafV2(declared.TypeName, nil) &&
+					(!sumSupported || len(sumLeaves) == 0)) {
+			continue
+		}
+		switch field.Value.(type) {
+		case *frontend.CallExpr, *frontend.StructLitExpr:
+		default:
 			continue
 		}
 		if targets == nil {
@@ -1241,6 +1817,134 @@ func (b *builder) structLiteralAllocationFieldTargets(
 		targets[field.Name] = targetName + "." + field.Name
 	}
 	return targets
+}
+
+// collectionFieldBirthV1 reports whether value is a core.collection_new call
+// that fills a struct field of the checked collection type fieldType on the
+// canonical lane of an explicit V2 memory runtime build. No local supplies
+// such a collection, so its release binding is anchored on the field path,
+// the same way an allocation builtin's result is born into a field.
+func (b *builder) collectionFieldBirthV1(fieldType string, value frontend.Expr) bool {
+	if b == nil || !b.fn.CanonicalAggregateReleaseV1 || !b.fn.ExplicitMemoryRuntimeV2 {
+		return false
+	}
+	call, ok := value.(*frontend.CallExpr)
+	if !ok || len(call.TypeArgs) != 1 {
+		return false
+	}
+	name := call.Name
+	if builtin, resolved := semantics.ResolveBuiltinAlias(name); resolved {
+		name = builtin
+	}
+	if name != "core.collection_new" || "[]"+call.TypeArgs[0].Name != fieldType {
+		return false
+	}
+	info := b.types[fieldType]
+	return info != nil && info.Kind == semantics.TypeSlice &&
+		info.CollectionElement != nil && len(info.CollectionElement.OwnedLeaves) != 0
+}
+
+// walkSumAggregateV1 walks a value bound into a canonical enum or optional
+// local the way a struct literal is walked: each payload allocation is born
+// straight into its leaf path, which is the storage the release binding is
+// anchored on. An enum case constructor builds its case's payloads; any
+// value other than none bound into an optional builds its value. The release
+// dataflow boundary admits only these statically known births.
+func (b *builder) walkSumAggregateV1(expr frontend.Expr, targetName string) bool {
+	if b == nil || targetName == "" || !b.fn.CanonicalAggregateReleaseV1 ||
+		b.releaseLifecycleQuarantinedV1() {
+		return false
+	}
+	typeName := b.typeNameForValuePath(targetName)
+	info, ok := b.types[typeName]
+	if !ok || info == nil {
+		return false
+	}
+	if _, supported := semantics.OwnedReleaseSumLeavesV2(typeName, b.types); !supported {
+		return false
+	}
+	type payload struct {
+		path, typeName string
+		value          frontend.Expr
+	}
+	var payloads []payload
+	var at frontend.Position
+	switch info.Kind {
+	case semantics.TypeEnum:
+		call, isCall := expr.(*frontend.CallExpr)
+		if !isCall {
+			return false
+		}
+		enumType, caseInfo, found := plirEnumCaseConstructor(call, b.types)
+		if !found || enumType != typeName || len(call.Args) != len(caseInfo.PayloadTypes) {
+			return false
+		}
+		for index, arg := range call.Args {
+			payloads = append(payloads, payload{
+				fmt.Sprintf("%s.%s.%d", targetName, caseInfo.Name, index),
+				caseInfo.PayloadTypes[index], arg,
+			})
+		}
+		at = call.At
+	case semantics.TypeOptional:
+		switch value := expr.(type) {
+		case *frontend.CallExpr:
+			sig, callResolved := b.funcSigForReleaseCall(value, value.Name)
+			if value.ResolvedType == typeName || callResolved && sig.ReturnType == typeName {
+				return false
+			}
+			if value.ResolvedType != "" && value.ResolvedType != info.ElemType {
+				return false
+			}
+		case *frontend.StructLitExpr:
+		default:
+			return false
+		}
+		payloads = append(payloads, payload{targetName + ".value", info.ElemType, expr})
+		at = expr.Pos()
+	default:
+		return false
+	}
+	inputs := make([]string, 0, len(payloads))
+	for _, item := range payloads {
+		leaves, _ := semantics.OwnedReleaseLeavesV2(item.typeName, b.types)
+		if len(leaves) == 0 {
+			if nested, supported := semantics.OwnedReleaseGuardedLeavesV2(
+				item.typeName,
+				b.types,
+			); supported {
+				for _, leaf := range nested {
+					leaves = append(leaves, leaf.OwnedAllocationLeafV1)
+				}
+			}
+		}
+		target := ""
+		switch item.value.(type) {
+		case *frontend.CallExpr, *frontend.StructLitExpr:
+			if len(leaves) != 0 {
+				target = item.path
+			}
+		}
+		b.walkExpr(item.value, target)
+		b.bindAggregateExpressionAliasesV1(item.path, item.value)
+		input := exprPath(item.value)
+		if target != "" {
+			input = target
+		}
+		if input != "" {
+			inputs = append(inputs, input)
+		}
+	}
+	if len(inputs) != 0 {
+		b.addOperation(Operation{
+			Kind:    OpAggregate,
+			Source:  sourceString(at),
+			Inputs:  inputs,
+			Outputs: []string{targetName},
+			Note:    sumAggregateBirthNoteV1,
+		})
+	}
+	return true
 }
 
 // releaseLifecycleQuarantinedV1 reports whether the checker refused to prove
@@ -1276,19 +1980,46 @@ func plirOwnedAllocationSliceFieldTypeV1(typeName string) bool {
 
 func (b *builder) typeNameForValuePath(path string) string {
 	parts := strings.Split(path, ".")
+	for index := range parts {
+		parts[index], _, _ = strings.Cut(parts[index], "$overwrite")
+	}
 	if len(parts) == 0 || parts[0] == "" {
 		return ""
 	}
 	typeName := ""
 	if local, ok := b.fn.Locals[parts[0]]; ok {
 		typeName = local.TypeName
+	} else if parts[0] == "$return" {
+		typeName = b.fn.ReturnType
+	} else if parts[0] == "$throw" {
+		typeName = b.fn.ThrowsType
 	} else if global, ok := b.globals[parts[0]]; ok {
 		typeName = global.TypeName
 	}
-	for _, fieldName := range parts[1:] {
+	for index := 1; index < len(parts); index++ {
+		fieldName := parts[index]
 		info, ok := b.types[typeName]
 		if !ok || info == nil {
 			return ""
+		}
+		if info.Kind == semantics.TypeOptional && fieldName == "value" {
+			typeName = info.ElemType
+			continue
+		}
+		// An enum payload leaf is named "<case>.<index>", as the release
+		// descriptor names it.
+		if info.Kind == semantics.TypeEnum {
+			caseInfo, found := info.CaseMap[fieldName]
+			if !found || index+1 >= len(parts) {
+				return ""
+			}
+			payload, err := strconv.Atoi(parts[index+1])
+			if err != nil || payload < 0 || payload >= len(caseInfo.PayloadTypes) {
+				return ""
+			}
+			typeName = caseInfo.PayloadTypes[payload]
+			index++
+			continue
 		}
 		field, ok := info.FieldMap[fieldName]
 		if !ok {
@@ -1297,6 +2028,43 @@ func (b *builder) typeNameForValuePath(path string) string {
 		typeName = field.TypeName
 	}
 	return typeName
+}
+
+// optionalCallInjectionV1 separates an allocation result from the optional
+// aggregate that contains it. The two values have different representations,
+// so the allocation cannot be born directly into the optional local.
+func (b *builder) optionalCallInjectionV1(
+	expr frontend.Expr,
+	targetName string,
+) (string, bool) {
+	if b.fn.CanonicalAggregateReleaseV1 {
+		return "", false
+	}
+	call, ok := wrappedCallExpr(expr)
+	if !ok {
+		return "", false
+	}
+	input := callResultPath(call)
+	if input == "" {
+		return "", false
+	}
+	targetType := b.typeNameForValuePath(targetName)
+	info, ok := b.types[targetType]
+	if !ok || info == nil || info.Kind != semantics.TypeOptional {
+		return "", false
+	}
+	name := call.Name
+	if builtin, resolved := semantics.ResolveBuiltinAlias(name); resolved {
+		name = builtin
+	}
+	resultType := call.ResolvedType
+	if sig, exists := b.funcs[name]; exists {
+		resultType = sig.ReturnType
+	}
+	if resultType == "" || resultType != info.ElemType {
+		return "", false
+	}
+	return input, true
 }
 
 func (b *builder) recordLocalAssignment(
@@ -1317,6 +2085,10 @@ func (b *builder) recordLocalAssignmentPath(
 	}
 	if input == "" || input == name {
 		return -1
+	}
+	if strings.Contains(name, ".") {
+		b.addAdoptedAggregateFieldValue(name, b.typeNameForValuePath(name),
+			Operation{Source: sourceString(pos)})
 	}
 	opIndex := len(b.ops)
 	b.addOperation(
@@ -1530,7 +2302,17 @@ func (b *builder) walkMatchExprV1(e *frontend.MatchExpr) {
 			reaching = append(reaching, branchRelease)
 		}
 		b.current = bodyBlock
+		b.bindSumPatternReleaseAliasesV1(
+			matchCase.Pattern,
+			exprPath(e.Value),
+			b.typeNameForValuePath(exprPath(e.Value)),
+		)
 		b.walkExpr(matchCase.Value, "")
+		b.recordLocalAssignmentPath(
+			e.ResultLocal,
+			exprPath(matchCase.Value),
+			matchCase.At,
+		)
 		b.addEdge(b.current, joinBlock)
 		armStates = append(armStates, b.snapshotLocalProofState())
 		reaching = append(reaching, b.snapshotReleaseBindingsV1())
@@ -1584,6 +2366,11 @@ func (b *builder) catchExpressionIsClosedV1(e *frontend.CatchExpr) bool {
 // written inside an exhaustive catch, because both of the edges above reach the
 // statement below. A bare call still draws no edges and is still refused.
 //
+// An owner one arm consumes is still live on the success edge, which runs no
+// arm. Before the join merges the paths, releaseConditionalConsumeAtCatchJoinV1
+// splits that edge and releases the owner there, and on each arm that keeps it,
+// under the explicit-v2 gate the if join uses.
+//
 // The call and the arm values are walked with no target name, as they were
 // under the boundary, for walkMatchExprV1's reason: naming e.ResultLocal here
 // would create release bindings the builder did not create before, which is a
@@ -1602,6 +2389,7 @@ func (b *builder) walkCatchExprV1(e *frontend.CatchExpr) {
 	b.addEdge(callBlock, joinBlock)
 	testBlock := b.newBlock("catch_test", e.At, false)
 	b.addEdge(callBlock, testBlock)
+	caseArms := make([]conditionalConsumeArmV1, 0, len(e.Cases))
 	for index := range e.Cases {
 		catchCase := &e.Cases[index]
 		// Each test is reached only after the tests above it failed, so it
@@ -1636,10 +2424,16 @@ func (b *builder) walkCatchExprV1(e *frontend.CatchExpr) {
 			reaching = append(reaching, branchRelease)
 		}
 		b.current = bodyBlock
+		bodyStart := len(b.ops)
 		b.walkExpr(catchCase.Value, "")
 		b.addEdge(b.current, joinBlock)
 		armStates = append(armStates, b.snapshotLocalProofState())
-		reaching = append(reaching, b.snapshotReleaseBindingsV1())
+		armRelease := b.snapshotReleaseBindingsV1()
+		reaching = append(reaching, armRelease)
+		caseArms = append(caseArms, conditionalConsumeArmV1{
+			state: armRelease, edge: "catch_case", site: sourceString(catchCase.At),
+			opStart: bodyStart, opEnd: armRelease.ops,
+		})
 		testBlock = nextTest
 	}
 	if len(e.Cases) == 0 {
@@ -1651,6 +2445,7 @@ func (b *builder) walkCatchExprV1(e *frontend.CatchExpr) {
 		reaching = append(reaching, branchRelease)
 	}
 	b.current = joinBlock
+	b.releaseConditionalConsumeAtCatchJoinV1(e, callBlock, closed, branchRelease, caseArms)
 	b.mergeLocalProofStatesV1(armStates, branchState)
 	b.mergeReleaseBindingsV1(branchRelease, reaching)
 }
@@ -1800,6 +2595,10 @@ func (b *builder) recordBuiltinCall(
 		b.recordRawMemoryLanguageCallV1(name, call, targetName)
 		return true
 	}
+	if name == "core.collection_new" {
+		b.recordCollectionMakeV1(call, targetName)
+		return true
+	}
 	if name == "core.__alloc_bytes_internal" {
 		b.recordAllocBytesCall(name, call, targetName)
 		return true
@@ -1917,7 +2716,7 @@ func (b *builder) recordIslandResetCall(
 	inputs := callInputs(call.Args)
 	outputs := []string(nil)
 	if targetName != "" {
-		outputs = []string{valueID(ValueLocal, targetName)}
+		outputs = []string{b.ensureCallResultValue(targetName, name, call.At)}
 	}
 	b.addOperation(Operation{
 		Kind:    OpCall,
@@ -2212,10 +3011,15 @@ func (b *builder) walkWholeAggregateDrop(
 	owners []string,
 ) {
 	for _, owner := range owners {
+		input := owner
+		if binding, found := b.releaseBindingForValue(owner); found &&
+			!releaseOperationValueMatches(binding.ValueID, owner) {
+			input = binding.ValueID
+		}
 		op := Operation{
 			Kind:   OpRelease,
 			Source: sourceString(stmt.At),
-			Inputs: []string{owner},
+			Inputs: []string{input},
 			Note:   "drop:owned owner=" + owner + " of=" + stmt.OwnerPath,
 		}
 		expectedDescriptor := b.requiredReleaseDescriptorForValue(owner)
@@ -2256,7 +3060,13 @@ func (b *builder) aggregateEscapeReleaseUses(
 	expr frontend.Expr,
 ) ([]ReleaseUseV1, []string) {
 	literal, isLiteral := expr.(*frontend.StructLitExpr)
-	if b == nil || !isLiteral {
+	if b == nil {
+		return nil, nil
+	}
+	if !isLiteral {
+		if path := exprPath(expr); path != "" {
+			return b.aggregatePathReleaseUsesV1(path)
+		}
 		return nil, nil
 	}
 	var uses []ReleaseUseV1
@@ -2281,4 +3091,28 @@ func (b *builder) aggregateEscapeReleaseUses(
 		paths = append(paths, path)
 	}
 	return uses, paths
+}
+
+func (b *builder) checkedGuardedThrowCaseV3(expr frontend.Expr) *GuardedThrowCaseV3 {
+	value, ok := expr.(*frontend.FieldAccessExpr)
+	if !ok || value.EnumType == "" || value.EnumType != b.fn.ThrowsType ||
+		value.Field == "" {
+		return nil
+	}
+	base, ok := value.Base.(*frontend.IdentExpr)
+	if !ok || base.Name != value.EnumType {
+		return nil
+	}
+	info := b.types[value.EnumType]
+	if info == nil || info.Kind != semantics.TypeEnum {
+		return nil
+	}
+	caseInfo, found := info.CaseMap[value.Field]
+	if !found || caseInfo.Ordinal != value.EnumOrdinal ||
+		len(caseInfo.PayloadTypes) != 0 {
+		return nil
+	}
+	return &GuardedThrowCaseV3{
+		Type: value.EnumType, Case: value.Field, Ordinal: value.EnumOrdinal,
+	}
 }

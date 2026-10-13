@@ -26,6 +26,7 @@ type runtimeTrustEntryStubV1 struct {
 	shutdownOwnerBaseAt    [3]int
 	domainOpenAt           int
 	domainCloseAt          int
+	standaloneIsland       bool
 }
 
 func emitEntryStubSysVUnixX64(sysExit uint32) ([]byte, int) {

@@ -1,0 +1,118 @@
+package plir
+
+import (
+	"fmt"
+
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/semantics"
+)
+
+// CollectionElementStoreV2 binds an indexed write to every transferred leaf.
+// Unlike a scalar store, the operation must carry the full element's existing
+// release uses. It does not authorize unplanned writes or omit a leaf.
+type CollectionElementStoreV2 struct {
+	CollectionType    string   `json:"collection_type"`
+	DescriptorID      string   `json:"descriptor_id"`
+	Stride            uint32   `json:"stride"`
+	LeafDescriptorIDs []string `json:"leaf_descriptor_ids"`
+}
+
+func (b *builder) recordCollectionElementStoreV2(index *frontend.IndexExpr) {
+	if b == nil || !b.fn.ExplicitMemoryRuntimeV2 || index == nil || len(b.ops) == 0 {
+		return
+	}
+	_, layout, ok := b.collectionIndexLayoutV1(index)
+	if !ok || len(layout.OwnedLeaves) == 0 {
+		return
+	}
+	typeName := b.typeNameForValuePath(exprPath(index.Base))
+	id, err := semantics.OwnedAllocationDescriptorIDV1(typeName)
+	if err != nil {
+		return
+	}
+	fact := &CollectionElementStoreV2{
+		CollectionType: typeName, DescriptorID: id, Stride: layout.Stride,
+	}
+	for _, leaf := range layout.OwnedLeaves {
+		id, err := semantics.OwnedAllocationDescriptorIDV1(leaf.TypeName)
+		if err != nil {
+			return
+		}
+		fact.LeafDescriptorIDs = append(fact.LeafDescriptorIDs, id)
+	}
+	op := &b.ops[len(b.ops)-1]
+	if op.Kind == OpIndexStore {
+		op.CollectionElementStoreV2 = fact
+	}
+}
+
+func collectionElementStoreProofV2(fn Function, op Operation) bool {
+	fact := op.CollectionElementStoreV2
+	if fact == nil || fact.Stride == 0 || len(fact.LeafDescriptorIDs) == 0 ||
+		op.Kind != OpIndexStore || len(op.Outputs) != 0 ||
+		len(op.Inputs) != 2+len(fact.LeafDescriptorIDs) ||
+		len(op.ReleaseUses) != len(fact.LeafDescriptorIDs) ||
+		op.Note != fmt.Sprintf(
+			"collection_put stride:%d leaves:%d", fact.Stride, len(fact.LeafDescriptorIDs),
+		) {
+		return false
+	}
+	id, err := semantics.OwnedAllocationDescriptorIDV1(fact.CollectionType)
+	if err != nil || !plirCanonicalCollectionTypeV1(fact.CollectionType) || fact.DescriptorID != id {
+		return false
+	}
+	used := map[string]bool{}
+	remainingDescriptors := make(map[string]int, len(fact.LeafDescriptorIDs))
+	for _, id := range fact.LeafDescriptorIDs {
+		if id == "" {
+			return false
+		}
+		remainingDescriptors[id]++
+	}
+	for i, use := range op.ReleaseUses {
+		if use.Role != ReleaseUseTransfer || used[use.BindingID] ||
+			remainingDescriptors[use.DescriptorID] == 0 {
+			return false
+		}
+		remainingDescriptors[use.DescriptorID]--
+		used[use.BindingID] = true
+		found := false
+		for _, binding := range fn.ReleaseBindings {
+			if binding.ID == use.BindingID && binding.DescriptorID == use.DescriptorID &&
+				releaseOperationValueMatches(binding.ValueID, op.Inputs[i+2]) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func releaseDataflowCollectionElementStoreV2(
+	fn Function, binding ReleaseBindingV1, op Operation,
+) bool {
+	fact := op.CollectionElementStoreV2
+	if !collectionElementStoreProofV2(fn, op) || fact.CollectionType != binding.TypeName ||
+		fact.DescriptorID != binding.DescriptorID ||
+		!releaseOperationValueMatches(binding.ValueID, op.Inputs[0]) {
+		return false
+	}
+	for _, input := range op.Inputs[1:] {
+		if releaseOperationValueMatches(binding.ValueID, input) {
+			return false
+		}
+	}
+	return true
+}
+
+func verifyCollectionElementStoresV2(fn Function) error {
+	for _, op := range fn.Ops {
+		if op.CollectionElementStoreV2 != nil && !collectionElementStoreProofV2(fn, op) {
+			return fmt.Errorf("plir verifier: %s malformed collection element store at %s", fn.Name, op.ID)
+		}
+	}
+	return nil
+}

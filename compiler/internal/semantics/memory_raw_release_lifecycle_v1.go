@@ -121,7 +121,8 @@ func memoryRawReleaseStmtsClosedV1(
 				localTypes[value.Name] = typeName
 				if isMemoryRawReleaseType(typeName) {
 					hasRaw = true
-				} else if semanticTypeNeedsReleaseLifecycleV1(typeName, types) {
+				} else if semanticTypeNeedsReleaseLifecycleV1(typeName, types) &&
+					!memoryRawViewCallV1(value.Value) {
 					return false, hasRaw
 				}
 			}
@@ -443,7 +444,10 @@ func memoryRawReleaseExprClosedV1(
 					return false, false
 				}
 			}
+			// A raw view borrows the allocation it was built over; it is
+			// never an owner of its own.
 			if semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
+				!memoryRawViewConstructorV1(name) &&
 				semanticTypeNeedsReleaseLifecycleV1(sig.ReturnType, types) &&
 				!isMemoryRawReleaseType(sig.ReturnType) {
 				return false, false
@@ -552,6 +556,20 @@ func memoryRawReleaseExprClosedV1(
 	default:
 		return false, false
 	}
+}
+
+// memoryRawViewCallV1 reports a direct call of a raw view constructor. The
+// local it initializes borrows raw memory and owns nothing to release.
+func memoryRawViewCallV1(expr frontend.Expr) bool {
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok {
+		return false
+	}
+	name := call.Name
+	if resolved, found := ResolveBuiltinAlias(name); found {
+		name = resolved
+	}
+	return memoryRawViewConstructorV1(name)
 }
 
 func rawMemoryReleaseBuiltinNameV1(name string) bool {

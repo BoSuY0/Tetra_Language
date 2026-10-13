@@ -101,9 +101,48 @@ func buildRuntimeTrustedUnitV1(
 	role, profile uint32,
 	provider *tobj.Object,
 ) (RuntimeTrustedUnitV1, error) {
+	return buildRuntimeTrustedUnitWithActorTaskV2(role, profile, provider, false)
+}
+
+// BuildRuntimeTrustedUnitsActorTaskV2 emits an explicit, program-independent
+// KernelCombined successor pair. Generator version 2 identifies new producer
+// Code; it does not change the closed RTM-v1 wire format or select these units.
+// Its coordinator permits initialization against the four-owner profile but
+// deliberately denies shutdown until the six Actor group receipts, mapping
+// teardown and kind-32 joins have a native implementation and an authenticated
+// linker route. It is not a usable Actor runtime pair yet.
+func BuildRuntimeTrustedUnitsActorTaskV2(provider *tobj.Object) ([]RuntimeTrustedUnitV1, error) {
+	if provider == nil {
+		return nil, fmt.Errorf("Actor/Task runtime trusted unit: Memory provider is absent")
+	}
+	units := make([]RuntimeTrustedUnitV1, 0, 2)
+	for _, role := range []uint32{RuntimeTrustedRoleProviderV1, RuntimeTrustedRoleCoordinatorV1} {
+		unit, err := buildRuntimeTrustedUnitWithActorTaskV2(
+			role, RuntimeTrustedProfileKernelCombinedV1, provider, true,
+		)
+		if err != nil {
+			return nil, err
+		}
+		units = append(units, unit)
+	}
+	return units, nil
+}
+
+func buildRuntimeTrustedUnitWithActorTaskV2(
+	role, profile uint32,
+	provider *tobj.Object,
+	actorTaskV2 bool,
+) (RuntimeTrustedUnitV1, error) {
+	if actorTaskV2 && profile != RuntimeTrustedProfileKernelCombinedV1 {
+		return RuntimeTrustedUnitV1{}, fmt.Errorf("Actor/Task trusted unit requires KernelCombined")
+	}
+	requirementBits := tobj.ObjectRequirementKernelMemrtV1
+	if actorTaskV2 {
+		requirementBits |= tobj.ObjectRequirementOwnerActorTaskV1
+	}
 	requirements, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64",
-		tobj.ObjectRequirementKernelMemrtV1,
+		requirementBits,
 	)
 	if err != nil {
 		return RuntimeTrustedUnitV1{}, err
@@ -111,6 +150,9 @@ func buildRuntimeTrustedUnitV1(
 	unit := RuntimeTrustedUnitV1{
 		Role: role, Profile: profile, Target: RuntimeTrustedTargetLinuxX64V1,
 		GeneratorVersion: 1,
+	}
+	if actorTaskV2 {
+		unit.GeneratorVersion = 2
 	}
 	var code []byte
 	var rdata []byte
@@ -128,7 +170,7 @@ func buildRuntimeTrustedUnitV1(
 		// __tetra_memrt_freeze_teardown_plan_v5 is the private freeze helper the
 		// coordinator calls, so this lane carries no second implementation.
 		code, rdata, data, symbols, relocs, sites, closedTargets, err =
-			buildRuntimeTrustedMemrtProviderV1(
+			buildRuntimeTrustedMemrtProviderWithActorTaskV2(
 				profile,
 				provider,
 				nil,
@@ -136,6 +178,7 @@ func buildRuntimeTrustedUnitV1(
 				nil,
 				&requirements,
 				&unit,
+				actorTaskV2,
 			)
 		if err != nil {
 			return RuntimeTrustedUnitV1{}, err
@@ -144,7 +187,9 @@ func buildRuntimeTrustedUnitV1(
 		module = "__tetra_lifecycle_coordinator"
 		entryName = "__rtm_lifecycle_coordinator_entry_v1"
 		code, rdata, data, symbols, relocs, sites, closedTargets, err =
-			buildRuntimeTrustedLifecycleCoordinatorV1(profile, &requirements, &unit)
+			buildRuntimeTrustedLifecycleCoordinatorWithActorTaskV2(
+				profile, &requirements, &unit, actorTaskV2,
+			)
 		if err != nil {
 			return RuntimeTrustedUnitV1{}, err
 		}
@@ -171,6 +216,9 @@ func buildRuntimeTrustedUnitV1(
 		RequirementProfile: &requirements,
 		Code:               code, RData: rdata, Data: data,
 		Symbols: symbols, Relocs: relocs,
+	}
+	if actorTaskV2 {
+		unit.Object.CompilerVersion = "tetra-runtime-trusted-unit-actor-task-v2"
 	}
 	if _, err := tobj.MarshalObject(unit.Object); err != nil {
 		return RuntimeTrustedUnitV1{}, fmt.Errorf("runtime trusted unit v1: %w", err)

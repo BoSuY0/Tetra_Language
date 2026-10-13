@@ -491,6 +491,10 @@ func cloneFact(f Fact) Fact {
 	f.DerivedFactIDs = append([]FactID(nil), f.DerivedFactIDs...)
 	f.ReleaseGuardIDs = append([]string(nil), f.ReleaseGuardIDs...)
 	sort.Strings(f.ReleaseGuardIDs)
+	if f.BudgetBytes != nil {
+		budget := *f.BudgetBytes
+		f.BudgetBytes = &budget
+	}
 	if f.ParamIndex != nil {
 		index := *f.ParamIndex
 		f.ParamIndex = &index

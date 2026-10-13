@@ -162,10 +162,56 @@ func runtimeTrustedCoordinatorCombinedExternalClassesV1() (
 	}
 }
 
+// Both native profiles use the same terminal Island proof and teardown. The
+// standalone profile owns only Island; it must not synthesize Kernel owners.
+func runtimeTrustedCoordinatorPresentExternalClassesV1(
+	profile uint32,
+) []runtimeTrustedCoordinatorExternalClassV1 {
+	classes := runtimeTrustedCoordinatorCombinedExternalClassesV1()
+	switch profile {
+	case RuntimeTrustedProfileStandaloneV1:
+		return classes[1:2]
+	case RuntimeTrustedProfileKernelCombinedV1:
+		return classes[:]
+	default:
+		panic("runtime trusted coordinator has unknown external-owner profile")
+	}
+}
+
+func runtimeTrustedCoordinatorPresentExternalMasksV1(profile uint32) (uint64, uint64) {
+	if profile == RuntimeTrustedProfileStandaloneV1 {
+		return 1 << 2, 1 << 3
+	}
+	if profile == RuntimeTrustedProfileKernelCombinedV1 {
+		return 0x0e, 0x1c
+	}
+	panic("runtime trusted coordinator has unknown external-owner profile")
+}
+
 func buildRuntimeTrustedLifecycleCoordinatorV1(
 	profile uint32,
 	requirements *tobj.ObjectRequirementProfileV1,
 	unit *RuntimeTrustedUnitV1,
+) (
+	[]byte,
+	[]byte,
+	[]byte,
+	[]tobj.Symbol,
+	[]tobj.Reloc,
+	[]RuntimeTrustedSiteV1,
+	[]RuntimeTrustedClosedTargetV1,
+	error,
+) {
+	return buildRuntimeTrustedLifecycleCoordinatorWithActorTaskV2(
+		profile, requirements, unit, false,
+	)
+}
+
+func buildRuntimeTrustedLifecycleCoordinatorWithActorTaskV2(
+	profile uint32,
+	requirements *tobj.ObjectRequirementProfileV1,
+	unit *RuntimeTrustedUnitV1,
+	actorTaskV2 bool,
 ) (
 	[]byte,
 	[]byte,
@@ -200,6 +246,11 @@ func buildRuntimeTrustedLifecycleCoordinatorV1(
 	e.jne("fatal")
 
 	e.label("shutdown")
+	if actorTaskV2 {
+		// There is no six-group Actor terminal proof producer yet. The
+		// successor must not cross into the old three-owner freeze path.
+		e.jmp("fatal")
+	}
 	runtimeTrustedSHA256X64EmitterV1{gate: e}.mov64(
 		runtimeTrustedX64R12V1,
 		runtimeTrustedX64RSIV1,
@@ -215,11 +266,36 @@ func buildRuntimeTrustedLifecycleCoordinatorV1(
 	e.code = append(e.code, 0x85, 0xc0) // test eax,eax
 	e.jne("fatal")
 	if profile == RuntimeTrustedProfileStandaloneV1 {
+		// The immutable configuration selects the absent or Island-only path.
+		// A caller-supplied handoff cannot add or remove an external owner.
+		emitter.privilegedLEAV1(2, runtimeTrustedConfigurationBoundMaskOffsetV1, 1, 8)
+		x64 := runtimeTrustedSHA256X64EmitterV1{gate: e}
+		x64.load64(runtimeTrustedX64RAXV1, runtimeTrustedX64R11V1, 0)
+		x64.xor32(runtimeTrustedX64R11V1, runtimeTrustedX64R11V1)
+		appendRuntimeTrustedTest64V1(x64, runtimeTrustedX64RAXV1)
+		e.jne("standalone_island_external")
+		appendRuntimeTrustedRequireZeroV1(x64, runtimeTrustedX64R12V1, e)
 		emitter.buildStandaloneExternalEvidenceV1(profile)
+		x64.xor32(runtimeTrustedX64R12V1, runtimeTrustedX64R12V1)
+		e.jmp("standalone_evidence_ready")
+		e.label("standalone_island_external")
+		appendRuntimeTrustedCmp64Imm32V1(x64, runtimeTrustedX64RAXV1, 1<<2)
+		e.jne("fatal")
+		emitter.buildPresentRuntimeExternalEvidenceV1(profile)
+		x64.mov32Imm(runtimeTrustedX64R12V1, 1)
+		// Both immutable configurations use one authenticated seal site. Keep
+		// their distinct stack frames until the matching replay verifier runs.
+		e.label("standalone_evidence_ready")
 		emitter.wholeVMASealV1(5, runtimeTrustedCoordinatorEvidencePageBytesV1)
+		appendRuntimeTrustedTest64V1(x64, runtimeTrustedX64R12V1)
+		e.jne("standalone_island_verify")
 		emitter.verifyStandaloneExternalEvidenceV1()
+		e.jmp("standalone_external_ready")
+		e.label("standalone_island_verify")
+		emitter.verifyCombinedRuntimeExternalEvidenceV1()
+		e.label("standalone_external_ready")
 	} else {
-		emitter.buildCombinedRuntimeExternalEvidenceV1(profile)
+		emitter.buildPresentRuntimeExternalEvidenceV1(profile)
 		emitter.wholeVMASealV1(5, runtimeTrustedCoordinatorEvidencePageBytesV1)
 		emitter.verifyCombinedRuntimeExternalEvidenceV1()
 	}
@@ -235,7 +311,13 @@ func buildRuntimeTrustedLifecycleCoordinatorV1(
 		runtimeTrustedMemrtControlExternalTeardownV1,
 	)
 	if profile == RuntimeTrustedProfileKernelCombinedV1 {
-		emitter.teardownCombinedRuntimeExternalMappingV1()
+		emitter.teardownPresentRuntimeExternalMappingV1(profile)
+	} else {
+		x64 := runtimeTrustedSHA256X64EmitterV1{gate: e}
+		appendRuntimeTrustedTest64V1(x64, runtimeTrustedX64R12V1)
+		e.je("standalone_external_done")
+		emitter.teardownPresentRuntimeExternalMappingV1(profile)
+		e.label("standalone_external_done")
 	}
 	emitter.authorityCASV1(
 		runtimeTrustedMemrtControlExternalTeardownV1,
@@ -327,7 +409,7 @@ func buildRuntimeTrustedLifecycleCoordinatorV1(
 		relocations, emitter.sites, closed, nil
 }
 
-func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedRuntimeExternalEvidenceV1(
+func (emitter *runtimeTrustedCoordinatorEmitterV1) buildPresentRuntimeExternalEvidenceV1(
 	profile uint32,
 ) {
 	e := &emitter.gate
@@ -339,15 +421,21 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedRuntimeExternalE
 	appendRuntimeTrustedRequireNonzeroV1(x64, runtimeTrustedX64R12V1, e)
 	appendRuntimeTrustedRequireDwordV1(x64, runtimeTrustedX64R12V1, 0, 1, e)
 	appendRuntimeTrustedRequireDwordV1(x64, runtimeTrustedX64R12V1, 4, 192, e)
-	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R12V1, 8, 0x0e, e)
-	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R12V1, 16, 0x1c, e)
+	boundMask, presentMask := runtimeTrustedCoordinatorPresentExternalMasksV1(profile)
+	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R12V1, 8, boundMask, e)
+	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R12V1, 16, presentMask, e)
 	emitter.privilegedLEAV1(2, 480, 1, 8)
-	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R11V1, 0, 0x1c, e)
+	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R11V1, 0, presentMask, e)
 	x64.xor32(runtimeTrustedX64R11V1, runtimeTrustedX64R11V1)
 	emitter.privilegedLEAV1(2, 488, 1, 8)
-	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R11V1, 0, 0x0e, e)
+	appendRuntimeTrustedRequireQwordV1(x64, runtimeTrustedX64R11V1, 0, boundMask, e)
 	x64.xor32(runtimeTrustedX64R11V1, runtimeTrustedX64R11V1)
-	classes := runtimeTrustedCoordinatorCombinedExternalClassesV1()
+	if profile == RuntimeTrustedProfileStandaloneV1 {
+		emitter.requireZeroQwordsV1(runtimeTrustedX64R12V1, 24, 3)
+		emitter.requireZeroQwordsV1(runtimeTrustedX64R12V1, 72, 7)
+		emitter.requireZeroQwordsV1(runtimeTrustedX64R12V1, 160, 4)
+	}
+	classes := runtimeTrustedCoordinatorPresentExternalClassesV1(profile)
 	for _, class := range classes {
 		appendRuntimeTrustedRequireQwordV1(
 			x64,
@@ -381,6 +469,18 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedRuntimeExternalE
 			class.handoffLayoutOffset,
 			e,
 		)
+		// These three directory-entry classes share the frozen domain-owner
+		// contract. A nonzero caller digest alone is not proof of that contract.
+		emitter.privilegedLEAV1(2, 144, 1, 32)
+		appendRuntimeTrustedRequireDigestEqualV1(
+			x64,
+			runtimeTrustedX64R12V1,
+			class.handoffLayoutOffset,
+			runtimeTrustedX64R11V1,
+			0,
+			e,
+		)
+		x64.xor32(runtimeTrustedX64R11V1, runtimeTrustedX64R11V1)
 		appendRuntimeTrustedCopy32V1(
 			x64,
 			runtimeTrustedX64RSPV1,
@@ -390,7 +490,7 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedRuntimeExternalE
 		)
 	}
 	emitter.replayCombinedFreezeReceiptV1()
-	emitter.validateCombinedExternalExtentsV1()
+	emitter.validatePresentExternalExtentsV1(profile)
 
 	// Validate, downgrade and hash the exact present mappings in fixed terminal
 	// rank order: RUNTIME, ISLAND, REQUEST.
@@ -420,13 +520,15 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedRuntimeExternalE
 		)
 	}
 
-	emitter.sha256ToStackV1(
-		runtimeTrustedX64R12V1,
-		0,
-		runtimeabi.KernelCombinedTerminalProofBytesV1,
-		runtimeTrustedCoordinatorKernelTerminalProofStackOffsetV1,
-	)
-	emitter.buildCombinedRuntimeChildReceiptV1()
+	if profile == RuntimeTrustedProfileKernelCombinedV1 {
+		emitter.sha256ToStackV1(
+			runtimeTrustedX64R12V1,
+			0,
+			runtimeabi.KernelCombinedTerminalProofBytesV1,
+			runtimeTrustedCoordinatorKernelTerminalProofStackOffsetV1,
+		)
+		emitter.buildCombinedRuntimeChildReceiptV1()
+	}
 	for _, class := range classes {
 		emitter.buildCombinedExternalTerminalProofV1(class)
 	}
@@ -1675,7 +1777,9 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) finalizeCombinedIslandMerkleV
 	e.label("combined_island_merkle_complete")
 }
 
-func (emitter *runtimeTrustedCoordinatorEmitterV1) validateCombinedExternalExtentsV1() {
+func (emitter *runtimeTrustedCoordinatorEmitterV1) validatePresentExternalExtentsV1(
+	profile uint32,
+) {
 	e := &emitter.gate
 	x64 := runtimeTrustedSHA256X64EmitterV1{gate: e}
 	emitter.privilegedLEAV1(3, 0, 9, 4096)
@@ -1692,7 +1796,7 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) validateCombinedExternalExten
 	)
 	x64.xor32(runtimeTrustedX64R11V1, runtimeTrustedX64R11V1)
 
-	classes := runtimeTrustedCoordinatorCombinedExternalClassesV1()
+	classes := runtimeTrustedCoordinatorPresentExternalClassesV1(profile)
 	for index, class := range classes {
 		prefix := fmt.Sprintf("combined_external_extent_%d", index)
 		x64.load64(
@@ -2156,7 +2260,8 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedFreezeSetAndPlan
 ) {
 	e := &emitter.gate
 	x64 := runtimeTrustedSHA256X64EmitterV1{gate: e}
-	classes := runtimeTrustedCoordinatorCombinedExternalClassesV1()
+	classes := runtimeTrustedCoordinatorPresentExternalClassesV1(profile)
+	boundMask, presentMask := runtimeTrustedCoordinatorPresentExternalMasksV1(profile)
 	emitter.privilegedLEAV1(
 		5,
 		runtimeTrustedCoordinatorFreezeSetEvidenceOffsetV1,
@@ -2187,8 +2292,8 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) buildCombinedFreezeSetAndPlan
 	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 16, 1)
 	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 24, 1)
 	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 32, 1)
-	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 40, 0x0e)
-	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 48, 0x1c)
+	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 40, uint32(boundMask))
+	appendRuntimeTrustedStoreQwordImmV1(x64, runtimeTrustedX64R8V1, 48, uint32(presentMask))
 	appendRuntimeTrustedStoreDwordImmV1(x64, runtimeTrustedX64R8V1, 56, uint32(len(classes)))
 	emitter.copyConfigurationProfileV1(profile, runtimeTrustedX64R8V1, 60)
 	emitter.copyConfigurationDigestV1(400, runtimeTrustedX64R8V1, 64)
@@ -2495,10 +2600,12 @@ func (emitter *runtimeTrustedCoordinatorEmitterV1) revalidateCombinedRuntimeEvid
 	)
 }
 
-func (emitter *runtimeTrustedCoordinatorEmitterV1) teardownCombinedRuntimeExternalMappingV1() {
+func (emitter *runtimeTrustedCoordinatorEmitterV1) teardownPresentRuntimeExternalMappingV1(
+	profile uint32,
+) {
 	e := &emitter.gate
 	x64 := runtimeTrustedSHA256X64EmitterV1{gate: e}
-	classes := runtimeTrustedCoordinatorCombinedExternalClassesV1()
+	classes := runtimeTrustedCoordinatorPresentExternalClassesV1(profile)
 	for index, class := range classes {
 		attemptLabel := fmt.Sprintf("combined_post_root_attempt_%d", index)
 		stableLabel := fmt.Sprintf("combined_post_root_stable_%d", index)

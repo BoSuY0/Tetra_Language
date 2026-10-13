@@ -567,6 +567,9 @@ func callResultPath(call *frontend.CallExpr) string {
 	if _, ok := makeSliceElem(name); ok {
 		return syntheticCallPath("alloc", call)
 	}
+	if name == "core.collection_new" {
+		return syntheticCallPath("alloc", call)
+	}
 	if name == "core.__alloc_bytes_internal" {
 		return syntheticCallPath("raw_alloc", call)
 	}
@@ -675,6 +678,8 @@ func exprPath(expr frontend.Expr) string {
 		return stringLiteralPath(string(e.Value))
 	case *frontend.CallExpr:
 		return callResultPath(e)
+	case *frontend.MatchExpr:
+		return e.ResultLocal
 	case *frontend.TryExpr:
 		return exprPath(e.X)
 	case *frontend.AwaitExpr:

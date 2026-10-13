@@ -2,6 +2,7 @@ package allocplan
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -230,7 +231,8 @@ func releaseDescriptorDirectGuardIDs(
 			out = append(out, guard.ID)
 		}
 	}
-	return canonicalStrings(out)
+	// The payloads of one enum case share that case's tag guard.
+	return slices.Compact(canonicalStrings(out))
 }
 
 func releaseBindingsFromEvidence(

@@ -10,6 +10,7 @@ func (instr IRInstr) HasReleaseAuthorityV1() bool {
 		instr.HasOwnerToken || instr.HasConsumeOwnerToken ||
 		instr.ReleaseKind != "" ||
 		instr.ReleaseLeafPath != "" || instr.ReleaseLeafDescriptor != "" ||
+		len(instr.IslandResultPlansV2) != 0 ||
 		instr.ReleasePlan != (IRReleasePlanRefV1{}) ||
 		instr.ReleaseProducePlan != (IRReleasePlanRefV1{}) ||
 		instr.ReleaseTransferPlan != (IRReleasePlanRefV1{}) ||

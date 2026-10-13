@@ -21,11 +21,11 @@ uses io:
 `)
 	got := cleanupKindsOwners(fn.CleanupPlan)
 	want := []string{
-		"defer:defer:line 6:7",
+		"defer:defer:line 6:5",
 		"defer:defer:line 4:5",
 	}
-	if !reflect.DeepEqual(got[:2], want) {
-		t.Fatalf("cleanup order = %#v, want prefix %#v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("cleanup order = %#v, want %#v", got, want)
 	}
 }
 
@@ -46,6 +46,54 @@ uses alloc, mem, io:
 	}
 	if !reflect.DeepEqual(got[:2], want) {
 		t.Fatalf("cleanup order = %#v, want prefix %#v", got, want)
+	}
+}
+
+func TestDeterministicCleanupPlanDeferredOwnedDropsRunAtExitLIFO(t *testing.T) {
+	prog := cleanupPlanCanonicalProgram(t, `
+func main() -> Int
+uses alloc, mem:
+    let first: []u8 = core.make_u8(4)
+    defer:
+        drop(first)
+    let before: Int = first.len
+    let second: []u8 = core.make_u8(8)
+    defer:
+        drop(second)
+    return before - 4
+`)
+	fn := cleanupFindFunction(t, prog, "main")
+	for _, op := range fn.Ops {
+		if op.Kind == OpRelease {
+			t.Fatalf("deferred drop ran at registration: %#v", op)
+		}
+	}
+	var got []string
+	bindings := map[string]int{}
+	for _, action := range fn.CleanupPlan {
+		if !hasSourceEdge(action, "return@") {
+			continue
+		}
+		if action.Kind == cleanupKindOwnedAllocation {
+			t.Fatalf("deferred owner also has automatic cleanup: %#v", action)
+		}
+		if action.Kind != cleanupKindDeferredOwned {
+			continue
+		}
+		got = append(got, action.OwnerPath)
+		bindings[action.ReleaseBindingID]++
+		if action.Block == "" || action.AfterOp == "" {
+			t.Fatalf("deferred cleanup lacks an exit identity: %#v", action)
+		}
+	}
+	want := []string{"second", "first"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("deferred cleanup order = %#v, want %#v", got, want)
+	}
+	for binding, count := range bindings {
+		if binding == "" || count != 1 {
+			t.Fatalf("deferred binding %q appears %d times", binding, count)
+		}
 	}
 }
 
@@ -115,7 +163,7 @@ uses alloc, mem:
 		"return@line 15:13": false,
 		"return@line 17:13": false,
 		"return@line 19:13": false,
-		"return@line 20:11": false,
+		"return@line 20:9":  false,
 	}
 	for _, action := range fn.CleanupPlan {
 		if action.Kind != cleanupKindOwnedAllocation || action.OwnerPath != "p" {
@@ -377,6 +425,34 @@ func cleanupPlanProgram(t *testing.T, src string) *Program {
 	checked, err := semantics.Check(ast)
 	if err != nil {
 		t.Fatalf("Check: %v", err)
+	}
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
+	}
+	return prog
+}
+
+func cleanupPlanCanonicalProgram(t *testing.T, src string) *Program {
+	t.Helper()
+	ast, err := frontend.Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	file := &frontend.FileAST{
+		Enums: ast.Enums, Structs: ast.Structs, Funcs: ast.Funcs,
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		Files:    []*frontend.FileAST{file},
+		ByModule: map[string]*frontend.FileAST{"": file},
+	}, semantics.CheckOptions{
+		RequireMain: true, CanonicalAggregateReleaseV1: true,
+	})
+	if err != nil {
+		t.Fatalf("CheckWorldOpt: %v", err)
 	}
 	prog, err := FromCheckedProgram(checked)
 	if err != nil {

@@ -63,6 +63,37 @@ func BuildObjectWithDataPrefix(
 	opt x64.CodegenOptions,
 	options Options,
 ) (*tobj.Object, error) {
+	return buildObjectWithDataPrefixV3(funcs, dataPrefix, emit, opt, options, nil)
+}
+
+// BuildObjectWithDataPrefixAndCodeWitnessV3 retains emission boundaries and
+// fixups. A caller must separately authenticate the checked IR and complete
+// input set; this return value alone is not source provenance.
+func BuildObjectWithDataPrefixAndCodeWitnessV3(
+	funcs []ir.IRFunc,
+	dataPrefix [][]byte,
+	emit EmitFunc,
+	opt x64.CodegenOptions,
+	options Options,
+) (*tobj.Object, *P68CodeWitnessV3, error) {
+	witness := &P68CodeWitnessV3{}
+	obj, err := buildObjectWithDataPrefixV3(
+		funcs, dataPrefix, emit, opt, options, witness,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return obj, witness, nil
+}
+
+func buildObjectWithDataPrefixV3(
+	funcs []ir.IRFunc,
+	dataPrefix [][]byte,
+	emit EmitFunc,
+	opt x64.CodegenOptions,
+	options Options,
+	witness *P68CodeWitnessV3,
+) (*tobj.Object, error) {
 	if len(funcs) == 0 {
 		return nil, fmt.Errorf("missing IR functions")
 	}
@@ -70,6 +101,7 @@ func BuildObjectWithDataPrefix(
 		return nil, fmt.Errorf("missing emit function")
 	}
 	functionSigs := make(map[string]ir.IRFunc, len(funcs))
+	var functionExtents []P68FunctionExtentV3
 	for _, fn := range funcs {
 		if fn.Name == "" {
 			return nil, fmt.Errorf("function name is empty")
@@ -124,6 +156,11 @@ func BuildObjectWithDataPrefix(
 		}
 		if err := emit(e, fn, &dataBlobs, &leaPatches, &callPatches, importPatchesPtr, opt); err != nil {
 			return nil, err
+		}
+		if witness != nil {
+			functionExtents = append(functionExtents, p68FunctionExtentV3(
+				fn.Name, funcOffsets[fn.Name], e.Buf,
+			))
 		}
 	}
 	if err := e.ValidateEmittedISARequirement(opt); err != nil {
@@ -264,12 +301,19 @@ func BuildObjectWithDataPrefix(
 		symbols = append(symbols, sym)
 	}
 
-	return &tobj.Object{
+	obj := &tobj.Object{
 		EmittedISARequirement: emittedISARequirementAttestation(
 			e.EmittedISARequirement(),
 		),
 		Code: code, RData: rdata, Data: data, Symbols: symbols, Relocs: relocs,
-	}, nil
+	}
+	if witness != nil {
+		if err := witness.captureV3(obj, functionExtents, callPatches,
+			importPatches, leaPatches); err != nil {
+			return nil, err
+		}
+	}
+	return obj, nil
 }
 
 func emittedISARequirementAttestation(

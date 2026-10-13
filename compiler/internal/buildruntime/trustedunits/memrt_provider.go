@@ -80,9 +80,10 @@ type runtimeTrustedGateEmitterV1 struct {
 	patches         []runtimeTrustedGatePatchV1
 	rootSlotPatchAt []uint32
 	sites           []RuntimeTrustedSiteV1
+	actorTaskV2     bool
 }
 
-func buildRuntimeTrustedMemrtProviderV1(
+func buildRuntimeTrustedMemrtProviderWithActorTaskV2(
 	profile uint32,
 	provider *tobj.Object,
 	codePrefix []byte,
@@ -90,6 +91,7 @@ func buildRuntimeTrustedMemrtProviderV1(
 	freezeRootSlotPatchAt []uint32,
 	requirements *tobj.ObjectRequirementProfileV1,
 	unit *RuntimeTrustedUnitV1,
+	actorTaskV2 bool,
 ) (
 	[]byte,
 	[]byte,
@@ -135,7 +137,7 @@ func buildRuntimeTrustedMemrtProviderV1(
 			)
 		}
 		gate, diagnosticPatchAt, rootSlotPatchAt, gateSites, err :=
-			buildRuntimeTrustedMemrtGateV1(contract, profile)
+			buildRuntimeTrustedMemrtGateWithActorTaskV2(contract, profile, actorTaskV2)
 		if err != nil {
 			return nil, nil, nil, nil, nil, nil, nil, err
 		}
@@ -171,7 +173,7 @@ func buildRuntimeTrustedMemrtProviderV1(
 		providerCode = append(providerCode, 0)
 	}
 	providerEntryOffset := uint32(len(providerCode))
-	dispatcher, err := buildRuntimeTrustedMemrtDispatcherV1()
+	dispatcher, err := buildRuntimeTrustedMemrtDispatcherWithActorTaskV2(actorTaskV2)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, nil, err
 	}
@@ -451,6 +453,12 @@ func buildRuntimeTrustedMemrtProviderV1(
 }
 
 func buildRuntimeTrustedMemrtDispatcherV1() (runtimeTrustedMemrtDispatcherV1, error) {
+	return buildRuntimeTrustedMemrtDispatcherWithActorTaskV2(false)
+}
+
+func buildRuntimeTrustedMemrtDispatcherWithActorTaskV2(
+	actorTaskV2 bool,
+) (runtimeTrustedMemrtDispatcherV1, error) {
 	emitter := runtimeTrustedGateEmitterV1{labels: make(map[string]int)}
 	// Internal ABI: operation 1 initializes through out_binding16 in rsi;
 	// operation 2 performs the already-authorized frozen shutdown handoff;
@@ -458,7 +466,11 @@ func buildRuntimeTrustedMemrtDispatcherV1() (runtimeTrustedMemrtDispatcherV1, er
 	emitter.code = append(emitter.code, 0x83, 0xff, 0x01) // cmp edi,1
 	emitter.je("init")
 	emitter.code = append(emitter.code, 0x83, 0xff, 0x02) // cmp edi,2
-	emitter.je("shutdown")
+	if actorTaskV2 {
+		emitter.je("fatal") // no Actor terminal proof or private shutdown authority
+	} else {
+		emitter.je("shutdown")
+	}
 	emitter.code = append(emitter.code, 0x83, 0xff, 0x03) // cmp edi,3
 	emitter.je("trim")
 	emitter.label("fatal")
@@ -571,7 +583,17 @@ func buildRuntimeTrustedMemrtGateV1(
 	contract runtimeabi.MemoryRuntimeV2SymbolContract,
 	profile uint32,
 ) ([]byte, uint32, []uint32, []RuntimeTrustedSiteV1, error) {
-	emitter := runtimeTrustedGateEmitterV1{labels: make(map[string]int)}
+	return buildRuntimeTrustedMemrtGateWithActorTaskV2(contract, profile, false)
+}
+
+func buildRuntimeTrustedMemrtGateWithActorTaskV2(
+	contract runtimeabi.MemoryRuntimeV2SymbolContract,
+	profile uint32,
+	actorTaskV2 bool,
+) ([]byte, uint32, []uint32, []RuntimeTrustedSiteV1, error) {
+	emitter := runtimeTrustedGateEmitterV1{
+		labels: make(map[string]int), actorTaskV2: actorTaskV2,
+	}
 	emitter.code = append(emitter.code, 0x4c, 0x8d, 0x1d, 0, 0, 0, 0) // lea r11,[rip+authority]
 	emitter.code = append(emitter.code, 0x4d, 0x8b, 0x13)             // mov r10,[r11]
 	if contract.Name == runtimeabi.MemoryRuntimeInitV2Symbol {
@@ -1022,18 +1044,22 @@ func (emitter *runtimeTrustedGateEmitterV1) appendRootLifecycleConfigurationBind
 			emitter,
 		)
 	case RuntimeTrustedProfileKernelCombinedV1:
+		boundMask, presentMask := uint64(0x0e), uint64(0x1c)
+		if emitter.actorTaskV2 {
+			boundMask, presentMask = 0x0f, 0x1e
+		}
 		appendRuntimeTrustedRequireQwordV1(
 			x64,
 			runtimeTrustedX64R11V1,
 			runtimeTrustedConfigurationBoundMaskOffsetV1,
-			0x0e,
+			boundMask,
 			emitter,
 		)
 		appendRuntimeTrustedRequireQwordV1(
 			x64,
 			runtimeTrustedX64R11V1,
 			runtimeTrustedConfigurationPresentMaskOffsetV1,
-			0x1c,
+			presentMask,
 			emitter,
 		)
 		appendRuntimeTrustedRequireDigestNonzeroV1(

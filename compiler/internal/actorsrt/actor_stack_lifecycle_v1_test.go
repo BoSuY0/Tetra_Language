@@ -28,6 +28,21 @@ type schedulerActorFixtureV2 struct {
 
 func newSchedulerActorFixtureV2(t *testing.T, workerCount uint32) schedulerActorFixtureV2 {
 	t.Helper()
+	fixture := newUnpublishedSchedulerActorFixtureV2(t, workerCount)
+	publication, err := fixture.scheduler.PublishActorReadyV2(fixture.ordinal, fixture.generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.publication = publication
+	return fixture
+}
+
+// newUnpublishedSchedulerActorFixtureV2 admits the Actor stack and leaves its
+// activation ticket DORMANT before the INITIAL_READY publication.
+func newUnpublishedSchedulerActorFixtureV2(
+	t *testing.T, workerCount uint32,
+) schedulerActorFixtureV2 {
+	t.Helper()
 	owner := openActorRuntimeOwnerForTestV1(t)
 	foundation, err := owner.ReserveActorTaskSlotFoundationV1(ActorSlotKindActorV1)
 	if err != nil {
@@ -99,14 +114,10 @@ func newSchedulerActorFixtureV2(t *testing.T, workerCount uint32) schedulerActor
 	); err != nil {
 		t.Fatal(err)
 	}
-	publication, err := scheduler.PublishActorReadyV2(foundation.Ordinal, foundation.Generation)
-	if err != nil {
-		t.Fatal(err)
-	}
 	return schedulerActorFixtureV2{
 		owner: owner, scheduler: scheduler, queue: queue, workers: workers,
 		ordinal: foundation.Ordinal, generation: foundation.Generation,
-		slot: &record.Slot, shadowBase: shadowBase, publication: publication,
+		slot: &record.Slot, shadowBase: shadowBase,
 	}
 }
 

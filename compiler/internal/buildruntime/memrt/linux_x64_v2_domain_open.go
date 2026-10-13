@@ -41,7 +41,7 @@ const (
 	domainOpenLocalParentOwnerHandle            = -216
 	domainOpenLocalParentOwnerGeneration        = -224
 	domainOpenLocalAuthority                    = -232
-	domainOpenFrameBytes                        = 240
+	domainOpenFrameBytes                        = domainActorFrameBytes
 	domainOpenStackBudget                       = 16
 	domainOpenStackOut                          = 24
 )
@@ -97,7 +97,7 @@ func emitMemoryRuntimeDomainOpenV2(e *x64.Emitter) []tobj.Reloc {
 	emitDomainOpenValidateInputs(e, failAt)
 	emitDomainDirectoryOperationAcquire(e, domainOpenLocalRoot, failAt)
 	emitDomainSetFlag(e, domainOpenLocalHeld)
-	emitDomainResolveTypedOwner(e, domainOwnerLocals{
+	ownerLocals := domainOwnerLocals{
 		root:                  domainOpenLocalRoot,
 		ownerKind:             domainOpenLocalOwnerKind,
 		ownerHandle:           domainOpenLocalOwnerHandle,
@@ -107,10 +107,14 @@ func emitMemoryRuntimeDomainOpenV2(e *x64.Emitter) []tobj.Reloc {
 		parentOwnerHandle:     domainOpenLocalParentOwnerHandle,
 		parentOwnerGeneration: domainOpenLocalParentOwnerGeneration,
 		failAt:                failAt,
-	})
+		relocs:                &relocs,
+	}
 	emitWorkerAcquireRegistryLock(e, domainOpenLocalRoot)
 	emitDomainSetFlag(e, domainOpenLocalLocked)
 	emitDomainRequireActiveLifecycle(e, domainOpenLocalRoot, true, failAt, nil)
+	// Resolve the owner and its complete pair only under the registry lock.
+	// Two openers cannot both observe an unbound row and issue separate domains.
+	emitDomainResolveTypedOwner(e, ownerLocals)
 	emitDomainOpenResolveParent(e, failAt)
 	emitDomainEnsureArena(e, failAt)
 	emitDomainReserveSlot(e, failAt)
@@ -183,8 +187,9 @@ func emitDomainOpenRequireOut(e *x64.Emitter, failAt int) {
 }
 
 // emitDomainOpenValidateInputs enforces the exact kind/owner pairs, the
-// nonzero owner identity and the fixed per-class budget. PROCESS, TASK,
-// ACTOR and ISLAND kinds are not openable through this provider.
+// nonzero owner identity and the per-class budget. Island capacity is checked
+// again against the authenticated row before any domain slot is reserved.
+// PROCESS is the embedded root and cannot be opened as a child domain.
 func emitDomainOpenValidateInputs(e *x64.Emitter, failAt int) {
 	for _, local := range []int32{
 		domainOpenLocalParent, domainOpenLocalParentAuthority,
@@ -211,6 +216,10 @@ func emitDomainOpenValidateInputs(e *x64.Emitter, failAt int) {
 		invalidAts = append(invalidAts, e.JnzRel32())
 		if class.ownerKind == runtimeabi.MemoryDomainOwnerRuntimeV2 {
 			invalidAts = append(invalidAts, emitDomainOpenRuntimeBudget(e)...)
+		} else if class.island {
+			e.MovRaxFromRbpDisp(domainOpenLocalBudget)
+			e.CmpRaxImm32(int32(runtimeabi.MemoryIslandCapacityMaxBytesV2))
+			invalidAts = append(invalidAts, e.JaRel32())
 		} else {
 			emitDomainMovRdxImm64(e, class.budget)
 			e.MovRaxFromRbpDisp(domainOpenLocalBudget)

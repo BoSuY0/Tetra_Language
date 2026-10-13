@@ -26,14 +26,14 @@ const (
 	domainCloseLocalHeld                  = -120
 	domainCloseLocalLocked                = -128
 	domainCloseLocalOwnerRow              = -136
-	domainCloseFrameBytes                 = 144
+	domainCloseFrameBytes                 = domainActorFrameBytes
 )
 
 // emitMemoryRuntimeDomainCloseV2 implements the successor domain_close:
 // lifecycle gate, argument shape, a held directory operation, the
-// authenticated typed owner row in its CLOSING (or rolled-back OPENING)
-// phase, then under the registry lock the exact pair and typed owner of
-// the slot (mismatch is fatal MEMRT2016), close-first publication of
+// registry lock, then the authenticated typed owner row in its CLOSING (or
+// rolled-back OPENING) phase and the exact pair and typed owner of the slot
+// (mismatch is fatal MEMRT2016), close-first publication of
 // CLOSING, the BUSY and DOMAIN_NOT_EMPTY admissions that keep CLOSING, and
 // the checked release of the parent, root and arena counts (violations are
 // fatal MEMRT2017).
@@ -72,6 +72,11 @@ func emitMemoryRuntimeDomainCloseV2(e *x64.Emitter) []tobj.Reloc {
 	emitDomainRequireActiveLifecycle(e, domainCloseLocalRoot, false, failAt, nil)
 	emitDomainDirectoryOperationAcquire(e, domainCloseLocalRoot, failAt)
 	emitDomainSetFlag(e, domainCloseLocalHeld)
+	emitWorkerAcquireRegistryLock(e, domainCloseLocalRoot)
+	emitDomainSetFlag(e, domainCloseLocalLocked)
+	emitDomainRequireActiveLifecycle(e, domainCloseLocalRoot, true, failAt, nil)
+	// Pair authentication and clearing share this lock. Another close must
+	// never observe the two-word owner pair halfway through its zeroing.
 	emitDomainResolveTypedOwner(e, domainOwnerLocals{
 		root:            domainCloseLocalRoot,
 		ownerKind:       domainCloseLocalOwnerKind,
@@ -82,10 +87,8 @@ func emitMemoryRuntimeDomainCloseV2(e *x64.Emitter) []tobj.Reloc {
 		row:             domainCloseLocalOwnerRow,
 		failAt:          failAt,
 		closing:         true,
+		relocs:          &relocs,
 	})
-	emitWorkerAcquireRegistryLock(e, domainCloseLocalRoot)
-	emitDomainSetFlag(e, domainCloseLocalLocked)
-	emitDomainRequireActiveLifecycle(e, domainCloseLocalRoot, true, failAt, nil)
 	emitDomainResolveOpenHandle(e, domainHandleLocals{
 		handle:       domainCloseLocalDomain,
 		root:         domainCloseLocalRoot,
@@ -146,6 +149,14 @@ func emitDomainCloseValidateInputs(e *x64.Emitter, failAt int) {
 // to the domain (else STALE_HANDLE) and then the exact authority and typed
 // owner recorded in the slot; any disagreement is fatal MEMRT2016.
 func emitDomainCloseAuthenticate(e *x64.Emitter, failAt int) {
+	emitDomainCloseAuthenticateWithOwnerFailure(e, failAt, func() {
+		emitDomainFatal(e, runtimeabi.MemoryRuntimeV2DomainCloseOwnerFatalDiagnosticCode)
+	})
+}
+
+// Capability operations must release their valid operation pin before their
+// own fatal diagnostic. Domain close retains its original MEMRT2016 suffix.
+func emitDomainCloseAuthenticateWithOwnerFailure(e *x64.Emitter, failAt int, ownerFailure func()) {
 	emitDomainAuthoritySlotAddressToRax(e, domainCloseLocalRoot, domainCloseLocalOrdinal)
 	e.MovMem64RbpDispRax(domainCloseLocalAuthoritySlot)
 	e.MovRdiRax()
@@ -201,7 +212,7 @@ func emitDomainCloseAuthenticate(e *x64.Emitter, failAt int) {
 	for _, at := range fatalAts {
 		patchMemoryRuntimeJump(e, at, len(e.Buf))
 	}
-	emitDomainFatal(e, runtimeabi.MemoryRuntimeV2DomainCloseOwnerFatalDiagnosticCode)
+	ownerFailure()
 	patchMemoryRuntimeJump(e, matchedAt, len(e.Buf))
 }
 

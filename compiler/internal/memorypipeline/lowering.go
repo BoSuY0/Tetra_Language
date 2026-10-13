@@ -15,11 +15,53 @@ func (s *State) ApplyLowering(
 	program *ir.IRProgram,
 	evidence loweringevidence.Evidence,
 ) error {
+	// A checked Build latch is the normal source of this route. Public rows
+	// and evidence can only force the checked candidate path to refuse; they
+	// cannot authorize it without that private Build seal.
+	loopCandidate := len(evidence.LoopCurrentOwnerPhysicalV1) != 0
+	if s != nil {
+		loopCandidate = loopCandidate || s.loopCurrentOwnerPhiV1 ||
+			s.loopCurrentOwnerBuildSealV1 != nil ||
+			s.loopCurrentOwnerSealV1 != nil ||
+			programHasLoopCurrentOwnerPhiV1(s.PLIR) ||
+			s.Plan != nil && (len(s.Plan.LoopCurrentOwnerPhisV1) != 0 ||
+				len(s.Plan.LoopCurrentOwnerPhysicalV1) != 0)
+	}
+	return s.applyLoweringWithLoopCandidateV1(program, evidence, loopCandidate)
+}
+
+// ApplyLoopCurrentOwnerCandidateLoweringV1 stages a private physical-loop
+// candidate after complete source and IR replay. Public ApplyLowering uses
+// the same checked path; facade and final output remain quarantined.
+func (s *State) ApplyLoopCurrentOwnerCandidateLoweringV1(
+	program *ir.IRProgram,
+	evidence loweringevidence.Evidence,
+) error {
+	return s.applyLoweringWithLoopCandidateV1(program, evidence, true)
+}
+
+func (s *State) applyLoweringWithLoopCandidateV1(
+	program *ir.IRProgram,
+	evidence loweringevidence.Evidence,
+	loopCandidate bool,
+) error {
 	if s == nil {
 		return fmt.Errorf("memorypipeline: nil state")
 	}
-	if err := s.requirePhaseAtLeast(PhasePlanned); err != nil {
-		return err
+	if s.Phase != PhasePlanned {
+		return fmt.Errorf("memorypipeline: lowering requires planned phase, got %q", s.Phase)
+	}
+	if loopCandidate {
+		if err := s.loopCurrentOwnerBuildSealV1.verify(s); err != nil {
+			return err
+		}
+		if len(evidence.LoopCurrentOwnerPhysicalV1) == 0 {
+			return fmt.Errorf("memorypipeline: loop current owner candidate has no physical row")
+		}
+	} else {
+		if err := s.RefuseLoopCurrentOwnerPhysicalV1(); err != nil {
+			return err
+		}
 	}
 	if s.Plan == nil {
 		return fmt.Errorf("memorypipeline: missing allocation plan")
@@ -27,15 +69,61 @@ func (s *State) ApplyLowering(
 	if program == nil {
 		return fmt.Errorf("memorypipeline: missing lowering result")
 	}
-	if err := fromlowering.AddFacts(s.Graph, evidence); err != nil {
-		return err
+	if s.Graph == nil {
+		return fmt.Errorf("memorypipeline: missing memory fact graph")
+	}
+	if len(s.Plan.GuardedConsumeViewCFGV3) != 0 {
+		if err := allocplan.VerifyReleasePlanForProgram(s.Plan, s.PLIR); err != nil {
+			return fmt.Errorf("memorypipeline: V3 checked source replay: %w", err)
+		}
+	}
+	// Guarded physical rows come from canonical lower before optimization.
+	// Check their complete source and IR linkage before changing the graph,
+	// plan, or phase. A later IR mutation must compare with this retained copy.
+	candidatePlan := allocplan.ClonePlan(s.Plan)
+	candidatePlan.GuardedConsumePhysicalV2 = make(
+		[]allocplan.GuardedConsumePhysicalV2,
+		len(evidence.GuardedConsumePhysicalV2),
+	)
+	for index, row := range evidence.GuardedConsumePhysicalV2 {
+		candidatePlan.GuardedConsumePhysicalV2[index] =
+			allocplan.CloneGuardedConsumePhysicalV2(row)
+	}
+	if len(evidence.GuardedConsumeViewPhysicalV3) != 0 {
+		candidatePlan.GuardedConsumeViewPhysicalV3 = make(
+			[]allocplan.GuardedConsumeViewPhysicalV3,
+			len(evidence.GuardedConsumeViewPhysicalV3),
+		)
+		for index, row := range evidence.GuardedConsumeViewPhysicalV3 {
+			candidatePlan.GuardedConsumeViewPhysicalV3[index] =
+				allocplan.CloneGuardedConsumeViewPhysicalV3(row)
+		}
+	}
+	if len(evidence.LoopCurrentOwnerPhysicalV1) != 0 {
+		candidatePlan.LoopCurrentOwnerPhysicalV1 = make(
+			[]allocplan.LoopCurrentOwnerPhysicalV1,
+			len(evidence.LoopCurrentOwnerPhysicalV1),
+		)
+		for index, row := range evidence.LoopCurrentOwnerPhysicalV1 {
+			candidatePlan.LoopCurrentOwnerPhysicalV1[index] =
+				allocplan.CloneLoopCurrentOwnerPhysicalV1(row)
+		}
+	}
+	if err := allocplan.VerifyGuardedConsumePhysicalIRV2(candidatePlan, program); err != nil {
+		return fmt.Errorf("memorypipeline: %w", err)
+	}
+	if err := allocplan.VerifyGuardedConsumeViewPhysicalIRV3(candidatePlan, program); err != nil {
+		return fmt.Errorf("memorypipeline: %w", err)
+	}
+	if err := allocplan.VerifyLoopCurrentOwnerPhysicalIRV1(candidatePlan, program); err != nil {
+		return fmt.Errorf("memorypipeline: %w", err)
 	}
 	rows := map[string]loweringevidence.Allocation{}
 	for _, row := range evidence.Allocations {
 		rows[loweringKey(row.Function, row.AllocationID)] = row
 	}
-	for fnIndex := range s.Plan.Functions {
-		fn := &s.Plan.Functions[fnIndex]
+	for fnIndex := range candidatePlan.Functions {
+		fn := &candidatePlan.Functions[fnIndex]
 		for allocIndex := range fn.Allocations {
 			alloc := &fn.Allocations[allocIndex]
 			row, ok := rows[loweringKey(fn.Name, alloc.ID)]
@@ -58,12 +146,46 @@ func (s *State) ApplyLowering(
 			)
 		}
 	}
-	if err := allocplan.VerifyLowered(s.Plan); err != nil {
+	if err := allocplan.VerifyLowered(candidatePlan); err != nil {
 		return err
 	}
-	if err := s.attachLoweringToPlanFacts(rows); err != nil {
+	candidateGraph := s.Graph.Clone()
+	if candidateGraph == nil {
+		return fmt.Errorf("memorypipeline: missing memory fact graph clone")
+	}
+	if err := fromlowering.AddFacts(candidateGraph, evidence); err != nil {
 		return err
 	}
+	if err := attachLoweringToPlanFacts(candidateGraph, candidatePlan, rows); err != nil {
+		return err
+	}
+	if err := candidateGraph.Validate(); err != nil {
+		return err
+	}
+	var guardedViewSeal *guardedConsumeViewSealV3
+	if len(candidatePlan.GuardedConsumeViewCFGV3) != 0 {
+		seal, err := newGuardedConsumeViewSealV3(
+			candidatePlan, s.PLIR, candidateGraph, program,
+		)
+		if err != nil {
+			return err
+		}
+		guardedViewSeal = seal
+	}
+	var loopSeal *loopCurrentOwnerSealV1
+	if loopCandidate {
+		seal, err := newLoopCurrentOwnerSealV1(
+			s, candidatePlan, candidateGraph, program,
+		)
+		if err != nil {
+			return err
+		}
+		loopSeal = seal
+	}
+	s.Plan = candidatePlan
+	s.Graph = candidateGraph
+	s.guardedViewSealV3 = guardedViewSeal
+	s.loopCurrentOwnerSealV1 = loopSeal
 	s.Phase = PhaseLowered
 	return nil
 }
@@ -71,6 +193,14 @@ func (s *State) ApplyLowering(
 func (s *State) ApplyOptimization(delta memoryfacts.Delta) error {
 	if s == nil {
 		return fmt.Errorf("memorypipeline: nil state")
+	}
+	if s.guardedViewSealV3 != nil || s.Plan != nil && len(s.Plan.GuardedConsumeViewCFGV3) != 0 {
+		return fmt.Errorf("memorypipeline: V3 guarded view needs checked optimizer ticket")
+	}
+	if s.loopCurrentOwnerPhiV1 || s.loopCurrentOwnerSealV1 != nil ||
+		s.Plan != nil && (len(s.Plan.LoopCurrentOwnerPhisV1) != 0 ||
+			len(s.Plan.LoopCurrentOwnerPhysicalV1) != 0) {
+		return fmt.Errorf("memorypipeline: loop current owner needs checked optimizer ticket")
 	}
 	if s.Phase == PhaseOptimized {
 		return nil
@@ -99,10 +229,12 @@ func loweringKey(function, allocationID string) string {
 	return function + "\x00" + allocationID
 }
 
-func (s *State) attachLoweringToPlanFacts(
+func attachLoweringToPlanFacts(
+	graph *memoryfacts.Graph,
+	plan *allocplan.Plan,
 	rows map[string]loweringevidence.Allocation,
 ) error {
-	for _, fn := range s.Plan.Functions {
+	for _, fn := range plan.Functions {
 		for _, alloc := range fn.Allocations {
 			row, ok := rows[loweringKey(fn.Name, alloc.ID)]
 			if !ok {
@@ -120,28 +252,29 @@ func (s *State) attachLoweringToPlanFacts(
 					continue
 				}
 				seen[factID] = struct{}{}
-				if err := s.attachLoweringToFact(factID, alloc, row); err != nil {
+				if err := attachLoweringToFact(graph, factID, alloc, row); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	return s.Graph.Validate()
+	return graph.Validate()
 }
 
-func (s *State) attachLoweringToFact(
+func attachLoweringToFact(
+	graph *memoryfacts.Graph,
 	factID memoryfacts.FactID,
 	alloc allocplan.Allocation,
 	row loweringevidence.Allocation,
 ) error {
-	fact, ok := s.Graph.Fact(factID)
+	fact, ok := graph.Fact(factID)
 	if !ok {
 		return nil
 	}
 	if !allocationFactCarriesLowering(fact) {
 		return nil
 	}
-	if err := s.Graph.AttachLoweringStorage(
+	if err := graph.AttachLoweringStorage(
 		factID,
 		memoryfacts.StorageClass(alloc.PlannedStorage),
 		memoryfacts.StorageClass(row.ActualStorage),
@@ -150,7 +283,7 @@ func (s *State) attachLoweringToFact(
 		return err
 	}
 	if allocationFactValidationPasses(fact, alloc) {
-		if err := s.Graph.MarkValidated(factID, "allocation_lowering_validator"); err != nil {
+		if err := graph.MarkValidated(factID, "allocation_lowering_validator"); err != nil {
 			return err
 		}
 	}

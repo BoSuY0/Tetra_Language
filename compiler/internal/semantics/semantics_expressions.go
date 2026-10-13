@@ -275,11 +275,21 @@ func checkExprWithEffects(
 			}
 			return typeName, regionNone, nil
 		}
-		targetInfo, targetType, err := ResolveFieldAccessType(e, locals, globals, types)
-		if err != nil {
-			return "", regionNone, err
-		}
 		path, pathOK := resourcePathForExpr(e)
+		targetInfo := assignTargetInfo{}
+		targetType := ""
+		var err error
+		if pathOK {
+			targetInfo, targetType, err = ResolveFieldAccessType(
+				e,
+				locals,
+				globals,
+				types,
+			)
+			if err != nil {
+				return "", regionNone, err
+			}
+		}
 		baseRegion := regionNone
 		baseType := ""
 		if pathOK {
@@ -308,6 +318,24 @@ func checkExprWithEffects(
 		}
 		if err != nil {
 			return "", regionNone, err
+		}
+		if !pathOK {
+			baseInfo := types[baseType]
+			if baseInfo == nil {
+				return "", regionNone, fmt.Errorf(
+					"%s: invalid field access base",
+					frontend.FormatPos(e.At),
+				)
+			}
+			field, ok := baseInfo.FieldMap[e.Field]
+			if !ok {
+				return "", regionNone, fmt.Errorf(
+					"%s: unknown field '%s'",
+					frontend.FormatPos(e.At),
+					e.Field,
+				)
+			}
+			targetType = field.TypeName
 		}
 		if pathOK {
 			if basePath, ok := resourcePathForExpr(e.Base); ok {
@@ -346,7 +374,7 @@ func checkExprWithEffects(
 		if baseType == "" {
 			return "", regionNone, fmt.Errorf("%s: invalid field access base", frontend.FormatPos(e.At))
 		}
-		if !targetInfo.Global {
+		if pathOK && !targetInfo.Global {
 			if err := checkLocalScope(targetInfo.Name, state, e.At); err != nil {
 				return "", regionNone, err
 			}
@@ -548,6 +576,17 @@ func checkExprWithEffects(
 						argType,
 					)
 				}
+				if err := rejectCanonicalOwnedStringLeafV1(
+					arg,
+					argType,
+					fmt.Sprintf("an enum payload of '%s.%s'", displayTypeName(enumType, module), caseInfo.Name),
+					funcs,
+					module,
+					imports,
+					state,
+				); err != nil {
+					return "", regionNone, err
+				}
 				markOwnedAllocationAggregateConstruction(
 					argType,
 					arg,
@@ -561,6 +600,21 @@ func checkExprWithEffects(
 				)
 				if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
 					consumeIslandSourceLocals(arg, caseInfo.PayloadTypes[i], locals, types, module, imports, state)
+					if err := consumeAggregateCollectionSourceV1(
+						arg,
+						caseInfo.PayloadTypes[i],
+						fmt.Sprintf(
+							"payload %d of '%s.%s'",
+							i+1,
+							displayTypeName(enumType, module),
+							caseInfo.Name,
+						),
+						locals,
+						types,
+						state,
+					); err != nil {
+						return "", regionNone, err
+					}
 					appendRegionTree(
 						payloadTree,
 						resourceEnumPayloadPath("", caseInfo.Ordinal, i),
@@ -787,6 +841,17 @@ func checkExprWithEffects(
 					field.Name,
 				)
 			}
+			if err := rejectCanonicalOwnedStringLeafV1(
+				init.Value,
+				valType,
+				fmt.Sprintf("field '%s'", field.Name),
+				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
 			markOwnedAllocationAggregateConstruction(
 				valType,
 				init.Value,
@@ -799,6 +864,16 @@ func checkExprWithEffects(
 				analysis,
 			)
 			consumeIslandSourceLocals(init.Value, field.TypeName, locals, types, module, imports, state)
+			if err := consumeAggregateCollectionSourceV1(
+				init.Value,
+				field.TypeName,
+				fmt.Sprintf("field '%s' of '%s'", field.Name, displayTypeName(resolved, module)),
+				locals,
+				types,
+				state,
+			); err != nil {
+				return "", regionNone, err
+			}
 			appendRegionTree(fieldTree, field.Name, field.TypeName, init.Value, valRegion, types, state)
 		}
 		state.setExprRegionTree(e, fieldTree)
@@ -3025,12 +3100,23 @@ func checkTypedActorBuiltin(
 				frontend.FormatPos(e.Args[1].Pos()),
 			)
 		}
+		if err := rejectAggregateCollectionConsumerV1(
+			e.Args[1], msgType, "core.send_typed payload", types, module, state,
+		); err != nil {
+			return "", regionNone, err
+		}
 		if err := validateTypedActorMessageType(msgType, types, map[string]bool{}); err != nil {
 			return "", regionNone, fmt.Errorf(
 				"%s: %v",
 				frontend.FormatPos(e.Args[1].Pos()),
 				err,
 			)
+		}
+		ownedClaimsV2, ownedPayloadV2, err := checkSendTypedOwnedPayloadV2(
+			e, msgType, funcs, types, module, imports, state,
+		)
+		if err != nil {
+			return "", regionNone, err
 		}
 		transferOwners := actorTransferOwnerPayloads(
 			e.Args[1],
@@ -3039,7 +3125,7 @@ func checkTypedActorBuiltin(
 			module,
 			imports,
 		)
-		if err := validateActorBoundaryPayloadExpr(
+		if err := validateSendTypedPayloadBoundaryV2(
 			e.Args[1],
 			msgType,
 			types,
@@ -3047,6 +3133,7 @@ func checkTypedActorBuiltin(
 			imports,
 			state,
 			transferOwners,
+			ownedPayloadV2,
 		); err != nil {
 			return "", regionNone, err
 		}
@@ -3070,14 +3157,17 @@ func checkTypedActorBuiltin(
 		); err != nil {
 			return "", regionNone, err
 		}
-		if err := consumeTypedActorTransferPayloads(
-			e.Args[1],
+		if err := consumeSendTypedPayloadBoundaryV2(
+			e,
 			msgType,
 			locals,
 			types,
 			module,
 			imports,
 			state,
+			ownedClaimsV2,
+			ownedPayloadV2,
+			analysis,
 		); err != nil {
 			return "", regionNone, err
 		}
@@ -3114,6 +3204,9 @@ func checkTypedActorBuiltin(
 				frontend.FormatPos(e.TypeArgs[0].At),
 				err,
 			)
+		}
+		if err := checkSendTypedOwnedReceiveV2(e, typeName, types, module, state, analysis); err != nil {
+			return "", regionNone, err
 		}
 		e.Name = resolved
 		return typeName, regionNone, nil
@@ -3261,6 +3354,9 @@ func checkTypedTaskBuiltin(
 				frontend.FormatPos(e.At),
 				target,
 			)
+		}
+		if err := checkTaskOwnedResultSuccessorV2(e, targetSig, state); err != nil {
+			return "", regionNone, err
 		}
 		if len(targetSig.ParamTypes) != 0 || targetSig.ReturnType != "i32" {
 			if handleInfo.SlotCount > 4 {
@@ -3414,11 +3510,19 @@ func checkCallExprWithEffects(
 	analysis *functionAnalysisState,
 ) (string, int, error) {
 	callerSig, hasCallerSig := currentCallerSignature(effects, funcs)
+	if err := checkTaskOwnedBuiltinBoundaryV2(e, state); err != nil {
+		return "", regionNone, err
+	}
 	if rewritten, err := rewriteSliceViewMethodCall(e, locals, globals, types); rewritten ||
 		err != nil {
 		if err != nil {
 			return "", regionNone, err
 		}
+	}
+	if collectionNewBuiltinV1(e.Name) {
+		return checkCollectionNewCallV1(
+			e, locals, globals, funcs, types, module, imports, state, effects, analysis,
+		)
 	}
 	resolved := ""
 	isBuiltin := false
@@ -3522,6 +3626,13 @@ func checkCallExprWithEffects(
 					"arg %d"), frontend.FormatPos(arg.Pos()), e.Name, i+1)
 			}
 			paramOwnership := ownershipAt(fieldInfo.FunctionParamOwnership, i)
+			if paramOwnership == "consume" {
+				if err := rejectAggregateCollectionConsumerV1(
+					arg, argType, "consume function field argument", types, module, state,
+				); err != nil {
+					return "", regionNone, err
+				}
+			}
 			if paramOwnership != "consume" {
 				if err := rejectUnboundOwnedAllocationSliceRvalue(
 					arg,
@@ -3900,6 +4011,13 @@ func checkCallExprWithEffects(
 					)
 				}
 				paramOwnership := ownershipAt(local.FunctionParamOwnership, i)
+				if paramOwnership == "consume" {
+					if err := rejectAggregateCollectionConsumerV1(
+						arg, argType, "consume function value argument", types, module, state,
+					); err != nil {
+						return "", regionNone, err
+					}
+				}
 				if paramOwnership != "consume" {
 					if err := rejectUnboundOwnedAllocationSliceRvalue(
 						arg,
@@ -4836,6 +4954,21 @@ func checkCallExprWithEffects(
 		if i < len(sig.ParamOwnership) {
 			paramOwnership = sig.ParamOwnership[i]
 		}
+		if err := recordBorrowArgTemporaryV2(e, i, arg, argType, paramOwnership,
+			sig, funcs, types, module, imports, state); err != nil {
+			return "", regionNone, err
+		}
+		if err := rejectBareOwnedSliceInoutArgumentV2(arg, i, sig,
+			locals, funcs, types, module, imports, state); err != nil {
+			return "", regionNone, err
+		}
+		if paramOwnership == "consume" {
+			if err := rejectAggregateCollectionConsumerV1(
+				arg, argType, "consume call argument", types, module, state,
+			); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if resolved != "core.free_raw" && paramOwnership != "borrow" {
 			if err := rejectMemoryRawRejectedOwnerTransferV1(arg, locals, state); err != nil {
 				return "", regionNone, err
@@ -4859,6 +4992,12 @@ func checkCallExprWithEffects(
 					i,
 					borrowedName,
 					locals,
+				) && !memoryRawBorrowedViewOperandAllowedV1(
+					resolved,
+					i,
+					borrowedName,
+					locals,
+					state,
 				) {
 					return "", regionNone, ownershipDiagnosticf(
 						arg.Pos(),
@@ -4871,12 +5010,20 @@ func checkCallExprWithEffects(
 			}
 			if argType == "ptr" {
 				if borrowedName, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+					regionOwner, regionBorrowed := state.borrowedParamOwner(argRegion)
 					if !memoryRawBorrowedPointerOperandAllowedV1(
 						resolved,
 						i,
 						borrowedName,
 						locals,
-					) {
+					) && (!regionBorrowed || regionOwner != borrowedName ||
+						!memoryRawBorrowedViewOperandAllowedV1(
+							resolved,
+							i,
+							borrowedName,
+							locals,
+							state,
+						)) {
 						return "", regionNone, ownershipDiagnosticf(
 							arg.Pos(),
 							"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
@@ -4924,11 +5071,13 @@ func checkCallExprWithEffects(
 					return "", regionNone, err
 				}
 			}
-			name, err := consumeLocalArgumentName(
+			name, err := consumeArgumentNameV2(
 				arg,
+				argType,
 				resolved,
-				false,
 				consumeTargetPhrase,
+				preserveDynamicCallName,
+				funcs, types, module, imports, state, e, i,
 			)
 			if err != nil {
 				return "", regionNone, err
@@ -5124,6 +5273,10 @@ func checkCallExprWithEffects(
 		if err := validateRawLayoutArgumentV1(e.Args[0]); err != nil {
 			return "", regionNone, err
 		}
+	}
+	if err := validateConsumeArgTemporaryOwnersV2(e,
+		consumeArgs, consumeArgTypes, types, state); err != nil {
+		return "", regionNone, err
 	}
 	for i, name := range consumeArgs {
 		if name == "" {
@@ -5688,6 +5841,9 @@ func checkCallExprWithEffects(
 					resolved,
 				)
 			}
+			if leafRegion == regionNone && paramIndex < len(e.Args) {
+				leafRegion = canonicalOwnedViewRegionV1(sig, e.Args[paramIndex], state)
+			}
 			if leafRegion != regionNone {
 				tree[leaf] = leafRegion
 			}
@@ -5710,8 +5866,29 @@ func checkCallExprWithEffects(
 				resolved,
 			)
 		}
+		if regionID == regionNone && sig.ReturnRegionParam < len(e.Args) {
+			regionID = canonicalOwnedViewRegionV1(sig, e.Args[sig.ReturnRegionParam], state)
+		}
 	}
 	return sig.ReturnType, regionID, nil
+}
+
+// canonicalOwnedViewRegionV1 gives a borrowed call result the borrow region of
+// the owned allocation it was lent from. Without it the view carries no
+// region, so releasing the owner does not end the view.
+func canonicalOwnedViewRegionV1(sig FuncSig, arg frontend.Expr, state *regionState) int {
+	if !stateCanonicalReleaseV1(state) ||
+		semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" {
+		return regionNone
+	}
+	path, ok := resourcePathForExpr(arg)
+	if !ok || !state.ownedAllocationSlices[path] {
+		return regionNone
+	}
+	if regionID, borrowed := state.borrowedParamRegionForPath(path); borrowed {
+		return regionID
+	}
+	return state.bindExplicitBorrow(path)
 }
 
 func functionTypedBorrowReturnRegion(
@@ -5772,6 +5949,7 @@ func applyInoutSliceOwnerSummary(
 		path  string
 	}
 	sources := map[sourceKey]string{}
+	allocationSources := map[sourceKey]string{}
 	for _, summary := range sig.InoutSliceOwnerSummary {
 		for _, provenances := range summary {
 			for _, provenance := range provenances {
@@ -5783,6 +5961,12 @@ func applyInoutSliceOwnerSummary(
 					continue
 				}
 				arg := call.Args[provenance.ParamIndex]
+				if path, ok := canonicalOwnershipAccessPath(arg); ok {
+					path = joinResourcePath(path, provenance.ParamPath)
+					if state.ownedAllocationSlices[path] {
+						allocationSources[key] = canonicalOwnedAllocationSliceOwnerV1(path, state)
+					}
+				}
 				owner := ""
 				if provenance.ParamPath != "" {
 					if path, ok := resourcePathForExpr(arg); ok {
@@ -5831,6 +6015,16 @@ func applyInoutSliceOwnerSummary(
 		sort.Strings(leaves)
 		for _, leaf := range leaves {
 			provenances := summary[leaf]
+			if len(provenances) == 1 {
+				provenance := provenances[0]
+				key := sourceKey{param: provenance.ParamIndex, path: provenance.ParamPath}
+				target := joinResourcePath(dst, leaf)
+				if source := allocationSources[key]; source != "" && source != target {
+					state.bindOwnershipAlias(target, source)
+					state.clearConsumed(target)
+					state.ownedAllocationSlices[target] = true
+				}
+			}
 			owners := []string{}
 			unknown := false
 			for _, provenance := range provenances {
@@ -5869,6 +6063,8 @@ func applyInoutSliceOwnerSummary(
 				state.bindOwnedRegionSliceOwner(joinResourcePath(dst, leaf), owner)
 			}
 		}
+		state.recordInoutReleaseWriteV1(dst, types)
+		state.recordForwardedInoutReleaseV1(dst, sig, paramIndex)
 	}
 	return nil
 }
@@ -6092,6 +6288,9 @@ func checkWholeOwnershipValueAvailableForType(
 	if expr == nil || state == nil {
 		return nil
 	}
+	if state.aggregateRetiredSourcesV1[expr] {
+		return nil
+	}
 	if path, ok := canonicalOwnershipAccessPath(expr); ok {
 		if expectedType != "" && typeContainsResourceHandle(expectedType, types) {
 			if err := state.checkNoConsumedProperDescendants(path, expr.Pos()); err != nil {
@@ -6267,6 +6466,13 @@ func checkFunctionTypedCallArguments(
 			analysis,
 		)
 		paramOwnership := ownershipAt(paramOwnerships, i)
+		if paramOwnership == "consume" {
+			if err := rejectAggregateCollectionConsumerV1(
+				arg, argType, "consume callback argument", types, module, state,
+			); err != nil {
+				return nil, err
+			}
+		}
 		if paramOwnership != "consume" {
 			if err := rejectUnboundOwnedAllocationSliceRvalue(
 				arg,
@@ -7207,7 +7413,11 @@ func markConsumedResourceValue(
 	if state == nil || name == "" {
 		return
 	}
-	if ownedAllocationSliceType(typeName) {
+	// On the canonical lane an owned String and a raw.Allocation lend views
+	// too: a borrowed pointer, a raw slice view or a String view dies with
+	// its owner.
+	if ownedAllocationValueTypeV1(typeName, state.canonicalAggregateReleaseV1) ||
+		state.canonicalAggregateReleaseV1 && typeName == rawAllocationTypeName {
 		state.markBorrowedSliceViewsConsumedByOwner(name, pos)
 	}
 	markConsumedOwnershipPath(name, typeName, types, state, pos)
@@ -8198,6 +8408,16 @@ func checkStructConstructorCallWithEffects(
 			imports,
 			state,
 		)
+		if err := consumeAggregateCollectionSourceV1(
+			arg,
+			field.TypeName,
+			fmt.Sprintf("field '%s' of '%s'", field.Name, displayTypeName(resolvedType, module)),
+			locals,
+			types,
+			state,
+		); err != nil {
+			return "", regionNone, true, err
+		}
 		appendRegionTree(
 			fieldTree,
 			field.Name,
@@ -8473,7 +8693,6 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 			TypeU8,
 			TypeBool,
 			TypePtr,
-			TypeIsland,
 			TypeCap,
 			TypeActor,
 			TypeEnum:
@@ -12922,7 +13141,7 @@ func rewriteGenericFuncStructRefs(
 
 func monomorphizeIterableElemType(typeName string) (string, bool) {
 	if strings.HasPrefix(typeName, "[]") {
-		return strings.TrimPrefix(typeName, "[]"), true
+		return sliceElemName(typeName)
 	}
 	if _, elem, ok := parseArrayTypeName(typeName); ok {
 		return elem, true

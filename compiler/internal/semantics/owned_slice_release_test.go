@@ -1112,7 +1112,7 @@ uses alloc, mem:
 	}
 }
 
-func TestOwnedAllocationSliceDropInDeferFailsClosed(t *testing.T) {
+func TestOwnedAllocationSliceDropInDeferDefaultFailsClosed(t *testing.T) {
 	program, err := frontend.Parse([]byte(`
 func main() -> Int
 uses alloc, mem:
@@ -1130,6 +1130,158 @@ uses alloc, mem:
 		"owned allocation drop in defer requires cleanup-frame release lowering",
 	) {
 		t.Fatalf("Check error = %v, want defer release lowering rejection", err)
+	}
+}
+
+func TestOwnedAllocationSliceDropInDeferCanonicalReservationsV1(t *testing.T) {
+	const prelude = `
+func sink(value: consume []u8) -> Int
+uses alloc, mem:
+    drop(value)
+    return 0
+`
+	for _, test := range []struct {
+		name   string
+		source string
+		want   string
+	}{
+		{
+			name: "read_before_cleanup",
+			source: `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    return bytes.len - 4
+`,
+		},
+		{
+			name: "whole_aggregate_cleanup",
+			source: `
+struct Box:
+    bytes: []u8
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    let box: Box = Box(bytes: bytes)
+    defer:
+        drop(box)
+    return box.bytes.len - 4
+`,
+		},
+		{
+			name: "duplicate_reservation",
+			source: `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    defer:
+        drop(bytes)
+    return 0
+`,
+			want: "already scheduled for drop by defer",
+		},
+		{
+			name: "explicit_drop_after_reservation",
+			source: `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    drop(bytes)
+    return 0
+`,
+			want: "defer cleanup captures value 'bytes'",
+		},
+		{
+			name: "move_after_reservation",
+			source: prelude + `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    return sink(bytes)
+`,
+			want: "defer cleanup captures value 'bytes'",
+		},
+		{
+			name: "return_after_reservation",
+			source: `
+func make() -> []u8
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    return bytes
+func main() -> Int:
+    return 0
+`,
+			want: "scheduled for drop by defer",
+		},
+		{
+			name: "overwrite_after_reservation",
+			source: `
+func main() -> Int
+uses alloc, mem:
+    var bytes: []u8 = core.make_u8(4)
+    defer:
+        drop(bytes)
+    bytes = core.make_u8(8)
+    return bytes.len - 8
+`,
+			want: "scheduled for drop by defer",
+		},
+		{
+			name: "alias_drop_after_reservation",
+			source: `
+struct Box:
+    bytes: []u8
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    let box: Box = Box(bytes: bytes)
+    defer:
+        drop(box.bytes)
+    drop(bytes)
+    return 0
+`,
+			want: "defer cleanup captures value 'box.bytes'",
+		},
+		{
+			name: "conditional_not_unconditional",
+			source: `
+func main() -> Int
+uses alloc, mem:
+    let bytes: []u8 = core.make_u8(4)
+    defer:
+        if true:
+            drop(bytes)
+    return bytes.len - 4
+`,
+			want: "owned allocation drop in defer must be an unconditional top-level cleanup",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			program, err := frontend.Parse([]byte(test.source))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			_, err = checkReleaseDataflowLaneV1(program, true)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("canonical Check: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("canonical Check = %v, want %q", err, test.want)
+			}
+		})
 	}
 }
 
@@ -1619,10 +1771,14 @@ func main() -> Int:
 
 func TestOwnedSliceControlFlowQuarantinePropagatesToCaller(t *testing.T) {
 	program, err := frontend.Parse([]byte(`
+func identity(value: Bool) -> Bool:
+    return value
+
 func branch(flag: Bool) -> Int
 uses alloc, mem:
     let source: []u8 = core.make_u8(1)
-    if flag:
+    let callback: fn(Bool) -> Bool = identity
+    if callback(flag):
         drop(source)
     return 0
 
@@ -1730,8 +1886,7 @@ func main() -> Int:
 		"or_skipped",
 		"or_taken",
 	} {
-		if checked.FuncSigs[name].ReleaseLifecycleUnsupported !=
-			ReleaseLifecycleUnsupportedControlFlowV1 {
+		if checked.FuncSigs[name].ReleaseLifecycleUnsupported != "" {
 			t.Fatalf(
 				"%s short-circuit release quarantine = %q",
 				name,
@@ -1863,5 +2018,166 @@ func main() -> Int:
 	}
 	if got := checked.FuncSigs["scalar"].ReleaseLifecycleUnsupported; got != "" {
 		t.Fatalf("scalar throwing function quarantine = %q, want none", got)
+	}
+}
+
+// A String copied with .copy() owns its bytes only on the canonical lane, so
+// only there do the String boundaries carry release descriptors.
+func TestCanonicalOwnedStringBoundariesCarryReleaseDescriptorsV1(t *testing.T) {
+	const source = `
+func make_text() -> String uses alloc, mem:
+    return "abc".copy()
+func sink(s: consume String) -> Int uses alloc, mem:
+    return s.len - 3
+func size(text: String) -> Int:
+    return text.len
+func main() -> Int uses alloc, mem:
+    let s: String = make_text()
+    let t: String = s.copy()
+    drop(t)
+    return sink(s) + size("lit") - 3
+`
+	for _, canonical := range []bool{false, true} {
+		program, err := frontend.Parse([]byte(source))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		checked, err := checkReleaseDataflowLaneV1(program, canonical)
+		if !canonical {
+			if err == nil || !strings.Contains(err.Error(), "drop expects an owned value") {
+				t.Fatalf("default lane: Check = %v, want the String drop refused", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("canonical lane: Check: %v", err)
+		}
+		if checked.FuncSigs["make_text"].ReturnReleaseDescriptor == nil {
+			t.Fatal("owned String return has no release descriptor")
+		}
+		params := checked.FuncSigs["sink"].ParamReleaseDescriptors
+		if len(params) != 1 || params[0] == nil {
+			t.Fatalf("consume String param descriptors = %#v", params)
+		}
+		// A plain String param borrows: literals reach it, and a descriptor
+		// would make every caller bind a memory domain.
+		params = checked.FuncSigs["size"].ParamReleaseDescriptors
+		if len(params) == 1 && params[0] != nil {
+			t.Fatalf("plain String param carries a release descriptor: %#v", params)
+		}
+	}
+}
+
+// The canonical lane refuses an owned String wherever it has no single owner
+// to release it; the default lane never gives a String authority, so it keeps
+// accepting every one of these programs.
+func TestCanonicalOwnedStringWithoutOwnerIsRefusedV1(t *testing.T) {
+	for _, test := range []struct {
+		name, source, want string
+	}{
+		{"struct_field_rvalue", `
+struct P:
+    name: String
+func main() -> Int uses alloc, mem:
+    let p: P = P(name: "abc".copy())
+    return p.name.len - 3
+`, "owned String cannot be stored in field 'name'"},
+		{"struct_field_local", `
+struct P:
+    name: String
+func main() -> Int uses alloc, mem:
+    let s: String = "abc".copy()
+    let p: P = P(name: s)
+    return p.name.len - 3
+`, "owned String cannot be stored in field 'name'"},
+		{"enum_payload", `
+enum E:
+    case text(String)
+func main() -> Int uses alloc, mem:
+    let e: E = E.text("abc".copy())
+    return 0
+`, "owned String cannot be stored in an enum payload of 'E.text'"},
+		{"optional_let", `
+func main() -> Int uses alloc, mem:
+    let s: String? = "abc".copy()
+    return 0
+`, "owned String cannot be stored in 's' of type 'str?'"},
+		{"literal_overwrite", `
+func main() -> Int uses alloc, mem:
+    var s: String = "abc".copy()
+    s = "lit"
+    return s.len - 3
+`, "owned String 's' can only be overwritten with another owned String"},
+		{"borrow_argument_rvalue", `
+func size(s: borrow String) -> Int:
+    return s.len
+func main() -> Int uses alloc, mem:
+    return size("abc".copy()) - 3
+`, "owned String rvalue requires an ownership target"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, canonical := range []bool{false, true} {
+				program, err := frontend.Parse([]byte(test.source))
+				if err != nil {
+					t.Fatalf("Parse: %v", err)
+				}
+				_, err = checkReleaseDataflowLaneV1(program, canonical)
+				if !canonical {
+					if err != nil {
+						t.Fatalf("default lane: Check = %v, want accepted", err)
+					}
+					continue
+				}
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("canonical lane: Check = %v, want %q", err, test.want)
+				}
+			}
+		})
+	}
+}
+
+// A view returned by a borrow-returning call borrows the owner passed to it,
+// so the view dies with that owner on the canonical lane.
+func TestCanonicalBorrowReturnedViewDiesWithItsOwnerV1(t *testing.T) {
+	const prelude = `
+func view(b: borrow []u8) -> borrow []u8:
+    return b
+func main() -> Int uses alloc, mem:
+    let b: []u8 = core.make_u8(3)
+    let t: []u8 = view(b)
+`
+	for _, test := range []struct {
+		name, body, want string
+	}{
+		{"use_before_drop", `
+    let n: Int = t.len
+    drop(b)
+    return n - 3
+`, ""},
+		{"len_after_drop", `
+    drop(b)
+    return t.len - 3
+`, "cannot use consumed value 't'"},
+		{"index_after_drop", `
+    drop(b)
+    return t[0]
+`, "cannot use consumed value 't'"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			program, err := frontend.Parse([]byte(prelude + test.body))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			_, err = checkReleaseDataflowLaneV1(program, true)
+			if test.want == "" {
+				if err != nil {
+					t.Fatalf("canonical lane: Check = %v, want accepted", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("canonical lane: Check = %v, want %q", err, test.want)
+			}
+		})
 	}
 }

@@ -296,6 +296,7 @@ func buildSysVUnixX64(
 	shadowStackSwitch bool,
 	distributedActorNet bool,
 	surfaceHost SurfaceHostIPCOptions,
+	ownedMailboxNeedV2 ...bool,
 ) (*tobj.Object, error) {
 	if err := validateRuntimeEntrySymbols(entries); err != nil {
 		return nil, err
@@ -305,6 +306,10 @@ func buildSysVUnixX64(
 	funcOffsets := make(map[string]int)
 	var callPatches []callPatch
 	var leaPatches []leaPatch
+	ownedMailboxV2 := newOwnedMailboxEmitterV2(
+		e, sysMmap, &callPatches, len(ownedMailboxNeedV2) == 1 && ownedMailboxNeedV2[0],
+	)
+	defer ownedMailboxV2.close()
 
 	emitFunc := func(name string, fn func() error) error {
 		if _, exists := funcOffsets[name]; exists {
@@ -1010,6 +1015,9 @@ func buildSysVUnixX64(
 		}
 	}
 
+	if err := ownedMailboxV2.appendFunctions(emitFunc); err != nil {
+		return nil, err
+	}
 	code := e.Buf
 	for _, patch := range leaPatches {
 		target, ok := funcOffsets[patch.name]
@@ -1053,7 +1061,9 @@ func buildSysVUnixX64(
 		)
 	}
 
-	return &tobj.Object{Code: code, Data: nil, Symbols: symbols, Relocs: relocs}, nil
+	return ownedMailboxV2.object(&tobj.Object{
+		Code: code, Data: nil, Symbols: symbols, Relocs: relocs,
+	}), nil
 }
 
 func validateRuntimeEntrySymbols(entries []string) error {
@@ -1335,6 +1345,8 @@ func emitCheckedMessagePoolAlloc(e *x64.Emitter) int {
 }
 
 func emitRecycleMessageNodeInRax(e *x64.Emitter) {
+	// release private payload owners before predecessor accounting and scrub
+	emitSendTypedOwnedRecycleV2(e)
 	e.PushRax()
 	emitAddSchedulerU64Counter(e, schedMsgPoolLiveBytesOff, -msgSize)
 	emitAddSchedulerU64Counter(e, schedMsgPoolReclaimedBytesOff, msgSize)
@@ -2570,6 +2582,8 @@ func emitEntry(
 	if err := x64.PatchRel32(e.Buf, stoppingAt, stoppingTo); err != nil {
 		return err
 	}
+	// explicit-v2 owners leave a stopped actor's mailbox before terminal state
+	emitSendTypedOwnedStoppingDrainV2(e)
 	e.MovMem32RdiDispImm32(actorStatusOff, statusDone)
 	stoppingDoneAt := e.JmpRel32()
 
@@ -2792,6 +2806,8 @@ func emitEntry(
 		return err
 	}
 
+	// drain remaining explicit-v2 payloads before the root coordinator
+	emitSendTypedOwnedProcessDrainV2(e)
 	// Return actor0 exit code.
 	e.MovRdiR15()
 	e.MovRaxFromRdiDisp(schedActorsPtrOff)
@@ -8489,6 +8505,7 @@ func emitRecvBegin(e *x64.Emitter, callPatches *[]callPatch) error {
 		return err
 	}
 
+	emitSendTypedOwnedRecvTransferV2(e) // preserve private owner metadata before typed receive recycle
 	e.PushRax()
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(msgTagOff)

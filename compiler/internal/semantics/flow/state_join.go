@@ -12,8 +12,9 @@ import (
 var ErrFlowFixedPointNonConvergence = errors.New("flow fixed point did not converge")
 
 type LoopOptions struct {
-	MaxIterations int
-	JoinOptions   JoinOptions
+	MaxIterations     int
+	JoinOptions       JoinOptions
+	NormalizeBackedge func(FlowState) (FlowState, error)
 }
 
 func Join(left, right FlowState, opts JoinOptions) FlowState {
@@ -144,6 +145,12 @@ func FixedPointLoop(
 		bodyExit, err := analyze(header.Clone())
 		if err != nil {
 			return FlowState{}, i, err
+		}
+		if opts.NormalizeBackedge != nil {
+			bodyExit, err = opts.NormalizeBackedge(bodyExit)
+			if err != nil {
+				return FlowState{}, i, err
+			}
 		}
 		next := Join(entry, bodyExit, opts.JoinOptions)
 		if next.Digest() == header.Digest() {

@@ -139,7 +139,7 @@ func emitDomainUnbindOwnerClassForTest(
 	class domainOwnerClass,
 	rootProbe ...maintenanceRootProbeForTest,
 ) {
-	arenaBytes := class.rowCountMax * domainOwnerRowBytes
+	arenaBytes := class.rowCountMax * class.rowBytes()
 	headerBytes := int32(0)
 	if class.dynamic {
 		headerBytes = linuxX64MemoryDynamicOwnerHeaderBytes
@@ -183,7 +183,7 @@ func emitDomainBindOwnerClassForTest(
 	relocs *[]tobj.Reloc,
 	class domainOwnerClass,
 ) {
-	arenaBytes := class.rowCountMax * domainOwnerRowBytes
+	arenaBytes := class.rowCountMax * class.rowBytes()
 	headerBytes := int32(0)
 	if class.dynamic {
 		headerBytes = linuxX64MemoryDynamicOwnerHeaderBytes
@@ -235,7 +235,7 @@ func emitDomainBindOwnerClassForTest(
 		emitTestMovMemImm32(e, testRegRdi, domainOwnerRequestParentHandleOffset, 1)
 		emitTestMovMemImm32(e, testRegRdi, domainOwnerRequestParentGenerationOffset, 1)
 	}
-	e.AddRdiImm32(domainOwnerRowBytes)
+	e.AddRdiImm32(class.rowBytes())
 	e.DecEcx()
 	rowLoopJumpAt := e.JnzRel32()
 	patchMemoryRuntimeJump(e, rowLoopJumpAt, rowLoopAt)
@@ -253,7 +253,7 @@ func emitDomainBindOwnerClassForTest(
 	emitTestMovMemReg(e, testRegR8, testRegRsi, linuxX64MemoryTypedOwnerEntryArenaBaseOffset)
 	emitTestMovMemImm32(e, testRegR8, linuxX64MemoryTypedOwnerEntryArenaGenerationOffset, 1)
 	emitTestMovRegImm64(
-		e, testRegRax, uint64(arenaBytes)|uint64(domainOwnerRowBytes)<<32,
+		e, testRegRax, uint64(arenaBytes)|uint64(class.rowBytes())<<32,
 	)
 	emitTestMovMemReg(e, testRegR8, testRegRax, linuxX64MemoryTypedOwnerEntryArenaBytesOffset)
 	emitTestMovRegImm64(

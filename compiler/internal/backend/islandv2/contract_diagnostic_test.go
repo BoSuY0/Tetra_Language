@@ -77,9 +77,7 @@ func TestIslandDiagnosticKeepsTheIslandsDebugContractPrefix(t *testing.T) {
 	)
 }
 
-// TestIslandDiagnosticNamesTheMissingProviderAndContract asserts the two facts
-// a reader needs on every target: which runtime unit is missing, and where its
-// frozen contract lives.
+// Every unavailable lane names its required provider and frozen contract.
 func TestIslandDiagnosticNamesTheMissingProviderAndContract(t *testing.T) {
 	for _, target := range allCodegenTargets {
 		t.Run(target, func(t *testing.T) {
@@ -96,13 +94,17 @@ func TestIslandDiagnosticNamesTheMissingProviderAndContract(t *testing.T) {
 	}
 }
 
-// TestIslandDiagnosticRulesOutEveryFlag asserts the diagnostic says plainly
-// that no build mode turns islands on, and names --memory-runtime-v2 because
-// that is the flag readers reach for first.
-func TestIslandDiagnosticRulesOutEveryFlag(t *testing.T) {
+// A flag cannot supply an absent target adapter. Linux x64 names its proved
+// canonical capability lane instead of claiming that every mode is disabled.
+func TestIslandDiagnosticNamesAvailableLane(t *testing.T) {
 	for _, target := range allCodegenTargets {
 		t.Run(target, func(t *testing.T) {
 			got := islandNewDiagnostic(t, target)
+			if target == "linux-x64" {
+				requireContains(t, target, got,
+					"use --memory-runtime-v2 for the canonical capability ABI")
+				return
+			}
 			requireContains(
 				t,
 				target,
@@ -144,6 +146,10 @@ func TestIslandDiagnosticDistinguishesTheLinuxTargets(t *testing.T) {
 	x86 := islandNewDiagnostic(t, "linux-x86")
 	x32 := islandNewDiagnostic(t, "linux-x32")
 	requireContains(t, "linux-x64", x64, "V1-042", "Kernel-combined")
+	requireContains(t, "linux-x64", x64, "native backing transactions", "sealed selection",
+		"standalone paths", "physical capability adapter is implemented",
+		"native source admission requires canonical release lowering",
+		"legacy pointer-shaped Island IR remains disabled")
 	requireContains(t, "linux-x86", x86, "16-byte", "32-byte")
 	requireContains(t, "linux-x32", x32, "no island lowering exists at all")
 	for _, target := range secondBlockerTargets {
@@ -157,9 +163,7 @@ func TestIslandDiagnosticDistinguishesTheLinuxTargets(t *testing.T) {
 	}
 }
 
-// TestIslandDiagnosticNamesEveryIslandInstruction asserts the rejected set is
-// unchanged: every Island op still names itself and its function on every
-// target, so no program's accept/reject outcome moved.
+// Untyped Island IR still names the rejected operation on every target.
 func TestIslandDiagnosticNamesEveryIslandInstruction(t *testing.T) {
 	kinds := []ir.IRInstrKind{
 		ir.IRIslandNew,

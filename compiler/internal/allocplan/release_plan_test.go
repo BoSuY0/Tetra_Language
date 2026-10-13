@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/memoryfacts/fromplir"
 	"tetra_language/compiler/internal/plir"
@@ -562,6 +563,87 @@ func TestClonePlanDeepCopiesCanonicalReleaseContract(t *testing.T) {
 		original.Functions[0].Releases[0].GuardIDs[0] == "changed" ||
 		original.Functions[0].Releases[0].Tokens[0].Allocation.ValueID == "changed" {
 		t.Fatal("ClonePlan retained aliases into release metadata")
+	}
+}
+
+func TestClonePlanDeepCopiesGuardedConsumeFactsV5(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		plan *Plan
+	}{
+		{name: "nil_plan"},
+		{name: "nil_rows", plan: &Plan{}},
+		{name: "empty_rows", plan: &Plan{
+			GuardedConsumeSourcesV2:  []GuardedConsumeSourceV2{},
+			GuardedConsumePhysicalV2: []GuardedConsumePhysicalV2{},
+		}},
+		{name: "empty_proof_leaves", plan: &Plan{
+			GuardedConsumeSourcesV2: []GuardedConsumeSourceV2{{
+				ParamProof: &plir.IslandConsumedParamProofV2{
+					Leaves: []plir.IslandConsumedParamLeafProofV2{},
+				},
+			}},
+		}},
+		{name: "empty_proof_guards", plan: &Plan{
+			GuardedConsumeSourcesV2: []GuardedConsumeSourceV2{{
+				ParamProof: &plir.IslandConsumedParamProofV2{
+					Leaves: []plir.IslandConsumedParamLeafProofV2{{
+						Guards: []semantics.OwnedReleaseGuardV2{},
+					}},
+				},
+			}},
+		}},
+		{name: "nested_rows", plan: &Plan{
+			GuardedConsumeSourcesV2: []GuardedConsumeSourceV2{{
+				SourceRootName: "owner",
+				ParamProof: &plir.IslandConsumedParamProofV2{
+					RootName: "owner",
+					Leaves: []plir.IslandConsumedParamLeafProofV2{{
+						Path: "value",
+						Guards: []semantics.OwnedReleaseGuardV2{{
+							Path: "present",
+						}},
+					}},
+				},
+			}},
+			GuardedConsumePhysicalV2: []GuardedConsumePhysicalV2{{
+				Transport: ir.IRGuardedConsumeTransportV2{
+					Tokens: []ir.IRGuardedConsumeTokenV2{{BindingID: "binding:owner"}},
+				},
+				RootScalarKinds:        []ir.IRScalarKindV1{ir.IRScalarI64V1},
+				TokenSourceScalarKinds: []ir.IRScalarKindV1{ir.IRScalarI64V1},
+			}},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cloned := ClonePlan(test.plan)
+			if !reflect.DeepEqual(cloned, test.plan) {
+				t.Fatalf("ClonePlan mismatch: got %#v, want %#v", cloned, test.plan)
+			}
+			if test.name != "nested_rows" {
+				return
+			}
+			cloned.GuardedConsumeSourcesV2[0].SourceRootName = "changed"
+			proof := cloned.GuardedConsumeSourcesV2[0].ParamProof
+			proof.RootName = "changed"
+			proof.Leaves[0].Path = "changed"
+			proof.Leaves[0].Guards[0].Path = "changed"
+			physical := &cloned.GuardedConsumePhysicalV2[0]
+			physical.Transport.Tokens[0].BindingID = "changed"
+			physical.RootScalarKinds[0] = ir.IRScalarI32V1
+			physical.TokenSourceScalarKinds[0] = ir.IRScalarI32V1
+			original := test.plan.GuardedConsumeSourcesV2[0]
+			originalPhysical := test.plan.GuardedConsumePhysicalV2[0]
+			if original.SourceRootName != "owner" ||
+				original.ParamProof.RootName != "owner" ||
+				original.ParamProof.Leaves[0].Path != "value" ||
+				original.ParamProof.Leaves[0].Guards[0].Path != "present" ||
+				originalPhysical.Transport.Tokens[0].BindingID != "binding:owner" ||
+				originalPhysical.RootScalarKinds[0] != ir.IRScalarI64V1 ||
+				originalPhysical.TokenSourceScalarKinds[0] != ir.IRScalarI64V1 {
+				t.Fatal("ClonePlan retained aliases into guarded consume facts")
+			}
+		})
 	}
 }
 

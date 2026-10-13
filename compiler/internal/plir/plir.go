@@ -1,12 +1,15 @@
 package plir
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 
 	"tetra_language/compiler/internal/callabi"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/layoutopt"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/releasecontract"
@@ -14,11 +17,15 @@ import (
 )
 
 const (
-	PLIRSchemaV2              = "tetra.plir.v2"
-	PLIRSchemaV3              = "tetra.plir.v3"
-	MemoryCallABIContractV3   = callabi.MemoryCallABIContractDigestV3
-	AsyncSuspendPointSchemaV1 = "tetra.plir.async-suspend-point.v1"
-	AsyncResumeOwnerSourceV1  = "generation_checked_execution_owner"
+	PLIRSchemaV2                = "tetra.plir.v2"
+	PLIRSchemaV3                = "tetra.plir.v3"
+	MemoryCallABIContractV3     = callabi.MemoryCallABIContractDigestV3
+	AsyncSuspendPointSchemaV1   = "tetra.plir.async-suspend-point.v1"
+	AsyncResumeOwnerSourceV1    = "generation_checked_execution_owner"
+	AsyncFrameTerminalPolicyV1  = "prepare_commit_resume_or_cancel_destroy_once"
+	AsyncFrameBindingCaptureV1  = "capture_live_owner"
+	AsyncFrameBindingAdoptV1    = "adopt_result_on_resume"
+	AsyncFrameBindingTransferV1 = "transfer_argument_on_commit"
 )
 
 type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
@@ -40,22 +47,55 @@ type ResourceProvenanceSummary = map[string][]ResourceProvenance
 type InoutSliceOwnerSummary = map[int]ResourceProvenanceSummary
 
 type Function struct {
-	Name               string                `json:"name"`
-	Module             string                `json:"module,omitempty"`
-	Summary            *FunctionSummary      `json:"summary,omitempty"`
-	ReleaseUnsupported *ReleaseUnsupportedV1 `json:"release_lifecycle_unsupported,omitempty"`
-	ReleaseBindings    []ReleaseBindingV1    `json:"release_bindings,omitempty"`
-	CleanupPlan        []CleanupAction       `json:"cleanup_plan,omitempty"`
-	CleanupDigest      string                `json:"cleanup_digest,omitempty"`
-	Values             []Value               `json:"values,omitempty"`
-	Ops                []Operation           `json:"ops,omitempty"`
-	Facts              []Fact                `json:"facts,omitempty"`
-	Blocks             []BasicBlock          `json:"blocks,omitempty"`
-	Dominators         []DominatorRow        `json:"dominators,omitempty"`
-	ProofGuards        []ProofGuard          `json:"proof_guards,omitempty"`
-	ProofUses          []ProofUse            `json:"proof_uses,omitempty"`
-	ProofTerms         []ProofTerm           `json:"proof_terms,omitempty"`
-	RangeFacts         []RangeFact           `json:"range_facts,omitempty"`
+	Name                   string                  `json:"name"`
+	Module                 string                  `json:"module,omitempty"`
+	Summary                *FunctionSummary        `json:"summary,omitempty"`
+	ReleaseUnsupported     *ReleaseUnsupportedV1   `json:"release_lifecycle_unsupported,omitempty"`
+	ReleaseBindings        []ReleaseBindingV1      `json:"release_bindings,omitempty"`
+	LoopCurrentOwnerPhisV1 []LoopCurrentOwnerPhiV1 `json:"loop_current_owner_phis_v1,omitempty"`
+	// line-length: ignore-next-line
+	GuardedViewPatternAliasesV3 []GuardedViewPatternAliasV3 `json:"guarded_view_pattern_aliases_v3,omitempty"`
+	CleanupPlan                 []CleanupAction             `json:"cleanup_plan,omitempty"`
+	CleanupDigest               string                      `json:"cleanup_digest,omitempty"`
+	Values                      []Value                     `json:"values,omitempty"`
+	Ops                         []Operation                 `json:"ops,omitempty"`
+	Facts                       []Fact                      `json:"facts,omitempty"`
+	Blocks                      []BasicBlock                `json:"blocks,omitempty"`
+	Dominators                  []DominatorRow              `json:"dominators,omitempty"`
+	ProofGuards                 []ProofGuard                `json:"proof_guards,omitempty"`
+	ProofUses                   []ProofUse                  `json:"proof_uses,omitempty"`
+	ProofTerms                  []ProofTerm                 `json:"proof_terms,omitempty"`
+	RangeFacts                  []RangeFact                 `json:"range_facts,omitempty"`
+
+	ExplicitMemoryRuntimeV2 bool `json:"explicit_memory_runtime_v2,omitempty"`
+
+	IslandConsumedParamsV2 []IslandConsumedParamProofV2 `json:"island_consumed_params_v2,omitempty"`
+}
+
+// GuardedViewPatternAliasV3 records one checked, scoped optional-enum pattern
+// binder. It is source lineage only; it cannot authorize a physical read.
+type GuardedViewPatternAliasV3 struct {
+	RootParam              string `json:"root_param"`
+	RootType               string `json:"root_type"`
+	OptionalBinder         string `json:"optional_binder"`
+	RootDefinitionV3       string `json:"root_definition_v3"`
+	OptionalDefinitionV3   string `json:"optional_definition_v3"`
+	OptionalSource         string `json:"optional_source"`
+	OptionalGuardOperation string `json:"optional_guard_operation"`
+	OptionalThenBlock      string `json:"optional_then_block"`
+	EnumType               string `json:"enum_type"`
+	CaseName               string `json:"case_name"`
+	CaseOrdinal            int32  `json:"case_ordinal"`
+	CaseSource             string `json:"case_source"`
+	CaseBlock              string `json:"case_block"`
+	CaseTestOperation      string `json:"case_test_operation,omitempty"`
+	OwnerLocal             string `json:"owner_local"`
+	OwnerDefinitionV3      string `json:"owner_definition_v3"`
+	PayloadIndex           int    `json:"payload_index"`
+	PayloadPath            string `json:"payload_path"`
+	IslandBindingID        string `json:"island_binding_id"`
+	IslandBirthID          string `json:"island_birth_id"`
+	IslandDescriptorID     string `json:"island_descriptor_id"`
 }
 
 type CleanupAction struct {
@@ -66,6 +106,20 @@ type CleanupAction struct {
 	ReleaseBindingID    string   `json:"release_binding_id,omitempty"`
 	ReleaseDescriptorID string   `json:"release_descriptor_id,omitempty"`
 	GuardIDs            []string `json:"guard_ids,omitempty"`
+	Block               string   `json:"block,omitempty"`
+	AfterOp             string   `json:"after_op,omitempty"`
+	DeferredSource      string   `json:"deferred_source,omitempty"`
+	DeferredArm         string   `json:"deferred_arm,omitempty"`
+	DeferredConditionOp string   `json:"deferred_condition_op,omitempty"`
+}
+
+// DeferredExitInputV1 names an evaluated exit value that must survive cleanup.
+// It is a value copy, never an ownership transfer or a release exemption.
+type DeferredExitInputV1 struct {
+	Index    int    `json:"index"`
+	Original string `json:"original"`
+	Staged   string `json:"staged"`
+	StageOp  string `json:"stage_op"`
 }
 
 type FunctionSummary struct {
@@ -452,22 +506,54 @@ const (
 )
 
 type Operation struct {
-	ID                    string               `json:"id"`
-	Kind                  OperationKind        `json:"kind"`
-	Block                 string               `json:"block,omitempty"`
-	Source                string               `json:"source,omitempty"`
-	Inputs                []string             `json:"inputs,omitempty"`
-	Outputs               []string             `json:"outputs,omitempty"`
-	CallDispatch          CallDispatch         `json:"call_dispatch,omitempty"`
-	CallTarget            string               `json:"call_target,omitempty"`
-	CallContractDigest    string               `json:"call_contract_digest,omitempty"`
-	RequiresMemDomain     bool                 `json:"requires_mem_domain,omitempty"`
-	MemoryCallABIContract string               `json:"memory_call_abi_contract,omitempty"`
-	LogicalCallABIDigest  string               `json:"logical_call_abi_digest,omitempty"`
-	UnsafeClass           UnsafeClass          `json:"unsafe_class,omitempty"`
-	Note                  string               `json:"note,omitempty"`
-	ReleaseUses           []ReleaseUseV1       `json:"release_uses,omitempty"`
-	AsyncSuspendPoint     *AsyncSuspendPointV1 `json:"async_suspend_point,omitempty"`
+	ID                           string        `json:"id"`
+	Kind                         OperationKind `json:"kind"`
+	Block                        string        `json:"block,omitempty"`
+	Source                       string        `json:"source,omitempty"`
+	Inputs                       []string      `json:"inputs,omitempty"`
+	DeferredExitOriginalV1       string        `json:"deferred_exit_original_v1,omitempty"`
+	DeferredExitStagedV1         string        `json:"deferred_exit_staged_v1,omitempty"`
+	DeferredExitStageOpV1        string        `json:"deferred_exit_stage_op_v1,omitempty"`
+	DeferredReleaseReplayV2      bool          `json:"deferred_release_replay_v2,omitempty"`
+	GuardedViewOwnerDefinitionV3 string        `json:"guarded_view_owner_definition_v3,omitempty"`
+
+	GuardedThrowCaseV3 *GuardedThrowCaseV3 `json:"guarded_throw_case_v3,omitempty"`
+
+	ThrowingHeapConsumeDirectV3 bool `json:"throwing_heap_consume_direct_v3,omitempty"`
+
+	// Exact source argument positions for the guarded consumed-parameter
+	// grammar. An empty entry is an argument that is not a direct local name.
+	// This slice is absent for ordinary calls and grants no release authority.
+	CallArgDirectLocalsV2 []string                   `json:"call_arg_direct_locals_v2,omitempty"`
+	GuardedCallExplicitV2 bool                       `json:"guarded_call_explicit_v2,omitempty"`
+	Outputs               []string                   `json:"outputs,omitempty"`
+	CallDispatch          CallDispatch               `json:"call_dispatch,omitempty"`
+	CallNoUnwind          bool                       `json:"call_no_unwind,omitempty"`
+	CallTarget            string                     `json:"call_target,omitempty"`
+	CallContractDigest    string                     `json:"call_contract_digest,omitempty"`
+	RequiresMemDomain     bool                       `json:"requires_mem_domain,omitempty"`
+	MemoryCallABIContract string                     `json:"memory_call_abi_contract,omitempty"`
+	LogicalCallABIDigest  string                     `json:"logical_call_abi_digest,omitempty"`
+	UnsafeClass           UnsafeClass                `json:"unsafe_class,omitempty"`
+	Note                  string                     `json:"note,omitempty"`
+	ReleaseUses           []ReleaseUseV1             `json:"release_uses,omitempty"`
+	SendTypedOwnedV2      *SendTypedOwnedOperationV2 `json:"send_typed_owned_v2,omitempty"`
+
+	CollectionElementReadV2 *CollectionElementReadV2 `json:"collection_element_read_v2,omitempty"`
+
+	CollectionElementStoreV2 *CollectionElementStoreV2 `json:"collection_element_store_v2,omitempty"`
+
+	AsyncSuspendPoint *AsyncSuspendPointV1 `json:"async_suspend_point,omitempty"`
+
+	ConsumeArgTemporariesV2 []string `json:"consume_arg_temporaries_v2,omitempty"`
+}
+
+// GuardedThrowCaseV3 records the case resolved in the checked throw expression.
+// It is retained only for the two-view guarded consumed-parameter grammar.
+type GuardedThrowCaseV3 struct {
+	Type    string `json:"type"`
+	Case    string `json:"case"`
+	Ordinal int32  `json:"ordinal"`
 }
 
 type AsyncSuspendPointV1 struct {
@@ -478,6 +564,34 @@ type AsyncSuspendPointV1 struct {
 	MemoryProviderDigest          string `json:"memory_provider_digest,omitempty"`
 	CallerLogicalCallABIDigest    string `json:"caller_logical_call_abi_digest,omitempty"`
 	AwaitedLogicalCallABIDigest   string `json:"awaited_logical_call_abi_digest,omitempty"`
+	FrameLayoutDigest             string `json:"frame_layout_digest"`
+	CleanupDigest                 string `json:"cleanup_digest,omitempty"`
+	ResumeEdgeID                  string `json:"resume_edge_id"`
+	CancelEdgeID                  string `json:"cancel_edge_id"`
+	DestroyEdgeID                 string `json:"destroy_edge_id"`
+	TerminalPolicy                string `json:"terminal_policy"`
+
+	ReleaseBindings []AsyncFrameReleaseBindingV1 `json:"release_bindings,omitempty"`
+}
+
+type AsyncFrameReleaseBindingV1 struct {
+	BindingID         string   `json:"binding_id"`
+	ValueID           string   `json:"value_id"`
+	DescriptorID      string   `json:"descriptor_id"`
+	Role              string   `json:"role"`
+	TokenValueIDs     []string `json:"token_value_ids"`
+	LiveStateValueIDs []string `json:"live_state_value_ids,omitempty"`
+	TokenIsLiveState  bool     `json:"token_is_live_state,omitempty"`
+}
+
+func AsyncFrameLayoutDigestV1(point AsyncSuspendPointV1) (string, error) {
+	point.FrameLayoutDigest = ""
+	data, err := json.Marshal(point)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return "async-frame:sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
 type ReleaseUseRole string
@@ -725,6 +839,65 @@ func FromCheckedProgramIncremental(
 			PLIRSchemaV3,
 		)
 	}
+	context, err := newCanonicalBuilderContextV1(checked)
+	if err != nil {
+		return nil, err
+	}
+	out.ReleaseABI = context.releaseABI
+	out.ReleaseDescriptorPool = context.releasePool
+	out.ActorSendableRegistry = context.actorRegistry
+	previousByName := make(map[string]Function)
+	if previous != nil {
+		for _, fn := range previous.Funcs {
+			previousByName[fn.Name] = fn
+		}
+	}
+	for _, fn := range checked.Funcs {
+		loopCandidate, checkedLoopCandidate :=
+			semantics.CheckedLoopCurrentOwnerCandidateV1(fn, checked.Types)
+		if previous != nil && !changedModules[fn.Module] && !checkedLoopCandidate {
+			cached, ok := previousByName[fn.Name]
+			if !ok || cached.Module != fn.Module {
+				return nil, fmt.Errorf("plir: verified unchanged module %q is missing cached function %q", fn.Module, fn.Name)
+			}
+			if len(cached.LoopCurrentOwnerPhisV1) != 0 {
+				return nil, fmt.Errorf("plir: cached function %q has a stale loop-current row", fn.Name)
+			}
+			out.Funcs = append(out.Funcs, cached)
+			continue
+		}
+		plirFn, err := context.buildFunctionV1(fn, loopCandidate, checkedLoopCandidate)
+		if err != nil {
+			return nil, err
+		}
+		out.Funcs = append(out.Funcs, plirFn)
+	}
+	if _, err := CheckedLoopCurrentOwnerPhisV1(out); err != nil {
+		return nil, err
+	}
+	propagateReleaseOptimizationInvalidation(out)
+	return out, nil
+}
+
+type canonicalBuilderContextV1 struct {
+	checked             *semantics.CheckedProgram
+	releaseABI          string
+	releasePool         ReleaseDescriptorPoolV1
+	actorRegistry       semantics.ActorSendableRegistryV1
+	callBoundaryProofs  map[string]corerangeproof.CallBoundaryLenProof
+	helperSummaryProofs map[string]corerangeproof.HelperSummaryProof
+	helperOffsetProofs  map[string]corerangeproof.HelperOffsetProof
+}
+
+// The normal build and source replay use one canonical metadata setup.
+// Shared checked source is read-only; each function owns its builder state.
+func newCanonicalBuilderContextV1(
+	checked *semantics.CheckedProgram,
+) (*canonicalBuilderContextV1, error) {
+	if checked == nil {
+		return nil, fmt.Errorf("plir: missing checked program")
+	}
+	context := &canonicalBuilderContextV1{checked: checked}
 	if checked.ReleaseABI != "" {
 		if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
 			return nil, fmt.Errorf(
@@ -739,8 +912,8 @@ func FromCheckedProgramIncremental(
 		if err != nil {
 			return nil, fmt.Errorf("plir: release descriptor pool: %w", err)
 		}
-		out.ReleaseABI = checked.ReleaseABI
-		out.ReleaseDescriptorPool = pool
+		context.releaseABI = checked.ReleaseABI
+		context.releasePool = pool
 	}
 	if checked.ActorSendableRegistry.Schema != "" {
 		if err := semantics.ValidateActorSendableRegistryV1(
@@ -748,84 +921,93 @@ func FromCheckedProgramIncremental(
 		); err != nil {
 			return nil, fmt.Errorf("plir: Actor Sendable registry: %w", err)
 		}
-		if out.ReleaseDescriptorPool.Schema == "" ||
+		if context.releasePool.Schema == "" ||
 			checked.ActorSendableRegistry.ReleasePoolDigest !=
-				out.ReleaseDescriptorPool.Digest {
+				context.releasePool.Digest {
 			return nil, fmt.Errorf(
 				"plir: Actor Sendable registry release pool binding mismatch",
 			)
 		}
-		out.ActorSendableRegistry = semantics.CloneActorSendableRegistryV1(
+		context.actorRegistry = semantics.CloneActorSendableRegistryV1(
 			checked.ActorSendableRegistry,
 		)
 	}
-	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
-	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
-	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
-	previousByName := make(map[string]Function)
-	if previous != nil {
-		for _, fn := range previous.Funcs {
-			previousByName[fn.Name] = fn
-		}
+	context.callBoundaryProofs = corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
+	context.helperSummaryProofs = corerangeproof.CollectHelperSummaryProofs(checked)
+	context.helperOffsetProofs = corerangeproof.CollectHelperOffsetProofs(checked)
+	return context, nil
+}
+
+func (c *canonicalBuilderContextV1) buildFunctionV1(
+	fn semantics.CheckedFunc,
+	loopCandidate semantics.LoopCurrentOwnerCandidateV1,
+	checkedLoopCandidate bool,
+) (Function, error) {
+	fn = semantics.BorrowArgTemporaryStorageV2(fn)
+	l := &builder{
+		fn:                      fn,
+		funcs:                   c.checked.FuncSigs,
+		globals:                 c.checked.GlobalsByModule[fn.Module],
+		types:                   c.checked.Types,
+		values:                  map[string]Value{},
+		valueSeq:                0,
+		factSeq:                 0,
+		opSeq:                   0,
+		blockIndex:              map[string]int{},
+		zeroLocals:              map[string]bool{},
+		constIntLocals:          map[string]int64{},
+		lenBoundLocals:          map[string]string{},
+		externalLocals:          map[string]bool{},
+		invalidLocals:           map[string]bool{},
+		rawExposedRoots:         map[string]bool{},
+		noAliasInvalidatedRoots: map[string]string{},
+		islandTokens:            map[string]islandTokenState{},
+		rawPointerRoots:         map[string]string{},
+		rawPointerBytes:         map[string]int64{},
+		rawPointerOffsets:       map[string]int64{},
+		rawOwnerBytes:           map[string]int64{},
+		callBoundaryLenProof:    c.callBoundaryProofs[fn.Name],
+		helperSummaryProof:      c.helperSummaryProofs[fn.Name],
+		helperOffsetProof:       c.helperOffsetProofs[fn.Name],
+		activeProof:             nil,
+		releasePool:             c.releasePool,
+		releaseBindingByValue:   map[string]string{},
+		releaseLeafByValue:      map[string]string{},
+		releaseBindingByID:      map[string]ReleaseBindingV1{},
+		releaseBirthByOwner:     map[string][]string{},
+		releaseExpectedByValue:  map[string]string{},
 	}
-	for _, fn := range checked.Funcs {
-		if previous != nil && !changedModules[fn.Module] {
-			cached, ok := previousByName[fn.Name]
-			if !ok || cached.Module != fn.Module {
-				return nil, fmt.Errorf("plir: verified unchanged module %q is missing cached function %q", fn.Module, fn.Name)
-			}
-			out.Funcs = append(out.Funcs, cached)
-			continue
-		}
-		l := &builder{
-			fn:                      fn,
-			funcs:                   checked.FuncSigs,
-			globals:                 checked.GlobalsByModule[fn.Module],
-			types:                   checked.Types,
-			values:                  map[string]Value{},
-			valueSeq:                0,
-			factSeq:                 0,
-			opSeq:                   0,
-			blockIndex:              map[string]int{},
-			zeroLocals:              map[string]bool{},
-			constIntLocals:          map[string]int64{},
-			lenBoundLocals:          map[string]string{},
-			externalLocals:          map[string]bool{},
-			invalidLocals:           map[string]bool{},
-			rawExposedRoots:         map[string]bool{},
-			noAliasInvalidatedRoots: map[string]string{},
-			islandTokens:            map[string]islandTokenState{},
-			rawPointerRoots:         map[string]string{},
-			rawPointerBytes:         map[string]int64{},
-			rawPointerOffsets:       map[string]int64{},
-			rawOwnerBytes:           map[string]int64{},
-			callBoundaryLenProof:    callBoundaryProofs[fn.Name],
-			helperSummaryProof:      helperSummaryProofs[fn.Name],
-			helperOffsetProof:       helperOffsetProofs[fn.Name],
-			activeProof:             nil,
-			releasePool:             out.ReleaseDescriptorPool,
-			releaseBindingByValue:   map[string]string{},
-			releaseBindingByID:      map[string]ReleaseBindingV1{},
-			releaseBirthByOwner:     map[string][]string{},
-			releaseExpectedByValue:  map[string]string{},
-		}
-		l.closedMemoryRawReleaseV1 =
-			semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
-				fn,
-				checked.FuncSigs,
-				checked.Types,
+	l.closedMemoryRawReleaseV1 =
+		semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
+			fn,
+			c.checked.FuncSigs,
+			c.checked.Types,
+		)
+	if err := l.build(); err != nil {
+		return Function{}, err
+	}
+	plirFn, err := l.function()
+	if err != nil {
+		return Function{}, err
+	}
+	if checkedLoopCandidate {
+		initialSource, _, _, checkedInitial :=
+			loopCurrentIslandNewFactV1(loopCandidate.Initial.Value)
+		if len(plirFn.LoopCurrentOwnerPhisV1) != 1 ||
+			!checkedInitial ||
+			plirFn.LoopCurrentOwnerPhisV1[0].WhileSource != sourceString(loopCandidate.While.At) ||
+			plirFn.LoopCurrentOwnerPhisV1[0].InitialSource != initialSource ||
+			plirFn.LoopCurrentOwnerPhisV1[0].RootName != loopCandidate.RootName ||
+			plirFn.LoopCurrentOwnerPhisV1[0].RootType != loopCandidate.RootType {
+			return Function{}, fmt.Errorf(
+				"plir: checked loop-current source %q lacks its exact phi row",
+				fn.Name,
 			)
-		if err := l.build(); err != nil {
-			return nil, err
 		}
-		plirFn, err := l.function()
-		if err != nil {
-			return nil, err
-		}
-		out.Funcs = append(out.Funcs, plirFn)
+	} else if len(plirFn.LoopCurrentOwnerPhisV1) != 0 {
+		return Function{}, fmt.Errorf("plir: unproved loop-current phi row in %q", fn.Name)
 	}
-	propagateReleaseOptimizationInvalidation(out)
-	return out, nil
+	return plirFn, nil
 }
 
 func propagateReleaseOptimizationInvalidation(prog *Program) {
@@ -900,49 +1082,65 @@ func operationCallTarget(note string) string {
 }
 
 type builder struct {
-	fn                       semantics.CheckedFunc
-	funcs                    map[string]semantics.FuncSig
-	globals                  map[string]semantics.GlobalInfo
-	types                    map[string]*semantics.TypeInfo
-	values                   map[string]Value
-	valueSeq                 int
-	factSeq                  int
-	opSeq                    int
-	blockSeq                 int
-	blockIndex               map[string]int
-	current                  string
-	ops                      []Operation
-	facts                    []Fact
-	blocks                   []BasicBlock
-	proofGuards              []ProofGuard
-	proofUses                []ProofUse
-	proofTerms               []ProofTerm
-	rangeFacts               []RangeFact
-	activeProof              []rangeProof
-	zeroLocals               map[string]bool
-	constIntLocals           map[string]int64
-	lenBoundLocals           map[string]string
-	externalLocals           map[string]bool
-	invalidLocals            map[string]bool
-	rawExposedRoots          map[string]bool
-	noAliasInvalidatedRoots  map[string]string
-	islandTokens             map[string]islandTokenState
-	rawPointerRoots          map[string]string
-	rawPointerBytes          map[string]int64
-	rawPointerOffsets        map[string]int64
-	rawOwnerBytes            map[string]int64
-	callBoundaryLenProof     corerangeproof.CallBoundaryLenProof
-	helperSummaryProof       corerangeproof.HelperSummaryProof
-	helperOffsetProof        corerangeproof.HelperOffsetProof
-	releasePool              ReleaseDescriptorPoolV1
-	releaseBindings          []ReleaseBindingV1
-	releaseBindingByValue    map[string]string
-	releaseBindingByID       map[string]ReleaseBindingV1
-	releaseBirthByOwner      map[string][]string
-	releaseExpectedByValue   map[string]string
-	releaseErr               error
-	callABIErr               error
-	closedMemoryRawReleaseV1 bool
+	fn                           semantics.CheckedFunc
+	funcs                        map[string]semantics.FuncSig
+	globals                      map[string]semantics.GlobalInfo
+	types                        map[string]*semantics.TypeInfo
+	values                       map[string]Value
+	valueSeq                     int
+	factSeq                      int
+	opSeq                        int
+	blockSeq                     int
+	blockIndex                   map[string]int
+	current                      string
+	ops                          []Operation
+	facts                        []Fact
+	blocks                       []BasicBlock
+	proofGuards                  []ProofGuard
+	proofUses                    []ProofUse
+	proofTerms                   []ProofTerm
+	rangeFacts                   []RangeFact
+	activeProof                  []rangeProof
+	zeroLocals                   map[string]bool
+	constIntLocals               map[string]int64
+	lenBoundLocals               map[string]string
+	externalLocals               map[string]bool
+	invalidLocals                map[string]bool
+	rawExposedRoots              map[string]bool
+	noAliasInvalidatedRoots      map[string]string
+	islandTokens                 map[string]islandTokenState
+	rawPointerRoots              map[string]string
+	rawPointerBytes              map[string]int64
+	rawPointerOffsets            map[string]int64
+	rawOwnerBytes                map[string]int64
+	callBoundaryLenProof         corerangeproof.CallBoundaryLenProof
+	helperSummaryProof           corerangeproof.HelperSummaryProof
+	helperOffsetProof            corerangeproof.HelperOffsetProof
+	releasePool                  ReleaseDescriptorPoolV1
+	releaseBindings              []ReleaseBindingV1
+	guardedViewPatternAliasesV3  []GuardedViewPatternAliasV3
+	loopCurrentOwnerPhiV1        *LoopCurrentOwnerPhiV1
+	guardedViewIfLetV3           *guardedViewIfLetContextV3
+	guardedViewDefinitionsV3     map[string]string
+	releaseBindingByValue        map[string]string
+	releaseLeafByValue           map[string]string
+	releaseBindingByID           map[string]ReleaseBindingV1
+	releaseBirthByOwner          map[string][]string
+	releaseExpectedByValue       map[string]string
+	releaseErr                   error
+	releaseCleanupPoints         map[frontend.Stmt]releaseCleanupPointV1
+	releaseArmCleanupPoints      map[frontend.Stmt][]releaseCleanupPointV1
+	releaseStatementBindings     map[frontend.Stmt][]string
+	conditionalDeferredSourcesV1 map[string]conditionalDeferredRegistrationV1
+	deferredReleaseFramesV2      []deferredReleaseFrameV2
+	deferredReleaseOpsV2         map[string]bool
+	collectionTakeExprs          map[*frontend.IndexExpr]bool
+	callABIErr                   error
+	closedMemoryRawReleaseV1     bool
+
+	consumeArgPendingV2       []string
+	consumeArgErrorCleanupsV2 []CleanupAction
+	borrowArgCleanupsV2       []CleanupAction
 }
 
 type islandTokenState struct {
@@ -972,6 +1170,9 @@ func (b *builder) bindOperationMemoryCallABI(op *Operation) {
 		}
 		b.bindOperationMemoryCallABIDigest(op, contractDigest)
 		return
+	}
+	if b.fn.ThrowsType != "" && op.CallDispatch == CallDispatchDirect {
+		op.CallNoUnwind = sig.ThrowsType == "" && !sig.Async
 	}
 	if !funcSigRequiresMemoryDomain(sig) {
 		return
@@ -1172,9 +1373,7 @@ func (b *builder) build() error {
 	if err := b.initializeParamReleaseBindings(); err != nil {
 		return err
 	}
-	for _, stmt := range b.fn.Decl.Body {
-		b.walkStmt(stmt)
-	}
+	b.walkBlockInLoop(b.fn.Decl.Body, nil)
 	if b.closedMemoryRawReleaseV1 && b.hasMaterializedReleaseLifecycle() &&
 		b.releaseLifecycleHasControlFlow() {
 		b.addControlFlowBoundary(
@@ -1309,36 +1508,20 @@ func (b *builder) function() (Function, error) {
 			b.funcs,
 			b.types,
 		) &&
-		!semantics.CheckedFunctionHasCanonicalLoopLocalAllocationDropLifecycleV1(
-			b.fn,
-			b.funcs,
-			b.types,
-		) &&
-		!semantics.CheckedFunctionHasCanonicalBlockLocalReleaseLifecycleV1(
-			b.fn,
-			b.funcs,
-			b.types,
-		) &&
-		!semantics.CheckedFunctionHasCanonicalBranchDiamondReleaseLifecycleV1(
-			b.fn,
-			b.funcs,
-			b.types,
-		) &&
-		!semantics.CheckedFunctionHasCanonicalCleanupOnlyReleaseLifecycleV1(
-			b.fn,
-			b.funcs,
-			b.types,
-		) &&
+		!semantics.CheckedFunctionCanUseReleaseDataflowV1(b.fn, b.funcs, b.types) &&
 		!semantics.CheckedFunctionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
 			b.fn,
 			b.funcs,
 			b.types,
 		) &&
-		!semantics.CheckedFunctionHasCanonicalAggregateEscapeV1(
-			b.fn,
-			b.funcs,
-			b.types,
-		) {
+		// The escape carve-out is a default-lane proof; the canonical
+		// lane decides aggregate escapes through the release dataflow.
+		(b.fn.CanonicalAggregateReleaseV1 ||
+			!semantics.CheckedFunctionHasCanonicalAggregateEscapeV1(
+				b.fn,
+				b.funcs,
+				b.types,
+			)) {
 		return Function{}, fmt.Errorf(
 			("plir: %s materialized control-flow release lifecycle lacks " +
 				"semantic quarantine"),
@@ -1377,27 +1560,82 @@ func (b *builder) function() (Function, error) {
 	cleanupPlan := []CleanupAction(nil)
 	if releaseUnsupported == nil {
 		cleanupPlan = b.cleanupPlan()
+		// checked predecessor selects the bare loop exit owner
+		cleanupPlan, err = b.bindLiteralIslandLoopCleanupV2(cleanupPlan)
+		if err != nil {
+			return Function{}, err
+		}
+		cleanupPlan = b.appendIslandReplacementCleanupV2(cleanupPlan)
+		cleanupPlan = b.appendIslandTryReplacementCleanupV2(cleanupPlan)
+		cleanupPlan = b.appendConsumeArgTemporaryCleanupV2(cleanupPlan)
+		cleanupPlan = b.appendBorrowArgTemporaryCleanupV2(cleanupPlan)
+		// Bind each exceptional occurrence before cleanup splitting. Otherwise
+		// unrelated try exits still share the planner's empty placement.
+		if err := b.materializeTryErrorCleanupV1(cleanupPlan); err != nil {
+			return Function{}, err
+		}
+		if err := b.materializeConditionalDeferredOwnedSlicesV1(cleanupPlan); err != nil {
+			return Function{}, err
+		}
 	}
 	cleanupDigest, err := CleanupPlanDigest(cleanupPlan)
 	if err != nil {
 		return Function{}, err
 	}
+	if err := b.materializeAsyncCleanupFramesV1(cleanupDigest); err != nil {
+		return Function{}, err
+	}
+	if len(b.conditionalDeferredSourcesV1) != 0 {
+		values = make([]Value, 0, len(b.values))
+		for _, value := range b.values {
+			values = append(values, value)
+		}
+		sort.Slice(values, func(i, j int) bool { return values[i].ID < values[j].ID })
+	}
+	guardedViewPatternAliasesV3 := b.finalizeGuardedViewPatternAliasesV3(releaseUnsupported)
+	loopCurrentOwnerPhisV1 := []LoopCurrentOwnerPhiV1(nil)
+	if b.loopCurrentOwnerPhiV1 != nil {
+		row := CloneLoopCurrentOwnerPhiV1(*b.loopCurrentOwnerPhiV1)
+		if !strings.HasPrefix(row.ExitCleanupSource, "return@") {
+			return Function{}, fmt.Errorf("plir: loop-current exit cleanup source is missing")
+		}
+		returnSource := strings.TrimPrefix(row.ExitCleanupSource, "return@")
+		for _, op := range b.ops {
+			if op.Kind != OpReturn || op.Source != returnSource {
+				continue
+			}
+			if row.ExitReturnOpID != "" {
+				return Function{}, fmt.Errorf("plir: duplicate loop-current exit return")
+			}
+			row.ExitReturnOpID = op.ID
+		}
+		if row.ExitReturnOpID == "" {
+			return Function{}, fmt.Errorf("plir: loop-current exit return is missing")
+		}
+		loopCurrentOwnerPhisV1 = []LoopCurrentOwnerPhiV1{row}
+	}
 	fn := Function{
-		Name:               b.fn.Name,
-		Module:             b.fn.Module,
-		Summary:            summary,
-		ReleaseUnsupported: releaseUnsupported,
-		ReleaseBindings:    cloneReleaseBindings(b.releaseBindings),
-		CleanupPlan:        cleanupPlan,
-		CleanupDigest:      cleanupDigest,
-		Values:             values,
-		Ops:                b.ops,
-		Facts:              b.facts,
-		Blocks:             b.blocks,
-		ProofGuards:        b.proofGuards,
-		ProofUses:          b.proofUses,
-		ProofTerms:         b.proofTerms,
-		RangeFacts:         b.rangeFacts,
+		Name:                        b.fn.Name,
+		Module:                      b.fn.Module,
+		Summary:                     summary,
+		ReleaseUnsupported:          releaseUnsupported,
+		ReleaseBindings:             cloneReleaseBindings(b.releaseBindings),
+		LoopCurrentOwnerPhisV1:      loopCurrentOwnerPhisV1,
+		GuardedViewPatternAliasesV3: guardedViewPatternAliasesV3,
+		CleanupPlan:                 cleanupPlan,
+		CleanupDigest:               cleanupDigest,
+		Values:                      values,
+		Ops:                         b.ops,
+		Facts:                       b.facts,
+		Blocks:                      b.blocks,
+		ProofGuards:                 b.proofGuards,
+		ProofUses:                   b.proofUses,
+		ProofTerms:                  b.proofTerms,
+		RangeFacts:                  b.rangeFacts,
+		ExplicitMemoryRuntimeV2:     b.fn.ExplicitMemoryRuntimeV2,
+	}
+	if err := b.bindIslandConsumedParamProofsV2(&fn); err != nil {
+		return Function{}, err
 	}
 	b.attachProofUses(&fn)
 	fn.Dominators = DominatorRows(fn)
@@ -1425,6 +1663,7 @@ func (b *builder) clearNonLinearReleaseLifecycle() {
 	}
 	b.releaseBindings = nil
 	b.releaseBindingByValue = map[string]string{}
+	b.releaseLeafByValue = map[string]string{}
 	b.releaseBindingByID = map[string]ReleaseBindingV1{}
 	b.releaseBirthByOwner = map[string][]string{}
 	b.releaseExpectedByValue = map[string]string{}

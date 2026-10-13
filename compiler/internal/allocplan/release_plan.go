@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -100,6 +101,58 @@ func ClonePlan(in *Plan) *Plan {
 	out.ReleaseDescriptorPool = cloneReleaseDescriptorPool(
 		in.ReleaseDescriptorPool,
 	)
+	if in.GuardedConsumeSourcesV2 != nil {
+		out.GuardedConsumeSourcesV2 = make([]GuardedConsumeSourceV2, len(in.GuardedConsumeSourcesV2))
+		for i, row := range in.GuardedConsumeSourcesV2 {
+			out.GuardedConsumeSourcesV2[i] = row
+			if row.ParamProof != nil {
+				proof := *row.ParamProof
+				proof.Leaves = slices.Clone(proof.Leaves)
+				for j := range proof.Leaves {
+					proof.Leaves[j].Guards = slices.Clone(proof.Leaves[j].Guards)
+				}
+				out.GuardedConsumeSourcesV2[i].ParamProof = &proof
+			}
+		}
+	}
+	if in.GuardedConsumePhysicalV2 != nil {
+		out.GuardedConsumePhysicalV2 = make(
+			[]GuardedConsumePhysicalV2, len(in.GuardedConsumePhysicalV2),
+		)
+		for i, row := range in.GuardedConsumePhysicalV2 {
+			out.GuardedConsumePhysicalV2[i] = CloneGuardedConsumePhysicalV2(row)
+		}
+	}
+	if len(in.GuardedConsumeViewCFGV3) != 0 {
+		out.GuardedConsumeViewCFGV3 = make([]GuardedConsumeViewCFGV3, len(in.GuardedConsumeViewCFGV3))
+		for i, row := range in.GuardedConsumeViewCFGV3 {
+			out.GuardedConsumeViewCFGV3[i] = CloneGuardedConsumeViewCFGV3(row)
+		}
+	}
+	if len(in.GuardedConsumeViewPhysicalV3) != 0 {
+		out.GuardedConsumeViewPhysicalV3 = make(
+			[]GuardedConsumeViewPhysicalV3,
+			len(in.GuardedConsumeViewPhysicalV3),
+		)
+		for i, row := range in.GuardedConsumeViewPhysicalV3 {
+			out.GuardedConsumeViewPhysicalV3[i] = CloneGuardedConsumeViewPhysicalV3(row)
+		}
+	}
+	if in.LoopCurrentOwnerPhisV1 != nil {
+		out.LoopCurrentOwnerPhisV1 = make([]LoopCurrentOwnerPhiPlanV1, len(in.LoopCurrentOwnerPhisV1))
+		for i, row := range in.LoopCurrentOwnerPhisV1 {
+			out.LoopCurrentOwnerPhisV1[i] = CloneLoopCurrentOwnerPhiPlanV1(row)
+		}
+	}
+	if in.LoopCurrentOwnerPhysicalV1 != nil {
+		out.LoopCurrentOwnerPhysicalV1 = make(
+			[]LoopCurrentOwnerPhysicalV1,
+			len(in.LoopCurrentOwnerPhysicalV1),
+		)
+		for i, row := range in.LoopCurrentOwnerPhysicalV1 {
+			out.LoopCurrentOwnerPhysicalV1[i] = CloneLoopCurrentOwnerPhysicalV1(row)
+		}
+	}
 	if in.Functions == nil {
 		return &out
 	}

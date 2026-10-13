@@ -41,6 +41,42 @@ const (
 	kernelMemrtConfigurationCombinedDigestV1    = int32(336)
 )
 
+type normalStackOriginEntrySitesV2 struct {
+	callAt int
+	denyAt int
+}
+
+// This result keeps the new private patch fields outside the frozen V1 patch
+// schema. It is never selected by the production linker.
+type runtimeTrustNormalStackOriginEntryStubV2 struct {
+	V1                runtimeTrustEntryStubV1
+	NormalStackCallAt int
+	AdmissionDenyAt   int
+}
+
+func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64NormalStackOriginV2(
+	sysExit uint32,
+	mainParamSlots int,
+	kernelConfig kernelMemrtEntryConfigV1,
+) (runtimeTrustNormalStackOriginEntryStubV2, error) {
+	sites := normalStackOriginEntrySitesV2{callAt: -1, denyAt: -1}
+	v1, err := emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
+		sysExit, mainParamSlots, kernelConfig, nil, &sites,
+	)
+	if err != nil {
+		return runtimeTrustNormalStackOriginEntryStubV2{}, err
+	}
+	if sites.callAt <= v1.kernelInitAt+4 || sites.callAt+4 >= sites.denyAt ||
+		sites.denyAt+4 >= v1.mainCallAt || sites.callAt <= v1.workerAttachAt ||
+		v1.code[sites.callAt-1] != 0xe8 || v1.code[sites.denyAt-1] != 0xe9 {
+		return runtimeTrustNormalStackOriginEntryStubV2{},
+			fmt.Errorf("normal-stack origin entry site is not after worker and Kernel init")
+	}
+	return runtimeTrustNormalStackOriginEntryStubV2{
+		V1: v1, NormalStackCallAt: sites.callAt, AdmissionDenyAt: sites.denyAt,
+	}, nil
+}
+
 // emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64 emits the sole combined
 // Kernel/memrt bootstrap wrapper. The two 192-byte main-worker records remain
 // in the fixed RuntimeGlobal arenas until lifecycle shutdown reaches SEALED.
@@ -60,6 +96,36 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
 	mainParamSlots int,
 	kernelConfig kernelMemrtEntryConfigV1,
 ) (runtimeTrustEntryStubV1, error) {
+	return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfigActorBridgeV2(
+		sysExit, mainParamSlots, kernelConfig, nil,
+	)
+}
+
+// A non-nil bridge patch sink selects only the explicit successor emitter.
+// The ordinary V1 wrappers pass nil and retain the exact old instruction path.
+func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfigActorBridgeV2(
+	sysExit uint32,
+	mainParamSlots int,
+	kernelConfig kernelMemrtEntryConfigV1,
+	actorBridgeSites *actorBridgeEntrySitesV2,
+) (runtimeTrustEntryStubV1, error) {
+	return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
+		sysExit, mainParamSlots, kernelConfig, actorBridgeSites, nil,
+	)
+}
+
+// The two candidate hooks are separate, mutually exclusive unselected
+// experiments. Nil/nil is the byte-for-byte V1 emitter path.
+func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
+	sysExit uint32,
+	mainParamSlots int,
+	kernelConfig kernelMemrtEntryConfigV1,
+	actorBridgeSites *actorBridgeEntrySitesV2,
+	normalStackSites *normalStackOriginEntrySitesV2,
+) (runtimeTrustEntryStubV1, error) {
+	if actorBridgeSites != nil && normalStackSites != nil {
+		return runtimeTrustEntryStubV1{}, fmt.Errorf("combined private entry candidates are unsupported")
+	}
 	if mainParamSlots != 0 && mainParamSlots != 2 {
 		return runtimeTrustEntryStubV1{}, fmt.Errorf(
 			"kernel/memrt main ABI arity is %d, want 0 or 2",
@@ -485,6 +551,32 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
 	e.Emit(0x4c, 0x89, 0xf7) // mov rdi,r14
 	e.MovRaxFromRspDisp(kernelMemrtEntryOutputBindingV1)
 	e.MovMem64RdiDispRax(88)
+	if actorBridgeSites != nil {
+		// Row 0 is ACTIVE and RuntimeGlobal's three-owner mask is 0x0e.
+		// WorkerLocal rows are reserved but neither R15 nor FS is installed.
+		// The bridge alone publishes the fourth owner after the real Actor
+		// typed-owner bind; this stub verifies the result and never rewrites it.
+		e.Emit(0x4d, 0x85, 0xff) // test r15,r15
+		fatal = append(fatal, e.JnzRel32())
+		e.Emit(0x48, 0x89, 0xe7) // mov rdi,rsp: retained 64-aligned frame
+		actorBridgeSites.callAt = e.CallRel32()
+		e.TestEaxEax()
+		fatal = append(fatal, e.JnzRel32())
+		e.Emit(0x4d, 0x85, 0xff) // the bridge must preserve pre-attach R15=0
+		fatal = append(fatal, e.JnzRel32())
+		e.MovRaxFromRspDisp(kernelMemrtEntryRuntimeGlobalV1)
+		e.TestRaxRax()
+		fatal = append(fatal, e.JzRel32())
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(144)
+		e.CmpRaxImm32(0x0f)
+		fatal = append(fatal, e.JnzRel32())
+		// No Actor terminal proof or six-rank shutdown exists yet. Even an
+		// accidentally selected V2 stub cannot attach a worker, call user
+		// main, or enter the inherited three-owner shutdown path.
+		actorBridgeSites.denyAt = e.JmpRel32()
+		fatal = append(fatal, actorBridgeSites.denyAt)
+	}
 
 	// r15 becomes the stable WorkerLocal before the authenticated Memory attach.
 	e.Emit(0x4d, 0x89, 0xf7) // mov r15,r14
@@ -563,6 +655,20 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
 	kernelInitAt := e.CallRel32()
 	e.TestEaxEax()
 	fatal = append(fatal, e.JnzRel32())
+	if normalStackSites != nil {
+		// At this site the main Memory worker is attached, FS was read back,
+		// worker READY is published, and real Kernel init returned success.
+		// The private stage receives only this retained frame. It consumes
+		// the Kernel-owned generation, creates and aborts one normal stack.
+		e.Emit(0x48, 0x89, 0xe7) // mov rdi,rsp
+		normalStackSites.callAt = e.CallRel32()
+		e.TestEaxEax()
+		fatal = append(fatal, e.JnzRel32())
+		// No shadow stack, clone, or reclaim proof exists. Even a successful
+		// probe cannot call user main or enter inherited shutdown.
+		normalStackSites.denyAt = e.JmpRel32()
+		fatal = append(fatal, normalStackSites.denyAt)
+	}
 
 	if mainParamSlots == 2 {
 		e.Emit(0x48, 0x8b, 0x3c, 0x24)       // mov rdi,[rsp]

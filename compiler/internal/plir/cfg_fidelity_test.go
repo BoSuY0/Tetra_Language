@@ -1,7 +1,6 @@
 package plir
 
 import (
-	"errors"
 	"sort"
 	"strings"
 	"testing"
@@ -459,7 +458,7 @@ uses alloc, mem:
 			got,
 		)
 	}
-	if !strings.Contains(got, "loop binding") {
+	if !strings.Contains(got, "owned allocation 'a' is not released on every path") {
 		t.Fatalf("VerifyProgram error = %q, want the loop-local diagnostic", got)
 	}
 	if strings.Contains(got, "block binding") {
@@ -470,146 +469,6 @@ uses alloc, mem:
 	}
 }
 
-func TestNonStraightLineReleaseLifecycleErrorSelection(t *testing.T) {
-	loopErr := errors.New("loop-local failure")
-	rawErr := errors.New("raw failure")
-	blockErr := errors.New("block-local failure")
-	branchErr := errors.New("branch failure")
-	cleanupErr := errors.New("cleanup-only failure")
-
-	for _, tc := range []struct {
-		name string
-		fn   Function
-		want string
-	}{
-		{
-			name: "while header picks the loop-local proof",
-			fn: Function{
-				Name:   "looped",
-				Blocks: []BasicBlock{{ID: "h", Kind: "while_header"}},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "raw.Allocation"},
-				},
-			},
-			want: "loop-local failure",
-		},
-		{
-			name: "all raw bindings pick the closed raw proof",
-			fn: Function{
-				Name:   "rawed",
-				Blocks: []BasicBlock{{ID: "entry", Kind: "entry"}},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "raw.Allocation"},
-					{ID: "b1", TypeName: "raw.FreeResult"},
-				},
-			},
-			want: "raw failure",
-		},
-		{
-			name: "owned slice bindings with no loop pick the block-local proof",
-			fn: Function{
-				Name:   "branched",
-				Blocks: []BasicBlock{{ID: "entry", Kind: "entry"}},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "[]u8"},
-					{ID: "b1", TypeName: "[]i32"},
-				},
-			},
-			want: "block-local failure",
-		},
-		{
-			name: "owned slice bindings across a join pick the branch proof",
-			fn: Function{
-				Name: "diamond",
-				Blocks: []BasicBlock{
-					{ID: "entry", Kind: "entry"},
-					{ID: "join", Kind: "if_join"},
-				},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "[]u8"},
-				},
-			},
-			want: "branch failure",
-		},
-		{
-			name: "no signal reports every failure",
-			fn: Function{
-				Name:   "mixed",
-				Blocks: []BasicBlock{{ID: "entry", Kind: "entry"}},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "raw.Allocation"},
-					{ID: "b1", TypeName: "[]u8"},
-				},
-			},
-			want: "loop-local: loop-local failure; closed raw Memory: raw failure; " +
-				"block-local: block-local failure; branch: branch failure; " +
-				"cleanup-only: cleanup-only failure",
-		},
-		{
-			// A function that births a binding and never retires one was
-			// never a candidate for the four proofs that start from a drop.
-			// This signal is read before every other, including the while
-			// header this row also carries, because a loop around a planned
-			// release is still a planned release.
-			name: "a birth with no drop picks the cleanup-only proof",
-			fn: Function{
-				Name:   "planned",
-				Blocks: []BasicBlock{{ID: "h", Kind: "while_header"}},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "[]u8"},
-				},
-				Ops: []Operation{{
-					ID:   "op0",
-					Kind: OpAllocIntent,
-					ReleaseUses: []ReleaseUseV1{
-						{Role: ReleaseUseProduce, BindingID: "b0"},
-					},
-				}},
-			},
-			want: "cleanup-only failure",
-		},
-		{
-			// One drop is enough to take it back out again, even though
-			// every other use is a produce.
-			name: "a drop beside a birth leaves the cleanup-only proof",
-			fn: Function{
-				Name:   "dropped",
-				Blocks: []BasicBlock{{ID: "h", Kind: "while_header"}},
-				ReleaseBindings: []ReleaseBindingV1{
-					{ID: "b0", TypeName: "[]u8"},
-				},
-				Ops: []Operation{{
-					ID:   "op0",
-					Kind: OpAllocIntent,
-					ReleaseUses: []ReleaseUseV1{
-						{Role: ReleaseUseProduce, BindingID: "b0"},
-						{Role: ReleaseUseDrop, BindingID: "b0"},
-					},
-				}},
-			},
-			want: "loop-local failure",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := nonStraightLineReleaseLifecycleError(
-				tc.fn,
-				loopErr,
-				rawErr,
-				blockErr,
-				branchErr,
-				cleanupErr,
-			).Error()
-			if !strings.Contains(got, tc.want) {
-				t.Fatalf("error = %q, want it to contain %q", got, tc.want)
-			}
-		})
-	}
-}
-
-// moveReleaseToLoopExit relocates the single release operation of the single
-// function into the loop exit block. The operation keeps its identity and its
-// release use, so the CFG stays structurally valid and only the lifecycle
-// proofs can object.
 func moveReleaseToLoopExit(t *testing.T, prog *Program) {
 	t.Helper()
 	if len(prog.Funcs) != 1 {

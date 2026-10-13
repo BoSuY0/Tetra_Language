@@ -48,8 +48,56 @@ func VerifyProgram(prog *Program) error {
 			return err
 		}
 	}
+	if err := verifyGuardedConsumeCallArgOriginsV2(prog); err != nil {
+		return err
+	}
+	if err := verifyConsumeArgTemporaryCallsV2(prog); err != nil {
+		return err
+	}
+	if err := verifySendTypedOwnedOperationsV2(prog); err != nil {
+		return err
+	}
+	if _, err := CheckedGuardedConsumedViewCFGV3(prog); err != nil {
+		return err
+	}
 	if err := verifyProgramCallABIIdentities(prog); err != nil {
 		return err
+	}
+	return nil
+}
+
+func verifyGuardedConsumeCallArgOriginsV2(prog *Program) error {
+	functions := make(map[string]Function, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		functions[fn.Name] = fn
+	}
+	for _, fn := range prog.Funcs {
+		for _, op := range fn.Ops {
+			if len(op.CallArgDirectLocalsV2) == 0 {
+				if op.GuardedCallExplicitV2 {
+					return fmt.Errorf(
+						"plir verifier: %s explicit guarded call %q lacks source arguments", fn.Name, op.ID,
+					)
+				}
+				continue
+			}
+			callee, found := functions[op.CallTarget]
+			if op.Kind != OpCall || op.CallDispatch != CallDispatchDirect ||
+				!found || callee.Summary == nil ||
+				len(op.CallArgDirectLocalsV2) != len(callee.Summary.ParamTypes) {
+				return fmt.Errorf(
+					"plir verifier: %s call %q guarded argument origins have wrong target or arity",
+					fn.Name,
+					op.ID,
+				)
+			}
+			for _, name := range op.CallArgDirectLocalsV2 {
+				if name != strings.TrimSpace(name) ||
+					strings.ContainsAny(name, ".:/\\ \t\n\r") {
+					return fmt.Errorf("plir verifier: %s call %q malformed direct argument name", fn.Name, op.ID)
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -169,6 +217,13 @@ func verifyProgramReleaseContracts(prog *Program) error {
 	}
 	bindings := map[string]releasecontract.ReleaseBindingV1{}
 	for _, fn := range prog.Funcs {
+		var verifiedLoopPhi *LoopCurrentOwnerPhiV1
+		if len(fn.LoopCurrentOwnerPhisV1) != 0 {
+			if err := verifyLoopCurrentOwnerPhiV1(fn, descriptors); err != nil {
+				return err
+			}
+			verifiedLoopPhi = &fn.LoopCurrentOwnerPhisV1[0]
+		}
 		values := make(map[string]Value, len(fn.Values))
 		operations := make(map[string]Operation, len(fn.Ops))
 		tokenOwners := make(map[string]string)
@@ -218,11 +273,20 @@ func verifyProgramReleaseContracts(prog *Program) error {
 				binding,
 				values,
 				operations,
+				verifiedLoopPhi,
 			); err != nil {
 				return err
 			}
 			bindings[binding.ID] = binding
 			functionBindings[binding.ID] = binding
+		}
+		if err := verifyReleaseLeafProofsV1(
+			fn.Name, values, operations, functionBindings,
+		); err != nil {
+			return err
+		}
+		if err := verifyOptionalRootSlotSitesV2(fn, descriptors); err != nil {
+			return err
 		}
 		if err := verifyReleaseMoveTokenContinuity(fn, functionBindings); err != nil {
 			return err
@@ -231,6 +295,18 @@ func verifyProgramReleaseContracts(prog *Program) error {
 			return err
 		}
 		if err := verifyFunctionReleaseSummary(fn, descriptors); err != nil {
+			return err
+		}
+		if err := verifyBorrowReturnReleaseBindingsV2(fn); err != nil {
+			return err
+		}
+		if err := verifyOwnedSliceCatchResultsV2(prog, fn); err != nil {
+			return err
+		}
+		if err := verifyHeapStructCatchResultsV4(prog, fn); err != nil {
+			return err
+		}
+		if err := verifyNestedConsumedParamBindingsV2(fn, descriptors); err != nil {
 			return err
 		}
 	}
@@ -275,33 +351,80 @@ func verifyProgramReleaseContracts(prog *Program) error {
 				return err
 			}
 		}
-		if err := verifyStraightLineReleaseLifecycle(fn); err != nil {
+		if err := verifyDeferredReleaseExitV2(fn, descriptors); err != nil {
+			return err
+		}
+		if err := verifyStraightLineReleaseLifecycle(fn, descriptors); err != nil {
 			return err
 		}
 		if len(fn.ReleaseBindings) != 0 && !releaseLifecycleIsStraightLine(fn) {
 			if rawErr := verifyClosedMemoryRawReleaseLifecycleV1(fn); rawErr != nil {
-				loopErr := verifyCanonicalLoopLocalAllocationDropLifecycle(fn)
-				if loopErr != nil {
-					blockErr := verifyCanonicalBlockLocalReleaseLifecycleV1(fn)
-					if blockErr != nil {
-						branchErr := verifyCanonicalBranchDiamondReleaseLifecycleV1(fn)
-						if branchErr != nil {
-							cleanupErr :=
-								verifyCanonicalCleanupOnlyReleaseLifecycleV1(fn)
-							if cleanupErr != nil {
-								return nonStraightLineReleaseLifecycleError(
-									fn,
-									loopErr,
-									rawErr,
-									blockErr,
-									branchErr,
-									cleanupErr,
-								)
-							}
-						}
-					}
+				if releaseBindingsAreAllMemoryRawV1(fn) {
+					return rawErr
+				}
+				if err := verifyCanonicalReleaseLifecycleWithDescriptorsV1(
+					fn,
+					descriptors,
+				); err != nil {
+					return err
 				}
 			}
+		}
+	}
+	return nil
+}
+
+func verifyReleaseLeafProofsV1(
+	functionName string,
+	values map[string]Value,
+	operations map[string]Operation,
+	bindings map[string]releasecontract.ReleaseBindingV1,
+) error {
+	const prefix = "view:release_leaf@"
+	for id, value := range values {
+		if value.Type != "release_leaf" {
+			continue
+		}
+		payload, found := strings.CutPrefix(id, prefix)
+		opID, leafPath, split := strings.Cut(payload, "@")
+		if !found || !split || opID == "" || leafPath == "" {
+			return fmt.Errorf(
+				"plir verifier: %s release leaf proof %q has invalid identity",
+				functionName,
+				id,
+			)
+		}
+		binding := releasecontract.ReleaseBindingV1{}
+		for _, candidate := range bindings {
+			if candidate.ValueID == value.Lifetime.Owner {
+				binding = candidate
+				break
+			}
+		}
+		validLeaf := false
+		for _, token := range binding.Tokens {
+			validLeaf = validLeaf || token.LeafPath == leafPath
+		}
+		op, opFound := operations[opID]
+		inputName := strings.TrimPrefix(id, "view:")
+		inputFound := false
+		for _, input := range op.Inputs {
+			inputFound = inputFound || input == inputName
+		}
+		consumeFound := false
+		for _, use := range op.ReleaseUses {
+			consumeFound = consumeFound ||
+				use.Role == ReleaseUseConsume && use.BindingID == binding.ID
+		}
+		if binding.ID == "" || !validLeaf || !opFound || op.Kind != OpCall ||
+			!inputFound || !consumeFound ||
+			value.Provenance.Kind != ProvenanceStack ||
+			value.Provenance.Root != binding.ValueID+"."+leafPath {
+			return fmt.Errorf(
+				"plir verifier: %s release leaf proof %q does not match its consume",
+				functionName,
+				id,
+			)
 		}
 	}
 	return nil
@@ -310,9 +433,27 @@ func verifyProgramReleaseContracts(prog *Program) error {
 // verifyStraightLineReleaseLifecycle deliberately proves only functions whose
 // PLIR has no control-flow split. Branch/loop path soundness requires a
 // separate CFG dataflow lattice and is not approximated by counting uses.
-func verifyStraightLineReleaseLifecycle(fn Function) error {
+func verifyStraightLineReleaseLifecycle(
+	fn Function,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) error {
 	if len(fn.ReleaseBindings) == 0 || !releaseLifecycleIsStraightLine(fn) {
 		return nil
+	}
+	for _, binding := range fn.ReleaseBindings {
+		group := releaseDataflowBindingGroupV1(fn, binding)
+		for _, op := range fn.Ops {
+			consumes, produces := false, false
+			for _, use := range op.ReleaseUses {
+				if group[use.BindingID] {
+					consumes = consumes || use.Role == ReleaseUseConsume
+					produces = produces || use.Role == ReleaseUseProduce
+				}
+			}
+			if op.Kind == OpCall && consumes && produces {
+				return verifyCanonicalReleaseLifecycleWithDescriptorsV1(fn, descriptors)
+			}
+		}
 	}
 	type lifecycleState struct {
 		entry         bool
@@ -495,128 +636,6 @@ func ReleaseLifecycleIsStraightLineV1(fn Function) bool {
 	return releaseLifecycleIsStraightLine(fn)
 }
 
-// nonStraightLineReleaseLifecycleError picks the diagnostic that names the
-// proof the function was actually reaching for.
-//
-// Four independent proofs cover a non-straight-line release lifecycle: the
-// canonical loop-local allocate/drop shape, the closed raw Memory boundary, the
-// block-local birth/release pair, and the branch diamond. When all four fail,
-// reporting a fixed one of them points the reader at a subsystem that need not
-// be involved at all -- a loop over an owned []u8 used to be reported as a raw
-// Memory lifecycle violation. The function's own shape decides instead: a while
-// header means the loop-local proof was the applicable one, bindings that are
-// all raw Memory types mean the raw proof was, and bindings that are all owned
-// allocation slices mean one of the two owned-slice proofs was, chosen by
-// whether the function has a branch join. When no signal is present, all four
-// failures are reported, since none can be singled out honestly.
-//
-// This only selects error text. The accept/reject decision is made by the
-// caller and is unchanged.
-func nonStraightLineReleaseLifecycleError(
-	fn Function,
-	loopErr, rawErr, blockErr, branchErr, cleanupErr error,
-) error {
-	// A function with no drop operation at all was never a candidate for any
-	// of the four proofs that start from one: each of them would report that
-	// the owner is never released, which is exactly what the author meant and
-	// not what went wrong. Only the cleanup-only proof speaks about this
-	// function, so only its diagnostic can name the real refusal.
-	if releaseBindingsHaveNoDropUseV1(fn) {
-		return cleanupErr
-	}
-	if functionHasWhileHeaderBlock(fn) {
-		return loopErr
-	}
-	if releaseBindingsAreAllMemoryRawV1(fn) {
-		return rawErr
-	}
-	if releaseBindingsAreAllOwnedAllocationSlicesV1(fn) {
-		// Both owned-slice proofs speak for this function. The one to report
-		// is the one whose shape it has: an owner that crosses a branch join
-		// was never a candidate for the block-local proof, so its diagnostic
-		// would only describe a shape the author did not write.
-		if functionHasBranchJoinBlockV1(fn) {
-			return branchErr
-		}
-		return blockErr
-	}
-	return fmt.Errorf(
-		("plir verifier: %s has no non-straight-line release lifecycle proof: " +
-			"loop-local: %v; closed raw Memory: %v; block-local: %v; " +
-			"branch: %v; cleanup-only: %v"),
-		fn.Name,
-		loopErr,
-		rawErr,
-		blockErr,
-		branchErr,
-		cleanupErr,
-	)
-}
-
-// releaseBindingsHaveNoDropUseV1 reports whether nothing in this function
-// retires a release binding by hand: it has at least one birth, and every
-// release use it carries is a produce at one.
-//
-// The birth is part of the question and not an aside. A function whose
-// operations say nothing at all about its bindings has not shown that its
-// releases are planned; it has shown nothing, and the proofs that speak from a
-// drop still describe it better than one that assumes a plan.
-func releaseBindingsHaveNoDropUseV1(fn Function) bool {
-	if len(fn.ReleaseBindings) == 0 {
-		return false
-	}
-	births := 0
-	for _, op := range fn.Ops {
-		for _, use := range op.ReleaseUses {
-			if use.Role != ReleaseUseProduce {
-				return false
-			}
-			births++
-		}
-	}
-	return births != 0
-}
-
-// functionHasBranchJoinBlockV1 reports whether the CFG has a materialized
-// branch join, which is what separates an owner living across an edge from one
-// confined to a single block.
-//
-// The short-circuit joins are here for the same reason as the rest: `&&` and
-// `||` compile to a real branch, walkShortCircuitBinaryV1 draws it, and a
-// function whose only branch is one of them has an owner living across an edge
-// exactly like a function whose only branch is an `if`.
-func functionHasBranchJoinBlockV1(fn Function) bool {
-	for _, block := range fn.Blocks {
-		switch block.Kind {
-		case "if_join", "if_let_join", "match_join", "catch_join",
-			"and_join", "or_join":
-			return true
-		}
-	}
-	return false
-}
-
-func releaseBindingsAreAllOwnedAllocationSlicesV1(fn Function) bool {
-	if len(fn.ReleaseBindings) == 0 {
-		return false
-	}
-	for _, binding := range fn.ReleaseBindings {
-		if !plirOwnedAllocationSliceType(binding.TypeName) {
-			return false
-		}
-	}
-	return true
-}
-
-func functionHasWhileHeaderBlock(fn Function) bool {
-	for _, block := range fn.Blocks {
-		if block.Kind == "while_header" {
-			return true
-		}
-	}
-	return false
-}
-
 func releaseBindingsAreAllMemoryRawV1(fn Function) bool {
 	if len(fn.ReleaseBindings) == 0 {
 		return false
@@ -656,6 +675,7 @@ func ProgramHasReleaseMetadata(prog *Program) bool {
 	}
 	for _, fn := range prog.Funcs {
 		if fn.ReleaseUnsupported != nil || len(fn.ReleaseBindings) > 0 ||
+			len(fn.LoopCurrentOwnerPhisV1) > 0 ||
 			functionSummaryHasReleaseRefs(fn.Summary) {
 			return true
 		}
@@ -925,6 +945,7 @@ func verifyReleaseBindingValues(
 	binding releasecontract.ReleaseBindingV1,
 	values map[string]Value,
 	operations map[string]Operation,
+	verifiedLoopPhi *LoopCurrentOwnerPhiV1,
 ) error {
 	if _, ok := values[binding.ValueID]; !ok {
 		return fmt.Errorf(
@@ -979,12 +1000,15 @@ func verifyReleaseBindingValues(
 			)
 		}
 	}
-	if err := verifyReleaseTokenBirthShape(
-		functionName,
-		binding,
-		operations,
-	); err != nil {
-		return err
+	if verifiedLoopPhi == nil || binding.ID != verifiedLoopPhi.CurrentBindingID ||
+		binding.BirthID != verifiedLoopPhi.CurrentBirthID {
+		if err := verifyReleaseTokenBirthShape(
+			functionName,
+			binding,
+			operations,
+		); err != nil {
+			return err
+		}
 	}
 	for _, flag := range binding.DropFlags {
 		if flag.Mode != releasecontract.ReleaseDropFlagBitset {
@@ -1141,7 +1165,8 @@ func verifyReleaseMoveTokenContinuity(
 		}
 		source := bindings[sourceID]
 		target := bindings[targetID]
-		if !sameReleaseTokenAuthority(source.Tokens, target.Tokens) {
+		if !sameReleaseTokenAuthority(source.Tokens, target.Tokens) &&
+			!optionalRootSlotAssignProofV2(fn, op, bindings) {
 			return fmt.Errorf(
 				"plir verifier: %s operation %s local move changes release allocation authority",
 				fn.Name,
@@ -1171,6 +1196,9 @@ func verifyReleaseAssignContinuity(
 			}
 		}
 		if len(transfers) == 0 && len(produces) == 0 {
+			continue
+		}
+		if optionalRootSlotAssignProofV2(fn, op, bindings) {
 			continue
 		}
 		if len(transfers) != 1 {
@@ -1348,6 +1376,12 @@ func equalStrings(left []string, right []string) bool {
 }
 
 func VerifyFunction(fn Function) error {
+	if err := verifyCollectionElementReadsV2(fn); err != nil {
+		return err
+	}
+	if err := verifyCollectionElementStoresV2(fn); err != nil {
+		return err
+	}
 	if err := verifyReleaseUnsupportedMarker(fn); err != nil {
 		return err
 	}
@@ -1764,6 +1798,10 @@ func VerifyFunction(fn Function) error {
 }
 
 func verifyOperationMemoryCallABI(functionName string, op Operation) error {
+	if op.CallNoUnwind && (op.Kind != OpCall || op.CallDispatch != CallDispatchDirect ||
+		op.CallTarget == "") {
+		return fmt.Errorf("plir verifier: %s invalid non-unwinding call at %s", functionName, op.ID)
+	}
 	if !op.RequiresMemDomain {
 		if op.CallContractDigest != "" || op.MemoryCallABIContract != "" ||
 			op.LogicalCallABIDigest != "" {
@@ -1853,6 +1891,9 @@ func verifyOperationAsyncSuspendPointV1(fn Function, op Operation) error {
 			op.ID,
 		)
 	}
+	if err := verifyAsyncCleanupFrameV1(fn, op); err != nil {
+		return err
+	}
 	if fn.Summary.RequiresMemDomain {
 		if !point.ResumeReacquiresMemoryBinding ||
 			point.MemoryProviderDigest != runtimeabi.MemoryRuntimeV2FullProviderDigestHex ||
@@ -1879,6 +1920,136 @@ func verifyOperationAsyncSuspendPointV1(fn Function, op Operation) error {
 	return nil
 }
 
+func verifyAsyncCleanupFrameV1(fn Function, op Operation) error {
+	point := op.AsyncSuspendPoint
+	if point == nil {
+		return nil
+	}
+	if point.CleanupDigest != fn.CleanupDigest ||
+		point.ResumeEdgeID != op.ID+":resume" ||
+		point.CancelEdgeID != op.ID+":cancel" ||
+		point.DestroyEdgeID != op.ID+":destroy" ||
+		point.TerminalPolicy != AsyncFrameTerminalPolicyV1 {
+		return fmt.Errorf(
+			"plir verifier: %s operation %q has incomplete async cleanup edges",
+			fn.Name,
+			op.ID,
+		)
+	}
+	digest, err := AsyncFrameLayoutDigestV1(*point)
+	if err != nil || digest != point.FrameLayoutDigest {
+		return fmt.Errorf(
+			"plir verifier: %s operation %q async frame layout digest mismatch",
+			fn.Name,
+			op.ID,
+		)
+	}
+	bindingByID := make(map[string]ReleaseBindingV1, len(fn.ReleaseBindings))
+	birthAt := map[string]int{}
+	for _, binding := range fn.ReleaseBindings {
+		bindingByID[binding.ID] = binding
+		if strings.HasPrefix(binding.BirthID, "entry:param:") {
+			birthAt[binding.ID] = -1
+		}
+	}
+	opIndex := -1
+	for index, candidate := range fn.Ops {
+		for _, use := range candidate.ReleaseUses {
+			if use.Role == ReleaseUseProduce {
+				birthAt[use.BindingID] = index
+			}
+		}
+		if candidate.ID == op.ID {
+			opIndex = index
+		}
+	}
+	if opIndex < 0 {
+		return fmt.Errorf("plir verifier: %s missing async operation %q", fn.Name, op.ID)
+	}
+	roles := map[string]string{}
+	for _, use := range op.ReleaseUses {
+		switch use.Role {
+		case ReleaseUseProduce:
+			roles[use.BindingID] = AsyncFrameBindingAdoptV1
+		case ReleaseUseConsume, ReleaseUseTransfer:
+			roles[use.BindingID] = AsyncFrameBindingTransferV1
+		}
+	}
+	var expected []ReleaseBindingV1
+	for _, binding := range fn.ReleaseBindings {
+		born, known := birthAt[binding.ID]
+		_, usedAtSuspend := roles[binding.ID]
+		if !known && !usedAtSuspend || known && born > opIndex {
+			continue
+		}
+		expected = append(expected, binding)
+	}
+	sort.Slice(expected, func(i, j int) bool { return expected[i].ID < expected[j].ID })
+	if len(point.ReleaseBindings) != len(expected) {
+		return fmt.Errorf(
+			"plir verifier: %s operation %q async frame binding count mismatch",
+			fn.Name,
+			op.ID,
+		)
+	}
+	for index, frameBinding := range point.ReleaseBindings {
+		binding, ok := bindingByID[frameBinding.BindingID]
+		if !ok || binding.ID != expected[index].ID ||
+			frameBinding.ValueID != binding.ValueID ||
+			frameBinding.DescriptorID != binding.DescriptorID {
+			return fmt.Errorf(
+				"plir verifier: %s operation %q has substituted async frame binding",
+				fn.Name,
+				op.ID,
+			)
+		}
+		role := roles[binding.ID]
+		if role == "" {
+			role = AsyncFrameBindingCaptureV1
+		}
+		if frameBinding.Role != role ||
+			!asyncFrameBindingSlotsMatchV1(binding, frameBinding) {
+			return fmt.Errorf(
+				"plir verifier: %s operation %q has incomplete async frame authority",
+				fn.Name,
+				op.ID,
+			)
+		}
+	}
+	return nil
+}
+
+func asyncFrameBindingSlotsMatchV1(
+	binding ReleaseBindingV1,
+	frame AsyncFrameReleaseBindingV1,
+) bool {
+	var tokens, live []string
+	for _, token := range binding.Tokens {
+		tokens = append(tokens, token.TokenValueID)
+	}
+	for _, flag := range binding.DropFlags {
+		if flag.StateValueID != "" {
+			live = append(live, flag.StateValueID)
+		}
+	}
+	if len(tokens) != len(frame.TokenValueIDs) ||
+		len(live) != len(frame.LiveStateValueIDs) ||
+		frame.TokenIsLiveState != (len(live) == 0) {
+		return false
+	}
+	for index := range tokens {
+		if tokens[index] != frame.TokenValueIDs[index] {
+			return false
+		}
+	}
+	for index := range live {
+		if live[index] != frame.LiveStateValueIDs[index] {
+			return false
+		}
+	}
+	return true
+}
+
 func verifyProgramCallABIIdentities(prog *Program) error {
 	functions := make(map[string]Function, len(prog.Funcs))
 	for _, fn := range prog.Funcs {
@@ -1894,6 +2065,10 @@ func verifyProgramCallABIIdentities(prog *Program) error {
 				continue
 			}
 			expected := target.Summary
+			if op.CallNoUnwind && (expected.ThrowsType != "" || expected.Async) {
+				return fmt.Errorf("plir verifier: %s call %s hides an unwind edge",
+					caller.Name, op.ID)
+			}
 			if op.RequiresMemDomain != expected.RequiresMemDomain {
 				return fmt.Errorf(
 					"plir verifier: %s call %q requires_mem_domain does not match target %s",

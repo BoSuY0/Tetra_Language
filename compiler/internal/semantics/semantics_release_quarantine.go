@@ -12,6 +12,7 @@ func seedAggregateReleaseQuarantine(
 	interfaceModules map[string]bool,
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
+	canonical bool,
 ) error {
 	for _, file := range files {
 		if file == nil || interfaceModules[file.Module] {
@@ -39,14 +40,14 @@ func seedAggregateReleaseQuarantine(
 				(functionSignatureNeedsAggregateReleaseQuarantine(
 					sig,
 					types,
-				) && !functionHasCanonicalNonOwningAggregateFrameV1(
+				) && (canonical || !functionHasCanonicalNonOwningAggregateFrameV1(
 					fn,
 					sig,
 					funcs,
 					types,
 					file.Module,
 					imports,
-				)) || genericFunctionSignatureMayCarryAggregateAuthority(fn)
+				))) || genericFunctionSignatureMayCarryAggregateAuthority(fn)
 			needsBodyQuarantine := len(fn.TypeParams) != 0 &&
 				genericFunctionNeedsAggregateReleaseQuarantine(
 					fn,
@@ -328,6 +329,11 @@ func markOwnedAllocationAggregateCoercion(
 	state *regionState,
 	analysis *functionAnalysisState,
 ) {
+	if ownedStructOptionalFieldCoercionV3(
+		expectedType, actualType, expr, funcs, types, module, imports, state,
+	) {
+		return
+	}
 	if ownedAllocationSliceType(expectedType) ||
 		!typeContainsOwnedAllocationSlice(expectedType, types, nil) {
 		return
@@ -411,6 +417,7 @@ func functionNeedsControlFlowReleaseQuarantine(
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
+	canonical bool, explicitV2 ...bool,
 ) bool {
 	if fn == nil || !releaseQuarantineStmtsContainControlFlow(fn.Body) {
 		return false
@@ -425,40 +432,8 @@ func functionNeedsControlFlowReleaseQuarantine(
 	) {
 		return false
 	}
-	if functionHasCanonicalLoopLocalAllocationDropLifecycleV1(
-		fn,
-		sig,
-		types,
-		module,
-		imports,
-	) {
-		return false
-	}
-	if functionHasCanonicalBlockLocalReleaseLifecycleV1(
-		fn,
-		sig,
-		types,
-		module,
-		imports,
-	) {
-		return false
-	}
-	if functionHasCanonicalBranchDiamondReleaseLifecycleV1(
-		fn,
-		sig,
-		types,
-		module,
-		imports,
-	) {
-		return false
-	}
-	if functionHasCanonicalCleanupOnlyReleaseLifecycleV1(
-		fn,
-		sig,
-		funcs,
-		types,
-		module,
-		imports,
+	if functionCanUseReleaseDataflowV1(
+		fn, sig, funcs, types, module, imports, canonical, explicitV2...,
 	) {
 		return false
 	}
@@ -483,7 +458,9 @@ func functionNeedsControlFlowReleaseQuarantine(
 	// and handed out at the single exit, whichever way the control flow
 	// went. Asking through the wrapper keeps this and the aggregate
 	// transfer carve-out reading the one decision the descriptor records.
-	if functionClearsAggregateEscapeQuarantineV1(
+	// The escape carve-out below belongs to the default lane; the canonical
+	// lane answers the same doubt through the release dataflow above.
+	if !canonical && functionClearsAggregateEscapeQuarantineV1(
 		fn,
 		sig,
 		funcs,
@@ -526,8 +503,9 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
+	canonicalRelease bool,
 ) bool {
-	if fn == nil || !sig.Async {
+	if fn == nil || !sig.Async || canonicalRelease {
 		return false
 	}
 	if functionHasClosedMemoryRawReleaseLifecycleV1(
@@ -1403,4 +1381,29 @@ func genericExprContainsAggregateConstruction(
 		}
 	}
 	return false
+}
+
+// legacyAggregateTransferProofV1 is the default lane's aggregate transfer
+// carve-out: the escape, parameter-transfer, call-result-read, non-owning
+// frame and consume-sink proofs. The canonical lane decides those lifecycles
+// through the release dataflow alone and never asks it.
+func legacyAggregateTransferProofV1(
+	fn *frontend.FuncDecl,
+	sig FuncSig,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+) bool {
+	return functionHasCanonicalAggregateParameterTransferV1(
+		fn, sig, funcs, types, module, imports,
+	) || functionHasCanonicalAggregateCallResultReadV1(
+		fn, sig, funcs, types, module, imports,
+	) || functionHasCanonicalNonOwningAggregateFrameV1(
+		fn, sig, funcs, types, module, imports,
+	) || functionClearsAggregateEscapeQuarantineV1(
+		fn, sig, funcs, types, module, imports,
+	) || functionHasCanonicalAggregateConsumeSinkV1(
+		fn, sig, funcs, types, module, imports,
+	)
 }

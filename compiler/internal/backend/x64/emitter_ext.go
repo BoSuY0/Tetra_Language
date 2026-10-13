@@ -62,12 +62,35 @@ func (e *Emitter) CmpRdxImm32(v int32) {
 func (e *Emitter) AddRaxRcx()  { e.Emit(0x48, 0x01, 0xC8) }
 func (e *Emitter) SubRaxRcx()  { e.Emit(0x48, 0x29, 0xC8) }
 func (e *Emitter) ImulRaxRcx() { e.Emit(0x48, 0x0F, 0xAF, 0xC1) }
-func (e *Emitter) NegRax()     { e.Emit(0x48, 0xF7, 0xD8) }
-func (e *Emitter) Cqo()        { e.Emit(0x48, 0x99) }
-func (e *Emitter) IdivRcx()    { e.Emit(0x48, 0xF7, 0xF9) }
-func (e *Emitter) DivEcx()     { e.Emit(0xF7, 0xF1) }
-func (e *Emitter) DivRcx()     { e.Emit(0x48, 0xF7, 0xF1) }
-func (e *Emitter) CmpRaxRdx()  { e.Emit(0x48, 0x39, 0xD0) }
+
+func (e *Emitter) ImulRdxImm32(v uint32) {
+	e.Emit(0x48, 0x69, 0xD2)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], v)
+	e.Emit(buf[:]...)
+}
+func (e *Emitter) ImulRaxImm32(v uint32) {
+	e.Emit(0x48, 0x69, 0xC0)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], v)
+	e.Emit(buf[:]...)
+}
+func (e *Emitter) ImulRcxImm32(v uint32) {
+	e.Emit(0x48, 0x69, 0xC9)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], v)
+	e.Emit(buf[:]...)
+}
+func (e *Emitter) MovRdxRcx() { e.Emit(0x48, 0x89, 0xCA) }
+func (e *Emitter) MovRdiR8()  { e.Emit(0x4C, 0x89, 0xC7) }
+func (e *Emitter) MovRaxR8()  { e.Emit(0x4C, 0x89, 0xC0) }
+func (e *Emitter) RepStosq()  { e.Emit(0xF3, 0x48, 0xAB) }
+func (e *Emitter) NegRax()    { e.Emit(0x48, 0xF7, 0xD8) }
+func (e *Emitter) Cqo()       { e.Emit(0x48, 0x99) }
+func (e *Emitter) IdivRcx()   { e.Emit(0x48, 0xF7, 0xF9) }
+func (e *Emitter) DivEcx()    { e.Emit(0xF7, 0xF1) }
+func (e *Emitter) DivRcx()    { e.Emit(0x48, 0xF7, 0xF1) }
+func (e *Emitter) CmpRaxRdx() { e.Emit(0x48, 0x39, 0xD0) }
 func (e *Emitter) CmpEcxImm32(v int32) {
 	e.Emit(0x81, 0xF9)
 	var buf [4]byte
@@ -231,6 +254,13 @@ func (e *Emitter) MovRaxFromRdiDisp(disp int32) {
 
 func (e *Emitter) MovRdxFromRdiDisp(disp int32) {
 	e.Emit(0x48, 0x8B, 0x97)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) MovRdxFromRbpDisp(disp int32) {
+	e.Emit(0x48, 0x8B, 0x95)
 	var buf [4]byte
 	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
 	e.Emit(buf[:]...)

@@ -124,6 +124,77 @@ func QualifyName(module, name string) string {
 	return module + "." + name
 }
 
+// ResolveCallName applies the same module and import-alias spelling rules to
+// a parsed call before semantic checking and during semantic checking.
+func ResolveCallName(
+	name string,
+	module string,
+	imports map[string]string,
+	pos frontend.Position,
+) (string, error) {
+	parts := strings.Split(name, ".")
+	if len(parts) == 1 {
+		if target, ok := imports[name]; ok {
+			if symbol, isSymbol := ImportSymbolTarget(target); isSymbol {
+				return symbol, nil
+			}
+		}
+		return QualifyName(module, name), nil
+	}
+	if target, ok := imports[parts[0]]; ok {
+		if _, isSymbol := ImportSymbolTarget(target); isSymbol {
+			return "", fmt.Errorf(
+				"%s: selective import '%s' cannot be used as a namespace",
+				frontend.FormatPos(pos), parts[0],
+			)
+		}
+		if len(parts) < 2 {
+			return "", fmt.Errorf(
+				"%s: expected '%s.<func>'",
+				frontend.FormatPos(pos), parts[0],
+			)
+		}
+		suffix := strings.Join(parts[1:], ".")
+		if suffix == "" {
+			return "", fmt.Errorf(
+				"%s: expected '%s.<func>'",
+				frontend.FormatPos(pos), parts[0],
+			)
+		}
+		return target + "." + suffix, nil
+	}
+	modPath := strings.Join(parts[:len(parts)-1], ".")
+	return modPath + "." + parts[len(parts)-1], nil
+}
+
+// ResolveKnownCallName retains direct known-symbol precedence over aliases.
+// A missing symbol is returned as a name for the caller to diagnose.
+func ResolveKnownCallName(
+	name string,
+	known func(string) bool,
+	module string,
+	imports map[string]string,
+	pos frontend.Position,
+) (string, error) {
+	if known != nil && known(name) {
+		return name, nil
+	}
+	resolved, err := ResolveCallName(name, module, imports, pos)
+	if err != nil {
+		return "", err
+	}
+	if known != nil && known(resolved) {
+		return resolved, nil
+	}
+	if module != "" && strings.Contains(name, ".") {
+		moduleLocal := QualifyName(module, name)
+		if known != nil && known(moduleLocal) {
+			return moduleLocal, nil
+		}
+	}
+	return resolved, nil
+}
+
 func CheckedFuncFullName(module string, fn *frontend.FuncDecl) string {
 	if fn != nil && fn.ExtensionOf != "" {
 		return fn.Name

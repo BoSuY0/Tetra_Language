@@ -28,6 +28,18 @@ func Build(input Input) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	plan.GuardedConsumeSourcesV2, err = guardedConsumeSourceRowsV2(input.Program)
+	if err != nil {
+		return nil, err
+	}
+	plan.GuardedConsumeViewCFGV3, err = guardedConsumeViewCFGRowsV3(input.Program)
+	if err != nil {
+		return nil, err
+	}
+	plan.LoopCurrentOwnerPhisV1, err = loopCurrentOwnerPhiPlanRowsV1(input.Program)
+	if err != nil {
+		return nil, err
+	}
 	functions := append([]plir.Function(nil), input.Program.Funcs...)
 	sort.Slice(
 		functions,
@@ -78,6 +90,9 @@ func Build(input Input) (*Plan, error) {
 		return nil, err
 	}
 	if err := VerifyPlanned(plan); err != nil {
+		return nil, err
+	}
+	if err := VerifyLoopCurrentOwnerPhiForPLIRV1(plan, input.Program); err != nil {
 		return nil, err
 	}
 	return plan, nil
@@ -878,6 +893,11 @@ func VerifyPlanned(plan *Plan) error {
 	if plan == nil {
 		return fmt.Errorf("allocplan verifier: missing plan")
 	}
+	if len(plan.GuardedConsumePhysicalV2) != 0 ||
+		len(plan.GuardedConsumeViewPhysicalV3) != 0 ||
+		len(plan.LoopCurrentOwnerPhysicalV1) != 0 {
+		return fmt.Errorf("allocplan verifier: planned state has guarded consume lowering evidence")
+	}
 	if err := verifyPlanShape(plan); err != nil {
 		return err
 	}
@@ -945,6 +965,15 @@ func VerifyLowered(plan *Plan) error {
 	if err := verifyPlanShape(plan); err != nil {
 		return err
 	}
+	if err := VerifyGuardedConsumePhysicalRowsV2(plan); err != nil {
+		return err
+	}
+	if err := VerifyGuardedConsumeViewPhysicalRowsV3(plan); err != nil {
+		return err
+	}
+	if err := VerifyLoopCurrentOwnerPhysicalRowsV1(plan); err != nil {
+		return err
+	}
 	for _, fn := range plan.Functions {
 		for _, alloc := range fn.Allocations {
 			if alloc.ActualLoweringStorage == StorageUnknownConservative ||
@@ -969,6 +998,15 @@ func VerifyLowered(plan *Plan) error {
 
 func verifyPlanShape(plan *Plan) error {
 	if err := verifyReleaseContractPlan(plan); err != nil {
+		return err
+	}
+	if err := verifyGuardedConsumeSourcesV2(plan.GuardedConsumeSourcesV2); err != nil {
+		return err
+	}
+	if err := verifyGuardedConsumeViewCFGRowsV3(plan.GuardedConsumeViewCFGV3); err != nil {
+		return err
+	}
+	if err := verifyLoopCurrentOwnerPhiPlanRowsV1(plan.LoopCurrentOwnerPhisV1); err != nil {
 		return err
 	}
 	seen := map[string]bool{}

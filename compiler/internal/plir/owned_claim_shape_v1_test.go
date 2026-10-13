@@ -104,7 +104,7 @@ func TestCallResultRefusesAClaimItCannotAnchorV1(t *testing.T) {
 	_, err := FromCheckedProgram(checked)
 	if err == nil || !strings.Contains(
 		err.Error(),
-		"which the release plan cannot anchor an allocation on",
+		"aggregate Graph has no descriptor for tree.storage",
 	) {
 		t.Fatalf("FromCheckedProgram error = %v, want an unanchorable claim rejection", err)
 	}

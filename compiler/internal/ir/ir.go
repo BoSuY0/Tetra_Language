@@ -1,6 +1,9 @@
 package ir
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 
 	"tetra_language/compiler/internal/frontend"
@@ -53,6 +56,13 @@ type IRFunc struct {
 	OwnedParams             []IROwnedParam
 	Policy                  IRPolicy
 	Instrs                  []IRInstr
+
+	// NativeIslandCapabilityV2 selects the canonical Linux x64 capability lane.
+	// Legacy pointer-shaped Island IR must never use the native consumer.
+	NativeIslandCapabilityV2 bool
+	// ExplicitMemoryRuntimeV2 carries the checked selection, independently of
+	// native capability authority. Auto never selects successor emissions.
+	ExplicitMemoryRuntimeV2 bool `json:",omitempty"`
 }
 
 type IRScalarKindV1 uint8
@@ -71,6 +81,35 @@ type IROwnedParam struct {
 	ReleaseBinding  IRReleaseBindingRefV1
 	OwnerTokenLocal int
 	HasOwnerToken   bool
+	// A guarded entry is only a possible owner. The checked root and each
+	// discriminator must agree before its payload can be read or released.
+	GuardedRootLocal      int
+	GuardedRootDescriptor string
+	GuardedParamIndex     int
+	Guards                []IRIslandResultGuardV2
+}
+
+// IRGuardedConsumeTransportV2 identifies the checked aggregate root whose
+// physical slots are passed to one consumed guarded parameter. The verifier
+// must still prove each loaded call operand came from this root.
+type IRGuardedConsumeTransportV2 struct {
+	CallIndex       int
+	ParamIndex      int
+	SourceRootName  string
+	SourceRootType  string
+	SourceRootLocal int
+	SourceLoadIndex int
+	RootSlots       int
+	ArgRootSlot     int
+	RootDescriptor  string
+	Tokens          []IRGuardedConsumeTokenV2
+}
+
+type IRGuardedConsumeTokenV2 struct {
+	Slot        int
+	SourceLocal int
+	Zero        bool
+	BindingID   string
 }
 
 type IRReleaseBindingRefV1 struct {
@@ -78,6 +117,19 @@ type IRReleaseBindingRefV1 struct {
 	BindingDigest string
 	DescriptorID  string
 	LeafPath      string
+}
+
+// IRIslandResultPlanV2 authenticates one capability in a result value.
+// Slot is a physical IR result slot; Island values have no heap token sidecar.
+type IRIslandResultPlanV2 struct {
+	Slot int
+	Plan IRReleasePlanRefV1
+	// A nonzero StatusSlot names the final physical throwing-result slot.
+	// This capability exists only when that slot is zero.
+	StatusSlot int `json:",omitempty"`
+	// Guards describe the checked sum cases in which this capability exists.
+	// They do not replace the release plan or a conditional lifetime proof.
+	Guards []IRIslandResultGuardV2 `json:",omitempty"`
 }
 
 type IRReleasePlanRefV1 struct {
@@ -154,6 +206,13 @@ const (
 	IRIndexLoadU16
 	IRIndexLoadU16Unchecked
 	IRIndexStoreU16
+	// Canonical linux-x64 collection element operations. These instructions
+	// carry a checked physical record layout and never appear on the default
+	// lane.
+	IRCollectionMakeV1
+	IRCollectionLoadV1
+	IRCollectionTakeV1
+	IRCollectionPutV1
 	// Islands memory model
 	IRIslandNew
 	IRIslandMakeSliceU8
@@ -306,6 +365,24 @@ const (
 	IRInstrKindCount
 )
 
+// IRBulkCopyV1 is a target-late primitive copy operation. Its canonical stack
+// proof loop remains in IR through the existing bounds, lifetime and optimizer
+// validators. A backend may replace only that exact, unobserved loop with this
+// operation. ElementShift admits u8, u16 and i32/Bool, never owned elements.
+type IRBulkCopyV1 struct {
+	SourcePointerLocal      int
+	SourceLengthLocal       int
+	DestinationPointerLocal int
+	DestinationLengthLocal  int
+	IndexLocal              int
+	ValueLocal              int
+	StartLabel              int
+	EndLabel                int
+	ElementShift            int32
+	ProofID                 string
+	Pos                     frontend.Position
+}
+
 // Stack effects:
 // STRLIT -> push2
 // CONST/LOAD -> push
@@ -403,38 +480,58 @@ type IRInstr struct {
 	// IRMemorySliceU8BorrowV1. Generic raw pointer IR must not set
 	// HasMemoryRawBounds; annotated offset accesses are accepted only when the
 	// verifier finds their exact borrow producer.
-	MemoryRawBaseLocal     int
-	MemoryRawUsableLocal   int
-	HasMemoryRawBounds     bool
-	OwnedReturnSlot        int
-	OwnedReturnConditional bool
-	OwnsErrorSlot          bool
-	OwnedErrorSlot         int
-	ProofID                string
-	LayoutID               string
-	OwnershipDomain        IROwnershipDomain
-	ReleaseKind            IRReleaseKind
-	ReleasePlan            IRReleasePlanRefV1
-	ReleaseLeafPath        string
-	ReleaseLeafDescriptor  string
-	ReleaseConsumePlan     IRReleasePlanRefV1
-	ReleaseProducePlan     IRReleasePlanRefV1
-	ReleaseTransferPlan    IRReleasePlanRefV1
-	OwnerTokenLocal        int
-	HasOwnerToken          bool
-	ConsumeOwnerTokenLocal int
-	HasConsumeOwnerToken   bool
-	Str                    []byte
-	BlobStorage            IRBlobStorageV1
-	Pos                    frontend.Position
-	RequirementUses        IRRequirementUseV1
-	HasAsyncSuspendPoint   bool
-	AsyncSuspendPoint      IRAsyncSuspendPointV1
+	MemoryRawBaseLocal           int
+	MemoryRawUsableLocal         int
+	HasMemoryRawBounds           bool
+	OwnedReturnSlot              int
+	OwnedReturnConditional       bool
+	OwnsErrorSlot                bool
+	OwnedErrorSlot               int
+	ProofID                      string
+	LayoutID                     string
+	OwnershipDomain              IROwnershipDomain
+	ReleaseKind                  IRReleaseKind
+	ReleasePlan                  IRReleasePlanRefV1
+	ReleaseLeafPath              string
+	ReleaseLeafDescriptor        string
+	ReleaseConsumePlan           IRReleasePlanRefV1
+	ReleaseProducePlan           IRReleasePlanRefV1
+	ReleaseTransferPlan          IRReleasePlanRefV1
+	HasGuardedConsumeTransportV2 bool
+	GuardedConsumeTransportV2    IRGuardedConsumeTransportV2
+	IslandResultPlansV2          []IRIslandResultPlanV2 `json:",omitempty"`
+	OwnerTokenLocal              int
+	HasOwnerToken                bool
+	ConsumeOwnerTokenLocal       int
+	HasConsumeOwnerToken         bool
+	CollectionStride             uint32
+	CollectionSlotOffsets        []uint32
+	CollectionValueOffsets       []uint32
+	CollectionTokenOffsets       []uint32
+	CollectionLiveOffsets        []uint32
+	CollectionValueLocals        []int
+	CollectionTokenLocals        []int
+	CollectionLengthLocal        int
+	CollectionBaseLocal          int
+	CollectionIndexLocal         int
+	CollectionAddressLocal       int
+	CollectionPutEmptyOnly       bool
+	CollectionOptionalV4         *CollectionOptionalElementV4 `json:",omitempty"`
+	Str                          []byte
+	BlobStorage                  IRBlobStorageV1
+	Pos                          frontend.Position
+	RequirementUses              IRRequirementUseV1
+	HasAsyncSuspendPoint         bool
+	AsyncSuspendPoint            IRAsyncSuspendPointV1
 }
 
 const (
-	IRAsyncSuspendPointSchemaV1 = "tetra.ir.async-suspend-point.v1"
-	IRAsyncResumeOwnerSourceV1  = "generation_checked_execution_owner"
+	IRAsyncSuspendPointSchemaV1   = "tetra.ir.async-suspend-point.v1"
+	IRAsyncResumeOwnerSourceV1    = "generation_checked_execution_owner"
+	IRAsyncFrameTerminalPolicyV1  = "prepare_commit_resume_or_cancel_destroy_once"
+	IRAsyncFrameBindingCaptureV1  = "capture_live_owner"
+	IRAsyncFrameBindingAdoptV1    = "adopt_result_on_resume"
+	IRAsyncFrameBindingTransferV1 = "transfer_argument_on_commit"
 )
 
 type IRAsyncSuspendPointV1 struct {
@@ -445,6 +542,36 @@ type IRAsyncSuspendPointV1 struct {
 	MemoryProviderDigest          [32]byte
 	CallerLogicalCallABIDigest    string
 	CallerPhysicalCallABIDigest   string
+	LogicalFrameLayoutDigest      string
+	PhysicalFrameLayoutDigest     string
+	CleanupDigest                 string
+	ResumeEdgeID                  string
+	CancelEdgeID                  string
+	DestroyEdgeID                 string
+	TerminalPolicy                string
+	ReleaseBindings               []IRAsyncFrameReleaseBindingV1
+}
+
+type IRAsyncFrameReleaseBindingV1 struct {
+	BindingID        string
+	ValueID          string
+	DescriptorID     string
+	Role             string
+	TokenLocals      []int
+	LiveStateLocals  []int
+	TokenIsLiveState bool
+}
+
+func AsyncPhysicalFrameLayoutDigestV1(
+	point IRAsyncSuspendPointV1,
+) (string, error) {
+	point.PhysicalFrameLayoutDigest = ""
+	data, err := json.Marshal(point)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(data)
+	return "async-ir-frame:sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
 type IRBlobStorageV1 uint8

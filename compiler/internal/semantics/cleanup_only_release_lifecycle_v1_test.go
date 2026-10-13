@@ -665,6 +665,7 @@ uses alloc, mem:
 		checked.Types,
 		fn.Module,
 		fn.Imports,
+		false,
 	) {
 		t.Fatal("the quarantine still holds a planned release")
 	}

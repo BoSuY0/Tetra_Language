@@ -35,8 +35,14 @@ type State struct {
 	Plan      *allocplan.Plan
 	Phase     Phase
 
-	allocOptions    allocplan.Options
-	functionDigests map[string]string
+	allocOptions                allocplan.Options
+	functionDigests             map[string]string
+	guardedViewSealV3           *guardedConsumeViewSealV3
+	loopCurrentOwnerBuildSealV1 *loopCurrentOwnerBuildSealV1
+	loopCurrentOwnerSealV1      *loopCurrentOwnerSealV1
+	// This refusal-only bit is minted by canonical Build. Exported PLIR and Plan
+	// slices cannot erase a checked loop obligation before ApplyLowering.
+	loopCurrentOwnerPhiV1 bool
 }
 
 func Build(checked *semantics.CheckedProgram, opt Options) (*State, error) {
@@ -51,7 +57,8 @@ func BuildIncremental(
 	previous *State,
 	changedModules map[string]bool,
 ) (*State, error) {
-	if previous == nil || previous.PLIR == nil || previous.Target != opt.Target || previous.allocOptions != opt.AllocPlan {
+	if previous == nil || previous.PLIR == nil || previous.Target != opt.Target ||
+		previous.allocOptions != opt.AllocPlan {
 		return Build(checked, opt)
 	}
 	return build(checked, opt, previous, changedModules)
@@ -75,7 +82,7 @@ func build(
 		return nil, err
 	}
 	if err := plir.VerifyProgram(prog); err != nil {
-		return nil, err
+		return nil, plir.ReleaseLifecycleUserDiagnosticV1(err)
 	}
 	functionDigests, err := incrementalPLIRFunctionDigests(prog, previous, changedModules)
 	if err != nil {
@@ -111,7 +118,7 @@ func build(
 	if err := graph.Apply(delta); err != nil {
 		return nil, err
 	}
-	return &State{
+	state := &State{
 		ProgramID:       programID,
 		Target:          opt.Target,
 		PLIR:            prog,
@@ -120,7 +127,42 @@ func build(
 		Phase:           PhasePlanned,
 		allocOptions:    opt.AllocPlan,
 		functionDigests: functionDigests,
-	}, nil
+		loopCurrentOwnerPhiV1: programHasLoopCurrentOwnerPhiV1(prog) ||
+			len(plan.LoopCurrentOwnerPhisV1) != 0,
+	}
+	if state.loopCurrentOwnerPhiV1 {
+		seal, err := newLoopCurrentOwnerBuildSealV1(state)
+		if err != nil {
+			return nil, err
+		}
+		state.loopCurrentOwnerBuildSealV1 = seal
+	}
+	return state, nil
+}
+
+func programHasLoopCurrentOwnerPhiV1(prog *plir.Program) bool {
+	if prog == nil {
+		return false
+	}
+	for _, fn := range prog.Funcs {
+		if len(fn.LoopCurrentOwnerPhisV1) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// RefuseLoopCurrentOwnerPhysicalV1 is a refusal-only gate. A nil result does
+// not attest that an image or a lowering result is safe to execute.
+func (s *State) RefuseLoopCurrentOwnerPhysicalV1() error {
+	if s == nil {
+		return fmt.Errorf("memorypipeline: missing state for loop current owner refusal")
+	}
+	if s.loopCurrentOwnerPhiV1 || programHasLoopCurrentOwnerPhiV1(s.PLIR) ||
+		s.Plan != nil && len(s.Plan.LoopCurrentOwnerPhisV1) != 0 {
+		return fmt.Errorf("memorypipeline: loop current owner physical proof is unavailable")
+	}
+	return nil
 }
 
 func (s *State) Snapshot() (memoryfacts.Snapshot, error) {

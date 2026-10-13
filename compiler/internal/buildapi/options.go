@@ -2,6 +2,17 @@ package buildapi
 
 import "tetra_language/compiler/internal/module"
 
+// MemoryRuntimePolicy selects the memory runtime for an executable build.
+// Auto is the zero value so callers that omit the policy use the bounded
+// target and product classifier. Legacy preserves the previous build path.
+type MemoryRuntimePolicy uint8
+
+const (
+	MemoryRuntimeAuto MemoryRuntimePolicy = iota
+	MemoryRuntimeLegacy
+	MemoryRuntimeV2
+)
+
 type BuildOptions struct {
 	Jobs                             int
 	IslandsDebug                     bool
@@ -20,7 +31,10 @@ type BuildOptions struct {
 	RuntimeHeapTelemetryActorDomains bool
 	OwnedAllocDropLowering           bool
 	PhysicalOwnerTokenABI            bool
-	MemoryRuntimeV2                  bool
+	MemoryRuntimePolicy              MemoryRuntimePolicy
+	// MemoryRuntimeV2 remains an explicit positive choice for existing callers.
+	// It must not be combined with MemoryRuntimeLegacy.
+	MemoryRuntimeV2 bool
 	// InheritedMemoryCallABIV3 is an internal-only compiler experiment. It is
 	// intentionally separate from MemoryRuntimeV2 so existing builds retain v2.
 	InheritedMemoryCallABIV3                         bool

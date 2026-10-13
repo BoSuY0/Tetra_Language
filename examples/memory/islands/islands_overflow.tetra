@@ -1,11 +1,10 @@
 // Islands overflow test
 // Creates a 16-user-byte scoped island and tries to allocate 20 bytes.
-// Expected: program exits with code 1
+// Linux x64 memory runtime v2: exits 70 with island_resource_exhausted.
 func main() -> i32
 uses alloc, islands, mem:
-    // 16 bytes of user data -> total=32, end=32
-    // Try to allocate 20 bytes - should fail (16+20=36 > 32)
+    // The requested 20 user bytes exceed the 16-byte capacity.
     island(16) as isl:
-        // If we get here, something went wrong
         var buf: []u8 = core.island_make_u8(isl, 20)
+    // Reaching this return means that the overflow check failed.
     return 0

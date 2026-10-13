@@ -2,17 +2,19 @@ package memrt
 
 import (
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
 // domainOwnerClass describes one typed-owner resolver class that the
 // standalone linux-x64 provider authenticates through the typed-owner
-// directory (tetra.memory.domain-owner-layout.v1). Every supported class
-// uses 64-byte rows with the row state at 0 and the row generation at 8;
-// the (domain, authority) pair lives at the class-specific offsets. The
+// directory (tetra.memory.domain-owner-layout.v1). Ordinary classes store
+// the row state at 0 and the row generation at 8. The (domain, authority)
+// pair lives at the class-specific offsets. The
 // PROCESS owner is embedded in the root and is never resolved here. The
-// ACTOR_TASK and ISLAND classes are rejected with INVALID_ARGUMENT because
-// their row encodings are not published to this provider.
+// Actor/Task rows use a separate composite and lifecycle resolver.
+// Island rows use their distinct 128-byte
+// layout and CLOSING state; RESETTING never authorizes domain closure.
 type domainOwnerClass struct {
 	ordinal         int32
 	ownerKind       runtimeabi.MemoryDomainOwnerKindV2
@@ -23,6 +25,8 @@ type domainOwnerClass struct {
 	dynamic         bool
 	parentFields    bool
 	budget          uint64
+	island          bool
+	actorTask       bool
 }
 
 const (
@@ -80,9 +84,55 @@ var domainOwnerClasses = []domainOwnerClass{
 		authorityOffset: 40,
 		budget:          runtimeabi.MemoryDomainBudgetSurfaceTextV2,
 	},
+	{
+		ordinal:         linuxX64MemoryIslandOwnerClassOrdinal,
+		ownerKind:       runtimeabi.MemoryDomainOwnerIslandV2,
+		kind:            runtimeabi.MemoryDomainIslandV2,
+		rowCountMax:     linuxX64MemoryIslandRowCapacity,
+		domainOffset:    32,
+		authorityOffset: 40,
+		dynamic:         true,
+		island:          true,
+	},
+	{
+		ordinal: 0, ownerKind: runtimeabi.MemoryDomainOwnerActorV2,
+		kind: runtimeabi.MemoryDomainActorV2, rowCountMax: 4096,
+		domainOffset: 464, authorityOffset: 472,
+		budget: runtimeabi.MemoryActorBudgetBytesV2, actorTask: true,
+	},
+	{
+		ordinal: 0, ownerKind: runtimeabi.MemoryDomainOwnerTaskV2,
+		kind: runtimeabi.MemoryDomainTaskV2, rowCountMax: 4096,
+		domainOffset: 464, authorityOffset: 472,
+		budget: runtimeabi.MemoryTaskBudgetBytesV2, actorTask: true,
+	},
+}
+
+func (class domainOwnerClass) rowShift() byte {
+	if class.island {
+		return 7
+	}
+	return domainOwnerRowShift
+}
+
+func (class domainOwnerClass) rowBytes() int32 {
+	if class.actorTask {
+		return 896
+	}
+	return 1 << class.rowShift()
+}
+
+func (class domainOwnerClass) closingState() int32 {
+	if class.island {
+		return 4
+	}
+	return domainOwnerRowStateClosing
 }
 
 func (class domainOwnerClass) ownerKindMask() int32 {
+	if class.actorTask {
+		return 6
+	}
 	return 1 << (int32(class.ownerKind) - 1)
 }
 
@@ -107,6 +157,7 @@ type domainOwnerLocals struct {
 	parentOwnerGeneration int32
 	failAt                int
 	closing               bool
+	relocs                *[]tobj.Reloc
 }
 
 // emitDomainFail loads a zero-detail status word and jumps to the entry
@@ -211,8 +262,12 @@ func emitDomainResolveTypedOwner(e *x64.Emitter, locals domainOwnerLocals) {
 	doneAts := make([]int, len(domainOwnerClasses))
 	for index, class := range domainOwnerClasses {
 		patchMemoryRuntimeJump(e, classAts[index], len(e.Buf))
-		emitDomainResolveOwnerEntry(e, class, locals)
-		emitDomainResolveOwnerRow(e, class, locals)
+		if class.actorTask {
+			emitDomainResolveActorTaskOwner(e, class, locals)
+		} else {
+			emitDomainResolveOwnerEntry(e, class, locals)
+			emitDomainResolveOwnerRow(e, class, locals)
+		}
 		doneAts[index] = e.JmpRel32()
 	}
 	for _, at := range doneAts {
@@ -247,7 +302,7 @@ func emitDomainResolveOwnerEntry(
 	}{
 		{linuxX64MemoryTypedOwnerEntryResolverClassOffset, class.ordinal + 1},
 		{linuxX64MemoryTypedOwnerEntryOwnerKindMaskOffset, class.ownerKindMask()},
-		{linuxX64MemoryTypedOwnerEntryRowBytesOffset, domainOwnerRowBytes},
+		{linuxX64MemoryTypedOwnerEntryRowBytesOffset, class.rowBytes()},
 		{linuxX64MemoryTypedOwnerEntryStateOffsetOffset, domainOwnerRowStateOffset},
 		{linuxX64MemoryTypedOwnerEntryGenerationOffsetOffset,
 			domainOwnerRowGenerationOffset},
@@ -269,8 +324,8 @@ func emitDomainResolveOwnerEntry(
 	e.CmpEaxImm32(class.rowCountMax)
 	staleAts = append(staleAts, e.JaRel32())
 	e.MovEcxEax()
-	e.Emit(0xc1, 0xe1, domainOwnerRowShift) // shl ecx, 6
-	e.Emit(0x3b, 0x8f)                      // cmp ecx, [rdi+disp32]
+	e.Emit(0xc1, 0xe1, class.rowShift()) // shl ecx, row shift
+	e.Emit(0x3b, 0x8f)                   // cmp ecx, [rdi+disp32]
 	emitDomainUint32(e, uint32(linuxX64MemoryTypedOwnerEntryArenaBytesOffset))
 	staleAts = append(staleAts, e.JnzRel32())
 	e.Emit(0x48, 0x8b, 0x8f) // mov rcx, [rdi+disp32]
@@ -286,6 +341,9 @@ func emitDomainResolveOwnerEntry(
 	}
 	e.TestRaxRax()
 	staleAts = append(staleAts, e.JzRel32())
+	if class.island {
+		staleAts = append(staleAts, emitDomainIslandEntryChecks(e, locals)...)
+	}
 
 	e.MovRaxFromRbpDisp(locals.ownerHandle)
 	e.Emit(0x48, 0x83, 0xe8, 0x01) // sub rax, 1
@@ -294,7 +352,7 @@ func emitDomainResolveOwnerEntry(
 	rangeAt := emitWorkerJbRel32(e)
 	emitDomainFail(e, locals.failAt, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, rangeAt, len(e.Buf))
-	e.ShlRaxImm8(domainOwnerRowShift)
+	e.ShlRaxImm8(class.rowShift())
 	e.AddRaxRdx()
 	e.MovMem64RbpDispRax(locals.row)
 	if class.dynamic {
@@ -325,7 +383,7 @@ func emitDomainResolveOwnerRow(
 	e.MovRdiFromRbpDisp(locals.row)
 	e.MovEaxFromRdiDisp(domainOwnerRowStateOffset)
 	if locals.closing {
-		e.CmpEaxImm32(domainOwnerRowStateClosing)
+		e.CmpEaxImm32(class.closingState())
 		closingAt := e.JzRel32()
 		e.CmpEaxImm32(domainOwnerRowStateOpening)
 		rollbackAt := e.JzRel32()
@@ -352,6 +410,15 @@ func emitDomainResolveOwnerRow(
 		emitDomainFail(e, locals.failAt, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	}
 	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+	if class.island {
+		emitDomainIslandRowChecks(e, locals)
+	}
+	emitDomainOwnerPairAndParent(e, class, locals)
+}
+
+func emitDomainOwnerPairAndParent(
+	e *x64.Emitter, class domainOwnerClass, locals domainOwnerLocals,
+) {
 	if locals.closing {
 		e.MovRaxFromRdiDisp(class.domainOffset)
 		emitDomainMovRdxFromRbp(e, locals.domain)
@@ -445,8 +512,8 @@ func emitDomainClearOwnerPair(e *x64.Emitter, ownerKindLocal, rowLocal int32) {
 		patchMemoryRuntimeJump(e, classAts[index], len(e.Buf))
 		e.MovRdiFromRbpDisp(rowLocal)
 		e.XorEaxEax()
-		e.MovMem64RdiDispRax(class.domainOffset)
 		e.MovMem64RdiDispRax(class.authorityOffset)
+		e.MovMem64RdiDispRax(class.domainOffset)
 		doneAts = append(doneAts, e.JmpRel32())
 	}
 	for _, at := range doneAts {

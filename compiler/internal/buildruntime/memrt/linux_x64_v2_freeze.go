@@ -425,9 +425,6 @@ type freezePlanEntrySource struct {
 }
 
 func freezePlanEntrySources() []freezePlanEntrySource {
-	zero := func(memoryRootLeafDigests, memoryRuntimeLifecycleRegions) [32]byte {
-		return [32]byte{}
-	}
 	return []freezePlanEntrySource{
 		{
 			stage:         linuxX64MemoryTeardownStageAllocatorAuthority,
@@ -446,9 +443,11 @@ func freezePlanEntrySources() []freezePlanEntrySource {
 			pointerOffset: linuxX64MemoryRootRemoteArenaOffset,
 			length:        linuxX64MemoryRemoteArenaBytes,
 			generation:    -1,
-			digest:        zero,
-			identity0:     -1,
-			identity0Imm:  linuxX64MemoryRemoteArenaBytes,
+			digest: func(memoryRootLeafDigests, memoryRuntimeLifecycleRegions) [32]byte {
+				return runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1()
+			},
+			identity0:    -1,
+			identity0Imm: linuxX64MemoryRemoteArenaBytes,
 			absentZero: []int{
 				linuxX64MemoryRootRemoteCountOffset, linuxX64MemoryRootRemoteLogicalBytesOffset,
 			},

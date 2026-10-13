@@ -10,53 +10,74 @@ import (
 const UnavailableDiagnosticV1 = "ISLANDV2001"
 
 // islandBackingProviderUnitV1 names the TD-004-I runtime module every physical
-// Island lowering has to call. It does not exist. Its two SysV symbols
+// Island lowering has to call. Linux x64 has an exact executable selection
+// closure and standalone activation. Its two SysV symbols
 // __tetra_memrt_island_backing_open_v1 (9 param slots) and
-// __tetra_memrt_island_backing_close_v1 (8 param slots) are specified only in
-// islandContractDocV1; no backend emits, imports or links them.
+// __tetra_memrt_island_backing_close_v1 (8 param slots) have exact contracts in
+// islandContractDocV1. Source operations reach them only through the consumer.
 const islandBackingProviderUnitV1 = "tetra.memrt.island-backing.v1"
 
 // islandContractDocV1 holds the frozen open/close symbol and physical-ABI
-// contracts, including the 32-byte normal header that the current x64 Island
-// emitters do not write.
+// contracts, including the 32-byte normal header. Source lowering must use the
+// authenticated native consumer rather than the superseded pointer emitters.
 const islandContractDocV1 = "docs/architecture/island_runtime_v1.md"
 
-// ValidateCodegenTarget rejects every Island instruction until the exact
-// TD-004-I physical runtime is active for the selected target. V1-024 removes
-// the superseded pointer and heap/no-op lowerings. V1-042 owns the Linux x64
-// owner-arena mapping and one-time typed-owner directory activation required
-// before a native lowering can safely become reachable.
-//
-// The diagnostic names the missing provider unit, its contract and the real
-// distance of the selected target because the previous wording ("until its
-// exact TD-004-I physical binding is active") read as "shipped, probably behind
-// a flag": readers reached for --memory-runtime-v2 and got the same refusal
-// with no explanation. The accepted and rejected program sets, the diagnostic
-// code and every emitted byte are unchanged by that wording.
+// ValidateCodegenTarget admits only the canonical Linux x64 capability lane.
+// Superseded pointer IR and targets without the native binding remain closed.
+// Private source calls are forbidden even in the admitted lane.
 func ValidateCodegenTarget(target string, funcs []ir.IRFunc) error {
+	if err := validateSourceCallsV2(funcs); err != nil {
+		return err
+	}
 	for _, fn := range funcs {
 		for _, instr := range fn.Instrs {
 			if !IsIslandInstruction(instr.Kind) {
 				continue
 			}
+			if target == "linux-x64" && fn.NativeIslandCapabilityV2 &&
+				fn.RequiresContractDigest && fn.ContractDigest != "" &&
+				islandCallABIAdmittedV2(fn, instr) {
+				continue
+			}
+			selection := "source selection is disabled"
+			flags := "no flag or build mode enables islands; --memory-runtime-v2 does not apply"
+			if target == "linux-x64" {
+				selection = "legacy source lowering is disabled"
+				flags = "use --memory-runtime-v2 for the canonical capability ABI"
+			}
 			return fmt.Errorf(
-				"%s target %q cannot lower %s in function %q: islands are unimplemented\n"+
-					"  missing provider unit: %s (TD-004-I); no backend emits it\n"+
+				"%s target %q cannot lower %s in function %q: "+
+					"islands are unimplemented for this lowering\n"+
+					"  required provider unit: %s (TD-004-I); %s\n"+
 					"  contract: %s\n"+
 					"  this target: %s\n"+
-					"  flags: no flag or build mode enables islands; "+
-					"--memory-runtime-v2 does not apply",
+					"  flags: %s",
 				UnavailableDiagnosticV1,
 				target,
 				IslandInstructionName(instr.Kind),
 				fn.Name,
 				islandBackingProviderUnitV1,
+				selection,
 				islandContractDocV1,
 				strings.Join(islandTargetStatusV1(target), "\n    "),
+				flags,
 			)
 		}
 	}
 	return nil
+}
+
+func islandCallABIAdmittedV2(fn ir.IRFunc, instr ir.IRInstr) bool {
+	if fn.RequiresCallABIDigest && fn.CallABIDigest != "" {
+		return true
+	}
+	// A consume-only helper needs no hidden Memory pair: the capability itself
+	// authenticates teardown. Its canonical drop plan still binds the owner.
+	return !fn.RequiresCallABIDigest && !fn.RequiresMemDomain &&
+		fn.CallABIDigest == "" && fn.LogicalCallABIDigest == "" &&
+		fn.SourceValueBaseLocal == 0 && instr.Kind == ir.IRIslandFree &&
+		instr.ReleasePlan.DescriptorAction == "release_island" &&
+		instr.ReleasePlan.PlanDigest != ""
 }
 
 // islandTargetStatusV1 reports how far the selected target actually is from a
@@ -71,8 +92,11 @@ func islandTargetStatusV1(target string) []string {
 	switch target {
 	case "linux-x64":
 		return []string{
-			"nearest to done; V1-042 activates the owner arena on the Kernel-combined",
-			"path only, and the backing provider is absent on every path",
+			"V1-042 owner activation works on Kernel-combined and standalone paths;",
+			"native backing transactions and sealed selection are implemented;",
+			"the physical capability adapter is implemented;",
+			"native source admission requires canonical release lowering and the physical CallABI;",
+			"legacy pointer-shaped Island IR remains disabled",
 		}
 	case "linux-x86":
 		return []string{

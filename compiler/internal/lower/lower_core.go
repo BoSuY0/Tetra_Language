@@ -147,6 +147,7 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRMakeSliceU8, cost: 1},
 	{kind: ir.IRMakeSliceU16, cost: 1},
 	{kind: ir.IRMakeSliceI32, cost: 1},
+	{kind: ir.IRCollectionMakeV1, cost: 1},
 	{kind: ir.IRStackSliceU8, cost: 1},
 	{kind: ir.IRStackSliceU16, cost: 1},
 	{kind: ir.IRStackSliceI32, cost: 1},
@@ -168,6 +169,9 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRIndexLoadU16, cost: 1},
 	{kind: ir.IRIndexLoadU16Unchecked, cost: 1},
 	{kind: ir.IRIndexStoreU16, cost: 1},
+	{kind: ir.IRCollectionLoadV1, cost: 1},
+	{kind: ir.IRCollectionTakeV1, cost: 1},
+	{kind: ir.IRCollectionPutV1, cost: 1},
 	{kind: ir.IRIslandNew, cost: 1},
 	{kind: ir.IRIslandMakeSliceU8, cost: 1},
 	{kind: ir.IRIslandMakeSliceU16, cost: 1},
@@ -1022,7 +1026,9 @@ func collectDirectOwnedReturnInfo(
 					allocLocals,
 				); structOK {
 					if structSource == "" && fieldName != "" {
-						structSource = fmt.Sprintf("inline:core.__alloc_bytes_internal:%s.%s", fn.ReturnType, fieldName)
+						structSource = fmt.Sprintf(
+							"inline:core.__alloc_bytes_internal:%s.%s", fn.ReturnType, fieldName,
+						)
 					}
 					if structSource == "" {
 						*valid = false
@@ -1498,7 +1504,9 @@ func collectDirectOwnedThrowInfo(
 					allocLocals,
 				); structOK {
 					if structSource == "" && fieldName != "" {
-						structSource = fmt.Sprintf("inline:core.__alloc_bytes_internal:%s.%s", fn.ThrowsType, fieldName)
+						structSource = fmt.Sprintf(
+							"inline:core.__alloc_bytes_internal:%s.%s", fn.ThrowsType, fieldName,
+						)
 					}
 					if structSource == "" {
 						*valid = false
@@ -4002,6 +4010,12 @@ func lowerCheckedFuncWithOptions(
 		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
 		canonicalRelease:           canonicalRelease,
 		aggregateDropOwners:        fn.AggregateDropOwners,
+
+		consumeArgTemporariesV2: newConsumeArgTemporaryLoweringV2(
+			semantics.BorrowArgTemporaryStorageV2(fn),
+		),
+		sendTypedOwnedV2: checkedSendTypedLoweringV2(fn),
+
 		surfaceInspectorEnabled:    opt.SurfaceInspectorEnabled,
 		ownedLocalScopeDepth:       map[int]int{},
 		movedOwnedLocals:           map[int]int{},
@@ -4022,6 +4036,7 @@ func lowerCheckedFuncWithOptions(
 		invalidSliceLocals:         map[string]bool{},
 		islandSliceOwnerTokens:     map[string]int{},
 		callResultOwnerTokens:      map[*frontend.CallExpr]int{},
+		collectionTakeOwnerTokens:  map[*frontend.IndexExpr]int{},
 		callErrorOwnerTokens:       map[*frontend.CallExpr]int{},
 		callResultMemoryRawBorrows: map[*frontend.CallExpr]memoryRawBorrowBindingV1{},
 		physicalOwnerTokenABI:      physicalOwnerTokenABI,
@@ -4123,6 +4138,7 @@ func lowerCheckedFuncWithOptions(
 			},
 		)
 	}
+	policyPrefixEnd := len(l.instrs)
 	for _, param := range fn.Decl.Params {
 		if info, ok := l.locals[param.Name]; ok {
 			l.rememberOwnedLocalScopeDepth(info)
@@ -4165,9 +4181,11 @@ func lowerCheckedFuncWithOptions(
 	}
 	instrs := l.instrs
 	if len(l.islandSliceTokenInits) != 0 {
+		l.canonicalRelease.shiftLeafPlanSitesV1(policyPrefixEnd, len(l.islandSliceTokenInits))
 		instrs = make([]ir.IRInstr, 0, len(l.islandSliceTokenInits)+len(l.instrs))
+		instrs = append(instrs, l.instrs[:policyPrefixEnd]...)
 		instrs = append(instrs, l.islandSliceTokenInits...)
-		instrs = append(instrs, l.instrs...)
+		instrs = append(instrs, l.instrs[policyPrefixEnd:]...)
 	}
 	if checkedFunctionUsesMemoryLanguageV1(fn, sig, types) {
 		if len(instrs) == 0 {
@@ -4215,6 +4233,7 @@ func lowerCheckedFuncWithOptions(
 		OwnedParams:             append([]ir.IROwnedParam(nil), l.ownedParams...),
 		Policy:                  irPolicy,
 		Instrs:                  instrs,
+		ExplicitMemoryRuntimeV2: islandExplicitMemoryRuntimeV2(fn),
 	}, nil
 }
 
@@ -4488,14 +4507,18 @@ func (l *lowerer) lowerBlock(stmts []frontend.Stmt, pos frontend.Position) error
 			return err
 		}
 	}
-	if err := l.emitDeferredFrame(frameIndex, pos); err != nil {
+	if err := l.emitDeferredFallthroughV2(frameIndex, stmts, pos); err != nil {
 		l.deferFrames = l.deferFrames[:frameIndex]
 		l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
 		l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
 		return err
 	}
 	if l.blockMayFallthrough(stmts) {
-		if err := l.emitCanonicalReleaseCleanup("block", pos); err != nil {
+		edgePos := pos
+		if len(stmts) != 0 {
+			edgePos = stmts[0].Pos()
+		}
+		if err := l.emitCanonicalReleaseCleanup("block", edgePos); err != nil {
 			l.deferFrames = l.deferFrames[:frameIndex]
 			l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
 			l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
@@ -4659,6 +4682,8 @@ func (l *lowerer) emitDeferredFrame(frameIndex int, pos frontend.Position) error
 }
 
 func (l *lowerer) emitDeferredFramesSince(start int, pos frontend.Position) error {
+	restoreDeferredTokensV2 := l.preserveDeferredExitTokensV2()
+	defer restoreDeferredTokensV2()
 	end := len(l.deferFrames) - 1
 	for i := end; i >= start; i-- {
 		if err := l.emitDeferredFrame(i, pos); err != nil {
@@ -4787,7 +4812,13 @@ func (l *lowerer) prepareGlobalStringFieldAccessesForStmt(
 	return prepared
 }
 
-func (l *lowerer) lowerStmt(stmt frontend.Stmt) error {
+func (l *lowerer) lowerStmt(stmt frontend.Stmt) (err error) {
+	defer func() {
+		if err == nil && l.canonicalRelease != nil && semantics.BorrowArgStatementCleanupV2(
+			l.canonicalRelease.sourceCheckedProgramV1, l.canonicalRelease.name, stmt) {
+			err = l.emitCanonicalReleaseCleanup("borrow_arg_end", stmt.Pos())
+		}
+	}()
 	prepared := l.prepareGlobalStringFieldAccessesForStmt(stmt)
 	if len(prepared) == 0 {
 		return l.lowerStmtPrepared(stmt)
@@ -4801,7 +4832,7 @@ func (l *lowerer) lowerStmt(stmt frontend.Stmt) error {
 		merged[name] = true
 	}
 	l.preparedStringFields = merged
-	err := l.lowerStmtPrepared(stmt)
+	err = l.lowerStmtPrepared(stmt)
 	l.preparedStringFields = old
 	return err
 }
@@ -4839,6 +4870,55 @@ func canonicalReleaseOwnerExprV1(
 	return expr
 }
 
+// ownerPathCrossesSumV1 reports whether an owner path names a leaf inside an
+// enum or optional local rather than a chain of struct fields.
+func (l *lowerer) ownerPathCrossesSumV1(owner string) bool {
+	parts := strings.Split(owner, ".")
+	local, ok := l.locals[parts[0]]
+	if !ok {
+		return false
+	}
+	typeName := local.TypeName
+	for _, field := range parts[1:] {
+		info := l.types[typeName]
+		if info == nil {
+			return false
+		}
+		if info.Kind == semantics.TypeEnum || info.Kind == semantics.TypeOptional {
+			return true
+		}
+		fieldInfo, found := info.FieldMap[field]
+		if !found {
+			return false
+		}
+		typeName = fieldInfo.TypeName
+	}
+	return false
+}
+
+// sumPayloadAliasOwnerV1 reports whether owner is a pattern binder lent the
+// release binding of a payload leaf inside an enum or optional local.
+func (l *lowerer) sumPayloadAliasOwnerV1(
+	owner string,
+	binding canonicalReleaseBinding,
+) bool {
+	return l.canonicalRelease != nil && owner != "" && owner != binding.localName &&
+		binding.storage == canonicalReleaseStorageAllocation && binding.local >= 0 &&
+		l.canonicalRelease.aliases[owner] == binding.localName &&
+		l.ownerPathCrossesSumV1(binding.localName)
+}
+
+// emitLoadReleaseBindingSlotsV1 loads a release binding's own storage.
+func (l *lowerer) emitLoadReleaseBindingSlotsV1(
+	binding canonicalReleaseBinding,
+	pos frontend.Position,
+) int {
+	for slot := 0; slot < binding.slots; slot++ {
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local + slot, Pos: pos})
+	}
+	return binding.slots
+}
+
 // lowerWholeAggregateDrop closes every allocation a whole aggregate still owns.
 // The aggregate holds no allocation of its own: each owned field took one from
 // a local, and the checker reported those locals on the checked function. Each
@@ -4848,12 +4928,46 @@ func (l *lowerer) lowerWholeAggregateDrop(
 	stmt *frontend.DropStmt,
 	owners []string,
 ) error {
+	if len(owners) == 0 {
+		if len(l.canonicalRelease.dropBySource[releaseSource(stmt.At)]) == 0 {
+			return nil
+		}
+		owner := stmt.OwnerPath
+		if owner == "" {
+			owner = simpleExprPath(stmt.Value)
+		}
+		releaseRef, err := l.canonicalRelease.takeExplicitDrop(owner, stmt.At)
+		if err != nil {
+			return err
+		}
+		if releaseRef.PlanID == "" {
+			return nil
+		}
+		binding, _, ok := l.canonicalRelease.bindingForRef(releaseRef)
+		if !ok || !binding.composite {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"aggregate root drop binding",
+			)
+		}
+		return l.emitCanonicalCompositeAllocationDrop(binding, releaseRef, stmt.At)
+	}
 	for _, owner := range owners {
 		releaseRef, err := l.canonicalRelease.takeExplicitDrop(owner, stmt.At)
 		if err != nil {
 			return err
 		}
 		binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(releaseRef)
+		if releaseRef.PlanID != "" && ok && binding.storage == canonicalReleaseStorageIsland {
+			value := canonicalReleaseOwnerExprV1(owner, stmt.At)
+			if err := l.emitClearIslandSliceLocalsForFreeExpr(value, stmt.At); err != nil {
+				return err
+			}
+			if err := l.emitConditionalIslandDropV2(binding, releaseRef, stmt.At); err != nil {
+				return err
+			}
+			continue
+		}
 		if releaseRef.PlanID == "" || !ok ||
 			binding.storage != canonicalReleaseStorageAllocation {
 			return canonicalReleaseUnsupported(
@@ -4861,8 +4975,21 @@ func (l *lowerer) lowerWholeAggregateDrop(
 				"aggregate drop owner binding",
 			)
 		}
-		slots, err := l.lowerExpr(canonicalReleaseOwnerExprV1(owner, stmt.At))
-		if err != nil {
+		if len(binding.heapResultGuards) != 0 {
+			if err := l.emitConditionalHeapDropV2(binding, releaseRef, tokenLocal, stmt.At); err != nil {
+				return err
+			}
+			continue
+		}
+		slots := 0
+		if l.ownerPathCrossesSumV1(owner) {
+			// A payload of an enum or optional has no field-access spelling;
+			// its storage is the binding's own slots.
+			for slot := 0; slot < binding.slots; slot++ {
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local + slot, Pos: stmt.At})
+			}
+			slots = binding.slots
+		} else if slots, err = l.lowerExpr(canonicalReleaseOwnerExprV1(owner, stmt.At)); err != nil {
 			return err
 		}
 		if slots != 2 {
@@ -4915,8 +5042,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				owner = ident.Name
 			}
 		}
-		if owners := l.aggregateDropOwners[s]; len(owners) != 0 &&
-			l.canonicalRelease != nil {
+		if owners, recorded := l.aggregateDropOwners[s]; recorded {
+			if l.canonicalRelease == nil {
+				return fmt.Errorf("%s: owned allocation drop requires canonical release "+
+					"lowering; rebuild with --memory-runtime-v2", frontend.FormatPos(s.At))
+			}
 			return l.lowerWholeAggregateDrop(s, owners)
 		}
 		releaseRef, err := l.canonicalRelease.takeExplicitDrop(owner, s.At)
@@ -4932,6 +5062,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				)
 			}
 			if binding.storage == canonicalReleaseStorageAllocation {
+				if len(binding.heapResultGuards) != 0 {
+					return l.emitConditionalHeapDropV2(binding, releaseRef, tokenLocal, s.At)
+				}
 				// A drop written through an aggregate field names the field,
 				// but the release plan is keyed by the local the field took
 				// the allocation from. Both name one allocation, so load the
@@ -4941,8 +5074,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				if owner != "" && owner != simpleExprPath(s.Value) {
 					value = canonicalReleaseOwnerExprV1(owner, s.At)
 				}
-				slots, err := l.lowerExpr(value)
-				if err != nil {
+				var slots int
+				if l.sumPayloadAliasOwnerV1(owner, binding) {
+					// A pattern binder moved out of an enum or optional names
+					// a payload leaf with no field-access spelling; the leaf's
+					// storage is the binding's own slots.
+					slots = l.emitLoadReleaseBindingSlotsV1(binding, s.At)
+				} else if slots, err = l.lowerExpr(value); err != nil {
 					return err
 				}
 				if slots != 2 {
@@ -4981,6 +5119,16 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				}
 				return nil
 			}
+			if binding.composite && owner != binding.localName &&
+				l.canonicalRelease.aliases[owner] == binding.localName &&
+				l.canonicalRelease.aliasLeaves[owner] != "" &&
+				l.ownerPathCrossesSumV1(binding.localName+"."+
+					l.canonicalRelease.aliasLeaves[owner]) {
+				// A payload binder of a called enum or optional shares the
+				// root's one guarded claim: the plan retires that root on
+				// this path, so release every leaf its guards prove active.
+				return l.emitCanonicalCompositeAllocationDrop(binding, releaseRef, s.At)
+			}
 		}
 		// Everything below lowers a drop of an ISLAND. An explicit drop of an
 		// owned allocation is only lowerable through a canonical release plan,
@@ -5015,6 +5163,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.emitClearIslandSliceLocalsForFreeExpr(s.Value, s.At); err != nil {
 			return err
 		}
+		if binding, _, ok := l.canonicalRelease.bindingForRef(releaseRef); ok &&
+			len(binding.islandGuards) != 0 {
+			return l.emitConditionalIslandDropV2(binding, releaseRef, s.At)
+		}
 		slots, err := l.lowerExpr(s.Value)
 		if err != nil {
 			return err
@@ -5045,6 +5197,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		transferTokenLocal := 0
 		hasTransferToken := false
+		// A payload binder returned out of an enum or optional is the leaf
+		// it was lent; return that leaf's own slots and token.
+		var payloadBinding *canonicalReleaseBinding
 		if transferRef.PlanID != "" {
 			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(transferRef)
 			if !ok {
@@ -5056,6 +5211,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if binding.storage == canonicalReleaseStorageAllocation {
 				transferTokenLocal = tokenLocal
 				hasTransferToken = true
+				if l.throwsType == "" && l.returnType == binding.binding.TypeName &&
+					l.returnSlots == binding.slots &&
+					l.sumPayloadAliasOwnerV1(transferOwner, binding) {
+					payloadBinding = &binding
+				}
+			}
+			if payload, token, proved := l.checkedSumPayloadReturnBindingV3(transferOwner, binding); proved {
+				transferTokenLocal, hasTransferToken = token, true
+				payloadBinding = &payload
 			}
 		}
 		returnedOwnedLocal, hasReturnedOwnedLocal, err := l.returnedOwnedAllocLocal(s.Value)
@@ -5129,6 +5293,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		} else if target, ok := importedFunctionTargetFromExpr(s.Value, l.imports, l.funcs); ok {
 			slots = l.emitFunctionSymbolValue(target, nil, s.At)
 		}
+		if slots == 0 && payloadBinding != nil {
+			slots = l.emitLoadReleaseBindingSlotsV1(*payloadBinding, s.At)
+		}
 		if slots == 0 {
 			stagedSlots, stagedOwnedLocal, handled, err := l.lowerPartialOwnedExitExpr(s.Value, l.returnType)
 			if err != nil {
@@ -5175,8 +5342,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 		if l.throwsType == "" {
+			tokenExpr := s.Value
+			if payloadBinding != nil {
+				tokenExpr = nil
+			}
 			if err := l.emitLinuxX64ReturnOwnerToken(
-				s.Value,
+				tokenExpr,
 				s.At,
 				transferTokenLocal,
 				hasTransferToken,
@@ -5186,13 +5357,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emitInoutReturnSlots(s.At)
 		}
 		l.emitFunctionTempRegionReset(s.At)
-		l.emit(ir.IRInstr{
+		l.emitWithLeafPlansV1(ir.IRInstr{
 			Kind:                ir.IRReturn,
 			ReleaseTransferPlan: transferRef,
 			OwnerTokenLocal:     transferTokenLocal,
 			HasOwnerToken:       hasTransferToken,
 			Pos:                 s.At,
-		})
+		}, l.canonicalRelease.takeRemainingTransferLeafPlansV1(s.At))
 	case *frontend.ThrowStmt:
 		if l.throwsType == "" {
 			return fmt.Errorf("%s: throw is only allowed in throwing functions", frontend.FormatPos(s.At))
@@ -5347,19 +5518,25 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, thrownOwnedLocal, hasThrownOwnedLocal)
 		l.emitFunctionTempRegionReset(s.At)
-		l.emit(ir.IRInstr{
+		l.emitWithLeafPlansV1(ir.IRInstr{
 			Kind:                ir.IRReturn,
 			ReleaseTransferPlan: transferRef,
 			OwnerTokenLocal:     transferTokenLocal,
 			HasOwnerToken:       hasTransferToken,
 			Pos:                 s.At,
-		})
+		}, l.canonicalRelease.takeRemainingTransferLeafPlansV1(s.At))
 	case *frontend.DeferStmt:
 		if len(l.deferFrames) == 0 {
 			return fmt.Errorf("%s: defer outside block", frontend.FormatPos(s.At))
 		}
-		frameIndex := len(l.deferFrames) - 1
-		l.deferFrames[frameIndex].bodies = append(l.deferFrames[frameIndex].bodies, s.Body)
+		conditional := false
+		if l.canonicalRelease != nil {
+			_, conditional = l.canonicalRelease.conditionalDeferSourcesV1[releaseSource(s.At)]
+		}
+		if !conditional && (l.deferredReleaseReplayV2() || !l.isDirectDeferredOwnedDropBodyV1(s.Body)) {
+			frameIndex := len(l.deferFrames) - 1
+			l.deferFrames[frameIndex].bodies = append(l.deferFrames[frameIndex].bodies, s.Body)
+		}
 	case *frontend.BreakStmt:
 		loop, ok := l.currentLoop()
 		if !ok {
@@ -5402,7 +5579,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if slots != 1 {
 			return fmt.Errorf("%s: island size must be i32", frontend.FormatPos(s.At))
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRIslandNew, Pos: s.At})
+		birth, err := l.islandCapabilityBirthV2(ir.IRReleasePlanRefV1{}, s.At)
+		if err != nil {
+			return err
+		}
+		l.emit(birth)
 		info, ok := l.locals[s.Name]
 		if !ok {
 			return fmt.Errorf("unknown local '%s'", s.Name)
@@ -5436,6 +5617,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.cleanupIslands = l.cleanupIslands[:cleanupIndex]
 		l.cleanupIslandSliceLocals = l.cleanupIslandSliceLocals[:len(l.cleanupIslandSliceLocals)-1]
 	case *frontend.LetStmt:
+		if handled, err := l.emitOptionalRootLetV2(s); handled {
+			return err
+		}
 		info, ok := l.locals[s.Name]
 		if !ok {
 			return fmt.Errorf("unknown local '%s'", s.Name)
@@ -5557,6 +5741,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if slots != info.SlotCount {
 			return fmt.Errorf("%s: slot mismatch for '%s'", frontend.FormatPos(s.At), s.Name)
 		}
+		if err := l.emitAggregateLeafMovesV1(s.At); err != nil {
+			return err
+		}
 		for i := info.SlotCount - 1; i >= 0; i-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + i, Pos: s.At})
 		}
@@ -5575,6 +5762,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		if idx, ok := s.Target.(*frontend.IndexExpr); ok {
+			if lowered, err := l.lowerCollectionIndexStoreV1(s, idx); lowered || err != nil {
+				return err
+			}
 			if err := l.rejectOwnedIndexStoreValue(s.Value, s.At); err != nil {
 				return err
 			}
@@ -5706,13 +5896,35 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err != nil {
 			return err
 		}
+		// The checked bare loop releases its old capability before the target store.
+		if handled, err := l.emitLiteralIslandLoopAssignmentV2(s, target); handled || err != nil {
+			return err
+		}
+		if handled, err := l.emitIslandFieldReplacementV2(s, target); err != nil {
+			return err
+		} else if handled {
+			return nil
+		}
+		if handled, err := l.emitIslandTryReplacementV2(s, target); err != nil {
+			return err
+		} else if handled {
+			return nil
+		}
+		if handled, err := l.emitNestedIslandActiveOverwriteV2(s, target); err != nil {
+			return err
+		} else if handled {
+			return nil
+		}
+		if handled, err := l.emitOptionalRootReplacementV2(s); handled {
+			return err
+		}
 		assignmentOwner := ""
-		if id, ok := s.Target.(*frontend.IdentExpr); ok && !target.Global {
-			assignmentOwner = id.Name
+		if path, ok := islandLocalPath(s.Target); ok && !target.Global {
+			assignmentOwner = path
 		}
 		assignmentSourceOwner := ""
-		if id, ok := s.Value.(*frontend.IdentExpr); ok {
-			assignmentSourceOwner = id.Name
+		if path, ok := islandLocalPath(s.Value); ok {
+			assignmentSourceOwner = path
 		}
 		assignmentRelease, err := l.canonicalRelease.takeAssignmentRelease(
 			assignmentOwner,
@@ -5749,6 +5961,14 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		if slots != target.SlotCount {
 			return fmt.Errorf("%s: slot mismatch for assignment", frontend.FormatPos(s.At))
+		}
+		if assignmentRelease.produceRef.PlanID == "" {
+			if err := l.emitAggregateLeafMovesV1(s.At); err != nil {
+				return err
+			}
+			if err := l.emitOwnerLeafDropsV1(assignmentOwner, s.At); err != nil {
+				return err
+			}
 		}
 		if assignmentRelease.produceRef.PlanID != "" {
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: target.Base, Pos: s.At})
@@ -5896,7 +6116,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		elseLabel := l.newLabel()
 		endLabel := -1
-		if len(s.Else) > 0 {
+		cleanupElse := l.canonicalRelease != nil &&
+			len(l.canonicalRelease.cleanupBySource["if_else@"+releaseSource(s.At)]) != 0
+		if len(s.Else) > 0 || cleanupElse {
 			endLabel = l.newLabel()
 		}
 		proof, hasProof := l.ifRangeProof(s)
@@ -5922,18 +6144,24 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if hasProof {
 			l.popWhileRangeProof()
 		}
+		if err := l.emitCanonicalReleaseCleanup("if_then", s.At); err != nil {
+			return err
+		}
 		thenState := l.snapshotRangeMetadata()
 		thenOwnedState := l.snapshotOwnedAllocBranchState()
 		elseState := branchState
 		elseOwnedState := ownedBranchState
-		if len(s.Else) > 0 {
+		if endLabel >= 0 {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: s.At})
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: elseLabel, Pos: s.At})
-		if len(s.Else) > 0 {
+		if len(s.Else) > 0 || cleanupElse {
 			l.restoreRangeMetadata(branchState)
 			l.restoreOwnedAllocBranchState(ownedBranchState)
 			if err := l.lowerBlock(s.Else, s.At); err != nil {
+				return err
+			}
+			if err := l.emitCanonicalReleaseCleanup("if_else", s.At); err != nil {
 				return err
 			}
 			elseState = l.snapshotRangeMetadata()
@@ -5943,6 +6171,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.mergeRangeMetadata(thenState, elseState)
 		l.mergeOwnedAllocBranchState(thenOwnedState, elseOwnedState)
 	case *frontend.IfLetStmt:
+		if handled, err := l.lowerGuardedConsumedViewIfLetV3(s); handled || err != nil {
+			return err
+		}
+		if handled, err := l.lowerGuardedConsumedViewIfLetV2(s); handled || err != nil {
+			return err
+		}
 		valueInfo, ok := l.locals[s.ValueLocal]
 		if !ok {
 			return fmt.Errorf("%s: unknown if-let value local", frontend.FormatPos(s.At))
@@ -5958,12 +6192,16 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: valueInfo.Base + i, Pos: s.At})
 		}
 		l.rememberRawPtrMetadataForLocalValue(valueInfo, s.Value)
-		if err := l.rememberIslandSliceLocalForLet(
-			s.ValueLocal,
-			valueInfo,
-			s.Value,
-		); err != nil {
+		if handled, err := l.rememberCheckedSingleOptionalPayloadV3(s, valueInfo); err != nil {
 			return err
+		} else if !handled {
+			if err := l.rememberIslandSliceLocalForLet(
+				s.ValueLocal,
+				valueInfo,
+				s.Value,
+			); err != nil {
+				return err
+			}
 		}
 		elseLabel := l.newLabel()
 		endLabel := -1
@@ -6093,27 +6331,54 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: indexInfo.Base, Pos: s.At})
 			loadKind, ok := lowerIndexLoadKind(loopInfo.TypeName, l.types)
 			if !ok {
-				return lowerUnsupportedError(
-					s.At,
-					"unsupported for collection element type '%s'",
+				layout, slots, layoutOK := l.collectionIndexLayoutV1(
+					s.Iterable,
 					loopInfo.TypeName,
 				)
-			}
-			if l.collectionIterableProofAllowed(s.Iterable) {
-				l.emit(
-					ir.IRInstr{
-						Kind:    uncheckedIndexLoadKind(loadKind),
-						ProofID: forCollectionBoundsProofID(s),
-						Pos:     s.At,
-					},
-				)
+				if !layoutOK || slots != loopInfo.SlotCount {
+					return lowerUnsupportedError(
+						s.At,
+						"unsupported for collection element type '%s'",
+						loopInfo.TypeName,
+					)
+				}
+				l.emit(ir.IRInstr{
+					Kind:                  ir.IRCollectionLoadV1,
+					ArgSlots:              slots,
+					CollectionStride:      layout.stride,
+					CollectionSlotOffsets: layout.slotOffsets,
+					CollectionLiveOffsets: layout.liveOffsets,
+					Pos:                   s.At,
+				})
+				for slot := loopInfo.SlotCount - 1; slot >= 0; slot-- {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRStoreLocal,
+						Local: loopInfo.Base + slot,
+						Pos:   s.At,
+					})
+				}
 			} else {
-				l.emit(ir.IRInstr{Kind: loadKind, Pos: s.At})
+				if l.collectionIterableProofAllowed(s.Iterable) {
+					l.emit(
+						ir.IRInstr{
+							Kind:    uncheckedIndexLoadKind(loadKind),
+							ProofID: forCollectionBoundsProofID(s),
+							Pos:     s.At,
+						},
+					)
+				} else {
+					l.emit(ir.IRInstr{Kind: loadKind, Pos: s.At})
+				}
+				if loopInfo.SlotCount != 1 {
+					return fmt.Errorf(
+						"%s: for collection element slot mismatch",
+						frontend.FormatPos(s.At),
+					)
+				}
+				l.emit(ir.IRInstr{
+					Kind: ir.IRStoreLocal, Local: loopInfo.Base, Pos: s.At,
+				})
 			}
-			if loopInfo.SlotCount != 1 {
-				return fmt.Errorf("%s: for collection element slot mismatch", frontend.FormatPos(s.At))
-			}
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: loopInfo.Base, Pos: s.At})
 			if err := l.lowerBlock(s.Body, s.At); err != nil {
 				l.popLoop()
 				return err
@@ -6126,7 +6391,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
 			l.popLoop()
-			return nil
+			return l.emitCanonicalReleaseCleanup("for_exit", s.At)
 		}
 		startSlots, err := l.lowerExpr(s.Start)
 		if err != nil {
@@ -6192,12 +6457,20 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		endLabel := l.newLabel()
+		// The path that matched no arm gets its own label when the release
+		// plan retires an inout owner on it.
+		fallLabel := endLabel
+		cleanupFall := l.canonicalRelease != nil &&
+			len(l.canonicalRelease.cleanupBySource["match_else@"+releaseSource(s.At)]) != 0
+		if cleanupFall {
+			fallLabel = l.newLabel()
+		}
 		defaultLabel := -1
 		caseLabels := make([]int, len(s.Cases))
 		guardFailLabels := make([]int, len(s.Cases))
 		scrutTypeInfo, scrutTypeOK := l.types[info.TypeName]
 		for i, c := range s.Cases {
-			guardFailLabels[i] = endLabel
+			guardFailLabels[i] = fallLabel
 			caseLabels[i] = l.newLabel()
 			if c.Default {
 				defaultLabel = caseLabels[i]
@@ -6264,7 +6537,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if defaultLabel >= 0 {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: defaultLabel, Pos: s.At})
 		} else {
-			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: s.At})
+			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: fallLabel, Pos: s.At})
 		}
 		mergeOwnedCaseState := matchStmtOwnedReturnBranchMergeOK(s)
 		ownedCaseBaseState := l.snapshotOwnedAllocBranchState()
@@ -6304,6 +6577,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			); err != nil {
 				return err
 			}
+			if err := l.bindIndependentHeapSumArmV3(&s.Cases[i]); err != nil {
+				return err
+			}
 			if c.Guard != nil {
 				slots, err := l.lowerExpr(c.Guard)
 				if err != nil {
@@ -6317,10 +6593,21 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if err := l.lowerBlock(c.Body, c.At); err != nil {
 				return err
 			}
+			if err := l.emitCanonicalReleaseCleanup(
+				fmt.Sprintf("match_case%d", i), s.At,
+			); err != nil {
+				return err
+			}
 			if mergeOwnedCaseState {
 				ownedCaseStates = append(ownedCaseStates, l.snapshotOwnedAllocBranchState())
 			}
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: c.At})
+		}
+		if cleanupFall {
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: fallLabel, Pos: s.At})
+			if err := l.emitCanonicalReleaseCleanup("match_else", s.At); err != nil {
+				return err
+			}
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
 		if mergeOwnedCaseState {
@@ -6397,6 +6684,8 @@ type lowerer struct {
 	islandSliceTokenInits      []ir.IRInstr
 	aggregateDropOwners        map[*frontend.DropStmt][]string
 	callResultOwnerTokens      map[*frontend.CallExpr]int
+	collectionTakeOwnerTokens  map[*frontend.IndexExpr]int
+	callResultLeafOwnerTokens  map[*frontend.CallExpr]map[string]int
 	callErrorOwnerTokens       map[*frontend.CallExpr]int
 	callResultMemoryRawBorrows map[*frontend.CallExpr]memoryRawBorrowBindingV1
 	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
@@ -6425,6 +6714,9 @@ type lowerer struct {
 	cleanupIslandSliceLocals   [][]string
 	deferFrames                []deferFrame
 	loopStack                  []loopLabels
+
+	consumeArgTemporariesV2 *consumeArgTemporaryLoweringV2
+	sendTypedOwnedV2        modelSendTypedOwnedCallsV2
 }
 
 type scalarSliceLocal struct {
@@ -6818,6 +7110,37 @@ type deferFrame struct {
 	bodies [][]frontend.Stmt
 }
 
+func (l *lowerer) isDirectDeferredOwnedDropBodyV1(stmts []frontend.Stmt) bool {
+	if l == nil || l.canonicalRelease == nil || len(stmts) == 0 {
+		return false
+	}
+	for _, stmt := range stmts {
+		drop, ok := stmt.(*frontend.DropStmt)
+		if !ok {
+			return false
+		}
+		owner := drop.OwnerPath
+		if owner == "" {
+			owner = simpleExprPath(drop.Value)
+		}
+		matched := false
+		for _, binding := range l.canonicalRelease.bindings {
+			if binding.storage != canonicalReleaseStorageAllocation {
+				continue
+			}
+			if binding.localName == owner || strings.HasPrefix(binding.localName, owner+".") ||
+				l.canonicalRelease.aliases[owner] == binding.localName {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
 func (l *lowerer) newLabel() int {
 	id := l.nextLabel
 	l.nextLabel++
@@ -6830,6 +7153,22 @@ func (l *lowerer) emit(instr ir.IRInstr) {
 		ok {
 		l.emitBudgetGuardPreservingStack(instr.Pos, cost)
 	}
+	l.emitRaw(instr)
+}
+
+// emitWithLeafPlansV1 emits instr and binds the given extra leaf plans to
+// exactly that instruction, after any budget guard emitted in front of it.
+func (l *lowerer) emitWithLeafPlansV1(instr ir.IRInstr, plans []allocplan.ReleasePlanV1) {
+	l.annotateIslandResultPlansV2(&instr, plans)
+	l.annotateIslandTryResultStatusV2(&instr)
+	if cost, ok := budgetChargeForInstr(instr.Kind); l.budgetEnabled &&
+		l.budgetFailLabel >= 0 &&
+		ok {
+		l.emitBudgetGuardPreservingStack(instr.Pos, cost)
+	}
+	l.canonicalRelease.bindLeafPlanSiteV1(instr, len(l.instrs), plans)
+	l.bindIslandResultRootV2(instr, len(l.instrs))
+	l.bindConditionalHeapResultV2(instr, plans)
 	l.emitRaw(instr)
 }
 
@@ -6859,6 +7198,10 @@ func (l *lowerer) emitBudgetGuardPreservingStack(pos frontend.Position, cost int
 	l.emitBudgetGuard(pos, cost)
 	for slot := 0; slot < depth; slot++ {
 		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base + slot, Pos: pos})
+		// The restored stack now owns this temporary copy. A stale scratch
+		// pointer must not extend an Island borrow past its lexical lifetime.
+		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		l.emitRaw(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos})
 	}
 }
 
@@ -6866,11 +7209,13 @@ func (l *lowerer) ensureBudgetScratchSlots(slots int) int {
 	if l.budgetScratchBase >= 0 && l.budgetScratchSlots >= slots {
 		return l.budgetScratchBase
 	}
-	if l.budgetScratchBase >= 0 {
+	if l.budgetScratchBase >= 0 && l.budgetScratchBase+l.budgetScratchSlots == l.localSlots {
 		l.localSlots += slots - l.budgetScratchSlots
 		l.budgetScratchSlots = slots
 		return l.budgetScratchBase
 	}
+	// Other lowering paths can allocate locals after the last scratch range.
+	// Growing through them would overwrite owner tokens or other live values.
 	l.budgetScratchBase = l.localSlots
 	l.budgetScratchSlots = slots
 	l.localSlots += slots
@@ -7162,6 +7507,9 @@ func (l *lowerer) bindIslandSliceLocalTree(
 		if handled || err != nil {
 			return err
 		}
+		if handled, err := l.bindAggregateCallLeafTokensV1(path, call); handled || err != nil {
+			return err
+		}
 		owners, _, handled := l.functionTypedBorrowedSliceOwnerCandidates(call)
 		if handled {
 			if len(owners) > 1 {
@@ -7318,6 +7666,15 @@ func (l *lowerer) bindIslandSliceTreeFromCallSummary(
 					continue
 				}
 				sourceToken, found := l.islandSliceOwnerTokens[sourcePath]
+				if !found {
+					// A slice borrowed from an Island parameter inherits the
+					// capability itself, not an allocation-token sidecar.
+					base, slots, kind, stored := l.islandSliceLocalStorage(sourcePath)
+					if stored && kind == "island" && slots == 1 {
+						sourceToken, found = base, true
+						l.islandSliceLocals[dstPath] = l.canonicalIslandLocalName(sourcePath)
+					}
+				}
 				if !found {
 					return true, fmt.Errorf(
 						"%s: missing borrowed owner token for '%s'",
@@ -7666,15 +8023,28 @@ func (l *lowerer) copyIslandSliceLocalTree(
 	pos frontend.Position,
 ) error {
 	paths := make([]string, 0, len(l.islandSliceLocals))
+	seen := make(map[string]bool)
 	for path := range l.islandSliceLocals {
 		if path == src || strings.HasPrefix(path, src+".") {
 			paths = append(paths, path)
+			seen[path] = true
+		}
+	}
+	// Allocation metadata has no island owner. Copy its leaves independently
+	// of the island provenance map when the physical token ABI is enabled.
+	if l.physicalOwnerTokenEnabled {
+		for path := range l.islandSliceOwnerTokens {
+			if !seen[path] && (path == src || strings.HasPrefix(path, src+".")) {
+				paths = append(paths, path)
+			}
 		}
 	}
 	sort.Strings(paths)
 	for _, path := range paths {
 		dstPath := dst + strings.TrimPrefix(path, src)
-		l.islandSliceLocals[dstPath] = l.islandSliceLocals[path]
+		if owner, found := l.islandSliceLocals[path]; found {
+			l.islandSliceLocals[dstPath] = owner
+		}
 		sourceToken, ok := l.islandSliceOwnerTokens[path]
 		if !ok || !l.trackIslandSliceOwners {
 			continue
@@ -7701,18 +8071,18 @@ func (l *lowerer) bindPatternIslandSliceLocalTrees(
 		if fallbackName == "" || info.Kind != semantics.TypeOptional {
 			return nil
 		}
-		return l.copyIslandSliceLocalTree(
+		return l.copyFirstIslandSliceLocalTree(
 			fallbackName,
-			scrutineePath+".$elem",
+			[]string{scrutineePath + ".value", scrutineePath + ".$elem"},
 			pos,
 		)
 	}
 	switch p := pattern.(type) {
 	case *frontend.SomePatternExpr:
 		if info.Kind == semantics.TypeOptional {
-			return l.copyIslandSliceLocalTree(
+			return l.copyFirstIslandSliceLocalTree(
 				p.Name,
-				scrutineePath+".$elem",
+				[]string{scrutineePath + ".value", scrutineePath + ".$elem"},
 				pos,
 			)
 		}
@@ -7733,16 +8103,40 @@ func (l *lowerer) bindPatternIslandSliceLocalTrees(
 			if index >= len(info.EnumCases[ordinal].PayloadTypes) {
 				break
 			}
-			source := fmt.Sprintf(
+			synthetic := fmt.Sprintf(
 				"%s.$case%d.payload%d",
 				scrutineePath,
 				ordinal,
 				index,
 			)
-			if err := l.copyIslandSliceLocalTree(binding, source, pos); err != nil {
+			releasePath := fmt.Sprintf(
+				"%s.%s.%d",
+				scrutineePath,
+				info.EnumCases[ordinal].Name,
+				index,
+			)
+			if err := l.copyFirstIslandSliceLocalTree(
+				binding,
+				[]string{releasePath, synthetic},
+				pos,
+			); err != nil {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func (l *lowerer) copyFirstIslandSliceLocalTree(
+	dst string,
+	sources []string,
+	pos frontend.Position,
+) error {
+	for _, source := range sources {
+		if !l.hasIslandSliceLocalTree(source) {
+			continue
+		}
+		return l.copyIslandSliceLocalTree(dst, source, pos)
 	}
 	return nil
 }
@@ -7805,6 +8199,11 @@ func (l *lowerer) bindIslandSliceOwnerToken(
 func (l *lowerer) islandSliceOwnerTokenForExpr(
 	expr frontend.Expr,
 ) (int, bool) {
+	if index, ok := expr.(*frontend.IndexExpr); ok {
+		if tokenLocal, found := l.collectionTakeOwnerTokens[index]; found {
+			return tokenLocal, true
+		}
+	}
 	if call, ok := expr.(*frontend.CallExpr); ok {
 		if tokenLocal, found := l.callResultOwnerTokens[call]; found {
 			return tokenLocal, true
@@ -7863,7 +8262,15 @@ func (l *lowerer) islandSliceOwnerTokenForExpr(
 }
 
 func (l *lowerer) hasIslandSliceLocalTree(prefix string) bool {
+	if prefix == "" {
+		return false
+	}
 	for path := range l.islandSliceLocals {
+		if path == prefix || strings.HasPrefix(path, prefix+".") {
+			return true
+		}
+	}
+	for path := range l.islandSliceOwnerTokens {
 		if path == prefix || strings.HasPrefix(path, prefix+".") {
 			return true
 		}
@@ -8063,6 +8470,16 @@ func (l *lowerer) trackedIslandSlicePaths(roots []string) []string {
 func (l *lowerer) islandSliceLocalStorage(
 	path string,
 ) (int, int, string, bool) {
+	// Release bindings name sum payloads with descriptor paths. Resolve those
+	// paths against the same checked layout as the canonical release plan.
+	// Borrow summaries below retain their separate $elem/$case path spelling.
+	if l.canonicalRelease != nil {
+		if local, found := canonicalReleaseAggregateFieldStorage(
+			semantics.CheckedFunc{Locals: l.locals}, l.types, path,
+		); found {
+			return local.Base, local.SlotCount, local.TypeName, true
+		}
+	}
 	parts := strings.Split(path, ".")
 	if len(parts) == 0 {
 		return 0, 0, "", false
@@ -10236,6 +10653,20 @@ func (l *lowerer) emitInoutReturnSlots(pos frontend.Position) {
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + slot, Pos: pos})
 		}
 	}
+	if l.physicalOwnerTokenABI != nil {
+		for _, slot := range l.physicalOwnerTokenABI.contract.ResultSlots {
+			if slot.Kind != callabi.LinuxX64SlotInoutTokenV2 || slot.Token == nil {
+				continue
+			}
+			for _, input := range l.physicalOwnerTokenABI.contract.ParamTokenSlots {
+				if input.Lane.ParamIndex == slot.Token.ParamIndex &&
+					input.Lane.LeafPath == slot.Token.LeafPath {
+					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Pos: pos,
+						Local: physicalMetadataLocalSlot(l.physicalOwnerTokenABI, input.Slot)})
+				}
+			}
+		}
+	}
 }
 
 func (l *lowerer) collectInoutWritebacks(
@@ -10298,6 +10729,9 @@ func (l *lowerer) emitInoutSliceOwnerWritebacks(
 	}
 	destinations := make([]int, 0, len(sig.InoutSliceOwnerSummary))
 	for paramIndex := range sig.InoutSliceOwnerSummary {
+		if l.physicalOwnerTokenEnabled && semantics.InoutOwnedReleaseWritebackV1(sig, paramIndex) {
+			continue
+		}
 		destinations = append(destinations, paramIndex)
 	}
 	sort.Ints(destinations)
@@ -11270,6 +11704,12 @@ func VerifyFunc(fn ir.IRFunc) error {
 		if err := verifyAsyncSuspendPointV1(fn, i, instr); err != nil {
 			return err
 		}
+		if err := verifyCollectionInstructionV1(fn, i, instr); err != nil {
+			return err
+		}
+		if err := verifyIslandResultSlotsV2(fn, i, instr); err != nil {
+			return err
+		}
 		if instr.Kind != ir.IRStrLit &&
 			instr.BlobStorage != ir.IRBlobStorageImmutableV1 {
 			return verifyError(
@@ -11681,6 +12121,111 @@ func VerifyFunc(fn ir.IRFunc) error {
 	return nil
 }
 
+func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr ir.IRInstr) error {
+	if instr.Kind != ir.IRCollectionMakeV1 && instr.Kind != ir.IRCollectionLoadV1 &&
+		instr.Kind != ir.IRCollectionTakeV1 && instr.Kind != ir.IRCollectionPutV1 &&
+		(instr.Kind != ir.IRDropOwned || instr.CollectionStride == 0) {
+		return nil
+	}
+	if instr.CollectionStride < 8 || instr.CollectionStride%8 != 0 ||
+		instr.CollectionStride > uint32(1<<31-1) {
+		return verifyError(fn, index, "invalid collection element stride")
+	}
+	if instr.Kind == ir.IRCollectionMakeV1 {
+		if !instr.RequiresMemDomain || instr.MemoryDomainLocal < 0 ||
+			instr.MemoryDomainLocal >= fn.LocalSlots ||
+			instr.AllocatorAuthorityLocal < 0 ||
+			instr.AllocatorAuthorityLocal >= fn.LocalSlots {
+			return verifyError(fn, index, "collection allocation lacks Memory authority")
+		}
+		return nil
+	}
+	if instr.CollectionStride < 16 {
+		return verifyError(fn, index, "owned collection element stride is too small")
+	}
+	if instr.ArgSlots <= 0 || len(instr.CollectionSlotOffsets) != instr.ArgSlots {
+		return verifyError(fn, index, "invalid owned collection element layout")
+	}
+	for _, offset := range instr.CollectionSlotOffsets {
+		if offset%8 != 0 || offset > instr.CollectionStride-8 {
+			return verifyError(fn, index, "collection value-slot offset is out of range")
+		}
+	}
+	for _, offset := range instr.CollectionLiveOffsets {
+		if offset%8 != 0 || offset > instr.CollectionStride-8 {
+			return verifyError(fn, index, "collection live-state offset is out of range")
+		}
+	}
+	if instr.Kind == ir.IRCollectionLoadV1 {
+		return nil
+	}
+	leaves := len(instr.CollectionLiveOffsets)
+	if leaves == 0 {
+		return verifyError(fn, index, "owned collection element has no live-state table")
+	}
+	if len(instr.CollectionValueOffsets) != leaves ||
+		len(instr.CollectionTokenOffsets) != leaves {
+		return verifyError(fn, index, "collection ownership table shape is invalid")
+	}
+	for leaf := 0; leaf < leaves; leaf++ {
+		if instr.CollectionValueOffsets[leaf]%8 != 0 ||
+			instr.CollectionValueOffsets[leaf] > instr.CollectionStride-16 ||
+			instr.CollectionTokenOffsets[leaf]%8 != 0 ||
+			instr.CollectionTokenOffsets[leaf] > instr.CollectionStride-8 {
+			return verifyError(fn, index, "collection ownership offset is out of range")
+		}
+	}
+	validLocal := func(local int) bool {
+		return local >= 0 && local < fn.LocalSlots
+	}
+	if instr.Kind == ir.IRCollectionTakeV1 {
+		if len(instr.CollectionTokenLocals) != leaves {
+			return verifyError(fn, index, "collection take token-local shape is invalid")
+		}
+		for _, local := range instr.CollectionTokenLocals {
+			if !validLocal(local) {
+				return verifyError(fn, index, "collection take token local is out of range")
+			}
+		}
+		return nil
+	}
+	if instr.Kind == ir.IRCollectionPutV1 {
+		if len(instr.CollectionValueLocals) != instr.ArgSlots ||
+			len(instr.CollectionTokenLocals) != leaves ||
+			!validLocal(instr.CollectionAddressLocal) {
+			return verifyError(fn, index, "collection put local shape is invalid")
+		}
+		locals := append([]int(nil), instr.CollectionValueLocals...)
+		locals = append(locals, instr.CollectionTokenLocals...)
+		for _, local := range locals {
+			if !validLocal(local) {
+				return verifyError(fn, index, "collection put local is out of range")
+			}
+		}
+		if !instr.CollectionPutEmptyOnly &&
+			(!instr.RequiresMemDomain || !validLocal(instr.MemoryDomainLocal) ||
+				!validLocal(instr.AllocatorAuthorityLocal)) {
+			return verifyError(fn, index, "collection put lacks Memory authority")
+		}
+		return nil
+	}
+	for _, local := range []int{
+		instr.CollectionLengthLocal,
+		instr.CollectionBaseLocal,
+		instr.CollectionIndexLocal,
+		instr.CollectionAddressLocal,
+	} {
+		if !validLocal(local) {
+			return verifyError(fn, index, "collection drop scratch local is out of range")
+		}
+	}
+	if !instr.RequiresMemDomain || !validLocal(instr.MemoryDomainLocal) ||
+		!validLocal(instr.AllocatorAuthorityLocal) {
+		return verifyError(fn, index, "collection drop lacks Memory authority")
+	}
+	return nil
+}
+
 func validCallABIDigestV3(digest string) bool {
 	const prefix = "sha256:"
 	if !strings.HasPrefix(digest, prefix) {
@@ -11696,7 +12241,7 @@ func validCallABIDigestV3(digest string) bool {
 
 func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr ir.IRInstr) error {
 	if !instr.HasAsyncSuspendPoint {
-		if instr.AsyncSuspendPoint != (ir.IRAsyncSuspendPointV1{}) {
+		if !asyncSuspendPointIsZeroV1(instr.AsyncSuspendPoint) {
 			return verifyError(fn, index, "async suspend metadata lacks its presence bit")
 		}
 		return nil
@@ -11708,6 +12253,9 @@ func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr ir.IRInstr) error 
 	}
 	if point.FrameStoresMemoryBinding {
 		return verifyError(fn, index, "async suspend frame stores a forgeable Memory binding")
+	}
+	if err := verifyAsyncCleanupFrameV1(fn, index, point); err != nil {
+		return err
 	}
 	if instr.RequirementUses&ir.IRRequirementTaskResultV1 == 0 {
 		return verifyError(fn, index, "async suspend point lacks the Task-result object contract")
@@ -11737,6 +12285,79 @@ func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr ir.IRInstr) error 
 	return nil
 }
 
+func asyncSuspendPointIsZeroV1(point ir.IRAsyncSuspendPointV1) bool {
+	return point.Schema == "" && point.ResumeOwnerSource == "" &&
+		!point.FrameStoresMemoryBinding && !point.ResumeReacquiresMemoryBinding &&
+		point.MemoryProviderDigest == ([32]byte{}) &&
+		point.CallerLogicalCallABIDigest == "" &&
+		point.CallerPhysicalCallABIDigest == "" &&
+		point.LogicalFrameLayoutDigest == "" &&
+		point.PhysicalFrameLayoutDigest == "" && point.CleanupDigest == "" &&
+		point.ResumeEdgeID == "" && point.CancelEdgeID == "" &&
+		point.DestroyEdgeID == "" && point.TerminalPolicy == "" &&
+		len(point.ReleaseBindings) == 0
+}
+
+func verifyAsyncCleanupFrameV1(
+	fn ir.IRFunc,
+	index int,
+	point ir.IRAsyncSuspendPointV1,
+) error {
+	if point.LogicalFrameLayoutDigest == "" {
+		if point.PhysicalFrameLayoutDigest != "" || point.CleanupDigest != "" ||
+			point.ResumeEdgeID != "" || point.CancelEdgeID != "" ||
+			point.DestroyEdgeID != "" || point.TerminalPolicy != "" ||
+			len(point.ReleaseBindings) != 0 {
+			return verifyError(fn, index, "async suspend point has a partial cleanup frame")
+		}
+		return nil
+	}
+	if !strings.HasPrefix(point.LogicalFrameLayoutDigest, "async-frame:sha256:") ||
+		!strings.HasSuffix(point.ResumeEdgeID, ":resume") ||
+		!strings.HasSuffix(point.CancelEdgeID, ":cancel") ||
+		!strings.HasSuffix(point.DestroyEdgeID, ":destroy") ||
+		point.ResumeEdgeID == point.CancelEdgeID ||
+		point.ResumeEdgeID == point.DestroyEdgeID ||
+		point.CancelEdgeID == point.DestroyEdgeID ||
+		point.TerminalPolicy != ir.IRAsyncFrameTerminalPolicyV1 {
+		return verifyError(fn, index, "async suspend point has incomplete cleanup frame edges")
+	}
+	digest, err := ir.AsyncPhysicalFrameLayoutDigestV1(point)
+	if err != nil || digest != point.PhysicalFrameLayoutDigest {
+		return verifyError(fn, index, "async suspend point has stale physical frame layout")
+	}
+	seenBindings := map[string]bool{}
+	for _, binding := range point.ReleaseBindings {
+		if binding.BindingID == "" || binding.ValueID == "" ||
+			binding.DescriptorID == "" || seenBindings[binding.BindingID] {
+			return verifyError(fn, index, "async suspend point has invalid frame binding")
+		}
+		seenBindings[binding.BindingID] = true
+		switch binding.Role {
+		case ir.IRAsyncFrameBindingCaptureV1,
+			ir.IRAsyncFrameBindingAdoptV1,
+			ir.IRAsyncFrameBindingTransferV1:
+		default:
+			return verifyError(fn, index, "async suspend point has invalid frame binding role")
+		}
+		if len(binding.TokenLocals) == 0 ||
+			binding.TokenIsLiveState != (len(binding.LiveStateLocals) == 0) {
+			return verifyError(fn, index, "async suspend point has incomplete frame authority")
+		}
+		seenLocals := map[int]bool{}
+		for _, local := range append(
+			append([]int(nil), binding.TokenLocals...),
+			binding.LiveStateLocals...,
+		) {
+			if local < 0 || local >= fn.LocalSlots || seenLocals[local] {
+				return verifyError(fn, index, "async suspend point has invalid frame local")
+			}
+			seenLocals[local] = true
+		}
+	}
+	return nil
+}
+
 func memoryRawBoundsConsumerV1(kind ir.IRInstrKind) bool {
 	switch kind {
 	case ir.IRMemReadI32Offset,
@@ -11746,7 +12367,8 @@ func memoryRawBoundsConsumerV1(kind ir.IRInstrKind) bool {
 		ir.IRMemReadPtrOffset,
 		ir.IRMemWritePtrOffset,
 		ir.IRMemWriteArchPtrOffset,
-		ir.IRPtrAdd:
+		ir.IRPtrAdd,
+		ir.IRRawSliceFromParts:
 		return true
 	default:
 		return false
@@ -12074,14 +12696,28 @@ func matchesBudgetGuardBefore(
 ) bool {
 	loadStart := chargedIdx
 	if preservedDepth > 0 {
-		loadStart = chargedIdx - preservedDepth
-		if loadStart < 0 {
-			return false
-		}
-		base := fn.Instrs[loadStart].Local
-		for i := 0; i < preservedDepth; i++ {
-			instr := fn.Instrs[loadStart+i]
-			if instr.Kind != ir.IRLoadLocal || instr.Local != base+i {
+		base := -1
+		for i := preservedDepth - 1; i >= 0; i-- {
+			loadStart--
+			if loadStart < 0 {
+				return false
+			}
+			// A restored scratch slot may be cleared immediately. Only a
+			// zero store to that same slot is transparent to the budget guard.
+			if fn.Instrs[loadStart].Kind == ir.IRStoreLocal {
+				if loadStart < 2 || fn.Instrs[loadStart-1].Kind != ir.IRConstI32 ||
+					fn.Instrs[loadStart-1].Imm != 0 ||
+					fn.Instrs[loadStart-2].Local != fn.Instrs[loadStart].Local {
+					return false
+				}
+				loadStart -= 2
+			}
+			instr := fn.Instrs[loadStart]
+			if i == preservedDepth-1 {
+				base = instr.Local - i
+			}
+			if instr.Kind != ir.IRLoadLocal || instr.Local != base+i ||
+				instr.Local == policy.BudgetLocal {
 				return false
 			}
 		}
@@ -12162,6 +12798,7 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 	case ir.IRAllocBytes, ir.IRIslandNew:
 		return 1, 1, true
 	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
+		ir.IRCollectionMakeV1,
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32,
 		ir.IRRegionMakeSliceU8, ir.IRRegionMakeSliceU16, ir.IRRegionMakeSliceI32:
 		return 1, 2, true
@@ -12176,6 +12813,12 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 	case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
 		ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
 		return 3, 1, true
+	case ir.IRCollectionLoadV1:
+		return 3, instr.ArgSlots, instr.ArgSlots > 0
+	case ir.IRCollectionTakeV1:
+		return 3, instr.ArgSlots, instr.ArgSlots > 0
+	case ir.IRCollectionPutV1:
+		return 3, 0, true
 	case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
 		return 4, 0, true
 	case ir.IRIslandMakeSliceU8, ir.IRIslandMakeSliceU16, ir.IRIslandMakeSliceI32:

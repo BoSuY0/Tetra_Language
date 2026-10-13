@@ -76,6 +76,8 @@ type runtimeTrustOrdinaryBindingV1 struct {
 	providerSymbols      map[string]tobj.Symbol
 	deferredCalls        []runtimeTrustDeferredCallV1
 	deferredPrivateRoots []int
+	islandBootstrapAt    int
+	hasIslandBootstrap   bool
 	textDigest           [32]byte
 	rdataDigest          [32]byte
 	dataDigest           [32]byte
@@ -117,6 +119,8 @@ type Result struct {
 	hasPrivateMemrtRoot        bool
 	objectBSSBases             map[*tobj.Object]int
 	runtimeTrustOrdinary       *runtimeTrustOrdinaryBindingV1
+	p68OriginLedgerV3          *p68OriginLedgerV3
+	normalStackOriginLedgerV2  *kernelNormalStackOriginLedgerV2
 }
 
 const (
@@ -137,6 +141,7 @@ func LinkX64Objects(
 		objects,
 		nil,
 		nil,
+		false,
 		mainName,
 		entryStub,
 		entryStubCallAt,
@@ -161,6 +166,7 @@ func LinkX64ObjectsWithRequirementRootsV1(
 		objects,
 		requirementRoots,
 		nil,
+		false,
 		mainName,
 		entryStub,
 		entryStubCallAt,
@@ -222,6 +228,7 @@ func LinkX64ObjectsWithRuntimeTrustPlanV1(
 		filtered,
 		roots,
 		binding,
+		false,
 		mainName,
 		entryStub,
 		entryStubCallAt,
@@ -234,6 +241,8 @@ func LinkX64ObjectsWithRuntimeTrustPlanV1(
 	binding.textDigest = sha256.Sum256(result.Text)
 	binding.rdataDigest = sha256.Sum256(result.RData)
 	binding.dataDigest = sha256.Sum256(result.Data)
+	binding.islandBootstrapAt, binding.hasIslandBootstrap =
+		result.Symbols[runtimeabi.MemoryRuntimeIslandOwnerBindV1Symbol]
 	plan.invocation.mu.Lock()
 	defer plan.invocation.mu.Unlock()
 	if plan.state.Load() != runtimeTrustPlanReadyV1 || plan.ordinaryBinding != nil {
@@ -293,12 +302,39 @@ func linkX64ObjectsV1(
 	objects []*tobj.Object,
 	requirementRoots []tobj.ObjectRequirementProfileV1,
 	runtimeTrust *runtimeTrustOrdinaryBindingV1,
+	runtimeTrustDiscovery bool,
 	mainName string,
 	entryStub []byte,
 	entryStubCallAt int,
 	entryOffset int,
 	expectedEntryParamSlots ...int,
 ) (*Result, error) {
+	return linkX64ObjectsWithNormalStackOriginCandidateV2(
+		objects, requirementRoots, runtimeTrust, runtimeTrustDiscovery,
+		false, mainName, entryStub, entryStubCallAt, entryOffset,
+		expectedEntryParamSlots...,
+	)
+}
+
+func linkX64ObjectsWithNormalStackOriginCandidateV2(
+	objects []*tobj.Object,
+	requirementRoots []tobj.ObjectRequirementProfileV1,
+	runtimeTrust *runtimeTrustOrdinaryBindingV1,
+	runtimeTrustDiscovery bool,
+	captureNormalStackOrigin bool,
+	mainName string,
+	entryStub []byte,
+	entryStubCallAt int,
+	entryOffset int,
+	expectedEntryParamSlots ...int,
+) (*Result, error) {
+	if captureNormalStackOrigin && (runtimeTrust != nil || runtimeTrustDiscovery) {
+		return nil, fmt.Errorf("normal-stack candidate origin cannot acquire RTM authority")
+	}
+	if islandConsumerEntryV2(mainName) || islandBackingEntryV1(mainName) ||
+		mainName == runtimeabi.MemoryRuntimeIslandOwnerBindV1Symbol {
+		return nil, fmt.Errorf("ISLANDTRUST3006 private Island entry cannot be the program entry")
+	}
 	entryParamSlots, err := validateLinkInvocation(
 		objects,
 		mainName,
@@ -337,6 +373,9 @@ func linkX64ObjectsV1(
 		}
 		modules[obj.Module] = struct{}{}
 		profiles = append(profiles, *obj.RequirementProfile)
+	}
+	if err := validateIslandRuntimeClosureV2(objs, runtimeTrust, runtimeTrustDiscovery); err != nil {
+		return nil, err
 	}
 	for index, root := range requirementRoots {
 		if err := tobj.ValidateObjectRequirementProfileV1(root); err != nil {
@@ -509,10 +548,58 @@ func linkX64ObjectsV1(
 		result.privateMemrtRootDataOffset = dataBases[obj]
 		result.hasPrivateMemrtRoot = true
 	}
+	if runtimeTrust != nil {
+		// Capture the actual placement maps from this ordinary RTM link, not
+		// offsets later inferred from names or caller-provided image fields.
+		// applyObjectRelocations below mutates Result bytes and relocation
+		// vectors only; it never changes source TOBJ sections or wire fields.
+		placements := make(map[*tobj.Object]p68ObjectPlacementV3, len(objs))
+		for _, obj := range objs {
+			bssBase := -1
+			if obj.BSSBytes != 0 {
+				var ok bool
+				bssBase, ok = bssBases[obj]
+				if !ok {
+					return nil, fmt.Errorf("P68 origin: linked NOBITS base is missing")
+				}
+			}
+			placements[obj] = p68ObjectPlacementV3{
+				codeBase: textBases[obj], rdataBase: rdataBases[obj],
+				dataBase: dataBases[obj], bssBase: bssBase,
+			}
+		}
+		ledger, err := captureP68OriginLedgerV3(result, objs, placements)
+		if err != nil {
+			return nil, err
+		}
+		result.p68OriginLedgerV3 = ledger
+	}
 	for _, obj := range objs {
 		if err := applyObjectRelocations(result, obj, textBases, rdataBases, dataBases); err != nil {
 			return nil, err
 		}
+	}
+	if captureNormalStackOrigin {
+		placements := make(map[*tobj.Object]p68ObjectPlacementV3, len(objs))
+		for _, obj := range objs {
+			bssBase := -1
+			if obj.BSSBytes != 0 {
+				var ok bool
+				bssBase, ok = bssBases[obj]
+				if !ok {
+					return nil, fmt.Errorf("normal-stack candidate NOBITS placement is absent")
+				}
+			}
+			placements[obj] = p68ObjectPlacementV3{
+				codeBase: textBases[obj], rdataBase: rdataBases[obj],
+				dataBase: dataBases[obj], bssBase: bssBase,
+			}
+		}
+		ledger, err := captureKernelNormalStackOriginLedgerV2(result, objs, placements)
+		if err != nil {
+			return nil, err
+		}
+		result.normalStackOriginLedgerV2 = ledger
 	}
 	return result, nil
 }
@@ -676,7 +763,7 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 			return fmt.Errorf("ordinary object relocates reserved lifecycle symbol %q", reloc.Name)
 		}
 		if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 &&
-			!isExactMemoryRuntimeMaintenanceProviderV1(obj) {
+			!isExactPrivateMemrtRootOwnerV2(obj) {
 			return fmt.Errorf("private memrt root relocation has an unauthenticated origin")
 		}
 	}
@@ -761,7 +848,7 @@ func applyObjectRelocations(
 			}
 			if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
 				if reloc.Kind != tobj.RelocDataDisp32 || reloc.Addend != 0 ||
-					!isExactMemoryRuntimeMaintenanceProviderV1(obj) {
+					!isExactPrivateMemrtRootOwnerV2(obj) {
 					return fmt.Errorf("private memrt root relocation is invalid")
 				}
 				at, err := checkedPatchOffset(
@@ -1041,7 +1128,7 @@ func resolveDataTarget(
 	reloc tobj.Reloc,
 ) (int, error) {
 	if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
-		if reloc.Addend != 0 || !isExactMemoryRuntimeMaintenanceProviderV1(obj) {
+		if reloc.Addend != 0 || !isExactPrivateMemrtRootOwnerV2(obj) {
 			return 0, fmt.Errorf("private memrt root relocation is invalid")
 		}
 		if !result.hasPrivateMemrtRoot {
@@ -1079,6 +1166,12 @@ func isExactMemoryRuntimeMaintenanceProviderV1(obj *tobj.Object) bool {
 	) || exactCompilerRuntimeObjectV1(
 		obj,
 		exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1,
+	) || exactCompilerRuntimeObjectV1(
+		obj,
+		exactMemoryRuntimeActorMaintenanceObjectSHA256V1,
+	) || exactCompilerRuntimeObjectV1(
+		obj,
+		exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1,
 	)
 }
 
@@ -1094,8 +1187,12 @@ const (
 		"d3ef83e153debd889c0986cf71f594fc"
 	exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1 = "b1c60874ad76aba9f52b6f09f14e16f1" +
 		"ba08dc067146ba632a07282f3dc3d3b5"
-	exactMemoryRuntimeV2FullObjectSHA256V1 = "135bfa64d3950d2dcd55159d497bc5a4" +
-		"845c8aa25034f342285e04c2feac8afe"
+	exactMemoryRuntimeActorMaintenanceObjectSHA256V1 = "378dbf43cd48e70f850db01321e2153a4" +
+		"ee675311ca0fc789406cf38e911cd50"
+	exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1 = "f3f124ff1e97881e1fc17c3d0e34d4e7" +
+		"83eda5ef3d4a88138cc6c0cc908557c9"
+	exactMemoryRuntimeV2FullObjectSHA256V1 = "5ba58cb4ad92618e85c6220efbccf1f4" +
+		"f641156f065c7fcd2110e3e3155e451a"
 )
 
 func exactCompilerRuntimeObjectV1(obj *tobj.Object, expected string) bool {

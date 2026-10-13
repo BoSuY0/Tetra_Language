@@ -232,6 +232,7 @@ func buildLinuxX64IncrementalSession(
 	)
 	changedFunctions := incrementalChangedFunctions(previous, allFunctionHashes)
 	checkOptions := semantics.CheckOptions{RequireMain: true}
+	checkOptions.CanonicalAggregateReleaseV1 = opt.MemoryRuntimeV2
 	usedIncrementalSemantics := previous != nil &&
 		previous.checked != nil &&
 		len(previous.functionHashes) > 0
@@ -301,9 +302,10 @@ func buildLinuxX64IncrementalSession(
 		checked, err = semantics.CheckWorldOpt(
 			world,
 			semantics.CheckOptions{
-				RequireMain:     true,
-				CachedFunctions: cachedFunctions,
-				CachedFuncSigs:  cachedFuncSigs,
+				RequireMain:                 true,
+				CanonicalAggregateReleaseV1: opt.MemoryRuntimeV2,
+				CachedFunctions:             cachedFunctions,
+				CachedFuncSigs:              cachedFuncSigs,
 			},
 		)
 		if err != nil {

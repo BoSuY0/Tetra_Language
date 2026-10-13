@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash"
+	"reflect"
 	"sort"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/loweringevidence"
 	"tetra_language/compiler/internal/plir"
@@ -24,6 +26,38 @@ type ProgramResult struct {
 
 type LoweringEvidence = loweringevidence.Evidence
 type AllocationLoweringEvidence = loweringevidence.Allocation
+
+func checkedLoopCurrentOwnerRefusalShapeV1(checked *semantics.CheckedProgram) bool {
+	if checked == nil {
+		return false
+	}
+	for _, fn := range checked.Funcs {
+		if semantics.CheckedLoopCurrentOwnerRefusalShapeV1(fn, checked.Types) {
+			return true
+		}
+	}
+	return false
+}
+
+func refuseLoopCurrentOwnerPhysicalV1(
+	checked *semantics.CheckedProgram,
+	plan *allocplan.Plan,
+	programIR *plir.Program,
+) error {
+	if checkedLoopCurrentOwnerRefusalShapeV1(checked) ||
+		plan != nil && (len(plan.LoopCurrentOwnerPhisV1) != 0 ||
+			len(plan.LoopCurrentOwnerPhysicalV1) != 0) {
+		return fmt.Errorf("lower: loop current owner physical proof is unavailable")
+	}
+	if programIR != nil {
+		for _, fn := range programIR.Funcs {
+			if len(fn.LoopCurrentOwnerPhisV1) != 0 {
+				return fmt.Errorf("lower: loop current owner physical proof is unavailable")
+			}
+		}
+	}
+	return nil
+}
 
 func LowerPlannedProgram(
 	checked *semantics.CheckedProgram,
@@ -42,6 +76,20 @@ func LowerPlannedProgram(
 	if err := allocplan.VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
+	if !opt.CanonicalReleaseLowering {
+		if err := refuseLoopCurrentOwnerPhysicalV1(checked, plan, nil); err != nil {
+			return nil, err
+		}
+	}
+	if err := refuseNoncanonicalGuardedConsumedParamsV2(checked, opt); err != nil {
+		return nil, err
+	}
+	if opt.CanonicalReleaseLowering &&
+		(checkedLoopCurrentOwnerRefusalShapeV1(checked) ||
+			len(plan.LoopCurrentOwnerPhisV1) != 0 ||
+			len(plan.LoopCurrentOwnerPhysicalV1) != 0) {
+		return lowerLoopCurrentOwnerCandidateV1(checked, plan, opt)
+	}
 	var canonicalRelease *canonicalReleaseProgram
 	if opt.CanonicalReleaseLowering {
 		programIR, err := plir.FromCheckedProgram(checked)
@@ -49,9 +97,12 @@ func LowerPlannedProgram(
 			return nil, err
 		}
 		if err := plir.VerifyProgram(programIR); err != nil {
-			return nil, err
+			return nil, plir.ReleaseLifecycleUserDiagnosticV1(err)
 		}
 		if err := allocplan.VerifyReleasePlanForProgram(plan, programIR); err != nil {
+			return nil, err
+		}
+		if err := refuseLoopCurrentOwnerPhysicalV1(checked, plan, programIR); err != nil {
 			return nil, err
 		}
 		if opt.OwnedAllocDropLowering && plan.ReleaseABI != "" {
@@ -104,6 +155,9 @@ func LowerPlannedProgramIncrementalFunctions(
 	changedFunctions map[string]bool,
 ) (*ProgramResult, error) {
 	if previous == nil || previous.Program == nil {
+		if err := refuseLoopCurrentOwnerPhysicalV1(checked, plan, nil); err != nil {
+			return nil, err
+		}
 		return LowerPlannedProgram(checked, plan, opt)
 	}
 	if checked == nil {
@@ -118,6 +172,14 @@ func LowerPlannedProgramIncrementalFunctions(
 	if err := allocplan.VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
+	if !opt.CanonicalReleaseLowering {
+		if err := refuseLoopCurrentOwnerPhysicalV1(checked, plan, nil); err != nil {
+			return nil, err
+		}
+	}
+	if err := refuseNoncanonicalGuardedConsumedParamsV2(checked, opt); err != nil {
+		return nil, err
+	}
 	var canonicalRelease *canonicalReleaseProgram
 	if opt.CanonicalReleaseLowering {
 		programIR, err := plir.FromCheckedProgram(checked)
@@ -125,9 +187,12 @@ func LowerPlannedProgramIncrementalFunctions(
 			return nil, err
 		}
 		if err := plir.VerifyProgram(programIR); err != nil {
-			return nil, err
+			return nil, plir.ReleaseLifecycleUserDiagnosticV1(err)
 		}
 		if err := allocplan.VerifyReleasePlanForProgram(plan, programIR); err != nil {
+			return nil, err
+		}
+		if err := refuseLoopCurrentOwnerPhysicalV1(checked, plan, programIR); err != nil {
 			return nil, err
 		}
 		if opt.OwnedAllocDropLowering && plan.ReleaseABI != "" {
@@ -182,6 +247,35 @@ func lowerWithVerifiedPlanIncremental(
 	changedModules map[string]bool,
 	changedFunctions map[string]bool,
 ) (*ProgramResult, error) {
+	if err := refuseLoopCurrentOwnerPhysicalV1(checked, plan, nil); err != nil {
+		return nil, err
+	}
+	return lowerWithVerifiedPlanIncrementalCore(
+		checked, plan, opt, canonicalRelease, previous,
+		changedModules, changedFunctions, nil,
+	)
+}
+
+// The private candidate path passes a checked row only after canonical
+// source/PLIR/Plan replay. It must still produce and verify the complete
+// physical function before returning. Public lower entries pass nil above.
+func lowerWithVerifiedPlanIncrementalCore(
+	checked *semantics.CheckedProgram,
+	plan *allocplan.Plan,
+	opt Options,
+	canonicalRelease *canonicalReleaseProgram,
+	previous *ProgramResult,
+	changedModules map[string]bool,
+	changedFunctions map[string]bool,
+	candidate *allocplan.LoopCurrentOwnerPhiPlanV1,
+) (*ProgramResult, error) {
+	if candidate != nil &&
+		(previous != nil || !opt.CanonicalReleaseLowering ||
+			!opt.PhysicalOwnerTokenABI || opt.Target != "linux-x64" ||
+			plan == nil || len(plan.LoopCurrentOwnerPhisV1) != 1 ||
+			!reflect.DeepEqual(*candidate, plan.LoopCurrentOwnerPhisV1[0])) {
+		return nil, fmt.Errorf("lower: loop current owner candidate lacks exact canonical plan")
+	}
 	allocationsByFunction := allocationPlanByFunction(plan)
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
@@ -200,7 +294,31 @@ func lowerWithVerifiedPlanIncremental(
 
 	prog := ir.IRProgram{MainIndex: checked.MainIndex, MainName: checked.MainName}
 	moduleIndex := map[string][]int{}
+	guardedCallers := make(map[string]bool, len(plan.GuardedConsumeSourcesV2))
+	for _, row := range plan.GuardedConsumeSourcesV2 {
+		guardedCallers[row.Caller] = true
+	}
+	guardedViewSources := make(map[string]allocplan.GuardedConsumeViewCFGV3,
+		len(plan.GuardedConsumeViewCFGV3))
+	for _, row := range plan.GuardedConsumeViewCFGV3 {
+		key := row.Source.Module + "\x00" + row.Source.Function
+		if _, duplicate := guardedViewSources[key]; duplicate {
+			return nil, fmt.Errorf("lower: duplicate guarded view function %q", row.Source.Function)
+		}
+		guardedViewSources[key] = row
+	}
+	guardedPhysicalBySource := make(map[string]allocplan.GuardedConsumePhysicalV2,
+		len(plan.GuardedConsumeSourcesV2))
+	guardedViewPhysicalBySource := make(map[string]allocplan.GuardedConsumeViewPhysicalV3,
+		len(plan.GuardedConsumeViewCFGV3))
+	loopCurrentPhysicalBySource := make(map[string]allocplan.LoopCurrentOwnerPhysicalV1,
+		len(plan.LoopCurrentOwnerPhisV1))
+	nativeIslandCapability := opt.Target == "linux-x64" &&
+		opt.CanonicalReleaseLowering && opt.PhysicalOwnerTokenABI
 	recordFunc := func(module string, irFunc ir.IRFunc) {
+		// The verified program also admits isolated scoped Island functions.
+		// Their local legacy cleanup strategy does not select the pointer ABI.
+		irFunc.NativeIslandCapabilityV2 = nativeIslandCapability
 		index := len(prog.Funcs)
 		prog.Funcs = append(prog.Funcs, irFunc)
 		moduleIndex[module] = append(moduleIndex[module], index)
@@ -217,12 +335,16 @@ func lowerWithVerifiedPlanIncremental(
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
 	for _, fn := range checked.Funcs {
 		releaseFn := canonicalRelease.function(fn.Name)
+		viewSource, guardedViewFunction := guardedViewSources[fn.Module+"\x00"+fn.Name]
 		functionOptions := opt
 		if canonicalRelease.usesLegacy(fn.Name) {
 			functionOptions.CanonicalReleaseLowering = false
 			functionOptions.OwnedAllocDropLowering = true
 		}
-		if previous != nil &&
+		// Release proofs have lowering-local instruction anchors. Rebuild
+		// release-bearing functions so cached code cannot lose those proofs.
+		if previous != nil && !guardedCallers[fn.Name] && !guardedViewFunction &&
+			(releaseFn == nil || len(releaseFn.bindings) == 0) &&
 			(!changedModules[fn.Module] ||
 				changedFunctions != nil && !changedFunctions[fn.Name]) {
 			cached, ok := previousByName[fn.Name]
@@ -233,14 +355,19 @@ func lowerWithVerifiedPlanIncremental(
 					fn.Name,
 				)
 			}
-			if err := VerifyFunc(cached); err != nil {
-				return nil, err
+			// A new lane needs new lowering evidence, even for scoped functions
+			// whose canonical schedule delegates local cleanup to the legacy path.
+			if cached.NativeIslandCapabilityV2 == nativeIslandCapability &&
+				cached.ExplicitMemoryRuntimeV2 == islandExplicitMemoryRuntimeV2(fn) {
+				if err := VerifyFunc(cached); err != nil {
+					return nil, err
+				}
+				if err := releaseFn.validateIR(cached); err != nil {
+					return nil, err
+				}
+				recordFunc(fn.Module, cached)
+				continue
 			}
-			if err := releaseFn.validateIR(cached); err != nil {
-				return nil, err
-			}
-			recordFunc(fn.Module, cached)
-			continue
 		}
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
@@ -263,11 +390,77 @@ func lowerWithVerifiedPlanIncremental(
 		if err != nil {
 			return nil, err
 		}
+		// The complete function wire is captured below. Record the selected
+		// native capability lane before any release or physical-row proof.
+		irFunc.NativeIslandCapabilityV2 = nativeIslandCapability
+		if err := releaseFn.rebaseGuardedCallTransportsV2(&irFunc); err != nil {
+			return nil, err
+		}
 		if err := VerifyFunc(irFunc); err != nil {
 			return nil, err
 		}
 		if err := releaseFn.validateIR(irFunc); err != nil {
 			return nil, err
+		}
+		if candidate != nil && fn.Name == candidate.Source.FunctionID &&
+			fn.Module == candidate.Source.Module {
+			if releaseFn == nil || releaseFn.loopCurrentOwnerV1 == nil ||
+				!reflect.DeepEqual(*releaseFn.loopCurrentOwnerV1, *candidate) {
+				return nil, fmt.Errorf("lower: loop current owner lost its checked release source")
+			}
+			if err := verifyLoopCurrentOwnerCheckedABIV1(checked, irFunc); err != nil {
+				return nil, err
+			}
+			row, err := releaseFn.loopCurrentOwnerPhysicalRowV1(irFunc)
+			if err != nil {
+				return nil, err
+			}
+			if _, duplicate := loopCurrentPhysicalBySource[row.SourcePlanDigest]; duplicate {
+				return nil, fmt.Errorf("lower: duplicate loop current owner physical evidence")
+			}
+			loopCurrentPhysicalBySource[row.SourcePlanDigest] = row
+		} else if releaseFn != nil && releaseFn.loopCurrentOwnerV1 != nil {
+			return nil, fmt.Errorf("lower: unexpected loop current owner function %q", fn.Name)
+		}
+		physical, err := guardedConsumePhysicalFromLoweringV2(
+			plan, fn.Module, irFunc, releaseFn,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range physical {
+			if _, duplicate := guardedPhysicalBySource[row.SourceDigest]; duplicate {
+				return nil, fmt.Errorf("lower: duplicate guarded source physical evidence")
+			}
+			guardedPhysicalBySource[row.SourceDigest] = row
+		}
+		if guardedViewFunction {
+			if releaseFn == nil || releaseFn.guardedViewV3 == nil {
+				return nil, fmt.Errorf("lower: missing checked guarded view function %q", fn.Name)
+			}
+			row, err := releaseFn.guardedConsumedViewPhysicalRowV3(irFunc)
+			if err != nil {
+				return nil, err
+			}
+			if row.SourceDigest != viewSource.Digest || row.Module != fn.Module ||
+				row.Function != fn.Name ||
+				!releaseFn.guardedConsumedViewSourceAccessesV3(irFunc, row) {
+				return nil, fmt.Errorf("lower: guarded view lost checked source access in %q", fn.Name)
+			}
+			candidate := &allocplan.Plan{
+				GuardedConsumeViewCFGV3:      []allocplan.GuardedConsumeViewCFGV3{viewSource},
+				GuardedConsumeViewPhysicalV3: []allocplan.GuardedConsumeViewPhysicalV3{row},
+			}
+			if err := allocplan.VerifyGuardedConsumeViewPhysicalIRV3(candidate,
+				&ir.IRProgram{Funcs: []ir.IRFunc{irFunc}}); err != nil {
+				return nil, fmt.Errorf("lower: %w", err)
+			}
+			if _, duplicate := guardedViewPhysicalBySource[row.SourceDigest]; duplicate {
+				return nil, fmt.Errorf("lower: duplicate guarded view physical evidence")
+			}
+			guardedViewPhysicalBySource[row.SourceDigest] = row
+		} else if releaseFn != nil && releaseFn.guardedViewV3 != nil {
+			return nil, fmt.Errorf("lower: guarded view has no checked source row in %q", fn.Name)
 		}
 		recordFunc(fn.Module, irFunc)
 	}
@@ -275,7 +468,10 @@ func lowerWithVerifiedPlanIncremental(
 		if previous != nil && !changedModules[wrapper.Module] {
 			cached, ok := previousByName[wrapper.Name]
 			if !ok {
-				return nil, fmt.Errorf("lower: verified unchanged module %q is missing cached wrapper %q", wrapper.Module, wrapper.Name)
+				return nil, fmt.Errorf(
+					"lower: verified unchanged module %q is missing cached wrapper %q",
+					wrapper.Module, wrapper.Name,
+				)
 			}
 			recordFunc(wrapper.Module, cached)
 			continue
@@ -296,11 +492,165 @@ func lowerWithVerifiedPlanIncremental(
 	if err != nil {
 		return nil, err
 	}
+	for _, source := range plan.GuardedConsumeSourcesV2 {
+		row, found := guardedPhysicalBySource[source.Digest]
+		if !found {
+			return nil, fmt.Errorf("lower: missing guarded physical evidence for %s/%s",
+				source.Caller, source.CallSource)
+		}
+		evidence.GuardedConsumePhysicalV2 = append(
+			evidence.GuardedConsumePhysicalV2,
+			allocplan.CloneGuardedConsumePhysicalV2(row),
+		)
+	}
+	for _, source := range plan.GuardedConsumeViewCFGV3 {
+		row, found := guardedViewPhysicalBySource[source.Digest]
+		if !found {
+			return nil, fmt.Errorf("lower: missing guarded view physical evidence for %s/%s",
+				source.Source.Module, source.Source.Function)
+		}
+		evidence.GuardedConsumeViewPhysicalV3 = append(
+			evidence.GuardedConsumeViewPhysicalV3,
+			allocplan.CloneGuardedConsumeViewPhysicalV3(row),
+		)
+	}
+	if candidate != nil {
+		for _, source := range plan.LoopCurrentOwnerPhisV1 {
+			row, found := loopCurrentPhysicalBySource[source.Digest]
+			if !found {
+				return nil, fmt.Errorf("lower: missing loop current owner physical evidence")
+			}
+			evidence.LoopCurrentOwnerPhysicalV1 = append(
+				evidence.LoopCurrentOwnerPhysicalV1,
+				allocplan.CloneLoopCurrentOwnerPhysicalV1(row),
+			)
+		}
+		physicalPlan := allocplan.ClonePlan(plan)
+		physicalPlan.LoopCurrentOwnerPhysicalV1 = evidence.LoopCurrentOwnerPhysicalV1
+		if err := allocplan.VerifyLoopCurrentOwnerPhysicalIRV1(physicalPlan, &prog); err != nil {
+			return nil, fmt.Errorf("lower: %w", err)
+		}
+	}
+	if len(plan.GuardedConsumeViewCFGV3) != 0 {
+		candidate := allocplan.ClonePlan(plan)
+		candidate.GuardedConsumeViewPhysicalV3 = evidence.GuardedConsumeViewPhysicalV3
+		if err := allocplan.VerifyGuardedConsumeViewPhysicalIRV3(candidate, &prog); err != nil {
+			return nil, fmt.Errorf("lower: %w", err)
+		}
+	}
 	return &ProgramResult{
 		Program:     &prog,
 		Evidence:    evidence,
 		moduleIndex: moduleIndex,
 	}, nil
+}
+
+func guardedConsumePhysicalFromLoweringV2(
+	plan *allocplan.Plan,
+	module string,
+	fn ir.IRFunc,
+	releaseFn *canonicalReleaseFunction,
+) ([]allocplan.GuardedConsumePhysicalV2, error) {
+	var sources []allocplan.GuardedConsumeSourceV2
+	for _, source := range plan.GuardedConsumeSourcesV2 {
+		if source.Caller == fn.Name {
+			if source.CallerModule != module {
+				return nil, fmt.Errorf("lower: guarded caller module changed for %q", fn.Name)
+			}
+			sources = append(sources, source)
+		}
+	}
+	if len(sources) == 0 {
+		if releaseFn != nil && len(releaseFn.guardedCallTransports) != 0 {
+			return nil, fmt.Errorf("lower: guarded call has no checked source row in %q", fn.Name)
+		}
+		return nil, nil
+	}
+	if releaseFn == nil || len(releaseFn.guardedCallTransports) != len(sources) {
+		return nil, fmt.Errorf("lower: guarded call and checked source counts differ in %q", fn.Name)
+	}
+	rows := make([]allocplan.GuardedConsumePhysicalV2, 0, len(sources))
+	used := make(map[int]bool, len(sources))
+	for _, source := range sources {
+		matched := -1
+		var witness ir.IRGuardedConsumeTransportV2
+		for index, candidate := range releaseFn.guardedCallTransports {
+			if index < 0 || index >= len(fn.Instrs) {
+				return nil, fmt.Errorf("lower: guarded call index outside %q", fn.Name)
+			}
+			call := fn.Instrs[index]
+			if call.Kind != ir.IRCall || call.Name != source.CallTarget ||
+				frontend.FormatPos(call.Pos) != source.CallSource ||
+				candidate.ParamIndex != source.ParamIndex {
+				continue
+			}
+			if matched >= 0 || used[index] {
+				return nil, fmt.Errorf("lower: ambiguous guarded call source in %q", fn.Name)
+			}
+			matched, witness = index, candidate
+		}
+		if matched < 0 || witness.SourceRootName != source.SourceRootName ||
+			witness.SourceRootType != source.SourceRootType ||
+			witness.RootDescriptor != source.RootDescriptor ||
+			witness.SourceRootLocal < 0 || witness.RootSlots <= 0 ||
+			witness.SourceRootLocal+witness.RootSlots > len(fn.LocalScalarKinds) ||
+			!ir.VerifyGuardedConsumeTransportV2(fn, matched, witness) {
+			return nil, fmt.Errorf("lower: guarded call has no checked physical root in %q", fn.Name)
+		}
+		used[matched] = true
+		call := fn.Instrs[matched]
+		tokenKinds := make([]ir.IRScalarKindV1, len(witness.Tokens))
+		for index, token := range witness.Tokens {
+			if token.Zero {
+				continue
+			}
+			if token.SourceLocal < 0 || token.SourceLocal >= len(fn.LocalScalarKinds) {
+				return nil, fmt.Errorf("lower: guarded token source outside physical layout in %q", fn.Name)
+			}
+			tokenKinds[index] = fn.LocalScalarKinds[token.SourceLocal]
+		}
+		var hiddenKinds [2]ir.IRScalarKindV1
+		if call.RequiresMemDomain {
+			if call.MemoryDomainLocal < 0 || call.AllocatorAuthorityLocal < 0 ||
+				call.MemoryDomainLocal >= len(fn.LocalScalarKinds) ||
+				call.AllocatorAuthorityLocal >= len(fn.LocalScalarKinds) {
+				return nil, fmt.Errorf(
+					"lower: guarded hidden Memory lane outside physical layout in %q",
+					fn.Name,
+				)
+			}
+			hiddenKinds = [2]ir.IRScalarKindV1{
+				fn.LocalScalarKinds[call.MemoryDomainLocal],
+				fn.LocalScalarKinds[call.AllocatorAuthorityLocal],
+			}
+		}
+		row, err := allocplan.FinalizeGuardedConsumePhysicalV2(
+			allocplan.GuardedConsumePhysicalV2{
+				Schema:       allocplan.GuardedConsumePhysicalSchemaV2,
+				SourceDigest: source.Digest,
+				CallerModule: module, Caller: fn.Name,
+				CallSource: source.CallSource,
+				CallTarget: source.CallTarget,
+				ParamIndex: source.ParamIndex,
+				Transport:  witness,
+				RootScalarKinds: append([]ir.IRScalarKindV1(nil),
+					fn.LocalScalarKinds[witness.SourceRootLocal:witness.SourceRootLocal+witness.RootSlots]...),
+				TokenSourceScalarKinds:  tokenKinds,
+				SourceValueBaseLocal:    fn.SourceValueBaseLocal,
+				CallABIDigest:           call.CallABIDigest,
+				LogicalCallABIDigest:    call.LogicalCallABIDigest,
+				RequiresMemDomain:       call.RequiresMemDomain,
+				MemoryDomainLocal:       call.MemoryDomainLocal,
+				AllocatorAuthorityLocal: call.AllocatorAuthorityLocal,
+				HiddenScalarKinds:       hiddenKinds,
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 func (r *ProgramResult) ModuleFuncs(module string) ([]ir.IRFunc, error) {
@@ -358,6 +708,27 @@ func (r *ProgramResult) ModuleLoweringDigests(modules []string) (map[string]stri
 	for _, row := range r.Evidence.Allocations {
 		evidenceByFunction[row.Function] = append(evidenceByFunction[row.Function], row)
 	}
+	guardedPhysicalByModule := make(map[string][]allocplan.GuardedConsumePhysicalV2)
+	for _, row := range r.Evidence.GuardedConsumePhysicalV2 {
+		guardedPhysicalByModule[row.CallerModule] = append(
+			guardedPhysicalByModule[row.CallerModule],
+			allocplan.CloneGuardedConsumePhysicalV2(row),
+		)
+	}
+	guardedViewPhysicalByModule := make(map[string][]allocplan.GuardedConsumeViewPhysicalV3)
+	for _, row := range r.Evidence.GuardedConsumeViewPhysicalV3 {
+		guardedViewPhysicalByModule[row.Module] = append(
+			guardedViewPhysicalByModule[row.Module],
+			allocplan.CloneGuardedConsumeViewPhysicalV3(row),
+		)
+	}
+	loopCurrentPhysicalByModule := make(map[string][]allocplan.LoopCurrentOwnerPhysicalV1)
+	for _, row := range r.Evidence.LoopCurrentOwnerPhysicalV1 {
+		loopCurrentPhysicalByModule[row.Module] = append(
+			loopCurrentPhysicalByModule[row.Module],
+			allocplan.CloneLoopCurrentOwnerPhysicalV1(row),
+		)
+	}
 	digests := make(map[string]string, len(modules))
 	for _, module := range modules {
 		if _, ok := digests[module]; ok {
@@ -383,10 +754,13 @@ func (r *ProgramResult) ModuleLoweringDigests(modules []string) (map[string]stri
 		}
 		sortLoweringEvidence(evidence)
 		payload := moduleLoweringDigestPayload{
-			Schema:   "tetra.lowering.module.v1",
-			Module:   module,
-			Funcs:    funcs,
-			Evidence: evidence,
+			Schema:                       "tetra.lowering.module.v1",
+			Module:                       module,
+			Funcs:                        funcs,
+			Evidence:                     evidence,
+			GuardedConsumePhysicalV2:     guardedPhysicalByModule[module],
+			GuardedConsumeViewPhysicalV3: guardedViewPhysicalByModule[module],
+			LoopCurrentOwnerPhysicalV1:   loopCurrentPhysicalByModule[module],
 		}
 		sum, err := moduleLoweringPayloadSHA256(payload)
 		if err != nil {
@@ -402,6 +776,12 @@ type moduleLoweringDigestPayload struct {
 	Module   string                       `json:"module"`
 	Funcs    []ir.IRFunc                  `json:"funcs"`
 	Evidence []AllocationLoweringEvidence `json:"evidence"`
+	// line-length: ignore-next-line
+	GuardedConsumePhysicalV2 []allocplan.GuardedConsumePhysicalV2 `json:"guarded_consume_physical_v2,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumeViewPhysicalV3 []allocplan.GuardedConsumeViewPhysicalV3 `json:"guarded_consume_view_physical_v3,omitempty"`
+	// line-length: ignore-next-line
+	LoopCurrentOwnerPhysicalV1 []allocplan.LoopCurrentOwnerPhysicalV1 `json:"loop_current_owner_physical_v1,omitempty"`
 }
 
 func moduleLoweringPayloadSHA256(
@@ -431,6 +811,30 @@ func moduleLoweringPayloadSHA256(
 	}
 	if err := writeJSONDigestArray(encoder, payload.Evidence); err != nil {
 		return [32]byte{}, err
+	}
+	if len(payload.GuardedConsumePhysicalV2) != 0 {
+		if err := encoder.writePart(`,"guarded_consume_physical_v2":`); err != nil {
+			return [32]byte{}, err
+		}
+		if err := writeJSONDigestArray(encoder, payload.GuardedConsumePhysicalV2); err != nil {
+			return [32]byte{}, err
+		}
+	}
+	if len(payload.GuardedConsumeViewPhysicalV3) != 0 {
+		if err := encoder.writePart(`,"guarded_consume_view_physical_v3":`); err != nil {
+			return [32]byte{}, err
+		}
+		if err := writeJSONDigestArray(encoder, payload.GuardedConsumeViewPhysicalV3); err != nil {
+			return [32]byte{}, err
+		}
+	}
+	if len(payload.LoopCurrentOwnerPhysicalV1) != 0 {
+		if err := encoder.writePart(`,"loop_current_owner_physical_v1":`); err != nil {
+			return [32]byte{}, err
+		}
+		if err := writeJSONDigestArray(encoder, payload.LoopCurrentOwnerPhysicalV1); err != nil {
+			return [32]byte{}, err
+		}
 	}
 	if err := encoder.writePart(`}`); err != nil {
 		return [32]byte{}, err
@@ -589,6 +993,15 @@ func writeIRFuncDigest(encoder *jsonDigestEncoder, fn ir.IRFunc) error {
 	if err := writeJSONDigestArray(encoder, fn.Instrs); err != nil {
 		return err
 	}
+	if err := encoder.writePart(`,"NativeIslandCapabilityV2":`); err != nil {
+		return err
+	}
+	if err := encoder.writeValue(fn.NativeIslandCapabilityV2); err != nil {
+		return err
+	}
+	if err := writeIslandExplicitMemoryRuntimeV2DigestV2(encoder, fn); err != nil {
+		return err
+	}
 	return encoder.writePart("}")
 }
 
@@ -694,7 +1107,8 @@ func loweringEvidenceRow(
 
 func actualStorageForAllocationInstr(instr ir.IRInstr) (allocplan.StorageClass, bool) {
 	switch instr.Kind {
-	case ir.IRAllocBytes, ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+	case ir.IRAllocBytes, ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
+		ir.IRCollectionMakeV1:
 		return allocplan.StorageHeap, true
 	case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
 		if instr.Local < 0 && instr.ArgSlots == 0 && instr.Imm == 0 {
@@ -738,9 +1152,42 @@ func sortLoweringEvidence(rows []AllocationLoweringEvidence) {
 
 func cloneIRFunc(fn ir.IRFunc) ir.IRFunc {
 	fn.OwnedParams = append([]ir.IROwnedParam(nil), fn.OwnedParams...)
+	for i := range fn.OwnedParams {
+		fn.OwnedParams[i].Guards = append(
+			[]ir.IRIslandResultGuardV2(nil), fn.OwnedParams[i].Guards...,
+		)
+	}
 	fn.Instrs = append([]ir.IRInstr(nil), fn.Instrs...)
 	for i := range fn.Instrs {
+		fn.Instrs[i].IslandResultPlansV2 = ir.CloneIslandResultPlansV2(fn.Instrs[i].IslandResultPlansV2)
+		fn.Instrs[i].GuardedConsumeTransportV2.Tokens = append(
+			[]ir.IRGuardedConsumeTokenV2(nil), fn.Instrs[i].GuardedConsumeTransportV2.Tokens...,
+		)
 		fn.Instrs[i].Str = append([]byte(nil), fn.Instrs[i].Str...)
+		fn.Instrs[i].CollectionSlotOffsets = append(
+			[]uint32(nil),
+			fn.Instrs[i].CollectionSlotOffsets...,
+		)
+		fn.Instrs[i].CollectionValueOffsets = append(
+			[]uint32(nil),
+			fn.Instrs[i].CollectionValueOffsets...,
+		)
+		fn.Instrs[i].CollectionTokenOffsets = append(
+			[]uint32(nil),
+			fn.Instrs[i].CollectionTokenOffsets...,
+		)
+		fn.Instrs[i].CollectionLiveOffsets = append(
+			[]uint32(nil),
+			fn.Instrs[i].CollectionLiveOffsets...,
+		)
+		fn.Instrs[i].CollectionValueLocals = append(
+			[]int(nil),
+			fn.Instrs[i].CollectionValueLocals...,
+		)
+		fn.Instrs[i].CollectionTokenLocals = append(
+			[]int(nil),
+			fn.Instrs[i].CollectionTokenLocals...,
+		)
 	}
 	return fn
 }

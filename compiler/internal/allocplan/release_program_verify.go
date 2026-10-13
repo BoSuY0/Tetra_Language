@@ -32,6 +32,15 @@ func VerifyReleasePlanForProgram(plan *Plan, prog *plir.Program) error {
 	if err := plir.VerifyProgram(prog); err != nil {
 		return fmt.Errorf("allocplan release program verifier: invalid PLIR: %w", err)
 	}
+	if err := verifyGuardedConsumeSourcesForPLIRV2(plan, prog); err != nil {
+		return err
+	}
+	if err := verifyGuardedConsumeViewCFGForPLIRV3(plan, prog); err != nil {
+		return err
+	}
+	if err := VerifyLoopCurrentOwnerPhiForPLIRV1(plan, prog); err != nil {
+		return err
+	}
 
 	programHasRelease := plir.ProgramHasReleaseMetadata(prog)
 	planHasRelease := planHasReleaseContract(plan)

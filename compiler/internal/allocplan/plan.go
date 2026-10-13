@@ -20,10 +20,19 @@ type releaseDescriptorPool = releasecontract.ReleaseDescriptorPoolV1
 type releaseBlock = plir.ReleaseUnsupportedV1
 
 type Plan struct {
-	ReleaseABI            string                `json:"release_abi,omitempty"`
-	ReleaseDescriptorPool releaseDescriptorPool `json:"release_descriptor_pool,omitempty"`
-	Functions             []FunctionPlan        `json:"functions,omitempty"`
-	Totals                Totals                `json:"totals"`
+	ReleaseABI               string                     `json:"release_abi,omitempty"`
+	ReleaseDescriptorPool    releaseDescriptorPool      `json:"release_descriptor_pool,omitempty"`
+	GuardedConsumeSourcesV2  []GuardedConsumeSourceV2   `json:"guarded_consume_sources_v2,omitempty"`
+	GuardedConsumePhysicalV2 []GuardedConsumePhysicalV2 `json:"guarded_consume_physical_v2,omitempty"`
+	GuardedConsumeViewCFGV3  []GuardedConsumeViewCFGV3  `json:"guarded_consume_view_cfg_v3,omitempty"`
+	// line-length: ignore-next-line
+	GuardedConsumeViewPhysicalV3 []GuardedConsumeViewPhysicalV3 `json:"guarded_consume_view_physical_v3,omitempty"`
+
+	LoopCurrentOwnerPhisV1 []LoopCurrentOwnerPhiPlanV1 `json:"loop_current_owner_phis_v1,omitempty"`
+	// line-length: ignore-next-line
+	LoopCurrentOwnerPhysicalV1 []LoopCurrentOwnerPhysicalV1 `json:"loop_current_owner_physical_v1,omitempty"`
+	Functions                  []FunctionPlan               `json:"functions,omitempty"`
+	Totals                     Totals                       `json:"totals"`
 }
 
 type ReportSummary struct {

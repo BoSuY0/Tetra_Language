@@ -486,8 +486,7 @@ func TestAnnotatedIslandFreeDispatchAcceptsLeafIslandRelease(t *testing.T) {
 		LocalSlots:  1,
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
-			{Kind: ir.IRConstI32, Imm: 64},
-			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRConstI64, Imm64: 1 << 16},
 			{Kind: ir.IRStoreLocal, Local: 0},
 			{Kind: ir.IRLoadLocal, Local: 0},
 			{
@@ -520,8 +519,7 @@ func TestAnnotatedIslandFreeDispatchRejectsTamperedContract(t *testing.T) {
 		Name:        "__test_tampered_annotated_island_free",
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
-			{Kind: ir.IRConstI32, Imm: 64},
-			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRConstI64, Imm64: 1 << 16},
 			{
 				Kind:            ir.IRDropOwned,
 				LayoutID:        "layout:island:v1",
@@ -578,8 +576,7 @@ func annotatedIslandReleaseTestFunc(ref ir.IRReleasePlanRefV1) ir.IRFunc {
 		Name:        "__test_annotated_island_release_contract",
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
-			{Kind: ir.IRConstI32, Imm: 64},
-			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRConstI64, Imm64: 1 << 16},
 			{
 				Kind:            ir.IRDropOwned,
 				LayoutID:        "layout:island:v1",
@@ -4351,21 +4348,11 @@ func TestRegionIslandAllocationMainRegisterEmitterEmitsExactBenchmarkLoop(
 	)
 	assertReturnsZeroInEAX(t, "region_island_allocation main", direct.Buf)
 
-	routed := emitWithArtifacts(t, x64abi.LinuxSysV(), fn)
-	if !bytes.Equal(routed.code, direct.Buf) {
-		t.Fatalf(
-			"NewEmitFunc did not route exact region_island_allocation main through "+
-				"register emitter\nrouted=% x\ndirect=% x",
-			routed.code,
-			direct.Buf,
-		)
-	}
-	if len(routed.callPatches) != 0 || len(routed.importPaches) != 0 {
-		t.Fatalf(
-			"region_island_allocation main emitted call/import patches: calls=%#v imports=%#v",
-			routed.callPatches,
-			routed.importPaches,
-		)
+	// Native Islands cannot use this superseded mapping-elision path, even
+	// for the exact benchmark. Its missing hidden pair must fail admission.
+	if err := emitOneFuncError(x64abi.LinuxSysV(), fn); err == nil ||
+		!strings.Contains(err.Error(), "Island creation lacks the exact hidden Memory binding") {
+		t.Fatalf("legacy Island benchmark bypassed capability emission: %v", err)
 	}
 }
 
@@ -4927,7 +4914,7 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 10},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRLoadLocal, Local: 12},
-			{Kind: ir.IRIndexStoreI32, ProofID: "proof:affine-const:row_col:c:26:19"},
+			{Kind: ir.IRIndexStoreI32, ProofID: "proof:affine-const:row_col:c:26:17"},
 			{Kind: ir.IRLoadLocal, Local: 10},
 			{Kind: ir.IRConstI32, Imm: 1},
 			{Kind: ir.IRAddI32},
@@ -4948,7 +4935,7 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRModI32},
 			{
 				Kind:    ir.IRIndexLoadI32Unchecked,
-				ProofID: "proof:modulo:modulo_const:c:29:37",
+				ProofID: "proof:modulo:modulo_const:c:29:35",
 			},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 7},

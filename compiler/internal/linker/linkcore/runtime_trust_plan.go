@@ -72,6 +72,7 @@ type RuntimeTrustEntryStubPatchesV1 struct {
 	TypedOwnerDigestAt     [5]int
 	DomainOpenAt           int
 	DomainCloseAt          int
+	StandaloneIsland       bool
 }
 
 type RuntimeTrustSelectedEntryFactV1 struct {
@@ -117,6 +118,7 @@ type RuntimeTrustLinkOutputV1 struct {
 	SelectedEntries        []RuntimeTrustSelectedEntryFactV1
 	InjectionSites         []RuntimeTrustPatchFactV1
 	OriginRegistryClosed   bool
+	p68FinalRXOriginV3     *p68FinalRXOriginV3
 }
 
 // RuntimeTrustPlanV1 retains the two opaque, authenticated post-LTO units.
@@ -444,6 +446,10 @@ func (plan *RuntimeTrustPlanV1) LinkV1(
 	if err := plan.validateRuntimeTrustOrdinaryInputV1(input); err != nil {
 		return output, err
 	}
+	finalRXOrigin, err := captureP68FinalRXOriginV3(plan, input)
+	if err != nil {
+		return output, err
+	}
 	code := make([]byte, layout.CodeBytes)
 	copy(code, input.Code)
 	rdata := make([]byte, layout.RDataBytes)
@@ -544,6 +550,10 @@ func (plan *RuntimeTrustPlanV1) LinkV1(
 		SelectedEntries:        selected,
 		InjectionSites:         patches,
 		OriginRegistryClosed:   true,
+		p68FinalRXOriginV3:     finalRXOrigin,
+	}
+	if err := finalRXOrigin.sealPostPlanV3(output); err != nil {
+		return RuntimeTrustLinkOutputV1{}, err
 	}
 	success = true
 	return output, nil
@@ -573,7 +583,7 @@ func (plan *RuntimeTrustPlanV1) patchRuntimeTrustEntryStubV1(
 		return runtimeTrustClosedTargetViolationV1("selected coordinator entry is outside Code")
 	}
 	for _, at := range []int{patches.EnterAt, patches.ShutdownAt} {
-		if at < 1 || at+4 > len(input.Code) || input.Code[at-1] != 0xe8 {
+		if at < 1 || at > len(input.Code)-4 || input.Code[at-1] != 0xe8 {
 			return fmt.Errorf("RTM1007 placeholder_mismatch: entry coordinator call")
 		}
 		if err := patchRuntimeTrustDeferredDisp32V1(
@@ -585,6 +595,9 @@ func (plan *RuntimeTrustPlanV1) patchRuntimeTrustEntryStubV1(
 		); err != nil {
 			return err
 		}
+	}
+	if patches.StandaloneIsland {
+		return plan.patchStandaloneIslandEntryV1(input, layout, code)
 	}
 
 	combined := []int{
@@ -904,7 +917,7 @@ func patchRuntimeTrustDeferredDisp32V1(
 	targetBase uint64,
 	targetOffset uint64,
 ) error {
-	if at < 0 || at+4 > len(code) {
+	if at < 0 || at > len(code)-4 {
 		return runtimeTrustClosedTargetViolationV1("deferred ordinary patch is outside Code")
 	}
 	for _, value := range code[at : at+4] {

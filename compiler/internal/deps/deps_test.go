@@ -172,6 +172,7 @@ func TestModuleDependencySkipsSameModuleEnumConstructor(t *testing.T) {
 
 func TestModuleDependencyCollectsImportedFunctionFieldAccess(t *testing.T) {
 	checked := &semantics.CheckedProgram{
+		FuncSigs: map[string]semantics.FuncSig{"lib.math.add1": {}},
 		Funcs: []semantics.CheckedFunc{
 			{
 				Module:  "app.main",
@@ -193,6 +194,37 @@ func TestModuleDependencyCollectsImportedFunctionFieldAccess(t *testing.T) {
 	got := CollectExternalCalleesByModule(checked)
 	if _, ok := got["app.main"]["lib.math.add1"]; !ok {
 		t.Fatalf("app.main deps = %#v, want lib.math.add1", got["app.main"])
+	}
+}
+
+func TestModuleDependencySkipsImportedAliasShadowedByLocal(t *testing.T) {
+	checked := &semantics.CheckedProgram{
+		FuncSigs: map[string]semantics.FuncSig{"lib.x.len": {}},
+		Funcs: []semantics.CheckedFunc{
+			{
+				Module:  "app.main",
+				Imports: map[string]string{"x": "lib.x"},
+				Locals: map[string]semantics.LocalInfo{
+					"x": {TypeName: "[]u8"},
+				},
+				Decl: &frontend.FuncDecl{
+					Body: []frontend.Stmt{
+						&frontend.LetStmt{
+							Name: "n",
+							Value: &frontend.FieldAccessExpr{
+								Base:  &frontend.IdentExpr{Name: "x"},
+								Field: "len",
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	got := CollectExternalCalleesByModule(checked)
+	if len(got["app.main"]) != 0 {
+		t.Fatalf("app.main deps = %#v, want no pseudo lib.x.len dependency", got["app.main"])
 	}
 }
 

@@ -73,6 +73,9 @@ func UnsanitizeType(tname string) (string, error) {
 }
 
 func TypeName(ref frontend.TypeRef, canonical CanonicalTypeFunc) string {
+	if name, grouped := groupedCollectionTypeNameV4(ref, canonical); grouped {
+		return name
+	}
 	switch ref.Kind {
 	case frontend.TypeRefSlice:
 		if ref.Elem == nil {

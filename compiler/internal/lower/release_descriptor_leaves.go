@@ -2,6 +2,8 @@ package lower
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
@@ -42,6 +44,14 @@ func (l *lowerer) emitCanonicalReleaseLeafGuards(
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.valueLocal, Pos: pos})
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: guard.expectedOrdinal, Pos: pos})
 			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
+		case releasecontract.ReleaseGuardOptionalPresent:
+			if guard.valueLocal < 0 {
+				return fmt.Errorf(
+					"lower: release leaf %q has invalid optional guard",
+					leaf.path,
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.valueLocal, Pos: pos})
 		default:
 			return fmt.Errorf(
 				"lower: release leaf %q has unsupported physical guard %q",
@@ -116,8 +126,9 @@ func resolveCanonicalStructReleaseLeaves(
 	leaves := []canonicalReleaseLeaf{}
 	activeDescriptors := map[string]bool{}
 	type scopedGuard struct {
-		path  string
-		guard releasecontract.ReleaseGuardV1
+		path       string
+		guard      releasecontract.ReleaseGuardV1
+		valueLocal int
 	}
 	var walk func(string, string, int, string, []scopedGuard) error
 	walk = func(
@@ -138,7 +149,9 @@ func resolveCanonicalStructReleaseLeaves(
 		defer delete(activeDescriptors, descriptorID)
 		guards := append([]scopedGuard(nil), inherited...)
 		for _, guard := range descriptor.Guards {
-			guards = append(guards, scopedGuard{path: path, guard: guard})
+			guards = append(guards, scopedGuard{
+				path: path, guard: guard, valueLocal: -1,
+			})
 		}
 		leafStorage, leafSupported := canonicalReleaseStorageForDescriptor(descriptor)
 		if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation ||
@@ -181,19 +194,32 @@ func resolveCanonicalStructReleaseLeaves(
 			for _, scoped := range guards {
 				guard := scoped.guard
 				if guard.Kind == releasecontract.ReleaseGuardEnumTagEq {
-					if guard.ID != "raw.FreeResult.rejected" ||
-						guard.ValuePath != "tag" || guard.ExpectedOrdinal == nil ||
-						*guard.ExpectedOrdinal != 1 || guard.FlagID != "" {
+					if guard.ValuePath != "tag" || guard.ExpectedOrdinal == nil ||
+						*guard.ExpectedOrdinal < 0 || guard.FlagID != "" ||
+						scoped.valueLocal < 0 {
 						return fmt.Errorf(
-							"lower: release leaf %q has invalid raw owner-return guard",
+							"lower: release leaf %q has invalid enum guard",
 							path,
 						)
 					}
 					leaf.guards = append(leaf.guards, canonicalReleaseLeafGuard{
 						kind:            guard.Kind,
-						valueLocal:      rootLocal,
+						valueLocal:      scoped.valueLocal,
 						expectedOrdinal: *guard.ExpectedOrdinal,
 						stateLocal:      -1,
+					})
+					continue
+				}
+				if guard.Kind == releasecontract.ReleaseGuardOptionalPresent {
+					if guard.ValuePath != "value" || guard.ExpectedOrdinal != nil ||
+						guard.FlagID != "" || scoped.valueLocal < 0 {
+						return fmt.Errorf(
+							"lower: release leaf %q has invalid optional guard",
+							path,
+						)
+					}
+					leaf.guards = append(leaf.guards, canonicalReleaseLeafGuard{
+						kind: guard.Kind, valueLocal: scoped.valueLocal, stateLocal: -1,
 					})
 					continue
 				}
@@ -236,26 +262,70 @@ func resolveCanonicalStructReleaseLeaves(
 		}
 		if descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum &&
 			descriptor.Action.Kind == releasecontract.ReleaseActionChildren {
-			if typeName != "raw.FreeResult" ||
-				!canonicalRawFreeResultDescriptorSupported(descriptor, descriptors) {
-				return fmt.Errorf(
-					"lower: release descriptor %q is not the exact raw owner-return enum",
-					descriptorID,
+			if typeName == "raw.FreeResult" &&
+				canonicalRawFreeResultDescriptorSupported(descriptor, descriptors) {
+				child := descriptor.Children[0]
+				childPath := releasecontract.AppendReleasePathSegmentV1(path, child.Path)
+				childGuards := append([]scopedGuard(nil), guards...)
+				for _, guard := range child.Guards {
+					childGuards = append(childGuards, scopedGuard{
+						path: childPath, guard: guard, valueLocal: local,
+					})
+				}
+				return walk(
+					child.DescriptorID,
+					"raw.Allocation",
+					local+1,
+					childPath,
+					childGuards,
 				)
 			}
-			child := descriptor.Children[0]
-			childPath := releasecontract.AppendReleasePathSegmentV1(path, child.Path)
-			childGuards := append([]scopedGuard(nil), guards...)
-			for _, guard := range child.Guards {
-				childGuards = append(childGuards, scopedGuard{path: path, guard: guard})
+		}
+		if (descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum ||
+			descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional) &&
+			descriptor.Action.Kind == releasecontract.ReleaseActionChildren {
+			info := types[typeName]
+			if info == nil {
+				return fmt.Errorf("lower: release type %q has no checked sum layout", typeName)
 			}
-			return walk(
-				child.DescriptorID,
-				"raw.Allocation",
-				local+1,
-				childPath,
-				childGuards,
-			)
+			for _, child := range descriptor.Children {
+				if child.Repeat != nil || child.TypeParamIndex != nil {
+					return fmt.Errorf(
+						"lower: release sum child %q has unsupported repeat/type parameter",
+						child.Path,
+					)
+				}
+				childType, childLocal, guardLocal, ok := checkedReleaseSumChild(
+					info,
+					descriptor.Layout.Kind,
+					child.Path,
+					local,
+				)
+				if !ok {
+					return fmt.Errorf(
+						"lower: release type %q has no sum child %q",
+						typeName,
+						child.Path,
+					)
+				}
+				childPath := releasecontract.AppendReleasePathSegmentV1(path, child.Path)
+				childGuards := append([]scopedGuard(nil), guards...)
+				for _, guard := range child.Guards {
+					childGuards = append(childGuards, scopedGuard{
+						path: childPath, guard: guard, valueLocal: guardLocal,
+					})
+				}
+				if err := walk(
+					child.DescriptorID,
+					childType,
+					childLocal,
+					childPath,
+					childGuards,
+				); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		if descriptor.Layout.Kind != releasecontract.ReleaseLayoutStruct ||
 			descriptor.Action.Kind != releasecontract.ReleaseActionChildren {
@@ -288,8 +358,7 @@ func resolveCanonicalStructReleaseLeaves(
 			childGuards := append([]scopedGuard(nil), guards...)
 			for _, guard := range child.Guards {
 				childGuards = append(childGuards, scopedGuard{
-					path:  childPath,
-					guard: guard,
+					path: childPath, guard: guard, valueLocal: -1,
 				})
 			}
 			if err := walk(
@@ -314,6 +383,43 @@ func resolveCanonicalStructReleaseLeaves(
 		)
 	}
 	return leaves, nil
+}
+
+func checkedReleaseSumChild(
+	info *semantics.TypeInfo,
+	layout releasecontract.ReleaseLayoutKind,
+	path string,
+	local int,
+) (string, int, int, bool) {
+	if info == nil {
+		return "", 0, 0, false
+	}
+	if layout == releasecontract.ReleaseLayoutOptional {
+		if info.Kind != semantics.TypeOptional || path != "value" || info.SlotCount < 2 {
+			return "", 0, 0, false
+		}
+		return info.ElemType, local, local + info.SlotCount - 1, true
+	}
+	if layout != releasecontract.ReleaseLayoutEnum || info.Kind != semantics.TypeEnum {
+		return "", 0, 0, false
+	}
+	dot := strings.LastIndex(path, ".")
+	if dot <= 0 || dot == len(path)-1 {
+		return "", 0, 0, false
+	}
+	caseInfo, ok := info.CaseMap[path[:dot]]
+	if !ok || len(caseInfo.PayloadTypes) != len(caseInfo.PayloadSlots) {
+		return "", 0, 0, false
+	}
+	payload, err := strconv.Atoi(path[dot+1:])
+	if err != nil || payload < 0 || payload >= len(caseInfo.PayloadTypes) {
+		return "", 0, 0, false
+	}
+	childLocal := local + 1
+	for _, slots := range caseInfo.PayloadSlots[:payload] {
+		childLocal += slots
+	}
+	return caseInfo.PayloadTypes[payload], childLocal, local, true
 }
 
 func checkedReleaseField(

@@ -17,28 +17,37 @@ const maintenanceOSErrorRelocationCountV1 = 6
 const (
 	maintenanceUnionClassRelocationCountV1   = 5
 	maintenanceSurfaceClassRelocationCountV1 = 2
+	maintenanceActorClassRelocationCountV1   = 3
 )
 
 type maintenanceRuntimeEmitterV1 struct {
 	e           *x64.Emitter
 	relocations *[]tobj.Reloc
 	surface     bool
+	actors      bool
+	islandOnly  bool
 }
 
 // BuildLinuxX64MaintenanceObject builds only the separately selected Kernel
 // extension namespace.  It never changes the frozen eighteen-symbol provider
 // set selected by the __tetra_memory_ prefix.
 func BuildLinuxX64MaintenanceObject() (*tobj.Object, error) {
-	return buildLinuxX64MaintenanceObject(false)
+	return buildLinuxX64MaintenanceObject(false, false)
 }
 
 // BuildLinuxX64SurfaceMaintenanceObject builds the same closed maintenance
 // provider with the two linker-sealed Surface owner classes enabled.
 func BuildLinuxX64SurfaceMaintenanceObject() (*tobj.Object, error) {
-	return buildLinuxX64MaintenanceObject(true)
+	return buildLinuxX64MaintenanceObject(true, false)
 }
 
-func buildLinuxX64MaintenanceObject(surface bool) (*tobj.Object, error) {
+// BuildLinuxX64ActorMaintenanceObject enables the authenticated ACTOR_TASK
+// binder. Domain and activation support remain separate provider contracts.
+func BuildLinuxX64ActorMaintenanceObject(surface bool) (*tobj.Object, error) {
+	return buildLinuxX64MaintenanceObject(surface, true)
+}
+
+func buildLinuxX64MaintenanceObject(surface, actors bool) (*tobj.Object, error) {
 	contracts := runtimeabi.MemoryRuntimeMaintenanceSymbolContractsV1()
 	if len(contracts) != 2 {
 		return nil, fmt.Errorf("MEMRT3001 maintenance contract must contain two symbols")
@@ -49,6 +58,9 @@ func buildLinuxX64MaintenanceObject(surface bool) (*tobj.Object, error) {
 	if surface {
 		classRelocationCount += maintenanceSurfaceClassRelocationCountV1
 	}
+	if actors {
+		classRelocationCount += maintenanceActorClassRelocationCountV1
+	}
 	relocations := make(
 		[]tobj.Reloc,
 		0,
@@ -56,7 +68,7 @@ func buildLinuxX64MaintenanceObject(surface bool) (*tobj.Object, error) {
 			classRelocationCount,
 	)
 	ctx := maintenanceRuntimeEmitterV1{
-		e: emitter, relocations: &relocations, surface: surface,
+		e: emitter, relocations: &relocations, surface: surface, actors: actors,
 	}
 	for _, contract := range contracts {
 		if !contract.HasExactABI() {
@@ -86,6 +98,9 @@ func buildLinuxX64MaintenanceObject(surface bool) (*tobj.Object, error) {
 	if surface {
 		requirements |= tobj.ObjectRequirementOwnerSurfaceRenderV1 |
 			tobj.ObjectRequirementOwnerSurfaceTextV1
+	}
+	if actors {
+		requirements |= tobj.ObjectRequirementOwnerActorTaskV1
 	}
 	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", requirements)
 	if err != nil {
@@ -379,7 +394,11 @@ func emitMemoryRuntimeTypedOwnerBindV1(ctx maintenanceRuntimeEmitterV1) int {
 	invalidPatches = append(invalidPatches, e.JnzRel32())
 	e.PushRbp()
 	e.MovRbpRsp()
-	e.SubRspImm32(typedOwnerBindFrameBytes)
+	frameBytes := int32(typedOwnerBindFrameBytes)
+	if ctx.actors {
+		frameBytes = typedOwnerBindActorFrameBytes
+	}
+	e.SubRspImm32(frameBytes)
 	for offset := int32(0); offset < 96; offset += 8 {
 		e.MovRaxFromRdiDisp(offset)
 		e.MovMem64RbpDispRax(typedOwnerBindCopyBase + offset)
@@ -393,8 +412,15 @@ func emitMemoryRuntimeTypedOwnerBindV1(ctx maintenanceRuntimeEmitterV1) int {
 	emitMemoryTypedOwnerBindAcquireDirectoryOperation(e)
 	emitMemoryTypedOwnerBindValidateRootAndDirectory(e)
 	emitMemoryTypedOwnerBindValidateDescriptor(ctx)
-	emitMemoryTypedOwnerBindReserveEntry(e)
+	if ctx.actors {
+		emitWorkerAcquireRegistryLock(e, typedOwnerBindLocalRoot)
+		emitMemoryTypedOwnerBindValidateActorRuntime(ctx)
+	}
+	emitMemoryTypedOwnerBindReserveEntry(e, ctx.actors)
 	emitMemoryTypedOwnerBindPublishEntry(e)
+	if ctx.actors {
+		emitWorkerReleaseRegistryLock(e, typedOwnerBindLocalRoot)
+	}
 	emitMemoryTypedOwnerBindReleaseDirectoryOperation(e)
 	emitMemoryTypedOwnerBindFrameReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 
@@ -524,6 +550,9 @@ func emitMemoryTypedOwnerBindValidateDescriptor(ctx maintenanceRuntimeEmitterV1)
 	selectedJumps := make([]int, 0, linuxX64MemoryTypedDirectoryEntryCount)
 	seen := make(map[runtimeabi.MemoryTypedOwnerResolverClassV2]bool)
 	for _, shape := range domainOwnerShapes() {
+		if ctx.islandOnly && shape.class != runtimeabi.MemoryTypedOwnerResolverIslandV2 {
+			continue
+		}
 		if seen[shape.class] {
 			continue
 		}
@@ -531,6 +560,10 @@ func emitMemoryTypedOwnerBindValidateDescriptor(ctx maintenanceRuntimeEmitterV1)
 		descriptorKind, headerKind, supported := memoryTypedOwnerBindContractKindsV1(
 			shape.class, ctx.surface,
 		)
+		if ctx.actors && shape.class == runtimeabi.MemoryTypedOwnerResolverActorTaskV2 {
+			descriptorKind = tobj.ObjectContractActorTaskCompositeLayoutV1
+			supported = true
+		}
 		if !supported {
 			continue
 		}
@@ -593,12 +626,20 @@ func emitMemoryTypedOwnerBindValidateShape(
 	patchMemoryRuntimeJump(e, extentAt, len(e.Buf))
 
 	e.MovRaxFromRbpDisp(typedOwnerBindCopyBase + 24)
-	e.MovRdxRax()
-	e.MovRaxFromRbpDisp(typedOwnerBindLocalRoot)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootGenerationOffset)
-	e.Emit(0x48, 0x39, 0xd0) // cmp rax, descriptor generation
-	generationAt := e.JzRel32()
+	var generationAt int
+	if shape.class == runtimeabi.MemoryTypedOwnerResolverActorTaskV2 {
+		// Its incarnation comes from Runtime handle 3, not the process root.
+		// Authenticate that complete owner and pair under the registry lock.
+		e.TestRaxRax()
+		generationAt = e.JnzRel32()
+	} else {
+		e.MovRdxRax()
+		e.MovRaxFromRbpDisp(typedOwnerBindLocalRoot)
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(linuxX64MemoryRootGenerationOffset)
+		e.Emit(0x48, 0x39, 0xd0) // cmp rax, descriptor generation
+		generationAt = e.JzRel32()
+	}
 	emitMemoryTypedOwnerBindFailure(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
 
@@ -774,7 +815,13 @@ func dynamicOwnerFreeNextOffset(class runtimeabi.MemoryTypedOwnerResolverClassV2
 	return 96
 }
 
-func emitMemoryTypedOwnerBindReserveEntry(e *x64.Emitter) {
+func emitMemoryTypedOwnerBindReserveEntry(e *x64.Emitter, locked bool) {
+	fail := func(status runtimeabi.MemoryRuntimeV2StatusCode) {
+		if locked {
+			emitWorkerReleaseRegistryLock(e, typedOwnerBindLocalRoot)
+		}
+		emitMemoryTypedOwnerBindFailure(e, status)
+	}
 	e.MovRaxFromRbpDisp(typedOwnerBindLocalEntry)
 	e.MovRdiRax()
 	classifyAt := len(e.Buf)
@@ -785,16 +832,16 @@ func emitMemoryTypedOwnerBindReserveEntry(e *x64.Emitter) {
 	emitDomainMovRdxImm64(e, uint64(1)<<32|1)
 	e.Emit(0x48, 0x39, 0xd0)
 	notBindingAt := e.JnzRel32()
-	emitMemoryTypedOwnerBindFailure(e, runtimeabi.MemoryRuntimeV2StatusBusy)
+	fail(runtimeabi.MemoryRuntimeV2StatusBusy)
 	patchMemoryRuntimeJump(e, notBindingAt, len(e.Buf))
 	for _, word := range []uint64{uint64(1)<<32 | 2, uint64(1)<<32 | 3} {
 		emitDomainMovRdxImm64(e, word)
 		e.Emit(0x48, 0x39, 0xd0)
 		nextAt := e.JnzRel32()
-		emitMemoryTypedOwnerBindFailure(e, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+		fail(runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 		patchMemoryRuntimeJump(e, nextAt, len(e.Buf))
 	}
-	emitMemoryTypedOwnerBindFailure(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+	fail(runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
 	emitDomainMovRdxImm64(e, uint64(1)<<32|1)
 	e.MovR8Rdx()
@@ -904,23 +951,21 @@ func ValidateMaintenanceObject(object *tobj.Object) error {
 	if err := tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile); err != nil {
 		return fmt.Errorf("MEMRT3007 maintenance requirement profile: %w", err)
 	}
-	baseProfile, err := tobj.NewObjectRequirementProfileV1(
-		"linux-x64", tobj.ObjectRequirementKernelMemrtV1,
-	)
+	surface := object.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerSurfaceRenderV1)
+	actors := object.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerActorTaskV1)
+	requirements := tobj.ObjectRequirementKernelMemrtV1
+	if surface {
+		requirements |= tobj.ObjectRequirementOwnerSurfaceRenderV1 |
+			tobj.ObjectRequirementOwnerSurfaceTextV1
+	}
+	if actors {
+		requirements |= tobj.ObjectRequirementOwnerActorTaskV1
+	}
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", requirements)
 	if err != nil {
 		return err
 	}
-	surfaceProfile, err := tobj.NewObjectRequirementProfileV1(
-		"linux-x64",
-		tobj.ObjectRequirementKernelMemrtV1|
-			tobj.ObjectRequirementOwnerSurfaceRenderV1|
-			tobj.ObjectRequirementOwnerSurfaceTextV1,
-	)
-	if err != nil {
-		return err
-	}
-	surface := object.RequirementProfile.Requirements == surfaceProfile.Requirements
-	if !surface && object.RequirementProfile.Requirements != baseProfile.Requirements {
+	if object.RequirementProfile.Requirements != profile.Requirements {
 		return fmt.Errorf("MEMRT3007 maintenance object has a noncanonical requirement closure")
 	}
 	if !bytes.Equal(object.RData, []byte(maintenanceOSErrorDiagnosticV1)) {
@@ -929,6 +974,9 @@ func ValidateMaintenanceObject(object *tobj.Object) error {
 	classRelocationCount := maintenanceUnionClassRelocationCountV1
 	if surface {
 		classRelocationCount += maintenanceSurfaceClassRelocationCountV1
+	}
+	if actors {
+		classRelocationCount += maintenanceActorClassRelocationCountV1
 	}
 	if len(object.Relocs) != len(contracts)+maintenanceOSErrorRelocationCountV1+
 		classRelocationCount {
@@ -946,6 +994,15 @@ func ValidateMaintenanceObject(object *tobj.Object) error {
 		classRelocations[tobj.ObjectContractKindSymbolV1(
 			tobj.ObjectContractSurfaceOwnerLayoutV1,
 		)] = maintenanceSurfaceClassRelocationCountV1
+	}
+	if actors {
+		classRelocations[tobj.ObjectContractKindSymbolV1(tobj.ObjectContractRuntimeOwnerLayoutV1)]++
+		for _, kind := range []tobj.ObjectContractKindV1{
+			tobj.ObjectContractActorTaskCompositeLayoutV1,
+			tobj.ObjectContractActorRuntimeIntegratedV1,
+		} {
+			classRelocations[tobj.ObjectContractKindSymbolV1(kind)] = 1
+		}
 	}
 	for index, relocation := range object.Relocs {
 		if relocation.At < 3 || int(relocation.At)+4 > len(object.Code) {

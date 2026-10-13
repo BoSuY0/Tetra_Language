@@ -855,7 +855,10 @@ func typedOwnerMaintenanceNativeMainForTest(t *testing.T) *tobj.Object {
 	return mainObject
 }
 
-func typedOwnerIslandMaintenanceNativeMainForTest(t *testing.T) *tobj.Object {
+func typedOwnerIslandMaintenanceNativeMainForTest(
+	t *testing.T,
+	exercises ...func(*x64.Emitter, *[]tobj.Reloc, *[]int),
+) *tobj.Object {
 	t.Helper()
 	shape, ok := runtimeabi.MemoryTypedOwnerArenaDescriptorForClassV2(
 		runtimeabi.MemoryTypedOwnerResolverIslandV2,
@@ -989,6 +992,9 @@ func typedOwnerIslandMaintenanceNativeMainForTest(t *testing.T) *tobj.Object {
 		5,
 		&doneJumps,
 	)
+	for _, exercise := range exercises {
+		exercise(e, &relocs, &doneJumps)
+	}
 	emitLifecycleMunmapIfMappedForTest(
 		e,
 		12,

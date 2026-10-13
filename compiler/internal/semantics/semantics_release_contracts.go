@@ -26,6 +26,17 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 	checked.ReleaseABI = releasecontract.ReleaseABIV1
 	var islandRoot *releasecontract.ReleaseDescriptorRefV1
 	derivedDescriptors := make([]releasecontract.ReleaseDescriptorV1, 0, 4)
+	canonicalProgram := checkedProgramUsesCanonicalReleaseV1(checked)
+	aggregateRoots, aggregateDescriptors, err := deriveSemanticAggregateDescriptorsV1(
+		checked.Types, canonicalProgram,
+	)
+	if err != nil {
+		return err
+	}
+	derivedDescriptors = append(derivedDescriptors, aggregateDescriptors...)
+	if err := bindSendTypedOwnedDescriptorsV2(checked, aggregateRoots); err != nil {
+		return err
+	}
 	actorStateRoots, actorStateDescriptors, err :=
 		deriveSemanticActorStateReleaseDescriptorsV2(checked)
 	if err != nil {
@@ -52,7 +63,11 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 	}
 
 	sliceRoots := make(map[string]*releasecontract.ReleaseDescriptorRefV1)
-	for _, typeName := range checkedProgramOwnedAllocationSliceTypes(checked) {
+	ownedTypes := checkedProgramOwnedAllocationSliceTypes(checked)
+	if canonicalProgram && checkedProgramUsesStringV1(checked) {
+		ownedTypes = append(ownedTypes, "str")
+	}
+	for _, typeName := range ownedTypes {
 		derived, err := deriveSemanticOwnedAllocationSliceDescriptor(typeName)
 		if err != nil {
 			return fmt.Errorf(
@@ -78,15 +93,47 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			return fmt.Errorf("semantics: derive raw Memory release descriptors: %w", err)
 		}
 	}
+	canonicalAggregates := map[string]bool{}
+	for _, fn := range checked.Funcs {
+		canonicalAggregates[fn.Name] = fn.CanonicalAggregateReleaseV1
+	}
 	for name, sig := range checked.FuncSigs {
 		paramRoots := cloneSemanticReleaseRefs(sig.ParamReleaseDescriptors, len(sig.ParamTypes))
 		for index, typeName := range sig.ParamTypes {
 			ownership := releaseOwnershipAt(sig.ParamOwnership, index)
+			_, unguarded := OwnedAllocationLeavesV1(typeName, checked.Types)
+			// Default Island parameters retain their caller's ownership. Only
+			// an explicit consume may acquire a struct's Island leaves.
+			unguarded = unguarded && !typeContainsIslandReleaseV2(typeName, checked.Types, nil)
 			switch {
+			case InoutBareOwnedSliceReleaseV2(checked, name, index) && sliceRoots[typeName] != nil:
+				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
+			case canonicalAggregates[name] && unguarded && aggregateRoots[typeName] != nil &&
+				InoutOwnedReleaseWritebackV1(sig, index):
+				paramRoots[index] = cloneSemanticReleaseRef(aggregateRoots[typeName])
+			case sig.ReleaseContractLocal && !sig.Async && !sig.Generic && unguarded &&
+				(ownership == "" || ownership == "owned") && aggregateRoots[typeName] != nil:
+				paramRoots[index] = cloneSemanticReleaseRef(aggregateRoots[typeName])
+			case sig.ReleaseContractLocal && !sig.Async && !sig.Generic &&
+				(ownership == "" || ownership == "owned") &&
+				typeName != "str" && sliceRoots[typeName] != nil:
+				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
+			case sig.ReleaseContractLocal && ownership != "borrow" &&
+				aggregateRoots[sig.ReturnType] != nil &&
+				aggregateParamCarriesReturnAuthorityV1(sig, index):
+				// A String param only ever owns through an explicit consume.
+				if typeName != "str" && sliceRoots[typeName] != nil {
+					paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
+				} else if aggregateRoots[typeName] != nil {
+					paramRoots[index] = cloneSemanticReleaseRef(aggregateRoots[typeName])
+				}
+			case aggregateRoots[typeName] != nil && ownership == "consume" &&
+				sig.ReleaseContractLocal:
+				paramRoots[index] = cloneSemanticReleaseRef(aggregateRoots[typeName])
 			case typeName == "island" && islandRoot != nil &&
 				releaseParamOwnsCleanup(ownership):
 				paramRoots[index] = cloneSemanticReleaseRef(islandRoot)
-			case ownedAllocationSliceType(typeName) && ownership == "consume":
+			case ownedAllocationValueTypeV1(typeName, canonicalProgram) && ownership == "consume":
 				if paramRoots[index] != nil {
 					break
 				}
@@ -115,22 +162,32 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		}
 		sig.ParamReleaseDescriptors = paramRoots
 		switch {
+		case aggregateRoots[sig.ReturnType] != nil && sig.ReleaseContractLocal && !sig.Async &&
+			sig.ReturnOwnership != "borrow":
+			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(aggregateRoots[sig.ReturnType])
 		case sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" &&
 			islandRoot != nil:
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(islandRoot)
-		case ownedAllocationSliceType(sig.ReturnType) &&
+		case ownedAllocationValueTypeV1(sig.ReturnType, canonicalProgram) &&
+			sig.ReturnType != "str" &&
 			sig.ReturnOwnership != "borrow" &&
 			sliceRoots[sig.ReturnType] != nil &&
 			(ownedAllocationSliceBuiltin(name) ||
-				(sig.ReleaseContractLocal && !sig.Generic && sig.ThrowsType != "")):
+				(sig.ReleaseContractLocal && !sig.Generic)):
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(sliceRoots[sig.ReturnType])
+		case sig.ReturnType == "str" && canonicalOwnedStringBirthV1(name) &&
+			sliceRoots["str"] != nil:
+			// Only the copy builtin mints a String owner. A local function
+			// keeps the descriptor its return authority proved, if any.
+			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(sliceRoots["str"])
 		case isMemoryRawReleaseType(sig.ReturnType) &&
 			sig.ReturnOwnership != "borrow" && rawRoots[sig.ReturnType] != nil:
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(rawRoots[sig.ReturnType])
 		case sig.ReturnOwnership == "borrow":
 			sig.ReturnReleaseDescriptor = nil
 		}
-		if ownedAllocationSliceType(sig.ReturnType) &&
+		if ownedAllocationValueTypeV1(sig.ReturnType, canonicalProgram) &&
+			sig.ReturnType != "str" &&
 			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
 			!sig.ReleaseContractLocal && !strings.HasPrefix(name, "core.") {
 			if sig.ReturnReleaseDescriptor == nil {
@@ -163,7 +220,9 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 				)
 			}
 		}
-		if sig.ThrowsType == "island" && islandRoot != nil {
+		if aggregateRoots[sig.ThrowsType] != nil && sig.ReleaseContractLocal {
+			sig.ThrowReleaseDescriptor = cloneSemanticReleaseRef(aggregateRoots[sig.ThrowsType])
+		} else if sig.ThrowsType == "island" && islandRoot != nil {
 			sig.ThrowReleaseDescriptor = cloneSemanticReleaseRef(islandRoot)
 		} else if ownedAllocationSliceType(sig.ThrowsType) &&
 			sliceRoots[sig.ThrowsType] != nil {
@@ -483,7 +542,7 @@ func checkedProgramNeedsMemoryRawRelease(checked *CheckedProgram) bool {
 func deriveSemanticOwnedAllocationSliceDescriptor(
 	typeName string,
 ) (releasederive.ResultV1, error) {
-	if !ownedAllocationSliceType(typeName) {
+	if !ownedAllocationValueTypeV1(typeName, true) {
 		return releasederive.ResultV1{}, fmt.Errorf(
 			"unsupported owned allocation slice type %q",
 			typeName,
@@ -498,23 +557,73 @@ func deriveSemanticOwnedAllocationSliceDescriptor(
 	)
 }
 
+// OwnedAllocationDescriptorIDV1 returns the stable descriptor identity for a
+// canonical owned allocation value. PLIR uses it for typed collection births
+// and element takes that do not have a source-level function signature.
+func OwnedAllocationDescriptorIDV1(typeName string) (string, error) {
+	derived, err := deriveSemanticOwnedAllocationSliceDescriptor(typeName)
+	if err != nil {
+		return "", err
+	}
+	if derived.Root == nil ||
+		derived.Root.Kind != releasecontract.DescriptorRefConcrete {
+		return "", fmt.Errorf("owned allocation type %q has no concrete root", typeName)
+	}
+	return derived.Root.DescriptorID, nil
+}
+
+func checkedProgramUsesCanonicalReleaseV1(checked *CheckedProgram) bool {
+	for _, fn := range checked.Funcs {
+		if fn.CanonicalAggregateReleaseV1 {
+			return true
+		}
+	}
+	return false
+}
+
+// A String owner needs a root only where a String can be born or handed over.
+func checkedProgramUsesStringV1(checked *CheckedProgram) bool {
+	for _, fn := range checked.Funcs {
+		if fn.ReturnType == "str" {
+			return true
+		}
+		if fn.Decl != nil {
+			for _, param := range fn.Decl.Params {
+				if param.Type.Name == "str" {
+					return true
+				}
+			}
+		}
+		for _, local := range fn.Locals {
+			if local.TypeName == "str" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 	seen := make(map[string]struct{})
+	canonical := checkedProgramUsesCanonicalReleaseV1(checked)
+	isOwned := func(typeName string) bool {
+		return typeName != "str" && ownedAllocationValueTypeV1(typeName, canonical)
+	}
 	for _, sig := range checked.FuncSigs {
 		if !sig.ReleaseContractLocal {
 			continue
 		}
 		for index, typeName := range sig.ParamTypes {
 			if releaseOwnershipAt(sig.ParamOwnership, index) == "consume" &&
-				ownedAllocationSliceType(typeName) {
+				isOwned(typeName) {
 				seen[typeName] = struct{}{}
 			}
 		}
-		if ownedAllocationSliceType(sig.ReturnType) &&
+		if isOwned(sig.ReturnType) &&
 			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" {
 			seen[sig.ReturnType] = struct{}{}
 		}
-		if ownedAllocationSliceType(sig.ThrowsType) {
+		if isOwned(sig.ThrowsType) {
 			seen[sig.ThrowsType] = struct{}{}
 		}
 	}
@@ -522,20 +631,20 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 		if fn.Decl != nil {
 			for _, param := range fn.Decl.Params {
 				if param.Ownership == "consume" &&
-					ownedAllocationSliceType(param.Type.Name) {
+					isOwned(param.Type.Name) {
 					seen[param.Type.Name] = struct{}{}
 				}
 			}
 		}
-		if ownedAllocationSliceType(fn.ReturnType) &&
+		if isOwned(fn.ReturnType) &&
 			(fn.Decl == nil || fn.Decl.ReturnOwnership != "borrow") {
 			seen[fn.ReturnType] = struct{}{}
 		}
-		if ownedAllocationSliceType(fn.ThrowsType) {
+		if isOwned(fn.ThrowsType) {
 			seen[fn.ThrowsType] = struct{}{}
 		}
 		for _, local := range fn.Locals {
-			if ownedAllocationSliceType(local.TypeName) {
+			if isOwned(local.TypeName) {
 				seen[local.TypeName] = struct{}{}
 			}
 		}
@@ -562,6 +671,29 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 				checked.Types,
 				seen,
 			)
+		}
+		// Only an explicit V2 build admits a collection created straight into
+		// a struct field (aggregate_collection_birth_v1.go), so only its
+		// functions add these descriptors; the default lane's pool is unchanged.
+		if canonical && fn.ExplicitMemoryRuntimeV2 {
+			collectStructFieldCollectionTypesV1(fn.ReturnType, checked.Types, seen)
+			collectStructFieldCollectionTypesV1(fn.ThrowsType, checked.Types, seen)
+			if fn.Decl != nil {
+				for _, param := range fn.Decl.Params {
+					collectStructFieldCollectionTypesV1(
+						param.Type.Name,
+						checked.Types,
+						seen,
+					)
+				}
+			}
+			for _, local := range fn.Locals {
+				collectStructFieldCollectionTypesV1(
+					local.TypeName,
+					checked.Types,
+					seen,
+				)
+			}
 		}
 	}
 	out := make([]string, 0, len(seen))
@@ -634,6 +766,55 @@ func collectOwnedAllocationSliceLeafTypes(
 			}
 		}
 	}
+}
+
+// collectStructFieldCollectionTypesV1 records every checked canonical
+// collection type that typeName reaches through struct fields, nested structs
+// included, together with the owned leaf types of its elements. Such a
+// collection can be born straight into a field by core.collection_new without
+// any local, parameter or return of its own type, so the harvest above never
+// saw it and its birth referenced a descriptor the program did not carry. The
+// walk does not look through enum payloads, optionals or fixed arrays: only a
+// struct field is a place the lowering anchors a collection birth on.
+func collectStructFieldCollectionTypesV1(
+	typeName string,
+	types map[string]*TypeInfo,
+	seen map[string]struct{},
+) {
+	var walk func(string, map[string]bool)
+	walk = func(name string, visiting map[string]bool) {
+		info := types[name]
+		if info == nil || info.Kind != TypeStruct || visiting[name] {
+			return
+		}
+		visiting[name] = true
+		defer delete(visiting, name)
+		for _, field := range info.Fields {
+			if fieldCollectionDescriptorTypeV1(field.TypeName, types) {
+				seen[field.TypeName] = struct{}{}
+				for _, leaf := range types[field.TypeName].CollectionElement.OwnedLeaves {
+					if ownedAllocationValueTypeV1(leaf.TypeName, true) &&
+						leaf.TypeName != "str" {
+						seen[leaf.TypeName] = struct{}{}
+					}
+				}
+				continue
+			}
+			walk(field.TypeName, visiting)
+		}
+	}
+	walk(typeName, map[string]bool{})
+}
+
+// fieldCollectionDescriptorTypeV1 reports whether typeName is a checked
+// canonical collection whose elements carry owned leaves, the only kind
+// core.collection_new can produce.
+func fieldCollectionDescriptorTypeV1(typeName string, types map[string]*TypeInfo) bool {
+	if !ownedCollectionTypeV1(typeName, types) {
+		return false
+	}
+	info := types[typeName]
+	return info.CollectionElement != nil && len(info.CollectionElement.OwnedLeaves) != 0
 }
 
 func cloneSemanticReleaseRefs(
@@ -739,7 +920,11 @@ func checkedProgramNeedsIslandRelease(checked *CheckedProgram) bool {
 			return true
 		}
 		for name, local := range fn.Locals {
-			if local.TypeName != "island" {
+			// A birth inside an aggregate still needs the bare Island descriptor.
+			// Discovery here does not derive an aggregate transfer descriptor.
+			if local.TypeName != "island" &&
+				(!fn.CanonicalAggregateReleaseV1 ||
+					!typeContainsIslandReleaseV2(local.TypeName, checked.Types, nil)) {
 				continue
 			}
 			if _, parameter := paramOwnership[name]; !parameter {

@@ -56,6 +56,77 @@ func LinkLinuxX64RuntimeTrustV1(
 	mainName string,
 	profile runtimeobjecttrust.ProfileV1,
 ) (*elf.Image, error) {
+	return linkLinuxX64RuntimeTrustWithSourceV1(objects, mainName, profile, nil)
+}
+
+func linkLinuxX64RuntimeTrustWithSourceV1(
+	objects []*tobj.Object,
+	mainName string,
+	profile runtimeobjecttrust.ProfileV1,
+	closedSource *linkcore.ClosedIslandLinkOriginV1,
+) (*elf.Image, error) {
+	return linkLinuxX64RuntimeTrustWithFrozenV3(objects, mainName, profile, closedSource, nil)
+}
+
+// A nonnil frozenOut is used only by the source-bound writer. The nil legacy
+// path preserves the existing mutable Image API and emitted bytes.
+func linkLinuxX64RuntimeTrustWithFrozenV3(
+	objects []*tobj.Object,
+	mainName string,
+	profile runtimeobjecttrust.ProfileV1,
+	closedSource *linkcore.ClosedIslandLinkOriginV1,
+	frozenOut **elf.FrozenLinuxX64V3,
+) (*elf.Image, error) {
+	return linkLinuxX64RuntimeTrustWithRootChoiceV2(
+		objects, mainName, profile, closedSource, frozenOut, runtimeTrustRootV1,
+	)
+}
+
+func linkLinuxX64RuntimeTrustWithRootChoiceV2(
+	objects []*tobj.Object,
+	mainName string,
+	profile runtimeobjecttrust.ProfileV1,
+	closedSource *linkcore.ClosedIslandLinkOriginV1,
+	frozenOut **elf.FrozenLinuxX64V3,
+	rootChoice runtimeTrustRootChoiceV2,
+) (*elf.Image, error) {
+	return linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
+		objects, mainName, profile, closedSource, frozenOut, rootChoice, nil,
+	)
+}
+
+func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
+	objects []*tobj.Object,
+	mainName string,
+	profile runtimeobjecttrust.ProfileV1,
+	closedSource *linkcore.ClosedIslandLinkOriginV1,
+	frozenOut **elf.FrozenLinuxX64V3,
+	rootChoice runtimeTrustRootChoiceV2,
+	nobitsSelection *runtimeTrustNOBITSSelectionV3,
+) (*elf.Image, error) {
+	if nobitsSelection != nil &&
+		(closedSource != nil || frozenOut != nil || rootChoice != runtimeTrustRootV1) {
+		return nil, fmt.Errorf(
+			"RTM1010 output_layout_violation: P68 NOBITS requires the unselected RTM v1 placement route",
+		)
+	}
+	switch rootChoice {
+	case runtimeTrustRootV1:
+	case runtimeTrustStandaloneStaticV2:
+		if profile != runtimeobjecttrust.ProfileStandalone || closedSource == nil || frozenOut == nil {
+			return nil, fmt.Errorf("standalone static V2: exact closed Standalone frozen route is required")
+		}
+	default:
+		return nil, fmt.Errorf("runtime trust root choice %d is unknown", rootChoice)
+	}
+	if closedSource != nil {
+		if profile != runtimeobjecttrust.ProfileStandalone {
+			return nil, fmt.Errorf("closed Island source requires Standalone RTM")
+		}
+		if err := linkcore.ValidateClosedIslandInputV1(objects, *closedSource); err != nil {
+			return nil, err
+		}
+	}
 	for _, object := range objects {
 		if object == nil {
 			return nil, fmt.Errorf("nil object")
@@ -85,7 +156,19 @@ func LinkLinuxX64RuntimeTrustV1(
 	if err != nil {
 		return nil, err
 	}
-	ordinary, err := linkcore.LinkX64Objects(
+	if profile == runtimeobjecttrust.ProfileStandalone {
+		for _, object := range objects {
+			if object.RequirementProfile != nil &&
+				object.RequirementProfile.HasRequirement(tobj.ObjectRequirementIslandBackingV1) {
+				stub, err = emitStandaloneIslandRuntimeTrustEntrySysVUnixX64(60, entryABI.paramSlots)
+				if err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+	}
+	ordinary, err := linkcore.InspectX64ObjectsForRuntimeTrustV1(
 		objects,
 		mainName,
 		stub.code,
@@ -107,7 +190,12 @@ func LinkLinuxX64RuntimeTrustV1(
 		return nil, err
 	}
 
-	plan, err := linkcore.PrepareRuntimeTrustPlanV1(profile, provider)
+	var plan *linkcore.RuntimeTrustPlanV1
+	if rootChoice == runtimeTrustStandaloneStaticV2 {
+		plan, err = linkcore.PrepareRuntimeTrustPlanStandaloneStaticV2(provider)
+	} else {
+		plan, err = linkcore.PrepareRuntimeTrustPlanV1(profile, provider)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +223,9 @@ func LinkLinuxX64RuntimeTrustV1(
 	}
 	if len(result.IATRelocs) != 0 || len(result.ImportCalls) != 0 {
 		return nil, fmt.Errorf("dynamic ELF runtime trust image is not permitted")
+	}
+	if err := validateRuntimeTrustNOBITSSelectionV3(result, nobitsSelection); err != nil {
+		return nil, err
 	}
 	if err := validateRuntimeTrustRootsInUnionV1(roots, result.ObjectContractProfile); err != nil {
 		return nil, err
@@ -190,6 +281,7 @@ func LinkLinuxX64RuntimeTrustV1(
 			TypedOwnerBindAt:       stub.typedOwnerBindAt,
 			TypedOwnerDigestAt:     stub.typedOwnerDigestAt,
 			DomainOpenAt:           stub.domainOpenAt, DomainCloseAt: stub.domainCloseAt,
+			StandaloneIsland: stub.standaloneIsland,
 		},
 	})
 	consumed = true
@@ -203,7 +295,32 @@ func LinkLinuxX64RuntimeTrustV1(
 	if err := applyLinuxX64RuntimeTrustRelocationsV1(linked.Code, linked.RData, linked.Data, result, imageLayout); err != nil {
 		return nil, err
 	}
-	return &elf.Image{
+	var finalRX *linkcore.P68FinalRXStaticV3
+	if closedSource != nil {
+		if err := linkcore.ValidateClosedIslandInputV1(objects, *closedSource); err != nil {
+			return nil, err
+		}
+		if err := linkcore.ObserveClosedIslandSourceFinalV1(
+			result, &linked, *closedSource,
+			uint64(elf.LinuxX64BaseVaddr+imageLayout.CodeOffset),
+			uint64(elf.LinuxX64BaseVaddr+imageLayout.RDataOffset),
+			uint64(elf.LinuxX64BaseVaddr+imageLayout.DataOffset),
+		); err != nil {
+			return nil, err
+		}
+		if frozenOut != nil {
+			finalRX, err = linkcore.ObserveP68FinalRXStaticV3(
+				result, &linked, *closedSource, stub.code, mainName, stub.mainCallAt,
+				uint64(elf.LinuxX64BaseVaddr+imageLayout.CodeOffset),
+				uint64(elf.LinuxX64BaseVaddr+imageLayout.RDataOffset),
+				uint64(elf.LinuxX64BaseVaddr+imageLayout.DataOffset),
+			)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	image := &elf.Image{
 		Code: linked.Code, RData: linked.RData, Data: linked.Data,
 		LifecycleV1: true,
 		Lifecycle: &elf.LifecycleMetadataV1{
@@ -214,7 +331,23 @@ func LinkLinuxX64RuntimeTrustV1(
 			CapabilityUnionDigest:    linked.CapabilityUnionDigest,
 		},
 		EntryOffset: uint64(result.EntryOffset),
-	}, nil
+	}
+	if err := placeRuntimeTrustNOBITSSelectionV3(result, &linked, image, nobitsSelection); err != nil {
+		return nil, err
+	}
+	if finalRX != nil {
+		frozen, err := elf.FreezeLinuxX64V3(image)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkRuntimeTrustFrozenRXV3(frozen, image, finalRX); err != nil {
+			return nil, err
+		}
+		if frozenOut != nil {
+			*frozenOut = frozen
+		}
+	}
+	return image, nil
 }
 
 type kernelMemrtEntryConfigV1 struct {

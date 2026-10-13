@@ -179,7 +179,11 @@ uses alloc, islands, mem:
 	if functionHasOperationKind(fn, OpControlFlowBoundary) {
 		t.Fatalf("match CFG is still carried by a boundary marker: %#v", fn.Ops)
 	}
-	if !functionHasBranchJoinBlockV1(fn) {
+	hasJoin := false
+	for _, block := range fn.Blocks {
+		hasJoin = hasJoin || block.Kind == "match_join"
+	}
+	if !hasJoin {
 		t.Fatalf("match CFG has no materialized join: %#v", fn.Blocks)
 	}
 	if releaseLifecycleIsStraightLine(fn) {

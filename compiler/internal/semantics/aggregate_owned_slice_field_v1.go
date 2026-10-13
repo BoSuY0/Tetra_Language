@@ -1,29 +1,17 @@
 package semantics
 
 import (
+	"slices"
+	"strings"
+
 	"tetra_language/compiler/internal/frontend"
 )
 
-// bindOwnedAllocationSliceAggregateFieldsV1 carries the release authority of an
-// owned allocation slice from the local that held it to the aggregate field
-// that now owns it. Without the move the field has no authority, so `drop`
-// rejects it and the allocation can never be released; the source local would
-// also keep an authority it no longer owns, which is a double release.
-//
-// Two constructions are tracked. A literal written here names the local each
-// field took its allocation from, so the field and the local are recorded as
-// one alias. A call to a frame that allocated the aggregate itself names no
-// local at all -- the allocation was born there and arrives owned -- so the
-// field takes the authority outright, with nothing to alias it to. Every other
-// expression has no per-field provenance here, so its fields keep no authority
-// and the release quarantine still covers it.
-//
-// Construction deliberately does not consume the source local: main keeps the
-// source readable afterwards and covers the aggregate with the release
-// quarantine instead, which
-// TestOwnedSliceAggregateConstructorPreservesSourceForPLIRMarker pins.
-// Invalidating the source alias is the job of the release itself, not of the
-// construction.
+// bindOwnedAllocationSliceAggregateFieldsV1 tracks each nested owned leaf.
+// Constructor fields alias their source. Releasing either alias invalidates
+// both. A producer result owns a fresh leaf unless its contract identifies a
+// non-consuming argument as the source. Assignment moves canonical leaves;
+// fields that already alias a separate owner keep that canonical owner.
 func bindOwnedAllocationSliceAggregateFieldsV1(
 	target string,
 	typeName string,
@@ -37,6 +25,36 @@ func bindOwnedAllocationSliceAggregateFieldsV1(
 	if state == nil || target == "" || ownedAllocationSliceType(typeName) ||
 		!typeContainsOwnedAllocationSlice(typeName, types, nil) {
 		return
+	}
+	if source, ok := resourcePathForExpr(expr); ok && source != target {
+		leaves, supported := ownedAllocationLeavesForStateV2(typeName, types, state)
+		if supported {
+			var moved []string
+			aliases := map[string]string{}
+			for _, leaf := range leaves {
+				path := source + "." + leaf.Path
+				if state.ownedAllocationSlices[path] {
+					owner := canonicalOwnedAllocationSliceOwnerV1(path, state)
+					if owner == path {
+						moved = append(moved, leaf.Path)
+					} else {
+						aliases[leaf.Path] = owner
+					}
+				}
+			}
+			if len(moved) != 0 {
+				markConsumedResourceValue(source, typeName, types, state, expr.Pos())
+			}
+			clearOwnedAllocationSliceFieldsV1(target, state)
+			for _, path := range moved {
+				state.ownedAllocationSlices[target+"."+path] = true
+			}
+			for path, owner := range aliases {
+				state.ownedAllocationSlices[target+"."+path] = true
+				state.bindOwnershipAlias(target+"."+path, owner)
+			}
+			return
+		}
 	}
 	clearOwnedAllocationSliceFieldsV1(target, state)
 	info := types[typeName]
@@ -60,7 +78,32 @@ func bindOwnedAllocationSliceAggregateFieldsV1(
 	}
 	for _, init := range literal.Fields {
 		field, found := info.FieldMap[init.Name]
-		if !found || !ownedAllocationSliceType(field.TypeName) {
+		if !found {
+			continue
+		}
+		path := target + "." + init.Name
+		if !ownedAllocationSliceType(field.TypeName) {
+			// Surface frames retain their separate present/turn lifetime.
+			if surfaceAggregateFieldStorageAllowed(typeName, init.Name, field.TypeName) {
+				continue
+			}
+			if source, ok := resourcePathForExpr(init.Value); ok {
+				leaves, supported := ownedAllocationLeavesForStateV2(field.TypeName, types, state)
+				if supported {
+					for _, leaf := range leaves {
+						from := source + "." + leaf.Path
+						if state.ownedAllocationSlices[from] {
+							to := path + "." + leaf.Path
+							state.ownedAllocationSlices[to] = true
+							state.bindOwnershipAlias(to, from)
+						}
+					}
+					continue
+				}
+			}
+			bindOwnedAllocationSliceAggregateFieldsV1(
+				path, field.TypeName, init.Value, funcs, types, module, imports, state,
+			)
 			continue
 		}
 		if !ownedAllocationSliceExprHasAuthority(
@@ -72,7 +115,6 @@ func bindOwnedAllocationSliceAggregateFieldsV1(
 		) {
 			continue
 		}
-		path := target + "." + init.Name
 		state.ownedAllocationSlices[path] = true
 		// The field and the local that supplied it name one allocation.
 		// Recording the alias is what makes a release through either path
@@ -125,23 +167,163 @@ func bindOwnedAllocationSliceProducerFieldsV1(
 		semanticNormalizeOwnership(sig.ReturnOwnership) == "borrow" {
 		return
 	}
-	for _, arg := range call.Args {
-		if ownedAllocationSliceExprHasAuthority(
-			arg,
-			funcs,
-			module,
-			imports,
-			state,
-		) {
-			return
-		}
+	leaves, supported := ownedAllocationLeavesForStateV2(typeName, types, state)
+	if !supported {
+		return
 	}
-	for _, field := range info.Fields {
-		if !ownedAllocationSliceType(field.TypeName) {
+	for _, leaf := range leaves {
+		path := target + "." + leaf.Path
+		if source, found := OwnedAllocationReturnSourceV1(sig, leaf, types); found &&
+			source.ParamIndex < len(call.Args) &&
+			releaseOwnershipAt(sig.ParamOwnership, source.ParamIndex) != "consume" {
+			if arg, ok := resourcePathForExpr(call.Args[source.ParamIndex]); ok {
+				arg = joinResourcePath(arg, source.ParamPath)
+				if state.ownedAllocationSlices[arg] {
+					state.ownedAllocationSlices[path] = true
+					state.bindOwnershipAlias(path, arg)
+				}
+			}
 			continue
 		}
-		state.ownedAllocationSlices[target+"."+field.Name] = true
+		state.ownedAllocationSlices[path] = true
 	}
+}
+
+// bindOwnedAllocationSumLeavesV1 records the leaves of an enum or optional
+// value the canonical lane owns. Only the case the value is built with holds
+// leaves, so a constructor, a none literal or a value of the optional's
+// element type says exactly which leaves are live. Moving a whole sum value
+// moves the leaves its source still owns. Any other value leaves no
+// authority here, and the release dataflow boundary refuses it. It reports
+// whether the value was a sum it handled.
+func bindOwnedAllocationSumLeavesV1(
+	target string,
+	typeName string,
+	valueType string,
+	expr frontend.Expr,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	state *regionState,
+) bool {
+	if !stateCanonicalReleaseV1(state) {
+		return false
+	}
+	info := types[typeName]
+	if info == nil || info.Kind != TypeEnum && info.Kind != TypeOptional {
+		return false
+	}
+	leaves, supported := OwnedReleaseSumLeavesV2(typeName, types)
+	if !supported {
+		return false
+	}
+	clearOwnedAllocationSliceFieldsV1(target, state)
+	delete(state.ownedAllocationSlices, target)
+	if source, ok := resourcePathForExpr(expr); ok && source != target && valueType == typeName {
+		moved := false
+		if state.ownedAllocationSlices[source] {
+			state.ownedAllocationSlices[target] = true
+			delete(state.ownedAllocationSlices, source)
+			state.markConsumed(source, expr.Pos())
+			moved = true
+		}
+		for _, leaf := range leaves {
+			from := source + "." + leaf.Path
+			if !state.ownedAllocationSlices[from] {
+				continue
+			}
+			to := target + "." + leaf.Path
+			state.ownedAllocationSlices[to] = true
+			if owner := canonicalOwnedAllocationSliceOwnerV1(from, state); owner != from {
+				state.bindOwnershipAlias(to, owner)
+			} else {
+				moved = true
+			}
+		}
+		if moved {
+			if typeContainsIslandReleaseV2(typeName, types, nil) {
+				// Copying a mixed sum moves its heap claims. Its Island paths
+				// still alias the same live capability; consuming that identity
+				// here would also invalidate the destination before its drop.
+				guarded, _ := OwnedReleaseGuardedLeavesV2(typeName, types)
+				for _, leaf := range guarded {
+					if ownedAllocationSliceType(leaf.TypeName) {
+						markConsumedResourceValue(joinResourcePath(source, leaf.ResourcePath),
+							leaf.TypeName, types, state, expr.Pos())
+					}
+				}
+			} else {
+				markConsumedResourceValue(source, typeName, types, state, expr.Pos())
+			}
+		}
+		return true
+	}
+	payloads, known := ownedAllocationSumPayloadsV1(typeName, valueType, expr, types)
+	if !known {
+		call, direct := expr.(*frontend.CallExpr)
+		throwing := false
+		if try, ok := expr.(*frontend.TryExpr); ok && try != nil {
+			call, direct = try.X.(*frontend.CallExpr)
+			throwing = true
+		}
+		if direct {
+			if sig, found := ownedAllocationSliceCallSig(call, funcs); found &&
+				sig.ReturnType == typeName &&
+				semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
+				sig.ReturnReleaseDescriptor != nil {
+				if throwing {
+					if sig.ThrowsType == "" || !sig.ReleaseContractLocal ||
+						sig.ReleaseLifecycleUnsupported != "" ||
+						!canonicalNestedThrowingResultDescriptorV2(
+							typeName, sig.ReturnReleaseDescriptor, types) {
+						return true
+					}
+					guarded, supported := OwnedReleaseGuardedLeavesV2(typeName, types)
+					proved := false
+					for _, leaf := range guarded {
+						proved = proved || leaf.TypeName == "island" && len(leaf.Guards) > 1
+					}
+					if !supported || !proved {
+						return true
+					}
+				}
+				// The authenticated descriptor proves one runtime-selected arm owns
+				// its payload. Keep one root authority marker until a match extracts
+				// the active arm or a whole-value release closes the sum.
+				state.ownedAllocationSlices[target] = true
+				if typeContainsIslandReleaseV2(typeName, types, nil) {
+					// Mixed called sums have separate conditional leaf bindings.
+					// Record each possible heap claim so whole-value drops include
+					// both domains. Runtime discriminants select the live leaves.
+					delete(state.ownedAllocationSlices, target)
+					for _, leaf := range leaves {
+						if ownedAllocationSliceType(leaf.TypeName) {
+							state.ownedAllocationSlices[target+"."+leaf.Path] = true
+						}
+					}
+				}
+			}
+		}
+		return true
+	}
+	for _, payload := range payloads {
+		path := target + "." + payload.path
+		if !ownedAllocationSliceType(payload.typeName) {
+			bindOwnedAllocationSliceAggregateFieldsV1(
+				path, payload.typeName, payload.value, funcs, types, module, imports, state,
+			)
+			continue
+		}
+		if !ownedAllocationSliceExprHasAuthority(payload.value, funcs, module, imports, state) {
+			continue
+		}
+		state.ownedAllocationSlices[path] = true
+		if source, ok := resourcePathForExpr(payload.value); ok && source != path {
+			state.bindOwnershipAlias(path, source)
+		}
+	}
+	return true
 }
 
 // clearOwnedAllocationSliceFieldsV1 drops any authority recorded under the
@@ -173,12 +355,20 @@ func checkWholeAggregateOwnedSliceDropV1(
 	types map[string]*TypeInfo,
 	state *regionState,
 ) (bool, error) {
-	if stmt == nil || state == nil || ownedAllocationSliceType(typeName) ||
-		!typeContainsOwnedAllocationSlice(typeName, types, nil) {
+	if stmt == nil || state == nil || ownedAllocationSliceType(typeName) || typeName == "island" {
+		return false, nil
+	}
+	withIslands := stateCanonicalReleaseV1(state) && typeContainsIslandReleaseV2(typeName, types, nil)
+	if !typeContainsOwnedAllocationSlice(typeName, types, nil) && !withIslands {
 		return false, nil
 	}
 	info := types[typeName]
-	if info == nil || info.Kind != TypeStruct {
+	// On the canonical lane an enum or optional local is a release root too.
+	// Only the case it holds has live leaves, so it may have none at all: the
+	// drop then consumes the root and releases nothing.
+	sum := info != nil && (info.Kind == TypeEnum || info.Kind == TypeOptional) &&
+		stateCanonicalReleaseV1(state)
+	if info == nil || info.Kind != TypeStruct && !sum {
 		return false, nil
 	}
 	path, ok := resourcePathForExpr(stmt.Value)
@@ -186,24 +376,57 @@ func checkWholeAggregateOwnedSliceDropV1(
 		return false, nil
 	}
 	type ownedField struct {
-		path     string
-		typeName string
+		path        string
+		typeName    string
+		releasePath string
 	}
 	var candidates, owned []ownedField
-	for _, field := range info.Fields {
-		if !ownedAllocationSliceType(field.TypeName) {
-			continue
+	leaves, supported := OwnedAllocationLeavesV1(typeName, types)
+	if withIslands {
+		leaves, supported = OwnedReleaseLeavesV2(typeName, types)
+	}
+	if sum {
+		root, _, _ := strings.Cut(path, ".")
+		if root != path || slices.Contains(state.paramNames, root) {
+			return false, nil
 		}
+		sumLeaves, sumSupported := OwnedReleaseSumLeavesV2(typeName, types)
+		leaves, supported = nil, sumSupported
+		for _, leaf := range sumLeaves {
+			leaves = append(leaves, leaf.OwnedAllocationLeafV1)
+		}
+		// A moved sum is consumed under its resource leaf names, not the
+		// release leaf paths above.
+		for _, leaf := range append([]string{""}, ownershipLeafPaths(typeName, types, "")...) {
+			if err := state.checkNotConsumed(joinResourcePath(path, leaf), stmt.At); err != nil {
+				return true, err
+			}
+		}
+	}
+	if !supported {
+		return false, nil
+	}
+	for _, field := range leaves {
 		entry := ownedField{
-			path:     path + "." + field.Name,
-			typeName: field.TypeName,
+			path:        path + "." + field.Path,
+			typeName:    field.TypeName,
+			releasePath: path + "." + field.Path,
+		}
+		if sum && field.TypeName == "island" {
+			entry.path = sumIslandResourcePathV2(path, field.Path, typeName, types)
+			if entry.path == "" {
+				return false, nil
+			}
+			if _, present := state.resourceID(entry.path); !present {
+				continue
+			}
 		}
 		candidates = append(candidates, entry)
-		if state.ownedAllocationSlices[entry.path] {
+		if field.TypeName == "island" || state.ownedAllocationSlices[entry.path] {
 			owned = append(owned, entry)
 		}
 	}
-	if len(candidates) == 0 {
+	if len(candidates) == 0 && !sum {
 		return false, nil
 	}
 	// Check every field the type declares, not only the ones that still hold
@@ -215,19 +438,33 @@ func checkWholeAggregateOwnedSliceDropV1(
 			return true, err
 		}
 	}
-	if len(owned) == 0 {
+	if len(owned) == 0 && !sum {
 		return false, nil
 	}
 	// Resolve every owner before consuming anything: consuming a field can
 	// change what the alias chain answers for its siblings.
 	owners := make([]string, 0, len(owned))
 	for _, field := range owned {
+		if field.typeName == "island" {
+			owner, err := aggregateIslandDropOwnerV2(field.path, state, stmt.At)
+			if err != nil {
+				return true, err
+			}
+			for i, prior := range owners {
+				if owned[i].typeName == "island" && state.resourcePathsAlias(prior, owner) {
+					return true, ownershipDiagnosticf(stmt.At,
+						"aggregate drop duplicates Island ownership for '%s'", field.path)
+				}
+			}
+			owners = append(owners, owner)
+			continue
+		}
 		owners = append(
 			owners,
 			canonicalOwnedAllocationSliceOwnerV1(field.path, state),
 		)
 	}
-	for _, field := range owned {
+	for index, field := range owned {
 		markConsumedResourceValue(
 			field.path,
 			field.typeName,
@@ -236,14 +473,25 @@ func checkWholeAggregateOwnedSliceDropV1(
 			stmt.At,
 		)
 		delete(state.ownedAllocationSlices, field.path)
+		if field.typeName == "island" {
+			state.markOwnedRegionSlicesConsumedByOwner(owners[index], stmt.At)
+			state.markResourceFinalized(owners[index], "dropped", stmt.At)
+		}
 	}
 	markConsumedResourceValue(path, typeName, types, state, stmt.At)
 	stmt.OwnerPath = path
 	// Lowering keys a release by the local that owns the allocation, and a
 	// whole aggregate drop closes one allocation per owned field, so every
 	// owner has to reach it.
+	if sum && withIslands {
+		for index, field := range owned {
+			if field.typeName == "island" {
+				owners[index] = field.releasePath
+			}
+		}
+	}
 	state.recordAggregateDropOwners(stmt, owners)
-	return true, nil
+	return true, state.checkPendingDeferCaptures(stmt.At)
 }
 
 // canonicalOwnedAllocationSliceOwnerV1 resolves an access path to the local

@@ -110,11 +110,131 @@ func emitAllocatePublishPageMapLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 
+// An evicted direct row can be remapped at a different virtual address. Another
+// allocation can meanwhile occupy some of its old pages. Validate every old
+// leaf before removing only tombstones that still belong to the evicted row.
+func emitAllocateValidateEvictedPageMapLocked(e *x64.Emitter) {
+	emitAllocatePreparePageRangeFromBase(e, allocateLocalSpanReusePayload)
+	loopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalPageCurrent)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalPageEnd)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	doneAt := e.JaeRel32()
+	emitAllocateLookupPageMapLeafLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
+	e.MovRdiRax()
+	e.MovRdxFromRdiDisp(0)
+	e.TestRdxRdx()
+	clearedAt := e.JzRel32()
+	e.MovRaxFromRbpDisp(allocateLocalMetadataSlot)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	selfAt := e.JzRel32()
+	emitAllocateValidatePageMapMetadataPointerLocked(e)
+	emitAllocateValidateForeignOldPageOwnerLocked(e)
+	patchMemoryRuntimeJump(e, clearedAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, selfAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalPageCurrent)
+	e.AddRaxImm32(1)
+	e.MovMem64RbpDispRax(allocateLocalPageCurrent)
+	loopJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+}
+
+// A foreign row may own a live mapping or a free/evicted tombstone. Its entry
+// is valid only if its issued metadata still describes this exact page.
+func emitAllocateValidateForeignOldPageOwnerLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.Emit(0x25)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
+	e.TestEaxEax()
+	directAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
+	spanAt := e.JzRel32()
+	emitAllocateRollbackPayloadLocked(
+		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, directAt, len(e.Buf))
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.Emit(0x25)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateEvicted))
+	directStateAt := emitAllocateJbeRel32(e)
+	emitAllocateRollbackPayloadLocked(
+		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, directStateAt, len(e.Buf))
+	e.MovRdxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
+	sizeReadyAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.Emit(0x25)
+	emitWorkerUint32(e, int(linuxX64MemoryMetadataStateMask))
+	e.TestEaxEax()
+	spanNonzeroAt := e.JnzRel32()
+	emitAllocateRollbackPayloadLocked(
+		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, spanNonzeroAt, len(e.Buf))
+	e.CmpEaxImm32(int32(linuxX64MemorySpanStateEvicted))
+	spanStateAt := emitAllocateJbeRel32(e)
+	emitAllocateRollbackPayloadLocked(
+		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, spanStateAt, len(e.Buf))
+	e.MovRdxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
+	patchMemoryRuntimeJump(e, sizeReadyAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalPageCurrent)
+	e.ShlRaxImm8(linuxX64MemoryPageShift)
+	e.MovRcxRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectPayloadOffset)
+	e.Emit(0x48, 0x29, 0xc1) // sub rcx, rax
+	e.Emit(0x48, 0x39, 0xd1) // cmp rcx, rdx
+	inExtentAt := emitWorkerJbRel32(e)
+	emitAllocateRollbackPayloadLocked(
+		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, inExtentAt, len(e.Buf))
+}
+
+func emitAllocateClearEvictedPageMapLocked(e *x64.Emitter) {
+	emitAllocatePreparePageRangeFromBase(e, allocateLocalSpanReusePayload)
+	loopAt := len(e.Buf)
+	e.MovRaxFromRbpDisp(allocateLocalPageCurrent)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalPageEnd)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	doneAt := e.JaeRel32()
+	emitAllocateLookupPageMapLeafLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
+	e.MovRdiRax()
+	e.MovRdxFromRdiDisp(0)
+	e.MovRaxFromRbpDisp(allocateLocalMetadataSlot)
+	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	foreignAt := e.JnzRel32()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(0)
+	patchMemoryRuntimeJump(e, foreignAt, len(e.Buf))
+	e.MovRaxFromRbpDisp(allocateLocalPageCurrent)
+	e.AddRaxImm32(1)
+	e.MovMem64RbpDispRax(allocateLocalPageCurrent)
+	loopJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+}
+
 func emitAllocatePreparePageRange(e *x64.Emitter) {
-	e.MovRaxFromRbpDisp(allocateLocalPayload)
+	emitAllocatePreparePageRangeFromBase(e, allocateLocalPayload)
+}
+
+func emitAllocatePreparePageRangeFromBase(e *x64.Emitter, baseLocal int32) {
+	e.MovRaxFromRbpDisp(baseLocal)
 	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryPageShift))
 	e.MovMem64RbpDispRax(allocateLocalPageCurrent)
-	e.MovRaxFromRbpDisp(allocateLocalPayload)
+	e.MovRaxFromRbpDisp(baseLocal)
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalUsable)
 	e.AddRaxRdx()
 	e.AddRaxImm32((1 << linuxX64MemoryPageShift) - 1)
@@ -203,6 +323,35 @@ func emitAllocateNewPageMapNodeLocked(e *x64.Emitter) {
 }
 
 func emitAllocateValidateFreeTombstoneLocked(e *x64.Emitter) {
+	emitAllocateValidatePageMapMetadataPointerLocked(e)
+	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(0)
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateFree))
+	freeAt := e.JzRel32()
+	e.CmpEaxImm32(
+		int32(linuxX64MemoryMetadataKindSpan | linuxX64MemorySpanStateEvicted),
+	)
+	spanEvictedAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateEvicted))
+	directEvictedAt := e.JzRel32()
+	emitAllocateRollbackPayloadLocked(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, freeAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, spanEvictedAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, directEvictedAt, len(e.Buf))
+}
+
+// Check a leaf pointer before dereferencing it. Both direct and span records
+// occupy issued slots in the shared metadata arena.
+func emitAllocateValidatePageMapMetadataPointerLocked(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
+	e.MovRdiRax()
+	e.MovRdxFromRdiDisp(0)
 	e.MovRaxRdx()
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalMetadataArena)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
@@ -231,26 +380,6 @@ func emitAllocateValidateFreeTombstoneLocked(e *x64.Emitter) {
 		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
 	)
 	patchMemoryRuntimeJump(e, inRangeEndAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(allocateLocalPageLeaf)
-	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(0)
-	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
-	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateFree))
-	freeAt := e.JzRel32()
-	e.CmpEaxImm32(
-		int32(linuxX64MemoryMetadataKindSpan | linuxX64MemorySpanStateEvicted),
-	)
-	spanEvictedAt := e.JzRel32()
-	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateEvicted))
-	directEvictedAt := e.JzRel32()
-	emitAllocateRollbackPayloadLocked(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
-	)
-	patchMemoryRuntimeJump(e, freeAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, spanEvictedAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, directEvictedAt, len(e.Buf))
 }
 
 func emitAllocateRollbackPayloadLocked(

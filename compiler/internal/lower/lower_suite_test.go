@@ -18694,6 +18694,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRMakeSliceU8:              1,
 		ir.IRMakeSliceU16:             1,
 		ir.IRMakeSliceI32:             1,
+		ir.IRCollectionMakeV1:         1,
 		ir.IRStackSliceU8:             1,
 		ir.IRStackSliceU16:            1,
 		ir.IRStackSliceI32:            1,
@@ -18715,6 +18716,9 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRIndexLoadU16:             1,
 		ir.IRIndexLoadU16Unchecked:    1,
 		ir.IRIndexStoreU16:            1,
+		ir.IRCollectionLoadV1:         1,
+		ir.IRCollectionTakeV1:         1,
+		ir.IRCollectionPutV1:          1,
 		ir.IRIslandNew:                1,
 		ir.IRIslandMakeSliceU8:        1,
 		ir.IRIslandMakeSliceU16:       1,
@@ -18892,6 +18896,71 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		if _, ok := classified[kind]; !ok {
 			t.Fatalf("missing budget charge classification for IR kind %d", kind)
 		}
+	}
+}
+
+func TestVerifyCollectionInstructionV1(t *testing.T) {
+	ownedLayout := ir.IRInstr{
+		ArgSlots:                2,
+		CollectionStride:        32,
+		CollectionSlotOffsets:   []uint32{0, 8},
+		CollectionValueOffsets:  []uint32{0},
+		CollectionTokenOffsets:  []uint32{16},
+		CollectionLiveOffsets:   []uint32{24},
+		CollectionTokenLocals:   []int{2},
+		CollectionValueLocals:   []int{0, 1},
+		CollectionAddressLocal:  3,
+		MemoryDomainLocal:       4,
+		AllocatorAuthorityLocal: 5,
+		RequiresMemDomain:       true,
+	}
+	tests := []struct {
+		name  string
+		instr ir.IRInstr
+		want  string
+	}{
+		{
+			name: "make_stride",
+			instr: ir.IRInstr{
+				Kind: ir.IRCollectionMakeV1, CollectionStride: 4,
+			},
+			want: "invalid collection element stride",
+		},
+		{
+			name: "take_token_local",
+			instr: func() ir.IRInstr {
+				instr := ownedLayout
+				instr.Kind = ir.IRCollectionTakeV1
+				instr.CollectionTokenLocals = []int{6}
+				return instr
+			}(),
+			want: "collection take token local is out of range",
+		},
+		{
+			name: "put_authority",
+			instr: func() ir.IRInstr {
+				instr := ownedLayout
+				instr.Kind = ir.IRCollectionPutV1
+				instr.RequiresMemDomain = false
+				return instr
+			}(),
+			want: "collection put lacks Memory authority",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := verifyCollectionInstructionV1(
+				ir.IRFunc{
+					Name: "bad_collection", LocalSlots: 6,
+					Instrs: []ir.IRInstr{test.instr},
+				},
+				0,
+				test.instr,
+			)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("verify = %v, want %q", err, test.want)
+			}
+		})
 	}
 }
 

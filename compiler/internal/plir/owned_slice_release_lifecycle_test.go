@@ -415,10 +415,14 @@ func main() -> Int:
 
 func TestBuilderRejectsUnmarkedMaterializedControlFlowLifecycle(t *testing.T) {
 	checked := checkedProgram(t, `
+func identity(value: Bool) -> Bool:
+    return value
+
 func branch(flag: Bool) -> Int
 uses alloc, mem:
     let bytes: []u8 = core.make_u8(1)
-    if flag:
+    let callback: fn(Bool) -> Bool = identity
+    if callback(flag):
         drop(bytes)
     return 0
 
@@ -682,26 +686,12 @@ func main() -> Int:
 	if releaseLifecycleIsStraightLine(branch) {
 		t.Fatalf("branch lifecycle classified straight-line: %#v", branch)
 	}
-	if len(branch.ReleaseBindings) != 0 || len(authenticatedCleanupActions(branch)) != 0 {
-		t.Fatalf("branch exposed partial release lifecycle: %#v", branch)
+	if branch.ReleaseUnsupported != nil || len(branch.ReleaseBindings) != 1 {
+		t.Fatalf("branch was not materialized for dataflow: %#v", branch.ReleaseUnsupported)
 	}
-	if branch.ReleaseUnsupported == nil ||
-		branch.ReleaseUnsupported.Reason !=
-			ReleaseLifecycleUnsupportedControlFlowReasonV1 {
-		t.Fatalf("branch release unsupported marker = %#v", branch.ReleaseUnsupported)
-	}
-	if err := ValidateReleaseLifecycleUnsupportedV1(
-		branch.ReleaseUnsupported,
-	); err != nil {
-		t.Fatalf("ValidateReleaseLifecycleUnsupportedV1: %v", err)
-	}
-	for _, op := range branch.Ops {
-		if len(op.ReleaseUses) != 0 {
-			t.Fatalf("branch operation exposed release uses: %#v", op)
-		}
-	}
-	if err := VerifyProgram(branched); err != nil {
-		t.Fatalf("VerifyProgram branched marker: %v", err)
+	if err := VerifyProgram(branched); err == nil ||
+		!strings.Contains(err.Error(), "owned allocation 'value' is not released on every path") {
+		t.Fatalf("VerifyProgram = %v, want path leak", err)
 	}
 }
 
@@ -750,35 +740,20 @@ func main() -> Int:
 		"or_taken",
 	} {
 		fn := findPLIRFunction(t, prog, name)
-		if fn.ReleaseUnsupported == nil ||
-			fn.ReleaseUnsupported.Reason !=
-				ReleaseLifecycleUnsupportedControlFlowReasonV1 {
-			t.Fatalf(
-				"%s short-circuit release marker = %#v",
-				name,
-				fn.ReleaseUnsupported,
-			)
+		if fn.ReleaseUnsupported != nil {
+			t.Fatalf("%s unexpectedly quarantined", name)
 		}
-		if fn.Summary == nil ||
-			fn.Summary.ReleaseLifecycleUnsupported !=
-				ReleaseLifecycleUnsupportedControlFlowReasonV1 {
-			t.Fatalf("%s short-circuit summary = %#v", name, fn.Summary)
-		}
-		if len(fn.ReleaseBindings) != 0 || len(fn.CleanupPlan) != 0 ||
-			fn.CleanupDigest != "" {
-			t.Fatalf("%s exposed quarantined lifecycle: %#v", name, fn)
-		}
-		for _, op := range fn.Ops {
-			if len(op.ReleaseUses) != 0 {
-				t.Fatalf("%s exposed release uses: %#v", name, op)
-			}
+		if err := verifyCanonicalReleaseLifecycleV1(fn); err == nil ||
+			!strings.Contains(err.Error(), "is not released on every path") {
+			t.Fatalf("%s proof = %v, want leak on short-circuit path", name, err)
 		}
 	}
+
 	scalar := findPLIRFunction(t, prog, "scalar")
 	if scalar.ReleaseUnsupported != nil {
 		t.Fatalf("scalar short-circuit release marker = %#v", scalar.ReleaseUnsupported)
 	}
-	if err := VerifyProgram(prog); err != nil {
+	if err := VerifyProgram(prog); err == nil {
 		t.Fatalf("VerifyProgram short-circuit quarantine: %v", err)
 	}
 }
@@ -1025,10 +1000,14 @@ func TestSemanticControlFlowQuarantineClearsStraightLineCallerLifecycle(
 	t *testing.T,
 ) {
 	prog := releaseLifecycleProgram(t, `
+func identity(value: Bool) -> Bool:
+    return value
+
 func branch(flag: Bool) -> Int
 uses alloc, mem:
     let source: []u8 = core.make_u8(1)
-    if flag:
+    let callback: fn(Bool) -> Bool = identity
+    if callback(flag):
         drop(source)
     return 0
 
@@ -1086,10 +1065,14 @@ func main() -> Int:
 
 func TestVerifyProgramRejectsTamperedReleaseUnsupportedMarker(t *testing.T) {
 	prog := releaseLifecycleProgram(t, `
+func identity(value: Bool) -> Bool:
+    return value
+
 func branch(flag: Bool) -> Int
 uses alloc, mem:
     let value: []u8 = core.make_u8(1)
-    if flag:
+    let callback: fn(Bool) -> Bool = identity
+    if callback(flag):
         drop(value)
     return 0
 

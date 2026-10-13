@@ -633,12 +633,35 @@ func projectResultOwnership(sig FuncSig) string {
 	if strings.TrimSpace(sig.ReturnOwnership) != "" {
 		return normalizeOwnership(sig.ReturnOwnership)
 	}
-	if borrowedRegionSummaryType(sig.ReturnType) &&
-		(len(sig.ReturnRegionSummary) > 0 ||
-			(sig.ReturnRegionParam >= 0 && sig.ReturnRegionParam < len(sig.ParamTypes))) {
+	if borrowedRegionSummaryType(sig.ReturnType) && returnRegionHasBorrowAuthorityV2(sig) {
 		return "borrow"
 	}
 	return normalizeOwnership(sig.ReturnOwnership)
+}
+
+// Region provenance identifies storage, not ownership. A non-consuming
+// default parameter lends caller storage just as an explicit borrow does.
+func returnRegionHasBorrowAuthorityV2(sig FuncSig) bool {
+	if sig.ReturnReleaseDescriptor != nil {
+		return false
+	}
+	borrowed := func(index int) bool {
+		if index < 0 || index >= len(sig.ParamTypes) ||
+			releaseDescriptorRefAt(sig.ParamReleaseDescriptors, index) != nil {
+			return false
+		}
+		ownership := stringAt(sig.ParamOwnership, index)
+		return ownership == "" || ownership == "borrow"
+	}
+	if len(sig.ReturnRegionSummary) != 0 {
+		for _, index := range sig.ReturnRegionSummary {
+			if !borrowed(index) {
+				return false
+			}
+		}
+		return true
+	}
+	return borrowed(sig.ReturnRegionParam)
 }
 
 func borrowedRegionSummaryType(typeName string) bool {

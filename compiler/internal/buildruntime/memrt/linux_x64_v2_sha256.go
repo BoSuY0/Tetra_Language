@@ -23,14 +23,17 @@ const (
 )
 
 const (
-	sha256FrameBytes  = 520
-	sha256FrameW      = 0
-	sha256FrameState  = 256
-	sha256FramePad    = 288
-	sha256FrameOut    = 416
-	sha256FrameTotal  = 424
-	sha256FrameCursor = 432
-	sha256FrameRemain = 440
+	sha256FrameBytes   = 696
+	sha256FrameW       = 0
+	sha256FrameState   = 256
+	sha256FramePad     = 288
+	sha256FrameOut     = 416
+	sha256FrameTotal   = 424
+	sha256FrameCursor  = 432
+	sha256FrameRemain  = 440
+	sha256FrameShuffle = 448
+	sha256FrameXMM     = 520
+	sha256XMMCount     = 11
 )
 
 var linuxX64MemorySha256InitialState = [8]uint32{
@@ -164,6 +167,12 @@ func emitSha256LeaRsiRsp(e *x64.Emitter) {
 
 // emitMemoryRuntimeSha256 emits the hidden SHA-256 routine.
 func emitMemoryRuntimeSha256(ctx memoryRuntimeLifecycleEmitter) {
+	emitMemoryRuntimeSha256WithDispatch(ctx, true)
+}
+
+// allowHardware is a construction-time test seam. Production always probes
+// CPUID once per digest. The choice is control flow only, with no stored flag.
+func emitMemoryRuntimeSha256WithDispatch(ctx memoryRuntimeLifecycleEmitter, allowHardware bool) {
 	e := ctx.e
 	e.PushRbx()
 	e.PushRbp()
@@ -172,6 +181,9 @@ func emitMemoryRuntimeSha256(ctx memoryRuntimeLifecycleEmitter) {
 	e.PushR14()
 	e.PushR15()
 	e.SubRspImm32(sha256FrameBytes)
+	for reg := byte(0); reg < sha256XMMCount; reg++ {
+		emitSha256XMMStack(e, false, reg, sha256FrameXMM+16*int(reg))
+	}
 	e.Emit(0x48, 0x89, 0x94, 0x24) // mov [rsp+out], rdx
 	emitSha256Disp32(e, sha256FrameOut)
 	e.Emit(0x48, 0x89, 0xb4, 0x24) // mov [rsp+total], rsi
@@ -189,6 +201,50 @@ func emitMemoryRuntimeSha256(ctx memoryRuntimeLifecycleEmitter) {
 		e.Emit(0x48, 0x89, 0x8c, 0x24) // mov [rsp+state+8i], rcx
 		emitSha256Disp32(e, sha256FrameState+8*i)
 	}
+	// Working-frame endian mask; it never enters the hashed message or state.
+	e.MovRaxImm64(0x0405060700010203)
+	e.MovMem64RspDispRax(sha256FrameShuffle)
+	e.MovRaxImm64(0x0c0d0e0f08090a0b)
+	e.MovMem64RspDispRax(sha256FrameShuffle + 8)
+	scalarAt := 0
+	if allowHardware {
+		scalarAt = emitSha256CPUFeatureBranch(e)
+	} else {
+		scalarAt = e.JmpRel32()
+	}
+	hardwareCalls := emitMemoryRuntimeSha256Digest(ctx)
+	hardwareFinish := e.JmpRel32()
+	patchMemoryRuntimeJump(e, scalarAt, len(e.Buf))
+	scalarCalls := emitMemoryRuntimeSha256Digest(ctx)
+	patchMemoryRuntimeJump(e, hardwareFinish, len(e.Buf))
+	for reg := byte(0); reg < sha256XMMCount; reg++ {
+		emitSha256XMMStack(e, true, reg, sha256FrameXMM+16*int(reg))
+	}
+	e.AddRspImm32(sha256FrameBytes)
+	e.PopR15()
+	e.PopR14()
+	e.PopR13()
+	e.PopR12()
+	e.PopRbp()
+	e.PopRbx()
+	e.Ret()
+
+	compressAt := len(e.Buf)
+	for _, at := range scalarCalls {
+		patchMemoryRuntimeJump(e, at, compressAt)
+	}
+	emitMemoryRuntimeSha256Compress(ctx)
+	compressAt = len(e.Buf)
+	for _, at := range hardwareCalls {
+		patchMemoryRuntimeJump(e, at, compressAt)
+	}
+	emitMemoryRuntimeSha256CompressNI(ctx)
+}
+
+// Separate direct-call bodies keep selection stateless and expose both paths
+// to the closed instruction replay. Padding and output serialization are shared.
+func emitMemoryRuntimeSha256Digest(ctx memoryRuntimeLifecycleEmitter) []int {
+	e := ctx.e
 	var compressCalls []int
 	loopAt := len(e.Buf)
 	e.MovRaxFromRspDisp(sha256FrameRemain)
@@ -244,20 +300,150 @@ func emitMemoryRuntimeSha256(ctx memoryRuntimeLifecycleEmitter) {
 		e.Emit(0x89, 0x82) // mov [rdx+4i], eax
 		emitSha256Disp32(e, 4*i)
 	}
-	e.AddRspImm32(sha256FrameBytes)
-	e.PopR15()
-	e.PopR14()
-	e.PopR13()
-	e.PopR12()
-	e.PopRbp()
-	e.PopRbx()
-	e.Ret()
+	return compressCalls
+}
 
-	compressAt := len(e.Buf)
-	for _, at := range compressCalls {
-		patchMemoryRuntimeJump(e, at, compressAt)
+// emitSha256CPUFeatureBranch restores RAX/RBX/RCX/RDX before its fallback
+// branch. SHA-NI also uses SSSE3 and SSE4.1; every required bit is checked.
+func emitSha256CPUFeatureBranch(e *x64.Emitter) int {
+	e.Emit(0x50, 0x53, 0x51, 0x52) // push rax, rbx, rcx, rdx
+	e.XorEaxEax()
+	e.Emit(0x31, 0xc9, 0x0f, 0xa2) // xor ecx, ecx; cpuid leaf 0
+	e.CmpEaxImm32(7)
+	noLeaf := emitSha256JbRel32(e)
+	e.MovEaxImm32(1)
+	e.Emit(0x31, 0xc9, 0x0f, 0xa2) // cpuid leaf 1
+	const required = 1<<19 | 1<<9
+	e.Emit(0x81, 0xe1) // and ecx, SSSE3 | SSE4.1
+	emitSha256Disp32(e, required)
+	e.Emit(0x81, 0xf9) // cmp ecx, required
+	emitSha256Disp32(e, required)
+	noSSE := e.JnzRel32()
+	e.MovEaxImm32(7)
+	e.Emit(0x31, 0xc9, 0x0f, 0xa2) // cpuid leaf 7, subleaf 0
+	e.Emit(0xf7, 0xc3)             // test ebx, SHA
+	emitSha256Disp32(e, 1<<29)
+	noSHA := e.JzRel32()
+	e.XorEaxEax()
+	e.CmpEaxImm32(1) // supported: ZF = 0
+	restore := e.JmpRel32()
+	for _, jump := range []int{noLeaf, noSSE, noSHA} {
+		patchMemoryRuntimeJump(e, jump, len(e.Buf))
 	}
-	emitMemoryRuntimeSha256Compress(ctx)
+	e.XorEaxEax() // unsupported: ZF = 1
+	patchMemoryRuntimeJump(e, restore, len(e.Buf))
+	e.Emit(0x5a, 0x59, 0x5b, 0x58) // pop rdx, rcx, rbx, rax; flags unchanged
+	return e.JzRel32()
+}
+
+func emitSha256XMMStack(e *x64.Emitter, load bool, reg byte, disp int) {
+	op := byte(0x7f)
+	if load {
+		op = 0x6f
+	}
+	e.Emit(0xf3)
+	if reg >= 8 {
+		e.Emit(0x44)
+	}
+	e.Emit(0x0f, op, 0x84|(reg&7)<<3, 0x24) // movdqu xmm, [rsp+disp32] or inverse
+	emitSha256Disp32(e, disp)
+}
+
+func emitSha256XMMRR(e *x64.Emitter, prefix byte, opcode []byte, dst, src byte) {
+	if prefix != 0 {
+		e.Emit(prefix)
+	}
+	rex := byte(0x40)
+	if dst >= 8 {
+		rex |= 4
+	}
+	if src >= 8 {
+		rex |= 1
+	}
+	if rex != 0x40 {
+		e.Emit(rex)
+	}
+	e.Emit(opcode...)
+	e.Emit(0xc0 | (dst&7)<<3 | (src & 7))
+}
+
+func emitSha256XMMMem(e *x64.Emitter, prefix, op, reg, base byte, disp int) {
+	e.Emit(prefix)
+	if reg >= 8 {
+		e.Emit(0x44)
+	}
+	e.Emit(0x0f, op, 0x80|(reg&7)<<3|base)
+	emitSha256Disp32(e, disp)
+}
+
+// One SHA-NI block uses only legacy XMM encodings, with no AVX/OSXSAVE
+// dependency. All used XMM registers are saved by the digest entry. RDI is
+// the block and RSI the working frame; only RAX is otherwise clobbered.
+func emitMemoryRuntimeSha256CompressNI(ctx memoryRuntimeLifecycleEmitter) {
+	e := ctx.e
+	rr := func(op byte, dst, src byte) {
+		emitSha256XMMRR(e, 0x66, []byte{0x0f, op}, dst, src)
+	}
+	shuffle := func(reg, imm byte) {
+		rr(0x70, reg, reg)
+		e.Emit(imm)
+	}
+	align := func(dst, src, imm byte) {
+		emitSha256XMMRR(e, 0x66, []byte{0x0f, 0x3a, 0x0f}, dst, src)
+		e.Emit(imm)
+	}
+	blend := func(dst, src byte) {
+		emitSha256XMMRR(e, 0x66, []byte{0x0f, 0x3a, 0x0e}, dst, src)
+		e.Emit(0xf0)
+	}
+	sha := func(op, dst, src byte) {
+		emitSha256XMMRR(e, 0, []byte{0x0f, 0x38, op}, dst, src)
+	}
+	emitSha256XMMMem(e, 0xf3, 0x6f, 8, 6, sha256FrameShuffle)
+	for group := 0; group < 16; group++ {
+		reg := byte(3 + group%4)
+		if group < 4 {
+			emitSha256XMMMem(e, 0xf3, 0x6f, reg, 7, 16*group)
+			emitSha256XMMRR(e, 0x66, []byte{0x0f, 0x38, 0x00}, reg, 8) // pshufb
+		} else {
+			next := byte(3 + (group+1)%4)
+			middle := byte(3 + (group+2)%4)
+			previous := byte(3 + (group+3)%4)
+			sha(0xcc, reg, next) // sha256msg1
+			rr(0x6f, 7, previous)
+			align(7, middle, 4)
+			rr(0xfe, reg, 7)
+			sha(0xcd, reg, previous) // sha256msg2
+		}
+		emitSha256XMMMem(e, 0xf3, 0x7f, reg, 6, sha256FrameW+16*group)
+	}
+	emitSha256XMMMem(e, 0xf3, 0x6f, 1, 6, sha256FrameState)
+	emitSha256XMMMem(e, 0xf3, 0x6f, 2, 6, sha256FrameState+16)
+	shuffle(1, 0xb1)
+	shuffle(2, 0x1b)
+	rr(0x6f, 7, 1)
+	align(1, 2, 8)
+	blend(2, 7)
+	rr(0x6f, 9, 1)
+	rr(0x6f, 10, 2)
+	emitMemoryRuntimeRDataReloc(ctx.relocs, e.LeaRaxRipDisp(), linuxX64MemorySha256RoundOffset)
+	for group := 0; group < 16; group++ {
+		emitSha256XMMMem(e, 0xf3, 0x6f, 0, 6, sha256FrameW+16*group)
+		emitSha256XMMMem(e, 0x66, 0xfe, 0, 0, 16*group) // paddd xmm0, [rax+K]
+		sha(0xcb, 2, 1)                                 // sha256rnds2, implicit xmm0
+		shuffle(0, 0x0e)
+		sha(0xcb, 1, 2)
+	}
+	rr(0xfe, 1, 9)
+	rr(0xfe, 2, 10)
+	shuffle(1, 0x1b)
+	shuffle(2, 0xb1)
+	rr(0x6f, 7, 1)
+	blend(1, 2)
+	align(2, 7, 8)
+	emitSha256XMMMem(e, 0xf3, 0x7f, 1, 6, sha256FrameState)
+	emitSha256XMMMem(e, 0xf3, 0x7f, 2, 6, sha256FrameState+16)
+	e.Ret()
 }
 
 // emitMemoryRuntimeSha256Compress emits one block compression: rdi = 64-byte

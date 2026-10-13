@@ -279,6 +279,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       sliceU8.SlotCount,
 			ReturnRegionParam: regionNone,
 		},
+		"core.collection_new": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "slice",
+			ReturnSlots:       2,
+			ReturnRegionParam: regionNone,
+		},
 		"core.make_u16": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
@@ -305,28 +312,28 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ParamSlots:        3,
 			ReturnType:        sliceU8.Name,
 			ReturnSlots:       sliceU8.SlotCount,
-			ReturnRegionParam: regionNone,
+			ReturnRegionParam: 0,
 		},
 		"core.raw_slice_u16_from_parts": {
 			ParamTypes:        []string{"ptr", "i32", capMem.Name},
 			ParamSlots:        3,
 			ReturnType:        sliceU16.Name,
 			ReturnSlots:       sliceU16.SlotCount,
-			ReturnRegionParam: regionNone,
+			ReturnRegionParam: 0,
 		},
 		"core.raw_slice_i32_from_parts": {
 			ParamTypes:        []string{"ptr", "i32", capMem.Name},
 			ParamSlots:        3,
 			ReturnType:        sliceI32.Name,
 			ReturnSlots:       sliceI32.SlotCount,
-			ReturnRegionParam: regionNone,
+			ReturnRegionParam: 0,
 		},
 		"core.raw_slice_bool_from_parts": {
 			ParamTypes:        []string{"ptr", "i32", capMem.Name},
 			ParamSlots:        3,
 			ReturnType:        sliceBool.Name,
 			ReturnSlots:       sliceBool.SlotCount,
-			ReturnRegionParam: regionNone,
+			ReturnRegionParam: 0,
 		},
 		"core.slice_window_u8": {
 			ParamTypes:        []string{sliceU8.Name, "i32", "i32"},
@@ -1967,6 +1974,8 @@ func builtinCapsulePermission(
 
 func ResolveBuiltinAlias(name string) (string, bool) {
 	switch name {
+	case "collection_new":
+		return "core.collection_new", true
 	case "make_u8":
 		return "core.make_u8", true
 	case "make_u16":
@@ -2155,6 +2164,7 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 	case "secret_unseal_i32":
 		return "core.secret_unseal_i32", true
 	case "core.__alloc_bytes_internal",
+		"core.collection_new",
 		"core.make_u8",
 		"core.make_u16",
 		"core.make_i32",
@@ -2905,6 +2915,30 @@ func inferExprTypeForDecl(
 			}
 			return sig.ReturnType, nil
 		}
+		if builtin, ok := ResolveBuiltinAlias(e.Name); ok &&
+			builtin == "core.collection_new" {
+			if len(e.TypeArgs) != 1 {
+				return "", fmt.Errorf(
+					"collection_new expects one explicit element type",
+				)
+			}
+			elemType, err := resolveTypeName(&e.TypeArgs[0], module, imports)
+			if err != nil {
+				return "", err
+			}
+			collectionType := "[]" + elemType
+			if info := types[elemType]; info != nil && info.CollectionValue != nil &&
+				info.CollectionValue.OptionalV4 != nil {
+				collectionType = groupedCollectionTypeNameV4("[]", elemType)
+			}
+			if _, err := ensureTypeInfo(collectionType, types); err != nil {
+				return "", err
+			}
+			e.Name = builtin
+			e.TypeArgs[0].Name = elemType
+			e.ResolvedType = collectionType
+			return collectionType, nil
+		}
 		if builtin, ok := ResolveBuiltinAlias(e.Name); ok && builtin == "core.recv_typed" {
 			if len(e.TypeArgs) != 1 {
 				return "", fmt.Errorf("recv_typed expects one explicit type argument")
@@ -3126,6 +3160,7 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	aliasesByTarget := make(map[string][]string)
 	for _, alias := range []string{
+		"collection_new",
 		"make_u8",
 		"make_u16",
 		"make_i32",
@@ -3339,7 +3374,8 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
-	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal":
+	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal",
+		"core.collection_new":
 		effects = []string{"alloc", "mem"}
 	case "core.memrt_allocator", "core.allocate_raw", "core.free_raw":
 		effects = []string{"mem"}
@@ -3627,6 +3663,9 @@ func resolveTypeName(
 		if err != nil {
 			return "", err
 		}
+		if frontend.HasGroupedCollectionElementV4(*ref) {
+			return groupedCollectionTypeNameV4("[]", elem), nil
+		}
 		return "[]" + elem, nil
 	case frontend.TypeRefArray:
 		if ref.Elem == nil {
@@ -3645,7 +3684,11 @@ func resolveTypeName(
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("[%d]%s", ref.Len, elem), nil
+		prefix := fmt.Sprintf("[%d]", ref.Len)
+		if frontend.HasGroupedCollectionElementV4(*ref) {
+			return groupedCollectionTypeNameV4(prefix, elem), nil
+		}
+		return prefix + elem, nil
 	case frontend.TypeRefOptional:
 		if ref.Elem == nil {
 			return "", fmt.Errorf(
@@ -4053,42 +4096,7 @@ func resolveCallName(
 	imports map[string]string,
 	pos frontend.Position,
 ) (string, error) {
-	parts := strings.Split(name, ".")
-	if len(parts) == 1 {
-		if target, ok := imports[name]; ok {
-			if symbol, isSymbol := importSymbolTarget(target); isSymbol {
-				return symbol, nil
-			}
-		}
-		return qualifyName(module, name), nil
-	}
-	if target, ok := imports[parts[0]]; ok {
-		if _, isSymbol := importSymbolTarget(target); isSymbol {
-			return "", fmt.Errorf(
-				"%s: selective import '%s' cannot be used as a namespace",
-				frontend.FormatPos(pos),
-				parts[0],
-			)
-		}
-		if len(parts) < 2 {
-			return "", fmt.Errorf(
-				"%s: expected '%s.<func>'",
-				frontend.FormatPos(pos),
-				parts[0],
-			)
-		}
-		suffix := strings.Join(parts[1:], ".")
-		if suffix == "" {
-			return "", fmt.Errorf(
-				"%s: expected '%s.<func>'",
-				frontend.FormatPos(pos),
-				parts[0],
-			)
-		}
-		return target + "." + suffix, nil
-	}
-	modPath := strings.Join(parts[:len(parts)-1], ".")
-	return modPath + "." + parts[len(parts)-1], nil
+	return semanticsworld.ResolveCallName(name, module, imports, pos)
 }
 
 func resolveKnownCallName(
@@ -4098,23 +4106,14 @@ func resolveKnownCallName(
 	imports map[string]string,
 	pos frontend.Position,
 ) (string, error) {
-	if _, ok := funcs[name]; ok {
-		return name, nil
-	}
-	resolved, err := resolveCallName(name, module, imports, pos)
-	if err != nil {
-		return "", err
-	}
-	if _, ok := funcs[resolved]; ok {
-		return resolved, nil
-	}
-	if module != "" && strings.Contains(name, ".") {
-		moduleLocal := qualifyName(module, name)
-		if _, ok := funcs[moduleLocal]; ok {
-			return moduleLocal, nil
-		}
-	}
-	return resolved, nil
+	return semanticsworld.ResolveKnownCallName(
+		name,
+		func(candidate string) bool {
+			_, ok := funcs[candidate]
+			return ok
+		},
+		module, imports, pos,
+	)
 }
 
 type assignTargetInfo struct {
@@ -5274,6 +5273,8 @@ type FunctionFieldInfo = model.FunctionFieldInfo
 type CallableEscapeKind = model.CallableEscapeKind
 type GlobalInfo = model.GlobalInfo
 type GlobalArrayBackingInfo = model.GlobalArrayBackingInfo
+type CollectionOwnedLeafLayoutV1 = model.CollectionOwnedLeafLayoutV1
+type CollectionElementLayoutV1 = model.CollectionElementLayoutV1
 type FuncSig = model.FuncSig
 type ResourceProvenance = model.ResourceProvenance
 type ReturnRegionSummary = model.ReturnRegionSummary
@@ -5826,11 +5827,21 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	}
 	if elem, ok := sliceElemName(name); ok {
 		elemInfo, ok := types[elem]
-		if !ok || !isSupportedCollectionElemType(elemInfo) {
+		if !ok || !isSupportedCollectionElemType(elemInfo) &&
+			(elemInfo.CollectionValue == nil || collectionNestedOwnedElementV1(elemInfo)) {
 			return nil, fmt.Errorf("slice element type '%s' is not supported", elem)
 		}
 		info := makeSliceTypeInfo(name, elem)
+		info.CollectionElement = elemInfo.CollectionValue
 		types[name] = info
+		if elemInfo.CollectionValue != nil {
+			layout, err := collectionElementLayoutV1(name, types)
+			if err != nil {
+				delete(types, name)
+				return nil, err
+			}
+			info.CollectionValue = layout
+		}
 		return info, nil
 	}
 	if n, elem, ok := parseArrayTypeName(name); ok {
@@ -5838,10 +5849,12 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 			return nil, fmt.Errorf("array size must be positive constant")
 		}
 		elemInfo, ok := types[elem]
-		if !ok || !isSupportedCollectionElemType(elemInfo) {
+		if !ok || !isSupportedCollectionElemType(elemInfo) &&
+			(elemInfo.CollectionValue == nil || collectionNestedOwnedElementV1(elemInfo)) {
 			return nil, fmt.Errorf("array element type '%s' is not supported", elem)
 		}
 		info := makeArrayTypeInfo(name, elem, n)
+		info.CollectionElement = elemInfo.CollectionValue
 		types[name] = info
 		return info, nil
 	}
@@ -6250,7 +6263,7 @@ func isPrintableType(name string, types map[string]*TypeInfo) bool {
 
 func sliceElemName(name string) (string, bool) {
 	if strings.HasPrefix(name, "[]") {
-		return name[2:], true
+		return ungroupCollectionElementNameV4(name[2:]), true
 	}
 	return "", false
 }
@@ -6271,7 +6284,7 @@ func parseArrayTypeName(name string) (int, string, bool) {
 	if err != nil {
 		return 0, "", false
 	}
-	elem := name[end+1:]
+	elem := ungroupCollectionElementNameV4(name[end+1:])
 	if elem == "" {
 		return 0, "", false
 	}
@@ -6296,6 +6309,21 @@ func isSupportedCollectionElemType(info *TypeInfo) bool {
 		return true
 	}
 	return info.Kind == TypeStruct && info.Name != "secret.i32" && info.SlotCount == 1
+}
+
+func isSupportedCollectionElemTypeV1(
+	info *TypeInfo,
+	types map[string]*TypeInfo,
+	canonical bool,
+) bool {
+	if isSupportedCollectionElemType(info) {
+		return true
+	}
+	if !canonical || info == nil || collectionNestedOwnedElementV1(info) {
+		return false
+	}
+	_, err := collectionElementLayoutV1(info.Name, types)
+	return err == nil
 }
 
 func isSupportedActorStateScalarType(name string) bool {

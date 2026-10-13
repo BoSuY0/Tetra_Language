@@ -14,6 +14,7 @@ import (
 
 const (
 	cleanupKindDefer           = "defer"
+	cleanupKindDeferredOwned   = "deferred_owned_value"
 	cleanupKindOwnedAllocation = "owned_allocation"
 	cleanupKindOwnedValue      = "owned_value"
 	cleanupKindIslandScope     = "island_scope"
@@ -26,6 +27,7 @@ type cleanupPlanItem struct {
 	releaseBindingID    string
 	releaseDescriptorID string
 	guardIDs            []string
+	conditional         *semantics.ConditionalDeferredOwnedSliceV1
 }
 
 type cleanupPlanState struct {
@@ -43,8 +45,8 @@ type cleanupPlanBuilder struct {
 }
 
 type cleanupPlanLoopScope struct {
-	deferStart int
-	ownerStart int
+	deferStart  int
+	outerOwners map[string]bool
 }
 
 func CleanupPlanDigest(actions []CleanupAction) (string, error) {
@@ -88,19 +90,30 @@ func (p *cleanupPlanBuilder) walkBlock(
 	state cleanupPlanState,
 ) cleanupPlanState {
 	deferStart := len(state.defers)
-	ownerStart := len(state.owners)
+	outerOwners := cleanupOwnerPathsV1(state.owners)
 	for _, stmt := range stmts {
 		state = p.walkStmt(stmt, state)
 		if state.stopped {
 			break
 		}
 	}
+	outer, local := splitCleanupOwnersV1(state.owners, outerOwners)
 	if !state.stopped {
-		p.emitCleanupEdge("block", pos, state, deferStart, ownerStart, "")
+		start := len(p.actions)
+		edgePos := pos
+		if len(stmts) != 0 {
+			edgePos = stmts[0].Pos()
+		}
+		edgeState := state
+		edgeState.owners = local
+		p.emitCleanupEdge("block", edgePos, edgeState, deferStart, 0, "")
+		if len(stmts) != 0 {
+			p.bindReleaseCleanupPointV1(start, stmts[0])
+		}
 	}
 	stopped := state.stopped
 	state.defers = state.defers[:deferStart]
-	state.owners = state.owners[:ownerStart]
+	state.owners = outer
 	state.stopped = stopped
 	return state
 }
@@ -111,19 +124,27 @@ func (p *cleanupPlanBuilder) walkStmt(
 ) cleanupPlanState {
 	switch s := stmt.(type) {
 	case *frontend.DeferStmt:
-		source := sourceString(s.At)
-		state.defers = append(state.defers, cleanupPlanItem{
-			kind:      cleanupKindDefer,
-			ownerPath: "defer:" + source,
-			source:    source,
-		})
+		if items, ok := p.deferredOwnedDropItemsV1(s, state); ok {
+			// emitCleanupEdge reverses registrations. Reverse one body's
+			// statements here so that the body itself still executes forward.
+			for index := len(items) - 1; index >= 0; index-- {
+				state.defers = append(state.defers, items[index])
+			}
+		} else {
+			source := sourceString(s.At)
+			state.defers = append(state.defers, cleanupPlanItem{
+				kind:      cleanupKindDefer,
+				ownerPath: "defer:" + source,
+				source:    source,
+			})
+		}
 	case *frontend.LetStmt:
 		p.walkExprForTransfers(s.Value, &state)
-		p.markIdentityTransfer(s.Value, &state)
-		if item, ok := p.nextReleaseOwnerItem(s.Name, sourceString(s.At)); ok {
+		p.markReleaseUsesAtSourceV1(sourceString(s.At), ReleaseUseTransfer, &state)
+		if item, ok := p.statementReleaseOwnerItemV1(s.Name, s); ok {
 			p.clearTransferred(s.Name, &state)
 			state.owners = append(state.owners, item)
-		} else if items := p.aggregateFieldReleaseOwnerItems(s); len(items) != 0 {
+		} else if items := p.aggregateFieldReleaseOwnerItems(s, s.Name); len(items) != 0 {
 			for _, item := range items {
 				p.clearTransferred(item.ownerPath, &state)
 				state.owners = append(state.owners, item)
@@ -137,17 +158,32 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.AssignStmt:
 		p.walkExprForTransfers(s.Value, &state)
-		p.markIdentityTransfer(s.Value, &state)
-		if target, ok := s.Target.(*frontend.IdentExpr); ok {
-			if exprPath(s.Value) != target.Name {
-				state.owners = removeCleanupOwnersForPath(state.owners, target.Name)
+		p.markReleaseUsesAtSourceV1(sourceString(s.At), ReleaseUseTransfer, &state)
+		for _, op := range p.builder.ops {
+			if op.Source != sourceString(s.At) {
+				continue
 			}
-			if item, born := p.nextReleaseOwnerItem(
-				target.Name,
-				sourceString(s.At),
-			); born {
-				p.clearTransferred(target.Name, &state)
+			for _, use := range op.ReleaseUses {
+				if use.Role == ReleaseUseDrop || use.Role == ReleaseUseTransfer {
+					binding := p.builder.releaseBindingByID[use.BindingID]
+					_, path, _ := strings.Cut(binding.ValueID, ":")
+					p.markTransferred(path, &state)
+				}
+			}
+		}
+		if target := exprPath(s.Target); target != "" {
+			if exprPath(s.Value) != target {
+				state.owners = removeCleanupOwnersForPath(state.owners, target)
+			}
+			if item, born := p.statementReleaseOwnerItemV1(target, s); born {
+				p.clearTransferred(target, &state)
 				state.owners = append(state.owners, item)
+			} else {
+				items := p.aggregateFieldReleaseOwnerItems(s, target)
+				for _, item := range items {
+					p.clearTransferred(item.ownerPath, &state)
+					state.owners = append(state.owners, item)
+				}
 			}
 		}
 	case *frontend.ExprStmt:
@@ -159,6 +195,7 @@ func (p *cleanupPlanBuilder) walkStmt(
 		p.markTransferred(exprPath(s.Value), &state)
 	case *frontend.DropStmt:
 		p.walkExprForTransfers(s.Value, &state)
+		p.markReleaseUsesAtSourceV1(sourceString(s.At), ReleaseUseDrop, &state)
 		p.markTransferred(exprPath(s.Value), &state)
 		// A drop written through an aggregate field names the field, while the
 		// cleanup owner is keyed by the local the field took the allocation
@@ -175,12 +212,18 @@ func (p *cleanupPlanBuilder) walkStmt(
 	case *frontend.ReturnStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.markAggregateEscape(s.Value, &state)
+		p.markReleaseUsesAtSourceV1(sourceString(s.At), ReleaseUseTransfer, &state)
+		start := len(p.actions)
 		p.emitCleanupEdge("return", s.At, state, 0, 0, exprPath(s.Value))
+		p.bindReleaseCleanupPointV1(start, stmt)
 		state.stopped = true
 	case *frontend.ThrowStmt:
 		p.walkExprForTransfers(s.Value, &state)
 		p.markAggregateEscape(s.Value, &state)
+		p.markReleaseUsesAtSourceV1(sourceString(s.At), ReleaseUseTransfer, &state)
+		start := len(p.actions)
 		p.emitCleanupEdge("throw", s.At, state, 0, 0, exprPath(s.Value))
+		p.bindReleaseCleanupPointV1(start, stmt)
 		state.stopped = true
 	case *frontend.IfStmt:
 		p.walkExprForTransfers(s.Cond, &state)
@@ -188,6 +231,8 @@ func (p *cleanupPlanBuilder) walkStmt(
 		thenState = p.walkBlock(s.Then, s.At, thenState)
 		elseState := p.cloneState(state)
 		elseState = p.walkBlock(s.Else, s.At, elseState)
+		p.closeInoutBranchOwnersV1(s, state,
+			[]*cleanupPlanState{&thenState, &elseState}, []string{"if_then", "if_else"})
 		if len(s.Else) > 0 && thenState.stopped && elseState.stopped {
 			state.stopped = true
 		}
@@ -195,11 +240,7 @@ func (p *cleanupPlanBuilder) walkStmt(
 		if !thenState.stopped {
 			reaching = append(reaching, thenState)
 		}
-		if len(s.Else) == 0 {
-			// The path that skips the then arm reaches the join carrying the
-			// state as it stood before the branch.
-			reaching = append(reaching, p.cloneState(state))
-		} else if !elseState.stopped {
+		if !elseState.stopped {
 			reaching = append(reaching, elseState)
 		}
 		state = p.mergeBranchCleanupState(state, reaching)
@@ -229,21 +270,34 @@ func (p *cleanupPlanBuilder) walkStmt(
 		if next, ok := p.walkClosedMemoryRawFreeResultMatchV1(s, state); ok {
 			return next
 		}
-		var reaching []cleanupPlanState
+		arms := make([]cleanupPlanState, 0, len(s.Cases)+1)
+		edges := make([]string, 0, len(s.Cases)+1)
 		for i := range s.Cases {
 			c := &s.Cases[i]
 			p.walkExprForTransfers(c.Guard, &state)
 			caseState := p.cloneState(state)
-			caseState = p.walkBlock(c.Body, c.At, caseState)
-			if !caseState.stopped {
-				reaching = append(reaching, caseState)
-			}
+			arms = append(arms, p.walkBlock(c.Body, c.At, caseState))
+			edges = append(edges, fmt.Sprintf("match_case%d", i))
 		}
-		if !p.builder.matchStatementIsClosedV1(s) || len(s.Cases) == 0 {
+		open := !p.builder.matchStatementIsClosedV1(s) || len(s.Cases) == 0
+		if open {
 			// The path that matched no arm reaches the join carrying the state
 			// as it stood before the first test.
-			reaching = append(reaching, p.cloneState(state))
-		} else if len(reaching) == 0 {
+			arms = append(arms, p.cloneState(state))
+			edges = append(edges, "match_else")
+		}
+		armRefs := make([]*cleanupPlanState, len(arms))
+		for i := range arms {
+			armRefs[i] = &arms[i]
+		}
+		p.closeInoutBranchOwnersV1(s, state, armRefs, edges)
+		var reaching []cleanupPlanState
+		for _, arm := range arms {
+			if !arm.stopped {
+				reaching = append(reaching, arm)
+			}
+		}
+		if !open && len(reaching) == 0 {
 			state.stopped = true
 		}
 		state = p.mergeBranchCleanupState(state, reaching)
@@ -257,33 +311,51 @@ func (p *cleanupPlanBuilder) walkStmt(
 		p.walkExprForTransfers(s.Start, &state)
 		p.walkExprForTransfers(s.End, &state)
 		p.walkExprForTransfers(s.Iterable, &state)
+		ownerStart := len(state.owners)
+		if item, born := p.nextReleaseOwnerItem(s.IterableLocal, sourceString(s.At)); born {
+			state.owners = append(state.owners, item)
+		}
 		bodyState := p.cloneState(state)
 		p.pushLoopScope(bodyState)
 		p.walkBlock(s.Body, s.At, bodyState)
 		p.popLoopScope()
+		if len(state.owners) != ownerStart {
+			start := len(p.actions)
+			p.emitCleanupEdge("for_exit", s.At, state, len(state.defers), ownerStart, "")
+			p.bindReleaseCleanupPointV1(start, stmt)
+			state.owners = state.owners[:ownerStart]
+		}
 	case *frontend.BreakStmt:
 		if loop, ok := p.currentLoopScope(); ok {
+			start := len(p.actions)
+			edgeState := state
+			_, edgeState.owners = splitCleanupOwnersV1(state.owners, loop.outerOwners)
 			p.emitCleanupEdge(
 				"break",
 				s.At,
-				state,
+				edgeState,
 				loop.deferStart,
-				loop.ownerStart,
+				0,
 				"",
 			)
 			state.stopped = true
+			p.bindReleaseCleanupPointV1(start, stmt)
 		}
 	case *frontend.ContinueStmt:
 		if loop, ok := p.currentLoopScope(); ok {
+			start := len(p.actions)
+			edgeState := state
+			_, edgeState.owners = splitCleanupOwnersV1(state.owners, loop.outerOwners)
 			p.emitCleanupEdge(
 				"continue",
 				s.At,
-				state,
+				edgeState,
 				loop.deferStart,
-				loop.ownerStart,
+				0,
 				"",
 			)
 			state.stopped = true
+			p.bindReleaseCleanupPointV1(start, stmt)
 		}
 	case *frontend.IslandStmt:
 		p.walkExprForTransfers(s.Size, &state)
@@ -368,6 +440,21 @@ func (p *cleanupPlanBuilder) mergeBranchCleanupState(
 	for path := range before.moved {
 		moved[path] = true
 	}
+	// An unconditional cleanup is safe only if every reaching arm still
+	// owns the value. Leave a partial retirement for the CFG proof to diagnose.
+	for _, arm := range reaching {
+		for path := range arm.moved {
+			if p.builder == nil {
+				continue
+			}
+			for _, id := range p.builder.releaseBirthByOwner[path] {
+				binding := p.builder.releaseBindingByID[id]
+				if plirOwnedAllocationSliceType(binding.TypeName) && len(binding.DropFlags) == 0 {
+					moved[path] = true
+				}
+			}
+		}
+	}
 	out.moved = moved
 	return out
 }
@@ -391,9 +478,33 @@ func (p *cleanupPlanBuilder) pushLoopScope(state cleanupPlanState) {
 		return
 	}
 	p.loops = append(p.loops, cleanupPlanLoopScope{
-		deferStart: len(state.defers),
-		ownerStart: len(state.owners),
+		deferStart:  len(state.defers),
+		outerOwners: cleanupOwnerPathsV1(state.owners),
 	})
+}
+
+// Assignments can retire an outer owner without creating a replacement. Scope
+// boundaries therefore use paths, not offsets into the changing owner list.
+func cleanupOwnerPathsV1(owners []cleanupPlanItem) map[string]bool {
+	paths := make(map[string]bool, len(owners))
+	for _, owner := range owners {
+		paths[owner.ownerPath] = true
+	}
+	return paths
+}
+
+func splitCleanupOwnersV1(
+	owners []cleanupPlanItem,
+	outerPaths map[string]bool,
+) (outer, local []cleanupPlanItem) {
+	for _, owner := range owners {
+		if outerPaths[owner.ownerPath] {
+			outer = append(outer, owner)
+		} else {
+			local = append(local, owner)
+		}
+	}
+	return outer, local
 }
 
 func (p *cleanupPlanBuilder) popLoopScope() {
@@ -441,17 +552,108 @@ func (p *cleanupPlanBuilder) emitCleanupEdge(
 	for i := len(state.defers) - 1; i >= deferStart; i-- {
 		p.appendAction(state.defers[i], source)
 	}
+	deferredBindings := map[string]bool{}
+	for i := len(state.defers) - 1; i >= deferStart; i-- {
+		if state.defers[i].kind == cleanupKindDeferredOwned {
+			deferredBindings[state.defers[i].releaseBindingID] = true
+		}
+	}
 	for i := len(state.owners) - 1; i >= ownerStart; i-- {
 		item := state.owners[i]
 		if item.ownerPath == transferPath || state.moved[item.ownerPath] {
+			continue
+		}
+		if deferredBindings[item.releaseBindingID] {
 			continue
 		}
 		p.appendAction(item, source)
 	}
 }
 
+// deferredOwnedDropItemsV1 binds a direct body or a closed alternative body to
+// the live release generation that the lexical frame already owns.
+func (p *cleanupPlanBuilder) deferredOwnedDropItemsV1(
+	stmt *frontend.DeferStmt,
+	state cleanupPlanState,
+) ([]cleanupPlanItem, bool) {
+	if p == nil || p.builder == nil || stmt == nil || len(stmt.Body) == 0 {
+		return nil, false
+	}
+	if registration, closed := p.builder.conditionalDeferredSourcesV1[sourceString(stmt.At)]; closed {
+		shape, binding := registration.shape, registration.binding
+		if !plirOwnedAllocationSliceType(binding.TypeName) || len(binding.DropFlags) != 0 {
+			return nil, false
+		}
+		for index := len(state.owners) - 1; index >= 0; index-- {
+			owner := state.owners[index]
+			if owner.releaseBindingID != binding.ID || owner.ownerPath != shape.Owner {
+				continue
+			}
+			owner.kind = cleanupKindDeferredOwned
+			owner.source = sourceString(stmt.At)
+			owner.conditional = &shape
+			return []cleanupPlanItem{owner}, true
+		}
+		return nil, false
+	}
+	var items []cleanupPlanItem
+	for _, nested := range stmt.Body {
+		drop, ok := nested.(*frontend.DropStmt)
+		if !ok {
+			return nil, false
+		}
+		paths := p.builder.deferredOwnedDropPathsV1(drop)
+		if len(paths) == 0 {
+			return nil, false
+		}
+		for _, path := range paths {
+			binding, bound := p.builder.releaseBindingForValue(path)
+			if !bound && len(p.builder.conditionalDeferredSourcesV1) != 0 {
+				for index := len(state.owners) - 1; index >= 0; index-- {
+					if state.owners[index].ownerPath == path {
+						binding, bound = p.builder.releaseBindingByID[state.owners[index].releaseBindingID]
+						break
+					}
+				}
+			}
+			if !bound || !plirOwnedAllocationSliceType(binding.TypeName) {
+				return nil, false
+			}
+			found := false
+			for index := len(state.owners) - 1; index >= 0; index-- {
+				owner := state.owners[index]
+				if owner.releaseBindingID != binding.ID && owner.ownerPath != path {
+					continue
+				}
+				owner.kind = cleanupKindDeferredOwned
+				owner.source = sourceString(stmt.At)
+				items = append(items, owner)
+				found = true
+				break
+			}
+			if !found {
+				return nil, false
+			}
+		}
+	}
+	return items, len(items) != 0
+}
+
 func (p *cleanupPlanBuilder) appendAction(item cleanupPlanItem, source string) {
 	if item.kind == "" || source == "" {
+		return
+	}
+	item = p.optionalRootCleanupGenerationV2(item)
+	item = p.releaseDataflowCleanupGenerationV1(item)
+	if item.conditional != nil {
+		for _, arm := range []string{"then", "else"} {
+			p.actions = append(p.actions, CleanupAction{
+				Kind: item.kind, OwnerPath: item.ownerPath, Source: source,
+				Order: len(p.actions), ReleaseBindingID: item.releaseBindingID,
+				ReleaseDescriptorID: item.releaseDescriptorID,
+				DeferredSource:      item.source, DeferredArm: arm,
+			})
+		}
 		return
 	}
 	p.actions = append(p.actions, CleanupAction{
@@ -470,11 +672,18 @@ func (p *cleanupPlanBuilder) consumeParamOwners() []cleanupPlanItem {
 		return nil
 	}
 	var out []cleanupPlanItem
-	for _, param := range p.builder.fn.Decl.Params {
-		if param.Ownership != "consume" {
+	for index, param := range p.builder.fn.Decl.Params {
+		ownedInout := p.builder.fn.CanonicalAggregateReleaseV1 &&
+			semantics.InoutOwnedReleaseWritebackV1(p.builder.funcs[p.builder.fn.Name], index)
+		if param.Ownership != "consume" && !ownedInout {
 			continue
 		}
 		for _, path := range p.consumeParamOwnerPaths(param.Name) {
+			births := p.builder.releaseBirthByOwner[path]
+			if ownedInout && (len(births) == 0 || !strings.HasPrefix(
+				p.builder.releaseBindingByID[births[0]].BirthID, "entry:param:")) {
+				continue
+			}
 			if item, ok := p.nextReleaseOwnerItem(
 				path,
 				"entry:param:"+path,
@@ -554,21 +763,39 @@ func (p *cleanupPlanBuilder) nextReleaseOwnerItem(
 // same order the builder created the births in, so the cleanup frame retires
 // them in the reverse of that order.
 func (p *cleanupPlanBuilder) aggregateFieldReleaseOwnerItems(
-	stmt *frontend.LetStmt,
+	stmt frontend.Stmt,
+	name string,
 ) []cleanupPlanItem {
-	if p == nil || stmt == nil || stmt.Name == "" {
+	if p == nil || stmt == nil || name == "" {
 		return nil
 	}
-	source := sourceString(stmt.At)
 	var items []cleanupPlanItem
-	for _, path := range p.aggregateFieldOwnerPaths(stmt) {
-		item, born := p.nextReleaseOwnerItem(path, source)
+	for _, path := range p.aggregateFieldOwnerPaths(name) {
+		item, born := p.statementReleaseOwnerItemV1(path, stmt)
 		if !born {
 			continue
 		}
 		items = append(items, item)
 	}
 	return items
+}
+
+// Do not claim a later field birth when its aggregate is first initialized
+// from borrowed storage. The statement owns only the bindings it produced.
+func (p *cleanupPlanBuilder) statementReleaseOwnerItemV1(
+	path string, stmt frontend.Stmt,
+) (cleanupPlanItem, bool) {
+	births := p.builder.releaseBirthByOwner[path]
+	index := p.releaseBirthIndex[path]
+	if index >= len(births) {
+		return cleanupPlanItem{}, false
+	}
+	for _, id := range p.builder.releaseStatementBindings[stmt] {
+		if id == births[index] {
+			return p.nextReleaseOwnerItem(path, sourceString(stmt.Pos()))
+		}
+	}
+	return cleanupPlanItem{}, false
 }
 
 // aggregateFieldOwnerPaths names the field paths a let may have births under.
@@ -580,19 +807,9 @@ func (p *cleanupPlanBuilder) aggregateFieldReleaseOwnerItems(
 // else in this frame refers to it. Sorting keeps the plan deterministic for a
 // frame that ever adopts more than one.
 func (p *cleanupPlanBuilder) aggregateFieldOwnerPaths(
-	stmt *frontend.LetStmt,
+	name string,
 ) []string {
-	if literal, ok := stmt.Value.(*frontend.StructLitExpr); ok {
-		paths := make([]string, 0, len(literal.Fields))
-		for _, field := range literal.Fields {
-			paths = append(paths, stmt.Name+"."+field.Name)
-		}
-		return paths
-	}
-	if _, isCall := stmt.Value.(*frontend.CallExpr); !isCall {
-		return nil
-	}
-	prefix := stmt.Name + "."
+	prefix := name + "."
 	var paths []string
 	for path := range p.builder.releaseBirthByOwner {
 		if strings.HasPrefix(path, prefix) {
@@ -601,16 +818,6 @@ func (p *cleanupPlanBuilder) aggregateFieldOwnerPaths(
 	}
 	sort.Strings(paths)
 	return paths
-}
-
-func (p *cleanupPlanBuilder) markIdentityTransfer(
-	expr frontend.Expr,
-	state *cleanupPlanState,
-) {
-	if _, ok := expr.(*frontend.IdentExpr); !ok {
-		return
-	}
-	p.markTransferred(exprPath(expr), state)
 }
 
 // markAggregateEscape retires every owner a struct literal carries out of the
@@ -632,7 +839,20 @@ func (p *cleanupPlanBuilder) markAggregateEscape(
 	state *cleanupPlanState,
 ) {
 	literal, ok := expr.(*frontend.StructLitExpr)
-	if !ok || state == nil {
+	if state == nil {
+		return
+	}
+	if path := exprPath(expr); path != "" {
+		p.markTransferred(path, state)
+		for _, value := range p.builder.values {
+			name := strings.TrimPrefix(value.ID, "view:")
+			if value.Kind == ValueView && strings.HasPrefix(name, path+".") {
+				_, owner, _ := strings.Cut(value.Lifetime.Owner, ":")
+				p.markTransferred(owner, state)
+			}
+		}
+	}
+	if !ok {
 		return
 	}
 	for _, field := range literal.Fields {
@@ -688,6 +908,17 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 		for _, arg := range e.Args {
 			p.walkExprForTransfers(arg, state)
 		}
+		p.markConsumedAliasOwnerV1(sourceString(e.At), state)
+		for _, op := range p.builder.ops {
+			if op.Source != sourceString(e.At) || op.Kind != OpRelease {
+				continue
+			}
+			for _, use := range op.ReleaseUses {
+				binding := p.builder.releaseBindingByID[use.BindingID]
+				_, owner, _ := strings.Cut(binding.ValueID, ":")
+				p.markTransferred(owner, state)
+			}
+		}
 		sig, ok := p.funcSigForCleanupCall(e)
 		if !ok {
 			return
@@ -696,7 +927,24 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 			if i >= len(sig.ParamOwnership) || sig.ParamOwnership[i] != "consume" {
 				continue
 			}
-			p.markTransferred(exprPath(arg), state)
+			p.markAggregateEscape(arg, state)
+		}
+		for _, op := range p.builder.ops {
+			if op.Source != sourceString(e.At) || op.Kind != OpCall {
+				continue
+			}
+			for _, use := range op.ReleaseUses {
+				if use.Role != ReleaseUseProduce {
+					continue
+				}
+				binding := p.builder.releaseBindingByID[use.BindingID]
+				_, owner, _ := strings.Cut(binding.ValueID, ":")
+				for i := range state.owners {
+					if state.owners[i].ownerPath == owner {
+						p.releaseBirthIndex[owner]++
+					}
+				}
+			}
 		}
 	case *frontend.BinaryExpr:
 		p.walkExprForTransfers(e.Left, state)
@@ -728,6 +976,51 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 		for _, c := range e.Cases {
 			p.walkExprForTransfers(c.Guard, state)
 			p.walkExprForTransfers(c.Value, state)
+		}
+	}
+}
+
+// Retire a consumed Island's canonical owner even when the call names an
+// alias. Also retire a guarded root whose active payload the call consumes.
+// Other consume uses retain their parameter and inout cleanup rules: marking
+// every root transferred would discard an unrelated inout writeback owner.
+func (p *cleanupPlanBuilder) markConsumedAliasOwnerV1(
+	source string,
+	state *cleanupPlanState,
+) {
+	if p == nil || p.builder == nil || state == nil {
+		return
+	}
+	for _, op := range p.builder.ops {
+		if op.Source != source || op.Kind != OpCall {
+			continue
+		}
+		for _, use := range op.ReleaseUses {
+			if use.Role != ReleaseUseConsume {
+				continue
+			}
+			binding := p.builder.releaseBindingByID[use.BindingID]
+			if binding.TypeName == "island" {
+				_, owner, _ := strings.Cut(binding.ValueID, ":")
+				p.markTransferred(owner, state)
+				continue
+			}
+			for _, input := range op.Inputs {
+				value, found := p.builder.values[valueID(ValueView, input)]
+				// On the explicit v2 lane a payload binder moved out of an
+				// enum or optional is an exact alias of the leaf binding it
+				// names; consuming it retires that leaf like the leaf itself.
+				exactAlias := p.builder.fn.ExplicitMemoryRuntimeV2 &&
+					value.Provenance.Root == binding.ValueID
+				if !found || value.Lifetime.Owner != binding.ValueID ||
+					!exactAlias &&
+						!strings.HasPrefix(value.Provenance.Root, binding.ValueID+".") {
+					continue
+				}
+				_, owner, _ := strings.Cut(binding.ValueID, ":")
+				p.markTransferred(owner, state)
+				break
+			}
 		}
 	}
 }
@@ -868,6 +1161,16 @@ func verifyCleanupPlan(fn Function) error {
 		}
 		return nil
 	}
+	conditional := false
+	for _, action := range fn.CleanupPlan {
+		conditional = conditional || action.DeferredSource != "" ||
+			action.DeferredArm != "" || action.DeferredConditionOp != ""
+	}
+	if conditional {
+		if err := VerifyConditionalDeferredOwnedSlicesV1(fn); err != nil {
+			return err
+		}
+	}
 	seen := map[string]bool{}
 	for i, action := range fn.CleanupPlan {
 		if action.Order != i {
@@ -893,6 +1196,11 @@ func verifyCleanupPlan(fn Function) error {
 			)
 		}
 		key := action.Kind + "\x00" + action.OwnerPath + "\x00" + action.Source
+		if action.DeferredSource != "" {
+			// Only the exact verified pair has two alternative sites. Repeating
+			// either arm remains a duplicate; ordinary cleanup keys are unchanged.
+			key += "\x00" + action.DeferredArm
+		}
 		if seen[key] {
 			return fmt.Errorf(
 				"plir verifier: %s duplicate cleanup action %q for %q",

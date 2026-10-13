@@ -14,6 +14,7 @@ import (
 	lowerexpressions "tetra_language/compiler/internal/lower/expressions"
 	lowerlets "tetra_language/compiler/internal/lower/lets"
 	lowerrangeproof "tetra_language/compiler/internal/lower/rangeproof"
+	"tetra_language/compiler/internal/plir"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
@@ -88,10 +89,22 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 			return e.EnumType, nil
 		}
 		_, targetType, err := semantics.ResolveFieldAccessType(e, l.locals, l.globals, l.types)
-		if err != nil {
+		if err == nil {
+			return targetType, nil
+		}
+		baseType, baseErr := l.inferExprType(e.Base)
+		if baseErr != nil {
 			return "", err
 		}
-		return targetType, nil
+		baseInfo := l.types[baseType]
+		if baseInfo == nil {
+			return "", err
+		}
+		field, ok := baseInfo.FieldMap[e.Field]
+		if !ok {
+			return "", err
+		}
+		return field.TypeName, nil
 	case *frontend.IndexExpr:
 		elem, err := l.indexElemType(e.Base)
 		if err != nil {
@@ -119,6 +132,18 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 			return global.FunctionReturnType, nil
 		}
 		e = lowerCallExprWithBuiltinAlias(e)
+		if e.Name == "core.collection_new" {
+			if e.ResolvedType != "" {
+				return e.ResolvedType, nil
+			}
+			if len(e.TypeArgs) == 1 && e.TypeArgs[0].Name != "" {
+				return "[]" + e.TypeArgs[0].Name, nil
+			}
+			return "", fmt.Errorf(
+				"%s: collection_new expects one explicit element type",
+				frontend.FormatPos(e.At),
+			)
+		}
 		if e.Name == "core.recv_typed" {
 			if len(e.TypeArgs) != 1 {
 				return "", fmt.Errorf(
@@ -1157,6 +1182,50 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		} else if ok {
 			return l.emitActorStateLoadV2(target.Base, target.SlotCount, e.At), nil
 		}
+		if _, _, _, ok := splitFieldPathLower(e); !ok {
+			baseType, err := l.inferExprType(e.Base)
+			if err != nil {
+				return 0, err
+			}
+			baseInfo := l.types[baseType]
+			if baseInfo == nil {
+				return 0, fmt.Errorf(
+					"%s: unknown field base type '%s'",
+					frontend.FormatPos(e.At),
+					baseType,
+				)
+			}
+			field, ok := baseInfo.FieldMap[e.Field]
+			if !ok {
+				return 0, fmt.Errorf(
+					"%s: unknown field '%s'",
+					frontend.FormatPos(e.At),
+					e.Field,
+				)
+			}
+			slots, err := l.lowerExpr(e.Base)
+			if err != nil {
+				return 0, err
+			}
+			if slots != baseInfo.SlotCount {
+				return 0, fmt.Errorf(
+					"%s: field base slot mismatch",
+					frontend.FormatPos(e.At),
+				)
+			}
+			scratch := l.allocScratchSlots(slots)
+			for slot := slots - 1; slot >= 0; slot-- {
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratch + slot, Pos: e.At})
+			}
+			for slot := 0; slot < field.SlotCount; slot++ {
+				l.emit(ir.IRInstr{
+					Kind:  ir.IRLoadLocal,
+					Local: scratch + field.Offset + slot,
+					Pos:   e.At,
+				})
+			}
+			return field.SlotCount, nil
+		}
 		target, err := l.resolveLValue(e)
 		if err != nil {
 			return 0, err
@@ -1204,9 +1273,53 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if idxSlots != 1 {
 			return 0, fmt.Errorf("%s: index must be i32", frontend.FormatPos(e.At))
 		}
+		if handled, slots, err := l.lowerCollectionOptionalIndexV4(
+			e, elemType,
+		); handled || err != nil {
+			return slots, err
+		}
 		loadKind, ok := lowerIndexLoadKind(elemType, l.types)
 		if !ok {
-			return 0, lowerUnsupportedError(e.At, "unsupported index element type '%s'", elemType)
+			layout, slots, layoutOK := l.collectionIndexLayoutV1(e.Base, elemType)
+			if !layoutOK {
+				return 0, lowerUnsupportedError(
+					e.At,
+					"unsupported index element type '%s'",
+					elemType,
+				)
+			}
+			plans := l.takeCollectionProducePlansV1(e.At)
+			if len(plans) != 0 {
+				tokens, tokenErr := l.collectionPlanTokenLocalsV1(plans, layout.ownedLeaves)
+				if tokenErr != nil {
+					return 0, tokenErr
+				}
+				if len(tokens) == 1 && len(layout.ownedLeaves) == 1 &&
+					layout.ownedLeaves[0].Path == "" {
+					l.collectionTakeOwnerTokens[e] = tokens[0]
+				}
+				l.emitWithLeafPlansV1(ir.IRInstr{
+					Kind:                   ir.IRCollectionTakeV1,
+					ArgSlots:               slots,
+					CollectionStride:       layout.stride,
+					CollectionSlotOffsets:  layout.slotOffsets,
+					CollectionValueOffsets: layout.valueOffsets,
+					CollectionTokenOffsets: layout.tokenOffsets,
+					CollectionLiveOffsets:  layout.liveOffsets,
+					CollectionTokenLocals:  tokens,
+					Pos:                    e.At,
+				}, plans)
+				return slots, nil
+			}
+			l.emit(ir.IRInstr{
+				Kind:                  ir.IRCollectionLoadV1,
+				ArgSlots:              slots,
+				CollectionStride:      layout.stride,
+				CollectionSlotOffsets: layout.slotOffsets,
+				CollectionLiveOffsets: layout.liveOffsets,
+				Pos:                   e.At,
+			})
+			return slots, nil
 		}
 		if proofID, ok := l.activeWhileProofForIndex(e); ok {
 			l.emit(ir.IRInstr{Kind: uncheckedIndexLoadKind(loadKind), ProofID: proofID, Pos: e.At})
@@ -1535,6 +1648,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if slots, handled, err := l.lowerIslandConstantRemainderV2(e, leftType); handled {
+			return slots, err
+		}
 		leftSlots, err := l.lowerExpr(e.Left)
 		if err != nil {
 			return 0, err
@@ -1619,6 +1735,9 @@ func (l *lowerer) lowerAwaitCallV1(call *frontend.CallExpr) (int, error) {
 			l.physicalOwnerTokenABI.contract.LogicalDigest
 		point.CallerPhysicalCallABIDigest =
 			l.physicalOwnerTokenABI.contract.PhysicalDigest
+	}
+	if err := l.canonicalRelease.bindAsyncFrameV1(&point, releaseSource(call.At)); err != nil {
+		return 0, err
 	}
 	for _, callIndex := range callIndexes {
 		l.instrs[callIndex].HasAsyncSuspendPoint = true
@@ -1833,7 +1952,8 @@ func gSlotCount(typeName string, types map[string]*semantics.TypeInfo) int {
 func expressionMayBranch(expr frontend.Expr) bool {
 	switch value := expr.(type) {
 	case *frontend.BinaryExpr:
-		return value.Op == frontend.TokenAmpAmp || value.Op == frontend.TokenPipePipe || expressionMayBranch(value.Left) || expressionMayBranch(value.Right)
+		return value.Op == frontend.TokenAmpAmp || value.Op == frontend.TokenPipePipe ||
+			expressionMayBranch(value.Left) || expressionMayBranch(value.Right)
 	case *frontend.UnaryExpr:
 		return expressionMayBranch(value.X)
 	case *frontend.TryExpr:
@@ -1864,6 +1984,7 @@ func expressionMayBranch(expr frontend.Expr) bool {
 
 func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	sourceCall := e
+	e = l.consumeArgTemporaryCallV2(e)
 	if slots, ok, err := l.lowerEnumCaseConstructorCall(e, nil); ok {
 		return slots, err
 	}
@@ -1911,7 +2032,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	switch e.Name {
 	case "core.surface_inspector_enabled":
 		if len(e.Args) != 0 {
-			return 0, fmt.Errorf("%s: core.surface_inspector_enabled expects no arguments", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf(
+				"%s: core.surface_inspector_enabled expects no arguments", frontend.FormatPos(e.At),
+			)
 		}
 		value := int32(0)
 		if l.surfaceInspectorEnabled {
@@ -1958,11 +2081,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.surface_host_v2_abi_version":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_abi_version", 0)
 	case "core.surface_host_v2_window_create":
-		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_window_create", 3, 1)
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(
+			e, "__tetra_surface_host_v2_window_create", 3, 1,
+		)
 	case "core.surface_host_v2_window_destroy":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_window_destroy", 1)
 	case "core.surface_host_v2_wait_events":
-		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_wait_events", 4, 1)
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(
+			e, "__tetra_surface_host_v2_wait_events", 4, 1,
+		)
 	case "core.surface_host_v2_acquire_frame":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_acquire_frame", 4)
 	case "core.exec_v1_domain_open":
@@ -1982,7 +2109,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.surface_host_v2_cancel_frame":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_cancel_frame", 2)
 	case "core.surface_host_v2_resource_upload":
-		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_resource_upload", 6, 3)
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(
+			e, "__tetra_surface_host_v2_resource_upload", 6, 3,
+		)
 	case "core.surface_host_v2_resource_release":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_resource_release", 2)
 	case "core.surface_host_v2_present_damage":
@@ -2028,7 +2157,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.surface_v2_register_font":
 		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_v2_register_font", 5, 3)
 	case "core.surface_v2_register_font_pack":
-		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_v2_register_font_pack", 2, 1)
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(
+			e, "__tetra_surface_v2_register_font_pack", 2, 1,
+		)
 	case "core.surface_v2_release_font":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_release_font", 1)
 	case "core.surface_v2_shape_utf8":
@@ -2477,6 +2608,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		)
 		return 2, nil
 	case "core.recv_typed":
+		if slots, handled, err := l.lowerSendTypedOwnedV2(e); handled {
+			return slots, err
+		}
 		if len(e.Args) != 0 {
 			return 0, fmt.Errorf(
 				"%s: recv_typed expects 0 arguments",
@@ -2556,6 +2690,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		return info.SlotCount, nil
 	case "core.send_typed":
+		if slots, handled, err := l.lowerSendTypedOwnedV2(e); handled {
+			return slots, err
+		}
 		if len(e.Args) != 2 {
 			return 0, fmt.Errorf(
 				"%s: send_typed expects 2 arguments",
@@ -2752,10 +2889,16 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			return 0, err
 		}
 	}
+	guardedTransport, guardedConsume, err := l.guardedConsumedCallTransportV2(
+		e, callSig, physicalCallABI,
+	)
+	if err != nil {
+		return 0, err
+	}
 	spillArguments := physicalCallABI != nil &&
 		physicalCallABI.contract.RequiresMemDomain
 	for _, arg := range e.Args {
-		if expressionMayBranch(arg) {
+		if expressionMayBranch(arg) || l.isStagedConsumeArgTemporaryV2(arg) {
 			spillArguments = true
 			break
 		}
@@ -2766,6 +2909,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	}
 	spilled := make([]spilledArgument, 0, len(e.Args))
 	for i, arg := range e.Args {
+		if err := l.stageConsumeArgTemporaryV2(arg); err != nil {
+			return 0, err
+		}
+		argInstrStart := len(l.instrs)
 		var slots int
 		var err error
 		if hasCallSig && i < len(callSig.ParamTypes) {
@@ -2789,6 +2936,22 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if guardedConsume && i == guardedTransport.ParamIndex {
+			guardedTransport.SourceLoadIndex = argInstrStart
+			if slots != guardedTransport.RootSlots ||
+				len(l.instrs) != argInstrStart+slots {
+				return 0, canonicalReleaseUnsupported(e.Name,
+					"guarded consume source loads changed")
+			}
+			for slot := 0; slot < slots; slot++ {
+				instr := l.instrs[argInstrStart+slot]
+				if instr.Kind != ir.IRLoadLocal ||
+					instr.Local != guardedTransport.SourceRootLocal+slot {
+					return 0, canonicalReleaseUnsupported(e.Name,
+						"guarded consume source is not one physical root")
+				}
+			}
+		}
 		if spillArguments && slots > 0 {
 			base := l.allocScratchSlots(slots)
 			for slot := slots - 1; slot >= 0; slot-- {
@@ -2809,6 +2972,40 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.invalidateWhileRangeProofsForInoutArgs(e.Args, callSig.ParamOwnership)
 	}
 	switch e.Name {
+	case "core.collection_new":
+		if total != 1 {
+			return 0, fmt.Errorf(
+				"%s: collection_new expects one length argument",
+				frontend.FormatPos(e.At),
+			)
+		}
+		collectionType := e.ResolvedType
+		if collectionType == "" && len(e.TypeArgs) == 1 {
+			collectionType = "[]" + e.TypeArgs[0].Name
+		}
+		layout, ok := collectionOwnedLayoutV1(collectionType, l.types)
+		if !ok {
+			return 0, lowerUnsupportedError(
+				e.At,
+				"collection_new result type '%s' has no owned element layout",
+				collectionType,
+			)
+		}
+		instr, err := l.canonicalAllocationBirthInstr(
+			ir.IRCollectionMakeV1,
+			l.allocationNameForAnyBuiltinCall(e.Name, e.At),
+			e.At,
+		)
+		if err != nil {
+			return 0, err
+		}
+		annotateCollectionMakeLayoutV4(&instr, layout)
+		if instr.HasOwnerToken {
+			l.callResultOwnerTokens[sourceCall] = instr.OwnerTokenLocal
+			l.callResultOwnerTokens[e] = instr.OwnerTokenLocal
+		}
+		l.emit(instr)
+		return 2, nil
 	case "core.memrt_allocator":
 		if total != 1 {
 			return 0, fmt.Errorf(
@@ -3143,13 +3340,19 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				e.Name,
 			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRRawSliceFromParts,
-				Imm:  rawSliceElementShift(e.Name),
-				Pos:  e.At,
-			},
-		)
+		instr := ir.IRInstr{
+			Kind: ir.IRRawSliceFromParts,
+			Imm:  rawSliceElementShift(e.Name),
+			Pos:  e.At,
+		}
+		// A view over a borrowed raw allocation keeps the allocation's
+		// usable-byte limit: the backend traps when the view would reach
+		// past it. A foreign pointer has no bounds to keep.
+		if binding, hasBounds := l.memoryRawBorrowForExpr(e.Args[0]); hasBounds {
+			instr = memoryRawAccessInstrV1(ir.IRRawSliceFromParts, binding, true, e.At)
+			instr.Imm = rawSliceElementShift(e.Name)
+		}
+		l.emit(instr)
 		return 2, nil
 	case "core.slice_borrow_u8",
 		"core.slice_borrow_u16",
@@ -3253,11 +3456,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		l.emit(ir.IRInstr{
-			Kind:        ir.IRIslandNew,
-			ReleasePlan: releaseRef,
-			Pos:         e.At,
-		})
+		instr, err := l.islandCapabilityBirthV2(releaseRef, e.At)
+		if err != nil {
+			return 0, err
+		}
+		l.emit(instr)
 		return 1, nil
 	case "core.island_make_u8":
 		if total != 2 {
@@ -3342,7 +3545,24 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRIslandReset, Pos: e.At})
+		consumeRef, produceRef, _, hasToken, err := l.canonicalRelease.takeCallPlans(e.At)
+		if err != nil {
+			return 0, err
+		}
+		if l.canonicalRelease != nil &&
+			(consumeRef.PlanID == "" || produceRef.PlanID == "" || hasToken) {
+			return 0, canonicalReleaseUnsupported(l.canonicalRelease.name,
+				"island reset owner-return plan")
+		}
+		if err := l.emitClearConsumedIslandViewsV2(consumeRef, e.At); err != nil {
+			return 0, err
+		}
+		l.emit(ir.IRInstr{
+			Kind:               ir.IRIslandReset,
+			ReleaseConsumePlan: consumeRef,
+			ReleaseProducePlan: produceRef,
+			Pos:                e.At,
+		})
 		return 1, nil
 	case "core.mmio_read_i32":
 		if total != 2 {
@@ -4574,16 +4794,33 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				}
 			}
 		}
+		l.bindAggregateBorrowInoutViewTokensV2(e, physicalOwnerTokenABI)
 		if err := l.emitLinuxX64CallOwnerTokens(e, physicalOwnerTokenABI); err != nil {
 			return 0, err
+		}
+		if guardedConsume {
+			if err := l.guardedConsumedCallTokensV2(e, physicalOwnerTokenABI,
+				&guardedTransport); err != nil {
+				return 0, err
+			}
 		}
 		consumeRef, produceRef, produceTokenLocal, hasProduceToken, err :=
 			l.canonicalRelease.takeCallPlans(e.At)
 		if err != nil {
 			return 0, err
 		}
+		leafPlans := l.canonicalRelease.takeRemainingCallLeafPlansV1(e.At)
+		for _, plan := range leafPlans {
+			if plan.Role == plir.ReleaseUseConsume {
+				if err := l.emitClearConsumedIslandViewsV2(releasePlanIRRef(plan), e.At); err != nil {
+					return 0, err
+				}
+			}
+		}
 		consumeTokenLocal := 0
 		hasConsumeToken := false
+		consumeLeafPath := ""
+		consumeLeafDescriptor := ""
 		if consumeRef.PlanID != "" {
 			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(consumeRef)
 			if !ok {
@@ -4595,6 +4832,22 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			if binding.storage == canonicalReleaseStorageAllocation {
 				consumeTokenLocal = tokenLocal
 				hasConsumeToken = true
+			} else if binding.storage == canonicalReleaseStorageIsland {
+				if err := l.emitClearConsumedIslandViewsV2(consumeRef, e.At); err != nil {
+					return 0, err
+				}
+			} else if binding.composite {
+				leaf, found := l.canonicalRelease.compositeConsumeLeafForRef(consumeRef)
+				if !found || leaf.tokenLocal < 0 {
+					return 0, canonicalReleaseUnsupported(
+						l.canonicalRelease.name,
+						"composite call consume leaf",
+					)
+				}
+				consumeTokenLocal = leaf.tokenLocal
+				hasConsumeToken = true
+				consumeLeafPath = leaf.path
+				consumeLeafDescriptor = leaf.descriptorID
 			}
 		}
 		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
@@ -4620,7 +4873,13 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			HasOwnerToken:           hasProduceToken,
 			ConsumeOwnerTokenLocal:  consumeTokenLocal,
 			HasConsumeOwnerToken:    hasConsumeToken,
+			ReleaseLeafPath:         consumeLeafPath,
+			ReleaseLeafDescriptor:   consumeLeafDescriptor,
 			Pos:                     e.At,
+		}
+		if guardedConsume {
+			callInstr.HasGuardedConsumeTransportV2 = true
+			callInstr.GuardedConsumeTransportV2 = guardedTransport
 		}
 		if summary, ok := l.ownedThrowSummaryForCallName(e.Name); ok &&
 			sig.ThrowsType != "" &&
@@ -4657,9 +4916,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			callInstr.OwnershipDomain = summary.domain
 			callInstr.ReleaseKind = summary.releaseKind
 		}
-		l.emit(
-			callInstr,
-		)
+		l.emitWithLeafPlansV1(callInstr, leafPlans)
+		if guardedConsume {
+			guardedTransport.CallIndex = len(l.instrs) - 1
+			l.instrs[guardedTransport.CallIndex].GuardedConsumeTransportV2 = guardedTransport
+			proof := guardedTransport
+			proof.Tokens = append([]ir.IRGuardedConsumeTokenV2(nil),
+				guardedTransport.Tokens...)
+			l.canonicalRelease.guardedCallTransports[len(l.instrs)-1] = proof
+		}
 		if err := l.normalizeLinuxX64ThrowCallResultV3(
 			e,
 			sig,
@@ -4694,6 +4959,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				)
 			}
 			l.islandSliceOwnerTokens[binding.localName] = produceTokenLocal
+		}
+		if err := l.emitAggregateOverwriteDropsV1(e.At); err != nil {
+			return 0, err
 		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		if err := l.emitInoutSliceOwnerWritebacks(e, sig, e.At); err != nil {
@@ -5953,6 +6221,11 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		if hasOwnedCatchRelaySourcePlan {
 			l.emitCatchRelayUnselectedLocalCleanups(ownedCatchRelaySourcePlan, i, c.At)
 		}
+		// An arm that keeps an owner another arm consumed releases it on its
+		// own edge into the join.
+		if err := l.emitCanonicalReleaseCleanup("catch_case", c.At); err != nil {
+			return 0, err
+		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: c.At})
 	}
 
@@ -5991,6 +6264,11 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 	}
 	if hasOwnedCatchRelaySourcePlan && !ownedCatchRelayAlwaysThrows {
 		l.emitCatchRelayAllLocalCleanups(ownedCatchRelaySourcePlan, e.At)
+	}
+	// The success edge runs no arm, so it releases each owner a catch arm
+	// consumes: the canonical plan puts that cleanup on this edge only.
+	if err := l.emitCanonicalReleaseCleanup("catch_success", e.At); err != nil {
+		return 0, err
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: e.At})
 
@@ -7104,7 +7382,66 @@ func globalArrayBackingByteLen(
 		info.SlotCount == 1 {
 		return n * 4
 	}
+	if info, ok := types[elemType]; ok && info.CollectionValue != nil {
+		bytes := uint64(info.CollectionValue.ValueBytes) * uint64(n)
+		if bytes == 0 || bytes > uint64(^uint(0)>>1) {
+			return 0
+		}
+		return int(bytes)
+	}
 	return 0
+}
+
+type collectionIndexLayoutV1 struct {
+	stride       uint32
+	slotOffsets  []uint32
+	valueOffsets []uint32
+	tokenOffsets []uint32
+	liveOffsets  []uint32
+	ownedLeaves  []semantics.CollectionOwnedLeafLayoutV1
+}
+
+func (l *lowerer) collectionIndexLayoutV1(
+	base frontend.Expr,
+	elemType string,
+) (collectionIndexLayoutV1, int, bool) {
+	baseType, err := l.inferExprType(base)
+	if err != nil {
+		return collectionIndexLayoutV1{}, 0, false
+	}
+	baseInfo := l.types[baseType]
+	elemInfo := l.types[elemType]
+	if baseInfo == nil || elemInfo == nil || baseInfo.CollectionElement == nil ||
+		elemInfo.SlotCount < 2 {
+		return collectionIndexLayoutV1{}, 0, false
+	}
+	layout := baseInfo.CollectionElement
+	stride := layout.Stride
+	live := make([]uint32, 0, len(layout.OwnedLeaves))
+	values := make([]uint32, 0, len(layout.OwnedLeaves))
+	tokens := make([]uint32, 0, len(layout.OwnedLeaves))
+	leaves := []semantics.CollectionOwnedLeafLayoutV1(nil)
+	if baseInfo.Kind == semantics.TypeArray {
+		stride = layout.ValueBytes
+	} else {
+		for _, leaf := range layout.OwnedLeaves {
+			values = append(values, leaf.ValueOffset)
+			tokens = append(tokens, leaf.TokenOffset)
+			live = append(live, leaf.LiveOffset)
+		}
+		leaves = append(leaves, layout.OwnedLeaves...)
+	}
+	if stride == 0 || len(layout.ValueSlotOffsets) != elemInfo.SlotCount {
+		return collectionIndexLayoutV1{}, 0, false
+	}
+	return collectionIndexLayoutV1{
+		stride:       stride,
+		slotOffsets:  append([]uint32(nil), layout.ValueSlotOffsets...),
+		valueOffsets: values,
+		tokenOffsets: tokens,
+		liveOffsets:  live,
+		ownedLeaves:  leaves,
+	}, elemInfo.SlotCount, true
 }
 
 func (l *lowerer) emitGlobalFunctionValueInitIfNeeded(
@@ -7620,6 +7957,10 @@ func (l *lowerer) emitCopyLoop(
 	proofID string,
 	pos frontend.Position,
 ) {
+	if l.emitCopyBulkProofLoopV1(srcPtr, srcLen, dstPtr, dstLen,
+		loadKind, storeKind, proofID, pos) {
+		return
+	}
 	index := l.allocScratchSlots(1)
 	value := l.allocScratchSlots(1)
 	startLabel := l.newLabel()

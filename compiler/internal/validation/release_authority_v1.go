@@ -15,11 +15,20 @@ import (
 // CFG equivalence. A pass that deliberately rewrites the lifecycle needs an
 // explicit canonical plan delta, not a relaxation of this check.
 func validateReleaseAuthorityV1(before, after ir.IRFunc) error {
+	if before.NativeIslandCapabilityV2 != after.NativeIslandCapabilityV2 {
+		return fmt.Errorf("translation validation: %s Island capability lane changed", before.Name)
+	}
+	if err := validateIslandExplicitSelectionV2(before, after); err != nil {
+		return err
+	}
 	if !reflect.DeepEqual(before.OwnedParams, after.OwnedParams) {
 		return fmt.Errorf(
 			"translation validation: %s entry release authority changed",
 			before.Name,
 		)
+	}
+	if err := validateReleaseGuardPredicatesV1(before, after); err != nil {
+		return err
 	}
 	beforeEvents := releaseAuthorityEventsV1(before)
 	afterEvents := releaseAuthorityEventsV1(after)
@@ -33,7 +42,7 @@ func validateReleaseAuthorityV1(before, after ir.IRFunc) error {
 		)
 	}
 	for index := range beforeEvents {
-		if beforeEvents[index] != afterEvents[index] {
+		if !reflect.DeepEqual(beforeEvents[index], afterEvents[index]) {
 			return fmt.Errorf(
 				"translation validation: %s release authority changed at event %d",
 				before.Name,
@@ -57,6 +66,7 @@ type releaseAuthorityEventV1 struct {
 	producePlan     ir.IRReleasePlanRefV1
 	transferPlan    ir.IRReleasePlanRefV1
 	consumePlan     ir.IRReleasePlanRefV1
+	islandResults   []ir.IRIslandResultPlanV2
 	ownerToken      bool
 	consumeToken    bool
 	ownershipDomain ir.IROwnershipDomain
@@ -77,6 +87,7 @@ func releaseAuthorityEventsV1(fn ir.IRFunc) []releaseAuthorityEventV1 {
 			producePlan:     instr.ReleaseProducePlan,
 			transferPlan:    instr.ReleaseTransferPlan,
 			consumePlan:     instr.ReleaseConsumePlan,
+			islandResults:   instr.IslandResultPlansV2,
 			ownerToken:      instr.HasOwnerToken,
 			consumeToken:    instr.HasConsumeOwnerToken,
 			ownershipDomain: instr.OwnershipDomain,

@@ -1039,8 +1039,8 @@ func TestMatrixMultiplyMainPlanFromStackIRAcceptsExactP25MatrixMultiplyMain(
 		plan.CFillProofID != "proof:while-const:i:c:12:9" ||
 		plan.ARowKProofID != "proof:affine-const:row_k:a:24:38" ||
 		plan.BKColProofID != "proof:affine-const:k_col:b:24:55" ||
-		plan.CRowColProofID != "proof:affine-const:row_col:c:26:19" ||
-		plan.CModuloProofID != "proof:modulo:modulo_const:c:29:37" ||
+		plan.CRowColProofID != "proof:affine-const:row_col:c:26:17" ||
+		plan.CModuloProofID != "proof:modulo:modulo_const:c:29:35" ||
 		plan.BoundsChecks != 7 {
 		t.Fatalf("matrix_multiply proof/bounds mismatch: %#v", plan)
 	}
@@ -1054,8 +1054,8 @@ func TestMatrixMultiplyMainPlanFromStackIRAcceptsExactP25MatrixMultiplyMain(
 		"index_load",
 		"proof:affine-const:row_k:a:24:38",
 		"proof:affine-const:k_col:b:24:55",
-		"proof:affine-const:row_col:c:26:19",
-		"proof:modulo:modulo_const:c:29:37",
+		"proof:affine-const:row_col:c:26:17",
+		"proof:modulo:modulo_const:c:29:35",
 		"return uses:return_success",
 		"return uses:return_failure",
 	} {
@@ -1137,6 +1137,22 @@ func TestMatrixMultiplyMainPlanFromStackIRRejectsNearMisses(t *testing.T) {
 			name: "inserted_call",
 			fn: func() ir.IRFunc {
 				return insertCall(matrixMultiplyMainStackIRFunc())
+			},
+		},
+		{
+			name: "wrong_c_store_proof_site",
+			fn: func() ir.IRFunc {
+				fn := matrixMultiplyMainStackIRFunc()
+				fn.Instrs[110].ProofID = "proof:affine-const:row_col:c:26:19"
+				return fn
+			},
+		},
+		{
+			name: "wrong_c_modulo_proof_site",
+			fn: func() ir.IRFunc {
+				fn := matrixMultiplyMainStackIRFunc()
+				fn.Instrs[129].ProofID = "proof:modulo:modulo_const:c:29:37"
+				return fn
 			},
 		},
 		{
@@ -4836,7 +4852,7 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRLoadLocal, Local: 10},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRLoadLocal, Local: 12},
-			{Kind: ir.IRIndexStoreI32, ProofID: "proof:affine-const:row_col:c:26:19"},
+			{Kind: ir.IRIndexStoreI32, ProofID: "proof:affine-const:row_col:c:26:17"},
 			{Kind: ir.IRLoadLocal, Local: 10},
 			{Kind: ir.IRConstI32, Imm: 1},
 			{Kind: ir.IRAddI32},
@@ -4857,7 +4873,7 @@ func matrixMultiplyMainStackIRFunc() ir.IRFunc {
 			{Kind: ir.IRModI32},
 			{
 				Kind:    ir.IRIndexLoadI32Unchecked,
-				ProofID: "proof:modulo:modulo_const:c:29:37",
+				ProofID: "proof:modulo:modulo_const:c:29:35",
 			},
 			{Kind: ir.IRAddI32},
 			{Kind: ir.IRStoreLocal, Local: 7},

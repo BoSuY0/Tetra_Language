@@ -313,39 +313,22 @@ func emitDropFinishSpan(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e := ctx.e
 	emitDropLoadCurrentTLSForTelemetry(ctx)
 	emitDropSelectSpanCacheClass(ctx)
-	// Scan every block state before decommit so freeing one local block can
-	// never revoke resident pages that still contain a live neighbor.
-	e.MovRaxFromRbpDisp(dropLocalSpanBlockTable)
-	e.MovMem64RbpDispRax(dropLocalSpanCursor)
-	e.MovRaxFromRbpDisp(dropLocalSpanBlockCount)
-	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
-	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanBlockTable)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(dropLocalSpanEnd)
-	loopAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(dropLocalSpanCursor)
-	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanEnd)
-	e.Emit(0x48, 0x39, 0xd0)
-	emptyAt := e.JaeRel32()
-	emitWorkerMovRdxFromRbpDisp(e, dropLocalSpanBlockRecord)
-	e.Emit(0x48, 0x39, 0xd0)
-	skipCurrentAt := e.JzRel32()
-	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(0)
-	e.TestEaxEax()
-	occupiedAt := e.JnzRel32()
-	patchMemoryRuntimeJump(e, skipCurrentAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(dropLocalSpanCursor)
-	e.AddRaxImm32(linuxX64MemorySpanBlockRecordBytes)
-	e.MovMem64RbpDispRax(dropLocalSpanCursor)
-	loopJumpAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
-
-	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
+	// Scan every other block state before decommit so freeing one local
+	// block can never revoke resident pages that still contain a live
+	// neighbor.
+	occupied := emitSpanOtherRecordsOccupiedScan(
+		e,
+		dropLocalSpanBlockTable,
+		dropLocalSpanBlockRecord,
+		dropLocalSpanBlockCount,
+	)
 	emitDropDecommitEmptySpan(ctx, cacheEnabled)
 	committedAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, occupiedAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, committedAt, len(e.Buf))
+	occupiedAt := len(e.Buf)
+	for _, jump := range occupied {
+		patchMemoryRuntimeJump(e, jump, occupiedAt)
+	}
+	patchMemoryRuntimeJump(e, committedAt, occupiedAt)
 	emitDropFreeSpanBlockAndReturn(ctx)
 }
 

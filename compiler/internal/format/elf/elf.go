@@ -18,10 +18,13 @@ type Image struct {
 	// BSSSize bytes of zero NOBITS memory follow the writable data at BSSAlign
 	// without occupying file bytes. LifecycleV1 images carve their own fixed
 	// NOBITS regions instead and leave these zero.
-	BSSSize           int
-	BSSAlign          int
-	LifecycleV1       bool
-	Lifecycle         *LifecycleMetadataV1
+	BSSSize     int
+	BSSAlign    int
+	LifecycleV1 bool
+	Lifecycle   *LifecycleMetadataV1
+	// ActorTaskNOBITSV2 selects a separate, exact two-region lifecycle
+	// geometry. It is a layout request, never a source or capability proof.
+	ActorTaskNOBITSV2 *ActorTaskNOBITSRequestV2
 	EntryOffset       uint64
 	DynamicImports    []DynamicImport
 	DynamicCallRelocs []DynamicCallReloc
@@ -68,6 +71,9 @@ type LinuxX64LayoutInfo struct {
 	// BSSOffset is the file-relative offset a generic NOBITS region would start
 	// at; it is zero for LifecycleV1 images and for images without one.
 	BSSOffset int
+	// These are nonzero only for the explicit Actor/Task successor layout.
+	ActorTaskLocatorOffset int
+	ActorTaskTicketOffset  int
 }
 
 type LinuxX32LayoutInfo struct {
@@ -227,76 +233,106 @@ func LinuxX86LayoutV8(codeSize, rdataSize, dataSize int) LinuxX86LayoutInfo {
 }
 
 func WriteELF64LinuxX64(path string, img *Image) error {
+	if img != nil && img.ActorTaskNOBITSV2 != nil &&
+		(!img.LifecycleV1 || img.BSSSize != 0 || img.BSSAlign != 0) {
+		return fmt.Errorf("Actor/Task lifecycle NOBITS request is not an exact lifecycle image")
+	}
+	if img != nil && (len(img.DynamicImports) != 0 || len(img.DynamicCallRelocs) != 0) &&
+		!img.LifecycleV1 {
+		return writeELF64LinuxX64Dynamic(path, img)
+	}
+	raw, err := renderELF64LinuxX64StaticV3(img)
+	if err != nil {
+		return err
+	}
+	return writeExecutableFile(path, raw)
+}
+
+// renderELF64LinuxX64StaticV3 is shared by the legacy writer and the private
+// frozen-image path. It does not publish its mutable buffer to a caller.
+func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	if img == nil {
-		return fmt.Errorf("missing ELF image")
+		return nil, fmt.Errorf("missing ELF image")
+	}
+	if img.ActorTaskNOBITSV2 != nil &&
+		(!img.LifecycleV1 || img.BSSSize != 0 || img.BSSAlign != 0) {
+		return nil, fmt.Errorf("Actor/Task lifecycle NOBITS request is not an exact lifecycle image")
 	}
 	if len(img.DynamicImports) != 0 || len(img.DynamicCallRelocs) != 0 {
 		if img.LifecycleV1 {
-			return fmt.Errorf("dynamic ELF lifecycle NOBITS is not permitted")
+			return nil, fmt.Errorf("dynamic ELF lifecycle NOBITS is not permitted")
 		}
-		return writeELF64LinuxX64Dynamic(path, img)
+		return nil, fmt.Errorf("frozen static ELF cannot contain dynamic imports")
 	}
 	if img.EntryOffset > uint64(len(img.Code)) {
-		return fmt.Errorf("entry offset out of range")
+		return nil, fmt.Errorf("entry offset out of range")
 	}
 	if img.LifecycleV1 {
 		if err := validateLifecycleMetadataV1(img); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	layout := LinuxX64LayoutV8(
-		len(img.Code),
-		len(img.RData),
-		len(img.Data),
-		img.LifecycleV1,
-		NOBITSRequest{Size: img.BSSSize, Align: img.BSSAlign},
-	)
+	var layout LinuxX64LayoutInfo
+	if img.ActorTaskNOBITSV2 != nil {
+		var err error
+		layout, err = LinuxX64ActorTaskLifecycleLayoutV2(
+			len(img.Code), len(img.RData), len(img.Data),
+		)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		layout = LinuxX64LayoutV8(
+			len(img.Code), len(img.RData), len(img.Data), img.LifecycleV1,
+			NOBITSRequest{Size: img.BSSSize, Align: img.BSSAlign},
+		)
+	}
 	entry := uint64(LinuxX64BaseVaddr+layout.CodeOffset) + img.EntryOffset
 
 	var buf bytes.Buffer
 	eIdent := [16]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}
 	if _, err := buf.Write(eIdent[:]); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(2)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(0x3E)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint32(1)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(entry)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(64)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(0)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint32(0)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(64)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(56)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(3)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(0)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(0)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint16(0)); err != nil {
-		return err
+		return nil, err
 	}
 
 	const (
@@ -307,130 +343,131 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 	)
 
 	if err := writeLE(&buf, uint32(ptLoad)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint32(pfR|pfX)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(0)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.RDataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.RDataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(0x1000)); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := writeLE(&buf, uint32(ptLoad)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint32(pfR)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.RDataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.RDataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.RDataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(len(img.RData))); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(len(img.RData))); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(0x1000)); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := writeLE(&buf, uint32(ptLoad)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint32(pfR|pfW)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.DataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.DataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.DataOffset)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.DataFileSize)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.DataMemorySize)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeLE(&buf, uint64(0x1000)); err != nil {
-		return err
+		return nil, err
 	}
 
 	if buf.Len() > layout.CodeOffset {
-		return fmt.Errorf("unexpected header size")
+		return nil, fmt.Errorf("unexpected header size")
 	}
 	pad := make([]byte, layout.CodeOffset-buf.Len())
 	if _, err := buf.Write(pad); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := buf.Write(img.Code); err != nil {
-		return err
+		return nil, err
 	}
 	if buf.Len() > layout.RDataOffset {
-		return fmt.Errorf("unexpected text size")
+		return nil, fmt.Errorf("unexpected text size")
 	}
 	if _, err := buf.Write(make([]byte, layout.RDataOffset-buf.Len())); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := buf.Write(img.RData); err != nil {
-		return err
+		return nil, err
 	}
 	if buf.Len() > layout.DataOffset {
-		return fmt.Errorf("unexpected rdata size")
+		return nil, fmt.Errorf("unexpected rdata size")
 	}
 	dataPad := make([]byte, layout.DataOffset-buf.Len())
 	if _, err := buf.Write(dataPad); err != nil {
-		return err
+		return nil, err
 	}
 	if len(img.Data) > 0 {
 		if _, err := buf.Write(img.Data); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if buf.Len() > layout.FileSize {
-		return fmt.Errorf("unexpected data size")
+		return nil, fmt.Errorf("unexpected data size")
 	}
 	if _, err := buf.Write(make([]byte, layout.FileSize-buf.Len())); err != nil {
-		return err
+		return nil, err
 	}
 
 	imageBytes := buf.Bytes()
 	if img.LifecycleV1 {
 		var err error
-		imageBytes, err = appendLifecycleELF64MetadataV1(imageBytes, img, layout)
+		if img.ActorTaskNOBITSV2 != nil {
+			imageBytes, err = appendLifecycleActorTaskELF64MetadataV2(imageBytes, img, layout)
+		} else {
+			imageBytes, err = appendLifecycleELF64MetadataV1(imageBytes, img, layout)
+		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if err := writeExecutableFile(path, imageBytes); err != nil {
-		return err
-	}
-	return nil
+	return append([]byte(nil), imageBytes...), nil
 }
 
 func validateLifecycleMetadataV1(img *Image) error {

@@ -101,6 +101,104 @@ uses alloc, mem:
 	)
 }
 
+func TestDefaultLaneCopyAllocationsKeepDistinctCarrierEvidenceV1(t *testing.T) {
+	prog := checkedPLIRProgram(t, `
+func main() -> Int uses alloc, mem:
+    var s: String = "abc".copy()
+    s = "defg".copy()
+    return s.len - 4
+`)
+	fn := findFunction(t, prog, "main")
+	allocations := map[string]bool{}
+	for _, value := range fn.Values {
+		if value.Kind == ValueAllocIntent {
+			allocations[value.ID] = true
+		}
+	}
+	if len(allocations) != 2 || !allocations["alloc_intent:s"] {
+		t.Fatalf("copy allocation values = %#v, want two sites including s\n%s", allocations,
+			FormatText(prog))
+	}
+	for allocation := range allocations {
+		name := strings.TrimPrefix(allocation, "alloc_intent:")
+		found := false
+		for _, guard := range fn.ProofGuards {
+			if strings.HasPrefix(guard.ID, "proof:copy-loop:"+name+":") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("copy allocation %q has no matching proof guard\n%s", allocation,
+				FormatText(prog))
+		}
+	}
+}
+
+func TestDefaultLaneCopyAggregatesKeepAllocationCarriersV1(t *testing.T) {
+	tests := []struct {
+		name       string
+		source     string
+		function   string
+		wantKind   OperationKind
+		wantOutput string
+		wantCount  int
+	}{
+		{
+			name: "optional injection",
+			source: `
+func main() -> Int uses alloc, mem:
+    let s: String? = "abc".copy()
+    return 0
+`,
+			function:   "main",
+			wantKind:   OpAggregate,
+			wantOutput: "s",
+			wantCount:  1,
+		},
+		{
+			name: "match result",
+			source: `
+enum Choice:
+    case left
+    case right
+func pick(c: Choice) -> String uses alloc, mem:
+    let s: String = match c:
+    case Choice.left:
+        "a".copy()
+    case Choice.right:
+        "bb".copy()
+    return s
+func main() -> Int:
+    return 0
+`,
+			function:   "pick",
+			wantKind:   OpAssign,
+			wantOutput: "__match_expr_result_6_21",
+			wantCount:  2,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			prog := checkedPLIRProgram(t, test.source)
+			fn := findFunction(t, prog, test.function)
+			count := 0
+			for _, op := range fn.Ops {
+				if op.Kind != test.wantKind || len(op.Outputs) != 1 ||
+					op.Outputs[0] != test.wantOutput || len(op.Inputs) != 1 ||
+					!strings.HasPrefix(op.Inputs[0], "copy_") {
+					continue
+				}
+				count++
+			}
+			if count != test.wantCount {
+				t.Fatalf("carrier operations = %d, want %d\n%s", count, test.wantCount,
+					FormatText(prog))
+			}
+		})
+	}
+}
+
 func TestFunctionSummaryRecordsBorrowReturnOwnership(t *testing.T) {
 	prog := checkedPLIRProgram(t, `
 func view_bytes(xs: borrow []u8) -> borrow []u8:

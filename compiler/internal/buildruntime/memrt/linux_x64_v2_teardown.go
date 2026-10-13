@@ -414,6 +414,17 @@ func emitTeardownRetry(ctx memoryRuntimeLifecycleEmitter, fatal *[]int) {
 func emitTeardownAdvanceStage(ctx memoryRuntimeLifecycleEmitter, fatal *[]int) {
 	e := ctx.e
 	emitFreezeLoadEax(e, freezeRegMutable, linuxX64MemoryManifestStageOffset)
+	e.TestEaxEax()
+	notIslandAt := e.JnzRel32()
+	// No retained backing may remain when its stage completes. The owner
+	// mapping is sealed and stays unchanged until external-owner teardown.
+	for _, offset := range []int{linuxX64MemoryRootIslandDebugReservedVirtualBytesOffset,
+		linuxX64MemoryRootIslandDebugReservedMappingCountOffset,
+		linuxX64MemoryRootIslandDebugRetainedVirtualBytesOffset,
+		linuxX64MemoryRootIslandDebugRetainedMappingCountOffset} {
+		emitFreezeRequireZero(e, freezeRegRoot, offset, 8, fatal)
+	}
+	patchMemoryRuntimeJump(e, notIslandAt, len(e.Buf))
 	e.MovEcxEax()
 	e.MovEaxImm32(1)
 	e.Emit(0x48, 0xd3, 0xe0) // shl rax, cl
@@ -540,6 +551,7 @@ func emitMemoryRuntimeShutdownFrozenPlan(ctx memoryRuntimeLifecycleEmitter) {
 
 	// Success: first success releases QUIESCING3 -> TEARDOWN_RETRY4.
 	patchMemoryRuntimeJump(e, successAt, len(e.Buf))
+	emitTeardownIslandGovernorRelease(e)
 	e.Emit(0x48, 0x85, 0xed) // test rbp, rbp
 	notFirstAt := e.JnzRel32()
 	e.MovEaxImm32(linuxX64MemoryRootStateQuiescing)
@@ -703,6 +715,43 @@ func emitTeardownIslandRowCheck(ctx memoryRuntimeLifecycleEmitter, fatal *[]int)
 	emitFreezeLoadRax(e, teardownRegRow, linuxX64MemoryPlanEntryLengthOffset)
 	emitFreezeRequireRegNonzero(e, freezeRegRax, fatal)
 	emitFreezeRequireRegPageAligned(e, freezeRegRax, fatal)
+	emitTeardownIslandGovernorCheck(e, fatal)
 	e.Emit(0xc7, 0x44, 0x24, byte(teardownFramePointerOffset)) // mov dword [rsp+ptr], 0
 	emitMemoryRuntimeUint32(e, 0)
+}
+
+// Each retained munmap owns one mapping credit and exactly its mapped extent.
+// Check the paired counters before the syscall; a failed syscall changes none.
+func emitTeardownIslandGovernorCheck(e *x64.Emitter, fatal *[]int) {
+	emitFreezeLoadRax(e, freezeRegRoot, linuxX64MemoryRootIslandDebugRetainedMappingCountOffset)
+	emitFreezeRequireRegNonzero(e, freezeRegRax, fatal)
+	emitFreezeMem(e, true, 0x3b, 0, freezeRegRoot,
+		linuxX64MemoryRootIslandDebugReservedMappingCountOffset)
+	*fatal = append(*fatal, e.JnzRel32())
+	emitFreezeLoadRax(e, freezeRegRoot, linuxX64MemoryRootIslandDebugRetainedVirtualBytesOffset)
+	emitFreezeMem(e, true, 0x3b, 0, freezeRegRoot,
+		linuxX64MemoryRootIslandDebugReservedVirtualBytesOffset)
+	*fatal = append(*fatal, e.JnzRel32())
+	emitFreezeMem(e, true, 0x3b, 0, teardownRegRow, linuxX64MemoryPlanEntryLengthOffset)
+	*fatal = append(*fatal, emitTeardownJcc(e, teardownJb))
+}
+
+// The successful syscall is the commit point. Debit once without touching the
+// now-unmapped backing or the sealed owner. The frozen plan and cursor remain
+// the retry authority, so later stages cannot repeat this release.
+func emitTeardownIslandGovernorRelease(e *x64.Emitter) {
+	emitFreezeLoadEax(e, teardownRegRow, linuxX64MemoryPlanEntryStageOffset)
+	e.TestEaxEax()
+	notIslandAt := e.JnzRel32()
+	for _, offset := range []int{linuxX64MemoryRootIslandDebugReservedMappingCountOffset,
+		linuxX64MemoryRootIslandDebugRetainedMappingCountOffset} {
+		emitFreezeMem(e, true, 0x83, 5, freezeRegRoot, offset) // sub qword [root+offset],1
+		e.Emit(1)
+	}
+	emitFreezeLoadRax(e, teardownRegRow, linuxX64MemoryPlanEntryLengthOffset)
+	for _, offset := range []int{linuxX64MemoryRootIslandDebugReservedVirtualBytesOffset,
+		linuxX64MemoryRootIslandDebugRetainedVirtualBytesOffset} {
+		emitFreezeMem(e, true, 0x29, 0, freezeRegRoot, offset) // sub [root+offset],rax
+	}
+	patchMemoryRuntimeJump(e, notIslandAt, len(e.Buf))
 }

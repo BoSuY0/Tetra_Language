@@ -9,8 +9,8 @@ import (
 // refused the shape and so did this proof, for different reasons written years
 // apart: the scan refused any mention of the owner before a loop body, and the
 // inert opcode list here refused for_slice as a region the CFG had not
-// expanded. The CFG expanded it some slices ago -- canonicalBranchDiamond
-// MaterializedCFGV1 stopped rejecting it then -- and the opcode list had not
+// expanded. The CFG expanded it some slices ago -- the materialized-CFG
+// check stopped rejecting it then -- and the opcode list had not
 // caught up.
 //
 // These tests pin what the proof now rests on: a materialized for loop whose
@@ -54,22 +54,14 @@ func main() -> Int:
 `
 
 func TestCanonicalBranchDiamondProofAcceptsAnIteratedOwner(t *testing.T) {
-	fn := findFunction(t, blockLocalProgram(t, iteratedOwnerProgram), "main")
-	if err := verifyCanonicalBranchDiamondReleaseLifecycleV1(fn); err != nil {
-		t.Fatalf("verifyCanonicalBranchDiamondReleaseLifecycleV1 = %v, want nil", err)
+	fn := findFunction(t, dataflowBlockLocalProgram(t, iteratedOwnerProgram), "main")
+	if err := verifyCanonicalReleaseLifecycleV1(fn); err != nil {
+		t.Fatalf("verifyCanonicalReleaseLifecycleV1 = %v, want nil", err)
 	}
-	if !ReleaseLifecycleHasCanonicalBranchDiamondReleaseV1(fn) {
-		t.Fatal("ReleaseLifecycleHasCanonicalBranchDiamondReleaseV1 = false, want true")
+	if !ReleaseLifecycleHasCanonicalDataflowReleaseV1(fn) {
+		t.Fatal("ReleaseLifecycleHasCanonicalDataflowReleaseV1 = false, want true")
 	}
 
-	// Neither other proof may be what accepted it, or these assertions would
-	// say nothing about the branch proof.
-	if verifyCanonicalLoopLocalAllocationDropLifecycle(fn) == nil {
-		t.Fatal("the loop proof accepted the fixture")
-	}
-	if verifyCanonicalBlockLocalReleaseLifecycleV1(fn) == nil {
-		t.Fatal("the block-local proof accepted the fixture")
-	}
 	if err := VerifyFunction(fn); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)
 	}
@@ -80,7 +72,7 @@ func TestCanonicalBranchDiamondProofAcceptsAnIteratedOwner(t *testing.T) {
 // body and an edge past the loop, a backedge out of the body, and the release
 // in the block after the loop.
 func TestIteratedOwnerReleaseSitsAfterAMaterializedLoop(t *testing.T) {
-	fn := findFunction(t, blockLocalProgram(t, iteratedOwnerProgram), "main")
+	fn := findFunction(t, dataflowBlockLocalProgram(t, iteratedOwnerProgram), "main")
 	cfgAssertNoBoundary(t, fn)
 	header := cfgFidelityOnlyBlockOfKind(t, fn, "for_header")
 	body := cfgFidelityOnlyBlockOfKind(t, fn, "for_body")
@@ -134,27 +126,27 @@ func TestIteratedOwnerReleaseSitsAfterAMaterializedLoop(t *testing.T) {
 // and a release. A call in the same window is still refused, in the same
 // function, so the difference is the opcode and not the fixture.
 func TestIteratedOwnerWindowStillRejectsACall(t *testing.T) {
-	fn := findFunction(t, blockLocalProgram(t, iteratedOwnerProgram), "main")
+	fn := findFunction(t, dataflowBlockLocalProgram(t, iteratedOwnerProgram), "main")
 	unwinding := findFunction(
 		t,
-		blockLocalProgram(t, iteratedOwnerThrowingProgram),
+		dataflowBlockLocalProgram(t, iteratedOwnerThrowingProgram),
 		"run",
 	)
-	spliced := spliceOperationAfterBirth(t, unwinding, OpCall, "spliced_call")
-	err := verifyCanonicalBranchDiamondReleaseLifecycleV1(spliced)
+	spliced := dataflowSpliceOperationAfterBirth(t, unwinding, OpCall, "spliced_call")
+	err := verifyCanonicalReleaseLifecycleV1(spliced)
 	if err == nil {
 		t.Fatal("the proof accepted a call in a window that spans a loop")
 	}
-	if !strings.Contains(err.Error(), "window can be skipped by call") {
+	if !strings.Contains(err.Error(), "unmaterialized call unwind") {
 		t.Fatalf("error = %q, want the skippable-window rejection", err)
 	}
-	boundary := spliceOperationAfterBirth(
+	boundary := dataflowSpliceOperationAfterBirth(
 		t,
 		fn,
 		OpControlFlowBoundary,
 		"spliced_boundary",
 	)
-	err = verifyCanonicalBranchDiamondReleaseLifecycleV1(boundary)
+	err = verifyCanonicalReleaseLifecycleV1(boundary)
 	if err == nil {
 		t.Fatal("the proof accepted an unexpanded region around a loop")
 	}
@@ -170,15 +162,15 @@ func TestIteratedOwnerWindowStillRejectsACall(t *testing.T) {
 // the shape is built by moving the release out of the body, which is exactly
 // the mistake a future lowering could make.
 func TestOwnerBornInsideALoopBodyIsStillALeak(t *testing.T) {
-	fn := findFunction(t, blockLocalProgram(t, perIterationOwnerProgram), "main")
+	fn := findFunction(t, dataflowBlockLocalProgram(t, perIterationOwnerProgram), "main")
 	after := cfgFidelityOnlyBlockOfKind(t, fn, "for_after")
 	body := cfgFidelityOnlyBlockOfKind(t, fn, "for_body")
 	moved := moveReleaseToBlock(t, fn, body.ID, after.ID)
-	err := verifyCanonicalBranchDiamondReleaseLifecycleV1(moved)
+	err := verifyCanonicalReleaseLifecycleV1(moved)
 	if err == nil {
 		t.Fatal("the proof accepted an owner stranded by a backedge")
 	}
-	if !strings.Contains(err.Error(), "so that path leaks") {
+	if !strings.Contains(err.Error(), "is not released on every path") {
 		t.Fatalf("error = %q, want the leak rejection", err)
 	}
 }
@@ -247,12 +239,12 @@ uses alloc, mem:
 `
 
 func TestIteratedOwnerCoexistsWithAPerIterationOwner(t *testing.T) {
-	fn := findFunction(t, blockLocalProgram(t, perIterationOwnerProgram), "main")
+	fn := findFunction(t, dataflowBlockLocalProgram(t, perIterationOwnerProgram), "main")
 	if len(fn.ReleaseBindings) != 2 {
 		t.Fatalf("release bindings = %d, want 2", len(fn.ReleaseBindings))
 	}
-	if err := verifyCanonicalBranchDiamondReleaseLifecycleV1(fn); err != nil {
-		t.Fatalf("verifyCanonicalBranchDiamondReleaseLifecycleV1 = %v, want nil", err)
+	if err := verifyCanonicalReleaseLifecycleV1(fn); err != nil {
+		t.Fatalf("verifyCanonicalReleaseLifecycleV1 = %v, want nil", err)
 	}
 	if err := VerifyFunction(fn); err != nil {
 		t.Fatalf("VerifyFunction: %v", err)

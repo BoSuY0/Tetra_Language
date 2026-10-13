@@ -10,10 +10,235 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/memorypipeline"
+	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func TestReleaseLifecycleDataflowMultisiteV1(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		count      int
+	}{
+		{"consumed_inout_join", `struct Box:
+    bytes: []u8
+func install(box: inout Box, replacement: consume []u8, flag: Bool) -> Int:
+    if flag:
+        box.bytes = replacement
+    return 0
+func main() -> Int
+uses alloc, mem:
+    var box: Box = Box(bytes: core.make_u8(4))
+    let replacement: []u8 = core.make_u8(8)
+    return install(box, replacement, true)
+`, 2},
+		{"fresh_inout_join", `struct Box:
+    bytes: []u8
+func replace(box: inout Box, flag: Bool) -> Int
+uses alloc, mem:
+    if flag:
+        box.bytes = core.make_u8(8)
+    return 0
+func main() -> Int
+uses alloc, mem:
+    var box: Box = Box(bytes: core.make_u8(4))
+    var flag: Bool = true
+    var i: Int = 0
+    while i < 4:
+        let status: Int = replace(box, flag)
+        i = i + 1
+    if flag:
+        return box.bytes.len - 8
+    return box.bytes.len - 4
+`, 2},
+		{"nested_producer_inout_alias", `struct Frame:
+    pixels: []u8
+struct Context:
+    frame: Frame
+func begin() -> Frame
+uses alloc, mem:
+    return Frame(pixels: core.make_u8(16))
+func draw(ctx: inout Context) -> Int:
+    ctx.frame.pixels[0] = 7
+    return 0
+func present(frame: consume Frame) -> Int:
+    return frame.pixels[0] - 7
+func main() -> Int
+uses alloc, mem:
+    var frame: Frame = begin()
+    var ctx: Context = Context(frame: frame)
+    let status: Int = draw(ctx)
+    return present(ctx.frame) + status
+`, 0},
+		{"consume_alias", `struct Box:
+    words: []i32
+    count: Int
+func pack(words: []i32, count: Int) -> Box:
+    return Box(words: words, count: count)
+func widen(box: consume Box) -> Int:
+    return box.count
+func main() -> Int
+uses alloc, mem:
+    var words: []i32 = core.make_i32(4)
+    let box: Box = pack(words, 1)
+    return widen(box) - 1
+`, 0},
+		{"composite_non_entry", `struct Pair:
+    a: []u8
+    b: []i32
+func make() -> Pair
+uses alloc, mem:
+    return Pair(a: core.make_u8(4), b: core.make_i32(4))
+func main() -> Int
+uses alloc, mem:
+    var pair: Pair = make()
+    drop(pair)
+    return 0
+`, 2},
+		{"composite_move", `struct Box:
+    bytes: []u8
+func main() -> Int
+uses alloc, mem:
+    var a: Box = Box(bytes: core.make_u8(4))
+    var b: Box = a
+    if b.bytes.len == 4:
+        drop(b)
+    else:
+        drop(b)
+    return 0
+`, 2},
+		{"diamond", `
+    var a: []u8 = core.make_u8(4)
+    if flag:
+        drop(a)
+    else:
+        drop(a)
+    return 0
+`, 2},
+		{"return_cleanup", `
+    var a: []u8 = core.make_u8(4)
+    while flag:
+        return 0
+    drop(a)
+    return 0
+`, 2},
+		{"break_cleanup", `
+    while flag:
+        var a: []u8 = core.make_u8(4)
+        if flag:
+            break
+        drop(a)
+    return 0
+`, 2},
+		{"continue_cleanup", `
+    while flag:
+        var a: []u8 = core.make_u8(4)
+        if flag:
+            flag = false
+            continue
+        drop(a)
+    return 0
+`, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := "func main() -> Int\nuses alloc, mem:\n" +
+				"    var flag: Bool = true\n" + test.body
+			if strings.HasPrefix(test.body, "struct ") {
+				source = test.body
+			}
+			// The default lane checks and lowers without the canonical
+			// release flag; the canonical lowering below always pairs with
+			// the canonical checker, as a --memory-runtime-v2 build does.
+			if !strings.HasSuffix(test.name, "inout_join") {
+				checked, state := aggregateDataflowCheckedStateV1(t, source, false)
+				_, defaultErr := LowerPlannedProgram(
+					checked, state.Plan, Options{Target: "linux-x64"},
+				)
+				const defaultDiagnostic = "requires canonical release lowering; " +
+					"rebuild with --memory-runtime-v2"
+				if test.count != 0 && (defaultErr == nil ||
+					!strings.Contains(defaultErr.Error(), defaultDiagnostic)) {
+					t.Fatalf("default lane = %v, want %q", defaultErr, defaultDiagnostic)
+				}
+			}
+			checked, state := aggregateDataflowCheckedStateV1(t, source, true)
+			result, err := LowerPlannedProgram(checked, state.Plan, Options{
+				Target: "linux-x64", CanonicalReleaseLowering: true,
+				PhysicalOwnerTokenABI: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, function := range result.Program.Funcs {
+				for _, instr := range function.Instrs {
+					if instr.Kind == ir.IRDropOwned && instr.ReleasePlan.PlanID == "" {
+						t.Fatalf("%s: unplanned drop: %#v", function.Name, instr)
+					}
+				}
+			}
+			name := "main"
+			if test.name == "consumed_inout_join" {
+				name = "install"
+			}
+			fn := findIRFuncByName(t, result.Program.Funcs, name)
+			sites := map[ir.IRReleasePlanRefV1]bool{}
+			count := 0
+			for _, instruction := range fn.Instrs {
+				if instruction.Kind != ir.IRDropOwned {
+					continue
+				}
+				count++
+				if instruction.ReleasePlan == (ir.IRReleasePlanRefV1{}) ||
+					sites[instruction.ReleasePlan] {
+					t.Fatalf("missing or duplicate release plan: %#v", instruction)
+				}
+				sites[instruction.ReleasePlan] = true
+			}
+			if count != test.count {
+				t.Fatalf("release sites = %d, want %d", count, test.count)
+			}
+			cached, err := LowerPlannedProgramIncremental(
+				checked, state.Plan, Options{
+					Target: "linux-x64", CanonicalReleaseLowering: true,
+					PhysicalOwnerTokenABI: true,
+				}, result, map[string]bool{},
+			)
+			if err != nil {
+				t.Fatalf("incremental release proof: %v", err)
+			}
+			if !reflect.DeepEqual(result.Program.Funcs, cached.Program.Funcs) {
+				t.Fatal("fresh and incremental release lowering differ")
+			}
+		})
+	}
+}
+
+func aggregateDataflowCheckedStateV1(
+	t *testing.T, source string, canonical bool,
+) (*semantics.CheckedProgram, *memorypipeline.State) {
+	t.Helper()
+	if !canonical {
+		return t06CheckedAndState(t, source, allocplan.Options{})
+	}
+	file, err := frontend.ParseFile([]byte(source), "aggregate.tetra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	world := &module.World{EntryModule: file.Module, Files: []*frontend.FileAST{file},
+		ByModule: map[string]*frontend.FileAST{file.Module: file}}
+	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{
+		RequireMain: true, CanonicalAggregateReleaseV1: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := memorypipeline.Build(checked, memorypipeline.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checked, state
+}
 
 func TestCanonicalReleaseScheduleEmitsGuardedCompositeEntryCleanup(t *testing.T) {
 	derived := pairReleaseDescriptors(t)
@@ -429,8 +654,12 @@ uses alloc, mem:
 	}
 	pass := findIRFuncByName(t, result.Program.Funcs, "pass")
 	if len(pass.OwnedParams) != 1 || !pass.OwnedParams[0].HasOwnerToken ||
-		pass.OwnedParams[0].OwnerTokenLocal != 2 {
+		pass.OwnedParams[0].Local != 2 || pass.OwnedParams[0].OwnerTokenLocal != 4 {
 		t.Fatalf("pass owned parameter = %#v", pass.OwnedParams)
+	}
+	if !pass.RequiresMemDomain || pass.MemoryDomainLocal != 0 ||
+		pass.AllocatorAuthorityLocal != 1 || pass.ParamSlots != 5 {
+		t.Fatal("consuming relay lacks the hidden Memory pair")
 	}
 	if len(pass.Instrs) == 0 ||
 		pass.Instrs[len(pass.Instrs)-1].ReleaseTransferPlan.Role !=
@@ -452,7 +681,8 @@ uses alloc, mem:
 	call := mainFn.Instrs[callIndex]
 	if call.ReleaseConsumePlan.Role != string(plir.ReleaseUseConsume) ||
 		call.ReleaseProducePlan.Role != string(plir.ReleaseUseProduce) ||
-		!call.HasOwnerToken || !call.HasConsumeOwnerToken {
+		!call.HasOwnerToken || !call.HasConsumeOwnerToken || !call.RequiresMemDomain ||
+		call.ArgSlots != pass.ParamSlots || call.CallABIDigest != pass.CallABIDigest {
 		t.Fatalf("pass call release refs = %#v", call)
 	}
 	dropIndex := firstInstrKindIndex(mainFn, ir.IRDropOwned)
@@ -1493,4 +1723,63 @@ func canonicalReleasePreflightFixture() (
 		},
 	}
 	return checked, prog, planned, plan
+}
+
+// Extra leaf plans belong to the instruction whose site took the primary
+// plans. An unrelated call or return emitted first at the same source position
+// must not pick them up, which is what the former implicit attachment in emit
+// did.
+func TestCanonicalReleaseLeafPlansBindToTheirSiteV1(t *testing.T) {
+	pos := frontend.Position{File: "anchor.tetra", Line: 3, Col: 5}
+	for _, test := range []struct {
+		name string
+		kind ir.IRInstrKind
+		role plir.ReleaseUseRole
+	}{
+		{"call", ir.IRCall, plir.ReleaseUseProduce},
+		{"return", ir.IRReturn, plir.ReleaseUseTransfer},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plans := []allocplan.ReleasePlanV1{
+				{ID: "plan:a", Role: test.role, BindingID: "binding:a"},
+				{ID: "plan:b", Role: test.role, BindingID: "binding:b"},
+			}
+			f := &canonicalReleaseFunction{
+				name: "anchor",
+				bindings: map[string]canonicalReleaseBinding{
+					"binding:a": {tokenValueID: "token:a"},
+					"binding:b": {tokenValueID: "token:b"},
+				},
+				tokenLocals:      map[string]int{"token:a": 7, "token:b": 8},
+				produceBySource:  map[string][]allocplan.ReleasePlanV1{},
+				consumeBySource:  map[string][]allocplan.ReleasePlanV1{},
+				transferBySource: map[string][]allocplan.ReleasePlanV1{},
+			}
+			source := releaseSource(pos)
+			take := f.takeRemainingCallLeafPlansV1
+			if test.kind == ir.IRCall {
+				f.produceBySource[source] = plans
+			} else {
+				f.transferBySource[source] = plans
+				take = f.takeRemainingTransferLeafPlansV1
+			}
+			l := &lowerer{canonicalRelease: f, budgetFailLabel: -1}
+			l.emit(ir.IRInstr{Kind: test.kind, Name: "unrelated", Pos: pos})
+			l.emitWithLeafPlansV1(ir.IRInstr{Kind: test.kind, Name: "intended", Pos: pos},
+				take(pos))
+			if _, misanchored := f.leafPlanSites[0]; misanchored {
+				t.Fatalf("leaf plans bound to the unrelated instruction: %#v", f.leafPlanSites)
+			}
+			site, ok := f.leafPlanSites[1]
+			if !ok || site.name != "intended" || site.kind != test.kind ||
+				len(site.leaves) != 2 || site.leaves[0].TokenLocal != 7 ||
+				site.leaves[1].TokenLocal != 8 {
+				t.Fatalf("leaf plan site = %#v, want both leaves on the intended instruction",
+					f.leafPlanSites)
+			}
+			if len(f.produceBySource[source])+len(f.transferBySource[source]) != 0 {
+				t.Fatal("leaf plans left behind after the site took them")
+			}
+		})
+	}
 }

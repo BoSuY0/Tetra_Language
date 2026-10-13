@@ -41,6 +41,14 @@ func (b *builder) initializeParamReleaseBindings() error {
 		if ref == nil {
 			continue
 		}
+		ownership := semanticStringAtV1(sig.ParamOwnership, index)
+		ownedInout := b.fn.CanonicalAggregateReleaseV1 &&
+			semantics.InoutOwnedReleaseWritebackV1(sig, index)
+		if ownership == "" || ownership == "owned" || ownership == "inout" && !ownedInout {
+			// By-value constructor arguments keep the caller's claim. Their
+			// token is transported, but only consume parameters own cleanup.
+			continue
+		}
 		if ref.Kind != releasecontract.DescriptorRefConcrete {
 			return fmt.Errorf(
 				"plir: function %s parameter %d has unresolved release root %q",
@@ -57,80 +65,76 @@ func (b *builder) initializeParamReleaseBindings() error {
 			)
 		}
 		param := b.fn.Decl.Params[index]
-		// An aggregate parameter is not itself the claim: the allocation sits
-		// on one field inside it, and that field path is the only name the
-		// release plan can retire it under -- the same name the caller hands
-		// the claim over as. A bare owned allocation slice parameter keeps its
-		// own name, which is what this answers for every shape but the one.
-		ownerPath, bindingType := b.consumedReleaseClaimV1(
-			param.Name,
-			sig.ParamTypes[index],
-		)
-		value := valueID(ValueParam, ownerPath)
-		if ownerPath != param.Name {
-			b.addConsumedAggregateFieldParamValue(ownerPath, bindingType)
-		}
-		binding := releasecontract.ReleaseBindingV1{
-			ID:           fmt.Sprintf("binding:%s:param:%d", b.fn.Name, index),
-			FunctionID:   b.fn.Name,
-			ValueID:      value,
-			BirthID:      "entry:param:" + ownerPath,
-			TypeName:     bindingType,
-			DescriptorID: ref.DescriptorID,
-			Tokens: releaseInheritedTokenBindings(
+		claims := b.aggregateParamReleaseClaimsV1(param.Name, sig.ParamTypes[index], ref.DescriptorID)
+		for _, claim := range claims {
+			ownerPath, bindingType := claim.path, claim.typeName
+			descriptorID := claim.descriptorID
+			value := valueID(ValueParam, ownerPath)
+			if ownerPath != param.Name {
+				b.addConsumedAggregateFieldParamValue(ownerPath, bindingType)
+			}
+			binding := releasecontract.ReleaseBindingV1{
+				ID:           fmt.Sprintf("binding:%s:param:%d", b.fn.Name, index) + claim.suffix,
+				FunctionID:   b.fn.Name,
+				ValueID:      value,
+				BirthID:      "entry:param:" + ownerPath,
+				TypeName:     bindingType,
+				DescriptorID: descriptorID,
+				Tokens: releaseInheritedTokenBindings(
+					b.releasePool,
+					descriptorID,
+					fmt.Sprintf("owner-token:param:%d", index)+claim.suffix,
+				),
+				DropFlags: releaseIncomingDropFlags(
+					b.releasePool,
+					descriptorID,
+					fmt.Sprintf("drop-state:param:%d", index)+claim.suffix,
+				),
+			}
+			finalized, err := releasecontract.FinalizeReleaseBindingV1(
+				binding,
 				b.releasePool,
-				ref.DescriptorID,
-				fmt.Sprintf("owner-token:param:%d", index),
-			),
-			DropFlags: releaseIncomingDropFlags(
-				b.releasePool,
-				ref.DescriptorID,
-				fmt.Sprintf("drop-state:param:%d", index),
-			),
-		}
-		finalized, err := releasecontract.FinalizeReleaseBindingV1(
-			binding,
-			b.releasePool,
-		)
-		if err != nil {
-			return fmt.Errorf(
-				"plir: function %s parameter %d release binding: %w",
-				b.fn.Name,
-				index,
-				err,
 			)
-		}
-		for _, token := range finalized.Tokens {
-			if _, exists := b.values[token.TokenValueID]; exists {
+			if err != nil {
 				return fmt.Errorf(
-					"plir: duplicate hidden owner token value %q",
-					token.TokenValueID,
+					"plir: function %s parameter %d release binding: %w",
+					b.fn.Name,
+					index,
+					err,
 				)
 			}
-			b.addValue(Value{
-				ID:     token.TokenValueID,
-				Kind:   ValueOwnerToken,
-				Type:   "u64",
-				Region: "fn:" + b.fn.Name,
-				Provenance: Provenance{
-					Kind: ProvenanceParam,
-					Root: "owner-token:" + ownerPath,
-				},
-				Lifetime: Lifetime{
-					Birth: finalized.BirthID,
-					Death: "return",
-					Owner: finalized.ValueID,
-				},
-				Borrow: BorrowMove,
-			})
+			for _, token := range finalized.Tokens {
+				if _, exists := b.values[token.TokenValueID]; exists {
+					return fmt.Errorf(
+						"plir: duplicate hidden owner token value %q",
+						token.TokenValueID,
+					)
+				}
+				b.addValue(Value{
+					ID:     token.TokenValueID,
+					Kind:   ValueOwnerToken,
+					Type:   "u64",
+					Region: "fn:" + b.fn.Name,
+					Provenance: Provenance{
+						Kind: ProvenanceParam,
+						Root: "owner-token:" + ownerPath,
+					},
+					Lifetime: Lifetime{
+						Birth: finalized.BirthID,
+						Death: "return",
+						Owner: finalized.ValueID,
+					},
+					Borrow: BorrowMove,
+				})
+			}
+			if err := b.addParamReleaseDropStateValues(finalized, ownerPath); err != nil {
+				return err
+			}
+			if err := b.registerReleaseBinding(finalized, ownerPath); err != nil {
+				return err
+			}
+			b.appendReleaseBirth(ownerPath, finalized.ID)
 		}
-		if err := b.addParamReleaseDropStateValues(finalized, ownerPath); err != nil {
-			return err
-		}
-		if err := b.registerReleaseBinding(finalized, ownerPath); err != nil {
-			return err
-		}
-		b.appendReleaseBirth(ownerPath, finalized.ID)
 	}
 	return nil
 }
@@ -347,7 +351,15 @@ func (b *builder) terminalReleaseUseForValue(
 		}
 		return ReleaseUseV1{}, false
 	}
-	if expectedDescriptorID != "" && binding.DescriptorID != expectedDescriptorID {
+	leafDescriptorMatches := false
+	if leafPath := b.releaseLeafByValue[value]; leafPath != "" {
+		leafDescriptorMatches = b.releaseDescriptorLeafIDV1(
+			binding.DescriptorID,
+			leafPath,
+		) == expectedDescriptorID
+	}
+	if expectedDescriptorID != "" && binding.DescriptorID != expectedDescriptorID &&
+		!leafDescriptorMatches {
 		b.setReleaseError(
 			"plir: function %s release value %q descriptor %q, want %q",
 			b.fn.Name,
@@ -365,6 +377,36 @@ func (b *builder) terminalReleaseUseForValue(
 	return use, true
 }
 
+func (b *builder) releaseDescriptorLeafIDV1(rootID string, leafPath string) string {
+	if b == nil || rootID == "" || leafPath == "" {
+		return ""
+	}
+	descriptors := releaseDescriptorsInPool(b.releasePool)
+	seen := map[string]bool{}
+	var walk func(string, string) string
+	walk = func(descriptorID string, base string) string {
+		if descriptorID == "" || seen[descriptorID+"\x00"+base] {
+			return ""
+		}
+		seen[descriptorID+"\x00"+base] = true
+		descriptor, ok := descriptors[descriptorID]
+		if !ok {
+			return ""
+		}
+		for _, child := range descriptor.Children {
+			path := releasecontract.AppendReleasePathSegmentV1(base, child.Path)
+			if path == leafPath {
+				return child.DescriptorID
+			}
+			if found := walk(child.DescriptorID, path); found != "" {
+				return found
+			}
+		}
+		return ""
+	}
+	return walk(rootID, "")
+}
+
 func (b *builder) retireLiveReleaseBinding(bindingID string) {
 	if b == nil || bindingID == "" {
 		return
@@ -372,6 +414,7 @@ func (b *builder) retireLiveReleaseBinding(bindingID string) {
 	for value, candidate := range b.releaseBindingByValue {
 		if candidate == bindingID {
 			delete(b.releaseBindingByValue, value)
+			delete(b.releaseLeafByValue, value)
 		}
 	}
 }
@@ -380,6 +423,37 @@ func (b *builder) setReleaseError(format string, args ...any) {
 	if b != nil && b.releaseErr == nil {
 		b.releaseErr = fmt.Errorf(format, args...)
 	}
+}
+
+// Place a try's propagation cleanup on its exceptional CFG edge. A source
+// action without exactly one error block cannot be used as dataflow proof.
+func (b *builder) materializeTryErrorCleanupV1(actions []CleanupAction) error {
+	for index := range actions {
+		action := &actions[index]
+		if !strings.HasPrefix(action.Source, "try_error@") {
+			continue
+		}
+		source := strings.TrimPrefix(action.Source, "try_error@")
+		blockID := ""
+		for _, block := range b.blocks {
+			if block.Kind != "try_error" || block.Source != source {
+				continue
+			}
+			if blockID != "" {
+				return fmt.Errorf("plir: %s ambiguous try error cleanup at %s", b.fn.Name, source)
+			}
+			blockID = block.ID
+		}
+		if blockID == "" {
+			// Raw and legacy try calls retain their existing cleanup lane. A
+			// canonical aggregate try is required to draw an error block; its
+			// throwing call is rejected by release dataflow if it does not.
+			continue
+		}
+		action.Block = blockID
+		action.AfterOp = ""
+	}
+	return nil
 }
 
 func (b *builder) funcSigForReleaseCall(
@@ -450,41 +524,73 @@ func (b *builder) attachCallReleaseLifecycle(
 			)
 			return
 		}
-		path := b.consumedReleasePathV1(
-			exprPath(arg),
-			semanticStringAtV1(sig.ParamTypes, index),
-		)
-		if _, held := b.releaseBindingForValue(path); !held &&
-			b.frameIsReleaseQuarantinedV1() {
-			// A quarantined frame materializes no release lifecycle, so a
-			// claim it cannot hand over is the quarantine speaking and not a
-			// defect to report from here. Saying otherwise would replace
-			// `unsupported: aggregate transfer` with an internal message
-			// about a binding the frame was never going to have -- measured
-			// on the shape where the aggregate is this frame's own owner
-			// passed through a packer, which the checker refuses and PLIR
-			// must not pre-empt.
+		if b.consumeOwnedSumArgumentLeavesV3(opIndex, arg,
+			semanticStringAtV1(sig.ParamTypes, index), ref.DescriptorID) {
 			continue
 		}
-		use, live := b.terminalReleaseUseForValue(
-			path,
-			ReleaseUseConsume,
-			ref.DescriptorID,
+		claims := b.aggregateParamReleaseClaimsV1(
+			exprPath(arg), semanticStringAtV1(sig.ParamTypes, index), ref.DescriptorID,
 		)
-		if !live {
-			b.setReleaseError(
-				"plir: call %s parameter %d consumes release value %q without a live binding",
-				resolvedName,
-				index,
+		for _, claim := range claims {
+			path := claim.path
+			leafPath := b.releaseLeafByValue[path]
+			if _, held := b.releaseBindingForValue(path); !held &&
+				b.frameIsReleaseQuarantinedV1() {
+				// A quarantined frame materializes no release lifecycle, so a
+				// claim it cannot hand over is the quarantine speaking and not a
+				// defect to report from here. Saying otherwise would replace
+				// `unsupported: aggregate transfer` with an internal message
+				// about a binding the frame was never going to have -- measured
+				// on the shape where the aggregate is this frame's own owner
+				// passed through a packer, which the checker refuses and PLIR
+				// must not pre-empt.
+				continue
+			}
+			if _, held := b.releaseBindingForValue(path); !held &&
+				b.nestedConsumedParamInactiveFrameArgV2(call, arg,
+					semanticStringAtV1(sig.ParamTypes, index), path, ref.DescriptorID, claim.descriptorID) {
+				continue // An exact explicit-v2 mixed frame proves absence, never a live owner.
+			}
+			if _, held := b.releaseBindingForValue(path); !held &&
+				b.nestedConsumedParamInactiveArgV2(call, arg,
+					semanticStringAtV1(sig.ParamTypes, index), path) {
+				continue
+			}
+			use, live := b.terminalReleaseUseForValue(
 				path,
+				ReleaseUseConsume,
+				claim.descriptorID,
+			)
+			if !live {
+				b.setReleaseError(
+					"plir: call %s parameter %d consumes release value %q without a live binding",
+					resolvedName,
+					index,
+					path,
+				)
+				return
+			}
+			b.carryConsumedAggregateFieldV1(
+				opIndex, exprPath(arg), path, leafPath, use,
+			)
+			uses = append(uses, use)
+		}
+	}
+	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, uses...)
+	b.attachInoutAggregateReleaseV1(opIndex, call, sig)
+	ref := sig.ReturnReleaseDescriptor
+	if ref == nil && targetName != "" && sig.ReturnOwnership != "borrow" {
+		info := b.types[sig.ReturnType]
+		if info != nil &&
+			(info.Kind == semantics.TypeSlice || info.Kind == semantics.TypeArray) &&
+			info.CollectionElement != nil && len(info.CollectionElement.OwnedLeaves) != 0 {
+			b.setReleaseError(
+				"plir: call %s owned collection result lacks authenticated release descriptor",
+				resolvedName,
 			)
 			return
 		}
-		b.carryConsumedAggregateFieldV1(opIndex, exprPath(arg), path, use)
-		uses = append(uses, use)
 	}
-	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, uses...)
-	ref := sig.ReturnReleaseDescriptor
 	if ref == nil || targetName == "" {
 		return
 	}
@@ -494,6 +600,14 @@ func (b *builder) attachCallReleaseLifecycle(
 			resolvedName,
 			ref.Kind,
 		)
+		return
+	}
+	if b.adoptAggregateReleaseLeavesV1(
+		opIndex, call, targetName, sig.ReturnType, ref.DescriptorID,
+	) {
+		return
+	}
+	if b.adoptIndependentHeapSumResultV3(opIndex, call, targetName, sig) {
 		return
 	}
 	if len(b.ops[opIndex].Outputs) != 1 || b.ops[opIndex].Outputs[0] == "" {
@@ -615,15 +729,17 @@ func (b *builder) frameIsReleaseQuarantinedV1() bool {
 // carries it beside the aggregate on the way out.
 //
 // Nothing downstream widens the call. A call is emitted from the argument
-// list in the AST, and these inputs are read by the release plan and its
-// verifier and by nothing else.
+// list in the AST. The release plan and verifier read the extra inputs. A
+// sum-payload consume also carries a unique view whose provenance identifies
+// the exact descriptor leaf selected by this match arm.
 func (b *builder) carryConsumedAggregateFieldV1(
 	opIndex int,
 	argPath string,
 	claimPath string,
+	leafPath string,
 	use ReleaseUseV1,
 ) {
-	if claimPath == "" || claimPath == argPath {
+	if claimPath == "" {
 		return
 	}
 	// The binding is read by its own ID rather than by the path, because
@@ -631,6 +747,27 @@ func (b *builder) carryConsumedAggregateFieldV1(
 	// is spent, and the only name left for it is the one the use carries.
 	binding, ok := b.releaseBindingByID[use.BindingID]
 	if !ok || binding.ValueID == "" {
+		return
+	}
+	b.carryIndependentHeapSumClaimV3(opIndex, claimPath, use)
+	if leafPath != "" {
+		proofName := fmt.Sprintf("release_leaf@%s@%s", b.ops[opIndex].ID, leafPath)
+		b.addValue(Value{
+			ID:       valueID(ValueView, proofName),
+			Kind:     ValueView,
+			Type:     "release_leaf",
+			Region:   "fn:" + b.fn.Name,
+			Lifetime: Lifetime{Owner: binding.ValueID},
+			Borrow:   BorrowImm,
+			Escape:   EscapeNoEscape,
+			Provenance: Provenance{
+				Kind: ProvenanceStack,
+				Root: binding.ValueID + "." + leafPath,
+			},
+		})
+		b.ops[opIndex].Inputs = append(b.ops[opIndex].Inputs, proofName)
+	}
+	if claimPath == argPath && releaseOperationValueMatches(binding.ValueID, argPath) {
 		return
 	}
 	for _, input := range b.ops[opIndex].Inputs {
@@ -779,9 +916,85 @@ func (b *builder) attachLocalMoveReleaseLifecycle(
 		opIndex < 0 || opIndex >= len(b.ops) {
 		return
 	}
+	if b.frameIsReleaseQuarantinedV1() {
+		return
+	}
 	source, ok := b.releaseBindingForValue(sourcePath)
 	if !ok {
+		if b.typeNameForValuePath(sourcePath) != b.typeNameForValuePath(targetName) {
+			info := b.types[b.typeNameForValuePath(targetName)]
+			if info != nil && info.Kind == semantics.TypeOptional &&
+				info.ElemType == b.typeNameForValuePath(sourcePath) {
+				b.bindAggregatePathAliasesV1(targetName+".value", sourcePath)
+			}
+			return
+		}
+		leaves, supported := semantics.OwnedAllocationLeavesV1(
+			b.typeNameForValuePath(sourcePath), b.types,
+		)
+		if b.fn.CanonicalAggregateReleaseV1 {
+			leaves, supported = semantics.OwnedReleaseLeavesV2(b.typeNameForValuePath(sourcePath), b.types)
+		}
+		// A canonical enum or optional moves only the leaves of the case
+		// its source still holds.
+		sum := false
+		if !supported && b.fn.CanonicalAggregateReleaseV1 {
+			sumLeaves, sumSupported := semantics.OwnedReleaseSumLeavesV2(
+				b.typeNameForValuePath(sourcePath), b.types,
+			)
+			for _, leaf := range sumLeaves {
+				leaves = append(leaves, leaf.OwnedAllocationLeafV1)
+			}
+			supported, sum = sumSupported, sumSupported
+		}
+		if supported {
+			for _, leaf := range leaves {
+				if leaf.Path == "" {
+					continue
+				}
+				target := targetName + "." + leaf.Path
+				input := sourcePath + "." + leaf.Path
+				binding, found := b.releaseBindingForValue(input)
+				if sum && !found {
+					continue
+				}
+				if found && !releaseOperationValueMatches(binding.ValueID, input) {
+					b.bindAggregateReleaseAliasV1(target, input)
+					continue
+				}
+				index := b.recordLocalAssignmentPath(target, input, frontend.Position{})
+				if index >= 0 {
+					b.ops[index].Source = b.ops[opIndex].Source
+					b.attachLocalMoveReleaseLifecycle(index, input, target)
+				}
+			}
+		}
 		return
+	}
+	if b.fn.CanonicalAggregateReleaseV1 && source.TypeName == "island" &&
+		b.typeNameForValuePath(targetName) == "island" {
+		// Local aliases share the original release claim. Dropping or
+		// consuming any alias invalidates all of them; copying the handle
+		// does not create another owner or a new capability lifetime.
+		b.bindAggregateReleaseAliasV1(targetName, sourcePath)
+		return
+	}
+	if !releaseOperationValuesContain(source.ValueID, b.ops[opIndex].Inputs) {
+		b.ops[opIndex].Inputs = append(b.ops[opIndex].Inputs, source.ValueID)
+	}
+	targetPath := targetName
+	outputOrdinal := 0
+	targetInfo := b.types[b.typeNameForValuePath(targetName)]
+	if targetInfo != nil && targetInfo.Kind == semantics.TypeOptional &&
+		targetInfo.ElemType == source.TypeName {
+		targetPath += ".value"
+		outputOrdinal = len(b.ops[opIndex].Outputs)
+		output := b.addAdoptedAggregateFieldValue(
+			targetPath,
+			source.TypeName,
+			b.ops[opIndex],
+		)
+		b.ops[opIndex].Outputs = append(b.ops[opIndex].Outputs, output)
 	}
 	transfer, ok := b.terminalReleaseUseForValue(
 		sourcePath,
@@ -792,7 +1005,11 @@ func (b *builder) attachLocalMoveReleaseLifecycle(
 		return
 	}
 	op := b.ops[opIndex]
-	if len(op.Outputs) != 1 || op.Outputs[0] == "" {
+	validOutput := len(op.Outputs) == 1 && op.Outputs[0] != ""
+	if outputOrdinal != 0 {
+		validOutput = len(op.Outputs) > outputOrdinal && op.Outputs[outputOrdinal] != ""
+	}
+	if !validOutput {
 		b.setReleaseError(
 			"plir: local ownership move %s -> %s has no exact output",
 			sourcePath,
@@ -800,14 +1017,15 @@ func (b *builder) attachLocalMoveReleaseLifecycle(
 		)
 		return
 	}
+	birthID := fmt.Sprintf("%s:output:%d", op.ID, outputOrdinal)
 	binding := releasecontract.ReleaseBindingV1{
-		ID:           fmt.Sprintf("binding:%s:%s:output:0", b.fn.Name, op.ID),
+		ID:           fmt.Sprintf("binding:%s:%s", b.fn.Name, birthID),
 		FunctionID:   b.fn.Name,
-		ValueID:      valueID(ValueLocal, targetName),
-		BirthID:      op.ID + ":output:0",
+		ValueID:      valueID(ValueLocal, targetPath),
+		BirthID:      birthID,
 		TypeName:     source.TypeName,
 		DescriptorID: source.DescriptorID,
-		Tokens:       releaseMovedTokenBindings(source.Tokens, "owner-token:"+op.ID+":output:0"),
+		Tokens:       releaseMovedTokenBindings(source.Tokens, "owner-token:"+birthID),
 		DropFlags:    append([]releasecontract.ReleaseDropFlagBindingV1(nil), source.DropFlags...),
 	}
 	finalized, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
@@ -815,15 +1033,15 @@ func (b *builder) attachLocalMoveReleaseLifecycle(
 		b.setReleaseError("plir: local ownership move result: %v", err)
 		return
 	}
-	if err := b.addCallResultReleaseValues(finalized, targetName, op); err != nil {
+	if err := b.addCallResultReleaseValues(finalized, targetPath, op); err != nil {
 		b.setReleaseError("%v", err)
 		return
 	}
-	if err := b.registerReleaseBinding(finalized, targetName); err != nil {
+	if err := b.registerReleaseBinding(finalized, targetPath); err != nil {
 		b.setReleaseError("%v", err)
 		return
 	}
-	b.appendReleaseBirth(targetName, finalized.ID)
+	b.appendReleaseBirth(targetPath, finalized.ID)
 	b.ops[opIndex].ReleaseUses = append(
 		b.ops[opIndex].ReleaseUses,
 		transfer,
@@ -887,6 +1105,10 @@ func ownedAllocationReleaseBuiltin(name string) bool {
 	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool",
 		"core.slice_copy_u8", "core.slice_copy_u16", "core.slice_copy_i32",
 		"core.slice_copy_bool":
+		return true
+	case "core.string_copy":
+		// A String copy owns its bytes only when the checker gave the call a
+		// release descriptor, which it does on the canonical lane alone.
 		return true
 	default:
 		return false

@@ -544,7 +544,7 @@ func linkLifecycleConcurrentBinaryForTest(
 	return path
 }
 
-func runLifecycleConcurrentRoundForTest(t *testing.T, path string, round int) {
+func runLifecycleConcurrentRoundForTest(t *testing.T, path string, round int) string {
 	t.Helper()
 	var output bytes.Buffer
 	command := exec.Command(path)
@@ -570,4 +570,5 @@ func runLifecycleConcurrentRoundForTest(t *testing.T, path string, round int) {
 		<-done
 		t.Fatalf("round %d exceeded native lifecycle timeout", round)
 	}
+	return output.String()
 }

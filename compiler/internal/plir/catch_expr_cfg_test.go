@@ -87,7 +87,7 @@ func main() -> Int:
 	cfgFidelityAssertEdge(t, fn, "entry", join.ID)
 
 	// The call is the last operation of the block it ends, which is what
-	// canonicalBranchDiamondCaughtCallV1 reads to tell a covered call from a
+	// releaseDataflowCaughtCallV1 reads to tell a covered call from a
 	// bare one.
 	if len(entry.Ops) == 0 {
 		t.Fatalf("entry has no operations")

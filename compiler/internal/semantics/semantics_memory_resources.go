@@ -1563,79 +1563,109 @@ func (s *scopeInfo) exitScope() {
 }
 
 type regionState struct {
-	localScopes            map[string]int
-	localScopeSets         map[string]map[int]struct{}
-	islandScopes           map[string]int
-	ifScopes               map[*frontend.IfStmt]branchScopeInfo
-	ifLetScopes            map[*frontend.IfLetStmt]branchScopeInfo
-	whileScopes            map[*frontend.WhileStmt]int
-	forScopes              map[*frontend.ForRangeStmt]int
-	matchCaseScopes        map[*frontend.MatchStmt][]int
-	matchExprScopes        map[*frontend.MatchExpr][]int
-	catchExprScopes        map[*frontend.CatchExpr][]int
-	unsafeScopes           map[*frontend.UnsafeStmt]int
-	deferScopes            map[*frontend.DeferStmt]int
-	islandNameByID         map[int]string
-	regionVars             map[string]int
-	exprRegionTrees        map[frontend.Expr]map[string]int
-	paramRegionIndex       map[int]int
-	resourceParamIndex     map[int]int
-	resourceParamPath      map[int]string
-	borrowedParamRegion    map[int]string
-	awaitInvalidatedBorrow map[int]frontend.Position
-	awaitInvalidatedPath   map[string]frontend.Position
-	nextExplicitBorrow     int
-	paramNames             []string
-	paramOwnership         []string
-	unknownVars            map[string]bool
-	unknownConflicts       map[string]regionConflict
-	reachable              bool
-	consumedVars           map[string]frontend.Position
-	maybeConsumedVars      map[string]ownershipJoinConflict
-	ownershipAliases       map[string]string
-	borrowedPtrAliases     map[string]string
-	ownedRegionSliceOwners map[string]string
-	ownedAllocationSlices  map[string]bool
-	consumedResources      map[int]frontend.Position
-	resourceVars           map[string]int
-	unknownResources       map[int]bool
-	finalizedResources     map[int]resourceFinalization
-	pendingDeferredDrops   map[int]deferredDropReservation
-	nextResourceID         int
-	deferCaptureFrames     []map[string]frontend.Position
-	deferredDropFrames     []map[int]deferredDropReservation
-	activeScopes           []int
-	activeIndex            map[int]int
-	unsafeDepth            int
-	loopDepth              int
-	loopFlowFrames         []loopFlowFrame
-	throwType              string
-	allowThrowDepth        int
-	allowThrowCall         *frontend.CallExpr
-	allowCatchDepth        int
-	allowCatchCall         *frontend.CallExpr
-	async                  bool
-	allowAwaitDepth        int
-	allowAwaitCall         *frontend.CallExpr
-	returnRegion           int
-	returnRegionSet        bool
-	returnRegionSummary    ReturnRegionSummary
-	returnOwnerSummary     ReturnResourceSummary
-	ownedSliceReturnSet    bool
-	ownedSliceReturn       bool
-	returnResourceParam    int
-	returnResourcePath     string
-	returnResourceSummary  ReturnResourceSummary
-	returnResourceSet      bool
-	returnResourceUnknown  bool
-	throwResourceSummary   ReturnResourceSummary
-	actorStateFields       map[string]ActorStateField
+	canonicalAggregateReleaseV1 bool
+	inoutReleaseParams          []frontend.ParamDecl
+	inoutReleaseExits           map[int]ReturnResourceSummary
+	inoutReleaseWrites          map[int]ReturnResourceSummary
+	localScopes                 map[string]int
+	localScopeSets              map[string]map[int]struct{}
+	islandScopes                map[string]int
+	ifScopes                    map[*frontend.IfStmt]branchScopeInfo
+	ifLetScopes                 map[*frontend.IfLetStmt]branchScopeInfo
+	whileScopes                 map[*frontend.WhileStmt]int
+	forScopes                   map[*frontend.ForRangeStmt]int
+	matchCaseScopes             map[*frontend.MatchStmt][]int
+	matchExprScopes             map[*frontend.MatchExpr][]int
+	catchExprScopes             map[*frontend.CatchExpr][]int
+	unsafeScopes                map[*frontend.UnsafeStmt]int
+	deferScopes                 map[*frontend.DeferStmt]int
+	islandNameByID              map[int]string
+	regionVars                  map[string]int
+	exprRegionTrees             map[frontend.Expr]map[string]int
+	paramRegionIndex            map[int]int
+	resourceParamIndex          map[int]int
+	resourceParamPath           map[int]string
+	borrowedParamRegion         map[int]string
+	awaitInvalidatedBorrow      map[int]frontend.Position
+	awaitInvalidatedPath        map[string]frontend.Position
+	nextExplicitBorrow          int
+	paramNames                  []string
+	paramOwnership              []string
+	unknownVars                 map[string]bool
+	unknownConflicts            map[string]regionConflict
+	reachable                   bool
+	consumedVars                map[string]frontend.Position
+	maybeConsumedVars           map[string]ownershipJoinConflict
+	ownershipAliases            map[string]string
+	borrowedPtrAliases          map[string]string
+	ownedRegionSliceOwners      map[string]string
+	ownedAllocationSlices       map[string]bool
+	consumedResources           map[int]frontend.Position
+	resourceVars                map[string]int
+	unknownResources            map[int]bool
+	finalizedResources          map[int]resourceFinalization
+	pendingDeferredDrops        map[int]deferredDropReservation
+	nextResourceID              int
+	deferCaptureFrames          []map[string]frontend.Position
+	deferredDropFrames          []map[int]deferredDropReservation
+	activeScopes                []int
+	activeIndex                 map[int]int
+	unsafeDepth                 int
+	loopDepth                   int
+	loopFlowFrames              []loopFlowFrame
+	throwType                   string
+	allowThrowDepth             int
+	allowThrowCall              *frontend.CallExpr
+	allowCatchDepth             int
+	allowCatchCall              *frontend.CallExpr
+	async                       bool
+	allowAwaitDepth             int
+	allowAwaitCall              *frontend.CallExpr
+	returnRegion                int
+	returnRegionSet             bool
+	returnRegionSummary         ReturnRegionSummary
+	returnOwnerSummary          ReturnResourceSummary
+	ownedSliceReturnSet         bool
+	ownedSliceReturn            bool
+	returnResourceParam         int
+	returnResourcePath          string
+	returnResourceSummary       ReturnResourceSummary
+	returnResourceSet           bool
+	returnResourceUnknown       bool
+	throwResourceSummary        ReturnResourceSummary
+	actorStateFields            map[string]ActorStateField
 	// aggregateDropOwners records, for a drop written against a whole
 	// aggregate, the locals that own the allocations its owned fields took.
 	// The alias chain that answers this is checker state, and the frontend AST
 	// is a frozen wire contract, so the answer travels to lowering on the
 	// checked function instead of on the statement.
 	aggregateDropOwners map[*frontend.DropStmt][]string
+	// collectionTakeExprs records indexed reads that move owned element
+	// authority out of a canonical collection. The frontend AST is a pinned
+	// wire contract, so this checked fact stays beside the normal region state.
+	collectionTakeExprs map[*frontend.IndexExpr]bool
+	// aggregateRetiredSourcesV1 records the source expressions an aggregate
+	// field or payload retired while its constructor was checked. The move
+	// already proved the whole source available, so the later whole-value
+	// check of the same statement must not read the retirement as a use.
+	aggregateRetiredSourcesV1 map[frontend.Expr]bool
+	// aggregateCollectionBirthCallsV1 records the core.collection_new calls
+	// that fill a direct field of the struct literal declaring a local, and
+	// aggregateCollectionBirthPathsV1 the field paths that own those
+	// collections ("bag.items"). See aggregate_collection_birth_v1.go.
+	aggregateCollectionBirthCallsV1 map[*frontend.CallExpr]bool
+	aggregateCollectionBirthPathsV1 map[string]bool
+	// explicitMemoryRuntimeV2 is CheckOptions.ExplicitMemoryRuntimeV2 on the
+	// canonical lane. The aggregate collection rules (source retirement, the
+	// frame boundary, the borrowed return source and the defer replay) apply
+	// only with it, so the default lane's auto memory-runtime route keeps its
+	// behavior.
+	explicitMemoryRuntimeV2 bool
+	sumPayloadMovesV3       *sumPayloadMoveFactsV3
+	payloadViewsV4          *payloadViewProofV4
+
+	consumeArgTemporariesV2 map[frontend.Expr]ConsumeArgTemporaryV2
+	borrowArgFactsV2        *borrowArgFactsV2
 }
 
 // recordAggregateDropOwners remembers the owners a whole aggregate drop closes.
@@ -1645,7 +1675,9 @@ func (s *regionState) recordAggregateDropOwners(
 	stmt *frontend.DropStmt,
 	owners []string,
 ) {
-	if s == nil || stmt == nil || len(owners) == 0 {
+	// A non-nil empty list records a drop of an enum or optional that holds
+	// no live leaf: the root is consumed and nothing is released.
+	if s == nil || stmt == nil || owners == nil {
 		return
 	}
 	if s.aggregateDropOwners == nil {
@@ -1729,6 +1761,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		borrowedPtrAliases:     make(map[string]string),
 		ownedRegionSliceOwners: make(map[string]string),
 		ownedAllocationSlices:  make(map[string]bool),
+		collectionTakeExprs:    make(map[*frontend.IndexExpr]bool),
 		consumedResources:      make(map[int]frontend.Position),
 		resourceVars:           make(map[string]int),
 		unknownResources:       make(map[int]bool),
@@ -2108,12 +2141,23 @@ func (s *regionState) checkNotConsumed(name string, pos frontend.Position) error
 	if s == nil || name == "" {
 		return nil
 	}
+	if err := s.checkIslandReplacementViewUseV2(name, pos); err != nil {
+		return err
+	}
 	if final, ok := s.resourceFinalization(name); ok &&
 		!resourceFinalizationAllows(final, "closed") {
 		return s.resourceFinalizationError(name, final, pos)
 	}
 	if consumedName, consumedAt, conflict, maybe, ok := s.consumedPath(name); ok {
 		reportName := ownershipDiagnosticPath(name, consumedName)
+		if s.canonicalAggregateReleaseV1 &&
+			(s.ownedAllocationSlices[name] || s.ownedAllocationSlices[consumedName]) {
+			return ownershipDiagnosticf(
+				pos, "owned allocation '%s' is used after release "+
+					"(cannot use consumed value '%s'; consumed at %s)",
+				reportName, reportName, frontend.FormatPos(consumedAt),
+			)
+		}
 		if maybe {
 			return ownershipDiagnosticf(
 				pos,
@@ -2373,18 +2417,33 @@ func (s *regionState) markResourceFinalized(
 func (s *regionState) registerPendingDeferredDrop(
 	name string,
 	pos frontend.Position,
-) {
+) error {
 	if s == nil || name == "" {
-		return
+		return nil
 	}
-	if id, ok := s.resourceID(name); ok {
-		reservation := deferredDropReservation{ownerPath: name, pos: pos}
-		s.pendingDeferredDrops[id] = reservation
-		if len(s.deferredDropFrames) > 0 {
-			frame := s.deferredDropFrames[len(s.deferredDropFrames)-1]
-			frame[id] = reservation
-		}
+	ownerPath := name
+	if source, alias := s.ownershipAliasSource(name); alias && source != "" {
+		ownerPath = source
 	}
+	id, ok := s.resourceID(ownerPath)
+	if !ok {
+		id = s.ensureResource(ownerPath)
+	}
+	if prior, pending := s.pendingDeferredDrops[id]; pending {
+		return ownershipDiagnosticf(
+			pos,
+			"resource '%s' is already scheduled for drop by defer at %s",
+			name,
+			frontend.FormatPos(prior.pos),
+		)
+	}
+	reservation := deferredDropReservation{ownerPath: ownerPath, pos: pos}
+	s.pendingDeferredDrops[id] = reservation
+	if len(s.deferredDropFrames) > 0 {
+		frame := s.deferredDropFrames[len(s.deferredDropFrames)-1]
+		frame[id] = reservation
+	}
+	return nil
 }
 
 func (s *regionState) pendingDeferredDrop(
@@ -2394,6 +2453,11 @@ func (s *regionState) pendingDeferredDrop(
 		return frontend.Position{}, false
 	}
 	id, ok := s.resourceID(name)
+	if !ok {
+		if source, alias := s.ownershipAliasSource(name); alias {
+			id, ok = s.resourceID(source)
+		}
+	}
 	if !ok {
 		return frontend.Position{}, false
 	}

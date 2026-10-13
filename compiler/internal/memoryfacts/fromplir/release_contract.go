@@ -2,6 +2,7 @@ package fromplir
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"tetra_language/compiler/internal/plir"
@@ -240,7 +241,8 @@ func releaseGuardIDs(descriptor releasecontract.ReleaseDescriptorV1) []string {
 		}
 	}
 	sort.Strings(ids)
-	return ids
+	// The payloads of one enum case share that case's tag guard.
+	return slices.Compact(ids)
 }
 
 func scopedReleaseGuardIDs(

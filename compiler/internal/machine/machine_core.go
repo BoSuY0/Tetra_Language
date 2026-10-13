@@ -6946,8 +6946,8 @@ const (
 	matrixMultiplyMainCFillProofID   = "proof:while-const:i:c:12:9"
 	matrixMultiplyMainARowKProofID   = "proof:affine-const:row_k:a:24:38"
 	matrixMultiplyMainBKColProofID   = "proof:affine-const:k_col:b:24:55"
-	matrixMultiplyMainCRowColProofID = "proof:affine-const:row_col:c:26:19"
-	matrixMultiplyMainCModuloProofID = "proof:modulo:modulo_const:c:29:37"
+	matrixMultiplyMainCRowColProofID = "proof:affine-const:row_col:c:26:17"
+	matrixMultiplyMainCModuloProofID = "proof:modulo:modulo_const:c:29:35"
 )
 
 type MatrixMultiplyMainPlan struct {

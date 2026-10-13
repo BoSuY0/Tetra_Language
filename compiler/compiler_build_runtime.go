@@ -32,6 +32,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/linker/linkcore"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
@@ -60,6 +61,14 @@ const (
 )
 
 type BuildOptions = buildapi.BuildOptions
+
+type MemoryRuntimePolicy = buildapi.MemoryRuntimePolicy
+
+const (
+	MemoryRuntimeAuto   = buildapi.MemoryRuntimeAuto
+	MemoryRuntimeLegacy = buildapi.MemoryRuntimeLegacy
+	MemoryRuntimeV2     = buildapi.MemoryRuntimeV2
+)
 
 type BuildStats = buildapi.BuildStats
 
@@ -404,6 +413,69 @@ func linkNativeExecutable(
 	linkedObjects []linkedObject,
 	artifactISARequirements ...*string,
 ) error {
+	return linkNativeExecutableWithAutoRoute(
+		outputPath, native, opt, checked, objects, linkedObjects,
+		autoMemoryRuntimeNone, artifactISARequirements...,
+	)
+}
+
+func linkNativeExecutableWithAutoRoute(
+	outputPath string,
+	native nativeBuildTarget,
+	opt BuildOptions,
+	checked *semantics.CheckedProgram,
+	objects []*Object,
+	linkedObjects []linkedObject,
+	autoRoute autoMemoryRuntimeRoute,
+	artifactISARequirements ...*string,
+) error {
+	return linkNativeExecutableWithAutoRouteAndReceiptV2(
+		outputPath, native, opt, checked, objects, linkedObjects,
+		autoRoute, nil, artifactISARequirements...,
+	)
+}
+
+func linkNativeExecutableWithAutoRouteAndReceiptV2(
+	outputPath string,
+	native nativeBuildTarget,
+	opt BuildOptions,
+	checked *semantics.CheckedProgram,
+	objects []*Object,
+	linkedObjects []linkedObject,
+	autoRoute autoMemoryRuntimeRoute,
+	closedReceipt *autoIslandClosedCheckedSourceReceiptV2,
+	artifactISARequirements ...*string,
+) error {
+	return linkNativeExecutableWithClosedIslandReceiptsV2(
+		outputPath, native, opt, checked, objects, linkedObjects,
+		autoRoute, closedReceipt, nil, artifactISARequirements...,
+	)
+}
+
+// The two receipt types retain separate policy identities. A positive
+// explicit source classification must reach this function with its receipt;
+// failure must not silently select the older V1 writer.
+func linkNativeExecutableWithClosedIslandReceiptsV2(
+	outputPath string,
+	native nativeBuildTarget,
+	opt BuildOptions,
+	checked *semantics.CheckedProgram,
+	objects []*Object,
+	linkedObjects []linkedObject,
+	autoRoute autoMemoryRuntimeRoute,
+	closedReceipt *autoIslandClosedCheckedSourceReceiptV2,
+	explicitReceipt *explicitIslandStaticCheckedSourceReceiptV2,
+	artifactISARequirements ...*string,
+) error {
+	if autoRoute == autoMemoryRuntimeIslandClosedV2 && closedReceipt == nil {
+		return fmt.Errorf("closed Auto Island source receipt is absent")
+	}
+	if autoRoute != autoMemoryRuntimeIslandClosedV2 && closedReceipt != nil {
+		return fmt.Errorf("closed Auto Island source receipt has a foreign route")
+	}
+	if explicitReceipt != nil && (autoRoute != autoMemoryRuntimeNone || closedReceipt != nil) {
+		return fmt.Errorf("explicit static Island source receipt has a foreign route")
+	}
 	if len(artifactISARequirements) > 1 {
 		return fmt.Errorf("compiler: multiple artifact ISA requirement outputs")
 	}
@@ -416,6 +488,60 @@ func linkNativeExecutable(
 	if err != nil {
 		return err
 	}
+	var closedOrigin *linkcore.ClosedIslandLinkOriginV1
+	closedSourceCount := 0
+	if autoRoute == autoMemoryRuntimeIslandClosedV2 {
+		if native.triple != "linux-x64" || opt.MemoryRuntimePolicy != MemoryRuntimeAuto ||
+			!opt.MemoryRuntimeV2 || len(linkedObjects) != 0 {
+			return fmt.Errorf("closed Auto Island link has an unproved product")
+		}
+		sources, err := closedReceipt.sourcePrefixForLinkV2(objects, opt)
+		if err != nil {
+			return err
+		}
+		if err := validateAutoIslandClosedSourceObjectClosureV2(objects, opt.IslandsDebug); err != nil {
+			return err
+		}
+		fresh, err := closedReceipt.snapshot.freshWorldV2()
+		if err != nil {
+			return err
+		}
+		if autoIslandStandaloneWorldEligible(
+			fresh, closedReceipt.snapshot.preOptions, true, "linux-x64",
+		) {
+			if err := validateAutoIslandStandaloneObjectClosure(objects, opt.IslandsDebug); err != nil {
+				return err
+			}
+		}
+		closedOrigin = &linkcore.ClosedIslandLinkOriginV1{Sources: sources}
+		closedSourceCount = len(objects)
+	} else if explicitReceipt != nil {
+		if native.triple != "linux-x64" || opt.MemoryRuntimePolicy != MemoryRuntimeV2 ||
+			!opt.MemoryRuntimeV2 || len(linkedObjects) != 0 {
+			return fmt.Errorf("explicit static Island link has an unproved product")
+		}
+		sources, err := explicitReceipt.sourcePrefixForLinkV2(objects, opt)
+		if err != nil {
+			return err
+		}
+		if err := validateAutoIslandClosedSourceObjectClosureV2(objects, opt.IslandsDebug); err != nil {
+			return err
+		}
+		fresh, err := explicitReceipt.snapshot.freshWorldV2()
+		if err != nil {
+			return err
+		}
+		if islandStandaloneLiteralShapeEligibleV2(
+			fresh, explicitReceipt.snapshot.preOptions, true, "linux-x64",
+		) {
+			if err := validateAutoIslandStandaloneObjectClosure(objects, opt.IslandsDebug); err != nil {
+				return err
+			}
+		}
+		closedOrigin = &linkcore.ClosedIslandLinkOriginV1{Sources: sources}
+		closedSourceCount = len(objects)
+	}
+	annotateClosedIslandExplicitSelectionV2(closedOrigin, checked)
 	actorsUsed, actorEntries, actorSpawnCount, err := collectActorEntries(checked)
 	if err != nil {
 		return err
@@ -1048,10 +1174,40 @@ func linkNativeExecutable(
 		return err
 	}
 	objects = buildnative.AppendLinkedObjects(objects, linkedObjectObjects(linkedObjects))
+	if closedOrigin != nil {
+		if err := validateClosedIslandOriginPrefixV2(objects, closedOrigin); err != nil {
+			return err
+		}
+		switch {
+		case closedReceipt != nil:
+			if _, err := closedReceipt.sourcePrefixForLinkV2(objects, opt); err != nil {
+				return err
+			}
+		case explicitReceipt != nil:
+			if _, err := explicitReceipt.sourcePrefixForLinkV2(objects, opt); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("closed Island source receipt is absent")
+		}
+	}
+	autoProofObjectCount := len(objects)
+	if opt.MemoryRuntimePolicy == MemoryRuntimeAuto && opt.MemoryRuntimeV2 {
+		if err := validateAutoMemoryRuntimeV2ObjectClosureForRoute(
+			objects,
+			autoRoute,
+			opt.IslandsDebug,
+		); err != nil {
+			return err
+		}
+	}
 	beforeProviderCount := len(objects)
 	objects, err = scalarrt.SelectProvider(native.triple, objects)
 	if err != nil {
 		return err
+	}
+	if len(objects) < beforeProviderCount {
+		return fmt.Errorf("scalar provider selection removed an input object")
 	}
 	if err := finalizeCompilerGeneratedObjectsV9(
 		objects[beforeProviderCount:], native.triple, 0,
@@ -1063,6 +1219,21 @@ func linkNativeExecutable(
 			return err
 		}
 	}
+	if closedOrigin != nil {
+		if err := validateClosedIslandOriginPrefixV2(
+			objects[:beforeProviderCount],
+			closedOrigin,
+		); err != nil {
+			return err
+		}
+		for _, object := range objects[beforeProviderCount:] {
+			generated, err := linkcore.CaptureClosedIslandGeneratedObjectV1(object)
+			if err != nil {
+				return err
+			}
+			closedOrigin.Generated = append(closedOrigin.Generated, generated)
+		}
+	}
 	mainUsesInheritedBinding := mainUsesInheritedMemoryCallABIV3(checked, mainName, opt)
 	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 &&
 		(objectsReferenceMemoryRuntimeV2(objects) || mainUsesInheritedBinding)
@@ -1070,9 +1241,13 @@ func linkNativeExecutable(
 		objectsHaveLinuxDynamicImportsV1(objects) && !opt.MemoryRuntimeV2) {
 		return fmt.Errorf("ordinary dynamic product classification changed after runtime selection")
 	}
-	kernelRuntimeTrustProduct := objectsRequireKernelMemrtV1(objects) &&
+	runtimeTrustProduct := (objectsRequireKernelMemrtV1(objects) ||
+		objectsRequireIslandBackingV1(objects)) &&
 		!ordinaryDynamicProduct
-	if memoryRuntimeV2Linked && !kernelRuntimeTrustProduct {
+	if closedOrigin != nil && memoryRuntimeV2Linked && !runtimeTrustProduct {
+		return fmt.Errorf("closed Auto Island lost its runtime-trust product")
+	}
+	if memoryRuntimeV2Linked && !runtimeTrustProduct {
 		mainParamSlots, mainReturnSlots, err := objectSymbolSlotSignature(
 			objects,
 			mainName,
@@ -1136,6 +1311,9 @@ func linkNativeExecutable(
 	if err != nil {
 		return err
 	}
+	if len(objects) < beforeProviderCount {
+		return fmt.Errorf("Memory provider selection removed an input object")
+	}
 	if err := finalizeCompilerGeneratedObjectsV9(
 		objects[beforeProviderCount:], native.triple, 0,
 	); err != nil {
@@ -1143,6 +1321,48 @@ func linkNativeExecutable(
 	}
 	for _, object := range objects[beforeProviderCount:] {
 		if err := attestCompilerGeneratedNativeObject(native, object); err != nil {
+			return err
+		}
+	}
+	if closedOrigin != nil {
+		if err := validateClosedIslandOriginPrefixV2(
+			objects[:beforeProviderCount],
+			closedOrigin,
+		); err != nil {
+			return err
+		}
+		if len(objects)-beforeProviderCount != 4 {
+			return fmt.Errorf("closed Auto Island selector did not return its four exact providers")
+		}
+		profile, err := memrt.ValidateProviderObject(objects[len(objects)-1])
+		if err != nil || profile != memrt.MemoryRuntimeProviderProfileV2Full {
+			return fmt.Errorf("closed Auto Island selector lost the full Memory provider: %v", err)
+		}
+		for _, object := range objects[beforeProviderCount:] {
+			generated, err := linkcore.CaptureClosedIslandGeneratedObjectV1(object)
+			if err != nil {
+				return err
+			}
+			closedOrigin.Generated = append(closedOrigin.Generated, generated)
+		}
+	}
+	if opt.MemoryRuntimePolicy == MemoryRuntimeAuto && opt.MemoryRuntimeV2 &&
+		autoRoute == autoMemoryRuntimeIslandStandalone {
+		if err := validateAutoIslandStandaloneSelectedProduct(
+			objects,
+			autoProofObjectCount,
+			opt.IslandsDebug,
+		); err != nil {
+			return err
+		}
+	}
+	if closedOrigin != nil {
+		if err := validateClosedIslandOriginPrefixV2(objects, closedOrigin); err != nil {
+			return err
+		}
+		if err := validateAutoIslandClosedSelectedProductV2(
+			objects, closedSourceCount, opt.IslandsDebug,
+		); err != nil {
 			return err
 		}
 	}
@@ -1154,14 +1374,22 @@ func linkNativeExecutable(
 	if err != nil {
 		return err
 	}
-	if err := linkNativeProductV1(
-		outputPath,
-		native,
-		objects,
-		mainName,
-		ordinaryDynamicProduct,
-	); err != nil {
-		return err
+	if closedOrigin != nil {
+		if err := buildnative.LinkLinuxX64RuntimeTrustClosedIslandStandaloneStaticV2(
+			outputPath, objects, mainName, *closedOrigin, native.selection,
+		); err != nil {
+			return err
+		}
+	} else {
+		if err := linkNativeProductV1(
+			outputPath,
+			native,
+			objects,
+			mainName,
+			ordinaryDynamicProduct,
+		); err != nil {
+			return err
+		}
 	}
 	if artifactISARequirement != nil {
 		*artifactISARequirement = requirement
@@ -1177,7 +1405,9 @@ func linkNativeProductV1(
 	ordinaryDynamicProduct bool,
 ) error {
 	profile := runtimeobjecttrust.ProfileStandalone
-	runtimeTrustRequired := false
+	islandProduct := objectsReferenceIslandRuntimeV2(objects) ||
+		(objectsRequireIslandBackingV1(objects) && !objectsRequireKernelMemrtV1(objects))
+	runtimeTrustRequired := islandProduct
 	for _, object := range objects {
 		if object == nil || object.RequirementProfile == nil ||
 			!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
@@ -1199,7 +1429,7 @@ func linkNativeProductV1(
 		return fmt.Errorf("runtime trust Memory product requires linux-x64, got %q", native.triple)
 	}
 	if objectsHaveLinuxDynamicImportsV1(objects) {
-		if !ordinaryDynamicProduct {
+		if islandProduct || !ordinaryDynamicProduct {
 			return fmt.Errorf("dynamic ELF runtime trust image is not permitted")
 		}
 		// A dynamic/FFI image is an ordinary Linux product. It cannot acquire
@@ -1224,6 +1454,35 @@ func linkNativeProductV1(
 		mainName,
 		profile,
 	)
+}
+
+func objectsRequireIslandBackingV1(objects []*Object) bool {
+	for _, object := range objects {
+		if object != nil && object.RequirementProfile != nil &&
+			object.RequirementProfile.HasRequirement(tobj.ObjectRequirementIslandBackingV1) {
+			return true
+		}
+	}
+	return false
+}
+
+func objectsReferenceIslandRuntimeV2(objects []*Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, symbol := range object.Symbols {
+			if runtimeabi.IsIslandPrivateSymbolV2(symbol.Name) {
+				return true
+			}
+		}
+		for _, relocation := range object.Relocs {
+			if runtimeabi.IsIslandPrivateSymbolV2(relocation.Name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func objectsHaveLinuxDynamicImportsV1(objects []*Object) bool {
@@ -1335,6 +1594,305 @@ func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
 		}
 	}
 	return false
+}
+
+func validateAutoMemoryRuntimeV2ObjectClosure(objects []*Object) error {
+	if objectsHaveLinuxDynamicImportsV1(objects) ||
+		objectsReferenceIslandRuntimeV2(objects) ||
+		buildruntime.ObjectsReferenceExecutionKernelV1(objects) {
+		return fmt.Errorf(
+			"auto memory runtime v2 source classification disagrees with final object imports",
+		)
+	}
+	for _, object := range objects {
+		if object == nil {
+			return fmt.Errorf("auto memory runtime v2 has a nil object")
+		}
+		if object.RequirementProfile != nil &&
+			object.RequirementProfile.Requirements&^tobj.ObjectRequirementUsesMemoryV1 != 0 {
+			return fmt.Errorf(
+				"auto memory runtime v2 source classification disagrees with final object requirements",
+			)
+		}
+	}
+	return nil
+}
+
+func validateAutoMemoryRuntimeV2ObjectClosureForRoute(
+	objects []*Object,
+	route autoMemoryRuntimeRoute,
+	islandsDebug bool,
+) error {
+	switch route {
+	case autoMemoryRuntimeOrdinary:
+		return validateAutoMemoryRuntimeV2ObjectClosure(objects)
+	case autoMemoryRuntimeIslandStandalone:
+		return validateAutoIslandStandaloneObjectClosure(objects, islandsDebug)
+	case autoMemoryRuntimeIslandClosedV2:
+		return validateAutoIslandClosedSourceObjectClosureV2(objects, islandsDebug)
+	default:
+		return fmt.Errorf("auto memory runtime v2 has no authenticated source route")
+	}
+}
+
+const autoIslandStandaloneRequirements = tobj.ObjectRequirementUsesMemoryV1 |
+	tobj.ObjectRequirementOwnerIslandV1 | tobj.ObjectRequirementIslandBackingV1
+
+// This check runs on the final compiler-generated and linked source objects,
+// before providers can add their own private entries. A source Island profile
+// must agree with actual generated private CALL relocations in that object.
+func autoIslandStandalonePrivateMemorySymbol(name string) bool {
+	if runtimeabi.IsIslandPrivateSymbolV2(name) {
+		return true
+	}
+	if _, ok := runtimeabi.MemoryRuntimeV1SymbolContractForName(name); ok {
+		return true
+	}
+	if _, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(name); ok {
+		return true
+	}
+	if _, ok := runtimeabi.MemoryRuntimeMaintenanceSymbolContractForNameV1(name); ok {
+		return true
+	}
+	// A new name in a reserved runtime namespace is not an ordinary source
+	// edge merely because this compiler does not yet know its contract.
+	return strings.HasPrefix(name, "__tetra_memory_") ||
+		strings.HasPrefix(name, "__tetra_island_") ||
+		strings.HasPrefix(name, "__tetra_memrt_")
+}
+
+func validateAutoIslandStandaloneObjectClosure(objects []*Object, islandsDebug bool) error {
+	if len(objects) == 0 || objectsHaveLinuxDynamicImportsV1(objects) ||
+		buildruntime.ObjectsReferenceExecutionKernelV1(objects) {
+		return fmt.Errorf("auto Island source classification disagrees with final object imports")
+	}
+	// The closed source shape emits one new, one make, and two drops. The
+	// second drop is the scoped cleanup on the normal exit. All four
+	// debug/optimization modes have this same private-call inventory.
+	var newCalls, makeCalls, dropCalls int
+	expectedNew := runtimeabi.MemoryRuntimeIslandNewV2Symbol
+	if islandsDebug {
+		expectedNew = runtimeabi.MemoryRuntimeIslandNewDebugV2Symbol
+	}
+	for _, object := range objects {
+		if object == nil || object.RequirementProfile == nil ||
+			object.RequirementProfile.Target != "linux-x64" {
+			return fmt.Errorf("auto Island source object lacks a linux-x64 requirement profile")
+		}
+		if err := tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile); err != nil {
+			return fmt.Errorf("auto Island source object has an invalid requirement profile: %w", err)
+		}
+		bits := object.RequirementProfile.Requirements
+		if bits&^autoIslandStandaloneRequirements != 0 {
+			return fmt.Errorf("auto Island source object has a non-Standalone requirement")
+		}
+		islandProfile := bits&tobj.ObjectRequirementIslandBackingV1 != 0
+		privateCalls := false
+		for _, symbol := range object.Symbols {
+			if autoIslandStandalonePrivateMemorySymbol(symbol.Name) {
+				return fmt.Errorf("auto Island source object defines a private provider entry")
+			}
+		}
+		for _, relocation := range object.Relocs {
+			if !autoIslandStandalonePrivateMemorySymbol(relocation.Name) {
+				continue
+			}
+			if !runtimeabi.IsIslandPrivateSymbolV2(relocation.Name) {
+				return fmt.Errorf("auto Island source object references a non-inventory private Memory entry")
+			}
+			if relocation.Kind != tobj.RelocCallRel32 {
+				return fmt.Errorf("auto Island source object has a non-CALL private relocation")
+			}
+			privateCalls = true
+			switch relocation.Name {
+			case runtimeabi.MemoryRuntimeIslandNewV2Symbol,
+				runtimeabi.MemoryRuntimeIslandNewDebugV2Symbol:
+				if relocation.Name != expectedNew {
+					return fmt.Errorf(
+						"auto Island source object private new call disagrees with Island debug mode",
+					)
+				}
+				newCalls++
+			case runtimeabi.MemoryRuntimeIslandMakeV2Symbol:
+				makeCalls++
+			case runtimeabi.MemoryRuntimeIslandDropV2Symbol:
+				dropCalls++
+			default:
+				return fmt.Errorf("auto Island source object calls an unproved private entry")
+			}
+		}
+		if islandProfile != privateCalls {
+			return fmt.Errorf("auto Island source object profile and private calls disagree")
+		}
+	}
+	if newCalls != 1 || makeCalls != 1 || dropCalls != 2 {
+		return fmt.Errorf("auto Island source object lacks the exact scoped new/make/drop call inventory")
+	}
+	return nil
+}
+
+// Provider selection cannot promote this route to KernelCombined or add an
+// Actor/dynamic product. The runtime-trust linker remains the final authority
+// for provider bytes, relocation targets, and the Standalone manifest.
+func validateAutoIslandStandaloneSelectedProduct(
+	objects []*Object,
+	sourceCount int,
+	islandsDebug bool,
+) error {
+	if sourceCount <= 0 || sourceCount > len(objects) {
+		return fmt.Errorf("auto Island selected product lost its source object prefix")
+	}
+	if err := validateAutoIslandStandaloneObjectClosure(
+		objects[:sourceCount],
+		islandsDebug,
+	); err != nil {
+		return err
+	}
+	if objectsHaveLinuxDynamicImportsV1(objects) ||
+		buildruntime.ObjectsReferenceExecutionKernelV1(objects) ||
+		objectsRequireKernelMemrtV1(objects) ||
+		!objectsRequireIslandBackingV1(objects) {
+		return fmt.Errorf("auto Island selected product is not Standalone")
+	}
+	for _, object := range objects {
+		if object == nil || object.RequirementProfile == nil ||
+			object.RequirementProfile.Target != "linux-x64" ||
+			object.RequirementProfile.Requirements&^autoIslandStandaloneRequirements != 0 {
+			return fmt.Errorf("auto Island selected product has a foreign requirement")
+		}
+		if err := tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile); err != nil {
+			return fmt.Errorf("auto Island selected product has an invalid requirement profile: %w", err)
+		}
+	}
+	return nil
+}
+
+// This check is for the broader closed-source Island product. Its source
+// receipt must independently prove the exact checked and emitted objects.
+// Only calls emitted by the x64 Island and owned-heap code generators can
+// appear in source objects. Runtime-internal private entries remain denied.
+func validateAutoIslandClosedSourceObjectClosureV2(objects []*Object, islandsDebug bool) error {
+	if len(objects) == 0 || objectsHaveLinuxDynamicImportsV1(objects) ||
+		buildruntime.ObjectsReferenceExecutionKernelV1(objects) {
+		return fmt.Errorf("closed Auto Island source has an unproved object product")
+	}
+	wantNew := runtimeabi.MemoryRuntimeIslandNewV2Symbol
+	if islandsDebug {
+		wantNew = runtimeabi.MemoryRuntimeIslandNewDebugV2Symbol
+	}
+	newCalls := 0
+	for _, object := range objects {
+		if object == nil || object.Target != "linux-x64" || object.RequirementProfile == nil ||
+			object.RequirementProfile.Target != "linux-x64" {
+			return fmt.Errorf("closed Auto Island source lacks a linux-x64 profile")
+		}
+		if err := tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile); err != nil {
+			return fmt.Errorf("closed Auto Island source has an invalid profile: %w", err)
+		}
+		bits := object.RequirementProfile.Requirements
+		if bits&^autoIslandStandaloneRequirements != 0 {
+			return fmt.Errorf("closed Auto Island source has a foreign requirement")
+		}
+		for _, symbol := range object.Symbols {
+			if autoIslandStandalonePrivateMemorySymbol(symbol.Name) {
+				return fmt.Errorf("closed Auto Island source defines a private provider entry")
+			}
+		}
+		for _, relocation := range object.Relocs {
+			if relocation.Kind == tobj.RelocImportCallRel32 ||
+				relocation.Kind == tobj.RelocIATDisp32 {
+				return fmt.Errorf("closed Auto Island source has a dynamic import")
+			}
+			if !autoIslandStandalonePrivateMemorySymbol(relocation.Name) {
+				continue
+			}
+			if relocation.Kind != tobj.RelocCallRel32 || relocation.Addend != 0 {
+				return fmt.Errorf("closed Auto Island source has a noncanonical private call")
+			}
+			switch relocation.Name {
+			case runtimeabi.MemoryRuntimeIslandNewV2Symbol,
+				runtimeabi.MemoryRuntimeIslandNewDebugV2Symbol:
+				if relocation.Name != wantNew ||
+					bits&autoIslandStandaloneRequirements != autoIslandStandaloneRequirements {
+					return fmt.Errorf("closed Auto Island new disagrees with debug mode or profile")
+				}
+				newCalls++
+			case runtimeabi.MemoryRuntimeIslandMakeV2Symbol,
+				runtimeabi.MemoryRuntimeIslandResetV2Symbol,
+				runtimeabi.MemoryRuntimeIslandDropV2Symbol:
+				if bits&autoIslandStandaloneRequirements != autoIslandStandaloneRequirements {
+					return fmt.Errorf("closed Auto Island call lacks its Island profile")
+				}
+			case runtimeabi.MemoryRuntimeAllocateV2Symbol,
+				runtimeabi.MemoryRuntimeDropBeginV2Symbol,
+				runtimeabi.MemoryRuntimeDropFinishV2Symbol:
+				if bits&tobj.ObjectRequirementUsesMemoryV1 == 0 {
+					return fmt.Errorf("closed Auto Island heap call lacks its Memory profile")
+				}
+			default:
+				return fmt.Errorf(
+					"closed Auto Island source calls an unproved private entry %q",
+					relocation.Name,
+				)
+			}
+		}
+	}
+	if newCalls == 0 {
+		return fmt.Errorf("closed Auto Island source has no native Island construction")
+	}
+	return nil
+}
+
+func validateAutoIslandClosedSelectedProductV2(
+	objects []*Object,
+	sourceCount int,
+	islandsDebug bool,
+) error {
+	if sourceCount <= 0 || sourceCount > len(objects) {
+		return fmt.Errorf("closed Auto Island selected product lost its source prefix")
+	}
+	if err := validateAutoIslandClosedSourceObjectClosureV2(
+		objects[:sourceCount],
+		islandsDebug,
+	); err != nil {
+		return err
+	}
+	if objectsHaveLinuxDynamicImportsV1(objects) ||
+		buildruntime.ObjectsReferenceExecutionKernelV1(objects) ||
+		objectsRequireKernelMemrtV1(objects) ||
+		!objectsRequireIslandBackingV1(objects) {
+		return fmt.Errorf("closed Auto Island selected product is not Standalone")
+	}
+	for _, object := range objects {
+		if object == nil || object.Target != "linux-x64" || object.RequirementProfile == nil ||
+			object.RequirementProfile.Target != "linux-x64" ||
+			object.RequirementProfile.Requirements&^autoIslandStandaloneRequirements != 0 {
+			return fmt.Errorf("closed Auto Island selected product has a foreign requirement")
+		}
+		if err := tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile); err != nil {
+			return fmt.Errorf("closed Auto Island selected product has an invalid profile: %w", err)
+		}
+	}
+	return nil
+}
+
+func validateClosedIslandOriginPrefixV2(
+	objects []*Object, origin *linkcore.ClosedIslandLinkOriginV1,
+) error {
+	if origin == nil || len(objects) != len(origin.Sources)+len(origin.Generated) {
+		return fmt.Errorf("closed Auto Island object prefix has an unrecorded object")
+	}
+	for i, source := range origin.Sources {
+		if objects[i] != source.ObjectV1() {
+			return fmt.Errorf("closed Auto Island source object pointer changed")
+		}
+	}
+	for i, generated := range origin.Generated {
+		if objects[len(origin.Sources)+i] != generated.ObjectV1() {
+			return fmt.Errorf("closed Auto Island generated object pointer changed")
+		}
+	}
+	return nil
 }
 
 func objectSymbolSlotSignature(

@@ -565,10 +565,7 @@ uses mem, surface:
     // so a run's recorded visual box covers exactly the rows the renderers
     // paint. Measuring from the line box bottom instead would push the box
     // down by the descent and hide the ascender rows from bounds consumers.
-    var bounds_pen_y: Int = scene.text_baseline_26_6(
-        style.size_26_6,
-        style.line_height_26_6
-    )
+    var bounds_pen_y: Int = scene.text_baseline_26_6(style.size_26_6, style.line_height_26_6)
     glyph_index = 0
     while glyph_index < glyphs_in_run:
         let glyph_word_base: Int = glyph_draft_base +

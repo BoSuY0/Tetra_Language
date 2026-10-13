@@ -8,6 +8,11 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
+type externalCalleeSet struct {
+	names map[string]struct{}
+	funcs map[string]semantics.FuncSig
+}
+
 func CollectExternalCalleesByModule(
 	checked *semantics.CheckedProgram,
 ) map[string]map[string]struct{} {
@@ -17,11 +22,12 @@ func CollectExternalCalleesByModule(
 	}
 	for _, fn := range checked.Funcs {
 		mod := fn.Module
-		out := deps[mod]
-		if out == nil {
-			out = make(map[string]struct{})
-			deps[mod] = out
+		names := deps[mod]
+		if names == nil {
+			names = make(map[string]struct{})
+			deps[mod] = names
 		}
+		out := externalCalleeSet{names: names, funcs: checked.FuncSigs}
 		if fn.Decl == nil {
 			continue
 		}
@@ -44,7 +50,7 @@ func CollectExternalCalleesByModule(
 func collectCalleesFromStmt(
 	stmt frontend.Stmt,
 	mod string,
-	out map[string]struct{},
+	out externalCalleeSet,
 	types map[string]*semantics.TypeInfo,
 	locals map[string]semantics.LocalInfo,
 	globals map[string]semantics.GlobalInfo,
@@ -113,7 +119,7 @@ func collectCalleesFromStmt(
 func collectCalleesFromExpr(
 	expr frontend.Expr,
 	mod string,
-	out map[string]struct{},
+	out externalCalleeSet,
 	types map[string]*semantics.TypeInfo,
 	locals map[string]semantics.LocalInfo,
 	globals map[string]semantics.GlobalInfo,
@@ -163,7 +169,7 @@ func collectCalleesFromExpr(
 		}
 		if global, ok := globals[e.Name]; ok && global.FunctionTypeValue {
 			if global.FunctionValue != "" && cache.ModuleOf(global.FunctionValue) != mod {
-				out[global.FunctionValue] = struct{}{}
+				out.names[global.FunctionValue] = struct{}{}
 			}
 			for _, arg := range e.Args {
 				collectCalleesFromExpr(arg, mod, out, types, locals, globals, imports)
@@ -172,7 +178,7 @@ func collectCalleesFromExpr(
 		}
 		targetModule := cache.ModuleOf(e.Name)
 		if targetModule != mod {
-			out[e.Name] = struct{}{}
+			out.names[e.Name] = struct{}{}
 		}
 		for _, arg := range e.Args {
 			collectCalleesFromExpr(arg, mod, out, types, locals, globals, imports)
@@ -187,12 +193,15 @@ func collectCalleesFromExpr(
 		}
 		if target, ok := functionTypedGlobalFieldTargetFromExpr(e, globals); ok {
 			if cache.ModuleOf(target) != mod {
-				out[target] = struct{}{}
+				out.names[target] = struct{}{}
 			}
 			return
 		}
-		if target, ok := importedFunctionTargetName(e, imports); ok && cache.ModuleOf(target) != mod {
-			out[target] = struct{}{}
+		if target, ok := importedFunctionTargetName(e, imports, locals); ok &&
+			cache.ModuleOf(target) != mod {
+			if _, exists := out.funcs[target]; exists {
+				out.names[target] = struct{}{}
+			}
 		}
 		collectCalleesFromExpr(e.Base, mod, out, types, locals, globals, imports)
 	case *frontend.IndexExpr:
@@ -243,12 +252,16 @@ func isEnumCaseConstructorName(
 func importedFunctionTargetName(
 	expr *frontend.FieldAccessExpr,
 	imports map[string]string,
+	locals map[string]semantics.LocalInfo,
 ) (string, bool) {
 	if expr == nil {
 		return "", false
 	}
 	base, ok := expr.Base.(*frontend.IdentExpr)
 	if !ok {
+		return "", false
+	}
+	if _, shadowed := locals[base.Name]; shadowed {
 		return "", false
 	}
 	module, ok := imports[base.Name]

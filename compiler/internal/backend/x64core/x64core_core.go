@@ -7,6 +7,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"tetra_language/compiler/internal/backend/islandv2"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	x64bounds "tetra_language/compiler/internal/backend/x64core/bounds"
@@ -739,6 +740,12 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
 			opt.DisableMachinePaths = true
 		}
+		nativeIslands := usesNativeIslandCapabilityV2(abi, opt)
+		if nativeIslands && hasIslandCapabilityOperationsV2(fn) {
+			// The legacy benchmark recognizer erases owner identity, failure and
+			// retention. It cannot replace authenticated capability operations.
+			opt.DisableMachinePaths = true
+		}
 		if irFuncHasScalarDivRemV1(fn) && !irFuncScalarDivRemIsStaticallySafeV1(fn) {
 			// Dynamic v1 div/rem sites must retain the language-level zero and
 			// signed-minimum guards. The exact bounds-check benchmark recognizer
@@ -1432,7 +1439,29 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			e.MovMem64RbpDispImm(functionTempRegionSizeOffset, 0)
 		}
 
-		for _, instr := range fn.Instrs {
+		for instrIndex := 0; instrIndex < len(fn.Instrs); instrIndex++ {
+			instr := fn.Instrs[instrIndex]
+			if instr.CollectionOptionalV4 != nil {
+				if err := ir.ValidateCollectionOptionalInstructionV4(instr); err != nil {
+					return err
+				}
+			}
+			if consumed, err := emitCopyBulkLoopV1(e, fn, instrIndex, stackDepth,
+				abi, importPatches, opt); consumed != 0 || err != nil {
+				if err != nil {
+					return err
+				}
+				instrIndex += consumed - 1
+				continue
+			}
+			if nativeIslands && islandv2.IsIslandInstruction(instr.Kind) {
+				if err := emitIslandCapabilityV2(
+					e, fn, instr, &stackDepth, callPatches, opt.IslandsDebug,
+				); err != nil {
+					return err
+				}
+				continue
+			}
 			switch instr.Kind {
 			case ir.IRWrite:
 				if err := abi.EmitWriteStdout(e, &stackDepth, importPatches); err != nil {
@@ -1938,6 +1967,13 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 			case ir.IRCall:
+				if handled, err := emitIslandTerminalBudgetV2(e, abi, fn, instrIndex,
+					&stackDepth, dataBlobs, leaPatches, opt); handled {
+					if err != nil {
+						return err
+					}
+					break
+				}
 				if err := abi.EmitCall(e, instr, &stackDepth, callPatches); err != nil {
 					return err
 				}
@@ -2174,7 +2210,8 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 						return err
 					}
 				}
-			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
+				ir.IRCollectionMakeV1:
 				if instr.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 {
 					if err := emitMemoryV2MakeSlice(
 						e,
@@ -2326,6 +2363,37 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					e.CmpRcxImm32(max)
 					overflowAt = e.JgRel32()
 				}
+				boundsPatches := make([]int, 0, 4)
+				if instr.HasMemoryRawBounds {
+					// A view over a borrowed raw allocation must end inside
+					// it: (usable - (ptr - base)) >> shift >= length.
+					baseOff, err := localSlotOffset(instr.MemoryRawBaseLocal)
+					if err != nil {
+						return err
+					}
+					usableOff, err := localSlotOffset(instr.MemoryRawUsableLocal)
+					if err != nil {
+						return err
+					}
+					e.MovR9Rax()
+					e.MovRdiFromRbpDisp(baseOff)
+					e.TestRdiRdi()
+					boundsPatches = append(boundsPatches, e.JzRel32())
+					e.CmpRaxRdi()
+					boundsPatches = append(boundsPatches, e.JbRel32())
+					e.SubRaxRdi()
+					e.MovRdiRax()
+					e.MovRaxFromRbpDisp(usableOff)
+					e.CmpRaxRdi()
+					boundsPatches = append(boundsPatches, e.JbRel32())
+					e.SubRaxRdi()
+					if instr.Imm > 0 {
+						e.ShrRaxImm8(byte(instr.Imm))
+					}
+					e.CmpRaxRcx()
+					boundsPatches = append(boundsPatches, e.JbRel32())
+					e.MovRaxR9()
+				}
 				e.PushRax()
 				e.PushRcx()
 				push(2)
@@ -2333,6 +2401,22 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				lengthFailOff := len(e.Buf)
 				if err := abi.EmitExit(e, 2, stackBeforePush, importPatches); err != nil {
 					return err
+				}
+				boundsFailOff := len(e.Buf)
+				if len(boundsPatches) > 0 {
+					if err := abi.EmitExit(
+						e,
+						memoryV2AllocationTrapExitCode,
+						stackBeforePush,
+						importPatches,
+					); err != nil {
+						return err
+					}
+				}
+				for _, at := range boundsPatches {
+					if err := x64.PatchRel32(e.Buf, at, boundsFailOff); err != nil {
+						return err
+					}
 				}
 				doneOff := len(e.Buf)
 				if err := x64.PatchRel32(e.Buf, negativeAt, lengthFailOff); err != nil {
@@ -2406,6 +2490,87 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
 						return err
 					}
+				}
+			case ir.IRCollectionLoadV1:
+				if instr.CollectionOptionalV4 != nil {
+					if err := emitCollectionOptionalLoadV4(
+						e, instr, &stackDepth, abi, importPatches, false,
+					); err != nil {
+						return err
+					}
+					continue
+				}
+				if instr.ArgSlots <= 0 ||
+					len(instr.CollectionSlotOffsets) != instr.ArgSlots ||
+					instr.CollectionStride < 8 {
+					return fmt.Errorf("x64 backend: invalid collection load layout")
+				}
+				if err := pop(3); err != nil {
+					return err
+				}
+				e.PopRdx()
+				e.PopRcx()
+				e.PopRax()
+				e.CmpEdxEcx()
+				failPatches := []int{e.JaeRel32()}
+				e.ImulRdxImm32(instr.CollectionStride)
+				e.AddRaxRdx()
+				e.MovRdiRax()
+				for _, offset := range instr.CollectionLiveOffsets {
+					if offset > instr.CollectionStride-8 {
+						return fmt.Errorf("x64 backend: collection live offset out of range")
+					}
+					e.MovRaxFromRdiDisp(int32(offset))
+					e.TestRaxRax()
+					failPatches = append(failPatches, e.JzRel32())
+				}
+				for _, offset := range instr.CollectionSlotOffsets {
+					if offset > instr.CollectionStride-8 {
+						return fmt.Errorf("x64 backend: collection slot offset out of range")
+					}
+					e.MovRaxFromRdiDisp(int32(offset))
+					e.PushRax()
+					push(1)
+				}
+				doneAt := e.JmpRel32()
+				failOff := len(e.Buf)
+				if err := abi.EmitExit(
+					e,
+					1,
+					stackDepth-instr.ArgSlots,
+					importPatches,
+				); err != nil {
+					return err
+				}
+				doneOff := len(e.Buf)
+				for _, patch := range failPatches {
+					if err := x64.PatchRel32(e.Buf, patch, failOff); err != nil {
+						return err
+					}
+				}
+				if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
+					return err
+				}
+			case ir.IRCollectionTakeV1:
+				if err := emitCollectionTakeV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRCollectionPutV1:
+				if err := emitCollectionPutV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
 				}
 			case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
 				if err := pop(4); err != nil {
@@ -2891,6 +3056,19 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				labelOffsets[contLabel] = len(e.Buf)
 			default:
 				return fmt.Errorf("unsupported IR instruction")
+			}
+		}
+
+		// A referenced terminal label has no instruction of its own. Without a
+		// guard, its branch lands at the first byte after this function (or at a
+		// private helper appended below). Make that otherwise invalid fallthrough
+		// a real in-function trap before resolving the label patches. Explicit
+		// returns already emit RET and need no new instruction.
+		terminalAt := len(e.Buf)
+		for _, patch := range patches {
+			if target, ok := labelOffsets[patch.label]; ok && target == terminalAt {
+				e.Emit(0x0f, 0x0b) // ud2
+				break
 			}
 		}
 

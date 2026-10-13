@@ -191,6 +191,8 @@ type actorStackRecordV2 struct {
 	terminalActivations   uint32
 	pendingAction         ActorHandoffActionV2
 	descriptor            ActorShadowReactorDescriptorV2
+	p68PendingClaimV3     SchedulerQueueClaimV1
+	p68HeldReasonV3       uint32
 }
 
 // ActorSchedulerV2 owns scheduler transitions only. It consumes an existing
@@ -207,6 +209,8 @@ type ActorSchedulerV2 struct {
 	descriptorGeneration uint64
 	runSequence          uint64
 	shutdown             bool
+	turnSelectionV3      actorTurnSelectionV3
+	p68FailStoppedV3     bool
 }
 
 func NewActorSchedulerV2(
@@ -254,7 +258,7 @@ func (scheduler *ActorSchedulerV2) PrepareActorStackV2(
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
-	if scheduler.shutdown || input.OwnerWorkerID == 0 ||
+	if scheduler.shutdown || scheduler.p68FailStoppedV3 || input.OwnerWorkerID == 0 ||
 		int(input.OwnerWorkerID) > len(scheduler.workers) {
 		return ActorShadowReactorDescriptorV2{},
 			fmt.Errorf("ACTORSCHED2006 stack admission owner is invalid")
@@ -383,6 +387,9 @@ func (scheduler *ActorSchedulerV2) CompleteActorStackAdmissionV2(
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.p68FailStoppedV3 {
+		return fmt.Errorf("ACTORSCHED2088 P68 scheduler is fail-stopped")
+	}
 	_, stack, err := scheduler.stackRecordLockedV2(descriptor.Ordinal, descriptor.ActorGeneration)
 	if err != nil {
 		return err
@@ -472,6 +479,9 @@ func (scheduler *ActorSchedulerV2) PublishActorReadyV2(
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.p68FailStoppedV3 {
+		return SchedulerQueuePublicationV1{}, fmt.Errorf("ACTORSCHED2088 P68 scheduler is fail-stopped")
+	}
 	_, stack, err := scheduler.stackRecordLockedV2(ordinal, actorGeneration)
 	if err != nil {
 		return SchedulerQueuePublicationV1{}, err
@@ -502,6 +512,9 @@ func (scheduler *ActorSchedulerV2) PublishActorWakeV2(
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.p68FailStoppedV3 {
+		return SchedulerQueuePublicationV1{}, fmt.Errorf("ACTORSCHED2088 P68 scheduler is fail-stopped")
+	}
 	_, stack, err := scheduler.stackRecordLockedV2(ordinal, actorGeneration)
 	if err != nil {
 		return SchedulerQueuePublicationV1{}, err
@@ -569,11 +582,27 @@ func validSchedulerClaimSuccessorLifecycleV2(ticket *schedulerTicketRecordV1) bo
 }
 
 func (scheduler *ActorSchedulerV2) ClaimActorTurnV2(workerID uint32) (ActorTurnV2, error) {
+	return scheduler.claimActorTurnWithSelectionV3(workerID, actorTurnLegacyV3)
+}
+
+func (scheduler *ActorSchedulerV2) claimActorTurnWithSelectionV3(
+	workerID uint32,
+	selection actorTurnSelectionV3,
+) (ActorTurnV2, error) {
 	if scheduler == nil {
 		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2030 scheduler is missing")
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.p68FailStoppedV3 {
+		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2088 P68 scheduler is fail-stopped")
+	}
+	if selection != actorTurnLegacyV3 && selection != actorTurnP68NativeV3 {
+		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2079 turn selection is invalid")
+	}
+	if scheduler.turnSelectionV3 != 0 && scheduler.turnSelectionV3 != selection {
+		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2079 scheduler turn selection changed")
+	}
 	worker, err := scheduler.workerLockedV2(workerID)
 	if err != nil {
 		return ActorTurnV2{}, err
@@ -581,10 +610,27 @@ func (scheduler *ActorSchedulerV2) ClaimActorTurnV2(workerID uint32) (ActorTurnV
 	if scheduler.shutdown || worker.CurrentActor != 0 || worker.HandoffActor != 0 {
 		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2031 worker already owns a turn/handoff")
 	}
-	claim, err := scheduler.claimNextV2Locked(workerID)
+	var claim SchedulerQueueClaimV1
+	if selection == actorTurnP68NativeV3 {
+		claim, err = scheduler.claimNextP68V3Locked(workerID)
+	} else {
+		claim, err = scheduler.claimNextV2Locked(workerID)
+	}
 	if err != nil {
 		return ActorTurnV2{}, err
 	}
+	// A post-consumption P68 error cannot be recovered by returning a new turn.
+	// Stop every later scheduler admission until the selected native coordinator
+	// takes its mandatory fatal path. Before consumption, the queue stays intact.
+	completedClaim := false
+	if selection == actorTurnP68NativeV3 {
+		defer func() {
+			if !completedClaim {
+				scheduler.p68FailStoppedV3 = true
+			}
+		}()
+	}
+	scheduler.turnSelectionV3 = selection
 	if claim.ActorSlot == 0 {
 		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2032 queue claim has zero Actor slot")
 	}
@@ -643,13 +689,15 @@ func (scheduler *ActorSchedulerV2) ClaimActorTurnV2(workerID uint32) (ActorTurnV
 	if err != nil || stack.slot.CompareAndSwapLifecycleV1(from, to) != nil {
 		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2036 exclusive RUNNING claim CAS lost")
 	}
-	_, _, err = scheduler.queue.completeClaimWithLifecycleV1(
-		claim,
-		validSchedulerClaimSuccessorLifecycleV2,
-		true,
-	)
-	if err != nil {
-		return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2037 complete queue claim: %w", err)
+	if selection == actorTurnLegacyV3 || kind == ActorTurnCleanupV2 {
+		_, _, err = scheduler.queue.completeClaimWithLifecycleV1(
+			claim,
+			validSchedulerClaimSuccessorLifecycleV2,
+			true,
+		)
+		if err != nil {
+			return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2037 complete queue claim: %w", err)
+		}
 	}
 	if terminalRedirect {
 		stack.terminalActivations++
@@ -673,9 +721,17 @@ func (scheduler *ActorSchedulerV2) ClaimActorTurnV2(workerID uint32) (ActorTurnV
 		worker.HandoffLifecycleWord = to
 		worker.HandoffAction = uint32(ActorHandoffCleanupV2)
 		worker.HandoffEpoch.Add(1)
+		completedClaim = true
 		return turn, nil
 	}
 	if stack.slot.CleanupPending.Load() != 0 {
+		if selection == actorTurnP68NativeV3 && kind == ActorTurnNormalV2 {
+			if _, _, err := scheduler.queue.completeClaimWithLifecycleV1(
+				claim, validSchedulerClaimSuccessorLifecycleV2, true,
+			); err != nil {
+				return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2037 complete P68 redirected claim: %w", err)
+			}
+		}
 		if _, err := scheduler.markRunningTerminalLockedV2(stack, workerID, stack.slot.TerminalReason); err != nil {
 			return ActorTurnV2{}, err
 		}
@@ -683,17 +739,25 @@ func (scheduler *ActorSchedulerV2) ClaimActorTurnV2(workerID uint32) (ActorTurnV
 			return ActorTurnV2{}, err
 		}
 		turn.Kind = ActorTurnRedirectedV2
+		completedClaim = true
 		return turn, nil
 	}
-	fresh, err := scheduler.validateTurnContextLockedV2(stack)
+	var fresh bool
+	if selection == actorTurnP68NativeV3 {
+		fresh, err = scheduler.validateP68TurnContextLockedV3(stack, turn.ActivationGeneration)
+	} else {
+		fresh, err = scheduler.validateTurnContextLockedV2(stack)
+	}
 	if err != nil {
 		return ActorTurnV2{}, err
 	}
 	if fresh {
-		if stack.slot.DispatchCount == math.MaxUint64 {
-			return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2038 fresh dispatch counter is exhausted")
+		if selection == actorTurnLegacyV3 {
+			if stack.slot.DispatchCount == math.MaxUint64 {
+				return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2038 fresh dispatch counter is exhausted")
+			}
+			stack.slot.DispatchCount++
 		}
-		stack.slot.DispatchCount++
 	} else {
 		turn.Frame = stack.frame
 	}
@@ -714,6 +778,18 @@ func (scheduler *ActorSchedulerV2) ClaimActorTurnV2(workerID uint32) (ActorTurnV
 	worker.HandoffPayloadBytes = ActorShadowContextBytesV1
 	worker.HandoffCompletionWord = stack.slot.ContextGeneration
 	turn.Fresh = fresh
+	if selection == actorTurnP68NativeV3 {
+		if fresh {
+			stack.p68PendingClaimV3 = claim
+		} else {
+			if _, _, err := scheduler.queue.completeClaimWithLifecycleV1(
+				claim, validSchedulerClaimSuccessorLifecycleV2, true,
+			); err != nil {
+				return ActorTurnV2{}, fmt.Errorf("ACTORSCHED2037 complete P68 resume claim: %w", err)
+			}
+		}
+	}
+	completedClaim = true
 	return turn, nil
 }
 
@@ -787,12 +863,21 @@ func validActorNormalRSPV2(slot *ActorSlotV1, rsp uint64) bool {
 func (scheduler *ActorSchedulerV2) HandoffActorV2(
 	turn ActorTurnV2,
 	handoff ActorHandoffV2,
-) error {
+) (handoffErr error) {
 	if scheduler == nil {
 		return fmt.Errorf("ACTORSCHED2044 scheduler is missing")
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	p68Committed := false
+	defer func() {
+		if p68Committed && handoffErr != nil {
+			scheduler.p68FailStoppedV3 = true
+		}
+	}()
+	if scheduler.p68FailStoppedV3 {
+		return fmt.Errorf("ACTORSCHED2088 P68 scheduler is fail-stopped")
+	}
 	if handoff.Action != ActorHandoffRescheduleV2 && handoff.Action != ActorHandoffWaitV2 &&
 		handoff.Action != ActorHandoffTerminateV2 {
 		return fmt.Errorf("ACTORSCHED2045 Actor handoff action is invalid")
@@ -815,6 +900,10 @@ func (scheduler *ActorSchedulerV2) HandoffActorV2(
 		stack.slot.ContextGeneration == math.MaxUint64 {
 		return fmt.Errorf("ACTORSCHED2046 active Actor handoff identity is invalid")
 	}
+	if scheduler.turnSelectionV3 == actorTurnP68NativeV3 &&
+		stack.slot.DispatchCount != 1 {
+		return fmt.Errorf("ACTORSCHED2080 native validator has not published dispatch count one")
+	}
 	current := stack.slot.LifecycleWord.Load()
 	state, flags, activationGeneration, ok := DecodeActorLifecycleWordV1(current)
 	boundWorker := uint32((uint64(flags) & actorLifecycleWorkerMaskV1) >> 9)
@@ -829,7 +918,28 @@ func (scheduler *ActorSchedulerV2) HandoffActorV2(
 		handoff.RestoreTokenWord&2 != 0 {
 		return fmt.Errorf("ACTORSCHED2047 Actor handoff frame/token is invalid")
 	}
+	if scheduler.turnSelectionV3 == actorTurnP68NativeV3 &&
+		stack.p68PendingClaimV3.TicketHandle != 0 {
+		if stack.p68PendingClaimV3 != turn.claim {
+			return fmt.Errorf("ACTORSCHED2089 P68 held activation ticket changed")
+		}
+		if _, _, err := scheduler.queue.completeClaimWithLifecycleV1(
+			stack.p68PendingClaimV3,
+			validP68HeldClaimSuccessorLifecycleV3(
+				turn.WorkerID, stack.p68HeldReasonV3,
+			), true,
+		); err != nil {
+			scheduler.p68FailStoppedV3 = true
+			return fmt.Errorf("ACTORSCHED2089 complete P68 held activation ticket: %w", err)
+		}
+		stack.p68PendingClaimV3 = SchedulerQueueClaimV1{}
+		stack.p68HeldReasonV3 = 0
+	}
+	p68Committed = scheduler.turnSelectionV3 == actorTurnP68NativeV3
 	nextContextGeneration := stack.slot.ContextGeneration + 1
+	if scheduler.turnSelectionV3 == actorTurnP68NativeV3 {
+		nextContextGeneration = turn.ActivationGeneration
+	}
 	stack.shadow.ContextGeneration = nextContextGeneration
 	stack.shadow.SavedSSP = handoff.SavedSSP
 	stack.shadow.RestoreTokenAddr = handoff.SavedSSP - 8
@@ -837,6 +947,9 @@ func (scheduler *ActorSchedulerV2) HandoffActorV2(
 		uint64(ActorShadowActiveNoTokenV1),
 		uint64(ActorShadowTokenReadyV1),
 	) {
+		if scheduler.turnSelectionV3 == actorTurnP68NativeV3 {
+			scheduler.p68FailStoppedV3 = true
+		}
 		return fmt.Errorf("ACTORSCHED2048 Actor ACTIVE_NO_TOKEN publication CAS lost")
 	}
 	stack.slot.ContextRSP = handoff.SavedRSP
@@ -914,6 +1027,9 @@ func (scheduler *ActorSchedulerV2) PollActorSafePointV2(
 	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.p68FailStoppedV3 {
+		return false, fmt.Errorf("ACTORSCHED2088 P68 scheduler is fail-stopped")
+	}
 	worker, err := scheduler.workerLockedV2(turn.WorkerID)
 	if err != nil {
 		return false, err
@@ -926,6 +1042,10 @@ func (scheduler *ActorSchedulerV2) PollActorSafePointV2(
 		stack.runningWorker != turn.WorkerID ||
 		worker.CurrentActor != uint64(uintptr(unsafe.Pointer(stack.slot))) {
 		return false, fmt.Errorf("ACTORSCHED2044 safe point lacks exclusive RUNNING ownership")
+	}
+	if scheduler.turnSelectionV3 == actorTurnP68NativeV3 &&
+		stack.slot.DispatchCount != 1 {
+		return false, fmt.Errorf("ACTORSCHED2080 native validator has not published dispatch count one")
 	}
 	if stack.slot.SafePointCount == math.MaxUint64 {
 		return false, fmt.Errorf("ACTORSCHED2044 safe-point counter is exhausted")
@@ -1281,6 +1401,10 @@ func (scheduler *ActorSchedulerV2) RequestActorTerminationV2(
 		}
 		workerID := uint32((uint64(flags) & actorLifecycleWorkerMaskV1) >> 9)
 		_, err := scheduler.markRunningTerminalLockedV2(stack, workerID, reason)
+		if err == nil && scheduler.turnSelectionV3 == actorTurnP68NativeV3 &&
+			stack.p68PendingClaimV3.TicketHandle != 0 {
+			stack.p68HeldReasonV3 = reason
+		}
 		return err
 	case ActorLifecycleScheduledV1:
 		if err := notifyActorWaiterForTerminalV2(stack.slot, false); err != nil {

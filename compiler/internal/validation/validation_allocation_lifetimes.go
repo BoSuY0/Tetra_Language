@@ -87,6 +87,27 @@ func validateAllocationLowering(
 	summaryProg *ir.IRProgram,
 	prebuiltStackSummaries map[string]stackCallSummary,
 ) error {
+	return validateAllocationLoweringWithProvenLoopCurrentV1(
+		plan, prog, summaryProg, prebuiltStackSummaries, "",
+	)
+}
+
+func validateAllocationLoweringWithProvenLoopCurrentV1(
+	plan *allocplan.Plan,
+	prog *ir.IRProgram,
+	summaryProg *ir.IRProgram,
+	prebuiltStackSummaries map[string]stackCallSummary,
+	provenFunction string,
+) error {
+	if plan != nil && len(plan.LoopCurrentOwnerPhisV1) != 0 {
+		if provenFunction == "" || len(plan.LoopCurrentOwnerPhisV1) != 1 ||
+			len(plan.LoopCurrentOwnerPhysicalV1) != 1 ||
+			plan.LoopCurrentOwnerPhysicalV1[0].Function != provenFunction {
+			return fmt.Errorf(
+				"allocation lowering validation: loop current owner physical proof is unavailable",
+			)
+		}
+	}
 	if err := ValidateAllocationPlan(plan); err != nil {
 		return err
 	}
@@ -116,7 +137,19 @@ func validateAllocationLowering(
 			return fmt.Errorf("allocation lowering validation: summary IR invalid: %w", err)
 		}
 	}
+	if err := allocplan.VerifyGuardedConsumePhysicalIRV2(plan, summaryProg); err != nil {
+		return fmt.Errorf("allocation lowering validation: %w", err)
+	}
+	if err := guardedConsumeActualSummaryIdentityV2(plan, prog, summaryProg); err != nil {
+		return err
+	}
 	if allocationPlanIsPlannedOnly(plan) {
+		if hasNestedIslandActiveSequenceCandidateV4(plan, prog) ||
+			hasNestedIslandActiveSequenceCandidateV4(plan, summaryProg) {
+			return fmt.Errorf(
+				"allocation lowering validation: finite Island sequence requires finalized plan",
+			)
+		}
 		return nil
 	}
 	expected := map[string]map[string]allocplan.StorageClass{}
@@ -339,8 +372,13 @@ func validateAllocationLowering(
 	if err := validateFunctionTempRegionResets(prog, regionAllocs); err != nil {
 		return err
 	}
-	if len(expectedIsland) > 0 {
-		if err := validateExplicitIslandLifetimes(prog, summaryProg, expectedIsland); err != nil {
+	if len(expectedIsland) > 0 || hasNativeIslandAuthorityV2(prog) ||
+		hasNestedIslandActiveChainPlanV3(plan) ||
+		hasNestedIslandActiveSequenceCandidateV4(plan, prog) ||
+		hasNestedIslandActiveSequenceCandidateV4(plan, summaryProg) {
+		if err := validateExplicitIslandLifetimesWithProvenLoopV1(
+			plan, prog, summaryProg, expectedIsland, provenFunction,
+		); err != nil {
 			return err
 		}
 	}
@@ -582,15 +620,121 @@ func stepFunctionTempRegionResetState(
 }
 
 func validateExplicitIslandLifetimes(
+	plan *allocplan.Plan,
 	prog *ir.IRProgram,
 	summaryProg *ir.IRProgram,
 	expected map[string]map[string]islandExpectation,
 ) error {
+	return validateExplicitIslandLifetimesWithProvenLoopV1(
+		plan, prog, summaryProg, expected, "",
+	)
+}
+
+func validateExplicitIslandLifetimesWithProvenLoopV1(
+	plan *allocplan.Plan,
+	prog *ir.IRProgram,
+	summaryProg *ir.IRProgram,
+	expected map[string]map[string]islandExpectation,
+	provenFunction string,
+) error {
+	sequenceCandidate := hasNestedIslandActiveSequenceCandidateV4(plan, prog) ||
+		hasNestedIslandActiveSequenceCandidateV4(plan, summaryProg)
+	if sequenceCandidate {
+		if err := uniqueNestedIslandActiveFunctionsV4(plan, prog, summaryProg); err != nil {
+			return err
+		}
+	}
 	summaries := inferIslandReturnSummaries(summaryProg)
+	calls := newIslandCallLifetimesV2(plan, summaryProg)
+	for _, fn := range summaryProg.Funcs {
+		group, err := calls.guardedNestedParamGroupV2(fn)
+		if err != nil {
+			return err
+		}
+		if group != nil {
+			calls.guardedParams[fn.Name] = group
+		}
+	}
+	validatedChains := make(map[string]bool)
+	validatedSequences := make(map[string]bool)
 	for _, fn := range prog.Funcs {
+		if provenLiteralIslandLoopLifetimeV2(plan, prog, summaryProg, fn, provenFunction) {
+			validatedChains[fn.Name] = true
+			continue // State-proven literal loop repeats the complete physical proof.
+		}
 		tracked := expected[fn.Name]
-		if len(tracked) == 0 {
+		moves := calls.nestedIslandActivePlanMoveCountV3(fn.Name)
+		planSignal := nestedIslandActivePlanSignalV4(calls.plans[fn.Name])
+		summaryFn, summaryExists := calls.functions[fn.Name]
+		needsSequence := moves >= 3 || planSignal >= 3 ||
+			nestedIslandActivePhysicalMoveCountV4(fn) >= 3 ||
+			(summaryExists && nestedIslandActivePhysicalMoveCountV4(summaryFn) >= 3)
+		if len(tracked) == 0 && !calls.hasIslandBindings(fn) && !needsSequence {
 			continue
+		}
+		if needsSequence {
+			sequence, err := calls.nestedIslandActiveSequenceV4(fn)
+			if err != nil {
+				return err
+			}
+			if len(sequence.sites) < 3 || !summaryExists {
+				return fmt.Errorf(
+					"allocation lowering validation: %s finite Island sequence plan/IR count differs",
+					fn.Name,
+				)
+			}
+			summarySequence, err := calls.nestedIslandActiveSequenceV4(summaryFn)
+			if err != nil {
+				return err
+			}
+			if !sequence.samePhysicalV4(summarySequence) {
+				return fmt.Errorf("allocation lowering validation: %s finite Island summary differs", fn.Name)
+			}
+			calls.activeSequencesV4[fn.Name] = sequence
+			if summaryProg != prog {
+				if err := validateNestedIslandActiveSequenceSummaryV4(
+					summaryFn, tracked, summaries, calls,
+				); err != nil {
+					return err
+				}
+			}
+			validatedSequences[fn.Name] = true
+		} else {
+			chain, found, err := calls.nestedIslandActiveChainV3(fn)
+			if err != nil {
+				return err
+			}
+			if found != (moves == 2) {
+				return fmt.Errorf(
+					"allocation lowering validation: %s nested Island generation plan/IR count differs",
+					fn.Name,
+				)
+			}
+			if found {
+				if !summaryExists {
+					return fmt.Errorf(
+						"allocation lowering validation: %s missing nested Island summary function",
+						fn.Name,
+					)
+				}
+				summaryChain, summaryFound, summaryErr := calls.nestedIslandActiveChainV3(summaryFn)
+				if summaryErr != nil {
+					return summaryErr
+				}
+				if !summaryFound || !chain.samePlanV3(summaryChain) {
+					return fmt.Errorf(
+						"allocation lowering validation: %s nested Island summary generation differs",
+						fn.Name,
+					)
+				}
+				calls.activeChainsV3[fn.Name] = chain
+				validatedChains[fn.Name] = true
+			}
+		}
+		if err := calls.guardedNestedParamPhysicalReadsV2(
+			fn, calls.guardedParams[fn.Name],
+		); err != nil {
+			return err
 		}
 		tracked, err := physicalExplicitIslandExpectations(fn, tracked)
 		if err != nil {
@@ -600,17 +744,27 @@ func validateExplicitIslandLifetimes(
 		if err != nil {
 			return err
 		}
+		// The generic walker gives each static Island birth one lifetime tag.
+		// It cannot represent the repeated incarnation at this loop header.
+		// Only the complete State-bound independent loop proof may substitute
+		// for this function's generic lifetime walk.
+		if fn.Name == provenFunction && provenFunction != "" {
+			continue
+		}
+		for _, param := range fn.OwnedParams {
+			if param.OwnershipDomain == ir.IROwnershipDomainIsland &&
+				len(param.Guards) == 0 &&
+				param.Local >= 0 && param.Local < len(locals) {
+				locals[param.Local] = islandParamTag(param.Local)
+			}
+		}
 		labels := map[int]int{}
 		for i, instr := range fn.Instrs {
 			if instr.Kind == ir.IRLabel {
 				labels[instr.Label] = i
 			}
 		}
-		work := []islandLifetimeState{{
-			idx:    0,
-			locals: locals,
-			freed:  map[string]bool{},
-		}}
+		work := calls.guardedParams[fn.Name].initialStatesV2(locals)
 		seen := map[string]bool{}
 		for len(work) > 0 {
 			cur := work[len(work)-1]
@@ -623,11 +777,29 @@ func validateExplicitIslandLifetimes(
 				continue
 			}
 			seen[key] = true
-			next, err := stepExplicitIslandLifetimeState(fn, cur, labels, tracked, summaries)
+			next, err := stepExplicitIslandLifetimeState(fn, cur, labels, tracked, summaries, calls)
 			if err != nil {
 				return err
 			}
 			work = append(work, next...)
+		}
+	}
+	for name := range calls.plans {
+		moves := calls.nestedIslandActivePlanMoveCountV3(name)
+		if moves >= 3 || nestedIslandActivePlanSignalV4(calls.plans[name]) >= 3 {
+			if !validatedSequences[name] {
+				return fmt.Errorf(
+					"allocation lowering validation: %s finite Island plan has no validated IR function",
+					name,
+				)
+			}
+			continue
+		}
+		if moves == 2 && !validatedChains[name] {
+			return fmt.Errorf(
+				"allocation lowering validation: %s nested Island plan has no validated IR function",
+				name,
+			)
 		}
 	}
 	return nil
@@ -690,6 +862,7 @@ func stepExplicitIslandLifetimeState(
 	labels map[int]int,
 	expected map[string]islandExpectation,
 	summaries map[string]islandReturnSummary,
+	calls islandCallLifetimesV2,
 ) ([]islandLifetimeState, error) {
 	instr := fn.Instrs[cur.idx]
 	stack := append([]string(nil), cur.stack...)
@@ -706,11 +879,46 @@ func stepExplicitIslandLifetimeState(
 			instr.Kind,
 		)
 	}
+	if sequence, found := calls.activeSequencesV4[fn.Name]; found &&
+		cur.idx > sequence.sites[len(sequence.sites)-1].store+10 {
+		popped, _ := popStackTags(stack, pop)
+		finalTag := explicitIslandHandleTag(
+			fn.Name, sequence.sites[len(sequence.sites)-1].store,
+		)
+		for _, tag := range popped {
+			if tag == finalTag && !sequence.finalTagUseAllowedV4(fn, cur.idx) {
+				return nil, fmt.Errorf(
+					"allocation lowering validation: %s unproved finite Island final-owner use at %d",
+					fn.Name,
+					cur.idx,
+				)
+			}
+		}
+	}
 
 	switch instr.Kind {
 	case ir.IRConstI32:
 		stack = append(stack, islandI32ConstTag(instr.Imm))
 	case ir.IRReturn:
+		if err := calls.guardedParams[fn.Name].terminalV2(fn, cur); err != nil {
+			return nil, err
+		}
+		if sequence, found := calls.activeSequencesV4[fn.Name]; found {
+			if err := sequence.noLocalAliasesV4(fn, locals); err != nil {
+				return nil, err
+			}
+			if err := sequence.terminalV4(fn, freed); err != nil {
+				return nil, err
+			}
+		}
+		if chain, found := calls.activeChainsV3[fn.Name]; found {
+			if err := chain.terminalV3(fn, freed); err != nil {
+				return nil, err
+			}
+		}
+		if err := calls.validateReturn(fn, instr, stack); err != nil {
+			return nil, err
+		}
 		if name := firstEscapingTrackedExplicitIslandSlice(stack, expected); name != "" {
 			return nil, fmt.Errorf(
 				("allocation lowering validation: %s instruction %d explicit " +
@@ -735,13 +943,12 @@ func stepExplicitIslandLifetimeState(
 		tag := explicitIslandHandleTag(fn.Name, cur.idx)
 		delete(freed, tag)
 		stack = append(rest, tag)
+	case ir.IRDropOwned:
+		// This proof annotation leaves the runtime operand unchanged. Keep
+		// its identity for the following physical release operation.
 	case ir.IRIslandFree:
 		popped, rest := popStackTags(stack, pop)
 		tag := firstExplicitIslandHandleTag(popped)
-		if tag == "" {
-			stack = rest
-			break
-		}
 		if freed[tag] {
 			return nil, fmt.Errorf(
 				"allocation lowering validation: %s instruction %d explicit island double free for %s",
@@ -749,6 +956,13 @@ func stepExplicitIslandLifetimeState(
 				cur.idx,
 				tag,
 			)
+		}
+		if err := calls.validateDrop(fn, instr, tag); err != nil {
+			return nil, err
+		}
+		if tag == "" {
+			stack = rest
+			break
 		}
 		if decision := islandkernel.CanDropIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
 			live := firstLiveIslandSliceForHandle(stack, locals, tag)
@@ -838,6 +1052,17 @@ func stepExplicitIslandLifetimeState(
 	case ir.IRStoreLocal:
 		popped, rest := popStackTags(stack, pop)
 		stack = rest
+		if instr.ReleaseProducePlan.DescriptorAction == nestedIslandActiveActionV2 {
+			newTag, sourceLocal, err := calls.applyNestedIslandActiveTransferV2(
+				fn, cur.idx, firstIslandLifetimeValueTag(popped), stack, locals, freed,
+			)
+			if err != nil {
+				return nil, err
+			}
+			locals[sourceLocal] = ""
+			locals[instr.Local] = newTag
+			break
+		}
 		if instr.Local >= 0 && instr.Local < len(locals) {
 			locals[instr.Local] = firstIslandLifetimeValueTag(popped)
 		}
@@ -897,7 +1122,49 @@ func stepExplicitIslandLifetimeState(
 				tag,
 			)
 		}
-		stack = append(rest, islandCallReturnTags(instr, popped, summaries)...)
+		outcomes, conditional, err := calls.applyConditionalIslandCallV2(
+			fn, cur.idx, popped, stack, locals, freed,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if conditional {
+			var next []islandLifetimeState
+			for _, outcome := range outcomes {
+				next = append(next, islandLifetimeState{idx: cur.idx + 1,
+					stack:  append(append([]string(nil), rest...), outcome.tags...),
+					locals: append([]string(nil), locals...), freed: outcome.freed})
+			}
+			return next, nil
+		}
+		tags, handled, err := calls.apply(fn, cur.idx, popped, stack, locals, freed)
+		if err != nil {
+			return nil, err
+		}
+		if !handled {
+			tags = islandCallReturnTags(instr, popped, summaries)
+		}
+		if handled && len(instr.IslandResultPlansV2) != 0 &&
+			instr.IslandResultPlansV2[0].StatusSlot != 0 {
+			status := instr.IslandResultPlansV2[0].StatusSlot
+			if value, known := islandI32ConstValue(tags[status]); known && value == 1 {
+				stack = append(rest, tags...)
+				break
+			}
+			tags[status] = islandI32ConstTag(0)
+			success := islandLifetimeState{idx: cur.idx + 1,
+				stack: append(append([]string(nil), rest...), tags...), locals: locals, freed: freed}
+			failure := cloneIslandLifetimeState(success)
+			for _, result := range instr.IslandResultPlansV2 {
+				if tag := tags[result.Slot]; cur.freed[tag] {
+					failure.freed[tag] = true
+				}
+				failure.stack[len(rest)+result.Slot] = islandI32ConstTag(0)
+			}
+			failure.stack[len(rest)+status] = islandI32ConstTag(1)
+			return []islandLifetimeState{success, failure}, nil
+		}
+		stack = append(rest, tags...)
 	case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
 		ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked,
 		ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16,
@@ -927,6 +1194,11 @@ func stepExplicitIslandLifetimeState(
 			)
 		}
 		stack = pushEmptyTags(rest, push)
+	}
+	if sequence, found := calls.activeSequencesV4[fn.Name]; found {
+		if err := sequence.noLocalAliasesV4(fn, locals); err != nil {
+			return nil, err
+		}
 	}
 
 	next := islandLifetimeState{idx: cur.idx + 1, stack: stack, locals: locals, freed: freed}
@@ -1246,12 +1518,17 @@ func islandParamTag(slot int) string {
 	return fmt.Sprintf("island-param:%d", slot)
 }
 
+func guardedIslandParamTagV2(slot int, bindingID string) string {
+	return fmt.Sprintf("island-param:%d#%s", slot, bindingID)
+}
+
 func islandParamSlot(tag string) int {
 	const prefix = "island-param:"
 	if !strings.HasPrefix(tag, prefix) {
 		return -1
 	}
-	slot, err := strconv.Atoi(strings.TrimPrefix(tag, prefix))
+	slotText, _, _ := strings.Cut(strings.TrimPrefix(tag, prefix), "#")
+	slot, err := strconv.Atoi(slotText)
 	if err != nil {
 		return -1
 	}

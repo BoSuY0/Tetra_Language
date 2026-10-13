@@ -14,8 +14,13 @@ func selectMemrtMaintenanceProviderV1(
 	surface bool,
 ) ([]*tobj.Object, error) {
 	var provider *tobj.Object
+	actors := false
 	for _, object := range objects {
 		if !isMemrtMaintenanceObjectV1(object) {
+			if object != nil && object.RequirementProfile != nil &&
+				object.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerActorTaskV1) {
+				actors = true
+			}
 			continue
 		}
 		if provider != nil {
@@ -35,11 +40,20 @@ func selectMemrtMaintenanceProviderV1(
 				"MEMRT3012 maintenance Surface owner closure does not match the program registry",
 			)
 		}
+		if provider.RequirementProfile.HasRequirement(
+			tobj.ObjectRequirementOwnerActorTaskV1,
+		) != actors {
+			return nil, fmt.Errorf(
+				"MEMRT3012 maintenance Actor owner closure does not match the program requirements",
+			)
+		}
 		return append([]*tobj.Object(nil), objects...), nil
 	}
 	var built *tobj.Object
 	var err error
-	if surface {
+	if actors {
+		built, err = memrt.BuildLinuxX64ActorMaintenanceObject(surface)
+	} else if surface {
 		built, err = memrt.BuildLinuxX64SurfaceMaintenanceObject()
 	} else {
 		built, err = memrt.BuildLinuxX64MaintenanceObject()
