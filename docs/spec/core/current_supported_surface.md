@@ -89,12 +89,13 @@ final release audit proves that separate checkout state.
   parse failures return `-32700`. For unopened documents, document symbols, completion, formatting,
   code actions, and references return empty arrays, while hover, definition, and rename return
   `null`.
-- LSP rename is a conservative single-file top-level symbol operation. It uses the open document's
-  top-level LSP symbol table, skips common line comments and string literals, validates `newName` as
-  a Tetra identifier with JSON-RPC `-32602` for invalid names, and returns `null` when same-named
-  local bindings or parameters would make the edit ambiguous. Project-wide and cross-module rename
-  are outside the current contract, so public API renames should still be reviewed through the
-  resulting diff.
+- LSP positions use zero-based UTF-16 code units. Incoming lookup positions and outgoing diagnostic,
+  symbol, navigation, rename, formatting, and quick-fix ranges account for Unicode and CRLF lines.
+- LSP rename uses top-level symbols from the open document. It skips line comments, block comments,
+  and string literals. Invalid Tetra identifiers in `newName` produce JSON-RPC `-32602`. If local
+  bindings or parameters make the edit ambiguous, rename returns `null`.
+  Project-wide and cross-module rename are outside the current contract.
+  Review the resulting diff before accepting a public API rename.
 - Native build/smoke coverage for `linux-x64`, plus build-only coverage for `macos-x64` and
   `windows-x64`.
 - Linux native target-family promotion is tracked by

@@ -71,6 +71,8 @@ artifacts before running it; the default is strict validation.
 ```
 
 Use `./tetra fmt --write <paths>` only when you intentionally want to rewrite sources.
+Formatting preserves standalone and inline comments. If a comment cannot be preserved safely,
+the formatter reports `TETRA_FMT001` without writing a partially formatted file.
 
 ## Targets, Doctor, And Smoke
 

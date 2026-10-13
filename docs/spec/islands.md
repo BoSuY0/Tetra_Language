@@ -12,8 +12,8 @@ An Island is an affine arena owner. It gives fast bump allocation and one
 explicit lifetime for all values in the arena.
 
 An `island` value is an opaque 8-byte capability. It is not a pointer. Source
-code cannot inspect, compare, copy, serialize, cast, or forge it. Moving the
-value transfers ownership.
+code cannot inspect, compare, serialize, cast, forge, or duplicate its ownership.
+Moving the value transfers ownership.
 
 The capability contains a stable 16-bit owner ordinal and a nonzero 48-bit
 epoch. The runtime resolves both fields through the fixed Island owner arena.
@@ -27,7 +27,7 @@ Use a scoped Island when the lifetime follows one block:
 func main() -> Int
 uses alloc, islands, mem:
     island(4096) as isl:
-        let bytes: []u8 = core.island_make_u8(isl, 64)
+        var bytes: []u8 = core.island_make_u8(isl, 64)
         bytes[0] = 1
     return 0
 ```
@@ -83,7 +83,9 @@ func reset_island_owner() -> Int
 uses alloc, islands, mem:
     unsafe:
         let first: island = core.island_new(4096)
-        let bytes: []u8 = core.island_make_u8(first, 64)
+        if true:
+            let bytes: []u8 = core.island_make_u8(first, 64)
+            let value: Int = bytes[0]
         let second: island = core.island_reset(first)
         drop(second)
     return 0
@@ -96,6 +98,8 @@ capability and every value derived from it become stale.
 
 The compiler proves that no safe borrow is live. The runtime does not keep a
 live-borrow counter. Epoch exhaustion fails before mutation and never wraps.
+The inner block above ends the slice borrow before reset. Reading a slice for
+the last time does not by itself end its lexical borrow.
 
 ## Drop
 
@@ -111,6 +115,40 @@ The former `free` statement is not an alias. The compiler reports a migration
 diagnostic that instructs the user to use `drop`.
 
 ## Ownership transfer
+
+Local bindings such as `let alias: island = owner` share one owner. A local
+struct field can also name that owner. Dropping, resetting, or consuming any
+alias invalidates every alias of the old capability. An alias does not acquire
+a second release claim.
+
+An unguarded struct can carry Island owners, including nested structs and
+structs with owned heap slices. An explicit `consume` parameter receives one
+release claim for each owned field. `drop(struct_value)` releases all those
+fields and invalidates their derived slices. Borrowed, default and `inout`
+parameters cannot acquire Island release authority this way. Each Island field
+retains its capability; it does not receive a heap allocation token.
+
+Local field construction, field release, whole-struct drop and consumed-struct
+forwarding are supported. Direct, non-throwing calls can return unguarded
+structs with fresh or explicitly consumed Island owners. Each owned Island
+field starts a new caller lifetime. The compiler preserves its exact physical
+result slot, including nested structs, mixed heap fields and results passed
+through caller-provided return storage.
+An owned result does not retain the consumed parameter's borrowed-region
+identity. Other borrowed fields retain their region checks.
+
+Direct, non-throwing calls can also return optional and enum values whose owned
+payloads contain Islands and heap slices. Scalar fields and unguarded structs
+can accompany those owners. Each possible owner has an exact result slot and
+discriminator guard. Heap leaves retain separate allocation tokens; Island
+leaves have no heap token. An inactive heap leaf carries no token authority.
+Only the active case starts a caller lifetime. Empty results start none. Direct
+forwarding, local copies, payload reads, explicit drop and scope cleanup retain
+those guards. A function can consume a bare Island and return it conditionally.
+
+Nested sums, consumed sum parameters, sum replacement and wider throwing
+aggregate Island results remain incomplete.
+These shapes do not acquire authority from the unguarded result path.
 
 Moving a whole Island transfers the same affine capability. Its Memory domain
 remains a direct child of the process domain. A move does not reparent the
@@ -151,6 +189,9 @@ Linux x86-64 v1 uses the TD-004-I physical mapping and fault contract. Another
 target must preserve the source capability, epoch, affine ownership, scrub, and
 atomic-transfer rules through its own proved physical contract. It must reject
 an unsupported operation instead of using a no-op release or heap fallback.
+
+The compiler enables native Linux x64 Islands with `--memory-runtime-v2`.
+Legacy memory mode and other targets currently reject source Island operations.
 
 ## Runtime identity
 

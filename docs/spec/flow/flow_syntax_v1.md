@@ -415,13 +415,13 @@ and records exact source positions.
 
 ## Comments
 
-Line comments begin with `//` and run to the end of the line. Standalone line comments may appear
-before declarations or statements and `tetra fmt` preserves them at the nearest formatted code
-position.
+Line comments begin with `//` and run to the end of the line. They may appear before declarations
+or statements, or after code. Block comments begin with `/*` and end at the first `*/`; they do
+not nest. Comment markers inside strings are text.
 
-Standalone block comments begin with `/*` and end with `*/`; formatter support is conservative and
-preserves standalone block comments. Inline comments after code are intentionally rejected by
-`tetra fmt` with a formatter diagnostic so the tool does not silently move or drop user text.
+`tetra fmt` preserves standalone and inline comments. Inline comments use token boundaries within
+their declarations or members, so changes to spacing do not discard comment text. If the formatter
+cannot preserve a comment safely, it reports `TETRA_FMT001` without formatted output.
 
 Doc comments currently use the same standalone comment syntax. They are preserved by the formatter
 but are not yet a distinct AST node.
@@ -840,17 +840,18 @@ The default parser entry point remains first-error based: malformed source retur
 diagnostic at the earliest reliable location. The diagnostics entry point may perform conservative
 top-level declaration recovery for Flow syntax: independent malformed declarations can produce
 multiple structured diagnostics while a safe partial AST is returned for declarations that still
-parse. Recovery is deterministic, preserves source line numbering, does not reinterpret unsupported
-grammar as valid syntax, and stops at unrecoverable file-level errors such as invalid UTF-8.
+parse. Recovery is deterministic, preserves the original source and byte positions, and reports
+diagnostics in source order. It does not reinterpret unsupported grammar as valid syntax and stops
+at unrecoverable file-level errors such as invalid UTF-8.
 
 Formatter guarantees for the supported Flow surface:
 
 - formatting is idempotent;
 - indentation is four spaces per block level;
 - `uses` clauses are sorted deterministically;
-- standalone line comments and block comments are preserved;
-- inline comments after code are rejected with a formatter diagnostic instead of being moved or
-  discarded;
+- standalone and inline line comments and non-nesting block comments are preserved;
+- inline comments stay attached to token boundaries within their declarations or members;
+- when a comment cannot be preserved safely, formatting reports `TETRA_FMT001` without output;
 - malformed files report diagnostics rather than partially formatted output.
 
 ## Not In Canonical v1 Surface
