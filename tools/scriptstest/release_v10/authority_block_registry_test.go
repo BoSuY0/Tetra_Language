@@ -32,8 +32,8 @@ const (
 		"v1-authority-block-registry.v1.schema.json"
 	abrGraphPath = "docs/contracts/release/" +
 		"v1-security-authority-graph.v1.json"
-	abrGenerationTwoArchivePath = "docs/contracts/release/archive/" +
-		"v1-authority-block-registry.v1.generation-2.jcs"
+	abrGenerationThreeArchivePath = "docs/contracts/release/archive/" +
+		"v1-authority-block-registry.v1.generation-3.jcs"
 	abrRejectionPath        = "docs/architecture/security_authority_graph_v1.md"
 	abrOpenat2ResolvePolicy = uint64(
 		0x01 | // RESOLVE_NO_XDEV
@@ -41,10 +41,10 @@ const (
 			0x04 | // RESOLVE_NO_SYMLINKS
 			0x08, // RESOLVE_BENEATH
 	)
-	abrExpectedDocumentCount        = 26
-	abrExpectedLiveEntryCount       = 100
+	abrExpectedDocumentCount        = 27
+	abrExpectedLiveEntryCount       = 101
 	abrExpectedTombstoneCount       = 4
-	abrExpectedEntryCount           = 104
+	abrExpectedEntryCount           = 105
 	abrExpectedRendererBindingCount = 33
 	abrExpectedManifestBytes        = abrExpectedLiveEntryCount * 130
 	abrAuthorityPublicationLockPath = ".workflow/" +
@@ -189,7 +189,10 @@ func TestAuthorityBlockRegistryPreTagSemanticIntersection(t *testing.T) {
 	abrMustVerifyRoot(t, root)
 }
 
+// Frozen predecessor selector; the current generation-4 manifest follows.
 // generation3CompilerPayloadManifestSHA256=01ae0ed09e5ea3434073db53a6e160021a1a52429bc87c0489bdd8dac0a525fd
+// generation4CompilerPayloadManifestSHA256=
+// 3cac41502ec8b0030cf2777d9d484877369a501c3215a9c52c70e2f32b596152
 func TestAuthorityBlockRegistryCurrentInstanceAndOracle(t *testing.T) {
 	root := abrMustOpenRoot(t, repoRoot(t))
 	defer root.Close()
@@ -200,11 +203,11 @@ func TestAuthorityBlockRegistryCurrentInstanceAndOracle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := sha256.Sum256(registryRawA); hex.EncodeToString(got[:]) !=
-		"9eb15407bbe0c70426ea4adcb6943a8a210204f6fa2e7e72115b14540fe07622" {
-		t.Fatalf("generation-3 registry bytes changed without a successor: %x", got)
+		"7e0fefef500cc06c29c227e484f36faa048f681be15a6f83209418b4b2ed1a81" {
+		t.Fatalf("generation-4 registry bytes changed without a successor: %x", got)
 	}
-	if len(registryRawA) != 49211 || len(schemaRawA) != 6725 {
-		t.Fatalf("generation-3 registry/schema byte counts = %d/%d",
+	if len(registryRawA) != 49779 || len(schemaRawA) != 6725 {
+		t.Fatalf("generation-4 registry/schema byte counts = %d/%d",
 			len(registryRawA), len(schemaRawA))
 	}
 
@@ -228,7 +231,7 @@ func TestAuthorityBlockRegistryCurrentInstanceAndOracle(t *testing.T) {
 	}
 	if len(first) != abrExpectedLiveEntryCount ||
 		!abrManifestEqual(first, second) {
-		t.Fatalf("authority manifest is not a stable generation-3 result")
+		t.Fatalf("authority manifest is not a stable generation-4 result")
 	}
 	firstBytes, firstDigest, err := abrSerializeManifest(first)
 	if err != nil {
@@ -243,7 +246,7 @@ func TestAuthorityBlockRegistryCurrentInstanceAndOracle(t *testing.T) {
 	}
 	if os.Getenv("TETRA_EMIT_AUTHORITY_BLOCK_MANIFEST_V1") == "1" {
 		fmt.Printf(
-			"TETRA_AUTHORITY_BLOCK_MANIFEST_V1|rows=100|bytes=13000|"+
+			"TETRA_AUTHORITY_BLOCK_MANIFEST_V1|rows=101|bytes=13130|"+
 				"sha256=%s|hex=%s\n",
 			firstDigest, hex.EncodeToString(firstBytes),
 		)
@@ -823,7 +826,7 @@ func TestAuthorityBlockRegistrySecurityJoinMutationCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(manifestRaw) != abrExpectedManifestBytes || manifestDigest !=
-		"815a514fb129b2bf4f6ee53478ba4381bb26332784d92cde371f1b2daa55bb44" {
+		"c3297726fb7630fdfaa083f3445d260576e5d923011ddbefb3707f2c08131228" {
 		t.Fatalf("manifest protocol vector changed: %d %s", len(manifestRaw), manifestDigest)
 	}
 	if _, _, err := abrSerializeManifest(
@@ -1234,7 +1237,7 @@ func abrValidateRegistrySemantics(registry abrRegistry) error {
 			abrExpectedRendererBindingCount ||
 		registry.RendererDigestBindingCount !=
 			abrExpectedRendererBindingCount {
-		return errors.New("ABR_COUNT: generation-3 26/100/4/33 contract")
+		return errors.New("ABR_COUNT: generation-4 27/101/4/33 contract")
 	}
 
 	documentByPath := make(map[string]abrDocument, len(registry.Documents))
@@ -1301,7 +1304,7 @@ func abrValidateRegistrySemantics(registry abrRegistry) error {
 		}
 		previousOrder = order
 	}
-	if classCount["CANONICAL_PREIMAGE"] != 87 ||
+	if classCount["CANONICAL_PREIMAGE"] != 88 ||
 		classCount["SECURITY_GRAPH_PROJECTION"] != 10 ||
 		classCount["SECURITY_DEPENDENCY_BINDING"] != 3 ||
 		classCount["HISTORICAL_REJECTION"] != 4 {
@@ -1448,8 +1451,8 @@ func abrScanRepository(
 		if err != nil {
 			return nil, err
 		}
-		if registry.Predecessor.ArchivePath != abrGenerationTwoArchivePath ||
-			len(archiveRaw) != 46420 ||
+		if registry.Predecessor.ArchivePath != abrGenerationThreeArchivePath ||
+			len(archiveRaw) != 49211 ||
 			abrSHA256(archiveRaw) != registry.Predecessor.RawSHA256 {
 			return nil, errors.New("ABR_GENERATION: predecessor archive")
 		}

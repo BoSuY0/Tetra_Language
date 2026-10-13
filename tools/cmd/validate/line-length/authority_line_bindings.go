@@ -32,8 +32,8 @@ const (
 		"v1-authority-line-length-bindings.v1.json"
 	authorityLineBindingRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
-	authorityLineBindingSchemaSHA256 = "904d7654925ea95044e445bfaad2096c" +
-		"f164d9337e3d4a43c474f216d945251a"
+	authorityLineBindingSchemaSHA256 = "d87afadcc47ab8d57ee2f61c4bf52159" +
+		"bb5e1f317a97ed1d05aa3de84deea9e7"
 	authorityLinePublicationLockPath = ".workflow/" +
 		"tetra-v1-roadmap-ultra-rearchitecture/.authority-publication.v1.lock"
 	authorityLinePublicationLockBytes     = "tetra.authority-publication-lock.v1\n"
@@ -1014,7 +1014,7 @@ func validateAuthorityLineNormalizationSources(
 
 func validateAuthorityLineInstance(instance authorityLineBindingInstance, maximum int) error {
 	if instance.Schema != authorityLineBindingSchema || instance.ContractVersion != 1 ||
-		instance.RegistryGeneration != 3 || instance.MaxVisibleCodePoints != 100 ||
+		instance.RegistryGeneration != 4 || instance.MaxVisibleCodePoints != 100 ||
 		maximum != instance.MaxVisibleCodePoints {
 		return fmt.Errorf("authority line instance constants differ")
 	}
@@ -1087,8 +1087,8 @@ func loadAuthorityLineRegistryEntries(
 	if err := json.Unmarshal(raw, &registry); err != nil {
 		return nil, fmt.Errorf("authority line registry decode: %w", err)
 	}
-	if registry.RegistryGeneration != "3" {
-		return nil, fmt.Errorf("authority line registry is not generation 3")
+	if registry.RegistryGeneration != "4" {
+		return nil, fmt.Errorf("authority line registry is not generation 4")
 	}
 	if len(registry.Entries) > maxAuthorityLineRegistryRows {
 		return nil, fmt.Errorf("authority line registry entry limit exceeded")

@@ -72,7 +72,7 @@ func TestWorkflowToolchainPinsAreExact(t *testing.T) {
 	}
 }
 
-func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
+func TestCIWorkflowIncludesManualStabilizationAndRobustnessJobs(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
 	)
@@ -83,8 +83,8 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	for _, want := range []string{
 		"pull_request:",
 		"workflow_dispatch:",
-		"schedule:",
-		`cron: "17 3 * * *"`,
+		"Scheduled runs are off until the Actions quota resets on 2026-10-01.",
+		`#   - cron: "17 3 * * 1"`,
 		"test-all-quick-linux:",
 		"github.event_name != 'schedule'",
 		"bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick",
@@ -110,6 +110,11 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	} {
 		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing %q", want)
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "schedule:" {
+			t.Fatal("ci workflow must keep scheduled runs paused until the quota reset")
 		}
 	}
 	if strings.Contains(text, "  push:") {
@@ -749,8 +754,6 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 		"tetra-actor-runtime-foundation-${{ github.sha }}-linux-x64",
 		"tetra-ram-contract-${{ github.sha }}-linux-x64",
 		"tetra-memory-100-prod-stable-${{ github.sha }}-linux-x64",
-		"tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}",
-		"tetra-full-platform-ui-runtime-${{ github.sha }}-gate",
 		"tetra-v0.4.0-${{ github.sha }}-coverage-linux",
 		"tetra-v0.4.0-${{ github.sha }}-fuzz-short-linux",
 		"tetra-v0.4.0-${{ github.sha }}-fuzz-nightly-linux",
@@ -765,6 +768,11 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 				names,
 				wantName,
 			)
+		}
+	}
+	for _, name := range names {
+		if strings.Contains(name, "full-platform-ui-runtime") {
+			t.Fatalf("ci workflow duplicates standalone full-platform artifact %q", name)
 		}
 	}
 	for _, name := range names {

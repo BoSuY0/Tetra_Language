@@ -232,6 +232,63 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 		"v8_object_support_test.go":                  true,
 		"wasm_policy_test.go":                        true,
 		"wasm_runtime_diagnostics_test.go":           true,
+
+		// This test needs package-private compiler APIs.
+		"compiler_island_literal_loop_native_v2_test.go": true,
+
+		// This test needs package-private compiler APIs: closed source snapshots.
+		"compiler_checked_source_closed_v2_test.go": true,
+
+		// This test needs package-private compiler APIs: checked source receipts.
+		"compiler_checked_source_receipt_v1_test.go": true,
+
+		// This test needs package-private compiler APIs.
+		"compiler_checked_source_strict_json_ingress_v4_test.go": true,
+
+		// This test needs package-private compiler APIs: explicit source receipts.
+		"compiler_explicit_island_source_receipt_v2_test.go": true,
+
+		// This test needs package-private compiler APIs: checked route snapshots.
+		"compiler_explicit_island_static_route_v2_test.go": true,
+
+		// This test needs package-private compiler APIs: optimizer proof tickets.
+		"compiler_guarded_consume_view_optimizer_v3_test.go": true,
+
+		// This test needs package-private compiler APIs: fresh loop output fences.
+		"compiler_loop_current_owner_fresh_final_v1_test.go": true,
+
+		// This test needs package-private compiler APIs: source IR permits.
+		"compiler_loop_current_owner_native_candidate_v1_test.go": true,
+
+		// This test needs package-private compiler APIs: checked fixture permits.
+		"compiler_loop_current_owner_native_fixture_v1_test.go": true,
+
+		// This test needs package-private compiler APIs: provider and image factories.
+		"compiler_loop_current_owner_native_link_v1_test.go": true,
+
+		// This test needs package-private compiler APIs: source object permits.
+		"compiler_loop_current_owner_native_source_objects_v1_test.go": true,
+
+		// This test needs package-private compiler APIs: prepared lowering fences.
+		"compiler_loop_current_owner_quarantine_v1_test.go": true,
+
+		// This test needs package-private compiler APIs: checked collection products.
+		"compiler_memory_auto_collection_product_v3_test.go": true,
+
+		// This test needs package-private compiler APIs: the closed Island classifier.
+		"compiler_memory_auto_island_product_v2_test.go": true,
+
+		// This test needs package-private compiler APIs: grouped type formatters.
+		"collection_optional_formatter_v4_test.go": true,
+
+		// This test needs package-private compiler APIs: checked P68 witnesses.
+		"compiler_p68_source_witness_v3_test.go": true,
+
+		// This test needs package-private compiler APIs: authenticated link fixtures.
+		"compiler_standalone_static_v2_e2e_test.go": true,
+
+		// This test needs package-private compiler APIs: Auto route and object closure.
+		"memory_runtime_auto_test.go": true,
 	}
 
 	matches, err := filepath.Glob(filepath.Join(root, "compiler", "*_test.go"))

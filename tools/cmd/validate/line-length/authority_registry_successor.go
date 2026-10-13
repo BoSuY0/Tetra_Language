@@ -5,16 +5,16 @@ import "regexp"
 const (
 	authorityRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
-	authorityRegistrySHA = "9eb15407bbe0c70426ea4adcb6943a8a" +
-		"210204f6fa2e7e72115b14540fe07622"
+	authorityRegistrySHA = "7e0fefef500cc06c29c227e484f36faa0" +
+		"48f681be15a6f83209418b4b2ed1a81"
 	authorityRegistrySchemaPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.schema.json"
-	authorityRegistrySchemaSHA = "c1e7df7135da1c75cfcd0bade7ae8b49" +
-		"7c58ba4d799393e3ff5016220f607cda"
+	authorityRegistrySchemaSHA = "2a37bea9e636b3bd70f894d821e7798c" +
+		"1a44bbba10b3aa66c5e770968d599bd5"
 	authorityRegistryArchivePath = "docs/contracts/release/archive/" +
-		"v1-authority-block-registry.v1.generation-2.jcs"
-	authorityRegistryArchiveSHA = "a890fbb56e4b486d5374df76957af988" +
-		"26b0965c64dc9c15a3600a796e52a3e3"
+		"v1-authority-block-registry.v1.generation-3.jcs"
+	authorityRegistryArchiveSHA = "9eb15407bbe0c70426ea4adcb6943a8a" +
+		"210204f6fa2e7e72115b14540fe07622"
 	roadmapLocalOutputCatalogPath = "docs/contracts/release/" +
 		"v1-roadmap-local-output-catalog.v1.json"
 	roadmapLocalOutputCatalogSHA = "2102f520d315fc6524548ed4d5b533785" +

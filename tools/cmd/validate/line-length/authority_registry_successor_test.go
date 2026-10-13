@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,6 +81,70 @@ func TestAuthorityRegistryJCSFilesHaveExactDigestExceptions(t *testing.T) {
 			t.Fatalf("%s exception did not bind live bytes: %v", path, err)
 		}
 	}
+}
+
+func TestSendTypedAuthorityGenerationFourPinsAndExactLine(t *testing.T) {
+	root := filepath.Clean(filepath.Join(mustWorkingDirectory(t), "../../../.."))
+	loaded, err := loadAuthorityLineBindings(root, lineConfig{Max: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Close()
+	var instance authorityLineBindingInstance
+	if err := json.Unmarshal(readRepositoryFile(t, authorityLineBindingInstancePath),
+		&instance); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name       string
+		generation int
+		wantError  bool
+	}{
+		{"current", 4, false},
+		{"predecessor", 3, true},
+		{"unregistered successor", 5, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidate := instance
+			candidate.RegistryGeneration = test.generation
+			err := validateAuthorityLineInstance(candidate, 100)
+			if (err != nil) != test.wantError {
+				t.Fatalf("generation %d: error = %v", test.generation, err)
+			}
+		})
+	}
+	path := "docs/architecture/actor_send_typed_process_root_owned_successor_v2.md"
+	raw := readRepositoryFile(t, path)
+	lines := bytes.SplitAfter(raw, []byte("\n"))
+	line := bytes.TrimSuffix(lines[71], []byte("\n"))
+	if !loaded.allowsLine(path, 72, line, 105) {
+		t.Fatal("registered successor's exact authority line was rejected")
+	}
+	for _, test := range []struct {
+		name    string
+		number  int
+		line    []byte
+		visible int
+	}{
+		{"wrong line", 71, line, 105},
+		{"wrong length", 72, line, 104},
+		{"changed payload", 72, append([]byte("X"), line[1:]...), 105},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if loaded.allowsLine(path, test.number, test.line, test.visible) {
+				t.Fatal("modified authority line was accepted")
+			}
+		})
+	}
+}
+
+func mustWorkingDirectory(t *testing.T) string {
+	t.Helper()
+	directory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return directory
 }
 
 func TestRoadmapOutputSourceAuthoritiesHaveExactDigestExceptions(t *testing.T) {

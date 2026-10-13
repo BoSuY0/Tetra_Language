@@ -174,96 +174,66 @@ func TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports(t *testing.T) 
 	}
 }
 
-func TestMainCIWorkflowEnablesWindowsLongPathsBeforeFullPlatformCheckout(t *testing.T) {
+func TestMainCIWorkflowDoesNotDuplicateFullPlatformTargetHostJob(t *testing.T) {
 	path := filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read CI workflow: %v", err)
 	}
-	targetHostSection := workflowJobSection(
-		string(raw),
-		"full-platform-ui-runtime-target-host:",
-	)
-	assertOrderedFragments(
-		t,
-		targetHostSection,
-		"Enable Git long paths on Windows",
-		"if: runner.os == 'Windows'",
-		"shell: pwsh",
-		"git config --global core.longpaths true",
-		"uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
-	)
+	if strings.Contains(string(raw), "full-platform-ui-runtime-target-host:") {
+		t.Fatal("CI workflow duplicates the standalone full-platform target-host job")
+	}
 }
 
-func TestFullPlatformUIRuntimeWorkflowsRunWindowsThreadAffinityRegression(
+func TestFullPlatformUIRuntimeWorkflowRunsWindowsThreadAffinityRegression(
 	t *testing.T,
 ) {
-	for _, tc := range []struct {
-		name string
-		path string
-		job  string
-	}{
-		{
-			name: "standalone",
-			path: filepath.Join(repoRoot(t), ".github", "workflows", "full-platform-ui-runtime.yml"),
-			job:  "target-host-ui-runtime:",
-		},
-		{
-			name: "mirrored-ci",
-			path: filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
-			job:  "full-platform-ui-runtime-target-host:",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := os.ReadFile(tc.path)
-			if err != nil {
-				t.Fatalf("read workflow: %v", err)
-			}
-			section := workflowJobSection(string(raw), tc.job)
-			for _, want := range []string{
-				"timeout-minutes: 45",
-				"Windows UI OS-thread affinity regression",
-				"if: runner.os == 'Windows'",
-				"go test -buildvcs=false \\",
-				"./tools/cmd/platform-ui-runtime-smoke \\",
-				"-run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$' \\",
-				"-count=20 \\",
-				"-timeout=10m",
-			} {
-				if !containsWorkflowFragment(section, want) {
-					t.Fatalf(
-						"%s workflow missing Windows thread-affinity detail %q",
-						tc.name,
-						want,
-					)
-				}
-			}
-			assertOrderedFragments(
-				t,
-				section,
-				"uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
-				"Windows UI OS-thread affinity regression",
-				"Target-host UI runtime smoke",
-			)
-			regressionIndex := strings.Index(
-				section,
-				"Windows UI OS-thread affinity regression",
-			)
-			if regressionIndex < 0 {
-				t.Fatalf("%s workflow missing Windows thread-affinity step", tc.name)
-			}
-			regressionSection := section[regressionIndex:]
-			assertOrderedFragments(
-				t,
-				regressionSection,
-				"if: runner.os == 'Windows'",
-				"-run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$'",
-				"-count=20",
-				"-timeout=10m",
-				"Target-host UI runtime smoke",
-			)
-		})
+	path := filepath.Join(
+		repoRoot(t),
+		".github",
+		"workflows",
+		"full-platform-ui-runtime.yml",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read workflow: %v", err)
 	}
+	section := workflowJobSection(string(raw), "target-host-ui-runtime:")
+	for _, want := range []string{
+		"timeout-minutes: 45",
+		"Windows UI OS-thread affinity regression",
+		"if: runner.os == 'Windows'",
+		"go test -buildvcs=false \\",
+		"./tools/cmd/platform-ui-runtime-smoke \\",
+		"-run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$' \\",
+		"-count=20 \\",
+		"-timeout=10m",
+	} {
+		if !containsWorkflowFragment(section, want) {
+			t.Fatalf("workflow missing Windows thread-affinity detail %q", want)
+		}
+	}
+	assertOrderedFragments(
+		t,
+		section,
+		"uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"Windows UI OS-thread affinity regression",
+		"Target-host UI runtime smoke",
+	)
+	regressionIndex := strings.Index(section, "Windows UI OS-thread affinity regression")
+	if regressionIndex < 0 {
+		t.Fatal("workflow missing Windows thread-affinity step")
+	}
+	regressionSection := section[regressionIndex:]
+	assertOrderedFragments(
+		t,
+		regressionSection,
+		"if: runner.os == 'Windows'",
+		"-run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$'",
+		"-count=20",
+		"-timeout=10m",
+		"Target-host UI runtime smoke",
+	)
 }
 
 func TestFullPlatformUIRuntimeWorkflowAllowsCurrentGitHubMacOSIntelLabel(t *testing.T) {
@@ -280,17 +250,31 @@ func TestFullPlatformUIRuntimeWorkflowAllowsCurrentGitHubMacOSIntelLabel(t *test
 	}
 }
 
-func TestMainCIWorkflowRunsFullPlatformUIRuntimeFanIn(t *testing.T) {
-	path := filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml")
-	raw, err := os.ReadFile(path)
+func TestMainCIWorkflowDelegatesFullPlatformUIRuntimeFanIn(t *testing.T) {
+	root := repoRoot(t)
+	ciPath := filepath.Join(root, ".github", "workflows", "ci.yml")
+	ciRaw, err := os.ReadFile(ciPath)
 	if err != nil {
 		t.Fatalf("read CI workflow: %v", err)
 	}
-	text := string(raw)
-	for _, want := range []string{
+	for _, forbidden := range []string{
 		"full-platform-ui-runtime-target-host:",
 		"full-platform-ui-runtime-gate-linux:",
-		"needs: full-platform-ui-runtime-target-host",
+	} {
+		if strings.Contains(string(ciRaw), forbidden) {
+			t.Fatalf("CI workflow duplicates standalone job %q", forbidden)
+		}
+	}
+	standalonePath := filepath.Join(root, ".github", "workflows", "full-platform-ui-runtime.yml")
+	standaloneRaw, err := os.ReadFile(standalonePath)
+	if err != nil {
+		t.Fatalf("read standalone workflow: %v", err)
+	}
+	text := string(standaloneRaw)
+	for _, want := range []string{
+		"target-host-ui-runtime:",
+		"full-platform-ui-runtime-gate-linux:",
+		"needs: target-host-ui-runtime",
 		"os: windows-2025",
 		"target: windows-x64",
 		"os: macos-15-intel",
@@ -319,7 +303,7 @@ func TestMainCIWorkflowRunsFullPlatformUIRuntimeFanIn(t *testing.T) {
 			"dir reports/full-platform-ui-runtime"),
 	} {
 		if !containsWorkflowFragment(text, want) {
-			t.Fatalf("CI workflow missing full-platform UI runtime detail %q", want)
+			t.Fatalf("standalone workflow missing full-platform UI runtime detail %q", want)
 		}
 	}
 }

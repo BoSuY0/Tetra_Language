@@ -73,11 +73,11 @@ AUTHORITY_REGISTRY_SCHEMA_PATH = (
 )
 AUTHORITY_REGISTRY_ARCHIVE_PATH = (
     "docs/contracts/release/archive/"
-    "v1-authority-block-registry.v1.generation-2.jcs"
+    "v1-authority-block-registry.v1.generation-3.jcs"
 )
 AUTHORITY_REGISTRY_ARCHIVE_SHA256 = (
-    "a890fbb56e4b486d5374df76957af988"
-    "26b0965c64dc9c15a3600a796e52a3e3"
+    "9eb15407bbe0c70426ea4adcb6943a8a"
+    "210204f6fa2e7e72115b14540fe07622"
 )
 AUTHORITY_PUBLICATION_LOCK_PATH = (
     ".workflow/tetra-v1-roadmap-ultra-rearchitecture/"
@@ -92,30 +92,30 @@ WORKER_GEOMETRY_PATH = (
     "docs/architecture/broker_worker_stack_geometry_v1.md"
 )
 
-# Generation 3 is installed only by the P211 typed publication transaction.
+# Generation 4 adds the approved process-root send_typed authority successor.
 EXPECTED_AUTHORITY_REGISTRY_SHA256 = (
-    "9eb15407bbe0c70426ea4adcb6943a8a"
-    "210204f6fa2e7e72115b14540fe07622"
+    "7e0fefef500cc06c29c227e484f36faa0"
+    "48f681be15a6f83209418b4b2ed1a81"
 )
 EXPECTED_AUTHORITY_REGISTRY_SCHEMA_SHA256 = (
-    "c1e7df7135da1c75cfcd0bade7ae8b49"
-    "7c58ba4d799393e3ff5016220f607cda"
+    "2a37bea9e636b3bd70f894d821e7798c"
+    "1a44bbba10b3aa66c5e770968d599bd5"
 )
 AUTHORITY_REGISTRY_SCHEMA_VALUE = (
     "tetra.v1.authority-block-registry.v1"
 )
-AUTHORITY_REGISTRY_GENERATION = "3"
-AUTHORITY_DOCUMENT_COUNT = 26
-AUTHORITY_LIVE_COUNT = 100
+AUTHORITY_REGISTRY_GENERATION = "4"
+AUTHORITY_DOCUMENT_COUNT = 27
+AUTHORITY_LIVE_COUNT = 101
 AUTHORITY_TOMBSTONE_COUNT = 4
-AUTHORITY_ENTRY_COUNT = 104
+AUTHORITY_ENTRY_COUNT = 105
 AUTHORITY_RENDERER_BINDING_COUNT = 33
 AUTHORITY_GRAPH_INTERSECTION_COUNT = 10
 AUTHORITY_BINDING_COUNT = 3
 AUTHORITY_MANIFEST_BYTES = AUTHORITY_LIVE_COUNT * 130
-AUTHORITY_REGISTRY_BYTES = 49211
+AUTHORITY_REGISTRY_BYTES = 49779
 AUTHORITY_REGISTRY_SCHEMA_BYTES = 6725
-AUTHORITY_REGISTRY_ARCHIVE_BYTES = 46420
+AUTHORITY_REGISTRY_ARCHIVE_BYTES = 49211
 
 AUTHORITY_TAG_OPENER = b"<!-- TETRA-AUTHORITY-DIGEST-V1\n"
 AUTHORITY_TAG_ENTRY_PREFIX = b"entry_id="
@@ -491,8 +491,8 @@ def validate_authority_registry(
                 AUTHORITY_REGISTRY_ARCHIVE_PATH
             ),
             "raw_sha256": (
-                "a890fbb56e4b486d5374df76957af988"
-                "26b0965c64dc9c15a3600a796e52a3e3"
+                "9eb15407bbe0c70426ea4adcb6943a8a"
+                "210204f6fa2e7e72115b14540fe07622"
             ),
             "state": "CHAINED",
         }
@@ -656,7 +656,7 @@ def validate_authority_registry(
         order_rows == sorted(order_rows)
         and class_counts
         == {
-            "CANONICAL_PREIMAGE": 87,
+            "CANONICAL_PREIMAGE": 88,
             "HISTORICAL_REJECTION": 4,
             "SECURITY_DEPENDENCY_BINDING": 3,
             "SECURITY_GRAPH_PROJECTION": 10,

@@ -182,7 +182,7 @@ func TestAuthorityLineReplayRejectsDocumentLimitBeforeFileReads(t *testing.T) {
 
 func TestAuthorityLineRegistryRejectsEntryLimitBeforeTraversal(t *testing.T) {
 	registry := authorityRegistryLineProjection{
-		RegistryGeneration: "3",
+		RegistryGeneration: "4",
 		Entries: make(
 			[]authorityRegistryLineEntry,
 			maxAuthorityLineRegistryRows+1,
@@ -220,7 +220,7 @@ func TestAuthorityLineInstanceRejectsAggregateBytesDuringValidation(t *testing.T
 	}
 	instance := authorityLineBindingInstance{
 		Schema: authorityLineBindingSchema, ContractVersion: 1,
-		RegistryGeneration: 3,
+		RegistryGeneration: 4,
 		AuthorityRegistryBinding: authorityLineFileBinding{
 			Path:   authorityLineBindingRegistryPath,
 			SHA256: strings.Repeat("d", 64),
@@ -434,7 +434,7 @@ func TestAuthorityLineBindingClosedCaps(t *testing.T) {
 	}
 	instance := authorityLineBindingInstance{
 		Schema: authorityLineBindingSchema, ContractVersion: 1,
-		RegistryGeneration: 3, MaxVisibleCodePoints: 100,
+		RegistryGeneration: 4, MaxVisibleCodePoints: 100,
 		AuthorityRegistryBinding: authorityLineFileBinding{
 			Path: authorityLineBindingRegistryPath, SHA256: strings.Repeat("1", 64),
 		},
@@ -1389,7 +1389,7 @@ func installAuthorityLineBindingFixture(
 			"path":            documentPath,
 			"selector_lines":  []any{selector},
 		}},
-		"registry_generation": "3",
+		"registry_generation": "4",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1402,7 +1402,7 @@ func installAuthorityLineBindingFixture(
 	instance := authorityLineBindingInstance{
 		Schema:               authorityLineBindingSchema,
 		ContractVersion:      1,
-		RegistryGeneration:   3,
+		RegistryGeneration:   4,
 		MaxVisibleCodePoints: 100,
 		AuthorityRegistryBinding: authorityLineFileBinding{
 			Path:   authorityLineBindingRegistryPath,

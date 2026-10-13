@@ -839,6 +839,8 @@ func TestP75MixedAuthorityRegistryGenerationRejects(t *testing.T) {
 		t.Fatalf("registry generation is not a string: %#v", registry)
 	}
 	switch current {
+	case "4":
+		registry["registry_generation"] = "3"
 	case "3":
 		registry["registry_generation"] = "2"
 	case "2":

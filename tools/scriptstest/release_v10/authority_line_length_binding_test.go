@@ -28,8 +28,8 @@ const (
 	ilbSchemaName = "tetra.v1.authority-line-length-bindings.v1"
 	ilbSchemaPath = "docs/contracts/release/" +
 		"v1-authority-line-length-bindings.v1.schema.json"
-	ilbSchemaSHA256 = "904d7654925ea95044e445bfaad2096c" +
-		"f164d9337e3d4a43c474f216d945251a"
+	ilbSchemaSHA256 = "d87afadcc47ab8d57ee2f61c4bf52159" +
+		"bb5e1f317a97ed1d05aa3de84deea9e7"
 	ilbRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
 	ilbMaxInstanceBytes   = 4_194_304
@@ -522,7 +522,7 @@ func TestAuthorityLineLengthBindingIndependentRejectsRegistryEntryCapPlusOne(
 		}
 	}
 	raw := ilbMustCanonical(t, map[string]any{
-		"entries": entries, "registry_generation": "3",
+		"entries": entries, "registry_generation": "4",
 	})
 	if _, err := ilbRegistryEntries(raw); err == nil ||
 		!strings.Contains(err.Error(), "registry entry limit") {
@@ -807,7 +807,7 @@ func newILBFixture(t *testing.T) ilbFixture {
 			"selector_lines":  []any{selector},
 			"verification":    map[string]any{"mode": "FIXTURE"},
 		}},
-		"registry_generation": "3",
+		"registry_generation": "4",
 	}
 	registryRaw := ilbMustCanonical(t, registryValue)
 	schemaRaw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(ilbSchemaPath)))
@@ -825,7 +825,7 @@ func newILBFixture(t *testing.T) ilbFixture {
 	}
 	documentDigest := ilbSHA(documentRaw)
 	instance := ilbInstance{
-		Schema: ilbSchemaName, ContractVersion: 1, RegistryGeneration: 3,
+		Schema: ilbSchemaName, ContractVersion: 1, RegistryGeneration: 4,
 		MaxVisibleCodePoints: 100,
 		AuthorityRegistryBinding: ilbFileBinding{
 			Path: ilbRegistryPath, SHA256: ilbSHA(registryRaw),
@@ -913,7 +913,7 @@ func ilbReplay(root string, instanceRaw, registryRaw, schemaRaw []byte) error {
 		return err
 	}
 	if instance.Schema != ilbSchemaName || instance.ContractVersion != 1 ||
-		instance.RegistryGeneration != 3 || instance.MaxVisibleCodePoints != 100 ||
+		instance.RegistryGeneration != 4 || instance.MaxVisibleCodePoints != 100 ||
 		instance.DocumentCount != len(instance.Documents) ||
 		instance.BindingCount != len(instance.Bindings) ||
 		len(instance.Documents) < 1 || len(instance.Documents) > ilbMaxDocuments ||
@@ -1236,7 +1236,7 @@ func ilbRegistryEntries(raw []byte) ([]ilbRegistryEntry, error) {
 		return nil, err
 	}
 	root, ok := value.(map[string]any)
-	if !ok || root["registry_generation"] != "3" {
+	if !ok || root["registry_generation"] != "4" {
 		return nil, errors.New("line registry generation differs")
 	}
 	rawEntries, ok := root["entries"].([]any)

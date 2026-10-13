@@ -39,7 +39,8 @@ type goListPackageV1 struct {
 }
 
 func collectSourceRecordsV1(root, pattern string, extraPaths []string) ([]SourceRecordV1, error) {
-	command := exec.Command("go", "list", "-deps", "-json", "-buildvcs=false", pattern)
+	command := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"),
+		"list", "-deps", "-json", "-buildvcs=false", pattern)
 	command.Dir = root
 	output, err := command.Output()
 	if err != nil {

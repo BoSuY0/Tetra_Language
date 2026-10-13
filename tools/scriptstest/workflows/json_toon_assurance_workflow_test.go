@@ -15,7 +15,7 @@ func TestJSONTOONAssuranceWorkflowAndReleaseWiring(t *testing.T) {
 		"push:",
 		"- main",
 		"schedule:",
-		`cron: "17 2 * * *"`,
+		`cron: "17 2 * * 1"`,
 		"workflow_dispatch:",
 		"json-toon-pr-gate",
 		"--profile pr",
