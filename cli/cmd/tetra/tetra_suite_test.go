@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -326,6 +327,115 @@ func TestApplyMemoryRuntimeV2OptionRequiresLinuxX64(t *testing.T) {
 	}
 	if !opt.MemoryRuntimeV2 {
 		t.Fatal("accepted memory runtime v2 option was not applied")
+	}
+}
+
+func TestBuildMemoryRuntimePolicyFlags(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		args  []string
+		want  compiler.MemoryRuntimePolicy
+		valid bool
+	}{
+		{"absent is auto", nil, compiler.MemoryRuntimeAuto, true},
+		{"explicit true", []string{"--memory-runtime-v2"}, compiler.MemoryRuntimeV2, true},
+		{
+			"explicit false opts out",
+			[]string{"--memory-runtime-v2=false"},
+			compiler.MemoryRuntimeLegacy,
+			true,
+		},
+		{"legacy flag opts out", []string{"--legacy-memory-runtime"}, compiler.MemoryRuntimeLegacy, true},
+		{
+			"conflict",
+			[]string{"--memory-runtime-v2", "--legacy-memory-runtime"},
+			compiler.MemoryRuntimeAuto,
+			false,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fs := flag.NewFlagSet("build", flag.ContinueOnError)
+			v2 := fs.Bool("memory-runtime-v2", false, "")
+			legacy := fs.Bool("legacy-memory-runtime", false, "")
+			if err := fs.Parse(test.args); err != nil {
+				t.Fatalf("parse flags: %v", err)
+			}
+			got, valid := memoryRuntimePolicyForBuildFlags(fs, *v2, *legacy)
+			if got != test.want || valid != test.valid {
+				t.Fatalf("policy = %d, valid = %t; want %d, %t", got, valid, test.want, test.valid)
+			}
+		})
+	}
+}
+
+func TestBuildCommandAutoMemoryRuntimeKeepsCanonicalSafetyAndLegacyOptOut(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "main.tetra")
+	writeCLIProjectFile(t, dir, "main.tetra", `
+struct P:
+    name: String
+func main() -> Int uses alloc, mem:
+    let p: P = P(name: "abc".copy())
+    return p.name.len - 3
+`)
+	var stdout, stderr bytes.Buffer
+	autoOutput := filepath.Join(dir, "auto")
+	code := runCLI(
+		[]string{"build", "--target=linux-x64", "-o", autoOutput, sourcePath},
+		&stdout, &stderr,
+	)
+	if code == 0 ||
+		!strings.Contains(stderr.String(), "owned String cannot be stored in field 'name'") {
+		t.Fatalf("Auto build exit = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(autoOutput); !os.IsNotExist(err) {
+		t.Fatalf("rejected Auto build wrote artifact: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	legacyOutput := filepath.Join(dir, "legacy")
+	code = runCLI(
+		[]string{
+			"build",
+			"--target=linux-x64",
+			"--memory-runtime-v2=false",
+			"-o",
+			legacyOutput,
+			sourcePath,
+		},
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf(
+			"explicit Legacy build exit = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = runCLI(
+		[]string{
+			"build",
+			"--target=linux-x64",
+			"--memory-runtime-v2",
+			"--legacy-memory-runtime",
+			"-o",
+			filepath.Join(dir, "conflict"),
+			sourcePath,
+		},
+		&stdout,
+		&stderr,
+	)
+	if code != 2 || !strings.Contains(stderr.String(), "conflicts with --legacy-memory-runtime") {
+		t.Fatalf(
+			"conflicting flags exit = %d, stdout=%q stderr=%q",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 }
 
@@ -13649,7 +13759,7 @@ func main() -> Int uses mem, io:
 	}
 }
 
-func TestFormatCommandJSONDiagnosticsForInlineComment(t *testing.T) {
+func TestFormatCommandJSONDiagnosticsAcceptInlineComment(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := strings.Join([]string{
@@ -13659,13 +13769,13 @@ func TestFormatCommandJSONDiagnosticsForInlineComment(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diag := runCLIJSONDiagnostic(t, []string{"fmt", "--diagnostics=json", srcPath}, 1)
-	if diag.Code != "TETRA_FMT001" || diag.File != srcPath || diag.Line != 2 || diag.Column != 14 ||
-		diag.Severity != "error" {
-		t.Fatalf("diagnostic = %#v", diag)
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"fmt", "--diagnostics=json", srcPath}, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("fmt exit code = %d, stderr=%q", code, stderr.String())
 	}
-	if !strings.Contains(diag.Message, "inline comments are not supported") {
-		t.Fatalf("diagnostic message = %q", diag.Message)
+	if stdout.String() != src {
+		t.Fatalf("formatted source = %q, want %q", stdout.String(), src)
 	}
 }
 
@@ -13965,7 +14075,7 @@ func TestLSPDocumentSymbolsIncludeDetail(t *testing.T) {
 			Column: 1,
 			Detail: "const answer: Int",
 		}},
-	})
+	}, "answer")
 	if len(got) != 1 {
 		t.Fatalf("symbols = %#v", got)
 	}
@@ -18449,15 +18559,15 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 	}{
 		"surface_migration_ui_web_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 2,
+			expectedExit: 26,
 		},
 		"surface_migration_ui_native_shell_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 11,
+			expectedExit: 27,
 		},
 		"surface_migration_dogfood_web_ui": {
 			src:          "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 3,
+			expectedExit: 43,
 		},
 	}
 	for _, c := range report.Cases {
@@ -18547,8 +18657,8 @@ func TestSmokeCommandListsNativeSurfaceCounter(t *testing.T) {
 		if c.SrcPath != "examples/surface/runtime/surface_counter.tetra" ||
 			c.TargetGroup != "native" ||
 			c.ExpectedExit != 1 ||
-			!c.Unsupported ||
-			!strings.Contains(c.ExpectedDiagnostic, "canonical release lowering") ||
+			c.Unsupported ||
+			c.ExpectedDiagnostic != "" ||
 			c.DebugOnly {
 			t.Fatalf("surface_counter smoke list case = %#v", c)
 		}
@@ -18575,8 +18685,8 @@ func TestSmokeCommandListsNativeSurfaceTextInput(t *testing.T) {
 		if c.SrcPath != "examples/surface/runtime/surface_text_input.tetra" ||
 			c.TargetGroup != "native" ||
 			c.ExpectedExit != 42 ||
-			!c.Unsupported ||
-			!strings.Contains(c.ExpectedDiagnostic, "canonical release lowering") ||
+			c.Unsupported ||
+			c.ExpectedDiagnostic != "" ||
 			c.DebugOnly {
 			t.Fatalf("surface_text_input smoke list case = %#v", c)
 		}
@@ -18599,9 +18709,9 @@ func TestSmokeCommandKeepsInvalidDoubleFreeOutOfDebugList(t *testing.T) {
 }
 
 func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
-	rows := islandsDebugScopeRows()
+	rows := islandsDebugScopeRows(nil)
 	required := map[string]string{
-		"overflow_trap":  "gated_unavailable",
+		"overflow_trap":  "not_run_nonclaim",
 		"double_free":    "static_only_nonclaim",
 		"use_after_free": "static_only_nonclaim",
 		"stale_epoch":    "static_only_nonclaim",
@@ -18627,19 +18737,38 @@ func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 				row.Reason,
 			)
 		}
-		if row.Status == "gated_unavailable" &&
-			(!strings.Contains(row.Evidence, "ISLANDV2001") ||
-				!strings.Contains(row.Reason, "TD-004-I")) {
-			t.Fatalf(
-				"gated scope row %s is missing exact physical-binding evidence: %#v",
-				row.Name,
-				row,
-			)
+		if row.Status == "not_run_nonclaim" && !strings.Contains(row.Reason, "no live") {
+			t.Fatalf("unexecuted scope row claims a live check: %#v", row)
 		}
 		delete(required, row.Name)
 	}
 	if len(required) != 0 {
 		t.Fatalf("missing islands debug scope rows: %#v", required)
+	}
+}
+
+func TestSmokeCommandIslandOverflowScopeRequiresExecution(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		actual int
+		ran    bool
+		pass   bool
+		status string
+	}{
+		{"build-only", 70, false, true, "not_run_nonclaim"},
+		{"fatal-exit", 70, true, true, "live_trap"},
+		{"wrong-exit", 0, true, false, "runtime_check_failed"},
+		{"inconsistent-pass", 0, true, true, "runtime_check_failed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rows := islandsDebugScopeRows([]smokeCaseReport{{
+				Name: "islands_overflow", ExpectedExit: 70, ActualExit: &test.actual,
+				Ran: test.ran, Pass: test.pass,
+			}})
+			if rows[0].Name != "overflow_trap" || rows[0].Status != test.status {
+				t.Fatalf("overflow scope = %#v, want %s", rows[0], test.status)
+			}
+		})
 	}
 }
 
@@ -22071,7 +22200,7 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 			"TestCollectTetraFilesIncludesT4AndLegacyTetra",
 			"TestCollectTetraFilesSkipsCapsuleManifest",
 			"TestFormatCommandWriteIsIdempotentAndPreservesStandaloneComments",
-			"TestFormatCommandJSONDiagnosticsForInlineComment",
+			"TestFormatCommandJSONDiagnosticsAcceptInlineComment",
 			"TestFmtCommandJSONDiagnosticsForInvalidModeCombination",
 			"TestFmtCommandJSONDiagnosticsForMissingPath",
 			"TestFmtCommandJSONDiagnosticsForMultipleStdoutFiles",
@@ -22458,7 +22587,7 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 		"TestCollectTetraFilesIncludesT4AndLegacyTetra",
 		"TestCollectTetraFilesSkipsCapsuleManifest",
 		"TestFormatCommandWriteIsIdempotentAndPreservesStandaloneComments",
-		"TestFormatCommandJSONDiagnosticsForInlineComment",
+		"TestFormatCommandJSONDiagnosticsAcceptInlineComment",
 		"TestFmtCommandJSONDiagnosticsForInvalidModeCombination",
 		"TestFmtCommandJSONDiagnosticsForMissingPath",
 		"TestFmtCommandJSONDiagnosticsForMultipleStdoutFiles",

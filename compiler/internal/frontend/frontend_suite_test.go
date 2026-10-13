@@ -221,6 +221,9 @@ func FuzzLexer(f *testing.F) {
 }
 
 func FuzzParser(f *testing.F) {
+	for _, seed := range currentFlowParserSeeds() {
+		f.Add(seed)
+	}
 	f.Add([]byte("fn main(): i32 { return 0 }"))
 	f.Add([]byte("fn f(a: i32, b: i32): i32 { return a * b + 1 }"))
 	f.Add([]byte("fun main(): i32 { val x: i32 = 1 + 2; return x }"))
@@ -236,7 +239,8 @@ func FuzzParser(f *testing.F) {
 	f.Add([]byte{0x00, 0xFF})
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		Parse(data) // must not panic
+		Parse(data) // must not panic, including Parse's module restrictions
+		ParseFile(data, "fuzz.tetra")
 	})
 }
 
@@ -1263,9 +1267,9 @@ func TestParseTestBlockASTShapeDiagnostic(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected structured diagnostic: %T %v", err, err)
 	}
-	if diag.File != "qa/ast_shape_bad.tetra" || diag.Line != 2 || diag.Column != 8 {
+	if diag.File != "qa/ast_shape_bad.tetra" || diag.Line != 2 || diag.Column != 12 {
 		t.Fatalf(
-			"position = %q:%d:%d, want qa/ast_shape_bad.tetra:2:8",
+			"position = %q:%d:%d, want qa/ast_shape_bad.tetra:2:12",
 			diag.File,
 			diag.Line,
 			diag.Column,
@@ -1286,9 +1290,9 @@ func TestParseFlowTestBlockSpanCRLFAndUnicode(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected structured diagnostic: %T %v", err, err)
 	}
-	if diag.File != "qa/span_unicode.tetra" || diag.Line != 2 || diag.Column != 8 {
+	if diag.File != "qa/span_unicode.tetra" || diag.Line != 2 || diag.Column != 12 {
 		t.Fatalf(
-			"position = %q:%d:%d, want qa/span_unicode.tetra:2:8",
+			"position = %q:%d:%d, want qa/span_unicode.tetra:2:12",
 			diag.File,
 			diag.Line,
 			diag.Column,
@@ -3786,9 +3790,9 @@ func TestParseGrammarSurfaceExampleSpanCRLFUnicode(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected structured diagnostic: %T %v", err, err)
 	}
-	if diag.File != file || diag.Line != baseLines+1 || diag.Column != 8 {
+	if diag.File != file || diag.Line != baseLines+1 || diag.Column != 12 {
 		t.Fatalf(
-			"position = %q:%d:%d, want %s:%d:8",
+			"position = %q:%d:%d, want %s:%d:12",
 			diag.File,
 			diag.Line,
 			diag.Column,
@@ -4446,7 +4450,7 @@ func TestPlan250ParserIndentationAndElseIfDiagnostics(t *testing.T) {
         return 1
 `,
 			line:   4,
-			column: 15,
+			column: 13,
 			want:   "expected expression, got {",
 		},
 	}

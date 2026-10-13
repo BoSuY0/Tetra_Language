@@ -151,6 +151,7 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 			if req.ID != nil {
 				result := map[string]any{
 					"capabilities": map[string]any{
+						"positionEncoding":           lspPositionEncodingUTF16,
 						"textDocumentSync":           1,
 						"documentSymbolProvider":     true,
 						"hoverProvider":              true,
@@ -208,7 +209,7 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 			}
 			if err := writeLSPNotification(stdout, "textDocument/publishDiagnostics", map[string]any{
 				"uri":         params.TextDocument.URI,
-				"diagnostics": lspDiagnostics(analysis.Diagnostics),
+				"diagnostics": lspDiagnostics(analysis.Diagnostics, params.TextDocument.Text),
 			}); err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
@@ -240,7 +241,7 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 			}
 			if err := writeLSPNotification(stdout, "textDocument/publishDiagnostics", map[string]any{
 				"uri":         params.TextDocument.URI,
-				"diagnostics": lspDiagnostics(analysis.Diagnostics),
+				"diagnostics": lspDiagnostics(analysis.Diagnostics, text),
 			}); err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
@@ -288,7 +289,7 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 			if req.ID != nil {
 				result := []map[string]any{}
 				if doc, ok := openDocs[params.TextDocument.URI]; ok {
-					result = lspDocumentSymbols(doc.Analysis)
+					result = lspDocumentSymbols(doc.Analysis, doc.Text)
 				}
 				if err := writeLSPResponse(stdout, req.ID.JSONValue(), result); err != nil {
 					fmt.Fprintln(stderr, err)
@@ -624,7 +625,8 @@ func writeLSPErrorResponse(w io.Writer, id any, code int, message string) error 
 	})
 }
 
-func lspDiagnostics(diags []compiler.Diagnostic) []map[string]any {
+func lspDiagnostics(diags []compiler.Diagnostic, text string) []map[string]any {
+	lines := lspTextLines(text)
 	out := make([]map[string]any, 0, len(diags))
 	for _, diag := range diags {
 		line := diag.Line
@@ -636,10 +638,7 @@ func lspDiagnostics(diags []compiler.Diagnostic) []map[string]any {
 			col--
 		}
 		out = append(out, map[string]any{
-			"range": map[string]any{
-				"start": map[string]int{"line": line, "character": col},
-				"end":   map[string]int{"line": line, "character": col + 1},
-			},
+			"range":    lspByteRangeToUTF16Range(lines, line, col, col+1),
 			"severity": 1,
 			"code":     diag.Code,
 			"source":   "tetra",
@@ -649,22 +648,19 @@ func lspDiagnostics(diags []compiler.Diagnostic) []map[string]any {
 	return out
 }
 
-func lspDocumentSymbols(analysis compiler.LSPAnalysis) []map[string]any {
+func lspDocumentSymbols(analysis compiler.LSPAnalysis, text string) []map[string]any {
+	lines := lspTextLines(text)
+	codeLines := lspDocumentCodeLines(text)
 	out := make([]map[string]any, 0, len(analysis.Symbols))
 	for _, sym := range analysis.Symbols {
 		line := maxInt(sym.Line-1, 0)
-		col := maxInt(sym.Column-1, 0)
+		col := lspDefinitionColumnInLines(lines, codeLines, sym)
+		nameRange := lspByteRangeToUTF16Range(lines, line, col, col+len(sym.Name))
 		item := map[string]any{
-			"name": sym.Name,
-			"kind": lspSymbolKind(sym.Kind),
-			"range": map[string]any{
-				"start": map[string]int{"line": line, "character": col},
-				"end":   map[string]int{"line": line, "character": col + 1},
-			},
-			"selectionRange": map[string]any{
-				"start": map[string]int{"line": line, "character": col},
-				"end":   map[string]int{"line": line, "character": col + len(sym.Name)},
-			},
+			"name":           sym.Name,
+			"kind":           lspSymbolKind(sym.Kind),
+			"range":          nameRange,
+			"selectionRange": nameRange,
 		}
 		if sym.Detail != "" {
 			item["detail"] = sym.Detail
@@ -704,11 +700,8 @@ func lspDefinitionLocations(
 		return nil
 	}
 	return []map[string]any{{
-		"uri": uri,
-		"range": map[string]any{
-			"start": map[string]int{"line": line, "character": col},
-			"end":   map[string]int{"line": line, "character": col + len(name)},
-		},
+		"uri":   uri,
+		"range": lspByteRangeToUTF16Range(lspTextLines(doc.Text), line, col, col+len(name)),
 	}}
 }
 
@@ -716,7 +709,7 @@ func lspIdentifierAt(text string, zeroBasedLine int, zeroBasedCharacter int) str
 	if zeroBasedLine < 0 || zeroBasedCharacter < 0 {
 		return ""
 	}
-	lines := strings.Split(text, "\n")
+	lines := lspTextLines(text)
 	if zeroBasedLine >= len(lines) {
 		return ""
 	}
@@ -724,7 +717,10 @@ func lspIdentifierAt(text string, zeroBasedLine int, zeroBasedCharacter int) str
 	if len(line) == 0 {
 		return ""
 	}
-	idx := zeroBasedCharacter
+	idx, ok := lspUTF16CharacterToByteOffset(line, zeroBasedCharacter)
+	if !ok {
+		return ""
+	}
 	if idx >= len(line) {
 		idx = len(line) - 1
 	}
@@ -743,7 +739,8 @@ func lspIdentifierAt(text string, zeroBasedLine int, zeroBasedCharacter int) str
 	for end < len(line) && isLSPIdentifierChar(line[end]) {
 		end++
 	}
-	if !lspTextualRangeIsCode(lspTextualCodeMask(line), start, end) {
+	mask := lspTextualDocumentCodeMasks(text)[zeroBasedLine]
+	if !lspTextualRangeIsCode(mask, start, end) {
 		return ""
 	}
 	return line[start:end]
@@ -758,21 +755,45 @@ func isLSPIdentifierStart(ch byte) bool {
 }
 
 func lspDefinitionColumn(text string, sym compiler.LSPSymbol) int {
+	return lspDefinitionColumnInLines(lspTextLines(text), lspDocumentCodeLines(text), sym)
+}
+
+func lspDefinitionColumnInLines(
+	lines []string,
+	codeLines []string,
+	sym compiler.LSPSymbol,
+) int {
 	line := maxInt(sym.Line-1, 0)
 	col := maxInt(sym.Column-1, 0)
-	lines := strings.Split(text, "\n")
 	if line < 0 || line >= len(lines) {
 		return col
 	}
-	lineText := lines[line]
+	lineText := codeLines[line]
+	if sym.Kind == "test" {
+		lineText = lines[line]
+	}
 	if col >= 0 && col+len(sym.Name) <= len(lineText) &&
-		lineText[col:col+len(sym.Name)] == sym.Name {
+		lineText[col:col+len(sym.Name)] == sym.Name &&
+		(sym.Kind == "test" || lspIdentifierBoundaries(lineText, col, len(sym.Name))) {
 		return col
 	}
-	if idx := strings.Index(lineText, sym.Name); idx >= 0 {
-		return idx
+	for offset := 0; offset < len(lineText) && sym.Name != ""; {
+		index := strings.Index(lineText[offset:], sym.Name)
+		if index < 0 {
+			break
+		}
+		index += offset
+		if sym.Kind == "test" || lspIdentifierBoundaries(lineText, index, len(sym.Name)) {
+			return index
+		}
+		offset = index + len(sym.Name)
 	}
 	return col
+}
+
+func lspIdentifierBoundaries(line string, start, length int) bool {
+	return (start == 0 || !isLSPIdentifierChar(line[start-1])) &&
+		(start+length == len(line) || !isLSPIdentifierChar(line[start+length]))
 }
 
 func lspDefinitionPosition(doc lspOpenDocument, name string) (int, int, bool) {
@@ -799,6 +820,7 @@ func lspReferenceLocations(
 		return nil
 	}
 	defLine, defCol, hasDefinition := lspDefinitionPosition(doc, name)
+	lines := lspTextLines(doc.Text)
 	locations := []map[string]any{}
 	for _, ref := range lspIdentifierReferences(doc.Text, name) {
 		if !includeDeclaration && hasDefinition && ref.Line == defLine &&
@@ -807,13 +829,9 @@ func lspReferenceLocations(
 		}
 		locations = append(locations, map[string]any{
 			"uri": uri,
-			"range": map[string]any{
-				"start": map[string]int{"line": ref.Line, "character": ref.Column},
-				"end": map[string]int{
-					"line":      ref.Line,
-					"character": ref.Column + len(name),
-				},
-			},
+			"range": lspByteRangeToUTF16Range(
+				lines, ref.Line, ref.Column, ref.Column+len(name),
+			),
 		})
 	}
 	return locations
@@ -823,10 +841,11 @@ func lspIdentifierReferences(text string, name string) []lspReference {
 	if name == "" {
 		return nil
 	}
-	lines := strings.Split(text, "\n")
+	lines := lspTextLines(text)
+	masks := lspTextualDocumentCodeMasks(text)
 	refs := []lspReference{}
 	for line, content := range lines {
-		codeMask := lspTextualCodeMask(content)
+		codeMask := masks[line]
 		searchFrom := 0
 		for searchFrom <= len(content)-len(name) {
 			offset := strings.Index(content[searchFrom:], name)
@@ -851,40 +870,7 @@ func lspIdentifierReferences(text string, name string) []lspReference {
 }
 
 func lspTextualCodeMask(line string) []bool {
-	mask := make([]bool, len(line))
-	for i := range mask {
-		mask[i] = true
-	}
-	inString := false
-	escaped := false
-	for i := 0; i < len(line); i++ {
-		if inString {
-			mask[i] = false
-			if escaped {
-				escaped = false
-				continue
-			}
-			switch line[i] {
-			case '\\':
-				escaped = true
-			case '"':
-				inString = false
-			}
-			continue
-		}
-		if line[i] == '"' {
-			mask[i] = false
-			inString = true
-			continue
-		}
-		if line[i] == '#' || line[i] == '/' && i+1 < len(line) && line[i+1] == '/' {
-			for j := i; j < len(line); j++ {
-				mask[j] = false
-			}
-			break
-		}
-	}
-	return mask
+	return lspTextualDocumentCodeMasks(line)[0]
 }
 
 func lspTextualRangeIsCode(mask []bool, start int, end int) bool {
@@ -922,15 +908,12 @@ func lspRenameWorkspaceEdit(
 		return nil
 	}
 	edits := make([]map[string]any, 0, len(refs))
+	lines := lspTextLines(doc.Text)
 	for _, ref := range refs {
 		edits = append(edits, map[string]any{
-			"range": map[string]any{
-				"start": map[string]int{"line": ref.Line, "character": ref.Column},
-				"end": map[string]int{
-					"line":      ref.Line,
-					"character": ref.Column + len(oldName),
-				},
-			},
+			"range": lspByteRangeToUTF16Range(
+				lines, ref.Line, ref.Column, ref.Column+len(oldName),
+			),
 			"newText": newName,
 		})
 	}
@@ -951,7 +934,7 @@ func lspHasTopLevelSymbol(doc lspOpenDocument, name string) bool {
 }
 
 func lspHasLocalBindingConflict(text string, name string) bool {
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range lspDocumentCodeLines(text) {
 		if lspCodeLineDeclaresLocalName(line, name) {
 			return true
 		}
@@ -1091,7 +1074,7 @@ func lspMissingEffectCodeAction(
 	diag lspCodeActionDiagnostic,
 ) (map[string]any, bool) {
 	code := lspDiagnosticCodeString(diag.Code)
-	if code != "" && code != "TETRA2001" {
+	if code != "" && code != "TETRA2001" && code != compiler.DiagnosticCodeSafetyEffect {
 		return nil, false
 	}
 	match := lspMissingEffectDiagnosticRE.FindStringSubmatch(diag.Message)
@@ -1105,10 +1088,9 @@ func lspMissingEffectCodeAction(
 		return nil, false
 	}
 	edit := map[string]any{
-		"range": map[string]any{
-			"start": map[string]int{"line": line, "character": character},
-			"end":   map[string]int{"line": line, "character": character},
-		},
+		"range": lspByteRangeToUTF16Range(
+			lspTextLines(text), line, character, character,
+		),
 		"newText": newText,
 	}
 	return map[string]any{
@@ -1138,14 +1120,14 @@ func lspFindUsesInsertion(
 	funcName string,
 	effect string,
 ) (int, int, string, bool) {
-	lines := strings.Split(text, "\n")
+	lines := lspDocumentCodeLines(text)
 	prefix := "func " + funcName + "("
 	for lineIdx, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if !strings.HasPrefix(trimmed, prefix) {
 			continue
 		}
-		if usesIdx := strings.Index(trimmed, " uses "); usesIdx >= 0 {
+		if usesIdx := strings.Index(trimmed, " uses "); usesIdx >= 0 && strings.HasSuffix(trimmed, ":") {
 			colonIdx := strings.LastIndex(trimmed, ":")
 			if colonIdx > usesIdx {
 				existing := strings.TrimSpace(trimmed[usesIdx+len(" uses ") : colonIdx])
@@ -1155,7 +1137,7 @@ func lspFindUsesInsertion(
 				return lineIdx, lspLineIndent(line) + colonIdx, ", " + effect, true
 			}
 		}
-		if colonIdx := strings.LastIndex(trimmed, ":"); colonIdx >= 0 {
+		if colonIdx := len(trimmed) - 1; strings.HasSuffix(trimmed, ":") {
 			return lineIdx, lspLineIndent(line) + colonIdx, " uses " + effect, true
 		}
 		if lineIdx+1 >= len(lines) {
@@ -1166,8 +1148,8 @@ func lspFindUsesInsertion(
 		if !strings.HasPrefix(nextTrimmed, "uses ") {
 			return 0, 0, "", false
 		}
-		colonIdx := strings.LastIndex(nextTrimmed, ":")
-		if colonIdx < 0 {
+		colonIdx := len(nextTrimmed) - 1
+		if !strings.HasSuffix(nextTrimmed, ":") {
 			return 0, 0, "", false
 		}
 		existing := strings.TrimSpace(nextTrimmed[len("uses "):colonIdx])
@@ -1228,8 +1210,7 @@ func lspFormattingEdits(text string, uri string) ([]map[string]any, error) {
 }
 
 func lspFullDocumentEnd(text string) (int, int) {
-	parts := strings.Split(text, "\n")
-	return len(parts) - 1, len(parts[len(parts)-1])
+	return lspUTF16DocumentEnd(text)
 }
 
 func lspSymbolKind(kind string) int {
@@ -1660,9 +1641,6 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 		GitHead:      gitHead(repoRoot),
 		IslandsDebug: *islandsDebug,
 	}
-	if *islandsDebug {
-		report.IslandsDebugScope = islandsDebugScopeRows()
-	}
 	for _, c := range cases {
 		outPath := filepath.Join(outputDir, c.name+tgt.ExeExt)
 		srcAbs := filepath.Join(repoRoot, filepath.FromSlash(c.srcPath))
@@ -1730,6 +1708,9 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 		report.Cases = append(report.Cases, caseReport)
 	}
 
+	if *islandsDebug {
+		report.IslandsDebugScope = islandsDebugScopeRows(report.Cases)
+	}
 	passed := 0
 	for _, c := range report.Cases {
 		if c.Pass {
@@ -1758,18 +1739,28 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func islandsDebugScopeRows() []islandsDebugScopeRow {
+func islandsDebugScopeRows(cases []smokeCaseReport) []islandsDebugScopeRow {
+	overflow := islandsDebugScopeRow{
+		Name:     "overflow_trap",
+		Status:   "not_run_nonclaim",
+		CaseName: "islands_overflow",
+		SrcPath:  "examples/memory/islands/islands_overflow.tetra",
+		Evidence: "cases.islands_overflow: ran, pass, actual_exit and expected_exit",
+		Reason:   "no live overflow exit was checked in this report",
+	}
+	for _, c := range cases {
+		if c.Name != overflow.CaseName || !c.Ran || c.ActualExit == nil || c.Unsupported {
+			continue
+		}
+		overflow.Status = "runtime_check_failed"
+		overflow.Reason = "the live overflow case did not reach its expected fatal exit"
+		if c.Pass && *c.ActualExit == 70 && c.ExpectedExit == 70 {
+			overflow.Status = "live_trap"
+			overflow.Reason = "the native overflow case exited 70; diagnostic text is not checked here"
+		}
+	}
 	return []islandsDebugScopeRow{
-		{
-			Name:     "overflow_trap",
-			Status:   "gated_unavailable",
-			CaseName: "islands_overflow",
-			SrcPath:  "examples/memory/islands/islands_overflow.tetra",
-			Evidence: ("tetra smoke --islands-debug records the exact ISLANDV2001 " +
-				"linux-x64 physical-binding diagnostic for islands_overflow"),
-			Reason: ("Island code generation is unavailable until the exact TD-004-I " +
-				"physical binding is active; no live overflow trap is claimed"),
-		},
+		overflow,
 		{
 			Name:     "double_free",
 			Status:   "static_only_nonclaim",
@@ -1958,7 +1949,7 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 		{
 			name:         "islands_overflow",
 			srcPath:      "examples/memory/islands/islands_overflow.tetra",
-			expectedExit: 1,
+			expectedExit: 70,
 		},
 		{
 			name:         "mmio_smoke",
@@ -2273,17 +2264,17 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 		{
 			name:         "surface_migration_ui_web_smoke",
 			srcPath:      "examples/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 2,
+			expectedExit: 26,
 		},
 		{
 			name:         "surface_migration_ui_native_shell_smoke",
 			srcPath:      "examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 11,
+			expectedExit: 27,
 		},
 		{
 			name:         "surface_migration_dogfood_web_ui",
 			srcPath:      "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 3,
+			expectedExit: 43,
 		},
 		{
 			name:         "dogfood_cli",
@@ -2503,10 +2494,6 @@ func smokeExpectedTargetDiagnostic(name string, tgt ctarget.Target) string {
 	}
 	if tgt.Triple == "linux-x64" {
 		switch name {
-		case "islands_hello", "islands_i32", "islands_overflow",
-			"flow_islands_smoke", "for_collection_smoke",
-			"for_collection_u8_smoke", "core_slices_smoke":
-			return "ISLANDV2001 target \"linux-x64\""
 		case "async_smoke", "core_async_smoke":
 			return "ASYNCV1001 target \"linux-x64\""
 		// core_serialization_smoke and core_crypto_smoke used to stand
@@ -2531,11 +2518,6 @@ func smokeExpectedTargetDiagnostic(name string, tgt ctarget.Target) string {
 		// this repository drives, and a program that links
 		// lib.core.surface blocks at process start on a host with no
 		// surface backend -- a separate gap, and not this case's.
-		case "surface_counter", "surface_text_input",
-			"surface_migration_ui_web_smoke",
-			"surface_migration_ui_native_shell_smoke",
-			"surface_migration_dogfood_web_ui":
-			return "canonical release lowering"
 		default:
 			return ""
 		}

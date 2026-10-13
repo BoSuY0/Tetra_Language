@@ -194,7 +194,10 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	memoryRuntimeV2 := fs.Bool(
 		"memory-runtime-v2",
 		false,
-		"enable authenticated linux-x64 memory runtime v2",
+		"require authenticated linux-x64 memory runtime v2 (default: auto for supported builds)",
+	)
+	legacyMemoryRuntime := fs.Bool(
+		"legacy-memory-runtime", false, "keep the legacy memory runtime",
 	)
 	release := fs.Bool("release", false, "enable release optimization and compile-time devtool stripping")
 	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
@@ -265,6 +268,16 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	if !validateDiagnosticsMode(stderr, *diagnostics) {
 		return 2
 	}
+	memoryPolicy, memoryPolicyOK := memoryRuntimePolicyForBuildFlags(
+		fs, *memoryRuntimeV2, *legacyMemoryRuntime,
+	)
+	if !memoryPolicyOK {
+		writeValidationDiagnostic(
+			stderr, *diagnostics,
+			"build --memory-runtime-v2=true conflicts with --legacy-memory-runtime",
+		)
+		return 2
+	}
 	if *artifactsMode != "strict" && *artifactsMode != "auto" {
 		writeValidationDiagnostic(stderr, *diagnostics, "build --artifacts must be strict or auto")
 		return 2
@@ -321,7 +334,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			)
 			return 2
 		}
-		if *memoryRuntimeV2 {
+		if memoryPolicy == compiler.MemoryRuntimeV2 {
 			for _, rawTarget := range targets {
 				tgt, ok := parseBuildTargetOrReport(rawTarget, *diagnostics, stderr)
 				if !ok {
@@ -383,7 +396,8 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		opt.SourceRoots = worldOpt.SourceRoots
 		opt.DependencyRoots = worldOpt.DependencyRoots
 		opt.InterfaceOnly = *interfaceOnly
-		opt.MemoryRuntimeV2 = *memoryRuntimeV2
+		opt.MemoryRuntimePolicy = memoryPolicy
+		opt.MemoryRuntimeV2 = memoryPolicy == compiler.MemoryRuntimeV2
 		for _, rawTarget := range targets {
 			tgt, ok := parseBuildTargetOrReport(rawTarget, *diagnostics, stderr)
 			if !ok {
@@ -503,12 +517,13 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	if !applyMemoryRuntimeV2Option(
 		&opt,
 		tgt.Triple,
-		*memoryRuntimeV2,
+		memoryPolicy == compiler.MemoryRuntimeV2,
 		*diagnostics,
 		stderr,
 	) {
 		return 2
 	}
+	opt.MemoryRuntimePolicy = memoryPolicy
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
@@ -566,6 +581,29 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "Built: %s\n", output)
 	}
 	return 0
+}
+
+func memoryRuntimePolicyForBuildFlags(
+	fs *flag.FlagSet,
+	v2 bool,
+	legacy bool,
+) (compiler.MemoryRuntimePolicy, bool) {
+	explicitV2 := false
+	fs.Visit(func(value *flag.Flag) {
+		if value.Name == "memory-runtime-v2" {
+			explicitV2 = true
+		}
+	})
+	if v2 && legacy {
+		return compiler.MemoryRuntimeAuto, false
+	}
+	if legacy || (explicitV2 && !v2) {
+		return compiler.MemoryRuntimeLegacy, true
+	}
+	if v2 {
+		return compiler.MemoryRuntimeV2, true
+	}
+	return compiler.MemoryRuntimeAuto, true
 }
 
 func applyMemoryRuntimeV2Option(

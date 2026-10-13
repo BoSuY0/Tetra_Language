@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -967,24 +968,6 @@ func diagnosticCodeErrorf(code string, pos Position, format string, args ...inte
 	}}
 }
 
-func shiftDiagnosticColumn(err error, delta int) error {
-	if delta == 0 {
-		return err
-	}
-	var diagErr *DiagnosticError
-	if !errors.As(err, &diagErr) {
-		return err
-	}
-	info := diagErr.Info
-	if info.Column > 0 {
-		info.Column += delta
-		if info.Column < 1 {
-			info.Column = 1
-		}
-	}
-	return &DiagnosticError{Info: info}
-}
-
 func hintForDiagnosticMessage(msg string) string {
 	switch {
 	case strings.Contains(msg, "planned feature"):
@@ -1016,10 +999,20 @@ type flowBridgeOptions struct {
 	rewriteFuncKeyword bool
 	rewriteLetKeyword  bool
 	wrapIfWhileCond    bool
+	locations          *flowSourceLocations
+	rawSource          []byte
 }
 
-func canonicalizeFlowSyntax(src []byte, filename string) ([]byte, error) {
-	return bridgeFlowSyntax(src, filename, flowBridgeOptions{})
+func canonicalizeFlowSyntax(
+	src []byte,
+	rawSource []byte,
+	filename string,
+	locations *flowSourceLocations,
+) ([]byte, error) {
+	return bridgeFlowSyntax(src, filename, flowBridgeOptions{
+		locations: locations,
+		rawSource: rawSource,
+	})
 }
 
 // NormalizeFlowForMigration rewrites supported Flow syntax into migration
@@ -1028,14 +1021,19 @@ func canonicalizeFlowSyntax(src []byte, filename string) ([]byte, error) {
 // This is not used by canonical parse paths; keep it for explicit migration
 // tooling only.
 func NormalizeFlowForMigration(src []byte, filename string) ([]byte, error) {
-	return normalizeFlowSyntax(src, filename)
+	masked, _, err := MaskSourceComments(src, filename)
+	if err != nil {
+		return nil, err
+	}
+	return normalizeFlowSyntax(masked, src, filename)
 }
 
-func normalizeFlowSyntax(src []byte, filename string) ([]byte, error) {
+func normalizeFlowSyntax(src []byte, rawSource []byte, filename string) ([]byte, error) {
 	return bridgeFlowSyntax(src, filename, flowBridgeOptions{
 		rewriteFuncKeyword: true,
 		rewriteLetKeyword:  true,
 		wrapIfWhileCond:    true,
+		rawSource:          rawSource,
 	})
 }
 
@@ -1049,6 +1047,16 @@ func bridgeFlowSyntax(
 	}
 
 	lines := strings.Split(string(src), "\n")
+	var rawLines []string
+	if opts.rawSource != nil {
+		rawLines = strings.Split(string(opts.rawSource), "\n")
+	}
+	if opts.locations != nil {
+		opts.locations.file = filename
+		opts.locations.linePrefixes = make([]int, len(lines))
+		opts.locations.closingSources = make([]Position, len(lines))
+		opts.locations.eof = newLexer(src, filename).posForOffset(len(src))
+	}
 	var out bytes.Buffer
 	type flowBlock struct {
 		indent int
@@ -1064,12 +1072,22 @@ func bridgeFlowSyntax(
 			out.WriteByte('\n')
 			continue
 		}
-		indent, col, err := flowIndent(line)
+		sourceIndent, col, err := flowIndent(line)
 		if err != nil {
 			return nil, diagnosticErrorf(
 				Position{File: filename, Line: lineNo + 1, Col: col},
-				err.Error(),
+				"%s", err,
 			)
+		}
+		indent := sourceIndent
+		if lineNo < len(rawLines) {
+			indent, col, err = flowIndent(rawLines[lineNo])
+			if err != nil {
+				return nil, diagnosticErrorf(
+					Position{File: filename, Line: lineNo + 1, Col: col},
+					"%s", err,
+				)
+			}
 		}
 		if strings.HasPrefix(content, "//") {
 			out.WriteString(content)
@@ -1102,6 +1120,10 @@ func bridgeFlowSyntax(
 				break
 			}
 			out.WriteString("} ")
+			if opts.locations != nil {
+				opts.locations.linePrefixes[lineNo] += 2
+				opts.locations.closingSources[lineNo] = opts.locations.lastSource
+			}
 			blocks = blocks[:len(blocks)-1]
 		}
 
@@ -1114,9 +1136,12 @@ func bridgeFlowSyntax(
 			pendingBlockIndent = indent
 			pendingBlockKind = kind
 		}
-		out.WriteString(strings.Repeat(" ", indent))
+		out.WriteString(strings.Repeat(" ", sourceIndent))
 		out.WriteString(content)
 		out.WriteByte('\n')
+		if opts.locations != nil {
+			opts.locations.lastSource = Position{File: filename, Line: lineNo + 1, Col: sourceIndent + 1}
+		}
 	}
 	if pendingBlockIndent >= 0 {
 		return nil, diagnosticErrorf(
@@ -1361,12 +1386,13 @@ type token struct {
 }
 
 type lexer struct {
-	src         []byte
-	idx         int
-	line        int
-	col         int
-	file        string
-	utf8Checked bool
+	src           []byte
+	idx           int
+	line          int
+	col           int
+	file          string
+	utf8Checked   bool
+	flowLocations *flowSourceLocations
 }
 
 func newLexer(src []byte, file string) *lexer {
@@ -1823,10 +1849,12 @@ func (l *lexer) skipSpaceAndComments() error {
 			l.advance()
 			continue
 		case '/':
-			if l.peekNext() == '/' {
-				l.advance()
-				l.advance()
-				for l.idx < len(l.src) && l.peek() != '\n' {
+			span, ok, err := scanSourceComment(l.src, l.idx)
+			if err != nil {
+				return l.errorf(l.pos(), "%s", err)
+			}
+			if ok {
+				for l.idx < span.End {
 					l.advance()
 				}
 				continue
@@ -1863,6 +1891,9 @@ func (l *lexer) peekNext() byte {
 }
 
 func (l *lexer) pos() Position {
+	if position := l.flowLocations.position(l.line, l.col, l.idx == len(l.src)); position.Line > 0 {
+		return position
+	}
 	return Position{File: l.file, Line: l.line, Col: l.col}
 }
 
@@ -1961,22 +1992,47 @@ func Parse(src []byte) (*Program, error) {
 }
 
 func ParseFile(src []byte, filename string) (*FileAST, error) {
-	parseSrc, err := canonicalizeFlowSyntax(src, filename)
+	return parseFileWithSourceLayout(src, src, filename)
+}
+
+func parseFileWithSourceLayout(src []byte, rawSource []byte, filename string) (*FileAST, error) {
+	masked, _, err := MaskSourceComments(src, filename)
 	if err != nil {
 		return nil, err
 	}
-	return parsePreparedSource(src, parseSrc, filename)
+	locations := &flowSourceLocations{}
+	parseSrc, err := canonicalizeFlowSyntax(masked, rawSource, filename, locations)
+	if err != nil {
+		return nil, err
+	}
+	return parsePreparedSource(src, parseSrc, filename, locations)
 }
 
 // ParseFileDiagnostics performs limited top-level recovery for independent Flow
 // declarations, then parses the remaining source.
 func ParseFileDiagnostics(src []byte, filename string) (*FileAST, []Diagnostic) {
-	recovered, diagnostics := recoverTopLevelPlannedFeatures(src, filename)
+	masked, _, err := MaskSourceComments(src, filename)
+	if err != nil {
+		return nil, []Diagnostic{diagnosticFromError(err)}
+	}
+	topLevel := sourceTopLevelLines(src)
+	recovered, diagnostics := recoverTopLevelPlannedFeatures(masked, filename, topLevel)
 	file, recoveredDiagnostics := parseFileDiagnosticsWithTopLevelRecovery(
 		recovered,
 		filename,
+		src,
+		topLevel,
 	)
 	diagnostics = append(diagnostics, recoveredDiagnostics...)
+	sort.SliceStable(diagnostics, func(i, j int) bool {
+		if diagnostics[i].Line != diagnostics[j].Line {
+			return diagnostics[i].Line < diagnostics[j].Line
+		}
+		return diagnostics[i].Column < diagnostics[j].Column
+	})
+	if file != nil {
+		file.Src = append([]byte(nil), src...)
+	}
 	return file, diagnostics
 }
 
@@ -1984,23 +2040,27 @@ func ParseFileWithMigrationNormalization(
 	src []byte,
 	filename string,
 ) (*FileAST, error) {
-	parseSrc, err := normalizeFlowSyntax(src, filename)
+	masked, _, err := MaskSourceComments(src, filename)
 	if err != nil {
 		return nil, err
 	}
-	return parsePreparedSource(src, parseSrc, filename)
+	parseSrc, err := normalizeFlowSyntax(masked, src, filename)
+	if err != nil {
+		return nil, err
+	}
+	return parsePreparedSource(src, parseSrc, filename, nil)
 }
 
 func parsePreparedSource(
 	raw []byte,
 	parseSrc []byte,
 	filename string,
+	locations *flowSourceLocations,
 ) (*FileAST, error) {
-	p, err := newParser(parseSrc, filename)
+	p, err := newParserWithLocations(parseSrc, filename, locations)
 	if err != nil {
 		return nil, err
 	}
-	p.flowBridged = string(raw) != string(parseSrc)
 	file, err := p.parseFile()
 	if err != nil {
 		return nil, err
@@ -2277,10 +2337,16 @@ func surfaceTextTypeKeyV1(reference TypeRef) string {
 		if reference.Elem == nil {
 			return ""
 		}
+		if HasGroupedCollectionElementV4(reference) {
+			return "[](" + surfaceTextTypeKeyV1(*reference.Elem) + ")"
+		}
 		return "[]" + surfaceTextTypeKeyV1(*reference.Elem)
 	case TypeRefArray:
 		if reference.Elem == nil {
 			return ""
+		}
+		if HasGroupedCollectionElementV4(reference) {
+			return fmt.Sprintf("[%d](%s)", reference.Len, surfaceTextTypeKeyV1(*reference.Elem))
 		}
 		return fmt.Sprintf("[%d]%s", reference.Len, surfaceTextTypeKeyV1(*reference.Elem))
 	case TypeRefOptional:
@@ -2298,13 +2364,22 @@ type parser struct {
 	cur                   token
 	peek                  token
 	suppressStructLiteral bool
-	flowBridged           bool
 	closureSeq            int
 	closureDecls          []*FuncDecl
 }
 
 func newParser(src []byte, filename string) (*parser, error) {
-	p := &parser{l: newLexer(src, filename)}
+	return newParserWithLocations(src, filename, nil)
+}
+
+func newParserWithLocations(
+	src []byte,
+	filename string,
+	locations *flowSourceLocations,
+) (*parser, error) {
+	l := newLexer(src, filename)
+	l.flowLocations = locations
+	p := &parser{l: l}
 	tok, err := p.l.nextToken()
 	if err != nil {
 		return nil, err
@@ -4638,6 +4713,7 @@ func plannedFeatureError(pos Position, feature string) error {
 func recoverTopLevelPlannedFeatures(
 	src []byte,
 	filename string,
+	topLevel []bool,
 ) ([]byte, []Diagnostic) {
 	lines := strings.Split(string(src), "\n")
 	out := make([]string, len(lines))
@@ -4646,8 +4722,7 @@ func recoverTopLevelPlannedFeatures(
 		line := strings.TrimRight(lines[i], "\r")
 		trimmed := strings.TrimSpace(line)
 		out[i] = line
-		if trimmed == "" || strings.HasPrefix(line, " ") ||
-			strings.HasPrefix(line, "\t") {
+		if trimmed == "" || !topLevel[i] {
 			continue
 		}
 		fields := strings.Fields(trimmed)
@@ -4668,7 +4743,7 @@ func recoverTopLevelPlannedFeatures(
 			Message:  msg,
 			File:     filename,
 			Line:     i + 1,
-			Column:   1,
+			Column:   firstSourceColumn(line),
 			Severity: "error",
 			Hint:     hintForDiagnosticMessage(msg),
 		})
@@ -4681,7 +4756,7 @@ func recoverTopLevelPlannedFeatures(
 				out[i] = ""
 				continue
 			}
-			if strings.HasPrefix(next, " ") || strings.HasPrefix(next, "\t") {
+			if !topLevel[i+1] {
 				i++
 				out[i] = ""
 				continue
@@ -4695,18 +4770,21 @@ func recoverTopLevelPlannedFeatures(
 func parseFileDiagnosticsWithTopLevelRecovery(
 	src []byte,
 	filename string,
+	rawSource []byte,
+	topLevel []bool,
 ) (*FileAST, []Diagnostic) {
 	lines := strings.Split(string(src), "\n")
 	var diagnostics []Diagnostic
 	removed := map[int]struct{}{}
 	for attempt := 0; attempt <= len(lines); attempt++ {
-		file, err := ParseFile([]byte(strings.Join(lines, "\n")), filename)
+		file, err := parseFileWithSourceLayout([]byte(strings.Join(lines, "\n")), rawSource, filename)
 		if err == nil {
 			return file, diagnostics
 		}
 		diag := adjustDiagnosticForRecoveredSyntheticClose(
 			lines,
 			diagnosticFromError(err),
+			topLevel,
 		)
 		diagnostics = append(diagnostics, diag)
 		if !isRecoverableTopLevelDiagnostic(diag) {
@@ -4715,6 +4793,7 @@ func parseFileDiagnosticsWithTopLevelRecovery(
 		start, end, ok := topLevelDeclarationSpanForDiagnostic(
 			lines,
 			diagnostics[len(diagnostics)-1],
+			topLevel,
 		)
 		if !ok {
 			return nil, diagnostics
@@ -4735,6 +4814,7 @@ func isRecoverableTopLevelDiagnostic(diagnostic Diagnostic) bool {
 func topLevelDeclarationSpanForDiagnostic(
 	lines []string,
 	diagnostic Diagnostic,
+	topLevel []bool,
 ) (int, int, bool) {
 	if len(lines) == 0 || diagnostic.Line < 1 {
 		return 0, 0, false
@@ -4743,33 +4823,69 @@ func topLevelDeclarationSpanForDiagnostic(
 	if idx >= len(lines) {
 		idx = len(lines) - 1
 	}
-	if previousIdx, ok := previousDeclarationLineForSyntheticClose(lines, idx, diagnostic); ok {
+	if previousIdx, ok := previousDeclarationLineForSyntheticClose(
+		lines, idx, diagnostic, topLevel,
+	); ok {
 		idx = previousIdx
 	}
+	if previousIdx, ok := previousLineForMissingFlowBody(lines, idx, diagnostic, topLevel); ok {
+		idx = previousIdx
+	}
+	diagnosticIdx := idx
 	for ; idx >= 0; idx-- {
 		line := strings.TrimRight(lines[idx], "\r")
 		if isBlankOrCommentLine(line) {
 			continue
 		}
-		if !isTopLevelSourceLine(line) {
+		if !topLevel[idx] {
 			continue
 		}
 		if !startsRecoverableTopLevelDeclaration(line) {
+			if startsFunctionModifierLine(line) {
+				continue
+			}
 			return 0, 0, false
 		}
 		start := includeLeadingAttributeLines(lines, idx)
-		end := topLevelDeclarationEnd(lines, start)
+		end := topLevelDeclarationEnd(lines, start, topLevel)
+		if diagnosticIdx >= end {
+			return 0, 0, false
+		}
 		return start, end, true
 	}
 	return 0, 0, false
 }
 
+func previousLineForMissingFlowBody(
+	lines []string,
+	idx int,
+	diagnostic Diagnostic,
+	topLevel []bool,
+) (int, bool) {
+	if diagnostic.Message != "expected indented block after ':'" || idx < 1 || idx >= len(lines) {
+		return 0, false
+	}
+	current := strings.TrimRight(lines[idx], "\r")
+	if !topLevel[idx] || !startsRecoverableTopLevelDeclaration(current) {
+		return 0, false
+	}
+	for prev := idx - 1; prev >= 0; prev-- {
+		line := strings.TrimRight(lines[prev], "\r")
+		if isBlankOrCommentLine(line) {
+			continue
+		}
+		return prev, strings.HasSuffix(strings.TrimSpace(line), ":")
+	}
+	return 0, false
+}
+
 func adjustDiagnosticForRecoveredSyntheticClose(
 	lines []string,
 	diagnostic Diagnostic,
+	topLevel []bool,
 ) Diagnostic {
 	idx := diagnostic.Line - 1
-	if prev, ok := previousDeclarationLineForSyntheticClose(lines, idx, diagnostic); ok {
+	if prev, ok := previousDeclarationLineForSyntheticClose(lines, idx, diagnostic, topLevel); ok {
 		diagnostic.Line = prev + 1
 		diagnostic.Column = firstSourceColumn(lines[prev])
 	}
@@ -4780,13 +4896,14 @@ func previousDeclarationLineForSyntheticClose(
 	lines []string,
 	idx int,
 	diagnostic Diagnostic,
+	topLevel []bool,
 ) (int, bool) {
 	if !strings.Contains(diagnostic.Message, "got }") || idx < 1 || idx >= len(lines) {
 		return 0, false
 	}
 	current := strings.TrimRight(lines[idx], "\r")
 	currentIsRecoveryBoundary := isBlankOrCommentLine(current) ||
-		(isTopLevelSourceLine(current) && startsRecoverableTopLevelDeclaration(current))
+		(topLevel[idx] && startsRecoverableTopLevelDeclaration(current))
 	if !currentIsRecoveryBoundary {
 		return 0, false
 	}
@@ -4795,7 +4912,7 @@ func previousDeclarationLineForSyntheticClose(
 		if isBlankOrCommentLine(line) {
 			continue
 		}
-		if isTopLevelSourceLine(line) {
+		if topLevel[prev] {
 			return 0, false
 		}
 		return prev, true
@@ -4826,14 +4943,17 @@ func includeLeadingAttributeLines(lines []string, start int) int {
 	return start
 }
 
-func topLevelDeclarationEnd(lines []string, start int) int {
+func topLevelDeclarationEnd(lines []string, start int, topLevel []bool) int {
 	seenDeclarationHeader := !isTopLevelAttributeLine(lines[start])
+	functionHeaderOpen := startsFunctionLikeTopLevelDeclaration(lines[start]) &&
+		!strings.HasSuffix(strings.TrimSpace(lines[start]), ":")
 	for idx := start + 1; idx < len(lines); idx++ {
 		line := strings.TrimRight(lines[idx], "\r")
 		if isBlankOrCommentLine(line) {
 			continue
 		}
-		if !isTopLevelSourceLine(line) {
+		if !topLevel[idx] {
+			functionHeaderOpen = false
 			continue
 		}
 		if !seenDeclarationHeader {
@@ -4842,12 +4962,33 @@ func topLevelDeclarationEnd(lines []string, start int) int {
 			}
 			if startsFunctionLikeTopLevelDeclaration(line) {
 				seenDeclarationHeader = true
+				functionHeaderOpen = !strings.HasSuffix(strings.TrimSpace(line), ":")
 				continue
 			}
+		}
+		if functionHeaderOpen && startsFunctionModifierLine(line) {
+			functionHeaderOpen = !strings.HasSuffix(strings.TrimSpace(line), ":")
+			continue
 		}
 		return idx
 	}
 	return len(lines)
+}
+
+func startsFunctionModifierLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	for _, name := range []string{
+		"uses", "noalloc", "noblock", "realtime", "nothrow", "privacy", "budget", "consent",
+	} {
+		if !strings.HasPrefix(trimmed, name) {
+			continue
+		}
+		rest := strings.TrimPrefix(trimmed, name)
+		if rest == "" || strings.ContainsAny(rest[:1], " \t(:") {
+			return true
+		}
+	}
+	return false
 }
 
 func blankSourceSpan(lines []string, start, end int) {
@@ -4861,8 +5002,14 @@ func isBlankOrCommentLine(line string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, "//")
 }
 
-func isTopLevelSourceLine(line string) bool {
-	return !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t")
+func sourceTopLevelLines(src []byte) []bool {
+	lines := strings.Split(string(src), "\n")
+	topLevel := make([]bool, len(lines))
+	for idx, line := range lines {
+		indent, _, err := flowIndent(line)
+		topLevel[idx] = err == nil && indent == 0
+	}
+	return topLevel
 }
 
 func isTopLevelAttributeLine(line string) bool {
@@ -5996,7 +6143,8 @@ func isOwnershipMarker(name string) bool {
 }
 
 func (p *parser) startsTypeRef() bool {
-	return p.cur.typ == TokenIdent || p.cur.typ == TokenFn || p.cur.typ == TokenLBracket
+	return p.cur.typ == TokenIdent || p.cur.typ == TokenFn ||
+		p.cur.typ == TokenLBracket || p.cur.typ == TokenLParen
 }
 
 func numberExprFromToken(tok token) (*NumberExpr, error) {
@@ -6271,6 +6419,9 @@ func (p *parser) parseReturnTypeRef() (TypeRef, string, error) {
 }
 
 func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
+	if p.cur.typ == TokenLParen {
+		return p.parseGroupedTypeRefV4()
+	}
 	if p.cur.typ == TokenFn {
 		return p.parseFunctionTypeRef()
 	}
@@ -6283,11 +6434,14 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 			if err := p.next(); err != nil {
 				return TypeRef{}, err
 			}
+			grouped := p.cur.typ == TokenLParen
 			elem, err := p.parseTypeRef()
 			if err != nil {
 				return TypeRef{}, err
 			}
-			return TypeRef{At: at, Kind: TypeRefSlice, Elem: &elem}, nil
+			ref := TypeRef{At: at, Kind: TypeRefSlice, Elem: &elem}
+			markGroupedCollectionElementV4(&ref, grouped)
+			return ref, nil
 		}
 		if p.cur.typ != TokenNumber {
 			return TypeRef{}, p.unexpected("number or ]")
@@ -6309,16 +6463,19 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 		if lenTok.integer.MagnitudeU64 > uint64(^uint32(0)>>1) {
 			return TypeRef{}, integerLiteralRangeError(lenTok)
 		}
+		grouped := p.cur.typ == TokenLParen
 		elem, err := p.parseTypeRef()
 		if err != nil {
 			return TypeRef{}, err
 		}
-		return TypeRef{
+		ref := TypeRef{
 			At:   at,
 			Kind: TypeRefArray,
 			Elem: &elem,
 			Len:  int(lenTok.integer.MagnitudeU64),
-		}, nil
+		}
+		markGroupedCollectionElementV4(&ref, grouped)
+		return ref, nil
 	}
 
 	first, err := p.expect(TokenIdent)
@@ -6506,9 +6663,6 @@ func (p *parser) parseStmt() (Stmt, error) {
 		}
 		cond, err := p.parseExpr()
 		if err != nil {
-			if p.flowBridged && pos.Col > 1 {
-				err = shiftDiagnosticColumn(err, 1-pos.Col)
-			}
 			return nil, err
 		}
 		if err := p.consumeOptionalSemicolon(); err != nil {
