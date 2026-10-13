@@ -1952,17 +1952,46 @@ None of these was decided or implemented by the wave:
 The user delegated the eight open decisions ("choose the best option").
 Evidence: `.cache/memory-w3-20261011/` session reports, sections "Wave 4"
 to "Wave 6", and `w3-s08/report.md` for integration.
+### Implemented decisions
 
-| Decision | Outcome |
-| --- | --- |
-| D1 Auto closed-Island route | Kept. Gating it would have turned six base-passing default programs into refusals. Authorized by `docs/architecture/island_auto_closed_product_successor_v1.md`. Source outside the closed product stops at `ISLANDV2001`. A fatal trap (exit 70) ends by process teardown. All other paths release each Island exactly once. |
-| D2 stale payload view | Both lanes refuse at check time when an optional/sum owner is replaced while an if-let or match payload view is used later. An exact borrowed-header lifetime proof admits safe shapes. Programs that crashed with signal 11 on base now refuse. |
-| D3 legacy default growth | Legacy codegen is unchanged. All 11 shapes run with bounded memory on explicit v2 at 3,000 iterations, with births equal to releases. |
-| D4 typed Task owned results | Parked. `docs/architecture/task_owned_result_successor_v2.md` and an unselected full-generation transport exist. Source stays refused until native terminal/final-image authority and a P68 permit creator exist. |
-| D5 send_typed registration | Authority generation 4: 27 documents, 101 live entries. All consumers are restamped and `release_v10` passes. |
-| D6 optional collection elements | `[]T?` keeps its meaning (optional slice). `[](T?)` grouping is added without AST field changes. C06 make/read/put/take/drop runs on explicit v2 from source. C05 enum elements stay refused. |
-| D7 RTM v1 ↔ V2 digest cycle | Broken by the kind-14 projection (`runtime_object_trust_generated_source_projection_successor_v3.md`). Regeneration is a fixed point: 909 rows, zero stale. |
-| D8 root-test guard | Root tests either moved under `compiler/tests` or were documented as private-API exceptions. The guard passes. |
+- **D1 Auto closed-Island route**:
+  Kept. Gating it would have turned six base-passing default programs into refusals. Authorized
+  by `docs/architecture/island_auto_closed_product_successor_v1.md`. Source outside the closed
+  product stops at `ISLANDV2001`. A fatal trap (exit 70) ends by process teardown. All other
+  paths release each Island exactly once.
+
+- **D2 stale payload view**:
+  Both lanes refuse at check time when an optional/sum owner is replaced while an if-let or
+  match payload view is used later. An exact borrowed-header lifetime proof admits safe shapes.
+  Programs that crashed with signal 11 on base now refuse.
+
+- **D3 legacy default growth**:
+  Legacy codegen is unchanged. All 11 shapes run with bounded memory on explicit v2 at 3,000
+  iterations, with births equal to releases.
+
+- **D4 typed Task owned results**:
+  Parked. `docs/architecture/task_owned_result_successor_v2.md` and an unselected full-
+  generation transport exist. Source stays refused until native terminal/final-image authority
+  and a P68 permit creator exist.
+
+- **D5 send_typed registration**:
+  Authority generation 4: 27 documents, 101 live entries. All consumers are restamped and
+  `release_v10` passes.
+
+- **D6 optional collection elements**:
+  `[]T?` keeps its meaning (optional slice). `[](T?)` grouping is added without AST field
+  changes. C06 make/read/put/take/drop runs on explicit v2 from source. C05 enum elements stay
+  refused.
+
+- **D7 RTM v1 ↔ V2 digest cycle**:
+  Broken by the kind-14 projection
+  (`runtime_object_trust_generated_source_projection_successor_v3.md`). Regeneration is a fixed
+  point: 909 rows, zero stale.
+
+- **D8 root-test guard**:
+  Root tests either moved under `compiler/tests` or were documented as private-API exceptions.
+  The guard passes.
+
 
 Also landed:
 - strict JSON ingress at every previously flagged site;
