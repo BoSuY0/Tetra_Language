@@ -509,6 +509,9 @@ func (b *builder) bindAggregateReleaseAliasV1(target, source string) {
 }
 
 func (b *builder) bindAggregateExpressionAliasesV1(target string, expr frontend.Expr) {
+	if b.moveOwnedStringAggregateFieldV7(target, expr) {
+		return
+	}
 	source := exprPath(expr)
 	b.bindAggregatePathAliasesV1(target, source)
 }
@@ -957,6 +960,7 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 			Note: nestedIslandZeroRootRebindNoteV2,
 		})
 	}
+	b.recordOwnedStringEmptySuccessorV8(stmt, target)
 	return true
 }
 

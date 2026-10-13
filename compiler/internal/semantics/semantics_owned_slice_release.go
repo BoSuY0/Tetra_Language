@@ -171,6 +171,11 @@ func bindOwnedAllocationSliceFromExpr(
 	if state == nil || target == "" {
 		return
 	}
+	if bindOwnedStringAggregateV7(
+		target, typeName, valueType, expr, funcs, types, module, imports, state,
+	) {
+		return
+	}
 	if bindSendTypedOwnedReceiveV2(target, typeName, expr, types, state) {
 		return
 	}
@@ -317,6 +322,9 @@ func rejectCanonicalOwnedStringLeafV1(
 	imports map[string]string,
 	state *regionState,
 ) error {
+	if handled, err := checkOwnedStringLeafV7(expr, valueType, state); handled {
+		return err
+	}
 	if !stateCanonicalReleaseV1(state) || valueType != "str" ||
 		!ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state) {
 		return nil
@@ -339,6 +347,9 @@ func rejectCanonicalNestedOwnedStringV1(
 	imports map[string]string,
 	state *regionState,
 ) error {
+	if ownedStringAggregateConstructionV7(expr, state) || ownedStringBorrowCallV8(expr, state) {
+		return nil
+	}
 	if !stateCanonicalReleaseV1(state) ||
 		canonicalOwnedStringRvalueV1(expr, funcs, module, imports, state) {
 		return nil

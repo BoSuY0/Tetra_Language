@@ -425,10 +425,11 @@ func BuildFileWithStatsOpt(
 // buildFileWithStatsOptAndCodegenSelection is the internal executable-build
 // boundary for an explicit sealed target-feature selection. The public entry
 // passes nil and therefore keeps the portable baseline.
-func buildFileWithStatsOptAndCodegenSelection(
+func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
+	privateProbeV9 ...bool,
 ) (stats *BuildStats, err error) {
 	requestedExplicitMemoryRuntimeV2 := opt.MemoryRuntimePolicy == MemoryRuntimeV2
 	if err := resolveMemoryRuntimePolicyForBuild(&opt); err != nil {
@@ -647,6 +648,7 @@ func buildFileWithStatsOptAndCodegenSelection(
 		memoryState,
 		loweringResult,
 		native.selection,
+		privateProbeV9...,
 	)
 	if err != nil {
 		return nil, err
@@ -2522,13 +2524,14 @@ func compileNativeModulePlanWithCodegenSelection(
 	memoryState *memorypipeline.State,
 	preparedLowering *lower.ProgramResult,
 	selection buildnative.CodegenSelection,
+	privateProbeV9 ...bool,
 ) (*lower.ProgramResult, error) {
 	if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
 		return nil, err
 	}
 	return compileNativeModulePlanWithCodegenSelectionCore(
 		world, checked, native, opt, plan, stats, profiler,
-		memoryState, preparedLowering, selection, nil,
+		memoryState, preparedLowering, selection, nil, privateProbeV9...,
 	)
 }
 
@@ -2544,6 +2547,7 @@ func compileNativeModulePlanWithCodegenSelectionCore(
 	preparedLowering *lower.ProgramResult,
 	selection buildnative.CodegenSelection,
 	permit *loopCurrentOwnerNativeSourceIRPermitV1,
+	privateProbeV9 ...bool,
 ) (*lower.ProgramResult, error) {
 	if permit == nil {
 		if err := refuseLoopCurrentOwnerSelectedOutputV1(checked, memoryState); err != nil {
@@ -2850,7 +2854,7 @@ func compileNativeModulePlanWithCodegenSelectionCore(
 				setErr(fmt.Errorf("compile module %q: %w", job.Module, err))
 				continue
 			}
-			if cacheAllowed {
+			if cacheAllowed && !privateProbeSkipsCachePublicationV9(privateProbeV9) {
 				if err := cache.StoreCachedObjectForCodegenVariant(
 					world.Root,
 					native.triple,

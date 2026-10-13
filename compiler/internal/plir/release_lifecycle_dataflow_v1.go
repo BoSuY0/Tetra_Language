@@ -39,6 +39,7 @@ func (p *cleanupPlanBuilder) releaseDataflowCleanupGenerationV1(
 	item cleanupPlanItem,
 ) cleanupPlanItem {
 	item = p.heapStructCatchCleanupOwnerV4(item)
+	item = p.ownedStringCleanupGenerationV7(item)
 	if p.builder != nil && p.builder.loopCurrentOwnerPhiV1 != nil {
 		row := p.builder.loopCurrentOwnerPhiV1
 		if item.ownerPath == row.RootName+"."+row.LeafPath &&
@@ -411,6 +412,9 @@ func releaseDataflowOwnerAggregateUseV1(
 	valueID string,
 	typeName string,
 ) bool {
+	if ownedStringAssemblyUseV7(fn, op, valueID, typeName) {
+		return true
+	}
 	if op.Kind != OpAggregate || !aggregateBirthNoteV1(op.Note) {
 		return false
 	}
@@ -862,6 +866,7 @@ func verifyCanonicalReleaseLifecycleWithDescriptorsV1(
 				if readAliases != nil {
 					activeAliases = readAliases[id]
 				}
+				activeAliases = ownedStringSuccessorReadAliasesV8(fn, group, ops[id], activeAliases)
 				state, err = releaseDataflowOperationV1(
 					fn, binding, group, activeAliases, ops[id], cleanup[id], state, true,
 					descriptors,
@@ -1965,7 +1970,7 @@ func releaseDataflowReadAliasesAtOpsV1(
 			assignments[op.ID] = append(assignments[op.ID], item)
 		}
 	}
-	if len(assignments) == 0 {
+	if len(assignments) == 0 && !ownedStringHasSuccessorV8(fn, previous) {
 		return nil
 	}
 	birthAliases := map[string][]string{}
@@ -1996,7 +2001,7 @@ func releaseDataflowReadAliasesAtOpsV1(
 	}
 	apply := func(id string, state releaseStateV1, active map[string]bool) map[string]bool {
 		if len(assignments[id]) == 0 && len(birthAliases[id]) == 0 {
-			return active
+			return ownedStringSuccessorAliasesV8(fn, group, aliases, ops[id], previous[id], active)
 		}
 		next := copyAliases(active)
 		for _, item := range assignments[id] {
@@ -2013,7 +2018,7 @@ func releaseDataflowReadAliasesAtOpsV1(
 		for _, alias := range birthAliases[id] {
 			next[alias] = true
 		}
-		return next
+		return ownedStringSuccessorAliasesV8(fn, group, aliases, ops[id], previous[id], next)
 	}
 	initial := copyAliases(aliases)
 	canonical := map[string]bool{}

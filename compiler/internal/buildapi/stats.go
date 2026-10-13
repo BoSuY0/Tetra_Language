@@ -6,6 +6,7 @@ type BuildSourceUnit struct {
 }
 
 type BuildStats struct {
+	MemoryRuntimeSelection                  *MemoryRuntimeSelectionV8
 	CompiledModules                         []string
 	CacheHits                               []string
 	LoweredModules                          []string

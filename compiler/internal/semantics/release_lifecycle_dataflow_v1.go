@@ -262,7 +262,8 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 				}
 				if s.sumTypeV1(name) {
 					if !s.sumValueStaticallyKnownV1(name, v.Value) &&
-						!s.collectionOptionalTakeMaterializationV4(name, v.Value) {
+						!s.collectionOptionalTakeMaterializationV4(name, v.Value) &&
+						!s.collectionEnumTakeMaterializationV8(name, v.Value) {
 						return false
 					}
 				} else if !supported && !carrier {

@@ -533,6 +533,9 @@ func (b *builder) conditionalConsumeArmUsesV1(arm conditionalConsumeArmV1, id st
 func (b *builder) conditionalConsumeArmConsumesV1(arm conditionalConsumeArmV1, id string) bool {
 	for index := arm.opStart; index < arm.opEnd && index < len(b.ops); index++ {
 		op := b.ops[index]
+		if b.collectionEnumBranchTransferV8(op, id) {
+			return true
+		}
 		if op.Kind != OpCall || op.CallDispatch != CallDispatchDirect || op.CallTarget == "" {
 			continue
 		}
@@ -556,6 +559,10 @@ func (b *builder) conditionalConsumeArmConsumesV1(arm conditionalConsumeArmV1, i
 func (b *builder) conditionalConsumeSitesV1(id string) int {
 	count := 0
 	for _, op := range b.ops {
+		if b.collectionEnumBranchTransferV8(op, id) {
+			count++
+			continue
+		}
 		for _, use := range op.ReleaseUses {
 			if use.BindingID == id && use.Role == ReleaseUseConsume {
 				count++

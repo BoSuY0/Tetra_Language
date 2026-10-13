@@ -47,6 +47,15 @@ func collectionElementLayoutWalkV1(
 	visiting map[string]bool,
 	component bool,
 ) (*CollectionElementLayoutV1, error) {
+	if layout := cachedCollectionNestedValueV7(typeName, types); layout != nil {
+		return layout, nil
+	}
+	if layout := cachedCollectionEnumValueV7(typeName, types); layout != nil && !component {
+		return layout, nil
+	}
+	if layout, stringLeaf, err := ownedStringCollectionLayoutV7(typeName, types); stringLeaf {
+		return layout, err
+	}
 	if size, ok := collectionPackedScalarBytesV1(typeName); ok {
 		return &CollectionElementLayoutV1{
 			ValueBytes:       size,
@@ -79,7 +88,8 @@ func collectionElementLayoutWalkV1(
 				typeName,
 			)
 		}
-		if component && collectionNestedOwnedElementV1(info) {
+		if component && collectionNestedOwnedElementV1(info) &&
+			!ownedCollectionReleaseV7(typeName, types) {
 			return nil, fmt.Errorf("slice element type '%s' is not supported", typeName)
 		}
 		layout.OwnedLeaves = []CollectionOwnedLeafLayoutV1{{
@@ -239,6 +249,9 @@ func checkCollectionNewCallV1(
 	if state != nil && state.explicitMemoryRuntimeV2 {
 		collectionType = groupedCollectionTypeNameV4("[]", elemType)
 	}
+	if err := prepareCollectionConstructionV7(collectionType, types, state); err != nil {
+		return "", regionNone, err
+	}
 	info, err := ensureCanonicalCollectionTypeInfoV1(collectionType, types)
 	if err != nil {
 		return "", regionNone, err
@@ -290,7 +303,7 @@ func ensureCanonicalCollectionTypeInfoV1(
 			return nil, err
 		}
 	}
-	if collectionNestedOwnedElementV1(elemInfo) {
+	if collectionNestedOwnedElementV1(elemInfo) && !ownedCollectionReleaseV7(elemType, types) {
 		return nil, fmt.Errorf("slice element type '%s' is not supported", elemType)
 	}
 	elemLayout := elemInfo.CollectionValue

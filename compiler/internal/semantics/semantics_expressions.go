@@ -526,6 +526,9 @@ func checkExprWithEffects(
 					len(e.Args),
 				)
 			}
+			if err := checkOwnedStringConstructorSourcesV7(e, enumType, types, state); err != nil {
+				return "", regionNone, err
+			}
 			payloadTree := make(map[string]int)
 			for i, arg := range e.Args {
 				argType := ""
@@ -791,6 +794,9 @@ func checkExprWithEffects(
 				)
 			}
 			seen[field.Name] = field
+		}
+		if err := checkOwnedStringConstructorSourcesV7(e, resolved, types, state); err != nil {
+			return "", regionNone, err
 		}
 		fieldTree := make(map[string]int)
 		for _, field := range info.Fields {
@@ -4607,6 +4613,9 @@ func checkCallExprWithEffects(
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
 	}
+	if err := checkNativeForeignTLSV9(resolved, e.At, state); err != nil {
+		return "", regionNone, err
+	}
 	if preserveDynamicCallName {
 		if err := rejectFunctionTypedOwnedAllocationSliceThrow(
 			sig.ThrowsType,
@@ -4953,6 +4962,10 @@ func checkCallExprWithEffects(
 		paramOwnership := ""
 		if i < len(sig.ParamOwnership) {
 			paramOwnership = sig.ParamOwnership[i]
+		}
+		if paramOwnership == "" &&
+			islandMakeBorrowOperandV2(resolved, i, argType, argRegion, locals, state) {
+			paramOwnership = "borrow"
 		}
 		if err := recordBorrowArgTemporaryV2(e, i, arg, argType, paramOwnership,
 			sig, funcs, types, module, imports, state); err != nil {

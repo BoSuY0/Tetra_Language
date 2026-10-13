@@ -4181,6 +4181,7 @@ func lowerCheckedFuncWithOptions(
 	}
 	instrs := l.instrs
 	if len(l.islandSliceTokenInits) != 0 {
+		l.canonicalRelease.shiftCollectionNestedSitesV7(policyPrefixEnd, len(l.islandSliceTokenInits))
 		l.canonicalRelease.shiftLeafPlanSitesV1(policyPrefixEnd, len(l.islandSliceTokenInits))
 		instrs = make([]ir.IRInstr, 0, len(l.islandSliceTokenInits)+len(l.instrs))
 		instrs = append(instrs, l.instrs[:policyPrefixEnd]...)
@@ -5617,6 +5618,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.cleanupIslands = l.cleanupIslands[:cleanupIndex]
 		l.cleanupIslandSliceLocals = l.cleanupIslandSliceLocals[:len(l.cleanupIslandSliceLocals)-1]
 	case *frontend.LetStmt:
+		if handled, err := l.emitCollectionEnumLocalV7(s); handled {
+			return err
+		}
 		if handled, err := l.emitOptionalRootLetV2(s); handled {
 			return err
 		}
@@ -5966,7 +5970,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if err := l.emitAggregateLeafMovesV1(s.At); err != nil {
 				return err
 			}
-			if err := l.emitOwnerLeafDropsV1(assignmentOwner, s.At); err != nil {
+			if assignmentRelease.collectionOverwriteDropsV9 {
+				if err := l.emitAggregateOverwriteDropsV1(s.At); err != nil {
+					return err
+				}
+			} else if err := l.emitOwnerLeafDropsV1(assignmentOwner, s.At); err != nil {
 				return err
 			}
 		}
@@ -7173,6 +7181,8 @@ func (l *lowerer) emitWithLeafPlansV1(instr ir.IRInstr, plans []allocplan.Releas
 }
 
 func (l *lowerer) emitRaw(instr ir.IRInstr) {
+	l.prepareCollectionNestedInstructionV7(&instr)
+	l.prepareCollectionEnumInstructionV7(&instr)
 	l.instrs = append(l.instrs, instr)
 	pop, push, _ := stackEffect(instr)
 	if l.stackHeight < pop {

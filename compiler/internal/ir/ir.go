@@ -517,6 +517,8 @@ type IRInstr struct {
 	CollectionAddressLocal       int
 	CollectionPutEmptyOnly       bool
 	CollectionOptionalV4         *CollectionOptionalElementV4 `json:",omitempty"`
+	CollectionNestedV7           *CollectionNestedElementV7   `json:",omitempty"`
+	CollectionEnumV7             *CollectionEnumElementV7     `json:",omitempty"`
 	Str                          []byte
 	BlobStorage                  IRBlobStorageV1
 	Pos                          frontend.Position

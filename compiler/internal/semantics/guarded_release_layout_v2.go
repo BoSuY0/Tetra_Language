@@ -32,11 +32,17 @@ type OwnedGuardedReleaseLeafV2 struct {
 func OwnedReleaseGuardedLeavesV2(
 	name string, types map[string]*TypeInfo,
 ) ([]OwnedGuardedReleaseLeafV2, bool) {
+	if leaves, proved := collectionBackingGuardedLeavesV8(name, types); proved {
+		return leaves, true
+	}
+	if stringAggregateContainsV7(name, types) {
+		return ownedStringGuardedLeavesV7(name, types)
+	}
 	var leaves []OwnedGuardedReleaseLeafV2
 	active := map[string]bool{}
 	var walk func(string, string, string, int, []OwnedReleaseGuardV2) bool
 	walk = func(name, path, resource string, offset int, guards []OwnedReleaseGuardV2) bool {
-		if name == "island" || ownedAllocationSliceType(name) {
+		if name == "island" || ownedAllocationSliceType(name) || ownedCollectionReleaseV7(name, types) {
 			leaves = append(leaves, OwnedGuardedReleaseLeafV2{
 				OwnedAllocationLeafV1: OwnedAllocationLeafV1{Path: path, TypeName: name, Offset: offset},
 				ResourcePath:          resource,

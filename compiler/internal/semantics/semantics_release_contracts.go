@@ -101,6 +101,10 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		paramRoots := cloneSemanticReleaseRefs(sig.ParamReleaseDescriptors, len(sig.ParamTypes))
 		for index, typeName := range sig.ParamTypes {
 			ownership := releaseOwnershipAt(sig.ParamOwnership, index)
+			if stringAggregateUnownedParameterV7(typeName, ownership, checked.Types) {
+				paramRoots[index] = nil
+				continue
+			}
 			_, unguarded := OwnedAllocationLeavesV1(typeName, checked.Types)
 			// Default Island parameters retain their caller's ownership. Only
 			// an explicit consume may acquire a struct's Island leaves.
@@ -163,6 +167,7 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		sig.ParamReleaseDescriptors = paramRoots
 		switch {
 		case aggregateRoots[sig.ReturnType] != nil && sig.ReleaseContractLocal && !sig.Async &&
+			keepStringAggregateReturnDescriptorV7(sig, checked.Types) &&
 			sig.ReturnOwnership != "borrow":
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(aggregateRoots[sig.ReturnType])
 		case sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" &&
@@ -583,6 +588,9 @@ func checkedProgramUsesCanonicalReleaseV1(checked *CheckedProgram) bool {
 
 // A String owner needs a root only where a String can be born or handed over.
 func checkedProgramUsesStringV1(checked *CheckedProgram) bool {
+	if checkedProgramStringLeavesV7(checked) {
+		return true
+	}
 	for _, fn := range checked.Funcs {
 		if fn.ReturnType == "str" {
 			return true

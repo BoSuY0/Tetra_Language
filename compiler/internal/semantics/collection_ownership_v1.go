@@ -113,6 +113,12 @@ func validateCollectionOwnershipV1(
 			flow.owners[param.Name] = semanticNormalizeOwnership(param.Ownership)
 		}
 	}
+	if err := validateCollectionNestedSourcesV7(&flow, fn); err != nil {
+		return err
+	}
+	if err := validateCollectionEnumSourcesV8(&flow, fn); err != nil {
+		return err
+	}
 	holes, exits, err := flow.walkStmts(fn.Body, collectionHoleSetV1{})
 	if err != nil {
 		return err
@@ -582,8 +588,11 @@ func (f *collectionOwnershipFlowV1) indexOwnsCollectionLeavesV1(
 }
 
 func (f *collectionOwnershipFlowV1) typeOwnsCollectionLeavesV1(typeName string) bool {
+	if f.collectionNestedValueOwnsV7(typeName) {
+		return true
+	}
 	if info := f.types[typeName]; info != nil && info.CollectionValue != nil &&
-		info.CollectionValue.OptionalV4 != nil {
+		(info.CollectionValue.OptionalV4 != nil || info.CollectionValue.EnumV7 != nil) {
 		return true
 	}
 	leaves, ok := OwnedAllocationLeavesV1(typeName, f.types)
@@ -598,6 +607,9 @@ func (f *collectionOwnershipFlowV1) functionReturnTypeV1() string {
 // collection whose slots this proof tracks: the collection itself, or a
 // struct that stores collections in its fields.
 func (f *collectionOwnershipFlowV1) ownershipRootTypeV1(typeName string) bool {
+	if ownedStringLeafV7(typeName, f.types) {
+		return true
+	}
 	if _, ok := collectionTypeLayoutV1(typeName, f.types); ok {
 		return true
 	}
@@ -770,6 +782,12 @@ func (f *collectionOwnershipFlowV1) typeMayHoldCollectionV1(
 func (f *collectionOwnershipFlowV1) collectionValueOwnershipV1(
 	expr frontend.Expr,
 ) string {
+	if owner := f.collectionNestedTakeOwnerV7(expr); owner != "" {
+		return owner
+	}
+	if owner, stringValue := f.stringValueOwnershipV7(expr); stringValue {
+		return owner
+	}
 	switch value := expr.(type) {
 	case *frontend.IdentExpr:
 		return f.owners[value.Name]
@@ -804,7 +822,14 @@ func (f *collectionOwnershipFlowV1) collectionBindingOwnershipV1(
 	typeName string,
 	value frontend.Expr,
 ) string {
+	if ownedStringLeafV7(typeName, f.types) {
+		owner, _ := f.stringValueOwnershipV7(value)
+		return owner
+	}
 	owner := f.collectionValueOwnershipV1(value)
+	if owner == "local" && f.collectionNestedValueOwnsV7(typeName) {
+		return owner
+	}
 	if _, collection := collectionTypeLayoutV1(typeName, f.types); collection {
 		return owner
 	}
@@ -848,6 +873,9 @@ func (f *collectionOwnershipFlowV1) structLiteralOwnershipV1(
 // scalarFieldTypeV1 reports whether typeName is a plain scalar that can
 // never reach a collection.
 func (f *collectionOwnershipFlowV1) scalarFieldTypeV1(typeName string) bool {
+	if ownedStringLeafV7(typeName, f.types) {
+		return false
+	}
 	info := f.types[typeName]
 	if info == nil {
 		return false

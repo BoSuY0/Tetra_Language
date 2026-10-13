@@ -3543,6 +3543,9 @@ func ownedRegionSliceLeafPaths(
 	prefix string,
 	visiting map[string]bool,
 ) []string {
+	if ownedStringLeafV7(typeName, types) {
+		return []string{prefix}
+	}
 	info, ok := types[typeName]
 	if !ok || info == nil || visiting[typeName] {
 		return nil

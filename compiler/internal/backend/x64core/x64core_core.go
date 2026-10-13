@@ -1441,6 +1441,12 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 
 		for instrIndex := 0; instrIndex < len(fn.Instrs); instrIndex++ {
 			instr := fn.Instrs[instrIndex]
+			if err := ir.ValidateCollectionNestedInstructionV7(instr, fn.LocalSlots); err != nil {
+				return err
+			}
+			if err := ir.ValidateCollectionEnumInstructionV7(instr); err != nil {
+				return err
+			}
 			if instr.CollectionOptionalV4 != nil {
 				if err := ir.ValidateCollectionOptionalInstructionV4(instr); err != nil {
 					return err
@@ -2492,6 +2498,14 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 				}
 			case ir.IRCollectionLoadV1:
+				if instr.CollectionEnumV7 != nil {
+					if err := emitCollectionEnumLoadV8(
+						e, instr, &stackDepth, abi, importPatches, false,
+					); err != nil {
+						return err
+					}
+					continue
+				}
 				if instr.CollectionOptionalV4 != nil {
 					if err := emitCollectionOptionalLoadV4(
 						e, instr, &stackDepth, abi, importPatches, false,

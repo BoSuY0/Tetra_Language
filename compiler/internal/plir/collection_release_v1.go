@@ -107,6 +107,9 @@ func (b *builder) walkCollectionTakeV1(
 	if layout.OptionalV4 != nil {
 		return b.walkCollectionOptionalTakeV4(index, targetName, layout)
 	}
+	if layout.EnumV7 != nil {
+		return b.walkCollectionEnumTakeV8(index, targetName, layout)
+	}
 	b.walkExpr(index.Base, "")
 	b.walkExpr(index.Index, "")
 	outputs := make([]string, 0, len(layout.OwnedLeaves))
@@ -216,7 +219,8 @@ func (b *builder) walkCollectionPutV1(stmt *frontend.AssignStmt) bool {
 	if !ok || len(layout.OwnedLeaves) == 0 {
 		return false
 	}
-	if b.walkCollectionOptionalPutV4(stmt, index, layout) {
+	if b.walkCollectionEnumPutV7(stmt, index, layout) ||
+		b.walkCollectionOptionalPutV4(stmt, index, layout) {
 		return true
 	}
 	b.walkExpr(stmt.Value, "")

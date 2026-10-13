@@ -76,6 +76,10 @@ func recordBorrowArgTemporaryV2(
 	sig FuncSig, funcs map[string]FuncSig, types map[string]*TypeInfo,
 	module string, imports map[string]string, state *regionState,
 ) error {
+	if handled, err := recordBorrowStringTemporaryV8(call, index, arg, argType, ownership,
+		sig, funcs, types, module, imports, state); handled {
+		return err
+	}
 	if ownership != "borrow" || state == nil || !state.explicitMemoryRuntimeV2 ||
 		!ownedAllocationSliceType(argType) ||
 		firstOwnedAllocationSliceRvalue(arg, funcs, module, imports, state) == nil {
@@ -182,7 +186,7 @@ func (s *releaseDataflowBoundaryV1) borrowArgCallExpressionV2(expr frontend.Expr
 	owner := -1
 	for index, arg := range call.Args {
 		if semanticStringAt(sig.ParamOwnership, index) == "borrow" &&
-			borrowArgProducerV2(arg, semanticStringAt(sig.ParamTypes, index),
+			borrowArgProducerOrStringV8(arg, semanticStringAt(sig.ParamTypes, index),
 				s.funcs, s.types, s.module, s.imports) {
 			if owner >= 0 {
 				return true, false
@@ -197,7 +201,9 @@ func (s *releaseDataflowBoundaryV1) borrowArgCallExpressionV2(expr frontend.Expr
 		return true, false
 	}
 	for index, arg := range call.Args {
-		if index != owner && !OwnedSliceBranchPlainReadV2(arg) {
+		if index != owner && !borrowArgSiblingReadV8(
+			arg, semanticStringAt(sig.ParamTypes, owner), s.types,
+		) {
 			return true, false
 		}
 	}

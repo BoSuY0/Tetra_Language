@@ -6614,6 +6614,9 @@ func authenticatedGuardedConsumeTransportV2(fn ir.IRFunc) (bool, error) {
 }
 
 func basicScalarFuncEligible(fn ir.IRFunc) bool {
+	if globalOwnedReleaseAuthorityOpaqueV7(fn) {
+		return false
+	}
 	if fn.Policy.HasBudget || fn.Policy.HasConsent {
 		return false
 	}

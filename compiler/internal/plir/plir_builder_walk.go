@@ -73,6 +73,9 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 	}
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
+		if b.walkCollectionEnumLocalV7(s) {
+			break
+		}
 		if b.walkCollectionOptionalLocalV4(s) {
 			break
 		}
@@ -98,7 +101,9 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 				Source:  sourceString(s.At),
 				Inputs:  []string{optionalInput},
 				Outputs: []string{s.Name},
-				Note:    "optional aggregate injection",
+				Note: b.ownedStringAssemblyNoteV7(
+					s.Name, []string{optionalInput}, "optional aggregate injection",
+				),
 			})
 		} else if !exprStoresDirectlyIntoTarget(s.Value) &&
 			(!collectionTake || !b.collectionTakeExprs[index]) {
@@ -107,6 +112,7 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		}
 		b.rememberLocalProofMetadata(s.Name, s.Value)
 		b.rememberAliasMetadata(s.Name, s.Value)
+		b.refreshOwnedStringStorageViewsV7(s.Name)
 		b.defineGuardedViewLocalV3(s.Name, "let", sourceString(s.At), 0)
 	case *frontend.AssignStmt:
 		// checked literal loop stages its bare Island successor
@@ -1278,6 +1284,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 			b.walkExpr(field.Value, fieldTarget)
 			b.bindAggregateExpressionAliasesV1(targetName+"."+field.Name, field.Value)
 			input := exprPath(field.Value)
+			input = b.ownedStringAggregateInputV7(input, targetName+"."+field.Name)
 			if fieldTarget != "" {
 				// The allocation was born straight into the field's storage,
 				// so the aggregate takes the field path the release binding is
@@ -1299,7 +1306,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 					Source:  sourceString(e.At),
 					Inputs:  inputs,
 					Outputs: outputs,
-					Note:    "struct aggregate",
+					Note:    b.ownedStringAssemblyNoteV7(targetName, inputs, "struct aggregate"),
 				},
 			)
 		}
@@ -1928,6 +1935,7 @@ func (b *builder) walkSumAggregateV1(expr frontend.Expr, targetName string) bool
 		b.walkExpr(item.value, target)
 		b.bindAggregateExpressionAliasesV1(item.path, item.value)
 		input := exprPath(item.value)
+		input = b.ownedStringAggregateInputV7(input, item.path)
 		if target != "" {
 			input = target
 		}
@@ -1941,7 +1949,7 @@ func (b *builder) walkSumAggregateV1(expr frontend.Expr, targetName string) bool
 			Source:  sourceString(at),
 			Inputs:  inputs,
 			Outputs: []string{targetName},
-			Note:    sumAggregateBirthNoteV1,
+			Note:    b.ownedStringAssemblyNoteV7(targetName, inputs, sumAggregateBirthNoteV1),
 		})
 	}
 	return true
@@ -2182,6 +2190,7 @@ func (b *builder) walkOwnedReleaseOverwrite(
 	}
 	b.rememberLocalProofMetadata(targetName, stmt.Value)
 	b.rememberAliasMetadata(targetName, stmt.Value)
+	b.refreshOwnedStringStorageViewsV7(targetName)
 	b.invalidateActiveProofForLocal(targetName)
 	return true
 }

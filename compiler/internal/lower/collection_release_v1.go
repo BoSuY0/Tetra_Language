@@ -62,7 +62,9 @@ func (l *lowerer) collectionPlanTokenLocalsV1(
 				binding.binding.TypeName != leaf.TypeName {
 				continue
 			}
-			if leaf.Path != "" && !strings.HasSuffix(binding.localName, "."+leaf.Path) {
+			if leaf.Path != "" && !strings.HasSuffix(binding.localName, "."+leaf.Path) &&
+				!l.collectionNestedLeafSourceV7(plan, leaf, binding) &&
+				!l.globalCollectionLeafSourceV8(plan, leaf, binding) {
 				continue
 			}
 			match = planIndex
@@ -155,6 +157,9 @@ func (l *lowerer) lowerCollectionIndexStoreV1(
 ) (bool, error) {
 	if l == nil || stmt == nil || index == nil {
 		return false, nil
+	}
+	if handled, err := l.lowerCollectionEnumStoreV7(stmt, index); handled || err != nil {
+		return handled, err
 	}
 	if handled, err := l.lowerCollectionOptionalStoreV4(stmt, index); handled || err != nil {
 		return handled, err

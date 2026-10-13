@@ -111,6 +111,10 @@ type CheckOptions struct {
 	// the collection defer replay; every other canonical rule keys off
 	// CanonicalAggregateReleaseV1 alone.
 	ExplicitMemoryRuntimeV2 bool
+
+	// Source construction records these frames for the final check-time guard.
+	fixedArrayFramesV8 map[string]bool
+
 	// CachedFunctions are accepted only from a caller that has verified the
 	// exact function AST and every public dependency contract unchanged. They
 	// skip body analysis while declarations, whole-world topology and final app
@@ -127,6 +131,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if world == nil || len(world.Files) == 0 {
 		return nil, fmt.Errorf("no functions found")
 	}
+	if prepared, err := prepareClosureEnvironmentsV7(world, opt); err != nil {
+		return nil, err
+	} else {
+		world = prepared
+	}
 	if err := monomorphizeGenerics(world); err != nil {
 		return nil, err
 	}
@@ -136,6 +145,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	types := baseTypes()
+	if err := installOwnedStringAggregateV7(types, opt); err != nil {
+		return nil, err
+	}
 	installSurfaceTextOpaqueTypesV1(world, types)
 	if opt.EnableILP32NativeScalars {
 		addILP32NativeScalarTypes(types)
@@ -348,8 +360,13 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	state := make(map[string]int)
+	enumCollectionLayoutsCompleteV8 := false
+	pendingEnumCollectionsV8 := map[string]bool{}
 	var buildType func(name string) (*TypeInfo, error)
 	buildType = func(name string) (*TypeInfo, error) {
+		if err := refuseOwnedStringArrayV7(name, types); err != nil {
+			return nil, err
+		}
 		if info, ok := types[name]; ok {
 			if opt.CanonicalAggregateReleaseV1 &&
 				info.CollectionValue == nil &&
@@ -387,6 +404,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 			types[name] = info
 			return info, nil
+		}
+		if info, pending := pendingCollectionEnumHeaderV8(
+			name, types, opt, enumCollectionLayoutsCompleteV8, pendingEnumCollectionsV8,
+		); pending {
+			return info, nil
+		}
+		if info, handled, err := buildCollectionTypeV7(name, types, opt, buildType); handled {
+			return info, err
 		}
 		if elem, ok := sliceElemName(name); ok {
 			if elem == "" {
@@ -914,6 +939,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err := refreshCompositeSlotLayouts(types); err != nil {
 		return nil, err
 	}
+	enumCollectionLayoutsCompleteV8 = true
+	if err := completeCollectionEnumHeadersV8(types, opt, pendingEnumCollectionsV8); err != nil {
+		return nil, err
+	}
 	if err := processActorState(); err != nil {
 		return nil, err
 	}
@@ -1062,6 +1091,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 			info.CollectionValue = layout
 		}
+	}
+
+	world, err = prepareOwnedStringThrowingBirthsV8(world, types, &opt)
+	if err != nil {
+		return nil, err
+	}
+	world, err = prepareGlobalOwnedProcessRootsV7(world, types, &opt, buildType, builtinSigs)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := collectWorldGlobals(
@@ -2130,6 +2168,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					// marker those checks raise.
 					// Only the canonical lane asks the release dataflow; the
 					// default lane keeps its legacy carve-outs and markers.
+					if err := bindOwnedStringReturnContractV7(
+						&checked, fullName, &sig, analysis, types,
+					); err != nil {
+						return nil, err
+					}
 					canonicalDataflow := opt.CanonicalAggregateReleaseV1 &&
 						functionCanUseReleaseDataflowV1(
 							fn, sig, checked.FuncSigs, types, module, imports, true,
@@ -2728,6 +2771,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	if err := validateConsumeArgTemporaryContractsV2(&checked); err != nil {
+		return nil, err
+	}
+	if err := validateAsyncOwnedSuspensionBoundaryV2(&checked); err != nil {
+		return nil, err
+	}
+	if err := validateGlobalOwnedProcessRootContractsV7(&checked); err != nil {
+		return nil, err
+	}
+	if err := validateFixedArrayContractsV8(&checked, opt.fixedArrayFramesV8); err != nil {
 		return nil, err
 	}
 
@@ -5568,6 +5620,8 @@ func formatGenericTypeRef(ref frontend.TypeRef) string {
 // ---- checker_analysis_flow.go ----
 
 type functionAnalysisState struct {
+	ownedStringReturnsV7 ownedStringReturnFactsV7
+
 	touchesMutableGlobals               bool
 	returnFunctionSymbol                string
 	returnFunctionParamName             string
@@ -22252,6 +22306,11 @@ func checkReturnStmt(
 	if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 		return err
 	}
+	if err := recordOwnedStringReturnV7(
+		s, returnType, funcs, types, module, imports, state, analysis,
+	); err != nil {
+		return err
+	}
 	if err := rejectMemoryRawRejectedOwnerTransferV1(s.Value, locals, state); err != nil {
 		return err
 	}
@@ -22712,6 +22771,9 @@ func checkStmts(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) error {
+	if err := rejectOwnedStringLoopSuccessorV7(stmts, locals, types, state); err != nil {
+		return err
+	}
 	if state != nil {
 		state.pushDeferCaptureFrame()
 		defer state.popDeferCaptureFrame()

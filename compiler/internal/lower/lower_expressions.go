@@ -1273,6 +1273,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if idxSlots != 1 {
 			return 0, fmt.Errorf("%s: index must be i32", frontend.FormatPos(e.At))
 		}
+		if handled, slots, err := l.lowerCollectionEnumIndexV8(e, elemType); handled || err != nil {
+			return slots, err
+		}
 		if handled, slots, err := l.lowerCollectionOptionalIndexV4(
 			e, elemType,
 		); handled || err != nil {

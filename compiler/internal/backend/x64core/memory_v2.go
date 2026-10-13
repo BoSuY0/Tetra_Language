@@ -722,6 +722,10 @@ func emitCollectionLeafRuntimeDropV1(
 	callPatches *[]x64obj.CallPatch,
 	importPatches *[]x64obj.ImportPatch,
 ) error {
+	if child := collectionNestedChildV7(instr, valueOffset, tokenOffset); child != nil {
+		return emitCollectionNestedLeafDropV7(e, instr, valueOffset, tokenOffset,
+			child, stackDepth, abi, callPatches, importPatches)
+	}
 	for _, symbol := range []string{
 		runtimeabi.MemoryRuntimeDropBeginV2Symbol,
 		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
@@ -776,6 +780,9 @@ func emitCollectionTakeV1(
 	}
 	if instr.CollectionOptionalV4 != nil {
 		return emitCollectionOptionalLoadV4(e, instr, stackDepth, abi, importPatches, true)
+	}
+	if instr.CollectionEnumV7 != nil {
+		return emitCollectionEnumLoadV8(e, instr, stackDepth, abi, importPatches, true)
 	}
 	if len(instr.CollectionTokenLocals) != len(instr.CollectionLiveOffsets) {
 		return fmt.Errorf("x64 backend: collection take token-local mismatch")
@@ -851,6 +858,9 @@ func emitCollectionPutV1(
 	if instr.CollectionOptionalV4 != nil {
 		return emitCollectionOptionalPutV4(e, instr, stackDepth, abi, callPatches, importPatches)
 	}
+	if instr.CollectionEnumV7 != nil {
+		return emitCollectionEnumPutV7(e, instr, stackDepth, abi, callPatches, importPatches)
+	}
 	if len(instr.CollectionValueLocals) != instr.ArgSlots ||
 		len(instr.CollectionTokenLocals) != len(instr.CollectionLiveOffsets) ||
 		instr.CollectionAddressLocal < 0 ||
@@ -868,7 +878,9 @@ func emitCollectionPutV1(
 	e.ImulRdxImm32(instr.CollectionStride)
 	e.AddRaxRdx()
 	e.MovMem64RbpDispRax(-int32((instr.CollectionAddressLocal + 1) * 8))
-	for index, liveOffset := range instr.CollectionLiveOffsets {
+	for ordinal := range instr.CollectionLiveOffsets {
+		index := collectionDropLeafOrdinalV7(instr, ordinal)
+		liveOffset := instr.CollectionLiveOffsets[index]
 		e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
 		e.MovRaxFromRdiDisp(int32(liveOffset))
 		e.TestRaxRax()
@@ -947,6 +959,9 @@ func emitCollectionDropContentsV1(
 		return emitCollectionOptionalDropContentsV4(
 			e, instr, stackDepth, abi, callPatches, importPatches,
 		)
+	}
+	if instr.CollectionEnumV7 != nil {
+		return emitCollectionEnumDropContentsV7(e, instr, stackDepth, abi, callPatches, importPatches)
 	}
 	if instr.CollectionLengthLocal < 0 || instr.CollectionBaseLocal < 0 ||
 		instr.CollectionIndexLocal < 0 || instr.CollectionAddressLocal < 0 ||

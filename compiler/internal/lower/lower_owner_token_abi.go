@@ -620,6 +620,15 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 			)
 		}
 		local, ok := l.aggregateLeafOwnerTokenV1(call.Args[index], token.Lane.LeafPath)
+		if sig := l.funcs[call.Name]; !ok && index < len(sig.ParamTypes) {
+			var zero bool
+			local, ok, zero = l.erasedClosureCallTokenV8(
+				call.Args[index], sig.ParamTypes[index], token.Lane.LeafPath)
+			if ok && zero {
+				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: call.At})
+				continue
+			}
+		}
 		if !ok {
 			local, ok = l.consumedAggregateFieldOwnerTokenV1(call.Args[index])
 		}

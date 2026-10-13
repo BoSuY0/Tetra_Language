@@ -257,6 +257,10 @@ type FuncSig struct {
 	Privacy                             *FunctionPrivacySummaryV1
 	Effects                             []string
 	TouchesMutableGlobals               bool
+
+	// OwnedStringAggregateResultV7 is the checked all-return leaf authority
+	// proof. Its public projection is the authenticated release descriptor.
+	OwnedStringAggregateResultV7 bool
 }
 
 type ResourceProvenance struct {
@@ -366,6 +370,8 @@ type CollectionElementLayoutV1 struct {
 	OwnedLeaves      []CollectionOwnedLeafLayoutV1
 
 	OptionalV4 *CollectionOptionalElementLayoutV4 `json:",omitempty"`
+	NestedV7   *CollectionNestedElementV7         `json:",omitempty"`
+	EnumV7     *CollectionEnumElementV7           `json:",omitempty"`
 }
 
 type TypeInfo struct {
@@ -401,6 +407,10 @@ type TypeInfo struct {
 	InvariantArgs       []string
 	OwnerReturnSum      bool
 	VisibleOnlyInModule string
+
+	// OwnedStringAggregateV7 enables String leaf layouts in one explicit-v2
+	// checked program. It grants no ownership and is absent from source ASTs.
+	OwnedStringAggregateV7 bool
 }
 
 type EnumCaseInfo struct {

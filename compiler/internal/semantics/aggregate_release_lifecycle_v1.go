@@ -153,6 +153,9 @@ type OwnedAllocationLeafV1 struct {
 func OwnedAllocationLeavesV1(
 	typeName string, types map[string]*TypeInfo,
 ) ([]OwnedAllocationLeafV1, bool) {
+	if stringAggregateContainsV7(typeName, types) {
+		return ownedStringUnguardedLeavesV7(typeName, types)
+	}
 	var leaves []OwnedAllocationLeafV1
 	active := map[string]bool{}
 	var walk func(string, string, int) bool
@@ -234,6 +237,9 @@ func OwnedReleaseSumLeavesV2(
 func ownedAllocationSumLeavesV1(
 	typeName string, types map[string]*TypeInfo,
 ) ([]OwnedAllocationSumLeafV1, bool) {
+	if stringAggregateContainsV7(typeName, types) {
+		return ownedStringSumLeavesV7(typeName, types)
+	}
 	contains := func(name string) bool {
 		return typeContainsOwnedAllocationSlice(name, types, nil)
 	}
@@ -353,12 +359,15 @@ func semanticAggregateOwnershipTreeV1(
 	name string, types map[string]*TypeInfo, active map[string]bool,
 	includeIslands bool,
 ) (releasederive.OwnershipTree, error) {
+	if tree, stringLeaf := ownedStringOwnershipTreeV7(name, types); stringLeaf {
+		return tree, nil
+	}
 	if includeIslands && name == "island" {
 		return releasederive.OwnershipTree{
 			Kind: releasederive.NodeOwnedIsland, ShapeKey: "core.Island.v1", EarlyReleaseSafe: true,
 		}, nil
 	}
-	if ownedAllocationSliceType(name) {
+	if ownedAllocationSliceType(name) || includeIslands && ownedCollectionReleaseV7(name, types) {
 		return releasederive.OwnershipTree{
 			Kind:     releasederive.NodeOwnedAllocation,
 			ShapeKey: "core.OwnedAllocationSlice." + name + ".v1", EarlyReleaseSafe: true,
@@ -443,6 +452,9 @@ func deriveSemanticAggregateDescriptorsV1(
 	var descriptors []releasecontract.ReleaseDescriptorV1
 	var names []string
 	for name := range types {
+		if ownedStringLeafV7(name, types) {
+			continue // The existing scalar String derivation owns this root.
+		}
 		if !ownedAllocationSliceType(name) && name != "island" &&
 			(typeContainsOwnedAllocationSlice(name, types, nil) ||
 				includeIslands && typeContainsIslandReleaseV2(name, types, nil)) {

@@ -56,6 +56,10 @@ type canonicalReleaseFunction struct {
 	deferredReleaseReplayV2    bool
 	sendTypedIRProofsV2        map[string]sendTypedIRProofV2
 	optionalRootSlotsV2        map[string]optionalRootSlotSiteV2
+
+	collectionNestedSitesV7 map[int]collectionNestedSiteV7
+	collectionEnumSitesV7   map[int]collectionEnumSiteV7
+	collectionEnumBirthsV7  map[string]collectionEnumBirthProofV7
 }
 
 type canonicalReleaseStorage uint8
@@ -91,13 +95,14 @@ type canonicalReleaseBinding struct {
 }
 
 type canonicalAssignmentRelease struct {
-	dropRef            ir.IRReleasePlanRefV1
-	transferRef        ir.IRReleasePlanRefV1
-	produceRef         ir.IRReleasePlanRefV1
-	dropTokenLocal     int
-	transferTokenLocal int
-	produceTokenLocal  int
-	bindingLocal       int
+	dropRef                    ir.IRReleasePlanRefV1
+	transferRef                ir.IRReleasePlanRefV1
+	produceRef                 ir.IRReleasePlanRefV1
+	dropTokenLocal             int
+	transferTokenLocal         int
+	produceTokenLocal          int
+	bindingLocal               int
+	collectionOverwriteDropsV9 bool
 }
 
 func (f *canonicalReleaseFunction) shiftValueLocalsForCallABIV3(
@@ -1187,6 +1192,7 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 					descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional) &&
 				len(binding.DropFlags) == 0
 			compositeEntry := entry && kind == "param" && (len(binding.DropFlags) != 0 ||
+				checkedErasedClosureConsumeEntryV8(checked, binding, descriptor, source) ||
 				checkedSingleSumPayloadEntryV3(checked, binding, descriptor, types) ||
 				checkedSingleOptionalConsumeEntryV3(checked, binding, descriptor, source) ||
 				checkedOptionalConsumeReturnEntryV4(checked, binding, descriptor, source))
@@ -1406,7 +1412,8 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				op, ok := opByID[release.ActionID]
 				if !guardedSum || !ok || (op.Kind != plir.OpReturn &&
 					op.Kind != plir.OpThrow && op.Kind != plir.OpAssign &&
-					!result.collectionOptionalTransferSourceV4(checked, op, binding)) {
+					!result.collectionOptionalTransferSourceV4(checked, op, binding) &&
+					!result.collectionEnumTransferSourceV7(checked, op, binding)) {
 					return nil, canonicalReleaseUnsupported(
 						checked.Name,
 						"composite transfer",
@@ -1923,6 +1930,10 @@ func (f *canonicalReleaseFunction) takeAssignmentRelease(
 		// old leaves; emitOwnerLeafDropsV1 lowers them after the RHS.
 		return canonicalAssignmentRelease{}, nil
 	}
+	if len(transfers) == 0 && len(produces) == 0 &&
+		f.collectionOverwriteDropsV9(targetOwner, pos, drops) {
+		return canonicalAssignmentRelease{collectionOverwriteDropsV9: true}, nil
+	}
 	if targetOwner == "" || len(drops) != 1 || len(transfers) != 1 ||
 		len(produces) != 1 {
 		return canonicalAssignmentRelease{}, canonicalReleaseUnsupported(
@@ -2281,6 +2292,12 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 	if err := f.validateCollectionOptionalIRV4(fn); err != nil {
 		return err
 	}
+	if err := f.validateCollectionNestedIRV7(fn); err != nil {
+		return err
+	}
+	if err := f.validateCollectionEnumIRV7(fn); err != nil {
+		return err
+	}
 	if f.loopCurrentOwnerV1 != nil {
 		return f.validateLoopCurrentOwnerIRV1(fn)
 	}
@@ -2527,6 +2544,8 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						canonicalCompositeTokenMoveAt(fn, index-1, from, binding)
 				}
 				validProduce = validProduce || f.optionalRootProduceAtV2(fn, index, binding, extra.ref)
+				validProduce = validProduce || f.collectionEnumBirthAtV7(fn, index, binding, extra.ref)
+				validProduce = validProduce || f.collectionEnumTakeAtV8(fn, index, binding, extra.ref)
 				validProduce = validProduce || f.collectionOptionalPlanAtV4(
 					fn, index, binding, extra.ref, plir.ReleaseUseProduce,
 				)
@@ -2540,7 +2559,8 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					)
 				}
 				if instr.Kind == ir.IRStoreLocal &&
-					!f.optionalRootProduceAtV2(fn, index, binding, extra.ref) {
+					!f.optionalRootProduceAtV2(fn, index, binding, extra.ref) &&
+					!f.collectionEnumBirthAtV7(fn, index, binding, extra.ref) {
 					if index == 0 {
 						return fmt.Errorf(
 							"lower: canonical release lowering %s assignment produce lacks transfer",
@@ -2597,6 +2617,7 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					!f.collectionOptionalPlanAtV4(
 						fn, index, binding, extra.ref, plir.ReleaseUseTransfer,
 					) &&
+					!f.collectionEnumPlanAtV7(fn, index, binding, extra.ref) &&
 					(!tokenOK || binding.storage != canonicalReleaseStorageAllocation ||
 						!instr.HasOwnerToken || instr.OwnerTokenLocal != tokenLocal) {
 					return fmt.Errorf(
@@ -2662,7 +2683,8 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						)
 					}
 				}
-				if instr.Kind == ir.IRLoadLocal {
+				if instr.Kind == ir.IRLoadLocal &&
+					!f.collectionEnumBirthTransferAtV8(fn, index, extra.ref) {
 					if index+1 >= len(fn.Instrs) {
 						return fmt.Errorf(
 							"lower: canonical release lowering %s assignment transfer lacks produce",

@@ -288,6 +288,9 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		if err := verifyOptionalRootSlotSitesV2(fn, descriptors); err != nil {
 			return err
 		}
+		if err := verifyCollectionEnumBirthSitesV7(fn, descriptors); err != nil {
+			return err
+		}
 		if err := verifyReleaseMoveTokenContinuity(fn, functionBindings); err != nil {
 			return err
 		}
@@ -1166,7 +1169,8 @@ func verifyReleaseMoveTokenContinuity(
 		source := bindings[sourceID]
 		target := bindings[targetID]
 		if !sameReleaseTokenAuthority(source.Tokens, target.Tokens) &&
-			!optionalRootSlotAssignProofV2(fn, op, bindings) {
+			!optionalRootSlotAssignProofV2(fn, op, bindings) &&
+			!collectionEnumBirthAssignProofV7(fn, op, bindings) {
 			return fmt.Errorf(
 				"plir verifier: %s operation %s local move changes release allocation authority",
 				fn.Name,
@@ -1198,7 +1202,8 @@ func verifyReleaseAssignContinuity(
 		if len(transfers) == 0 && len(produces) == 0 {
 			continue
 		}
-		if optionalRootSlotAssignProofV2(fn, op, bindings) {
+		if optionalRootSlotAssignProofV2(fn, op, bindings) ||
+			collectionEnumBirthAssignProofV7(fn, op, bindings) {
 			continue
 		}
 		if len(transfers) != 1 {

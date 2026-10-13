@@ -122,7 +122,8 @@ func memoryRawReleaseStmtsClosedV1(
 				if isMemoryRawReleaseType(typeName) {
 					hasRaw = true
 				} else if semanticTypeNeedsReleaseLifecycleV1(typeName, types) &&
-					!memoryRawViewCallV1(value.Value) {
+					!memoryRawViewCallV1(value.Value) &&
+					!ownedStringStaticLiteralV9(typeName, value.Value, types) {
 					return false, hasRaw
 				}
 			}

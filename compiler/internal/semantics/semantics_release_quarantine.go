@@ -213,6 +213,9 @@ func markOwnedAllocationAggregateConstruction(
 	state *regionState,
 	analysis *functionAnalysisState,
 ) {
+	if ownedStringStaticLiteralV9(typeName, expr, types) {
+		return
+	}
 	if ownedAllocationSliceType(typeName) {
 		if ownedAllocationSliceAggregateLeafIsProvenNonCleanup(
 			expr,
@@ -375,7 +378,10 @@ func typeContainsOwnedAllocationSlice(
 	types map[string]*TypeInfo,
 	seen map[string]bool,
 ) bool {
-	if ownedAllocationSliceType(typeName) {
+	if ownedStringLeafV7(typeName, types) {
+		return true
+	}
+	if ownedAllocationSliceType(typeName) || ownedCollectionReleaseV7(typeName, types) {
 		return true
 	}
 	if seen == nil {

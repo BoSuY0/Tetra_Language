@@ -2495,7 +2495,10 @@ func smokeExpectedTargetDiagnostic(name string, tgt ctarget.Target) string {
 	if tgt.Triple == "linux-x64" {
 		switch name {
 		case "async_smoke", "core_async_smoke":
-			return "ASYNCV1001 target \"linux-x64\""
+			// The smoke builds with explicit --memory-runtime-v2, where
+			// async suspension refuses at check time (ASYNCV2001, see
+			// docs/architecture/async_owned_suspension_successor_v2.md).
+			return "ASYNCV2001 async suspension"
 		// core_serialization_smoke and core_crypto_smoke used to stand
 		// here. Both build and run to their expected exit on linux-x64
 		// now that the canonical release lowering speaks for a call

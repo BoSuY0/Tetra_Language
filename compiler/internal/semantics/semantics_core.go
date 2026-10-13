@@ -5795,6 +5795,9 @@ func EnsureTypedTaskHandleType(
 }
 
 func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) {
+	if err := refuseOwnedStringArrayV7(name, types); err != nil {
+		return nil, err
+	}
 	if info, ok := types[name]; ok {
 		return info, nil
 	}
@@ -5828,7 +5831,8 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	if elem, ok := sliceElemName(name); ok {
 		elemInfo, ok := types[elem]
 		if !ok || !isSupportedCollectionElemType(elemInfo) &&
-			(elemInfo.CollectionValue == nil || collectionNestedOwnedElementV1(elemInfo)) {
+			(elemInfo.CollectionValue == nil || collectionNestedOwnedElementV1(elemInfo) &&
+				!ownedCollectionReleaseV7(elem, types)) {
 			return nil, fmt.Errorf("slice element type '%s' is not supported", elem)
 		}
 		info := makeSliceTypeInfo(name, elem)
@@ -6319,7 +6323,8 @@ func isSupportedCollectionElemTypeV1(
 	if isSupportedCollectionElemType(info) {
 		return true
 	}
-	if !canonical || info == nil || collectionNestedOwnedElementV1(info) {
+	if !canonical || info == nil || collectionNestedOwnedElementV1(info) &&
+		!ownedCollectionReleaseV7(info.Name, types) {
 		return false
 	}
 	_, err := collectionElementLayoutV1(info.Name, types)

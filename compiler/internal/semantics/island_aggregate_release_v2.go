@@ -15,7 +15,8 @@ func ownedAllocationLeavesForStateV2(
 	leaves, supported := OwnedReleaseLeavesV2(name, types)
 	var allocations []OwnedAllocationLeafV1
 	for _, leaf := range leaves {
-		if ownedAllocationSliceType(leaf.TypeName) {
+		if ownedAllocationSliceType(leaf.TypeName) || ownedStringLeafV7(leaf.TypeName, types) ||
+			ownedCollectionReleaseV7(leaf.TypeName, types) {
 			allocations = append(allocations, leaf)
 		}
 	}
@@ -25,11 +26,17 @@ func ownedAllocationLeavesForStateV2(
 // OwnedReleaseLeavesV2 enumerates unguarded release storage without treating
 // an Island capability as a heap allocation or adding an allocation token.
 func OwnedReleaseLeavesV2(name string, types map[string]*TypeInfo) ([]OwnedAllocationLeafV1, bool) {
+	if leaves, proved := collectionBackingLeavesV8(name, types); proved {
+		return leaves, true
+	}
+	if stringAggregateContainsV7(name, types) {
+		return ownedStringUnguardedLeavesV7(name, types)
+	}
 	var leaves []OwnedAllocationLeafV1
 	active := map[string]bool{}
 	var walk func(string, string, int) bool
 	walk = func(name, path string, offset int) bool {
-		if name == "island" || ownedAllocationSliceType(name) {
+		if name == "island" || ownedAllocationSliceType(name) || ownedCollectionReleaseV7(name, types) {
 			leaves = append(leaves, OwnedAllocationLeafV1{Path: path, TypeName: name, Offset: offset})
 			return true
 		}

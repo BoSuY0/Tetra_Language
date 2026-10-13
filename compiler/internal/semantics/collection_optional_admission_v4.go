@@ -106,7 +106,13 @@ func prepareCollectionOptionalLocalTypesV4(
 		}
 		return nil
 	}
-	return walk(fn.Body)
+	if err := walk(fn.Body); err != nil {
+		return err
+	}
+	if err := prepareCollectionNestedLocalTypesV7(fn, types, module, imports, opt); err != nil {
+		return err
+	}
+	return prepareCollectionEnumViewNamesV8(fn, types, module, imports)
 }
 
 const collectionOptionalPutSourceDiagnosticV4 = "optional collection put requires " +

@@ -542,6 +542,7 @@ type Operation struct {
 	CollectionElementReadV2 *CollectionElementReadV2 `json:"collection_element_read_v2,omitempty"`
 
 	CollectionElementStoreV2 *CollectionElementStoreV2 `json:"collection_element_store_v2,omitempty"`
+	CollectionEnumBirthV8    *CollectionEnumBirthV8    `json:"collection_enum_birth_v8,omitempty"`
 
 	AsyncSuspendPoint *AsyncSuspendPointV1 `json:"async_suspend_point,omitempty"`
 

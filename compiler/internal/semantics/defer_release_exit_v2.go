@@ -15,6 +15,10 @@ func (s *releaseDataflowBoundaryV1) deferredReleaseBodyV2(body []frontend.Stmt) 
 	}
 	for _, stmt := range body {
 		switch v := stmt.(type) {
+		case *frontend.LetStmt:
+			if !s.deferredCollectionLengthV9(v) {
+				return false
+			}
 		case *frontend.DropStmt:
 			path, ok := canonicalOwnershipAccessPath(v.Value)
 			name := s.pathTypeV1(path, s.localTypes)
