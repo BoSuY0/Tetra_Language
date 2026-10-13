@@ -61,7 +61,7 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
 }
 `
 	checkIslandSourceForTest(t, islandSrc)
-	requireIslandNativeBindingDiagnostic(t, islandSrc)
+	requireIslandAutoNativeV2(t, islandSrc, 42, "")
 }
 
 func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing.T) {
@@ -107,7 +107,7 @@ func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing
 			src := "fun main(): i32 uses alloc, islands, mem {\n  " + tc.body + "\n}\n"
 			if strings.HasPrefix(tc.name, "island_") {
 				checkIslandSourceForTest(t, src)
-				requireIslandNativeBindingDiagnostic(t, src)
+				requireIslandAutoFatalV2(t, src)
 				return
 			}
 			stdout, exitCode := buildAndRun(t, src)
@@ -157,7 +157,7 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 			src := "fun main(): i32 uses alloc, islands, mem {\n  " + tc.body + "\n}\n"
 			if strings.HasPrefix(tc.name, "island_") {
 				checkIslandSourceForTest(t, src)
-				requireIslandNativeBindingDiagnostic(t, src)
+				requireIslandAutoFatalV2(t, src)
 				return
 			}
 			stdout, exitCode := buildAndRun(t, src)
@@ -835,7 +835,7 @@ func TestBuildIslandMakeBoolSliceSmoke(t *testing.T) {
 }
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	requireIslandAutoNativeV2(t, src, 42, "")
 }
 
 func TestSliceBoolWasmMakeBoolCallABIV3FailClosed(t *testing.T) {
@@ -1021,7 +1021,7 @@ func TestBuildIslandMakeU16SliceSmoke(t *testing.T) {
 }
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	requireIslandAutoNativeV2(t, src, 42, "")
 }
 
 func TestSliceU16WasmIslandMakeU16CallABIV3FailClosed(t *testing.T) {

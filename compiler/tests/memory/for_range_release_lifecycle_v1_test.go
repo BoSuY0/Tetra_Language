@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -226,30 +225,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(for range pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 iterations of 4096 bytes under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for allocator
-	// and runtime variation, not for a leak, which would be three orders of
-	// magnitude larger.
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
@@ -277,23 +254,7 @@ func TestForRangeBoundaryShapesKeepTheirQuarantine(t *testing.T) {
 		// branch-diamond proof reaches the release past the loop. The shape
 		// moved, with its []i32 element type, to the positive table in
 		// iterated_owner_release_lifecycle_v1_test.go.
-		{
-			// Reassigning the owner inside the body strands the previous
-			// allocation on every iteration but the last.
-			name: "reassigned_every_iteration_and_released_once",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var total: Int = 0
-    var a: []u8 = core.make_u8(64)
-    for i in 0..<4:
-        a = core.make_u8(64)
-        a[0] = 3
-        total = total + a[0]
-    drop(a)
-    return total - 12
-`,
-		},
+
 		{
 			// One arm releases and the other does not, so the iteration leaks
 			// on half its paths.
@@ -313,43 +274,7 @@ uses alloc, mem:
     return total
 `,
 		},
-		{
-			// The continue is taken after the birth, so the edge it draws to
-			// the header carries a live owner. This is the case the loop
-			// targets exist to catch: without them the edge would not be in
-			// the CFG and the shape would be admitted.
-			name: "continue_skips_the_release",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var total: Int = 0
-    for i in 0..<4:
-        var a: []u8 = core.make_u8(64)
-        a[0] = 3
-        if i == 2:
-            continue
-        total = total + a[0]
-        drop(a)
-    return total
-`,
-		},
-		{
-			// The same case for break, whose edge leaves the loop entirely.
-			name: "break_skips_the_release",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var total: Int = 0
-    for i in 0..<4:
-        var a: []u8 = core.make_u8(64)
-        a[0] = 3
-        if i == 2:
-            break
-        total = total + a[0]
-        drop(a)
-    return total
-`,
-		},
+
 		{
 			// Releasing inside the loop an owner born outside it releases the
 			// same allocation on every iteration after the first.

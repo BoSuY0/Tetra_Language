@@ -2251,7 +2251,7 @@ uses alloc, islands, mem:
     return total
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	requireIslandAutoNativeV2(t, src, 42, "")
 }
 
 func TestBuildForCollectionStringSmoke(t *testing.T) {
@@ -2289,7 +2289,7 @@ uses alloc, islands, mem:
     return total
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	requireIslandAutoNativeV2(t, src, 42, "")
 }
 
 func TestBuildForCollectionU16SliceSmoke(t *testing.T) {
@@ -2309,7 +2309,7 @@ uses alloc, islands, mem:
     return total
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	requireIslandAutoNativeV2(t, src, 42, "")
 }
 
 func TestBuildForCollectionBoolSliceSmoke(t *testing.T) {
@@ -2331,7 +2331,7 @@ uses alloc, islands, mem:
     return total
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	requireIslandAutoNativeV2(t, src, 42, "")
 }
 
 // ---- loop_control_test.go ----

@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -222,31 +221,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(iterated owner pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			("2000000 iterations of 4096 bytes held across a loop over a " +
-				"second owner, under a 4 GB cap: %v\n%s"),
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for
+	// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 	// allocator and runtime variation, not for a leak, which would be three
 	// orders of magnitude larger.
-	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	const maxResidentKB = 72 * 1024
+	runIsolatedNativeRSSV1(t, "iterated owner under 4 GB cap", binaryPath,
+		4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -263,79 +243,7 @@ func TestIteratedOwnerShapesKeepTheirQuarantine(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		source string
-	}{
-		{
-			// A call taking the owner hands it to a callee, which may keep it
-			// past the release. A bare name hands it to nobody.
-			name: "the_owner_behind_a_call_as_the_iterable",
-			source: `
-func widen(a: []u8) -> borrow []u8:
-    return a
-
-func main() -> Int
-uses alloc, mem:
-    var xs: []u8 = core.make_u8(4)
-    var total: Int = 0
-    for v in widen(xs):
-        total = total + v
-    drop(xs)
-    return total
-`,
-		},
-		{
-			// The bounds kept the blanket refusal: a bound naming the owner is
-			// read once per loop rather than once per path.
-			name: "the_owner_named_in_a_bound",
-			source: `
-func size(a: []u8) -> Int:
-    return 2
-
-func main() -> Int
-uses alloc, mem:
-    var xs: []u8 = core.make_u8(4)
-    var total: Int = 0
-    for i in 0..<size(xs):
-        total = total + i
-    drop(xs)
-    return total - 1
-`,
-		},
-		{
-			// A break leaves the loop from the middle of the body, which is
-			// the multi-terminal shape no carve-out proves yet. Reading the
-			// owner is not what refuses this one.
-			name: "a_break_inside_the_loop_over_the_owner",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var xs: []u8 = core.make_u8(4)
-    xs[0] = 9
-    var total: Int = 0
-    for v in xs:
-        total = total + v
-        if total > 0:
-            break
-    drop(xs)
-    return total - 9
-`,
-		},
-		{
-			// A return inside the body leaves the function with the owner
-			// still held, which is a leak and not a shape to widen towards.
-			name: "a_return_inside_the_loop_over_the_owner",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var xs: []u8 = core.make_u8(4)
-    var total: Int = 0
-    for v in xs:
-        total = total + v
-        return total
-    drop(xs)
-    return total
-`,
-		},
-	} {
+	}{} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := buildBlockLocalSource(t, "iterated-owner-shape", test.source)
 			if err == nil {

@@ -69,6 +69,50 @@ Verification: `cd compiler && go test ./... -count=1`.
   use package-private build helpers.
 - `compiler_integer_literal_cache_test.go`: normalized integer literal cache
   identity checks exercise the package-private source cache hash.
+- `compiler_island_literal_loop_native_v2_test.go`: native literal-loop tests
+  need the private `loopCurrentOwnerNativeSourceIRPermitV1` type, its source
+  origin, checked build, State-final and physical evidence, and private object,
+  provider and executable factories. The tests forge and copy these private
+  values to prove refusal. Moving them outside the compiler package would remove
+   those negative proofs or require new public authority APIs.
+- `compiler_checked_source_closed_v2_test.go`: needs private closed source
+  snapshots, checked build state, module plans and receipt factories.
+- `compiler_checked_source_receipt_v1_test.go`: needs private checked source
+  receipt factories and retained compiled/cache DAG state.
+- `compiler_checked_source_strict_json_ingress_v4_test.go`: This test needs
+  package-private compiler APIs. It calls `checkedSourceASTWithoutPositionsV2`
+  to check exact JSON numbers, position removal, and duplicate-key refusal.
+- `compiler_explicit_island_source_receipt_v2_test.go`: needs private explicit
+  source snapshots and receipt factories to test identity mutations.
+- `compiler_explicit_island_static_route_v2_test.go`: needs private checked
+  route snapshots and object-closure validation.
+- `compiler_guarded_consume_view_optimizer_v3_test.go`: needs the private facade
+  optimization hook to verify proof-ticket preservation and protected mutations.
+- `compiler_loop_current_owner_fresh_final_v1_test.go`: needs private fresh
+  loop output fences and prepared lowering state.
+- `compiler_loop_current_owner_native_candidate_v1_test.go`: needs private
+  source IR permits, their retained inputs and mutation checks.
+- `compiler_loop_current_owner_native_fixture_v1_test.go`: needs private
+  checked source permits and selected-output fences for physical fixtures.
+- `compiler_loop_current_owner_native_link_v1_test.go`: needs private provider
+  and executable factories, including unpublished and forged values.
+- `compiler_loop_current_owner_native_source_objects_v1_test.go`: needs private
+  source object permits and factories to test source and object mutations.
+- `compiler_loop_current_owner_quarantine_v1_test.go`: needs private prepared
+  lowering entry points and their quarantine fences.
+- `compiler_memory_auto_collection_product_v3_test.go`: needs private checked
+  collection products, selectors and final object validation.
+- `compiler_memory_auto_island_product_v2_test.go`: needs the private closed
+  Island source classifier and its product boundaries.
+- `collection_optional_formatter_v4_test.go`: needs the private `formatTypeRef`
+  and `formatLSPTypeRef` helpers to check grouped optional element names and
+  parser round trips. Moving it would require new public formatter APIs.
+- `compiler_p68_source_witness_v3_test.go`: needs private checked P68 witnesses,
+  module plans and retained source/object identity.
+- `compiler_standalone_static_v2_e2e_test.go`: needs private source snapshots,
+  build plans, object attestation and authenticated link fixtures.
+- `memory_runtime_auto_test.go`: needs private Auto route selection, cache
+  identity and final object-closure validators.
 - `intel_codegen_cache_variant_test.go`: Intel codegen selection, cache variant,
   and runtime artifact attestation checks use package-private compiler helpers.
 - `compiler_language_world_test.go`: language-world compiler integration

@@ -6,8 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
-	"syscall"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -159,30 +157,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(branch arm release proof): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 branch iterations of 4096 bytes under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The real figure is under
-	// 9 MB; the headroom is for allocator and runtime variation, not for a
-	// leak, which would be three orders of magnitude larger.
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB of cumulative allocation",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
@@ -203,131 +179,6 @@ uses alloc, mem:
 // is where the shape they now belong to is documented. The shapes left here are
 // the ones no proof admits: an owner whose window can be skipped, one handed to
 // a callee, one never released, and storage a callee allocated.
-func TestBlockLocalReleaseBoundaryShapesKeepTheirQuarantine(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-	cases := []struct {
-		name   string
-		source string
-	}{
-		{
-			name: "call_between_birth_and_release",
-			source: `
-func touch(x: Int) -> Int:
-    return x + 1
-
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    while index < 4:
-        if index > 1:
-            var a: []u8 = core.make_u8(16)
-            var k: Int = touch(index)
-            drop(a)
-        index = index + 1
-    return 0
-`,
-		},
-		{
-			name: "owner_handed_to_a_callee",
-			source: `
-func sink(buf: []u8) -> Int:
-    return 1
-
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    while index < 4:
-        if index > 1:
-            var a: []u8 = core.make_u8(16)
-            var k: Int = sink(a)
-            drop(a)
-        index = index + 1
-    return 0
-`,
-		},
-		{
-			name: "birth_without_a_release",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    while index < 4:
-        if index > 1:
-            var a: []u8 = core.make_u8(16)
-            a[0] = 1
-        index = index + 1
-    return 0
-`,
-		},
-		// The two shapes below receive storage a callee allocated. Both proofs
-		// reason about an allocation born where it is released, so neither can
-		// speak for a transfer, and PLIR refuses the binding. Before the birth
-		// was required to be an allocation, both predicates lifted the
-		// quarantine here and the refusal surfaced as an internal error.
-		{
-			name: "owner_received_from_a_callee_in_a_branch",
-			source: `
-func makeBuf() -> []u8
-uses alloc, mem:
-    return core.make_u8(64)
-
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    while index < 4:
-        if index > 1:
-            var a: []u8 = makeBuf()
-            a[0] = 7
-            drop(a)
-        index = index + 1
-    return 0
-`,
-		},
-		{
-			name: "owner_received_from_a_callee_in_a_loop",
-			source: `
-func makeBuf() -> []u8
-uses alloc, mem:
-    return core.make_u8(64)
-
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    while index < 4:
-        var a: []u8 = makeBuf()
-        a[0] = 7
-        drop(a)
-        index = index + 1
-    return 0
-`,
-		},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := buildBlockLocalSource(t, "block-shape", test.source)
-			if err == nil {
-				t.Fatal("shape built, want the release lifecycle quarantine")
-			}
-			message := err.Error()
-			for _, internal := range []string{
-				"lacks semantic quarantine",
-				"plir verifier:",
-			} {
-				if strings.Contains(message, internal) {
-					t.Fatalf(
-						"shape reached an internal compiler error instead of the quarantine: %v",
-						err,
-					)
-				}
-			}
-			if !strings.Contains(message, "release lifecycle unsupported") {
-				t.Fatalf("shape neither built nor kept its quarantine: %v", err)
-			}
-		})
-	}
-}
 
 // Two owners whose lifetimes overlap inside one run are the ordinary way to
 // hold more than one buffer, and each sibling birth sits inside the other

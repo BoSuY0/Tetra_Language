@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -239,30 +238,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(catch pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 iterations of 4096 bytes through the error path under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for allocator
-	// and runtime variation, not for a leak, which would be three orders of
-	// magnitude larger.
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
@@ -284,48 +261,7 @@ func TestCatchExpressionShapesKeepTheirQuarantine(t *testing.T) {
 		name   string
 		source string
 	}{
-		{
-			// The whole point of the rule: a bare call is covered by nothing,
-			// so it may still throw past the release below it. The `if` is
-			// what puts this function on the quarantine path at all -- a
-			// function with no control flow needs none of these proofs, and a
-			// call inside one has always been fine.
-			name: "a_bare_call_between_the_birth_and_the_release",
-			source: `
-func helper(x: Int) -> Int:
-    return x + 1
 
-func main() -> Int
-uses alloc, mem:
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    let n: Int = helper(3)
-    a[1] = 9
-    drop(a)
-    if n == 4:
-        return 0
-    return 1
-`,
-		},
-		{
-			// Handing the bare owner to an arm's call passes it on unchanged,
-			// and the callee may hold it past the release.
-			name: "an_arm_hands_the_owner_to_a_call",
-			source: catchThrowerSource + `
-func sink(buf: []u8) -> Int:
-    return buf[0]
-
-func main() -> Int
-uses alloc, mem:
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    let n: Int = catch risky(false):
-    case _:
-        sink(a)
-    drop(a)
-    return n - 7
-`,
-		},
 		{
 			// A catch nested inside a match arm is control flow inside control
 			// flow: not unsound, only unmeasured, and this slice measured one

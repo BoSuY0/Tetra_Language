@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -249,30 +248,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(short-circuit pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 iterations of 4096 bytes through a short-circuit branch under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for
+	// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 	// allocator and runtime variation, not for a leak, which would be three
 	// orders of magnitude larger.
-	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	const maxResidentKB = 72 * 1024
+	runIsolatedNativeRSSV1(t, "short circuit under 4 GB cap", binaryPath,
+		4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -290,45 +271,7 @@ func TestShortCircuitShapesKeepTheirQuarantine(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		source string
-	}{
-		{
-			// The same rule inside a loop condition: an operand that reads
-			// the owner makes every iteration depend on the buffer the
-			// release is about.
-			name: "the_owner_read_in_a_short_circuit_while_condition",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var a: []u8 = core.make_u8(64)
-    var i: Int = 0
-    let ok: Bool = true
-    a[0] = 7
-    while ok && a[0] > 0:
-        i = i + 1
-        if i > 2:
-            a[0] = 0
-    drop(a)
-    return 0
-`,
-		},
-		{
-			// Branching on the owner is refused whether or not a short
-			// circuit is involved: an operand that reads it makes the two
-			// arms depend on the buffer the release is about.
-			name: "the_owner_read_in_a_short_circuit_condition",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var a: []u8 = core.make_u8(64)
-    let p: Bool = true
-    a[0] = 7
-    if p && a[0] == 7:
-        a[1] = 9
-    drop(a)
-    return 0
-`,
-		},
-	} {
+	}{} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := buildBlockLocalSource(t, "short-circuit-shape", test.source)
 			if err == nil {

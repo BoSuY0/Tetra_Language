@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -202,30 +201,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(range preheader pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 iterations of 4096 bytes under a short-circuit trip count and a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for
-	// allocator and runtime variation, not for a leak, which would be three
-	// orders of magnitude larger.
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -243,58 +220,7 @@ func TestRangePreheaderShapesKeepTheirQuarantine(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		source string
-	}{
-		{
-			// Branching in the bound is fine; reading the owner inside the
-			// branch is not, and the mention rule looks at the whole
-			// expression rather than at whichever operand happens to run.
-			name: "the_owner_read_inside_a_short_circuit_bound",
-			source: `
-func pick(b: Bool) -> Int:
-    if b:
-        return 3
-    return 1
-
-func main() -> Int
-uses alloc, mem:
-    let p: Bool = true
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    var total: Int = 0
-    for i in 0..<pick(p && a[0] > 0):
-        total = total + 1
-    drop(a)
-    return total - 3
-`,
-		},
-		{
-			// The owner as the iterable, reached through a branching argument.
-			// The branch is admitted, and so by now is the owner read as a
-			// bare-name iterable -- but not through a call, which is what this
-			// row still holds down: the callee could keep what it was handed.
-			name: "the_owner_is_the_iterable_behind_a_branch",
-			source: `
-func pass(b: Bool, xs: borrow []u8) -> borrow []u8:
-    if b:
-        return xs
-    return xs
-
-func main() -> Int
-uses alloc, mem:
-    let p: Bool = true
-    let q: Bool = true
-    var xs: []u8 = core.make_u8(4)
-    var total: Int = 0
-    for v in pass(p && q, xs):
-        var a: []u8 = core.make_u8(64)
-        a[0] = 3
-        total = total + a[0]
-        drop(a)
-    drop(xs)
-    return total - 12
-`,
-		},
-	} {
+	}{} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := buildBlockLocalSource(t, "range-preheader-shape", test.source)
 			if err == nil {

@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -329,31 +328,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(cleanup-only pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			("2000000 calls allocating 4096 bytes and never dropping them, " +
-				"under a 4 GB cap: %v\n%s"),
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for
-	// allocator and runtime variation, not for a leak, which would be three
-	// orders of magnitude larger.
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -395,28 +371,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(cleanup-only call pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			("2000000 calls allocating 4096 bytes, handing each to a callee " +
-				"and never dropping them, under a 4 GB cap: %v\n%s"),
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -469,28 +425,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(received aggregate pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			("2000000 frames allocating 4096 bytes, handing each into a " +
-				"struct they only read, under a 4 GB cap: %v\n%s"),
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -508,122 +444,7 @@ func TestCleanupOnlyShapesKeepTheirQuarantine(t *testing.T) {
 		name   string
 		source string
 	}{
-		{
-			// The struct is built in this frame out of an allocation born in
-			// this frame, and the frame branches. On the canonical release
-			// lane the plan frees the allocation at the return and the caller
-			// reads freed memory -- the measured segmentation fault the
-			// aggregate quarantine exists for. Receiving a struct is what the
-			// sixteenth slice admits; building one is not.
-			name: "a_struct_built_in_this_frame_beside_a_branch",
-			source: `
-struct Box:
-    value: []u8
 
-func build(flag: Bool) -> Box
-uses alloc, mem:
-    var raw: []u8 = core.make_u8(4)
-    raw[0] = 7
-    let box: Box = Box(value: raw)
-    if flag:
-        return box
-    return box
-
-func main() -> Int
-uses alloc, mem:
-    let box: Box = build(true)
-    return box.value[0] - 7
-`,
-		},
-		{
-			// The struct is received, but then leaves the frame. The plan
-			// frees the allocation at this frame's exits while the alias
-			// travels out in the struct, which is one claimant too many.
-			name: "a_received_struct_returned_from_one_arm",
-			source: `
-struct Box:
-    value: []u8
-
-func wrap(value: []u8) -> Box:
-    return Box(value: value)
-
-func build(flag: Bool) -> Box
-uses alloc, mem:
-    var raw: []u8 = core.make_u8(4)
-    raw[0] = 7
-    let box: Box = wrap(raw)
-    if flag:
-        return box
-    return box
-
-func main() -> Int
-uses alloc, mem:
-    let box: Box = build(true)
-    return box.value[0] - 7
-`,
-		},
-		{
-			// The owner is born inside the loop body, so its scope ends at a
-			// block edge rather than at a function exit and the plan frees it
-			// per iteration. That is a different argument from the one this
-			// proof makes and is the next slice's, not this one's.
-			name: "an_owner_born_inside_a_loop_body",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var i: Int = 0
-    var total: Int = 0
-    while i < 4:
-        var a: []u8 = core.make_u8(4)
-        a[0] = 1
-        total = total + a[0]
-        i = i + 1
-    return total - 4
-`,
-		},
-		{
-			// The owner leaves through one arm and not the other, so one exit
-			// must free it and the other must not. That is precisely the
-			// disagreement this carve-out exists to avoid adjudicating.
-			name: "an_owner_returned_from_one_arm",
-			source: `
-func build(flag: Bool) -> []u8
-uses alloc, mem:
-    var xs: []u8 = core.make_u8(4)
-    xs[0] = 7
-    if flag:
-        return xs
-    return xs
-
-func main() -> Int
-uses alloc, mem:
-    var xs: []u8 = build(true)
-    var first: Int = xs[0]
-    drop(xs)
-    return first - 7
-`,
-		},
-		{
-			// One explicit release beside one planned release. Both are sound
-			// on their own; their interaction in a single frame has not been
-			// measured, and the first `drop` statement takes the function out
-			// of the carve-out entirely.
-			name: "an_explicit_drop_beside_a_planned_one",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var flag: Bool = true
-    var xs: []u8 = core.make_u8(4)
-    var ys: []u8 = core.make_u8(4)
-    xs[0] = 7
-    ys[0] = 7
-    var total: Int = 0
-    if flag:
-        total = xs[0] + ys[0]
-    drop(ys)
-    return total - 14
-`,
-		},
 		{
 			// A `try` does leave this frame, on an edge the cleanup plan
 			// records as its own rather than as one of the function's exits.

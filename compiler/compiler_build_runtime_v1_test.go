@@ -4,6 +4,7 @@ import (
 	"context"
 	debugelf "debug/elf"
 	"encoding/binary"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,65 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
 )
+
+func TestIslandNativeProductCannotDowngradeRuntimeTrustV2(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		"linux-x64", tobj.ObjectRequirementIslandBackingV1,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := &Object{Target: "linux-x64", RequirementProfile: &profile,
+		Relocs: []tobj.Reloc{{Kind: tobj.RelocImportCallRel32, Name: "libc.so.6:puts"}}}
+	for _, ordinary := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ordinary-%t", ordinary), func(t *testing.T) {
+			err := linkNativeProductV1(filepath.Join(t.TempDir(), "forbidden"),
+				nativeBuildTarget{triple: "linux-x64"}, []*Object{object}, "main", ordinary)
+			if err == nil || !strings.Contains(err.Error(),
+				"dynamic ELF runtime trust image is not permitted") {
+				t.Fatalf("Island dynamic downgrade: %v", err)
+			}
+		})
+	}
+}
+
+func TestIslandNativeProductRequirementClosureV2(t *testing.T) {
+	for _, requirement := range []tobj.ObjectRequirementV1{
+		0, tobj.ObjectRequirementUsesMemoryV1,
+		tobj.ObjectRequirementKernelMemrtV1, tobj.ObjectRequirementIslandBackingV1,
+	} {
+		profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", requirement)
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects := []*Object{nil, {}, {RequirementProfile: &profile}}
+		if got := objectsRequireIslandBackingV1(objects); got !=
+			(requirement == tobj.ObjectRequirementIslandBackingV1 ||
+				requirement == tobj.ObjectRequirementKernelMemrtV1) {
+			t.Fatalf("Island requirement %#x = %t", requirement, got)
+		}
+	}
+}
+
+func TestIslandNativeProductKernelCompanionCannotDowngradeV2(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		"linux-x64", tobj.ObjectRequirementKernelMemrtV1,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := &Object{Target: "linux-x64", RequirementProfile: &profile,
+		Relocs: []tobj.Reloc{
+			{Kind: tobj.RelocImportCallRel32, Name: "libc.so.6:puts"},
+			{Kind: tobj.RelocCallRel32, Name: runtimeabi.MemoryRuntimeIslandNewV2Symbol},
+		}}
+	err = linkNativeProductV1(filepath.Join(t.TempDir(), "forbidden"),
+		nativeBuildTarget{triple: "linux-x64"}, []*Object{object}, "main", true)
+	if err == nil || !strings.Contains(err.Error(),
+		"dynamic ELF runtime trust image is not permitted") {
+		t.Fatalf("Kernel Island dynamic downgrade: %v", err)
+	}
+}
 
 func TestKernelMemrtMaintenanceGeneratedRequirementAxesAreIndependent(t *testing.T) {
 	memoryOnly := compilerGeneratedObjectRequirementsV1(false, false, true, false)

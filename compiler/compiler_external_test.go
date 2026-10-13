@@ -12,6 +12,7 @@ import (
 	"testing"
 	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/memoryfacts"
+	"tetra_language/compiler/internal/testkit"
 )
 
 // ---- explain_reports_alloc_test.go ----
@@ -2738,9 +2739,29 @@ uses alloc, islands, mem:
 		EmitMemoryReport: true,
 		EmitAllocReport:  true,
 	})
-	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
-		t.Fatalf("native Island build error = %v, want ISLANDV2001", err)
+	if err != nil {
+		t.Fatalf("closed Auto Island build: %v", err)
 	}
+	raw, err := os.ReadFile(outPath + ".memory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var header struct {
+		SchemaVersion string `json:"schema_version"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		t.Fatal(err)
+	}
+	if header.SchemaVersion != "tetra.memory-report.v2" {
+		t.Fatalf("Island report schema=%q, want tetra.memory-report.v2", header.SchemaVersion)
+	}
+	if !decodeMemoryReportTestProjection(t, raw).hasPLIRSourceFact {
+		t.Fatal("Island report has no checked PLIR source fact")
+	}
+	if raw, err := os.ReadFile(outPath + ".alloc.json"); err != nil || !json.Valid(raw) {
+		t.Fatalf("Island allocation report is missing or invalid JSON: %v", err)
+	}
+	testkit.RequireIslandNativeReleaseV2(t, outPath, 7, "")
 }
 
 func TestBuildExplainReportsMachineScalarBackendPath(t *testing.T) {

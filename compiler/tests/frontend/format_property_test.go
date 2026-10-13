@@ -16,9 +16,10 @@ import (
 
 func TestFormatSourceIdempotencePropertySuite(t *testing.T) {
 	fixtures := map[string]string{
-		"function":       "func main() -> Int:\n    return 42\n",
-		"comments":       "// property fixture\nfunc main() -> Int:\n    // stable body\n    return 0\n",
-		"control_escape": "func main() -> String:\n    return \"\b\"\n",
+		"function":        "func main() -> Int:\n    return 42\n",
+		"comments":        "// property fixture\nfunc main() -> Int:\n    // stable body\n    return 0\n",
+		"inline_comments": "func main() -> Int: // entry\n    return 42 // result\n",
+		"control_escape":  "func main() -> String:\n    return \"\b\"\n",
 		"view": `state CounterState:
     var count: Int = 0
 
@@ -63,7 +64,7 @@ func TestFormatSourceUsesParserSupportedStringEscapes(t *testing.T) {
 	}
 }
 
-func TestFormatSourcePropertySuiteCoversCommentRejectionAndMalformedInput(
+func TestFormatSourcePropertySuiteCoversMalformedCommentsAndInput(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -75,10 +76,10 @@ func TestFormatSourcePropertySuiteCoversCommentRejectionAndMalformedInput(
 		wantColumn  int
 	}{
 		{
-			name:        "inline_comment",
-			src:         "func main() -> Int:\n    return 0 // trailing\n",
-			wantCode:    "TETRA_FMT001",
-			wantMessage: "inline comments are not supported",
+			name:        "unterminated_comment",
+			src:         "func main() -> Int:\n    return 0 /* trailing\n",
+			wantCode:    "TETRA0001",
+			wantMessage: "unterminated block comment",
 			wantLine:    2,
 			wantColumn:  14,
 		},
@@ -132,17 +133,11 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 		filepath.Join(repoRoot, "__rt"),
 		filepath.Join(repoRoot, "compiler", "selfhostrt"),
 	}
-	type corpusResult struct {
-		formatted int
-		skipped   int
-	}
-	results := map[string]corpusResult{}
-
 	for _, root := range roots {
 		root := root
 		t.Run(filepath.ToSlash(root), func(t *testing.T) {
 			files := tetraCorpusFiles(t, root)
-			result := corpusResult{}
+			formatted := 0
 			for _, path := range files {
 				raw, err := os.ReadFile(path)
 				if err != nil {
@@ -154,13 +149,6 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 				}
 				once, err := compiler.FormatSource(raw, path)
 				if err != nil {
-					if strings.Contains(
-						err.Error(),
-						"inline comments are not supported",
-					) {
-						result.skipped++
-						continue
-					}
 					t.Fatalf("format %s: %v", path, err)
 				}
 				after, err := compiler.ParseFile(once, path)
@@ -189,16 +177,15 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 				if string(twice) != string(once) {
 					t.Fatalf("format not idempotent for %s", path)
 				}
-				result.formatted++
+				if !reflect.DeepEqual(formatCommentTexts(t, raw), formatCommentTexts(t, once)) {
+					t.Fatalf("comments changed for %s", path)
+				}
+				formatted++
 			}
-			if result.formatted == 0 {
-				t.Fatalf(
-					"no format-compatible corpus files under %s (skipped %d)",
-					root,
-					result.skipped,
-				)
+			if formatted == 0 {
+				t.Fatalf("no format-compatible corpus files under %s", root)
 			}
-			results[root] = result
+			t.Logf("formatted %d source files without skips", formatted)
 		})
 	}
 }
@@ -237,6 +224,12 @@ func formatSemanticValue(value reflect.Value) any {
 				continue
 			}
 			fieldValue := formatSemanticValue(value.Field(index))
+			if field.Name == "Uses" && value.Field(index).Type() == reflect.TypeOf([]string{}) {
+				// Effect declarations are sets. The printer sorts protocol effects.
+				uses := append([]string(nil), value.Field(index).Interface().([]string)...)
+				sort.Strings(uses)
+				fieldValue = formatSemanticValue(reflect.ValueOf(uses))
+			}
 			if field.Name == "Name" && value.Field(index).Kind() == reflect.String {
 				fieldValue = formatSemanticClosureName(value.Field(index).String())
 			}
@@ -317,7 +310,8 @@ func tetraCorpusFiles(t *testing.T, root string) []string {
 		if d.IsDir() {
 			return nil
 		}
-		if filepath.Ext(path) == ".tetra" {
+		// Capsule.t4 uses the manifest grammar, not the source grammar.
+		if compiler.IsSourceFile(path) && filepath.Base(path) != compiler.CapsuleFileName {
 			files = append(files, path)
 		}
 		return nil
@@ -327,7 +321,7 @@ func tetraCorpusFiles(t *testing.T, root string) []string {
 	}
 	sort.Strings(files)
 	if len(files) == 0 {
-		t.Fatalf("no .tetra files under %s", root)
+		t.Fatalf("no supported source files under %s", root)
 	}
 	return files
 }

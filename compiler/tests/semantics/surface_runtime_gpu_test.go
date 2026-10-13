@@ -213,7 +213,7 @@ uses alloc, capability, mem, surface:
         return 60
     return result
 `
-	stdout, code := buildAndRunSurfaceScene(t, src)
+	stdout, code := buildAndRunSurfaceSceneIsolated(t, src)
 	switch code {
 	case 42:
 		t.Log("preferred Vulkan device presented both headless frames and held the device")

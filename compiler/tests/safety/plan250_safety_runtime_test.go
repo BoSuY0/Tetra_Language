@@ -756,7 +756,7 @@ func hasPlan250BudgetGuardBefore(fn compiler.IRFunc, chargedIdx int) bool {
 	if !policy.HasBudget {
 		return false
 	}
-	for guardStart := chargedIdx - 8; guardStart >= 0 && guardStart >= chargedIdx-16; guardStart-- {
+	for guardStart := chargedIdx - 8; guardStart >= 0 && guardStart >= chargedIdx-32; guardStart-- {
 		if !matchesPlan250BudgetGuardAt(
 			fn.Instrs,
 			guardStart,
@@ -767,8 +767,15 @@ func hasPlan250BudgetGuardBefore(fn compiler.IRFunc, chargedIdx int) bool {
 		}
 		guardEnd := guardStart + 8
 		for i := guardEnd; i < chargedIdx; i++ {
-			if fn.Instrs[i].Kind != ir.IRLoadLocal {
+			if fn.Instrs[i].Kind != ir.IRLoadLocal || fn.Instrs[i].Local == policy.BudgetLocal {
 				return false
+			}
+			if i+2 < chargedIdx && fn.Instrs[i+1].Kind == ir.IRConstI32 {
+				if fn.Instrs[i+1].Imm != 0 || fn.Instrs[i+2].Kind != ir.IRStoreLocal ||
+					fn.Instrs[i+2].Local != fn.Instrs[i].Local {
+					return false
+				}
+				i += 2
 			}
 		}
 		return true

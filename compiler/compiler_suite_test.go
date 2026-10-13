@@ -12521,7 +12521,7 @@ func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
 		{name: "debug", opt: BuildOptions{Jobs: 1, IslandsDebug: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			requireIslandPhysicalBindingDiagnostic(t, src, tc.opt)
+			requireIslandAutoNativeV2(t, src, tc.opt, 7, "")
 		})
 	}
 }
@@ -12542,7 +12542,7 @@ func TestBuildIslandsDebugOverflowFails(t *testing.T) {
 		ir.IRIslandMakeSliceU8,
 		ir.IRIslandFree,
 	)
-	requireIslandPhysicalBindingDiagnostic(
+	requireIslandAutoFatalV2(
 		t,
 		src,
 		BuildOptions{Jobs: 1, IslandsDebug: true},
@@ -19834,11 +19834,9 @@ func dialTCP4LocalhostOrTargetExit(
 	for ctx.Err() == nil {
 		select {
 		case err := <-waitCh:
-			return nil, &targetWaitResult{
-					err: err,
-				}, fmt.Errorf(
-					"target process exited before accepting TCP connections",
-				)
+			return nil, &targetWaitResult{err: err}, fmt.Errorf(
+				"target process exited before accepting TCP connections",
+			)
 		default:
 		}
 
@@ -19853,11 +19851,9 @@ func dialTCP4LocalhostOrTargetExit(
 		select {
 		case err := <-waitCh:
 			timer.Stop()
-			return nil, &targetWaitResult{
-					err: err,
-				}, fmt.Errorf(
-					"target process exited before accepting TCP connections",
-				)
+			return nil, &targetWaitResult{err: err}, fmt.Errorf(
+				"target process exited before accepting TCP connections",
+			)
 		case <-ctx.Done():
 			timer.Stop()
 		case <-timer.C:
@@ -32673,7 +32669,8 @@ uses alloc, islands, mem:
 		ir.IRIslandMakeSliceU8,
 		ir.IRIslandFree,
 	)
-	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{})
+	requireIslandAutoRefusalV2(t, src, BuildOptions{Jobs: 1},
+		"{source}:12:27: 'core.island_make_u8' is only allowed in unsafe blocks")
 }
 
 func TestTetraBug0050MatchExpressionCollectsTypedTaskRuntimeSymbols(t *testing.T) {

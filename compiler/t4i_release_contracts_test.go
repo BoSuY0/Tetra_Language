@@ -510,9 +510,13 @@ pub func maybe_dispose<T>(
     value: consume []u8,
     flag: Bool
 ) -> Int:
-    if flag:
+    let callback: fn(Bool) -> Bool = zflag
+    if callback(flag):
         drop(value)
     return 0
+
+pub func zflag(value: Bool) -> Bool:
+    return value
 `), "lib/generic_buffers.t4")
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
@@ -521,7 +525,7 @@ pub func maybe_dispose<T>(
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if len(report.Functions) != 1 ||
+	if len(report.Functions) != 2 ||
 		report.Functions[0].Contract.ReleaseLifecycleUnsupported !=
 			semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
 		t.Fatalf("generic template quarantine = %#v", report.Functions)
@@ -1149,11 +1153,15 @@ module lib.buffers
 
 pub func dispose_branch(value: consume []u8, flag: Bool) -> Int
 uses mem:
-    if flag:
+    let callback: fn(Bool) -> Bool = zflag
+    if callback(flag):
         drop(value)
     else:
         drop(value)
     return 0
+
+pub func zflag(value: Bool) -> Bool:
+    return value
 `), "lib/buffers.t4")
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
@@ -1162,7 +1170,7 @@ uses mem:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if len(report.Functions) != 1 ||
+	if len(report.Functions) != 2 ||
 		report.Functions[0].Contract.ReleaseLifecycleUnsupported !=
 			semantics.ReleaseLifecycleUnsupportedControlFlowV1 {
 		t.Fatalf("generated control-flow quarantine = %#v", report.Functions)
@@ -1260,9 +1268,13 @@ module lib.callbacks
 pub func branch(flag: Bool) -> Int
 uses alloc, mem:
     let bytes: []u8 = core.make_u8(1)
-    if flag:
+    let callback: fn(Bool) -> Bool = zflag
+    if callback(flag):
         drop(bytes)
     return 0
+
+pub func zflag(value: Bool) -> Bool:
+    return value
 `), "lib/callbacks.t4")
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)

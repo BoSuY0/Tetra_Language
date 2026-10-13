@@ -31,11 +31,34 @@ func TestMain(m *testing.M) {
 }
 
 func buildAndRunSurfaceScene(t *testing.T, src string) (string, int) {
+	return buildAndRunSurfaceSceneWithSession(
+		t,
+		src,
+		surfaceSceneSession,
+		surfaceSceneRoot,
+	)
+}
+
+func buildAndRunSurfaceSceneIsolated(t *testing.T, src string) (string, int) {
+	return buildAndRunSurfaceSceneWithSession(
+		t,
+		src,
+		compiler.NewIncrementalBuildSession(),
+		t.TempDir(),
+	)
+}
+
+func buildAndRunSurfaceSceneWithSession(
+	t *testing.T,
+	src string,
+	session *compiler.IncrementalBuildSession,
+	root string,
+) (string, int) {
 	t.Helper()
-	testkit.WriteFiles(t, surfaceSceneRoot, map[string]string{"app/main.t4": src})
-	entry := filepath.Join(surfaceSceneRoot, "app", "main.t4")
-	out := filepath.Join(surfaceSceneRoot, "surface-scene")
-	if _, err := surfaceSceneSession.BuildFileWithStatsOpt(
+	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": src})
+	entry := filepath.Join(root, "app", "main.t4")
+	out := filepath.Join(root, "surface-scene")
+	if _, err := session.BuildFileWithStatsOpt(
 		entry,
 		out,
 		"linux-x64",

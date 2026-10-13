@@ -62,9 +62,9 @@ func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 	}
 	for _, name := range []string{"pass", "relay"} {
 		fn := findIRFuncForMemoryTest(t, result.Program.Funcs, name)
-		if fn.ParamSlots != 3 || fn.ReturnSlots != 3 {
+		if fn.ParamSlots != 5 || fn.ReturnSlots != 3 {
 			t.Fatalf(
-				"%s physical ABI = %d params -> %d returns, want 3 -> 3",
+				"%s physical ABI = %d params -> %d returns, want 5 -> 3",
 				name,
 				fn.ParamSlots,
 				fn.ReturnSlots,
@@ -73,21 +73,25 @@ func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 		if fn.CallABIDigest == "" || !fn.RequiresCallABIDigest {
 			t.Fatalf("%s has no authenticated physical call ABI: %#v", name, fn)
 		}
+		if !fn.RequiresMemDomain || fn.MemoryDomainLocal != 0 ||
+			fn.AllocatorAuthorityLocal != 1 || fn.SourceValueBaseLocal != 2 {
+			t.Fatalf("%s has no authenticated hidden Memory pair", name)
+		}
 		if fn.CallABIDigest == callabi.LinuxX64CallABISchemaV2 {
 			t.Fatalf("%s stored schema instead of call ABI digest", name)
 		}
 	}
 	relay := findIRFuncForMemoryTest(t, result.Program.Funcs, "relay")
-	if relay.LocalSlots < 4 {
+	if relay.LocalSlots < 6 {
 		t.Fatalf("relay local frame did not shift past hidden token: %#v", relay)
 	}
 	assertPhysicalOwnerTokenCallForMemoryTest(t, relay, "pass")
 	assertHiddenParamTokenIsNotOverwrittenForMemoryTest(
 		t,
 		findIRFuncForMemoryTest(t, result.Program.Funcs, "pass"),
-		2,
+		4,
 	)
-	assertCallResultTokenRelayedForMemoryTest(t, relay, "pass", 2)
+	assertCallResultTokenRelayedForMemoryTest(t, relay, "pass", 4)
 	mainFn := findIRFuncForMemoryTest(t, result.Program.Funcs, "main")
 	assertPhysicalOwnerTokenCallForMemoryTest(t, mainFn, "relay")
 
@@ -635,9 +639,9 @@ func assertPhysicalOwnerTokenCallForMemoryTest(
 		if instr.Kind != ir.IRCall || instr.Name != target {
 			continue
 		}
-		if instr.ArgSlots != 3 || instr.RetSlots != 3 {
+		if instr.ArgSlots != 5 || instr.RetSlots != 3 || !instr.RequiresMemDomain {
 			t.Fatalf(
-				"%s call to %s physical ABI = %d args -> %d returns, want 3 -> 3",
+				"%s call to %s physical ABI = %d args -> %d returns, want 5 -> 3",
 				fn.Name,
 				target,
 				instr.ArgSlots,
@@ -708,11 +712,15 @@ func TestLinuxX64ScopedIslandFinalizersRunExactlyOnce(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 	tests := []struct {
-		name string
-		src  string
+		name       string
+		src        string
+		autoNative bool
+
+		autoRefusal string
 	}{
 		{
-			name: "drop with live slice",
+			name:       "drop with live slice",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -723,7 +731,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "explicit drop path",
+			name:       "explicit drop path",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -734,7 +743,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "aggregate slice leaf cleanup",
+			name:       "aggregate slice leaf cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -750,7 +760,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "implicit optional slice payload cleanup",
+			name:       "implicit optional slice payload cleanup",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -763,7 +774,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "if-let payload alias cleanup",
+			name:       "if-let payload alias cleanup",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -780,7 +792,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "enum slice payload cleanup",
+			name:       "enum slice payload cleanup",
+			autoNative: true,
 			src: `
 enum MaybeBytes:
     case some([]u8)
@@ -797,7 +810,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "enum match payload alias cleanup",
+			name:       "enum match payload alias cleanup",
+			autoNative: true,
 			src: `
 enum MaybeBytes:
     case some([]u8)
@@ -820,6 +834,9 @@ uses alloc, islands, mem:
 `,
 		},
 		{
+			autoRefusal: "lower: canonical release lowering main unsupported " +
+				"release lifecycle unsupported: control flow",
+
 			name: "match expression result cleanup",
 			src: `
 enum Choice:
@@ -890,7 +907,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "implicit optional aggregate payload cleanup",
+			name:       "implicit optional aggregate payload cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -907,7 +925,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "direct implicit optional aggregate payload cleanup",
+			name:       "direct implicit optional aggregate payload cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -923,7 +942,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "aggregate field owner rebind cleanup",
+			name:       "aggregate field owner rebind cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -995,7 +1015,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "aggregate argument borrowed return cleanup",
+			name:       "aggregate argument borrowed return cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -1236,7 +1257,8 @@ uses alloc, capability, islands, mem:
 `,
 		},
 		{
-			name: "simultaneous inout slice owner swap cleanup",
+			name:       "simultaneous inout slice owner swap cleanup",
+			autoNative: true,
 			src: `
 func swap(left: inout []u8, right: inout []u8) -> Int:
     let temporary: []u8 = left
@@ -1258,7 +1280,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "consume island helper invalidates dependent slice",
+			name:       "consume island helper invalidates dependent slice",
+			autoNative: true,
 			src: `
 func dispose(isl: consume island) -> Int:
     drop(isl)
@@ -1304,7 +1327,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "branch-sensitive slice owner cleanup",
+			name:       "branch-sensitive slice owner cleanup",
+			autoNative: true,
 			src: `
 func cleanup(flag: Bool) -> Int
 uses alloc, islands, mem:
@@ -1326,6 +1350,9 @@ uses alloc, islands, mem:
 `,
 		},
 		{
+			autoRefusal: "lower: canonical release lowering main unsupported " +
+				"non-leaf assignment release",
+
 			name: "slice owner survives island handle rebind",
 			src: `
 func main() -> Int
@@ -1342,7 +1369,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "reachable deferred drop",
+			name:       "reachable deferred drop",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -1354,7 +1382,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "unreachable deferred drop",
+			name:       "unreachable deferred drop",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -1366,7 +1395,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "deferred drop before early return",
+			name:       "deferred drop before early return",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
@@ -1387,6 +1417,16 @@ uses alloc, islands, mem:
 				ir.IRIslandNew,
 				ir.IRIslandFree,
 			)
+			if tc.autoNative {
+				requireIslandAutoNativeV2(t, tc.src,
+					BuildOptions{Jobs: 1, IslandsDebug: true}, 0, "")
+				return
+			}
+			if tc.autoRefusal != "" {
+				requireIslandAutoRefusalV2(t, tc.src,
+					BuildOptions{Jobs: 1, IslandsDebug: true}, tc.autoRefusal)
+				return
+			}
 			requireIslandPhysicalBindingDiagnostic(
 				t,
 				tc.src,

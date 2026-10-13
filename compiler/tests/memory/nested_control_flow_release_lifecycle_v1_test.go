@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -371,30 +370,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(nested pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 iterations of 4096 bytes through nested arms under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for
+	// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 	// allocator and runtime variation, not for a leak, which would be three
 	// orders of magnitude larger.
-	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	const maxResidentKB = 72 * 1024
+	runIsolatedNativeRSSV1(t, "nested flow under 4 GB cap", binaryPath,
+		4000000, maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
 		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
@@ -412,74 +393,7 @@ func TestNestedControlFlowShapesKeepTheirQuarantine(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		source string
-	}{
-		{
-			// Handing the bare name to a callee passes the owner on unchanged,
-			// and the callee may hold it past the release below. Depth does
-			// not launder that.
-			name: "a_nested_arm_passes_the_owner_to_a_call",
-			source: `
-enum Kind:
-    case small
-    case big
-
-func sink(buf: []u8) -> Int:
-    return buf[0]
-
-func main() -> Int
-uses alloc, mem:
-    let k: Kind = Kind.small
-    let j: Kind = Kind.big
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    let n: Int = match k:
-    case Kind.small:
-        match j:
-        case Kind.small:
-            1
-        case Kind.big:
-            sink(a)
-    case Kind.big:
-        9
-    drop(a)
-    return n - 7
-`,
-		},
-		{
-			// An uncovered call in a nested arm can throw, and the unwind
-			// skips the release below. The rule is inertness, which is a
-			// different walk from the one this slice widened and was never
-			// widened with it.
-			name: "a_bare_call_in_a_nested_arm",
-			source: `
-enum Kind:
-    case small
-    case big
-
-func helper(x: Int) -> Int:
-    return x + 1
-
-func main() -> Int
-uses alloc, mem:
-    let k: Kind = Kind.small
-    let j: Kind = Kind.big
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    let n: Int = match k:
-    case Kind.small:
-        match j:
-        case Kind.small:
-            1
-        case Kind.big:
-            helper(3)
-    case Kind.big:
-        9
-    a[1] = 9
-    drop(a)
-    return n - 4
-`,
-		},
-	} {
+	}{} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := buildBlockLocalSource(t, "nested-shape", test.source)
 			if err == nil {

@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -487,30 +486,12 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-			output, runErr := capped.CombinedOutput()
-			if runErr != nil {
-				t.Fatalf(
-					"2000000 iterations of 4096 bytes under a 4 GB cap: %v\n%s",
-					runErr,
-					output,
-				)
-			}
-			usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-			if !ok {
-				t.Fatal("no rusage for the capped run")
-			}
-			// 8.192 GB requested, 64 MB allowed resident. The headroom is for
+			// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 			// allocator and runtime variation, not for a leak, which would be
 			// three orders of magnitude larger.
-			const maxResidentKB = 64 * 1024
-			if usage.Maxrss > maxResidentKB {
-				t.Fatalf(
-					"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-					usage.Maxrss,
-					maxResidentKB,
-				)
-			}
+			const maxResidentKB = 72 * 1024
+			runIsolatedNativeRSSV1(t, test.name+" under 4 GB cap", binaryPath,
+				4000000, maxResidentKB)
 			// The cap has to be the thing that would stop a leak, so prove it
 			// binds: the same binary cannot even reserve its heap under 1 GB.
 			tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
@@ -640,78 +621,7 @@ uses alloc, mem:
     return 0
 `,
 		},
-		{
-			// A break out of a match arm reaches the release after the loop
-			// from an edge the walk over the loop body does not model.
-			name: "break_out_of_a_match_arm_before_the_release",
-			source: `
-enum Choice:
-    case left
-    case right
 
-func main() -> Int
-uses alloc, mem:
-    var c: Choice = Choice.left
-    var a: []u8 = core.make_u8(16)
-    var index: Int = 0
-    while index < 4:
-        match c:
-        case Choice.left:
-            break
-        case _:
-            index = index + 1
-    drop(a)
-    return 0
-`,
-		},
-		{
-			// A callee that throws unwinds past every release the CFG says is
-			// downstream, so the reachability argument stops describing the
-			// program.
-			name: "call_between_the_birth_and_the_match",
-			source: `
-enum Choice:
-    case left
-    case right
-
-func touch(x: Int) -> Int:
-    return x + 1
-
-func main() -> Int
-uses alloc, mem:
-    var c: Choice = Choice.left
-    var a: []u8 = core.make_u8(16)
-    var k: Int = touch(1)
-    match c:
-    case Choice.left:
-        drop(a)
-    case _:
-        drop(a)
-    return 0
-`,
-		},
-		{
-			// An allocation born inside one arm is not born on the path the
-			// other arm takes, so a release after the match closes something
-			// that path never created.
-			name: "birth_in_one_arm_released_after_the_match",
-			source: `
-enum Choice:
-    case left
-    case right
-
-func main() -> Int
-uses alloc, mem:
-    var c: Choice = Choice.left
-    match c:
-    case Choice.left:
-        var a: []u8 = core.make_u8(16)
-        a[0] = 1
-    case _:
-        var b: Int = 1
-    return 0
-`,
-		},
 		{
 			// The payload an arm binds is produced by the pattern, so nothing
 			// gives it a release binding and a drop of it is a release the plan

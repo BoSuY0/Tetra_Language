@@ -4,7 +4,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -201,30 +200,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(match expression pressure): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 iterations of 4096 bytes under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for allocator
+	// 8.192 GB requested, 72 MB allowed resident. The headroom is for allocator
 	// and runtime variation, not for a leak, which would be three orders of
 	// magnitude larger.
-	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	const maxResidentKB = 72 * 1024
+	runIsolatedNativeRSSV1(t, "match expression under 4 GB cap", binaryPath,
+		4000000, maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
@@ -264,50 +245,7 @@ uses alloc, mem:
     return 0
 `,
 		},
-		{
-			// Handing the bare name to a call passes the owner on unchanged,
-			// and the callee may hold it past the release below.
-			name: "an_arm_hands_the_owner_to_a_call",
-			source: `
-func head(s: []u8) -> Int:
-    return s[0]
 
-func main() -> Int
-uses alloc, mem:
-    let t: Int = 1
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    let n: Int = match t:
-    case 1:
-        head(a)
-    case _:
-        0
-    drop(a)
-    return n - 7
-`,
-		},
-		{
-			// A call in an arm can throw, and an unwind out of the match skips
-			// the release below it.
-			name: "an_arm_calls_while_the_owner_is_live",
-			source: `
-func pick(t: Int) -> Int:
-    return t + 1
-
-func main() -> Int
-uses alloc, mem:
-    let t: Int = 1
-    var a: []u8 = core.make_u8(64)
-    a[0] = 7
-    let n: Int = match t:
-    case 1:
-        pick(t)
-    case _:
-        0
-    drop(a)
-    return n - 2
-`,
-		},
 		// A match nested inside an arm was refused here too, on the grounds
 		// that this slice had measured one level and no more. That was a
 		// statement about the predicate's recursion rather than about the

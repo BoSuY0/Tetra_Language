@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
-	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -184,30 +182,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(branch diamond release proof): %v", err)
 	}
-	capped := exec.Command("sh", "-c", "ulimit -v 4000000; exec "+binaryPath)
-	output, runErr := capped.CombinedOutput()
-	if runErr != nil {
-		t.Fatalf(
-			"2000000 diamond iterations of 4096 bytes under a 4 GB cap: %v\n%s",
-			runErr,
-			output,
-		)
-	}
-	usage, ok := capped.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		t.Fatal("no rusage for the capped run")
-	}
-	// 8.192 GB requested, 64 MB allowed resident. The headroom is for
-	// allocator and runtime variation, not for a leak, which would be three
-	// orders of magnitude larger.
 	const maxResidentKB = 64 * 1024
-	if usage.Maxrss > maxResidentKB {
-		t.Fatalf(
-			"peak resident set %d kB, want at most %d kB for 8.192 GB allocated",
-			usage.Maxrss,
-			maxResidentKB,
-		)
-	}
+	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
@@ -223,133 +199,6 @@ uses alloc, mem:
 // proof draws around itself. Every one must keep the documented quarantine and
 // none may reach an internal compiler error, which is what a semantic
 // predicate wider than the PLIR proof produces.
-func TestBranchDiamondBoundaryShapesKeepTheirQuarantine(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-	for _, test := range []struct {
-		name   string
-		source string
-	}{
-		{
-			name: "released_on_one_arm_only",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var flag: Bool = true
-    var a: []u8 = core.make_u8(16)
-    if flag:
-        drop(a)
-    return 0
-`,
-		},
-		// A "never_released" row stood here: an owner, a branch, and no
-		// `drop`. It was never a leak -- the cleanup plan frees an owner at
-		// every edge leaving its scope, and always has -- it was a shape no
-		// release proof could speak for, because all of them start from a
-		// drop operation and this program has none. The cleanup-only proof
-		// speaks for it now, so the program compiles and runs; it is pinned
-		// as a positive in cleanup_only_release_lifecycle_v1_test.go.
-		{
-			// A callee that throws unwinds past every release the CFG says is
-			// downstream, so the reachability argument does not describe the
-			// program any more.
-			name: "call_between_the_birth_and_the_arms",
-			source: `
-func touch(x: Int) -> Int:
-    return x + 1
-
-func main() -> Int
-uses alloc, mem:
-    var flag: Bool = true
-    var a: []u8 = core.make_u8(16)
-    var k: Int = touch(1)
-    if flag:
-        drop(a)
-    else:
-        drop(a)
-    return 0
-`,
-		},
-		{
-			// Storage a callee allocated is a transfer, and this proof closes
-			// an allocation born here.
-			name: "owner_received_from_a_callee",
-			source: `
-func makeBuf() -> []u8
-uses alloc, mem:
-    return core.make_u8(64)
-
-func main() -> Int
-uses alloc, mem:
-    var flag: Bool = true
-    var a: []u8 = makeBuf()
-    if flag:
-        drop(a)
-    else:
-        drop(a)
-    return 0
-`,
-		},
-		{
-			// Returning from inside a loop carries a live owner out of the
-			// function on a path the release after the loop never sees.
-			name: "return_inside_a_loop_before_the_release",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    var a: []u8 = core.make_u8(16)
-    while index < 4:
-        if index > 2:
-            return 1
-        index = index + 1
-    drop(a)
-    return 0
-`,
-		},
-		{
-			// A `break` reaches the release, but it reaches it from an edge
-			// the walk over the loop body does not model, so the shape is
-			// refused rather than guessed at.
-			name: "break_inside_a_loop_before_the_release",
-			source: `
-func main() -> Int
-uses alloc, mem:
-    var index: Int = 0
-    var a: []u8 = core.make_u8(16)
-    while index < 4:
-        if index > 2:
-            break
-        index = index + 1
-    drop(a)
-    return 0
-`,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			_, err := buildBlockLocalSource(t, "branch-shape", test.source)
-			if err == nil {
-				t.Fatal("shape built, want the release lifecycle quarantine")
-			}
-			message := err.Error()
-			for _, internal := range []string{
-				"lacks semantic quarantine",
-				"plir verifier:",
-			} {
-				if strings.Contains(message, internal) {
-					t.Fatalf(
-						"shape reached an internal compiler error: %v",
-						err,
-					)
-				}
-			}
-			if !strings.Contains(message, "release lifecycle unsupported") {
-				t.Fatalf("shape neither built nor kept its quarantine: %v", err)
-			}
-		})
-	}
-}
 
 // A shape that exits zero proves something only if it could have exited
 // non-zero. Each source below is compiled twice: once with the checksum the

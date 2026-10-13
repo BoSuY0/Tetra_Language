@@ -15,25 +15,58 @@ import (
 )
 
 func TestCheckedInterfaceMaterializesInferredBorrowedResultOwnership(t *testing.T) {
-	file, err := ParseFile([]byte("module lib.resources\npub func frame_resources(builder: FrameResources) -> FrameResources:\n    return builder\n"), "resources.tetra")
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := "lib.resources.frame_resources"
-	checked := &semantics.CheckedProgram{
-		ReleaseABI: releasecontract.ReleaseABIV1,
-		Funcs:      []semantics.CheckedFunc{{Name: name, Module: file.Module, Decl: file.Funcs[0]}},
-		FuncSigs: map[string]semantics.FuncSig{name: {
-			Public: true, ParamNames: []string{"builder"}, ParamTypes: []string{"FrameResources"}, ParamOwnership: []string{""}, ParamSlots: 1,
-			ReturnType: "FrameResources", ReturnSlots: 1, ReturnRegionSummary: semantics.ReturnRegionSummary{"pixels": 0},
-		}},
-	}
-	raw, err := GenerateInterfaceFromCheckedProgram(file, checked)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(raw, []byte("-> borrow FrameResources:")) {
-		t.Fatalf("inferred borrowed result was not materialized in interface:\n%s", raw)
+	for _, test := range []struct {
+		name, parameter, result string
+		origin, unknown, borrow bool
+	}{
+		{"default_parameter", "", "", true, false, true},
+		{"borrow_parameter", "borrow", "", true, false, true},
+		{"consume_parameter", "consume", "", true, false, false},
+		{"frame_born", "", "", false, false, false},
+		{"unknown_origin", "", "", false, true, false},
+		{"proved_owned_result", "", "owned", true, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			parameter := test.parameter
+			if parameter != "" {
+				parameter += " "
+			}
+			source := "module lib.resources\n" +
+				"pub func frame_resources(builder: " + parameter + "FrameResources) " +
+				"-> FrameResources:\n    return builder\n"
+			file, err := ParseFile([]byte(source), "resources.tetra")
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := "lib.resources.frame_resources"
+			sig := semantics.FuncSig{
+				Public: true, ParamNames: []string{"builder"},
+				ParamTypes: []string{"FrameResources"}, ParamOwnership: []string{test.parameter},
+				ParamSlots: 1, ReturnType: "FrameResources", ReturnSlots: 1,
+				ReturnOwnership: test.result, ReturnRegionParam: -1,
+			}
+			if test.unknown {
+				sig.ReturnRegionParam = -2
+			}
+			if test.origin {
+				sig.ReturnRegionSummary = semantics.ReturnRegionSummary{"pixels": 0}
+			}
+			checked := &semantics.CheckedProgram{
+				ReleaseABI: releasecontract.ReleaseABIV1,
+				Funcs: []semantics.CheckedFunc{{
+					Name: name, Module: file.Module, Decl: file.Funcs[0],
+				}},
+				FuncSigs: map[string]semantics.FuncSig{name: sig},
+			}
+			raw, err := GenerateInterfaceFromCheckedProgram(file, checked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			borrow := bytes.Contains(raw, []byte("-> borrow FrameResources:"))
+			if borrow != test.borrow {
+				t.Fatalf("interface borrowed result = %t, want %t:\n%s", borrow, test.borrow, raw)
+			}
+		})
 	}
 }
 

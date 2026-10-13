@@ -562,29 +562,30 @@ test "math":
 	}
 }
 
-func TestFormatSourceRejectsInlineCommentsConservatively(t *testing.T) {
-	_, err := compiler.FormatSource(
+func TestFormatSourcePreservesInlineLineComments(t *testing.T) {
+	got, err := compiler.FormatSource(
 		[]byte("func main() -> Int:\n    return 0 // trailing\n"),
 		"main.tetra",
 	)
-	if err == nil {
-		t.Fatalf("expected comment-preservation diagnostic")
+	if err != nil {
+		t.Fatalf("FormatSource: %v", err)
 	}
-	if !strings.Contains(err.Error(), "inline comments are not supported") {
-		t.Fatalf("error = %v", err)
+	want := "func main() -> Int:\n    return 0 // trailing\n"
+	if string(got) != want {
+		t.Fatalf("formatted source:\n%s\nwant:\n%s", got, want)
 	}
 }
 
-func TestFormatSourceInlineCommentDiagnosticHasLocation(t *testing.T) {
+func TestFormatSourceUnterminatedBlockCommentDiagnosticHasLocation(t *testing.T) {
 	_, err := compiler.FormatSource(
-		[]byte("func main() -> Int:\n    return 0 // trailing\n"),
+		[]byte("func main() -> Int:\n    return 0 /* trailing\n"),
 		"main.tetra",
 	)
 	if err == nil {
 		t.Fatalf("expected comment-preservation diagnostic")
 	}
 	diag := compiler.DiagnosticFromError(err)
-	if diag.Code != "TETRA_FMT001" || diag.File != "main.tetra" || diag.Line != 2 ||
+	if diag.Code != "TETRA0001" || diag.File != "main.tetra" || diag.Line != 2 ||
 		diag.Column != 14 {
 		t.Fatalf("diagnostic = %#v", diag)
 	}

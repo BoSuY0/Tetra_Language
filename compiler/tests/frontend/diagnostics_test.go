@@ -320,9 +320,9 @@ func TestDiagnosticFromFlowTestSpanCRLFUnicode(t *testing.T) {
 		t.Fatalf("expected parse error")
 	}
 	diag := compiler.DiagnosticFromError(err)
-	if diag.File != "qa/span_unicode.tetra" || diag.Line != 2 || diag.Column != 8 {
+	if diag.File != "qa/span_unicode.tetra" || diag.Line != 2 || diag.Column != 12 {
 		t.Fatalf(
-			"position = %q:%d:%d, want qa/span_unicode.tetra:2:8",
+			"position = %q:%d:%d, want qa/span_unicode.tetra:2:12",
 			diag.File,
 			diag.Line,
 			diag.Column,
