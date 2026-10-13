@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"tetra_language/compiler"
 
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
@@ -953,9 +954,9 @@ func main() -> Int uses alloc, mem:
 	}
 }
 
-// The default lane has no sum release lifecycle: its binders keep refusing
+// The legacy lane has no sum release lifecycle: its binders keep refusing
 // the move or drop with the wording they always had.
-func TestSumPayloadMoveOutStaysRefusedOnDefaultLaneV1(t *testing.T) {
+func TestSumPayloadMoveOutStaysRefusedOnLegacyLaneV1(t *testing.T) {
 	for _, test := range sumPayloadMoveOutHeapShapesV1[:3] {
 		want := map[string]string{
 			"L01_match_payload_drop":             "drop requires owned allocation authority, got '[]u8'",
@@ -964,9 +965,10 @@ func TestSumPayloadMoveOutStaysRefusedOnDefaultLaneV1(t *testing.T) {
 		}[test.name]
 		t.Run(test.name, func(t *testing.T) {
 			source := sumPayloadMoveOutPreludeV1 + test.step + sumPayloadMoveOutLoopV1
-			_, err := buildDefaultLaneSourceV1(t, test.name, source)
+			_, err := buildConditionalConsumeJoinSourceV1(t, test.name, source,
+				compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("default-lane build error = %v, want %q", err, want)
+				t.Fatalf("legacy-lane build error = %v, want %q", err, want)
 			}
 		})
 	}

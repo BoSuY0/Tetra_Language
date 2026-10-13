@@ -384,12 +384,18 @@ func main() -> Int uses alloc, mem:
 		[]string{"build", "--target=linux-x64", "-o", autoOutput, sourcePath},
 		&stdout, &stderr,
 	)
-	if code == 0 ||
-		!strings.Contains(stderr.String(), "owned String cannot be stored in field 'name'") {
+	if code != 0 || stdout.String() != "Built: "+autoOutput+"\n" || stderr.Len() != 0 {
 		t.Fatalf("Auto build exit = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	if _, err := os.Stat(autoOutput); !os.IsNotExist(err) {
-		t.Fatalf("rejected Auto build wrote artifact: %v", err)
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		output, err := exec.CommandContext(
+			ctx, "prlimit", "--as=1638400000", "--", autoOutput,
+		).CombinedOutput()
+		if err != nil || len(output) != 0 {
+			t.Fatalf("Auto native result = %v, output %q", err, output)
+		}
 	}
 	stdout.Reset()
 	stderr.Reset()

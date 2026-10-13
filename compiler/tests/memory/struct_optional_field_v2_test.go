@@ -50,7 +50,7 @@ func TestStructOptionalFieldDefaultAndProducerBoundaryV3(t *testing.T) {
 		name, source, want string
 		defaultLane        bool
 	}{
-		{"default_unchanged", structOptionalFieldSourceV3, "aggregate transfer", true},
+		{"default_selects_v2", structOptionalFieldSourceV3, "", true},
 		{"returned_struct_refused", `struct S:
     data: []u8?
 func fill() -> []u8 uses alloc, mem:
@@ -67,7 +67,15 @@ func main() -> Int uses alloc, mem:
 		t.Run(test.name, func(t *testing.T) {
 			var err error
 			if test.defaultLane {
-				_, err = buildDefaultLaneSourceV1(t, test.name, test.source)
+				var binaryPath string
+				binaryPath, err = buildDefaultLaneSourceV1(t, test.name, test.source)
+				if err != nil {
+					t.Fatalf("selected V2 default build: %v", err)
+				}
+				if err := runUnderAddressSpaceCapV1(binaryPath, 1600000); err != nil {
+					t.Fatalf("selected V2 default native result: %v", err)
+				}
+				return
 			} else {
 				_, err = buildBlockLocalSource(t, test.name, test.source)
 			}

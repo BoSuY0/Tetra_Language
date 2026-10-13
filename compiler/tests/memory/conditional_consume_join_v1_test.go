@@ -339,7 +339,7 @@ func conditionalConsumeCatchLoopV1(n, modes int) string {
 // path at least 1500 times with a fresh 1 MiB owner, so a missing release
 // would hold 1500 MiB at once and is killed by the 1.6 GB cap (see the
 // control above); a release the consuming path also ran would free the same
-// owner twice. The default lane keeps each source refusal (decision D-02a).
+// owner twice. The default now selects the admitted V2 route as well.
 func TestConditionalConsumeJoinReleasesTheCatchSuccessEdgeNatively(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -423,11 +423,12 @@ func step(mode: Int) -> Int uses alloc, mem:
 ` + conditionalConsumeCatchLoopV1(6000, 4), ":17:5:"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := buildDefaultLaneSourceV1(t, test.name, test.source)
-			want := test.name + ".tetra" + test.refusal + " owned allocation 'xs' " +
-				conditionalConsumeJoinStillRefusedV1 + " (step)"
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("default build error = %v, want the source refusal %q", err, want)
+			defaultPath, err := buildDefaultLaneSourceV1(t, test.name, test.source)
+			if err != nil {
+				t.Fatalf("selected V2 default build: %v", err)
+			}
+			if err := runUnderAddressSpaceCapV1(defaultPath, 1600000); err != nil {
+				t.Fatalf("default keeping paths under the 1.6 GB cap: %v", err)
 			}
 			binaryPath, err := buildBlockLocalSource(t, test.name, test.source)
 			if err != nil {
@@ -440,15 +441,9 @@ func step(mode: Int) -> Int uses alloc, mem:
 	}
 }
 
-// Decision D-02a: the join release belongs to the explicit --memory-runtime-v2
-// lane only. The default lane sends these programs through the auto memory
-// runtime route, which checks them with the canonical release rules as well,
-// and each one keeps the source refusal it had before the join release
-// existed, at the same position. The L15 control shows that the default lane
-// does take that canonical route for this program family: its keeping path
-// releases 1500 owners of 1 MiB under the 1.6 GB cap, which the legacy lane
-// cannot.
-func TestConditionalConsumeJoinIsExplicitV2OnlyNatively(t *testing.T) {
+// The default and explicit V2 release each keeping path. The L15 legacy
+// control cannot release 1500 owners of 1 MiB under the same 1.6 GB cap.
+func TestConditionalConsumeJoinDefaultSelectsV2Natively(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -509,10 +504,12 @@ func TestConditionalConsumeJoinIsExplicitV2OnlyNatively(t *testing.T) {
 			":8:24: owned allocation 'xs' " + conditionalConsumeJoinStillRefusedV1 + " (step)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := buildDefaultLaneSourceV1(t, test.name, test.source)
-			if want := test.name + ".tetra" + test.refusal; err == nil ||
-				!strings.Contains(err.Error(), want) {
-				t.Fatalf("default build error = %v, want the source refusal %q", err, want)
+			defaultPath, err := buildDefaultLaneSourceV1(t, test.name, test.source)
+			if err != nil {
+				t.Fatalf("selected V2 default build: %v", err)
+			}
+			if err := runUnderAddressSpaceCapV1(defaultPath, 1600000); err != nil {
+				t.Fatalf("default keeping paths under the 1.6 GB cap: %v", err)
 			}
 			binaryPath, err := buildConditionalConsumeJoinSourceV1(
 				t, test.name, test.source, explicitV2)

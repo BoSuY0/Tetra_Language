@@ -13,6 +13,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/testkit"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -1015,9 +1016,12 @@ func main() -> Int uses alloc, mem:
 		sourcePath, filepath.Join(dir, "explicit"), "linux-x64",
 		BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeV2},
 	)
-	if autoErr == nil || explicitBuildErr == nil || autoErr.Error() != explicitBuildErr.Error() {
-		t.Fatalf("Auto build diagnostic = %v, explicit V2 = %v", autoErr, explicitBuildErr)
+	// Wave 8 selects the admitted V2 owned-String successor on Auto builds.
+	if autoErr != nil || explicitBuildErr != nil {
+		t.Fatalf("selected V2 build: Auto=%v explicit=%v", autoErr, explicitBuildErr)
 	}
+	testkit.RequireGlobalOwnedNativeReleaseV7(t, filepath.Join(dir, "auto"), 0, 1)
+	testkit.RequireGlobalOwnedNativeReleaseV7(t, filepath.Join(dir, "explicit"), 0, 1)
 	if _, legacyErr := BuildFileWithStatsOpt(
 		sourcePath, filepath.Join(dir, "legacy"), "linux-x64",
 		BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeLegacy},

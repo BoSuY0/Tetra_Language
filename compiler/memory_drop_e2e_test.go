@@ -858,7 +858,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "nested field match expression cleanup",
+			name:       "nested field match expression cleanup",
+			autoNative: true,
 			src: `
 enum Choice:
     case first
@@ -963,7 +964,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "borrowed return alias cleanup",
+			name:       "borrowed return alias cleanup",
+			autoNative: true,
 			src: `
 func view(xs: borrow []u8) -> borrow []u8:
     return xs.borrow()
@@ -979,7 +981,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "function-valued borrowed return alias cleanup",
+			name:       "function-valued borrowed return alias cleanup",
+			autoNative: true,
 			src: `
 func view(xs: borrow []u8) -> borrow []u8:
     return xs.borrow()
@@ -996,7 +999,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "struct borrowed return leaf cleanup",
+			name:       "struct borrowed return leaf cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -1036,7 +1040,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "function value aggregate argument borrowed return cleanup",
+			name:       "function value aggregate argument borrowed return cleanup",
+			autoNative: true,
 			src: `
 struct Box:
     bytes: []u8
@@ -1078,7 +1083,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "multi leaf borrowed return sibling precision",
+			name:       "multi leaf borrowed return sibling precision",
+			autoNative: true,
 			src: `
 struct Pair:
     left: []u8
@@ -1102,7 +1108,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "borrowed aggregate return source leaf reorder",
+			name:       "borrowed aggregate return source leaf reorder",
+			autoNative: true,
 			src: `
 struct Pair:
     left: []u8
@@ -1314,7 +1321,8 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "derived slice cleanup",
+			name:       "derived slice cleanup",
+			autoNative: true,
 			src: `
 func main() -> Int
 uses alloc, islands, mem:

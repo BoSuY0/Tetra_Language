@@ -436,7 +436,7 @@ func main() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     let p: P = P(name: "abc".copy())
     return p.name.len - 3
-`, "owned String cannot be stored in field 'name'"},
+`, ""},
 		{"string_field_local_escape", `struct P:
     name: String
 func make() -> P uses alloc, mem:
@@ -445,30 +445,30 @@ func make() -> P uses alloc, mem:
 func main() -> Int uses alloc, mem:
     let p: P = make()
     return p.name.len - 3
-`, "owned String cannot be stored in field 'name'"},
+`, ""},
 		{"string_field_assign", `struct P:
     name: String
 func main() -> Int uses alloc, mem:
     var p: P = P(name: "x")
     p.name = "abc".copy()
     return p.name.len - 3
-`, "owned String cannot be stored in 'p.name'"},
+`, ""},
 		{"string_optional", `func main() -> Int uses alloc, mem:
     let s: String? = "abc".copy()
     return 0
-`, "owned String cannot be stored in 's' of type 'str?'"},
+`, ""},
 		{"string_optional_return", `func f() -> String? uses alloc, mem:
     return "abc".copy()
 func main() -> Int uses alloc, mem:
     let s: String? = f()
     return 0
-`, "owned String cannot be stored in a 'str?' return value"},
+`, ""},
 		{"string_enum_payload", `enum E:
     case text(String)
 func main() -> Int uses alloc, mem:
     let e: E = E.text("abc".copy())
     return 0
-`, "owned String cannot be stored in an enum payload of 'E.text'"},
+`, ""},
 		{"string_match_arm_birth", `enum Choice:
     case left
     case right
@@ -1838,7 +1838,7 @@ func TestDefaultLaneInternalErrorProbesHaveSourceOutcomesV1(t *testing.T) {
     let s: String? = "abc".copy()
     return 0
 `,
-			"owned String cannot be stored in 's' of type 'str?'",
+			"",
 		},
 		{
 			"n22_match_string_copy",
@@ -1868,8 +1868,7 @@ func main() -> Int uses alloc, mem:
 			)
 			if err != nil {
 				t.Fatalf("default build: %v", err)
-			}
-			if code := aggregateExitCodeV1(defaultPath); code != 0 {
+			} else if code := aggregateExitCodeV1(defaultPath); code != 0 {
 				t.Fatalf("default run exit = %d, want 0", code)
 			}
 
@@ -6120,10 +6119,10 @@ func wrap<T>(x: consume T) -> T:
 		"linux-x64",
 		compiler.BuildOptions{Jobs: 1},
 	)
-	const defaultDiagnostic = "drop of owned allocation 'x' requires canonical release lowering"
-	if defaultErr == nil || !strings.Contains(defaultErr.Error(), defaultDiagnostic) {
-		t.Fatalf("default build error = %v, want %q", defaultErr, defaultDiagnostic)
+	if defaultErr != nil {
+		t.Fatalf("selected V2 default build: %v", defaultErr)
 	}
+	runIsolatedNativeRSSV1(t, t.Name(), defaultPath, 1600000, 256*1024)
 
 	v2Path := filepath.Join(dir, "v2")
 	_, err := compiler.BuildFileWithStatsOpt(

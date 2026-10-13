@@ -269,7 +269,7 @@ func TestBorrowReturnEffectiveParameterAuthoritiesV2(t *testing.T) {
 					"    return core.island_make_bool(owner, 2)\n",
 				false,
 			},
-			// The separate island_make-on-explicit-borrow call gate stays closed.
+			// Default keeps this call gate; explicit v2 follows the Wave 7 successor.
 			{
 				"borrow_island_allocation_call_gate",
 				"func view(owner: borrow island) -> borrow []u8 uses alloc, islands, mem:\n" +
@@ -338,6 +338,9 @@ func TestBorrowReturnEffectiveParameterAuthoritiesV2(t *testing.T) {
 			t.Run(lane+"/"+test.name, func(t *testing.T) {
 				checked, err := checkBorrowReturnSourceV2(borrowReturnFramePreludeV2+test.body, explicit)
 				if test.name == "borrow_island_allocation_call_gate" {
+					if requireIslandBorrowedMakeSuccessorV7(t, explicit, err) {
+						return
+					}
 					if err == nil || !strings.Contains(err.Error(),
 						"borrowed value derived from 'owner' cannot be passed to non-borrow parameter") {
 						t.Fatalf("check = %v, want the predecessor Island call refusal", err)

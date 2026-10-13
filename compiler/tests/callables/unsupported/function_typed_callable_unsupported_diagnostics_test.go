@@ -1,9 +1,12 @@
 package compiler_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"tetra_language/compiler"
 	"tetra_language/compiler/tests/callables/testkit"
 )
 
@@ -16,9 +19,10 @@ var (
 
 func TestBuildFunctionTypedCallableMVPRejectsUnsupportedForms(t *testing.T) {
 	cases := []struct {
-		name string
-		src  string
-		want string
+		name   string
+		src    string
+		want   string
+		legacy bool
 	}{
 		{
 			name: "generic literal binding with capture",
@@ -278,6 +282,7 @@ func main() -> Int:
 			want: ("heap-escaped function value captures mutable local 'total'; " +
 				"mutable by-reference captures require a proven lifetime and " +
 				"synchronization model"),
+			legacy: true,
 		},
 		{
 			name: "function typed global oversized ptr field capture reports resource escape diagnostic",
@@ -1164,6 +1169,22 @@ func main() -> Int:
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := buildOnly(t, tc.src)
+			if tc.legacy {
+				if err != nil {
+					t.Fatalf("selected V2 capture snapshot build: %v", err)
+				}
+				stdout, exit := buildAndRun(t, tc.src)
+				if stdout != "" || exit != 86 {
+					t.Fatalf("capture snapshot result = %q, %d; want empty stdout, 86", stdout, exit)
+				}
+				dir := t.TempDir()
+				input := filepath.Join(dir, "main.tetra")
+				if err := os.WriteFile(input, []byte(tc.src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				_, err = compiler.BuildFileWithStatsOpt(input, filepath.Join(dir, "legacy"),
+					"linux-x64", compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
+			}
 			if err == nil {
 				t.Fatalf("expected diagnostic containing %q", tc.want)
 			}

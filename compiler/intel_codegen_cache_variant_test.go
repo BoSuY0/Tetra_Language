@@ -184,7 +184,7 @@ func TestBuildFileWithExplicitIntelSelectionEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse target: %v", err)
 	}
-	opt := BuildOptions{Jobs: 1}
+	opt := BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeLegacy}
 	bound := mustIntelAVX2BoundCodegenSelection(t, tgt, opt)
 	selection, err := bound.Selection()
 	if err != nil {

@@ -240,6 +240,10 @@ func main() -> Int:
 }
 
 func buildOnly(t *testing.T, src string) error {
+	return buildOnlyWithOptionsV9(t, src, compiler.BuildOptions{Jobs: 1})
+}
+
+func buildOnlyWithOptionsV9(t *testing.T, src string, opt compiler.BuildOptions) error {
 	t.Helper()
 
 	tmp := t.TempDir()
@@ -249,7 +253,8 @@ func buildOnly(t *testing.T, src string) error {
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	return compiler.BuildFile(srcPath, outPath, "linux-x64")
+	_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	return err
 }
 
 func TestArrayMVPRejectsUnsupportedElementType(t *testing.T) {
@@ -1140,6 +1145,17 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := buildOnly(t, tt.src)
+			if tt.name == "string initializer must be literal" {
+				if err != nil {
+					t.Fatalf("selected V2 global String initializer: %v", err)
+				}
+				stdout, exit := buildAndRun(t, tt.src)
+				if stdout != "" || exit != 0 {
+					t.Fatalf("default result = %q, %d; want empty stdout, 0", stdout, exit)
+				}
+				err = buildOnlyWithOptionsV9(t, tt.src,
+					compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
+			}
 			if err == nil {
 				t.Fatalf("expected error containing %q, got nil", tt.want)
 			}
@@ -1208,6 +1224,17 @@ func main() -> Int:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := buildOnly(t, tt.src)
+			if tt.name == "property string initializer must be literal" {
+				if err != nil {
+					t.Fatalf("selected V2 property String initializer: %v", err)
+				}
+				stdout, exit := buildAndRun(t, tt.src)
+				if stdout != "" || exit != 0 {
+					t.Fatalf("default result = %q, %d; want empty stdout, 0", stdout, exit)
+				}
+				err = buildOnlyWithOptionsV9(t, tt.src,
+					compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
+			}
 			if err == nil {
 				t.Fatalf("expected error containing %q, got nil", tt.want)
 			}
@@ -1367,7 +1394,15 @@ uses alloc, islands, io, mem:
     return 0
 `
 	checkIslandSourceForTest(t, src)
-	requireIslandNativeBindingDiagnostic(t, src)
+	stdout, exit := buildAndRun(t, src)
+	if stdout != "O\n" || exit != 0 {
+		t.Fatalf("default scoped Island result = %q, %d; want O newline, 0", stdout, exit)
+	}
+	err := buildOnlyWithOptionsV9(t, src,
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("legacy scoped Island refusal = %v; want ISLANDV2001", err)
+	}
 }
 
 func TestDeferRunsWhenCanceledTaskCheckpoints(t *testing.T) {

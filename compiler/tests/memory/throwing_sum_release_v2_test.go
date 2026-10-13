@@ -531,8 +531,7 @@ func TestThrowingHeapConsumeDefaultAndUseAfterMoveV3(t *testing.T) {
 		name, source, want string
 		defaultLane        bool
 	}{
-		{"default_unchanged", throwingHeapConsumeSourceV3,
-			"scalar throwing consumed-parameter try lacks exact checked direct source", true},
+		{"default_selects_v2", throwingHeapConsumeSourceV3, "", true},
 		{"use_after_consume", strings.Replace(throwingHeapConsumeSourceV3,
 			"    return n\n", "    return n + xs.len\n", 1),
 			"owned allocation 'xs' is used after release", false},
@@ -540,7 +539,15 @@ func TestThrowingHeapConsumeDefaultAndUseAfterMoveV3(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var err error
 			if test.defaultLane {
-				_, err = buildDefaultLaneSourceV1(t, test.name, test.source)
+				var binaryPath string
+				binaryPath, err = buildDefaultLaneSourceV1(t, test.name, test.source)
+				if err != nil {
+					t.Fatalf("selected V2 default build: %v", err)
+				}
+				if err := runUnderAddressSpaceCapV1(binaryPath, 1600000); err != nil {
+					t.Fatalf("selected V2 default native result: %v", err)
+				}
+				return
 			} else {
 				_, err = buildBlockLocalSource(t, test.name, test.source)
 			}

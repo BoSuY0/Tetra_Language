@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,11 +38,39 @@ func buildIslandAutoForTestV2(t *testing.T, source string, options BuildOptions)
 	}
 	classification := options
 	classification.Emit = EmitExe
-	if !autoIslandClosedSourceProductEligibleV2(world, classification, true, "linux-x64") {
-		t.Fatal("fixture left the authorized closed Island product")
+	closed := autoIslandClosedSourceProductEligibleV2(world, classification, true, "linux-x64")
+	stats, err := BuildFileWithStatsOpt(input, output, "linux-x64", options)
+	if err != nil {
+		t.Fatalf("Auto Island build: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(input, output, "linux-x64", options); err != nil {
-		t.Fatalf("closed Auto Island build: %v", err)
+	if stats == nil || stats.MemoryRuntimeSelection == nil ||
+		stats.MemoryRuntimeSelection.RequestedPolicy != "auto" {
+		t.Fatalf("Auto Island selection = %#v", stats)
+	}
+	switch stats.MemoryRuntimeSelection.SelectedRoute {
+	case "previous-default":
+		if !closed {
+			t.Fatal("previous-default fixture left the authorized closed Island product")
+		}
+	case "v2":
+		if !closed {
+			// Wave 8 also admits the fully proved explicit product on Auto.
+			// Authenticate this boundary against a forced V2 build of the same source.
+			forced := options
+			forced.MemoryRuntimePolicy = MemoryRuntimeV2
+			forced.MemoryRuntimeV2 = true
+			forcedOutput := output + ".forced-v2"
+			if _, err := BuildFileWithStatsOpt(input, forcedOutput, "linux-x64", forced); err != nil {
+				t.Fatalf("forced V2 control for new Auto fixture: %v", err)
+			}
+			autoBytes, autoErr := os.ReadFile(output)
+			forcedBytes, forcedErr := os.ReadFile(forcedOutput)
+			if autoErr != nil || forcedErr != nil || !bytes.Equal(autoBytes, forcedBytes) {
+				t.Fatalf("Auto differs from forced V2: auto=%v forced=%v", autoErr, forcedErr)
+			}
+		}
+	default:
+		t.Fatalf("Auto Island selected unsupported route: %#v", stats.MemoryRuntimeSelection)
 	}
 	return output
 }

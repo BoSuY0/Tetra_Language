@@ -320,9 +320,17 @@ func main() -> Int uses alloc, mem:
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := buildSumReleaseErrorV1(t, "called-sum-default-"+test.name, test.source, false)
+			binaryPath, err := buildDefaultLaneSourceV1(t, "called-sum-default-"+test.name, test.source)
+			if err != nil {
+				t.Fatalf("selected V2 default build: %v", err)
+			}
+			if err := runUnderAddressSpaceCapV1(binaryPath, 1600000); err != nil {
+				t.Fatalf("selected V2 default native result: %v", err)
+			}
+			_, err = buildConditionalConsumeJoinSourceV1(t, "called-sum-legacy-"+test.name,
+				test.source, compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("default build error = %v, want %q", err, test.want)
+				t.Fatalf("legacy build error = %v, want %q", err, test.want)
 			}
 		})
 	}
@@ -569,9 +577,9 @@ func main() -> Int uses alloc, mem:
 	}
 }
 
-// The default lane has no sum release lifecycle and keeps refusing a whole
+// The legacy lane has no sum release lifecycle and keeps refusing a whole
 // drop of an enum or optional.
-func TestSumDropStaysRefusedOnDefaultLaneV1(t *testing.T) {
+func TestSumDropStaysRefusedOnLegacyLaneV1(t *testing.T) {
 	for _, test := range []struct{ name, source, want string }{
 		{"enum", sumReleasePacketV1 + `func main() -> Int uses alloc, mem:
     let p: Packet = Packet.bytes(make_u8(2))
@@ -585,7 +593,8 @@ func TestSumDropStaysRefusedOnDefaultLaneV1(t *testing.T) {
 `, "drop expects an owned value, got '[]u8?'"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := buildSumReleaseErrorV1(t, test.name, test.source, false)
+			_, err := buildConditionalConsumeJoinSourceV1(t, test.name, test.source,
+				compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("build error = %v, want %q", err, test.want)
 			}

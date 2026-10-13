@@ -111,11 +111,11 @@ func step(i: Int) -> Int uses alloc, mem:
 func step(i: Int) -> Int uses alloc, mem:
     return look(fill()) + 1
 `, "requires an ownership target"},
-		{"string_temporary", `func text(xs: borrow String) -> Int:
+		{"nested_string_temporary", `func text(xs: borrow String) -> Int:
     return xs.len
 func step(i: Int) -> Int uses alloc, mem:
-    return text("value".copy())
-`, "owned String rvalue"},
+    return text("value".copy()) + 1
+`, "owned String borrow temporary requires a direct scalar statement"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := checkBorrowReturnSourceV2(ownedSliceThrowingPreludeV2+test.body, true)

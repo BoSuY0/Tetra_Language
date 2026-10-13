@@ -1,14 +1,27 @@
 package ramcompilerrss
 
 import (
+	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func requireCopiedDefaultExecutableV9(t *testing.T, path string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "prlimit", "--as=1638400000", "--", path).CombinedOutput()
+	exit, exited := err.(*exec.ExitError)
+	if !exited || exit.ExitCode() != 42 || len(output) != 0 {
+		t.Fatalf("copied source result = %q, %v; want empty output, exit 42", output, err)
+	}
+}
 
 func TestRunWritesCompilerRSSBundle(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -739,7 +752,7 @@ fun main(): i32 {
 	writeTestFile(t, filepath.Join(repoRoot, "lib", "helper.t4"), `
 module lib.helper
 fun value(): i32 {
-  return 0
+  return 42
 }
 `)
 
@@ -807,6 +820,7 @@ fun value(): i32 {
 			Name            string   `json:"name"`
 			SourcePath      string   `json:"source_path"`
 			CompiledModules []string `json:"compiled_modules"`
+			Executable      string   `json:"executable"`
 		} `json:"scenarios"`
 	}
 	if err := json.Unmarshal(rawSummary, &summary); err != nil {
@@ -826,6 +840,7 @@ fun value(): i32 {
 			got.CompiledModules,
 		)
 	}
+	requireCopiedDefaultExecutableV9(t, filepath.Join(outDir, got.Executable))
 }
 
 func TestRunWritesBatchSourceBundleForFullRepositoryWorkload(t *testing.T) {
@@ -849,7 +864,7 @@ func main() -> Int:
 	writeTestFile(t, filepath.Join(repoRoot, "lib", "helper.tetra"), `
 module lib.helper
 func value() -> Int:
-    return 0
+    return 42
 `)
 
 	outDir := t.TempDir()
@@ -946,6 +961,7 @@ func value() -> Int:
 			strings.TrimSpace(executable.PhaseProfile) == "" {
 			t.Fatalf("batch executable summary = %+v", executable)
 		}
+		requireCopiedDefaultExecutableV9(t, filepath.Join(outDir, executable.Executable))
 	}
 	if !containsString(got.CompiledModules, "examples.batch.first") ||
 		!containsString(got.CompiledModules, "examples.batch.second") ||

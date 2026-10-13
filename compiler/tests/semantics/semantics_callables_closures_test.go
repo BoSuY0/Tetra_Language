@@ -6809,7 +6809,7 @@ func TestBuildCacheHitNoLowering(t *testing.T) {
 		entry,
 		out,
 		"linux-x64",
-		compiler.BuildOptions{Jobs: 2},
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy},
 	)
 	if err != nil {
 		t.Fatalf("build1: %v", err)
@@ -6822,7 +6822,7 @@ func TestBuildCacheHitNoLowering(t *testing.T) {
 		entry,
 		out,
 		"linux-x64",
-		compiler.BuildOptions{Jobs: 2},
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy},
 	)
 	if err != nil {
 		t.Fatalf("build2: %v", err)

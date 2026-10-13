@@ -173,9 +173,9 @@ func TestRawViewBorrowBoundariesV1(t *testing.T) {
 	}
 }
 
-// The default lane has no raw release lifecycle, so it keeps refusing a
+// The legacy lane has no raw release lifecycle, so it keeps refusing a
 // view over a borrowed raw allocation.
-func TestRawViewStaysRefusedOnDefaultLaneV1(t *testing.T) {
+func TestRawViewStaysRefusedOnLegacyLaneV1(t *testing.T) {
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "raw-view-default.tetra")
 	source := rawViewSourceV1("", `
@@ -189,7 +189,7 @@ func TestRawViewStaysRefusedOnDefaultLaneV1(t *testing.T) {
 		sourcePath,
 		filepath.Join(dir, "raw-view-default"),
 		"linux-x64",
-		compiler.BuildOptions{Jobs: 1},
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy},
 	)
 	const want = "borrowed value derived from 'owner' cannot be passed"
 	if err == nil || !strings.Contains(err.Error(), want) {

@@ -85,7 +85,7 @@ func TestInoutOwnedSliceReassignRunsV2(t *testing.T) {
 	}
 }
 
-func TestInoutOwnedSliceReassignRefusalsV2(t *testing.T) {
+func TestInoutOwnedSliceReassignBoundariesV2(t *testing.T) {
 	for _, test := range []struct{ name, body, diagnostic string }{
 		{
 			"T15_throw_before_commit",
@@ -117,7 +117,7 @@ func TestInoutOwnedSliceReassignRefusalsV2(t *testing.T) {
 func refresh() -> Int uses alloc, mem:
     global = fill()
     return 0
-`, "owned slice global store"},
+`, ""},
 		{"borrowed_call_argument", `func refresh(xs: inout []u8) -> Int uses alloc, mem:
     xs = fill()
     return 0
@@ -148,7 +148,20 @@ func caller() -> Int uses alloc, mem:
 					"func fill()", "var global: []u8\nfunc fill()", 1) +
 					strings.TrimPrefix(test.body, "var global: []u8\n")
 			}
-			_, err := checkBorrowReturnSourceV2(body, true)
+			checked, err := checkBorrowReturnSourceV2(body, true)
+			if test.diagnostic == "" {
+				if err != nil {
+					t.Fatalf("admitted process-global store: %v", err)
+				}
+				program, err := plir.FromCheckedProgram(checked)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := plir.VerifyProgram(program); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
 			if err == nil || !strings.Contains(err.Error(), test.diagnostic) {
 				t.Fatalf("check = %v, want %q", err, test.diagnostic)
 			}

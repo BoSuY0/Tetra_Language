@@ -142,8 +142,9 @@ uses alloc, mem:
 		t.Fatalf("write source: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:            1,
-		EmitAllocReport: true,
+		MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
+		Jobs:                1,
+		EmitAllocReport:     true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}
@@ -352,10 +353,14 @@ uses alloc, mem:
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
 			outPath := filepath.Join(dir, strings.ReplaceAll(tt.target, "-", "_"))
-			_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tt.target, compiler.BuildOptions{
+			opt := compiler.BuildOptions{
 				Jobs:            1,
 				EmitAllocReport: true,
-			})
+			}
+			if tt.target == "linux-x64" {
+				opt.MemoryRuntimePolicy = compiler.MemoryRuntimeLegacy
+			}
+			_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tt.target, opt)
 			if tt.target != "linux-x64" {
 				want := "target \"" + tt.target +
 					"\" has no physical adapter for hidden Memory or owner-token CallABI v3"
@@ -460,15 +465,16 @@ uses alloc, mem:
 		plainOutPath,
 		"linux-x64",
 		compiler.BuildOptions{
-
-			Jobs: 1,
+			MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
+			Jobs:                1,
 		},
 	); err != nil {
 		t.Fatalf("plain BuildFileWithStatsOpt: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:            1,
-		EmitAllocReport: true,
+		MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
+		Jobs:                1,
+		EmitAllocReport:     true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}
@@ -2180,12 +2186,13 @@ uses alloc, mem:
 		t.Fatalf("write source: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:             1,
-		Explain:          true,
-		EmitPLIR:         true,
-		EmitProof:        true,
-		EmitBoundsReport: true,
-		EmitAllocReport:  true,
+		MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
+		Jobs:                1,
+		Explain:             true,
+		EmitPLIR:            true,
+		EmitProof:           true,
+		EmitBoundsReport:    true,
+		EmitAllocReport:     true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}
@@ -2466,6 +2473,7 @@ func main() -> Int:
 		t.Fatalf("write source: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
+		MemoryRuntimePolicy:     compiler.MemoryRuntimeLegacy,
 		Explain:                 true,
 		EmitCompilerPhaseReport: true,
 	}); err != nil {
@@ -2898,9 +2906,10 @@ uses alloc, mem:
 		t.Fatalf("write source: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:             1,
-		Explain:          true,
-		EmitBoundsReport: true,
+		MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
+		Jobs:                1,
+		Explain:             true,
+		EmitBoundsReport:    true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}

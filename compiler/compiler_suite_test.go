@@ -5521,11 +5521,13 @@ func requireBuildFileErrorContains(t *testing.T, srcPath string, want string) {
 func requireExecutableAsyncAdapterError(t *testing.T, srcPath string) {
 	t.Helper()
 	outPath := filepath.Join(t.TempDir(), "app")
+	want := "ASYNCV1001"
 	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{})
 	if err != nil && strings.Contains(
 		err.Error(),
 		"memrt_allocator requires canonical release lowering",
 	) {
+		want = "ASYNCV2001"
 		_, err = BuildFileWithStatsOpt(
 			srcPath,
 			outPath,
@@ -5533,7 +5535,7 @@ func requireExecutableAsyncAdapterError(t *testing.T, srcPath string) {
 			BuildOptions{MemoryRuntimeV2: true},
 		)
 	}
-	requireRejectedBuildErrorContains(t, outPath, err, "ASYNCV1001")
+	requireRejectedBuildErrorContains(t, outPath, err, want)
 }
 
 func requireRejectedBuildErrorContains(
@@ -6117,7 +6119,13 @@ func TestBuildFlowIslandSyntax(t *testing.T) {
 		ir.IRIslandMakeSliceU8,
 		ir.IRIslandFree,
 	)
-	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRun(t, src)
+	if stdout != "O\n" || exitCode != 0 {
+		t.Fatalf("default Island output=%q exit=%d, want O newline and exit 0", stdout, exitCode)
+	}
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{
+		MemoryRuntimePolicy: MemoryRuntimeLegacy,
+	})
 }
 
 func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
@@ -11443,7 +11451,10 @@ func TestP7NativeExecutableHashStableAcrossWorkerCounts(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			t.Fatalf("mkdir output dir for jobs=%d build: %v", jobs, err)
 		}
-		stats, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", BuildOptions{Jobs: jobs})
+		// Measure a cold single-route build without the default V2 cache-warming probe.
+		stats, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", BuildOptions{
+			Jobs: jobs, MemoryRuntimePolicy: MemoryRuntimeLegacy,
+		})
 		if err != nil {
 			t.Fatalf("BuildFileWithStatsOpt jobs=%d: %v", jobs, err)
 		}
@@ -11504,11 +11515,12 @@ func TestP7JSONReportHashesStableAcrossWorkerCounts(t *testing.T) {
 			t.Fatalf("mkdir output dir for jobs=%d report build: %v", jobs, err)
 		}
 		stats, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", BuildOptions{
-			Jobs:             jobs,
-			EmitProof:        true,
-			EmitBoundsReport: true,
-			EmitAllocReport:  true,
-			EmitMemoryReport: true,
+			MemoryRuntimePolicy: MemoryRuntimeLegacy,
+			Jobs:                jobs,
+			EmitProof:           true,
+			EmitBoundsReport:    true,
+			EmitAllocReport:     true,
+			EmitMemoryReport:    true,
 		})
 		if err != nil {
 			t.Fatalf("BuildFileWithStatsOpt jobs=%d reports: %v", jobs, err)
@@ -12190,7 +12202,7 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	baseOpt := BuildOptions{Jobs: 1}
+	baseOpt := BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeLegacy}
 	stats1, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", baseOpt)
 	if err != nil {
 		t.Fatalf("build1: %v", err)
@@ -12209,7 +12221,9 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	}
 	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game", "engine.render"})
 
-	debugOpt := BuildOptions{Jobs: 1, DebugInfo: true}
+	debugOpt := BuildOptions{
+		Jobs: 1, DebugInfo: true, MemoryRuntimePolicy: MemoryRuntimeLegacy,
+	}
 	stats3, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", debugOpt)
 	if err != nil {
 		t.Fatalf("build3 debug: %v", err)
@@ -12228,7 +12242,9 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	}
 	testkit.AssertModules(t, stats4.CacheHits, []string{"app.game", "engine.render"})
 
-	releaseOpt := BuildOptions{Jobs: 1, ReleaseOptimize: true}
+	releaseOpt := BuildOptions{
+		Jobs: 1, ReleaseOptimize: true, MemoryRuntimePolicy: MemoryRuntimeLegacy,
+	}
 	stats5, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", releaseOpt)
 	if err != nil {
 		t.Fatalf("build5 release: %v", err)
@@ -24523,8 +24539,9 @@ uses alloc, mem:
 		t.Fatalf("write source: %v", err)
 	}
 	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{
-		Runtime: RuntimeBuiltin,
-		Explain: true,
+		MemoryRuntimePolicy: MemoryRuntimeLegacy,
+		Runtime:             RuntimeBuiltin,
+		Explain:             true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}

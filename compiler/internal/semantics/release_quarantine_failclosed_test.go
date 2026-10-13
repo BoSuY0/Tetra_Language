@@ -105,6 +105,56 @@ func TestReleaseQuarantineControlFlowClosureFailsClosed(t *testing.T) {
 	}
 }
 
+func TestOwnedStringStaticLiteralQuarantineV9(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		expr frontend.Expr
+		want bool
+	}{
+		{"literal", &frontend.StringLitExpr{Value: []byte("static")}, true},
+		{"empty-literal", &frontend.StringLitExpr{}, true},
+		{"nil-literal", (*frontend.StringLitExpr)(nil), false},
+		{"alias", &frontend.IdentExpr{Name: "owner"}, false},
+		{"copy", &frontend.CallExpr{Name: "core.copy_str"}, false},
+		{"unknown", newFailClosedUnknownExpr(), false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			types := map[string]*TypeInfo{"str": {OwnedStringAggregateV7: true}}
+			if got := ownedStringStaticLiteralV9("str", test.expr, types); got != test.want {
+				t.Fatalf("static literal proof = %t, want %t", got, test.want)
+			}
+			if ownedStringStaticLiteralV9("str", test.expr, nil) ||
+				ownedStringStaticLiteralV9("str?", test.expr, types) {
+				t.Fatal("literal proof accepted a missing lane fact or a different value type")
+			}
+		})
+	}
+}
+
+func TestNativeForeignTLSBoundaryV9(t *testing.T) {
+	for _, name := range []string{
+		"core.surface_v2_vulkan_abi_version", "core.surface_v2_vulkan_probe",
+		"core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy",
+		"core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe",
+		"core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra",
+		"core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats",
+	} {
+		t.Run(name, func(t *testing.T) {
+			selected := &regionState{
+				explicitMemoryRuntimeV2: true, canonicalAggregateReleaseV1: true,
+			}
+			if err := checkNativeForeignTLSV9(name, frontend.Position{}, selected); err == nil {
+				t.Fatal("selected V2 accepted an unproved foreign TLS boundary")
+			}
+			for _, state := range []*regionState{nil, {}, {canonicalAggregateReleaseV1: true}} {
+				if err := checkNativeForeignTLSV9(name, frontend.Position{}, state); err != nil {
+					t.Fatalf("previous/default source checker changed: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestReleaseQuarantineControlFlowUnknownNodeFailsClosed(t *testing.T) {
 	if !releaseQuarantineExprContainsControlFlow(newFailClosedUnknownExpr()) {
 		t.Fatal("an expression shape this walker cannot decompose must count" +

@@ -495,11 +495,24 @@ func TestOptionalRootReassignmentDefaultBoundaryV2(t *testing.T) {
 		if err := os.WriteFile(input, []byte(optionalReassignmentSourceV2(reset, 3)), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, err := compiler.BuildFileWithStatsOpt(
+		stats, err := compiler.BuildFileWithStatsOpt(
 			input, output, "linux-x64", compiler.BuildOptions{Jobs: 1},
 		)
-		if err == nil || !strings.Contains(err.Error(), "is used after release") {
-			t.Fatalf("default build error = %v, want unchanged optional overwrite refusal", err)
+		if err != nil {
+			t.Fatalf("default build: %v", err)
 		}
+		if stats.MemoryRuntimeSelection == nil || stats.MemoryRuntimeSelection.SelectedRoute != "v2" {
+			t.Fatalf("default selection = %+v, want v2", stats.MemoryRuntimeSelection)
+		}
+		runIsolatedNativeRSSV1(t, t.Name(), output, 1600000, 64*1024)
+		legacyPath := filepath.Join(dir, "legacy")
+		_, err = compiler.BuildFileWithStatsOpt(
+			input, legacyPath, "linux-x64",
+			compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy},
+		)
+		if err != nil {
+			t.Fatalf("legacy build: %v", err)
+		}
+		runIsolatedNativeRSSV1(t, t.Name()+"/legacy", legacyPath, 1600000, 64*1024)
 	}
 }

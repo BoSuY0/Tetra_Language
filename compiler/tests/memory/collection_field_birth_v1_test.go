@@ -419,16 +419,18 @@ func TestCollectionFieldBirthDropReleasesOnceV1(t *testing.T) {
 	runCollectionFieldBirthCappedV1(t, v2Path)
 }
 
-// TestCollectionFieldBirthDefaultLaneV1 keeps the default lane: without
-// --memory-runtime-v2 a collection born in a struct field still meets the
-// default lane's refusal, and the V2 rules do not reach it.
+// The default selects admitted V2 field births. Unsupported whole-field
+// replacement falls back and keeps the previous diagnostic.
 func TestCollectionFieldBirthDefaultLaneV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	for _, test := range []struct{ name, source string }{
-		{name: "c24", source: collectionFieldBirthC24V1},
-		{name: "drop_loop", source: collectionFieldBirthDropLoopV1},
+	for _, test := range []struct {
+		name, source string
+		admitted     bool
+	}{
+		{name: "c24", source: collectionFieldBirthC24V1, admitted: true},
+		{name: "drop_loop", source: collectionFieldBirthDropLoopV1, admitted: true},
 		{
 			name: "whole_reassign",
 			source: aggregateCollectionTypesV1 + `
@@ -447,12 +449,20 @@ func step() -> Int uses alloc, mem:
 			if err := os.WriteFile(sourcePath, []byte(test.source), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			binaryPath := filepath.Join(dir, "default")
 			_, err := compiler.BuildFileWithStatsOpt(
 				sourcePath,
-				filepath.Join(dir, "default"),
+				binaryPath,
 				"linux-x64",
 				compiler.BuildOptions{Jobs: 1},
 			)
+			if test.admitted {
+				if err != nil {
+					t.Fatalf("selected V2 default build: %v", err)
+				}
+				runCollectionFieldBirthCappedV1(t, binaryPath)
+				return
+			}
 			if err == nil || !strings.Contains(err.Error(), collectionFieldBirthDefaultV1) {
 				t.Fatalf("default build error = %v, want %q", err, collectionFieldBirthDefaultV1)
 			}

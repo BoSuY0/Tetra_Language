@@ -165,8 +165,21 @@ uses alloc, mem, surface:
 	if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1}); err != nil {
+	stats, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1})
+	if err != nil {
 		t.Fatalf("build public Vulkan probe: %v", err)
+	}
+	if stats.MemoryRuntimeSelection == nil ||
+		stats.MemoryRuntimeSelection.SelectedRoute != "previous-default" ||
+		!strings.Contains(stats.MemoryRuntimeSelection.V2Refusal, "proved foreign-TLS") {
+		t.Fatalf("Vulkan default selection = %#v; want authenticated fallback",
+			stats.MemoryRuntimeSelection)
+	}
+	_, err = BuildFileWithStatsOpt(src, filepath.Join(dir, "forced-v2"), "linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeV2})
+	if err == nil || !strings.Contains(err.Error(), "proved foreign-TLS") ||
+		strings.Contains(err.Error(), "lower:") {
+		t.Fatalf("forced V2 Vulkan boundary = %v; want check-time TLS refusal", err)
 	}
 	_, exitCode := runBinary(t, out)
 	if exitCode != 42 {

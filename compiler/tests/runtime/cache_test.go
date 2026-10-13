@@ -23,7 +23,8 @@ func TestBuildCacheReuse(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
@@ -36,7 +37,8 @@ func TestBuildCacheReuse(t *testing.T) {
 		t.Fatalf("unexpected cache hits on first build")
 	}
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2: %v", err)
 	}
@@ -51,7 +53,8 @@ func TestBuildCacheReuse(t *testing.T) {
 		t.Fatalf("update module: %v", err)
 	}
 
-	stats3, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats3, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
@@ -74,7 +77,8 @@ func TestBuildCacheUnrelatedSignatureChangeDoesNotRebuild(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
@@ -87,7 +91,8 @@ func TestBuildCacheUnrelatedSignatureChangeDoesNotRebuild(t *testing.T) {
 		t.Fatalf("unexpected cache hits on first build")
 	}
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2: %v", err)
 	}
@@ -106,7 +111,8 @@ func TestBuildCacheUnrelatedSignatureChangeDoesNotRebuild(t *testing.T) {
 		t.Fatalf("update module: %v", err)
 	}
 
-	stats3, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats3, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
@@ -128,7 +134,8 @@ func TestBuildCacheAddingUnusedExportDoesNotRebuildConsumer(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
@@ -148,7 +155,8 @@ func TestBuildCacheAddingUnusedExportDoesNotRebuildConsumer(t *testing.T) {
 		t.Fatalf("update module: %v", err)
 	}
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2: %v", err)
 	}
@@ -172,7 +180,8 @@ func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
@@ -185,7 +194,8 @@ func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 		t.Fatalf("unexpected cache hits on first build")
 	}
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2: %v", err)
 	}
@@ -210,7 +220,8 @@ func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 		t.Fatalf("update module: %v", err)
 	}
 
-	stats3, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats3, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
@@ -237,7 +248,8 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
@@ -250,7 +262,8 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 		t.Fatalf("unexpected cache hits on first build")
 	}
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2: %v", err)
 	}
@@ -266,7 +279,8 @@ func TestBuildCacheStructDependencyChangeRebuildsConsumer(t *testing.T) {
 		t.Fatalf("update module: %v", err)
 	}
 
-	stats3, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats3, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
@@ -296,13 +310,15 @@ func TestBuildCacheSliceModuleChangeRebuildsOnlyProducer(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
 	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.game", "engine.arr"})
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2: %v", err)
 	}
@@ -319,7 +335,8 @@ func TestBuildCacheSliceModuleChangeRebuildsOnlyProducer(t *testing.T) {
 		t.Fatalf("update module: %v", err)
 	}
 
-	stats3, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats3, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build3: %v", err)
 	}
@@ -341,7 +358,8 @@ func TestBuildCacheCorruptObjectFallsBackToRebuild(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	stats1, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build1: %v", err)
 	}
@@ -365,7 +383,8 @@ func TestBuildCacheCorruptObjectFallsBackToRebuild(t *testing.T) {
 		t.Fatalf("corrupt cache object: %v", err)
 	}
 
-	stats2, err := compiler.BuildFileWithStats(entry, outPath, "linux-x64")
+	stats2, err := compiler.BuildFileWithStatsOpt(entry, outPath, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("build2 with corrupt cache: %v", err)
 	}
@@ -395,7 +414,8 @@ func TestBuildCacheTargetChangeInvalidatesObjects(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(linuxOut), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	stats1, err := compiler.BuildFileWithStats(entry, linuxOut, "linux-x64")
+	stats1, err := compiler.BuildFileWithStatsOpt(entry, linuxOut, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("linux build1: %v", err)
 	}
@@ -419,7 +439,8 @@ func TestBuildCacheTargetChangeInvalidatesObjects(t *testing.T) {
 		t.Fatalf("unexpected macos cache hits after linux build: %v", stats2.CacheHits)
 	}
 
-	stats3, err := compiler.BuildFileWithStats(entry, linuxOut, "linux-x64")
+	stats3, err := compiler.BuildFileWithStatsOpt(entry, linuxOut, "linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 	if err != nil {
 		t.Fatalf("linux build2: %v", err)
 	}

@@ -250,9 +250,8 @@ func main() -> Int:
 			wantDefault: "global 'storage' has unsupported type '[2]Box'",
 		},
 		{
-			// Releasing the outer collection frees only each inner backing
-			// allocation, so the inner Box values would be stranded. The
-			// canonical lane has no recursive release and must refuse.
+			// Keep the historical case name. Explicit V7 now releases the
+			// inner Box owners before it releases each backing allocation.
 			name: "a09_nested_owned_collection_refused",
 			source: `struct Box:
     value: []u8
@@ -272,7 +271,7 @@ func step() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return step()
 `,
-			wantV2: "slice element type '[]Box' is not supported",
+			wantDefault: "slice element type 'Box' is not supported",
 		},
 		{
 			name: "a09_nested_owned_collection_signature_refused",
@@ -283,7 +282,8 @@ func inspect(xs: borrow [][]Box) -> Int:
 func main() -> Int uses alloc, mem:
     return 0
 `,
-			wantV2: "slice element type '[]Box' is not supported",
+			wantDefault: "slice element type '[]Box' is not supported",
+			wantLegacy:  "array element types are not supported yet",
 		},
 		{
 			name: "a09_nested_owned_collection_field_refused",
@@ -303,7 +303,7 @@ func step() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return step()
 `,
-			wantV2: "slice element type 'Holder' is not supported",
+			wantDefault: "slice element type 'Box' is not supported",
 		},
 		{
 			// The hole stays open across fill(), a call that cannot see xs.
@@ -582,16 +582,18 @@ func main() -> Int uses alloc, mem:
 				"linux-x64",
 				compiler.BuildOptions{Jobs: 1},
 			)
-			if test.wantDefault == "" {
-				if defaultErr != nil {
-					t.Fatalf("default build: %v", defaultErr)
-				}
-			} else if defaultErr == nil || !strings.Contains(defaultErr.Error(), test.wantDefault) {
-				t.Fatalf(
-					"default build error = %v, want %q",
-					defaultErr,
-					test.wantDefault,
+			if defaultErr != nil {
+				t.Fatalf("default V2 selection: %v", defaultErr)
+			}
+			// Keep the predecessor refusal on the explicitly selected legacy lane.
+			if test.wantDefault != "" && test.wantLegacy == "" {
+				_, legacyErr := compiler.BuildFileWithStatsOpt(
+					sourcePath, filepath.Join(dir, "previous-default"), "linux-x64",
+					compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy},
 				)
+				if legacyErr == nil || !strings.Contains(legacyErr.Error(), test.wantDefault) {
+					t.Fatalf("legacy build error = %v, want %q", legacyErr, test.wantDefault)
+				}
 			}
 			if test.wantLegacy != "" {
 				_, legacyErr := compiler.BuildFileWithStatsOpt(
@@ -606,6 +608,7 @@ func main() -> Int uses alloc, mem:
 			}
 			const maxResidentKB = 64 * 1024
 			runIsolatedNativeRSSV1(t, t.Name(), v2Path, 1600000, maxResidentKB)
+			runIsolatedNativeRSSV1(t, t.Name()+"/default", defaultPath, 1600000, maxResidentKB)
 		})
 	}
 }
@@ -1003,12 +1006,19 @@ func main() -> Int uses alloc, mem:
 				compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := compiler.BuildFileWithStatsOpt(input, filepath.Join(dir, "default"),
-				"linux-x64", compiler.BuildOptions{Jobs: 1}); err == nil ||
+			defaultPath := filepath.Join(dir, "default")
+			if _, err := compiler.BuildFileWithStatsOpt(input, defaultPath,
+				"linux-x64", compiler.BuildOptions{Jobs: 1}); err != nil {
+				t.Fatalf("default optional elements: %v", err)
+			}
+			if _, err := compiler.BuildFileWithStatsOpt(input, filepath.Join(dir, "legacy"),
+				"linux-x64", compiler.BuildOptions{Jobs: 1,
+					MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy}); err == nil ||
 				!strings.Contains(err.Error(), "slice element type '[]u8?' is not supported") {
-				t.Fatalf("default optional element refusal = %v", err)
+				t.Fatalf("legacy optional element refusal = %v", err)
 			}
 			runIsolatedNativeRSSV1(t, t.Name(), output, 1600000, 64*1024)
+			runIsolatedNativeRSSV1(t, t.Name()+"/default", defaultPath, 1600000, 64*1024)
 		})
 	}
 }

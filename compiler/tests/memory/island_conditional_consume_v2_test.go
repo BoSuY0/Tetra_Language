@@ -115,10 +115,6 @@ func TestIslandConditionalConsumeV2Native(t *testing.T) {
 			if explicit {
 				lane = "V2"
 			}
-			wantBuildDiagnostic := ""
-			if !explicit && kind != "I25" {
-				wantBuildDiagnostic = "closed Island source has a foreign private CALL"
-			}
 			for _, mode := range []struct {
 				name            string
 				debug, optimize bool
@@ -131,13 +127,13 @@ func TestIslandConditionalConsumeV2Native(t *testing.T) {
 				t.Run(kind+"/"+lane+"/"+mode.name, func(t *testing.T) {
 					runIslandConditionalConsumeResultV2(t,
 						islandConditionalConsumeSourceV2(kind, "64", 256),
-						explicit, mode.debug, mode.optimize, 0, "", wantBuildDiagnostic)
+						explicit, mode.debug, mode.optimize, 0, "", "")
 				})
 			}
 			t.Run(kind+"/"+lane+"/large-owner-detector", func(t *testing.T) {
 				runIslandConditionalConsumeResultV2(t,
 					islandConditionalConsumeSourceV2(kind, "1500000000", 6),
-					explicit, false, false, 0, "", wantBuildDiagnostic)
+					explicit, false, false, 0, "", "")
 			})
 		}
 	}
@@ -347,15 +343,8 @@ budget(1048576):
 							if budget == 65536 {
 								wantExit, wantOutput = 37, ""
 							}
-							wantBuildDiagnostic := ""
-							if !explicit {
-								wantBuildDiagnostic = "closed Island source has a foreign private CALL"
-								if budget == 0 {
-									wantBuildDiagnostic = islandDefaultZeroBudgetRefusalV2
-								}
-							}
 							runIslandConditionalConsumeResultV2(t, source, explicit, debug,
-								optimize, wantExit, wantOutput, wantBuildDiagnostic)
+								optimize, wantExit, wantOutput, "")
 						})
 					}
 				}

@@ -74,13 +74,12 @@ func main() -> Int uses alloc, mem:
         i = i + 1
     return bad
 `,
-			wantDefault: "drop of owned allocation 'bytes' requires canonical release lowering",
-			runV2:       true,
+			runV2:      true,
+			runDefault: true,
 		},
 		{
 			// The catch arm consumes bytes, so the success edge releases it.
-			// Only an explicit --memory-runtime-v2 build places that release
-			// (decision D-02a); the default lane keeps the refusal.
+			// The default now selects the same authenticated V2 cleanup route.
 			name: "c03_catch_only_consume_releases_success_path",
 			source: `enum Err:
     case failed
@@ -95,8 +94,8 @@ func main() -> Int uses alloc, mem:
     case Err.failed:
         sink(bytes)
 `,
-			wantDefault: "owned allocation 'bytes' is not released on every path (main)",
-			runV2:       true,
+			runV2:      true,
+			runDefault: true,
 		},
 		{
 			// The pre-wave default compiler already runs these two drops
@@ -143,8 +142,8 @@ func main() -> Int uses alloc, mem:
         i = i + 1
     return bad
 `,
-			wantDefault: "owned allocation drop in defer requires cleanup-frame release lowering",
-			runV2:       true,
+			runV2:      true,
+			runDefault: true,
 		},
 		{
 			name: "c06_async_owned_result_adoption",
@@ -156,7 +155,7 @@ async func exercise() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return 0
 `,
-			wantV2:      "ASYNCV1001",
+			wantV2:      "ASYNCV2001",
 			wantDefault: "ASYNCV1001",
 		},
 		{
@@ -172,7 +171,7 @@ async func exercise() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return 0
 `,
-			wantV2:      "ASYNCV1001",
+			wantV2:      "ASYNCV2001",
 			wantDefault: "ASYNCV1001",
 		},
 		{
@@ -185,7 +184,7 @@ async func exercise() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return 0
 `,
-			wantV2:      "ASYNCV1001",
+			wantV2:      "ASYNCV2001",
 			wantDefault: "ASYNCV1001",
 		},
 	}
