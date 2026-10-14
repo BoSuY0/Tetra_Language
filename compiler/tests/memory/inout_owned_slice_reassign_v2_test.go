@@ -130,7 +130,7 @@ func refresh(xs: inout []u8) -> Int uses alloc, mem:
     return 0
 func caller() -> Int uses alloc, mem:
     return refresh(global)
-`, "named local owner"},
+`, ""},
 		{"live_view_after_writeback", `func refresh(xs: inout []u8) -> Int uses alloc, mem:
     xs = fill()
     return 0

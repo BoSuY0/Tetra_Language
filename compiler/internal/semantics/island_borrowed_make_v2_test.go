@@ -174,12 +174,14 @@ uses alloc, islands, mem:
 func main() -> Int:
     return 0
 `, "borrowed slice return requires '-> borrow []u8' or '.copy()'"},
-		{"unproven aggregate root", `struct Box:
+		{"unproven optional aggregate root", `struct Box:
     owner: island
-func bad(box: borrow Box) -> borrow []u8
+func bad(box: borrow Box?) -> borrow []u8
 uses alloc, islands, mem:
     unsafe:
-        return core.island_make_u8(box.owner, 2)
+        if let value = box:
+            return core.island_make_u8(value.owner, 2)
+        return core.make_u8(0)
 func main() -> Int:
     return 0
 `, "borrowed value derived from 'box' cannot be passed to non-borrow parameter 1"},

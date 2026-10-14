@@ -266,11 +266,12 @@ func bad() -> Box uses alloc, mem:
 func main() -> Int:
     return 0
 `, "borrowed"},
-		{"string_array", `func bad(texts: [2]String) -> Int:
+		{"string_array_callback", `func bad(texts: borrow [2]String) -> Int:
     return 0
 func main() -> Int:
+    let callback: fn([2]String) -> Int = bad
     return 0
-`, "owned String array"},
+`, "fixed-length release ABI"},
 		{"stale_field_view", `struct Box:
     text: String
 func main() -> Int uses alloc, mem:
@@ -279,29 +280,33 @@ func main() -> Int uses alloc, mem:
     box.text = "defg".copy()
     return view.len
 `, "consumed"},
-		{"guarded_move_after_loop_replacement", `struct Box:
+		{"guarded_called_move_after_loop_replacement", `struct Box:
     text: String?
+func make() -> Box uses alloc, mem:
+    return Box(text: "abc".copy())
 func main() -> Int uses alloc, mem:
     var i: Int = 0
     while i < 2:
-        var first: Box = Box(text: "abc".copy())
+        var first: Box = make()
         first.text = "def".copy()
         let second: Box = first
         drop(second)
         i = i + 1
     return 0
-`, "aggregate move after loop replacement requires successor-generation alias proof"},
-		{"guarded_none_after_loop_replacement", `struct Box:
+`, "guarded token writeback proof"},
+		{"guarded_called_none_after_loop_replacement", `struct Box:
     text: String
+func make() -> Box? uses alloc, mem:
+    return Box(text: "abc".copy())
 func main() -> Int uses alloc, mem:
     var i: Int = 0
     while i < 2:
-        var text: Box? = Box(text: "abc".copy())
-        text = Box(text: "def".copy())
+        var text: Box? = make()
+        text = make()
         text = none
         i = i + 1
     return 0
-`, "optional none after loop replacement requires successor-generation alias proof"},
+`, "guarded token writeback proof"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := checkOwnedStringAggregateV7(test.source, true)

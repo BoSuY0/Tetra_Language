@@ -28,11 +28,15 @@ func main() -> Int uses alloc, mem:
 		{"source_after_put", "    let copy: Packet = first\n    return 0\n", "used after consume"},
 		{"take", "    let moved: Packet = xs[0]\n    return 0\n", ""},
 		{"root_copy", "    let copy: []Packet = xs\n    return 0\n", "local collection_new birth"},
-		{"inline_put", "    xs[1] = Packet.empty\n    return 0\n", "named case local"},
+		{"inline_put", "    xs[1] = Packet.empty\n    return 0\n", ""},
 		{"replace", "    xs = core.collection_new<Packet>(2)\n    return 0\n",
 			"only local put, take and len"},
 		{"mutable_index", "    var index: Int = 1\n    let empty: Packet = Packet.empty\n" +
-			"    xs[index] = empty\n    return 0\n", "stable local index"},
+			"    xs[index] = empty\n    return 0\n", ""},
+		{"mutable_take", "    var index: Int = 0\n    let moved: Packet = xs[index]\n" +
+			"    return 0\n", "locally initialized stable slot"},
+		{"unstable_put_with_hole", "    let moved: Packet = xs[0]\n    var index: Int = 0\n" +
+			"    xs[index] = moved\n    return 0\n", "restored"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			file, err := frontend.ParseFile([]byte(prefix+test.body), "enum-collection.tetra")

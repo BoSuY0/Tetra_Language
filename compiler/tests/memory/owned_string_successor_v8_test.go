@@ -311,13 +311,13 @@ func main() -> Int uses alloc, mem:
     var texts: [2]String = core.collection_new<String>(3)
     return 0
 `, "exact length"},
-		{"fixed_array_move", `func main() -> Int uses alloc, mem:
+		{"fixed_array_wrong_length_move", `func main() -> Int uses alloc, mem:
     var texts: [2]String = core.collection_new<String>(2)
-    let other: [2]String = texts
+    let other: [3]String = texts
     return 0
-`, "array header aliases or moves"},
-		{"nested_consuming_producer", `enum Fault:
-    case failed
+`, "exact [3]String"},
+		{"nested_owned_error", `enum Fault:
+    case held(String)
 struct Box:
     text: String
 func make(text: consume String) -> String throws Fault:
@@ -326,7 +326,7 @@ func main() -> Int throws Fault uses alloc, mem:
     let text: String = "abc".copy()
     let box: Box = Box(text: try make(text))
     return 0
-`, "read-only parameters"},
+`, "error release ABI proof"},
 		{"nested_async_caller", `enum Fault:
     case failed
 struct Box:
@@ -339,16 +339,16 @@ async func step() -> Int throws Fault uses alloc, mem:
 func main() -> Int:
     return 0
 `, "private synchronous constructor frame"},
-		{"nested_owner_argument", `enum Fault:
+		{"nested_inout_owner_argument", `enum Fault:
     case failed
 struct Box:
     text: String
-func make(source: borrow String) -> String throws Fault uses alloc, mem:
+func make(source: inout String) -> String throws Fault uses alloc, mem:
     return core.string_copy(source)
 func main() -> Int throws Fault uses alloc, mem:
     let box: Box = Box(text: try make("abc".copy()))
     return 0
-`, "read-only arguments"},
+`, "paired value/token transaction proof"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := checkOwnedStringAggregateV7(test.source, true)

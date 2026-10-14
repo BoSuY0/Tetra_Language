@@ -11619,6 +11619,32 @@ func TestP7FailedProfiledBuildReleasesMemoryBeforeFinalCleanupSnapshot(t *testin
 		t.Skip("linux/amd64 only")
 	}
 
+	// Each failed build transaction releases once before its final cleanup.
+	// Auto runs the V2 candidate and then a fresh previous-default transaction
+	// (docs/architecture/memory_runtime_default_selection_successor_v2.md).
+	cases := []struct {
+		name         string
+		policy       MemoryRuntimePolicy
+		v2           bool
+		wantReleases int
+	}{
+		{name: "auto", policy: MemoryRuntimeAuto, wantReleases: 2},
+		{name: "legacy", policy: MemoryRuntimeLegacy, wantReleases: 1},
+		{name: "v2", policy: MemoryRuntimeV2, v2: true, wantReleases: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			testP7FailedProfiledBuildReleasesMemory(t, tc.policy, tc.v2, tc.wantReleases)
+		})
+	}
+}
+
+func testP7FailedProfiledBuildReleasesMemory(
+	t *testing.T,
+	policy MemoryRuntimePolicy,
+	v2 bool,
+	wantReleases int,
+) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"app/game.t4": "module app.game\nfun main(): i32 {\n  return missing_symbol\n}\n",
@@ -11638,14 +11664,16 @@ func TestP7FailedProfiledBuildReleasesMemoryBeforeFinalCleanupSnapshot(t *testin
 		Jobs:                    1,
 		EmitCompilerPhaseReport: true,
 		CompilerPhaseReportPath: profilePath,
+		MemoryRuntimePolicy:     policy,
+		MemoryRuntimeV2:         v2,
 	})
 	if err == nil {
 		t.Fatal("BuildFileWithStatsOpt succeeded, want semantic failure")
 	}
-	if releaseCalls != 1 {
+	if releaseCalls != wantReleases {
 		t.Fatalf(
-			"compilerProcessMemoryRelease calls = %d, want failed-build pre-final-cleanup release",
-			releaseCalls,
+			"compilerProcessMemoryRelease calls = %d, want %d failed-build pre-final-cleanup release(s)",
+			releaseCalls, wantReleases,
 		)
 	}
 	raw, readErr := os.ReadFile(profilePath)

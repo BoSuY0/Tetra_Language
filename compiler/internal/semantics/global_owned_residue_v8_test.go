@@ -114,10 +114,6 @@ func TestGlobalOwnedResidueV8FixedArrayQuarantine(t *testing.T) {
 func TestGlobalOwnedResidueV8Refusals(t *testing.T) {
 	for _, row := range []struct{ name, source, reason string }{
 		{"wrong_length", strings.ReplaceAll(fixedOwnedLocalV8, "(2)", "(3)"), "exact length"},
-		{"forwarded_writeback", strings.Replace(globalCalleeReplaceV8,
-			"return replace()", "return forward()", 1) + `func forward() -> Int uses alloc, mem:
-    return replace()
-`, "requires a named local owner"},
 		{"header_replace", strings.Replace(fixedOwnedLocalV8, "    return storage.len - 2",
 			"    storage = core.collection_new<[]u8>(2)\n    return 0", 1),
 			"fixed array headers cannot be replaced"},

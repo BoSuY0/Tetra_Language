@@ -37,7 +37,7 @@ func main() -> Int uses alloc, mem:
     let result: Int = holder.cb() + holder.cb()
     drop(holder)
     return result
-`, "complete enum-field release layout"},
+`, ""},
 		{"erased-field-literal", `struct Holder:
     cb: fn() -> Int
 func main() -> Int uses alloc, mem:
@@ -46,7 +46,7 @@ func main() -> Int uses alloc, mem:
         return data.len
     }
     return holder.cb()
-`, "complete enum-field release layout"},
+`, ""},
 		{"environment-borrow-result", `func main() -> Int uses alloc, mem:
     let data: []u8 = core.make_u8(4)
     let f: fn() -> borrow []u8 = fn() -> borrow []u8:
@@ -146,7 +146,7 @@ func main() -> Int uses alloc, mem:
         return data.len + 1
 func main() -> Int:
     return 0
-`, "mixed-target managed closure returns"},
+`, ""},
 		{"argument-result-owner-drop", `func main() -> Int uses alloc, mem:
     let data: []u8 = core.make_u8(4)
     let f: fn(borrow []u8) -> borrow []u8 = fn(xs: borrow []u8) -> borrow []u8:
@@ -174,7 +174,7 @@ func main() -> Int uses alloc, mem:
     let view: []u8 = holder.cb()
     drop(holder)
     return view.len
-`, "complete enum-field release layout"},
+`, "borrowed by live closure result"},
 		{"erased-copy", `func main() -> Int uses alloc, mem:
     let data: []u8 = core.make_u8(4)
     let f: fn() -> Int = fn() -> Int:

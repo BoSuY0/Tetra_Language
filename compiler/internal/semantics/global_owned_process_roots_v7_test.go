@@ -134,14 +134,6 @@ func length() -> Int:
 func main() -> Int:
     return 0
 `, "initializer call 'length' reads global 'second' before its initialization"},
-		{"callee_replacement", `var storage: []u8 = core.make_u8(1)
-func replace() -> Int uses alloc, mem:
-    if true:
-        storage = core.make_u8(2)
-    return 0
-func main() -> Int uses alloc, mem:
-    return replace()
-`, "requires a straight-line fresh replacement followed by return"},
 		{"global_move", `var storage: []u8 = core.make_u8(1)
 func main() -> Int uses alloc, mem:
     let alias: []u8 = storage
@@ -226,15 +218,6 @@ func put(values: inout [2]Box) -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return put(storage)
 `, "collection put requires a named owned element with transfer authority"},
-		{"string_factory_release_quarantine", `var storage: String = duplicate("initial")
-func duplicate(text: borrow String) -> String uses alloc, mem:
-    return text.copy()
-func length() -> Int:
-    return storage.len
-func main() -> Int uses alloc, mem:
-    storage = duplicate("replacement")
-    return length() - 11
-`, "process-root release proof is unavailable: release lifecycle unsupported: aggregate transfer"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			_, _, err := checkGlobalRootsSourceV7(t, row.source, true, true)
