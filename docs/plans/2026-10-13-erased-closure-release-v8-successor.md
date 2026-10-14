@@ -100,12 +100,63 @@ Ending an outer result source in a loop needs an iteration lifetime proof.
 The first erased carrier covers local values and borrowed/consumed function
 parameters with owned captures. A signature with borrowed resource captures
 keeps the v7 closed-target representation and its source-lifetime checks.
-Erased aggregate-field storage needs complete enum-field release layout support.
-It is refused before conversion. Mixed-target factory results remain refused:
-the predecessor's enum return-authority path must first carry the selected
-case's physical owner tokens. Single-target factories keep their proved v7 ABI.
+The initial v8 admission excluded aggregate fields and mixed-target results.
+The Wave 10 extension below replaces those two boundaries for proved shapes.
 
 Nested function-value captures, mutable callable reassignment, generic/async
 closures, unproved callable origins, global/actor/task callable storage and
 unsupported control flow retain precise refusals. This successor does not
 change a runtime provider, relax a validator or authorize a default-lane flip.
+
+## Wave 10: struct fields and factory results
+
+This extension also names
+`docs/architecture/memory_runtime_default_selection_successor_v1.md`
+as its selection predecessor. The source proof still requires
+`ExplicitMemoryRuntimeV2`. The approved default selector can select that proof.
+The fallback lane and resource-free function-pointer representation stay intact.
+
+A source struct field with a managed function signature stores that signature's
+erased carrier inline. The field moves a named owned function value or constructs
+a new carrier. The moved source cannot be used again. Borrowing the whole struct
+permits invocation through its field. Invocation borrows the carrier; it does
+not transfer the field's release authority.
+
+The struct's ordinary release descriptor contains the carrier's enum descriptor.
+It retains the field-relative tag guard for every capture leaf. Whole drop and
+scope exit close the active captures once. Whole-struct assignment evaluates the
+replacement first, then retires the previous captures before storing the new
+value. A borrowing invocation result retains the containing struct as a lifetime
+root. Drop or replacement is refused when that result has a later use.
+
+A returned closure-bearing struct carries one inherited token for each possible
+owned leaf. The physical call ABI and the authenticated descriptor use the same
+paths. The caller adopts one guarded whole-root claim. Its proof checks the
+descriptor hash, complete unique leaf/token coverage, exact producing call and
+checked source result contract. No inactive case gains a physical owner.
+
+A factory can return different capture sets or a named non-capturing function
+behind one source function type. Each return constructs a case in the same
+signature carrier. An unconditional returning branch does not affect the local
+authority on a fallthrough branch. Unused consumed inputs are released on their
+own exit path. Each active constructor result transfers its existing capture
+tokens. Only an exact checked constructor proves an inactive result lane zero.
+Returned carriers can be invoked repeatedly or passed to a consuming callback.
+
+Source modules use the same qualified carrier and dispatcher. The source field,
+parameter and result signatures are checked before representation changes.
+The compiler changes only its private AST copy, without changing the wire schema.
+
+### Remaining boundaries
+
+Closure fields in collections still require a guarded struct-field element
+release and transfer layout. The current collection layout admits enum roots;
+it cannot safely treat a struct's enum field as an unguarded element. The checker
+refuses this form before lowering. No collection guard is removed.
+
+Partial field replacement, field extraction by copy, field consumption or return
+without a whole-aggregate transfer, and consume/inout struct parameters retain
+precise refusals where the whole-root entry or generation proof is absent.
+Global closure aggregate storage needs a process-root environment proof.
+Borrowed resource captures keep the predecessor closed-target lifetime proof.
+The other fail-closed boundaries above still apply.

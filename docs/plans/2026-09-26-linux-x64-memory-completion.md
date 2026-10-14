@@ -2027,3 +2027,47 @@ Still open user items:
 - recursive nested collections;
 - C05 enum collection elements;
 - the D4 native authority work.
+
+## October 13–14 functional completion (waves 7–10)
+
+The user asked for memory to work everywhere first, with speed work parked. Evidence:
+`.cache/memory-w3-20261011/` session reports, sections "Wave 7" to "Wave 10", and
+`w3-s08/report.md` ("Wave 9 integration", "Wave 10 integration").
+
+### Landed
+
+- **Default selection**: on linux-x64 the default builds on v2 when v2 admits the program and
+  otherwise runs a fresh previous-default transaction
+  (`memory_runtime_default_selection_successor_v1.md`, v2). Wave 10 replaced the full private
+  probe with one V2 candidate; corpus build time fell from 911 s to 574 s (base: 323 s).
+- **Owned String in aggregates**, fixed String arrays (local, struct, entry-module globals,
+  direct calls) and guarded optional String fields (`owned_string_aggregate_successor_v10.md`).
+- **Closures**: capture, erased function-type values, closures in struct fields and
+  mixed-target factories (`2026-10-13-erased-closure-release-v8-successor.md`).
+- **Globals**: owned global arrays and whole replacement of String, typed slices and structs,
+  directly and through an intermediate function (`global_owned_fixed_array_successor_v8.md`).
+- **Enum collections (C05)**: struct payloads, nested optional payloads, element replacement and
+  copy; `.copy` owner births now resolve by symbol, not by name suffix.
+- **Islands**: `island_make` on a borrowed Island and borrowed aggregate roots
+  (`island_aggregate_borrow_allocation_successor_v10.md`); four Island corpus programs now run.
+- **Recursive nested collections** release (`2026-10-13-recursive-collection-release-v7.md`).
+
+### Measured
+
+- Corpus (786 inputs): 546 builds on the default versus 426 on base; zero lost builds and zero
+  exit/stdout/stderr changes. Explicit legacy equals base.
+- Trust manifest: fixed point, 1004 rows, zero stale.
+- Canonical Go stage: 35,987 named passes. After the P7 expectation became per-route (Auto runs
+  two failed transactions, so two releases), one Island RSS subtest remains an unreproduced
+  outlier (`[456 10676]` KiB once; 456/456 on every rerun).
+
+### Still open
+
+- **Async and Task results**: 22 corpus programs. The user chose route A of
+  `2026-10-14-d4-task-authority-options.md` (full native authority, staged, owned `[]u8` Task
+  result first); it unlocks 17. Five raw-pointer/inout programs need separate lifetime proofs.
+- Remaining refused shapes: closures stored in collections, composite entry release, guarded
+  sum replacement, throwing owned expression targets, non-entry String array globals.
+- Programs that fall back to the legacy route build and run, but five measured loops grow RSS
+  by 4–8 MiB; some v2 loop rows show intermittent non-flat RSS with balanced release counters.
+- Speed of the v2 allocator and compiler (parked by the user).

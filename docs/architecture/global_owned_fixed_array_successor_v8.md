@@ -85,3 +85,64 @@ its `VmHWM` at syscall stops. All existing provider counter, digest, normal
 exit and address-space cap checks also run. The 512 KiB growth threshold does
 not change. The kernel defines `VmHWM` as peak resident size in its
 [proc documentation](https://docs.kernel.org/filesystems/proc.html).
+
+## Wave 10: general process-root writeback
+
+This extension also names
+`memory_runtime_default_selection_successor_v1.md` as a predecessor. That
+approved successor replaces the earlier flag-only selection text above.
+Both a forced V2 build and the default lane's selected V2 attempt carry the
+checked V2 fact. An unselected checker or legacy build gets no new authority.
+The accepted Wave 9 CLI is the default-lane comparison reference.
+
+A private synchronous scalar-result function can replace a whole global
+whose release layout has unguarded allocation leaves. These include the four
+allocated slice types, owned String, and structs containing those leaves.
+The process-root construction records facts against the exact copied
+function declaration and its hidden parameters. A reserved name or a pointer
+does not supply authority. Public, throwing, async, Task, actor, capture and
+callback access retain their existing refusals.
+
+Every replacement source must be a checked nonthrowing local producer with
+the exact result type, an owned result descriptor and no borrowed result
+provenance. Its inputs can be scalars or read-only borrowed String and flat
+slices. A copy result must be independent of each borrowed input. String
+literal inputs are immutable image views. Allocating intrinsics and literal
+constructors are normalized to private ordinary producers. Their scalar inputs retain
+source evaluation order. A struct initializer uses this same owned result
+contract so each leaf has a canonical process-root path. Unsupported captured
+inputs retain a check-time refusal.
+
+An intermediate function receives the same exclusive value/token lanes as
+the replacing function. Its checked inout summary records the outgoing
+authority. Each call consumes the incoming claim and adopts the outgoing
+claim for the same root. These are transfers, not allocation births. The
+replacing function stages the fresh value before canonical overwrite cleanup
+releases the old leaves. It returns both the value and each leaf's token.
+The entry frame still performs one normal process-exit cleanup of the current
+root. Fatal traps retain D1 process teardown.
+
+The existing descriptor, binding, liveness, alias, call ABI and physical
+token validators remain mandatory. The source materialization boundary only
+retains the claims needed by those validators. The caller must have exact
+process-root storage and disjoint owners. A replacing or forwarding frame
+also requires scalar source parameters and locals outside its private roots.
+A borrowed sibling or unproved memory alias retains a refusal. Guarded whole
+values, collection headers,
+fixed-array headers and non-fresh replacement sources need further proofs.
+Their previous refusals remain in force.
+
+Before PLIR, the full derived descriptor must have no guards or opaque
+resources. Its allocation count must match the checked leaf layout. This
+prevents an allocation path enumeration from hiding another owned resource.
+
+The same fresh String result proof applies to direct entry-frame replacement.
+Image String values keep the existing zero-owner rules. They do not mint an
+allocation or an extra cleanup claim. A callee replacement of an image String
+root remains refused at check time until its canonical zero-owner input
+binding is available. A String global still requires a complete initializer.
+
+Acceptance uses the same authenticated real-provider tracing and fresh
+native-process RSS checks at 1,000 and 2,000 iterations. An allocation born
+before the first replacement and the final root are included in the exact
+birth/release count. No allocator performance change is part of this design.
