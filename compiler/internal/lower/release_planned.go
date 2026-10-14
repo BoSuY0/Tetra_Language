@@ -103,6 +103,7 @@ type canonicalAssignmentRelease struct {
 	produceTokenLocal          int
 	bindingLocal               int
 	collectionOverwriteDropsV9 bool
+	closureOverwriteDropsV10   bool
 }
 
 func (f *canonicalReleaseFunction) shiftValueLocalsForCallABIV3(
@@ -1189,7 +1190,8 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 		default:
 			guardedSumLocal := !entry && kind == "local" &&
 				(descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum ||
-					descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional) &&
+					descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional ||
+					checkedClosureAggregateResultV10(checked, prog, binding, descriptor, source)) &&
 				len(binding.DropFlags) == 0
 			compositeEntry := entry && kind == "param" && (len(binding.DropFlags) != 0 ||
 				checkedErasedClosureConsumeEntryV8(checked, binding, descriptor, source) ||
@@ -1274,7 +1276,8 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 		case plir.ReleaseUseProduce:
 			descriptor := descriptors[binding.binding.DescriptorID]
 			guardedSum := descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum ||
-				descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional
+				descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional ||
+				checkedClosureAggregateResultV10(checked, prog, binding.binding, descriptor, source)
 			if binding.composite && binding.storage != canonicalReleaseStorageRawFreeResult &&
 				!guardedSum {
 				return nil, canonicalReleaseUnsupported(
@@ -1297,7 +1300,8 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				validBirth = len(op.Outputs) == 1 &&
 					op.Outputs[0] == binding.localName
 				if !validBirth {
-					validBirth = canonicalReleaseOptionalMoveBirthV1(op, binding)
+					validBirth = canonicalReleaseOptionalMoveBirthV1(op, binding) ||
+						checkedOwnedStringOptionalFieldBirthV10(checked, prog, types, op, binding)
 				}
 			}
 			if ok && !validBirth {
@@ -1374,6 +1378,11 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				}
 				if !leafOK {
 					leafPath, leafOK = checkedOptionalConsumeReturnCallV4(checked, op, binding, source)
+				}
+				if !leafOK {
+					leafPath, leafOK = checkedWholeErasedClosureConsumeV10(
+						checked, op, binding, source, descriptors, fullProgram...,
+					)
 				}
 				if wholeSendTypedConsumeV2(op, binding) {
 					leafPath, leafOK = sendTypedWholeConsumeV2, true
@@ -1931,6 +1940,10 @@ func (f *canonicalReleaseFunction) takeAssignmentRelease(
 		return canonicalAssignmentRelease{}, nil
 	}
 	if len(transfers) == 0 && len(produces) == 0 &&
+		f.closureAggregateOverwriteDropsV10(targetOwner, pos, drops) {
+		return canonicalAssignmentRelease{closureOverwriteDropsV10: true}, nil
+	}
+	if len(transfers) == 0 && len(produces) == 0 &&
 		f.collectionOverwriteDropsV9(targetOwner, pos, drops) {
 		return canonicalAssignmentRelease{collectionOverwriteDropsV9: true}, nil
 	}
@@ -2475,6 +2488,7 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				instr.OwnerTokenLocal = *extra.token
 				instr.HasConsumeOwnerToken = true
 				instr.ConsumeOwnerTokenLocal = *extra.token
+				f.decorateErasedClosureExtraConsumeV10(&instr, extra.ref)
 			}
 			if extra.ref == (ir.IRReleasePlanRefV1{}) {
 				continue
@@ -2599,6 +2613,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						instr.ReleaseLeafDescriptor == leaf.descriptorID
 					validToken = validToken || f.matchesSendTypedIRProofV2(
 						fn, index, extra.ref, plir.ReleaseUseConsume)
+					if whole, valid := f.erasedClosureWholeCallTokensV10(fn, index, extra.ref); whole {
+						validToken = validToken && valid
+					}
 				}
 				if f.operations[extra.ref.ActionID].SendTypedOwnedV2 != nil {
 					validToken = validToken && f.matchesSendTypedIRProofV2(
@@ -2972,6 +2989,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					// Prove the physical copy on every predecessor; annotations
 					// alone cannot authorize a different owner's drop.
 					validLoad = canonicalIslandInputLocalV2(fn, index, binding.local)
+					if !validLoad {
+						validLoad = f.islandAliasInputLocalV10(fn, index, binding.local)
+					}
 				}
 				if binding.storage == canonicalReleaseStorageAllocation {
 					_, tokenLocal, tokenOK := f.bindingForRef(ref)

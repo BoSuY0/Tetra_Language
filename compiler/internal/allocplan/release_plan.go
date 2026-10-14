@@ -98,6 +98,9 @@ func ClonePlan(in *Plan) *Plan {
 		return nil
 	}
 	out := *in
+	out.IslandBorrowedParamsV10 = append(
+		[]IslandBorrowedParamSourceV10(nil), in.IslandBorrowedParamsV10...,
+	)
 	out.ReleaseDescriptorPool = cloneReleaseDescriptorPool(
 		in.ReleaseDescriptorPool,
 	)

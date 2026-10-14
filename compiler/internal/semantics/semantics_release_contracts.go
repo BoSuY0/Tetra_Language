@@ -110,6 +110,8 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			// an explicit consume may acquire a struct's Island leaves.
 			unguarded = unguarded && !typeContainsIslandReleaseV2(typeName, checked.Types, nil)
 			switch {
+			case GlobalOwnedInoutReleaseV10(checked, name, index) && sliceRoots[typeName] != nil:
+				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
 			case InoutBareOwnedSliceReleaseV2(checked, name, index) && sliceRoots[typeName] != nil:
 				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
 			case canonicalAggregates[name] && unguarded && aggregateRoots[typeName] != nil &&

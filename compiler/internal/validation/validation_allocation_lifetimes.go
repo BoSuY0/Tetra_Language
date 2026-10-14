@@ -740,6 +740,10 @@ func validateExplicitIslandLifetimesWithProvenLoopV1(
 		if err != nil {
 			return err
 		}
+		tracked, err = borrowedIslandFieldExpectationsV10(plan, fn, tracked)
+		if err != nil {
+			return err
+		}
 		locals, err := initialExplicitIslandLifetimeLocals(fn, tracked)
 		if err != nil {
 			return err

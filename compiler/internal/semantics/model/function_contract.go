@@ -667,7 +667,7 @@ func returnRegionHasBorrowAuthorityV2(sig FuncSig) bool {
 func borrowedRegionSummaryType(typeName string) bool {
 	typeName = strings.TrimSpace(typeName)
 	baseName := summaryTypeBaseName(typeName)
-	return typeName == "String" ||
+	return typeName == "String" || typeName == "str" || typeName == "str?" ||
 		strings.HasPrefix(typeName, "[]") ||
 		strings.Contains(strings.ToLower(baseName), "resource")
 }

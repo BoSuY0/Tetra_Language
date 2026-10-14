@@ -54,10 +54,10 @@ func collectionEnumElementLayoutWalkV8(
 		if !(ownedAllocationSliceType(leaf.TypeName) || ownedStringLeafV7(leaf.TypeName, types) ||
 			ownedCollectionReleaseV7(leaf.TypeName, types)) ||
 			leaf.Offset < 1 ||
-			leaf.Offset+2 > info.SlotCount || len(leaf.Guards) != 1 ||
+			leaf.Offset+2 > info.SlotCount || len(leaf.Guards) == 0 ||
 			leaf.Guards[0].Kind != releasecontract.ReleaseGuardEnumTagEq ||
 			leaf.Guards[0].Offset != 0 || leaf.Guards[0].Path != "" {
-			return nil, fmt.Errorf("enum collection leaf '%s' requires one root tag and a flat owner",
+			return nil, fmt.Errorf("enum collection leaf '%s' requires a root tag and an exact owner",
 				leaf.Path)
 		}
 		ordinal := leaf.Guards[0].ExpectedOrdinal
@@ -69,6 +69,9 @@ func collectionEnumElementLayoutWalkV8(
 			Path: leaf.Path, TypeName: leaf.TypeName, Ordinal: ordinal,
 			ValueOffset: uint32(leaf.Offset) * 8, TokenOffset: next, LiveOffset: next + 8,
 		})
+		if len(leaf.Guards) > 1 {
+			guard.Leaves[len(guard.Leaves)-1].GuardsV10 = collectionLeafGuardsV10(leaf)
+		}
 		layout.OwnedLeaves = append(layout.OwnedLeaves, CollectionOwnedLeafLayoutV1{
 			Path: leaf.Path, TypeName: leaf.TypeName, ValueOffset: uint32(leaf.Offset) * 8,
 			TokenOffset: next, LiveOffset: next + 8,
@@ -84,6 +87,9 @@ func collectionEnumElementLayoutWalkV8(
 		next += 16
 	}
 	guard.Stride, layout.Stride, layout.EnumV7 = next, next, guard
+	if err := collectionNestedSumValuesV10(name, types, guard); err != nil {
+		return nil, err
+	}
 	if nested {
 		layout.NestedV7 = &model.CollectionNestedElementV7{ElementType: name, Children: children}
 	}

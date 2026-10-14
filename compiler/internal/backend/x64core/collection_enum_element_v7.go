@@ -22,15 +22,16 @@ func emitCollectionEnumStateV7(
 	e.MovRaxFromRdiDisp(0)
 	e.CmpRaxImm32(int32(len(layout.Cases) - 1))
 	*fail = append(*fail, e.JaRel32())
+	if err := emitCollectionSumTagsV10(e, layout, nil, fail); err != nil {
+		return err
+	}
 	for _, leaf := range layout.Leaves {
-		e.MovRaxFromRdiDisp(0)
-		e.CmpRaxImm32(leaf.Ordinal)
-		inactive := e.JnzRel32()
+		inactive := emitCollectionGuardChainV10(e, ir.CollectionLeafGuardsV10(leaf), nil)
 		e.MovRaxFromRdiDisp(int32(leaf.LiveOffset))
 		e.CmpRaxImm32(1)
 		*fail = append(*fail, e.JnzRel32())
 		done := e.JmpRel32()
-		if err := x64.PatchRel32(e.Buf, inactive, len(e.Buf)); err != nil {
+		if err := patchCollectionGuardsV10(e, inactive); err != nil {
 			return err
 		}
 		for _, offset := range []uint32{leaf.TokenOffset, leaf.LiveOffset} {
@@ -74,16 +75,14 @@ func emitCollectionEnumDropLeavesV7(
 	for index := len(layout.Leaves) - 1; index >= 0; index-- {
 		leaf := layout.Leaves[index]
 		e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
-		e.MovRaxFromRdiDisp(0)
-		e.CmpRaxImm32(leaf.Ordinal)
-		inactive := e.JnzRel32()
+		inactive := emitCollectionGuardChainV10(e, ir.CollectionLeafGuardsV10(leaf), nil)
 		if instr.CollectionPutEmptyOnly {
 			*fail = append(*fail, e.JmpRel32())
 		} else if err := emitCollectionLeafRuntimeDropV1(e, instr, leaf.ValueOffset,
 			leaf.TokenOffset, depth, abi, calls, imports); err != nil {
 			return err
 		}
-		if err := x64.PatchRel32(e.Buf, inactive, len(e.Buf)); err != nil {
+		if err := patchCollectionGuardsV10(e, inactive); err != nil {
 			return err
 		}
 	}
@@ -129,11 +128,17 @@ func emitCollectionEnumPutV7(
 	e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
 	e.CmpRaxImm32(int32(len(layout.Cases) - 1))
 	fail = append(fail, e.JaRel32())
+	if err := emitCollectionSumTagsV10(e, layout, instr.CollectionValueLocals, &fail); err != nil {
+		return err
+	}
 	// A non-active source token must be zero before any old owner is retired.
 	for i, leaf := range layout.Leaves {
-		e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
-		e.CmpRaxImm32(leaf.Ordinal)
-		active := e.JzRel32()
+		inactive := emitCollectionGuardChainV10(e, ir.CollectionLeafGuardsV10(leaf),
+			instr.CollectionValueLocals)
+		active := e.JmpRel32()
+		if err := patchCollectionGuardsV10(e, inactive); err != nil {
+			return err
+		}
 		e.MovRaxFromRbpDisp(-int32((instr.CollectionTokenLocals[i] + 1) * 8))
 		e.TestRaxRax()
 		fail = append(fail, e.JnzRel32())
@@ -150,26 +155,32 @@ func emitCollectionEnumPutV7(
 	emitCollectionOptionalClearV4(e, instr)
 	e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
 	e.MovMem64RdiDispRax(0)
-	for _, variant := range layout.Cases {
-		e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
-		e.CmpRaxImm32(variant.Ordinal)
-		other := e.JnzRel32()
-		for _, offset := range variant.ValueOffsets {
-			local := instr.CollectionValueLocals[offset/8]
-			e.MovRaxFromRbpDisp(-int32((local + 1) * 8))
-			e.MovMem64RdiDispRax(int32(offset))
-		}
-		for i, leaf := range layout.Leaves {
-			if leaf.Ordinal != variant.Ordinal {
-				continue
-			}
-			e.MovRaxFromRbpDisp(-int32((instr.CollectionTokenLocals[i] + 1) * 8))
-			e.MovMem64RdiDispRax(int32(leaf.TokenOffset))
-			e.MovRaxImm64(1)
-			e.MovMem64RdiDispRax(int32(leaf.LiveOffset))
-		}
-		if err := x64.PatchRel32(e.Buf, other, len(e.Buf)); err != nil {
+	if len(layout.ValuesV10) != 0 {
+		if err := emitCollectionSumPutValuesV10(e, instr); err != nil {
 			return err
+		}
+	} else {
+		for _, variant := range layout.Cases {
+			e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
+			e.CmpRaxImm32(variant.Ordinal)
+			other := e.JnzRel32()
+			for _, offset := range variant.ValueOffsets {
+				local := instr.CollectionValueLocals[offset/8]
+				e.MovRaxFromRbpDisp(-int32((local + 1) * 8))
+				e.MovMem64RdiDispRax(int32(offset))
+			}
+			for i, leaf := range layout.Leaves {
+				if leaf.Ordinal != variant.Ordinal {
+					continue
+				}
+				e.MovRaxFromRbpDisp(-int32((instr.CollectionTokenLocals[i] + 1) * 8))
+				e.MovMem64RdiDispRax(int32(leaf.TokenOffset))
+				e.MovRaxImm64(1)
+				e.MovMem64RdiDispRax(int32(leaf.LiveOffset))
+			}
+			if err := x64.PatchRel32(e.Buf, other, len(e.Buf)); err != nil {
+				return err
+			}
 		}
 	}
 	for _, local := range instr.CollectionTokenLocals {

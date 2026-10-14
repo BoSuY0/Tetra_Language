@@ -34,6 +34,8 @@ func functionCanUseReleaseDataflowV1(
 			_, aggregateSupported := OwnedAllocationLeavesV1(name, types)
 			if canonical {
 				_, aggregateSupported = OwnedReleaseLeavesV2(name, types)
+				aggregateSupported = aggregateSupported ||
+					closureAggregateDataflowV10(name, types, explicitV2)
 			}
 			_, sumSupported := OwnedAllocationSumLeavesV1(name, types)
 			if canonical && index < len(sig.ParamTypes) &&
@@ -112,6 +114,7 @@ func functionCanUseReleaseDataflowV1(
 			typeContainsOwnedAllocationSlice(scan.localTypes[param.Name], types, nil)
 	}
 	scan.ownedSliceFlowV2 = newOwnedSliceFlowBoundaryV2(fn, sig, scan.explicitDeferredReleaseV2)
+	scan.setGlobalOwnedInoutBoundaryV10(fn, sig)
 	return scan.statements(fn.Body)
 }
 
@@ -125,6 +128,7 @@ func CheckedFunctionCanUseReleaseDataflowV1(
 }
 
 type releaseDataflowBoundaryV1 struct {
+	globalOwnedInoutV10                map[string]bool
 	ownedSliceFlowV2                   *ownedSliceFlowBoundaryV2
 	explicitDeferredReleaseV2          bool
 	canonicalAggregates                bool
@@ -201,6 +205,7 @@ func functionNeedsAggregateDataflowQuarantineV1(
 	}
 	scan.ownedSliceFlowV2 = newOwnedSliceFlowBoundaryV2(fn, funcs[qualifyName(module, fn.Name)],
 		scan.explicitDeferredReleaseV2)
+	scan.setGlobalOwnedInoutBoundaryV10(fn, funcs[qualifyName(module, fn.Name)])
 	scan.statements(fn.Body)
 	return scan.ambiguousAggregateCall
 }
@@ -213,10 +218,21 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 				s.nestedIslandActiveChainInterrupted[root] = true
 			}
 		}
+		if handled, supported := s.islandScopedViewsStatementV10(stmt); handled {
+			if !supported {
+				return false
+			}
+			previous = stmt
+			continue
+		}
 		if handled, supported := s.consumeArgTemporaryStatementV2(stmt); handled {
 			if !supported {
 				return false
 			}
+			previous = stmt
+			continue
+		}
+		if s.borrowedStringTryStatementV10(stmt) {
 			previous = stmt
 			continue
 		}
@@ -259,6 +275,9 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 				_, supported := OwnedAllocationLeavesV1(name, s.types)
 				if s.canonicalAggregates {
 					_, supported = OwnedReleaseLeavesV2(name, s.types)
+					supported = supported ||
+						closureAggregateDataflowV10(name, s.types, []bool{s.explicitDeferredReleaseV2}) ||
+						s.ownedStringGuardedLocalFrameV10(name, v.Value)
 				}
 				if s.sumTypeV1(name) {
 					if !s.sumValueStaticallyKnownV1(name, v.Value) &&
@@ -335,7 +354,8 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 				}
 			}
 			if target, ok := v.Target.(*frontend.IdentExpr); ok && s.owners[target.Name] &&
-				s.localTypes[target.Name] == "str" && !blockLocalBirthIsStringV1(v.Value) {
+				s.localTypes[target.Name] == "str" && !blockLocalBirthIsStringV1(v.Value) &&
+				!s.globalOwnedWritebackAssignmentV10(v) {
 				return false
 			}
 			if !s.expression(v.Target) ||
@@ -716,6 +736,9 @@ func (s *releaseDataflowBoundaryV1) expressionHasOwnedAggregateBirthV1(expr fron
 func (s *releaseDataflowBoundaryV1) assignmentNeedsAggregateWritebackV1(
 	stmt *frontend.AssignStmt,
 ) bool {
+	if s.globalOwnedWritebackAssignmentV10(stmt) {
+		return false
+	}
 	switch stmt.Target.(type) {
 	case *frontend.IdentExpr, *frontend.FieldAccessExpr:
 	default:

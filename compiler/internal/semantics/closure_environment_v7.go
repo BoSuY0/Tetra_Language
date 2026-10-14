@@ -166,7 +166,9 @@ func (p *closureProgramV7) function(file *frontend.FileAST, fn *frontend.FuncDec
 		return p.results[fn], nil
 	}
 	if p.states[fn] == 1 {
-		if fn.ReturnType.Kind == frontend.TypeRefFunction {
+		if fn.ReturnType.Kind == frontend.TypeRefFunction ||
+			strings.HasPrefix(fn.ReturnType.Name[strings.LastIndex(fn.ReturnType.Name, ".")+1:],
+				closureNamespaceV7+"erased_") {
 			return nil, lifetimeDiagnosticf(fn.Pos, "recursive managed closure factories are unsupported")
 		}
 		return nil, nil
@@ -282,6 +284,10 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 						return lifetimeDiagnosticf(s.At,
 							"managed closure aliases require an explicit consuming boundary")
 					}
+					if c.erasedFieldV8(s.Value) != nil {
+						return lifetimeDiagnosticf(s.At,
+							"closure fields can be borrowed for invocation; copying them requires whole-root transfer")
+					}
 					if s.Type.Kind != frontend.TypeRefFunction {
 						return lifetimeDiagnosticf(s.At, "managed closure values require an explicit function type")
 					}
@@ -321,7 +327,7 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 			var env *closureEnvironmentV7
 			if closure, ok := s.Value.(*frontend.ClosureExpr); ok &&
 				c.result.Kind == frontend.TypeRefFunction {
-				if c.returnEnv != nil {
+				if c.returnEnv != nil && c.erasedGroupV8(c.result) == nil {
 					return lifetimeDiagnosticf(s.At,
 						"mixed-target managed closure returns require an erased enum result authority proof")
 				}
@@ -332,13 +338,22 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 				s.Value, env = value, spec
 			} else {
 				var err error
-				env, err = c.expression(s.Value)
+				if value, spec, handled, adaptErr :=
+					c.erasedNamedFunctionV8(s.Value, c.result); handled {
+					s.Value, env, err = value, spec, adaptErr
+				} else {
+					env, err = c.expression(s.Value)
+				}
 				if err != nil {
 					return err
 				}
 			}
 			if env != nil {
 				c.managed = true
+				if c.erasedFieldV8(s.Value) != nil {
+					return lifetimeDiagnosticf(s.At,
+						"returning a closure field requires a whole-aggregate consuming transfer")
+				}
 				if len(env.borrowed) != 0 || c.fn.ReturnOwnership == "borrow" && env.owned {
 					return lifetimeDiagnosticf(s.At,
 						"borrowed function-value results need an environment-to-caller lifetime map")
@@ -358,6 +373,7 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 			if err := c.borrowedClosureResultReturnV8(s.Value, s.At); err != nil {
 				return err
 			}
+			return nil
 		case *frontend.DropStmt:
 			if _, err := c.expression(s.Value); err != nil {
 				return err
@@ -368,7 +384,8 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 					return err
 				}
 				if local.env != nil {
-					if local.env.owned && c.loopEnvs[local.env] {
+					if local.env.owned && c.loopEnvs[local.env] &&
+						(local.source == nil || c.loopRoots[local.source]) {
 						return lifetimeDiagnosticf(s.At,
 							"managed closure drop in a loop requires an environment born in that iteration")
 					}
@@ -383,6 +400,12 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 				c.locals[id.Name] = local
 			}
 		case *frontend.AssignStmt:
+			if handled, err := c.closureFieldAssignV10(s); handled {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			if id, ok := s.Target.(*frontend.IdentExpr); ok {
 				if c.locals[id.Name].env != nil {
 					return lifetimeDiagnosticf(s.At, "managed closure reassignment is unsupported")
@@ -406,17 +429,11 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 					"borrowed closure result reassignment requires a new source generation proof")
 			}
 		case *frontend.IfStmt:
-			if _, err := c.expression(s.Cond); err != nil {
+			if err := c.closureIfV10(s); err != nil {
 				return err
 			}
-			for _, body := range [][]frontend.Stmt{s.Then, s.Else} {
-				branch := c.branch()
-				if err := branch.statements(body); err != nil {
-					return err
-				}
-				if err := c.merge(branch); err != nil {
-					return err
-				}
+			if closureBlockReturnsV10(s.Then) && closureBlockReturnsV10(s.Else) {
+				return nil
 			}
 		case *frontend.WhileStmt:
 			branch := c.loopBranch()
@@ -849,8 +866,8 @@ func (c *closureContextV7) borrowedSource(expr frontend.Expr) (bool, []*closureS
 					roots = append(roots, local.roots...)
 				}
 			} else if field, ok := arg.(*frontend.FieldAccessExpr); ok {
-				if id, ok := field.Base.(*frontend.IdentExpr); ok {
-					roots = append(roots, c.locals[id.Name].roots...)
+				if root, ok := closureRootLocalV10(field); ok {
+					roots = append(roots, c.locals[root].roots...)
 				} else {
 					return false, nil
 				}
@@ -866,6 +883,9 @@ func (c *closureContextV7) borrowedSource(expr frontend.Expr) (bool, []*closureS
 }
 
 func (c *closureContextV7) inferType(expr frontend.Expr) frontend.TypeRef {
+	if typ, proved := c.closureStorageTypeV10(expr); proved {
+		return typ
+	}
 	if id, ok := expr.(*frontend.IdentExpr); ok {
 		return c.locals[id.Name].typ
 	}
@@ -949,10 +969,7 @@ func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7,
 	var receiver frontend.Expr
 	var receiverEnv *closureEnvironmentV7
 	if base != call.Name {
-		field := &frontend.FieldAccessExpr{At: call.At,
-			Base:  &frontend.IdentExpr{At: call.At, Name: base},
-			Field: strings.TrimPrefix(call.Name, base+"."),
-		}
+		field := closureFieldPathV10(call.At, call.Name)
 		if env := c.erasedFieldV8(field); env != nil {
 			receiver, receiverEnv = field, env
 		}
@@ -964,7 +981,7 @@ func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7,
 	if local := c.locals[base]; local.unavailable && local.env == nil {
 		return nil, ownershipDiagnosticf(call.At, "capture '%s' was consumed by a managed closure", base)
 	}
-	if local := c.locals[base]; local.source != nil && call.Name != base {
+	if local := c.locals[base]; local.source != nil && call.Name != base && receiverEnv == nil {
 		method := strings.TrimPrefix(call.Name, base)
 		switch method {
 		case ".prefix", ".suffix", ".slice", ".copy", ".buf":
@@ -1152,11 +1169,15 @@ func (c *closureContextV7) consumeArgument(
 	}
 	id, ok := arg.(*frontend.IdentExpr)
 	if !ok {
+		if c.erasedFieldV8(arg) != nil {
+			return lifetimeDiagnosticf(at,
+				"consuming a closure field requires a whole-aggregate consuming transfer")
+		}
 		return nil
 	}
 	local := c.locals[id.Name]
 	if mode == "consume" && (c.managed || local.env != nil) && (c.loopRoots[local.source] ||
-		(local.env != nil && local.env.owned && c.loopEnvs[local.env])) {
+		(local.env != nil && local.env.owned && c.loopEnvs[local.env] && local.source == nil)) {
 		return lifetimeDiagnosticf(at,
 			"managed closure loop consumption requires a source born in that iteration")
 	}

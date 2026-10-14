@@ -6,7 +6,6 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/plir"
-	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/semantics/model"
 )
@@ -38,6 +37,7 @@ func collectionEnumIRLayoutV7(layout *model.CollectionEnumElementV7) *ir.Collect
 			TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
 		})
 	}
+	collectionSumIRGuardsV10(layout, value)
 	return value
 }
 
@@ -56,14 +56,12 @@ func (f *canonicalReleaseFunction) collectionEnumBindingV7(
 	}
 	tokens := make([]int, len(layout.OwnedLeaves))
 	for i, physical := range layout.EnumV7.Leaves {
-		leaf, found := canonicalReleaseLeafForPath(binding.leaves, physical.Path)
+		leaf, found := collectionEnumLeafForSourcePathV10(binding.leaves, physical.Path)
 		id, err := semantics.OwnedAllocationDescriptorIDV1(physical.TypeName)
 		if !found || err != nil || leaf.descriptorID != id || leaf.slots != 2 ||
 			leaf.storage != canonicalReleaseStorageAllocation || leaf.tokenLocal < 0 ||
-			leaf.local != binding.local+int(physical.ValueOffset/8) || len(leaf.guards) != 1 ||
-			leaf.guards[0].kind != releasecontract.ReleaseGuardEnumTagEq ||
-			leaf.guards[0].valueLocal != binding.local ||
-			leaf.guards[0].expectedOrdinal != physical.Ordinal {
+			leaf.local != binding.local+int(physical.ValueOffset/8) ||
+			!collectionSumBindingGuardsV10(binding.local, leaf.guards, physical) {
 			return nil, false
 		}
 		tokens[i] = leaf.tokenLocal
@@ -155,18 +153,22 @@ func (l *lowerer) lowerCollectionEnumStoreV7(
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local, Pos: stmt.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: values[0], Pos: stmt.At})
-	for _, variant := range layout.EnumV7.Cases {
-		next := l.newLabel()
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: values[0], Pos: stmt.At})
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: variant.Ordinal, Pos: stmt.At})
-		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: stmt.At})
-		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: next, Pos: stmt.At})
-		for _, offset := range variant.ValueOffsets {
-			slot := int(offset / 8)
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local + slot, Pos: stmt.At})
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: values[slot], Pos: stmt.At})
+	if len(layout.EnumV7.ValuesV10) != 0 {
+		l.stageCollectionSumValuesV10(stmt.At, binding.local, values, layout.EnumV7)
+	} else {
+		for _, variant := range layout.EnumV7.Cases {
+			next := l.newLabel()
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: values[0], Pos: stmt.At})
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: variant.Ordinal, Pos: stmt.At})
+			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: stmt.At})
+			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: next, Pos: stmt.At})
+			for _, offset := range variant.ValueOffsets {
+				slot := int(offset / 8)
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local + slot, Pos: stmt.At})
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: values[slot], Pos: stmt.At})
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: next, Pos: stmt.At})
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: next, Pos: stmt.At})
 	}
 	stage := append([]ir.IRInstr(nil), l.instrs[stageStart:]...)
 	hasMemory := l.memoryDomainLocal >= 0 && l.allocatorAuthorityLocal >= 0

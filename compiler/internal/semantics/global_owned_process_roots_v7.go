@@ -119,6 +119,10 @@ func prepareGlobalOwnedProcessRootsV7(
 	if err != nil {
 		return nil, err
 	}
+	world, err = prepareGlobalOwnedProducersV10(world, roots, byName, types)
+	if err != nil {
+		return nil, err
+	}
 	entry = world.ByModule[world.EntryModule]
 	for _, fn := range entry.Funcs {
 		functions[fn.Name] = fn
@@ -312,6 +316,7 @@ func prepareGlobalOwnedProcessRootsV7(
 				}
 			}
 		}
+		recordGlobalOwnedFrameV10(opt, &copy, roots, required[fn.Name])
 		entryCopy.Funcs = append(entryCopy.Funcs, &copy)
 	}
 	worldCopy := *world

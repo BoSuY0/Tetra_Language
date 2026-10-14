@@ -171,6 +171,11 @@ func bindOwnedAllocationSliceFromExpr(
 	if state == nil || target == "" {
 		return
 	}
+	if bindClosureAggregateV10(
+		target, typeName, valueType, expr, funcs, types, module, imports, state,
+	) {
+		return
+	}
 	if bindOwnedStringAggregateV7(
 		target, typeName, valueType, expr, funcs, types, module, imports, state,
 	) {

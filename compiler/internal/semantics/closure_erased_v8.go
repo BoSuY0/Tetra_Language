@@ -14,9 +14,10 @@ import (
 // invocation and the existing authenticated enum release descriptor. No raw
 // destructor address or unchecked indirect call enters the memory pipeline.
 type closureErasedV8 struct {
-	groups map[string]*closureErasedGroupV8
-	fields map[string]map[string]frontend.TypeRef
-	params map[*frontend.FuncDecl]map[int]*closureEnvironmentV7
+	groups     map[string]*closureErasedGroupV8
+	fields     map[string]map[string]frontend.TypeRef
+	fieldsUsed map[string]bool
+	params     map[*frontend.FuncDecl]map[int]*closureEnvironmentV7
 }
 
 type closureErasedGroupV8 struct {
@@ -93,8 +94,9 @@ func rejectClosureInternalReferencesV8(file *frontend.FileAST) error {
 
 func (p *closureProgramV7) discoverErasedClosuresV8() {
 	p.erased = &closureErasedV8{groups: map[string]*closureErasedGroupV8{},
-		fields: map[string]map[string]frontend.TypeRef{},
-		params: map[*frontend.FuncDecl]map[int]*closureEnvironmentV7{}}
+		fields:     map[string]map[string]frontend.TypeRef{},
+		fieldsUsed: map[string]bool{},
+		params:     map[*frontend.FuncDecl]map[int]*closureEnvironmentV7{}}
 	for _, file := range p.world.Files {
 		for _, decl := range file.Structs {
 			fields := map[string]frontend.TypeRef{}
@@ -115,17 +117,6 @@ func (p *closureProgramV7) discoverErasedClosuresV8() {
 				c.locals[param.Name] = closureLocalV7{typ: param.Type, owned: param.Ownership == "consume"}
 			}
 			c.discoverErasedStatementsV8(fn.Body)
-		}
-	}
-	// The predecessor cannot yet resolve every enum constructor's owned result
-	// leaves. Do not bypass that guard with a synthesized erased result.
-	// Closed-target factories retain their proved aggregate-result ABI.
-	for _, file := range p.world.Files {
-		c := &closureContextV7{program: p, file: file}
-		for _, fn := range file.Funcs {
-			if group := c.erasedGroupV8(fn.ReturnType); group != nil {
-				group.blocked = true
-			}
 		}
 	}
 }
@@ -304,6 +295,10 @@ func (p *closureProgramV7) finishErasedClosuresV8() error {
 	if p.erased == nil {
 		return nil
 	}
+	if err := p.refuseUnprovedClosureStorageV10(); err != nil {
+		return err
+	}
+	p.normalizeClosureFieldsV10()
 	keys := make([]string, 0, len(p.erased.groups))
 	for key := range p.erased.groups {
 		keys = append(keys, key)
@@ -440,12 +435,9 @@ func (c *closureContextV7) erasedFieldV8(expr frontend.Expr) *closureEnvironment
 	if !ok {
 		return nil
 	}
-	id, ok := field.Base.(*frontend.IdentExpr)
-	if !ok {
-		return nil
-	}
-	ref := c.erasedStructFieldsV8(c.locals[id.Name].typ)[field.Field]
+	ref := c.erasedStructFieldsV8(c.inferType(field.Base))[field.Field]
 	if group := c.erasedGroupV8(ref); group != nil {
+		c.markClosureStorageUsedV10(c.inferType(field.Base))
 		return group.env
 	}
 	return nil
@@ -460,22 +452,18 @@ func (c *closureContextV7) erasedStorageV8(expr frontend.Expr) (bool, error) {
 	for _, field := range value.Fields {
 		signature := fields[field.Name]
 		if group := c.erasedGroupV8(signature); group != nil {
-			return true, lifetimeDiagnosticf(field.At,
-				"erased closure aggregate storage requires a complete enum-field release layout")
+			if err := c.storeClosureFieldV10(value, field.Name, signature, group.env); err != nil {
+				return true, err
+			}
 		} else if _, err := c.expression(field.Value); err != nil {
 			return true, err
 		}
 	}
-	return false, nil
+	return true, nil
 }
 
 func (c *closureContextV7) erasedStorageTypeV8(ref frontend.TypeRef) bool {
-	for _, field := range c.erasedStructFieldsV8(ref) {
-		if c.erasedGroupV8(field) != nil {
-			return true
-		}
-	}
-	return false
+	return c.closureStorageContainsV10(ref, map[string]bool{})
 }
 
 func (c *closureContextV7) erasedNamedFunctionV8(expr frontend.Expr,

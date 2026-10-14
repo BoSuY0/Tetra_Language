@@ -108,13 +108,18 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		} else if !exprStoresDirectlyIntoTarget(s.Value) &&
 			(!collectionTake || !b.collectionTakeExprs[index]) {
 			opIndex := b.recordLocalAssignment(s.Name, s.Value, s.At)
-			b.attachLocalMoveReleaseLifecycle(opIndex, exprPath(s.Value), s.Name)
+			if !b.attachOwnedStringGuardedFrameMoveV10(opIndex, exprPath(s.Value), s.Name) {
+				b.attachLocalMoveReleaseLifecycle(opIndex, exprPath(s.Value), s.Name)
+			}
 		}
 		b.rememberLocalProofMetadata(s.Name, s.Value)
 		b.rememberAliasMetadata(s.Name, s.Value)
 		b.refreshOwnedStringStorageViewsV7(s.Name)
 		b.defineGuardedViewLocalV3(s.Name, "let", sourceString(s.At), 0)
 	case *frontend.AssignStmt:
+		if b.walkClosureAggregateOverwriteV10(s) {
+			return false
+		}
 		// checked literal loop stages its bare Island successor
 		if b.walkLiteralIslandLoopAssignmentV2(s) {
 			return false
@@ -323,6 +328,12 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 			Inputs: []string{exprPath(s.Value)},
 		})
 	case *frontend.DropStmt:
+		if b.walkClosureAggregateDropV10(s) {
+			return false
+		}
+		if b.walkOwnedStringGuardedDropV10(s) {
+			return false
+		}
 		input := exprPath(s.Value)
 		walkTarget := ""
 		if call, ok := wrappedCallExpr(s.Value); ok {
@@ -1257,6 +1268,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	case *frontend.UnaryExpr:
 		b.walkExpr(e.X, "")
 	case *frontend.TryExpr:
+		if b.walkBorrowedStringTryV10(e, targetName) {
+			break
+		}
 		if b.walkBorrowArgTemporaryTryV2(e, targetName) {
 			break
 		}

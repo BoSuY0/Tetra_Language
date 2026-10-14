@@ -65,12 +65,13 @@ func collectionEnumBirthContinuityV8(
 		if token.LeafPath == "" {
 			return false
 		}
-		if source, active := sources[token.LeafPath]; active {
+		path := strings.ReplaceAll(token.LeafPath, "/", ".")
+		if source, active := sources[path]; active {
 			if token.Allocation != source.Tokens[0].Allocation ||
 				token.TokenValueID == source.Tokens[0].TokenValueID {
 				return false
 			}
-			delete(sources, token.LeafPath)
+			delete(sources, path)
 		} else if token.Allocation != (releasecontract.ReleaseAllocationRefV1{
 			Kind: releasecontract.ReleaseAllocationInherited,
 		}) {
@@ -97,6 +98,11 @@ func (b *builder) walkCollectionEnumPayloadsV8(
 		if _, named := arg.(*frontend.IdentExpr); named {
 			b.walkExpr(arg, "")
 			b.bindAggregateReleaseAliasV1(path, exprPath(arg))
+			for _, leaf := range leaves {
+				if leaf.Path != "" {
+					b.bindAggregateReleaseAliasV1(path+"."+leaf.Path, exprPath(arg)+"."+leaf.Path)
+				}
+			}
 		} else {
 			b.walkExpr(arg, path)
 		}

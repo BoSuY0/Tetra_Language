@@ -4967,11 +4967,15 @@ func checkCallExprWithEffects(
 			islandMakeBorrowOperandV2(resolved, i, argType, argRegion, locals, state) {
 			paramOwnership = "borrow"
 		}
+		if region, proved := islandMakeAggregateBorrowRegionV10(resolved, i, arg, argType,
+			argRegion, locals, types, state); paramOwnership == "" && proved {
+			argRegion, paramOwnership = region, "borrow"
+		}
 		if err := recordBorrowArgTemporaryV2(e, i, arg, argType, paramOwnership,
 			sig, funcs, types, module, imports, state); err != nil {
 			return "", regionNone, err
 		}
-		if err := rejectBareOwnedSliceInoutArgumentV2(arg, i, sig,
+		if err := checkProcessRootInoutArgumentV10(arg, i, sig,
 			locals, funcs, types, module, imports, state); err != nil {
 			return "", regionNone, err
 		}

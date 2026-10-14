@@ -16,6 +16,7 @@ type collectionEnumSourceV8 struct {
 	held     map[string]map[string]map[string]bool
 	values   map[string]bool
 	owned    map[string]bool
+	structs  map[string]bool
 	consumed map[string]bool
 	views    map[string]string
 	stale    map[string]bool
@@ -29,6 +30,7 @@ func validateCollectionEnumSourcesV8(f *collectionOwnershipFlowV1, fn *frontend.
 		held:   map[string]map[string]map[string]bool{},
 		values: map[string]bool{}, owned: map[string]bool{}, consumed: map[string]bool{}}
 	p.views, p.stale = map[string]string{}, map[string]bool{}
+	p.structs = map[string]bool{}
 	selected := false
 	for _, local := range f.locals {
 		selected = selected || containsCollectionEnumV8(local.TypeName, f.types, map[string]bool{})
@@ -113,15 +115,24 @@ func (p *collectionEnumSourceV8) read(raw frontend.Expr, observation bool) error
 		name, _ := inferExprTypeForDecl(e, p.flow.locals, p.flow.globals,
 			p.flow.funcs, p.flow.types, p.flow.module, p.flow.imports)
 		info := p.flow.types[name]
-		constructor := info != nil && info.Kind == TypeEnum && collectionEnumConstructorV7(e, info)
-		for _, arg := range e.Args {
-			if err := p.read(arg, constructor); err != nil {
+		constructor := p.caseBirthV10(e, info)
+		for i, arg := range e.Args {
+			if err := p.read(arg, constructor || p.enumBorrowArgumentV10(e, i, info)); err != nil {
 				return err
 			}
 			if constructor {
 				if err := p.payload(arg); err != nil {
 					return err
 				}
+			}
+		}
+	case *frontend.StructLitExpr:
+		for _, field := range e.Fields {
+			if err := p.read(field.Value, true); err != nil {
+				return err
+			}
+			if err := p.payload(field.Value); err != nil {
+				return err
 			}
 		}
 	case *frontend.MatchExpr:
@@ -166,6 +177,7 @@ func (p *collectionEnumSourceV8) clone() collectionEnumSourceV8 {
 	}
 	copy.values, copy.consumed = maps.Clone(p.values), maps.Clone(p.consumed)
 	copy.owned = maps.Clone(p.owned)
+	copy.structs = maps.Clone(p.structs)
 	copy.held = p.cloneCarriers()
 	copy.views, copy.stale = maps.Clone(p.views), maps.Clone(p.stale)
 	return copy
@@ -191,6 +203,11 @@ func (p *collectionEnumSourceV8) join(other collectionEnumSourceV8) {
 	for name := range p.owned {
 		if !other.owned[name] {
 			delete(p.owned, name)
+		}
+	}
+	for name := range p.structs {
+		if !other.structs[name] {
+			delete(p.structs, name)
 		}
 	}
 	for name, consumed := range other.consumed {
@@ -221,12 +238,13 @@ func (p *collectionEnumSourceV8) walk(body []frontend.Stmt) error {
 					}
 					delete(p.roots[root], key)
 					p.invalidateViews(root)
-				} else if !collectionEnumConstructorV7(stmt.Value, info) {
+				} else if !p.caseBirthV10(stmt.Value, info) && !p.enumProducerV10(stmt.Value, info) {
 					if err := p.read(stmt.Value, false); err != nil {
 						return err
 					}
 					return ownershipDiagnosticf(stmt.At,
-						"enum collection put source requires a direct case birth or local take")
+						"enum collection put source requires a direct case birth, local take "+
+							"or checked nonthrowing owned producer")
 				} else if err := p.read(stmt.Value, false); err != nil {
 					return err
 				}
@@ -236,11 +254,18 @@ func (p *collectionEnumSourceV8) walk(body []frontend.Stmt) error {
 			}
 			delete(p.consumed, stmt.Name)
 			p.bindViewAlias(stmt.Name, stmt.Value)
-			p.owned[stmt.Name] = p.ownerBirth(stmt.Value)
+			p.owned[stmt.Name] = p.ownerBirth(stmt.Value) || p.structBirthV10(stmt.Value)
+			p.structs[stmt.Name] = p.structBirthV10(stmt.Value)
 			if p.roots[stmt.Name] != nil {
 				p.owned[stmt.Name] = true
 			}
 		case *frontend.AssignStmt:
+			if _, element := stmt.Target.(*frontend.IndexExpr); !element {
+				if path, named := resourcePathForExpr(stmt.Target); named {
+					root, _, _ := strings.Cut(path, ".")
+					delete(p.structs, root)
+				}
+			}
 			if handled, err := p.carrierPut(stmt); handled {
 				if err != nil {
 					return err
@@ -254,13 +279,19 @@ func (p *collectionEnumSourceV8) walk(body []frontend.Stmt) error {
 					if !named || !p.values[source.Name] {
 						return ownershipDiagnosticf(stmt.At, "enum collection put requires a named case local")
 					}
-					if key == "" || p.roots[root] == nil {
-						return ownershipDiagnosticf(stmt.At, "enum collection put requires a stable local index")
+					if p.roots[root] == nil {
+						return ownershipDiagnosticf(stmt.At, "enum collection put requires a local backing owner")
 					}
 					if err := p.read(stmt.Value, false); err != nil {
 						return err
 					}
-					p.consumed[source.Name], p.roots[root][key] = true, true
+					if err := p.read(index.Index, false); err != nil {
+						return err
+					}
+					p.consumed[source.Name] = true
+					if key != "" {
+						p.roots[root][key] = true
+					}
 					p.invalidateViews(root)
 					p.invalidateViews(source.Name)
 					continue

@@ -138,6 +138,12 @@ func (l *lowerer) emitConditionalHeapDropV2(
 // constructor can prove that here; unknown call and local results keep their
 // existing token-transport obligations.
 func (l *lowerer) conditionalHeapLeafInactiveV2(expr frontend.Expr, name, path string) bool {
+	if l.collectionEnumInactiveReturnV10(expr, name, path) {
+		return true
+	}
+	if l.erasedClosureInactiveResultV10(expr, name, path) {
+		return true
+	}
 	info := l.types[name]
 	if info == nil {
 		return false

@@ -7,6 +7,8 @@ type CollectionEnumElementV7 struct {
 	ValueBytes, FilledOffset, Stride uint32
 	Cases                            []CollectionEnumCaseV7
 	Leaves                           []CollectionEnumLeafV7
+	ValuesV10                        []CollectionGuardedValueV10 `json:",omitempty"`
+	TagsV10                          []CollectionGuardedTagV10   `json:",omitempty"`
 }
 
 type CollectionEnumCaseV7 struct {
@@ -18,4 +20,5 @@ type CollectionEnumLeafV7 struct {
 	Path, TypeName                       string
 	Ordinal                              int32
 	ValueOffset, TokenOffset, LiveOffset uint32
+	GuardsV10                            []CollectionElementGuardV10 `json:",omitempty"`
 }

@@ -11,6 +11,9 @@ func VerifyPlan(plan *Plan) error {
 	if plan == nil {
 		return fmt.Errorf("allocplan verifier: missing plan")
 	}
+	if err := VerifyIslandBorrowedParamSourcesV10(plan); err != nil {
+		return err
+	}
 	if err := VerifyGuardedConsumePhysicalRowsV2(plan); err != nil {
 		return err
 	}

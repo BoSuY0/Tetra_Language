@@ -237,11 +237,13 @@ func buildBoundsReport(
 
 // ---- reports_emit.go ----
 
-func writePLIRReports(outputPath string, plirProg *plir.Program) error {
+func writePLIRReports(outputPath string, plirProg *plir.Program,
+	publicationV10 ...*memoryDefaultPublicationV10) error {
+	writeReport, _, writeFile := memoryDefaultReportWritersV10(publicationV10)
 	if err := writeReport(outputPath+".plir.json", plirProg); err != nil {
 		return err
 	}
-	if err := os.WriteFile(
+	if err := writeFile(
 		outputPath+".plir.txt",
 		[]byte(plir.FormatText(plirProg)),
 		0o644,
@@ -258,20 +260,22 @@ func emitExplainReports(
 	opt BuildOptions,
 	state *memorypipeline.State,
 	loweringResult *lower.ProgramResult,
+	publicationV10 ...*memoryDefaultPublicationV10,
 ) error {
+	writeReport, writeReportBytes, writeFile := memoryDefaultReportWritersV10(publicationV10)
 	if !explainReportsRequested(opt) {
 		return nil
 	}
 	plirOnly := explainReportsPLIROnly(opt)
 	if plirOnly {
 		if state != nil {
-			return writePLIRReports(outputPath, state.PLIR)
+			return writePLIRReports(outputPath, state.PLIR, publicationV10...)
 		}
 		plirProg, err := BuildPLIR(checked)
 		if err != nil {
 			return err
 		}
-		return writePLIRReports(outputPath, plirProg)
+		return writePLIRReports(outputPath, plirProg, publicationV10...)
 	}
 	if state == nil {
 		var err error
@@ -290,7 +294,7 @@ func emitExplainReports(
 	irProg := loweringResult.Program
 	bounds := buildBoundsReport(irProg, checked, target)
 	if opt.Explain || opt.EmitPLIR {
-		if err := writePLIRReports(outputPath, plirProg); err != nil {
+		if err := writePLIRReports(outputPath, plirProg, publicationV10...); err != nil {
 			return err
 		}
 	}
@@ -322,7 +326,7 @@ func emitExplainReports(
 		if err := writeReport(outputPath+".alloc.calls.json", allocationCalls); err != nil {
 			return err
 		}
-		if err := os.WriteFile(
+		if err := writeFile(
 			outputPath+".alloc.txt",
 			[]byte(allocplan.FormatText(allocPlan)),
 			0o644,
@@ -410,7 +414,7 @@ func emitExplainReports(
 					return err
 				}
 			}
-			if err := os.WriteFile(
+			if err := writeFile(
 				outputPath+".ram-contract.txt",
 				[]byte(formatRAMContractText(ramReport)),
 				0o644,
@@ -451,7 +455,7 @@ func emitExplainReports(
 				return err
 			}
 		}
-		if err := os.WriteFile(
+		if err := writeFile(
 			outputPath+".explain.txt",
 			[]byte(formatExplainText(target, bounds, allocPlan, plirProg)),
 			0o644,

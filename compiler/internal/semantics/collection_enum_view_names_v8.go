@@ -76,15 +76,26 @@ func prepareCollectionEnumViewNamesV8(
 		raw frontend.Expr, value frontend.Expr, env map[string]string,
 	) map[string]string {
 		copy := maps.Clone(env)
+		info := types[typeOf(value)]
+		inherited := false
+		if name, named := value.(*frontend.IdentExpr); named {
+			inherited = strings.Contains(name.Name, "$collectionViewV8")
+		}
 		pattern, concrete := raw.(*frontend.EnumCasePatternExpr)
 		if !concrete {
 			if some, optional := raw.(*frontend.SomePatternExpr); optional {
-				delete(copy, some.Name)
+				old := some.Name
+				delete(copy, old)
+				if inherited && info != nil && info.Kind == TypeOptional && old != "_" &&
+					!strings.Contains(old, "$collectionViewV8") {
+					name := fmt.Sprintf("%s$collectionViewV8%d_%d", old, some.At.Line, some.At.Col)
+					some.Name, copy[old], locals[name] = name, name, info.ElemType
+				}
 			}
 			return copy
 		}
-		info := types[typeOf(value)]
-		selected := info != nil && info.CollectionValue != nil && info.CollectionValue.EnumV7 != nil
+		selected := inherited || info != nil && info.CollectionValue != nil &&
+			info.CollectionValue.EnumV7 != nil
 		for i, old := range pattern.Bindings {
 			delete(copy, old)
 			if !selected || old == "" || old == "_" || strings.Contains(old, "$collectionViewV8") {
@@ -92,6 +103,12 @@ func prepareCollectionEnumViewNamesV8(
 			}
 			name := fmt.Sprintf("%s$collectionViewV8%d_%d_%d", old, pattern.At.Line, pattern.At.Col, i)
 			pattern.Bindings[i], copy[old] = name, name
+			if info != nil {
+				if variant, found := info.CaseMap[pattern.CaseName]; found &&
+					i < len(variant.PayloadTypes) {
+					locals[name] = variant.PayloadTypes[i]
+				}
+			}
 		}
 		return copy
 	}

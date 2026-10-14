@@ -21,8 +21,8 @@ func emptyGlobalCollectionValueV8(root globalProcessRootV7,
 }
 
 // Callee replacements still pass the checked fresh-producer, no-alias and
-// physical inout token-writeback validators. This selects their existing
-// single bare-slice contract, not a general borrowed assignment permission.
+// physical inout token-writeback validators. Whole allocation-only roots use
+// the exact private source facts in global_owned_writeback_v10.go.
 func globalCalleeReplacementV8(fn *frontend.FuncDecl, target frontend.Expr,
 	typeName string, required map[string]map[int]bool,
 	roots []globalProcessRootV7, names map[string]int, types map[string]*TypeInfo,
@@ -34,7 +34,7 @@ func globalCalleeReplacementV8(fn *frontend.FuncDecl, target frontend.Expr,
 		return rooted && globalCollectionLayoutV8(types[name])
 	}
 	_, bare := target.(*frontend.IdentExpr)
-	return bare && typeName == "[]u8" && len(required[fn.Name]) == 1
+	return bare && globalOwnedWritebackTypeV10(typeName, types)
 }
 
 func globalCollectionPutSourceV8(assign *frontend.AssignStmt,

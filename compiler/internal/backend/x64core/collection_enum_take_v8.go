@@ -38,6 +38,19 @@ func emitCollectionEnumLoadV8(
 	e.MovRaxFromRdiDisp(int32(layout.FilledOffset))
 	e.CmpRaxImm32(1)
 	fail = append(fail, e.JnzRel32())
+	if len(layout.ValuesV10) != 0 {
+		if err := emitCollectionSumLoadV10(e, instr, take); err != nil {
+			return err
+		}
+		if take {
+			emitCollectionOptionalClearV4(e, instr)
+		}
+		if err := emitCollectionOptionalTrapV4(e, fail, baseDepth, abi, imports); err != nil {
+			return err
+		}
+		*depth = baseDepth + instr.ArgSlots
+		return nil
+	}
 	var done []int
 	for _, variant := range layout.Cases {
 		e.MovRaxFromRdiDisp(0)

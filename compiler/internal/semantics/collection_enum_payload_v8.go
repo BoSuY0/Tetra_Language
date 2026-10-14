@@ -1,21 +1,33 @@
 package semantics
 
-import (
-	"strings"
-
-	"tetra_language/compiler/internal/frontend"
-)
+import "tetra_language/compiler/internal/frontend"
 
 func (p *collectionEnumSourceV8) ownerBirth(expr frontend.Expr) bool {
 	call, direct := expr.(*frontend.CallExpr)
 	if !direct {
 		return false
 	}
-	if ownedAllocationSliceBuiltin(call.Name) || collectionNewBuiltinV1(call.Name) ||
-		canonicalOwnedStringBirthV1(call.Name) || strings.HasSuffix(call.Name, ".copy") {
+	// Method spelling grants no authority. Resolve a real receiver method to
+	// its core intrinsic, then apply the same symbol resolution as call checking.
+	resolvedCall := *call
+	if _, err := rewriteSliceViewMethodCall(&resolvedCall,
+		p.flow.locals, p.flow.globals, p.flow.types); err != nil {
+		return false
+	}
+	name, builtin := ResolveBuiltinAlias(resolvedCall.Name)
+	if !builtin {
+		var err error
+		name, err = resolveKnownCallName(resolvedCall.Name, p.flow.funcs,
+			p.flow.module, p.flow.imports, call.At)
+		if err != nil {
+			return false
+		}
+	}
+	if ownedAllocationSliceBuiltin(name) || collectionNewBuiltinV1(name) ||
+		canonicalOwnedStringBirthV1(name) {
 		return true
 	}
-	sig, found := ownedAllocationSliceCallSig(call, p.flow.funcs)
+	sig, found := p.flow.funcs[name]
 	return found && !sig.Async && sig.ThrowsType == "" && sig.ReturnOwnership != "borrow" &&
 		(sig.ReturnReleaseDescriptor != nil || sig.ReleaseContractLocal)
 }
@@ -27,8 +39,11 @@ func (p *collectionEnumSourceV8) payload(expr frontend.Expr) error {
 	if supported && len(leaves) == 0 {
 		return nil
 	}
-	// Payload structs and nested sums need their own generation assembly;
-	// this transport currently binds direct two-word leaf owners.
+	if info := p.flow.types[name]; info != nil && info.Kind == TypeStruct {
+		return p.structPayloadV10(expr, name, supported)
+	}
+	// Inner sum payloads still need their own assembly. A checked producer
+	// can instead supply the whole guarded value and its exact descriptor.
 	if !supported || len(leaves) != 1 || leaves[0].Path != "" ||
 		!(ownedAllocationSliceType(name) || ownedCollectionReleaseV7(name, p.flow.types) ||
 			ownedStringLeafV7(name, p.flow.types)) {

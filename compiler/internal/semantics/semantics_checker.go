@@ -115,6 +115,14 @@ type CheckOptions struct {
 	// Source construction records these frames for the final check-time guard.
 	fixedArrayFramesV8 map[string]bool
 
+	globalOwnedFramesV10 map[*frontend.FuncDecl]*globalOwnedFrameV10
+
+	// String array source proof must have a checked record release contract.
+	ownedStringArrayFramesV10 map[string]bool
+
+	// Eager String expression staging still needs a checked frame release contract.
+	ownedStringExpressionFramesV10 map[string]bool
+
 	// CachedFunctions are accepted only from a caller that has verified the
 	// exact function AST and every public dependency contract unchanged. They
 	// skip body analysis while declarations, whole-world topology and final app
@@ -142,6 +150,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	clearMatchPayloadExhaustivenessMarkers(world)
 	if err := normalizeExtensionMethodNames(world); err != nil {
 		return nil, err
+	}
+	if prepared, err := prepareOwnedStringFixedArraysV10(world, &opt); err != nil {
+		return nil, err
+	} else {
+		world = prepared
 	}
 
 	types := baseTypes()
@@ -1764,6 +1777,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	); err != nil {
 		return nil, err
 	}
+	seedGlobalOwnedWritebackFactsV10(world, opt, &checked)
 	if err := seedAggregateConsumeSinkParamFixedPointV1(
 		checked.FuncSigs,
 		types,
@@ -2023,8 +2037,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					initParamRegions(fn.Params, state, types)
 					sig := checked.FuncSigs[fullName]
 					initOwnedAllocationSliceParams(fn.Params, state, types)
-					inoutOwnedSlicesByFuncV2[fullName], err = checkInoutOwnedSliceReassignV2(
-						fn, sig, checked.FuncSigs, types, module, imports, state.explicitMemoryRuntimeV2)
+					inoutOwnedSlicesByFuncV2[fullName], err = checkProcessRootInoutReassignV10(
+						fn, sig, checked.FuncSigs, types, module, imports, state, opt, locals)
 					if err != nil {
 						return nil, err
 					}
@@ -2138,6 +2152,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					refinedSumReturnV3 := checkedOwnedSumReturnContractV3(fn, sig, state)
 					refinedSumReturnV3 = checkedOwnedSliceReturnProjectionV2(
 						refinedSumReturnV3, state)
+					refinedSumReturnV3 = projectIslandViewAggregateReturnV10(
+						fn, refinedSumReturnV3, types, state)
 					if refinedSumReturnV3.ReturnOwnership != sig.ReturnOwnership {
 						sig = refinedSumReturnV3
 						checked.FuncSigs[fullName] = sig
@@ -2317,6 +2333,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						fn, sig, newReturnOwnerSummary, locals, checked.FuncSigs, types,
 						module, imports, state.explicitMemoryRuntimeV2,
 					)
+					newReturnOwnerSummary = projectIslandViewAggregateOwnerSummaryV10(
+						fn, sig, newReturnOwnerSummary, types, state)
 					if !returnResourceSummariesEqual(
 						sig.ReturnOwnerSummary,
 						newReturnOwnerSummary,
@@ -2347,6 +2365,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						sig.ReturnResourcePath = newReturnResourcePath
 						sig.ReturnResourceSummary = newReturnResourceSummary
 						checked.FuncSigs[fullName] = sig
+					}
+					if err := validateIslandBorrowedAggregateBodyV10(fn, sig, locals, types, state); err != nil {
+						return nil, err
 					}
 					newThrowResourceSummary := ReturnResourceSummary(nil)
 					if typeContainsResourceHandle(sig.ThrowsType, types) &&
@@ -2750,6 +2771,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				BorrowArgTemporariesV2:  borrowArgTemporariesByFuncV2[fullName],
 				InoutOwnedSlicesV2:      inoutOwnedSlicesByFuncV2[fullName],
 				SendTypedOwnedV2:        sendTypedOwnedByFuncV2[fullName],
+
+				GlobalOwnedRootsV10:      globalOwnedRootsFactV10(opt, fn),
+				GlobalOwnedWritebacksV10: globalOwnedWritebacksFactV10(opt, fn),
 			})
 		}
 	}
@@ -2779,7 +2803,20 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err := validateGlobalOwnedProcessRootContractsV7(&checked); err != nil {
 		return nil, err
 	}
+	if err := validateGlobalOwnedWritebackSourcesV10(&checked); err != nil {
+		return nil, err
+	}
 	if err := validateFixedArrayContractsV8(&checked, opt.fixedArrayFramesV8); err != nil {
+		return nil, err
+	}
+	if err := validateOwnedStringArrayContractsV10(
+		&checked, opt.ownedStringArrayFramesV10,
+	); err != nil {
+		return nil, err
+	}
+	if err := validateOwnedStringExpressionContractsV10(
+		&checked, opt.ownedStringExpressionFramesV10,
+	); err != nil {
 		return nil, err
 	}
 
@@ -22898,6 +22935,18 @@ func checkStmts(
 			}
 			if tname != "island" && !isMemoryRawReleaseType(tname) {
 				if !ownedAllocationValueTypeV1(tname, state.canonicalAggregateReleaseV1) {
+					if handled, err := checkClosureAggregateDropV10(s, tname, types, state); handled {
+						if err != nil {
+							return err
+						}
+						break
+					}
+					if handled, err := checkOwnedStringGuardedDropV10(s, tname, types, state); handled {
+						if err != nil {
+							return err
+						}
+						break
+					}
 					handled, err := checkWholeAggregateOwnedSliceDropV1(
 						s,
 						tname,
@@ -24607,6 +24656,11 @@ func checkStmts(
 					return err
 				}
 				if !quarantinedOwnedSliceLocalField {
+					if err := checkOwnedStringOptionalFieldRHSV10(
+						targetResourceName, targetType, valType, s.Value, funcs, module, imports, state,
+					); err != nil {
+						return err
+					}
 					bindOwnedAllocationSliceFromExpr(
 						targetResourceName,
 						targetType,

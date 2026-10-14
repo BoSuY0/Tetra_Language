@@ -276,6 +276,11 @@ func lowerWithVerifiedPlanIncrementalCore(
 			!reflect.DeepEqual(*candidate, plan.LoopCurrentOwnerPhisV1[0])) {
 		return nil, fmt.Errorf("lower: loop current owner candidate lacks exact canonical plan")
 	}
+	if opt.Target == "linux-x64" && opt.CanonicalReleaseLowering && opt.PhysicalOwnerTokenABI {
+		if err := allocplan.BindIslandBorrowedParamSourcesV10(plan, checked); err != nil {
+			return nil, err
+		}
+	}
 	allocationsByFunction := allocationPlanByFunction(plan)
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)

@@ -37,6 +37,7 @@ func ownedStringSuccessorReadAliasesV8(
 				continue
 			}
 			moved := ownedStringStageMovedBeforeV8(fn, binding.ID, storage, op)
+			moved = moved || ownedStringStageStorageBornBeforeReadV10(fn, group, storage, op)
 			if moved {
 				copy := make(map[string]bool, len(next))
 				for id := range next {
@@ -74,7 +75,9 @@ func ownedStringStageMovedBeforeV8(
 				continue
 			}
 			path, _, exact := ownedStringSuccessorMoveV8(fn, candidate)
-			moved = moved || exact && path == storage
+			injectedPath, _, injected := ownedStringOptionalInjectionSuccessorV10(fn, candidate)
+			moved = moved || exact && path == storage ||
+				injected && injectedPath == storage+".value"
 		}
 	}
 	return false
@@ -142,6 +145,9 @@ func ownedStringSuccessorAliasesV8(
 }
 
 func ownedStringSuccessorMoveV8(fn Function, op Operation) (string, string, bool) {
+	if path, successor, exact := ownedStringOptionalInjectionSuccessorV10(fn, op); exact {
+		return path, successor, true
+	}
 	if !fn.ExplicitMemoryRuntimeV2 || op.Kind != OpAssign ||
 		len(op.Inputs) != 1 || len(op.Outputs) != 1 || len(op.ReleaseUses) != 2 {
 		return "", "", false
@@ -185,6 +191,9 @@ func ownedStringExactTokenV8(binding ReleaseBindingV1, descriptor string) bool {
 }
 
 func ownedStringEmptyProofV8(fn Function, op, previous Operation) (string, bool) {
+	if path, exact := ownedStringOptionalFieldEmptyProofV10(fn, op, previous); exact {
+		return path, true
+	}
 	if !fn.ExplicitMemoryRuntimeV2 || op.Kind != OpAssign ||
 		op.Note != ownedStringEmptySuccessorV8 || len(op.Inputs) != 1 ||
 		op.Inputs[0] != "none" || len(op.Outputs) != 1 || len(op.ReleaseUses) != 0 ||

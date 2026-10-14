@@ -13,9 +13,15 @@ func (p *collectionEnumSourceV8) bindViews(pattern frontend.Expr, value frontend
 		owner, _, _ = p.index(index)
 	} else if name, named := value.(*frontend.IdentExpr); named && p.values[name.Name] {
 		owner = name.Name
+	} else if name, named := value.(*frontend.IdentExpr); named {
+		owner = p.views[name.Name]
 	}
 	if owner == "" {
 		return
+	}
+	if some, optional := pattern.(*frontend.SomePatternExpr); optional && some.Name != "_" {
+		p.views[some.Name] = owner
+		delete(p.stale, some.Name)
 	}
 	if variant, concrete := pattern.(*frontend.EnumCasePatternExpr); concrete {
 		for _, name := range variant.Bindings {

@@ -1563,6 +1563,8 @@ func (s *scopeInfo) exitScope() {
 }
 
 type regionState struct {
+	globalOwnedFrameV10 *globalOwnedFrameV10
+
 	canonicalAggregateReleaseV1 bool
 	inoutReleaseParams          []frontend.ParamDecl
 	inoutReleaseExits           map[int]ReturnResourceSummary
@@ -1666,6 +1668,8 @@ type regionState struct {
 
 	consumeArgTemporariesV2 map[frontend.Expr]ConsumeArgTemporaryV2
 	borrowArgFactsV2        *borrowArgFactsV2
+
+	islandBorrowedAggregateV10 bool
 }
 
 // recordAggregateDropOwners remembers the owners a whole aggregate drop closes.

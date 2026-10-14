@@ -578,6 +578,9 @@ func (b *builder) attachCallReleaseLifecycle(
 	}
 	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, uses...)
 	b.attachInoutAggregateReleaseV1(opIndex, call, sig)
+	if b.bindIslandAliasCallResultV10(call, targetName, sig) {
+		return
+	}
 	ref := sig.ReturnReleaseDescriptor
 	if ref == nil && targetName != "" && sig.ReturnOwnership != "borrow" {
 		info := b.types[sig.ReturnType]
@@ -600,6 +603,9 @@ func (b *builder) attachCallReleaseLifecycle(
 			resolvedName,
 			ref.Kind,
 		)
+		return
+	}
+	if b.adoptClosureAggregateResultV10(opIndex, targetName, sig) {
 		return
 	}
 	if b.adoptAggregateReleaseLeavesV1(

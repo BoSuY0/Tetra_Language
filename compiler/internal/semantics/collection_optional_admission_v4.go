@@ -112,6 +112,7 @@ func prepareCollectionOptionalLocalTypesV4(
 	if err := prepareCollectionNestedLocalTypesV7(fn, types, module, imports, opt); err != nil {
 		return err
 	}
+	prepareInlineEnumElementPutsV10(fn, types, module, imports)
 	return prepareCollectionEnumViewNamesV8(fn, types, module, imports)
 }
 

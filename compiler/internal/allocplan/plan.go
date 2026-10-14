@@ -33,6 +33,8 @@ type Plan struct {
 	LoopCurrentOwnerPhysicalV1 []LoopCurrentOwnerPhysicalV1 `json:"loop_current_owner_physical_v1,omitempty"`
 	Functions                  []FunctionPlan               `json:"functions,omitempty"`
 	Totals                     Totals                       `json:"totals"`
+
+	IslandBorrowedParamsV10 []IslandBorrowedParamSourceV10 `json:"-"`
 }
 
 type ReportSummary struct {

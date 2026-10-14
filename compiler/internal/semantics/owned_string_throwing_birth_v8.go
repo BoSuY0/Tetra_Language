@@ -2,6 +2,7 @@ package semantics
 
 import (
 	"fmt"
+	"strings"
 
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
@@ -17,6 +18,11 @@ func prepareOwnedStringThrowingBirthsV8(
 	if world == nil || !opt.ExplicitMemoryRuntimeV2 || !opt.CanonicalAggregateReleaseV1 {
 		return world, nil
 	}
+	prepared, err := prepareOwnedStringExpressionsV10(world, types, opt)
+	if err != nil {
+		return nil, err
+	}
+	world = prepared
 	result := *world
 	result.Files = append([]*frontend.FileAST(nil), world.Files...)
 	result.ByModule = make(map[string]*frontend.FileAST, len(world.ByModule))
@@ -57,6 +63,8 @@ func prepareOwnedStringThrowingBirthsV8(
 			stage := ownedStringBirthStageV8{
 				types: types, module: file.Module, imports: imports,
 				declarations: declarations, producers: producers,
+				locals: map[string]string{}, fieldRootsV10: map[string]bool{},
+				fieldStageV10: !fn.Async && !fn.Closure,
 			}
 			body, err := stage.block(fn.Body)
 			if err != nil {
@@ -86,12 +94,15 @@ func prepareOwnedStringThrowingBirthsV8(
 }
 
 type ownedStringBirthStageV8 struct {
-	types        map[string]*TypeInfo
-	module       string
-	imports      map[string]string
-	sequence     int
-	declarations map[string]*frontend.FuncDecl
-	producers    map[string]FuncSig
+	types         map[string]*TypeInfo
+	module        string
+	imports       map[string]string
+	sequence      int
+	declarations  map[string]*frontend.FuncDecl
+	producers     map[string]FuncSig
+	locals        map[string]string
+	fieldRootsV10 map[string]bool
+	fieldStageV10 bool
 }
 
 func (s *ownedStringBirthStageV8) block(stmts []frontend.Stmt) ([]frontend.Stmt, error) {
@@ -104,7 +115,9 @@ func (s *ownedStringBirthStageV8) block(stmts []frontend.Stmt) ([]frontend.Stmt,
 		case *frontend.LetStmt:
 			clone := *v
 			name, _ := resolveTypeName(&v.Type, s.module, s.imports)
-			if name == "str?" && ownedStringDirectTryV8(v.Value) {
+			s.locals[v.Name] = name
+			_, s.fieldRootsV10[v.Name] = v.Value.(*frontend.StructLitExpr)
+			if name == "str?" && s.tryReturnsBareStringV10(v.Value) {
 				clone.Value, err = s.leaf(v.Value, "str", &prefix)
 			} else {
 				clone.Value, prefix, err = s.constructor(v.Value)
@@ -116,16 +129,24 @@ func (s *ownedStringBirthStageV8) block(stmts []frontend.Stmt) ([]frontend.Stmt,
 			staged = &clone
 		case *frontend.AssignStmt:
 			clone := *v
-			clone.Value, prefix, err = s.constructor(v.Value)
+			if s.guardedFieldBirthV10(v) {
+				clone.Value, err = s.named(v.Value, "str", &prefix)
+			} else {
+				clone.Value, prefix, err = s.constructor(v.Value)
+			}
 			if err == nil && len(prefix) != 0 {
 				// Give assembly and overwrite distinct statement identities.
 				// Each new leaf moves once at assembly and once at commit.
 				name := s.constructorType(clone.Value)
-				if name == "" || v.CompoundValue != nil || v.Op != 0 {
+				if s.guardedFieldBirthV10(v) {
+					name = "str"
+				} else if name == "" || v.CompoundValue != nil || v.Op != 0 {
 					return nil, ownershipDiagnosticf(v.At,
 						"nested throwing String overwrite requires a direct aggregate assignment")
 				}
-				clone.Value, err = s.named(clone.Value, name, &prefix)
+				if name != "str" {
+					clone.Value, err = s.named(clone.Value, name, &prefix)
+				}
 			}
 			staged = &clone
 		case *frontend.IfStmt:
@@ -176,6 +197,36 @@ func (s *ownedStringBirthStageV8) block(stmts []frontend.Stmt) ([]frontend.Stmt,
 		out = append(out, staged)
 	}
 	return out, nil
+}
+
+func (s *ownedStringBirthStageV8) tryReturnsBareStringV10(expr frontend.Expr) bool {
+	tried, direct := expr.(*frontend.TryExpr)
+	if !direct {
+		return false
+	}
+	expr = tried.X
+	if awaited, direct := expr.(*frontend.AwaitExpr); direct {
+		expr = awaited.X
+	}
+	call, direct := expr.(*frontend.CallExpr)
+	if !direct {
+		return false
+	}
+	name, _ := resolveCheckedCallName(call.Name, s.producers, s.module, s.imports, call.At)
+	return s.producers[name].ReturnType == "str"
+}
+
+func (s *ownedStringBirthStageV8) guardedFieldBirthV10(stmt *frontend.AssignStmt) bool {
+	path, field := resourcePathForExpr(stmt.Target)
+	root, _, nested := strings.Cut(path, ".")
+	if !s.fieldStageV10 || !field || !nested || !s.fieldRootsV10[root] ||
+		ownedStringStoragePathTypeV10(s.locals[root], path, s.types) != "str?" ||
+		stmt.CompoundValue != nil || stmt.Op != 0 {
+		return false
+	}
+	_, call := stmt.Value.(*frontend.CallExpr)
+	_, tried := stmt.Value.(*frontend.TryExpr)
+	return call || tried
 }
 
 func (s *ownedStringBirthStageV8) constructor(

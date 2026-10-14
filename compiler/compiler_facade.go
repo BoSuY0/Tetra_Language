@@ -429,8 +429,13 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
-	privateProbeV9 ...bool,
+	defaultBuildV10 ...memoryDefaultBuildV10,
 ) (stats *BuildStats, err error) {
+	publicationV10, err := memoryDefaultPublicationForBuildV10(defaultBuildV10)
+	if err != nil {
+		return nil, err
+	}
+	privateProbeV9 := []bool{publicationV10 != nil}
 	requestedExplicitMemoryRuntimeV2 := opt.MemoryRuntimePolicy == MemoryRuntimeV2
 	if err := resolveMemoryRuntimePolicyForBuild(&opt); err != nil {
 		return nil, err
@@ -482,9 +487,12 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 			AllocationPlanFunctionCount:    0,
 			SetAllocationPlanFunctionCount: true,
 		})
-		path, writeErr := profiler.write(compilerPhaseProfilePath(outputPath, opt))
+		profilePath := compilerPhaseProfilePath(outputPath, opt)
+		writtenPath, writeErr := profiler.write(publicationV10.profilePath(profilePath))
 		if writeErr == nil && stats != nil {
-			stats.CompilerPhaseProfilePath = path
+			stats.CompilerPhaseProfilePath = publicationV10.publishedProfilePath(
+				profilePath, writtenPath,
+			)
 		}
 	}()
 	native, handled, stats, err := resolveExecutableBuildTarget(
@@ -592,7 +600,8 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	}
 	if explicitSelection == nil {
 		if selectedStats, selected, selectedErr := buildLiteralIslandLoopSelectedOutputV2(
-			inputPath, outputPath, native.triple, opt, build, memoryState, loweringResult,
+			inputPath, publicationV10.nativePath(outputPath), native.triple,
+			opt, build, memoryState, loweringResult,
 			native.selection, linkedObjects,
 		); selected {
 			// Exact literal V2 uses authenticated source/object/provider output.
@@ -653,6 +662,10 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	if err != nil {
 		return nil, err
 	}
+	if err := publicationV10.retainCache(build.world.Root, native.triple,
+		opt, plan, stats, native.selection); err != nil {
+		return nil, err
+	}
 	if build.autoMemoryRuntimeRoute != autoMemoryRuntimeIslandClosedV2 &&
 		build.explicitIslandStaticSourceSnapshot == nil {
 		build.world = nil
@@ -704,7 +717,7 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	}
 	var artifactISARequirement string
 	if err := linkNativeExecutableWithClosedIslandReceiptsV2(
-		outputPath,
+		publicationV10.nativePath(outputPath),
 		native,
 		opt,
 		build.checked,
@@ -721,7 +734,7 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	if explicitSelection != nil {
 		manifestPath, err :=
 			buildnative.WriteNativeArtifactCodegenManifestForFileWithISARequirement(
-				outputPath,
+				publicationV10.nativePath(outputPath),
 				native.triple,
 				stats.CodegenCacheVariant,
 				stats.NativeArtifactISARequirement,
@@ -729,7 +742,9 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		if err != nil {
 			return nil, err
 		}
-		stats.NativeArtifactCodegenManifestPath = manifestPath
+		stats.NativeArtifactCodegenManifestPath = memoryDefaultManifestPathV10(
+			publicationV10, outputPath, manifestPath,
+		)
 	}
 	if profiler != nil {
 		if compilerProcessMemoryRelease != nil {
@@ -755,7 +770,8 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	objects = nil
 	linkedObjects = nil
 	plan.ObjectsByModule = nil
-	if err := emitUIArtifacts(outputPath, native.triple, build.checked); err != nil {
+	if err := emitUIArtifacts(publicationV10.nativePath(outputPath),
+		native.triple, build.checked); err != nil {
 		return nil, err
 	}
 	if err := emitExplainReports(
@@ -765,6 +781,7 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		opt,
 		memoryState,
 		loweringResult,
+		publicationV10,
 	); err != nil {
 		return nil, err
 	}
@@ -794,12 +811,13 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 			"final_cleanup",
 			withRetainedCompilerStateCounts(counts, nil, nil),
 		)
-		path, err := profiler.write(compilerPhaseProfilePath(outputPath, opt))
+		profilePath := compilerPhaseProfilePath(outputPath, opt)
+		writtenPath, err := profiler.write(publicationV10.profilePath(profilePath))
 		if err != nil {
 			return nil, err
 		}
 		profileWritten = true
-		stats.CompilerPhaseProfilePath = path
+		stats.CompilerPhaseProfilePath = publicationV10.publishedProfilePath(profilePath, writtenPath)
 	}
 
 	return stats, nil

@@ -5038,6 +5038,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		)
 	case *frontend.DropStmt:
 		owner := s.OwnerPath
+		if handled, err := l.emitClosureAggregateDropV10(s); handled {
+			return err
+		}
 		if owner == "" {
 			if ident, ok := s.Value.(*frontend.IdentExpr); ok {
 				owner = ident.Name
@@ -5976,6 +5979,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				}
 			} else if err := l.emitOwnerLeafDropsV1(assignmentOwner, s.At); err != nil {
 				return err
+			}
+			if assignmentRelease.closureOverwriteDropsV10 {
+				if err := l.emitAggregateOverwriteDropsV1(s.At); err != nil {
+					return err
+				}
 			}
 		}
 		if assignmentRelease.produceRef.PlanID != "" {
@@ -7676,6 +7684,9 @@ func (l *lowerer) bindIslandSliceTreeFromCallSummary(
 					continue
 				}
 				sourceToken, found := l.islandSliceOwnerTokens[sourcePath]
+				if !found {
+					sourceToken, found = l.erasedClosureBorrowTokenV10(sourcePath)
+				}
 				if !found {
 					// A slice borrowed from an Island parameter inherits the
 					// capability itself, not an allocation-token sidecar.

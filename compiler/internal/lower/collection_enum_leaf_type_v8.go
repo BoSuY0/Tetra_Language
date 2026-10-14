@@ -8,6 +8,7 @@ import (
 )
 
 func collectionLeafTypeV8(name, path string, types map[string]*semantics.TypeInfo) string {
+	path = strings.ReplaceAll(path, "/", ".")
 	parts := strings.Split(path, ".")
 	for index := 0; index < len(parts); index++ {
 		info := types[name]

@@ -67,6 +67,10 @@ func collectionElementLayoutV7(
 			if err != nil {
 				return nil, err
 			}
+			if part.EnumV7 != nil || part.OptionalV4 != nil {
+				return nil, fmt.Errorf("collection struct field '%s' requires a nested sum record guard proof",
+					field.Name)
+			}
 			for i, leaf := range part.OwnedLeaves {
 				leaf.Path = joinCollectionLeafPathV1(field.Name, leaf.Path)
 				leaf.ValueOffset += uint32(field.Offset) * 8

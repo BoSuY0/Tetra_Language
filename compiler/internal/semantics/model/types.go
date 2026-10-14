@@ -83,6 +83,10 @@ type CheckedFunc struct {
 	BorrowArgTemporariesV2  map[frontend.Expr]BorrowArgTemporaryV2
 	InoutOwnedSlicesV2      map[int]bool
 	SendTypedOwnedV2        SendTypedOwnedCallsV2
+
+	// Private process-root construction facts, with no frontend wire fields.
+	GlobalOwnedRootsV10      map[string]bool
+	GlobalOwnedWritebacksV10 map[int]bool
 }
 
 type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1
@@ -251,6 +255,8 @@ type FuncSig struct {
 	ThrowResourceSummary                ReturnResourceSummary
 	ThrowReleaseDescriptor              *releasecontract.ReleaseDescriptorRefV1
 	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
+	GlobalOwnedWritebacksV10            map[int]bool    `json:"-"`
+	GlobalOwnedRootsV10                 map[string]bool `json:"-"`
 	ActorTaskSourceAPISchema            string
 	ActorTaskSourceAPIDigest            string
 	ActorStateDescriptor                *ActorStateDescriptorV1

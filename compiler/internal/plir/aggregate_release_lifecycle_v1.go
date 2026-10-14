@@ -115,6 +115,9 @@ func (b *builder) checkInoutReleaseBirthV1(stmt frontend.Stmt, binding ReleaseBi
 			supported = true
 		}
 		if !supported {
+			supported = b.globalOwnedBareInoutV10(index)
+		}
+		if !supported {
 			b.setReleaseError(
 				("%s: owned slice inout assignment to '%s' is unsupported until " +
 					"inout token sidecars and overwrite cleanup are available"),
@@ -235,6 +238,9 @@ func (b *builder) attachOwnedInoutReleaseV1(
 	}
 	ref := sig.ParamReleaseDescriptors[index]
 	leaves, supported := b.aggregateReleaseLeavesV1(sig.ParamTypes[index], ref.DescriptorID)
+	if !supported {
+		leaves, supported = b.globalOwnedCallerInoutLeavesV10(root, sig, index)
+	}
 	if b.fn.ExplicitMemoryRuntimeV2 && sig.ParamTypes[index] == "[]u8" && sig.ThrowsType == "" &&
 		sig.ReleaseContractLocal && semantics.InoutOwnedReleaseWritebackV1(sig, index) {
 		descriptor := releaseDescriptorsInPool(b.releasePool)[ref.DescriptorID]
@@ -717,6 +723,9 @@ func (b *builder) restoreLoopEntryReleaseBindingsV1(entry releaseBindingsAtBranc
 }
 
 func (b *builder) walkAggregateReleaseOverwriteV1(stmt *frontend.AssignStmt) bool {
+	if b.walkOwnedStringOptionalFieldOverwriteV10(stmt) {
+		return true
+	}
 	if b.walkBareOwnedSliceInoutOverwriteV2(stmt) {
 		return true
 	}
@@ -770,7 +779,8 @@ func (b *builder) walkBareOwnedSliceInoutOverwriteV2(stmt *frontend.AssignStmt) 
 		return false
 	}
 	for index, param := range b.fn.Decl.Params {
-		if param.Name != target.Name || !b.fn.InoutOwnedSlicesV2[index] {
+		if param.Name != target.Name ||
+			!b.fn.InoutOwnedSlicesV2[index] && !b.globalOwnedBareInoutV10(index) {
 			continue
 		}
 		if b.frameIsReleaseQuarantinedV1() {

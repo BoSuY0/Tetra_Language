@@ -163,7 +163,7 @@ func verifyCollectionEnumBirthSitesV7(
 			return fmt.Errorf("enum birth omits an owned case")
 		}
 		for _, token := range root.Tokens {
-			if !leaves[token.LeafPath] {
+			if !leaves[strings.ReplaceAll(token.LeafPath, "/", ".")] {
 				return fmt.Errorf("enum birth token has no guarded leaf")
 			}
 		}
@@ -224,7 +224,17 @@ func (b *builder) walkCollectionEnumLocalV7(stmt *frontend.LetStmt) bool {
 		variant, found = info.CaseMap[value.Field]
 	}
 	if !found {
-		b.setReleaseError("plir: enum collection local has no checked case birth")
+		// A checked owned producer uses the ordinary authenticated result
+		// binding. This case-birth construction grants it no extra authority.
+		if call, direct := stmt.Value.(*frontend.CallExpr); direct {
+			sig, known := b.funcs[call.Name]
+			if known && sig.ReturnReleaseDescriptor != nil && !sig.Async && sig.ThrowsType == "" &&
+				sig.ReturnOwnership != "borrow" && sig.ReturnType == info.Name &&
+				sig.ReturnReleaseDescriptor.DescriptorID == id {
+				return false
+			}
+		}
+		b.setReleaseError("plir: enum collection local has no checked case birth or owned producer")
 		return true
 	}
 	// Separate the payload generation from the final sum storage. A later
@@ -243,7 +253,7 @@ func (b *builder) walkCollectionEnumLocalV7(stmt *frontend.LetStmt) bool {
 		payload, live := b.releaseBindingForValue(path)
 		leafID, err := semantics.OwnedAllocationDescriptorIDV1(leaf.TypeName)
 		if !live || err != nil || payload.DescriptorID != leafID || len(payload.Tokens) != 1 {
-			b.setReleaseError("plir: enum collection case lacks exact payload claim")
+			b.setReleaseError("plir: enum collection case lacks exact payload claim at %s", path)
 			return true
 		}
 		use, live := b.terminalReleaseUseForValue(path, ReleaseUseTransfer, leafID)
@@ -273,7 +283,8 @@ func (b *builder) walkCollectionEnumLocalV7(stmt *frontend.LetStmt) bool {
 		Tokens: releaseInheritedTokenBindings(b.releasePool, id, birth),
 	}
 	for i := range binding.Tokens {
-		if allocation, active := allocations[binding.Tokens[i].LeafPath]; active {
+		path := strings.ReplaceAll(binding.Tokens[i].LeafPath, "/", ".")
+		if allocation, active := allocations[path]; active {
 			binding.Tokens[i].Allocation = allocation
 		}
 	}

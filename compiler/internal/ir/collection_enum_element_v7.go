@@ -6,6 +6,8 @@ type CollectionEnumElementV7 struct {
 	ValueBytes, FilledOffset, Stride uint32
 	Cases                            []CollectionEnumCaseV7
 	Leaves                           []CollectionEnumLeafV7
+	ValuesV10                        []CollectionGuardedValueV10 `json:",omitempty"`
+	TagsV10                          []CollectionGuardedTagV10   `json:",omitempty"`
 }
 
 type CollectionEnumCaseV7 struct {
@@ -16,6 +18,7 @@ type CollectionEnumCaseV7 struct {
 type CollectionEnumLeafV7 struct {
 	Ordinal                              int32
 	ValueOffset, TokenOffset, LiveOffset uint32
+	GuardsV10                            []CollectionElementGuardV10 `json:",omitempty"`
 }
 
 func CloneCollectionEnumV7(value *CollectionEnumElementV7) *CollectionEnumElementV7 {
@@ -28,6 +31,7 @@ func CloneCollectionEnumV7(value *CollectionEnumElementV7) *CollectionEnumElemen
 		copy.Cases[i].ValueOffsets = append([]uint32(nil), value.Cases[i].ValueOffsets...)
 	}
 	copy.Leaves = append([]CollectionEnumLeafV7(nil), value.Leaves...)
+	cloneCollectionSumGuardsV10(&copy)
 	return &copy
 }
 
@@ -80,7 +84,7 @@ func ValidateCollectionEnumInstructionV7(instr IRInstr) error {
 			}
 		}
 	}
-	used := map[[2]int64]bool{}
+	used := map[[2]int64][]CollectionEnumLeafV7{}
 	for i, leaf := range layout.Leaves {
 		if leaf.Ordinal < 0 || int(leaf.Ordinal) >= len(layout.Cases) ||
 			leaf.ValueOffset < 8 || leaf.ValueOffset%8 != 0 ||
@@ -94,11 +98,14 @@ func ValidateCollectionEnumInstructionV7(instr IRInstr) error {
 		}
 		for slot := leaf.ValueOffset; slot < leaf.ValueOffset+16; slot += 8 {
 			key := [2]int64{int64(leaf.Ordinal), int64(slot)}
-			if used[key] {
-				return fmt.Errorf("enum collection case aliases an owner")
+			for _, prior := range used[key] {
+				if !CollectionGuardsExclusiveV10(CollectionLeafGuardsV10(prior),
+					CollectionLeafGuardsV10(leaf)) {
+					return fmt.Errorf("enum collection case aliases an owner")
+				}
 			}
-			used[key] = true
+			used[key] = append(used[key], leaf)
 		}
 	}
-	return nil
+	return validateCollectionSumGuardsV10(layout)
 }

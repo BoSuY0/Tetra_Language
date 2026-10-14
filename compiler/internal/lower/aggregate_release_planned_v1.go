@@ -142,7 +142,8 @@ func (f *canonicalReleaseFunction) bindLeafPlanSiteV1(
 	for _, plan := range plans {
 		binding := f.bindings[plan.BindingID]
 		site.leaves = append(site.leaves, canonicalReleaseLeafPlanV1{
-			Plan: releasePlanIRRef(plan), TokenLocal: f.tokenLocals[binding.tokenValueID],
+			Plan:       releasePlanIRRef(plan),
+			TokenLocal: f.erasedClosureExtraTokenV10(plan, f.tokenLocals[binding.tokenValueID]),
 		})
 	}
 	if f.leafPlanSites == nil {
@@ -340,6 +341,15 @@ func (l *lowerer) emitAggregateOverwriteDropsV1(pos frontend.Position) error {
 
 func (l *lowerer) aggregateLeafOwnerTokenV1(expr frontend.Expr, path string) (int, bool) {
 	path = strings.ReplaceAll(path, "/", ".")
+	if token, proved := l.collectionEnumReturnTokenV10(expr, path); proved {
+		return token, true
+	}
+	if token, proved := l.erasedClosureConstructorTokenV10(expr, path); proved {
+		return token, true
+	}
+	if token, proved := l.erasedClosureCompositeTokenV10(expr, path); proved {
+		return token, true
+	}
 	if tried, ok := expr.(*frontend.TryExpr); ok {
 		return l.aggregateLeafOwnerTokenV1(tried.X, path)
 	}
