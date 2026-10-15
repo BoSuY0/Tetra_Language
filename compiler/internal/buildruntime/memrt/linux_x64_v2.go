@@ -289,6 +289,7 @@ func emitMemoryRuntimeInitAllocatorAuthorityArena(ctx memoryRuntimeLifecycleEmit
 	e.Emit(0x45, 0x31, 0xc9)                         // xor r9d, r9d
 	e.MovEaxImm32(linuxSysMmap)
 	e.Syscall()
+	e.SparseMetadataNoHugePagesV10c()
 	e.PopRdi()
 	e.TestRaxRax()
 	mappedAt := e.JgeRel32()

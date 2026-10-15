@@ -5,18 +5,19 @@ package testkit
 import "testing"
 
 func TestGlobalOwnedPeakRSSV8Status(t *testing.T) {
+	header := "1000-2000 rw-p 00000000 00:00 0\n"
 	for _, row := range []struct {
 		name, status string
 		want         int64
 		bad          bool
 	}{
-		{"exact", "Name:\tprogram\nVmHWM:\t  2048 kB\nVmRSS:\t64 kB\n", 2048, false},
-		{"zero", "VmHWM: 0 kB", 0, false},
+		{"exact", header + "Rss: 2048 kB\nPss: 1024 kB\n", 2048, false},
+		{"zero", header + "Rss: 0 kB\nPss: 0 kB", 0, false},
 		{"missing", "VmRSS: 2048 kB", 0, true},
-		{"negative", "VmHWM: -4 kB", 0, true},
-		{"units", "VmHWM: 2048 MB", 0, true},
-		{"extra", "VmHWM: 2048 kB extra", 0, true},
-		{"invalid", "VmHWM: nope kB", 0, true},
+		{"negative", header + "Rss: -4 kB\nPss: 0 kB", 0, true},
+		{"units", header + "Rss: 2048 MB\nPss: 0 kB", 0, true},
+		{"extra", header + "Rss: 2048 kB extra\nPss: 0 kB", 0, true},
+		{"invalid", header + "Rss: nope kB\nPss: 0 kB", 0, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			got, err := parseGlobalNativePeakRSSV8(row.status)

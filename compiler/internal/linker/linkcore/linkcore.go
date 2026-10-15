@@ -1191,8 +1191,8 @@ const (
 		"ee675311ca0fc789406cf38e911cd50"
 	exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1 = "f3f124ff1e97881e1fc17c3d0e34d4e7" +
 		"83eda5ef3d4a88138cc6c0cc908557c9"
-	exactMemoryRuntimeV2FullObjectSHA256V1 = "5ba58cb4ad92618e85c6220efbccf1f4" +
-		"f641156f065c7fcd2110e3e3155e451a"
+	exactMemoryRuntimeV2FullObjectSHA256V1 = "1959ed1e9863d66c825104d787ee8cc7" +
+		"4413ff4f9e5633c1b2e010dea6fce5e6"
 )
 
 func exactCompilerRuntimeObjectV1(obj *tobj.Object, expected string) bool {

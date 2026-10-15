@@ -507,6 +507,7 @@ func emitAllocateEnsureMetadataArenaLocked(e *x64.Emitter) {
 	e.Emit(0x45, 0x31, 0xc9)
 	e.MovEaxImm32(linuxSysMmap)
 	e.Syscall()
+	e.SparseMetadataNoHugePagesV10c()
 	e.TestRaxRax()
 	mappedAt := e.JgeRel32()
 	e.NegEax()

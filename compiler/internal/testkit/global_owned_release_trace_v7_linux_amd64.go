@@ -93,6 +93,15 @@ func requireGlobalOwnedNativeReleaseV7(t *testing.T, path string, wantExit int,
 	var root uint64
 	var last globalRootNativeSnapshotV7
 	seen := false
+	var peakPSS int64
+	sampleRSS := func() {
+		if peakRSS != nil {
+			next := NativeResidentSnapshotV10c(t, process.Pid)
+			*peakRSS = max(*peakRSS, next.RSS)
+			peakPSS = max(peakPSS, next.PSS)
+		}
+	}
+	sampleRSS()
 	signal, exit := 0, -1
 	for {
 		if err := syscall.PtraceSyscall(process.Pid, signal); err != nil {
@@ -109,11 +118,8 @@ func requireGlobalOwnedNativeReleaseV7(t *testing.T, path string, wantExit int,
 			}
 			break
 		}
-		if peakRSS != nil {
-			rss := globalNativePeakRSSV8(t, process.Pid)
-			if rss > *peakRSS {
-				*peakRSS = rss
-			}
+		if peakRSS != nil && NativeRSSCheckpointV10c(t, process.Pid, status) {
+			sampleRSS()
 		}
 		signal = 0
 		if status.StopSignal() != syscall.Signal(int(syscall.SIGTRAP)|0x80) {
@@ -168,6 +174,9 @@ func requireGlobalOwnedNativeReleaseV7(t *testing.T, path string, wantExit int,
 	}
 	t.Logf("global provider births=%d releases=%d live_count=0 live_bytes=0 exit=%d",
 		last.births, last.releases, exit)
+	if peakRSS != nil {
+		t.Logf("exact native smaps peak Rss=%d Pss=%d KiB", *peakRSS, peakPSS)
+	}
 }
 
 func globalNativeRootAuthenticatedV7(data []byte) bool {

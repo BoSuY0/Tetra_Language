@@ -8,10 +8,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 // Result leaves cross a throwing call through registers or SRet. The callee
@@ -29,26 +29,13 @@ func TestThrowingAggregateResultReleasesEveryPathV1(t *testing.T) {
 		if virtualErr != nil || residentErr != nil || virtualKB < 0 || residentKB <= 0 {
 			t.Fatal("native RSS probe has invalid limits")
 		}
-		var command *exec.Cmd
 		path := os.Args[len(os.Args)-1]
-		if virtualKB == 0 {
-			command = exec.Command(path)
-		} else {
-			command = exec.Command("sh", "-c", "ulimit -v \"$1\" || exit 1; exec \"$2\"",
-				"native-rss-probe-v1", strconv.FormatInt(virtualKB, 10), path)
-		}
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("isolated native run: %v\n%s", err, output)
-		}
-		usage, ok := command.ProcessState.SysUsage().(*syscall.Rusage)
-		if !ok {
-			t.Fatal("isolated native run has no rusage")
-		}
-		if usage.Maxrss > residentKB {
+		peak := testkit.RequireNativeExactRSSV10c(t, path, virtualKB, 0)
+		if peak.RSS > residentKB {
 			t.Fatalf("isolated native peak resident set %d kB, want at most %d kB",
-				usage.Maxrss, residentKB)
+				peak.RSS, residentKB)
 		}
-		t.Logf("isolated native peak resident set: %d kB", usage.Maxrss)
+		t.Logf("isolated native peak resident set: %d kB", peak.RSS)
 		return
 	}
 	if os.Getenv("TETRA_THROWING_RESULT_RSS_PROBE_V1") == "1" {
@@ -127,7 +114,7 @@ func runThrowingAggregateRSSV1(t *testing.T, name, path string) {
 	t.Helper()
 	// A fork inherits the compiler's resident pages before exec. Measure from
 	// a fresh test process so retained compiler caches cannot trigger the cap.
-	command := exec.Command(os.Args[0],
+	command := nativeRSSHelperCommandV10c(t,
 		"-test.run=^TestThrowingAggregateResultReleasesEveryPathV1$", "-test.v", "--", path)
 	command.Env = append(os.Environ(), "TETRA_THROWING_RESULT_RSS_PROBE_V1=1")
 	output, err := command.CombinedOutput()
@@ -145,7 +132,7 @@ func runThrowingAggregateRSSV1(t *testing.T, name, path string) {
 // pre-exec resident peak instead of the compiled program's own peak.
 func runIsolatedNativeRSSV1(t *testing.T, name, path string, virtualKB, residentKB int64) {
 	t.Helper()
-	command := exec.Command(os.Args[0],
+	command := nativeRSSHelperCommandV10c(t,
 		"-test.run=^TestThrowingAggregateResultReleasesEveryPathV1$", "-test.v", "--",
 		strconv.FormatInt(virtualKB, 10), strconv.FormatInt(residentKB, 10), path)
 	command.Env = append(os.Environ(), "TETRA_NATIVE_RSS_PROBE_V1=1")

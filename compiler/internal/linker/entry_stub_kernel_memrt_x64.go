@@ -262,6 +262,7 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
 	e.Emit(0x45, 0x31, 0xc9)                         // xor r9d,r9d
 	e.MovEaxImm32(9)                                 // SYS_mmap
 	e.Syscall()
+	e.SparseMetadataNoHugePagesV10c()
 	e.TestRaxRax()
 	fatal = append(fatal, e.JleRel32())
 	e.Emit(0x48, 0xa9, 0xff, 0x0f, 0, 0) // test rax,4095

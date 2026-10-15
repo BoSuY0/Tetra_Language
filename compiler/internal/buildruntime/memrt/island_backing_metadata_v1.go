@@ -31,6 +31,7 @@ func emitIslandBackingPrepareMetadataV1(c islandBackingEmitterV1) {
 	e.Emit(0x49, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff, 0x45, 0x31, 0xc9)
 	e.MovEaxImm32(linuxSysMmap)
 	e.Syscall()
+	e.SparseMetadataNoHugePagesV10c()
 	emitIslandBackingSyscallResultV1(e, c.failAt)
 	e.MovRdxRax()
 	emitDomainLoadRootToRdi(e, domainCloseLocalRoot)
