@@ -311,8 +311,8 @@ func TestExactFixtureAuthorityRejectsDuplicateJSONKey(t *testing.T) {
 	}
 	mutated := strings.Replace(
 		string(raw),
-		`"schema":"tetra.v1.line-length-exact-fixtures.v1",`,
-		`"schema":"tetra.v1.line-length-exact-fixtures.v1","schema":"x",`,
+		`"schema":"tetra.v1.line-length-exact-fixtures.v2",`,
+		`"schema":"tetra.v1.line-length-exact-fixtures.v2","schema":"x",`,
 		1,
 	)
 	if _, err := decodeExactFixtureAuthority(root, []byte(mutated)); err == nil {
