@@ -5925,6 +5925,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if handled, err := l.emitOptionalRootReplacementV2(s); handled {
 			return err
 		}
+		if handled, err := l.emitHeapEnumFrameReplacementV10c(s); handled {
+			return err
+		}
 		assignmentOwner := ""
 		if path, ok := islandLocalPath(s.Target); ok && !target.Global {
 			assignmentOwner = path

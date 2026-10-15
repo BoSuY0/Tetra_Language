@@ -2143,6 +2143,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
+					if err := validateHeapEnumFrameMovesV10c(fn, locals, types, state); err != nil {
+						return nil, err
+					}
 					if err := validateSendTypedOwnedAdmissionV2(fn, analysis); err != nil {
 						return nil, err
 					}

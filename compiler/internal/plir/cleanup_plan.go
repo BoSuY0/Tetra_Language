@@ -412,7 +412,8 @@ func (p *cleanupPlanBuilder) mergeBranchCleanupState(
 	for _, owner := range out.owners {
 		held := true
 		for _, arm := range reaching {
-			if !cleanupOwnersHoldV1(arm.owners, owner) {
+			if !cleanupOwnersHoldV1(arm.owners, owner) &&
+				!p.heapEnumFrameHeldV10c(arm.owners, owner) {
 				held = false
 				break
 			}

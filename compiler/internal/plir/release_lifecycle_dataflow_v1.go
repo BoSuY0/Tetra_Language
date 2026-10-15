@@ -38,6 +38,7 @@ type releaseCleanupPointV1 struct {
 func (p *cleanupPlanBuilder) releaseDataflowCleanupGenerationV1(
 	item cleanupPlanItem,
 ) cleanupPlanItem {
+	item = p.heapEnumFrameCleanupGenerationV10c(item)
 	item = p.heapStructCatchCleanupOwnerV4(item)
 	item = p.ownedStringCleanupGenerationV7(item)
 	if p.builder != nil && p.builder.loopCurrentOwnerPhiV1 != nil {
@@ -412,7 +413,8 @@ func releaseDataflowOwnerAggregateUseV1(
 	valueID string,
 	typeName string,
 ) bool {
-	if ownedStringAssemblyUseV7(fn, op, valueID, typeName) {
+	if ownedStringAssemblyUseV7(fn, op, valueID, typeName) ||
+		heapSumStorageAssemblyUseV10c(fn, op, valueID, typeName) {
 		return true
 	}
 	if op.Kind != OpAggregate || !aggregateBirthNoteV1(op.Note) {

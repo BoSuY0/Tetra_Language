@@ -139,6 +139,9 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		if b.walkIslandTryReplacementV2(s) {
 			return false
 		}
+		if b.walkHeapEnumFrameOverwriteV10c(s) {
+			return false
+		}
 		if b.walkAggregateReleaseOverwriteV1(s) {
 			return false
 		}

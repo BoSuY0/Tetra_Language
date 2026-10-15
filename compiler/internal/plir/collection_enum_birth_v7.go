@@ -202,12 +202,17 @@ func (b *builder) walkCollectionEnumLocalV7(stmt *frontend.LetStmt) bool {
 	}
 	info := b.types[b.typeNameForValuePath(stmt.Name)]
 	if info == nil || info.CollectionValue == nil || info.CollectionValue.EnumV7 == nil ||
-		!b.collectionEnumPutSourceV7(stmt.Name, b.fn.Decl.Body) {
+		(!b.collectionEnumPutSourceV7(stmt.Name, b.fn.Decl.Body) &&
+			!semantics.HeapEnumFrameRootV10c(b.fn, stmt.Name, b.types)) {
 		return false
 	}
 	layout := info.CollectionValue
 	if _, take := stmt.Value.(*frontend.IndexExpr); take {
 		return false
+	}
+	if _, move := stmt.Value.(*frontend.IdentExpr); move &&
+		semantics.HeapEnumFrameRootV10c(b.fn, stmt.Name, b.types) {
+		return false // The ordinary assignment transfers the existing whole claim.
 	}
 	id, err := semantics.CollectionEnumReleaseDescriptorV7(layout, b.types,
 		releaseDescriptorsInPool(b.releasePool))

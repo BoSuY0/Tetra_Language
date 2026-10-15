@@ -60,6 +60,8 @@ type canonicalReleaseFunction struct {
 	collectionNestedSitesV7 map[int]collectionNestedSiteV7
 	collectionEnumSitesV7   map[int]collectionEnumSiteV7
 	collectionEnumBirthsV7  map[string]collectionEnumBirthProofV7
+
+	heapEnumReplacementsV10c map[string]heapEnumReplacementProofV10c
 }
 
 type canonicalReleaseStorage uint8
@@ -1195,6 +1197,7 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				len(binding.DropFlags) == 0
 			compositeEntry := entry && kind == "param" && (len(binding.DropFlags) != 0 ||
 				checkedErasedClosureConsumeEntryV8(checked, binding, descriptor, source) ||
+				checkedHeapSumEntryV10c(checked, binding, descriptor, source) ||
 				checkedSingleSumPayloadEntryV3(checked, binding, descriptor, types) ||
 				checkedSingleOptionalConsumeEntryV3(checked, binding, descriptor, source) ||
 				checkedOptionalConsumeReturnEntryV4(checked, binding, descriptor, source))
@@ -1381,6 +1384,11 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				}
 				if !leafOK {
 					leafPath, leafOK = checkedWholeErasedClosureConsumeV10(
+						checked, op, binding, source, descriptors, fullProgram...,
+					)
+				}
+				if !leafOK {
+					leafPath, leafOK = checkedWholeHeapSumConsumeV10c(
 						checked, op, binding, source, descriptors, fullProgram...,
 					)
 				}
@@ -2302,6 +2310,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 	if f == nil {
 		return nil
 	}
+	if err := f.validateHeapEnumReplacementsV10c(fn); err != nil {
+		return err
+	}
 	if err := f.validateCollectionOptionalIRV4(fn); err != nil {
 		return err
 	}
@@ -2616,6 +2627,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					if whole, valid := f.erasedClosureWholeCallTokensV10(fn, index, extra.ref); whole {
 						validToken = validToken && valid
 					}
+					if whole, valid := f.heapSumWholeCallTokensV10c(fn, index, extra.ref); whole {
+						validToken = validToken && valid
+					}
 				}
 				if f.operations[extra.ref.ActionID].SendTypedOwnedV2 != nil {
 					validToken = validToken && f.matchesSendTypedIRProofV2(
@@ -2692,6 +2706,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					}
 					if !validToken {
 						validToken = f.optionalConsumeReturnMatchesV4(fn, index, binding, extra.ref)
+					}
+					if !validToken {
+						validToken = f.heapSumForwardReturnV10c(fn, index, binding, extra.ref)
 					}
 					if !validToken {
 						return fmt.Errorf(

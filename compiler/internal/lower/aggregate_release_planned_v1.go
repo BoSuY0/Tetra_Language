@@ -374,6 +374,9 @@ func (l *lowerer) aggregateLeafOwnerTokenV1(expr frontend.Expr, path string) (in
 		}
 	}
 	if root, ok := islandLocalPath(expr); ok {
+		if token, proved := l.heapSumEntryTokenV10c(root, path); proved {
+			return token, true
+		}
 		if token, proved := l.optionalConsumeReturnEntryTokenV4(root, path); proved {
 			return token, true
 		}

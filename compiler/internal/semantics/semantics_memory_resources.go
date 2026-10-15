@@ -1565,6 +1565,8 @@ func (s *scopeInfo) exitScope() {
 type regionState struct {
 	globalOwnedFrameV10 *globalOwnedFrameV10
 
+	heapEnumFrameFactsV10c *heapEnumFrameFactsV10c
+
 	canonicalAggregateReleaseV1 bool
 	inoutReleaseParams          []frontend.ParamDecl
 	inoutReleaseExits           map[int]ReturnResourceSummary

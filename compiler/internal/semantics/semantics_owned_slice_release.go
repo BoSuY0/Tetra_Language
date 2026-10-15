@@ -171,6 +171,7 @@ func bindOwnedAllocationSliceFromExpr(
 	if state == nil || target == "" {
 		return
 	}
+	defer state.recordHeapEnumFrameBirthV10c(target, typeName, expr, types)
 	if bindClosureAggregateV10(
 		target, typeName, valueType, expr, funcs, types, module, imports, state,
 	) {

@@ -104,6 +104,7 @@ func validateCollectionOwnershipV1(
 		params:     make(map[string]string),
 		returnType: fn.ReturnType.Name,
 	}
+	seedHeapEnumFrameFactsV10c(&flow, fn)
 	if err := validateCollectionOptionalSourcesV4(&flow, fn); err != nil {
 		return err
 	}
