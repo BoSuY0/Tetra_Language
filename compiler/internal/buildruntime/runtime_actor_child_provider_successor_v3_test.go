@@ -33,7 +33,7 @@ func TestActorChildProviderCandidateSourceWireInventoryV3(t *testing.T) {
 	if got := fmt.Sprintf(
 		"%x",
 		sha256.Sum256(fullWire),
-	); got != "5ba58cb4ad92618e85c6220efbccf1f4f641156f065c7fcd2110e3e3155e451a" {
+	); got != "1959ed1e9863d66c825104d787ee8cc74413ff4f9e5633c1b2e010dea6fce5e6" {
 		t.Fatalf("full Memory source wire changed: %s", got)
 	}
 	if got := fmt.Sprintf(

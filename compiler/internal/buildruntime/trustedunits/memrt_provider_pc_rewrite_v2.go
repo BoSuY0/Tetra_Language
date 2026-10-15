@@ -17,10 +17,10 @@ import (
 // unit constructor. The complete, unnormalized wire and effective selection
 // still require the separate linker origin check before any V2 bundle is used.
 var standaloneStaticFullProviderProjectionV2 = [32]byte{
-	0x5b, 0xa5, 0x8c, 0xb4, 0xad, 0x92, 0x61, 0x8e,
-	0x85, 0xc6, 0x22, 0x0e, 0xfb, 0xcc, 0xf1, 0xf4,
-	0xf6, 0x41, 0x15, 0x6f, 0x06, 0x5c, 0x7f, 0xcd,
-	0x21, 0x10, 0xe3, 0xe3, 0x15, 0x5e, 0x45, 0x1a,
+	0x19, 0x59, 0xed, 0x1e, 0x98, 0x63, 0xd6, 0x6c,
+	0x82, 0x51, 0x04, 0xd7, 0x87, 0xee, 0x8c, 0xc7,
+	0x44, 0x13, 0xff, 0x4f, 0x9e, 0x56, 0x33, 0xc1,
+	0xb2, 0xe0, 0x10, 0xde, 0xa6, 0xfc, 0xe5, 0xe6,
 }
 
 type standaloneStaticGateV2 struct {
@@ -92,8 +92,8 @@ func standaloneStaticProviderPCFieldV2(
 		return 0, 0, fmt.Errorf("standalone static V2: trusted unit is absent")
 	}
 	placed := unit.Object
-	if source == nil || placed == nil || len(source.Code) != 255683 ||
-		len(source.Code) < 94 || !bytes.Equal(source.Code[89:94], []byte{0xe8, 0xef, 0x3f, 0x03, 0x00}) {
+	if source == nil || placed == nil || len(source.Code) != 256632 ||
+		len(source.Code) < 94 || !bytes.Equal(source.Code[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) {
 		return 0, 0, fmt.Errorf("standalone static V2: canonical source bridge changed")
 	}
 	gate, err := standaloneStaticGatesV2(source, placed)
@@ -215,7 +215,7 @@ func standaloneStaticProviderPCFieldV2(
 				if placedTarget != expected {
 					changed++
 					if at != 89 || field != 90 || inst.Op != x64decode.OpCALL || !direct ||
-						target != 213069 || placedAt != 89 || placedTarget != 213069 || expected != 216546 {
+						target != 214018 || placedAt != 89 || placedTarget != 214018 || expected != 217495 {
 						return 0, 0, fmt.Errorf("standalone static V2: unknown raw PC-relative change at %d", at)
 					}
 				}
@@ -237,11 +237,11 @@ func standaloneStaticProviderPCFieldV2(
 			work = append(work, next)
 		}
 	}
-	if len(seenInstruction) != 49134 || fields != 7410 || relocated != 914 ||
+	if len(seenInstruction) != 49381 || fields != 7475 || relocated != 914 ||
 		len(seenReloc) != len(fieldReloc) || changed != 1 {
 		return 0, 0, fmt.Errorf("standalone static V2: source PC-relative inventory changed")
 	}
-	return 90, standaloneStaticTargetOffsetV2(gate, 213069, true), nil
+	return 90, standaloneStaticTargetOffsetV2(gate, 214018, true), nil
 }
 
 func standaloneStaticRootLoadRewriteV2(

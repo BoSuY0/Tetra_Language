@@ -18,7 +18,7 @@ func TestKernelNormalStackProviderCandidateV2SourceHashes(t *testing.T) {
 	}{
 		{
 			memrt.BuildLinuxX64V2FullObject,
-			"5ba58cb4ad92618e85c6220efbccf1f4f641156f065c7fcd2110e3e3155e451a",
+			"1959ed1e9863d66c825104d787ee8cc74413ff4f9e5633c1b2e010dea6fce5e6",
 		},
 		{
 			memrt.BuildLinuxX64KernelNormalStackCandidateV1,

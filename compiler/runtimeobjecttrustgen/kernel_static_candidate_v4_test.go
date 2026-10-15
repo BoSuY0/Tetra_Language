@@ -90,14 +90,14 @@ func TestKernelStaticCandidateV4BindsOnlyCorrectedNonActorKernelEntry(t *testing
 	}
 	before := baseline[1].Object.Code
 	after := candidate.Bundle.Units[1].Object.Code
-	if len(before) != 275758 || len(after) != len(before) ||
+	if len(before) != 276718 || len(after) != len(before) ||
 		!bytes.Equal(before[:90], after[:90]) || !bytes.Equal(before[94:], after[94:]) ||
-		!bytes.Equal(before[89:94], []byte{0xe8, 0xef, 0x3f, 0x03, 0x00}) ||
-		!bytes.Equal(after[89:94], []byte{0xe8, 0x60, 0x8b, 0x03, 0x00}) {
+		!bytes.Equal(before[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) ||
+		!bytes.Equal(after[89:94], []byte{0xe8, 0x15, 0x8f, 0x03, 0x00}) {
 		t.Fatal("candidate did not retain the exact one-field Kernel repair")
 	}
-	if got := 94 + int(int32(binary.LittleEndian.Uint32(after[90:94]))); got != 232382 {
-		t.Fatalf("corrected Kernel trim target %d, want 232382", got)
+	if got := 94 + int(int32(binary.LittleEndian.Uint32(after[90:94]))); got != 233331 {
+		t.Fatalf("corrected Kernel trim target %d, want 233331", got)
 	}
 	oldEntry := frozen.Manifest.Entries[1]
 	newEntry := manifest.Entries[1]

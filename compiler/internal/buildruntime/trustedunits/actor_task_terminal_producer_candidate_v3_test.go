@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"tetra_language/compiler/internal/actorsrt"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
 )
@@ -443,53 +442,24 @@ func TestActorTaskTerminalProducerCandidateV3ActualEndpointPredicates(t *testing
 	}
 }
 
+// The external test adapter owns the actorsrt import. Task source leaves now
+// import trustedunits, so an internal test import of actorsrt would form a cycle.
+var ActorTerminalSidecarFixtureV10c func(*testing.T, bool) []byte
+
 func actorTerminalRecycledSidecarFixtureV3(t *testing.T) []byte {
 	t.Helper()
-	const arenaGeneration = uint64(0x100000009)
-	arena, err := actorsrt.NewActorShadowContextArenaV1(arenaGeneration)
-	if err != nil {
-		t.Fatal(err)
+	if ActorTerminalSidecarFixtureV10c == nil {
+		t.Fatal("real Actor sidecar fixture adapter is absent")
 	}
-	row, err := arena.LookupV1(0, 1, arenaGeneration, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row.StateFlags.Store(uint64(actorsrt.ActorShadowClosedV1))
-	if err := actorsrt.ValidateActorShadowContextV1(row, 0, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := actorsrt.RecycleActorShadowContextV1(row); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := arena.LookupV1(0, 2, arenaGeneration+1, 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := arena.LookupV1(0, 2, arenaGeneration, 0); err == nil {
-		t.Fatal("old row map-instance identity survived real recycle")
-	}
-	wire := make([]byte, 64)
-	for _, field := range []struct {
-		at    int
-		value uint64
-	}{
-		{0, row.SlotGeneration}, {8, row.MapInstanceGeneration}, {16, row.ContextGeneration},
-		{24, row.ShadowBase}, {32, row.ShadowExtent}, {40, row.SavedSSP}, {48, row.RestoreTokenAddr}, {
-			56,
-			row.StateFlags.Load(),
-		},
-	} {
-		binary.LittleEndian.PutUint64(wire[field.at:], field.value)
-	}
-	return wire
+	return ActorTerminalSidecarFixtureV10c(t, false)
 }
 
 func actorTerminalClosedSidecarFixtureV3(t *testing.T) []byte {
 	t.Helper()
-	wire := actorTerminalRecycledSidecarFixtureV3(t)
-	// ValidateActorShadowContextV1 requires zero payload and nonzero distinct
-	// full generations for both terminal states. No native close is supplied.
-	binary.LittleEndian.PutUint64(wire[56:], uint64(actorsrt.ActorShadowClosedV1))
-	return wire
+	if ActorTerminalSidecarFixtureV10c == nil {
+		t.Fatal("real Actor sidecar fixture adapter is absent")
+	}
+	return ActorTerminalSidecarFixtureV10c(t, true)
 }
 
 func actorTerminalCensusRecordFixtureV3(r actorTerminalRangeV3, ordinal, parentGeneration uint64,

@@ -14,8 +14,8 @@ import (
 const (
 	exactIslandConsumerObjectSHA256V2 = "b29cbe1f01b269ed9164f5f71396f226" +
 		"6c96d50624490c0e15540205a1312737"
-	exactIslandBackingObjectSHA256V1 = "8ecee4fea065840612ec7f69f40f36fd" +
-		"f6d7039c6929f71f35c07fb4e7083737"
+	exactIslandBackingObjectSHA256V1 = "0af711aa2d471b6a024d796cbbc8a027" +
+		"9b2f87ec3685b53bcf6c2b0a62f1fa67"
 	exactIslandBootstrapObjectSHA256V1 = "b75cfe10dd945ee749e0280e4ac49502" +
 		"c6304dc45fb087bb92ac3b7a9440a2b3"
 )

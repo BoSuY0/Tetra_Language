@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	kernelNormalFullMemoryWireV2 = "5ba58cb4ad92618e85c6220efbccf1f4f641156f065c7fcd2110e3e3155e451a"
+	kernelNormalFullMemoryWireV2 = "1959ed1e9863d66c825104d787ee8cc74413ff4f9e5633c1b2e010dea6fce5e6"
 	kernelNormalServiceWireV2    = "11c58a7c15629aac07ebe87dfa130c54b85b933c7371a9baa2b78262d600ab21"
 )
 
