@@ -1,6 +1,9 @@
 # Go build/cache artifacts
 .gocache/
-.cache/
+# Root cache contents stay local; .cache/.ignore is tracked to hide them from rg.
+/.cache/*
+!/.cache/.ignore
+*/**/.cache/
 *.test
 *.out
 

@@ -5,6 +5,11 @@
 - Before a direct Go build, test, run, or generation command outside a repository script, create separate task-unique `GOCACHE` and `GOTMPDIR` directories under the repository root's `.cache/` directory and set both variables. Do not use `/tmp`. Repository scripts own their environment. Remove only directories created by the current task.
 - Run at most 4 `tetra build` or compiler processes at once. Each one can use about 700 MiB of RAM.
 
+## Search scope
+
+- Never pass `.cache` or the whole `docs` tree to `rg`, `grep -r`, or `find`. `.cache` holds task caches of over 100 GB, and `docs/contracts/release` holds about 12 GB of versioned snapshots.
+- Name the narrowest directory, such as `docs/spec`. The `.ignore` files hide `.cache` and the `*.vN.json` snapshots under `docs/contracts/release` from `rg`. To read a snapshot, find the latest version with `ls` and pass that one file's path.
+
 ## Code intelligence
 
 - Use Graphify for broad project navigation. Use CodeGraph for Go symbols, callers, callees, call paths, impact, and affected-test candidates. For exact Tetra symbols, use `./tetra inspect symbols [PATH...] --format=json`; after compiler or CLI source changes, first rebuild the local CLI with `bash scripts/dev/bootstrap.sh`.

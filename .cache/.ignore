@@ -1,0 +1,2 @@
+# Hide all task caches from ripgrep, even when .cache is passed explicitly.
+*
