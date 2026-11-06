@@ -8,7 +8,7 @@ import (
 )
 
 // Keep the existing module facts. These additional fields are the public
-// Go 1.26.3 cmd/go/internal/modinfo.ModulePublic metadata, not source identities.
+// Go 1.26.5 cmd/go/internal/modinfo.ModulePublic metadata, not source identities.
 type standaloneStaticModuleDocumentV4 struct {
 	goListModuleV2
 	Query      json.RawMessage `json:"Query"`

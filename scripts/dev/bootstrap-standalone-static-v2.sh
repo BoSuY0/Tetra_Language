@@ -202,17 +202,17 @@ if [[ "$seed_cache" != /* || ! -d "$seed_cache/cache/download" ]]; then
   echo 'standalone static host V2: existing local module cache is required' >&2
   exit 1
 fi
-toolchain_zip="$seed_cache/cache/download/golang.org/toolchain/@v/v0.0.1-go1.26.3.linux-amd64.zip"
+toolchain_zip="$seed_cache/cache/download/golang.org/toolchain/@v/v0.0.1-go1.26.5.linux-amd64.zip"
 if [[ ! -f "$toolchain_zip" || -L "$toolchain_zip" ||
       "$(sha256sum -- "$toolchain_zip")" != \
-      "31905a748926ceb42bda1b1c490508b8734fb4e1492c6187b4d52ea1ba722b15  $toolchain_zip" ]]; then
+      "fa1f92e41b70c6649bd78b1ab98b940f19adf3e71aeb0bcb5a177bcc25699df5  $toolchain_zip" ]]; then
   echo 'standalone static host V2: pinned local Go toolchain ZIP differs' >&2
   exit 1
 fi
 unzip -q "$toolchain_zip" -d "$task_dir/toolchain"
-go_bin="$task_dir/toolchain/golang.org/toolchain@v0.0.1-go1.26.3.linux-amd64/bin/go"
+go_bin="$task_dir/toolchain/golang.org/toolchain@v0.0.1-go1.26.5.linux-amd64/bin/go"
 if [[ ! -f "$go_bin" || "$(sha256sum -- "$go_bin")" != \
-      "d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65  $go_bin" ]]; then
+      "8da5fd321795754b994c64e3eb8a5a14ff47bd285559a7e876f3c79abafc67f9  $go_bin" ]]; then
   echo 'standalone static host V2: extracted Go binary differs' >&2
   exit 1
 fi
@@ -226,7 +226,7 @@ run_go() {
     GOFLAGS=-p=1 GO111MODULE=on GOOS=linux GOARCH=amd64 GOAMD64=v1 \
     CGO_ENABLED=0 GOSUMDB=off GOPROXY="$go_proxy" "$go_bin" "$@"
 }
-if [[ "$(run_go version)" != 'go version go1.26.3 linux/amd64' ]]; then
+if [[ "$(run_go version)" != 'go version go1.26.5 linux/amd64' ]]; then
   echo 'standalone static host V2: pinned Go version differs' >&2
   exit 1
 fi
@@ -239,7 +239,7 @@ go_proxy=off
 # A new Go file or embed in a selected package must be rejected before the
 # validator binary is compiled, even if every previously listed file matches.
 /usr/bin/python3 - "$repo_root" "$task_dir" "$inventory" "$generated_go" \
-  "$task_dir/toolchain/golang.org/toolchain@v0.0.1-go1.26.3.linux-amd64" <<'PY'
+  "$task_dir/toolchain/golang.org/toolchain@v0.0.1-go1.26.5.linux-amd64" <<'PY'
 import json, os, pathlib, sys, zipfile
 root, task, inventory, generated, toolchain = sys.argv[1:]
 root = pathlib.Path(root)

@@ -317,11 +317,11 @@ func toolchainContractDigestV1(
 }
 
 const (
-	pinnedGoDistributionVersionV1 = "go1.26.3-X:nodwarf5"
+	pinnedGoDistributionVersionV1 = "go1.26.5-X:nodwarf5"
 	pinnedGoDistributionGOOSV1    = "linux"
 	pinnedGoDistributionGOARCHV1  = "amd64"
-	pinnedGoDistributionFileV1    = "go1.26.3.linux-amd64.tar.gz"
-	pinnedGoDistributionSHA256V1  = "2b2cfc7148493da5e73981bffbf3353af381d5f93e789c82c79aff64962eb556"
+	pinnedGoDistributionFileV1    = "go1.26.5.linux-amd64.tar.gz"
+	pinnedGoDistributionSHA256V1  = "5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053"
 )
 
 func pinnedGoDistributionArchiveDigestV1(version, goos, goarch string) ([32]byte, error) {

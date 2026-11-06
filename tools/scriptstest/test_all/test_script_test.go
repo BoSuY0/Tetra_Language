@@ -490,6 +490,163 @@ func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 	assertNoLegacyMention(t, text, "scripts/test.sh", "scripts/ci/test.sh usage")
 }
 
+// The hermetic environment carries no Go toolchain variables, so every pinned
+// value the fake go records must come from test.sh itself.
+func TestCanonicalTestScriptPinsRuntimeTrustGoToolchain(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "scripts", "ci"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFile(
+		filepath.Join(repoRoot(t), "scripts", "ci", "test.sh"),
+		filepath.Join(root, "scripts", "ci", "test.sh"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	writePassingTodiumScopeTest(t, root)
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePassingPython(t, binDir)
+	goLog := filepath.Join(root, "go.log")
+	for name, script := range map[string]string{
+		"git": `#!/usr/bin/env bash
+case "$1" in
+  rev-parse | ls-files) exit 0 ;;
+esac
+echo "unexpected git command: $*" >&2
+exit 9
+`,
+		"gofmt": "#!/usr/bin/env bash\nexit 0\n",
+		// go build leaves a passing tetra stub for the native evidence step.
+		"go": `#!/usr/bin/env bash
+set -euo pipefail
+printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: %s\n' \
+  "${GOTOOLCHAIN-}" "${GOEXPERIMENT-}" "${CGO_ENABLED-}" "${GOAMD64-}" "$*" \
+  >>"${TETRA_TEST_GO_LOG:?}"
+if [[ "$1" == build ]]; then
+  while [[ $# -gt 1 ]]; do
+    if [[ "$1" == -o ]]; then
+      printf '#!/usr/bin/env bash\nexit 0\n' >"$2"
+      chmod +x "$2"
+    fi
+    shift
+  done
+fi
+exit 0
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cmd := newTestAllCommand(
+		t,
+		root,
+		root,
+		"scripts/ci/test.sh",
+		[]string{"TETRA_TEST_GO_LOG=" + goLog},
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("canonical target failed: %v\n%s", err, out)
+	}
+	rawLog, err := os.ReadFile(goLog)
+	if err != nil {
+		t.Fatalf("read go log: %v", err)
+	}
+
+	pinnedEnv := func(cgo string) string {
+		return "GOTOOLCHAIN=" + runtimeTrustGoToolchain(t) +
+			" GOEXPERIMENT=nodwarf5 CGO_ENABLED=" + cgo + " GOAMD64=v1"
+	}
+	var calls, cgoCalls []string
+	for _, line := range strings.Split(strings.TrimSpace(string(rawLog)), "\n") {
+		env, args, ok := strings.Cut(line, " :: ")
+		if !ok {
+			t.Fatalf("malformed go log line %q", line)
+		}
+		switch env {
+		case pinnedEnv("0"):
+			calls = append(calls, args)
+		case pinnedEnv("1"):
+			cgoCalls = append(cgoCalls, args)
+		default:
+			t.Fatalf("go %s ran with %s; want %s", args, env, pinnedEnv("0"))
+		}
+	}
+	for _, want := range []string{
+		"run -buildvcs=false ./tools/cmd/validate/line-length",
+		"test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m",
+		"build -buildvcs=false -o ",
+		"run -buildvcs=false ./tools/cmd/validate-linux-native-targets",
+	} {
+		found := false
+		for _, call := range calls {
+			found = found || strings.HasPrefix(call, want)
+		}
+		if !found {
+			t.Fatalf("canonical target has no pinned go call %q; calls:\n%s", want, rawLog)
+		}
+	}
+
+	const cgoPrefix = "test ./compiler ./compiler/tests/memory -run ^("
+	if len(cgoCalls) != 1 || !strings.HasPrefix(cgoCalls[0], cgoPrefix) {
+		t.Fatalf("want one CGO_ENABLED=1 call %q...; calls:\n%s", cgoPrefix, rawLog)
+	}
+	pattern, _, ok := strings.Cut(strings.TrimPrefix(cgoCalls[0], cgoPrefix), ")$ ")
+	if !ok {
+		t.Fatalf("cgo refusal call has no anchored -run pattern: %s", cgoCalls[0])
+	}
+	// A renamed test would leave the -run pattern matching nothing, which go
+	// test reports as a pass.
+	var sources strings.Builder
+	for _, dir := range []string{"compiler", filepath.Join("compiler", "tests", "memory")} {
+		paths, err := filepath.Glob(filepath.Join(repoRoot(t), dir, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sources.Write(raw)
+		}
+	}
+	for _, name := range strings.Split(pattern, "|") {
+		if !strings.Contains(sources.String(), "\nfunc "+name+"(t *testing.T) {") {
+			t.Fatalf("cgo refusal test %s is not in ./compiler or ./compiler/tests/memory", name)
+		}
+	}
+}
+
+// runtimeTrustGoToolchain returns the Go release that runtime object trust
+// requires of the compiler's own build.
+func runtimeTrustGoToolchain(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(
+		repoRoot(t),
+		"compiler",
+		"internal",
+		"runtimeobjecttrust",
+		"embedded_standalone_static_v2.go",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read runtime trust build check: %v", err)
+	}
+	_, rest, ok := strings.Cut(string(raw), `info.GoVersion != "`)
+	version, _, closed := strings.Cut(rest, `"`)
+	release, nodwarf5 := strings.CutSuffix(version, "-X:nodwarf5")
+	if !ok || !closed || !nodwarf5 || !strings.HasPrefix(release, "go1.") {
+		t.Fatalf("%s has no go1.N.N-X:nodwarf5 GoVersion check", path)
+	}
+	return release
+}
+
 func Test_cheatsheet_docs_example_eco_pack_unpack(t *testing.T) {
 	root := repoRoot(t)
 	commands := cheatsheetShellCommandsInSection(

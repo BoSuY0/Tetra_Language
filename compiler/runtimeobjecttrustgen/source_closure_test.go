@@ -25,14 +25,14 @@ func TestRuntimeObjectManifestV1GoListDecoderConsumesTopLevelStreamAndRejectsTai
 
 func TestRuntimeObjectManifestV1GoDistributionUsesExactPinnedHostArchive(t *testing.T) {
 	wantRaw, err := hex.DecodeString(
-		"2b2cfc7148493da5e73981bffbf3353af381d5f93e789c82c79aff64962eb556",
+		"5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053",
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := [32]byte(wantRaw)
 
-	got, err := pinnedGoDistributionArchiveDigestV1("go1.26.3-X:nodwarf5", "linux", "amd64")
+	got, err := pinnedGoDistributionArchiveDigestV1("go1.26.5-X:nodwarf5", "linux", "amd64")
 	if err != nil {
 		t.Fatalf("select exact pinned host archive: %v", err)
 	}
@@ -45,10 +45,10 @@ func TestRuntimeObjectManifestV1GoDistributionUsesExactPinnedHostArchive(t *test
 		goos    string
 		goarch  string
 	}{
-		{version: "go1.26.3", goos: "linux", goarch: "amd64"},
+		{version: "go1.26.5", goos: "linux", goarch: "amd64"},
 		{version: "go1.26.4-X:nodwarf5", goos: "linux", goarch: "amd64"},
-		{version: "go1.26.3-X:nodwarf5", goos: "linux", goarch: "arm64"},
-		{version: "go1.26.3-X:nodwarf5", goos: "darwin", goarch: "amd64"},
+		{version: "go1.26.5-X:nodwarf5", goos: "linux", goarch: "arm64"},
+		{version: "go1.26.5-X:nodwarf5", goos: "darwin", goarch: "amd64"},
 	} {
 		if _, err := pinnedGoDistributionArchiveDigestV1(mismatch.version, mismatch.goos, mismatch.goarch); err == nil {
 			t.Fatalf("accepted unpinned Go distribution tuple %#v", mismatch)

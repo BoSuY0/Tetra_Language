@@ -24,7 +24,7 @@ type inventoryDocumentV4 struct {
 	ToolchainContract json.RawMessage `json:"toolchain_contract_sha256"`
 }
 
-// These are the additional public go list fields of the pinned Go 1.26.3
+// These are the additional public go list fields of the pinned Go 1.26.5
 // toolchain (cmd/go/internal/load.PackagePublic). Do not add them to the
 // package identity: directory and build-cache metadata differ in snapshots.
 type cliPackageDocumentV4 struct {

@@ -38,7 +38,7 @@ func EmbeddedLinuxX64StandaloneStaticBundleV2() (EmbeddedBundleV1, error) {
 // binary. It is not a proof that arbitrary source bytes or a caller-supplied
 // binary were produced by the approved repository build workflow.
 func validateStandaloneStaticBuildInfoV2(info *debug.BuildInfo, ok bool) error {
-	if !ok || info == nil || info.GoVersion != "go1.26.3-X:nodwarf5" {
+	if !ok || info == nil || info.GoVersion != "go1.26.5-X:nodwarf5" {
 		return fmt.Errorf(
 			"RTM1011 unsupported_target_privilege: standalone static V2 Go distribution differs",
 		)

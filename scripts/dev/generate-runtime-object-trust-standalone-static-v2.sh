@@ -104,20 +104,20 @@ if [[ ! "$seed_cache" = /* || ! -d "$seed_cache/cache/download" ]]; then
   echo "standalone static V2: an existing local module download cache is required" >&2
   exit 1
 fi
-toolchain_zip="$seed_cache/cache/download/golang.org/toolchain/@v/v0.0.1-go1.26.3.linux-amd64.zip"
+toolchain_zip="$seed_cache/cache/download/golang.org/toolchain/@v/v0.0.1-go1.26.5.linux-amd64.zip"
 if [[ ! -f "$toolchain_zip" || -L "$toolchain_zip" ]]; then
   echo "standalone static V2: pinned local Go toolchain archive is absent" >&2
   exit 1
 fi
 if [[ "$(sha256sum -- "$toolchain_zip")" != \
-  "31905a748926ceb42bda1b1c490508b8734fb4e1492c6187b4d52ea1ba722b15  $toolchain_zip" ]]; then
+  "fa1f92e41b70c6649bd78b1ab98b940f19adf3e71aeb0bcb5a177bcc25699df5  $toolchain_zip" ]]; then
   echo "standalone static V2: pinned local Go toolchain archive changed" >&2
   exit 1
 fi
 unzip -q "$toolchain_zip" -d "$task_dir/toolchain"
-go_bin="$task_dir/toolchain/golang.org/toolchain@v0.0.1-go1.26.3.linux-amd64/bin/go"
+go_bin="$task_dir/toolchain/golang.org/toolchain@v0.0.1-go1.26.5.linux-amd64/bin/go"
 if [[ ! -f "$go_bin" || "$(sha256sum -- "$go_bin")" != \
-  "d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65  $go_bin" ]]; then
+  "8da5fd321795754b994c64e3eb8a5a14ff47bd285559a7e876f3c79abafc67f9  $go_bin" ]]; then
   echo "standalone static V2: extracted Go binary differs from pinned bytes" >&2
   exit 1
 fi
@@ -140,8 +140,8 @@ run_go() {
 }
 
 version="$(run_go version)"
-if [[ "$version" != 'go version go1.26.3 linux/amd64' ]]; then
-  echo "standalone static V2: pinned Go 1.26.3 is unavailable: $version" >&2
+if [[ "$version" != 'go version go1.26.5 linux/amd64' ]]; then
+  echo "standalone static V2: pinned Go 1.26.5 is unavailable: $version" >&2
   exit 1
 fi
 

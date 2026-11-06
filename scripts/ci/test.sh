@@ -5,6 +5,14 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
+# Runtime object trust accepts only compilers built by one Go distribution with
+# fixed settings (compiler/internal/runtimeobjecttrust/embedded_standalone_static_v2.go):
+# go1.26.5 with nodwarf5, without cgo, for amd64 v1. Any other toolchain fails
+# with RTM1011. GOTOOLCHAIN runs go1.26.5 even when the go on PATH is another
+# version, and downloads it once when the module cache lacks it. gofmt stays on
+# the go on PATH.
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
+
 release_version="${TETRA_TEST_RELEASE_VERSION:-}"
 if [[ -z "$release_version" ]]; then
   if [[ -x ./tetra ]]; then
@@ -21,11 +29,14 @@ usage() {
   cat <<'USAGE'
 Usage: bash scripts/ci/test.sh [--frontend-focused | --knowledge-graph-focused]
 
-Runs the canonical Go test suite:
+Runs the canonical Go test suite with go1.26.5, GOEXPERIMENT=nodwarf5,
+CGO_ENABLED=0 and GOAMD64=v1, the toolchain that runtime object trust accepts:
 - gofmt -l formatting gate for tracked and untracked Go files
 - line-length validator for maintained source, scripts, docs, and CI files
 - knowledge-graph entrypoint regression tests
 - go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
+- the cgo refusal tests of ./compiler and ./compiler/tests/memory, with
+  CGO_ENABLED=1
 - Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
   checked against the release validator's required result list
 
@@ -154,6 +165,21 @@ check_linux_native_evidence() {
     --pending "x32 actor-state self-host runtime smoke"
 }
 
+# check_cgo_refusal runs, with cgo on, the tests that prove a cgo build of the
+# standalone static V2 runtime is refused before it writes an output. The main
+# run builds without cgo, so build tags leave two of these tests out and the
+# other two take their no-cgo branch.
+check_cgo_refusal() {
+  local tests='^(TestAutoIslandStandaloneRunsNatively'
+  tests+='|TestAutoIslandClosedSourceRouteV2Native'
+  tests+='|TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal'
+  tests+='|TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal)$'
+  CGO_ENABLED=1 go test ./compiler ./compiler/tests/memory \
+    -run "$tests" \
+    -count=1 \
+    -timeout=10m
+}
+
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tools.test_knowledge_graph
 bash scripts/tools/test_todium_scope.sh
 PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
@@ -161,6 +187,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
 case "$mode" in
   canonical)
     go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
+    check_cgo_refusal
     check_linux_native_evidence
     ;;
   frontend-focused)

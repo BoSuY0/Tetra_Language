@@ -8,7 +8,7 @@ import (
 
 func standaloneStaticBuildInfoFixtureV2() *debug.BuildInfo {
 	return &debug.BuildInfo{
-		GoVersion: "go1.26.3-X:nodwarf5",
+		GoVersion: "go1.26.5-X:nodwarf5",
 		Settings: []debug.BuildSetting{
 			{Key: "-buildmode", Value: "exe"},
 			{Key: "-compiler", Value: "gc"},
@@ -29,7 +29,9 @@ func TestStandaloneStaticV2BuildInfoRequiresExactCompiledSettings(t *testing.T) 
 		t.Fatalf("exact pinned build settings refused: %v", err)
 	}
 	for name, change := range map[string]func(*debug.BuildInfo){
-		"wrong go distribution":    func(info *debug.BuildInfo) { info.GoVersion = "go1.26.5" },
+		"wrong go distribution": func(info *debug.BuildInfo) {
+			info.GoVersion = "go1.26.3-X:nodwarf5"
+		},
 		"wrong cgo":                func(info *debug.BuildInfo) { info.Settings[2].Value = "1" },
 		"wrong architecture level": func(info *debug.BuildInfo) { info.Settings[4].Value = "v2" },
 		"missing experiment": func(info *debug.BuildInfo) {

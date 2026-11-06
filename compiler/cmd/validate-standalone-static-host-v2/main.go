@@ -33,9 +33,9 @@ import (
 const (
 	generatedGoV2 = "compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go"
 	inventoryV2   = "docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json"
-	toolchainRel  = "toolchain/golang.org/toolchain@v0.0.1-go1.26.3.linux-amd64/bin/go"
-	toolchainSHA  = "d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65"
-	goVersionV2   = "go1.26.3-X:nodwarf5"
+	toolchainRel  = "toolchain/golang.org/toolchain@v0.0.1-go1.26.5.linux-amd64/bin/go"
+	toolchainSHA  = "8da5fd321795754b994c64e3eb8a5a14ff47bd285559a7e876f3c79abafc67f9"
+	goVersionV2   = "go1.26.5-X:nodwarf5"
 )
 
 type sourceInputV2 struct {

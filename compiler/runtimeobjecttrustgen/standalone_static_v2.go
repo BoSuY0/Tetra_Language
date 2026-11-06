@@ -250,7 +250,7 @@ func CollectStandaloneStaticClosureV2(root string) (StandaloneStaticClosureV2, e
 		return StandaloneStaticClosureV2{}, err
 	}
 	build := []byte(
-		"linux/amd64\ngo1.26.3-X:nodwarf5\nGOAMD64=v1\nCGO_ENABLED=0\nGOFLAGS=-p=1\nGOPROXY=" +
+		"linux/amd64\ngo1.26.5-X:nodwarf5\nGOAMD64=v1\nCGO_ENABLED=0\nGOFLAGS=-p=1\nGOPROXY=" +
 			"off\nsource-view=generated-linux-x64-standalone-static-v2-typed-zero\n",
 	)
 	closure := StandaloneStaticClosureV2{
@@ -258,7 +258,7 @@ func CollectStandaloneStaticClosureV2(root string) (StandaloneStaticClosureV2, e
 		LinkerRecords:   linker,
 		ModuleRecords:   append(workspace.metadata, moduleRecords...),
 		BuildRecord: SourceRecordV1{
-			Path: "settings/linux-x64/go1.26.3-nodwarf5",
+			Path: "settings/linux-x64/go1.26.5-nodwarf5",
 			Kind: 7, Bytes: uint64(len(build)), Digest: sha256.Sum256(build),
 		},
 	}
@@ -270,7 +270,7 @@ func standaloneStaticBuildEnvironmentV2(root string) error {
 		"GOOS": {"", "linux"}, "GOARCH": {"", "amd64"},
 		"GOAMD64": {"", "v1"}, "CGO_ENABLED": {"0"},
 		"GOEXPERIMENT": {"nodwarf5"}, "GOFLAGS": {"-p=1"},
-		"GOTOOLCHAIN": {"go1.26.3", "local"},
+		"GOTOOLCHAIN": {"go1.26.5", "local"},
 		"GOPROXY":     {"off"}, "GOENV": {"off"},
 	} {
 		value := os.Getenv(name)
