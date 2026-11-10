@@ -173,132 +173,107 @@ func TestLoopCurrentOwnerNativeSourceObjectsV1Mutations(t *testing.T) {
 	if result, err := prepareLoopCurrentOwnerNativeSourceObjectsV1(nil); result != nil || err == nil {
 		t.Fatal("a nil source/IR permit reached source-object preparation")
 	}
+	type tx = loopCurrentOwnerNativeSourceObjectsV1
+	// Authority is bound to pointer identity, so a transaction cannot be cloned.
+	// Every case forges this one genuine transaction and restores the exact slot
+	// it changed. The check after the table proves that the restores left it
+	// genuine, so no case ran on a transaction that was already refused.
+	shared := loopCurrentOwnerNativeSourceObjectsForTestV1(t)
 	for _, test := range []struct {
 		name string
-		edit func(*loopCurrentOwnerNativeSourceObjectsV1)
+		edit func(*tx) func()
 	}{
-		{"foreign-permit", func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.permit = foreign.permit }},
-		{
-			"foreign-lowering",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.lowering = foreign.lowering },
-		},
-		{
-			"foreign-receipt",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.receipt = foreign.receipt },
-		},
-		{
-			"receipt-snapshot",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.receipt.snapshot = foreign.receipt.snapshot },
-		},
-		{"receipt-core", func(r *loopCurrentOwnerNativeSourceObjectsV1) {
+		{"foreign-permit", func(r *tx) func() { return setForTestV1(&r.permit, foreign.permit) }},
+		{"foreign-lowering", func(r *tx) func() {
+			return setForTestV1(&r.lowering, foreign.lowering)
+		}},
+		{"foreign-receipt", func(r *tx) func() { return setForTestV1(&r.receipt, foreign.receipt) }},
+		{"receipt-snapshot", func(r *tx) func() {
+			return setForTestV1(&r.receipt.snapshot, foreign.receipt.snapshot)
+		}},
+		{"receipt-core", func(r *tx) func() {
 			copy := *r.receipt.checkedSourceReceiptV1
-			r.receipt.checkedSourceReceiptV1 = &copy
+			return setForTestV1(&r.receipt.checkedSourceReceiptV1, &copy)
 		}},
-		{"source-prefix", func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.sources = nil }},
-		{"missing-source", func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects = nil }},
-		{
-			"extra-source",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects = append(r.objects, r.objects[0]) },
-		},
-		{"source-pointer", func(r *loopCurrentOwnerNativeSourceObjectsV1) {
+		{"source-prefix", func(r *tx) func() { return setForTestV1(&r.sources, nil) }},
+		{"missing-source", func(r *tx) func() { return setForTestV1(&r.objects, nil) }},
+		{"extra-source", func(r *tx) func() {
+			return setForTestV1(&r.objects, append(r.objects, r.objects[0]))
+		}},
+		{"source-pointer", func(r *tx) func() {
 			copy := *r.objects[0]
-			r.objects[0] = &copy
+			return setForTestV1(&r.objects[0], &copy)
 		}},
-		{"source-code", func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects[0].Code[0] ^= 1 }},
-		{
-			"source-rdata",
-			func(
-				r *loopCurrentOwnerNativeSourceObjectsV1,
-			) {
-				r.objects[0].RData = append(r.objects[0].RData, 1)
-			},
-		},
-		{
-			"source-data",
-			func(
-				r *loopCurrentOwnerNativeSourceObjectsV1,
-			) {
-				r.objects[0].Data = append(r.objects[0].Data, 1)
-			},
-		},
-		{
-			"source-relocation",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects[0].Relocs[0].Name += "_changed" },
-		},
-		{
-			"source-target",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects[0].Target = "windows-x64" },
-		},
-		{
-			"source-codegen",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects[0].CodegenCacheVariant = "changed" },
-		},
-		{
-			"source-requirements",
-			func(
-				r *loopCurrentOwnerNativeSourceObjectsV1,
-			) {
-				r.objects[0].RequirementProfile.Requirements = 0
-			},
-		},
-		{
-			"source-module",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.objects[0].Module = "foreign" },
-		},
-		{
-			"module-inventory",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.plan.Modules = []string{"foreign"} },
-		},
-		{"missing-job", func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.plan.ToCompile = nil }},
-		{
-			"job-source-hash",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.plan.ToCompile[0].SrcHash[0] ^= 1 },
-		},
-		{
-			"job-dependency-hash",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.plan.ToCompile[0].DepHash[0] ^= 1 },
-		},
-		{"build-tag", func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.plan.BuildTag += "changed" }},
-		{
-			"compiled-as-objectless",
-			func(
-				r *loopCurrentOwnerNativeSourceObjectsV1,
-			) {
-				r.plan.ObjectlessModules[r.plan.Modules[0]] = true
-			},
-		},
-		{
-			"cache-statistics",
-			func(
-				r *loopCurrentOwnerNativeSourceObjectsV1,
-			) {
-				r.stats.CacheHits = []string{r.plan.Modules[0]}
-			},
-		},
-		{
-			"lowered-statistics",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.stats.LoweredModules = nil },
-		},
-		{
-			"receipt-compiled-identity",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.receipt.sourceModules[0].compiled = false },
-		},
-		{
-			"committed-main",
-			func(r *loopCurrentOwnerNativeSourceObjectsV1) { r.permit.lowering.Program.MainIndex = -1 },
-		},
+		{"source-code", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].Code[0], r.objects[0].Code[0]^1)
+		}},
+		{"source-rdata", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].RData, append(r.objects[0].RData, 1))
+		}},
+		{"source-data", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].Data, append(r.objects[0].Data, 1))
+		}},
+		{"source-relocation", func(r *tx) func() {
+			name := &r.objects[0].Relocs[0].Name
+			return setForTestV1(name, *name+"_changed")
+		}},
+		{"source-target", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].Target, "windows-x64")
+		}},
+		{"source-codegen", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].CodegenCacheVariant, "changed")
+		}},
+		{"source-requirements", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].RequirementProfile.Requirements, 0)
+		}},
+		{"source-module", func(r *tx) func() {
+			return setForTestV1(&r.objects[0].Module, "foreign")
+		}},
+		{"module-inventory", func(r *tx) func() {
+			return setForTestV1(&r.plan.Modules, []string{"foreign"})
+		}},
+		{"missing-job", func(r *tx) func() { return setForTestV1(&r.plan.ToCompile, nil) }},
+		{"job-source-hash", func(r *tx) func() {
+			hash := &r.plan.ToCompile[0].SrcHash[0]
+			return setForTestV1(hash, *hash^1)
+		}},
+		{"job-dependency-hash", func(r *tx) func() {
+			hash := &r.plan.ToCompile[0].DepHash[0]
+			return setForTestV1(hash, *hash^1)
+		}},
+		{"build-tag", func(r *tx) func() {
+			return setForTestV1(&r.plan.BuildTag, r.plan.BuildTag+"changed")
+		}},
+		{"compiled-as-objectless", func(r *tx) func() {
+			return setMapEntryForTestV1(r.plan.ObjectlessModules, r.plan.Modules[0], true)
+		}},
+		{"cache-statistics", func(r *tx) func() {
+			return setForTestV1(&r.stats.CacheHits, []string{r.plan.Modules[0]})
+		}},
+		{"lowered-statistics", func(r *tx) func() {
+			return setForTestV1(&r.stats.LoweredModules, nil)
+		}},
+		{"receipt-compiled-identity", func(r *tx) func() {
+			return setForTestV1(&r.receipt.sourceModules[0].compiled, false)
+		}},
+		{"committed-main", func(r *tx) func() {
+			return setForTestV1(&r.permit.lowering.Program.MainIndex, -1)
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			result := loopCurrentOwnerNativeSourceObjectsForTestV1(t)
-			test.edit(result)
-			if err := result.verifySourceObjectsV1(); err == nil {
+			undo := test.edit(shared)
+			err := shared.verifySourceObjectsV1()
+			undo()
+			if err == nil {
 				t.Fatal("mutated source-object transaction verified")
 			}
 		})
 	}
+	if err := shared.verifySourceObjectsV1(); err != nil {
+		t.Fatalf("a mutation case left the shared source-object transaction changed: %v", err)
+	}
 	t.Run("live-source", func(t *testing.T) {
-		result := loopCurrentOwnerNativeSourceObjectsForTestV1(t)
-		path := result.permit.build.world.EntryPath
+		path := shared.permit.build.world.EntryPath
 		source, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -306,12 +281,42 @@ func TestLoopCurrentOwnerNativeSourceObjectsV1Mutations(t *testing.T) {
 		if err := os.WriteFile(path, append(source, '\n'), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := result.verifySourceObjectsV1(); err == nil {
+		if err := shared.verifySourceObjectsV1(); err == nil {
 			t.Fatal("changed live source retained source-object authority")
 		}
 	})
 	if err := foreign.verifySourceObjectsV1(); err != nil {
 		t.Fatalf("another genuine source-object transaction changed: %v", err)
+	}
+}
+
+// setForTestV1 stores value in *slot and returns the undo that restores the
+// previous value. A mutation test uses it to forge one slot of a shared genuine
+// transaction and to put that slot back afterwards.
+func setForTestV1[T any](slot *T, value T) func() {
+	old := *slot
+	*slot = value
+	return func() { *slot = old }
+}
+
+// swapForTestV1 exchanges *left and *right and returns the undo.
+func swapForTestV1[T any](left, right *T) func() {
+	swap := func() { *left, *right = *right, *left }
+	swap()
+	return swap
+}
+
+// setMapEntryForTestV1 stores value under key and returns the undo that restores
+// the previous entry, or its absence.
+func setMapEntryForTestV1[K comparable, V any](entries map[K]V, key K, value V) func() {
+	old, present := entries[key]
+	entries[key] = value
+	return func() {
+		if present {
+			entries[key] = old
+		} else {
+			delete(entries, key)
+		}
 	}
 }
 

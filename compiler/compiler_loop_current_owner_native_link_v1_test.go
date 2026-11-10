@@ -181,145 +181,125 @@ func TestLoopCurrentOwnerNativeProvidersV1Refusals(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeProvidersV1Mutations(t *testing.T) {
+	type tx = loopCurrentOwnerNativeProvidersV1
 	mode := loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128}
 	foreign := loopCurrentOwnerNativeProvidersForTestV1(t, mode)
+	// Authority is bound to pointer identity, so a transaction cannot be cloned.
+	// Every case forges this one genuine transaction and restores the exact slot
+	// it changed. The check after the table proves that the restores left it
+	// genuine, so no case ran on a transaction that was already refused.
+	shared := loopCurrentOwnerNativeProvidersForTestV1(t, mode)
 	for _, test := range []struct {
 		name string
-		edit func(*testing.T, *loopCurrentOwnerNativeProvidersV1)
+		edit func(*testing.T, *tx) func()
 	}{
-		{
-			"foreign-origin",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.origin = foreign.origin },
-		},
-		{
-			"foreign-source",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.source = foreign.source },
-		},
-		{"source-origin", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) {
+		{"foreign-origin", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.origin, foreign.origin)
+		}},
+		{"foreign-source", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.source, foreign.source)
+		}},
+		{"source-origin", func(_ *testing.T, p *tx) func() {
 			copy := *p.source.origin
-			p.source.origin = &copy
+			return setForTestV1(&p.source.origin, &copy)
 		}},
-		{
-			"missing-provider",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects = p.objects[:4] },
-		},
-		{
-			"extra-provider",
-			func(
-				_ *testing.T,
-				p *loopCurrentOwnerNativeProvidersV1,
-			) {
-				p.objects = append(p.objects, p.objects[4])
-			},
-		},
-		{"provider-order", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) {
-			p.objects[1], p.objects[2] = p.objects[2], p.objects[1]
+		{"missing-provider", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects, p.objects[:4])
 		}},
-		{"full-not-last", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) {
-			p.objects[3], p.objects[4] = p.objects[4], p.objects[3]
+		{"extra-provider", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects, append(p.objects, p.objects[4]))
 		}},
-		{
-			"foreign-provider",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects[1] = foreign.objects[1] },
-		},
-		{"provider-copy", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) {
+		{"provider-order", func(_ *testing.T, p *tx) func() {
+			return swapForTestV1(&p.objects[1], &p.objects[2])
+		}},
+		{"full-not-last", func(_ *testing.T, p *tx) func() {
+			return swapForTestV1(&p.objects[3], &p.objects[4])
+		}},
+		{"foreign-provider", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[1], foreign.objects[1])
+		}},
+		{"provider-copy", func(_ *testing.T, p *tx) func() {
 			copy := *p.objects[1]
-			p.objects[1] = &copy
+			return setForTestV1(&p.objects[1], &copy)
 		}},
-		{
-			"source-prefix",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.linkOrigin.Sources = nil },
-		},
-		{
-			"generated-origin",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.linkOrigin.Generated = nil },
-		},
-		{"main", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.mainName += "_foreign" }},
-		{"target", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.target = "windows-x64" }},
-		{
-			"selection",
-			func(
-				_ *testing.T,
-				p *loopCurrentOwnerNativeProvidersV1,
-			) {
-				p.selection = buildnative.CodegenSelection{}
-			},
-		},
-		{"scalar-count", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.scalarCount = 1 }},
-		{
-			"artifact-ISA",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.artifactISA = "changed" },
-		},
-		{
-			"source-code",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects[0].Code[0] ^= 1 },
-		},
-		{
-			"consumer-code",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects[1].Code[0] ^= 1 },
-		},
-		{
-			"backing-data",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects[2].Data = []byte{1} },
-		},
-		{
-			"bootstrap-rdata",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects[3].RData = []byte{1} },
-		},
-		{
-			"provider-relocation",
-			func(
-				_ *testing.T,
-				p *loopCurrentOwnerNativeProvidersV1,
-			) {
-				p.objects[1].Relocs[0].Name += "_foreign"
-			},
-		},
-		{"provider-profile", func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) {
-			p.objects[1].RequirementProfile.Requirements = 0
+		{"source-prefix", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.linkOrigin.Sources, nil)
 		}},
-		{
-			"provider-target",
-			func(_ *testing.T, p *loopCurrentOwnerNativeProvidersV1) { p.objects[1].Target = "windows-x64" },
-		},
-		{
-			"provider-variant",
-			func(
-				_ *testing.T,
-				p *loopCurrentOwnerNativeProvidersV1,
-			) {
-				p.objects[1].CodegenCacheVariant = "foreign"
-			},
-		},
-		{
-			"full-provider-metadata",
-			func(
-				_ *testing.T,
-				p *loopCurrentOwnerNativeProvidersV1,
-			) {
-				p.objects[4].PublicAPIHash += "changed"
-			},
-		},
-		{"recaptured-mutated-provider", func(t *testing.T, p *loopCurrentOwnerNativeProvidersV1) {
-			p.objects[1].Code[0] ^= 1
+		{"generated-origin", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.linkOrigin.Generated, nil)
+		}},
+		{"main", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.mainName, p.mainName+"_foreign")
+		}},
+		{"target", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.target, "windows-x64")
+		}},
+		{"selection", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.selection, buildnative.CodegenSelection{})
+		}},
+		{"scalar-count", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.scalarCount, 1)
+		}},
+		{"artifact-ISA", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.artifactISA, "changed")
+		}},
+		{"source-code", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[0].Code[0], p.objects[0].Code[0]^1)
+		}},
+		{"consumer-code", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[1].Code[0], p.objects[1].Code[0]^1)
+		}},
+		{"backing-data", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[2].Data, []byte{1})
+		}},
+		{"bootstrap-rdata", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[3].RData, []byte{1})
+		}},
+		{"provider-relocation", func(_ *testing.T, p *tx) func() {
+			name := &p.objects[1].Relocs[0].Name
+			return setForTestV1(name, *name+"_foreign")
+		}},
+		{"provider-profile", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[1].RequirementProfile.Requirements, 0)
+		}},
+		{"provider-target", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[1].Target, "windows-x64")
+		}},
+		{"provider-variant", func(_ *testing.T, p *tx) func() {
+			return setForTestV1(&p.objects[1].CodegenCacheVariant, "foreign")
+		}},
+		{"full-provider-metadata", func(_ *testing.T, p *tx) func() {
+			hash := &p.objects[4].PublicAPIHash
+			return setForTestV1(hash, *hash+"changed")
+		}},
+		{"recaptured-mutated-provider", func(t *testing.T, p *tx) func() {
+			undoCode := setForTestV1(&p.objects[1].Code[0], p.objects[1].Code[0]^1)
 			generated, err := linkcore.CaptureClosedIslandGeneratedObjectV1(p.objects[1])
 			if err != nil {
+				undoCode()
 				t.Fatal(err)
 			}
-			p.linkOrigin.Generated[0] = generated
+			undoOrigin := setForTestV1(&p.linkOrigin.Generated[0], generated)
+			return func() {
+				undoOrigin()
+				undoCode()
+			}
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			providers := loopCurrentOwnerNativeProvidersForTestV1(t, mode)
-			test.edit(t, providers)
-			if err := providers.verifyProvidersV1(); err == nil {
+			undo := test.edit(t, shared)
+			err := shared.verifyProvidersV1()
+			undo()
+			if err == nil {
 				t.Fatal("mutated provider transaction verified")
 			}
 		})
 	}
+	if err := shared.verifyProvidersV1(); err != nil {
+		t.Fatalf("a mutation case left the shared provider transaction changed: %v", err)
+	}
 	t.Run("live-source", func(t *testing.T) {
-		providers := loopCurrentOwnerNativeProvidersForTestV1(t, mode)
-		path := providers.source.permit.build.world.EntryPath
+		path := shared.source.permit.build.world.EntryPath
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -327,7 +307,7 @@ func TestLoopCurrentOwnerNativeProvidersV1Mutations(t *testing.T) {
 		if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := providers.verifyProvidersV1(); err == nil {
+		if err := shared.verifyProvidersV1(); err == nil {
 			t.Fatal("changed live source retained provider authority")
 		}
 	})
@@ -597,125 +577,85 @@ func TestLoopCurrentOwnerNativeExecutableV1Write(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeExecutableV1Mutations(t *testing.T) {
+	type tx = loopCurrentOwnerNativeExecutableV1
 	mode := loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128}
 	foreign := loopCurrentOwnerNativeExecutableForTestV1(t, mode)
+	// Every case forges this one genuine executable and restores the exact slot
+	// it changed. The check after the table proves that the restores left it
+	// genuine, so no case ran on an executable that was already refused.
+	shared := loopCurrentOwnerNativeExecutableForTestV1(t, mode)
+	refused := func(t *testing.T, image *tx) {
+		t.Helper()
+		root := t.TempDir()
+		output := filepath.Join(root, "sentinel")
+		want := []byte("pre-write refusal must preserve this file")
+		if err := os.WriteFile(output, want, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := image.verifyExecutableV1(); err == nil {
+			t.Fatal("mutated executable verified")
+		}
+		if err := writeLoopCurrentOwnerNativeExecutableV1(image, output); err == nil {
+			t.Fatal("mutated executable wrote output")
+		}
+		got, err := os.ReadFile(output)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("pre-write refusal changed the sentinel: %v", err)
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil || len(entries) != 1 || entries[0].Name() != "sentinel" {
+			t.Fatalf("pre-write refusal left an output artifact: %v %v", entries, err)
+		}
+	}
 	for _, test := range []struct {
 		name string
-		edit func(*testing.T, *loopCurrentOwnerNativeExecutableV1) *loopCurrentOwnerNativeExecutableV1
+		edit func(*tx) (*tx, func())
 	}{
-		{
-			"copied",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				copy := *image
-				return &copy
-			},
-		},
-		{
-			"foreign-origin",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				image.origin = foreign.origin
-				return image
-			},
-		},
-		{
-			"foreign-providers",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				image.providers = foreign.providers
-				return image
-			},
-		},
-		{
-			"foreign-image",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				image.image = foreign.image
-				return image
-			},
-		},
-		{
-			"image-digest",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				image.digest[0] ^= 1
-				return image
-			},
-		},
-		{
-			"provider-main",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				image.providers.mainName += "_changed"
-				return image
-			},
-		},
-		{
-			"provider-code",
-			func(
-				_ *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				image.providers.objects[1].Code[0] ^= 1
-				return image
-			},
-		},
-		{
-			"live-source",
-			func(
-				t *testing.T,
-				image *loopCurrentOwnerNativeExecutableV1,
-			) *loopCurrentOwnerNativeExecutableV1 {
-				path := image.providers.source.permit.build.world.EntryPath
-				raw, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				return image
-			},
-		},
+		{"copied", func(image *tx) (*tx, func()) {
+			copy := *image
+			return &copy, func() {}
+		}},
+		{"foreign-origin", func(image *tx) (*tx, func()) {
+			return image, setForTestV1(&image.origin, foreign.origin)
+		}},
+		{"foreign-providers", func(image *tx) (*tx, func()) {
+			return image, setForTestV1(&image.providers, foreign.providers)
+		}},
+		{"foreign-image", func(image *tx) (*tx, func()) {
+			return image, setForTestV1(&image.image, foreign.image)
+		}},
+		{"image-digest", func(image *tx) (*tx, func()) {
+			return image, setForTestV1(&image.digest[0], image.digest[0]^1)
+		}},
+		{"provider-main", func(image *tx) (*tx, func()) {
+			name := &image.providers.mainName
+			return image, setForTestV1(name, *name+"_changed")
+		}},
+		{"provider-code", func(image *tx) (*tx, func()) {
+			code := &image.providers.objects[1].Code[0]
+			return image, setForTestV1(code, *code^1)
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			image := loopCurrentOwnerNativeExecutableForTestV1(t, mode)
-			image = test.edit(t, image)
-			root := t.TempDir()
-			output := filepath.Join(root, "sentinel")
-			want := []byte("pre-write refusal must preserve this file")
-			if err := os.WriteFile(output, want, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := image.verifyExecutableV1(); err == nil {
-				t.Fatal("mutated executable verified")
-			}
-			if err := writeLoopCurrentOwnerNativeExecutableV1(image, output); err == nil {
-				t.Fatal("mutated executable wrote output")
-			}
-			got, err := os.ReadFile(output)
-			if err != nil || !bytes.Equal(got, want) {
-				t.Fatalf("pre-write refusal changed the sentinel: %v", err)
-			}
-			entries, err := os.ReadDir(root)
-			if err != nil || len(entries) != 1 || entries[0].Name() != "sentinel" {
-				t.Fatalf("pre-write refusal left an output artifact: %v %v", entries, err)
-			}
+			image, undo := test.edit(shared)
+			defer undo()
+			refused(t, image)
 		})
 	}
+	if err := shared.verifyExecutableV1(); err != nil {
+		t.Fatalf("a mutation case left the shared executable changed: %v", err)
+	}
+	t.Run("live-source", func(t *testing.T) {
+		path := shared.providers.source.permit.build.world.EntryPath
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, shared)
+	})
 	if err := foreign.verifyExecutableV1(); err != nil {
 		t.Fatalf("another genuine executable changed: %v", err)
 	}
