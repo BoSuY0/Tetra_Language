@@ -21,6 +21,9 @@ const (
 
 type InterproceduralOptions struct {
 	MaxSCCIterations int
+	// ContractDigests lets the caller share one build's contract digests with
+	// its own convergence checks. A nil value gets a private memo.
+	ContractDigests *model.FunctionContractDigestMemo
 }
 
 type InterproceduralNode struct {
@@ -60,6 +63,10 @@ func ComputeInterproceduralFixedPoint(
 	if maxIterations <= 0 {
 		maxIterations = MaxInterproceduralSCCIterations
 	}
+	digests := opts.ContractDigests
+	if digests == nil {
+		digests = model.NewFunctionContractDigestMemo()
+	}
 	normalized, order, err := normalizeInterproceduralNodes(nodes)
 	if err != nil {
 		return InterproceduralResult{}, err
@@ -80,7 +87,7 @@ func ComputeInterproceduralFixedPoint(
 		key := interproceduralSCCKey(scc)
 		stable := false
 		for iter := 0; iter < maxIterations; iter++ {
-			before, err := interproceduralDigestVector(scc, signatures)
+			before, err := interproceduralDigestVector(scc, signatures, digests)
 			if err != nil {
 				return InterproceduralResult{}, err
 			}
@@ -98,7 +105,7 @@ func ComputeInterproceduralFixedPoint(
 					signatures[name] = sig
 				}
 			}
-			after, err := interproceduralDigestVector(scc, signatures)
+			after, err := interproceduralDigestVector(scc, signatures, digests)
 			if err != nil {
 				return InterproceduralResult{}, err
 			}
@@ -794,10 +801,11 @@ func validateRequiredDeclaredEffects(node InterproceduralNode) error {
 func interproceduralDigestVector(
 	scc []string,
 	signatures map[string]model.FuncSig,
+	digests *model.FunctionContractDigestMemo,
 ) ([]string, error) {
 	out := make([]string, 0, len(scc))
 	for _, name := range scc {
-		digest, err := model.FunctionContractDigest(name, signatures[name])
+		digest, err := digests.Digest(name, signatures[name])
 		if err != nil {
 			return nil, err
 		}

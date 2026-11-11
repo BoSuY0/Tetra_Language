@@ -1758,6 +1758,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	analysisFiles := worldFilesImportsFirst(world)
+	// Every convergence check below digests each function's contract again. One
+	// memo for the whole check computes a digest only for a signature that
+	// differs from the last one digested under that name.
+	contractDigests := semanticsmodel.NewFunctionContractDigestMemo()
 	interproceduralPlan, interproceduralFuncs, err := buildSemanticInterproceduralPlan(
 		world,
 		analysisFiles,
@@ -1765,6 +1769,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		types,
 		checked.GlobalsByModule,
 		opt.CachedFunctions,
+		contractDigests,
 	)
 	if err != nil {
 		return nil, err
@@ -1808,6 +1813,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		beforeGlobalDigests, err := semanticInterproceduralDigestVector(
 			interproceduralNames,
 			checked.FuncSigs,
+			contractDigests,
 		)
 		if err != nil {
 			return nil, err
@@ -1821,6 +1827,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				beforeDigests, err := semanticInterproceduralDigestVector(
 					scc,
 					checked.FuncSigs,
+					contractDigests,
 				)
 				if err != nil {
 					return nil, err
@@ -2473,6 +2480,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				afterDigests, err := semanticInterproceduralDigestVector(
 					scc,
 					checked.FuncSigs,
+					contractDigests,
 				)
 				if err != nil {
 					return nil, err
@@ -2496,6 +2504,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		afterGlobalDigests, err := semanticInterproceduralDigestVector(
 			interproceduralNames,
 			checked.FuncSigs,
+			contractDigests,
 		)
 		if err != nil {
 			return nil, err
@@ -8224,6 +8233,7 @@ func buildSemanticInterproceduralPlan(
 	types map[string]*TypeInfo,
 	globalsByModule map[string]map[string]GlobalInfo,
 	cachedFunctions map[string]CheckedFunc,
+	contractDigests *semanticsmodel.FunctionContractDigestMemo,
 ) (semanticsflow.InterproceduralResult, map[string]semanticInterproceduralFunction, error) {
 	contexts := make(map[string]semanticInterproceduralFunction)
 	nodes := make([]semanticsflow.InterproceduralNode, 0, len(funcs))
@@ -8322,6 +8332,7 @@ func buildSemanticInterproceduralPlan(
 		nodes,
 		semanticsflow.InterproceduralOptions{
 			MaxSCCIterations: semanticsflow.MaxInterproceduralSCCIterations,
+			ContractDigests:  contractDigests,
 		},
 	)
 	if err != nil {
@@ -8355,6 +8366,7 @@ func semanticFuncSigHasExplicitInterproceduralContract(sig FuncSig) bool {
 func semanticInterproceduralDigestVector(
 	names []string,
 	funcs map[string]FuncSig,
+	digests *semanticsmodel.FunctionContractDigestMemo,
 ) ([]string, error) {
 	out := make([]string, 0, len(names))
 	for _, name := range names {
@@ -8362,7 +8374,7 @@ func semanticInterproceduralDigestVector(
 		if !ok {
 			continue
 		}
-		digest, err := FunctionContractDigest(
+		digest, err := digests.Digest(
 			name,
 			semanticInterproceduralDigestSig(sig),
 		)
