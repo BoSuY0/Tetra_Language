@@ -113,6 +113,11 @@ Verification: `cd compiler && go test ./... -count=1`.
   build plans, object attestation and authenticated link fixtures.
 - `memory_runtime_auto_test.go`: needs private Auto route selection, cache
   identity and final object-closure validators.
+- `compiler_async_authority_origin_v3_test.go`: parses the private `compiler`
+  package to prove that the async authority origin has no production caller.
+- `compiler_task_authority_origin_v3_test.go`: needs private checked build
+  worlds and Task authority compiler inputs to test mutation and foreign
+  receipt refusal.
 - `intel_codegen_cache_variant_test.go`: Intel codegen selection, cache variant,
   and runtime artifact attestation checks use package-private compiler helpers.
 - `compiler_language_world_test.go`: language-world compiler integration

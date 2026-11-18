@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/formats"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/t4iface"
@@ -206,6 +207,7 @@ func (w *World) loadModule(
 
 func parseFileFromPath(path string) (*frontend.FileAST, error) {
 	src, err := os.ReadFile(path)
+	capture.Read(path, src, err)
 	if err != nil {
 		return nil, fmt.Errorf("read source: %w", err)
 	}
@@ -284,9 +286,8 @@ func moduleFragmentPaths(path string) ([]string, error) {
 		return nil, nil
 	}
 	stem := strings.TrimSuffix(filepath.Base(path), ext)
-	matches, err := filepath.Glob(
-		filepath.Join(filepath.Dir(path), stem+".parts", "*"+ext),
-	)
+	pattern := filepath.Join(filepath.Dir(path), stem+".parts", "*"+ext)
+	matches, err := capture.Glob(pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -463,7 +464,9 @@ func resolveModuleMatchesInRoot(
 	for _, sourceRoot := range sourceCandidates {
 		for _, rel := range moduleCandidates {
 			path := filepath.Join(root, sourceRoot, rel)
-			if _, err := os.Stat(path); err == nil {
+			_, err := os.Stat(path)
+			capture.Lookup(path, err)
+			if err == nil {
 				matches = append(matches, modulePathMatch{
 					Path:        path,
 					IsInterface: filepath.Ext(path) == formats.T4InterfaceExtension,
@@ -489,7 +492,9 @@ func resolveModulePathInRoot(
 	for _, sourceRoot := range sourceCandidates {
 		for _, rel := range moduleCandidates {
 			path := filepath.Join(root, sourceRoot, rel)
-			if _, err := os.Stat(path); err == nil {
+			_, err := os.Stat(path)
+			capture.Lookup(path, err)
+			if err == nil {
 				return path, filepath.Ext(
 					path,
 				) == formats.T4InterfaceExtension, true, nil

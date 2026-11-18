@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func validateReleaseFact(f Fact) error {
+func validateReleaseFact(f *Fact) error {
 	if err := validateReleaseGuardIDs(f); err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func validateReleaseFact(f Fact) error {
 	return nil
 }
 
-func validateReleaseUseRole(f Fact) error {
+func validateReleaseUseRole(f *Fact) error {
 	switch f.ReleaseUseRole {
 	case "produce", "consume", "transfer", "drop":
 		return nil
@@ -72,7 +72,11 @@ func validateReleaseUseRole(f Fact) error {
 	}
 }
 
-func validateReleaseGuardIDs(f Fact) error {
+func validateReleaseGuardIDs(f *Fact) error {
+	// Most facts name no guard.
+	if len(f.ReleaseGuardIDs) == 0 {
+		return nil
+	}
 	seen := map[string]struct{}{}
 	for _, guardID := range f.ReleaseGuardIDs {
 		guardID = strings.TrimSpace(guardID)
@@ -94,7 +98,7 @@ func validateReleaseGuardIDs(f Fact) error {
 	return nil
 }
 
-func requireReleaseDescriptorFields(f Fact) error {
+func requireReleaseDescriptorFields(f *Fact) error {
 	if f.ReleaseDescriptorID == "" || f.ReleaseAction == "" {
 		return fmt.Errorf(
 			"memoryfacts: release descriptor fact %q lacks descriptor action",
@@ -111,7 +115,7 @@ func requireReleaseDescriptorFields(f Fact) error {
 	return validateReleaseAction(f)
 }
 
-func requireReleaseBindingFields(f Fact) error {
+func requireReleaseBindingFields(f *Fact) error {
 	if f.FunctionID == "" || f.ReleaseBindingID == "" ||
 		f.ReleaseBindingDigest == "" || f.ReleaseDescriptorID == "" ||
 		f.ReleaseValueID == "" || f.ReleaseBirthID == "" ||
@@ -124,7 +128,7 @@ func requireReleaseBindingFields(f Fact) error {
 	return validateReleaseAction(f)
 }
 
-func validateReleaseAction(f Fact) error {
+func validateReleaseAction(f *Fact) error {
 	switch f.ReleaseAction {
 	case "children", "release_allocation", "release_island", "runtime_builtin":
 		return nil
@@ -137,7 +141,7 @@ func validateReleaseAction(f Fact) error {
 	}
 }
 
-func validateReleaseTokenFact(f Fact) error {
+func validateReleaseTokenFact(f *Fact) error {
 	if f.ReleaseTokenOrdinal == nil || f.ReleaseTokenValueID == "" {
 		return fmt.Errorf(
 			"memoryfacts: release token fact %q lacks token identity",
@@ -169,7 +173,7 @@ func validateReleaseTokenFact(f Fact) error {
 	return nil
 }
 
-func validateReleaseDropFlagFact(f Fact) error {
+func validateReleaseDropFlagFact(f *Fact) error {
 	if f.ReleaseDropFlagID == "" || f.ReleaseDropFlagMode == "" {
 		return fmt.Errorf(
 			"memoryfacts: release drop-flag fact %q lacks flag identity",

@@ -78,6 +78,23 @@ func TestSurfaceDispatchObjectHasClosedSwitchAndWorkerIdentityGate(t *testing.T)
 	}
 }
 
+func TestSurfaceDispatchAcceptsAuthenticatedPrivacyRegistrySuffix(t *testing.T) {
+	registry := append([]byte(nil), canonicalSurfaceProgramRegistryForTestV1()...)
+	registry = append(
+		registry,
+		[]byte("privacy_count|1\n"+
+			"privacy|00|00|6e340b9cffb37a989ca544e6bb780a2c"+
+			"78901d3fb33738768511a30617afa01d\n")...,
+	)
+	object, err := BuildSurfaceDispatchObjectV1("linux-x64", registry)
+	if err != nil {
+		t.Fatalf("BuildSurfaceDispatchObjectV1 with privacy registry: %v", err)
+	}
+	if object.Module != ExecutionKernelSurfaceDispatchModuleV1 {
+		t.Fatalf("Surface dispatch module = %q", object.Module)
+	}
+}
+
 func requireSurfaceProgramBoundaryV1(t *testing.T, object *tobj.Object, relocation tobj.Reloc) {
 	t.Helper()
 	at := int(relocation.At)

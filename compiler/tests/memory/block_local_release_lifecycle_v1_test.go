@@ -135,13 +135,14 @@ func TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap(t *testing.T
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "branch-arm-release-proof", `
+	parallelSoakV13(t)
+	binaryPath, err := buildBlockLocalSource(t, "branch-arm-release-proof", soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var index: Int = 0
     var total: Int = 0
-    while index < 2000000:
-        if index < 1000000:
+    while index < {{SOAK_ROUNDS}}:
+        if index < ({{SOAK_ROUNDS}} / 2):
             var a: []u8 = core.make_u8(4096)
             a[0] = 7
             total = total + a[0]
@@ -152,18 +153,18 @@ uses alloc, mem:
             total = total + b[0]
             drop(b)
         index = index + 1
-    return total - 10000000
-`)
+    return total - ({{SOAK_ROUNDS}} / 2) * 10
+`))
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(branch arm release proof): %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 

@@ -545,6 +545,9 @@ func OwnedAllocationReturnMayAliasV1(
 		len(sig.ReturnOwnerSummary) == 0 {
 		return false
 	}
+	if OwnedStringProvenFreshReturnV16(sig, leaf) {
+		return false
+	}
 	if source, exact := OwnedAllocationReturnSourceV1(sig, leaf, types); exact {
 		return semanticStringAt(sig.ParamOwnership, source.ParamIndex) != "consume"
 	}

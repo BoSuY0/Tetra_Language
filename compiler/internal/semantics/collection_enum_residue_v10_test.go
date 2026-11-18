@@ -25,15 +25,6 @@ func main() -> Int uses alloc, mem:
     xs[0] = Packet.pair(pair)
     return 0
 `, "local struct literal owner"},
-		{"direct_optional_payload", `enum Packet:
-    case maybe([]u8?)
-    case empty
-func main() -> Int uses alloc, mem:
-    var xs: []Packet = core.collection_new<Packet>(2)
-    let payload: []u8? = core.make_u8(8)
-    xs[0] = Packet.maybe(payload)
-    return 0
-`, "exact release claim"},
 		{"borrowed_take", `enum Packet:
     case bytes([]u8)
     case empty

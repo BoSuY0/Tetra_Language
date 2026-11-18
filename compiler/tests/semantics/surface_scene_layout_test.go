@@ -2,8 +2,7 @@ package compiler_test
 
 import "testing"
 
-func TestSurfaceSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid(t *testing.T) {
-	src := `module app.main
+var fixtureSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32, mode: Int) -> scene.LayoutConstraints
@@ -70,16 +69,16 @@ uses alloc, mem:
     if overflow.error != scene.error_invalid() || valid_negative.error != scene.error_ok() || valid_negative.value != -2147483648:
         return 6
     return 42
-`
+`)
 
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+func TestSurfaceSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid(t *testing.T) {
+	stdout, exitCode := fixtureSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical layout constraints contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneAllocationFreeIncrementalLayoutAndReverseZHitTest(t *testing.T) {
-	src := `module app.main
+var fixtureSceneAllocationFreeIncrementalLayoutAndReverseZHitTest = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, x: Int, y: Int, width_kind: Int, height_kind: Int, width: Int, height: Int, z: Int) -> scene.LayoutConstraints
@@ -155,16 +154,16 @@ uses alloc, mem:
     if range.first != 8 || range.last != 32 || compact.kind != scene.layout_profile_compact() || compact.short_height || medium_short.kind != scene.layout_profile_medium() || !medium_short.short_height || expanded.kind != scene.layout_profile_expanded():
         return 10
     return 42
-`
+`)
 
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+func TestSurfaceSceneAllocationFreeIncrementalLayoutAndReverseZHitTest(t *testing.T) {
+	stdout, exitCode := fixtureSceneAllocationFreeIncrementalLayoutAndReverseZHitTest.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("incremental layout/cache contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneLayoutFailsClosedForUnimplementedExecutionClaims(t *testing.T) {
-	src := `module app.main
+var fixtureSceneLayoutFailsClosedForUnimplementedExecutionClaims = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func bind_result(mode: Int, flex_grow: Int, flex_shrink: Int, flex_basis: Int, align_items: Int, align_self: Int, justify: Int, wrap: Int) -> Int
@@ -220,16 +219,16 @@ uses alloc, mem:
     if bind_result(scene.layout_mode_overlay(), 0, 0, 0, scene.layout_align_start(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none()) != scene.error_ok():
         return 10
     return 42
-`
+`)
 
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+func TestSurfaceSceneLayoutFailsClosedForUnimplementedExecutionClaims(t *testing.T) {
+	stdout, exitCode := fixtureSceneLayoutFailsClosedForUnimplementedExecutionClaims.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("layout execution capability contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneDockConsumesRemainingBoxInPaintOrder(t *testing.T) {
-	src := `module app.main
+var fixtureSceneDockConsumesRemainingBoxInPaintOrder = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32, mode: Int, width_kind: Int, height_kind: Int, width: Int, height: Int, dock: Int) -> scene.LayoutConstraints
@@ -288,15 +287,16 @@ uses alloc, mem:
     if !exact(scene.layout_box_for_key(cache, scene.key(6, 6)), 100, 100, 700, 550):
         return 8
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceSceneDockConsumesRemainingBoxInPaintOrder(t *testing.T) {
+	stdout, exitCode := fixtureSceneDockConsumesRemainingBoxInPaintOrder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("sequential dock layout mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneRowCrossAxisAlignmentUsesParentAndSelf(t *testing.T) {
-	src := `module app.main
+var fixtureSceneRowCrossAxisAlignmentUsesParentAndSelf = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func aligned(values: inout []i32, mode: Int, width: Int, height: Int, align_items: Int, align_self: Int, justify: Int) -> scene.LayoutConstraints
@@ -338,15 +338,16 @@ uses alloc, mem:
     if first_box.x != 0 || first_box.y != 350 || second_box.x != 900 || second_box.y != 700:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceSceneRowCrossAxisAlignmentUsesParentAndSelf(t *testing.T) {
+	stdout, exitCode := fixtureSceneRowCrossAxisAlignmentUsesParentAndSelf.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("row cross-axis alignment mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneRowWrapTracksMaximumLineCrossExtent(t *testing.T) {
-	src := `module app.main
+var fixtureSceneRowWrapTracksMaximumLineCrossExtent = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, width: Int, height: Int, gap_main: Int, gap_cross: Int, wrap: Int) -> scene.LayoutConstraints
@@ -391,15 +392,16 @@ uses alloc, mem:
     if ab.x != 0 || ab.y != 0 || bb.x != 110 || bb.y != 0 || cb.x != 0 || cb.y != 100:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceSceneRowWrapTracksMaximumLineCrossExtent(t *testing.T) {
+	stdout, exitCode := fixtureSceneRowWrapTracksMaximumLineCrossExtent.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("row wrap line metrics mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneFlexGrowUsesBasisAndDeterministicRemainder(t *testing.T) {
-	src := `module app.main
+var fixtureSceneFlexGrowUsesBasisAndDeterministicRemainder = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func fixed(values: inout []i32, mode: Int, width: Int, height: Int) -> scene.LayoutConstraints
@@ -446,15 +448,16 @@ uses alloc, mem:
     if first_box.x != 0 || first_box.width != 300 || second_box.x != 300 || second_box.width != 700:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceSceneFlexGrowUsesBasisAndDeterministicRemainder(t *testing.T) {
+	stdout, exitCode := fixtureSceneFlexGrowUsesBasisAndDeterministicRemainder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("flex grow/basis layout mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneWrapDistributesFlexAndJustifyWithinEachLine(t *testing.T) {
-	src := `module app.main
+var fixtureSceneWrapDistributesFlexAndJustifyWithinEachLine = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, width: Int, height: Int, grow: Int, basis: Int, align_items: Int, justify: Int, wrap: Int) -> scene.LayoutConstraints
@@ -503,15 +506,16 @@ uses alloc, mem:
     if third_box.x != 75 || third_box.y != 100 || third_box.width != 100:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceSceneWrapDistributesFlexAndJustifyWithinEachLine(t *testing.T) {
+	stdout, exitCode := fixtureSceneWrapDistributesFlexAndJustifyWithinEachLine.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("wrapped flex/justify line layout mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceSceneColumnWrapShrinksOversizedLineBeforePlacement(t *testing.T) {
-	src := `module app.main
+var fixtureSceneColumnWrapShrinksOversizedLineBeforePlacement = sceneLayoutFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, width: Int, height: Int, shrink: Int, basis: Int, justify: Int, wrap: Int) -> scene.LayoutConstraints
@@ -554,8 +558,10 @@ uses alloc, mem:
     if second_box.x != 70 || second_box.y != 75 || second_box.height != 100:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceSceneColumnWrapShrinksOversizedLineBeforePlacement(t *testing.T) {
+	stdout, exitCode := fixtureSceneColumnWrapShrinksOversizedLineBeforePlacement.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("column wrap shrink line layout mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

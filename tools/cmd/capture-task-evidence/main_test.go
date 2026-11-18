@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,8 +21,8 @@ func TestLoadContractAcceptsEveryCanonicalGenericProducer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var registry evidenceContractRegistry
-	if err := json.Unmarshal(raw, &registry); err != nil {
+	registry, err := decodeEvidenceContractRegistry(raw)
+	if err != nil {
 		t.Fatal(err)
 	}
 	count := 0
@@ -29,13 +30,71 @@ func TestLoadContractAcceptsEveryCanonicalGenericProducer(t *testing.T) {
 		if row.Producer.SourcePackage != "tools/cmd/capture-task-evidence" {
 			continue
 		}
-		if _, err := loadContract(raw, row.TaskID); err != nil {
+		if _, err := registry.bind(row.TaskID); err != nil {
 			t.Fatalf("%s: %v", row.TaskID, err)
 		}
 		count++
 	}
 	if count != 136 {
 		t.Fatalf("canonical generic producer contracts = %d, want 136", count)
+	}
+}
+
+func TestEvidenceContractRegistryPreservesBindingAndOwnership(t *testing.T) {
+	repo := t.TempDir()
+	writeSecondaryJSONCaptureFixture(t, repo, "reports/fixture-private.json", "V1-999.producer.0")
+	source, err := os.ReadFile(filepath.Join(repo, "contract.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := decodeEvidenceContractRegistry(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := fixture.Contracts[0]
+	invalid.TaskID = "V1-998" // The producer command no longer matches.
+	duplicate := invalid
+	duplicate.TaskID = "V1-996"
+	fixture.Contracts = append(fixture.Contracts, invalid, duplicate, duplicate)
+	raw, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := decodeEvidenceContractRegistry(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ taskID, wantErr string }{
+		{"V1-999", ""},
+		{"V1-998", "task evidence producer contract is invalid"},
+		{"V1-997", "task evidence contract is absent or duplicated"},
+		{"V1-996", "task evidence contract is absent or duplicated"},
+		{"V1-999", ""},
+	} {
+		got, err := registry.bind(step.taskID)
+		want, loadErr := loadContract(raw, step.taskID)
+		if step.wantErr != "" {
+			if err == nil || err.Error() != step.wantErr ||
+				loadErr == nil || loadErr.Error() != step.wantErr {
+				t.Fatalf("%s: bind error %v, load error %v, want %s",
+					step.taskID, err, loadErr, step.wantErr)
+			}
+			continue
+		}
+		if err != nil || loadErr != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: bind result %+v (%v), load result %+v (%v)",
+				step.taskID, got, err, want, loadErr)
+		}
+		if len(got.artifacts) == 0 || len(got.privateReceipts) == 0 {
+			t.Fatal("fixture has no bound artifact or private receipt")
+		}
+		got.artifacts[0].locator = "changed"
+		got.privateReceipts[0].locator = "changed"
+	}
+	malformed := append([]byte(`{"ignored":1,"ignored":2,`), raw[1:]...)
+	if _, err := loadContract(malformed, "V1-997"); err == nil ||
+		err.Error() != "evidence contract registry identity is invalid" {
+		t.Fatalf("strict registry error = %v", err)
 	}
 }
 

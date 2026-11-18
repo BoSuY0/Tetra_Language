@@ -9,6 +9,7 @@ import (
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/linker/linkcore"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/memorypipeline"
@@ -194,7 +195,7 @@ func (s *closedIslandSourceSnapshotV2) freshWorldV2() (*World, error) {
 			!bytes.Equal(retained.object.Src, retained.src) {
 			return nil, fmt.Errorf("closed AutoIsland source object changed for %q", retained.module)
 		}
-		file, err := ParseFile(bytes.Clone(retained.src), retained.path)
+		file, err := frontend.ParseFile(bytes.Clone(retained.src), retained.path)
 		if err != nil || file.Module != retained.module ||
 			file.InterfaceHash != retained.interfaceHash ||
 			fresh.ByModule[file.Module] != nil {
@@ -515,7 +516,7 @@ func checkedSourceParsedWorldV1(world *World) (*World, error) {
 		if file == nil || world.ByModule[file.Module] != file {
 			return nil, fmt.Errorf("checked source module identity changed")
 		}
-		fresh, err := ParseFile(file.Src, file.Path)
+		fresh, err := frontend.ParseFile(file.Src, file.Path)
 		if err != nil || fresh.Module != file.Module ||
 			fresh.InterfaceHash != file.InterfaceHash {
 			return nil, fmt.Errorf("checked source module %q cannot be reparsed: %v", file.Module, err)

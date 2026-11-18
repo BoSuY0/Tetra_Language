@@ -546,7 +546,7 @@ func (s Snapshot) ResolveProof(query ProofQuery) (ProofEvidence, bool) {
 		if query.Epoch != 0 && f.Epoch != query.Epoch {
 			continue
 		}
-		if proofKindAuthorizesOptimization(f.ProofKind) && isUnsafeUnknown(f) {
+		if proofKindAuthorizesOptimization(f.ProofKind) && isUnsafeUnknown(&f) {
 			continue
 		}
 		return ProofEvidence{
@@ -566,10 +566,7 @@ func (s Snapshot) ResolveProof(query ProofQuery) (ProofEvidence, bool) {
 
 func (s Snapshot) Digest() string {
 	facts := s.Facts()
-	sort.Slice(
-		facts,
-		func(i, j int) bool { return deterministicFactKey(facts[i]) < deterministicFactKey(facts[j]) },
-	)
+	sortFactsByDeterministicKey(facts)
 	for i := range facts {
 		sort.Slice(facts[i].DerivedFactIDs, func(a, b int) bool {
 			return facts[i].DerivedFactIDs[a] < facts[i].DerivedFactIDs[b]
@@ -662,10 +659,7 @@ func (s Snapshot) factsForIDs(ids []FactID) []Fact {
 			out = append(out, cloneFact(f))
 		}
 	}
-	sort.Slice(
-		out,
-		func(i, j int) bool { return deterministicFactKey(out[i]) < deterministicFactKey(out[j]) },
-	)
+	sortFactsByDeterministicKey(out)
 	return out
 }
 
@@ -686,7 +680,32 @@ func (s Snapshot) candidateProofIDs(query ProofQuery) []FactID {
 	return ids
 }
 
-func deterministicFactKey(f Fact) string {
+// sortFactsByDeterministicKey orders facts by deterministicFactKey. It builds
+// the key of each fact once, so a comparison allocates nothing.
+func sortFactsByDeterministicKey(facts []Fact) {
+	keys := make([]string, len(facts))
+	for i := range facts {
+		keys[i] = deterministicFactKey(&facts[i])
+	}
+	sort.Sort(&factsByDeterministicKey{facts: facts, keys: keys})
+}
+
+// factsByDeterministicKey sorts facts and their keys together.
+type factsByDeterministicKey struct {
+	facts []Fact
+	keys  []string
+}
+
+func (s *factsByDeterministicKey) Len() int { return len(s.facts) }
+
+func (s *factsByDeterministicKey) Less(i, j int) bool { return s.keys[i] < s.keys[j] }
+
+func (s *factsByDeterministicKey) Swap(i, j int) {
+	s.facts[i], s.facts[j] = s.facts[j], s.facts[i]
+	s.keys[i], s.keys[j] = s.keys[j], s.keys[i]
+}
+
+func deterministicFactKey(f *Fact) string {
 	return strings.Join([]string{
 		string(f.ID),
 		f.ProgramID,

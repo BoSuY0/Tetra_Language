@@ -30,27 +30,27 @@ type NativeResidentPeakV10c struct {
 	Stdout, Stderr []byte
 }
 
+func nativeSmapsASCIISpaceV10c(ch byte) bool {
+	return ch == ' ' || ch >= '\t' && ch <= '\r'
+}
+
 // Keep the ASCII proc format allocation-free. The fallback retains Fields'
 // Unicode whitespace rules for unusual mapping names and parser fixtures.
 func nativeSmapsFieldsV10c(line string) ([5]string, int) {
 	var fields [5]string
 	count := 0
-	space := func(ch byte) bool {
-		return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' ||
-			ch == '\v' || ch == '\f'
-	}
 	for at := 0; at < len(line); {
 		if line[at] >= 0x80 {
 			all := strings.Fields(line)
 			copy(fields[:], all)
 			return fields, len(all)
 		}
-		if space(line[at]) {
+		if nativeSmapsASCIISpaceV10c(line[at]) {
 			at++
 			continue
 		}
 		start := at
-		for at < len(line) && !space(line[at]) {
+		for at < len(line) && !nativeSmapsASCIISpaceV10c(line[at]) {
 			if line[at] >= 0x80 {
 				all := strings.Fields(line)
 				copy(fields[:], all)
@@ -66,6 +66,28 @@ func nativeSmapsFieldsV10c(line string) ([5]string, int) {
 	return fields, count
 }
 
+// The first ASCII field alone identifies unused lines. A non-ASCII byte
+// before its boundary needs the original Unicode field rules.
+func nativeSmapsMaybeResidentLineV10c(line string) bool {
+	start := 0
+	for start < len(line) && nativeSmapsASCIISpaceV10c(line[start]) {
+		start++
+	}
+	end := start
+	for end < len(line) && !nativeSmapsASCIISpaceV10c(line[end]) {
+		if line[end] >= 0x80 || line[end] == '-' {
+			// Keep every possible mapping, including malformed ones.
+			return true
+		}
+		end++
+	}
+	switch line[start:end] {
+	case "Rss:", "Pss:", "AnonHugePages:":
+		return true
+	}
+	return false
+}
+
 func parseNativeSmapsV10c(data string) (NativeResidentV10c, error) {
 	var total NativeResidentV10c
 	mappings, rssSeen, pssSeen, hugeSeen := 0, false, false, false
@@ -73,6 +95,9 @@ func parseNativeSmapsV10c(data string) (NativeResidentV10c, error) {
 	for data != "" {
 		line, rest, _ := strings.Cut(data, "\n")
 		data = rest
+		if !nativeSmapsMaybeResidentLineV10c(line) {
+			continue
+		}
 		fields, count := nativeSmapsFieldsV10c(line)
 		if count == 0 {
 			continue
@@ -137,6 +162,7 @@ func parseNativeSmapsV10c(data string) (NativeResidentV10c, error) {
 type nativeResidentReaderV10c struct {
 	files  map[int]*os.File
 	buffer []byte
+	layout nativeRollupLayoutV10c
 }
 
 func (reader *nativeResidentReaderV10c) forget(pid int) {
@@ -153,7 +179,6 @@ func (reader *nativeResidentReaderV10c) close() {
 }
 
 func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeResidentV10c {
-	t.Helper()
 	if reader.files == nil {
 		reader.files = make(map[int]*os.File)
 	}
@@ -165,6 +190,7 @@ func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeRe
 			file, err = os.Open(fmt.Sprintf("/proc/%d/smaps", pid))
 		}
 		if err != nil {
+			t.Helper()
 			t.Fatal(err)
 		}
 		reader.files[pid] = file
@@ -181,6 +207,7 @@ func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeRe
 			continue
 		}
 		if err != nil {
+			t.Helper()
 			t.Fatal(err)
 		}
 		if n == 0 {
@@ -192,10 +219,15 @@ func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeRe
 	// The parser returns only numeric totals and does not retain this string.
 	// No other thread uses this trace's buffer before the next stopped sample.
 	text := unsafe.String(unsafe.SliceData(data), len(data))
+	if total, ok := reader.layout.parse(text); ok {
+		return total
+	}
 	total, err := parseNativeSmapsV10c(text)
 	if err != nil {
+		t.Helper()
 		t.Fatal(err)
 	}
+	reader.layout.learn(text)
 	return total
 }
 
@@ -217,16 +249,6 @@ func NativeResidentSnapshotV10c(t *testing.T, pid int) NativeResidentV10c {
 		t.Fatal(err)
 	}
 	return total
-}
-
-func nativeRSSMemorySyscallV10c(number uint64) bool {
-	switch number {
-	case syscall.SYS_MMAP, syscall.SYS_MUNMAP, syscall.SYS_MPROTECT,
-		syscall.SYS_MADVISE, syscall.SYS_MREMAP, syscall.SYS_BRK,
-		syscall.SYS_EXIT, syscall.SYS_EXIT_GROUP, syscall.SYS_EXECVE, 322: // execveat
-		return true
-	}
-	return false
 }
 
 type nativeRSSSyscallInfoV10c struct {
@@ -289,23 +311,49 @@ func nativeRSSProvenResidentNeutralEntryV10c(regs syscall.PtraceRegs,
 		info.Data[5] == regs.R8 && info.Data[6] == regs.R9
 }
 
-func nativeRSSRedundantStopV10c(t *testing.T, pid int, regs syscall.PtraceRegs,
-	simpleImage bool,
-) bool {
-	t.Helper()
-	var info nativeRSSSyscallInfoV10c
+// One wait event owns this report. The kernel record cannot change until the
+// observer resumes the thread. A failed read remains retryable at this stop.
+type nativeRSSStopReportV10c struct {
+	info   nativeRSSSyscallInfoV10c
+	size   uintptr
+	errno  syscall.Errno
+	loaded bool
+}
+
+func (r *nativeRSSStopReportV10c) read(pid int) {
+	if r.loaded {
+		return
+	}
+	r.info = nativeRSSSyscallInfoV10c{}
 	const getSyscallInfo = 0x420e
-	size, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, getSyscallInfo,
-		uintptr(pid), unsafe.Sizeof(info), uintptr(unsafe.Pointer(&info)), 0, 0)
-	if errno == syscall.EIO || errno == syscall.EINVAL {
+	r.size, _, r.errno = syscall.Syscall6(syscall.SYS_PTRACE, getSyscallInfo,
+		uintptr(pid), unsafe.Sizeof(r.info), uintptr(unsafe.Pointer(&r.info)), 0, 0)
+	r.loaded = r.errno == 0
+}
+
+// A complete Linux seccomp event already contains the syscall number and all
+// six arguments. It has no return value. Never use these inputs as independent
+// register evidence to suppress a sample or to process a syscall exit.
+func (r *nativeRSSStopReportV10c) entryInputs() (syscall.PtraceRegs, bool) {
+	if !r.loaded || r.errno != 0 || r.size < 84 || r.info.Op != 3 || r.info.Arch != 0xc000003e {
+		return syscall.PtraceRegs{}, false
+	}
+	a := &r.info.Data
+	return syscall.PtraceRegs{Orig_rax: a[0], Rdi: a[1], Rsi: a[2], Rdx: a[3],
+		R10: a[4], R8: a[5], R9: a[6]}, true
+}
+
+func (r *nativeRSSStopReportV10c) redundant(t *testing.T, pid int, regs syscall.PtraceRegs, simpleImage bool) bool {
+	if r.errno == syscall.EIO || r.errno == syscall.EINVAL {
 		// Older kernels retain both samples. Unknown evidence never skips one.
 		return false
 	}
-	if errno != 0 {
-		t.Fatalf("native RSS syscall evidence for %d: %v", pid, errno)
+	if r.errno != 0 {
+		t.Helper()
+		t.Fatalf("native RSS syscall evidence for %d: %v", pid, r.errno)
 	}
-	return nativeRSSProvenNonGrowingExitV10c(regs, info, size, simpleImage) ||
-		nativeRSSProvenResidentNeutralEntryV10c(regs, info, size, simpleImage)
+	return nativeRSSProvenNonGrowingExitV10c(regs, r.info, r.size, simpleImage) ||
+		nativeRSSProvenResidentNeutralEntryV10c(regs, r.info, r.size, simpleImage)
 }
 
 // NativeRSSCheckpointV10c selects both syscall edges before storage can vanish.
@@ -529,6 +577,7 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 			groupLive = groupLive || otherGroup == groupID
 		}
 		if !groupLive {
+			delete(exitingGroups, groupID)
 			groupMu.Lock()
 			group := groups[groupID]
 			delete(groups, groupID)
@@ -631,6 +680,14 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 				applyCap()
 			}
 		}
+		if tid == process.Pid && subjectStarted && status.TrapCause() == syscall.PTRACE_EVENT_EXIT &&
+			os.Getenv("TETRA_MEMORY_SOAK_CALIBRATE") == "1" {
+			hwm, err := nativeVmHWMV19(tid)
+			if err != nil {
+				t.Fatalf("calibration VmHWM: %v", err)
+			}
+			t.Logf("calibration VmHWM=%d KiB exact_peak=%d KiB", hwm, peak.RSS)
+		}
 		groupID := threadGroups[tid]
 		groupExit := exitingGroups[groupID]
 		checkpoint, exiting, syscallExit := subjectStarted && !groupExit, false, false
@@ -638,45 +695,44 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 			status.TrapCause() == seccompEvent
 		if subjectStarted && !groupExit && syscallStop {
 			var regs syscall.PtraceRegs
-			if err := syscall.PtraceGetRegs(tid, &regs); err != nil {
-				t.Fatalf("native RSS syscall registers for %d: %v", tid, err)
+			var report nativeRSSStopReportV10c
+			eventInputs := false
+			if fast && status.TrapCause() == seccompEvent {
+				report.read(tid)
+				regs, eventInputs = report.entryInputs()
+			}
+			if !eventInputs {
+				if err := syscall.PtraceGetRegs(tid, &regs); err != nil {
+					t.Fatalf("native RSS syscall registers for %d: %v", tid, err)
+				}
 			}
 			checkpoint = nativeRSSMemorySyscallV10c(regs.Orig_rax)
 			exiting = regs.Orig_rax == syscall.SYS_EXIT_GROUP
 			switch regs.Orig_rax {
 			case syscall.SYS_CLONE, syscall.SYS_FORK, syscall.SYS_VFORK, 435:
-				var info nativeRSSSyscallInfoV10c
-				size, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, 0x420e,
-					uintptr(tid), unsafe.Sizeof(info), uintptr(unsafe.Pointer(&info)), 0, 0)
-				if errno == 0 && info.Arch == 0xc000003e {
-					if info.Op == 1 && size >= 80 || info.Op == 3 && size >= 84 {
+				report.read(tid)
+				if report.errno == 0 && report.info.Arch == 0xc000003e {
+					if report.info.Op == 1 && report.size >= 80 || report.info.Op == 3 && report.size >= 84 {
 						creating[tid] = true
-					} else if info.Op == 2 && size >= 33 {
+					} else if report.info.Op == 2 && report.size >= 33 {
 						delete(creating, tid)
 					}
 				}
 			}
 			if fast {
+				report.read(tid)
 				if status.TrapCause() == seccompEvent {
-					var info nativeRSSSyscallInfoV10c
-					size, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, 0x420e,
-						uintptr(tid), unsafe.Sizeof(info), uintptr(unsafe.Pointer(&info)), 0, 0)
-					if errno != 0 || size < 84 || info.Op != 3 {
+					if report.errno != 0 || report.size < 84 || report.info.Op != 3 {
 						fast = false
-					} else if info.Arch != 0xc000003e {
+					} else if report.info.Arch != 0xc000003e {
 						t.Fatal("native RSS observer requires an x86-64 syscall ABI")
 					}
 					// Stop once more at this selected syscall's return, then
 					// continue past unrelated calls without ptrace context switches.
 					syscallExit = !exiting
-				} else {
-					var info nativeRSSSyscallInfoV10c
-					size, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, 0x420e,
-						uintptr(tid), unsafe.Sizeof(info), uintptr(unsafe.Pointer(&info)), 0, 0)
-					if errno != 0 || size < 33 || info.Op != 2 {
-						// An older ordering retains the complete per-syscall path.
-						fast = false
-					}
+				} else if report.errno != 0 || report.size < 33 || report.info.Op != 2 {
+					// An older ordering retains the complete per-syscall path.
+					fast = false
 				}
 			}
 			switch regs.Orig_rax {
@@ -698,12 +754,10 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 				}
 				simpleImage = false
 			}
-			if checkpoint && simpleImage && len(tids) == 1 &&
-				nativeRSSNonGrowingCallV10c(regs) && nativeRSSRedundantStopV10c(t, tid,
-				regs, simpleImage) {
-				// Kernel evidence proves either a non-growing return or an entry
-				// that cannot change residency. Keep all destructive entry stops.
-				checkpoint = false
+			if !eventInputs && checkpoint && simpleImage && len(tids) == 1 && nativeRSSNonGrowingCallV10c(regs) {
+				report.read(tid)
+				// Keep every destructive entry and every edge without proof.
+				checkpoint = !report.redundant(t, tid, regs, simpleImage)
 			}
 		}
 		if checkpoint {
@@ -711,8 +765,10 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 		}
 		// The final sample precedes exit_group. It never returns to user code.
 		// Drain its sibling exit events without reading already-dead registers.
-		groupExit = groupExit || exiting
-		exitingGroups[groupID] = groupExit
+		if exiting {
+			exitingGroups[groupID] = true
+			groupExit = true
+		}
 		signal := 0
 		if status.StopSignal() != syscall.Signal(int(syscall.SIGTRAP)|0x80) &&
 			status.StopSignal() != syscall.SIGSTOP && status.StopSignal() != syscall.SIGTRAP {

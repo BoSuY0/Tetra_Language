@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/semantics"
 )
 
 type allocationReadOnlyCallSummary struct {
@@ -449,6 +450,14 @@ func buildAllocationReadOnlyCallSummaries(
 		if fn.Summary == nil || fn.Summary.Async || fn.Summary.TouchesMutableGlobals {
 			continue
 		}
+		if fn.Summary.SemanticContract != nil &&
+			fn.Summary.SemanticContract.SurfaceTextIntrinsicV1 != nil {
+			if certified, ok := allocationSurfaceTextNoEscapeSummaryV1(fn); ok &&
+				(len(certified.Params) > 0 || len(certified.InoutWriterParams) > 0) {
+				out[fn.Name] = certified
+			}
+			continue
+		}
 		for i, name := range fn.Summary.ParamNames {
 			if !allocationMemoryBearingParamType(fn.Summary, i) {
 				continue
@@ -468,7 +477,7 @@ func buildAllocationReadOnlyCallSummaries(
 }
 
 func allocationParamHasReadOnlyNoEscapeUse(fn plir.Function, paramName string) bool {
-	if strings.TrimSpace(paramName) == "" {
+	if len(fn.Ops) == 0 || strings.TrimSpace(paramName) == "" {
 		return false
 	}
 	carriers := allocationCarriersForPLIR(
@@ -496,6 +505,35 @@ func allocationParamHasReadOnlyNoEscapeUse(fn plir.Function, paramName string) b
 		}
 	}
 	return true
+}
+
+func allocationSurfaceTextNoEscapeSummaryV1(
+	fn plir.Function,
+) (allocationReadOnlyCallSummary, bool) {
+	summary := allocationReadOnlyCallSummary{
+		Params:            map[int]bool{},
+		InoutWriterParams: map[int]bool{},
+	}
+	if fn.Summary == nil || fn.Summary.SemanticContract == nil {
+		return summary, false
+	}
+	contract := *fn.Summary.SemanticContract
+	if contract.Name != fn.Name || semantics.ValidateFunctionContractV1(contract) != nil ||
+		contract.SurfaceTextIntrinsicV1 == nil {
+		return summary, false
+	}
+	for _, span := range contract.SurfaceTextIntrinsicV1.Params {
+		if !allocationMemoryBearingParamType(fn.Summary, span.Index) {
+			continue
+		}
+		switch span.Ownership {
+		case "borrow":
+			summary.Params[span.Index] = true
+		case "inout":
+			summary.InoutWriterParams[span.Index] = true
+		}
+	}
+	return summary, true
 }
 
 func allocationParamHasInoutWriterNoEscapeUse(
@@ -637,20 +675,23 @@ func allocationInputUses(input string, allocName string) bool {
 	if input == "" || allocName == "" {
 		return false
 	}
-	if input == allocName || input == "alloc_intent:"+allocName {
+	// The input uses the allocation as the name itself, as its alloc_intent
+	// ID, or as a field path under the name, the alloc_intent ID or the view
+	// ID.
+	if input == allocName || allocationFieldOfV1(input, allocName) {
 		return true
 	}
-	prefixes := []string{
-		allocName + ".",
-		"alloc_intent:" + allocName + ".",
-		"view:" + allocName + ".",
+	if rest, found := strings.CutPrefix(input, "alloc_intent:"); found &&
+		(rest == allocName || allocationFieldOfV1(rest, allocName)) {
+		return true
 	}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(input, prefix) {
-			return true
-		}
-	}
-	return false
+	rest, found := strings.CutPrefix(input, "view:")
+	return found && allocationFieldOfV1(rest, allocName)
+}
+
+// allocationFieldOfV1 reports whether path starts with root followed by a dot.
+func allocationFieldOfV1(path string, root string) bool {
+	return len(path) > len(root) && path[len(root)] == '.' && path[:len(root)] == root
 }
 
 func allocationNameForPLIRValue(valueID string) string {

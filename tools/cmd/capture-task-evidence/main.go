@@ -326,11 +326,23 @@ func Capture(ctx context.Context, options Options) (envelope.Document, error) {
 }
 
 func loadContract(raw []byte, taskID string) (boundContract, error) {
+	registry, err := decodeEvidenceContractRegistry(raw)
+	if err != nil {
+		return boundContract{}, err
+	}
+	return registry.bind(taskID)
+}
+
+func decodeEvidenceContractRegistry(raw []byte) (evidenceContractRegistry, error) {
 	var registry evidenceContractRegistry
 	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil ||
 		!strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.evidence-contracts.v") {
-		return boundContract{}, errors.New("evidence contract registry identity is invalid")
+		return evidenceContractRegistry{}, errors.New("evidence contract registry identity is invalid")
 	}
+	return registry, nil
+}
+
+func (registry evidenceContractRegistry) bind(taskID string) (boundContract, error) {
 	var matches []int
 	for index := range registry.Contracts {
 		if registry.Contracts[index].TaskID == taskID {

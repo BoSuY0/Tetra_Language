@@ -1,14 +1,13 @@
 package plir
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -49,22 +48,24 @@ type cleanupPlanLoopScope struct {
 	outerOwners map[string]bool
 }
 
+// cleanupPlanDigestPayload is what the digest of a cleanup plan covers.
+type cleanupPlanDigestPayload struct {
+	Schema  string          `json:"schema"`
+	Actions []CleanupAction `json:"actions"`
+}
+
 func CleanupPlanDigest(actions []CleanupAction) (string, error) {
 	if len(actions) == 0 {
 		return "", nil
 	}
-	payload := struct {
-		Schema  string          `json:"schema"`
-		Actions []CleanupAction `json:"actions"`
-	}{
+	payload := cleanupPlanDigestPayload{
 		Schema:  "tetra.plir.cleanup-plan.v1",
 		Actions: actions,
 	}
-	data, err := json.Marshal(payload)
+	sum, err := jsonexact.SHA256("", &payload)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(data)
 	return "cleanup:sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
@@ -158,9 +159,10 @@ func (p *cleanupPlanBuilder) walkStmt(
 		}
 	case *frontend.AssignStmt:
 		p.walkExprForTransfers(s.Value, &state)
-		p.markReleaseUsesAtSourceV1(sourceString(s.At), ReleaseUseTransfer, &state)
+		source := sourceString(s.At)
+		p.markReleaseUsesAtSourceV1(source, ReleaseUseTransfer, &state)
 		for _, op := range p.builder.ops {
-			if op.Source != sourceString(s.At) {
+			if op.Source != source {
 				continue
 			}
 			for _, use := range op.ReleaseUses {
@@ -269,6 +271,10 @@ func (p *cleanupPlanBuilder) walkStmt(
 		p.walkExprForTransfers(s.Value, &state)
 		if next, ok := p.walkClosedMemoryRawFreeResultMatchV1(s, state); ok {
 			return next
+		}
+		if item, born := p.matchScrutineeOwnerItemV18(s); born {
+			p.clearTransferred(item.ownerPath, &state)
+			state.owners = append(state.owners, item)
 		}
 		arms := make([]cleanupPlanState, 0, len(s.Cases)+1)
 		edges := make([]string, 0, len(s.Cases)+1)
@@ -409,6 +415,7 @@ func (p *cleanupPlanBuilder) mergeBranchCleanupState(
 		return out
 	}
 	kept := make([]cleanupPlanItem, 0, len(out.owners))
+	successors := map[string]bool{}
 	for _, owner := range out.owners {
 		held := true
 		for _, arm := range reaching {
@@ -420,6 +427,13 @@ func (p *cleanupPlanBuilder) mergeBranchCleanupState(
 		}
 		if held {
 			kept = append(kept, owner)
+			continue
+		}
+		if p.conditionalOwnedSliceSuccessorV12(owner, reaching) ||
+			p.optionalRootBranchSuccessorV16(owner, reaching) ||
+			p.guardedSumBranchSuccessorV17(owner, reaching) {
+			kept = append(kept, owner)
+			successors[owner.ownerPath] = true
 		}
 	}
 	out.owners = kept
@@ -440,6 +454,9 @@ func (p *cleanupPlanBuilder) mergeBranchCleanupState(
 	// give an owner back.
 	for path := range before.moved {
 		moved[path] = true
+	}
+	for path := range successors {
+		delete(moved, path)
 	}
 	// An unconditional cleanup is safe only if every reaching arm still
 	// owns the value. Leave a partial retirement for the CFG proof to diagnose.
@@ -909,9 +926,12 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 		for _, arg := range e.Args {
 			p.walkExprForTransfers(arg, state)
 		}
-		p.markConsumedAliasOwnerV1(sourceString(e.At), state)
-		for _, op := range p.builder.ops {
-			if op.Source != sourceString(e.At) || op.Kind != OpRelease {
+		source := sourceString(e.At)
+		p.markConsumedAliasOwnerV1(source, state)
+		ops := p.builder.ops
+		for position := range ops {
+			op := &ops[position]
+			if op.Source != source || op.Kind != OpRelease {
 				continue
 			}
 			for _, use := range op.ReleaseUses {
@@ -930,8 +950,10 @@ func (p *cleanupPlanBuilder) walkExprForTransfers(
 			}
 			p.markAggregateEscape(arg, state)
 		}
-		for _, op := range p.builder.ops {
-			if op.Source != sourceString(e.At) || op.Kind != OpCall {
+		ops = p.builder.ops
+		for position := range ops {
+			op := &ops[position]
+			if op.Source != source || op.Kind != OpCall {
 				continue
 			}
 			for _, use := range op.ReleaseUses {
@@ -992,7 +1014,9 @@ func (p *cleanupPlanBuilder) markConsumedAliasOwnerV1(
 	if p == nil || p.builder == nil || state == nil {
 		return
 	}
-	for _, op := range p.builder.ops {
+	ops := p.builder.ops
+	for position := range ops {
+		op := &ops[position]
 		if op.Source != source || op.Kind != OpCall {
 			continue
 		}
@@ -1001,6 +1025,9 @@ func (p *cleanupPlanBuilder) markConsumedAliasOwnerV1(
 				continue
 			}
 			binding := p.builder.releaseBindingByID[use.BindingID]
+			if p.markRuntimeCallbackTransferV12(*op, use, binding, state) {
+				continue
+			}
 			if binding.TypeName == "island" {
 				_, owner, _ := strings.Cut(binding.ValueID, ":")
 				p.markTransferred(owner, state)

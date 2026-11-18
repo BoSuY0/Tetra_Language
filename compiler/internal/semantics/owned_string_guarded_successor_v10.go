@@ -205,6 +205,10 @@ func ownedStringStatementReadsV10(stmt frontend.Stmt) []frontend.Expr {
 }
 
 func rejectEmptyGuardedStringReadV10(expr frontend.Expr, empty map[string]bool) error {
+	// The walk refuses only a read of a name in empty.
+	if len(empty) == 0 {
+		return nil
+	}
 	_, err := rewriteGlobalNodesV7(expr, func(node any) (any, error) {
 		if id, named := node.(*frontend.IdentExpr); named && empty[id.Name] {
 			return nil, ownershipDiagnosticf(id.At,

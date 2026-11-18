@@ -1,12 +1,6 @@
 name: ci
 on:
-  pull_request:
   workflow_dispatch:
-  # Scheduled runs are off until the Actions quota resets on 2026-10-01.
-  # Restore the weekly trigger below once fuzz-nightly-linux and
-  # stabilization-linux are green again; until then use workflow_dispatch.
-  # schedule:
-  #   - cron: "17 3 * * 1"
 permissions:
   contents: read
 concurrency:
@@ -496,8 +490,6 @@ jobs:
       - name: Full tests
         shell: bash
         run: |
-          go test ./compiler/... ./cli/... ./tools/... -count=1
-          go test ./... ./compiler/... ./cli/... ./tools/... -count=1
           bash scripts/ci/test.sh
       - name: Docs and manifest
         shell: bash

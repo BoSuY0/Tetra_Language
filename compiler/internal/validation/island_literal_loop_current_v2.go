@@ -79,9 +79,8 @@ func literalIslandLoopPhysicalIdentityV2(
 		return fmt.Errorf("literal Island loop: missing explicit Memory-bound identity")
 	}
 	wire, err := json.Marshal(fn)
-	digest, digestErr := allocplan.LoopCurrentOwnerIRFuncDigestV1(fn)
-	if err != nil ||
-		digestErr != nil || !bytes.Equal(wire, row.PreOptIRFuncWire) || digest != row.PreOptIRFuncDigest {
+	if err != nil || !bytes.Equal(wire, row.PreOptIRFuncWire) ||
+		allocplan.LoopCurrentOwnerIRFuncWireDigestV1(wire) != row.PreOptIRFuncDigest {
 		return fmt.Errorf("literal Island loop: complete function identity differs")
 	}
 	return nil

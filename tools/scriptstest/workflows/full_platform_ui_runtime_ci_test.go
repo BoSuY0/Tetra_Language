@@ -56,7 +56,7 @@ func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
 	}
 }
 
-func TestFullPlatformUIRuntimeWorkflowRunsOnBranchPush(t *testing.T) {
+func TestFullPlatformUIRuntimeWorkflowRunsManually(t *testing.T) {
 	path := filepath.Join(
 		repoRoot(t),
 		".github",
@@ -68,10 +68,9 @@ func TestFullPlatformUIRuntimeWorkflowRunsOnBranchPush(t *testing.T) {
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
 	}
 	text := string(raw)
+	assertManualWorkflowTrigger(t, text)
 	for _, want := range []string{
 		"on:",
-		"push:",
-		"pull_request:",
 		"workflow_dispatch:",
 	} {
 		if !containsWorkflowFragment(text, want) {

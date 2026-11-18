@@ -682,9 +682,27 @@ func validateCollectionElementLayoutV1(instr ir.IRInstr) error {
 	leaves := len(instr.CollectionLiveOffsets)
 	if instr.CollectionStride < 8 || instr.CollectionStride%8 != 0 ||
 		instr.ArgSlots <= 0 || len(instr.CollectionSlotOffsets) != instr.ArgSlots ||
-		leaves == 0 || len(instr.CollectionValueOffsets) != leaves ||
+		leaves == 0 && !collectionLeaflessEnumV15(instr) ||
+		len(instr.CollectionValueOffsets) != leaves ||
 		len(instr.CollectionTokenOffsets) != leaves {
 		return fmt.Errorf("x64 backend: invalid owned collection element layout")
+	}
+	if len(instr.CollectionIslandLeavesV12) != 0 {
+		if len(instr.CollectionIslandLeavesV12) != leaves ||
+			instr.CollectionOptionalV4 != nil || instr.CollectionEnumV7 != nil ||
+			instr.CollectionNestedV7 != nil {
+			return fmt.Errorf("x64 backend: invalid Island collection authority layout")
+		}
+		islands := 0
+		for _, island := range instr.CollectionIslandLeavesV12 {
+			if island {
+				islands++
+			}
+		}
+		if islands != 1 || instr.Kind == ir.IRCollectionLoadV1 ||
+			instr.Kind == ir.IRCollectionPutV1 && !instr.CollectionPutEmptyOnly {
+			return fmt.Errorf("x64 backend: invalid Island collection transport")
+		}
 	}
 	for _, offset := range instr.CollectionSlotOffsets {
 		if offset > instr.CollectionStride-8 || offset%8 != 0 {
@@ -923,6 +941,24 @@ func emitCollectionPutV1(
 		e.MovMem64RdiDispRax(int32(offset))
 		e.MovMem64RbpDispImm(-int32((local+1)*8), 0)
 	}
+	for leaf, island := range instr.CollectionIslandLeavesV12 {
+		if !island {
+			continue
+		}
+		matched := false
+		for slot, offset := range instr.CollectionSlotOffsets {
+			if offset != instr.CollectionValueOffsets[leaf] {
+				continue
+			}
+			local := instr.CollectionValueLocals[slot]
+			e.MovMem64RbpDispImm(-int32((local+1)*8), 0)
+			matched = true
+			break
+		}
+		if !matched {
+			return fmt.Errorf("x64 backend: Island collection value local is missing")
+		}
+	}
 	e.MovRaxImm64(1)
 	for _, offset := range instr.CollectionLiveOffsets {
 		e.MovMem64RdiDispRax(int32(offset))
@@ -983,17 +1019,27 @@ func emitCollectionDropContentsV1(
 		e.MovRaxFromRdiDisp(int32(instr.CollectionLiveOffsets[index]))
 		e.TestRaxRax()
 		emptyAt := e.JzRel32()
-		if err := emitCollectionLeafRuntimeDropV1(
-			e,
-			instr,
-			instr.CollectionValueOffsets[index],
-			instr.CollectionTokenOffsets[index],
-			stackDepth,
-			abi,
-			callPatches,
-			importPatches,
-		); err != nil {
-			return err
+		if len(instr.CollectionIslandLeavesV12) != 0 &&
+			instr.CollectionIslandLeavesV12[index] {
+			// Checked Island transports empty every slot before collection
+			// cleanup. A live marker here is corrupted authority. Trap rather
+			// than pass an Island capability to the heap-release ABI.
+			if err := abi.EmitExit(e, 1, stackDepth, importPatches); err != nil {
+				return err
+			}
+		} else {
+			if err := emitCollectionLeafRuntimeDropV1(
+				e,
+				instr,
+				instr.CollectionValueOffsets[index],
+				instr.CollectionTokenOffsets[index],
+				stackDepth,
+				abi,
+				callPatches,
+				importPatches,
+			); err != nil {
+				return err
+			}
 		}
 		e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
 		e.XorEaxEax()

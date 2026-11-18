@@ -26,6 +26,24 @@ func valueIDsForPath(path string) []string {
 	}
 }
 
+// valueIDIsForPath reports whether id is one of valueIDsForPath(path). It
+// takes id apart at the place the path would start instead of building the
+// four IDs.
+func valueIDIsForPath(id string, path string) bool {
+	if path == "" {
+		path = "anon"
+	}
+	kindLength := len(id) - len(path) - 1
+	if kindLength < 0 || id[kindLength] != ':' || id[kindLength+1:] != path {
+		return false
+	}
+	switch ValueKind(id[:kindLength]) {
+	case ValueView, ValueAllocIntent, ValueLocal, ValueParam:
+		return true
+	}
+	return false
+}
+
 func makeSliceElem(name string) (string, bool) {
 	switch name {
 	case "core.make_u8", "core.island_make_u8":

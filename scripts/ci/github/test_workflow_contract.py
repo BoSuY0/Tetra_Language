@@ -1,0 +1,81 @@
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+
+@unittest.skipUnless(shutil.which("yq"), "yq is required to parse workflow YAML")
+class WorkflowContractTests(unittest.TestCase):
+    @staticmethod
+    def workflow(name):
+        result = subprocess.run(
+            ["yq", "-o=json", ".", str(WORKFLOWS / name)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return json.loads(result.stdout)
+
+    def test_deep_memory_triggers_and_cancellation(self):
+        workflow = self.workflow("deep-memory.yml")
+        events = workflow["on"]
+        self.assertEqual(set(events), {"push", "schedule", "workflow_dispatch"})
+        self.assertEqual(events["push"]["branches"], ["main"])
+        self.assertEqual(
+            set(events["push"]["paths"]),
+            {
+                "compiler/internal/buildruntime/memrt/**",
+                "compiler/internal/lower/**",
+                "compiler/internal/allocplan/**",
+                "compiler/internal/plir/**",
+                "compiler/internal/backend/**",
+                "compiler/internal/linker/**",
+                "compiler/internal/testkit/**",
+                "compiler/tests/memory/**",
+            },
+        )
+        self.assertEqual(events["schedule"], [{"cron": "17 3 * * 1"}])
+        self.assertTrue(workflow["concurrency"]["cancel-in-progress"])
+
+    def test_deep_memory_checkout_and_commands(self):
+        workflow = self.workflow("deep-memory.yml")
+        self.assertEqual(set(workflow["jobs"]), {"deep-memory"})
+        job = workflow["jobs"]["deep-memory"]
+        self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        checkout, setup, defaults, memory, report = job["steps"]
+        self.assertEqual(
+            checkout["with"]["sparse-checkout"].splitlines(),
+            ["/*", "!/docs/contracts/release/", "!/tools/roadmapexec/"],
+        )
+        self.assertFalse(checkout["with"]["sparse-checkout-cone-mode"])
+        self.assertEqual(setup["with"]["go-version"], "1.26.5")
+        for step in (defaults, memory):
+            self.assertIn("unset TETRA_MEMORY_SOAK_TIER", step["run"])
+            self.assertNotIn("TETRA_MEMORY_SOAK_FULL", step["run"])
+            self.assertIn("./compiler/tests/memory", step["run"])
+        self.assertIn("-run '^TestGitHubDeepMemoryDefaults$'", defaults["run"])
+        self.assertIn("-count=1 -timeout=5h", memory["run"])
+        self.assertIn("steps.defaults.outcome == 'failure'", report["if"])
+        self.assertIn("steps.memory.outcome == 'failure'", report["if"])
+        self.assertIn("report_test_failure.py", report["run"])
+
+    def test_non_release_workflows_are_manual_only(self):
+        names = (
+            "actor-claims-regression.yml",
+            "ci.yml",
+            "full-platform-ui-runtime.yml",
+            "json-toon-assurance.yml",
+            "v1-trust-bootstrap-ci.yml",
+        )
+        for name in names:
+            with self.subTest(workflow=name):
+                self.assertEqual(set(self.workflow(name)["on"]), {"workflow_dispatch"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -23,9 +23,31 @@ if [[ ! -d "$repo_root/.cache" || -L "$repo_root/.cache" ]]; then
 fi
 
 task_dir="$(mktemp -d "$repo_root/.cache/rtm-standalone-static-v2.XXXXXXXX")"
-mkdir -p "$task_dir/workspace" "$task_dir/gocache" "$task_dir/gotmp" \
+mkdir -p "$task_dir/workspace" "$task_dir/gotmp" \
   "$task_dir/tmp" "$task_dir/gomodcache" "$task_dir/gopath" "$task_dir/toolchain" \
   "$task_dir/source-view"
+
+# The verifier can provide one persistent Go build cache. Keep the path seen
+# by the generator inside its private task directory, as its contract requires.
+shared_go_cache="${TETRA_STANDALONE_STATIC_V2_GOCACHE:-}"
+if [[ -z "$shared_go_cache" ]]; then
+  mkdir -- "$task_dir/gocache"
+else
+  cache_owner="$repo_root"
+  if [[ "$repo_root" =~ ^(.+)/\.cache/v/[^/]+$ ]]; then
+    cache_owner="${BASH_REMATCH[1]}"
+  fi
+  if [[ "$shared_go_cache" != /* || ! -d "$shared_go_cache" ]]; then
+    echo "standalone static V2: shared Go cache must be an existing absolute directory" >&2
+    exit 1
+  fi
+  shared_go_cache="$(realpath -e -- "$shared_go_cache")"
+  if [[ "$shared_go_cache/" != "$cache_owner/.cache/"* ]]; then
+    echo "standalone static V2: shared Go cache must stay inside the repository cache" >&2
+    exit 1
+  fi
+  ln -s -- "$shared_go_cache" "$task_dir/gocache"
+fi
 
 live_metadata=(
   go.work go.work.sum go.mod go.sum

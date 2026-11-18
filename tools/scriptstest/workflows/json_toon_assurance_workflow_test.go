@@ -10,12 +10,8 @@ import (
 func TestJSONTOONAssuranceWorkflowAndReleaseWiring(t *testing.T) {
 	root := repoRoot(t)
 	workflow := readText(t, filepath.Join(root, ".github", "workflows", "json-toon-assurance.yml"))
+	assertManualWorkflowTrigger(t, workflow)
 	for _, want := range []string{
-		"pull_request:",
-		"push:",
-		"- main",
-		"schedule:",
-		`cron: "17 2 * * 1"`,
 		"workflow_dispatch:",
 		"json-toon-pr-gate",
 		"--profile pr",

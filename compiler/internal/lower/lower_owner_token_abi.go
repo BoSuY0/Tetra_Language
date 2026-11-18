@@ -72,17 +72,33 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
 	requiresMemDomain := functionRequiresMemoryDomain(name, sig)
+	requiresPrivacyContext := functionRequiresPrivacyContext(sig)
 	requiresOwnerTokenAdapter := enabled && functionRequiresOwnerTokenAdapter(sig)
 	if target != "" && target != "linux-x64" &&
-		(requiresMemDomain || requiresOwnerTokenAdapter) &&
-		!memDomainOnlyLoweringV1(target, requiresOwnerTokenAdapter) {
+		(requiresMemDomain || requiresPrivacyContext || requiresOwnerTokenAdapter) &&
+		(requiresPrivacyContext ||
+			!memDomainOnlyLoweringV1(target, requiresOwnerTokenAdapter)) {
+		if !requiresPrivacyContext {
+			return nil, fmt.Errorf(
+				("lower: target %q has no physical adapter for hidden Memory or " +
+					"owner-token CallABI v3"),
+				target,
+			)
+		}
 		return nil, fmt.Errorf(
-			("lower: target %q has no physical adapter for hidden Memory or " +
+			("lower: target %q has no physical adapter for hidden Memory, privacy, or " +
 				"owner-token CallABI v3"),
 			target,
 		)
 	}
-	if target != "linux-x64" || (!enabled && !requiresMemDomain) {
+	if target != "linux-x64" ||
+		(!enabled && !requiresMemDomain && !requiresPrivacyContext) {
+		return nil, nil
+	}
+	// The native Surface dispatch stub calls the lane raw exports with plain
+	// SysV registers, so they never carry a hidden CallABI v3 prefix.
+	if compilerOwnedSurfaceLaneRawFunctionV1(name) &&
+		!requiresPrivacyContext && !requiresOwnerTokenAdapter {
 		return nil, nil
 	}
 	abi, err := physicalabi.DeriveLinuxX64FunctionV3WithOwnerTokenMode(
@@ -99,6 +115,15 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 		return nil, nil
 	}
 	return &linuxX64OwnerTokenLoweringABI{contract: *abi}, nil
+}
+
+func functionRequiresPrivacyContext(sig semantics.FuncSig) bool {
+	for _, effect := range sig.Effects {
+		if effect == "privacy" {
+			return true
+		}
+	}
+	return false
 }
 
 // memDomainOnlyLoweringV1 reports whether target may lower a function that needs
@@ -252,6 +277,30 @@ func (l *lowerer) emitMemoryRawPointerBoundsCallABIV3(
 		l.emit(ir.IRInstr{
 			Kind:  ir.IRLoadLocal,
 			Local: binding.UsableLocal,
+			Pos:   call.At,
+		})
+	}
+	return nil
+}
+
+func (l *lowerer) emitPrivacyCallABIV3Context(
+	call *frontend.CallExpr,
+	abi *linuxX64OwnerTokenLoweringABI,
+) error {
+	if abi == nil || !abi.contract.RequiresPrivacyContext {
+		return nil
+	}
+	if l.privacyContextBaseLocal < 0 {
+		return fmt.Errorf(
+			"%s: CallABI v3 call %q has no authenticated caller privacy context",
+			frontend.FormatPos(call.At),
+			call.Name,
+		)
+	}
+	for slot := 0; slot < callabi.LinuxX64PrivacyContextSlotCountV3; slot++ {
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: l.privacyContextBaseLocal + slot,
 			Pos:   call.At,
 		})
 	}
@@ -965,6 +1014,9 @@ func (l *lowerer) emitLinuxX64ReturnOwnerToken(
 	transferTokenLocal int,
 	hasTransferToken bool,
 ) error {
+	if handled, err := l.emitAliasedAggregateReturnTokensV12(expr, pos); handled {
+		return err
+	}
 	if handled, err := l.emitAggregateReturnTokensV1(expr, pos); handled {
 		return err
 	}

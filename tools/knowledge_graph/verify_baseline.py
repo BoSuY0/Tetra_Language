@@ -47,6 +47,22 @@ def run_query(
         }
     else:
         environment = knowledge_graph._codegraph_environment(ROOT)
+        copy_path = os.environ.get("TETRA_VERIFY_CODEGRAPH_COPY")
+        if copy_path:
+            try:
+                copy = Path(copy_path)
+                if not copy.is_absolute() or copy.is_symlink():
+                    raise ValueError("copy path must be an absolute real directory")
+                resolved = copy.resolve(strict=True)
+                resolved.relative_to((ROOT / ".cache").resolve(strict=True))
+                if resolved != copy or not resolved.is_dir():
+                    raise ValueError("copy path must be inside image scratch")
+            except (OSError, ValueError) as error:
+                return query_id, f"{query_id}: invalid CodeGraph copy: {error}"
+            command = [
+                "bwrap", "--ro-bind", "/", "/", "--bind", os.fspath(copy),
+                os.fspath(ROOT / ".codegraph"), "--", *command,
+            ]
     try:
         result = subprocess.run(
             command,

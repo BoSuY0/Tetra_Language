@@ -667,3 +667,76 @@ func TestIslandOwnerCompleteIdentityCorruptionRejectsBeforeAllocation(t *testing
 		t.Fatalf("corrupt make advanced bump to %d", got)
 	}
 }
+
+func TestTransferRegionsV2MatchesNativeArgumentStatuses(t *testing.T) {
+	runtime := runtimeabi.NewMemoryAllocatorV2()
+	root, status := runtime.InitV2()
+	if status != runtimeabi.MemoryRuntimeV2StatusOK {
+		t.Fatalf("InitV2 status = %v", status)
+	}
+	allocation, status := runtime.AllocateV2(5, 8, root)
+	if status != runtimeabi.MemoryRuntimeV2StatusOK {
+		t.Fatalf("AllocateV2 status = %v", status)
+	}
+	entry := runtimeabi.MemoryMoveEntryV2{
+		Pointer: allocation.PayloadPtr, Token: allocation.Token,
+		SourceDomain: root.DomainHandle, SourceAuthority: root.AllocatorAuthority,
+	}
+	tooMany := make([]runtimeabi.MemoryMoveEntryV2, RegionTransferMaxEntriesV2+1)
+	for index := range tooMany {
+		tooMany[index] = entry
+	}
+	request := func(
+		entries []runtimeabi.MemoryMoveEntryV2,
+		destination runtimeabi.MemoryDomainBindingV1,
+		kind runtimeabi.MemoryTransferKindV2,
+		logical uint64,
+		borrowsClosed bool,
+	) RegionTransferRequestV2 {
+		return RegionTransferRequestV2{
+			Entries: entries, Destination: destination, TransferKind: kind,
+			LogicalBytes: logical, CompilerBorrowsClosed: borrowsClosed,
+		}
+	}
+	actor := runtimeabi.MemoryTransferActorMessageV2
+	unbound := runtimeabi.MemoryDomainBindingV1{DomainHandle: root.DomainHandle}
+	one := []runtimeabi.MemoryMoveEntryV2{entry}
+	tests := []struct {
+		name    string
+		runtime *runtimeabi.MemoryAllocatorV2
+		request RegionTransferRequestV2
+		want    runtimeabi.MemoryRuntimeV2StatusCode
+	}{
+		{"nil runtime", nil, request(one, root, actor, 5, true),
+			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
+		{"257 entries", runtime, request(tooMany, root, actor, 0, true),
+			runtimeabi.MemoryRuntimeV2StatusResourceExhausted},
+		{"257 entries with live borrow", runtime, request(tooMany, root, actor, 0, false),
+			runtimeabi.MemoryRuntimeV2StatusResourceExhausted},
+		{"257 entries invalid kind first", runtime,
+			request(tooMany, root, runtimeabi.MemoryTransferInvalidV2, 0, true),
+			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
+		{"257 entries zero authority first", runtime, request(tooMany, unbound, actor, 0, true),
+			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
+		{"live compiler borrow", runtime, request(one, root, actor, 5, false),
+			runtimeabi.MemoryRuntimeV2StatusBusy},
+		{"invalid kind", runtime, request(one, root, runtimeabi.MemoryTransferInvalidV2, 5, true),
+			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
+		{"logical sum mismatch", runtime, request(one, root, actor, 6, true),
+			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
+		{"same domain", runtime, request(one, root, actor, 5, true),
+			runtimeabi.MemoryRuntimeV2StatusOK},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			status, err := TransferRegionsV2(test.runtime, test.request)
+			if err != nil || status != test.want {
+				t.Fatalf("TransferRegionsV2 = %v, %v; want %v", status, err, test.want)
+			}
+			snapshot, ok := runtime.AllocationSnapshotV2(allocation.PayloadPtr, allocation.Token)
+			if !ok || snapshot != allocation {
+				t.Fatalf("transfer mutated allocation: %+v, %v", snapshot, ok)
+			}
+		})
+	}
+}

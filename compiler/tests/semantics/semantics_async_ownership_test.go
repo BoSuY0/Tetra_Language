@@ -3343,7 +3343,7 @@ func bad(xs: borrow []u8) -> Int:
 
 func main() -> Int:
     return 0
-`, "owned slice consume through function-typed call is unsupported")
+`, "borrowed value derived from 'xs' cannot be consumed by 'consume_bytes'")
 
 	testkit.RequireFileCheckErrorContains(t, `
 func mutate(xs: inout []u8) -> Int:

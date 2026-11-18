@@ -16544,6 +16544,7 @@ func TestNewSurfaceAppScaffoldCreatesRunnableSurface2Project(t *testing.T) {
 		}
 	}
 	assertSurfaceTemplateSourceHasNoForbiddenRuntime(t, sourceText)
+	installCLIBuildMemo(t, appDir)
 
 	stdout.Reset()
 	stderr.Reset()
@@ -16742,6 +16743,7 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 				}
 			}
 			assertSurfaceTemplateSourceHasNoForbiddenRuntime(t, sourceText)
+			installCLIBuildMemo(t, appDir)
 
 			stdout.Reset()
 			stderr.Reset()
@@ -16782,26 +16784,98 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 				}
 			}
 
-			stdout.Reset()
-			stderr.Reset()
 			if kind == "studio" {
-				testSource := strings.Replace(sourceText, "let app_status: Int = run_studio_application(-1)", "let workspace_verify: Int = verify_studio_workspace_surfaces()\n    if workspace_verify != 0:\n        return 120 + workspace_verify\n    let app_status: Int = run_studio_application(0)\n    if !verify_studio_close_route():\n        return 91\n    if !verify_studio_keyboard_route():\n        return 92\n    if !verify_studio_state_round_trip():\n        return 93\n    let clipboard_verify: Int = verify_studio_clipboard_effects()\n    if clipboard_verify != 0:\n        return 70 + clipboard_verify\n    let inspector_verify: Int = verify_studio_inspector_pointer_route()\n    if inspector_verify != 0:\n        return 100 + inspector_verify", 1)
-				if testSource == sourceText {
-					t.Fatal("studio production loop entry was not replaceable for bounded test execution")
+				runStudio := func(t *testing.T, display bool) {
+					t.Helper()
+					checks := `let workspace_verify: Int = verify_studio_workspace_surfaces()
+    if workspace_verify != 0:
+        return 120 + workspace_verify
+    let app_status: Int = 0
+    if !verify_studio_close_route():
+        return 91
+    if !verify_studio_keyboard_route():
+        return 92
+    if !verify_studio_state_round_trip():
+        return 93
+    let inspector_verify: Int = verify_studio_inspector_pointer_route()
+    if inspector_verify != 0:
+        return 100 + inspector_verify`
+					if display {
+						checks = strings.Replace(
+							checks, "let app_status: Int = 0",
+							"let app_status: Int = run_studio_application(0)", 1,
+						)
+						checks = strings.Replace(
+							checks, "    let inspector_verify:",
+							"    let clipboard_verify: Int = verify_studio_clipboard_effects()\n"+
+								"    if clipboard_verify != 0:\n"+
+								"        return 70 + clipboard_verify\n"+
+								"    let inspector_verify:", 1,
+						)
+					}
+					testSource := strings.Replace(
+						sourceText, "let app_status: Int = run_studio_application(-1)", checks, 1,
+					)
+					if testSource == sourceText {
+						t.Fatal("studio production loop entry was not replaceable")
+					}
+					if display {
+						before := "if max_event_batches == 0:\n" +
+							"        return shutdown_studio_application(runtime)"
+						after := "if max_event_batches == 0:\n" +
+							"        runtime.state.revision = runtime.state.revision + 1\n" +
+							"        return shutdown_studio_application(runtime)"
+						withSave := strings.Replace(testSource, before, after, 1)
+						if withSave == testSource {
+							t.Fatal("studio shutdown was not replaceable for the settings check")
+						}
+						testSource = withSave
+					}
+					mainPath := filepath.Join(appDir, "src", "main.tetra")
+					if err := os.WriteFile(mainPath, []byte(testSource), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						if err := os.WriteFile(mainPath, sourceRaw, 0o644); err != nil {
+							t.Errorf("restore studio source: %v", err)
+						}
+					})
+					t.Chdir(dir)
+					var runStdout, runStderr bytes.Buffer
+					code := runCLI(
+						[]string{"run", "--target", mustHostTarget(t), appDir}, &runStdout, &runStderr,
+					)
+					if code != 0 {
+						t.Fatalf(
+							"host run studio exit code = %d, stdout=%q stderr=%q",
+							code, runStdout.String(), runStderr.String(),
+						)
+					}
+					if display {
+						state := filepath.Join(dir, ".tetra-surface-state-v2.tetra.studio.state")
+						raw, err := os.ReadFile(state)
+						if err != nil || len(raw) == 0 {
+							t.Fatalf("studio state in test directory: size=%d error=%v", len(raw), err)
+						}
+					}
 				}
-				if err := os.WriteFile(filepath.Join(appDir, "src", "main.tetra"), []byte(testSource), 0o644); err != nil {
-					t.Fatal(err)
+				t.Run("headless", func(t *testing.T) { runStudio(t, false) })
+				t.Run("display", func(t *testing.T) {
+					if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" ||
+						os.Getenv("WAYLAND_DISPLAY") == "" || os.Getenv("XDG_RUNTIME_DIR") == "" {
+						t.Skip("real Linux Wayland target unavailable")
+					}
+					runStudio(t, true)
+				})
+			} else {
+				stdout.Reset()
+				stderr.Reset()
+				if code = runCLI([]string{"run", "--target", mustHostTarget(t), appDir},
+					&stdout, &stderr); code != 0 {
+					t.Fatalf("host run %s exit code = %d, stdout=%q stderr=%q",
+						kind, code, stdout.String(), stderr.String())
 				}
 			}
-			if code = runCLI([]string{"run", "--target", mustHostTarget(t), appDir}, &stdout, &stderr); code != 0 {
-				t.Fatalf("host run %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
-			}
-			if kind == "studio" {
-				if err := os.WriteFile(filepath.Join(appDir, "src", "main.tetra"), sourceRaw, 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-
 			stdout.Reset()
 			stderr.Reset()
 			webOutput := filepath.Join(dir, "surface-"+kind+".wasm")
@@ -20018,6 +20092,9 @@ func TestTestAllScriptKeepGoingJSONOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(binDir, "go"), []byte(`#!/usr/bin/env bash
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/go-shard" ]]; then
+  exit 1
+fi
 if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/memory-fuzz-short" ]]; then
   report_dir=""
   shift 2
@@ -20288,7 +20365,7 @@ TESTS
     esac
     exit 0
   fi
-  if [[ "$pkg" == "./compiler/..." ]]; then
+  if [[ "$pkg" == "./..." || "$pkg" == "./compiler/..." ]]; then
     exit 1
   fi
 fi
@@ -20421,74 +20498,81 @@ esac
 		t.Fatal(err)
 	}
 
-	reportDir := filepath.Join(dir, "report")
-	cmd := exec.Command(
-		"bash",
-		"scripts/ci/test-all.sh",
-		"--quick",
-		"--keep-going",
-		"--json-only",
-		"--report-dir",
-		reportDir,
-	)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		t.Fatalf("expected failing keep-going run, got success:\n%s", string(out))
-	}
-	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
-		t.Fatalf("exit = %v, output:\n%s", err, string(out))
-	}
+	for _, shards := range []string{"0", "1"} {
+		t.Run("shards="+shards, func(t *testing.T) {
+			reportDir := filepath.Join(dir, "report-"+shards)
+			cmd := exec.Command(
+				"bash",
+				"scripts/ci/test-all.sh",
+				"--quick",
+				"--keep-going",
+				"--json-only",
+				"--report-dir",
+				reportDir,
+			)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(),
+				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"TETRA_GO_SHARDS="+shards,
+			)
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("expected failing keep-going run, got success:\n%s", string(out))
+			}
+			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+				t.Fatalf("exit = %v, output:\n%s", err, string(out))
+			}
 
-	var summary struct {
-		Status string `json:"status"`
-		Steps  []struct {
-			Name   string `json:"name"`
-			Status string `json:"status"`
-		} `json:"steps"`
-	}
-	if err := json.Unmarshal(out, &summary); err != nil {
-		t.Fatalf("summary JSON: %v\n%s", err, string(out))
-	}
-	if summary.Status != "fail" || len(summary.Steps) != 18 {
-		t.Fatalf("summary = %#v", summary)
-	}
-	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
-		t.Fatalf("first step = %#v", summary.Steps[0])
-	}
-	if summary.Steps[1].Name != "unsafe promotion blocker suite" ||
-		summary.Steps[1].Status != "pass" {
-		t.Fatalf("unsafe promotion blocker step = %#v", summary.Steps[1])
-	}
-	if summary.Steps[2].Name != "bounds proof blocker suite" || summary.Steps[2].Status != "pass" {
-		t.Fatalf("bounds proof blocker step = %#v", summary.Steps[2])
-	}
-	if summary.Steps[3].Name != "memory fuzz oracle artifact gate" ||
-		summary.Steps[3].Status != "pass" {
-		t.Fatalf("memory fuzz oracle gate step = %#v", summary.Steps[3])
-	}
-	if summary.Steps[4].Name != "RAM contract fuzz oracle artifact gate" ||
-		summary.Steps[4].Status != "pass" {
-		t.Fatalf("RAM contract fuzz oracle gate step = %#v", summary.Steps[4])
-	}
-	if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
-		t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
-	}
-	if summary.Steps[6].Name != "bootstrap" || summary.Steps[6].Status != "pass" {
-		t.Fatalf("bootstrap step = %#v", summary.Steps[6])
-	}
-	for _, step := range summary.Steps {
-		if step.Name == "Memory100 prod-stable gate" {
-			t.Fatalf("quick mode ran stabilization-only Memory100 gate: %#v", step)
-		}
-	}
-	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
-		summary.Steps[len(summary.Steps)-1].Status != "pass" {
-		t.Fatalf("last step = %#v", summary.Steps[len(summary.Steps)-1])
-	}
-	if _, err := os.Stat(filepath.Join(reportDir, "summary.md")); err != nil {
-		t.Fatalf("missing summary.md: %v", err)
+			var summary struct {
+				Status string `json:"status"`
+				Steps  []struct {
+					Name   string `json:"name"`
+					Status string `json:"status"`
+				} `json:"steps"`
+			}
+			if err := json.Unmarshal(out, &summary); err != nil {
+				t.Fatalf("summary JSON: %v\n%s", err, string(out))
+			}
+			if summary.Status != "fail" || len(summary.Steps) != 18 {
+				t.Fatalf("summary = %#v", summary)
+			}
+			if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
+				t.Fatalf("first step = %#v", summary.Steps[0])
+			}
+			if summary.Steps[1].Name != "unsafe promotion blocker suite" ||
+				summary.Steps[1].Status != "pass" {
+				t.Fatalf("unsafe promotion blocker step = %#v", summary.Steps[1])
+			}
+			if summary.Steps[2].Name != "bounds proof blocker suite" || summary.Steps[2].Status != "pass" {
+				t.Fatalf("bounds proof blocker step = %#v", summary.Steps[2])
+			}
+			if summary.Steps[3].Name != "memory fuzz oracle artifact gate" ||
+				summary.Steps[3].Status != "pass" {
+				t.Fatalf("memory fuzz oracle gate step = %#v", summary.Steps[3])
+			}
+			if summary.Steps[4].Name != "RAM contract fuzz oracle artifact gate" ||
+				summary.Steps[4].Status != "pass" {
+				t.Fatalf("RAM contract fuzz oracle gate step = %#v", summary.Steps[4])
+			}
+			if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
+				t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
+			}
+			if summary.Steps[6].Name != "bootstrap" || summary.Steps[6].Status != "pass" {
+				t.Fatalf("bootstrap step = %#v", summary.Steps[6])
+			}
+			for _, step := range summary.Steps {
+				if step.Name == "Memory100 prod-stable gate" {
+					t.Fatalf("quick mode ran stabilization-only Memory100 gate: %#v", step)
+				}
+			}
+			if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
+				summary.Steps[len(summary.Steps)-1].Status != "pass" {
+				t.Fatalf("last step = %#v", summary.Steps[len(summary.Steps)-1])
+			}
+			if _, err := os.Stat(filepath.Join(reportDir, "summary.md")); err != nil {
+				t.Fatalf("missing summary.md: %v", err)
+			}
+		})
 	}
 }
 
@@ -21488,10 +21572,35 @@ func TestTestCommandRunsMicroserviceCapsuleSourceRootExample(t *testing.T) {
 	if _, err := os.Stat(project); err != nil {
 		t.Fatalf("missing microservice capsule project %s: %v", project, err)
 	}
-	t.Cleanup(func() {
-		_ = os.RemoveAll(filepath.Join(project, ".tetra_cache"))
-		_ = os.RemoveAll(filepath.Join(project, "tetra_cache"))
-	})
+	source := project
+	project = filepath.Join(t.TempDir(), "backend_capsule_source_root_service")
+	if err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && path != source &&
+			(entry.Name() == ".cache" || entry.Name() == ".tetra_cache") {
+			return filepath.SkipDir
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		destination := filepath.Join(project, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(destination, 0o755)
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("non-regular source input: %s", path)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(destination, raw, 0o644)
+	}); err != nil {
+		t.Fatalf("copy microservice capsule project: %v", err)
+	}
 
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"check", project}, &stdout, &stderr)
@@ -21549,19 +21658,45 @@ func TestTestCommandRunsModuleFileWithImportsAndMain(t *testing.T) {
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
-	srcPath := filepath.Join(
+	project := filepath.Join(
 		"..",
 		"..",
 		"..",
 		"examples",
 		"projects",
 		"dogfood_cli",
-		"src",
-		"main.tetra",
 	)
-	if _, err := os.Stat(srcPath); err != nil {
-		t.Fatalf("missing dogfood source %s: %v", srcPath, err)
+	root := t.TempDir()
+	copyTree := func(source, destination string) {
+		t.Helper()
+		if err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(source, path)
+			if err != nil {
+				return err
+			}
+			dst := filepath.Join(destination, rel)
+			if entry.IsDir() {
+				return os.MkdirAll(dst, 0o755)
+			}
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("non-regular source input: %s", path)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(dst, raw, 0o644)
+		}); err != nil {
+			t.Fatalf("copy %s: %v", source, err)
+		}
 	}
+	copyRoot := filepath.Join(root, "examples", "projects", "dogfood_cli")
+	copyTree(project, copyRoot)
+	copyTree(filepath.Join("..", "..", "..", "lib"), filepath.Join(root, "lib"))
+	srcPath := filepath.Join(copyRoot, "src", "main.tetra")
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
 	if code != 0 {

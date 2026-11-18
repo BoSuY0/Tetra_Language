@@ -25,16 +25,21 @@ func collectionEnumElementLayoutWalkV8(
 	active[name] = true
 	defer delete(active, name)
 	info := types[name]
-	if info == nil || info.Kind != TypeEnum || info.SlotCount < 3 || len(info.EnumCases) < 2 {
+	singleClosure := info != nil && info.Kind == TypeEnum && len(info.EnumCases) == 1 &&
+		closureCarrierTypeV12(name)
+	leafless := closureCollectionLeaflessCarrierV14(name, types)
+	if info == nil || info.Kind != TypeEnum || info.SlotCount < 3 && !leafless ||
+		info.SlotCount < 2 || len(info.EnumCases) < 2 && !singleClosure {
 		return nil, fmt.Errorf("enum collection element '%s' requires an owning case and a tag", name)
 	}
 	leaves, supported := OwnedReleaseGuardedLeavesV2(name, types)
-	if !supported || len(leaves) == 0 || info.SlotCount > 1024 || len(info.EnumCases) > 64 {
+	if !supported || len(leaves) == 0 && !leafless || info.SlotCount > 1024 ||
+		len(info.EnumCases) > 64 {
 		return nil, fmt.Errorf("enum collection element '%s' has unsupported guarded leaves", name)
 	}
 	guard := &model.CollectionEnumElementV7{
 		ElementType: name, ValueBytes: uint32(info.SlotCount) * 8,
-		FilledOffset: uint32(info.SlotCount) * 8,
+		FilledOffset: uint32(info.SlotCount) * 8, SingleCaseV12: singleClosure,
 	}
 	for _, variant := range info.EnumCases {
 		caseLayout := model.CollectionEnumCaseV7{Ordinal: variant.Ordinal}
@@ -113,7 +118,11 @@ func CollectionEnumReleaseDescriptorV7(
 	if layout == nil || layout.EnumV7 == nil {
 		return "", fmt.Errorf("missing guarded enum collection layout")
 	}
-	derived, err := collectionEnumElementLayoutV7(layout.EnumV7.ElementType, types)
+	derived, closureRecord, err := collectionClosureRecordLayoutV12(
+		layout.EnumV7.ElementType, types)
+	if !closureRecord {
+		derived, err = collectionEnumElementLayoutV7(layout.EnumV7.ElementType, types)
+	}
 	if err != nil || !reflect.DeepEqual(layout, derived) {
 		return "", fmt.Errorf("enum collection tag differs from its checked case layout")
 	}
@@ -123,6 +132,12 @@ func CollectionEnumReleaseDescriptorV7(
 		return "", err
 	}
 	proof, err := releasederive.DeriveReleaseDescriptorV1(tree)
+	if err == nil && proof.Root == nil && len(proof.Pool.Descriptors) == 0 &&
+		collectionLeaflessClosureEnumV15(layout, types) {
+		// A filled-word-only closure element owns no heap leaf: it has no
+		// release construction, and its slot release is the filled-word reset.
+		return "", nil
+	}
 	if err != nil || proof.Root == nil {
 		return "", fmt.Errorf("enum collection lacks its guarded release construction")
 	}

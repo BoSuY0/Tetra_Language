@@ -596,6 +596,9 @@ func TestClonePlanDeepCopiesGuardedConsumeFactsV5(t *testing.T) {
 		{name: "nested_rows", plan: &Plan{
 			GuardedConsumeSourcesV2: []GuardedConsumeSourceV2{{
 				SourceRootName: "owner",
+				NamedNestedIslandV12: &GuardedConsumeNamedNestedIslandV12{
+					ValueID: "local:leaf",
+				},
 				ParamProof: &plir.IslandConsumedParamProofV2{
 					RootName: "owner",
 					Leaves: []plir.IslandConsumedParamLeafProofV2{{
@@ -628,6 +631,7 @@ func TestClonePlanDeepCopiesGuardedConsumeFactsV5(t *testing.T) {
 			proof.RootName = "changed"
 			proof.Leaves[0].Path = "changed"
 			proof.Leaves[0].Guards[0].Path = "changed"
+			cloned.GuardedConsumeSourcesV2[0].NamedNestedIslandV12.ValueID = "changed"
 			physical := &cloned.GuardedConsumePhysicalV2[0]
 			physical.Transport.Tokens[0].BindingID = "changed"
 			physical.RootScalarKinds[0] = ir.IRScalarI32V1
@@ -638,6 +642,7 @@ func TestClonePlanDeepCopiesGuardedConsumeFactsV5(t *testing.T) {
 				original.ParamProof.RootName != "owner" ||
 				original.ParamProof.Leaves[0].Path != "value" ||
 				original.ParamProof.Leaves[0].Guards[0].Path != "present" ||
+				original.NamedNestedIslandV12.ValueID != "local:leaf" ||
 				originalPhysical.Transport.Tokens[0].BindingID != "binding:owner" ||
 				originalPhysical.RootScalarKinds[0] != ir.IRScalarI64V1 ||
 				originalPhysical.TokenSourceScalarKinds[0] != ir.IRScalarI64V1 {

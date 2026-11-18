@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,8 +36,8 @@ func TestLoadDomainContractAcceptsEveryCanonicalGenericTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var registry domainRegistry
-	if err := json.Unmarshal(raw, &registry); err != nil {
+	registry, err := decodeDomainRegistry(raw)
+	if err != nil {
 		t.Fatal(err)
 	}
 	specialized := map[string]bool{
@@ -50,13 +51,71 @@ func TestLoadDomainContractAcceptsEveryCanonicalGenericTask(t *testing.T) {
 		if specialized[row.TaskID] {
 			continue
 		}
-		if _, err := loadDomainContract(raw, row.TaskID); err != nil {
+		if _, err := registry.bind(row.TaskID); err != nil {
 			t.Fatalf("%s: %v", row.TaskID, err)
 		}
 		count++
 	}
 	if count != 136 {
 		t.Fatalf("canonical generic domain contracts = %d, want 136", count)
+	}
+}
+
+func TestDomainRegistryPreservesBindingAndOwnership(t *testing.T) {
+	contractPath, _, _ := writeDomainFixture(t, t.TempDir(), t.TempDir())
+	source, err := os.ReadFile(contractPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := decodeDomainRegistry(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := fixture.Contracts[0]
+	invalid.TaskID = "V1-998"
+	invalid.EnvelopeSchema = ""
+	duplicate := invalid
+	duplicate.TaskID = "V1-996"
+	fixture.Contracts = append(fixture.Contracts, invalid, duplicate, duplicate)
+	raw, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := decodeDomainRegistry(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ taskID, wantErr string }{
+		{"V1-999", ""},
+		{"V1-998", "task domain contract is invalid"},
+		{"V1-997", "task evidence contract is absent or duplicated"},
+		{"V1-996", "task evidence contract is absent or duplicated"},
+		{"V1-999", ""},
+	} {
+		got, err := registry.bind(step.taskID)
+		want, loadErr := loadDomainContract(raw, step.taskID)
+		if step.wantErr != "" {
+			if err == nil || err.Error() != step.wantErr ||
+				loadErr == nil || loadErr.Error() != step.wantErr {
+				t.Fatalf("%s: bind error %v, load error %v, want %s",
+					step.taskID, err, loadErr, step.wantErr)
+			}
+			continue
+		}
+		if err != nil || loadErr != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: bind result %+v (%v), load result %+v (%v)",
+				step.taskID, got, err, want, loadErr)
+		}
+		if len(got.artifacts) == 0 || len(got.requiredClaimIDs) == 0 {
+			t.Fatal("fixture has no bound artifact or required claim")
+		}
+		got.artifacts[0].locator = "changed"
+		got.requiredClaimIDs[0] = "changed"
+	}
+	malformed := append([]byte(`{"ignored":1,"ignored":2,`), raw[1:]...)
+	if _, err := loadDomainContract(malformed, "V1-997"); err == nil ||
+		err.Error() != "evidence contract registry identity is invalid" {
+		t.Fatalf("strict registry error = %v", err)
 	}
 }
 

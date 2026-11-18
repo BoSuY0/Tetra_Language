@@ -23,8 +23,12 @@ func (b *builder) recordCollectionMakeV1(
 		collectionType = call.ResolvedType
 	}
 	info := b.types[collectionType]
-	if info == nil || info.CollectionElement == nil ||
-		len(info.CollectionElement.OwnedLeaves) == 0 {
+	layout, wideScalar := collectionWideScalarLayoutV12(info, elemType)
+	if !wideScalar && info != nil {
+		layout = info.CollectionElement
+	}
+	if layout == nil || len(layout.OwnedLeaves) == 0 && !wideScalar &&
+		!b.collectionLeaflessClosureLayoutV15(elemType, layout) {
 		b.setReleaseError("plir: collection_new has no checked owned element layout")
 		return
 	}
@@ -43,14 +47,14 @@ func (b *builder) recordCollectionMakeV1(
 		b.setReleaseError("plir: collection_new emitted no allocation value")
 		return
 	}
-	value.Alloc.ElementSize = int(info.CollectionElement.Stride)
+	value.Alloc.ElementSize = int(layout.Stride)
 	value.Alloc.Builtin = "core.collection_new"
 	b.values[output] = value
 	b.ops[opIndex].Note = fmt.Sprintf(
 		"collection_new<%s> stride:%d token_table:%d",
 		elemType,
-		info.CollectionElement.Stride,
-		len(info.CollectionElement.OwnedLeaves),
+		layout.Stride,
+		len(layout.OwnedLeaves),
 	)
 	descriptorID, err := semantics.OwnedAllocationDescriptorIDV1(collectionType)
 	if err != nil {
@@ -103,6 +107,9 @@ func (b *builder) walkCollectionTakeV1(
 	_, layout, ok := b.collectionIndexLayoutV1(index)
 	if !ok || len(layout.OwnedLeaves) == 0 {
 		return false
+	}
+	if b.walkIslandCollectionTakeV12(index, targetName, layout) {
+		return true
 	}
 	if layout.OptionalV4 != nil {
 		return b.walkCollectionOptionalTakeV4(index, targetName, layout)
@@ -216,10 +223,17 @@ func (b *builder) walkCollectionPutV1(stmt *frontend.AssignStmt) bool {
 		return false
 	}
 	_, layout, ok := b.collectionIndexLayoutV1(index)
+	if ok && len(layout.OwnedLeaves) == 0 && b.walkCollectionLeaflessPutV15(stmt, index) {
+		return true
+	}
 	if !ok || len(layout.OwnedLeaves) == 0 {
 		return false
 	}
-	if b.walkCollectionEnumPutV7(stmt, index, layout) ||
+	if b.walkIslandCollectionPutV12(stmt, index, layout) {
+		return true
+	}
+	if b.walkClosureCollectionRecordLeafPutV12(stmt, index, layout) ||
+		b.walkCollectionEnumPutV7(stmt, index, layout) ||
 		b.walkCollectionOptionalPutV4(stmt, index, layout) {
 		return true
 	}

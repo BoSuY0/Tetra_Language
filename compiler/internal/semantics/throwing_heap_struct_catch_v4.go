@@ -132,6 +132,11 @@ func bindThrowingHeapStructCatchV4(
 	target, typeName, valueType string, expr frontend.Expr, funcs map[string]FuncSig,
 	types map[string]*TypeInfo, module string, imports map[string]string, state *regionState,
 ) bool {
+	if bindThrowingOwnedStringCatchV12(
+		target, typeName, valueType, expr, funcs, types, module, imports, state,
+	) {
+		return true
+	}
 	if state == nil || !state.explicitMemoryRuntimeV2 || target == "" || typeName != valueType {
 		return false
 	}

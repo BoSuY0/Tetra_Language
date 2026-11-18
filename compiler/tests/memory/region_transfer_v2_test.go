@@ -113,8 +113,22 @@ func TestRegionTransferV2RejectsBoundariesWithoutPartialMutation(t *testing.T) {
 		TransferKind:          runtimeabi.MemoryTransferActorMessageV2,
 		CompilerBorrowsClosed: true,
 	})
-	if err != nil || status != runtimeabi.MemoryRuntimeV2StatusInvalidArgument {
+	if err != nil || status != runtimeabi.MemoryRuntimeV2StatusResourceExhausted {
 		t.Fatalf("257-entry transfer = %v, %v", status, err)
+	}
+	snapshot, ok := runtime.AllocationSnapshotV2(allocation.PayloadPtr, allocation.Token)
+	if !ok || snapshot.DomainHandle != source.DomainHandle {
+		t.Fatalf("257-entry transfer mutated owner: %+v, %v", snapshot, ok)
+	}
+	status, err = islandkernel.TransferRegionsV2(runtime, islandkernel.RegionTransferRequestV2{
+		Entries: tooMany[:256], Destination: root,
+		TransferKind:          runtimeabi.MemoryTransferActorMessageV2,
+		CompilerBorrowsClosed: true,
+	})
+	// 256 entries pass the count check; the forged identities then fail validation.
+	if status == runtimeabi.MemoryRuntimeV2StatusOK ||
+		status == runtimeabi.MemoryRuntimeV2StatusResourceExhausted {
+		t.Fatalf("256 forged entries = %v, %v", status, err)
 	}
 }
 

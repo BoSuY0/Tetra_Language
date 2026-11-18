@@ -17,7 +17,10 @@ const collectionOwnerDepthLimitV7 = 8
 func collectionElementLayoutV7(
 	name string, types map[string]*TypeInfo, active map[string]bool, depth int,
 ) (*CollectionElementLayoutV1, error) {
-	if name == "str" || name == "island" {
+	if name == "island" {
+		return islandCollectionLeafLayoutV12()
+	}
+	if name == "str" {
 		return nil, fmt.Errorf("nested collection leaf '%s' requires its own transport proof", name)
 	}
 	if depth > collectionOwnerDepthLimitV7 {
@@ -29,6 +32,9 @@ func collectionElementLayoutV7(
 	info := types[name]
 	if info == nil {
 		return nil, fmt.Errorf("unknown collection element type '%s'", name)
+	}
+	if layout, handled, err := collectionClosureRecordLayoutV12(name, types); handled {
+		return layout, err
 	}
 	if info.Kind == TypeEnum {
 		return collectionEnumElementLayoutWalkV8(name, types, active, depth)
@@ -139,6 +145,11 @@ func prepareCollectionConstructionV7(
 		}, build); handled {
 			return info, err
 		}
+		if info, handled, err := buildCollectionWideScalarTypeV12(name, types, CheckOptions{
+			CanonicalAggregateReleaseV1: true, ExplicitMemoryRuntimeV2: true,
+		}); handled {
+			return info, err
+		}
 		return ensureTypeInfo(name, types)
 	}
 	_, _, err := buildCollectionTypeV7(name, types, CheckOptions{
@@ -178,7 +189,12 @@ func buildCollectionTypeV7(
 		return nil, false, nil
 	}
 	if elem.Kind == TypeStruct {
-		if _, _, held := aggregateCollectionLeafV1(element, types, map[string]bool{}); !held {
+		_, closureRecord, closureErr := collectionClosureRecordLayoutV12(element, types)
+		if closureErr != nil {
+			return nil, true, closureErr
+		}
+		_, _, held := aggregateCollectionLeafV1(element, types, map[string]bool{})
+		if !held && !closureRecord && !islandCollectionElementV12(element, types) {
 			return nil, false, nil
 		}
 	}
@@ -209,6 +225,9 @@ func prepareCollectionNestedLocalTypesV7(
 			return info, nil
 		}
 		if info, handled, err := buildCollectionTypeV7(name, types, opt, build); handled {
+			return info, err
+		}
+		if info, handled, err := buildCollectionWideScalarTypeV12(name, types, opt); handled {
 			return info, err
 		}
 		return ensureTypeInfo(name, types)

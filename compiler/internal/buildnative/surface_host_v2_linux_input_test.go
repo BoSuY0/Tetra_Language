@@ -13,6 +13,13 @@ import (
 
 func compileAndRunSurfaceHostHarness(t *testing.T, name, source string) {
 	t.Helper()
+	compileAndRunSurfaceHostHarnessWithRunner(t, name, source, nil, nil)
+}
+
+func compileAndRunSurfaceHostHarnessWithRunner(
+	t *testing.T, name, source string, prefix, env []string,
+) {
+	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux-x64 Wayland wire contract")
 	}
@@ -35,7 +42,10 @@ func compileAndRunSurfaceHostHarness(t *testing.T, name, source string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	run := exec.CommandContext(ctx, executable)
+	command := append(append([]string(nil), prefix...), executable)
+	run := exec.CommandContext(ctx, command[0], command[1:]...)
+	run.Dir = dir
+	run.Env = env
 	run.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	run.Cancel = func() error {
 		return syscall.Kill(-run.Process.Pid, syscall.SIGKILL)

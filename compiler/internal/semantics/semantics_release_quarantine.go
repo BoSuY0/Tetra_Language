@@ -443,6 +443,13 @@ func functionNeedsControlFlowReleaseQuarantine(
 	) {
 		return false
 	}
+	if canonical && len(explicitV2) != 0 && explicitV2[0] {
+		if _, proved := guardedStructConsumeCalleeDeclV13(
+			fn, sig, types, module, imports,
+		); proved {
+			return false
+		}
+	}
 	// The aggregate proof reads the whole body, nested statements included,
 	// and admits control flow only where it cannot change what the frame
 	// owns: no birth, no drop and no rebinding inside a branch or a loop. A
@@ -947,7 +954,8 @@ func releaseQuarantineExprMaterializesLifecycle(
 		)
 		if err == nil {
 			if sig, ok := funcs[resolved]; ok &&
-				(sig.ReleaseLifecycleUnsupported != "" ||
+				(sig.ReleaseLifecycleUnsupported != "" &&
+					!scopedIslandScalarCallBoundaryV12(sig, value) ||
 					(sig.ReturnType == "island" &&
 						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") ||
 					(isMemoryRawReleaseType(sig.ReturnType) &&

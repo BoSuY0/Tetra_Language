@@ -20,8 +20,11 @@ func (b *builder) collectionElementReadV2(index *frontend.IndexExpr) *Collection
 		return nil
 	}
 	_, layout, ok := b.collectionIndexLayoutV1(index)
-	if !ok || len(layout.OwnedLeaves) == 0 {
+	if !ok {
 		return nil
+	}
+	if len(layout.OwnedLeaves) == 0 {
+		return b.collectionLeaflessReadV15(index)
 	}
 	typeName := b.typeNameForValuePath(exprPath(index.Base))
 	id, err := semantics.OwnedAllocationDescriptorIDV1(typeName)
@@ -50,11 +53,12 @@ func releaseDataflowCollectionElementReadV2(binding ReleaseBindingV1, op Operati
 }
 
 func verifyCollectionElementReadsV2(fn Function) error {
-	for _, op := range fn.Ops {
-		fact := op.CollectionElementReadV2
+	for position := range fn.Ops {
+		fact := fn.Ops[position].CollectionElementReadV2
 		if fact == nil {
 			continue
 		}
+		op := fn.Ops[position]
 		id, err := semantics.OwnedAllocationDescriptorIDV1(fact.CollectionType)
 		if err != nil || !plirCanonicalCollectionTypeV1(fact.CollectionType) ||
 			fact.DescriptorID != id || op.Kind != OpIndexLoad || len(op.Inputs) != 2 ||

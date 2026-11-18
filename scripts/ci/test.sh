@@ -9,8 +9,8 @@ cd "$repo_root"
 # fixed settings (compiler/internal/runtimeobjecttrust/embedded_standalone_static_v2.go):
 # go1.26.5 with nodwarf5, without cgo, for amd64 v1. Any other toolchain fails
 # with RTM1011. GOTOOLCHAIN runs go1.26.5 even when the go on PATH is another
-# version, and downloads it once when the module cache lacks it. gofmt stays on
-# the go on PATH.
+# version, and downloads it once when the module cache lacks it. The formatting
+# gate uses gofmt from that same distribution.
 export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
 
 release_version="${TETRA_TEST_RELEASE_VERSION:-}"
@@ -34,7 +34,8 @@ CGO_ENABLED=0 and GOAMD64=v1, the toolchain that runtime object trust accepts:
 - gofmt -l formatting gate for tracked and untracked Go files
 - line-length validator for maintained source, scripts, docs, and CI files
 - knowledge-graph entrypoint regression tests
-- go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
+- go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+- TETRA_GO_SHARDS=1 opts in to experimental sharded tests, under .cache/go-shard-*
 - the cgo refusal tests of ./compiler and ./compiler/tests/memory, with
   CGO_ENABLED=1
 - Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
@@ -83,6 +84,7 @@ if [[ $# -gt 0 ]]; then
   exit 2
 fi
 
+gofmt_bin="$(go env GOROOT)/bin/gofmt"
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   unformatted="$(
     git ls-files -z --cached --others --exclude-standard '*.go' |
@@ -91,7 +93,7 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
           printf '%s\0' "$path"
         fi
       done |
-      xargs -0 gofmt -l
+      xargs -0 "$gofmt_bin" -l
   )"
 else
   unformatted="$(
@@ -99,7 +101,7 @@ else
       -not -path './.gocache/*' \
       -not -path './.cache/*' \
       -print0 |
-      xargs -0 gofmt -l
+      xargs -0 "$gofmt_bin" -l
   )"
 fi
 
@@ -186,7 +188,15 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
 
 case "$mode" in
   canonical)
-    go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m
+    if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]; then
+      go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+    else
+      mkdir -p "$repo_root/.cache"
+      shard_out="$(mktemp -d "$repo_root/.cache/go-shard-XXXXXXXX")"
+      cleanup_shard() { rm -rf -- "$shard_out"; }
+      trap cleanup_shard EXIT
+      go run ./tools/cmd/go-shard --out "$shard_out" ./... ./compiler/... ./cli/... ./tools/...
+    fi
     check_cgo_refusal
     check_linux_native_evidence
     ;;

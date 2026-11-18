@@ -37,6 +37,8 @@ type canonicalReleaseFunction struct {
 	dropStateLocals            map[string]int
 	types                      map[string]*semantics.TypeInfo
 	sourceCheckedProgramV1     *semantics.CheckedProgram
+	optionalSourceFunctionV19  *semantics.CheckedFunc
+	optionalSourceIndexedV19   bool
 	conditionalSourceContextV1 *plir.ConditionalDeferredSourceContextV1
 	descriptors                map[string]releasecontract.ReleaseDescriptorV1
 	aliases                    map[string]string
@@ -56,12 +58,17 @@ type canonicalReleaseFunction struct {
 	deferredReleaseReplayV2    bool
 	sendTypedIRProofsV2        map[string]sendTypedIRProofV2
 	optionalRootSlotsV2        map[string]optionalRootSlotSiteV2
+	globalOwnedImageStringsV12 map[string]globalOwnedImageStringSiteV12
+	globalOwnedImageRootsV12   map[string]bool
+	heapEnumReturnChainsV12    map[string]heapEnumReturnChainProofV12
 
 	collectionNestedSitesV7 map[int]collectionNestedSiteV7
 	collectionEnumSitesV7   map[int]collectionEnumSiteV7
 	collectionEnumBirthsV7  map[string]collectionEnumBirthProofV7
 
 	heapEnumReplacementsV10c map[string]heapEnumReplacementProofV10c
+
+	reinitAfterMoveSitesV16 map[string]reinitAfterMoveSiteV16
 }
 
 type canonicalReleaseStorage uint8
@@ -106,6 +113,9 @@ type canonicalAssignmentRelease struct {
 	bindingLocal               int
 	collectionOverwriteDropsV9 bool
 	closureOverwriteDropsV10   bool
+	// reinitAfterMoveV16 marks a checked reinit of a consumed target: the
+	// assignment moves the source token and releases no old owner.
+	reinitAfterMoveV16 bool
 }
 
 func (f *canonicalReleaseFunction) shiftValueLocalsForCallABIV3(
@@ -907,7 +917,9 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 		conditionalSourceContextV1: sourceContext,
 		asyncFramesBySource:        make(map[string]plir.AsyncSuspendPointV1),
 		closedRawLifecycle:         plir.ReleaseLifecycleIsClosedMemoryRawV1(prog),
+		heapEnumReturnChainsV12:    make(map[string]heapEnumReturnChainProofV12),
 	}
+	result.indexCollectionOptionalSourceV19()
 	if checked.Decl != nil {
 		result.sourceBody = checked.Decl.Body
 	}
@@ -1026,6 +1038,7 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 			)
 		}
 		localName := name
+		var heapEnumReturnChain heapEnumReturnChainProofV12
 		local, ok := checked.Locals[localName]
 		if !ok && (kind == "alloc_intent" || kind == "local") {
 			if base, synthetic := canonicalOverwriteAllocationLocal(name); synthetic {
@@ -1066,6 +1079,22 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				returnSlots = 5
 			case binding.TypeName == "raw.FreeResult":
 				returnSlots = 6
+			}
+			if returnSlots == 0 {
+				proof, proved := checkedHeapEnumReturnChainProofV12(
+					checked,
+					prog,
+					planned,
+					binding,
+					descriptor,
+					types,
+					descriptors,
+					source,
+				)
+				if proved {
+					returnSlots = proof.sourceSlots
+					heapEnumReturnChain = proof
+				}
 			}
 			if returnSlots != 0 {
 				local = semantics.LocalInfo{
@@ -1193,6 +1222,9 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 			guardedSumLocal := !entry && kind == "local" &&
 				(descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum ||
 					descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional ||
+					checkedClosureCollectionRecordTakeV12(
+						checked, prog, binding, descriptor, types, descriptors,
+					) ||
 					checkedClosureAggregateResultV10(checked, prog, binding, descriptor, source)) &&
 				len(binding.DropFlags) == 0
 			compositeEntry := entry && kind == "param" && (len(binding.DropFlags) != 0 ||
@@ -1200,7 +1232,9 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				checkedHeapSumEntryV10c(checked, binding, descriptor, source) ||
 				checkedSingleSumPayloadEntryV3(checked, binding, descriptor, types) ||
 				checkedSingleOptionalConsumeEntryV3(checked, binding, descriptor, source) ||
-				checkedOptionalConsumeReturnEntryV4(checked, binding, descriptor, source))
+				checkedOptionalConsumeReturnEntryV4(checked, binding, descriptor, source) ||
+				checkedGuardedStructConsumeEntryV13(checked, binding, descriptor, source) ||
+				checkedInoutGuardedEnumEntryV13(checked, binding, descriptor, source))
 			if !composite || (!guardedSumLocal && !compositeEntry) ||
 				local.TypeName != binding.TypeName || local.SlotCount <= 0 ||
 				len(binding.Tokens) == 0 {
@@ -1221,6 +1255,9 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 			composite:    composite,
 			guardedParam: guardedParam,
 		}
+		if heapEnumReturnChain.bindingID != "" {
+			result.heapEnumReturnChainsV12[binding.ID] = heapEnumReturnChain
+		}
 	}
 
 	opByID := make(map[string]plir.Operation, len(prog.Ops))
@@ -1229,6 +1266,8 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 	}
 	result.operations = opByID
 	result.optionalRootSlotsV2 = optionalRootSlotSourceSitesV2(checked, prog)
+	result.globalOwnedImageStringsV12 = globalOwnedImageStringSourceSitesV12(checked, prog)
+	result.globalOwnedImageRootsV12 = globalOwnedImageStringRootsV12(source)
 	produceCounts := make(map[string]int)
 	terminalCounts := make(map[string]int)
 	for _, release := range planned.Releases {
@@ -1280,6 +1319,9 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 			descriptor := descriptors[binding.binding.DescriptorID]
 			guardedSum := descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum ||
 				descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional ||
+				checkedClosureCollectionRecordTakeV12(
+					checked, prog, binding.binding, descriptor, types, descriptors,
+				) ||
 				checkedClosureAggregateResultV10(checked, prog, binding.binding, descriptor, source)
 			if binding.composite && binding.storage != canonicalReleaseStorageRawFreeResult &&
 				!guardedSum {
@@ -1319,7 +1361,8 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 				// Pure affine pass-through calls need no hidden Memory lanes.
 				validBirth = validBirth && (op.Kind == plir.OpCall &&
 					op.CallTarget != "" ||
-					canonicalNestedIslandActiveMoveBirthV2(prog, op, binding.binding))
+					canonicalNestedIslandActiveMoveBirthV2(prog, op, binding.binding) ||
+					canonicalIslandCollectionTakeBirthV12(checked, op, binding.binding))
 			case canonicalReleaseStorageAllocation:
 				validBirth = validBirth &&
 					(op.Kind == plir.OpAllocIntent || op.Kind == plir.OpCall ||
@@ -1425,7 +1468,10 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 			if binding.composite {
 				descriptor := descriptors[binding.binding.DescriptorID]
 				guardedSum := descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum ||
-					descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional
+					descriptor.Layout.Kind == releasecontract.ReleaseLayoutOptional ||
+					closureCollectionRecordBindingV12(
+						binding.binding, descriptor, types, descriptors,
+					)
 				op, ok := opByID[release.ActionID]
 				if !guardedSum || !ok || (op.Kind != plir.OpReturn &&
 					op.Kind != plir.OpThrow && op.Kind != plir.OpAssign &&
@@ -1955,6 +2001,11 @@ func (f *canonicalReleaseFunction) takeAssignmentRelease(
 		f.collectionOverwriteDropsV9(targetOwner, pos, drops) {
 		return canonicalAssignmentRelease{collectionOverwriteDropsV9: true}, nil
 	}
+	if release, ok := f.takeReinitAfterMoveReleaseV16(
+		targetOwner, sourceOwner, source, drops, transfers, produces,
+	); ok {
+		return release, nil
+	}
 	if targetOwner == "" || len(drops) != 1 || len(transfers) != 1 ||
 		len(produces) != 1 {
 		return canonicalAssignmentRelease{}, canonicalReleaseUnsupported(
@@ -2093,8 +2144,18 @@ func (f *canonicalReleaseFunction) installTokenLocals(l *lowerer) error {
 			storageTokens[owner] = f.tokenLocals[binding.tokenValueID]
 		}
 	}
+	f.registerGuardedStructMovedEnumTokensV13(l)
+	f.shareInoutGuardedEnumWritebackTokensV13()
 	for id, binding := range f.bindings {
 		if !binding.composite || binding.entry {
+			continue
+		}
+		if leaves, handled, err := f.heapEnumReturnChainLeavesV12(binding); handled {
+			if err != nil {
+				return err
+			}
+			binding.leaves = leaves
+			f.bindings[id] = binding
 			continue
 		}
 		leaves, err := resolveCanonicalStructReleaseLeaves(
@@ -2213,7 +2274,7 @@ func (f *canonicalReleaseFunction) compositeConsumeLeafForRef(
 	if !ok || !binding.composite || path == "" {
 		return canonicalReleaseLeaf{}, false
 	}
-	return canonicalReleaseLeafForPath(binding.leaves, path)
+	return heapSumReleaseLeafV12(binding, path)
 }
 
 func (f *canonicalReleaseFunction) cleanup(
@@ -2309,6 +2370,12 @@ func (f *canonicalReleaseFunction) appendOwnedParams(
 func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 	if f == nil {
 		return nil
+	}
+	if err := f.validateIslandCollectionIRV12(fn); err != nil {
+		return err
+	}
+	if err := f.validateReinitAfterMoveIRV16(fn); err != nil {
+		return err
 	}
 	if err := f.validateHeapEnumReplacementsV10c(fn); err != nil {
 		return err
@@ -2557,7 +2624,11 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					validProduce = !instr.HasOwnerToken &&
 						canonicalCompositeResultTokensStoredAfter(fn, index, binding)
 					validProduce = validProduce || !instr.HasOwnerToken &&
+						f.throwingHeapSumFrameStoredV12(fn, index, binding)
+					validProduce = validProduce || !instr.HasOwnerToken &&
 						f.throwingSingleHeapSumStoredV3(fn, index, binding)
+					validProduce = validProduce || !instr.HasOwnerToken &&
+						f.throwingOptionalCatchStoredV14(fn, index, binding)
 					validProduce = validProduce || f.matchesSendTypedIRProofV2(
 						fn, index, extra.ref, plir.ReleaseUseProduce)
 				}
@@ -2569,8 +2640,13 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						canonicalCompositeTokenMoveAt(fn, index-1, from, binding)
 				}
 				validProduce = validProduce || f.optionalRootProduceAtV2(fn, index, binding, extra.ref)
+				validProduce = validProduce ||
+					f.globalOwnedImageStringProduceAtV12(fn, index, binding, extra.ref)
 				validProduce = validProduce || f.collectionEnumBirthAtV7(fn, index, binding, extra.ref)
 				validProduce = validProduce || f.collectionEnumTakeAtV8(fn, index, binding, extra.ref)
+				validProduce = validProduce || f.islandCollectionPlanAtV12(
+					fn, index, binding, extra.ref, plir.ReleaseUseProduce,
+				)
 				validProduce = validProduce || f.collectionOptionalPlanAtV4(
 					fn, index, binding, extra.ref, plir.ReleaseUseProduce,
 				)
@@ -2584,6 +2660,7 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					)
 				}
 				if instr.Kind == ir.IRStoreLocal &&
+					!f.globalOwnedImageStringProduceAtV12(fn, index, binding, extra.ref) &&
 					!f.optionalRootProduceAtV2(fn, index, binding, extra.ref) &&
 					!f.collectionEnumBirthAtV7(fn, index, binding, extra.ref) {
 					if index == 0 {
@@ -2614,6 +2691,11 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				if binding.storage == canonicalReleaseStorageRawAllocation {
 					validToken = instr.Kind == ir.IRMemoryRawFreeV1 &&
 						!instr.HasConsumeOwnerToken
+				}
+				if handled, valid := f.heapEnumConstructorCallTokensV12(
+					fn, index, extra.ref,
+				); handled {
+					validToken = validToken && valid
 				}
 				if binding.composite {
 					leaf, leafOK := f.compositeConsumeLeafForRef(extra.ref)
@@ -2649,6 +2731,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						fn, index, binding, extra.ref, plir.ReleaseUseTransfer,
 					) &&
 					!f.collectionEnumPlanAtV7(fn, index, binding, extra.ref) &&
+					!f.islandCollectionPlanAtV12(
+						fn, index, binding, extra.ref, plir.ReleaseUseTransfer,
+					) &&
 					(!tokenOK || binding.storage != canonicalReleaseStorageAllocation ||
 						!instr.HasOwnerToken || instr.OwnerTokenLocal != tokenLocal) {
 					return fmt.Errorf(
@@ -2668,7 +2753,8 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					produce, found := f.expected[produceRef.PlanID]
 					to := f.bindings[produce.BindingID]
 					if !found || produce.Role != plir.ReleaseUseProduce ||
-						!canonicalCompositeTokenMoveAt(fn, index, binding, to) {
+						!canonicalCompositeTokenMoveAt(fn, index, binding, to) &&
+							!f.optionalRootCompositeTransferAtV16(fn, index, binding) {
 						return fmt.Errorf(
 							"lower: canonical release lowering %s composite transfer token mismatch",
 							fn.Name,
@@ -2698,6 +2784,11 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						validToken = tokenOK && instr.HasOwnerToken &&
 							instr.OwnerTokenLocal == tokenLocal
 					}
+					if handled, valid := f.heapEnumConstructorReturnMatchesV12(
+						fn, index, binding, extra.ref,
+					); handled {
+						validToken = validToken && valid
+					}
 					if canonicalReleaseStorageIsRawV1(binding.storage) {
 						validToken = !instr.HasOwnerToken
 					}
@@ -2708,7 +2799,17 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						validToken = f.optionalConsumeReturnMatchesV4(fn, index, binding, extra.ref)
 					}
 					if !validToken {
+						validToken = f.instantiatedOwnedConstructorReturnMatchesV12(
+							fn, index, binding, extra.ref,
+						)
+					}
+					if !validToken {
 						validToken = f.heapSumForwardReturnV10c(fn, index, binding, extra.ref)
+					}
+					if !validToken {
+						validToken = f.heapEnumReturnChainReturnMatchesV12(
+							fn, index, binding, extra.ref,
+						)
 					}
 					if !validToken {
 						return fmt.Errorf(
@@ -2822,6 +2923,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 						index,
 						binding,
 					)
+				}
+				if !storesBinding {
+					storesBinding = f.optionalRootBuiltinBirthAtV18(fn, index, binding)
 				}
 				validProduce = tokenOK && instr.HasOwnerToken &&
 					instr.OwnerTokenLocal == tokenLocal &&
@@ -3025,6 +3129,12 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 							fn.Instrs[index-2].Kind == ir.IRLoadLocal &&
 							fn.Instrs[index-2].Local == binding.local+1 &&
 							fn.Instrs[index-1].Kind == ir.IRStoreLocal
+					}
+					if f.globalOwnedImageRootsV12[binding.localName] &&
+						!f.globalOwnedImageStringDropAtV12(fn, index, binding, ref) {
+						return canonicalReleaseUnsupported(
+							f.name, "global image String inactive release guard",
+						)
 					}
 				}
 				if !validLoad {
@@ -3467,8 +3577,8 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 		return nil
 	}
 	// Canonical cleanup is an ownership obligation, not user work that may be
-	// skipped after budget exhaustion. Keep its planned drop/release pairs
-	// contiguous and unconditionally executable.
+	// skipped after budget exhaustion. Keep each planned drop/release pair
+	// contiguous. The image String V12 path branches only on its proved token.
 	budgetEnabled := l.budgetEnabled
 	l.budgetEnabled = false
 	defer func() {
@@ -3567,9 +3677,9 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 			}
 			continue
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local, Pos: pos})
 		switch binding.storage {
 		case canonicalReleaseStorageIsland:
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local, Pos: pos})
 			l.emit(canonicalIslandReleaseInstr(ir.IRDropOwned, ref, pos))
 			l.emit(canonicalIslandReleaseInstr(ir.IRIslandFree, ref, pos))
 		case canonicalReleaseStorageAllocation:
@@ -3580,6 +3690,11 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 					"cleanup token local",
 				)
 			}
+			skip, guarded, err := l.beginGlobalOwnedImageStringReleaseV12(ref, tokenLocal, pos)
+			if err != nil {
+				return err
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.local, Pos: pos})
 			l.emit(l.canonicalAllocationReleaseInstr(
 				ir.IRDropOwned,
 				ref,
@@ -3592,6 +3707,7 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 				tokenLocal,
 				pos,
 			))
+			l.endGlobalOwnedImageStringReleaseV12(skip, guarded, pos)
 		default:
 			return canonicalReleaseUnsupported(
 				l.canonicalRelease.name,

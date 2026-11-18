@@ -359,7 +359,8 @@ func (b *builder) terminalReleaseUseForValue(
 		) == expectedDescriptorID
 	}
 	if expectedDescriptorID != "" && binding.DescriptorID != expectedDescriptorID &&
-		!leafDescriptorMatches {
+		!leafDescriptorMatches &&
+		!b.optionalPayloadReturnDescriptorMatchV12(value, role, expectedDescriptorID) {
 		b.setReleaseError(
 			"plir: function %s release value %q descriptor %q, want %q",
 			b.fn.Name,
@@ -493,6 +494,7 @@ func (b *builder) attachCallReleaseLifecycle(
 	}
 	sig, ok := b.funcSigForReleaseCall(call, resolvedName)
 	if !ok {
+		b.attachRuntimeCallbackTransferV12(opIndex, call)
 		return
 	}
 	if len(sig.ParamReleaseDescriptors) != 0 &&
@@ -606,6 +608,11 @@ func (b *builder) attachCallReleaseLifecycle(
 		return
 	}
 	if b.adoptClosureAggregateResultV10(opIndex, targetName, sig) {
+		return
+	}
+	if b.adoptInstantiatedOwnedConstructorResultV12(
+		opIndex, call, targetName, resolvedName, sig,
+	) {
 		return
 	}
 	if b.adoptAggregateReleaseLeavesV1(

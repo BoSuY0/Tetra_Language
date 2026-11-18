@@ -188,12 +188,16 @@ func worker() -> Int:
 func main() -> Int uses alloc, mem:
     return callback()
 `, "global callback access to owned globals is unsupported"},
+		// V15 admits a literal wrapping a named local owner under a pure index; an index
+		// that calls a function still has no checked evaluation order.
 		{"collection_literal_transfer", `struct Box:
     value: []u8
 var storage: []Box = core.collection_new<Box>(1)
+func pick() -> Int:
+    return 0
 func main() -> Int uses alloc, mem:
     let bytes: []u8 = core.make_u8(1)
-    storage[0] = Box(value: bytes)
+    storage[pick()] = Box(value: bytes)
     return 0
 `, "collection put requires a named owned element with checked transfer authority"},
 		{"recursive_entry", `var storage: []u8 = core.make_u8(1)

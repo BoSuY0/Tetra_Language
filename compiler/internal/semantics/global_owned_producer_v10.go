@@ -24,14 +24,25 @@ func prepareGlobalOwnedProducersV10(world *module.World, roots []globalProcessRo
 	copy := *entry
 	copy.Funcs = nil
 	copy.Globals = append([]*frontend.GlobalDecl(nil), entry.Globals...)
+	preparedBodies := make(map[*frontend.FuncDecl][]frontend.Stmt, len(entry.Funcs))
+	transferChanged := false
+	for _, fn := range entry.Funcs {
+		body, changed := inlineGlobalFreshTransfersV12(
+			fn, fn.Body, roots, names, types, entry.Module, imports,
+		)
+		preparedBodies[fn] = body
+		transferChanged = transferChanged || changed
+	}
 	replaced := map[int]bool{}
 	for _, fn := range entry.Funcs {
 		if fn.Name == "main" {
 			continue
 		}
-		_, err := rewriteGlobalNodesV7(fn.Body, func(node any) (any, error) {
+		_, err := rewriteGlobalNodesV7(preparedBodies[fn], func(node any) (any, error) {
 			if assign, ok := node.(*frontend.AssignStmt); ok {
-				if index, found := names[exprNameForInoutV2(assign.Target)]; found {
+				if index, found := globalOwnedReplacementRootIndexV12(
+					assign.Target, roots, names, types,
+				); found {
 					replaced[index] = true
 				}
 			}
@@ -91,7 +102,8 @@ func prepareGlobalOwnedProducersV10(world *module.World, roots []globalProcessRo
 	}
 	for index, root := range roots {
 		if _, image := root.decl.Init.(*frontend.StringLitExpr); image &&
-			root.typeName == "str" && replaced[index] {
+			root.typeName == "str" && root.decl.Mutable && replaced[index] &&
+			!globalOwnedImageStringReplacementV12(root, replaced[index], types) {
 			return nil, globalRootErrorV7(root.decl.At,
 				"image String global '%s' callee replacement requires "+
 					"a canonical zero-owner input binding", root.decl.Name)
@@ -115,13 +127,17 @@ func prepareGlobalOwnedProducersV10(world *module.World, roots []globalProcessRo
 	}
 	for _, fn := range entry.Funcs {
 		clone := *fn
-		body, err := rewriteGlobalNodesV7(fn.Body, func(node any) (any, error) {
+		body, err := rewriteGlobalNodesV7(preparedBodies[fn], func(node any) (any, error) {
 			assign, assignment := node.(*frontend.AssignStmt)
 			if !assignment || fn.Name == "main" {
 				return node, nil
 			}
-			index, rooted := names[exprNameForInoutV2(assign.Target)]
-			if !rooted || !globalOwnedWritebackTypeV10(roots[index].typeName, types) {
+			index, rooted := globalOwnedReplacementRootIndexV12(
+				assign.Target, roots, names, types,
+			)
+			if !rooted || !globalOwnedWholeRootTargetV12(
+				assign.Target, roots[index].decl.Name,
+			) || !globalOwnedWritebackTypeV10(roots[index].typeName, types) {
 				return node, nil
 			}
 			value, err := wrap(assign.Value, roots[index].decl.Type, fn.Params)
@@ -137,20 +153,24 @@ func prepareGlobalOwnedProducersV10(world *module.World, roots []globalProcessRo
 		clone.Body = body.([]frontend.Stmt)
 		copy.Funcs = append(copy.Funcs, &clone)
 	}
-	if len(factories) == 0 {
+	if len(factories) == 0 && !transferChanged {
 		return world, nil
 	}
-	for _, fn := range entry.Funcs {
-		if strings.HasPrefix(fn.Name, globalFactoryPrefixV10) {
-			return nil, globalRootErrorV7(fn.Pos, "reserved global factory name '%s'", fn.Name)
+	if len(factories) != 0 {
+		for _, fn := range entry.Funcs {
+			if strings.HasPrefix(fn.Name, globalFactoryPrefixV10) {
+				return nil, globalRootErrorV7(fn.Pos,
+					"reserved global factory name '%s'", fn.Name)
+			}
 		}
-	}
-	for _, global := range entry.Globals {
-		if strings.HasPrefix(global.Name, globalFactoryPrefixV10) {
-			return nil, globalRootErrorV7(global.At, "reserved global factory name '%s'", global.Name)
+		for _, global := range entry.Globals {
+			if strings.HasPrefix(global.Name, globalFactoryPrefixV10) {
+				return nil, globalRootErrorV7(global.At,
+					"reserved global factory name '%s'", global.Name)
+			}
 		}
+		copy.Funcs = append(copy.Funcs, factories...)
 	}
-	copy.Funcs = append(copy.Funcs, factories...)
 	result := *world
 	result.Files = append([]*frontend.FileAST(nil), world.Files...)
 	result.ByModule = make(map[string]*frontend.FileAST, len(world.ByModule))

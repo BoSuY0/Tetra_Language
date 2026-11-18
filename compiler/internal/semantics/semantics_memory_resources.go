@@ -1565,7 +1565,8 @@ func (s *scopeInfo) exitScope() {
 type regionState struct {
 	globalOwnedFrameV10 *globalOwnedFrameV10
 
-	heapEnumFrameFactsV10c *heapEnumFrameFactsV10c
+	heapEnumFrameFactsV10c                  *heapEnumFrameFactsV10c
+	instantiatedEnumCollectionSingletonsV12 map[string]*instantiatedEnumCollectionSingletonV12
 
 	canonicalAggregateReleaseV1 bool
 	inoutReleaseParams          []frontend.ParamDecl
@@ -1638,6 +1639,17 @@ type regionState struct {
 	returnResourceUnknown       bool
 	throwResourceSummary        ReturnResourceSummary
 	actorStateFields            map[string]ActorStateField
+
+	ownedSliceAlternativeReturnV12 *ownedSliceAlternativeReturnV12
+	ownedStringRecursionV16        *ownedStringRecursionV16
+	ownedStringMatchLetV16         bool
+	stringConcatExprsV12           map[*frontend.BinaryExpr]bool
+	islandCollectionStoresV12      map[*frontend.AssignStmt]bool
+	islandCollectionTakesV12       map[*frontend.IndexExpr]bool
+	islandCollectionStoreValuesV12 map[*frontend.AssignStmt]frontend.Expr
+	islandCollectionSlotSourcesV12 map[string]string
+	islandCollectionSlotLeavesV12  map[string]string
+
 	// aggregateDropOwners records, for a drop written against a whole
 	// aggregate, the locals that own the allocations its owned fields took.
 	// The alias chain that answers this is checker state, and the frontend AST
@@ -1647,7 +1659,8 @@ type regionState struct {
 	// collectionTakeExprs records indexed reads that move owned element
 	// authority out of a canonical collection. The frontend AST is a pinned
 	// wire contract, so this checked fact stays beside the normal region state.
-	collectionTakeExprs map[*frontend.IndexExpr]bool
+	collectionTakeExprs          map[*frontend.IndexExpr]bool
+	nestedConsumedLengthExprsV12 map[*frontend.FieldAccessExpr]bool
 	// aggregateRetiredSourcesV1 records the source expressions an aggregate
 	// field or payload retired while its constructor was checked. The move
 	// already proved the whole source available, so the later whole-value
@@ -1736,45 +1749,51 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		islandNameByID[id] = name
 	}
 	return &regionState{
-		localScopes:            localScopes,
-		localScopeSets:         localScopeSets,
-		islandScopes:           islandScopes,
-		ifScopes:               ifScopes,
-		ifLetScopes:            ifLetScopes,
-		whileScopes:            whileScopes,
-		forScopes:              forScopes,
-		matchCaseScopes:        matchCaseScopes,
-		matchExprScopes:        matchExprScopes,
-		catchExprScopes:        catchExprScopes,
-		unsafeScopes:           unsafeScopes,
-		deferScopes:            deferScopes,
-		islandNameByID:         islandNameByID,
-		regionVars:             make(map[string]int),
-		exprRegionTrees:        make(map[frontend.Expr]map[string]int),
-		paramRegionIndex:       make(map[int]int),
-		resourceParamIndex:     make(map[int]int),
-		resourceParamPath:      make(map[int]string),
-		borrowedParamRegion:    make(map[int]string),
-		awaitInvalidatedBorrow: make(map[int]frontend.Position),
-		awaitInvalidatedPath:   make(map[string]frontend.Position),
-		nextExplicitBorrow:     regionExplicitBorrowStart,
-		unknownConflicts:       make(map[string]regionConflict),
-		unknownVars:            make(map[string]bool),
-		reachable:              true,
-		consumedVars:           make(map[string]frontend.Position),
-		maybeConsumedVars:      make(map[string]ownershipJoinConflict),
-		ownershipAliases:       make(map[string]string),
-		borrowedPtrAliases:     make(map[string]string),
-		ownedRegionSliceOwners: make(map[string]string),
-		ownedAllocationSlices:  make(map[string]bool),
-		collectionTakeExprs:    make(map[*frontend.IndexExpr]bool),
-		consumedResources:      make(map[int]frontend.Position),
-		resourceVars:           make(map[string]int),
-		unknownResources:       make(map[int]bool),
-		finalizedResources:     make(map[int]resourceFinalization),
-		pendingDeferredDrops:   make(map[int]deferredDropReservation),
-		nextResourceID:         1,
-		activeIndex:            make(map[int]int),
+		localScopes:                    localScopes,
+		localScopeSets:                 localScopeSets,
+		islandScopes:                   islandScopes,
+		ifScopes:                       ifScopes,
+		ifLetScopes:                    ifLetScopes,
+		whileScopes:                    whileScopes,
+		forScopes:                      forScopes,
+		matchCaseScopes:                matchCaseScopes,
+		matchExprScopes:                matchExprScopes,
+		catchExprScopes:                catchExprScopes,
+		unsafeScopes:                   unsafeScopes,
+		deferScopes:                    deferScopes,
+		islandNameByID:                 islandNameByID,
+		regionVars:                     make(map[string]int),
+		exprRegionTrees:                make(map[frontend.Expr]map[string]int),
+		paramRegionIndex:               make(map[int]int),
+		resourceParamIndex:             make(map[int]int),
+		resourceParamPath:              make(map[int]string),
+		borrowedParamRegion:            make(map[int]string),
+		awaitInvalidatedBorrow:         make(map[int]frontend.Position),
+		awaitInvalidatedPath:           make(map[string]frontend.Position),
+		nextExplicitBorrow:             regionExplicitBorrowStart,
+		unknownConflicts:               make(map[string]regionConflict),
+		unknownVars:                    make(map[string]bool),
+		reachable:                      true,
+		consumedVars:                   make(map[string]frontend.Position),
+		maybeConsumedVars:              make(map[string]ownershipJoinConflict),
+		ownershipAliases:               make(map[string]string),
+		borrowedPtrAliases:             make(map[string]string),
+		ownedRegionSliceOwners:         make(map[string]string),
+		ownedAllocationSlices:          make(map[string]bool),
+		collectionTakeExprs:            make(map[*frontend.IndexExpr]bool),
+		nestedConsumedLengthExprsV12:   make(map[*frontend.FieldAccessExpr]bool),
+		islandCollectionStoresV12:      make(map[*frontend.AssignStmt]bool),
+		islandCollectionTakesV12:       make(map[*frontend.IndexExpr]bool),
+		islandCollectionStoreValuesV12: make(map[*frontend.AssignStmt]frontend.Expr),
+		islandCollectionSlotSourcesV12: make(map[string]string),
+		islandCollectionSlotLeavesV12:  make(map[string]string),
+		consumedResources:              make(map[int]frontend.Position),
+		resourceVars:                   make(map[string]int),
+		unknownResources:               make(map[int]bool),
+		finalizedResources:             make(map[int]resourceFinalization),
+		pendingDeferredDrops:           make(map[int]deferredDropReservation),
+		nextResourceID:                 1,
+		activeIndex:                    make(map[int]int),
 	}
 }
 

@@ -37,12 +37,11 @@ func (f *collectionOwnershipFlowV1) symbolicCollectionSlotV2(
 	return root + "[$" + id.Name + "]", true
 }
 
+// collectionSymbolicIndexNameV2 returns the index name of a symbolic key,
+// without the constant offset of a `b + k` key.
 func collectionSymbolicIndexNameV2(key string) string {
-	_, index, ok := strings.Cut(key, "[$")
-	if !ok || !strings.HasSuffix(index, "]") {
-		return ""
-	}
-	return strings.TrimSuffix(index, "]")
+	name, _, _ := collectionSymbolicKeyPartsV18(key)
+	return name
 }
 
 func (f *collectionOwnershipFlowV1) rejectSymbolicSlotConflictV2(
@@ -53,6 +52,7 @@ func (f *collectionOwnershipFlowV1) rejectSymbolicSlotConflictV2(
 	}
 	for other, hole := range holes {
 		if hole.path == root && other != key &&
+			!collectionSymbolicKeysDisjointV18(key, other) &&
 			(collectionSymbolicIndexNameV2(key) != "" || collectionSymbolicIndexNameV2(other) != "") {
 			return ownershipDiagnosticf(pos, collectionSymbolicAliasDiagnosticV2)
 		}

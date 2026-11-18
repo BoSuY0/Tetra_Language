@@ -42,6 +42,46 @@ func TestManifestMatchesCanonicalV14PatchSet(t *testing.T) {
 	}
 }
 
+func TestManifestAcceptsReversedPatchCopy(t *testing.T) {
+	root := t.TempDir()
+	patchRoot := filepath.Join(root, patchRelativeRoot)
+	if err := os.MkdirAll(patchRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sourceRoot := filepath.Clean(filepath.Join("..", "..", ".."))
+	for i := len(patchNames) - 1; i >= 0; i-- {
+		name := patchNames[i]
+		raw, err := os.ReadFile(filepath.Join(sourceRoot, patchRelativeRoot, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(patchRoot, name), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rootFile, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	rows, err := readPatchRows(int(rootFile.Fd()))
+	if err != nil {
+		t.Fatalf("read reversed patch copy: %v", err)
+	}
+	sourceFile, err := os.Open(sourceRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sourceFile.Close()
+	want, err := readPatchRows(int(sourceFile.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(canonical(rows), canonical(want)) {
+		t.Fatal("reversed patch copy changed the manifest rows")
+	}
+}
+
 func TestManifestRejectsExtraPatchWithoutPublishing(t *testing.T) {
 	root := t.TempDir()
 	patchRoot := filepath.Join(root, "tools", "native-bootstrap", "patches", "rust")

@@ -190,7 +190,7 @@ func (f *canonicalReleaseFunction) islandResultPlansMatchV2(index int, instr ir.
 	return ir.EqualIslandResultPlansV2(instr.IslandResultPlansV2, f.leafPlanSites[index].islandResults)
 }
 
-func verifyIslandResultSlotsV2(fn ir.IRFunc, index int, instr ir.IRInstr) error {
+func verifyIslandResultSlotsV2(fn ir.IRFunc, index int, instr *ir.IRInstr) error {
 	if len(instr.IslandResultPlansV2) == 0 {
 		return nil
 	}

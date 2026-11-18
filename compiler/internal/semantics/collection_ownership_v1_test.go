@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/module"
 )
 
 func TestCollectionOwnershipRejectsUnsoundSlotMovesV1(t *testing.T) {
@@ -247,6 +248,105 @@ func main() -> Int:
 			}
 			if _, err := checkReleaseDataflowLaneV1(program, true); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// checkCollectionOwnershipV2 runs the explicit V2 release lane, the only lane
+// that admits closure-record collections, so a slot restore in a leafless
+// element reaches the hole-walker put.
+func checkCollectionOwnershipV2(t *testing.T, source string) error {
+	t.Helper()
+	file, err := frontend.ParseFile([]byte(source), "collection-ownership.tetra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = CheckWorldOpt(&module.World{
+		EntryModule: file.Module, Files: []*frontend.FileAST{file},
+		ByModule: map[string]*frontend.FileAST{file.Module: file},
+	}, CheckOptions{
+		RequireMain: true, CanonicalAggregateReleaseV1: true, ExplicitMemoryRuntimeV2: true,
+	})
+	return err
+}
+
+// A take that opens a collection hole fires when the taken element type owns
+// collection leaves; the restoring put must close that hole on the same
+// predicate. A leafless element (an Int-capturing closure record) reports no
+// layout leaf, so before the symmetry fix its restore was skipped and a second
+// read failed "collection element is already empty". The leaf-bearing element
+// (a String capture) already recorded its restore and stays admitted.
+func TestCollectionOwnershipLeaflessSlotRestoreV1(t *testing.T) {
+	const holder = `struct Holder:
+    cb: fn() -> Int
+`
+	body := func(capture string) string {
+		return holder + `func main() -> Int uses alloc, mem:
+` + capture + `    var values: []Holder = core.collection_new<Holder>(1)
+    values[0] = Holder(cb: callback)
+    let taken: Holder = values[0]
+    let r: Int = taken.cb()
+    values[0] = taken
+    return values[0].cb() + r - 6
+`
+	}
+	for _, test := range []struct{ name, capture string }{
+		{"leafless int capture", `    let k: Int = 3
+    let callback: fn() -> Int = fn() -> Int:
+        return k
+`},
+		{"leaf-bearing string capture", `    let text: String = "abc".copy()
+    let callback: fn() -> Int = fn() -> Int:
+        return text.len
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := checkCollectionOwnershipV2(t, body(test.capture)); err != nil {
+				t.Fatalf("Check = %v, want admitted", err)
+			}
+		})
+	}
+}
+
+// A borrow callee that observes the same collection element twice without a
+// take-restore (`values[0].cb() + values[0].cb()`) is not a hole-walker restore
+// and stays refused by the enum-collection take check (owned by
+// collection_enum_source_v8.go, outside this lane). The leafless-slot restore
+// symmetry fix must not admit this double-observe shape; it keeps a correct
+// typed refusal for both the leafless Int capture and the leaf-bearing String
+// capture.
+func TestCollectionOwnershipDoubleObserveBorrowRefusedV1(t *testing.T) {
+	const holder = `struct Holder:
+    cb: fn() -> Int
+func run(values: borrow []Holder) -> Int:
+    return values[0].cb() + values[0].cb()
+`
+	body := func(capture string) string {
+		return holder + `func main() -> Int uses alloc, mem:
+` + capture + `    var values: []Holder = core.collection_new<Holder>(1)
+    values[0] = Holder(cb: callback)
+    return run(values) - 6
+`
+	}
+	const want = "enum collection take requires a locally initialized stable slot"
+	for _, test := range []struct{ name, capture string }{
+		{"leafless int capture", `    let k: Int = 3
+    let callback: fn() -> Int = fn() -> Int:
+        return k
+`},
+		{"leaf-bearing string capture", `    let text: String = "abc".copy()
+    let callback: fn() -> Int = fn() -> Int:
+        return text.len
+`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := checkCollectionOwnershipV2(t, body(test.capture))
+			if err == nil {
+				t.Fatalf("Check = nil, want refused with %q", want)
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("Check = %v, want refusal containing %q", err, want)
 			}
 		})
 	}

@@ -324,6 +324,17 @@ func (l *lowerer) erasedClosureCompositeTokenV10(expr frontend.Expr, path string
 	if !aggregate && !carrier {
 		return 0, false
 	}
+	if aggregate {
+		leaves, supported := semantics.ClosureAggregateLeavesV10(typ, l.types)
+		for _, leaf := range leaves {
+			if supported && leaf.Path == path {
+				resource := joinIslandSlicePath(root, leaf.ResourcePath)
+				if token, found := l.islandSliceOwnerTokens[resource]; found {
+					return token, true
+				}
+			}
+		}
+	}
 	for _, binding := range l.canonicalRelease.bindings {
 		if binding.composite && binding.localName == root && binding.binding.TypeName == typ {
 			if leaf, found := canonicalReleaseLeafForPath(binding.leaves, path); found &&

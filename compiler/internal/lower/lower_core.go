@@ -540,6 +540,7 @@ func collectOwnedThrowSummaries(
 		}
 		out[fn.Name] = summary
 	}
+	out = refineThrowingOwnedErrorSummariesV12(checked, out)
 	if len(out) == 0 {
 		return nil
 	}
@@ -3966,14 +3967,10 @@ func lowerCheckedFuncWithOptions(
 	if physicalOwnerTokenABI != nil {
 		abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
 	}
-	instrCapacity := estimateLoweredIRInstrCapacity(fn.Decl.Body)
-	if policy.hasBudget {
-		// Budget guards preserve the live stack around most emitted
-		// instructions. Reserve their additional instruction capacity too.
-		instrCapacity *= 4
-	}
+	scratch := takeInstrScratch()
 	l := &lowerer{
-		instrs:                     make([]ir.IRInstr, 0, instrCapacity),
+		instrs:                     scratch.instrs,
+		functionName:               fn.Name,
 		locals:                     fn.Locals,
 		actorState:                 fn.ActorState,
 		globals:                    globals,
@@ -4011,6 +4008,8 @@ func lowerCheckedFuncWithOptions(
 		canonicalRelease:           canonicalRelease,
 		aggregateDropOwners:        fn.AggregateDropOwners,
 
+		surfaceTextTemplateOrdinalsV1: fn.SurfaceTextTemplateOrdinalsV1,
+
 		consumeArgTemporariesV2: newConsumeArgTemporaryLoweringV2(
 			semantics.BorrowArgTemporaryStorageV2(fn),
 		),
@@ -4041,14 +4040,21 @@ func lowerCheckedFuncWithOptions(
 		callResultMemoryRawBorrows: map[*frontend.CallExpr]memoryRawBorrowBindingV1{},
 		physicalOwnerTokenABI:      physicalOwnerTokenABI,
 		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
+		explicitMemoryRuntimeV2:    fn.ExplicitMemoryRuntimeV2,
 		memoryDomainLocal:          -1,
 		allocatorAuthorityLocal:    -1,
+		privacyContextBaseLocal:    -1,
 		target:                     opt.Target,
 		trackIslandSliceOwners: stmtsContainExplicitIslandFinalizer(fn.Decl.Body) ||
 			physicalOwnerTokenABI != nil &&
 				len(physicalOwnerTokenABI.contract.OwnerTokens.Lanes) != 0 ||
 			opt.PhysicalOwnerTokenABI,
 	}
+	// The function keeps a copy; the buffer goes back on every way out.
+	defer func() {
+		scratch.giveBack(l.instrs)
+		l.instrs = nil
+	}()
 	if physicalOwnerTokenABI != nil &&
 		physicalOwnerTokenABI.contract.RequiresMemDomain {
 		l.memoryDomainLocal = physicalMetadataLocalSlot(
@@ -4060,6 +4066,13 @@ func lowerCheckedFuncWithOptions(
 				physicalOwnerTokenABI,
 				physicalOwnerTokenABI.contract.AllocatorAuthoritySlot,
 			)
+	}
+	if physicalOwnerTokenABI != nil &&
+		physicalOwnerTokenABI.contract.RequiresPrivacyContext {
+		l.privacyContextBaseLocal = physicalMetadataLocalSlot(
+			physicalOwnerTokenABI,
+			physicalOwnerTokenABI.contract.PrivacyContextBaseSlot,
+		)
 	}
 	if err := l.installLinuxX64ParamRawPointerBounds(
 		fn,
@@ -4179,15 +4192,11 @@ func lowerCheckedFuncWithOptions(
 			err,
 		)
 	}
-	instrs := l.instrs
 	if len(l.islandSliceTokenInits) != 0 {
 		l.canonicalRelease.shiftCollectionNestedSitesV7(policyPrefixEnd, len(l.islandSliceTokenInits))
 		l.canonicalRelease.shiftLeafPlanSitesV1(policyPrefixEnd, len(l.islandSliceTokenInits))
-		instrs = make([]ir.IRInstr, 0, len(l.islandSliceTokenInits)+len(l.instrs))
-		instrs = append(instrs, l.instrs[:policyPrefixEnd]...)
-		instrs = append(instrs, l.islandSliceTokenInits...)
-		instrs = append(instrs, l.instrs[policyPrefixEnd:]...)
 	}
+	instrs := loweredInstrs(l.instrs, policyPrefixEnd, l.islandSliceTokenInits)
 	if checkedFunctionUsesMemoryLanguageV1(fn, sig, types) {
 		if len(instrs) == 0 {
 			return ir.IRFunc{}, fmt.Errorf(
@@ -4227,6 +4236,22 @@ func lowerCheckedFuncWithOptions(
 			physicalOwnerTokenABI.contract.RequiresMemDomain,
 		MemoryDomainLocal:       l.memoryDomainLocal,
 		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+		RequiresPrivacyContext: physicalOwnerTokenABI != nil &&
+			physicalOwnerTokenABI.contract.RequiresPrivacyContext,
+		PrivacyContextBaseLocal: func() int {
+			if physicalOwnerTokenABI == nil ||
+				!physicalOwnerTokenABI.contract.RequiresPrivacyContext {
+				return 0
+			}
+			return l.privacyContextBaseLocal
+		}(),
+		PrivacyContextDigest: func() string {
+			if physicalOwnerTokenABI == nil ||
+				!physicalOwnerTokenABI.contract.RequiresPrivacyContext {
+				return ""
+			}
+			return physicalOwnerTokenABI.contract.PrivacyCallABIContract
+		}(),
 		SourceValueBaseLocal:    physicalSourceValueBaseSlot(physicalOwnerTokenABI),
 		ParamScalarKinds:        paramScalarKinds,
 		LocalScalarKinds:        localScalarKinds,
@@ -4319,6 +4344,12 @@ func markLinuxX64CallABIMetadataScalarKindsV3(
 	if abi.contract.RequiresMemDomain {
 		mark(physicalMetadataLocalSlot(abi, abi.contract.MemoryDomainSlot))
 		mark(physicalMetadataLocalSlot(abi, abi.contract.AllocatorAuthoritySlot))
+	}
+	if abi.contract.RequiresPrivacyContext {
+		base := physicalMetadataLocalSlot(abi, abi.contract.PrivacyContextBaseSlot)
+		for slot := 0; slot < callabi.LinuxX64PrivacyContextSlotCountV3; slot++ {
+			mark(base + slot)
+		}
 	}
 	for _, bounds := range abi.contract.RawPointerBounds {
 		mark(physicalMetadataLocalSlot(abi, bounds.BaseSlot))
@@ -5504,6 +5535,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if slots != l.throwErrorSlots {
 			return fmt.Errorf("%s: throw slot mismatch", frontend.FormatPos(s.At))
 		}
+		if local, zero := l.lowerThrowingOwnedErrorPayloadFreeThrowV14(
+			s.Value, hasTransferToken || transferRef.PlanID != "",
+		); zero {
+			transferTokenLocal, hasTransferToken = local, true
+		}
 		transferTokenLocal, hasTransferToken, err = l.emitLinuxX64ThrowErrorSuffixV3(
 			s.Value,
 			s.At,
@@ -5622,6 +5658,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.cleanupIslandSliceLocals = l.cleanupIslandSliceLocals[:len(l.cleanupIslandSliceLocals)-1]
 	case *frontend.LetStmt:
 		if handled, err := l.emitCollectionEnumLocalV7(s); handled {
+			return err
+		}
+		if handled, err := l.emitGlobalOwnedImageStringLetV12(s); handled {
 			return err
 		}
 		if handled, err := l.emitOptionalRootLetV2(s); handled {
@@ -5922,6 +5961,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		} else if handled {
 			return nil
 		}
+		if handled, err := l.emitGlobalOwnedImageStringReplacementV12(s, target); handled {
+			return err
+		}
 		if handled, err := l.emitOptionalRootReplacementV2(s); handled {
 			return err
 		}
@@ -5989,7 +6031,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				}
 			}
 		}
-		if assignmentRelease.produceRef.PlanID != "" {
+		if assignmentRelease.produceRef.PlanID != "" && !assignmentRelease.reinitAfterMoveV16 {
+			skip, guarded, err := l.beginGlobalOwnedImageStringReleaseV12(
+				assignmentRelease.dropRef, assignmentRelease.dropTokenLocal, s.At,
+			)
+			if err != nil {
+				return err
+			}
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: target.Base, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: target.Base + 1, Pos: s.At})
 			l.emit(ir.IRInstr{
@@ -6009,6 +6057,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				assignmentRelease.dropTokenLocal,
 				s.At,
 			))
+			l.endGlobalOwnedImageStringReleaseV12(skip, guarded, s.At)
+		}
+		if assignmentRelease.produceRef.PlanID != "" {
 			l.emit(ir.IRInstr{
 				Kind:                ir.IRLoadLocal,
 				Local:               assignmentRelease.transferTokenLocal,
@@ -6653,6 +6704,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 
 type lowerer struct {
 	instrs                     []ir.IRInstr
+	functionName               string
 	locals                     map[string]semantics.LocalInfo
 	actorState                 map[string]semantics.ActorStateField
 	globals                    map[string]semantics.GlobalInfo
@@ -6702,6 +6754,9 @@ type lowerer struct {
 	islandSliceOwnerTokens     map[string]int
 	islandSliceTokenInits      []ir.IRInstr
 	aggregateDropOwners        map[*frontend.DropStmt][]string
+
+	surfaceTextTemplateOrdinalsV1 map[*frontend.CallExpr]uint32
+
 	callResultOwnerTokens      map[*frontend.CallExpr]int
 	collectionTakeOwnerTokens  map[*frontend.IndexExpr]int
 	callResultLeafOwnerTokens  map[*frontend.CallExpr]map[string]int
@@ -6709,8 +6764,10 @@ type lowerer struct {
 	callResultMemoryRawBorrows map[*frontend.CallExpr]memoryRawBorrowBindingV1
 	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
 	physicalOwnerTokenEnabled  bool
+	explicitMemoryRuntimeV2    bool
 	memoryDomainLocal          int
 	allocatorAuthorityLocal    int
+	privacyContextBaseLocal    int
 	target                     string
 	trackIslandSliceOwners     bool
 	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
@@ -6760,6 +6817,9 @@ type ownedAllocCleanup struct {
 	layoutID                    string
 	domain                      ir.IROwnershipDomain
 	releaseKind                 ir.IRReleaseKind
+	releasePlan                 ir.IRReleasePlanRefV1
+	ownerTokenLocal             int
+	hasOwnerToken               bool
 }
 
 type catchRelayLocalCleanupPlan struct {
@@ -6920,7 +6980,13 @@ func (l *lowerer) enumLocalOwnerForOwnedSlot(
 	if local < 0 {
 		return semantics.LocalInfo{}, 0, false
 	}
-	for _, info := range l.locals {
+	names := make([]string, 0, len(l.locals))
+	for name := range l.locals {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		info := l.locals[name]
 		if local < info.Base || local >= info.Base+info.SlotCount {
 			continue
 		}
@@ -7480,7 +7546,13 @@ func (l *lowerer) clearIslandSliceLocalTree(
 	prefix string,
 	pos frontend.Position,
 ) {
-	for path, tokenLocal := range l.islandSliceOwnerTokens {
+	paths := make([]string, 0, len(l.islandSliceOwnerTokens))
+	for path := range l.islandSliceOwnerTokens {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		tokenLocal := l.islandSliceOwnerTokens[path]
 		if path != prefix && !strings.HasPrefix(path, prefix+".") {
 			continue
 		}
@@ -7526,6 +7598,13 @@ func (l *lowerer) bindIslandSliceLocalTree(
 	if call, ok := expr.(*frontend.CallExpr); ok {
 		handled, err := l.bindIslandSliceTreeFromCallSummary(path, typeName, call)
 		if handled || err != nil {
+			return err
+		}
+		if handled, err := l.bindThrowingClosureFrameCallTokensV12(
+			path,
+			typeName,
+			call,
+		); handled || err != nil {
 			return err
 		}
 		if handled, err := l.bindAggregateCallLeafTokensV1(path, call); handled || err != nil {
@@ -8672,6 +8751,9 @@ func (l *lowerer) emitClearIslandSliceLocalsForFreeExpr(
 		sort.Strings(names)
 		for _, name := range names {
 			tokenLocal := l.islandSliceOwnerTokens[name]
+			if !l.islandScopedSliceTokenV12(name, tokenLocal) {
+				continue
+			}
 			skipLabel := l.newLabel()
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: tokenLocal, Pos: pos})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: ownerBase, Pos: pos})
@@ -8823,121 +8905,6 @@ func stmtsContainExplicitIslandFinalizer(stmts []frontend.Stmt) bool {
 	return false
 }
 
-func estimateLoweredIRInstrCapacity(stmts []frontend.Stmt) int {
-	statementCount := 0
-	expressionCount := 0
-	var visitExpr func(frontend.Expr)
-	visitExpr = func(expr frontend.Expr) {
-		if expr == nil {
-			return
-		}
-		expressionCount++
-		switch e := expr.(type) {
-		case *frontend.BinaryExpr:
-			visitExpr(e.Left)
-			visitExpr(e.Right)
-		case *frontend.UnaryExpr:
-			visitExpr(e.X)
-		case *frontend.TryExpr:
-			visitExpr(e.X)
-		case *frontend.AwaitExpr:
-			visitExpr(e.X)
-		case *frontend.CallExpr:
-			for _, arg := range e.Args {
-				visitExpr(arg)
-			}
-		case *frontend.StructLitExpr:
-			for _, field := range e.Fields {
-				visitExpr(field.Value)
-			}
-		case *frontend.FieldAccessExpr:
-			visitExpr(e.Base)
-		case *frontend.IndexExpr:
-			visitExpr(e.Base)
-			visitExpr(e.Index)
-		case *frontend.MatchExpr:
-			visitExpr(e.Value)
-			for _, matchCase := range e.Cases {
-				visitExpr(matchCase.Pattern)
-				visitExpr(matchCase.Guard)
-				visitExpr(matchCase.Value)
-			}
-		case *frontend.CatchExpr:
-			visitExpr(e.Call)
-			for _, catchCase := range e.Cases {
-				visitExpr(catchCase.Pattern)
-				visitExpr(catchCase.Guard)
-				visitExpr(catchCase.Value)
-			}
-		}
-	}
-	var visit func([]frontend.Stmt)
-	visit = func(block []frontend.Stmt) {
-		for _, stmt := range block {
-			statementCount++
-			switch s := stmt.(type) {
-			case *frontend.PrintStmt:
-				visitExpr(s.Value)
-			case *frontend.ReturnStmt:
-				visitExpr(s.Value)
-			case *frontend.ThrowStmt:
-				visitExpr(s.Value)
-			case *frontend.IfStmt:
-				visitExpr(s.Cond)
-				visit(s.Then)
-				visit(s.Else)
-			case *frontend.IfLetStmt:
-				visitExpr(s.Pattern)
-				visitExpr(s.Value)
-				visit(s.Then)
-				visit(s.Else)
-			case *frontend.WhileStmt:
-				visitExpr(s.Cond)
-				visit(s.Body)
-			case *frontend.ForRangeStmt:
-				visitExpr(s.Start)
-				visitExpr(s.End)
-				visitExpr(s.Iterable)
-				visit(s.Body)
-			case *frontend.MatchStmt:
-				visitExpr(s.Value)
-				for _, matchCase := range s.Cases {
-					visitExpr(matchCase.Pattern)
-					visitExpr(matchCase.Guard)
-					visit(matchCase.Body)
-				}
-			case *frontend.UnsafeStmt:
-				visit(s.Body)
-			case *frontend.IslandStmt:
-				visitExpr(s.Size)
-				visit(s.Body)
-			case *frontend.DeferStmt:
-				visit(s.Body)
-			case *frontend.LetStmt:
-				visitExpr(s.Value)
-			case *frontend.AssignStmt:
-				visitExpr(s.Target)
-				visitExpr(s.Value)
-				visitExpr(s.CompoundValue)
-			case *frontend.FreeStmt:
-				visitExpr(s.Value)
-			case *frontend.DropStmt:
-				visitExpr(s.Value)
-			case *frontend.ExprStmt:
-				visitExpr(s.Expr)
-			case *frontend.ExpectStmt:
-				visitExpr(s.Cond)
-			}
-		}
-	}
-	visit(stmts)
-	capacity := statementCount*4 + expressionCount*2
-	if capacity < 16 {
-		return 16
-	}
-	return capacity
-}
-
 func islandScopedSliceLocalNames(stmts []frontend.Stmt) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -9083,6 +9050,21 @@ func (l *lowerer) emitOwnedAllocCleanupBody(
 	pos frontend.Position,
 ) {
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.local, Pos: pos})
+	if cleanup.hasOwnerToken {
+		l.emit(l.canonicalAllocationReleaseInstr(
+			ir.IRDropOwned,
+			cleanup.releasePlan,
+			cleanup.ownerTokenLocal,
+			pos,
+		))
+		l.emit(l.canonicalAllocationReleaseInstr(
+			ir.IRReleaseAllocation,
+			cleanup.releasePlan,
+			cleanup.ownerTokenLocal,
+			pos,
+		))
+		return
+	}
 	l.emit(ir.IRInstr{
 		Kind:            ir.IRDropOwned,
 		LayoutID:        cleanup.layoutID,
@@ -9138,6 +9120,21 @@ func (l *lowerer) emitOwnedAllocCleanupBodyRaw(
 	pos frontend.Position,
 ) {
 	l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.local, Pos: pos})
+	if cleanup.hasOwnerToken {
+		l.emitRaw(l.canonicalAllocationReleaseInstr(
+			ir.IRDropOwned,
+			cleanup.releasePlan,
+			cleanup.ownerTokenLocal,
+			pos,
+		))
+		l.emitRaw(l.canonicalAllocationReleaseInstr(
+			ir.IRReleaseAllocation,
+			cleanup.releasePlan,
+			cleanup.ownerTokenLocal,
+			pos,
+		))
+		return
+	}
 	l.emitRaw(ir.IRInstr{
 		Kind:            ir.IRDropOwned,
 		LayoutID:        cleanup.layoutID,
@@ -11591,14 +11588,16 @@ func VerifyFunc(fn ir.IRFunc) error {
 			err,
 		)
 	}
-	if fn.RequiresMemDomain {
+	if fn.RequiresMemDomain || fn.RequiresPrivacyContext {
 		if !fn.RequiresCallABIDigest || fn.CallABIDigest == "" ||
 			fn.LogicalCallABIDigest == "" {
 			return irVerifierError(
-				"ir verifier: %s memory CallABI v3 identity is incomplete",
+				"ir verifier: %s authority-bearing CallABI v3 identity is incomplete",
 				fn.Name,
 			)
 		}
+	}
+	if fn.RequiresMemDomain {
 		if fn.MemoryDomainLocal < 0 || fn.AllocatorAuthorityLocal < 0 ||
 			fn.AllocatorAuthorityLocal != fn.MemoryDomainLocal+1 ||
 			fn.AllocatorAuthorityLocal >= fn.ParamSlots {
@@ -11648,7 +11647,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 		}
 	}
 	labels := make(map[int]int)
-	for i, instr := range fn.Instrs {
+	for i := range fn.Instrs {
+		instr := &fn.Instrs[i]
 		if instr.Kind != ir.IRLabel {
 			continue
 		}
@@ -11672,7 +11672,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 		rawBorrowProtectedLocals[key.base] = -1
 		rawBorrowProtectedLocals[key.usable] = -1
 	}
-	for i, instr := range fn.Instrs {
+	for i := range fn.Instrs {
+		instr := &fn.Instrs[i]
 		if instr.Kind != ir.IRMemoryRawBorrowV1 &&
 			instr.Kind != ir.IRMemorySliceU8BorrowV1 {
 			continue
@@ -11721,8 +11722,12 @@ func VerifyFunc(fn ir.IRFunc) error {
 		}
 		rawBorrowProducers[key] = i
 	}
-	for i, instr := range fn.Instrs {
-		if _, _, known := stackEffect(instr); !known {
+	for i := range fn.Instrs {
+		instr := &fn.Instrs[i]
+		if err := ir.ValidateSurfaceTextCallAtV1(instr); err != nil {
+			return verifyError(fn, i, "%v", err)
+		}
+		if _, _, known := stackEffectAt(instr); !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
 		}
 		if err := verifyAsyncSuspendPointV1(fn, i, instr); err != nil {
@@ -11936,12 +11941,13 @@ func VerifyFunc(fn ir.IRFunc) error {
 					instr.Name,
 				)
 			}
-			if instr.RequiresMemDomain &&
+			if (instr.RequiresMemDomain || instr.RequiresPrivacyContext) &&
+				instr.SurfaceTextIntrinsicV1 == nil &&
 				(instr.CallABIDigest == "" || instr.LogicalCallABIDigest == "") {
 				return verifyError(
 					fn,
 					i,
-					"call %q has incomplete Memory CallABI v3 identity",
+					"call %q has incomplete authority-bearing CallABI v3 identity",
 					instr.Name,
 				)
 			}
@@ -11980,6 +11986,26 @@ func VerifyFunc(fn ir.IRFunc) error {
 					fn,
 					i,
 					"call %q has process-root reacquisition without Memory CallABI v3",
+					instr.Name,
+				)
+			}
+			if instr.RequiresPrivacyContext &&
+				(!fn.RequiresPrivacyContext ||
+					instr.PrivacyContextBaseLocal != fn.PrivacyContextBaseLocal ||
+					instr.PrivacyContextDigest != callabi.PrivacyCallABIContractDigestV1) {
+				return verifyError(
+					fn,
+					i,
+					"call %q does not use the caller's authenticated privacy context",
+					instr.Name,
+				)
+			}
+			if !instr.RequiresPrivacyContext &&
+				(instr.PrivacyContextBaseLocal != 0 || instr.PrivacyContextDigest != "") {
+				return verifyError(
+					fn,
+					i,
+					"call %q carries privacy metadata without privacy authority",
 					instr.Name,
 				)
 			}
@@ -12088,8 +12114,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 		seen[cur.idx] = true
 		heights[cur.idx] = cur.height
 
-		instr := fn.Instrs[cur.idx]
-		pop, push, known := stackEffect(instr)
+		instr := &fn.Instrs[cur.idx]
+		pop, push, known := stackEffectAt(instr)
 		if !known {
 			return verifyError(fn, cur.idx, "unknown instruction kind %d", instr.Kind)
 		}
@@ -12145,7 +12171,7 @@ func VerifyFunc(fn ir.IRFunc) error {
 	return nil
 }
 
-func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr ir.IRInstr) error {
+func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr *ir.IRInstr) error {
 	if instr.Kind != ir.IRCollectionMakeV1 && instr.Kind != ir.IRCollectionLoadV1 &&
 		instr.Kind != ir.IRCollectionTakeV1 && instr.Kind != ir.IRCollectionPutV1 &&
 		(instr.Kind != ir.IRDropOwned || instr.CollectionStride == 0) {
@@ -12184,8 +12210,25 @@ func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr ir.IRInstr) er
 		return nil
 	}
 	leaves := len(instr.CollectionLiveOffsets)
-	if leaves == 0 {
+	if leaves == 0 && !collectionLeaflessEnumInstrV15(*instr) {
 		return verifyError(fn, index, "owned collection element has no live-state table")
+	}
+	if len(instr.CollectionIslandLeavesV12) != 0 {
+		if len(instr.CollectionIslandLeavesV12) != leaves ||
+			instr.CollectionOptionalV4 != nil || instr.CollectionEnumV7 != nil ||
+			instr.CollectionNestedV7 != nil {
+			return verifyError(fn, index, "invalid Island collection authority layout")
+		}
+		islands := 0
+		for _, island := range instr.CollectionIslandLeavesV12 {
+			if island {
+				islands++
+			}
+		}
+		if islands != 1 || instr.Kind == ir.IRCollectionLoadV1 ||
+			instr.Kind == ir.IRCollectionPutV1 && !instr.CollectionPutEmptyOnly {
+			return verifyError(fn, index, "invalid Island collection transport")
+		}
 	}
 	if len(instr.CollectionValueOffsets) != leaves ||
 		len(instr.CollectionTokenOffsets) != leaves {
@@ -12263,9 +12306,9 @@ func validCallABIDigestV3(digest string) bool {
 	return err == nil && len(decoded) == 32
 }
 
-func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr ir.IRInstr) error {
+func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr *ir.IRInstr) error {
 	if !instr.HasAsyncSuspendPoint {
-		if !asyncSuspendPointIsZeroV1(instr.AsyncSuspendPoint) {
+		if !asyncSuspendPointIsZeroV1(&instr.AsyncSuspendPoint) {
 			return verifyError(fn, index, "async suspend metadata lacks its presence bit")
 		}
 		return nil
@@ -12309,7 +12352,7 @@ func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr ir.IRInstr) error 
 	return nil
 }
 
-func asyncSuspendPointIsZeroV1(point ir.IRAsyncSuspendPointV1) bool {
+func asyncSuspendPointIsZeroV1(point *ir.IRAsyncSuspendPointV1) bool {
 	return point.Schema == "" && point.ResumeOwnerSource == "" &&
 		!point.FrameStoresMemoryBinding && !point.ResumeReacquiresMemoryBinding &&
 		point.MemoryProviderDigest == ([32]byte{}) &&
@@ -12411,7 +12454,8 @@ func verifyError(fn ir.IRFunc, idx int, format string, args ...interface{}) erro
 }
 
 func verifyKnownCallSignatures(fn ir.IRFunc, funcSigs map[string]ir.IRFunc) error {
-	for i, instr := range fn.Instrs {
+	for i := range fn.Instrs {
+		instr := &fn.Instrs[i]
 		if instr.Kind != ir.IRCall {
 			continue
 		}
@@ -12436,6 +12480,16 @@ func verifyKnownCallSignatures(fn ir.IRFunc, funcSigs map[string]ir.IRFunc) erro
 				fn,
 				i,
 				"call %q Memory CallABI requirement mismatch",
+				instr.Name,
+			)
+		}
+		if instr.RequiresPrivacyContext != target.RequiresPrivacyContext ||
+			instr.RequiresPrivacyContext &&
+				instr.PrivacyContextDigest != target.PrivacyContextDigest {
+			return verifyError(
+				fn,
+				i,
+				"call %q privacy CallABI requirement mismatch",
 				instr.Name,
 			)
 		}
@@ -12472,8 +12526,9 @@ func exactRuntimeCallSignatureV1(name string) (runtimeabi.Signature, bool) {
 
 func verifyLinearEmitterStack(fn ir.IRFunc) error {
 	height := 0
-	for i, instr := range fn.Instrs {
-		pop, push, known := stackEffect(instr)
+	for i := range fn.Instrs {
+		instr := &fn.Instrs[i]
+		pop, push, known := stackEffectAt(instr)
 		if !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
 		}
@@ -12782,6 +12837,12 @@ func matchesBudgetGuardAt(fn ir.IRFunc, idx int, policy ir.IRPolicy, cost int32)
 }
 
 func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
+	return stackEffectAt(&instr)
+}
+
+// stackEffectAt reads the instruction in place. An IRInstr is larger than
+// 1.6 KB, so the verifier must not copy one per question it asks.
+func stackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) {
 	switch instr.Kind {
 	case ir.IRWrite:
 		return 2, 0, true

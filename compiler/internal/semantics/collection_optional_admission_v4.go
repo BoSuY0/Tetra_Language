@@ -13,6 +13,9 @@ func prepareCollectionOptionalLocalTypesV4(
 	if fn == nil || !opt.CanonicalAggregateReleaseV1 || !opt.ExplicitMemoryRuntimeV2 {
 		return nil
 	}
+	if err := seedOptionalFieldCollectionsFromBodyV20(fn, types, module, imports); err != nil {
+		return err
+	}
 	seed := func(ref frontend.TypeRef, collection bool) error {
 		name, err := resolveTypeName(&ref, module, imports)
 		if err != nil {
@@ -116,6 +119,7 @@ func prepareCollectionOptionalLocalTypesV4(
 		return err
 	}
 	prepareInlineEnumElementPutsV10(fn, types, module, imports)
+	prepareInlineCollectionCallPutsV15(fn, types, module, imports)
 	return prepareCollectionEnumViewNamesV8(fn, types, module, imports)
 }
 
@@ -181,6 +185,9 @@ func validateCollectionOptionalPutBirthsV4(
 				case *frontend.CallExpr:
 					sig, resolved := f.funcs[value.Name]
 					optional := f.types[f.locals[source.Name].TypeName]
+					if optional != nil && collectionOptionalStringCopyBirthV4(value, optional.ElemType) {
+						continue
+					}
 					if !resolved || optional == nil || sig.ReturnType != optional.ElemType ||
 						sig.ReturnOwnership == "borrow" || sig.ThrowsType != "" {
 						return ownershipDiagnosticf(
@@ -219,4 +226,14 @@ func validateCollectionOptionalPutBirthsV4(
 		return nil
 	}
 	return walk(fn.Body)
+}
+
+// collectionOptionalStringCopyBirthV4 admits `let a: String? = s.copy()` as
+// the birth of a String optional slot source: the copy is a fresh owned
+// allocation, exactly like a direct heap slice call.
+func collectionOptionalStringCopyBirthV4(call *frontend.CallExpr, elemType string) bool {
+	if elemType != "str" || len(call.Args) != 1 {
+		return false
+	}
+	return call.Name == "core.string_copy" || call.Name == "__method.copy"
 }

@@ -77,6 +77,8 @@ func TestCollectionFieldBirthV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
+	// Every row is a parallel soak leaf; see parallel_slots_v13_test.go.
+	t.Parallel()
 	tests := []struct {
 		name   string
 		source string
@@ -367,6 +369,7 @@ func step() -> Int uses alloc, mem:
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			parallelSoakV13(t)
 			dir := t.TempDir()
 			sourcePath := filepath.Join(dir, "main.tetra")
 			if err := os.WriteFile(sourcePath, []byte(test.source), 0o644); err != nil {
@@ -401,6 +404,7 @@ func TestCollectionFieldBirthDropReleasesOnceV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
+	parallelSoakV13(t)
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(sourcePath, []byte(collectionFieldBirthDropLoopV1), 0o644); err != nil {
@@ -425,6 +429,8 @@ func TestCollectionFieldBirthDefaultLaneV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
+	// Every row is a parallel soak leaf; see parallel_slots_v13_test.go.
+	t.Parallel()
 	for _, test := range []struct {
 		name, source string
 		admitted     bool
@@ -444,6 +450,7 @@ func step() -> Int uses alloc, mem:
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			parallelSoakV13(t)
 			dir := t.TempDir()
 			sourcePath := filepath.Join(dir, "main.tetra")
 			if err := os.WriteFile(sourcePath, []byte(test.source), 0o644); err != nil {
@@ -473,7 +480,7 @@ func step() -> Int uses alloc, mem:
 func runCollectionFieldBirthCappedV1(t *testing.T, binaryPath string) {
 	t.Helper()
 	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 1600000, maxResidentKB)
+	runSoakRSSV13(t, t.Name(), binaryPath, 1600000, maxResidentKB)
 }
 
 func assertCollectionFieldBirthReleasedOnceV1(t *testing.T, reportPath string) {

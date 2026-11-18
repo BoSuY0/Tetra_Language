@@ -49,6 +49,9 @@ type IRFunc struct {
 	RequiresMemDomain       bool
 	MemoryDomainLocal       int
 	AllocatorAuthorityLocal int
+	RequiresPrivacyContext  bool   `json:",omitempty"`
+	PrivacyContextBaseLocal int    `json:",omitempty"`
+	PrivacyContextDigest    string `json:",omitempty"`
 	SourceValueBaseLocal    int
 	ParamScalarKinds        []IRScalarKindV1
 	LocalScalarKinds        []IRScalarKindV1
@@ -474,6 +477,11 @@ type IRInstr struct {
 	RequiresMemDomain                  bool
 	MemoryDomainLocal                  int
 	AllocatorAuthorityLocal            int
+	RequiresPrivacyContext             bool   `json:",omitempty"`
+	PrivacyContextBaseLocal            int    `json:",omitempty"`
+	PrivacyContextDigest               string `json:",omitempty"`
+	PrivacyTemplateOrdinal             uint32 `json:",omitempty"`
+	HasPrivacyTemplateOrdinal          bool   `json:",omitempty"`
 	ReacquiresProcessRootMemoryBinding bool
 	// MemoryRawBaseLocal and MemoryRawUsableLocal identify the immutable
 	// compiler-owned snapshot produced by IRMemoryRawBorrowV1 or
@@ -509,6 +517,7 @@ type IRInstr struct {
 	CollectionValueOffsets       []uint32
 	CollectionTokenOffsets       []uint32
 	CollectionLiveOffsets        []uint32
+	CollectionIslandLeavesV12    []bool `json:",omitempty"`
 	CollectionValueLocals        []int
 	CollectionTokenLocals        []int
 	CollectionLengthLocal        int
@@ -523,6 +532,7 @@ type IRInstr struct {
 	BlobStorage                  IRBlobStorageV1
 	Pos                          frontend.Position
 	RequirementUses              IRRequirementUseV1
+	SurfaceTextIntrinsicV1       *IRSurfaceTextIntrinsicV1 `json:",omitempty"`
 	HasAsyncSuspendPoint         bool
 	AsyncSuspendPoint            IRAsyncSuspendPointV1
 }

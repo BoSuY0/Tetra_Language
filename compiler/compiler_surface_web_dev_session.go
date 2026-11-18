@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"tetra_language/compiler/internal/backend/wasm32_web"
+	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/internal/strictjson"
 )
@@ -33,6 +34,7 @@ type SurfaceWebDevBuildSession struct {
 }
 
 func NewSurfaceWebDevBuildSession(inputPath, outputPath string, opt BuildOptions) (*SurfaceWebDevBuildSession, *BuildStats, error) {
+	entryledger.Unrecordable("NewSurfaceWebDevBuildSession", "session state is not replayable")
 	compilerSession := NewIncrementalBuildSession()
 	stats, err := compilerSession.BuildFileWithStatsOpt(inputPath, outputPath, "wasm32-web", opt)
 	if err != nil {
@@ -46,6 +48,7 @@ func NewSurfaceWebDevBuildSession(inputPath, outputPath string, opt BuildOptions
 }
 
 func (s *SurfaceWebDevBuildSession) Rebuild(outputPath string) (*BuildStats, error) {
+	entryledger.Unrecordable("SurfaceWebDevBuildSession.Rebuild", "session state is not replayable")
 	if s == nil || s.inputPath == "" || len(s.previousSource) == 0 || len(s.previousApp) == 0 {
 		return nil, fmt.Errorf("surface Web dev session is not initialized")
 	}

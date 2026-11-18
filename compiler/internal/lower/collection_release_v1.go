@@ -58,12 +58,23 @@ func (l *lowerer) collectionPlanTokenLocalsV1(
 			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(
 				releasePlanIRRef(plan),
 			)
-			if !ok || binding.storage != canonicalReleaseStorageAllocation ||
-				binding.binding.TypeName != leaf.TypeName {
+			if !ok || binding.binding.TypeName != leaf.TypeName {
+				continue
+			}
+			if leaf.IslandV12 {
+				if binding.storage != canonicalReleaseStorageIsland || binding.local < 0 {
+					continue
+				}
+				match = planIndex
+				locals[leafIndex] = binding.local
+				break
+			}
+			if binding.storage != canonicalReleaseStorageAllocation {
 				continue
 			}
 			if leaf.Path != "" && !strings.HasSuffix(binding.localName, "."+leaf.Path) &&
 				!l.collectionNestedLeafSourceV7(plan, leaf, binding) &&
+				!l.canonicalRelease.closureCollectionRecordLeafSourceV12(plan, leaf, binding) &&
 				!l.globalCollectionLeafSourceV8(plan, leaf, binding) {
 				continue
 			}
@@ -88,8 +99,11 @@ func collectionOwnedLayoutV1(
 	types map[string]*semantics.TypeInfo,
 ) (*semantics.CollectionElementLayoutV1, bool) {
 	info := types[typeName]
-	if info == nil || info.Kind != semantics.TypeSlice || info.CollectionElement == nil ||
-		len(info.CollectionElement.OwnedLeaves) == 0 {
+	if info == nil || info.Kind != semantics.TypeSlice || info.CollectionElement == nil {
+		return nil, false
+	}
+	if len(info.CollectionElement.OwnedLeaves) == 0 &&
+		!collectionLeaflessClosureLayoutV15(info, types) {
 		return nil, false
 	}
 	return info.CollectionElement, true
@@ -125,6 +139,15 @@ func applyCollectionLayoutV1(
 			leaf.LiveOffset,
 		)
 	}
+	for _, leaf := range layout.OwnedLeaves {
+		if leaf.IslandV12 {
+			instr.CollectionIslandLeavesV12 = make([]bool, len(layout.OwnedLeaves))
+			for index, candidate := range layout.OwnedLeaves {
+				instr.CollectionIslandLeavesV12[index] = candidate.IslandV12
+			}
+			break
+		}
+	}
 }
 
 func (l *lowerer) annotateCollectionDropV1(
@@ -157,6 +180,12 @@ func (l *lowerer) lowerCollectionIndexStoreV1(
 ) (bool, error) {
 	if l == nil || stmt == nil || index == nil {
 		return false, nil
+	}
+	if handled, err := l.lowerClosureCollectionLeaflessStoreV15(stmt, index); handled || err != nil {
+		return handled, err
+	}
+	if handled, err := l.lowerClosureCollectionRecordLeafStoreV12(stmt, index); handled || err != nil {
+		return handled, err
 	}
 	if handled, err := l.lowerCollectionEnumStoreV7(stmt, index); handled || err != nil {
 		return handled, err
@@ -225,26 +254,32 @@ func (l *lowerer) lowerCollectionIndexStoreV1(
 	}
 	hasMemoryBinding := l.memoryDomainLocal >= 0 && l.allocatorAuthorityLocal >= 0
 	instr := ir.IRInstr{
-		Kind:                    ir.IRCollectionPutV1,
-		ArgSlots:                slots,
-		CollectionStride:        layout.stride,
-		CollectionSlotOffsets:   layout.slotOffsets,
-		CollectionValueOffsets:  layout.valueOffsets,
-		CollectionTokenOffsets:  layout.tokenOffsets,
-		CollectionLiveOffsets:   layout.liveOffsets,
-		CollectionValueLocals:   valueLocals,
-		CollectionTokenLocals:   tokenLocals,
-		CollectionAddressLocal:  l.allocScratchSlots(1),
-		RequiresMemDomain:       hasMemoryBinding,
-		MemoryDomainLocal:       l.memoryDomainLocal,
-		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
-		CollectionPutEmptyOnly:  !hasMemoryBinding,
-		Pos:                     stmt.At,
+		Kind:                      ir.IRCollectionPutV1,
+		ArgSlots:                  slots,
+		CollectionStride:          layout.stride,
+		CollectionSlotOffsets:     layout.slotOffsets,
+		CollectionValueOffsets:    layout.valueOffsets,
+		CollectionTokenOffsets:    layout.tokenOffsets,
+		CollectionLiveOffsets:     layout.liveOffsets,
+		CollectionIslandLeavesV12: layout.islandLeavesV12,
+		CollectionValueLocals:     valueLocals,
+		CollectionTokenLocals:     tokenLocals,
+		CollectionAddressLocal:    l.allocScratchSlots(1),
+		RequiresMemDomain:         hasMemoryBinding,
+		MemoryDomainLocal:         l.memoryDomainLocal,
+		AllocatorAuthorityLocal:   l.allocatorAuthorityLocal,
+		CollectionPutEmptyOnly:    !hasMemoryBinding || len(layout.islandLeavesV12) != 0,
+		Pos:                       stmt.At,
 	}
 	if hasMemoryBinding {
 		instr.RequirementUses = ir.IRRequirementUsesMemoryV1
 	}
-	l.emitWithLeafPlansV1(instr, plans)
+	plansAtSite := plans
+	if len(layout.islandLeavesV12) == 1 && layout.islandLeavesV12[0] && len(plans) == 1 {
+		instr.ReleaseTransferPlan = releasePlanIRRef(plans[0])
+		plansAtSite = nil
+	}
+	l.emitWithLeafPlansV1(instr, plansAtSite)
 	if sourceLocal, moved := l.ownedAllocCleanupLocalForExpr(stmt.Value); moved {
 		l.markMovedOwnedLocal(sourceLocal, -1)
 		l.forgetOwnedAllocCleanupLocal(sourceLocal)

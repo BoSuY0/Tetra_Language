@@ -1,14 +1,15 @@
 package memorypipeline
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
@@ -31,6 +32,14 @@ func programIDForPLIR(
 	return programIDForFunctionDigests(target, opt, digests)
 }
 
+// programDigestPayload is what a program ID covers.
+type programDigestPayload struct {
+	Schema    string                    `json:"schema"`
+	Target    string                    `json:"target"`
+	AllocPlan allocplan.Options         `json:"alloc_plan"`
+	Functions []canonicalFunctionDigest `json:"functions"`
+}
+
 type canonicalFunctionDigest struct {
 	Name   string `json:"name"`
 	Digest string `json:"digest"`
@@ -42,13 +51,8 @@ func programIDForFunctionDigests(target string, opt allocplan.Options, digests m
 		functions = append(functions, canonicalFunctionDigest{Name: name, Digest: digest})
 	}
 	sort.Slice(functions, func(i, j int) bool { return functions[i].Name < functions[j].Name })
-	payload := struct {
-		Schema    string                    `json:"schema"`
-		Target    string                    `json:"target"`
-		AllocPlan allocplan.Options         `json:"alloc_plan"`
-		Functions []canonicalFunctionDigest `json:"functions"`
-	}{memoryPipelineSchemaVersion, target, opt, functions}
-	sum, err := digestPayload(payload)
+	payload := programDigestPayload{memoryPipelineSchemaVersion, target, opt, functions}
+	sum, err := digestPayload(&payload)
 	if err != nil {
 		return "", err
 	}
@@ -79,9 +83,8 @@ func incrementalPLIRFunctionDigests(prog *plir.Program, previous *State, changed
 				continue
 			}
 		}
-		normalized := cloneFunction(fn)
-		normalizeFunction(&normalized)
-		digest, err := digestPayload(normalized)
+		normalized := digestFunction(&fn)
+		digest, err := digestPayload(&normalized)
 		if err != nil {
 			return nil, err
 		}
@@ -139,17 +142,16 @@ func (s *State) ModulePlanDigests(modules []string) (map[string]string, error) {
 			return nil, err
 		}
 	}
-	normalized := normalizePLIR(s.PLIR)
+	normalized := digestPLIR(s.PLIR)
 	functionsByModule, namesByModule := indexModuleFunctions(normalized)
 	functionPlansByName, err := canonicalFunctionPlansByName(s.Plan)
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := s.Snapshot()
+	factIDsByFunction, err := s.sourceFactIDsByFunction()
 	if err != nil {
 		return nil, err
 	}
-	factIDsByFunction := sourceFactIDsByFunction(snapshot.Facts())
 	out := make(map[string]string, len(modules))
 	for _, module := range modules {
 		names := namesByModule[module]
@@ -190,7 +192,7 @@ func (s *State) ModulePlanDigests(modules []string) (map[string]string, error) {
 				names,
 			),
 		}
-		sum, err := digestPayload(payload)
+		sum, err := digestPayload(&payload)
 		if err != nil {
 			return nil, err
 		}
@@ -232,16 +234,20 @@ func verifyPlanForDigest(phase Phase, plan *allocplan.Plan) error {
 	return allocplan.VerifyLowered(plan)
 }
 
-func digestPayload(value any) (string, error) {
-	raw, err := json.Marshal(value)
+// digestPayload returns the SHA-256 digest, in hex, of what
+// json.Marshal(*value) returns.
+func digestPayload[T any](value *T) (string, error) {
+	sum, err := jsonexact.SHA256("", value)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func normalizePLIR(prog *plir.Program) plir.Program {
+// digestPLIR returns the program in the one form its digests are taken of,
+// for reading only: its functions are made as digestFunction makes them and
+// share string lists with prog.
+func digestPLIR(prog *plir.Program) plir.Program {
 	if prog == nil {
 		return plir.Program{}
 	}
@@ -253,23 +259,65 @@ func normalizePLIR(prog *plir.Program) plir.Program {
 		),
 		Funcs: make([]plir.Function, len(prog.Funcs)),
 	}
-	for i, fn := range prog.Funcs {
-		out.Funcs[i] = cloneFunction(fn)
+	for i := range prog.Funcs {
+		out.Funcs[i] = copyFunction(&prog.Funcs[i])
 	}
 	sort.Slice(out.Funcs, func(i, j int) bool {
 		return functionKey(out.Funcs[i]) < functionKey(out.Funcs[j])
 	})
 	for i := range out.Funcs {
-		normalizeFunction(&out.Funcs[i])
+		normalizeFunctionRows(&out.Funcs[i])
 	}
 	return out
 }
 
-func cloneFunction(fn plir.Function) plir.Function {
-	out := fn
+// digestFunction returns fn in the one form its digest is taken of, for
+// reading only. Every row of the result is its own, but a string list that is
+// already in the order it is digested in is the list of fn itself, not a
+// copy. So the result must not be written to, and fn must not change while
+// the result is in use.
+func digestFunction(fn *plir.Function) plir.Function {
+	out := copyFunction(fn)
+	normalizeFunctionRows(&out)
+	return out
+}
+
+// orderedStrings returns a list whose order is part of the function: the
+// list itself. An empty list becomes nil.
+func orderedStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	return values
+}
+
+// sortedStrings returns a list whose order is no part of the function, in
+// sorted order: the list itself when it is sorted already, and a sorted copy
+// when it is not. An empty list becomes nil.
+func sortedStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	if slices.IsSorted(values) {
+		return values
+	}
+	out := slices.Clone(values)
+	slices.Sort(out)
+	return out
+}
+
+// copyFunction copies fn for digestFunction. Every row of the copy is its
+// own. Its string lists are what orderedStrings and sortedStrings return for
+// the lists of fn, so no list of fn is written to. The rows are put in order
+// later, by normalizeFunctionRows: a row is ordered by none of the lists
+// sorted here, except a range fact, whose list has to be sorted first.
+func copyFunction(fn *plir.Function) plir.Function {
+	out := *fn
 	out.Summary = cloneSummary(fn.Summary)
 	if fn.LoopCurrentOwnerPhisV1 != nil {
-		out.LoopCurrentOwnerPhisV1 = make([]plir.LoopCurrentOwnerPhiV1, len(fn.LoopCurrentOwnerPhisV1))
+		out.LoopCurrentOwnerPhisV1 = make(
+			[]plir.LoopCurrentOwnerPhiV1, len(fn.LoopCurrentOwnerPhisV1),
+		)
 		for index, row := range fn.LoopCurrentOwnerPhisV1 {
 			out.LoopCurrentOwnerPhisV1[index] = plir.CloneLoopCurrentOwnerPhiV1(row)
 		}
@@ -286,7 +334,7 @@ func cloneFunction(fn plir.Function) plir.Function {
 	out.CleanupPlan = make([]plir.CleanupAction, len(fn.CleanupPlan))
 	for i, action := range fn.CleanupPlan {
 		out.CleanupPlan[i] = action
-		out.CleanupPlan[i].GuardIDs = append([]string(nil), action.GuardIDs...)
+		out.CleanupPlan[i].GuardIDs = sortedStrings(action.GuardIDs)
 	}
 	out.Values = append([]plir.Value(nil), fn.Values...)
 	out.Ops = make([]plir.Operation, len(fn.Ops))
@@ -296,33 +344,31 @@ func cloneFunction(fn plir.Function) plir.Function {
 			caseCopy := *op.GuardedThrowCaseV3
 			out.Ops[i].GuardedThrowCaseV3 = &caseCopy
 		}
-		out.Ops[i].Inputs = append([]string(nil), op.Inputs...)
-		out.Ops[i].CallArgDirectLocalsV2 = append(
-			[]string(nil), op.CallArgDirectLocalsV2...,
-		)
-		out.Ops[i].Outputs = append([]string(nil), op.Outputs...)
+		out.Ops[i].Inputs = orderedStrings(op.Inputs)
+		out.Ops[i].CallArgDirectLocalsV2 = orderedStrings(op.CallArgDirectLocalsV2)
+		out.Ops[i].Outputs = orderedStrings(op.Outputs)
 		out.Ops[i].ReleaseUses = make([]plir.ReleaseUseV1, len(op.ReleaseUses))
 		for j, use := range op.ReleaseUses {
 			out.Ops[i].ReleaseUses[j] = use
-			out.Ops[i].ReleaseUses[j].GuardIDs = append([]string(nil), use.GuardIDs...)
+			out.Ops[i].ReleaseUses[j].GuardIDs = sortedStrings(use.GuardIDs)
 		}
 	}
 	out.Facts = make([]plir.Fact, len(fn.Facts))
 	for i, fact := range fn.Facts {
 		out.Facts[i] = fact
-		out.Facts[i].Uses = append([]string(nil), fact.Uses...)
+		out.Facts[i].Uses = sortedStrings(fact.Uses)
 	}
 	out.Blocks = make([]plir.BasicBlock, len(fn.Blocks))
 	for i, block := range fn.Blocks {
 		out.Blocks[i] = block
-		out.Blocks[i].Preds = append([]string(nil), block.Preds...)
-		out.Blocks[i].Succs = append([]string(nil), block.Succs...)
-		out.Blocks[i].Ops = append([]string(nil), block.Ops...)
+		out.Blocks[i].Preds = sortedStrings(block.Preds)
+		out.Blocks[i].Succs = sortedStrings(block.Succs)
+		out.Blocks[i].Ops = sortedStrings(block.Ops)
 	}
 	out.Dominators = make([]plir.DominatorRow, len(fn.Dominators))
 	for i, row := range fn.Dominators {
 		out.Dominators[i] = row
-		out.Dominators[i].Dominators = append([]string(nil), row.Dominators...)
+		out.Dominators[i].Dominators = sortedStrings(row.Dominators)
 	}
 	out.ProofGuards = make([]plir.ProofGuard, len(fn.ProofGuards))
 	for i, guard := range fn.ProofGuards {
@@ -333,12 +379,12 @@ func cloneFunction(fn plir.Function) plir.Function {
 	out.ProofTerms = make([]plir.ProofTerm, len(fn.ProofTerms))
 	for i, term := range fn.ProofTerms {
 		out.ProofTerms[i] = term
-		out.ProofTerms[i].FactsUsed = append([]string(nil), term.FactsUsed...)
+		out.ProofTerms[i].FactsUsed = sortedStrings(term.FactsUsed)
 	}
 	out.RangeFacts = make([]plir.RangeFact, len(fn.RangeFacts))
 	for i, fact := range fn.RangeFacts {
 		out.RangeFacts[i] = fact
-		out.RangeFacts[i].Derivation = append([]string(nil), fact.Derivation...)
+		out.RangeFacts[i].Derivation = sortedStrings(fact.Derivation)
 	}
 	return out
 }
@@ -435,10 +481,10 @@ func cloneInoutSliceOwnerSummary(
 	return out
 }
 
-func normalizeFunction(fn *plir.Function) {
-	if fn == nil {
-		return
-	}
+// normalizeFunctionRows puts a copy copyFunction made into the one form the
+// digest of a function is taken of. It writes to the rows of fn and to none
+// of the string lists copyFunction may have shared.
+func normalizeFunctionRows(fn *plir.Function) {
 	normalizeSummary(fn.Summary)
 	for i := range fn.ReleaseBindings {
 		fn.ReleaseBindings[i] = releasecontract.CanonicalReleaseBindingV1(
@@ -448,9 +494,6 @@ func normalizeFunction(fn *plir.Function) {
 	sort.Slice(fn.ReleaseBindings, func(i, j int) bool {
 		return fn.ReleaseBindings[i].ID < fn.ReleaseBindings[j].ID
 	})
-	for i := range fn.CleanupPlan {
-		sort.Strings(fn.CleanupPlan[i].GuardIDs)
-	}
 	if digest, err := plir.CleanupPlanDigest(fn.CleanupPlan); err == nil {
 		fn.CleanupDigest = digest
 	}
@@ -460,31 +503,15 @@ func normalizeFunction(fn *plir.Function) {
 	sort.Slice(fn.Ops, func(i, j int) bool {
 		return operationLess(fn.Ops[i], fn.Ops[j])
 	})
-	for i := range fn.Ops {
-		for j := range fn.Ops[i].ReleaseUses {
-			sort.Strings(fn.Ops[i].ReleaseUses[j].GuardIDs)
-		}
-	}
 	sort.Slice(fn.Facts, func(i, j int) bool {
 		return factLess(fn.Facts[i], fn.Facts[j])
 	})
-	for i := range fn.Facts {
-		sort.Strings(fn.Facts[i].Uses)
-	}
 	sort.Slice(fn.Blocks, func(i, j int) bool {
 		return fn.Blocks[i].ID < fn.Blocks[j].ID
 	})
-	for i := range fn.Blocks {
-		sort.Strings(fn.Blocks[i].Preds)
-		sort.Strings(fn.Blocks[i].Succs)
-		sort.Strings(fn.Blocks[i].Ops)
-	}
 	sort.Slice(fn.Dominators, func(i, j int) bool {
 		return fn.Dominators[i].Block < fn.Dominators[j].Block
 	})
-	for i := range fn.Dominators {
-		sort.Strings(fn.Dominators[i].Dominators)
-	}
 	sort.Slice(fn.ProofGuards, func(i, j int) bool {
 		return proofGuardLess(fn.ProofGuards[i], fn.ProofGuards[j])
 	})
@@ -502,12 +529,6 @@ func normalizeFunction(fn *plir.Function) {
 	sort.Slice(fn.ProofTerms, func(i, j int) bool {
 		return proofTermKey(fn.ProofTerms[i]) < proofTermKey(fn.ProofTerms[j])
 	})
-	for i := range fn.ProofTerms {
-		sort.Strings(fn.ProofTerms[i].FactsUsed)
-	}
-	for i := range fn.RangeFacts {
-		sort.Strings(fn.RangeFacts[i].Derivation)
-	}
 	sortRangeFacts(fn.RangeFacts)
 }
 
@@ -689,26 +710,36 @@ func moduleLoopCurrentOwnerPhysicalV1(
 	return out
 }
 
-func sourceFactIDsByFunction(facts []memoryfacts.Fact) map[string][]string {
-	sets := map[string]map[string]struct{}{}
-	for _, fact := range facts {
-		id := string(fact.ID)
-		if id == "" {
-			continue
-		}
-		if sets[fact.FunctionID] == nil {
-			sets[fact.FunctionID] = map[string]struct{}{}
-		}
-		sets[fact.FunctionID][id] = struct{}{}
+// sourceFactIDsByFunction lists, for every function that has facts, the IDs
+// of its facts, each once and sorted. It reads the facts Snapshot returns and
+// fails as Snapshot does, but copies none of them.
+func (s *State) sourceFactIDsByFunction() (map[string][]string, error) {
+	graph, err := s.factGraph()
+	if err != nil {
+		return nil, err
 	}
-	out := make(map[string][]string, len(sets))
-	for function, ids := range sets {
-		for id := range ids {
-			out[function] = append(out[function], id)
+	return factIDsByFunction(graph.EachFactFunction)
+}
+
+// factIDsByFunction sorts the fact IDs each gives by function. A fact with no
+// ID is left out. When each fails, so does factIDsByFunction.
+func factIDsByFunction(
+	each func(yield func(id memoryfacts.FactID, function string)) error,
+) (map[string][]string, error) {
+	out := map[string][]string{}
+	err := each(func(id memoryfacts.FactID, function string) {
+		if id != "" {
+			out[function] = append(out[function], string(id))
 		}
-		sort.Strings(out[function])
+	})
+	if err != nil {
+		return nil, err
 	}
-	return out
+	for function, ids := range out {
+		slices.Sort(ids)
+		out[function] = slices.Compact(ids)
+	}
+	return out, nil
 }
 
 func moduleSourceFactIDsFromIndex(

@@ -48,17 +48,18 @@ func consumeArgumentNameV2(
 	if dynamic {
 		return refusal("requires an authenticated direct function release ABI")
 	}
-	if typeName == "str" {
+	if typeName == "str" && !consumeStringTemporaryV15(arg, funcs, module, imports, state) {
 		return refusal("cannot be an owned String; bind it to a local String first")
 	}
-	if !consumeTemporaryReleaseTypeV2(typeName, types, map[string]bool{}) {
+	if typeName != "str" && !consumeTemporaryReleaseTypeV2(typeName, types, map[string]bool{}) {
 		return refusal("has an unsupported release field kind")
 	}
 	sig, found := funcs[callee]
 	if !found || sig.Async || !sig.ReleaseContractLocal {
 		return refusal("requires a directly checked consume function")
 	}
-	if !consumeTemporaryOwnedExprV2(arg, typeName, funcs, types, module, imports, state) {
+	if typeName != "str" &&
+		!consumeTemporaryOwnedExprV2(arg, typeName, funcs, types, module, imports, state) {
 		return refusal("requires a direct owned result or an owned aggregate literal")
 	}
 	if state.consumeArgTemporariesV2 == nil {
@@ -93,6 +94,10 @@ func consumeArgumentNameV2(
 }
 
 func validateConsumeArgTemporaryContractsV2(checked *CheckedProgram) error {
+	if err := refineInstantiatedOwnedReturnContractsV12(checked); err != nil {
+		return err
+	}
+	refineThrowingClosureFrameCallersV12(checked)
 	for _, fn := range checked.Funcs {
 		for expr, fact := range fn.ConsumeArgTemporariesV2 {
 			if !fn.ExplicitMemoryRuntimeV2 || fact.Call == nil ||

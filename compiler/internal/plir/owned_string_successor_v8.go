@@ -96,7 +96,7 @@ func ownedStringStageAncestorOnlyV8(stage, storage string, inputs []string) bool
 	return ancestor
 }
 
-func ownedStringHasSuccessorV8(fn Function, previous map[string]Operation) bool {
+func ownedStringHasSuccessorV8(fn Function, previous func(id string) Operation) bool {
 	if !fn.ExplicitMemoryRuntimeV2 {
 		return false
 	}
@@ -104,7 +104,7 @@ func ownedStringHasSuccessorV8(fn Function, previous map[string]Operation) bool 
 		if _, _, proved := ownedStringSuccessorMoveV8(fn, op); proved && op.Kind == OpAssign {
 			return true
 		}
-		if _, proved := ownedStringEmptyProofV8(fn, op, previous[op.ID]); proved {
+		if _, proved := ownedStringEmptyProofV8(fn, op, previous(op.ID)); proved {
 			return true
 		}
 	}

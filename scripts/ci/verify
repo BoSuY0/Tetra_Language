@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -u -o pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd -P)"
+bin="$root/.cache/verify/bin/verify"
+build="$root/.cache/verify/bootstrap"
+mkdir -p "$root/.cache/verify/bin" "$build/gocache" "$build/gotmp" "$build/telemetry"
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 GOPROXY=off
+export GOENV=off GOTELEMETRY=off
+export GOCACHE="$build/gocache" GOTMPDIR="$build/gotmp" TEST_TELEMETRY_DIR="$build/telemetry"
+export W3_SESSION="${W3_SESSION:-verify}"
+exec 9>"$build/build.lock"
+if [[ -x "$bin" && "${1:-}" == show ]]; then
+  if ! flock -xn 9; then
+    printf '%s\n' 'verify: a build is pending; showing the receipt with the last-good binary' >&2
+    exec 9>&-
+    export TETRA_VERIFY_ROOT="$root"
+    exec "$bin" "$@"
+  fi
+else
+  flock -x 9 || exit 2
+fi
+cd "$root" || exit 2
+# fingerprint-source-paths: begin
+fingerprint_sources=(
+  tools/cmd/verify
+  tools/internal/goshard
+  tools/internal/verify
+  internal/strictjson
+  tools/go.mod tools/go.sum go.mod go.sum go.work go.work.sum
+)
+# fingerprint-source-paths: end
+hash_source_paths() {
+  local path missing
+  local -a batch=()
+  while IFS= read -r -d '' path; do
+    missing=
+    if [[ -f "$path" ]]; then
+      batch+=("$path")
+      if (( ${#batch[@]} < 128 )); then continue; fi
+    else
+      missing=$path
+    fi
+    if (( ${#batch[@]} )); then
+      sha256sum -- "${batch[@]}" || return 1
+      batch=()
+    fi
+    if [[ -n "$missing" ]]; then printf 'missing:%s\n' "$missing"; fi
+  done
+  if (( ${#batch[@]} )); then sha256sum -- "${batch[@]}"; fi
+}
+fingerprint() {
+  {
+    git ls-files -z --cached --others -- "${fingerprint_sources[@]}" |
+      sort -zu | hash_source_paths || return 1
+    printf '%s\n' 'go1.26.5 nodwarf5 CGO_ENABLED=0 GOAMD64=v1'
+  } | sha256sum | cut -d ' ' -f 1
+}
+current="$(fingerprint)" || { echo 'verify: cannot fingerprint source' >&2; exit 2; }
+previous="$(cat "$build/fingerprint" 2>/dev/null || :)"
+if [[ -x "$bin" && "$current" == "$previous" ]]; then
+  flock -u 9
+  exec 9>&-
+  export TETRA_VERIFY_ROOT="$root"
+  exec "$bin" "$@"
+fi
+if [[ -x "$bin" && "${1:-}" == show ]]; then
+  printf '%s\n' 'verify: showing the receipt with the last-good binary; source changed' >&2
+  flock -u 9
+  exec 9>&-
+  export TETRA_VERIFY_ROOT="$root"
+  exec "$bin" "$@"
+fi
+candidate="$(mktemp "$root/.cache/verify/bin/.verify-build.XXXXXX")" || exit 2
+build_log="$(mktemp "$build/build.XXXXXX.log")" || exit 2
+guard="$root/.cache/memory-w3-20261011/bin/heavy"
+if [[ -x "$guard" ]]; then
+  GOFLAGS= GOWORK="$root/go.work" HEAVY_SLOTS=1 "$guard" \
+    go build -p=1 -o "$candidate" ./tools/cmd/verify >"$build_log" 2>&1
+  rc=$?
+else
+  GOFLAGS= GOWORK="$root/go.work" go build -p=1 -o "$candidate" ./tools/cmd/verify \
+    >"$build_log" 2>&1
+  rc=$?
+fi
+after="$(fingerprint)" || after=unavailable
+if [[ $rc -eq 0 && "$after" != "$current" ]]; then
+  printf '%s\n' 'verify: source changed during the build' >>"$build_log"
+  rc=1
+fi
+if [[ $rc -eq 0 ]]; then
+  mv -f -- "$candidate" "$bin" || exit 2
+  stamp="$(mktemp "$build/fingerprint.XXXXXX")" || exit 2
+  printf '%s\n' "$current" >"$stamp"
+  mv -f -- "$stamp" "$build/fingerprint" || exit 2
+else
+  printf '%s\n' 'verify: current source did not build; refusing to run the command' >&2
+  cat "$build_log" >&2
+  rm -f -- "$candidate" "$build_log"
+  exit 2
+fi
+rm -f -- "$build_log"
+flock -u 9
+exec 9>&-
+export TETRA_VERIFY_ROOT="$root"
+exec "$bin" "$@"

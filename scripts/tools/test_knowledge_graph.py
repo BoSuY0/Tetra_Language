@@ -385,6 +385,10 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             knowledge_graph.MAX_DISPLAY_PATHS,
             len(bounded["graphify"]["semantic_uncovered"]["sample"]),
         )
+        self.assertEqual(
+            {"available": True, "stale": False, "detail": "fresh"},
+            bounded["codegraph"],
+        )
 
         full_output = StringIO()
         with redirect_stdout(full_output):
@@ -956,6 +960,34 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             self.assertEqual("DECLARED", declared[0]["confidence"])
             self.assertTrue(knowledge_graph._is_ast_item(declared[0]))
 
+    def test_repository_link_refresh_preserves_nested_data_and_first_scalar(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            graph = write_repository_link_fixture(root)
+            original = json.loads(graph.read_bytes())
+            original["nodes"][0]["attributes"] = {"note": ['}]\\ "{"', "α"]}
+            original["links"][0]["attributes"] = {"origin": ["extracted"]}
+            body = json.dumps(original, ensure_ascii=False).encode("utf-8")
+            graph.write_bytes(b'{"input_tokens":7,' + body[1:])
+
+            self.assertTrue(knowledge_graph._refresh_repository_links(root))
+            updated = json.loads(graph.read_bytes())
+            self.assertEqual(7, updated["input_tokens"])
+            self.assertEqual(original["nodes"], updated["nodes"])
+            self.assertEqual(original["links"][0], updated["links"][0])
+
+    def test_repository_link_refresh_does_not_replace_graph_on_parse_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            graph = write_repository_link_fixture(root)
+            original = graph.read_bytes().replace(b', "directed": true', b' ! "directed": true')
+            graph.write_bytes(original)
+
+            with self.assertRaisesRegex(RuntimeError, "invalid Graphify top-level separator"):
+                knowledge_graph._refresh_repository_links(root)
+            self.assertEqual(original, graph.read_bytes())
+            self.assertEqual([graph], list(graph.parent.iterdir()))
+
     def test_repository_link_refresh_rejects_missing_node(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1134,6 +1166,133 @@ class KnowledgeGraphStateTest(unittest.TestCase):
         self.assertFalse(observed.available)
         self.assertFalse(observed.stale)
         run.assert_not_called()
+
+    def test_codegraph_initializes_only_an_empty_index_then_syncs(self) -> None:
+        runtime = knowledge_graph.CodeGraphRuntime(("/repo/codegraph",), "1.5.0")
+        complete = {"initialized": True, "index": {"state": "complete"}}
+        for create_index_dir in (False, True):
+            with self.subTest(create_index_dir=create_index_dir), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                index = root / ".codegraph"
+                if create_index_dir:
+                    index.mkdir()
+                missing = {
+                    "initialized": False,
+                    "projectPath": str(root),
+                    "indexPath": str(index),
+                }
+                commands = (
+                    subprocess.CompletedProcess([], 0, json.dumps(missing), ""),
+                    subprocess.CompletedProcess([], 0),
+                    subprocess.CompletedProcess([], 0),
+                    subprocess.CompletedProcess([], 0, json.dumps(complete), ""),
+                )
+                with mock.patch.object(
+                    knowledge_graph, "_codegraph_runtime", return_value=runtime,
+                ), mock.patch.object(
+                    subprocess, "run", side_effect=commands,
+                ) as run, mock.patch.dict(os.environ, {"CODEGRAPH_NO_WATCH": "1"}):
+                    knowledge_graph._refresh_codegraph(root, machine_output=True)
+                    final = knowledge_graph.collect_codegraph_state(root)
+
+                self.assertTrue(final.available)
+                self.assertFalse(final.stale)
+                self.assertEqual(
+                    [["status", "--json", "."], ["init", "."], ["sync", "."], ["status", "--json", "."]],
+                    [call.args[0][1:] for call in run.call_args_list],
+                )
+                init = run.call_args_list[1].kwargs
+                sync = run.call_args_list[2].kwargs
+                self.assertEqual(subprocess.DEVNULL, init["stdin"])
+                self.assertEqual("1", init["env"]["CODEGRAPH_FORCE_WATCH"])
+                self.assertNotIn("CODEGRAPH_NO_WATCH", init["env"])
+                self.assertEqual("1", sync["env"]["CODEGRAPH_NO_WATCH"])
+
+    def test_codegraph_refuses_nonempty_or_symlinked_uninitialized_index(self) -> None:
+        runtime = knowledge_graph.CodeGraphRuntime(("/repo/codegraph",), "1.5.0")
+        for symlinked in (False, True):
+            with self.subTest(symlinked=symlinked), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                index = root / ".codegraph"
+                if symlinked:
+                    index.symlink_to(root / "missing", target_is_directory=True)
+                else:
+                    index.mkdir()
+                    (index / "codegraph.db-wal").write_bytes(b"existing index state")
+                status = {"initialized": False, "projectPath": str(root), "indexPath": str(index)}
+                with mock.patch.object(
+                    knowledge_graph, "_codegraph_runtime", return_value=runtime,
+                ), mock.patch.object(
+                    subprocess, "run",
+                    return_value=subprocess.CompletedProcess([], 0, json.dumps(status), ""),
+                ) as run:
+                    with self.assertRaisesRegex(RuntimeError, "refusing to initialize CodeGraph"):
+                        knowledge_graph._refresh_codegraph(root, machine_output=False)
+                run.assert_called_once()
+                if symlinked:
+                    self.assertTrue(index.is_symlink())
+                else:
+                    self.assertEqual(b"existing index state", (index / "codegraph.db-wal").read_bytes())
+
+    def test_codegraph_does_not_reinitialize_stale_corrupt_or_untrusted_status(self) -> None:
+        runtime = knowledge_graph.CodeGraphRuntime(("/repo/codegraph",), "1.5.0")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            index = root / ".codegraph"
+            complete = {"initialized": True, "index": {"state": "complete"}}
+            stale = dict(complete, pendingChanges={"modified": 1})
+            status = {"initialized": False, "projectPath": str(root), "indexPath": str(index)}
+            cases = (
+                ("fresh", 0, json.dumps(complete), False),
+                ("stale", 0, json.dumps(stale), True),
+                ("corrupt", 1, "", True),
+                ("malformed", 0, "[]", True),
+                ("wrong root", 0, json.dumps(dict(status, projectPath=str(root.parent))), True),
+                ("wrong index", 0, json.dumps(dict(status, indexPath=str(root / ".example"))), True),
+                ("nonboolean", 0, json.dumps(dict(status, initialized=0)), True),
+            )
+            for name, code, payload, must_sync in cases:
+                with self.subTest(name=name), mock.patch.object(
+                    knowledge_graph, "_codegraph_runtime", return_value=runtime,
+                ), mock.patch.object(
+                    subprocess, "run",
+                    side_effect=(
+                        subprocess.CompletedProcess([], code, payload, "index error" if code else ""),
+                        subprocess.CompletedProcess([], code),
+                    ),
+                ) as run:
+                    if code:
+                        with self.assertRaisesRegex(RuntimeError, "exit 1: /repo/codegraph sync"):
+                            knowledge_graph._refresh_codegraph(root, machine_output=False)
+                    else:
+                        knowledge_graph._refresh_codegraph(root, machine_output=False)
+                expected = [["status", "--json", "."]]
+                if must_sync:
+                    expected.append(["sync", "."])
+                self.assertEqual(expected, [call.args[0][1:] for call in run.call_args_list])
+
+    def test_codegraph_failed_init_does_not_continue_or_remove_partial_output(self) -> None:
+        runtime = knowledge_graph.CodeGraphRuntime(("/repo/codegraph",), "1.5.0")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            index = root / ".codegraph"
+            status = {"initialized": False, "projectPath": str(root), "indexPath": str(index)}
+
+            def execute(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+                if command[1] == "status":
+                    return subprocess.CompletedProcess(command, 0, json.dumps(status), "")
+                self.assertEqual(["init", "."], command[1:])
+                index.mkdir()
+                (index / "codegraph.db").write_bytes(b"partial db")
+                return subprocess.CompletedProcess(command, 3)
+
+            with mock.patch.object(
+                knowledge_graph, "_codegraph_runtime", return_value=runtime,
+            ), mock.patch.object(subprocess, "run", side_effect=execute) as run:
+                with self.assertRaisesRegex(RuntimeError, "exit 3: /repo/codegraph init"):
+                    knowledge_graph._refresh_codegraph(root, machine_output=False)
+            self.assertEqual(2, run.call_count)
+            self.assertEqual(b"partial db", (index / "codegraph.db").read_bytes())
 
     def test_corrupt_graph_is_reported_and_can_be_quarantined(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

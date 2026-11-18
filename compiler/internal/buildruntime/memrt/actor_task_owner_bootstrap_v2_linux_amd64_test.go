@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -205,6 +206,9 @@ func actorTaskProducerRealMemoryMainV2(
 
 func traceActorTaskProducerRollbackV2(t *testing.T, path string) {
 	t.Helper()
+	// Every ptrace request must come from the thread that started the tracee.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, path)

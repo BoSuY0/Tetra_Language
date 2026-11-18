@@ -262,7 +262,10 @@ func BorrowArgStatementCleanupV2(
 	if program == nil {
 		return false
 	}
-	for _, fn := range program.Funcs {
+	// Lowering asks this once per statement, so the functions are read in
+	// place: a checked function is a large record to copy for a name test.
+	for i := range program.Funcs {
+		fn := &program.Funcs[i]
 		if fn.Name != function || !fn.ExplicitMemoryRuntimeV2 {
 			continue
 		}

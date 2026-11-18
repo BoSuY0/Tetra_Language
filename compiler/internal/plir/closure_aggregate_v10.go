@@ -77,9 +77,14 @@ func (b *builder) adoptClosureAggregateResultV10(
 	opIndex int, target string, sig semantics.FuncSig,
 ) bool {
 	if b == nil || !b.fn.ExplicitMemoryRuntimeV2 || b.frameIsReleaseQuarantinedV1() ||
-		!sig.ReleaseContractLocal || sig.Async || sig.Generic || sig.ThrowsType != "" ||
+		!sig.ReleaseContractLocal || sig.Async || sig.Generic ||
 		sig.ReturnOwnership == "borrow" || sig.ReturnReleaseDescriptor == nil ||
 		sig.ReturnReleaseDescriptor.Kind != releasecontract.DescriptorRefConcrete {
+		return false
+	}
+	if sig.ThrowsType != "" &&
+		(b.fn.ThrowsType != sig.ThrowsType ||
+			!semantics.ThrowingClosureFrameProducerV12(sig, b.types)) {
 		return false
 	}
 	if _, proved := semantics.ClosureAggregateLeavesV10(sig.ReturnType, b.types); !proved {
@@ -97,6 +102,9 @@ func (b *builder) adoptClosureAggregateResultV10(
 		descriptor.Action.Kind != releasecontract.ReleaseActionChildren {
 		b.setReleaseError("plir: closure aggregate result lacks its exact guarded descriptor")
 		return true
+	}
+	if sig.ThrowsType != "" {
+		return b.adoptThrowingClosureFrameResultV12(opIndex, target, sig, descriptor)
 	}
 	output := b.ops[opIndex].Outputs[0]
 	birth := b.ops[opIndex].ID + ":output:0"

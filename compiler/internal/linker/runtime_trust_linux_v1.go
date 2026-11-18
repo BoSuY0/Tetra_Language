@@ -281,6 +281,7 @@ func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
 			TypedOwnerBindAt:       stub.typedOwnerBindAt,
 			TypedOwnerDigestAt:     stub.typedOwnerDigestAt,
 			DomainOpenAt:           stub.domainOpenAt, DomainCloseAt: stub.domainCloseAt,
+			PrivacyContextAt: stub.privacyContextAt,
 			StandaloneIsland: stub.standaloneIsland,
 		},
 	})

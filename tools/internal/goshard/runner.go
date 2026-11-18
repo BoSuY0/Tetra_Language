@@ -1,0 +1,599 @@
+package goshard
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/verify/skips"
+)
+
+func readJSON(path string, value any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := strictjson.DecodeExtensible(data, value, strictjson.UnlimitedLimits()); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
+func defaultFile(root, path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(root, path)
+}
+
+func loadInputs(root string, opts Options) (durationsFile, configFile, *selectionFile, error) {
+	durations := durationsFile{Schema: durationsSchema, Packages: map[string]map[string]float64{}}
+	config := configFile{Schema: configSchema, Packages: map[string]packageConfig{}}
+	if opts.Durations != "" {
+		if err := readJSON(defaultFile(root, opts.Durations), &durations); err != nil {
+			return durations, config, nil, fmt.Errorf("read durations: %w", err)
+		}
+		if durations.Schema != durationsSchema || durations.Packages == nil {
+			return durations, config, nil, fmt.Errorf("invalid durations schema or packages")
+		}
+	}
+	if opts.Config != "" {
+		if err := readJSON(defaultFile(root, opts.Config), &config); err != nil {
+			return durations, config, nil, fmt.Errorf("read shard config: %w", err)
+		}
+		if config.Schema != configSchema || config.Packages == nil {
+			return durations, config, nil, fmt.Errorf("invalid shard config schema or packages")
+		}
+		if config.DefaultRSSMiB < 0 {
+			return durations, config, nil, fmt.Errorf("invalid default_rss_mib")
+		}
+		if config.SlotLaneCPUs < 0 {
+			return durations, config, nil, fmt.Errorf("invalid slot_lane_cpus")
+		}
+		if tier, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_TIER"); tier == "light" {
+			if err := applyLightSoaks(config, durations); err != nil {
+				return durations, config, nil, err
+			}
+		}
+		for pkg, settings := range config.Packages {
+			if _, exists := settings.Env["TETRA_MEMORY_SOAK_TIER"]; exists {
+				return durations, config, nil, fmt.Errorf("%s: soak tier must come from verify", pkg)
+			}
+			for name, width := range settings.SoakWide {
+				if width <= 0 || !settings.MemorySoaks {
+					return durations, config, nil, fmt.Errorf(
+						"%s: soak_wide_cpus needs memory_soaks and a positive CPU count for %s",
+						pkg, name)
+				}
+			}
+			if settings.OwnCPUs < 0 {
+				return durations, config, nil, fmt.Errorf("%s: invalid own_cpus", pkg)
+			}
+			for _, name := range settings.QuietTests {
+				if !listedName.MatchString(name) || strings.Contains(name, "/") ||
+					settings.SoakWide[name] > 0 {
+					return durations, config, nil, fmt.Errorf(
+						"%s: quiet_tests needs a test name that is not a wide soak: %q", pkg, name)
+				}
+			}
+		}
+	}
+	if err := configureExactMemory(root, opts, &config); err != nil {
+		return durations, config, nil, err
+	}
+	var selection *selectionFile
+	if opts.Select != "" {
+		selection = new(selectionFile)
+		if err := readJSON(defaultFile(root, opts.Select), selection); err != nil {
+			return durations, config, nil, fmt.Errorf("read selection: %w", err)
+		}
+		if selection.Schema != selectionSchema {
+			return durations, config, nil, fmt.Errorf("invalid selection schema")
+		}
+	}
+	return durations, config, selection, nil
+}
+
+func selectedNames(names []string, selected *selectionPackage) ([]string, error) {
+	if selected == nil || selected.Tests == nil {
+		return append([]string(nil), names...), nil
+	}
+	available := make(map[string]bool)
+	for _, name := range names {
+		available[name] = true
+	}
+	seen := make(map[string]bool)
+	for _, name := range *selected.Tests {
+		if !available[name] || seen[name] {
+			return nil, fmt.Errorf("selected test %q is missing or duplicated", name)
+		}
+		seen[name] = true
+	}
+	return append([]string{}, (*selected.Tests)...), nil
+}
+
+// Run executes the selected packages and writes a machine-readable receipt.
+func Run(opts Options) (returnErr error) {
+	limit := 4
+	if opts.MaxSlots > 0 {
+		limit = 16
+	}
+	if opts.Out == "" || opts.MaxHeavy <= 0 || opts.MaxHeavy > limit || opts.Timeout <= 0 {
+		return fmt.Errorf("--out, --max-heavy between 1 and 4, and positive --timeout are required")
+	}
+	if opts.MaxSlots < 0 || opts.MaxSlots > 3 || opts.MaxSlots > opts.MaxHeavy ||
+		opts.LightRSSMiB < 0 || (opts.MaxSlots == 0 && opts.LightRSSMiB != 0) {
+		return fmt.Errorf("--max-slots must be 0 to 3 and at most --max-heavy; " +
+			"--light-rss-mib needs --max-slots")
+	}
+	root := opts.Root
+	if root == "" {
+		var err error
+		root, err = os.Getwd()
+		if err != nil {
+			return err
+		}
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	out, err := filepath.Abs(opts.Out)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(out, "results.json")); err == nil {
+		return fmt.Errorf("output directory already contains results.json: %s", out)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, dir := range []string{out, filepath.Join(out, "shards"), filepath.Join(out, "build")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	if opts.TestLog {
+		if err := os.MkdirAll(filepath.Join(out, "testlog"), 0o755); err != nil {
+			return err
+		}
+	}
+	started := time.Now()
+	results := runResults{
+		Schema: resultsSchema, Started: started.UTC(), Timeout: opts.Timeout.String(),
+		MaxHeavy: opts.MaxHeavy, MaxSlots: opts.MaxSlots, Outcome: "pass",
+		Packages: []packageResult{}, Failures: []string{}}
+	tests := testsFile{Schema: testsSchema, Packages: map[string][]string{}}
+	defer func() {
+		results.Seconds = time.Since(started).Seconds()
+		if returnErr != nil {
+			results.Outcome = "fail"
+			results.Failures = append(results.Failures, returnErr.Error())
+		}
+		sort.Slice(results.Packages, func(i, j int) bool {
+			return results.Packages[i].ImportPath < results.Packages[j].ImportPath
+		})
+		if err := writeJSON(filepath.Join(out, "tests.json"), tests); err != nil {
+			returnErr = errors.Join(returnErr, err)
+		}
+		if err := writeJSON(filepath.Join(out, "results.json"), results); err != nil {
+			returnErr = errors.Join(returnErr, err)
+		}
+	}()
+	durations, cfg, selection, err := loadInputs(root, opts)
+	if err != nil {
+		return err
+	}
+	var skipEntries []skips.Entry
+	if opts.SkipInventory != "" {
+		if opts.ApproveSkip != nil {
+			return fmt.Errorf("skip inventory cannot be combined with a skip approval callback")
+		}
+		skipEntries, err = skips.Load(defaultFile(root, opts.SkipInventory))
+		if err != nil {
+			return fmt.Errorf("read skip inventory: %w", err)
+		}
+	}
+	chosen := make(map[string]*selectionPackage)
+	if selection != nil {
+		for i := range selection.Packages {
+			item := &selection.Packages[i]
+			if item.ImportPath == "" || chosen[item.ImportPath] != nil {
+				return fmt.Errorf("invalid or duplicate selected package %q", item.ImportPath)
+			}
+			chosen[item.ImportPath] = item
+		}
+	}
+	if opts.ExactMemorySlots > 0 && selection != nil && chosen[tetraMemoryPackage] == nil {
+		return fmt.Errorf("exact memory selection must include %s", tetraMemoryPackage)
+	}
+	patterns := append([]string{}, opts.Patterns...)
+	if len(patterns) == 0 && selection != nil {
+		for path := range chosen {
+			patterns = append(patterns, path)
+		}
+		sort.Strings(patterns)
+		if len(patterns) == 0 {
+			return nil
+		}
+	}
+	if len(patterns) == 0 {
+		return fmt.Errorf("at least one package pattern is required")
+	}
+	var initialCPU map[int]cpuTicks
+	if opts.ExactMemorySlots > 0 {
+		initialCPU = readCPUTicks()
+		if opts.Executor == nil {
+			if err := useExactMemoryScopes(&opts); err != nil {
+				return err
+			}
+		}
+	}
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	packages, err := listPackages(ctx, root, patterns, opts)
+	if err != nil {
+		return err
+	}
+	var selectedPackages []goPackage
+	seenSlug := map[string]string{}
+	for _, pkg := range packages {
+		if selection != nil && chosen[pkg.ImportPath] == nil {
+			continue
+		}
+		if selection != nil && chosen[pkg.ImportPath].Dir != "" {
+			selectedDir := defaultFile(root, chosen[pkg.ImportPath].Dir)
+			if filepath.Clean(selectedDir) != filepath.Clean(pkg.Dir) {
+				return fmt.Errorf("selected directory does not match package %s", pkg.ImportPath)
+			}
+		}
+		if pkg.ImportPath == "tetra_language/tools/scriptstest/release_v10" {
+			// This test uses MkdirTemp(.cache, "a-") for its Unix socket.
+			socket := filepath.Join(root, ".cache", "a-1234567890", "docs", "socket")
+			if len(socket) >= 108 {
+				return fmt.Errorf("release_v10 socket path exceeds the Unix limit: %s", socket)
+			}
+		}
+		if prior := seenSlug[slug(pkg.ImportPath)]; prior != "" {
+			return fmt.Errorf("package slugs collide: %s and %s", prior, pkg.ImportPath)
+		}
+		seenSlug[slug(pkg.ImportPath)] = pkg.ImportPath
+		selectedPackages = append(selectedPackages, pkg)
+		delete(chosen, pkg.ImportPath)
+	}
+	if len(chosen) > 0 {
+		return fmt.Errorf("selected packages do not match the requested patterns")
+	}
+	if opts.ExactMemorySlots > 0 && seenSlug[slug(tetraMemoryPackage)] != tetraMemoryPackage {
+		return fmt.Errorf("exact memory patterns must include %s", tetraMemoryPackage)
+	}
+	if opts.SkipInventory != "" {
+		opts.ApproveSkip, err = inventorySkipApprover(root, skipEntries, selectedPackages)
+		if err != nil {
+			return err
+		}
+	}
+	// Restore the map after checking that all selected packages were found.
+	if selection != nil {
+		for i := range selection.Packages {
+			item := &selection.Packages[i]
+			chosen[item.ImportPath] = item
+		}
+	}
+	// Prove whole-package omissions before compiling any package. Discovery is
+	// conservative: an extra source name keeps that package on the fresh path.
+	discovered := map[string][]string{}
+	if len(opts.Omit) != 0 {
+		if selection != nil {
+			return fmt.Errorf("proof omissions cannot be combined with a selection file")
+		}
+		items, err := Discover(ctx, opts, patterns)
+		if err != nil {
+			return fmt.Errorf("discover omitted tests: %w", err)
+		}
+		for _, item := range items {
+			discovered[item.ImportPath] = item.Tests
+		}
+		for path, names := range opts.Omit {
+			available, ok := discovered[path]
+			if !ok || len(names) == 0 {
+				return fmt.Errorf("omitted package has no discovered tests: %s", path)
+			}
+			seen := map[string]bool{}
+			for _, name := range names {
+				if seen[name] || !containsName(available, name) {
+					return fmt.Errorf("invalid omitted test %s/%s", path, name)
+				}
+				seen[name] = true
+			}
+		}
+	}
+	memory := readMemoryState
+	if opts.memoryState != nil {
+		memory = opts.memoryState
+	}
+	state, err := memory()
+	if err != nil {
+		return err
+	}
+	if state.Available <= reserveBytes {
+		return fmt.Errorf("memory pressure: MemAvailable %d bytes is below reserve %d bytes",
+			state.Available, reserveBytes)
+	}
+	results.MemoryBudget = state.Available - reserveBytes
+	binaryDir, err := os.MkdirTemp(out, ".binaries-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(binaryDir)
+	byPath := make(map[string]*packageResult)
+	var prepJobs []shard
+	for _, pkg := range selectedPackages {
+		results.Packages = append(results.Packages, packageResult{ImportPath: pkg.ImportPath,
+			Dir: pkg.Dir, Outcome: "pass", Tests: []testResult{}, Failures: []string{}})
+		if names := discovered[pkg.ImportPath]; len(names) > 0 &&
+			len(names) == len(opts.Omit[pkg.ImportPath]) {
+			results.Packages[len(results.Packages)-1].Outcome = "skip"
+			tests.Packages[pkg.ImportPath] = append([]string{}, names...)
+			continue
+		}
+		settings := cfg.settings(pkg.ImportPath)
+		weight := max(settings.RSSMiB, 1024)
+		if settings.RSSMiB == 0 {
+			weight = 2048
+		}
+		var estimate float64
+		for name, seconds := range durations.Packages[pkg.ImportPath] {
+			if !strings.Contains(name, "/") {
+				estimate += seconds
+			}
+		}
+		prepJobs = append(prepJobs, shard{Package: pkg, RSSMiB: weight,
+			Seconds: estimate, Env: settings.Env})
+	}
+	for i := range results.Packages {
+		byPath[results.Packages[i].ImportPath] = &results.Packages[i]
+	}
+	// Vet the selected packages together so shared dependencies are loaded once.
+	// On failure, vet each package again to retain package-specific diagnostics.
+	vetted := false
+	// With only one exact-memory package, compile and vet in the same Go
+	// invocation. There are no other preparation jobs to share the slots.
+	buildSlots := 0
+	if opts.ExactMemorySlots > 0 && len(prepJobs) == 1 {
+		buildSlots = min(opts.MaxHeavy, 3, max(1, int(results.MemoryBudget/(2048<<20))))
+		if opts.MaxSlots > 0 {
+			buildSlots = min(buildSlots, opts.MaxSlots)
+		}
+		prepJobs[0].RSSMiB = max(prepJobs[0].RSSMiB, 2048*buildSlots)
+	}
+	if buildSlots == 0 && (len(prepJobs) > 1 || opts.MaxSlots > 0 && len(prepJobs) > 0) {
+		slots := opts.MaxSlots
+		if slots == 0 {
+			slots = opts.MaxHeavy
+			if opts.Class == "merge" || opts.Class == "cold" {
+				slots = min(slots, 3)
+			}
+		}
+		slots = min(slots, int(results.MemoryBudget/(2048<<20)))
+		if slots > 0 {
+			var vetPackages []string
+			for _, job := range prepJobs {
+				vetPackages = append(vetPackages, job.Package.ImportPath)
+			}
+			vetted = vetAll(ctx, root, out, opts, vetPackages, slots) == nil
+		}
+	}
+	// After the shared vet, a preparation job is one Go build of a test binary.
+	// It starts no Tetra compiler, so with a light limit it holds no slot.
+	for i := range prepJobs {
+		prepJobs[i].Light = vetted && opts.LightRSSMiB > 0
+	}
+	prepared, prepErr := scheduleSlots(ctx, prepJobs, opts.MaxHeavy, opts.MaxSlots,
+		results.MemoryBudget, memory, func(ctx context.Context, job shard) jobResult {
+			return prepare(ctx, root, out, binaryDir, opts, job, vetted, buildSlots)
+		}, 0)
+	var jobs []shard
+	failed := false
+	for _, item := range prepared {
+		pkg := byPath[item.Job.Package.ImportPath]
+		pkg.Seconds += item.Seconds
+		if item.Err != nil {
+			pkg.Outcome = "fail"
+			pkg.Failures = append(pkg.Failures, item.Err.Error())
+			failed = true
+			continue
+		}
+		tests.Packages[pkg.ImportPath] = append([]string{}, item.Listed...)
+		for _, name := range opts.Omit[pkg.ImportPath] {
+			if !containsName(item.Listed, name) {
+				return fmt.Errorf("omitted test not present in built test binary: %s/%s",
+					pkg.ImportPath, name)
+			}
+		}
+		if len(item.Job.Package.TestGoFiles)+len(item.Job.Package.XTestGoFiles) == 0 {
+			if opts.ExactMemorySlots > 0 && pkg.ImportPath == tetraMemoryPackage {
+				return fmt.Errorf("the exact memory package has no test files")
+			}
+			pkg.Outcome = "skip"
+			continue
+		}
+		names, selectErr := selectedNames(item.Listed, chosen[pkg.ImportPath])
+		if selectErr != nil {
+			pkg.Outcome = "fail"
+			pkg.Failures = append(pkg.Failures, selectErr.Error())
+			failed = true
+			continue
+		}
+		settings := cfg.settings(pkg.ImportPath)
+		if settings.exactMemory != nil {
+			for parent := range settings.exactMemory {
+				if !containsName(item.Listed, parent) {
+					return fmt.Errorf("exact memory parent not present in the test binary: %s", parent)
+				}
+			}
+			if len(names) == 0 {
+				return fmt.Errorf("no exact memory tests were selected")
+			}
+		}
+		if selection != nil && chosen[pkg.ImportPath].Tests != nil && len(names) == 0 {
+			pkg.Outcome = "skip"
+			continue
+		}
+		settings.PinGroups, err = loadPinGroups(root, item.Job.Package, names)
+		if err != nil {
+			return fmt.Errorf("load pin groups: %w", err)
+		}
+		var soaks map[string]bool
+		if settings.MemorySoaks {
+			soaks, err = soakTests(item.Job.Package)
+			if err != nil {
+				return fmt.Errorf("classify memory soaks: %w", err)
+			}
+		}
+		plan, planErr := planShards(item.Job.Package, names, durations.Packages[pkg.ImportPath],
+			settings, soaks, opts.PerTestCover)
+		if planErr != nil {
+			return planErr
+		}
+		for i := range plan {
+			plan[i].Binary = item.Job.Binary
+			plan[i].ApprovedSkips = settings.ApprovedSkips
+			plan[i].Light = opts.LightRSSMiB > 0 && settings.RSSMiB > 0 &&
+				plan[i].RSSMiB < opts.LightRSSMiB
+			plan[i].Own = plan[i].Light && settings.OwnCPUs > 0 && !opts.PerTestCover &&
+				!plan[i].Soak && !plan[i].Quiet
+			for _, name := range plan[i].Names {
+				if containsName(opts.Omit[pkg.ImportPath], name) {
+					plan[i].Omit = append(plan[i].Omit, name)
+				}
+			}
+			if len(plan[i].Omit) == len(plan[i].Names) && len(plan[i].Names) > 0 {
+				continue
+			}
+			jobs = append(jobs, plan[i])
+		}
+	}
+	if prepErr != nil {
+		for i := range results.Packages {
+			pkg := &results.Packages[i]
+			if pkg.Outcome != "fail" {
+				pkg.Outcome = "fail"
+				pkg.Failures = append(pkg.Failures, "package execution did not complete")
+			}
+		}
+		return fmt.Errorf("preparing packages: %w", prepErr)
+	}
+	if opts.ExactMemorySlots > 0 {
+		cfg.exactCPUIdle = idleDuringPreparation(initialCPU, readCPUTicks())
+		results.ExactCPUIdle = cfg.exactCPUIdle
+	}
+	if err := assignMasks(jobs, cfg); err != nil {
+		return err
+	}
+	lanes, err := shardLanes(jobs, cfg.SlotLaneCPUs, opts.MaxHeavy, opts.MaxSlots)
+	if err != nil {
+		return err
+	}
+	meters, err := packageMeters(jobs, opts)
+	if err != nil {
+		return err
+	}
+	completed, runErr := scheduleLanes(ctx, jobs, opts.MaxHeavy, opts.MaxSlots, lanes,
+		results.MemoryBudget, memory, func(ctx context.Context, job shard) jobResult {
+			if meter := meters[job.Package.ImportPath]; meter != nil {
+				return meter.run(ctx, job, func(job shard) jobResult {
+					return runShard(ctx, out, opts, job)
+				})
+			}
+			return runShard(ctx, out, opts, job)
+		}, opts.TotalCPUBudgetSeconds)
+	completedJobs := make(map[string]bool)
+	for _, item := range completed {
+		pkg := byPath[item.Job.Package.ImportPath]
+		timing := shardTiming{Package: pkg.ImportPath,
+			Index: item.Job.Index, Seconds: item.Seconds, CPUSeconds: item.CPUSeconds,
+			MemoryPeak: item.MemoryPeak, Light: item.Job.Light}
+		if opts.ExactMemorySlots > 0 {
+			timing.CPUs, timing.Swap = item.Job.Mask, item.Swap
+		}
+		results.Shards = append(results.Shards, timing)
+		completedJobs[fmt.Sprintf("%s:%d", pkg.ImportPath, item.Job.Index)] = true
+		pkg.Seconds += item.Seconds
+		pkg.CPUSeconds += item.CPUSeconds
+		pkg.Tests = append(pkg.Tests, item.Tests...)
+		pkg.Failures = append(pkg.Failures, item.Failures...)
+		if item.Err != nil {
+			pkg.Failures = append(pkg.Failures, item.Err.Error())
+			failed = true
+		}
+		if len(item.Failures) > 0 || item.Err != nil {
+			pkg.Outcome = "fail"
+			failed = true
+		}
+	}
+	sort.Slice(results.Shards, func(i, j int) bool {
+		if results.Shards[i].Seconds != results.Shards[j].Seconds {
+			return results.Shards[i].Seconds > results.Shards[j].Seconds
+		}
+		if results.Shards[i].Package != results.Shards[j].Package {
+			return results.Shards[i].Package < results.Shards[j].Package
+		}
+		return results.Shards[i].Index < results.Shards[j].Index
+	})
+	for _, job := range jobs {
+		key := fmt.Sprintf("%s:%d", job.Package.ImportPath, job.Index)
+		if !completedJobs[key] {
+			pkg := byPath[job.Package.ImportPath]
+			pkg.Outcome = "fail"
+			pkg.Failures = append(pkg.Failures, fmt.Sprintf("shard %d did not run", job.Index))
+			failed = true
+		}
+	}
+	for i := range results.Packages {
+		pkg := &results.Packages[i]
+		sort.Slice(pkg.Tests, func(i, j int) bool { return pkg.Tests[i].Name < pkg.Tests[j].Name })
+		sort.Strings(pkg.Failures)
+		if durations.Packages[pkg.ImportPath] == nil {
+			durations.Packages[pkg.ImportPath] = map[string]float64{}
+		}
+		for _, test := range pkg.Tests {
+			if !strings.Contains(test.Name, "/") {
+				durations.Packages[pkg.ImportPath][test.Name] = test.Seconds
+			}
+		}
+		if pkg.Outcome == "fail" {
+			fmt.Fprintf(os.Stderr, "FAIL %s: %s\n", pkg.ImportPath, strings.Join(pkg.Failures, "; "))
+		} else {
+			fmt.Printf("%s %s (%.2fs)\n", pkg.Outcome, pkg.ImportPath, pkg.Seconds)
+		}
+	}
+	if opts.WriteDurations != "" {
+		if err := writeJSON(defaultFile(root, opts.WriteDurations), durations); err != nil {
+			return fmt.Errorf("write durations: %w", err)
+		}
+	}
+	if runErr != nil {
+		return fmt.Errorf("running shards: %w", runErr)
+	}
+	if failed {
+		return fmt.Errorf("one or more packages failed")
+	}
+	return nil
+}

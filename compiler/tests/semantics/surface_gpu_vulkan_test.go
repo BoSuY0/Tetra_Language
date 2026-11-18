@@ -2,8 +2,7 @@ package compiler_test
 
 import "testing"
 
-func TestSurfaceVulkanBatchHonorsBoundedDamageDispatch(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanBatchHonorsBoundedDamageDispatch = vulkanFixtures.register(`module app.main
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
 
@@ -51,15 +50,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanBatchHonorsBoundedDamageDispatch(t *testing.T) {
+	stdout, exitCode := fixtureVulkanBatchHonorsBoundedDamageDispatch.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan bounded damage dispatch mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -379,15 +379,16 @@ uses alloc, mem, surface:
     if result != 0:
         return result
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical DisplayList Vulkan/CPU parity mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanPacksGenerationBoundPathBlobResourcesTransactionally(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanPacksGenerationBoundPathBlobResourcesTransactionally = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -681,15 +682,16 @@ uses alloc, mem, surface:
     if gpu.pack_path_resources_vulkan(list, resources, packet) != gpu.status_state() || packet[0] != 305419896:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanPacksGenerationBoundPathBlobResourcesTransactionally(t *testing.T) {
+	stdout, exitCode := fixtureVulkanPacksGenerationBoundPathBlobResourcesTransactionally.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan PathBlob resource packet mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -772,15 +774,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan generation-bound image mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -854,15 +857,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 7
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan generation-bound glyph mask mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanExpandsShapedMultiGlyphRunInPaintOrder(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanExpandsShapedMultiGlyphRunInPaintOrder = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -944,15 +948,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanExpandsShapedMultiGlyphRunInPaintOrder(t *testing.T) {
+	stdout, exitCode := fixtureVulkanExpandsShapedMultiGlyphRunInPaintOrder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan multi-glyph shaped run mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersProductionSizedGlyphRunExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersProductionSizedGlyphRunExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -1040,15 +1045,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersProductionSizedGlyphRunExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersProductionSizedGlyphRunExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan production-sized glyph run mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersMixedImageAndGlyphResourcesInPaintOrder(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersMixedImageAndGlyphResourcesInPaintOrder = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -1771,15 +1777,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 17
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersMixedImageAndGlyphResourcesInPaintOrder(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersMixedImageAndGlyphResourcesInPaintOrder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan mixed image/glyph resource order mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -1893,15 +1900,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan Studio opacity rounded fill mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersAffineRoundedFillExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersAffineRoundedFillExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2057,15 +2065,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersAffineRoundedFillExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersAffineRoundedFillExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine rounded fill mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersAffineLinearGradientExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersAffineLinearGradientExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2119,15 +2128,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersAffineLinearGradientExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersAffineLinearGradientExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine linear gradient mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersAffineRoundedBorderExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersAffineRoundedBorderExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2184,15 +2194,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersAffineRoundedBorderExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersAffineRoundedBorderExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine rounded border mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRendersAffineRoundedShadowExactlyLikeCPU(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRendersAffineRoundedShadowExactlyLikeCPU = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2248,15 +2259,16 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRendersAffineRoundedShadowExactlyLikeCPU(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRendersAffineRoundedShadowExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine rounded shadow mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity(t *testing.T) {
-	src := `module app.main
+var fixtureVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity = vulkanFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2337,8 +2349,10 @@ uses alloc, mem, surface:
     if core.surface_v2_vulkan_device_destroy(device) != gpu.status_ok():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity(t *testing.T) {
+	stdout, exitCode := fixtureVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine blurred rounded shadow fail-closed mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

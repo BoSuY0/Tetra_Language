@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	actorChildFullMemoryWireSHA256V3 = "1959ed1e9863d66c825104d787ee8cc74413ff4f9e5633c1b2e010dea6fc" +
-		"e5e6"
+	actorChildFullMemoryWireSHA256V3 = "86d418f3a39d77a5f77fcf730df47404882fed8f44692f456276321a76ad" +
+		"6324"
 	actorChildFragmentWireSHA256V3 = "df2235381e17964749d920139fdf14abe884ddb4a8e5f2e3130c3c478fcd4cca"
 	actorChildSHA256SymbolV3       = "__tetra_memrt_sha256_v1"
 	actorChildFragmentModuleV3     = "__memrt_actor_child_external_v1"

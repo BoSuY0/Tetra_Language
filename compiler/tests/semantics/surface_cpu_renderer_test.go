@@ -2,8 +2,7 @@ package compiler_test
 
 import "testing"
 
-func TestSurfaceCPURendererWritesPackedOpaqueRunsInFourPixelBatches(t *testing.T) {
-	src := `module app.main
+var rendererWritesPackedOpaqueRunsInFourPixelBatches = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -29,15 +28,16 @@ uses alloc, mem:
     if cpu.write_packed_opaque_run(target, 3, 0, 1, packed) != scene.error_invalid() || words[0] != 99:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererWritesPackedOpaqueRunsInFourPixelBatches(t *testing.T) {
+	stdout, exitCode := rendererWritesPackedOpaqueRunsInFourPixelBatches.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer packed opaque-run batch mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererBlendsPremultipliedBGRAAndClips(t *testing.T) {
-	src := `module app.main
+var rendererBlendsPremultipliedBGRAAndClips = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -70,15 +70,16 @@ uses alloc, mem:
     if pixels[0] != 0 || pixels[20] != 25 || pixels[21] != 50 || pixels[22] != 100 || pixels[23] != 128 || pixels[40] != 25 || pixels[63] != 0:
         return 7
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererBlendsPremultipliedBGRAAndClips(t *testing.T) {
+	stdout, exitCode := rendererBlendsPremultipliedBGRAAndClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer BGRA/clip contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererBlendsWithCallerCachedTargetDepth(t *testing.T) {
-	src := `module app.main
+var rendererBlendsWithCallerCachedTargetDepth = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -112,15 +113,16 @@ uses alloc, mem:
     if layer_pixels[0] != 0 || layer_pixels[1] != 0 || layer_pixels[2] != 0 || layer_pixels[3] != 0:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererBlendsWithCallerCachedTargetDepth(t *testing.T) {
+	stdout, exitCode := rendererBlendsWithCallerCachedTargetDepth.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer cached target depth mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererRejectsUnsupportedEffectBeforePixelMutation(t *testing.T) {
-	src := `module app.main
+var rendererRejectsUnsupportedEffectBeforePixelMutation = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -150,15 +152,16 @@ uses alloc, mem:
             return 3
         index = index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererRejectsUnsupportedEffectBeforePixelMutation(t *testing.T) {
+	stdout, exitCode := rendererRejectsUnsupportedEffectBeforePixelMutation.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer fail-closed contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAntialiasesPerCornerRRectsAndRoundedClips(t *testing.T) {
-	src := `module app.main
+var rendererAntialiasesPerCornerRRectsAndRoundedClips = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -195,15 +198,16 @@ uses alloc, mem:
     if pixels[0] != pixels[1] || pixels[1] != pixels[2] || pixels[12] != pixels[13] || pixels[13] != pixels[14]:
         return 8
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAntialiasesPerCornerRRectsAndRoundedClips(t *testing.T) {
+	stdout, exitCode := rendererAntialiasesPerCornerRRectsAndRoundedClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer rounded AA/clip contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAlignedInsideCoverageMatchesCanonicalShape(t *testing.T) {
-	src := `module app.main
+var rendererAlignedInsideCoverageMatchesCanonicalShape = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int:
@@ -218,15 +222,16 @@ func main() -> Int:
             x = x + 1
         y = y + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAlignedInsideCoverageMatchesCanonicalShape(t *testing.T) {
+	stdout, exitCode := rendererAlignedInsideCoverageMatchesCanonicalShape.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer aligned coverage mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAlignedCoverageMatchesCanonicalShapeWithHalo(t *testing.T) {
-	src := `module app.main
+var rendererAlignedCoverageMatchesCanonicalShapeWithHalo = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int:
@@ -241,15 +246,16 @@ func main() -> Int:
             x = x + 1
         y = y + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAlignedCoverageMatchesCanonicalShapeWithHalo(t *testing.T) {
+	stdout, exitCode := rendererAlignedCoverageMatchesCanonicalShapeWithHalo.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer aligned halo coverage mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererKnownAlignedClipCoverageMatchesCanonical(t *testing.T) {
-	src := `module app.main
+var rendererKnownAlignedClipCoverageMatchesCanonical = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -280,15 +286,16 @@ uses alloc, mem:
             x = x + 1
         y = y + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererKnownAlignedClipCoverageMatchesCanonical(t *testing.T) {
+	stdout, exitCode := rendererKnownAlignedClipCoverageMatchesCanonical.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer aligned clip coverage mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererDetectsOnlyPixelAlignedActiveClips(t *testing.T) {
-	src := `module app.main
+var rendererDetectsOnlyPixelAlignedActiveClips = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int
@@ -304,15 +311,16 @@ uses alloc, mem:
     if cpu.clip_push_shape(empty_target, 32, 0, 224, 256, 64, 64, 64, 64) != 0 || cpu.active_clips_are_pixel_aligned(empty_target):
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererDetectsOnlyPixelAlignedActiveClips(t *testing.T) {
+	stdout, exitCode := rendererDetectsOnlyPixelAlignedActiveClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer active aligned-clip detection mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererDrawsRoundedBordersWithoutFillingInterior(t *testing.T) {
-	src := `module app.main
+var rendererDrawsRoundedBordersWithoutFillingInterior = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -337,15 +345,16 @@ uses alloc, mem:
     if pixels[3] <= 0 || pixels[3] >= 255 || pixels[11] != 255 || pixels[8] != 224 || pixels[9] != 128 || pixels[10] != 32 || pixels[51] != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererDrawsRoundedBordersWithoutFillingInterior(t *testing.T) {
+	stdout, exitCode := rendererDrawsRoundedBordersWithoutFillingInterior.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer rounded border contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererScansSquareFastClipsOnlyForEligibleFills(t *testing.T) {
-	src := `module app.main
+var rendererScansSquareFastClipsOnlyForEligibleFills = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int:
@@ -360,15 +369,16 @@ func main() -> Int:
     if cpu.opaque_rect_fast_candidate(255, false, 1, 0, 256, 128, 0, 0, 0, 0):
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererScansSquareFastClipsOnlyForEligibleFills(t *testing.T) {
+	stdout, exitCode := rendererScansSquareFastClipsOnlyForEligibleFills.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer square fast candidate mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererInterpolatesGradientsInLinearLight(t *testing.T) {
-	src := `module app.main
+var rendererInterpolatesGradientsInLinearLight = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -416,15 +426,16 @@ uses alloc, mem:
     if pixels[2] <= pixels[0] || pixels[4] <= pixels[6]:
         return 35
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererInterpolatesGradientsInLinearLight(t *testing.T) {
+	stdout, exitCode := rendererInterpolatesGradientsInLinearLight.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer linear-light gradient contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAppliesBoundedSeparableRoundedShadowBlur(t *testing.T) {
-	src := `module app.main
+var rendererAppliesBoundedSeparableRoundedShadowBlur = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -452,15 +463,16 @@ uses alloc, mem:
     if pixels[(3 * 7 + 1) * 4] != 0 || pixels[(3 * 7 + 1) * 4 + 1] != 0 || pixels[(3 * 7 + 1) * 4 + 2] != 0:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAppliesBoundedSeparableRoundedShadowBlur(t *testing.T) {
+	stdout, exitCode := rendererAppliesBoundedSeparableRoundedShadowBlur.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer separable rounded shadow mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererComputesOnlyExactOpaqueShadowRowRuns(t *testing.T) {
-	src := `module app.main
+var rendererComputesOnlyExactOpaqueShadowRowRuns = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int:
@@ -480,15 +492,16 @@ func main() -> Int:
     if outside.right > outside.left:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererComputesOnlyExactOpaqueShadowRowRuns(t *testing.T) {
+	stdout, exitCode := rendererComputesOnlyExactOpaqueShadowRowRuns.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer opaque shadow run mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererComputesExactOpaqueCoverRowRuns(t *testing.T) {
-	src := `module app.main
+var rendererComputesExactOpaqueCoverRowRuns = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int:
@@ -509,15 +522,16 @@ func main() -> Int:
     if disabled.right > disabled.left:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererComputesExactOpaqueCoverRowRuns(t *testing.T) {
+	stdout, exitCode := rendererComputesExactOpaqueCoverRowRuns.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer opaque cover row mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererBlurredShadowOpaqueCoverMatchesCanonicalPixels(t *testing.T) {
-	src := `module app.main
+var rendererBlurredShadowOpaqueCoverMatchesCanonicalPixels = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -563,15 +577,16 @@ uses alloc, mem:
             return 4
         index = index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererBlurredShadowOpaqueCoverMatchesCanonicalPixels(t *testing.T) {
+	stdout, exitCode := rendererBlurredShadowOpaqueCoverMatchesCanonicalPixels.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer blurred shadow opaque cover parity mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererReusesBoundedShadowMaskAcrossGenerations(t *testing.T) {
-	src := `module app.main
+var rendererReusesBoundedShadowMaskAcrossGenerations = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -639,15 +654,16 @@ uses alloc, mem:
             return 8
         index = index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererReusesBoundedShadowMaskAcrossGenerations(t *testing.T) {
+	stdout, exitCode := rendererReusesBoundedShadowMaskAcrossGenerations.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer bounded shadow cache mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererShadowCacheEvictsWithinCallerBudget(t *testing.T) {
-	src := `module app.main
+var rendererShadowCacheEvictsWithinCallerBudget = registerRendererFixture(`module app.main
 import lib.core.surface_renderer as cpu
 
 func main() -> Int
@@ -671,15 +687,16 @@ uses alloc, mem:
     if oversized != -1 || cpu.shadow_cache_entry_count(cache) != 1 || cpu.shadow_cache_find(cache, 64, 64, 192, 192, 0, 0, 0, 0, 1, 2, 2, 4, 4, 4, 4) != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererShadowCacheEvictsWithinCallerBudget(t *testing.T) {
+	stdout, exitCode := rendererShadowCacheEvictsWithinCallerBudget.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer bounded shadow cache eviction mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererShadowSourceLeavesBlurDestinationPlaneUntouched(t *testing.T) {
-	src := `module app.main
+var rendererShadowSourceLeavesBlurDestinationPlaneUntouched = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -703,15 +720,16 @@ uses alloc, mem:
             return 3
         index = index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererShadowSourceLeavesBlurDestinationPlaneUntouched(t *testing.T) {
+	stdout, exitCode := rendererShadowSourceLeavesBlurDestinationPlaneUntouched.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer shadow source plane ownership mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererUsesCallerOwnedSeparableShadowBlur(t *testing.T) {
-	src := `module app.main
+var rendererUsesCallerOwnedSeparableShadowBlur = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -746,15 +764,16 @@ uses alloc, mem:
     if pixels[3] != 0 || pixels[27] < 27 || pixels[27] > 29 || pixels[51] < 27 || pixels[51] > 29 || pixels[99] != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererUsesCallerOwnedSeparableShadowBlur(t *testing.T) {
+	stdout, exitCode := rendererUsesCallerOwnedSeparableShadowBlur.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer caller-owned shadow blur contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererCompositesOwnedGlyphMasks(t *testing.T) {
-	src := `module app.main
+var rendererCompositesOwnedGlyphMasks = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -813,15 +832,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[23] != 255 || pixels[11] < 127 || pixels[11] > 128 || pixels[35] < 63 || pixels[35] > 64 || pixels[63] != 0:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererCompositesOwnedGlyphMasks(t *testing.T) {
+	stdout, exitCode := rendererCompositesOwnedGlyphMasks.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer glyph-mask contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererKeepsGlyphPixelsOutsideCommittedDamageUntouched(t *testing.T) {
-	src := `module app.main
+var rendererKeepsGlyphPixelsOutsideCommittedDamageUntouched = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -881,15 +901,16 @@ uses alloc, mem:
     if pixels[(3 * 130 + 100) * 4 + 3] != 77:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererKeepsGlyphPixelsOutsideCommittedDamageUntouched(t *testing.T) {
+	stdout, exitCode := rendererKeepsGlyphPixelsOutsideCommittedDamageUntouched.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer glyph damage clipping mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererResolvesFullHashImageResources(t *testing.T) {
-	src := `module app.main
+var rendererResolvesFullHashImageResources = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -962,15 +983,16 @@ uses alloc, mem:
             return 6
         pixel_index = pixel_index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererResolvesFullHashImageResources(t *testing.T) {
+	stdout, exitCode := rendererResolvesFullHashImageResources.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer full-hash image resource mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererFillsLineOnlyPathBlobResource(t *testing.T) {
-	src := `module app.main
+var rendererFillsLineOnlyPathBlobResource = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1055,15 +1077,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[15] <= 0 || pixels[15] >= 255 || pixels[63] != 0 || pixels[2] != pixels[3]:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererFillsLineOnlyPathBlobResource(t *testing.T) {
+	stdout, exitCode := rendererFillsLineOnlyPathBlobResource.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer line PathBlob fill mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererSelectsExactSizedGenerationGlyphLease(t *testing.T) {
-	src := `module app.main
+var rendererSelectsExactSizedGenerationGlyphLease = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1132,15 +1155,16 @@ uses alloc, mem:
             return 4
         stale_index = stale_index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererSelectsExactSizedGenerationGlyphLease(t *testing.T) {
+	stdout, exitCode := rendererSelectsExactSizedGenerationGlyphLease.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer exact glyph lease contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererFillsLeasedCanonicalPathBlob(t *testing.T) {
-	src := `module app.main
+var rendererFillsLeasedCanonicalPathBlob = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1235,15 +1259,16 @@ uses alloc, mem:
             return 6
         pixel_index = pixel_index + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererFillsLeasedCanonicalPathBlob(t *testing.T) {
+	stdout, exitCode := rendererFillsLeasedCanonicalPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer PathBlob fill contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererClipsThroughLeasedPathBlob(t *testing.T) {
-	src := `module app.main
+var rendererClipsThroughLeasedPathBlob = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1311,15 +1336,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[15] != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererClipsThroughLeasedPathBlob(t *testing.T) {
+	stdout, exitCode := rendererClipsThroughLeasedPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer PathBlob clip mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererFillsQuadraticAndCubicPathBlob(t *testing.T) {
-	src := `module app.main
+var rendererFillsQuadraticAndCubicPathBlob = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1409,15 +1435,16 @@ uses alloc, mem:
     if colored < 4 || colored >= 16:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererFillsQuadraticAndCubicPathBlob(t *testing.T) {
+	stdout, exitCode := rendererFillsQuadraticAndCubicPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer curved PathBlob fill mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererStrokesLeasedPathBlob(t *testing.T) {
-	src := `module app.main
+var rendererStrokesLeasedPathBlob = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1522,15 +1549,16 @@ uses alloc, mem:
     if pixels[3] != 0 || pixels[35] <= 0 || pixels[35] >= 255 || pixels[87] != 255:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererStrokesLeasedPathBlob(t *testing.T) {
+	stdout, exitCode := rendererStrokesLeasedPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer PathBlob stroke/clip mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAppliesNestedTranslationTransform(t *testing.T) {
-	src := `module app.main
+var rendererAppliesNestedTranslationTransform = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1579,15 +1607,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[7] != 255 || pixels[11] != 0 || pixels[15] != 0 || pixels[19] != 0:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAppliesNestedTranslationTransform(t *testing.T) {
+	stdout, exitCode := rendererAppliesNestedTranslationTransform.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer nested translation mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAppliesNonUniformScaleTransform(t *testing.T) {
-	src := `module app.main
+var rendererAppliesNonUniformScaleTransform = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1621,15 +1650,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[7] != 255 || pixels[15] != 0 || pixels[19] != 0 || pixels[23] != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAppliesNonUniformScaleTransform(t *testing.T) {
+	stdout, exitCode := rendererAppliesNonUniformScaleTransform.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer non-uniform scale mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererScalesRoundedPrimitivesAndClips(t *testing.T) {
-	src := `module app.main
+var rendererScalesRoundedPrimitivesAndClips = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1678,15 +1708,16 @@ uses alloc, mem:
     if pixels[11] != 0 || pixels[27] != 0 || pixels[35] != 0:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererScalesRoundedPrimitivesAndClips(t *testing.T) {
+	stdout, exitCode := rendererScalesRoundedPrimitivesAndClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled rounded primitive/clip mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererScalesRoundedBorders(t *testing.T) {
-	src := `module app.main
+var rendererScalesRoundedBorders = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1722,15 +1753,16 @@ uses alloc, mem:
     if pixels[3] <= 0 || pixels[3] >= 255 || pixels[11] != 255 || pixels[51] != 0 || pixels[99] != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererScalesRoundedBorders(t *testing.T) {
+	stdout, exitCode := rendererScalesRoundedBorders.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled rounded border mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererScalesLinearLightGradients(t *testing.T) {
-	src := `module app.main
+var rendererScalesLinearLightGradients = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1767,15 +1799,16 @@ uses alloc, mem:
     if pixels[2] <= pixels[14] || pixels[0] >= pixels[12]:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererScalesLinearLightGradients(t *testing.T) {
+	stdout, exitCode := rendererScalesLinearLightGradients.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled linear-light gradient mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererScalesLeasedImages(t *testing.T) {
-	src := `module app.main
+var rendererScalesLeasedImages = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1846,15 +1879,16 @@ uses alloc, mem:
     if pixels[0] != 40 || pixels[1] != 80 || pixels[2] != 120 || pixels[3] != 255 || pixels[4] != 40 || pixels[7] != 255 || pixels[11] != 0 || pixels[15] != 0:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererScalesLeasedImages(t *testing.T) {
+	stdout, exitCode := rendererScalesLeasedImages.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled leased image mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererScalesRoundedShadows(t *testing.T) {
-	src := `module app.main
+var rendererScalesRoundedShadows = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1887,15 +1921,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[7] != 255 || pixels[15] != 255 || pixels[19] != 255 || pixels[23] != 0 || pixels[35] != 0:
         return 3
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererScalesRoundedShadows(t *testing.T) {
+	stdout, exitCode := rendererScalesRoundedShadows.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled rounded shadow mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererCompositesOpacityAsGroup(t *testing.T) {
-	src := `module app.main
+var rendererCompositesOpacityAsGroup = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -1957,15 +1992,16 @@ uses alloc, mem:
     if pixels[3] < 63 || pixels[3] > 65 || pixels[7] < 63 || pixels[7] > 65 || pixels[11] != 0:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererCompositesOpacityAsGroup(t *testing.T) {
+	stdout, exitCode := rendererCompositesOpacityAsGroup.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer group opacity mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererRendersOnlyCommittedDamageTiles(t *testing.T) {
-	src := `module app.main
+var rendererRendersOnlyCommittedDamageTiles = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -2000,15 +2036,16 @@ uses alloc, mem:
     if pixels[3] != 77 || pixels[259] != 255 || pixels[779] != 255 || pixels[515] != 77 || pixels[519] != 77:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererRendersOnlyCommittedDamageTiles(t *testing.T) {
+	stdout, exitCode := rendererRendersOnlyCommittedDamageTiles.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer committed damage-tile contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererPartitionsDamageAcrossAtMostFourWorkerLanes(t *testing.T) {
-	src := `module app.main
+var rendererPartitionsDamageAcrossAtMostFourWorkerLanes = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -2056,15 +2093,16 @@ uses alloc, mem:
     if cpu.render_damage_lane(target, list, resources, plan, 0, 5) != scene.error_invalid():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererPartitionsDamageAcrossAtMostFourWorkerLanes(t *testing.T) {
+	stdout, exitCode := rendererPartitionsDamageAcrossAtMostFourWorkerLanes.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer worker-lane partition mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererDoesNotRasterCleanGapBetweenDamageTiles(t *testing.T) {
-	src := `module app.main
+var rendererDoesNotRasterCleanGapBetweenDamageTiles = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -2098,15 +2136,16 @@ uses alloc, mem:
     if pixels[3] != 255 || pixels[63 * 4 + 3] != 255 || pixels[64 * 4 + 3] != 77 || pixels[127 * 4 + 3] != 77 || pixels[128 * 4 + 3] != 255 || pixels[191 * 4 + 3] != 255:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererDoesNotRasterCleanGapBetweenDamageTiles(t *testing.T) {
+	stdout, exitCode := rendererDoesNotRasterCleanGapBetweenDamageTiles.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer clean damage gap mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererValidatesScaleBeforeEmptyDamageFastPath(t *testing.T) {
-	src := `module app.main
+var rendererValidatesScaleBeforeEmptyDamageFastPath = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -2134,15 +2173,16 @@ uses alloc, mem:
     if cpu.render_damage_at_scale(target, list, resources, plan, 1025) != scene.error_invalid():
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererValidatesScaleBeforeEmptyDamageFastPath(t *testing.T) {
+	stdout, exitCode := rendererValidatesScaleBeforeEmptyDamageFastPath.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer empty-damage scale validation mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererDamageShadowMatchesFullRasterInsideDirtyTile(t *testing.T) {
-	src := `module app.main
+var rendererDamageShadowMatchesFullRasterInsideDirtyTile = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
@@ -2195,15 +2235,16 @@ uses alloc, mem:
             x = x + 1
         y = y + 1
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererDamageShadowMatchesFullRasterInsideDirtyTile(t *testing.T) {
+	stdout, exitCode := rendererDamageShadowMatchesFullRasterInsideDirtyTile.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer damage-shadow equivalence mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceCPURendererAppliesFramePacketDeviceScale(t *testing.T) {
-	src := `module app.main
+var rendererAppliesFramePacketDeviceScale = registerRendererFixture(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -2247,8 +2288,10 @@ uses alloc, mem:
     if cpu.render_at_scale(target, list, resources, 128) != scene.error_ok() || pixels[51] != 255 || pixels[99] != 255 || pixels[47] != 0:
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceCPURendererAppliesFramePacketDeviceScale(t *testing.T) {
+	stdout, exitCode := rendererAppliesFramePacketDeviceScale.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer FramePacket device-scale contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

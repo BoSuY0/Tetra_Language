@@ -35,9 +35,19 @@ func (p *collectionEnumSourceV8) ownerBirth(expr frontend.Expr) bool {
 func (p *collectionEnumSourceV8) payload(expr frontend.Expr) error {
 	name, _ := inferExprTypeForDecl(expr, p.flow.locals, p.flow.globals,
 		p.flow.funcs, p.flow.types, p.flow.module, p.flow.imports)
+	if closureCarrierTypeV12(name) {
+		// read() already checked and retired every constructor payload owner.
+		return nil
+	}
 	leaves, supported := OwnedReleaseGuardedLeavesV2(name, p.flow.types)
 	if supported && len(leaves) == 0 {
 		return nil
+	}
+	if handled, err := p.guardedPayloadV12(expr, name); handled {
+		return err
+	}
+	if handled, err := p.collectionEnumOptionalPayloadV12(expr, name); handled {
+		return err
 	}
 	if info := p.flow.types[name]; info != nil && info.Kind == TypeStruct {
 		return p.structPayloadV10(expr, name, supported)

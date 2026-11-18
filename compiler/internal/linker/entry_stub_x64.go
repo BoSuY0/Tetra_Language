@@ -26,6 +26,7 @@ type runtimeTrustEntryStubV1 struct {
 	shutdownOwnerBaseAt    [3]int
 	domainOpenAt           int
 	domainCloseAt          int
+	privacyContextAt       int
 	standaloneIsland       bool
 }
 
@@ -89,12 +90,6 @@ func emitRuntimeTrustEntryStubSysVUnixX64WithKernelConfig(
 	profile runtimeobjecttrust.ProfileV1,
 	kernelConfig kernelMemrtEntryConfigV1,
 ) (runtimeTrustEntryStubV1, error) {
-	if mainParamSlots != 0 && mainParamSlots != 2 {
-		return runtimeTrustEntryStubV1{}, fmt.Errorf(
-			"runtime trust main ABI arity is %d, want 0 or 2",
-			mainParamSlots,
-		)
-	}
 	if profile == runtimeobjecttrust.ProfileKernelCombined {
 		return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
 			sysExit,
@@ -106,6 +101,12 @@ func emitRuntimeTrustEntryStubSysVUnixX64WithKernelConfig(
 		return runtimeTrustEntryStubV1{}, fmt.Errorf(
 			"runtime trust entry profile is %d, want standalone or kernel-combined",
 			profile,
+		)
+	}
+	if mainParamSlots != 0 && mainParamSlots != 2 {
+		return runtimeTrustEntryStubV1{}, fmt.Errorf(
+			"runtime trust standalone main ABI arity is %d, want 0 or 2",
+			mainParamSlots,
 		)
 	}
 	e := &x64.Emitter{}

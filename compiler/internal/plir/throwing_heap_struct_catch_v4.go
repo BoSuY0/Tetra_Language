@@ -15,6 +15,9 @@ const OpHeapStructCatchResultV4 OperationKind = "heap_struct_catch_result_v4"
 // Only the success predecessor adopts the throwing call's result. The join
 // retains their common storage, without making an error edge own that result.
 func (b *builder) walkThrowingHeapStructCatchLetV4(stmt *frontend.LetStmt) bool {
+	if b.walkThrowingOwnedStringCatchLetV12(stmt) {
+		return true
+	}
 	if b == nil || stmt == nil || !b.fn.ExplicitMemoryRuntimeV2 ||
 		!b.fn.CanonicalAggregateReleaseV1 || b.frameIsReleaseQuarantinedV1() {
 		return false
@@ -187,12 +190,18 @@ func (p *cleanupPlanBuilder) heapStructCatchCleanupOwnerV4(item cleanupPlanItem)
 	return item
 }
 
-func verifyHeapStructCatchResultsV4(prog *Program, fn Function) error {
-	descriptors := releaseDescriptorsInPool(prog.ReleaseDescriptorPool)
-	for _, op := range fn.Ops {
-		if op.Kind != OpHeapStructCatchResultV4 {
+// descriptors indexes prog.ReleaseDescriptorPool by ID; the release contract
+// verifier builds it once per program and shares it.
+func verifyHeapStructCatchResultsV4(
+	prog *Program,
+	fn Function,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) error {
+	for position := range fn.Ops {
+		if fn.Ops[position].Kind != OpHeapStructCatchResultV4 {
 			continue
 		}
+		op := fn.Ops[position]
 		call, err := heapStructCatchResultCallV4(fn, op)
 		if err != nil {
 			return err

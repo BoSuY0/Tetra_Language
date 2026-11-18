@@ -1,0 +1,160 @@
+{
+  "ordinal": 4,
+  "lane_kind": "ACTOR_BROKER_NATIVE",
+  "capsule_generation": 1,
+  "capsule_member_count": 1,
+  "capsule_members": [
+    "tetra-actor-broker"
+  ],
+  "product_materializer_count": 1,
+  "product_materializers": [
+    "V1-069C"
+  ],
+  "direct_consumer_count": 4,
+  "direct_consumers": [
+    "V1-070",
+    "V1-074",
+    "V1-081",
+    "V1-104"
+  ],
+  "byte_producer": "/capsule/bin/actor-broker-producer",
+  "source_input_count": 3,
+  "source_inputs": [
+    "SL-CRATE-AWS-LC-RS-1_17_1",
+    "SL-CRATE-AWS-LC-SYS-0_42_0",
+    "SL-GLIBC-2_43-TETRA"
+  ],
+  "semantic_input_count": 6,
+  "semantic_inputs": [
+    "PATCH-AWS-LC-STATIC-MEMORY",
+    "PATCH-GLIBC-CLONE3-ONLY",
+    "PATCH-GLIBC-NPTL-EXACT-STACK",
+    "PATCH-GLIBC-RELINK-LIVENESS-NOTE",
+    "PATCH-GLIBC-RTLD-SHSTK",
+    "PATCH-GLIBC-SINGLE-ARENA"
+  ],
+  "argv": [
+    "/capsule/bin/actor-broker-producer",
+    "--phase",
+    "${TETRA_PRODUCT_PHASE}",
+    "--out",
+    "${TETRA_OUTPUT_ROOT}"
+  ],
+  "environment": [
+    {
+      "ordinal": 0,
+      "name": "CARGO_NET_OFFLINE",
+      "value": "true",
+      "row_id": "0da7de05ae6cbc7812a2f48b4ab908912c2eae3c4a3866e2a1a8501d95aa9705"
+    },
+    {
+      "ordinal": 1,
+      "name": "HOME",
+      "value": "/capsule/home",
+      "row_id": "10d71924d42671cc985539e6eb91652cb254e1a6c50cdbd51ea5dd68cdd8364c"
+    },
+    {
+      "ordinal": 2,
+      "name": "LANG",
+      "value": "C",
+      "row_id": "2e12e1e3f82a1c446c343cc6775b86d176fbaaeb3144d267686f4f24804dc54c"
+    },
+    {
+      "ordinal": 3,
+      "name": "LC_ALL",
+      "value": "C",
+      "row_id": "525236df8ea2ee052d8f748cf2e6eed324066e77451ec36214ef78d783b1a1bf"
+    },
+    {
+      "ordinal": 4,
+      "name": "PATH",
+      "value": "/capsule/bin",
+      "row_id": "e7e9e3937ccdac18fdc2155d2b1e07c67d54669768a184d3a760de7a9974abe5"
+    },
+    {
+      "ordinal": 5,
+      "name": "SOURCE_DATE_EPOCH",
+      "value": "0",
+      "row_id": "cc51decf66321f24f31bd3baf046c8f0ed9c23127d6f67b17773b06345c6e0ca"
+    },
+    {
+      "ordinal": 6,
+      "name": "TZ",
+      "value": "UTC",
+      "row_id": "d7c12b07c8a63791c761909b0cb4bf3170c6e7db3c6e41a7bc276050cf96fa74"
+    }
+  ],
+  "network_policy": "NO_SOCKET",
+  "output_count": 6,
+  "outputs": [
+    "actor-broker-link.map",
+    "actor-broker-relink.json",
+    "actor-broker-selected-objects.json",
+    "actor-broker-source-offer.json",
+    "tetra-actor-broker",
+    "tetra-actor-broker-relink-v1.tar.gz"
+  ],
+  "relink_contract": "ACTOR_BROKER_RELINK_V1",
+  "invalidation_descendant_count": 58,
+  "invalidation_descendants": [
+    "V1-070",
+    "V1-071",
+    "V1-072",
+    "V1-073",
+    "V1-073E",
+    "V1-073R",
+    "V1-074",
+    "V1-078",
+    "V1-079",
+    "V1-080",
+    "V1-081",
+    "V1-082",
+    "V1-084",
+    "V1-084H",
+    "V1-085",
+    "V1-086",
+    "V1-087",
+    "V1-087S",
+    "V1-088",
+    "V1-089",
+    "V1-090",
+    "V1-091",
+    "V1-092",
+    "V1-093",
+    "V1-094",
+    "V1-102",
+    "V1-103",
+    "V1-104",
+    "V1-105",
+    "V1-110",
+    "V1-111",
+    "V1-111E",
+    "V1-112",
+    "V1-113",
+    "V1-114",
+    "V1-114E",
+    "V1-115",
+    "V1-120",
+    "V1-121",
+    "V1-122",
+    "V1-123",
+    "V1-124",
+    "V1-130",
+    "V1-131",
+    "V1-132",
+    "V1-133",
+    "V1-134",
+    "V1-135A",
+    "V1-135B",
+    "V1-136",
+    "V1-140",
+    "V1-141",
+    "V1-142",
+    "V1-143",
+    "V1-144A",
+    "V1-144B",
+    "V1-145",
+    "V1-146"
+  ],
+  "row_id": "e0e0a648a0b8571a12a11d3c289132bc340fa3d53804fb3ecc5bed785780b3d6"
+}

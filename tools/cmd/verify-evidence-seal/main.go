@@ -278,11 +278,23 @@ func Verify(options Options) (SealVerdict, error) {
 }
 
 func loadSealContract(raw []byte, taskID string) (sealContract, error) {
+	registry, err := decodeSealContractRegistry(raw)
+	if err != nil {
+		return sealContract{}, err
+	}
+	return registry.contract(taskID)
+}
+
+func decodeSealContractRegistry(raw []byte) (sealContractRegistry, error) {
 	var registry sealContractRegistry
 	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil ||
 		!strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.evidence-contracts.v") {
-		return sealContract{}, errors.New("evidence contract registry identity is invalid")
+		return sealContractRegistry{}, errors.New("evidence contract registry identity is invalid")
 	}
+	return registry, nil
+}
+
+func (registry sealContractRegistry) contract(taskID string) (sealContract, error) {
 	var matches []int
 	for index := range registry.Contracts {
 		if registry.Contracts[index].TaskID == taskID {

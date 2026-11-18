@@ -111,7 +111,7 @@ func TestTOBJv8RDataRejectsMalformedContractTable(t *testing.T) {
 		want string
 	}{
 		{"reserved", func(raw []byte) { raw[off+4] = 1 }, "reserved"},
-		{"unknown requirement", func(raw []byte) { raw[off+8+2] = 4 }, "unknown requirement"},
+		{"unknown requirement", func(raw []byte) { raw[off+8+2] = 8 }, "unknown requirement"},
 		{"zero digest", func(raw []byte) {
 			for i := off + 24; i < off+56; i++ {
 				raw[i] = 0
@@ -124,7 +124,7 @@ func TestTOBJv8RDataRejectsMalformedContractTable(t *testing.T) {
 		},
 		{
 			"unknown kind",
-			func(raw []byte) { binary.LittleEndian.PutUint32(raw[off+16:], 33) },
+			func(raw []byte) { binary.LittleEndian.PutUint32(raw[off+16:], 34) },
 			"unknown contract kind",
 		},
 		{"wrong digest", func(raw []byte) { raw[off+24] ^= 0xff }, "digest mismatch"},
@@ -165,7 +165,7 @@ func TestTOBJv10RDataRejectsStaleAndMissingProfiles(t *testing.T) {
 }
 
 func TestTOBJv8RequirementClosureAndRowsRejectEveryBitAndRowMutation(t *testing.T) {
-	for bit := uint(0); bit < 18; bit++ {
+	for bit := uint(0); bit < 19; bit++ {
 		requested := ObjectRequirementV1(1) << bit
 		profile, err := NewObjectRequirementProfileV1("linux-x64", requested)
 		if err != nil {
@@ -206,8 +206,8 @@ func TestTOBJv8RequirementClosureAndRowsRejectEveryBitAndRowMutation(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(full.Rows) != 32 {
-		t.Fatalf("full closure row count = %d, want every kind 1..32", len(full.Rows))
+	if len(full.Rows) != 33 {
+		t.Fatalf("full closure row count = %d, want every kind 1..33", len(full.Rows))
 	}
 	for removed := range full.Rows {
 		mutated := make([]byte, 16+(len(full.Rows)-1)*40)
@@ -230,7 +230,7 @@ func TestTOBJv8RequirementClosureAndRowsRejectEveryBitAndRowMutation(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind := ObjectContractKindV1(1); kind <= ObjectContractActorRuntimeIntegratedV1; kind++ {
+	for kind := ObjectContractKindV1(1); kind <= ObjectContractPrivacyCallABIV1; kind++ {
 		if baseline.HasRow(kind) {
 			continue
 		}
@@ -347,7 +347,7 @@ func TestTOBJv8RejectsEveryLifecycleNameSectionAndRelocationNamespace(t *testing
 			}
 		})
 	}
-	for kind := ObjectContractKindV1(1); kind <= ObjectContractActorRuntimeIntegratedV1; kind++ {
+	for kind := ObjectContractKindV1(1); kind <= ObjectContractPrivacyCallABIV1; kind++ {
 		object := newObject()
 		object.Symbols = append(object.Symbols, Symbol{
 			Name: ObjectContractKindSymbolV1(kind), Section: SymbolSectionRDataV1,

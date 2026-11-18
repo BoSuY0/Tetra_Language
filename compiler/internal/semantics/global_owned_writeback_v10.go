@@ -76,7 +76,8 @@ func checkProcessRootInoutReassignV10(fn *frontend.FuncDecl, sig FuncSig,
 	copy.Params = append([]frontend.ParamDecl(nil), fn.Params...)
 	if state.explicitMemoryRuntimeV2 && state.globalOwnedFrameV10 != nil {
 		for index := range state.globalOwnedFrameV10.writebacks {
-			if !inoutSliceWrittenV2(fn.Body, fn.Params[index].Name) {
+			if !globalOwnedRootWrittenV12(fn.Body, fn.Params[index].Name,
+				sig.ParamTypes[index], types) {
 				continue // Forwarded replacements use the checked callee summary.
 			}
 			if !globalOwnedWritebackTypeV10(sig.ParamTypes[index], types) {
@@ -103,15 +104,21 @@ func checkGlobalReplacementSourcesV10(body []frontend.Stmt, root, typeName strin
 ) error {
 	_, err := rewriteGlobalNodesV7(body, func(node any) (any, error) {
 		assign, assignment := node.(*frontend.AssignStmt)
-		if !assignment || exprNameForInoutV2(assign.Target) != root {
+		if !assignment {
+			return node, nil
+		}
+		replacementType, target := globalOwnedReplacementTargetTypeV12(
+			assign.Target, root, typeName, types,
+		)
+		if !target {
 			return node, nil
 		}
 		if assign.CompoundValue != nil ||
-			!globalFreshProducerV10(assign.Value, typeName, funcs, types,
+			!globalFreshProducerV10(assign.Value, replacementType, funcs, types,
 				module, imports, requireDescriptor) {
 			return nil, globalRootErrorV7(assign.At,
 				"replacement of '%s' requires a checked fresh local producer of '%s'",
-				root, typeName)
+				root, replacementType)
 		}
 		return node, nil
 	})
@@ -162,7 +169,8 @@ func globalFreshProducerV10(expr frontend.Expr, typeName string,
 }
 
 func GlobalOwnedInoutReleaseV10(program *CheckedProgram, name string, index int) bool {
-	for _, fn := range program.Funcs {
+	for i := range program.Funcs {
+		fn := &program.Funcs[i]
 		if fn.Name == name {
 			return fn.ExplicitMemoryRuntimeV2 && fn.CanonicalAggregateReleaseV1 &&
 				fn.GlobalOwnedWritebacksV10[index] &&
@@ -238,7 +246,8 @@ func validateGlobalOwnedWritebackSourcesV10(program *CheckedProgram) error {
 				return globalRootErrorV7(fn.Decl.Pos,
 					"whole-root writeback requires an allocation-only release descriptor")
 			}
-			if !inoutSliceWrittenV2(fn.Decl.Body, fn.Decl.Params[index].Name) {
+			if !globalOwnedRootWrittenV12(fn.Decl.Body, fn.Decl.Params[index].Name,
+				sig.ParamTypes[index], program.Types) {
 				continue
 			}
 			if err := checkGlobalReplacementSourcesV10(fn.Decl.Body, fn.Decl.Params[index].Name,

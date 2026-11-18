@@ -51,6 +51,9 @@ func VerifyProgram(prog *Program) error {
 	if err := verifyGuardedConsumeCallArgOriginsV2(prog); err != nil {
 		return err
 	}
+	if err := verifyNamedNestedIslandSourcesV12(prog); err != nil {
+		return err
+	}
 	if err := verifyConsumeArgTemporaryCallsV2(prog); err != nil {
 		return err
 	}
@@ -72,7 +75,9 @@ func verifyGuardedConsumeCallArgOriginsV2(prog *Program) error {
 		functions[fn.Name] = fn
 	}
 	for _, fn := range prog.Funcs {
-		for _, op := range fn.Ops {
+		for position := range fn.Ops {
+			// Read the operation in place: it is large and only inspected.
+			op := &fn.Ops[position]
 			if len(op.CallArgDirectLocalsV2) == 0 {
 				if op.GuardedCallExplicitV2 {
 					return fmt.Errorf(
@@ -225,7 +230,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 			verifiedLoopPhi = &fn.LoopCurrentOwnerPhisV1[0]
 		}
 		values := make(map[string]Value, len(fn.Values))
-		operations := make(map[string]Operation, len(fn.Ops))
+		operations := newOperationIndex(fn.Ops)
 		tokenOwners := make(map[string]string)
 		functionBindings := make(
 			map[string]releasecontract.ReleaseBindingV1,
@@ -233,9 +238,6 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		)
 		for _, value := range fn.Values {
 			values[value.ID] = value
-		}
-		for _, op := range fn.Ops {
-			operations[op.ID] = op
 		}
 		for _, binding := range fn.ReleaseBindings {
 			if binding.FunctionID != fn.Name {
@@ -285,7 +287,17 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		); err != nil {
 			return err
 		}
-		if err := verifyOptionalRootSlotSitesV2(fn, descriptors); err != nil {
+		if err := verifyRuntimeCallbackTransfersV12(fn, descriptors); err != nil {
+			return err
+		}
+		if err := verifyGlobalOwnedImageStringSitesV12(
+			fn, descriptors, operations, functionBindings,
+		); err != nil {
+			return err
+		}
+		if err := verifyOptionalRootSlotSitesV2(
+			fn, descriptors, operations, functionBindings,
+		); err != nil {
 			return err
 		}
 		if err := verifyCollectionEnumBirthSitesV7(fn, descriptors); err != nil {
@@ -306,7 +318,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		if err := verifyOwnedSliceCatchResultsV2(prog, fn); err != nil {
 			return err
 		}
-		if err := verifyHeapStructCatchResultsV4(prog, fn); err != nil {
+		if err := verifyHeapStructCatchResultsV4(prog, fn, descriptors); err != nil {
 			return err
 		}
 		if err := verifyNestedConsumedParamBindingsV2(fn, descriptors); err != nil {
@@ -314,7 +326,9 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		}
 	}
 	for _, fn := range prog.Funcs {
-		for _, op := range fn.Ops {
+		for position := range fn.Ops {
+			// verifyReleaseUse only reads the operation, so no copy is needed.
+			op := &fn.Ops[position]
 			for _, use := range op.ReleaseUses {
 				if err := verifyReleaseUse(
 					fn.Name,
@@ -322,7 +336,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 					use,
 					bindings,
 					descriptors,
-					&op,
+					op,
 					"",
 					false,
 				); err != nil {
@@ -380,7 +394,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 func verifyReleaseLeafProofsV1(
 	functionName string,
 	values map[string]Value,
-	operations map[string]Operation,
+	operations operationIndex,
 	bindings map[string]releasecontract.ReleaseBindingV1,
 ) error {
 	const prefix = "view:release_leaf@"
@@ -408,7 +422,7 @@ func verifyReleaseLeafProofsV1(
 		for _, token := range binding.Tokens {
 			validLeaf = validLeaf || token.LeafPath == leafPath
 		}
-		op, opFound := operations[opID]
+		op, opFound := operations.find(opID)
 		inputName := strings.TrimPrefix(id, "view:")
 		inputFound := false
 		for _, input := range op.Inputs {
@@ -947,7 +961,7 @@ func verifyReleaseBindingValues(
 	functionName string,
 	binding releasecontract.ReleaseBindingV1,
 	values map[string]Value,
-	operations map[string]Operation,
+	operations operationIndex,
 	verifiedLoopPhi *LoopCurrentOwnerPhiV1,
 ) error {
 	if _, ok := values[binding.ValueID]; !ok {
@@ -1055,7 +1069,7 @@ func verifyReleaseBindingValues(
 func verifyReleaseTokenBirthShape(
 	functionName string,
 	binding releasecontract.ReleaseBindingV1,
-	operations map[string]Operation,
+	operations operationIndex,
 ) error {
 	if strings.HasPrefix(binding.BirthID, "entry:param:") {
 		for _, token := range binding.Tokens {
@@ -1130,29 +1144,74 @@ func verifyReleaseTokenBirthShape(
 	return nil
 }
 
+// releaseBindingBirthOperation finds the operation that gave birth to the
+// binding's value, and the output that is the value. Operations are found by
+// ID, so no two of them can claim one birth ID.
 func releaseBindingBirthOperation(
 	binding releasecontract.ReleaseBindingV1,
-	operations map[string]Operation,
-) (Operation, string, bool) {
+	operations operationIndex,
+) (*Operation, string, bool) {
 	for _, op := range operations {
-		for ordinal, output := range op.Outputs {
-			if binding.BirthID == fmt.Sprintf("%s:output:%d", op.ID, ordinal) &&
-				releaseOperationValueMatches(binding.ValueID, output) {
-				return op, output, true
-			}
+		if output, ok := releaseBindingBirthOutput(binding, op); ok {
+			return op, output, true
 		}
 	}
-	return Operation{}, "", false
+	return nil, "", false
+}
+
+// releaseBindingBirthOutput reports the output of op that is the birth of the
+// binding's value, if op has one.
+func releaseBindingBirthOutput(
+	binding releasecontract.ReleaseBindingV1,
+	op *Operation,
+) (string, bool) {
+	for ordinal, output := range op.Outputs {
+		if binding.BirthID == fmt.Sprintf("%s:output:%d", op.ID, ordinal) &&
+			releaseOperationValueMatches(binding.ValueID, output) {
+			return output, true
+		}
+	}
+	return "", false
+}
+
+// operationIndex finds the operations of one function by ID. It points into
+// the function's operation list, so building it copies no operation; the list
+// must not change while the index is in use. Of two operations with one ID it
+// finds the later one.
+type operationIndex map[string]*Operation
+
+func newOperationIndex(ops []Operation) operationIndex {
+	index := make(operationIndex, len(ops))
+	for position := range ops {
+		index[ops[position].ID] = &ops[position]
+	}
+	return index
+}
+
+// find returns a copy of the operation with this ID. An ID no operation has
+// gives the zero operation.
+func (index operationIndex) find(id string) (Operation, bool) {
+	if op := index[id]; op != nil {
+		return *op, true
+	}
+	return Operation{}, false
+}
+
+// at is find for a caller that reads the zero operation for an unknown ID.
+func (index operationIndex) at(id string) Operation {
+	op, _ := index.find(id)
+	return op
 }
 
 func verifyReleaseMoveTokenContinuity(
 	fn Function,
 	bindings map[string]releasecontract.ReleaseBindingV1,
 ) error {
-	for _, op := range fn.Ops {
-		if op.Kind != OpAssign {
+	for position := range fn.Ops {
+		if fn.Ops[position].Kind != OpAssign {
 			continue
 		}
+		op := fn.Ops[position]
 		var sourceID string
 		var targetID string
 		for _, use := range op.ReleaseUses {
@@ -1185,10 +1244,11 @@ func verifyReleaseAssignContinuity(
 	fn Function,
 	bindings map[string]releasecontract.ReleaseBindingV1,
 ) error {
-	for _, op := range fn.Ops {
-		if op.Kind != OpAssign {
+	for position := range fn.Ops {
+		if fn.Ops[position].Kind != OpAssign {
 			continue
 		}
+		op := fn.Ops[position]
 		transfers := make([]ReleaseUseV1, 0, 1)
 		produces := make([]ReleaseUseV1, 0, 1)
 		for _, use := range op.ReleaseUses {
@@ -1202,7 +1262,8 @@ func verifyReleaseAssignContinuity(
 		if len(transfers) == 0 && len(produces) == 0 {
 			continue
 		}
-		if optionalRootSlotAssignProofV2(fn, op, bindings) ||
+		if globalOwnedImageStringAssignProofV12(fn, op, bindings) ||
+			optionalRootSlotAssignProofV2(fn, op, bindings) ||
 			collectionEnumBirthAssignProofV7(fn, op, bindings) {
 			continue
 		}
@@ -1237,11 +1298,7 @@ func verifyReleaseAssignContinuity(
 		if !sourceOK || !targetOK {
 			continue
 		}
-		birthOp, _, exactBirth := releaseBindingBirthOperation(
-			target,
-			map[string]Operation{op.ID: op},
-		)
-		if !exactBirth || birthOp.ID != op.ID {
+		if _, exactBirth := releaseBindingBirthOutput(target, &op); !exactBirth {
 			return fmt.Errorf(
 				("plir verifier: %s operation %s target release binding %q " +
 					"does not have an exact assignment birth"),
@@ -1357,15 +1414,7 @@ func releaseOperationValuesContain(bindingValue string, values []string) bool {
 }
 
 func releaseOperationValueMatches(bindingValue string, operationValue string) bool {
-	if bindingValue == operationValue {
-		return true
-	}
-	for _, candidate := range valueIDsForPath(operationValue) {
-		if candidate == bindingValue {
-			return true
-		}
-	}
-	return false
+	return bindingValue == operationValue || valueIDIsForPath(bindingValue, operationValue)
 }
 
 func equalStrings(left []string, right []string) bool {
@@ -1382,6 +1431,9 @@ func equalStrings(left []string, right []string) bool {
 
 func VerifyFunction(fn Function) error {
 	if err := verifyCollectionElementReadsV2(fn); err != nil {
+		return err
+	}
+	if err := verifyIslandCollectionTransportsV12(fn); err != nil {
 		return err
 	}
 	if err := verifyCollectionElementStoresV2(fn); err != nil {
@@ -1449,11 +1501,12 @@ func VerifyFunction(fn Function) error {
 		}
 		values[value.ID] = value
 	}
-	for _, op := range fn.Ops {
+	for position := range fn.Ops {
+		op := &fn.Ops[position]
 		if err := verifyOperationMemoryCallABI(fn.Name, op); err != nil {
 			return err
 		}
-		if err := verifyOperationAsyncSuspendPointV1(fn, op); err != nil {
+		if err := verifyOperationAsyncSuspendPointV1(&fn, op); err != nil {
 			return err
 		}
 		if op.Kind != OpCall || op.CallDispatch != CallDispatchIndirect {
@@ -1475,7 +1528,7 @@ func VerifyFunction(fn Function) error {
 	if err := verifyCleanupPlan(fn); err != nil {
 		return err
 	}
-	blocks, ops, err := verifyCFG(fn)
+	blocks, ops, err := verifyCFGPositions(fn)
 	if err != nil {
 		return err
 	}
@@ -1802,16 +1855,16 @@ func VerifyFunction(fn Function) error {
 	return nil
 }
 
-func verifyOperationMemoryCallABI(functionName string, op Operation) error {
+func verifyOperationMemoryCallABI(functionName string, op *Operation) error {
 	if op.CallNoUnwind && (op.Kind != OpCall || op.CallDispatch != CallDispatchDirect ||
 		op.CallTarget == "") {
 		return fmt.Errorf("plir verifier: %s invalid non-unwinding call at %s", functionName, op.ID)
 	}
-	if !op.RequiresMemDomain {
+	if !op.RequiresMemDomain && !op.RequiresPrivacyContext {
 		if op.CallContractDigest != "" || op.MemoryCallABIContract != "" ||
-			op.LogicalCallABIDigest != "" {
+			op.PrivacyCallABIContract != "" || op.LogicalCallABIDigest != "" {
 			return fmt.Errorf(
-				"plir verifier: %s operation %q carries partial Memory CallABI metadata",
+				"plir verifier: %s operation %q carries partial CallABI metadata",
 				functionName,
 				op.ID,
 			)
@@ -1827,12 +1880,13 @@ func verifyOperationMemoryCallABI(functionName string, op Operation) error {
 	}
 	if op.CallDispatch == CallDispatchExternal {
 		return fmt.Errorf(
-			"plir verifier: %s external uses-mem call %q is forbidden by CallABI v3",
+			"plir verifier: %s external authority-bearing call %q is forbidden by CallABI v3",
 			functionName,
 			op.ID,
 		)
 	}
-	if op.MemoryCallABIContract != callabi.MemoryCallABIContractDigestV3 {
+	if op.RequiresMemDomain &&
+		op.MemoryCallABIContract != callabi.MemoryCallABIContractDigestV3 {
 		return fmt.Errorf(
 			"plir verifier: %s call %q Memory CallABI %q, want %q",
 			functionName,
@@ -1841,10 +1895,35 @@ func verifyOperationMemoryCallABI(functionName string, op Operation) error {
 			callabi.MemoryCallABIContractDigestV3,
 		)
 	}
+	if !op.RequiresMemDomain && op.MemoryCallABIContract != "" {
+		return fmt.Errorf(
+			"plir verifier: %s call %q has Memory metadata without Memory authority",
+			functionName,
+			op.ID,
+		)
+	}
+	if op.RequiresPrivacyContext &&
+		op.PrivacyCallABIContract != callabi.PrivacyCallABIContractDigestV1 {
+		return fmt.Errorf(
+			"plir verifier: %s call %q privacy CallABI %q, want %q",
+			functionName,
+			op.ID,
+			op.PrivacyCallABIContract,
+			callabi.PrivacyCallABIContractDigestV1,
+		)
+	}
+	if !op.RequiresPrivacyContext && op.PrivacyCallABIContract != "" {
+		return fmt.Errorf(
+			"plir verifier: %s call %q has privacy metadata without privacy authority",
+			functionName,
+			op.ID,
+		)
+	}
 	expected, err := callabi.DeriveLogicalCallABIDigestV3(
 		callabi.LogicalCallABIRequestV3{
 			FunctionContractDigest: op.CallContractDigest,
-			RequiresMemDomain:      true,
+			RequiresMemDomain:      op.RequiresMemDomain,
+			RequiresPrivacyContext: op.RequiresPrivacyContext,
 		},
 	)
 	if err != nil {
@@ -1867,7 +1946,7 @@ func verifyOperationMemoryCallABI(functionName string, op Operation) error {
 	return nil
 }
 
-func verifyOperationAsyncSuspendPointV1(fn Function, op Operation) error {
+func verifyOperationAsyncSuspendPointV1(fn *Function, op *Operation) error {
 	point := op.AsyncSuspendPoint
 	if point == nil {
 		return nil
@@ -1896,7 +1975,7 @@ func verifyOperationAsyncSuspendPointV1(fn Function, op Operation) error {
 			op.ID,
 		)
 	}
-	if err := verifyAsyncCleanupFrameV1(fn, op); err != nil {
+	if err := verifyAsyncCleanupFrameV1(*fn, *op); err != nil {
 		return err
 	}
 	if fn.Summary.RequiresMemDomain {
@@ -2061,10 +2140,11 @@ func verifyProgramCallABIIdentities(prog *Program) error {
 		functions[fn.Name] = fn
 	}
 	for _, caller := range prog.Funcs {
-		for _, op := range caller.Ops {
-			if op.Kind != OpCall || op.CallTarget == "" {
+		for position := range caller.Ops {
+			if caller.Ops[position].Kind != OpCall || caller.Ops[position].CallTarget == "" {
 				continue
 			}
+			op := caller.Ops[position]
 			target, known := functions[op.CallTarget]
 			if !known || target.Summary == nil {
 				continue
@@ -2082,11 +2162,28 @@ func verifyProgramCallABIIdentities(prog *Program) error {
 					target.Name,
 				)
 			}
-			if !expected.RequiresMemDomain {
+			if op.RequiresPrivacyContext != expected.RequiresPrivacyContext {
+				return fmt.Errorf(
+					"plir verifier: %s call %q requires_privacy_context does not match target %s",
+					caller.Name,
+					op.ID,
+					target.Name,
+				)
+			}
+			if !expected.RequiresMemDomain && !expected.RequiresPrivacyContext {
 				continue
 			}
+			memoryContract := ""
+			if expected.RequiresMemDomain {
+				memoryContract = expected.MemoryCallABIContract
+			}
+			privacyContract := ""
+			if expected.RequiresPrivacyContext {
+				privacyContract = expected.PrivacyCallABIContract
+			}
 			if op.CallContractDigest != expected.ContractDigest ||
-				op.MemoryCallABIContract != expected.MemoryCallABIContract ||
+				op.MemoryCallABIContract != memoryContract ||
+				op.PrivacyCallABIContract != privacyContract ||
 				op.LogicalCallABIDigest != expected.LogicalCallABIDigest {
 				return fmt.Errorf(
 					"plir verifier: %s call %q CallABI identity does not match target %s",
@@ -2382,9 +2479,32 @@ func VerifyFunctionSummaryCompleteness(fn Function) error {
 	return verifyFunctionSummaryCompleteness(fn, values)
 }
 
+// verifyCFG is verifyCFGPositions for a caller that reads the blocks and the
+// operations themselves: it copies every one of them into the maps it returns.
 func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error) {
-	blocks := map[string]BasicBlock{}
+	if _, _, err := verifyCFGPositions(fn); err != nil {
+		return nil, nil, err
+	}
+	blocks := make(map[string]BasicBlock, len(fn.Blocks))
 	for _, block := range fn.Blocks {
+		blocks[block.ID] = block
+	}
+	ops := make(map[string]Operation, len(fn.Ops))
+	for _, op := range fn.Ops {
+		ops[op.ID] = op
+	}
+	return blocks, ops, nil
+}
+
+// verifyCFGPositions checks that the blocks and operations of fn form one
+// control-flow graph, and returns where each block ID is in fn.Blocks and each
+// operation ID in fn.Ops. It copies neither a block nor an operation: every
+// function of every program goes through it each time the program is
+// verified.
+func verifyCFGPositions(fn Function) (blocks, ops map[string]int, err error) {
+	blocks = make(map[string]int, len(fn.Blocks))
+	for position := range fn.Blocks {
+		block := &fn.Blocks[position]
 		if block.ID == "" {
 			return nil, nil, fmt.Errorf(
 				"plir verifier: %s has block with empty id",
@@ -2398,10 +2518,11 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 				block.ID,
 			)
 		}
-		blocks[block.ID] = block
+		blocks[block.ID] = position
 	}
-	ops := map[string]Operation{}
-	for _, op := range fn.Ops {
+	ops = make(map[string]int, len(fn.Ops))
+	for position := range fn.Ops {
+		op := &fn.Ops[position]
 		if op.ID == "" {
 			return nil, nil, fmt.Errorf(
 				"plir verifier: %s has operation with empty id",
@@ -2425,10 +2546,13 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 				)
 			}
 		}
-		ops[op.ID] = op
+		ops[op.ID] = position
 	}
-	opOwner := map[string]string{}
-	for _, block := range fn.Blocks {
+	// For each operation, by its position: one more than the position of the
+	// block that lists it, and zero while no block does.
+	opOwner := make([]int, len(fn.Ops))
+	for position := range fn.Blocks {
+		block := &fn.Blocks[position]
 		for _, pred := range block.Preds {
 			if _, ok := blocks[pred]; !ok {
 				return nil, nil, fmt.Errorf(
@@ -2450,7 +2574,7 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 			}
 		}
 		for _, opID := range block.Ops {
-			op, ok := ops[opID]
+			opPosition, ok := ops[opID]
 			if !ok {
 				return nil, nil, fmt.Errorf(
 					"plir verifier: %s block %q references unknown operation %q",
@@ -2459,6 +2583,7 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 					opID,
 				)
 			}
+			op := &fn.Ops[opPosition]
 			if op.Block != "" && op.Block != block.ID {
 				return nil, nil, fmt.Errorf(
 					"plir verifier: %s block %q contains operation %q assigned to block %q",
@@ -2471,16 +2596,16 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 			// An operation is a member of exactly one block. Two blocks
 			// listing the same operation would let a path-sensitive proof read
 			// the same effect as happening on two different paths.
-			if owner, duplicate := opOwner[opID]; duplicate {
+			if owner := opOwner[opPosition]; owner != 0 {
 				return nil, nil, fmt.Errorf(
 					"plir verifier: %s operation %q is listed by blocks %q and %q",
 					fn.Name,
 					opID,
-					owner,
+					fn.Blocks[owner-1].ID,
 					block.ID,
 				)
 			}
-			opOwner[opID] = block.ID
+			opOwner[opPosition] = position + 1
 		}
 	}
 	if err := verifyCFGStructure(fn, blocks); err != nil {
@@ -2493,13 +2618,18 @@ func verifyCFG(fn Function) (map[string]BasicBlock, map[string]Operation, error)
 // reads off the CFG without re-deriving them: that the edge relation agrees
 // with itself, that the function has one entry, and that no reachable block
 // hides in a disconnected region.
-func verifyCFGStructure(fn Function, blocks map[string]BasicBlock) error {
+//
+// blocks holds the position in fn.Blocks of every block ID, and every
+// predecessor and successor is one of those IDs: verifyCFGPositions has
+// checked both.
+func verifyCFGStructure(fn Function, blocks map[string]int) error {
 	if len(fn.Blocks) == 0 {
 		return nil
 	}
-	for _, block := range fn.Blocks {
+	for position := range fn.Blocks {
+		block := &fn.Blocks[position]
 		for _, succ := range block.Succs {
-			if !containsString(blocks[succ].Preds, block.ID) {
+			if !containsString(fn.Blocks[blocks[succ]].Preds, block.ID) {
 				return fmt.Errorf(
 					("plir verifier: %s block %q lists successor %q that does not " +
 						"list it as a predecessor"),
@@ -2510,7 +2640,7 @@ func verifyCFGStructure(fn Function, blocks map[string]BasicBlock) error {
 			}
 		}
 		for _, pred := range block.Preds {
-			if !containsString(blocks[pred].Succs, block.ID) {
+			if !containsString(fn.Blocks[blocks[pred]].Succs, block.ID) {
 				return fmt.Errorf(
 					("plir verifier: %s block %q lists predecessor %q that does not " +
 						"list it as a successor"),
@@ -2521,33 +2651,39 @@ func verifyCFGStructure(fn Function, blocks map[string]BasicBlock) error {
 			}
 		}
 	}
-	entry := ""
-	for _, block := range fn.Blocks {
-		if !block.Entry {
+	entry := -1
+	for position := range fn.Blocks {
+		if !fn.Blocks[position].Entry {
 			continue
 		}
-		if entry != "" {
+		if entry >= 0 {
 			return fmt.Errorf(
 				"plir verifier: %s has entry blocks %q and %q, want exactly one",
 				fn.Name,
-				entry,
-				block.ID,
+				fn.Blocks[entry].ID,
+				fn.Blocks[position].ID,
 			)
 		}
-		entry = block.ID
+		entry = position
 	}
-	if entry == "" {
+	if entry < 0 {
 		return fmt.Errorf("plir verifier: %s has no entry block", fn.Name)
 	}
-	if preds := blocks[entry].Preds; len(preds) != 0 {
+	if preds := fn.Blocks[entry].Preds; len(preds) != 0 {
 		return fmt.Errorf(
 			"plir verifier: %s entry block %q has predecessor %q",
 			fn.Name,
-			entry,
+			fn.Blocks[entry].ID,
 			preds[0],
 		)
 	}
-	live := reachableCFGBlocks(blocks, []string{entry})
+	// reached marks, by position, the blocks the entry reaches, and then also
+	// the blocks a dead continuation reaches. pending is the worklist of both
+	// walks.
+	reached := make([]bool, len(fn.Blocks))
+	pending := make([]int, 0, len(fn.Blocks))
+	reached[entry] = true
+	pending = reachCFGBlocks(fn, blocks, reached, append(pending, entry))
 	// Blocks the entry cannot reach are admitted only as dead continuations.
 	// The builder materializes a join block before it walks the branches, so
 	// an if whose branches all return leaves that join -- and anything the
@@ -2555,52 +2691,53 @@ func verifyCFGStructure(fn Function, blocks map[string]BasicBlock) error {
 	// starts at a block with no predecessors. A region that has no such root
 	// is instead a cycle disconnected from entry, which no builder path can
 	// emit and which pred/succ symmetry alone does not catch.
-	deadRoots := []string(nil)
-	for _, block := range fn.Blocks {
-		if !live[block.ID] && len(block.Preds) == 0 {
-			deadRoots = append(deadRoots, block.ID)
+	for position := range fn.Blocks {
+		if !reached[position] && len(fn.Blocks[position].Preds) == 0 {
+			reached[position] = true
+			pending = append(pending, position)
 		}
 	}
-	reached := reachableCFGBlocks(blocks, deadRoots)
-	for _, block := range fn.Blocks {
-		if live[block.ID] || reached[block.ID] {
+	reachCFGBlocks(fn, blocks, reached, pending)
+	for position := range fn.Blocks {
+		if reached[position] {
 			continue
 		}
 		return fmt.Errorf(
 			("plir verifier: %s block %q is unreachable from entry block %q and " +
 				"from every dead continuation"),
 			fn.Name,
-			block.ID,
-			entry,
+			fn.Blocks[position].ID,
+			fn.Blocks[entry].ID,
 		)
 	}
 	return nil
 }
 
-func reachableCFGBlocks(blocks map[string]BasicBlock, roots []string) map[string]bool {
-	reached := make(map[string]bool, len(blocks))
-	pending := append([]string(nil), roots...)
-	for _, root := range roots {
-		reached[root] = true
-	}
+// reachCFGBlocks marks every block that the pending blocks reach through
+// successors and that is not marked yet. The pending blocks are marked by the
+// caller. It returns the emptied worklist.
+func reachCFGBlocks(fn Function, blocks map[string]int, reached []bool, pending []int) []int {
 	for len(pending) != 0 {
-		id := pending[len(pending)-1]
+		position := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		for _, succ := range blocks[id].Succs {
-			if reached[succ] {
+		for _, succ := range fn.Blocks[position].Succs {
+			next := blocks[succ]
+			if reached[next] {
 				continue
 			}
-			reached[succ] = true
-			pending = append(pending, succ)
+			reached[next] = true
+			pending = append(pending, next)
 		}
 	}
-	return reached
+	return pending
 }
 
+// blocks and ops are the positions verifyCFGPositions returns; only the IDs
+// they know are read.
 func verifyProofWiring(
 	fn Function,
-	blocks map[string]BasicBlock,
-	ops map[string]Operation,
+	blocks map[string]int,
+	ops map[string]int,
 ) (map[string]ProofGuard, error) {
 	guards := map[string]ProofGuard{}
 	for _, guard := range fn.ProofGuards {
@@ -3154,10 +3291,11 @@ func verifySummaryParameterMetadata(fn Function, values map[string]Value) error 
 }
 
 func verifySummaryReturnMetadata(fn Function, values map[string]Value) error {
-	for _, op := range fn.Ops {
-		if op.Kind != OpReturn {
+	for position := range fn.Ops {
+		if fn.Ops[position].Kind != OpReturn {
 			continue
 		}
+		op := fn.Ops[position]
 		for _, input := range op.Inputs {
 			for _, value := range summaryValuesForPath(input, values) {
 				if !borrowedRegionSummaryType(value.Type) ||
@@ -3205,25 +3343,39 @@ func summaryValuesForPath(path string, values map[string]Value) []Value {
 	if value, ok := values[path]; ok {
 		return []Value{value}
 	}
+	// The candidates are the owner, the owner under each value-kind prefix,
+	// and, for a path that is not its own owner, the path under each prefix.
+	// The path itself is known to be absent here, so it is not looked up
+	// again, and no other two candidates can be equal.
 	owner := summaryOwnerPath(path)
-	candidates := []string{owner}
-	for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:"} {
-		candidates = append(candidates, prefix+owner)
-	}
-	if owner != path {
-		candidates = append(candidates, path)
-		for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:"} {
-			candidates = append(candidates, prefix+path)
-		}
-	}
 	out := []Value(nil)
-	seen := map[string]bool{}
-	for _, candidate := range candidates {
-		if candidate == "" || seen[candidate] {
-			continue
+	if owner != "" {
+		if value, ok := values[owner]; ok {
+			out = append(out, value)
 		}
-		seen[candidate] = true
-		if value, ok := values[candidate]; ok {
+	}
+	out = appendSummaryPrefixedValuesV1(out, owner, values)
+	if owner != path {
+		out = appendSummaryPrefixedValuesV1(out, path, values)
+	}
+	return out
+}
+
+// summaryValuePrefixesV1 lists the value-kind prefixes a summary path is
+// looked up under, in lookup order.
+var summaryValuePrefixesV1 = [...]string{"view:", "alloc_intent:", "local:", "param:"}
+
+// appendSummaryPrefixedValuesV1 appends the values named prefix+name for each
+// summary prefix in order. It writes each prefix right in front of the name
+// in one buffer, so no candidate string is built.
+func appendSummaryPrefixedValuesV1(out []Value, name string, values map[string]Value) []Value {
+	const longest = len("alloc_intent:")
+	var buffer [longest + 83]byte
+	key := append(buffer[:longest], name...)
+	for _, prefix := range summaryValuePrefixesV1 {
+		start := longest - len(prefix)
+		copy(key[start:longest], prefix)
+		if value, ok := values[string(key[start:])]; ok {
 			out = append(out, value)
 		}
 	}

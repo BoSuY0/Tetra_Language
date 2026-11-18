@@ -35,6 +35,7 @@ type IncrementalObjectContractRowV1 struct {
 type IncrementalModuleSummary struct {
 	SchemaVersion                 string                           `json:"schema_version"`
 	MemoryCallABI                 string                           `json:"memory_call_abi"`
+	PrivacyCallABI                string                           `json:"privacy_call_abi"`
 	Module                        string                           `json:"module"`
 	Target                        string                           `json:"target"`
 	BuildTag                      string                           `json:"build_tag,omitempty"`
@@ -103,6 +104,7 @@ func BuildIncrementalModuleSummary(
 	summary := IncrementalModuleSummary{
 		SchemaVersion:                 IncrementalModuleSummarySchemaVersion,
 		MemoryCallABI:                 callabi.MemoryCallABIContractDigestV3,
+		PrivacyCallABI:                callabi.PrivacyCallABIContractDigestV1,
 		Module:                        input.Module,
 		Target:                        input.Target,
 		BuildTag:                      input.BuildTag,
@@ -128,6 +130,7 @@ func BuildIncrementalModuleSummary(
 			"public_api_hash",
 			"cross_module_signature_inputs",
 			"memory_call_abi_v3",
+			"privacy_call_abi_v1",
 			"tobj_v8_requirement_bits",
 			"object_contract_dependency_rows",
 			"object_contract_table_digest",
@@ -200,6 +203,13 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 			"incremental module summary: memory_call_abi = %q, want %q",
 			summary.MemoryCallABI,
 			callabi.MemoryCallABIContractDigestV3,
+		)
+	}
+	if summary.PrivacyCallABI != callabi.PrivacyCallABIContractDigestV1 {
+		return fmt.Errorf(
+			"incremental module summary: privacy_call_abi = %q, want %q",
+			summary.PrivacyCallABI,
+			callabi.PrivacyCallABIContractDigestV1,
 		)
 	}
 	if summary.ObjectFormat != tobj.ObjectFormatIdentityV9 {

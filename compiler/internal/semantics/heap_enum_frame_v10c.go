@@ -10,6 +10,7 @@ import (
 type heapEnumFrameFactsV10c struct {
 	roots map[string]bool
 	err   error
+	fn    *frontend.FuncDecl
 }
 
 func seedHeapEnumFrameFactsV10c(f *collectionOwnershipFlowV1, fn *frontend.FuncDecl) {
@@ -18,7 +19,7 @@ func seedHeapEnumFrameFactsV10c(f *collectionOwnershipFlowV1, fn *frontend.FuncD
 	}
 	checked := CheckedFunc{Decl: fn, Locals: f.locals, ExplicitMemoryRuntimeV2: true,
 		CanonicalAggregateReleaseV1: f.state.canonicalAggregateReleaseV1, Async: fn.Async}
-	facts := &heapEnumFrameFactsV10c{roots: map[string]bool{}}
+	facts := &heapEnumFrameFactsV10c{roots: map[string]bool{}, fn: fn}
 	for name := range f.locals {
 		if HeapEnumFrameRootV10c(checked, name, f.types) {
 			facts.roots[name] = true
@@ -59,9 +60,11 @@ func (s *regionState) recordHeapEnumFrameBirthV10c(
 // Mutable frame enums use one guarded root generation even in an empty case.
 // This layout grants no authority: each case birth must conserve its leaf claims.
 func heapEnumFrameTypeV10c(name string, types map[string]*TypeInfo) bool {
-	info := types[name]
-	if info == nil || info.Kind != TypeEnum {
+	if !heapEnumFrameCandidateTypeV10c(name, types) {
 		return false
+	}
+	if heapEnumFrameTypeV12(name, types) {
+		return true
 	}
 	leaves, supported := OwnedReleaseGuardedLeavesV2(name, types)
 	if !supported || len(leaves) == 0 {
@@ -74,6 +77,13 @@ func heapEnumFrameTypeV10c(name string, types map[string]*TypeInfo) bool {
 		}
 	}
 	return true
+}
+
+// heapEnumFrameCandidateTypeV10c reports whether name is an enum. Only an enum
+// can be a guarded frame type, and this asks nothing else about the type.
+func heapEnumFrameCandidateTypeV10c(name string, types map[string]*TypeInfo) bool {
+	info := types[name]
+	return info != nil && info.Kind == TypeEnum
 }
 
 func heapEnumFrameDeclarationsV10c(fn *frontend.FuncDecl) map[string]*frontend.LetStmt {
@@ -182,6 +192,10 @@ func checkHeapEnumFrameConstructorsV10c(
 			roots[name] = typeName
 		}
 	}
+	// The walk refuses only a write to a root.
+	if len(roots) == 0 {
+		return nil
+	}
 	_, err := rewriteGlobalNodesV7(fn.Body, func(raw any) (any, error) {
 		var name string
 		var value frontend.Expr
@@ -251,6 +265,10 @@ func validateHeapEnumFrameMovesV10c(
 	checked := CheckedFunc{Decl: fn, Locals: locals, ExplicitMemoryRuntimeV2: true,
 		CanonicalAggregateReleaseV1: state.canonicalAggregateReleaseV1,
 		Async:                       fn.Async}
+	// Every refusal below names a root.
+	if !heapEnumFrameRootPossibleV10c(checked, types) {
+		return nil
+	}
 	if state.sumPayloadMovesV3 != nil {
 		for arm, fact := range state.sumPayloadMovesV3.match {
 			if fact.PartiallyConsumed && HeapEnumFrameRootV10c(checked, fact.Scrutinee, types) {
@@ -283,9 +301,35 @@ func validateHeapEnumFrameMovesV10c(
 	return err
 }
 
+// heapEnumFrameRootLaneV10c reports whether fn is a function that can have a
+// guarded enum frame root: one of the explicit lane that is not async, does
+// not throw and is not a closure.
+func heapEnumFrameRootLaneV10c(fn CheckedFunc) bool {
+	return fn.ExplicitMemoryRuntimeV2 && fn.CanonicalAggregateReleaseV1 && fn.Decl != nil &&
+		!fn.Async && fn.ThrowsType == "" && !fn.Decl.Async && !fn.Decl.HasThrows && !fn.Decl.Closure
+}
+
+// heapEnumFrameRootPossibleV10c reports whether fn can have a guarded enum
+// frame root. When it is false, HeapEnumFrameRootV10c is false for every
+// name: the type of a root is the type of the local with its name, or the
+// empty type name when fn has no such local, and a frame type is an enum.
+func heapEnumFrameRootPossibleV10c(fn CheckedFunc, types map[string]*TypeInfo) bool {
+	if !heapEnumFrameRootLaneV10c(fn) {
+		return false
+	}
+	if heapEnumFrameCandidateTypeV10c("", types) {
+		return true
+	}
+	for _, local := range fn.Locals {
+		if heapEnumFrameCandidateTypeV10c(local.TypeName, types) {
+			return true
+		}
+	}
+	return false
+}
+
 func HeapEnumFrameRootV10c(fn CheckedFunc, name string, types map[string]*TypeInfo) bool {
-	if !fn.ExplicitMemoryRuntimeV2 || !fn.CanonicalAggregateReleaseV1 || fn.Decl == nil ||
-		fn.Async || fn.ThrowsType != "" || fn.Decl.Async || fn.Decl.HasThrows || fn.Decl.Closure {
+	if !heapEnumFrameRootLaneV10c(fn) {
 		return false
 	}
 	root, _, _ := strings.Cut(name, "$overwrite")

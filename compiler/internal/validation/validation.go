@@ -154,7 +154,8 @@ func CheckBoundsProofs(prog *ir.IRProgram) (ProofReport, error) {
 	}
 	report := ProofReport{}
 	for _, fn := range prog.Funcs {
-		for i, instr := range fn.Instrs {
+		for i := range fn.Instrs {
+			instr := &fn.Instrs[i]
 			switch instr.Kind {
 			case ir.IRIndexLoadI32Unchecked,
 				ir.IRIndexLoadU8Unchecked,
@@ -204,47 +205,14 @@ func CheckBoundsProofsWithPLIR(
 			err,
 		)
 	}
-	guards := map[string]map[string]bool{}
-	terms := map[string]map[string]plir.ProofTerm{}
-	ops := map[string]map[string]plir.Operation{}
-	uses := map[string]map[string][]plirProofUseEvidence{}
-	for _, fn := range proofProg.Funcs {
-		if guards[fn.Name] == nil {
-			guards[fn.Name] = map[string]bool{}
-		}
-		if terms[fn.Name] == nil {
-			terms[fn.Name] = map[string]plir.ProofTerm{}
-		}
-		if ops[fn.Name] == nil {
-			ops[fn.Name] = map[string]plir.Operation{}
-		}
-		if uses[fn.Name] == nil {
-			uses[fn.Name] = map[string][]plirProofUseEvidence{}
-		}
-		for _, guard := range fn.ProofGuards {
-			guards[fn.Name][guard.ID] = true
-		}
-		for _, op := range fn.Ops {
-			ops[fn.Name][op.ID] = op
-		}
-		for _, term := range fn.ProofTerms {
-			terms[fn.Name][term.ID] = term
-		}
-		for _, use := range fn.ProofUses {
-			if use.UseKind == "bounds_check" {
-				evidence := plirProofUseEvidence{ProofID: use.ProofID, OpID: use.OpID}
-				if use.OpID != "" {
-					op := ops[fn.Name][use.OpID]
-					evidence.OpKind = op.Kind
-					evidence.OpNote = op.Note
-				}
-				uses[fn.Name][use.ProofID] = append(
-					uses[fn.Name][use.ProofID],
-					evidence,
-				)
-			}
-		}
+	if len(report.RemovedChecks) == 0 {
+		return report, nil
 	}
+	wanted := make(map[string]bool, len(report.RemovedChecks))
+	for i := range report.RemovedChecks {
+		wanted[report.RemovedChecks[i].Function] = true
+	}
+	guards, terms, uses := collectPLIRProofEvidence(proofProg, wanted)
 	for i := range report.RemovedChecks {
 		removed := &report.RemovedChecks[i]
 		want := expectedProofOperationForRemovedCheck(*removed)
@@ -325,6 +293,83 @@ func CheckBoundsProofsWithPLIR(
 		removed.ProofTerm = validationProofTermFromProgramIR(term)
 	}
 	return report, nil
+}
+
+// plirOperationEvidence is the part of a PLIR operation that a proof use
+// carries into the removed-check comparison.
+type plirOperationEvidence struct {
+	kind plir.OperationKind
+	note string
+}
+
+// collectPLIRProofEvidence gathers the proof guards, the proof terms and the
+// bounds-check proof uses of the PLIR functions whose name is wanted, keyed by
+// function name. Every function of a wanted name contributes, in program
+// order, so a later function of the same name overwrites an earlier entry of
+// the same ID and a proof use may name an operation of an earlier function of
+// its name. A name that no function carries has no entry.
+func collectPLIRProofEvidence(
+	proofProg *plir.Program,
+	wanted map[string]bool,
+) (
+	map[string]map[string]bool,
+	map[string]map[string]plir.ProofTerm,
+	map[string]map[string][]plirProofUseEvidence,
+) {
+	guards := map[string]map[string]bool{}
+	terms := map[string]map[string]plir.ProofTerm{}
+	ops := map[string]map[string]plirOperationEvidence{}
+	uses := map[string]map[string][]plirProofUseEvidence{}
+	for index := range proofProg.Funcs {
+		fn := &proofProg.Funcs[index]
+		if !wanted[fn.Name] {
+			continue
+		}
+		fnGuards, fnTerms := guards[fn.Name], terms[fn.Name]
+		fnOps, fnUses := ops[fn.Name], uses[fn.Name]
+		if fnGuards == nil {
+			fnGuards = make(map[string]bool, len(fn.ProofGuards))
+			guards[fn.Name] = fnGuards
+		}
+		if fnTerms == nil {
+			fnTerms = make(map[string]plir.ProofTerm, len(fn.ProofTerms))
+			terms[fn.Name] = fnTerms
+		}
+		if fnOps == nil {
+			fnOps = make(map[string]plirOperationEvidence, len(fn.Ops))
+			ops[fn.Name] = fnOps
+		}
+		if fnUses == nil {
+			fnUses = map[string][]plirProofUseEvidence{}
+			uses[fn.Name] = fnUses
+		}
+		for guard := range fn.ProofGuards {
+			fnGuards[fn.ProofGuards[guard].ID] = true
+		}
+		for op := range fn.Ops {
+			fnOps[fn.Ops[op].ID] = plirOperationEvidence{
+				kind: fn.Ops[op].Kind,
+				note: fn.Ops[op].Note,
+			}
+		}
+		for term := range fn.ProofTerms {
+			fnTerms[fn.ProofTerms[term].ID] = fn.ProofTerms[term]
+		}
+		for at := range fn.ProofUses {
+			use := &fn.ProofUses[at]
+			if use.UseKind != "bounds_check" {
+				continue
+			}
+			evidence := plirProofUseEvidence{ProofID: use.ProofID, OpID: use.OpID}
+			if use.OpID != "" {
+				op := fnOps[use.OpID]
+				evidence.OpKind = op.kind
+				evidence.OpNote = op.note
+			}
+			fnUses[use.ProofID] = append(fnUses[use.ProofID], evidence)
+		}
+	}
+	return guards, terms, uses
 }
 
 func resolveRemovedProofID(
@@ -458,6 +503,15 @@ func islandKernelProofKind(term plir.ProofTerm) memoryfacts.ProofKind {
 }
 
 func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
+	return validationStackEffectAt(&instr)
+}
+
+// validationStackEffectAt reads the instruction in place: an instruction is
+// large, and the stack walkers ask this once per visited instruction.
+func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) {
+	if pop, push, known := collectionStackEffectV12(instr); known {
+		return pop, push, true
+	}
 	switch instr.Kind {
 	case ir.IRWrite:
 		return 2, 0, true

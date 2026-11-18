@@ -307,7 +307,8 @@ func TestCleanupOnlyReleaseUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "cleanup-only-proof", `
+	parallelSoakV13(t)
+	binaryPath, err := buildBlockLocalSource(t, "cleanup-only-proof", soakSourceV19(`
 func step(n: Int) -> Int
 uses alloc, mem:
     var a: []u8 = core.make_u8(4096)
@@ -320,19 +321,19 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step(i)
         i = i + 1
     return total
-`)
+`))
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(cleanup-only pressure): %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -347,7 +348,8 @@ func TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "cleanup-only-call-proof", `
+	parallelSoakV13(t)
+	binaryPath, err := buildBlockLocalSource(t, "cleanup-only-call-proof", soakSourceV19(`
 func first_of(xs: []u8) -> Int:
     return xs[0]
 
@@ -363,19 +365,19 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step(i)
         i = i + 1
     return total
-`)
+`))
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(cleanup-only call pressure): %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -392,10 +394,11 @@ func TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
+	parallelSoakV13(t)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"cleanup-only-received-aggregate-proof",
-		`
+		soakSourceV19(`
 struct Box:
     value: []u8
 
@@ -416,20 +419,20 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step(i)
         i = i + 1
-    return total - 2000000
-`,
+    return total - {{SOAK_ROUNDS}}
+`),
 	)
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(received aggregate pressure): %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 

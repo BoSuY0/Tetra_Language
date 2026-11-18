@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	kernelNormalStaticV7WireSHA256V8 = "5fa0134e9ee4fb8785cf5bc1c8d55085318e11ad3a7dd9a20a09b944" +
-		"c8bad0f5"
+	kernelNormalStaticV7WireSHA256V8 = "f7c7dcae25e46539ba55d569cfcb182701227f6dba155d4f26f59f7e" +
+		"c706ef0d"
 )
 
 func TestKernelNormalStackStaticCandidateV8ExactComposition(t *testing.T) {

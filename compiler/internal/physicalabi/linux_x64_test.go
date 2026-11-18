@@ -91,6 +91,29 @@ func TestDeriveLinuxX64FunctionV3OrdinaryCallableNeedsNoTypeTable(t *testing.T) 
 	}
 }
 
+func TestDeriveLinuxX64FunctionV3PrivacyOnlyCarriesEightSlotContext(t *testing.T) {
+	abi, err := DeriveLinuxX64FunctionV3(
+		"privacy_only",
+		semantics.FuncSig{
+			ReturnType:          "i32",
+			ReturnSlots:         1,
+			ReturnRegionParam:   -1,
+			ReturnResourceParam: -1,
+			Effects:             []string{"privacy"},
+		},
+		map[string]*semantics.TypeInfo{"i32": {SlotCount: 1}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if abi == nil || abi.RequiresMemDomain || !abi.RequiresPrivacyContext ||
+		abi.PrivacyContextBaseSlot != 0 ||
+		abi.PrivacyContextSlotCount != callabi.LinuxX64PrivacyContextSlotCountV3 ||
+		abi.SourceValueBaseSlot != callabi.LinuxX64PrivacyContextSlotCountV3 {
+		t.Fatalf("privacy-only physical ABI = %#v", abi)
+	}
+}
+
 func TestDeriveLinuxX64FunctionV3MemoryThrowUsesStatusLastLayout(t *testing.T) {
 	abi, err := DeriveLinuxX64FunctionV3(
 		"might_fail",

@@ -14,6 +14,8 @@ import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/codegenvariant"
+	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
@@ -26,6 +28,7 @@ const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-
 	tobj.ObjectContractRegistrySchemaDigestV1 + "-" +
 	tobj.StructuredScopeObjectDigestV1 + "-" +
 	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
+	callabi.PrivacyCallABIContractDigestV1 + "-" +
 	semantics.FunctionContractSchemaV4 + "-tobj-v9-codegen-variant-emitted-isa")
 
 // CodegenCacheVariant is a validated discriminator for machine-code inputs
@@ -69,8 +72,55 @@ func (variant CodegenCacheVariant) validate() error {
 	return nil
 }
 
-func cacheDir(root, target string) string {
-	return filepath.Join(root, ".tetra_cache", target)
+func cacheDir(root, target string) (string, error) {
+	image, imageSet := os.LookupEnv("TETRA_VERIFY_IMAGE_ROOT")
+	scratch, scratchSet := os.LookupEnv("TETRA_VERIFY_CACHE_ROOT")
+	if !imageSet && !scratchSet {
+		return filepath.Join(root, ".tetra_cache", target), nil
+	}
+	if !imageSet || !scratchSet || image == "" || scratch == "" {
+		return "", fmt.Errorf("verify cache redirect requires both roots")
+	}
+	for _, path := range []string{image, scratch} {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return "", fmt.Errorf("verify cache redirect root is not an absolute clean path")
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		info, statErr := os.Stat(path)
+		if err != nil || statErr != nil || resolved != path || !info.IsDir() {
+			return "", fmt.Errorf("verify cache redirect root is not a real directory: %s", path)
+		}
+	}
+	inside, err := filepath.Rel(image, scratch)
+	if err != nil || !strings.HasPrefix(inside, ".cache"+string(filepath.Separator)) {
+		return "", fmt.Errorf("verify cache scratch root is outside image scratch")
+	}
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		rel, relErr := filepath.Rel(image, absolute)
+		if relErr == nil && (rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+			return filepath.Join(root, ".tetra_cache", target), nil
+		}
+		return "", fmt.Errorf("verify cache source root is unavailable: %w", err)
+	}
+	rel, err := filepath.Rel(image, resolved)
+	if err != nil {
+		return "", err
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return filepath.Join(root, ".tetra_cache", target), nil
+	}
+	// The image's .cache tree is its writable scratch, so a source root there (a
+	// test's temporary project) keeps its own cache directory.
+	if rel == ".cache" || strings.HasPrefix(rel, ".cache"+string(filepath.Separator)) {
+		return filepath.Join(root, ".tetra_cache", target), nil
+	}
+	return filepath.Join(scratch, rel, ".tetra_cache", target), nil
 }
 
 func cacheKey(
@@ -172,6 +222,14 @@ func cacheKeyWithVariantAndRuntimeTrustIdentityV1(
 	h.Write([]byte{0})
 	h.Write([]byte(compilerCacheABIVersion))
 	h.Write([]byte{0})
+	compilerDigest, err := entryledger.CompilerDigest()
+	if err != nil {
+		return "", fmt.Errorf("compiler cache identity: %w", err)
+	}
+	h.Write([]byte("compiler-executable-sha256-v1"))
+	h.Write([]byte{0})
+	h.Write([]byte(compilerDigest))
+	h.Write([]byte{0})
 	if codegenVariant != "" {
 		h.Write([]byte("codegen-cache-variant-v1"))
 		h.Write([]byte{0})
@@ -206,7 +264,11 @@ func cachePath(
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cacheDir(root, target), modPath, key+".tobj"), nil
+	dir, err := cacheDir(root, target)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, modPath, key+".tobj"), nil
 }
 
 func cachePathForCodegenVariant(
@@ -227,11 +289,11 @@ func cachePathForCodegenVariant(
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(
-		cacheDir(root, target),
-		moduleToCachePath(module),
-		key+".tobj",
-	), nil
+	dir, err := cacheDir(root, target)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, moduleToCachePath(module), key+".tobj"), nil
 }
 
 func moduleToCachePath(module string) string {
@@ -325,7 +387,22 @@ func loadCachedObjectAtPath(
 	expectedRequirementProfile tobj.ObjectRequirementProfileV1,
 	expectedCodegenCacheVariant string,
 ) (*tobj.Object, bool, error) {
-	obj, err := tobj.ReadObject(path)
+	var obj *tobj.Object
+	var err error
+	if capture.Active() {
+		var raw []byte
+		raw, err = os.ReadFile(path)
+		if err == nil {
+			capture.Read(path, raw, nil)
+			obj, err = tobj.ParseObject(raw)
+		} else if os.IsNotExist(err) {
+			capture.Lookup(path, err)
+		} else {
+			capture.Read(path, nil, err)
+		}
+	} else {
+		obj, err = tobj.ReadObject(path)
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, false, nil
@@ -795,20 +872,27 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		contractDigest = "invalid:" + err.Error()
 	}
 	logicalCallABI := "none"
+	requiresMemDomain := false
+	requiresPrivacyContext := false
 	for _, effect := range sig.Effects {
-		if effect != "mem" {
-			continue
+		switch effect {
+		case "mem":
+			requiresMemDomain = true
+		case "privacy":
+			requiresPrivacyContext = true
 		}
+	}
+	if requiresMemDomain || requiresPrivacyContext {
 		logicalCallABI, err = callabi.DeriveLogicalCallABIDigestV3(
 			callabi.LogicalCallABIRequestV3{
 				FunctionContractDigest: contractDigest,
-				RequiresMemDomain:      true,
+				RequiresMemDomain:      requiresMemDomain,
+				RequiresPrivacyContext: requiresPrivacyContext,
 			},
 		)
 		if err != nil {
 			logicalCallABI = "invalid:" + err.Error()
 		}
-		break
 	}
 	params := make([]string, len(sig.ParamTypes))
 	for i, typ := range sig.ParamTypes {

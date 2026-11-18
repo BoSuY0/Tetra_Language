@@ -89,10 +89,18 @@ func (f *canonicalReleaseFunction) collectionEnumTakeSourceV8(
 					continue
 				}
 				base, direct := index.Base.(*frontend.IdentExpr)
-				info := f.types[f.collectionNestedPathTypeV7(collectionNestedSourcePathV7(index.Base))]
-				found = direct && info != nil && info.ElemType == binding.binding.TypeName &&
+				baseType := f.collectionNestedPathTypeV7(collectionNestedSourcePathV7(index.Base))
+				info := f.types[baseType]
+				baseProved := direct && op.Inputs[0] == base.Name ||
+					f.closureCollectionFieldBaseV12(
+						semanticsCheckedFuncV12(f), index.Base, baseType, op.Inputs[0],
+					)
+				baseProved = baseProved || f.collectionEnumStructFieldBaseV14(
+					semanticsCheckedFuncV12(f), index.Base, baseType, op.Inputs[0],
+				)
+				found = baseProved && info != nil && info.ElemType == binding.binding.TypeName &&
 					info.CollectionElement != nil && info.CollectionElement.EnumV7 != nil &&
-					op.Inputs[0] == base.Name
+					op.Inputs[0] == collectionNestedSourcePathV7(index.Base)
 			case *frontend.WhileStmt:
 				walk(stmt.Body)
 			case *frontend.IfStmt:

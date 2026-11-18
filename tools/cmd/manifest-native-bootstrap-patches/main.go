@@ -122,6 +122,7 @@ func readPatchRows(rootFD int) ([]any, error) {
 	if len(entries) != len(patchNames) {
 		return nil, fmt.Errorf("patch directory cardinality is %d", len(entries))
 	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for index, entry := range entries {
 		if entry.Name() != patchNames[index] || !entry.Type().IsRegular() {
 			return nil, fmt.Errorf("patch directory entry %d is not admitted", index)

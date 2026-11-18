@@ -48,6 +48,9 @@ type collectionOwnershipFlowV1 struct {
 	// deferReplay is set while a deferred body is replayed against the holes
 	// of one exit, so the replay does not replay pending defers again.
 	deferReplay bool
+	// closureFreeV18 is set when the function holds no closure, so no
+	// callable can write a mutable local index (collectionMoveSlotKeyV18).
+	closureFreeV18 bool
 }
 
 const collectionDeferHoleDiagnosticV1 = "deferred body observes a collection " +
@@ -104,6 +107,7 @@ func validateCollectionOwnershipV1(
 		params:     make(map[string]string),
 		returnType: fn.ReturnType.Name,
 	}
+	flow.closureFreeV18 = !functionHasClosureV18(fn)
 	seedHeapEnumFrameFactsV10c(&flow, fn)
 	if err := validateCollectionOptionalSourcesV4(&flow, fn); err != nil {
 		return err
@@ -123,6 +127,11 @@ func validateCollectionOwnershipV1(
 	holes, exits, err := flow.walkStmts(fn.Body, collectionHoleSetV1{})
 	if err != nil {
 		return err
+	}
+	if !exits {
+		if err := flow.rejectMutableIndexHoleAtExitV18(holes); err != nil {
+			return err
+		}
 	}
 	// Every exit statement already proved its own restoration.
 	if !exits && collectionHasRequiredRestorationV1(holes) {
@@ -167,7 +176,7 @@ func (f *collectionOwnershipFlowV1) walkStmts(
 				return nil, false, err
 			}
 			if index := directCollectionIndexV1(stmt.Value); index != nil &&
-				f.typeOwnsCollectionLeavesV1(stmt.Type.Name) {
+				f.typeOwnsCollectionLeavesV1(f.locals[stmt.Name].TypeName) {
 				current, err = f.recordTakeV1(index, current)
 				if err != nil {
 					return nil, false, err
@@ -192,7 +201,8 @@ func (f *collectionOwnershipFlowV1) walkStmts(
 				}
 			}
 			if index, ok := stmt.Target.(*frontend.IndexExpr); ok &&
-				f.indexOwnsCollectionLeavesV1(index) {
+				(f.indexOwnsCollectionLeavesV1(index) ||
+					f.indexRestoresCollectionHoleV1(index, current)) {
 				if err = f.rejectCollectionCallWithHoleV1(index.Index, current); err != nil {
 					return nil, false, err
 				}
@@ -228,6 +238,9 @@ func (f *collectionOwnershipFlowV1) walkStmts(
 					return nil, false, err
 				}
 			}
+			if err = f.rejectMutableIndexHoleAtExitV18(current); err != nil {
+				return nil, false, err
+			}
 			if collectionHasRequiredRestorationV1(current) {
 				return nil, false, collectionRestoreErrorV1(stmt.At)
 			}
@@ -236,6 +249,9 @@ func (f *collectionOwnershipFlowV1) walkStmts(
 			}
 			terminated = true
 		case *frontend.ThrowStmt:
+			if err = f.rejectMutableIndexHoleAtExitV18(current); err != nil {
+				return nil, false, err
+			}
 			if collectionHasRequiredRestorationV1(current) {
 				return nil, false, collectionRestoreErrorV1(stmt.At)
 			}
@@ -463,7 +479,7 @@ func (f *collectionOwnershipFlowV1) recordTakeV1(
 			"collection element take requires consume, inout, or local ownership",
 		)
 	}
-	key, ok := f.collectionSlotKeyV1(root, index.Index)
+	key, ok := f.collectionMoveSlotKeyV18(root, index.Index)
 	if !ok {
 		return nil, ownershipDiagnosticf(
 			index.At,
@@ -523,7 +539,7 @@ func (f *collectionOwnershipFlowV1) recordPutV1(
 			"collection element put requires inout or local ownership",
 		)
 	}
-	key, stable := f.collectionSlotKeyV1(root, index.Index)
+	key, stable := f.collectionMoveSlotKeyV18(root, index.Index)
 	if !stable {
 		if len(holes) != 0 {
 			return nil, collectionRestoreErrorV1(index.At)
@@ -536,6 +552,35 @@ func (f *collectionOwnershipFlowV1) recordPutV1(
 	out := cloneCollectionHolesV1(holes)
 	delete(out, key)
 	return out, nil
+}
+
+// indexRestoresCollectionHoleV1 reports whether an assignment into a collection
+// slot closes a hole an earlier take opened. recordTakeV1 opens a hole whenever
+// the taken element type owns collection leaves (typeOwnsCollectionLeavesV1),
+// but the restoring put was recorded only when the backing layout reports owned
+// leaves (indexOwnsCollectionLeavesV1). A leafless element such as an
+// Int-capturing closure record satisfies the take predicate yet carries no
+// layout leaf, so its restore was skipped and the hole stayed open, failing a
+// later read with "collection element is already empty". Gating the put on an
+// open hole for the same stable, non-borrow slot closes it symmetrically and
+// records no put where no take ran, so holeless assignments are unaffected.
+func (f *collectionOwnershipFlowV1) indexRestoresCollectionHoleV1(
+	index *frontend.IndexExpr,
+	holes collectionHoleSetV1,
+) bool {
+	if index == nil || len(holes) == 0 {
+		return false
+	}
+	root, owner, ok := f.collectionIndexRootV1(index)
+	if !ok || owner == "borrow" || owner == "" {
+		return false
+	}
+	key, stable := f.collectionMoveSlotKeyV18(root, index.Index)
+	if !stable {
+		return false
+	}
+	_, open := holes[key]
+	return open
 }
 
 // collectionIndexRootV1 names the collection an index expression addresses
@@ -622,10 +667,11 @@ func (f *collectionOwnershipFlowV1) recordCollectionLocalV1(stmt *frontend.LetSt
 	if stmt == nil {
 		return
 	}
-	if !f.ownershipRootTypeV1(stmt.Type.Name) {
+	typeName := f.locals[stmt.Name].TypeName
+	if !f.ownershipRootTypeV1(typeName) {
 		return
 	}
-	owner := f.collectionBindingOwnershipV1(stmt.Type.Name, stmt.Value)
+	owner := f.collectionBindingOwnershipV1(typeName, stmt.Value)
 	if owner == "" {
 		owner = "borrow"
 	}
@@ -703,6 +749,9 @@ func (f *collectionOwnershipFlowV1) collectionObserversV1(
 	}
 	for name, typeName := range candidates {
 		if name == rootVar {
+			continue
+		}
+		if f.disjointClosureCollectionRootsV12(rootVar, name, collectionType) {
 			continue
 		}
 		if collectionType == "" || f.localMayHoldCollectionV1(
@@ -793,7 +842,11 @@ func (f *collectionOwnershipFlowV1) collectionValueOwnershipV1(
 	case *frontend.IdentExpr:
 		return f.owners[value.Name]
 	case *frontend.CallExpr:
-		if collectionNewBuiltinV1(value.Name) {
+		name := value.Name
+		if resolved, builtin := ResolveBuiltinAlias(name); builtin {
+			name = resolved
+		}
+		if collectionNewBuiltinV1(name) || ownedAllocationSliceBuiltin(name) {
 			return "local"
 		}
 		name, err := resolveCheckedCallName(
@@ -1122,7 +1175,7 @@ func (f *collectionOwnershipFlowV1) rejectReadFromEmptyCollectionSlotV1(
 		if f.indexOwnsCollectionLeavesV1(value) {
 			root, _, ok := f.collectionIndexRootV1(value)
 			if ok {
-				key, stable := f.collectionSlotKeyV1(root, value.Index)
+				key, stable := f.collectionMoveSlotKeyV18(root, value.Index)
 				if !stable {
 					return collectionRestoreErrorV1(value.At)
 				}

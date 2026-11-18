@@ -19,8 +19,8 @@ func TestWorkflowToolchainPinsAreExact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("glob workflows: %v", err)
 	}
-	if len(files) != 6 {
-		t.Fatalf("workflow count = %d, want 6", len(files))
+	if len(files) != 7 {
+		t.Fatalf("workflow count = %d, want 7", len(files))
 	}
 	allowedActions := map[string]bool{
 		("actions/checkout@" +
@@ -80,11 +80,9 @@ func TestCIWorkflowIncludesManualStabilizationAndRobustnessJobs(t *testing.T) {
 		t.Fatalf("read ci workflow: %v", err)
 	}
 	text := string(raw)
+	assertManualWorkflowTrigger(t, text)
 	for _, want := range []string{
-		"pull_request:",
 		"workflow_dispatch:",
-		"Scheduled runs are off until the Actions quota resets on 2026-10-01.",
-		`#   - cron: "17 3 * * 1"`,
 		"test-all-quick-linux:",
 		"github.event_name != 'schedule'",
 		"bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick",
@@ -112,13 +110,18 @@ func TestCIWorkflowIncludesManualStabilizationAndRobustnessJobs(t *testing.T) {
 			t.Fatalf("ci workflow missing %q", want)
 		}
 	}
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == "schedule:" {
-			t.Fatal("ci workflow must keep scheduled runs paused until the quota reset")
-		}
+}
+
+func assertManualWorkflowTrigger(t *testing.T, text string) {
+	t.Helper()
+	trigger := strings.SplitN(text, "\npermissions:", 2)[0]
+	if !strings.Contains(trigger, "  workflow_dispatch:") {
+		t.Fatal("workflow must allow manual dispatch")
 	}
-	if strings.Contains(text, "  push:") {
-		t.Fatal("ci workflow must not duplicate pull-request validation on push")
+	for _, event := range []string{"  push:", "  pull_request:", "  schedule:"} {
+		if strings.Contains(trigger, event) {
+			t.Fatalf("manual workflow must not use %s", event)
+		}
 	}
 }
 
@@ -220,8 +223,6 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 		("bash scripts/release/surface/api-stability-gate.sh --report-dir " +
 			"reports/surface-api-stability-v1"),
 		"name: Full tests",
-		"go test ./compiler/... ./cli/... ./tools/... -count=1",
-		"go test ./... ./compiler/... ./cli/... ./tools/... -count=1",
 		"bash scripts/ci/test.sh",
 		"name: Docs and manifest",
 		"go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json",
@@ -266,6 +267,23 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 		t.Fatalf(
 			"Surface release readiness job must not silently continue after missing production dependencies",
 		)
+	}
+}
+
+func TestCIWorkflowDoesNotRepeatTheCanonicalGoSuite(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := workflowJobSection(string(raw), "surface-release-readiness-linux:")
+	if strings.Count(job, "bash scripts/ci/test.sh") != 1 {
+		t.Fatal("surface readiness must run the canonical suite exactly once")
+	}
+	for _, line := range strings.Split(job, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "go test ") && strings.Contains(line, "./compiler/...") {
+			t.Fatalf("surface readiness repeats the canonical Go suite: %s", line)
+		}
 	}
 }
 

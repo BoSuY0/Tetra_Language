@@ -27,6 +27,9 @@ func globalCalleeReplacementV8(fn *frontend.FuncDecl, target frontend.Expr,
 	typeName string, required map[string]map[int]bool,
 	roots []globalProcessRootV7, names map[string]int, types map[string]*TypeInfo,
 ) bool {
+	if globalCalleeLeafReplacementV12(fn, target, typeName, required, roots, names, types) {
+		return true
+	}
 	if index, indexed := target.(*frontend.IndexExpr); indexed {
 		name, _, rooted := globalRootExprTypeV7(index.Base, roots, names, types)
 		// Element tokens remain in the backing record. The existing collection

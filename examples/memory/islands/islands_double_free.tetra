@@ -1,6 +1,7 @@
-// Islands debug smoke test
-// Deliberately triggers runtime double-drop detection through an opaque helper
-// alias (expected exit code 2 with --islands-debug).
+// Islands semantic-negative example
+// The helper returns the same Island, so drop(isl) also drops 'other'. The
+// checker rejects the second drop at compile time with "cannot use dropped
+// resource 'other'". No runtime double-drop trap or debug exit is claimed.
 func alias(isl: island) -> island:
     return isl
 

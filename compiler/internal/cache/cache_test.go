@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/callabi"
+	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
@@ -362,6 +363,14 @@ func expectedCacheKey(
 	h.Write([]byte{0})
 	h.Write([]byte(compilerCacheABIVersion))
 	h.Write([]byte{0})
+	compilerDigest, err := entryledger.CompilerDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Write([]byte("compiler-executable-sha256-v1"))
+	h.Write([]byte{0})
+	h.Write([]byte(compilerDigest))
+	h.Write([]byte{0})
 	h.Write(srcHash[:])
 	h.Write(depHash[:])
 	tableBytes, err := tobj.ObjectContractTableBytesV1(profile)
@@ -398,6 +407,14 @@ func expectedCacheKeyWithCompilerCacheABI(
 	h.Write([]byte(version.CompilerVersion))
 	h.Write([]byte{0})
 	h.Write([]byte(compilerCacheABIVersion))
+	h.Write([]byte{0})
+	compilerDigest, err := entryledger.CompilerDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Write([]byte("compiler-executable-sha256-v1"))
+	h.Write([]byte{0})
+	h.Write([]byte(compilerDigest))
 	h.Write([]byte{0})
 	h.Write(srcHash[:])
 	h.Write(depHash[:])

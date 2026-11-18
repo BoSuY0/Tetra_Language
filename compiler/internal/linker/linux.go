@@ -139,6 +139,11 @@ func linkLinuxSysV(
 		if err != nil {
 			return nil, err
 		}
+		if entryABI.requiresPrivacy {
+			return nil, fmt.Errorf(
+				"entry CallABI v3 privacy context requires runtime trust kernel-combined linking",
+			)
+		}
 	}
 	stub, stubCallAt := emitEntryStubSysVUnixX64WithMemoryBinding(
 		sysExit,

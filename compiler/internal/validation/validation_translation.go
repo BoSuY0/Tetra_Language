@@ -2,7 +2,9 @@ package validation
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 	"strings"
@@ -207,57 +209,87 @@ func ValidateOptimizationValidationMetadata(meta OptimizationValidationMetadata)
 	return nil
 }
 
+// stableIRHash digests the text that writeStableIRText gives for the program.
 func stableIRHash(prog *ir.IRProgram) string {
-	sum := sha256.Sum256([]byte(stableIRText(prog)))
-	return fmt.Sprintf("sha256:%x", sum)
+	digest := sha256.New()
+	writeStableIRText(digest, prog)
+	return fmt.Sprintf("sha256:%x", digest.Sum(nil))
 }
 
 func isStableHash(value string) bool {
 	return strings.HasPrefix(value, "sha256:") && len(value) == len("sha256:")+64
 }
 
-func stableIRText(prog *ir.IRProgram) string {
+// stableIRTextChunk is how much text writeStableIRText gathers before it
+// hands the text on.
+const stableIRTextChunk = 32 << 10
+
+// writeStableIRText writes the text form of the program that stableIRHash
+// digests: one line for the program, then one for each function and one for
+// each of its instructions, in program order. The text defines the hash, so
+// every byte of it is fixed.
+//
+// The writer is a digest or a buffer, and neither refuses a write.
+func writeStableIRText(w io.Writer, prog *ir.IRProgram) {
 	if prog == nil {
-		return "<nil>\n"
+		_, _ = io.WriteString(w, "<nil>\n")
+		return
 	}
-	var b strings.Builder
-	fmt.Fprintf(
-		&b,
-		"main:%s index:%d funcs:%d\n",
-		prog.MainName,
-		prog.MainIndex,
-		len(prog.Funcs),
-	)
-	for _, fn := range prog.Funcs {
-		fmt.Fprintf(
-			&b,
-			"func:%s export:%s params:%d locals:%d returns:%d budget:%t consent:%t\n",
-			fn.Name,
-			fn.ExportName,
-			fn.ParamSlots,
-			fn.LocalSlots,
-			fn.ReturnSlots,
-			fn.Policy.HasBudget,
-			fn.Policy.HasConsent,
-		)
-		for _, instr := range fn.Instrs {
-			fmt.Fprintf(
-				&b,
-				"  kind:%d imm:%d local:%d label:%d name:%s args:%d rets:%d proof:%s str:%x blob_storage:%d\n",
-				instr.Kind,
-				instr.Imm,
-				instr.Local,
-				instr.Label,
-				instr.Name,
-				instr.ArgSlots,
-				instr.RetSlots,
-				instr.ProofID,
-				instr.Str,
-				instr.BlobStorage,
-			)
+	text := make([]byte, 0, stableIRTextChunk+(4<<10))
+	text = append(text, "main:"...)
+	text = append(text, prog.MainName...)
+	text = append(text, " index:"...)
+	text = strconv.AppendInt(text, int64(prog.MainIndex), 10)
+	text = append(text, " funcs:"...)
+	text = strconv.AppendInt(text, int64(len(prog.Funcs)), 10)
+	text = append(text, '\n')
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		text = append(text, "func:"...)
+		text = append(text, fn.Name...)
+		text = append(text, " export:"...)
+		text = append(text, fn.ExportName...)
+		text = append(text, " params:"...)
+		text = strconv.AppendInt(text, int64(fn.ParamSlots), 10)
+		text = append(text, " locals:"...)
+		text = strconv.AppendInt(text, int64(fn.LocalSlots), 10)
+		text = append(text, " returns:"...)
+		text = strconv.AppendInt(text, int64(fn.ReturnSlots), 10)
+		text = append(text, " budget:"...)
+		text = strconv.AppendBool(text, fn.Policy.HasBudget)
+		text = append(text, " consent:"...)
+		text = strconv.AppendBool(text, fn.Policy.HasConsent)
+		text = append(text, '\n')
+		for j := range fn.Instrs {
+			instr := &fn.Instrs[j]
+			text = append(text, "  kind:"...)
+			text = strconv.AppendInt(text, int64(instr.Kind), 10)
+			text = append(text, " imm:"...)
+			text = strconv.AppendInt(text, int64(instr.Imm), 10)
+			text = append(text, " local:"...)
+			text = strconv.AppendInt(text, int64(instr.Local), 10)
+			text = append(text, " label:"...)
+			text = strconv.AppendInt(text, int64(instr.Label), 10)
+			text = append(text, " name:"...)
+			text = append(text, instr.Name...)
+			text = append(text, " args:"...)
+			text = strconv.AppendInt(text, int64(instr.ArgSlots), 10)
+			text = append(text, " rets:"...)
+			text = strconv.AppendInt(text, int64(instr.RetSlots), 10)
+			text = append(text, " proof:"...)
+			text = append(text, instr.ProofID...)
+			text = append(text, " str:"...)
+			text = hex.AppendEncode(text, instr.Str)
+			text = append(text, " blob_storage:"...)
+			text = strconv.AppendUint(text, uint64(instr.BlobStorage), 10)
+			text = append(text, '\n')
+			if len(text) >= stableIRTextChunk {
+				_, _ = w.Write(text)
+				text = text[:0]
+			}
 		}
 	}
-	return b.String()
+	_, _ = w.Write(text)
 }
 
 func functionNames(prog *ir.IRProgram) []string {

@@ -101,7 +101,9 @@ func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 ) (*callabi.LinuxX64CallABIV3, error) {
 	requiresMemDomain := functionRequiresMemoryDomainV3(sig) ||
 		includeOwnerTokens && functionHasAllocationMetadataV1(sig, types, descriptors)
+	requiresPrivacyContext := functionRequiresPrivacyContextV1(sig)
 	if !requiresMemDomain &&
+		!requiresPrivacyContext &&
 		(!includeOwnerTokens || !functionHasPhysicalReleaseMetadata(sig)) {
 		return nil, nil
 	}
@@ -121,7 +123,7 @@ func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 	if err != nil {
 		return nil, err
 	}
-	if !requiresMemDomain && len(inputs.ownerTokens.Lanes) == 0 {
+	if !requiresMemDomain && !requiresPrivacyContext && len(inputs.ownerTokens.Lanes) == 0 {
 		return nil, nil
 	}
 	resultValueSlots := sig.ReturnSlots
@@ -164,6 +166,7 @@ func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 		Throws:                        throws,
 		OwnerTokens:                   inputs.ownerTokens,
 		RequiresMemDomain:             requiresMemDomain,
+		RequiresPrivacyContext:        requiresPrivacyContext,
 		RawPointerBoundsLeaves:        rawPointerBoundsParamsV3(sig, types, requiresMemDomain),
 		LogicalFunctionContractDigest: functionContractDigest,
 	})
@@ -420,6 +423,15 @@ func deriveLinuxX64FunctionABIInputs(
 func functionRequiresMemoryDomainV3(sig semantics.FuncSig) bool {
 	for _, effect := range sig.Effects {
 		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
+func functionRequiresPrivacyContextV1(sig semantics.FuncSig) bool {
+	for _, effect := range sig.Effects {
+		if effect == "privacy" {
 			return true
 		}
 	}

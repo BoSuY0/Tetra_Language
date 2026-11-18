@@ -1,7 +1,6 @@
 package allocplan
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
-	"tetra_language/internal/strictjson"
 )
 
 // LiteralIslandLoopPhysicalV2 carries only coordinates. Checked source,
@@ -151,22 +149,20 @@ func finalizeLiteralIslandLoopPhysicalV2(
 		return LoopCurrentOwnerPhysicalV1{},
 			fmt.Errorf("literal Island loop physical: incomplete exact row")
 	}
-	var fn ir.IRFunc
-	if err := strictjson.Decode(
-		out.PreOptIRFuncWire, &fn, strictjson.DefaultLimits(),
-	); err != nil || fn.Name != out.Function {
+	wireSum := sha256.Sum256(out.PreOptIRFuncWire)
+	name, decoded, canonical := loopCurrentOwnerIRFuncWiresV1.check(
+		wireSum, out.PreOptIRFuncWire,
+	)
+	if !decoded || name != out.Function {
 		return LoopCurrentOwnerPhysicalV1{},
 			fmt.Errorf("literal Island loop physical: invalid function wire")
 	}
-	wire, err := json.Marshal(fn)
-	digest, digestErr := LoopCurrentOwnerIRFuncDigestV1(fn)
-	if err != nil ||
-		digestErr != nil || !bytes.Equal(wire, out.PreOptIRFuncWire) || digest != out.PreOptIRFuncDigest {
+	if !canonical || loopCurrentOwnerIRFuncWireSumDigestV1(wireSum) != out.PreOptIRFuncDigest {
 		return LoopCurrentOwnerPhysicalV1{},
 			fmt.Errorf("literal Island loop physical: noncanonical or changed function")
 	}
 	out.Digest = ""
-	wire, err = json.Marshal(out)
+	wire, err := json.Marshal(out)
 	if err != nil {
 		return LoopCurrentOwnerPhysicalV1{}, err
 	}

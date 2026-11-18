@@ -74,7 +74,8 @@ type releaseAuthorityEventV1 struct {
 
 func releaseAuthorityEventsV1(fn ir.IRFunc) []releaseAuthorityEventV1 {
 	var events []releaseAuthorityEventV1
-	for _, instr := range fn.Instrs {
+	for index := range fn.Instrs {
+		instr := &fn.Instrs[index]
 		if !instr.HasReleaseAuthorityV1() {
 			continue
 		}

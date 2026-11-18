@@ -404,14 +404,34 @@ func (f *canonicalReleaseFunction) validateCollectionOptionalIRV4(fn ir.IRFunc) 
 }
 
 func (f *canonicalReleaseFunction) collectionOptionalExplicitV4() bool {
-	if f != nil && f.sourceCheckedProgramV1 != nil {
-		for _, fn := range f.sourceCheckedProgramV1.Funcs {
-			if fn.Name == f.name {
-				return fn.ExplicitMemoryRuntimeV2 && fn.CanonicalAggregateReleaseV1
-			}
+	if f == nil || f.sourceCheckedProgramV1 == nil {
+		return false
+	}
+	if f.optionalSourceIndexedV19 {
+		fn := f.optionalSourceFunctionV19
+		return fn != nil && fn.ExplicitMemoryRuntimeV2 && fn.CanonicalAggregateReleaseV1
+	}
+	// Isolated fixtures can construct a function without the production builder.
+	for _, fn := range f.sourceCheckedProgramV1.Funcs {
+		if fn.Name == f.name {
+			return fn.ExplicitMemoryRuntimeV2 && fn.CanonicalAggregateReleaseV1
 		}
 	}
 	return false
+}
+
+func (f *canonicalReleaseFunction) indexCollectionOptionalSourceV19() {
+	f.optionalSourceIndexedV19 = true
+	if f.sourceCheckedProgramV1 == nil {
+		return
+	}
+	for i := range f.sourceCheckedProgramV1.Funcs {
+		fn := &f.sourceCheckedProgramV1.Funcs[i]
+		if fn.Name == f.name {
+			f.optionalSourceFunctionV19 = fn
+			return
+		}
+	}
 }
 
 func (f *canonicalReleaseFunction) collectionOptionalSourceLayoutV4(

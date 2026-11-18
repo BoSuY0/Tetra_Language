@@ -17,10 +17,10 @@ import (
 // unit constructor. The complete, unnormalized wire and effective selection
 // still require the separate linker origin check before any V2 bundle is used.
 var standaloneStaticFullProviderProjectionV2 = [32]byte{
-	0x19, 0x59, 0xed, 0x1e, 0x98, 0x63, 0xd6, 0x6c,
-	0x82, 0x51, 0x04, 0xd7, 0x87, 0xee, 0x8c, 0xc7,
-	0x44, 0x13, 0xff, 0x4f, 0x9e, 0x56, 0x33, 0xc1,
-	0xb2, 0xe0, 0x10, 0xde, 0xa6, 0xfc, 0xe5, 0xe6,
+	0x86, 0xd4, 0x18, 0xf3, 0xa3, 0x9d, 0x77, 0xa5,
+	0xf7, 0x7f, 0xcf, 0x73, 0x0d, 0xf4, 0x74, 0x04,
+	0x88, 0x2f, 0xed, 0x8f, 0x44, 0x69, 0x2f, 0x45,
+	0x62, 0x76, 0x32, 0x1a, 0x76, 0xad, 0x63, 0x24,
 }
 
 type standaloneStaticGateV2 struct {
@@ -36,12 +36,24 @@ type standaloneStaticGateV2 struct {
 func BuildRuntimeTrustedUnitsStandaloneStaticV2(
 	provider *tobj.Object,
 ) ([]RuntimeTrustedUnitV1, error) {
+	return buildRuntimeTrustedUnitsStandaloneStaticV2(provider, standaloneStaticUnitsV2)
+}
+
+// buildRuntimeTrustedUnitsStandaloneStaticV2 builds the units, or copies the
+// ones share keeps for a provider with the same wire. A nil share always builds.
+func buildRuntimeTrustedUnitsStandaloneStaticV2(
+	provider *tobj.Object,
+	share *standaloneStaticUnitsShareV2,
+) ([]RuntimeTrustedUnitV1, error) {
 	if provider == nil {
 		return nil, fmt.Errorf("standalone static V2: full Memory provider is absent")
 	}
 	wire, err := tobj.MarshalObject(provider)
 	if err != nil {
 		return nil, err
+	}
+	if units, ok := share.find(wire); ok {
+		return units, nil
 	}
 	retained, err := tobj.ParseObject(wire)
 	if err != nil {
@@ -81,6 +93,7 @@ func BuildRuntimeTrustedUnitsStandaloneStaticV2(
 	if _, err := tobj.MarshalObject(units[0].Object); err != nil {
 		return nil, err
 	}
+	share.keep(wire, units)
 	return units, nil
 }
 
@@ -92,7 +105,7 @@ func standaloneStaticProviderPCFieldV2(
 		return 0, 0, fmt.Errorf("standalone static V2: trusted unit is absent")
 	}
 	placed := unit.Object
-	if source == nil || placed == nil || len(source.Code) != 256632 ||
+	if source == nil || placed == nil || len(source.Code) != 258055 ||
 		len(source.Code) < 94 || !bytes.Equal(source.Code[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) {
 		return 0, 0, fmt.Errorf("standalone static V2: canonical source bridge changed")
 	}
@@ -108,7 +121,7 @@ func standaloneStaticProviderPCFieldV2(
 		}
 		fieldReloc[at] = reloc
 	}
-	if len(fieldReloc) != 914 {
+	if len(fieldReloc) != 924 {
 		return 0, 0, fmt.Errorf("standalone static V2: source relocation inventory changed")
 	}
 	seenReloc := make(map[int]bool, len(fieldReloc))
@@ -237,7 +250,7 @@ func standaloneStaticProviderPCFieldV2(
 			work = append(work, next)
 		}
 	}
-	if len(seenInstruction) != 49381 || fields != 7475 || relocated != 914 ||
+	if len(seenInstruction) != 49524 || fields != 7652 || relocated != 924 ||
 		len(seenReloc) != len(fieldReloc) || changed != 1 {
 		return 0, 0, fmt.Errorf("standalone static V2: source PC-relative inventory changed")
 	}

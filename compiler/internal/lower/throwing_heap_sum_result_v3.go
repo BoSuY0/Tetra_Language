@@ -15,6 +15,9 @@ import (
 func (f *canonicalReleaseFunction) throwingSingleHeapSumStoredV3(
 	fn ir.IRFunc, index int, binding canonicalReleaseBinding,
 ) bool {
+	if f.throwingClosureFrameStoredV12(fn, index, binding) {
+		return true
+	}
 	if f == nil || f.sourceCheckedProgramV1 == nil || !binding.composite || binding.entry ||
 		binding.local < 0 || binding.slots != 3 || len(binding.leaves) != 1 ||
 		index < 0 || index >= len(fn.Instrs) {

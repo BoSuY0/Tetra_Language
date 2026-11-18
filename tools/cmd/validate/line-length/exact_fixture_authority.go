@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	exactFixtureSchemaID   = "tetra.v1.line-length-exact-fixtures.v2"
+	exactFixtureSchemaID   = "tetra.v1.line-length-exact-fixtures.v4"
 	exactFixtureSchemaPath = "docs/contracts/release/" +
-		"v1-line-length-exact-fixtures.v2.schema.json"
+		"v1-line-length-exact-fixtures.v4.schema.json"
 	exactFixtureInstancePath = "docs/contracts/release/" +
-		"v1-line-length-exact-fixtures.v2.json"
-	exactFixtureSchemaSHA256 = "a3cfcd8200d186f78177b60f15282f30" +
-		"f3dd849915436e6d18ed1d380e9798b6"
-	exactFixtureInstanceSHA256   = "8dd3112521486f741570a34e12c7a4bc7dc49122779525024b82b6150efd173c"
+		"v1-line-length-exact-fixtures.v4.json"
+	exactFixtureSchemaSHA256 = "5cf01c0ee8a47a490fce0b8d84c8b90b" +
+		"87757b080f6cb4cb8e109eb2cfbf0828"
+	exactFixtureInstanceSHA256   = "37bb35782d6bfa6d483099055ab956703ba2a2cce6bc1efe7d74c6d953f0a8cf"
 	exactFixtureSchemaMaxBytes   = 65_536
 	exactFixtureInstanceMaxBytes = 131_072
 	exactFixtureMaxRows          = 96
@@ -250,7 +250,7 @@ func decodeExactFixtureAuthorityCore(
 	}); err != nil {
 		return nil, fmt.Errorf("decode exact fixture registry: %w", err)
 	}
-	if instance.Schema != exactFixtureSchemaID || instance.ContractVersion != 2 ||
+	if instance.Schema != exactFixtureSchemaID || instance.ContractVersion != 4 ||
 		instance.Generation != 1 || instance.MaxVisibleCodePoints != 100 {
 		return nil, fmt.Errorf("exact fixture registry header mismatch")
 	}

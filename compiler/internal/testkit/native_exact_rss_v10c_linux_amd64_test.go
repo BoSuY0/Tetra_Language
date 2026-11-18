@@ -39,11 +39,19 @@ func TestNativeSmapsResidentTotalsV10c(t *testing.T) {
 			NativeResidentV10c{RSS: 8, PSS: 4}, false},
 		{"Unicode whitespace", strings.ReplaceAll(valid, " ", "\u2003"),
 			NativeResidentV10c{RSS: 8, PSS: 4}, false},
+		{"Unicode field boundary", header + "\u2003Rss: 8 kB\nPss:\u00a04 kB\n",
+			NativeResidentV10c{RSS: 8, PSS: 4}, false},
+		{"ignored field noise", valid + "Pss_Dirty: \xff\u2003\nVmHWM: 9223372036854775808 kB\n",
+			NativeResidentV10c{RSS: 8, PSS: 4}, false},
 		{"huge", strings.Replace(valid, "AnonHugePages: 0", "AnonHugePages: 2048", 1),
 			NativeResidentV10c{RSS: 8, PSS: 4, AnonHuge: 2048}, false},
 		{"empty", "", NativeResidentV10c{}, true},
 		{"no header", "Rss: 8 kB\nPss: 4 kB\n", NativeResidentV10c{}, true},
 		{"bad range", "2000-1000 rw-p 0 00:00 0\n" + valid,
+			NativeResidentV10c{}, true},
+		{"malformed mapping token", "bad-range rw-p 0 00:00 0\n" + valid,
+			NativeResidentV10c{}, true},
+		{"upper-case alias does not supply Rss", strings.Replace(valid, "Rss:", "RSS:", 1),
 			NativeResidentV10c{}, true},
 		{"missing Rss", header + "Pss: 4 kB\n", NativeResidentV10c{}, true},
 		{"missing Pss", header + "Rss: 8 kB\n", NativeResidentV10c{}, true},
@@ -70,6 +78,21 @@ func TestNativeSmapsResidentTotalsV10c(t *testing.T) {
 				t.Fatalf("totals=%+v, error=%v; want %+v, bad=%t", got, err, row.want, row.bad)
 			}
 		})
+	}
+}
+
+func TestNativeRSSCheckpointTableMatchesFilter(t *testing.T) {
+	want := make(map[uint64]bool)
+	for _, n := range nativeRSSCheckpointSyscallsV12 {
+		want[uint64(n)] = true
+	}
+	for n := uint64(0); n <= uint64(len(nativeRSSCheckpointTableV12)); n++ {
+		if nativeRSSMemorySyscallV10c(n) != want[n] {
+			t.Fatalf("checkpoint selection differs from the filter at syscall %d", n)
+		}
+	}
+	if nativeRSSMemorySyscallV10c(1<<32+uint64(syscall.SYS_MMAP)) || nativeRSSMemorySyscallV10c(^uint64(0)) {
+		t.Fatal("an out-of-range syscall matched the checkpoint table")
 	}
 }
 

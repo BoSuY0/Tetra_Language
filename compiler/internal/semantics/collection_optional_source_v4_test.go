@@ -123,7 +123,14 @@ func main() -> Int uses alloc, mem:
     let empty: []u8? = none
     xs[index] = empty
     return 0
-`, "put requires a literal or immutable local index"},
+`, ""},
+		{"mutable_put_index_read", `    var index: Int = 0
+    let empty: []u8? = none
+    xs[index] = empty
+    if let unexpected = xs[index]:
+        return 1
+    return 0
+`, "read requires an initialized stable slot"},
 		{"one_branch_initialized", `    let flag: Bool = true
     if flag:
         let empty: []u8? = none

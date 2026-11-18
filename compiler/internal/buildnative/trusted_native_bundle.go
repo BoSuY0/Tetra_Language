@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/internal/strictjson"
@@ -402,6 +403,7 @@ func readTrustedRegularFile(path string, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("trusted native file changed during open")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	capture.Read(abs, raw, err)
 	if err != nil {
 		return nil, fmt.Errorf("read trusted native file: %w", err)
 	}

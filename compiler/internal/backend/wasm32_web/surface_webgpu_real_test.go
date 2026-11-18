@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -1698,14 +1699,31 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 	}
 	debugPort := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	profile, err := os.MkdirTemp("", "tetra-webgpu-controlled-profile-")
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Chromium puts SingletonSocket below TMPDIR. Keep that Unix socket path
+	// short even when the test runner supplies a deeply nested temporary root.
+	tempRoot := os.TempDir()
+	if runtime.GOOS != "windows" {
+		tempRoot = "/tmp"
+	}
+	profile, err := os.MkdirTemp(tempRoot, "tetra-webgpu-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(profile)
+	browserLog, err := os.Create(filepath.Join(profile, "browser.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browserLog.Close()
 	browser := exec.Command(chromium, "--headless", "--no-sandbox", "--disable-dev-shm-usage",
 		"--allow-file-access-from-files", "--enable-unsafe-webgpu",
 		"--remote-debugging-port="+strconv.Itoa(debugPort), "--user-data-dir="+profile, "about:blank")
+	browser.Stderr = browserLog
+	browser.Env = append(os.Environ(), "TMPDIR="+profile)
 	if err := browser.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -1738,9 +1756,9 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 		}
 	}
 	if endpoint == "" {
-		t.Fatal("real Chromium CDP endpoint did not become ready")
+		output, _ := os.ReadFile(browserLog.Name())
+		t.Fatalf("real Chromium CDP endpoint did not become ready:\n%s", output)
 	}
-	repoRoot := filepath.Clean(filepath.Join("..", "..", "..", ".."))
 	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
 	output, err := exec.Command(node, helper, endpoint, "15000", "", pageURL).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(output)) != "exit:0" {

@@ -254,6 +254,9 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 		}
 	case *frontend.CallExpr:
+		if collectionOptionalStringCopyBirthV4(value, info.ElemType) {
+			break
+		}
 		sig, resolved := p.flow.funcs[value.Name]
 		if !resolved || sig.ReturnType != info.ElemType || sig.ReturnOwnership == "borrow" ||
 			sig.ThrowsType != "" {
@@ -354,14 +357,15 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 					return err
 				}
 				key, stable := p.indexKey(index)
-				if !stable {
-					return ownershipDiagnosticf(stmt.At,
-						"optional collection put requires a literal or immutable local index")
-				}
 				if err := p.put(stmt); err != nil {
 					return err
 				}
-				p.filled[key] = true
+				// The runtime put checks the bound and releases a present old
+				// payload, so a moving index is sound. It names no stable slot,
+				// so it initializes nothing a later read could rely on.
+				if stable {
+					p.filled[key] = true
+				}
 				continue
 			}
 			if err := p.expr(stmt.Target, false); err != nil {

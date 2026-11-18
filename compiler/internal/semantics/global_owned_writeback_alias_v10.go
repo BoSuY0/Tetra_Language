@@ -15,7 +15,8 @@ func checkGlobalWritebackAliasesV10(fn *frontend.FuncDecl, sig FuncSig,
 	}
 	active := false
 	for index := range frame.writebacks {
-		active = active || inoutSliceWrittenV2(fn.Body, fn.Params[index].Name) ||
+		active = active || globalOwnedRootWrittenV12(fn.Body, fn.Params[index].Name,
+			sig.ParamTypes[index], types) ||
 			InoutOwnedReleaseWritebackV1(sig, index)
 	}
 	if fn.Name == "main" {

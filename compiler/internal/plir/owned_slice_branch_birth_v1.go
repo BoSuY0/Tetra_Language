@@ -142,6 +142,9 @@ func (b *builder) ownedSliceProducerCallV2(
 }
 
 func (b *builder) ownedSliceArmBirthV2(typeName string, expr frontend.Expr) bool {
+	if typeName == "str" {
+		return semantics.OwnedStringMatchArmBirthV16(expr)
+	}
 	if !semantics.OwnedSliceBranchArmArgsPlainV2(expr) {
 		return false
 	}
@@ -205,7 +208,7 @@ func (b *builder) walkOwnedSliceBranchLetV1(stmt *frontend.LetStmt) bool {
 		return false
 	}
 	typeName := b.typeNameForValuePath(stmt.Name)
-	if !plirOwnedAllocationSliceType(typeName) {
+	if !ownedBranchLetTypeV16(typeName, stmt.Value) {
 		return false
 	}
 	if _, live := b.releaseBindingForValue(stmt.Name); live {
@@ -268,7 +271,9 @@ func (b *builder) walkOwnedSliceMatchBirthV2(expr *frontend.MatchExpr, target st
 			b.addEdge(b.current, test)
 		}
 		b.current = body
-		b.walkExpr(arm.Value, target)
+		if !b.walkOwnedStringMatchArmV16(arm.Value, target) {
+			b.walkExpr(arm.Value, target)
+		}
 		b.addEdge(b.current, join)
 		proofs = append(proofs, b.snapshotLocalProofState())
 		reaching = append(reaching, b.snapshotReleaseBindingsV1())
@@ -394,10 +399,11 @@ func OwnedSliceCatchResultBirthV2(fn Function, op Operation) bool {
 }
 
 func verifyOwnedSliceCatchResultsV2(prog *Program, fn Function) error {
-	for _, op := range fn.Ops {
-		if op.Kind != OpCatchResult {
+	for position := range fn.Ops {
+		if fn.Ops[position].Kind != OpCatchResult {
 			continue
 		}
+		op := fn.Ops[position]
 		call, err := ownedSliceCatchResultCallV2(fn, op)
 		if err != nil {
 			return err
@@ -410,7 +416,7 @@ func verifyOwnedSliceCatchResultsV2(prog *Program, fn Function) error {
 		}
 		if summary == nil || summary.Async || summary.ThrowsType == "" ||
 			summary.ReturnOwnership == "borrow" || summary.ReturnReleaseDescriptor == nil ||
-			!plirOwnedAllocationSliceType(summary.ReturnType) ||
+			!ownedCatchResultTypeV12(summary.ReturnType) ||
 			summary.ReleaseLifecycleUnsupported != "" ||
 			summary.ReturnReleaseDescriptor.DescriptorID != op.ReleaseUses[0].DescriptorID {
 			return fmt.Errorf("plir verifier: %s catch_result has no authenticated owned producer", fn.Name)

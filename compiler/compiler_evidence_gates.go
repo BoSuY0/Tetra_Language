@@ -19,6 +19,8 @@ import (
 	"tetra_language/compiler/internal/actorsrt"
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/differential"
+	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/formalcore"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/httprt"
@@ -44,6 +46,7 @@ import (
 type ABICheck = abisuite.Check
 
 func RunTargetABIChecks(targetName string) ([]ABICheck, error) {
+	entryledger.Unrecordable("RunTargetABIChecks", "entry replay is not implemented")
 	return abisuite.RunTargetChecks(targetName, abisuite.TargetCheckRunners{
 		X86:  runX86ABIChecks,
 		X32:  runX32ABIChecks,
@@ -978,10 +981,12 @@ type ABIVerificationTargetRow = abisuite.VerificationTargetRow
 type ABIVerificationTaskRow = abisuite.VerificationTaskRow
 
 func BuildP21ABIVerificationReport() ABIVerificationReport {
+	entryledger.Unrecordable("BuildP21ABIVerificationReport", "entry replay is not implemented")
 	return abisuite.BuildP21VerificationReport()
 }
 
 func ValidateP21ABIVerificationReport(report ABIVerificationReport) error {
+	entryledger.Unrecordable("ValidateP21ABIVerificationReport", "entry replay is not implemented")
 	return abisuite.ValidateP21VerificationReport(report)
 }
 
@@ -1056,6 +1061,7 @@ type AtomicStressCheck struct {
 }
 
 func RunTargetAtomicStressChecks(targetName string) ([]AtomicStressCheck, error) {
+	entryledger.Unrecordable("RunTargetAtomicStressChecks", "entry replay is not implemented")
 	tgt, err := ctarget.Parse(targetName)
 	if err != nil {
 		return nil, err
@@ -1340,7 +1346,7 @@ func checkAtomicConcurrencyStressOracle(tgt ctarget.Target) error {
 }
 
 func atomicStressIterations() (int, error) {
-	raw := strings.TrimSpace(os.Getenv("TETRA_ATOMIC_STRESS_ITERS"))
+	raw := strings.TrimSpace(capture.Getenv("TETRA_ATOMIC_STRESS_ITERS"))
 	if raw == "" {
 		return 128, nil
 	}
@@ -2551,6 +2557,9 @@ type CompatibilityStabilityV1Witness struct {
 }
 
 func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, error) {
+	entryledger.Unrecordable(
+		"BuildP24CompatibilityStabilityV1Report", "entry replay is not implemented",
+	)
 	diagnosticWitness := buildP24CompatibilityDiagnosticWitness()
 	schemaWitness := buildP24CompatibilitySchemaWitness()
 	manifestWitness := buildP24CompatibilityManifestWitness()
@@ -2724,6 +2733,9 @@ func BuildP24CompatibilityStabilityV1Report() (CompatibilityStabilityV1Report, e
 func ValidateP24CompatibilityStabilityV1Report(
 	report CompatibilityStabilityV1Report,
 ) error {
+	entryledger.Unrecordable(
+		"ValidateP24CompatibilityStabilityV1Report", "entry replay is not implemented",
+	)
 	if report.SchemaVersion != compatibilityStabilityV1Schema {
 		return fmt.Errorf(
 			"compatibility/stability v1: schema_version is %q",
@@ -3524,6 +3536,7 @@ type FeatureSurfaceAuditRow struct {
 }
 
 func BuildP22FeatureSurfaceAudit() FeatureSurfaceAuditReport {
+	entryledger.Unrecordable("BuildP22FeatureSurfaceAudit", "entry replay is not implemented")
 	registry := featureSurfaceRegistryByID()
 	return FeatureSurfaceAuditReport{
 		SchemaVersion: featureSurfaceAuditSchemaV1,
@@ -3853,6 +3866,7 @@ func BuildP22FeatureSurfaceAudit() FeatureSurfaceAuditReport {
 }
 
 func ValidateP22FeatureSurfaceAudit(report FeatureSurfaceAuditReport) error {
+	entryledger.Unrecordable("ValidateP22FeatureSurfaceAudit", "entry replay is not implemented")
 	if report.SchemaVersion != featureSurfaceAuditSchemaV1 {
 		return fmt.Errorf(
 			"feature surface audit schema = %q, want %q",
@@ -4251,6 +4265,7 @@ type FirstClassCallableABIWitness struct {
 }
 
 func BuildP22FirstClassCallableCoverage() (FirstClassCallableCoverageReport, error) {
+	entryledger.Unrecordable("BuildP22FirstClassCallableCoverage", "entry replay is not implemented")
 	fnptr, err := buildP22FnPtrCallableWitness()
 	if err != nil {
 		return FirstClassCallableCoverageReport{}, err
@@ -4496,6 +4511,9 @@ func BuildP22FirstClassCallableCoverage() (FirstClassCallableCoverageReport, err
 func ValidateP22FirstClassCallableCoverage(
 	report FirstClassCallableCoverageReport,
 ) error {
+	entryledger.Unrecordable(
+		"ValidateP22FirstClassCallableCoverage", "entry replay is not implemented",
+	)
 	if report.SchemaVersion != firstClassCallableCoverageSchemaV1 {
 		return fmt.Errorf(
 			"first-class callable coverage schema = %q, want %q",
@@ -5201,6 +5219,7 @@ type FormalCoreV1Witness struct {
 }
 
 func BuildP23FormalCoreV1Report() (FormalCoreV1Report, error) {
+	entryledger.Unrecordable("BuildP23FormalCoreV1Report", "entry replay is not implemented")
 	spec, err := buildP23FormalCoreSpecWitness()
 	if err != nil {
 		return FormalCoreV1Report{}, err
@@ -5442,6 +5461,7 @@ func BuildP23FormalCoreV1Report() (FormalCoreV1Report, error) {
 }
 
 func ValidateP23FormalCoreV1Report(report FormalCoreV1Report) error {
+	entryledger.Unrecordable("ValidateP23FormalCoreV1Report", "entry replay is not implemented")
 	if report.SchemaVersion != formalCoreV1Schema {
 		return fmt.Errorf("formal core v1: schema_version is %q", report.SchemaVersion)
 	}
@@ -6070,6 +6090,9 @@ type FuzzPropertyDifferentialWitness struct {
 }
 
 func BuildP23FuzzPropertyDifferentialReport() (FuzzPropertyDifferentialReport, error) {
+	entryledger.Unrecordable(
+		"BuildP23FuzzPropertyDifferentialReport", "entry replay is not implemented",
+	)
 	generated, err := buildP23FuzzGeneratedPipelineWitness()
 	if err != nil {
 		return FuzzPropertyDifferentialReport{}, err
@@ -6331,6 +6354,9 @@ func BuildP23FuzzPropertyDifferentialReport() (FuzzPropertyDifferentialReport, e
 func ValidateP23FuzzPropertyDifferentialReport(
 	report FuzzPropertyDifferentialReport,
 ) error {
+	entryledger.Unrecordable(
+		"ValidateP23FuzzPropertyDifferentialReport", "entry replay is not implemented",
+	)
 	if report.SchemaVersion != fuzzPropertyDifferentialSchema {
 		return fmt.Errorf(
 			"fuzz/property/differential v1: schema_version is %q",
@@ -6556,10 +6582,15 @@ func buildP23FuzzNativeBackendWitness() (FuzzPropertyDifferentialWitness, error)
 			),
 		}, nil
 	}
-	if err := os.MkdirAll(".cache", 0o755); err != nil {
+	// Under scripts/ci/verify the source tree is sealed and this root is the writable place.
+	scratch := os.Getenv("TETRA_VERIFY_CACHE_ROOT")
+	if scratch == "" {
+		scratch = ".cache"
+	}
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		return FuzzPropertyDifferentialWitness{}, err
 	}
-	workDir, err := os.MkdirTemp(".cache", "p23.1-native-*")
+	workDir, err := os.MkdirTemp(scratch, "p23.1-native-*")
 	if err != nil {
 		return FuzzPropertyDifferentialWitness{}, err
 	}
@@ -6862,6 +6893,7 @@ type FuzzCheck struct {
 }
 
 func RunTargetFuzzChecks(targetName string) ([]FuzzCheck, error) {
+	entryledger.Unrecordable("RunTargetFuzzChecks", "entry replay is not implemented")
 	tgt, err := ctarget.Parse(targetName)
 	if err != nil {
 		return nil, err
@@ -7566,6 +7598,7 @@ func ClassifyMemoryFuzzOracleObservation(
 	category MemoryFuzzOracleCategory,
 	obs MemoryFuzzObservation,
 ) MemoryFuzzOracleResult {
+	entryledger.Unrecordable("ClassifyMemoryFuzzOracleObservation", "entry replay is not implemented")
 	switch category {
 	case MemoryFuzzOracleCheckerRejectExpected:
 		if obs.CompilerCrashed {
@@ -7623,6 +7656,7 @@ func ClassifyMemoryFuzzOracleObservation(
 }
 
 func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
+	entryledger.Unrecordable("BuildMemoryFuzzOracleReport", "entry replay is not implemented")
 	if err := memoryFuzzReportValidationFailureWitness(); err != nil {
 		return MemoryFuzzOracleReport{}, err
 	}
@@ -8347,6 +8381,7 @@ func memoryFuzzBlockingCaseRow(
 }
 
 func ValidateMemoryFuzzOracleReport(report MemoryFuzzOracleReport) error {
+	entryledger.Unrecordable("ValidateMemoryFuzzOracleReport", "entry replay is not implemented")
 	var issues []string
 	if report.SchemaVersion != MemoryFuzzOracleSchemaV1 {
 		issues = append(
@@ -9229,6 +9264,9 @@ func expectedMemoryFuzzOracleResult(
 func (r *MemoryFuzzOracleReport) RowsByCategory(
 	category MemoryFuzzOracleCategory,
 ) *MemoryFuzzOracleRow {
+	entryledger.Unrecordable(
+		"MemoryFuzzOracleReport.RowsByCategory", "entry replay is not implemented",
+	)
 	for i := range r.Rows {
 		if r.Rows[i].Category == category {
 			return &r.Rows[i]
@@ -9240,6 +9278,7 @@ func (r *MemoryFuzzOracleReport) RowsByCategory(
 func (r *MemoryFuzzOracleReport) BlockingCase(
 	id MemoryFuzzBlockingCaseID,
 ) *MemoryFuzzBlockingCaseRow {
+	entryledger.Unrecordable("MemoryFuzzOracleReport.BlockingCase", "entry replay is not implemented")
 	for i := range r.BlockingCases {
 		if r.BlockingCases[i].ID == id {
 			return &r.BlockingCases[i]
@@ -9251,6 +9290,7 @@ func (r *MemoryFuzzOracleReport) BlockingCase(
 func (r *MemoryFuzzOracleReport) TierPolicy(
 	tier MemoryFuzzTier,
 ) *MemoryFuzzTierPolicyRow {
+	entryledger.Unrecordable("MemoryFuzzOracleReport.TierPolicy", "entry replay is not implemented")
 	for i := range r.TierPolicies {
 		if r.TierPolicies[i].Tier == tier {
 			return &r.TierPolicies[i]
@@ -9378,6 +9418,7 @@ type ProtocolTraitObjectWitness struct {
 }
 
 func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, error) {
+	entryledger.Unrecordable("BuildP22ProtocolTraitObjectDecision", "entry replay is not implemented")
 	staticWitness, err := buildP22ProtocolStaticConformanceWitness()
 	if err != nil {
 		return ProtocolTraitObjectDecisionReport{}, err
@@ -9647,6 +9688,9 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 func ValidateP22ProtocolTraitObjectDecision(
 	report ProtocolTraitObjectDecisionReport,
 ) error {
+	entryledger.Unrecordable(
+		"ValidateP22ProtocolTraitObjectDecision", "entry replay is not implemented",
+	)
 	if report.SchemaVersion != protocolTraitObjectDecisionSchemaV1 {
 		return fmt.Errorf(
 			"protocol trait-object decision: schema = %q, want %q",
@@ -10445,6 +10489,7 @@ type RuntimeHardeningV1Witness struct {
 }
 
 func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
+	entryledger.Unrecordable("BuildP24RuntimeHardeningV1Report", "entry replay is not implemented")
 	trapWitness := buildP24RuntimeHardeningTrapWitness()
 	allocationWitness, err := buildP24RuntimeHardeningAllocationWitness()
 	if err != nil {
@@ -10728,6 +10773,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 }
 
 func ValidateP24RuntimeHardeningV1Report(report RuntimeHardeningV1Report) error {
+	entryledger.Unrecordable("ValidateP24RuntimeHardeningV1Report", "entry replay is not implemented")
 	if report.SchemaVersion != runtimeHardeningV1Schema {
 		return fmt.Errorf(
 			"runtime hardening v1: schema_version is %q",
@@ -11521,6 +11567,7 @@ type SecurityReviewGateV1Witness struct {
 }
 
 func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
+	entryledger.Unrecordable("BuildP24SecurityReviewGateV1Report", "entry replay is not implemented")
 	unsafeWitness := buildP24UnsafeWitness()
 	capabilityWitness := buildP24CapabilityWitness()
 	allocatorWitness, err := buildP24AllocatorWitness()
@@ -11850,6 +11897,9 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 }
 
 func ValidateP24SecurityReviewGateV1Report(report SecurityReviewGateV1Report) error {
+	entryledger.Unrecordable(
+		"ValidateP24SecurityReviewGateV1Report", "entry replay is not implemented",
+	)
 	if report.SchemaVersion != securityReviewGateV1Schema {
 		return fmt.Errorf(
 			"security review gate v1: schema_version is %q",
@@ -12487,6 +12537,7 @@ type SelfHostingGateV1Witness struct {
 }
 
 func BuildP23SelfHostingGateV1Report() (SelfHostingGateV1Report, error) {
+	entryledger.Unrecordable("BuildP23SelfHostingGateV1Report", "entry replay is not implemented")
 	subset := buildP23SelfHostingSubsetWitness()
 	blockers := buildP23SelfHostingBootstrapBlockersWitness()
 	backend, err := buildP23SelfHostingRegisterBackendWitness()
@@ -12780,6 +12831,7 @@ func BuildP23SelfHostingGateV1Report() (SelfHostingGateV1Report, error) {
 }
 
 func ValidateP23SelfHostingGateV1Report(report SelfHostingGateV1Report) error {
+	entryledger.Unrecordable("ValidateP23SelfHostingGateV1Report", "entry replay is not implemented")
 	if report.SchemaVersion != selfHostingGateV1Schema {
 		return fmt.Errorf(
 			"self-hosting gate v1: schema_version is %q",
@@ -13290,6 +13342,7 @@ type TranslationValidationV2Witness struct {
 }
 
 func BuildP23TranslationValidationV2() (TranslationValidationV2Report, error) {
+	entryledger.Unrecordable("BuildP23TranslationValidationV2", "entry replay is not implemented")
 	registered, err := buildP23RegisteredPassesWitness()
 	if err != nil {
 		return TranslationValidationV2Report{}, err
@@ -13510,6 +13563,7 @@ func BuildP23TranslationValidationV2() (TranslationValidationV2Report, error) {
 }
 
 func ValidateP23TranslationValidationV2(report TranslationValidationV2Report) error {
+	entryledger.Unrecordable("ValidateP23TranslationValidationV2", "entry replay is not implemented")
 	if report.SchemaVersion != translationValidationV2Schema {
 		return fmt.Errorf(
 			"translation validation v2: schema_version is %q",

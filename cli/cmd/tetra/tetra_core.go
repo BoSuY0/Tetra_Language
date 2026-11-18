@@ -77,6 +77,7 @@ var webRunnerProbe = probeWebRunner
 var execNativeProgram = execProgram
 var linuxX86HostSupport = canRunLinuxX86OnHost
 var linuxX32HostSupport = canRunLinuxX32OnHost
+var cliBuildFileWithStatsOpt = compiler.BuildFileWithStatsOpt
 
 var linuxX86ProbeOnce sync.Once
 var linuxX86ProbeResult bool
@@ -428,7 +429,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 				return 2
 			}
 			output := allTargetsOutput(*out, tgt, *emit)
-			if _, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
+			if _, err := cliBuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
 				writeDiagnostic(stderr, *diagnostics, err)
 				return 1
 			}
@@ -536,7 +537,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 	}
-	stats, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt)
+	stats, err := cliBuildFileWithStatsOpt(input, output, tgt.Triple, opt)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -881,7 +882,7 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
-	if _, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
+	if _, err := cliBuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}

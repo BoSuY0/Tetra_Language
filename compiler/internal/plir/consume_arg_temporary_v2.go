@@ -67,10 +67,11 @@ func verifyConsumeArgTemporaryCallsV2(prog *Program) error {
 		functions[fn.Name] = fn
 	}
 	for _, fn := range prog.Funcs {
-		for _, op := range fn.Ops {
-			if len(op.ConsumeArgTemporariesV2) == 0 {
+		for position := range fn.Ops {
+			if len(fn.Ops[position].ConsumeArgTemporariesV2) == 0 {
 				continue
 			}
+			op := fn.Ops[position]
 			callee, found := functions[op.CallTarget]
 			if !found || op.Kind != OpCall || op.CallDispatch != CallDispatchDirect ||
 				callee.Summary == nil || callee.Summary.Async || callee.ReleaseUnsupported != nil ||

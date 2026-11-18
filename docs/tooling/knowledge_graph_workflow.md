@@ -103,9 +103,10 @@ CodeGraph installation is an explicit setup action, not a routine task action:
 
 ```sh
 npm install --prefix .codegraph-tool @colbymchenry/codegraph@1.5.0
-./.codegraph-tool/node_modules/.bin/codegraph init .
 ```
 
+With the bundle installed, `refresh` initializes an empty default CodeGraph index
+before syncing. It does not install Git hooks or replace existing index files.
 If the local bundle is absent, continue with targeted source navigation. Do not
 install it only to satisfy `check`.
 

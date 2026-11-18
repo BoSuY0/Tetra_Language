@@ -87,6 +87,15 @@ func Validate(raw []byte, limits Limits) error {
 	if err := ValidateEncoding(raw); err != nil {
 		return err
 	}
+	if scanAccepts(raw, limits) {
+		return nil
+	}
+	return validateTokens(raw, limits)
+}
+
+// validateTokens walks raw token by token. It defines which inputs are strict
+// JSON and words every error; limits must be effective limits.
+func validateTokens(raw []byte, limits Limits) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	v := validator{limits: limits}

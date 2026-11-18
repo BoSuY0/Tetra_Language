@@ -166,16 +166,26 @@ func (s *State) RefuseLoopCurrentOwnerPhysicalV1() error {
 }
 
 func (s *State) Snapshot() (memoryfacts.Snapshot, error) {
-	if s == nil {
-		return memoryfacts.Snapshot{}, fmt.Errorf("memorypipeline: nil state")
-	}
-	if err := s.requirePhaseAtLeast(PhasePLIR); err != nil {
+	graph, err := s.factGraph()
+	if err != nil {
 		return memoryfacts.Snapshot{}, err
 	}
-	if s.Graph == nil {
-		return memoryfacts.Snapshot{}, fmt.Errorf("memorypipeline: missing graph")
+	return graph.Snapshot()
+}
+
+// factGraph returns the graph Snapshot reads, or the error Snapshot returns
+// before it reads the graph.
+func (s *State) factGraph() (*memoryfacts.Graph, error) {
+	if s == nil {
+		return nil, fmt.Errorf("memorypipeline: nil state")
 	}
-	return s.Graph.Snapshot()
+	if err := s.requirePhaseAtLeast(PhasePLIR); err != nil {
+		return nil, err
+	}
+	if s.Graph == nil {
+		return nil, fmt.Errorf("memorypipeline: missing graph")
+	}
+	return s.Graph, nil
 }
 
 func (s *State) requirePhaseAtLeast(phase Phase) error {

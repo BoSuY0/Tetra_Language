@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/runtimeabi"
+	semanticsmodel "tetra_language/compiler/internal/semantics/model"
 )
 
 const (
@@ -58,6 +59,42 @@ func SurfaceProgramDispatchRegistryV1() []byte {
 	return append([]byte(nil), surfaceProgramDispatchRegistryV1...)
 }
 
+func SurfaceTextProgramDispatchRegistryV1(
+	templates []semanticsmodel.SurfacePrivacyTemplateV1,
+) ([]byte, error) {
+	canonical, err := semanticsmodel.FinalizeSurfacePrivacyTemplatesV1(templates)
+	if err != nil {
+		return nil, err
+	}
+	if len(canonical) == 0 {
+		return nil, fmt.Errorf("EXECPROV1010 Surface Text registry has no privacy template")
+	}
+	var out bytes.Buffer
+	out.Write(surfaceProgramDispatchRegistryV1)
+	fmt.Fprintf(&out, "privacy_count|%d\n", len(canonical))
+	for index, template := range canonical {
+		if template.Ordinal != uint32(index) {
+			return nil, fmt.Errorf("EXECPROV1011 noncanonical Surface Text privacy ordinal")
+		}
+		preimage, err := template.PreimageV1()
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(
+			&out,
+			"privacy|%02x|%s|%x\n",
+			index,
+			hex.EncodeToString(preimage),
+			template.TemplateDigest,
+		)
+	}
+	registry := out.Bytes()
+	if err := ValidateProgramDispatchRegistryV1(registry); err != nil {
+		return nil, err
+	}
+	return append([]byte(nil), registry...), nil
+}
+
 type ProgramDispatchEntryV1 struct {
 	EntryID          uint32
 	Kind             uint32
@@ -66,14 +103,20 @@ type ProgramDispatchEntryV1 struct {
 }
 
 type ProgramDispatchRegistryProfileV1 struct {
-	Entries             []ProgramDispatchEntryV1
-	SurfaceEntryCount   uint32
-	ActorEntryCount     uint32
-	MaximumSurfaceLanes uint32
+	Entries                []ProgramDispatchEntryV1
+	SurfaceEntryCount      uint32
+	ActorEntryCount        uint32
+	MaximumSurfaceLanes    uint32
+	PrivacyTemplateBytes   [][]byte
+	PrivacyTemplateDigests [][32]byte
 }
 
 func (profile ProgramDispatchRegistryProfileV1) HasSurfaceV1() bool {
 	return profile.SurfaceEntryCount != 0
+}
+
+func (profile ProgramDispatchRegistryProfileV1) HasSurfaceTextV1() bool {
+	return len(profile.PrivacyTemplateBytes) != 0
 }
 
 type ProviderSymbolContractV1 struct {
@@ -120,13 +163,14 @@ func ParseProgramDispatchRegistryV1(
 		return profile, fmt.Errorf("EXECPROV1003 noncanonical registry count")
 	}
 	count, err := strconv.ParseUint(countText, 10, 32)
-	if err != nil || int(count)+2 != len(lines) {
+	if err != nil || int(count)+2 > len(lines) {
 		return profile, fmt.Errorf("EXECPROV1004 registry row count mismatch")
 	}
 	profile.Entries = make([]ProgramDispatchEntryV1, 0, int(count))
 	var previous uint64
 	seen := make(map[uint64]struct{}, int(count))
-	for index, line := range lines[2:] {
+	entryEnd := 2 + int(count)
+	for index, line := range lines[2:entryEnd] {
 		fields := strings.Split(line, "|")
 		if len(fields) != 5 || fields[0] != "entry" || len(fields[1]) != 8 ||
 			(fields[2] != "1" && fields[2] != "2") ||
@@ -169,6 +213,45 @@ func ParseProgramDispatchRegistryV1(
 		} else {
 			profile.ActorEntryCount++
 		}
+	}
+	if entryEnd == len(lines) {
+		return profile, nil
+	}
+	if !strings.HasPrefix(lines[entryEnd], "privacy_count|") {
+		return profile, fmt.Errorf("EXECPROV1012 privacy registry header mismatch")
+	}
+	privacyCountText := strings.TrimPrefix(lines[entryEnd], "privacy_count|")
+	if privacyCountText == "" || (len(privacyCountText) > 1 && privacyCountText[0] == '0') {
+		return profile, fmt.Errorf("EXECPROV1013 noncanonical privacy template count")
+	}
+	privacyCount, err := strconv.ParseUint(privacyCountText, 10, 32)
+	if err != nil || privacyCount == 0 || privacyCount > 14 ||
+		entryEnd+1+int(privacyCount) != len(lines) {
+		return profile, fmt.Errorf("EXECPROV1014 privacy template row count mismatch")
+	}
+	profile.PrivacyTemplateBytes = make([][]byte, int(privacyCount))
+	profile.PrivacyTemplateDigests = make([][32]byte, int(privacyCount))
+	for index, line := range lines[entryEnd+1:] {
+		fields := strings.Split(line, "|")
+		if len(fields) != 4 || fields[0] != "privacy" ||
+			fields[1] != fmt.Sprintf("%02x", index) ||
+			len(fields[2]) == 0 || len(fields[2])&1 != 0 || len(fields[3]) != 64 ||
+			strings.ToLower(fields[2]) != fields[2] ||
+			strings.ToLower(fields[3]) != fields[3] {
+			return profile, fmt.Errorf("EXECPROV1015 malformed privacy template row %d", index)
+		}
+		preimage, err := hex.DecodeString(fields[2])
+		if err != nil || len(preimage) > 1024 {
+			return profile, fmt.Errorf("EXECPROV1015 malformed privacy template row %d", index)
+		}
+		digestBytes, err := hex.DecodeString(fields[3])
+		digest := sha256.Sum256(preimage)
+		if err != nil || len(digestBytes) != sha256.Size ||
+			!bytes.Equal(digestBytes, digest[:]) {
+			return profile, fmt.Errorf("EXECPROV1016 privacy template digest mismatch at %d", index)
+		}
+		profile.PrivacyTemplateBytes[index] = preimage
+		copy(profile.PrivacyTemplateDigests[index][:], digestBytes)
 	}
 	return profile, nil
 }

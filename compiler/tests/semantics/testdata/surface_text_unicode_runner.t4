@@ -1,0 +1,54 @@
+// The host sends one bounded fixture batch on standard input.
+// P/F, six hex digits for count or row, and six for the check distinguish all outcomes.
+func read_word(input: borrow []u8, start: Int) -> Int:
+    let low: Int = input[start]
+    let high: Int = input[start + 1]
+    return low + high * 256
+
+@STATUS@
+func read_dword(input: borrow []u8, start: Int) -> Int:
+    return read_word(input, start) + read_word(input, start + 2) * 65536
+
+func read_exact(output: inout []u8, io_cap: cap.io) -> Bool
+uses io, mem:
+    var offset: Int = 0
+    while offset < output.len:
+        let remaining: Int = output.len - offset
+        let got: Int = core.net_read(0, output, offset, remaining, io_cap)
+        if got != -4:
+            if got <= 0 || got > remaining:
+                return false
+            offset = offset + got
+    return true
+
+func input_finished(io_cap: cap.io) -> Bool
+uses alloc, io, mem:
+    var extra: []u8 = core.make_u8(1)
+    var got: Int = -4
+    while got == -4:
+        got = core.net_read(0, extra, 0, 1, io_cap)
+    return got == 0
+
+func main() -> Int
+uses alloc, capability, io, mem:
+    if text.unicode_version_major() != 17 || text.unicode_version_minor() != 0 || text.unicode_version_patch() != 0:
+        return write_status(1, 0, 4100)
+    let io_cap: cap.io = io.capability_io()
+    var header: []u8 = core.make_u8(16)
+    if !read_exact(header, io_cap):
+        return write_status(1, 0, 4101)
+    if header[0] != @TAG@ || header[1] != 49 || header[2] != 55 || header[3] != 48:
+        return write_status(1, 0, 4101)
+    if header[7] != 0 || header[11] != 0 || header[15] != 0:
+        return write_status(1, 0, 4102)
+    let first: Int = read_dword(header, 4)
+    let rows: Int = read_dword(header, 8)
+    let bytes: Int = read_dword(header, 12)
+    if first < 0 || first >= @ROWS@ || rows <= 0 || rows > 4096 || rows > @ROWS@ - first || bytes <= 0 || bytes > 262144:
+        return write_status(1, 0, 4102)
+    var payload: []u8 = core.make_u8(bytes)
+    if !read_exact(payload, io_cap):
+        return write_status(1, first, 4103)
+    if !input_finished(io_cap):
+        return write_status(1, first, 4104)
+    return @RUNNER@(payload, first, rows)

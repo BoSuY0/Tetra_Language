@@ -7,12 +7,87 @@ import (
 	"tetra_language/compiler/internal/releasederive"
 )
 
-type ownedStringReturnFactsV7 map[*frontend.ReturnStmt]bool
+// ownedReturnClassV7 classifies a single return of a String-carrier aggregate
+// by what live leaves it contributes. A payload-less enum case contributes no
+// leaf, so it is compatible with owned returns (the caller's guarded destructor
+// frees nothing for that case) and must not be mistaken for a borrowed leaf.
+type ownedReturnClassV7 int
+
+const (
+	// ownedReturnBorrowedV7 marks a return whose aggregate holds a live leaf
+	// that this function does not own (borrowed or literal). Mixing it with an
+	// owned return is the real hazard the cross-return check refuses.
+	ownedReturnBorrowedV7 ownedReturnClassV7 = iota
+	// ownedReturnOwnedV7 marks a return whose every live leaf is owned here
+	// (including a case that carries no releasable leaf at all).
+	ownedReturnOwnedV7
+	// ownedReturnNoLeafV7 marks a payload-less enum case: zero leaves, so it is
+	// compatible with any other return and contributes nothing to release.
+	ownedReturnNoLeafV7
+)
+
+type ownedStringReturnFactsV7 map[*frontend.ReturnStmt]ownedReturnClassV7
+
+// payloadlessEnumCaseReturnV7 reports that expr constructs a payload-less case
+// of enum name, i.e. a return that carries no owned or borrowed leaf.
+func payloadlessEnumCaseReturnV7(
+	expr frontend.Expr, name string, types map[string]*TypeInfo,
+) bool {
+	info := types[name]
+	if info == nil || info.Kind != TypeEnum {
+		return false
+	}
+	if access, ok := expr.(*frontend.FieldAccessExpr); ok {
+		if access.EnumType != "" && access.EnumType != name {
+			return false
+		}
+		variant, found := info.CaseMap[access.Field]
+		return found && len(variant.PayloadTypes) == 0
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		if variant, found := enumCaseForConstructorV1(call, info); found {
+			return len(variant.PayloadTypes) == 0
+		}
+	}
+	return false
+}
 
 func ownedStringCarrierV7(name string, types map[string]*TypeInfo) bool {
 	info := types[name]
 	return info != nil && (info.Kind == TypeStruct || info.Kind == TypeOptional ||
 		info.Kind == TypeEnum) && stringAggregateContainsV7(name, types)
+}
+
+// rejectDroppedOwnedStringAggregateResultV7 refuses a bare call statement whose
+// result is an owned String-aggregate (a callee admitted via
+// OwnedStringAggregateResultV7, e.g. `make(k) -> Msg`). The result is born but
+// bound to no owner, so the v2 lowering emits no release site and the program
+// traps (MEMRT2011/MEMRT2003). Raising the diagnostic on the canonical pass makes
+// auto fall back to previous-default, which releases the temporary correctly;
+// the forced v2 build refuses, matching every other unsupported v2 shape. Bare
+// `str` and owned allocation slices keep their own unbound-rvalue diagnostics.
+func rejectDroppedOwnedStringAggregateResultV7(
+	expr frontend.Expr, funcs map[string]FuncSig, types map[string]*TypeInfo,
+	module string, imports map[string]string, state *regionState,
+) error {
+	if !stateCanonicalReleaseV1(state) {
+		return nil
+	}
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || call == nil {
+		return nil
+	}
+	name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	if err != nil {
+		return nil
+	}
+	sig, found := funcs[name]
+	if !found || !sig.OwnedStringAggregateResultV7 {
+		return nil
+	}
+	return ownershipDiagnosticf(call.At,
+		"owned String aggregate result requires an ownership target; "+
+			"bind, return, or consume the value directly")
 }
 
 func recordOwnedStringReturnV7(
@@ -23,19 +98,34 @@ func recordOwnedStringReturnV7(
 	if state == nil || !state.explicitMemoryRuntimeV2 || !ownedStringCarrierV7(name, types) {
 		return nil
 	}
+	if payloadlessEnumCaseReturnV7(stmt.Value, name, types) {
+		recordOwnedStringReturnClassV7(stmt, ownedReturnNoLeafV7, analysis)
+		return nil
+	}
 	any, all := ownedStringValueAuthorityV7(stmt.Value, name, funcs, types, module, imports, state)
 	if any && !all {
 		return ownershipDiagnosticf(stmt.At,
 			"owned String aggregate return requires owned authority for every live leaf; "+
 				"copy borrowed or literal String leaves explicitly")
 	}
-	if analysis != nil {
-		if analysis.ownedStringReturnsV7 == nil {
-			analysis.ownedStringReturnsV7 = ownedStringReturnFactsV7{}
-		}
-		analysis.ownedStringReturnsV7[stmt] = all
+	class := ownedReturnBorrowedV7
+	if all {
+		class = ownedReturnOwnedV7
 	}
+	recordOwnedStringReturnClassV7(stmt, class, analysis)
 	return nil
+}
+
+func recordOwnedStringReturnClassV7(
+	stmt *frontend.ReturnStmt, class ownedReturnClassV7, analysis *functionAnalysisState,
+) {
+	if analysis == nil {
+		return
+	}
+	if analysis.ownedStringReturnsV7 == nil {
+		analysis.ownedStringReturnsV7 = ownedStringReturnFactsV7{}
+	}
+	analysis.ownedStringReturnsV7[stmt] = class
 }
 
 func ownedStringValueAuthorityV7(
@@ -88,6 +178,15 @@ func ownedStringValueAuthorityV7(
 		}
 	}
 	if info.Kind == TypeOptional {
+		// A non-none value returned where the result type is `T?` is a `T`
+		// implicitly wrapped in the optional. A direct struct literal carries
+		// the owned leaves of its ElemType, so classify it by recursing into
+		// ElemType (the same path the non-optional struct return already uses).
+		if lit, direct := expr.(*frontend.StructLitExpr); direct {
+			return ownedStringValueAuthorityV7(
+				lit, info.ElemType, funcs, types, module, imports, state,
+			)
+		}
 		if value, direct := expr.(*frontend.CallExpr); direct {
 			sig, found := ownedAllocationSliceCallSig(value, funcs)
 			if value.ResolvedType == info.ElemType || found && sig.ReturnType == info.ElemType {
@@ -146,25 +245,43 @@ func applyOwnedStringReturnContractV7(
 		!sig.ReleaseContractLocal || sig.ReturnOwnership == "borrow" {
 		return sig, nil
 	}
-	sig.OwnedStringAggregateResultV7 = analysis != nil && len(analysis.ownedStringReturnsV7) != 0
-	any := false
-	var unowned []*frontend.ReturnStmt
+	hasOwned, hasBorrowed, hasNoLeaf := false, false, false
+	var borrowed []*frontend.ReturnStmt
+	var owned []*frontend.ReturnStmt
 	if analysis != nil {
-		for stmt, owned := range analysis.ownedStringReturnsV7 {
-			sig.OwnedStringAggregateResultV7 = sig.OwnedStringAggregateResultV7 && owned
-			any = any || owned
-			if !owned {
-				unowned = append(unowned, stmt)
+		for stmt, class := range analysis.ownedStringReturnsV7 {
+			switch class {
+			case ownedReturnOwnedV7:
+				hasOwned = true
+				owned = append(owned, stmt)
+			case ownedReturnBorrowedV7:
+				hasBorrowed = true
+				borrowed = append(borrowed, stmt)
+			case ownedReturnNoLeafV7:
+				hasNoLeaf = true
 			}
 		}
 	}
-	if any && len(unowned) != 0 {
-		sort.Slice(unowned, func(i, j int) bool {
-			return frontend.FormatPos(unowned[i].At) < frontend.FormatPos(unowned[j].At)
+	if hasOwned && hasBorrowed {
+		sort.Slice(borrowed, func(i, j int) bool {
+			return frontend.FormatPos(borrowed[i].At) < frontend.FormatPos(borrowed[j].At)
 		})
-		return sig, ownershipDiagnosticf(unowned[0].At,
+		return sig, ownershipDiagnosticf(borrowed[0].At,
 			"String aggregate result mixes owned and borrowed leaves across returns; copy explicitly")
 	}
+	// The payload-less admission is sound for a single owned return site: the
+	// caller's guarded destructor frees one token. Two or more owned sites beside
+	// a payload-less case produce a malformed release token (MEMRT2003) under the
+	// current v2 lowering, so keep those programs on previous-default.
+	if hasNoLeaf && len(owned) > 1 {
+		sort.Slice(owned, func(i, j int) bool {
+			return frontend.FormatPos(owned[i].At) < frontend.FormatPos(owned[j].At)
+		})
+		return sig, ownershipDiagnosticf(owned[0].At,
+			"String aggregate result mixes a payload-less case with multiple owned return sites; "+
+				"not yet supported on the memory runtime v2 lane")
+	}
+	sig.OwnedStringAggregateResultV7 = hasOwned && !hasBorrowed
 	sig.ReturnReleaseDescriptor = nil
 	if !sig.OwnedStringAggregateResultV7 {
 		return sig, nil

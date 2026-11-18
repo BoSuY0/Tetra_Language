@@ -125,15 +125,17 @@ func BuildActorSendableRegistryV1(
 	releaseDescriptorIDs map[string]string,
 ) (ActorSendableRegistryV1, error) {
 	rowsByName := make(map[string]ActorSendableTypeDescriptorV1)
-	visiting := make(map[string]string)
+	visiting := make(map[string]bool)
 	var build func(string, string) (ActorSendableTypeDescriptorV1, error)
 	build = func(typeName, path string) (ActorSendableTypeDescriptorV1, error) {
 		if row, ok := rowsByName[typeName]; ok {
 			return row, nil
 		}
-		if firstPath := visiting[typeName]; firstPath != "" {
+		if visiting[typeName] {
+			// The diagnostic names one canonical path: the field that closes
+			// the cycle. The reason names the type, never a second path.
 			return ActorSendableTypeDescriptorV1{},
-				actorSendableErrorV1(path, "cyclic type descriptor first seen at "+firstPath)
+				actorSendableErrorV1(path, "cyclic type descriptor for "+typeName)
 		}
 		info := types[typeName]
 		if info == nil {
@@ -142,7 +144,7 @@ func BuildActorSendableRegistryV1(
 				"semantic type descriptor is missing",
 			)
 		}
-		visiting[typeName] = path
+		visiting[typeName] = true
 		defer delete(visiting, typeName)
 		row := ActorSendableTypeDescriptorV1{
 			TypeName:       typeName,
@@ -180,7 +182,12 @@ func BuildActorSendableRegistryV1(
 			if info.ArrayLen <= 0 {
 				return ActorSendableTypeDescriptorV1{}, actorSendableErrorV1(path, "array bound is not finite")
 			}
-			child, err := build(info.ElemType, appendActorSendableFieldPathV1(path, "item"))
+			// A finite array element is named by its first index, the same
+			// form the root walk uses for repeat-expanded items.
+			child, err := build(
+				info.ElemType,
+				appendActorSendableFieldPathV1(path, "item")+"[0]",
+			)
 			if err != nil {
 				return ActorSendableTypeDescriptorV1{}, err
 			}

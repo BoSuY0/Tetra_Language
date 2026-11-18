@@ -1,0 +1,3162 @@
+{
+  "schema": "tetra.verify.test-tiers.v1",
+  "state": "complete",
+  "script": "scripts/ci/test.sh",
+  "script_sha256": "d5cab162d0b2fc1a525b09728a13ab5d3e15bb789f65a7fed10b376d156ebd99",
+  "quick_script": "scripts/ci/test-all.sh",
+  "quick_script_sha256": "0880a17d7d74e4ccc23cc4db67e6f9cc68443c51bdecd914d6f8c322102b4542",
+  "cold_estimate": "one sharded pass beside the other legs; measured on 2026-11-10",
+  "cold_overhead_wall_seconds": 117,
+  "default_cost_estimate": "unmeasured",
+  "default_required_outcome": "pass with all required terminal results",
+  "excluded_tiers": "test-all and release are separate from the merge and cold inventories",
+  "budget_basis": "measured legs of the cold runs of 2026-11-10",
+  "environment": {
+    "GOTOOLCHAIN": "go1.26.5",
+    "GOEXPERIMENT": "nodwarf5",
+    "CGO_ENABLED": "0",
+    "GOAMD64": "v1",
+    "GOFLAGS": "-p=1",
+    "GOPROXY": "off",
+    "GOTELEMETRY": "off",
+    "GOWORK": "auto",
+    "TETRA_MEMORY_SOAK_TIER": "light"
+  },
+  "unresolved": [],
+  "approved_skips": [
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "host_os_not",
+        "os": [
+          "linux"
+        ]
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "host_arch_not",
+        "arch": [
+          "amd64"
+        ]
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfaceStudioRealHyprlandShortcutsClipboardAccessibilityAndClose",
+      "reason": "set TETRA_REAL_HYPRLAND_E2E=1 to exercise a nested real Hyprland compositor",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_HYPRLAND_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfaceStudioRealNiriCompositorCloseLifecycle",
+      "reason": "set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_WAYLAND_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfaceStudioRealOrcaNavigatesAndActivatesCommandPalette",
+      "reason": "set TETRA_REAL_ORCA_E2E=1 to exercise a real Orca navigation/action journey",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_ORCA_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfaceStudioRealWaylandATSPIActionPacesAnimation",
+      "reason": "set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_WAYLAND_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestSurfaceStudioRealWaylandCompact200PercentAccessibility",
+      "reason": "set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_WAYLAND_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32FilesystemRuntimeComposesWithTaskScheduler",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32FilesystemRuntimeExistsBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32MultiSpawnActorRuntimeBuildsSelfHostRuntime",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32MultiSpawnTaskGroupRuntimeBuildsSelfHostRuntime",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32MultiSpawnTaskRuntimeBuildsSelfHostRuntime",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32MultiSpawnTypedTaskRuntimeBuildsSelfHostRuntime",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute x32 target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingLifecycleRuntimeBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingLifecycleRuntimeComposesWithTaskScheduler",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32",
+      "reason_prefix": "host cannot execute x32 target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32SingleTaskGroupRuntimeBuildsSelfHostRuntime/auto",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32SingleTaskGroupRuntimeBuildsSelfHostRuntime/explicit_selfhost",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32StagedTypedTaskRuntimeBuildsSelfHostRuntime/auto",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32StagedTypedTaskRuntimeBuildsSelfHostRuntime/explicit_selfhost",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32TypedTaskGroupRuntimeBuildsSelfHostRuntime/auto",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32TypedTaskGroupRuntimeBuildsSelfHostRuntime/explicit_selfhost",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32TypedTaskRuntimeBuildsSelfHostRuntime/auto",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestX32TypedTaskRuntimeBuildsSelfHostRuntime/explicit_selfhost",
+      "reason_prefix": "host cannot execute target binary ",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Accept x32 execution limitations.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/cmd/generate-runtime-object-trust-standalone-static-v2-internal",
+      "test": "TestStandaloneStaticV2ShadowWrapperRegeneration",
+      "reason": "an explicit local pinned module seed is required for the shadow wrapper test",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_STANDALONE_STATIC_V2_SEED_CACHE"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/internal/actorsrt",
+      "test": "TestRemoteMonitorTwoProcessRuntimeV1",
+      "reason": "two-process smoke owns the FIFO environment",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_REMOTE_LIFECYCLE_REQUEST_FIFO"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/internal/backend/wasm32_web",
+      "test": "TestBrowserSurfaceHostV2RendersCanonicalPixelsOnRealWebGPUAdapter",
+      "reason": "set TETRA_REAL_WEBGPU_E2E=1 to require a usable real Chromium WebGPU adapter",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_WEBGPU_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./compiler/internal/backend/wasm32_web",
+      "test": "TestBrowserSurfaceHostV2RendersMixedResourceLayerPixelsOnRealWebGPUAdapter",
+      "reason": "set TETRA_REAL_WEBGPU_E2E=1 to require a usable real Chromium WebGPU adapter",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_REAL_WEBGPU_E2E"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./compiler/internal/buildnative",
+      "test": "TestSurfaceHostV2LinuxDiscoversAndGreetsRealATSPIBus",
+      "reason": "session D-Bus is unavailable",
+      "when": {
+        "kind": "no_session_dbus"
+      }
+    },
+    {
+      "package": "./compiler/internal/buildnative",
+      "test": "TestSurfaceHostV2LinuxRealWaylandWindowLifecycle",
+      "reason": "real Wayland compositor is unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./compiler/internal/buildnative",
+      "test": "TestSurfaceHostV2LinuxRealWaylandWindowLifecycle",
+      "reason": "real Wayland compositor is unavailable",
+      "when": {
+        "kind": "host_os_not",
+        "os": [
+          "linux"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/internal/buildnative",
+      "test": "TestSurfaceHostV2LinuxRealWaylandWindowLifecycle",
+      "reason": "real Wayland compositor is unavailable",
+      "when": {
+        "kind": "host_arch_not",
+        "arch": [
+          "amd64"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/internal/buildnative",
+      "test": "TestSurfaceHostV2LinuxServesCanonicalATSPIChildTopology",
+      "reason": "session D-Bus is unavailable",
+      "when": {
+        "kind": "no_session_dbus"
+      }
+    },
+    {
+      "package": "./compiler/internal/buildnative",
+      "test": "TestSurfaceHostV2LinuxServesRealATSPIAccessibleRoot",
+      "reason": "session D-Bus is unavailable",
+      "when": {
+        "kind": "no_session_dbus"
+      }
+    },
+    {
+      "package": "./compiler/internal/runtimeobjecttrustvalidate",
+      "test": "TestRuntimeObjectManifestV1WritesDisposableCLIProbeBinaries",
+      "reason": "set TETRA_RTM_DISPOSABLE_PROBE_DIR for an isolated CLI probe",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_RTM_DISPOSABLE_PROBE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/tests/backend",
+      "test": "TestMachORuntimeOnDarwin",
+      "reason": "darwin only",
+      "when": {
+        "kind": "host_os_not",
+        "os": [
+          "darwin"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/four-guards/explicit_false/debug_false/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/four-guards/explicit_false/debug_false/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/four-guards/explicit_false/debug_true/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/four-guards/explicit_false/debug_true/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/nested-enum/explicit_false/debug_false/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/nested-enum/explicit_false/debug_false/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/nested-enum/explicit_false/debug_true/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/nested-enum/explicit_false/debug_true/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/optional-island/explicit_false/debug_false/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/optional-island/explicit_false/debug_false/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/optional-island/explicit_false/debug_true/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/optional-island/explicit_false/debug_true/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/plain-enum/explicit_false/debug_false/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/plain-enum/explicit_false/debug_false/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/plain-enum/explicit_false/debug_true/optimize_false",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandConsumedSumGuardChainNativeV2/plain-enum/explicit_false/debug_true/optimize_true",
+      "reason": "general Island consume admission on the auto route needs a user decision",
+      "when": {
+        "kind": "owner_decision",
+        "decision": "Defer general Island consume admission.",
+        "ref": "r6 cold brief, item 2"
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandNativeFreshRSSHelperV10",
+      "reason": "fresh-process helper only",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_ISLAND_NATIVE_RSS_V10"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/tests/memory",
+      "test": "TestIslandNativeRowsV14Helper",
+      "reason": "fresh-process helper only",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_ISLAND_NATIVE_ROWS_V14_BINARY"
+        ]
+      }
+    },
+    {
+      "package": "./compiler/tests/runtime/benchmarks",
+      "test": "TestTetraCountToOneBillion",
+      "reason": "set TETRA_RUN_BILLION_COUNT=1 to run the one-billion-count timing test",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_RUN_BILLION_COUNT"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./compiler/tests/semantics",
+      "test": "TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime",
+      "reason": "set TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1 for the release conformance gate",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_SURFACE2_EXHAUSTIVE_UNICODE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./compiler/tests/semantics",
+      "test": "TestSurfaceTextUnicode17OfficialLineBreakExhaustiveRuntime",
+      "reason": "set TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1 for the release conformance gate",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_SURFACE2_EXHAUSTIVE_UNICODE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestAcquireOfficialSourcewareGitArchiveWhenRequested",
+      "reason": "official Sourceware smart-HTTP acquisition not requested",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_TEST_SOURCEWARE_GIT"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDebianKeyringCannotAuthorizeUpstreamReleaseSignatureWhenRequested",
+      "reason": "upstream-versus-Debian OpenPGP counterexample not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_UPSTREAM_ARCHIVE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDebianKeyringCannotAuthorizeUpstreamReleaseSignatureWhenRequested",
+      "reason": "upstream-versus-Debian OpenPGP counterexample not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_UPSTREAM_SIGNATURE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDebianKeyringCannotAuthorizeUpstreamReleaseSignatureWhenRequested",
+      "reason": "upstream-versus-Debian OpenPGP counterexample not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_UPSTREAM_KEY"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDebianKeyringCannotAuthorizeUpstreamReleaseSignatureWhenRequested",
+      "reason": "upstream-versus-Debian OpenPGP counterexample not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_DEBIAN_KEYRING"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDeriveOfficialDebianClosureWhenRequested",
+      "reason": "official Debian roots not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_DEBIAN_ROOTS_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDeriveOfficialLiveBootstrapClosureWhenRequested",
+      "reason": "official live-bootstrap archive not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_LIVE_BOOTSTRAP_ARCHIVE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestDeriveOfficialSelectedReleaseRowsWhenRequested",
+      "reason": "official selected release-row replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_PYPI_MAKO_API",
+          "TETRA_TEST_PYPI_MARKUPSAFE_API",
+          "TETRA_TEST_PYPI_PYYAML_API",
+          "TETRA_TEST_PYPI_PACKAGING_API",
+          "TETRA_TEST_GITHUB_LLVM_RELEASE_API"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestNormalizeOfficialGlibcArchiveWhenMaterialized",
+      "reason": "official glibc materialization not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_GLIBC_UNPREFIXED_ARCHIVE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialDebianSignedIndexesWhenRequested",
+      "reason": "official Debian signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_DEBIAN_ROOTS_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialDebianSignedIndexesWhenRequested",
+      "reason": "official Debian signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_DEBIAN_KEYRING"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialLinuxXZSignatureWhenRequested",
+      "reason": "official Linux XZ signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_LINUX_ARCHIVE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialLinuxXZSignatureWhenRequested",
+      "reason": "official Linux XZ signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_LINUX_SIGNATURE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialLinuxXZSignatureWhenRequested",
+      "reason": "official Linux XZ signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_LINUX_KEY"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialQEMUPostExpirySignatureWhenRequested",
+      "reason": "official QEMU post-expiry signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_QEMU_ARCHIVE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialQEMUPostExpirySignatureWhenRequested",
+      "reason": "official QEMU post-expiry signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_QEMU_SIGNATURE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/capture-native-bootstrap-sources",
+      "test": "TestVerifyOfficialQEMUPostExpirySignatureWhenRequested",
+      "reason": "official QEMU post-expiry signature replay not requested",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_TEST_QEMU_KEY"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/derive-rust-source-tree",
+      "test": "TestRealPinnedRustArchiveReplay",
+      "reason": "set TETRA_RUST_ARCHIVE for the 3.49 GiB pinned archive replay",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_RUST_ARCHIVE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestAdditionalImageRetentionFixture",
+      "reason": "set TETRA_RETAIN_FIXTURE for the real Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_RETAIN_FIXTURE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestFortyImageReceiptPublicationFixture",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionReleasesIdleOwnersToFitBounds/count_1",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionReleasesIdleOwnersToFitBounds/count_2",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionReleasesIdleOwnersToFitBounds/count_3",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotCleanerSingleInstance",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotConcurrentCleanup",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotCrashBeforeRename",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotDetachedCleaner",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotFailureAndRecovery",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotHeadroomWaitBeforeRefusal",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotHeadroomWaitsForDetachedCleaner",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotPartialCapture",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotRecoveryAfterProcessDeath",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotRecoveryRejectsChangedIdentity",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotRecoverySpawnsWithoutWaiting",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotRenameFallback",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotReserveTiming",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotSealedAndUnsealed/sealed=false",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetiredSlotSealedAndUnsealed/sealed=true",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestVerifyRedirectDoesNotUnsealSource",
+      "reason": "requires a verify image",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_VERIFY_IMAGE_ROOT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/answer",
+      "test": "TestJSONHistoricalRunFiles",
+      "reason": "set TETRA_ADMIT_SAMPLE_DIR to a task-owned historical fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_ADMIT_SAMPLE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/evidence",
+      "test": "TestJSONHistoricalCompilerLedger",
+      "reason": "set TETRA_ADMIT_SAMPLE_DIR to a task-owned historical fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_ADMIT_SAMPLE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestJSONHistoricalValidationRecord",
+      "reason": "set TETRA_ADMIT_SAMPLE_DIR to a task-owned historical fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_ADMIT_SAMPLE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestCodeGraphCopyIsBoundAndIsolated",
+      "reason": "set the task-owned Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestScratchFixturePreservesSealedInputs",
+      "reason": "set the task-owned Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestFullKnowledgeGraphImage",
+      "reason": "set task-owned image and checkout paths for the graph baseline probe",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_IMAGE_GRAPH_PROBE_DIR",
+          "TETRA_IMAGE_GRAPH_PROBE_ROOT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestFullSlotSealsModuleCacheAndChecksLiveTree",
+      "reason": "set TETRA_FULL_SLOT_FIXTURE_DIR to a task-owned Btrfs directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_SLOT_FIXTURE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageHeadroomRetriesRetention",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageLeaseSurvivesOwner",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionAdoptsLeasedLegacyRecords",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionAdoptsPreLeaseAndPublicationUsesCache",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionBoundsAndProtection/count",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionBoundsAndProtection/size",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionDefersForColdRun",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionGroupsTransientOwners",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionHeldRecordMatchesInventory",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionHonorsProcessLease",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionPreLeaseReaderGate/current",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionPreLeaseReaderGate/deleted",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionPreLeaseReaderGate/none",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionPreLeaseReaderGate/old",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionPreLeaseReaderGate/unreadable",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionProtectsLegacyReaders",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionReaderWarningWhenColdLockBusy",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRecentOwners/anchor",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRecentOwners/lease",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRecentOwners/none",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRecoversInterruptedRetirement",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/image_mismatch",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/non-subvolume",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/owner_mismatch",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/path_mismatch",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/start_mismatch",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/status_mismatch",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRefusesUnsafeLegacyAdoption/symbolic_path",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRejectsUnsafeScratchAndAnchor/invalid_anchor",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRejectsUnsafeScratchAndAnchor/scratch_symlink",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRenameFallback",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionResumesAfterHeldTreeRemoval",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRetiresOnlyOlderOwnerFailure",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestImageRetentionRunsWhenReceiptIsRecorded",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestMutationWarningIsFirstCLIOutput",
+      "reason": "set TETRA_VERIFY_WARNING_BINARY to the guarded CLI build",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_VERIFY_WARNING_BINARY"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestOwnerSlotHeadroomRefusalWritesReceipt",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRealPackageThroughColdMutationPath",
+      "reason": "set TETRA_MATRIX_LIVE_IMAGE to a task-owned sealed live-tree copy",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MATRIX_LIVE_IMAGE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRealVerdictAdapter",
+      "reason": "set TETRA_REAL_VERDICT_BASE to run the real verdict pair",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_REAL_VERDICT_BASE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestReplayHeadroomRunsFreshWithReceiptWarning",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestReplayRecorderRecordsArtifactsBeforeValidation",
+      "reason": "set TETRA_FULL_SLOT_FIXTURE_DIR to a task-owned Btrfs directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_SLOT_FIXTURE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetainedSizeRefusesUnknownNestedSubvolumeCache",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestRetainedSizeTracksScratchAndInvalidatesCache",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs retention fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestShadowReplayPersistsAValidatedVerdict/changed",
+      "reason": "set TETRA_FULL_SLOT_FIXTURE_DIR to a task-owned Btrfs directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_SLOT_FIXTURE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestShadowReplayPersistsAValidatedVerdict/equal",
+      "reason": "set TETRA_FULL_SLOT_FIXTURE_DIR to a task-owned Btrfs directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_SLOT_FIXTURE_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestTreeLockProtocolV2Helper",
+      "reason": "set TETRA_VERIFY_LOCK_TEST_HELPER to test the installed protocol helper",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_VERIFY_LOCK_TEST_HELPER"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestVerifyFullRealToolchainArchive",
+      "reason": "set the real toolchain and module cache paths for this opt-in check",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_REAL_TOOLCHAIN"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestVerifyFullRealToolchainArchive",
+      "reason": "set the real toolchain and module cache paths for this opt-in check",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_REAL_MODULE_CACHE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/goshard",
+      "test": "TestSameImageParityRealAdmission",
+      "reason": "set TETRA_PARITY_SOURCE and TETRA_ADMISSION_INTEGRATION=1",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PARITY_SOURCE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/goshard",
+      "test": "TestSameImageParityRealAdmission",
+      "reason": "set TETRA_PARITY_SOURCE and TETRA_ADMISSION_INTEGRATION=1",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/goshard",
+      "test": "TestSameImageParitySeededFailure",
+      "reason": "set TETRA_PARITY_SOURCE and TETRA_ADMISSION_INTEGRATION=1",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PARITY_SOURCE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/goshard",
+      "test": "TestSameImageParitySeededFailure",
+      "reason": "set TETRA_PARITY_SOURCE and TETRA_ADMISSION_INTEGRATION=1",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/goshard",
+      "test": "TestLightShardsHoldNoCompilerSlot",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/goshard",
+      "test": "TestShardsUseRealAdmission",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/v1roadmapexec/runner",
+      "test": "TestLinuxConfinementPositiveLaunchAndCleanup",
+      "reason": "requires the explicit ext4-prjquota/delegated-cgroup acceptance environment",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_RUN_CONFINEMENT_ACCEPTANCE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionBudgetContinuesAfterLeaderExit",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionBudgetStopsDetachedDescendant",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionBudgetSurvivesOwnerDeath",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionCancellationWaitsForEmptyScope",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionInheritedCapacity",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionLowMemoryWait",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionOwnerDeathKeepsDescendantCounted",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionPressureWait",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionScopeInheritedFile",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionScopeNoSwap",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionScopeOutcome",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionScopePreservesStdinAndArguments",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionScopeUsesJobPath",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestAdmissionWorkerDeathIsNotPass",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/full",
+      "test": "TestAuditMismatchOnSealedImage",
+      "reason": "set TETRA_PARITY_SOURCE and TETRA_ADMISSION_INTEGRATION=1",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PARITY_SOURCE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/full",
+      "test": "TestAuditMismatchOnSealedImage",
+      "reason": "set TETRA_PARITY_SOURCE and TETRA_ADMISSION_INTEGRATION=1",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/full",
+      "test": "TestExperimentFailuresKeepPublishedColdAnchor",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/full",
+      "test": "TestFullRealFixture",
+      "reason": "set TETRA_FULL_INTEGRATION_DIR to an isolated Btrfs directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_FULL_INTEGRATION_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/full",
+      "test": "TestRealAuditMismatchDisablesRule",
+      "reason": "set TETRA_ADMISSION_INTEGRATION=1 for user-systemd scope tests",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_ADMISSION_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/full",
+      "test": "TestTierColdMutationAnchorEnvironment",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestCloneImageRetriesMeasuredMetadataShortage",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestCopiedSourceIsSealedAndIndependent",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestCopiedSourceIsSealedAndIndependent",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestLiveTrustBoundMutant",
+      "reason": "set TETRA_MUTATION_LIVE_TRUST=1 to capture the live tree",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_MUTATION_LIVE_TRUST"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMatrixDeadlineCancelsActiveJob",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMatrixDeadlineCancelsActiveJob",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantImagesAreSealedAndSeparate",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantImagesAreSealedAndSeparate",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantPreparedBeforeSealInDirectSlot",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantPreparedBeforeSealInDirectSlot",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantRunsOnlyReachingTestsShortestFirst",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantRunsOnlyReachingTestsShortestFirst",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantTrustGeneratorDiagnosticIsInvalid",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutantTrustGeneratorDiagnosticIsInvalid",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutationPrivateImagesAndRealNamedTests",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutationPrivateImagesAndRealNamedTests",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutationRunPropagatesHeadroomRefusal",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutationRunPropagatesHeadroomRefusal",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutationTimingReportsSetupOverrun",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestMutationTimingReportsSetupOverrun",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestParentPreemptionMarksTrialAbandoned",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestParentPreemptionMarksTrialAbandoned",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestProductionQueuePreemptsRunningMutant",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestProductionQueuePreemptsRunningMutant",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestQueuedRequestAbandonsMutation",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestQueuedRequestAbandonsMutation",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestRealCommitMutationMeasurements",
+      "reason": "set TETRA_MUTATION_REAL_SAMPLE=1 for the historical measurement",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_MUTATION_REAL_SAMPLE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestRealQueuedRequestAbandonsRunningMutant",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestRealQueuedRequestAbandonsRunningMutant",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchBuildDiesWithOwner",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchBuildDiesWithOwner",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchCompilesWithoutRunningTests",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchCompilesWithoutRunningTests",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPrebuildTimingSample",
+      "reason": "set TETRA_MUTATION_WATCH_SAMPLE=1 for the timing sample",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_MUTATION_WATCH_SAMPLE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPublicationAndRealRequest/publication",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPublicationAndRealRequest/publication",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPublicationAndRealRequest/real_request",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPublicationAndRealRequest/real_request",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPublicationDiesWithOwner",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchPublicationDiesWithOwner",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestSealedSample",
+      "reason": "set TETRA_PROOF_SAMPLE after the sealed sample run",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROOF_SAMPLE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessClassificationRealPackage",
+      "reason": "set TETRA_PROCESS_SCAN_ROOT and TETRA_PROCESS_EXPORT to measure a real listing",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_SCAN_ROOT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessClassificationRealPackage",
+      "reason": "set TETRA_PROCESS_SCAN_ROOT and TETRA_PROCESS_EXPORT to measure a real listing",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_EXPORT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessClassificationRealPackages",
+      "reason": "set TETRA_PROCESS_SCAN_ROOT and TETRA_PROCESS_LIST_DIR to measure real packages",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_SCAN_ROOT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessClassificationRealPackages",
+      "reason": "set TETRA_PROCESS_SCAN_ROOT and TETRA_PROCESS_LIST_DIR to measure real packages",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_LIST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessHeavySample",
+      "reason": "set the process scan paths to classify the measured heavy sample",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_SCAN_ROOT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessHeavySample",
+      "reason": "set the process scan paths to classify the measured heavy sample",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_LIST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessHeavySample",
+      "reason": "set the process scan paths to classify the measured heavy sample",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_HEAVY_SAMPLE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessLongDurations",
+      "reason": "set process scan root and long-duration listing index",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_SCAN_ROOT"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/proof",
+      "test": "TestTypedProcessLongDurations",
+      "reason": "set process scan root and long-duration listing index",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_PROCESS_LONG_LIST_INDEX"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestBtrfsCaptureLevels",
+      "reason": "set TETRA_VERIFY_SLOT_TEST_DIR to an isolated Btrfs test directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_VERIFY_SLOT_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestCleanupRetainedInterruptedKeepsManifest",
+      "reason": "set the Btrfs fixture directory and metadata check",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestCleanupRetainedInterruptedKeepsManifest",
+      "reason": "set the Btrfs fixture directory and metadata check",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_RETAIN_SPACE_CHECK"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestCleanupRetainedReadOnlySubvolumes",
+      "reason": "set the Btrfs fixture directory and metadata check",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestCleanupRetainedReadOnlySubvolumes",
+      "reason": "set the Btrfs fixture directory and metadata check",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_RETAIN_SPACE_CHECK"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestMetadataUsageFallbackIsSilent",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestRequireMetadataHeadroom",
+      "reason": "set the Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestSlotCleanupTimingFixture",
+      "reason": "set TETRA_MUTATION_TEST_DIR for the Btrfs fixture",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/trust",
+      "test": "TestRealSlotDerivationMatchesManualRestamp",
+      "reason": "set TETRA_TRUST_INTEGRATION=1 with a task-owned writable verify slot",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_TRUST_INTEGRATION"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/scriptstest/release_v10",
+      "test": "TestAuthorityLineLengthBindingOfficialUCD13NormalizationCorpus",
+      "reason": "one-off official-corpus evidence requires an explicit path",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_UCD13_NORMALIZATION_TEST"
+        ]
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-1/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-2/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-3/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./compiler",
+      "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-4/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestNewSurfaceAppGeneratesAllSurface2TemplateKinds/studio/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "no_wayland"
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestNewSurfaceAppGeneratesAllSurface2TemplateKinds/studio/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "host_os_not",
+        "os": [
+          "linux"
+        ]
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
+      "test": "TestNewSurfaceAppGeneratesAllSurface2TemplateKinds/studio/display",
+      "reason": "real Linux Wayland target unavailable",
+      "when": {
+        "kind": "host_arch_not",
+        "arch": [
+          "amd64"
+        ]
+      }
+    }
+  ],
+  "live_only": [
+    {
+      "package": "./tools/scriptstest/release_v10",
+      "test": "TestRoadmapStagedValidatorTraversalLimitsFailClosed",
+      "reason": "RepoView mount authority rejects a Btrfs subvolume image device.",
+      "inputs": [
+        "go.work", "go.work.sum", "go.mod", "go.sum", "compiler/go.mod", "compiler/go.sum",
+        "cli/go.mod", "tools/go.mod", "tools/go.sum", "internal", "tools/internal",
+        "tools/scriptstest/release_v10", "scripts/release/v1_0/validate-v1-roadmap.py"
+      ]
+    },
+    {
+      "package": "./tools/scriptstest/release_v10",
+      "test": "TestRoadmapStagedValidatorTreeV2",
+      "reason": "RepoView mount authority rejects a Btrfs subvolume image device.",
+      "inputs": [
+        "go.work", "go.work.sum", "go.mod", "go.sum", "compiler/go.mod", "compiler/go.sum",
+        "cli/go.mod", "tools/go.mod", "tools/go.sum", "internal", "tools/internal",
+        "tools/scriptstest/release_v10", "scripts/release/v1_0/validate-v1-roadmap.py"
+      ]
+    }
+  ],
+  "legs": [
+    {
+      "id": "merge.gofmt",
+      "kind": "command",
+      "cpu_seconds": 33,
+      "wall_seconds": 6,
+      "expected_cpu_seconds": 22,
+      "expected_wall_seconds": 4,
+      "validator": "empty-output",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "gofmt_bin=\"$(go env GOROOT)/bin/gofmt\"",
+        "git ls-files -z --cached --others --exclude-standard '*.go' |",
+        "while IFS= read -r -d '' path; do",
+        "  if [[ -f \"$path\" ]]; then printf '%s\\0' \"$path\"; fi",
+        "done | xargs -0 \"$gofmt_bin\" -l"
+      ],
+      "proof": "no unformatted existing Go files",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 3.1 wall/16.3 CPU s alone; +30% beside the suite.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.line-length",
+      "kind": "command",
+      "cpu_seconds": 39,
+      "wall_seconds": 15,
+      "expected_cpu_seconds": 26,
+      "expected_wall_seconds": 10,
+      "validator": "none",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "go run -buildvcs=false ./tools/cmd/validate/line-length --max 100 \\",
+        "  --baseline tools/cmd/validate/line-length/baseline.json"
+      ],
+      "proof": "validator exits 0",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 7.0 wall/19.4 CPU s alone; +30% beside the suite.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.knowledge-graph-regressions",
+      "kind": "command",
+      "cpu_seconds": 3,
+      "wall_seconds": 3,
+      "expected_cpu_seconds": 2,
+      "expected_wall_seconds": 2,
+      "validator": "none",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tools.test_knowledge_graph"
+      ],
+      "proof": "unittest exits 0",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 0.3 wall/0.2 CPU s; rounded up.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.todium-scope",
+      "kind": "command",
+      "cpu_seconds": 3,
+      "wall_seconds": 3,
+      "expected_cpu_seconds": 2,
+      "expected_wall_seconds": 2,
+      "validator": "none",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "bash scripts/tools/test_todium_scope.sh"
+      ],
+      "proof": "script exits 0",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 0.1 wall/0.0 CPU s; rounded up.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.knowledge-graph-baseline",
+      "kind": "command",
+      "cpu_seconds": 210,
+      "wall_seconds": 90,
+      "expected_cpu_seconds": 140,
+      "expected_wall_seconds": 60,
+      "validator": "none",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py"
+      ],
+      "proof": "validator exits 0",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 15 to 60 wall s, 35 CPU s; largest kept.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.cgo-refusals",
+      "kind": "go",
+      "cpu_seconds": 510,
+      "wall_seconds": 144,
+      "expected_cpu_seconds": 340,
+      "expected_wall_seconds": 96,
+      "validator": "none",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "CGO_ENABLED=1 go test -json ./compiler ./compiler/tests/memory \\",
+        "  -run <cgo-pattern> -count=1 -timeout=10m"
+      ],
+      "cases": [
+        "TestAutoIslandStandaloneRunsNatively",
+        "TestAutoIslandClosedSourceRouteV2Native",
+        "TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal",
+        "TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal"
+      ],
+      "proof": "all four named tests have terminal pass results under CGO_ENABLED=1",
+      "cost": "measured estimate",
+      "cost_basis": "Empty-cache probe 72.5 wall/261.4 CPU s; +30% beside the suite.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.linux-native-build",
+      "kind": "command",
+      "cpu_seconds": 300,
+      "wall_seconds": 66,
+      "expected_cpu_seconds": 200,
+      "expected_wall_seconds": 44,
+      "validator": "file:<report-dir>/tetra",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "go build -buildvcs=false -o <report-dir>/tetra ./cli/cmd/tetra"
+      ],
+      "proof": "build exits 0 and the binary exists",
+      "cost": "measured estimate",
+      "cost_basis": "Cache-free build 32.8 wall/154.4 CPU s; +30% beside the suite.",
+      "class": "merge"
+    },
+    {
+      "id": "merge.linux-native-targets",
+      "kind": "command",
+      "cpu_seconds": 6,
+      "wall_seconds": 4.5,
+      "expected_cpu_seconds": 4,
+      "expected_wall_seconds": 3,
+      "validator": "json:<report-dir>/targets.json",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "<report-dir>/tetra targets --format=json > <report-dir>/targets.json"
+      ],
+      "proof": "command exits 0 and the validator accepts targets.json",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 2.7 and 2.1 wall s, 2.0 CPU s beside the suite in cold runs 9 and 10 of 2026-11-10 (0.6/1.1 alone).",
+      "class": "merge"
+    },
+    {
+      "id": "merge.linux-native-reports",
+      "kind": "command",
+      "cpu_seconds": 36,
+      "wall_seconds": 28.5,
+      "expected_cpu_seconds": 24,
+      "expected_wall_seconds": 19,
+      "validator": "native-reports",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "for triple in x86 x64 x32; do",
+        "  <report-dir>/tetra test --target \"$triple\" --abi --report=json \\",
+        "    > <report-dir>/\"$triple\"-abi.json",
+        "  <report-dir>/tetra test --target \"$triple\" --atomic-stress --report=json \\",
+        "    > <report-dir>/\"$triple\"-atomic.json",
+        "  <report-dir>/tetra test --target \"$triple\" --fuzz --report=json \\",
+        "    > <report-dir>/\"$triple\"-fuzz.json",
+        "done"
+      ],
+      "cases": [
+        "x86 --abi",
+        "x86 --atomic-stress",
+        "x86 --fuzz",
+        "x64 --abi",
+        "x64 --atomic-stress",
+        "x64 --fuzz",
+        "x32 --abi",
+        "x32 --atomic-stress",
+        "x32 --fuzz"
+      ],
+      "proof": "all nine reports exist and pass the native-evidence validator",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 18.3 wall/23.5 CPU s beside the suite in cold run 10 of 2026-11-10 (7.8/10.9 alone).",
+      "class": "merge"
+    },
+    {
+      "id": "merge.linux-native-validator",
+      "kind": "command",
+      "cpu_seconds": 30,
+      "wall_seconds": 12,
+      "expected_cpu_seconds": 20,
+      "expected_wall_seconds": 8,
+      "validator": "none",
+      "owner": "scripts/ci/test.sh",
+      "command_lines": [
+        "report=<report-dir>",
+        "targets=()",
+        "for triple in x86 x64 x32; do",
+        "  reports=\"$report/$triple-abi.json:$report/$triple-atomic.json\"",
+        "  reports=\"$reports:$report/$triple-fuzz.json\"",
+        "  targets+=(--target \"linux-$triple:$reports\")",
+        "done",
+        "go run -buildvcs=false ./tools/cmd/validate-linux-native-targets \\",
+        "  --suites-only --targets \"$report/targets.json\" \"${targets[@]}\" \\",
+        "  --pending 'x86 island free executable smoke' \\",
+        "  --pending 'x86 actor-state self-host runtime smoke' \\",
+        "  --pending 'x32 island free executable smoke' \\",
+        "  --pending 'x32 actor-state self-host runtime smoke'"
+      ],
+      "cases": [
+        "x86 island free executable smoke",
+        "x86 actor-state self-host runtime smoke",
+        "x32 island free executable smoke",
+        "x32 actor-state self-host runtime smoke"
+      ],
+      "proof": "validator exits 0 with all four named pending rows",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 0.2 wall s warm; cold tool build allowed.",
+      "class": "merge"
+    },
+    {
+      "id": "cold.sharded-historical-soaks",
+      "kind": "sharded",
+      "cpu_seconds": 19500,
+      "wall_seconds": 2550,
+      "expected_cpu_seconds": 13000,
+      "expected_wall_seconds": 1700,
+      "patterns": [
+        "./...",
+        "./compiler/...",
+        "./cli/...",
+        "./tools/..."
+      ],
+      "shard_config": "scripts/ci/test-shards.json",
+      "durations": "scripts/ci/test-durations.json",
+      "owner": "verify full --cold",
+      "command_lines": [
+        "go run ./tools/cmd/go-shard --out <run-dir>/shards --timeout=30m \\",
+        "  --max-heavy=16 --max-slots=3 --light-rss-mib=700 \\",
+        "  ./... ./compiler/... ./cli/... ./tools/..."
+      ],
+      "proof": "every listed test and the 36 soak cases, in the light form, end as fresh passes",
+      "cost": "measured estimate",
+      "cost_basis": "Cold run 10 of 2026-11-10, the first with light soaks: 1,665 wall s, 12,877 CPU s; its longest shard, the pinned Surface group, took 1,099 s.",
+      "shard_limits": {
+        "wall_seconds": 1800,
+        "default_cpu_seconds": 7200,
+        "package_cpu_seconds": {
+          "tetra_language/compiler/tests/memory": 8000
+        },
+        "basis": "1.5x the package CPU of cold run 10 of 2026-11-10, rounded up (memory 5,117 s with light soaks, semantics 2,048 s); 30 min per shard process.",
+        "max_jobs": 16,
+        "compiler_slots": 3,
+        "light_rss_mib": 700
+      },
+      "class": "cold",
+      "deferred_basis": "light form here; the historical 2M form runs only on request",
+      "native_plan_deferred_cases": [],
+      "native_plan_basis": "No native case is currently identified as deferred to a plan check.",
+      "replaces": [
+        "merge.go: every listed test of every package ends as a pass in this pass",
+        "merge.go: the 45-minute whole-package deadline is checked only by test.sh",
+        "cold.unsharded: each built binary is listed; every listed test must end",
+        "cold.deferred-cases: the soaks run in the light form here; its cases are required"
+      ],
+      "cases": [
+        "./compiler/tests/memory/TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestBranchDiamondDropReleasesUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestCatchExpressionDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestCleanupOnlyReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestForRangeDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap/closed_match",
+        "./compiler/tests/memory/TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap/enum_complete_match",
+        "./compiler/tests/memory/TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap/iflet",
+        "./compiler/tests/memory/TestMatchExpressionDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestRangePreheaderDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestShortCircuitDropReleaseUnderAnAddressSpaceCap",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateAliasAcrossControlFlowReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateBranchingPassThroughReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateConsumeSinkReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateCountingProducerReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateEnumPayloadReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateEscapePassThroughStaysSingleClaimedV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateEscapeReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateNestedProducerReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateOptionalCarrierReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateOptionalFieldReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateParameterTransferReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/AggregateTransferModelReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/BranchGuardAggregateEscapeReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonConsumingHandOffReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningAggregateCursorReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningAggregateProducerReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningAggregateResultReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningAggregateSliceReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningAggregateViewReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningMutatingFrameReleasesNativelyV1",
+        "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/TransferredLengthReleasesNativelyV1"
+      ]
+    },
+    {
+      "id": "cold.cache-free-compiler",
+      "kind": "command",
+      "cpu_seconds": 450,
+      "wall_seconds": 172.5,
+      "expected_cpu_seconds": 300,
+      "expected_wall_seconds": 115,
+      "validator": "file:<run-dir>/tetra",
+      "owner": "verify full --cold",
+      "command_lines": [
+        "GOCACHE=<new-empty-cache> go build -buildvcs=false \\",
+        "  -o <run-dir>/tetra ./cli/cmd/tetra"
+      ],
+      "proof": "build exits 0 from a new empty Go cache",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 111.0 wall/286.5 CPU s beside the suite in cold run 9 of 2026-11-10 (32.8/154.4 alone).",
+      "class": "cold"
+    },
+    {
+      "id": "cold.function-maps",
+      "kind": "maps",
+      "cpu_seconds": 32785.5,
+      "wall_seconds": 3964.5,
+      "expected_cpu_seconds": 21857,
+      "expected_wall_seconds": 2643,
+      "owner": "verify full --cold",
+      "command_lines": [
+        "collect complete maps through the injected MapCollector"
+      ],
+      "proof": "complete parent and child coverage is bound to the same sealed image",
+      "cost": "provisional estimate",
+      "cost_basis": "Provisional: 151 timed tests, 4 workers, 18 cache-free build proxies.",
+      "class": "cold"
+    },
+    {
+      "id": "cold.live-only",
+      "kind": "live",
+      "cpu_seconds": 43.5,
+      "wall_seconds": 18,
+      "expected_cpu_seconds": 29,
+      "expected_wall_seconds": 12,
+      "validator": "none",
+      "owner": "verify full --cold",
+      "command_lines": [
+        "go test -json ./tools/scriptstest/release_v10 -run <live-pattern> -count=1 -timeout=120m"
+      ],
+      "proof": "all named live tests pass and their inputs match the image before and after",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 1.5 wall/10.0 CPU s with the standard library cached, 3.5/29.9 with an empty cache.",
+      "class": "cold"
+    },
+    {
+      "id": "separate.test-all-quick",
+      "kind": "command",
+      "owner": "scripts/ci/test-all.sh",
+      "command_lines": [
+        "bash scripts/ci/test-all.sh --quick"
+      ],
+      "cases": [
+        "go test all packages",
+        "unsafe promotion blocker suite",
+        "bounds proof blocker suite",
+        "memory fuzz oracle artifact gate",
+        "RAM contract fuzz oracle artifact gate",
+        "host leak blocker suite",
+        "bootstrap",
+        "version preflight",
+        "short alias version",
+        "formatter check examples lib runtime",
+        "flow-only source scan",
+        "targets json report",
+        "doctor json report",
+        "tetra check flow hello",
+        "json diagnostic shape",
+        "smoke list json report",
+        "tetra test examples",
+        "host smoke linux-x64"
+      ],
+      "proof": "all quick steps pass and the summary validator accepts the report",
+      "cost": "unmeasured",
+      "cost_basis": "No complete quick-tier measurement is recorded.",
+      "class": "separate"
+    },
+    {
+      "id": "separate.test-all-full",
+      "kind": "command",
+      "owner": "scripts/ci/test-all.sh",
+      "command_lines": [
+        "bash scripts/ci/test-all.sh --full"
+      ],
+      "proof": "separate full test-all receipt; not implied by merge",
+      "cost": "unmeasured",
+      "cost_basis": "No complete leg measurement is recorded.",
+      "class": "separate"
+    }
+  ]
+}

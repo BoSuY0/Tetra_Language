@@ -28,7 +28,8 @@ func TestHeapSumFrameNativeV10c(t *testing.T) {
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "../../.."))
 	scratch := filepath.Join(root, ".cache", "heap-sum-frames-v10c")
 	if session := os.Getenv("W3_SESSION"); session != "" {
-		if filepath.Base(session) != session || session == "." || session == ".." {
+		// W3 sessions may be nested labels such as "w13/lane".
+		if !filepath.IsLocal(session) {
 			t.Fatal("invalid test session")
 		}
 		scratch = filepath.Join(root, ".cache", "memory-w3-20261011", session,

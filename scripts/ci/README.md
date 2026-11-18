@@ -3,10 +3,74 @@
 CI-facing entrypoints live here.
 
 `test.sh` is the canonical Go test-suite entrypoint. There is no root-level
-compatibility wrapper.
+compatibility wrapper. Its formatting gate uses gofmt from the pinned Go
+distribution, so a different formatter on `PATH` cannot change the result.
+
+Set `TETRA_GO_SHARDS=1` to run the canonical Go stage with `tools/cmd/go-shard`,
+package settings from
+`test-shards.json` and timing estimates from `test-durations.json`. It writes
+`results.json`, `tests.json`, and per-shard JSON streams under a new
+`.cache/go-shard-*` directory while the stage runs. The canonical script removes
+that directory on exit. Without the switch, the stage uses the unsharded
+`go test` command with at most four package processes. Both forms cover all four
+workspace modules, including the root module. The runner defaults to four concurrent
+jobs and uses a 3 GiB memory reserve; pass `--max-heavy` to lower the limit.
+With `--max-slots=N` (at most 3) only N jobs hold a compiler slot at once and
+`--max-heavy` may go up to 16. With `--light-rss-mib`, a test shard holds no slot
+when its package's `rss_mib` (`default_rss_mib` for a package that is not listed)
+is below that value, and the Go builds of the test binaries hold none either.
+
+Pinned tests stay together before the runner balances shard durations. A group
+with an unknown duration stays in the catch-all shard. The runner vets selected
+packages together, then repeats vet per package only if the shared check fails.
+The CLI loads conditional skip rules from `test-tiers.json`. It approves a skip
+only when the test, message, and observed condition match. Other skips fail the run.
+
+`test-shards.json` also places the tests of `compiler/tests/memory` whose traced
+native runs have a fixed 30 s limit and so need CPUs that are not crowded:
+
+- Soak shards (`soak_shards`, `soak_cpus_per_shard`, `soak_wide_cpus`) get CPUs
+  that no other job uses, and run without swap. These settings and the times in
+  `test-durations.json` describe the 2,000,000-round form. `light_soaks` replaces
+  them when the job environment has `TETRA_MEMORY_SOAK_TIER=light`.
+- `own_cpus` is a block of CPUs for the package's other light shards. They take
+  turns there, one CPU each, and no other job uses the block.
+- `quiet_tests` are shards of their own that run after every other job, on the
+  three fastest cores.
+
+For the historical Tetra memory suite on Linux amd64, pass
+`--exact-memory-slots N` to `tools/cmd/go-shard` and include
+`./compiler/tests/memory` in the packages. Leave `TETRA_MEMORY_SOAK_TIER` unset.
+Use the pinned Go environment from `test.sh` and fresh repository-local
+`GOCACHE` and `GOTMPDIR` directories for a cold measurement.
+
+The runner starts the selected parents of the two-million-round tests first.
+It runs each parent with all its children. Each native slot gets one thread
+on a distinct physical core. The runner reads per-CPU idle time before
+and after test preparation. It ranks cores by reported maximum frequency
+times the mean idle fraction of their allowed threads, then selects the
+least busy thread. This adds no sampling delay. Without a complete time
+sample it uses the frequency order. Other
+tests use the remaining cores, never a sibling of a reserved CPU. Quiet
+tests still wait. All memory soak groups share the same
+`N` native slots. The maximum is the host default, or a smaller explicit
+`TETRA_MEMORY_SOAK_SLOTS` limit. The runner rejects proof skips and light
+worker slots in this mode. For each selected historical case, `results.json`
+records the actual kernel sample count. A parent pass without the child's
+historical marker, exact reading and individual pass is a failure.
+
+The exact-memory CLI requires the existing user systemd job runner. Swap is
+disabled for each soak and its descendants only. Missing job counters or
+any pages swapped by the job invalidate the result. The report includes
+the job's CPU mask and swap counters. With only the memory package selected,
+one Go command builds its test binary and runs the same vet checks.
 
 `test-all.sh` is the canonical summarized release/stabilization test runner.
 There is no root-level compatibility wrapper.
+Quick mode runs the Go stage once and writes its output under the report
+directory. Full and stabilization modes run the canonical `test.sh` once.
+Their safety-readiness stage requires that same run to pass, then validates
+the current CLI feature report. It does not repeat the safety Go tests.
 
 Other CI workflows may still delegate to stable legacy scripts until their
 implementation slices migrate.
@@ -14,3 +78,289 @@ implementation slices migrate.
 `json-toon-assurance.sh` is the shared strict JSON and TOON v3.3 assurance
 entrypoint. Its `pr`, `nightly`, and `release` profiles use fixed fuzz budgets
 and emit exact-SHA evidence validated by `validate-toon-v33-conformance`.
+
+## verify
+
+`verify run <selector>...` runs the named Go tests. A selector can name a test,
+a recognized subtest, a test file, a package, or a test ID as a receipt prints
+it (`./pkg/TestName`). `--budget=120s` is the default;
+`--fail-fast`, `--jsonl`, `--no-wait`, and `--fresh` change the request;
+`--fresh` consults no proofs and joins no shared work. `--record`
+reruns eligible named tests to collect entry evidence. `--mutate` tries up to
+three changes after the named tests pass. Mutation is informational; its report
+is stored with the run. Use
+`verify show <run> [--failures]` for the receipt and failure output. Use
+`verify run --run=<run>` to wait for a detached run. Exit codes are 0 for a
+pass, 1 for a test failure, 2 for infrastructure or incomplete work, 3 for a
+running detached request, and 4 for a refused request.
+
+`verify run --fresh --no-retain-pass <selector>...` runs the named tests in a
+sealed Btrfs slot and verifies the image after execution. It writes the receipt
+but does not archive a passing image. It still retains a failing image for
+`verify repro` under the normal retention policy. This option cannot be used
+with `--record`, `--mutate`, `--own`, or `--run`. The passing receipt says when
+the image was omitted by request.
+
+That pass cannot serve as a new image for `verify bisect`, a later `--own` run,
+or a changed-since-green failure report. The normal cleanup policy still applies
+to older images. The option does not promise to free disk space.
+
+If the verifier source changes and the launcher cannot rebuild it, the
+launcher prints the build error and exits with status 2. Only `verify show`
+may open an existing receipt with the last successfully built verifier.
+
+To see which tests exercised a compiler Go function, name the file and function:
+
+```sh
+scripts/ci/verify explain compiler/internal/format/tobj/object_clone.go:CloneObject
+```
+
+`mapped: true` means a recorded run executed a coverage block for that
+subject on matching compiler sources. `coverage_runs` lists those runs.
+After a source edit, `historical_coverage_runs` lists earlier hits for the same
+file or named function. An ordinal function ID cannot match across edits.
+`coverage.state` describes the available records: `known`, `partial`, or
+`unknown`. An empty list does not mean that no test covers the subject.
+
+To collect an observation, run one exact top-level compiler test explicitly:
+
+```sh
+scripts/ci/verify coverage ./compiler/internal/format/tobj/TestCloneObjectKeepsNilAndEmptyApart
+```
+
+This command needs a sealed Btrfs slot and process accounting. Its time budget
+is 120 s. It records positive coverage from the Go test process, including
+setup code. It does not measure code in separate compiler processes, certify
+a test pass for reuse, or change which tests can be skipped.
+
+When `TETRA_MEMORY_SOAK_TIER` is not set, `verify run` uses the light memory
+soak: 200,000 rounds, with counters and peak memory read at exit. An explicitly
+empty value selects the 2,000,000-round step-by-step form. `verify full` runs
+the light form too: `test-tiers.json` sets the variable to `light` for every job
+of a complete check.
+
+For a named run, the estimate uses timings from the selected soak form.
+A pass timed at zero counts as 10 ms. An unknown test gets the largest known
+top-level test time in its package, with a minimum of 30 s. The estimate also
+adds process overhead once per job: the median of the last five available
+single-test measurements for the package, or 1 s without measurements.
+Time spent waiting for admission is not part of a process measurement.
+If the estimate exceeds the budget, request fewer tests or raise `--budget`.
+
+Both the estimate and execution place the longest estimated jobs first on
+four workers. Pin groups stay together. Selecting a parent test and a subtest
+in one job does not charge twice for the subtest. Timing estimates never
+authorize a skip, raise the hard deadline, or reserve extra compiler slots.
+
+Named selection still checks current Git paths, build constraints, and Go
+declarations in the live and captured trees. A path request parses matching
+files; a bare test name only needs files that contain its identifier. A typo
+falls back to the full index for suggestions. Full checks still use the full
+index. The launcher still hashes every source file before using its binary;
+it batches hash inputs without changing the fingerprint.
+
+The runner writes complete test events already available together and syncs
+the result file before reporting any failure in that batch. It does not wait
+for another event to fill a batch.
+
+The deep tier holds checks that run only on request, before a release. It has
+two switches. The 2,000,000-round soaks run in `bash scripts/ci/test.sh` when
+`TETRA_MEMORY_SOAK_TIER` is not set, and in
+`TETRA_MEMORY_SOAK_TIER= scripts/ci/verify run --fresh <soak tests>` with a
+`--budget` that fits them; one case takes 100 to 220 s.
+`TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1` runs the two whole-file Unicode 17
+conformance tests in `compiler/tests/semantics`
+(`TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime` and
+`TestSurfaceTextUnicode17OfficialLineBreakExhaustiveRuntime`). Without that
+variable both are approved skips, and the range and single-case tests in the
+same file run as the sample; for line breaks they cover cases 128-6399 of
+19,338. The line-break run took 722 s in a complete check, so name it with
+`--budget=20m`.
+
+File removal does not delay an answer. A request moves its old slot and any
+retired image into `.cache/v-retired`. A detached cleaner removes them after the
+response, at idle priority, and logs to `.cache/verify/retired-cleaner.log`. Do
+not delete a held tree or its record by hand. A request waits for removal only
+when measured Btrfs metadata is short. Retention keeps the latest passing and
+failing images of up to four most recently active owners, leased images, and
+cold anchors; other images follow the count and size bounds. When the owners'
+images alone exceed the bounds, the least recently active owners lose that
+protection first; the most recent owner always keeps it.
+`TETRA_VERIFY_SUBSCRIBER` names the owner.
+
+On Btrfs, the runner captures a fixed-path slot and a private Git view. A quick
+run does not record a Git tree. The tracked `.cache/.ignore` is a named writable
+exception: its captured bytes are included in the image identity and checked
+before and after tests. A
+transient change restored between those checks is not detected. A capture can
+combine concurrent live edits, so its receipt is not a full-check receipt.
+Other inputs and writers are listed in `verify-slot-manifest.json`.
+
+`verify full` refuses without a usable cold anchor. `verify full --cold` is
+explicit; it does not start automatically. It prints its estimate first and
+refuses to start when the estimate is above 55 min; `--allow-long` starts it
+anyway and needs the owner's consent. The whole run is cut off after 75 min, and
+each leg after 1.5 times its expected time. A leg that reaches its ceiling is a
+defect to fix, not a limit to raise.
+
+A cold run runs the Go suite once, as one sharded pass
+(`cold.sharded-historical-soaks` in `test-tiers.json`). Shards are sized by the
+measured test times in `test-durations.json`, so no single test binary sets the
+length of the run. The pass runs up to 16 jobs, and at most 3 of them hold a
+compiler slot; shards of packages below 700 MiB run without one. The other legs
+and the live-only tests run at the same time as the pass, in a second lane, so
+the longer lane sets the wall time. Measured on 2026-11-10 on the 32-CPU
+development laptop: 30.0 min for the whole run and 27.7 min for the pass, against
+53.7 to 55.7 min for `test.sh`. The three compiler slots set the length: the jobs
+that hold one add up to about 4,050 s. The pass replaces three earlier legs:
+
+- The two whole-package suites. The pass lists the tests of every built test
+  binary and requires a pass for each listed test.
+- The 45-minute whole-package deadline. A sharded pass does not check it; each
+  shard process has a 30-minute limit, and `test.sh` checks the unsharded form.
+- The separate run of the 36 historical soak cases. The pass runs the soaks in
+  the light form, and each of the 36 cases must end as a pass. The
+  2,000,000-round form is in the deep tier.
+
+A passing cold run records the tests it ran. Input maps are collected only with
+`--maps`, which adds about 44 min. Without it, every freshly run test has an
+incomplete map with the reason `input maps are collected only on request`, the
+run writes no pass records, and the proof rules of `verify full` have nothing to
+compare. The background recorder of `verify run` still records tests of 45 s or
+more. With `--maps`, the receipt gives the complete-map
+count and the reason for each incomplete map. The collector records freshly
+passing top-level tests through cold admission only when process attributes,
+`TMPDIR`, and `GOTMPDIR` remain unchanged. Full jobs run as ordinary processes.
+An entry-ledger refusal is reported separately from input-map completeness.
+After the jobs, the runner verifies that the module cache is the same read-only
+subvolume. A replacement restored before that check is not detected. Later full
+checks run tests without a complete proof and report why.
+
+A later run can reuse a pass only when the test has a pass record. Records are
+made in the background: after a passing sealed run answers, one detached
+`verify run --record` reruns the named tests that ran for 45 s or more and had
+no usable record. A shorter test is cheaper to run again than to record and
+replay. The receipt names the recorded tests in a `note:` line. The recorder
+runs one at a time at the lowest CPU and disk priority, takes about 2.8 times
+the tests' own time, takes at most 600 s of test time per round, and logs to
+`.cache/verify/follow-up/`. It does not start after `--record`, `--fresh`,
+`--mutate`, a joined request, or a run that did not pass.
+`TETRA_VERIFY_FOLLOW_UP=off` turns it off. A test that cannot be recorded gets
+the warning `no pass record for <test>: <reason>`; the other tests keep their
+records, and the recorder leaves that test alone for a day. A record is bound
+to the verifier's sources: an edit under `tools/` makes the existing records
+unusable, and later passing runs record the tests again.
+
+`verify reuse` reports whether those recordings have paid off in later
+named runs. Its JSON output includes the elapsed time of recording runs and,
+separately, the time spent in their recording phase. These durations overlap;
+do not add them. When a recording request names just one test, that test gets
+the measured recording cost. Group costs are not divided among tests. The
+report counts observed skips separately from skips it can link to a recording.
+It estimates the test time avoided from the fresh result
+of the exact recording run when the environment and soak form match.
+`estimated_test_time_less_skip_consult` subtracts the time spent checking
+that skip. Parallel tests and shared setup make this different from the time
+a user saved waiting for a run. A timing with no samples is `null`.
+Older decisions without a recording ID cannot establish savings. The report
+does not change test selection or recording priority.
+
+Recorded compiler builds can be validated and replayed. The runner records
+artifact digests and replay time in its ledger. It consults a replay only when
+that shortens the answer: fresh tests run four at a time, while replays run one
+after another behind one worker build of about 27 s. So a replay must cost less
+than its test, and the replays chosen together must save at least 5 s of the
+estimated whole run. Otherwise the test runs fresh and the receipt says
+`replay would not shorten this run`. A test that an enforced rule proves without
+a replay is not replayed. If no replay cost is available, the runner permits
+one calibration. A traced recording does not supply the expected saving. A
+shadow result with no compared candidates reports `not compared`.
+
+`scripts/ci/verify-rules.json` (schema `tetra.verify.rules.v1`) decides which
+proof rules may skip a test: `run` accepts N1, N2, and N3, and `full` accepts N3.
+The file enables N1 (exact repeat) and N3 (equal compiler output) for
+`verify run`. N2 stays in shadow because it has never produced a candidate.
+`verify full` enforces no rule. A rule that is not listed stays in shadow, so
+the test runs and the result is compared. Without the file, or with an invalid
+one, every rule stays in shadow; an invalid file also adds a receipt warning.
+The file is read from the sealed image. A skipped test is listed as
+`skipped` with its rule. RSS and soak tests accept only N3. A wrong proof found
+by the audit of a full run disables its rule and invalidates the receipts that
+used it. `--fresh` always runs the tests.
+
+`verify full --cold --mutants` tries seeded changes after a passing cold run,
+within `--max-mutants=N` (default 20) and `--mutation-time=D` (default 1h). It
+is a separate request; a plain cold run tries none.
+`verify full --cold --detection-matrix` reports which tests catch each change.
+`verify accept-commit <run>`
+compares a validated full receipt with the current Git index. A split index is
+refused; use `--tree REF` to check a named Git tree instead. `--release` also
+requires a cold run with no proof omissions. This check does not replace the
+release gate. On a mismatch, run `verify full` in a clean worktree of the exact
+target tree, with `TETRA_VERIFY_ROOT` set to that worktree.
+
+A full check that does not pass keeps its tree in slot 1 until the next request
+takes that slot. A run that ends without releasing its slot, such as a killed
+run, leaves the slot marked busy, and later requests skip it. A full check then
+refuses with `all slots are unsafe`. `verify recover-slot <n>` returns such a
+slot when no verify run holds it and no process of this user names its tree.
+
+A test proof does not attest clock readings, randomness, or process identity.
+A test that depends on them is treated as a flake. A map is complete only when
+file reads, directory listings, absence checks, environment values, and child
+process inputs are complete. An unobserved input in those categories keeps the
+map incomplete.
+
+Full checks reserve slot 1. Their environment digest includes the actual
+sanitized launcher environment after the inventory and leased Go paths are
+applied. It includes `PWD`, `GOCACHE`, `GOTMPDIR`, and `GOMODCACHE`; these paths
+are not normalized. A different slot or checkout path prevents reuse. Per-leg
+commands and settings are bound by the inventory and image, not this digest.
+
+Test jobs receive the recorder's non-secret environment allowlist. Their home is
+`.cache/verify/job-home-v1`; Go telemetry is off there. The Go cache is shared,
+but the working directory and Go temporary directory retain their slot paths.
+Older receipts can refuse reproduction when their environment no longer matches.
+Sharing identifies unreadable executable tools by file metadata. `verify explain`
+lists those tools; their executable contents have not been read.
+
+This stage refuses computed subtest names it cannot resolve without running the
+parent. On other filesystems, it uses an unsealed live-tree fallback with an
+advisory lock. Writers can ignore that lock, and the result cannot serve as a
+full check, proof anchor, or commit acceptance.
+
+`verify watch <selector>...` watches for saves in the foreground and compiles
+the named packages at cold priority. It checks inputs before watching, but a
+test's execution time cannot disqualify a compile-only request. Each build
+has a separate two-minute limit for its packages, including admission wait.
+If Go exits with status 1 and watch has seen a newer save, it reports the
+failed build and tries the new version.
+It does not run tests or reuse the compiled binaries. Press Ctrl-C to stop it.
+
+### Measuring named runs
+
+On the development machine on 2026-11-18, looking up one bare test name
+took 726 ms with the full index and 65 ms with the requested-file search.
+Writing a burst of 512 available JSON events to the local Btrfs disk took
+608 ms with a sync per event and 5.2 ms with batched sync. These are isolated
+benchmarks (five iterations each), not speedups for the full Go suite.
+Events that arrive one at a time still need one sync each.
+
+To repeat the benchmarks from the repository root:
+
+```sh
+work="$(mktemp -d "$PWD/.cache/verify-bench.XXXXXXXX")"
+mkdir -m 700 "$work/gocache" "$work/gotmp"
+GOCACHE="$work/gocache" GOTMPDIR="$work/gotmp" TMPDIR="$work/gotmp" \
+  GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 GOPROXY=off \
+  go test -p=1 -run '^$' -bench '^(BenchmarkNamedSelection|BenchmarkDurableResultStream)$' \
+  -benchtime=5x ./tools/cmd/verify ./tools/internal/verify/selector
+```
+
+For end-to-end timing, warm the launcher first, use the same selectors and
+budget with `run --fresh`, and check the receipt for the tests that ran. Compare
+elapsed time separately from selection, capture, and trust generation. For
+`TestCloneObjectKeepsNilAndEmptyApart`, the initial fresh run took 19.37 s
+and the final run took 13.15 s. Two intermediate runs took 13.43 s and
+19.96 s. Snapshot and trust preparation varied enough to mask the saving
+in selection; one before-and-after pair is not a suite-wide estimate.

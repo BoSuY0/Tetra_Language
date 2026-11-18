@@ -311,30 +311,26 @@ func sortInterproceduralSCCsCalleeFirst(
 			dependencyCount[callerSCC]++
 		}
 	}
-	ready := []int(nil)
+	// raw is sorted by key and components share no function, so their keys
+	// differ and a smaller index is a smaller key. The ready component with the
+	// smallest key is then the one with the smallest index, and indexes
+	// appended in rising order already form a min-heap.
+	ready := interproceduralReadySCCs(nil)
 	for i, count := range dependencyCount {
 		if count == 0 {
 			ready = append(ready, i)
 		}
 	}
-	sortInterproceduralSCCIndexes(raw, ready)
 	out := [][]string(nil)
 	for len(ready) > 0 {
-		current := ready[0]
-		ready = ready[1:]
+		current := ready.pop()
 		out = append(out, append([]string(nil), raw[current]...))
-		dependentIDs := make([]int, 0, len(dependents[current]))
 		for dependent := range dependents[current] {
-			dependentIDs = append(dependentIDs, dependent)
-		}
-		sortInterproceduralSCCIndexes(raw, dependentIDs)
-		for _, dependent := range dependentIDs {
 			dependencyCount[dependent]--
 			if dependencyCount[dependent] == 0 {
-				ready = append(ready, dependent)
+				ready.push(dependent)
 			}
 		}
-		sortInterproceduralSCCIndexes(raw, ready)
 	}
 	nodeSCC := map[string]int{}
 	for i, scc := range out {
@@ -345,14 +341,44 @@ func sortInterproceduralSCCsCalleeFirst(
 	return out, nodeSCC
 }
 
-func sortInterproceduralSCCIndexes(raw [][]string, indexes []int) {
-	sort.Slice(indexes, func(i, j int) bool {
-		return interproceduralSCCKey(
-			raw[indexes[i]],
-		) < interproceduralSCCKey(
-			raw[indexes[j]],
-		)
-	})
+// interproceduralReadySCCs is a min-heap of component indexes.
+type interproceduralReadySCCs []int
+
+func (h *interproceduralReadySCCs) push(index int) {
+	heap := append(*h, index)
+	for at := len(heap) - 1; at > 0; {
+		parent := (at - 1) / 2
+		if heap[parent] <= heap[at] {
+			break
+		}
+		heap[parent], heap[at] = heap[at], heap[parent]
+		at = parent
+	}
+	*h = heap
+}
+
+func (h *interproceduralReadySCCs) pop() int {
+	heap := *h
+	smallest := heap[0]
+	last := len(heap) - 1
+	heap[0] = heap[last]
+	heap = heap[:last]
+	for at := 0; ; {
+		child := 2*at + 1
+		if child >= last {
+			break
+		}
+		if child+1 < last && heap[child+1] < heap[child] {
+			child++
+		}
+		if heap[at] <= heap[child] {
+			break
+		}
+		heap[at], heap[child] = heap[child], heap[at]
+		at = child
+	}
+	*h = heap
+	return smallest
 }
 
 func applyInterproceduralNodeFacts(

@@ -24,9 +24,11 @@ func (b *builder) optionalRootSlotDescriptorV2(name string) (string, bool) {
 		return "", false
 	}
 	info := b.types[b.typeNameForValuePath(name)]
-	if info == nil || info.Kind != semantics.TypeOptional || info.SlotCount != 3 ||
-		!plirOwnedAllocationSliceType(info.ElemType) {
+	if info == nil || info.Kind != semantics.TypeOptional {
 		return "", false
+	}
+	if info.SlotCount != 3 || !plirOwnedAllocationSliceType(info.ElemType) {
+		return b.optionalRootEnumSlotDescriptorV16(name, info)
 	}
 	shape := releaseDataflowSumShapeIDV2(releasecontract.ReleaseLayoutOptional, info.Name, 1)
 	id := ""
@@ -73,6 +75,7 @@ func (b *builder) optionalRootNeedsGuardedSlotV2(root *frontend.LetStmt) bool {
 		return false
 	}
 	assigned := false
+	declaredBranch, branchDepth := 0, 0
 	var walk func([]frontend.Stmt, *frontend.LetStmt, int, int) bool
 	walk = func(
 		body []frontend.Stmt, declaration *frontend.LetStmt, declaredDepth, loopDepth int,
@@ -82,6 +85,9 @@ func (b *builder) optionalRootNeedsGuardedSlotV2(root *frontend.LetStmt) bool {
 			case *frontend.LetStmt:
 				if s.Name == root.Name {
 					declaration, declaredDepth = s, loopDepth
+					if s == root {
+						declaredBranch = branchDepth
+					}
 				}
 			case *frontend.AssignStmt:
 				target, direct := s.Target.(*frontend.IdentExpr)
@@ -90,13 +96,17 @@ func (b *builder) optionalRootNeedsGuardedSlotV2(root *frontend.LetStmt) bool {
 					if b.optionalRootConsumeReturnReplacementV4(s, root.Name) {
 						return true
 					}
-					if loopDepth > declaredDepth {
+					if loopDepth > declaredDepth || b.optionalRootBranchSlotV16(root, s) &&
+						branchDepth > declaredBranch {
 						return true
 					}
 				}
 			case *frontend.IfStmt:
-				if walk(s.Then, declaration, declaredDepth, loopDepth) ||
-					walk(s.Else, declaration, declaredDepth, loopDepth) {
+				branchDepth++
+				carried := walk(s.Then, declaration, declaredDepth, loopDepth) ||
+					walk(s.Else, declaration, declaredDepth, loopDepth)
+				branchDepth--
+				if carried {
 					return true
 				}
 			case *frontend.IfLetStmt:
@@ -104,15 +114,22 @@ func (b *builder) optionalRootNeedsGuardedSlotV2(root *frontend.LetStmt) bool {
 				if s.Name == root.Name {
 					thenDeclaration = nil
 				}
-				if walk(s.Then, thenDeclaration, declaredDepth, loopDepth) ||
-					walk(s.Else, declaration, declaredDepth, loopDepth) {
+				branchDepth++
+				carried := walk(s.Then, thenDeclaration, declaredDepth, loopDepth) ||
+					walk(s.Else, declaration, declaredDepth, loopDepth)
+				branchDepth--
+				if carried {
 					return true
 				}
 			case *frontend.MatchStmt:
+				branchDepth++
+				carried := false
 				for _, arm := range s.Cases {
-					if walk(arm.Body, declaration, declaredDepth, loopDepth) {
-						return true
-					}
+					carried = carried || walk(arm.Body, declaration, declaredDepth, loopDepth)
+				}
+				branchDepth--
+				if carried {
+					return true
 				}
 			case *frontend.WhileStmt:
 				if walk(s.Body, declaration, declaredDepth, loopDepth+1) {
@@ -140,7 +157,7 @@ func (b *builder) optionalRootNeedsGuardedSlotV2(root *frontend.LetStmt) bool {
 	}
 	loopCarried := walk(b.fn.Decl.Body, nil, 0, 0)
 	_, absent := root.Value.(*frontend.NoneLitExpr)
-	return loopCarried || !assigned && absent
+	return loopCarried || !assigned && absent && !b.optionalRootEnumPayloadV16(root.Name)
 }
 
 func (b *builder) hasOptionalRootSlotV2(name string) bool {
@@ -163,14 +180,20 @@ func (b *builder) hasOptionalRootSlotV2(name string) bool {
 
 func (b *builder) walkOptionalRootReplacementV2(stmt *frontend.AssignStmt) bool {
 	target, direct := stmt.Target.(*frontend.IdentExpr)
-	if !direct || !b.hasOptionalRootSlotV2(target.Name) {
+	if !direct {
 		return false
+	}
+	if !b.hasOptionalRootSlotV2(target.Name) {
+		return b.walkOptionalSumRootNoneV17(stmt, target.Name)
 	}
 	name := target.Name
 	if b.optionalRootConsumeReturnReplacementV4(stmt, name) {
 		return b.walkOwnedReleaseOverwrite(stmt, name)
 	}
 	old, live := b.releaseBindingForValue(name)
+	if !live && b.walkOptionalRootRebornV17(stmt, name) {
+		return true
+	}
 	if !live || old.TypeName != b.typeNameForValuePath(name) {
 		b.setReleaseError("plir: optional root replacement has no guarded incoming slot")
 		return true
@@ -234,13 +257,10 @@ func (b *builder) produceOptionalRootSlotV2(index int, name, descriptor string) 
 		Tokens: releaseInheritedTokenBindings(b.releasePool, descriptor, birth),
 	}
 	for _, use := range op.ReleaseUses {
-		if use.Role == ReleaseUseTransfer {
-			source := b.releaseBindingByID[use.BindingID]
-			if len(source.Tokens) != 1 || len(binding.Tokens) != 1 {
-				b.setReleaseError("plir: optional root payload needs exactly one allocation token")
-				return
-			}
-			binding.Tokens[0].Allocation = source.Tokens[0].Allocation
+		if use.Role == ReleaseUseTransfer &&
+			!optionalRootCopyPayloadTokensV16(b.releaseBindingByID[use.BindingID], binding.Tokens) {
+			b.setReleaseError("plir: optional root payload needs its exact allocation tokens")
+			return
 		}
 	}
 	final, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
@@ -322,47 +342,53 @@ func optionalRootSlotAssignProofV2(
 		}
 	}
 	if target.ID == "" || target.ValueID != valueID(ValueLocal, root) ||
-		target.BirthID != op.ID+":output:0" || len(target.Tokens) != 1 ||
-		target.Tokens[0].LeafPath != "value" || target.Tokens[0].TokenOrdinal != 0 ||
-		len(target.DropFlags) != 0 || !strings.HasSuffix(target.TypeName, "?") ||
-		!plirOwnedAllocationSliceType(strings.TrimSuffix(target.TypeName, "?")) {
+		target.BirthID != op.ID+":output:0" || !optionalRootSlotTargetTokensV16(target) ||
+		len(target.DropFlags) != 0 || !strings.HasSuffix(target.TypeName, "?") {
 		return false
 	}
 	if empty {
-		return source.ID == "" && len(op.ReleaseUses) == 1 &&
-			target.Tokens[0].Allocation == (releasecontract.ReleaseAllocationRefV1{
+		if source.ID != "" || len(op.ReleaseUses) != 1 {
+			return false
+		}
+		for _, token := range target.Tokens {
+			if token.Allocation != (releasecontract.ReleaseAllocationRefV1{
 				Kind: releasecontract.ReleaseAllocationInherited,
-			})
+			}) {
+				return false
+			}
+		}
+		return true
 	}
 	if (op.Note != optionalRootRebindV2 && op.Note != optionalRootInitialPayloadV4) ||
 		source.ID == "" || len(op.ReleaseUses) != 2 ||
 		source.TypeName+"?" != target.TypeName || len(source.DropFlags) != 0 ||
-		len(source.Tokens) != 1 || source.Tokens[0].LeafPath != "" ||
-		source.Tokens[0].TokenOrdinal != 0 ||
 		!releaseOperationValueMatches(source.ValueID, op.Inputs[0]) {
 		return false
 	}
-	return source.Tokens[0].Allocation == target.Tokens[0].Allocation
+	return optionalRootPayloadTokensV16(source, target.Tokens)
 }
 
+// ops and bindings index fn.Ops and fn.ReleaseBindings by ID; the release
+// contract verifier builds both once per function and shares them.
 func verifyOptionalRootSlotSitesV2(
-	fn Function, descriptors map[string]releasecontract.ReleaseDescriptorV1,
+	fn Function,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+	ops operationIndex,
+	bindings map[string]releasecontract.ReleaseBindingV1,
 ) error {
-	bindings := map[string]releasecontract.ReleaseBindingV1{}
-	ops := map[string]Operation{}
-	for _, binding := range fn.ReleaseBindings {
-		bindings[binding.ID] = binding
-	}
-	for _, op := range fn.Ops {
-		ops[op.ID] = op
-	}
 	for _, block := range fn.Blocks {
 		for index, id := range block.Ops {
-			op := ops[id]
-			if op.Note != optionalRootEmptySlotV2 && op.Note != optionalRootRebindV2 &&
-				op.Note != optionalRootInitialPayloadV4 {
+			// Read the note in place; an unknown ID has the empty note of the
+			// zero operation. Only an optional root site is copied.
+			note := ""
+			if found := ops[id]; found != nil {
+				note = found.Note
+			}
+			if note != optionalRootEmptySlotV2 && note != optionalRootRebindV2 &&
+				note != optionalRootInitialPayloadV4 {
 				continue
 			}
+			op := ops.at(id)
 			if !fn.ExplicitMemoryRuntimeV2 {
 				return fmt.Errorf("plir verifier: %s optional root slot needs explicit v2", fn.Name)
 			}
@@ -383,7 +409,7 @@ func verifyOptionalRootSlotSitesV2(
 				descriptor.Layout.ShapeID != releaseDataflowSumShapeIDV2(
 					releasecontract.ReleaseLayoutOptional, target.TypeName, 1) ||
 				len(descriptor.Children) != 1 || descriptor.Children[0].Path != "value" ||
-				len(descriptorScopedReleaseGuardIDs(target.DescriptorID, descriptors)) != 1 {
+				!optionalRootSlotGuardsExactV16(target, descriptor, descriptors) {
 				return fmt.Errorf(
 					"plir verifier: %s optional root slot has no exact optional descriptor", fn.Name,
 				)
@@ -406,7 +432,7 @@ func verifyOptionalRootSlotSitesV2(
 			if index == 0 {
 				return fmt.Errorf("plir verifier: %s optional replacement lacks old release", fn.Name)
 			}
-			previous := ops[block.Ops[index-1]]
+			previous := ops.at(block.Ops[index-1])
 			if previous.Kind != OpRelease || previous.Source != op.Source ||
 				len(previous.ReleaseUses) != 1 || previous.ReleaseUses[0].Role != ReleaseUseDrop ||
 				bindings[previous.ReleaseUses[0].BindingID].ValueID != valueID(ValueLocal, root) ||

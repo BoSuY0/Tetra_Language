@@ -5,6 +5,7 @@ package model
 type CollectionEnumElementV7 struct {
 	ElementType                      string
 	ValueBytes, FilledOffset, Stride uint32
+	SingleCaseV12                    bool `json:",omitempty"`
 	Cases                            []CollectionEnumCaseV7
 	Leaves                           []CollectionEnumLeafV7
 	ValuesV10                        []CollectionGuardedValueV10 `json:",omitempty"`

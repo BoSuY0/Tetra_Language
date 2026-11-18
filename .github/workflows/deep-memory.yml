@@ -1,0 +1,89 @@
+name: deep-memory
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "compiler/internal/buildruntime/memrt/**"
+      - "compiler/internal/lower/**"
+      - "compiler/internal/allocplan/**"
+      - "compiler/internal/plir/**"
+      - "compiler/internal/backend/**"
+      - "compiler/internal/linker/**"
+      - "compiler/internal/testkit/**"
+      - "compiler/tests/memory/**"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deep-memory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      CGO_ENABLED: "0"
+      GOAMD64: v1
+      GOEXPERIMENT: nodwarf5
+      GOTELEMETRY: "off"
+      GOTOOLCHAIN: local
+      GOCACHE: ${{ github.workspace }}/.cache/go-build-deep-memory
+      GOTMPDIR: ${{ github.workspace }}/.cache/go-tmp-deep-memory
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          sparse-checkout: |
+            /*
+            !/docs/contracts/release/
+            !/tools/roadmapexec/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: "1.26.5"
+          cache: false
+      - name: Check deep defaults
+        id: defaults
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TETRA_MEMORY_SOAK_TIER
+          mkdir -p "$GOCACHE" "$GOTMPDIR"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          target = root / "compiler/tests/memory/github_deep_defaults_ci_test.go"
+          source = root / "scripts/ci/github/deep_memory_defaults_test.go.txt"
+          overlay = Path(os.environ["RUNNER_TEMP"]) / "deep-memory-overlay.json"
+          overlay.write_text(json.dumps({"Replace": {str(target): str(source)}}))
+          PY
+          go test -json -buildvcs=false \
+            -overlay "$RUNNER_TEMP/deep-memory-overlay.json" \
+            -run '^TestGitHubDeepMemoryDefaults$' -count=1 -timeout=5m \
+            ./compiler/tests/memory 2>&1 | tee "$RUNNER_TEMP/deep-memory-test.jsonl"
+      - name: Run deep memory tests
+        id: memory
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TETRA_MEMORY_SOAK_TIER
+          go test -json -buildvcs=false -count=1 -timeout=5h \
+            ./compiler/tests/memory 2>&1 | tee -a "$RUNNER_TEMP/deep-memory-test.jsonl"
+      - name: Report failing test and commit
+        if: >-
+          ${{ failure() &&
+              (steps.defaults.outcome == 'failure' || steps.memory.outcome == 'failure') }}
+        shell: bash
+        run: |
+          python3 scripts/ci/github/report_test_failure.py \
+            --commit "$GITHUB_SHA" --log "$RUNNER_TEMP/deep-memory-test.jsonl" \
+            --summary "$GITHUB_STEP_SUMMARY"

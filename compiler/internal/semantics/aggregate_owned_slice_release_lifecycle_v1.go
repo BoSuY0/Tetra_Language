@@ -782,6 +782,9 @@ func CheckedFunctionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
 	if !ok {
 		return false
 	}
+	if ThrowingOwnedErrorLifecycleV12(fn, funcs, types) {
+		return true
+	}
 	return functionHasCanonicalAggregateOwnedSliceReleaseLifecycleV1(
 		fn.Decl,
 		sig,

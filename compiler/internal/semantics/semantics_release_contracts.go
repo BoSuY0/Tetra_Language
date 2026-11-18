@@ -167,6 +167,7 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			}
 		}
 		sig.ParamReleaseDescriptors = paramRoots
+		bindGuardedHeapSumForwardContractV12(checked, name, &sig)
 		switch {
 		case aggregateRoots[sig.ReturnType] != nil && sig.ReleaseContractLocal && !sig.Async &&
 			keepStringAggregateReturnDescriptorV7(sig, checked.Types) &&
@@ -264,6 +265,7 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		}
 		checked.FuncSigs[name] = sig
 	}
+	refineGuardedHeapSumForwardCallersV12(checked)
 	if err := mergeSemanticReleaseDescriptors(checked, derivedDescriptors); err != nil {
 		return err
 	}

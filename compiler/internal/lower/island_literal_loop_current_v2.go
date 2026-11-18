@@ -251,10 +251,7 @@ func (f *canonicalReleaseFunction) literalIslandLoopPhysicalRowV2(
 	if err != nil {
 		return bad("function wire")
 	}
-	digest, err := allocplan.LoopCurrentOwnerIRFuncDigestV1(fn)
-	if err != nil {
-		return bad("function digest")
-	}
+	digest := allocplan.LoopCurrentOwnerIRFuncWireDigestV1(wire)
 	row := allocplan.LoopCurrentOwnerPhysicalV1{
 		Schema: allocplan.LoopCurrentOwnerPhysicalSchemaV1, SourcePlanDigest: f.loopCurrentOwnerV1.Digest,
 		ReleaseABI: f.loopCurrentReleaseABIV1,

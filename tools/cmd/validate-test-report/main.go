@@ -46,8 +46,11 @@ type testReportEnvelope struct {
 const testReportArtifact = "tetra.release.v0_2_0.test-report.v1"
 
 func main() {
-	var reportPath string
+	var reportPath, sourceRoots, sourceTree, sourceTarget string
 	flag.StringVar(&reportPath, "report", "", "path to tetra test JSON or TOON report")
+	flag.StringVar(&sourceRoots, "source-roots", "", "optional source check: examples, lib, or both")
+	flag.StringVar(&sourceTree, "source-tree", ".", "checkout used for the source check")
+	flag.StringVar(&sourceTarget, "source-target", "", "canonical target used for the source check")
 	flag.Parse()
 
 	if reportPath == "" {
@@ -59,13 +62,17 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := validateTestReport(raw); err != nil {
+	var selection *sourceSelection
+	if sourceRoots != "" {
+		selection = &sourceSelection{sourceTree, sourceTarget, strings.Split(sourceRoots, ",")}
+	}
+	if err := validateTestReport(raw, selection); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func validateTestReport(raw []byte) error {
+func validateTestReport(raw []byte, selection *sourceSelection) error {
 	var report testReportEnvelope
 	if err := reportdecode.DecodeStrict(raw, &report); err != nil {
 		return err
@@ -76,7 +83,13 @@ func validateTestReport(raw []byte) error {
 	if err := unmarshalArray(report.ResultsRaw, "results", &report.Results); err != nil {
 		return err
 	}
-	return validateTestReportCounts(report)
+	if err := validateTestReportCounts(report); err != nil {
+		return err
+	}
+	if selection != nil {
+		return validateSourceTests(*selection, report)
+	}
+	return nil
 }
 
 func unmarshalArray[T any](raw json.RawMessage, field string, out *[]T) error {
@@ -125,10 +138,13 @@ func validateTestReportCounts(report testReportEnvelope) error {
 			)
 		}
 		seenResults[resultKey] = true
-		if seenFunctions[result.FunctionName] {
+		// Every case builds a separate runner. Indices and generated names
+		// restart in each source file.
+		functionKey := result.Filename + "\x00" + result.FunctionName
+		if seenFunctions[functionKey] {
 			return fmt.Errorf("duplicate test function %s", result.FunctionName)
 		}
-		seenFunctions[result.FunctionName] = true
+		seenFunctions[functionKey] = true
 		if indicesByFile[result.Filename] == nil {
 			indicesByFile[result.Filename] = map[int]bool{}
 		}

@@ -50,7 +50,7 @@ func TestKernelStaticCandidateV7RemapsOnlyOriginalTrimBridge(t *testing.T) {
 		}
 	}
 	before, after := oldUnits[1].Object, newUnits[1].Object
-	if len(before.Code) != 276718 || len(newUnits[1].Sites) != 73 {
+	if len(before.Code) != 278142 || len(newUnits[1].Sites) != 73 {
 		t.Fatal("frozen KernelCombined Code or privileged-site inventory changed")
 	}
 	if len(before.Code) != len(after.Code) || !bytes.Equal(before.Code[:90], after.Code[:90]) ||

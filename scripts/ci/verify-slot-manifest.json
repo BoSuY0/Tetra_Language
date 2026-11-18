@@ -1,0 +1,21 @@
+{
+  "schema": "tetra.verify.slot-manifest.v1",
+  "ignored_inputs": ["tetra", "t", "graphify-out/graph.json", ".codegraph"],
+  "full_ignored_inputs": [".codegraph-tool"],
+  "scratch": [".cache", ".tetra_cache", "reports/surface-ui-production-audit"],
+  "writable_input_exceptions": [".cache/.ignore"],
+  "seeds": [
+    {
+      "path": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/.authority-publication.v1.lock",
+      "contents": "tetra.authority-publication-lock.v1\n",
+      "mode": 384
+    }
+  ],
+  "unsupported_writers": [],
+  "pin_groups": [
+    {
+      "package": "./compiler/tests/semantics",
+      "file_pattern": "compiler/tests/semantics/surface_*_test.go"
+    }
+  ]
+}

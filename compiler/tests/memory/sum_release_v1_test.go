@@ -150,6 +150,15 @@ func main() -> Int uses alloc, mem:
     x = make_u8(3)
     return 0
 `},
+		// A builtin birth stored straight into the slot, then a branch reset:
+		// the guarded slot releases the entry generation only when present.
+		{"none_in_one_branch", `func main() -> Int uses alloc, mem:
+    var x: []u8? = make_u8(2)
+    let n: Int = 3
+    if n > 2:
+        x = none
+    return 0
+`},
 		{"optional_move_then_overwrite", `func main() -> Int uses alloc, mem:
     var x: []u8? = make_u8(2)
     let y: []u8? = x
@@ -470,13 +479,6 @@ func buildSumReleaseErrorV1(t *testing.T, name, source string, v2 bool) error {
 // moved sum no longer owns the leaves it handed over.
 func TestSumReleaseBoundariesV1(t *testing.T) {
 	for _, test := range []struct{ name, source, want string }{
-		{"none_in_one_branch", `func main() -> Int uses alloc, mem:
-    var x: []u8? = make_u8(2)
-    let n: Int = 3
-    if n > 2:
-        x = none
-    return 0
-`, "owned allocation 'x.value' is not released on every path"},
 		{"called_enum_double_drop", calledSumReleaseV1 + `func main() -> Int uses alloc, mem:
     let r: R = choose(1)
     drop(r)

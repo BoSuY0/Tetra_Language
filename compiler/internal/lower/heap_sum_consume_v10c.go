@@ -151,7 +151,7 @@ func (f *canonicalReleaseFunction) heapSumWholeCallTokensV10c(
 			continue
 		}
 		path := strings.ReplaceAll(token.Lane.LeafPath, "/", ".")
-		leaf, found := canonicalReleaseLeafForPath(binding.leaves, path)
+		leaf, found := heapSumReleaseLeafV12(binding, path)
 		load := fn.Instrs[index-len(tokens)+i]
 		if !found || seen[path] || token.Lane.Kind != callabi.OwnerTokenLaneAuthorityV1 ||
 			load.Kind != ir.IRLoadLocal || load.Local != leaf.tokenLocal ||
@@ -177,7 +177,7 @@ func (l *lowerer) heapSumEntryTokenV10c(root, path string) (int, bool) {
 				f.descriptors[binding.binding.DescriptorID], f.sourceCheckedProgramV1) {
 				continue
 			}
-			leaf, found := canonicalReleaseLeafForPath(binding.leaves, path)
+			leaf, found := heapSumReleaseLeafV12(binding, path)
 			return leaf.tokenLocal, found && leaf.tokenLocal >= 0 &&
 				f.tokenLocals[leaf.tokenValueID] == leaf.tokenLocal
 		}
@@ -235,7 +235,7 @@ func (f *canonicalReleaseFunction) heapSumForwardReturnV10c(
 					return false
 				}
 				path := strings.ReplaceAll(slot.Token.LeafPath, "/", ".")
-				leaf, found := canonicalReleaseLeafForPath(binding.leaves, path)
+				leaf, found := heapSumReleaseLeafV12(binding, path)
 				if !found || seen[path] ||
 					!canonicalIslandInputSlotLocalV2(fn, index, leaf.tokenLocal, depth) {
 					return false

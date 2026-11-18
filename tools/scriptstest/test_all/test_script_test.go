@@ -9,6 +9,12 @@ import (
 	"testing"
 )
 
+const fakeGoRootQuery = `if [[ "${1-} ${2-}" == "env GOROOT" ]]; then
+  printf '%s\n' "${TETRA_TEST_GOROOT:-$(dirname "$(dirname "$0")")}"
+  exit 0
+fi
+`
+
 func writePassingPython(t *testing.T, binDir string) {
 	t.Helper()
 	if err := os.WriteFile(
@@ -88,8 +94,8 @@ exit 0
 	goLog := filepath.Join(root, "go.log")
 	pythonLog := filepath.Join(root, "python.log")
 	todiumScopeLog := filepath.Join(root, "todium-scope.log")
-	if err := os.WriteFile(filepath.Join(binDir, "go"), []byte(`#!/usr/bin/env bash
-set -euo pipefail
+	if err := os.WriteFile(filepath.Join(binDir, "go"),
+		[]byte("#!/usr/bin/env bash\nset -euo pipefail\n"+fakeGoRootQuery+`
 printf '%s\n' "$*" >>"${TETRA_TEST_GO_LOG:?}"
 exit 0
 `), 0o755); err != nil {
@@ -325,7 +331,7 @@ esac
 	}
 	if err := os.WriteFile(
 		filepath.Join(binDir, "go"),
-		[]byte("#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n"),
+		[]byte("#!/usr/bin/env bash\nset -euo pipefail\n"+fakeGoRootQuery+"exit 0\n"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -429,7 +435,7 @@ exit 0
 	}
 	if err := os.WriteFile(
 		filepath.Join(binDir, "go"),
-		[]byte("#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n"),
+		[]byte("#!/usr/bin/env bash\nset -euo pipefail\n"+fakeGoRootQuery+"exit 0\n"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -479,7 +485,8 @@ func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 		"Usage: bash scripts/ci/test.sh [--frontend-focused | --knowledge-graph-focused]",
 		"--frontend-focused",
 		"--knowledge-graph-focused",
-		"go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m",
+		"TETRA_GO_SHARDS=1 opts in",
+		"go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m",
 		"go test ./compiler/internal/frontend ./compiler -run",
 		"go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m",
 	} {
@@ -494,6 +501,14 @@ func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 // value the fake go records must come from test.sh itself.
 func TestCanonicalTestScriptPinsRuntimeTrustGoToolchain(t *testing.T) {
 	root := t.TempDir()
+	goRoot := filepath.Join(root, "pinned toolchain")
+	if err := os.MkdirAll(filepath.Join(goRoot, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(goRoot, "bin", "gofmt"),
+		[]byte("#!/usr/bin/env bash\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(root, "scripts", "ci"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -519,13 +534,15 @@ esac
 echo "unexpected git command: $*" >&2
 exit 9
 `,
-		"gofmt": "#!/usr/bin/env bash\nexit 0\n",
+		"gofmt": "#!/usr/bin/env bash\necho 'used host gofmt' >&2\nexit 41\n",
 		// go build leaves a passing tetra stub for the native evidence step.
-		"go": `#!/usr/bin/env bash
-set -euo pipefail
+		"go": "#!/usr/bin/env bash\nset -euo pipefail\n" + fakeGoRootQuery + `
 printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: %s\n' \
   "${GOTOOLCHAIN-}" "${GOEXPERIMENT-}" "${CGO_ENABLED-}" "${GOAMD64-}" "$*" \
   >>"${TETRA_TEST_GO_LOG:?}"
+if [[ "${TETRA_FAIL_FMT:-0}" == 1 && "$1" == run && "$2" == ./tools/cmd/go-shard ]]; then
+  exit 19
+fi
 if [[ "$1" == build ]]; then
   while [[ $# -gt 1 ]]; do
     if [[ "$1" == -o ]]; then
@@ -548,11 +565,29 @@ exit 0
 		root,
 		root,
 		"scripts/ci/test.sh",
-		[]string{"TETRA_TEST_GO_LOG=" + goLog},
+		[]string{"TETRA_TEST_GO_LOG=" + goLog, "TETRA_GO_SHARDS=1",
+			"TETRA_TEST_GOROOT=" + goRoot},
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("canonical target failed: %v\n%s", err, out)
 	}
+	assertShardCleanup := func() {
+		t.Helper()
+		paths, err := filepath.Glob(filepath.Join(root, ".cache", "go-shard-*"))
+		if err != nil || len(paths) != 0 {
+			t.Fatalf("shard outputs were not cleaned: %v, %v", paths, err)
+		}
+	}
+	assertShardCleanup()
+	failure := newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+		"TETRA_TEST_GO_LOG=" + filepath.Join(root, "go-failure.log"),
+		"TETRA_TEST_GOROOT=" + goRoot,
+		"TETRA_GO_SHARDS=1", "TETRA_FAIL_FMT=1",
+	})
+	if out, err := failure.CombinedOutput(); err == nil {
+		t.Fatalf("failing shard runner passed:\n%s", out)
+	}
+	assertShardCleanup()
 	rawLog, err := os.ReadFile(goLog)
 	if err != nil {
 		t.Fatalf("read go log: %v", err)
@@ -579,7 +614,7 @@ exit 0
 	}
 	for _, want := range []string{
 		"run -buildvcs=false ./tools/cmd/validate/line-length",
-		"test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=45m",
+		"run ./tools/cmd/go-shard --out ",
 		"build -buildvcs=false -o ",
 		"run -buildvcs=false ./tools/cmd/validate-linux-native-targets",
 	} {
@@ -590,6 +625,9 @@ exit 0
 		if !found {
 			t.Fatalf("canonical target has no pinned go call %q; calls:\n%s", want, rawLog)
 		}
+	}
+	if !strings.Contains(string(rawLog), " ./... ./compiler/... ./cli/... ./tools/...\n") {
+		t.Fatalf("sharded target does not cover every workspace module:\n%s", rawLog)
 	}
 
 	const cgoPrefix = "test ./compiler ./compiler/tests/memory -run ^("
@@ -620,6 +658,23 @@ exit 0
 		if !strings.Contains(sources.String(), "\nfunc "+name+"(t *testing.T) {") {
 			t.Fatalf("cgo refusal test %s is not in ./compiler or ./compiler/tests/memory", name)
 		}
+	}
+	undoLog := filepath.Join(root, "go-undo.log")
+	undo := newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+		"TETRA_TEST_GO_LOG=" + undoLog,
+		"TETRA_TEST_GOROOT=" + goRoot,
+	})
+	if out, err := undo.CombinedOutput(); err != nil {
+		t.Fatalf("default canonical target failed: %v\n%s", err, out)
+	}
+	undoRaw, err := os.ReadFile(undoLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(undoRaw),
+		"test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m") ||
+		strings.Contains(string(undoRaw), "run ./tools/cmd/go-shard --out ") {
+		t.Fatalf("default target ran unexpected Go commands:\n%s", undoRaw)
 	}
 }
 

@@ -127,7 +127,7 @@ func (p *closureProgramV7) refuseUnprovedClosureStorageV10() error {
 		check = func(expr frontend.Expr) (frontend.Expr, error) {
 			if call, direct := expr.(*frontend.CallExpr); direct && collectionNewBuiltinV1(call.Name) {
 				for _, ref := range call.TypeArgs {
-					if c.erasedStorageTypeV8(ref) {
+					if c.erasedStorageTypeV8(ref) && !c.closureCollectionElementProofV12(ref) {
 						return nil, lifetimeDiagnosticf(call.At,
 							"closure fields in collections need guarded struct-field "+
 								"element release and transfer layout")
@@ -142,7 +142,8 @@ func (p *closureProgramV7) refuseUnprovedClosureStorageV10() error {
 					!c.closureStorageUsedV10(param.Type, map[string]bool{}) {
 					continue
 				}
-				if param.Ownership == "consume" || param.Ownership == "inout" {
+				if param.Ownership == "consume" && !c.closureCollectionTransportParamV16(param) ||
+					param.Ownership == "inout" {
 					return lifetimeDiagnosticf(param.At,
 						"closure aggregate consume or inout parameters need a guarded whole-root "+
 							"entry proof; use borrow")

@@ -45,7 +45,7 @@ func collectionOptionalElementLayoutV4(
 	next := layout.FilledOffset + 8
 	for _, leaf := range leaves {
 		leafType := types[leaf.TypeName]
-		if !ownedAllocationSliceType(leaf.TypeName) || leafType == nil || leafType.SlotCount != 2 ||
+		if !collectionOptionalLeafTypeV4(leaf.TypeName) || leafType == nil || leafType.SlotCount != 2 ||
 			len(leaf.Guards) != 1 ||
 			leaf.Guards[0].Kind != releasecontract.ReleaseGuardOptionalPresent ||
 			leaf.Guards[0].Path != "" || leaf.Guards[0].Offset != info.SlotCount-1 {
@@ -75,7 +75,7 @@ func admitCollectionOptionalElementV4(
 	info *TypeInfo, types map[string]*TypeInfo, explicit bool,
 ) bool {
 	if !explicit || info == nil || info.Kind != TypeOptional || info.SlotCount != 3 ||
-		!ownedAllocationSliceType(info.ElemType) {
+		!collectionOptionalLeafTypeV4(info.ElemType) {
 		return false
 	}
 	guarded, err := collectionOptionalElementLayoutV4(info.Name, types)
@@ -145,4 +145,11 @@ func CollectionOptionalReleaseDescriptorV4(
 		}
 	}
 	return proof.Root.DescriptorID, nil
+}
+
+// collectionOptionalLeafTypeV4 names the payloads an optional collection slot
+// may own: an owned allocation slice, or on this explicit V2 layout a String,
+// whose `.copy()` birth owns its bytes exactly like a []u8 does.
+func collectionOptionalLeafTypeV4(typeName string) bool {
+	return ownedAllocationSliceType(typeName) || typeName == "str"
 }

@@ -110,7 +110,8 @@ func inoutSliceWrittenV2(body []frontend.Stmt, name string) bool {
 }
 
 func InoutBareOwnedSliceReleaseV2(program *CheckedProgram, name string, index int) bool {
-	for _, fn := range program.Funcs {
+	for i := range program.Funcs {
+		fn := &program.Funcs[i]
 		if fn.Name == name {
 			return fn.ExplicitMemoryRuntimeV2 && fn.InoutOwnedSlicesV2[index] &&
 				InoutOwnedReleaseWritebackV1(program.FuncSigs[name], index)

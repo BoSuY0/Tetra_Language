@@ -19,6 +19,30 @@ type islandTraceBirthV2 struct {
 	releases, drains                     int
 }
 
+type islandTraceBirthsV2 struct {
+	all        []*islandTraceBirthV2
+	unbalanced int // Births whose release count is not exactly one.
+}
+
+func (births *islandTraceBirthsV2) add(birth *islandTraceBirthV2) {
+	births.all = append(births.all, birth)
+	births.unbalanced++
+}
+
+func (births *islandTraceBirthsV2) release(birth *islandTraceBirthV2) {
+	birth.releases++
+	switch birth.releases {
+	case 1:
+		births.unbalanced--
+	case 2:
+		births.unbalanced++
+	}
+}
+
+func (births *islandTraceBirthsV2) canDrain() bool {
+	return births.unbalanced == 0
+}
+
 const islandTraceFatalMessageV2 = "island_resource_exhausted\n"
 
 type islandTraceFatalV2 struct {
@@ -93,7 +117,7 @@ func requireIslandNativeResultV2(
 	if err := syscall.PtraceSetOptions(process.Pid, syscall.PTRACE_O_TRACESYSGOOD); err != nil {
 		t.Fatal(err)
 	}
-	var births []*islandTraceBirthV2
+	var births islandTraceBirthsV2
 	latest := make(map[uint64]*islandTraceBirthV2)
 	pendingMaps := make(map[uint64]uint64)
 	entry := true
@@ -157,7 +181,7 @@ func requireIslandNativeResultV2(
 					generation: binary.LittleEndian.Uint64(header[16:24]),
 				}
 				latest[base] = birth
-				births = append(births, birth)
+				births.add(birth)
 				delete(pendingMaps, base)
 			}
 			pendingFatalWrite = false
@@ -201,10 +225,8 @@ func requireIslandNativeResultV2(
 						t.Fatal("Island close did not match birth geometry")
 					}
 					if birth.debug && pending.Orig_rax == syscall.SYS_MUNMAP {
-						for _, live := range births {
-							if live.releases != 1 {
-								t.Fatal("retained drain preceded an Island release")
-							}
+						if !births.canDrain() {
+							t.Fatal("retained drain preceded an Island release")
 						}
 						drainStarted = true
 						birth.drains++
@@ -212,7 +234,7 @@ func requireIslandNativeResultV2(
 						if (pending.Orig_rax == syscall.SYS_MPROTECT) != birth.debug {
 							t.Fatal("Island close profile did not match birth")
 						}
-						birth.releases++
+						births.release(birth)
 					}
 				}
 				if pending.Orig_rax == syscall.SYS_MUNMAP {
@@ -230,17 +252,17 @@ func requireIslandNativeResultV2(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateIslandNativeTraceV2(births, exit, out, errorOut,
+	if err := validateIslandNativeTraceV2(births.all, exit, out, errorOut,
 		wantExit, wantStderr, fatal); err != nil {
 		t.Fatal(err)
 	}
 	if fatal != nil {
 		t.Logf("Island fatal exit=70 births=%d births_after_fatal=0 repeated_releases=0 exit_group=70",
-			len(births))
+			len(births.all))
 		return
 	}
 	t.Log(fmt.Sprintf("Island native exit=%d births=%d released_once=%d",
-		exit, len(births), len(births)))
+		exit, len(births.all), len(births.all)))
 }
 
 func validateIslandNativeTraceV2(

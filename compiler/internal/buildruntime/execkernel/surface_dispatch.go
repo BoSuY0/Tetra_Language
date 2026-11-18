@@ -1,7 +1,6 @@
 package execkernel
 
 import (
-	"bytes"
 	"fmt"
 
 	"tetra_language/compiler/internal/format/tobj"
@@ -40,19 +39,21 @@ func BuildSurfaceDispatchObjectV1(
 	if target != "linux-x64" {
 		return nil, fmt.Errorf("EXECDISPATCH1001 Surface dispatch requires linux-x64, got %q", target)
 	}
-	if !bytes.Equal(programRegistry, surfaceProgramDispatchRegistryV1) {
-		return nil, fmt.Errorf("EXECDISPATCH1002 exact Surface program registry is required")
-	}
 	profile, err := ParseProgramDispatchRegistryV1(programRegistry)
 	if err != nil {
 		return nil, err
 	}
+	baseProfile, err := ParseProgramDispatchRegistryV1(surfaceProgramDispatchRegistryV1)
+	if err != nil {
+		return nil, fmt.Errorf("EXECDISPATCH1002 invalid compiler Surface registry: %w", err)
+	}
 	if profile.SurfaceEntryCount != 3 || profile.ActorEntryCount != 0 ||
-		len(profile.Entries) != 3 || profile.MaximumSurfaceLanes != 4 {
+		len(profile.Entries) != len(baseProfile.Entries) ||
+		profile.MaximumSurfaceLanes != 4 {
 		return nil, fmt.Errorf("EXECDISPATCH1003 Surface registry closure mismatch")
 	}
 	for index, entry := range profile.Entries {
-		if entry.EntryID != uint32(index+1) || entry.Kind != 1 || entry.MaximumLanes != 4 {
+		if entry != baseProfile.Entries[index] {
 			return nil, fmt.Errorf("EXECDISPATCH1003 Surface registry row %d mismatch", index)
 		}
 	}

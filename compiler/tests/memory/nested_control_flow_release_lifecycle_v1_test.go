@@ -339,7 +339,8 @@ func TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "nested-release-proof", `
+	parallelSoakV13(t)
+	binaryPath, err := buildBlockLocalSource(t, "nested-release-proof", soakSourceV19(`
 enum Kind:
     case small
     case big
@@ -350,7 +351,7 @@ uses alloc, mem:
     let j: Kind = Kind.big
     var index: Int = 0
     var total: Int = 0
-    while index < 2000000:
+    while index < {{SOAK_ROUNDS}}:
         var a: []u8 = core.make_u8(4096)
         a[0] = 7
         let n: Int = match k:
@@ -365,20 +366,20 @@ uses alloc, mem:
         total = total + n
         drop(a)
         index = index + 1
-    return total - 14000000
-`)
+    return total - {{SOAK_ROUNDS}} * 7
+`))
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(nested pressure): %v", err)
 	}
 	// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 	// allocator and runtime variation, not for a leak, which would be three
 	// orders of magnitude larger.
-	const maxResidentKB = 72 * 1024
-	runIsolatedNativeRSSV1(t, "nested flow under 4 GB cap", binaryPath,
-		4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(72 * 1024)
+	runTieredSoakRSSV19(t, "nested flow under address-space cap", binaryPath,
+		soakVirtualLimitV19(4000000), maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 

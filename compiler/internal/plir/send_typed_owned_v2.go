@@ -140,11 +140,12 @@ func verifySendTypedOwnedOperationsV2(prog *Program) error {
 		for _, value := range fn.Values {
 			valueTypes[value.ID] = value.Type
 		}
-		for _, op := range fn.Ops {
-			witness := op.SendTypedOwnedV2
+		for position := range fn.Ops {
+			witness := fn.Ops[position].SendTypedOwnedV2
 			if witness == nil {
 				continue
 			}
+			op := fn.Ops[position]
 			fact := witness.Fact
 			descriptor, known := descriptors[fact.DescriptorID]
 			valid := witness.ExplicitV2 && known && fact.TypeName != "" &&
