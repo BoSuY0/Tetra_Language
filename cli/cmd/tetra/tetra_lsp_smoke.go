@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/outputformat"
 	"time"
 )
@@ -199,10 +201,11 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 				}
 				continue
 			}
-			analysis := compiler.AnalyzeLSPSource(
-				[]byte(params.TextDocument.Text),
-				params.TextDocument.URI,
-			)
+			analysis, err := analyzeLSPDocument(params.TextDocument.Text, params.TextDocument.URI)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			openDocs[params.TextDocument.URI] = lspOpenDocument{
 				Text:     params.TextDocument.Text,
 				Analysis: analysis,
@@ -234,7 +237,11 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 				continue
 			}
 			text := params.ContentChanges[len(params.ContentChanges)-1].Text
-			analysis := compiler.AnalyzeLSPSource([]byte(text), params.TextDocument.URI)
+			analysis, err := analyzeLSPDocument(text, params.TextDocument.URI)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			openDocs[params.TextDocument.URI] = lspOpenDocument{
 				Text:     text,
 				Analysis: analysis,
@@ -646,6 +653,15 @@ func lspDiagnostics(diags []compiler.Diagnostic, text string) []map[string]any {
 		})
 	}
 	return out
+}
+
+func analyzeLSPDocument(text, uri string) (analysis compiler.LSPAnalysis, err error) {
+	lease, err := compilergate.Enter(context.Background(), "cli.lsp.document")
+	if err != nil {
+		return analysis, err
+	}
+	defer lease.Finish(&err)
+	return compiler.AnalyzeLSPSource([]byte(text), uri), nil
 }
 
 func lspDocumentSymbols(analysis compiler.LSPAnalysis, text string) []map[string]any {

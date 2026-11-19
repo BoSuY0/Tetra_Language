@@ -869,7 +869,12 @@ func buildFileWithStatsOptAndBoundIntelSelection(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
 	bound buildnative.BoundIntelCodegenSelection,
-) (*BuildStats, error) {
+) (stats *BuildStats, err error) {
+	op, err := beginCompilerOperation("compiler.build.intel")
+	if err != nil {
+		return nil, err
+	}
+	defer op.Finish(&err)
 	if bound == nil {
 		return nil, fmt.Errorf("compiler: missing bound Intel codegen selection")
 	}
@@ -877,7 +882,7 @@ func buildFileWithStatsOptAndBoundIntelSelection(
 	if err != nil {
 		return nil, err
 	}
-	stats, err := buildFileWithStatsOptAndCodegenSelection(
+	stats, err = op.buildFile(
 		inputPath,
 		outputPath,
 		target,
@@ -8242,7 +8247,12 @@ func IsSourceFile(path string) bool {
 
 // ---- interface.go ----
 
-func GenerateInterfaceFile(inputPath string) ([]byte, error) {
+func GenerateInterfaceFile(inputPath string) (result []byte, err error) {
+	op, err := beginCompilerOperation("compiler.interface.file")
+	if err != nil {
+		return nil, err
+	}
+	defer op.Finish(&err)
 	entryledger.Unrecordable("GenerateInterfaceFile", "entry replay is not implemented")
 	raw, err := os.ReadFile(inputPath)
 	if err != nil {
@@ -8276,7 +8286,12 @@ func GenerateInterfaceFile(inputPath string) ([]byte, error) {
 	return GenerateInterfaceFromCheckedProgram(file, checked)
 }
 
-func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
+func GenerateInterfaceFromSource(src []byte, filename string) (result []byte, err error) {
+	op, err := beginCompilerOperation("compiler.interface.source")
+	if err != nil {
+		return nil, err
+	}
+	defer op.Finish(&err)
 	entryledger.Unrecordable("GenerateInterfaceFromSource", "entry replay is not implemented")
 	file, err := frontend.ParseFile(src, filename)
 	if err != nil {
@@ -11039,7 +11054,12 @@ type LSPAnalysis struct {
 	Hovers      []LSPHover   `json:"hovers"`
 }
 
-func AnalyzeLSPFile(path string) (LSPAnalysis, error) {
+func AnalyzeLSPFile(path string) (result LSPAnalysis, err error) {
+	op, err := beginCompilerOperation("compiler.lsp.file")
+	if err != nil {
+		return LSPAnalysis{}, err
+	}
+	defer op.Finish(&err)
 	entryledger.Unrecordable("AnalyzeLSPFile", "entry replay is not implemented")
 	raw, err := os.ReadFile(path)
 	if err != nil {

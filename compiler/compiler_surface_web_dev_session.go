@@ -33,21 +33,35 @@ type SurfaceWebDevBuildSession struct {
 	compilerSession *IncrementalBuildSession
 }
 
-func NewSurfaceWebDevBuildSession(inputPath, outputPath string, opt BuildOptions) (*SurfaceWebDevBuildSession, *BuildStats, error) {
-	entryledger.Unrecordable("NewSurfaceWebDevBuildSession", "session state is not replayable")
-	compilerSession := NewIncrementalBuildSession()
-	stats, err := compilerSession.BuildFileWithStatsOpt(inputPath, outputPath, "wasm32-web", opt)
+func NewSurfaceWebDevBuildSession(inputPath, outputPath string, opt BuildOptions) (
+	session *SurfaceWebDevBuildSession, stats *BuildStats, err error,
+) {
+	op, err := beginCompilerOperation("compiler.web-dev.start")
 	if err != nil {
 		return nil, nil, err
 	}
-	session := &SurfaceWebDevBuildSession{inputPath: inputPath, opt: opt, compilerSession: compilerSession}
+	defer op.Finish(&err)
+	entryledger.Unrecordable("NewSurfaceWebDevBuildSession", "session state is not replayable")
+	compilerSession := NewIncrementalBuildSession()
+	stats, err = op.buildIncremental(compilerSession, inputPath, outputPath, "wasm32-web", opt)
+	if err != nil {
+		return nil, nil, err
+	}
+	session = &SurfaceWebDevBuildSession{
+		inputPath: inputPath, opt: opt, compilerSession: compilerSession,
+	}
 	if err := session.refresh(outputPath, stats); err != nil {
 		return nil, nil, err
 	}
 	return session, stats, nil
 }
 
-func (s *SurfaceWebDevBuildSession) Rebuild(outputPath string) (*BuildStats, error) {
+func (s *SurfaceWebDevBuildSession) Rebuild(outputPath string) (stats *BuildStats, err error) {
+	op, err := beginCompilerOperation("compiler.web-dev.rebuild")
+	if err != nil {
+		return nil, err
+	}
+	defer op.Finish(&err)
 	entryledger.Unrecordable("SurfaceWebDevBuildSession.Rebuild", "session state is not replayable")
 	if s == nil || s.inputPath == "" || len(s.previousSource) == 0 || len(s.previousApp) == 0 {
 		return nil, fmt.Errorf("surface Web dev session is not initialized")
@@ -84,7 +98,7 @@ func (s *SurfaceWebDevBuildSession) Rebuild(outputPath string) (*BuildStats, err
 		if s.compilerSession == nil {
 			return nil, fmt.Errorf("surface Web dev session has no incremental compiler")
 		}
-		stats, err := s.compilerSession.BuildFileWithStatsOpt(s.inputPath, outputPath, "wasm32-web", s.opt)
+		stats, err := op.buildIncremental(s.compilerSession, s.inputPath, outputPath, "wasm32-web", s.opt)
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +120,7 @@ func (s *SurfaceWebDevBuildSession) Rebuild(outputPath string) (*BuildStats, err
 	}, os.Rename); err != nil {
 		return nil, err
 	}
-	stats := &BuildStats{
+	stats = &BuildStats{
 		CacheHits:         append([]string(nil), s.previousModules...),
 		SurfaceStateSlots: s.stateSlots, SurfaceStateSchemaSHA256: s.stateSchema,
 		SurfaceActionCount: s.actionCount, SurfaceActionSchemaSHA256: s.actionSchema,

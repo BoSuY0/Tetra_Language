@@ -2136,27 +2136,32 @@ uses alloc, capability, mem:
         return ` + tt.call + `
     return 0
 `
-		prog, err := Parse([]byte(src))
-		if err != nil {
-			return fmt.Errorf("%s parse: %w", tt.name, err)
-		}
-		_, err = Check(prog)
-		if err == nil {
-			return fmt.Errorf("%s accepted invalid atomic builtin %s", tt.name, tt.call)
-		}
-		if !strings.Contains(err.Error(), tt.want) {
-			return fmt.Errorf(
-				"%s diagnostic = %q, want %q",
-				tt.name,
-				err.Error(),
-				tt.want,
-			)
+		if err := checkAtomicSourceDiagnostic(src, tt.name, tt.call, tt.want); err != nil {
+			return err
 		}
 	}
 	if tgt.MaxAtomicWidthBits < 64 {
 		if err := checkAtomicUnsupportedWidthDiagnostic(tgt); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func checkAtomicSourceDiagnostic(source, name, call, want string) (err error) {
+	op, err := beginCompilerOperation("compiler.native.atomic-diagnostic")
+	if err != nil {
+		return err
+	}
+	defer op.Finish(&err)
+	prog, err := Parse([]byte(source))
+	if err != nil {
+		return fmt.Errorf("%s parse: %w", name, err)
+	}
+	if _, err := Check(prog); err == nil {
+		return fmt.Errorf("%s accepted invalid atomic builtin %s", name, call)
+	} else if !strings.Contains(err.Error(), want) {
+		return fmt.Errorf("%s diagnostic = %q, want %q", name, err.Error(), want)
 	}
 	return nil
 }

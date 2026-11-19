@@ -111,6 +111,18 @@ func NewIncrementalBuildSession() *IncrementalBuildSession {
 func (s *IncrementalBuildSession) BuildFileWithStatsOpt(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
+) (stats *BuildStats, err error) {
+	op, err := beginCompilerOperation("compiler.incremental")
+	if err != nil {
+		return nil, err
+	}
+	defer op.Finish(&err)
+	return op.buildIncremental(s, inputPath, outputPath, target, opt)
+}
+
+func (op compilerOperation) buildIncremental(
+	s *IncrementalBuildSession, inputPath, outputPath, target string,
+	opt BuildOptions,
 ) (stats *BuildStats, buildErr error) {
 	if entryledger.Enabled() {
 		release, fresh := entryledger.AcquireIncrementalSession(s)
@@ -164,7 +176,7 @@ func (s *IncrementalBuildSession) BuildFileWithStatsOpt(
 		return stats, nil
 	}
 	if target != "wasm32-web" {
-		return BuildFileWithStatsOpt(inputPath, outputPath, target, opt)
+		return op.buildFile(inputPath, outputPath, target, opt, nil)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
