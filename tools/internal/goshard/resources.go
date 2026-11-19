@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,8 +109,11 @@ func parseCPUList(value string) ([]int, error) {
 				return nil, fmt.Errorf("invalid CPU list %q", value)
 			}
 		}
-		for cpu := first; cpu <= last; cpu++ {
+		for cpu := first; ; cpu++ {
 			cpus = append(cpus, cpu)
+			if cpu == last {
+				break
+			}
 		}
 	}
 	return cpus, nil
@@ -195,9 +199,16 @@ func sortSlowFirst(cores []*cpuCore) {
 
 // Each exact observer and its child share one logical CPU. Leave its siblings
 // idle within this run: a busy sibling would share that core's execution time.
-func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64) (native, regular []int, err error) {
-	if slots < 1 || slots >= len(cores) {
-		return nil, nil, fmt.Errorf("%d exact memory slots need %d distinct cores including one for other tests; found %d", slots, slots+1, len(cores))
+func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64,
+	fixed []int,
+) (native, regular []int, err error) {
+	spare := 1
+	if len(fixed) > 0 {
+		spare = 3
+	}
+	if slots < 1 || slots > len(cores)-spare {
+		return nil, nil, fmt.Errorf("%d exact slots need %d spare physical cores; found %d total",
+			slots, spare, len(cores))
 	}
 	observed, allFreq := true, true
 	owner := make(map[int]*cpuCore)
@@ -219,6 +230,36 @@ func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64) (native,
 			observed = observed && ok
 		}
 	}
+	for _, core := range cores {
+		for _, cpu := range core.cpus {
+			if owner[cpu] != core {
+				return nil, nil, fmt.Errorf("inconsistent physical core topology for CPU %d", cpu)
+			}
+		}
+	}
+	if len(fixed) > 0 {
+		if len(fixed) != slots {
+			return nil, nil, fmt.Errorf("expected %d explicit exact CPUs; got %d", slots, len(fixed))
+		}
+		reserved := make(map[*cpuCore]bool)
+		for _, cpu := range fixed {
+			core := owner[cpu]
+			if core == nil || !slices.Contains(core.cpus, cpu) {
+				return nil, nil, fmt.Errorf("exact CPU %d is not in the allowed affinity", cpu)
+			}
+			if reserved[core] {
+				return nil, nil, fmt.Errorf("exact CPU %d repeats an already reserved physical core", cpu)
+			}
+			reserved[core] = true
+		}
+		var remaining []*cpuCore
+		for _, core := range cores {
+			if !reserved[core] {
+				remaining = append(remaining, core)
+			}
+		}
+		return slices.Clone(fixed), threadOrder(remaining), nil
+	}
 	type ranked struct {
 		core   *cpuCore
 		thread int
@@ -226,11 +267,6 @@ func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64) (native,
 	}
 	order := make([]ranked, 0, len(cores))
 	for _, core := range cores {
-		for _, cpu := range core.cpus {
-			if owner[cpu] != core {
-				return nil, nil, fmt.Errorf("inconsistent physical core topology for CPU %d", cpu)
-			}
-		}
 		thread, score := core.cpus[0], float64(core.freq)
 		if observed {
 			if !allFreq {

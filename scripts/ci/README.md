@@ -65,6 +65,19 @@ any pages swapped by the job invalidate the result. The report includes
 the job's CPU mask and swap counters. With only the memory package selected,
 one Go command builds its test binary and runs the same vet checks.
 
+Use `--pipeline-exact` to start the exact shard as soon as its own binary
+is ready. An explicit `--exact-memory-cpus` mask can raise the automatic
+width limit: give one allowed logical CPU per physical core, one per
+`--exact-memory-slots`, and leave at least three physical cores for other
+work. The mask does not change compile admission or quiet ordering.
+
+The optional `--exact-ready-first` policy also requires the historical
+exact pipeline and the audited memory test shape. It waits for the real
+Go parent barriers, then leases native CPUs in rank order to the longest
+historical leaves first. Compiler preparation stays serialized. Timing
+estimates only order the queue; the shard still requires fresh, individual
+passes and exact sample counts.
+
 `test-all.sh` is the canonical summarized release/stabilization test runner.
 There is no root-level compatibility wrapper.
 Quick mode runs the Go stage once and writes its output under the report

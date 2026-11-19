@@ -46,7 +46,7 @@ func assignMasks(jobs []shard, cfg configFile) error {
 		if err != nil {
 			return err
 		}
-		native, regular, err := exactMemoryCPUs(cores, settings.SoakCPUs, cfg.exactCPUIdle)
+		native, regular, err := exactMemoryCPUs(cores, settings.SoakCPUs, cfg.exactCPUIdle, nil)
 		if err != nil {
 			return err
 		}

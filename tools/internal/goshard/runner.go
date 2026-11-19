@@ -444,6 +444,12 @@ func Run(opts Options) (returnErr error) {
 		}
 		ready := plan[:0]
 		for i := range plan {
+			if opts.ExactReadyFirst && len(plan[i].ExactMemory) > 0 {
+				plan[i].readyLeaves, err = bindReadyMemory(plan[i], jobEnv(opts))
+				if err != nil {
+					return nil, err
+				}
+			}
 			plan[i].Binary = item.Job.Binary
 			plan[i].ApprovedSkips = settings.ApprovedSkips
 			plan[i].Light = opts.LightRSSMiB > 0 && settings.RSSMiB > 0 &&
@@ -467,7 +473,7 @@ func Run(opts Options) (returnErr error) {
 	var runErr error
 	if opts.PipelineExact {
 		completed, runErr = runExactPipeline(ctx, root, out, binaryDir, opts, &results,
-			prepJobs, memory, planPrepared, initialCPU)
+			prepJobs, memory, planPrepared, initialCPU, cfg.exactCPUSet)
 		for _, job := range prepJobs {
 			if !planned[job.Package.ImportPath] {
 				pkg := byPath[job.Package.ImportPath]

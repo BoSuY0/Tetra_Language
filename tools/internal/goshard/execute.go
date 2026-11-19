@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -291,6 +292,9 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 	for key, value := range job.Env {
 		changes[key] = value
 	}
+	if _, set := lookupEnv(jobEnv(opts), readyMemoryEnv); set || changes[readyMemoryEnv] != "" {
+		changes[readyMemoryEnv] = ""
+	}
 	var output bytes.Buffer
 	listArgs := maskedCommand(job.Mask, []string{binary, "-test.list=."})
 	_, listErr := executeWeighted(ctx, opts, min(slotNeed(job), 1), "list "+job.Package.ImportPath,
@@ -378,11 +382,33 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		changes[key] = value
 	}
 	if job.Package.ImportPath == tetraMemoryPackage {
+		if _, set := lookupEnv(jobEnv(opts), readyMemoryEnv); set || changes[readyMemoryEnv] != "" {
+			changes[readyMemoryEnv] = ""
+		}
 		changes["TETRA_MEMORY_SOAK_SLOTS"] = "1"
 		if job.Soak {
 			changes["TETRA_MEMORY_SOAK_SLOTS"] = fmt.Sprint(len(job.Mask))
 			if opts.PipelineExact {
 				changes["TETRA_MEMORY_SOAK_CPU_MASK"] = maskKey(job.Mask)
+			}
+			if opts.ExactMemoryMask != "" {
+				changes["TETRA_MEMORY_SOAK_REPORT_CPU"] = "1"
+			}
+			if len(job.readyLeaves) != 0 {
+				estimates := make(map[string]int, len(job.readyLeaves))
+				for name, evidence := range job.readyLeaves {
+					estimates[name] = evidence.millis
+				}
+				data, err := json.Marshal(estimates)
+				if err != nil {
+					_ = stream.Close()
+					result.Err = err
+					return result
+				}
+				changes[readyMemoryEnv] = string(data)
+				args = append(args, fmt.Sprintf("-test.parallel=%d", len(job.readyLeaves)+3))
+			} else if opts.ExactMemoryMask != "" {
+				args = append(args, fmt.Sprintf("-test.parallel=%d", len(job.Mask)))
 			}
 		}
 	}
@@ -454,6 +480,10 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	messages := make(map[string]string)
 	terminalCount := make(map[string]int)
 	explicit := make(map[string]string)
+	var readyAdmissions map[string]int
+	if len(job.readyLeaves) != 0 {
+		readyAdmissions = make(map[string]int)
+	}
 	var proofs map[string]*exactMemoryProof
 	if opts.ExactMemorySlots > 0 && job.Package.ImportPath == tetraMemoryPackage {
 		proofs = make(map[string]*exactMemoryProof, len(job.ExactMemory))
@@ -471,6 +501,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		}
 		if event.Action == "output" {
 			line := strings.TrimSpace(event.Output)
+			if readyAdmissions != nil && strings.HasSuffix(line, readyMemoryAdmitted) {
+				readyAdmissions[event.Test]++
+			}
 			if proofs != nil {
 				if err := observeExactMemory(proofs, event.Test, line); err != nil {
 					result.Failures = append(result.Failures, err.Error())
@@ -503,6 +536,18 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		}
 		test.ExactMemorySamples = proof.samples
 		byTest[name] = test
+	}
+	for name, evidence := range job.readyLeaves {
+		test := byTest[name]
+		if readyAdmissions[name] != 1 || terminalCount[name] != 1 || test.Outcome != "pass" ||
+			test.ExactMemorySamples != evidence.samples {
+			result.Failures = append(result.Failures, "missing or invalid exact ready-first leaf: "+name)
+		}
+	}
+	for name := range readyAdmissions {
+		if _, ok := job.readyLeaves[name]; !ok {
+			result.Failures = append(result.Failures, "unexpected exact ready-first leaf: "+name)
+		}
 	}
 	for _, test := range byTest {
 		if test.Outcome == "skip" && opts.ApproveSkip != nil {
