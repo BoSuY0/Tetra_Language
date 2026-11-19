@@ -169,6 +169,8 @@ func run(args []string) int {
 		return draftGoRoster(root, args[1:], os.Stdout, os.Stderr)
 	case "reconcile-go-roster":
 		return reconcileGoRoster(root, args[1:], os.Stdout, os.Stderr)
+	case "enumerate-go-roster":
+		return enumerateGoRoster(root, args[1:], os.Stdout, os.Stderr, runDraftGo)
 	case "run-quick":
 		return runQuick(root, args[1:], invocationStarted, os.Stdout, os.Stderr)
 	case "coverage":
@@ -247,6 +249,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       verify draft-go-roster --approved SHA --package DIRECTORY")
 	fmt.Fprintln(os.Stderr, "       verify reconcile-go-roster --approved SHA --head SHA"+
 		" --enumeration FILE --enumeration-sha256 SHA --draft FILE")
+	fmt.Fprintln(os.Stderr, "       verify enumerate-go-roster --approved SHA --toolchain-cache DIR")
 	fmt.Fprintln(os.Stderr, "       verify run-quick --base REF --head REF")
 	fmt.Fprintln(os.Stderr, "       verify coverage <compiler-package/TestName>")
 	fmt.Fprintln(os.Stderr, "       verify memory <run> <test-id> | verify rank")

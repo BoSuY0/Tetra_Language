@@ -230,3 +230,37 @@ names from individual drafts still require independent listing review. It
 does not attest initialization safety, test execution, dynamic subtests, or
 runtime applicability. The command emits no approval, roster or protected
 receipt, and does not upgrade `known-subset` or remove any unresolved gap.
+
+### Producing a package enumeration proposal
+
+An authorized observer can collect metadata from a separately selected
+commit without running repository code:
+
+```sh
+verify enumerate-go-roster --approved "$selected_sha" \
+  --toolchain-cache "$prepared_go_cache" >enumeration.draft.json
+```
+
+The cache must already contain the Linux amd64 Go 1.26.5 installation and
+the canonical toolchain module archive. The observer verifies the archive
+against the existing full-toolchain pin and checks the installed files before
+invoking that absolute Go binary with `GOTOOLCHAIN=local`. It checks the actual
+reported Go version, workspace and build settings. Module downloads, VCS
+resolution and inherited Go settings are disabled; the module cache used
+for discovery starts empty and is separate from the toolchain cache.
+
+The observer streams a Git export into private task scratch, checks every
+file's exact blob and mode against the selected tree, and makes the source
+read-only before listing. Dirty files are not staged. Unsupported workspace
+layouts, missing files (including export-filter omissions), foreign module
+resolution, or any incomplete listing fail without a complete JSON proposal.
+The current implementation cannot use externally cached dependencies; a
+workspace that needs them for discovery remains unresolved.
+
+It runs one metadata-only `go list -json` per approved unsharded pattern. It
+records selected Go files and build-only packages without building or running
+test binaries. The proposed digest on stderr does not authorize its own
+artifact. The observer must run independently, and reviewers must separately
+verify the complete per-package binary lists and assertion revisions before
+retaining an approved top-level snapshot digest. The proposal does not
+attest test names, initialization safety, execution or runtime applicability.
