@@ -11117,10 +11117,6 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	entry := filepath.Join(tmp, filepath.FromSlash("app/main.t4"))
 	opt := BuildOptions{Jobs: 1}
 
-	build, err := loadCheckedBuildWorld(entry, opt, true, "linux-x64")
-	if err != nil {
-		t.Fatalf("load checked world: %v", err)
-	}
 	target := "linux-x64"
 	linkedA := []linkedObject{
 		{
@@ -11129,57 +11125,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 			contentHash: sha256.Sum256([]byte("dep-v1")),
 		},
 	}
-	memoryState1, err := buildMemoryStateForTarget(build.checked, target)
-	if err != nil {
-		t.Fatalf("memory state first build: %v", err)
-	}
-	lowering1, err := lowerMemoryStateForBuild(
-		build.checked, memoryState1, target, opt, nil,
-	)
-	if err != nil {
-		t.Fatalf("lowering first build: %v", err)
-	}
-	plan1, stats1, err := planNativeModuleBuild(
-		build.world,
-		build.checked,
-		target,
-		opt,
-		linkedA,
-		memoryState1,
-		lowering1,
-	)
-	if err != nil {
-		t.Fatalf("plan first build: %v", err)
-	}
-	if len(plan1.ToCompile) != 1 {
-		t.Fatalf("first plan ToCompile = %#v, want app.main", plan1.ToCompile)
-	}
-	tgt, err := ctarget.Parse(target)
-	if err != nil {
-		t.Fatalf("parse target: %v", err)
-	}
-	codegen, err := nativeCodegenForTarget(tgt, opt)
-	if err != nil {
-		t.Fatalf("native codegen: %v", err)
-	}
-	backend, ok := nativeExecutableBackendForTarget(tgt)
-	if !ok {
-		t.Fatalf("native backend: %s", tgt.Triple)
-	}
-	native := nativeBuildTarget{target: tgt, triple: tgt.Triple, backend: backend, codegen: codegen}
-	if _, err := compileNativeModulePlan(
-		build.world,
-		build.checked,
-		native,
-		opt,
-		plan1,
-		stats1,
-		nil,
-		memoryState1,
-		lowering1,
-	); err != nil {
-		t.Fatalf("compile first plan: %v", err)
-	}
+	build := compileLinkedObjectPlanForTest(t, entry, target, opt, linkedA)
 
 	memoryState2, err := buildMemoryStateForTarget(build.checked, target)
 	if err != nil {
@@ -11248,6 +11194,70 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	}
 }
 
+func compileLinkedObjectPlanForTest(
+	t *testing.T, entry, target string, opt BuildOptions, linked []linkedObject,
+) checkedBuildWorld {
+	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.linked-module-object")
+	defer op.Finish(gateErr)
+	build, err := loadCheckedBuildWorld(entry, opt, true, target)
+	if err != nil {
+		t.Fatalf("load checked world: %v", err)
+	}
+	memoryState1, err := buildMemoryStateForTarget(build.checked, target)
+	if err != nil {
+		t.Fatalf("memory state first build: %v", err)
+	}
+	lowering1, err := lowerMemoryStateForBuild(
+		build.checked, memoryState1, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering first build: %v", err)
+	}
+	plan1, stats1, err := planNativeModuleBuild(
+		build.world,
+		build.checked,
+		target,
+		opt,
+		linked,
+		memoryState1,
+		lowering1,
+	)
+	if err != nil {
+		t.Fatalf("plan first build: %v", err)
+	}
+	if len(plan1.ToCompile) != 1 {
+		t.Fatalf("first plan ToCompile = %#v, want app.main", plan1.ToCompile)
+	}
+	tgt, err := ctarget.Parse(target)
+	if err != nil {
+		t.Fatalf("parse target: %v", err)
+	}
+	codegen, err := nativeCodegenForTarget(tgt, opt)
+	if err != nil {
+		t.Fatalf("native codegen: %v", err)
+	}
+	backend, ok := nativeExecutableBackendForTarget(tgt)
+	if !ok {
+		t.Fatalf("native backend: %s", tgt.Triple)
+	}
+	native := nativeBuildTarget{target: tgt, triple: tgt.Triple, backend: backend, codegen: codegen}
+	if _, err := compileNativeModulePlan(
+		build.world,
+		build.checked,
+		native,
+		opt,
+		plan1,
+		stats1,
+		nil,
+		memoryState1,
+		lowering1,
+	); err != nil {
+		t.Fatalf("compile first plan: %v", err)
+	}
+	return build
+}
+
 func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
@@ -11258,6 +11268,69 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.t4"))
 	opt := BuildOptions{Jobs: 1}
 
+	build, native := compileColdNativeModuleCacheStageForTest(t, entry, opt)
+
+	memoryState2, err := buildMemoryStateForTarget(build.checked, native.triple)
+	if err != nil {
+		t.Fatalf("memory state cached build: %v", err)
+	}
+	lowering2, err := lowerMemoryStateForBuild(
+		build.checked, memoryState2, native.triple, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering cached build: %v", err)
+	}
+	plan2, stats2, err := planNativeModuleBuild(
+		build.world,
+		build.checked,
+		native.triple,
+		opt,
+		nil,
+		memoryState2,
+		lowering2,
+	)
+	if err != nil {
+		t.Fatalf("plan cached build: %v", err)
+	}
+	if len(plan2.ToCompile) != 0 {
+		t.Fatalf("cached plan ToCompile = %#v, want none", plan2.ToCompile)
+	}
+	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game", "engine.render"})
+	if _, err := compileNativeModulePlan(
+		build.world,
+		build.checked,
+		native,
+		opt,
+		plan2,
+		stats2,
+		nil,
+		memoryState2,
+		lowering2,
+	); err != nil {
+		t.Fatalf("compile cached plan: %v", err)
+	}
+	if len(stats2.CompiledModules) != 0 || len(stats2.LoweredModules) != 0 {
+		t.Fatalf(
+			"cached stats compiled=%#v lowered=%#v, want none",
+			stats2.CompiledModules,
+			stats2.LoweredModules,
+		)
+	}
+	objects, err := objectsFromModulePlan(plan2)
+	if err != nil {
+		t.Fatalf("objects from cached plan: %v", err)
+	}
+	if len(objects) != 2 {
+		t.Fatalf("cached objects len = %d, want 2", len(objects))
+	}
+}
+
+func compileColdNativeModuleCacheStageForTest(
+	t *testing.T, entry string, opt BuildOptions,
+) (checkedBuildWorld, nativeBuildTarget) {
+	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.module-cache-cold")
+	defer op.Finish(gateErr)
 	build, err := loadCheckedBuildWorld(entry, opt, true, "linux-x64")
 	if err != nil {
 		t.Fatalf("load checked world: %v", err)
@@ -11327,60 +11400,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	if len(objects) != 2 {
 		t.Fatalf("objects len = %d, want 2", len(objects))
 	}
-
-	memoryState2, err := buildMemoryStateForTarget(build.checked, native.triple)
-	if err != nil {
-		t.Fatalf("memory state cached build: %v", err)
-	}
-	lowering2, err := lowerMemoryStateForBuild(
-		build.checked, memoryState2, native.triple, opt, nil,
-	)
-	if err != nil {
-		t.Fatalf("lowering cached build: %v", err)
-	}
-	plan2, stats2, err := planNativeModuleBuild(
-		build.world,
-		build.checked,
-		native.triple,
-		opt,
-		nil,
-		memoryState2,
-		lowering2,
-	)
-	if err != nil {
-		t.Fatalf("plan cached build: %v", err)
-	}
-	if len(plan2.ToCompile) != 0 {
-		t.Fatalf("cached plan ToCompile = %#v, want none", plan2.ToCompile)
-	}
-	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game", "engine.render"})
-	if _, err := compileNativeModulePlan(
-		build.world,
-		build.checked,
-		native,
-		opt,
-		plan2,
-		stats2,
-		nil,
-		memoryState2,
-		lowering2,
-	); err != nil {
-		t.Fatalf("compile cached plan: %v", err)
-	}
-	if len(stats2.CompiledModules) != 0 || len(stats2.LoweredModules) != 0 {
-		t.Fatalf(
-			"cached stats compiled=%#v lowered=%#v, want none",
-			stats2.CompiledModules,
-			stats2.LoweredModules,
-		)
-	}
-	objects, err = objectsFromModulePlan(plan2)
-	if err != nil {
-		t.Fatalf("objects from cached plan: %v", err)
-	}
-	if len(objects) != 2 {
-		t.Fatalf("cached objects len = %d, want 2", len(objects))
-	}
+	return build, native
 }
 
 func TestP7CompilerPhaseProfileMemoryBudgetReducesWorkerCount(t *testing.T) {

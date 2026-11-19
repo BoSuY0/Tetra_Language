@@ -21,6 +21,83 @@ func TestPipelineIntelCodegenCacheVariantSeparatesFromPortable(t *testing.T) {
 	})
 	entry := filepath.Join(root, filepath.FromSlash("app/main.t4"))
 	opt := BuildOptions{Jobs: 1}
+	build, native, intelSelection := compileIntelModuleCacheObjectForTest(t, entry, opt)
+	tgt := native.target
+
+	portableSelection, err := buildnative.CodegenSelectionForTarget(tgt, opt)
+	if err != nil {
+		t.Fatalf("CodegenSelectionForTarget: %v", err)
+	}
+	portableState := mustIntelCacheVariantMemoryState(t, build, tgt.Triple)
+	portablePlan, portableStats, err := planNativeModuleBuildWithCodegenSelection(
+		build.world,
+		build.checked,
+		tgt.Triple,
+		opt,
+		nil,
+		portableState,
+		nil,
+		portableSelection,
+	)
+	if err != nil {
+		t.Fatalf("plan portable build: %v", err)
+	}
+	if len(portablePlan.ToCompile) != 1 || len(portableStats.CacheHits) != 0 {
+		t.Fatalf(
+			"portable plan reused Intel cache: ToCompile=%#v cacheHits=%#v",
+			portablePlan.ToCompile,
+			portableStats.CacheHits,
+		)
+	}
+	if _, err := compileNativeModulePlanWithCodegenSelection(
+		build.world,
+		build.checked,
+		native,
+		opt,
+		portablePlan,
+		portableStats,
+		nil,
+		portableState,
+		nil,
+		intelSelection,
+	); err == nil || !strings.Contains(err.Error(), "does not match selection") {
+		t.Fatalf("mismatched plan/selection error = %v", err)
+	}
+
+	intelCachedState := mustIntelCacheVariantMemoryState(t, build, tgt.Triple)
+	intelCachedPlan, intelCachedStats, err := planNativeModuleBuildWithCodegenSelection(
+		build.world,
+		build.checked,
+		tgt.Triple,
+		opt,
+		nil,
+		intelCachedState,
+		nil,
+		intelSelection,
+	)
+	if err != nil {
+		t.Fatalf("plan cached Intel build: %v", err)
+	}
+	if len(intelCachedPlan.ToCompile) != 0 || len(intelCachedStats.CacheHits) != 1 {
+		t.Fatalf(
+			"cached Intel plan ToCompile=%#v cacheHits=%#v",
+			intelCachedPlan.ToCompile,
+			intelCachedStats.CacheHits,
+		)
+	}
+	cachedObject := intelCachedPlan.ObjectsByModule["app.main"]
+	if cachedObject == nil ||
+		cachedObject.CodegenCacheVariant != intelSelection.CacheDiscriminator() {
+		t.Fatalf("cached Intel object attestation = %#v", cachedObject)
+	}
+}
+
+func compileIntelModuleCacheObjectForTest(
+	t *testing.T, entry string, opt BuildOptions,
+) (checkedBuildWorld, nativeBuildTarget, buildnative.CodegenSelection) {
+	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.module-cache-intel")
+	defer op.Finish(gateErr)
 	build, err := loadCheckedBuildWorld(entry, opt, true, "linux-x64")
 	if err != nil {
 		t.Fatalf("load checked world: %v", err)
@@ -103,73 +180,7 @@ func TestPipelineIntelCodegenCacheVariantSeparatesFromPortable(t *testing.T) {
 	); err != nil {
 		t.Fatalf("compile Intel plan: %v", err)
 	}
-
-	portableSelection, err := buildnative.CodegenSelectionForTarget(tgt, opt)
-	if err != nil {
-		t.Fatalf("CodegenSelectionForTarget: %v", err)
-	}
-	portableState := mustIntelCacheVariantMemoryState(t, build, tgt.Triple)
-	portablePlan, portableStats, err := planNativeModuleBuildWithCodegenSelection(
-		build.world,
-		build.checked,
-		tgt.Triple,
-		opt,
-		nil,
-		portableState,
-		nil,
-		portableSelection,
-	)
-	if err != nil {
-		t.Fatalf("plan portable build: %v", err)
-	}
-	if len(portablePlan.ToCompile) != 1 || len(portableStats.CacheHits) != 0 {
-		t.Fatalf(
-			"portable plan reused Intel cache: ToCompile=%#v cacheHits=%#v",
-			portablePlan.ToCompile,
-			portableStats.CacheHits,
-		)
-	}
-	if _, err := compileNativeModulePlanWithCodegenSelection(
-		build.world,
-		build.checked,
-		native,
-		opt,
-		portablePlan,
-		portableStats,
-		nil,
-		portableState,
-		nil,
-		intelSelection,
-	); err == nil || !strings.Contains(err.Error(), "does not match selection") {
-		t.Fatalf("mismatched plan/selection error = %v", err)
-	}
-
-	intelCachedState := mustIntelCacheVariantMemoryState(t, build, tgt.Triple)
-	intelCachedPlan, intelCachedStats, err := planNativeModuleBuildWithCodegenSelection(
-		build.world,
-		build.checked,
-		tgt.Triple,
-		opt,
-		nil,
-		intelCachedState,
-		nil,
-		intelSelection,
-	)
-	if err != nil {
-		t.Fatalf("plan cached Intel build: %v", err)
-	}
-	if len(intelCachedPlan.ToCompile) != 0 || len(intelCachedStats.CacheHits) != 1 {
-		t.Fatalf(
-			"cached Intel plan ToCompile=%#v cacheHits=%#v",
-			intelCachedPlan.ToCompile,
-			intelCachedStats.CacheHits,
-		)
-	}
-	cachedObject := intelCachedPlan.ObjectsByModule["app.main"]
-	if cachedObject == nil ||
-		cachedObject.CodegenCacheVariant != intelSelection.CacheDiscriminator() {
-		t.Fatalf("cached Intel object attestation = %#v", cachedObject)
-	}
+	return build, native, intelSelection
 }
 
 func TestBuildFileWithExplicitIntelSelectionEndToEnd(t *testing.T) {
