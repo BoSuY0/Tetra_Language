@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -447,7 +448,8 @@ func runLeg(ctx context.Context, executor verifyexec.Executor, run, image, scrat
 				required = append(required, item)
 			}
 		}
-		tests, err = parseGoLog(log, required, skipContext{leg.ApprovedSkips, jobEnv})
+		tests, err = parseGoLogWithPolicy(log, required, leg.exact != nil,
+			skipContext{leg.ApprovedSkips, jobEnv})
 		for _, test := range tests {
 			for _, live := range leg.LiveOnly {
 				id := live.Package + "/" + live.Test
@@ -563,6 +565,9 @@ func appendResults(runPath string, source io.Reader) error {
 }
 
 func canonicalTest(pkg, name string) (string, error) {
+	if pkg == "tetra_language" && name != "" && !strings.ContainsAny(name, "\x00\n") {
+		return "./" + name, nil
+	}
 	if strings.HasPrefix(pkg, "tetra_language/") {
 		pkg = "./" + strings.TrimPrefix(pkg, "tetra_language/")
 	}
@@ -591,6 +596,12 @@ func approvedSkipDetail(entries []skips.Entry, pkg, test, message string, env []
 }
 
 func parseGoLog(source io.Reader, required []string,
+	contexts ...skipContext,
+) ([]ledger.Result, error) {
+	return parseGoLogWithPolicy(source, required, false, contexts...)
+}
+
+func parseGoLogWithPolicy(source io.Reader, required []string, exact bool,
 	contexts ...skipContext,
 ) ([]ledger.Result, error) {
 	type testState struct {
@@ -623,6 +634,9 @@ func parseGoLog(source io.Reader, required []string,
 			}
 			if event.Package != "" && (event.Action == "pass" || event.Action == "fail" ||
 				event.Action == "skip") {
+				if exact && packages[event.Package] != "" {
+					return nil, fmt.Errorf("duplicate package terminal result for %s", event.Package)
+				}
 				if old := packages[event.Package]; old == "fail" || event.Action == "fail" {
 					packages[event.Package] = "fail"
 				} else {
@@ -655,6 +669,9 @@ func parseGoLog(source io.Reader, required []string,
 		}
 		if event.Action == "pass" || event.Action == "fail" || event.Action == "skip" {
 			status := map[string]string{"pass": "passed", "fail": "failed", "skip": "skipped"}[event.Action]
+			if exact && state.result.Status != "" {
+				return nil, fmt.Errorf("duplicate exact terminal result for %s", id)
+			}
 			if state.result.Status != "" && state.result.Status != status {
 				return nil, fmt.Errorf("conflicting terminal results for %s", id)
 			}
@@ -713,7 +730,7 @@ func parseGoLog(source io.Reader, required []string,
 			if (id == expected || (!strings.Contains(expected, "/") &&
 				strings.HasSuffix(id, "/"+expected))) &&
 				((state.result.Status == "passed" && state.explicit == "pass") ||
-					state.result.Status == "approved-skip") {
+					!exact && state.result.Status == "approved-skip") {
 				found = true
 			}
 		}
@@ -784,7 +801,7 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 	if jobs == 0 {
 		jobs = 3
 	}
-	runErr := goshard.Run(goshard.Options{Root: image, Out: out, Patterns: leg.Patterns,
+	options := goshard.Options{Root: image, Out: out, Patterns: leg.Patterns,
 		Config: leg.ShardConfig, Durations: leg.Durations, Context: ctx, Env: env,
 		Executor: bounded, Omit: omit,
 		Class: "cold", RunKey: run, Stream: io.Discard, MaxHeavy: jobs,
@@ -792,7 +809,20 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		Timeout:                 time.Duration(leg.ShardLimits.WallSeconds * float64(time.Second)),
 		PackageCPUBudgets:       leg.ShardLimits.PackageCPUSeconds,
 		DefaultCPUBudgetSeconds: leg.ShardLimits.DefaultCPUSeconds, RequireCPUBudget: true,
-		TotalCPUBudgetSeconds: leg.CPUSeconds, ApproveSkip: approve})
+		TotalCPUBudgetSeconds: leg.CPUSeconds, ApproveSkip: approve}
+	var runErr error
+	var liveIDs []string
+	if leg.exact != nil {
+		options.Omit = nil
+		options.MaxHeavy, options.MaxSlots, options.LightRSSMiB = 3, 3, 0
+		options.ExactMemorySlots, options.PipelineExact = leg.exact.Slots, true
+		for _, entry := range leg.LiveOnly {
+			liveIDs = append(liveIDs, entry.Package+"/"+entry.Test)
+		}
+		runErr = leg.exact.RunShards(options, slices.Clone(liveIDs))
+	} else {
+		runErr = goshard.Run(options)
+	}
 	result.Seconds = time.Since(started).Seconds()
 	result.CPU, result.Memory = bounded.shardCPU, bounded.shardPeak
 	if ctx.Err() != nil {
@@ -806,9 +836,10 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		return result, nil, errors.Join(runErr, err)
 	}
 	var report struct {
-		Schema   string        `json:"schema"`
-		Outcome  string        `json:"outcome"`
-		Shards   []shardTiming `json:"shards"`
+		Schema   string              `json:"schema"`
+		Outcome  string              `json:"outcome"`
+		Shards   []shardTiming       `json:"shards"`
+		External []exactExternalTest `json:"external_tests"`
 		Packages []struct {
 			ImportPath string `json:"import_path"`
 			Outcome    string `json:"outcome"`
@@ -817,6 +848,7 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 				Outcome string  `json:"outcome"`
 				Seconds float64 `json:"seconds"`
 				Detail  string  `json:"detail"`
+				Samples uint64  `json:"exact_memory_samples"`
 			} `json:"tests"`
 		} `json:"packages"`
 	}
@@ -829,7 +861,12 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 	var events bytes.Buffer
 	allPassed := true
 	var skips []string
+	packages, terminal := map[string]bool{}, map[string]exactTerminal{}
 	for _, pkg := range report.Packages {
+		if leg.exact != nil && (pkg.ImportPath == "" || packages[pkg.ImportPath]) {
+			return result, nil, fmt.Errorf("duplicate or invalid exact package result: %q", pkg.ImportPath)
+		}
+		packages[pkg.ImportPath] = true
 		if pkg.Outcome != "pass" && pkg.Outcome != "skip" {
 			allPassed = false
 		}
@@ -837,6 +874,12 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 			id, err := canonicalTest(pkg.ImportPath, test.Name)
 			if err != nil {
 				return result, nil, err
+			}
+			if leg.exact != nil {
+				if _, seen := terminal[id]; seen {
+					return result, nil, fmt.Errorf("duplicate exact terminal result: %s", id)
+				}
+				terminal[id] = exactTerminal{test.Outcome, test.Samples}
 			}
 			status := "failed"
 			if test.Outcome == "pass" {
@@ -854,9 +897,11 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 			}
 			results = append(results, ledger.Result{ID: id, Status: status,
 				Seconds: test.Seconds, Detail: test.Detail})
-			if err := json.NewEncoder(&events).Encode(goEvent{Action: test.Outcome,
-				Package: pkg.ImportPath, Test: test.Name}); err != nil {
-				return result, nil, err
+			if leg.exact == nil {
+				if err := json.NewEncoder(&events).Encode(goEvent{Action: test.Outcome,
+					Package: pkg.ImportPath, Test: test.Name}); err != nil {
+					return result, nil, err
+				}
 			}
 		}
 	}
@@ -876,8 +921,10 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		}
 	}
 	results = append(results, omittedResults(plan)...)
-	if err := appendResults(runPath, &events); err != nil {
-		return result, nil, err
+	if leg.exact == nil {
+		if err := appendResults(runPath, &events); err != nil {
+			return result, nil, err
+		}
 	}
 	if math.IsNaN(result.CPU) || math.IsInf(result.CPU, 0) || result.CPU < 0 {
 		result.Detail = "invalid aggregate shard CPU accounting"
@@ -906,6 +953,37 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		result.Status, result.ExitCode = "failed", 1
 		result.Detail = "required cases did not pass: " + strings.Join(missing, ", ")
 		return result, results, nil
+	}
+	if leg.exact != nil {
+		if !sameExternalTests(report.External, liveIDs) {
+			return result, results, errors.New("external tests differ from the live-only inventory")
+		}
+		if err := checkExactRoster(out, packages, terminal, omit); err != nil {
+			return result, results, err
+		}
+		if err := leg.exact.profile.reconcile(terminal); err != nil {
+			return result, results, err
+		}
+		soakScopes := 0
+		for _, shard := range report.Shards {
+			if len(shard.CPUs) == 0 || shard.Light {
+				return result, results, errors.New("exact shard lacks an exclusive-resource plan")
+			}
+			if shard.Swap != nil {
+				if shard.Package != "tetra_language/compiler/tests/memory" ||
+					shard.Swap.InPages != 0 || shard.Swap.OutPages != 0 ||
+					len(shard.CPUs) != leg.exact.Slots {
+					return result, results, errors.New("invalid exact memory scope evidence")
+				}
+				soakScopes++
+			}
+		}
+		if soakScopes == 0 {
+			return result, results, errors.New("missing exact memory scope evidence")
+		}
+		if err := appendExactShardLogs(out, runPath, len(report.Shards)); err != nil {
+			return result, results, err
+		}
 	}
 	result.Status = "passed"
 	return result, results, nil

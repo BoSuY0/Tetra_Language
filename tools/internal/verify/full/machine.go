@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,12 @@ type shardTiming struct {
 	CPUSeconds float64 `json:"cpu_seconds"`
 	MemoryPeak int64   `json:"memory_peak_bytes"`
 	// Light is true for a shard that held no compiler slot.
-	Light bool `json:"light,omitempty"`
+	Light bool  `json:"light,omitempty"`
+	CPUs  []int `json:"cpus,omitempty"`
+	Swap  *struct {
+		InPages  uint64 `json:"in_pages"`
+		OutPages uint64 `json:"out_pages"`
+	} `json:"scope_swap,omitempty"`
 }
 
 // lightOverLimit names the light shards whose measured peak is above the leg's
@@ -78,20 +84,22 @@ func lightOverLimit(leg inventoryLeg, shards []shardTiming) string {
 }
 
 type fullRecord struct {
-	Schema     string              `json:"schema"`
-	Run        string              `json:"run"`
-	Anchor     string              `json:"anchor,omitempty"`
-	Slot       string              `json:"slot,omitempty"`
-	Legs       []legResult         `json:"legs"`
-	Maps       string              `json:"maps"`
-	MapResults []MapResult         `json:"map_results,omitempty"`
-	Shadow     []ShadowLegDecision `json:"shadow_decisions,omitempty"`
-	Fresh      bool                `json:"everything_ran_fresh"`
-	Cold       bool                `json:"cold"`
-	Complete   bool                `json:"complete"`
-	AuditStore string              `json:"audit_store,omitempty"`
-	AuditSeed  *uint64             `json:"audit_seed,omitempty"`
-	AuditTests []AuditCandidate    `json:"audit_tests,omitempty"`
+	Schema     string                  `json:"schema"`
+	Run        string                  `json:"run"`
+	Anchor     string                  `json:"anchor,omitempty"`
+	Slot       string                  `json:"slot,omitempty"`
+	Legs       []legResult             `json:"legs"`
+	Maps       string                  `json:"maps"`
+	MapResults []MapResult             `json:"map_results,omitempty"`
+	Shadow     []ShadowLegDecision     `json:"shadow_decisions,omitempty"`
+	Fresh      bool                    `json:"everything_ran_fresh"`
+	Cold       bool                    `json:"cold"`
+	Complete   bool                    `json:"complete"`
+	AuditStore string                  `json:"audit_store,omitempty"`
+	AuditSeed  *uint64                 `json:"audit_seed,omitempty"`
+	AuditTests []AuditCandidate        `json:"audit_tests,omitempty"`
+	Exact      *ExactAdmissionEvidence `json:"exact_admission,omitempty"`
+	Profile    string                  `json:"exact_profile_sha256,omitempty"`
 }
 
 var errColdPending = errors.New("another cold run is pending")
@@ -101,6 +109,15 @@ var errColdPending = errors.New("another cold run is pending")
 func runPlan(ctx context.Context, opts Options, services verify.Services,
 	inventory tierInventory, raw []byte,
 ) (code int, returnErr error) {
+	var admission ExactAdmission
+	if opts.ExactCold != nil {
+		var ok bool
+		admission, ok = services.Executor.(ExactAdmission)
+		if !ok || opts.ExactCold.RunShards == nil {
+			return refuse(opts.Output, errors.New("exact admission or live-only shard routing unavailable"))
+		}
+		services.Executor = exactNoSwap{admission}
+	}
 	var decoded tierInventory
 	if err := strictjson.DecodeExtensible(raw, &decoded, strictjson.UnlimitedLimits()); err != nil ||
 		!reflect.DeepEqual(decoded, inventory) {
@@ -196,6 +213,13 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		Status: "incomplete", Started: started, Unchecked: "full plan did not complete"}
 	record := fullRecord{Schema: "tetra.verify.full-result.v1", Run: runID,
 		Fresh: true, Cold: opts.Cold, Maps: "not run", Legs: []legResult{}}
+	exact := opts.ExactCold
+	if exact != nil {
+		receipt.Started = exact.Started.UTC()
+		receipt.SoakForm = "historical-exact"
+		receipt.CheckClass = "cold-exact"
+		record.Profile = fmt.Sprintf("%x", sha256.Sum256(exact.raw))
+	}
 	persisted := false
 	if !opts.Cold {
 		record.Anchor = strconv.FormatUint(anchor.Number, 10)
@@ -270,6 +294,19 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	// The lease is exclusive. A stable path is necessary because these exact
 	// paths are part of the process environment, not normalized proof inputs.
 	scratch := filepath.Join(lease.Path(), ".cache/verify-full/work")
+	if exact != nil {
+		if err := exact.bindImage(lease.Path()); err != nil {
+			return 2, err
+		}
+		scratch, err = os.MkdirTemp(filepath.Join(lease.Path(), ".cache"), "verify-exact-")
+		if err != nil {
+			return 2, err
+		}
+		inventory.Environment["TETRA_MEMORY_SOAK_TIER"] = "unset"
+		inventory.Environment["TETRA_SURFACE2_EXHAUSTIVE_UNICODE"] = "1"
+		inventory.Environment["TETRA_BIDI_CASE_START"] = "unset"
+		inventory.Environment["TETRA_BIDI_CASE_END"] = "unset"
+	}
 	moduleCache := filepath.Join(lease.Path(), ".cache/gomodcache")
 	if err := os.MkdirAll(moduleCache, 0o700); err != nil {
 		return 2, err
@@ -277,6 +314,13 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	for _, name := range []string{"gocache", "gotmp", "report", "fresh-cache"} {
 		if err := os.MkdirAll(filepath.Join(scratch, name), 0o700); err != nil {
 			return 2, err
+		}
+	}
+	if exact != nil {
+		for _, name := range []string{"xdg", "objects"} {
+			if err := os.Mkdir(filepath.Join(scratch, name), 0o700); err != nil {
+				return 2, err
+			}
 		}
 	}
 	base := opts.BaseEnvironment
@@ -289,6 +333,9 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		if err != nil {
 			return 2, fmt.Errorf("bind full job environment: %w", err)
 		}
+	}
+	if exact != nil {
+		env = exactEnvironment(env, scratch)
 	}
 	envHash, err := DigestEnvironment(env)
 	if err != nil {
@@ -393,6 +440,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	mergeIndex := -1
 	prepared := func(leg inventoryLeg) inventoryLeg {
 		leg.ApprovedSkips = inventory.ApprovedSkips
+		leg.exact = exact
 		if len(inventory.LiveOnly) != 0 &&
 			(leg.ID == "merge.go" || leg.ID == "cold.unsharded" || leg.Kind == "sharded") {
 			leg.LiveOnly = inventory.LiveOnly
@@ -434,7 +482,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		}
 	}
 	var lanes *legLanes
-	if !whole && len(suite) != 0 && len(others) != 0 {
+	if exact == nil && !whole && len(suite) != 0 && len(others) != 0 {
 		// A leg beside the suite may wait for a compiler slot for as long as the
 		// suite may run.
 		queue := 0.0
@@ -527,6 +575,9 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		}
 		if result.Status != "passed" {
 			failed = true
+			if exact != nil {
+				return 2, fmt.Errorf("exact leg %s did not pass: %s", leg.ID, result.Detail)
+			}
 		}
 		if result.Status == "incomplete" {
 			incomplete = true
@@ -538,6 +589,11 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		result.Tests = results
 		legTests[result.ID] = results
 		record.Legs = append(record.Legs, result)
+		if exact != nil && result.Status == "passed" {
+			if err := requireExactLive(inventory.LiveOnly, results); err != nil {
+				return 2, err
+			}
+		}
 		if len(result.Environment) != 0 {
 			receipt.Warnings = append(receipt.Warnings,
 				"live-only environment: "+strings.Join(result.Environment, ", "))
@@ -766,14 +822,28 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		return 2, fmt.Errorf("verify live image after full run: %w", err)
 	}
 	cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	err = lease.Release(cleanup, opts.KeepArtifacts)
+	err = lease.Release(cleanup, opts.KeepArtifacts || exact != nil)
 	cancel()
 	released = true
 	if err != nil {
 		return 2, fmt.Errorf("release slot: %w", err)
 	}
-	receipt.Status, receipt.FullCheckEligible, receipt.Unchecked = "passed", true, ""
-	if err := receipt.RequireFullCheck(); err != nil {
+	if exact != nil {
+		evidence, err := admission.ExactEvidence(ctx)
+		record.Exact = &evidence
+		if err != nil {
+			return 2, err
+		}
+		if err := evidence.validate(); err != nil {
+			return 2, err
+		}
+	}
+	receipt.Status, receipt.FullCheckEligible, receipt.Unchecked = "passed", exact == nil, ""
+	requireReceipt := receipt.RequireFullCheck
+	if exact != nil {
+		requireReceipt = receipt.RequireFullImage
+	}
+	if err := requireReceipt(); err != nil {
 		receipt.Status, receipt.FullCheckEligible = "incomplete", false
 		return 2, err
 	}
@@ -782,7 +852,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		return 2, err
 	}
 	var number uint64
-	if opts.Cold {
+	if opts.Cold && exact == nil {
 		number, err = nextAnchorNumber(opts.AnchorDir)
 		if err != nil {
 			receipt.Status, receipt.FullCheckEligible = "incomplete", false
@@ -797,12 +867,12 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		return 2, err
 	}
 	persisted = true
-	if err := validateStoredReceipt(opts.RunDir, receipt); err != nil {
+	if err := validateMatchingReceipt(opts.RunDir, receipt, exact != nil); err != nil {
 		persisted = false
 		receipt.Status, receipt.FullCheckEligible, record.Complete = "incomplete", false, false
 		return 2, fmt.Errorf("validate completed full receipt: %w", err)
 	}
-	if opts.Cold {
+	if opts.Cold && exact == nil {
 		if err := ctx.Err(); err != nil {
 			persisted = false
 			receipt.Status, receipt.FullCheckEligible, record.Complete = "incomplete", false, false
@@ -846,6 +916,9 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		}
 	}
 	message := "Full check passed; everything ran fresh."
+	if exact != nil {
+		message = "Exact cold plan passed; no light anchor created."
+	}
 	if len(candidates) != 0 {
 		affected, checkErr := store.Affected(runID)
 		if checkErr != nil || len(affected) != 0 {
@@ -858,11 +931,23 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	if _, err := fmt.Fprintf(opts.Output, "%s Receipt: %s\n", message, runPath); err != nil {
 		persisted = false
 		receipt.Status, receipt.FullCheckEligible, record.Complete = "incomplete", false, false
-		if opts.Cold {
+		if opts.Cold && exact == nil {
 			removeErr := os.Remove(filepath.Join(opts.AnchorDir, fmt.Sprintf("%d.json", number)))
 			return 2, errors.Join(err, removeErr)
 		}
 		return 2, err
+	}
+	if exact != nil && ctx.Err() != nil {
+		persisted = false
+		receipt.Status, receipt.FullCheckEligible, record.Complete = "incomplete", false, false
+		return 2, ctx.Err()
+	}
+	if exact != nil && exact.ResultPath != "" {
+		if err := os.WriteFile(exact.ResultPath, []byte(runPath+"\n"), 0o600); err != nil {
+			persisted = false
+			receipt.Status, record.Complete = "incomplete", false
+			return 2, err
+		}
 	}
 	return 0, nil
 }
@@ -939,7 +1024,7 @@ func compareGoInventories(inventory tierInventory, results map[string][]ledger.R
 func topLevelID(id string) string {
 	parts := strings.Split(id, "/")
 	for i, part := range parts {
-		if i > 1 && (strings.HasPrefix(part, "Test") || strings.HasPrefix(part, "Fuzz") ||
+		if i > 0 && (strings.HasPrefix(part, "Test") || strings.HasPrefix(part, "Fuzz") ||
 			strings.HasPrefix(part, "Example")) {
 			return strings.Join(parts[:i+1], "/")
 		}

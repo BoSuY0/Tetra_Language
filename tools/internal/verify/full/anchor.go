@@ -205,6 +205,10 @@ func latestAnchor(dir, runDir, expectedPlan string) (anchorBody, error) {
 }
 
 func validateStoredReceipt(runDir string, expected ledger.Receipt) error {
+	return validateMatchingReceipt(runDir, expected, false)
+}
+
+func validateMatchingReceipt(runDir string, expected ledger.Receipt, exact bool) error {
 	if !filepath.IsAbs(runDir) || expected.Run == "" || expected.Run == "." || expected.Run == ".." ||
 		filepath.Base(expected.Run) != expected.Run {
 		return errors.New("invalid full receipt path")
@@ -215,6 +219,12 @@ func validateStoredReceipt(runDir string, expected ledger.Receipt) error {
 	}
 	if !reflect.DeepEqual(actual, expected) {
 		return errors.New("durable receipt differs from the full result")
+	}
+	if exact {
+		if actual.FullCheckEligible || actual.CheckClass != "cold-exact" || actual.Status != "passed" {
+			return errors.New("invalid completed exact cold receipt")
+		}
+		return actual.RequireFullImage()
 	}
 	return actual.RequireFullCheck()
 }

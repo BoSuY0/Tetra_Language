@@ -84,6 +84,58 @@ and emit exact-SHA evidence validated by `validate-toon-v33-conformance`.
 
 ## verify
 
+### Exact cold acceptance candidate (Linux amd64)
+
+`scripts/ci/verify full --cold-exact` is a separate opt-in campaign path, not
+the light `verify full --cold` recipe. It currently refuses before any build
+or test. The exact admission bridge and live-only shard adapter aren't wired,
+and applicable Linux profiles still need to be reconciled. No fixture, quick
+check, or archived cohort qualifies as a full exact receipt.
+
+The candidate extends the checked-in `test-tiers.json` plan. It keeps the
+four-module binary inventory, formatting and graph gates, cgo refusals,
+cache-free CLI build and nine native reports, and two named live-only tests.
+The shard report must identify only those two tests as required live work, and
+the live leg must record each fresh pass once. Maps remain an optional,
+separate recording pass; test-all and release checks keep their own receipts.
+`test-exact-cold.json` adds the 36 named two-million-round cases with original
+per-leaf counts (240,001,304 total), both native cap controls, and both
+whole-file Unicode 17 plans (91,707 bidi and 19,338 line-break rows, including
+both failure-status checks). The historic sample counts are acceptance
+expectations, never a replacement for fresh measurements.
+
+The launcher starts a 300-second monotonic clock before profile or graph
+readiness checks, bootstrap, source capture, or any test. It will pass the
+start and deadline (Linux monotonic nanoseconds) to the checked-in
+`scripts/ci/verify-exact-admission` bridge, along with a temporary result
+pointer path. That bridge must start kernel-backed
+accounting before build/setup and propagate the same deadline and executor to
+the full verifier. It must build the verifier in fresh task-owned Go scratch,
+not reuse the light launcher binary. The verifier serializes the side legs
+around the exact sharder, uses fresh Go and object scratch, and reconciles
+scope swap, CPU containment, actual compiler peak (at most four), and zero
+surviving descendants before emitting a separate receipt. Neither taskset
+alone nor the scheduler's charged slot weights prove those properties. The
+outer clock and a reconciled exact receipt are both required; a light anchor
+is never published by this mode.
+
+The admitted runner must share one typed lane map and resource meter with
+the outer legs. The first layout uses a disjoint quiet lane with at least
+three physical cores and no work there until other jobs stop. Kernel scope
+evidence doesn't replace the compiler-transaction ledger or its provenance.
+
+Checkout-bound Graphify/CodeGraph data and runtimes, a private Btrfs slot,
+pinned Go inputs, a short enough sealed socket path, and measured kernel
+admission are prerequisites. Missing or stale graph data is an incomplete
+gate, not an approved skip. The separate Windows/macOS runtime jobs and their
+remote artifacts aren't executable locally; that doesn't qualify Linux
+Wayland/accessibility, x32, or the paired broker profiles as skipped. The
+failed historical product sweep includes held profiles and private inputs; it
+does not establish their applicable inventory. Resolve those against the
+checked-in workflows and observed host prerequisites before an acceptance
+run. Verify twice on the same clean source/profile and comparable physical
+core masks with fresh caches and the full clock each time.
+
 `verify run <selector>...` runs the named Go tests. A selector can name a test,
 a recognized subtest, a test file, a package, or a test ID as a receipt prints
 it (`./pkg/TestName`). `--budget=120s` is the default;
