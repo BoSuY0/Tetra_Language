@@ -213,8 +213,8 @@ body or runtime skip is recorded. Listing can execute package initializers;
 use only a trusted commit. This is not a sandbox.
 
 The scoped command refuses missing inputs, unsupported vendor layouts, and
-custom `TestMain`. It does not populate other in-tree packages: if the selected
-package needs one to compile, the draft fails rather than inventing coverage.
+custom `TestMain`. It does not stage source outside the selected subtree:
+if compilation needs an unstaged dependency, the draft fails.
 It writes only a `known-subset` with the same selected Git tree in both tree
 fields. The proposed SHA-256 on stderr identifies those bytes for review; it
 is not an approval or a digest to forward automatically to a protected plan.
