@@ -31,7 +31,14 @@ each frame because Host ABI v2 may return a different buffer with no prior
 contents. Labels are shaped by the Surface 2 renderer rather than the
 legacy bitmap draw helper.
 
-`TestReleaseCounterV2CandidateCompileAndSimulatedState` builds the native
-entry without starting it. A separate entry in the test uses explicitly
+The control is excluded from ordinary untagged tests. From the repository
+root, with task-local `GOCACHE` and `GOTMPDIR`, run it explicitly:
+
+```sh
+go test -tags=tetra_swo84_diagnostic -p=1 -count=1 \
+  -run '^TestReleaseCounterV2CandidateCompileAndSimulatedState$' ./internal/surface2frame
+```
+
+The test builds the native entry without starting it. A separate entry uses
 simulated events, renders the final scene in process and checks layout,
 selected buffer pixels and packet shape. It does not contact a compositor.

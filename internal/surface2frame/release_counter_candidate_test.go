@@ -1,3 +1,5 @@
+//go:build tetra_swo84_diagnostic
+
 package surface2frame_test
 
 import (
