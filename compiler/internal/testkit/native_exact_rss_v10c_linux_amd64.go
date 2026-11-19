@@ -837,11 +837,11 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 	if timedOut.Load() {
 		t.Fatal("native RSS deadline expired")
 	}
-	peak.Stdout, err = os.ReadFile(stdout.Name())
+	peak.Stdout, err = readNativeOutput(stdout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	peak.Stderr, err = os.ReadFile(stderr.Name())
+	peak.Stderr, err = readNativeOutput(stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
