@@ -220,6 +220,37 @@ plan retains its pending and unresolved rosters, including unmodeled
 Go tests and native subcases. This is not the historical exact or
 exhaustive Unicode profile, a comparator verdict, or protected custody.
 
+A Linux full v3 plan with a pinned `canonical.go` roster can also emit
+`shadow-capture/canonical-go-observation.json`
+(`tetra.test-all.canonical-go-observation.v1`). Only the existing
+unsharded command in `repo test script` receives `-json`. Its four
+package patterns, flags, environment, exit, and position before cgo
+and native checks stay the same. Sharded execution keeps its command
+and writes an unresolved sidecar; its per-shard records don't attest
+the ordinary invocation. Quick, stabilization, and other profiles
+without this opt-in don't change.
+
+The sidecar binds the attempt, candidate tree, raw plan digest and
+family revision. It carries actual argv and process exit when observed,
+the digest of Go stdout, and an allowlist of matching effective
+environment values. Mismatches name the keys without retaining their
+arbitrary values. Projection rows are keyed by `(family_id,id)`.
+`package` and optional `test` are exact Go event identities, including
+the exact subtest name when pinned. `terminal_action` describes a parsed
+event; it is not the row's `status` (`pass`, `fail`, or `incomplete`).
+A pass requires fresh matching events and a complete, successful
+invocation. Unseen or skipped cases never inherit the package pass.
+A no-test package is not certified as buildable or inapplicable from
+these events. Cached, duplicate, stale, malformed, or partial evidence
+cannot qualify a pass; bound failures survive malformed or duplicate
+evidence. Unpinned dynamic cases are not covered by this sidecar.
+
+Temporary Go stdout and the projected staging receipt are removed with
+the attempt scratch. Go stderr and the exit diagnostic still go to the
+ordinary step log; JSON stdout isn't copied to it. The sidecar retains
+no event output text, environment paths, or independently approved
+roster or authority.
+
 Before the broad Go command, `test.sh` provisions the publication lock declared
 in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
 lock in place and refuses symlinks or mismatched contents. The authority

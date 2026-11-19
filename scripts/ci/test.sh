@@ -257,6 +257,29 @@ check_cgo_refusal() {
     -timeout=10m
 }
 
+run_observed_canonical_go() {
+  local sink="$nested_scratch/canonical-go"
+  local fd code=0
+  if ! mkdir -- "$sink" || ! exec {fd}>"$sink/stdout.jsonl"; then
+    observe_nested nested-go-unresolved sink-unavailable
+    go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+    return
+  fi
+  local argv=(go test -json ./... ./compiler/... ./cli/... ./tools/...
+    -p=4 -count=1 -timeout=45m)
+  if go env -json GOOS GOARCH GOVERSION GOTOOLCHAIN GOAMD64 CGO_ENABLED GOEXPERIMENT \
+    GOFLAGS GOENV GOWORK >"$sink/environment.tmp"; then
+    mv -- "$sink/environment.tmp" "$sink/environment.json" || true
+  fi
+  "${argv[@]}" >&"$fd" || code=$?
+  exec {fd}>&-
+  observe_nested nested-go "$code" "${argv[@]}"
+  if [[ "$code" -ne 0 ]]; then
+    printf 'canonical Go invocation exited %s; see canonical-go-observation.json\n' "$code" >&2
+  fi
+  return "$code"
+}
+
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tools.test_knowledge_graph
 bash scripts/tools/test_todium_scope.sh
 PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
@@ -265,8 +288,16 @@ case "$mode" in
   canonical)
     python3 -B scripts/ci/authority_lock_seed.py
     if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]; then
-      go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+      if [[ -n "$nested_tool" ]] &&
+        "$nested_tool" capture-test-all nested-go-enabled "$nested_report"; then
+        run_observed_canonical_go
+      else
+        go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+      fi
     else
+      if [[ -n "$nested_tool" ]]; then
+        observe_nested nested-go-unresolved sharded
+      fi
       mkdir -p "$repo_root/.cache"
       shard_out="$(mktemp -d "$repo_root/.cache/go-shard-XXXXXXXX")"
       cleanup_shard() { rm -rf -- "$shard_out"; }
