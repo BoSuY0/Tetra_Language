@@ -81,6 +81,38 @@ directory. Full and stabilization modes run the canonical `test.sh` once.
 Their safety-readiness stage requires that same run to pass, then validates
 the current CLI feature report. It does not repeat the safety Go tests.
 
+To reconcile one attempt locally without changing how it runs:
+
+```sh
+go run ./tools/cmd/validate-test-all-summary --summary REPORT/summary.json \
+  --shadow-plan EXPECTED.json --shadow-observation OBSERVED.json
+```
+
+The caller supplies both JSON files independently of the report directory:
+
+- Before execution, retain a `tetra.test-all.shadow-plan.v1` object with
+  `schema`, `candidate_sha` and `candidate_tree` (full Git IDs),
+  a unique `attempt_id`, `mode` (`quick`, `full`, or `stabilization`),
+  `profile` (`separate.test-all-<mode>`), and the finalized
+  `required_steps` array of step names. Use the existing profile inventory,
+  not discovered outcomes or the advisory `verify plan-quick` output.
+- Retain a `tetra.test-all.shadow-observation.v1` object with the same
+  observed identity fields, the exact plan file's `plan_sha256`, and
+  `artifacts`, a map from relative filenames to lowercase SHA-256 digests
+  captured for that attempt. A pass needs the selected `summary.json` or
+  `summary.toon`, its step logs, and the smoke JSON the validator checks:
+  native host smoke for every profile and the five build smokes for full
+  or stabilization. Do not rebuild the observation from a later report.
+  If a required step fails, retain `required_failure: {"step":"…","exit_code":1}`
+  (with the observed exit code) separately from the report files.
+
+A matching retained failure wins even if the report is lost or replaced.
+The validator binary exits 0 for `SHADOW PASS`, 1 for `SHADOW FAIL`, or 2
+for `SHADOW INCOMPLETE` (including a missing or mismatched artifact).
+Digests bind bytes, not who ran the steps or where. This check does not
+establish provenance, approve a plan, publish a required check, or confer
+release authority. The normal runner and structural validation are unchanged.
+
 Before the broad Go command, `test.sh` provisions the publication lock declared
 in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
 lock in place and refuses symlinks or mismatched contents. The authority

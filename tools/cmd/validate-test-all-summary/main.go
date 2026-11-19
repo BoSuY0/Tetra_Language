@@ -41,6 +41,7 @@ func main() {
 	var summaryPath string
 	var reportDir string
 	var format string
+	var shadowPlan, shadowObservation string
 	flag.StringVar(
 		&summaryPath,
 		"summary",
@@ -49,19 +50,30 @@ func main() {
 	)
 	flag.StringVar(&reportDir, "report-dir", "", "report directory containing logs")
 	flag.StringVar(&format, "format", "auto", "summary format: auto, json, or toon")
+	flag.StringVar(&shadowPlan, "shadow-plan", "", "expected finalized plan (shadow only)")
+	flag.StringVar(&shadowObservation, "shadow-observation", "", "retained observation (shadow only)")
 	flag.Parse()
+	shadow := false
+	flag.Visit(func(f *flag.Flag) {
+		shadow = shadow || f.Name == "shadow-plan" || f.Name == "shadow-observation"
+	})
 
 	if summaryPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --summary is required")
 		os.Exit(2)
 	}
+	if reportDir == "" {
+		reportDir = filepath.Dir(summaryPath)
+	}
+	if shadow {
+		os.Exit(runShadowCheck(
+			shadowPlan, shadowObservation, summaryPath, reportDir, format, os.Stdout, os.Stderr,
+		))
+	}
 	raw, err := os.ReadFile(summaryPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
-	}
-	if reportDir == "" {
-		reportDir = filepath.Dir(summaryPath)
 	}
 	if err := validateTestAllSummaryFormat(raw, reportDir, format); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -78,6 +90,19 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 	if err := reportdecode.DecodeStrictFormat(raw, format, &summary); err != nil {
 		return err
 	}
+	return validateSummary(summary, func(step testAllStep) error {
+		return validateStepLog(step, reportDir)
+	}, func() error {
+		return validateSmokeEvidence(fullSmokeEvidence, func(name string, out any) error {
+			path := filepath.Join(reportDir, name)
+			return strictjson.DecodeExtensibleFile(path, out, strictjson.DefaultLimits())
+		})
+	})
+}
+
+func validateSummary(
+	summary testAllSummary, checkLog func(testAllStep) error, checkSmoke func() error,
+) error {
 	switch summary.Mode {
 	case "quick", "full", "stabilization":
 	default:
@@ -120,7 +145,10 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 	seenNames := make(map[string]bool, len(summary.Steps))
 	seenLogs := make(map[string]bool, len(summary.Steps))
 	for i, step := range summary.Steps {
-		if err := validateStep(step, reportDir, i+1); err != nil {
+		if err := validateStep(step, i+1); err != nil {
+			return err
+		}
+		if err := checkLog(step); err != nil {
 			return err
 		}
 		if seenNames[step.Name] {
@@ -152,14 +180,14 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 		return fmt.Errorf("fail summary contains no failing steps")
 	}
 	if summary.Status == "pass" {
-		if err := validateRequiredPassingSteps(summary.Mode, seenNames); err != nil {
+		if err := validateRequiredPassingSteps(summary.Mode, seenNames, false); err != nil {
 			return err
 		}
 		if summary.Mode != "quick" {
 			if repoTestCommand != canonicalRepoTestCommand {
 				return fmt.Errorf("repo test script does not record the canonical test.sh invocation")
 			}
-			if err := validateFullSmokeEvidence(reportDir); err != nil {
+			if err := checkSmoke(); err != nil {
 				return err
 			}
 		}
@@ -185,8 +213,7 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 	return nil
 }
 
-var fullPassingSteps = []string{
-	"repo test script",
+var commonPassingSteps = []string{
 	"unsafe promotion blocker suite",
 	"bounds proof blocker suite",
 	"memory fuzz oracle artifact gate",
@@ -203,6 +230,13 @@ var fullPassingSteps = []string{
 	"json diagnostic shape",
 	"smoke list json report",
 	"tetra test examples",
+}
+
+var quickPassingSteps = append(append([]string{"go test all packages"}, commonPassingSteps...),
+	"host smoke linux-x64",
+)
+
+var fullPassingSteps = append(append([]string{"repo test script"}, commonPassingSteps...),
 	"tetra test json report",
 	"host smoke linux-x64",
 	"docs manifest diff",
@@ -224,7 +258,7 @@ var fullPassingSteps = []string{
 	"wasm32-wasi smoke schema",
 	"wasm32-web smoke schema",
 	"tooling summary aggregation",
-}
+)
 
 var stabilizationPassingSteps = []string{
 	"Memory functional and Surface 2 truth gate",
@@ -241,16 +275,19 @@ var stabilizationPassingSteps = []string{
 	"working tree whitespace audit",
 }
 
-func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
+func validateRequiredPassingSteps(mode string, seen map[string]bool, exactQuick bool) error {
 	required := fullPassingSteps
 	if mode == "quick" {
-		required = []string{"json diagnostic shape", "host smoke linux-x64"}
-		if !seen["compile all Go test packages"] && !seen["go test all packages"] {
-			return fmt.Errorf(
-				"missing required step %q for %s pass summary",
-				"compile all Go test packages",
-				mode,
-			)
+		required = quickPassingSteps
+		if !exactQuick {
+			required = []string{"json diagnostic shape", "host smoke linux-x64"}
+			if !seen["compile all Go test packages"] && !seen["go test all packages"] {
+				return fmt.Errorf(
+					"missing required step %q for %s pass summary",
+					"compile all Go test packages",
+					mode,
+				)
+			}
 		}
 	}
 	if mode == "stabilization" {
@@ -267,7 +304,7 @@ func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 		}
 		known[step] = true
 	}
-	if mode != "quick" {
+	if mode != "quick" || exactQuick {
 		for step := range seen {
 			if !known[step] {
 				return fmt.Errorf("unknown step %q for %s pass summary", step, mode)
@@ -277,19 +314,23 @@ func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 	return nil
 }
 
-func validateFullSmokeEvidence(reportDir string) error {
-	for _, want := range []struct {
-		target  string
-		file    string
-		runtime bool
-	}{
-		{"linux-x64", "host-smoke.json", true},
-		{"linux-x64", "linux-smoke.json", false},
-		{"macos-x64", "macos-smoke.json", false},
-		{"windows-x64", "windows-smoke.json", false},
-		{"wasm32-wasi", "wasm32-wasi-artifact-smoke.json", false},
-		{"wasm32-web", "wasm32-web-artifact-smoke.json", false},
-	} {
+type smokeEvidence struct {
+	target  string
+	file    string
+	runtime bool
+}
+
+var fullSmokeEvidence = []smokeEvidence{
+	{"linux-x64", "host-smoke.json", true},
+	{"linux-x64", "linux-smoke.json", false},
+	{"macos-x64", "macos-smoke.json", false},
+	{"windows-x64", "windows-smoke.json", false},
+	{"wasm32-wasi", "wasm32-wasi-artifact-smoke.json", false},
+	{"wasm32-web", "wasm32-web-artifact-smoke.json", false},
+}
+
+func validateSmokeEvidence(expected []smokeEvidence, decode func(string, any) error) error {
+	for _, want := range expected {
 		var report struct {
 			Target string `json:"target"`
 			Host   string `json:"host"`
@@ -301,8 +342,7 @@ func validateFullSmokeEvidence(reportDir string) error {
 				ActualExit  *int   `json:"actual_exit"`
 			} `json:"cases"`
 		}
-		path := filepath.Join(reportDir, want.file)
-		if err := strictjson.DecodeExtensibleFile(path, &report, strictjson.DefaultLimits()); err != nil {
+		if err := decode(want.file, &report); err != nil {
 			return fmt.Errorf("smoke evidence %s: %w", want.file, err)
 		}
 		if report.Target != want.target || (want.runtime && report.Host != want.target) {
@@ -339,7 +379,7 @@ func expectedTestAllSummaryArtifact(version string) string {
 	return "tetra.release.v" + slug + ".test-all-summary.v1"
 }
 
-func validateStep(step testAllStep, reportDir string, expectedIndex int) error {
+func validateStep(step testAllStep, expectedIndex int) error {
 	if step.Name == "" {
 		return fmt.Errorf("step missing name")
 	}
@@ -378,6 +418,10 @@ func validateStep(step testAllStep, reportDir string, expectedIndex int) error {
 	if err := validateLogOrdinal(step.Log, expectedIndex); err != nil {
 		return fmt.Errorf("step %s %w", step.Name, err)
 	}
+	return nil
+}
+
+func validateStepLog(step testAllStep, reportDir string) error {
 	logPath := filepath.Join(reportDir, step.Log)
 	if info, err := os.Stat(logPath); err != nil {
 		if os.IsNotExist(err) {
