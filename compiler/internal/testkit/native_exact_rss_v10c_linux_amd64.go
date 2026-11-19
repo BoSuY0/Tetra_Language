@@ -159,15 +159,23 @@ func parseNativeSmapsV10c(data string) (NativeResidentV10c, error) {
 
 // Each trace owns its proc files and read buffer. Start each positional read
 // at zero so seq_file recomputes totals at the same stopped checkpoint.
+// Linux smaps_rollup uses single_open, so a short read into our buffer that
+// matches the complete learned record needs no second syscall to confirm EOF.
+// Unrecognized records and the multi-record smaps fallback still read to EOF.
 type nativeResidentReaderV10c struct {
-	files  map[int]*os.File
+	files  map[int]nativeResidentFileV10c
 	buffer []byte
 	layout nativeRollupLayoutV10c
 }
 
+type nativeResidentFileV10c struct {
+	file   *os.File
+	rollup bool
+}
+
 func (reader *nativeResidentReaderV10c) forget(pid int) {
-	if file := reader.files[pid]; file != nil {
-		_ = file.Close()
+	if proc := reader.files[pid]; proc.file != nil {
+		_ = proc.file.Close()
 		delete(reader.files, pid)
 	}
 }
@@ -180,20 +188,21 @@ func (reader *nativeResidentReaderV10c) close() {
 
 func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeResidentV10c {
 	if reader.files == nil {
-		reader.files = make(map[int]*os.File)
+		reader.files = make(map[int]nativeResidentFileV10c)
 	}
-	file := reader.files[pid]
-	if file == nil {
+	proc := reader.files[pid]
+	if proc.file == nil {
 		var err error
-		file, err = os.Open(fmt.Sprintf("/proc/%d/smaps_rollup", pid))
+		proc.file, err = os.Open(fmt.Sprintf("/proc/%d/smaps_rollup", pid))
+		proc.rollup = err == nil
 		if os.IsNotExist(err) {
-			file, err = os.Open(fmt.Sprintf("/proc/%d/smaps", pid))
+			proc.file, err = os.Open(fmt.Sprintf("/proc/%d/smaps", pid))
 		}
 		if err != nil {
 			t.Helper()
 			t.Fatal(err)
 		}
-		reader.files[pid] = file
+		reader.files[pid] = proc
 	}
 	data := reader.buffer[:0]
 	for {
@@ -202,7 +211,7 @@ func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeRe
 			copy(next, data)
 			data = next
 		}
-		n, err := syscall.Pread(int(file.Fd()), data[len(data):cap(data)], int64(len(data)))
+		n, err := syscall.Pread(int(proc.file.Fd()), data[len(data):cap(data)], int64(len(data)))
 		if err == syscall.EINTR {
 			continue
 		}
@@ -214,6 +223,13 @@ func (reader *nativeResidentReaderV10c) snapshot(t *testing.T, pid int) NativeRe
 			break
 		}
 		data = data[:len(data)+n]
+		if proc.rollup && len(data) == n && n < cap(data) {
+			text := unsafe.String(unsafe.SliceData(data), n)
+			if total, ok := reader.layout.parse(text); ok {
+				reader.buffer = data[:0]
+				return total
+			}
+		}
 	}
 	reader.buffer = data[:0]
 	// The parser returns only numeric totals and does not retain this string.

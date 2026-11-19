@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -105,7 +106,7 @@ func TestNativeResidentReaderV10cRefreshesSamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := nativeResidentReaderV10c{files: map[int]*os.File{1: file}}
+	reader := nativeResidentReaderV10c{files: map[int]nativeResidentFileV10c{1: {file: file}}}
 	defer reader.close()
 	for _, row := range []struct {
 		name, source string
@@ -337,6 +338,75 @@ func TestNativeExactRSSV10cCapturesTransientBeforeDiscard(t *testing.T) {
 				t.Fatalf("transient mapping was missed or became huge: %+v", peak)
 			}
 		})
+	}
+}
+
+func TestNativeResidentReaderV10cMatchesFreshReadAtEachStop(t *testing.T) {
+	path := writeNativeRSSFixtureV10c(t, transientRSSCodeV10c(t, false, true))
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	process, err := os.StartProcess(path, []string{path}, &os.ProcAttr{
+		Sys: &syscall.SysProcAttr{Ptrace: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Release()
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		_ = process.Kill()
+		for {
+			var status syscall.WaitStatus
+			_, err := syscall.Wait4(process.Pid, &status, 0, nil)
+			if err == syscall.EINTR {
+				continue
+			}
+			if err != nil || !status.Stopped() {
+				break
+			}
+			_ = syscall.PtraceCont(process.Pid, int(syscall.SIGKILL))
+		}
+	}()
+	var reader nativeResidentReaderV10c
+	defer reader.close()
+	var growing, discarded bool
+	for {
+		var status syscall.WaitStatus
+		_, err := syscall.Wait4(process.Pid, &status, 0, nil)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.Exited() || status.Signaled() {
+			finished = true
+			if status.Exited() && status.ExitStatus() == 0 {
+				break
+			}
+		}
+		if !status.Stopped() || status.StopSignal() != syscall.SIGTRAP {
+			t.Fatalf("unexpected tracee status %v", status)
+		}
+		got := reader.snapshot(t, process.Pid)
+		if want := NativeResidentSnapshotV10c(t, process.Pid); got != want {
+			t.Fatalf("reused and fresh reads disagree at the same stop: got %+v, want %+v", got, want)
+		}
+		if got.RSS >= 4096 && got.PSS >= 4096 {
+			growing = true
+		}
+		if growing && got.RSS < 4096 && got.PSS < 4096 {
+			discarded = true
+		}
+		if err := syscall.PtraceSyscall(process.Pid, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !growing || !discarded {
+		t.Fatal("the fixture did not expose both the resident interval and its discard")
 	}
 }
 
