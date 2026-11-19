@@ -241,7 +241,7 @@ func (l *fullLease) Image() slot.Image { return l.image }
 
 func (l *fullLease) SaveTreeManifest(ctx context.Context, runDir string) error {
 	if c := l.provider.exact; c != nil {
-		if runDir != filepath.Join(c.root, ".cache/verify/runs", c.run) {
+		if runDir != filepath.Join(c.root, ".cache/verify/runs", c.runKey) {
 			return errors.New("exact tree manifest requires the bootstrapped run directory")
 		}
 		_, err := c.worker(ctx, "record-tree-manifest", l.reserved.identity, l.exactCheckpoint)

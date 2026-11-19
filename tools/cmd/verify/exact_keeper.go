@@ -227,7 +227,7 @@ func exactKeeperHandoff(args []string, wiring exactKeeperWiring) (returnErr erro
 		Payload: files[2], Leaf: files[3], KeeperSource: files[4], Proof: files[5],
 		Verifier: files[6], Expected: expected}
 	capture := wiring.capture
-	capture.root, capture.scratch, capture.run, capture.commit =
+	capture.root, capture.scratch, capture.runKey, capture.commit =
 		args[0], args[1], expected.RunKey, args[3]
 	capture.goRoot, capture.moduleSeed = policy.GoRoot, policy.Modules
 	meter, err := verifyfull.AdoptExactMeterAdmission(ctx, wiring.placement, spec, lease,

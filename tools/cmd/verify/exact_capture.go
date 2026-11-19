@@ -23,10 +23,10 @@ import (
 )
 
 type exactCapture struct {
-	root, scratch, run, commit, goRoot, moduleSeed, trustLock string
-	graphify, graphCheckpoint                                 string
-	meter                                                     verifyexec.Executor
-	requests                                                  map[string]exactCaptureRequest
+	root, scratch, runKey, commit, goRoot, moduleSeed, trustLock string
+	graphify, graphCheckpoint                                    string
+	meter                                                        verifyexec.Executor
+	requests                                                     map[string]exactCaptureRequest
 }
 
 type exactCaptureRequest struct {
@@ -63,13 +63,13 @@ func (c *exactCapture) run(ctx context.Context, id, dir string, argv, env []stri
 		(req.phase != "work" && req.phase != "quiet") {
 		return fmt.Errorf("no admitted request for %s", id)
 	}
-	out, err := c.meter.Run(ctx, verifyexec.Job{RunKey: c.run, Name: id, Class: "cold",
+	out, err := c.meter.Run(ctx, verifyexec.Job{RunKey: c.runKey, Name: id, Class: "cold",
 		Argv: argv, Dir: dir, Env: env, ExactLane: req.lane, CompilerWeight: req.weight,
 		MemoryMiB: req.memory, CPUBudgetSeconds: req.cpu, Stdout: stdout, Stderr: os.Stderr})
 	if err != nil || out.ExitCode != 0 || out.CPUBudgetExceeded ||
 		out.Exact == nil || !out.Exact.Removed || out.ExactMeter == nil ||
 		out.ExactMeter.Job != id || out.ExactMeter.Lane != req.lane ||
-		out.ExactMeter.RunKey != c.run || out.ExactMeter.Phase != req.phase {
+		out.ExactMeter.RunKey != c.runKey || out.ExactMeter.Phase != req.phase {
 		return errors.Join(fmt.Errorf("unproved exact capture job %s", id), err)
 	}
 	return nil
@@ -82,7 +82,7 @@ func (c *exactCapture) worker(ctx context.Context, stage, identity, checkpoint s
 ) {
 	argv := []string{
 		fmt.Sprintf("/proc/%d/exe", os.Getpid()), "_exact_capture_worker",
-		stage, c.root, c.scratch, c.run, c.commit, c.goRoot, c.moduleSeed, c.trustLock,
+		stage, c.root, c.scratch, c.runKey, c.commit, c.goRoot, c.moduleSeed, c.trustLock,
 		identity, checkpoint, c.graphify,
 	}
 	argv = append(argv, inputs...)
@@ -463,7 +463,7 @@ func writeExactCaptureState(path string, raw []byte) error {
 }
 
 func (c *exactCapture) readCompilerLedgers(ctx context.Context, dir string) (string, string, error) {
-	if dir != filepath.Join(c.root, ".cache/verify/runs", c.run) {
+	if dir != filepath.Join(c.root, ".cache/verify/runs", c.runKey) {
 		return "", "", errors.New("compiler ledger reader does not match the adopted run")
 	}
 	result, err := c.worker(ctx, "compiler-ledgers", "", "")
