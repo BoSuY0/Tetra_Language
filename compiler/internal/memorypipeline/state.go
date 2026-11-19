@@ -44,6 +44,7 @@ type State struct {
 	// slices cannot erase a checked loop obligation before ApplyLowering.
 	loopCurrentOwnerPhiV1    bool
 	collectionFieldCleanupV1 bool
+	flatOptionalCaptureV4    bool
 }
 
 func Build(checked *semantics.CheckedProgram, opt Options) (*State, error) {
@@ -115,6 +116,11 @@ func build(
 	if err := plan.BindCollectionFieldCleanupsV1(checked, prog); err != nil {
 		return nil, err
 	}
+	if opt.Target == "linux-x64" {
+		if err := plan.BindFlatOptionalCapturesV4(checked, prog); err != nil {
+			return nil, err
+		}
+	}
 	delta, err := fromallocplan.Delta(prog, plan)
 	if err != nil {
 		return nil, err
@@ -134,6 +140,7 @@ func build(
 		loopCurrentOwnerPhiV1: programHasLoopCurrentOwnerPhiV1(prog) ||
 			len(plan.LoopCurrentOwnerPhisV1) != 0,
 		collectionFieldCleanupV1: plan.HasCollectionFieldCleanupsV1(),
+		flatOptionalCaptureV4:    plan.HasFlatOptionalCapturesV4(),
 	}
 	if state.loopCurrentOwnerPhiV1 {
 		seal, err := newLoopCurrentOwnerBuildSealV1(state)
@@ -148,6 +155,13 @@ func build(
 func (s *State) CheckCollectionFieldCleanupPlanV1() error {
 	if s != nil && s.collectionFieldCleanupV1 && !s.Plan.HasCollectionFieldCleanupsV1() {
 		return fmt.Errorf("%w: missing checked cleanup plan", allocplan.ErrCollectionFieldCleanupV1)
+	}
+	return nil
+}
+
+func (s *State) CheckFlatOptionalCapturePlanV4() error {
+	if s != nil && s.flatOptionalCaptureV4 && !s.Plan.HasFlatOptionalCapturesV4() {
+		return fmt.Errorf("%w: missing checked capture plan", allocplan.ErrFlatOptionalCaptureV4)
 	}
 	return nil
 }

@@ -36,6 +36,7 @@ type Plan struct {
 
 	IslandBorrowedParamsV10   []IslandBorrowedParamSourceV10 `json:"-"`
 	collectionFieldCleanupsV1 []collectionFieldCleanupV1
+	flatOptionalCapturesV4    []flatOptionalCaptureV4
 }
 
 type ReportSummary struct {

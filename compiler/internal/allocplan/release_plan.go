@@ -112,6 +112,7 @@ func ClonePlan(in *Plan) *Plan {
 	}
 	out := *in
 	out.collectionFieldCleanupsV1 = slices.Clone(in.collectionFieldCleanupsV1)
+	out.flatOptionalCapturesV4 = slices.Clone(in.flatOptionalCapturesV4)
 	out.IslandBorrowedParamsV10 = append(
 		[]IslandBorrowedParamSourceV10(nil), in.IslandBorrowedParamsV10...,
 	)

@@ -1,0 +1,334 @@
+package allocplan
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/semantics"
+	"tetra_language/compiler/internal/semantics/world"
+)
+
+var ErrFlatOptionalCaptureV4 = errors.New("flat optional collection capture")
+
+type FlatOptionalCaptureLocalsV4 struct {
+	Function string
+	Bindings [4]string
+	Backing  int
+	Tokens   [4]int
+}
+
+type flatOptionalCaptureV4 struct {
+	function, callee, abi string
+	length                int32
+	memberSize            int32
+	result                int32
+	slots                 [2]int32
+	layout                ir.CollectionOptionalLeafV4
+	make, member, move    ir.IRReleasePlanRefV1
+	allocate, handoff     ir.IRReleasePlanRefV1
+	birth, put            [2]ir.IRReleasePlanRefV1
+	drop                  ir.IRReleasePlanRefV1
+	locals                FlatOptionalCaptureLocalsV4
+	mapped                bool
+}
+
+func (p *Plan) FlatOptionalCaptureBindingsV4(function string) ([4]string, bool) {
+	for _, row := range p.flatOptionalCapturesV4 {
+		if row.function == function {
+			return row.locals.Bindings, true
+		}
+	}
+	return [4]string{}, false
+}
+
+func (p *Plan) HasFlatOptionalCapturesV4() bool {
+	return p != nil && len(p.flatOptionalCapturesV4) != 0
+}
+
+func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, prog *plir.Program) error {
+	if p == nil || checked == nil || prog == nil {
+		return flatOptionalErrorV4("", "missing verified executable plan")
+	}
+	info := checked.Types["[]([]u8?)"]
+	if info == nil || info.CollectionElement == nil || info.CollectionElement.OptionalV4 == nil {
+		return nil
+	}
+	frames := make(map[string]*semantics.CheckedFunc, len(checked.Funcs))
+	for i := range checked.Funcs {
+		fn := &checked.Funcs[i]
+		frames[fn.Name] = fn
+	}
+	verified := make(map[string]*plir.Function, len(prog.Funcs))
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		verified[fn.Name] = fn
+	}
+	for _, fn := range prog.Funcs {
+		row, applicable, err := flatOptionalCaptureSourceV4(frames[fn.Name], frames, checked.Types, fn)
+		if err != nil {
+			return flatOptionalErrorV4(fn.Name, err.Error())
+		}
+		if !applicable {
+			continue
+		}
+		planned := functionPlanByNameFlatOptionalV4(p, fn.Name)
+		if planned == nil {
+			return flatOptionalErrorV4(fn.Name, "missing function release plan")
+		}
+		producer, producerPlan := verified[row.callee], functionPlanByNameFlatOptionalV4(p, row.callee)
+		if producer == nil || producerPlan == nil || len(producer.Ops) != 2 ||
+			len(producer.ReleaseBindings) != 1 || len(producer.CleanupPlan) != 0 {
+			return flatOptionalErrorV4(fn.Name, "missing fresh member return plan")
+		}
+		allocation := producer.ReleaseBindings[0]
+		birth, ret := producer.Ops[0], producer.Ops[1]
+		if birth.Kind != plir.OpAllocIntent || ret.Kind != plir.OpReturn ||
+			allocation.TypeName != "[]u8" || len(allocation.Tokens) != 1 ||
+			allocation.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
+			allocation.Tokens[0].Allocation.AllocationValueID != allocation.ValueID ||
+			len(birth.ReleaseUses) != 1 || len(ret.ReleaseUses) != 1 {
+			return flatOptionalErrorV4(fn.Name, "member return does not own one allocation")
+		}
+		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
+		for _, action := range []struct {
+			ref         *ir.IRReleasePlanRefV1
+			plan        *FunctionPlan
+			id, binding string
+			role        plir.ReleaseUseRole
+		}{
+			{&row.allocate, producerPlan, birth.ID, allocation.ID, plir.ReleaseUseProduce},
+			{&row.handoff, producerPlan, ret.ID, allocation.ID, plir.ReleaseUseTransfer},
+			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce},
+			{&row.member, planned, fn.Ops[1].ID, row.locals.Bindings[1], plir.ReleaseUseProduce},
+			{&row.move, planned, fn.Ops[3].ID, row.locals.Bindings[1], plir.ReleaseUseTransfer},
+			{&row.birth[0], planned, fn.Ops[3].ID, row.locals.Bindings[2], plir.ReleaseUseProduce},
+			{&row.put[0], planned, fn.Ops[4].ID, row.locals.Bindings[2], plir.ReleaseUseTransfer},
+			{&row.birth[1], planned, fn.Ops[5].ID, row.locals.Bindings[3], plir.ReleaseUseProduce},
+			{&row.put[1], planned, fn.Ops[6].ID, row.locals.Bindings[3], plir.ReleaseUseTransfer},
+			{&row.drop, planned, cleanup, row.locals.Bindings[0], plir.ReleaseUseDrop},
+		} {
+			for _, release := range action.plan.Releases {
+				if release.ActionID == action.id && release.BindingID == action.binding && release.Role == action.role {
+					if action.ref.PlanID != "" {
+						return flatOptionalErrorV4(fn.Name, "duplicate planned action")
+					}
+					*action.ref = release.IRRefV1()
+				}
+			}
+			if action.ref.PlanID == "" {
+				return flatOptionalErrorV4(fn.Name, "missing planned action")
+			}
+		}
+		if row.allocate.DescriptorID != row.member.DescriptorID ||
+			row.allocate.DescriptorID == row.make.DescriptorID {
+			return flatOptionalErrorV4(fn.Name, "member and backing descriptors disagree")
+		}
+		p.flatOptionalCapturesV4 = append(p.flatOptionalCapturesV4, row)
+	}
+	return nil
+}
+
+func functionPlanByNameFlatOptionalV4(p *Plan, name string) *FunctionPlan {
+	for i := range p.Functions {
+		if p.Functions[i].Name == name {
+			return &p.Functions[i]
+		}
+	}
+	return nil
+}
+
+func flatOptionalCaptureSourceV4(
+	checked *semantics.CheckedFunc, frames map[string]*semantics.CheckedFunc,
+	types map[string]*semantics.TypeInfo, fn plir.Function,
+) (flatOptionalCaptureV4, bool, error) {
+	var row flatOptionalCaptureV4
+	if checked == nil || checked.Decl == nil || !checked.ExplicitMemoryRuntimeV2 ||
+		!checked.CanonicalAggregateReleaseV1 || checked.Async || checked.ThrowsType != "" ||
+		checked.ParamSlots != 0 || checked.ReturnType != "i32" ||
+		checked.Decl.Closure || len(checked.Decl.Params) != 0 || len(checked.Decl.Body) != 6 {
+		return row, false, nil
+	}
+	body := checked.Decl.Body
+	root, rootOK := body[0].(*frontend.LetStmt)
+	present, presentOK := body[1].(*frontend.LetStmt)
+	empty, emptyOK := body[3].(*frontend.LetStmt)
+	ret, retOK := body[5].(*frontend.ReturnStmt)
+	if !rootOK || !presentOK || !emptyOK || !retOK || present.Mutable || empty.Mutable ||
+		checked.Locals[root.Name].TypeName != "[]([]u8?)" ||
+		checked.Locals[present.Name].TypeName != "[]u8?" ||
+		checked.Locals[empty.Name].TypeName != "[]u8?" {
+		return row, false, nil
+	}
+	makeCall, makeOK := root.Value.(*frontend.CallExpr)
+	call, callOK := present.Value.(*frontend.CallExpr)
+	_, none := empty.Value.(*frontend.NoneLitExpr)
+	if !makeOK || makeCall.Name != "core.collection_new" || len(makeCall.Args) != 1 ||
+		!callOK || len(call.Args) != 0 || !none {
+		return row, false, nil
+	}
+	length, lengthOK := flatOptionalConstV4(makeCall.Args[0])
+	if !lengthOK || length < 2 || length > 2147483647/48 {
+		return row, false, nil
+	}
+	sub, subtract := ret.Value.(*frontend.BinaryExpr)
+	if !subtract || sub.Op != frontend.TokenMinus {
+		return row, false, nil
+	}
+	field, fieldOK := sub.Left.(*frontend.FieldAccessExpr)
+	tail, tailOK := flatOptionalConstV4(sub.Right)
+	if !fieldOK || field.Field != "len" || !flatOptionalNameV4(field.Base, root.Name) || !tailOK {
+		return row, false, nil
+	}
+	row.result = length - tail
+	for i, source := range [2]string{present.Name, empty.Name} {
+		put, ok := body[2+i*2].(*frontend.AssignStmt)
+		if !ok || !flatOptionalNameV4(put.Value, source) {
+			return row, false, nil
+		}
+		index, ok := put.Target.(*frontend.IndexExpr)
+		if !ok || !flatOptionalNameV4(index.Base, root.Name) {
+			return row, false, nil
+		}
+		slot, ok := flatOptionalConstV4(index.Index)
+		if !ok || slot < 0 || slot >= length {
+			return row, false, nil
+		}
+		row.slots[i] = slot
+	}
+	if row.slots[0] == row.slots[1] {
+		return row, false, nil
+	}
+	calleeName, err := world.ResolveKnownCallName(call.Name, func(name string) bool {
+		return frames[name] != nil
+	}, checked.Module, checked.Imports, call.At)
+	callee := frames[calleeName]
+	if err != nil || callee == nil || callee.Module != checked.Module || callee.Decl == nil ||
+		callee.Async || callee.ThrowsType != "" || callee.Decl.Closure ||
+		callee.ParamSlots != 0 || len(callee.Decl.Params) != 0 ||
+		len(callee.Decl.Body) != 1 || callee.ReturnType != "[]u8" {
+		return row, false, nil
+	}
+	returned, direct := callee.Decl.Body[0].(*frontend.ReturnStmt)
+	if !direct {
+		return row, false, nil
+	}
+	allocator, direct := returned.Value.(*frontend.CallExpr)
+	if !direct || allocator.Name != "core.make_u8" || len(allocator.Args) != 1 {
+		return row, false, nil
+	}
+	size, ok := flatOptionalConstV4(allocator.Args[0])
+	if !ok || size <= 0 {
+		return row, false, nil
+	}
+
+	disagree := errors.New("checked source disagrees with verified release capture")
+	ops := fn.Ops
+	if len(ops) != 8 || len(fn.Blocks) != 1 ||
+		len(fn.Blocks[0].Ops) != len(ops) || !fn.Blocks[0].Entry || !fn.Blocks[0].Exit {
+		return row, false, disagree
+	}
+	info := types["[]([]u8?)"]
+	if info == nil {
+		return row, false, disagree
+	}
+	layout := info.CollectionElement
+	if layout == nil || layout.OptionalV4 == nil || len(layout.OptionalV4.Leaves) != 1 ||
+		layout.ValueBytes != 24 || layout.Stride != 48 {
+		return row, false, disagree
+	}
+	leaf := layout.OptionalV4.Leaves[0]
+	if leaf.Path != "value" || leaf.TypeName != "[]u8" || leaf.ValueOffset != 0 ||
+		layout.OptionalV4.TagOffset != 16 || layout.OptionalV4.FilledOffset != 24 ||
+		leaf.TokenOffset != 32 || leaf.LiveOffset != 40 ||
+		leaf.TagOffset != 16 || leaf.PresentValue != 1 {
+		return row, false, disagree
+	}
+	row.layout = ir.CollectionOptionalLeafV4{
+		ValueOffset: leaf.ValueOffset, TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
+		TagOffset: leaf.TagOffset, PresentValue: leaf.PresentValue,
+	}
+	for i, op := range ops {
+		if op.ID != fn.Blocks[0].Ops[i] {
+			return row, false, disagree
+		}
+	}
+	if ops[0].Kind != plir.OpAllocIntent || ops[1].Kind != plir.OpCall ||
+		ops[1].CallDispatch != plir.CallDispatchDirect || ops[1].CallTarget != callee.Name ||
+		len(ops[1].Inputs) != 0 ||
+		ops[2].Kind != plir.OpAggregate || ops[7].Kind != plir.OpReturn ||
+		ops[1].LogicalCallABIDigest == "" || len(fn.CleanupPlan) != 1 ||
+		len(fn.ReleaseBindings) != 4 {
+		return row, false, disagree
+	}
+	for i, op := range [4]plir.Operation{ops[0], ops[1], ops[3], ops[5]} {
+		for _, use := range op.ReleaseUses {
+			if use.Role == plir.ReleaseUseProduce {
+				row.locals.Bindings[i] = use.BindingID
+			}
+		}
+		if row.locals.Bindings[i] == "" {
+			return row, false, disagree
+		}
+	}
+	for i, pair := range [2][2]int{{3, 4}, {5, 6}} {
+		birth, put := ops[pair[0]], ops[pair[1]]
+		name, absent, marked := plir.OptionalRootSlotOperationV2(birth)
+		want := [2]string{present.Name, empty.Name}[i]
+		if !marked || absent != (i == 1) || name != want ||
+			put.Kind != plir.OpIndexStore || put.CollectionElementStoreV2 == nil ||
+			len(put.Inputs) != 3 || put.Inputs[0] != root.Name ||
+			put.Inputs[1] != strconv.Itoa(int(row.slots[i])) ||
+			strings.TrimPrefix(put.Inputs[2], "local:") != want ||
+			len(put.ReleaseUses) != 1 || put.ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
+			put.ReleaseUses[0].BindingID != row.locals.Bindings[2+i] {
+			return row, false, disagree
+		}
+	}
+	byID := make(map[string]plir.ReleaseBindingV1, 4)
+	for _, binding := range fn.ReleaseBindings {
+		byID[binding.ID] = binding
+	}
+	backing, member := byID[row.locals.Bindings[0]], byID[row.locals.Bindings[1]]
+	if len(backing.Tokens) != 1 || backing.TypeName != "[]([]u8?)" ||
+		backing.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
+		backing.Tokens[0].Allocation.AllocationValueID != backing.ValueID ||
+		backing.ValueID != "alloc_intent:"+root.Name ||
+		len(member.Tokens) != 1 || member.TypeName != "[]u8" ||
+		member.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationInherited ||
+		member.Tokens[0].TokenValueID == backing.Tokens[0].TokenValueID ||
+		fn.CleanupPlan[0].OwnerPath != root.Name ||
+		fn.CleanupPlan[0].ReleaseBindingID != backing.ID ||
+		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID {
+		return row, false, disagree
+	}
+	if len(ops[3].ReleaseUses) != 2 || ops[3].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
+		ops[3].ReleaseUses[0].BindingID != member.ID || len(ops[5].ReleaseUses) != 1 {
+		return row, false, disagree
+	}
+	row.function, row.callee, row.abi = fn.Name, callee.Name, ops[1].LogicalCallABIDigest
+	row.locals.Function, row.length = fn.Name, length
+	row.memberSize = size
+	return row, true, nil
+}
+
+func flatOptionalConstV4(expr frontend.Expr) (int32, bool) {
+	if number, ok := expr.(*frontend.NumberExpr); ok {
+		return number.Int32Value()
+	}
+	return 0, false
+}
+
+func flatOptionalNameV4(expr frontend.Expr, name string) bool {
+	ident, ok := expr.(*frontend.IdentExpr)
+	return ok && ident.Name == name
+}
+
+func flatOptionalErrorV4(function, reason string) error {
+	return fmt.Errorf("%w %q: %s", ErrFlatOptionalCaptureV4, function, reason)
+}

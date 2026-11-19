@@ -53,7 +53,8 @@ func buildFileWithStatsOptAndCodegenSelection(
 				}
 				return stats, nil
 			}
-			if errors.Is(err, allocplan.ErrCollectionFieldCleanupV1) {
+			if errors.Is(err, allocplan.ErrCollectionFieldCleanupV1) ||
+				errors.Is(err, allocplan.ErrFlatOptionalCaptureV4) {
 				return nil, err
 			}
 			choice.SelectedRoute = "previous-default"

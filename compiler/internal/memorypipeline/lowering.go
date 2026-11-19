@@ -92,6 +92,15 @@ func (s *State) applyLoweringWithLoopCandidateV1(
 	if err := allocplan.VerifyCollectionFieldCleanupIRV1(candidatePlan, program); err != nil {
 		return err
 	}
+	if err := s.CheckFlatOptionalCapturePlanV4(); err != nil {
+		return err
+	}
+	if err := candidatePlan.BindFlatOptionalCaptureLocalsV4(evidence.FlatOptionalCapturesV4); err != nil {
+		return err
+	}
+	if err := allocplan.VerifyFlatOptionalCaptureIRV4(candidatePlan, program); err != nil {
+		return err
+	}
 	candidatePlan.GuardedConsumePhysicalV2 = make(
 		[]allocplan.GuardedConsumePhysicalV2,
 		len(evidence.GuardedConsumePhysicalV2),

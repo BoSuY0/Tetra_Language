@@ -120,8 +120,14 @@ func validateAllocationLoweringWithProvenLoopCurrentV1(
 	if err := allocplan.VerifyCollectionFieldCleanupIRV1(plan, prog); err != nil {
 		return err
 	}
+	if err := allocplan.VerifyFlatOptionalCaptureIRV4(plan, prog); err != nil {
+		return err
+	}
 	if summaryProg != prog {
 		if err := allocplan.VerifyCollectionFieldCleanupIRV1(plan, summaryProg); err != nil {
+			return err
+		}
+		if err := allocplan.VerifyFlatOptionalCaptureIRV4(plan, summaryProg); err != nil {
 			return err
 		}
 	}
