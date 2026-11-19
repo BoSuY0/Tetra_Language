@@ -50,6 +50,23 @@ func TestExactMemoryAccountsForLoadOnBothThreads(t *testing.T) {
 	}
 }
 
+func TestExactMemoryRanksMaskedOutSiblingsWithoutAllocatingThem(t *testing.T) {
+	cores := []*cpuCore{
+		{cpus: []int{1}, siblings: []int{0, 1}, freq: 58},
+		{cpus: []int{2, 3}, siblings: []int{2, 3}, freq: 56},
+		{cpus: []int{4}, siblings: []int{4}, freq: 41},
+	}
+	idle := map[int]float64{0: 0, 1: 1, 2: .8, 3: .9, 4: 1}
+	native, rest, err := exactMemoryCPUs(cores, 1, idle)
+	if err != nil || !slices.Equal(native, []int{3}) || !slices.Equal(rest, []int{4, 1}) {
+		t.Fatalf("native=%v regular=%v err=%v", native, rest, err)
+	}
+	cores[2].siblings = []int{1, 4}
+	if _, _, err := exactMemoryCPUs(cores, 1, idle); err == nil {
+		t.Fatal("accepted contradictory physical topology")
+	}
+}
+
 func TestExactMemoryCPUWindowRejectsUnreliableCounters(t *testing.T) {
 	a := cpuTimeSample("cpu  0 0 0 0 0 0 0 0\ncpu0 1 2 3 10 2 3 4 5 700 900\ncpu1 0 0 0 20 0 0 0 0\n")
 	b := cpuTimeSample("cpu0 3 2 3 16 4 3 4 5 6000 7000\ncpu1 0 0 0 4 0 0 0 0\ncpu2 0 0 0 900 0 0 0 0\ncpu3 0 0 0 X 0 0 0 0\n")
@@ -205,6 +222,7 @@ func TestExactMemoryRefusesShortcutsAndHigherLimits(t *testing.T) {
 		opts Options
 		want string
 	}{
+		{"pipeline without exact", Options{PipelineExact: true}, "--pipeline-exact requires"},
 		{"short tier", Options{ExactMemorySlots: 1, Env: []string{"TETRA_MEMORY_SOAK_TIER=short"}}, "historical tier"},
 		{"explicit ceiling", Options{ExactMemorySlots: 2, Env: []string{"TETRA_MEMORY_SOAK_SLOTS=1"}}, "between 1 and 1"},
 		{"proof skip", Options{ExactMemorySlots: 1, Omit: map[string][]string{tetraMemoryPackage: {"TestX"}}}, "fresh"},

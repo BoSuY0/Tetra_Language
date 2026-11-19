@@ -3,7 +3,9 @@ package memory_test
 import (
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -88,13 +90,51 @@ func nativeSoakV13(t *testing.T, run func()) {
 	cpu := <-soakSlotsV13
 	defer func() { soakSlotsV13 <- cpu }()
 	runtime.LockOSThread()
-	restore := pinSoakThreadV15(cpu)
+	restore := func() bool { return true }
 	defer func() {
 		if restore() {
 			runtime.UnlockOSThread()
 		}
 	}()
+	mask := os.Getenv("TETRA_MEMORY_SOAK_CPU_MASK")
+	if mask != "" && !matchesSoakMaskV13(mask, currentSoakThreadCPUsV15(), cpu) {
+		t.Fatalf("soak slot CPU %d does not match the assigned affinity %s", cpu, mask)
+	}
+	restore = pinSoakThreadV15(cpu)
+	if mask != "" && !slices.Equal(currentSoakThreadCPUsV15(), []int{cpu}) {
+		t.Fatalf("could not pin native soak to CPU %d", cpu)
+	}
 	run()
+}
+
+func matchesSoakMaskV13(mask string, allowed []int, slot int) bool {
+	expected := strings.Split(mask, ",")
+	if len(allowed) != len(expected) || !slices.Contains(allowed, slot) {
+		return false
+	}
+	for _, cpu := range allowed {
+		if !slices.Contains(expected, strconv.Itoa(cpu)) {
+			return false
+		}
+	}
+	return true
+}
+
+func TestSoakSlotAssignedMaskV13(t *testing.T) {
+	allowed := []int{3, 5}
+	if !matchesSoakMaskV13("5,3", allowed, 3) {
+		t.Fatal("the complete assigned mask should match in either order")
+	}
+	for _, test := range []struct {
+		mask string
+		slot int
+	}{
+		{"3", 3}, {"3,3", 3}, {"3,5", 4}, {"3,5", -1}, {"3,5,7", 3},
+	} {
+		if matchesSoakMaskV13(test.mask, allowed, test.slot) {
+			t.Errorf("accepted mask %q with slot %d and actual affinity %v", test.mask, test.slot, allowed)
+		}
+	}
 }
 
 // runSoakRSSV13 is runIsolatedNativeRSSV1 inside a soak slot.
