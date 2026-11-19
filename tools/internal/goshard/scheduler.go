@@ -53,7 +53,8 @@ func assignMasks(jobs []shard, cfg configFile) error {
 			job := &jobs[i]
 			switch {
 			case job.Own || job.Soak && (job.Package.ImportPath != tetraMemoryPackage || job.Width != 0):
-				return fmt.Errorf("unexpected CPU reservation in the exact memory layout: %s", job.Package.ImportPath)
+				return fmt.Errorf("unexpected CPU reservation in the exact memory layout: %s",
+					job.Package.ImportPath)
 			case job.Quiet:
 			case job.Soak:
 				job.Mask = native

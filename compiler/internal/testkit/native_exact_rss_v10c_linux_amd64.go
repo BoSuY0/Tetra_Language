@@ -343,7 +343,9 @@ func (r *nativeRSSStopReportV10c) entryInputs() (syscall.PtraceRegs, bool) {
 		R10: a[4], R8: a[5], R9: a[6]}, true
 }
 
-func (r *nativeRSSStopReportV10c) redundant(t *testing.T, pid int, regs syscall.PtraceRegs, simpleImage bool) bool {
+func (r *nativeRSSStopReportV10c) redundant(
+	t *testing.T, pid int, regs syscall.PtraceRegs, simpleImage bool,
+) bool {
 	if r.errno == syscall.EIO || r.errno == syscall.EINVAL {
 		// Older kernels retain both samples. Unknown evidence never skips one.
 		return false
@@ -754,7 +756,8 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 				}
 				simpleImage = false
 			}
-			if !eventInputs && checkpoint && simpleImage && len(tids) == 1 && nativeRSSNonGrowingCallV10c(regs) {
+			if !eventInputs && checkpoint && simpleImage && len(tids) == 1 &&
+				nativeRSSNonGrowingCallV10c(regs) {
 				report.read(tid)
 				// Keep every destructive entry and every edge without proof.
 				checkpoint = !report.redundant(t, tid, regs, simpleImage)

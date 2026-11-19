@@ -44,7 +44,9 @@ func loadLineBreakCases(t *testing.T, maximum int) []lineBreakCase {
 func loadBidiCharacterCases(t *testing.T, maximum int) []bidiCharacterCase {
 	t.Helper()
 	// The ordinary tests need at most 226 of the 91,707 rows.
-	path := testkit.RepoPath(t, "tools", "unicodegen", "testdata", "17.0.0", "BidiCharacterTest.txt.gz")
+	path := testkit.RepoPath(
+		t, "tools", "unicodegen", "testdata", "17.0.0", "BidiCharacterTest.txt.gz",
+	)
 	cases, err := readUnicodeFixture(path, maximum, parseBidiCharacterRow)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +54,9 @@ func loadBidiCharacterCases(t *testing.T, maximum int) []bidiCharacterCase {
 	return cases
 }
 
-func readUnicodeFixture[T any](path string, maximum int, parse func(string) (T, error)) ([]T, error) {
+func readUnicodeFixture[T any](
+	path string, maximum int, parse func(string) (T, error),
+) ([]T, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err

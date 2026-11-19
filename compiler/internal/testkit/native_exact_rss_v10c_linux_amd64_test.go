@@ -91,7 +91,8 @@ func TestNativeRSSCheckpointTableMatchesFilter(t *testing.T) {
 			t.Fatalf("checkpoint selection differs from the filter at syscall %d", n)
 		}
 	}
-	if nativeRSSMemorySyscallV10c(1<<32+uint64(syscall.SYS_MMAP)) || nativeRSSMemorySyscallV10c(^uint64(0)) {
+	if nativeRSSMemorySyscallV10c(1<<32+uint64(syscall.SYS_MMAP)) ||
+		nativeRSSMemorySyscallV10c(^uint64(0)) {
 		t.Fatal("an out-of-range syscall matched the checkpoint table")
 	}
 }

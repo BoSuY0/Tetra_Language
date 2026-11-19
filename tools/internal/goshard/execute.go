@@ -437,7 +437,8 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	for name, proof := range proofs {
 		test := byTest[name]
 		if !proof.passed(test.Outcome) {
-			result.Failures = append(result.Failures, "missing or inconsistent two-million-round memory evidence: "+name)
+			result.Failures = append(result.Failures,
+				"missing or inconsistent two-million-round memory evidence: "+name)
 			continue
 		}
 		test.ExactMemorySamples = proof.samples

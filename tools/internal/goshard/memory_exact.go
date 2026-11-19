@@ -33,10 +33,13 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 		return fmt.Errorf("exact memory tests require the historical tier; got %q", tier)
 	}
 	if len(opts.Omit) != 0 || opts.PerTestCover || opts.MaxHeavy > 4 || opts.LightRSSMiB != 0 {
-		return fmt.Errorf("exact memory tests require fresh cases, shared fixture groups and at most four compiler jobs")
+		return fmt.Errorf(
+			"exact memory tests require fresh cases, shared fixture groups and at most four compiler jobs",
+		)
 	}
 	settings := cfg.Packages[tetraMemoryPackage]
-	if pin, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_PIN"); pin == "0" || settings.Env["TETRA_MEMORY_SOAK_PIN"] == "0" {
+	if pin, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_PIN"); pin == "0" ||
+		settings.Env["TETRA_MEMORY_SOAK_PIN"] == "0" {
 		return fmt.Errorf("exact memory slots require native CPU pinning")
 	}
 	if !settings.MemorySoaks {
@@ -67,7 +70,8 @@ func readExactMemoryCases(path string) (map[string][]string, error) {
 		return nil, err
 	}
 	if inv.Schema != "tetra.verify.test-tiers.v1" || inv.State != "complete" {
-		return nil, fmt.Errorf("%s: expected a complete test tier inventory, got %q / %q", path, inv.Schema, inv.State)
+		return nil, fmt.Errorf("%s: expected a complete test tier inventory, got %q / %q",
+			path, inv.Schema, inv.State)
 	}
 	const prefix = "./compiler/tests/memory/"
 	byParent := make(map[string][]string)

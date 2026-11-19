@@ -2,7 +2,8 @@ package compiler_test
 
 import "testing"
 
-var fixtureSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32, mode: Int) -> scene.LayoutConstraints
@@ -78,7 +79,8 @@ func TestSurfaceSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid(t *test
 	}
 }
 
-var fixtureSceneAllocationFreeIncrementalLayoutAndReverseZHitTest = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneAllocationFreeIncrementalLayoutAndReverseZHitTest = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, x: Int, y: Int, width_kind: Int, height_kind: Int, width: Int, height: Int, z: Int) -> scene.LayoutConstraints
@@ -163,7 +165,8 @@ func TestSurfaceSceneAllocationFreeIncrementalLayoutAndReverseZHitTest(t *testin
 	}
 }
 
-var fixtureSceneLayoutFailsClosedForUnimplementedExecutionClaims = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneLayoutFailsClosedForUnimplementedExecutionClaims = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func bind_result(mode: Int, flex_grow: Int, flex_shrink: Int, flex_basis: Int, align_items: Int, align_self: Int, justify: Int, wrap: Int) -> Int
@@ -296,7 +299,8 @@ func TestSurfaceSceneDockConsumesRemainingBoxInPaintOrder(t *testing.T) {
 	}
 }
 
-var fixtureSceneRowCrossAxisAlignmentUsesParentAndSelf = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneRowCrossAxisAlignmentUsesParentAndSelf = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func aligned(values: inout []i32, mode: Int, width: Int, height: Int, align_items: Int, align_self: Int, justify: Int) -> scene.LayoutConstraints
@@ -401,7 +405,8 @@ func TestSurfaceSceneRowWrapTracksMaximumLineCrossExtent(t *testing.T) {
 	}
 }
 
-var fixtureSceneFlexGrowUsesBasisAndDeterministicRemainder = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneFlexGrowUsesBasisAndDeterministicRemainder = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func fixed(values: inout []i32, mode: Int, width: Int, height: Int) -> scene.LayoutConstraints
@@ -457,7 +462,8 @@ func TestSurfaceSceneFlexGrowUsesBasisAndDeterministicRemainder(t *testing.T) {
 	}
 }
 
-var fixtureSceneWrapDistributesFlexAndJustifyWithinEachLine = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneWrapDistributesFlexAndJustifyWithinEachLine = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, width: Int, height: Int, grow: Int, basis: Int, align_items: Int, justify: Int, wrap: Int) -> scene.LayoutConstraints
@@ -515,7 +521,8 @@ func TestSurfaceSceneWrapDistributesFlexAndJustifyWithinEachLine(t *testing.T) {
 	}
 }
 
-var fixtureSceneColumnWrapShrinksOversizedLineBeforePlacement = sceneLayoutFixtures.register(`module app.main
+var fixtureSceneColumnWrapShrinksOversizedLineBeforePlacement = sceneLayoutFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func box(values: inout []i32, mode: Int, width: Int, height: Int, shrink: Int, basis: Int, justify: Int, wrap: Int) -> scene.LayoutConstraints

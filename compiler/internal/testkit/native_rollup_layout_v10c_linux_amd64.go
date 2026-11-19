@@ -77,7 +77,8 @@ func (layout *nativeRollupLayoutV10c) learn(text string) {
 
 func (layout *nativeRollupLayoutV10c) parse(text string) (NativeResidentV10c, bool) {
 	var values [4]int64
-	if len(layout.rows) == 0 || len(text) != len(layout.header)+len(layout.rows)*nativeRollupRowSizeV10c ||
+	if len(layout.rows) == 0 ||
+		len(text) != len(layout.header)+len(layout.rows)*nativeRollupRowSizeV10c ||
 		!strings.HasPrefix(text, layout.header) {
 		return NativeResidentV10c{}, false
 	}

@@ -23,7 +23,8 @@ func main() {
 	flag.IntVar(&opts.MaxSlots, "max-slots", 0,
 		"maximum jobs holding a compiler slot (0: every job holds one)")
 	flag.IntVar(&opts.ExactMemorySlots, "exact-memory-slots", 0,
-		"start the exact Tetra memory tests first with this many native slots (0: use the configured layout)")
+		"start the exact Tetra memory tests first with this many native slots "+
+			"(0: use the configured layout)")
 	flag.IntVar(&opts.LightRSSMiB, "light-rss-mib", 0,
 		"with --max-slots, test shards configured below this RSS hold no slot")
 	flag.DurationVar(&opts.Timeout, "timeout", 45*time.Minute, "per-build and per-shard wall deadline")

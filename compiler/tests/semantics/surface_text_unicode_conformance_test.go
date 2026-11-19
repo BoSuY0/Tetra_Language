@@ -31,7 +31,9 @@ func isMandatoryLineBreakCodepoint(value rune) bool {
 
 func TestSurfaceTextUnicode17OfficialBidiExamplesRuntime(t *testing.T) {
 	// Keep an independent positive check with the example bytes compiled as literals.
-	stdout, exit := buildAndRunSurfaceText(t, generatedUnicodeBidiSource(0, loadBidiCharacterCases(t, 12)))
+	stdout, exit := buildAndRunSurfaceText(
+		t, generatedUnicodeBidiSource(0, loadBidiCharacterCases(t, 12)),
+	)
 	checkGeneratedUnicodeResult(t, "official Unicode 17 bidi examples", stdout, exit)
 }
 
@@ -113,7 +115,9 @@ func TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime(t *testing.T
 func runOfficialBidiCase(t *testing.T, row int) {
 	t.Helper()
 	cases := loadBidiCharacterCases(t, row+1)[row:]
-	checkUnicodeRowsPassed(t, bidiConformanceSuite.executable(t), bidiConformanceFrame(t, row, cases), 1)
+	checkUnicodeRowsPassed(
+		t, bidiConformanceSuite.executable(t), bidiConformanceFrame(t, row, cases), 1,
+	)
 }
 
 func generatedUnicodeBidiSource(first int, cases []bidiCharacterCase) string {
@@ -151,7 +155,9 @@ func generatedUnicodeBidiSource(first int, cases []bidiCharacterCase) string {
 
 func TestSurfaceTextUnicode17OfficialLineBreakCasesRuntime(t *testing.T) {
 	// Keep the generated source path independent of the streamed conformance driver.
-	stdout, exit := buildAndRunSurfaceText(t, generatedUnicodeLineBreakSource(0, loadLineBreakCases(t, 128)))
+	stdout, exit := buildAndRunSurfaceText(
+		t, generatedUnicodeLineBreakSource(0, loadLineBreakCases(t, 128)),
+	)
 	checkGeneratedUnicodeResult(t, "official Unicode 17 line-break cases", stdout, exit)
 }
 
@@ -359,7 +365,9 @@ func TestSurfaceTextUnicode17LineBreakExtendedPictographicCase240Runtime(t *test
 func runOfficialLineBreakRange(t *testing.T, first, end int) {
 	t.Helper()
 	cases := loadLineBreakCases(t, end)[first:]
-	checkUnicodeRowsPassed(t, lineBreakConformanceSuite.executable(t), lineBreakConformanceFrame(t, first, cases), end-first)
+	checkUnicodeRowsPassed(
+		t, lineBreakConformanceSuite.executable(t), lineBreakConformanceFrame(t, first, cases), end-first,
+	)
 }
 
 func generatedUnicodeLineBreakSource(first int, cases []lineBreakCase) string {

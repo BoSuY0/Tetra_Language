@@ -59,7 +59,8 @@ func TestSurfaceVulkanBatchHonorsBoundedDamageDispatch(t *testing.T) {
 	}
 }
 
-var fixtureVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -388,7 +389,8 @@ func TestSurfaceVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU(t *tes
 	}
 }
 
-var fixtureVulkanPacksGenerationBoundPathBlobResourcesTransactionally = vulkanFixtures.register(`module app.main
+var fixtureVulkanPacksGenerationBoundPathBlobResourcesTransactionally = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -691,7 +693,8 @@ func TestSurfaceVulkanPacksGenerationBoundPathBlobResourcesTransactionally(t *te
 	}
 }
 
-var fixtureVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -783,7 +786,8 @@ func TestSurfaceVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU(t *t
 	}
 }
 
-var fixtureVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -957,7 +961,8 @@ func TestSurfaceVulkanExpandsShapedMultiGlyphRunInPaintOrder(t *testing.T) {
 	}
 }
 
-var fixtureVulkanRendersProductionSizedGlyphRunExactlyLikeCPU = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersProductionSizedGlyphRunExactlyLikeCPU = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -1054,7 +1059,8 @@ func TestSurfaceVulkanRendersProductionSizedGlyphRunExactlyLikeCPU(t *testing.T)
 	}
 }
 
-var fixtureVulkanRendersMixedImageAndGlyphResourcesInPaintOrder = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersMixedImageAndGlyphResourcesInPaintOrder = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -1786,7 +1792,8 @@ func TestSurfaceVulkanRendersMixedImageAndGlyphResourcesInPaintOrder(t *testing.
 	}
 }
 
-var fixtureVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2074,7 +2081,8 @@ func TestSurfaceVulkanRendersAffineRoundedFillExactlyLikeCPU(t *testing.T) {
 	}
 }
 
-var fixtureVulkanRendersAffineLinearGradientExactlyLikeCPU = vulkanFixtures.register(`module app.main
+var fixtureVulkanRendersAffineLinearGradientExactlyLikeCPU = vulkanFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
@@ -2268,7 +2276,8 @@ func TestSurfaceVulkanRendersAffineRoundedShadowExactlyLikeCPU(t *testing.T) {
 	}
 }
 
-var fixtureVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity = vulkanFixtures.register(`module app.main
+var fixtureVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity = vulkanFixtures.
+	register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu

@@ -197,9 +197,14 @@ func sortSlowFirst(cores []*cpuCore) {
 
 // Each exact observer and its child share one logical CPU. Leave its siblings
 // idle within this run: a busy sibling would share that core's execution time.
-func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64) (native, regular []int, err error) {
+func exactMemoryCPUs(
+	cores []*cpuCore, slots int, idle map[int]float64,
+) (native, regular []int, err error) {
 	if slots < 1 || slots >= len(cores) {
-		return nil, nil, fmt.Errorf("%d exact memory slots need %d distinct cores including one for other tests; found %d", slots, slots+1, len(cores))
+		return nil, nil, fmt.Errorf(
+			"%d exact memory slots need %d distinct cores including one for other tests; found %d",
+			slots, slots+1, len(cores),
+		)
 	}
 	observed, allFreq := true, true
 	for _, core := range cores {
