@@ -73,12 +73,13 @@ func requireIslandNativeResultV2(
 	t.Helper()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	stdout, err := os.CreateTemp(t.TempDir(), "stdout-")
+	dir := t.TempDir()
+	stdout, err := os.CreateTemp(dir, "stdout-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stdout.Close()
-	stderr, err := os.CreateTemp(t.TempDir(), "stderr-")
+	stderr, err := os.CreateTemp(dir, "stderr-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,11 +245,11 @@ func requireIslandNativeResultV2(
 		}
 		entry = !entry
 	}
-	out, err := os.ReadFile(stdout.Name())
+	out, err := readNativeOutput(stdout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	errorOut, err := os.ReadFile(stderr.Name())
+	errorOut, err := readNativeOutput(stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
