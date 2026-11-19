@@ -25,23 +25,67 @@ def signal_child(fd, signum):
         pass
 
 
-def checked_teardown(scratch, run_key, before_deadline):
-    raw = (Path(scratch) / "scope-teardown.json").read_bytes()
+def checked_teardown(scratch, run_key, keeper_pid, before_deadline, boot=None):
+    scratch = Path(scratch)
+    raw = (scratch / "scope-teardown.json").read_bytes()
     cleanup = json.loads(raw)
+    raw_custody = (scratch / "bootstrap-custody.json").read_bytes()
+    custody = json.loads(raw_custody)
+    raw_proof = (scratch / "bootstrap-proof.json").read_bytes()
+    proof = json.loads(raw_proof)
+    proof_digest = hashlib.sha256(raw_proof).hexdigest()
     uid = os.geteuid()
     unit = "tetraverify-exact-" + run_key.replace("-", "") + ".scope"
-    scope = (Path("/sys/fs/cgroup/user.slice") / f"user-{uid}.slice" /
-             f"user@{uid}.service" / "app.slice" / unit)
-    if not (cleanup["schema"] == "tetra.verify.exact-control.v1"
+    mount = Path("/sys/fs/cgroup")
+    scope = (mount / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service" /
+             "app.slice" / unit)
+    group = "0::/" + str(scope.relative_to(mount))
+    try:
+        scope.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError("the originally admitted exact scope is still present")
+    scope_terminal, verifier = cleanup["scope"], cleanup["verifier"]
+    original_verifier = custody["verifier"]
+    original_anchor = custody["anchor"]
+    if not (cleanup["schema"] == "tetra.verify.exact-control.v2"
             and cleanup["id"] == "exact.control.scope-teardown"
-            and cleanup["run_key"] == run_key and cleanup["scope_removed"]
-            and cleanup["anchor_wait_status"] == 0 and cleanup["anchor_exited"]
-            and cleanup["scope_inode"] > 0 and cleanup["control_cpus"]
-            and START <= cleanup["started_ns"] <= cleanup["ended_ns"]
-            and (not before_deadline or cleanup["ended_ns"] <= START + LIMIT)
-            and cleanup["cold_start_ns"] == START and cleanup["deadline_ns"] == START + LIMIT
-            and not os.path.lexists(scope)):
+            and custody["schema"] == "tetra.verify.exact-custody.v1"
+            and proof["schema"] == "tetra.verify.exact-bootstrap.v1"
+            and cleanup["run_key"] == custody["run_key"] == proof["run_key"] == run_key
+            and cleanup["custody_sha256"] == hashlib.sha256(raw_custody).hexdigest()
+            and custody["bootstrap_proof_sha256"] == proof_digest
+            and proof["job"] == "exact.setup.verifier-bootstrap" and proof["exit_code"] == 0
+            and proof["fresh_controls_verified"] and proof["leaf_inode"] > 0
+            and scope_terminal["scope_device"] == custody["scope_device"] == mount.stat().st_dev
+            and scope_terminal["scope_inode"] == custody["scope_inode"] == proof["scope_inode"]
+            and proof["scope_inode"] > 0 and scope_terminal["scope_removed"]
+            and scope_terminal["anchor_exited"]
+            and type(scope_terminal["scope_launcher_wait_status"]) is int
+            and scope_terminal["anchor"] == original_anchor
+            and original_anchor["cgroup"] == group + "/anchor"
+            and cleanup["control_cpus"] and cleanup["cold_start_ns"] == custody["cold_start_ns"]
+            == proof["cold_start_ns"] == START
+            and cleanup["deadline_ns"] == custody["deadline_ns"]
+            == proof["deadline_ns"] == START + LIMIT
+            and START <= custody["admitted_ns"] == proof["admitted_ns"]
+            <= scope_terminal["started_ns"] <= scope_terminal["ended_ns"]):
         raise ValueError("owned exact scope removal and reaping were not proved")
+    if not (verifier["reaped"] and type(verifier["wait_status"]) is int
+            and {k: verifier[k] for k in original_verifier} == original_verifier
+            and original_verifier["pid"] != original_anchor["pid"]
+            and original_verifier["parent_pid"] == keeper_pid
+            and original_verifier["cgroup"].startswith("0::/")
+            and original_verifier["cgroup"] != group
+            and not original_verifier["cgroup"].startswith(group + "/")
+            and scope_terminal["ended_ns"] <= verifier["ended_ns"] <= cleanup["ended_ns"]):
+        raise ValueError("terminal proof for the direct out-of-scope verifier is missing")
+    if before_deadline and not (boot is not None and boot["proof_sha256"] == proof_digest
+                                and cleanup["acknowledged"] and verifier["wait_status"] == 0
+                                and scope_terminal["scope_launcher_wait_status"] == 0
+                                and cleanup["ended_ns"] <= START + LIMIT):
+        raise ValueError("exact custody did not complete successfully on the original clock")
     return raw
 
 
@@ -124,29 +168,33 @@ def run() -> int:
         remaining = (START + LIMIT - time.monotonic_ns()) / 1e9
         if remaining <= 0:
             return 124
-        with subprocess.Popen(args, cwd=root, start_new_session=True,
-                              pass_fds=(source_fd,)) as process:
-            fd = os.pidfd_open(process.pid)
+        process = subprocess.Popen(args, cwd=root, start_new_session=True, pass_fds=(source_fd,))
+        fd = os.pidfd_open(process.pid)
+        try:
+            code = process.wait(timeout=remaining)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            signal_child(fd, signal.SIGTERM)
             try:
-                code = process.wait(timeout=remaining)
-            except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                signal_child(fd, signal.SIGTERM)
+                process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                signal_child(fd, signal.SIGKILL)
                 try:
-                    process.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    signal_child(fd, signal.SIGKILL)
                     process.wait(timeout=2)
-                try:
-                    checked_teardown(scratch, run_key, False)
-                except (OSError, ValueError, LookupError, TypeError) as error:
-                    print(f"exact timeout, scope cleanup unproved: {error}; receipts: {scratch}",
+                except subprocess.TimeoutExpired:
+                    print(f"exact timeout, keeper reap unproved; receipts: {scratch}",
                           file=sys.stderr)
                     return 2
-                print(f"exact timeout, keeper reaped and owned scope gone: {scratch}",
+            try:
+                checked_teardown(scratch, run_key, process.pid, False)
+            except (OSError, ValueError, LookupError, TypeError) as error:
+                print(f"exact timeout, teardown unproved: {error}; receipts: {scratch}",
                       file=sys.stderr)
-                return 124
-            finally:
-                os.close(fd)
+                return 2
+            print(f"exact timeout, keeper and verifier reaped and owned scope gone: {scratch}",
+                  file=sys.stderr)
+            return 124
+        finally:
+            os.close(fd)
     finally:
         os.close(source_fd)
     if code != 0:
@@ -173,7 +221,7 @@ def run() -> int:
     if scopes["compiler_ledger_sha256"] != evidence["compiler_ledger_sha256"] or (
             scopes["compiler_inventory_sha256"] != evidence["compiler_inventory_sha256"]):
         raise ValueError("metered compiler ledger digest does not match the exact receipt")
-    raw_cleanup = checked_teardown(scratch, run_key, True)
+    raw_cleanup = checked_teardown(scratch, run_key, process.pid, True, boot)
     if not (result["complete"] and result["cold"] and result["everything_ran_fresh"]
             and result["exact_profile_sha256"] == hashlib.sha256(profile_bytes).hexdigest()
             and result["exact_final_controls"] == [
@@ -184,8 +232,12 @@ def run() -> int:
             and result["run"] == receipt["run"] == run_path.name
             and receipt["status"] == "passed" and receipt["check_class"] == "cold-exact"):
         raise ValueError("missing or incomplete exact receipt")
-    with (run_path / "exact-scope-teardown.json").open("xb") as stream:
+    pending = run_path / "exact-scope-teardown.pending"
+    with pending.open("xb") as stream:
         stream.write(raw_cleanup)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(pending, run_path / "exact-scope-teardown.json")
     return 0
 
 

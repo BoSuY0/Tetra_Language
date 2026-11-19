@@ -30,12 +30,15 @@ scope, deadline = Path(sys.argv[1]), int(sys.argv[2])
 cg = Path("/proc/self/cgroup").read_text().strip()
 if cg != "0::" + str(scope).removeprefix("/sys/fs/cgroup"):
     sys.exit("anchor did not enter the owned scope")
-anchor = scope / "anchor"
+fd = os.open(scope, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+pinned = Path(f"/proc/self/fd/{fd}")
+identity = os.fstat(fd)
+anchor = pinned / "anchor"
 anchor.mkdir()
 (anchor / "cgroup.procs").write_text("0\n")
-print(cg, os.getpid(), flush=True)
+print(cg, os.getpid(), identity.st_dev, identity.st_ino, flush=True)
 select.select([0], [], [], max(0, (deadline - time.monotonic_ns()) / 1e9))
-payload = scope / "payload"
+payload = pinned / "payload"
 if payload.is_dir():
     (payload / "cgroup.kill").write_text("1\n")
     end = time.monotonic() + 2
@@ -267,40 +270,82 @@ def stop_pinned_child(fd):
         pass
 
 
-def cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scratch, run, start, deadline):
-    began = time.monotonic_ns()
-    method, status, removed, reaped = "anchor-eof", None, False, False
-    info = os.fstat(scope_fd) if scope_fd is not None else None
+def path_present(path):
     try:
-        anchor.stdin.close()
-        try:
-            status = anchor.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            pass
-        if scope.exists():
-            if (info is None or anchor_pidfd is None or
-                    not os.path.samestat(info, scope.stat())):
-                raise RuntimeError("refusing cleanup of an unverified exact scope path")
-            method = "verified-unit-stop"
-            subprocess.run(["/usr/bin/systemctl", "--user", "stop", scope.name], timeout=3,
-                           check=True)
-            status = anchor.wait(timeout=3)
-        removed = not scope.exists()
-        reaped = anchor_pidfd is not None and bool(select.select([anchor_pidfd], [], [], 0)[0])
-        if not removed or status != 0 or info is None or not reaped:
-            raise RuntimeError("owned exact scope removal and reap were not proved")
-    finally:
-        ended = time.monotonic_ns()
-        with (scratch / "scope-teardown.json").open("x") as log:
-            json.dump(dict(schema="tetra.verify.exact-control.v1",
-                           id="exact.control.scope-teardown", run_key=run, method=method,
-                           control_cpus=sorted(os.sched_getaffinity(0)),
-                           scope_device=info.st_dev if info else None,
-                           scope_inode=info.st_ino if info else None,
-                           scope_removed=removed, anchor_wait_status=status,
-                           anchor_exited=reaped,
-                           started_ns=began, ended_ns=ended, cold_start_ns=start,
-                           deadline_ns=deadline), log, separators=(",", ":"))
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def child_identity(pidfd, pid, group, executable, parent=None):
+    if select.select([pidfd], [], [], 0)[0]:
+        raise ValueError("pinned exact child already exited")
+    info = Path(f"/proc/self/fdinfo/{pidfd}").read_text().splitlines()
+    if f"Pid:\t{pid}" not in info:
+        raise ValueError("exact child does not match its live pidfd")
+    proc = Path(f"/proc/{pid}")
+    if (proc / "cgroup").read_text().strip() != group:
+        raise ValueError("exact child did not inherit its verified control group")
+    if parent is not None and f"PPid:\t{parent}" not in (proc / "status").read_text().splitlines():
+        raise ValueError("exact verifier is not the keeper's direct child")
+    image = (proc / "exe").stat()
+    if not os.path.samestat(executable, image) or select.select([pidfd], [], [], 0)[0]:
+        raise ValueError("pinned exact child did not execute its verified image")
+    return dict(pid=pid, parent_pid=parent, executable_device=image.st_dev,
+                executable_inode=image.st_ino, cgroup=group)
+
+
+def cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scope_info, anchor_identity):
+    began = time.monotonic_ns()
+    method, status = "anchor-eof", None
+    anchor.stdin.close()
+    pinned = (scope_fd is not None and scope_info is not None and anchor_identity is not None
+              and anchor_pidfd is not None and os.path.samestat(os.fstat(scope_fd), scope_info))
+    if path_present(scope) and (not pinned or not os.path.samestat(scope.lstat(), scope_info)):
+        raise RuntimeError("refusing cleanup of a scope other than the one originally admitted")
+    try:
+        status = anchor.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        pass
+    if path_present(scope):
+        if not pinned or not os.path.samestat(scope.lstat(), scope_info):
+            raise RuntimeError("refusing cleanup of an unverified exact scope path")
+        method = "verified-unit-stop"
+        subprocess.run(["/usr/bin/systemctl", "--user", "stop", scope.name], timeout=3,
+                       check=True)
+        status = anchor.wait(timeout=3)
+    removed = not path_present(scope)
+    exited = pinned and bool(select.select([anchor_pidfd], [], [], 0)[0])
+    if not removed or not exited or status is None:
+        raise RuntimeError("owned exact scope removal and anchor terminal status were not proved")
+    return dict(method=method, scope_removed=True, scope_device=scope_info.st_dev,
+                scope_inode=scope_info.st_ino, anchor=anchor_identity,
+                scope_launcher_wait_status=status, anchor_exited=True,
+                started_ns=began, ended_ns=time.monotonic_ns())
+
+
+def reap_verifier(verifier, pidfd, identity, timeout, stop=False):
+    if pidfd is None:
+        raise RuntimeError("cannot prove terminal custody without the verifier pidfd")
+    if stop:
+        stop_pinned_child(pidfd)
+    status = verifier.wait(timeout=timeout)
+    if (identity is None or verifier.pid != identity["pid"] or
+            not select.select([pidfd], [], [], 0)[0]):
+        raise RuntimeError("exact verifier terminal identity was not proved")
+    return dict(**identity, wait_status=status, reaped=True, ended_ns=time.monotonic_ns())
+
+
+def atomic_receipt(path, data):
+    raw = json.dumps(data, separators=(",", ":")).encode()
+    pending = path.with_suffix(".pending")
+    with pending.open("xb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(pending, path)
+    return hashlib.sha256(raw).hexdigest()
 
 
 def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
@@ -372,23 +417,28 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
          "--property=CPUAccounting=yes", "--property=MemoryAccounting=yes", "--",
          "/usr/bin/python3", "-I", "-B", "-c", ANCHOR, str(scope), str(deadline)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
-    identity, build_pid, verifier = None, None, None
+    build_pid, verifier = None, None
     anchor_pidfd, scope_fd, build_pidfd, verifier_pidfd = None, None, None, None
-    cleaned = False
+    scope_info, anchor_identity, verifier_identity = None, None, None
+    scope_terminal, verifier_terminal, custody_digest = None, None, None
+    cleanup_attempted, acknowledged = False, False
     handles = []
     try:
         if not select.select([anchor.stdout], [], [], min(15, deadline_timeout(deadline)))[0]:
             raise TimeoutError("exact scope anchor did not become ready")
         expected_cgroup = "0::/" + str(scope.relative_to(CGROUP))
-        group, anchor_id = anchor.stdout.readline(4096).decode().split()
+        group, anchor_id, scope_dev, scope_ino = anchor.stdout.readline(4096).decode().split()
         if group != expected_cgroup:
             raise ValueError("unexpected exact scope anchor identity")
         anchor_pidfd = os.pidfd_open(int(anchor_id))
-        if (Path(f"/proc/{anchor_id}/cgroup").read_text().strip() != group + "/anchor" or
-                os.sched_getaffinity(int(anchor_id)) != cpuset):
+        anchor_identity = child_identity(anchor_pidfd, int(anchor_id), group + "/anchor",
+                                         Path("/usr/bin/python3").stat())
+        if os.sched_getaffinity(int(anchor_id)) != cpuset:
             raise ValueError("exact scope anchor is outside the approved control plane")
         scope_fd = os.open(scope, DIRECTORY)
-        identity = os.fstat(scope_fd).st_ino
+        scope_info = os.fstat(scope_fd)
+        if scope_info.st_dev != int(scope_dev) or scope_info.st_ino != int(scope_ino):
+            raise ValueError("keeper and owned anchor pinned different scope objects")
         write(scope, "cgroup.subtree_control", "+cpuset +cpu +memory")
         payload.mkdir()
         write(payload, "cgroup.subtree_control", "+cpuset +cpu +memory")
@@ -405,7 +455,10 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
         audit_leaf(leaf, mask, True)
         if cpu(payload) != 0:
             raise ValueError("new exact payload is already charged")
-        for group in (scope, payload, leaf):
+        if not os.path.samestat(scope.lstat(), scope_info):
+            raise ValueError("bootstrap scope changed before admission")
+        handles.append(os.dup(scope_fd))
+        for group in (payload, leaf):
             handles.append(os.open(group, DIRECTORY))
         available, pressure = memory(spec, memory_mib)
         admitted = time.monotonic_ns()
@@ -433,6 +486,8 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
         if not 0 < usec <= cap or usec != cpu(payload):
             raise ValueError("exact payload accounting is not solely the bootstrap")
         drained = time.monotonic_ns()
+        if not os.path.samestat(scope.lstat(), scope_info):
+            raise ValueError("bootstrap scope changed before custody transfer")
         verified_digest = digest_file.read_text()
         if not re.fullmatch("[0-9a-f]{64}", verified_digest):
             raise ValueError("invalid verifier digest")
@@ -440,7 +495,7 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
                      run_binding_sha256=binding, keeper_source_sha256=source_sha,
                      command_sha256=command_sha,
                      spec_sha256=hashlib.sha256(spec_raw.encode()).hexdigest(),
-                     verifier_sha256=verified_digest, scope_inode=identity,
+                     verifier_sha256=verified_digest, scope_inode=scope_info.st_ino,
                      payload_inode=os.fstat(handles[1]).st_ino,
                      leaf_inode=os.fstat(handles[2]).st_ino, cold_start_ns=start,
                      deadline_ns=deadline, admitted_ns=admitted, drained_ns=drained,
@@ -449,6 +504,7 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
                      memory_psi_some_avg10_at_admission=pressure,
                      fresh_controls_verified=True, payload_start_cpu_usec=0, exit_code=0)
         raw = json.dumps(proof, separators=(",", ":")).encode()
+        proof_digest = atomic_receipt(scratch / "bootstrap-proof.json", proof)
         proof_fd = sealed("tetra-exact-proof", raw)
         handles.append(proof_fd)
         binary_fd = os.open(output, os.O_RDONLY | os.O_NOFOLLOW)
@@ -465,34 +521,59 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
                                         env={"PATH": "/usr/bin:/bin", "LANG": "C"})
             verifier_pidfd = os.pidfd_open(verifier.pid)
             child.close()
+            keeper_group = Path("/proc/self/cgroup").read_text().strip()
+            if keeper_group == expected_cgroup or keeper_group.startswith(expected_cgroup + "/"):
+                raise ValueError("exact verifier must live outside the original workload scope")
+            verifier_identity = child_identity(verifier_pidfd, verifier.pid, keeper_group,
+                                               os.fstat(binary_fd), os.getpid())
+            custody_digest = atomic_receipt(scratch / "bootstrap-custody.json", dict(
+                schema="tetra.verify.exact-custody.v1", run_key=run,
+                scope_device=scope_info.st_dev, scope_inode=scope_info.st_ino,
+                anchor=anchor_identity, verifier=verifier_identity,
+                bootstrap_proof_sha256=proof_digest,
+                cold_start_ns=start, admitted_ns=admitted, deadline_ns=deadline))
             take_ack(control, verifier, raw, deadline)
+            acknowledged = True
             control.settimeout(deadline_timeout(deadline))
             if control.recv(1):
                 raise ValueError("unexpected data after one-shot bootstrap acknowledgement")
-        cleaned = True
-        cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scratch, run, start, deadline)
-        return verifier.wait(timeout=deadline_timeout(deadline))
+        cleanup_attempted = True
+        scope_terminal = cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scope_info,
+                                       anchor_identity)
+        verifier_terminal = reap_verifier(verifier, verifier_pidfd, verifier_identity,
+                                           deadline_timeout(deadline))
+        return verifier_terminal["wait_status"]
     finally:
-        for fd in handles:
-            os.close(fd)
         try:
-            if not cleaned:
-                cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scratch, run, start, deadline)
+            if not cleanup_attempted:
+                scope_terminal = cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scope_info,
+                                               anchor_identity)
         finally:
-            if build_pid is not None:
-                if build_pidfd is not None:
-                    stop_pinned_child(build_pidfd)
-                stop = time.monotonic() + 2
-                while os.waitpid(build_pid, os.WNOHANG)[0] == 0:
-                    if time.monotonic() >= stop:
-                        raise RuntimeError("exact bootstrap child was not reaped")
-                    time.sleep(0.02)
-            if verifier is not None and verifier.poll() is None:
-                if verifier_pidfd is not None:
-                    stop_pinned_child(verifier_pidfd)
-                verifier.wait(timeout=2)
-            for fd in (verifier_pidfd, build_pidfd, anchor_pidfd, scope_fd):
-                if fd is not None:
+            try:
+                if build_pid is not None:
+                    if build_pidfd is not None:
+                        stop_pinned_child(build_pidfd)
+                    stop = time.monotonic() + 2
+                    while os.waitpid(build_pid, os.WNOHANG)[0] == 0:
+                        if time.monotonic() >= stop:
+                            raise RuntimeError("exact bootstrap child was not reaped")
+                        time.sleep(0.02)
+                if verifier is not None and verifier_terminal is None:
+                    verifier_terminal = reap_verifier(verifier, verifier_pidfd, verifier_identity,
+                                                       timeout=2, stop=True)
+                if custody_digest and scope_terminal and verifier_terminal:
+                    atomic_receipt(scratch / "scope-teardown.json", dict(
+                        schema="tetra.verify.exact-control.v2",
+                        id="exact.control.scope-teardown", run_key=run,
+                        custody_sha256=custody_digest, scope=scope_terminal,
+                        verifier=verifier_terminal, acknowledged=acknowledged,
+                        control_cpus=sorted(os.sched_getaffinity(0)),
+                        cold_start_ns=start, deadline_ns=deadline,
+                        ended_ns=time.monotonic_ns()))
+            finally:
+                for fd in (*handles, verifier_pidfd, build_pidfd, anchor_pidfd, scope_fd):
+                    if fd is None:
+                        continue
                     os.close(fd)
 
 
@@ -505,6 +586,6 @@ if __name__ == "__main__":
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
         root, scratch, run, source, start, deadline, output = sys.argv[1:]
         sys.exit(keep(fd, root, scratch, run, source, int(start), int(deadline), output))
-    except (OSError, ValueError, KeyError, RuntimeError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(f"verify exact keeper: {error}", file=sys.stderr)
         sys.exit(2)

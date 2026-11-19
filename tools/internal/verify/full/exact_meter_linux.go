@@ -33,9 +33,12 @@ type ExactRunAuthority interface {
 
 type ExactReplayAuthority interface {
 	CheckReplayReady(context.Context, string) error
-	RegisterReplay(admission.ExactReplayBinding, *admission.ActiveExactLeaf) (
+	RegisterReplay(admission.ExactReplayBinding, ExactReplayValidate) (
 		ExactReplayRegistration, error)
 }
+
+type ExactReplayValidate func(admission.AuthenticatedReplayLifetime,
+	func(context.Context, admission.ExactReplayProvenance) error) error
 
 type ExactReplayRegistration interface {
 	Retire(context.Context, verifyexec.Outcome) error
@@ -238,7 +241,7 @@ func (e *ExactMeterAdmission) Run(ctx context.Context,
 		var err error
 		ctx, err = admission.WithExactReplayController(ctx, binding,
 			func(leaf *admission.ActiveExactLeaf) error {
-				token, err := e.replay.RegisterReplay(binding, leaf)
+				token, err := e.replay.RegisterReplay(binding, leaf.ValidateReplay)
 				if err != nil || token == nil {
 					return errors.Join(errors.New("exact replay has no live registration token"), err)
 				}
