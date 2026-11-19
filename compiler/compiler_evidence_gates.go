@@ -10085,7 +10085,7 @@ func main() -> Int:
 }
 
 func buildP22ProtocolRuntimeBoundaryWitness() (ProtocolTraitObjectWitness, error) {
-	runtimeValueErr := p222CheckDiagnostic(`
+	runtimeValueErr, err := p222CheckDiagnostic(`
 struct Vec2:
     x: Int
 
@@ -10096,12 +10096,15 @@ func main() -> Int:
     let value: Drawable = Vec2(x: 1)
     return 0
 `)
+	if err != nil {
+		return ProtocolTraitObjectWitness{}, err
+	}
 	if runtimeValueErr == "" {
 		return ProtocolTraitObjectWitness{}, fmt.Errorf(
 			"protocol trait-object decision: runtime protocol value witness unexpectedly checked",
 		)
 	}
-	requirementCallErr := p222CheckDiagnostic(`
+	requirementCallErr, err := p222CheckDiagnostic(`
 struct Vec2:
     x: Int
 
@@ -10122,6 +10125,9 @@ func main() -> Int:
     let out: Vec2 = echoThroughBound(v)
     return out.x
 `)
+	if err != nil {
+		return ProtocolTraitObjectWitness{}, err
+	}
 	if requirementCallErr == "" {
 		return ProtocolTraitObjectWitness{}, fmt.Errorf(
 			"protocol trait-object decision: generic requirement call witness unexpectedly checked",
@@ -10200,16 +10206,21 @@ func buildP22ProtocolSpecializationWitness() (ProtocolTraitObjectWitness, error)
 	}, nil
 }
 
-func p222CheckDiagnostic(src string) string {
+func p222CheckDiagnostic(src string) (diagnostic string, err error) {
+	op, err := beginCompilerOperation("compiler.evidence.protocol-diagnostic")
+	if err != nil {
+		return "", err
+	}
+	defer op.Finish(&err)
 	prog, err := Parse([]byte(src))
 	if err != nil {
-		return err.Error()
+		return err.Error(), nil
 	}
 	_, err = Check(prog)
 	if err == nil {
-		return ""
+		return "", nil
 	}
-	return err.Error()
+	return err.Error(), nil
 }
 
 func p222FindIRFunc(prog *IRProgram, name string) (ir.IRFunc, bool) {

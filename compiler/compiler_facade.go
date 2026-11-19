@@ -11069,7 +11069,7 @@ func AnalyzeLSPFile(path string) (result LSPAnalysis, err error) {
 	if err != nil {
 		return LSPAnalysis{}, err
 	}
-	out := AnalyzeLSPSource(raw, path)
+	out := op.analyzeLSPSource(raw, path)
 	if len(out.Diagnostics) > 0 {
 		return out, nil
 	}
@@ -11095,6 +11095,26 @@ func AnalyzeLSPFile(path string) (result LSPAnalysis, err error) {
 }
 
 func AnalyzeLSPSource(src []byte, filename string) LSPAnalysis {
+	analysis, err := AnalyzeLSPDocument(src, filename)
+	if err != nil {
+		return LSPAnalysis{
+			URI: filename, Diagnostics: []Diagnostic{DiagnosticFromError(err)},
+			Symbols: []LSPSymbol{}, Hovers: []LSPHover{},
+		}
+	}
+	return analysis
+}
+
+func AnalyzeLSPDocument(src []byte, filename string) (result LSPAnalysis, err error) {
+	op, err := beginCompilerOperation("compiler.lsp.document")
+	if err != nil {
+		return LSPAnalysis{}, err
+	}
+	defer op.Finish(&err)
+	return op.analyzeLSPSource(src, filename), nil
+}
+
+func (compilerOperation) analyzeLSPSource(src []byte, filename string) LSPAnalysis {
 	entryledger.Unrecordable("AnalyzeLSPSource", "entry replay is not implemented")
 	out := LSPAnalysis{
 		URI:         filename,
