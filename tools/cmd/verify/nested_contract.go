@@ -186,7 +186,7 @@ func nestedProfile(tier nestedTier, profile string) (testallplan.NestedInventory
 		return testallplan.NestedInventory{
 			Families: []testallplan.ChildFamily{native, cgo},
 			Unresolved: []string{
-				"canonical Go active packages, tests and dynamic subtests",
+				testallplan.GoRosterTopLevelGap,
 				"exact native case rosters inside the nine reports",
 				"smoke cases, cgo refusal subtests and other wrapper children",
 			},

@@ -108,3 +108,50 @@ v3 plan; the nested revision does not authenticate evidence. Any
 return an incomplete error, and neither command discovers all active Go
 packages or dynamic subtests from source scans. No current evidence writer or
 protected consumer is activated by generating these files.
+
+### Independently approved Go roster
+
+An opt-in v3 Linux full plan can consume an approved, versioned snapshot of
+the canonical Go stage:
+
+```sh
+verify plan-full --approved "$approved_sha" --head "$candidate_sha" \
+  --attempt "$attempt_id" --nested --go-roster "$approved_roster" \
+  --go-roster-sha256 "$retained_roster_sha"
+```
+
+The two roster arguments must come from a trusted caller. Select its SHA-256
+independently; hashing the candidate's own discovery output does not approve
+it. No reviewed broad snapshot is bundled. Without one, the v3 plan still
+names the original broad Go inventory gap.
+
+`tetra.verify.approved-go-roster.v1` represents the reviewed output of
+independent active package discovery and compiled test-binary listing, not
+source grep, a timing file, or a run's PASS report. It binds the approved
+source tree, exact candidate tree, profile, Linux x64 platform, four canonical
+package patterns and the stock unsharded Go environment in
+`canonicalGoRosterEnv`. A different tree or light/exact-sharder/exhaustive
+configuration needs its own independently reviewed inventory. This importer
+does not run Go discovery and does not establish the snapshot's provenance.
+
+Each `packages` row declares its repository directory, import path, active
+Go files, and top-level case names with their assertion path. Additional
+`assertions` pin other reviewed fixture or oracle inputs. Pins use path,
+Git object ID and mode. Production Go file pins must match the exact
+candidate tree; assertion and active test file pins must also match the
+approved tree. Package import paths are checked against the approved
+workspace. A declaration lookup checks each supplied name against its
+assertion file but does not discover completeness. Optional `skip_reason`
+accepts only a known approved rule under bound conditions. It is not an
+observed skip or a pass.
+
+The resulting `canonical.go` family includes the snapshot digest, coverage,
+and package and test obligations. `go-package/IMPORT_PATH` owes either
+`build` (no selected test files) or `go-test-package`; a test ID
+`./DIRECTORY/TestName` owes `run`. Key results by both family ID and child
+ID: the same Go name can also run in the separately configured cgo family.
+`known-subset` keeps the broad gap;
+`active-top-level` replaces it with the dynamic-subtest and runtime
+applicability gap. Neither claims complete acceptance. The independent
+exact/light/Unicode inventories and existing runner and comparator are
+unchanged.

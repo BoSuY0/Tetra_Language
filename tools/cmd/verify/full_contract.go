@@ -66,7 +66,19 @@ func planFull(root string, args []string, out, diagnostic io.Writer) int {
 	attempt := fs.String("attempt", "", "retained attempt ID")
 	printContract := fs.Bool("print-contract", false, "print the approved contract instead of a plan")
 	nested := fs.Bool("nested", false, "include the approved nested inventory in a v3 plan")
+	goRoster := fs.String("go-roster", "", "independently retained Go roster for this exact tree")
+	goRosterSHA := fs.String("go-roster-sha256", "", "independently expected Go roster digest")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		return 4
+	}
+	hasRoster, hasRosterSHA := false, false
+	fs.Visit(func(f *flag.Flag) {
+		hasRoster = hasRoster || f.Name == "go-roster"
+		hasRosterSHA = hasRosterSHA || f.Name == "go-roster-sha256"
+	})
+	if (hasRoster || hasRosterSHA) && (!*nested || *goRoster == "" ||
+		!goRosterDigest.MatchString(*goRosterSHA)) {
+		fmt.Fprintln(diagnostic, "plan-full requires --nested and both Go roster arguments")
 		return 4
 	}
 	if !fullObjectID.MatchString(*approved) ||
@@ -96,6 +108,9 @@ func planFull(root string, args []string, out, diagnostic io.Writer) int {
 			)
 			if err == nil {
 				err = requireNestedRevisions(ctx, root, plan.CandidateTree, inventory)
+			}
+			if err == nil && hasRoster {
+				err = addApprovedGoRoster(ctx, root, *goRoster, *goRosterSHA, contract, plan, &inventory)
 			}
 			if err != nil {
 				fmt.Fprintln(diagnostic, "nested full plan incomplete:", err)
