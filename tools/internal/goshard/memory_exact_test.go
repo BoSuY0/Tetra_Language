@@ -201,7 +201,7 @@ func TestExactMemoryInventoryRejectsWrongCases(t *testing.T) {
 		if err := os.WriteFile(path, []byte(strings.Replace(valid, c.from, c.to, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cases, err := readExactMemoryCases(path)
+		cases, err := readExactMemoryCases(path, nil)
 		if c.from == "valid-case" {
 			if err != nil || !slices.Equal(cases["TestA"], []string{"TestA/one"}) {
 				t.Fatalf("valid inventory: %v / %v", cases, err)

@@ -74,18 +74,33 @@ func executeJob(ctx context.Context, opts Options, name, dir string, argv, env [
 func executeWeighted(ctx context.Context, opts Options, weight int, name, dir string,
 	argv, env []string, memory int, budget float64, stdout, stderr io.Writer,
 ) (verifyexec.Outcome, error) {
+	return executeSubmitted(ctx, opts, verifyexec.Job{
+		RunKey: opts.RunKey, Name: name, Argv: argv, Dir: dir, Env: env,
+		CompilerWeight: weight, MemoryMiB: memory, CPUBudgetSeconds: budget,
+		Stdout: stdout, Stderr: stderr, NoSwap: opts.noSwap,
+	}, nil)
+}
+
+func executeSubmitted(ctx context.Context, opts Options, job verifyexec.Job,
+	launch *exactMemoryLaunch,
+) (verifyexec.Outcome, error) {
 	executor := opts.Executor
 	if executor == nil {
 		executor = verifyexec.Direct{}
 	}
-	class := opts.Class
-	if class == "" {
-		class = "interactive"
+	job.Class = opts.Class
+	if job.Class == "" {
+		job.Class = "interactive"
 	}
-	outcome, err := executor.Run(ctx, verifyexec.Job{RunKey: opts.RunKey, Name: name,
-		Class: class, Argv: argv, Dir: dir, Env: env, CompilerWeight: weight,
-		MemoryMiB: memory, CPUBudgetSeconds: budget, Stdout: stdout, Stderr: stderr,
-		NoSwap: opts.noSwap})
+	outcome, err := executor.Run(ctx, job)
+	if launch != nil {
+		launch.Invocation = exactInvocation(job, outcome, err)
+	} else if capture := opts.exactCapture; capture != nil {
+		switch job.Name {
+		case "go list", "build " + tetraMemoryPackage, "list " + tetraMemoryPackage:
+			capture.Preparation = append(capture.Preparation, exactInvocation(job, outcome, err))
+		}
+	}
 	if err == nil && outcome.CPUBudgetExceeded {
 		err = fmt.Errorf("CPU budget exceeded after %.3f seconds", outcome.CPUSeconds)
 	}
@@ -384,17 +399,28 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		weight = 0
 	}
 	argv := append([]string{"go"}, args...)
-	outcome, err := executeWeighted(shardCtx, opts, weight, fmt.Sprintf("shard %s:%d",
-		job.Package.ImportPath, job.Index), job.Package.Dir, argv,
-		shardEnv, job.RSSMiB, job.CPUBudgetSeconds,
-		io.MultiWriter(stream, output), stream)
+	if opts.exactCapture != nil && len(job.ExactMemory) != 0 {
+		result.exactLaunch = new(exactMemoryLaunch)
+	}
+	outcome, err := executeSubmitted(shardCtx, opts, verifyexec.Job{
+		RunKey: opts.RunKey, Name: fmt.Sprintf("shard %s:%d", job.Package.ImportPath, job.Index),
+		Argv: argv, Dir: job.Package.Dir, Env: shardEnv, CompilerWeight: weight,
+		MemoryMiB: job.RSSMiB, CPUBudgetSeconds: job.CPUBudgetSeconds,
+		Stdout: io.MultiWriter(stream, output), Stderr: stream, NoSwap: opts.noSwap,
+	}, result.exactLaunch)
 	result.CPUSeconds = outcome.CPUSeconds
 	result.MemoryPeak = outcome.MemoryPeakBytes
 	if job.Soak && opts.Executor == nil {
 		after, afterErr = readSwap()
 	}
+	if result.exactLaunch != nil {
+		result.exactLaunch.stream, _ = stream.Stat()
+	}
 	closeErr := stream.Close()
 	result.Seconds = time.Since(started).Seconds()
+	if closeErr != nil && result.exactLaunch != nil {
+		result.exactLaunch.stream = nil
+	}
 	if capture != nil {
 		result.memoryLaunch = capture.launch(streamPath, job, argv, shardEnv, outcome, err, closeErr)
 	}
