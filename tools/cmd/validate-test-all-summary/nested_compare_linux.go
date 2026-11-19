@@ -46,6 +46,7 @@ type nestedComparison struct {
 	ProtectedStatus string                  `json:"protected_status"`
 	ProtectedReason string                  `json:"protected_reason"`
 	CGOGroupExit    *int                    `json:"cgo_group_exit_code,omitempty"`
+	CanonicalGo     *canonicalGoComparison  `json:"canonical_go,omitempty"`
 	Children        []nestedChildComparison `json:"children"`
 	Gaps            []string                `json:"gaps"`
 }
@@ -211,6 +212,10 @@ func compareNestedCapture(path string, expected captureState) nestedComparison {
 	result.CGOGroupExit = evidence.cgo.ExitCode
 	var nativeReports []int
 	for _, family := range expected.Nested.Families {
+		if family.ID == testallplan.GoRosterFamily {
+			appendCanonicalGoComparison(dir, expected, family, &result)
+			continue
+		}
 		supported := family.ID == nestedNativeFamily || family.ID == nestedCGOFamily
 		if !supported {
 			result.Gaps = append(result.Gaps, "no supported local collector for "+family.ID)
