@@ -16,6 +16,9 @@ type Direct struct{}
 
 func (Direct) Run(ctx context.Context, j Job) (Outcome, error) {
 	var out Outcome
+	if j.ExactLane != "" {
+		return out, errors.New("direct executor cannot enforce exact lane controls")
+	}
 	if j.CPUBudgetSeconds != 0 {
 		return out, errors.New("direct executor cannot enforce a CPU budget")
 	}

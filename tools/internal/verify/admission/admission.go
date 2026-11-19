@@ -121,6 +121,9 @@ func AvailableMemoryBytes() (uint64, error) { return availableMemory() }
 // Run queues and executes one named job. A normal nonzero command exit is an
 // outcome; cancellation, incomplete accounting and infrastructure errors fail.
 func (e *Executor) Run(ctx context.Context, j verifyexec.Job) (verifyexec.Outcome, error) {
+	if j.ExactLane != "" {
+		return verifyexec.Outcome{}, errors.New("admission: exact lane requires NewExact")
+	}
 	if err := validateJob(j); err != nil {
 		return verifyexec.Outcome{}, err
 	}
