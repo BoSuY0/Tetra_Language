@@ -11,6 +11,7 @@ import (
 
 	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/reportdecode"
+	"tetra_language/tools/internal/verify/testallplan"
 )
 
 type testAllSummary struct {
@@ -41,7 +42,7 @@ func main() {
 	var summaryPath string
 	var reportDir string
 	var format string
-	var shadowPlan, shadowObservation string
+	var shadowPlan, shadowObservation, expectedContract string
 	var failureJSON bool
 	flag.StringVar(
 		&summaryPath,
@@ -53,12 +54,20 @@ func main() {
 	flag.StringVar(&format, "format", "auto", "summary format: auto, json, or toon")
 	flag.StringVar(&shadowPlan, "shadow-plan", "", "expected finalized plan (shadow only)")
 	flag.StringVar(&shadowObservation, "shadow-observation", "", "retained observation (shadow only)")
+	flag.StringVar(&expectedContract, "shadow-contract-sha256", "",
+		"independently retained contract digest (required by v2 plans)")
 	flag.BoolVar(&failureJSON, "shadow-failure-json", false, "emit a bound failure diagnostic")
 	flag.Parse()
-	shadow := false
+	shadow, contractFlag := false, false
 	flag.Visit(func(f *flag.Flag) {
-		shadow = shadow || f.Name == "shadow-plan" || f.Name == "shadow-observation"
+		contractFlag = contractFlag || f.Name == "shadow-contract-sha256"
+		shadow = shadow || f.Name == "shadow-plan" || f.Name == "shadow-observation" ||
+			f.Name == "shadow-contract-sha256"
 	})
+	if contractFlag && !shadowContractSHA.MatchString(expectedContract) {
+		fmt.Fprintln(os.Stderr, "error: --shadow-contract-sha256 requires a lowercase SHA-256 digest")
+		os.Exit(2)
+	}
 
 	if summaryPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --summary is required")
@@ -69,7 +78,8 @@ func main() {
 	}
 	if shadow || failureJSON {
 		os.Exit(runShadowCheck(
-			shadowPlan, shadowObservation, summaryPath, reportDir, format, failureJSON,
+			shadowPlan, shadowObservation, expectedContract, summaryPath, reportDir, format,
+			failureJSON,
 			os.Stdout, os.Stderr,
 		))
 	}
@@ -216,67 +226,14 @@ func validateSummary(
 	return nil
 }
 
-var commonPassingSteps = []string{
-	"unsafe promotion blocker suite",
-	"bounds proof blocker suite",
-	"memory fuzz oracle artifact gate",
-	"RAM contract fuzz oracle artifact gate",
-	"host leak blocker suite",
-	"bootstrap",
-	"version preflight",
-	"short alias version",
-	"formatter check examples lib runtime",
-	"flow-only source scan",
-	"targets json report",
-	"doctor json report",
-	"tetra check flow hello",
-	"json diagnostic shape",
-	"smoke list json report",
-	"tetra test examples",
-}
-
-var quickPassingSteps = append(append([]string{"go test all packages"}, commonPassingSteps...),
+var quickPassingSteps = append(
+	append([]string{"go test all packages"}, testallplan.CommonSteps()...),
 	"host smoke linux-x64",
 )
 
-var fullPassingSteps = append(append([]string{"repo test script"}, commonPassingSteps...),
-	"tetra test json report",
-	"host smoke linux-x64",
-	"docs manifest diff",
-	"docs verification",
-	"safety readiness evidence",
-	"ownership production audit",
-	"performance report schema",
-	"techempower report schemas",
-	"lsp stdio smoke",
-	"lsp json-rpc stdio",
-	"tetra doc examples",
-	"generated api docs",
-	"eco dependency bundle vault",
-	"cross-target build smoke linux-x64",
-	"cross-target build smoke macos-x64",
-	"cross-target build smoke windows-x64",
-	"cross-target build smoke wasm32-wasi",
-	"cross-target build smoke wasm32-web",
-	"wasm32-wasi smoke schema",
-	"wasm32-web smoke schema",
-	"tooling summary aggregation",
-)
+var fullPassingSteps = testallplan.FullStepIDs()
 
-var stabilizationPassingSteps = []string{
-	"Memory functional and Surface 2 truth gate",
-	"compiler pipeline focused gate",
-	"frontend callable focused gate",
-	"safety runtime focused gate",
-	"lowering ir focused gate",
-	"wasm ui focused gate",
-	"eco dx focused gate",
-	"lsp docs validators focused gate",
-	"wasi runner smoke",
-	"web runtime browser smoke",
-	"api diff review artifact",
-	"working tree whitespace audit",
-}
+var stabilizationPassingSteps = testallplan.StabilizationStepIDs()
 
 func validateRequiredPassingSteps(mode string, seen map[string]bool, exactQuick bool) error {
 	required := fullPassingSteps
@@ -323,14 +280,17 @@ type smokeEvidence struct {
 	runtime bool
 }
 
-var fullSmokeEvidence = []smokeEvidence{
-	{"linux-x64", "host-smoke.json", true},
-	{"linux-x64", "linux-smoke.json", false},
-	{"macos-x64", "macos-smoke.json", false},
-	{"windows-x64", "windows-smoke.json", false},
-	{"wasm32-wasi", "wasm32-wasi-artifact-smoke.json", false},
-	{"wasm32-web", "wasm32-web-artifact-smoke.json", false},
-}
+var fullSmokeEvidence = func() []smokeEvidence {
+	var evidence []smokeEvidence
+	for _, step := range testallplan.FullObligations() {
+		if step.Artifact != "" {
+			evidence = append(evidence, smokeEvidence{
+				step.Target, step.Artifact, step.ResultMode == testallplan.ResultRun,
+			})
+		}
+	}
+	return evidence
+}()
 
 func validateSmokeEvidence(expected []smokeEvidence, decode func(string, any) error) error {
 	for _, want := range expected {
