@@ -24,6 +24,7 @@ import (
 
 type exactCapture struct {
 	root, scratch, run, commit, goRoot, moduleSeed, trustLock string
+	graphify, graphCheckpoint                                 string
 	meter                                                     verifyexec.Executor
 	requests                                                  map[string]exactCaptureRequest
 }
@@ -37,11 +38,13 @@ type exactCaptureRequest struct {
 }
 
 type exactCaptureResult struct {
-	SlotID, Checkpoint string
-	Image              slot.Image
-	ModuleID           string
-	Trust              trust.ColdDerivationPlan
-	Outputs            []string
+	SlotID, Checkpoint     string
+	Image                  slot.Image
+	ModuleID               string
+	Trust                  trust.ColdDerivationPlan
+	Outputs                []string
+	GraphPath, GraphDigest string
+	Scratch                verifyfull.ScratchIdentity
 }
 
 type exactCaptureDraft struct {
@@ -49,6 +52,7 @@ type exactCaptureDraft struct {
 	SlotID, Source string
 	SourceTree     string
 	ManifestSHA256 string
+	Graph          exactGraphBinding
 }
 
 func (c *exactCapture) run(ctx context.Context, id, dir string, argv, env []string,
@@ -71,14 +75,17 @@ func (c *exactCapture) run(ctx context.Context, id, dir string, argv, env []stri
 	return nil
 }
 
-func (c *exactCapture) worker(ctx context.Context, stage, identity, checkpoint string) (
+func (c *exactCapture) worker(ctx context.Context, stage, identity, checkpoint string,
+	inputs ...string,
+) (
 	exactCaptureResult, error,
 ) {
 	argv := []string{
 		fmt.Sprintf("/proc/%d/exe", os.Getpid()), "_exact_capture_worker",
 		stage, c.root, c.scratch, c.run, c.commit, c.goRoot, c.moduleSeed, c.trustLock,
-		identity, checkpoint,
+		identity, checkpoint, c.graphify,
 	}
+	argv = append(argv, inputs...)
 	env := []string{
 		"PATH=" + filepath.Join(c.goRoot, "bin") + ":/usr/bin:/bin", "LANG=C", "LC_ALL=C",
 		"HOME=" + filepath.Join(c.scratch, "home"),
@@ -88,8 +95,15 @@ func (c *exactCapture) worker(ctx context.Context, stage, identity, checkpoint s
 	}
 	var out bytes.Buffer
 	id := "exact.setup." + stage
-	if stage == "verify-final-image" {
-		id = "exact.final." + stage
+	switch stage {
+	case "verify-final-image":
+		id = "exact.final.verify-final-image"
+	case "final-go-tree-hashes":
+		id = verifyfull.ExactFinalTreeHashes
+	case "final-go-launcher-hash":
+		id = verifyfull.ExactFinalLauncherHash
+	case "compiler-ledgers":
+		id = verifyfull.ExactFinalCompilerLedgers
 	}
 	err := c.run(ctx, id, c.root, argv, env, &out)
 	var result exactCaptureResult
@@ -118,7 +132,10 @@ func (c *exactCapture) acquire(ctx context.Context, p *fullSlots) (*fullLease, e
 func (c *exactCapture) capture(ctx context.Context, p *fullSlots, reserved *reservedSlot) (
 	*fullLease, error,
 ) {
-	first, err := c.worker(ctx, "capture-populate", "", "")
+	if c.graphCheckpoint == "" {
+		return nil, errors.New("exact capture has no fresh admitted graph")
+	}
+	first, err := c.worker(ctx, "capture-populate", "", c.graphCheckpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +144,7 @@ func (c *exactCapture) capture(ctx context.Context, p *fullSlots, reserved *rese
 		return nil, errors.New("exact capture returned an incomplete pre-seal checkpoint")
 	}
 	reserved.identity = first.SlotID
+	trustPasses := 0
 	for pass := 1; pass <= 2; pass++ {
 		for i, command := range first.Trust.Commands {
 			name := fmt.Sprintf("exact.setup.trust-%d-%d", pass, i+1)
@@ -143,6 +161,7 @@ func (c *exactCapture) capture(ctx context.Context, p *fullSlots, reserved *rese
 			return nil, errors.Join(errors.New("incomplete scoped trust output observations"), err)
 		}
 		if slices.Equal(first.Outputs, result.Outputs) {
+			trustPasses = pass
 			break
 		}
 		if pass == 2 {
@@ -159,7 +178,8 @@ func (c *exactCapture) capture(ctx context.Context, p *fullSlots, reserved *rese
 		return nil, errors.Join(errors.New("exact capture returned an unbound image"), err)
 	}
 	return &fullLease{provider: p, reserved: reserved, image: last.Image,
-		moduleCreated: true, moduleID: last.ModuleID, exactCheckpoint: last.Checkpoint}, nil
+		moduleCreated: true, moduleID: last.ModuleID,
+		exactCheckpoint: last.Checkpoint, exactTrustPasses: trustPasses}, nil
 }
 
 func reserveExactCapture(root string) (*reservedSlot, error) {
@@ -208,11 +228,12 @@ func runExactCaptureWorker(args []string) int {
 
 func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult, error) {
 	var result exactCaptureResult
-	if len(args) != 10 {
+	if len(args) < 11 {
 		return result, errors.New("exact capture worker requires its plan and identity")
 	}
 	stage, root, scratch, run, commit := args[0], args[1], args[2], args[3], args[4]
 	goRoot, modules, trustLock, identity, checkpoint := args[5], args[6], args[7], args[8], args[9]
+	graphify, inputs := args[10], args[11:]
 	_, runErr := runDir(root, run)
 	if !filepath.IsAbs(root) || filepath.Clean(root) != root ||
 		filepath.Dir(scratch) != filepath.Join(root, ".cache") ||
@@ -235,6 +256,20 @@ func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult,
 		strings.Trim(sourceTree, "0123456789abcdef") != "" {
 		return result, errors.Join(errors.New("exact capture source commit changed"), err)
 	}
+	if stage == "graph-refresh" {
+		if len(inputs) != 0 || identity != "" || checkpoint != "" {
+			return result, errors.New("invalid fresh graph job input")
+		}
+		return refreshExactGraph(ctx, root, scratch, sourceTree, graphify, goRoot)
+	}
+	if stage == "compiler-ledgers" {
+		if identity != "" || checkpoint != "" || len(inputs) != 0 {
+			return result, errors.New("invalid late compiler ledger reader input")
+		}
+		dir := filepath.Join(root, ".cache/verify/runs", run)
+		ledger, inventory, err := verifyfull.ReadExactCompilerLedgers(dir)
+		return exactCaptureResult{Outputs: []string{ledger, inventory}}, err
+	}
 	ctx = slot.WithMetadataHeadroomCheck(ctx, exactCaptureHeadroom)
 	m, err := slot.ReadManifest(root)
 	if err != nil {
@@ -246,11 +281,19 @@ func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult,
 	}
 	target, state := filepath.Join(root, ".cache/v/1"), filepath.Join(scratch, "capture.json")
 	if stage == "capture-populate" {
-		if identity != "" || checkpoint != "" {
+		if identity != "" || checkpoint == "" {
 			return result, errors.New("exact capture cannot repopulate a slot")
 		}
+		raw, err := os.ReadFile(filepath.Join(scratch, "graph.json"))
+		if err != nil || exactKeeperSHA(raw) != checkpoint {
+			return result, errors.Join(errors.New("exact graph receipt changed before capture"), err)
+		}
+		var graph exactGraphBinding
+		if err := decodeJSON(raw, &graph); err != nil || graph.SourceTree != sourceTree {
+			return result, errors.Join(errors.New("exact graph does not bind the captured source"), err)
+		}
 		return exactCapturePopulate(ctx, root, scratch, target, state, goRoot, commit,
-			sourceTree, rawManifest, m)
+			sourceTree, rawManifest, m, graph)
 	}
 	actual, err := slot.Identity(ctx, target)
 	if err != nil || identity == "" || actual != identity {
@@ -261,6 +304,11 @@ func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult,
 	case "verify-initial-image", "verify-final-image", "record-tree-manifest":
 		return exactCaptureCheck(ctx, stage, root, target, sealed, run, trustLock,
 			identity, checkpoint, sourceTree)
+	case "codegraph-copy":
+		return copyExactCodeGraph(ctx, target, sealed, identity, checkpoint, sourceTree)
+	case "go-tree-hashes", "go-launcher-hash", "final-go-tree-hashes", "final-go-launcher-hash":
+		return hashExactScratch(ctx, stage, target, sealed, identity, checkpoint,
+			sourceTree, inputs)
 	}
 	raw, err := os.ReadFile(state)
 	if err != nil || exactKeeperSHA(raw) != checkpoint {
@@ -284,6 +332,9 @@ func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult,
 		if image.GitTree != sourceTree {
 			return result, errors.New("captured Git bytes do not match the frozen source tree")
 		}
+		if err := draft.Graph.verify(ctx, target, sourceTree); err != nil {
+			return result, err
+		}
 		p := &fullSlots{root: root, moduleSource: modules, goRoot: goRoot,
 			manifest: m, trustLock: trustLock, executor: &fullExecutor{}}
 		reserved := &reservedSlot{path: target, identity: identity}
@@ -297,7 +348,8 @@ func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult,
 		if err := p.verifyImage(ctx, lease); err != nil {
 			return result, err
 		}
-		result = exactCaptureResult{SlotID: identity, ModuleID: lease.moduleID, Image: image}
+		result = exactCaptureResult{SlotID: identity, ModuleID: lease.moduleID, Image: image,
+			GraphDigest: draft.Graph.CodeGraph}
 		raw, err := json.Marshal(result)
 		if err != nil {
 			return exactCaptureResult{}, err
@@ -315,15 +367,9 @@ func exactCaptureWorker(ctx context.Context, args []string) (exactCaptureResult,
 func exactCaptureCheck(ctx context.Context, stage, root, target, sealed, run, trustLock,
 	identity, checkpoint, sourceTree string,
 ) (exactCaptureResult, error) {
-	var result exactCaptureResult
-	raw, err := os.ReadFile(sealed)
-	if err != nil || exactKeeperSHA(raw) != checkpoint {
-		return result, errors.Join(errors.New("sealed exact image checkpoint changed"), err)
-	}
-	if err := decodeJSON(raw, &result); err != nil || result.SlotID != identity ||
-		result.Image.RequireFull() != nil || result.Image.GitTree != sourceTree ||
-		result.ModuleID == "" {
-		return exactCaptureResult{}, errors.Join(errors.New("unbound sealed exact image"), err)
+	result, err := readExactSealedImage(sealed, identity, checkpoint, sourceTree)
+	if err != nil {
+		return result, err
 	}
 	p := &fullSlots{root: root, trustLock: trustLock, executor: &fullExecutor{}}
 	reserved := &reservedSlot{path: target, identity: identity}
@@ -340,8 +386,24 @@ func exactCaptureCheck(ctx context.Context, stage, root, target, sealed, run, tr
 	return result, p.verifyImage(ctx, lease)
 }
 
+func readExactSealedImage(sealed, identity, checkpoint, sourceTree string) (
+	exactCaptureResult, error,
+) {
+	var result exactCaptureResult
+	raw, err := os.ReadFile(sealed)
+	if err != nil || exactKeeperSHA(raw) != checkpoint {
+		return result, errors.Join(errors.New("sealed exact image checkpoint changed"), err)
+	}
+	if err := decodeJSON(raw, &result); err != nil || result.SlotID != identity ||
+		result.Image.RequireFull() != nil || result.Image.GitTree != sourceTree ||
+		result.ModuleID == "" {
+		return exactCaptureResult{}, errors.Join(errors.New("unbound sealed exact image"), err)
+	}
+	return result, nil
+}
+
 func exactCapturePopulate(ctx context.Context, root, scratch, target, state, goRoot, commit,
-	sourceTree string, rawManifest []byte, m slot.Manifest,
+	sourceTree string, rawManifest []byte, m slot.Manifest, graph exactGraphBinding,
 ) (exactCaptureResult, error) {
 	var result exactCaptureResult
 	draft, err := slot.PopulateFull(ctx, root, target, m)
@@ -369,7 +431,7 @@ func exactCapturePopulate(ctx context.Context, root, scratch, target, state, goR
 		return result, err
 	}
 	raw, err := json.Marshal(exactCaptureDraft{Draft: draft, SlotID: identity, Source: commit,
-		SourceTree: sourceTree, ManifestSHA256: exactKeeperSHA(rawManifest)})
+		SourceTree: sourceTree, ManifestSHA256: exactKeeperSHA(rawManifest), Graph: graph})
 	if err != nil {
 		return result, err
 	}
@@ -398,4 +460,15 @@ func writeExactCaptureState(path string, raw []byte) error {
 	}
 	_, writeErr := file.Write(raw)
 	return errors.Join(writeErr, file.Close())
+}
+
+func (c *exactCapture) readCompilerLedgers(ctx context.Context, dir string) (string, string, error) {
+	if dir != filepath.Join(c.root, ".cache/verify/runs", c.run) {
+		return "", "", errors.New("compiler ledger reader does not match the adopted run")
+	}
+	result, err := c.worker(ctx, "compiler-ledgers", "", "")
+	if err != nil || len(result.Outputs) != 2 {
+		return "", "", errors.Join(errors.New("metered compiler ledger read is incomplete"), err)
+	}
+	return result.Outputs[0], result.Outputs[1], nil
 }

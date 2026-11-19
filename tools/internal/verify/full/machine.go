@@ -255,6 +255,17 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 			return 2, err
 		}
 	}
+	var exactScratch ExactScratchFiles
+	var exactGraph ExactGraphLease
+	if exact != nil {
+		graphProvider, ok := opts.Slots.(ExactGraphProvider)
+		if !ok {
+			return 2, errors.New("exact graph refresh has no admitted provider")
+		}
+		if err := graphProvider.PrepareExactGraph(ctx); err != nil {
+			return 2, fmt.Errorf("prepare fresh exact graph: %w", err)
+		}
+	}
 	lease, err := opts.Slots.Acquire(ctx, slot.Full)
 	if source, ok := opts.Slots.(interface{ ReservationWarnings() []string }); ok {
 		receipt.Warnings = append(receipt.Warnings, source.ReservationWarnings()...)
@@ -276,6 +287,17 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 			}
 		}
 	}()
+	if exact != nil {
+		var ok bool
+		exactScratch, ok = lease.(ExactScratchFiles)
+		if !ok {
+			return 2, errors.New("exact Go file fingerprinting has no admitted lease worker")
+		}
+		exactGraph, ok = lease.(ExactGraphLease)
+		if !ok {
+			return 2, errors.New("exact graph copy has no admitted lease worker")
+		}
+	}
 	image := lease.Image()
 	if err := image.RequireFull(); err != nil || !filepath.IsAbs(lease.Path()) {
 		return 2, errors.Join(errors.New("slot is not a full sealed image"), err)
@@ -380,8 +402,8 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		}
 	}
 	if opts.Cold || opts.Proofs != nil {
-		scratchID, err = scratchDigests(ctx, services.Executor, runID, lease.Path(), moduleCache,
-			pinnedModule, env)
+		scratchID, err = scratchDigestsWith(ctx, services.Executor, runID, lease.Path(),
+			moduleCache, pinnedModule, env, exactScratch, false)
 		if err != nil {
 			return 2, fmt.Errorf("identify Go scratch inputs: %w", err)
 		}
@@ -466,11 +488,26 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 				runID, opts.Root, lease.Path(), scratch, runPath, env, inventory.LiveOnly, leg)
 		} else {
 			executor := services.Executor
+			legEnv := env
 			if exact != nil && leg.Kind == "sharded" {
 				executor = exactScope
 			}
+			const graphBaseline = "merge.knowledge-graph-baseline"
+			if exact != nil && leg.ID == graphBaseline {
+				legEnv = slices.DeleteFunc(slices.Clone(env), func(value string) bool {
+					return strings.HasPrefix(value, "TETRA_VERIFY_CODEGRAPH_COPY=") ||
+						strings.HasPrefix(value, "GRAPHIFY_BIN=")
+				})
+				legEnv = append(legEnv, "TETRA_VERIFY_CODEGRAPH_COPY="+exact.graphCopy,
+					"GRAPHIFY_BIN="+exact.graphify)
+			}
 			outcome.result, outcome.results, outcome.err = runLeg(ctx, executor, runID,
-				lease.Path(), scratch, runPath, env, leg, plans[leg.ID])
+				lease.Path(), scratch, runPath, legEnv, leg, plans[leg.ID])
+			if exact != nil && leg.ID == graphBaseline {
+				outcome.result.Environment = append(outcome.result.Environment,
+					"TETRA_VERIFY_CODEGRAPH_COPY="+exact.graphCopy,
+					"codegraph_copy_digest="+exact.graphDigest)
+			}
 		}
 		return outcome
 	}
@@ -480,6 +517,26 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	var suite, others []inventoryLeg
 	whole := false
 	requiredJobs := []string{"tool versions", "go toolchain path", "go launcher path"}
+	if exact != nil {
+		capture, ok := lease.(ExactCaptureRoster)
+		if !ok {
+			return 2, errors.New("exact capture has no declared stage roster")
+		}
+		captureJobs, err := exactCaptureJobs(capture.ExactTrustPasses())
+		if err != nil {
+			return 2, err
+		}
+		requiredJobs = append(requiredJobs, captureJobs...)
+		requiredJobs = append(requiredJobs, ExactGraphRefreshJob, ExactCodeGraphCopyJob,
+			ExactSetupTreeHashes, ExactSetupLauncherHash,
+			ExactFinalTreeHashes, ExactFinalLauncherHash, ExactFinalCompilerLedgers)
+		graphPath, graphDigest, graphify, err := exactGraph.CopyExactCodeGraph(ctx)
+		if err != nil || !filepath.IsAbs(graphPath) || !exactSHA256(graphDigest) ||
+			!filepath.IsAbs(graphify) || filepath.Clean(graphify) != graphify {
+			return 2, errors.Join(errors.New("exact CodeGraph copy has no verified digest"), err)
+		}
+		exact.graphCopy, exact.graphDigest, exact.graphify = graphPath, graphDigest, graphify
+	}
 	for _, leg := range inventory.Legs {
 		if leg.Class == "separate" || leg.Kind == "maps" || leg.Kind == "live" {
 			continue
@@ -847,8 +904,8 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 			finalJobs = &exactFinalJobs{Executor: exactLane{exactScope, exact.Placement.Quiet[0].ID}}
 			executor = finalJobs
 		}
-		finalScratch, err := scratchDigests(ctx, executor, runID, lease.Path(), moduleCache,
-			pinnedModule, env)
+		finalScratch, err := scratchDigestsWith(ctx, executor, runID, lease.Path(),
+			moduleCache, pinnedModule, env, exactScratch, exact != nil)
 		if err != nil || finalScratch != scratchID {
 			return 2, errors.Join(errors.New("Go scratch inputs changed during the run"), err)
 		}

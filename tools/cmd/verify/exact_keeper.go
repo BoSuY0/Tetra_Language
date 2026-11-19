@@ -19,23 +19,38 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"tetra_language/tools/internal/goshard"
+	"tetra_language/tools/internal/verify"
 	"tetra_language/tools/internal/verify/admission"
+	verifyfull "tetra_language/tools/internal/verify/full"
+	"tetra_language/tools/internal/verify/slot"
 )
 
 const exactBootstrapJob = "exact.setup.verifier-bootstrap"
 
 type exactKeeperPolicy struct {
-	Schema    string `json:"schema"`
-	MeterJSON string `json:"meter_spec_json"`
-	GoRoot    string `json:"go_root"`
-	Modules   string `json:"module_seed"`
-	Bootstrap struct {
+	Schema      string `json:"schema"`
+	Teardown    string `json:"control_teardown"`
+	ControlCPUs string `json:"control_cpus"`
+	MeterJSON   string `json:"meter_spec_json"`
+	GoRoot      string `json:"go_root"`
+	Modules     string `json:"module_seed"`
+	Bootstrap   struct {
 		Lane          string `json:"lane"`
 		GoSHA256      string `json:"go_sha256"`
 		Weight        int    `json:"weight"`
 		MemoryMiB     int    `json:"memory_mib"`
 		JobCPUCapUsec uint64 `json:"cpu_cap_usec"`
 	} `json:"bootstrap"`
+}
+
+type exactKeeperWiring struct {
+	placement  goshard.SealedPlacement
+	compiler   verifyfull.ExactRunAuthority
+	replay     verifyfull.ExactReplayAuthority
+	replayJobs map[string]admission.ExactReplayBinding
+	setupJobs  []string
+	capture    *exactCapture
 }
 
 func exactKeeperHash(fields ...string) string {
@@ -52,7 +67,7 @@ func exactKeeperSHA(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func exactKeeperInputs(args []string) (
+func exactKeeperInputs(args []string, policy *exactKeeperPolicy) (
 	admission.ExactMeterSpec, admission.ExactBootstrapExpected, error,
 ) {
 	var spec admission.ExactMeterSpec
@@ -89,10 +104,13 @@ func exactKeeperInputs(args []string) (
 	if err != nil {
 		return spec, expected, err
 	}
-	var policy exactKeeperPolicy
-	if err := decodeJSON(policyRaw, &policy); err != nil ||
-		policy.Schema != "tetra.verify.exact-admission.v1" {
+	if err := decodeJSON(policyRaw, policy); err != nil ||
+		policy.Schema != "tetra.verify.exact-admission.v1" ||
+		policy.Teardown != "keeper-anchor-pidfd-v1" {
 		return spec, expected, errors.Join(errors.New("invalid exact keeper policy"), err)
+	}
+	if err := checkExactControlAffinity(policy.ControlCPUs); err != nil {
+		return spec, expected, err
 	}
 	if err := decodeJSON([]byte(policy.MeterJSON), &spec); err != nil {
 		return spec, expected, err
@@ -129,15 +147,40 @@ func exactKeeperInputs(args []string) (
 	return spec, expected, nil
 }
 
+func checkExactControlAffinity(mask string) error {
+	var wanted, live unix.CPUSet
+	for _, entry := range strings.Split(mask, ",") {
+		first, last, hasRange := strings.Cut(entry, "-")
+		if !hasRange {
+			last = first
+		}
+		a, x := strconv.Atoi(first)
+		b, y := strconv.Atoi(last)
+		if x != nil || y != nil || a < 0 || a > b || b >= 1024 {
+			return errors.New("invalid exact controller CPU mask")
+		}
+		for cpu := a; cpu <= b; cpu++ {
+			wanted.Set(cpu)
+		}
+	}
+	if err := unix.SchedGetaffinity(0, &live); err != nil {
+		return err
+	}
+	if live != wanted {
+		return errors.New("exact verifier did not inherit the pinned control-plane affinity")
+	}
+	return nil
+}
+
 func runExactKeeper(args []string) int {
-	if err := exactKeeperHandoff(args); err != nil {
+	if err := exactKeeperHandoff(args, exactKeeperWiring{}); err != nil {
 		fmt.Fprintln(os.Stderr, "verify exact keeper:", err)
 		return 4
 	}
 	return 2
 }
 
-func exactKeeperHandoff(args []string) (returnErr error) {
+func exactKeeperHandoff(args []string, wiring exactKeeperWiring) (returnErr error) {
 	if len(args) != 14 {
 		return errors.New("exact keeper requires one launch identity and seven custody descriptors")
 	}
@@ -162,27 +205,61 @@ func exactKeeperHandoff(args []string) (returnErr error) {
 		unix.CloseOnExec(fd)
 		files[i] = os.NewFile(uintptr(fd), fmt.Sprintf("exact-keeper-%d", i))
 	}
-	spec, expected, err := exactKeeperInputs(args)
+	var policy exactKeeperPolicy
+	spec, expected, err := exactKeeperInputs(args, &policy)
 	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if wiring.compiler == nil || wiring.replay == nil || wiring.capture == nil {
+		return errors.New("exact compiler, replay and profile authority are not installed")
+	}
+	var now unix.Timespec
+	wall := time.Now()
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		return err
+	}
+	started := wall.Add(time.Duration(expected.ColdStartNS - now.Nano()))
+	ctx, cancel := context.WithDeadline(ctx, wall.Add(time.Duration(expected.DeadlineNS-now.Nano())))
+	defer cancel()
 	lease := admission.ExactBootstrapLease{Control: files[0], Scope: files[1],
 		Payload: files[2], Leaf: files[3], KeeperSource: files[4], Proof: files[5],
 		Verifier: files[6], Expected: expected}
-	meter, boot, err := admission.AdoptExactMeter(ctx, spec, lease)
+	capture := wiring.capture
+	capture.root, capture.scratch, capture.run, capture.commit =
+		args[0], args[1], expected.RunKey, args[3]
+	capture.goRoot, capture.moduleSeed = policy.GoRoot, policy.Modules
+	meter, err := verifyfull.AdoptExactMeterAdmission(ctx, wiring.placement, spec, lease,
+		wiring.compiler, wiring.setupJobs, wiring.replay, wiring.replayJobs,
+		capture.readCompilerLedgers)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		_, err := meter.Close()
-		returnErr = errors.Join(returnErr, err)
+		returnErr = errors.Join(returnErr, meter.Close())
+		if returnErr != nil {
+			returnErr = errors.Join(returnErr,
+				meter.SaveRawScopes(filepath.Join(capture.scratch, "exact-scopes-partial.json")))
+		}
 	}()
-	if boot.ExactMeter == nil || boot.ExactMeter.Job != exactBootstrapJob ||
-		boot.ExactMeter.RunKey != expected.RunKey || boot.ExactMeter.Admitted != 1 ||
-		boot.ExactMeter.Released != 2 || boot.Exact == nil || !boot.Exact.Removed {
-		return errors.New("adoption did not return the first bootstrap outcome")
+	capture.meter = meter
+	manifest, err := slot.ReadManifest(capture.root)
+	if err != nil {
+		return err
 	}
-	return errors.New("exact compiler, replay and profile authority are not installed")
+	tracked := &fullExecutor{inner: meter}
+	provider := &fullSlots{root: capture.root, manifest: manifest, exact: capture, executor: tracked}
+	opts := verifyfull.Options{Root: capture.root, Cold: true, SkipMaps: true,
+		Slots: provider, VerifyImage: provider.verifyImage, LeaseEnvironment: fullLeaseEnvironment,
+		Maps: &fullMaps{root: capture.root, executor: tracked}, Output: os.Stdout,
+		ColdLockDir: filepath.Join(machineLocks, "verify-admission"),
+		ExactCold: &verifyfull.ExactColdOptions{Started: started, RunKey: expected.RunKey,
+			Slots: len(wiring.placement.Exact.CPUs), Placement: &wiring.placement,
+			ResultPath: args[6]}}
+	code, err := verifyfull.Run(ctx, opts, verify.Services{Executor: meter})
+	if code != 0 {
+		return errors.Join(fmt.Errorf("adopted exact controller exited %d", code), err)
+	}
+	return err
 }

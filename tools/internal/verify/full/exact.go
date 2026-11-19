@@ -30,6 +30,43 @@ const (
 	ExactColdLimit   = 300 * time.Second
 )
 
+const (
+	ExactGraphRefreshJob      = "exact.setup.graph-refresh"
+	ExactCodeGraphCopyJob     = "exact.setup.codegraph-copy"
+	ExactSetupTreeHashes      = "exact.setup.go-tree-hashes"
+	ExactSetupLauncherHash    = "exact.setup.go-launcher-hash"
+	ExactFinalTreeHashes      = "exact.final.go-tree-hashes"
+	ExactFinalLauncherHash    = "exact.final.go-launcher-hash"
+	ExactFinalCompilerLedgers = "exact.final.compiler-ledgers"
+)
+
+type ExactGraphProvider interface {
+	PrepareExactGraph(context.Context) error
+}
+
+type ExactGraphLease interface {
+	CopyExactCodeGraph(context.Context) (string, string, string, error)
+}
+
+type ExactCaptureRoster interface {
+	ExactTrustPasses() int
+}
+
+func exactCaptureJobs(trustPasses int) ([]string, error) {
+	if trustPasses < 1 || trustPasses > 2 {
+		return nil, errors.New("exact capture has no verified trust fixed-point disposition")
+	}
+	ids := []string{"exact.setup.capture-populate"}
+	for pass := 1; pass <= trustPasses; pass++ {
+		for cmd := 1; cmd <= 5; cmd++ {
+			ids = append(ids, fmt.Sprintf("exact.setup.trust-%d-%d", pass, cmd))
+		}
+		ids = append(ids, fmt.Sprintf("exact.setup.trust-observe-%d", pass))
+	}
+	return append(ids, "exact.setup.capture-finish", "exact.setup.verify-initial-image",
+		"exact.setup.record-tree-manifest", "exact.final.verify-final-image"), nil
+}
+
 type exactProfile struct {
 	Samples    map[string]uint64
 	Unicode    map[string]int
@@ -43,10 +80,16 @@ type ExactColdOptions struct {
 	Slots     int
 	Placement *goshard.SealedPlacement
 	// ResultPath holds the canonical run directory for the timed launcher.
-	ResultPath string
-	profile    exactProfile
-	raw        []byte
-	quiet      *exactQuiet
+	ResultPath                       string
+	profile                          exactProfile
+	raw                              []byte
+	quiet                            *exactQuiet
+	graphCopy, graphDigest, graphify string
+}
+
+func exactSHA256(digest string) bool {
+	value, ok := strings.CutPrefix(digest, "sha256:")
+	return ok && len(value) == 64 && strings.Trim(value, "0123456789abcdef") == ""
 }
 
 type ExactAdmission interface {
@@ -379,7 +422,7 @@ func checkExactPrerequisites(root string, profile exactProfile) error {
 	}
 	var err error
 	var unavailable []string
-	for _, name := range []string{"graphify-out/graph.json", ".codegraph", ".codegraph-tool"} {
+	for _, name := range []string{".codegraph-tool"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 			unavailable = append(unavailable, name)
 		}
@@ -387,6 +430,11 @@ func checkExactPrerequisites(root string, profile exactProfile) error {
 	if len(unavailable) != 0 {
 		err = fmt.Errorf("checkout-bound graph prerequisites missing: %s",
 			strings.Join(unavailable, ", "))
+	}
+	for _, name := range []string{"graphify-out", ".codegraph"} {
+		if _, statErr := os.Lstat(filepath.Join(root, name)); !os.IsNotExist(statErr) {
+			err = errors.Join(err, fmt.Errorf("exact graph output must start absent: %s", name))
+		}
 	}
 	if len(profile.Unresolved) != 0 {
 		err = errors.Join(err, fmt.Errorf("unresolved exact profile: %s",

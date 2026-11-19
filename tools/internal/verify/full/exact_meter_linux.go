@@ -23,8 +23,8 @@ import (
 )
 
 type ExactRunAuthority interface {
-	// CheckReady verifies the admitted bootstrap, current graph and actual
-	// compiler-hook coverage before source capture or required workloads.
+	// CheckReady verifies the admitted bootstrap, graph tooling and actual
+	// compiler-hook coverage before fresh graph preparation or source capture.
 	CheckReady(context.Context, string, verifyexec.Executor) error
 	// ReconcileCompilers verifies transaction coverage independently of the
 	// meter and binds the durable compiler ledger and executable inventory.
@@ -33,32 +33,42 @@ type ExactRunAuthority interface {
 
 type ExactReplayAuthority interface {
 	CheckReplayReady(context.Context, string) error
-	RegisterReplay(admission.ExactReplayBinding, *admission.ActiveExactLeaf) error
-	DrainReplay(admission.ExactReplayBinding) error
+	RegisterReplay(admission.ExactReplayBinding, *admission.ActiveExactLeaf) (
+		ExactReplayRegistration, error)
 }
 
+type ExactReplayRegistration interface {
+	Retire(context.Context, verifyexec.Outcome) error
+}
+
+type ExactLedgerReader func(context.Context, string) (string, string, error)
+
 type ExactMeterAdmission struct {
-	meter      *admission.ExactMeter
-	runKey     string
-	spec       admission.ExactMeterSpec
-	plan       goshard.SealedPlacement
-	authority  ExactRunAuthority
-	setupJobs  []string
-	replay     ExactReplayAuthority
-	replayJobs map[string]admission.ExactReplayBinding
-	mu         sync.Mutex
-	outcomes   []verifyexec.Outcome
-	closeOnce  sync.Once
-	summary    admission.ExactMeterSummary
-	closeErr   error
+	meter       *admission.ExactMeter
+	runKey      string
+	spec        admission.ExactMeterSpec
+	plan        goshard.SealedPlacement
+	authority   ExactRunAuthority
+	setupJobs   []string
+	replay      ExactReplayAuthority
+	replayJobs  map[string]admission.ExactReplayBinding
+	readLedgers ExactLedgerReader
+	mu          sync.Mutex
+	closing     bool
+	finalizing  bool
+	outcomes    []verifyexec.Outcome
+	closeOnce   sync.Once
+	summary     admission.ExactMeterSummary
+	closeErr    error
 }
 
 func AdoptExactMeterAdmission(ctx context.Context, plan goshard.SealedPlacement,
 	spec admission.ExactMeterSpec, lease admission.ExactBootstrapLease,
 	authority ExactRunAuthority, setupJobs []string, replay ExactReplayAuthority,
-	replayJobs map[string]admission.ExactReplayBinding,
+	replayJobs map[string]admission.ExactReplayBinding, readLedgers ExactLedgerReader,
 ) (*ExactMeterAdmission, error) {
-	if authority == nil || replay == nil || len(replayJobs) == 0 || len(setupJobs) == 0 {
+	if authority == nil || replay == nil || len(replayJobs) == 0 || len(setupJobs) == 0 ||
+		readLedgers == nil {
 		return nil, errors.New("exact compiler, graph, replay or setup authority is not available")
 	}
 	for name, binding := range replayJobs {
@@ -88,9 +98,10 @@ func AdoptExactMeterAdmission(ctx context.Context, plan goshard.SealedPlacement,
 	}
 	result := &ExactMeterAdmission{meter: meter, runKey: lease.Expected.RunKey,
 		spec: spec, plan: plan, authority: authority, replay: replay,
-		replayJobs: make(map[string]admission.ExactReplayBinding, len(replayJobs)),
-		setupJobs:  append([]string{lease.Expected.Job}, setupJobs...),
-		outcomes:   []verifyexec.Outcome{boot}}
+		readLedgers: readLedgers,
+		replayJobs:  make(map[string]admission.ExactReplayBinding, len(replayJobs)),
+		setupJobs:   append([]string{lease.Expected.Job}, setupJobs...),
+		outcomes:    []verifyexec.Outcome{boot}}
 	for name, binding := range replayJobs {
 		result.replayJobs[name] = binding
 	}
@@ -204,20 +215,43 @@ func (e *ExactMeterAdmission) Run(ctx context.Context,
 	if job.RunKey != e.runKey {
 		return verifyexec.Outcome{}, errors.New("exact job does not use the adopted run key")
 	}
+	e.mu.Lock()
+	closing := e.closing
+	e.mu.Unlock()
+	if closing {
+		return verifyexec.Outcome{}, errors.New("exact meter is closing")
+	}
+	var lane string
+	switch job.Name {
+	case ExactGraphRefreshJob, ExactCodeGraphCopyJob, ExactSetupTreeHashes, ExactSetupLauncherHash:
+		lane = e.plan.Setup.ID
+	case ExactFinalTreeHashes, ExactFinalLauncherHash, ExactFinalCompilerLedgers,
+		"exact.final.verify-final-image":
+		lane = e.plan.Quiet[0].ID
+	}
+	if lane != "" && job.ExactLane != lane {
+		return verifyexec.Outcome{}, fmt.Errorf("exact job %s is outside its declared lane", job.Name)
+	}
 	binding, matched := e.replayJobs[job.Name]
+	var registration ExactReplayRegistration
 	if matched {
 		var err error
 		ctx, err = admission.WithExactReplayController(ctx, binding,
 			func(leaf *admission.ActiveExactLeaf) error {
-				return e.replay.RegisterReplay(binding, leaf)
+				token, err := e.replay.RegisterReplay(binding, leaf)
+				if err != nil || token == nil {
+					return errors.Join(errors.New("exact replay has no live registration token"), err)
+				}
+				registration = token
+				return nil
 			})
 		if err != nil {
 			return verifyexec.Outcome{}, err
 		}
 	}
 	out, err := e.meter.Run(ctx, job)
-	if matched {
-		err = errors.Join(err, e.replay.DrainReplay(binding))
+	if registration != nil {
+		err = errors.Join(err, registration.Retire(ctx, out))
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -230,19 +264,67 @@ func (e *ExactMeterAdmission) BeginQuiet(ctx context.Context) error {
 }
 
 func (e *ExactMeterAdmission) Close() error {
-	e.closeOnce.Do(func() { e.summary, e.closeErr = e.meter.Close() })
+	e.closeOnce.Do(func() {
+		e.mu.Lock()
+		e.closing = true
+		e.mu.Unlock()
+		e.summary, e.closeErr = e.meter.Close()
+	})
 	return e.closeErr
+}
+
+func (e *ExactMeterAdmission) SaveRawScopes(path string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.closing {
+		return errors.New("raw exact scopes require meter closure")
+	}
+	data, err := json.Marshal(struct {
+		Summary admission.ExactMeterSummary `json:"summary"`
+		Jobs    []verifyexec.Outcome        `json:"jobs"`
+	}{e.summary, e.outcomes})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 func (e *ExactMeterAdmission) ExactEvidence(ctx context.Context, dir string,
 	required []string,
 ) (ExactAdmissionEvidence, error) {
-	if err := e.Close(); err != nil {
-		return ExactAdmissionEvidence{}, err
+	e.mu.Lock()
+	if e.closing || e.finalizing {
+		e.mu.Unlock()
+		return ExactAdmissionEvidence{}, errors.New("exact finalization already started or closed")
 	}
+	e.finalizing = true
+	e.mu.Unlock()
+	peak, compilerLedger, compilerInventory, proofErr := e.authority.ReconcileCompilers(ctx, dir)
+	if proofErr == nil {
+		ledger, inventory, err := e.readLedgers(ctx, dir)
+		if err != nil || ledger != compilerLedger || inventory != compilerInventory {
+			proofErr = errors.Join(errors.New("metered compiler ledger bytes differ"), err)
+		}
+	}
+	closeErr := e.Close()
 	e.mu.Lock()
 	outcomes := slices.Clone(e.outcomes)
 	e.mu.Unlock()
+	expected := append(slices.Clone(e.setupJobs), required...)
+	data, marshalErr := json.Marshal(struct {
+		Expected          []string                    `json:"expected_jobs"`
+		Summary           admission.ExactMeterSummary `json:"summary"`
+		Jobs              []verifyexec.Outcome        `json:"jobs"`
+		CompilerLedger    string                      `json:"compiler_ledger_sha256"`
+		CompilerInventory string                      `json:"compiler_inventory_sha256"`
+	}{expected, e.summary, outcomes, compilerLedger, compilerInventory})
+	if marshalErr != nil {
+		return ExactAdmissionEvidence{}, errors.Join(marshalErr, proofErr, closeErr)
+	}
+	writeErr := os.WriteFile(filepath.Join(dir, "exact-scopes.json"), data, 0o600)
+	if err := errors.Join(writeErr, proofErr, closeErr, ctx.Err()); err != nil {
+		return ExactAdmissionEvidence{}, err
+	}
 	if err := admission.VerifyExactMeter(e.spec, e.summary, outcomes); err != nil {
 		return ExactAdmissionEvidence{}, err
 	}
@@ -254,7 +336,6 @@ func (e *ExactMeterAdmission) ExactEvidence(ctx context.Context, dir string,
 			}
 		}
 	}
-	expected := append(slices.Clone(e.setupJobs), required...)
 	if err := reconcileExactJobs(expected, outcomes); err != nil {
 		return ExactAdmissionEvidence{}, err
 	}
@@ -264,49 +345,38 @@ func (e *ExactMeterAdmission) ExactEvidence(ctx context.Context, dir string,
 				name)
 		}
 	}
-	data, err := json.Marshal(struct {
-		Expected []string                    `json:"expected_jobs"`
-		Summary  admission.ExactMeterSummary `json:"summary"`
-		Jobs     []verifyexec.Outcome        `json:"jobs"`
-	}{expected, e.summary, outcomes})
-	if err != nil {
-		return ExactAdmissionEvidence{}, err
-	}
-	if err := os.WriteFile(filepath.Join(dir, "exact-scopes.json"), data, 0o600); err != nil {
-		return ExactAdmissionEvidence{}, err
-	}
-	peak, compilerLedger, compilerInventory, err := e.authority.ReconcileCompilers(ctx, dir)
-	if err != nil {
-		return ExactAdmissionEvidence{}, err
-	}
-	for _, evidence := range []struct{ name, digest string }{
-		{"exact-compiler-ledger.jsonl", compilerLedger},
-		{"exact-compiler-inventory.json", compilerInventory},
-	} {
-		fileName := filepath.Join(dir, evidence.name)
-		info, err := os.Lstat(fileName)
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return ExactAdmissionEvidence{}, errors.Join(err,
-				fmt.Errorf("missing or invalid exact compiler evidence %s", evidence.name))
-		}
-		file, err := os.Open(fileName)
-		if err != nil {
-			return ExactAdmissionEvidence{}, err
-		}
-		hash := sha256.New()
-		_, readErr := io.Copy(hash, file)
-		if err := errors.Join(readErr, file.Close()); err != nil {
-			return ExactAdmissionEvidence{}, err
-		}
-		if evidence.digest != fmt.Sprintf("%x", hash.Sum(nil)) {
-			return ExactAdmissionEvidence{}, fmt.Errorf("exact compiler evidence changed: %s",
-				evidence.name)
-		}
-	}
 	proof := ExactAdmissionEvidence{Complete: true, CompilerPeak: peak,
 		ScopeLedgerSHA256:    fmt.Sprintf("%x", sha256.Sum256(data)),
 		CompilerLedgerSHA256: compilerLedger, CompilerInventorySHA256: compilerInventory}
 	return proof, proof.validate()
+}
+
+func ReadExactCompilerLedgers(dir string) (string, string, error) {
+	var digests [2]string
+	for i, name := range []string{"exact-compiler-ledger.jsonl", "exact-compiler-inventory.json"} {
+		fileName := filepath.Join(dir, name)
+		info, err := os.Lstat(fileName)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return "", "", errors.Join(err, fmt.Errorf("missing exact compiler evidence %s", name))
+		}
+		file, err := os.Open(fileName)
+		if err != nil {
+			return "", "", err
+		}
+		opened, statErr := file.Stat()
+		hash := sha256.New()
+		size, readErr := io.Copy(hash, file)
+		if err := errors.Join(statErr, readErr, file.Close()); err != nil {
+			return "", "", err
+		}
+		after, statErr := os.Lstat(fileName)
+		if statErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, after) ||
+			size != info.Size() || after.Size() != size || after.ModTime() != info.ModTime() {
+			return "", "", errors.Join(fmt.Errorf("exact compiler evidence changed: %s", name), statErr)
+		}
+		digests[i] = fmt.Sprintf("%x", hash.Sum(nil))
+	}
+	return digests[0], digests[1], nil
 }
 
 func reconcileExactJobs(required []string, outcomes []verifyexec.Outcome) error {

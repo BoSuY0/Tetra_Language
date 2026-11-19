@@ -18,15 +18,28 @@ import (
 	"tetra_language/tools/internal/verify/slot"
 )
 
-type scratchIdentity struct {
+type ScratchIdentity struct {
 	ModuleCache string
 	Toolchain   string
+}
+
+type scratchIdentity = ScratchIdentity
+
+type ExactScratchFiles interface {
+	ScratchTreeDigests(context.Context, string, bool) (ScratchIdentity, error)
+	ScratchLauncherDigest(context.Context, string, string, bool) (string, error)
 }
 
 // scratchDigests includes bytes and modes, not just Go's reported version.
 // Symlinks may only point inside one of the two trees whose content is hashed.
 func scratchDigests(ctx context.Context, executor verifyexec.Executor, run, image,
 	moduleCache string, pinned *os.File, env []string,
+) (scratchIdentity, error) {
+	return scratchDigestsWith(ctx, executor, run, image, moduleCache, pinned, env, nil, false)
+}
+
+func scratchDigestsWith(ctx context.Context, executor verifyexec.Executor, run, image,
+	moduleCache string, pinned *os.File, env []string, worker ExactScratchFiles, final bool,
 ) (scratchIdentity, error) {
 	var result scratchIdentity
 	var output, stderr bytes.Buffer
@@ -42,14 +55,51 @@ func scratchDigests(ctx context.Context, executor verifyexec.Executor, run, imag
 	if !filepath.IsAbs(toolchain) || strings.ContainsAny(toolchain, "\n\r") {
 		return result, fmt.Errorf("invalid Go toolchain path: %q", output.String())
 	}
-	originalModule := moduleCache
-	var pinnedRoot string
+	if worker == nil {
+		result, err = HashScratchTrees(ctx, moduleCache, toolchain, pinned)
+	} else {
+		result, err = worker.ScratchTreeDigests(ctx, toolchain, final)
+	}
+	if err != nil {
+		return result, err
+	}
+	output.Reset()
+	stderr.Reset()
+	launcherDeadline, cancelLauncher := context.WithTimeout(ctx, time.Minute)
+	defer cancelLauncher()
+	outcome, err = executor.Run(launcherDeadline, verifyexec.Job{RunKey: run, Name: "go launcher path",
+		Class: "cold", Dir: image, Env: env,
+		Argv:           []string{"bash", "-euo", "pipefail", "-c", "command -v go"},
+		CompilerWeight: 1, MemoryMiB: 256, CPUBudgetSeconds: 60, Stdout: &output, Stderr: &stderr})
+	launcher := strings.TrimSpace(output.String())
+	if err != nil || launcherDeadline.Err() != nil || outcome.ExitCode != 0 ||
+		outcome.CPUBudgetExceeded ||
+		!filepath.IsAbs(launcher) || strings.ContainsAny(launcher, "\n\r") {
+		return scratchIdentity{}, errors.Join(errors.New("cannot identify Go launcher"),
+			err, launcherDeadline.Err())
+	}
+	if worker == nil {
+		result.Toolchain, err = HashScratchLauncher(ctx, moduleCache, launcher, result.Toolchain, pinned)
+	} else {
+		result.Toolchain, err = worker.ScratchLauncherDigest(ctx, launcher, result.Toolchain, final)
+	}
+	if err != nil || result.ModuleCache == "" || result.Toolchain == "" {
+		return scratchIdentity{}, errors.Join(errors.New("incomplete scratch digest"), err)
+	}
+	return result, nil
+}
+
+func HashScratchTrees(ctx context.Context, moduleCache, toolchain string,
+	pinned *os.File,
+) (ScratchIdentity, error) {
+	var result ScratchIdentity
+	var err error
 	if pinned != nil {
 		info, err := pinned.Stat()
 		if err != nil || !info.IsDir() || toolchain != filepath.Join(moduleCache, ".verify-toolchain") {
 			return result, errors.Join(errors.New("invalid pinned Go inputs"), err)
 		}
-		pinnedRoot = fmt.Sprintf("/proc/self/fd/%d/.", pinned.Fd())
+		pinnedRoot := fmt.Sprintf("/proc/self/fd/%d/.", pinned.Fd())
 		moduleCache = pinnedRoot
 		toolchain = pinnedRoot + "/.verify-toolchain"
 	} else {
@@ -83,53 +133,44 @@ func scratchDigests(ctx context.Context, executor verifyexec.Executor, run, imag
 	if err != nil {
 		return result, fmt.Errorf("hash toolchain: %w", err)
 	}
-	output.Reset()
-	stderr.Reset()
-	launcherDeadline, cancelLauncher := context.WithTimeout(ctx, time.Minute)
-	defer cancelLauncher()
-	outcome, err = executor.Run(launcherDeadline, verifyexec.Job{RunKey: run, Name: "go launcher path",
-		Class: "cold", Dir: image, Env: env,
-		Argv:           []string{"bash", "-euo", "pipefail", "-c", "command -v go"},
-		CompilerWeight: 1, MemoryMiB: 256, CPUBudgetSeconds: 60, Stdout: &output, Stderr: &stderr})
-	launcher := strings.TrimSpace(output.String())
-	if err != nil || launcherDeadline.Err() != nil || outcome.ExitCode != 0 ||
-		outcome.CPUBudgetExceeded ||
-		!filepath.IsAbs(launcher) || strings.ContainsAny(launcher, "\n\r") {
-		return scratchIdentity{}, errors.Join(errors.New("cannot identify Go launcher"),
-			err, launcherDeadline.Err())
+	return result, nil
+}
+
+func HashScratchLauncher(ctx context.Context, moduleCache, launcher, toolchainHash string,
+	pinned *os.File,
+) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	if pinnedRoot != "" {
-		if launcher != filepath.Join(originalModule, ".verify-toolchain", "bin", "go") {
-			return scratchIdentity{}, errors.New("Go launcher is outside pinned inputs")
+	var err error
+	if pinned != nil {
+		if launcher != filepath.Join(moduleCache, ".verify-toolchain", "bin", "go") {
+			return "", errors.New("Go launcher is outside pinned inputs")
 		}
-		launcher = pinnedRoot + "/.verify-toolchain/bin/go"
+		launcher = fmt.Sprintf("/proc/self/fd/%d/.verify-toolchain/bin/go", pinned.Fd())
 	} else {
 		launcher, err = filepath.EvalSymlinks(launcher)
 		if err != nil {
-			return scratchIdentity{}, err
+			return "", err
 		}
 	}
 	file, err := os.Open(launcher)
 	if err != nil {
-		return scratchIdentity{}, err
+		return "", err
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = file.Close()
-		return scratchIdentity{}, errors.Join(errors.New("Go launcher is not a regular file"), err)
+		return "", errors.Join(errors.New("Go launcher is not a regular file"), err)
 	}
 	hash := sha256.New()
-	_, _ = fmt.Fprintf(hash, "%s:%d:", result.Toolchain, info.Mode())
+	_, _ = fmt.Fprintf(hash, "%s:%d:", toolchainHash, info.Mode())
 	_, err = io.Copy(hash, file)
 	closeErr := file.Close()
 	if err != nil || closeErr != nil {
-		return scratchIdentity{}, errors.Join(err, closeErr)
+		return "", errors.Join(err, closeErr)
 	}
-	result.Toolchain = "sha256:" + hex.EncodeToString(hash.Sum(nil))
-	if result.ModuleCache == "" || result.Toolchain == "" {
-		return scratchIdentity{}, errors.New("empty scratch digest")
-	}
-	return result, nil
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func checkScratchLinks(root string, covered []string) error {

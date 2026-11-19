@@ -98,7 +98,10 @@ type fullLease struct {
 	moduleID         string
 	exactCheckpoint  string
 	exactImageChecks int
+	exactTrustPasses int
 }
+
+func (l *fullLease) ExactTrustPasses() int { return l.exactTrustPasses }
 
 func (p *fullSlots) Acquire(ctx context.Context, level slot.Level) (verifyfull.SlotLease, error) {
 	if level != slot.Full {

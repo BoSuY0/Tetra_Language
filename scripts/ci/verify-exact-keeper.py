@@ -33,7 +33,7 @@ if cg != "0::" + str(scope).removeprefix("/sys/fs/cgroup"):
 anchor = scope / "anchor"
 anchor.mkdir()
 (anchor / "cgroup.procs").write_text("0\n")
-print(cg, flush=True)
+print(cg, os.getpid(), flush=True)
 select.select([0], [], [], max(0, (deadline - time.monotonic_ns()) / 1e9))
 payload = scope / "payload"
 if payload.is_dir():
@@ -171,7 +171,7 @@ def cpus(mask):
     return result
 
 
-def validate_lanes(spec, payload, lane):
+def validate_lanes(spec, payload, lane, control):
     host = Path("/sys/devices/system/cpu")
     allowed = cpus(read(payload, "cpuset.cpus.effective")) & cpus(read(host, "online"))
     used, ids, selected = set(), set(), None
@@ -197,6 +197,10 @@ def validate_lanes(spec, payload, lane):
             selected = mask
     if selected is None:
         raise ValueError("bootstrap lane is not a declared work lane")
+    for core in control:
+        group = cpus(read(host / f"cpu{core}/topology", "thread_siblings_list"))
+        if core not in group or group & used:
+            raise ValueError("keeper control CPUs overlap the workload's physical reservations")
     return selected
 
 
@@ -221,7 +225,7 @@ def audit_leaf(leaf, mask, fresh):
     int(read(leaf, "memory.peak"))
 
 
-def atomic_build(leaf_fd, root, env, args):
+def atomic_build(leaf_fd, root, env, args, mask):
     fields = (ctypes.c_uint64 * 11)()
     fields[0], fields[4], fields[10] = CLONE_INTO_CGROUP, signal.SIGCHLD, leaf_fd
     libc = ctypes.CDLL(None, use_errno=True)
@@ -232,6 +236,7 @@ def atomic_build(leaf_fd, root, env, args):
         raise OSError(number, "atomic verifier launch: " + os.strerror(number))
     if pid == 0:
         try:
+            os.sched_setaffinity(0, cpus(mask))
             os.chdir(root)
             os.execve(args[0], args, env)
         finally:
@@ -255,20 +260,47 @@ def take_ack(control, verifier, proof_bytes, deadline):
     control.sendall(b"K" + challenge)
 
 
-def cleanup_scope(anchor, scope, identity):
-    anchor.stdin.close()
+def stop_pinned_child(fd):
     try:
-        status = anchor.wait(timeout=3)
-        if status == 0 and not scope.exists():
-            return
-    except subprocess.TimeoutExpired:
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    except ProcessLookupError:
         pass
-    if identity is not None and scope.exists() and scope.stat().st_ino == identity:
-        subprocess.run(["/usr/bin/systemctl", "--user", "stop", scope.name], timeout=3,
-                       check=True)
-    anchor.wait(timeout=3)
-    if scope.exists():
-        raise RuntimeError("owned exact scope still exists after cleanup")
+
+
+def cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scratch, run, start, deadline):
+    began = time.monotonic_ns()
+    method, status, removed, reaped = "anchor-eof", None, False, False
+    info = os.fstat(scope_fd) if scope_fd is not None else None
+    try:
+        anchor.stdin.close()
+        try:
+            status = anchor.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+        if scope.exists():
+            if (info is None or anchor_pidfd is None or
+                    not os.path.samestat(info, scope.stat())):
+                raise RuntimeError("refusing cleanup of an unverified exact scope path")
+            method = "verified-unit-stop"
+            subprocess.run(["/usr/bin/systemctl", "--user", "stop", scope.name], timeout=3,
+                           check=True)
+            status = anchor.wait(timeout=3)
+        removed = not scope.exists()
+        reaped = anchor_pidfd is not None and bool(select.select([anchor_pidfd], [], [], 0)[0])
+        if not removed or status != 0 or info is None or not reaped:
+            raise RuntimeError("owned exact scope removal and reap were not proved")
+    finally:
+        ended = time.monotonic_ns()
+        with (scratch / "scope-teardown.json").open("x") as log:
+            json.dump(dict(schema="tetra.verify.exact-control.v1",
+                           id="exact.control.scope-teardown", run_key=run, method=method,
+                           control_cpus=sorted(os.sched_getaffinity(0)),
+                           scope_device=info.st_dev if info else None,
+                           scope_inode=info.st_ino if info else None,
+                           scope_removed=removed, anchor_wait_status=status,
+                           anchor_exited=reaped,
+                           started_ns=began, ended_ns=ended, cold_start_ns=start,
+                           deadline_ns=deadline), log, separators=(",", ":"))
 
 
 def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
@@ -286,8 +318,18 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
     spec_raw = policy["meter_spec_json"]
     spec = json.loads(spec_raw)
     boot = policy["bootstrap"]
-    if policy["schema"] != "tetra.verify.exact-admission.v1":
+    if (policy["schema"] != "tetra.verify.exact-admission.v1" or
+            policy["control_teardown"] != "keeper-anchor-pidfd-v1"):
         raise ValueError("invalid exact admission policy schema")
+    if not all(hasattr(os, name) for name in ("pidfd_open", "sched_setaffinity")) or not hasattr(
+            signal, "pidfd_send_signal"):
+        raise ValueError("checked exact cleanup authority is unavailable")
+    cpuset = cpus(policy["control_cpus"])
+    if not cpuset <= os.sched_getaffinity(0):
+        raise ValueError("exact control CPUs are not available")
+    os.sched_setaffinity(0, cpuset)
+    if os.sched_getaffinity(0) != cpuset:
+        raise ValueError("exact control affinity was not installed")
     lane, weight, memory_mib, cap = (boot[key] for key in
                                     ("lane", "weight", "memory_mib", "cpu_cap_usec"))
     total = spec["total_cpu_budget_seconds"] * 1e6
@@ -331,14 +373,22 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
          "/usr/bin/python3", "-I", "-B", "-c", ANCHOR, str(scope), str(deadline)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
     identity, build_pid, verifier = None, None, None
+    anchor_pidfd, scope_fd, build_pidfd, verifier_pidfd = None, None, None, None
+    cleaned = False
     handles = []
     try:
         if not select.select([anchor.stdout], [], [], min(15, deadline_timeout(deadline)))[0]:
             raise TimeoutError("exact scope anchor did not become ready")
         expected_cgroup = "0::/" + str(scope.relative_to(CGROUP))
-        if anchor.stdout.readline(4096).decode().strip() != expected_cgroup:
+        group, anchor_id = anchor.stdout.readline(4096).decode().split()
+        if group != expected_cgroup:
             raise ValueError("unexpected exact scope anchor identity")
-        identity = scope.stat().st_ino
+        anchor_pidfd = os.pidfd_open(int(anchor_id))
+        if (Path(f"/proc/{anchor_id}/cgroup").read_text().strip() != group + "/anchor" or
+                os.sched_getaffinity(int(anchor_id)) != cpuset):
+            raise ValueError("exact scope anchor is outside the approved control plane")
+        scope_fd = os.open(scope, DIRECTORY)
+        identity = os.fstat(scope_fd).st_ino
         write(scope, "cgroup.subtree_control", "+cpuset +cpu +memory")
         payload.mkdir()
         write(payload, "cgroup.subtree_control", "+cpuset +cpu +memory")
@@ -346,7 +396,7 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
             if (read(group, "cgroup.procs") or
                     read(group, "cgroup.subtree_control") != CONTROLLERS):
                 raise ValueError("exact scope is not correctly delegated")
-        mask = validate_lanes(spec, payload, lane)
+        mask = validate_lanes(spec, payload, lane, cpuset)
         leaf.mkdir()
         for name, value in (("cpuset.cpus", mask), ("memory.swap.max", "0"),
                             ("cgroup.max.descendants", "0")):
@@ -363,7 +413,8 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
         digest_file = scratch / "verifier.sha256"
         args = ["/usr/bin/python3", "-I", "-B", "-c", BUILD, source, boot["go_sha256"],
                 str(digest_file), *argv]
-        build_pid = atomic_build(handles[2], root, env, args)
+        build_pid = atomic_build(handles[2], root, env, args, mask)
+        build_pidfd = os.pidfd_open(build_pid)
         while True:
             deadline_timeout(deadline)
             memory(spec, memory_mib)
@@ -412,29 +463,37 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
             deadline_timeout(deadline)
             verifier = subprocess.Popen(launch, cwd=root, pass_fds=fds,
                                         env={"PATH": "/usr/bin:/bin", "LANG": "C"})
+            verifier_pidfd = os.pidfd_open(verifier.pid)
             child.close()
             take_ack(control, verifier, raw, deadline)
             control.settimeout(deadline_timeout(deadline))
             if control.recv(1):
                 raise ValueError("unexpected data after one-shot bootstrap acknowledgement")
-        cleanup_scope(anchor, scope, identity)
+        cleaned = True
+        cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scratch, run, start, deadline)
         return verifier.wait(timeout=deadline_timeout(deadline))
     finally:
         for fd in handles:
             os.close(fd)
         try:
-            if anchor.poll() is None or scope.exists():
-                cleanup_scope(anchor, scope, identity)
+            if not cleaned:
+                cleanup_scope(anchor, anchor_pidfd, scope, scope_fd, scratch, run, start, deadline)
         finally:
             if build_pid is not None:
-                try:
-                    os.kill(build_pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                os.waitpid(build_pid, 0)
+                if build_pidfd is not None:
+                    stop_pinned_child(build_pidfd)
+                stop = time.monotonic() + 2
+                while os.waitpid(build_pid, os.WNOHANG)[0] == 0:
+                    if time.monotonic() >= stop:
+                        raise RuntimeError("exact bootstrap child was not reaped")
+                    time.sleep(0.02)
             if verifier is not None and verifier.poll() is None:
-                verifier.kill()
+                if verifier_pidfd is not None:
+                    stop_pinned_child(verifier_pidfd)
                 verifier.wait(timeout=2)
+            for fd in (verifier_pidfd, build_pidfd, anchor_pidfd, scope_fd):
+                if fd is not None:
+                    os.close(fd)
 
 
 if __name__ == "__main__":
