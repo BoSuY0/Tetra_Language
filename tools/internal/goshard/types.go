@@ -31,6 +31,8 @@ type Options struct {
 	// ExactMemorySlots starts the selected historical Tetra memory tests in one
 	// bounded pool. Zero leaves the configured shard layout unchanged.
 	ExactMemorySlots int
+
+	RetainExactMemoryEvidence bool
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
 	// the Go builds of the test binaries hold no compiler slot either.
@@ -51,9 +53,10 @@ type Options struct {
 	// ApproveSkip receives the actual shard environment and observed reason.
 	ApproveSkip func(pkg, test, message string, env []string) string
 	// Omit names already proven by the caller, keyed by Go import path.
-	Omit        map[string][]string
-	memoryState func() (memoryState, error)
-	swapState   func() (swapCounters, error)
+	Omit         map[string][]string
+	memoryState  func() (memoryState, error)
+	swapState    func() (swapCounters, error)
+	exactCapture *exactMemoryCapture
 	// noSwap asks the executor to keep the job's memory out of swap.
 	noSwap bool
 }
@@ -216,6 +219,8 @@ type runResults struct {
 	Shards       []shardTiming   `json:"shards,omitempty"`
 	Failures     []string        `json:"failures"`
 	MemoryBudget uint64          `json:"memory_budget_bytes"`
+
+	ExactMemoryEvidence *MemoryEvidenceFile `json:"exact_memory_evidence,omitempty"`
 }
 
 type testsFile struct {

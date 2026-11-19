@@ -25,6 +25,8 @@ func main() {
 	flag.IntVar(&opts.ExactMemorySlots, "exact-memory-slots", 0,
 		"start the exact Tetra memory tests first with this many native slots "+
 			"(0: use the configured layout)")
+	flag.BoolVar(&opts.RetainExactMemoryEvidence, "retain-exact-memory-evidence", false,
+		"bind original historical exact Memory shard streams to a local attempt")
 	flag.IntVar(&opts.LightRSSMiB, "light-rss-mib", 0,
 		"with --max-slots, test shards configured below this RSS hold no slot")
 	flag.DurationVar(&opts.Timeout, "timeout", 45*time.Minute, "per-build and per-shard wall deadline")

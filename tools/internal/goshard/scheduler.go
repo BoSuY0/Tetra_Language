@@ -21,6 +21,7 @@ type jobResult struct {
 	Failures     []string
 	Err          error
 	memoryLaunch *memoryLaunch
+	exactLaunch  *exactMemoryLaunch
 }
 
 func maskKey(mask []int) string {

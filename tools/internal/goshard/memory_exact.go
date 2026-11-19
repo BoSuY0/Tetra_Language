@@ -45,7 +45,8 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 	if !settings.MemorySoaks {
 		return fmt.Errorf("exact memory tests require the Tetra memory shard configuration")
 	}
-	cases, err := readExactMemoryCases(filepath.Join(root, "scripts", "ci", "test-tiers.json"))
+	path := filepath.Join(root, "scripts", "ci", "test-tiers.json")
+	cases, err := readExactMemoryCases(path, opts.exactCapture)
 	if err != nil {
 		return err
 	}
@@ -57,7 +58,7 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 	return nil
 }
 
-func readExactMemoryCases(path string) (map[string][]string, error) {
+func readExactMemoryCases(path string, capture *exactMemoryCapture) (map[string][]string, error) {
 	var inv struct {
 		Schema string `json:"schema"`
 		State  string `json:"state"`
@@ -66,7 +67,7 @@ func readExactMemoryCases(path string) (map[string][]string, error) {
 			Cases []string `json:"cases"`
 		} `json:"legs"`
 	}
-	if err := readJSON(path, &inv); err != nil {
+	if err := readShardInput(path, &inv, capture, "historical_inventory"); err != nil {
 		return nil, err
 	}
 	if inv.Schema != "tetra.verify.test-tiers.v1" || inv.State != "complete" {
