@@ -5,6 +5,11 @@ CI-facing entrypoints live here.
 `test.sh` is the canonical Go test-suite entrypoint. There is no root-level
 compatibility wrapper. Its formatting gate uses gofmt from the pinned Go
 distribution, so a different formatter on `PATH` cannot change the result.
+When the canonical runner supplies `GOCACHE` and `GOTMPDIR` together, the
+line-length validator uses the same Go cache as the rest of that run.
+The Linux CI job sets `TETRA_CI_NATIVE_CLI` to the executable built by its
+own bootstrap step, which uses the same pinned build settings as the
+native evidence command. Standalone runs still build their own executable.
 
 Set `TETRA_GO_SHARDS=1` to run the canonical Go stage with `tools/cmd/go-shard`,
 package settings from
