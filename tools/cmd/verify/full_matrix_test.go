@@ -86,6 +86,12 @@ func TestColdExperimentOptions(t *testing.T) {
 		{"long run requires cold", []string{"--allow-long"}, true},
 		{"duplicate maps", []string{"--cold", "--maps", "--maps"}, true},
 		{"maps with a value", []string{"--cold", "--maps=1"}, true},
+		{"cold Memory evidence", []string{"--cold", "--retain-memory-evidence"}, false},
+		{"evidence requires cold", []string{"--retain-memory-evidence"}, true},
+		{"evidence does not cover experiments", []string{"--cold", "--mutants",
+			"--retain-memory-evidence"}, true},
+		{"duplicate evidence", []string{"--cold", "--retain-memory-evidence",
+			"--retain-memory-evidence"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := parseColdExperiment(tc.args)
@@ -102,6 +108,10 @@ func TestColdExperimentOptions(t *testing.T) {
 	got, err = parseColdExperiment([]string{"--cold", "--allow-long", "--maps"})
 	if err != nil || !got.cold || !got.maps || !got.allowLong {
 		t.Fatalf("maps and long run = %+v, %v", got, err)
+	}
+	got, err = parseColdExperiment([]string{"--cold", "--retain-memory-evidence"})
+	if err != nil || !got.cold || !got.memoryEvidence {
+		t.Fatalf("Memory evidence opt-in = %+v, %v", got, err)
 	}
 }
 

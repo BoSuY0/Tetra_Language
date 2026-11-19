@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/goshard"
 	"tetra_language/tools/internal/verify"
 	"tetra_language/tools/internal/verify/ledger"
 	"tetra_language/tools/internal/verify/liveonly"
@@ -27,22 +28,24 @@ import (
 )
 
 type legResult struct {
-	ID              string          `json:"id"`
-	Kind            string          `json:"kind,omitempty"`
-	Status          string          `json:"status"`
-	Detail          string          `json:"detail,omitempty"`
-	Seconds         float64         `json:"seconds"`
-	CPU             float64         `json:"cpu_seconds,omitempty"`
-	Queue           float64         `json:"queue_wait_seconds,omitempty"`
-	Memory          int64           `json:"memory_peak_bytes,omitempty"`
-	Budget          bool            `json:"cpu_budget_exceeded,omitempty"`
-	ExitCode        int             `json:"exit_code"`
-	Tests           []ledger.Result `json:"tests,omitempty"`
-	Stdout          string          `json:"stdout_log,omitempty"`
-	Stderr          string          `json:"stderr_log,omitempty"`
-	OmittedPackages []string        `json:"omitted_packages,omitempty"`
-	Shards          []shardTiming   `json:"shards,omitempty"`
-	Environment     []string        `json:"environment,omitempty"`
+	ID                  string                      `json:"id"`
+	Kind                string                      `json:"kind,omitempty"`
+	Status              string                      `json:"status"`
+	Detail              string                      `json:"detail,omitempty"`
+	Seconds             float64                     `json:"seconds"`
+	CPU                 float64                     `json:"cpu_seconds,omitempty"`
+	Queue               float64                     `json:"queue_wait_seconds,omitempty"`
+	Memory              int64                       `json:"memory_peak_bytes,omitempty"`
+	Budget              bool                        `json:"cpu_budget_exceeded,omitempty"`
+	ExitCode            int                         `json:"exit_code"`
+	Tests               []ledger.Result             `json:"tests,omitempty"`
+	Stdout              string                      `json:"stdout_log,omitempty"`
+	Stderr              string                      `json:"stderr_log,omitempty"`
+	OmittedPackages     []string                    `json:"omitted_packages,omitempty"`
+	Shards              []shardTiming               `json:"shards,omitempty"`
+	Environment         []string                    `json:"environment,omitempty"`
+	MemoryEvidence      *goshard.MemoryEvidenceFile `json:"memory_evidence,omitempty"`
+	MemoryEvidenceError string                      `json:"memory_evidence_error,omitempty"`
 }
 
 type shardTiming struct {
@@ -401,6 +404,17 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	}
 	runOne := func(ctx context.Context, leg inventoryLeg) legOutcome {
 		var outcome legOutcome
+		if opts.RetainMemoryEvidence && leg.ID == "cold.sharded-historical-soaks" {
+			leg.memoryEvidence = &goshard.MemoryCapture{
+				Directory: filepath.Join(runPath, "memory-evidence"),
+				Required:  leg.Cases,
+				Binding: goshard.MemoryBinding{
+					Run: runID, ImagePath: lease.Path(), Image: image.Digest, Tree: image.GitTree,
+					InventorySHA256: planDigest(raw), BaseEnvironmentDigest: envHash,
+					ModuleCacheDigest: scratchID.ModuleCache, ToolchainDigest: scratchID.Toolchain,
+				},
+			}
+		}
 		if leg.Kind == "live" {
 			outcome.result, outcome.results, outcome.err = runLiveOnly(ctx, services.Executor,
 				runID, opts.Root, lease.Path(), scratch, runPath, env, inventory.LiveOnly, leg)
