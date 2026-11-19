@@ -27,6 +27,7 @@ type nestedBridgeComparison struct {
 	LocalStatus     string            `json:"local_status"`
 	ProtectedStatus string            `json:"protected_status"`
 	CGOGroupExit    *int              `json:"cgo_group_exit_code"`
+	NativeGroupExit *int              `json:"native_group_exit_code"`
 	Children        []nestedBridgeRow `json:"children"`
 	Gaps            []string          `json:"gaps"`
 }
@@ -51,10 +52,24 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 	verify := build("verify", "./tools/cmd/verify")
 	consumer := build("consumer", "./tools/cmd/validate-test-all-summary")
 	audit := build(answer.TestAllAuditExecutable, "./tools/cmd/validate-ownership-audit")
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheEnv := exec.Command(goBin, "env", "GOCACHE", "GOMODCACHE")
+	cacheEnv.Dir = repoRoot(t)
+	rawEnv, err := cacheEnv.Output()
+	caches := strings.Split(strings.TrimSuffix(string(rawEnv), "\n"), "\n")
+	if err != nil || len(caches) != 2 {
+		t.Fatalf("Go cache paths unavailable: %v", err)
+	}
 	t.Run("audit alternatives", func(t *testing.T) {
 		testPinnedAuditAlternatives(t, verify, consumer, audit)
 	})
-	for _, scenario := range []string{"healthy", "cgo fail", "native fail"} {
+	for _, scenario := range []string{
+		"healthy", "cgo fail", "native fail", "report fail", "validator fail",
+		"retained drift", "prepare drift",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			root, controls := testAllFakeRepo(t, false), t.TempDir()
 			prepareNestedFixture(t, root)
@@ -95,6 +110,8 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 			}
 			captureFixtureWrite(t, stream, events, 0o600)
 			report := filepath.Join(root, "report")
+			argvLog := filepath.Join(controls, "validator-argv.txt")
+			fixtures := nativeBridgeInputs(t, scenario)
 			pin := nestedBridgeDigest(planBytes)
 			env := append(testAllHermeticEnv(t, root, nil),
 				"TETRA_TEST_CAPTURE_FIXTURE_HELPER="+consumer,
@@ -103,11 +120,15 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 				"TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256="+plan.ContractSHA256,
 				"TETRA_TEST_GOROOT="+filepath.Join(root, "fixture-toolchain"),
 				"TETRA_CI_NATIVE_CLI="+filepath.Join(root, "bin", "native-fixture"),
-				"TETRA_FIXTURE_CGO_JSON="+stream, "TETRA_FIXTURE_SCENARIO="+scenario)
+				"TETRA_FIXTURE_CGO_JSON="+stream, "TETRA_FIXTURE_SCENARIO="+scenario,
+				"TETRA_FIXTURE_NATIVE_GO="+goBin, "TETRA_FIXTURE_NATIVE_SOURCE="+repoRoot(t),
+				"TETRA_FIXTURE_NATIVE_GOCACHE="+caches[0], "TETRA_FIXTURE_NATIVE_GOMODCACHE="+caches[1],
+				"TETRA_FIXTURE_NATIVE_INPUTS="+fixtures, "TETRA_FIXTURE_NATIVE_VALIDATION_LOG="+argvLog,
+				"TETRA_FIXTURE_NATIVE_REPORT_ROOT="+filepath.Join(report, "shadow-capture"))
 			cmd := newTestAllCommandWithEnv(t, root, "scripts/ci/test-all.sh", env,
 				"--full", "--json-only", "--report-dir", report)
 			out, err := cmd.CombinedOutput()
-			if scenario == "healthy" {
+			if scenario == "healthy" || scenario == "retained drift" {
 				captureFixtureExit(t, out, err, 0)
 			} else {
 				captureFixtureExit(t, out, err, 1)
@@ -126,7 +147,54 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 				}
 				return comparison
 			}
-			if scenario != "healthy" {
+			switch scenario {
+			case "prepare drift":
+				checkNativeValidatorNotStarted(t, argvLog, report)
+				checkNestedFixtureOuterFailure(t, report, 2)
+				result := consume(t, report, 2)
+				if result.NativeGroupExit != nil {
+					t.Fatalf("never-started validator received an invented exit: %+v", result)
+				}
+				result.check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+				return
+			case "validator fail":
+				checkNativeBridgeValidation(t, report, argvLog, fixtures, 1, false)
+				checkNestedFixtureOuterFailure(t, report, 1)
+				metadata := filepath.Join(report, "shadow-capture", "nested-artifacts", "targets.json")
+				if err := os.Remove(metadata); err != nil {
+					t.Fatal(err)
+				}
+				result := consume(t, report, 1)
+				row := result.check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+				if !result.Bound || result.LocalStatus != "fail" || result.NativeGroupExit == nil ||
+					*result.NativeGroupExit != 1 || row.ExitCode != nil {
+					t.Fatalf("validator exit lost or attributed to a leaf: %+v, %+v", result, row)
+				}
+				return
+			case "report fail":
+				checkNativeBridgeValidation(t, report, argvLog, fixtures, 1, false)
+				claim := filepath.Join(report, "shadow-capture")
+				companion := []string{"nested-native-validation.json", "nested-artifacts/targets.json"}
+				for _, name := range companion {
+					if err := os.Remove(filepath.Join(claim, name)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				result := consume(t, report, 1)
+				row := result.check(t, nestedNativeFixture, "native/linux-x64/fuzz", "fail")
+				if row.ExitCode == nil || *row.ExitCode != 0 || result.NativeGroupExit != nil {
+					t.Fatalf("report failure lost or assigned an invented exit: %+v, %+v", result, row)
+				}
+				return
+			case "retained drift":
+				checkNativeBridgeValidation(t, report, argvLog, fixtures, 0, true)
+				result := consume(t, report, 2)
+				result.check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+				result.check(t, nestedNativeFixture, "native/linux-x32/fuzz", "incomplete")
+				result.check(t, nestedCGOFixture, sharedNestedLeaf, "pass")
+				return
+			case "cgo fail", "native fail":
+				checkNativeValidatorNotStarted(t, argvLog, report)
 				capture := filepath.Join(report, "shadow-capture")
 				if err := os.Remove(filepath.Join(report, "summary.json")); err != nil {
 					t.Fatal(err)
@@ -145,6 +213,11 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 					t.Fatalf("lost bound required failure: %+v", result)
 				}
 				if scenario == "native fail" {
+					path := filepath.Join(capture, "nested-artifacts", "targets.json")
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+					result = consume(t, report, 1)
 					row := result.check(t, nestedNativeFixture, "native/linux-x86/abi", "fail")
 					if row.ExitCode == nil || *row.ExitCode != 19 {
 						t.Fatalf("wrong observed native failure: %+v", row)
@@ -158,8 +231,10 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 				}
 				return
 			}
+			checkNativeBridgeValidation(t, report, argvLog, fixtures, 0, false)
 			result := consume(t, report, 2)
-			if !result.Bound || result.LocalStatus != "incomplete" ||
+			if !result.Bound || result.LocalStatus != "incomplete" || result.NativeGroupExit == nil ||
+				*result.NativeGroupExit != 0 ||
 				!slices.Contains(result.Gaps, testallplan.GoRosterTopLevelGap) ||
 				!slices.Contains(result.Gaps, "canonical.go covers only a known subset") {
 				t.Fatalf("healthy wrapper promoted incomplete obligations: %+v", result)
@@ -171,9 +246,15 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 				}
 			}
 			result.check(t, testallplan.GoRosterFamily, sharedNestedLeaf, "incomplete")
-			row := result.check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
-			if !strings.Contains(row.Reason, "all nine confirmed reports match") {
-				t.Fatalf("native validation companion evidence was not considered: %+v", row)
+			for _, family := range plan.NestedInventory.Families {
+				if family.ID == nestedNativeFixture {
+					for _, child := range family.Required {
+						row := result.check(t, nestedNativeFixture, child.ID, "pass")
+						if row.ExitCode == nil || *row.ExitCode != 0 {
+							t.Fatalf("missing observed suite command exit: %+v", row)
+						}
+					}
+				}
 			}
 			result.check(t, nestedNativeFixture, "x86 island free executable smoke", "pending")
 			nestedBridgeControls(t, report, consume)
@@ -576,6 +657,87 @@ func nestedBridgeControls(
 			t.Fatalf("foreign native validation was not rejected: %+v", result)
 		}
 	})
+	validation := filepath.Join(capture, "nested-native-validation.json")
+	for _, tc := range []struct {
+		name   string
+		change func(map[string]any)
+	}{
+		{"changed native argv", func(doc map[string]any) {
+			doc["argv"].([]any)[4] = "--not-the-approved-mode"
+		}},
+		{"changed native input revision", func(doc map[string]any) {
+			doc["family_revision_sha256"] = strings.Repeat("e", 64)
+		}},
+		{"changed native approval context", func(doc map[string]any) {
+			doc["approved_tree"] = strings.Repeat("b", 40)
+		}},
+		{"missing validator exit", func(doc map[string]any) { delete(doc, "exit_code") }},
+		{"missing payload reference", func(doc map[string]any) {
+			doc["payloads"] = doc["payloads"].([]any)[1:]
+		}},
+		{"duplicate payload reference", func(doc map[string]any) {
+			payloads := doc["payloads"].([]any)
+			payloads[1] = payloads[0]
+		}},
+		{"snapshot path drift", func(doc map[string]any) {
+			doc["payloads"].([]any)[0].(map[string]any)["snapshot_path"] = "/some/mutable/targets.json"
+		}},
+		{"retained path drift", func(doc map[string]any) {
+			doc["payloads"].([]any)[0].(map[string]any)["path"] = "shadow-capture/other/targets.json"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edit(t, validation, tc.change)
+			result := consume(t, report, 2)
+			result.check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+			if result.NativeGroupExit != nil {
+				t.Fatalf("unbound validation supplied a group exit: %+v", result)
+			}
+		})
+	}
+	t.Run("missing group confirmation", func(t *testing.T) {
+		raw := captureFixtureRead(t, validation)
+		if err := os.Remove(validation); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { captureFixtureWrite(t, validation, raw, 0o600) })
+		consume(t, report, 2).check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+	})
+	t.Run("missing targets bytes", func(t *testing.T) {
+		path := filepath.Join(capture, "nested-artifacts", "targets.json")
+		raw := captureFixtureRead(t, path)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { captureFixtureWrite(t, path, raw, 0o600) })
+		consume(t, report, 2).check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+	})
+	t.Run("reformatted targets bytes", func(t *testing.T) {
+		path := filepath.Join(capture, "nested-artifacts", "targets.json")
+		raw := captureFixtureRead(t, path)
+		t.Cleanup(func() { captureFixtureWrite(t, path, raw, 0o600) })
+		captureFixtureWrite(t, path, append(bytes.Clone(raw), '\n'), 0o600)
+		consume(t, report, 2).check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+	})
+	t.Run("targets symlink with exact bytes", func(t *testing.T) {
+		path := filepath.Join(capture, "nested-artifacts", "targets.json")
+		outside := filepath.Join(t.TempDir(), "targets.json")
+		if err := os.Rename(path, outside); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, path); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(outside, path); err != nil {
+				t.Fatal(err)
+			}
+		})
+		consume(t, report, 2).check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+	})
 	t.Run("changed companion report", func(t *testing.T) {
 		path := filepath.Join(capture, "nested-artifacts", "x86-fuzz.json")
 		raw := captureFixtureRead(t, path)
@@ -585,6 +747,21 @@ func nestedBridgeControls(
 		if !strings.Contains(row.Reason, "does not bind all nine") {
 			t.Fatalf("an unrelated report was treated as sufficient on its own: %+v", row)
 		}
+	})
+	t.Run("duplicate native terminal blocks its siblings", func(t *testing.T) {
+		edit(t, obs, func(doc map[string]any) {
+			rows := doc["terminals"].([]any)
+			for _, item := range rows {
+				if item.(map[string]any)["id"] == "native/linux-x86/abi" {
+					doc["terminals"] = append(rows, item)
+					return
+				}
+			}
+			t.Fatal("native ABI terminal missing from fixture")
+		})
+		result := consume(t, report, 2)
+		result.check(t, nestedNativeFixture, "native/linux-x86/abi", "incomplete")
+		result.check(t, nestedNativeFixture, "native/linux-x64/abi", "incomplete")
 	})
 	t.Run("report root symlink", func(t *testing.T) {
 		alias := filepath.Join(t.TempDir(), "report")

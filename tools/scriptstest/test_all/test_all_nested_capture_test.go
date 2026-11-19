@@ -168,6 +168,9 @@ if [[ "$*" == "env GOOS GOARCH CGO_ENABLED" ]]; then
   printf 'linux\n%s\n%s\n' "$arch" "$CGO_ENABLED"
   exit 0
 fi
+if [[ "${1-} ${2-} ${3-}" == "test -json ./..." ]]; then
+  exit 0
+fi
 if [[ "${1-} ${2-}" == "test -json" ]]; then
   cat -- "$TETRA_FIXTURE_CGO_JSON"
   if [[ "$TETRA_FIXTURE_SCENARIO" == "cgo fail" ]]; then exit 17; fi
@@ -175,6 +178,19 @@ if [[ "${1-} ${2-}" == "test -json" ]]; then
 fi
 if [[ "${1-} ${2-}" == "run -buildvcs=false" &&
       "${3-}" == ./tools/cmd/validate-linux-native-targets ]]; then
+  if [[ -n "${TETRA_FIXTURE_NATIVE_GO:-}" ]]; then
+    printf '%s\n' go "$@" >>"$TETRA_FIXTURE_NATIVE_VALIDATION_LOG"
+    [[ "$4 $5" == "--suites-only --targets" && "$6" == /proc/*/fd/* ]]
+    if (: >"$6") 2>/dev/null; then exit 94; fi
+    printf '{}\n' >"$TETRA_TEST_ALL_NESTED_SCRATCH/linux-native/targets.json"
+    printf '{}\n' >"$TETRA_TEST_ALL_NESTED_SCRATCH/linux-native/x86-abi.json"
+    if [[ "$TETRA_FIXTURE_SCENARIO" == "retained drift" ]]; then
+      printf '{}\n' >"$TETRA_FIXTURE_NATIVE_REPORT_ROOT/nested-artifacts/x32-fuzz.json"
+    fi
+    GOCACHE="$TETRA_FIXTURE_NATIVE_GOCACHE" GOMODCACHE="$TETRA_FIXTURE_NATIVE_GOMODCACHE" \
+      GOPROXY=off GOSUMDB=off GOWORK=auto \
+      exec "$TETRA_FIXTURE_NATIVE_GO" -C "$TETRA_FIXTURE_NATIVE_SOURCE" "$@"
+  fi
   if [[ "$TETRA_FIXTURE_SCENARIO" == gaps ]]; then exit 23; fi
   exit 0
 fi
@@ -183,10 +199,25 @@ exec "$0-stub" "$@"
 
 const nestedNativeStub = `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1" == targets ]]; then printf '{}\n'; exit 0; fi
+if [[ "$1" == targets ]]; then
+  if [[ -n "${TETRA_FIXTURE_NATIVE_INPUTS:-}" ]]; then
+    cat "$TETRA_FIXTURE_NATIVE_INPUTS/targets.json"
+  else
+    printf '{}\n'
+  fi
+  exit 0
+fi
 test "$1 $2 $4 $5" = "test --target $4 --report=json"
 if [[ "$TETRA_FIXTURE_SCENARIO" == "native fail" && "$3 $4" == "x86 --abi" ]]; then
   exit 19
+fi
+if [[ -n "${TETRA_FIXTURE_NATIVE_INPUTS:-}" ]]; then
+  if [[ "$TETRA_FIXTURE_SCENARIO" == "prepare drift" && "$3 $4" == "x32 --fuzz" ]]; then
+    printf '{}\n' >"$TETRA_FIXTURE_NATIVE_REPORT_ROOT/nested-artifacts/targets.json"
+  fi
+  suite="${4#--}"
+  cat "$TETRA_FIXTURE_NATIVE_INPUTS/$3-${suite%-stress}.json"
+  exit 0
 fi
 target="linux-$3"
 if [[ "$TETRA_FIXTURE_SCENARIO" == gaps && "$3 $4" == "x64 --atomic-stress" ]]; then
@@ -215,6 +246,10 @@ func nestedFixturePlan(t *testing.T, root string) testallplan.NestedPlan {
 	}
 	native := testallplan.ChildFamily{
 		ID: nestedNativeFixture, ParentStep: "repo test script", Protocol: "native-suites-only.v1",
+		Pending: []string{
+			"x86 island free executable smoke", "x86 actor-state self-host runtime smoke",
+			"x32 island free executable smoke", "x32 actor-state self-host runtime smoke",
+		},
 	}
 	for _, triple := range []string{"x86", "x64", "x32"} {
 		for _, suite := range []string{"abi", "atomic-stress", "fuzz"} {

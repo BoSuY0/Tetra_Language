@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,11 +15,6 @@ import (
 )
 
 const nativeAwaitingValidation = "report bytes observed; suites-only validation not yet confirmed"
-
-type nativeConfirmations struct {
-	captureIdentity
-	Digests map[string]string `json:"digests"`
-}
 
 func nativeCaptureChild(
 	family testallplan.ChildFamily, triple, suite string,
@@ -56,11 +50,12 @@ func captureNativeTerminal(report string, state captureState, triple, suite, pat
 	var raw bytes.Buffer
 	sum, err := readShadowFile(path, &raw)
 	if err == nil {
+		if err := writeNestedBytes(dir, child.Artifact, raw.Bytes()); err == nil {
+			record.NativePayload = nestedArtifactRef(child.Artifact, sum)
+		}
 		class := nativeReportOutcome(raw.Bytes(), child.Target)
 		if class != "" {
-			if err := writeNestedBytes(dir, child.Artifact, raw.Bytes()); err == nil {
-				record.Artifact = nestedArtifactRef(child.Artifact, sum)
-			}
+			record.Artifact = record.NativePayload
 			switch {
 			case code != 0:
 			case class == "fail":
@@ -120,27 +115,6 @@ func nativeReportOutcome(raw []byte, target string) string {
 		return "fail"
 	}
 	return "pass"
-}
-
-func confirmNativeReports(report string, state captureState, sourceDir string) error {
-	if sourceDir != filepath.Dir(nativeCapturePath("placeholder.json")) {
-		return errors.New("invalid native validator report directory")
-	}
-	family := nestedFamily(state, nestedNativeFamily)
-	dir := filepath.Join(report, captureDir)
-	confirmed := nativeConfirmations{captureIdentity: state.identity(), Digests: map[string]string{}}
-	for _, child := range family.Required {
-		row, ok := readNestedRecord(dir, state, family, child)
-		if !ok || row.Artifact == nil || row.Status != "incomplete" ||
-			row.Reason != nativeAwaitingValidation || row.ExitCode == nil || *row.ExitCode != 0 {
-			continue
-		}
-		sum, err := readShadowFile(filepath.Join(sourceDir, child.Artifact), io.Discard)
-		if err == nil && sum == row.Artifact.SHA256 {
-			confirmed.Digests[child.ID] = sum
-		}
-	}
-	return captureWrite(dir, "nested-native-validation.json", confirmed)
 }
 
 func nativeCapturePath(name string) string {

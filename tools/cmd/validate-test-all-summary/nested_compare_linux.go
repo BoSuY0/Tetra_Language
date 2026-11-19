@@ -47,6 +47,7 @@ type nestedComparison struct {
 	ProtectedReason string                  `json:"protected_reason"`
 	CGOGroupExit    *int                    `json:"cgo_group_exit_code,omitempty"`
 	CanonicalGo     *canonicalGoComparison  `json:"canonical_go,omitempty"`
+	NativeGroupExit *int                    `json:"native_group_exit_code,omitempty"`
 	Children        []nestedChildComparison `json:"children"`
 	Gaps            []string                `json:"gaps"`
 }
@@ -210,6 +211,11 @@ func compareNestedCapture(path string, expected captureState) nestedComparison {
 	}
 	seen := make(map[nestedChildKey]bool)
 	result.CGOGroupExit = evidence.cgo.ExitCode
+	result.NativeGroupExit = evidence.native.exit
+	if result.NativeGroupExit != nil && *result.NativeGroupExit != 0 {
+		result.LocalStatus = "fail"
+		result.Gaps = append(result.Gaps, "native suites-only command returned nonzero; not a child exit")
+	}
 	var nativeReports []int
 	for _, family := range expected.Nested.Families {
 		if family.ID == testallplan.GoRosterFamily {
@@ -231,6 +237,15 @@ func compareNestedCapture(path string, expected captureState) nestedComparison {
 			switch terminals := evidence.rows[key]; {
 			case len(terminals) > 1:
 				row.Reason = "duplicate terminals"
+				if family.ID == nestedNativeFamily {
+					for _, terminal := range terminals {
+						status, reason, exit := evidence.reconcile(terminal, family, child)
+						if status == "fail" {
+							row.Status, row.Reason, row.ExitCode = status, reason, exit
+							break
+						}
+					}
+				}
 			case !supported:
 				row.Reason = "no supported terminal protocol"
 			case len(terminals) == 0:
@@ -255,15 +270,12 @@ func compareNestedCapture(path string, expected captureState) nestedComparison {
 			})
 		}
 	}
-	native := nestedFamily(expected, nestedNativeFamily)
-	reason := "suites-only confirmation does not bind all nine retained companion reports"
-	if len(nativeReports) == len(native.Required) &&
-		len(evidence.native.Digests) == len(native.Required) {
-		reason = "all nine confirmed reports match, but validated targets.json bytes were not retained"
-	}
-	for _, i := range nativeReports {
-		row := &result.Children[i]
-		row.Status, row.Reason, row.ExitCode = "incomplete", reason, nil
+	if len(nativeReports) != len(nestedFamily(expected, nestedNativeFamily).Required) {
+		for _, i := range nativeReports {
+			row := &result.Children[i]
+			row.Status, row.ExitCode = "incomplete", nil
+			row.Reason = "suites-only confirmation does not bind all nine retained companion reports"
+		}
 	}
 	var unknown []string
 	for key := range evidence.rows {
@@ -279,7 +291,7 @@ func compareNestedCapture(path string, expected captureState) nestedComparison {
 type nestedComparisonEvidence struct {
 	rows      map[nestedChildKey][]json.RawMessage
 	artifacts *os.Root
-	native    nativeConfirmations
+	native    nativeValidationEvidence
 	cgo       struct {
 		captureIdentity
 		Argv        []string          `json:"argv"`
@@ -323,9 +335,8 @@ func loadNestedComparisonEvidence(
 		evidence.rows[key] = append(evidence.rows[key], raw)
 	}
 	evidence.artifacts, _ = openNestedDir(dir, nestedArtifacts)
-	if readNestedJSON(dir, "nested-native-validation.json", &evidence.native) != nil ||
-		evidence.native.captureIdentity != expected.identity() {
-		evidence.native.Digests = nil
+	evidence.native = readNativeValidation(dir, evidence.artifacts, expected)
+	if !evidence.native.ready {
 		result.Gaps = append(result.Gaps, "same-attempt native suites-only confirmation unavailable")
 	}
 	cgo := nestedFamily(expected, nestedCGOFamily)
@@ -374,8 +385,8 @@ func (e nestedComparisonEvidence) reconcile(
 		switch outcome := nativeReportOutcome(artifact, child.Target); {
 		case row.Status == "fail" && outcome == "fail":
 			return "fail", "bound native report contains a failing result", row.ExitCode
-		case row.Status == "pass" && outcome == "pass" &&
-			e.native.Digests[child.ID] == row.Artifact.SHA256:
+		case row.Status == "pass" && outcome == "pass" && e.native.ready &&
+			e.native.payloads[child.ID] == *row.Artifact:
 			return "pass", "", row.ExitCode
 		}
 		return "incomplete", "no matching native suites-only report and confirmation", nil

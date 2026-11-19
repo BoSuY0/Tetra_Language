@@ -42,6 +42,7 @@ type nestedTerminal struct {
 type nestedRecord struct {
 	captureIdentity
 	nestedTerminal
+	NativePayload *nestedArtifact `json:"native_payload,omitempty"`
 }
 
 type nestedObservation struct {
@@ -158,7 +159,7 @@ func nestedFamily(state captureState, id string) testallplan.ChildFamily {
 	return testallplan.ChildFamily{}
 }
 
-func runNestedCapture(args []string, diagnostic io.Writer) int {
+func runNestedCapture(args []string, out, diagnostic io.Writer) int {
 	if len(args) < 2 {
 		return 2
 	}
@@ -172,8 +173,14 @@ func runNestedCapture(args []string, diagnostic io.Writer) int {
 		return 0
 	case args[0] == "nested-native" && len(args) == 6:
 		err = captureNativeTerminal(report, state, args[2], args[3], args[4], args[5])
-	case args[0] == "nested-native-verified" && len(args) == 3:
-		err = confirmNativeReports(report, state, args[2])
+	case args[0] == "nested-native-targets" && len(args) == 2:
+		err = captureNativeTargets(report, state)
+	case args[0] == "nested-native-validate" && len(args) == 2:
+		code, err := runNativeValidation(report, state, out, diagnostic)
+		if err != nil {
+			fmt.Fprintln(diagnostic, "test-all native snapshot validation incomplete:", err)
+		}
+		return code
 	case args[0] == "nested-cgo" && len(args) >= 6:
 		err = captureCGOTerminals(report, state, args[2], args[3], args[4], args[5:])
 	case args[0] == "nested-go-enabled" && len(args) == 2:
@@ -209,10 +216,10 @@ func nestedRecordFile(child testallplan.Child) string {
 
 func readNestedRecord(
 	dir string, state captureState, family testallplan.ChildFamily, child testallplan.Child,
-) (nestedTerminal, bool) {
+) (nestedRecord, bool) {
 	var record nestedRecord
 	_, err := readShadowJSON(filepath.Join(dir, nestedRecordFile(child)), &record)
-	return record.nestedTerminal, err == nil && record.captureIdentity == state.identity() &&
+	return record, err == nil && record.captureIdentity == state.identity() &&
 		record.FamilyID == family.ID && record.RevisionSHA256 == family.RevisionSHA256 &&
 		record.ID == child.ID && record.ResultMode == child.ResultMode && record.Target == child.Target
 }
@@ -220,18 +227,25 @@ func readNestedRecord(
 func finishNestedCapture(dir string, state captureState) error {
 	obs := nestedObservation{Schema: nestedObservationSchema, captureIdentity: state.identity(),
 		Terminals: []nestedTerminal{}}
-	var confirmed nativeConfirmations
-	_, err := readShadowJSON(filepath.Join(dir, "nested-native-validation.json"), &confirmed)
-	confirmedCurrent := err == nil && confirmed.captureIdentity == state.identity()
+	var validation nativeValidationEvidence
+	if root, err := os.OpenRoot(dir); err == nil {
+		defer root.Close()
+		if artifacts, err := openNestedDir(root, nestedArtifacts); err == nil {
+			defer artifacts.Close()
+			validation = readNativeValidation(root, artifacts, state)
+		}
+	}
+	var nativeReports []int
 	for _, family := range state.Nested.Families {
 		if family.ID != nestedNativeFamily && family.ID != nestedCGOFamily {
 			continue
 		}
 		for _, child := range family.Required {
-			row, ok := readNestedRecord(dir, state, family, child)
+			record, ok := readNestedRecord(dir, state, family, child)
 			if !ok {
 				continue
 			}
+			row := record.nestedTerminal
 			name := child.Artifact
 			if family.ID == nestedCGOFamily {
 				name = cgoEventFile(child)
@@ -243,11 +257,17 @@ func finishNestedCapture(dir string, state captureState) error {
 				row.Status, row.Reason = "incomplete", "retained evidence missing or changed"
 			}
 			if family.ID == nestedNativeFamily && row.Status == "incomplete" && row.Artifact != nil &&
-				confirmedCurrent && confirmed.Digests[child.ID] == row.Artifact.SHA256 &&
+				validation.ready && validation.payloads[child.ID] == *row.Artifact &&
+				row.ExitCode != nil && *row.ExitCode == 0 &&
 				row.Reason == nativeAwaitingValidation {
-				row.Status, row.Reason = "pass", ""
+				nativeReports = append(nativeReports, len(obs.Terminals))
 			}
 			obs.Terminals = append(obs.Terminals, row)
+		}
+	}
+	if len(nativeReports) == len(nestedFamily(state, nestedNativeFamily).Required) {
+		for _, i := range nativeReports {
+			obs.Terminals[i].Status, obs.Terminals[i].Reason = "pass", ""
 		}
 	}
 	return captureWrite(dir, "nested-observation.json", obs)
