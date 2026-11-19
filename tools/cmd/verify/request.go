@@ -68,7 +68,8 @@ func checkInputs(root string, opts options) (
 		return nil, m, nil, nil, &refused{noRetainPassNeedsSlot}
 	}
 	if opts.QuickRun != nil && (!sealed || !sameTests(opts.QuickRun.Tests, tests)) {
-		return nil, m, nil, nil, &refused{"advisory quick requires a sealed slot and the exact inferred test IDs"}
+		return nil, m, nil, nil,
+			&refused{"advisory quick requires a sealed slot and the exact inferred test IDs"}
 	}
 	runnable := tests
 	var liveOnly map[string]liveOnlyEntry

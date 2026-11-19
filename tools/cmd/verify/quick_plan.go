@@ -97,7 +97,8 @@ func buildQuickPlan(ctx context.Context, root, base, head string) quickPlan {
 	packages, owners, err := quickPackageGraph(ctx, root, patterns, after)
 	if err != nil || !quickCleanCandidate(ctx, root, p.Head) {
 		p.Disposition = "broader_required"
-		p.BroaderReasons = append(p.BroaderReasons, "Go package/dependency metadata or candidate checkout is incomplete")
+		p.BroaderReasons = append(p.BroaderReasons,
+			"Go package/dependency metadata or candidate checkout is incomplete")
 		return p
 	}
 	reasons := make(map[string][]string)
@@ -148,7 +149,8 @@ func quickCleanCandidate(ctx context.Context, root, head string) bool {
 	actual, err := gitRead(ctx, root, nil, "rev-parse", "--verify", "HEAD^{commit}")
 	status, statusErr := gitRead(ctx, root, nil, "status", "--porcelain=v1", "-z",
 		"--untracked-files=all", "--ignore-submodules=none")
-	return err == nil && strings.TrimSpace(string(actual)) == head && statusErr == nil && len(status) == 0
+	return err == nil && strings.TrimSpace(string(actual)) == head &&
+		statusErr == nil && len(status) == 0
 }
 
 func bindQuickCandidate(ctx context.Context, root, base, head string, p *quickPlan) (

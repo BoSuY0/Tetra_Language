@@ -42,7 +42,8 @@ func TestQuickRunSelectsOnlyChangedBodies(t *testing.T) {
 	writeAcceptFile(t, root, quickRunTestFile, raw)
 	head := quickCommit(t, root, base)
 	plan, tests, err := planQuickRun(t.Context(), root, base, "HEAD")
-	if err != nil || plan.Head != head || plan.HeadTree != quickGit(t, root, "rev-parse", "HEAD^{tree}") {
+	if err != nil || plan.Head != head ||
+		plan.HeadTree != quickGit(t, root, "rev-parse", "HEAD^{tree}") {
 		t.Fatalf("exact plan: %+v, %v", plan, err)
 	}
 	want := []selector.Test{{Package: "./internal/number", Name: "TestAlpha", File: quickRunTestFile},
@@ -68,17 +69,21 @@ func TestQuickRunRefusesUnsupportedDiff(t *testing.T) {
 		{"helper", "return expected", "return 3", "outside existing test bodies"},
 		{"setup", "var expected = 2", "var expected = 3", "outside existing test bodies"},
 		{"import", `import "testing"`, `import ("testing"; "fmt")`, "outside existing test bodies"},
-		{"signature", "TestAlpha(t *testing.T)", "TestAlpha(other *testing.T)", "outside existing test bodies"},
+		{"signature", "TestAlpha(t *testing.T)", "TestAlpha(other *testing.T)",
+			"outside existing test bodies"},
 		{"rename test", "TestAlpha(", "TestRenamed(", "outside existing test bodies"},
-		{"add test", "var expected = 2", "var expected = 2\nfunc TestNew(t *testing.T) {}", "outside existing test bodies"},
-		{"delete test", "func TestSentinel(t *testing.T) { t.Fatal(\"must not run\") }", "", "outside existing test bodies"},
+		{"add test", "var expected = 2", "var expected = 2\nfunc TestNew(t *testing.T) {}",
+			"outside existing test bodies"},
+		{"delete test", "func TestSentinel(t *testing.T) { t.Fatal(\"must not run\") }", "",
+			"outside existing test bodies"},
 		{"reference", `"zebra"`, `"zebra"); TestZebra(t`, "ambiguous or referenced"},
 		{"directive", `t.Fatal("zebra")`, "t.Fatal(\"zebra\")\n//line elsewhere.go:2\n", "Go directive"},
 		{"invalid syntax", `t.Fatal("zebra")`, "}", "outside existing test bodies"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, base := quickRunRepo(t)
-			writeAcceptFile(t, root, quickRunTestFile, strings.Replace(quickRunTestSource, tc.before, tc.after, 1))
+			writeAcceptFile(t, root, quickRunTestFile,
+				strings.Replace(quickRunTestSource, tc.before, tc.after, 1))
 			head := quickCommit(t, root, base)
 			_, got, err := planQuickRun(t.Context(), root, base, head)
 			if len(got) != 0 || err == nil || !strings.Contains(err.Error(), tc.reason) {
@@ -86,7 +91,9 @@ func TestQuickRunRefusesUnsupportedDiff(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"production", "added", "deleted", "renamed", "multiple", "duplicate", "testmain", "empty"} {
+	for _, name := range []string{
+		"production", "added", "deleted", "renamed", "multiple", "duplicate", "testmain", "empty",
+	} {
 		t.Run(name, func(t *testing.T) {
 			root, base := quickRunRepo(t)
 			if name == "duplicate" || name == "testmain" {
@@ -106,7 +113,8 @@ func TestQuickRunRefusesUnsupportedDiff(t *testing.T) {
 					writeAcceptFile(t, root, "internal/number/renamed_test.go", quickRunTestSource)
 				}
 			case "production", "multiple":
-				writeAcceptFile(t, root, "internal/number/n.go", "package number\nfunc Value() int {return 0}\n")
+				writeAcceptFile(t, root, "internal/number/n.go",
+					"package number\nfunc Value() int {return 0}\n")
 			case "added":
 				writeAcceptFile(t, root, "internal/number/added_test.go", "package number\n")
 			}
@@ -125,7 +133,8 @@ func TestQuickRunRefusesUnsupportedDiff(t *testing.T) {
 
 func TestQuickRunRefusesUnboundCheckoutWithoutStarting(t *testing.T) {
 	root, base := quickRunRepo(t)
-	writeAcceptFile(t, root, quickRunTestFile, strings.Replace(quickRunTestSource, `"zebra"`, `"updated"`, 1))
+	writeAcceptFile(t, root, quickRunTestFile,
+		strings.Replace(quickRunTestSource, `"zebra"`, `"updated"`, 1))
 	head := quickCommit(t, root, base)
 	for _, tc := range []struct{ name, head string }{{"wrong head", base}, {"dirty", head}} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -140,7 +149,8 @@ func TestQuickRunRefusesUnboundCheckoutWithoutStarting(t *testing.T) {
 			}
 			if code != 4 || result.Status != "broader_required" || result.Run != "" ||
 				len(result.Planned) != 0 || len(result.Results) != 0 || len(result.Core) == 0 ||
-				!strings.Contains(result.Broad, quickBroadCheck) || !strings.Contains(result.Unchecked, "release") {
+				!strings.Contains(result.Broad, quickBroadCheck) ||
+				!strings.Contains(result.Unchecked, "release") {
 				t.Fatalf("refusal %d: %+v", code, result)
 			}
 			if _, err := os.Stat(filepath.Join(root, ".cache/verify")); !os.IsNotExist(err) {
@@ -160,13 +170,16 @@ func TestQuickRunCaptureAndOutcomeRequireExactEvidence(t *testing.T) {
 		error string
 	}{
 		{image, "candidate commit"},
-		{slot.Image{GitTree: "different", Digest: "image", Sealed: true, Level: slot.Full}, "candidate Git tree"},
-		{slot.Image{GitTree: image.GitTree, Digest: "image", Sealed: true, Level: slot.Quick}, "candidate Git tree"},
+		{slot.Image{GitTree: "different", Digest: "image", Sealed: true, Level: slot.Full},
+			"candidate Git tree"},
+		{slot.Image{GitTree: image.GitTree, Digest: "image", Sealed: true, Level: slot.Quick},
+			"candidate Git tree"},
 		{slot.Image{GitTree: image.GitTree, Digest: "image", Level: slot.Full}, "candidate Git tree"},
 	}
 	root := t.TempDir()
 	for _, tc := range cases {
-		if err := binding.checkImage(t.Context(), root, tc.image); err == nil || !strings.Contains(err.Error(), tc.error) {
+		if err := binding.checkImage(t.Context(), root, tc.image); err == nil ||
+			!strings.Contains(err.Error(), tc.error) {
 			t.Fatalf("capture %+v: %v", tc.image, err)
 		}
 	}

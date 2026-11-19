@@ -26,7 +26,8 @@ import (
 )
 
 const quickRunClass = "advisory-quick"
-const quickRunUnchecked = "quick profile core, broad Go, and all full, historical exact, Unicode, CI and release checks remain outstanding"
+const quickRunUnchecked = "quick profile core, broad Go, and all full, historical exact, " +
+	"Unicode, CI and release checks remain outstanding"
 
 type quickRunBinding struct {
 	Head, Tree string
@@ -76,7 +77,9 @@ func runQuick(root string, args []string, started time.Time, out, diagnostic io.
 			result.Planned = append(result.Planned, test.ID())
 		}
 		binding := &quickRunBinding{Head: plan.Head, Tree: plan.HeadTree, Tests: tests}
-		opts := options{Selectors: result.Planned, Budget: namedDefaultBudget, Fresh: true, QuickRun: binding}
+		opts := options{
+			Selectors: result.Planned, Budget: namedDefaultBudget, Fresh: true, QuickRun: binding,
+		}
 		code := startRun(root, opts, started, func(id string) { result.Run = id })
 		result.Status = "incomplete"
 		if code == 4 {
@@ -117,7 +120,9 @@ func runQuick(root string, args []string, started time.Time, out, diagnostic io.
 var quickRunPackage = regexp.MustCompile(`^\./internal(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)+$`)
 var quickRunName = regexp.MustCompile(`^Test[A-Z0-9_][A-Za-z0-9_]*$`)
 
-func planQuickRun(ctx context.Context, root, base, head string) (quickPlan, []selector.Test, error) {
+func planQuickRun(
+	ctx context.Context, root, base, head string,
+) (quickPlan, []selector.Test, error) {
 	var p quickPlan
 	_, paths, before, after, err := bindQuickCandidate(ctx, root, base, head, &p)
 	if err != nil {
@@ -262,7 +267,8 @@ func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot
 	if err != nil || strings.TrimSpace(string(head)) != b.Head {
 		return fmt.Errorf("sealed capture does not match the candidate commit")
 	}
-	extra, err := gitRead(ctx, root, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "-z")
+	extra, err := gitRead(ctx, root, nil, "ls-files", "--others", "--ignored",
+		"--exclude-standard", "-z")
 	if err != nil || len(extra) != 0 {
 		return fmt.Errorf("sealed capture has unpinned ignored inputs or they could not be checked")
 	}
