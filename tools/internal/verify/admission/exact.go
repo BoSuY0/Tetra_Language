@@ -278,6 +278,15 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = j.Dir, j.Stdout, j.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(fd.Fd())}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	replay, err := registerExactReplayLeaf(ctx, j, group, fd)
+	if err != nil {
+		return out, err
+	}
+	if replay != nil {
+		defer replay.invalidate()
+	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -285,7 +294,6 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 	if err := cmd.Start(); err != nil {
 		return out, fmt.Errorf("%w: start %s in exact cgroup: %w", ErrExactUnavailable, j.Name, err)
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
 	if cpuLimit > 0 {
 		watched := make(chan struct{})
 		go func() {
@@ -296,8 +304,6 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 			cancel(nil)
 			<-watched
 		}()
-	} else {
-		defer cancel(nil)
 	}
 	wait := make(chan error, 1)
 	go func() { wait <- cmd.Wait() }()
@@ -319,6 +325,7 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 			}
 		}
 	}
+	replay.invalidate()
 	if runErr != nil {
 		cleanup := killExact(group, done)
 		if cleanup != nil || !errors.Is(runErr, ErrExactCPUBudget) {
