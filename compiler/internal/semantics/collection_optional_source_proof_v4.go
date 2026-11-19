@@ -20,25 +20,45 @@ type collectionOptionalSourceProofV4 struct {
 	materialized bool
 	filled       map[string]bool
 	parameters   map[string]bool
+	nominal      NominalOptionalCollectionV4
 }
 
 func validateCollectionOptionalSourcesV4(
 	f *collectionOwnershipFlowV1, fn *frontend.FuncDecl,
 ) error {
-	if err := validateCollectionOptionalPutBirthsV4(f, fn); err != nil {
+	nominal, found := NominalOptionalCollectionSourceV4(fn, f.types, f.module, f.imports)
+	for name, local := range f.locals {
+		if IsNominalOptionalCollectionV4(f.types[local.TypeName]) &&
+			(!found || name != nominal.Root.Name || local.TypeName != nominal.CollectionType) {
+			return ownershipDiagnosticf(fn.Pos,
+				"nominal optional collection requires the exact local guarded puts")
+		}
+	}
+	if found {
+		call := nominal.Producer
+		name, err := resolveCheckedCallName(call.Name, f.funcs, f.module, f.imports, call.At)
+		sig, resolved := f.funcs[name]
+		if err != nil || !resolved || sig.Async || sig.Generic || sig.ThrowsType != "" ||
+			sig.ReturnType != "[]u8" || sig.ReturnOwnership == "borrow" {
+			return ownershipDiagnosticf(call.At, "nominal optional member requires an owned slice producer")
+		}
+	}
+	if err := validateCollectionOptionalPutBirthsV4(f, fn, nominal); err != nil {
 		return err
 	}
-	return checkCollectionOptionalSourceProofV4(f, fn)
+	return checkCollectionOptionalSourceProofV4(f, fn, nominal)
 }
 
 func checkCollectionOptionalSourceProofV4(
 	f *collectionOwnershipFlowV1, fn *frontend.FuncDecl,
+	nominal NominalOptionalCollectionV4,
 ) error {
 	if f.state == nil || !f.state.explicitMemoryRuntimeV2 {
 		return nil
 	}
 	p := collectionOptionalSourceProofV4{
-		flow: f, roots: map[string]bool{}, declarations: map[string]*frontend.LetStmt{},
+		nominal: nominal,
+		flow:    f, roots: map[string]bool{}, declarations: map[string]*frontend.LetStmt{},
 		consumed:   map[string]bool{},
 		putSources: map[string]bool{}, views: map[string]bool{},
 		filled: map[string]bool{}, parameters: map[string]bool{},
@@ -249,6 +269,10 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 	}
 	switch value := p.declarations[source.Name].Value.(type) {
 	case *frontend.NoneLitExpr:
+	case *frontend.StructLitExpr:
+		if p.nominal.Present != p.declarations[source.Name] {
+			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+		}
 	case *frontend.IndexExpr:
 		if !p.index(value) {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)

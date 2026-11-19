@@ -2953,6 +2953,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err := populateSurfaceTextPrivacyTemplatesV1(&checked); err != nil {
 		return nil, err
 	}
+	if opt.CanonicalAggregateReleaseV1 && opt.ExplicitMemoryRuntimeV2 {
+		if err := validateNominalOptionalCollectionScopesV4(&checked); err != nil {
+			return nil, err
+		}
+	}
 
 	return &checked, nil
 }

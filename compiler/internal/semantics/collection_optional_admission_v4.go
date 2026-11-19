@@ -13,6 +13,11 @@ func prepareCollectionOptionalLocalTypesV4(
 	if fn == nil || !opt.CanonicalAggregateReleaseV1 || !opt.ExplicitMemoryRuntimeV2 {
 		return nil
 	}
+	if shape, nominal := NominalOptionalCollectionSourceV4(fn, types, module, imports); nominal {
+		if err := seedNominalOptionalCollectionV4(shape, types); err != nil {
+			return err
+		}
+	}
 	if err := seedOptionalFieldCollectionsFromBodyV20(fn, types, module, imports); err != nil {
 		return err
 	}
@@ -128,6 +133,7 @@ const collectionOptionalPutSourceDiagnosticV4 = "optional collection put require
 
 func validateCollectionOptionalPutBirthsV4(
 	f *collectionOwnershipFlowV1, fn *frontend.FuncDecl,
+	nominal NominalOptionalCollectionV4,
 ) error {
 	if f.state == nil || !f.state.explicitMemoryRuntimeV2 {
 		return nil
@@ -176,6 +182,10 @@ func validateCollectionOptionalPutBirthsV4(
 				birth := declarations[source.Name].Value
 				switch value := birth.(type) {
 				case *frontend.NoneLitExpr:
+				case *frontend.StructLitExpr:
+					if nominal.Present != declarations[source.Name] {
+						return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+					}
 				case *frontend.IndexExpr:
 					if !guardedIndex(value) {
 						return ownershipDiagnosticf(

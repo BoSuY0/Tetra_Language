@@ -1271,7 +1271,7 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 		opByID[op.ID] = op
 	}
 	result.operations = opByID
-	result.optionalRootSlotsV2 = optionalRootSlotSourceSitesV2(checked, prog)
+	result.optionalRootSlotsV2 = optionalRootSlotSourceSitesV2(checked, prog, types)
 	result.globalOwnedImageStringsV12 = globalOwnedImageStringSourceSitesV12(checked, prog)
 	result.globalOwnedImageRootsV12 = globalOwnedImageStringRootsV12(source)
 	produceCounts := make(map[string]int)

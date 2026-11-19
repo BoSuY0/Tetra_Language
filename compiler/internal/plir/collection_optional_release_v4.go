@@ -177,6 +177,26 @@ func (b *builder) walkCollectionOptionalLocalV4(stmt *frontend.LetStmt) bool {
 		b.produceOptionalRootSlotV2(index, stmt.Name, id)
 		return true
 	}
+	if shape, nominal := semantics.NominalOptionalCollectionSourceV4(
+		b.fn.Decl, b.types, b.fn.Module, b.fn.Imports,
+	); nominal && shape.Present == stmt {
+		temporary := fmt.Sprintf("%s$overwrite%d", stmt.Name, b.opSeq)
+		b.walkExpr(stmt.Value, temporary)
+		input := temporary + ".value." + shape.Member
+		payload, live := b.releaseBindingForValue(input)
+		if !live || payload.TypeName != "[]u8" || payload.ValueID != valueID(ValueLocal, input) {
+			b.setReleaseError("plir: guarded nominal optional lacks its exact member birth")
+			return true
+		}
+		transfer, found := b.terminalReleaseUseForValue(input, ReleaseUseTransfer, payload.DescriptorID)
+		if found {
+			index := b.recordLocalAssignmentPath(stmt.Name, input, stmt.At)
+			b.ops[index].Note = optionalRootNominalMemberV4
+			b.ops[index].ReleaseUses = []ReleaseUseV1{transfer}
+			b.produceOptionalRootSlotV2(index, stmt.Name, id)
+		}
+		return true
+	}
 	call, direct := stmt.Value.(*frontend.CallExpr)
 	if !direct {
 		return false

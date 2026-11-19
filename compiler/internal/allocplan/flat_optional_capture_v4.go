@@ -3,6 +3,7 @@ package allocplan
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ type flatOptionalCaptureV4 struct {
 	length                int32
 	memberSize            int32
 	result                int32
+	leafPath              string
 	slots                 [2]int32
 	layout                ir.CollectionOptionalLeafV4
 	make, member, move    ir.IRReleasePlanRefV1
@@ -57,8 +59,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 	if p == nil || checked == nil || prog == nil {
 		return flatOptionalErrorV4("", "missing verified executable plan")
 	}
-	info := checked.Types["[]([]u8?)"]
-	if info == nil || info.CollectionElement == nil || info.CollectionElement.OptionalV4 == nil {
+	if !hasOptionalCaptureLayoutV4(checked.Types) {
 		return nil
 	}
 	frames := make(map[string]*semantics.CheckedFunc, len(checked.Funcs))
@@ -72,11 +73,19 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		verified[fn.Name] = fn
 	}
 	for _, fn := range prog.Funcs {
-		row, applicable, err := flatOptionalCaptureSourceV4(frames[fn.Name], frames, checked, fn)
+		frame := frames[fn.Name]
+		row, applicable, err := flatOptionalCaptureSourceV4(frame, frames, checked, fn)
 		if err != nil {
 			return flatOptionalErrorV4(fn.Name, err.Error())
 		}
 		if !applicable {
+			if frame != nil {
+				for _, local := range frame.Locals {
+					if semantics.IsNominalOptionalCollectionV4(checked.Types[local.TypeName]) {
+						return flatOptionalErrorV4(fn.Name, "nominal collection requires its executable capture")
+					}
+				}
+			}
 			continue
 		}
 		planned := functionPlanByNameFlatOptionalV4(p, fn.Name)
@@ -98,6 +107,10 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 			return flatOptionalErrorV4(fn.Name, "member return does not own one allocation")
 		}
 		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
+		first := 3
+		if row.leafPath != "value" {
+			first++
+		}
 		for _, action := range []struct {
 			ref         *ir.IRReleasePlanRefV1
 			plan        *FunctionPlan
@@ -108,11 +121,11 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 			{&row.handoff, producerPlan, ret.ID, allocation.ID, plir.ReleaseUseTransfer},
 			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce},
 			{&row.member, planned, fn.Ops[1].ID, row.locals.Bindings[1], plir.ReleaseUseProduce},
-			{&row.move, planned, fn.Ops[3].ID, row.locals.Bindings[1], plir.ReleaseUseTransfer},
-			{&row.birth[0], planned, fn.Ops[3].ID, row.locals.Bindings[2], plir.ReleaseUseProduce},
-			{&row.put[0], planned, fn.Ops[4].ID, row.locals.Bindings[2], plir.ReleaseUseTransfer},
-			{&row.birth[1], planned, fn.Ops[5].ID, row.locals.Bindings[3], plir.ReleaseUseProduce},
-			{&row.put[1], planned, fn.Ops[6].ID, row.locals.Bindings[3], plir.ReleaseUseTransfer},
+			{&row.move, planned, fn.Ops[first].ID, row.locals.Bindings[1], plir.ReleaseUseTransfer},
+			{&row.birth[0], planned, fn.Ops[first].ID, row.locals.Bindings[2], plir.ReleaseUseProduce},
+			{&row.put[0], planned, fn.Ops[first+1].ID, row.locals.Bindings[2], plir.ReleaseUseTransfer},
+			{&row.birth[1], planned, fn.Ops[first+2].ID, row.locals.Bindings[3], plir.ReleaseUseProduce},
+			{&row.put[1], planned, fn.Ops[first+3].ID, row.locals.Bindings[3], plir.ReleaseUseTransfer},
 			{&row.drop, planned, cleanup, row.locals.Bindings[0], plir.ReleaseUseDrop},
 		} {
 			for _, release := range action.plan.Releases {
@@ -134,6 +147,19 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		p.flatOptionalCapturesV4 = append(p.flatOptionalCapturesV4, row)
 	}
 	return nil
+}
+
+func hasOptionalCaptureLayoutV4(types map[string]*semantics.TypeInfo) bool {
+	info := types["[]([]u8?)"]
+	if info != nil && info.CollectionElement != nil && info.CollectionElement.OptionalV4 != nil {
+		return true
+	}
+	for _, info := range types {
+		if semantics.IsNominalOptionalCollectionV4(info) {
+			return true
+		}
+	}
+	return false
 }
 
 func functionPlanByNameFlatOptionalV4(p *Plan, name string) *FunctionPlan {
@@ -161,14 +187,28 @@ func flatOptionalCaptureSourceV4(
 	present, presentOK := body[1].(*frontend.LetStmt)
 	empty, emptyOK := body[3].(*frontend.LetStmt)
 	ret, retOK := body[5].(*frontend.ReturnStmt)
-	if !rootOK || !presentOK || !emptyOK || !retOK || present.Mutable || empty.Mutable ||
-		checked.Locals[root.Name].TypeName != "[]([]u8?)" ||
-		checked.Locals[present.Name].TypeName != "[]u8?" ||
-		checked.Locals[empty.Name].TypeName != "[]u8?" {
+	if !rootOK || !presentOK || !emptyOK || !retOK || present.Mutable || empty.Mutable {
+		return row, false, nil
+	}
+	nominal, isNominal := semantics.NominalOptionalCollectionSourceV4(
+		checked.Decl, program.Types, checked.Module, checked.Imports,
+	)
+	rootType, element, first := "[]([]u8?)", "[]u8?", 3
+	row.leafPath = "value"
+	if isNominal {
+		rootType, element, first = nominal.CollectionType, nominal.OptionalType, 4
+		row.leafPath += "/" + nominal.Member
+	}
+	if checked.Locals[root.Name].TypeName != rootType ||
+		checked.Locals[present.Name].TypeName != element ||
+		checked.Locals[empty.Name].TypeName != element {
 		return row, false, nil
 	}
 	makeCall, makeOK := root.Value.(*frontend.CallExpr)
 	call, callOK := present.Value.(*frontend.CallExpr)
+	if isNominal {
+		call, callOK = nominal.Producer, true
+	}
 	_, none := empty.Value.(*frontend.NoneLitExpr)
 	if !makeOK || makeCall.Name != "core.collection_new" || len(makeCall.Args) != 1 ||
 		!callOK || len(call.Args) != 0 || !none {
@@ -216,6 +256,10 @@ func flatOptionalCaptureSourceV4(
 		len(callee.Decl.Body) != 1 || callee.ReturnType != "[]u8" {
 		return row, false, nil
 	}
+	if isNominal && (len(callee.Decl.Uses) != 2 ||
+		!slices.Contains(callee.Decl.Uses, "alloc") || !slices.Contains(callee.Decl.Uses, "mem")) {
+		return row, false, nil
+	}
 	returned, direct := callee.Decl.Body[0].(*frontend.ReturnStmt)
 	if !direct {
 		return row, false, nil
@@ -244,11 +288,11 @@ func flatOptionalCaptureSourceV4(
 
 	disagree := errors.New("checked source disagrees with verified release capture")
 	ops := fn.Ops
-	if len(ops) != 8 || len(fn.Blocks) != 1 ||
+	if len(ops) != first+5 || len(fn.Blocks) != 1 ||
 		len(fn.Blocks[0].Ops) != len(ops) || !fn.Blocks[0].Entry || !fn.Blocks[0].Exit {
 		return row, false, disagree
 	}
-	info := program.Types["[]([]u8?)"]
+	info := program.Types[rootType]
 	if info == nil {
 		return row, false, disagree
 	}
@@ -258,7 +302,7 @@ func flatOptionalCaptureSourceV4(
 		return row, false, disagree
 	}
 	leaf := layout.OptionalV4.Leaves[0]
-	if leaf.Path != "value" || leaf.TypeName != "[]u8" || leaf.ValueOffset != 0 ||
+	if leaf.Path != row.leafPath || leaf.TypeName != "[]u8" || leaf.ValueOffset != 0 ||
 		layout.OptionalV4.TagOffset != 16 || layout.OptionalV4.FilledOffset != 24 ||
 		leaf.TokenOffset != 32 || leaf.LiveOffset != 40 ||
 		leaf.TagOffset != 16 || leaf.PresentValue != 1 {
@@ -276,14 +320,15 @@ func flatOptionalCaptureSourceV4(
 	if ops[0].Kind != plir.OpAllocIntent || ops[1].Kind != plir.OpCall ||
 		ops[1].CallDispatch != plir.CallDispatchDirect || ops[1].CallTarget != callee.Name ||
 		len(ops[1].Inputs) != 0 ||
-		ops[2].Kind != plir.OpAggregate || ops[7].Kind != plir.OpReturn ||
+		ops[2].Kind != plir.OpAggregate || isNominal && ops[3].Kind != plir.OpAggregate ||
+		ops[first+4].Kind != plir.OpReturn ||
 		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
 		ops[1].CallContractDigest != producerABI.LogicalFunctionContractDigest ||
 		ops[1].LogicalCallABIDigest != producerABI.LogicalDigest || len(fn.CleanupPlan) != 1 ||
 		len(fn.ReleaseBindings) != 4 {
 		return row, false, disagree
 	}
-	for i, op := range [4]plir.Operation{ops[0], ops[1], ops[3], ops[5]} {
+	for i, op := range [4]plir.Operation{ops[0], ops[1], ops[first], ops[first+2]} {
 		for _, use := range op.ReleaseUses {
 			if use.Role == plir.ReleaseUseProduce {
 				row.locals.Bindings[i] = use.BindingID
@@ -293,11 +338,12 @@ func flatOptionalCaptureSourceV4(
 			return row, false, disagree
 		}
 	}
-	for i, pair := range [2][2]int{{3, 4}, {5, 6}} {
+	for i, pair := range [2][2]int{{first, first + 1}, {first + 2, first + 3}} {
 		birth, put := ops[pair[0]], ops[pair[1]]
 		name, absent, marked := plir.OptionalRootSlotOperationV2(birth)
 		want := [2]string{present.Name, empty.Name}[i]
 		if !marked || absent != (i == 1) || name != want ||
+			(i == 0 && plir.OptionalRootInitialNominalMemberV4(birth) != isNominal) ||
 			put.Kind != plir.OpIndexStore || put.CollectionElementStoreV2 == nil ||
 			len(put.Inputs) != 3 || put.Inputs[0] != root.Name ||
 			put.Inputs[1] != strconv.Itoa(int(row.slots[i])) ||
@@ -312,7 +358,7 @@ func flatOptionalCaptureSourceV4(
 		byID[binding.ID] = binding
 	}
 	backing, member := byID[row.locals.Bindings[0]], byID[row.locals.Bindings[1]]
-	if len(backing.Tokens) != 1 || backing.TypeName != "[]([]u8?)" ||
+	if len(backing.Tokens) != 1 || backing.TypeName != rootType ||
 		backing.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
 		backing.Tokens[0].Allocation.AllocationValueID != backing.ValueID ||
 		backing.ValueID != "alloc_intent:"+root.Name ||
@@ -324,8 +370,8 @@ func flatOptionalCaptureSourceV4(
 		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID {
 		return row, false, disagree
 	}
-	if len(ops[3].ReleaseUses) != 2 || ops[3].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
-		ops[3].ReleaseUses[0].BindingID != member.ID || len(ops[5].ReleaseUses) != 1 {
+	if len(ops[first].ReleaseUses) != 2 || ops[first].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
+		ops[first].ReleaseUses[0].BindingID != member.ID || len(ops[first+2].ReleaseUses) != 1 {
 		return row, false, disagree
 	}
 	row.function, row.callee, row.abi = fn.Name, callee.Name, producerABI.LogicalDigest

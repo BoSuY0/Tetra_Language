@@ -27,6 +27,44 @@ func main() -> Int uses alloc, mem:
     xs[1] = empty
     return xs.len - 2
 `
+	checkOptionalCaptureFinalIRV4(t, source)
+}
+
+func TestNominalOptionalCaptureFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fetch() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func standalone() -> Int uses alloc, mem:
+    let original: Box = Box(member: fetch())
+    let alias: Box? = original
+    return 0
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(2)
+    let x: Box? = Box(member: fetch())
+    a[0] = x
+    let y: Box? = none
+    a[1] = y
+    return a.len - 2
+`
+	state := checkOptionalCaptureFinalIRV4(t, source)
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "standalone" {
+			continue
+		}
+		if _, capture := state.Plan.FlatOptionalCaptureBindingsV4(fn.Name); capture ||
+			len(fn.ReleaseBindings) != 1 || len(fn.CleanupPlan) != 1 ||
+			fn.CleanupPlan[0].ReleaseBindingID != fn.ReleaseBindings[0].ID ||
+			fn.CleanupPlan[0].OwnerPath != "original.member" {
+			t.Fatal("standalone optional did not retain the original member owner")
+		}
+		return
+	}
+	t.Fatal("missing standalone optional control")
+}
+
+func checkOptionalCaptureFinalIRV4(t *testing.T, source string) *memorypipeline.State {
+	t.Helper()
 	checked := checkFlatOptionalCaptureSourceV4(t, source)
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{Target: "linux-x64"})
 	if err != nil {
@@ -92,6 +130,7 @@ func main() -> Int uses alloc, mem:
 	if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
 		t.Fatal(err)
 	}
+	return state
 }
 
 func TestFlatOptionalCaptureLeavesCombinedABIV4(t *testing.T) {

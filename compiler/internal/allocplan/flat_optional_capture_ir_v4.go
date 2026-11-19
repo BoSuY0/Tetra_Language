@@ -252,7 +252,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 				default:
 					return false
 				}
-				if op.ReleaseLeafPath != "value" || op.ReleaseLeafDescriptor != row.member.DescriptorID {
+				if op.ReleaseLeafPath != row.leafPath || op.ReleaseLeafDescriptor != row.member.DescriptorID {
 					return false
 				}
 			}

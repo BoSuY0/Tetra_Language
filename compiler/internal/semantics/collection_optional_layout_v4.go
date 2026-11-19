@@ -58,8 +58,13 @@ func collectionOptionalElementLayoutV4(
 				"guarded collection element '%s' ownership layout overflows", name,
 			)
 		}
+		path := leaf.Path
+		if field, nominal := nominalOptionalCollectionMemberV4(info.ElemType, types); nominal &&
+			path == "value."+field {
+			path = "value/" + field
+		}
 		layout.Leaves = append(layout.Leaves, CollectionOptionalLeafV4{
-			Path: leaf.Path, TypeName: leaf.TypeName, ValueOffset: uint32(leaf.Offset) * 8,
+			Path: path, TypeName: leaf.TypeName, ValueOffset: uint32(leaf.Offset) * 8,
 			TokenOffset: next, LiveOffset: next + 8,
 			TagOffset: layout.TagOffset, PresentValue: 1,
 		})
@@ -82,6 +87,11 @@ func admitCollectionOptionalElementV4(
 	if err != nil || len(guarded.Leaves) != 1 || guarded.Leaves[0].Path != "value" {
 		return false
 	}
+	setCollectionOptionalLayoutV4(info, guarded)
+	return true
+}
+
+func setCollectionOptionalLayoutV4(info *TypeInfo, guarded *CollectionOptionalElementLayoutV4) {
 	layout := aggregateValueLayoutV1(info.SlotCount)
 	layout.Stride = guarded.Stride
 	layout.OptionalV4 = guarded
@@ -92,7 +102,6 @@ func admitCollectionOptionalElementV4(
 		})
 	}
 	info.CollectionValue = layout
-	return true
 }
 
 func isSupportedCollectionElemTypeV4(
