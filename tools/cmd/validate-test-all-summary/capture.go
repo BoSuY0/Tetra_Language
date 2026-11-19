@@ -333,7 +333,7 @@ func captureAudit(ctx context.Context, report, tool, scratch string, out, diagno
 	return result.ExitCode, nil
 }
 
-func finishCapture(report string) error {
+func finishCapture(report string) (err error) {
 	state, err := readCaptureState(report)
 	if err != nil {
 		return err
@@ -389,6 +389,7 @@ func finishCapture(report string) error {
 		if err := finishNestedCapture(dir, state); err != nil {
 			return err
 		}
+		defer func() { err = errors.Join(err, finishCanonicalGo(dir, state)) }()
 	}
 	a := shadowAttempt{observation: obs, required: required}
 	if obs.RequiredFailure == nil {

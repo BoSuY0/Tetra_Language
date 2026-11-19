@@ -32,6 +32,9 @@ start_shadow_capture() {
 }
 
 capture_test_all_observation() {
+  if [[ "$1" == finish && -n "$shadow_capture_nested" ]]; then
+    local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+  fi
   if [[ -n "$shadow_capture_tool" ]] &&
     ! "$shadow_capture_tool" capture-test-all "$1" "$report_dir" "${@:2}"; then
     echo "warning: test-all capture incomplete; preserving the original step result" >&2
