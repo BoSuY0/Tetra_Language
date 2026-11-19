@@ -140,6 +140,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: bash scripts/ci/toon-format-check.sh
+        env:
+          TETRA_CMD: ./tetra
       - name: Verify docs manifest
         if: matrix.canonical
         shell: bash
