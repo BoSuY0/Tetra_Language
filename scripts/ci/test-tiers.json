@@ -2886,7 +2886,8 @@
       "owner": "verify full --cold",
       "command_lines": [
         "rm -f -- <run-dir>/tetra",
-        "compiler_cache=\"$(mktemp -d <new-empty-cache>/compiler.XXXXXXXX)\"",
+        "cache_parent=<new-empty-cache>",
+        "compiler_cache=\"$(mktemp -d \"$cache_parent/compiler.XXXXXXXX\")\"",
         "GOCACHE=\"$compiler_cache\" go build -buildvcs=false \\",
         "  -o <run-dir>/tetra ./cli/cmd/tetra"
       ],
