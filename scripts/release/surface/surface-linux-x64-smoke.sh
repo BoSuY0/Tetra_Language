@@ -44,7 +44,8 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-linux-x64.json"
 
-go run ./tools/cmd/surface-runtime-smoke --mode linux-x64 --report "$report_path"
+bash "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64 \
+  --source examples/surface/runtime/surface_counter.tetra --report "$report_path"
 go run ./tools/cmd/validate-surface-runtime --report "$report_path"
 go run ./tools/cmd/validate-artifact-hashes \
 	--write \

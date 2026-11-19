@@ -45,7 +45,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-linux-x64-release-text-input.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode linux-x64-release-text-input \
 	--source examples/surface/release/surface_release_text_input.tetra \
 	--report "$report_path"

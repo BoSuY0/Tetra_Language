@@ -41,7 +41,8 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless.json"
 
-go run ./tools/cmd/surface-runtime-smoke --mode headless --report "$report_path"
+bash "$script_dir/runtime-evidence-unavailable.sh" --mode headless \
+  --source examples/surface/runtime/surface_counter.tetra --report "$report_path"
 go run ./tools/cmd/validate-surface-runtime --report "$report_path"
 go run ./tools/cmd/validate-artifact-hashes \
 	--write \

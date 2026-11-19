@@ -45,7 +45,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-toolkit-reuse.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-toolkit-reuse \
 	--source examples/surface/toolkit/surface_toolkit_settings.tetra \
 	--report "$report_path"

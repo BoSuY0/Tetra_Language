@@ -281,8 +281,9 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-headless-smoke.sh [--report-dir DIR]",
 		"surface-headless.json",
-		"go run ./tools/cmd/surface-runtime-smoke",
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 		"--mode headless",
+		"--source examples/surface/runtime/surface_counter.tetra",
 		"go run ./tools/cmd/validate-surface-runtime",
 		"tetra.surface.runtime.v1",
 	} {
@@ -306,8 +307,9 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-linux-x64-smoke.sh [--report-dir DIR]",
 		"surface-linux-x64.json",
-		"go run ./tools/cmd/surface-runtime-smoke",
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 		"--mode linux-x64",
+		"--source examples/surface/runtime/surface_counter.tetra",
 		"go run ./tools/cmd/validate-surface-runtime",
 		"real Linux-x64 Surface host",
 		"headless/stub evidence is not accepted",
@@ -360,7 +362,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-linux-x64-real-window-smoke.sh [--report-dir DIR]",
 		"surface-linux-x64-real-window.json",
-		"go run ./tools/cmd/surface-runtime-smoke",
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 		"--mode linux-x64-real-window",
 		"--source examples/surface/release/surface_release_counter.tetra",
 		"go run ./tools/cmd/validate-surface-runtime",
@@ -419,7 +421,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-text-focus-" +
 					"input-smoke.sh [--report-dir DIR]"),
 				"surface-headless-text-focus-input.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-text-focus-input",
 				"--source examples/surface/runtime/surface_textbox_app.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -439,7 +441,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 					"window-text-focus-input-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-real-window-text-focus-input.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-real-window-text-focus-input",
 				"--source examples/surface/runtime/surface_textbox_app.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -506,7 +508,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-release-" +
 					"text-input-smoke.sh [--report-dir DIR]"),
 				"surface-headless-release-text-input.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-release-text-input",
 				"--source examples/surface/release/surface_release_text_input.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -526,7 +528,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-release-" +
 					"text-input-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-release-text-input.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-release-text-input",
 				"--source examples/surface/release/surface_release_text_input.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -593,7 +595,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-component-" +
 					"tree-smoke.sh [--report-dir DIR]"),
 				"surface-headless-component-tree.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-component-tree",
 				"--source examples/surface/toolkit/surface_tree_app.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -613,7 +615,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 					"window-component-tree-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-real-window-component-tree.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-real-window-component-tree",
 				"--source examples/surface/toolkit/surface_tree_app.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -679,7 +681,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 					("Usage: bash scripts/release/surface/surface-headless-component-" +
 						"tree-api-smoke.sh [--report-dir DIR]"),
 					"surface-headless-component-tree-api.json",
-					"go run ./tools/cmd/surface-runtime-smoke",
+					`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 					"--mode headless-component-tree-api",
 					"--source examples/surface/toolkit/surface_tree_app.tetra",
 					"go run ./tools/cmd/validate-surface-runtime",
@@ -699,7 +701,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 					("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 						"window-component-tree-api-smoke.sh [--report-dir DIR]"),
 					"surface-linux-x64-real-window-component-tree-api.json",
-					"go run ./tools/cmd/surface-runtime-smoke",
+					`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 					"--mode linux-x64-real-window-component-tree-api",
 					"--source examples/surface/toolkit/surface_tree_app.tetra",
 					"go run ./tools/cmd/validate-surface-runtime",
@@ -767,7 +769,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 			want: []string{
 				"Usage: bash scripts/release/surface/surface-headless-block-system-smoke.sh [--report-dir DIR]",
 				"surface-headless-block-system.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-block-system",
 				"--source examples/surface/block_core/surface_block_system.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -794,7 +796,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 					"window-block-system-smoke.sh [--report-dir DIR]"),
 				"surface-block-system-linux-x64.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-real-window-block-system",
 				"--source examples/surface/block_core/surface_block_system.tetra",
 				"go run ./tools/cmd/validate-surface-block-report",
@@ -863,7 +865,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-minimal-" +
 					"toolkit-smoke.sh [--report-dir DIR]"),
 				"surface-headless-minimal-toolkit.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-minimal-toolkit",
 				"--source examples/surface/toolkit/surface_toolkit_form.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -883,7 +885,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 					"window-minimal-toolkit-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-real-window-minimal-toolkit.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-real-window-minimal-toolkit",
 				"--source examples/surface/toolkit/surface_toolkit_form.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -951,7 +953,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-toolkit-" +
 					"reuse-smoke.sh [--report-dir DIR]"),
 				"surface-headless-toolkit-reuse.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-toolkit-reuse",
 				"--source examples/surface/toolkit/surface_toolkit_settings.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -971,7 +973,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 					"window-toolkit-reuse-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-real-window-toolkit-reuse.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-real-window-toolkit-reuse",
 				"--source examples/surface/toolkit/surface_toolkit_settings.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -1035,7 +1037,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-release-" +
 					"toolkit-smoke.sh [--report-dir DIR]"),
 				"surface-headless-release-toolkit.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-release-toolkit",
 				"--source examples/surface/release/surface_release_form.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -1055,7 +1057,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-release-" +
 					"toolkit-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-release-toolkit.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-release-toolkit",
 				"--source examples/surface/release/surface_release_form.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -1173,7 +1175,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-release-" +
 					"window-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-release-window.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-release-window",
 				"--source examples/surface/release/surface_release_form.tetra",
 				"linux-x64-release-window-v1",
@@ -1223,7 +1225,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-release-" +
 					"accessibility-smoke.sh [--report-dir DIR]"),
 				"surface-headless-release-accessibility.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-release-accessibility",
 				"--source examples/surface/release/surface_release_accessibility.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -1243,7 +1245,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-release-" +
 					"accessibility-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-release-accessibility.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-release-accessibility",
 				"--source examples/surface/release/surface_release_accessibility.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -1311,7 +1313,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-headless-" +
 					"accessibility-metadata-smoke.sh [--report-dir DIR]"),
 				"surface-headless-accessibility-metadata.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode headless-accessibility-metadata",
 				"--source examples/surface/toolkit/surface_accessibility_settings.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",
@@ -1331,7 +1333,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-linux-x64-real-" +
 					"window-accessibility-metadata-smoke.sh [--report-dir DIR]"),
 				"surface-linux-x64-real-window-accessibility-metadata.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode linux-x64-real-window-accessibility-metadata",
 				"--source examples/surface/toolkit/surface_accessibility_settings.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",

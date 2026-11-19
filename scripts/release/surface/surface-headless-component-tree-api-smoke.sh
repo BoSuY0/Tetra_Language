@@ -44,7 +44,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-component-tree-api.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-component-tree-api \
 	--source examples/surface/toolkit/surface_tree_app.tetra \
 	--report "$report_path"
