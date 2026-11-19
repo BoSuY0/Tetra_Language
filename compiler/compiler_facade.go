@@ -2109,6 +2109,9 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	if err := optimizeMemoryStateForBuild(state, result, opt); err != nil {
 		return nil, nil, err
 	}
+	if err := state.CheckCollectionFieldCleanupPlanV1(); err != nil {
+		return nil, nil, err
+	}
 	cache := validation.BuildAllocationSummaryCache(result.Program, previousCache, changedFunctions)
 	if err := validation.ValidateAllocationLoweringWithSummaryCache(state.Plan, result.Program, cache); err != nil {
 		return nil, nil, err

@@ -3,7 +3,8 @@ package loweringevidence
 import "tetra_language/compiler/internal/allocplan"
 
 type Evidence struct {
-	Allocations []Allocation `json:"allocations,omitempty"`
+	Allocations               []Allocation                               `json:"allocations,omitempty"`
+	CollectionFieldCleanupsV1 []allocplan.CollectionFieldCleanupLocalsV1 `json:"-"`
 	// line-length: ignore-next-line
 	GuardedConsumePhysicalV2 []allocplan.GuardedConsumePhysicalV2 `json:"guarded_consume_physical_v2,omitempty"`
 	// line-length: ignore-next-line

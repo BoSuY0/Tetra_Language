@@ -117,6 +117,14 @@ func validateAllocationLoweringWithProvenLoopCurrentV1(
 	if summaryProg == nil {
 		summaryProg = prog
 	}
+	if err := allocplan.VerifyCollectionFieldCleanupIRV1(plan, prog); err != nil {
+		return err
+	}
+	if summaryProg != prog {
+		if err := allocplan.VerifyCollectionFieldCleanupIRV1(plan, summaryProg); err != nil {
+			return err
+		}
+	}
 	if prog.MainName == "" {
 		for _, fn := range prog.Funcs {
 			if err := lower.VerifyFunc(fn); err != nil {

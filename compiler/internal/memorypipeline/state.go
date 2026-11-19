@@ -42,7 +42,8 @@ type State struct {
 	loopCurrentOwnerSealV1      *loopCurrentOwnerSealV1
 	// This refusal-only bit is minted by canonical Build. Exported PLIR and Plan
 	// slices cannot erase a checked loop obligation before ApplyLowering.
-	loopCurrentOwnerPhiV1 bool
+	loopCurrentOwnerPhiV1    bool
+	collectionFieldCleanupV1 bool
 }
 
 func Build(checked *semantics.CheckedProgram, opt Options) (*State, error) {
@@ -111,6 +112,9 @@ func build(
 	if err != nil {
 		return nil, err
 	}
+	if err := plan.BindCollectionFieldCleanupsV1(checked, prog); err != nil {
+		return nil, err
+	}
 	delta, err := fromallocplan.Delta(prog, plan)
 	if err != nil {
 		return nil, err
@@ -129,6 +133,7 @@ func build(
 		functionDigests: functionDigests,
 		loopCurrentOwnerPhiV1: programHasLoopCurrentOwnerPhiV1(prog) ||
 			len(plan.LoopCurrentOwnerPhisV1) != 0,
+		collectionFieldCleanupV1: plan.HasCollectionFieldCleanupsV1(),
 	}
 	if state.loopCurrentOwnerPhiV1 {
 		seal, err := newLoopCurrentOwnerBuildSealV1(state)
@@ -138,6 +143,13 @@ func build(
 		state.loopCurrentOwnerBuildSealV1 = seal
 	}
 	return state, nil
+}
+
+func (s *State) CheckCollectionFieldCleanupPlanV1() error {
+	if s != nil && s.collectionFieldCleanupV1 && !s.Plan.HasCollectionFieldCleanupsV1() {
+		return fmt.Errorf("%w: missing checked cleanup plan", allocplan.ErrCollectionFieldCleanupV1)
+	}
+	return nil
 }
 
 func programHasLoopCurrentOwnerPhiV1(prog *plir.Program) bool {

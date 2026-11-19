@@ -34,7 +34,8 @@ type Plan struct {
 	Functions                  []FunctionPlan               `json:"functions,omitempty"`
 	Totals                     Totals                       `json:"totals"`
 
-	IslandBorrowedParamsV10 []IslandBorrowedParamSourceV10 `json:"-"`
+	IslandBorrowedParamsV10   []IslandBorrowedParamSourceV10 `json:"-"`
+	collectionFieldCleanupsV1 []collectionFieldCleanupV1
 }
 
 type ReportSummary struct {

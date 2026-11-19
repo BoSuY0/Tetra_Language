@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
@@ -54,6 +55,18 @@ type ReleaseAllocationLinkV1 struct {
 	PlanDigest string `json:"plan_digest"`
 }
 
+func (release ReleasePlanV1) IRRefV1() ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID: release.ID, PlanDigest: release.Digest,
+		ActionID: release.ActionID, ActionSource: release.ActionSource,
+		Role: string(release.Role), BindingID: release.BindingID,
+		BindingDigest:    release.BindingDigest,
+		DescriptorID:     release.DescriptorID,
+		DescriptorAction: string(release.DescriptorAction.Kind),
+		EarlyReleaseSafe: release.EarlyReleaseSafe,
+	}
+}
+
 func FinalizeReleasePlanV1(in ReleasePlanV1) (ReleasePlanV1, error) {
 	out := canonicalReleasePlanV1(in)
 	out.Digest = ""
@@ -98,6 +111,7 @@ func ClonePlan(in *Plan) *Plan {
 		return nil
 	}
 	out := *in
+	out.collectionFieldCleanupsV1 = slices.Clone(in.collectionFieldCleanupsV1)
 	out.IslandBorrowedParamsV10 = append(
 		[]IslandBorrowedParamSourceV10(nil), in.IslandBorrowedParamsV10...,
 	)

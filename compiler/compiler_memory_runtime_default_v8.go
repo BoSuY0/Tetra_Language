@@ -1,6 +1,9 @@
 package compiler
 
 import (
+	"errors"
+
+	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/entryledger"
@@ -49,6 +52,9 @@ func buildFileWithStatsOptAndCodegenSelection(
 					stats.MemoryRuntimeSelection = &choice
 				}
 				return stats, nil
+			}
+			if errors.Is(err, allocplan.ErrCollectionFieldCleanupV1) {
+				return nil, err
 			}
 			choice.SelectedRoute = "previous-default"
 			choice.V2Refusal = err.Error()

@@ -523,6 +523,28 @@ func lowerWithVerifiedPlanIncrementalCore(
 	if err != nil {
 		return nil, err
 	}
+	for _, fn := range prog.Funcs {
+		releaseFn := canonicalRelease.function(fn.Name)
+		if releaseFn == nil || len(releaseFn.collectionFieldLayoutsV1) == 0 {
+			continue
+		}
+		for id, binding := range releaseFn.bindings {
+			if _, field := releaseFn.collectionFieldLayoutsV1[id]; !field {
+				continue
+			}
+			token, ok := releaseFn.tokenLocals[binding.tokenValueID]
+			if !ok || binding.local < 0 || binding.slots != 2 {
+				return nil, fmt.Errorf("%w: %s lacks mapped cleanup locals",
+					allocplan.ErrCollectionFieldCleanupV1, fn.Name)
+			}
+			evidence.CollectionFieldCleanupsV1 = append(
+				evidence.CollectionFieldCleanupsV1, allocplan.CollectionFieldCleanupLocalsV1{
+					Function: fn.Name, BindingID: id, TokenValueID: binding.tokenValueID,
+					Pointer: binding.local, Length: binding.local + 1, Token: token,
+				},
+			)
+		}
+	}
 	for _, source := range plan.GuardedConsumeSourcesV2 {
 		row, found := guardedPhysicalBySource[source.Digest]
 		if !found {

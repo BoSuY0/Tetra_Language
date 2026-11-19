@@ -1676,18 +1676,7 @@ func cleanupReleaseOrder(release allocplan.ReleasePlanV1) int {
 }
 
 func releasePlanIRRef(release allocplan.ReleasePlanV1) ir.IRReleasePlanRefV1 {
-	return ir.IRReleasePlanRefV1{
-		PlanID:           release.ID,
-		PlanDigest:       release.Digest,
-		ActionID:         release.ActionID,
-		ActionSource:     release.ActionSource,
-		Role:             string(release.Role),
-		BindingID:        release.BindingID,
-		BindingDigest:    release.BindingDigest,
-		DescriptorID:     release.DescriptorID,
-		DescriptorAction: string(release.DescriptorAction.Kind),
-		EarlyReleaseSafe: release.EarlyReleaseSafe,
-	}
+	return release.IRRefV1()
 }
 
 func releaseSource(pos frontend.Position) string {
