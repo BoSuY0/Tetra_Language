@@ -467,7 +467,7 @@ func Run(opts Options) (returnErr error) {
 	var runErr error
 	if opts.PipelineExact {
 		completed, runErr = runExactPipeline(ctx, root, out, binaryDir, opts, &results,
-			prepJobs, memory, planPrepared, initialCPU)
+			prepJobs, memory, planPrepared, initialCPU, cfg.exactCPUSet)
 		for _, job := range prepJobs {
 			if !planned[job.Package.ImportPath] {
 				pkg := byPath[job.Package.ImportPath]

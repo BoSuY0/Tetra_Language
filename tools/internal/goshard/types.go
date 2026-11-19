@@ -32,6 +32,7 @@ type Options struct {
 	// bounded pool. Zero leaves the configured shard layout unchanged.
 	ExactMemorySlots int
 	PipelineExact    bool
+	ExactMemoryMask  string
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
 	// the Go builds of the test binaries hold no compiler slot either.
@@ -77,6 +78,7 @@ type selectionPackage struct {
 
 type configFile struct {
 	exactCPUIdle map[int]float64
+	exactCPUSet  []int
 	Schema       string `json:"schema"`
 	// DefaultRSSMiB is the measured peak RSS bound of every package that has no
 	// rss_mib of its own. Zero keeps such packages on a compiler slot.

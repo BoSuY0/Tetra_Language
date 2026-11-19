@@ -384,6 +384,10 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 			if opts.PipelineExact {
 				changes["TETRA_MEMORY_SOAK_CPU_MASK"] = maskKey(job.Mask)
 			}
+			if opts.ExactMemoryMask != "" {
+				args = append(args, fmt.Sprintf("-test.parallel=%d", len(job.Mask)))
+				changes["TETRA_MEMORY_SOAK_REPORT_CPU"] = "1"
+			}
 		}
 	}
 	if opts.PerTestCover && len(job.Names) == 1 {

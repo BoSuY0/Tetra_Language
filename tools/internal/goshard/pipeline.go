@@ -46,14 +46,14 @@ func assignExactMasks(jobs []shard, native, regular []int) error {
 
 func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Options,
 	results *runResults, prep []shard, memory func() (memoryState, error),
-	plan func(jobResult) ([]shard, error), initialCPU map[int]cpuTicks,
+	plan func(jobResult) ([]shard, error), initialCPU map[int]cpuTicks, fixed []int,
 ) ([]jobResult, error) {
 	cores, err := cpuCores()
 	if err != nil {
 		return nil, err
 	}
 	results.ExactCPUIdle = idleDuringPreparation(initialCPU, readCPUTicks())
-	native, regular, err := exactMemoryCPUs(cores, opts.ExactMemorySlots, results.ExactCPUIdle)
+	native, regular, err := exactMemoryCPUs(cores, opts.ExactMemorySlots, results.ExactCPUIdle, fixed)
 	if err != nil {
 		return nil, err
 	}

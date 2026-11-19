@@ -15,9 +15,10 @@ import (
 )
 
 type exactFixtureExecutor struct {
-	mu    sync.Mutex
-	live  int
-	limit int
+	mu           sync.Mutex
+	live         int
+	limit        int
+	explicitMask string
 }
 
 func (e *exactFixtureExecutor) Run(ctx context.Context,
@@ -42,6 +43,11 @@ func (e *exactFixtureExecutor) Run(ctx context.Context,
 		mask, _ := lookupEnv(job.Env, "TETRA_MEMORY_SOAK_CPU_MASK")
 		if !job.NoSwap || mask != job.Argv[2] {
 			return verifyexec.Outcome{}, fmt.Errorf("missing exact memory protections")
+		}
+		reportCPU, _ := lookupEnv(job.Env, "TETRA_MEMORY_SOAK_REPORT_CPU")
+		if e.explicitMask != "" &&
+			(mask != e.explicitMask || reportCPU != "1" || !slices.Contains(job.Argv, "-test.parallel=1")) {
+			return verifyexec.Outcome{}, fmt.Errorf("explicit pin or parallel width not propagated")
 		}
 	}
 	out, err := (verifyexec.Direct{}).Run(ctx, job)
@@ -110,9 +116,19 @@ func TestOrdinary(t *testing.T) {
 }
 `)
 	out := filepath.Join(root, "out")
-	err := Run(Options{Root: root, Out: out, Config: "shards.json", Patterns: []string{"./tests/..."},
+	cores, err := cpuCores()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var explicitMask string
+	if len(cores) >= 4 {
+		explicitMask = maskKey(cores[0].cpus[:1])
+	}
+	err = Run(Options{Root: root, Out: out, Config: "shards.json", Patterns: []string{"./tests/..."},
 		MaxHeavy: 4, ExactMemorySlots: 1, PipelineExact: true, Timeout: 30 * time.Second,
-		Executor: &exactFixtureExecutor{limit: 3}, Stream: io.Discard, memoryState: fixtureMemory})
+		ExactMemoryMask: explicitMask,
+		Executor:        &exactFixtureExecutor{limit: 3, explicitMask: explicitMask},
+		Stream:          io.Discard, memoryState: fixtureMemory})
 	if err != nil {
 		var failed runResults
 		_ = readJSON(filepath.Join(out, "results.json"), &failed)
@@ -157,10 +173,6 @@ func TestOrdinary(t *testing.T) {
 	if len(exact.CPUs) != 1 || !exact.Dispatched.Before(ordinaryBuild.Dispatched) ||
 		!ordinaryBuild.Dispatched.Before(exact.Dispatched.Add(time.Duration(exact.Seconds*1e9))) {
 		t.Fatalf("missing early exact admission: %+v", result.Pipeline)
-	}
-	cores, err := cpuCores()
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, core := range cores {
 		if !slices.Contains(core.cpus, exact.CPUs[0]) {

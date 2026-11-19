@@ -104,6 +104,9 @@ func nativeSoakV13(t *testing.T, run func()) {
 	if mask != "" && !slices.Equal(currentSoakThreadCPUsV15(), []int{cpu}) {
 		t.Fatalf("could not pin native soak to CPU %d", cpu)
 	}
+	if mask != "" && os.Getenv("TETRA_MEMORY_SOAK_REPORT_CPU") == "1" {
+		t.Logf("native soak CPU=%d", cpu)
+	}
 	run()
 }
 
