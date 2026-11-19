@@ -584,16 +584,42 @@ func (b *builder) attachCallReleaseLifecycle(
 		return
 	}
 	ref := sig.ReturnReleaseDescriptor
-	if ref == nil && targetName != "" && sig.ReturnOwnership != "borrow" {
+	if sig.ReturnOwnership != "borrow" {
 		info := b.types[sig.ReturnType]
-		if info != nil &&
+		if b.fn.CanonicalAggregateReleaseV1 && info != nil &&
+			info.Kind == semantics.TypeStruct && len(info.Fields) == 1 {
+			field := info.Fields[0]
+			collection := b.types[field.TypeName]
+			if collection != nil && collection.Kind == semantics.TypeSlice &&
+				plirOwnedAllocationSliceType(collection.ElemType) {
+				b.setReleaseError(
+					"plir: call %s owned collection field result %s.%s lacks an element release contract",
+					resolvedName, sig.ReturnType, field.Name,
+				)
+				return
+			}
+		}
+		if targetName != "" && info != nil &&
 			(info.Kind == semantics.TypeSlice || info.Kind == semantics.TypeArray) &&
 			info.CollectionElement != nil && len(info.CollectionElement.OwnedLeaves) != 0 {
-			b.setReleaseError(
-				"plir: call %s owned collection result lacks authenticated release descriptor",
-				resolvedName,
-			)
-			return
+			if ref == nil {
+				b.setReleaseError(
+					"plir: call %s owned collection result lacks authenticated release descriptor",
+					resolvedName,
+				)
+				return
+			}
+			if info.Kind == semantics.TypeSlice {
+				expected, err := semantics.OwnedAllocationDescriptorIDV1(sig.ReturnType)
+				if err != nil || ref.Kind != releasecontract.DescriptorRefConcrete ||
+					ref.TypeParamIndex != nil || ref.DescriptorID != expected {
+					b.setReleaseError(
+						"plir: call %s owned collection result has a noncanonical release descriptor",
+						resolvedName,
+					)
+					return
+				}
+			}
 		}
 	}
 	if ref == nil || targetName == "" {
