@@ -3,6 +3,7 @@ package full
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
