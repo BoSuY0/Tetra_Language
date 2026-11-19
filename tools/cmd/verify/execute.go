@@ -300,7 +300,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 		return withError(results, fmt.Errorf("telemetry path is unavailable or contains a symlink"))
 	}
 	argv := []string{"go", "test", "-json", "-count=1", "-p=1", "-run", j.pattern, j.packagePath}
-	jobEnv := jobEnvironment(req.Root, s.number)
+	jobEnv := namedJobEnvironment(req, s)
 	reader, writer := io.Pipe()
 	events := make(chan error, 1)
 	go func() {
@@ -430,7 +430,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 			results[name] = r
 			infra = true
 		}
-		if r.Status == "passed" || r.Status == "failed" {
+		if req.Options.QuickRun == nil && (r.Status == "passed" || r.Status == "failed") {
 			e := ledger.Event{Time: time.Now(), Kind: "test_end", Test: r.ID,
 				Status: r.Status, Seconds: r.Seconds, SoakForm: os.Getenv(soakTierVariable)}
 			if runErr == nil && out.ExitCode == 0 && r.Status == "passed" &&

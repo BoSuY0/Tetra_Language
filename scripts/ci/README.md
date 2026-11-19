@@ -194,6 +194,30 @@ in `test-all.sh --quick`, or replace any full, historical exact, Unicode,
 required, or release check. An exit status of zero means JSON was written,
 not that a test passed.
 
+To run the supported named subset as a separate advisory check:
+
+```sh
+scripts/ci/verify run-quick --base BASE --head HEAD
+```
+
+This supports body-only edits in one existing, ordinary Go test file under
+`internal/`. The test names must already exist, be unambiguous, and not be
+referenced elsewhere in the package. The rest of the file and tree must be
+unchanged. A custom `TestMain`, helper or fixture edits, inactive or
+live-only tests, and unsupported inputs require broader coverage. The
+verifier checks the commit, tree, Go package inputs and exact test IDs in a
+sealed Btrfs slot before launching. It excludes ignored inputs and generated
+seeds and runs the selected cases fresh through the existing named runner.
+
+The JSON reports only the advisory result. Exit 0 means every named case
+passed; 1 means every case produced an outcome and at least one failed;
+2 means incomplete, including skips or missing terminal events; and 4 means
+`broader_required` or invalid usage.
+The command never falls back to a package-wide or full run. The quick
+profile core and broad Go check remain outstanding, along with full,
+historical exact, Unicode, CI and release requirements. The fixed scope
+does not imply a five-minute guarantee.
+
 To see which tests exercised a compiler Go function, name the file and function:
 
 ```sh
