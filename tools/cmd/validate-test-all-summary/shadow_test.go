@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/verify/testallplan"
 )
 
 func TestShadowSummaryBinding(t *testing.T) {
@@ -73,6 +75,11 @@ func TestShadowSummaryBinding(t *testing.T) {
 		}},
 		{"advisory plan", "invalid expected plan schema", func(_ *testing.T, f *shadowFixture) {
 			f.plan.Schema = "tetra.verify.advisory-quick-plan.v1"
+		}},
+		{"legacy plan under a contract pin", "legacy plan cannot provide contract binding", func(
+			_ *testing.T, f *shadowFixture,
+		) {
+			f.contractSHA = strings.Repeat("c", 64)
 		}},
 		{"incomplete plan", "invalid expected plan: missing required step", func(
 			_ *testing.T, f *shadowFixture,
@@ -147,8 +154,9 @@ func TestShadowSummaryFailurePrecedence(t *testing.T) {
 type shadowFixture struct {
 	dir         string
 	summary     testAllSummary
-	plan        shadowPlan
+	plan        testallplan.Plan
 	observation shadowObservation
+	contractSHA string
 }
 
 func newShadowFixture(t *testing.T) shadowFixture {
@@ -156,9 +164,12 @@ func newShadowFixture(t *testing.T) shadowFixture {
 	dir, summary := fullSummaryFixture(t, "full")
 	writeFullSummaryFixture(t, dir, summary)
 	id := shadowIdentity{
-		strings.Repeat("a", 40), strings.Repeat("b", 40), "attempt-02", "separate.test-all-full", "full",
+		CandidateSHA: strings.Repeat("a", 40), CandidateTree: strings.Repeat("b", 40),
+		AttemptID: "attempt-02", Profile: testallplan.FullProfile, Mode: "full",
 	}
-	plan := shadowPlan{shadowPlanSchema, id, append([]string{}, fullPassingSteps...)}
+	plan := testallplan.Plan{
+		Schema: testallplan.SchemaV1, Identity: id, RequiredSteps: testallplan.FullStepIDs(),
+	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +185,61 @@ func newShadowFixture(t *testing.T) shadowFixture {
 	return shadowFixture{dir, summary, plan, shadowObservation{
 		Schema: shadowObservationSchema, shadowIdentity: id,
 		PlanSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), Artifacts: artifacts,
-	}}
+	}, ""}
+}
+
+func TestShadowContractFullPlan(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"healthy", "SHADOW PASS"},
+		{"missing contract", "invalid contract-bound full plan"},
+		{"missing expected pin", "independently expected contract"},
+		{"wrong expected pin", "independently expected contract"},
+		{"wrong platform", "invalid contract-bound full plan"},
+		{"dropped step", "invalid contract-bound full plan"},
+		{"unknown step", "invalid contract-bound full plan"},
+		{"changed contract binding", "attempt binding"},
+		{"build substituted for runtime", "wrong execution mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newShadowFixture(t)
+			f.plan.Schema = testallplan.SchemaV2
+			f.plan.Platform = testallplan.FullPlatform
+			f.plan.ContractSHA256 = strings.Repeat("c", 64)
+			f.contractSHA = strings.Repeat("c", 64)
+			switch tc.name {
+			case "missing contract":
+				f.plan.ContractSHA256 = ""
+			case "missing expected pin":
+				f.contractSHA = ""
+			case "wrong expected pin":
+				f.contractSHA = strings.Repeat("d", 64)
+			case "wrong platform":
+				f.plan.Platform = "macos-x64"
+			case "dropped step":
+				f.plan.RequiredSteps = f.plan.RequiredSteps[1:]
+			case "unknown step":
+				f.plan.RequiredSteps[0] = "replacement check"
+			case "build substituted for runtime":
+				writeSmokeFixture(t, f.dir, "host-smoke.json", "linux-x64", false)
+				f.observation.Artifacts["host-smoke.json"] = shadowFileDigest(t, f.dir,
+					"host-smoke.json")
+			}
+			raw, err := json.Marshal(f.plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.observation.PlanSHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+			if tc.name == "changed contract binding" {
+				f.plan.ContractSHA256 = strings.Repeat("d", 64)
+				f.contractSHA = strings.Repeat("d", 64)
+			}
+			code := 2
+			if tc.name == "healthy" {
+				code = 0
+			}
+			f.check(t, code, tc.want)
+		})
+	}
 }
 
 func (f shadowFixture) rewriteSummary(t *testing.T) {
@@ -204,7 +269,8 @@ func (f shadowFixture) run(t *testing.T, failureJSON bool, out, diagnostic io.Wr
 		}
 	}
 	return runShadowCheck(filepath.Join(f.dir, "plan.json"), filepath.Join(f.dir, "observation.json"),
-		filepath.Join(f.dir, "summary.json"), f.dir, "auto", failureJSON, out, diagnostic)
+		f.contractSHA, filepath.Join(f.dir, "summary.json"), f.dir, "auto", failureJSON, out,
+		diagnostic)
 }
 
 func shadowFileDigest(t *testing.T, dir, name string) string {

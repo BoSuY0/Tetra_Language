@@ -14,27 +14,16 @@ import (
 
 	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/reportdecode"
+	"tetra_language/tools/internal/verify/testallplan"
 )
 
-const shadowPlanSchema = "tetra.test-all.shadow-plan.v1"
 const shadowObservationSchema = "tetra.test-all.shadow-observation.v1"
 
 var gitObjectID = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
 var shadowAttemptID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var shadowContractSHA = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-type shadowIdentity struct {
-	CandidateSHA  string `json:"candidate_sha"`
-	CandidateTree string `json:"candidate_tree"`
-	AttemptID     string `json:"attempt_id"`
-	Profile       string `json:"profile"`
-	Mode          string `json:"mode"`
-}
-
-type shadowPlan struct {
-	Schema string `json:"schema"`
-	shadowIdentity
-	RequiredSteps []string `json:"required_steps"`
-}
+type shadowIdentity = testallplan.Identity
 
 type shadowObservation struct {
 	Schema string `json:"schema"`
@@ -59,10 +48,10 @@ func (f *shadowFailure) Error() string {
 }
 
 func runShadowCheck(
-	planPath, observationPath, summaryPath, reportDir, format string, failureJSON bool,
+	planPath, observationPath, contractSHA, summaryPath, reportDir, format string, failureJSON bool,
 	out, diagnostic io.Writer,
 ) int {
-	attempt, err := loadShadowAttempt(planPath, observationPath)
+	attempt, err := loadShadowAttempt(planPath, observationPath, contractSHA)
 	if err == nil {
 		err = attempt.validate(summaryPath, reportDir, format)
 	}
@@ -87,17 +76,16 @@ func runShadowCheck(
 	}
 }
 
-func loadShadowAttempt(planPath, observationPath string) (shadowAttempt, error) {
+func loadShadowAttempt(planPath, observationPath, contractSHA string) (shadowAttempt, error) {
 	if planPath == "" || observationPath == "" {
 		return shadowAttempt{}, fmt.Errorf("--shadow-plan and --shadow-observation are both required")
 	}
-	var plan shadowPlan
+	var plan testallplan.Plan
 	planSHA, err := readShadowJSON(planPath, &plan)
 	if err != nil {
 		return shadowAttempt{}, fmt.Errorf("expected plan: %w", err)
 	}
-	if plan.Schema != shadowPlanSchema ||
-		!gitObjectID.MatchString(plan.CandidateSHA) || !gitObjectID.MatchString(plan.CandidateTree) ||
+	if !gitObjectID.MatchString(plan.CandidateSHA) || !gitObjectID.MatchString(plan.CandidateTree) ||
 		len(plan.CandidateSHA) != len(plan.CandidateTree) ||
 		!shadowAttemptID.MatchString(plan.AttemptID) {
 		return shadowAttempt{}, fmt.Errorf("invalid expected plan schema or candidate/attempt identity")
@@ -109,6 +97,22 @@ func loadShadowAttempt(planPath, observationPath string) (shadowAttempt, error) 
 		}
 	default:
 		return shadowAttempt{}, fmt.Errorf("invalid expected plan mode %q", plan.Mode)
+	}
+	switch plan.Schema {
+	case testallplan.SchemaV1:
+		if contractSHA != "" || plan.Platform != "" || plan.ContractSHA256 != "" {
+			return shadowAttempt{}, fmt.Errorf("legacy plan cannot provide contract binding")
+		}
+	case testallplan.SchemaV2:
+		if plan.Profile != testallplan.FullProfile || plan.Platform != testallplan.FullPlatform ||
+			!shadowContractSHA.MatchString(plan.ContractSHA256) || !plan.HasFullStepIDs() {
+			return shadowAttempt{}, fmt.Errorf("invalid contract-bound full plan")
+		}
+		if plan.ContractSHA256 != contractSHA {
+			return shadowAttempt{}, fmt.Errorf("plan does not match independently expected contract")
+		}
+	default:
+		return shadowAttempt{}, fmt.Errorf("invalid expected plan schema")
 	}
 	required := make(map[string]bool, len(plan.RequiredSteps))
 	for _, step := range plan.RequiredSteps {
@@ -125,7 +129,7 @@ func loadShadowAttempt(planPath, observationPath string) (shadowAttempt, error) 
 		return shadowAttempt{}, fmt.Errorf("attempt observation: %w", err)
 	}
 	if observation.Schema != shadowObservationSchema ||
-		observation.shadowIdentity != plan.shadowIdentity || observation.PlanSHA256 != planSHA {
+		observation.shadowIdentity != plan.Identity || observation.PlanSHA256 != planSHA {
 		return shadowAttempt{},
 			fmt.Errorf("observation does not match expected candidate or attempt binding")
 	}

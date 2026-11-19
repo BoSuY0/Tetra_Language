@@ -94,7 +94,7 @@ func TestShadowFailureDiagnosticKeepsFirstFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got.Schema != "tetra.test-all.shadow-failure.v1" || got.Failure != first ||
-				got.shadowIdentity != f.plan.shadowIdentity ||
+				got.shadowIdentity != f.plan.Identity ||
 				got.PlanSHA256 != f.observation.PlanSHA256 || got.Target != "macos-x64" ||
 				got.Cause != "unknown" || got.Reproduction.Status != "unavailable" ||
 				got.Summary.Status != wantSummary || got.Log.Status != wantLog ||
