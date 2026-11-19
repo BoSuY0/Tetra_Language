@@ -18370,6 +18370,12 @@ func TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary(t *testing.T) {
 	}
 }
 
+var linuxX86TestProbe struct {
+	workDir  string
+	environ  []string
+	artifact cliMemoArtifact
+}
+
 func requireLinuxX86Execution(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
@@ -18383,13 +18389,44 @@ func requireLinuxX86Execution(t *testing.T) {
 		t.Skipf("Linux kernel cannot execute generated i386 ELF on this host")
 	}
 	dir := t.TempDir()
-	srcPath := filepath.Join(dir, "probe.tetra")
-	outPath := filepath.Join(dir, "probe")
-	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 7\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := compiler.BuildFile(srcPath, outPath, "x86"); err != nil {
-		t.Fatalf("build linux-x86 execution probe: %v", err)
+	outPath := filepath.Join(dir, "execution-probe")
+	workDir, err := os.Getwd()
+	environ := os.Environ()
+	reusable := err == nil && os.Getenv("TETRA_TEST_ENTRY_LEDGER") == ""
+	hit := reusable && linuxX86TestProbe.workDir == workDir &&
+		reflect.DeepEqual(linuxX86TestProbe.environ, environ)
+	verify := os.Getenv("TETRA_TEST_BUILD_MEMO_VERIFY") == "1"
+	if hit && !verify {
+		if err := copyMemoArtifact(outPath, linuxX86TestProbe.artifact); err != nil {
+			t.Fatalf("stage linux-x86 execution probe: %v", err)
+		}
+	} else {
+		srcPath := filepath.Join(dir, "probe.tetra")
+		src := []byte("func main() -> Int:\n    return 7\n")
+		if err := os.WriteFile(srcPath, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := compiler.BuildFile(srcPath, outPath, "x86"); err != nil {
+			t.Fatalf("build linux-x86 execution probe: %v", err)
+		}
+		if reusable {
+			artifact, err := readMemoArtifact(outPath, nil)
+			if err != nil && hit {
+				t.Fatalf("verify linux-x86 execution probe: %v", err)
+			}
+			if err == nil {
+				if hit && (artifact.mode != linuxX86TestProbe.artifact.mode ||
+					!bytes.Equal(artifact.data, linuxX86TestProbe.artifact.data)) {
+					t.Fatal("linux-x86 execution probe changed bytes or mode across paths")
+				}
+				if hit {
+					t.Log("linux-x86 execution probe matches the saved bytes and mode")
+				}
+				linuxX86TestProbe.workDir = workDir
+				linuxX86TestProbe.environ = environ
+				linuxX86TestProbe.artifact = artifact
+			}
+		}
 	}
 	var stderr bytes.Buffer
 	code := execProgram(outPath, &bytes.Buffer{}, &stderr)
