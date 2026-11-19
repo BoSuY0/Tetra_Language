@@ -8292,6 +8292,10 @@ func GenerateInterfaceFromSource(src []byte, filename string) (result []byte, er
 		return nil, err
 	}
 	defer op.Finish(&err)
+	return op.generateInterfaceFromSource(src, filename)
+}
+
+func (compilerOperation) generateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
 	entryledger.Unrecordable("GenerateInterfaceFromSource", "entry replay is not implemented")
 	file, err := frontend.ParseFile(src, filename)
 	if err != nil {

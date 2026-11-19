@@ -18,6 +18,7 @@ import (
 	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/strictjson"
 )
 
@@ -274,6 +275,9 @@ func runWithOptions(
 		return err
 	}
 	for observation := range observations {
+		if errors.Is(observation.err, compilergate.ErrAdmission) {
+			return observation.err
+		}
 		item := observation.job
 		results[item.index].ElapsedNS = observation.took.Nanoseconds()
 		got, ok := replayed[observation.output]
@@ -388,7 +392,7 @@ func replay(root string, item job) (result observation) {
 	if item.isolated && hasCompilerIdentity(item.entry.Build) {
 		result.entry, result.err = replayIsolated(paths, item.entry)
 		result.dir = ""
-		if result.err != nil {
+		if result.err != nil && !errors.Is(result.err, compilergate.ErrAdmission) {
 			result.err = &changedInputError{reason: "exact-path replay failed: " + result.err.Error()}
 		}
 		return result

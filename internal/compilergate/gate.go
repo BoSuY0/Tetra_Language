@@ -14,6 +14,7 @@ const (
 )
 
 var errUnsupported = errors.New("compiler gate requires Linux amd64 with peer pidfd support")
+var ErrAdmission = errors.New("compiler gate admission failed")
 
 type Peer struct {
 	PID int
@@ -53,17 +54,42 @@ type Lease struct {
 }
 
 func Enter(ctx context.Context, hook string) (*Lease, error) {
+	binding, err := processBinding()
+	if err != nil || binding == "" {
+		return nil, err
+	}
+	lease, err := acquire(ctx, binding, hook)
+	if err != nil {
+		return nil, errors.Join(ErrAdmission, err)
+	}
+	return lease, nil
+}
+
+func processBinding() (string, error) {
 	binding, set := os.LookupEnv(Environment)
 	if !required {
 		if set {
-			return nil, errors.New("compiler gate build tag missing")
+			return "", errors.Join(ErrAdmission, errors.New("compiler gate build tag missing"))
 		}
-		return nil, nil
+		return "", nil
 	}
 	if binding == "" {
-		return nil, errors.New("compiler gate binding missing")
+		return "", errors.Join(ErrAdmission, errors.New("compiler gate binding missing"))
 	}
-	return acquire(ctx, binding, hook)
+	return binding, nil
+}
+
+func ChildBuildTag() (string, error) {
+	binding, err := processBinding()
+	if err != nil || binding == "" {
+		return "", err
+	}
+	return BuildTag, nil
+}
+
+func MustEnroll() bool {
+	_, set := os.LookupEnv(Environment)
+	return required || set
 }
 
 func (l *Lease) Finish(errp *error) {
@@ -75,6 +101,6 @@ func (l *Lease) Finish(errp *error) {
 		panic(p)
 	}
 	if err := l.finish("end"); err != nil {
-		*errp = errors.Join(*errp, err)
+		*errp = errors.Join(*errp, ErrAdmission, err)
 	}
 }

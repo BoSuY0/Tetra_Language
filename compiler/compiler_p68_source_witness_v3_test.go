@@ -38,6 +38,8 @@ func p68SourceFixtureAtEntryForTestV3(
 	t *testing.T, entry string, opt BuildOptions,
 ) (p68SourceFixtureV3, *BuildStats) {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.p68-source-fixture")
+	defer op.Finish(gateErr)
 	build, err := loadCheckedBuildWorld(entry, opt, true, "linux-x64")
 	if err != nil {
 		t.Fatalf("load checked world: %v", err)

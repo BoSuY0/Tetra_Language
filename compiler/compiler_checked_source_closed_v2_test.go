@@ -36,6 +36,8 @@ func closedIslandSourceFixtureAtEntryV2(
 	t *testing.T, entry string, preOpt BuildOptions,
 ) closedIslandSourceFixtureV2 {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.closed-source-fixture")
+	defer op.Finish(gateErr)
 	world, err := loadWorldForBuild(entry, preOpt)
 	if err != nil {
 		t.Fatal(err)

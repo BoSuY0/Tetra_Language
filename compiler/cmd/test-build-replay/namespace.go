@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,10 +13,14 @@ import (
 
 	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/strictjson"
 )
 
 const workerControlHeader = "tetra-test-replay-worker-v1\n"
+
+var errIsolatedAdmission = fmt.Errorf("%w: isolated replay worker has no authenticated transport",
+	compilergate.ErrAdmission)
 
 func decodeWorkerEntry(raw []byte) (entryledger.Entry, error) {
 	var entry entryledger.Entry
@@ -51,17 +56,24 @@ func runWorkerInput(raw []byte) error {
 	case "NewIncrementalBuildSession":
 		_ = compiler.NewIncrementalBuildSession()
 	case "IncrementalBuildSession.BuildFileWithStatsOpt":
-		_, _ = compiler.NewIncrementalBuildSession().BuildFileWithStatsOpt(
+		_, err = compiler.NewIncrementalBuildSession().BuildFileWithStatsOpt(
 			build.InputPath, build.Output, build.Target, build.Options)
 	case "BuildFileWithStatsOpt":
-		_, _ = compiler.BuildFileWithStatsOpt(build.InputPath, build.Output, build.Target, build.Options)
+		_, err = compiler.BuildFileWithStatsOpt(
+			build.InputPath, build.Output, build.Target, build.Options)
 	default:
 		return fmt.Errorf("unsupported isolated replay entry %q", entry.Entry)
+	}
+	if errors.Is(err, compilergate.ErrAdmission) {
+		return err
 	}
 	return nil
 }
 
 func replayIsolated(p replayPaths, entry entryledger.Entry) (*entryledger.Entry, error) {
+	if entry.Entry != "NewIncrementalBuildSession" && compilergate.MustEnroll() {
+		return nil, errIsolatedAdmission
+	}
 	build := entry.Build
 	binary := p.worker
 	if binary == "" {

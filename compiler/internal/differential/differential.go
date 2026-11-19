@@ -1,6 +1,7 @@
 package differential
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"tetra_language/compiler/internal/machine"
 	"tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/ssair"
+	"tetra_language/internal/compilergate"
 )
 
 type Lane string
@@ -1232,20 +1234,9 @@ func EvalNativeLinuxX64Exit(
 	if name == "" {
 		name = "differential-native"
 	}
-	obj, err := linux_x64.CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		return 0, fmt.Errorf("CodegenObjectLinuxX64: %w", err)
-	}
-	img, err := linker.LinkLinuxX64([]*tobj.Object{obj}, entry)
-	if err != nil {
-		return 0, fmt.Errorf("LinkLinuxX64: %w", err)
-	}
 	path := filepath.Join(workDir, name)
-	if err := elf.WriteELF64LinuxX64(path, img); err != nil {
-		return 0, fmt.Errorf("WriteELF64LinuxX64: %w", err)
-	}
-	if err := os.Chmod(path, 0o755); err != nil {
-		return 0, fmt.Errorf("chmod native executable: %w", err)
+	if err := emitNativeLinuxX64(funcs, entry, path); err != nil {
+		return 0, err
 	}
 	out, err := exec.Command(path).CombinedOutput()
 	if len(out) != 0 {
@@ -1258,6 +1249,29 @@ func EvalNativeLinuxX64Exit(
 		return 0, fmt.Errorf("run native executable: %w", err)
 	}
 	return 0, nil
+}
+
+func emitNativeLinuxX64(funcs []ir.IRFunc, entry, path string) (err error) {
+	lease, err := compilergate.Enter(context.Background(), "compiler.differential.emit-native")
+	if err != nil {
+		return err
+	}
+	defer lease.Finish(&err)
+	obj, err := linux_x64.CodegenObjectLinuxX64(funcs)
+	if err != nil {
+		return fmt.Errorf("CodegenObjectLinuxX64: %w", err)
+	}
+	img, err := linker.LinkLinuxX64([]*tobj.Object{obj}, entry)
+	if err != nil {
+		return fmt.Errorf("LinkLinuxX64: %w", err)
+	}
+	if err := elf.WriteELF64LinuxX64(path, img); err != nil {
+		return fmt.Errorf("WriteELF64LinuxX64: %w", err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		return fmt.Errorf("chmod native executable: %w", err)
+	}
+	return nil
 }
 
 func normalizeMatrixSamples(tc BackendMatrixCase) []MatrixSample {

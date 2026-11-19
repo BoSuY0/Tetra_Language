@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"tetra_language/compiler/internal/differential"
 	"tetra_language/internal/compilergate"
 )
 
@@ -86,5 +87,62 @@ func TestCompilerGateNestedTransactions(t *testing.T) {
 	}
 	if ledger, err := b.Close(); err != nil || !ledger.Reconciled {
 		t.Fatalf("unreconciled nested compiler transactions: %+v, %v", ledger, err)
+	}
+}
+
+func TestCompilerGateEvidenceRoots(t *testing.T) {
+	hooks := []string{
+		"compiler.evidence.callable-interface",
+		"compiler.evidence.formal-plir",
+		"compiler.evidence.fuzz-source",
+		"compiler.differential.emit-native",
+	}
+	b, err := compilergate.New(compilergate.Config{
+		Limit: 1,
+		Authorize: func(peer compilergate.Peer, hook string) (string, error) {
+			for _, want := range hooks {
+				if peer.PID == os.Getpid() && hook == want {
+					return "compiler-evidence-test", nil
+				}
+			}
+			return "", errors.New("unexpected compiler transaction")
+		},
+		Reconcile: func(ledger compilergate.Ledger) error {
+			if ledger.HighWater != 1 || ledger.Active != 0 || len(ledger.Events) != 2*len(hooks) {
+				return errors.New("missing evidence-root leases or incorrect occupancy")
+			}
+			for i, hook := range hooks {
+				begin, end := ledger.Events[2*i], ledger.Events[2*i+1]
+				if begin.Hook != hook || end.Hook != hook || begin.Lease != end.Lease ||
+					begin.Kind != "begin" || end.Kind != "end" {
+					return errors.New("wrong evidence-root receipt")
+				}
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = b.Close() })
+	t.Setenv(compilergate.Environment, b.Binding())
+	if witness, err := buildP22InterfaceCallableWitness(); err != nil ||
+		!witness.InterfaceMetadataPreserved {
+		t.Fatalf("nested interface witness failed: %+v, %v", witness, err)
+	}
+	if witness, err := buildP23FormalCorePLIRWitness(); err != nil ||
+		!witness.BorrowCopyFacts || !witness.ProvenanceRegionFacts {
+		t.Fatalf("formal PLIR witness failed: %+v, %v", witness, err)
+	}
+	if err := compileP23FuzzSource(0, p23FuzzGeneratedSources()[0]); err != nil {
+		t.Fatal(err)
+	}
+	funcs := []IRFunc{p23FuzzAddFunc(), p23FuzzMainCallingFunction("main", "add", []int32{7, 4})}
+	exit, err := differential.EvalNativeLinuxX64Exit(funcs, "main", t.TempDir(), "sum")
+	if err != nil || exit != 11 {
+		t.Fatalf("differential native witness = %d, %v", exit, err)
+	}
+	if ledger, err := b.Close(); err != nil || !ledger.Reconciled {
+		t.Fatalf("unreconciled evidence-root transactions: %+v, %v", ledger, err)
 	}
 }

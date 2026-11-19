@@ -75,11 +75,13 @@ func autoCollectionCheckedFixtureV3(
 // provider, link an executable, write an object, or start a child process.
 func autoCollectionLoweredFixtureV3(t *testing.T, source string) (*IRProgram, *Object) {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.collection-object-fixture")
+	defer op.Finish(gateErr)
 	_, checked := autoCollectionCheckedFixtureV3(t, source)
-	return autoCollectionObjectForCheckedFixtureV3(t, checked)
+	return op.autoCollectionObjectForCheckedFixtureV3(t, checked)
 }
 
-func autoCollectionObjectForCheckedFixtureV3(
+func (compilerOperation) autoCollectionObjectForCheckedFixtureV3(
 	t *testing.T,
 	checked *CheckedProgram,
 ) (*IRProgram, *Object) {
@@ -190,6 +192,8 @@ func main() -> Int uses alloc, mem:
 		})
 	}
 	t.Run("closed source import", func(t *testing.T) {
+		op, gateErr := beginTestCompilerOperation(t, "compiler.native.collection-object-fixture")
+		defer op.Finish(gateErr)
 		main, err := ParseFile([]byte(`module app.main
 import lib.bytes as bytes
 func main() -> Int uses alloc, mem:
@@ -228,7 +232,7 @@ func main() -> Int uses alloc, mem:
 		if err := validateAutoCollectionCheckedSourceProductV3(product, checked); err != nil {
 			t.Fatalf("resolved imported collection proof: %v", err)
 		}
-		autoCollectionObjectForCheckedFixtureV3(t, checked)
+		op.autoCollectionObjectForCheckedFixtureV3(t, checked)
 	})
 }
 

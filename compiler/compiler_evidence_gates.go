@@ -4846,7 +4846,12 @@ func main() -> Int:
 	}, nil
 }
 
-func buildP22InterfaceCallableWitness() (FirstClassCallableABIWitness, error) {
+func buildP22InterfaceCallableWitness() (witness FirstClassCallableABIWitness, err error) {
+	op, err := beginCompilerOperation("compiler.evidence.callable-interface")
+	if err != nil {
+		return witness, err
+	}
+	defer op.Finish(&err)
 	src := []byte(`module lib.maker
 
 pub func make() -> fn(Int) -> Int:
@@ -4862,7 +4867,7 @@ pub func make() -> fn(Int) -> Int:
     return fn(x: Int) -> Int:
         return x + one + two + three + four + five + six + seven + eight + nine
 `)
-	iface, err := GenerateInterfaceFromSource(src, "lib/maker.t4")
+	iface, err := op.generateInterfaceFromSource(src, "lib/maker.t4")
 	if err != nil {
 		return FirstClassCallableABIWitness{}, fmt.Errorf(
 			"first-class callable coverage: generate interface witness: %w",
@@ -4929,7 +4934,14 @@ func main() -> Int:
 	}, nil
 }
 
-func p22ParseCheckLowerCallable(src string) (*CheckedProgram, *IRProgram, error) {
+func p22ParseCheckLowerCallable(src string) (
+	checked *CheckedProgram, lowered *IRProgram, err error,
+) {
+	op, err := beginCompilerOperation("compiler.evidence.callable")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer op.Finish(&err)
 	prog, err := Parse([]byte(src))
 	if err != nil {
 		return nil, nil, fmt.Errorf(
@@ -4937,14 +4949,14 @@ func p22ParseCheckLowerCallable(src string) (*CheckedProgram, *IRProgram, error)
 			err,
 		)
 	}
-	checked, err := Check(prog)
+	checked, err = Check(prog)
 	if err != nil {
 		return nil, nil, fmt.Errorf(
 			"first-class callable coverage: check witness: %w",
 			err,
 		)
 	}
-	lowered, err := Lower(checked)
+	lowered, err = Lower(checked)
 	if err != nil {
 		return nil, nil, fmt.Errorf(
 			"first-class callable coverage: lower witness: %w",
@@ -5584,7 +5596,12 @@ func buildP23FormalCoreValuesWitness() (FormalCoreV1Witness, error) {
 	}, nil
 }
 
-func buildP23FormalCorePLIRWitness() (FormalCoreV1Witness, error) {
+func buildP23FormalCorePLIRWitness() (witness FormalCoreV1Witness, err error) {
+	op, err := beginCompilerOperation("compiler.evidence.formal-plir")
+	if err != nil {
+		return witness, err
+	}
+	defer op.Finish(&err)
 	src := []byte(`
 func main() -> Int
 uses alloc, islands, mem:
@@ -5667,7 +5684,12 @@ func buildP23FormalCoreProofWitness() (FormalCoreV1Witness, error) {
 	}, nil
 }
 
-func buildP23FormalCoreAllocationWitness() (FormalCoreV1Witness, error) {
+func buildP23FormalCoreAllocationWitness() (witness FormalCoreV1Witness, err error) {
+	op, err := beginCompilerOperation("compiler.evidence.formal-allocation")
+	if err != nil {
+		return witness, err
+	}
+	defer op.Finish(&err)
 	src := []byte(`
 func empty() -> Int
 uses alloc, mem:
@@ -6479,51 +6501,8 @@ func ValidateP23FuzzPropertyDifferentialReport(
 func buildP23FuzzGeneratedPipelineWitness() (FuzzPropertyDifferentialWitness, error) {
 	sources := p23FuzzGeneratedSources()
 	for i, src := range sources {
-		prog, err := Parse([]byte(src))
-		if err != nil {
-			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
-				"p23.1 generated source %d parse: %w",
-				i,
-				err,
-			)
-		}
-		checked, err := Check(prog)
-		if err != nil {
-			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
-				"p23.1 generated source %d check: %w",
-				i,
-				err,
-			)
-		}
-		plirProg, err := BuildPLIR(checked)
-		if err != nil {
-			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
-				"p23.1 generated source %d PLIR: %w",
-				i,
-				err,
-			)
-		}
-		if len(plirProg.Funcs) == 0 ||
-			!strings.Contains(FormatPLIR(plirProg), "func main") {
-			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
-				"p23.1 generated source %d PLIR missing main",
-				i,
-			)
-		}
-		irProg, err := Lower(checked)
-		if err != nil {
-			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
-				"p23.1 generated source %d lower: %w",
-				i,
-				err,
-			)
-		}
-		if err := VerifyIRProgram(irProg); err != nil {
-			return FuzzPropertyDifferentialWitness{}, fmt.Errorf(
-				"p23.1 generated source %d verify IR: %w",
-				i,
-				err,
-			)
+		if err := compileP23FuzzSource(i, src); err != nil {
+			return FuzzPropertyDifferentialWitness{}, err
 		}
 	}
 	return FuzzPropertyDifferentialWitness{
@@ -6534,6 +6513,37 @@ func buildP23FuzzGeneratedPipelineWitness() (FuzzPropertyDifferentialWitness, er
 		PLIRVerifierCases:     len(sources),
 		LoweringVerifierCases: len(sources),
 	}, nil
+}
+
+func compileP23FuzzSource(index int, source string) (err error) {
+	op, err := beginCompilerOperation("compiler.evidence.fuzz-source")
+	if err != nil {
+		return err
+	}
+	defer op.Finish(&err)
+	prog, err := Parse([]byte(source))
+	if err != nil {
+		return fmt.Errorf("p23.1 generated source %d parse: %w", index, err)
+	}
+	checked, err := Check(prog)
+	if err != nil {
+		return fmt.Errorf("p23.1 generated source %d check: %w", index, err)
+	}
+	plirProg, err := BuildPLIR(checked)
+	if err != nil {
+		return fmt.Errorf("p23.1 generated source %d PLIR: %w", index, err)
+	}
+	if len(plirProg.Funcs) == 0 || !strings.Contains(FormatPLIR(plirProg), "func main") {
+		return fmt.Errorf("p23.1 generated source %d PLIR missing main", index)
+	}
+	irProg, err := Lower(checked)
+	if err != nil {
+		return fmt.Errorf("p23.1 generated source %d lower: %w", index, err)
+	}
+	if err := VerifyIRProgram(irProg); err != nil {
+		return fmt.Errorf("p23.1 generated source %d verify IR: %w", index, err)
+	}
+	return nil
 }
 
 func buildP23FuzzBackendMatrixWitness() (FuzzPropertyDifferentialWitness, error) {
@@ -9946,7 +9956,12 @@ func p22ProtocolTraitRow(
 	}
 }
 
-func buildP22ProtocolStaticConformanceWitness() (ProtocolTraitObjectWitness, error) {
+func buildP22ProtocolStaticConformanceWitness() (witness ProtocolTraitObjectWitness, err error) {
+	op, err := beginCompilerOperation("compiler.evidence.protocol-static")
+	if err != nil {
+		return witness, err
+	}
+	defer op.Finish(&err)
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -10006,7 +10021,12 @@ func main() -> Int:
 	}, nil
 }
 
-func buildP22ProtocolBoundGenericWitness() (ProtocolTraitObjectWitness, error) {
+func buildP22ProtocolBoundGenericWitness() (witness ProtocolTraitObjectWitness, err error) {
+	op, err := beginCompilerOperation("compiler.evidence.protocol-generic")
+	if err != nil {
+		return witness, err
+	}
+	defer op.Finish(&err)
 	src := []byte(`
 struct Vec2:
     x: Int
