@@ -43,6 +43,7 @@ func verifyExactMeter(root string, expected ExactMeterSpec, summary ExactMeterSu
 	events := make([]*verifyexec.ExactMeterReceipt, summary.Events+1)
 	groups := make(map[string]bool, len(outcomes))
 	var cpu uint64
+	var bootstrap *verifyexec.ExactBootstrapEvidence
 	for _, out := range outcomes {
 		receipt := out.ExactMeter
 		if receipt == nil || receipt.Job == "" || receipt.Admitted == 0 ||
@@ -62,6 +63,14 @@ func verifyExactMeter(root string, expected ExactMeterSpec, summary ExactMeterSu
 		if err := verifyExactJob(out, lane.cpu, receipt.JobCPUCapUsec); err != nil {
 			return err
 		}
+		if receipt.Bootstrap != nil {
+			if bootstrap != nil || receipt.Admitted != 1 || receipt.Released != 2 ||
+				receipt.Phase != string(ExactWork) || out.ExitCode != 0 ||
+				!exactHexDigest(receipt.Bootstrap.ProofSHA256) {
+				return errors.New("exact bootstrap is not the first successful work job")
+			}
+			bootstrap = receipt.Bootstrap
+		}
 		name := out.Exact.Cgroup
 		if path.Clean(name) != name || path.Dir(name) != summary.PayloadCgroup ||
 			groups[name] || out.Exact.CPUUsec > math.MaxUint64-cpu {
@@ -70,6 +79,9 @@ func verifyExactMeter(root string, expected ExactMeterSpec, summary ExactMeterSu
 		groups[name] = true
 		cpu += out.Exact.CPUUsec
 		events[receipt.Admitted], events[receipt.Released] = receipt, receipt
+	}
+	if !reflect.DeepEqual(summary.Bootstrap, bootstrap) {
+		return errors.New("exact meter bootstrap evidence does not reconcile")
 	}
 	if !exactCPUReconciles(summary.TotalCPUUsec, cpu, summary.Jobs) {
 		return errors.New("exact meter CPU counter does not reconcile with the job scopes")
