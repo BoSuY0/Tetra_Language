@@ -46,6 +46,8 @@ type Outcome struct {
 	Bound []string
 	// Exact records CPU and swap controls for a completed job in an exact lane.
 	Exact *ExactScope
+	// ExactMeter records the reservation and lifecycle of a metered job.
+	ExactMeter *ExactMeterReceipt
 }
 
 // ExactScope is cgroup evidence, not a compiler-budget or whole-host isolation receipt.
@@ -56,6 +58,23 @@ type ExactScope struct {
 	SwapMaxBytes  uint64            `json:"swap_max_bytes"`
 	SwapPeakBytes uint64            `json:"swap_peak_bytes"`
 	SwapEvents    map[string]uint64 `json:"swap_events"`
+	CPUUsec       uint64            `json:"cpu_usec"`
+	Removed       bool              `json:"removed"`
+}
+
+// ExactMeterReceipt accounts for the shared scheduler, not compiler executions.
+type ExactMeterReceipt struct {
+	Job               string  `json:"job"`
+	RunKey            string  `json:"run_key"`
+	Lane              string  `json:"lane"`
+	Phase             string  `json:"phase"`
+	Admitted          uint64  `json:"admitted"`
+	Released          uint64  `json:"released"`
+	Weight            int     `json:"reservation_weight"`
+	MemoryHintBytes   uint64  `json:"memory_hint_bytes"`
+	JobCPUCapUsec     uint64  `json:"job_cpu_cap_usec"`
+	MemAvailableBytes uint64  `json:"mem_available_at_admission_bytes"`
+	PressureAvg10     float64 `json:"memory_psi_some_avg10_at_admission"`
 }
 
 // Executor runs a job until it exits or its context is canceled.

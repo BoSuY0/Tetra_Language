@@ -310,9 +310,14 @@ func availableMemory() (uint64, error) {
 // A ten-second average above ten percent indicates sustained machine-wide
 // memory stalls. Unknown pressure fails closed instead of granting capacity.
 func highMemoryPressure() (bool, error) {
+	value, err := memoryPressureAvg10()
+	return value >= 10, err
+}
+
+func memoryPressureAvg10() (float64, error) {
 	raw, err := os.ReadFile("/proc/pressure/memory")
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		fields := strings.Fields(line)
@@ -323,13 +328,13 @@ func highMemoryPressure() (bool, error) {
 			if strings.HasPrefix(field, "avg10=") {
 				value, err := strconv.ParseFloat(strings.TrimPrefix(field, "avg10="), 64)
 				if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 100 {
-					return false, errors.New("invalid memory pressure average")
+					return 0, errors.New("invalid memory pressure average")
 				}
-				return value >= 10, nil
+				return value, nil
 			}
 		}
 	}
-	return false, errors.New("memory pressure average is missing")
+	return 0, errors.New("memory pressure average is missing")
 }
 
 // learnedPeakCap limits what job history can demand of a later job. memory.peak
