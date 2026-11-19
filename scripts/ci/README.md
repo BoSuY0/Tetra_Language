@@ -123,6 +123,30 @@ If the verifier source changes and the launcher cannot rebuild it, the
 launcher prints the build error and exits with status 2. Only `verify show`
 may open an existing receipt with the last successfully built verifier.
 
+To explain an advisory quick selection for an explicit base and candidate:
+
+```sh
+scripts/ci/verify plan-quick --base BASE --head HEAD
+```
+
+The base must be an ancestor of the clean checked-out candidate. The JSON
+plan identifies both commits and trees, the base quick contract's digest,
+its mandatory core, and affected Go package IDs with reasons. For source
+edits it includes known transitive production and test importers; a change
+confined to an ordinary Go test file selects its owning package. It uses
+the pinned Linux amd64, cgo-disabled Go package metadata, not a graph cache.
+
+`broader_required` means the diff or package metadata cannot support a
+narrow plan. Additions, deletions, renames, sensitive paths, generated or
+non-Go inputs, and dirty or incomplete checkouts are examples. Recorded
+top-level test seconds are partial historical work, not elapsed time or a
+five-minute promise. Units without estimates are marked unknown.
+
+This command only plans. It does not run tests, change the broad Go check
+in `test-all.sh --quick`, or replace any full, historical exact, Unicode,
+required, or release check. An exit status of zero means JSON was written,
+not that a test passed.
+
 To see which tests exercised a compiler Go function, name the file and function:
 
 ```sh

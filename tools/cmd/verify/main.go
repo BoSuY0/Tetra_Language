@@ -157,6 +157,8 @@ func run(args []string) int {
 		return recoverSlot(root, args[1:], os.Stdout, os.Stderr)
 	case "explain":
 		return explainSubject(root, args[1:])
+	case "plan-quick":
+		return planQuick(root, args[1:], os.Stdout, os.Stderr)
 	case "coverage":
 		return captureCoverage(root, args[1:])
 	case "memory":
@@ -226,6 +228,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       verify images")
 	fmt.Fprintln(os.Stderr, "       verify recover-slot <1-4>")
 	fmt.Fprintln(os.Stderr, "       verify explain <file-or-function>")
+	fmt.Fprintln(os.Stderr, "       verify plan-quick --base REF --head REF")
 	fmt.Fprintln(os.Stderr, "       verify coverage <compiler-package/TestName>")
 	fmt.Fprintln(os.Stderr, "       verify memory <run> <test-id> | verify rank")
 	fmt.Fprintln(os.Stderr, "       verify reuse")
