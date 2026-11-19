@@ -261,4 +261,8 @@ go_test "${toon_tool_packages[@]}" \
   -count=1
 go_test ./internal/toon -run 'TestExampleFixturesMatchCanonicalJSON' -count=1
 
+if [[ -n "${TETRA_CI_DOCS_MANIFEST_OUT:-}" ]]; then
+  (set -o noclobber; cat -- "$tmp_dir/manifest.json" >"$TETRA_CI_DOCS_MANIFEST_OUT")
+fi
+
 printf 'OK toon-format-check\n'

@@ -11,6 +11,10 @@ The Linux CI job sets `TETRA_CI_NATIVE_CLI` to the executable built by its
 own bootstrap step, which uses the same pinned build settings as the
 native evidence command. Standalone runs still build their own executable.
 
+The Linux CI TOON gate also uses that bootstrap executable and hands its
+validated canonical JSON manifest to the job's docs verification step.
+TOON and docs still validate the same reports and tracked manifest bytes.
+
 Set `TETRA_GO_SHARDS=1` to run the canonical Go stage with `tools/cmd/go-shard`,
 package settings from
 `test-shards.json` and timing estimates from `test-durations.json`. It writes
