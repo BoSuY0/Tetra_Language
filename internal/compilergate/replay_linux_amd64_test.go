@@ -247,7 +247,7 @@ func TestCompilerGateReplayFifthCanceled(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = b.Close() })
 	var leases []*Lease
-	for range MaxActive {
+	for i := 0; i < MaxActive; i++ {
 		lease, err := acquire(t.Context(), b.Binding(), "in-process")
 		if err != nil {
 			t.Fatal(err)
