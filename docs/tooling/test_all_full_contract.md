@@ -191,3 +191,42 @@ settings. Review the selected trees, package/test sets and assertion
 revisions before retaining the digest separately. Unavailable or unmatched
 packages and configurations keep the broad gap unresolved. Even a complete
 top-level listing cannot settle dynamic subtests or runtime applicability.
+
+### Reconciling the Go package set
+
+The reconciliation check consumes a separately retained enumeration and an
+assembled SWO-59 `known-subset` draft. It uses Git objects only; it does not
+run discovery, build a test binary, or change `plan-full`:
+
+```sh
+verify reconcile-go-roster --approved "$approved_sha" --head "$candidate_sha" \
+  --enumeration "$package_expansions" --enumeration-sha256 "$retained_expansions_sha" \
+  --draft "$assembled_draft"
+```
+
+Both commits must resolve to the same independently approved tree. Changing
+the enumeration digest does not allow a different tree, runner policy, or Go
+variant. This slice does not define cross-tree approval. It reads the four
+unsharded patterns and the pinned build settings from the approved
+`scripts/ci/test.sh` run policy, not its help text or the candidate worktree.
+It supports the four canonical workspace modules, without nested workspace
+layouts, vendoring, or replacements outside those modules.
+
+The `tetra.verify.go-package-enumeration.v1` artifact binds `approved_tree`,
+`tree`, `profile`, `platform`, and the canonical `environment`. It requires
+`unresolved: []` and one nonempty expansion per pattern. Each expansion has
+its literal `pattern`, `errors: []`, and `packages` with repository directory,
+import path, and the active Go file pins from discovery (`path`, `git_oid`,
+and `git_mode`). Duplicate rows within an expansion are invalid; overlapping
+expansions must agree on the full identity and active file set. Packages
+without test files belong in both inputs, with an empty `cases` array in the
+draft. The checker requires exact package and active file set equality and
+checks revisions against Git before reporting a match.
+
+There is no independent full enumeration producer connected here. A digest
+computed from candidate discovery or from the draft does not satisfy the
+independence requirement. A match reports package and source agreement only:
+names from individual drafts still require independent listing review. It
+does not attest initialization safety, test execution, dynamic subtests, or
+runtime applicability. The command emits no approval, roster or protected
+receipt, and does not upgrade `known-subset` or remove any unresolved gap.
