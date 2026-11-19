@@ -204,19 +204,25 @@ type scopeSwap struct {
 }
 
 type runResults struct {
-	ExactCPUIdle map[int]float64 `json:"cpu_idle_fraction_during_preparation,omitempty"`
-	Schema       string          `json:"schema"`
-	Started      time.Time       `json:"started"`
-	Seconds      float64         `json:"seconds"`
-	Timeout      string          `json:"timeout"`
-	MaxHeavy     int             `json:"max_heavy"`
-	MaxSlots     int             `json:"max_slots,omitempty"`
-	Outcome      string          `json:"outcome"`
-	Packages     []packageResult `json:"packages"`
-	Shards       []shardTiming   `json:"shards,omitempty"`
-	Pipeline     []pipelineStage `json:"pipeline,omitempty"`
-	Failures     []string        `json:"failures"`
-	MemoryBudget uint64          `json:"memory_budget_bytes"`
+	ExactCPUIdle  map[int]float64 `json:"cpu_idle_fraction_during_preparation,omitempty"`
+	Schema        string          `json:"schema"`
+	Started       time.Time       `json:"started"`
+	Seconds       float64         `json:"seconds"`
+	Timeout       string          `json:"timeout"`
+	MaxHeavy      int             `json:"max_heavy"`
+	MaxSlots      int             `json:"max_slots,omitempty"`
+	Outcome       string          `json:"outcome"`
+	Packages      []packageResult `json:"packages"`
+	Shards        []shardTiming   `json:"shards,omitempty"`
+	Pipeline      []pipelineStage `json:"pipeline,omitempty"`
+	ExternalTests []externalTest  `json:"external_tests,omitempty"`
+	Failures      []string        `json:"failures"`
+	MemoryBudget  uint64          `json:"memory_budget_bytes"`
+}
+
+type externalTest struct {
+	ID          string `json:"id"`
+	Disposition string `json:"disposition"`
 }
 
 type pipelineStage struct {
@@ -256,6 +262,7 @@ type shard struct {
 	ApprovedSkips    []string
 	CPUBudgetSeconds float64
 	Omit             []string
+	External         []string
 	// Light jobs hold no compiler slot; Slots is the count a slot job holds.
 	Light bool
 	Slots int

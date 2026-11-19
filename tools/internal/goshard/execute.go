@@ -361,9 +361,12 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		pattern = "^(" + strings.Join(escaped, "|") + ")$"
 	}
 	args = append(args, "-test.run="+pattern)
-	if len(job.Omit) != 0 {
+	if len(job.Omit)+len(job.External) != 0 {
 		var omitted []string
 		for _, name := range job.Omit {
+			omitted = append(omitted, regexp.QuoteMeta(name))
+		}
+		for _, name := range job.External {
 			omitted = append(omitted, regexp.QuoteMeta(name))
 		}
 		args = append(args, "-test.skip=^("+strings.Join(omitted, "|")+")$")
@@ -454,6 +457,7 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	messages := make(map[string]string)
 	terminalCount := make(map[string]int)
 	explicit := make(map[string]string)
+	unexpectedLive := make(map[string]bool)
 	var proofs map[string]*exactMemoryProof
 	if opts.ExactMemorySlots > 0 && job.Package.ImportPath == tetraMemoryPackage {
 		proofs = make(map[string]*exactMemoryProof, len(job.ExactMemory))
@@ -468,6 +472,13 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		if strictjson.DecodeExtensible(scanner.Bytes(), &event, strictjson.UnlimitedLimits()) != nil ||
 			event.Test == "" {
 			continue
+		}
+		if len(job.External) != 0 {
+			parent, _, _ := strings.Cut(event.Test, "/")
+			if containsName(job.External, parent) {
+				unexpectedLive[parent] = true
+				continue
+			}
 		}
 		if event.Action == "output" {
 			line := strings.TrimSpace(event.Output)
@@ -494,6 +505,10 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	}
 	if scanErr := scanner.Err(); scanErr != nil {
 		result.Err = scanErr
+	}
+	for name := range unexpectedLive {
+		result.Failures = append(result.Failures,
+			"live-only test unexpectedly ran in sealed shard: "+name)
 	}
 	for name, proof := range proofs {
 		test := byTest[name]
@@ -526,6 +541,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		}
 	}
 	for _, name := range job.Names {
+		if containsName(job.External, name) {
+			continue
+		}
 		if containsName(job.Omit, name) {
 			if terminalCount[name] != 0 {
 				result.Failures = append(result.Failures, "omitted test unexpectedly ran: "+name)
