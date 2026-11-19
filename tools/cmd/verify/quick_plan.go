@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -94,13 +96,14 @@ func buildQuickPlan(ctx context.Context, root, base, head string) quickPlan {
 	if len(paths) == 0 {
 		return p
 	}
-	packages, owners, err := quickPackageGraph(ctx, root, patterns, after)
+	graph, err := quickPackageGraph(ctx, root, patterns, after)
 	if err != nil || !quickCleanCandidate(ctx, root, p.Head) {
 		p.Disposition = "broader_required"
 		p.BroaderReasons = append(p.BroaderReasons,
 			"Go package/dependency metadata or candidate checkout is incomplete")
 		return p
 	}
+	packages, owners := graph.packages, graph.owners
 	reasons := make(map[string][]string)
 	for _, path := range paths {
 		owner := owners[path]
@@ -342,22 +345,48 @@ func quickDurations(ctx context.Context, root, base string) map[string]map[strin
 }
 
 type quickPackage struct {
-	importPath string
-	imports    map[string]bool
+	importPath, moduleDir string
+	imports, testFiles    map[string]bool
+}
+
+type quickGoModule struct {
+	Path, Dir, Version string
+	Main               bool
+	Replace            *quickGoModule
+}
+
+type quickGoPackage struct {
+	ImportPath, Name, Dir, ForTest              string
+	DepOnly, Incomplete, Standard               bool
+	Module                                      *quickGoModule
+	Deps, Imports, TestImports, XTestImports    []string
+	GoFiles, TestGoFiles, XTestGoFiles          []string
+	EmbedFiles, TestEmbedFiles, XTestEmbedFiles []string
+	CgoFiles, CFiles, CXXFiles, MFiles, HFiles  []string
+	FFiles, SFiles, SwigFiles, SwigCXXFiles     []string
+	SysoFiles                                   []string
+}
+
+type quickGraph struct {
+	packages map[string]quickPackage
+	owners   map[string]string
+	listed   map[string]quickGoPackage
 }
 
 func quickPackageGraph(ctx context.Context, root string, patterns []string,
 	tree map[string]verifyfull.TreeEntry,
-) (map[string]quickPackage, map[string]string, error) {
+) (quickGraph, error) {
 	const fields = "ImportPath,Name,Dir,ForTest,DepOnly,Incomplete,Module,Deps," +
-		"GoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles"
+		"GoFiles,TestGoFiles,XTestGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles," +
+		"Standard,Imports,TestImports,XTestImports,CgoFiles,CFiles,CXXFiles,MFiles,HFiles," +
+		"FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles"
 	args := append([]string{"list", "-mod=readonly", "-deps", "-test", "-json=" + fields}, patterns...)
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = root
 	workspace := "off"
 	if tree["go.work"].Mode != "" {
 		if tree["go.work"].Mode != "100644" {
-			return nil, nil, fmt.Errorf("workspace file is not a tracked regular file")
+			return quickGraph{}, fmt.Errorf("workspace file is not a tracked regular file")
 		}
 		workspace = filepath.Join(root, "go.work")
 	}
@@ -366,33 +395,25 @@ func quickPackageGraph(ctx context.Context, root string, patterns []string,
 		"GOTOOLCHAIN=go1.26.5", "GOPROXY=off", "GOSUMDB=off", "GOTELEMETRY=off")
 	raw, err := cmd.Output()
 	if err != nil {
-		return nil, nil, err
+		var exited *exec.ExitError
+		if errors.As(err, &exited) && len(exited.Stderr) != 0 {
+			return quickGraph{}, fmt.Errorf("go list: %s", strings.TrimSpace(string(exited.Stderr)))
+		}
+		return quickGraph{}, err
 	}
-	type module struct {
-		Path, Dir, Version string
-		Main               bool
-		Replace            *module
-	}
-	type listed struct {
-		ImportPath, Name, Dir, ForTest              string
-		DepOnly, Incomplete                         bool
-		Module                                      *module
-		Deps, GoFiles, TestGoFiles, XTestGoFiles    []string
-		EmbedFiles, TestEmbedFiles, XTestEmbedFiles []string
-	}
-	rows, err := decodeJSONObjects[listed](raw)
+	rows, err := decodeJSONObjects[quickGoPackage](raw)
 	if err != nil {
-		return nil, nil, err
+		return quickGraph{}, err
 	}
-	byImport := make(map[string]listed)
+	byImport := make(map[string]quickGoPackage)
 	for _, row := range rows {
 		if row.ImportPath == "" || row.Incomplete || byImport[row.ImportPath].ImportPath != "" {
-			return nil, nil, fmt.Errorf("incomplete or duplicate Go package")
+			return quickGraph{}, fmt.Errorf("incomplete or duplicate Go package")
 		}
 		if row.Module != nil && row.Module.Replace != nil && row.Module.Replace.Version == "" {
 			rel, ok := quickRelative(root, row.Module.Replace.Dir)
 			if !ok || tree[filepath.Join(rel, "go.mod")].Mode != "100644" {
-				return nil, nil, fmt.Errorf("local dependency is outside the candidate tree")
+				return quickGraph{}, fmt.Errorf("local dependency is outside the candidate tree")
 			}
 		}
 		byImport[row.ImportPath] = row
@@ -406,7 +427,7 @@ func quickPackageGraph(ctx context.Context, root string, patterns []string,
 		modRelative, okModule := quickRelative(row.Module.Dir, row.Dir)
 		modDir, okRoot := quickRelative(root, row.Module.Dir)
 		if !ok || !okModule || !okRoot || tree[filepath.Join(modDir, "go.mod")].Mode != "100644" {
-			return nil, nil, fmt.Errorf("workspace package is outside the tracked modules")
+			return quickGraph{}, fmt.Errorf("workspace package is outside the tracked modules")
 		}
 		importPath := row.Module.Path
 		if modRelative != "." {
@@ -416,13 +437,14 @@ func quickPackageGraph(ctx context.Context, root string, patterns []string,
 			continue
 		}
 		if row.ImportPath != importPath {
-			return nil, nil, fmt.Errorf("workspace package does not match its module path")
+			return quickGraph{}, fmt.Errorf("workspace package does not match its module path")
 		}
 		id := relative
 		if id != "." {
 			id = "./" + relative
 		}
-		pkg := quickPackage{importPath: importPath, imports: make(map[string]bool)}
+		pkg := quickPackage{importPath: importPath, moduleDir: modDir,
+			imports: make(map[string]bool), testFiles: make(map[string]bool)}
 		addDeps := func(deps []string) {
 			for _, dep := range deps {
 				name, _, _ := strings.Cut(dep, " [")
@@ -433,9 +455,12 @@ func quickPackageGraph(ctx context.Context, root string, patterns []string,
 		if len(row.TestGoFiles)+len(row.XTestGoFiles) > 0 {
 			test := byImport[importPath+".test"]
 			if test.Name != "main" || test.Dir != row.Dir {
-				return nil, nil, fmt.Errorf("workspace test dependency metadata is missing")
+				return quickGraph{}, fmt.Errorf("workspace test dependency metadata is missing")
 			}
 			addDeps(test.Deps)
+		}
+		for _, name := range slices.Concat(row.TestGoFiles, row.XTestGoFiles) {
+			pkg.testFiles[filepath.ToSlash(filepath.Join(relative, name))] = true
 		}
 		files := [][]string{row.GoFiles, row.TestGoFiles, row.XTestGoFiles, row.EmbedFiles,
 			row.TestEmbedFiles, row.XTestEmbedFiles}
@@ -444,10 +469,10 @@ func quickPackageGraph(ctx context.Context, root string, patterns []string,
 				path := filepath.ToSlash(filepath.Join(relative, name))
 				entry := tree[path]
 				if filepath.IsAbs(name) || (entry.Mode != "100644" && entry.Mode != "100755") {
-					return nil, nil, fmt.Errorf("workspace input is not a tracked regular file")
+					return quickGraph{}, fmt.Errorf("workspace input is not a tracked regular file")
 				}
 				if previous := owners[path]; previous != "" && previous != id {
-					return nil, nil, fmt.Errorf("workspace input has multiple package owners")
+					return quickGraph{}, fmt.Errorf("workspace input has multiple package owners")
 				}
 				owners[path] = id
 			}
@@ -455,9 +480,9 @@ func quickPackageGraph(ctx context.Context, root string, patterns []string,
 		packages[id] = pkg
 	}
 	if len(packages) == 0 {
-		return nil, nil, fmt.Errorf("no workspace packages")
+		return quickGraph{}, fmt.Errorf("no workspace packages")
 	}
-	return packages, owners, nil
+	return quickGraph{packages, owners, byImport}, nil
 }
 
 func quickRelative(root, path string) (string, bool) {

@@ -124,7 +124,7 @@ func planQuickRun(
 	ctx context.Context, root, base, head string,
 ) (quickPlan, []selector.Test, error) {
 	var p quickPlan
-	_, paths, before, after, err := bindQuickCandidate(ctx, root, base, head, &p)
+	patterns, paths, before, after, err := bindQuickCandidate(ctx, root, base, head, &p)
 	if err != nil {
 		return p, nil, err
 	}
@@ -137,11 +137,16 @@ func planQuickRun(
 	path := paths[0]
 	dir := filepath.ToSlash(filepath.Dir(path))
 	pkg := "./" + dir
+	scope, reviewed := quickModuleScopes[pkg]
 	if !strings.HasSuffix(path, "_test.go") || !quickOrdinaryGo(path) ||
-		!quickRunPackage.MatchString(pkg) || strings.Contains(pkg, "...") ||
+		(!reviewed && !quickRunPackage.MatchString(pkg)) || strings.Contains(pkg, "...") ||
 		before[path].Mode != "100644" || after[path].Mode != "100644" ||
 		!quickSourceInput(ctx, root, before[path], after[path]) {
 		return fail("unsupported or sensitive test file: " + path)
+	}
+	if reviewed && !slices.Contains(patterns, pkg) &&
+		!slices.Contains(patterns, "./"+scope.module+"/...") {
+		return fail("package is outside the base test inventory: " + pkg)
 	}
 	old, err := gitRead(ctx, root, nil, "cat-file", "blob", before[path].OID)
 	if err != nil {
@@ -280,15 +285,20 @@ func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot
 	for _, entry := range tree.Entries {
 		entries[string(entry.Path)] = entry
 	}
-	packages, owners, err := quickPackageGraph(ctx, root, []string{b.Tests[0].Package}, entries)
+	id := b.Tests[0].Package
+	graph, err := quickPackageGraph(ctx, root, []string{id}, entries)
 	if err != nil {
 		return fmt.Errorf("sealed Go metadata does not verify the inputs: %w", err)
 	}
+	pkg := graph.packages[id]
 	for _, test := range b.Tests {
-		if owners[test.File] != test.Package ||
-			packages[test.Package].importPath != "tetra_language/"+strings.TrimPrefix(test.Package, "./") {
+		if test.Package != id || !pkg.testFiles[test.File] ||
+			pkg.importPath != "tetra_language/"+strings.TrimPrefix(id, "./") {
 			return fmt.Errorf("changed test file is not active in the sealed package: %s", test.File)
 		}
+	}
+	if scope, ok := quickModuleScopes[id]; ok {
+		return scope.verify(root, pkg, graph.listed, entries)
 	}
 	return nil
 }

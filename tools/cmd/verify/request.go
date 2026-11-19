@@ -83,7 +83,13 @@ func checkInputs(root string, opts options) (
 			return nil, m, nil, nil, &refused{"an inferred test requires live-only inputs"}
 		}
 	}
-	failures := preflight.Check(context.Background(), root, runnable, m)
+	check := preflight.Check
+	if opts.QuickRun != nil && len(runnable) != 0 {
+		if _, reviewed := quickModuleScopes[runnable[0].Package]; reviewed {
+			check = preflight.CheckGoOnly
+		}
+	}
+	failures := check(context.Background(), root, runnable, m)
 	var warnings []string
 	if sealed && opts.QuickRun == nil && hasTrustFailure(failures) {
 		lock := filepath.Join(root, ".cache/memory-w3-20261011/locks/trust.lock")
