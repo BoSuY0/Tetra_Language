@@ -24,10 +24,15 @@ func RepoPath(t testing.TB, parts ...string) string {
 
 func WriteFiles(t testing.TB, root string, files map[string]string) {
 	t.Helper()
+	dirs := make(map[string]struct{})
 	for rel, body := range files {
 		path := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+		dir := filepath.Dir(path)
+		if _, exists := dirs[dir]; !exists {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", dir, err)
+			}
+			dirs[dir] = struct{}{}
 		}
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatalf("write %s: %v", path, err)
