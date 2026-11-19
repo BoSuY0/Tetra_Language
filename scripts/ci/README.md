@@ -72,6 +72,11 @@ directory. Full and stabilization modes run the canonical `test.sh` once.
 Their safety-readiness stage requires that same run to pass, then validates
 the current CLI feature report. It does not repeat the safety Go tests.
 
+Before the broad Go command, `test.sh` provisions the publication lock declared
+in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
+lock in place and refuses symlinks or mismatched contents. The authority
+validator still requires the lock and never provisions it itself.
+
 Other CI workflows may still delegate to stable legacy scripts until their
 implementation slices migrate.
 

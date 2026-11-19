@@ -188,6 +188,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
 
 case "$mode" in
   canonical)
+    python3 -B scripts/ci/authority_lock_seed.py
     if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]; then
       go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
     else
