@@ -363,10 +363,13 @@ func Run(ctx context.Context, opts Options, services verify.Services) (int, erro
 			return refuse(opts.Output, err)
 		}
 		admission, ok := services.Executor.(ExactAdmission)
-		if !ok || exact.RunShards == nil {
-			return refuse(opts.Output, errors.New("exact admission or live-only shard routing unavailable"))
+		if !ok || exact.Placement == nil {
+			return refuse(opts.Output, errors.New("exact admission or typed placement unavailable"))
 		}
-		if err := admission.CheckExactHost(ctx, root); err != nil {
+		if err := checkExactLanePlan(exact.Placement, exact.Slots); err != nil {
+			return refuse(opts.Output, err)
+		}
+		if err := admission.CheckExactHost(ctx, root, exact.Placement); err != nil {
 			return refuse(opts.Output, err)
 		}
 	}

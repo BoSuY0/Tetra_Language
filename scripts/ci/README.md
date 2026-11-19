@@ -88,9 +88,10 @@ and emit exact-SHA evidence validated by `validate-toon-v33-conformance`.
 
 `scripts/ci/verify full --cold-exact` is a separate opt-in campaign path, not
 the light `verify full --cold` recipe. It currently refuses before any build
-or test. The exact admission bridge and live-only shard adapter aren't wired,
-and applicable Linux profiles still need to be reconciled. No fixture, quick
-check, or archived cohort qualifies as a full exact receipt.
+or test. The shared meter and live-only routing have local integration points,
+but the admitted launcher, compiler provenance, and applicable Linux profiles
+still need to be reconciled. No fixture, quick check, or archived cohort
+qualifies as a full exact receipt.
 
 The candidate extends the checked-in `test-tiers.json` plan. It keeps the
 four-module binary inventory, formatting and graph gates, cgo refusals,
@@ -111,18 +112,24 @@ start and deadline (Linux monotonic nanoseconds) to the checked-in
 pointer path. That bridge must start kernel-backed
 accounting before build/setup and propagate the same deadline and executor to
 the full verifier. It must build the verifier in fresh task-owned Go scratch,
-not reuse the light launcher binary. The verifier serializes the side legs
-around the exact sharder, uses fresh Go and object scratch, and reconciles
+not reuse the light launcher binary. The verifier completes side and live-only
+tests before the exact sharder, uses fresh Go and object scratch, and reconciles
 scope swap, CPU containment, actual compiler peak (at most four), and zero
 surviving descendants before emitting a separate receipt. Neither taskset
 alone nor the scheduler's charged slot weights prove those properties. The
 outer clock and a reconciled exact receipt are both required; a light anchor
 is never published by this mode.
 
-The admitted runner must share one typed lane map and resource meter with
-the outer legs. The first layout uses a disjoint quiet lane with at least
-three physical cores and no work there until other jobs stop. Kernel scope
-evidence doesn't replace the compiler-transaction ledger or its provenance.
+The admitted runner shares one typed lane map and resource meter with the
+outer legs. The first layout uses three disjoint one-core quiet lanes. The
+global work-to-quiet transition waits for every ordinary task to finish.
+After the quiet tests, the verifier reruns `go env GOROOT` and `command -v go`
+and rechecks the original fingerprints, without reopening a work lane.
+Those two read-only jobs and their scope receipts are required. The meter
+rejects CPU-time overruns using terminal counters; it isn't a hard cumulative
+CPU quota. Kernel scope evidence doesn't replace the compiler-transaction
+ledger or its provenance. The final receipt binds the saved scope ledger,
+compiler ledger, and executable/hook inventory by content digest.
 
 Checkout-bound Graphify/CodeGraph data and runtimes, a private Btrfs slot,
 pinned Go inputs, a short enough sealed socket path, and measured kernel

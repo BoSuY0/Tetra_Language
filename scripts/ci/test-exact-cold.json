@@ -77,6 +77,7 @@
   "unresolved": [
     "Reconcile Linux display and accessibility profiles against workflow requirements.",
     "Reconcile x32 execution and Go/Rust broker requirements against this host.",
+    "Reconcile the two real WebGPU tests and 16 older Island consume disposition rows.",
     "The private product archive does not establish the complete checked-in acceptance profile."
   ]
 }

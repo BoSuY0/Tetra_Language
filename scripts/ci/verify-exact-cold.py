@@ -35,7 +35,8 @@ def run() -> int:
         problems.append(f"sealed slot exceeds Unix socket path limit: {socket}")
     adapter = root / "scripts/ci/verify-exact-admission"
     if adapter.is_symlink() or not adapter.is_file() or not os.access(adapter, os.X_OK):
-        problems.append("kernel-backed exact admission and live-only routing are not wired")
+        problems.append("kernel-backed exact admission and live-only routing are not wired to "
+                        "a verified compiler-provenance launcher")
     if problems:
         for problem in problems:
             print(f"verify exact cold incomplete: {problem}", file=sys.stderr)
@@ -66,8 +67,18 @@ def run() -> int:
         result = json.loads((run_path / "full.json").read_bytes())
         receipt = json.loads((run_path / "receipt.json").read_bytes())
         evidence = result["exact_admission"]
+        for field, artifact in (
+            ("scope_ledger_sha256", "exact-scopes.json"),
+            ("compiler_ledger_sha256", "exact-compiler-ledger.jsonl"),
+            ("compiler_inventory_sha256", "exact-compiler-inventory.json"),
+        ):
+            with (run_path / artifact).open("rb") as stream:
+                if evidence[field] != hashlib.file_digest(stream, "sha256").hexdigest():
+                    raise ValueError(f"exact receipt evidence changed: {artifact}")
         if not (result["complete"] and result["cold"] and result["everything_ran_fresh"]
                 and result["exact_profile_sha256"] == hashlib.sha256(profile_bytes).hexdigest()
+                and result["exact_final_controls"] == [
+                    "exact.final.go-toolchain-path", "exact.final.go-launcher-path"]
                 and not result.get("anchor") and evidence["complete"]
                 and not evidence["cpu_leaks"] and not evidence["swap_pages"]
                 and not evidence["live_descendants"] and 1 <= evidence["compiler_peak"] <= 4

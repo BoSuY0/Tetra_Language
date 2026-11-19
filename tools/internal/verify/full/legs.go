@@ -410,6 +410,10 @@ func runLeg(ctx context.Context, executor verifyexec.Executor, run, image, scrat
 		weight = 1
 	}
 	jobEnv := env
+	memory := leg.MemoryMiB
+	if leg.exact != nil {
+		memory = max(memory, 2048*weight)
+	}
 	if leg.ID == "merge.go" || leg.ID == "cold.unsharded" {
 		jobEnv = make([]string, 0, len(env)+1)
 		for _, entry := range env {
@@ -421,7 +425,7 @@ func runLeg(ctx context.Context, executor verifyexec.Executor, run, image, scrat
 	}
 	job := verifyexec.Job{RunKey: run, Name: leg.ID, Class: "cold", Dir: image, Env: jobEnv,
 		Argv: []string{"bash", "-euo", "pipefail", "-c", command}, CompilerWeight: weight,
-		MemoryMiB: leg.MemoryMiB, CPUBudgetSeconds: leg.CPUSeconds, Stdout: log, Stderr: stderr}
+		MemoryMiB: memory, CPUBudgetSeconds: leg.CPUSeconds, Stdout: log, Stderr: stderr}
 	outcome, err := executor.Run(deadline, job)
 	result.Seconds = time.Since(start).Seconds()
 	result.ExitCode = outcome.ExitCode
@@ -816,10 +820,14 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		options.Omit = nil
 		options.MaxHeavy, options.MaxSlots, options.LightRSSMiB = 3, 3, 0
 		options.ExactMemorySlots, options.PipelineExact = leg.exact.Slots, true
+		options.SealedPlacement, options.BeforeSealedQuiet = leg.exact.Placement, leg.exact.quiet.start
 		for _, entry := range leg.LiveOnly {
 			liveIDs = append(liveIDs, entry.Package+"/"+entry.Test)
 		}
-		runErr = leg.exact.RunShards(options, slices.Clone(liveIDs))
+		runErr = goshard.RunSealedExact(options, slices.Clone(liveIDs))
+		if runErr == nil {
+			runErr = leg.exact.quiet.complete()
+		}
 	} else {
 		runErr = goshard.Run(options)
 	}
@@ -984,6 +992,18 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		if err := appendExactShardLogs(out, runPath, len(report.Shards)); err != nil {
 			return result, results, err
 		}
+		result.ExpectedMeterJobs = append(result.ExpectedMeterJobs, "go list")
+		for _, pkg := range report.Packages {
+			result.ExpectedMeterJobs = append(result.ExpectedMeterJobs, "build "+pkg.ImportPath)
+			if len(pkg.Tests) != 0 {
+				result.ExpectedMeterJobs = append(result.ExpectedMeterJobs, "list "+pkg.ImportPath)
+			}
+		}
+		for _, shard := range report.Shards {
+			result.ExpectedMeterJobs = append(result.ExpectedMeterJobs,
+				fmt.Sprintf("shard %s:%d", shard.Package, shard.Index))
+		}
+		slices.Sort(result.ExpectedMeterJobs)
 	}
 	result.Status = "passed"
 	return result, results, nil

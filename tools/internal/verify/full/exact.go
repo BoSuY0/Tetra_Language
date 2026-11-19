@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"tetra_language/internal/strictjson"
@@ -37,15 +38,14 @@ type exactProfile struct {
 }
 
 type ExactColdOptions struct {
-	Started time.Time
-	Slots   int
+	Started   time.Time
+	Slots     int
+	Placement *goshard.SealedPlacement
 	// ResultPath holds the canonical run directory for the timed launcher.
 	ResultPath string
-	// RunShards routes the named live-only tests to the outer live leg.
-	// It must keep all four module patterns and reject every other omission.
-	RunShards func(goshard.Options, []string) error
-	profile   exactProfile
-	raw       []byte
+	profile    exactProfile
+	raw        []byte
+	quiet      *exactQuiet
 }
 
 type ExactAdmission interface {
@@ -53,9 +53,62 @@ type ExactAdmission interface {
 	// CheckExactHost requires enforced CPU containment and measurement of
 	// every compiler descendant from before setup, not a sampled process list.
 	// It also verifies checkout-bound graph freshness before image capture.
-	CheckExactHost(context.Context, string) error
+	CheckExactHost(context.Context, string, *goshard.SealedPlacement) error
+	BeginQuiet(context.Context) error
 	// ExactEvidence returns the reconciliation for this run after slot release.
-	ExactEvidence(context.Context) (ExactAdmissionEvidence, error)
+	ExactEvidence(context.Context, string, []string) (ExactAdmissionEvidence, error)
+}
+
+func executionLegs(legs []inventoryLeg, exact bool) []inventoryLeg {
+	if !exact {
+		return legs
+	}
+	result := make([]inventoryLeg, 0, len(legs))
+	for _, leg := range legs {
+		if leg.Kind != "sharded" {
+			result = append(result, leg)
+		}
+	}
+	for _, leg := range legs {
+		if leg.Kind == "sharded" {
+			result = append(result, leg)
+		}
+	}
+	return result
+}
+
+func checkExactLanePlan(plan *goshard.SealedPlacement, slots int) error {
+	if slots < 1 || slots > 8 || len(plan.Prep) == 0 || len(plan.Regular) == 0 ||
+		len(plan.Quiet) != 3 ||
+		len(plan.Exact.CPUs) != slots {
+		return errors.New("exact placement requires setup, prep, native, regular and three quiet lanes")
+	}
+	physical := map[int]string{}
+	ids := map[string]bool{}
+	for _, group := range exactLaneGroups(plan) {
+		for _, lane := range group {
+			if lane.ID == "" || ids[lane.ID] || len(lane.CPUs) == 0 || len(lane.ReservedCPUs) == 0 {
+				return fmt.Errorf("incomplete or duplicate exact lane %q", lane.ID)
+			}
+			ids[lane.ID] = true
+			for _, cpu := range lane.CPUs {
+				if !slices.Contains(lane.ReservedCPUs, cpu) {
+					return fmt.Errorf("exact lane %q does not reserve its CPU %d", lane.ID, cpu)
+				}
+			}
+			for _, cpu := range lane.ReservedCPUs {
+				if owner, ok := physical[cpu]; ok || cpu < 0 {
+					return fmt.Errorf("physical CPU %d assigned to %q and %q", cpu, owner, lane.ID)
+				}
+				physical[cpu] = lane.ID
+			}
+		}
+	}
+	return nil
+}
+
+func exactLaneGroups(plan *goshard.SealedPlacement) [][]goshard.SealedLane {
+	return [][]goshard.SealedLane{{plan.Setup, plan.Exact}, plan.Prep, plan.Regular, plan.Quiet}
 }
 
 func exactEnvironment(env []string, scratch string) []string {
@@ -67,6 +120,11 @@ func exactEnvironment(env []string, scratch string) []string {
 	result := make([]string, 0, len(env)+len(bound))
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS",
+			"XDG_RUNTIME_DIR":
+			continue
+		}
 		if _, replace := bound[name]; !replace {
 			result = append(result, entry)
 		}
@@ -92,12 +150,113 @@ type ExactAdmissionEvidence struct {
 type exactNoSwap struct{ verifyexec.Executor }
 
 func (e exactNoSwap) Run(ctx context.Context, job verifyexec.Job) (verifyexec.Outcome, error) {
+	if job.ExactLane == "" || job.MemoryMiB <= 0 {
+		return verifyexec.Outcome{}, fmt.Errorf("exact job %s lacks lane or memory hint", job.Name)
+	}
 	job.NoSwap = true
 	out, err := e.Executor.Run(ctx, job)
 	if err == nil && (!out.SwapAccounted || out.SwapInPages != 0 || out.SwapOutPages != 0) {
 		err = fmt.Errorf("exact cold job %s has missing or nonzero scope swap counters", job.Name)
 	}
+	if err == nil {
+		scope := out.Exact
+		if scope == nil || scope.Cgroup == "" || !scope.Removed || scope.EffectiveCPUs == "" ||
+			scope.ReservedCPUs == "" || scope.SwapMaxBytes != 0 || scope.SwapPeakBytes != 0 {
+			return out, fmt.Errorf("missing or invalid exact scope receipt for %s", job.Name)
+		}
+		for _, event := range []string{"high", "max", "fail"} {
+			if n, ok := scope.SwapEvents[event]; !ok || n != 0 {
+				return out, fmt.Errorf("unreconciled exact scope swap event %s for %s", event, job.Name)
+			}
+		}
+		reservation := out.ExactMeter
+		if reservation == nil || reservation.Job != job.Name || reservation.RunKey != job.RunKey ||
+			reservation.Lane != job.ExactLane || reservation.Admitted == 0 ||
+			reservation.Admitted >= reservation.Released || reservation.Weight != job.CompilerWeight ||
+			reservation.MemoryHintBytes != uint64(job.MemoryMiB)<<20 ||
+			reservation.JobCPUCapUsec != uint64(job.CPUBudgetSeconds*1e6) {
+			return out, fmt.Errorf("exact meter did not account the requests for %s", job.Name)
+		}
+	}
 	return out, err
+}
+
+type exactLane struct {
+	verifyexec.Executor
+	lane string
+}
+
+func (e exactLane) Run(ctx context.Context, job verifyexec.Job) (verifyexec.Outcome, error) {
+	if job.ExactLane != "" || e.lane == "" {
+		return verifyexec.Outcome{}, fmt.Errorf("unbound or duplicate outer lane for %s", job.Name)
+	}
+	job.ExactLane = e.lane
+	return e.Executor.Run(ctx, job)
+}
+
+type exactQuiet struct {
+	mu    sync.Mutex
+	begin func(context.Context) error
+	calls int
+	err   error
+}
+
+func (q *exactQuiet) start(ctx context.Context) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.calls++
+	if q.calls != 1 {
+		q.err = errors.Join(q.err, errors.New("exact quiet transition called more than once"))
+		return q.err
+	}
+	q.err = q.begin(ctx)
+	return q.err
+}
+
+func (q *exactQuiet) complete() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.calls != 1 || q.err != nil {
+		return errors.Join(errors.New("exact quiet transition did not complete exactly once"), q.err)
+	}
+	return nil
+}
+
+type exactFinalJobs struct {
+	verifyexec.Executor
+	done []string
+}
+
+var exactFinalControls = [...]struct {
+	from, id string
+	argv     []string
+}{
+	{"go toolchain path", "exact.final.go-toolchain-path", []string{"go", "env", "GOROOT"}},
+	{"go launcher path", "exact.final.go-launcher-path",
+		[]string{"bash", "-euo", "pipefail", "-c", "command -v go"}},
+}
+
+func (e *exactFinalJobs) Run(ctx context.Context, job verifyexec.Job) (verifyexec.Outcome, error) {
+	if len(e.done) >= len(exactFinalControls) {
+		return verifyexec.Outcome{}, fmt.Errorf("unexpected exact finalization job %s", job.Name)
+	}
+	want := exactFinalControls[len(e.done)]
+	if job.Name != want.from || !slices.Equal(job.Argv, want.argv) {
+		return verifyexec.Outcome{}, fmt.Errorf("unexpected exact finalization job %s", job.Name)
+	}
+	job.Name = want.id
+	out, err := e.Executor.Run(ctx, job)
+	if err == nil && out.ExitCode == 0 && !out.CPUBudgetExceeded {
+		if out.ExactMeter == nil || out.ExactMeter.Phase != "quiet" {
+			return out, fmt.Errorf("exact finalization control %s did not run after quiet", want.id)
+		}
+		e.done = append(e.done, want.id)
+	}
+	return out, err
+}
+
+func ExactFinalControlIDs() []string {
+	return []string{exactFinalControls[0].id, exactFinalControls[1].id}
 }
 
 func (e ExactAdmissionEvidence) validate() error {

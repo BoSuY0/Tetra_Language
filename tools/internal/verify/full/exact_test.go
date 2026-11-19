@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"tetra_language/tools/internal/goshard"
 	"tetra_language/tools/internal/verify"
 	verifyexec "tetra_language/tools/internal/verify/exec"
 	"tetra_language/tools/internal/verify/ledger"
@@ -212,17 +213,31 @@ func (e exactSwapFixture) Run(_ context.Context, job verifyexec.Job) (verifyexec
 }
 
 func TestExactColdRejectsUnmeasuredOrUnsafeAdmission(t *testing.T) {
+	job := verifyexec.Job{Name: "control", RunKey: "run", ExactLane: "quiet-0",
+		CompilerWeight: 1, MemoryMiB: 256, CPUBudgetSeconds: 60}
 	for _, out := range []verifyexec.Outcome{
 		{}, {SwapAccounted: true, SwapInPages: 1}, {SwapAccounted: true, SwapOutPages: 1},
+		{SwapAccounted: true},
 	} {
 		executor := exactNoSwap{exactSwapFixture(out)}
-		if _, err := executor.Run(context.Background(), verifyexec.Job{}); err == nil {
+		if _, err := executor.Run(context.Background(), job); err == nil {
 			t.Fatalf("unsafe scope passed: %+v", out)
 		}
 	}
-	executor := exactNoSwap{exactSwapFixture{SwapAccounted: true}}
-	if _, err := executor.Run(context.Background(), verifyexec.Job{}); err != nil {
+	scoped := verifyexec.Outcome{SwapAccounted: true,
+		Exact: &verifyexec.ExactScope{Cgroup: "/scope/job", Removed: true,
+			EffectiveCPUs: "0", ReservedCPUs: "0,1",
+			SwapEvents: map[string]uint64{"max": 0, "high": 0, "fail": 0}},
+		ExactMeter: &verifyexec.ExactMeterReceipt{Job: job.Name, RunKey: job.RunKey,
+			Lane: job.ExactLane, Phase: "quiet", Admitted: 1, Released: 2,
+			Weight: 1, MemoryHintBytes: 256 << 20, JobCPUCapUsec: 60000000}}
+	executor := exactNoSwap{exactSwapFixture(scoped)}
+	if _, err := executor.Run(context.Background(), job); err != nil {
 		t.Fatal(err)
+	}
+	scoped.ExactMeter.MemoryHintBytes--
+	if _, err := executor.Run(context.Background(), job); err == nil {
+		t.Fatal("the meter dropped part of the memory reservation")
 	}
 	digest := strings.Repeat("a", 64)
 	valid := ExactAdmissionEvidence{Complete: true, CompilerPeak: 4, ScopeLedgerSHA256: digest,
@@ -241,5 +256,97 @@ func TestExactColdRejectsUnmeasuredOrUnsafeAdmission(t *testing.T) {
 		if err := evidence.validate(); err == nil {
 			t.Fatalf("unsafe whole-run admission passed: %+v", evidence)
 		}
+	}
+}
+
+type exactExecFunc func(context.Context, verifyexec.Job) (verifyexec.Outcome, error)
+
+func (f exactExecFunc) Run(ctx context.Context, job verifyexec.Job) (verifyexec.Outcome, error) {
+	return f(ctx, job)
+}
+
+func TestExactColdLiveWorkDrainsBeforeQuietAndFinalControls(t *testing.T) {
+	legs := []inventoryLeg{
+		{ID: "side", Kind: "command"}, {ID: "shards", Kind: "sharded"}, {ID: "live", Kind: "live"},
+	}
+	order := executionLegs(legs, true)
+	if order[0].ID != "side" || order[1].ID != "live" || order[2].ID != "shards" ||
+		executionLegs(legs, false)[1].ID != "shards" {
+		t.Fatalf("wrong exact or light leg order: %+v", order)
+	}
+	ctx := context.Background()
+	drained := false
+	transition := exactQuiet{begin: func(context.Context) error {
+		drained = true
+		return nil
+	}}
+	if err := transition.complete(); err == nil {
+		t.Fatal("a missing quiet barrier passed")
+	}
+	if err := transition.start(ctx); err != nil || transition.complete() != nil {
+		t.Fatalf("quiet was not entered once: %v", err)
+	}
+	var jobs []string
+	destination := &exactFinalJobs{Executor: exactLane{
+		lane: "quiet-0", Executor: exactExecFunc(func(_ context.Context, job verifyexec.Job) (
+			verifyexec.Outcome, error,
+		) {
+			if !drained || job.ExactLane != "quiet-0" || job.CompilerWeight != 1 ||
+				job.MemoryMiB != 256 || job.CPUBudgetSeconds != 60 {
+				t.Fatalf("unexpected exact final control: %+v", job)
+			}
+			jobs = append(jobs, job.Name)
+			return verifyexec.Outcome{ExactMeter: &verifyexec.ExactMeterReceipt{Phase: "quiet"}}, nil
+		}),
+	}}
+	original := verifyexec.Job{Name: "go toolchain path", Argv: []string{"go", "env", "GOROOT"},
+		CompilerWeight: 1, MemoryMiB: 256, CPUBudgetSeconds: 60}
+	wrong := original
+	wrong.Argv = []string{"go", "build", "./cli/cmd/tetra"}
+	if _, err := destination.Run(ctx, wrong); err == nil || len(jobs) != 0 {
+		t.Fatal("an undeclared command entered the final lane")
+	}
+	if _, err := destination.Run(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	original.Name, original.Argv = "go launcher path", []string{"bash", "-euo", "pipefail", "-c",
+		"command -v go"}
+	if _, err := destination.Run(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(jobs, " ") != strings.Join(ExactFinalControlIDs(), " ") {
+		t.Fatalf("final controls differ from roster: %v", jobs)
+	}
+	if err := transition.start(ctx); err == nil || transition.complete() == nil {
+		t.Fatal("duplicate quiet handoff was not rejected")
+	}
+}
+
+func TestExactColdLanePlanRequiresDisjointQuietCores(t *testing.T) {
+	lane := func(id string, cpu int) goshard.SealedLane {
+		return goshard.SealedLane{ID: id, CPUs: []int{cpu}, ReservedCPUs: []int{cpu}}
+	}
+	plan := goshard.SealedPlacement{
+		Setup: lane("setup", 0), Exact: lane("native", 1),
+		Prep: []goshard.SealedLane{lane("prep", 2)}, Regular: []goshard.SealedLane{lane("regular", 3)},
+		Quiet: []goshard.SealedLane{lane("q0", 4), lane("q1", 5), lane("q2", 6)},
+	}
+	if err := checkExactLanePlan(&plan, 1); err != nil {
+		t.Fatal(err)
+	}
+	plan.Quiet[0].ReservedCPUs = append(plan.Quiet[0].ReservedCPUs, 1)
+	if err := checkExactLanePlan(&plan, 1); err == nil {
+		t.Fatal("quiet reused a native sibling")
+	}
+}
+
+func TestExactColdDoesNotInheritHostDesktop(t *testing.T) {
+	env := []string{"WAYLAND_DISPLAY=private", "DBUS_SESSION_BUS_ADDRESS=private",
+		"AT_SPI_BUS_ADDRESS=private", "DISPLAY=private", "XDG_RUNTIME_DIR=private",
+		"TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1"}
+	after := strings.Join(exactEnvironment(env, "/scratch"), "\n")
+	if strings.Contains(after, "private") ||
+		!strings.Contains(after, "TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1") {
+		t.Fatalf("wrong exact job environment: %s", after)
 	}
 }

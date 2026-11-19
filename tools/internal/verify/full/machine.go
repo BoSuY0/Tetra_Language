@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 
 	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/verify"
+	verifyexec "tetra_language/tools/internal/verify/exec"
 	"tetra_language/tools/internal/verify/ledger"
 	"tetra_language/tools/internal/verify/liveonly"
 	"tetra_language/tools/internal/verify/proof"
@@ -28,22 +30,23 @@ import (
 )
 
 type legResult struct {
-	ID              string          `json:"id"`
-	Kind            string          `json:"kind,omitempty"`
-	Status          string          `json:"status"`
-	Detail          string          `json:"detail,omitempty"`
-	Seconds         float64         `json:"seconds"`
-	CPU             float64         `json:"cpu_seconds,omitempty"`
-	Queue           float64         `json:"queue_wait_seconds,omitempty"`
-	Memory          int64           `json:"memory_peak_bytes,omitempty"`
-	Budget          bool            `json:"cpu_budget_exceeded,omitempty"`
-	ExitCode        int             `json:"exit_code"`
-	Tests           []ledger.Result `json:"tests,omitempty"`
-	Stdout          string          `json:"stdout_log,omitempty"`
-	Stderr          string          `json:"stderr_log,omitempty"`
-	OmittedPackages []string        `json:"omitted_packages,omitempty"`
-	Shards          []shardTiming   `json:"shards,omitempty"`
-	Environment     []string        `json:"environment,omitempty"`
+	ID                string          `json:"id"`
+	Kind              string          `json:"kind,omitempty"`
+	Status            string          `json:"status"`
+	Detail            string          `json:"detail,omitempty"`
+	Seconds           float64         `json:"seconds"`
+	CPU               float64         `json:"cpu_seconds,omitempty"`
+	Queue             float64         `json:"queue_wait_seconds,omitempty"`
+	Memory            int64           `json:"memory_peak_bytes,omitempty"`
+	Budget            bool            `json:"cpu_budget_exceeded,omitempty"`
+	ExitCode          int             `json:"exit_code"`
+	Tests             []ledger.Result `json:"tests,omitempty"`
+	Stdout            string          `json:"stdout_log,omitempty"`
+	Stderr            string          `json:"stderr_log,omitempty"`
+	OmittedPackages   []string        `json:"omitted_packages,omitempty"`
+	Shards            []shardTiming   `json:"shards,omitempty"`
+	Environment       []string        `json:"environment,omitempty"`
+	ExpectedMeterJobs []string        `json:"expected_meter_jobs,omitempty"`
 }
 
 type shardTiming struct {
@@ -53,8 +56,9 @@ type shardTiming struct {
 	CPUSeconds float64 `json:"cpu_seconds"`
 	MemoryPeak int64   `json:"memory_peak_bytes"`
 	// Light is true for a shard that held no compiler slot.
-	Light bool  `json:"light,omitempty"`
-	CPUs  []int `json:"cpus,omitempty"`
+	Light bool   `json:"light,omitempty"`
+	CPUs  []int  `json:"cpus,omitempty"`
+	Lane  string `json:"lane,omitempty"`
 	Swap  *struct {
 		InPages  uint64 `json:"in_pages"`
 		OutPages uint64 `json:"out_pages"`
@@ -84,22 +88,23 @@ func lightOverLimit(leg inventoryLeg, shards []shardTiming) string {
 }
 
 type fullRecord struct {
-	Schema     string                  `json:"schema"`
-	Run        string                  `json:"run"`
-	Anchor     string                  `json:"anchor,omitempty"`
-	Slot       string                  `json:"slot,omitempty"`
-	Legs       []legResult             `json:"legs"`
-	Maps       string                  `json:"maps"`
-	MapResults []MapResult             `json:"map_results,omitempty"`
-	Shadow     []ShadowLegDecision     `json:"shadow_decisions,omitempty"`
-	Fresh      bool                    `json:"everything_ran_fresh"`
-	Cold       bool                    `json:"cold"`
-	Complete   bool                    `json:"complete"`
-	AuditStore string                  `json:"audit_store,omitempty"`
-	AuditSeed  *uint64                 `json:"audit_seed,omitempty"`
-	AuditTests []AuditCandidate        `json:"audit_tests,omitempty"`
-	Exact      *ExactAdmissionEvidence `json:"exact_admission,omitempty"`
-	Profile    string                  `json:"exact_profile_sha256,omitempty"`
+	Schema        string                  `json:"schema"`
+	Run           string                  `json:"run"`
+	Anchor        string                  `json:"anchor,omitempty"`
+	Slot          string                  `json:"slot,omitempty"`
+	Legs          []legResult             `json:"legs"`
+	Maps          string                  `json:"maps"`
+	MapResults    []MapResult             `json:"map_results,omitempty"`
+	Shadow        []ShadowLegDecision     `json:"shadow_decisions,omitempty"`
+	Fresh         bool                    `json:"everything_ran_fresh"`
+	Cold          bool                    `json:"cold"`
+	Complete      bool                    `json:"complete"`
+	AuditStore    string                  `json:"audit_store,omitempty"`
+	AuditSeed     *uint64                 `json:"audit_seed,omitempty"`
+	AuditTests    []AuditCandidate        `json:"audit_tests,omitempty"`
+	Exact         *ExactAdmissionEvidence `json:"exact_admission,omitempty"`
+	Profile       string                  `json:"exact_profile_sha256,omitempty"`
+	FinalControls []string                `json:"exact_final_controls,omitempty"`
 }
 
 var errColdPending = errors.New("another cold run is pending")
@@ -109,14 +114,18 @@ var errColdPending = errors.New("another cold run is pending")
 func runPlan(ctx context.Context, opts Options, services verify.Services,
 	inventory tierInventory, raw []byte,
 ) (code int, returnErr error) {
+	exact := opts.ExactCold
 	var admission ExactAdmission
-	if opts.ExactCold != nil {
+	var exactScope verifyexec.Executor
+	if exact != nil {
 		var ok bool
 		admission, ok = services.Executor.(ExactAdmission)
-		if !ok || opts.ExactCold.RunShards == nil {
-			return refuse(opts.Output, errors.New("exact admission or live-only shard routing unavailable"))
+		if !ok || exact.Placement == nil {
+			return refuse(opts.Output, errors.New("exact admission or typed placement unavailable"))
 		}
-		services.Executor = exactNoSwap{admission}
+		exactScope = exactNoSwap{admission}
+		services.Executor = exactLane{exactScope, exact.Placement.Setup.ID}
+		exact.quiet = &exactQuiet{begin: admission.BeginQuiet}
 	}
 	var decoded tierInventory
 	if err := strictjson.DecodeExtensible(raw, &decoded, strictjson.UnlimitedLimits()); err != nil ||
@@ -213,7 +222,6 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		Status: "incomplete", Started: started, Unchecked: "full plan did not complete"}
 	record := fullRecord{Schema: "tetra.verify.full-result.v1", Run: runID,
 		Fresh: true, Cold: opts.Cold, Maps: "not run", Legs: []legResult{}}
-	exact := opts.ExactCold
 	if exact != nil {
 		receipt.Started = exact.Started.UTC()
 		receipt.SoakForm = "historical-exact"
@@ -453,7 +461,11 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 			outcome.result, outcome.results, outcome.err = runLiveOnly(ctx, services.Executor,
 				runID, opts.Root, lease.Path(), scratch, runPath, env, inventory.LiveOnly, leg)
 		} else {
-			outcome.result, outcome.results, outcome.err = runLeg(ctx, services.Executor, runID,
+			executor := services.Executor
+			if exact != nil && leg.Kind == "sharded" {
+				executor = exactScope
+			}
+			outcome.result, outcome.results, outcome.err = runLeg(ctx, executor, runID,
 				lease.Path(), scratch, runPath, env, leg, plans[leg.ID])
 		}
 		return outcome
@@ -463,6 +475,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	// keeps the legs in one line.
 	var suite, others []inventoryLeg
 	whole := false
+	requiredJobs := []string{"tool versions", "go toolchain path", "go launcher path"}
 	for _, leg := range inventory.Legs {
 		if leg.Class == "separate" || leg.Kind == "maps" || leg.Kind == "live" {
 			continue
@@ -504,7 +517,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		}
 		return outcome.result, outcome.results, outcome.err
 	}
-	for _, leg := range inventory.Legs {
+	for _, leg := range executionLegs(inventory.Legs, exact != nil) {
 		if leg.Class == "separate" {
 			continue
 		}
@@ -515,6 +528,22 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		}
 		if leg.Kind == "live" {
 			liveLeg = leg
+			if exact != nil {
+				result, results, err := fetch(leg)
+				result.Tests = results
+				legTests[result.ID] = results
+				record.Legs = append(record.Legs, result)
+				if err != nil || result.Status != "passed" {
+					return 2, errors.Join(err, fmt.Errorf("exact live leg did not pass: %s", result.Detail))
+				}
+				if err := requireExactLive(inventory.LiveOnly, results); err != nil {
+					return 2, err
+				}
+				for _, test := range results {
+					mergeTestResult(tests, test)
+				}
+				requiredJobs = append(requiredJobs, leg.ID)
+			}
 			continue
 		}
 		if replaceMerge && leg.ID == "merge.go" {
@@ -579,21 +608,23 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 				return 2, fmt.Errorf("exact leg %s did not pass: %s", leg.ID, result.Detail)
 			}
 		}
+		if exact != nil && result.Status == "passed" {
+			if leg.Kind == "sharded" {
+				requiredJobs = append(requiredJobs, result.ExpectedMeterJobs...)
+			} else {
+				requiredJobs = append(requiredJobs, leg.ID)
+			}
+		}
 		if result.Status == "incomplete" {
 			incomplete = true
 			receipt.Warnings = append(receipt.Warnings, result.ID+": "+result.Detail)
 		}
 	}
-	if len(inventory.LiveOnly) != 0 {
+	if exact == nil && len(inventory.LiveOnly) != 0 {
 		result, results, runErr := fetch(liveLeg)
 		result.Tests = results
 		legTests[result.ID] = results
 		record.Legs = append(record.Legs, result)
-		if exact != nil && result.Status == "passed" {
-			if err := requireExactLive(inventory.LiveOnly, results); err != nil {
-				return 2, err
-			}
-		}
 		if len(result.Environment) != 0 {
 			receipt.Warnings = append(receipt.Warnings,
 				"live-only environment: "+strings.Join(result.Environment, ", "))
@@ -806,10 +837,23 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		return 2, err
 	}
 	if opts.Cold || len(candidates) != 0 {
-		finalScratch, err := scratchDigests(ctx, services.Executor, runID, lease.Path(), moduleCache,
+		executor := services.Executor
+		var finalJobs *exactFinalJobs
+		if exact != nil {
+			finalJobs = &exactFinalJobs{Executor: exactLane{exactScope, exact.Placement.Quiet[0].ID}}
+			executor = finalJobs
+		}
+		finalScratch, err := scratchDigests(ctx, executor, runID, lease.Path(), moduleCache,
 			pinnedModule, env)
 		if err != nil || finalScratch != scratchID {
 			return 2, errors.Join(errors.New("Go scratch inputs changed during the run"), err)
+		}
+		if exact != nil {
+			if !slices.Equal(finalJobs.done, ExactFinalControlIDs()) {
+				return 2, errors.New("exact finalization did not produce the two identity controls")
+			}
+			record.FinalControls = finalJobs.done
+			requiredJobs = append(requiredJobs, finalJobs.done...)
 		}
 	}
 	if len(candidates) != 0 {
@@ -829,7 +873,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		return 2, fmt.Errorf("release slot: %w", err)
 	}
 	if exact != nil {
-		evidence, err := admission.ExactEvidence(ctx)
+		evidence, err := admission.ExactEvidence(ctx, runPath, requiredJobs)
 		record.Exact = &evidence
 		if err != nil {
 			return 2, err
