@@ -43,7 +43,8 @@ run_tetra() {
 }
 
 go_test() {
-  go test -buildvcs=false "$@"
+  GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+    go test -buildvcs=false "$@"
 }
 
 check_pair() {
