@@ -201,7 +201,15 @@ scripts/ci/verify run-quick --base BASE --head HEAD
 ```
 
 This supports body-only edits in one existing, ordinary Go test file under
-`internal/`. The test names must already exist, be unambiguous, and not be
+`internal/` or in the reviewed Go-only packages `compiler/actorwire` and
+`tools/internal/reportdecode`. The additional packages must belong to the
+base test inventory and resolve to their pinned workspace module, active
+test files, and reviewed Go import closure in the sealed slot. Native,
+embedded, or unreviewed package inputs require broader coverage. Other
+compiler, CLI, and tools packages remain plan-only; in particular CLI
+setup can depend on compiler runtime and trust inputs.
+
+The test names must already exist, be unambiguous, and not be
 referenced elsewhere in the package. The rest of the file and tree must be
 unchanged. A custom `TestMain`, helper or fixture edits, inactive or
 live-only tests, and unsupported inputs require broader coverage. The
@@ -217,6 +225,12 @@ The command never falls back to a package-wide or full run. The quick
 profile core and broad Go check remain outstanding, along with full,
 historical exact, Unicode, CI and release requirements. The fixed scope
 does not imply a five-minute guarantee.
+
+Before relying on advisory selection beyond local feedback, compare it with
+the unchanged required profiles on the same pinned trees in shadow. Track
+missed required signals, executed checks, applicable skips and exceptions,
+and time to the first useful result; a count of named tests isn't parity.
+Do not change required checks or publish release status from this command.
 
 To see which tests exercised a compiler Go function, name the file and function:
 
