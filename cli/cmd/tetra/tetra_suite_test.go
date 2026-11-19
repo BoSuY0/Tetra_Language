@@ -15633,6 +15633,32 @@ func TestTargetsCommandJSONMarksWASIRunUnsupportedWhenRunnerMissing(t *testing.T
 	}
 }
 
+func TestTargetsCommandJSONRejectsWebRunnerWhenProbeFails(t *testing.T) {
+	const browser = "/usr/bin/chromium"
+	restore := stubLookPath(func(name string) (string, error) {
+		switch name {
+		case "chromium":
+			return browser, nil
+		case "node":
+			return "/usr/bin/node", nil
+		default:
+			return "", exec.ErrNotFound
+		}
+	})
+	defer restore()
+	webRunnerProbe = func(string) error { return fmt.Errorf("headless unavailable") }
+
+	web := targetMetaForTest(t, targetsJSONForTest(t), "wasm32-web")
+	if web.BuildOnly || web.RunMode != "web_runner" || web.RunSupported || web.RunRunner != "" {
+		t.Fatalf("wasm32-web metadata after failed probe with Node available = %#v", web)
+	}
+	if !strings.Contains(web.RunUnsupportedReason, "browser runner unavailable") ||
+		!strings.Contains(web.RunUnsupportedReason, browser+" failed headless probe") {
+		t.Fatalf("wasm32-web unsupported reason = %q, want browser probe failure",
+			web.RunUnsupportedReason)
+	}
+}
+
 func TestTargetsCommandTOON(t *testing.T) {
 	var report targetsJSONReportForTest
 	raw := runCLITOONStdout(t, []string{"targets", "--format=toon"}, 0, &report)
