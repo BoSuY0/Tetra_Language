@@ -35,7 +35,8 @@ run_tetra() {
   else
     if [[ -z "$tetra_bin" ]]; then
       tetra_bin="$tmp_dir/tetra"
-      go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+      GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+        go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
     fi
     "$tetra_bin" "$@"
   fi
