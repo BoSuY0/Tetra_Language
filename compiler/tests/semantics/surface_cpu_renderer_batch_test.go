@@ -27,7 +27,7 @@ type surfaceFixtureSource struct {
 	text string
 }
 
-const surfaceBatchSize = 12
+const surfaceBatchSize = 24
 
 type surfaceFixtureBuild struct {
 	path string
