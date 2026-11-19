@@ -65,11 +65,12 @@ func planFull(root string, args []string, out, diagnostic io.Writer) int {
 	head := fs.String("head", "", "exact candidate commit ID")
 	attempt := fs.String("attempt", "", "retained attempt ID")
 	printContract := fs.Bool("print-contract", false, "print the approved contract instead of a plan")
+	nested := fs.Bool("nested", false, "include the approved nested inventory in a v3 plan")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 4
 	}
 	if !fullObjectID.MatchString(*approved) ||
-		(*printContract && (*head != "" || *attempt != "")) ||
+		(*printContract && (*head != "" || *attempt != "" || *nested)) ||
 		(!*printContract && (!fullObjectID.MatchString(*head) || !fullAttemptID.MatchString(*attempt))) {
 		fmt.Fprintln(diagnostic, "plan-full requires --approved SHA and either --print-contract"+
 			" or --head SHA --attempt ID")
@@ -88,7 +89,23 @@ func planFull(root string, args []string, out, diagnostic io.Writer) int {
 			fmt.Fprintln(diagnostic, "full plan incomplete:", err)
 			return 2
 		}
-		value = plan
+		if *nested {
+			inventory, err := readNestedInventory(
+				ctx, root, contract.ApprovedCommit, contract.ApprovedTree, contract.Profile,
+				contract.Platform,
+			)
+			if err == nil {
+				err = requireNestedRevisions(ctx, root, plan.CandidateTree, inventory)
+			}
+			if err != nil {
+				fmt.Fprintln(diagnostic, "nested full plan incomplete:", err)
+				return 2
+			}
+			plan.Schema = testallplan.SchemaV3
+			value = testallplan.NestedPlan{Plan: plan, NestedInventory: inventory}
+		} else {
+			value = plan
+		}
 	}
 	if err := json.NewEncoder(out).Encode(value); err != nil {
 		fmt.Fprintln(diagnostic, "write full plan:", err)

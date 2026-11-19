@@ -163,6 +163,8 @@ func run(args []string) int {
 		return planQuick(root, args[1:], os.Stdout, os.Stderr)
 	case "plan-full":
 		return planFull(root, args[1:], os.Stdout, os.Stderr)
+	case "nested-inventory":
+		return printNestedInventory(root, args[1:], os.Stdout, os.Stderr)
 	case "run-quick":
 		return runQuick(root, args[1:], invocationStarted, os.Stdout, os.Stderr)
 	case "coverage":
@@ -238,7 +240,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       verify recover-slot <1-4>")
 	fmt.Fprintln(os.Stderr, "       verify explain <file-or-function>")
 	fmt.Fprintln(os.Stderr, "       verify plan-quick --base REF --head REF")
-	fmt.Fprintln(os.Stderr, "       verify plan-full --approved SHA --head SHA --attempt ID")
+	fmt.Fprintln(os.Stderr,
+		"       verify plan-full --approved SHA --head SHA --attempt ID [--nested]")
+	fmt.Fprintln(os.Stderr, "       verify nested-inventory --approved SHA --profile PROFILE")
 	fmt.Fprintln(os.Stderr, "       verify run-quick --base REF --head REF")
 	fmt.Fprintln(os.Stderr, "       verify coverage <compiler-package/TestName>")
 	fmt.Fprintln(os.Stderr, "       verify memory <run> <test-id> | verify rank")

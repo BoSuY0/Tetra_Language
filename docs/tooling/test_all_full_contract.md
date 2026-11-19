@@ -64,3 +64,47 @@ outside v2. They retain their existing entrypoints and checks. A profile needs
 its own independently approved inputs and evidence boundaries before it can
 use this contract. A digest binds bytes, not the identity or authority of
 whoever selected the commits, built the verifier, or observed execution.
+
+## Approved nested inventory
+
+`verify plan-full --nested` emits `tetra.test-all.shadow-plan.v3`, adding an
+approved inventory to the same full wrapper binding. This is opt-in: v2
+output and the existing comparator are unchanged. Do not strip the nested
+field or downgrade to v2 if the requested comparison needs child evidence.
+
+```sh
+verify plan-full --approved "$approved_sha" --head "$candidate_sha" \
+  --attempt "$attempt_id" --nested >expected-nested-plan.json
+verify nested-inventory --approved "$approved_sha" --profile historical-exact-memory
+```
+
+The nested model carries `families[]` with a parent step, protocol, pinned Git
+inputs, and `revision_sha256` (the SHA-256 of its compact JSON with that field
+empty). A required child is named by its exact ID, target and result mode;
+native report children also name their artifact. The inventory is expected
+metadata, never terminal evidence. A wrapper PASS or a child-supplied name or
+version does not satisfy any child. Compare against the independently retained
+v3 plan; the nested revision does not authenticate evidence. Any
+`unresolved` entries leave that profile's proof incomplete.
+
+- `separate.test-all-full` requires nine native suite reports and four named
+  cgo-on refusal tests underneath the canonical repository gate. The four
+  native pending cases are explicit dispositions, not successes. A build is
+  not a suite report. The validator's required case sets are not closed case
+  rosters, so native case totals, cgo subtests and broad Go discovery remain
+  unresolved here.
+- `cold.sharded-historical-soaks` and `historical-exact-memory` describe
+  the same 36 approved leaf IDs with different protocols. The former uses
+  `TETRA_MEMORY_SOAK_TIER=light`; the latter uses the historical empty value
+  and requires the exact-memory protocol, not a light terminal. The catalog
+  does not admit either workload or claim coverage for the other cold legs.
+- `unicode17-release-conformance` is the independent opt-in whole-file scope,
+  not every release or verify profile. It selects the two whole-corpus runs
+  and their ten named negative-control terminals, with the exhaustive switch
+  set to `1` and Bidi range overrides empty. The approved verify skip policy
+  outside that opt-in is unchanged. Dynamic batch inventory remains unresolved.
+
+`nested-inventory` reads pinned Git inputs only. Unknown profiles and hosts
+return an incomplete error, and neither command discovers all active Go
+packages or dynamic subtests from source scans. No current evidence writer or
+protected consumer is activated by generating these files.
