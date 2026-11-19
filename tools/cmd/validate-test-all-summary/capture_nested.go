@@ -176,6 +176,13 @@ func runNestedCapture(args []string, diagnostic io.Writer) int {
 		err = confirmNativeReports(report, state, args[2])
 	case args[0] == "nested-cgo" && len(args) >= 6:
 		err = captureCGOTerminals(report, state, args[2], args[3], args[4], args[5:])
+	case args[0] == "nested-go-enabled" && len(args) == 2:
+		roster, planned := canonicalGoRoster(state)
+		if !planned || roster == nil {
+			return 2
+		}
+	case args[0] == "nested-go" || args[0] == "nested-go-unresolved":
+		err = captureCanonicalGo(state, args[0], args[2:])
 	default:
 		err = errors.New("invalid nested capture operation")
 	}
