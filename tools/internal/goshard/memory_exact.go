@@ -22,6 +22,9 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 		return fmt.Errorf("exact Tetra memory tests require Linux amd64")
 	}
 	limit := min(8, max(1, runtime.NumCPU()/4))
+	if opts.SealedPlacement != nil {
+		limit = 8
+	}
 	if raw, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_SLOTS"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {

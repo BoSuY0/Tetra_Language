@@ -62,6 +62,17 @@ func Discover(ctx context.Context, opts Options, patterns []string) ([]Discovere
 	if !filepath.IsAbs(opts.Root) || len(patterns) == 0 || opts.Executor == nil {
 		return nil, fmt.Errorf("discovery requires a sealed root, patterns and executor")
 	}
+	if opts.SealedPlacement != nil {
+		if opts.Class != "cold" || opts.ExactMemorySlots < 1 {
+			return nil, fmt.Errorf("placed discovery requires exact slots and a cold executor")
+		}
+		plan, err := bindSealedPlacement(*opts.SealedPlacement, opts.ExactMemorySlots,
+			"/sys/devices/system/cpu")
+		if err != nil {
+			return nil, err
+		}
+		opts.SealedPlacement = &plan
+	}
 	packages, err := listPackages(ctx, opts.Root, patterns, opts)
 	if err != nil {
 		return nil, err

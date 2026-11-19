@@ -108,8 +108,11 @@ func parseCPUList(value string) ([]int, error) {
 				return nil, fmt.Errorf("invalid CPU list %q", value)
 			}
 		}
-		for cpu := first; cpu <= last; cpu++ {
+		for cpu := first; ; cpu++ {
 			cpus = append(cpus, cpu)
+			if cpu == last {
+				break
+			}
 		}
 	}
 	return cpus, nil

@@ -18,6 +18,10 @@ type sealedLiveTest struct {
 // shard run. The caller must authenticate the sealed executor and reconcile
 // the required_live dispositions against fresh live results.
 func RunSealedExact(opts Options, liveIDs []string) error {
+	return runSealedExact(opts, liveIDs, "/sys/devices/system/cpu")
+}
+
+func runSealedExact(opts Options, liveIDs []string, sysfs string) error {
 	if opts.ExactMemorySlots <= 0 || opts.Executor == nil || opts.Class != "cold" {
 		return fmt.Errorf("sealed exact runs require exact slots and a supplied cold executor")
 	}
@@ -27,6 +31,17 @@ func RunSealedExact(opts Options, liveIDs []string) error {
 	if len(liveIDs) != sealedExactLiveCount {
 		return fmt.Errorf("sealed exact runs require exactly %d live-only IDs", sealedExactLiveCount)
 	}
+	if opts.SealedPlacement == nil || !opts.PipelineExact {
+		return fmt.Errorf("sealed exact runs require an explicit placement plan and the exact pipeline")
+	}
+	if opts.BeforeSealedQuiet == nil {
+		return fmt.Errorf("sealed exact runs require the outer pre-quiet callback")
+	}
+	plan, err := bindSealedPlacement(*opts.SealedPlacement, opts.ExactMemorySlots, sysfs)
+	if err != nil {
+		return err
+	}
+	opts.SealedPlacement = &plan
 	return run(opts, liveIDs)
 }
 

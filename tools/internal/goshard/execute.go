@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -64,17 +65,15 @@ func jobEnv(opts Options) []string {
 	return os.Environ()
 }
 
-func executeJob(ctx context.Context, opts Options, name, dir string, argv, env []string,
-	memory int, budget float64, stdout, stderr io.Writer,
-) (verifyexec.Outcome, error) {
-	return executeWeighted(ctx, opts, 1, name, dir, argv, env, memory, budget, stdout, stderr)
-}
-
 // executeWeighted runs one job that holds weight compiler slots; zero holds none.
-func executeWeighted(ctx context.Context, opts Options, weight int, name, dir string,
-	argv, env []string, memory int, budget float64, stdout, stderr io.Writer,
+func executeWeighted(ctx context.Context, opts Options, lane *SealedLane, weight int,
+	name, dir string, argv, env []string, memory int, budget float64, stdout, stderr io.Writer,
 ) (verifyexec.Outcome, error) {
 	executor := opts.Executor
+	if (opts.SealedPlacement == nil) != (lane == nil) || lane != nil && executor == nil {
+		return verifyexec.Outcome{}, fmt.Errorf("%w: missing executor or lane for %s",
+			errSealedPlacement, name)
+	}
 	if executor == nil {
 		executor = verifyexec.Direct{}
 	}
@@ -82,12 +81,33 @@ func executeWeighted(ctx context.Context, opts Options, weight int, name, dir st
 	if class == "" {
 		class = "interactive"
 	}
-	outcome, err := executor.Run(ctx, verifyexec.Job{RunKey: opts.RunKey, Name: name,
+	job := verifyexec.Job{RunKey: opts.RunKey, Name: name,
 		Class: class, Argv: argv, Dir: dir, Env: env, CompilerWeight: weight,
 		MemoryMiB: memory, CPUBudgetSeconds: budget, Stdout: stdout, Stderr: stderr,
-		NoSwap: opts.noSwap})
+		NoSwap: opts.noSwap}
+	if lane != nil {
+		job.ExactLane = lane.ID
+	}
+	outcome, err := executor.Run(ctx, job)
+	if lane != nil {
+		if err == nil {
+			phase := "work"
+			if slices.ContainsFunc(opts.SealedPlacement.Quiet, func(q SealedLane) bool {
+				return q.ID == lane.ID
+			}) {
+				phase = "quiet"
+			}
+			err = checkPlacedReceipt(lane, job, phase, outcome)
+		}
+		if err != nil {
+			return outcome, fmt.Errorf("%w: %s: %w", errSealedPlacement, name, err)
+		}
+	}
 	if err == nil && outcome.CPUBudgetExceeded {
 		err = fmt.Errorf("CPU budget exceeded after %.3f seconds", outcome.CPUSeconds)
+		if lane != nil {
+			return outcome, fmt.Errorf("%w: %s: %w", errSealedPlacement, name, err)
+		}
 	}
 	if err == nil && outcome.ExitCode != 0 {
 		err = fmt.Errorf("exit status %d", outcome.ExitCode)
@@ -99,7 +119,11 @@ func listPackages(ctx context.Context, root string, patterns []string,
 	opts Options) ([]goPackage, error) {
 	args := append([]string{"list", "-json"}, patterns...)
 	var stdout, stderr bytes.Buffer
-	_, err := executeJob(ctx, opts, "go list", root, append([]string{"go"}, args...),
+	var lane *SealedLane
+	if opts.SealedPlacement != nil {
+		lane = &opts.SealedPlacement.Setup
+	}
+	_, err := executeWeighted(ctx, opts, lane, 1, "go list", root, append([]string{"go"}, args...),
 		jobEnv(opts), 1024, 0, &stdout, &stderr)
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
@@ -177,7 +201,7 @@ func goListFrames(data []byte) ([][]byte, error) {
 // compiles the packages, so the per-package builds that follow only link. A
 // failure is not attributed here: the caller then vets package by package.
 func vetAll(ctx context.Context, root, out string, opts Options, patterns []string,
-	slots int, mask []int,
+	slots int, mask []int, lane *SealedLane,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
@@ -188,7 +212,7 @@ func vetAll(ctx context.Context, root, out string, opts Options, patterns []stri
 	defer log.Close()
 	args := append([]string{"go", "vet", fmt.Sprintf("-p=%d", slots)}, vetAnalyzers...)
 	argv := maskedCommand(mask, append(args, patterns...))
-	_, err = executeWeighted(ctx, opts, slots, "vet all", root, argv,
+	_, err = executeWeighted(ctx, opts, lane, slots, "vet all", root, argv,
 		jobEnv(opts), 2048*slots, 0, log, log)
 	return err
 }
@@ -221,7 +245,7 @@ func prepareAll(ctx context.Context, root, out, binaryDir string, opts Options, 
 			for _, job := range jobs {
 				packages = append(packages, job.Package.ImportPath)
 			}
-			vetted = vetAll(ctx, root, out, opts, packages, slots, nil) == nil
+			vetted = vetAll(ctx, root, out, opts, packages, slots, nil, nil) == nil
 		}
 	}
 	// After the shared vet, a preparation job is one Go build of a test binary.
@@ -270,18 +294,22 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 		args = append(args, "-cover", "-coverpkg="+cover)
 	}
 	args = append(args, job.Package.ImportPath)
-	_, buildErr := executeWeighted(ctx, opts, weight, "build "+job.Package.ImportPath, root,
+	_, buildErr := executeWeighted(ctx, opts, job.lane, weight, "build "+job.Package.ImportPath, root,
 		maskedCommand(job.Mask, append([]string{"go"}, args...)), jobEnv(opts), job.RSSMiB, 0, log, log)
 	var vetErr error
-	if !vetted && buildSlots == 0 {
+	if !vetted && buildSlots == 0 && !errors.Is(buildErr, errSealedPlacement) {
 		vetArgs := append([]string{"vet", "-p=1"}, vetAnalyzers...)
 		vetArgs = append(vetArgs, job.Package.ImportPath)
 		argv := maskedCommand(job.Mask, append([]string{"go"}, vetArgs...))
-		_, vetErr = executeWeighted(ctx, opts, slotNeed(job), "vet "+job.Package.ImportPath, root,
-			argv, jobEnv(opts), job.RSSMiB, 0, log, log)
+		_, vetErr = executeWeighted(ctx, opts, job.lane, slotNeed(job),
+			"vet "+job.Package.ImportPath, root, argv, jobEnv(opts), job.RSSMiB, 0, log, log)
 	}
 	if buildErr != nil || vetErr != nil {
-		result.Err = fmt.Errorf("build=%v vet=%v (see %s)", buildErr, vetErr, logPath)
+		if errors.Is(buildErr, errSealedPlacement) || errors.Is(vetErr, errSealedPlacement) {
+			result.Err = errors.Join(buildErr, vetErr)
+		} else {
+			result.Err = fmt.Errorf("build=%v vet=%v (see %s)", buildErr, vetErr, logPath)
+		}
 		return result
 	}
 	if len(job.Package.TestGoFiles)+len(job.Package.XTestGoFiles) == 0 {
@@ -293,8 +321,8 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 	}
 	var output bytes.Buffer
 	listArgs := maskedCommand(job.Mask, []string{binary, "-test.list=."})
-	_, listErr := executeWeighted(ctx, opts, min(slotNeed(job), 1), "list "+job.Package.ImportPath,
-		job.Package.Dir, listArgs, envWith(jobEnv(opts), changes),
+	_, listErr := executeWeighted(ctx, opts, job.lane, min(slotNeed(job), 1),
+		"list "+job.Package.ImportPath, job.Package.Dir, listArgs, envWith(jobEnv(opts), changes),
 		job.RSSMiB, 0, &output, &output)
 	if listErr != nil {
 		_, _ = log.Write(output.Bytes())
@@ -383,9 +411,14 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if job.Package.ImportPath == tetraMemoryPackage {
 		changes["TETRA_MEMORY_SOAK_SLOTS"] = "1"
 		if job.Soak {
-			changes["TETRA_MEMORY_SOAK_SLOTS"] = fmt.Sprint(len(job.Mask))
+			native := job.Mask
+			if job.lane != nil {
+				native = job.lane.CPUs
+				args = append(args, fmt.Sprintf("-test.parallel=%d", len(native)))
+			}
+			changes["TETRA_MEMORY_SOAK_SLOTS"] = fmt.Sprint(len(native))
 			if opts.PipelineExact {
-				changes["TETRA_MEMORY_SOAK_CPU_MASK"] = maskKey(job.Mask)
+				changes["TETRA_MEMORY_SOAK_CPU_MASK"] = maskKey(native)
 			}
 		}
 	}
@@ -431,7 +464,7 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if opts.PipelineExact {
 		argv = maskedCommand(job.Mask, argv)
 	}
-	outcome, err := executeWeighted(shardCtx, opts, weight, fmt.Sprintf("shard %s:%d",
+	outcome, err := executeWeighted(shardCtx, opts, job.lane, weight, fmt.Sprintf("shard %s:%d",
 		job.Package.ImportPath, job.Index), job.Package.Dir, argv,
 		shardEnv, job.RSSMiB, job.CPUBudgetSeconds,
 		io.MultiWriter(stream, output), stream)
