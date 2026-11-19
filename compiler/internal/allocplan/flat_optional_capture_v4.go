@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/physicalabi"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
@@ -70,7 +72,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		verified[fn.Name] = fn
 	}
 	for _, fn := range prog.Funcs {
-		row, applicable, err := flatOptionalCaptureSourceV4(frames[fn.Name], frames, checked.Types, fn)
+		row, applicable, err := flatOptionalCaptureSourceV4(frames[fn.Name], frames, checked, fn)
 		if err != nil {
 			return flatOptionalErrorV4(fn.Name, err.Error())
 		}
@@ -145,7 +147,7 @@ func functionPlanByNameFlatOptionalV4(p *Plan, name string) *FunctionPlan {
 
 func flatOptionalCaptureSourceV4(
 	checked *semantics.CheckedFunc, frames map[string]*semantics.CheckedFunc,
-	types map[string]*semantics.TypeInfo, fn plir.Function,
+	program *semantics.CheckedProgram, fn plir.Function,
 ) (flatOptionalCaptureV4, bool, error) {
 	var row flatOptionalCaptureV4
 	if checked == nil || checked.Decl == nil || !checked.ExplicitMemoryRuntimeV2 ||
@@ -227,13 +229,26 @@ func flatOptionalCaptureSourceV4(
 		return row, false, nil
 	}
 
+	callerABI, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
+		checked.Name, program.FuncSigs[checked.Name], program.Types, program.ReleaseDescriptors,
+	)
+	if err != nil || !flatOptionalMemoryOnlyABIV4(callerABI, 1, 0) {
+		return row, false, nil
+	}
+	producerABI, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
+		callee.Name, program.FuncSigs[callee.Name], program.Types, program.ReleaseDescriptors,
+	)
+	if err != nil || !flatOptionalMemoryOnlyABIV4(producerABI, 2, 1) {
+		return row, false, nil
+	}
+
 	disagree := errors.New("checked source disagrees with verified release capture")
 	ops := fn.Ops
 	if len(ops) != 8 || len(fn.Blocks) != 1 ||
 		len(fn.Blocks[0].Ops) != len(ops) || !fn.Blocks[0].Entry || !fn.Blocks[0].Exit {
 		return row, false, disagree
 	}
-	info := types["[]([]u8?)"]
+	info := program.Types["[]([]u8?)"]
 	if info == nil {
 		return row, false, disagree
 	}
@@ -262,7 +277,9 @@ func flatOptionalCaptureSourceV4(
 		ops[1].CallDispatch != plir.CallDispatchDirect || ops[1].CallTarget != callee.Name ||
 		len(ops[1].Inputs) != 0 ||
 		ops[2].Kind != plir.OpAggregate || ops[7].Kind != plir.OpReturn ||
-		ops[1].LogicalCallABIDigest == "" || len(fn.CleanupPlan) != 1 ||
+		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
+		ops[1].CallContractDigest != producerABI.LogicalFunctionContractDigest ||
+		ops[1].LogicalCallABIDigest != producerABI.LogicalDigest || len(fn.CleanupPlan) != 1 ||
 		len(fn.ReleaseBindings) != 4 {
 		return row, false, disagree
 	}
@@ -311,10 +328,22 @@ func flatOptionalCaptureSourceV4(
 		ops[3].ReleaseUses[0].BindingID != member.ID || len(ops[5].ReleaseUses) != 1 {
 		return row, false, disagree
 	}
-	row.function, row.callee, row.abi = fn.Name, callee.Name, ops[1].LogicalCallABIDigest
+	row.function, row.callee, row.abi = fn.Name, callee.Name, producerABI.LogicalDigest
 	row.locals.Function, row.length = fn.Name, length
 	row.memberSize = size
 	return row, true, nil
+}
+
+func flatOptionalMemoryOnlyABIV4(abi *callabi.LinuxX64CallABIV3, values, tokens int) bool {
+	return abi != nil && abi.RequiresMemDomain && abi.MemoryDomainSlot == 0 &&
+		abi.AllocatorAuthoritySlot == 1 && !abi.RequiresPrivacyContext &&
+		len(abi.RawPointerBounds) == 0 && len(abi.ParamTokenSlots) == 0 &&
+		abi.SourceParamCount == 0 && abi.ParamValueSlots == 0 &&
+		abi.PhysicalParamSlots == callabi.LinuxX64MemoryBindingSlotCountV3 &&
+		abi.SourceValueBaseSlot == abi.PhysicalParamSlots &&
+		abi.SRetFrame == nil && !abi.Throws && abi.InoutValueSlots == 0 &&
+		abi.ResultValueSlots == values && abi.ResultSlotCount == values+tokens &&
+		len(abi.OwnerTokens.Lanes) == tokens
 }
 
 func flatOptionalConstV4(expr frontend.Expr) (int32, bool) {

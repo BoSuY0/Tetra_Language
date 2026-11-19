@@ -3,6 +3,7 @@ package opt_test
 import (
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
@@ -10,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/opt"
+	"tetra_language/compiler/internal/physicalabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/validation"
 )
@@ -25,19 +27,7 @@ func main() -> Int uses alloc, mem:
     xs[1] = empty
     return xs.len - 2
 `
-	file, err := frontend.ParseFile([]byte(source), "optional.tetra")
-	if err != nil {
-		t.Fatal(err)
-	}
-	checked, err := semantics.CheckWorldOpt(&module.World{
-		EntryModule: file.Module, Files: []*frontend.FileAST{file},
-		ByModule: map[string]*frontend.FileAST{file.Module: file},
-	}, semantics.CheckOptions{
-		RequireMain: true, CanonicalAggregateReleaseV1: true, ExplicitMemoryRuntimeV2: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	checked := checkFlatOptionalCaptureSourceV4(t, source)
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{Target: "linux-x64"})
 	if err != nil {
 		t.Fatal(err)
@@ -102,4 +92,93 @@ func main() -> Int uses alloc, mem:
 	if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestFlatOptionalCaptureLeavesCombinedABIV4(t *testing.T) {
+	const source = `func fetch() -> []u8
+uses alloc, mem, privacy
+privacy:
+    return core.make_u8(4)
+func main() -> Int
+uses alloc, mem, privacy
+privacy:
+    var a: []([]u8?) = core.collection_new<[]u8?>(2)
+    let x: []u8? = fetch()
+    a[0] = x
+    let y: []u8? = none
+    a[1] = y
+    return a.len - 2
+`
+	checked := checkFlatOptionalCaptureSourceV4(t, source)
+	wantSlots := callabi.LinuxX64MemoryBindingSlotCountV3 + callabi.LinuxX64PrivacyContextSlotCountV3
+	for _, name := range []string{"main", "fetch"} {
+		abi, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
+			name, checked.FuncSigs[name], checked.Types, checked.ReleaseDescriptors,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if abi == nil || !abi.RequiresMemDomain || !abi.RequiresPrivacyContext ||
+			abi.PhysicalParamSlots != wantSlots {
+			t.Fatalf("%s did not select the combined checked ABI: %+v", name, abi)
+		}
+	}
+	state, err := memorypipeline.Build(checked, memorypipeline.Options{Target: "linux-x64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Plan.HasFlatOptionalCapturesV4() {
+		t.Fatal("the Memory-only capture obligation attached to a combined ABI")
+	}
+	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{
+		Target: "linux-x64", CanonicalReleaseLowering: true, PhysicalOwnerTokenABI: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames, directCalls := 0, 0
+	for _, fn := range result.Program.Funcs {
+		if fn.Name != "main" && fn.Name != "fetch" {
+			continue
+		}
+		frames++
+		if fn.ParamSlots != wantSlots {
+			t.Fatalf("%s lowered with %d parameters, want %d", fn.Name, fn.ParamSlots, wantSlots)
+		}
+		for _, instr := range fn.Instrs {
+			if fn.Name == "main" && instr.Kind == ir.IRCall && instr.Name == "fetch" {
+				directCalls++
+				if instr.ArgSlots != wantSlots {
+					t.Fatalf("direct call lowered with %d arguments, want %d", instr.ArgSlots, wantSlots)
+				}
+			}
+		}
+	}
+	if frames != 2 || directCalls != 1 {
+		t.Fatalf("combined ABI lowering produced %d frames and %d direct calls", frames, directCalls)
+	}
+	if err := state.ApplyLowering(result.Program, result.Evidence); err != nil {
+		t.Fatal(err)
+	}
+	if err := validation.ValidateAllocationLowering(state.Plan, result.Program); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkFlatOptionalCaptureSourceV4(t *testing.T, source string) *semantics.CheckedProgram {
+	t.Helper()
+	file, err := frontend.ParseFile([]byte(source), "optional.tetra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := semantics.CheckWorldOpt(&module.World{
+		EntryModule: file.Module, Files: []*frontend.FileAST{file},
+		ByModule: map[string]*frontend.FileAST{file.Module: file},
+	}, semantics.CheckOptions{
+		RequireMain: true, CanonicalAggregateReleaseV1: true, ExplicitMemoryRuntimeV2: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return checked
 }
