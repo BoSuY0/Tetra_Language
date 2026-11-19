@@ -183,6 +183,9 @@ check_linux_native_evidence() {
   fi
 
   "$tetra_bin" targets --format=json >"$report_dir/targets.json"
+  if [[ -n "$nested_tool" ]]; then
+    observe_nested nested-native-targets
+  fi
 
   local target_args=()
   local triple
@@ -196,6 +199,11 @@ check_linux_native_evidence() {
     target_args+=(--target "linux-$triple:$suites")
   done
 
+  if [[ -n "$nested_tool" ]]; then
+    TETRA_TEST_ALL_NESTED_SCRATCH="$nested_scratch" \
+      "$nested_tool" capture-test-all nested-native-validate "$nested_report"
+    return
+  fi
   go run -buildvcs=false ./tools/cmd/validate-linux-native-targets \
     --suites-only \
     --targets "$report_dir/targets.json" \
@@ -204,9 +212,6 @@ check_linux_native_evidence() {
     --pending "x86 actor-state self-host runtime smoke" \
     --pending "x32 island free executable smoke" \
     --pending "x32 actor-state self-host runtime smoke" || return "$?"
-  if [[ -n "$nested_tool" ]]; then
-    observe_nested nested-native-verified "$report_dir"
-  fi
 }
 
 run_linux_native_report() {

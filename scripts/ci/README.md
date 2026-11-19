@@ -203,10 +203,18 @@ terminals to the same attempt, tree, and raw plan digest. Its artifact
 paths are relative to the original report directory.
 
 - Native x86/x64/x32 ABI, atomic and fuzz reports each have their own
-  actual process exit and captured report digest. A passing outcome
-  requires a valid report for that target and the existing
-  `--suites-only` validator on the matching report bytes. A wrapper pass
-  or a missing, wrong-target or unvalidated report cannot qualify a child.
+  actual process exit and captured report digest. In v3, the existing
+  `--suites-only` command runs once on ten kernel-sealed snapshots of
+  the original `targets.json` and nine suite reports. Its mode, exact
+  argv, exit, input context and mapping from those temporary descriptor
+  paths to retained report-relative hashes are recorded in
+  `shadow-capture/nested-native-validation.json`
+  (`tetra.test-all.native-validation.v1`). Descriptor paths describe
+  that invocation; they are not reopened by the comparator. A local
+  native pass requires all ten retained artifacts beneath the same
+  report root and the corresponding bound successful validation.
+  Loss of a companion can't turn a known suite or validator failure
+  into a pass. The validator's group exit is not a suite exit.
 - Only v3 capture changes the cgo command's output format to `-json`.
   Selection, count, timeout and cgo setting stay the same. The actual
   group argv, environment and exit go to `nested-cgo-invocation.json`

@@ -74,7 +74,7 @@ type capturedAudit struct {
 
 func runTestAllCapture(args []string, out, diagnostic io.Writer) int {
 	if len(args) > 0 && strings.HasPrefix(args[0], "nested-") {
-		return runNestedCapture(args, diagnostic)
+		return runNestedCapture(args, out, diagnostic)
 	}
 	counts := map[string]int{"start": 8, "terminal": 5, "audit": 4, "finish": 2}
 	if len(args) < 2 || counts[args[0]] != len(args) {
