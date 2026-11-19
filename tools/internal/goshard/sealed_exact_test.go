@@ -102,6 +102,10 @@ func TestSealedExactRejectsCrossingTheCallBoundary(t *testing.T) {
 		{"no supplied executor", func(o *Options) { o.Executor = nil }, "supplied cold executor"},
 		{"not cold", func(o *Options) { o.Class = "interactive" }, "supplied cold executor"},
 		{"selection", func(o *Options) { o.Select = "selection.json" }, "selection or proof omissions"},
+		{"no placement", func(o *Options) {}, "explicit placement plan"},
+		{"no quiet callback", func(o *Options) {
+			o.SealedPlacement, o.PipelineExact = &SealedPlacement{}, true
+		}, "outer pre-quiet callback"},
 		{"ordinary omission", func(o *Options) { o.Omit = map[string][]string{"p": {"TestA"}} },
 			"selection or proof omissions"},
 	} {

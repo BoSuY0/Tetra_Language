@@ -221,7 +221,11 @@ func assignQuietMasksOn(jobs []shard, cores []*cpuCore) {
 }
 
 // laneSet gives the jobs of the regular pool CPUs of their own while they run.
-type laneSet struct{ slot, light [][]int }
+type laneSet struct {
+	slot, light [][]int
+	sealed      *SealedPlacement
+	beforeQuiet func(context.Context) error
+}
 
 func (l laneSet) active() bool { return len(l.slot) > 0 && len(l.light) > 0 }
 
@@ -356,6 +360,9 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 	if ceiling < 0 || math.IsNaN(ceiling) || math.IsInf(ceiling, 0) {
 		return nil, fmt.Errorf("invalid aggregate CPU budget")
 	}
+	if lanes.sealed != nil && lanes.beforeQuiet == nil {
+		return nil, fmt.Errorf("sealed dispatch requires the outer pre-quiet callback")
+	}
 	var queue []shard
 	loud := 0
 	enqueue := func(jobs []shard) error {
@@ -397,6 +404,7 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 	used := uint64(0)
 	running, slots, lights := 0, 0, 0
 	soakCPUs := make(map[int]bool)
+	sealedBusy := make(map[string]bool)
 	slotBusy, lightBusy := make([]bool, len(lanes.slot)), make([]bool, len(lanes.light))
 	held := make(map[string]func())
 	tick := time.NewTicker(time.Second)
@@ -404,10 +412,25 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 	var stopErr error
 	var cpu float64
 	cpuExceeded := false
-	for len(queue) > 0 || running > 0 {
+	quietReady := lanes.sealed == nil
+	for len(queue) > 0 || running > 0 || !quietReady {
 		if stopErr == nil && ctx.Err() != nil {
 			stopErr = ctx.Err()
 			cancel()
+		}
+		if stopErr == nil && !quietReady && loud == 0 {
+			err := lanes.beforeQuiet(ctx)
+			if err == nil {
+				err = ctx.Err()
+			}
+			if err != nil {
+				stopErr = fmt.Errorf("begin sealed quiet phase: %w", err)
+				cancel()
+			}
+			quietReady = true
+			if len(queue) == 0 && running == 0 {
+				break
+			}
 		}
 		admitted := false
 		if stopErr == nil && len(queue) > 0 && running < maxHeavy {
@@ -430,7 +453,7 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 			default:
 				for i, job := range queue {
 					weight := uint64(job.RSSMiB) * 1024 * 1024
-					conflict := job.Quiet && loud > 0
+					conflict := job.Quiet && (loud > 0 || !quietReady)
 					if job.Soak || job.Quiet || job.Own {
 						for _, cpu := range job.Mask {
 							conflict = conflict || soakCPUs[cpu]
@@ -443,7 +466,19 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 						(job.Light && lights >= maxHeavy-maxSlots)) {
 						continue
 					}
-					if lanes.active() && !job.Soak && !job.Quiet && !job.Own {
+					if lanes.sealed != nil {
+						eligible := lanes.sealed.eligible(job)
+						for i := range eligible {
+							if !sealedBusy[eligible[i].ID] {
+								job.lane = &eligible[i]
+								break
+							}
+						}
+						if job.lane == nil {
+							continue
+						}
+						sealedBusy[job.lane.ID] = true
+					} else if lanes.active() && !job.Soak && !job.Quiet && !job.Own {
 						masks, busy := lanes.light, lightBusy
 						if slotNeed(job) > 0 {
 							masks, busy = lanes.slot, slotBusy
@@ -508,6 +543,9 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 			}
 			if !result.Job.Quiet {
 				loud--
+			}
+			if result.Job.lane != nil {
+				delete(sealedBusy, result.Job.lane.ID)
 			}
 			if release := held[jobKey(result.Job)]; release != nil {
 				release()

@@ -129,6 +129,9 @@ func selectedNames(names []string, selected *selectionPackage) ([]string, error)
 
 // Run executes the selected packages and writes a machine-readable receipt.
 func Run(opts Options) error {
+	if opts.SealedPlacement != nil || opts.BeforeSealedQuiet != nil {
+		return fmt.Errorf("sealed placement requires RunSealedExact")
+	}
 	return run(opts, nil)
 }
 
@@ -250,7 +253,9 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	}
 	var initialCPU map[int]cpuTicks
 	if opts.ExactMemorySlots > 0 {
-		initialCPU = readCPUTicks()
+		if opts.SealedPlacement == nil {
+			initialCPU = readCPUTicks()
+		}
 		if opts.Executor == nil {
 			if err := useExactMemoryScopes(&opts); err != nil {
 				return err
@@ -558,6 +563,9 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 			MemoryPeak: item.MemoryPeak, Light: item.Job.Light}
 		if opts.ExactMemorySlots > 0 {
 			timing.CPUs, timing.Swap = item.Job.Mask, item.Swap
+		}
+		if lane := item.Job.lane; lane != nil {
+			timing.Lane, timing.CPUs = lane.ID, lane.CPUs
 		}
 		results.Shards = append(results.Shards, timing)
 		completedJobs[fmt.Sprintf("%s:%d", pkg.ImportPath, item.Job.Index)] = true

@@ -32,6 +32,9 @@ type Options struct {
 	// bounded pool. Zero leaves the configured shard layout unchanged.
 	ExactMemorySlots int
 	PipelineExact    bool
+	SealedPlacement  *SealedPlacement
+	// BeforeSealedQuiet hands off the drained work phase to the sealed caller.
+	BeforeSealedQuiet func(context.Context) error
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
 	// the Go builds of the test binaries hold no compiler slot either.
@@ -194,6 +197,7 @@ type shardTiming struct {
 	MemoryPeak int64      `json:"memory_peak_bytes"`
 	Light      bool       `json:"light,omitempty"`
 	CPUs       []int      `json:"cpus,omitempty"`
+	Lane       string     `json:"lane,omitempty"`
 	Swap       *scopeSwap `json:"scope_swap,omitempty"`
 }
 
@@ -232,6 +236,7 @@ type pipelineStage struct {
 	Dispatched    time.Time `json:"dispatched"`
 	Seconds       float64   `json:"seconds"`
 	CPUs          []int     `json:"cpus"`
+	Lane          string    `json:"lane,omitempty"`
 	CompilerSlots int       `json:"compiler_slots"`
 	Error         string    `json:"error,omitempty"`
 }
@@ -268,4 +273,5 @@ type shard struct {
 	Slots int
 	stage pipelineJob
 	meter *packageMeter
+	lane  *SealedLane
 }
