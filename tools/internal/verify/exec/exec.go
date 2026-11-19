@@ -64,17 +64,31 @@ type ExactScope struct {
 
 // ExactMeterReceipt accounts for the shared scheduler, not compiler executions.
 type ExactMeterReceipt struct {
-	Job               string  `json:"job"`
-	RunKey            string  `json:"run_key"`
-	Lane              string  `json:"lane"`
-	Phase             string  `json:"phase"`
-	Admitted          uint64  `json:"admitted"`
-	Released          uint64  `json:"released"`
-	Weight            int     `json:"reservation_weight"`
-	MemoryHintBytes   uint64  `json:"memory_hint_bytes"`
-	JobCPUCapUsec     uint64  `json:"job_cpu_cap_usec"`
-	MemAvailableBytes uint64  `json:"mem_available_at_admission_bytes"`
-	PressureAvg10     float64 `json:"memory_psi_some_avg10_at_admission"`
+	Job               string                  `json:"job"`
+	RunKey            string                  `json:"run_key"`
+	Lane              string                  `json:"lane"`
+	Phase             string                  `json:"phase"`
+	Admitted          uint64                  `json:"admitted"`
+	Released          uint64                  `json:"released"`
+	Weight            int                     `json:"reservation_weight"`
+	MemoryHintBytes   uint64                  `json:"memory_hint_bytes"`
+	JobCPUCapUsec     uint64                  `json:"job_cpu_cap_usec"`
+	MemAvailableBytes uint64                  `json:"mem_available_at_admission_bytes"`
+	PressureAvg10     float64                 `json:"memory_psi_some_avg10_at_admission"`
+	Bootstrap         *ExactBootstrapEvidence `json:"bootstrap,omitempty"`
+}
+
+// ExactBootstrapEvidence binds job 1 to the original clock and live keeper.
+type ExactBootstrapEvidence struct {
+	RunBindingSHA256   string `json:"run_binding_sha256"`
+	KeeperSourceSHA256 string `json:"keeper_source_sha256"`
+	CommandSHA256      string `json:"command_sha256"`
+	VerifierSHA256     string `json:"verifier_sha256"`
+	ProofSHA256        string `json:"proof_sha256"`
+	ColdStartNS        int64  `json:"cold_start_ns"`
+	DeadlineNS         int64  `json:"deadline_ns"`
+	AdmittedNS         int64  `json:"admitted_ns"`
+	DrainedNS          int64  `json:"drained_ns"`
 }
 
 // Executor runs a job until it exits or its context is canceled.

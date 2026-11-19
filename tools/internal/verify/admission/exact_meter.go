@@ -46,18 +46,19 @@ type ExactMeterSpec struct {
 // ExactMeterSummary is eligible only after a successful Close and reconciliation
 // with the required job inventory and separate compiler-occupancy receipt.
 type ExactMeterSummary struct {
-	Spec            ExactMeterSpec    `json:"spec"`
-	ReservedCPUs    map[string]string `json:"reserved_cpus_by_lane"`
-	QuietBarrier    uint64            `json:"quiet_barrier"`
-	Jobs            uint64            `json:"jobs"`
-	Events          uint64            `json:"events"`
-	PeakJobs        int               `json:"peak_jobs"`
-	PeakWeight      int               `json:"peak_reservation_weight"`
-	PeakHintBytes   uint64            `json:"peak_memory_hint_bytes"`
-	TotalCPUCapUsec uint64            `json:"total_cpu_cap_usec"`
-	TotalCPUUsec    uint64            `json:"total_cpu_usec"`
-	ScopeRemoved    bool              `json:"scope_removed"`
-	PayloadCgroup   string            `json:"payload_cgroup"`
+	Spec            ExactMeterSpec                     `json:"spec"`
+	ReservedCPUs    map[string]string                  `json:"reserved_cpus_by_lane"`
+	QuietBarrier    uint64                             `json:"quiet_barrier"`
+	Jobs            uint64                             `json:"jobs"`
+	Events          uint64                             `json:"events"`
+	PeakJobs        int                                `json:"peak_jobs"`
+	PeakWeight      int                                `json:"peak_reservation_weight"`
+	PeakHintBytes   uint64                             `json:"peak_memory_hint_bytes"`
+	TotalCPUCapUsec uint64                             `json:"total_cpu_cap_usec"`
+	TotalCPUUsec    uint64                             `json:"total_cpu_usec"`
+	ScopeRemoved    bool                               `json:"scope_removed"`
+	PayloadCgroup   string                             `json:"payload_cgroup"`
+	Bootstrap       *verifyexec.ExactBootstrapEvidence `json:"bootstrap,omitempty"`
 }
 
 // ErrExactCPUBudget rejects a job or run that exceeded its cgroup CPU-time ceiling.
@@ -128,15 +129,17 @@ func NewExactMeter(ctx context.Context, spec ExactMeterSpec) (*ExactMeter, error
 			fmt.Errorf("exact payload CPU baseline: %d", used))
 	}
 	m.summary.PayloadCgroup = backend.jobs[len(exactCgroupRoot):]
-	m.start(ctx, backend, func() (uint64, float64, error) {
-		available, err := availableMemory()
-		if err != nil {
-			return 0, 0, err
-		}
-		pressure, err := memoryPressureAvg10()
-		return available, pressure, err
-	})
+	m.start(ctx, backend, exactHostMemory)
 	return m, nil
+}
+
+func exactHostMemory() (uint64, float64, error) {
+	available, err := availableMemory()
+	if err != nil {
+		return 0, 0, err
+	}
+	pressure, err := memoryPressureAvg10()
+	return available, pressure, err
 }
 
 func (e *Exact) cpuUsec() (uint64, error) { return exactCPUUsec(e.jobs) }
