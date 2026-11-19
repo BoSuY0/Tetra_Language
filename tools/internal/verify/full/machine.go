@@ -204,7 +204,11 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 	if err := ctx.Err(); err != nil {
 		return 2, err
 	}
-	runID, runPath, err := createRun(opts.RunDir)
+	var requestedRun string
+	if exact != nil {
+		requestedRun = exact.RunKey
+	}
+	runID, runPath, err := createRun(opts.RunDir, requestedRun)
 	if err != nil {
 		return 2, err
 	}
@@ -1108,15 +1112,25 @@ func acquireColdLock(dir string) (*os.File, error) {
 	return file, nil
 }
 
-func createRun(dir string) (string, string, error) {
+func createRun(dir, id string) (string, string, error) {
+	if id != "" {
+		date, random, split := strings.Cut(id, "-")
+		_, err := time.Parse("20060102T150405", date)
+		if !split || err != nil || len(random) != 16 ||
+			strings.Trim(random, "0123456789abcdef") != "" {
+			return "", "", errors.New("invalid exact run key")
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", "", err
 	}
-	var random [8]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return "", "", err
+	if id == "" {
+		var random [8]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return "", "", err
+		}
+		id = time.Now().UTC().Format("20060102T150405") + "-" + hex.EncodeToString(random[:])
 	}
-	id := time.Now().UTC().Format("20060102T150405") + "-" + hex.EncodeToString(random[:])
 	path := filepath.Join(dir, id)
 	return id, path, os.Mkdir(path, 0o700)
 }

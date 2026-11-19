@@ -39,6 +39,7 @@ type exactProfile struct {
 
 type ExactColdOptions struct {
 	Started   time.Time
+	RunKey    string
 	Slots     int
 	Placement *goshard.SealedPlacement
 	// ResultPath holds the canonical run directory for the timed launcher.

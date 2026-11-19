@@ -195,7 +195,45 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 	if level != Quick && level != Full {
 		return image, fmt.Errorf("invalid capture level %q", level)
 	}
-	phase := func(name string, fn func() error) error {
+	draft := CaptureDraft{Image: image}
+	if err := draft.populate(ctx, root, dest, m, check); err != nil {
+		return draft.Image, err
+	}
+	err = draft.finish(ctx, root, dest, m, hook)
+	return draft.Image, err
+}
+
+type CaptureDraft struct {
+	Image Image
+	Paths []string
+
+	candidates []string
+}
+
+func PopulateFull(ctx context.Context, root, dest string, m Manifest) (CaptureDraft, error) {
+	draft := CaptureDraft{Image: Image{Level: Full}}
+	err := draft.populate(ctx, root, dest, m, nil)
+	return draft, err
+}
+
+func FinishFull(ctx context.Context, root, dest string, m Manifest,
+	draft CaptureDraft,
+) (Image, error) {
+	if draft.Image.Level != Full || !draft.Image.Created || draft.Image.Sealed ||
+		draft.Image.Digest != "" || len(draft.Paths) == 0 {
+		return Image{}, errors.New("invalid full capture checkpoint")
+	}
+	for _, path := range draft.Paths {
+		if !safe(path) {
+			return Image{}, errors.New("unsafe path in full capture checkpoint")
+		}
+	}
+	err := draft.finish(ctx, root, dest, m, nil)
+	return draft.Image, err
+}
+
+func capturePhase(image *Image) func(string, func() error) error {
+	return func(name string, fn func() error) error {
 		started := time.Now()
 		err := fn()
 		p := Phase{Name: name, Started: started, Duration: time.Since(started)}
@@ -205,25 +243,32 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 		image.Phases = append(image.Phases, p)
 		return err
 	}
+}
+
+func (draft *CaptureDraft) populate(ctx context.Context, root, dest string, m Manifest,
+	check MetadataHeadroomCheck,
+) (err error) {
+	image := &draft.Image
+	level := image.Level
+	phase := capturePhase(image)
 	if _, err := os.Lstat(dest); err == nil {
-		return image, fmt.Errorf("slot already exists: %s", dest)
+		return fmt.Errorf("slot already exists: %s", dest)
 	} else if !os.IsNotExist(err) {
-		return image, err
+		return err
 	}
-	var paths, candidates []string
 	if err = phase("list", func() error {
 		var e error
 		ignored := append([]string{}, m.IgnoredInputs...)
 		if level == Full {
 			ignored = append(ignored, m.FullIgnoredInputs...)
 		}
-		paths, e = files(root, ignored, m.Scratch, m.WritableInputExceptions)
+		draft.Paths, e = files(root, ignored, m.Scratch, m.WritableInputExceptions)
 		if e == nil && level == Quick {
-			candidates, e = dirtyPaths(ctx, root, true)
+			draft.candidates, e = dirtyPaths(ctx, root, true)
 		}
 		return e
 	}); err != nil {
-		return image, err
+		return err
 	}
 	if err = phase("create_image", func() error {
 		if e := os.MkdirAll(filepath.Dir(dest), 0o700); e != nil {
@@ -238,7 +283,7 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 		image.Created = true
 		return nil
 	}); err != nil {
-		return image, err
+		return err
 	}
 	createdScratch := 0
 	err = phase("scratch", func() error {
@@ -255,7 +300,7 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 	})
 	image.Phases[len(image.Phases)-1].Count = createdScratch
 	if err != nil {
-		return image, err
+		return err
 	}
 	if err = phase("cache_redirect_setup", func() error {
 		for _, sub := range m.Scratch {
@@ -265,13 +310,13 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 		}
 		return nil
 	}); err != nil {
-		return image, err
+		return err
 	}
-	if err = phase("clone", func() error { return copyFiles(ctx, root, dest, paths) }); err != nil {
-		return image, err
+	if err = phase("clone", func() error { return copyFiles(ctx, root, dest, draft.Paths) }); err != nil {
+		return err
 	}
 	if err = phase("git_view", func() error { return privateGit(ctx, root, dest) }); err != nil {
-		return image, err
+		return err
 	}
 	if err = phase("seeds", func() error {
 		for _, seed := range m.Seeds {
@@ -290,22 +335,31 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 		}
 		return nil
 	}); err != nil {
-		return image, err
+		return err
 	}
+	return nil
+}
+
+func (draft *CaptureDraft) finish(ctx context.Context, root, dest string, m Manifest,
+	hook verify.PreSeal,
+) (err error) {
+	image := &draft.Image
+	level := image.Level
+	phase := capturePhase(image)
 	if err = phase("pre_seal", func() error {
 		if hook != nil {
 			if e := hook.Prepare(ctx, dest); e != nil {
 				return e
 			}
 		}
-		return preserveDirs(root, dest, paths)
+		return preserveDirs(root, dest, draft.Paths)
 	}); err != nil {
-		return image, err
+		return err
 	}
 	if err = phase("seal", func() error {
 		return btrfs(ctx, "property", "set", "-ts", dest, "ro", "true")
 	}); err != nil {
-		return image, err
+		return err
 	}
 	image.Sealed = true
 	err = phase("identity", func() error {
@@ -314,12 +368,12 @@ func Capture(ctx context.Context, root, dest string, m Manifest,
 			if e != nil {
 				return e
 			}
-			candidates = append(candidates, after...)
-			image.QuickCandidates = append([]string{}, candidates...)
+			draft.candidates = append(draft.candidates, after...)
+			image.QuickCandidates = append([]string{}, draft.candidates...)
 		}
-		return identify(ctx, dest, m, &image, candidates)
+		return identify(ctx, dest, m, image, draft.candidates)
 	})
-	return image, err
+	return err
 }
 
 func btrfs(ctx context.Context, args ...string) error {

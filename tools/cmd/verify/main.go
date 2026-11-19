@@ -60,6 +60,12 @@ type spec struct {
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
+	if len(args) != 0 && args[0] == "_exact_keeper" {
+		return runExactKeeper(args[1:])
+	}
+	if len(args) != 0 && args[0] == "_exact_capture_worker" {
+		return runExactCaptureWorker(args[1:])
+	}
 	invocationStarted := time.Now()
 	root := os.Getenv("TETRA_VERIFY_ROOT")
 	if root == "" {

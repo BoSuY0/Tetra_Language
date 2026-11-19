@@ -87,13 +87,7 @@ func (d *Deriver) Prepare(ctx context.Context, slot string) error {
 		}
 		goCache, goTmp = d.GoCache, d.GoTmp
 	}
-	env := append(generatorEnvironment(), "GOTOOLCHAIN=go1.26.5", "GOEXPERIMENT=nodwarf5",
-		"CGO_ENABLED=0", "GOAMD64=v1", "GOPROXY=off", "GOTELEMETRY=off", "GOENV=off",
-		"GOFLAGS=-buildvcs=false", "GOCACHE="+goCache, "GOTMPDIR="+goTmp,
-		"TETRA_STANDALONE_STATIC_V2_GOCACHE="+goCache)
-	if os.Getenv("W3_SESSION") == "" {
-		env = append(env, "W3_SESSION=verify-trust")
-	}
+	env := generatorJobEnvironment(goCache, goTmp)
 	initial, err := readOutputs(slot)
 	if err != nil {
 		return err
@@ -253,6 +247,17 @@ func generatorEnvironment() []string {
 			continue
 		}
 		env = append(env, value)
+	}
+	return env
+}
+
+func generatorJobEnvironment(goCache, goTmp string) []string {
+	env := append(generatorEnvironment(), "GOTOOLCHAIN=go1.26.5", "GOEXPERIMENT=nodwarf5",
+		"CGO_ENABLED=0", "GOAMD64=v1", "GOPROXY=off", "GOTELEMETRY=off", "GOENV=off",
+		"GOFLAGS=-buildvcs=false", "GOCACHE="+goCache, "GOTMPDIR="+goTmp,
+		"TETRA_STANDALONE_STATIC_V2_GOCACHE="+goCache)
+	if os.Getenv("W3_SESSION") == "" {
+		env = append(env, "W3_SESSION=verify-trust")
 	}
 	return env
 }

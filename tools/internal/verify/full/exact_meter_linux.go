@@ -31,24 +31,40 @@ type ExactRunAuthority interface {
 	ReconcileCompilers(context.Context, string) (peak int, ledger, inventory string, err error)
 }
 
-type ExactMeterAdmission struct {
-	meter     *admission.ExactMeter
-	spec      admission.ExactMeterSpec
-	plan      goshard.SealedPlacement
-	authority ExactRunAuthority
-	setupJobs []string
-	mu        sync.Mutex
-	outcomes  []verifyexec.Outcome
-	closeOnce sync.Once
-	summary   admission.ExactMeterSummary
-	closeErr  error
+type ExactReplayAuthority interface {
+	CheckReplayReady(context.Context, string) error
+	RegisterReplay(admission.ExactReplayBinding, *admission.ActiveExactLeaf) error
+	DrainReplay(admission.ExactReplayBinding) error
 }
 
-func NewExactMeterAdmission(ctx context.Context, plan goshard.SealedPlacement,
-	spec admission.ExactMeterSpec, authority ExactRunAuthority, setupJobs []string,
+type ExactMeterAdmission struct {
+	meter      *admission.ExactMeter
+	runKey     string
+	spec       admission.ExactMeterSpec
+	plan       goshard.SealedPlacement
+	authority  ExactRunAuthority
+	setupJobs  []string
+	replay     ExactReplayAuthority
+	replayJobs map[string]admission.ExactReplayBinding
+	mu         sync.Mutex
+	outcomes   []verifyexec.Outcome
+	closeOnce  sync.Once
+	summary    admission.ExactMeterSummary
+	closeErr   error
+}
+
+func AdoptExactMeterAdmission(ctx context.Context, plan goshard.SealedPlacement,
+	spec admission.ExactMeterSpec, lease admission.ExactBootstrapLease,
+	authority ExactRunAuthority, setupJobs []string, replay ExactReplayAuthority,
+	replayJobs map[string]admission.ExactReplayBinding,
 ) (*ExactMeterAdmission, error) {
-	if authority == nil || len(setupJobs) == 0 {
-		return nil, errors.New("exact compiler, graph and bootstrap authority is not available")
+	if authority == nil || replay == nil || len(replayJobs) == 0 || len(setupJobs) == 0 {
+		return nil, errors.New("exact compiler, graph, replay or setup authority is not available")
+	}
+	for name, binding := range replayJobs {
+		if name != binding.Job || binding.RunKey != lease.Expected.RunKey {
+			return nil, errors.New("exact replay binding is not in the bootstrapped run")
+		}
 	}
 	if err := checkExactLanePlan(&plan, len(plan.Exact.CPUs)); err != nil {
 		return nil, err
@@ -66,12 +82,19 @@ func NewExactMeterAdmission(ctx context.Context, plan goshard.SealedPlacement,
 	if err := proveHostReservations(&plan, "/sys/devices/system/cpu"); err != nil {
 		return nil, err
 	}
-	meter, err := admission.NewExactMeter(ctx, spec)
+	meter, boot, err := admission.AdoptExactMeter(ctx, spec, lease)
 	if err != nil {
 		return nil, err
 	}
-	return &ExactMeterAdmission{meter: meter, spec: spec, plan: plan,
-		authority: authority, setupJobs: slices.Clone(setupJobs)}, nil
+	result := &ExactMeterAdmission{meter: meter, runKey: lease.Expected.RunKey,
+		spec: spec, plan: plan, authority: authority, replay: replay,
+		replayJobs: make(map[string]admission.ExactReplayBinding, len(replayJobs)),
+		setupJobs:  append([]string{lease.Expected.Job}, setupJobs...),
+		outcomes:   []verifyexec.Outcome{boot}}
+	for name, binding := range replayJobs {
+		result.replayJobs[name] = binding
+	}
+	return result, nil
 }
 
 func meterLanes(plan *goshard.SealedPlacement) []admission.ExactLaneSpec {
@@ -167,13 +190,35 @@ func (e *ExactMeterAdmission) CheckExactHost(ctx context.Context, root string,
 	if plan == nil || !reflect.DeepEqual(*plan, e.plan) {
 		return errors.New("exact placement differs from the metered plan")
 	}
+	if e.replay != nil {
+		if err := e.replay.CheckReplayReady(ctx, root); err != nil {
+			return err
+		}
+	}
 	return e.authority.CheckReady(ctx, root, e)
 }
 
 func (e *ExactMeterAdmission) Run(ctx context.Context,
 	job verifyexec.Job,
 ) (verifyexec.Outcome, error) {
+	if job.RunKey != e.runKey {
+		return verifyexec.Outcome{}, errors.New("exact job does not use the adopted run key")
+	}
+	binding, matched := e.replayJobs[job.Name]
+	if matched {
+		var err error
+		ctx, err = admission.WithExactReplayController(ctx, binding,
+			func(leaf *admission.ActiveExactLeaf) error {
+				return e.replay.RegisterReplay(binding, leaf)
+			})
+		if err != nil {
+			return verifyexec.Outcome{}, err
+		}
+	}
 	out, err := e.meter.Run(ctx, job)
+	if matched {
+		err = errors.Join(err, e.replay.DrainReplay(binding))
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.outcomes = append(e.outcomes, out)
@@ -212,6 +257,12 @@ func (e *ExactMeterAdmission) ExactEvidence(ctx context.Context, dir string,
 	expected := append(slices.Clone(e.setupJobs), required...)
 	if err := reconcileExactJobs(expected, outcomes); err != nil {
 		return ExactAdmissionEvidence{}, err
+	}
+	for name := range e.replayJobs {
+		if !slices.Contains(expected, name) {
+			return ExactAdmissionEvidence{}, fmt.Errorf("replay job %s was omitted from the census",
+				name)
+		}
 	}
 	data, err := json.Marshal(struct {
 		Expected []string                    `json:"expected_jobs"`
