@@ -301,3 +301,38 @@ artifact. The observer must run independently, and reviewers must separately
 verify the complete per-package binary lists and assertion revisions before
 retaining an approved top-level snapshot digest. The proposal does not
 attest test names, initialization safety, execution or runtime applicability.
+
+#### Offline dependency inputs
+
+The empty module cache is deliberate. `go list` loads ordinary imports even
+without `-deps`; omitting `-deps` only limits which package rows are printed.
+If an active package needs an external module that cannot be resolved using
+the selected workspace, standard library and cache, the listing can fail or
+report an incomplete package or dependency error. Neither is a proposal.
+Listing selected test files does not resolve their test-only imports.
+
+In this workspace, the compiler's x64 decoder imports
+`golang.org/x/arch/x86/x86asm` and `compiler/go.mod` requires `v0.31.0`. The
+roster verifier imports `golang.org/x/mod/modfile`, with `v0.37.0` required
+by `tools/go.mod`. Both modules have content and module-file checksums in
+the respective `go.sum` files. The CLI's in-tree replacements do not provide
+those external bytes. These are confirmed direct requirements, not a computed
+dependency closure or an observation of a full repository listing.
+
+The full verifier seals a copy of the caller's module cache; this preserves
+its identity during a run but is not an independent approval of its contents.
+The standalone static V2 bootstrap's reviewed inventory covers its narrower
+closure and pins only the x/arch source ZIP, not the ZIPs for this workspace's
+whole discovery closure. Neither is interchangeable with an approved
+whole-workspace dependency provision.
+
+A future opt-in needs an independently retained digest over an exact
+dependency bundle for the selected Git tree, all workspace module and sum
+revisions, and the existing Go toolchain and profile. It must bind the actual
+selected module versions and exact module metadata and archive bytes. The
+consumer must verify Go's module-file and content checksums against trusted
+sums, with offline authenticated checksum records if needed, and stage only
+verified bytes without trusting inherited paths or an existing extraction.
+Missing, extra, changed, unverified or network-only inputs must leave
+discovery incomplete. Until that provision is available, no dependency
+cache or proxy can be supplied to the proposal command.
