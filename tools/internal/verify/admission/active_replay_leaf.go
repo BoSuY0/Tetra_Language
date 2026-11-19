@@ -122,10 +122,11 @@ func (l *ActiveExactLeaf) invalidate() {
 // ValidateReplay validates the final worker and immediately calls the broker's
 // grant under the leaf lifetime lock. The reviewed transport/trace must keep
 // the worker at its post-exec rendezvous without re-exec or migration. Grant
-// must be synchronous and must not wait for the worker or reenter the leaf.
-// On a grant error the broker does not own the duplicated lifetime descriptor.
+// receives the admitted job context and must check it inside the commit. Grant
+// must not wait for capacity or the worker, or reenter the leaf. A nil result
+// commits ownership of the duplicated lifetime descriptor to the broker.
 func (l *ActiveExactLeaf) ValidateReplay(worker AuthenticatedReplayLifetime,
-	grant func(ExactReplayProvenance) error,
+	grant func(context.Context, ExactReplayProvenance) error,
 ) error {
 	if l == nil || grant == nil {
 		return errors.New("exact replay leaf or grant is missing")
@@ -144,9 +145,8 @@ func (l *ActiveExactLeaf) ValidateReplay(worker AuthenticatedReplayLifetime,
 	if err != nil {
 		return err
 	}
-	transferred := false
 	defer func() {
-		if !transferred {
+		if lifetime != nil {
 			lifetime.Close()
 		}
 	}()
@@ -174,13 +174,32 @@ func (l *ActiveExactLeaf) ValidateReplay(worker AuthenticatedReplayLifetime,
 	if l.ctx.Err() != nil || !liveReplayPIDFD(lifetime) || !liveReplayPIDFD(worker.PostExecPIDFD) {
 		return errors.New("exact replay job or worker ended before grant")
 	}
-	err = grant(ExactReplayProvenance{
+	proof := ExactReplayProvenance{
 		Binding: l.binding, TraceEventSHA256: worker.TraceEventSHA256,
 		CgroupDevice: uint64(original.Dev), CgroupInode: original.Ino,
 		WorkerDevice: uint64(info.Dev), WorkerInode: info.Ino, Lifetime: lifetime,
-	})
-	transferred = err == nil
-	return err
+	}
+	lifetime = nil
+	return commitExactReplayGrant(l.ctx, proof, grant)
+}
+
+func commitExactReplayGrant(job context.Context, proof ExactReplayProvenance,
+	grant func(context.Context, ExactReplayProvenance) error,
+) error {
+	committed := false
+	defer func() {
+		if !committed {
+			proof.Lifetime.Close()
+		}
+	}()
+	if err := context.Cause(job); err != nil {
+		return err
+	}
+	if err := grant(job, proof); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func sameReplayLifetime(peer, trace *os.File) (int, *os.File, unix.Stat_t, error) {

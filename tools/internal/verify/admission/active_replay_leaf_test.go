@@ -4,6 +4,7 @@ package admission
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -77,7 +78,7 @@ func TestExactReplayRefusesInactiveOrUntrustedWorker(t *testing.T) {
 		TracePolicySHA256: digest, WorkerSHA256: digest,
 	}
 	l := &ActiveExactLeaf{ctx: context.Background(), leaf: f, binding: binding}
-	grant := func(ExactReplayProvenance) error {
+	grant := func(context.Context, ExactReplayProvenance) error {
 		t.Error("broker grant called without an authenticated worker")
 		return nil
 	}
@@ -97,5 +98,75 @@ func TestExactReplayRefusesInactiveOrUntrustedWorker(t *testing.T) {
 	if err := l.ValidateReplay(AuthenticatedReplayLifetime{}, grant); err == nil ||
 		!strings.Contains(err.Error(), "not active") {
 		t.Fatalf("expired leaf result = %v", err)
+	}
+}
+
+func TestExactReplayGrantRefusesCancellationAndClosesLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		preCancel bool
+	}{
+		{"job CPU budget canceled before handoff", true},
+		{"session canceled inside broker commit", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session, stop := context.WithCancelCause(context.Background())
+			defer stop(nil)
+			job, kill := context.WithCancelCause(session)
+			defer kill(nil)
+			cause := errors.New("meter canceled replay job")
+			f, err := os.Open("/dev/null")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if tc.preCancel {
+				kill(cause)
+			}
+			called := false
+			grant := func(active context.Context, proof ExactReplayProvenance) error {
+				called = true
+				if active != job || proof.Lifetime != f || active.Err() != nil {
+					t.Fatal("commit did not receive the exact live job and its lifetime")
+				}
+				stop(cause)
+				return context.Cause(active)
+			}
+			err = commitExactReplayGrant(job, ExactReplayProvenance{Lifetime: f}, grant)
+			if !errors.Is(err, cause) || called == tc.preCancel {
+				t.Fatalf("grant called=%t, result=%v", called, err)
+			}
+			if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
+				t.Fatalf("failed commit retained a lifetime: %v", err)
+			}
+		})
+	}
+}
+
+func TestExactReplayGrantKeepsBrokerLifetimeAfterCommit(t *testing.T) {
+	job, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	f, err := os.Open("/dev/null")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var owned *os.File
+	grant := func(active context.Context, proof ExactReplayProvenance) error {
+		if active != job || active.Err() != nil {
+			t.Fatal("missing active job context")
+		}
+		owned = proof.Lifetime
+		cancel(context.Canceled)
+		return nil
+	}
+	if err := commitExactReplayGrant(job, ExactReplayProvenance{Lifetime: f}, grant); err != nil {
+		t.Fatal(err)
+	}
+	if owned != f || job.Err() == nil {
+		t.Fatal("fixture did not commit and then cancel")
+	}
+	if _, err := owned.Stat(); err != nil {
+		t.Fatalf("admission closed the broker's accepted lifetime: %v", err)
 	}
 }
