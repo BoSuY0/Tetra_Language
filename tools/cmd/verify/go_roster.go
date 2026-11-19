@@ -67,39 +67,59 @@ func addApprovedGoRoster(
 
 func readApprovedGoRoster(path, digest string) (testallplan.GoRoster, error) {
 	var roster testallplan.GoRoster
+	err := readPinnedGoRosterJSON(path, digest, "Go roster", &roster)
+	return roster, err
+}
+
+func readPinnedGoRosterJSON(path, digest, subject string, dst any) error {
 	if !goRosterDigest.MatchString(digest) {
-		return roster, fmt.Errorf("independently expected Go roster digest is required")
+		return fmt.Errorf("independently expected %s digest is required", subject)
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return roster, fmt.Errorf("approved Go roster is missing or is not a regular file")
+		return fmt.Errorf("approved %s is missing or is not a regular file", subject)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return roster, err
+		return err
 	}
 	defer f.Close()
 	limits := strictjson.DefaultLimits()
 	max := int64(limits.MaxInputBytes)
 	raw, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
-		return roster, err
+		return err
 	}
 	if int64(len(raw)) > max || fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
-		return roster, fmt.Errorf("Go roster does not match independently expected digest")
+		return fmt.Errorf("%s does not match independently expected digest", subject)
 	}
-	err = strictjson.Decode(raw, &roster, limits)
-	return roster, err
+	return strictjson.Decode(raw, dst, limits)
 }
 
 func buildGoRosterFamily(
 	ctx context.Context, root string, roster testallplan.GoRoster, digest string,
 	contract fullContract, plan testallplan.Plan,
 ) (testallplan.ChildFamily, error) {
+	if !goRosterDigest.MatchString(digest) {
+		return testallplan.ChildFamily{},
+			fmt.Errorf("Go roster does not bind the approved tree, variant and candidate")
+	}
+	family, err := goRosterFamilyInputs(ctx, root, roster, contract, plan)
+	if err != nil {
+		return family, err
+	}
+	family.SnapshotSHA256 = digest
+	family.RevisionSHA256, err = family.Digest()
+	return family, err
+}
+
+func goRosterFamilyInputs(
+	ctx context.Context, root string, roster testallplan.GoRoster, contract fullContract,
+	plan testallplan.Plan,
+) (testallplan.ChildFamily, error) {
 	family := testallplan.ChildFamily{}
 	if roster.Schema != testallplan.GoRosterSchema ||
 		roster.Protocol != testallplan.GoRosterProtocol ||
-		!goRosterDigest.MatchString(digest) ||
 		roster.Profile != testallplan.FullProfile || roster.Platform != testallplan.FullPlatform ||
 		roster.ApprovedTree != contract.ApprovedTree || roster.Tree != plan.CandidateTree ||
 		roster.Profile != plan.Profile || roster.Platform != plan.Platform ||
@@ -197,9 +217,7 @@ func buildGoRosterFamily(
 	family.ID, family.ParentStep = testallplan.GoRosterFamily, "repo test script"
 	family.Protocol, family.Environment = roster.Protocol, roster.Environment
 	family.Coverage = roster.Coverage
-	family.SnapshotSHA256 = digest
-	family.RevisionSHA256, err = family.Digest()
-	return family, err
+	return family, nil
 }
 
 func rosterCases(
