@@ -38,6 +38,10 @@ func canonicalGoRosterEnv() map[string]string {
 	}
 }
 
+func canonicalGoRosterPatterns() []string {
+	return []string{"./...", "./compiler/...", "./cli/...", "./tools/..."}
+}
+
 func addApprovedGoRoster(
 	ctx context.Context, root, file, digest string, contract fullContract,
 	plan testallplan.Plan, inventory *testallplan.NestedInventory,
@@ -100,7 +104,7 @@ func buildGoRosterFamily(
 		roster.ApprovedTree != contract.ApprovedTree || roster.Tree != plan.CandidateTree ||
 		roster.Profile != plan.Profile || roster.Platform != plan.Platform ||
 		!maps.Equal(roster.Environment, canonicalGoRosterEnv()) ||
-		!slices.Equal(roster.Patterns, []string{"./...", "./compiler/...", "./cli/...", "./tools/..."}) {
+		!slices.Equal(roster.Patterns, canonicalGoRosterPatterns()) {
 		return family, fmt.Errorf("Go roster does not bind the approved tree, variant and candidate")
 	}
 	if roster.Coverage != testallplan.GoRosterActive && roster.Coverage != testallplan.GoRosterSubset {
@@ -223,15 +227,9 @@ func rosterCases(
 			if err != nil {
 				return nil, err
 			}
-			file, err := parser.ParseFile(token.NewFileSet(), tc.Assertion, raw, parser.SkipObjectResolution)
+			names, err := rosterDeclarations(tc.Assertion, raw)
 			if err != nil {
 				return nil, err
-			}
-			names := make(map[string]bool)
-			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
-					names[fn.Name.Name] = true
-				}
 			}
 			declarations[tc.Assertion] = names
 		}
@@ -247,6 +245,20 @@ func rosterCases(
 		})
 	}
 	return children, nil
+}
+
+func rosterDeclarations(name string, raw []byte) (map[string]bool, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), name, raw, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]bool)
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+			names[fn.Name.Name] = true
+		}
+	}
+	return names, nil
 }
 
 func approvedRosterSkip(
