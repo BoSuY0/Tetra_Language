@@ -48,7 +48,7 @@ report_path="$report_dir/surface-wasm32-web-browser-canvas-toolkit-reuse.json"
 wasm_path="$report_dir/surface-wasm32-web-browser-canvas-toolkit-reuse-artifacts/surface-toolkit-\
 settings.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-toolkit-reuse \
   --source examples/surface/toolkit/surface_toolkit_settings.tetra \
   --report "$report_path"

@@ -4,6 +4,11 @@ Surface release gates live here while Tetra Surface remains experimental.
 
 Current entrypoints:
 
+The product-slice flagship and Web Surface wrappers preserve their runtime evidence requirements,
+but currently fail with a blocked diagnostic before validating a success report. No checked-in
+source-bound Surface 2 producer emits the required reports for these sources and host modes.
+The removed v1 smoke command, build artifacts, and standalone Node execution are not replacements.
+
 - `gate.sh` runs the complete experimental Surface release gate. It executes
   the headless, Linux-x64 starter, Linux-x64 real-window, wasm32-web starter,
   wasm32-web browser canvas/input, TextBox focus/text input, component-tree,

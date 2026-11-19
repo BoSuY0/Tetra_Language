@@ -162,12 +162,10 @@ headless_report="$flagship_dir/headless-block-system.json"
 linux_report="$flagship_dir/linux-x64-real-window-block-system.json"
 wasm_report="$flagship_dir/wasm32-web-browser-canvas-block-system.json"
 
-go run ./tools/cmd/surface-runtime-smoke --mode headless-block-system --source "$flagship_source" \
-  --report "$headless_report"
-go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-real-window-block-system --source \
-  "$flagship_source" --report "$linux_report"
-go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system --source \
-  "$flagship_source" --report "$wasm_report"
+bash "$script_dir/runtime-evidence-unavailable.sh" \
+  --mode headless-block-system --source "$flagship_source" --report "$headless_report" \
+  --mode linux-x64-real-window-block-system --source "$flagship_source" --report "$linux_report" \
+  --mode wasm32-web-browser-canvas-block-system --source "$flagship_source" --report "$wasm_report"
 
 dev_report="$dev_dir/surface-dev-workflow.json"
 go run ./cli/cmd/tetra surface dev \
