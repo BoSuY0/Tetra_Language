@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,10 +16,12 @@ import (
 )
 
 type exactFixtureExecutor struct {
-	mu           sync.Mutex
-	live         int
-	limit        int
-	explicitMask string
+	mu            sync.Mutex
+	live          int
+	limit         int
+	explicitMask  string
+	failBuildOnly bool
+	calls         []verifyexec.Job
 }
 
 func (e *exactFixtureExecutor) Run(ctx context.Context,
@@ -30,6 +33,7 @@ func (e *exactFixtureExecutor) Run(ctx context.Context,
 		return verifyexec.Outcome{}, fmt.Errorf("invalid fixture admission: %s", job.Name)
 	}
 	e.live += job.CompilerWeight
+	e.calls = append(e.calls, job)
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
@@ -38,6 +42,9 @@ func (e *exactFixtureExecutor) Run(ctx context.Context,
 	}()
 	if job.Name != "go list" && (len(job.Argv) < 4 || job.Argv[0] != "taskset") {
 		return verifyexec.Outcome{}, fmt.Errorf("missing physical mask: %s", job.Name)
+	}
+	if e.failBuildOnly && job.Name == "build no-test packages" {
+		return verifyexec.Outcome{}, fmt.Errorf("fixture batch failure")
 	}
 	if job.Name == "shard "+tetraMemoryPackage+":0" {
 		mask, _ := lookupEnv(job.Env, "TETRA_MEMORY_SOAK_CPU_MASK")
@@ -115,6 +122,8 @@ func TestOrdinary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "tail"), nil, 0600); err != nil { t.Fatal(err) }
 }
 `)
+	fixtureFile(t, root, "tests/empty_a/empty.go", "package empty_a\n")
+	fixtureFile(t, root, "tests/empty_b/empty.go", "package empty_b\n")
 	out := filepath.Join(root, "out")
 	cores, err := cpuCores()
 	if err != nil {
@@ -124,10 +133,11 @@ func TestOrdinary(t *testing.T) {
 	if len(cores) >= 4 {
 		explicitMask = maskKey(cores[0].cpus[:1])
 	}
+	executor := &exactFixtureExecutor{limit: 3, explicitMask: explicitMask}
 	err = Run(Options{Root: root, Out: out, Config: "shards.json", Patterns: []string{"./tests/..."},
 		MaxHeavy: 4, ExactMemorySlots: 1, PipelineExact: true, Timeout: 30 * time.Second,
 		ExactMemoryMask: explicitMask,
-		Executor:        &exactFixtureExecutor{limit: 3, explicitMask: explicitMask},
+		Executor:        executor,
 		Stream:          io.Discard, memoryState: fixtureMemory})
 	if err != nil {
 		var failed runResults
@@ -147,10 +157,23 @@ func TestOrdinary(t *testing.T) {
 		!slices.Equal(inventory.Packages[other], []string{"TestOrdinary"}) {
 		t.Fatalf("inventory: %+v", inventory)
 	}
-	if len(result.Packages) != 2 {
+	buildOnly := []string{"tetra_language/compiler/tests/empty_a",
+		"tetra_language/compiler/tests/empty_b"}
+	if len(result.Packages) != 4 {
 		t.Fatalf("packages: %+v", result.Packages)
 	}
-	memory := result.Packages[0].Tests
+	var memory []testResult
+	for _, pkg := range result.Packages {
+		if pkg.ImportPath == tetraMemoryPackage {
+			memory = pkg.Tests
+		}
+		if slices.Contains(buildOnly, pkg.ImportPath) {
+			names, listed := inventory.Packages[pkg.ImportPath]
+			if !listed || pkg.Outcome != "skip" || len(names)+len(pkg.Tests) != 0 {
+				t.Fatalf("build-only package lost its no-test evidence: %+v, %v", pkg, names)
+			}
+		}
+	}
 	names := []string{"TestParent", "TestParent/control", "TestParent/exact", "TestQuiet"}
 	if len(memory) != len(names) {
 		t.Fatalf("terminal evidence: %+v", memory)
@@ -161,7 +184,7 @@ func TestOrdinary(t *testing.T) {
 			t.Fatalf("terminal evidence: %+v", memory)
 		}
 	}
-	var exact, ordinaryBuild pipelineStage
+	var exact, ordinaryBuild, batch pipelineStage
 	for _, stage := range result.Pipeline {
 		if stage.Package == tetraMemoryPackage && stage.Stage == "test" && stage.Index == 0 {
 			exact = stage
@@ -169,6 +192,26 @@ func TestOrdinary(t *testing.T) {
 		if stage.Package == other && stage.Stage == "build-list" {
 			ordinaryBuild = stage
 		}
+		if stage.Stage == "build-only" {
+			batch = stage
+		}
+	}
+	batchCalls := 0
+	for _, call := range executor.calls {
+		if call.Name == "build no-test packages" {
+			batchCalls++
+			if !slices.Equal(call.Argv[len(call.Argv)-2:], buildOnly) ||
+				!slices.Contains(call.Argv, "-vet=off") || call.CompilerWeight != 1 {
+				t.Fatalf("unexpected batch build command: %+v", call)
+			}
+		}
+		if strings.HasPrefix(call.Name, "build ") &&
+			slices.Contains(buildOnly, strings.TrimPrefix(call.Name, "build ")) {
+			t.Fatalf("redundant build after batching: %s", call.Name)
+		}
+	}
+	if batchCalls != 1 || !slices.Equal(batch.Packages, buildOnly) || batch.Error != "" {
+		t.Fatalf("build-only calls=%d stage=%+v", batchCalls, batch)
 	}
 	if len(exact.CPUs) != 1 || !exact.Dispatched.Before(ordinaryBuild.Dispatched) ||
 		!ordinaryBuild.Dispatched.Before(exact.Dispatched.Add(time.Duration(exact.Seconds*1e9))) {
@@ -189,6 +232,69 @@ func TestOrdinary(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestExactPipelineBuildOnlyFailureFallsBackToIndividualBuilds(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := fixtureModule(t)
+	fixtureFile(t, root, "second/second.go", "package second\n")
+	out := filepath.Join(root, "out")
+	if err := os.MkdirAll(filepath.Join(out, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	packages := []string{"example.test/fixture/empty", "example.test/fixture/second"}
+	var prep []shard
+	for _, name := range packages {
+		prep = append(prep, shard{Package: goPackage{ImportPath: name}, RSSMiB: 1024})
+	}
+	executor := &exactFixtureExecutor{limit: 3, failBuildOnly: true}
+	opts := Options{Executor: executor, MaxHeavy: 3, ExactMemorySlots: 1, Timeout: time.Minute}
+	state, _ := fixtureMemory()
+	results := &runResults{MemoryBudget: state.Available - reserveBytes}
+	var compiled []string
+	jobs, err := runExactPipeline(t.Context(), root, out, out, opts, results, prep,
+		fixtureMemory, func(item jobResult) ([]shard, error) {
+			if item.Err != nil {
+				return nil, item.Err
+			}
+			compiled = append(compiled, item.Job.Package.ImportPath)
+			return nil, nil
+		}, nil, nil)
+	slices.Sort(compiled)
+	if err != nil || len(jobs) != 0 || !slices.Equal(compiled, packages) {
+		t.Fatalf("fallback: compiled=%v jobs=%v err=%v", compiled, jobs, err)
+	}
+	counts := make(map[string]int)
+	for _, call := range executor.calls {
+		counts[call.Name]++
+	}
+	want := []string{"vet all", "build no-test packages", "build " + packages[0],
+		"build " + packages[1]}
+	for _, name := range want {
+		if counts[name] != 1 {
+			t.Fatalf("fallback job counts: %v", counts)
+		}
+	}
+	if len(counts) != len(want) || len(results.Pipeline) != len(want) {
+		t.Fatalf("fallback unexpectedly repeated vet, built or listed other packages: %v", counts)
+	}
+}
+
+func TestExactPipelineBuildOnlyChecksPackageCompilation(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := fixtureModule(t)
+	fixtureFile(t, root, "broken/broken.go", "package broken\nvar value = missingDefinition\n")
+	if err := os.Mkdir(filepath.Join(root, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	result := buildOnlyPackagesOnce(t.Context(), root, root, Options{Timeout: time.Minute},
+		shard{RSSMiB: 1024}, []string{"example.test/fixture/empty", "example.test/fixture/broken"})
+	log, err := os.ReadFile(filepath.Join(root, "build", "build-only.log"))
+	gotDiagnostic := strings.Contains(string(log), "undefined: missingDefinition")
+	if result.Err == nil || err != nil || !gotDiagnostic {
+		t.Fatalf("did not compile the broken no-test package: result=%v log=%s err=%v",
+			result.Err, log, err)
 	}
 }
 

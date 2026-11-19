@@ -225,6 +225,7 @@ type runResults struct {
 type pipelineStage struct {
 	Stage         string    `json:"stage"`
 	Package       string    `json:"package,omitempty"`
+	Packages      []string  `json:"packages,omitempty"`
 	Index         int       `json:"index"`
 	Dispatched    time.Time `json:"dispatched"`
 	Seconds       float64   `json:"seconds"`
