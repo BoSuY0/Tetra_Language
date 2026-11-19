@@ -85,7 +85,13 @@ func goEnumerationPatterns(script []byte) ([]string, error) {
 	export := fmt.Sprintf("export GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s",
 		env["GOTOOLCHAIN"], env["GOEXPERIMENT"], env["CGO_ENABLED"], env["GOAMD64"])
 	const branch = "\ncase \"$mode\" in\n  canonical)\n"
+	const seed = "\n    python3 -B scripts/ci/authority_lock_seed.py"
 	const guard = "\n    if [[ \"${TETRA_GO_SHARDS:-0}\" != \"1\" ]]; then\n"
+	const dispatch = `      if [[ -n "$nested_tool" ]] &&
+        "$nested_tool" capture-test-all nested-go-enabled "$nested_report"; then
+        run_observed_canonical_go
+      else
+`
 	before, body, ok := strings.Cut(string(script), branch)
 	if !ok || !slices.Contains(strings.Split(before, "\n"), export) {
 		return nil, fmt.Errorf("unsupported approved canonical Go policy")
@@ -94,18 +100,80 @@ func goEnumerationPatterns(script []byte) ([]string, error) {
 	if !ok || strings.Count(body, guard) != 1 {
 		return nil, fmt.Errorf("unsupported approved canonical Go policy")
 	}
-	_, command, _ := strings.Cut(body, guard)
+	command, ok := strings.CutPrefix(strings.TrimPrefix(body, seed), guard)
+	if !ok {
+		return nil, fmt.Errorf("unsupported approved unsharded Go guard")
+	}
+	command, observed := strings.CutPrefix(command, dispatch)
 	line, rest, ok := strings.Cut(command, "\n")
 	args := strings.Fields(line)
 	patterns := canonicalGoRosterPatterns()
 	end := 2 + len(patterns)
-	if !ok || !strings.HasPrefix(rest, "    else\n") || len(args) < end ||
+	closing := "    else\n"
+	if observed {
+		closing = "      fi\n" + closing
+	}
+	if !ok || !strings.HasPrefix(rest, closing) || len(args) < end ||
 		!slices.Equal(args[:2], []string{"go", "test"}) ||
 		!slices.Equal(args[2:end], patterns) ||
 		!slices.Equal(args[end:], []string{"-p=4", "-count=1", "-timeout=45m"}) {
 		return nil, fmt.Errorf("unsupported approved canonical Go patterns or arguments")
 	}
+	if observed && !matchesObservedGoPolicy(before, args, end) {
+		return nil, fmt.Errorf("unsupported approved observed Go capture policy")
+	}
 	return args[2:end], nil
+}
+
+func matchesObservedGoPolicy(before string, args []string, patternEnd int) bool {
+	const handoff = `
+nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
+nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
+nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"
+unset TETRA_TEST_ALL_NESTED_TOOL TETRA_TEST_ALL_NESTED_REPORT TETRA_TEST_ALL_NESTED_SCRATCH
+if [[ -n "$nested_tool$nested_report$nested_scratch" ]] &&
+  [[ ! -x "$nested_tool" || ! -d "$nested_report/shadow-capture" ||
+     "$nested_scratch" != /* || ! -d "$nested_scratch" ]]; then
+  echo "test.sh: incomplete nested producer handoff" >&2
+  exit 2
+fi
+
+observe_nested() {
+  if ! TETRA_TEST_ALL_NESTED_SCRATCH="$nested_scratch" \
+    "$nested_tool" capture-test-all "$1" "$nested_report" "${@:2}"; then
+    echo "warning: nested test-all capture incomplete; preserving command result" >&2
+  fi
+}
+`
+	const declaration = "\nrun_observed_canonical_go() {\n"
+	prefix, helper, ok := strings.Cut(before, declaration)
+	if !ok || strings.Count(before, declaration) != 1 || strings.Count(prefix, handoff) != 1 {
+		return false
+	}
+	const observedBody = `  local sink="$nested_scratch/canonical-go"
+  local fd code=0
+  if ! mkdir -- "$sink" || ! exec {fd}>"$sink/stdout.jsonl"; then
+    observe_nested nested-go-unresolved sink-unavailable
+    %s
+    return
+  fi
+  local argv=(go test -json %s
+    %s)
+  if go env -json GOOS GOARCH GOVERSION GOTOOLCHAIN GOAMD64 CGO_ENABLED GOEXPERIMENT \
+    GOFLAGS GOENV GOWORK >"$sink/environment.tmp"; then
+    mv -- "$sink/environment.tmp" "$sink/environment.json" || true
+  fi
+  "${argv[@]}" >&"$fd" || code=$?
+  exec {fd}>&-
+  observe_nested nested-go "$code" "${argv[@]}"
+  if [[ "$code" -ne 0 ]]; then
+    printf 'canonical Go invocation exited %%s; see canonical-go-observation.json\n' "$code" >&2
+  fi
+  return "$code"
+}
+`
+	return strings.HasPrefix(helper, fmt.Sprintf(observedBody, strings.Join(args, " "),
+		strings.Join(args[2:patternEnd], " "), strings.Join(args[patternEnd:], " ")))
 }
 
 func checkGoRosterUniverse(
