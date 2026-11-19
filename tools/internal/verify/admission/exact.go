@@ -36,6 +36,7 @@ var ErrExactUnavailable = errors.New("exact cgroup admission unavailable")
 type Exact struct {
 	lanes  map[string]*exactLane
 	root   string
+	jobs   string
 	unit   string
 	anchor *os.File
 	done   <-chan error
@@ -54,6 +55,10 @@ func NewExact(ctx context.Context, cpuByLane map[string]string) (*Exact, error) 
 	if err != nil {
 		return nil, err
 	}
+	return newExact(ctx, lanes)
+}
+
+func newExact(ctx context.Context, lanes map[string]*exactLane) (*Exact, error) {
 	e := &Exact{lanes: lanes, unit: "tetraverify-exact-" + rand.Text() + ".scope"}
 	if err := e.start(ctx); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrExactUnavailable, err)
@@ -115,6 +120,7 @@ func (e *Exact) start(ctx context.Context) (err error) {
 			return errors.New("transient exact scope did not report its own cgroup")
 		}
 		e.root = filepath.Join(exactCgroupRoot, strings.TrimPrefix(group, "/"))
+		e.jobs = e.root
 	}
 	if err := writeControl(e.root, "cgroup.subtree_control", "+cpuset +cpu +memory"); err != nil {
 		return err
@@ -191,6 +197,12 @@ func stopExactScope(unit, group string, done <-chan error) error {
 // Run executes the job born in a fresh cgroup. It never falls back to affinity,
 // moves a running workload, or returns a receipt while descendants are alive.
 func (e *Exact) Run(ctx context.Context, j verifyexec.Job) (out verifyexec.Outcome, err error) {
+	return e.run(ctx, j, 0)
+}
+
+func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
+	out verifyexec.Outcome, err error,
+) {
 	if len(j.Argv) == 0 || j.Argv[0] == "" {
 		return out, errors.New("exact admission: empty command")
 	}
@@ -227,7 +239,7 @@ func (e *Exact) Run(ctx context.Context, j verifyexec.Job) (out verifyexec.Outco
 			e.failed = errors.Join(e.failed, err)
 		}
 	}()
-	group := filepath.Join(e.root, "job-"+rand.Text())
+	group := filepath.Join(e.jobs, "job-"+rand.Text())
 	if err := os.Mkdir(group, 0o700); err != nil {
 		return out, fmt.Errorf("%w: creating exact job cgroup: %w", ErrExactUnavailable, err)
 	}
@@ -235,6 +247,8 @@ func (e *Exact) Run(ctx context.Context, j verifyexec.Job) (out verifyexec.Outco
 		if cleanup := os.Remove(group); cleanup != nil {
 			out.Exact = nil
 			err = errors.Join(err, ErrScopeUncertain, cleanup)
+		} else if out.Exact != nil {
+			out.Exact.Removed = true
 		}
 	}()
 	for _, control := range [][2]string{
@@ -271,6 +285,20 @@ func (e *Exact) Run(ctx context.Context, j verifyexec.Job) (out verifyexec.Outco
 	if err := cmd.Start(); err != nil {
 		return out, fmt.Errorf("%w: start %s in exact cgroup: %w", ErrExactUnavailable, j.Name, err)
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	if cpuLimit > 0 {
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			watchExactJobCPU(ctx, group, cpuLimit, cancel)
+		}()
+		defer func() {
+			cancel(nil)
+			<-watched
+		}()
+	} else {
+		defer cancel(nil)
+	}
 	wait := make(chan error, 1)
 	go func() { wait <- cmd.Wait() }()
 	var done <-chan error = wait
@@ -279,27 +307,73 @@ func (e *Exact) Run(ctx context.Context, j verifyexec.Job) (out verifyexec.Outco
 	case runErr = <-done:
 		done = nil
 	case <-ctx.Done():
-		runErr = ctx.Err()
+		runErr = context.Cause(ctx)
 	}
 	if runErr == nil || ctx.Err() == nil {
 		var exit *exec.ExitError
 		if runErr == nil || errors.As(runErr, &exit) {
 			out.ExitCode = cmd.ProcessState.ExitCode()
 			runErr = waitExactEmpty(ctx, group)
+			if runErr != nil && ctx.Err() != nil {
+				runErr = context.Cause(ctx)
+			}
 		}
 	}
 	if runErr != nil {
-		return out, errors.Join(runErr, killExact(group, done))
+		cleanup := killExact(group, done)
+		if cleanup != nil || !errors.Is(runErr, ErrExactCPUBudget) {
+			return out, errors.Join(runErr, cleanup)
+		}
 	}
 	evidence, metrics, err := exactEvidence(group, lane, false)
 	if err != nil {
 		return out, err
 	}
 	out.Exact = evidence
+	out.Exact.CPUUsec = uint64(metrics.CPUUsec)
 	out.MemoryPeakBytes, out.CPUSeconds = metrics.MemoryPeakBytes, float64(metrics.CPUUsec)/1e6
 	out.SwapAccounted = true
 	out.EndedAt = time.Now()
+	if cpuLimit > 0 && out.Exact.CPUUsec > cpuLimit {
+		out.CPUBudgetExceeded = true
+		if runErr != nil {
+			out.ExitCode = -1
+		}
+		return out, fmt.Errorf("%w: job used %d µs, limit %d µs",
+			ErrExactCPUBudget, out.Exact.CPUUsec, cpuLimit)
+	}
+	if runErr != nil {
+		return out, runErr
+	}
 	return out, nil
+}
+
+func watchExactJobCPU(ctx context.Context, group string, limit uint64,
+	stop context.CancelCauseFunc,
+) {
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		used, err := exactCPUUsec(group)
+		if err != nil {
+			stop(err)
+			return
+		}
+		if used > limit {
+			stop(fmt.Errorf("%w: job used %d µs, limit %d µs", ErrExactCPUBudget, used, limit))
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func exactCPUUsec(group string) (uint64, error) {
+	stat, err := exactCounters(group, "cpu.stat", "usage_usec")
+	return stat["usage_usec"], err
 }
 
 func waitExactEmpty(ctx context.Context, group string) error {

@@ -16,6 +16,7 @@ const hostCPU = "/sys/devices/system/cpu"
 type exactLane struct {
 	mask     string
 	reserved string
+	cores    int
 	busy     bool
 }
 
@@ -42,6 +43,7 @@ func exactLayout(root string, plan map[string]string) (map[string]*exactLane, er
 			return nil, fmt.Errorf("exact lane %q: %w", name, err)
 		}
 		physical := make(map[int]bool)
+		cores := make(map[int]bool)
 		for _, cpu := range selected {
 			if !slices.Contains(cpus, cpu) {
 				return nil, fmt.Errorf("exact lane %q requests offline CPU %d", name, cpu)
@@ -53,6 +55,7 @@ func exactLayout(root string, plan map[string]string) (map[string]*exactLane, er
 			if !slices.Contains(group, cpu) {
 				return nil, fmt.Errorf("exact CPU %d is absent from its sibling group", cpu)
 			}
+			cores[group[0]] = true
 			for _, sibling := range group {
 				if !slices.Contains(cpus, sibling) {
 					return nil, fmt.Errorf("exact CPU %d has an offline sibling %d", cpu, sibling)
@@ -77,7 +80,9 @@ func exactLayout(root string, plan map[string]string) (map[string]*exactLane, er
 			reserved = append(reserved, cpu)
 		}
 		slices.Sort(reserved)
-		lanes[name] = &exactLane{mask: formatExactCPUs(selected), reserved: formatExactCPUs(reserved)}
+		lanes[name] = &exactLane{
+			mask: formatExactCPUs(selected), reserved: formatExactCPUs(reserved), cores: len(cores),
+		}
 	}
 	return lanes, nil
 }
