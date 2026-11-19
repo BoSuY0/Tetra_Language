@@ -214,7 +214,9 @@ func checkGoRosterUniverse(
 		}
 		modulePatterns[dir] = pattern
 	}
-	if err := checkGoEnumerationLayout(ctx, root, modules, modulePatterns, entries); err != nil {
+	if err := checkGoEnumerationLayout(
+		ctx, root, modules, modulePatterns, entries, false,
+	); err != nil {
 		return 0, 0, err
 	}
 	universe, err := goEnumerationUniverse(enumeration.Expansions, entries, modules, modulePatterns)
@@ -257,7 +259,7 @@ func checkGoRosterUniverse(
 
 func checkGoEnumerationLayout(
 	ctx context.Context, root string, modules, patterns map[string]string,
-	entries map[string]verifyfull.TreeEntry,
+	entries map[string]verifyfull.TreeEntry, dependencyProvision bool,
 ) error {
 	if len(modules) != len(patterns) {
 		return fmt.Errorf("unsupported Go workspace module layout")
@@ -299,9 +301,14 @@ func checkGoEnumerationLayout(
 		}
 		for _, replace := range replacements {
 			target := replace.New
+			targetDir := path.Join(path.Dir(name), target.Path)
 			if target.Version == "" && (path.IsAbs(target.Path) ||
-				modules[path.Join(path.Dir(name), target.Path)] == "") {
+				modules[targetDir] == "") {
 				return fmt.Errorf("unsupported local Go replacement in %q", name)
+			}
+			if dependencyProvision && (target.Version != "" || replace.Old.Version != "" ||
+				replace.Old.Path != modules[targetDir]) {
+				return fmt.Errorf("dependency provision does not support this Go replacement in %q", name)
 			}
 		}
 	}

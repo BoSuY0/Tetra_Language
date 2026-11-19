@@ -282,9 +282,10 @@ The cache must already contain the Linux amd64 Go 1.26.5 installation and
 the canonical toolchain module archive. The observer verifies the archive
 against the existing full-toolchain pin and checks the installed files before
 invoking that absolute Go binary with `GOTOOLCHAIN=local`. It checks the actual
-reported Go version, workspace and build settings. Module downloads, VCS
-resolution and inherited Go settings are disabled; the module cache used
-for discovery starts empty and is separate from the toolchain cache.
+reported Go version, workspace and build settings. VCS resolution and
+inherited Go settings are disabled. The module cache starts empty and is
+separate from the toolchain cache. With no dependency manifest, module
+downloads are also disabled.
 
 The observer streams a Git export into private task scratch, checks every
 file's exact blob and mode against the selected tree, and makes the source
@@ -301,3 +302,61 @@ artifact. The observer must run independently, and reviewers must separately
 verify the complete per-package binary lists and assertion revisions before
 retaining an approved top-level snapshot digest. The proposal does not
 attest test names, initialization safety, execution or runtime applicability.
+
+#### Offline dependency inputs
+
+The empty module cache is deliberate. `go list` loads ordinary imports even
+without `-deps`; omitting `-deps` only limits which package rows are printed.
+If an active package needs an external module that cannot be resolved using
+the selected workspace, standard library and cache, the listing can fail or
+report an incomplete package or dependency error. Neither is a proposal.
+Listing selected test files does not resolve their test-only imports.
+
+In this workspace, the compiler's x64 decoder imports
+`golang.org/x/arch/x86/x86asm` and `compiler/go.mod` requires `v0.31.0`. The
+roster verifier imports `golang.org/x/mod/modfile`, with `v0.37.0` required
+by `tools/go.mod`. Both modules have content and module-file checksums in
+the respective `go.sum` files. The CLI's in-tree replacements do not provide
+those external bytes. These are confirmed direct requirements, not a computed
+dependency closure or an observation of a full repository listing.
+
+The full verifier seals a copy of the caller's module cache; this preserves
+its identity during a run but is not an independent approval of its contents.
+The standalone static V2 bootstrap's reviewed inventory covers its narrower
+closure and pins only the x/arch source ZIP, not the ZIPs for this workspace's
+whole discovery closure. Neither is interchangeable with an approved
+whole-workspace dependency provision.
+
+An observer can supply an independently reviewed, exact dependency input
+for canonical metadata listing by adding both flags:
+
+```sh
+  --dependency-manifest "$absolute_manifest" \
+  --dependency-manifest-sha256 "$independently_retained_input_sha"
+```
+
+The raw manifest uses schema `tetra.verify.go-roster-dependencies.v1` and
+mode `canonical-go-list-metadata`. It binds `approved_commit`,
+`approved_tree`, the full `profile` and `platform`, `go_version`, and
+`toolchain_archive_sha256`. Its `input_git_blobs` maps the tier inventory,
+repository gate, full wrapper, workspace file, each workspace `go.mod`,
+and all present workspace and module sum files to their exact Git blob
+IDs. An omitted or extra revision refuses the manifest.
+
+Each entry in `modules` names a literal Go module `path` and canonical
+`version` and pins `mod_sha256`. An archive entry also pins both
+`info_sha256` and `zip_sha256`. Those files belong next to the manifest
+under `proxy/<Go-escaped-path>/@v/<Go-escaped-version>.mod` (and
+`.info`/`.zip` for archives). No caller-supplied search path, existing
+cache, proxy URL, or fallback is used. Only named, digest-matching files
+are copied into a private read-only file proxy. Go's module-file H1 is
+checked against the committed sums. Before listing, pinned Go downloads
+the explicit archives from that proxy to the fresh cache and both H1
+values must match the committed sums. A metadata-only entry cannot
+supply package source. An incomplete listing still produces no proposal.
+
+This does not provide a reviewed dependency closure for the repository,
+identify its runtime imports, or approve the resulting enumeration.
+Keep the independently selected digest with the proposal. Independently
+review the real metadata and compiled test listings before pinning any
+roster; dynamic subtests and runtime applicability stay unresolved.
