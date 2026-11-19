@@ -282,9 +282,10 @@ The cache must already contain the Linux amd64 Go 1.26.5 installation and
 the canonical toolchain module archive. The observer verifies the archive
 against the existing full-toolchain pin and checks the installed files before
 invoking that absolute Go binary with `GOTOOLCHAIN=local`. It checks the actual
-reported Go version, workspace and build settings. Module downloads, VCS
-resolution and inherited Go settings are disabled; the module cache used
-for discovery starts empty and is separate from the toolchain cache.
+reported Go version, workspace and build settings. VCS resolution and
+inherited Go settings are disabled. The module cache starts empty and is
+separate from the toolchain cache. With no dependency manifest, module
+downloads are also disabled.
 
 The observer streams a Git export into private task scratch, checks every
 file's exact blob and mode against the selected tree, and makes the source
@@ -326,13 +327,36 @@ closure and pins only the x/arch source ZIP, not the ZIPs for this workspace's
 whole discovery closure. Neither is interchangeable with an approved
 whole-workspace dependency provision.
 
-A future opt-in needs an independently retained digest over an exact
-dependency bundle for the selected Git tree, all workspace module and sum
-revisions, and the existing Go toolchain and profile. It must bind the actual
-selected module versions and exact module metadata and archive bytes. The
-consumer must verify Go's module-file and content checksums against trusted
-sums, with offline authenticated checksum records if needed, and stage only
-verified bytes without trusting inherited paths or an existing extraction.
-Missing, extra, changed, unverified or network-only inputs must leave
-discovery incomplete. Until that provision is available, no dependency
-cache or proxy can be supplied to the proposal command.
+An observer can supply an independently reviewed, exact dependency input
+for canonical metadata listing by adding both flags:
+
+```sh
+  --dependency-manifest "$absolute_manifest" \
+  --dependency-manifest-sha256 "$independently_retained_input_sha"
+```
+
+The raw manifest uses schema `tetra.verify.go-roster-dependencies.v1` and
+mode `canonical-go-list-metadata`. It binds `approved_commit`,
+`approved_tree`, the full `profile` and `platform`, `go_version`, and
+`toolchain_archive_sha256`. Its `input_git_blobs` maps the tier inventory,
+repository gate, full wrapper, workspace file, each workspace `go.mod`,
+and all present workspace and module sum files to their exact Git blob
+IDs. An omitted or extra revision refuses the manifest.
+
+Each entry in `modules` names a literal Go module `path` and canonical
+`version` and pins `mod_sha256`. An archive entry also pins both
+`info_sha256` and `zip_sha256`. Those files belong next to the manifest
+under `proxy/<Go-escaped-path>/@v/<Go-escaped-version>.mod` (and
+`.info`/`.zip` for archives). No caller-supplied search path, existing
+cache, proxy URL, or fallback is used. Only named, digest-matching files
+are copied into a private read-only file proxy. Go's module-file H1 is
+checked against the committed sums. Before listing, pinned Go downloads
+the explicit archives from that proxy to the fresh cache and both H1
+values must match the committed sums. A metadata-only entry cannot
+supply package source. An incomplete listing still produces no proposal.
+
+This does not provide a reviewed dependency closure for the repository,
+identify its runtime imports, or approve the resulting enumeration.
+Keep the independently selected digest with the proposal. Independently
+review the real metadata and compiled test listings before pinning any
+roster; dynamic subtests and runtime applicability stay unresolved.

@@ -32,15 +32,38 @@ func enumerateGoRoster(
 	flags.SetOutput(diagnostic)
 	approved := flags.String("approved", "", "independently selected exact Git commit")
 	cache := flags.String("toolchain-cache", "", "absolute Go cache with pinned toolchain and archive")
+	manifest := flags.String("dependency-manifest", "", "absolute reviewed dependency manifest path")
+	manifestSHA := flags.String("dependency-manifest-sha256", "", "independent manifest SHA-256")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 ||
 		!fullObjectID.MatchString(*approved) || !filepath.IsAbs(*cache) {
 		fmt.Fprintln(diagnostic, "enumerate-go-roster requires --approved SHA --toolchain-cache DIR")
 		return 4
 	}
-	enumeration, err := collectGoEnumeration(context.Background(), root, *approved, *cache, run)
+	var provision goRosterProvisionPin
+	hasProvision := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "dependency-manifest" || f.Name == "dependency-manifest-sha256" {
+			hasProvision = true
+		}
+	})
+	if hasProvision {
+		provision = goRosterProvisionPin{*manifest, *manifestSHA}
+		if !filepath.IsAbs(provision.path) || filepath.Clean(provision.path) != provision.path ||
+			!goRosterDigest.MatchString(provision.sha) {
+			fmt.Fprintln(diagnostic, "dependency provision requires an absolute --dependency-manifest "+
+				"and --dependency-manifest-sha256")
+			return 4
+		}
+	}
+	ctx := context.Background()
+	enumeration, err := collectGoEnumeration(ctx, root, *approved, *cache, provision, run)
 	if err != nil {
 		fmt.Fprintln(diagnostic, "Go enumeration proposal unavailable:", err)
 		return 2
+	}
+	if provision.path != "" {
+		fmt.Fprintf(diagnostic, "dependency manifest sha256: %s (input, not roster approval)\n",
+			provision.sha)
 	}
 	raw, err := json.MarshalIndent(enumeration, "", "  ")
 	if err == nil {
@@ -60,7 +83,8 @@ func enumerateGoRoster(
 }
 
 func collectGoEnumeration(
-	ctx context.Context, root, approved, toolchainCache string, run goEnumerationRunner,
+	ctx context.Context, root, approved, toolchainCache string, pin goRosterProvisionPin,
+	run goEnumerationRunner,
 ) (testallplan.GoRosterEnumeration, error) {
 	empty := testallplan.GoRosterEnumeration{}
 	if runtime.GOARCH != "amd64" {
@@ -92,8 +116,19 @@ func collectGoEnumeration(
 	if err != nil {
 		return empty, err
 	}
-	if err := checkGoEnumerationLayout(ctx, root, modules, modulePatterns, entries); err != nil {
+	hasProvision := pin.path != ""
+	if err := checkGoEnumerationLayout(
+		ctx, root, modules, modulePatterns, entries, hasProvision,
+	); err != nil {
 		return empty, err
+	}
+	var provision *goRosterProvision
+	if hasProvision {
+		provision, err = readGoRosterProvision(pin, contract, modules, entries)
+		if err != nil {
+			return empty, err
+		}
+		defer provision.bundle.Close()
 	}
 	goRoot := filepath.Join(toolchainCache, fullToolchainPrefix)
 	if resolved, err := filepath.EvalSymlinks(goRoot); err != nil || resolved != goRoot {
@@ -118,8 +153,13 @@ func collectGoEnumeration(
 		return empty, err
 	}
 	image := filepath.Join(scratch, "source")
+	proxy := filepath.Join(scratch, "proxy")
 	defer func() {
 		_ = setEnumerationTreePermissions(image, 0o700)
+		if provision != nil {
+			_ = setEnumerationTreePermissions(proxy, 0o700)
+			_ = setEnumerationTreePermissions(filepath.Join(scratch, "gomodcache"), 0o700)
+		}
 		_ = os.RemoveAll(scratch)
 	}()
 	if err := stageGoEnumerationTree(ctx, root, tree, image, entries); err != nil {
@@ -133,6 +173,14 @@ func collectGoEnumeration(
 	jobEnv["GOTOOLCHAIN"] = "local"
 	jobEnv["GOROOT"], jobEnv["PATH"] = goRoot, filepath.Join(goRoot, "bin")
 	jobEnv["GOPROXY"], jobEnv["GOSUMDB"], jobEnv["GOVCS"] = "off", "off", "*:off"
+	var archives []goProvisionArchive
+	if provision != nil {
+		archives, err = provision.stage(ctx, image, proxy, modules)
+		if err != nil {
+			return empty, err
+		}
+		jobEnv["GOPROXY"] = goProvisionProxyURL(proxy)
+	}
 	jobEnv["GOTELEMETRY"] = "off"
 	for _, key := range []string{"HOME", "GOPATH", "GOMODCACHE", "GOCACHE", "GOTMPDIR"} {
 		jobEnv[key] = filepath.Join(scratch, strings.ToLower(key))
@@ -145,6 +193,9 @@ func collectGoEnumeration(
 	env := envWith(nil, jobEnv)
 	profile, err := observeGoEnumerationEnv(ctx, image, binary, env, expectedEnv, run)
 	if err != nil {
+		return empty, err
+	}
+	if err := downloadGoProvisionArchives(ctx, image, binary, env, archives, run); err != nil {
 		return empty, err
 	}
 	proposal := testallplan.GoRosterEnumeration{
