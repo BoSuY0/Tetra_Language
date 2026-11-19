@@ -155,3 +155,39 @@ ID: the same Go name can also run in the separately configured cgo family.
 applicability gap. Neither claims complete acceptance. The independent
 exact/light/Unicode inventories and existing runner and comparator are
 unchanged.
+
+### Drafting a scoped Go roster
+
+Select a trusted commit independently of the candidate and name one literal,
+non-root package directory:
+
+```sh
+verify draft-go-roster --approved "$selected_sha" --package internal/strictjson >draft.json
+```
+
+The draft stages the selected package subtree and workspace module files from
+Git objects in a private scratch directory, not the current worktree. It uses
+the pinned Linux full Go settings, disables module downloads, and uses
+temporary Go caches. A real `go list -json` supplies the active files and `go test -c`
+builds without coverage or custom tags. The resulting binary's
+`-test.list=.` output supplies names; source parsing only maps them to pinned
+assertion files. Benchmarks are not ordinary `go test` obligations. No test
+body or runtime skip is recorded. Listing can execute package initializers;
+use only a trusted commit. This is not a sandbox.
+
+The scoped command refuses missing inputs, unsupported vendor layouts, and
+custom `TestMain`. It does not populate other in-tree packages: if the selected
+package needs one to compile, the draft fails rather than inventing coverage.
+It writes only a `known-subset` with the same selected Git tree in both tree
+fields. The proposed SHA-256 on stderr identifies those bytes for review; it
+is not an approval or a digest to forward automatically to a protected plan.
+
+For an `active-top-level` snapshot, an independent collector must reconcile
+the complete package set against a separately verified expansion of all four
+canonical patterns on the exact tree and profile, including packages without
+test files. For each package it must bind the complete active file selection
+and list the matching test binary under the same toolchain and build
+settings. Review the selected trees, package/test sets and assertion
+revisions before retaining the digest separately. Unavailable or unmatched
+packages and configurations keep the broad gap unresolved. Even a complete
+top-level listing cannot settle dynamic subtests or runtime applicability.
