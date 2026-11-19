@@ -13,6 +13,7 @@ import (
 type jobResult struct {
 	Job        shard
 	Seconds    float64
+	Dispatched time.Time
 	CPUSeconds float64
 	MemoryPeak int64
 	Swap       *scopeSwap
@@ -49,19 +50,7 @@ func assignMasks(jobs []shard, cfg configFile) error {
 		if err != nil {
 			return err
 		}
-		for i := range jobs {
-			job := &jobs[i]
-			switch {
-			case job.Own || job.Soak && (job.Package.ImportPath != tetraMemoryPackage || job.Width != 0):
-				return fmt.Errorf("unexpected CPU reservation in the exact memory layout: %s", job.Package.ImportPath)
-			case job.Quiet:
-			case job.Soak:
-				job.Mask = native
-			default:
-				job.Mask = regular
-			}
-		}
-		return nil
+		return assignExactMasks(jobs, native, regular)
 	}
 	block, wide, need, own := 0, 0, false, false
 	for _, job := range jobs {
@@ -192,19 +181,27 @@ func assignOwnMasks(jobs []shard, cfg configFile, rest []int) ([]int, bool, erro
 const quietCores = 3
 
 func assignQuietMasks(jobs []shard) error {
+	for _, job := range jobs {
+		if job.Quiet {
+			cores, err := cpuCores()
+			if err != nil {
+				return fmt.Errorf("determine quiet CPU masks: %w", err)
+			}
+			assignQuietMasksOn(jobs, cores)
+			break
+		}
+	}
+	return nil
+}
+
+func assignQuietMasksOn(jobs []shard, cores []*cpuCore) {
 	var quiet []int
 	for i := range jobs {
 		if jobs[i].Quiet {
 			quiet = append(quiet, i)
 		}
 	}
-	if len(quiet) == 0 {
-		return nil
-	}
-	cores, err := cpuCores()
-	if err != nil {
-		return fmt.Errorf("determine quiet CPU masks: %w", err)
-	}
+	cores = append([]*cpuCore(nil), cores...)
 	sortSlowFirst(cores)
 	// The longest shard first, each on the core with the least work so far.
 	sort.SliceStable(quiet, func(a, b int) bool {
@@ -221,7 +218,6 @@ func assignQuietMasks(jobs []shard) error {
 		jobs[i].Mask = append([]int(nil), cores[len(cores)-1-least].cpus...)
 		load[least] += max(jobs[i].Seconds, 1)
 	}
-	return nil
 }
 
 // laneSet gives the jobs of the regular pool CPUs of their own while they run.
@@ -349,36 +345,58 @@ func scheduleLanes(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, la
 	budget uint64, memory func() (memoryState, error),
 	run func(context.Context, shard) jobResult, ceiling float64,
 ) ([]jobResult, error) {
+	return dispatch(ctx, jobs, maxHeavy, maxSlots, lanes, budget, memory, run, ceiling, nil)
+}
+
+func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes laneSet,
+	budget uint64, memory func() (memoryState, error),
+	run func(context.Context, shard) jobResult, ceiling float64,
+	unblock func(jobResult) ([]shard, error),
+) ([]jobResult, error) {
 	if ceiling < 0 || math.IsNaN(ceiling) || math.IsInf(ceiling, 0) {
 		return nil, fmt.Errorf("invalid aggregate CPU budget")
 	}
-	queue := append([]shard(nil), jobs...)
-	sort.SliceStable(queue, func(i, j int) bool {
-		earlyI, earlyJ := len(queue[i].ExactMemory) != 0, len(queue[j].ExactMemory) != 0
-		if earlyI != earlyJ {
-			return earlyI
+	var queue []shard
+	loud := 0
+	enqueue := func(jobs []shard) error {
+		if len(jobs) == 0 {
+			return nil
 		}
-		return queue[i].Seconds > queue[j].Seconds
-	})
-	for _, job := range queue {
-		if uint64(job.RSSMiB)*1024*1024 > budget {
-			return nil, fmt.Errorf("%s shard %d needs %d MiB, over the memory budget",
-				job.Package.ImportPath, job.Index, job.RSSMiB)
+		for _, job := range jobs {
+			if uint64(job.RSSMiB)*1024*1024 > budget {
+				return fmt.Errorf("%s shard %d needs %d MiB, over the memory budget",
+					job.Package.ImportPath, job.Index, job.RSSMiB)
+			}
+			if maxSlots > 0 && (slotNeed(job) > maxSlots || job.Light && maxSlots == maxHeavy) {
+				return fmt.Errorf("%s shard %d cannot fit the compiler slot budget",
+					job.Package.ImportPath, job.Index)
+			}
 		}
+		for _, job := range jobs {
+			if !job.Quiet {
+				loud++
+			}
+		}
+		queue = append(queue, jobs...)
+		sort.SliceStable(queue, func(i, j int) bool {
+			a, b := pipelinePriority(queue[i]), pipelinePriority(queue[j])
+			if a != b {
+				return a > b
+			}
+			return queue[i].Seconds > queue[j].Seconds
+		})
+		return nil
+	}
+	if err := enqueue(jobs); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	done := make(chan jobResult, len(queue))
+	done := make(chan jobResult, maxHeavy)
 	var results []jobResult
 	used := uint64(0)
 	running, slots, lights := 0, 0, 0
 	soakCPUs := make(map[int]bool)
-	loud := 0
-	for _, job := range queue {
-		if !job.Quiet {
-			loud++
-		}
-	}
 	slotBusy, lightBusy := make([]bool, len(lanes.slot)), make([]bool, len(lanes.light))
 	held := make(map[string]func())
 	tick := time.NewTicker(time.Second)
@@ -456,7 +474,11 @@ func scheduleLanes(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, la
 						}
 					}
 					running++
-					go func(j shard) { done <- run(ctx, j) }(job)
+					go func(j shard, dispatched time.Time) {
+						result := run(ctx, j)
+						result.Dispatched = dispatched
+						done <- result
+					}(job, time.Now())
 					admitted = true
 					break
 				}
@@ -465,7 +487,10 @@ func scheduleLanes(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, la
 		if admitted {
 			continue
 		}
-		if running == 0 && stopErr != nil {
+		if running == 0 {
+			if stopErr == nil {
+				stopErr = fmt.Errorf("no queued job fits the available admission capacity")
+			}
 			break
 		}
 		select {
@@ -502,6 +527,16 @@ func scheduleLanes(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, la
 				stopErr = fmt.Errorf("aggregate CPU budget reached: %.3f seconds; ceiling %.3f",
 					cpu, ceiling)
 			}
+			if stopErr == nil && ctx.Err() == nil && unblock != nil {
+				children, err := unblock(result)
+				if err == nil {
+					err = enqueue(children)
+				}
+				if err != nil {
+					stopErr = err
+					cancel()
+				}
+			}
 		case <-tick.C:
 		case <-ctx.Done():
 			if stopErr == nil {
@@ -509,6 +544,9 @@ func scheduleLanes(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, la
 				cancel()
 			}
 		}
+	}
+	if stopErr == nil {
+		stopErr = ctx.Err()
 	}
 	return results, stopErr
 }

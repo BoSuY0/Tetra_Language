@@ -13,6 +13,9 @@ const tetraMemoryPackage = "tetra_language/compiler/tests/memory"
 
 func configureExactMemory(root string, opts Options, cfg *configFile) error {
 	if opts.ExactMemorySlots == 0 {
+		if opts.PipelineExact {
+			return fmt.Errorf("--pipeline-exact requires --exact-memory-slots")
+		}
 		return nil
 	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

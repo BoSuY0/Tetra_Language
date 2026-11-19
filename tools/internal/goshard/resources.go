@@ -117,6 +117,7 @@ func parseCPUList(value string) ([]int, error) {
 
 type cpuCore struct {
 	cpus            []int
+	siblings        []int
 	freq            int64
 	unknownTopology bool
 }
@@ -145,15 +146,12 @@ func cpuCores() ([]*cpuCore, error) {
 		prefix := fmt.Sprintf("/sys/devices/system/cpu/cpu%d/", cpu)
 		idBytes, _ := os.ReadFile(prefix + "topology/core_cpus_list")
 		id := strings.TrimSpace(string(idBytes))
-		unknown := id == ""
-		if unknown {
-			id = strconv.Itoa(cpu)
-		}
 		item := byID[id]
-		if item == nil {
+		if item == nil || id == "" {
+			siblings, err := parseCPUList(id)
 			freqBytes, _ := os.ReadFile(prefix + "cpufreq/cpuinfo_max_freq")
 			freq, _ := strconv.ParseInt(strings.TrimSpace(string(freqBytes)), 10, 64)
-			item = &cpuCore{freq: freq, unknownTopology: unknown}
+			item = &cpuCore{freq: freq, siblings: siblings, unknownTopology: err != nil}
 			byID[id] = item
 			cores = append(cores, item)
 		}
@@ -202,12 +200,21 @@ func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64) (native,
 		return nil, nil, fmt.Errorf("%d exact memory slots need %d distinct cores including one for other tests; found %d", slots, slots+1, len(cores))
 	}
 	observed, allFreq := true, true
+	owner := make(map[int]*cpuCore)
 	for _, core := range cores {
 		if core.unknownTopology || len(core.cpus) == 0 {
 			return nil, nil, fmt.Errorf("cannot establish physical core isolation for exact memory tests")
 		}
+		siblings := core.siblings
+		if len(siblings) == 0 {
+			siblings = core.cpus
+		}
 		allFreq = allFreq && core.freq > 0
-		for _, cpu := range core.cpus {
+		for _, cpu := range siblings {
+			if owner[cpu] != nil {
+				return nil, nil, fmt.Errorf("overlapping physical core topology for CPU %d", cpu)
+			}
+			owner[cpu] = core
 			_, ok := idle[cpu]
 			observed = observed && ok
 		}
@@ -219,21 +226,32 @@ func exactMemoryCPUs(cores []*cpuCore, slots int, idle map[int]float64) (native,
 	}
 	order := make([]ranked, 0, len(cores))
 	for _, core := range cores {
+		for _, cpu := range core.cpus {
+			if owner[cpu] != core {
+				return nil, nil, fmt.Errorf("inconsistent physical core topology for CPU %d", cpu)
+			}
+		}
 		thread, score := core.cpus[0], float64(core.freq)
 		if observed {
 			if !allFreq {
 				score = 1
 			}
-			var sum float64
 			for _, cpu := range core.cpus {
-				sum += idle[cpu]
 				if idle[cpu] > idle[thread] {
 					thread = cpu
 				}
 			}
+			siblings := core.siblings
+			if len(siblings) == 0 {
+				siblings = core.cpus
+			}
+			var sum float64
+			for _, cpu := range siblings {
+				sum += idle[cpu]
+			}
 			// A busy sibling shares the physical core. Use the mean idle
 			// fraction to rank cores, then pin to the least busy allowed thread.
-			score *= sum / float64(len(core.cpus))
+			score *= sum / float64(len(siblings))
 		}
 		order = append(order, ranked{core, thread, score})
 	}

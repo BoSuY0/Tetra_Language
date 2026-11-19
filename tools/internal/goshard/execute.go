@@ -177,7 +177,7 @@ func goListFrames(data []byte) ([][]byte, error) {
 // compiles the packages, so the per-package builds that follow only link. A
 // failure is not attributed here: the caller then vets package by package.
 func vetAll(ctx context.Context, root, out string, opts Options, patterns []string,
-	slots int,
+	slots int, mask []int,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
@@ -187,9 +187,52 @@ func vetAll(ctx context.Context, root, out string, opts Options, patterns []stri
 	}
 	defer log.Close()
 	args := append([]string{"go", "vet", fmt.Sprintf("-p=%d", slots)}, vetAnalyzers...)
-	_, err = executeWeighted(ctx, opts, slots, "vet all", root, append(args, patterns...),
+	argv := maskedCommand(mask, append(args, patterns...))
+	_, err = executeWeighted(ctx, opts, slots, "vet all", root, argv,
 		jobEnv(opts), 2048*slots, 0, log, log)
 	return err
+}
+
+func prepareAll(ctx context.Context, root, out, binaryDir string, opts Options, jobs []shard,
+	budget uint64, memory func() (memoryState, error),
+) ([]jobResult, error) {
+	// Vet the selected packages together so shared dependencies are loaded once.
+	// On failure, vet each package again to retain package-specific diagnostics.
+	vetted, buildSlots := false, 0
+	// With only one exact-memory package, compile and vet in the same Go invocation.
+	if opts.ExactMemorySlots > 0 && len(jobs) == 1 {
+		buildSlots = min(opts.MaxHeavy, 3, max(1, int(budget/(2048<<20))))
+		if opts.MaxSlots > 0 {
+			buildSlots = min(buildSlots, opts.MaxSlots)
+		}
+		jobs[0].RSSMiB = max(jobs[0].RSSMiB, 2048*buildSlots)
+	}
+	if buildSlots == 0 && (len(jobs) > 1 || opts.MaxSlots > 0 && len(jobs) > 0) {
+		slots := opts.MaxSlots
+		if slots == 0 {
+			slots = opts.MaxHeavy
+			if opts.Class == "merge" || opts.Class == "cold" {
+				slots = min(slots, 3)
+			}
+		}
+		slots = min(slots, int(budget/(2048<<20)))
+		if slots > 0 {
+			var packages []string
+			for _, job := range jobs {
+				packages = append(packages, job.Package.ImportPath)
+			}
+			vetted = vetAll(ctx, root, out, opts, packages, slots, nil) == nil
+		}
+	}
+	// After the shared vet, a preparation job is one Go build of a test binary.
+	// It starts no Tetra compiler, so with a light limit it holds no slot.
+	for i := range jobs {
+		jobs[i].Light = vetted && opts.LightRSSMiB > 0
+	}
+	return scheduleSlots(ctx, jobs, opts.MaxHeavy, opts.MaxSlots, budget, memory,
+		func(ctx context.Context, job shard) jobResult {
+			return prepare(ctx, root, out, binaryDir, opts, job, vetted, buildSlots)
+		}, 0)
 }
 
 func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
@@ -228,13 +271,14 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 	}
 	args = append(args, job.Package.ImportPath)
 	_, buildErr := executeWeighted(ctx, opts, weight, "build "+job.Package.ImportPath, root,
-		append([]string{"go"}, args...), jobEnv(opts), job.RSSMiB, 0, log, log)
+		maskedCommand(job.Mask, append([]string{"go"}, args...)), jobEnv(opts), job.RSSMiB, 0, log, log)
 	var vetErr error
 	if !vetted && buildSlots == 0 {
 		vetArgs := append([]string{"vet", "-p=1"}, vetAnalyzers...)
 		vetArgs = append(vetArgs, job.Package.ImportPath)
+		argv := maskedCommand(job.Mask, append([]string{"go"}, vetArgs...))
 		_, vetErr = executeWeighted(ctx, opts, slotNeed(job), "vet "+job.Package.ImportPath, root,
-			append([]string{"go"}, vetArgs...), jobEnv(opts), job.RSSMiB, 0, log, log)
+			argv, jobEnv(opts), job.RSSMiB, 0, log, log)
 	}
 	if buildErr != nil || vetErr != nil {
 		result.Err = fmt.Errorf("build=%v vet=%v (see %s)", buildErr, vetErr, logPath)
@@ -248,8 +292,9 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 		changes[key] = value
 	}
 	var output bytes.Buffer
-	_, listErr := executeWeighted(ctx, opts, slotNeed(job), "list "+job.Package.ImportPath,
-		job.Package.Dir, []string{binary, "-test.list=."}, envWith(jobEnv(opts), changes),
+	listArgs := maskedCommand(job.Mask, []string{binary, "-test.list=."})
+	_, listErr := executeWeighted(ctx, opts, min(slotNeed(job), 1), "list "+job.Package.ImportPath,
+		job.Package.Dir, listArgs, envWith(jobEnv(opts), changes),
 		job.RSSMiB, 0, &output, &output)
 	if listErr != nil {
 		_, _ = log.Write(output.Bytes())
@@ -268,6 +313,13 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 	}
 	result.Job.Binary = binary
 	return result
+}
+
+func maskedCommand(mask []int, argv []string) []string {
+	if len(mask) == 0 {
+		return argv
+	}
+	return append([]string{"taskset", "-c", maskKey(mask)}, argv...)
 }
 
 type testEvent struct {
@@ -294,7 +346,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 			result.Err = fmt.Errorf("taskset is required for soak CPU masks: %w", err)
 			return result
 		}
-		args = append(args, "taskset", "-c", maskKey(job.Mask))
+		if !opts.PipelineExact {
+			args = append(args, "taskset", "-c", maskKey(job.Mask))
+		}
 	}
 	args = append(args, job.Binary, "-test.v=test2json", "-test.paniconexit0",
 		"-test.timeout="+opts.Timeout.String())
@@ -327,6 +381,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		changes["TETRA_MEMORY_SOAK_SLOTS"] = "1"
 		if job.Soak {
 			changes["TETRA_MEMORY_SOAK_SLOTS"] = fmt.Sprint(len(job.Mask))
+			if opts.PipelineExact {
+				changes["TETRA_MEMORY_SOAK_CPU_MASK"] = maskKey(job.Mask)
+			}
 		}
 	}
 	if opts.PerTestCover && len(job.Names) == 1 {
@@ -367,8 +424,12 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if job.Light {
 		weight = 0
 	}
+	argv := append([]string{"go"}, args...)
+	if opts.PipelineExact {
+		argv = maskedCommand(job.Mask, argv)
+	}
 	outcome, err := executeWeighted(shardCtx, opts, weight, fmt.Sprintf("shard %s:%d",
-		job.Package.ImportPath, job.Index), job.Package.Dir, append([]string{"go"}, args...),
+		job.Package.ImportPath, job.Index), job.Package.Dir, argv,
 		shardEnv, job.RSSMiB, job.CPUBudgetSeconds,
 		io.MultiWriter(stream, output), stream)
 	result.CPUSeconds = outcome.CPUSeconds

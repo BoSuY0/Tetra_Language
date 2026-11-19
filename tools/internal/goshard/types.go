@@ -31,6 +31,7 @@ type Options struct {
 	// ExactMemorySlots starts the selected historical Tetra memory tests in one
 	// bounded pool. Zero leaves the configured shard layout unchanged.
 	ExactMemorySlots int
+	PipelineExact    bool
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
 	// the Go builds of the test binaries hold no compiler slot either.
@@ -213,8 +214,20 @@ type runResults struct {
 	Outcome      string          `json:"outcome"`
 	Packages     []packageResult `json:"packages"`
 	Shards       []shardTiming   `json:"shards,omitempty"`
+	Pipeline     []pipelineStage `json:"pipeline,omitempty"`
 	Failures     []string        `json:"failures"`
 	MemoryBudget uint64          `json:"memory_budget_bytes"`
+}
+
+type pipelineStage struct {
+	Stage         string    `json:"stage"`
+	Package       string    `json:"package,omitempty"`
+	Index         int       `json:"index"`
+	Dispatched    time.Time `json:"dispatched"`
+	Seconds       float64   `json:"seconds"`
+	CPUs          []int     `json:"cpus"`
+	CompilerSlots int       `json:"compiler_slots"`
+	Error         string    `json:"error,omitempty"`
 }
 
 type testsFile struct {
@@ -246,4 +259,6 @@ type shard struct {
 	// Light jobs hold no compiler slot; Slots is the count a slot job holds.
 	Light bool
 	Slots int
+	stage pipelineJob
+	meter *packageMeter
 }
