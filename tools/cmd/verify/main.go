@@ -172,6 +172,9 @@ func run(args []string) int {
 	case "reuse":
 		return reuseReport(root, args[1:])
 	case "repro":
+		if len(args) > 1 && args[1] == "--test-all" {
+			return reproTestAll(root, args[2:], os.Stdout, os.Stderr)
+		}
 		if !readyJobHome(root) {
 			return 2
 		}

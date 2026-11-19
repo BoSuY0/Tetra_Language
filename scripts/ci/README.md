@@ -128,6 +128,44 @@ input bytes and execution environment required by `verify repro`. The
 diagnostic never prints the command as a replay recipe, runs report text,
 copies raw logs, or retries the step.
 
+For a caller that captured the existing **ownership production audit**
+as a pinned validator binary, the verifier can retain a local bundle and
+perform one explicit diagnostic replay:
+
+```sh
+scripts/ci/verify repro --test-all record BINDING.json FAILURE.json STEP.log VALIDATOR
+scripts/ci/verify repro --test-all replay BINDING.json FAILURE.json STEP.log VALIDATOR
+```
+
+`FAILURE.json` is the same-attempt shadow failure diagnostic for the first
+required failure, with a bound step log and exit 1. The independent
+`tetra.verify.test-all-repro-binding.v1` JSON has `schema`, the same
+`candidate_sha`, `candidate_tree`, `attempt_id`, `plan_sha256`, `mode`,
+and `profile`, plus `target` (`linux/amd64`), `toolchain`
+(`go1.26.5-X:nodwarf5`), and SHA-256 digests `executable_sha256`,
+`input_sha256`, `diagnostic_sha256`, and `original_log_sha256`. It requires
+the original observed `env` array `["LANG=C","TZ=UTC"]` and the exact
+`argv` array:
+
+```json
+["./validate-ownership-audit", "--audit",
+ "docs/release/production/ownership_production_audit.md", "--expected-status", "achieved"]
+```
+
+Retain this binding independently of the report. Do not derive invocation
+data from the display command: the stock test-all `go run` invocation does
+not capture this context and cannot be imported as this supported mode.
+The bundle pins the audit blob in the expected Git tree. Keep that object,
+the independently pinned executable, and the original log; the verifier
+does not copy raw logs or environment values outside the fixed allowlist.
+The replay uses fresh local staging, an explicit fixed invocation and a
+separate ledger and ID. The first replay claim consumes the local
+allowance even if interrupted. Recording success means the bundle was
+stored; replay returns 1 for the original FAIL even if the diagnostic
+passes. Refused or unavailable evidence returns 2 without running a step.
+This is local diagnostic evidence, not provenance, promotion, or permission
+to run another profile. Other steps still report reproduction unavailable.
+
 Before the broad Go command, `test.sh` provisions the publication lock declared
 in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
 lock in place and refuses symlinks or mismatched contents. The authority
