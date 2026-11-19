@@ -35,7 +35,9 @@ type ChildFamily struct {
 	ID             string            `json:"id"`
 	ParentStep     string            `json:"parent_step"`
 	Protocol       string            `json:"protocol"`
+	Coverage       string            `json:"coverage,omitempty"`
 	RevisionSHA256 string            `json:"revision_sha256"`
+	SnapshotSHA256 string            `json:"snapshot_sha256,omitempty"`
 	Inputs         []Revision        `json:"inputs"`
 	Environment    map[string]string `json:"environment,omitempty"`
 	Required       []Child           `json:"required"`
@@ -52,6 +54,8 @@ type Child struct {
 	ResultMode string `json:"result_mode"`
 	Target     string `json:"target"`
 	Artifact   string `json:"artifact,omitempty"`
+	Assertion  string `json:"assertion,omitempty"`
+	SkipReason string `json:"skip_reason,omitempty"`
 }
 
 func (f ChildFamily) Digest() (string, error) {
