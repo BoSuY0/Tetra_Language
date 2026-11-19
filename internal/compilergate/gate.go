@@ -22,9 +22,10 @@ type Peer struct {
 }
 
 type Config struct {
-	Limit     int
-	Authorize func(peer Peer, hook string) (participant string, err error)
-	Reconcile func(Ledger) error
+	Limit           int
+	Authorize       func(peer Peer, hook string) (participant string, err error)
+	AuthorizeReplay func(peer ReplayPeer, expected ReplayRequest) (participant string, err error)
+	Reconcile       func(Ledger) error
 }
 
 type Event struct {
@@ -36,6 +37,7 @@ type Event struct {
 	Hook        string `json:"hook"`
 	Active      int    `json:"active"`
 	Reason      string `json:"reason,omitempty"`
+	Replay      string `json:"replay_launch,omitempty"`
 }
 
 type Ledger struct {

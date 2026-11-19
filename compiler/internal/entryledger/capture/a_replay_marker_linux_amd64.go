@@ -19,7 +19,8 @@ func markReplayStart() bool {
 	}
 	var header [len(controlHeader)]byte
 	n, err := syscall.Pread(3, header[:], 0)
-	if err != nil || n != len(header) || string(header[:]) != controlHeader {
+	if err != nil || n != len(header) ||
+		(string(header[:]) != controlHeader && string(header[:]) != admittedReplayControlHeader) {
 		return false
 	}
 	if err := os.Unsetenv(controlName); err != nil {

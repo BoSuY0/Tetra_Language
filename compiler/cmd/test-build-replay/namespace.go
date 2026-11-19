@@ -22,6 +22,22 @@ const workerControlHeader = "tetra-test-replay-worker-v1\n"
 var errIsolatedAdmission = fmt.Errorf("%w: isolated replay worker has no authenticated transport",
 	compilergate.ErrAdmission)
 
+type isolatedReplayAdmission struct {
+	capability        *compilergate.ReplayCapability
+	authorizeLauncher func(expected compilergate.ReplayRequest) error
+}
+
+func replayEntryHook(entry string) string {
+	switch entry {
+	case "BuildFileWithStatsOpt":
+		return "compiler.build"
+	case "IncrementalBuildSession.BuildFileWithStatsOpt":
+		return "compiler.incremental"
+	default:
+		return ""
+	}
+}
+
 func decodeWorkerEntry(raw []byte) (entryledger.Entry, error) {
 	var entry entryledger.Entry
 	err := strictjson.DecodeExtensible(raw, &entry, strictjson.UnlimitedLimits())
@@ -38,7 +54,8 @@ func hasCompilerIdentity(build *entryledger.BuildInput) bool {
 }
 
 func runWorkerInput(raw []byte) error {
-	if !bytes.HasPrefix(raw, []byte(workerControlHeader)) {
+	admitted := bytes.HasPrefix(raw, []byte(compilergate.ReplayControlHeader))
+	if !admitted && !bytes.HasPrefix(raw, []byte(workerControlHeader)) {
 		return fmt.Errorf("invalid isolated build control header")
 	}
 	entry, err := decodeWorkerEntry(raw[len(workerControlHeader):])
@@ -52,6 +69,14 @@ func runWorkerInput(raw []byte) error {
 	}
 	defer restoreRoot()
 	entryledger.EnableReplayTrace()
+	if admitted {
+		err = compiler.ReplayBuildFileWithAdmission(
+			build.InputPath, build.Output, build.Target, build.Options, replayEntryHook(entry.Entry))
+		if errors.Is(err, compilergate.ErrAdmission) {
+			return err
+		}
+		return nil
+	}
 	switch entry.Entry {
 	case "NewIncrementalBuildSession":
 		_ = compiler.NewIncrementalBuildSession()
@@ -71,7 +96,20 @@ func runWorkerInput(raw []byte) error {
 }
 
 func replayIsolated(p replayPaths, entry entryledger.Entry) (*entryledger.Entry, error) {
-	if entry.Entry != "NewIncrementalBuildSession" && compilergate.MustEnroll() {
+	var launchCap *os.File
+	if p.admission != nil {
+		launchCap = p.admission.capability.Take()
+		if launchCap == nil {
+			return nil, errIsolatedAdmission
+		}
+		defer launchCap.Close()
+		expected := p.admission.capability.Request()
+		if !compilergate.ReplayEnabled() || !p.traced || replayEntryHook(entry.Entry) == "" ||
+			expected.Policy != compilergate.ReplayPolicy || expected.Hook != replayEntryHook(entry.Entry) ||
+			p.admission.authorizeLauncher == nil {
+			return nil, errIsolatedAdmission
+		}
+	} else if entry.Entry != "NewIncrementalBuildSession" && compilergate.MustEnroll() {
 		return nil, errIsolatedAdmission
 	}
 	build := entry.Build
@@ -88,6 +126,17 @@ func replayIsolated(p replayPaths, entry entryledger.Entry) (*entryledger.Entry,
 	bwrap, err := exec.LookPath("bwrap")
 	if err != nil {
 		return nil, fmt.Errorf("isolated replay unavailable: bwrap: %w", err)
+	}
+	if launchCap != nil {
+		launcherSHA256, err := digestFile(bwrap)
+		expected := p.admission.capability.Request()
+		if err != nil || launcherSHA256 != expected.LauncherSHA256 ||
+			p.admission.authorizeLauncher(expected) != nil {
+			return nil, errIsolatedAdmission
+		}
+		if digest, err := digestFile(binary); err != nil || digest != expected.ExecutableSHA256 {
+			return nil, errIsolatedAdmission
+		}
 	}
 	if p.imageRoot == "" || p.build.ImageRoot == "" || !filepath.IsAbs(p.build.WorkDir) {
 		return nil, fmt.Errorf("isolated replay unavailable: recorded image or working directory missing")
@@ -121,7 +170,11 @@ func replayIsolated(p replayPaths, entry entryledger.Entry) (*entryledger.Entry,
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(input, append([]byte(workerControlHeader), raw...), 0o600); err != nil {
+	header, tracerMode := workerControlHeader, "-internal-tracer-fd"
+	if launchCap != nil {
+		header, tracerMode = compilergate.ReplayControlHeader, compilergate.ReplayTracerArgument
+	}
+	if err := os.WriteFile(input, append([]byte(header), raw...), 0o600); err != nil {
 		return nil, err
 	}
 	args, err := p.hermeticArgs(binary)
@@ -131,11 +184,12 @@ func replayIsolated(p replayPaths, entry entryledger.Entry) (*entryledger.Entry,
 	if len(build.ProcessArgs) == 0 {
 		return nil, fmt.Errorf("isolated replay process arguments unavailable")
 	}
-	if len(build.ProcessArgs) == 2 && build.ProcessArgs[1] == "-internal-tracer-fd" {
+	if len(build.ProcessArgs) == 2 && (build.ProcessArgs[1] == "-internal-tracer-fd" ||
+		build.ProcessArgs[1] == compilergate.ReplayTracerArgument) {
 		return nil, fmt.Errorf("recorded process arguments conflict with tracer control")
 	}
 	if p.traced {
-		args = append(args, "--", binary, "-internal-tracer-fd")
+		args = append(args, "--", binary, tracerMode)
 	} else {
 		args = append(args, "--argv0", build.ProcessArgs[0], "--", binary)
 		args = append(args, build.ProcessArgs[1:]...)
@@ -154,7 +208,25 @@ func replayIsolated(p replayPaths, entry entryledger.Entry) (*entryledger.Entry,
 	if !p.traced {
 		cmd.Env = append(cmd.Env, "TETRA_TEST_REPLAY_WORKER=1")
 	}
-	if output, err := cmd.CombinedOutput(); err != nil {
+	var output []byte
+	if launchCap == nil {
+		output, err = cmd.CombinedOutput()
+	} else {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, launchCap)
+		var log bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &log, &log
+		err = cmd.Start()
+		_ = launchCap.Close()
+		if err == nil {
+			err = cmd.Wait()
+		}
+		output = log.Bytes()
+	}
+	if err != nil {
+		if launchCap != nil {
+			return nil, fmt.Errorf("%w: admitted isolated replay did not complete",
+				compilergate.ErrAdmission)
+		}
 		return nil, fmt.Errorf("isolated replay unavailable: %w: %s",
 			err, strings.TrimSpace(string(output)))
 	}

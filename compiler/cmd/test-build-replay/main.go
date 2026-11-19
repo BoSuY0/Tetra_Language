@@ -66,8 +66,9 @@ type observation struct {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "-internal-tracer-fd" {
-		if err := traceWorkerDescriptor(); err != nil {
+	if len(os.Args) == 2 && (os.Args[1] == "-internal-tracer-fd" ||
+		os.Args[1] == compilergate.ReplayTracerArgument) {
+		if err := traceWorkerDescriptor(os.Args[1] == compilergate.ReplayTracerArgument); err != nil {
 			fmt.Fprintln(os.Stderr, "test-build-replay tracer:", err)
 			os.Exit(1)
 		}

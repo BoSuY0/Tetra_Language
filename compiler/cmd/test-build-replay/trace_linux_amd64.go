@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/internal/compilergate"
 )
 
 const (
@@ -52,8 +53,12 @@ func markCompilerStart() {
 func runWorkerDescriptor() (bool, error) {
 	var header [len(workerControlHeader)]byte
 	n, err := syscall.Pread(3, header[:], 0)
-	if err != nil || n != len(header) || string(header[:]) != workerControlHeader {
+	if err != nil || n != len(header) || (string(header[:]) != workerControlHeader &&
+		string(header[:]) != compilergate.ReplayControlHeader) {
 		return false, nil
+	}
+	if string(header[:]) == compilergate.ReplayControlHeader && !compilergate.ReplayEnabled() {
+		return true, compilergate.ErrAdmission
 	}
 	f := os.NewFile(3, "test-replay-control")
 	if f == nil {
@@ -68,7 +73,7 @@ func runWorkerDescriptor() (bool, error) {
 }
 
 // traceWorker runs in its own process so wait4(-1) cannot reap unrelated children.
-func traceWorkerDescriptor() error {
+func traceWorkerDescriptor(admitted bool) error {
 	control := os.NewFile(3, "test-replay-control")
 	if control == nil {
 		return errors.New("trace input descriptor unavailable")
@@ -78,10 +83,17 @@ func traceWorkerDescriptor() error {
 	if err != nil {
 		return fmt.Errorf("trace input unavailable: %w", err)
 	}
-	if !bytes.HasPrefix(raw, []byte(workerControlHeader)) {
+	header := workerControlHeader
+	if admitted {
+		if !compilergate.ReplayEnabled() {
+			return compilergate.ErrAdmission
+		}
+		header = compilergate.ReplayControlHeader
+	}
+	if !bytes.HasPrefix(raw, []byte(header)) {
 		return errors.New("invalid trace input header")
 	}
-	entry, err := decodeWorkerEntry(raw[len(workerControlHeader):])
+	entry, err := decodeWorkerEntry(raw[len(header):])
 	if err != nil || entry.Build == nil || len(entry.Build.ProcessArgs) == 0 {
 		return errors.New("invalid trace input")
 	}
@@ -90,6 +102,13 @@ func traceWorkerDescriptor() error {
 		return err
 	}
 	policy := newTracePolicy(entry)
+	if admitted {
+		policy.replay, err = openReplayTrace(replayEntryHook(entry.Entry))
+		if err != nil {
+			return err
+		}
+		defer policy.replay.file.Close()
+	}
 	if !policy.runtimeEnabled {
 		return errors.New("runtime startup identity is not attested")
 	}
@@ -105,6 +124,9 @@ func traceWorkerDescriptor() error {
 	}
 	cmd := &exec.Cmd{Path: binary, Args: append([]string(nil), entry.Build.ProcessArgs...)}
 	cmd.ExtraFiles = []*os.File{control}
+	if policy.replay != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, policy.replay.file)
+	}
 	cmd.Env = append(os.Environ(), "TETRA_TEST_REPLAY_WORKER=1")
 	cmd.Stdin = os.Stdin
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -144,6 +166,14 @@ func traceCommand(cmd *exec.Cmd, policy *tracePolicy) error {
 	if pid, err := syscall.Wait4(root, &status, 0, nil); err != nil || pid != root ||
 		!status.Stopped() || status.StopSignal() != syscall.SIGTRAP {
 		return errors.New("syscall tracer did not observe the initial exec")
+	}
+	if policy.replay != nil {
+		if err := policy.replay.file.Close(); err != nil {
+			return compilergate.ErrAdmission
+		}
+		if err := policy.replay.verifyInitial(policy.procRoot, root); err != nil {
+			return err
+		}
 	}
 	options := syscall.PTRACE_O_TRACESYSGOOD | syscall.PTRACE_O_TRACECLONE |
 		syscall.PTRACE_O_TRACEFORK | syscall.PTRACE_O_TRACEVFORK |
@@ -222,7 +252,11 @@ func traceCommand(cmd *exec.Cmd, policy *tracePolicy) error {
 				}
 				return fmt.Errorf("read syscall registers: %w", err)
 			}
-			if pending, exists := pendingPath[pid]; exists {
+			if policy.replay != nil && policy.replay.pendingPID == pid {
+				if err := policy.replay.complete(policy.procRoot, pid, regs); err != nil {
+					return err
+				}
+			} else if pending, exists := pendingPath[pid]; exists {
 				if err := pending.checkUnchanged(policy.procRoot, pid); err != nil {
 					return err
 				}
@@ -311,6 +345,9 @@ func traceCommand(cmd *exec.Cmd, policy *tracePolicy) error {
 			if _, pending := pendingPath[pid]; pending {
 				return errors.New("signal interrupted a path lookup")
 			}
+			if policy.replay != nil && policy.replay.pendingPID == pid {
+				return compilergate.ErrAdmission
+			}
 			deliver = int(signal)
 		}
 		if err := syscall.PtraceSyscall(pid, deliver); err != nil {
@@ -325,6 +362,9 @@ func traceCommand(cmd *exec.Cmd, policy *tracePolicy) error {
 	}
 	if policy.runtimeEnabled && !policy.compilerStarted {
 		return errors.New("compiler start marker was not observed")
+	}
+	if policy.replay != nil && (policy.replay.stage != 4 || policy.replay.pendingPID != 0) {
+		return compilergate.ErrAdmission
 	}
 	complete = true
 	return nil
@@ -364,6 +404,7 @@ type tracePolicy struct {
 	outputDir       string
 	binaryPath      string
 	eventfds        map[int]bool
+	replay          *replayTraceFD
 }
 
 type runtimeAddressRange struct{ start, end uint64 }
@@ -613,6 +654,11 @@ func (arg traceArgument) checkUnchanged(procRoot string, pid int) error {
 // Unknown syscalls fail closed. The path-taking families in Linux's x86-64
 // unistd_64.h are either checked below or rejected by the default branch.
 func (p *tracePolicy) check(pid int, r syscall.PtraceRegs) error {
+	if p.replay != nil {
+		if handled, err := p.checkReplayFD(pid, r); handled {
+			return err
+		}
+	}
 	switch r.Orig_rax {
 	case syscall.SYS_CLONE, sysClone3:
 		flags := r.Rdi

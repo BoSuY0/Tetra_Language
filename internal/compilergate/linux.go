@@ -39,22 +39,24 @@ type session struct {
 }
 
 type Broker struct {
-	listener  *net.UnixListener
-	binding   string
-	token     string
-	authorize func(Peer, string) (string, error)
-	reconcile func(Ledger) error
-	slots     chan struct{}
-	stopped   chan struct{}
+	listener        *net.UnixListener
+	binding         string
+	token           string
+	authorize       func(Peer, string) (string, error)
+	authorizeReplay func(ReplayPeer, ReplayRequest) (string, error)
+	reconcile       func(Ledger) error
+	slots           chan struct{}
+	stopped         chan struct{}
 
-	mu      sync.Mutex
-	closing bool
-	conns   map[*net.UnixConn]struct{}
-	live    map[int]session
-	next    int
-	ledger  Ledger
-	wg      sync.WaitGroup
-	once    sync.Once
+	mu        sync.Mutex
+	closing   bool
+	conns     map[*net.UnixConn]struct{}
+	live      map[int]session
+	replayIDs map[string]bool
+	next      int
+	ledger    Ledger
+	wg        sync.WaitGroup
+	once      sync.Once
 }
 
 func New(cfg Config) (*Broker, error) {
@@ -72,11 +74,13 @@ func New(cfg Config) (*Broker, error) {
 	}
 	b := &Broker{
 		listener: listener, token: token, authorize: cfg.Authorize,
-		reconcile: cfg.Reconcile,
-		binding:   fmt.Sprintf("%d:%s:%s", os.Getpid(), run, token),
-		slots:     make(chan struct{}, cfg.Limit), stopped: make(chan struct{}),
+		authorizeReplay: cfg.AuthorizeReplay,
+		reconcile:       cfg.Reconcile,
+		binding:         fmt.Sprintf("%d:%s:%s", os.Getpid(), run, token),
+		slots:           make(chan struct{}, cfg.Limit), stopped: make(chan struct{}),
 		conns: make(map[*net.UnixConn]struct{}), live: make(map[int]session),
-		ledger: Ledger{Schema: Schema, Run: run, Limit: cfg.Limit, Events: []Event{}},
+		replayIDs: make(map[string]bool),
+		ledger:    Ledger{Schema: Schema, Run: run, Limit: cfg.Limit, Events: []Event{}},
 	}
 	b.wg.Add(1)
 	go b.serve()
