@@ -188,6 +188,9 @@ func (p protectedExpected) reconcile(actual protectedIdentity, events []protecte
 func (p protectedExpected) classify(unit protectedUnit, event protectedEvent,
 	verifyArtifact func(protectedEvent) error,
 ) string {
+	if event.RevisionSHA256 == "" || event.InputSHA256 == "" {
+		return "unbound_revision"
+	}
 	if event.RevisionSHA256 != unit.RevisionSHA256 || event.InputSHA256 != unit.InputSHA256 {
 		return "wrong_revision"
 	}
