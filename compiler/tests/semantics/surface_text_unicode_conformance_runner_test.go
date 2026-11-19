@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -46,12 +45,12 @@ type unicodeConformanceSuite struct {
 	checker string
 
 	// TestMain owns the executable's directory. Each input still runs in a new process.
-	mu   sync.Mutex
 	path string
 }
 
 var (
-	bidiConformanceSuite = unicodeConformanceSuite{
+	unicodeConformanceBuildMu sync.Mutex
+	bidiConformanceSuite      = unicodeConformanceSuite{
 		tag:     'B',
 		total:   unicode17BidiCharacterCaseCount,
 		runner:  "run_packed_bidi",
@@ -80,15 +79,12 @@ func (suite *unicodeConformanceSuite) frame(t *testing.T, first, rows int, body 
 
 func (suite *unicodeConformanceSuite) executable(t *testing.T) string {
 	t.Helper()
-	suite.mu.Lock()
-	defer suite.mu.Unlock()
+	unicodeConformanceBuildMu.Lock()
+	defer unicodeConformanceBuildMu.Unlock()
 	if suite.path != "" {
 		return suite.path
 	}
-	root, err := os.MkdirTemp(surfaceSceneRoot, suite.runner+"-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := filepath.Join(surfaceSceneRoot, "unicode-conformance")
 
 	runner := strings.NewReplacer(
 		"@STATUS@\n", unicodeConformanceStatus,
@@ -100,7 +96,7 @@ func (suite *unicodeConformanceSuite) executable(t *testing.T) string {
 	source := imports + runner + "\n" + suite.checker
 	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": source})
 	entry := filepath.Join(root, "app", "main.t4")
-	out := filepath.Join(root, "unicode-conformance")
+	out := filepath.Join(root, suite.runner)
 	session := compiler.NewIncrementalBuildSession()
 	if _, err := session.BuildFileWithStatsOpt(entry,
 		out, "linux-x64", compiler.BuildOptions{
