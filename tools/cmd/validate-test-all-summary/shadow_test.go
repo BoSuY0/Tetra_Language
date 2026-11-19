@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,6 +185,15 @@ func (f shadowFixture) rewriteSummary(t *testing.T) {
 
 func (f shadowFixture) check(t *testing.T, wantCode int, want string) {
 	t.Helper()
+	var out bytes.Buffer
+	code := f.run(t, false, &out, &out)
+	if code != wantCode || !strings.Contains(out.String(), want) {
+		t.Fatalf("got %d %q; want %d %q", code, out.String(), wantCode, want)
+	}
+}
+
+func (f shadowFixture) run(t *testing.T, failureJSON bool, out, diagnostic io.Writer) int {
+	t.Helper()
 	for name, input := range map[string]any{"plan.json": f.plan, "observation.json": f.observation} {
 		raw, err := json.Marshal(input)
 		if err != nil {
@@ -193,12 +203,8 @@ func (f shadowFixture) check(t *testing.T, wantCode int, want string) {
 			t.Fatal(err)
 		}
 	}
-	var out bytes.Buffer
-	code := runShadowCheck(filepath.Join(f.dir, "plan.json"), filepath.Join(f.dir, "observation.json"),
-		filepath.Join(f.dir, "summary.json"), f.dir, "auto", &out, &out)
-	if code != wantCode || !strings.Contains(out.String(), want) {
-		t.Fatalf("got %d %q; want %d %q", code, out.String(), wantCode, want)
-	}
+	return runShadowCheck(filepath.Join(f.dir, "plan.json"), filepath.Join(f.dir, "observation.json"),
+		filepath.Join(f.dir, "summary.json"), f.dir, "auto", failureJSON, out, diagnostic)
 }
 
 func shadowFileDigest(t *testing.T, dir, name string) string {

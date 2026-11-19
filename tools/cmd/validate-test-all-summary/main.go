@@ -42,6 +42,7 @@ func main() {
 	var reportDir string
 	var format string
 	var shadowPlan, shadowObservation string
+	var failureJSON bool
 	flag.StringVar(
 		&summaryPath,
 		"summary",
@@ -52,6 +53,7 @@ func main() {
 	flag.StringVar(&format, "format", "auto", "summary format: auto, json, or toon")
 	flag.StringVar(&shadowPlan, "shadow-plan", "", "expected finalized plan (shadow only)")
 	flag.StringVar(&shadowObservation, "shadow-observation", "", "retained observation (shadow only)")
+	flag.BoolVar(&failureJSON, "shadow-failure-json", false, "emit a bound failure diagnostic")
 	flag.Parse()
 	shadow := false
 	flag.Visit(func(f *flag.Flag) {
@@ -65,9 +67,10 @@ func main() {
 	if reportDir == "" {
 		reportDir = filepath.Dir(summaryPath)
 	}
-	if shadow {
+	if shadow || failureJSON {
 		os.Exit(runShadowCheck(
-			shadowPlan, shadowObservation, summaryPath, reportDir, format, os.Stdout, os.Stderr,
+			shadowPlan, shadowObservation, summaryPath, reportDir, format, failureJSON,
+			os.Stdout, os.Stderr,
 		))
 	}
 	raw, err := os.ReadFile(summaryPath)

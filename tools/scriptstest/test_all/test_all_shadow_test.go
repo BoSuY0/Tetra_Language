@@ -120,4 +120,48 @@ func TestTestAllQuickShadowBindsRunnerReports(t *testing.T) {
 		})
 	}
 	check(jsonPath, 2, "both required", "--shadow-plan=", "--shadow-observation=")
+
+	t.Run("failure diagnostic", func(t *testing.T) {
+		var failedPlan map[string]any
+		if err := json.Unmarshal(plan, &failedPlan); err != nil {
+			t.Fatal(err)
+		}
+		failedPlan["attempt_id"], identity["attempt_id"] = "fixture-002", "fixture-002"
+		failedPlanBytes := write(planPath, failedPlan)
+		identity["plan_sha256"] = fmt.Sprintf("%x", sha256.Sum256(failedPlanBytes))
+		failedDir := filepath.Join(root, "failed-report")
+		out, err := runTestAll(t, root, []string{"TETRA_FAKE_SMOKE_FAILURE_TARGET=linux-x64"},
+			"--quick", "--json-only", "--report-dir", failedDir)
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+			t.Fatalf("host smoke did not fail: %v\n%s", err, out)
+		}
+		failed := decodeTestAllSummary(t, out)
+		log := testAllStepLog(t, failed, "host smoke linux-x64")
+		path := filepath.Join(failedDir, "summary.json")
+		identity["artifacts"] = map[string]string{
+			"summary.json": fmt.Sprintf("%x", sha256.Sum256(read(path))),
+			log:            fmt.Sprintf("%x", sha256.Sum256(read(filepath.Join(failedDir, log)))),
+		}
+		write(observationPath, identity)
+		cmd := exec.Command(validator, append([]string{"--summary", path, "--shadow-failure-json"},
+			binding...)...)
+		raw, err := cmd.Output()
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+			t.Fatalf("diagnostic changed original exit: %v\n%s", err, raw)
+		}
+		var diagnostic struct {
+			Target  string `json:"target"`
+			Failure struct {
+				Step string `json:"step"`
+			} `json:"first_required_failure"`
+			Log struct {
+				Path string `json:"path"`
+			} `json:"log"`
+		}
+		if err := json.Unmarshal(raw, &diagnostic); err != nil ||
+			diagnostic.Target != "linux-x64" || diagnostic.Failure.Step != "host smoke linux-x64" ||
+			diagnostic.Log.Path != log {
+			t.Fatalf("wrong failure diagnostic: %v\n%s", err, raw)
+		}
+	})
 }

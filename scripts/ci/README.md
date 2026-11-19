@@ -103,8 +103,9 @@ The caller supplies both JSON files independently of the report directory:
   `summary.toon`, its step logs, and the smoke JSON the validator checks:
   native host smoke for every profile and the five build smokes for full
   or stabilization. Do not rebuild the observation from a later report.
-  If a required step fails, retain `required_failure: {"step":"…","exit_code":1}`
-  (with the observed exit code) separately from the report files.
+  If a required step fails, retain its first failure as
+  `required_failure: {"step":"…","exit_code":1}` (with the observed exit code)
+  separately from the report files.
 
 A matching retained failure wins even if the report is lost or replaced.
 The validator binary exits 0 for `SHADOW PASS`, 1 for `SHADOW FAIL`, or 2
@@ -112,6 +113,20 @@ for `SHADOW INCOMPLETE` (including a missing or mismatched artifact).
 Digests bind bytes, not who ran the steps or where. This check does not
 establish provenance, approve a plan, publish a required check, or confer
 release authority. The normal runner and structural validation are unchanged.
+
+Add `--shadow-failure-json` to emit a read-only
+`tetra.test-all.shadow-failure.v1` diagnostic on stdout only for a bound
+failure. The exit stays 1 even if report artifacts or diagnostic output
+are lost. It names the first required failure, its target when known, and
+local evidence with matching digests. Evidence with missing bytes or a
+conflicting failure record is marked unavailable. A matching smoke file
+is raw evidence, not a cause classification. Cause remains `unknown`.
+
+Exact reproduction is unavailable from these reports: the displayed
+command loses argv boundaries, and test-all does not retain the exact
+input bytes and execution environment required by `verify repro`. The
+diagnostic never prints the command as a replay recipe, runs report text,
+copies raw logs, or retries the step.
 
 Before the broad Go command, `test.sh` provisions the publication lock declared
 in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
