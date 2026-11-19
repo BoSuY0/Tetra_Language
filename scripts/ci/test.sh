@@ -112,10 +112,17 @@ if [[ -n "$unformatted" ]]; then
   exit 1
 fi
 
-mkdir -p .cache/go-build-line-length .cache/go-tmp-line-length
+line_length_cache="$repo_root/.cache/go-build-line-length"
+line_length_tmp="$repo_root/.cache/go-tmp-line-length"
+if [[ "$mode" == canonical && -n "${GOCACHE:-}" && -n "${GOTMPDIR:-}" ]]; then
+  line_length_cache="$GOCACHE"
+  line_length_tmp="$GOTMPDIR"
+else
+  mkdir -p -- "$line_length_cache" "$line_length_tmp"
+fi
 GOTELEMETRY=off \
-  GOCACHE="$repo_root/.cache/go-build-line-length" \
-  GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
+  GOCACHE="$line_length_cache" \
+  GOTMPDIR="$line_length_tmp" \
   go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json

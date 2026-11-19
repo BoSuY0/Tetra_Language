@@ -5,6 +5,9 @@ CI-facing entrypoints live here.
 `test.sh` is the canonical Go test-suite entrypoint. There is no root-level
 compatibility wrapper. Its formatting gate uses gofmt from the pinned Go
 distribution, so a different formatter on `PATH` cannot change the result.
+When both `GOCACHE` and `GOTMPDIR` are supplied to the canonical run, the
+line-length validator uses the same scratch as the Go suite instead of a
+separate checkout-local cache. The validator still runs every time.
 
 Set `TETRA_GO_SHARDS=1` to run the canonical Go stage with `tools/cmd/go-shard`,
 package settings from
@@ -209,7 +212,10 @@ measured test times in `test-durations.json`, so no single test binary sets the
 length of the run. The pass runs up to 16 jobs, and at most 3 of them hold a
 compiler slot; shards of packages below 700 MiB run without one. The other legs
 and the live-only tests run at the same time as the pass, in a second lane, so
-the longer lane sets the wall time. Measured on 2026-11-10 on the 32-CPU
+the longer lane sets the wall time. The native evidence legs use the CLI built
+by the cache-free compiler leg in the same run. That build starts with a new
+empty Go build cache even if other legs have already compiled Go packages.
+Measured on 2026-11-10 on the 32-CPU
 development laptop: 30.0 min for the whole run and 27.7 min for the pass, against
 53.7 to 55.7 min for `test.sh`. The three compiler slots set the length: the jobs
 that hold one add up to about 4,050 s. The pass replaces three earlier legs:

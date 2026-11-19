@@ -2,7 +2,7 @@
   "schema": "tetra.verify.test-tiers.v1",
   "state": "complete",
   "script": "scripts/ci/test.sh",
-  "script_sha256": "d5cab162d0b2fc1a525b09728a13ab5d3e15bb789f65a7fed10b376d156ebd99",
+  "script_sha256": "26ed280c054db10c9e439e6946cebe310ab626d19c04a18b420682f5ce15ddc9",
   "quick_script": "scripts/ci/test-all.sh",
   "quick_script_sha256": "0880a17d7d74e4ccc23cc4db67e6f9cc68443c51bdecd914d6f8c322102b4542",
   "cold_estimate": "one sharded pass beside the other legs; measured on 2026-11-10",
@@ -2876,20 +2876,41 @@
       "class": "merge"
     },
     {
+      "id": "cold.cache-free-compiler",
+      "kind": "command",
+      "cpu_seconds": 450,
+      "wall_seconds": 172.5,
+      "expected_cpu_seconds": 300,
+      "expected_wall_seconds": 115,
+      "validator": "file:<run-dir>/tetra",
+      "owner": "verify full --cold",
+      "command_lines": [
+        "rm -f -- <run-dir>/tetra",
+        "compiler_cache=\"$(mktemp -d <new-empty-cache>/compiler.XXXXXXXX)\"",
+        "GOCACHE=\"$compiler_cache\" go build -buildvcs=false \\",
+        "  -o <run-dir>/tetra ./cli/cmd/tetra"
+      ],
+      "proof": "build exits 0 from a new empty Go cache",
+      "cost": "measured estimate",
+      "cost_basis": "Measured 111.0 wall/286.5 CPU s beside the suite in cold run 9 of 2026-11-10 (32.8/154.4 alone).",
+      "class": "cold"
+    },
+    {
       "id": "merge.linux-native-build",
       "kind": "command",
-      "cpu_seconds": 300,
-      "wall_seconds": 66,
-      "expected_cpu_seconds": 200,
-      "expected_wall_seconds": 44,
+      "cpu_seconds": 6,
+      "wall_seconds": 6,
+      "expected_cpu_seconds": 4,
+      "expected_wall_seconds": 4,
       "validator": "file:<report-dir>/tetra",
       "owner": "scripts/ci/test.sh",
       "command_lines": [
-        "go build -buildvcs=false -o <report-dir>/tetra ./cli/cmd/tetra"
+        "rm -f -- <report-dir>/tetra",
+        "install -m 755 -- <run-dir>/tetra <report-dir>/tetra"
       ],
-      "proof": "build exits 0 and the binary exists",
-      "cost": "measured estimate",
-      "cost_basis": "Cache-free build 32.8 wall/154.4 CPU s; +30% beside the suite.",
+      "proof": "native evidence uses the same run's cache-free CLI build",
+      "cost": "unmeasured estimate",
+      "cost_basis": "One local file install in the same scratch directory, with no Go invocation.",
       "class": "merge"
     },
     {
@@ -3062,24 +3083,6 @@
         "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/NonOwningMutatingFrameReleasesNativelyV1",
         "./compiler/tests/memory/TestAggregateRuntimeRegressionShapesV1/TransferredLengthReleasesNativelyV1"
       ]
-    },
-    {
-      "id": "cold.cache-free-compiler",
-      "kind": "command",
-      "cpu_seconds": 450,
-      "wall_seconds": 172.5,
-      "expected_cpu_seconds": 300,
-      "expected_wall_seconds": 115,
-      "validator": "file:<run-dir>/tetra",
-      "owner": "verify full --cold",
-      "command_lines": [
-        "GOCACHE=<new-empty-cache> go build -buildvcs=false \\",
-        "  -o <run-dir>/tetra ./cli/cmd/tetra"
-      ],
-      "proof": "build exits 0 from a new empty Go cache",
-      "cost": "measured estimate",
-      "cost_basis": "Measured 111.0 wall/286.5 CPU s beside the suite in cold run 9 of 2026-11-10 (32.8/154.4 alone).",
-      "class": "cold"
     },
     {
       "id": "cold.function-maps",
