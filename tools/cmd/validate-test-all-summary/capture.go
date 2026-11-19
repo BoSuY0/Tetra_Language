@@ -33,9 +33,10 @@ const captureTerminalSchema = "tetra.test-all.capture-terminal.v1"
 var captureContractSHA = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type captureState struct {
-	Plan         testallplan.Plan `json:"plan"`
-	PlanSHA      string           `json:"plan_sha256"`
-	AuditToolSHA string           `json:"audit_tool_sha256,omitempty"`
+	Plan         testallplan.Plan             `json:"plan"`
+	PlanSHA      string                       `json:"plan_sha256"`
+	AuditToolSHA string                       `json:"audit_tool_sha256,omitempty"`
+	Nested       *testallplan.NestedInventory `json:"nested_inventory,omitempty"`
 }
 
 type captureStep struct {
@@ -72,6 +73,9 @@ type capturedAudit struct {
 }
 
 func runTestAllCapture(args []string, out, diagnostic io.Writer) int {
+	if len(args) > 0 && strings.HasPrefix(args[0], "nested-") {
+		return runNestedCapture(args, diagnostic)
+	}
 	counts := map[string]int{"start": 8, "terminal": 5, "audit": 4, "finish": 2}
 	if len(args) < 2 || counts[args[0]] != len(args) {
 		fmt.Fprintln(diagnostic, "invalid test-all capture operation")
@@ -113,16 +117,29 @@ func captureGit(ctx context.Context, args ...string) ([]byte, error) {
 func startCapture(
 	ctx context.Context, report, mode, path, pin, contractPin, tool, toolPin string,
 ) error {
-	var plan testallplan.Plan
-	digest, err := readShadowJSON(path, &plan)
+	var expected struct {
+		testallplan.Plan
+		Nested *testallplan.NestedInventory `json:"nested_inventory,omitempty"`
+	}
+	digest, err := readShadowJSON(path, &expected)
+	plan := expected.Plan
 	if err != nil || pin != digest || mode != "full" || plan.Mode != mode ||
 		runtime.GOARCH != "amd64" ||
-		plan.Schema != testallplan.SchemaV2 || plan.Profile != testallplan.FullProfile ||
+		plan.Profile != testallplan.FullProfile ||
 		plan.Platform != testallplan.FullPlatform || !plan.HasFullStepIDs() ||
 		!captureContractSHA.MatchString(contractPin) || plan.ContractSHA256 != contractPin ||
 		!shadowAttemptID.MatchString(plan.AttemptID) ||
 		!gitObjectID.MatchString(plan.CandidateSHA) || !gitObjectID.MatchString(plan.CandidateTree) {
 		return errors.New("expected Linux full plan does not match its independent pins or mode")
+	}
+	switch {
+	case plan.Schema == testallplan.SchemaV2 && expected.Nested == nil:
+	case plan.Schema == testallplan.SchemaV3 && expected.Nested != nil:
+		if err := validateNestedCapturePlan(ctx, plan, *expected.Nested); err != nil {
+			return err
+		}
+	default:
+		return errors.New("unsupported capture plan schema or missing nested inventory")
 	}
 	for _, pair := range [][2]string{
 		{"HEAD^{commit}", plan.CandidateSHA}, {"HEAD^{tree}", plan.CandidateTree},
@@ -161,7 +178,9 @@ func startCapture(
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return errors.New("capture report is not fresh or is inaccessible")
 	}
-	return captureWrite(dir, "plan.json", captureState{plan, digest, toolPin})
+	return captureWrite(dir, "plan.json", captureState{
+		Plan: plan, PlanSHA: digest, AuditToolSHA: toolPin, Nested: expected.Nested,
+	})
 }
 
 func readCaptureState(report string) (captureState, error) {
@@ -366,6 +385,11 @@ func finishCapture(report string) error {
 	if err := captureWrite(report, captureObservation, obs); err != nil {
 		return err
 	}
+	if state.Nested != nil {
+		if err := finishNestedCapture(dir, state); err != nil {
+			return err
+		}
+	}
 	a := shadowAttempt{observation: obs, required: required}
 	if obs.RequiredFailure == nil {
 		return nil
@@ -416,12 +440,18 @@ func captureSummaryMatches(s testAllSummary, mode string, terminals []captureSte
 }
 
 func captureWrite(dir, name string, value any) error {
+	return captureWriteFile(dir, name, func(file *os.File) error {
+		return json.NewEncoder(file).Encode(value)
+	})
+}
+
+func captureWriteFile(dir, name string, write func(*os.File) error) error {
 	file, err := os.CreateTemp(dir, "capture-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	err = json.NewEncoder(file).Encode(value)
+	err = write(file)
 	if err == nil {
 		err = file.Sync()
 	}

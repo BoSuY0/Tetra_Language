@@ -277,6 +277,11 @@ run_step() {
   log_rel="logs/${step_id}-${slug}.log"
   log_path="$report_dir/$log_rel"
   command="$*"
+  if [[ "$name" == "repo test script" && -n "$shadow_capture_nested" ]]; then
+    local -x TETRA_TEST_ALL_NESTED_TOOL="$shadow_capture_tool"
+    local -x TETRA_TEST_ALL_NESTED_REPORT="$report_dir"
+    local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+  fi
 
   if [[ "$json_only" != true ]]; then
     printf '== [%s] %s ==\n' "$step_id" "$name"

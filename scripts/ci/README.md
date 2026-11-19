@@ -195,6 +195,31 @@ These files are local, candidate-side observations; independent custody
 and the contract-bound consumer remain separate. With capture unset, the
 runner keeps its original commands and output.
 
+An independently pinned SWO-57 v3 Linux full plan also enables nested
+capture inside the existing `repo test script` step. It must match the
+approved and checked-out input revisions. The additive
+`shadow-capture/nested-observation.json` binds unique known family/child
+terminals to the same attempt, tree, and raw plan digest. Its artifact
+paths are relative to the original report directory.
+
+- Native x86/x64/x32 ABI, atomic and fuzz reports each have their own
+  actual process exit and captured report digest. A passing outcome
+  requires a valid report for that target and the existing
+  `--suites-only` validator on the matching report bytes. A wrapper pass
+  or a missing, wrong-target or unvalidated report cannot qualify a child.
+- Only v3 capture changes the cgo command's output format to `-json`.
+  Selection, count, timeout and cgo setting stay the same. The actual
+  group argv, environment and exit go to `nested-cgo-invocation.json`
+  under `shadow-capture/`. Child rows use exact package/test events;
+  missing, skipped or conflicting successes stay incomplete. There are
+  no per-test exit codes. Retained artifacts are projections of the
+  named Go events, not arbitrary test output.
+
+Unsupported or not-started families do not emit success rows. The v3
+plan retains its pending and unresolved rosters, including unmodeled
+Go tests and native subcases. This is not the historical exact or
+exhaustive Unicode profile, a comparator verdict, or protected custody.
+
 Before the broad Go command, `test.sh` provisions the publication lock declared
 in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
 lock in place and refuses symlinks or mismatched contents. The authority

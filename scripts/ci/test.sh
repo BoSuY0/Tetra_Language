@@ -84,6 +84,24 @@ if [[ $# -gt 0 ]]; then
   exit 2
 fi
 
+nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
+nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
+nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"
+unset TETRA_TEST_ALL_NESTED_TOOL TETRA_TEST_ALL_NESTED_REPORT TETRA_TEST_ALL_NESTED_SCRATCH
+if [[ -n "$nested_tool$nested_report$nested_scratch" ]] &&
+  [[ ! -x "$nested_tool" || ! -d "$nested_report/shadow-capture" ||
+     "$nested_scratch" != /* || ! -d "$nested_scratch" ]]; then
+  echo "test.sh: incomplete nested producer handoff" >&2
+  exit 2
+fi
+
+observe_nested() {
+  if ! TETRA_TEST_ALL_NESTED_SCRATCH="$nested_scratch" \
+    "$nested_tool" capture-test-all "$1" "$nested_report" "${@:2}"; then
+    echo "warning: nested test-all capture incomplete; preserving command result" >&2
+  fi
+}
+
 gofmt_bin="$(go env GOROOT)/bin/gofmt"
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   unformatted="$(
@@ -151,8 +169,13 @@ check_linux_native_evidence() {
       return 1
     fi
   fi
-  rm -rf "$report_dir"
-  mkdir -p "$report_dir"
+  if [[ -n "$nested_tool" ]]; then
+    report_dir="$nested_scratch/linux-native"
+    mkdir -- "$report_dir"
+  else
+    rm -rf "$report_dir"
+    mkdir -p "$report_dir"
+  fi
 
   if [[ -z "$tetra_bin" ]]; then
     tetra_bin="$report_dir/tetra"
@@ -164,12 +187,9 @@ check_linux_native_evidence() {
   local target_args=()
   local triple
   for triple in x86 x64 x32; do
-    "$tetra_bin" test --target "$triple" --abi --report=json \
-      >"$report_dir/$triple-abi.json"
-    "$tetra_bin" test --target "$triple" --atomic-stress --report=json \
-      >"$report_dir/$triple-atomic.json"
-    "$tetra_bin" test --target "$triple" --fuzz --report=json \
-      >"$report_dir/$triple-fuzz.json"
+    run_linux_native_report "$tetra_bin" "$triple" abi "$report_dir/$triple-abi.json"
+    run_linux_native_report "$tetra_bin" "$triple" atomic-stress "$report_dir/$triple-atomic.json"
+    run_linux_native_report "$tetra_bin" "$triple" fuzz "$report_dir/$triple-fuzz.json"
     local suites="$report_dir/$triple-abi.json"
     suites="$suites:$report_dir/$triple-atomic.json"
     suites="$suites:$report_dir/$triple-fuzz.json"
@@ -183,7 +203,26 @@ check_linux_native_evidence() {
     --pending "x86 island free executable smoke" \
     --pending "x86 actor-state self-host runtime smoke" \
     --pending "x32 island free executable smoke" \
-    --pending "x32 actor-state self-host runtime smoke"
+    --pending "x32 actor-state self-host runtime smoke" || return "$?"
+  if [[ -n "$nested_tool" ]]; then
+    observe_nested nested-native-verified "$report_dir"
+  fi
+}
+
+run_linux_native_report() {
+  local terra="$1" triple="$2" suite="$3" report="$4"
+  if [[ -z "$nested_tool" ]]; then
+    "$terra" test --target "$triple" "--$suite" --report=json >"$report"
+    return
+  fi
+  local fd code=0
+  if ! exec {fd}>"$report"; then
+    return 2
+  fi
+  "$terra" test --target "$triple" "--$suite" --report=json >&"$fd" || code=$?
+  exec {fd}>&-
+  observe_nested nested-native "$triple" "$suite" "$report" "$code"
+  return "$code"
 }
 
 # check_cgo_refusal runs, with cgo on, the tests that prove a cgo build of the
@@ -195,6 +234,23 @@ check_cgo_refusal() {
   tests+='|TestAutoIslandClosedSourceRouteV2Native'
   tests+='|TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal'
   tests+='|TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal)$'
+  if [[ -n "$nested_tool" ]]; then
+    local output="$nested_scratch/cgo-results.jsonl"
+    local platform fd code=0
+    local argv=(go test -json ./compiler ./compiler/tests/memory
+      -run "$tests" -count=1 -timeout=10m)
+    platform="$(CGO_ENABLED=1 go env GOOS GOARCH CGO_ENABLED)" || platform=""
+    if ! exec {fd}>"$output"; then
+      return 2
+    fi
+    CGO_ENABLED=1 "${argv[@]}" >&"$fd" || code=$?
+    exec {fd}>&-
+    CGO_ENABLED=1 observe_nested nested-cgo "$output" "$platform" "$code" "${argv[@]}"
+    if [[ "$code" -ne 0 ]]; then
+      cat -- "$output" || true
+    fi
+    return "$code"
+  fi
   CGO_ENABLED=1 go test ./compiler ./compiler/tests/memory \
     -run "$tests" \
     -count=1 \
