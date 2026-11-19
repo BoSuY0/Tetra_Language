@@ -4,7 +4,7 @@
   "script": "scripts/ci/test.sh",
   "script_sha256": "b6390602a740ea7cbd9257b3902275ebd08245b3c39ff1d3c27f8d168fa45eca",
   "quick_script": "scripts/ci/test-all.sh",
-  "quick_script_sha256": "7914e9f14e3aa9afdc6c201cb19a7b45fd34fc08e4672e80a8331f892c0ee2e7",
+  "quick_script_sha256": "4f3153c4402e745e527a42fd905419611958a4fca04b8e7b6205ae0d492b7b5d",
   "cold_estimate": "one sharded pass beside the other legs; measured on 2026-11-10",
   "cold_overhead_wall_seconds": 117,
   "default_cost_estimate": "unmeasured",

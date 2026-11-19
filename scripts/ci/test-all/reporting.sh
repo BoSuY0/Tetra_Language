@@ -3,6 +3,42 @@ set -euo pipefail
 
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
+start_shadow_capture() {
+  shadow_capture_tool=""
+  shadow_capture_audit=""
+  local plan="${TETRA_TEST_ALL_CAPTURE_PLAN:-}"
+  local plan_pin="${TETRA_TEST_ALL_CAPTURE_PLAN_SHA256:-}"
+  local contract_pin="${TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256:-}"
+  local audit="${TETRA_TEST_ALL_CAPTURE_AUDIT:-}"
+  local audit_pin="${TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256:-}"
+  if [[ -z "$plan$plan_pin$contract_pin$audit$audit_pin" ]]; then
+    return 0
+  fi
+  unset TETRA_TEST_ALL_CAPTURE_PLAN TETRA_TEST_ALL_CAPTURE_PLAN_SHA256 \
+    TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256 TETRA_TEST_ALL_CAPTURE_AUDIT \
+    TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256
+  shadow_capture_audit="$audit"
+  shadow_capture_tool="$tmp_dir/observe-test-all"
+  if ! go build -o "$shadow_capture_tool" ./tools/cmd/validate-test-all-summary ||
+    ! "$shadow_capture_tool" capture-test-all start "$report_dir" "$mode" \
+      "$plan" "$plan_pin" "$contract_pin" "$audit" "$audit_pin"; then
+    echo "cannot start opted-in test-all capture" >&2
+    exit 2
+  fi
+}
+
+capture_test_all_observation() {
+  if [[ -n "$shadow_capture_tool" ]] &&
+    ! "$shadow_capture_tool" capture-test-all "$1" "$report_dir" "${@:2}"; then
+    echo "warning: test-all capture incomplete; preserving the original step result" >&2
+  fi
+}
+
+run_captured_audit() {
+  "$shadow_capture_tool" capture-test-all audit "$report_dir" \
+    "$shadow_capture_audit" "$tmp_dir"
+}
+
 normalize_release_report_dir() {
   if [[ "$mode" != "full" && "$mode" != "stabilization" ]]; then
     return

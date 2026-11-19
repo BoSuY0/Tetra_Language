@@ -69,7 +69,7 @@ func TestTestAllAuditRecordsAndReplaysBoundFailure(t *testing.T) {
 		AttemptID: "audit-fail-1", PlanSHA256: strings.Repeat("a", 64),
 		Profile: "separate.test-all-full", Mode: "full",
 	}
-	expected := auditBinding{Schema: auditBindingSchema, auditIdentity: id,
+	expected := auditBinding{Schema: auditBindingSchema, TestAllIdentity: id,
 		Target: auditTarget, Toolchain: info.GoVersion, ExecutableSHA256: auditSHA(tool),
 		InputSHA256: auditSHA([]byte(source)), OriginalSHA256: auditSHA(primary),
 		Argv: auditArgv(), Env: auditEnv()}
@@ -190,7 +190,7 @@ func TestTestAllAuditReplaySuccessCannotReplaceFailure(t *testing.T) {
 	dir := t.TempDir()
 	original := auditFailure{Step: auditStep, ExitCode: 1}
 	bundle := auditBundle{Original: original, Binding: auditBinding{
-		auditIdentity: auditIdentity{AttemptID: "original"}, Argv: []string{"not trusted"},
+		TestAllIdentity: auditIdentity{AttemptID: "original"}, Argv: []string{"not trusted"},
 		Env: []string{"OTHER=not trusted"},
 	}}
 	calls := 0

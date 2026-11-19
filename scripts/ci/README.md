@@ -166,6 +166,35 @@ passes. Refused or unavailable evidence returns 2 without running a step.
 This is local diagnostic evidence, not provenance, promotion, or permission
 to run another profile. Other steps still report reproduction unavailable.
 
+To collect evidence while running the existing Linux amd64 full profile,
+set `TETRA_TEST_ALL_CAPTURE_PLAN` to the independently prepared SWO-45
+v2 full plan and set `TETRA_TEST_ALL_CAPTURE_PLAN_SHA256` and
+`TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256` to the independently expected
+digests. Use a fresh report directory and the planned tracked checkout.
+The same attempt ID cannot start again in that checkout.
+
+The opt-in runner writes `shadow-observation.json` beside its canonical
+JSON summary. `shadow-capture/*-terminal.json` records each observed exit,
+planned disposition and result mode, and the log digest. Runtime/build
+smoke rows also retain the expected target and available matching JSON
+digest. The Go-suite entry binds only its terminal outcome and log,
+not a complete nested Go inventory or replayable Go inputs. Missing
+evidence never becomes a pass; the first required nonzero result is
+retained separately before report collection. No output grants admission.
+
+For a replayable audit, supply the pinned Go validator path in
+`TETRA_TEST_ALL_CAPTURE_AUDIT` and its independently expected digest in
+`TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256`. The opted-in audit runs its fixed
+argv/env once against the Git-pinned audit bytes and hashes its actual
+log output. When it is the primary failure, the runner writes
+`shadow-capture/audit-repro-binding.json` and `shadow-capture/failure.json`;
+use those files and the original log and validator with the command above
+after checking the binding against your independent plan and tool pins. Without the
+audit pin, the runner keeps the stock audit and does not offer exact replay.
+These files are local, candidate-side observations; independent custody
+and the contract-bound consumer remain separate. With capture unset, the
+runner keeps its original commands and output.
+
 Before the broad Go command, `test.sh` provisions the publication lock declared
 in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
 lock in place and refuses symlinks or mismatched contents. The authority

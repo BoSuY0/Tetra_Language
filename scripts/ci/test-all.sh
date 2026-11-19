@@ -145,6 +145,7 @@ cleanup() {
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
+start_shadow_capture
 
 json_escape() {
   local s="${1-}"
@@ -200,6 +201,7 @@ write_summary() {
     echo "}"
   } >"$summary_json"
 
+  capture_test_all_observation finish
   if wants_toon_summary; then
     go run ./tools/cmd/json-to-toon --in "$summary_json" --out "$summary_toon"
   fi
@@ -242,6 +244,7 @@ record_step() {
     "$exit_code" \
     "$(json_escape "$command")" \
     "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
+  capture_test_all_observation terminal "$name" "$exit_code" "$log_rel"
 }
 
 slugify() {
@@ -1170,8 +1173,12 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "docs verification" \
     go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
   run_step "safety readiness evidence" check_safety_readiness
-  run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
-    docs/release/production/ownership_production_audit.md --expected-status achieved
+  if [[ -n "$shadow_capture_audit" ]]; then
+    run_step "ownership production audit" run_captured_audit
+  else
+    run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
+      docs/release/production/ownership_production_audit.md --expected-status achieved
+  fi
   run_step "performance report schema" check_performance_report
   run_step "techempower report schemas" check_techempower_reports
   run_step "lsp stdio smoke" check_lsp_smoke

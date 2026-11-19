@@ -38,6 +38,9 @@ const canonicalRepoTestCommand = "env -u TETRA_TEST_ALL_RELEASE_VERSION -u " +
 	"TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "capture-test-all" {
+		os.Exit(runTestAllCapture(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var summaryPath string
 	var reportDir string
 	var format string

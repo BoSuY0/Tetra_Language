@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,16 +18,17 @@ import (
 	"time"
 
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/verify/answer"
 	verifyexec "tetra_language/tools/internal/verify/exec"
 	"tetra_language/tools/internal/verify/ledger"
 )
 
-const auditStep = "ownership production audit"
-const auditPath = "docs/release/production/ownership_production_audit.md"
-const auditTarget = "linux/amd64"
-const auditToolchain = "go1.26.5-X:nodwarf5"
-const auditExecutable = "validate-ownership-audit"
-const auditBindingSchema = "tetra.verify.test-all-repro-binding.v1"
+const auditStep = answer.TestAllAuditStep
+const auditPath = answer.TestAllAuditPath
+const auditTarget = answer.TestAllAuditTarget
+const auditToolchain = answer.TestAllAuditToolchain
+const auditExecutable = answer.TestAllAuditExecutable
+const auditBindingSchema = answer.TestAllAuditBindingSchema
 const auditBundleSchema = "tetra.verify.test-all-repro-bundle.v1"
 const auditReplaySchema = "tetra.verify.test-all-diagnostic-replay.v1"
 
@@ -36,33 +36,12 @@ var auditOID = regexp.MustCompile(`^[a-f0-9]{40}([a-f0-9]{24})?$`)
 var auditDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var auditAttemptID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
-func auditArgv() []string {
-	return []string{"./" + auditExecutable, "--audit", auditPath, "--expected-status", "achieved"}
-}
+func auditArgv() []string { return answer.TestAllAuditArgv() }
 
-func auditEnv() []string { return []string{"LANG=C", "TZ=UTC"} }
+func auditEnv() []string { return answer.TestAllAuditEnv() }
 
-type auditIdentity struct {
-	CandidateSHA  string `json:"candidate_sha"`
-	CandidateTree string `json:"candidate_tree"`
-	AttemptID     string `json:"attempt_id"`
-	PlanSHA256    string `json:"plan_sha256"`
-	Mode          string `json:"mode"`
-	Profile       string `json:"profile"`
-}
-
-type auditBinding struct {
-	Schema string `json:"schema"`
-	auditIdentity
-	Target           string   `json:"target"`
-	Toolchain        string   `json:"toolchain"`
-	ExecutableSHA256 string   `json:"executable_sha256"`
-	InputSHA256      string   `json:"input_sha256"`
-	DiagnosticSHA256 string   `json:"diagnostic_sha256"`
-	OriginalSHA256   string   `json:"original_log_sha256"`
-	Argv             []string `json:"argv"`
-	Env              []string `json:"env"`
-}
+type auditIdentity = answer.TestAllIdentity
+type auditBinding = answer.TestAllAuditBinding
 
 type auditFailure struct {
 	Step     string `json:"step"`
@@ -184,7 +163,7 @@ func loadAuditBundle(
 	if err != nil || auditSHA(raw) != binding.DiagnosticSHA256 ||
 		strictjson.DecodeExtensible(raw, &failure, strictjson.DefaultLimits()) != nil ||
 		failure.Schema != "tetra.test-all.shadow-failure.v1" ||
-		failure.auditIdentity != binding.auditIdentity ||
+		failure.auditIdentity != binding.TestAllIdentity ||
 		failure.First != (auditFailure{Step: auditStep, ExitCode: 1}) ||
 		failure.Log.Status != "bound" || failure.Log.SHA256 != binding.OriginalSHA256 {
 		return bundle, nil, nil, errors.New("missing, conflicting or foreign primary failure")
@@ -195,7 +174,7 @@ func loadAuditBundle(
 	}
 	executable, err := auditRead(paths[3], 32<<20)
 	if err != nil || auditSHA(executable) != binding.ExecutableSHA256 ||
-		!validAuditToolchain(executable, binding.Toolchain) {
+		!answer.TestAllAuditBinaryMatches(executable, binding.Toolchain) {
 		return bundle, nil, nil, errors.New("missing, changed or unsupported pinned validator binary")
 	}
 	blob, source, err := auditInput(ctx, root, binding)
@@ -223,20 +202,6 @@ func validAuditBinding(b auditBinding) bool {
 		}
 	}
 	return true
-}
-
-func validAuditToolchain(data []byte, version string) bool {
-	info, err := buildinfo.Read(bytes.NewReader(data))
-	if err != nil || info.Path != "tetra_language/tools/cmd/validate-ownership-audit" ||
-		info.GoVersion != version {
-		return false
-	}
-	settings := make(map[string]string)
-	for _, item := range info.Settings {
-		settings[item.Key] = item.Value
-	}
-	return settings["CGO_ENABLED"] == "0" && settings["GOOS"] == "linux" &&
-		settings["GOARCH"] == "amd64" && settings["GOAMD64"] == "v1"
 }
 
 func auditInput(ctx context.Context, root string, b auditBinding) (string, []byte, error) {
