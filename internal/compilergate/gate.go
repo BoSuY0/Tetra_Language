@@ -24,7 +24,7 @@ type Peer struct {
 type Config struct {
 	Limit           int
 	Authorize       func(peer Peer, hook string) (participant string, err error)
-	AuthorizeReplay func(peer ReplayPeer, expected ReplayRequest) (participant string, err error)
+	AuthorizeReplay ReplayAuthorizer
 	Reconcile       func(Ledger) error
 }
 

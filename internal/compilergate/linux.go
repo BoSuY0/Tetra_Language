@@ -34,8 +34,9 @@ type message struct {
 }
 
 type session struct {
-	event Event
-	pidfd int
+	event          Event
+	pidfd          int
+	replayLifetime *os.File
 }
 
 type Broker struct {
@@ -43,7 +44,7 @@ type Broker struct {
 	binding         string
 	token           string
 	authorize       func(Peer, string) (string, error)
-	authorizeReplay func(ReplayPeer, ReplayRequest) (string, error)
+	authorizeReplay ReplayAuthorizer
 	reconcile       func(Ledger) error
 	slots           chan struct{}
 	stopped         chan struct{}
@@ -252,10 +253,13 @@ func (b *Broker) recordLocked(e Event, kind, reason string) {
 }
 
 func (b *Broker) releaseLocked(id int, kind, reason string) {
-	e := b.live[id].event
+	live := b.live[id]
 	delete(b.live, id)
+	if live.replayLifetime != nil {
+		_ = live.replayLifetime.Close()
+	}
 	<-b.slots
-	b.recordLocked(e, kind, reason)
+	b.recordLocked(live.event, kind, reason)
 }
 
 func (b *Broker) fault(reason string) {
@@ -299,7 +303,11 @@ func (b *Broker) Close() (Ledger, error) {
 			if dead, err := exited(live.pidfd); err == nil && dead {
 				b.releaseLocked(id, "abort", "peer-exited")
 			}
-			_ = syscall.Close(live.pidfd)
+			if live.replayLifetime == nil {
+				_ = syscall.Close(live.pidfd)
+			} else if _, active := b.live[id]; active {
+				_ = live.replayLifetime.Close()
+			}
 		}
 		if b.ledger.Fault == "" {
 			snapshot := b.ledger

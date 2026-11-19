@@ -1,6 +1,7 @@
 package compilergate
 
 import (
+	"context"
 	"os"
 	"sync"
 )
@@ -24,8 +25,22 @@ type ReplayRequest struct {
 
 type ReplayPeer struct {
 	Peer
-	PIDFD int
+	PIDFD *os.File
 }
+
+type ReplayApproval struct {
+	Request     ReplayRequest
+	Participant string
+	Lifetime    *os.File
+}
+
+// ReplayCommit takes ownership of Lifetime only on success. The caller must
+// pass the active exact job context and call it under the leaf lifetime lock.
+type ReplayCommit func(job context.Context, approval ReplayApproval) error
+
+// ReplayAuthorizer borrows peer.PIDFD only during the call. It must return the
+// leaf validator's result and call commit synchronously at most once.
+type ReplayAuthorizer func(peer ReplayPeer, expected ReplayRequest, commit ReplayCommit) error
 
 func ReplayEnabled() bool { return required }
 

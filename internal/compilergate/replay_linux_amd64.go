@@ -1,6 +1,7 @@
 package compilergate
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -17,8 +18,9 @@ import (
 )
 
 const (
-	replayPassPIDFD = 76
-	replaySCMPIDFD  = 4
+	replayPassPIDFD  = 76
+	replaySCMPIDFD   = 4
+	replayPIDFSMagic = 0x50494446
 )
 
 func (b *Broker) PrepareReplay(expected ReplayRequest) (*ReplayCapability, error) {
@@ -181,6 +183,14 @@ func replayPIDFDMatches(fd, pid int) bool {
 	return false
 }
 
+func sameReplayPIDFD(a, b int) bool {
+	var first, second syscall.Stat_t
+	var fs syscall.Statfs_t
+	return a >= 0 && b >= 0 && syscall.Fstat(a, &first) == nil &&
+		syscall.Fstat(b, &second) == nil && first.Dev == second.Dev && first.Ino == second.Ino &&
+		syscall.Fstatfs(a, &fs) == nil && fs.Type == replayPIDFSMagic
+}
+
 func replayIdentity(peer Peer, expected ReplayRequest, previous os.FileInfo) os.FileInfo {
 	base := "/proc/" + strconv.Itoa(peer.PID)
 	group, err := os.ReadFile(base + "/cgroup")
@@ -213,87 +223,59 @@ func replayIdentity(peer Peer, expected ReplayRequest, previous os.FileInfo) os.
 
 func (b *Broker) serveReplay(conn *net.UnixConn, expected ReplayRequest) {
 	first := receiveReplay(conn)
-	fd := first.pidfd
-	defer func() {
-		if fd >= 0 {
-			_ = syscall.Close(fd)
-		}
-	}()
 	hook := replayHook(expected.Hook)
 	if first.err != nil || first.frame != replayMessage(replayBegin, hook) {
+		if first.pidfd >= 0 {
+			_ = syscall.Close(first.pidfd)
+		}
 		b.fault("replay begin lacks authenticated worker")
 		return
 	}
+	peerFD := os.NewFile(uintptr(first.pidfd), "authenticated-replay-peer")
+	defer peerFD.Close()
 	st := replayIdentity(first.peer, expected, nil)
-	dead, err := exited(fd)
+	dead, err := exited(int(peerFD.Fd()))
 	if st == nil || err != nil || dead {
 		b.fault("replay worker scope or executable not attested")
 		return
 	}
 
-	term := make(chan replayPacket)
-	stop := make(chan struct{})
-	defer close(stop)
+	var last replayPacket
+	terminal := make(chan struct{})
 	go func() {
-		last := receiveReplay(conn)
-		select {
-		case term <- last:
-		case <-stop:
-			if last.pidfd >= 0 {
-				_ = syscall.Close(last.pidfd)
-			}
+		packet := receiveReplay(conn)
+		b.mu.Lock()
+		last = packet
+		close(terminal)
+		b.mu.Unlock()
+	}()
+	defer func() {
+		_ = conn.Close()
+		<-terminal
+		if last.pidfd >= 0 {
+			_ = syscall.Close(last.pidfd)
 		}
 	}()
-	select {
-	case <-b.stopped:
-		return
-	case early := <-term:
-		if early.pidfd >= 0 {
-			_ = syscall.Close(early.pidfd)
-		}
-		b.fault("replay worker disconnected or sent a terminal before grant")
-		return
-	case b.slots <- struct{}{}:
-	}
-	participant, authErr := b.authorizeReplay(ReplayPeer{Peer: first.peer, PIDFD: fd}, expected)
-	dead, err = exited(fd)
-	if authErr != nil || !identifier(participant) || err != nil || dead ||
-		replayIdentity(first.peer, expected, st) == nil {
-		<-b.slots
-		b.fault("replay worker identity changed before grant")
+	id, lifetime := b.admitReplay(
+		ReplayPeer{Peer: first.peer, PIDFD: peerFD}, expected, st, terminal,
+	)
+	if lifetime == nil {
 		return
 	}
-	b.mu.Lock()
-	if b.closing || b.ledger.Fault != "" {
-		<-b.slots
-		b.mu.Unlock()
-		return
-	}
-	b.next++
-	id := b.next
-	ev := Event{Lease: id, PID: first.peer.PID, Participant: participant,
-		Hook: expected.Hook, Replay: expected.ID}
-	b.live[id] = session{event: ev, pidfd: fd}
-	if len(b.live) > b.ledger.HighWater {
-		b.ledger.HighWater = len(b.live)
-	}
-	b.recordLocked(ev, "begin", "")
-	b.mu.Unlock()
 
 	_ = conn.SetWriteDeadline(time.Now().Add(wireTimeout))
 	grant := replayMessage(replayGrant, hook)
-	if _, err := conn.Write(grant[:]); err != nil {
-		b.replayLost(id, &fd)
+	if n, err := conn.Write(grant[:]); err != nil || n != len(grant) {
+		b.replayLost(id)
 		return
 	}
-	last := <-term
-	if last.pidfd >= 0 {
-		defer syscall.Close(last.pidfd)
-	}
+	<-terminal
+	fd := int(lifetime.Fd())
 	dead, err = exited(fd)
 	if last.err != nil || last.peer != first.peer || err != nil || dead ||
+		!sameReplayPIDFD(fd, last.pidfd) ||
 		replayIdentity(first.peer, expected, st) == nil {
-		b.replayLost(id, &fd)
+		b.replayLost(id)
 		return
 	}
 	b.mu.Lock()
@@ -305,7 +287,7 @@ func (b *Broker) serveReplay(conn *net.UnixConn, expected ReplayRequest) {
 		b.faultLocked("replay compiler transaction aborted")
 	default:
 		b.mu.Unlock()
-		b.replayLost(id, &fd)
+		b.replayLost(id)
 		return
 	}
 	b.mu.Unlock()
@@ -316,14 +298,104 @@ func (b *Broker) serveReplay(conn *net.UnixConn, expected ReplayRequest) {
 	}
 }
 
-func (b *Broker) replayLost(id int, fd *int) {
+func (b *Broker) admitReplay(peer ReplayPeer, expected ReplayRequest, identity os.FileInfo,
+	terminal <-chan struct{},
+) (int, *os.File) {
+	select {
+	case <-b.stopped:
+		return 0, nil
+	case <-terminal:
+		b.fault("replay worker disconnected or sent a terminal before grant")
+		return 0, nil
+	case b.slots <- struct{}{}:
+	}
+	available := func() bool {
+		if b.closing || b.ledger.Fault != "" || !b.replayIDs[expected.ID] {
+			return false
+		}
+		select {
+		case <-terminal:
+			return false
+		default:
+			return true
+		}
+	}
+	b.mu.Lock()
+	if !available() {
+		<-b.slots
+		b.faultLocked("replay transaction canceled before validation")
+		b.mu.Unlock()
+		return 0, nil
+	}
+	b.mu.Unlock()
+
+	var id int
+	var lifetime *os.File
+	var job context.Context
+	open, attempted, repeated := true, false, false
+	commit := func(ctx context.Context, proof ReplayApproval) error {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !open {
+			return ErrAdmission
+		}
+		if attempted {
+			repeated = true
+			return ErrAdmission
+		}
+		attempted = true
+		if ctx == nil || ctx.Err() != nil || !available() || proof.Request != expected ||
+			!identifier(proof.Participant) || proof.Lifetime == nil {
+			return ErrAdmission
+		}
+		fd, sender := int(proof.Lifetime.Fd()), int(peer.PIDFD.Fd())
+		flags, _, flagErr := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+		if fd == sender || flagErr != 0 || flags&syscall.FD_CLOEXEC == 0 ||
+			!sameReplayPIDFD(fd, sender) || !replayPIDFDMatches(fd, peer.PID) {
+			return ErrAdmission
+		}
+		dead, err := exited(fd)
+		if err != nil || dead || replayIdentity(peer.Peer, expected, identity) == nil {
+			return ErrAdmission
+		}
+		dead, err = exited(fd)
+		if err != nil || dead || ctx.Err() != nil || !available() {
+			return ErrAdmission
+		}
+		b.next++
+		id, lifetime, job = b.next, proof.Lifetime, ctx
+		ev := Event{Lease: id, PID: peer.PID, Participant: proof.Participant,
+			Hook: expected.Hook, Replay: expected.ID}
+		b.live[id] = session{event: ev, pidfd: fd, replayLifetime: lifetime}
+		if len(b.live) > b.ledger.HighWater {
+			b.ledger.HighWater = len(b.live)
+		}
+		b.recordLocked(ev, "begin", "")
+		return nil
+	}
+	authErr := b.authorizeReplay(peer, expected, commit)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	open = false
+	if id == 0 {
+		<-b.slots
+		b.faultLocked("replay lease not committed under active leaf validation")
+		return 0, nil
+	}
+	if authErr != nil || repeated || job.Err() != nil || !available() {
+		b.releaseLocked(id, "abort", "replay-refused-before-grant")
+		b.faultLocked("committed replay lease refused before grant")
+		return 0, nil
+	}
+	return id, lifetime
+}
+
+func (b *Broker) replayLost(id int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.faultLocked("replay lease lost without authenticated completion")
-	if dead, err := exited(*fd); err == nil && dead {
+	if dead, err := exited(b.live[id].pidfd); err == nil && dead {
 		b.releaseLocked(id, "abort", "peer-exited")
-	} else {
-		*fd = -1
 	}
 }
 
