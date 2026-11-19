@@ -12961,11 +12961,22 @@ func TestBuildForRangeSmoke(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	src := ("func main() -> Int:\n  var total: Int = 0\n  for i in 0..<11:" +
-		"\n    total = total + i\n  return total\n")
-	_, code := buildAndRun(t, src)
-	if code != 55 {
-		t.Fatalf("exit code mismatch: got %d, want 55", code)
+	src := `func main() -> Int
+uses io:
+    var total: Int = 0
+    var next: Int = 0
+    for i in 0..<11:
+        if i != next:
+            return 1
+        total = total + i
+        next = next + 1
+        print(".")
+    return total
+`
+	const wantTrace = "..........."
+	output, code := buildAndRun(t, src)
+	if output != wantTrace || code != 55 {
+		t.Fatalf("range trace = %q, exit = %d; want %q, exit = 55", output, code, wantTrace)
 	}
 }
 
