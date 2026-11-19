@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,75 +14,18 @@ import (
 )
 
 func TestValidateTestAllSummaryAcceptsPassingReport(t *testing.T) {
-	dir := makeSummaryReport(t, `{
-  "mode": "full",
-  "status": "pass",
-  "started_at": "2026-04-25T13:00:00Z",
-  "ended_at": "2026-04-25T13:00:01Z",
-  "step_count": 7,
-  "failed_count": 0,
-  "steps": [
-    {
-      "name": "go test all packages",
-      "status": "pass",
-      "duration_seconds": 0,
-      "exit_code": 0,
-      "command": "go test ./compiler/... ./cli/... ./tools/... -count=1",
-      "log": "logs/01-step.log"
-    },
-    {
-      "name": "json diagnostic shape",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_json_diagnostic",
-      "log": "logs/02-step.log"
-    },
-    {
-      "name": "host smoke linux-x64",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_host_smoke",
-      "log": "logs/03-step.log"
-    },
-    {
-      "name": "docs manifest diff",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_docs_manifest",
-      "log": "logs/04-step.log"
-    },
-    {
-      "name": "safety readiness evidence",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_safety_readiness",
-      "log": "logs/05-step.log"
-    },
-    {
-      "name": "ownership production audit",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "validate-ownership-audit",
-      "log": "logs/06-step.log"
-    },
-    {
-      "name": "tooling summary aggregation",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "write_tooling_summary",
-      "log": "logs/07-step.log"
-    }
-  ]
-}`)
+	dir, summary := fullSummaryFixture(t, "full")
+	raw := writeFullSummaryFixture(t, dir, summary)
 	out, err := runSummaryValidator(t, dir)
 	if err != nil {
 		t.Fatalf("validator failed: %v\n%s", err, out)
+	}
+	toonRaw, err := toon.ConvertJSONToTOON(raw, toon.DefaultEncoderOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateTestAllSummaryFormat(toonRaw, dir, "toon"); err != nil {
+		t.Fatalf("validate full TOON summary: %v", err)
 	}
 }
 
@@ -138,141 +83,166 @@ func TestValidateTestAllSummaryAcceptsTOONReport(t *testing.T) {
 }
 
 func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
-	dir := makeSummaryReport(t, `{
-  "mode": "stabilization",
-  "status": "pass",
-  "started_at": "2026-04-25T13:00:00Z",
-  "ended_at": "2026-04-25T13:00:01Z",
-  "step_count": 15,
-  "failed_count": 0,
-  "release_artifact": "tetra.release.v0_2_0.test-all-summary.v1",
-  "steps": [
-    {
-      "name": "go test all packages",
-      "status": "pass",
-      "duration_seconds": 0,
-      "exit_code": 0,
-      "command": "go test ./compiler/... ./cli/... ./tools/... -count=1",
-      "log": "logs/01-step.log"
-    },
-    {
-      "name": "json diagnostic shape",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_json_diagnostic",
-      "log": "logs/02-step.log"
-    },
-    {
-      "name": "host smoke linux-x64",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_host_smoke",
-      "log": "logs/03-step.log"
-    },
-    {
-      "name": "docs manifest diff",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_docs_manifest",
-      "log": "logs/04-step.log"
-    },
-    {
-      "name": "safety readiness evidence",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_safety_readiness",
-      "log": "logs/05-step.log"
-    },
-    {
-      "name": "ownership production audit",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "validate-ownership-audit",
-      "log": "logs/06-step.log"
-    },
-    {
-      "name": "tooling summary aggregation",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "write_tooling_summary",
-      "log": "logs/07-step.log"
-    },
-    {
-      "name": "frontend callable focused gate",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "go test callable",
-      "log": "logs/08-step.log"
-    },
-    {
-      "name": "safety runtime focused gate",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "go test safety",
-      "log": "logs/09-step.log"
-    },
-    {
-      "name": "lowering ir focused gate",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "go test lower",
-      "log": "logs/10-step.log"
-    },
-    {
-      "name": "wasi runner smoke",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "wasi-smoke",
-      "log": "logs/11-step.log"
-    },
-    {
-      "name": "web runtime browser smoke",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "web-smoke",
-      "log": "logs/12-step.log"
-    },
-    {
-      "name": "api diff review artifact",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "api-diff",
-      "log": "logs/13-step.log"
-    },
-    {
-      "name": "working tree whitespace audit",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "git diff --check",
-      "log": "logs/14-step.log"
-    },
-    {
-      "name": "Memory functional and Surface 2 truth gate",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "memory-100-prod-stable-gate",
-      "log": "logs/15-step.log"
-    }
-  ]
-}`)
+	dir, summary := fullSummaryFixture(t, "stabilization")
+	writeFullSummaryFixture(t, dir, summary)
 	out, err := runSummaryValidator(t, dir)
 	if err != nil {
 		t.Fatalf("validator failed: %v\n%s", err, out)
 	}
+}
+
+func TestValidateTestAllSummaryRejectsIncompleteFullEvidence(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		change func(*testing.T, *testAllSummary, string)
+		want   string
+	}{
+		{"legacy Go step", func(_ *testing.T, s *testAllSummary, _ string) {
+			s.Steps[0].Name = "go test all packages"
+		}, `missing required step "repo test script"`},
+		{"substituted repo command", func(_ *testing.T, s *testAllSummary, _ string) {
+			s.Steps[0].Command = "go test ./..."
+		}, "does not record the canonical test.sh invocation"},
+		{"missing target", func(_ *testing.T, s *testAllSummary, _ string) {
+			s.Steps = slices.DeleteFunc(s.Steps, func(step testAllStep) bool {
+				return step.Name == "cross-target build smoke macos-x64"
+			})
+		}, `missing required step "cross-target build smoke macos-x64"`},
+		{"unknown step", func(_ *testing.T, s *testAllSummary, _ string) {
+			step := s.Steps[0]
+			step.Name = "unregistered check"
+			s.Steps = append(s.Steps, step)
+		}, `unknown step "unregistered check"`},
+		{"duplicate result", func(_ *testing.T, s *testAllSummary, _ string) {
+			s.Steps = append(s.Steps, s.Steps[0])
+		}, `duplicate step name "repo test script"`},
+		{"unknown terminal", func(_ *testing.T, s *testAllSummary, _ string) {
+			s.Steps[0].Status = "unknown"
+		}, `invalid status "unknown"`},
+		{"missing terminal exit", func(_ *testing.T, s *testAllSummary, _ string) {
+			s.Steps[0].ExitCode = nil
+		}, "missing exit code"},
+		{"missing report", func(t *testing.T, _ *testAllSummary, dir string) {
+			if err := os.Remove(filepath.Join(dir, "macos-smoke.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, "smoke evidence macos-smoke.json:"},
+		{"build substituted for runtime", func(t *testing.T, _ *testAllSummary, dir string) {
+			writeSmokeFixture(t, dir, "host-smoke.json", "linux-x64", false)
+		}, "host-smoke.json has wrong execution mode"},
+		{"runtime substituted for build", func(t *testing.T, _ *testAllSummary, dir string) {
+			writeSmokeFixture(t, dir, "macos-smoke.json", "macos-x64", true)
+		}, "macos-smoke.json has wrong execution mode"},
+		{"wrong target", func(t *testing.T, _ *testAllSummary, dir string) {
+			writeSmokeFixture(t, dir, "macos-smoke.json", "windows-x64", false)
+		}, "macos-smoke.json has wrong target"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir, summary := fullSummaryFixture(t, "full")
+			test.change(t, &summary, dir)
+			raw := writeFullSummaryFixture(t, dir, summary)
+			if err := validateTestAllSummary(raw, dir); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
+				t.Fatalf("validation: %v; want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestValidateTestAllSummaryPreservesObservedFailureWithMissingEvidence(t *testing.T) {
+	dir, summary := fullSummaryFixture(t, "full")
+	summary.Steps = slices.DeleteFunc(summary.Steps, func(step testAllStep) bool {
+		return step.Name == "cross-target build smoke windows-x64"
+	})
+	for i := range summary.Steps {
+		if summary.Steps[i].Name == "cross-target build smoke macos-x64" {
+			exit := 1
+			summary.Steps[i].Status, summary.Steps[i].ExitCode = "fail", &exit
+		}
+	}
+	summary.FailedCount = 1
+	if err := os.Remove(filepath.Join(dir, "macos-smoke.json")); err != nil {
+		t.Fatal(err)
+	}
+	raw := writeFullSummaryFixture(t, dir, summary)
+	if err := validateTestAllSummary(raw, dir); err == nil ||
+		!strings.Contains(err.Error(), "pass summary contains failing steps") {
+		t.Fatalf("observed failure did not block pass first: %v", err)
+	}
+	summary.Status = "fail"
+	if err := validateTestAllSummary(writeFullSummaryFixture(t, dir, summary), dir); err != nil {
+		t.Fatalf("partial failure summary should remain valid: %v", err)
+	}
+}
+
+func fullSummaryFixture(t *testing.T, mode string) (string, testAllSummary) {
+	t.Helper()
+	dir := t.TempDir()
+	summary := testAllSummary{
+		Mode:            mode,
+		Status:          "pass",
+		StartedAt:       "2026-04-25T13:00:00Z",
+		EndedAt:         "2026-04-25T13:00:01Z",
+		ReleaseVersion:  "v0.2.0",
+		ReleaseArtifact: "tetra.release.v0_2_0.test-all-summary.v1",
+	}
+	names := append([]string{}, fullPassingSteps...)
+	if mode == "stabilization" {
+		names = append(names, stabilizationPassingSteps...)
+	}
+	exit := 0
+	for _, name := range names {
+		command := "fixture " + name
+		if name == "repo test script" {
+			command = canonicalRepoTestCommand
+		}
+		summary.Steps = append(summary.Steps, testAllStep{
+			Name: name, Status: "pass", ExitCode: &exit, Command: command,
+		})
+	}
+	writeSmokeFixture(t, dir, "host-smoke.json", "linux-x64", true)
+	writeSmokeFixture(t, dir, "linux-smoke.json", "linux-x64", false)
+	writeSmokeFixture(t, dir, "macos-smoke.json", "macos-x64", false)
+	writeSmokeFixture(t, dir, "windows-smoke.json", "windows-x64", false)
+	writeSmokeFixture(t, dir, "wasm32-wasi-artifact-smoke.json", "wasm32-wasi", false)
+	writeSmokeFixture(t, dir, "wasm32-web-artifact-smoke.json", "wasm32-web", false)
+	return dir, summary
+}
+
+func writeSmokeFixture(t *testing.T, dir, name, target string, ran bool) {
+	t.Helper()
+	exit := ""
+	if ran {
+		exit = `,"actual_exit":0`
+	}
+	raw := fmt.Sprintf(`{"target":%q,"host":"linux-x64","cases":[`+
+		`{"name":"fixture","pass":true,"ran":%t%s}]}`, target, ran, exit)
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFullSummaryFixture(t *testing.T, dir string, summary testAllSummary) []byte {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range summary.Steps {
+		name := fmt.Sprintf("logs/%02d-step.log", i+1)
+		summary.Steps[i].Log = name
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary.StepCount = len(summary.Steps)
+	raw, err := json.Marshal(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "summary.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func TestValidateTestAllSummaryRejectsCountMismatch(t *testing.T) {
@@ -322,60 +292,15 @@ func TestValidateTestAllSummaryRejectsPassingReportWithNoSteps(t *testing.T) {
 	}
 }
 
-func TestValidateTestAllSummaryRejectsFullPassMissingSafetyOwnershipSteps(
-	t *testing.T,
-) {
-	dir := makeSummaryReport(t, `{
-  "mode": "full",
-  "status": "pass",
-  "started_at": "2026-04-25T13:00:00Z",
-  "ended_at": "2026-04-25T13:00:01Z",
-  "step_count": 4,
-  "failed_count": 0,
-  "steps": [
-    {
-      "name": "go test all packages",
-      "status": "pass",
-      "duration_seconds": 0,
-      "exit_code": 0,
-      "command": "go test",
-      "log": "logs/01-step.log"
-    },
-    {
-      "name": "json diagnostic shape",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_json_diagnostic",
-      "log": "logs/02-step.log"
-    },
-    {
-      "name": "host smoke linux-x64",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_host_smoke",
-      "log": "logs/03-step.log"
-    },
-    {
-      "name": "docs manifest diff",
-      "status": "pass",
-      "duration_seconds": 1,
-      "exit_code": 0,
-      "command": "check_docs_manifest",
-      "log": "logs/04-step.log"
-    }
-  ]
-}`)
-	out, err := runSummaryValidator(t, dir)
-	if err == nil {
-		t.Fatalf("expected validator failure for incomplete full pass report\n%s", out)
-	}
-	if !strings.Contains(
-		string(out),
-		`missing required step "safety readiness evidence"`,
-	) {
-		t.Fatalf("unexpected output:\n%s", out)
+func TestValidateTestAllSummaryRejectsFullPassMissingSafetyOwnershipSteps(t *testing.T) {
+	dir, summary := fullSummaryFixture(t, "full")
+	summary.Steps = slices.DeleteFunc(summary.Steps, func(step testAllStep) bool {
+		return step.Name == "safety readiness evidence" || step.Name == "ownership production audit"
+	})
+	raw := writeFullSummaryFixture(t, dir, summary)
+	if err := validateTestAllSummary(raw, dir); err == nil ||
+		!strings.Contains(err.Error(), `missing required step "safety readiness evidence"`) {
+		t.Fatalf("unexpected result: %v", err)
 	}
 }
 

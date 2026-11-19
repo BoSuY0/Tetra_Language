@@ -248,6 +248,17 @@ slugify() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
 }
 
+exit_failed_step() {
+  write_summary "fail"
+  validate_summary_best_effort
+  if [[ "$json_only" == true ]]; then
+    cat -- "$summary_json"
+  else
+    printf '\nFull report: %s\n' "$summary_md" >&2
+  fi
+  exit 1
+}
+
 run_step() {
   local name="$1"
   shift
@@ -287,14 +298,7 @@ run_step() {
       tail -n 80 "$log_path" >&2 || true
     fi
     if [[ "$keep_going" != true ]]; then
-      write_summary "fail"
-      validate_summary_best_effort
-      if [[ "$json_only" == true ]]; then
-        cat -- "$summary_json"
-      else
-        printf '\nFull report: %s\n' "$summary_md" >&2
-      fi
-      exit 1
+      exit_failed_step
     fi
   fi
 }
@@ -981,12 +985,23 @@ TETRA
   test -f "$tmp_dir/hub-downloaded.todex"
 }
 
-check_cross_target_smoke() {
-  run_tetra_smoke_target "linux-x64" "false" "$tmp_dir/linux-smoke.json"
-  run_tetra_smoke_target "macos-x64" "false" "$tmp_dir/macos-smoke.json"
-  run_tetra_smoke_target "windows-x64" "false" "$tmp_dir/windows-smoke.json"
-  run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"
-  run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"
+run_cross_target_smoke() {
+  local continue_after_group="$keep_going"
+  local prior_failures="$failed_count"
+  local keep_going=true
+  run_step "cross-target build smoke linux-x64" \
+    run_tetra_smoke_target "linux-x64" "false" "$report_dir/linux-smoke.json"
+  run_step "cross-target build smoke macos-x64" \
+    run_tetra_smoke_target "macos-x64" "false" "$report_dir/macos-smoke.json"
+  run_step "cross-target build smoke windows-x64" \
+    run_tetra_smoke_target "windows-x64" "false" "$report_dir/windows-smoke.json"
+  run_step "cross-target build smoke wasm32-wasi" \
+    run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"
+  run_step "cross-target build smoke wasm32-web" \
+    run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"
+  if [[ "$continue_after_group" != true && "$failed_count" -gt "$prior_failures" ]]; then
+    exit_failed_step
+  fi
 }
 
 check_wasm_smoke_schema() {
@@ -1164,7 +1179,7 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "tetra doc examples" check_tetra_doc
   run_step "generated api docs" check_generated_api_docs
   run_step "eco dependency bundle vault" check_eco_suite
-  run_step "cross-target build smoke" check_cross_target_smoke
+  run_cross_target_smoke
   run_step "wasm32-wasi smoke schema" \
     check_wasm_smoke_schema "wasm32-wasi"
   run_step "wasm32-web smoke schema" \

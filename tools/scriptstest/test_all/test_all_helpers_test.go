@@ -511,6 +511,7 @@ var testAllAllowedExplicitEnvKeys = map[string]struct{}{
 	"TETRA_FAKE_SKIP_UNSAFE_PROMOTION_LIST":    {},
 	"TETRA_FAKE_SKIP_WEB_UI_SMOKE_REPORT":      {},
 	"TETRA_FAKE_SMOKE_REPORT_FAIL":             {},
+	"TETRA_FAKE_SMOKE_FAILURE_TARGET":          {},
 	"TETRA_FAKE_TETRA_VERSION":                 {},
 	"TETRA_FAKE_ZERO_DOCTOR_REPORT":            {},
 	"TETRA_CI_NATIVE_CLI":                      {},

@@ -629,8 +629,20 @@ JSON
     ;;
   smoke)
     report=""
+    target=linux-x64
+    ran=false
+    actual_exit=
     while [[ $# -gt 0 ]]; do
       case "$1" in
+        --target)
+          target="$2"
+          shift 2
+          ;;
+        --run=true)
+          ran=true
+          actual_exit=',"actual_exit":0'
+          shift
+          ;;
         --report)
           report="$2"
           shift 2
@@ -640,12 +652,14 @@ JSON
           ;;
       esac
     done
-    if [[ -n "$report" && "${TETRA_FAKE_SMOKE_REPORT_FAIL:-}" == "1" ]]; then
+    if [[ -n "$report" && ( "${TETRA_FAKE_SMOKE_REPORT_FAIL:-}" == "1" ||
+      "${TETRA_FAKE_SMOKE_FAILURE_TARGET:-}" == "$target" ) ]]; then
       echo "smoke report failed" >&2
       exit 23
     fi
     if [[ -n "$report" ]]; then
-      printf '{"target":"linux-x64","cases":[]}\n' >"$report"
+      row="$(printf '{"name":"fixture","ran":%s,"pass":true%s}' "$ran" "$actual_exit")"
+      printf '{"target":"%s","host":"linux-x64","cases":[%s]}\n' "$target" "$row" >"$report"
     fi
     echo "Smoke linux-x64: 0/0 passed"
     ;;
