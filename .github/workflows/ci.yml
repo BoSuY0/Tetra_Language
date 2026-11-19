@@ -134,6 +134,8 @@ jobs:
         if: matrix.canonical
         shell: bash
         run: bash scripts/ci/test.sh
+        env:
+          TETRA_CI_NATIVE_CLI: ./tetra
       - name: TOON format focused gate
         if: runner.os == 'Linux'
         shell: bash
