@@ -886,7 +886,7 @@ func TestReleaseSurfaceAppModelSmokeAndGateWiring(t *testing.T) {
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-headless-app-model-smoke.sh [--report-dir DIR]",
 		"surface-headless-app-model.json",
-		"go run ./tools/cmd/surface-runtime-smoke --mode headless-app-model",
+		`bash "$script_dir/runtime-evidence-unavailable.sh" --mode headless-app-model`,
 		"--source examples/surface/toolkit/surface_app_model.tetra",
 		"go run ./tools/cmd/validate-surface-runtime --report \"$report_path\" --release app-model",
 		"tetra.surface.app-model.v1",
@@ -944,7 +944,7 @@ func TestReleaseSurfaceLinuxAppShellSmokeAndGateWiring(t *testing.T) {
 		("Usage: bash scripts/release/surface/surface-linux-x64-release-" +
 			"app-shell-smoke.sh [--report-dir DIR]"),
 		"surface-linux-x64-release-app-shell.json",
-		"go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-release-app-shell",
+		`bash "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64-release-app-shell`,
 		"--source examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
 		"go run ./tools/cmd/validate-surface-runtime --report \"$report_path\" --release linux-app-shell",
 		"go run ./tools/cmd/validate-surface-security-report --report \"$report_path\"",

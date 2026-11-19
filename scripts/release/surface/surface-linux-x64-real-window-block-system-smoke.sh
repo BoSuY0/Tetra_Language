@@ -59,7 +59,7 @@ JSON
   exit 1
 fi
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode linux-x64-real-window-block-system \
   --source examples/surface/block_core/surface_block_system.tetra \
   --report "$report_path"

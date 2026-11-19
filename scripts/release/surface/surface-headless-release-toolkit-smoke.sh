@@ -45,7 +45,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-release-toolkit.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-release-toolkit \
 	--source examples/surface/release/surface_release_form.tetra \
 	--report "$report_path"

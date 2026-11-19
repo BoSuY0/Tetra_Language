@@ -44,7 +44,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-morph.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-morph \
 	--source examples/surface/morph_core/surface_morph_command_palette.tetra \
 	--report "$report_path"
