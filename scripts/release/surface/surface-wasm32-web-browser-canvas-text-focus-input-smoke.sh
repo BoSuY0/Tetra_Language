@@ -48,7 +48,7 @@ report_path="$report_dir/surface-wasm32-web-browser-canvas-text-focus-input.json
 wasm_path="$report_dir/surface-wasm32-web-browser-canvas-text-focus-input-artifacts/surface-\
 textbox-app.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-text-focus-input \
   --source examples/surface/runtime/surface_textbox_app.tetra \
   --report "$report_path"

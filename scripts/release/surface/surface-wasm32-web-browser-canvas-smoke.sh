@@ -46,7 +46,7 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-wasm32-web-browser-canvas.json"
 wasm_path="$report_dir/surface-wasm32-web-browser-canvas-artifacts/surface-browser-counter.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode wasm32-web-browser-canvas \
 	--source examples/surface/release/surface_release_counter.tetra \
 	--report "$report_path"

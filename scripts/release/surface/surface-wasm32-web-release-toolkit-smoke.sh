@@ -46,7 +46,7 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-wasm32-web-release-toolkit.json"
 wasm_path="$report_dir/surface-wasm32-web-release-toolkit-artifacts/surface-release-form.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-release-toolkit \
   --source examples/surface/release/surface_release_form.tetra \
   --report "$report_path"

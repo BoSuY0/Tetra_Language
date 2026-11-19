@@ -332,8 +332,9 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-wasm32-web-smoke.sh [--report-dir DIR]",
 		"surface-wasm32-web.json",
-		"go run ./tools/cmd/surface-runtime-smoke",
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 		"--mode wasm32-web",
+		"--source examples/surface/runtime/surface_counter.tetra",
 		"go run ./tools/cmd/validate-surface-runtime",
 		"go run ./tools/cmd/validate-wasm-imports",
 		"compiler-owned wasm Surface loader",
@@ -387,7 +388,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 		("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 			"canvas-smoke.sh [--report-dir DIR]"),
 		"surface-wasm32-web-browser-canvas.json",
-		"go run ./tools/cmd/surface-runtime-smoke",
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 		"--mode wasm32-web-browser-canvas",
 		"--source examples/surface/release/surface_release_counter.tetra",
 		"go run ./tools/cmd/validate-surface-runtime",
@@ -458,7 +459,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 					"canvas-text-focus-input-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-browser-canvas-text-focus-input.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-browser-canvas-text-focus-input",
 				"--source examples/surface/runtime/surface_textbox_app.tetra",
 				"go run ./tools/cmd/validate-wasm-imports",
@@ -545,7 +546,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-release-" +
 					"text-input-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-release-text-input.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-release-text-input",
 				"--source examples/surface/release/surface_release_text_input.tetra",
 				"surface-release-text-input.wasm",
@@ -632,7 +633,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 					"canvas-component-tree-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-browser-canvas-component-tree.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-browser-canvas-component-tree",
 				"--source examples/surface/toolkit/surface_tree_app.tetra",
 				"go run ./tools/cmd/validate-wasm-imports",
@@ -718,7 +719,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 					("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 						"canvas-component-tree-api-smoke.sh [--report-dir DIR]"),
 					"surface-wasm32-web-browser-canvas-component-tree-api.json",
-					"go run ./tools/cmd/surface-runtime-smoke",
+					`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 					"--mode wasm32-web-browser-canvas-component-tree-api",
 					"--source examples/surface/toolkit/surface_tree_app.tetra",
 					"go run ./tools/cmd/validate-wasm-imports",
@@ -815,7 +816,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 					"canvas-block-system-smoke.sh [--report-dir DIR]"),
 				"surface-block-system-wasm32-web.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-browser-canvas-block-system",
 				"--source examples/surface/block_core/surface_block_system.tetra",
 				"go run ./tools/cmd/validate-wasm-imports",
@@ -902,7 +903,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 					"canvas-minimal-toolkit-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-browser-canvas-minimal-toolkit.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-browser-canvas-minimal-toolkit",
 				"--source examples/surface/toolkit/surface_toolkit_form.tetra",
 				"go run ./tools/cmd/validate-wasm-imports",
@@ -990,7 +991,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 					"canvas-toolkit-reuse-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-browser-canvas-toolkit-reuse.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-browser-canvas-toolkit-reuse",
 				"--source examples/surface/toolkit/surface_toolkit_settings.tetra",
 				"go run ./tools/cmd/validate-wasm-imports",
@@ -1075,7 +1076,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-release-" +
 					"toolkit-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-release-toolkit.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-release-toolkit",
 				"--source examples/surface/release/surface_release_form.tetra",
 				"go run ./tools/cmd/validate-wasm-imports",
@@ -1123,7 +1124,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-release-" +
 					"browser-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-release-browser.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-release-browser",
 				"--source examples/surface/release/surface_release_form.tetra",
 				"surface-release-form.wasm",
@@ -1262,7 +1263,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-release-" +
 					"accessibility-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-release-accessibility.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-release-accessibility",
 				"--source examples/surface/release/surface_release_accessibility.tetra",
 				"surface-release-accessibility.wasm",
@@ -1350,7 +1351,7 @@ func TestReleaseSurfaceSmokeScriptsDocumentHeadlessAndPendingLinuxX64Gates(
 				("Usage: bash scripts/release/surface/surface-wasm32-web-browser-" +
 					"canvas-accessibility-metadata-smoke.sh [--report-dir DIR]"),
 				"surface-wasm32-web-browser-canvas-accessibility-metadata.json",
-				"go run ./tools/cmd/surface-runtime-smoke",
+				`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 				"--mode wasm32-web-browser-canvas-accessibility-metadata",
 				"--source examples/surface/toolkit/surface_accessibility_settings.tetra",
 				"go run ./tools/cmd/validate-surface-runtime",

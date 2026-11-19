@@ -70,7 +70,7 @@ BLOCKED
   exit 1
 fi
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-block-system \
   --source examples/surface/block_core/surface_block_system.tetra \
   --report "$report_path"
