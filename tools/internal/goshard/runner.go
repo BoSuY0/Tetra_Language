@@ -341,7 +341,21 @@ func Run(opts Options) (returnErr error) {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(binaryDir)
+	var retained []jobResult
+	if capture := opts.MemoryEvidence; capture != nil {
+		if err := capture.begin(root, opts); err != nil {
+			capture.Err = err
+			opts.MemoryEvidence = nil
+		} else {
+			capture.finish = func() {
+				defer os.RemoveAll(binaryDir)
+				capture.Err = capture.save(retained)
+			}
+		}
+	}
+	if opts.MemoryEvidence == nil {
+		defer os.RemoveAll(binaryDir)
+	}
 	byPath := make(map[string]*packageResult)
 	var prepJobs []shard
 	for _, pkg := range selectedPackages {
@@ -434,6 +448,9 @@ func Run(opts Options) (returnErr error) {
 			pkg.Outcome = "skip"
 			continue
 		}
+		if capture := opts.MemoryEvidence; capture != nil && pkg.ImportPath == tetraMemoryPackage {
+			capture.bindBinary(item.Job.Binary)
+		}
 		names, selectErr := selectedNames(item.Listed, chosen[pkg.ImportPath])
 		if selectErr != nil {
 			pkg.Outcome = "fail"
@@ -524,6 +541,9 @@ func Run(opts Options) (returnErr error) {
 			}
 			return runShard(ctx, out, opts, job)
 		}, opts.TotalCPUBudgetSeconds)
+	if opts.MemoryEvidence != nil {
+		retained = completed
+	}
 	completedJobs := make(map[string]bool)
 	for _, item := range completed {
 		pkg := byPath[item.Job.Package.ImportPath]

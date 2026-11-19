@@ -282,7 +282,23 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	result := jobResult{Job: job}
 	streamPath := filepath.Join(out, "shards", fmt.Sprintf("%s-%d.jsonl",
 		slug(job.Package.ImportPath), job.Index))
-	stream, err := os.Create(streamPath)
+	defaultStreamPath := streamPath
+	capture := opts.MemoryEvidence
+	if job.Package.ImportPath != tetraMemoryPackage {
+		capture = nil
+	}
+	openFlags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	mode := os.FileMode(0o666)
+	if capture != nil {
+		streamPath = filepath.Join(capture.Directory, fmt.Sprintf("shard-%d.jsonl", job.Index))
+		openFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+		mode = 0o600
+	}
+	stream, err := os.OpenFile(streamPath, openFlags, mode)
+	if err != nil && capture != nil {
+		capture, streamPath = nil, defaultStreamPath
+		stream, err = os.Create(streamPath)
+	}
 	if err != nil {
 		result.Err = err
 		return result
@@ -367,8 +383,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if job.Light {
 		weight = 0
 	}
+	argv := append([]string{"go"}, args...)
 	outcome, err := executeWeighted(shardCtx, opts, weight, fmt.Sprintf("shard %s:%d",
-		job.Package.ImportPath, job.Index), job.Package.Dir, append([]string{"go"}, args...),
+		job.Package.ImportPath, job.Index), job.Package.Dir, argv,
 		shardEnv, job.RSSMiB, job.CPUBudgetSeconds,
 		io.MultiWriter(stream, output), stream)
 	result.CPUSeconds = outcome.CPUSeconds
@@ -378,6 +395,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	}
 	closeErr := stream.Close()
 	result.Seconds = time.Since(started).Seconds()
+	if capture != nil {
+		result.memoryLaunch = capture.launch(streamPath, job, argv, shardEnv, outcome, err, closeErr)
+	}
 	if err != nil {
 		result.Err = fmt.Errorf("shard %d: %w (see %s)", job.Index, err, streamPath)
 	} else if closeErr != nil {

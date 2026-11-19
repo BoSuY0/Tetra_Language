@@ -43,6 +43,7 @@ type Options struct {
 	Executor                verifyexec.Executor
 	Class, RunKey           string
 	Env                     []string
+	MemoryEvidence          *MemoryCapture
 	PackageCPUBudgets       map[string]float64
 	DefaultCPUBudgetSeconds float64
 	TotalCPUBudgetSeconds   float64

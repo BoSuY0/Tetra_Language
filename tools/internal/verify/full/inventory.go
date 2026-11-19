@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/goshard"
 	"tetra_language/tools/internal/verify/liveonly"
 	"tetra_language/tools/internal/verify/skips"
 )
@@ -41,8 +42,9 @@ type inventoryLeg struct {
 	Proof                   string       `json:"proof"`
 	Class                   string       `json:"class"`
 
-	LiveOnly      []liveonly.Entry `json:"-"`
-	ApprovedSkips []skips.Entry    `json:"-"`
+	LiveOnly       []liveonly.Entry `json:"-"`
+	ApprovedSkips  []skips.Entry    `json:"-"`
+	memoryEvidence *goshard.MemoryCapture
 	// queueSeconds is the wait for a compiler slot that a leg may add to its own
 	// wall ceiling when another lane runs beside it.
 	queueSeconds float64

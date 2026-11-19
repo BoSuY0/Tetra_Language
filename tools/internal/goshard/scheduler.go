@@ -11,15 +11,16 @@ import (
 )
 
 type jobResult struct {
-	Job        shard
-	Seconds    float64
-	CPUSeconds float64
-	MemoryPeak int64
-	Swap       *scopeSwap
-	Tests      []testResult
-	Listed     []string
-	Failures   []string
-	Err        error
+	Job          shard
+	Seconds      float64
+	CPUSeconds   float64
+	MemoryPeak   int64
+	Swap         *scopeSwap
+	Tests        []testResult
+	Listed       []string
+	Failures     []string
+	Err          error
+	memoryLaunch *memoryLaunch
 }
 
 func maskKey(mask []int) string {

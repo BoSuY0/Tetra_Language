@@ -232,7 +232,7 @@ func usage() {
 		" [--record] [--fresh [--no-retain-pass]] [--mutate]"+
 		" [--jsonl] [--no-wait] [--own PATH] [--run=ID]")
 	fmt.Fprintln(os.Stderr, "       verify full [--cold] [--maps] [--allow-long] [--mutants]"+
-		" [--detection-matrix] [--max-mutants=N] [--mutation-time=D]")
+		" [--detection-matrix] [--max-mutants=N] [--mutation-time=D] [--retain-memory-evidence]")
 	fmt.Fprintln(os.Stderr, "       verify accept-commit <run> [--tree REF] [--release]")
 	fmt.Fprintln(os.Stderr, "       verify show <run> [--failures] [--jsonl]")
 	fmt.Fprintln(os.Stderr, "       verify restamp --plan")

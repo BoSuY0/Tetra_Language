@@ -253,11 +253,12 @@ type Options struct {
 	// EnvironmentDigest is evaluated after lease-specific paths have been bound.
 	// It must equal the digest of the actual launcher environment. A nil callback
 	// prevents proof reuse, even though the receipt still records that digest.
-	EnvironmentDigest func(SlotLease, []string) (string, error)
-	AuditDir          string
-	AuditWeights      ReachWeights
-	AuditBudget       time.Duration
-	KeepArtifacts     bool
+	EnvironmentDigest    func(SlotLease, []string) (string, error)
+	AuditDir             string
+	AuditWeights         ReachWeights
+	AuditBudget          time.Duration
+	KeepArtifacts        bool
+	RetainMemoryEvidence bool
 	// SkipMaps leaves map collection out of the run. Every fresh test then has
 	// an incomplete map that names this reason.
 	SkipMaps bool
@@ -278,6 +279,9 @@ func Run(ctx context.Context, opts Options, services verify.Services) (int, erro
 	if opts.Release {
 		_, err := fmt.Fprintln(opts.Output, "Release checks require the existing fresh release gate.")
 		return 4, err
+	}
+	if opts.RetainMemoryEvidence && (!opts.Cold || opts.Mutants || opts.Matrix) {
+		return 4, fmt.Errorf("Memory evidence retention requires an ordinary cold run")
 	}
 	var cost coldPlanCost
 	costKnown := false
