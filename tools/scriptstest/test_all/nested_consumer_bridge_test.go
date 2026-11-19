@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/tools/internal/verify/answer"
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
@@ -49,11 +50,14 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 	}
 	verify := build("verify", "./tools/cmd/verify")
 	consumer := build("consumer", "./tools/cmd/validate-test-all-summary")
+	audit := build(answer.TestAllAuditExecutable, "./tools/cmd/validate-ownership-audit")
+	t.Run("audit alternatives", func(t *testing.T) {
+		testPinnedAuditAlternatives(t, verify, consumer, audit)
+	})
 	for _, scenario := range []string{"healthy", "cgo fail", "native fail"} {
 		t.Run(scenario, func(t *testing.T) {
 			root, controls := testAllFakeRepo(t, false), t.TempDir()
 			prepareNestedFixture(t, root)
-			prepareNestedBridgeWrapper(t, root)
 			approved, candidate, roster := nestedBridgeApproval(t, root)
 			rosterPath := filepath.Join(controls, "approved-go.json")
 			rosterBytes := nestedFixtureJSON(t, roster)
@@ -197,33 +201,129 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 	}
 }
 
-func prepareNestedBridgeWrapper(t *testing.T, root string) {
+func testPinnedAuditAlternatives(t *testing.T, verify, consumer, audit string) {
 	t.Helper()
-	wrapperPath := filepath.Join(root, "scripts/ci/test-all.sh")
-	wrapper := captureFixtureRead(t, wrapperPath)
-	before := []byte(`  if [[ -n "$shadow_capture_audit" ]]; then
-    run_step "ownership production audit" run_captured_audit
-  else
-    run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
-      docs/release/production/ownership_production_audit.md --expected-status achieved
-  fi`)
-	after := []byte(`  if [[ -n "$shadow_capture_audit" ]]; then
-    audit_command=(run_captured_audit)
-  else
-    audit_command=(go run ./tools/cmd/validate-ownership-audit --audit
-      docs/release/production/ownership_production_audit.md --expected-status achieved)
-  fi
-  run_step "ownership production audit" "${audit_command[@]}"`)
-	if bytes.Count(wrapper, before) != 1 {
-		t.Fatal("could not normalize the two audit branches into one fixture step declaration")
+	const fallback = `if [[ "${1-} ${2-}" == "run ./tools/cmd/validate-ownership-audit" ]]; then
+  test "$#" -eq 6
+  test "$3" = --audit
+  test "$4" = docs/release/production/ownership_production_audit.md
+  test "$5" = --expected-status
+  test "$6" = achieved
+  printf 'fallback\n' >"$TETRA_FIXTURE_AUDIT_ROUTE"
+  exec "$TETRA_FIXTURE_AUDIT" "${@:3}"
+fi
+`
+	for _, tc := range []struct {
+		name     string
+		captured bool
+	}{
+		{"plain go run failure", false},
+		{"pinned capture failure and replay", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, control := testAllFakeRepo(t, false), t.TempDir()
+			prepareNestedFixture(t, root)
+			goFixture := strings.Replace(nestedGoFixture, "set -euo pipefail\n",
+				"set -euo pipefail\n"+fallback, 1)
+			captureFixtureWrite(t, filepath.Join(root, "bin", "go"), []byte(goFixture), 0o755)
+			input := captureFixtureRead(t, filepath.Join(repoRoot(t), answer.TestAllAuditPath))
+			input = bytes.Replace(input, []byte("Status: achieved."), []byte("Status: not achieved."), 1)
+			captureFixtureWrite(t, filepath.Join(root, answer.TestAllAuditPath), input, 0o644)
+			approved, candidate, _ := nestedBridgeApproval(t, root)
+			contract := nestedBridgePlan(t, verify, root, "--approved", approved, "--print-contract")
+			plan := nestedBridgePlan(t, verify, root, "--approved", approved, "--head", candidate,
+				"--attempt", "audit-bridge")
+			var expected testallplan.Plan
+			if err := json.Unmarshal(plan, &expected); err != nil ||
+				expected.Schema != testallplan.SchemaV2 ||
+				expected.ContractSHA256 != nestedBridgeDigest(contract) || !expected.HasFullStepIDs() {
+				t.Fatalf("audit alternatives did not produce the legacy v2 expectation: %v\n%s", err, plan)
+			}
+			count := 0
+			for _, id := range expected.RequiredSteps {
+				if id == answer.TestAllAuditStep {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("planned %d ownership audit obligations", count)
+			}
+			planPath := filepath.Join(control, "expected-plan.json")
+			captureFixtureWrite(t, planPath, plan, 0o600)
+			route := filepath.Join(control, "audit-route")
+			report := filepath.Join(root, "report")
+			pin := nestedBridgeDigest(plan)
+			env := append(testAllHermeticEnv(t, root, nil),
+				"TETRA_TEST_CAPTURE_FIXTURE_HELPER="+consumer,
+				"TETRA_TEST_ALL_CAPTURE_PLAN="+planPath,
+				"TETRA_TEST_ALL_CAPTURE_PLAN_SHA256="+pin,
+				"TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256="+expected.ContractSHA256,
+				"TETRA_TEST_GOROOT="+filepath.Join(root, "fixture-toolchain"),
+				"TETRA_CI_NATIVE_CLI="+filepath.Join(root, "bin", "native-fixture"),
+				"TETRA_FIXTURE_SCENARIO=healthy",
+				"TETRA_FIXTURE_AUDIT="+audit, "TETRA_FIXTURE_AUDIT_ROUTE="+route)
+			auditPin := nestedBridgeDigest(captureFixtureRead(t, audit))
+			if tc.captured {
+				env = append(env, "TETRA_TEST_ALL_CAPTURE_AUDIT="+audit,
+					"TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256="+auditPin)
+				bad := append(slices.Clone(env),
+					"TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256="+strings.Repeat("0", 64))
+				cmd := newTestAllCommandWithEnv(t, root, "scripts/ci/test-all.sh", bad,
+					"--full", "--json-only", "--report-dir", filepath.Join(root, "wrong-audit-pin"))
+				raw, err := cmd.CombinedOutput()
+				captureFixtureExit(t, raw, err, 2)
+				if !strings.Contains(string(raw), "pinned local audit binary is unavailable or changed") {
+					t.Fatalf("mismatched audit pin did not fail closed: %s", raw)
+				}
+			}
+			cmd := newTestAllCommandWithEnv(t, root, "scripts/ci/test-all.sh", env,
+				"--full", "--json-only", "--report-dir", report)
+			out, err := cmd.CombinedOutput()
+			captureFixtureExit(t, out, err, 1)
+			claim := filepath.Join(report, "shadow-capture")
+			term := captureFixtureTerminals(t, claim, pin, expected.Identity)[answer.TestAllAuditStep]
+			if term.Exit != 1 || term.Kind != "audit-terminal" || term.ResultMode != testallplan.ResultGate {
+				t.Fatalf("missing original required audit failure: %+v", term)
+			}
+			if tc.captured {
+				if _, err := os.Stat(route); !os.IsNotExist(err) {
+					t.Fatalf("fallback ran under pinned capture: %v", err)
+				}
+				var binding answer.TestAllAuditBinding
+				nestedBridgeRead(t, filepath.Join(claim, "audit-repro-binding.json"), &binding)
+				if binding.PlanSHA256 != pin || binding.CandidateTree != expected.CandidateTree ||
+					binding.AttemptID != expected.AttemptID || binding.ExecutableSHA256 != auditPin ||
+					binding.InputSHA256 != nestedBridgeDigest(input) ||
+					!slices.Equal(binding.Argv, answer.TestAllAuditArgv()) ||
+					!slices.Equal(binding.Env, answer.TestAllAuditEnv()) {
+					t.Fatalf("pinned execution is not bound to the actual audit inputs: %+v", binding)
+				}
+				captureFixtureReplay(t, root, report, claim, verify, audit)
+			} else {
+				if string(captureFixtureRead(t, route)) != "fallback\n" {
+					t.Fatal("fallback selection was not observed by the fixture")
+				}
+				for _, name := range []string{"audit-invocation.json", "audit-repro-binding.json"} {
+					if _, err := os.Stat(filepath.Join(claim, name)); !os.IsNotExist(err) {
+						t.Fatalf("fallback received pinned audit evidence %s: %v", name, err)
+					}
+				}
+			}
+			summary := filepath.Join(report, "summary.json")
+			if err := os.Remove(summary); err != nil {
+				t.Fatal(err)
+			}
+			legacy := exec.Command(consumer, "--summary", summary, "--report-dir", report,
+				"--shadow-plan", planPath, "--shadow-contract-sha256", expected.ContractSHA256,
+				"--shadow-observation", filepath.Join(report, "shadow-observation.json"))
+			raw, err := legacy.CombinedOutput()
+			captureFixtureExit(t, raw, err, 1)
+			if !strings.Contains(string(raw),
+				`observed required step "ownership production audit" exit 1`) {
+				t.Fatalf("legacy comparison lost the bound failure after summary loss: %s", raw)
+			}
+		})
 	}
-	wrapper = bytes.Replace(wrapper, before, after, 1)
-	captureFixtureWrite(t, wrapperPath, wrapper, 0o755)
-	tierPath := filepath.Join(root, "scripts/ci/test-tiers.json")
-	var tier map[string]any
-	nestedBridgeRead(t, tierPath, &tier)
-	tier["quick_script_sha256"] = nestedBridgeDigest(wrapper)
-	captureFixtureWrite(t, tierPath, nestedFixtureJSON(t, tier), 0o644)
 }
 
 func nestedBridgeApproval(t *testing.T, root string) (string, string, testallplan.GoRoster) {

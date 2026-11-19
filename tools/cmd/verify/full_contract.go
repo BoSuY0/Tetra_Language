@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/verify/answer"
 	verifyfull "tetra_language/tools/internal/verify/full"
 	"tetra_language/tools/internal/verify/skips"
 	"tetra_language/tools/internal/verify/testallplan"
@@ -244,8 +245,47 @@ func checkFullStepDeclarations(wrapper []byte) error {
 	for _, id := range append(testallplan.FullStepIDs(), testallplan.StabilizationStepIDs()...) {
 		known[id] = 1
 	}
-	for _, line := range strings.Split(string(wrapper), "\n") {
-		line = strings.TrimSpace(line)
+	audit := answer.TestAllAuditStep
+	auditStep := `run_step "` + audit + `" `
+	auditMode := []string{
+		`if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then`,
+		`run_step "docs manifest diff" check_docs_manifest`,
+		`run_step "docs verification" \`,
+		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`run_step "safety readiness evidence" check_safety_readiness`,
+	}
+	dispatch := []string{
+		`if [[ -n "$shadow_capture_audit" ]]; then`,
+		auditStep + "run_captured_audit",
+		"else",
+		auditStep + `go run ./tools/cmd/validate-ownership-audit --audit \`,
+		answer.TestAllAuditPath + " --expected-status achieved",
+		"fi",
+	}
+	lines := strings.Split(string(wrapper), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimLeft(lines[i], " \t")
+	}
+	captureSetups, hasDispatch := 0, false
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "start_shadow_capture" {
+			captureSetups++
+		}
+		if line == dispatch[0] {
+			end := i + len(dispatch)
+			if known[audit] != 1 || captureSetups != 1 ||
+				end > len(lines) || !slices.Equal(lines[i:end], dispatch) {
+				return fmt.Errorf("unrecognized or duplicate captured audit dispatch")
+			}
+			if i < len(auditMode) || !slices.Equal(lines[i-len(auditMode):i], auditMode) {
+				return fmt.Errorf("captured audit dispatch is outside the full/stabilization gate")
+			}
+			hasDispatch = true
+			known[audit] = 0
+			i = end - 1
+			continue
+		}
 		if !strings.HasPrefix(line, "run_step ") && !strings.HasPrefix(line, "run_step\t") {
 			continue
 		}
@@ -257,6 +297,9 @@ func checkFullStepDeclarations(wrapper []byte) error {
 			return fmt.Errorf("unrecognized or duplicate test-all step %q", match[1])
 		}
 		known[match[1]]--
+	}
+	if captureSetups > 1 || (captureSetups == 1) != hasDispatch {
+		return fmt.Errorf("approved wrapper must pair capture setup with the exact audit dispatch")
 	}
 	for _, name := range testallplan.FullStepIDs() {
 		if known[name] != 0 {

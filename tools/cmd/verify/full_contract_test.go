@@ -185,3 +185,44 @@ func TestFullContractChecksCanonicalStepDeclarations(t *testing.T) {
 		})
 	}
 }
+
+func TestFullContractAuditDispatchRequiresExactAlternatives(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", fullWrapper))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := string(raw)
+	if err := checkFullStepDeclarations(raw); err != nil {
+		t.Fatalf("unchanged production wrapper: %v", err)
+	}
+	const captured = `run_step "ownership production audit" run_captured_audit`
+	const goRun = `run_step "ownership production audit" go run`
+	const mode = `if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
+  run_step "docs manifest diff"`
+	for _, tc := range []struct{ name, from, to string }{
+		{"missing captured path", captured, ":"},
+		{"missing fallback path", goRun, ": go run"},
+		{"captured instead of fallback", goRun, captured},
+		{"wrong captured argv", captured, captured + " --ambient"},
+		{"wrong fallback argv", "--expected-status achieved", "--expected-status unknown"},
+		{"fallback continuation ends early", "--audit \\\n", "--audit \\ \n"},
+		{"wrong guard", `-n "$shadow_capture_audit"`, `-z "$shadow_capture_audit"`},
+		{"wrong mode", mode, strings.Replace(mode, "full", "quick", 1)},
+		{"missing capture setup", "\nstart_shadow_capture\n", "\n"},
+		{"duplicate capture setup", "\nstart_shadow_capture\n",
+			"\nstart_shadow_capture\nstart_shadow_capture\n"},
+		{"extra audit declaration", "  " + captured, "  " + captured + "\n  " + captured},
+		{"extra standalone audit", wrapper, wrapper + "\n" + captured + "\n"},
+		{"unrelated duplicate", wrapper, wrapper + "\nrun_step \"bootstrap\" true\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !strings.Contains(wrapper, tc.from) {
+				t.Fatalf("control did not target production wrapper: %q", tc.from)
+			}
+			mutated := strings.Replace(wrapper, tc.from, tc.to, 1)
+			if err := checkFullStepDeclarations([]byte(mutated)); err == nil {
+				t.Fatal("invalid production audit declaration accepted")
+			}
+		})
+	}
+}

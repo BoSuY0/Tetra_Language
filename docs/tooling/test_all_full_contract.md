@@ -32,6 +32,17 @@ skip rules in the initial input are retained as verify policy, not treated as
 passes in test-all. The two compatibility-optional report checks still owe
 their existing terminal steps.
 
+Full and stabilization use the same required ownership audit step. In the
+approved wrapper, a configured, independently pinned audit binary selects
+the captured invocation; otherwise the wrapper runs the validator through
+`go run` with the existing audit file and expected status. The planner checks
+this exact mutually exclusive dispatch and counts it as one obligation. It
+does not choose a path or prove which one ran. Only the captured path can
+provide a replay binding for its exact binary, input, argv, environment
+and original failure. The fallback can retain a local audit step failure
+but does not qualify for that replay. A bad capture pin stops the wrapper
+at capture setup; it does not fall back to `go run`.
+
 The v2 plan binds the candidate commit and tree, profile, Linux host platform,
 exact wrapper step IDs, contract digest, and attempt ID. Supply it to the
 existing SWO-41 checker along with its independently retained observation:
@@ -181,8 +192,3 @@ the nine report digests but does not retain or bind the validated
 `targets.json`, so no native pass is credited. A bound nonzero native
 command exit is still a local failure. Pending and unresolved cases, and
 the unobserved `canonical.go` family, cannot pass from wrapper success.
-
-The current full-contract planner rejects the production wrapper's two
-mutually exclusive audit declarations as a duplicate. The hermetic
-comparison fixture uses one declaration with the same command selection
-and a fixture-only tier pin. It does not reapprove the production wrapper.
