@@ -6,6 +6,7 @@ set -euo pipefail
 start_shadow_capture() {
   shadow_capture_tool=""
   shadow_capture_audit=""
+  shadow_capture_nested=""
   local plan="${TETRA_TEST_ALL_CAPTURE_PLAN:-}"
   local plan_pin="${TETRA_TEST_ALL_CAPTURE_PLAN_SHA256:-}"
   local contract_pin="${TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256:-}"
@@ -24,6 +25,9 @@ start_shadow_capture() {
       "$plan" "$plan_pin" "$contract_pin" "$audit" "$audit_pin"; then
     echo "cannot start opted-in test-all capture" >&2
     exit 2
+  fi
+  if "$shadow_capture_tool" capture-test-all nested-enabled "$report_dir"; then
+    shadow_capture_nested=1
   fi
 }
 
