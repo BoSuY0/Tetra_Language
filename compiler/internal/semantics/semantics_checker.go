@@ -109,7 +109,8 @@ type CheckOptions struct {
 	// the aggregate collection rules (aggregate_collection_field_v1.go) and
 	// the collection defer replay; every other canonical rule keys off
 	// CanonicalAggregateReleaseV1 alone.
-	ExplicitMemoryRuntimeV2 bool
+	ExplicitMemoryRuntimeV2      bool
+	PlanCollectionFieldResultsV1 bool
 
 	// Source construction records these frames for the final check-time guard.
 	fixedArrayFramesV8 map[string]bool
@@ -140,6 +141,12 @@ func CheckWorld(world *module.World) (*CheckedProgram, error) {
 func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, error) {
 	if world == nil || len(world.Files) == 0 {
 		return nil, fmt.Errorf("no functions found")
+	}
+	var collectionFieldScope collectionFieldScopeV1
+	if opt.PlanCollectionFieldResultsV1 && opt.RequireMain &&
+		opt.CanonicalAggregateReleaseV1 && opt.ExplicitMemoryRuntimeV2 &&
+		len(opt.CachedFunctions) == 0 {
+		collectionFieldScope = collectionFieldSourceScopeV1(world)
 	}
 	if prepared, err := prepareClosureEnvironmentsV7(world, opt); err != nil {
 		return nil, err
@@ -1814,6 +1821,13 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err != nil {
 		return nil, err
 	}
+	collectionFieldCandidate := ""
+	if len(collectionFieldScope.structs) != 0 {
+		collectionFieldCandidate = collectionFieldReturnCandidateV1(
+			world.EntryModule, interproceduralFuncs, checked.FuncSigs, types,
+			collectionFieldScope,
+		)
+	}
 	if err := seedOwnedAllocationSliceReturnGreatestFixedPoint(
 		checked.FuncSigs,
 		types,
@@ -2165,6 +2179,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						module,
 						state,
+						fullName == collectionFieldCandidate,
 					); err != nil {
 						return nil, err
 					}
@@ -2884,6 +2899,20 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	markPublicSyntheticCallableTargets(world, checked.FuncSigs)
 	if err := validateNoActorTaskLegacyMixV1(checked.FuncSigs); err != nil {
 		return nil, err
+	}
+	if collectionFieldCandidate != "" {
+		sig := checked.FuncSigs[collectionFieldCandidate]
+		contract, err := DeriveCollectionFieldResultContractV1(sig.ReturnType, checked.Types)
+		if err != nil {
+			return nil, err
+		}
+		sig.ReturnReleaseDescriptor = contract.ResultRelease.Root
+		checked.FuncSigs[collectionFieldCandidate] = sig
+		if err := mergeSemanticReleaseDescriptors(
+			&checked, contract.ResultRelease.Pool.Descriptors,
+		); err != nil {
+			return nil, err
+		}
 	}
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
 		return nil, err

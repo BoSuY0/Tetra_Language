@@ -188,11 +188,12 @@ func validateAggregateCollectionBoundaryV1(
 	types map[string]*TypeInfo,
 	module string,
 	state *regionState,
+	deferReturnProof bool,
 ) error {
 	if fn == nil || !aggregateCollectionRulesV1(state) {
 		return nil
 	}
-	if sig.ReturnOwnership != "borrow" {
+	if sig.ReturnOwnership != "borrow" && !deferReturnProof {
 		if err := refuseAggregateCollectionCrossingV1(
 			fn.ReturnType, fn.Pos, "return", sig.ReturnType, types, module,
 		); err != nil {

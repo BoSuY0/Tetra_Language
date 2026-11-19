@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 const (
@@ -82,19 +83,30 @@ const aggregateCollectionLoopV1 = `func main() -> Int uses alloc, mem:
     return bad
 `
 
+const aggregateCollectionFieldReturnSourceV1 = aggregateCollectionTypesV1 + `
+func make() -> Bag uses alloc, mem:
+    var items: [][]u8 = produce()
+    let bag: Bag = Bag(items: items)
+    return bag
+func main() -> Int uses alloc, mem:
+    let bag: Bag = make()
+    return bag.items[1].len - 65536
+`
+
 // TestAggregateCollectionFieldV1 covers the canonical lane's rules for a
 // collection held in a struct field or enum payload: the aggregate retires
 // the local that supplied the collection, a collection field needs a named
-// local source, and the aggregate cannot cross a frame boundary by value.
+// local source, and by-value boundaries require an exact release proof.
 // Admitted shapes must run to exit 0 under the 1.6 GB address-space cap.
 func TestAggregateCollectionFieldV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 	tests := []struct {
-		name   string
-		source string
-		wantV2 string
+		name             string
+		source           string
+		wantV2           string
+		traceFieldReturn bool
 	}{
 		{
 			// The g4 use after free: take(xs) freed the collection that
@@ -205,17 +217,24 @@ func step() -> Int uses alloc, mem:
 				" (return type 'Bag' holds '[][]u8' at 'items')",
 		},
 		{
-			name: "h5_returned_struct_read_refused",
-			source: aggregateCollectionTypesV1 + `
-func make() -> Bag uses alloc, mem:
-    var items: [][]u8 = produce()
-    let bag: Bag = Bag(items: items)
-    return bag
-func main() -> Int uses alloc, mem:
-    let bag: Bag = make()
-    return bag.items[1].len - 65536
+			name:             "h5_returned_struct_releases_once",
+			source:           aggregateCollectionFieldReturnSourceV1,
+			traceFieldReturn: true,
+		},
+		{
+			name: "h5_uninitialized_element_refused",
+			source: strings.Replace(aggregateCollectionFieldReturnSourceV1,
+				"    let first: []u8 = fill()\n    xs[0] = first\n", "", 1),
+			wantV2: "collection field result: producer backing length or element layout",
+		},
+		{
+			name: "h5_second_caller_refused",
+			source: aggregateCollectionFieldReturnSourceV1 + `
+func extra() -> Int uses alloc, mem:
+    let another: Bag = make()
+    return another.items[0].len
 `,
-			wantV2: aggregateCollectionBoundaryV1,
+			wantV2: "collection field result: multiple callers",
 		},
 		{
 			name: "h9_returned_struct_loop_refused",
@@ -695,6 +714,36 @@ func step() -> Int uses alloc, mem:
 			sourcePath := filepath.Join(dir, "main.tetra")
 			if err := os.WriteFile(sourcePath, []byte(test.source), 0o644); err != nil {
 				t.Fatal(err)
+			}
+			if test.traceFieldReturn {
+				for _, route := range []struct {
+					name   string
+					policy compiler.MemoryRuntimePolicy
+				}{
+					{"auto", compiler.MemoryRuntimeAuto},
+					{"forced_v2", compiler.MemoryRuntimeV2},
+				} {
+					t.Run(route.name, func(t *testing.T) {
+						path := filepath.Join(dir, route.name)
+						stats, err := compiler.BuildFileWithStatsOpt(
+							sourcePath, path, "linux-x64", compiler.BuildOptions{
+								Jobs: 1, MemoryRuntimePolicy: route.policy,
+							},
+						)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if stats == nil || stats.MemoryRuntimeSelection == nil {
+							t.Fatal("missing memory-runtime selection")
+						}
+						selection := stats.MemoryRuntimeSelection
+						if selection.SelectedRoute != "v2" || selection.V2Refusal != "" {
+							t.Fatalf("selected route: %+v", selection)
+						}
+						testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 3)
+					})
+				}
+				return
 			}
 			v2Path := filepath.Join(dir, "v2")
 			_, v2Err := compiler.BuildFileWithStatsOpt(

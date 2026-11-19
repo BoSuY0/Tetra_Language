@@ -919,6 +919,9 @@ func FromCheckedProgramIncremental(
 		return nil, err
 	}
 	propagateReleaseOptimizationInvalidation(out)
+	if _, err := CheckedCollectionFieldCleanupLayoutsV1(checked, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

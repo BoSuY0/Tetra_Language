@@ -162,9 +162,14 @@ func (l *lowerer) annotateCollectionDropV1(
 	if !ok || binding.local < 0 || binding.slots != 2 {
 		return
 	}
-	layout, ok := collectionOwnedLayoutV1(binding.binding.TypeName, l.types)
-	if !ok {
-		return
+	proved, fieldResult := l.canonicalRelease.collectionFieldLayoutsV1[binding.binding.ID]
+	layout := &proved
+	if !fieldResult {
+		var ok bool
+		layout, ok = collectionOwnedLayoutV1(binding.binding.TypeName, l.types)
+		if !ok {
+			return
+		}
 	}
 	applyCollectionLayoutV1(instr, layout)
 	instr.CollectionLengthLocal = binding.local + 1

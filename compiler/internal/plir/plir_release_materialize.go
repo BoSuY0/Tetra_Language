@@ -586,12 +586,30 @@ func (b *builder) attachCallReleaseLifecycle(
 	ref := sig.ReturnReleaseDescriptor
 	if sig.ReturnOwnership != "borrow" {
 		info := b.types[sig.ReturnType]
-		if b.fn.CanonicalAggregateReleaseV1 && info != nil &&
-			info.Kind == semantics.TypeStruct && len(info.Fields) == 1 {
-			field := info.Fields[0]
-			collection := b.types[field.TypeName]
-			if collection != nil && collection.Kind == semantics.TypeSlice &&
-				plirOwnedAllocationSliceType(collection.ElemType) {
+		if b.fn.CanonicalAggregateReleaseV1 {
+			if field, result := collectionFieldResultFieldV1(sig.ReturnType, b.types); result {
+				op := &b.ops[opIndex]
+				target := b.funcs[op.CallTarget]
+				if ref != nil && targetName != "" && op.CallDispatch == CallDispatchDirect &&
+					collectionFieldLocalSignatureV1(target) &&
+					target.ReturnType == sig.ReturnType &&
+					!b.frameIsReleaseQuarantinedV1() {
+					contract, err := semantics.DeriveCollectionFieldResultContractV1(
+						sig.ReturnType, b.types,
+					)
+					if err == nil && collectionFieldConcreteRefV1(
+						ref, contract.ResultRelease.Root.DescriptorID,
+					) && collectionFieldConcreteRefV1(
+						target.ReturnReleaseDescriptor, contract.ResultRelease.Root.DescriptorID,
+					) {
+						b.adoptAggregateReleaseLeafV1(opIndex, targetName+"."+field.Name,
+							aggregateReleaseLeafV1{
+								path: field.Name, typeName: field.TypeName,
+								descriptorID: contract.BackingDescriptorID,
+							})
+						return
+					}
+				}
 				b.setReleaseError(
 					"plir: call %s owned collection field result %s.%s lacks an element release contract",
 					resolvedName, sig.ReturnType, field.Name,

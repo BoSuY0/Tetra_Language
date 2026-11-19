@@ -368,10 +368,7 @@ func semanticAggregateOwnershipTreeV1(
 		}, nil
 	}
 	if ownedAllocationSliceType(name) || includeIslands && ownedCollectionReleaseV7(name, types) {
-		return releasederive.OwnershipTree{
-			Kind:     releasederive.NodeOwnedAllocation,
-			ShapeKey: "core.OwnedAllocationSlice." + name + ".v1", EarlyReleaseSafe: true,
-		}, nil
+		return semanticOwnedAllocationReleaseTreeV1(name), nil
 	}
 	if !typeContainsOwnedAllocationSlice(name, types, nil) &&
 		(!includeIslands || !typeContainsIslandReleaseV2(name, types, nil)) {
@@ -384,7 +381,7 @@ func semanticAggregateOwnershipTreeV1(
 	active[name] = true
 	defer delete(active, name)
 	tree := releasederive.OwnershipTree{
-		ShapeKey: "tetra.owned-aggregate." + name + ".v1", EarlyReleaseSafe: true,
+		ShapeKey: semanticOwnedAggregateReleaseShapeV1(name), EarlyReleaseSafe: true,
 	}
 	add := func(path, child string, guards []releasecontract.ReleaseGuardV1) error {
 		node, err := semanticAggregateOwnershipTreeV1(child, types, active, includeIslands)
@@ -441,6 +438,10 @@ func semanticAggregateOwnershipTreeV1(
 		return tree, fmt.Errorf("unsupported owned aggregate %q", name)
 	}
 	return tree, nil
+}
+
+func semanticOwnedAggregateReleaseShapeV1(name string) string {
+	return "tetra.owned-aggregate." + name + ".v1"
 }
 
 func deriveSemanticAggregateDescriptorsV1(

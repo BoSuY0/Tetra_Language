@@ -481,32 +481,41 @@ func (b *builder) adoptAggregateReleaseLeavesV1(
 			)
 			return true
 		}
-		output := b.addAdoptedAggregateFieldValue(path, leaf.typeName, b.ops[opIndex])
-		ordinal := len(b.ops[opIndex].Outputs)
-		b.ops[opIndex].Outputs = append(b.ops[opIndex].Outputs, output)
-		birth := fmt.Sprintf("%s:output:%d", b.ops[opIndex].ID, ordinal)
-		binding := releasecontract.ReleaseBindingV1{
-			ID: "binding:" + b.fn.Name + ":" + birth, FunctionID: b.fn.Name,
-			ValueID: output, BirthID: birth, TypeName: leaf.typeName,
-			DescriptorID: leaf.descriptorID,
-			Tokens:       releaseInheritedTokenBindings(b.releasePool, leaf.descriptorID, birth),
-		}
-		final, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
-		if err == nil {
-			err = b.addCallResultReleaseValues(final, path, b.ops[opIndex])
-		}
-		if err == nil {
-			err = b.registerReleaseBinding(final, path)
-		}
-		if err != nil {
-			b.setReleaseError("plir: aggregate producer: %v", err)
+		if !b.adoptAggregateReleaseLeafV1(opIndex, path, leaf) {
 			return true
 		}
-		b.appendReleaseBirth(path, final.ID)
-		b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, ReleaseUseV1{
-			Role: ReleaseUseProduce, BindingID: final.ID, DescriptorID: final.DescriptorID,
-		})
 	}
+	return true
+}
+
+func (b *builder) adoptAggregateReleaseLeafV1(
+	opIndex int, path string, leaf aggregateReleaseLeafV1,
+) bool {
+	op := &b.ops[opIndex]
+	output := b.addAdoptedAggregateFieldValue(path, leaf.typeName, *op)
+	birth := fmt.Sprintf("%s:output:%d", op.ID, len(op.Outputs))
+	op.Outputs = append(op.Outputs, output)
+	binding := releasecontract.ReleaseBindingV1{
+		ID: "binding:" + b.fn.Name + ":" + birth, FunctionID: b.fn.Name,
+		ValueID: output, BirthID: birth, TypeName: leaf.typeName,
+		DescriptorID: leaf.descriptorID,
+		Tokens:       releaseInheritedTokenBindings(b.releasePool, leaf.descriptorID, birth),
+	}
+	final, err := releasecontract.FinalizeReleaseBindingV1(binding, b.releasePool)
+	if err == nil {
+		err = b.addCallResultReleaseValues(final, path, *op)
+	}
+	if err == nil {
+		err = b.registerReleaseBinding(final, path)
+	}
+	if err != nil {
+		b.setReleaseError("plir: aggregate producer: %v", err)
+		return false
+	}
+	b.appendReleaseBirth(path, final.ID)
+	op.ReleaseUses = append(op.ReleaseUses, ReleaseUseV1{
+		Role: ReleaseUseProduce, BindingID: final.ID, DescriptorID: final.DescriptorID,
+	})
 	return true
 }
 

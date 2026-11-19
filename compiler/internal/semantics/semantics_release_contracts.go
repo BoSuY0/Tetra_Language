@@ -557,13 +557,15 @@ func deriveSemanticOwnedAllocationSliceDescriptor(
 			typeName,
 		)
 	}
-	return releasederive.DeriveReleaseDescriptorV1(
-		releasederive.OwnershipTree{
-			Kind:             releasederive.NodeOwnedAllocation,
-			ShapeKey:         "core.OwnedAllocationSlice." + typeName + ".v1",
-			EarlyReleaseSafe: true,
-		},
-	)
+	return releasederive.DeriveReleaseDescriptorV1(semanticOwnedAllocationReleaseTreeV1(typeName))
+}
+
+func semanticOwnedAllocationReleaseTreeV1(typeName string) releasederive.OwnershipTree {
+	return releasederive.OwnershipTree{
+		Kind:             releasederive.NodeOwnedAllocation,
+		ShapeKey:         "core.OwnedAllocationSlice." + typeName + ".v1",
+		EarlyReleaseSafe: true,
+	}
 }
 
 // OwnedAllocationDescriptorIDV1 returns the stable descriptor identity for a
