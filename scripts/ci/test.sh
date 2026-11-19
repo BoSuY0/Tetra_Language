@@ -112,10 +112,17 @@ if [[ -n "$unformatted" ]]; then
   exit 1
 fi
 
-mkdir -p .cache/go-build-line-length .cache/go-tmp-line-length
+line_length_cache="$repo_root/.cache/go-build-line-length"
+line_length_tmp="$repo_root/.cache/go-tmp-line-length"
+if [[ "$mode" == canonical && -n "${GOCACHE:-}" && -n "${GOTMPDIR:-}" ]]; then
+  line_length_cache="$GOCACHE"
+  line_length_tmp="$GOTMPDIR"
+else
+  mkdir -p -- "$line_length_cache" "$line_length_tmp"
+fi
 GOTELEMETRY=off \
-  GOCACHE="$repo_root/.cache/go-build-line-length" \
-  GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
+  GOCACHE="$line_length_cache" \
+  GOTMPDIR="$line_length_tmp" \
   go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
@@ -134,11 +141,23 @@ GOTELEMETRY=off \
 # like.
 check_linux_native_evidence() {
   local report_dir="$repo_root/.cache/ci-linux-native"
+  local tetra_bin="${TETRA_CI_NATIVE_CLI:-}"
+  if [[ -n "$tetra_bin" ]]; then
+    if [[ "$tetra_bin" != /* ]]; then
+      tetra_bin="$repo_root/$tetra_bin"
+    fi
+    if [[ ! -f "$tetra_bin" || ! -x "$tetra_bin" ]]; then
+      echo "test.sh: TETRA_CI_NATIVE_CLI is not an executable file: $tetra_bin" >&2
+      return 1
+    fi
+  fi
   rm -rf "$report_dir"
   mkdir -p "$report_dir"
 
-  local tetra_bin="$report_dir/tetra"
-  go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+  if [[ -z "$tetra_bin" ]]; then
+    tetra_bin="$report_dir/tetra"
+    go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+  fi
 
   "$tetra_bin" targets --format=json >"$report_dir/targets.json"
 
