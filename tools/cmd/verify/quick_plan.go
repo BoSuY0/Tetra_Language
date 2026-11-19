@@ -71,72 +71,11 @@ func buildQuickPlan(ctx context.Context, root, base, head string) quickPlan {
 	p := quickPlan{Schema: "tetra.verify.advisory-quick-plan.v1", Advisory: true,
 		Disposition: "targeted", Platform: "linux/amd64 go1.26.5 cgo=off", Profile: quickProfile,
 		Core: []quickUnit{}, Affected: []quickUnit{}, BroaderReasons: []string{}}
-	refuse := func(reason string) quickPlan {
+	patterns, paths, before, after, err := bindQuickCandidate(ctx, root, base, head, &p)
+	if err != nil {
 		p.Disposition = "broader_required"
-		p.BroaderReasons = append(p.BroaderReasons, reason)
+		p.BroaderReasons = append(p.BroaderReasons, err.Error())
 		return p
-	}
-	read := func(args ...string) (string, error) {
-		raw, err := gitRead(ctx, root, nil, args...)
-		return strings.TrimSpace(string(raw)), err
-	}
-	resolve := func(ref, kind string) (string, error) {
-		return read("rev-parse", "--verify", "--end-of-options", ref+"^{"+kind+"}")
-	}
-	var err error
-	if p.Base, err = resolve(base, "commit"); err != nil {
-		return refuse("cannot resolve base commit")
-	}
-	if p.Head, err = resolve(head, "commit"); err != nil {
-		return refuse("cannot resolve candidate commit")
-	}
-	if _, err := read("merge-base", "--is-ancestor", p.Base, p.Head); err != nil {
-		return refuse("base is not a verified ancestor of the candidate")
-	}
-	if p.BaseTree, err = resolve(p.Base, "tree"); err != nil {
-		return refuse("cannot resolve base tree")
-	}
-	if p.HeadTree, err = resolve(p.Head, "tree"); err != nil {
-		return refuse("cannot resolve candidate tree")
-	}
-	core, patterns, digest, err := quickContract(ctx, root, p.Base)
-	if err != nil {
-		return refuse("base quick contract is missing, stale or incomplete")
-	}
-	p.Core, p.ContractSHA256, p.RetainedCheck = core, digest, quickProfile+"/"+quickBroadCheck
-	clean := func() bool {
-		actual, err := resolve("HEAD", "commit")
-		status, statusErr := gitRead(ctx, root, nil, "status", "--porcelain=v1", "-z",
-			"--untracked-files=all", "--ignore-submodules=none")
-		return err == nil && actual == p.Head && statusErr == nil && len(status) == 0
-	}
-	if !clean() {
-		return refuse("candidate must be the clean checked-out HEAD")
-	}
-	tracked, err := gitRead(ctx, root, nil, "ls-files", "-v", "-z")
-	if err != nil {
-		return refuse("cannot verify checkout index flags")
-	}
-	for _, row := range bytes.Split(bytes.TrimSuffix(tracked, []byte{0}), []byte{0}) {
-		if !bytes.HasPrefix(row, []byte("H ")) {
-			return refuse("checkout has hidden or unsupported index entries")
-		}
-	}
-	old, err := readRepositoryTree(ctx, root, p.BaseTree)
-	if err != nil {
-		return refuse("base Git tree inventory is incomplete")
-	}
-	current, err := readRepositoryTree(ctx, root, p.HeadTree)
-	if err != nil {
-		return refuse("candidate Git tree inventory is incomplete")
-	}
-	paths := treeDifferences(old.Entries, current.Entries)
-	before, after := make(map[string]verifyfull.TreeEntry), make(map[string]verifyfull.TreeEntry)
-	for _, entry := range old.Entries {
-		before[string(entry.Path)] = entry
-	}
-	for _, entry := range current.Entries {
-		after[string(entry.Path)] = entry
 	}
 	for _, path := range paths {
 		if before[path].Mode == "" || after[path].Mode == "" {
@@ -156,8 +95,10 @@ func buildQuickPlan(ctx context.Context, root, base, head string) quickPlan {
 		return p
 	}
 	packages, owners, err := quickPackageGraph(ctx, root, patterns, after)
-	if err != nil || !clean() {
-		return refuse("Go package/dependency metadata or candidate checkout is incomplete")
+	if err != nil || !quickCleanCandidate(ctx, root, p.Head) {
+		p.Disposition = "broader_required"
+		p.BroaderReasons = append(p.BroaderReasons, "Go package/dependency metadata or candidate checkout is incomplete")
+		return p
 	}
 	reasons := make(map[string][]string)
 	for _, path := range paths {
@@ -201,6 +142,77 @@ func buildQuickPlan(ctx context.Context, root, base, head string) quickPlan {
 	}
 	sort.Slice(p.Affected, func(i, j int) bool { return p.Affected[i].ID < p.Affected[j].ID })
 	return p
+}
+
+func quickCleanCandidate(ctx context.Context, root, head string) bool {
+	actual, err := gitRead(ctx, root, nil, "rev-parse", "--verify", "HEAD^{commit}")
+	status, statusErr := gitRead(ctx, root, nil, "status", "--porcelain=v1", "-z",
+		"--untracked-files=all", "--ignore-submodules=none")
+	return err == nil && strings.TrimSpace(string(actual)) == head && statusErr == nil && len(status) == 0
+}
+
+func bindQuickCandidate(ctx context.Context, root, base, head string, p *quickPlan) (
+	patterns, paths []string, before, after map[string]verifyfull.TreeEntry, err error,
+) {
+	refuse := func(reason string) ([]string, []string, map[string]verifyfull.TreeEntry,
+		map[string]verifyfull.TreeEntry, error) {
+		return nil, nil, nil, nil, fmt.Errorf("%s", reason)
+	}
+	read := func(args ...string) (string, error) {
+		raw, err := gitRead(ctx, root, nil, args...)
+		return strings.TrimSpace(string(raw)), err
+	}
+	resolve := func(ref, kind string) (string, error) {
+		return read("rev-parse", "--verify", "--end-of-options", ref+"^{"+kind+"}")
+	}
+	if p.Base, err = resolve(base, "commit"); err != nil {
+		return refuse("cannot resolve base commit")
+	}
+	if p.Head, err = resolve(head, "commit"); err != nil {
+		return refuse("cannot resolve candidate commit")
+	}
+	if _, err := read("merge-base", "--is-ancestor", p.Base, p.Head); err != nil {
+		return refuse("base is not a verified ancestor of the candidate")
+	}
+	if p.BaseTree, err = resolve(p.Base, "tree"); err != nil {
+		return refuse("cannot resolve base tree")
+	}
+	if p.HeadTree, err = resolve(p.Head, "tree"); err != nil {
+		return refuse("cannot resolve candidate tree")
+	}
+	core, patterns, digest, err := quickContract(ctx, root, p.Base)
+	if err != nil {
+		return refuse("base quick contract is missing, stale or incomplete")
+	}
+	p.Core, p.ContractSHA256, p.RetainedCheck = core, digest, quickProfile+"/"+quickBroadCheck
+	if !quickCleanCandidate(ctx, root, p.Head) {
+		return refuse("candidate must be the clean checked-out HEAD")
+	}
+	tracked, err := gitRead(ctx, root, nil, "ls-files", "-v", "-z")
+	if err != nil {
+		return refuse("cannot verify checkout index flags")
+	}
+	for _, row := range bytes.Split(bytes.TrimSuffix(tracked, []byte{0}), []byte{0}) {
+		if !bytes.HasPrefix(row, []byte("H ")) {
+			return refuse("checkout has hidden or unsupported index entries")
+		}
+	}
+	old, err := readRepositoryTree(ctx, root, p.BaseTree)
+	if err != nil {
+		return refuse("base Git tree inventory is incomplete")
+	}
+	current, err := readRepositoryTree(ctx, root, p.HeadTree)
+	if err != nil {
+		return refuse("candidate Git tree inventory is incomplete")
+	}
+	before, after = make(map[string]verifyfull.TreeEntry), make(map[string]verifyfull.TreeEntry)
+	for _, entry := range old.Entries {
+		before[string(entry.Path)] = entry
+	}
+	for _, entry := range current.Entries {
+		after[string(entry.Path)] = entry
+	}
+	return patterns, treeDifferences(old.Entries, current.Entries), before, after, nil
 }
 
 func quickContract(ctx context.Context, root, base string) ([]quickUnit, []string, string, error) {

@@ -26,19 +26,21 @@ import (
 )
 
 const noRetainPassNeedsSlot = "--no-retain-pass requires a sealed Btrfs slot"
+const namedDefaultBudget = 120 * time.Second
 
 type options struct {
-	Selectors    []string      `json:"selectors"`
-	Budget       time.Duration `json:"budget"`
-	FailFast     bool          `json:"fail_fast"`
-	Record       bool          `json:"record"`
-	Fresh        bool          `json:"fresh"`
-	Mutate       bool          `json:"mutate"`
-	JSONL        bool          `json:"jsonl"`
-	NoWait       bool          `json:"no_wait"`
-	Run          string        `json:"run,omitempty"`
-	OwnPaths     []string      `json:"own_paths,omitempty"`
-	NoRetainPass bool          `json:"no_retain_pass,omitempty"`
+	Selectors    []string         `json:"selectors"`
+	Budget       time.Duration    `json:"budget"`
+	FailFast     bool             `json:"fail_fast"`
+	Record       bool             `json:"record"`
+	Fresh        bool             `json:"fresh"`
+	Mutate       bool             `json:"mutate"`
+	JSONL        bool             `json:"jsonl"`
+	NoWait       bool             `json:"no_wait"`
+	Run          string           `json:"run,omitempty"`
+	OwnPaths     []string         `json:"own_paths,omitempty"`
+	NoRetainPass bool             `json:"no_retain_pass,omitempty"`
+	QuickRun     *quickRunBinding `json:"advisory_quick,omitempty"`
 }
 
 type spec struct {
@@ -159,6 +161,8 @@ func run(args []string) int {
 		return explainSubject(root, args[1:])
 	case "plan-quick":
 		return planQuick(root, args[1:], os.Stdout, os.Stderr)
+	case "run-quick":
+		return runQuick(root, args[1:], invocationStarted, os.Stdout, os.Stderr)
 	case "coverage":
 		return captureCoverage(root, args[1:])
 	case "memory":
@@ -229,6 +233,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       verify recover-slot <1-4>")
 	fmt.Fprintln(os.Stderr, "       verify explain <file-or-function>")
 	fmt.Fprintln(os.Stderr, "       verify plan-quick --base REF --head REF")
+	fmt.Fprintln(os.Stderr, "       verify run-quick --base REF --head REF")
 	fmt.Fprintln(os.Stderr, "       verify coverage <compiler-package/TestName>")
 	fmt.Fprintln(os.Stderr, "       verify memory <run> <test-id> | verify rank")
 	fmt.Fprintln(os.Stderr, "       verify reuse")
@@ -238,7 +243,7 @@ func usage() {
 }
 
 func parseOptions(args []string) (options, error) {
-	o := options{Budget: 120 * time.Second}
+	o := options{Budget: namedDefaultBudget}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -425,6 +430,12 @@ func startRun(root string, opts options, invocationStarted time.Time, started fu
 		_ = child.Wait()
 		fmt.Fprintln(os.Stderr, "verify: owner did not start; inspect", filepath.Join(dir, "owner.log"))
 		return 2
+	}
+	if opts.QuickRun != nil {
+		_, _ = io.Copy(io.Discard, eventR)
+		_ = child.Wait()
+		launchRetiredCleaner(root)
+		return child.ProcessState.ExitCode()
 	}
 	if opts.JSONL {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"event": "run", "id": id,
