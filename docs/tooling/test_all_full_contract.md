@@ -155,3 +155,34 @@ ID: the same Go name can also run in the separately configured cgo family.
 applicability gap. Neither claims complete acceptance. The independent
 exact/light/Unicode inventories and existing runner and comparator are
 unchanged.
+
+### Read-only local nested comparison
+
+Pass the independently retained raw v3 plan and approved contract, their
+expected SHA-256 digests, and the exact attempt report root:
+
+```sh
+validate-test-all-summary compare-nested --report-dir "$report_dir" \
+  --plan "$expected_plan" --plan-sha256 "$retained_plan_sha" \
+  --contract "$expected_contract" --contract-sha256 "$retained_contract_sha"
+```
+
+The command compares local captures only. A bound required failure returns
+1; an incomplete comparison returns 2. The protected result remains
+`incomplete`: these local files do not establish the executed revision or
+independent provider custody. The existing v1/v2 comparison is unchanged
+and refuses v3 plans.
+
+Cgo requires the separate same-attempt invocation and the exact named
+test's run and terminal events. The group exit is separate and is never
+a per-test exit. Native success needs the target metadata and all nine
+reports checked by the suites-only validator. The current producer confirms
+the nine report digests but does not retain or bind the validated
+`targets.json`, so no native pass is credited. A bound nonzero native
+command exit is still a local failure. Pending and unresolved cases, and
+the unobserved `canonical.go` family, cannot pass from wrapper success.
+
+The current full-contract planner rejects the production wrapper's two
+mutually exclusive audit declarations as a duplicate. The hermetic
+comparison fixture uses one declaration with the same command selection
+and a fixture-only tier pin. It does not reapprove the production wrapper.
