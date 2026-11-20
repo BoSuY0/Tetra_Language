@@ -20,6 +20,14 @@ type CollectionOptionalTakeAlternativeV4 struct {
 	ResidentTokenID   string `json:"resident_token_id"`
 }
 
+func (moved CollectionOptionalMoveOutV4) InitialAlternative() CollectionOptionalTakeAlternativeV4 {
+	return CollectionOptionalTakeAlternativeV4{
+		Slot: moved.Slot, PutID: moved.InitialPutID,
+		MemberBindingID: moved.MemberBindingID, MemberTokenID: moved.MemberTokenID,
+		ResidentBindingID: moved.ResidentBindingID, ResidentTokenID: moved.ResidentTokenID,
+	}
+}
+
 func deriveNominalOptionalTakeChoiceV4(
 	fn Function, moved CollectionOptionalMoveOutV4, bindings map[string]ReleaseBindingV1,
 	extent int64,
@@ -52,11 +60,7 @@ func deriveNominalOptionalTakeChoiceV4(
 		len(init.ReleaseUses)+len(guard.ReleaseUses)+len(assign.ReleaseUses)+len(index.ReleaseUses) != 0 {
 		return row, false
 	}
-	first := CollectionOptionalTakeAlternativeV4{
-		Slot: moved.Slot, PutID: moved.InitialPutID,
-		MemberBindingID: moved.MemberBindingID, MemberTokenID: moved.MemberTokenID,
-		ResidentBindingID: moved.ResidentBindingID, ResidentTokenID: moved.ResidentTokenID,
-	}
+	first := moved.InitialAlternative()
 	second := CollectionOptionalTakeAlternativeV4{
 		Slot: int32(slot), PutID: put.ID,
 		MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,

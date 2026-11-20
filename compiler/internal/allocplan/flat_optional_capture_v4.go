@@ -68,6 +68,11 @@ type flatOptionalReadTargetV4 struct {
 	step   int
 }
 
+type flatOptionalTakeSiteV4 struct {
+	id, source, takenBindingID, choiceGuard string
+	targets                                 [2]flatOptionalReadTargetV4
+}
+
 type flatOptionalCaptureV4 struct {
 	function          string
 	callerABI         string
@@ -80,10 +85,8 @@ type flatOptionalCaptureV4 struct {
 	leafDescriptor    string
 	steps             []flatOptionalStepV4
 	read              flatOptionalReadV4
-	moveOut           plir.CollectionOptionalMoveOutV4
+	takeSite          flatOptionalTakeSiteV4
 	refill            plir.CollectionOptionalRefillV4
-	takeSource        string
-	takeAt            int
 	takenGuard        string
 	takenProjection   string
 	take, takenDrop   ir.IRReleasePlanRefV1
@@ -190,14 +193,15 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				flatOptionalActionV4{&member.move, planned, fn.Ops[site].ID, id, plir.ReleaseUseTransfer, ""},
 			)
 		}
-		if moved := row.moveOut; moved.TakenBindingID != "" {
-			actions[1].token = moved.BackingTokenID
+		if site := row.takeSite; site.id != "" {
+			actions[1].token = tokens[bindings[0]]
+			token := tokens[site.takenBindingID]
 			actions = append(actions,
-				flatOptionalActionV4{&row.take, planned, fn.Ops[row.takeAt].ID,
-					moved.TakenBindingID, plir.ReleaseUseProduce, moved.TakenTokenID},
+				flatOptionalActionV4{&row.take, planned, site.id,
+					site.takenBindingID, plir.ReleaseUseProduce, token},
 				flatOptionalActionV4{&row.takenDrop, planned,
 					"cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order),
-					moved.TakenBindingID, plir.ReleaseUseDrop, moved.TakenTokenID},
+					site.takenBindingID, plir.ReleaseUseDrop, token},
 			)
 		}
 		for _, action := range actions {

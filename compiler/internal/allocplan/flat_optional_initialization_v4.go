@@ -228,20 +228,10 @@ func flatOptionalInitializationSourceV4(
 		op, cleanup := ops[takeAt], fn.CleanupPlan[0]
 		read := take.Value.(*frontend.IndexExpr)
 		fact := op.CollectionOptionalMoveOutV4
-		step := row.steps[0]
-		member := byID[row.locals.Bindings[step.memberAt]]
-		resident := byID[row.locals.Bindings[step.guardedAt]]
 		if fact == nil || op.Source != frontend.FormatPos(read.At) ||
-			len(op.ReleaseUses) != 1 ||
-			fact.InitialPutID != ops[step.birthAt+1].ID || fact.Slot != step.slot ||
-			fact.BackingBindingID != backing.ID ||
+			len(op.ReleaseUses) != 1 || fact.BackingBindingID != backing.ID ||
 			fact.BackingTokenID != backing.Tokens[0].TokenValueID ||
-			fact.MemberBindingID != member.ID ||
-			fact.MemberTokenID != member.Tokens[0].TokenValueID ||
-			fact.MemberDescriptor != row.leafDescriptor ||
-			fact.ResidentBindingID != resident.ID ||
-			fact.ResidentTokenID != resident.Tokens[0].TokenValueID ||
-			fact.LeafPath != row.leafPath {
+			fact.MemberDescriptor != row.leafDescriptor || fact.LeafPath != row.leafPath {
 			return row, false, disagree
 		}
 		taken, ok := bind(op.ReleaseUses[0], slotDescriptor, element)
@@ -252,7 +242,9 @@ func flatOptionalInitializationSourceV4(
 			cleanup.ReleaseDescriptorID != slotDescriptor || cleanup.Source != "return@"+returnOp.Source {
 			return row, false, disagree
 		}
-		row.moveOut, row.takeSource, row.takeAt = *fact, op.Source, takeAt
+		row.takeSite = flatOptionalTakeSiteV4{id: op.ID, source: op.Source, takenBindingID: taken.ID}
+		initial := fact.InitialAlternative()
+		alternatives := []plir.CollectionOptionalTakeAlternativeV4{initial}
 		if choice := shape.TakeChoice; choice != nil {
 			frozen := checked.Locals[shape.TakeIndex.Name]
 			snapshot := ops[choiceAt+3]
@@ -262,34 +254,45 @@ func flatOptionalInitializationSourceV4(
 				!slices.Equal(snapshot.Outputs, []string{shape.TakeIndex.Name}) {
 				return row, false, disagree
 			}
-			row.read.choiceGuard = frontend.FormatPos(choice.Guard.At)
-			for i, alternative := range fact.Choice.Alternatives {
-				stepAt := slices.IndexFunc(row.steps, func(step flatOptionalStepV4) bool {
-					return step.slot == choice.Slots[i]
-				})
-				if stepAt < 0 || alternative.Slot != choice.Slots[i] {
-					return row, false, disagree
-				}
-				step := row.steps[stepAt]
-				member := byID[row.locals.Bindings[step.memberAt]]
-				guarded := byID[row.locals.Bindings[step.guardedAt]]
-				if alternative.PutID != ops[step.birthAt+1].ID ||
-					alternative.MemberBindingID != member.ID ||
-					alternative.MemberTokenID != member.Tokens[0].TokenValueID ||
-					alternative.ResidentBindingID != guarded.ID ||
-					alternative.ResidentTokenID != guarded.Tokens[0].TokenValueID {
+			row.takeSite.choiceGuard = frontend.FormatPos(choice.Guard.At)
+			alternatives = fact.Choice.Alternatives[:]
+			if !slices.Contains(alternatives, initial) {
+				return row, false, disagree
+			}
+		} else if fact.Choice.GuardID != "" {
+			return row, false, disagree
+		}
+		if initial.PutID != ops[row.steps[0].birthAt+1].ID {
+			return row, false, disagree
+		}
+		for i, alternative := range alternatives {
+			stepAt := slices.IndexFunc(row.steps, func(step flatOptionalStepV4) bool {
+				return ops[step.birthAt+1].ID == alternative.PutID && step.slot == alternative.Slot
+			})
+			if stepAt < 0 || row.steps[stepAt].memberAt < 0 {
+				return row, false, disagree
+			}
+			step := row.steps[stepAt]
+			member := byID[row.locals.Bindings[step.memberAt]]
+			resident := byID[row.locals.Bindings[step.guardedAt]]
+			if alternative.MemberBindingID != member.ID ||
+				alternative.MemberTokenID != member.Tokens[0].TokenValueID ||
+				alternative.ResidentBindingID != resident.ID ||
+				alternative.ResidentTokenID != resident.Tokens[0].TokenValueID {
+				return row, false, disagree
+			}
+			target := flatOptionalReadTargetV4{index: alternative.Slot, step: stepAt}
+			if choice := shape.TakeChoice; choice != nil {
+				if alternative.Slot != choice.Slots[i] {
 					return row, false, disagree
 				}
 				source := choice.Local.Value.Pos()
 				if i == 0 {
 					source = choice.Assign.Value.Pos()
 				}
-				row.read.targets[i] = flatOptionalReadTargetV4{
-					source: frontend.FormatPos(source), index: alternative.Slot, step: stepAt,
-				}
+				target.source = frontend.FormatPos(source)
 			}
-		} else if fact.Choice.GuardID != "" {
-			return row, false, disagree
+			row.takeSite.targets[i] = target
 		}
 		if obs := shape.TakenObservation; obs != nil {
 			init, guard, project := ops[at], ops[at+1], ops[at+2]

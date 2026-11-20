@@ -108,19 +108,22 @@ func (s *flatOptionalSlotsV4) put(
 
 func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 	replaces := row.retirement.InitialPutID != ""
-	moved := row.moveOut
-	taking := moved.TakenBindingID != ""
+	site := row.takeSite
+	taking := site.id != ""
 	refills := row.refill.TakeID != ""
-	chooses := moved.Choice.GuardID != ""
+	chooses := site.choiceGuard != ""
+	targets := site.targets[:1]
+	if chooses {
+		targets = site.targets[:]
+	}
+	initialWrites := len(targets)
 	if taking {
-		count := 1
-		if refills || chooses {
-			count = 2
+		count := initialWrites
+		if refills {
+			count++
 		}
 		if len(row.steps) != count || row.conditional || replaces || row.read.source != "" ||
-			chooses && (refills || row.read.choiceGuard == "" || row.takenGuard == "") ||
-			row.make.BindingID != moved.BackingBindingID || row.take.BindingID != moved.TakenBindingID ||
-			row.takenDrop.BindingID != moved.TakenBindingID {
+			chooses && (refills || row.takenGuard == "") {
 			return false
 		}
 	} else if refills {
@@ -148,7 +151,7 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 		}
 		refill := refills && i == 1
 		if refill {
-			if row.take.ActionID != row.refill.TakeID || step.slot != moved.Slot ||
+			if row.take.ActionID != row.refill.TakeID || step.slot != targets[0].index ||
 				step.put.BindingID != row.refill.ResidentBindingID ||
 				after.member.BindingID != row.refill.MemberBindingID {
 				return false
@@ -167,22 +170,13 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			return false
 		}
 		step.transition = transition
-		if taking && !chooses && i == 0 && (after.put.ActionID != moved.InitialPutID ||
-			after.put.BindingID != moved.ResidentBindingID ||
-			after.member.BindingID != moved.MemberBindingID ||
-			!ledger.take(transition, moved.Slot, row.take)) {
-			return false
-		}
-	}
-	if chooses {
-		for path, target := range row.read.targets {
-			transition := row.steps[target.step].transition
-			alternative := moved.Choice.Alternatives[path]
-			if transition.after.put.ActionID != alternative.PutID ||
-				transition.after.put.BindingID != alternative.ResidentBindingID ||
-				transition.after.member.BindingID != alternative.MemberBindingID ||
-				!row.terminalSlots[path].take(transition, alternative.Slot, row.take) {
-				return false
+		if taking && i+1 == initialWrites {
+			for path, target := range targets {
+				if target.step >= initialWrites || !row.terminalSlots[path].take(
+					row.steps[target.step].transition, target.index, row.take,
+				) {
+					return false
+				}
 			}
 		}
 	}
