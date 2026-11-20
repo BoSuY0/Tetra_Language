@@ -40,10 +40,19 @@ func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
 		!slices.Equal(fn.Ops[6].Outputs, []string{"local:" + shape.Take.Name}) {
 		return fmt.Errorf("plir: %s lacks its checked nominal resident move-out", fn.Name)
 	}
-	if obs := shape.TakenObservation; obs != nil && (row.ObservationGuardID == "" ||
-		fn.Ops[8].Source != sourceString(obs.Guard.At) ||
-		fn.Ops[9].Source != sourceString(obs.Assign.At)) {
-		return fmt.Errorf("plir: %s lacks its checked taken-local observation", fn.Name)
+	if obs := shape.TakenObservation; obs != nil {
+		at := len(fn.Ops) - 3
+		if row.ObservationGuardID == "" || fn.Ops[at].Source != sourceString(obs.Guard.At) ||
+			fn.Ops[at+1].Source != sourceString(obs.Assign.At) {
+			return fmt.Errorf("plir: %s lacks its checked taken-local observation", fn.Name)
+		}
+	}
+	if shape.Refills {
+		refill, ok := deriveNominalOptionalRefillV4(*fn, row, b.releaseBindingByID)
+		if !ok || fn.Ops[11].Source != sourceString(shape.Initialization[1].Put.At) {
+			return fmt.Errorf("plir: %s lacks its checked nominal refill", fn.Name)
+		}
+		fn.Ops[11].CollectionElementStoreV2.RefillV4 = &refill
 	}
 	fn.Ops[6].CollectionOptionalMoveOutV4 = &row
 	return nil
@@ -76,6 +85,13 @@ func verifyNominalOptionalMoveOutV4(
 			*op.CollectionOptionalMoveOutV4 != row {
 			return fmt.Errorf("plir verifier: %s nominal take lacks exact resident move-out", fn.Name)
 		}
+		if len(fn.Ops) == 16 {
+			want, ok := deriveNominalOptionalRefillV4(fn, row, bindings)
+			if !ok || fn.Ops[11].CollectionElementStoreV2.RefillV4 == nil ||
+				*fn.Ops[11].CollectionElementStoreV2.RefillV4 != want {
+				return fmt.Errorf("plir verifier: %s nominal refill lacks exact move-out", fn.Name)
+			}
+		}
 	}
 	return nil
 }
@@ -85,8 +101,12 @@ func deriveNominalOptionalMoveOutV4(
 	bindings map[string]ReleaseBindingV1,
 ) (CollectionOptionalMoveOutV4, bool) {
 	var row CollectionOptionalMoveOutV4
-	if !fn.ExplicitMemoryRuntimeV2 || len(bindings) != 4 || len(fn.CleanupPlan) != 2 ||
-		len(fn.Ops) != 8 && len(fn.Ops) != 11 {
+	bindingCount := 4
+	if len(fn.Ops) == 16 {
+		bindingCount = 6
+	}
+	if !fn.ExplicitMemoryRuntimeV2 || len(bindings) != bindingCount || len(fn.CleanupPlan) != 2 ||
+		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 {
 		return row, false
 	}
 	makeOp, call, birth := fn.Ops[0], fn.Ops[1], fn.Ops[4]
@@ -118,6 +138,7 @@ func deriveNominalOptionalMoveOutV4(
 		fn, put, resident, bindings,
 	) || put.CollectionElementStoreV2.DescriptorID != backing.DescriptorID ||
 		put.CollectionElementStoreV2.RetirementV4 != nil ||
+		put.CollectionElementStoreV2.RefillV4 != nil ||
 		!slices.Equal(take.Inputs, put.Inputs[:2]) ||
 		!releaseOperationValueMatches(backing.ValueID, take.Inputs[0]) ||
 		birth.ReleaseUses[0].Role != ReleaseUseTransfer ||
@@ -196,7 +217,8 @@ func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, st
 	if len(fn.Blocks) != 3 {
 		return "", "", false
 	}
-	init, guard, project, ret := fn.Ops[7], fn.Ops[8], fn.Ops[9], fn.Ops[10]
+	at := len(fn.Ops) - 4
+	init, guard, project, ret := fn.Ops[at], fn.Ops[at+1], fn.Ops[at+2], fn.Ops[at+3]
 	if init.Kind != OpAssign || len(init.Inputs) != 1 || len(init.Outputs) != 1 ||
 		guard.Kind != OpGuard || len(guard.Outputs) != 1 || len(guard.Inputs) != 1 ||
 		!releaseOperationValueMatches(taken.ValueID, guard.Inputs[0]) || guard.Note != guard.Inputs[0] ||
@@ -220,7 +242,7 @@ func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, st
 		then.Source == guard.Source && join.Source == guard.Source &&
 		slices.Equal(entry.Succs, []string{join.ID, then.ID}) &&
 		slices.Equal(then.Succs, []string{join.ID}) && len(join.Succs) == 0 &&
-		blockOps(entry, fn.Ops[:9]) && blockOps(then, fn.Ops[9:10]) &&
-		blockOps(join, fn.Ops[10:])
+		blockOps(entry, fn.Ops[:at+2]) && blockOps(then, fn.Ops[at+2:at+3]) &&
+		blockOps(join, fn.Ops[at+3:])
 	return guard.ID, project.ID, valid
 }

@@ -11,6 +11,28 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
+func TestNominalOptionalRefillNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(17)
+func main() -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(3)
+    let present: Packet? = Packet(bytes: first())
+    items[1] = present
+    let taken: Packet? = items[1]
+    let incoming: Packet? = Packet(bytes: second())
+    items[1] = incoming
+    var length: Int = 3
+    if let view = taken:
+        length = view.bytes.len
+    return length
+`
+	requireNominalOptionalCollectionNativeExitV4(t, source, 3, 11)
+}
+
 func TestNominalOptionalTakenLocalObservationNativeV4(t *testing.T) {
 	const source = `struct Packet:
     bytes: []u8

@@ -349,6 +349,11 @@ func (row flatOptionalCaptureV4) matchesPath(
 		}
 		takenToken = mapping.Tokens[dest]
 	}
+	takenLive := func() bool {
+		return locals[mapping.Taken] == resident[0] &&
+			locals[mapping.Taken+1] == resident[1] && locals[mapping.Taken+2] == resident[2] &&
+			locals[takenToken] == residentToken
+	}
 	reading := row.read.source != ""
 	readGuarded := false
 	choiceTaken := false
@@ -381,6 +386,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			step = &row.steps[cursor]
 		}
 		producer := &step.producer
+		refill := step.transition.afterTake != none
 		member := flatOptionalValueV4{kind: flatOptionalMemberV4, step: cursor}
 		memberToken := flatOptionalValueV4{kind: flatOptionalMemberTokenV4, step: cursor}
 		memberLength := number(producer.size)
@@ -415,7 +421,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 			value := locals[op.Local]
 			if row.takenProjection != "" && frontend.FormatPos(op.Pos) == row.takenProjection {
-				if takenReadJoin < 0 || pc >= takenReadJoin || takenProjected ||
+				if takenReadJoin < 0 || pc >= takenReadJoin || takenProjected || cursor != end ||
 					stage != flatOptionalTakenV4 || value != resident[1] ||
 					value.kind != flatOptionalMemberLengthV4 {
 					return false
@@ -468,7 +474,14 @@ func (row flatOptionalCaptureV4) matchesPath(
 			locals[owner] = backingToken
 			stack = append(stack, pointer, extent)
 		case ir.IRCall:
-			if stage != flatOptionalReadyV4 || !selected || cursor == end || producer.callee == "" ||
+			wantStage := flatOptionalReadyV4
+			if refill {
+				wantStage = flatOptionalTakenV4
+				if !takenLive() || slots.moved != plannedSlots.moved {
+					return false
+				}
+			}
+			if stage != wantStage || !selected || cursor == end || producer.callee == "" ||
 				!backingLive() || op.Name != producer.callee || op.LogicalCallABIDigest != producer.abi ||
 				op.CallABIDigest != producer.physicalABI ||
 				op.ArgSlots != 2 || op.RetSlots != 3 || len(stack) != 2 ||
@@ -482,6 +495,9 @@ func (row flatOptionalCaptureV4) matchesPath(
 		case ir.IRCollectionPutV1:
 			if stage != flatOptionalSlotBornV4 || len(stack) != 3 || !layout(op) ||
 				!op.CollectionPutEmptyOnly && !mem(op) || !backingLive() {
+				return false
+			}
+			if refill && (!op.CollectionPutEmptyOnly || !mem(op) || !takenLive()) {
 				return false
 			}
 			guarded := mapping.Tokens[step.guardedAt]
@@ -521,12 +537,15 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if reading && slot.literal == target.index {
 				resident = actual
 			}
-			if taking && slot.literal == row.moveOut.Slot {
+			if taking && !refill && slot.literal == row.moveOut.Slot {
 				resident, residentToken = actual, token
 			}
 			locals[guarded] = number(0)
 			locals[op.CollectionAddressLocal] = flatOptionalValueV4{}
 			transfer, stage = step.put, flatOptionalReadyV4
+			if refill {
+				stage = flatOptionalTakenV4
+			}
 			cursor++
 		case ir.IRCollectionLoadV1:
 			if !reading || frontend.FormatPos(op.Pos) != row.read.source ||
@@ -564,7 +583,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			stack = append(stack, resident[:]...)
 			stage = flatOptionalObservedV4
 		case ir.IRCollectionTakeV1:
-			if !taking || stage != flatOptionalReadyV4 || cursor != end ||
+			if !taking || stage != flatOptionalReadyV4 || cursor != 1 ||
 				frontend.FormatPos(op.Pos) != row.takeSource ||
 				len(stack) != 3 || !layout(op) || !backingLive() ||
 				!slices.Equal(op.CollectionTokenLocals, []int{takenToken}) {
@@ -707,11 +726,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 					}
 					readGuarded, take = true, condition.literal == 0
 				case flatOptionalTakenTagV4:
-					if stage != flatOptionalTakenV4 || pc == 0 ||
-						locals[mapping.Taken] != resident[0] ||
-						locals[mapping.Taken+1] != resident[1] ||
-						locals[mapping.Taken+2] != condition ||
-						locals[takenToken] != residentToken {
+					if stage != flatOptionalTakenV4 || cursor != end || pc == 0 ||
+						condition != resident[2] || !takenLive() {
 						return false
 					}
 					if row.takenGuard != "" && frontend.FormatPos(op.Pos) == row.takenGuard {

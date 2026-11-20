@@ -19,6 +19,7 @@ type flatOptionalSlotTransitionV4 struct {
 	backing       string
 	index         int32
 	before, after flatOptionalSlotValueV4
+	afterTake     ir.IRReleasePlanRefV1
 }
 
 type flatOptionalSlotsV4 struct {
@@ -76,6 +77,12 @@ func (s *flatOptionalSlotsV4) put(
 	if cell != step.before {
 		return false
 	}
+	if step.afterTake != noMember && (canRetire || cell.kind != flatOptionalSlotUninitializedV4 ||
+		s.moved.ref != step.afterTake || s.moved.index != index ||
+		value.kind != flatOptionalSlotPresentV4 ||
+		value.member.BindingID == s.moved.source.member.BindingID) {
+		return false
+	}
 	switch cell.kind {
 	case flatOptionalSlotUninitializedV4:
 	case flatOptionalSlotPresentV4:
@@ -101,6 +108,22 @@ func (s *flatOptionalSlotsV4) put(
 
 func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 	replaces := row.retirement.InitialPutID != ""
+	moved := row.moveOut
+	taking := moved.TakenBindingID != ""
+	refills := row.refill.TakeID != ""
+	if taking {
+		count := 1
+		if refills {
+			count = 2
+		}
+		if len(row.steps) != count || row.conditional || replaces || row.read.source != "" ||
+			row.make.BindingID != moved.BackingBindingID || row.take.BindingID != moved.TakenBindingID ||
+			row.takenDrop.BindingID != moved.TakenBindingID {
+			return false
+		}
+	} else if refills {
+		return false
+	}
 	initial := flatOptionalSlotsV4{backing: row.make.BindingID, length: row.length}
 	row.terminalSlots = [2]flatOptionalSlotsV4{initial, initial}
 	for i := range row.steps {
@@ -121,6 +144,15 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			}
 			transition.before = first.after
 		}
+		refill := refills && i == 1
+		if refill {
+			if row.take.ActionID != row.refill.TakeID || step.slot != moved.Slot ||
+				step.put.BindingID != row.refill.ResidentBindingID ||
+				after.member.BindingID != row.refill.MemberBindingID {
+				return false
+			}
+			transition.afterTake = row.take
+		}
 		path := 0
 		if row.conditional {
 			path = i
@@ -130,18 +162,10 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			return false
 		}
 		step.transition = transition
-	}
-	if moved := row.moveOut; moved.TakenBindingID != "" {
-		if len(row.steps) != 1 || row.conditional || replaces || row.read.source != "" ||
-			row.make.BindingID != moved.BackingBindingID || row.take.BindingID != moved.TakenBindingID ||
-			row.takenDrop.BindingID != moved.TakenBindingID {
-			return false
-		}
-		step := row.steps[0].transition
-		if step.after.put.ActionID != moved.InitialPutID ||
-			step.after.put.BindingID != moved.ResidentBindingID ||
-			step.after.member.BindingID != moved.MemberBindingID ||
-			!row.terminalSlots[0].take(step, moved.Slot, row.take) {
+		if taking && i == 0 && (after.put.ActionID != moved.InitialPutID ||
+			after.put.BindingID != moved.ResidentBindingID ||
+			after.member.BindingID != moved.MemberBindingID ||
+			!ledger.take(transition, moved.Slot, row.take)) {
 			return false
 		}
 	}

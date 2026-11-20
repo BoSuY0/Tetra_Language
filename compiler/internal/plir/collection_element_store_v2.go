@@ -18,6 +18,7 @@ type CollectionElementStoreV2 struct {
 	IslandV12         bool     `json:"island_v12,omitempty"`
 
 	RetirementV4 *CollectionOptionalRetirementV4 `json:"retirement_v4,omitempty"`
+	RefillV4     *CollectionOptionalRefillV4     `json:"refill_v4,omitempty"`
 
 	// LeaflessV15 marks a checked leafless closure element store. It carries
 	// no leaf, no transfer use and no value input
@@ -141,6 +142,10 @@ func verifyCollectionElementStoresV2(fn Function) error {
 			if !candidate || put != op {
 				return fmt.Errorf("plir verifier: %s has retirement outside its nominal put", fn.Name)
 			}
+		}
+		if store.RefillV4 != nil && (len(fn.Ops) != 16 || position != 11 ||
+			fn.Ops[6].CollectionOptionalMoveOutV4 == nil || store.RetirementV4 != nil) {
+			return fmt.Errorf("plir verifier: %s has refill outside its nominal take corridor", fn.Name)
 		}
 		if !collectionElementStoreProofV2(fn, *op) {
 			return fmt.Errorf("plir verifier: %s malformed collection element store at %s", fn.Name, op.ID)

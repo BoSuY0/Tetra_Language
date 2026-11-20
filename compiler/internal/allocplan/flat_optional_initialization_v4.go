@@ -25,10 +25,13 @@ func flatOptionalInitializationSourceV4(
 	if shape.Observation != nil && shape.Observation.Choice != nil {
 		params = 1
 	}
+	firstWrites := len(shape.Initialization)
+	if shape.Refills {
+		firstWrites--
+	}
 	if makeCall.Name != "core.collection_new" || checked.ParamSlots != params ||
 		checked.Locals[root].TypeName != rootType ||
-		length <= 0 || len(shape.Initialization) == 0 ||
-		int64(len(shape.Initialization)) > int64(length) {
+		length <= 0 || firstWrites < 1 || int64(firstWrites) > int64(length) {
 		return flatOptionalCaptureV4{}, false, nil
 	}
 	sig := program.FuncSigs[checked.Name]
@@ -113,8 +116,12 @@ func flatOptionalInitializationSourceV4(
 		return row, false, disagree
 	}
 	row.steps = make([]flatOptionalStepV4, 0, len(shape.Initialization))
-	at := 1
-	for _, site := range shape.Initialization {
+	at, takeAt := 1, -1
+	for i, site := range shape.Initialization {
+		refill := shape.Refills && i == 1
+		if refill {
+			takeAt, at = at, at+1
+		}
 		step := flatOptionalStepV4{slot: site.Index, memberAt: -1}
 		name := site.Local.Name
 		absent := site.Producer == nil
@@ -160,6 +167,7 @@ func flatOptionalInitializationSourceV4(
 			plir.OptionalRootInitialNominalMemberV4(birth) == absent ||
 			put.Kind != plir.OpIndexStore || put.Source != frontend.FormatPos(site.Put.At) ||
 			fact == nil || fact.RetirementV4 != nil || fact.IslandV12 || fact.LeaflessV15 ||
+			(fact.RefillV4 != nil) != refill ||
 			fact.CollectionType != rootType || fact.DescriptorID != backingDescriptor ||
 			fact.Stride != 48 || !slices.Equal(fact.LeafDescriptorIDs, []string{slotDescriptor}) ||
 			len(put.Inputs) != 3 || put.Inputs[0] != root ||
@@ -186,18 +194,31 @@ func flatOptionalInitializationSourceV4(
 			use.BindingID != guarded.ID || use.DescriptorID != guarded.DescriptorID {
 			return row, false, disagree
 		}
+		if refill {
+			ref := fact.RefillV4
+			if absent || ref.TakeID != ops[takeAt].ID || ref.MemberBindingID != member.ID ||
+				ref.MemberTokenID != member.Tokens[0].TokenValueID ||
+				ref.ResidentBindingID != guarded.ID ||
+				ref.ResidentTokenID != guarded.Tokens[0].TokenValueID {
+				return row, false, disagree
+			}
+			row.refill = *ref
+		}
 		row.steps = append(row.steps, step)
 		at += 2
 	}
 	if take := shape.Take; take != nil {
-		tail := 2
+		if takeAt < 0 {
+			takeAt, at = at, at+1
+		}
+		tail := 1
 		if shape.TakenObservation != nil {
 			tail += 3
 		}
-		if len(ops) != at+tail || len(row.steps) != 1 || row.steps[0].memberAt < 0 {
+		if len(ops) != at+tail || row.steps[0].memberAt < 0 {
 			return row, false, disagree
 		}
-		op, cleanup := ops[at], fn.CleanupPlan[0]
+		op, cleanup := ops[takeAt], fn.CleanupPlan[0]
 		read := take.Value.(*frontend.IndexExpr)
 		fact := op.CollectionOptionalMoveOutV4
 		step := row.steps[0]
@@ -225,7 +246,6 @@ func flatOptionalInitializationSourceV4(
 			return row, false, disagree
 		}
 		row.moveOut, row.takeSource = *fact, op.Source
-		at++
 		if obs := shape.TakenObservation; obs != nil {
 			init, guard, project := ops[at], ops[at+1], ops[at+2]
 			binder := checked.Locals[obs.Guard.Name]

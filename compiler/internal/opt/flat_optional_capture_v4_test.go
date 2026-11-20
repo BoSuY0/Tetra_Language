@@ -33,6 +33,80 @@ func main() -> Int uses alloc, mem:
 	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 }
 
+func TestNominalOptionalRefillFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(17)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(3)
+    let present: Box? = Box(member: first())
+    a[1] = present
+    let taken: Box? = a[1]
+    let incoming: Box? = Box(member: second())
+    a[1] = incoming
+    var length: Int = 3
+    if let view = taken:
+        length = view.member.len
+    return length
+`
+	state, program := checkOptionalCaptureFinalIRProgramV4(t, source, "main", 2, 2)
+	var moved *plir.CollectionOptionalMoveOutV4
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.Ops) != 16 || len(fn.ReleaseBindings) != 6 || len(fn.CleanupPlan) != 2 {
+			t.Fatal("expected one taken local, one fresh refill, and the original cleanup pair")
+		}
+		take, put := fn.Ops[6], fn.Ops[11]
+		moved = take.CollectionOptionalMoveOutV4
+		if moved == nil || put.CollectionElementStoreV2 == nil ||
+			put.CollectionElementStoreV2.RetirementV4 != nil {
+			t.Fatal("expected a verified refill without resident retirement")
+		}
+		refill := put.CollectionElementStoreV2.RefillV4
+		if refill == nil || refill.TakeID != take.ID ||
+			refill.MemberBindingID == moved.MemberBindingID ||
+			refill.MemberTokenID == moved.MemberTokenID ||
+			fn.CleanupPlan[0].ReleaseBindingID != moved.TakenBindingID ||
+			fn.CleanupPlan[1].ReleaseBindingID != moved.BackingBindingID {
+			t.Fatalf("refill did not preserve distinct member lifetimes: %v", refill)
+		}
+	}
+	if moved == nil {
+		t.Fatal("missing verified refill")
+	}
+	for _, fn := range program.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		var transitions []ir.IRInstrKind
+		for _, op := range fn.Instrs {
+			switch op.Kind {
+			case ir.IRCollectionLoadV1:
+				t.Fatal("observation loaded the backing slot rather than the taken local")
+			case ir.IRCollectionPutV1:
+				if op.CollectionPutEmptyOnly != (len(transitions) == 2) {
+					t.Fatal("the refill alone must use the non-retiring put mode")
+				}
+				transitions = append(transitions, op.Kind)
+			case ir.IRCollectionTakeV1:
+				transitions = append(transitions, op.Kind)
+			}
+		}
+		if !slices.Equal(transitions, []ir.IRInstrKind{
+			ir.IRCollectionPutV1, ir.IRCollectionTakeV1, ir.IRCollectionPutV1,
+		}) {
+			t.Fatalf("unexpected collection transitions: %v", transitions)
+		}
+		return
+	}
+	t.Fatal("missing optimized refill")
+}
+
 func TestNominalOptionalTakenLocalObservationFinalIRV4(t *testing.T) {
 	const source = `struct Box:
     member: []u8

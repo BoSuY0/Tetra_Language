@@ -81,6 +81,7 @@ type flatOptionalCaptureV4 struct {
 	steps             []flatOptionalStepV4
 	read              flatOptionalReadV4
 	moveOut           plir.CollectionOptionalMoveOutV4
+	refill            plir.CollectionOptionalRefillV4
 	takeSource        string
 	takenGuard        string
 	takenProjection   string

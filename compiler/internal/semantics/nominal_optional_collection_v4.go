@@ -23,6 +23,7 @@ type NominalOptionalCollectionV4 struct {
 	Initialization                       []NominalOptionalInitializationV4
 	Observation                          *NominalOptionalObservationV4
 	Take                                 *frontend.LetStmt
+	Refills                              bool
 	TakenObservation                     *NominalOptionalObservationV4
 	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
 }
@@ -101,7 +102,8 @@ func nominalOptionalTakeSourceV4(
 	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
-	if len(fn.Params) != 0 || len(fn.Body) != 5 && len(fn.Body) != 7 {
+	count := len(fn.Body)
+	if len(fn.Params) != 0 || count != 5 && count != 7 && count != 9 {
 		return NominalOptionalCollectionV4{}, false
 	}
 	shape, ok := nominalOptionalInitializationV4(shape, fn.Body[1:3], length, module, imports)
@@ -125,16 +127,33 @@ func nominalOptionalTakeSourceV4(
 		return NominalOptionalCollectionV4{}, false
 	}
 	shape.Take = take
-	if len(fn.Body) == 5 {
+	if count == 5 {
 		_, literal := nominalOptionalNumberV4(shape.Return.Value)
 		return shape, literal
 	}
-	obs := nominalOptionalScalarObservationV4(fn, shape, 4, module, imports)
+	if count == 9 {
+		refill, ok := nominalOptionalInitializationV4(shape, fn.Body[4:6], length, module, imports)
+		if !ok {
+			return NominalOptionalCollectionV4{}, false
+		}
+		step := refill.Initialization[0]
+		if step.Index != slot || step.Producer == nil || step.Put.CompoundValue != nil ||
+			step.Local.Name == take.Name || step.Local.Name == shape.Initialization[0].Local.Name {
+			return NominalOptionalCollectionV4{}, false
+		}
+		shape.Refills = true
+		shape.Initialization = append(shape.Initialization, step)
+		shape.initializers[step.Local] = step.Producer
+	}
+	obs := nominalOptionalScalarObservationV4(fn, shape, count-3, module, imports)
 	if obs == nil || !nominalOptionalNameV4(obs.Guard.Value, take.Name) {
 		return NominalOptionalCollectionV4{}, false
 	}
-	for _, shadowed := range []string{take.Name, shape.Initialization[0].Local.Name} {
-		if obs.Guard.Name == shadowed || obs.Result.Name == shadowed {
+	if obs.Guard.Name == take.Name || obs.Result.Name == take.Name {
+		return NominalOptionalCollectionV4{}, false
+	}
+	for _, step := range shape.Initialization {
+		if obs.Guard.Name == step.Local.Name || obs.Result.Name == step.Local.Name {
 			return NominalOptionalCollectionV4{}, false
 		}
 	}

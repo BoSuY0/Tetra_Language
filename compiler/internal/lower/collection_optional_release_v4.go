@@ -171,10 +171,12 @@ func (l *lowerer) lowerCollectionOptionalStoreV4(
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: absent, Pos: stmt.At})
 	hasMemory := l.memoryDomainLocal >= 0 && l.allocatorAuthorityLocal >= 0
+	store := l.canonicalRelease.operations[plans[0].ActionID].CollectionElementStoreV2
+	refill := store != nil && store.RefillV4 != nil
 	instr := ir.IRInstr{
 		Kind: ir.IRCollectionPutV1, Pos: stmt.At,
 		CollectionValueLocals: values, CollectionTokenLocals: tokens,
-		CollectionAddressLocal: l.allocScratchSlots(1), CollectionPutEmptyOnly: !hasMemory,
+		CollectionAddressLocal: l.allocScratchSlots(1), CollectionPutEmptyOnly: !hasMemory || refill,
 		RequiresMemDomain: hasMemory, MemoryDomainLocal: l.memoryDomainLocal,
 		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
 		ReleaseTransferPlan:     releasePlanIRRef(plans[0]),
@@ -320,6 +322,10 @@ func (f *canonicalReleaseFunction) collectionOptionalPlanAtV4(
 			len(op.Inputs) != 3 || op.Inputs[2] != binding.binding.ValueID ||
 			instr.ReleaseTransferPlan != ref || len(instr.CollectionValueLocals) != binding.slots ||
 			index < 13 || binding.slots != 3 {
+			return false
+		}
+		if store := op.CollectionElementStoreV2; store != nil && store.RefillV4 != nil &&
+			(!instr.CollectionPutEmptyOnly || !instr.RequiresMemDomain) {
 			return false
 		}
 		return collectionOptionalPutInputsV4(fn, index, binding)
