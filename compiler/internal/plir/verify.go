@@ -303,6 +303,9 @@ func verifyProgramReleaseContracts(prog *Program) error {
 		if err := verifyNominalOptionalRetirementV4(fn, descriptors, functionBindings); err != nil {
 			return err
 		}
+		if err := verifyNominalOptionalMoveOutV4(fn, descriptors, functionBindings); err != nil {
+			return err
+		}
 		if err := verifyCollectionEnumBirthSitesV7(fn, descriptors); err != nil {
 			return err
 		}

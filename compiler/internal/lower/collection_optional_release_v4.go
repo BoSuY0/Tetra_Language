@@ -95,7 +95,20 @@ func (l *lowerer) lowerCollectionOptionalIndexV4(
 	instr := ir.IRInstr{Kind: ir.IRCollectionLoadV1, Pos: index.At}
 	applyCollectionLayoutV1(&instr, layout)
 	if len(plans) != 0 {
-		tokens, proved, tokenErr := l.collectionOptionalPlanTokensV4(plans, layout.OwnedLeaves, nil)
+		var takeLayout *semantics.CollectionElementLayoutV1
+		if semantics.IsNominalOptionalCollectionV4(info) && len(plans) == 1 {
+			f := l.canonicalRelease
+			takeLayout = f.collectionOptionalActionLayoutV4(
+				f.operations[plans[0].ActionID], f.bindings[plans[0].BindingID],
+				plir.ReleaseUseProduce,
+			)
+			if takeLayout != layout {
+				return true, 0, canonicalReleaseUnsupported(f.name, "unchecked nominal take layout")
+			}
+		}
+		tokens, proved, tokenErr := l.collectionOptionalPlanTokensV4(
+			plans, layout.OwnedLeaves, takeLayout,
+		)
 		if tokenErr != nil || !proved {
 			return true, 0, canonicalReleaseUnsupported(l.canonicalRelease.name,
 				"guarded collection take token transport")
@@ -476,6 +489,15 @@ func (f *canonicalReleaseFunction) collectionOptionalSourceLayoutV4(
 func (f *canonicalReleaseFunction) collectionOptionalActionLayoutV4(
 	op plir.Operation, binding canonicalReleaseBinding, role plir.ReleaseUseRole,
 ) *semantics.CollectionElementLayoutV1 {
+	if fact := op.CollectionOptionalMoveOutV4; role == plir.ReleaseUseProduce && fact != nil {
+		backing := f.bindings[fact.BackingBindingID]
+		root := f.types[backing.binding.TypeName]
+		if semantics.IsNominalOptionalCollectionV4(root) && root.Kind == semantics.TypeSlice &&
+			root.ElemType == binding.binding.TypeName && fact.TakenBindingID == binding.binding.ID {
+			return root.CollectionElement
+		}
+		return nil
+	}
 	if role == plir.ReleaseUseTransfer {
 		if store := op.CollectionElementStoreV2; store != nil {
 			root := f.types[store.CollectionType]

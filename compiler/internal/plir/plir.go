@@ -575,6 +575,8 @@ type Operation struct {
 
 	CollectionElementReadV2 *CollectionElementReadV2 `json:"collection_element_read_v2,omitempty"`
 
+	CollectionOptionalMoveOutV4 *CollectionOptionalMoveOutV4 `json:"optional_move_out_v4,omitempty"`
+
 	CollectionElementStoreV2 *CollectionElementStoreV2 `json:"collection_element_store_v2,omitempty"`
 	CollectionEnumBirthV8    *CollectionEnumBirthV8    `json:"collection_enum_birth_v8,omitempty"`
 	// line-length: ignore-next-line
@@ -1736,6 +1738,9 @@ func (b *builder) function() (Function, error) {
 		return Function{}, err
 	}
 	if err := b.bindNominalOptionalRetirementV4(&fn); err != nil {
+		return Function{}, err
+	}
+	if err := b.bindNominalOptionalMoveOutV4(&fn); err != nil {
 		return Function{}, err
 	}
 	b.attachProofUses(&fn)

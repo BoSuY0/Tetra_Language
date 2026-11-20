@@ -8,6 +8,7 @@ import (
 	"hash"
 	"reflect"
 	"sort"
+	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/frontend"
@@ -549,6 +550,11 @@ func lowerWithVerifiedPlanIncrementalCore(
 				mapping.Tokens[i] = token
 				if i == 0 {
 					mapping.Backing = binding.local
+				}
+				birth := releaseFn.operations[strings.TrimSuffix(binding.binding.BirthID, ":output:0")]
+				if fact := birth.CollectionOptionalMoveOutV4; fact != nil &&
+					fact.TakenBindingID == id {
+					mapping.Taken = binding.local
 				}
 			}
 			evidence.FlatOptionalCapturesV4 = append(evidence.FlatOptionalCapturesV4, mapping)

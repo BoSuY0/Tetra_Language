@@ -26,6 +26,29 @@ type flatOptionalSlotsV4 struct {
 	length  int32
 	cells   map[int32]flatOptionalSlotValueV4
 	members map[string]bool
+	moved   flatOptionalMovedSlotV4
+}
+
+type flatOptionalMovedSlotV4 struct {
+	ref    ir.IRReleasePlanRefV1
+	source flatOptionalSlotValueV4
+	index  int32
+}
+
+func (s *flatOptionalSlotsV4) take(
+	step flatOptionalSlotTransitionV4, index int32, ref ir.IRReleasePlanRefV1,
+) bool {
+	cell := s.cells[index]
+	if s.backing == "" || s.backing != step.backing || index != step.index ||
+		index < 0 || index >= s.length || cell != step.after ||
+		cell.kind != flatOptionalSlotPresentV4 || !s.members[cell.member.BindingID] ||
+		ref.PlanID == "" || s.moved.ref.PlanID != "" {
+		return false
+	}
+	delete(s.cells, index)
+	delete(s.members, cell.member.BindingID)
+	s.moved = flatOptionalMovedSlotV4{ref: ref, source: cell, index: index}
+	return true
 }
 
 func (s *flatOptionalSlotsV4) put(
@@ -107,6 +130,20 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			return false
 		}
 		step.transition = transition
+	}
+	if moved := row.moveOut; moved.TakenBindingID != "" {
+		if len(row.steps) != 1 || row.conditional || replaces || row.read.source != "" ||
+			row.make.BindingID != moved.BackingBindingID || row.take.BindingID != moved.TakenBindingID ||
+			row.takenDrop.BindingID != moved.TakenBindingID {
+			return false
+		}
+		step := row.steps[0].transition
+		if step.after.put.ActionID != moved.InitialPutID ||
+			step.after.put.BindingID != moved.ResidentBindingID ||
+			step.after.member.BindingID != moved.MemberBindingID ||
+			!row.terminalSlots[0].take(step, moved.Slot, row.take) {
+			return false
+		}
 	}
 	return true
 }

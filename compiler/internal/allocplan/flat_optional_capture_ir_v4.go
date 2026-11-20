@@ -2,6 +2,7 @@ package allocplan
 
 import (
 	"maps"
+	"math"
 	"slices"
 
 	"tetra_language/compiler/internal/frontend"
@@ -23,6 +24,18 @@ func (p *Plan) BindFlatOptionalCaptureLocalsV4(mappings []FlatOptionalCaptureLoc
 				return flatOptionalErrorV4(row.function, "invalid backing mapping")
 			}
 			used := map[int]bool{mapping.Backing: true, mapping.Backing + 1: true}
+			if row.moveOut.TakenBindingID != "" {
+				if mapping.Taken <= 0 || mapping.Taken > math.MaxInt-2 {
+					return flatOptionalErrorV4(row.function, "invalid taken local mapping")
+				}
+				for offset := range 3 {
+					local := mapping.Taken + offset
+					if used[local] {
+						return flatOptionalErrorV4(row.function, "overlapping taken local mapping")
+					}
+					used[local] = true
+				}
+			}
 			for i, token := range mapping.Tokens {
 				if mapping.Bindings[i] == "" {
 					if token != 0 {
@@ -36,6 +49,7 @@ func (p *Plan) BindFlatOptionalCaptureLocalsV4(mappings []FlatOptionalCaptureLoc
 				used[token] = true
 			}
 			row.locals.Backing, row.locals.Tokens = mapping.Backing, slices.Clone(mapping.Tokens)
+			row.locals.Taken = mapping.Taken
 			row.mapped = true
 		}
 		if !row.mapped {
@@ -168,6 +182,7 @@ const (
 	flatOptionalInactiveViewV4
 	flatOptionalScalarDefaultV4
 	flatOptionalSelectedIndexV4
+	flatOptionalTakenTagV4
 )
 
 type flatOptionalPhaseV4 uint8
@@ -179,6 +194,10 @@ const (
 	flatOptionalMemberMovedV4
 	flatOptionalSlotBornV4
 	flatOptionalObservedV4
+	flatOptionalTakenV4
+	flatOptionalTakenGuardedV4
+	flatOptionalTakenDroppedV4
+	flatOptionalTakenReleasedV4
 	flatOptionalContentsDroppedV4
 	flatOptionalBackingReleasedV4
 	flatOptionalReturnedV4
@@ -217,6 +236,10 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 		mapping.Backing < fn.ParamSlots || mapping.Backing >= fn.LocalSlots-1 {
 		return false
 	}
+	if row.moveOut.TakenBindingID != "" &&
+		(mapping.Taken < fn.ParamSlots || mapping.Taken >= fn.LocalSlots-2) {
+		return false
+	}
 	for i, token := range mapping.Tokens {
 		if mapping.Bindings[i] == "" && token == 0 {
 			continue
@@ -226,13 +249,20 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 		}
 	}
 	labels := map[int]int{}
+	takes := 0
 	for i, op := range fn.Instrs {
+		if op.Kind == ir.IRCollectionTakeV1 {
+			takes++
+		}
 		if op.Kind == ir.IRLabel {
 			if _, duplicate := labels[op.Label]; duplicate {
 				return false
 			}
 			labels[op.Label] = i
 		}
+	}
+	if row.moveOut.TakenBindingID != "" && takes != 1 {
+		return false
 	}
 	passed := make([]bool, len(fn.Instrs))
 	sites := flatOptionalReplaySitesV4{choice: -1, read: -1, guard: -1, cleanup: -1}
@@ -305,6 +335,16 @@ func (row flatOptionalCaptureV4) matchesPath(
 	var slots flatOptionalSlotsV4
 	var memberRef ir.IRReleasePlanRefV1
 	var resident [3]flatOptionalValueV4
+	var residentToken flatOptionalValueV4
+	taking := row.moveOut.TakenBindingID != ""
+	takenToken, takenSkip := -1, -1
+	if taking {
+		dest := slices.Index(mapping.Bindings, row.moveOut.TakenBindingID)
+		if dest < 0 {
+			return false
+		}
+		takenToken = mapping.Tokens[dest]
+	}
 	reading := row.read.source != ""
 	readGuarded := false
 	choiceTaken := false
@@ -331,7 +371,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 		passed[pc] = true
 		primary, produce, transfer := none, none, none
 		owner := -1
-		slotBirth := false
+		leafRef := false
 		step := &noStep
 		if cursor < end {
 			step = &row.steps[cursor]
@@ -390,7 +430,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 					op.ReleaseLeafPath != row.leafPath || op.ReleaseLeafDescriptor != row.leafDescriptor {
 					return false
 				}
-				slotBirth = true
+				leafRef = true
 				produce, owner, stage = step.birth, op.Local, flatOptionalSlotBornV4
 			}
 			locals[op.Local] = value
@@ -464,6 +504,9 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if reading && slot.literal == target.index {
 				resident = actual
 			}
+			if taking && slot.literal == row.moveOut.Slot {
+				resident, residentToken = actual, token
+			}
 			locals[guarded] = number(0)
 			locals[op.CollectionAddressLocal] = flatOptionalValueV4{}
 			transfer, stage = step.put, flatOptionalReadyV4
@@ -503,7 +546,56 @@ func (row flatOptionalCaptureV4) matchesPath(
 			resident[2].kind = flatOptionalObservedTagV4
 			stack = append(stack, resident[:]...)
 			stage = flatOptionalObservedV4
+		case ir.IRCollectionTakeV1:
+			if !taking || stage != flatOptionalReadyV4 || cursor != end ||
+				frontend.FormatPos(op.Pos) != row.takeSource ||
+				len(stack) != 3 || !layout(op) || !backingLive() ||
+				!slices.Equal(op.CollectionTokenLocals, []int{takenToken}) {
+				return false
+			}
+			slot := pop()
+			if slot != number(row.moveOut.Slot) || pop() != length || pop() != pointer ||
+				resident[0].kind != flatOptionalMemberV4 ||
+				residentToken.kind != flatOptionalMemberTokenV4 ||
+				residentToken.step != resident[0].step ||
+				resident[2] != number(1) ||
+				!slots.take(row.steps[0].transition, slot.literal, op.ReleaseProducePlan) ||
+				slots.moved != plannedSlots.moved {
+				return false
+			}
+			locals[takenToken] = residentToken
+			resident[2].kind = flatOptionalTakenTagV4
+			stack = append(stack, resident[:]...)
+			produce, stage = row.take, flatOptionalTakenV4
 		case ir.IRDropOwned, ir.IRReleaseAllocation:
+			if stage == flatOptionalTakenGuardedV4 || stage == flatOptionalTakenDroppedV4 {
+				if len(stack) == 0 || stack[len(stack)-1] != resident[0] ||
+					locals[takenToken] != residentToken || !mem(op) ||
+					op.ReleaseKind != ir.IRReleaseKindWorkerSpanHeapV2 ||
+					op.OwnershipDomain != ir.IROwnershipDomainHeap ||
+					op.LayoutID != "layout:owned-allocation:v2" || op.CollectionOptionalV4 != nil ||
+					op.CollectionStride != 0 || op.ReleaseLeafPath != row.leafPath ||
+					op.ReleaseLeafDescriptor != row.leafDescriptor {
+					return false
+				}
+				if stage == flatOptionalTakenGuardedV4 {
+					if op.Kind != ir.IRDropOwned || pc != takenSkip-2 ||
+						fn.Instrs[pc-1].Kind != ir.IRLoadLocal ||
+						fn.Instrs[pc-1].Local != mapping.Taken {
+						return false
+					}
+					stage = flatOptionalTakenDroppedV4
+				} else {
+					if op.Kind != ir.IRReleaseAllocation || pc != takenSkip-1 {
+						return false
+					}
+					pop()
+					locals[takenToken] = number(0)
+					stage = flatOptionalTakenReleasedV4
+				}
+				primary, owner, leafRef = row.takenDrop, takenToken, true
+				break
+			}
 			if len(stack) == 0 || stack[len(stack)-1] != pointer || !backingLive() ||
 				!mem(op) || op.ReleaseKind != ir.IRReleaseKindWorkerSpanHeapV2 ||
 				op.OwnershipDomain != ir.IROwnershipDomainHeap || op.LayoutID != "layout:owned-allocation:v2" {
@@ -519,6 +611,9 @@ func (row flatOptionalCaptureV4) matchesPath(
 						return false
 					}
 				}
+				if taking {
+					want = flatOptionalTakenReleasedV4
+				}
 				if stage != want || cursor != end || !layout(op) ||
 					op.CollectionLengthLocal != mapping.Backing+1 ||
 					base <= mapping.Backing+1 || base >= fn.LocalSlots-2 ||
@@ -529,6 +624,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 				if slots.backing != plannedSlots.backing || slots.length != plannedSlots.length ||
 					!maps.Equal(slots.cells, plannedSlots.cells) ||
 					!maps.Equal(slots.members, plannedSlots.members) ||
+					slots.moved != plannedSlots.moved ||
 					op.ReleasePlan.BindingID != slots.backing {
 					return false
 				}
@@ -593,6 +689,16 @@ func (row flatOptionalCaptureV4) matchesPath(
 						return false
 					}
 					readGuarded, take = true, condition.literal == 0
+				case flatOptionalTakenTagV4:
+					if stage != flatOptionalTakenV4 || pc == 0 || destination != pc+4 ||
+						fn.Instrs[pc-1].Kind != ir.IRLoadLocal ||
+						fn.Instrs[pc-1].Local != mapping.Taken+2 ||
+						locals[mapping.Taken] != resident[0] ||
+						locals[mapping.Taken+1] != resident[1] ||
+						locals[takenToken] != residentToken {
+						return false
+					}
+					stage, takenSkip, take = flatOptionalTakenGuardedV4, destination, false
 				default:
 					return false
 				}
@@ -627,7 +733,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			op.ReleaseTransferPlan != transfer || op.ReleaseConsumePlan != none ||
 			op.HasConsumeOwnerToken || len(op.IslandResultPlansV2) != 0 ||
 			(owner < 0 && op.HasOwnerToken || owner >= 0 && !isToken(op, owner)) ||
-			(!slotBirth &&
+			(!leafRef &&
 				(op.ReleaseLeafPath != "" || op.ReleaseLeafDescriptor != "")) {
 			return false
 		}

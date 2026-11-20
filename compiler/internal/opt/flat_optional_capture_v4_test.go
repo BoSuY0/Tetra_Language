@@ -33,6 +33,100 @@ func main() -> Int uses alloc, mem:
 	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 }
 
+func TestNominalOptionalTakeFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fetch() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(3)
+    let present: Box? = Box(member: fetch())
+    a[1] = present
+    let taken: Box? = a[1]
+    return 7
+`
+	state, program := checkOptionalCaptureFinalIRProgramV4(t, source, "main", 1, 1)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	var fact *plir.CollectionOptionalMoveOutV4
+	var takeID string
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(ids) != 4 || len(fn.Ops) != 8 || len(fn.CleanupPlan) != 2 {
+			t.Fatal("expected one backing, original member, reaching resident and taken local")
+		}
+		put, take := fn.Ops[5], fn.Ops[6]
+		fact, takeID = take.CollectionOptionalMoveOutV4, take.ID
+		if fact == nil || fact.Slot != 1 || fact.InitialPutID != put.ID ||
+			fact.BackingBindingID != ids[0] || fact.MemberBindingID != ids[1] ||
+			fact.ResidentBindingID != ids[2] || fact.TakenBindingID != ids[3] ||
+			fact.LeafPath != "value/member" || take.Kind != plir.OpIndexLoad ||
+			!slices.Equal(take.Outputs, []string{"local:taken"}) ||
+			fn.CleanupPlan[0].ReleaseBindingID != ids[3] ||
+			fn.CleanupPlan[1].ReleaseBindingID != ids[0] {
+			t.Fatalf("wrong move-out proof or lexical cleanup: %v", fact)
+		}
+		tokens := map[string]string{}
+		for _, binding := range fn.ReleaseBindings {
+			tokens[binding.ID] = binding.Tokens[0].TokenValueID
+		}
+		if fact.BackingTokenID != tokens[ids[0]] || fact.MemberTokenID != tokens[ids[1]] ||
+			fact.ResidentTokenID != tokens[ids[2]] || fact.TakenTokenID != tokens[ids[3]] {
+			t.Fatalf("move-out generations do not match the four verified bindings: %v", fact)
+		}
+	}
+	if fact == nil {
+		t.Fatal("missing nominal take function")
+	}
+	for _, fn := range program.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		var takes, puts, exits int
+		var localToken, backingToken int
+		for _, op := range fn.Instrs {
+			switch op.Kind {
+			case ir.IRCollectionPutV1:
+				puts++
+			case ir.IRCollectionTakeV1:
+				takes++
+				if op.ReleaseProducePlan.BindingID != fact.TakenBindingID ||
+					op.ReleaseProducePlan.ActionID != takeID || len(op.CollectionTokenLocals) != 1 {
+					t.Fatal("ordinary take did not produce the mapped local binding")
+				}
+				localToken = op.CollectionTokenLocals[0]
+			case ir.IRDropOwned, ir.IRReleaseAllocation:
+				want := []string{fact.TakenBindingID, fact.TakenBindingID,
+					fact.BackingBindingID, fact.BackingBindingID}
+				if takes != 1 || exits >= len(want) || op.ReleasePlan.BindingID != want[exits] ||
+					!op.HasOwnerToken || (op.Kind == ir.IRDropOwned) != (exits%2 == 0) {
+					t.Fatalf("unexpected cleanup %d after %d take(s): %v", exits, takes, op.ReleasePlan)
+				}
+				if exits < 2 {
+					if op.OwnerTokenLocal != localToken || op.ReleaseLeafPath != fact.LeafPath ||
+						op.ReleaseLeafDescriptor != fact.MemberDescriptor || op.CollectionOptionalV4 != nil {
+						t.Fatal("taken local cleanup did not use its original member leaf and token")
+					}
+				} else if exits == 2 {
+					backingToken = op.OwnerTokenLocal
+					if backingToken == localToken || op.CollectionOptionalV4 == nil {
+						t.Fatal("backing cleanup did not scan with its own token")
+					}
+				} else if op.OwnerTokenLocal != backingToken {
+					t.Fatal("backing drop and release did not use the same token")
+				}
+				exits++
+			}
+		}
+		if takes != 1 || puts != 1 || exits != 4 {
+			t.Fatalf("expected one put, one take and two cleanup pairs: %d/%d/%d", puts, takes, exits)
+		}
+		return
+	}
+	t.Fatal("missing optimized nominal take function")
+}
+
 func TestNominalOptionalCaptureFinalIRV4(t *testing.T) {
 	const source = `struct Box:
     member: []u8
@@ -675,6 +769,14 @@ func checkOptionalCaptureFinalIRWithTagsV4(
 	t *testing.T, source, function string, tagBranches, runtimeBranches int,
 ) *memorypipeline.State {
 	t.Helper()
+	state, _ := checkOptionalCaptureFinalIRProgramV4(t, source, function, tagBranches, runtimeBranches)
+	return state
+}
+
+func checkOptionalCaptureFinalIRProgramV4(
+	t *testing.T, source, function string, tagBranches, runtimeBranches int,
+) (*memorypipeline.State, *ir.IRProgram) {
+	t.Helper()
 	checked := checkFlatOptionalCaptureSourceV4(t, source)
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{Target: "linux-x64"})
 	if err != nil {
@@ -741,7 +843,7 @@ func checkOptionalCaptureFinalIRWithTagsV4(
 	if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
 		t.Fatal(err)
 	}
-	return state
+	return state, result.Program
 }
 
 func TestFlatOptionalCaptureLeavesCombinedABIV4(t *testing.T) {

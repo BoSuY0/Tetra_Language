@@ -23,6 +23,7 @@ type FlatOptionalCaptureLocalsV4 struct {
 	Function string
 	Bindings []string
 	Backing  int
+	Taken    int
 	Tokens   []int
 }
 
@@ -79,6 +80,9 @@ type flatOptionalCaptureV4 struct {
 	leafDescriptor    string
 	steps             []flatOptionalStepV4
 	read              flatOptionalReadV4
+	moveOut           plir.CollectionOptionalMoveOutV4
+	takeSource        string
+	take, takenDrop   ir.IRReleasePlanRefV1
 	terminalSlots     [2]flatOptionalSlotsV4
 	layout            ir.CollectionOptionalLeafV4
 	make              ir.IRReleasePlanRefV1
@@ -141,7 +145,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		if planned == nil {
 			return flatOptionalErrorV4(fn.Name, "missing function release plan")
 		}
-		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
+		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[len(fn.CleanupPlan)-1].Order)
 		bindings := row.locals.Bindings
 		tokens := make(map[string]string, len(fn.ReleaseBindings))
 		for _, binding := range fn.ReleaseBindings {
@@ -180,6 +184,16 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				flatOptionalActionV4{&member.member, planned, fn.Ops[step.callAt].ID,
 					id, plir.ReleaseUseProduce, tokens[id]},
 				flatOptionalActionV4{&member.move, planned, fn.Ops[site].ID, id, plir.ReleaseUseTransfer, ""},
+			)
+		}
+		if moved := row.moveOut; moved.TakenBindingID != "" {
+			actions[1].token = moved.BackingTokenID
+			actions = append(actions,
+				flatOptionalActionV4{&row.take, planned, fn.Ops[len(fn.Ops)-2].ID,
+					moved.TakenBindingID, plir.ReleaseUseProduce, moved.TakenTokenID},
+				flatOptionalActionV4{&row.takenDrop, planned,
+					"cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order),
+					moved.TakenBindingID, plir.ReleaseUseDrop, moved.TakenTokenID},
 			)
 		}
 		for _, action := range actions {

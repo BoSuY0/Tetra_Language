@@ -64,7 +64,11 @@ func flatOptionalInitializationSourceV4(
 		return row, false, err
 	}
 	ops := fn.Ops
-	if len(ops) < 4 || len(fn.CleanupPlan) != 1 ||
+	cleanups := 1
+	if shape.Take != nil {
+		cleanups++
+	}
+	if len(ops) < 4 || len(fn.CleanupPlan) != cleanups ||
 		fn.Summary == nil || fn.Summary.ContractDigest != abi.LogicalFunctionContractDigest {
 		return row, false, disagree
 	}
@@ -99,7 +103,7 @@ func flatOptionalInitializationSourceV4(
 		return row, false, err
 	}
 	backing, ok := bind(makeOp.ReleaseUses[0], backingDescriptor, rootType)
-	cleanup := fn.CleanupPlan[0]
+	cleanup := fn.CleanupPlan[cleanups-1]
 	if !ok || backing.ValueID != "alloc_intent:"+root ||
 		backing.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
 		backing.Tokens[0].Allocation.AllocationValueID != backing.ValueID ||
@@ -185,6 +189,40 @@ func flatOptionalInitializationSourceV4(
 		row.steps = append(row.steps, step)
 		at += 2
 	}
+	if take := shape.Take; take != nil {
+		if len(ops) != at+2 || len(row.steps) != 1 || row.steps[0].memberAt < 0 {
+			return row, false, disagree
+		}
+		op, cleanup := ops[at], fn.CleanupPlan[0]
+		read := take.Value.(*frontend.IndexExpr)
+		fact := op.CollectionOptionalMoveOutV4
+		step := row.steps[0]
+		member := byID[row.locals.Bindings[step.memberAt]]
+		resident := byID[row.locals.Bindings[step.guardedAt]]
+		if fact == nil || op.Source != frontend.FormatPos(read.At) ||
+			len(op.ReleaseUses) != 1 ||
+			fact.InitialPutID != ops[step.birthAt+1].ID || fact.Slot != step.slot ||
+			fact.BackingBindingID != backing.ID ||
+			fact.BackingTokenID != backing.Tokens[0].TokenValueID ||
+			fact.MemberBindingID != member.ID ||
+			fact.MemberTokenID != member.Tokens[0].TokenValueID ||
+			fact.MemberDescriptor != row.leafDescriptor ||
+			fact.ResidentBindingID != resident.ID ||
+			fact.ResidentTokenID != resident.Tokens[0].TokenValueID ||
+			fact.LeafPath != row.leafPath {
+			return row, false, disagree
+		}
+		taken, ok := bind(op.ReleaseUses[0], slotDescriptor, element)
+		if !ok || taken.ID != fact.TakenBindingID ||
+			taken.ValueID != "local:"+take.Name ||
+			taken.Tokens[0].TokenValueID != fact.TakenTokenID ||
+			cleanup.OwnerPath != take.Name || cleanup.ReleaseBindingID != taken.ID ||
+			cleanup.ReleaseDescriptorID != slotDescriptor || cleanup.Source != "return@"+returnOp.Source {
+			return row, false, disagree
+		}
+		row.moveOut, row.takeSource = *fact, op.Source
+		at++
+	}
 	if len(row.locals.Bindings) != len(fn.ReleaseBindings) {
 		return row, false, disagree
 	}
@@ -236,8 +274,16 @@ func flatOptionalInitializationSourceV4(
 			!flatOptionalBlockOpsV4(block, ops) {
 			return row, false, disagree
 		}
-		tail, _ := flatOptionalConstV4(ret.Value.(*frontend.BinaryExpr).Right)
-		row.result = length - tail
+		if shape.Take != nil {
+			result, literal := flatOptionalConstV4(ret.Value)
+			if !literal || !slices.Equal(returnOp.Inputs, []string{strconv.Itoa(int(result))}) {
+				return row, false, disagree
+			}
+			row.result = result
+		} else {
+			tail, _ := flatOptionalConstV4(ret.Value.(*frontend.BinaryExpr).Right)
+			row.result = length - tail
+		}
 	}
 	return row, true, nil
 }

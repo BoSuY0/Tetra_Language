@@ -22,6 +22,7 @@ type NominalOptionalCollectionV4 struct {
 	Return                               *frontend.ReturnStmt
 	Initialization                       []NominalOptionalInitializationV4
 	Observation                          *NominalOptionalObservationV4
+	Take                                 *frontend.LetStmt
 	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
 }
 
@@ -66,6 +67,9 @@ func NominalOptionalCollectionSourceV4(
 	if observation, ok := nominalOptionalObservationSourceV4(fn, shape, length, module, imports); ok {
 		return observation, true
 	}
+	if take, ok := nominalOptionalTakeSourceV4(fn, shape, length, module, imports); ok {
+		return take, true
+	}
 	sub, subtract := shape.Return.Value.(*frontend.BinaryExpr)
 	if !subtract || sub.Op != frontend.TokenMinus {
 		return NominalOptionalCollectionV4{}, false
@@ -90,6 +94,40 @@ func NominalOptionalCollectionSourceV4(
 		)
 	}
 	return NominalOptionalCollectionV4{}, false
+}
+
+func nominalOptionalTakeSourceV4(
+	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
+	module string, imports map[string]string,
+) (NominalOptionalCollectionV4, bool) {
+	if len(fn.Params) != 0 || len(fn.Body) != 5 {
+		return NominalOptionalCollectionV4{}, false
+	}
+	if _, literal := nominalOptionalNumberV4(shape.Return.Value); !literal {
+		return NominalOptionalCollectionV4{}, false
+	}
+	shape, ok := nominalOptionalInitializationV4(shape, fn.Body[1:3], length, module, imports)
+	if !ok || shape.Initialization[0].Producer == nil ||
+		shape.Initialization[0].Put.CompoundValue != nil {
+		return NominalOptionalCollectionV4{}, false
+	}
+	take, local := fn.Body[3].(*frontend.LetStmt)
+	if !local || take.Mutable || take.Name == shape.Root.Name ||
+		take.Name == shape.Initialization[0].Local.Name {
+		return NominalOptionalCollectionV4{}, false
+	}
+	info, err := resolveTypeName(&take.Type, module, imports)
+	read, indexed := take.Value.(*frontend.IndexExpr)
+	if err != nil || info != shape.OptionalType || !indexed ||
+		!nominalOptionalNameV4(read.Base, shape.Root.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	slot, literal := nominalOptionalNumberV4(read.Index)
+	if !literal || slot != shape.Initialization[0].Index {
+		return NominalOptionalCollectionV4{}, false
+	}
+	shape.Take = take
+	return shape, true
 }
 
 func nominalOptionalLegacySourceV4(
