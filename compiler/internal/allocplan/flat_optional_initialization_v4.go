@@ -116,11 +116,25 @@ func flatOptionalInitializationSourceV4(
 		return row, false, disagree
 	}
 	row.steps = make([]flatOptionalStepV4, 0, len(shape.Initialization))
-	at, takeAt := 1, -1
+	at, takeAt, choiceAt := 1, -1, -1
+	advanceTake := func() bool {
+		if choice := shape.TakeChoice; choice != nil {
+			if !flatOptionalReadChoicePLIRV4(checked, fn, choice, at) {
+				return false
+			}
+			choiceAt, at = at, at+4
+		}
+		takeAt, at = at, at+1
+		return takeAt < len(ops)
+	}
 	for i, site := range shape.Initialization {
-		refill := shape.Refills && i == 1
-		if refill {
-			takeAt, at = at, at+1
+		refill := shape.Refills && i == firstWrites
+		if refill && !advanceTake() {
+			return row, false, disagree
+		}
+		putIndex := strconv.Itoa(int(site.Index))
+		if refill && shape.TakeChoice != nil {
+			putIndex = shape.TakeIndex.Name
 		}
 		step := flatOptionalStepV4{slot: site.Index, memberAt: -1}
 		name := site.Local.Name
@@ -171,7 +185,7 @@ func flatOptionalInitializationSourceV4(
 			fact.CollectionType != rootType || fact.DescriptorID != backingDescriptor ||
 			fact.Stride != 48 || !slices.Equal(fact.LeafDescriptorIDs, []string{slotDescriptor}) ||
 			len(put.Inputs) != 3 || put.Inputs[0] != root ||
-			put.Inputs[1] != strconv.Itoa(int(site.Index)) ||
+			put.Inputs[1] != putIndex ||
 			strings.TrimPrefix(put.Inputs[2], "local:") != name || len(put.ReleaseUses) != 1 {
 			return row, false, disagree
 		}
@@ -208,15 +222,8 @@ func flatOptionalInitializationSourceV4(
 		at += 2
 	}
 	if take := shape.Take; take != nil {
-		choiceAt := at
-		if choice := shape.TakeChoice; choice != nil {
-			if len(ops) != at+9 || !flatOptionalReadChoicePLIRV4(checked, fn, choice, at) {
-				return row, false, disagree
-			}
-			at += 4
-		}
-		if takeAt < 0 {
-			takeAt, at = at, at+1
+		if takeAt < 0 && !advanceTake() {
+			return row, false, disagree
 		}
 		tail := 1
 		if shape.TakenObservation != nil {

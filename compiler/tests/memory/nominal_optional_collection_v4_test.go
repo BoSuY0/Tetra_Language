@@ -38,6 +38,45 @@ func main() -> Int uses alloc, mem, capability, io:
         let cap: cap.io = core.cap_io()
         return take_slot(core.fs_exists(%q, cap))
 `
+	requireNominalOptionalBoundedNativeV4(t, source, 3)
+}
+
+func TestNominalOptionalBoundedRefillNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(17)
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(23)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(4)
+    let left: Packet? = Packet(bytes: first())
+    items[1] = left
+    let right: Packet? = Packet(bytes: second())
+    items[3] = right
+    var selected: Int = 1
+    if flag:
+        selected = 3
+    let picked: Int = selected
+    let taken: Packet? = items[picked]
+    let incoming: Packet? = Packet(bytes: fresh())
+    items[picked] = incoming
+    var length: Int = 2
+    if let view = taken:
+        length = view.bytes.len
+    return length
+func main() -> Int uses alloc, mem, capability, io:
+    unsafe:
+        let cap: cap.io = core.cap_io()
+        return take_slot(core.fs_exists(%q, cap))
+`
+	requireNominalOptionalBoundedNativeV4(t, source, 4)
+}
+
+func requireNominalOptionalBoundedNativeV4(t *testing.T, source string, owners uint64) {
+	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("Linux x64 Memory V2")
 	}
@@ -57,13 +96,13 @@ func main() -> Int uses alloc, mem, capability, io:
 			}
 			buildNominalOptionalCollectionNativeV4(t, input, output, route.name, route.policy)
 			t.Run("left", func(t *testing.T) {
-				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 11, 3)
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 11, owners)
 			})
 			t.Run("right", func(t *testing.T) {
 				if err := os.WriteFile(selector, nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 17, 3)
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 17, owners)
 			})
 		})
 	}

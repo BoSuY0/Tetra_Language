@@ -29,7 +29,7 @@ type CollectionOptionalMoveOutV4 struct {
 }
 
 func nominalOptionalTakeAtV4(fn Function) int {
-	if len(fn.Ops) == 20 {
+	if len(fn.Ops) == 20 || len(fn.Ops) == 25 {
 		return 15
 	}
 	return 6
@@ -61,11 +61,13 @@ func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
 		}
 	}
 	if shape.Refills {
-		refill, ok := deriveNominalOptionalRefillV4(*fn, row, b.releaseBindingByID)
-		if !ok || fn.Ops[11].Source != sourceString(shape.Initialization[1].Put.At) {
+		at := nominalOptionalRefillAtV4(*fn)
+		refill, ok := deriveNominalOptionalRefillV4(*fn, at, row, b.releaseBindingByID)
+		last := shape.Initialization[len(shape.Initialization)-1]
+		if !ok || fn.Ops[at].Source != sourceString(last.Put.At) {
 			return fmt.Errorf("plir: %s lacks its checked nominal refill", fn.Name)
 		}
-		fn.Ops[11].CollectionElementStoreV2.RefillV4 = &refill
+		fn.Ops[at].CollectionElementStoreV2.RefillV4 = &refill
 	}
 	fn.Ops[takeAt].CollectionOptionalMoveOutV4 = &row
 	return nil
@@ -98,10 +100,10 @@ func verifyNominalOptionalMoveOutV4(
 			*op.CollectionOptionalMoveOutV4 != row {
 			return fmt.Errorf("plir verifier: %s nominal take lacks exact resident move-out", fn.Name)
 		}
-		if len(fn.Ops) == 16 {
-			want, ok := deriveNominalOptionalRefillV4(fn, row, bindings)
-			if !ok || fn.Ops[11].CollectionElementStoreV2.RefillV4 == nil ||
-				*fn.Ops[11].CollectionElementStoreV2.RefillV4 != want {
+		if at := nominalOptionalRefillAtV4(fn); at >= 0 {
+			want, ok := deriveNominalOptionalRefillV4(fn, at, row, bindings)
+			if !ok || fn.Ops[at].CollectionElementStoreV2.RefillV4 == nil ||
+				*fn.Ops[at].CollectionElementStoreV2.RefillV4 != want {
 				return fmt.Errorf("plir verifier: %s nominal refill lacks exact move-out", fn.Name)
 			}
 		}
@@ -115,9 +117,12 @@ func deriveNominalOptionalMoveOutV4(
 ) (CollectionOptionalMoveOutV4, bool) {
 	var row CollectionOptionalMoveOutV4
 	bindingCount := 4
-	bounded := len(fn.Ops) == 20
+	bounded := nominalOptionalTakeAtV4(fn) == 15
 	if len(fn.Ops) == 16 || bounded {
 		bindingCount = 6
+	}
+	if bounded && nominalOptionalRefillAtV4(fn) >= 0 {
+		bindingCount = 8
 	}
 	if !fn.ExplicitMemoryRuntimeV2 || len(bindings) != bindingCount || len(fn.CleanupPlan) != 2 ||
 		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 && !bounded {
@@ -237,7 +242,7 @@ func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, st
 			blockOps(fn.Blocks[0], fn.Ops)
 	}
 	entryAt, entryStart := 0, 0
-	if len(fn.Ops) == 20 {
+	if nominalOptionalTakeAtV4(fn) == 15 {
 		entryAt, entryStart = 2, 14
 	}
 	if len(fn.Blocks) != entryAt+3 {

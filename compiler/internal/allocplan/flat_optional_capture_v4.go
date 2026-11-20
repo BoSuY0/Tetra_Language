@@ -53,7 +53,7 @@ type flatOptionalStepV4 struct {
 	memberAt, guardedAt int
 	producer            flatOptionalProducerV4
 	birth, put          ir.IRReleasePlanRefV1
-	transition          flatOptionalSlotTransitionV4
+	transitions         [2]flatOptionalSlotTransitionV4
 }
 
 type flatOptionalReadV4 struct {

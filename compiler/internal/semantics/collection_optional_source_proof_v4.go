@@ -21,6 +21,11 @@ type collectionOptionalSourceProofV4 struct {
 	filled       map[string]bool
 	parameters   map[string]bool
 	nominal      NominalOptionalCollectionV4
+	takePaths    [2]nominalOptionalTakenPathV4
+}
+
+type nominalOptionalTakenPathV4 struct {
+	hole, survivor NominalOptionalInitializationV4
 }
 
 func validateCollectionOptionalSourcesV4(
@@ -386,6 +391,33 @@ func (p *collectionOptionalSourceProofV4) unsupportedBody(
 	return err
 }
 
+func (p *collectionOptionalSourceProofV4) bindBoundedTakePathsV4() bool {
+	shape := p.nominal
+	if p.declarations[shape.Root.Name] != shape.Root ||
+		p.declarations[shape.TakeIndex.Name] != shape.TakeIndex {
+		return false
+	}
+	sites := shape.Initialization[:2]
+	for i, slot := range shape.TakeChoice.Slots {
+		selected, survivor := sites[0], sites[1]
+		if slot == survivor.Index {
+			selected, survivor = survivor, selected
+		}
+		if selected.Index != slot || survivor.Index != shape.TakeChoice.Slots[1-i] {
+			return false
+		}
+		for _, site := range [2]NominalOptionalInitializationV4{selected, survivor} {
+			key, stable := p.indexKey(site.Put.Target.(*frontend.IndexExpr))
+			if !stable || !p.filled[key] || site.Producer == nil ||
+				p.declarations[site.Local.Name] != site.Local || !p.consumed[site.Local.Name] {
+				return false
+			}
+		}
+		p.takePaths[i] = nominalOptionalTakenPathV4{hole: selected, survivor: survivor}
+	}
+	return true
+}
+
 func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bool) error {
 	for _, raw := range body {
 		switch stmt := raw.(type) {
@@ -416,6 +448,9 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 			}
 			if index, taken := stmt.Value.(*frontend.IndexExpr); taken && p.index(index) {
 				if choice := p.nominal.TakeChoice; choice != nil && stmt == p.nominal.Take {
+					if p.nominal.Refills && !p.bindBoundedTakePathsV4() {
+						return ownershipDiagnosticf(stmt.At, "nominal take requires two live residents")
+					}
 					for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
 						key, _ := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)
 						delete(p.filled, key)
@@ -444,9 +479,28 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 					return err
 				}
 				key, stable := p.indexKey(index)
-				if p.nominal.Refills && stmt == p.nominal.Initialization[1].Put &&
-					(!stable || p.filled[key]) {
-					return ownershipDiagnosticf(stmt.At, "nominal refill requires its taken slot")
+				shape := p.nominal
+				if shape.Refills && stmt == shape.Initialization[len(shape.Initialization)-1].Put {
+					if shape.TakeChoice == nil {
+						if !stable || p.filled[key] {
+							return ownershipDiagnosticf(stmt.At, "nominal refill requires its taken slot")
+						}
+					} else {
+						if !stable || p.declarations[shape.Root.Name] != shape.Root ||
+							p.declarations[shape.Take.Name] != shape.Take ||
+							p.declarations[shape.TakeIndex.Name] != shape.TakeIndex ||
+							!nominalOptionalNameV4(index.Index, shape.TakeIndex.Name) {
+							return ownershipDiagnosticf(stmt.At, "nominal refill requires its taken index")
+						}
+						for i, path := range p.takePaths {
+							if path.hole.Put == nil || path.hole.Index != shape.TakeChoice.Slots[i] ||
+								path.survivor.Put == nil || path.survivor.Index != shape.TakeChoice.Slots[1-i] {
+								return ownershipDiagnosticf(stmt.At, "nominal refill requires both taken paths")
+							}
+						}
+						p.takePaths = [2]nominalOptionalTakenPathV4{}
+						stable = false
+					}
 				}
 				if p.nominal.Retires && stmt == p.nominal.Puts[1] && (!stable || !p.filled[key]) {
 					return ownershipDiagnosticf(stmt.At,

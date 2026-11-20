@@ -206,7 +206,7 @@ const (
 )
 
 type flatOptionalReplaySitesV4 struct {
-	choice, read, guard, take, takenCleanup, cleanup int
+	choice, read, guard, take, refill, takenCleanup, cleanup int
 }
 
 func bindFlatOptionalReplaySiteV4(site *int, pc int) bool {
@@ -268,7 +268,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 	}
 	passed := make([]bool, len(fn.Instrs))
 	sites := flatOptionalReplaySitesV4{
-		choice: -1, read: -1, guard: -1, take: -1, takenCleanup: -1, cleanup: -1,
+		choice: -1, read: -1, guard: -1, take: -1, refill: -1, takenCleanup: -1, cleanup: -1,
 	}
 	if !row.matchesPath(fn, labels, passed, true, &sites) ||
 		hasBool && !row.matchesPath(fn, labels, passed, false, &sites) {
@@ -345,7 +345,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 	var slots flatOptionalSlotsV4
 	var memberRef ir.IRReleasePlanRefV1
 	var resident [3]flatOptionalValueV4
-	var residentToken flatOptionalValueV4
+	var residentToken, takenIndex flatOptionalValueV4
 	takenToken, takenSkip := -1, -1
 	takenReadJoin := -1
 	takenProjected := false
@@ -383,6 +383,10 @@ func (row flatOptionalCaptureV4) matchesPath(
 	if choosing {
 		wantIndex.kind, wantIndex.step = flatOptionalSelectedIndexV4, target.step
 	}
+	takeAt := end
+	if row.refill.TakeID != "" {
+		takeAt--
+	}
 	plannedSlots := row.terminalSlots[path]
 	plannedRead := plannedSlots.cells[target.index]
 	for pc := 0; pc < len(fn.Instrs); pc++ {
@@ -396,7 +400,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 			step = &row.steps[cursor]
 		}
 		producer := &step.producer
-		refill := step.transition.afterTake != none
+		transition := step.transitions[path]
+		refill := transition.afterTake != none
 		member := flatOptionalValueV4{kind: flatOptionalMemberV4, step: cursor}
 		memberToken := flatOptionalValueV4{kind: flatOptionalMemberTokenV4, step: cursor}
 		memberLength := number(producer.size)
@@ -512,7 +517,15 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 			guarded := mapping.Tokens[step.guardedAt]
 			slot := pop()
-			if slot.kind != flatOptionalLiteralV4 || pop() != length || pop() != pointer ||
+			if refill {
+				if slot != takenIndex || choosingTake && op.ProofID != "" ||
+					!bindFlatOptionalReplaySiteV4(&sites.refill, pc) {
+					return false
+				}
+			} else if slot.kind != flatOptionalLiteralV4 {
+				return false
+			}
+			if pop() != length || pop() != pointer ||
 				!slices.Equal(op.CollectionTokenLocals, []int{guarded}) ||
 				len(op.CollectionValueLocals) != 3 || !inRange(op.CollectionAddressLocal) ||
 				op.CollectionAddressLocal <= mapping.Backing+1 ||
@@ -541,7 +554,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if token == memberToken {
 				value.kind, value.member = flatOptionalSlotPresentV4, memberRef
 			}
-			if !slots.put(step.transition, slot.literal, value, !op.CollectionPutEmptyOnly) {
+			if !slots.put(transition, slot.literal, value, !op.CollectionPutEmptyOnly) {
 				return false
 			}
 			if reading && slot.literal == target.index {
@@ -593,12 +606,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 			stack = append(stack, resident[:]...)
 			stage = flatOptionalObservedV4
 		case ir.IRCollectionTakeV1:
-			takeAt := 1
-			if choosingTake {
-				takeAt = end
-				if !choiceTaken || op.ProofID != "" {
-					return false
-				}
+			if choosingTake && (!choiceTaken || op.ProofID != "") {
+				return false
 			}
 			if !taking || stage != flatOptionalReadyV4 || cursor != takeAt ||
 				frontend.FormatPos(op.Pos) != row.takeSite.source ||
@@ -614,10 +623,11 @@ func (row flatOptionalCaptureV4) matchesPath(
 				residentToken.kind != flatOptionalMemberTokenV4 ||
 				residentToken.step != resident[0].step ||
 				resident[2] != number(1) ||
-				!slots.take(row.steps[target.step].transition, slot.literal, op.ReleaseProducePlan) ||
+				!slots.take(row.steps[target.step].transitions[path], slot.literal, op.ReleaseProducePlan) ||
 				slots.moved != plannedSlots.moved {
 				return false
 			}
+			takenIndex = slot
 			locals[takenToken] = residentToken
 			resident[2].kind = flatOptionalTakenTagV4
 			stack = append(stack, resident[:]...)
@@ -723,7 +733,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 						return false
 					}
 					if choosing {
-						if choiceTaken || cursor != end ||
+						if choiceTaken || cursor != takeAt ||
 							frontend.FormatPos(op.Pos) != choiceGuard ||
 							!bindFlatOptionalReplaySiteV4(&sites.choice, pc) {
 							return false

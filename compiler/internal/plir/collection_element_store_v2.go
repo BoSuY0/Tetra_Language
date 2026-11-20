@@ -143,8 +143,9 @@ func verifyCollectionElementStoresV2(fn Function) error {
 				return fmt.Errorf("plir verifier: %s has retirement outside its nominal put", fn.Name)
 			}
 		}
-		if store.RefillV4 != nil && (len(fn.Ops) != 16 || position != 11 ||
-			fn.Ops[6].CollectionOptionalMoveOutV4 == nil || store.RetirementV4 != nil) {
+		if store.RefillV4 != nil && (position != nominalOptionalRefillAtV4(fn) ||
+			fn.Ops[nominalOptionalTakeAtV4(fn)].CollectionOptionalMoveOutV4 == nil ||
+			store.RetirementV4 != nil) {
 			return fmt.Errorf("plir verifier: %s has refill outside its nominal take corridor", fn.Name)
 		}
 		if !collectionElementStoreProofV2(fn, *op) {

@@ -14,17 +14,51 @@ type CollectionOptionalRefillV4 struct {
 	ResidentTokenID   string `json:"resident_token_id"`
 }
 
+func nominalOptionalRefillAtV4(fn Function) int {
+	switch len(fn.Ops) {
+	case 16:
+		return 11
+	case 25:
+		return 20
+	default:
+		return -1
+	}
+}
+
 func deriveNominalOptionalRefillV4(
-	fn Function, moved CollectionOptionalMoveOutV4, bindings map[string]ReleaseBindingV1,
+	fn Function, at int, moved CollectionOptionalMoveOutV4, bindings map[string]ReleaseBindingV1,
 ) (CollectionOptionalRefillV4, bool) {
 	var row CollectionOptionalRefillV4
-	if len(fn.Ops) != 16 || moved.ObservationGuardID == "" {
+	if at < 0 || moved.ObservationGuardID == "" {
 		return row, false
 	}
-	take, put := fn.Ops[6], fn.Ops[11]
-	member, resident, valid := nominalOptionalFreshPresentPutV4(fn, 7, moved, bindings)
+	takeAt := nominalOptionalTakeAtV4(fn)
+	take, put := fn.Ops[takeAt], fn.Ops[at]
+	member, resident, valid := nominalOptionalFreshPresentPutV4(fn, takeAt+1, moved, bindings)
 	if !valid || !slices.Equal(put.Inputs[:2], take.Inputs) {
 		return row, false
+	}
+	if choice := moved.Choice; choice.GuardID != "" {
+		snapshot := fn.Ops[takeAt-1]
+		if snapshot.ID != choice.IndexID || !slices.Equal(snapshot.Outputs, take.Inputs[1:]) {
+			return row, false
+		}
+		for _, op := range fn.Ops[takeAt+1 : at] {
+			for _, output := range op.Outputs {
+				if releaseOperationValueMatches(output, take.Inputs[0]) ||
+					releaseOperationValueMatches(output, take.Inputs[1]) {
+					return row, false
+				}
+			}
+		}
+		for _, original := range choice.Alternatives {
+			if member.ID == original.MemberBindingID ||
+				member.Tokens[0].TokenValueID == original.MemberTokenID ||
+				resident.ID == original.ResidentBindingID ||
+				resident.Tokens[0].TokenValueID == original.ResidentTokenID {
+				return row, false
+			}
+		}
 	}
 	return CollectionOptionalRefillV4{
 		TakeID: take.ID, MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,

@@ -105,7 +105,7 @@ func nominalOptionalTakeSourceV4(
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	count := len(fn.Body)
-	if len(fn.Params) == 1 && count == 12 {
+	if len(fn.Params) == 1 && (count == 12 || count == 14) {
 		return nominalOptionalBoundedTakeSourceV4(fn, shape, length, module, imports)
 	}
 	if len(fn.Params) != 0 || count != 5 && count != 7 && count != 9 {
@@ -188,7 +188,7 @@ func nominalOptionalBoundedTakeSourceV4(
 		return NominalOptionalCollectionV4{}, false
 	}
 	choice := nominalOptionalReadChoiceV4(fn.Params[0], fn.Body[5:7], frozen.Value, module, imports)
-	obs := nominalOptionalScalarObservationV4(fn, shape, 9, module, imports)
+	obs := nominalOptionalScalarObservationV4(fn, shape, len(fn.Body)-3, module, imports)
 	if choice == nil || obs == nil || !nominalOptionalNameV4(obs.Guard.Value, take.Name) {
 		return NominalOptionalCollectionV4{}, false
 	}
@@ -214,6 +214,25 @@ func nominalOptionalBoundedTakeSourceV4(
 		return NominalOptionalCollectionV4{}, false
 	}
 	shape.Take, shape.TakeChoice, shape.TakeIndex, shape.TakenObservation = take, choice, frozen, obs
+	if len(fn.Body) == 14 {
+		decl, local := fn.Body[9].(*frontend.LetStmt)
+		if !local || decl.Mutable || decl.Name == "" || names[decl.Name] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		name, err := resolveTypeName(&decl.Type, module, imports)
+		put, index := nominalOptionalPutTargetV4(fn.Body[10], shape.Root.Name, decl.Name)
+		nominal, _ := optionalElemName(shape.OptionalType)
+		call := nominalOptionalLiteralProducerV4(decl.Value, nominal, shape.Member, module, imports)
+		if err != nil || name != shape.OptionalType || index == nil || put.CompoundValue != nil ||
+			!nominalOptionalNameV4(index.Index, frozen.Name) || call == nil {
+			return NominalOptionalCollectionV4{}, false
+		}
+		shape.Refills = true
+		shape.Initialization = append(shape.Initialization, NominalOptionalInitializationV4{
+			Local: decl, Put: put, Producer: call,
+		})
+		shape.initializers[decl] = call
+	}
 	return shape, true
 }
 
@@ -515,16 +534,26 @@ func nominalOptionalInitializationV4(
 func nominalOptionalPutV4(
 	stmt frontend.Stmt, root, name string,
 ) (*frontend.AssignStmt, int32, bool) {
-	put, assigned := stmt.(*frontend.AssignStmt)
-	if !assigned || !nominalOptionalNameV4(put.Value, name) {
-		return nil, 0, false
-	}
-	index, indexed := put.Target.(*frontend.IndexExpr)
-	if !indexed || !nominalOptionalNameV4(index.Base, root) {
+	put, index := nominalOptionalPutTargetV4(stmt, root, name)
+	if index == nil {
 		return nil, 0, false
 	}
 	slot, ok := nominalOptionalNumberV4(index.Index)
 	return put, slot, ok
+}
+
+func nominalOptionalPutTargetV4(
+	stmt frontend.Stmt, root, name string,
+) (*frontend.AssignStmt, *frontend.IndexExpr) {
+	put, assigned := stmt.(*frontend.AssignStmt)
+	if !assigned || !nominalOptionalNameV4(put.Value, name) {
+		return nil, nil
+	}
+	index, indexed := put.Target.(*frontend.IndexExpr)
+	if !indexed || !nominalOptionalNameV4(index.Base, root) {
+		return nil, nil
+	}
+	return put, index
 }
 
 func nominalOptionalLiteralProducerV4(

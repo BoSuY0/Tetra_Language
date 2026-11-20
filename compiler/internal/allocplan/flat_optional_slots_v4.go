@@ -123,7 +123,7 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			count++
 		}
 		if len(row.steps) != count || row.conditional || replaces || row.read.source != "" ||
-			chooses && (refills || row.takenGuard == "") {
+			chooses && row.takenGuard == "" {
 			return false
 		}
 	} else if refills {
@@ -142,38 +142,41 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 		}
 		retire := replaces && i == 1
 		if retire {
-			first := row.steps[0].transition
+			first := row.steps[0].transitions[0]
 			if first.after.put.ActionID != row.retirement.InitialPutID ||
 				step.slot != row.retirement.Slot {
 				return false
 			}
 			transition.before = first.after
 		}
-		refill := refills && i == 1
+		refill := refills && i == initialWrites
 		if refill {
-			if row.take.ActionID != row.refill.TakeID || step.slot != targets[0].index ||
+			if row.take.ActionID != row.refill.TakeID || !chooses && step.slot != targets[0].index ||
 				step.put.BindingID != row.refill.ResidentBindingID ||
 				after.member.BindingID != row.refill.MemberBindingID {
 				return false
 			}
 			transition.afterTake = row.take
 		}
-		path := 0
+		firstPath, endPath := 0, 1
 		if row.conditional {
-			path = i
+			firstPath, endPath = i, i+1
+		} else if chooses {
+			endPath = len(targets)
 		}
-		ledger := &row.terminalSlots[path]
-		if !ledger.put(transition, step.slot, after, retire) {
-			return false
+		for path := firstPath; path < endPath; path++ {
+			if refill {
+				transition.index = targets[path].index
+			}
+			if !row.terminalSlots[path].put(transition, transition.index, after, retire) {
+				return false
+			}
+			step.transitions[path] = transition
 		}
-		if chooses && !row.terminalSlots[1].put(transition, step.slot, after, false) {
-			return false
-		}
-		step.transition = transition
 		if taking && i+1 == initialWrites {
 			for path, target := range targets {
 				if target.step >= initialWrites || !row.terminalSlots[path].take(
-					row.steps[target.step].transition, target.index, row.take,
+					row.steps[target.step].transitions[path], target.index, row.take,
 				) {
 					return false
 				}
