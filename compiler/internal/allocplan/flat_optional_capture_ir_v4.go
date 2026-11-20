@@ -175,7 +175,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 	if row.conditional {
 		params++
 	}
-	if row.conditional || row.retirement.InitialPutID != "" {
+	if row.callerABI != "" {
 		if fn.SourceValueBaseLocal != 2 || domain != 0 || authority != 1 ||
 			fn.RequiresPrivacyContext || fn.LogicalCallABIDigest != row.callerABI ||
 			fn.CallABIDigest != row.callerPhysicalABI || len(fn.OwnedParams) != 0 {

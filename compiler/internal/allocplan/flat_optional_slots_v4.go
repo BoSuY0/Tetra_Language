@@ -48,6 +48,12 @@ func (s *flatOptionalSlotsV4) put(
 		if value.member.PlanID == "" {
 			return false
 		}
+		for _, cell := range s.cells {
+			if cell.value.kind == flatOptionalSlotPresentV4 &&
+				cell.value.member.BindingID == value.member.BindingID {
+				return false
+			}
+		}
 	default:
 		return false
 	}
@@ -61,7 +67,7 @@ func (s *flatOptionalSlotsV4) put(
 		switch cell.value.kind {
 		case flatOptionalSlotUninitializedV4:
 		case flatOptionalSlotPresentV4:
-			if !canRetire || cell.value.member.BindingID == value.member.BindingID {
+			if !canRetire {
 				return false
 			}
 		default:

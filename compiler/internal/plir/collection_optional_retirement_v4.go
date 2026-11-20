@@ -37,7 +37,7 @@ func (b *builder) bindNominalOptionalRetirementV4(fn *Function) error {
 		return nil
 	}
 	put, found := nominalOptionalRetirementSiteV4(*fn)
-	if !found || (len(fn.Ops) == 12) != (shape.ReplacementProducer != nil) ||
+	if !found || (len(fn.Ops) == 12) != (shape.SecondProducer != nil) ||
 		fn.Ops[5].Source != sourceString(shape.Puts[0].At) ||
 		put.Source != sourceString(shape.Puts[1].At) {
 		return fmt.Errorf("plir: %s lacks its checked nominal replacement site", fn.Name)

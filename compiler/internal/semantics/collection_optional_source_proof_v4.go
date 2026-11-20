@@ -35,7 +35,7 @@ func validateCollectionOptionalSourcesV4(
 		}
 	}
 	if found {
-		for _, call := range []*frontend.CallExpr{nominal.Producer, nominal.ReplacementProducer} {
+		for _, call := range []*frontend.CallExpr{nominal.Producer, nominal.SecondProducer} {
 			if call == nil {
 				continue
 			}

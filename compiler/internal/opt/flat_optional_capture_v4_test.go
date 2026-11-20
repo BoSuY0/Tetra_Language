@@ -204,6 +204,60 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing verified replacement put")
 }
 
+func TestNominalOptionalTwoLiveSlotsFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(2)
+    let left: Box? = Box(member: first())
+    a[0] = left
+    let right: Box? = Box(member: second())
+    a[1] = right
+    return a.len - 2
+`
+	state := checkOptionalCaptureFinalIRV4(t, source, "main", 0)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.CleanupPlan) != 1 || fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected only terminal cleanup of the original backing")
+		}
+		tokenIDs := map[string]bool{}
+		for _, binding := range fn.ReleaseBindings {
+			if len(binding.Tokens) != 1 || tokenIDs[binding.Tokens[0].TokenValueID] {
+				t.Fatal("the backing, members and guarded binds must hold distinct tokens")
+			}
+			tokenIDs[binding.Tokens[0].TokenValueID] = true
+		}
+		slot := 0
+		for _, op := range fn.Ops {
+			store := op.CollectionElementStoreV2
+			if store == nil {
+				continue
+			}
+			if slot > 1 || op.Kind != plir.OpIndexStore || store.RetirementV4 != nil ||
+				len(op.Inputs) != 3 || op.Inputs[0] != "a" ||
+				op.Inputs[1] != [2]string{"0", "1"}[slot] ||
+				len(op.ReleaseUses) != 1 || op.ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
+				op.ReleaseUses[0].BindingID != ids[2+slot] {
+				t.Fatal("each live slot must receive its own verified transfer without retirement")
+			}
+			slot++
+		}
+		if slot != 2 || len(tokenIDs) != 5 {
+			t.Fatal("expected two present slots with independent members and one backing")
+		}
+		return
+	}
+	t.Fatal("missing two-live-slot capture")
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
 ) *memorypipeline.State {

@@ -113,17 +113,32 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		}
 		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
 		call, first, second := row.operationOffsets()
+		memberTokens := [2]string{row.retirement.MemberTokenID, row.retirement.IncomingTokenID}
+		residentTokens := [2]string{row.retirement.ResidentTokenID, row.retirement.NewResidentTokenID}
+		if row.producers[1].callee != "" && row.retirement.InitialPutID == "" {
+			for _, binding := range fn.ReleaseBindings {
+				switch binding.ID {
+				case row.locals.Bindings[1]:
+					memberTokens[0] = binding.Tokens[0].TokenValueID
+				case row.locals.Bindings[4]:
+					memberTokens[1] = binding.Tokens[0].TokenValueID
+				case row.locals.Bindings[2]:
+					residentTokens[0] = binding.Tokens[0].TokenValueID
+				case row.locals.Bindings[3]:
+					residentTokens[1] = binding.Tokens[0].TokenValueID
+				}
+			}
+		}
 		actions := []flatOptionalActionV4{
 			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce, ""},
 			{&row.drop, planned, cleanup, row.locals.Bindings[0], plir.ReleaseUseDrop, ""},
 		}
 		for i, site := range [2]int{first, second} {
 			id := row.locals.Bindings[2+i]
-			token := [2]string{row.retirement.ResidentTokenID, row.retirement.NewResidentTokenID}[i]
 			actions = append(actions,
 				flatOptionalActionV4{&row.birth[i], planned, fn.Ops[site].ID, id, plir.ReleaseUseProduce, ""},
 				flatOptionalActionV4{&row.put[i], planned, fn.Ops[site+1].ID,
-					id, plir.ReleaseUseTransfer, token},
+					id, plir.ReleaseUseTransfer, residentTokens[i]},
 			)
 		}
 		for i, site := range [2]int{call, first + 2} {
@@ -138,7 +153,6 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				return flatOptionalErrorV4(fn.Name, "missing fresh member return plan")
 			}
 			id := row.locals.Bindings[[2]int{1, 4}[i]]
-			token := [2]string{row.retirement.MemberTokenID, row.retirement.IncomingTokenID}[i]
 			move := [2]int{first, second}[i]
 			actions = append(actions,
 				flatOptionalActionV4{&member.allocate, producerPlan, producer.Ops[0].ID,
@@ -146,7 +160,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				flatOptionalActionV4{&member.handoff, producerPlan, producer.Ops[1].ID,
 					allocation.ID, plir.ReleaseUseTransfer, ""},
 				flatOptionalActionV4{&member.member, planned, fn.Ops[site].ID,
-					id, plir.ReleaseUseProduce, token},
+					id, plir.ReleaseUseProduce, memberTokens[i]},
 				flatOptionalActionV4{&member.move, planned, fn.Ops[move].ID, id, plir.ReleaseUseTransfer, ""},
 			)
 		}
@@ -158,7 +172,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 					}
 					if action.token != "" &&
 						(len(release.Tokens) != 1 || release.Tokens[0].TokenValueID != action.token) {
-						return flatOptionalErrorV4(fn.Name, "planned retirement lost its token chain")
+						return flatOptionalErrorV4(fn.Name, "planned capture lost its token chain")
 					}
 					*action.ref = release.IRRefV1()
 				}
@@ -293,7 +307,7 @@ func flatOptionalCaptureSourceV4(
 		call, callOK = nominal.Producer, true
 	}
 	_, none := empty.Value.(*frontend.NoneLitExpr)
-	hasIncoming := nominal.ReplacementProducer != nil
+	hasIncoming := nominal.SecondProducer != nil
 	if !makeOK || makeCall.Name != "core.collection_new" || len(makeCall.Args) != 1 ||
 		!callOK || len(call.Args) != 0 || none == hasIncoming {
 		return row, false, nil
@@ -331,7 +345,7 @@ func flatOptionalCaptureSourceV4(
 		return row, false, nil
 	}
 	var contracts [2]string
-	for i, producer := range [2]*frontend.CallExpr{call, nominal.ReplacementProducer} {
+	for i, producer := range [2]*frontend.CallExpr{call, nominal.SecondProducer} {
 		if producer == nil {
 			continue
 		}
@@ -358,7 +372,7 @@ func flatOptionalCaptureSourceV4(
 			return row, false, nil
 		}
 	}
-	if row.conditional || nominal.Retires {
+	if row.conditional || nominal.Retires || hasIncoming {
 		row.callerABI, row.callerPhysicalABI = callerABI.LogicalDigest, callerABI.Digest
 	}
 	disagree := errors.New("checked source disagrees with verified release capture")
@@ -480,7 +494,7 @@ func flatOptionalCaptureSourceV4(
 		fn.CleanupPlan[0].OwnerPath != root.Name ||
 		fn.CleanupPlan[0].ReleaseBindingID != backing.ID ||
 		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID ||
-		(row.conditional || nominal.Retires) &&
+		(row.conditional || nominal.Retires || hasIncoming) &&
 			fn.CleanupPlan[0].Source != "return@"+ops[second+2].Source {
 		return row, false, disagree
 	}
@@ -489,8 +503,22 @@ func flatOptionalCaptureSourceV4(
 		!hasIncoming && len(ops[second].ReleaseUses) != 1 {
 		return row, false, disagree
 	}
+	resident := byID[row.locals.Bindings[2]]
+	incoming, newResident := byID[row.locals.Bindings[4]], byID[row.locals.Bindings[3]]
+	if hasIncoming {
+		move := ops[second].ReleaseUses
+		if len(incoming.Tokens) != 1 || incoming.ID == member.ID ||
+			incoming.DescriptorID != member.DescriptorID ||
+			incoming.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationInherited ||
+			incoming.Tokens[0].TokenValueID == member.Tokens[0].TokenValueID ||
+			incoming.Tokens[0].TokenValueID == backing.Tokens[0].TokenValueID ||
+			len(resident.Tokens) != 1 || len(newResident.Tokens) != 1 ||
+			newResident.ID == resident.ID || len(move) != 2 ||
+			move[0].Role != plir.ReleaseUseTransfer || move[0].BindingID != incoming.ID {
+			return row, false, disagree
+		}
+	}
 	if nominal.Retires {
-		resident := byID[row.locals.Bindings[2]]
 		if len(resident.Tokens) != 1 {
 			return row, false, disagree
 		}
@@ -502,18 +530,6 @@ func flatOptionalCaptureSourceV4(
 			MemberDescriptor: member.DescriptorID,
 		}
 		if hasIncoming {
-			incoming, newResident := byID[row.locals.Bindings[4]], byID[row.locals.Bindings[3]]
-			move := ops[second].ReleaseUses
-			if len(incoming.Tokens) != 1 || incoming.ID == member.ID ||
-				incoming.DescriptorID != member.DescriptorID ||
-				incoming.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationInherited ||
-				incoming.Tokens[0].TokenValueID == member.Tokens[0].TokenValueID ||
-				incoming.Tokens[0].TokenValueID == backing.Tokens[0].TokenValueID ||
-				len(newResident.Tokens) != 1 || newResident.ID == resident.ID ||
-				len(move) != 2 || move[0].Role != plir.ReleaseUseTransfer ||
-				move[0].BindingID != incoming.ID {
-				return row, false, disagree
-			}
 			want.IncomingCallID, want.IncomingBindingID = ops[first+2].ID, incoming.ID
 			want.IncomingTokenID = incoming.Tokens[0].TokenValueID
 			want.NewResidentID, want.NewResidentTokenID = newResident.ID, newResident.Tokens[0].TokenValueID

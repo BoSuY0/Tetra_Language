@@ -15,7 +15,7 @@ const nominalOptionalScopeDiagnosticV4 = "nominal optional collection requires "
 type NominalOptionalCollectionV4 struct {
 	CollectionType, OptionalType, Member string
 	Root, Present, Second                *frontend.LetStmt
-	Producer, ReplacementProducer        *frontend.CallExpr
+	Producer, SecondProducer             *frontend.CallExpr
 	Branch                               *frontend.IfStmt
 	Retires                              bool
 	Puts                                 [2]*frontend.AssignStmt
@@ -89,15 +89,15 @@ func NominalOptionalCollectionSourceV4(
 		return shape, false
 	}
 	retires := branch == nil && length == 1
-	var replacement *frontend.CallExpr
+	var secondCall *frontend.CallExpr
 	if _, none := second.Value.(*frontend.NoneLitExpr); !none {
-		if !retires {
+		if !retires && (branch != nil || length != 2) {
 			return shape, false
 		}
-		replacement = nominalOptionalLiteralProducerV4(
+		secondCall = nominalOptionalLiteralProducerV4(
 			second.Value, nominal, member, module, imports,
 		)
-		if replacement == nil {
+		if secondCall == nil {
 			return shape, false
 		}
 	}
@@ -118,6 +118,9 @@ func NominalOptionalCollectionSourceV4(
 		slots[i] = slot
 		shape.Puts[i] = put
 	}
+	if secondCall != nil && !retires && slots != [2]int32{0, 1} {
+		return shape, false
+	}
 	sub, subtract := ret.Value.(*frontend.BinaryExpr)
 	if (slots[0] == slots[1]) != (branch != nil || retires) ||
 		!subtract || sub.Op != frontend.TokenMinus {
@@ -133,8 +136,8 @@ func NominalOptionalCollectionSourceV4(
 	return NominalOptionalCollectionV4{
 		CollectionType: collection, OptionalType: elem, Member: member,
 		Root: root, Present: present, Second: second, Producer: call,
-		ReplacementProducer: replacement,
-		Branch:              branch, Retires: retires, Puts: shape.Puts, Return: ret,
+		SecondProducer: secondCall,
+		Branch:         branch, Retires: retires, Puts: shape.Puts, Return: ret,
 	}, true
 }
 
@@ -156,7 +159,7 @@ func nominalOptionalLiteralProducerV4(
 
 func (shape NominalOptionalCollectionV4) IsPresentBirth(stmt *frontend.LetStmt) bool {
 	return stmt != nil && (stmt == shape.Present ||
-		stmt == shape.Second && shape.ReplacementProducer != nil)
+		stmt == shape.Second && shape.SecondProducer != nil)
 }
 
 func nominalOptionalCollectionMemberV4(name string, types map[string]*TypeInfo) (string, bool) {
