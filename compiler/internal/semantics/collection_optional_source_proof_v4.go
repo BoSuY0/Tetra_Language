@@ -97,7 +97,7 @@ func checkCollectionOptionalSourceProofV4(
 	if err := p.walk(fn.Body, false); err != nil {
 		return err
 	}
-	if nominal.Branch != nil {
+	if nominal.Branch != nil && nominal.Take == nil {
 		key, stable := p.indexKey(nominal.Puts[0].Target.(*frontend.IndexExpr))
 		if !stable || !p.filled[key] {
 			return ownershipDiagnosticf(nominal.Branch.At,

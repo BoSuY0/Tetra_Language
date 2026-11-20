@@ -860,6 +860,83 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing nominal optional observation")
 }
 
+func TestNominalOptionalConditionalTakeFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    if flag:
+        let present: Box? = Box(member: fresh())
+        a[0] = present
+    else:
+        let empty: Box? = none
+        a[0] = empty
+    let taken: Box? = a[0]
+    var length: Int = 3
+    if let view = taken:
+        length = view.member.len
+    return length
+func main() -> Int uses alloc, mem:
+    let present: Int = take_slot(true)
+    let absent: Int = take_slot(false)
+    return present + absent
+`
+	state, optimized := checkOptionalCaptureFinalIRProgramV4(t, source, "take_slot", 2, 3)
+	var takeID string
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "take_slot" {
+			continue
+		}
+		if len(fn.Ops) != 14 || len(fn.ReleaseBindings) != 5 || len(fn.CleanupPlan) != 2 {
+			t.Fatal("expected guarded slots on both predecessors and one taken-local cleanup")
+		}
+		present, birth, none, take := fn.Ops[6], fn.Ops[7], fn.Ops[8], fn.Ops[9]
+		_, absent, guarded := plir.OptionalRootSlotOperationV2(birth)
+		fact := take.CollectionOptionalMoveOutV4
+		if fact == nil || fact.InitialPutID != present.ID || !guarded || !absent ||
+			len(birth.ReleaseUses) != 1 || birth.ReleaseUses[0].Role != plir.ReleaseUseProduce ||
+			present.Block == none.Block || take.Block == present.Block || take.Block == none.Block ||
+			none.CollectionElementStoreV2 == nil || none.CollectionElementStoreV2.RetirementV4 != nil ||
+			len(none.Inputs) != 3 || !slices.Equal(none.Inputs[:2], []string{"a", "0"}) ||
+			!slices.Equal(take.Inputs, none.Inputs[:2]) ||
+			fn.CleanupPlan[0].ReleaseBindingID != fact.TakenBindingID ||
+			len(fn.CleanupPlan[0].GuardIDs) != 1 ||
+			fn.CleanupPlan[1].ReleaseBindingID != fact.BackingBindingID {
+			t.Fatal("missing exact filled predecessors, common take or guarded cleanup")
+		}
+		takeID = take.ID
+	}
+	if takeID == "" {
+		t.Fatal("missing checked conditional take")
+	}
+	for _, fn := range optimized.Funcs {
+		if fn.Name != "take_slot" {
+			continue
+		}
+		puts, takes := 0, 0
+		for _, op := range fn.Instrs {
+			switch op.Kind {
+			case ir.IRCollectionLoadV1:
+				t.Fatal("the observation must use the taken local")
+			case ir.IRCollectionPutV1:
+				puts++
+			case ir.IRCollectionTakeV1:
+				if puts != 2 || op.ProofID != "" || op.ReleaseProducePlan.ActionID != takeID {
+					t.Fatal("expected one ordinary bounds-checked take after both put arms")
+				}
+				takes++
+			}
+		}
+		if puts != 2 || takes != 1 {
+			t.Fatalf("got %d puts and %d takes", puts, takes)
+		}
+		return
+	}
+	t.Fatal("missing optimized conditional take")
+}
+
 func TestNominalOptionalConditionalObservationFinalIRV4(t *testing.T) {
 	const source = `struct Box:
     member: []u8

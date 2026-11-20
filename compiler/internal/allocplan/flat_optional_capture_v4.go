@@ -89,6 +89,8 @@ type flatOptionalCaptureV4 struct {
 	refill            plir.CollectionOptionalRefillV4
 	takenGuard        string
 	takenProjection   string
+	takenDefaultAt    string
+	takenDefault      int32
 	take, takenDrop   ir.IRReleasePlanRefV1
 	terminalSlots     [2]flatOptionalSlotsV4
 	layout            ir.CollectionOptionalLeafV4
@@ -362,8 +364,8 @@ func flatOptionalCaptureSourceV4(
 	if !lengthOK || length < 2 && !row.conditional && !nominal.Retires || length > 2147483647/48 {
 		return row, false, nil
 	}
-	observation := nominal.Observation
-	if observation == nil {
+	observation, takenObservation := nominal.Observation, nominal.TakenObservation
+	if observation == nil && takenObservation == nil {
 		sub, subtract := ret.Value.(*frontend.BinaryExpr)
 		if !subtract || sub.Op != frontend.TokenMinus {
 			return row, false, nil
@@ -431,8 +433,13 @@ func flatOptionalCaptureSourceV4(
 		bindingCount++
 	}
 	tailAt, returnAt := second+2, second+2
-	if observation != nil {
+	cleanups := 1
+	if observation != nil || takenObservation != nil {
 		returnAt += 4
+	}
+	if takenObservation != nil {
+		bindingCount++
+		cleanups++
 	}
 	if len(ops) != returnAt+1 {
 		return row, false, disagree
@@ -461,7 +468,7 @@ func flatOptionalCaptureSourceV4(
 	}
 	if ops[0].Kind != plir.OpAllocIntent || ops[returnAt].Kind != plir.OpReturn ||
 		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
-		len(fn.CleanupPlan) != 1 || len(fn.ReleaseBindings) != bindingCount {
+		len(fn.CleanupPlan) != cleanups || len(fn.ReleaseBindings) != bindingCount {
 		return row, false, disagree
 	}
 	for i, site := range [2]int{callAt, first + 2} {
@@ -524,6 +531,7 @@ func flatOptionalCaptureSourceV4(
 	}
 	backing, member := byID[row.locals.Bindings[0]], byID[row.locals.Bindings[1]]
 	row.leafDescriptor = member.DescriptorID
+	backingCleanup := fn.CleanupPlan[cleanups-1]
 	if len(backing.Tokens) != 1 || backing.TypeName != rootType ||
 		backing.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
 		backing.Tokens[0].Allocation.AllocationValueID != backing.ValueID ||
@@ -531,11 +539,11 @@ func flatOptionalCaptureSourceV4(
 		len(member.Tokens) != 1 || member.TypeName != "[]u8" ||
 		member.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationInherited ||
 		member.Tokens[0].TokenValueID == backing.Tokens[0].TokenValueID ||
-		fn.CleanupPlan[0].OwnerPath != root.Name ||
-		fn.CleanupPlan[0].ReleaseBindingID != backing.ID ||
-		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID ||
+		backingCleanup.OwnerPath != root.Name ||
+		backingCleanup.ReleaseBindingID != backing.ID ||
+		backingCleanup.ReleaseDescriptorID != backing.DescriptorID ||
 		(row.conditional || nominal.Retires || hasIncoming) &&
-			fn.CleanupPlan[0].Source != "return@"+ops[returnAt].Source {
+			backingCleanup.Source != "return@"+ops[returnAt].Source {
 		return row, false, disagree
 	}
 	if len(ops[first].ReleaseUses) != 2 || ops[first].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
@@ -584,6 +592,43 @@ func flatOptionalCaptureSourceV4(
 			return row, false, errors.New("checked conditional observation disagrees with verified read")
 		}
 		row.bindObservationV4(observation, 0)
+	}
+	if takenObservation != nil {
+		op, cleanup := ops[tailAt], fn.CleanupPlan[0]
+		fact := op.CollectionOptionalMoveOutV4
+		read := nominal.Take.Value.(*frontend.IndexExpr)
+		if fact == nil || fact.Choice.GuardID != "" || len(op.ReleaseUses) != 1 ||
+			op.Source != frontend.FormatPos(read.At) || fact.InitialPutID != ops[first+1].ID ||
+			fact.Slot != row.steps[0].slot || fact.Slot != row.steps[1].slot ||
+			fact.BackingBindingID != backing.ID || fact.BackingTokenID != backing.Tokens[0].TokenValueID ||
+			fact.MemberBindingID != member.ID || fact.MemberTokenID != member.Tokens[0].TokenValueID ||
+			fact.MemberDescriptor != row.leafDescriptor || fact.LeafPath != row.leafPath ||
+			fact.ResidentBindingID != resident.ID || len(resident.Tokens) != 1 ||
+			fact.ResidentTokenID != resident.Tokens[0].TokenValueID {
+			return row, false, disagree
+		}
+		use := op.ReleaseUses[0]
+		taken := byID[use.BindingID]
+		if use.Role != plir.ReleaseUseProduce || taken.ID != fact.TakenBindingID ||
+			taken.TypeName != element || taken.ValueID != "local:"+nominal.Take.Name ||
+			len(taken.Tokens) != 1 || taken.Tokens[0].TokenValueID != fact.TakenTokenID ||
+			cleanup.OwnerPath != nominal.Take.Name || cleanup.ReleaseBindingID != taken.ID ||
+			cleanup.ReleaseDescriptorID != taken.DescriptorID ||
+			cleanup.Source != "return@"+ops[returnAt].Source ||
+			!row.bindTakenObservationV4(checked, nominal, ops[tailAt+1:returnAt], *fact) ||
+			takenObservation.Default == row.steps[0].producer.size {
+			return row, false, disagree
+		}
+		row.locals.Bindings = append(row.locals.Bindings, taken.ID)
+		row.takeSite = flatOptionalTakeSiteV4{
+			id: op.ID, source: op.Source, takenBindingID: taken.ID,
+			choiceGuard: frontend.FormatPos(nominal.Branch.At),
+			targets: [2]flatOptionalReadTargetV4{
+				{index: fact.Slot, step: 0}, {index: fact.Slot, step: 1},
+			},
+		}
+		row.takenDefault = takenObservation.Default
+		row.takenDefaultAt = frontend.FormatPos(takenObservation.Result.Value.Pos())
 	}
 	row.function = fn.Name
 	row.locals.Function, row.length = fn.Name, length
@@ -663,7 +708,7 @@ func conditionalOptionalCaptureCFGV4(
 	fn plir.Function, shape semantics.NominalOptionalCollectionV4, condition string, first int,
 ) (plir.BasicBlock, bool) {
 	var entry, present, absent, join plir.BasicBlock
-	reading := shape.Observation != nil
+	reading := shape.Observation != nil || shape.TakenObservation != nil
 	if (!reading && len(fn.Blocks) != 4) || (reading && len(fn.Blocks) != 6) {
 		return join, false
 	}

@@ -29,10 +29,14 @@ type CollectionOptionalMoveOutV4 struct {
 }
 
 func nominalOptionalTakeAtV4(fn Function) int {
-	if len(fn.Ops) == 20 || len(fn.Ops) == 25 {
+	switch len(fn.Ops) {
+	case 14:
+		return 9
+	case 20, 25:
 		return 15
+	default:
+		return 6
 	}
-	return 6
 }
 
 func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
@@ -44,10 +48,18 @@ func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
 		*fn, releaseDescriptorsInPool(b.releasePool), b.releaseBindingByID,
 	)
 	takeAt := nominalOptionalTakeAtV4(*fn)
-	if !valid || fn.Ops[5].Source != sourceString(shape.Initialization[0].Put.At) ||
-		fn.Ops[takeAt].Source != sourceString(shape.Take.Value.(*frontend.IndexExpr).At) ||
+	if !valid || fn.Ops[takeAt].Source != sourceString(shape.Take.Value.(*frontend.IndexExpr).At) ||
 		!slices.Equal(fn.Ops[takeAt].Outputs, []string{"local:" + shape.Take.Name}) {
 		return fmt.Errorf("plir: %s lacks its checked nominal resident move-out", fn.Name)
+	}
+	if shape.Branch != nil {
+		if takeAt != 9 || fn.Ops[1].Source != sourceString(shape.Branch.At) ||
+			fn.Ops[6].Source != sourceString(shape.Puts[0].At) ||
+			fn.Ops[8].Source != sourceString(shape.Puts[1].At) {
+			return fmt.Errorf("plir: %s lacks its checked nominal take predecessors", fn.Name)
+		}
+	} else if takeAt == 9 || fn.Ops[5].Source != sourceString(shape.Initialization[0].Put.At) {
+		return fmt.Errorf("plir: %s lacks its checked nominal take put", fn.Name)
 	}
 	if (shape.TakeChoice != nil) != (row.Choice.GuardID != "") ||
 		shape.TakeChoice != nil && fn.Ops[takeAt-1].Source != sourceString(shape.TakeIndex.At) {
@@ -117,7 +129,12 @@ func deriveNominalOptionalMoveOutV4(
 ) (CollectionOptionalMoveOutV4, bool) {
 	var row CollectionOptionalMoveOutV4
 	bindingCount := 4
-	bounded := nominalOptionalTakeAtV4(fn) == 15
+	takeAt := nominalOptionalTakeAtV4(fn)
+	bounded, conditional := takeAt == 15, takeAt == 9
+	callAt := 1
+	if conditional {
+		bindingCount, callAt = 5, 2
+	}
 	if len(fn.Ops) == 16 || bounded {
 		bindingCount = 6
 	}
@@ -125,15 +142,15 @@ func deriveNominalOptionalMoveOutV4(
 		bindingCount = 8
 	}
 	if !fn.ExplicitMemoryRuntimeV2 || len(bindings) != bindingCount || len(fn.CleanupPlan) != 2 ||
-		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 && !bounded {
+		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 && !bounded && !conditional {
 		return row, false
 	}
-	makeOp, call, birth := fn.Ops[0], fn.Ops[1], fn.Ops[4]
-	put, take, ret := fn.Ops[5], fn.Ops[nominalOptionalTakeAtV4(fn)], fn.Ops[len(fn.Ops)-1]
+	makeOp, call, birth := fn.Ops[0], fn.Ops[callAt], fn.Ops[callAt+3]
+	put, take, ret := fn.Ops[callAt+4], fn.Ops[takeAt], fn.Ops[len(fn.Ops)-1]
 	if makeOp.Kind != OpAllocIntent || call.Kind != OpCall ||
 		call.CallDispatch != CallDispatchDirect || len(call.Inputs) != 0 ||
-		fn.Ops[2].Kind != OpAggregate || fn.Ops[3].Kind != OpAggregate ||
-		len(fn.Ops[2].ReleaseUses) != 0 || len(fn.Ops[3].ReleaseUses) != 0 ||
+		fn.Ops[callAt+1].Kind != OpAggregate || fn.Ops[callAt+2].Kind != OpAggregate ||
+		len(fn.Ops[callAt+1].ReleaseUses) != 0 || len(fn.Ops[callAt+2].ReleaseUses) != 0 ||
 		!OptionalRootInitialNominalMemberV4(birth) || len(birth.ReleaseUses) != 2 ||
 		take.Kind != OpIndexLoad || take.Note != "collection_optional_take_v4 stride:48" ||
 		take.CollectionElementReadV2 != nil || len(take.Inputs) != 2 ||
@@ -220,32 +237,71 @@ func deriveNominalOptionalMoveOutV4(
 	if bounded {
 		row.Choice, valid = deriveNominalOptionalTakeChoiceV4(fn, row, bindings, extent)
 	}
+	if conditional {
+		valid = nominalOptionalConditionalTakePredecessorsV4(fn, bindings, resident, put)
+	}
 	return row, valid
 }
 
-func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, string, bool) {
-	blockOps := func(block BasicBlock, ops []Operation) bool {
-		if len(block.Ops) != len(ops) {
+func nominalOptionalBlockOpsV4(block BasicBlock, ops []Operation) bool {
+	if len(block.Ops) != len(ops) {
+		return false
+	}
+	for i, op := range ops {
+		if block.Ops[i] != op.ID || block.ID != op.Block {
 			return false
 		}
-		for i, op := range ops {
-			if block.Ops[i] != op.ID || block.ID != op.Block {
-				return false
-			}
-		}
-		return true
 	}
+	return true
+}
+
+func nominalOptionalConditionalTakePredecessorsV4(
+	fn Function, bindings map[string]ReleaseBindingV1, resident ReleaseBindingV1, present Operation,
+) bool {
+	guard, birth, put := fn.Ops[1], fn.Ops[7], fn.Ops[8]
+	if fn.Summary == nil || !slices.Equal(fn.Summary.ParamTypes, []string{"bool"}) ||
+		len(fn.Summary.ParamNames) != 1 || guard.Kind != OpGuard ||
+		!slices.Equal(guard.Inputs, fn.Summary.ParamNames) ||
+		len(guard.Outputs) != 0 || len(guard.ReleaseUses) != 0 ||
+		birth.Note != optionalRootEmptySlotV2 || !optionalRootSlotAssignProofV2(fn, birth, bindings) {
+		return false
+	}
+	empty := bindings[birth.ReleaseUses[0].BindingID]
+	if empty.ID == resident.ID || empty.TypeName != resident.TypeName ||
+		empty.DescriptorID != resident.DescriptorID ||
+		!nominalOptionalPutProofV4(fn, put, empty, bindings) ||
+		put.CollectionElementStoreV2.Stride != 48 || put.CollectionElementStoreV2.RefillV4 != nil ||
+		put.CollectionElementStoreV2.RetirementV4 != nil ||
+		!slices.Equal(put.Inputs[:2], present.Inputs[:2]) {
+		return false
+	}
+	entry, then, join, other := fn.Blocks[0], fn.Blocks[1], fn.Blocks[2], fn.Blocks[3]
+	return entry.Entry && !entry.Exit && !then.Entry && !then.Exit && !other.Entry && !other.Exit &&
+		then.Kind == "if_then" && other.Kind == "if_else" && join.Kind == "if_join" &&
+		then.Source == guard.Source && other.Source == guard.Source && join.Source == guard.Source &&
+		len(entry.Succs) == 2 && slices.Contains(entry.Succs, then.ID) &&
+		slices.Contains(entry.Succs, other.ID) && slices.Equal(then.Succs, []string{join.ID}) &&
+		slices.Equal(other.Succs, []string{join.ID}) &&
+		nominalOptionalBlockOpsV4(entry, fn.Ops[:2]) &&
+		nominalOptionalBlockOpsV4(then, fn.Ops[2:7]) &&
+		nominalOptionalBlockOpsV4(other, fn.Ops[7:9])
+}
+
+func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, string, bool) {
 	if len(fn.Ops) == 8 {
 		_, err := strconv.ParseInt(fn.Ops[7].Inputs[0], 10, 32)
 		return "", "", err == nil && len(fn.Blocks) == 1 &&
 			fn.Blocks[0].Entry && fn.Blocks[0].Exit && len(fn.Blocks[0].Succs) == 0 &&
-			blockOps(fn.Blocks[0], fn.Ops)
+			nominalOptionalBlockOpsV4(fn.Blocks[0], fn.Ops)
 	}
-	entryAt, entryStart := 0, 0
-	if nominalOptionalTakeAtV4(fn) == 15 {
-		entryAt, entryStart = 2, 14
+	entryAt, entryStart, armAt := 0, 0, 1
+	switch nominalOptionalTakeAtV4(fn) {
+	case 9:
+		entryAt, entryStart, armAt = 2, 9, 4
+	case 15:
+		entryAt, entryStart, armAt = 2, 14, 3
 	}
-	if len(fn.Blocks) != entryAt+3 {
+	if len(fn.Blocks) != armAt+2 {
 		return "", "", false
 	}
 	at := len(fn.Ops) - 4
@@ -267,14 +323,15 @@ func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, st
 		releaseOperationValueMatches(taken.ValueID, init.Outputs[0]) {
 		return "", "", false
 	}
-	entry, then, join := fn.Blocks[entryAt], fn.Blocks[entryAt+1], fn.Blocks[entryAt+2]
+	entry, then, join := fn.Blocks[entryAt], fn.Blocks[armAt], fn.Blocks[armAt+1]
 	valid := entry.Entry == (entryAt == 0) && !entry.Exit &&
 		!then.Entry && !then.Exit && !join.Entry && join.Exit &&
 		then.Kind == "if_let_then" && join.Kind == "if_let_join" &&
 		then.Source == guard.Source && join.Source == guard.Source &&
 		slices.Equal(entry.Succs, []string{join.ID, then.ID}) &&
 		slices.Equal(then.Succs, []string{join.ID}) && len(join.Succs) == 0 &&
-		blockOps(entry, fn.Ops[entryStart:at+2]) && blockOps(then, fn.Ops[at+2:at+3]) &&
-		blockOps(join, fn.Ops[at+3:])
+		nominalOptionalBlockOpsV4(entry, fn.Ops[entryStart:at+2]) &&
+		nominalOptionalBlockOpsV4(then, fn.Ops[at+2:at+3]) &&
+		nominalOptionalBlockOpsV4(join, fn.Ops[at+3:])
 	return guard.ID, project.ID, valid
 }

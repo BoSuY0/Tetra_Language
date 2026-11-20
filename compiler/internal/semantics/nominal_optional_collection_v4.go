@@ -105,6 +105,9 @@ func nominalOptionalTakeSourceV4(
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	count := len(fn.Body)
+	if len(fn.Params) == 1 && count == 6 {
+		return nominalOptionalConditionalTakeSourceV4(fn, shape, length, module, imports)
+	}
 	if len(fn.Params) == 1 && (count == 12 || count == 14) {
 		return nominalOptionalBoundedTakeSourceV4(fn, shape, length, module, imports)
 	}
@@ -163,6 +166,41 @@ func nominalOptionalTakeSourceV4(
 		}
 	}
 	shape.TakenObservation = obs
+	return shape, true
+}
+
+func nominalOptionalConditionalTakeSourceV4(
+	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
+	module string, imports map[string]string,
+) (NominalOptionalCollectionV4, bool) {
+	shape, ok := nominalOptionalLegacySourceV4(fn.Params, fn.Body[1:2], shape, length, module, imports)
+	take, local := fn.Body[2].(*frontend.LetStmt)
+	if !ok || !local || take.Mutable || shape.SecondProducer != nil ||
+		shape.Puts[0].CompoundValue != nil || shape.Puts[1].CompoundValue != nil {
+		return NominalOptionalCollectionV4{}, false
+	}
+	typ, err := resolveTypeName(&take.Type, module, imports)
+	read, indexed := take.Value.(*frontend.IndexExpr)
+	obs := nominalOptionalScalarObservationV4(fn, shape, 3, module, imports)
+	if err != nil || typ != shape.OptionalType || !indexed ||
+		!nominalOptionalNameV4(read.Base, shape.Root.Name) || obs == nil ||
+		!nominalOptionalNameV4(obs.Guard.Value, take.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	slot, literal := nominalOptionalNumberV4(read.Index)
+	written, _ := nominalOptionalNumberV4(shape.Puts[0].Target.(*frontend.IndexExpr).Index)
+	if !literal || slot != written {
+		return NominalOptionalCollectionV4{}, false
+	}
+	names := map[string]bool{shape.Root.Name: true}
+	for _, name := range []string{fn.Params[0].Name, shape.Present.Name, shape.Second.Name,
+		take.Name, obs.Result.Name, obs.Guard.Name} {
+		if name == "" || names[name] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		names[name] = true
+	}
+	shape.Take, shape.TakenObservation = take, obs
 	return shape, true
 }
 

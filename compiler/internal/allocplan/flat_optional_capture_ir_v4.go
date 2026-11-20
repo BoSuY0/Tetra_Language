@@ -298,8 +298,10 @@ func (row flatOptionalCaptureV4) matchesPath(
 	if taking {
 		choiceGuard, targets = row.takeSite.choiceGuard, row.takeSite.targets
 	}
-	choosing := choiceGuard != ""
+	choosing := choiceGuard != "" && !row.conditional
 	choosingTake := taking && choosing
+	conditionalTake := taking && row.conditional
+	takingNone := conditionalTake && !onTrue
 	if row.conditional || choosing {
 		locals[fn.SourceValueBaseLocal] = atom(flatOptionalBoolParamV4)
 	}
@@ -373,7 +375,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 		}
 	}
 	target := targets[0]
-	if choosing && !onTrue {
+	if (choosing || conditionalTake) && !onTrue {
 		target = targets[1]
 		if choosingTake {
 			path = 1
@@ -425,6 +427,12 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if reading && (row.conditional || plannedRead.kind == flatOptionalSlotNoneV4) &&
 				frontend.FormatPos(op.Pos) == row.read.defaultSource {
 				if value.literal != row.read.defaultValue {
+					return false
+				}
+				value.kind = flatOptionalScalarDefaultV4
+			}
+			if takingNone && frontend.FormatPos(op.Pos) == row.takenDefaultAt {
+				if value.literal != row.takenDefault {
 					return false
 				}
 				value.kind = flatOptionalScalarDefaultV4
@@ -606,7 +614,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			stack = append(stack, resident[:]...)
 			stage = flatOptionalObservedV4
 		case ir.IRCollectionTakeV1:
-			if choosingTake && (!choiceTaken || op.ProofID != "") {
+			if choosingTake && !choiceTaken || (choosingTake || conditionalTake) && op.ProofID != "" {
 				return false
 			}
 			if !taking || stage != flatOptionalReadyV4 || cursor != takeAt ||
@@ -618,13 +626,19 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 			slot := pop()
 			if slot != wantIndex || pop() != length || pop() != pointer ||
-				resident[0].kind != flatOptionalMemberV4 ||
-				resident[0].step != target.step ||
-				residentToken.kind != flatOptionalMemberTokenV4 ||
-				residentToken.step != resident[0].step ||
-				resident[2] != number(1) ||
 				!slots.take(row.steps[target.step].transitions[path], slot.literal, op.ReleaseProducePlan) ||
 				slots.moved != plannedSlots.moved {
+				return false
+			}
+			if takingNone {
+				if slots.moved.source.kind != flatOptionalSlotNoneV4 || residentToken != number(0) ||
+					resident != [3]flatOptionalValueV4{number(0), number(0), number(0)} {
+					return false
+				}
+			} else if slots.moved.source.kind != flatOptionalSlotPresentV4 ||
+				resident[0].kind != flatOptionalMemberV4 || resident[0].step != target.step ||
+				residentToken.kind != flatOptionalMemberTokenV4 ||
+				residentToken.step != resident[0].step || resident[2] != number(1) {
 				return false
 			}
 			takenIndex = slot
@@ -739,9 +753,12 @@ func (row flatOptionalCaptureV4) matchesPath(
 							return false
 						}
 						choiceTaken = true
-					} else if selected {
-						return false
 					} else {
+						if selected || conditionalTake && (cursor != path ||
+							frontend.FormatPos(op.Pos) != choiceGuard ||
+							!bindFlatOptionalReplaySiteV4(&sites.choice, pc)) {
+							return false
+						}
 						selected = true
 					}
 					take = !onTrue
@@ -764,16 +781,21 @@ func (row flatOptionalCaptureV4) matchesPath(
 							!bindFlatOptionalReplaySiteV4(&sites.guard, pc) {
 							return false
 						}
-						takenReadJoin, take = destination, false
+						takenReadJoin, take = destination, condition.literal == 0
 						break
 					}
 					if destination != pc+4 || fn.Instrs[pc-1].Kind != ir.IRLoadLocal ||
 						fn.Instrs[pc-1].Local != mapping.Taken+2 ||
 						!bindFlatOptionalReplaySiteV4(&sites.takenCleanup, pc) ||
-						row.takenGuard != "" && (!takenProjected || pc <= takenReadJoin) {
+						row.takenGuard != "" &&
+							(takenReadJoin < 0 || pc <= takenReadJoin || takenProjected == takingNone) {
 						return false
 					}
-					stage, takenSkip, take = flatOptionalTakenGuardedV4, destination, false
+					if condition.literal == 0 {
+						stage, take = flatOptionalTakenReleasedV4, true
+					} else {
+						stage, takenSkip, take = flatOptionalTakenGuardedV4, destination, false
+					}
 				default:
 					return false
 				}
@@ -783,7 +805,11 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 		case ir.IRReturn:
 			want := number(row.result)
-			if row.takenProjection != "" {
+			if takingNone {
+				want = flatOptionalValueV4{
+					kind: flatOptionalScalarDefaultV4, literal: row.takenDefault,
+				}
+			} else if row.takenProjection != "" {
 				if !takenProjected {
 					return false
 				}

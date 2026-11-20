@@ -319,6 +319,60 @@ func main() -> Int uses alloc, mem:
 	requireNominalOptionalCollectionNativeExitV4(t, source, 2, 7)
 }
 
+func TestNominalOptionalConditionalTakeNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(1)
+    if flag:
+        let present: Packet? = Packet(bytes: fresh())
+        items[0] = present
+    else:
+        let empty: Packet? = none
+        items[0] = empty
+    let taken: Packet? = items[0]
+    var length: Int = 3
+    if let view = taken:
+        length = view.bytes.len
+    return length
+func main() -> Int uses alloc, mem, capability, io:
+    unsafe:
+        let cap: cap.io = core.cap_io()
+        return take_slot(core.fs_exists(%q, cap))
+`
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux x64 Memory V2")
+	}
+	for _, route := range []struct {
+		name   string
+		policy compiler.MemoryRuntimePolicy
+	}{
+		{"auto", compiler.MemoryRuntimeAuto},
+		{"v2", compiler.MemoryRuntimeV2},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			dir := t.TempDir()
+			selector := filepath.Join(dir, "select-present")
+			input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "take-slot")
+			if err := os.WriteFile(input, []byte(fmt.Sprintf(source, selector)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			buildNominalOptionalCollectionNativeV4(t, input, output, route.name, route.policy)
+			t.Run("none", func(t *testing.T) {
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 3, 1)
+			})
+			t.Run("present", func(t *testing.T) {
+				if err := os.WriteFile(selector, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 7, 2)
+			})
+		})
+	}
+}
+
 func TestNominalOptionalConditionalObservationNativeV4(t *testing.T) {
 	const source = `struct Packet:
     bytes: []u8

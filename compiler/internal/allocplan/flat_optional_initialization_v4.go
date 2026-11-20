@@ -301,23 +301,7 @@ func flatOptionalInitializationSourceV4(
 			}
 			row.takeSite.targets[i] = target
 		}
-		if obs := shape.TakenObservation; obs != nil {
-			init, guard, project := ops[at], ops[at+1], ops[at+2]
-			binder := checked.Locals[obs.Guard.Name]
-			if binder.TypeName+"?" != shape.OptionalType || binder.SlotCount != 2 ||
-				binder.Mutable || checked.Locals[obs.Guard.ValueLocal].TypeName != element ||
-				checked.Locals[obs.Result.Name].TypeName != "i32" ||
-				init.Source != frontend.FormatPos(obs.Result.At) ||
-				!slices.Equal(init.Inputs, []string{strconv.Itoa(int(obs.Default))}) ||
-				!slices.Equal(init.Outputs, []string{obs.Result.Name}) ||
-				guard.Source != frontend.FormatPos(obs.Guard.At) ||
-				!slices.Equal(guard.Outputs, []string{obs.Guard.Name}) ||
-				guard.ID != fact.ObservationGuardID || project.ID != fact.ObservationProjectID ||
-				project.Source != frontend.FormatPos(obs.Assign.At) {
-				return row, false, disagree
-			}
-			row.takenGuard, row.takenProjection = guard.Source, frontend.FormatPos(obs.Projection.At)
-		} else if fact.ObservationGuardID != "" || fact.ObservationProjectID != "" {
+		if !row.bindTakenObservationV4(checked, shape, ops[at:at+tail-1], *fact) {
 			return row, false, disagree
 		}
 	}
@@ -384,6 +368,32 @@ func flatOptionalInitializationSourceV4(
 		}
 	}
 	return row, true, nil
+}
+
+func (row *flatOptionalCaptureV4) bindTakenObservationV4(
+	checked *semantics.CheckedFunc, shape semantics.NominalOptionalCollectionV4,
+	ops []plir.Operation, fact plir.CollectionOptionalMoveOutV4,
+) bool {
+	obs := shape.TakenObservation
+	if obs == nil {
+		return fact.ObservationGuardID == "" && fact.ObservationProjectID == ""
+	}
+	init, guard, project := ops[0], ops[1], ops[2]
+	binder := checked.Locals[obs.Guard.Name]
+	if binder.TypeName+"?" != shape.OptionalType || binder.SlotCount != 2 ||
+		binder.Mutable || checked.Locals[obs.Guard.ValueLocal].TypeName != shape.OptionalType ||
+		checked.Locals[obs.Result.Name].TypeName != "i32" ||
+		init.Source != frontend.FormatPos(obs.Result.At) ||
+		!slices.Equal(init.Inputs, []string{strconv.Itoa(int(obs.Default))}) ||
+		!slices.Equal(init.Outputs, []string{obs.Result.Name}) ||
+		guard.Source != frontend.FormatPos(obs.Guard.At) ||
+		!slices.Equal(guard.Outputs, []string{obs.Guard.Name}) ||
+		guard.ID != fact.ObservationGuardID || project.ID != fact.ObservationProjectID ||
+		project.Source != frontend.FormatPos(obs.Assign.At) {
+		return false
+	}
+	row.takenGuard, row.takenProjection = guard.Source, frontend.FormatPos(obs.Projection.At)
+	return true
 }
 
 func (row *flatOptionalCaptureV4) bindObservationV4(

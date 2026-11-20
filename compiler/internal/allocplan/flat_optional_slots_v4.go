@@ -41,13 +41,24 @@ func (s *flatOptionalSlotsV4) take(
 ) bool {
 	cell := s.cells[index]
 	if s.backing == "" || s.backing != step.backing || index != step.index ||
-		index < 0 || index >= s.length || cell != step.after ||
-		cell.kind != flatOptionalSlotPresentV4 || !s.members[cell.member.BindingID] ||
+		index < 0 || index >= s.length || cell != step.after || cell.put.PlanID == "" ||
 		ref.PlanID == "" || s.moved.ref.PlanID != "" {
 		return false
 	}
+	switch cell.kind {
+	case flatOptionalSlotPresentV4:
+		if !s.members[cell.member.BindingID] {
+			return false
+		}
+		delete(s.members, cell.member.BindingID)
+	case flatOptionalSlotNoneV4:
+		if cell.member != (ir.IRReleasePlanRefV1{}) {
+			return false
+		}
+	default:
+		return false
+	}
 	delete(s.cells, index)
-	delete(s.members, cell.member.BindingID)
 	s.moved = flatOptionalMovedSlotV4{ref: ref, source: cell, index: index}
 	return true
 }
@@ -111,9 +122,9 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 	site := row.takeSite
 	taking := site.id != ""
 	refills := row.refill.TakeID != ""
-	chooses := site.choiceGuard != ""
+	chooses := site.choiceGuard != "" && !row.conditional
 	targets := site.targets[:1]
-	if chooses {
+	if chooses || row.conditional {
 		targets = site.targets[:]
 	}
 	initialWrites := len(targets)
@@ -122,8 +133,8 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 		if refills {
 			count++
 		}
-		if len(row.steps) != count || row.conditional || replaces || row.read.source != "" ||
-			chooses && row.takenGuard == "" {
+		if len(row.steps) != count || replaces || row.read.source != "" ||
+			(chooses || row.conditional) && row.takenGuard == "" || row.conditional && refills {
 			return false
 		}
 	} else if refills {
@@ -173,8 +184,9 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			}
 			step.transitions[path] = transition
 		}
-		if taking && i+1 == initialWrites {
-			for path, target := range targets {
+		if taking && (row.conditional || i+1 == initialWrites) {
+			for path := firstPath; path < endPath; path++ {
+				target := targets[path]
 				if target.step >= initialWrites || !row.terminalSlots[path].take(
 					row.steps[target.step].transitions[path], target.index, row.take,
 				) {
