@@ -312,6 +312,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 			path, cursor, end = 1, 1, 2
 		}
 	}
+	plannedSlots := row.terminalSlots[path]
+	plannedRead := plannedSlots.cells[row.read.index]
 	for pc := 0; pc < len(fn.Instrs); pc++ {
 		op := &fn.Instrs[pc]
 		passed[pc] = true
@@ -328,7 +330,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 		switch op.Kind {
 		case ir.IRConstI32:
 			value := number(int32(op.Imm))
-			if reading && row.conditional && frontend.FormatPos(op.Pos) == row.read.defaultSource {
+			if reading && (row.conditional || plannedRead.kind == flatOptionalSlotNoneV4) &&
+				frontend.FormatPos(op.Pos) == row.read.defaultSource {
 				if value.literal != row.read.defaultValue {
 					return false
 				}
@@ -454,19 +457,18 @@ func (row flatOptionalCaptureV4) matchesPath(
 				return false
 			}
 			cell := slots.cells[slot.literal]
-			if cell != row.terminalSlots[path].cells[slot.literal] {
+			if cell != plannedRead {
 				return false
 			}
 			switch cell.kind {
 			case flatOptionalSlotPresentV4:
-				if !present || resident[0].kind != flatOptionalMemberV4 ||
+				if resident[0].kind != flatOptionalMemberV4 || resident[0].step != row.read.step ||
 					resident[1].kind != flatOptionalLiteralV4 || resident[2] != number(1) {
 					return false
 				}
-				resident[1].kind = flatOptionalObservedLengthV4
+				resident[1].kind, resident[1].step = flatOptionalObservedLengthV4, resident[0].step
 			case flatOptionalSlotNoneV4:
-				if !row.conditional || present ||
-					resident != [3]flatOptionalValueV4{number(0), number(0), number(0)} {
+				if resident != [3]flatOptionalValueV4{number(0), number(0), number(0)} {
 					return false
 				}
 				resident[0].kind, resident[1].kind = flatOptionalInactiveViewV4, flatOptionalInactiveViewV4
@@ -499,10 +501,10 @@ func (row flatOptionalCaptureV4) matchesPath(
 					!bindFlatOptionalReplaySiteV4(&sites.cleanup, pc) {
 					return false
 				}
-				expected := row.terminalSlots[path]
-				if slots.backing != expected.backing || slots.length != expected.length ||
-					!maps.Equal(slots.cells, expected.cells) ||
-					!maps.Equal(slots.members, expected.members) || op.ReleasePlan.BindingID != slots.backing {
+				if slots.backing != plannedSlots.backing || slots.length != plannedSlots.length ||
+					!maps.Equal(slots.cells, plannedSlots.cells) ||
+					!maps.Equal(slots.members, plannedSlots.members) ||
+					op.ReleasePlan.BindingID != slots.backing {
 					return false
 				}
 				next = flatOptionalContentsDroppedV4
@@ -564,12 +566,15 @@ func (row flatOptionalCaptureV4) matchesPath(
 		case ir.IRReturn:
 			want := number(row.result)
 			if reading {
-				if present {
-					want.kind = flatOptionalObservedLengthV4
-				} else {
+				switch plannedRead.kind {
+				case flatOptionalSlotPresentV4:
+					want.kind, want.step = flatOptionalObservedLengthV4, row.read.step
+				case flatOptionalSlotNoneV4:
 					want = flatOptionalValueV4{
 						kind: flatOptionalScalarDefaultV4, literal: row.read.defaultValue,
 					}
+				default:
+					return false
 				}
 			}
 			if stage != flatOptionalBackingReleasedV4 || len(stack) != 1 ||

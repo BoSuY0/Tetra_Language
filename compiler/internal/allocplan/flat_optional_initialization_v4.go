@@ -183,12 +183,14 @@ func flatOptionalInitializationSourceV4(
 		return row, false, disagree
 	}
 	if observation := shape.Observation; observation != nil {
-		if len(fn.Blocks) != 3 || len(row.steps) != 1 || row.steps[0].producer.callee == "" ||
-			row.steps[0].slot != observation.Index ||
+		step := slices.IndexFunc(row.steps, func(step flatOptionalStepV4) bool {
+			return step.slot == observation.Index
+		})
+		if len(fn.Blocks) != 3 || step < 0 ||
 			!flatOptionalObservationPLIRV4(checked, fn, shape, backing, fn.Blocks[0], at) {
 			return row, false, errors.New("checked nominal observation disagrees with verified read")
 		}
-		row.bindObservationV4(observation)
+		row.bindObservationV4(observation, step)
 	} else {
 		if at != len(ops)-1 || len(fn.Blocks) != 1 {
 			return row, false, disagree
@@ -204,13 +206,15 @@ func flatOptionalInitializationSourceV4(
 	return row, true, nil
 }
 
-func (row *flatOptionalCaptureV4) bindObservationV4(obs *semantics.NominalOptionalObservationV4) {
+func (row *flatOptionalCaptureV4) bindObservationV4(
+	obs *semantics.NominalOptionalObservationV4, step int,
+) {
 	row.read = flatOptionalReadV4{
 		source: frontend.FormatPos(obs.Read.At), guard: frontend.FormatPos(obs.Guard.At),
 		defaultSource: frontend.FormatPos(obs.Result.Value.Pos()), index: obs.Index,
-		defaultValue: obs.Default,
+		defaultValue: obs.Default, step: step,
 	}
-	row.result = row.steps[0].producer.size
+	row.result = row.steps[step].producer.size
 }
 
 func flatOptionalObservationPLIRV4(

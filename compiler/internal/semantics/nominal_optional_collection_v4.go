@@ -197,14 +197,15 @@ func nominalOptionalObservationSourceV4(
 	fn *frontend.FuncDecl, root NominalOptionalCollectionV4, length int32,
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
-	resultAt := 3
+	count := len(fn.Body)
 	switch {
-	case len(fn.Params) == 0 && len(fn.Body) == 6:
-	case len(fn.Params) == 1 && len(fn.Body) == 5:
-		resultAt = 2
+	case len(fn.Params) == 0 && count >= 6 && count%2 == 0 &&
+		int64((count-4)/2) <= int64(length):
+	case len(fn.Params) == 1 && count == 5:
 	default:
 		return NominalOptionalCollectionV4{}, false
 	}
+	resultAt := count - 3
 	result, local := fn.Body[resultAt].(*frontend.LetStmt)
 	guard, branch := fn.Body[resultAt+1].(*frontend.IfLetStmt)
 	if !local || !result.Mutable || result.Name == root.Root.Name || !branch ||
@@ -236,9 +237,17 @@ func nominalOptionalObservationSourceV4(
 	if len(fn.Params) == 0 {
 		var ok bool
 		shape, ok = nominalOptionalInitializationV4(root, body, length, module, imports)
-		if !ok || shape.Initialization[0].Producer == nil || shape.Initialization[0].Index != index ||
-			shape.Initialization[0].Local.Name == result.Name ||
-			shape.Initialization[0].Local.Name == guard.Name {
+		if !ok || len(shape.Initialization) == 1 && shape.Initialization[0].Producer == nil {
+			return NominalOptionalCollectionV4{}, false
+		}
+		written := false
+		for _, site := range shape.Initialization {
+			if site.Local.Name == result.Name || site.Local.Name == guard.Name {
+				return NominalOptionalCollectionV4{}, false
+			}
+			written = written || site.Index == index
+		}
+		if !written {
 			return NominalOptionalCollectionV4{}, false
 		}
 	} else {

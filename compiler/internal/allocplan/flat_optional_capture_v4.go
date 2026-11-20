@@ -58,6 +58,7 @@ type flatOptionalStepV4 struct {
 type flatOptionalReadV4 struct {
 	source, guard, defaultSource string
 	index, defaultValue          int32
+	step                         int
 }
 
 type flatOptionalCaptureV4 struct {
@@ -559,7 +560,7 @@ func flatOptionalCaptureSourceV4(
 			!flatOptionalObservationPLIRV4(checked, fn, nominal, backing, initJoin, tailAt) {
 			return row, false, errors.New("checked conditional observation disagrees with verified read")
 		}
-		row.bindObservationV4(observation)
+		row.bindObservationV4(observation, 0)
 	}
 	row.function = fn.Name
 	row.locals.Function, row.length = fn.Name, length
