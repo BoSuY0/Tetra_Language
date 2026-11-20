@@ -56,8 +56,8 @@ type flatOptionalStepV4 struct {
 }
 
 type flatOptionalReadV4 struct {
-	source, guard string
-	index         int32
+	source, guard, defaultSource string
+	index, defaultValue          int32
 }
 
 type flatOptionalCaptureV4 struct {
@@ -333,16 +333,21 @@ func flatOptionalCaptureSourceV4(
 	if !lengthOK || length < 2 && !row.conditional && !nominal.Retires || length > 2147483647/48 {
 		return row, false, nil
 	}
-	sub, subtract := ret.Value.(*frontend.BinaryExpr)
-	if !subtract || sub.Op != frontend.TokenMinus {
+	observation := nominal.Observation
+	if observation == nil {
+		sub, subtract := ret.Value.(*frontend.BinaryExpr)
+		if !subtract || sub.Op != frontend.TokenMinus {
+			return row, false, nil
+		}
+		field, fieldOK := sub.Left.(*frontend.FieldAccessExpr)
+		tail, tailOK := flatOptionalConstV4(sub.Right)
+		if !fieldOK || field.Field != "len" || !flatOptionalNameV4(field.Base, root.Name) || !tailOK {
+			return row, false, nil
+		}
+		row.result = length - tail
+	} else if !row.conditional || hasIncoming || length != 1 {
 		return row, false, nil
 	}
-	field, fieldOK := sub.Left.(*frontend.FieldAccessExpr)
-	tail, tailOK := flatOptionalConstV4(sub.Right)
-	if !fieldOK || field.Field != "len" || !flatOptionalNameV4(field.Base, root.Name) || !tailOK {
-		return row, false, nil
-	}
-	row.result = length - tail
 	for i, source := range [2]string{present.Name, empty.Name} {
 		put := puts[i]
 		if put == nil || !flatOptionalNameV4(put.Value, source) {
@@ -401,11 +406,20 @@ func flatOptionalCaptureSourceV4(
 	if hasIncoming {
 		bindingCount++
 	}
-	if len(ops) != second+3 {
+	tailAt, returnAt := second+2, second+2
+	if observation != nil {
+		returnAt += 4
+	}
+	if len(ops) != returnAt+1 {
 		return row, false, disagree
 	}
+	var initJoin plir.BasicBlock
 	if row.conditional {
-		if !conditionalOptionalCaptureCFGV4(fn, nominal, checked.Decl.Params[0].Name, first) {
+		var ok bool
+		initJoin, ok = conditionalOptionalCaptureCFGV4(
+			fn, nominal, checked.Decl.Params[0].Name, first,
+		)
+		if !ok {
 			return row, false, disagree
 		}
 	} else if len(fn.Blocks) != 1 || len(fn.Blocks[0].Ops) != len(ops) ||
@@ -421,7 +435,7 @@ func flatOptionalCaptureSourceV4(
 	if !row.bindLayoutV4(program.Types[rootType], element, isNominal) {
 		return row, false, disagree
 	}
-	if ops[0].Kind != plir.OpAllocIntent || ops[second+2].Kind != plir.OpReturn ||
+	if ops[0].Kind != plir.OpAllocIntent || ops[returnAt].Kind != plir.OpReturn ||
 		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
 		len(fn.CleanupPlan) != 1 || len(fn.ReleaseBindings) != bindingCount {
 		return row, false, disagree
@@ -497,7 +511,7 @@ func flatOptionalCaptureSourceV4(
 		fn.CleanupPlan[0].ReleaseBindingID != backing.ID ||
 		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID ||
 		(row.conditional || nominal.Retires || hasIncoming) &&
-			fn.CleanupPlan[0].Source != "return@"+ops[second+2].Source {
+			fn.CleanupPlan[0].Source != "return@"+ops[returnAt].Source {
 		return row, false, disagree
 	}
 	if len(ops[first].ReleaseUses) != 2 || ops[first].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
@@ -539,6 +553,13 @@ func flatOptionalCaptureSourceV4(
 		if row.retirement != want {
 			return row, false, disagree
 		}
+	}
+	if observation != nil {
+		if row.steps[0].slot != observation.Index ||
+			!flatOptionalObservationPLIRV4(checked, fn, nominal, backing, initJoin, tailAt) {
+			return row, false, errors.New("checked conditional observation disagrees with verified read")
+		}
+		row.bindObservationV4(observation)
 	}
 	row.function = fn.Name
 	row.locals.Function, row.length = fn.Name, length
@@ -616,9 +637,11 @@ func flatOptionalProducerSourceV4(
 
 func conditionalOptionalCaptureCFGV4(
 	fn plir.Function, shape semantics.NominalOptionalCollectionV4, condition string, first int,
-) bool {
-	if len(fn.Blocks) != 4 {
-		return false
+) (plir.BasicBlock, bool) {
+	var entry, present, absent, join plir.BasicBlock
+	reading := shape.Observation != nil
+	if (!reading && len(fn.Blocks) != 4) || (reading && len(fn.Blocks) != 6) {
+		return join, false
 	}
 	ops := fn.Ops
 	guard := ops[1]
@@ -627,10 +650,9 @@ func conditionalOptionalCaptureCFGV4(
 		!slices.Equal(guard.Inputs, []string{condition}) ||
 		ops[first+1].Source != frontend.FormatPos(shape.Puts[0].At) ||
 		ops[first+3].Source != frontend.FormatPos(shape.Puts[1].At) ||
-		ops[first+4].Source != frontend.FormatPos(shape.Return.At) {
-		return false
+		ops[len(ops)-1].Source != frontend.FormatPos(shape.Return.At) {
+		return join, false
 	}
-	var entry, present, absent, join plir.BasicBlock
 	for _, block := range fn.Blocks {
 		switch {
 		case block.Entry:
@@ -644,32 +666,19 @@ func conditionalOptionalCaptureCFGV4(
 		}
 	}
 	if entry.ID == "" || present.ID == "" || absent.ID == "" || join.ID == "" ||
-		entry.Exit || present.Exit || absent.Exit || !join.Exit ||
+		entry.Exit || present.Exit || absent.Exit || join.Exit == reading ||
 		present.Source != branchSource || absent.Source != branchSource ||
 		join.Source != branchSource ||
 		len(entry.Succs) != 2 || !slices.Contains(entry.Succs, present.ID) ||
 		!slices.Contains(entry.Succs, absent.ID) ||
 		!slices.Equal(present.Succs, []string{join.ID}) ||
-		!slices.Equal(absent.Succs, []string{join.ID}) || len(join.Succs) != 0 {
-		return false
+		!slices.Equal(absent.Succs, []string{join.ID}) {
+		return join, false
 	}
-	for _, sequence := range []struct {
-		block plir.BasicBlock
-		ops   []plir.Operation
-	}{
-		{entry, ops[:2]}, {present, ops[2 : first+2]},
-		{absent, ops[first+2 : first+4]}, {join, ops[first+4:]},
-	} {
-		if len(sequence.block.Ops) != len(sequence.ops) {
-			return false
-		}
-		for i, op := range sequence.ops {
-			if op.ID != sequence.block.Ops[i] || op.Block != sequence.block.ID {
-				return false
-			}
-		}
-	}
-	return true
+	return join, flatOptionalBlockOpsV4(entry, ops[:2]) &&
+		flatOptionalBlockOpsV4(present, ops[2:first+2]) &&
+		flatOptionalBlockOpsV4(absent, ops[first+2:first+4]) &&
+		(reading || len(join.Succs) == 0 && flatOptionalBlockOpsV4(join, ops[first+4:]))
 }
 
 func flatOptionalMemoryOnlyABIV4(abi *callabi.LinuxX64CallABIV3, params, values, tokens int) bool {

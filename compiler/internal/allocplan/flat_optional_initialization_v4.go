@@ -183,17 +183,12 @@ func flatOptionalInitializationSourceV4(
 		return row, false, disagree
 	}
 	if observation := shape.Observation; observation != nil {
-		if len(row.steps) != 1 || row.steps[0].producer.callee == "" ||
+		if len(fn.Blocks) != 3 || len(row.steps) != 1 || row.steps[0].producer.callee == "" ||
 			row.steps[0].slot != observation.Index ||
-			!flatOptionalObservationPLIRV4(checked, fn, shape, backing, at) {
+			!flatOptionalObservationPLIRV4(checked, fn, shape, backing, fn.Blocks[0], at) {
 			return row, false, errors.New("checked nominal observation disagrees with verified read")
 		}
-		row.read = flatOptionalReadV4{
-			source: frontend.FormatPos(observation.Read.At),
-			guard:  frontend.FormatPos(observation.Guard.At),
-			index:  observation.Index,
-		}
-		row.result = row.steps[0].producer.size
+		row.bindObservationV4(observation)
 	} else {
 		if at != len(ops)-1 || len(fn.Blocks) != 1 {
 			return row, false, disagree
@@ -209,13 +204,22 @@ func flatOptionalInitializationSourceV4(
 	return row, true, nil
 }
 
+func (row *flatOptionalCaptureV4) bindObservationV4(obs *semantics.NominalOptionalObservationV4) {
+	row.read = flatOptionalReadV4{
+		source: frontend.FormatPos(obs.Read.At), guard: frontend.FormatPos(obs.Guard.At),
+		defaultSource: frontend.FormatPos(obs.Result.Value.Pos()), index: obs.Index,
+		defaultValue: obs.Default,
+	}
+	row.result = row.steps[0].producer.size
+}
+
 func flatOptionalObservationPLIRV4(
 	checked *semantics.CheckedFunc, fn plir.Function, shape semantics.NominalOptionalCollectionV4,
-	backing plir.ReleaseBindingV1, at int,
+	backing plir.ReleaseBindingV1, entry plir.BasicBlock, at int,
 ) bool {
 	obs := shape.Observation
 	binder := checked.Locals[obs.Guard.Name]
-	if len(fn.Ops) != at+5 || len(fn.Blocks) != 3 ||
+	if len(fn.Ops) != at+5 ||
 		checked.Locals[obs.Result.Name].TypeName != "i32" ||
 		checked.Locals[obs.Guard.ValueLocal].TypeName != shape.OptionalType ||
 		binder.TypeName+"?" != shape.OptionalType || binder.SlotCount != 2 || binder.Mutable {
@@ -239,16 +243,21 @@ func flatOptionalObservationPLIRV4(
 		project.Kind != plir.OpAssign || project.Source != frontend.FormatPos(obs.Assign.At) ||
 		!slices.Equal(project.Inputs, []string{obs.Guard.Name + "." + shape.Member + ".len"}) ||
 		!slices.Equal(project.Outputs, result) || len(project.ReleaseUses) != 0 ||
-		!slices.Equal(ret.Inputs, result) {
+		!slices.Equal(ret.Inputs, result) || len(ret.ReleaseUses) != 0 {
 		return false
 	}
-	entry, then, join := fn.Blocks[0], fn.Blocks[1], fn.Blocks[2]
-	return entry.Entry && !entry.Exit && !then.Entry && !then.Exit && !join.Entry && join.Exit &&
+	entryStart := 0
+	if shape.Branch != nil {
+		entryStart = at
+	}
+	then, join := fn.Blocks[len(fn.Blocks)-2], fn.Blocks[len(fn.Blocks)-1]
+	return entry.Entry == (entryStart == 0) && !entry.Exit &&
+		!then.Entry && !then.Exit && !join.Entry && join.Exit &&
 		then.Kind == "if_let_then" && join.Kind == "if_let_join" &&
 		then.Source == guard.Source && join.Source == guard.Source &&
 		slices.Equal(entry.Succs, []string{join.ID, then.ID}) &&
 		slices.Equal(then.Succs, []string{join.ID}) && len(join.Succs) == 0 &&
-		flatOptionalBlockOpsV4(entry, fn.Ops[:at+3]) &&
+		flatOptionalBlockOpsV4(entry, fn.Ops[entryStart:at+3]) &&
 		flatOptionalBlockOpsV4(then, fn.Ops[at+3:at+4]) &&
 		flatOptionalBlockOpsV4(join, fn.Ops[at+4:])
 }

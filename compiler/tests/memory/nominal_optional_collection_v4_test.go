@@ -167,6 +167,43 @@ func main() -> Int uses alloc, mem:
 	requireNominalOptionalCollectionNativeExitV4(t, source, 2, 7)
 }
 
+func TestNominalOptionalConditionalObservationNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func read_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(1)
+    if flag:
+        let present: Packet? = Packet(bytes: fresh())
+        items[0] = present
+    else:
+        let empty: Packet? = none
+        items[0] = empty
+    var length: Int = 3
+    if let view = items[0]:
+        length = view.bytes.len
+    return length
+func main() -> Int uses alloc, mem:
+    return read_slot(%t)
+`
+	for _, path := range []struct {
+		name   string
+		flag   bool
+		owners uint64
+		exit   int
+	}{
+		{"present", true, 2, 7},
+		{"none", false, 1, 3},
+	} {
+		t.Run(path.name, func(t *testing.T) {
+			requireNominalOptionalCollectionNativeExitV4(
+				t, fmt.Sprintf(source, path.flag), path.owners, path.exit,
+			)
+		})
+	}
+}
+
 func requireNominalOptionalCollectionNativeV4(t *testing.T, source string, owners uint64) {
 	t.Helper()
 	requireNominalOptionalCollectionNativeExitV4(t, source, owners, 0)

@@ -464,6 +464,69 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing nominal optional observation")
 }
 
+func TestNominalOptionalConditionalObservationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func read_slot(flag: Bool) -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    if flag:
+        let present: Box? = Box(member: fresh())
+        a[0] = present
+    else:
+        let empty: Box? = none
+        a[0] = empty
+    var length: Int = 3
+    if let view = a[0]:
+        length = view.member.len
+    return length
+func main() -> Int uses alloc, mem:
+    let present: Int = read_slot(true)
+    let absent: Int = read_slot(false)
+    return present + absent
+`
+	state := checkOptionalCaptureFinalIRWithTagsV4(t, source, "read_slot", 2, 2)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("read_slot")
+	if len(ids) != 5 || ids[4] != "" {
+		t.Fatalf("expected the backing, one member and two guarded claims: %v", ids)
+	}
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "read_slot" {
+			continue
+		}
+		if len(fn.ReleaseBindings) != 4 || len(fn.CleanupPlan) != 1 ||
+			fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected only original backing cleanup, with no read owner")
+		}
+		var transfers []string
+		read := false
+		for _, op := range fn.Ops {
+			if op.CollectionElementStoreV2 != nil {
+				if read || len(op.Inputs) != 3 || !slices.Equal(op.Inputs[:2], []string{"a", "0"}) ||
+					op.CollectionElementStoreV2.RetirementV4 != nil ||
+					len(op.ReleaseUses) != 1 || op.ReleaseUses[0].Role != plir.ReleaseUseTransfer {
+					t.Fatal("expected one initialization to the same slot from each arm")
+				}
+				transfers = append(transfers, op.ReleaseUses[0].BindingID)
+			}
+			if op.CollectionElementReadV2 != nil {
+				if read || !slices.Equal(transfers, []string{ids[2], ids[3]}) ||
+					op.Kind != plir.OpIndexLoad || !slices.Equal(op.Inputs, []string{"a", "0"}) ||
+					len(op.Outputs) != 0 || len(op.ReleaseUses) != 0 {
+					t.Fatal("expected one non-owning read after both verified predecessors")
+				}
+				read = true
+			}
+		}
+		if !read {
+			t.Fatal("missing joined observation")
+		}
+		return
+	}
+	t.Fatal("missing conditional nominal observation capture")
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
 ) *memorypipeline.State {

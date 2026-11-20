@@ -69,7 +69,10 @@ func NominalOptionalCollectionSourceV4(
 	if _, ok := nominalOptionalNumberV4(sub.Right); !ok {
 		return NominalOptionalCollectionV4{}, false
 	}
-	if legacy, ok := nominalOptionalLegacySourceV4(fn, shape, length, module, imports); ok {
+	body := fn.Body[1 : len(fn.Body)-1]
+	if legacy, ok := nominalOptionalLegacySourceV4(
+		fn.Params, body, shape, length, module, imports,
+	); ok {
 		return legacy, true
 	}
 	if len(fn.Params) == 0 && len(fn.Body)%2 == 0 &&
@@ -82,19 +85,19 @@ func NominalOptionalCollectionSourceV4(
 }
 
 func nominalOptionalLegacySourceV4(
-	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
+	params []frontend.ParamDecl, body []frontend.Stmt, shape NominalOptionalCollectionV4, length int32,
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	var branch *frontend.IfStmt
 	var arms [2][]frontend.Stmt
 	switch {
-	case len(fn.Params) == 0 && len(fn.Body) == 6:
-		arms = [2][]frontend.Stmt{fn.Body[1:3], fn.Body[3:5]}
-	case len(fn.Params) == 1 && len(fn.Body) == 3:
-		param := fn.Params[0]
+	case len(params) == 0 && len(body) == 4:
+		arms = [2][]frontend.Stmt{body[:2], body[2:]}
+	case len(params) == 1 && len(body) == 1:
+		param := params[0]
 		typeName, err := resolveTypeName(&param.Type, module, imports)
 		var ok bool
-		branch, ok = fn.Body[1].(*frontend.IfStmt)
+		branch, ok = body[0].(*frontend.IfStmt)
 		if err != nil || typeName != "bool" || param.Ownership != "" || !ok ||
 			!nominalOptionalNameV4(branch.Cond, param.Name) ||
 			len(branch.Then) != 2 || len(branch.Else) != 2 {
@@ -194,11 +197,16 @@ func nominalOptionalObservationSourceV4(
 	fn *frontend.FuncDecl, root NominalOptionalCollectionV4, length int32,
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
-	if len(fn.Params) != 0 || len(fn.Body) != 6 {
+	resultAt := 3
+	switch {
+	case len(fn.Params) == 0 && len(fn.Body) == 6:
+	case len(fn.Params) == 1 && len(fn.Body) == 5:
+		resultAt = 2
+	default:
 		return NominalOptionalCollectionV4{}, false
 	}
-	result, local := fn.Body[3].(*frontend.LetStmt)
-	guard, branch := fn.Body[4].(*frontend.IfLetStmt)
+	result, local := fn.Body[resultAt].(*frontend.LetStmt)
+	guard, branch := fn.Body[resultAt+1].(*frontend.IfLetStmt)
 	if !local || !result.Mutable || result.Name == root.Root.Name || !branch ||
 		guard.Name == "" || guard.Name == result.Name || guard.Name == root.Root.Name ||
 		len(guard.Then) != 1 || len(guard.Else) != 0 || guard.Pattern != nil ||
@@ -223,11 +231,35 @@ func nominalOptionalObservationSourceV4(
 	if !field || member.Field != root.Member || !nominalOptionalNameV4(member.Base, guard.Name) {
 		return NominalOptionalCollectionV4{}, false
 	}
-	shape, ok := nominalOptionalInitializationV4(root, fn.Body[1:3], length, module, imports)
-	if !ok || shape.Initialization[0].Producer == nil || shape.Initialization[0].Index != index ||
-		shape.Initialization[0].Local.Name == result.Name ||
-		shape.Initialization[0].Local.Name == guard.Name {
-		return NominalOptionalCollectionV4{}, false
+	body := fn.Body[1:resultAt]
+	shape := root
+	if len(fn.Params) == 0 {
+		var ok bool
+		shape, ok = nominalOptionalInitializationV4(root, body, length, module, imports)
+		if !ok || shape.Initialization[0].Producer == nil || shape.Initialization[0].Index != index ||
+			shape.Initialization[0].Local.Name == result.Name ||
+			shape.Initialization[0].Local.Name == guard.Name {
+			return NominalOptionalCollectionV4{}, false
+		}
+	} else {
+		var ok bool
+		shape, ok = nominalOptionalLegacySourceV4(fn.Params, body, root, length, module, imports)
+		if !ok || shape.Branch == nil || shape.SecondProducer != nil || shape.Retires {
+			return NominalOptionalCollectionV4{}, false
+		}
+		slot, _ := nominalOptionalNumberV4(shape.Puts[0].Target.(*frontend.IndexExpr).Index)
+		names := map[string]bool{shape.Root.Name: true}
+		for _, name := range []string{
+			fn.Params[0].Name, shape.Present.Name, shape.Second.Name, result.Name, guard.Name,
+		} {
+			if names[name] {
+				return NominalOptionalCollectionV4{}, false
+			}
+			names[name] = true
+		}
+		if slot != index {
+			return NominalOptionalCollectionV4{}, false
+		}
 	}
 	shape.Observation = &NominalOptionalObservationV4{
 		Guard: guard, Read: read, Result: result, Assign: assign,
