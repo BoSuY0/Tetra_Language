@@ -66,15 +66,22 @@ var (
 
 func (suite *unicodeConformanceSuite) frame(t *testing.T, first, rows int, body []byte) []byte {
 	t.Helper()
+	return append(suite.frameHeader(t, first, rows, len(body), nil), body...)
+}
+
+func (suite *unicodeConformanceSuite) frameHeader(t *testing.T, first, rows, bodyBytes int, header []byte) []byte {
+	t.Helper()
 	if first < 0 || rows <= 0 || rows > unicodeConformanceBatchRows || rows > suite.total-first ||
-		len(body) == 0 || len(body) > unicodeConformanceBatchBytes {
-		t.Fatalf("invalid Unicode conformance frame: first=%d rows=%d bytes=%d", first, rows, len(body))
+		bodyBytes == 0 || bodyBytes > unicodeConformanceBatchBytes {
+		t.Fatalf("invalid Unicode conformance frame: first=%d rows=%d bytes=%d", first, rows, bodyBytes)
 	}
-	frame := append(make([]byte, 0, unicodeConformanceHeader+len(body)), suite.tag, '1', '7', '0')
-	frame = binary.LittleEndian.AppendUint32(frame, uint32(first))
-	frame = binary.LittleEndian.AppendUint32(frame, uint32(rows))
-	frame = binary.LittleEndian.AppendUint32(frame, uint32(len(body)))
-	return append(frame, body...)
+	if header == nil {
+		header = make([]byte, 0, unicodeConformanceHeader+bodyBytes)
+	}
+	header = append(header, suite.tag, '1', '7', '0')
+	header = binary.LittleEndian.AppendUint32(header, uint32(first))
+	header = binary.LittleEndian.AppendUint32(header, uint32(rows))
+	return binary.LittleEndian.AppendUint32(header, uint32(bodyBytes))
 }
 
 func (suite *unicodeConformanceSuite) executable(t *testing.T) string {
@@ -242,7 +249,19 @@ func bidiConformanceFrame(t *testing.T, first int, cases []bidiCharacterCase) []
 
 func lineBreakConformanceFrame(t *testing.T, first int, cases []lineBreakCase) []byte {
 	t.Helper()
-	var body []byte
+	body := appendLineBreakConformanceRows(t, first, cases, nil)
+	return lineBreakConformanceSuite.frame(t, first, len(cases), body)
+}
+
+func ordinaryLineBreakConformanceFrame(t *testing.T, first int, cases []lineBreakCase) []byte {
+	t.Helper()
+	frame := appendLineBreakConformanceRows(t, first, cases, make([]byte, unicodeConformanceHeader))
+	header := lineBreakConformanceSuite.frameHeader(t, first, len(cases), len(frame)-unicodeConformanceHeader, frame[:0])
+	return header[:len(frame)]
+}
+
+func appendLineBreakConformanceRows(t *testing.T, first int, cases []lineBreakCase, body []byte) []byte {
+	t.Helper()
 	for row, c := range cases {
 		if len(c.bytes) > 285 || len(c.codepoints) > 199 || len(c.breaks) != len(c.codepoints)+1 {
 			t.Fatalf("line-break row %d does not fit its format", first+row)
@@ -262,7 +281,7 @@ func lineBreakConformanceFrame(t *testing.T, first int, cases []lineBreakCase) [
 			}
 		}
 	}
-	return lineBreakConformanceSuite.frame(t, first, len(cases), body)
+	return body
 }
 
 func checkBidiConformanceFailureStatus(t *testing.T, path string, cases []bidiCharacterCase,
