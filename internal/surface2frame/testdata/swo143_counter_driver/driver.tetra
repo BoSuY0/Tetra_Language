@@ -40,32 +40,43 @@ uses mem:
     let _discarded: Int = discard(attempt)
     return InputResult.discarded
 
-func drive_attempt(app: inout runtime.App) -> InputResult
+func submit_driver_sequence(app: inout runtime.App, attempt: inout Attempt) -> Int
 uses alloc, capability, mem, surface:
-    var attempt: Attempt = begin(app)
     if attempt.window <= 0 || !app.initialized || app.headless ||
        runtime.set_gpu_mode(app, runtime.gpu_mode_cpu()) != scene.error_ok():
-        return reject_driver_attempt(attempt)
+        return -1
     var submitted_epoch: Int = submit_driver_frame(app, attempt, 0)
     if submitted_epoch < 0:
-        return reject_driver_attempt(attempt)
+        return -1
     while !attempt.state.closed:
         let action: Int = receive(app, attempt)
         if action < 0:
-            return InputResult.discarded
+            return -1
         if action == 1:
             submitted_epoch = submit_driver_frame(app, attempt, submitted_epoch)
             if submitted_epoch < 0:
-                return reject_driver_attempt(attempt)
+                return -1
         if attempt.state.order == 4:
             let committed: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
             if committed.epoch != submitted_epoch:
-                return reject_driver_attempt(attempt)
+                return -1
             let reset: Int = reset_if_presented(app, attempt)
             if reset < 0:
-                return InputResult.discarded
+                return -1
             if reset == 1:
-                submitted_epoch = submit_driver_frame(app, attempt, submitted_epoch)
-                if submitted_epoch < 0:
-                    return reject_driver_attempt(attempt)
+                return submit_driver_frame(app, attempt, submitted_epoch)
+    return -1
+
+func finish_driver_inputs(app: inout runtime.App, attempt: inout Attempt) -> InputResult
+uses alloc, capability, mem, surface:
+    while !attempt.state.closed:
+        if receive(app, attempt) != 0:
+            return reject_driver_attempt(attempt)
     return take(app, attempt)
+
+func drive_attempt(app: inout runtime.App) -> InputResult
+uses alloc, capability, mem, surface:
+    var attempt: Attempt = begin(app)
+    if submit_driver_sequence(app, attempt) < 0:
+        return reject_driver_attempt(attempt)
+    return finish_driver_inputs(app, attempt)
