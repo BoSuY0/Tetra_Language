@@ -336,15 +336,21 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 			locals[op.Local] = value
 		case ir.IRCollectionMakeV1:
-			if stage != flatOptionalEntryV4 || len(stack) != 1 || pop() != length || !layout(op) || !mem(op) ||
+			if stage != flatOptionalEntryV4 || len(stack) != 1 || !layout(op) || !mem(op) ||
 				op.ReleaseKind != ir.IRReleaseKindWorkerSpanHeapV2 ||
 				op.OwnershipDomain != ir.IROwnershipDomainHeap {
 				return false
 			}
+			extent := pop()
+			if extent != length || extent.literal <= 0 {
+				return false
+			}
 			primary, owner, stage = row.make, mapping.Tokens[0], flatOptionalReadyV4
-			slots.backing = op.ReleasePlan.BindingID
+			slots = flatOptionalSlotsV4{
+				backing: op.ReleasePlan.BindingID, length: extent.literal,
+			}
 			locals[owner] = backingToken
-			stack = append(stack, pointer, length)
+			stack = append(stack, pointer, extent)
 		case ir.IRCall:
 			if stage != flatOptionalReadyV4 || !selected || cursor == end || producer.callee == "" ||
 				!backingLive() || op.Name != producer.callee || op.LogicalCallABIDigest != producer.abi ||
@@ -415,7 +421,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 					return false
 				}
 				expected := row.terminalSlots[path]
-				if slots.backing != expected.backing || !maps.Equal(slots.cells, expected.cells) ||
+				if slots.backing != expected.backing || slots.length != expected.length ||
+					!maps.Equal(slots.cells, expected.cells) ||
 					!maps.Equal(slots.members, expected.members) || op.ReleasePlan.BindingID != slots.backing {
 					return false
 				}

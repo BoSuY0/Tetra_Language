@@ -130,6 +130,26 @@ func main() -> Int uses alloc, mem:
 	requireNominalOptionalCollectionNativeV4(t, source, 3)
 }
 
+func TestNominalOptionalStructuralPartialInitializationNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(6)
+    let left: Packet? = Packet(bytes: first())
+    items[4] = left
+    let empty: Packet? = none
+    items[1] = empty
+    let right: Packet? = Packet(bytes: second())
+    items[3] = right
+    return items.len - 6
+`
+	requireNominalOptionalCollectionNativeV4(t, source, 3)
+}
+
 func requireNominalOptionalCollectionNativeV4(t *testing.T, source string, owners uint64) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

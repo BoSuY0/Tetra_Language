@@ -24,7 +24,8 @@ func flatOptionalInitializationSourceV4(
 	tail, _ := flatOptionalConstV4(ret.Value.(*frontend.BinaryExpr).Right)
 	if makeCall.Name != "core.collection_new" || checked.ParamSlots != 0 ||
 		checked.Locals[root].TypeName != rootType ||
-		length <= 0 || int64(length) != int64(len(shape.Initialization)) {
+		length <= 0 || len(shape.Initialization) == 0 ||
+		int64(len(shape.Initialization)) > int64(length) {
 		return flatOptionalCaptureV4{}, false, nil
 	}
 	abi, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(

@@ -23,6 +23,7 @@ type flatOptionalSlotTransitionV4 struct {
 
 type flatOptionalSlotsV4 struct {
 	backing string
+	length  int32
 	cells   map[int32]flatOptionalSlotValueV4
 	members map[string]bool
 }
@@ -32,6 +33,7 @@ func (s *flatOptionalSlotsV4) put(
 ) bool {
 	var noMember ir.IRReleasePlanRefV1
 	if s.backing == "" || s.backing != step.backing || index != step.index ||
+		index < 0 || index >= s.length ||
 		value != step.after || value.put.PlanID == "" {
 		return false
 	}
@@ -76,6 +78,8 @@ func (s *flatOptionalSlotsV4) put(
 
 func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 	replaces := row.retirement.InitialPutID != ""
+	initial := flatOptionalSlotsV4{backing: row.make.BindingID, length: row.length}
+	row.terminalSlots = [2]flatOptionalSlotsV4{initial, initial}
 	for i := range row.steps {
 		step := &row.steps[i]
 		after := flatOptionalSlotValueV4{kind: flatOptionalSlotNoneV4, put: step.put}
@@ -99,7 +103,6 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			path = i
 		}
 		ledger := &row.terminalSlots[path]
-		ledger.backing = row.make.BindingID
 		if !ledger.put(transition, step.slot, after, retire) {
 			return false
 		}

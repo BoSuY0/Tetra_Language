@@ -48,8 +48,10 @@ func NominalOptionalCollectionSourceV4(
 		return legacy, true
 	}
 	if len(fn.Params) == 0 && len(fn.Body)%2 == 0 &&
-		int64((len(fn.Body)-2)/2) == int64(length) {
-		return nominalOptionalInitializationV4(shape, fn.Body[1:len(fn.Body)-1], module, imports)
+		int64((len(fn.Body)-2)/2) <= int64(length) {
+		return nominalOptionalInitializationV4(
+			shape, fn.Body[1:len(fn.Body)-1], length, module, imports,
+		)
 	}
 	return NominalOptionalCollectionV4{}, false
 }
@@ -175,7 +177,7 @@ func nominalOptionalCollectionRootV4(
 }
 
 func nominalOptionalInitializationV4(
-	shape NominalOptionalCollectionV4, body []frontend.Stmt,
+	shape NominalOptionalCollectionV4, body []frontend.Stmt, length int32,
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	count := len(body) / 2
@@ -192,7 +194,7 @@ func nominalOptionalInitializationV4(
 		name, err := resolveTypeName(&decl.Type, module, imports)
 		put, slot, ok := nominalOptionalPutV4(body[i+1], shape.Root.Name, decl.Name)
 		if err != nil || name != shape.OptionalType || !ok || slot < 0 ||
-			int64(slot) >= int64(count) || slots[slot] {
+			slot >= length || slots[slot] {
 			return NominalOptionalCollectionV4{}, false
 		}
 		var call *frontend.CallExpr

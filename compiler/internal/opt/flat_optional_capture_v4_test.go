@@ -363,6 +363,62 @@ func main() -> Int uses alloc, mem:
 	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 }
 
+func TestNominalOptionalStructuralPartialInitializationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(6)
+    let left: Box? = Box(member: first())
+    a[4] = left
+    let empty: Box? = none
+    a[1] = empty
+    let right: Box? = Box(member: second())
+    a[3] = right
+    return a.len - 6
+`
+	state := checkOptionalCaptureFinalIRWithTagsV4(t, source, "main", 3, 0)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	if len(ids) != 6 {
+		t.Fatalf("expected one backing, two members and three initialized slots: %v", ids)
+	}
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.CleanupPlan) != 1 || fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected only terminal cleanup of the original backing")
+		}
+		var slots, stores, emptyBirths []string
+		for _, op := range fn.Ops {
+			if _, absent, marked := plir.OptionalRootSlotOperationV2(op); marked && absent {
+				if len(op.ReleaseUses) != 1 || op.ReleaseUses[0].Role != plir.ReleaseUseProduce {
+					t.Fatal("explicit none must have a guarded birth but no member move")
+				}
+				emptyBirths = append(emptyBirths, op.ReleaseUses[0].BindingID)
+			}
+			if fact := op.CollectionElementStoreV2; fact != nil {
+				if fact.RetirementV4 != nil || len(op.Inputs) != 3 || op.Inputs[0] != "a" ||
+					len(op.ReleaseUses) != 1 || op.ReleaseUses[0].Role != plir.ReleaseUseTransfer {
+					t.Fatal("expected an ordinary guarded transfer to the backing")
+				}
+				slots = append(slots, op.Inputs[1])
+				stores = append(stores, op.ReleaseUses[0].BindingID)
+			}
+		}
+		if !slices.Equal(slots, []string{"4", "1", "3"}) ||
+			!slices.Equal(stores, []string{ids[2], ids[3], ids[5]}) ||
+			!slices.Equal(emptyBirths, []string{ids[3]}) {
+			t.Fatalf("wrong sparse state: puts=%v transfers=%v none=%v", slots, stores, emptyBirths)
+		}
+		return
+	}
+	t.Fatal("missing nominal partial initialization")
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
 ) *memorypipeline.State {
