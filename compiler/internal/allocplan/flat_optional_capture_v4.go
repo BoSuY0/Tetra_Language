@@ -56,9 +56,15 @@ type flatOptionalStepV4 struct {
 }
 
 type flatOptionalReadV4 struct {
-	source, guard, defaultSource string
-	index, defaultValue          int32
-	step                         int
+	source, guard, defaultSource, choiceGuard string
+	defaultValue                              int32
+	targets                                   [2]flatOptionalReadTargetV4
+}
+
+type flatOptionalReadTargetV4 struct {
+	source string
+	index  int32
+	step   int
 }
 
 type flatOptionalCaptureV4 struct {
@@ -387,13 +393,8 @@ func flatOptionalCaptureSourceV4(
 	if err != nil || !flatOptionalMemoryOnlyABIV4(callerABI, params, 1, 0) {
 		return row, false, nil
 	}
-	if row.conditional {
-		if !slices.Equal(sig.ParamTypes, []string{"bool"}) ||
-			!slices.Equal(callerABI.ParamLayouts, []callabi.LinuxX64ParamLayoutV2{
-				{Mode: callabi.LinuxX64ParamInputV2, InputValueSlots: 1},
-			}) {
-			return row, false, nil
-		}
+	if row.conditional && !flatOptionalBoolParamABIV4(sig, callerABI) {
+		return row, false, nil
 	}
 	if row.conditional || nominal.Retires || hasIncoming {
 		row.callerABI, row.callerPhysicalABI = callerABI.LogicalDigest, callerABI.Digest
@@ -692,6 +693,13 @@ func flatOptionalMemoryOnlyABIV4(abi *callabi.LinuxX64CallABIV3, params, values,
 		abi.SRetFrame == nil && !abi.Throws && abi.InoutValueSlots == 0 &&
 		abi.ResultValueSlots == values && abi.ResultSlotCount == values+tokens &&
 		len(abi.OwnerTokens.Lanes) == tokens
+}
+
+func flatOptionalBoolParamABIV4(sig semantics.FuncSig, abi *callabi.LinuxX64CallABIV3) bool {
+	return slices.Equal(sig.ParamTypes, []string{"bool"}) &&
+		slices.Equal(abi.ParamLayouts, []callabi.LinuxX64ParamLayoutV2{
+			{Mode: callabi.LinuxX64ParamInputV2, InputValueSlots: 1},
+		})
 }
 
 func flatOptionalConstV4(expr frontend.Expr) (int32, bool) {

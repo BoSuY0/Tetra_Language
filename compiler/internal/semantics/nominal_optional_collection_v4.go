@@ -38,8 +38,16 @@ type NominalOptionalObservationV4 struct {
 	Result     *frontend.LetStmt
 	Assign     *frontend.AssignStmt
 	Projection *frontend.FieldAccessExpr
+	Choice     *NominalOptionalReadChoiceV4
 	Index      int32
 	Default    int32
+}
+
+type NominalOptionalReadChoiceV4 struct {
+	Local  *frontend.LetStmt
+	Guard  *frontend.IfStmt
+	Assign *frontend.AssignStmt
+	Slots  [2]int32
 }
 
 func NominalOptionalCollectionSourceV4(
@@ -198,7 +206,10 @@ func nominalOptionalObservationSourceV4(
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	count := len(fn.Body)
+	selecting := len(fn.Params) == 1 && count >= 10 && count%2 == 0 &&
+		int64((count-6)/2) <= int64(length)
 	switch {
+	case selecting:
 	case len(fn.Params) == 0 && count >= 6 && count%2 == 0 &&
 		int64((count-4)/2) <= int64(length):
 	case len(fn.Params) == 1 && count == 5:
@@ -225,7 +236,7 @@ func nominalOptionalObservationSourceV4(
 	}
 	index, constant := nominalOptionalNumberV4(read.Index)
 	projection, accessed := assign.Value.(*frontend.FieldAccessExpr)
-	if !constant || !accessed || projection.Field != "len" {
+	if (!selecting && !constant) || !accessed || projection.Field != "len" {
 		return NominalOptionalCollectionV4{}, false
 	}
 	member, field := projection.Base.(*frontend.FieldAccessExpr)
@@ -233,21 +244,37 @@ func nominalOptionalObservationSourceV4(
 		return NominalOptionalCollectionV4{}, false
 	}
 	body := fn.Body[1:resultAt]
+	var choice *NominalOptionalReadChoiceV4
+	names := map[string]bool{root.Root.Name: true, result.Name: true, guard.Name: true}
+	if selecting {
+		choice = nominalOptionalReadChoiceV4(fn.Params[0], body, read, module, imports)
+		if choice == nil || names[choice.Local.Name] || names[fn.Params[0].Name] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		names[choice.Local.Name], names[fn.Params[0].Name] = true, true
+		body = body[:len(body)-2]
+	}
 	shape := root
-	if len(fn.Params) == 0 {
+	if len(fn.Params) == 0 || selecting {
 		var ok bool
 		shape, ok = nominalOptionalInitializationV4(root, body, length, module, imports)
 		if !ok || len(shape.Initialization) == 1 && shape.Initialization[0].Producer == nil {
 			return NominalOptionalCollectionV4{}, false
 		}
-		written := false
+		written := [2]bool{false, !selecting}
+		targets := [2]int32{index, index}
+		if selecting {
+			targets = choice.Slots
+		}
 		for _, site := range shape.Initialization {
-			if site.Local.Name == result.Name || site.Local.Name == guard.Name {
+			if names[site.Local.Name] {
 				return NominalOptionalCollectionV4{}, false
 			}
-			written = written || site.Index == index
+			for i, slot := range targets {
+				written[i] = written[i] || site.Index == slot
+			}
 		}
-		if !written {
+		if !written[0] || !written[1] {
 			return NominalOptionalCollectionV4{}, false
 		}
 	} else {
@@ -272,9 +299,38 @@ func nominalOptionalObservationSourceV4(
 	}
 	shape.Observation = &NominalOptionalObservationV4{
 		Guard: guard, Read: read, Result: result, Assign: assign,
-		Projection: projection, Index: index, Default: fallback,
+		Projection: projection, Choice: choice, Index: index, Default: fallback,
 	}
 	return shape, true
+}
+
+func nominalOptionalReadChoiceV4(
+	param frontend.ParamDecl, body []frontend.Stmt, read *frontend.IndexExpr,
+	module string, imports map[string]string,
+) *NominalOptionalReadChoiceV4 {
+	local, declared := body[len(body)-2].(*frontend.LetStmt)
+	guard, branching := body[len(body)-1].(*frontend.IfStmt)
+	if !declared || !local.Mutable || local.Name == param.Name || !branching ||
+		len(guard.Then) != 1 || len(guard.Else) != 0 || param.Ownership != "" ||
+		!nominalOptionalNameV4(read.Index, local.Name) ||
+		!nominalOptionalNameV4(guard.Cond, param.Name) {
+		return nil
+	}
+	paramType, paramErr := resolveTypeName(&param.Type, module, imports)
+	localType, localErr := resolveTypeName(&local.Type, module, imports)
+	assign, assigned := guard.Then[0].(*frontend.AssignStmt)
+	if paramErr != nil || paramType != "bool" || localErr != nil || localType != "i32" ||
+		!assigned || assign.CompoundValue != nil || !nominalOptionalNameV4(assign.Target, local.Name) {
+		return nil
+	}
+	thenSlot, thenLiteral := nominalOptionalNumberV4(assign.Value)
+	elseSlot, elseLiteral := nominalOptionalNumberV4(local.Value)
+	if !thenLiteral || !elseLiteral || thenSlot < 0 || elseSlot < 0 || thenSlot == elseSlot {
+		return nil
+	}
+	return &NominalOptionalReadChoiceV4{
+		Local: local, Guard: guard, Assign: assign, Slots: [2]int32{thenSlot, elseSlot},
+	}
 }
 
 func nominalOptionalInitializationV4(

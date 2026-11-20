@@ -598,6 +598,72 @@ func main() -> Int uses alloc, mem:
 	}
 }
 
+func TestNominalOptionalBoundedReadIndexFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func read_slot(flag: Bool) -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(6)
+    let left: Box? = Box(member: first())
+    a[4] = left
+    let empty: Box? = none
+    a[1] = empty
+    let right: Box? = Box(member: second())
+    a[3] = right
+    var selected: Int = 1
+    if flag:
+        selected = 3
+    var length: Int = 2
+    if let view = a[selected]:
+        length = view.member.len
+    return length
+func main() -> Int uses alloc, mem:
+    let present: Int = read_slot(true)
+    let absent: Int = read_slot(false)
+    return present + absent
+`
+	state := checkOptionalCaptureFinalIRWithTagsV4(t, source, "read_slot", 3, 2)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("read_slot")
+	if len(ids) != 6 {
+		t.Fatalf("expected the backing, two members and three guarded claims: %v", ids)
+	}
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "read_slot" {
+			continue
+		}
+		if len(fn.ReleaseBindings) != len(ids) || len(fn.CleanupPlan) != 1 ||
+			fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected only original backing cleanup, with no read owner")
+		}
+		var slots []string
+		read := false
+		for _, op := range fn.Ops {
+			if store := op.CollectionElementStoreV2; store != nil {
+				if read || len(op.Inputs) != 3 || op.Inputs[0] != "a" || store.RetirementV4 != nil {
+					t.Fatal("expected only ordinary initialization before the read")
+				}
+				slots = append(slots, op.Inputs[1])
+			}
+			if op.CollectionElementReadV2 != nil {
+				if read || !slices.Equal(slots, []string{"4", "1", "3"}) ||
+					!slices.Equal(op.Inputs, []string{"a", "selected"}) ||
+					op.Kind != plir.OpIndexLoad || len(op.Outputs) != 0 || len(op.ReleaseUses) != 0 {
+					t.Fatal("expected one non-owning read through the selected index")
+				}
+				read = true
+			}
+		}
+		if !read {
+			t.Fatal("missing bounded-index observation")
+		}
+		return
+	}
+	t.Fatal("missing bounded nominal optional read")
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
 ) *memorypipeline.State {

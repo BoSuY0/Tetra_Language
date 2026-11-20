@@ -239,6 +239,47 @@ func main() -> Int uses alloc, mem:
 	}
 }
 
+func TestNominalOptionalBoundedReadIndexNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func read_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(6)
+    let left: Packet? = Packet(bytes: first())
+    items[4] = left
+    let empty: Packet? = none
+    items[1] = empty
+    let right: Packet? = Packet(bytes: second())
+    items[3] = right
+    var selected: Int = 1
+    if flag:
+        selected = 3
+    var length: Int = 2
+    if let view = items[selected]:
+        length = view.bytes.len
+    return length
+func main() -> Int uses alloc, mem:
+    return read_slot(%t)
+`
+	for _, site := range []struct {
+		name string
+		flag bool
+		exit int
+	}{
+		{"present", true, 7},
+		{"none", false, 2},
+	} {
+		t.Run(site.name, func(t *testing.T) {
+			requireNominalOptionalCollectionNativeExitV4(
+				t, fmt.Sprintf(source, site.flag), 3, site.exit,
+			)
+		})
+	}
+}
+
 func requireNominalOptionalCollectionNativeV4(t *testing.T, source string, owners uint64) {
 	t.Helper()
 	requireNominalOptionalCollectionNativeExitV4(t, source, owners, 0)

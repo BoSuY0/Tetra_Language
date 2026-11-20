@@ -167,6 +167,7 @@ const (
 	flatOptionalObservedLengthV4
 	flatOptionalInactiveViewV4
 	flatOptionalScalarDefaultV4
+	flatOptionalSelectedIndexV4
 )
 
 type flatOptionalPhaseV4 uint8
@@ -184,7 +185,7 @@ const (
 )
 
 type flatOptionalReplaySitesV4 struct {
-	read, guard, cleanup int
+	choice, read, guard, cleanup int
 }
 
 func bindFlatOptionalReplaySiteV4(site *int, pc int) bool {
@@ -199,7 +200,8 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 	mapping := row.locals
 	domain, authority := fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal
 	params := 2
-	if row.conditional {
+	hasBool := row.conditional || row.read.choiceGuard != ""
+	if hasBool {
 		params++
 	}
 	if row.callerABI != "" {
@@ -233,9 +235,9 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 		}
 	}
 	passed := make([]bool, len(fn.Instrs))
-	sites := flatOptionalReplaySitesV4{read: -1, guard: -1, cleanup: -1}
+	sites := flatOptionalReplaySitesV4{choice: -1, read: -1, guard: -1, cleanup: -1}
 	if !row.matchesPath(fn, labels, passed, true, &sites) ||
-		row.conditional && !row.matchesPath(fn, labels, passed, false, &sites) {
+		hasBool && !row.matchesPath(fn, labels, passed, false, &sites) {
 		return false
 	}
 	for i, visited := range passed {
@@ -247,7 +249,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 }
 
 func (row flatOptionalCaptureV4) matchesPath(
-	fn *ir.IRFunc, labels map[int]int, passed []bool, present bool, sites *flatOptionalReplaySitesV4,
+	fn *ir.IRFunc, labels map[int]int, passed []bool, onTrue bool, sites *flatOptionalReplaySitesV4,
 ) bool {
 	mapping := row.locals
 	domain, authority := fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal
@@ -257,7 +259,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 	number := func(value int32) flatOptionalValueV4 {
 		return flatOptionalValueV4{kind: flatOptionalLiteralV4, literal: value}
 	}
-	if row.conditional {
+	choosing := row.read.choiceGuard != ""
+	if row.conditional || choosing {
 		locals[fn.SourceValueBaseLocal] = atom(flatOptionalBoolParamV4)
 	}
 	pointer, backingToken := atom(flatOptionalBackingV4), atom(flatOptionalBackingTokenV4)
@@ -304,16 +307,25 @@ func (row flatOptionalCaptureV4) matchesPath(
 	var resident [3]flatOptionalValueV4
 	reading := row.read.source != ""
 	readGuarded := false
+	choiceTaken := false
 	var noStep flatOptionalStepV4
 	path, cursor, end := 0, 0, len(row.steps)
 	if row.conditional {
 		end = 1
-		if !present {
+		if !onTrue {
 			path, cursor, end = 1, 1, 2
 		}
 	}
+	target := row.read.targets[0]
+	if choosing && !onTrue {
+		target = row.read.targets[1]
+	}
+	wantIndex := number(target.index)
+	if choosing {
+		wantIndex.kind, wantIndex.step = flatOptionalSelectedIndexV4, target.step
+	}
 	plannedSlots := row.terminalSlots[path]
-	plannedRead := plannedSlots.cells[row.read.index]
+	plannedRead := plannedSlots.cells[target.index]
 	for pc := 0; pc < len(fn.Instrs); pc++ {
 		op := &fn.Instrs[pc]
 		passed[pc] = true
@@ -330,6 +342,17 @@ func (row flatOptionalCaptureV4) matchesPath(
 		switch op.Kind {
 		case ir.IRConstI32:
 			value := number(int32(op.Imm))
+			if choosing {
+				source := frontend.FormatPos(op.Pos)
+				for _, alternative := range row.read.targets {
+					if source == alternative.source {
+						if value.literal != alternative.index {
+							return false
+						}
+						value.kind, value.step = flatOptionalSelectedIndexV4, alternative.step
+					}
+				}
+			}
 			if reading && (row.conditional || plannedRead.kind == flatOptionalSlotNoneV4) &&
 				frontend.FormatPos(op.Pos) == row.read.defaultSource {
 				if value.literal != row.read.defaultValue {
@@ -438,7 +461,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if !slots.put(step.transition, slot.literal, value, !op.CollectionPutEmptyOnly) {
 				return false
 			}
-			if reading && slot.literal == row.read.index {
+			if reading && slot.literal == target.index {
 				resident = actual
 			}
 			locals[guarded] = number(0)
@@ -449,11 +472,13 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if !reading || frontend.FormatPos(op.Pos) != row.read.source ||
 				stage != flatOptionalReadyV4 || cursor != end ||
 				len(stack) != 3 || !layout(op) || !backingLive() ||
+				choosing && (!choiceTaken || op.ProofID != "") ||
 				len(op.CollectionTokenLocals) != 0 || !bindFlatOptionalReplaySiteV4(&sites.read, pc) {
 				return false
 			}
 			slot := pop()
-			if slot != number(row.read.index) || pop() != length || pop() != pointer {
+			if slot != wantIndex || slot.literal < 0 || slot.literal >= slots.length ||
+				pop() != length || pop() != pointer {
 				return false
 			}
 			cell := slots.cells[slot.literal]
@@ -462,7 +487,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 			switch cell.kind {
 			case flatOptionalSlotPresentV4:
-				if resident[0].kind != flatOptionalMemberV4 || resident[0].step != row.read.step ||
+				if resident[0].kind != flatOptionalMemberV4 || resident[0].step != target.step ||
 					resident[1].kind != flatOptionalLiteralV4 || resident[2] != number(1) {
 					return false
 				}
@@ -543,10 +568,22 @@ func (row flatOptionalCaptureV4) matchesPath(
 				condition := pop()
 				switch condition.kind {
 				case flatOptionalBoolParamV4:
-					if selected || stage != flatOptionalReadyV4 || len(stack) != 0 || !backingLive() {
+					if stage != flatOptionalReadyV4 || len(stack) != 0 || !backingLive() {
 						return false
 					}
-					selected, take = true, !present
+					if choosing {
+						if choiceTaken || cursor != end ||
+							frontend.FormatPos(op.Pos) != row.read.choiceGuard ||
+							!bindFlatOptionalReplaySiteV4(&sites.choice, pc) {
+							return false
+						}
+						choiceTaken = true
+					} else if selected {
+						return false
+					} else {
+						selected = true
+					}
+					take = !onTrue
 				case flatOptionalLiteralV4:
 					take = condition.literal == 0
 				case flatOptionalObservedTagV4:
@@ -568,7 +605,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if reading {
 				switch plannedRead.kind {
 				case flatOptionalSlotPresentV4:
-					want.kind, want.step = flatOptionalObservedLengthV4, row.read.step
+					want.kind, want.literal, want.step = flatOptionalObservedLengthV4,
+						row.steps[target.step].producer.size, target.step
 				case flatOptionalSlotNoneV4:
 					want = flatOptionalValueV4{
 						kind: flatOptionalScalarDefaultV4, literal: row.read.defaultValue,

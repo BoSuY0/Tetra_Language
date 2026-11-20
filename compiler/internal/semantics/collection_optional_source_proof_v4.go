@@ -206,6 +206,16 @@ func (p *collectionOptionalSourceProofV4) expr(raw frontend.Expr, indexAllowed b
 				return ownershipDiagnosticf(e.At,
 					"optional collection index requires a new local or a guarded observation")
 			}
+			if obs := p.nominal.Observation; obs != nil && e == obs.Read && obs.Choice != nil {
+				for _, alternative := range []frontend.Expr{obs.Choice.Assign.Value, obs.Choice.Local.Value} {
+					key, stable := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)
+					if !stable || !p.filled[key] {
+						return ownershipDiagnosticf(e.At,
+							"optional collection choice requires both slots to be initialized")
+					}
+				}
+				return p.expr(e.Index, false)
+			}
 			key, stable := p.indexKey(e)
 			if !stable || !p.filled[key] {
 				return ownershipDiagnosticf(e.At,
