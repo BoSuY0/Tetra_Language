@@ -16,6 +16,9 @@ type CollectionElementStoreV2 struct {
 	Stride            uint32   `json:"stride"`
 	LeafDescriptorIDs []string `json:"leaf_descriptor_ids"`
 	IslandV12         bool     `json:"island_v12,omitempty"`
+
+	RetirementV4 *CollectionOptionalRetirementV4 `json:"retirement_v4,omitempty"`
+
 	// LeaflessV15 marks a checked leafless closure element store. It carries
 	// no leaf, no transfer use and no value input
 	// (walkCollectionLeaflessPutV15, collectionLeaflessStoreProofV15).
@@ -129,7 +132,17 @@ func releaseDataflowCollectionElementStoreV2(
 func verifyCollectionElementStoresV2(fn Function) error {
 	for position := range fn.Ops {
 		op := &fn.Ops[position]
-		if op.CollectionElementStoreV2 != nil && !collectionElementStoreProofV2(fn, *op) {
+		store := op.CollectionElementStoreV2
+		if store == nil {
+			continue
+		}
+		if store.RetirementV4 != nil {
+			put, candidate := nominalOptionalRetirementSiteV4(fn)
+			if !candidate || put != op {
+				return fmt.Errorf("plir verifier: %s has retirement outside its nominal put", fn.Name)
+			}
+		}
+		if !collectionElementStoreProofV2(fn, *op) {
 			return fmt.Errorf("plir verifier: %s malformed collection element store at %s", fn.Name, op.ID)
 		}
 	}

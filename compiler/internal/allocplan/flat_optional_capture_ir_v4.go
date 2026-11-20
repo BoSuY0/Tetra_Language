@@ -160,6 +160,8 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 	params := 2
 	if row.conditional {
 		params++
+	}
+	if row.conditional || row.retirement.InitialPutID != "" {
 		if fn.SourceValueBaseLocal != 2 || domain != 0 || authority != 1 ||
 			fn.RequiresPrivacyContext || fn.LogicalCallABIDigest != row.callerABI ||
 			fn.CallABIDigest != row.callerPhysicalABI || len(fn.OwnedParams) != 0 {
@@ -249,6 +251,14 @@ func (row flatOptionalCaptureV4) matchesPath(
 	stage := flatOptionalEntryV4
 	selected := !row.conditional
 	var none ir.IRReleasePlanRefV1
+	retirement := row.retirement
+	replaces := retirement.InitialPutID != ""
+	var resident struct {
+		payload [3]flatOptionalValueV4
+		token   flatOptionalValueV4
+		put     ir.IRReleasePlanRefV1
+	}
+	retired := false
 	for pc := 0; pc < len(fn.Instrs); pc++ {
 		op := &fn.Instrs[pc]
 		passed[pc] = true
@@ -320,7 +330,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if stage == flatOptionalEmptyBornV4 {
 				i = 1
 			}
-			if pop() != number(row.slots[i]) || pop() != length || pop() != pointer ||
+			slot := pop()
+			if slot != number(row.slots[i]) || pop() != length || pop() != pointer ||
 				!slices.Equal(op.CollectionTokenLocals, []int{mapping.Tokens[2+i]}) ||
 				len(op.CollectionValueLocals) != 3 || !inRange(op.CollectionAddressLocal) ||
 				op.CollectionAddressLocal <= mapping.Backing+1 ||
@@ -334,14 +345,36 @@ func (row flatOptionalCaptureV4) matchesPath(
 				wantToken = number(0)
 			}
 			used := map[int]bool{op.CollectionAddressLocal: true, mapping.Tokens[2+i]: true}
+			var payload [3]flatOptionalValueV4
 			for j, local := range op.CollectionValueLocals {
 				if !inRange(local) || used[local] || locals[local] != expected[j] {
 					return false
 				}
 				used[local] = true
+				payload[j] = locals[local]
 			}
-			if locals[mapping.Tokens[2+i]] != wantToken {
+			token := locals[mapping.Tokens[2+i]]
+			if token != wantToken {
 				return false
+			}
+			if replaces {
+				if slot != number(retirement.Slot) || retired {
+					return false
+				}
+				if i == 0 {
+					if resident.put != none {
+						return false
+					}
+				} else {
+					if op.CollectionPutEmptyOnly || !mem(op) ||
+						resident.put != row.put[0] || resident.put.ActionID != retirement.InitialPutID ||
+						resident.payload != [3]flatOptionalValueV4{member, memberLength, number(1)} ||
+						resident.token != memberToken {
+						return false
+					}
+					retired = true
+				}
+				resident.payload, resident.token, resident.put = payload, token, op.ReleaseTransferPlan
 			}
 			locals[mapping.Tokens[2+i]] = number(0)
 			locals[op.CollectionAddressLocal] = flatOptionalValueV4{}
@@ -364,6 +397,10 @@ func (row flatOptionalCaptureV4) matchesPath(
 					base <= mapping.Backing+1 || base >= fn.LocalSlots-2 ||
 					op.CollectionIndexLocal != base+1 || op.CollectionAddressLocal != base+2 ||
 					(*cleanup >= 0 && *cleanup != pc) {
+					return false
+				}
+				if replaces && (!retired || resident.put != row.put[1] || resident.token != number(0) ||
+					resident.payload != [3]flatOptionalValueV4{number(0), number(0), number(0)}) {
 					return false
 				}
 				*cleanup = pc

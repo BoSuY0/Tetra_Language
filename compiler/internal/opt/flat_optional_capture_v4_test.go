@@ -12,6 +12,7 @@ import (
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/physicalabi"
+	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/validation"
 )
@@ -81,6 +82,64 @@ func main() -> Int uses alloc, mem:
     return select_slot(true)
 `
 	checkOptionalCaptureFinalIRV4(t, source, "select_slot", 1)
+}
+
+func TestNominalOptionalRetirementFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fetch() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    let x: Box? = Box(member: fetch())
+    a[0] = x
+    let y: Box? = none
+    a[0] = y
+    return a.len - 1
+`
+	state := checkOptionalCaptureFinalIRV4(t, source, "main", 0)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.CleanupPlan) != 1 || fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected only the original backing cleanup")
+		}
+		bindings := map[string]plir.ReleaseBindingV1{}
+		for _, binding := range fn.ReleaseBindings {
+			bindings[binding.ID] = binding
+		}
+		member, resident := bindings[ids[1]], bindings[ids[2]]
+		if len(member.Tokens) != 1 || len(resident.Tokens) != 1 {
+			t.Fatal("expected one member and one guarded resident token")
+		}
+		firstPut := ""
+		for _, op := range fn.Ops {
+			if fact := op.CollectionElementStoreV2; fact != nil {
+				if firstPut == "" {
+					if fact.RetirementV4 != nil {
+						t.Fatal("the initial put cannot retire a resident")
+					}
+					firstPut = op.ID
+					continue
+				}
+				row := fact.RetirementV4
+				if row == nil || row.InitialPutID != firstPut || row.BackingBindingID != ids[0] ||
+					row.Slot != 0 || row.MemberBindingID != ids[1] ||
+					row.ResidentBindingID != ids[2] || row.LeafPath != "value/member" ||
+					row.MemberDescriptor != member.DescriptorID ||
+					row.MemberTokenID != member.Tokens[0].TokenValueID ||
+					row.ResidentTokenID != resident.Tokens[0].TokenValueID ||
+					len(op.ReleaseUses) != 1 || op.ReleaseUses[0].BindingID != ids[3] ||
+					op.ReleaseUses[0].Role != plir.ReleaseUseTransfer {
+					t.Fatal("replacement did not retain the initial put's resident")
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("missing nominal replacement")
 }
 
 func checkOptionalCaptureFinalIRV4(

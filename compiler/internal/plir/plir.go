@@ -1726,6 +1726,9 @@ func (b *builder) function() (Function, error) {
 	if err := b.bindIslandConsumedParamProofsV2(&fn); err != nil {
 		return Function{}, err
 	}
+	if err := b.bindNominalOptionalRetirementV4(&fn); err != nil {
+		return Function{}, err
+	}
 	b.attachProofUses(&fn)
 	fn.Dominators = DominatorRows(fn)
 	return fn, nil

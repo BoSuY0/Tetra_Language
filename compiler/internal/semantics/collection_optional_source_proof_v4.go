@@ -402,6 +402,10 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 					return err
 				}
 				key, stable := p.indexKey(index)
+				if p.nominal.Retires && stmt == p.nominal.Puts[1] && (!stable || !p.filled[key]) {
+					return ownershipDiagnosticf(stmt.At,
+						"nominal replacement requires an initialized slot")
+				}
 				if err := p.put(stmt); err != nil {
 					return err
 				}

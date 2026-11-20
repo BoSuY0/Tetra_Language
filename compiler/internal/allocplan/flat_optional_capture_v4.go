@@ -31,6 +31,7 @@ type flatOptionalCaptureV4 struct {
 	callerABI             string
 	callerPhysicalABI     string
 	conditional           bool
+	retirement            plir.CollectionOptionalRetirementV4
 	length                int32
 	memberSize            int32
 	result                int32
@@ -131,6 +132,18 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				if release.ActionID == action.id && release.BindingID == action.binding && release.Role == action.role {
 					if action.ref.PlanID != "" {
 						return flatOptionalErrorV4(fn.Name, "duplicate planned action")
+					}
+					if row.retirement.InitialPutID != "" {
+						var token string
+						switch action.ref {
+						case &row.member:
+							token = row.retirement.MemberTokenID
+						case &row.put[0]:
+							token = row.retirement.ResidentTokenID
+						}
+						if token != "" && (len(release.Tokens) != 1 || release.Tokens[0].TokenValueID != token) {
+							return flatOptionalErrorV4(fn.Name, "planned retirement lost its token chain")
+						}
 					}
 					*action.ref = release.IRRefV1()
 				}
@@ -248,7 +261,7 @@ func flatOptionalCaptureSourceV4(
 		return row, false, nil
 	}
 	length, lengthOK := flatOptionalConstV4(makeCall.Args[0])
-	if !lengthOK || length < 2 && !row.conditional || length > 2147483647/48 {
+	if !lengthOK || length < 2 && !row.conditional && !nominal.Retires || length > 2147483647/48 {
 		return row, false, nil
 	}
 	sub, subtract := ret.Value.(*frontend.BinaryExpr)
@@ -276,7 +289,7 @@ func flatOptionalCaptureSourceV4(
 		}
 		row.slots[i] = slot
 	}
-	if (row.slots[0] == row.slots[1]) != row.conditional {
+	if (row.slots[0] == row.slots[1]) != (row.conditional || nominal.Retires) {
 		return row, false, nil
 	}
 	calleeName, err := world.ResolveKnownCallName(call.Name, func(name string) bool {
@@ -320,8 +333,9 @@ func flatOptionalCaptureSourceV4(
 			}) {
 			return row, false, nil
 		}
-		row.callerABI = callerABI.LogicalDigest
-		row.callerPhysicalABI = callerABI.Digest
+	}
+	if row.conditional || nominal.Retires {
+		row.callerABI, row.callerPhysicalABI = callerABI.LogicalDigest, callerABI.Digest
 	}
 	producerABI, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
 		callee.Name, program.FuncSigs[callee.Name], program.Types, program.ReleaseDescriptors,
@@ -407,6 +421,13 @@ func flatOptionalCaptureSourceV4(
 			put.ReleaseUses[0].BindingID != row.locals.Bindings[2+i] {
 			return row, false, disagree
 		}
+		occ := put.CollectionElementStoreV2.RetirementV4
+		if (occ != nil) != (i == 1 && nominal.Retires) {
+			return row, false, disagree
+		}
+		if occ != nil {
+			row.retirement = *occ
+		}
 	}
 	byID := make(map[string]plir.ReleaseBindingV1, 4)
 	for _, binding := range fn.ReleaseBindings {
@@ -429,6 +450,18 @@ func flatOptionalCaptureSourceV4(
 	if len(ops[first].ReleaseUses) != 2 || ops[first].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
 		ops[first].ReleaseUses[0].BindingID != member.ID || len(ops[first+2].ReleaseUses) != 1 {
 		return row, false, disagree
+	}
+	if nominal.Retires {
+		resident := byID[row.locals.Bindings[2]]
+		if len(resident.Tokens) != 1 || row.retirement != (plir.CollectionOptionalRetirementV4{
+			InitialPutID: ops[first+1].ID, BackingBindingID: backing.ID, Slot: row.slots[0],
+			ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
+			LeafPath:        row.leafPath,
+			MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,
+			MemberDescriptor: member.DescriptorID,
+		}) {
+			return row, false, disagree
+		}
 	}
 	row.function, row.callee, row.abi = fn.Name, callee.Name, producerABI.LogicalDigest
 	row.locals.Function, row.length = fn.Name, length
