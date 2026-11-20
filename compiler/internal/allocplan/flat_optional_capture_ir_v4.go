@@ -277,14 +277,12 @@ func (row flatOptionalCaptureV4) matchesPath(
 	stage := flatOptionalEntryV4
 	selected := !row.conditional
 	var none ir.IRReleasePlanRefV1
-	retirement := row.retirement
-	replaces := retirement.InitialPutID != ""
-	var resident struct {
-		payload [3]flatOptionalValueV4
-		token   flatOptionalValueV4
-		put     ir.IRReleasePlanRefV1
+	var slots flatOptionalSlotsV4
+	var members [2]ir.IRReleasePlanRefV1
+	path := 0
+	if row.conditional && !present {
+		path = 1
 	}
-	retired := false
 	for pc := 0; pc < len(fn.Instrs); pc++ {
 		op := &fn.Instrs[pc]
 		passed[pc] = true
@@ -345,6 +343,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 				return false
 			}
 			primary, owner, stage = row.make, mapping.Tokens[0], flatOptionalMadeV4
+			slots.backing = op.ReleasePlan.BindingID
 			locals[owner] = backingToken
 			stack = append(stack, pointer, length)
 		case ir.IRCall:
@@ -361,6 +360,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 				return false
 			}
 			produce, owner = producer.member, mapping.Tokens[[2]int{1, 4}[i]]
+			members[i] = op.ReleaseProducePlan
 			if i == 1 {
 				stage = flatOptionalIncomingReturnedV4
 				stack = append(stack[:0], incoming, incomingLength, incomingToken)
@@ -379,7 +379,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 				i = 1
 			}
 			slot := pop()
-			if slot != number(row.slots[i]) || pop() != length || pop() != pointer ||
+			if slot.kind != flatOptionalLiteralV4 || pop() != length || pop() != pointer ||
 				!slices.Equal(op.CollectionTokenLocals, []int{mapping.Tokens[2+i]}) ||
 				len(op.CollectionValueLocals) != 3 || !inRange(op.CollectionAddressLocal) ||
 				op.CollectionAddressLocal <= mapping.Backing+1 ||
@@ -392,36 +392,25 @@ func (row flatOptionalCaptureV4) matchesPath(
 				expected, wantToken = secondPayload, secondToken
 			}
 			used := map[int]bool{op.CollectionAddressLocal: true, mapping.Tokens[2+i]: true}
-			var payload [3]flatOptionalValueV4
 			for j, local := range op.CollectionValueLocals {
 				if !inRange(local) || used[local] || locals[local] != expected[j] {
 					return false
 				}
 				used[local] = true
-				payload[j] = locals[local]
 			}
 			token := locals[mapping.Tokens[2+i]]
 			if token != wantToken {
 				return false
 			}
-			if replaces {
-				if slot != number(retirement.Slot) || retired {
-					return false
-				}
-				if i == 0 {
-					if resident.put != none {
-						return false
-					}
-				} else {
-					if op.CollectionPutEmptyOnly || !mem(op) ||
-						resident.put != row.put[0] || resident.put.ActionID != retirement.InitialPutID ||
-						resident.payload != [3]flatOptionalValueV4{member, memberLength, number(1)} ||
-						resident.token != memberToken {
-						return false
-					}
-					retired = true
-				}
-				resident.payload, resident.token, resident.put = payload, token, op.ReleaseTransferPlan
+			value := flatOptionalSlotValueV4{kind: flatOptionalSlotNoneV4, put: op.ReleaseTransferPlan}
+			switch token {
+			case memberToken:
+				value.kind, value.member = flatOptionalSlotPresentV4, members[0]
+			case incomingToken:
+				value.kind, value.member = flatOptionalSlotPresentV4, members[1]
+			}
+			if !slots.put(row.slotTransitions[i], slot.literal, value, !op.CollectionPutEmptyOnly) {
+				return false
 			}
 			locals[mapping.Tokens[2+i]] = number(0)
 			locals[op.CollectionAddressLocal] = flatOptionalValueV4{}
@@ -446,8 +435,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 					(*cleanup >= 0 && *cleanup != pc) {
 					return false
 				}
-				if replaces && (!retired || resident.put != row.put[1] ||
-					resident.token != secondToken || resident.payload != secondPayload) {
+				if slots != row.terminalSlots[path] || op.ReleasePlan.BindingID != slots.backing {
 					return false
 				}
 				*cleanup = pc

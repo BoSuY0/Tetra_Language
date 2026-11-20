@@ -51,6 +51,8 @@ type flatOptionalCaptureV4 struct {
 	result            int32
 	leafPath          string
 	slots             [2]int32
+	slotTransitions   [2]flatOptionalSlotTransitionV4
+	terminalSlots     [2]flatOptionalSlotsV4
 	layout            ir.CollectionOptionalLeafV4
 	make              ir.IRReleasePlanRefV1
 	producers         [2]flatOptionalProducerV4
@@ -170,6 +172,9 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				member.allocate.DescriptorID == row.make.DescriptorID) {
 				return flatOptionalErrorV4(fn.Name, "member and backing descriptors disagree")
 			}
+		}
+		if !row.bindSlotTransitionsV4() {
+			return flatOptionalErrorV4(fn.Name, "inconsistent planned slot transitions")
 		}
 		p.flatOptionalCapturesV4 = append(p.flatOptionalCapturesV4, row)
 		if row.leafPath != "value" {
