@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 )
 
@@ -162,6 +163,8 @@ const (
 	flatOptionalMemDomainV4
 	flatOptionalAllocatorV4
 	flatOptionalBoolParamV4
+	flatOptionalObservedTagV4
+	flatOptionalObservedLengthV4
 )
 
 type flatOptionalPhaseV4 uint8
@@ -172,6 +175,7 @@ const (
 	flatOptionalMemberReturnedV4
 	flatOptionalMemberMovedV4
 	flatOptionalSlotBornV4
+	flatOptionalObservedV4
 	flatOptionalContentsDroppedV4
 	flatOptionalBackingReleasedV4
 	flatOptionalReturnedV4
@@ -283,6 +287,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 	var none ir.IRReleasePlanRefV1
 	var slots flatOptionalSlotsV4
 	var memberRef ir.IRReleasePlanRefV1
+	var resident [3]flatOptionalValueV4
+	readGuarded := false
 	var noStep flatOptionalStepV4
 	path, cursor, end := 0, 0, len(row.steps)
 	if row.conditional {
@@ -308,7 +314,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 		case ir.IRConstI32:
 			stack = append(stack, number(int32(op.Imm)))
 		case ir.IRLoadLocal:
-			if !inRange(op.Local) {
+			if !inRange(op.Local) ||
+				locals[op.Local].kind == flatOptionalObservedLengthV4 && !readGuarded {
 				return false
 			}
 			if op.ReleaseTransferPlan != none {
@@ -383,11 +390,13 @@ func (row flatOptionalCaptureV4) matchesPath(
 				wantToken = memberToken
 			}
 			used := map[int]bool{op.CollectionAddressLocal: true, guarded: true}
+			var actual [3]flatOptionalValueV4
 			for j, local := range op.CollectionValueLocals {
 				if !inRange(local) || used[local] || locals[local] != expected[j] {
 					return false
 				}
 				used[local] = true
+				actual[j] = locals[local]
 			}
 			token := locals[guarded]
 			if token != wantToken {
@@ -400,10 +409,34 @@ func (row flatOptionalCaptureV4) matchesPath(
 			if !slots.put(step.transition, slot.literal, value, !op.CollectionPutEmptyOnly) {
 				return false
 			}
+			if row.read.source != "" && slot.literal == row.read.index {
+				resident = actual
+			}
 			locals[guarded] = number(0)
 			locals[op.CollectionAddressLocal] = flatOptionalValueV4{}
 			transfer, stage = step.put, flatOptionalReadyV4
 			cursor++
+		case ir.IRCollectionLoadV1:
+			if row.read.source == "" || frontend.FormatPos(op.Pos) != row.read.source ||
+				stage != flatOptionalReadyV4 || cursor != end ||
+				len(stack) != 3 || !layout(op) || !backingLive() ||
+				len(op.CollectionTokenLocals) != 0 {
+				return false
+			}
+			slot := pop()
+			if slot != number(row.read.index) || pop() != length || pop() != pointer {
+				return false
+			}
+			cell := slots.cells[slot.literal]
+			if cell.kind != flatOptionalSlotPresentV4 ||
+				cell != row.terminalSlots[path].cells[slot.literal] ||
+				resident[0].kind != flatOptionalMemberV4 ||
+				resident[1].kind != flatOptionalLiteralV4 || resident[2] != number(1) {
+				return false
+			}
+			resident[1].kind, resident[2].kind = flatOptionalObservedLengthV4, flatOptionalObservedTagV4
+			stack = append(stack, resident[:]...)
+			stage = flatOptionalObservedV4
 		case ir.IRDropOwned, ir.IRReleaseAllocation:
 			if len(stack) == 0 || stack[len(stack)-1] != pointer || !backingLive() ||
 				!mem(op) || op.ReleaseKind != ir.IRReleaseKindWorkerSpanHeapV2 ||
@@ -413,7 +446,14 @@ func (row flatOptionalCaptureV4) matchesPath(
 			next := flatOptionalBackingReleasedV4
 			if op.Kind == ir.IRDropOwned {
 				base := op.CollectionBaseLocal
-				if stage != flatOptionalReadyV4 || cursor != end || !layout(op) ||
+				want := flatOptionalReadyV4
+				if row.read.source != "" {
+					want = flatOptionalObservedV4
+					if !readGuarded {
+						return false
+					}
+				}
+				if stage != want || cursor != end || !layout(op) ||
 					op.CollectionLengthLocal != mapping.Backing+1 ||
 					base <= mapping.Backing+1 || base >= fn.LocalSlots-2 ||
 					op.CollectionIndexLocal != base+1 || op.CollectionAddressLocal != base+2 ||
@@ -469,6 +509,12 @@ func (row flatOptionalCaptureV4) matchesPath(
 					selected, take = true, !present
 				case flatOptionalLiteralV4:
 					take = condition.literal == 0
+				case flatOptionalObservedTagV4:
+					if stage != flatOptionalObservedV4 || readGuarded || len(stack) != 0 ||
+						frontend.FormatPos(op.Pos) != row.read.guard {
+						return false
+					}
+					readGuarded, take = true, condition.literal == 0
 				default:
 					return false
 				}
@@ -477,8 +523,12 @@ func (row flatOptionalCaptureV4) matchesPath(
 				pc = destination - 1
 			}
 		case ir.IRReturn:
+			want := number(row.result)
+			if row.read.source != "" {
+				want.kind = flatOptionalObservedLengthV4
+			}
 			if stage != flatOptionalBackingReleasedV4 || len(stack) != 1 ||
-				stack[0] != number(row.result) || pc != len(fn.Instrs)-1 {
+				stack[0] != want || pc != len(fn.Instrs)-1 {
 				return false
 			}
 			stage = flatOptionalReturnedV4

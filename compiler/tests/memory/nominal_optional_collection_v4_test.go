@@ -150,7 +150,31 @@ func main() -> Int uses alloc, mem:
 	requireNominalOptionalCollectionNativeV4(t, source, 3)
 }
 
+func TestNominalOptionalMemberObservationNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(4)
+    let present: Packet? = Packet(bytes: fresh())
+    items[2] = present
+    var length: Int = 0
+    if let view = items[2]:
+        length = view.bytes.len
+    return length
+`
+	requireNominalOptionalCollectionNativeExitV4(t, source, 2, 7)
+}
+
 func requireNominalOptionalCollectionNativeV4(t *testing.T, source string, owners uint64) {
+	t.Helper()
+	requireNominalOptionalCollectionNativeExitV4(t, source, owners, 0)
+}
+
+func requireNominalOptionalCollectionNativeExitV4(
+	t *testing.T, source string, owners uint64, exit int,
+) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("Linux x64 Memory V2")
@@ -185,7 +209,7 @@ func requireNominalOptionalCollectionNativeV4(t *testing.T, source string, owner
 			}
 			t.Logf("requested=%s selected=%s no fallback",
 				selection.RequestedPolicy, selection.SelectedRoute)
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, owners)
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, exit, owners)
 		})
 	}
 }

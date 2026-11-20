@@ -21,6 +21,7 @@ type NominalOptionalCollectionV4 struct {
 	Puts                                 [2]*frontend.AssignStmt
 	Return                               *frontend.ReturnStmt
 	Initialization                       []NominalOptionalInitializationV4
+	Observation                          *NominalOptionalObservationV4
 	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
 }
 
@@ -29,6 +30,16 @@ type NominalOptionalInitializationV4 struct {
 	Put      *frontend.AssignStmt
 	Producer *frontend.CallExpr
 	Index    int32
+}
+
+type NominalOptionalObservationV4 struct {
+	Guard      *frontend.IfLetStmt
+	Read       *frontend.IndexExpr
+	Result     *frontend.LetStmt
+	Assign     *frontend.AssignStmt
+	Projection *frontend.FieldAccessExpr
+	Index      int32
+	Default    int32
 }
 
 func NominalOptionalCollectionSourceV4(
@@ -43,6 +54,20 @@ func NominalOptionalCollectionSourceV4(
 	shape, length, ok := nominalOptionalCollectionRootV4(fn, types, module, imports)
 	if !ok {
 		return shape, false
+	}
+	if observation, ok := nominalOptionalObservationSourceV4(fn, shape, length, module, imports); ok {
+		return observation, true
+	}
+	sub, subtract := shape.Return.Value.(*frontend.BinaryExpr)
+	if !subtract || sub.Op != frontend.TokenMinus {
+		return NominalOptionalCollectionV4{}, false
+	}
+	field, accessed := sub.Left.(*frontend.FieldAccessExpr)
+	if !accessed || field.Field != "len" || !nominalOptionalNameV4(field.Base, shape.Root.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	if _, ok := nominalOptionalNumberV4(sub.Right); !ok {
+		return NominalOptionalCollectionV4{}, false
 	}
 	if legacy, ok := nominalOptionalLegacySourceV4(fn, shape, length, module, imports); ok {
 		return legacy, true
@@ -159,21 +184,56 @@ func nominalOptionalCollectionRootV4(
 	if err != nil || makeElem != elem || !lengthOK || length < 1 || length > 2147483647/48 {
 		return shape, 0, false
 	}
-	sub, subtract := ret.Value.(*frontend.BinaryExpr)
-	if !subtract || sub.Op != frontend.TokenMinus {
-		return shape, 0, false
-	}
-	field, accessed := sub.Left.(*frontend.FieldAccessExpr)
-	if !accessed || field.Field != "len" || !nominalOptionalNameV4(field.Base, root.Name) {
-		return shape, 0, false
-	}
-	if _, ok := nominalOptionalNumberV4(sub.Right); !ok {
-		return shape, 0, false
-	}
 	return NominalOptionalCollectionV4{
 		CollectionType: collection, OptionalType: elem, Member: member,
 		Root: root, Return: ret,
 	}, length, true
+}
+
+func nominalOptionalObservationSourceV4(
+	fn *frontend.FuncDecl, root NominalOptionalCollectionV4, length int32,
+	module string, imports map[string]string,
+) (NominalOptionalCollectionV4, bool) {
+	if len(fn.Params) != 0 || len(fn.Body) != 6 {
+		return NominalOptionalCollectionV4{}, false
+	}
+	result, local := fn.Body[3].(*frontend.LetStmt)
+	guard, branch := fn.Body[4].(*frontend.IfLetStmt)
+	if !local || !result.Mutable || result.Name == root.Root.Name || !branch ||
+		guard.Name == "" || guard.Name == result.Name || guard.Name == root.Root.Name ||
+		len(guard.Then) != 1 || len(guard.Else) != 0 || guard.Pattern != nil ||
+		!nominalOptionalNameV4(root.Return.Value, result.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	typ, err := resolveTypeName(&result.Type, module, imports)
+	fallback, literal := nominalOptionalNumberV4(result.Value)
+	read, indexed := guard.Value.(*frontend.IndexExpr)
+	assign, assigned := guard.Then[0].(*frontend.AssignStmt)
+	if err != nil || typ != "i32" || !literal || fallback < 0 ||
+		!indexed || !nominalOptionalNameV4(read.Base, root.Root.Name) ||
+		!assigned || assign.CompoundValue != nil || !nominalOptionalNameV4(assign.Target, result.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	index, constant := nominalOptionalNumberV4(read.Index)
+	projection, accessed := assign.Value.(*frontend.FieldAccessExpr)
+	if !constant || !accessed || projection.Field != "len" {
+		return NominalOptionalCollectionV4{}, false
+	}
+	member, field := projection.Base.(*frontend.FieldAccessExpr)
+	if !field || member.Field != root.Member || !nominalOptionalNameV4(member.Base, guard.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	shape, ok := nominalOptionalInitializationV4(root, fn.Body[1:3], length, module, imports)
+	if !ok || shape.Initialization[0].Producer == nil || shape.Initialization[0].Index != index ||
+		shape.Initialization[0].Local.Name == result.Name ||
+		shape.Initialization[0].Local.Name == guard.Name {
+		return NominalOptionalCollectionV4{}, false
+	}
+	shape.Observation = &NominalOptionalObservationV4{
+		Guard: guard, Read: read, Result: result, Assign: assign,
+		Projection: projection, Index: index, Default: fallback,
+	}
+	return shape, true
 }
 
 func nominalOptionalInitializationV4(

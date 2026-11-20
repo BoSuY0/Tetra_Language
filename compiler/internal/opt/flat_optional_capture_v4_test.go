@@ -419,6 +419,51 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing nominal partial initialization")
 }
 
+func TestNominalOptionalMemberObservationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(4)
+    let present: Box? = Box(member: fresh())
+    a[2] = present
+    var length: Int = 0
+    if let view = a[2]:
+        length = view.member.len
+    return length
+`
+	state := checkOptionalCaptureFinalIRWithTagsV4(t, source, "main", 1, 1)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	if len(ids) != 3 {
+		t.Fatalf("expected the backing, member and guarded birth only: %v", ids)
+	}
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.ReleaseBindings) != 3 || len(fn.CleanupPlan) != 1 ||
+			fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("observation must not add a releasable owner or change backing cleanup")
+		}
+		reads := 0
+		for _, op := range fn.Ops {
+			if op.CollectionElementReadV2 != nil {
+				if op.Kind != plir.OpIndexLoad || !slices.Equal(op.Inputs, []string{"a", "2"}) ||
+					len(op.Outputs) != 0 || len(op.ReleaseUses) != 0 {
+					t.Fatal("expected a non-owning read of the exact initialized slot")
+				}
+				reads++
+			}
+		}
+		if reads != 1 {
+			t.Fatalf("expected one ordinary observation, got %d", reads)
+		}
+		return
+	}
+	t.Fatal("missing nominal optional observation")
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
 ) *memorypipeline.State {

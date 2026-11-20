@@ -55,6 +55,11 @@ type flatOptionalStepV4 struct {
 	transition          flatOptionalSlotTransitionV4
 }
 
+type flatOptionalReadV4 struct {
+	source, guard string
+	index         int32
+}
+
 type flatOptionalCaptureV4 struct {
 	function          string
 	callerABI         string
@@ -66,6 +71,7 @@ type flatOptionalCaptureV4 struct {
 	leafPath          string
 	leafDescriptor    string
 	steps             []flatOptionalStepV4
+	read              flatOptionalReadV4
 	terminalSlots     [2]flatOptionalSlotsV4
 	layout            ir.CollectionOptionalLeafV4
 	make              ir.IRReleasePlanRefV1

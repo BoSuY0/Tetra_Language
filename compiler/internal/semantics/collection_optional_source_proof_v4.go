@@ -175,6 +175,10 @@ func (p *collectionOptionalSourceProofV4) expr(raw frontend.Expr, indexAllowed b
 				"optional collection owner is supported only by local index and len operations")
 		}
 	case *frontend.FieldAccessExpr:
+		if observation := p.nominal.Observation; observation != nil &&
+			e == observation.Projection && p.views[observation.Guard.Name] {
+			return nil
+		}
 		if base, direct := e.Base.(*frontend.IdentExpr); direct && p.views[base.Name] {
 			if e.Field != "len" {
 				return ownershipDiagnosticf(e.At,
