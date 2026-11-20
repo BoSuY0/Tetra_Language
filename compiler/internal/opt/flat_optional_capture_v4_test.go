@@ -33,6 +33,88 @@ func main() -> Int uses alloc, mem:
 	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 }
 
+func TestNominalOptionalBoundedTakeFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(17)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(4)
+    let left: Box? = Box(member: first())
+    a[1] = left
+    let right: Box? = Box(member: second())
+    a[3] = right
+    var selected: Int = 1
+    if flag:
+        selected = 3
+    let picked: Int = selected
+    let taken: Box? = a[picked]
+    var length: Int = 2
+    if let view = taken:
+        length = view.member.len
+    return length
+func main() -> Int uses alloc, mem:
+    return take_slot(true)
+`
+	state, program := checkOptionalCaptureFinalIRProgramV4(t, source, "take_slot", 2, 3)
+	haveChoice := false
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "take_slot" {
+			continue
+		}
+		if len(fn.Ops) != 20 || len(fn.ReleaseBindings) != 6 || len(fn.CleanupPlan) != 2 {
+			t.Fatal("expected two put owners, one taken local, and a single cleanup pair")
+		}
+		take := fn.Ops[15]
+		fact := take.CollectionOptionalMoveOutV4
+		if fact == nil || !slices.Equal(take.Inputs, []string{"a", "picked"}) ||
+			fact.Choice.GuardID != fn.Ops[12].ID || fact.Choice.IndexID != fn.Ops[14].ID ||
+			fn.CleanupPlan[0].ReleaseBindingID != fact.TakenBindingID ||
+			fn.CleanupPlan[1].ReleaseBindingID != fact.BackingBindingID {
+			t.Fatal("take did not retain the verified selector and shared cleanup")
+		}
+		right, left := fact.Choice.Alternatives[0], fact.Choice.Alternatives[1]
+		if left.Slot != 1 || left.PutID != fn.Ops[5].ID ||
+			right.Slot != 3 || right.PutID != fn.Ops[10].ID ||
+			left.MemberBindingID == right.MemberBindingID || left.MemberTokenID == right.MemberTokenID {
+			t.Fatalf("take did not retain two different reaching owners: %v", fact.Choice)
+		}
+		haveChoice = true
+	}
+	if !haveChoice {
+		t.Fatal("missing checked bounded take function")
+	}
+	for _, fn := range program.Funcs {
+		if fn.Name != "take_slot" {
+			continue
+		}
+		puts, takes := 0, 0
+		for _, op := range fn.Instrs {
+			switch op.Kind {
+			case ir.IRCollectionLoadV1:
+				t.Fatal("unexpected collection read after take")
+			case ir.IRCollectionTakeV1:
+				if puts != 2 || op.ProofID != "" {
+					t.Fatal("expected the ordinary runtime-checked take after both puts")
+				}
+				takes++
+			case ir.IRCollectionPutV1:
+				if takes != 0 {
+					t.Fatal("unexpected post-take put")
+				}
+				puts++
+			}
+		}
+		if takes != 1 || puts != 2 {
+			t.Fatalf("expected one shared take and two puts, got %d and %d", takes, puts)
+		}
+		return
+	}
+	t.Fatal("missing optimized bounded take")
+}
+
 func TestNominalOptionalRefillFinalIRV4(t *testing.T) {
 	const source = `struct Box:
     member: []u8

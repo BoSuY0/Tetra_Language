@@ -11,20 +11,28 @@ import (
 )
 
 type CollectionOptionalMoveOutV4 struct {
-	InitialPutID         string `json:"initial_put_id"`
-	BackingBindingID     string `json:"backing_binding_id"`
-	BackingTokenID       string `json:"backing_token_id"`
-	Slot                 int32  `json:"slot"`
-	ResidentBindingID    string `json:"resident_binding_id"`
-	ResidentTokenID      string `json:"resident_token_id"`
-	MemberBindingID      string `json:"member_binding_id"`
-	MemberTokenID        string `json:"member_token_id"`
-	MemberDescriptor     string `json:"member_descriptor"`
-	TakenBindingID       string `json:"taken_binding_id"`
-	TakenTokenID         string `json:"taken_token_id"`
-	LeafPath             string `json:"leaf_path"`
-	ObservationGuardID   string `json:"observation_guard_id,omitempty"`
-	ObservationProjectID string `json:"observation_project_id,omitempty"`
+	InitialPutID         string                         `json:"initial_put_id"`
+	BackingBindingID     string                         `json:"backing_binding_id"`
+	BackingTokenID       string                         `json:"backing_token_id"`
+	Slot                 int32                          `json:"slot"`
+	ResidentBindingID    string                         `json:"resident_binding_id"`
+	ResidentTokenID      string                         `json:"resident_token_id"`
+	MemberBindingID      string                         `json:"member_binding_id"`
+	MemberTokenID        string                         `json:"member_token_id"`
+	MemberDescriptor     string                         `json:"member_descriptor"`
+	TakenBindingID       string                         `json:"taken_binding_id"`
+	TakenTokenID         string                         `json:"taken_token_id"`
+	LeafPath             string                         `json:"leaf_path"`
+	ObservationGuardID   string                         `json:"observation_guard_id,omitempty"`
+	ObservationProjectID string                         `json:"observation_project_id,omitempty"`
+	Choice               CollectionOptionalTakeChoiceV4 `json:"choice,omitzero"`
+}
+
+func nominalOptionalTakeAtV4(fn Function) int {
+	if len(fn.Ops) == 20 {
+		return 15
+	}
+	return 6
 }
 
 func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
@@ -35,10 +43,15 @@ func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
 	row, valid := deriveNominalOptionalMoveOutV4(
 		*fn, releaseDescriptorsInPool(b.releasePool), b.releaseBindingByID,
 	)
+	takeAt := nominalOptionalTakeAtV4(*fn)
 	if !valid || fn.Ops[5].Source != sourceString(shape.Initialization[0].Put.At) ||
-		fn.Ops[6].Source != sourceString(shape.Take.Value.(*frontend.IndexExpr).At) ||
-		!slices.Equal(fn.Ops[6].Outputs, []string{"local:" + shape.Take.Name}) {
+		fn.Ops[takeAt].Source != sourceString(shape.Take.Value.(*frontend.IndexExpr).At) ||
+		!slices.Equal(fn.Ops[takeAt].Outputs, []string{"local:" + shape.Take.Name}) {
 		return fmt.Errorf("plir: %s lacks its checked nominal resident move-out", fn.Name)
+	}
+	if (shape.TakeChoice != nil) != (row.Choice.GuardID != "") ||
+		shape.TakeChoice != nil && fn.Ops[takeAt-1].Source != sourceString(shape.TakeIndex.At) {
+		return fmt.Errorf("plir: %s lacks its checked bounded nominal take", fn.Name)
 	}
 	if obs := shape.TakenObservation; obs != nil {
 		at := len(fn.Ops) - 3
@@ -54,7 +67,7 @@ func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
 		}
 		fn.Ops[11].CollectionElementStoreV2.RefillV4 = &refill
 	}
-	fn.Ops[6].CollectionOptionalMoveOutV4 = &row
+	fn.Ops[takeAt].CollectionOptionalMoveOutV4 = &row
 	return nil
 }
 
@@ -81,7 +94,7 @@ func verifyNominalOptionalMoveOutV4(
 			continue
 		}
 		row, valid := deriveNominalOptionalMoveOutV4(fn, descriptors, bindings)
-		if i != 6 || !valid || op.CollectionOptionalMoveOutV4 == nil ||
+		if i != nominalOptionalTakeAtV4(fn) || !valid || op.CollectionOptionalMoveOutV4 == nil ||
 			*op.CollectionOptionalMoveOutV4 != row {
 			return fmt.Errorf("plir verifier: %s nominal take lacks exact resident move-out", fn.Name)
 		}
@@ -102,15 +115,16 @@ func deriveNominalOptionalMoveOutV4(
 ) (CollectionOptionalMoveOutV4, bool) {
 	var row CollectionOptionalMoveOutV4
 	bindingCount := 4
-	if len(fn.Ops) == 16 {
+	bounded := len(fn.Ops) == 20
+	if len(fn.Ops) == 16 || bounded {
 		bindingCount = 6
 	}
 	if !fn.ExplicitMemoryRuntimeV2 || len(bindings) != bindingCount || len(fn.CleanupPlan) != 2 ||
-		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 {
+		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 && !bounded {
 		return row, false
 	}
 	makeOp, call, birth := fn.Ops[0], fn.Ops[1], fn.Ops[4]
-	put, take, ret := fn.Ops[5], fn.Ops[6], fn.Ops[len(fn.Ops)-1]
+	put, take, ret := fn.Ops[5], fn.Ops[nominalOptionalTakeAtV4(fn)], fn.Ops[len(fn.Ops)-1]
 	if makeOp.Kind != OpAllocIntent || call.Kind != OpCall ||
 		call.CallDispatch != CallDispatchDirect || len(call.Inputs) != 0 ||
 		fn.Ops[2].Kind != OpAggregate || fn.Ops[3].Kind != OpAggregate ||
@@ -139,7 +153,7 @@ func deriveNominalOptionalMoveOutV4(
 	) || put.CollectionElementStoreV2.DescriptorID != backing.DescriptorID ||
 		put.CollectionElementStoreV2.RetirementV4 != nil ||
 		put.CollectionElementStoreV2.RefillV4 != nil ||
-		!slices.Equal(take.Inputs, put.Inputs[:2]) ||
+		take.Inputs[0] != put.Inputs[0] || !bounded && take.Inputs[1] != put.Inputs[1] ||
 		!releaseOperationValueMatches(backing.ValueID, take.Inputs[0]) ||
 		birth.ReleaseUses[0].Role != ReleaseUseTransfer ||
 		birth.ReleaseUses[0].BindingID != member.ID ||
@@ -155,15 +169,19 @@ func deriveNominalOptionalMoveOutV4(
 		taken.Tokens[0].LeafPath != resident.Tokens[0].LeafPath {
 		return row, false
 	}
-	slot, err := strconv.ParseInt(take.Inputs[1], 10, 32)
-	if err != nil || slot < 0 || strconv.FormatInt(slot, 10) != take.Inputs[1] {
+	slot, err := strconv.ParseInt(put.Inputs[1], 10, 32)
+	if err != nil || slot < 0 || strconv.FormatInt(slot, 10) != put.Inputs[1] {
 		return row, false
 	}
 	guardID, projectID, valid := nominalOptionalTakenExitV4(fn, taken)
 	if !valid {
 		return row, false
 	}
+	var extent int64
 	if !slices.ContainsFunc(fn.Values, func(value Value) bool {
+		if value.ID == backing.ValueID && value.Alloc != nil {
+			extent = value.Alloc.LengthConst
+		}
 		return value.ID == backing.ValueID && value.Alloc != nil &&
 			value.Alloc.Builtin == "core.collection_new" && value.Alloc.LengthConstKnown &&
 			slot < int64(value.Alloc.LengthConst)
@@ -185,7 +203,7 @@ func deriveNominalOptionalMoveOutV4(
 			return row, false
 		}
 	}
-	return CollectionOptionalMoveOutV4{
+	row = CollectionOptionalMoveOutV4{
 		InitialPutID: put.ID, BackingBindingID: backing.ID,
 		BackingTokenID: backing.Tokens[0].TokenValueID, Slot: int32(slot),
 		ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
@@ -193,7 +211,11 @@ func deriveNominalOptionalMoveOutV4(
 		MemberDescriptor: memberDescriptor, TakenBindingID: taken.ID,
 		TakenTokenID: taken.Tokens[0].TokenValueID, LeafPath: taken.Tokens[0].LeafPath,
 		ObservationGuardID: guardID, ObservationProjectID: projectID,
-	}, true
+	}
+	if bounded {
+		row.Choice, valid = deriveNominalOptionalTakeChoiceV4(fn, row, bindings, extent)
+	}
+	return row, valid
 }
 
 func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, string, bool) {
@@ -214,7 +236,11 @@ func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, st
 			fn.Blocks[0].Entry && fn.Blocks[0].Exit && len(fn.Blocks[0].Succs) == 0 &&
 			blockOps(fn.Blocks[0], fn.Ops)
 	}
-	if len(fn.Blocks) != 3 {
+	entryAt, entryStart := 0, 0
+	if len(fn.Ops) == 20 {
+		entryAt, entryStart = 2, 14
+	}
+	if len(fn.Blocks) != entryAt+3 {
 		return "", "", false
 	}
 	at := len(fn.Ops) - 4
@@ -236,13 +262,14 @@ func nominalOptionalTakenExitV4(fn Function, taken ReleaseBindingV1) (string, st
 		releaseOperationValueMatches(taken.ValueID, init.Outputs[0]) {
 		return "", "", false
 	}
-	entry, then, join := fn.Blocks[0], fn.Blocks[1], fn.Blocks[2]
-	valid := entry.Entry && !entry.Exit && !then.Entry && !then.Exit && !join.Entry && join.Exit &&
+	entry, then, join := fn.Blocks[entryAt], fn.Blocks[entryAt+1], fn.Blocks[entryAt+2]
+	valid := entry.Entry == (entryAt == 0) && !entry.Exit &&
+		!then.Entry && !then.Exit && !join.Entry && join.Exit &&
 		then.Kind == "if_let_then" && join.Kind == "if_let_join" &&
 		then.Source == guard.Source && join.Source == guard.Source &&
 		slices.Equal(entry.Succs, []string{join.ID, then.ID}) &&
 		slices.Equal(then.Succs, []string{join.ID}) && len(join.Succs) == 0 &&
-		blockOps(entry, fn.Ops[:at+2]) && blockOps(then, fn.Ops[at+2:at+3]) &&
+		blockOps(entry, fn.Ops[entryStart:at+2]) && blockOps(then, fn.Ops[at+2:at+3]) &&
 		blockOps(join, fn.Ops[at+3:])
 	return guard.ID, project.ID, valid
 }

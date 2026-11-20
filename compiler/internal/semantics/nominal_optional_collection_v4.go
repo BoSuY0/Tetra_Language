@@ -23,6 +23,8 @@ type NominalOptionalCollectionV4 struct {
 	Initialization                       []NominalOptionalInitializationV4
 	Observation                          *NominalOptionalObservationV4
 	Take                                 *frontend.LetStmt
+	TakeChoice                           *NominalOptionalReadChoiceV4
+	TakeIndex                            *frontend.LetStmt
 	Refills                              bool
 	TakenObservation                     *NominalOptionalObservationV4
 	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
@@ -103,6 +105,9 @@ func nominalOptionalTakeSourceV4(
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	count := len(fn.Body)
+	if len(fn.Params) == 1 && count == 12 {
+		return nominalOptionalBoundedTakeSourceV4(fn, shape, length, module, imports)
+	}
 	if len(fn.Params) != 0 || count != 5 && count != 7 && count != 9 {
 		return NominalOptionalCollectionV4{}, false
 	}
@@ -158,6 +163,57 @@ func nominalOptionalTakeSourceV4(
 		}
 	}
 	shape.TakenObservation = obs
+	return shape, true
+}
+
+func nominalOptionalBoundedTakeSourceV4(
+	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
+	module string, imports map[string]string,
+) (NominalOptionalCollectionV4, bool) {
+	shape, ok := nominalOptionalInitializationV4(shape, fn.Body[1:5], length, module, imports)
+	if !ok {
+		return NominalOptionalCollectionV4{}, false
+	}
+	frozen, indexLocal := fn.Body[7].(*frontend.LetStmt)
+	take, takeLocal := fn.Body[8].(*frontend.LetStmt)
+	if !indexLocal || frozen.Mutable || !takeLocal || take.Mutable {
+		return NominalOptionalCollectionV4{}, false
+	}
+	indexType, indexErr := resolveTypeName(&frozen.Type, module, imports)
+	takeType, takeErr := resolveTypeName(&take.Type, module, imports)
+	read, indexed := take.Value.(*frontend.IndexExpr)
+	if indexErr != nil || takeErr != nil || indexType != "i32" || takeType != shape.OptionalType ||
+		!indexed || !nominalOptionalNameV4(read.Base, shape.Root.Name) ||
+		!nominalOptionalNameV4(read.Index, frozen.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	choice := nominalOptionalReadChoiceV4(fn.Params[0], fn.Body[5:7], frozen.Value, module, imports)
+	obs := nominalOptionalScalarObservationV4(fn, shape, 9, module, imports)
+	if choice == nil || obs == nil || !nominalOptionalNameV4(obs.Guard.Value, take.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	written := [2]bool{}
+	names := map[string]bool{shape.Root.Name: true}
+	for _, name := range []string{fn.Params[0].Name, choice.Local.Name, frozen.Name, take.Name,
+		obs.Result.Name, obs.Guard.Name, shape.Initialization[0].Local.Name,
+		shape.Initialization[1].Local.Name} {
+		if name == "" || names[name] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		names[name] = true
+	}
+	for _, site := range shape.Initialization {
+		if site.Producer == nil || site.Put.CompoundValue != nil {
+			return NominalOptionalCollectionV4{}, false
+		}
+		for i, slot := range choice.Slots {
+			written[i] = written[i] || slot == site.Index
+		}
+	}
+	if !written[0] || !written[1] {
+		return NominalOptionalCollectionV4{}, false
+	}
+	shape.Take, shape.TakeChoice, shape.TakeIndex, shape.TakenObservation = take, choice, frozen, obs
 	return shape, true
 }
 
@@ -303,7 +359,7 @@ func nominalOptionalObservationSourceV4(
 	var choice *NominalOptionalReadChoiceV4
 	names := map[string]bool{root.Root.Name: true, result.Name: true, guard.Name: true}
 	if selecting {
-		choice = nominalOptionalReadChoiceV4(fn.Params[0], body, read, module, imports)
+		choice = nominalOptionalReadChoiceV4(fn.Params[0], body, read.Index, module, imports)
 		if choice == nil || names[choice.Local.Name] || names[fn.Params[0].Name] {
 			return NominalOptionalCollectionV4{}, false
 		}
@@ -391,14 +447,14 @@ func nominalOptionalScalarObservationV4(
 }
 
 func nominalOptionalReadChoiceV4(
-	param frontend.ParamDecl, body []frontend.Stmt, read *frontend.IndexExpr,
+	param frontend.ParamDecl, body []frontend.Stmt, index frontend.Expr,
 	module string, imports map[string]string,
 ) *NominalOptionalReadChoiceV4 {
 	local, declared := body[len(body)-2].(*frontend.LetStmt)
 	guard, branching := body[len(body)-1].(*frontend.IfStmt)
 	if !declared || !local.Mutable || local.Name == param.Name || !branching ||
 		len(guard.Then) != 1 || len(guard.Else) != 0 || param.Ownership != "" ||
-		!nominalOptionalNameV4(read.Index, local.Name) ||
+		!nominalOptionalNameV4(index, local.Name) ||
 		!nominalOptionalNameV4(guard.Cond, param.Name) {
 		return nil
 	}

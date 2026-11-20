@@ -22,7 +22,7 @@ func flatOptionalInitializationSourceV4(
 	makeCall := shape.Root.Value.(*frontend.CallExpr)
 	length, _ := flatOptionalConstV4(makeCall.Args[0])
 	params := 0
-	if shape.Observation != nil && shape.Observation.Choice != nil {
+	if shape.TakeChoice != nil || shape.Observation != nil && shape.Observation.Choice != nil {
 		params = 1
 	}
 	firstWrites := len(shape.Initialization)
@@ -208,6 +208,13 @@ func flatOptionalInitializationSourceV4(
 		at += 2
 	}
 	if take := shape.Take; take != nil {
+		choiceAt := at
+		if choice := shape.TakeChoice; choice != nil {
+			if len(ops) != at+9 || !flatOptionalReadChoicePLIRV4(checked, fn, choice, at) {
+				return row, false, disagree
+			}
+			at += 4
+		}
 		if takeAt < 0 {
 			takeAt, at = at, at+1
 		}
@@ -245,7 +252,45 @@ func flatOptionalInitializationSourceV4(
 			cleanup.ReleaseDescriptorID != slotDescriptor || cleanup.Source != "return@"+returnOp.Source {
 			return row, false, disagree
 		}
-		row.moveOut, row.takeSource = *fact, op.Source
+		row.moveOut, row.takeSource, row.takeAt = *fact, op.Source, takeAt
+		if choice := shape.TakeChoice; choice != nil {
+			frozen := checked.Locals[shape.TakeIndex.Name]
+			snapshot := ops[choiceAt+3]
+			if fact.Choice.GuardID != ops[choiceAt+1].ID || fact.Choice.IndexID != snapshot.ID ||
+				frozen.Mutable || frozen.TypeName != "i32" || frozen.SlotCount != 1 ||
+				snapshot.Source != frontend.FormatPos(shape.TakeIndex.At) ||
+				!slices.Equal(snapshot.Outputs, []string{shape.TakeIndex.Name}) {
+				return row, false, disagree
+			}
+			row.read.choiceGuard = frontend.FormatPos(choice.Guard.At)
+			for i, alternative := range fact.Choice.Alternatives {
+				stepAt := slices.IndexFunc(row.steps, func(step flatOptionalStepV4) bool {
+					return step.slot == choice.Slots[i]
+				})
+				if stepAt < 0 || alternative.Slot != choice.Slots[i] {
+					return row, false, disagree
+				}
+				step := row.steps[stepAt]
+				member := byID[row.locals.Bindings[step.memberAt]]
+				guarded := byID[row.locals.Bindings[step.guardedAt]]
+				if alternative.PutID != ops[step.birthAt+1].ID ||
+					alternative.MemberBindingID != member.ID ||
+					alternative.MemberTokenID != member.Tokens[0].TokenValueID ||
+					alternative.ResidentBindingID != guarded.ID ||
+					alternative.ResidentTokenID != guarded.Tokens[0].TokenValueID {
+					return row, false, disagree
+				}
+				source := choice.Local.Value.Pos()
+				if i == 0 {
+					source = choice.Assign.Value.Pos()
+				}
+				row.read.targets[i] = flatOptionalReadTargetV4{
+					source: frontend.FormatPos(source), index: alternative.Slot, step: stepAt,
+				}
+			}
+		} else if fact.Choice.GuardID != "" {
+			return row, false, disagree
+		}
 		if obs := shape.TakenObservation; obs != nil {
 			init, guard, project := ops[at], ops[at+1], ops[at+2]
 			binder := checked.Locals[obs.Guard.Name]
@@ -346,7 +391,8 @@ func flatOptionalReadChoicePLIRV4(
 	at int,
 ) bool {
 	local := checked.Locals[choice.Local.Name]
-	if len(fn.Ops) != at+8 || local.TypeName != "i32" || local.SlotCount != 1 || !local.Mutable ||
+	if len(fn.Ops) < at+3 || len(fn.Blocks) < 3 ||
+		local.TypeName != "i32" || local.SlotCount != 1 || !local.Mutable ||
 		len(checked.Decl.Params) != 1 || choice.Slots[0] == choice.Slots[1] {
 		return false
 	}

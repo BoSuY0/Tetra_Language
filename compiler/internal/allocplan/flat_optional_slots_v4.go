@@ -111,12 +111,14 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 	moved := row.moveOut
 	taking := moved.TakenBindingID != ""
 	refills := row.refill.TakeID != ""
+	chooses := moved.Choice.GuardID != ""
 	if taking {
 		count := 1
-		if refills {
+		if refills || chooses {
 			count = 2
 		}
 		if len(row.steps) != count || row.conditional || replaces || row.read.source != "" ||
+			chooses && (refills || row.read.choiceGuard == "" || row.takenGuard == "") ||
 			row.make.BindingID != moved.BackingBindingID || row.take.BindingID != moved.TakenBindingID ||
 			row.takenDrop.BindingID != moved.TakenBindingID {
 			return false
@@ -161,12 +163,27 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 		if !ledger.put(transition, step.slot, after, retire) {
 			return false
 		}
+		if chooses && !row.terminalSlots[1].put(transition, step.slot, after, false) {
+			return false
+		}
 		step.transition = transition
-		if taking && i == 0 && (after.put.ActionID != moved.InitialPutID ||
+		if taking && !chooses && i == 0 && (after.put.ActionID != moved.InitialPutID ||
 			after.put.BindingID != moved.ResidentBindingID ||
 			after.member.BindingID != moved.MemberBindingID ||
 			!ledger.take(transition, moved.Slot, row.take)) {
 			return false
+		}
+	}
+	if chooses {
+		for path, target := range row.read.targets {
+			transition := row.steps[target.step].transition
+			alternative := moved.Choice.Alternatives[path]
+			if transition.after.put.ActionID != alternative.PutID ||
+				transition.after.put.BindingID != alternative.ResidentBindingID ||
+				transition.after.member.BindingID != alternative.MemberBindingID ||
+				!row.terminalSlots[path].take(transition, alternative.Slot, row.take) {
+				return false
+			}
 		}
 	}
 	return true

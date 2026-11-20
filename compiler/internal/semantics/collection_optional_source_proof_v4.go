@@ -209,8 +209,15 @@ func (p *collectionOptionalSourceProofV4) expr(raw frontend.Expr, indexAllowed b
 				return ownershipDiagnosticf(e.At,
 					"optional collection index requires a new local or a guarded observation")
 			}
-			if obs := p.nominal.Observation; obs != nil && e == obs.Read && obs.Choice != nil {
-				for _, alternative := range []frontend.Expr{obs.Choice.Assign.Value, obs.Choice.Local.Value} {
+			var choice *NominalOptionalReadChoiceV4
+			if obs := p.nominal.Observation; obs != nil && e == obs.Read {
+				choice = obs.Choice
+			}
+			if p.nominal.TakeChoice != nil && e == p.nominal.Take.Value {
+				choice = p.nominal.TakeChoice
+			}
+			if choice != nil {
+				for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
 					key, stable := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)
 					if !stable || !p.filled[key] {
 						return ownershipDiagnosticf(e.At,
@@ -408,8 +415,15 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 				return err
 			}
 			if index, taken := stmt.Value.(*frontend.IndexExpr); taken && p.index(index) {
-				key, _ := p.indexKey(index)
-				delete(p.filled, key)
+				if choice := p.nominal.TakeChoice; choice != nil && stmt == p.nominal.Take {
+					for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
+						key, _ := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)
+						delete(p.filled, key)
+					}
+				} else {
+					key, _ := p.indexKey(index)
+					delete(p.filled, key)
+				}
 			}
 			p.declarations[stmt.Name] = stmt
 			delete(p.consumed, stmt.Name)

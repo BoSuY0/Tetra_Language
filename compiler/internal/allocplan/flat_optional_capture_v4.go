@@ -83,6 +83,7 @@ type flatOptionalCaptureV4 struct {
 	moveOut           plir.CollectionOptionalMoveOutV4
 	refill            plir.CollectionOptionalRefillV4
 	takeSource        string
+	takeAt            int
 	takenGuard        string
 	takenProjection   string
 	take, takenDrop   ir.IRReleasePlanRefV1
@@ -192,7 +193,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		if moved := row.moveOut; moved.TakenBindingID != "" {
 			actions[1].token = moved.BackingTokenID
 			actions = append(actions,
-				flatOptionalActionV4{&row.take, planned, fn.Ops[row.steps[0].birthAt+2].ID,
+				flatOptionalActionV4{&row.take, planned, fn.Ops[row.takeAt].ID,
 					moved.TakenBindingID, plir.ReleaseUseProduce, moved.TakenTokenID},
 				flatOptionalActionV4{&row.takenDrop, planned,
 					"cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order),

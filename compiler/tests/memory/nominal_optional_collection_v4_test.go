@@ -11,6 +11,64 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
+func TestNominalOptionalBoundedTakeNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(17)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(4)
+    let left: Packet? = Packet(bytes: first())
+    items[1] = left
+    let right: Packet? = Packet(bytes: second())
+    items[3] = right
+    var selected: Int = 1
+    if flag:
+        selected = 3
+    let picked: Int = selected
+    let taken: Packet? = items[picked]
+    var length: Int = 2
+    if let view = taken:
+        length = view.bytes.len
+    return length
+func main() -> Int uses alloc, mem, capability, io:
+    unsafe:
+        let cap: cap.io = core.cap_io()
+        return take_slot(core.fs_exists(%q, cap))
+`
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux x64 Memory V2")
+	}
+	for _, route := range []struct {
+		name   string
+		policy compiler.MemoryRuntimePolicy
+	}{
+		{"auto", compiler.MemoryRuntimeAuto},
+		{"v2", compiler.MemoryRuntimeV2},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			dir := t.TempDir()
+			selector := filepath.Join(dir, "select-right")
+			input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "take-slot")
+			if err := os.WriteFile(input, []byte(fmt.Sprintf(source, selector)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			buildNominalOptionalCollectionNativeV4(t, input, output, route.name, route.policy)
+			t.Run("left", func(t *testing.T) {
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 11, 3)
+			})
+			t.Run("right", func(t *testing.T) {
+				if err := os.WriteFile(selector, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 17, 3)
+			})
+		})
+	}
+}
+
 func TestNominalOptionalRefillNativeV4(t *testing.T) {
 	const source = `struct Packet:
     bytes: []u8
@@ -361,23 +419,30 @@ func requireNominalOptionalCollectionNativeExitV4(
 	} {
 		t.Run(route.name, func(t *testing.T) {
 			output := filepath.Join(dir, route.name)
-			stats, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", compiler.BuildOptions{
-				Jobs: 1, MemoryRuntimePolicy: route.policy, ReleaseOptimize: true,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if stats == nil || stats.MemoryRuntimeSelection == nil {
-				t.Fatal("missing native Memory selection")
-			}
-			selection := stats.MemoryRuntimeSelection
-			if selection.SelectedRoute != "v2" || selection.V2Refusal != "" ||
-				selection.RequestedPolicy != route.name {
-				t.Fatalf("native Memory selection: %+v", selection)
-			}
-			t.Logf("requested=%s selected=%s no fallback",
-				selection.RequestedPolicy, selection.SelectedRoute)
+			buildNominalOptionalCollectionNativeV4(t, input, output, route.name, route.policy)
 			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, exit, owners)
 		})
 	}
+}
+
+func buildNominalOptionalCollectionNativeV4(
+	t *testing.T, input, output, route string, policy compiler.MemoryRuntimePolicy,
+) {
+	t.Helper()
+	stats, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", compiler.BuildOptions{
+		Jobs: 1, MemoryRuntimePolicy: policy, ReleaseOptimize: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats == nil || stats.MemoryRuntimeSelection == nil {
+		t.Fatal("missing native Memory selection")
+	}
+	selection := stats.MemoryRuntimeSelection
+	if selection.SelectedRoute != "v2" || selection.V2Refusal != "" ||
+		selection.RequestedPolicy != route {
+		t.Fatalf("native Memory selection: %+v", selection)
+	}
+	t.Logf("requested=%s selected=%s no fallback",
+		selection.RequestedPolicy, selection.SelectedRoute)
 }

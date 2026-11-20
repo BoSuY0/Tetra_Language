@@ -21,16 +21,30 @@ func deriveNominalOptionalRefillV4(
 	if len(fn.Ops) != 16 || moved.ObservationGuardID == "" {
 		return row, false
 	}
-	take, call, birth, put := fn.Ops[6], fn.Ops[7], fn.Ops[10], fn.Ops[11]
+	take, put := fn.Ops[6], fn.Ops[11]
+	member, resident, valid := nominalOptionalFreshPresentPutV4(fn, 7, moved, bindings)
+	if !valid || !slices.Equal(put.Inputs[:2], take.Inputs) {
+		return row, false
+	}
+	return CollectionOptionalRefillV4{
+		TakeID: take.ID, MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,
+		ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
+	}, true
+}
+
+func nominalOptionalFreshPresentPutV4(
+	fn Function, at int, moved CollectionOptionalMoveOutV4, bindings map[string]ReleaseBindingV1,
+) (ReleaseBindingV1, ReleaseBindingV1, bool) {
+	call, birth, put := fn.Ops[at], fn.Ops[at+3], fn.Ops[at+4]
 	if call.Kind != OpCall || call.CallDispatch != CallDispatchDirect || len(call.Inputs) != 0 ||
 		len(call.ReleaseUses) != 1 || call.ReleaseUses[0].Role != ReleaseUseProduce ||
-		fn.Ops[8].Kind != OpAggregate || fn.Ops[9].Kind != OpAggregate ||
-		len(fn.Ops[8].ReleaseUses) != 0 || len(fn.Ops[9].ReleaseUses) != 0 ||
+		fn.Ops[at+1].Kind != OpAggregate || fn.Ops[at+2].Kind != OpAggregate ||
+		len(fn.Ops[at+1].ReleaseUses) != 0 || len(fn.Ops[at+2].ReleaseUses) != 0 ||
 		!OptionalRootInitialNominalMemberV4(birth) || len(birth.ReleaseUses) != 2 ||
 		birth.ReleaseUses[0].Role != ReleaseUseTransfer ||
 		birth.ReleaseUses[0].BindingID != call.ReleaseUses[0].BindingID ||
 		birth.ReleaseUses[1].Role != ReleaseUseProduce {
-		return row, false
+		return ReleaseBindingV1{}, ReleaseBindingV1{}, false
 	}
 	member := bindings[call.ReleaseUses[0].BindingID]
 	resident := bindings[birth.ReleaseUses[1].BindingID]
@@ -47,13 +61,9 @@ func deriveNominalOptionalRefillV4(
 		resident.Tokens[0].TokenValueID == moved.ResidentTokenID ||
 		resident.Tokens[0].TokenValueID == moved.TakenTokenID ||
 		!nominalOptionalPutProofV4(fn, put, resident, bindings) ||
-		!slices.Equal(put.Inputs[:2], take.Inputs) ||
 		put.CollectionElementStoreV2.Stride != 48 ||
 		put.CollectionElementStoreV2.RetirementV4 != nil {
-		return row, false
+		return member, resident, false
 	}
-	return CollectionOptionalRefillV4{
-		TakeID: take.ID, MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,
-		ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
-	}, true
+	return member, resident, true
 }
