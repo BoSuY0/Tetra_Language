@@ -1508,6 +1508,8 @@ type ownershipJoinConflict struct {
 }
 
 type scopeInfo struct {
+	nominalOptionalRootV4 *frontend.LetStmt
+
 	localScopes     map[string]int
 	localScopeSets  map[string]map[int]struct{}
 	islandScopes    map[string]int
@@ -1564,6 +1566,8 @@ func (s *scopeInfo) exitScope() {
 
 type regionState struct {
 	globalOwnedFrameV10 *globalOwnedFrameV10
+
+	nominalOptionalRootV4 *frontend.LetStmt
 
 	heapEnumFrameFactsV10c                  *heapEnumFrameFactsV10c
 	instantiatedEnumCollectionSingletonsV12 map[string]*instantiatedEnumCollectionSingletonV12
@@ -1718,6 +1722,7 @@ func (s *regionState) recordOwnedAllocationSliceReturn(owned bool) bool {
 }
 
 func newRegionState(scopes *scopeInfo) *regionState {
+	var nominalOptionalRoot *frontend.LetStmt
 	localScopes := make(map[string]int)
 	localScopeSets := make(map[string]map[int]struct{})
 	islandScopes := make(map[string]int)
@@ -1731,6 +1736,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 	var unsafeScopes map[*frontend.UnsafeStmt]int
 	var deferScopes map[*frontend.DeferStmt]int
 	if scopes != nil {
+		nominalOptionalRoot = scopes.nominalOptionalRootV4
 		localScopes = scopes.localScopes
 		localScopeSets = scopes.localScopeSets
 		islandScopes = scopes.islandScopes
@@ -1749,6 +1755,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		islandNameByID[id] = name
 	}
 	return &regionState{
+		nominalOptionalRootV4:          nominalOptionalRoot,
 		localScopes:                    localScopes,
 		localScopeSets:                 localScopeSets,
 		islandScopes:                   islandScopes,

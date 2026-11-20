@@ -63,9 +63,16 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		return nil
 	}
 	frames := make(map[string]*semantics.CheckedFunc, len(checked.Funcs))
+	required := map[string]bool{}
 	for i := range checked.Funcs {
 		fn := &checked.Funcs[i]
 		frames[fn.Name] = fn
+		for _, local := range fn.Locals {
+			if semantics.IsNominalOptionalCollectionV4(checked.Types[local.TypeName]) {
+				required[fn.Name] = true
+				break
+			}
+		}
 	}
 	verified := make(map[string]*plir.Function, len(prog.Funcs))
 	for i := range prog.Funcs {
@@ -73,19 +80,11 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		verified[fn.Name] = fn
 	}
 	for _, fn := range prog.Funcs {
-		frame := frames[fn.Name]
-		row, applicable, err := flatOptionalCaptureSourceV4(frame, frames, checked, fn)
+		row, applicable, err := flatOptionalCaptureSourceV4(frames[fn.Name], frames, checked, fn)
 		if err != nil {
 			return flatOptionalErrorV4(fn.Name, err.Error())
 		}
 		if !applicable {
-			if frame != nil {
-				for _, local := range frame.Locals {
-					if semantics.IsNominalOptionalCollectionV4(checked.Types[local.TypeName]) {
-						return flatOptionalErrorV4(fn.Name, "nominal collection requires its executable capture")
-					}
-				}
-			}
 			continue
 		}
 		planned := functionPlanByNameFlatOptionalV4(p, fn.Name)
@@ -145,6 +144,14 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 			return flatOptionalErrorV4(fn.Name, "member and backing descriptors disagree")
 		}
 		p.flatOptionalCapturesV4 = append(p.flatOptionalCapturesV4, row)
+		if row.leafPath != "value" {
+			delete(required, fn.Name)
+		}
+	}
+	for _, fn := range checked.Funcs {
+		if required[fn.Name] {
+			return flatOptionalErrorV4(fn.Name, "nominal collection requires its executable capture")
+		}
 	}
 	return nil
 }
@@ -293,7 +300,8 @@ func flatOptionalCaptureSourceV4(
 		return row, false, disagree
 	}
 	info := program.Types[rootType]
-	if info == nil {
+	if info == nil || isNominal && (!semantics.IsNominalOptionalCollectionV4(info) ||
+		info.Kind != semantics.TypeSlice || info.ElemType != element) {
 		return row, false, disagree
 	}
 	layout := info.CollectionElement

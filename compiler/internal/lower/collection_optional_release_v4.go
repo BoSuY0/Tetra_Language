@@ -44,6 +44,7 @@ func annotateCollectionMakeLayoutV4(
 
 func (l *lowerer) collectionOptionalPlanTokensV4(
 	plans []allocplan.ReleasePlanV1, leaves []semantics.CollectionOwnedLeafLayoutV1,
+	layout *semantics.CollectionElementLayoutV1,
 ) ([]int, bool, error) {
 	if l == nil || l.canonicalRelease == nil || len(plans) != 1 {
 		return nil, false, nil
@@ -53,11 +54,13 @@ func (l *lowerer) collectionOptionalPlanTokensV4(
 	if !binding.composite {
 		return nil, false, nil
 	}
-	info := l.types[binding.binding.TypeName]
-	if info == nil || info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
-		return nil, false, nil
+	if layout == nil {
+		info := l.types[binding.binding.TypeName]
+		if info == nil || info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
+			return nil, false, nil
+		}
+		layout = info.CollectionValue
 	}
-	layout := info.CollectionValue
 	if !reflect.DeepEqual(leaves, layout.OwnedLeaves) ||
 		!f.collectionOptionalBindingV4(binding, layout) {
 		return nil, true, canonicalReleaseUnsupported(f.name, "guarded collection sum binding")
@@ -92,7 +95,7 @@ func (l *lowerer) lowerCollectionOptionalIndexV4(
 	instr := ir.IRInstr{Kind: ir.IRCollectionLoadV1, Pos: index.At}
 	applyCollectionLayoutV1(&instr, layout)
 	if len(plans) != 0 {
-		tokens, proved, tokenErr := l.collectionOptionalPlanTokensV4(plans, layout.OwnedLeaves)
+		tokens, proved, tokenErr := l.collectionOptionalPlanTokensV4(plans, layout.OwnedLeaves, nil)
 		if tokenErr != nil || !proved {
 			return true, 0, canonicalReleaseUnsupported(l.canonicalRelease.name,
 				"guarded collection take token transport")
@@ -116,7 +119,11 @@ func (l *lowerer) lowerCollectionOptionalStoreV4(
 	}
 	layout := info.CollectionElement
 	plans := l.takeCollectionTransferPlansV1(stmt.At)
-	tokens, proved, err := l.collectionOptionalPlanTokensV4(plans, layout.OwnedLeaves)
+	var nominalLayout *semantics.CollectionElementLayoutV1
+	if semantics.IsNominalOptionalCollectionV4(info) {
+		nominalLayout = layout
+	}
+	tokens, proved, err := l.collectionOptionalPlanTokensV4(plans, layout.OwnedLeaves, nominalLayout)
 	if err != nil || !proved || len(plans) != 1 {
 		return true, canonicalReleaseUnsupported(l.canonicalRelease.name,
 			"guarded optional collection put needs one source claim")
@@ -262,13 +269,13 @@ func (f *canonicalReleaseFunction) collectionOptionalPlanAtV4(
 	instr := fn.Instrs[index]
 	op, found := f.operations[ref.ActionID]
 	plan, planned := f.expected[ref.PlanID]
-	info := f.types[binding.binding.TypeName]
+	layout := f.collectionOptionalActionLayoutV4(op, binding, role)
 	if !found || !planned || plan.Role != role || releasePlanIRRef(plan) != ref ||
-		info == nil || info.CollectionValue == nil || instr.CollectionOptionalV4 == nil ||
-		!f.collectionOptionalBindingV4(binding, info.CollectionValue) ||
+		layout == nil || instr.CollectionOptionalV4 == nil ||
+		!f.collectionOptionalBindingV4(binding, layout) ||
 		op.Source != releaseSource(instr.Pos) || len(op.Inputs) < 2 ||
 		!reflect.DeepEqual(instr.CollectionOptionalV4,
-			collectionOptionalIRLayoutV4(info.CollectionValue.OptionalV4)) ||
+			collectionOptionalIRLayoutV4(layout.OptionalV4)) ||
 		ir.ValidateCollectionOptionalInstructionV4(instr) != nil ||
 		len(instr.CollectionTokenLocals) != len(binding.leaves) {
 		return false
@@ -282,7 +289,7 @@ func (f *canonicalReleaseFunction) collectionOptionalPlanAtV4(
 	case plir.ReleaseUseProduce:
 		if instr.Kind != ir.IRCollectionTakeV1 || op.Kind != plir.OpIndexLoad ||
 			op.Note != fmt.Sprintf("collection_optional_take_v4 stride:%d",
-				info.CollectionValue.Stride) || len(op.Outputs) != 1 ||
+				layout.Stride) || len(op.Outputs) != 1 ||
 			op.Outputs[0] != binding.binding.ValueID || instr.ReleaseProducePlan != ref ||
 			!canonicalReleaseBindingRangeStoredAfter(fn, index, binding) {
 			return false
@@ -372,8 +379,7 @@ func (f *canonicalReleaseFunction) validateCollectionOptionalIRV4(fn ir.IRFunc) 
 					f.name, "guarded collection source claim changed",
 				)
 			}
-			info := f.types[binding.binding.TypeName]
-			layout = info.CollectionValue
+			layout = expected
 		case ir.IRCollectionLoadV1:
 			for _, op := range f.operations {
 				if op.Source != releaseSource(instr.Pos) || op.CollectionElementReadV2 == nil {
@@ -445,13 +451,13 @@ func (f *canonicalReleaseFunction) collectionOptionalSourceLayoutV4(
 			layout = info.CollectionElement
 		}
 	case ir.IRCollectionTakeV1, ir.IRCollectionPutV1:
-		ref := instr.ReleaseProducePlan
+		ref, role := instr.ReleaseProducePlan, plir.ReleaseUseProduce
 		if instr.Kind == ir.IRCollectionPutV1 {
-			ref = instr.ReleaseTransferPlan
+			ref, role = instr.ReleaseTransferPlan, plir.ReleaseUseTransfer
 		}
-		if info := f.types[f.bindings[ref.BindingID].binding.TypeName]; info != nil {
-			layout = info.CollectionValue
-		}
+		layout = f.collectionOptionalActionLayoutV4(
+			f.operations[ref.ActionID], f.bindings[ref.BindingID], role,
+		)
 	case ir.IRCollectionLoadV1:
 		for _, op := range f.operations {
 			if op.Source == releaseSource(instr.Pos) && op.CollectionElementReadV2 != nil {
@@ -463,6 +469,24 @@ func (f *canonicalReleaseFunction) collectionOptionalSourceLayoutV4(
 	}
 	if layout != nil && layout.OptionalV4 != nil {
 		return layout
+	}
+	return nil
+}
+
+func (f *canonicalReleaseFunction) collectionOptionalActionLayoutV4(
+	op plir.Operation, binding canonicalReleaseBinding, role plir.ReleaseUseRole,
+) *semantics.CollectionElementLayoutV1 {
+	if role == plir.ReleaseUseTransfer {
+		if store := op.CollectionElementStoreV2; store != nil {
+			root := f.types[store.CollectionType]
+			if semantics.IsNominalOptionalCollectionV4(root) && root.Kind == semantics.TypeSlice &&
+				root.ElemType == binding.binding.TypeName {
+				return root.CollectionElement
+			}
+		}
+	}
+	if info := f.types[binding.binding.TypeName]; info != nil {
+		return info.CollectionValue
 	}
 	return nil
 }

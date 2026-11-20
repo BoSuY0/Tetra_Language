@@ -38,7 +38,7 @@ func (l *lowerer) collectionPlanTokenLocalsV1(
 	plans []allocplan.ReleasePlanV1,
 	leaves []semantics.CollectionOwnedLeafLayoutV1,
 ) ([]int, error) {
-	if locals, handled, err := l.collectionOptionalPlanTokensV4(plans, leaves); handled {
+	if locals, handled, err := l.collectionOptionalPlanTokensV4(plans, leaves, nil); handled {
 		return locals, err
 	}
 	if l == nil || l.canonicalRelease == nil || len(plans) != len(leaves) {

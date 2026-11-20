@@ -8,7 +8,7 @@ import (
 // the explicit V2 successor, so legacy optional-slice names stay unchanged.
 func prepareCollectionOptionalLocalTypesV4(
 	fn *frontend.FuncDecl, types map[string]*TypeInfo,
-	module string, imports map[string]string, opt CheckOptions,
+	module string, imports map[string]string, opt CheckOptions, scopes *scopeInfo,
 ) error {
 	if fn == nil || !opt.CanonicalAggregateReleaseV1 || !opt.ExplicitMemoryRuntimeV2 {
 		return nil
@@ -17,6 +17,7 @@ func prepareCollectionOptionalLocalTypesV4(
 		if err := seedNominalOptionalCollectionV4(shape, types); err != nil {
 			return err
 		}
+		scopes.nominalOptionalRootV4 = shape.Root
 	}
 	if err := seedOptionalFieldCollectionsFromBodyV20(fn, types, module, imports); err != nil {
 		return err

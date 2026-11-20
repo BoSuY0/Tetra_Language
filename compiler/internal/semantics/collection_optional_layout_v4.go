@@ -87,12 +87,14 @@ func admitCollectionOptionalElementV4(
 	if err != nil || len(guarded.Leaves) != 1 || guarded.Leaves[0].Path != "value" {
 		return false
 	}
-	setCollectionOptionalLayoutV4(info, guarded)
+	info.CollectionValue = collectionOptionalValueLayoutV4(guarded)
 	return true
 }
 
-func setCollectionOptionalLayoutV4(info *TypeInfo, guarded *CollectionOptionalElementLayoutV4) {
-	layout := aggregateValueLayoutV1(info.SlotCount)
+func collectionOptionalValueLayoutV4(
+	guarded *CollectionOptionalElementLayoutV4,
+) *CollectionElementLayoutV1 {
+	layout := aggregateValueLayoutV1(int(guarded.ValueBytes / 8))
 	layout.Stride = guarded.Stride
 	layout.OptionalV4 = guarded
 	for _, leaf := range guarded.Leaves {
@@ -101,7 +103,7 @@ func setCollectionOptionalLayoutV4(info *TypeInfo, guarded *CollectionOptionalEl
 			TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
 		})
 	}
-	info.CollectionValue = layout
+	return layout
 }
 
 func isSupportedCollectionElemTypeV4(
@@ -127,15 +129,7 @@ func CollectionOptionalReleaseDescriptorV4(
 	if err != nil || !reflect.DeepEqual(guarded, derived) {
 		return "", fmt.Errorf("guarded collection tag differs from checked optional layout")
 	}
-	value := aggregateValueLayoutV1(int(guarded.ValueBytes / 8))
-	value.Stride, value.OptionalV4 = guarded.Stride, derived
-	for _, leaf := range derived.Leaves {
-		value.OwnedLeaves = append(value.OwnedLeaves, CollectionOwnedLeafLayoutV1{
-			Path: leaf.Path, TypeName: leaf.TypeName, ValueOffset: leaf.ValueOffset,
-			TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
-		})
-	}
-	if !reflect.DeepEqual(layout, value) {
+	if !reflect.DeepEqual(layout, collectionOptionalValueLayoutV4(derived)) {
 		return "", fmt.Errorf("guarded collection operands differ from checked optional layout")
 	}
 	tree, err := semanticAggregateOwnershipTreeV1(

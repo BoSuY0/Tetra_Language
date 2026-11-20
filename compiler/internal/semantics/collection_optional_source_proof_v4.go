@@ -29,9 +29,9 @@ func validateCollectionOptionalSourcesV4(
 	nominal, found := NominalOptionalCollectionSourceV4(fn, f.types, f.module, f.imports)
 	for name, local := range f.locals {
 		if IsNominalOptionalCollectionV4(f.types[local.TypeName]) &&
-			(!found || name != nominal.Root.Name || local.TypeName != nominal.CollectionType) {
-			return ownershipDiagnosticf(fn.Pos,
-				"nominal optional collection requires the exact local guarded puts")
+			(!found || nominal.Root != f.state.nominalOptionalRootV4 ||
+				name != nominal.Root.Name || local.TypeName != nominal.CollectionType) {
+			return ownershipDiagnosticf(fn.Pos, nominalOptionalScopeDiagnosticV4)
 		}
 	}
 	if found {
@@ -264,13 +264,24 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 		return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 	}
 	info := p.flow.types[p.flow.locals[source.Name].TypeName]
-	if info == nil || info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
+	base := stmt.Target.(*frontend.IndexExpr).Base.(*frontend.IdentExpr)
+	root := p.flow.types[p.flow.locals[base.Name].TypeName]
+	if info == nil {
 		return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 	}
-	switch value := p.declarations[source.Name].Value.(type) {
+	decl := p.declarations[source.Name]
+	if IsNominalOptionalCollectionV4(root) {
+		if p.nominal.Root == nil || base.Name != p.nominal.Root.Name ||
+			info.Name != root.ElemType || (decl != p.nominal.Present && decl != p.nominal.Empty) {
+			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+		}
+	} else if info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
+		return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+	}
+	switch value := decl.Value.(type) {
 	case *frontend.NoneLitExpr:
 	case *frontend.StructLitExpr:
-		if p.nominal.Present != p.declarations[source.Name] {
+		if p.nominal.Present != decl {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 		}
 	case *frontend.IndexExpr:

@@ -1,12 +1,16 @@
 package semantics
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"tetra_language/compiler/internal/frontend"
 )
+
+const nominalOptionalScopeDiagnosticV4 = "nominal optional collection requires " +
+	"the exact local guarded puts"
 
 type NominalOptionalCollectionV4 struct {
 	CollectionType, OptionalType, Member string
@@ -128,8 +132,7 @@ func nominalOptionalNameV4(expr frontend.Expr, want string) bool {
 func seedNominalOptionalCollectionV4(
 	shape NominalOptionalCollectionV4, types map[string]*TypeInfo,
 ) error {
-	info, err := ensureTypeInfo(shape.OptionalType, types)
-	if err != nil {
+	if _, err := ensureTypeInfo(shape.OptionalType, types); err != nil {
 		return err
 	}
 	guarded, err := collectionOptionalElementLayoutV4(shape.OptionalType, types)
@@ -137,13 +140,14 @@ func seedNominalOptionalCollectionV4(
 		return fmt.Errorf("nominal optional collection %q lacks its checked single member",
 			shape.CollectionType)
 	}
-	setCollectionOptionalLayoutV4(info, guarded)
-	_, err = ensureCanonicalCollectionTypeInfoV1(shape.CollectionType, types)
-	return err
+	root := makeSliceTypeInfo(shape.CollectionType, shape.OptionalType)
+	root.CollectionElement = collectionOptionalValueLayoutV4(guarded)
+	types[shape.CollectionType] = root
+	return nil
 }
 
 func IsNominalOptionalCollectionV4(info *TypeInfo) bool {
-	return info != nil && info.Kind == TypeSlice && info.CollectionElement != nil &&
+	return info != nil && info.CollectionElement != nil &&
 		info.CollectionElement.OptionalV4 != nil && len(info.CollectionElement.OptionalV4.Leaves) == 1 &&
 		strings.HasPrefix(info.CollectionElement.OptionalV4.Leaves[0].Path, "value/")
 }
@@ -152,13 +156,16 @@ func validateNominalOptionalCollectionScopesV4(program *CheckedProgram) error {
 	nominal := map[string]bool{}
 	for name, info := range program.Types {
 		if IsNominalOptionalCollectionV4(info) {
+			if info.Kind != TypeSlice || name != groupedCollectionTypeNameV4("[]", info.ElemType) {
+				return errors.New(nominalOptionalScopeDiagnosticV4)
+			}
 			nominal[name] = true
 		}
 	}
 	if len(nominal) == 0 {
 		return nil
 	}
-	err := fmt.Errorf("nominal optional collection requires the exact local guarded puts")
+	err := errors.New(nominalOptionalScopeDiagnosticV4)
 	for _, info := range program.Types {
 		if info == nil {
 			continue

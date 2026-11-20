@@ -2031,7 +2031,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						}
 					}
 					if err := prepareCollectionOptionalLocalTypesV4(
-						fn, types, module, imports, opt,
+						fn, types, module, imports, opt, scopeInfo,
 					); err != nil {
 						return nil, err
 					}
@@ -2808,7 +2808,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}
 			}
 			if err := prepareCollectionOptionalLocalTypesV4(
-				fn, types, module, imports, opt,
+				fn, types, module, imports, opt, scopeInfo,
 			); err != nil {
 				return nil, err
 			}
@@ -15945,6 +15945,9 @@ func collectLocals(
 			info, err := ensureTypeInfo(resolved, types)
 			if err != nil {
 				return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
+			}
+			if IsNominalOptionalCollectionV4(info) && s != scopes.nominalOptionalRootV4 {
+				return ownershipDiagnosticf(s.At, nominalOptionalScopeDiagnosticV4)
 			}
 			functionValue := ""
 			genericFunctionValue := false
