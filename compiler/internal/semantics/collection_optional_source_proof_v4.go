@@ -175,9 +175,12 @@ func (p *collectionOptionalSourceProofV4) expr(raw frontend.Expr, indexAllowed b
 				"optional collection owner is supported only by local index and len operations")
 		}
 	case *frontend.FieldAccessExpr:
-		if observation := p.nominal.Observation; observation != nil &&
-			e == observation.Projection && p.views[observation.Guard.Name] {
-			return nil
+		for _, observation := range [2]*NominalOptionalObservationV4{
+			p.nominal.Observation, p.nominal.TakenObservation,
+		} {
+			if observation != nil && e == observation.Projection && p.views[observation.Guard.Name] {
+				return nil
+			}
 		}
 		if base, direct := e.Base.(*frontend.IdentExpr); direct && p.views[base.Name] {
 			if e.Field != "len" {
@@ -454,7 +457,9 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 			}
 			previous := maps.Clone(p.views)
 			filled := maps.Clone(p.filled)
-			if index, indexed := stmt.Value.(*frontend.IndexExpr); indexed && p.index(index) {
+			if observation := p.nominal.TakenObservation; observation != nil && stmt == observation.Guard {
+				p.views[stmt.Name] = true
+			} else if index, indexed := stmt.Value.(*frontend.IndexExpr); indexed && p.index(index) {
 				p.views[stmt.Name] = true
 			} else if name, named := stmt.Value.(*frontend.IdentExpr); named && p.putSources[name.Name] {
 				p.views[stmt.Name] = true

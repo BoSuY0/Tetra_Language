@@ -33,6 +33,59 @@ func main() -> Int uses alloc, mem:
 	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 }
 
+func TestNominalOptionalTakenLocalObservationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fetch() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(3)
+    let present: Box? = Box(member: fetch())
+    a[1] = present
+    let taken: Box? = a[1]
+    var length: Int = 3
+    if let view = taken:
+        length = view.member.len
+    return length
+`
+	state, program := checkOptionalCaptureFinalIRProgramV4(t, source, "main", 1, 2)
+	var moved *plir.CollectionOptionalMoveOutV4
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.ReleaseBindings) != 4 || len(fn.Ops) != 11 || len(fn.CleanupPlan) != 2 {
+			t.Fatal("observation changed the take or its lexical owners")
+		}
+		moved = fn.Ops[6].CollectionOptionalMoveOutV4
+		guard, project := fn.Ops[8], fn.Ops[9]
+		if moved == nil || moved.ObservationGuardID != guard.ID ||
+			moved.ObservationProjectID != project.ID ||
+			!slices.Equal(guard.Inputs, []string{"taken"}) ||
+			!slices.Equal(guard.Outputs, []string{"view"}) ||
+			!slices.Equal(project.Inputs, []string{"view.member.len"}) ||
+			fn.CleanupPlan[0].ReleaseBindingID != moved.TakenBindingID ||
+			fn.CleanupPlan[1].ReleaseBindingID != moved.BackingBindingID {
+			t.Fatalf("wrong taken-local guard, projection or lexical cleanup: %v", moved)
+		}
+	}
+	if moved == nil {
+		t.Fatal("missing taken-local observation")
+	}
+	for _, fn := range program.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		for _, op := range fn.Instrs {
+			if op.Kind == ir.IRCollectionLoadV1 {
+				t.Fatal("observation reread the vacated collection slot")
+			}
+		}
+		return
+	}
+	t.Fatal("missing optimized observation")
+}
+
 func TestNominalOptionalTakeFinalIRV4(t *testing.T) {
 	const source = `struct Box:
     member: []u8

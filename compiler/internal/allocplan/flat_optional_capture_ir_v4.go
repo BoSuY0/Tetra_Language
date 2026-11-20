@@ -183,6 +183,8 @@ const (
 	flatOptionalScalarDefaultV4
 	flatOptionalSelectedIndexV4
 	flatOptionalTakenTagV4
+	flatOptionalMemberLengthV4
+	flatOptionalProjectedLengthV4
 )
 
 type flatOptionalPhaseV4 uint8
@@ -338,6 +340,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 	var residentToken flatOptionalValueV4
 	taking := row.moveOut.TakenBindingID != ""
 	takenToken, takenSkip := -1, -1
+	takenReadJoin := -1
+	takenProjected := false
 	if taking {
 		dest := slices.Index(mapping.Bindings, row.moveOut.TakenBindingID)
 		if dest < 0 {
@@ -379,6 +383,10 @@ func (row flatOptionalCaptureV4) matchesPath(
 		producer := &step.producer
 		member := flatOptionalValueV4{kind: flatOptionalMemberV4, step: cursor}
 		memberToken := flatOptionalValueV4{kind: flatOptionalMemberTokenV4, step: cursor}
+		memberLength := number(producer.size)
+		if row.takenGuard != "" {
+			memberLength.kind, memberLength.step = flatOptionalMemberLengthV4, cursor
+		}
 		switch op.Kind {
 		case ir.IRConstI32:
 			value := number(int32(op.Imm))
@@ -406,6 +414,15 @@ func (row flatOptionalCaptureV4) matchesPath(
 				return false
 			}
 			value := locals[op.Local]
+			if row.takenProjection != "" && frontend.FormatPos(op.Pos) == row.takenProjection {
+				if takenReadJoin < 0 || pc >= takenReadJoin || takenProjected ||
+					stage != flatOptionalTakenV4 || value != resident[1] ||
+					value.kind != flatOptionalMemberLengthV4 {
+					return false
+				}
+				value.kind = flatOptionalProjectedLengthV4
+				takenProjected = true
+			}
 			if value.kind == flatOptionalInactiveViewV4 ||
 				value.kind == flatOptionalObservedLengthV4 && !readGuarded {
 				return false
@@ -461,7 +478,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			produce, owner = producer.member, mapping.Tokens[step.memberAt]
 			stage = flatOptionalMemberReturnedV4
 			memberRef = op.ReleaseProducePlan
-			stack = append(stack[:0], member, number(producer.size), memberToken)
+			stack = append(stack[:0], member, memberLength, memberToken)
 		case ir.IRCollectionPutV1:
 			if stage != flatOptionalSlotBornV4 || len(stack) != 3 || !layout(op) ||
 				!op.CollectionPutEmptyOnly && !mem(op) || !backingLive() {
@@ -478,7 +495,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 			expected, wantToken := [3]flatOptionalValueV4{number(0), number(0), number(0)}, number(0)
 			if producer.callee != "" {
-				expected = [3]flatOptionalValueV4{member, number(producer.size), number(1)}
+				expected = [3]flatOptionalValueV4{member, memberLength, number(1)}
 				wantToken = memberToken
 			}
 			used := map[int]bool{op.CollectionAddressLocal: true, guarded: true}
@@ -690,12 +707,23 @@ func (row flatOptionalCaptureV4) matchesPath(
 					}
 					readGuarded, take = true, condition.literal == 0
 				case flatOptionalTakenTagV4:
-					if stage != flatOptionalTakenV4 || pc == 0 || destination != pc+4 ||
-						fn.Instrs[pc-1].Kind != ir.IRLoadLocal ||
-						fn.Instrs[pc-1].Local != mapping.Taken+2 ||
+					if stage != flatOptionalTakenV4 || pc == 0 ||
 						locals[mapping.Taken] != resident[0] ||
 						locals[mapping.Taken+1] != resident[1] ||
+						locals[mapping.Taken+2] != condition ||
 						locals[takenToken] != residentToken {
+						return false
+					}
+					if row.takenGuard != "" && frontend.FormatPos(op.Pos) == row.takenGuard {
+						if takenReadJoin >= 0 || takenProjected || len(stack) != 0 {
+							return false
+						}
+						takenReadJoin, take = destination, false
+						break
+					}
+					if destination != pc+4 || fn.Instrs[pc-1].Kind != ir.IRLoadLocal ||
+						fn.Instrs[pc-1].Local != mapping.Taken+2 ||
+						row.takenGuard != "" && (!takenProjected || pc <= takenReadJoin) {
 						return false
 					}
 					stage, takenSkip, take = flatOptionalTakenGuardedV4, destination, false
@@ -708,6 +736,13 @@ func (row flatOptionalCaptureV4) matchesPath(
 			}
 		case ir.IRReturn:
 			want := number(row.result)
+			if row.takenProjection != "" {
+				if !takenProjected {
+					return false
+				}
+				want = resident[1]
+				want.kind = flatOptionalProjectedLengthV4
+			}
 			if reading {
 				switch plannedRead.kind {
 				case flatOptionalSlotPresentV4:

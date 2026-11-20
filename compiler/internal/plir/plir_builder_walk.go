@@ -737,12 +737,17 @@ func (b *builder) walkIfLetStmt(s *frontend.IfLetStmt, loop *loopTargets) bool {
 	b.walkExpr(s.Value, s.ValueLocal)
 	b.bindAggregatePathAliasesV1(s.Name, exprPath(s.Value)+".value")
 	b.bindCheckedSumPayloadArmV3(b.fn.SumPayloadIfLetMovesV3[s])
+	var outputs []string
+	if obs := b.nominalOptionalV4.TakenObservation; obs != nil && s == obs.Guard {
+		outputs = []string{s.Name}
+	}
 	b.addOperation(
 		Operation{
-			Kind:   OpGuard,
-			Source: sourceString(s.At),
-			Inputs: []string{exprPath(s.Value)},
-			Note:   exprPath(s.Value),
+			Kind:    OpGuard,
+			Source:  sourceString(s.At),
+			Inputs:  []string{exprPath(s.Value)},
+			Outputs: outputs,
+			Note:    exprPath(s.Value),
 		},
 	)
 	guardOperation := b.ops[len(b.ops)-1].ID

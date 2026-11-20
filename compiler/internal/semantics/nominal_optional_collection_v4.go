@@ -23,6 +23,7 @@ type NominalOptionalCollectionV4 struct {
 	Initialization                       []NominalOptionalInitializationV4
 	Observation                          *NominalOptionalObservationV4
 	Take                                 *frontend.LetStmt
+	TakenObservation                     *NominalOptionalObservationV4
 	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
 }
 
@@ -100,10 +101,7 @@ func nominalOptionalTakeSourceV4(
 	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
-	if len(fn.Params) != 0 || len(fn.Body) != 5 {
-		return NominalOptionalCollectionV4{}, false
-	}
-	if _, literal := nominalOptionalNumberV4(shape.Return.Value); !literal {
+	if len(fn.Params) != 0 || len(fn.Body) != 5 && len(fn.Body) != 7 {
 		return NominalOptionalCollectionV4{}, false
 	}
 	shape, ok := nominalOptionalInitializationV4(shape, fn.Body[1:3], length, module, imports)
@@ -127,6 +125,20 @@ func nominalOptionalTakeSourceV4(
 		return NominalOptionalCollectionV4{}, false
 	}
 	shape.Take = take
+	if len(fn.Body) == 5 {
+		_, literal := nominalOptionalNumberV4(shape.Return.Value)
+		return shape, literal
+	}
+	obs := nominalOptionalScalarObservationV4(fn, shape, 4, module, imports)
+	if obs == nil || !nominalOptionalNameV4(obs.Guard.Value, take.Name) {
+		return NominalOptionalCollectionV4{}, false
+	}
+	for _, shadowed := range []string{take.Name, shape.Initialization[0].Local.Name} {
+		if obs.Guard.Name == shadowed || obs.Result.Name == shadowed {
+			return NominalOptionalCollectionV4{}, false
+		}
+	}
+	shape.TakenObservation = obs
 	return shape, true
 }
 
@@ -255,30 +267,17 @@ func nominalOptionalObservationSourceV4(
 		return NominalOptionalCollectionV4{}, false
 	}
 	resultAt := count - 3
-	result, local := fn.Body[resultAt].(*frontend.LetStmt)
-	guard, branch := fn.Body[resultAt+1].(*frontend.IfLetStmt)
-	if !local || !result.Mutable || result.Name == root.Root.Name || !branch ||
-		guard.Name == "" || guard.Name == result.Name || guard.Name == root.Root.Name ||
-		len(guard.Then) != 1 || len(guard.Else) != 0 || guard.Pattern != nil ||
-		!nominalOptionalNameV4(root.Return.Value, result.Name) {
+	obs := nominalOptionalScalarObservationV4(fn, root, resultAt, module, imports)
+	if obs == nil {
 		return NominalOptionalCollectionV4{}, false
 	}
-	typ, err := resolveTypeName(&result.Type, module, imports)
-	fallback, literal := nominalOptionalNumberV4(result.Value)
+	result, guard := obs.Result, obs.Guard
 	read, indexed := guard.Value.(*frontend.IndexExpr)
-	assign, assigned := guard.Then[0].(*frontend.AssignStmt)
-	if err != nil || typ != "i32" || !literal || fallback < 0 ||
-		!indexed || !nominalOptionalNameV4(read.Base, root.Root.Name) ||
-		!assigned || assign.CompoundValue != nil || !nominalOptionalNameV4(assign.Target, result.Name) {
+	if !indexed || !nominalOptionalNameV4(read.Base, root.Root.Name) {
 		return NominalOptionalCollectionV4{}, false
 	}
 	index, constant := nominalOptionalNumberV4(read.Index)
-	projection, accessed := assign.Value.(*frontend.FieldAccessExpr)
-	if (!selecting && !constant) || !accessed || projection.Field != "len" {
-		return NominalOptionalCollectionV4{}, false
-	}
-	member, field := projection.Base.(*frontend.FieldAccessExpr)
-	if !field || member.Field != root.Member || !nominalOptionalNameV4(member.Base, guard.Name) {
+	if !selecting && !constant {
 		return NominalOptionalCollectionV4{}, false
 	}
 	body := fn.Body[1:resultAt]
@@ -335,11 +334,41 @@ func nominalOptionalObservationSourceV4(
 			return NominalOptionalCollectionV4{}, false
 		}
 	}
-	shape.Observation = &NominalOptionalObservationV4{
-		Guard: guard, Read: read, Result: result, Assign: assign,
-		Projection: projection, Choice: choice, Index: index, Default: fallback,
-	}
+	obs.Read, obs.Choice, obs.Index = read, choice, index
+	shape.Observation = obs
 	return shape, true
+}
+
+func nominalOptionalScalarObservationV4(
+	fn *frontend.FuncDecl, root NominalOptionalCollectionV4, resultAt int,
+	module string, imports map[string]string,
+) *NominalOptionalObservationV4 {
+	result, local := fn.Body[resultAt].(*frontend.LetStmt)
+	guard, branch := fn.Body[resultAt+1].(*frontend.IfLetStmt)
+	if !local || !result.Mutable || result.Name == root.Root.Name || !branch ||
+		guard.Name == "" || guard.Name == result.Name || guard.Name == root.Root.Name ||
+		len(guard.Then) != 1 || len(guard.Else) != 0 || guard.Pattern != nil ||
+		!nominalOptionalNameV4(root.Return.Value, result.Name) {
+		return nil
+	}
+	typ, err := resolveTypeName(&result.Type, module, imports)
+	fallback, literal := nominalOptionalNumberV4(result.Value)
+	assign, assigned := guard.Then[0].(*frontend.AssignStmt)
+	if err != nil || typ != "i32" || !literal || fallback < 0 ||
+		!assigned || assign.CompoundValue != nil || !nominalOptionalNameV4(assign.Target, result.Name) {
+		return nil
+	}
+	projection, accessed := assign.Value.(*frontend.FieldAccessExpr)
+	if !accessed || projection.Field != "len" {
+		return nil
+	}
+	member, field := projection.Base.(*frontend.FieldAccessExpr)
+	if !field || member.Field != root.Member || !nominalOptionalNameV4(member.Base, guard.Name) {
+		return nil
+	}
+	return &NominalOptionalObservationV4{
+		Guard: guard, Result: result, Assign: assign, Projection: projection, Default: fallback,
+	}
 }
 
 func nominalOptionalReadChoiceV4(
