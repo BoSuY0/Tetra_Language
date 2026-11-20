@@ -164,7 +164,7 @@ func (b *builder) walkCollectionOptionalLocalV4(stmt *frontend.LetStmt) bool {
 	shape, nominal := semantics.NominalOptionalCollectionSourceV4(
 		b.fn.Decl, b.types, b.fn.Module, b.fn.Imports,
 	)
-	nominal = nominal && (shape.Present == stmt || shape.Empty == stmt) &&
+	nominal = nominal && (shape.Present == stmt || shape.Second == stmt) &&
 		info.Name == shape.OptionalType
 	if nominal {
 		root := b.types[b.typeNameForValuePath(shape.Root.Name)]

@@ -21,38 +21,52 @@ var ErrFlatOptionalCaptureV4 = errors.New("flat optional collection capture")
 
 type FlatOptionalCaptureLocalsV4 struct {
 	Function string
-	Bindings [4]string
+	Bindings [5]string
 	Backing  int
-	Tokens   [4]int
+	Tokens   [5]int
+}
+
+type flatOptionalProducerV4 struct {
+	callee, abi       string
+	size              int32
+	allocate, handoff ir.IRReleasePlanRefV1
+	member, move      ir.IRReleasePlanRefV1
+}
+
+type flatOptionalActionV4 struct {
+	ref         *ir.IRReleasePlanRefV1
+	plan        *FunctionPlan
+	id, binding string
+	role        plir.ReleaseUseRole
+	token       string
 }
 
 type flatOptionalCaptureV4 struct {
-	function, callee, abi string
-	callerABI             string
-	callerPhysicalABI     string
-	conditional           bool
-	retirement            plir.CollectionOptionalRetirementV4
-	length                int32
-	memberSize            int32
-	result                int32
-	leafPath              string
-	slots                 [2]int32
-	layout                ir.CollectionOptionalLeafV4
-	make, member, move    ir.IRReleasePlanRefV1
-	allocate, handoff     ir.IRReleasePlanRefV1
-	birth, put            [2]ir.IRReleasePlanRefV1
-	drop                  ir.IRReleasePlanRefV1
-	locals                FlatOptionalCaptureLocalsV4
-	mapped                bool
+	function          string
+	callerABI         string
+	callerPhysicalABI string
+	conditional       bool
+	retirement        plir.CollectionOptionalRetirementV4
+	length            int32
+	result            int32
+	leafPath          string
+	slots             [2]int32
+	layout            ir.CollectionOptionalLeafV4
+	make              ir.IRReleasePlanRefV1
+	producers         [2]flatOptionalProducerV4
+	birth, put        [2]ir.IRReleasePlanRefV1
+	drop              ir.IRReleasePlanRefV1
+	locals            FlatOptionalCaptureLocalsV4
+	mapped            bool
 }
 
-func (p *Plan) FlatOptionalCaptureBindingsV4(function string) ([4]string, bool) {
+func (p *Plan) FlatOptionalCaptureBindingsV4(function string) ([5]string, bool) {
 	for _, row := range p.flatOptionalCapturesV4 {
 		if row.function == function {
 			return row.locals.Bindings, true
 		}
 	}
-	return [4]string{}, false
+	return [5]string{}, false
 }
 
 func (p *Plan) HasFlatOptionalCapturesV4() bool {
@@ -95,55 +109,54 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		if planned == nil {
 			return flatOptionalErrorV4(fn.Name, "missing function release plan")
 		}
-		producer, producerPlan := verified[row.callee], functionPlanByNameFlatOptionalV4(p, row.callee)
-		if producer == nil || producerPlan == nil || len(producer.Ops) != 2 ||
-			len(producer.ReleaseBindings) != 1 || len(producer.CleanupPlan) != 0 {
-			return flatOptionalErrorV4(fn.Name, "missing fresh member return plan")
-		}
-		allocation := producer.ReleaseBindings[0]
-		birth, ret := producer.Ops[0], producer.Ops[1]
-		if birth.Kind != plir.OpAllocIntent || ret.Kind != plir.OpReturn ||
-			allocation.TypeName != "[]u8" || len(allocation.Tokens) != 1 ||
-			allocation.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
-			allocation.Tokens[0].Allocation.AllocationValueID != allocation.ValueID ||
-			len(birth.ReleaseUses) != 1 || len(ret.ReleaseUses) != 1 {
-			return flatOptionalErrorV4(fn.Name, "member return does not own one allocation")
-		}
 		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
-		call, first := row.operationOffsets()
-		for _, action := range []struct {
-			ref         *ir.IRReleasePlanRefV1
-			plan        *FunctionPlan
-			id, binding string
-			role        plir.ReleaseUseRole
-		}{
-			{&row.allocate, producerPlan, birth.ID, allocation.ID, plir.ReleaseUseProduce},
-			{&row.handoff, producerPlan, ret.ID, allocation.ID, plir.ReleaseUseTransfer},
-			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce},
-			{&row.member, planned, fn.Ops[call].ID, row.locals.Bindings[1], plir.ReleaseUseProduce},
-			{&row.move, planned, fn.Ops[first].ID, row.locals.Bindings[1], plir.ReleaseUseTransfer},
-			{&row.birth[0], planned, fn.Ops[first].ID, row.locals.Bindings[2], plir.ReleaseUseProduce},
-			{&row.put[0], planned, fn.Ops[first+1].ID, row.locals.Bindings[2], plir.ReleaseUseTransfer},
-			{&row.birth[1], planned, fn.Ops[first+2].ID, row.locals.Bindings[3], plir.ReleaseUseProduce},
-			{&row.put[1], planned, fn.Ops[first+3].ID, row.locals.Bindings[3], plir.ReleaseUseTransfer},
-			{&row.drop, planned, cleanup, row.locals.Bindings[0], plir.ReleaseUseDrop},
-		} {
+		call, first, second := row.operationOffsets()
+		actions := []flatOptionalActionV4{
+			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce, ""},
+			{&row.drop, planned, cleanup, row.locals.Bindings[0], plir.ReleaseUseDrop, ""},
+		}
+		for i, site := range [2]int{first, second} {
+			id := row.locals.Bindings[2+i]
+			token := [2]string{row.retirement.ResidentTokenID, row.retirement.NewResidentTokenID}[i]
+			actions = append(actions,
+				flatOptionalActionV4{&row.birth[i], planned, fn.Ops[site].ID, id, plir.ReleaseUseProduce, ""},
+				flatOptionalActionV4{&row.put[i], planned, fn.Ops[site+1].ID,
+					id, plir.ReleaseUseTransfer, token},
+			)
+		}
+		for i, site := range [2]int{call, first + 2} {
+			member := &row.producers[i]
+			if member.callee == "" {
+				continue
+			}
+			producer := verified[member.callee]
+			producerPlan := functionPlanByNameFlatOptionalV4(p, member.callee)
+			allocation, valid := flatOptionalProducerAllocationV4(producer)
+			if !valid || producerPlan == nil {
+				return flatOptionalErrorV4(fn.Name, "missing fresh member return plan")
+			}
+			id := row.locals.Bindings[[2]int{1, 4}[i]]
+			token := [2]string{row.retirement.MemberTokenID, row.retirement.IncomingTokenID}[i]
+			move := [2]int{first, second}[i]
+			actions = append(actions,
+				flatOptionalActionV4{&member.allocate, producerPlan, producer.Ops[0].ID,
+					allocation.ID, plir.ReleaseUseProduce, ""},
+				flatOptionalActionV4{&member.handoff, producerPlan, producer.Ops[1].ID,
+					allocation.ID, plir.ReleaseUseTransfer, ""},
+				flatOptionalActionV4{&member.member, planned, fn.Ops[site].ID,
+					id, plir.ReleaseUseProduce, token},
+				flatOptionalActionV4{&member.move, planned, fn.Ops[move].ID, id, plir.ReleaseUseTransfer, ""},
+			)
+		}
+		for _, action := range actions {
 			for _, release := range action.plan.Releases {
 				if release.ActionID == action.id && release.BindingID == action.binding && release.Role == action.role {
 					if action.ref.PlanID != "" {
 						return flatOptionalErrorV4(fn.Name, "duplicate planned action")
 					}
-					if row.retirement.InitialPutID != "" {
-						var token string
-						switch action.ref {
-						case &row.member:
-							token = row.retirement.MemberTokenID
-						case &row.put[0]:
-							token = row.retirement.ResidentTokenID
-						}
-						if token != "" && (len(release.Tokens) != 1 || release.Tokens[0].TokenValueID != token) {
-							return flatOptionalErrorV4(fn.Name, "planned retirement lost its token chain")
-						}
+					if action.token != "" &&
+						(len(release.Tokens) != 1 || release.Tokens[0].TokenValueID != action.token) {
+						return flatOptionalErrorV4(fn.Name, "planned retirement lost its token chain")
 					}
 					*action.ref = release.IRRefV1()
 				}
@@ -152,9 +165,11 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 				return flatOptionalErrorV4(fn.Name, "missing planned action")
 			}
 		}
-		if row.allocate.DescriptorID != row.member.DescriptorID ||
-			row.allocate.DescriptorID == row.make.DescriptorID {
-			return flatOptionalErrorV4(fn.Name, "member and backing descriptors disagree")
+		for _, member := range row.producers {
+			if member.callee != "" && (member.allocate.DescriptorID != member.member.DescriptorID ||
+				member.allocate.DescriptorID == row.make.DescriptorID) {
+				return flatOptionalErrorV4(fn.Name, "member and backing descriptors disagree")
+			}
 		}
 		p.flatOptionalCapturesV4 = append(p.flatOptionalCapturesV4, row)
 		if row.leafPath != "value" {
@@ -182,7 +197,7 @@ func hasOptionalCaptureLayoutV4(types map[string]*semantics.TypeInfo) bool {
 	return false
 }
 
-func (row flatOptionalCaptureV4) operationOffsets() (call, first int) {
+func (row flatOptionalCaptureV4) operationOffsets() (call, first, second int) {
 	call, first = 1, 3
 	if row.leafPath != "value" {
 		first++
@@ -191,7 +206,24 @@ func (row flatOptionalCaptureV4) operationOffsets() (call, first int) {
 		call++
 		first++
 	}
-	return call, first
+	second = first + 2
+	if row.producers[1].callee != "" {
+		second += 3
+	}
+	return call, first, second
+}
+
+func flatOptionalProducerAllocationV4(fn *plir.Function) (plir.ReleaseBindingV1, bool) {
+	if fn == nil || len(fn.Ops) != 2 || len(fn.ReleaseBindings) != 1 || len(fn.CleanupPlan) != 0 {
+		return plir.ReleaseBindingV1{}, false
+	}
+	alloc := fn.ReleaseBindings[0]
+	birth, ret := fn.Ops[0], fn.Ops[1]
+	return alloc, birth.Kind == plir.OpAllocIntent && ret.Kind == plir.OpReturn &&
+		alloc.TypeName == "[]u8" && len(alloc.Tokens) == 1 &&
+		alloc.Tokens[0].Allocation.Kind == releasecontract.ReleaseAllocationIntent &&
+		alloc.Tokens[0].Allocation.AllocationValueID == alloc.ValueID &&
+		len(birth.ReleaseUses) == 1 && len(ret.ReleaseUses) == 1
 }
 
 func functionPlanByNameFlatOptionalV4(p *Plan, name string) *FunctionPlan {
@@ -224,7 +256,7 @@ func flatOptionalCaptureSourceV4(
 	params := 0
 	if isNominal {
 		rootType, element = nominal.CollectionType, nominal.OptionalType
-		root, present, empty = nominal.Root, nominal.Present, nominal.Empty
+		root, present, empty = nominal.Root, nominal.Present, nominal.Second
 		ret, puts = nominal.Return, nominal.Puts
 		row.leafPath += "/" + nominal.Member
 		row.conditional = nominal.Branch != nil
@@ -256,8 +288,9 @@ func flatOptionalCaptureSourceV4(
 		call, callOK = nominal.Producer, true
 	}
 	_, none := empty.Value.(*frontend.NoneLitExpr)
+	hasIncoming := nominal.ReplacementProducer != nil
 	if !makeOK || makeCall.Name != "core.collection_new" || len(makeCall.Args) != 1 ||
-		!callOK || len(call.Args) != 0 || !none {
+		!callOK || len(call.Args) != 0 || none == hasIncoming {
 		return row, false, nil
 	}
 	length, lengthOK := flatOptionalConstV4(makeCall.Args[0])
@@ -292,31 +325,17 @@ func flatOptionalCaptureSourceV4(
 	if (row.slots[0] == row.slots[1]) != (row.conditional || nominal.Retires) {
 		return row, false, nil
 	}
-	calleeName, err := world.ResolveKnownCallName(call.Name, func(name string) bool {
-		return frames[name] != nil
-	}, checked.Module, checked.Imports, call.At)
-	callee := frames[calleeName]
-	if err != nil || callee == nil || callee.Module != checked.Module || callee.Decl == nil ||
-		callee.Async || callee.ThrowsType != "" || callee.Decl.Closure ||
-		callee.ParamSlots != 0 || len(callee.Decl.Params) != 0 ||
-		len(callee.Decl.Body) != 1 || callee.ReturnType != "[]u8" {
-		return row, false, nil
-	}
-	if isNominal && (len(callee.Decl.Uses) != 2 ||
-		!slices.Contains(callee.Decl.Uses, "alloc") || !slices.Contains(callee.Decl.Uses, "mem")) {
-		return row, false, nil
-	}
-	returned, direct := callee.Decl.Body[0].(*frontend.ReturnStmt)
-	if !direct {
-		return row, false, nil
-	}
-	allocator, direct := returned.Value.(*frontend.CallExpr)
-	if !direct || allocator.Name != "core.make_u8" || len(allocator.Args) != 1 {
-		return row, false, nil
-	}
-	size, ok := flatOptionalConstV4(allocator.Args[0])
-	if !ok || size <= 0 {
-		return row, false, nil
+	var contracts [2]string
+	for i, producer := range [2]*frontend.CallExpr{call, nominal.ReplacementProducer} {
+		if producer == nil {
+			continue
+		}
+		var ok bool
+		row.producers[i], contracts[i], ok =
+			flatOptionalProducerSourceV4(producer, checked, frames, program, isNominal)
+		if !ok {
+			return row, false, nil
+		}
 	}
 
 	sig := program.FuncSigs[checked.Name]
@@ -337,17 +356,14 @@ func flatOptionalCaptureSourceV4(
 	if row.conditional || nominal.Retires {
 		row.callerABI, row.callerPhysicalABI = callerABI.LogicalDigest, callerABI.Digest
 	}
-	producerABI, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
-		callee.Name, program.FuncSigs[callee.Name], program.Types, program.ReleaseDescriptors,
-	)
-	if err != nil || !flatOptionalMemoryOnlyABIV4(producerABI, 0, 2, 1) {
-		return row, false, nil
-	}
-
 	disagree := errors.New("checked source disagrees with verified release capture")
 	ops := fn.Ops
-	callAt, first := row.operationOffsets()
-	if len(ops) != first+5 {
+	callAt, first, second := row.operationOffsets()
+	bindingCount := 4
+	if hasIncoming {
+		bindingCount++
+	}
+	if len(ops) != second+3 {
 		return row, false, disagree
 	}
 	if row.conditional {
@@ -385,19 +401,34 @@ func flatOptionalCaptureSourceV4(
 		ValueOffset: leaf.ValueOffset, TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
 		TagOffset: leaf.TagOffset, PresentValue: leaf.PresentValue,
 	}
-	callOp := ops[callAt]
-	if ops[0].Kind != plir.OpAllocIntent || callOp.Kind != plir.OpCall ||
-		callOp.CallDispatch != plir.CallDispatchDirect || callOp.CallTarget != callee.Name ||
-		len(callOp.Inputs) != 0 || ops[callAt+1].Kind != plir.OpAggregate ||
-		isNominal && ops[callAt+2].Kind != plir.OpAggregate ||
-		ops[first+4].Kind != plir.OpReturn ||
+	if ops[0].Kind != plir.OpAllocIntent || ops[second+2].Kind != plir.OpReturn ||
 		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
-		callOp.CallContractDigest != producerABI.LogicalFunctionContractDigest ||
-		callOp.LogicalCallABIDigest != producerABI.LogicalDigest || len(fn.CleanupPlan) != 1 ||
-		len(fn.ReleaseBindings) != 4 {
+		len(fn.CleanupPlan) != 1 || len(fn.ReleaseBindings) != bindingCount {
 		return row, false, disagree
 	}
-	for i, op := range [4]plir.Operation{ops[0], callOp, ops[first], ops[first+2]} {
+	for i, site := range [2]int{callAt, first + 2} {
+		producer := row.producers[i]
+		if producer.callee == "" {
+			continue
+		}
+		callOp := ops[site]
+		if callOp.Kind != plir.OpCall || callOp.CallDispatch != plir.CallDispatchDirect ||
+			callOp.CallTarget != producer.callee || len(callOp.Inputs) != 0 ||
+			ops[site+1].Kind != plir.OpAggregate ||
+			isNominal && ops[site+2].Kind != plir.OpAggregate ||
+			callOp.CallContractDigest != contracts[i] || callOp.LogicalCallABIDigest != producer.abi {
+			return row, false, disagree
+		}
+	}
+	birthOps := [5]int{0, callAt, first, second, -1}
+	if hasIncoming {
+		birthOps[4] = first + 2
+	}
+	for i, at := range birthOps {
+		if at < 0 {
+			continue
+		}
+		op := ops[at]
 		for _, use := range op.ReleaseUses {
 			if use.Role == plir.ReleaseUseProduce {
 				row.locals.Bindings[i] = use.BindingID
@@ -407,12 +438,12 @@ func flatOptionalCaptureSourceV4(
 			return row, false, disagree
 		}
 	}
-	for i, pair := range [2][2]int{{first, first + 1}, {first + 2, first + 3}} {
-		birth, put := ops[pair[0]], ops[pair[1]]
+	for i, site := range [2]int{first, second} {
+		birth, put := ops[site], ops[site+1]
 		name, absent, marked := plir.OptionalRootSlotOperationV2(birth)
 		want := [2]string{present.Name, empty.Name}[i]
-		if !marked || absent != (i == 1) || name != want ||
-			(i == 0 && plir.OptionalRootInitialNominalMemberV4(birth) != isNominal) ||
+		if !marked || absent != (i == 1 && !hasIncoming) || name != want ||
+			plir.OptionalRootInitialNominalMemberV4(birth) != (isNominal && !absent) ||
 			put.Kind != plir.OpIndexStore || put.CollectionElementStoreV2 == nil ||
 			len(put.Inputs) != 3 || put.Inputs[0] != root.Name ||
 			put.Inputs[1] != strconv.Itoa(int(row.slots[i])) ||
@@ -429,7 +460,7 @@ func flatOptionalCaptureSourceV4(
 			row.retirement = *occ
 		}
 	}
-	byID := make(map[string]plir.ReleaseBindingV1, 4)
+	byID := make(map[string]plir.ReleaseBindingV1, bindingCount)
 	for _, binding := range fn.ReleaseBindings {
 		byID[binding.ID] = binding
 	}
@@ -444,29 +475,92 @@ func flatOptionalCaptureSourceV4(
 		fn.CleanupPlan[0].OwnerPath != root.Name ||
 		fn.CleanupPlan[0].ReleaseBindingID != backing.ID ||
 		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID ||
-		row.conditional && fn.CleanupPlan[0].Source != "return@"+ops[first+4].Source {
+		(row.conditional || nominal.Retires) &&
+			fn.CleanupPlan[0].Source != "return@"+ops[second+2].Source {
 		return row, false, disagree
 	}
 	if len(ops[first].ReleaseUses) != 2 || ops[first].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
-		ops[first].ReleaseUses[0].BindingID != member.ID || len(ops[first+2].ReleaseUses) != 1 {
+		ops[first].ReleaseUses[0].BindingID != member.ID ||
+		!hasIncoming && len(ops[second].ReleaseUses) != 1 {
 		return row, false, disagree
 	}
 	if nominal.Retires {
 		resident := byID[row.locals.Bindings[2]]
-		if len(resident.Tokens) != 1 || row.retirement != (plir.CollectionOptionalRetirementV4{
+		if len(resident.Tokens) != 1 {
+			return row, false, disagree
+		}
+		want := plir.CollectionOptionalRetirementV4{
 			InitialPutID: ops[first+1].ID, BackingBindingID: backing.ID, Slot: row.slots[0],
 			ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
 			LeafPath:        row.leafPath,
 			MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,
 			MemberDescriptor: member.DescriptorID,
-		}) {
+		}
+		if hasIncoming {
+			incoming, newResident := byID[row.locals.Bindings[4]], byID[row.locals.Bindings[3]]
+			move := ops[second].ReleaseUses
+			if len(incoming.Tokens) != 1 || incoming.ID == member.ID ||
+				incoming.DescriptorID != member.DescriptorID ||
+				incoming.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationInherited ||
+				incoming.Tokens[0].TokenValueID == member.Tokens[0].TokenValueID ||
+				incoming.Tokens[0].TokenValueID == backing.Tokens[0].TokenValueID ||
+				len(newResident.Tokens) != 1 || newResident.ID == resident.ID ||
+				len(move) != 2 || move[0].Role != plir.ReleaseUseTransfer ||
+				move[0].BindingID != incoming.ID {
+				return row, false, disagree
+			}
+			want.IncomingCallID, want.IncomingBindingID = ops[first+2].ID, incoming.ID
+			want.IncomingTokenID = incoming.Tokens[0].TokenValueID
+			want.NewResidentID, want.NewResidentTokenID = newResident.ID, newResident.Tokens[0].TokenValueID
+		}
+		if row.retirement != want {
 			return row, false, disagree
 		}
 	}
-	row.function, row.callee, row.abi = fn.Name, callee.Name, producerABI.LogicalDigest
+	row.function = fn.Name
 	row.locals.Function, row.length = fn.Name, length
-	row.memberSize = size
 	return row, true, nil
+}
+
+func flatOptionalProducerSourceV4(
+	call *frontend.CallExpr, caller *semantics.CheckedFunc, frames map[string]*semantics.CheckedFunc,
+	program *semantics.CheckedProgram, nominal bool,
+) (flatOptionalProducerV4, string, bool) {
+	var producer flatOptionalProducerV4
+	name, err := world.ResolveKnownCallName(call.Name, func(name string) bool {
+		return frames[name] != nil
+	}, caller.Module, caller.Imports, call.At)
+	callee := frames[name]
+	if err != nil || callee == nil || callee.Module != caller.Module || callee.Decl == nil ||
+		callee.Async || callee.ThrowsType != "" || callee.Decl.Closure ||
+		callee.ParamSlots != 0 || len(callee.Decl.Params) != 0 ||
+		len(callee.Decl.Body) != 1 || callee.ReturnType != "[]u8" {
+		return producer, "", false
+	}
+	if nominal && (len(callee.Decl.Uses) != 2 ||
+		!slices.Contains(callee.Decl.Uses, "alloc") || !slices.Contains(callee.Decl.Uses, "mem")) {
+		return producer, "", false
+	}
+	returned, direct := callee.Decl.Body[0].(*frontend.ReturnStmt)
+	if !direct {
+		return producer, "", false
+	}
+	allocator, direct := returned.Value.(*frontend.CallExpr)
+	if !direct || allocator.Name != "core.make_u8" || len(allocator.Args) != 1 {
+		return producer, "", false
+	}
+	size, ok := flatOptionalConstV4(allocator.Args[0])
+	if !ok || size <= 0 {
+		return producer, "", false
+	}
+	abi, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
+		callee.Name, program.FuncSigs[callee.Name], program.Types, program.ReleaseDescriptors,
+	)
+	if err != nil || !flatOptionalMemoryOnlyABIV4(abi, 0, 2, 1) {
+		return producer, "", false
+	}
+	return flatOptionalProducerV4{callee: name, abi: abi.LogicalDigest, size: size},
+		abi.LogicalFunctionContractDigest, true
 }
 
 func conditionalOptionalCaptureCFGV4(

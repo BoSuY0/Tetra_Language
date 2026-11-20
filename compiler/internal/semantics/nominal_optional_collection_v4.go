@@ -14,8 +14,8 @@ const nominalOptionalScopeDiagnosticV4 = "nominal optional collection requires "
 
 type NominalOptionalCollectionV4 struct {
 	CollectionType, OptionalType, Member string
-	Root, Present, Empty                 *frontend.LetStmt
-	Producer                             *frontend.CallExpr
+	Root, Present, Second                *frontend.LetStmt
+	Producer, ReplacementProducer        *frontend.CallExpr
 	Branch                               *frontend.IfStmt
 	Retires                              bool
 	Puts                                 [2]*frontend.AssignStmt
@@ -52,9 +52,9 @@ func NominalOptionalCollectionSourceV4(
 	}
 	root, rootOK := fn.Body[0].(*frontend.LetStmt)
 	present, presentOK := arms[0][0].(*frontend.LetStmt)
-	empty, emptyOK := arms[1][0].(*frontend.LetStmt)
+	second, secondOK := arms[1][0].(*frontend.LetStmt)
 	ret, retOK := fn.Body[len(fn.Body)-1].(*frontend.ReturnStmt)
-	if !rootOK || !presentOK || !emptyOK || !retOK || present.Mutable || empty.Mutable {
+	if !rootOK || !presentOK || !secondOK || !retOK || present.Mutable || second.Mutable {
 		return shape, false
 	}
 	collection, err := resolveTypeName(&root.Type, module, imports)
@@ -67,7 +67,7 @@ func NominalOptionalCollectionSourceV4(
 	if !slice || !opt || !supported || collection != groupedCollectionTypeNameV4("[]", elem) {
 		return shape, false
 	}
-	for _, decl := range []*frontend.LetStmt{present, empty} {
+	for _, decl := range []*frontend.LetStmt{present, second} {
 		name, err := resolveTypeName(&decl.Type, module, imports)
 		if err != nil || name != elem {
 			return shape, false
@@ -84,21 +84,25 @@ func NominalOptionalCollectionSourceV4(
 		(branch != nil && length != 1) {
 		return shape, false
 	}
-	lit, literal := present.Value.(*frontend.StructLitExpr)
-	if !literal || len(lit.Type.TypeArgs) != 0 || len(lit.Fields) != 1 ||
-		lit.Fields[0].Name != member {
+	call := nominalOptionalLiteralProducerV4(present.Value, nominal, member, module, imports)
+	if call == nil {
 		return shape, false
 	}
-	litType, err := resolveTypeName(&lit.Type, module, imports)
-	call, direct := lit.Fields[0].Value.(*frontend.CallExpr)
-	if err != nil || litType != nominal || !direct || len(call.Args) != 0 || len(call.TypeArgs) != 0 {
-		return shape, false
-	}
-	if _, none := empty.Value.(*frontend.NoneLitExpr); !none {
-		return shape, false
+	retires := branch == nil && length == 1
+	var replacement *frontend.CallExpr
+	if _, none := second.Value.(*frontend.NoneLitExpr); !none {
+		if !retires {
+			return shape, false
+		}
+		replacement = nominalOptionalLiteralProducerV4(
+			second.Value, nominal, member, module, imports,
+		)
+		if replacement == nil {
+			return shape, false
+		}
 	}
 	var slots [2]int32
-	for i, name := range [2]string{present.Name, empty.Name} {
+	for i, name := range [2]string{present.Name, second.Name} {
 		put, assigned := arms[i][1].(*frontend.AssignStmt)
 		if !assigned || !nominalOptionalNameV4(put.Value, name) {
 			return shape, false
@@ -115,7 +119,6 @@ func NominalOptionalCollectionSourceV4(
 		shape.Puts[i] = put
 	}
 	sub, subtract := ret.Value.(*frontend.BinaryExpr)
-	retires := branch == nil && length == 1
 	if (slots[0] == slots[1]) != (branch != nil || retires) ||
 		!subtract || sub.Op != frontend.TokenMinus {
 		return shape, false
@@ -129,9 +132,31 @@ func NominalOptionalCollectionSourceV4(
 	}
 	return NominalOptionalCollectionV4{
 		CollectionType: collection, OptionalType: elem, Member: member,
-		Root: root, Present: present, Empty: empty, Producer: call,
-		Branch: branch, Retires: retires, Puts: shape.Puts, Return: ret,
+		Root: root, Present: present, Second: second, Producer: call,
+		ReplacementProducer: replacement,
+		Branch:              branch, Retires: retires, Puts: shape.Puts, Return: ret,
 	}, true
+}
+
+func nominalOptionalLiteralProducerV4(
+	value frontend.Expr, nominal, member, module string, imports map[string]string,
+) *frontend.CallExpr {
+	lit, literal := value.(*frontend.StructLitExpr)
+	if !literal || len(lit.Type.TypeArgs) != 0 || len(lit.Fields) != 1 ||
+		lit.Fields[0].Name != member {
+		return nil
+	}
+	litType, err := resolveTypeName(&lit.Type, module, imports)
+	call, direct := lit.Fields[0].Value.(*frontend.CallExpr)
+	if err != nil || litType != nominal || !direct || len(call.Args) != 0 || len(call.TypeArgs) != 0 {
+		return nil
+	}
+	return call
+}
+
+func (shape NominalOptionalCollectionV4) IsPresentBirth(stmt *frontend.LetStmt) bool {
+	return stmt != nil && (stmt == shape.Present ||
+		stmt == shape.Second && shape.ReplacementProducer != nil)
 }
 
 func nominalOptionalCollectionMemberV4(name string, types map[string]*TypeInfo) (string, bool) {

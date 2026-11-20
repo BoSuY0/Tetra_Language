@@ -35,12 +35,17 @@ func validateCollectionOptionalSourcesV4(
 		}
 	}
 	if found {
-		call := nominal.Producer
-		name, err := resolveCheckedCallName(call.Name, f.funcs, f.module, f.imports, call.At)
-		sig, resolved := f.funcs[name]
-		if err != nil || !resolved || sig.Async || sig.Generic || sig.ThrowsType != "" ||
-			sig.ReturnType != "[]u8" || sig.ReturnOwnership == "borrow" {
-			return ownershipDiagnosticf(call.At, "nominal optional member requires an owned slice producer")
+		for _, call := range []*frontend.CallExpr{nominal.Producer, nominal.ReplacementProducer} {
+			if call == nil {
+				continue
+			}
+			name, err := resolveCheckedCallName(call.Name, f.funcs, f.module, f.imports, call.At)
+			sig, resolved := f.funcs[name]
+			if err != nil || !resolved || sig.Async || sig.Generic || sig.ThrowsType != "" ||
+				sig.ReturnType != "[]u8" || sig.ReturnOwnership == "borrow" {
+				return ownershipDiagnosticf(call.At,
+					"nominal optional member requires an owned slice producer")
+			}
 		}
 	}
 	if err := validateCollectionOptionalPutBirthsV4(f, fn, nominal); err != nil {
@@ -282,7 +287,7 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 	decl := p.declarations[source.Name]
 	if IsNominalOptionalCollectionV4(root) {
 		if p.nominal.Root == nil || base.Name != p.nominal.Root.Name ||
-			info.Name != root.ElemType || (decl != p.nominal.Present && decl != p.nominal.Empty) {
+			info.Name != root.ElemType || (decl != p.nominal.Present && decl != p.nominal.Second) {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 		}
 	} else if info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
@@ -291,7 +296,7 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 	switch value := decl.Value.(type) {
 	case *frontend.NoneLitExpr:
 	case *frontend.StructLitExpr:
-		if p.nominal.Present != decl {
+		if !p.nominal.IsPresentBirth(decl) {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 		}
 	case *frontend.IndexExpr:

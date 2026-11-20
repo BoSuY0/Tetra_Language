@@ -184,7 +184,7 @@ func validateCollectionOptionalPutBirthsV4(
 				switch value := birth.(type) {
 				case *frontend.NoneLitExpr:
 				case *frontend.StructLitExpr:
-					if nominal.Present != declarations[source.Name] {
+					if !nominal.IsPresentBirth(declarations[source.Name]) {
 						return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 					}
 				case *frontend.IndexExpr:

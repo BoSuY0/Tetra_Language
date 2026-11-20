@@ -142,6 +142,68 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing nominal replacement")
 }
 
+func TestNominalOptionalPresentReplacementFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    let old: Box? = Box(member: first())
+    a[0] = old
+    let next: Box? = Box(member: second())
+    a[0] = next
+    return a.len - 1
+`
+	state := checkOptionalCaptureFinalIRV4(t, source, "main", 0)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.CleanupPlan) != 1 || fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected one terminal cleanup on the original backing")
+		}
+		values := map[string]plir.ReleaseBindingV1{}
+		for _, binding := range fn.ReleaseBindings {
+			values[binding.ID] = binding
+		}
+		member, incoming := values[ids[1]], values[ids[4]]
+		old, next := values[ids[2]], values[ids[3]]
+		if len(member.Tokens) != 1 || len(incoming.Tokens) != 1 ||
+			len(old.Tokens) != 1 || len(next.Tokens) != 1 {
+			t.Fatal("expected four verified token bindings for the two transfers")
+		}
+		firstPut := ""
+		for _, op := range fn.Ops {
+			if op.CollectionElementStoreV2 == nil {
+				continue
+			}
+			if firstPut == "" {
+				firstPut = op.ID
+				continue
+			}
+			row := op.CollectionElementStoreV2.RetirementV4
+			if row == nil || row.InitialPutID != firstPut || row.BackingBindingID != ids[0] ||
+				row.Slot != 0 || row.MemberBindingID != member.ID ||
+				row.IncomingBindingID != incoming.ID || row.IncomingBindingID == member.ID ||
+				row.MemberTokenID != member.Tokens[0].TokenValueID ||
+				row.IncomingTokenID != incoming.Tokens[0].TokenValueID ||
+				row.IncomingTokenID == row.MemberTokenID ||
+				row.ResidentTokenID != old.Tokens[0].TokenValueID ||
+				row.NewResidentTokenID != next.Tokens[0].TokenValueID ||
+				len(op.ReleaseUses) != 1 || op.ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
+				op.ReleaseUses[0].BindingID != next.ID {
+				t.Fatal("replacement lost the distinct resident retirement or incoming transfer")
+			}
+			return
+		}
+	}
+	t.Fatal("missing verified replacement put")
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
 ) *memorypipeline.State {

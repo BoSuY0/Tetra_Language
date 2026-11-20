@@ -88,7 +88,8 @@ func optionalRootSlotSourceSitesV2(
 			continue
 		}
 		if plir.OptionalRootInitialNominalMemberV4(op) {
-			if !nominalSource || !site.initial || empty || statements[op.Source] != nominal.Present {
+			decl, local := statements[op.Source].(*frontend.LetStmt)
+			if !nominalSource || !site.initial || empty || !local || !nominal.IsPresentBirth(decl) {
 				continue
 			}
 			site.memberPath = "value/" + nominal.Member

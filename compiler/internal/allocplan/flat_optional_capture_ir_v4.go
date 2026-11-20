@@ -20,7 +20,13 @@ func (p *Plan) BindFlatOptionalCaptureLocalsV4(mappings []FlatOptionalCaptureLoc
 				return flatOptionalErrorV4(row.function, "invalid backing mapping")
 			}
 			used := map[int]bool{mapping.Backing: true, mapping.Backing + 1: true}
-			for _, token := range mapping.Tokens {
+			for i, token := range mapping.Tokens {
+				if mapping.Bindings[i] == "" {
+					if token != 0 {
+						return flatOptionalErrorV4(row.function, "mapping for absent capture token")
+					}
+					continue
+				}
 				if token < 0 || used[token] {
 					return flatOptionalErrorV4(row.function, "invalid token mapping")
 				}
@@ -40,15 +46,19 @@ func VerifyFlatOptionalCaptureIRV4(p *Plan, prog *ir.IRProgram) error {
 		return nil
 	}
 	for _, row := range p.flatOptionalCapturesV4 {
-		var found, producer bool
+		var found bool
+		var seen [2]bool
 		if prog != nil {
 			for i := range prog.Funcs {
 				fn := &prog.Funcs[i]
-				if fn.Name == row.callee {
-					if producer || !row.matchesProducer(fn) {
+				for index, producer := range row.producers {
+					if producer.callee == "" || fn.Name != producer.callee {
+						continue
+					}
+					if seen[index] || !producer.matches(fn) {
 						return flatOptionalErrorV4(row.function, "IR disagrees with planned member producer")
 					}
-					producer = true
+					seen[index] = true
 				}
 				if fn.Name != row.function {
 					continue
@@ -59,14 +69,14 @@ func VerifyFlatOptionalCaptureIRV4(p *Plan, prog *ir.IRProgram) error {
 				found = true
 			}
 		}
-		if !found || !producer {
+		if !found || !seen[0] || row.producers[1].callee != "" && !seen[1] {
 			return flatOptionalErrorV4(row.function, "missing backing or member producer IR")
 		}
 	}
 	return nil
 }
 
-func (row flatOptionalCaptureV4) matchesProducer(fn *ir.IRFunc) bool {
+func (row flatOptionalProducerV4) matches(fn *ir.IRFunc) bool {
 	if !fn.ExplicitMemoryRuntimeV2 || !fn.RequiresMemDomain || fn.ParamSlots != 2 ||
 		fn.ReturnSlots != 3 || fn.LogicalCallABIDigest != row.abi ||
 		len(fn.Instrs) < 4 || fn.MemoryDomainLocal != 0 || fn.AllocatorAuthorityLocal != 1 {
@@ -118,7 +128,7 @@ func (row flatOptionalCaptureV4) matchesProducer(fn *ir.IRFunc) bool {
 			return false
 		}
 	}
-	return onStack && value == row.memberSize
+	return onStack && value == row.size
 }
 
 type flatOptionalValueV4 struct {
@@ -136,6 +146,8 @@ const (
 	flatOptionalMemDomainV4
 	flatOptionalAllocatorV4
 	flatOptionalBoolParamV4
+	flatOptionalIncomingMemberV4
+	flatOptionalIncomingTokenV4
 )
 
 type flatOptionalPhaseV4 uint8
@@ -147,8 +159,10 @@ const (
 	flatOptionalMemberMovedV4
 	flatOptionalPresentBornV4
 	flatOptionalPresentStoredV4
-	flatOptionalEmptyBornV4
-	flatOptionalEmptyStoredV4
+	flatOptionalIncomingReturnedV4
+	flatOptionalIncomingMovedV4
+	flatOptionalSecondBornV4
+	flatOptionalSecondStoredV4
 	flatOptionalContentsDroppedV4
 	flatOptionalBackingReleasedV4
 	flatOptionalReturnedV4
@@ -174,7 +188,10 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 		mapping.Backing < fn.ParamSlots || mapping.Backing >= fn.LocalSlots-1 {
 		return false
 	}
-	for _, token := range mapping.Tokens {
+	for i, token := range mapping.Tokens {
+		if mapping.Bindings[i] == "" && token == 0 {
+			continue
+		}
 		if token < fn.ParamSlots || token >= fn.LocalSlots {
 			return false
 		}
@@ -218,7 +235,16 @@ func (row flatOptionalCaptureV4) matchesPath(
 	}
 	pointer, backingToken := atom(flatOptionalBackingV4), atom(flatOptionalBackingTokenV4)
 	member, memberToken := atom(flatOptionalMemberV4), atom(flatOptionalMemberTokenV4)
-	memberLength := number(row.memberSize)
+	memberLength := number(row.producers[0].size)
+	incoming := atom(flatOptionalIncomingMemberV4)
+	incomingToken := atom(flatOptionalIncomingTokenV4)
+	incomingLength := number(row.producers[1].size)
+	hasIncoming := row.producers[1].callee != ""
+	secondPayload, secondToken := [3]flatOptionalValueV4{number(0), number(0), number(0)}, number(0)
+	if hasIncoming {
+		secondPayload = [3]flatOptionalValueV4{incoming, incomingLength, number(1)}
+		secondToken = incomingToken
+	}
 	length := number(row.length)
 	inRange := func(local int) bool { return local >= 0 && local < len(locals) }
 	backingLive := func() bool {
@@ -272,12 +298,19 @@ func (row flatOptionalCaptureV4) matchesPath(
 				return false
 			}
 			if op.ReleaseTransferPlan != none {
-				if stage != flatOptionalMemberReturnedV4 || op.Local != mapping.Tokens[1] ||
-					locals[op.Local] != memberToken ||
-					op.ReleaseLeafPath != "" || op.ReleaseLeafDescriptor != "" {
+				if op.ReleaseLeafPath != "" || op.ReleaseLeafDescriptor != "" {
 					return false
 				}
-				transfer, owner, stage = row.move, op.Local, flatOptionalMemberMovedV4
+				switch {
+				case stage == flatOptionalMemberReturnedV4 && op.Local == mapping.Tokens[1] &&
+					locals[op.Local] == memberToken:
+					transfer, owner, stage = row.producers[0].move, op.Local, flatOptionalMemberMovedV4
+				case hasIncoming && stage == flatOptionalIncomingReturnedV4 &&
+					op.Local == mapping.Tokens[4] && locals[op.Local] == incomingToken:
+					transfer, owner, stage = row.producers[1].move, op.Local, flatOptionalIncomingMovedV4
+				default:
+					return false
+				}
 			}
 			stack = append(stack, locals[op.Local])
 		case ir.IRStoreLocal:
@@ -289,14 +322,18 @@ func (row flatOptionalCaptureV4) matchesPath(
 				switch {
 				case stage == flatOptionalMemberMovedV4 && op.Local == mapping.Tokens[2] && value == memberToken:
 					produce, owner, stage = row.birth[0], op.Local, flatOptionalPresentBornV4
-				case ((!row.conditional && stage == flatOptionalPresentStoredV4) ||
+				case hasIncoming && stage == flatOptionalIncomingMovedV4 &&
+					op.Local == mapping.Tokens[3] && value == incomingToken:
+					produce, owner, stage = row.birth[1], op.Local, flatOptionalSecondBornV4
+				case !hasIncoming && ((!row.conditional && stage == flatOptionalPresentStoredV4) ||
 					(row.conditional && selected && !present && stage == flatOptionalMadeV4)) &&
 					op.Local == mapping.Tokens[3] && value == number(0):
-					produce, owner, stage = row.birth[1], op.Local, flatOptionalEmptyBornV4
+					produce, owner, stage = row.birth[1], op.Local, flatOptionalSecondBornV4
 				default:
 					return false
 				}
-				if op.ReleaseLeafPath != row.leafPath || op.ReleaseLeafDescriptor != row.member.DescriptorID {
+				if op.ReleaseLeafPath != row.leafPath ||
+					op.ReleaseLeafDescriptor != row.producers[0].member.DescriptorID {
 					return false
 				}
 			}
@@ -311,23 +348,34 @@ func (row flatOptionalCaptureV4) matchesPath(
 			locals[owner] = backingToken
 			stack = append(stack, pointer, length)
 		case ir.IRCall:
-			if stage != flatOptionalMadeV4 || !backingLive() || op.Name != row.callee ||
-				!selected || !present ||
-				op.LogicalCallABIDigest != row.abi ||
+			i := 0
+			if hasIncoming && stage == flatOptionalPresentStoredV4 {
+				i = 1
+			} else if stage != flatOptionalMadeV4 || !selected || !present {
+				return false
+			}
+			producer := row.producers[i]
+			if !backingLive() || op.Name != producer.callee || op.LogicalCallABIDigest != producer.abi ||
 				op.ArgSlots != 2 || op.RetSlots != 3 || len(stack) != 2 ||
 				stack[0].kind != flatOptionalMemDomainV4 || stack[1].kind != flatOptionalAllocatorV4 {
 				return false
 			}
-			produce, owner, stage = row.member, mapping.Tokens[1], flatOptionalMemberReturnedV4
-			stack = append(stack[:0], member, memberLength, memberToken)
+			produce, owner = producer.member, mapping.Tokens[[2]int{1, 4}[i]]
+			if i == 1 {
+				stage = flatOptionalIncomingReturnedV4
+				stack = append(stack[:0], incoming, incomingLength, incomingToken)
+			} else {
+				stage = flatOptionalMemberReturnedV4
+				stack = append(stack[:0], member, memberLength, memberToken)
+			}
 		case ir.IRCollectionPutV1:
-			if stage != flatOptionalPresentBornV4 && stage != flatOptionalEmptyBornV4 ||
+			if stage != flatOptionalPresentBornV4 && stage != flatOptionalSecondBornV4 ||
 				len(stack) != 3 || !layout(op) ||
 				!op.CollectionPutEmptyOnly && !mem(op) || !backingLive() {
 				return false
 			}
 			i := 0
-			if stage == flatOptionalEmptyBornV4 {
+			if stage == flatOptionalSecondBornV4 {
 				i = 1
 			}
 			slot := pop()
@@ -341,8 +389,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			expected := [3]flatOptionalValueV4{member, memberLength, number(1)}
 			wantToken := memberToken
 			if i == 1 {
-				expected = [3]flatOptionalValueV4{number(0), number(0), number(0)}
-				wantToken = number(0)
+				expected, wantToken = secondPayload, secondToken
 			}
 			used := map[int]bool{op.CollectionAddressLocal: true, mapping.Tokens[2+i]: true}
 			var payload [3]flatOptionalValueV4
@@ -388,7 +435,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			next := flatOptionalBackingReleasedV4
 			if op.Kind == ir.IRDropOwned {
 				base := op.CollectionBaseLocal
-				want := flatOptionalEmptyStoredV4
+				want := flatOptionalSecondStoredV4
 				if row.conditional && present {
 					want = flatOptionalPresentStoredV4
 				}
@@ -399,8 +446,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 					(*cleanup >= 0 && *cleanup != pc) {
 					return false
 				}
-				if replaces && (!retired || resident.put != row.put[1] || resident.token != number(0) ||
-					resident.payload != [3]flatOptionalValueV4{number(0), number(0), number(0)}) {
+				if replaces && (!retired || resident.put != row.put[1] ||
+					resident.token != secondToken || resident.payload != secondPayload) {
 					return false
 				}
 				*cleanup = pc
