@@ -1,0 +1,101 @@
+module swo142_counter_attempt.attempt
+
+import lib.core.scene as scene
+import lib.core.surface_host_runtime_v2 as host
+import lib.core.surface_runtime as runtime
+import swo84_counter_v2.counter as counter
+import swo141_counter_receipt.receipt as diagnostic
+
+pub enum InputResult:
+    case discarded
+    case complete([]u8, []i32)
+
+struct Attempt:
+    window: Int
+    state: counter.Counter
+    scratch: diagnostic.Receipt
+    feedback: []i32
+    reset_observed: Bool
+    pre_resize_epoch: Int
+
+var claimed: Bool = false
+
+func begin(app: borrow runtime.App) -> Attempt
+uses alloc, mem:
+    let start: Bool = !claimed && app.handle > 0
+    claimed = true
+    if !start:
+        return Attempt(
+            window: 0, state: counter.init(), feedback: core.make_i32(0), reset_observed: false,
+            pre_resize_epoch: 0,
+            scratch: diagnostic.Receipt(
+                bytes: core.make_u8(0), ordinals: core.make_i32(0), received: 0, consumed: 0
+            ),
+        )
+    return Attempt(
+        window: app.handle, state: counter.init(), scratch: diagnostic.init(),
+        feedback: core.make_i32(host.correlated_presentation_metrics_word_count()),
+        reset_observed: false, pre_resize_epoch: 0,
+    )
+
+func discard(attempt: inout Attempt) -> Int
+uses mem:
+    if attempt.window > 0:
+        attempt.window = 0
+        var i: Int = 0
+        while i < attempt.scratch.bytes.len:
+            attempt.scratch.bytes[i] = 0
+            i = i + 1
+        i = 0
+        while i < attempt.scratch.ordinals.len:
+            attempt.scratch.ordinals[i] = 0
+            i = i + 1
+    return -1
+
+func receive(app: inout runtime.App, attempt: inout Attempt) -> Int
+uses capability, mem, surface:
+    if attempt.window <= 0 || app.handle != attempt.window:
+        return discard(attempt)
+    var wait_ms: Int = -1
+    if attempt.state.order == 4:
+        wait_ms = 100
+    let action: Int = diagnostic.wait_one(app, attempt.state, attempt.scratch, wait_ms)
+    if action < 0:
+        return discard(attempt)
+    if action == 1 && attempt.state.order == 4:
+        let prior: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+        if prior.epoch <= 0:
+            return discard(attempt)
+        attempt.pre_resize_epoch = prior.epoch
+    return action
+
+func reset_if_presented(app: borrow runtime.App, attempt: inout Attempt) -> Int
+uses mem, surface:
+    if attempt.window <= 0 || app.handle != attempt.window ||
+       attempt.state.order != 4 || attempt.scratch.consumed != 3 ||
+       attempt.pre_resize_epoch <= 0 || attempt.reset_observed:
+        return discard(attempt)
+    if host.metrics(
+        app.handle, host.metrics_correlated_presentation(), attempt.feedback
+    ) != scene.error_ok():
+        return discard(attempt)
+    let committed: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+    if committed.epoch <= attempt.pre_resize_epoch ||
+       attempt.feedback[1] != 1 || attempt.feedback[2] != committed.epoch:
+        return 0
+    if counter.advance_internal_reset(attempt.state) != 0:
+        return discard(attempt)
+    attempt.reset_observed = true
+    return 1
+
+func take(app: borrow runtime.App, attempt: inout Attempt) -> InputResult
+uses alloc, mem:
+    if attempt.window <= 0 || app.handle != attempt.window ||
+       attempt.scratch.consumed != 4 || !attempt.reset_observed ||
+       attempt.state.resets != 1 || counter.outcome(attempt.state) != 1:
+        let _discarded: Int = discard(attempt)
+        return InputResult.discarded
+    let packets: []u8 = attempt.scratch.bytes.copy()
+    let ordinals: []i32 = attempt.scratch.ordinals.copy()
+    let _retired: Int = discard(attempt)
+    return InputResult.complete(packets, ordinals)
