@@ -18,6 +18,8 @@ func nominalOptionalRefillAtV4(fn Function) int {
 	switch len(fn.Ops) {
 	case 16:
 		return 11
+	case 19:
+		return 14
 	case 25:
 		return 20
 	default:
@@ -37,6 +39,13 @@ func deriveNominalOptionalRefillV4(
 	member, resident, valid := nominalOptionalFreshPresentPutV4(fn, takeAt+1, moved, bindings)
 	if !valid || !slices.Equal(put.Inputs[:2], take.Inputs) {
 		return row, false
+	}
+	if takeAt == 9 {
+		empty := bindings[fn.Ops[7].ReleaseUses[0].BindingID]
+		if len(empty.Tokens) != 1 || resident.ID == empty.ID ||
+			resident.Tokens[0].TokenValueID == empty.Tokens[0].TokenValueID {
+			return row, false
+		}
 	}
 	if choice := moved.Choice; choice.GuardID != "" {
 		snapshot := fn.Ops[takeAt-1]

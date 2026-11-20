@@ -41,6 +41,9 @@ func validateCollectionOptionalSourcesV4(
 	}
 	if found {
 		producers := []*frontend.CallExpr{nominal.Producer, nominal.SecondProducer}
+		if nominal.Branch != nil && nominal.Refill != nil {
+			producers = append(producers, nominal.Refill.Producer)
+		}
 		for _, step := range nominal.Initialization {
 			producers = append(producers, step.Producer)
 		}
@@ -448,7 +451,7 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 			}
 			if index, taken := stmt.Value.(*frontend.IndexExpr); taken && p.index(index) {
 				if choice := p.nominal.TakeChoice; choice != nil && stmt == p.nominal.Take {
-					if p.nominal.Refills && !p.bindBoundedTakePathsV4() {
+					if p.nominal.Refill != nil && !p.bindBoundedTakePathsV4() {
 						return ownershipDiagnosticf(stmt.At, "nominal take requires two live residents")
 					}
 					for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
@@ -480,9 +483,11 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 				}
 				key, stable := p.indexKey(index)
 				shape := p.nominal
-				if shape.Refills && stmt == shape.Initialization[len(shape.Initialization)-1].Put {
+				if shape.Refill != nil && stmt == shape.Refill.Put {
 					if shape.TakeChoice == nil {
-						if !stable || p.filled[key] {
+						if !stable || p.filled[key] ||
+							shape.Branch != nil && (p.declarations[shape.Root.Name] != shape.Root ||
+								p.declarations[shape.Take.Name] != shape.Take) {
 							return ownershipDiagnosticf(stmt.At, "nominal refill requires its taken slot")
 						}
 					} else {

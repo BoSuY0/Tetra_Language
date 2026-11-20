@@ -30,7 +30,7 @@ type CollectionOptionalMoveOutV4 struct {
 
 func nominalOptionalTakeAtV4(fn Function) int {
 	switch len(fn.Ops) {
-	case 14:
+	case 14, 19:
 		return 9
 	case 20, 25:
 		return 15
@@ -72,11 +72,10 @@ func (b *builder) bindNominalOptionalMoveOutV4(fn *Function) error {
 			return fmt.Errorf("plir: %s lacks its checked taken-local observation", fn.Name)
 		}
 	}
-	if shape.Refills {
+	if shape.Refill != nil {
 		at := nominalOptionalRefillAtV4(*fn)
 		refill, ok := deriveNominalOptionalRefillV4(*fn, at, row, b.releaseBindingByID)
-		last := shape.Initialization[len(shape.Initialization)-1]
-		if !ok || fn.Ops[at].Source != sourceString(last.Put.At) {
+		if !ok || fn.Ops[at].Source != sourceString(shape.Refill.Put.At) {
 			return fmt.Errorf("plir: %s lacks its checked nominal refill", fn.Name)
 		}
 		fn.Ops[at].CollectionElementStoreV2.RefillV4 = &refill
@@ -138,8 +137,8 @@ func deriveNominalOptionalMoveOutV4(
 	if len(fn.Ops) == 16 || bounded {
 		bindingCount = 6
 	}
-	if bounded && nominalOptionalRefillAtV4(fn) >= 0 {
-		bindingCount = 8
+	if (bounded || conditional) && nominalOptionalRefillAtV4(fn) >= 0 {
+		bindingCount += 2
 	}
 	if !fn.ExplicitMemoryRuntimeV2 || len(bindings) != bindingCount || len(fn.CleanupPlan) != 2 ||
 		len(fn.Ops) != 8 && len(fn.Ops) != 11 && len(fn.Ops) != 16 && !bounded && !conditional {

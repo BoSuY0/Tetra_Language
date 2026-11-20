@@ -25,7 +25,7 @@ type NominalOptionalCollectionV4 struct {
 	Take                                 *frontend.LetStmt
 	TakeChoice                           *NominalOptionalReadChoiceV4
 	TakeIndex                            *frontend.LetStmt
-	Refills                              bool
+	Refill                               *NominalOptionalInitializationV4
 	TakenObservation                     *NominalOptionalObservationV4
 	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
 }
@@ -105,7 +105,7 @@ func nominalOptionalTakeSourceV4(
 	module string, imports map[string]string,
 ) (NominalOptionalCollectionV4, bool) {
 	count := len(fn.Body)
-	if len(fn.Params) == 1 && count == 6 {
+	if len(fn.Params) == 1 && (count == 6 || count == 8) {
 		return nominalOptionalConditionalTakeSourceV4(fn, shape, length, module, imports)
 	}
 	if len(fn.Params) == 1 && (count == 12 || count == 14) {
@@ -149,7 +149,7 @@ func nominalOptionalTakeSourceV4(
 			step.Local.Name == take.Name || step.Local.Name == shape.Initialization[0].Local.Name {
 			return NominalOptionalCollectionV4{}, false
 		}
-		shape.Refills = true
+		shape.Refill = &step
 		shape.Initialization = append(shape.Initialization, step)
 		shape.initializers[step.Local] = step.Producer
 	}
@@ -181,7 +181,7 @@ func nominalOptionalConditionalTakeSourceV4(
 	}
 	typ, err := resolveTypeName(&take.Type, module, imports)
 	read, indexed := take.Value.(*frontend.IndexExpr)
-	obs := nominalOptionalScalarObservationV4(fn, shape, 3, module, imports)
+	obs := nominalOptionalScalarObservationV4(fn, shape, len(fn.Body)-3, module, imports)
 	if err != nil || typ != shape.OptionalType || !indexed ||
 		!nominalOptionalNameV4(read.Base, shape.Root.Name) || obs == nil ||
 		!nominalOptionalNameV4(obs.Guard.Value, take.Name) {
@@ -201,6 +201,18 @@ func nominalOptionalConditionalTakeSourceV4(
 		names[name] = true
 	}
 	shape.Take, shape.TakenObservation = take, obs
+	if len(fn.Body) == 8 {
+		refill, ok := nominalOptionalInitializationV4(shape, fn.Body[3:5], length, module, imports)
+		if !ok {
+			return NominalOptionalCollectionV4{}, false
+		}
+		step := refill.Initialization[0]
+		if step.Index != slot || step.Producer == nil || step.Put.CompoundValue != nil ||
+			step.Local.Name == "" || names[step.Local.Name] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		shape.Refill = &step
+	}
 	return shape, true
 }
 
@@ -265,10 +277,8 @@ func nominalOptionalBoundedTakeSourceV4(
 			!nominalOptionalNameV4(index.Index, frozen.Name) || call == nil {
 			return NominalOptionalCollectionV4{}, false
 		}
-		shape.Refills = true
-		shape.Initialization = append(shape.Initialization, NominalOptionalInitializationV4{
-			Local: decl, Put: put, Producer: call,
-		})
+		shape.Refill = &NominalOptionalInitializationV4{Local: decl, Put: put, Producer: call}
+		shape.Initialization = append(shape.Initialization, *shape.Refill)
 		shape.initializers[decl] = call
 	}
 	return shape, true
@@ -611,6 +621,9 @@ func nominalOptionalLiteralProducerV4(
 }
 
 func (shape NominalOptionalCollectionV4) IsPresentBirth(stmt *frontend.LetStmt) bool {
+	if shape.Refill != nil && stmt == shape.Refill.Local {
+		return true
+	}
 	if shape.Initialization != nil {
 		return shape.initializers[stmt] != nil
 	}
@@ -619,6 +632,9 @@ func (shape NominalOptionalCollectionV4) IsPresentBirth(stmt *frontend.LetStmt) 
 }
 
 func (shape NominalOptionalCollectionV4) IsSlotBirth(stmt *frontend.LetStmt) bool {
+	if shape.Refill != nil && stmt == shape.Refill.Local {
+		return true
+	}
 	if shape.Initialization != nil {
 		_, ok := shape.initializers[stmt]
 		return ok

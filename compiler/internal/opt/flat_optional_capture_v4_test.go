@@ -860,6 +860,94 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing nominal optional observation")
 }
 
+func TestNominalOptionalConditionalRefillFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func original() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    if flag:
+        let present: Box? = Box(member: original())
+        a[0] = present
+    else:
+        let empty: Box? = none
+        a[0] = empty
+    let taken: Box? = a[0]
+    let incoming: Box? = Box(member: fresh())
+    a[0] = incoming
+    var length: Int = 3
+    if let view = taken:
+        length = view.member.len
+    return length
+func main() -> Int uses alloc, mem:
+    let present: Int = take_slot(true)
+    let absent: Int = take_slot(false)
+    return present + absent
+`
+	state, optimized := checkOptionalCaptureFinalIRProgramV4(t, source, "take_slot", 3, 3)
+	var takeID, refillID string
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "take_slot" {
+			continue
+		}
+		if len(fn.Ops) != 19 || len(fn.ReleaseBindings) != 7 || len(fn.CleanupPlan) != 2 {
+			t.Fatal("expected two filled predecessors, one take, one refill and one cleanup pair")
+		}
+		present, empty, take, put := fn.Ops[6], fn.Ops[8], fn.Ops[9], fn.Ops[14]
+		moved, store := take.CollectionOptionalMoveOutV4, put.CollectionElementStoreV2
+		if moved == nil || moved.InitialPutID != present.ID || present.Block == empty.Block ||
+			put.Block != take.Block || store == nil || store.RetirementV4 != nil ||
+			len(put.Inputs) != 3 || !slices.Equal(put.Inputs[:2], take.Inputs) ||
+			fn.CleanupPlan[0].ReleaseBindingID != moved.TakenBindingID ||
+			fn.CleanupPlan[1].ReleaseBindingID != moved.BackingBindingID {
+			t.Fatal("expected the same take and backing, with no replacement release")
+		}
+		ref := store.RefillV4
+		if ref == nil || ref.TakeID != take.ID || ref.MemberBindingID == moved.MemberBindingID ||
+			ref.MemberTokenID == moved.MemberTokenID || ref.ResidentBindingID == moved.ResidentBindingID {
+			t.Fatal("expected the take's exact hole and a separate fresh member")
+		}
+		takeID, refillID = take.ID, put.ID
+	}
+	if takeID == "" {
+		t.Fatal("missing checked conditional refill")
+	}
+	for _, fn := range optimized.Funcs {
+		if fn.Name != "take_slot" {
+			continue
+		}
+		var transitions []ir.IRInstrKind
+		for _, op := range fn.Instrs {
+			switch op.Kind {
+			case ir.IRCollectionLoadV1:
+				t.Fatal("the projection must read the old taken local, not the refill")
+			case ir.IRCollectionPutV1:
+				refill := op.ReleaseTransferPlan.ActionID == refillID
+				if op.CollectionPutEmptyOnly != refill || refill && (len(transitions) != 3 ||
+					op.ProofID != "") {
+					t.Fatal("only the post-take refill may use ordinary bounds-checked empty-only put")
+				}
+				transitions = append(transitions, op.Kind)
+			case ir.IRCollectionTakeV1:
+				if op.ReleaseProducePlan.ActionID != takeID || op.ProofID != "" {
+					t.Fatal("missing the ordinary bounds-checked take")
+				}
+				transitions = append(transitions, op.Kind)
+			}
+		}
+		if !slices.Equal(transitions, []ir.IRInstrKind{
+			ir.IRCollectionPutV1, ir.IRCollectionPutV1, ir.IRCollectionTakeV1, ir.IRCollectionPutV1,
+		}) {
+			t.Fatalf("unexpected collection transitions: %v", transitions)
+		}
+		return
+	}
+	t.Fatal("missing optimized conditional refill")
+}
+
 func TestNominalOptionalConditionalTakeFinalIRV4(t *testing.T) {
 	const source = `struct Box:
     member: []u8

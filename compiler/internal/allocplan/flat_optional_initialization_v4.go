@@ -26,7 +26,7 @@ func flatOptionalInitializationSourceV4(
 		params = 1
 	}
 	firstWrites := len(shape.Initialization)
-	if shape.Refills {
+	if shape.Refill != nil {
 		firstWrites--
 	}
 	if makeCall.Name != "core.collection_new" || checked.ParamSlots != params ||
@@ -128,7 +128,7 @@ func flatOptionalInitializationSourceV4(
 		return takeAt < len(ops)
 	}
 	for i, site := range shape.Initialization {
-		refill := shape.Refills && i == firstWrites
+		refill := shape.Refill != nil && i == firstWrites
 		if refill && !advanceTake() {
 			return row, false, disagree
 		}
@@ -208,15 +208,8 @@ func flatOptionalInitializationSourceV4(
 			use.BindingID != guarded.ID || use.DescriptorID != guarded.DescriptorID {
 			return row, false, disagree
 		}
-		if refill {
-			ref := fact.RefillV4
-			if absent || ref.TakeID != ops[takeAt].ID || ref.MemberBindingID != member.ID ||
-				ref.MemberTokenID != member.Tokens[0].TokenValueID ||
-				ref.ResidentBindingID != guarded.ID ||
-				ref.ResidentTokenID != guarded.Tokens[0].TokenValueID {
-				return row, false, disagree
-			}
-			row.refill = *ref
+		if refill && (absent || !row.bindRefillV4(fact.RefillV4, ops[takeAt].ID, member, guarded)) {
+			return row, false, disagree
 		}
 		row.steps = append(row.steps, step)
 		at += 2
@@ -368,6 +361,56 @@ func flatOptionalInitializationSourceV4(
 		}
 	}
 	return row, true, nil
+}
+
+func (row *flatOptionalCaptureV4) bindRefillV4(
+	ref *plir.CollectionOptionalRefillV4, takeID string, member, resident plir.ReleaseBindingV1,
+) bool {
+	if ref == nil || ref.TakeID != takeID || ref.MemberBindingID != member.ID ||
+		ref.ResidentBindingID != resident.ID || len(member.Tokens) != 1 || len(resident.Tokens) != 1 ||
+		ref.MemberTokenID != member.Tokens[0].TokenValueID ||
+		ref.ResidentTokenID != resident.Tokens[0].TokenValueID {
+		return false
+	}
+	row.refill = *ref
+	return true
+}
+
+func (row *flatOptionalCaptureV4) bindConditionalRefillV4(
+	checked *semantics.CheckedFunc, frames map[string]*semantics.CheckedFunc,
+	program *semantics.CheckedProgram, site semantics.NominalOptionalInitializationV4,
+	ops []plir.Operation, at int, byID map[string]plir.ReleaseBindingV1,
+) bool {
+	producer, contract, ok := flatOptionalProducerSourceV4(
+		site.Producer, checked, frames, program, true,
+	)
+	take, call, birth, put := ops[at-1], ops[at], ops[at+3], ops[at+4]
+	fact := put.CollectionElementStoreV2
+	name, absent, marked := plir.OptionalRootSlotOperationV2(birth)
+	if !ok || call.Kind != plir.OpCall || call.CallDispatch != plir.CallDispatchDirect ||
+		call.CallTarget != producer.callee || call.Source != frontend.FormatPos(site.Producer.At) ||
+		call.CallContractDigest != contract || call.LogicalCallABIDigest != producer.abi ||
+		len(call.ReleaseUses) != 1 || call.ReleaseUses[0].Role != plir.ReleaseUseProduce ||
+		!marked || absent || name != site.Local.Name ||
+		birth.Source != frontend.FormatPos(site.Local.At) ||
+		len(birth.ReleaseUses) != 2 || birth.ReleaseUses[1].Role != plir.ReleaseUseProduce ||
+		put.Source != frontend.FormatPos(site.Put.At) || fact == nil ||
+		site.Index != row.takeSite.targets[0].index {
+		return false
+	}
+	member, resident := byID[call.ReleaseUses[0].BindingID], byID[birth.ReleaseUses[1].BindingID]
+	if member.DescriptorID != row.leafDescriptor || member.ID == resident.ID ||
+		slices.Contains(row.locals.Bindings, member.ID) ||
+		slices.Contains(row.locals.Bindings, resident.ID) ||
+		!row.bindRefillV4(fact.RefillV4, take.ID, member, resident) {
+		return false
+	}
+	row.steps = append(row.steps, flatOptionalStepV4{
+		slot: site.Index, callAt: at, birthAt: at + 3, producer: producer,
+		memberAt: len(row.locals.Bindings), guardedAt: len(row.locals.Bindings) + 1,
+	})
+	row.locals.Bindings = append(row.locals.Bindings, member.ID, resident.ID)
+	return true
 }
 
 func (row *flatOptionalCaptureV4) bindTakenObservationV4(

@@ -134,7 +134,7 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			count++
 		}
 		if len(row.steps) != count || replaces || row.read.source != "" ||
-			(chooses || row.conditional) && row.takenGuard == "" || row.conditional && refills {
+			(chooses || row.conditional) && row.takenGuard == "" {
 			return false
 		}
 	} else if refills {
@@ -170,9 +170,9 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			transition.afterTake = row.take
 		}
 		firstPath, endPath := 0, 1
-		if row.conditional {
+		if row.conditional && !refill {
 			firstPath, endPath = i, i+1
-		} else if chooses {
+		} else if chooses || row.conditional {
 			endPath = len(targets)
 		}
 		for path := firstPath; path < endPath; path++ {
@@ -184,7 +184,7 @@ func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
 			}
 			step.transitions[path] = transition
 		}
-		if taking && (row.conditional || i+1 == initialWrites) {
+		if taking && !refill && (row.conditional || i+1 == initialWrites) {
 			for path := firstPath; path < endPath; path++ {
 				target := targets[path]
 				if target.step >= initialWrites || !row.terminalSlots[path].take(

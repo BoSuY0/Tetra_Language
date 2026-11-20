@@ -441,6 +441,10 @@ func flatOptionalCaptureSourceV4(
 		bindingCount++
 		cleanups++
 	}
+	if nominal.Refill != nil {
+		returnAt += 5
+		bindingCount += 2
+	}
 	if len(ops) != returnAt+1 {
 		return row, false, disagree
 	}
@@ -615,7 +619,7 @@ func flatOptionalCaptureSourceV4(
 			cleanup.OwnerPath != nominal.Take.Name || cleanup.ReleaseBindingID != taken.ID ||
 			cleanup.ReleaseDescriptorID != taken.DescriptorID ||
 			cleanup.Source != "return@"+ops[returnAt].Source ||
-			!row.bindTakenObservationV4(checked, nominal, ops[tailAt+1:returnAt], *fact) ||
+			!row.bindTakenObservationV4(checked, nominal, ops[returnAt-3:returnAt], *fact) ||
 			takenObservation.Default == row.steps[0].producer.size {
 			return row, false, disagree
 		}
@@ -629,6 +633,15 @@ func flatOptionalCaptureSourceV4(
 		}
 		row.takenDefault = takenObservation.Default
 		row.takenDefaultAt = frontend.FormatPos(takenObservation.Result.Value.Pos())
+		if refill := nominal.Refill; refill != nil {
+			if !row.bindConditionalRefillV4(checked, frames, program, *refill, ops, tailAt+1, byID) {
+				return row, false, disagree
+			}
+			fresh := row.steps[len(row.steps)-1].producer.size
+			if fresh == row.steps[0].producer.size || fresh == row.takenDefault {
+				return row, false, disagree
+			}
+		}
 	}
 	row.function = fn.Name
 	row.locals.Function, row.length = fn.Name, length

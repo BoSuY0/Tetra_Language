@@ -387,7 +387,11 @@ func (row flatOptionalCaptureV4) matchesPath(
 	}
 	takeAt := end
 	if row.refill.TakeID != "" {
-		takeAt--
+		if row.conditional {
+			end = len(row.steps)
+		} else {
+			takeAt--
+		}
 	}
 	plannedSlots := row.terminalSlots[path]
 	plannedRead := plannedSlots.cells[target.index]
@@ -526,7 +530,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 			guarded := mapping.Tokens[step.guardedAt]
 			slot := pop()
 			if refill {
-				if slot != takenIndex || choosingTake && op.ProofID != "" ||
+				if slot != takenIndex || (choosingTake || conditionalTake) && op.ProofID != "" ||
 					!bindFlatOptionalReplaySiteV4(&sites.refill, pc) {
 					return false
 				}
@@ -642,6 +646,9 @@ func (row flatOptionalCaptureV4) matchesPath(
 				return false
 			}
 			takenIndex = slot
+			if conditionalTake && row.refill.TakeID != "" {
+				cursor = end - 1
+			}
 			locals[takenToken] = residentToken
 			resident[2].kind = flatOptionalTakenTagV4
 			stack = append(stack, resident[:]...)
