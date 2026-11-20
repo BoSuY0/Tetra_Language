@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"tetra_language/compiler/internal/releasecontract"
-	"tetra_language/compiler/internal/semantics"
 )
 
 type CollectionOptionalRetirementV4 struct {
@@ -30,10 +29,8 @@ func (b *builder) bindNominalOptionalRetirementV4(fn *Function) error {
 	if !fn.ExplicitMemoryRuntimeV2 {
 		return nil
 	}
-	shape, ok := semantics.NominalOptionalCollectionSourceV4(
-		b.fn.Decl, b.types, b.fn.Module, b.fn.Imports,
-	)
-	if !ok || !shape.Retires {
+	shape := b.nominalOptionalV4
+	if shape.Root == nil || !shape.Retires {
 		return nil
 	}
 	put, found := nominalOptionalRetirementSiteV4(*fn)

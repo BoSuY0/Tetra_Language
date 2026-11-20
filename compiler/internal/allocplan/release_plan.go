@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -113,6 +114,17 @@ func ClonePlan(in *Plan) *Plan {
 	out := *in
 	out.collectionFieldCleanupsV1 = slices.Clone(in.collectionFieldCleanupsV1)
 	out.flatOptionalCapturesV4 = slices.Clone(in.flatOptionalCapturesV4)
+	for i := range out.flatOptionalCapturesV4 {
+		row := &out.flatOptionalCapturesV4[i]
+		row.locals.Bindings = slices.Clone(row.locals.Bindings)
+		row.locals.Tokens = slices.Clone(row.locals.Tokens)
+		row.steps = slices.Clone(row.steps)
+		for j := range row.terminalSlots {
+			slots := &row.terminalSlots[j]
+			slots.cells = maps.Clone(slots.cells)
+			slots.members = maps.Clone(slots.members)
+		}
+	}
 	out.IslandBorrowedParamsV10 = append(
 		[]IslandBorrowedParamSourceV10(nil), in.IslandBorrowedParamsV10...,
 	)

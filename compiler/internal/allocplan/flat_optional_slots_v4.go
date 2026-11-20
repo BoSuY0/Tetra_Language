@@ -21,14 +21,10 @@ type flatOptionalSlotTransitionV4 struct {
 	before, after flatOptionalSlotValueV4
 }
 
-type flatOptionalSlotCellV4 struct {
-	index int32
-	value flatOptionalSlotValueV4
-}
-
 type flatOptionalSlotsV4 struct {
 	backing string
-	cells   [2]flatOptionalSlotCellV4
+	cells   map[int32]flatOptionalSlotValueV4
+	members map[string]bool
 }
 
 func (s *flatOptionalSlotsV4) put(
@@ -45,67 +41,69 @@ func (s *flatOptionalSlotsV4) put(
 			return false
 		}
 	case flatOptionalSlotPresentV4:
-		if value.member.PlanID == "" {
+		if value.member.PlanID == "" || s.members[value.member.BindingID] {
 			return false
-		}
-		for _, cell := range s.cells {
-			if cell.value.kind == flatOptionalSlotPresentV4 &&
-				cell.value.member.BindingID == value.member.BindingID {
-				return false
-			}
 		}
 	default:
 		return false
 	}
-	for i, cell := range s.cells {
-		if cell.value.kind != flatOptionalSlotUninitializedV4 && cell.index != index {
-			continue
-		}
-		if cell.value != step.before {
-			return false
-		}
-		switch cell.value.kind {
-		case flatOptionalSlotUninitializedV4:
-		case flatOptionalSlotPresentV4:
-			if !canRetire {
-				return false
-			}
-		default:
-			return false
-		}
-		s.cells[i] = flatOptionalSlotCellV4{index, value}
-		return true
+	cell := s.cells[index]
+	if cell != step.before {
+		return false
 	}
-	return false
+	switch cell.kind {
+	case flatOptionalSlotUninitializedV4:
+	case flatOptionalSlotPresentV4:
+		if !canRetire {
+			return false
+		}
+		delete(s.members, cell.member.BindingID)
+	default:
+		return false
+	}
+	if s.cells == nil {
+		s.cells = map[int32]flatOptionalSlotValueV4{}
+	}
+	if value.kind == flatOptionalSlotPresentV4 {
+		if s.members == nil {
+			s.members = map[string]bool{}
+		}
+		s.members[value.member.BindingID] = true
+	}
+	s.cells[index] = value
+	return true
 }
 
 func (row *flatOptionalCaptureV4) bindSlotTransitionsV4() bool {
-	for i, put := range row.put {
-		after := flatOptionalSlotValueV4{kind: flatOptionalSlotNoneV4, put: put}
-		if member := row.producers[i].member; member.PlanID != "" {
+	replaces := row.retirement.InitialPutID != ""
+	for i := range row.steps {
+		step := &row.steps[i]
+		after := flatOptionalSlotValueV4{kind: flatOptionalSlotNoneV4, put: step.put}
+		if member := step.producer.member; member.PlanID != "" {
 			after.kind, after.member = flatOptionalSlotPresentV4, member
 		}
-		row.slotTransitions[i] = flatOptionalSlotTransitionV4{
-			backing: row.make.BindingID, index: row.slots[i], after: after,
+		transition := flatOptionalSlotTransitionV4{
+			backing: row.make.BindingID, index: step.slot, after: after,
 		}
-	}
-	first, second := &row.slotTransitions[0], &row.slotTransitions[1]
-	replaces := row.retirement.InitialPutID != ""
-	if replaces {
-		if first.after.put.ActionID != row.retirement.InitialPutID ||
-			second.index != row.retirement.Slot {
+		retire := replaces && i == 1
+		if retire {
+			first := row.steps[0].transition
+			if first.after.put.ActionID != row.retirement.InitialPutID ||
+				step.slot != row.retirement.Slot {
+				return false
+			}
+			transition.before = first.after
+		}
+		path := 0
+		if row.conditional {
+			path = i
+		}
+		ledger := &row.terminalSlots[path]
+		ledger.backing = row.make.BindingID
+		if !ledger.put(transition, step.slot, after, retire) {
 			return false
 		}
-		second.before = first.after
+		step.transition = transition
 	}
-	for i := range row.terminalSlots {
-		row.terminalSlots[i].backing = row.make.BindingID
-	}
-	if !row.terminalSlots[0].put(*first, first.index, first.after, false) {
-		return false
-	}
-	if row.conditional {
-		return row.terminalSlots[1].put(*second, second.index, second.after, false)
-	}
-	return row.terminalSlots[0].put(*second, second.index, second.after, replaces)
+	return true
 }

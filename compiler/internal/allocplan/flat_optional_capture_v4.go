@@ -21,16 +21,16 @@ var ErrFlatOptionalCaptureV4 = errors.New("flat optional collection capture")
 
 type FlatOptionalCaptureLocalsV4 struct {
 	Function string
-	Bindings [5]string
+	Bindings []string
 	Backing  int
-	Tokens   [5]int
+	Tokens   []int
 }
 
 type flatOptionalProducerV4 struct {
-	callee, abi       string
-	size              int32
-	allocate, handoff ir.IRReleasePlanRefV1
-	member, move      ir.IRReleasePlanRefV1
+	callee, abi, physicalABI string
+	size                     int32
+	allocate, handoff        ir.IRReleasePlanRefV1
+	member, move             ir.IRReleasePlanRefV1
 }
 
 type flatOptionalActionV4 struct {
@@ -39,6 +39,20 @@ type flatOptionalActionV4 struct {
 	id, binding string
 	role        plir.ReleaseUseRole
 	token       string
+}
+
+type flatOptionalActionKeyV4 struct {
+	id, binding string
+	role        plir.ReleaseUseRole
+}
+
+type flatOptionalStepV4 struct {
+	slot                int32
+	callAt, birthAt     int
+	memberAt, guardedAt int
+	producer            flatOptionalProducerV4
+	birth, put          ir.IRReleasePlanRefV1
+	transition          flatOptionalSlotTransitionV4
 }
 
 type flatOptionalCaptureV4 struct {
@@ -50,25 +64,23 @@ type flatOptionalCaptureV4 struct {
 	length            int32
 	result            int32
 	leafPath          string
-	slots             [2]int32
-	slotTransitions   [2]flatOptionalSlotTransitionV4
+	leafDescriptor    string
+	steps             []flatOptionalStepV4
 	terminalSlots     [2]flatOptionalSlotsV4
 	layout            ir.CollectionOptionalLeafV4
 	make              ir.IRReleasePlanRefV1
-	producers         [2]flatOptionalProducerV4
-	birth, put        [2]ir.IRReleasePlanRefV1
 	drop              ir.IRReleasePlanRefV1
 	locals            FlatOptionalCaptureLocalsV4
 	mapped            bool
 }
 
-func (p *Plan) FlatOptionalCaptureBindingsV4(function string) ([5]string, bool) {
+func (p *Plan) FlatOptionalCaptureBindingsV4(function string) ([]string, bool) {
 	for _, row := range p.flatOptionalCapturesV4 {
 		if row.function == function {
-			return row.locals.Bindings, true
+			return slices.Clone(row.locals.Bindings), true
 		}
 	}
-	return [5]string{}, false
+	return nil, false
 }
 
 func (p *Plan) HasFlatOptionalCapturesV4() bool {
@@ -95,6 +107,11 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		}
 	}
 	verified := make(map[string]*plir.Function, len(prog.Funcs))
+	plans := make(map[string]*FunctionPlan, len(p.Functions))
+	for i := range p.Functions {
+		plans[p.Functions[i].Name] = &p.Functions[i]
+	}
+	releases := map[*FunctionPlan]map[flatOptionalActionKeyV4]*ReleasePlanV1{}
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
 		verified[fn.Name] = fn
@@ -107,83 +124,81 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 		if !applicable {
 			continue
 		}
-		planned := functionPlanByNameFlatOptionalV4(p, fn.Name)
+		planned := plans[fn.Name]
 		if planned == nil {
 			return flatOptionalErrorV4(fn.Name, "missing function release plan")
 		}
 		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
-		call, first, second := row.operationOffsets()
-		memberTokens := [2]string{row.retirement.MemberTokenID, row.retirement.IncomingTokenID}
-		residentTokens := [2]string{row.retirement.ResidentTokenID, row.retirement.NewResidentTokenID}
-		if row.producers[1].callee != "" && row.retirement.InitialPutID == "" {
-			for _, binding := range fn.ReleaseBindings {
-				switch binding.ID {
-				case row.locals.Bindings[1]:
-					memberTokens[0] = binding.Tokens[0].TokenValueID
-				case row.locals.Bindings[4]:
-					memberTokens[1] = binding.Tokens[0].TokenValueID
-				case row.locals.Bindings[2]:
-					residentTokens[0] = binding.Tokens[0].TokenValueID
-				case row.locals.Bindings[3]:
-					residentTokens[1] = binding.Tokens[0].TokenValueID
-				}
+		bindings := row.locals.Bindings
+		tokens := make(map[string]string, len(fn.ReleaseBindings))
+		for _, binding := range fn.ReleaseBindings {
+			if len(binding.Tokens) == 1 {
+				tokens[binding.ID] = binding.Tokens[0].TokenValueID
 			}
 		}
 		actions := []flatOptionalActionV4{
 			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce, ""},
 			{&row.drop, planned, cleanup, row.locals.Bindings[0], plir.ReleaseUseDrop, ""},
 		}
-		for i, site := range [2]int{first, second} {
-			id := row.locals.Bindings[2+i]
+		for i := range row.steps {
+			step := &row.steps[i]
+			site, id := step.birthAt, bindings[step.guardedAt]
 			actions = append(actions,
-				flatOptionalActionV4{&row.birth[i], planned, fn.Ops[site].ID, id, plir.ReleaseUseProduce, ""},
-				flatOptionalActionV4{&row.put[i], planned, fn.Ops[site+1].ID,
-					id, plir.ReleaseUseTransfer, residentTokens[i]},
+				flatOptionalActionV4{&step.birth, planned, fn.Ops[site].ID, id, plir.ReleaseUseProduce, ""},
+				flatOptionalActionV4{&step.put, planned, fn.Ops[site+1].ID,
+					id, plir.ReleaseUseTransfer, tokens[id]},
 			)
-		}
-		for i, site := range [2]int{call, first + 2} {
-			member := &row.producers[i]
+			member := &step.producer
 			if member.callee == "" {
 				continue
 			}
 			producer := verified[member.callee]
-			producerPlan := functionPlanByNameFlatOptionalV4(p, member.callee)
+			producerPlan := plans[member.callee]
 			allocation, valid := flatOptionalProducerAllocationV4(producer)
 			if !valid || producerPlan == nil {
 				return flatOptionalErrorV4(fn.Name, "missing fresh member return plan")
 			}
-			id := row.locals.Bindings[[2]int{1, 4}[i]]
-			move := [2]int{first, second}[i]
+			id = bindings[step.memberAt]
 			actions = append(actions,
 				flatOptionalActionV4{&member.allocate, producerPlan, producer.Ops[0].ID,
 					allocation.ID, plir.ReleaseUseProduce, ""},
 				flatOptionalActionV4{&member.handoff, producerPlan, producer.Ops[1].ID,
 					allocation.ID, plir.ReleaseUseTransfer, ""},
-				flatOptionalActionV4{&member.member, planned, fn.Ops[site].ID,
-					id, plir.ReleaseUseProduce, memberTokens[i]},
-				flatOptionalActionV4{&member.move, planned, fn.Ops[move].ID, id, plir.ReleaseUseTransfer, ""},
+				flatOptionalActionV4{&member.member, planned, fn.Ops[step.callAt].ID,
+					id, plir.ReleaseUseProduce, tokens[id]},
+				flatOptionalActionV4{&member.move, planned, fn.Ops[site].ID, id, plir.ReleaseUseTransfer, ""},
 			)
 		}
 		for _, action := range actions {
-			for _, release := range action.plan.Releases {
-				if release.ActionID == action.id && release.BindingID == action.binding && release.Role == action.role {
-					if action.ref.PlanID != "" {
-						return flatOptionalErrorV4(fn.Name, "duplicate planned action")
+			index := releases[action.plan]
+			if index == nil {
+				index = make(map[flatOptionalActionKeyV4]*ReleasePlanV1, len(action.plan.Releases))
+				for i := range action.plan.Releases {
+					release := &action.plan.Releases[i]
+					key := flatOptionalActionKeyV4{release.ActionID, release.BindingID, release.Role}
+					if _, duplicate := index[key]; duplicate {
+						index[key] = nil
+					} else {
+						index[key] = release
 					}
-					if action.token != "" &&
-						(len(release.Tokens) != 1 || release.Tokens[0].TokenValueID != action.token) {
-						return flatOptionalErrorV4(fn.Name, "planned capture lost its token chain")
-					}
-					*action.ref = release.IRRefV1()
 				}
+				releases[action.plan] = index
 			}
-			if action.ref.PlanID == "" {
+			release, ok := index[flatOptionalActionKeyV4{action.id, action.binding, action.role}]
+			if !ok || release == nil || release.ID == "" {
 				return flatOptionalErrorV4(fn.Name, "missing planned action")
 			}
+			if action.token != "" &&
+				(len(release.Tokens) != 1 || release.Tokens[0].TokenValueID != action.token) {
+				return flatOptionalErrorV4(fn.Name, "planned capture lost its token chain")
+			}
+			*action.ref = release.IRRefV1()
 		}
-		for _, member := range row.producers {
+		for _, step := range row.steps {
+			member := step.producer
 			if member.callee != "" && (member.allocate.DescriptorID != member.member.DescriptorID ||
-				member.allocate.DescriptorID == row.make.DescriptorID) {
+				member.allocate.DescriptorID == row.make.DescriptorID ||
+				member.member.DescriptorID != row.leafDescriptor) {
 				return flatOptionalErrorV4(fn.Name, "member and backing descriptors disagree")
 			}
 		}
@@ -226,7 +241,7 @@ func (row flatOptionalCaptureV4) operationOffsets() (call, first, second int) {
 		first++
 	}
 	second = first + 2
-	if row.producers[1].callee != "" {
+	if row.steps[1].producer.callee != "" {
 		second += 3
 	}
 	return call, first, second
@@ -245,15 +260,6 @@ func flatOptionalProducerAllocationV4(fn *plir.Function) (plir.ReleaseBindingV1,
 		len(birth.ReleaseUses) == 1 && len(ret.ReleaseUses) == 1
 }
 
-func functionPlanByNameFlatOptionalV4(p *Plan, name string) *FunctionPlan {
-	for i := range p.Functions {
-		if p.Functions[i].Name == name {
-			return &p.Functions[i]
-		}
-	}
-	return nil
-}
-
 func flatOptionalCaptureSourceV4(
 	checked *semantics.CheckedFunc, frames map[string]*semantics.CheckedFunc,
 	program *semantics.CheckedProgram, fn plir.Function,
@@ -267,6 +273,11 @@ func flatOptionalCaptureSourceV4(
 	nominal, isNominal := semantics.NominalOptionalCollectionSourceV4(
 		checked.Decl, program.Types, checked.Module, checked.Imports,
 	)
+	if isNominal && nominal.Initialization != nil {
+		return flatOptionalInitializationSourceV4(checked, frames, program, fn, nominal)
+	}
+	row.steps = []flatOptionalStepV4{{memberAt: 1, guardedAt: 2}, {memberAt: 4, guardedAt: 3}}
+	row.locals.Bindings = make([]string, 5)
 	rootType, element := "[]([]u8?)", "[]u8?"
 	row.leafPath = "value"
 	var root, present, empty *frontend.LetStmt
@@ -339,9 +350,9 @@ func flatOptionalCaptureSourceV4(
 		if !ok || slot < 0 || slot >= length {
 			return row, false, nil
 		}
-		row.slots[i] = slot
+		row.steps[i].slot = slot
 	}
-	if (row.slots[0] == row.slots[1]) != (row.conditional || nominal.Retires) {
+	if (row.steps[0].slot == row.steps[1].slot) != (row.conditional || nominal.Retires) {
 		return row, false, nil
 	}
 	var contracts [2]string
@@ -350,7 +361,7 @@ func flatOptionalCaptureSourceV4(
 			continue
 		}
 		var ok bool
-		row.producers[i], contracts[i], ok =
+		row.steps[i].producer, contracts[i], ok =
 			flatOptionalProducerSourceV4(producer, checked, frames, program, isNominal)
 		if !ok {
 			return row, false, nil
@@ -378,6 +389,8 @@ func flatOptionalCaptureSourceV4(
 	disagree := errors.New("checked source disagrees with verified release capture")
 	ops := fn.Ops
 	callAt, first, second := row.operationOffsets()
+	row.steps[0].callAt, row.steps[0].birthAt = callAt, first
+	row.steps[1].callAt, row.steps[1].birthAt = first+2, second
 	bindingCount := 4
 	if hasIncoming {
 		bindingCount++
@@ -399,26 +412,8 @@ func flatOptionalCaptureSourceV4(
 			}
 		}
 	}
-	info := program.Types[rootType]
-	if info == nil || isNominal && (!semantics.IsNominalOptionalCollectionV4(info) ||
-		info.Kind != semantics.TypeSlice || info.ElemType != element) {
+	if !row.bindLayoutV4(program.Types[rootType], element, isNominal) {
 		return row, false, disagree
-	}
-	layout := info.CollectionElement
-	if layout == nil || layout.OptionalV4 == nil || len(layout.OptionalV4.Leaves) != 1 ||
-		layout.ValueBytes != 24 || layout.Stride != 48 {
-		return row, false, disagree
-	}
-	leaf := layout.OptionalV4.Leaves[0]
-	if leaf.Path != row.leafPath || leaf.TypeName != "[]u8" || leaf.ValueOffset != 0 ||
-		layout.OptionalV4.TagOffset != 16 || layout.OptionalV4.FilledOffset != 24 ||
-		leaf.TokenOffset != 32 || leaf.LiveOffset != 40 ||
-		leaf.TagOffset != 16 || leaf.PresentValue != 1 {
-		return row, false, disagree
-	}
-	row.layout = ir.CollectionOptionalLeafV4{
-		ValueOffset: leaf.ValueOffset, TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
-		TagOffset: leaf.TagOffset, PresentValue: leaf.PresentValue,
 	}
 	if ops[0].Kind != plir.OpAllocIntent || ops[second+2].Kind != plir.OpReturn ||
 		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
@@ -426,7 +421,7 @@ func flatOptionalCaptureSourceV4(
 		return row, false, disagree
 	}
 	for i, site := range [2]int{callAt, first + 2} {
-		producer := row.producers[i]
+		producer := row.steps[i].producer
 		if producer.callee == "" {
 			continue
 		}
@@ -465,7 +460,7 @@ func flatOptionalCaptureSourceV4(
 			plir.OptionalRootInitialNominalMemberV4(birth) != (isNominal && !absent) ||
 			put.Kind != plir.OpIndexStore || put.CollectionElementStoreV2 == nil ||
 			len(put.Inputs) != 3 || put.Inputs[0] != root.Name ||
-			put.Inputs[1] != strconv.Itoa(int(row.slots[i])) ||
+			put.Inputs[1] != strconv.Itoa(int(row.steps[i].slot)) ||
 			strings.TrimPrefix(put.Inputs[2], "local:") != want ||
 			len(put.ReleaseUses) != 1 || put.ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
 			put.ReleaseUses[0].BindingID != row.locals.Bindings[2+i] {
@@ -484,6 +479,7 @@ func flatOptionalCaptureSourceV4(
 		byID[binding.ID] = binding
 	}
 	backing, member := byID[row.locals.Bindings[0]], byID[row.locals.Bindings[1]]
+	row.leafDescriptor = member.DescriptorID
 	if len(backing.Tokens) != 1 || backing.TypeName != rootType ||
 		backing.Tokens[0].Allocation.Kind != releasecontract.ReleaseAllocationIntent ||
 		backing.Tokens[0].Allocation.AllocationValueID != backing.ValueID ||
@@ -523,7 +519,7 @@ func flatOptionalCaptureSourceV4(
 			return row, false, disagree
 		}
 		want := plir.CollectionOptionalRetirementV4{
-			InitialPutID: ops[first+1].ID, BackingBindingID: backing.ID, Slot: row.slots[0],
+			InitialPutID: ops[first+1].ID, BackingBindingID: backing.ID, Slot: row.steps[0].slot,
 			ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
 			LeafPath:        row.leafPath,
 			MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,
@@ -543,6 +539,32 @@ func flatOptionalCaptureSourceV4(
 	return row, true, nil
 }
 
+func (row *flatOptionalCaptureV4) bindLayoutV4(
+	info *semantics.TypeInfo, element string, nominal bool,
+) bool {
+	if info == nil || nominal && (!semantics.IsNominalOptionalCollectionV4(info) ||
+		info.Kind != semantics.TypeSlice || info.ElemType != element) {
+		return false
+	}
+	layout := info.CollectionElement
+	if layout == nil || layout.OptionalV4 == nil || len(layout.OptionalV4.Leaves) != 1 ||
+		layout.ValueBytes != 24 || layout.Stride != 48 {
+		return false
+	}
+	leaf := layout.OptionalV4.Leaves[0]
+	if leaf.Path != row.leafPath || leaf.TypeName != "[]u8" || leaf.ValueOffset != 0 ||
+		layout.OptionalV4.TagOffset != 16 || layout.OptionalV4.FilledOffset != 24 ||
+		leaf.TokenOffset != 32 || leaf.LiveOffset != 40 ||
+		leaf.TagOffset != 16 || leaf.PresentValue != 1 {
+		return false
+	}
+	row.layout = ir.CollectionOptionalLeafV4{
+		ValueOffset: leaf.ValueOffset, TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
+		TagOffset: leaf.TagOffset, PresentValue: leaf.PresentValue,
+	}
+	return true
+}
+
 func flatOptionalProducerSourceV4(
 	call *frontend.CallExpr, caller *semantics.CheckedFunc, frames map[string]*semantics.CheckedFunc,
 	program *semantics.CheckedProgram, nominal bool,
@@ -554,6 +576,7 @@ func flatOptionalProducerSourceV4(
 	callee := frames[name]
 	if err != nil || callee == nil || callee.Module != caller.Module || callee.Decl == nil ||
 		callee.Async || callee.ThrowsType != "" || callee.Decl.Closure ||
+		nominal && len(callee.Decl.TypeParams) != 0 ||
 		callee.ParamSlots != 0 || len(callee.Decl.Params) != 0 ||
 		len(callee.Decl.Body) != 1 || callee.ReturnType != "[]u8" {
 		return producer, "", false
@@ -580,8 +603,9 @@ func flatOptionalProducerSourceV4(
 	if err != nil || !flatOptionalMemoryOnlyABIV4(abi, 0, 2, 1) {
 		return producer, "", false
 	}
-	return flatOptionalProducerV4{callee: name, abi: abi.LogicalDigest, size: size},
-		abi.LogicalFunctionContractDigest, true
+	return flatOptionalProducerV4{
+		callee: name, abi: abi.LogicalDigest, physicalABI: abi.Digest, size: size,
+	}, abi.LogicalFunctionContractDigest, true
 }
 
 func conditionalOptionalCaptureCFGV4(

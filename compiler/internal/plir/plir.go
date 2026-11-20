@@ -1027,6 +1027,14 @@ func (c *canonicalBuilderContextV1) buildFunctionV1(
 		releaseExpectedByValue:  map[string]string{},
 		ownedCtorCallsV12:       c.ownedCtorCallsV12,
 	}
+	if fn.ExplicitMemoryRuntimeV2 {
+		shape, ok := semantics.NominalOptionalCollectionSourceV4(
+			fn.Decl, l.types, fn.Module, fn.Imports,
+		)
+		if ok {
+			l.nominalOptionalV4 = shape
+		}
+	}
 	l.closedMemoryRawReleaseV1 =
 		semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
 			fn,
@@ -1133,6 +1141,7 @@ func operationCallTarget(note string) string {
 }
 
 type builder struct {
+	nominalOptionalV4            semantics.NominalOptionalCollectionV4
 	fn                           semantics.CheckedFunc
 	funcs                        map[string]semantics.FuncSig
 	globals                      map[string]semantics.GlobalInfo

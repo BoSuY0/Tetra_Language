@@ -35,7 +35,11 @@ func validateCollectionOptionalSourcesV4(
 		}
 	}
 	if found {
-		for _, call := range []*frontend.CallExpr{nominal.Producer, nominal.SecondProducer} {
+		producers := []*frontend.CallExpr{nominal.Producer, nominal.SecondProducer}
+		for _, step := range nominal.Initialization {
+			producers = append(producers, step.Producer)
+		}
+		for _, call := range producers {
 			if call == nil {
 				continue
 			}
@@ -47,6 +51,8 @@ func validateCollectionOptionalSourcesV4(
 					"nominal optional member requires an owned slice producer")
 			}
 		}
+	} else {
+		nominal = NominalOptionalCollectionV4{}
 	}
 	if err := validateCollectionOptionalPutBirthsV4(f, fn, nominal); err != nil {
 		return err
@@ -287,7 +293,7 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 	decl := p.declarations[source.Name]
 	if IsNominalOptionalCollectionV4(root) {
 		if p.nominal.Root == nil || base.Name != p.nominal.Root.Name ||
-			info.Name != root.ElemType || (decl != p.nominal.Present && decl != p.nominal.Second) {
+			info.Name != root.ElemType || !p.nominal.IsSlotBirth(decl) {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 		}
 	} else if info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {

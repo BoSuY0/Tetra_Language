@@ -20,6 +20,15 @@ type NominalOptionalCollectionV4 struct {
 	Retires                              bool
 	Puts                                 [2]*frontend.AssignStmt
 	Return                               *frontend.ReturnStmt
+	Initialization                       []NominalOptionalInitializationV4
+	initializers                         map[*frontend.LetStmt]*frontend.CallExpr
+}
+
+type NominalOptionalInitializationV4 struct {
+	Local    *frontend.LetStmt
+	Put      *frontend.AssignStmt
+	Producer *frontend.CallExpr
+	Index    int32
 }
 
 func NominalOptionalCollectionSourceV4(
@@ -27,10 +36,28 @@ func NominalOptionalCollectionSourceV4(
 ) (NominalOptionalCollectionV4, bool) {
 	var shape NominalOptionalCollectionV4
 	if fn == nil || fn.Async || fn.HasThrows || fn.Closure || len(fn.TypeParams) != 0 ||
-		len(fn.Uses) != 2 ||
+		len(fn.Body) < 3 || len(fn.Uses) != 2 ||
 		!slices.Contains(fn.Uses, "alloc") || !slices.Contains(fn.Uses, "mem") {
 		return shape, false
 	}
+	shape, length, ok := nominalOptionalCollectionRootV4(fn, types, module, imports)
+	if !ok {
+		return shape, false
+	}
+	if legacy, ok := nominalOptionalLegacySourceV4(fn, shape, length, module, imports); ok {
+		return legacy, true
+	}
+	if len(fn.Params) == 0 && len(fn.Body)%2 == 0 &&
+		int64((len(fn.Body)-2)/2) == int64(length) {
+		return nominalOptionalInitializationV4(shape, fn.Body[1:len(fn.Body)-1], module, imports)
+	}
+	return NominalOptionalCollectionV4{}, false
+}
+
+func nominalOptionalLegacySourceV4(
+	fn *frontend.FuncDecl, shape NominalOptionalCollectionV4, length int32,
+	module string, imports map[string]string,
+) (NominalOptionalCollectionV4, bool) {
 	var branch *frontend.IfStmt
 	var arms [2][]frontend.Stmt
 	switch {
@@ -50,41 +77,20 @@ func NominalOptionalCollectionSourceV4(
 	default:
 		return shape, false
 	}
-	root, rootOK := fn.Body[0].(*frontend.LetStmt)
 	present, presentOK := arms[0][0].(*frontend.LetStmt)
 	second, secondOK := arms[1][0].(*frontend.LetStmt)
-	ret, retOK := fn.Body[len(fn.Body)-1].(*frontend.ReturnStmt)
-	if !rootOK || !presentOK || !secondOK || !retOK || present.Mutable || second.Mutable {
+	if !presentOK || !secondOK || present.Mutable || second.Mutable ||
+		branch != nil && length != 1 {
 		return shape, false
 	}
-	collection, err := resolveTypeName(&root.Type, module, imports)
-	if err != nil || !frontend.HasGroupedCollectionElementV4(root.Type) {
-		return shape, false
-	}
-	elem, slice := sliceElemName(collection)
-	nominal, opt := optionalElemName(elem)
-	member, supported := nominalOptionalCollectionMemberV4(nominal, types)
-	if !slice || !opt || !supported || collection != groupedCollectionTypeNameV4("[]", elem) {
-		return shape, false
-	}
+	nominal, _ := optionalElemName(shape.OptionalType)
 	for _, decl := range []*frontend.LetStmt{present, second} {
 		name, err := resolveTypeName(&decl.Type, module, imports)
-		if err != nil || name != elem {
+		if err != nil || name != shape.OptionalType {
 			return shape, false
 		}
 	}
-	makeCall, direct := root.Value.(*frontend.CallExpr)
-	if !direct || !collectionNewBuiltinV1(makeCall.Name) ||
-		len(makeCall.TypeArgs) != 1 || len(makeCall.Args) != 1 {
-		return shape, false
-	}
-	makeElem, err := resolveTypeName(&makeCall.TypeArgs[0], module, imports)
-	length, lengthOK := nominalOptionalNumberV4(makeCall.Args[0])
-	if err != nil || makeElem != elem || !lengthOK || length < 1 || length > 2147483647/48 ||
-		(branch != nil && length != 1) {
-		return shape, false
-	}
-	call := nominalOptionalLiteralProducerV4(present.Value, nominal, member, module, imports)
+	call := nominalOptionalLiteralProducerV4(present.Value, nominal, shape.Member, module, imports)
 	if call == nil {
 		return shape, false
 	}
@@ -95,23 +101,15 @@ func NominalOptionalCollectionSourceV4(
 			return shape, false
 		}
 		secondCall = nominalOptionalLiteralProducerV4(
-			second.Value, nominal, member, module, imports,
+			second.Value, nominal, shape.Member, module, imports,
 		)
 		if secondCall == nil {
 			return shape, false
 		}
 	}
 	var slots [2]int32
-	for i, name := range [2]string{present.Name, second.Name} {
-		put, assigned := arms[i][1].(*frontend.AssignStmt)
-		if !assigned || !nominalOptionalNameV4(put.Value, name) {
-			return shape, false
-		}
-		index, indexed := put.Target.(*frontend.IndexExpr)
-		if !indexed || !nominalOptionalNameV4(index.Base, root.Name) {
-			return shape, false
-		}
-		slot, ok := nominalOptionalNumberV4(index.Index)
+	for i, decl := range [2]*frontend.LetStmt{present, second} {
+		put, slot, ok := nominalOptionalPutV4(arms[i][1], shape.Root.Name, decl.Name)
 		if !ok || slot < 0 || slot >= length {
 			return shape, false
 		}
@@ -121,24 +119,111 @@ func NominalOptionalCollectionSourceV4(
 	if secondCall != nil && !retires && slots != [2]int32{0, 1} {
 		return shape, false
 	}
-	sub, subtract := ret.Value.(*frontend.BinaryExpr)
-	if (slots[0] == slots[1]) != (branch != nil || retires) ||
-		!subtract || sub.Op != frontend.TokenMinus {
+	if (slots[0] == slots[1]) != (branch != nil || retires) {
 		return shape, false
+	}
+	shape.Present, shape.Second = present, second
+	shape.Producer, shape.SecondProducer = call, secondCall
+	shape.Branch, shape.Retires = branch, retires
+	return shape, true
+}
+
+func nominalOptionalCollectionRootV4(
+	fn *frontend.FuncDecl, types map[string]*TypeInfo, module string, imports map[string]string,
+) (NominalOptionalCollectionV4, int32, bool) {
+	var shape NominalOptionalCollectionV4
+	root, rootOK := fn.Body[0].(*frontend.LetStmt)
+	ret, retOK := fn.Body[len(fn.Body)-1].(*frontend.ReturnStmt)
+	if !rootOK || !retOK {
+		return shape, 0, false
+	}
+	collection, err := resolveTypeName(&root.Type, module, imports)
+	if err != nil || !frontend.HasGroupedCollectionElementV4(root.Type) {
+		return shape, 0, false
+	}
+	elem, slice := sliceElemName(collection)
+	nominal, opt := optionalElemName(elem)
+	member, supported := nominalOptionalCollectionMemberV4(nominal, types)
+	if !slice || !opt || !supported || collection != groupedCollectionTypeNameV4("[]", elem) {
+		return shape, 0, false
+	}
+	makeCall, direct := root.Value.(*frontend.CallExpr)
+	if !direct || !collectionNewBuiltinV1(makeCall.Name) ||
+		len(makeCall.TypeArgs) != 1 || len(makeCall.Args) != 1 {
+		return shape, 0, false
+	}
+	makeElem, err := resolveTypeName(&makeCall.TypeArgs[0], module, imports)
+	length, lengthOK := nominalOptionalNumberV4(makeCall.Args[0])
+	if err != nil || makeElem != elem || !lengthOK || length < 1 || length > 2147483647/48 {
+		return shape, 0, false
+	}
+	sub, subtract := ret.Value.(*frontend.BinaryExpr)
+	if !subtract || sub.Op != frontend.TokenMinus {
+		return shape, 0, false
 	}
 	field, accessed := sub.Left.(*frontend.FieldAccessExpr)
 	if !accessed || field.Field != "len" || !nominalOptionalNameV4(field.Base, root.Name) {
-		return shape, false
+		return shape, 0, false
 	}
 	if _, ok := nominalOptionalNumberV4(sub.Right); !ok {
-		return shape, false
+		return shape, 0, false
 	}
 	return NominalOptionalCollectionV4{
 		CollectionType: collection, OptionalType: elem, Member: member,
-		Root: root, Present: present, Second: second, Producer: call,
-		SecondProducer: secondCall,
-		Branch:         branch, Retires: retires, Puts: shape.Puts, Return: ret,
-	}, true
+		Root: root, Return: ret,
+	}, length, true
+}
+
+func nominalOptionalInitializationV4(
+	shape NominalOptionalCollectionV4, body []frontend.Stmt,
+	module string, imports map[string]string,
+) (NominalOptionalCollectionV4, bool) {
+	count := len(body) / 2
+	slots := make(map[int32]bool, count)
+	names := map[string]bool{shape.Root.Name: true}
+	shape.Initialization = make([]NominalOptionalInitializationV4, 0, count)
+	shape.initializers = make(map[*frontend.LetStmt]*frontend.CallExpr, count)
+	nominal, _ := optionalElemName(shape.OptionalType)
+	for i := 0; i < len(body); i += 2 {
+		decl, local := body[i].(*frontend.LetStmt)
+		if !local || decl.Mutable || names[decl.Name] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		name, err := resolveTypeName(&decl.Type, module, imports)
+		put, slot, ok := nominalOptionalPutV4(body[i+1], shape.Root.Name, decl.Name)
+		if err != nil || name != shape.OptionalType || !ok || slot < 0 ||
+			int64(slot) >= int64(count) || slots[slot] {
+			return NominalOptionalCollectionV4{}, false
+		}
+		var call *frontend.CallExpr
+		if _, none := decl.Value.(*frontend.NoneLitExpr); !none {
+			call = nominalOptionalLiteralProducerV4(decl.Value, nominal, shape.Member, module, imports)
+			if call == nil {
+				return NominalOptionalCollectionV4{}, false
+			}
+		}
+		slots[slot], names[decl.Name] = true, true
+		shape.initializers[decl] = call
+		shape.Initialization = append(shape.Initialization, NominalOptionalInitializationV4{
+			Local: decl, Put: put, Producer: call, Index: slot,
+		})
+	}
+	return shape, true
+}
+
+func nominalOptionalPutV4(
+	stmt frontend.Stmt, root, name string,
+) (*frontend.AssignStmt, int32, bool) {
+	put, assigned := stmt.(*frontend.AssignStmt)
+	if !assigned || !nominalOptionalNameV4(put.Value, name) {
+		return nil, 0, false
+	}
+	index, indexed := put.Target.(*frontend.IndexExpr)
+	if !indexed || !nominalOptionalNameV4(index.Base, root) {
+		return nil, 0, false
+	}
+	slot, ok := nominalOptionalNumberV4(index.Index)
+	return put, slot, ok
 }
 
 func nominalOptionalLiteralProducerV4(
@@ -158,8 +243,19 @@ func nominalOptionalLiteralProducerV4(
 }
 
 func (shape NominalOptionalCollectionV4) IsPresentBirth(stmt *frontend.LetStmt) bool {
+	if shape.Initialization != nil {
+		return shape.initializers[stmt] != nil
+	}
 	return stmt != nil && (stmt == shape.Present ||
 		stmt == shape.Second && shape.SecondProducer != nil)
+}
+
+func (shape NominalOptionalCollectionV4) IsSlotBirth(stmt *frontend.LetStmt) bool {
+	if shape.Initialization != nil {
+		_, ok := shape.initializers[stmt]
+		return ok
+	}
+	return stmt != nil && (stmt == shape.Present || stmt == shape.Second)
 }
 
 func nominalOptionalCollectionMemberV4(name string, types map[string]*TypeInfo) (string, bool) {

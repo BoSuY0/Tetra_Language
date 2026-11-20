@@ -161,11 +161,8 @@ func (b *builder) walkCollectionOptionalLocalV4(stmt *frontend.LetStmt) bool {
 		return false
 	}
 	layout := info.CollectionValue
-	shape, nominal := semantics.NominalOptionalCollectionSourceV4(
-		b.fn.Decl, b.types, b.fn.Module, b.fn.Imports,
-	)
-	nominal = nominal && (shape.Present == stmt || shape.Second == stmt) &&
-		info.Name == shape.OptionalType
+	shape := b.nominalOptionalV4
+	nominal := shape.Root != nil && shape.IsSlotBirth(stmt) && info.Name == shape.OptionalType
 	if nominal {
 		root := b.types[b.typeNameForValuePath(shape.Root.Name)]
 		if !semantics.IsNominalOptionalCollectionV4(root) || root.Kind != semantics.TypeSlice ||

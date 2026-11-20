@@ -1,6 +1,7 @@
 package opt_test
 
 import (
+	"slices"
 	"testing"
 
 	"tetra_language/compiler/internal/callabi"
@@ -258,8 +259,119 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing two-live-slot capture")
 }
 
+func TestNominalOptionalInitializationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func second() -> []u8 uses alloc, mem:
+    return core.make_u8(7)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(3)
+    let left: Box? = Box(member: first())
+    a[2] = left
+    let gap: Box? = none
+    a[0] = gap
+    let right: Box? = Box(member: second())
+    a[1] = right
+    return a.len - 3
+`
+	state := checkOptionalCaptureFinalIRWithTagsV4(t, source, "main", 3, 0)
+	ids, _ := state.Plan.FlatOptionalCaptureBindingsV4("main")
+	if len(ids) != 6 {
+		t.Fatalf("expected one backing, two members and three guarded births: %v", ids)
+	}
+	for _, fn := range state.PLIR.Funcs {
+		if fn.Name != "main" {
+			continue
+		}
+		if len(fn.CleanupPlan) != 1 || fn.CleanupPlan[0].ReleaseBindingID != ids[0] {
+			t.Fatal("expected only terminal cleanup of the original backing")
+		}
+		var indices, bindings []string
+		tokens := map[string]bool{}
+		for _, binding := range fn.ReleaseBindings {
+			if len(binding.Tokens) != 1 || tokens[binding.Tokens[0].TokenValueID] {
+				t.Fatal("the backing, fresh members and guarded births must have distinct tokens")
+			}
+			tokens[binding.Tokens[0].TokenValueID] = true
+		}
+		for _, op := range fn.Ops {
+			if fact := op.CollectionElementStoreV2; fact != nil {
+				if fact.RetirementV4 != nil || len(op.ReleaseUses) != 1 ||
+					op.ReleaseUses[0].Role != plir.ReleaseUseTransfer {
+					t.Fatal("initialization must transfer exactly one guarded binding without retirement")
+				}
+				indices = append(indices, op.Inputs[1])
+				bindings = append(bindings, op.ReleaseUses[0].BindingID)
+			}
+		}
+		if !slices.Equal(indices, []string{"2", "0", "1"}) ||
+			!slices.Equal(bindings, []string{ids[2], ids[3], ids[5]}) || len(tokens) != len(ids) {
+			t.Fatalf("wrong initialization transfers: slots=%v bindings=%v", indices, bindings)
+		}
+		return
+	}
+	t.Fatal("missing nominal initialization capture")
+}
+
+func TestNominalOptionalAllNoneInitializationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    let empty: Box? = none
+    a[0] = empty
+    return a.len - 1
+`
+	checkOptionalCaptureFinalIRWithTagsV4(t, source, "main", 1, 0)
+}
+
+func TestNominalOptionalRepeatedProducerInitializationFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(4)
+    let empty: Box? = none
+    a[2] = empty
+    let first: Box? = Box(member: fresh())
+    a[3] = first
+    let second: Box? = Box(member: fresh())
+    a[1] = second
+    let third: Box? = Box(member: fresh())
+    a[0] = third
+    return a.len - 4
+`
+	checkOptionalCaptureFinalIRWithTagsV4(t, source, "main", 4, 0)
+}
+
+func TestNominalOptionalLegacyPartialCaptureFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func main() -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(4)
+    let first: Box? = Box(member: fresh())
+    a[1] = first
+    let empty: Box? = none
+    a[3] = empty
+    return a.len - 4
+`
+	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
+}
+
 func checkOptionalCaptureFinalIRV4(
 	t *testing.T, source, function string, runtimeBranches int,
+) *memorypipeline.State {
+	t.Helper()
+	return checkOptionalCaptureFinalIRWithTagsV4(t, source, function, 2, runtimeBranches)
+}
+
+func checkOptionalCaptureFinalIRWithTagsV4(
+	t *testing.T, source, function string, tagBranches, runtimeBranches int,
 ) *memorypipeline.State {
 	t.Helper()
 	checked := checkFlatOptionalCaptureSourceV4(t, source)
@@ -296,9 +408,9 @@ func checkOptionalCaptureFinalIRV4(
 		}
 		return count
 	}
-	if got := branches(); got != 2+runtimeBranches {
-		t.Fatalf("expected both lowered tag branches and %d runtime branches, got %d",
-			runtimeBranches, got)
+	if got := branches(); got != tagBranches+runtimeBranches {
+		t.Fatalf("expected %d lowered tag branches and %d runtime branches, got %d",
+			tagBranches, runtimeBranches, got)
 	}
 	snapshot, err := state.Snapshot()
 	if err != nil {

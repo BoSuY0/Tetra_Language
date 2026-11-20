@@ -530,14 +530,16 @@ func lowerWithVerifiedPlanIncrementalCore(
 				return nil, fmt.Errorf("%w: %s lacks canonical release bindings",
 					allocplan.ErrFlatOptionalCaptureV4, fn.Name)
 			}
-			mapping := allocplan.FlatOptionalCaptureLocalsV4{Function: fn.Name, Bindings: ids}
+			mapping := allocplan.FlatOptionalCaptureLocalsV4{
+				Function: fn.Name, Bindings: ids, Tokens: make([]int, len(ids)),
+			}
 			for i, id := range ids {
 				if id == "" {
 					continue
 				}
 				binding, found := releaseFn.bindings[id]
 				token, mapped := releaseFn.tokenLocals[binding.tokenValueID]
-				if (i == 2 || i == 3) && found && len(binding.leaves) == 1 {
+				if found && len(binding.leaves) == 1 {
 					token, mapped = binding.leaves[0].tokenLocal, true
 				}
 				if !found || !mapped || token < 0 {
