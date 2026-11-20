@@ -28,6 +28,9 @@ type FlatOptionalCaptureLocalsV4 struct {
 
 type flatOptionalCaptureV4 struct {
 	function, callee, abi string
+	callerABI             string
+	callerPhysicalABI     string
+	conditional           bool
 	length                int32
 	memberSize            int32
 	result                int32
@@ -106,10 +109,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 			return flatOptionalErrorV4(fn.Name, "member return does not own one allocation")
 		}
 		cleanup := "cleanup:" + strconv.Itoa(fn.CleanupPlan[0].Order)
-		first := 3
-		if row.leafPath != "value" {
-			first++
-		}
+		call, first := row.operationOffsets()
 		for _, action := range []struct {
 			ref         *ir.IRReleasePlanRefV1
 			plan        *FunctionPlan
@@ -119,7 +119,7 @@ func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, pro
 			{&row.allocate, producerPlan, birth.ID, allocation.ID, plir.ReleaseUseProduce},
 			{&row.handoff, producerPlan, ret.ID, allocation.ID, plir.ReleaseUseTransfer},
 			{&row.make, planned, fn.Ops[0].ID, row.locals.Bindings[0], plir.ReleaseUseProduce},
-			{&row.member, planned, fn.Ops[1].ID, row.locals.Bindings[1], plir.ReleaseUseProduce},
+			{&row.member, planned, fn.Ops[call].ID, row.locals.Bindings[1], plir.ReleaseUseProduce},
 			{&row.move, planned, fn.Ops[first].ID, row.locals.Bindings[1], plir.ReleaseUseTransfer},
 			{&row.birth[0], planned, fn.Ops[first].ID, row.locals.Bindings[2], plir.ReleaseUseProduce},
 			{&row.put[0], planned, fn.Ops[first+1].ID, row.locals.Bindings[2], plir.ReleaseUseTransfer},
@@ -169,6 +169,18 @@ func hasOptionalCaptureLayoutV4(types map[string]*semantics.TypeInfo) bool {
 	return false
 }
 
+func (row flatOptionalCaptureV4) operationOffsets() (call, first int) {
+	call, first = 1, 3
+	if row.leafPath != "value" {
+		first++
+	}
+	if row.conditional {
+		call++
+		first++
+	}
+	return call, first
+}
+
 func functionPlanByNameFlatOptionalV4(p *Plan, name string) *FunctionPlan {
 	for i := range p.Functions {
 		if p.Functions[i].Name == name {
@@ -185,28 +197,42 @@ func flatOptionalCaptureSourceV4(
 	var row flatOptionalCaptureV4
 	if checked == nil || checked.Decl == nil || !checked.ExplicitMemoryRuntimeV2 ||
 		!checked.CanonicalAggregateReleaseV1 || checked.Async || checked.ThrowsType != "" ||
-		checked.ParamSlots != 0 || checked.ReturnType != "i32" ||
-		checked.Decl.Closure || len(checked.Decl.Params) != 0 || len(checked.Decl.Body) != 6 {
-		return row, false, nil
-	}
-	body := checked.Decl.Body
-	root, rootOK := body[0].(*frontend.LetStmt)
-	present, presentOK := body[1].(*frontend.LetStmt)
-	empty, emptyOK := body[3].(*frontend.LetStmt)
-	ret, retOK := body[5].(*frontend.ReturnStmt)
-	if !rootOK || !presentOK || !emptyOK || !retOK || present.Mutable || empty.Mutable {
+		checked.ReturnType != "i32" || checked.Decl.Closure {
 		return row, false, nil
 	}
 	nominal, isNominal := semantics.NominalOptionalCollectionSourceV4(
 		checked.Decl, program.Types, checked.Module, checked.Imports,
 	)
-	rootType, element, first := "[]([]u8?)", "[]u8?", 3
+	rootType, element := "[]([]u8?)", "[]u8?"
 	row.leafPath = "value"
+	var root, present, empty *frontend.LetStmt
+	var ret *frontend.ReturnStmt
+	var puts [2]*frontend.AssignStmt
+	params := 0
 	if isNominal {
-		rootType, element, first = nominal.CollectionType, nominal.OptionalType, 4
+		rootType, element = nominal.CollectionType, nominal.OptionalType
+		root, present, empty = nominal.Root, nominal.Present, nominal.Empty
+		ret, puts = nominal.Return, nominal.Puts
 		row.leafPath += "/" + nominal.Member
+		row.conditional = nominal.Branch != nil
+		if row.conditional {
+			params = 1
+		}
+	} else {
+		body := checked.Decl.Body
+		if len(checked.Decl.Params) != 0 || len(body) != 6 {
+			return row, false, nil
+		}
+		root, _ = body[0].(*frontend.LetStmt)
+		present, _ = body[1].(*frontend.LetStmt)
+		empty, _ = body[3].(*frontend.LetStmt)
+		ret, _ = body[5].(*frontend.ReturnStmt)
+		puts[0], _ = body[2].(*frontend.AssignStmt)
+		puts[1], _ = body[4].(*frontend.AssignStmt)
 	}
-	if checked.Locals[root.Name].TypeName != rootType ||
+	if root == nil || present == nil || empty == nil || ret == nil ||
+		present.Mutable || empty.Mutable || checked.ParamSlots != params ||
+		checked.Locals[root.Name].TypeName != rootType ||
 		checked.Locals[present.Name].TypeName != element ||
 		checked.Locals[empty.Name].TypeName != element {
 		return row, false, nil
@@ -222,7 +248,7 @@ func flatOptionalCaptureSourceV4(
 		return row, false, nil
 	}
 	length, lengthOK := flatOptionalConstV4(makeCall.Args[0])
-	if !lengthOK || length < 2 || length > 2147483647/48 {
+	if !lengthOK || length < 2 && !row.conditional || length > 2147483647/48 {
 		return row, false, nil
 	}
 	sub, subtract := ret.Value.(*frontend.BinaryExpr)
@@ -236,8 +262,8 @@ func flatOptionalCaptureSourceV4(
 	}
 	row.result = length - tail
 	for i, source := range [2]string{present.Name, empty.Name} {
-		put, ok := body[2+i*2].(*frontend.AssignStmt)
-		if !ok || !flatOptionalNameV4(put.Value, source) {
+		put := puts[i]
+		if put == nil || !flatOptionalNameV4(put.Value, source) {
 			return row, false, nil
 		}
 		index, ok := put.Target.(*frontend.IndexExpr)
@@ -250,7 +276,7 @@ func flatOptionalCaptureSourceV4(
 		}
 		row.slots[i] = slot
 	}
-	if row.slots[0] == row.slots[1] {
+	if (row.slots[0] == row.slots[1]) != row.conditional {
 		return row, false, nil
 	}
 	calleeName, err := world.ResolveKnownCallName(call.Name, func(name string) bool {
@@ -280,24 +306,49 @@ func flatOptionalCaptureSourceV4(
 		return row, false, nil
 	}
 
+	sig := program.FuncSigs[checked.Name]
 	callerABI, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
-		checked.Name, program.FuncSigs[checked.Name], program.Types, program.ReleaseDescriptors,
+		checked.Name, sig, program.Types, program.ReleaseDescriptors,
 	)
-	if err != nil || !flatOptionalMemoryOnlyABIV4(callerABI, 1, 0) {
+	if err != nil || !flatOptionalMemoryOnlyABIV4(callerABI, params, 1, 0) {
 		return row, false, nil
+	}
+	if row.conditional {
+		if !slices.Equal(sig.ParamTypes, []string{"bool"}) ||
+			!slices.Equal(callerABI.ParamLayouts, []callabi.LinuxX64ParamLayoutV2{
+				{Mode: callabi.LinuxX64ParamInputV2, InputValueSlots: 1},
+			}) {
+			return row, false, nil
+		}
+		row.callerABI = callerABI.LogicalDigest
+		row.callerPhysicalABI = callerABI.Digest
 	}
 	producerABI, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
 		callee.Name, program.FuncSigs[callee.Name], program.Types, program.ReleaseDescriptors,
 	)
-	if err != nil || !flatOptionalMemoryOnlyABIV4(producerABI, 2, 1) {
+	if err != nil || !flatOptionalMemoryOnlyABIV4(producerABI, 0, 2, 1) {
 		return row, false, nil
 	}
 
 	disagree := errors.New("checked source disagrees with verified release capture")
 	ops := fn.Ops
-	if len(ops) != first+5 || len(fn.Blocks) != 1 ||
-		len(fn.Blocks[0].Ops) != len(ops) || !fn.Blocks[0].Entry || !fn.Blocks[0].Exit {
+	callAt, first := row.operationOffsets()
+	if len(ops) != first+5 {
 		return row, false, disagree
+	}
+	if row.conditional {
+		if !conditionalOptionalCaptureCFGV4(fn, nominal, checked.Decl.Params[0].Name, first) {
+			return row, false, disagree
+		}
+	} else if len(fn.Blocks) != 1 || len(fn.Blocks[0].Ops) != len(ops) ||
+		!fn.Blocks[0].Entry || !fn.Blocks[0].Exit {
+		return row, false, disagree
+	} else {
+		for i, op := range ops {
+			if op.ID != fn.Blocks[0].Ops[i] {
+				return row, false, disagree
+			}
+		}
 	}
 	info := program.Types[rootType]
 	if info == nil || isNominal && (!semantics.IsNominalOptionalCollectionV4(info) ||
@@ -320,23 +371,19 @@ func flatOptionalCaptureSourceV4(
 		ValueOffset: leaf.ValueOffset, TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
 		TagOffset: leaf.TagOffset, PresentValue: leaf.PresentValue,
 	}
-	for i, op := range ops {
-		if op.ID != fn.Blocks[0].Ops[i] {
-			return row, false, disagree
-		}
-	}
-	if ops[0].Kind != plir.OpAllocIntent || ops[1].Kind != plir.OpCall ||
-		ops[1].CallDispatch != plir.CallDispatchDirect || ops[1].CallTarget != callee.Name ||
-		len(ops[1].Inputs) != 0 ||
-		ops[2].Kind != plir.OpAggregate || isNominal && ops[3].Kind != plir.OpAggregate ||
+	callOp := ops[callAt]
+	if ops[0].Kind != plir.OpAllocIntent || callOp.Kind != plir.OpCall ||
+		callOp.CallDispatch != plir.CallDispatchDirect || callOp.CallTarget != callee.Name ||
+		len(callOp.Inputs) != 0 || ops[callAt+1].Kind != plir.OpAggregate ||
+		isNominal && ops[callAt+2].Kind != plir.OpAggregate ||
 		ops[first+4].Kind != plir.OpReturn ||
 		fn.Summary == nil || fn.Summary.ContractDigest != callerABI.LogicalFunctionContractDigest ||
-		ops[1].CallContractDigest != producerABI.LogicalFunctionContractDigest ||
-		ops[1].LogicalCallABIDigest != producerABI.LogicalDigest || len(fn.CleanupPlan) != 1 ||
+		callOp.CallContractDigest != producerABI.LogicalFunctionContractDigest ||
+		callOp.LogicalCallABIDigest != producerABI.LogicalDigest || len(fn.CleanupPlan) != 1 ||
 		len(fn.ReleaseBindings) != 4 {
 		return row, false, disagree
 	}
-	for i, op := range [4]plir.Operation{ops[0], ops[1], ops[first], ops[first+2]} {
+	for i, op := range [4]plir.Operation{ops[0], callOp, ops[first], ops[first+2]} {
 		for _, use := range op.ReleaseUses {
 			if use.Role == plir.ReleaseUseProduce {
 				row.locals.Bindings[i] = use.BindingID
@@ -375,7 +422,8 @@ func flatOptionalCaptureSourceV4(
 		member.Tokens[0].TokenValueID == backing.Tokens[0].TokenValueID ||
 		fn.CleanupPlan[0].OwnerPath != root.Name ||
 		fn.CleanupPlan[0].ReleaseBindingID != backing.ID ||
-		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID {
+		fn.CleanupPlan[0].ReleaseDescriptorID != backing.DescriptorID ||
+		row.conditional && fn.CleanupPlan[0].Source != "return@"+ops[first+4].Source {
 		return row, false, disagree
 	}
 	if len(ops[first].ReleaseUses) != 2 || ops[first].ReleaseUses[0].Role != plir.ReleaseUseTransfer ||
@@ -388,13 +436,71 @@ func flatOptionalCaptureSourceV4(
 	return row, true, nil
 }
 
-func flatOptionalMemoryOnlyABIV4(abi *callabi.LinuxX64CallABIV3, values, tokens int) bool {
+func conditionalOptionalCaptureCFGV4(
+	fn plir.Function, shape semantics.NominalOptionalCollectionV4, condition string, first int,
+) bool {
+	if len(fn.Blocks) != 4 {
+		return false
+	}
+	ops := fn.Ops
+	guard := ops[1]
+	branchSource := frontend.FormatPos(shape.Branch.At)
+	if guard.Kind != plir.OpGuard || guard.Source != branchSource ||
+		!slices.Equal(guard.Inputs, []string{condition}) ||
+		ops[first+1].Source != frontend.FormatPos(shape.Puts[0].At) ||
+		ops[first+3].Source != frontend.FormatPos(shape.Puts[1].At) ||
+		ops[first+4].Source != frontend.FormatPos(shape.Return.At) {
+		return false
+	}
+	var entry, present, absent, join plir.BasicBlock
+	for _, block := range fn.Blocks {
+		switch {
+		case block.Entry:
+			entry = block
+		case block.Kind == "if_then":
+			present = block
+		case block.Kind == "if_else":
+			absent = block
+		case block.Kind == "if_join":
+			join = block
+		}
+	}
+	if entry.ID == "" || present.ID == "" || absent.ID == "" || join.ID == "" ||
+		entry.Exit || present.Exit || absent.Exit || !join.Exit ||
+		present.Source != branchSource || absent.Source != branchSource ||
+		join.Source != branchSource ||
+		len(entry.Succs) != 2 || !slices.Contains(entry.Succs, present.ID) ||
+		!slices.Contains(entry.Succs, absent.ID) ||
+		!slices.Equal(present.Succs, []string{join.ID}) ||
+		!slices.Equal(absent.Succs, []string{join.ID}) || len(join.Succs) != 0 {
+		return false
+	}
+	for _, sequence := range []struct {
+		block plir.BasicBlock
+		ops   []plir.Operation
+	}{
+		{entry, ops[:2]}, {present, ops[2 : first+2]},
+		{absent, ops[first+2 : first+4]}, {join, ops[first+4:]},
+	} {
+		if len(sequence.block.Ops) != len(sequence.ops) {
+			return false
+		}
+		for i, op := range sequence.ops {
+			if op.ID != sequence.block.Ops[i] || op.Block != sequence.block.ID {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func flatOptionalMemoryOnlyABIV4(abi *callabi.LinuxX64CallABIV3, params, values, tokens int) bool {
 	return abi != nil && abi.RequiresMemDomain && abi.MemoryDomainSlot == 0 &&
 		abi.AllocatorAuthoritySlot == 1 && !abi.RequiresPrivacyContext &&
 		len(abi.RawPointerBounds) == 0 && len(abi.ParamTokenSlots) == 0 &&
-		abi.SourceParamCount == 0 && abi.ParamValueSlots == 0 &&
-		abi.PhysicalParamSlots == callabi.LinuxX64MemoryBindingSlotCountV3 &&
-		abi.SourceValueBaseSlot == abi.PhysicalParamSlots &&
+		abi.SourceParamCount == params && abi.ParamValueSlots == params &&
+		abi.PhysicalParamSlots == callabi.LinuxX64MemoryBindingSlotCountV3+params &&
+		abi.SourceValueBaseSlot == callabi.LinuxX64MemoryBindingSlotCountV3 &&
 		abi.SRetFrame == nil && !abi.Throws && abi.InoutValueSlots == 0 &&
 		abi.ResultValueSlots == values && abi.ResultSlotCount == values+tokens &&
 		len(abi.OwnerTokens.Lanes) == tokens

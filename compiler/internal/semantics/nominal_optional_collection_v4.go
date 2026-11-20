@@ -16,6 +16,9 @@ type NominalOptionalCollectionV4 struct {
 	CollectionType, OptionalType, Member string
 	Root, Present, Empty                 *frontend.LetStmt
 	Producer                             *frontend.CallExpr
+	Branch                               *frontend.IfStmt
+	Puts                                 [2]*frontend.AssignStmt
+	Return                               *frontend.ReturnStmt
 }
 
 func NominalOptionalCollectionSourceV4(
@@ -23,14 +26,33 @@ func NominalOptionalCollectionSourceV4(
 ) (NominalOptionalCollectionV4, bool) {
 	var shape NominalOptionalCollectionV4
 	if fn == nil || fn.Async || fn.HasThrows || fn.Closure || len(fn.TypeParams) != 0 ||
-		len(fn.Params) != 0 || len(fn.Body) != 6 || len(fn.Uses) != 2 ||
+		len(fn.Uses) != 2 ||
 		!slices.Contains(fn.Uses, "alloc") || !slices.Contains(fn.Uses, "mem") {
 		return shape, false
 	}
+	var branch *frontend.IfStmt
+	var arms [2][]frontend.Stmt
+	switch {
+	case len(fn.Params) == 0 && len(fn.Body) == 6:
+		arms = [2][]frontend.Stmt{fn.Body[1:3], fn.Body[3:5]}
+	case len(fn.Params) == 1 && len(fn.Body) == 3:
+		param := fn.Params[0]
+		typeName, err := resolveTypeName(&param.Type, module, imports)
+		var ok bool
+		branch, ok = fn.Body[1].(*frontend.IfStmt)
+		if err != nil || typeName != "bool" || param.Ownership != "" || !ok ||
+			!nominalOptionalNameV4(branch.Cond, param.Name) ||
+			len(branch.Then) != 2 || len(branch.Else) != 2 {
+			return shape, false
+		}
+		arms = [2][]frontend.Stmt{branch.Then, branch.Else}
+	default:
+		return shape, false
+	}
 	root, rootOK := fn.Body[0].(*frontend.LetStmt)
-	present, presentOK := fn.Body[1].(*frontend.LetStmt)
-	empty, emptyOK := fn.Body[3].(*frontend.LetStmt)
-	ret, retOK := fn.Body[5].(*frontend.ReturnStmt)
+	present, presentOK := arms[0][0].(*frontend.LetStmt)
+	empty, emptyOK := arms[1][0].(*frontend.LetStmt)
+	ret, retOK := fn.Body[len(fn.Body)-1].(*frontend.ReturnStmt)
 	if !rootOK || !presentOK || !emptyOK || !retOK || present.Mutable || empty.Mutable {
 		return shape, false
 	}
@@ -57,7 +79,9 @@ func NominalOptionalCollectionSourceV4(
 	}
 	makeElem, err := resolveTypeName(&makeCall.TypeArgs[0], module, imports)
 	length, lengthOK := nominalOptionalNumberV4(makeCall.Args[0])
-	if err != nil || makeElem != elem || !lengthOK || length < 2 || length > 2147483647/48 {
+	if err != nil || makeElem != elem || !lengthOK ||
+		(branch == nil && (length < 2 || length > 2147483647/48)) ||
+		(branch != nil && length != 1) {
 		return shape, false
 	}
 	lit, literal := present.Value.(*frontend.StructLitExpr)
@@ -75,7 +99,7 @@ func NominalOptionalCollectionSourceV4(
 	}
 	var slots [2]int32
 	for i, name := range [2]string{present.Name, empty.Name} {
-		put, assigned := fn.Body[2+i*2].(*frontend.AssignStmt)
+		put, assigned := arms[i][1].(*frontend.AssignStmt)
 		if !assigned || !nominalOptionalNameV4(put.Value, name) {
 			return shape, false
 		}
@@ -88,9 +112,10 @@ func NominalOptionalCollectionSourceV4(
 			return shape, false
 		}
 		slots[i] = slot
+		shape.Puts[i] = put
 	}
 	sub, subtract := ret.Value.(*frontend.BinaryExpr)
-	if slots[0] == slots[1] || !subtract || sub.Op != frontend.TokenMinus {
+	if (slots[0] == slots[1]) != (branch != nil) || !subtract || sub.Op != frontend.TokenMinus {
 		return shape, false
 	}
 	field, accessed := sub.Left.(*frontend.FieldAccessExpr)
@@ -103,6 +128,7 @@ func NominalOptionalCollectionSourceV4(
 	return NominalOptionalCollectionV4{
 		CollectionType: collection, OptionalType: elem, Member: member,
 		Root: root, Present: present, Empty: empty, Producer: call,
+		Branch: branch, Puts: shape.Puts, Return: ret,
 	}, true
 }
 

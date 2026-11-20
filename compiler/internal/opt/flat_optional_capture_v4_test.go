@@ -27,7 +27,7 @@ func main() -> Int uses alloc, mem:
     xs[1] = empty
     return xs.len - 2
 `
-	checkOptionalCaptureFinalIRV4(t, source)
+	checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 }
 
 func TestNominalOptionalCaptureFinalIRV4(t *testing.T) {
@@ -47,7 +47,7 @@ func main() -> Int uses alloc, mem:
     a[1] = y
     return a.len - 2
 `
-	state := checkOptionalCaptureFinalIRV4(t, source)
+	state := checkOptionalCaptureFinalIRV4(t, source, "main", 0)
 	for _, fn := range state.PLIR.Funcs {
 		if fn.Name != "standalone" {
 			continue
@@ -63,15 +63,37 @@ func main() -> Int uses alloc, mem:
 	t.Fatal("missing standalone optional control")
 }
 
-func checkOptionalCaptureFinalIRV4(t *testing.T, source string) *memorypipeline.State {
+func TestNominalOptionalConditionalCaptureFinalIRV4(t *testing.T) {
+	const source = `struct Box:
+    member: []u8
+func fetch() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func select_slot(flag: Bool) -> Int uses alloc, mem:
+    var a: [](Box?) = core.collection_new<Box?>(1)
+    if flag:
+        let x: Box? = Box(member: fetch())
+        a[0] = x
+    else:
+        let y: Box? = none
+        a[0] = y
+    return a.len - 1
+func main() -> Int uses alloc, mem:
+    return select_slot(true)
+`
+	checkOptionalCaptureFinalIRV4(t, source, "select_slot", 1)
+}
+
+func checkOptionalCaptureFinalIRV4(
+	t *testing.T, source, function string, runtimeBranches int,
+) *memorypipeline.State {
 	t.Helper()
 	checked := checkFlatOptionalCaptureSourceV4(t, source)
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{Target: "linux-x64"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !state.Plan.HasFlatOptionalCapturesV4() {
-		t.Fatal("no flat V4 capture in the release plan")
+	if _, captured := state.Plan.FlatOptionalCaptureBindingsV4(function); !captured {
+		t.Fatalf("no V4 capture in the release plan for %s", function)
 	}
 	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{
 		Target: "linux-x64", CanonicalReleaseLowering: true, PhysicalOwnerTokenABI: true,
@@ -88,7 +110,7 @@ func checkOptionalCaptureFinalIRV4(t *testing.T, source string) *memorypipeline.
 	branches := func() int {
 		count := 0
 		for _, fn := range result.Program.Funcs {
-			if fn.Name != "main" {
+			if fn.Name != function {
 				continue
 			}
 			for _, instr := range fn.Instrs {
@@ -99,8 +121,9 @@ func checkOptionalCaptureFinalIRV4(t *testing.T, source string) *memorypipeline.
 		}
 		return count
 	}
-	if branches() != 2 {
-		t.Fatal("expected both lowered tag branches before optimization")
+	if got := branches(); got != 2+runtimeBranches {
+		t.Fatalf("expected both lowered tag branches and %d runtime branches, got %d",
+			runtimeBranches, got)
 	}
 	snapshot, err := state.Snapshot()
 	if err != nil {
@@ -118,8 +141,8 @@ func checkOptionalCaptureFinalIRV4(t *testing.T, source string) *memorypipeline.
 	if err := state.ApplyOptimization(delta); err != nil {
 		t.Fatal(err)
 	}
-	if branches() != 0 {
-		t.Fatal("expected the ordinary optimizer to fold both tag branches")
+	if got := branches(); got != runtimeBranches {
+		t.Fatalf("expected only %d runtime branches after tag folding, got %d", runtimeBranches, got)
 	}
 	if err := state.CheckFlatOptionalCapturePlanV4(); err != nil {
 		t.Fatal(err)

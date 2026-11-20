@@ -135,6 +135,7 @@ const (
 	flatOptionalMemberTokenV4
 	flatOptionalMemDomainV4
 	flatOptionalAllocatorV4
+	flatOptionalBoolParamV4
 )
 
 type flatOptionalPhaseV4 uint8
@@ -156,7 +157,16 @@ const (
 func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 	mapping := row.locals
 	domain, authority := fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal
-	if !fn.ExplicitMemoryRuntimeV2 || !fn.RequiresMemDomain || fn.ParamSlots != 2 ||
+	params := 2
+	if row.conditional {
+		params++
+		if fn.SourceValueBaseLocal != 2 || domain != 0 || authority != 1 ||
+			fn.RequiresPrivacyContext || fn.LogicalCallABIDigest != row.callerABI ||
+			fn.CallABIDigest != row.callerPhysicalABI || len(fn.OwnedParams) != 0 {
+			return false
+		}
+	}
+	if !fn.ExplicitMemoryRuntimeV2 || !fn.RequiresMemDomain || fn.ParamSlots != params ||
 		fn.ReturnSlots != 1 || domain < 0 || authority < 0 || authority == domain ||
 		domain >= fn.ParamSlots || authority >= fn.ParamSlots ||
 		mapping.Backing < fn.ParamSlots || mapping.Backing >= fn.LocalSlots-1 {
@@ -176,11 +186,33 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 			labels[op.Label] = i
 		}
 	}
+	passed := make([]bool, len(fn.Instrs))
+	cleanup := -1
+	if !row.matchesPath(fn, labels, passed, true, &cleanup) ||
+		row.conditional && !row.matchesPath(fn, labels, passed, false, &cleanup) {
+		return false
+	}
+	for i, visited := range passed {
+		if !visited && fn.Instrs[i].HasReleaseAuthorityV1() {
+			return false
+		}
+	}
+	return true
+}
+
+func (row flatOptionalCaptureV4) matchesPath(
+	fn *ir.IRFunc, labels map[int]int, passed []bool, present bool, cleanup *int,
+) bool {
+	mapping := row.locals
+	domain, authority := fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal
 	locals := make([]flatOptionalValueV4, fn.LocalSlots)
 	locals[domain].kind, locals[authority].kind = flatOptionalMemDomainV4, flatOptionalAllocatorV4
 	atom := func(kind uint8) flatOptionalValueV4 { return flatOptionalValueV4{kind: kind} }
 	number := func(value int32) flatOptionalValueV4 {
 		return flatOptionalValueV4{kind: flatOptionalLiteralV4, literal: value}
+	}
+	if row.conditional {
+		locals[fn.SourceValueBaseLocal] = atom(flatOptionalBoolParamV4)
 	}
 	pointer, backingToken := atom(flatOptionalBackingV4), atom(flatOptionalBackingTokenV4)
 	member, memberToken := atom(flatOptionalMemberV4), atom(flatOptionalMemberTokenV4)
@@ -215,7 +247,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 		return value
 	}
 	stage := flatOptionalEntryV4
-	passed := make([]bool, len(fn.Instrs))
+	selected := !row.conditional
 	var none ir.IRReleasePlanRefV1
 	for pc := 0; pc < len(fn.Instrs); pc++ {
 		op := &fn.Instrs[pc]
@@ -247,7 +279,9 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 				switch {
 				case stage == flatOptionalMemberMovedV4 && op.Local == mapping.Tokens[2] && value == memberToken:
 					produce, owner, stage = row.birth[0], op.Local, flatOptionalPresentBornV4
-				case stage == flatOptionalPresentStoredV4 && op.Local == mapping.Tokens[3] && value == number(0):
+				case ((!row.conditional && stage == flatOptionalPresentStoredV4) ||
+					(row.conditional && selected && !present && stage == flatOptionalMadeV4)) &&
+					op.Local == mapping.Tokens[3] && value == number(0):
 					produce, owner, stage = row.birth[1], op.Local, flatOptionalEmptyBornV4
 				default:
 					return false
@@ -268,6 +302,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 			stack = append(stack, pointer, length)
 		case ir.IRCall:
 			if stage != flatOptionalMadeV4 || !backingLive() || op.Name != row.callee ||
+				!selected || !present ||
 				op.LogicalCallABIDigest != row.abi ||
 				op.ArgSlots != 2 || op.RetSlots != 3 || len(stack) != 2 ||
 				stack[0].kind != flatOptionalMemDomainV4 || stack[1].kind != flatOptionalAllocatorV4 {
@@ -317,14 +352,22 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 				op.OwnershipDomain != ir.IROwnershipDomainHeap || op.LayoutID != "layout:owned-allocation:v2" {
 				return false
 			}
+			next := flatOptionalBackingReleasedV4
 			if op.Kind == ir.IRDropOwned {
 				base := op.CollectionBaseLocal
-				if stage != flatOptionalEmptyStoredV4 || !layout(op) ||
+				want := flatOptionalEmptyStoredV4
+				if row.conditional && present {
+					want = flatOptionalPresentStoredV4
+				}
+				if stage != want || !layout(op) ||
 					op.CollectionLengthLocal != mapping.Backing+1 ||
 					base <= mapping.Backing+1 || base >= fn.LocalSlots-2 ||
-					op.CollectionIndexLocal != base+1 || op.CollectionAddressLocal != base+2 {
+					op.CollectionIndexLocal != base+1 || op.CollectionAddressLocal != base+2 ||
+					(*cleanup >= 0 && *cleanup != pc) {
 					return false
 				}
+				*cleanup = pc
+				next = flatOptionalContentsDroppedV4
 				for _, token := range mapping.Tokens {
 					if token >= base && token <= base+2 {
 						return false
@@ -338,7 +381,7 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 				pop()
 				locals[mapping.Tokens[0]] = number(0)
 			}
-			primary, owner, stage = row.drop, mapping.Tokens[0], stage+1
+			primary, owner, stage = row.drop, mapping.Tokens[0], next
 		case ir.IRSubI32:
 			if len(stack) < 2 {
 				return false
@@ -360,10 +403,17 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 					return false
 				}
 				condition := pop()
-				if condition.kind != flatOptionalLiteralV4 {
+				switch condition.kind {
+				case flatOptionalBoolParamV4:
+					if selected || stage != flatOptionalMadeV4 || len(stack) != 0 || !backingLive() {
+						return false
+					}
+					selected, take = true, !present
+				case flatOptionalLiteralV4:
+					take = condition.literal == 0
+				default:
 					return false
 				}
-				take = condition.literal == 0
 			}
 			if take {
 				pc = destination - 1
@@ -383,11 +433,6 @@ func (row flatOptionalCaptureV4) matches(fn *ir.IRFunc) bool {
 			(owner < 0 && op.HasOwnerToken || owner >= 0 && !isToken(op, owner)) ||
 			(produce != row.birth[0] && produce != row.birth[1] &&
 				(op.ReleaseLeafPath != "" || op.ReleaseLeafDescriptor != "")) {
-			return false
-		}
-	}
-	for i, visited := range passed {
-		if !visited && fn.Instrs[i].HasReleaseAuthorityV1() {
 			return false
 		}
 	}

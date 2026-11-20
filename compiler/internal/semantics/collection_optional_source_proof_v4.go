@@ -78,7 +78,17 @@ func checkCollectionOptionalSourceProofV4(
 		)
 	}
 	p.collectPutSources(fn.Body)
-	return p.walk(fn.Body, false)
+	if err := p.walk(fn.Body, false); err != nil {
+		return err
+	}
+	if nominal.Branch != nil {
+		key, stable := p.indexKey(nominal.Puts[0].Target.(*frontend.IndexExpr))
+		if !stable || !p.filled[key] {
+			return ownershipDiagnosticf(nominal.Branch.At,
+				"nominal slot must be initialized on both branch predecessors")
+		}
+	}
+	return nil
 }
 
 func (p *collectionOptionalSourceProofV4) collectPutSources(body []frontend.Stmt) {

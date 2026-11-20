@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,9 +12,6 @@ import (
 )
 
 func TestNominalOptionalCollectionNativeV4(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("Linux x64 Memory V2")
-	}
 	const source = `struct Packet:
     bytes: []u8
 func fill() -> []u8 uses alloc, mem:
@@ -26,6 +24,45 @@ func main() -> Int uses alloc, mem:
     items[1] = empty
     return items.len - 2
 `
+	requireNominalOptionalCollectionNativeV4(t, source, 2)
+}
+
+func TestNominalOptionalConditionalCollectionNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func fill() -> []u8 uses alloc, mem:
+    return core.make_u8(4)
+func select_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(1)
+    if flag:
+        let present: Packet? = Packet(bytes: fill())
+        items[0] = present
+    else:
+        let empty: Packet? = none
+        items[0] = empty
+    return items.len - 1
+func main() -> Int uses alloc, mem:
+    return select_slot(%t)
+`
+	for _, entry := range []struct {
+		name   string
+		flag   bool
+		owners uint64
+	}{
+		{"present", true, 2},
+		{"none", false, 1},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			requireNominalOptionalCollectionNativeV4(t, fmt.Sprintf(source, entry.flag), entry.owners)
+		})
+	}
+}
+
+func requireNominalOptionalCollectionNativeV4(t *testing.T, source string, owners uint64) {
+	t.Helper()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux x64 Memory V2")
+	}
 	dir := t.TempDir()
 	input := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(input, []byte(source), 0o600); err != nil {
@@ -56,7 +93,7 @@ func main() -> Int uses alloc, mem:
 			}
 			t.Logf("requested=%s selected=%s no fallback",
 				selection.RequestedPolicy, selection.SelectedRoute)
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 2)
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, owners)
 		})
 	}
 }
