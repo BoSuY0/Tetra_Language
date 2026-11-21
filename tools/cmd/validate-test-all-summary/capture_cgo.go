@@ -22,6 +22,9 @@ import (
 
 var cgoTestName = regexp.MustCompile(`^Test[A-Za-z0-9_]+$`)
 
+const cgoOriginalStream = "cgo-stdout.jsonl"
+const cgoOriginalBinding = "nested-cgo-original.json"
+
 func cgoChildName(child testallplan.Child) (string, string, bool) {
 	i := strings.LastIndexByte(child.ID, '/')
 	if i < 0 {
@@ -50,6 +53,18 @@ type cgoCaptureInvocation struct {
 	Environment map[string]string `json:"environment"`
 	Target      string            `json:"target,omitempty"`
 	ExitCode    int               `json:"exit_code"`
+}
+
+type cgoOriginalReceipt struct {
+	Schema string `json:"schema"`
+	cgoCaptureInvocation
+	FamilyID       string   `json:"family_id"`
+	FamilyRevision string   `json:"family_revision_sha256"`
+	CaseIDs        []string `json:"case_ids"`
+	Stdout         struct {
+		nestedArtifact
+		Size int `json:"size"`
+	} `json:"stdout"`
 }
 
 type cgoStreamEvent struct {
@@ -96,8 +111,8 @@ func captureCGOTerminals(
 		names[pkg+"\x00"+name] = &cgoTestEvents{}
 	}
 	var raw bytes.Buffer
-	_, readErr := readShadowFile(path, &raw)
-	complete := readErr == nil && readCGOEvents(&raw, names)
+	sum, readErr := readShadowFile(path, &raw)
+	complete := readErr == nil && readCGOEvents(raw.Bytes(), names)
 	for _, child := range family.Required {
 		pkg, test, _ := cgoChildName(child)
 		record := newNestedRecord(state, family, child)
@@ -127,15 +142,47 @@ func captureCGOTerminals(
 			return err
 		}
 	}
+	if complete && os.Getenv("TETRA_TEST_ALL_CAPTURE_CGO_ORIGINALS") == "1" {
+		retainCGOOriginal(dir, state, family, inv, raw.Bytes(), sum)
+	}
 	return nil
 }
 
-func readCGOEvents(raw *bytes.Buffer, names map[string]*cgoTestEvents) bool {
-	if raw.Len() == 0 {
+func retainCGOOriginal(dir string, state captureState, family testallplan.ChildFamily,
+	inv cgoCaptureInvocation, raw []byte, sum string,
+) {
+	if state.Plan.Schema != testallplan.SchemaV3 || inv.Profile != testallplan.FullProfile ||
+		inv.Mode != "full" || state.Plan.Platform != testallplan.FullPlatform ||
+		inv.Target != testallplan.FullPlatform || inv.Environment["CGO_ENABLED"] != "1" ||
+		!gitObjectID.MatchString(inv.CandidateSHA) || !gitObjectID.MatchString(inv.CandidateTree) ||
+		!shadowAttemptID.MatchString(inv.AttemptID) || !captureContractSHA.MatchString(inv.PlanSHA) ||
+		!supportedCaptureFamily(family) {
+		return
+	}
+	revision, err := family.Digest()
+	if err != nil || revision != family.RevisionSHA256 {
+		return
+	}
+	receipt := cgoOriginalReceipt{
+		Schema: "tetra.test-all.cgo-original.v1", cgoCaptureInvocation: inv,
+		FamilyID: family.ID, FamilyRevision: revision, CaseIDs: make([]string, 0, len(family.Required)),
+	}
+	for _, child := range family.Required {
+		receipt.CaseIDs = append(receipt.CaseIDs, child.ID)
+	}
+	receipt.Stdout.nestedArtifact = *nestedArtifactRef(cgoOriginalStream, sum)
+	receipt.Stdout.Size = len(raw)
+	if writeNestedBytes(dir, cgoOriginalStream, raw) == nil {
+		_ = captureWrite(dir, cgoOriginalBinding, receipt)
+	}
+}
+
+func readCGOEvents(raw []byte, names map[string]*cgoTestEvents) bool {
+	if len(raw) == 0 {
 		return false
 	}
-	complete := raw.Bytes()[raw.Len()-1] == '\n'
-	scanner := bufio.NewScanner(raw)
+	complete := raw[len(raw)-1] == '\n'
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	scanner.Buffer(make([]byte, 4096), 4<<20)
 	for scanner.Scan() {
 		var event cgoStreamEvent
