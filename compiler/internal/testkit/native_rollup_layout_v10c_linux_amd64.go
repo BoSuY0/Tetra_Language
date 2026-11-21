@@ -87,7 +87,8 @@ func (layout *nativeRollupLayoutV10c) parse(text string) (NativeResidentV10c, bo
 		row := &layout.rows[i]
 		line := body[:nativeRollupRowSizeV10c]
 		body = body[nativeRollupRowSizeV10c:]
-		if line[:16] != string(row.label[:]) || line[24:] != " kB\n" {
+		label := (*[16]byte)([]byte(line[:16]))
+		if *label != row.label || line[24:] != " kB\n" {
 			return NativeResidentV10c{}, false
 		}
 		col := line[16:24]
