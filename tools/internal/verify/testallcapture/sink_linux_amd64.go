@@ -53,6 +53,8 @@ type Sink struct {
 	conflicts map[string]bool
 	final     []byte
 	published bool
+	goBundle  *canonicalGoOriginals
+	goLeaves  map[string]canonicalGoLeaf
 }
 
 type unit struct {
@@ -73,6 +75,7 @@ type original struct {
 type indexedUnit struct {
 	unit
 	ExitCode *int      `json:"exit_code,omitempty"`
+	Action   string    `json:"terminal_action,omitempty"`
 	Terminal original  `json:"terminal"`
 	Log      *original `json:"log,omitempty"`
 	Smoke    *original `json:"smoke,omitempty"`
@@ -82,13 +85,22 @@ type indexedUnit struct {
 type finalIndex struct {
 	Schema string `json:"schema"`
 	Binding
-	PlanFile       string        `json:"plan_file"`
-	Units          []indexedUnit `json:"units"`
-	PrimaryFailure indexedUnit   `json:"primary_failure"`
-	InventoryGaps  []string      `json:"inventory_gaps,omitempty"`
+	PlanFile       string                `json:"plan_file"`
+	Units          []indexedUnit         `json:"units"`
+	PrimaryFailure indexedUnit           `json:"primary_failure"`
+	InventoryGaps  []string              `json:"inventory_gaps,omitempty"`
+	CanonicalGo    *canonicalGoOriginals `json:"canonical_go,omitempty"`
 }
 
 func Create(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
+	return create(owner, binding, planBytes, false)
+}
+
+func CreateWithCanonicalGo(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
+	return create(owner, binding, planBytes, true)
+}
+
+func create(owner *os.Root, binding Binding, planBytes []byte, includeGo bool) (*Sink, error) {
 	var plan testallplan.NestedPlan
 	if owner == nil {
 		return nil, errors.New("an open owner storage root is required")
@@ -163,6 +175,13 @@ func Create(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
 	}
 	s := &Sink{root: root, directory: dir, binding: binding, plan: plan, expected: expected,
 		wrappers: make(map[string]observation), conflicts: make(map[string]bool)}
+	if includeGo {
+		s.goBundle = &canonicalGoOriginals{
+			Observation: original{Name: CanonicalGoObservationName, Missing: "canonical-go-original-not-delivered"},
+			Stream:      original{Name: CanonicalGoStreamName, Missing: "canonical-go-original-not-delivered"},
+		}
+		s.goLeaves = make(map[string]canonicalGoLeaf)
+	}
 	if err := s.install(planName, planBytes); err != nil {
 		s.Close()
 		return nil, err

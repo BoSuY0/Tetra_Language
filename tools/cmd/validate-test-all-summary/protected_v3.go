@@ -67,16 +67,17 @@ type protectedV3TerminalFailure struct {
 }
 
 type protectedV3Report struct {
-	identity         protectedIdentity
-	role             string
-	startMS          int64
-	clockBasis       string
-	Bound            bool
-	Complete         bool
-	Status           string
-	Units            map[protectedV3Key]protectedV3UnitReport
-	Gaps             []string
-	TerminalFailures []protectedV3TerminalFailure
+	identity                protectedIdentity
+	role                    string
+	startMS                 int64
+	clockBasis              string
+	Bound                   bool
+	Complete                bool
+	Status                  string
+	Units                   map[protectedV3Key]protectedV3UnitReport
+	Gaps                    []string
+	TerminalFailures        []protectedV3TerminalFailure
+	StandaloneNamedFailures []protectedV3Key
 }
 
 func newProtectedV3Expected(id protectedIdentity, role string, start, cutoff int64,
@@ -484,7 +485,8 @@ func compareProtectedV3Reports(canonical, advisory protectedV3Report, peerRole s
 
 func diagnosticTerminalOnly(report protectedV3Report, key protectedV3Key) bool {
 	return !comparableV3State(report.Units[key].state) &&
-		slices.ContainsFunc(report.TerminalFailures, func(f protectedV3TerminalFailure) bool { return f.Key == key })
+		(slices.Contains(report.StandaloneNamedFailures, key) ||
+			slices.ContainsFunc(report.TerminalFailures, func(f protectedV3TerminalFailure) bool { return f.Key == key }))
 }
 
 func comparableV3State(state string) bool {

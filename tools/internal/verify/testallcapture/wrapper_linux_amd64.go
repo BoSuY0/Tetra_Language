@@ -313,6 +313,13 @@ func (s *Sink) index() finalIndex {
 	index := finalIndex{Schema: "tetra.test-all.original-index.v1", Binding: s.binding, PlanFile: planName,
 		InventoryGaps:  s.plan.NestedInventory.Unresolved,
 		PrimaryFailure: indexedUnit{Terminal: original{Name: primaryName, Missing: "primary-failure-not-delivered"}}}
+	if s.goBundle != nil {
+		index.Schema = "tetra.test-all.original-index.v2"
+		index.CanonicalGo = &canonicalGoOriginals{
+			Observation: s.checkStored(s.goBundle.Observation),
+			Stream:      s.checkStored(s.goBundle.Stream),
+		}
+	}
 	for _, step := range s.plan.RequiredSteps {
 		want := s.expected[step]
 		row := indexedUnit{
@@ -345,11 +352,19 @@ func (s *Sink) index() finalIndex {
 	}
 	for _, family := range s.plan.NestedInventory.Families {
 		for _, child := range family.Required {
-			index.Units = append(index.Units, indexedUnit{
+			row := indexedUnit{
 				unit: unit{Family: family.ID, ID: child.ID, Target: child.Target,
 					ResultMode: child.ResultMode, Disposition: testallplan.Required},
 				Terminal: original{Missing: "nested-original-not-supported"},
-			})
+			}
+			if s.goBundle != nil && family.ID == testallplan.GoRosterFamily && child.ResultMode == testallplan.ResultRun {
+				row.Terminal.Missing = "canonical-go-named-terminal-unavailable"
+				if leaf, ok := s.goLeaves[child.ID]; ok {
+					row.Action, row.Terminal = leaf.action, s.checkStored(leaf.terminal)
+					row.Conflict = row.Terminal.Missing == "stored-digest-mismatch"
+				}
+			}
+			index.Units = append(index.Units, row)
 		}
 		if len(family.Pending) != 0 {
 			index.InventoryGaps = append(index.InventoryGaps, "pending coverage in "+family.ID)

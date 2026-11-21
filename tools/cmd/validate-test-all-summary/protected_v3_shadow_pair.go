@@ -58,6 +58,7 @@ type protectedV3ShadowArmReport struct {
 	WitnessVerified              bool
 	Passed, Failures, Exceptions []protectedV3Key
 	TerminalFailures             []protectedV3TerminalFailure
+	StandaloneNamedFailures      []protectedV3Key
 	Unavailable                  []protectedV3ShadowGap
 	Gaps                         []string
 }
@@ -130,6 +131,7 @@ func verifyProtectedV3ShadowPairWithVerifiers(ctx context.Context, pins protecte
 			evidence.Witness, evidence.Bundle, evidence.Artifacts, evidence.joinOriginals, validate)
 		arm.Status, arm.WitnessVerified, arm.Gaps = actual.Status, actual.Bound, actual.Gaps
 		arm.TerminalFailures = actual.TerminalFailures
+		arm.StandaloneNamedFailures = actual.StandaloneNamedFailures
 		if err != nil {
 			arm.Gaps = append(arm.Gaps, err.Error())
 		}
@@ -174,6 +176,7 @@ func verifyProtectedV3ShadowPairWithVerifiers(ctx context.Context, pins protecte
 				continue
 			}
 			keys := slices.Clone(arm.Failures)
+			keys = append(keys, arm.StandaloneNamedFailures...)
 			for _, failure := range arm.TerminalFailures {
 				keys = append(keys, failure.Key)
 			}

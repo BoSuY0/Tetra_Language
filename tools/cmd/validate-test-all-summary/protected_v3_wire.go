@@ -34,6 +34,18 @@ type protectedV3WireIdentity struct {
 	EnvironmentSHA256 string `json:"environment_sha256"`
 }
 
+func (id protectedV3WireIdentity) protectedIdentity() protectedIdentity {
+	return protectedIdentity{
+		shadowIdentity: shadowIdentity{CandidateSHA: id.CandidateSHA,
+			CandidateTree: id.CandidateTree, AttemptID: id.AttemptID,
+			Profile: id.Profile, Mode: id.Mode},
+		BaseSHA: id.BaseSHA, Target: id.Target, ObserverSHA: id.ObserverSHA,
+		ContractSHA256: id.ContractSHA256, PlanSHA256: id.PlanSHA256,
+		EnvironmentSHA256: id.EnvironmentSHA256, RepositoryID: id.RepositoryID,
+		RunID: id.RunID, JobID: id.JobID, RunAttempt: id.RunAttempt,
+	}
+}
+
 var protectedV3WireIdentityKeys = []string{
 	"repository_id", "run_id", "run_attempt", "job_id", "observer_sha", "candidate_sha",
 	"candidate_tree", "base_sha", "attempt_id", "profile", "mode", "target",
@@ -65,11 +77,12 @@ var protectedV3WireFactKeys = []string{
 }
 
 type protectedV3JoinedOriginals struct {
-	facts            []bool
-	retainedFailure  bool
-	artifacts        map[string][]byte
-	gaps             []string
-	terminalFailures []protectedV3TerminalFailure
+	facts                  []bool
+	retainedFailure        bool
+	artifacts              map[string][]byte
+	gaps                   []string
+	terminalFailures       []protectedV3TerminalFailure
+	standaloneNamedFailure bool
 }
 
 type protectedV3OriginalJoin func(protectedV3Expected, protectedV3Witness) (protectedV3JoinedOriginals, error)
@@ -94,6 +107,7 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 	var refused []string
 	var originalErr error
 	var terminalFailures []protectedV3TerminalFailure
+	var standaloneNamedFailure *protectedV3Fact
 	if originals != nil {
 		artifacts = make(map[string][]byte)
 	}
@@ -118,6 +132,9 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 					}
 				}
 				witness.Facts = facts
+				if joined.standaloneNamedFailure {
+					standaloneNamedFailure = witness.RetainedFailure
+				}
 				if !joined.retainedFailure {
 					witness.RetainedFailure = nil
 				}
@@ -131,6 +148,15 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 		}, artifacts, validate)
 	if err != nil && originalErr != nil {
 		return report, originalErr
+	}
+	if f := standaloneNamedFailure; report.Bound && f != nil {
+		if unit, ok := p.units[f.Key]; ok && p.classifyV3(unit, *f, clock.at, artifacts, validate) == "failed" {
+			report.StandaloneNamedFailures = []protectedV3Key{f.Key}
+			report.Complete = false
+			report.Status = "failed"
+		} else {
+			refused = append(refused, "unqualified standalone named failure")
+		}
 	}
 	if report.Bound && len(terminalFailures) != 0 {
 		report.TerminalFailures = terminalFailures
@@ -173,15 +199,7 @@ func (p protectedV3Expected) decodeProtectedV3Wire(
 	if !decodeProtectedV3Object(fields["identity"], &observed, protectedV3WireIdentityKeys) {
 		return empty, nil, fmt.Errorf("invalid protected v3 witness identity")
 	}
-	actual := protectedIdentity{
-		shadowIdentity: shadowIdentity{CandidateSHA: observed.CandidateSHA,
-			CandidateTree: observed.CandidateTree, AttemptID: observed.AttemptID,
-			Profile: observed.Profile, Mode: observed.Mode},
-		BaseSHA: observed.BaseSHA, Target: observed.Target, ObserverSHA: observed.ObserverSHA,
-		ContractSHA256: observed.ContractSHA256, PlanSHA256: observed.PlanSHA256,
-		EnvironmentSHA256: observed.EnvironmentSHA256, RepositoryID: observed.RepositoryID,
-		RunID: observed.RunID, JobID: observed.JobID, RunAttempt: observed.RunAttempt,
-	}
+	actual := observed.protectedIdentity()
 	if actual != p.gate.identity {
 		return empty, nil, fmt.Errorf("protected v3 witness does not bind the expected run and pins")
 	}

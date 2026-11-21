@@ -51,6 +51,7 @@ type retainedIndexUnit struct {
 	ResultMode  string               `json:"result_mode"`
 	Disposition string               `json:"disposition"`
 	ExitCode    *int                 `json:"exit_code,omitempty"`
+	Action      string               `json:"terminal_action,omitempty"`
 	Terminal    retainedOriginalRef  `json:"terminal"`
 	Log         *retainedOriginalRef `json:"log,omitempty"`
 	Smoke       *retainedOriginalRef `json:"smoke,omitempty"`
@@ -60,10 +61,11 @@ type retainedIndexUnit struct {
 type retainedIndexV1 struct {
 	Schema string `json:"schema"`
 	retainedIndexBinding
-	PlanFile       string              `json:"plan_file"`
-	Units          []retainedIndexUnit `json:"units"`
-	PrimaryFailure retainedIndexUnit   `json:"primary_failure"`
-	InventoryGaps  []string            `json:"inventory_gaps,omitempty"`
+	PlanFile       string               `json:"plan_file"`
+	Units          []retainedIndexUnit  `json:"units"`
+	PrimaryFailure retainedIndexUnit    `json:"primary_failure"`
+	InventoryGaps  []string             `json:"inventory_gaps,omitempty"`
+	CanonicalGo    *retainedCanonicalGo `json:"canonical_go,omitempty"`
 }
 
 type retainedOwnerShadowArm struct {
@@ -146,11 +148,15 @@ func privateRetainedDirectory(root *os.Root) bool {
 }
 
 func readRetainedOriginal(root *os.Root, name string) ([]byte, error) {
+	return readBoundedRetainedOriginal(root, name, retainedOriginalLimit)
+}
+
+func readBoundedRetainedOriginal(root *os.Root, name string, limit int64) ([]byte, error) {
 	if !retainedOriginalFilename(name) {
 		return nil, fmt.Errorf("invalid retained object name")
 	}
 	before, err := root.Lstat(name)
-	if err != nil || !before.Mode().IsRegular() || before.Size() > retainedOriginalLimit {
+	if err != nil || !before.Mode().IsRegular() || before.Size() > limit {
 		return nil, fmt.Errorf("retained object is absent or not a bounded regular file")
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
@@ -162,7 +168,7 @@ func readRetainedOriginal(root *os.Root, name string) ([]byte, error) {
 	if err != nil || !os.SameFile(before, opened) || opened.Size() != before.Size() {
 		return nil, fmt.Errorf("retained object changed before read")
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, retainedOriginalLimit+1))
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil || int64(len(raw)) != opened.Size() {
 		return nil, fmt.Errorf("retained object changed or was unavailable during read")
 	}
@@ -189,7 +195,9 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	var index retainedIndexV1
 	id := expected.gate.identity
 	wantBinding := retainedIndexBinding{id.shadowIdentity, id.PlanSHA256, id.ContractSHA256, id.Target}
-	if !decodeRetainedOriginal(indexBytes, &index) || index.Schema != retainedIndexSchema ||
+	if !decodeRetainedOriginal(indexBytes, &index) ||
+		!(index.Schema == retainedIndexSchema && index.CanonicalGo == nil ||
+			index.Schema == retainedIndexV2Schema && index.CanonicalGo != nil && index.CanonicalGo.valid()) ||
 		index.retainedIndexBinding != wantBinding || index.PlanFile != "plan.json" || len(index.Units) != len(expected.units) {
 		return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated final index does not match the pinned attempt and exact coverage")
 	}
@@ -229,6 +237,18 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated index has a duplicate or unapproved unit")
 		}
 		rows[key] = row
+		if index.CanonicalGo != nil && row.Family == canonicalGoFamily && row.ResultMode == testallplan.ResultRun {
+			if !validRetainedNamedGo(row) {
+				return protectedV3JoinedOriginals{}, fmt.Errorf("invalid v2 named Go original reference")
+			}
+			if row.Terminal.Missing != "" || row.Conflict {
+				result.gaps = append(result.gaps, fmt.Sprintf("named Go original %q is unavailable or conflicting", row.ID))
+			}
+			continue
+		}
+		if row.Action != "" {
+			return protectedV3JoinedOriginals{}, fmt.Errorf("terminal action is outside the supported v2 named Go rows")
+		}
 		if row.Family != "" {
 			hasNested = true
 			if row.Terminal != (retainedOriginalRef{Missing: "nested-original-not-supported"}) ||
@@ -255,7 +275,11 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		}
 	}
 	if hasNested {
-		result.gaps = append(result.gaps, "v1 index does not retain nested originals")
+		if index.CanonicalGo == nil {
+			result.gaps = append(result.gaps, "v1 index does not retain nested originals")
+		} else {
+			result.gaps = append(result.gaps, "v2 index does not retain other nested originals")
+		}
 	}
 	primary := index.PrimaryFailure
 	if primary.ID == "" {
@@ -267,7 +291,7 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		if !known || primary.Family != "" || primary.Target != row.Target || primary.ResultMode != row.ResultMode ||
 			primary.Disposition != testallplan.Required || row.Disposition != primary.Disposition ||
 			primary.ExitCode == nil || *primary.ExitCode < 1 || *primary.ExitCode > 255 ||
-			primary.Log != nil || primary.Smoke != nil || primary.Terminal.Name != retainedPrimaryName ||
+			primary.Action != "" || primary.Log != nil || primary.Smoke != nil || primary.Terminal.Name != retainedPrimaryName ||
 			!primary.Terminal.valid() || row.ExitCode != nil && *row.ExitCode != *primary.ExitCode && !primary.Conflict {
 			return protectedV3JoinedOriginals{}, fmt.Errorf("primary failure reference does not match the approved wrapper")
 		}
@@ -284,6 +308,9 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		raw, err := readRetainedOriginal(root, ref.StoredAs)
 		budget -= len(raw)
 		return raw, err == nil && budget >= 0 && providerWitnessDigest(raw) == ref.SHA256
+	}
+	if index.CanonicalGo != nil {
+		joinRetainedGo(ctx, root, plan, id.PlanSHA256, *index.CanonicalGo, rows, witness, read, &result)
 	}
 	for i, fact := range witness.Facts {
 		if fact.Key.FamilyID != "" {

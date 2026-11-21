@@ -22,9 +22,11 @@ type goEventFact struct {
 	action       string
 	failed       bool
 	bad          bool
+	offset       int64
+	length       int
 }
 
-func (f *goEventFact) observe(action string) {
+func (f *goEventFact) observe(action string, offset int64, length int) {
 	switch action {
 	case "start", "run":
 		f.starts++
@@ -34,6 +36,7 @@ func (f *goEventFact) observe(action string) {
 		f.bad = f.bad || f.ends != 1 || f.starts != 1
 		if f.ends == 1 {
 			f.action = action
+			f.offset, f.length = offset, length
 		}
 		f.failed = f.failed || (action == "fail" && f.starts != 0)
 	}
@@ -100,17 +103,30 @@ func readCanonicalGoStream(path string) (canonicalGoFacts, string, bool) {
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, "", false
 	}
+	facts, digest, complete := scanCanonicalGoStream(file)
+	after, err := os.Lstat(path)
+	if err != nil || !os.SameFile(opened, after) ||
+		opened.Size() != after.Size() || !opened.ModTime().Equal(after.ModTime()) {
+		return nil, "", false
+	}
+	return facts, digest, complete
+}
+
+func scanCanonicalGoStream(input io.Reader) (canonicalGoFacts, string, bool) {
 	hash := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(file, hash), 1<<20)
+	reader := bufio.NewReaderSize(io.TeeReader(input, hash), 1<<20)
 	facts := canonicalGoFacts{}
 	complete, discarding, identities := true, false, 0
+	var offset int64
 	for {
 		line, readErr := reader.ReadSlice('\n')
+		start := offset
+		offset += int64(len(line))
 		if errors.Is(readErr, bufio.ErrBufferFull) {
 			complete, discarding = false, true
 			continue
 		}
-		if len(line) != 0 && !discarding && !facts.observe(line, &identities) {
+		if len(line) != 0 && !discarding && !facts.observe(line, &identities, start) {
 			complete = false
 		}
 		discarding = false
@@ -121,11 +137,6 @@ func readCanonicalGoStream(path string) (canonicalGoFacts, string, bool) {
 		if readErr != nil {
 			return nil, "", false
 		}
-	}
-	after, err := os.Lstat(path)
-	if err != nil || !os.SameFile(opened, after) ||
-		opened.Size() != after.Size() || !opened.ModTime().Equal(after.ModTime()) {
-		return nil, "", false
 	}
 	for _, pkg := range facts {
 		complete = complete && pkg.complete()
@@ -144,7 +155,7 @@ func readCanonicalGoStream(path string) (canonicalGoFacts, string, bool) {
 	return facts, hex.EncodeToString(hash.Sum(nil)), complete && len(facts) != 0
 }
 
-func (facts canonicalGoFacts) observe(raw []byte, identities *int) bool {
+func (facts canonicalGoFacts) observe(raw []byte, identities *int, offset int64) bool {
 	var event map[string]json.RawMessage
 	if strictjson.DecodeExtensible(raw, &event, strictjson.DefaultLimits()) != nil {
 		return false
@@ -199,7 +210,7 @@ func (facts canonicalGoFacts) observe(raw []byte, identities *int) bool {
 		return false
 	}
 	if test == "" {
-		pkg.observe(action)
+		pkg.observe(action, offset, len(raw))
 		return true
 	}
 	fact := pkg.tests[test]
@@ -215,6 +226,6 @@ func (facts canonicalGoFacts) observe(raw []byte, identities *int) bool {
 		fact.bad = true
 		return false
 	}
-	fact.observe(action)
+	fact.observe(action, offset, len(raw))
 	return true
 }

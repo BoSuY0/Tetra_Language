@@ -205,6 +205,7 @@ write_summary() {
   if wants_toon_summary; then
     go run ./tools/cmd/json-to-toon --in "$summary_json" --out "$summary_toon"
   fi
+  seal_closed_capture_for_owner || true
 }
 
 validate_summary() {

@@ -1,0 +1,13 @@
+//go:build !linux
+
+package main
+
+import (
+	"fmt"
+	"io"
+)
+
+func runProtectedOwnerComparison(_ []string, _, diagnostic io.Writer) int {
+	fmt.Fprintln(diagnostic, "protected test-all comparison is unavailable outside Linux")
+	return 2
+}
