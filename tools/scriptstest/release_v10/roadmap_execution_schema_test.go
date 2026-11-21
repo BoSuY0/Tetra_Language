@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -863,7 +864,7 @@ func TestRoadmapTypedProofExpansionAndDigestClosure(t *testing.T) {
 			fmt.Sprint(contract["expanded_case_count"]) != strconv.Itoa(len(actual)) {
 			t.Fatalf("%s expanded proof case digest/count join differs", taskID)
 		}
-		contractPreimage := cloneJSONObject(t, contract)
+		contractPreimage := maps.Clone(contract)
 		delete(contractPreimage, "proof_contract_sha256")
 		contractDigest := proofTaskDigest(
 			t, "tetra.v1.roadmap.task-proof-contract.v1\x00",
