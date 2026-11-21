@@ -8,6 +8,7 @@ start_shadow_capture() {
   shadow_capture_audit=""
   shadow_capture_nested=""
   shadow_capture_owner_args=()
+  shadow_capture_owner_go_originals=0
   local plan="${TETRA_TEST_ALL_CAPTURE_PLAN:-}"
   local plan_pin="${TETRA_TEST_ALL_CAPTURE_PLAN_SHA256:-}"
   local contract_pin="${TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256:-}"
@@ -22,10 +23,14 @@ start_shadow_capture() {
       --attempt-id "${TETRA_TEST_ALL_CAPTURE_OWNER_ATTEMPT_ID:-}"
       --target "${TETRA_TEST_ALL_CAPTURE_OWNER_TARGET:-}"
     )
+    if [[ "${TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS:-}" == 1 ]]; then
+      shadow_capture_owner_go_originals=1
+      shadow_capture_owner_args+=(--canonical-go-originals)
+    fi
   fi
   unset TETRA_TEST_ALL_CAPTURE_OWNER_ROOT TETRA_TEST_ALL_CAPTURE_OWNER_CANDIDATE_SHA \
     TETRA_TEST_ALL_CAPTURE_OWNER_CANDIDATE_TREE TETRA_TEST_ALL_CAPTURE_OWNER_ATTEMPT_ID \
-    TETRA_TEST_ALL_CAPTURE_OWNER_TARGET
+    TETRA_TEST_ALL_CAPTURE_OWNER_TARGET TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS
   if [[ -z "$plan$plan_pin$contract_pin$audit$audit_pin" ]]; then
     return 0
   fi
@@ -48,6 +53,9 @@ start_shadow_capture() {
 capture_test_all_observation() {
   if [[ "$1" == finish && -n "$shadow_capture_nested" ]]; then
     local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+    if [[ "$shadow_capture_owner_go_originals" == 1 ]]; then
+      local -x TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS=1
+    fi
   fi
   if [[ -n "$shadow_capture_tool" ]] &&
     ! "$shadow_capture_tool" capture-test-all "$1" "$report_dir" "${@:2}"; then

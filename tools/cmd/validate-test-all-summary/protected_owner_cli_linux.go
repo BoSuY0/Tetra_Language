@@ -26,6 +26,7 @@ type protectedOwnerPolicy struct {
 	Verifier  protectedOwnerVerifier `json:"verifier"`
 	Current   protectedOwnerArm      `json:"current"`
 	Candidate protectedOwnerArm      `json:"candidate"`
+	NamedGo   *protectedOwnerNamedGo `json:"named_go,omitempty"`
 }
 
 type protectedOwnerVerifier struct {
@@ -193,6 +194,14 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 	if a.JobID == b.JobID || a.AttemptID == b.AttemptID || a.PlanSHA256 == b.PlanSHA256 {
 		return incomplete("approved role pins must identify distinct attempts")
 	}
+	validator := validateProtectedOwnerArtifact
+	if policy.NamedGo != nil {
+		named, err := loadProtectedOwnerNamedGo(root, *policy.NamedGo, arms[0].Expected.Plan, arms[1].Expected.Plan)
+		if err != nil {
+			return incomplete("independent named Go approval: " + err.Error())
+		}
+		validator = named.validate
+	}
 
 	opened := []*os.Root{root, scratch}
 	for i, name := range paths[2:] {
@@ -221,7 +230,7 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 			armGaps[i] = append(armGaps[i], loadProtectedOwnerDelivery(&arms[i])...)
 		}
 	}
-	result := compare(ctx, pins, arms[0], arms[1], verifier, validateProtectedOwnerArtifact)
+	result := compare(ctx, pins, arms[0], arms[1], verifier, validator)
 	result.Current.Gaps = append(result.Current.Gaps, armGaps[0]...)
 	result.Candidate.Gaps = append(result.Candidate.Gaps, armGaps[1]...)
 	return result, verifiedPin
@@ -230,7 +239,9 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 func decodeProtectedOwnerPolicy(raw []byte, policy *protectedOwnerPolicy) bool {
 	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 12, MaxArrayItems: 16_000,
 		MaxObjectKeys: 32, MaxValues: 400_000, MaxStringBytes: 4096}
-	if strictjson.Decode(raw, policy, limits) != nil || policy.Schema != protectedOwnerPolicySchema ||
+	if strictjson.Decode(raw, policy, limits) != nil ||
+		!(policy.Schema == protectedOwnerPolicySchema && policy.NamedGo == nil ||
+			policy.Schema == protectedOwnerPolicyV2Schema && policy.NamedGo != nil) ||
 		policy.Current.Scope.Units == nil || policy.Candidate.Scope.Units == nil {
 		return false
 	}
