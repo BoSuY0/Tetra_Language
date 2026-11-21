@@ -42,8 +42,16 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 	approved := fs.String("approved", "", "independently approved Git commit ID")
 	profile := fs.String("profile", "", "exact inventory profile")
 	platform := fs.String("platform", testallplan.FullPlatform, "expected native host")
+	lineBreakRoster := fs.String("line-break-roster", "", "independently selected LineBreak expectation file")
+	lineBreakPin := fs.String("line-break-roster-sha256", "", "independently expected LineBreak roster SHA-256")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !fullObjectID.MatchString(*approved) {
 		fmt.Fprintln(diagnostic, "nested-inventory requires --approved SHA --profile PROFILE")
+		return 4
+	}
+	withLineBreak := *lineBreakRoster != "" || *lineBreakPin != ""
+	if withLineBreak && (*profile != testallplan.ExhaustiveUnicodeProfile ||
+		*lineBreakRoster == "" || *lineBreakPin == "") {
+		fmt.Fprintln(diagnostic, "LineBreak roster requires its file and SHA-256 on the Unicode release profile")
 		return 4
 	}
 	ctx := context.Background()
@@ -60,7 +68,15 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 		var inventory testallplan.NestedInventory
 		inventory, err = readNestedInventory(ctx, root, *approved, tree, *profile, *platform)
 		if err == nil {
-			err = json.NewEncoder(out).Encode(inventory)
+			if withLineBreak {
+				optIn := lineBreakReleaseInventory{NestedInventory: inventory}
+				err = addApprovedLineBreakRoster(ctx, root, *lineBreakRoster, *lineBreakPin, &optIn)
+				if err == nil {
+					err = json.NewEncoder(out).Encode(optIn)
+				}
+			} else {
+				err = json.NewEncoder(out).Encode(inventory)
+			}
 		}
 	}
 	if err != nil {
@@ -208,7 +224,7 @@ func nestedProfile(tier nestedTier, profile string) (testallplan.NestedInventory
 		}
 		return testallplan.NestedInventory{
 			Families:   []testallplan.ChildFamily{family},
-			Unresolved: []string{"dynamic Unicode batches and other release gates"},
+			Unresolved: []string{unicodeBatchGap},
 		}, nil
 	default:
 		return empty, fmt.Errorf("no approved nested profile %q", profile)
