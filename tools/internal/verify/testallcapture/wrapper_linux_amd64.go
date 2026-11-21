@@ -323,6 +323,11 @@ func (s *Sink) index() finalIndex {
 	if s.nativeABI != nil {
 		index.Schema = "tetra.test-all.original-index.v3"
 	}
+	if s.nativeValidation != nil {
+		index.Schema = "tetra.test-all.original-index.v4"
+		index.NativeValidation = s.nativeValidationIndex()
+		index.InventoryGaps = append(append([]string(nil), index.InventoryGaps...), s.unsupportedFamilies...)
+	}
 	for _, step := range s.plan.RequiredSteps {
 		want := s.expected[step]
 		row := indexedUnit{

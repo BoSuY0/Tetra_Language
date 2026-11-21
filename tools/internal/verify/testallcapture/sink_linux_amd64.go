@@ -42,20 +42,22 @@ type Binding struct {
 }
 
 type Sink struct {
-	mu        sync.Mutex
-	root      *os.Root
-	directory *os.File
-	binding   Binding
-	plan      testallplan.NestedPlan
-	expected  map[string]testallplan.Obligation
-	wrappers  map[string]observation
-	primary   observation
-	conflicts map[string]bool
-	final     []byte
-	published bool
-	goBundle  *canonicalGoOriginals
-	goLeaves  map[string]canonicalGoLeaf
-	nativeABI *retainedNativeABI
+	mu                  sync.Mutex
+	root                *os.Root
+	directory           *os.File
+	binding             Binding
+	plan                testallplan.NestedPlan
+	expected            map[string]testallplan.Obligation
+	wrappers            map[string]observation
+	primary             observation
+	conflicts           map[string]bool
+	final               []byte
+	published           bool
+	goBundle            *canonicalGoOriginals
+	goLeaves            map[string]canonicalGoLeaf
+	nativeABI           *retainedNativeABI
+	nativeValidation    *nativeValidationOriginals
+	unsupportedFamilies []string
 }
 
 type unit struct {
@@ -87,11 +89,12 @@ type indexedUnit struct {
 type finalIndex struct {
 	Schema string `json:"schema"`
 	Binding
-	PlanFile       string                `json:"plan_file"`
-	Units          []indexedUnit         `json:"units"`
-	PrimaryFailure indexedUnit           `json:"primary_failure"`
-	InventoryGaps  []string              `json:"inventory_gaps,omitempty"`
-	CanonicalGo    *canonicalGoOriginals `json:"canonical_go,omitempty"`
+	PlanFile         string                     `json:"plan_file"`
+	Units            []indexedUnit              `json:"units"`
+	PrimaryFailure   indexedUnit                `json:"primary_failure"`
+	InventoryGaps    []string                   `json:"inventory_gaps,omitempty"`
+	CanonicalGo      *canonicalGoOriginals      `json:"canonical_go,omitempty"`
+	NativeValidation *nativeValidationOriginals `json:"native_validation,omitempty"`
 }
 
 func Create(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
@@ -104,6 +107,10 @@ func CreateWithCanonicalGo(owner *os.Root, binding Binding, planBytes []byte) (*
 
 func CreateWithNativeX64ABI(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
 	return create(owner, binding, planBytes, 3)
+}
+
+func CreateWithCombinedOriginals(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
+	return create(owner, binding, planBytes, 4)
 }
 
 func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Sink, error) {
@@ -134,7 +141,17 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 		return nil, errors.New("nested inventory does not match the pinned profile")
 	}
 	families := make(map[string]bool)
+	var unsupportedFamilies []string
 	for _, family := range inv.Families {
+		if version == 4 && attemptPattern.MatchString(family.ID) && !families[family.ID] &&
+			family.ID != nativeABIFamily && family.ID != testallplan.GoRosterFamily && family.ID != "merge.cgo-refusals" &&
+			family.ParentStep == "" && family.Protocol == "" && family.Coverage == "" &&
+			family.RevisionSHA256 == "" && family.SnapshotSHA256 == "" && len(family.Inputs) == 0 &&
+			len(family.Environment) == 0 && len(family.Required) == 0 && len(family.Pending) == 0 {
+			families[family.ID] = true
+			unsupportedFamilies = append(unsupportedFamilies, "unsupported empty family "+family.ID)
+			continue
+		}
 		revision, err := family.Digest()
 		if err != nil || family.RevisionSHA256 != revision || !attemptPattern.MatchString(family.ID) ||
 			families[family.ID] || expected[family.ParentStep].ID == "" || len(family.Required) == 0 {
@@ -155,7 +172,7 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 	}
 
 	var nativeABI *retainedNativeABI
-	if version == 3 {
+	if version == 3 || version == 4 {
 		for _, family := range inv.Families {
 			if family.ID != nativeABIFamily || family.Protocol != "native-suites-only.v1" ||
 				family.ParentStep != "repo test script" {
@@ -198,13 +215,17 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 		return nil, err
 	}
 	s := &Sink{root: root, directory: dir, binding: binding, plan: plan, expected: expected,
-		wrappers: make(map[string]observation), conflicts: make(map[string]bool), nativeABI: nativeABI}
-	if version == 2 {
+		wrappers: make(map[string]observation), conflicts: make(map[string]bool), nativeABI: nativeABI,
+		unsupportedFamilies: unsupportedFamilies}
+	if version == 2 || version == 4 {
 		s.goBundle = &canonicalGoOriginals{
 			Observation: original{Name: CanonicalGoObservationName, Missing: "canonical-go-original-not-delivered"},
 			Stream:      original{Name: CanonicalGoStreamName, Missing: "canonical-go-original-not-delivered"},
 		}
 		s.goLeaves = make(map[string]canonicalGoLeaf)
+	}
+	if version == 4 {
+		s.nativeValidation = newNativeValidationOriginals(nativeABI.originals.RevisionSHA256)
 	}
 	if err := s.install(planName, planBytes); err != nil {
 		s.Close()
