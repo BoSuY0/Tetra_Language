@@ -13,6 +13,8 @@ import (
 )
 
 const protectedV3WireSchema = "tetra.test-all.protected-witness.v3.v1"
+const protectedV3ShadowWireSchema = "tetra.test-all.protected-witness.v3.v2"
+const protectedV3ShadowClockBasis = "observer-run-start-ms.v1"
 
 type protectedV3WireIdentity struct {
 	RepositoryID      uint64 `json:"repository_id"`
@@ -62,9 +64,27 @@ var protectedV3WireFactKeys = []string{
 	"applicability_sha256", "mode", "target", "outcome", "start_ms", "end_ms",
 }
 
+type protectedV3JoinedOriginals struct {
+	facts            []bool
+	retainedFailure  bool
+	artifacts        map[string][]byte
+	gaps             []string
+	terminalFailures []protectedV3TerminalFailure
+}
+
+type protectedV3OriginalJoin func(protectedV3Expected, protectedV3Witness) (protectedV3JoinedOriginals, error)
+
 func (p protectedV3Expected) reconcileVersionedGitHubV3(
 	ctx context.Context, policy githubWitnessPolicy, verifier githubWitnessVerifier,
 	subject, bundle []byte, artifacts map[string][]byte,
+	validate func(protectedV3Key, protectedV3Fact, []byte) error,
+) (protectedV3Report, error) {
+	return p.reconcileVersionedGitHubV3WithOriginals(ctx, policy, verifier, subject, bundle, artifacts, nil, validate)
+}
+
+func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
+	ctx context.Context, policy githubWitnessPolicy, verifier githubWitnessVerifier,
+	subject, bundle []byte, artifacts map[string][]byte, originals protectedV3OriginalJoin,
 	validate func(protectedV3Key, protectedV3Fact, []byte) error,
 ) (protectedV3Report, error) {
 	clock := &protectedV3VerifiedClock{githubWitnessVerifier: verifier}
@@ -72,13 +92,51 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3(
 		verifier = clock
 	}
 	var refused []string
+	var originalErr error
+	var terminalFailures []protectedV3TerminalFailure
+	if originals != nil {
+		artifacts = make(map[string][]byte)
+	}
 	report, err := p.reconcileGitHubV3(ctx, policy, verifier, subject, bundle,
 		func(raw []byte) (protectedV3Witness, error) {
 			var witness protectedV3Witness
 			var err error
 			witness, refused, err = p.decodeProtectedV3Wire(raw, clock.at)
+			if err == nil && originals != nil {
+				joined, joinErr := originals(p, witness)
+				if joinErr != nil {
+					originalErr = joinErr
+					return protectedV3Witness{}, joinErr
+				}
+				if len(joined.facts) != len(witness.Facts) {
+					return protectedV3Witness{}, fmt.Errorf("original evidence does not account for every witness fact")
+				}
+				facts := witness.Facts[:0]
+				for i, f := range witness.Facts {
+					if joined.facts[i] {
+						facts = append(facts, f)
+					}
+				}
+				witness.Facts = facts
+				if !joined.retainedFailure {
+					witness.RetainedFailure = nil
+				}
+				for name, original := range joined.artifacts {
+					artifacts[name] = original
+				}
+				terminalFailures = joined.terminalFailures
+				refused = append(refused, joined.gaps...)
+			}
 			return witness, err
 		}, artifacts, validate)
+	if err != nil && originalErr != nil {
+		return report, originalErr
+	}
+	if report.Bound && len(terminalFailures) != 0 {
+		report.TerminalFailures = terminalFailures
+		report.Complete = false
+		report.Status = "failed"
+	}
 	if report.Bound && len(refused) != 0 {
 		report.Gaps = append(report.Gaps, refused...)
 		report.Complete = false
@@ -96,13 +154,19 @@ func (p protectedV3Expected) decodeProtectedV3Wire(
 	limits := strictjson.Limits{MaxInputBytes: 8 << 20, MaxDepth: 8,
 		MaxArrayItems: 16_000, MaxObjectKeys: 24, MaxValues: 400_000, MaxStringBytes: 2048}
 	var fields map[string]json.RawMessage
+	required, schema := []string{"schema", "identity", "terminals"}, protectedV3WireSchema
+	optional := []string{"run_start_ms", "retained_failure"}
+	if p.projection.Kind != "" {
+		required = append(required, "projection")
+		optional = append(optional, "clock_basis")
+		schema = protectedV3ShadowWireSchema
+	}
 	if strictjson.Decode(raw, &fields, limits) != nil ||
-		!protectedV3WireKeys(fields, []string{"schema", "identity", "terminals"},
-			"run_start_ms", "retained_failure") {
+		!protectedV3WireKeys(fields, required, optional...) {
 		return empty, nil, fmt.Errorf("invalid or unbounded protected v3 witness envelope")
 	}
-	var schema string
-	if json.Unmarshal(fields["schema"], &schema) != nil || schema != protectedV3WireSchema {
+	var observedSchema string
+	if json.Unmarshal(fields["schema"], &observedSchema) != nil || observedSchema != schema {
 		return empty, nil, fmt.Errorf("unsupported protected v3 witness schema")
 	}
 	var observed protectedV3WireIdentity
@@ -121,7 +185,27 @@ func (p protectedV3Expected) decodeProtectedV3Wire(
 	if actual != p.gate.identity {
 		return empty, nil, fmt.Errorf("protected v3 witness does not bind the expected run and pins")
 	}
+	if p.projection.Kind != "" {
+		required := []string{"kind"}
+		if p.projection.HeadSHA != "" {
+			required = append(required, "head_sha")
+		}
+		if p.projection.MergeSHA != "" {
+			required = append(required, "merge_sha")
+		}
+		var observed protectedV3Projection
+		if !decodeProtectedV3Object(fields["projection"], &observed, required) ||
+			observed != p.projection {
+			return empty, nil, fmt.Errorf("authenticated Git projection does not match the planned run")
+		}
+	}
 	result := protectedV3Witness{Identity: actual}
+	if rawBasis, present := fields["clock_basis"]; present {
+		var basis string
+		if json.Unmarshal(rawBasis, &basis) == nil && basis == protectedV3ShadowClockBasis {
+			result.clockBasis = basis
+		}
+	}
 	if wire, present := fields["run_start_ms"]; present {
 		if json.Unmarshal(wire, &result.RunStartMS) != nil ||
 			result.RunStartMS < p.gate.startMS || result.RunStartMS > verifiedAtMS {

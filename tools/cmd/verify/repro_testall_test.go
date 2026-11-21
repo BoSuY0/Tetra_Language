@@ -76,10 +76,12 @@ func TestTestAllAuditRecordsAndReplaysBoundFailure(t *testing.T) {
 	diag := struct {
 		Schema string `json:"schema"`
 		auditIdentity
-		First auditFailure      `json:"first_required_failure"`
-		Log   map[string]string `json:"log"`
+		First  auditFailure      `json:"first_required_failure"`
+		Log    map[string]string `json:"log"`
+		Target any               `json:"target,omitempty"`
 	}{"tetra.test-all.shadow-failure.v1", id, auditFailure{Step: auditStep, ExitCode: 1},
-		map[string]string{"status": "bound", "sha256": auditSHA(primary)}}
+		map[string]string{"status": "bound", "sha256": auditSHA(primary)},
+		map[string]string{"legacy": "extra metadata"}}
 	args := []string{
 		"", filepath.Join(control, "binding.json"), filepath.Join(control, "failure.json"),
 		filepath.Join(control, "step.log"), executable,
@@ -164,6 +166,161 @@ func TestTestAllAuditRecordsAndReplaysBoundFailure(t *testing.T) {
 		quickGit(t, root, "rev-parse", "HEAD:"+auditPath) {
 		t.Fatalf("wrong retained bundle: %s (%v)", bundleBytes, err)
 	}
+	grouped := func(t *testing.T, diagnosticStatus, evidenceStatus string) {
+		t.Helper()
+		paths := []string{args[2]}
+		if evidenceStatus != "" {
+			paths = append(append([]string{"--audit-evidence"}, args[1:]...), args[2])
+		}
+		raw, report := readTestAllFailureGroups(t, root, 1, paths...)
+		if report.OriginalVerdict != "FAIL" || len(report.Groups) != 1 ||
+			len(report.Groups[0].Attempts) != 1 || report.AuditEvidence != evidenceStatus {
+			t.Fatalf("wrong original verdict or group: %s", raw)
+		}
+		group := report.Groups[0]
+		attempt := group.Attempts[0]
+		wantTarget := ""
+		if evidenceStatus == "verified" {
+			wantTarget = auditTarget
+		}
+		if group.Unit != auditStep || group.Target != wantTarget ||
+			group.Symptom != "terminal-exit" || attempt.Original != bundle.Original ||
+			attempt.auditIdentity != id || attempt.Conflict || len(attempt.Deliveries) != 1 {
+			t.Fatalf("wrong audit failure projection: %s", raw)
+		}
+		delivery := attempt.Deliveries[0]
+		if delivery.TargetStatus != "invalid" || delivery.DiagnosticStatus != diagnosticStatus {
+			t.Fatalf("wrong target metadata or diagnostic status: %s", raw)
+		}
+		if evidenceStatus == "verified" {
+			if attempt.Cause != "product" || attempt.CauseEvidence == nil ||
+				attempt.CauseEvidence.LogSHA256 != auditSHA(primary) ||
+				attempt.CauseEvidence.BindingSHA256 != bundle.BindingSHA256 ||
+				attempt.CauseEvidence.ReportSHA256 != delivery.ReportSHA256 {
+				t.Fatalf("verified cause not tied to its original observation: %s", raw)
+			}
+		} else if attempt.Cause != "unknown" || attempt.CauseEvidence != nil {
+			t.Fatalf("unverified cause was credited: %s", raw)
+		}
+		if diagnosticStatus == "unavailable" && delivery.Diagnostic != nil ||
+			diagnosticStatus != "unavailable" &&
+				(delivery.Diagnostic == nil || delivery.Diagnostic.Original != bundle.Original ||
+					delivery.Diagnostic.ID == id.AttemptID) {
+			t.Fatalf("diagnostic and original were not separate: %s", raw)
+		}
+	}
+	grouped(t, "unavailable", "")
+	grouped(t, "unavailable", "verified")
+	absentTarget, differentTarget := "", "macos-arm64"
+	for _, scenario := range []struct {
+		name, declared string
+		otherTarget    *string
+		conflict       bool
+		split          bool
+	}{
+		{name: "omitted target"},
+		{name: "corroborating target with an absent delivery",
+			declared: auditTarget, otherTarget: &absentTarget},
+		{name: "different declared target on another delivery",
+			otherTarget: &differentTarget, conflict: true, split: true},
+		{name: "different declared target on the verified delivery",
+			declared: differentTarget, conflict: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			targetDir := t.TempDir()
+			writeDiagnostic := func(name, target string) (string, string) {
+				t.Helper()
+				d := diag
+				d.Target = nil
+				if target != "" {
+					d.Target = target
+				}
+				reportPath := filepath.Join(targetDir, name)
+				raw := auditFixtureJSON(t, d)
+				keep(t, reportPath, raw)
+				return reportPath, auditSHA(raw)
+			}
+			reportPath, reportSHA := writeDiagnostic("failure.json", scenario.declared)
+			b := expected
+			b.DiagnosticSHA256 = reportSHA
+			bindingPath := filepath.Join(targetDir, "binding.json")
+			bindingBytes := auditFixtureJSON(t, b)
+			keep(t, bindingPath, bindingBytes)
+			paths := []string{"--audit-evidence", bindingPath, reportPath, args[3], args[4], reportPath}
+			var otherSHA string
+			if scenario.otherTarget != nil {
+				otherPath, sha := writeDiagnostic("other.json", *scenario.otherTarget)
+				paths = append(paths, otherPath)
+				otherSHA = sha
+			}
+			raw, report := readTestAllFailureGroups(t, root, 1, paths...)
+			count := 1
+			if scenario.split {
+				count++
+			}
+			if report.OriginalVerdict != "FAIL" || report.AuditEvidence != "verified" ||
+				len(report.Groups) != count || report.Groups[0].Target != auditTarget ||
+				len(report.Groups[0].Attempts) != 1 {
+				t.Fatalf("verified target lost or misgrouped: %s", raw)
+			}
+			attempt := report.Groups[0].Attempts[0]
+			evidence := testAllAuditEvidence{Target: auditTarget, ReportSHA256: reportSHA,
+				BindingSHA256: auditSHA(bindingBytes), LogSHA256: auditSHA(primary)}
+			if attempt.Original != bundle.Original || attempt.auditIdentity != id ||
+				attempt.Conflict != scenario.conflict || attempt.Cause != "product" ||
+				attempt.CauseEvidence == nil || *attempt.CauseEvidence != evidence {
+				t.Fatalf("original terminal or its verified evidence changed: %s", raw)
+			}
+			wantDeliveryCount := 1
+			if scenario.otherTarget != nil && !scenario.split {
+				wantDeliveryCount++
+			}
+			if len(attempt.Deliveries) != wantDeliveryCount {
+				t.Fatalf("delivery lost or misgrouped: %s", raw)
+			}
+			deliveries := make(map[string]testAllDelivery)
+			for _, delivery := range attempt.Deliveries {
+				deliveries[delivery.ReportSHA256] = delivery
+			}
+			source := deliveries[reportSHA]
+			status := "known"
+			if scenario.declared == "" {
+				status = "absent"
+			}
+			if source.Target != scenario.declared || source.TargetStatus != status ||
+				source.VerifiedAudit == nil || *source.VerifiedAudit != evidence {
+				t.Fatalf("raw target or exact-delivery join lost: %s", raw)
+			}
+			if scenario.split {
+				other := report.Groups[1]
+				if other.Target != *scenario.otherTarget || len(other.Attempts) != 1 {
+					t.Fatalf("conflicting declaration not retained in its bucket: %s", raw)
+				}
+				second := other.Attempts[0]
+				if !second.Conflict || second.Cause != "unknown" || second.CauseEvidence != nil ||
+					len(second.Deliveries) != 1 || second.Deliveries[0].ReportSHA256 != otherSHA ||
+					second.Deliveries[0].VerifiedAudit != nil {
+					t.Fatalf("verified evidence leaked onto a different delivery: %s", raw)
+				}
+			} else if scenario.otherTarget != nil {
+				other := deliveries[otherSHA]
+				if other.TargetStatus != "absent" || other.VerifiedAudit != nil {
+					t.Fatalf("absent metadata acquired evidence or caused conflict: %s", raw)
+				}
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(bundlePath), "diagnostic")); !os.IsNotExist(err) {
+		t.Fatalf("grouping claimed or started a diagnostic: %v", err)
+	}
+	keep(t, args[1], []byte("{}"))
+	grouped(t, "unavailable", "unavailable")
+	keep(t, args[1], auditFixtureJSON(t, expected))
+	if err := os.Remove(args[3]); err != nil {
+		t.Fatal(err)
+	}
+	grouped(t, "unavailable", "unavailable")
+	keep(t, args[3], primary)
 	keep(t, bundlePath, []byte("{}"))
 	run(t, "replay", 2, "missing or conflicting retained bundle")
 	keep(t, bundlePath, bundleBytes)
@@ -184,15 +341,47 @@ func TestTestAllAuditRecordsAndReplaysBoundFailure(t *testing.T) {
 	if bytes.Count(ledger, []byte{'\n'}) != 2 || !bytes.Contains(ledger, []byte(result.OutputSHA256)) {
 		t.Fatalf("unexpected diagnostic ledger: %s", ledger)
 	}
+	grouped(t, "failed", "verified")
+	grouped(t, "failed", "")
+	keep(t, ledgerPath, bytes.SplitAfter(ledger, []byte{'\n'})[0])
+	grouped(t, "unavailable", "verified")
+	keep(t, ledgerPath, bytes.Replace(ledger, []byte(id.AttemptID), []byte("foreign"), 1))
+	grouped(t, "unavailable", "verified")
+	keep(t, ledgerPath, ledger)
+	t.Run("one grouped diagnostic across distinct originals", func(t *testing.T) {
+		checkGroupedAuditReplay(t, root, executable, expected, bundle.InputBlob, observe)
+	})
 }
 
 func TestTestAllAuditReplaySuccessCannotReplaceFailure(t *testing.T) {
-	dir := t.TempDir()
+	root := t.TempDir()
+	state, err := auditState(root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	original := auditFailure{Step: auditStep, ExitCode: 1}
-	bundle := auditBundle{Original: original, Binding: auditBinding{
-		TestAllIdentity: auditIdentity{AttemptID: "original"}, Argv: []string{"not trusted"},
-		Env: []string{"OTHER=not trusted"},
-	}}
+	identity := auditIdentity{
+		AttemptID: "original", CandidateSHA: strings.Repeat("a", 40),
+		CandidateTree: strings.Repeat("b", 40), PlanSHA256: strings.Repeat("c", 64),
+		Mode: "full", Profile: "separate.test-all-full",
+	}
+	diagnostic := testAllFailureRecord{
+		Schema: testAllFailureSchema, auditIdentity: identity, First: original,
+	}
+	diagnostic.Log.Status, diagnostic.Log.SHA256 = "bound", auditSHA([]byte("untyped failure"))
+	raw := auditFixtureJSON(t, diagnostic)
+	writeAcceptFile(t, root, "original.json", string(raw))
+	dir := filepath.Join(state, auditSHA([]byte(identity.AttemptID)))
+	binding := auditBinding{Schema: auditBindingSchema, TestAllIdentity: identity,
+		Target: auditTarget, Toolchain: auditToolchain, Argv: auditArgv(), Env: auditEnv(),
+		InputSHA256: auditSHA([]byte("source")), ExecutableSHA256: auditSHA([]byte("tool")),
+		DiagnosticSHA256: auditSHA(raw), OriginalSHA256: diagnostic.Log.SHA256}
+	bundle := auditBundle{Schema: auditBundleSchema, Original: original, Binding: binding,
+		BindingSHA256: auditSHA(auditFixtureJSON(t, binding)),
+		InputPath:     auditPath, InputBlob: strings.Repeat("d", 40)}
+	writeAcceptFile(t, dir, "bundle.json", string(auditFixtureJSON(t, bundle)))
+	execution := bundle
+	execution.Binding.Argv, execution.Binding.Env = []string{"not trusted"}, []string{"OTHER=fixture"}
 	calls := 0
 	executor := auditExecutorFunc(func(
 		_ context.Context, job verifyexec.Job,
@@ -207,13 +396,26 @@ func TestTestAllAuditReplaySuccessCannotReplaceFailure(t *testing.T) {
 		fmt.Fprint(job.Stdout, "diagnostic success")
 		return verifyexec.Outcome{ExitCode: 0}, nil
 	})
-	got, err := runAuditReplay(t.Context(), dir, bundle, []byte("source"), []byte("tool"), executor)
+	got, err := runAuditReplay(t.Context(), dir, execution, []byte("source"), []byte("tool"), executor)
 	if err != nil || got.Status != "passed" || got.Original != original || got.Cause != auditUnknown {
 		t.Fatalf("original failure was not preserved: %+v, %v", got, err)
 	}
 	_, err = runAuditReplay(t.Context(), dir, bundle, nil, nil, executor)
 	if err == nil || calls != 1 {
 		t.Fatal("second diagnostic was not refused")
+	}
+	path := filepath.Join(root, "original.json")
+	out, report := readTestAllFailureGroups(t, root, 1, path, filepath.Join(root, "lost.json"))
+	if report.OriginalVerdict != "FAIL" || !slices.Equal(report.UnavailableInputs, []int{2}) ||
+		len(report.Groups) != 1 || len(report.Groups[0].Attempts) != 1 {
+		t.Fatalf("later success or missing report changed the original result: %s", out)
+	}
+	attempt := report.Groups[0].Attempts[0]
+	if attempt.Original != original || attempt.Cause != "unknown" || attempt.CauseEvidence != nil ||
+		len(attempt.Deliveries) != 1 || attempt.Deliveries[0].DiagnosticStatus != "passed" ||
+		attempt.Deliveries[0].Diagnostic == nil || attempt.Deliveries[0].Diagnostic.ID != got.ID ||
+		!bytes.Equal(raw, readAuditFixture(t, path)) {
+		t.Fatalf("diagnostic pass became flake evidence or altered the original: %s", out)
 	}
 }
 

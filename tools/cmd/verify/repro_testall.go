@@ -76,6 +76,12 @@ type auditReplay struct {
 const auditLogLimit = 1 << 20
 
 func reproTestAll(root string, args []string, out, diagnostic io.Writer) int {
+	if len(args) > 0 && args[0] == "replay-group" {
+		return reproTestAllGroup(root, args[1:], out, diagnostic)
+	}
+	if len(args) > 0 && args[0] == "group" {
+		return groupTestAll(root, args[1:], out, diagnostic)
+	}
 	if len(args) != 5 || (args[0] != "record" && args[0] != "replay") {
 		fmt.Fprintln(diagnostic, "usage: verify repro --test-all record|replay "+
 			"BINDING.json FAILURE.json ORIGINAL.log EXECUTABLE")
@@ -143,6 +149,16 @@ func reproTestAll(root string, args []string, out, diagnostic io.Writer) int {
 func loadAuditBundle(
 	ctx context.Context, root string, paths []string,
 ) (auditBundle, []byte, []byte, error) {
+	return loadAuditBundleWithEvidence(ctx, root, paths, nil)
+}
+
+type auditOriginalEvidence struct {
+	binding, failure, log []byte
+}
+
+func loadAuditBundleWithEvidence(
+	ctx context.Context, root string, paths []string, evidence *auditOriginalEvidence,
+) (auditBundle, []byte, []byte, error) {
 	var bundle auditBundle
 	known, err := auditRead(paths[0], auditLogLimit)
 	var binding auditBinding
@@ -168,8 +184,8 @@ func loadAuditBundle(
 		failure.Log.Status != "bound" || failure.Log.SHA256 != binding.OriginalSHA256 {
 		return bundle, nil, nil, errors.New("missing, conflicting or foreign primary failure")
 	}
-	if log, err := auditRead(paths[2], auditLogLimit); err != nil ||
-		auditSHA(log) != binding.OriginalSHA256 {
+	log, err := auditRead(paths[2], auditLogLimit)
+	if err != nil || auditSHA(log) != binding.OriginalSHA256 {
 		return bundle, nil, nil, errors.New("original failure log missing or changed")
 	}
 	executable, err := auditRead(paths[3], 32<<20)
@@ -183,6 +199,9 @@ func loadAuditBundle(
 	}
 	bundle = auditBundle{Schema: auditBundleSchema, BindingSHA256: auditSHA(known),
 		Binding: binding, InputPath: auditPath, InputBlob: blob, Original: failure.First}
+	if evidence != nil {
+		*evidence = auditOriginalEvidence{known, raw, log}
+	}
 	return bundle, source, executable, nil
 }
 
@@ -263,6 +282,13 @@ func runAuditReplay(ctx context.Context, dir string, bundle auditBundle, source,
 	if err != nil {
 		return auditReplay{}, errors.New("cannot allocate diagnostic ID")
 	}
+	return runAuditReplayWithID(ctx, dir, id, bundle, source, executable, executor)
+}
+
+func runAuditReplayWithID(
+	ctx context.Context, dir, id string, bundle auditBundle, source, executable []byte,
+	executor verifyexec.Executor,
+) (auditReplay, error) {
 	replay := filepath.Join(dir, "diagnostic")
 	if err := os.Mkdir(replay, 0o700); err != nil {
 		return auditReplay{}, errors.New("diagnostic attempt already claimed or inaccessible")

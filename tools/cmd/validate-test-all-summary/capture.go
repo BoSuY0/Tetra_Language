@@ -73,6 +73,9 @@ type capturedAudit struct {
 }
 
 func runTestAllCapture(args []string, out, diagnostic io.Writer) int {
+	if len(args) > 0 && args[0] == "seal-originals" {
+		return runOwnerCaptureSeal(args[1:], out, diagnostic)
+	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "nested-") {
 		return runNestedCapture(args, out, diagnostic)
 	}

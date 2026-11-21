@@ -31,10 +31,11 @@ type protectedV3Unit struct {
 }
 
 type protectedV3Expected struct {
-	gate  protectedExpected
-	role  string
-	units map[protectedV3Key]protectedV3Unit
-	gaps  []string
+	gate       protectedExpected
+	role       string
+	units      map[protectedV3Key]protectedV3Unit
+	gaps       []string
+	projection protectedV3Projection
 }
 
 type protectedV3Fact struct {
@@ -51,6 +52,7 @@ type protectedV3Witness struct {
 	RunStartMS      int64
 	Facts           []protectedV3Fact
 	RetainedFailure *protectedV3Fact
+	clockBasis      string
 }
 
 type protectedV3UnitReport struct {
@@ -59,15 +61,22 @@ type protectedV3UnitReport struct {
 	endMS int64
 }
 
+type protectedV3TerminalFailure struct {
+	Key      protectedV3Key
+	ExitCode int
+}
+
 type protectedV3Report struct {
-	identity protectedIdentity
-	role     string
-	startMS  int64
-	Bound    bool
-	Complete bool
-	Status   string
-	Units    map[protectedV3Key]protectedV3UnitReport
-	Gaps     []string
+	identity         protectedIdentity
+	role             string
+	startMS          int64
+	clockBasis       string
+	Bound            bool
+	Complete         bool
+	Status           string
+	Units            map[protectedV3Key]protectedV3UnitReport
+	Gaps             []string
+	TerminalFailures []protectedV3TerminalFailure
 }
 
 func newProtectedV3Expected(id protectedIdentity, role string, start, cutoff int64,
@@ -268,6 +277,7 @@ func (p protectedV3Expected) reconcileGitHubV3(
 		report.Gaps = append(report.Gaps, "authenticated run start unavailable or inconsistent")
 	} else {
 		report.startMS = witness.RunStartMS
+		report.clockBasis = witness.clockBasis
 	}
 	classify := func(u protectedV3Unit, f protectedV3Fact) string {
 		if report.startMS != 0 && f.StartMS < report.startMS {
@@ -391,13 +401,19 @@ type protectedV3Parity struct {
 }
 
 func compareProtectedV3(canonical, advisory protectedV3Report) protectedV3Parity {
+	return compareProtectedV3Reports(canonical, advisory, "advisory")
+}
+
+func compareProtectedV3Reports(canonical, advisory protectedV3Report, peerRole string) protectedV3Parity {
 	result := protectedV3Parity{Status: "incomplete",
 		CanonicalStatus: canonical.Status, AdvisoryStatus: advisory.Status}
+	fullPair := peerRole == "canonical"
 	a, b := canonical.identity, advisory.identity
 	if !canonical.Bound || !advisory.Bound || canonical.role != "canonical" ||
-		advisory.role != "advisory" || a.RepositoryID != b.RepositoryID ||
+		advisory.role != peerRole || a.RepositoryID != b.RepositoryID ||
 		a.CandidateSHA != b.CandidateSHA || a.CandidateTree != b.CandidateTree ||
 		a.BaseSHA != b.BaseSHA || a.Target != b.Target || a.ContractSHA256 != b.ContractSHA256 ||
+		(fullPair && (a.Profile != b.Profile || a.Mode != b.Mode)) ||
 		a.EnvironmentSHA256 != b.EnvironmentSHA256 || a.ObserverSHA != b.ObserverSHA ||
 		a.JobID == b.JobID ||
 		a.AttemptID == b.AttemptID || a.PlanSHA256 == b.PlanSHA256 {
@@ -411,12 +427,7 @@ func compareProtectedV3(canonical, advisory protectedV3Report) protectedV3Parity
 	for key := range advisory.Units {
 		keys[key] = true
 	}
-	ordered := slices.SortedFunc(maps.Keys(keys), func(a, b protectedV3Key) int {
-		if family := strings.Compare(a.FamilyID, b.FamilyID); family != 0 {
-			return family
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
+	ordered := slices.SortedFunc(maps.Keys(keys), compareProtectedV3Keys)
 	first := func(row protectedV3UnitReport, start int64, into **int64) {
 		if start != 0 && (row.state == "passed" || row.state == "failed") {
 			elapsed := row.endMS - start
@@ -427,22 +438,34 @@ func compareProtectedV3(canonical, advisory protectedV3Report) protectedV3Parity
 	}
 	for _, key := range ordered {
 		x, y := canonical.Units[key], advisory.Units[key]
+		if fullPair && (diagnosticTerminalOnly(canonical, key) || diagnosticTerminalOnly(advisory, key)) {
+			continue
+		}
 		same := completeV3Unit(x.unit) && x.unit == y.unit
 		if same {
 			result.Comparable = append(result.Comparable, key)
-			first(x, canonical.startMS, &result.CanonicalFirstMS)
-			first(y, advisory.startMS, &result.AdvisoryFirstMS)
+			if !fullPair {
+				first(x, canonical.startMS, &result.CanonicalFirstMS)
+				first(y, advisory.startMS, &result.AdvisoryFirstMS)
+			}
 		}
-		if comparableV3State(x.state) && (!same || !comparableV3State(y.state)) {
+		leftObserved, rightObserved := comparableV3State(x.state), comparableV3State(y.state)
+		if leftObserved && (!same || !rightObserved) {
 			result.Missing = append(result.Missing, key)
 		}
-		if comparableV3State(y.state) && (!same || !comparableV3State(x.state)) {
+		if rightObserved && (!same || !leftObserved) {
 			result.Added = append(result.Added, key)
 		}
-		if x.state != y.state || x.unit != y.unit {
+		different := x.state != y.state || x.unit != y.unit
+		missed := x.state == "failed" && (!same || y.state != "failed")
+		if fullPair {
+			different = same && leftObserved && rightObserved && x.state != y.state
+			missed = same && x.state == "failed" && rightObserved && y.state != "failed"
+		}
+		if different {
 			result.Different = append(result.Different, key)
 		}
-		if x.state == "failed" && (!same || y.state != "failed") {
+		if missed {
 			result.MissedFailures = append(result.MissedFailures, key)
 		}
 		if x.state == "approved_exception" {
@@ -459,6 +482,18 @@ func compareProtectedV3(canonical, advisory protectedV3Report) protectedV3Parity
 	return result
 }
 
+func diagnosticTerminalOnly(report protectedV3Report, key protectedV3Key) bool {
+	return !comparableV3State(report.Units[key].state) &&
+		slices.ContainsFunc(report.TerminalFailures, func(f protectedV3TerminalFailure) bool { return f.Key == key })
+}
+
 func comparableV3State(state string) bool {
 	return state == "passed" || state == "failed" || state == "approved_exception"
+}
+
+func compareProtectedV3Keys(a, b protectedV3Key) int {
+	if family := strings.Compare(a.FamilyID, b.FamilyID); family != 0 {
+		return family
+	}
+	return strings.Compare(a.ID, b.ID)
 }

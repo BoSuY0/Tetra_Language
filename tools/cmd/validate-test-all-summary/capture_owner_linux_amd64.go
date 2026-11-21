@@ -1,0 +1,169 @@
+//go:build linux && amd64
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/verify/testallcapture"
+	"tetra_language/tools/internal/verify/testallplan"
+)
+
+func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
+	flags := flag.NewFlagSet("capture-test-all seal-originals", flag.ContinueOnError)
+	flags.SetOutput(diagnostic)
+	flags.Usage = func() {
+		fmt.Fprintln(diagnostic, "Seal wrapper originals only after the owner has taken custody and all spool writers have stopped.")
+		flags.PrintDefaults()
+	}
+	var reportDir, ownerDir, planPath string
+	binding := testallcapture.Binding{Identity: testallplan.Identity{Mode: "full", Profile: testallplan.FullProfile}}
+	flags.StringVar(&reportDir, "closed-report", "", "Absolute path to the owner's private, closed capture report")
+	flags.StringVar(&ownerDir, "owner-root", "", "Absolute path to a separate private mode-0700 output root")
+	flags.StringVar(&planPath, "plan", "", "Absolute path to the independently retained exact v3 plan")
+	flags.StringVar(&binding.PlanSHA256, "plan-sha256", "", "Independent SHA-256 pin for the raw plan")
+	flags.StringVar(&binding.ContractSHA256, "contract-sha256", "", "Independent contract SHA-256 pin")
+	flags.StringVar(&binding.CandidateSHA, "candidate-sha", "", "Independent candidate commit pin")
+	flags.StringVar(&binding.CandidateTree, "candidate-tree", "", "Independent candidate tree pin")
+	flags.StringVar(&binding.AttemptID, "attempt-id", "", "Independent attempt ID pin")
+	flags.StringVar(&binding.Target, "target", "", "Independent target pin")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 || reportDir == "" || ownerDir == "" || planPath == "" ||
+		binding.PlanSHA256 == "" || binding.ContractSHA256 == "" || binding.CandidateSHA == "" ||
+		binding.CandidateTree == "" || binding.AttemptID == "" || binding.Target == "" {
+		flags.Usage()
+		return 2
+	}
+	hash, err := sealOwnerCapture(reportDir, ownerDir, planPath, binding, diagnostic)
+	if err != nil {
+		fmt.Fprintln(diagnostic, "test-all original seal unavailable:", err)
+		return 2
+	}
+	if _, err := fmt.Fprintln(out, hash); err != nil {
+		return 2
+	}
+	return 0
+}
+
+func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcapture.Binding, diagnostic io.Writer) (string, error) {
+	for _, name := range []string{reportDir, ownerDir, planPath} {
+		if !filepath.IsAbs(name) || filepath.Clean(name) != name {
+			return "", errors.New("report, output and plan paths must be clean absolute paths")
+		}
+	}
+	reportDir, err := filepath.EvalSymlinks(reportDir)
+	if err != nil {
+		return "", err
+	}
+	ownerDir, err = filepath.EvalSymlinks(ownerDir)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(ownerDir+"/", reportDir+"/") || strings.HasPrefix(reportDir+"/", ownerDir+"/") {
+		return "", errors.New("closed report and output must be separate roots")
+	}
+	report, err := os.OpenRoot(reportDir)
+	if err != nil {
+		return "", err
+	}
+	defer report.Close()
+	info, err := report.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != uint32(os.Geteuid()) ||
+		!info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return "", errors.New("closed report must be a private directory owned by the caller")
+	}
+	owner, err := os.OpenRoot(ownerDir)
+	if err != nil {
+		return "", err
+	}
+	defer owner.Close()
+	ownerInfo, err := owner.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	if os.SameFile(info, ownerInfo) {
+		return "", errors.New("closed report and output must be separate roots")
+	}
+	var raw bytes.Buffer
+	var plan testallplan.NestedPlan
+	sum, err := readShadowFile(planPath, &raw)
+	if err != nil || sum != binding.PlanSHA256 ||
+		strictjson.Decode(raw.Bytes(), &plan, strictjson.DefaultLimits()) != nil {
+		return "", errors.New("the independent plan file does not match its raw SHA-256 pin")
+	}
+	if err := checkOwnerSpoolPlan(report, plan, sum); err != nil {
+		return "", err
+	}
+	sink, err := testallcapture.Create(owner, binding, raw.Bytes())
+	if err != nil {
+		return "", err
+	}
+	defer sink.Close()
+	record := func(name string) {
+		_, err := sink.RecordOriginal(report, name)
+		switch {
+		case err == nil, errors.Is(err, os.ErrNotExist):
+		case errors.Is(err, testallcapture.ErrConflict):
+			fmt.Fprintln(diagnostic, name+": conflict")
+		default:
+			fmt.Fprintln(diagnostic, name+": unavailable")
+		}
+	}
+	record(captureDir + "/primary-failure.json")
+	for ordinal := range plan.RequiredSteps {
+		record(fmt.Sprintf("%s/%02d-terminal.json", captureDir, ordinal+1))
+	}
+	return sink.Seal()
+}
+
+func checkOwnerSpoolPlan(report *os.Root, plan testallplan.NestedPlan, pin string) error {
+	const name = captureDir + "/plan.json"
+	limit := int64(strictjson.DefaultLimits().MaxInputBytes)
+	if info, err := report.Lstat(captureDir); err != nil || !info.IsDir() {
+		return errors.New("closed report has no capture spool")
+	}
+	info, err := report.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return errors.New("closed report has no bounded capture plan state")
+	}
+	file, err := report.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return errors.New("capture plan state changed before read")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	var state captureState
+	if err != nil || int64(len(raw)) != info.Size() ||
+		strictjson.Decode(raw, &state, strictjson.DefaultLimits()) != nil ||
+		state.PlanSHA != pin || state.Nested == nil {
+		return errors.New("capture plan state is unavailable or does not match the independent plan")
+	}
+	got, err := json.Marshal(testallplan.NestedPlan{Plan: state.Plan, NestedInventory: *state.Nested})
+	want, wantErr := json.Marshal(plan)
+	if err != nil || wantErr != nil || !bytes.Equal(got, want) {
+		return errors.New("capture plan state does not match the independent plan")
+	}
+	return nil
+}
