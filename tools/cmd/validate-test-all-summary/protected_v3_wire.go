@@ -83,6 +83,7 @@ type protectedV3JoinedOriginals struct {
 	gaps                   []string
 	terminalFailures       []protectedV3TerminalFailure
 	standaloneNamedFailure bool
+	cgoNamedObservations   *protectedCGONamedObservations
 }
 
 type protectedV3OriginalJoin func(protectedV3Expected, protectedV3Witness) (protectedV3JoinedOriginals, error)
@@ -108,6 +109,7 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 	var originalErr error
 	var terminalFailures []protectedV3TerminalFailure
 	var standaloneNamedFailure *protectedV3Fact
+	var cgoNamedObservations *protectedCGONamedObservations
 	if originals != nil {
 		artifacts = make(map[string][]byte)
 	}
@@ -142,12 +144,16 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 					artifacts[name] = original
 				}
 				terminalFailures = joined.terminalFailures
+				cgoNamedObservations = joined.cgoNamedObservations
 				refused = append(refused, joined.gaps...)
 			}
 			return witness, err
 		}, artifacts, validate)
 	if err != nil && originalErr != nil {
 		return report, originalErr
+	}
+	if err == nil && report.Bound {
+		report.cgoNamedObservations = cgoNamedObservations
 	}
 	if f := standaloneNamedFailure; report.Bound && f != nil {
 		if unit, ok := p.units[f.Key]; ok && p.classifyV3(unit, *f, clock.at, artifacts, validate) == "failed" {

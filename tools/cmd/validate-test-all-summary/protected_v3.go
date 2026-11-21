@@ -78,6 +78,7 @@ type protectedV3Report struct {
 	Gaps                    []string
 	TerminalFailures        []protectedV3TerminalFailure
 	StandaloneNamedFailures []protectedV3Key
+	cgoNamedObservations    *protectedCGONamedObservations
 }
 
 func newProtectedV3Expected(id protectedIdentity, role string, start, cutoff int64,

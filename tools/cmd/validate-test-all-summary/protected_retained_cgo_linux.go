@@ -3,8 +3,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/verify/testallplan"
@@ -139,4 +142,102 @@ func joinRetainedCGO(plan testallplan.NestedPlan, binding retainedIndexBinding, 
 		return
 	}
 	gap(fmt.Sprintf("exact retained group observed (Go group wait %d), without qualification", *group.GoGroupExit))
+	result.cgoNamedObservations = &protectedCGONamedObservations{
+		Identity: binding.Identity, PlanSHA256: binding.PlanSHA256, FamilyID: family.ID,
+		Revision: revision, Target: group.Target, CGOEnabled: invocation.Environment["CGO_ENABLED"],
+		StdoutSHA256: group.Stdout.SHA256, Argv: argv, Rows: observeRetainedCGONames(family, raw[2]),
+	}
+}
+
+func observeRetainedCGONames(family testallplan.ChildFamily, stdout []byte) []protectedCGONamedRow {
+	type name struct{ pkg, test string }
+	rows := make([]protectedCGONamedRow, len(family.Required))
+	byName := make(map[name]*protectedCGONamedRow, len(rows))
+	for i, child := range family.Required {
+		pkg, test, _ := cgoChildName(child)
+		rows[i] = protectedCGONamedRow{ID: child.ID, Package: pkg, Test: test, Status: cgoNamedMissing}
+		byName[name{pkg, test}] = &rows[i]
+	}
+	limits := strictjson.DefaultLimits()
+	for start, end := 0, 0; start < len(stdout); start = end {
+		length := bytes.IndexByte(stdout[start:], '\n') + 1
+		if length == 0 {
+			break
+		}
+		end = start + length
+		line := stdout[start:end:end]
+		event, unavailable := exactRetainedCGOEvent(line, limits)
+		if unavailable != "" {
+			for i := range rows {
+				rows[i].Status = unavailable
+			}
+			break
+		}
+		row := byName[name{event.Package, event.Test}]
+		if row == nil || row.Status == cgoNamedIncompatible || row.Status == cgoNamedAmbiguous {
+			continue
+		}
+		var slot **protectedCGORawEvent
+		switch event.Action {
+		case "run":
+			slot = &row.Start
+		case "pass", "fail", "skip":
+			slot = &row.Terminal
+		case "output", "pause", "cont":
+			continue
+		default:
+			row.Status = cgoNamedIncompatible
+			continue
+		}
+		if *slot != nil {
+			row.Status = cgoNamedAmbiguous
+			continue
+		}
+		*slot = &protectedCGORawEvent{Action: event.Action, Start: start, End: end,
+			SHA256: providerWitnessDigest(line), raw: line}
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.Status == cgoNamedMissing && row.Terminal != nil {
+			if row.Start != nil && row.Start.End <= row.Terminal.Start {
+				row.Status = cgoNamedObserved
+			} else {
+				row.Status = cgoNamedIncompatible
+			}
+		}
+		if row.Status != cgoNamedObserved {
+			row.Start, row.Terminal = nil, nil
+		}
+	}
+	return rows
+}
+
+func exactRetainedCGOEvent(line []byte, limits strictjson.Limits) (cgoStreamEvent, protectedCGONamedStatus) {
+	var fields map[string]json.RawMessage
+	if strictjson.Decode(line, &fields, limits) != nil {
+		return cgoStreamEvent{}, cgoNamedIncompatible
+	}
+	for key := range fields {
+		switch key {
+		case "Action", "Package", "Test":
+			continue
+		}
+		if strings.EqualFold(key, "Action") || strings.EqualFold(key, "Package") ||
+			strings.EqualFold(key, "Test") {
+			return cgoStreamEvent{}, cgoNamedAmbiguous
+		}
+	}
+	var event cgoStreamEvent
+	for _, field := range []struct {
+		key   string
+		value *string
+	}{
+		{"Action", &event.Action}, {"Package", &event.Package}, {"Test", &event.Test},
+	} {
+		raw := fields[field.key]
+		if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, field.value) != nil {
+			return cgoStreamEvent{}, ""
+		}
+	}
+	return event, ""
 }
