@@ -31,12 +31,15 @@ type retainedNativeValidationPayload struct {
 }
 
 func (index retainedIndexV1) validOriginalSections() bool {
+	if (index.Schema == retainedIndexV5Schema) != (index.CGOOriginals != nil) {
+		return false
+	}
 	switch index.Schema {
 	case retainedIndexSchema, retainedIndexV3Schema:
 		return index.CanonicalGo == nil && index.NativeValidation == nil
 	case retainedIndexV2Schema:
 		return index.CanonicalGo != nil && index.CanonicalGo.valid() && index.NativeValidation == nil
-	case retainedIndexV4Schema:
+	case retainedIndexV4Schema, retainedIndexV5Schema:
 		return index.CanonicalGo != nil && index.CanonicalGo.valid() && index.NativeValidation != nil
 	}
 	return false

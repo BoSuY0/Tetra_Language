@@ -57,6 +57,7 @@ type Sink struct {
 	goLeaves            map[string]canonicalGoLeaf
 	nativeABI           *retainedNativeABI
 	nativeValidation    *nativeValidationOriginals
+	cgoOriginals        *cgoOriginals
 	unsupportedFamilies []string
 }
 
@@ -95,6 +96,7 @@ type finalIndex struct {
 	InventoryGaps    []string                   `json:"inventory_gaps,omitempty"`
 	CanonicalGo      *canonicalGoOriginals      `json:"canonical_go,omitempty"`
 	NativeValidation *nativeValidationOriginals `json:"native_validation,omitempty"`
+	CGOOriginals     *cgoOriginals              `json:"cgo_originals,omitempty"`
 }
 
 func Create(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
@@ -111,6 +113,10 @@ func CreateWithNativeX64ABI(owner *os.Root, binding Binding, planBytes []byte) (
 
 func CreateWithCombinedOriginals(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
 	return create(owner, binding, planBytes, 4)
+}
+
+func CreateWithCGOOriginals(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
+	return create(owner, binding, planBytes, 5)
 }
 
 func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Sink, error) {
@@ -143,7 +149,7 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 	families := make(map[string]bool)
 	var unsupportedFamilies []string
 	for _, family := range inv.Families {
-		if version == 4 && attemptPattern.MatchString(family.ID) && !families[family.ID] &&
+		if version >= 4 && attemptPattern.MatchString(family.ID) && !families[family.ID] &&
 			family.ID != nativeABIFamily && family.ID != testallplan.GoRosterFamily && family.ID != "merge.cgo-refusals" &&
 			family.ParentStep == "" && family.Protocol == "" && family.Coverage == "" &&
 			family.RevisionSHA256 == "" && family.SnapshotSHA256 == "" && len(family.Inputs) == 0 &&
@@ -171,8 +177,15 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 		}
 	}
 
+	var cgo *cgoOriginals
+	if version == 5 {
+		cgo = plannedCGOOriginals(inv.Families)
+		if cgo == nil {
+			return nil, errors.New("exact cgo original group is outside the pinned plan")
+		}
+	}
 	var nativeABI *retainedNativeABI
-	if version == 3 || version == 4 {
+	if version >= 3 {
 		for _, family := range inv.Families {
 			if family.ID != nativeABIFamily || family.Protocol != "native-suites-only.v1" ||
 				family.ParentStep != "repo test script" {
@@ -216,15 +229,15 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 	}
 	s := &Sink{root: root, directory: dir, binding: binding, plan: plan, expected: expected,
 		wrappers: make(map[string]observation), conflicts: make(map[string]bool), nativeABI: nativeABI,
-		unsupportedFamilies: unsupportedFamilies}
-	if version == 2 || version == 4 {
+		unsupportedFamilies: unsupportedFamilies, cgoOriginals: cgo}
+	if version == 2 || version >= 4 {
 		s.goBundle = &canonicalGoOriginals{
 			Observation: original{Name: CanonicalGoObservationName, Missing: "canonical-go-original-not-delivered"},
 			Stream:      original{Name: CanonicalGoStreamName, Missing: "canonical-go-original-not-delivered"},
 		}
 		s.goLeaves = make(map[string]canonicalGoLeaf)
 	}
-	if version == 4 {
+	if version >= 4 {
 		s.nativeValidation = newNativeValidationOriginals(nativeABI.originals.RevisionSHA256)
 	}
 	if err := s.install(planName, planBytes); err != nil {

@@ -27,7 +27,7 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 		flags.PrintDefaults()
 	}
 	var reportDir, ownerDir, planPath string
-	var includeGo, includeNativeABI, combined bool
+	var includeGo, includeNativeABI, combined, combinedCGO bool
 	binding := testallcapture.Binding{Identity: testallplan.Identity{Mode: "full", Profile: testallplan.FullProfile}}
 	flags.StringVar(&reportDir, "closed-report", "", "Absolute path to the owner's private, closed capture report")
 	flags.StringVar(&ownerDir, "owner-root", "", "Absolute path to a separate private mode-0700 output root")
@@ -41,6 +41,8 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 	flags.BoolVar(&includeGo, "canonical-go-originals", false, "Seal v2 with supported named canonical Go originals")
 	flags.BoolVar(&includeNativeABI, "native-x64-abi-originals", false, "Seal v3 with the one planned local x64 ABI original")
 	flags.BoolVar(&combined, "combined-go-native-originals", false, "Seal v4 with same-attempt Go, x64 ABI and native validation originals")
+	flags.BoolVar(&combinedCGO, "combined-go-native-cgo-originals", false,
+		"Seal v5 with Go and native originals plus optional cgo transport (may be incomplete; no compiler or child verdict)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -48,13 +50,20 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 		return 2
 	}
 	if flags.NArg() != 0 || (includeGo && includeNativeABI) || (combined && (includeGo || includeNativeABI)) ||
+		(combinedCGO && (includeGo || includeNativeABI || combined)) ||
 		reportDir == "" || ownerDir == "" || planPath == "" ||
 		binding.PlanSHA256 == "" || binding.ContractSHA256 == "" || binding.CandidateSHA == "" ||
 		binding.CandidateTree == "" || binding.AttemptID == "" || binding.Target == "" {
 		flags.Usage()
 		return 2
 	}
-	hash, err := sealOwnerCapture(reportDir, ownerDir, planPath, binding, includeGo, includeNativeABI, combined, diagnostic)
+	var hash string
+	var err error
+	if combinedCGO {
+		hash, err = sealOwnerCaptureWithCGO(reportDir, ownerDir, planPath, binding, diagnostic)
+	} else {
+		hash, err = sealOwnerCapture(reportDir, ownerDir, planPath, binding, includeGo, includeNativeABI, combined, diagnostic)
+	}
 	if err != nil {
 		fmt.Fprintln(diagnostic, "test-all original seal unavailable:", err)
 		return 2
@@ -67,6 +76,19 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 
 func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcapture.Binding,
 	includeGo, includeNativeABI, combined bool, diagnostic io.Writer,
+) (string, error) {
+	return sealOwnerCaptureVersion(reportDir, ownerDir, planPath, binding,
+		includeGo, includeNativeABI, combined, false, diagnostic)
+}
+
+func sealOwnerCaptureWithCGO(reportDir, ownerDir, planPath string, binding testallcapture.Binding,
+	diagnostic io.Writer,
+) (string, error) {
+	return sealOwnerCaptureVersion(reportDir, ownerDir, planPath, binding, false, false, true, true, diagnostic)
+}
+
+func sealOwnerCaptureVersion(reportDir, ownerDir, planPath string, binding testallcapture.Binding,
+	includeGo, includeNativeABI, combined, cgo bool, diagnostic io.Writer,
 ) (string, error) {
 	for _, name := range []string{reportDir, ownerDir, planPath} {
 		if !filepath.IsAbs(name) || filepath.Clean(name) != name {
@@ -129,6 +151,9 @@ func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcaptu
 	if combined {
 		create = testallcapture.CreateWithCombinedOriginals
 	}
+	if cgo {
+		create = testallcapture.CreateWithCGOOriginals
+	}
 	sink, err := create(owner, binding, raw.Bytes())
 	if err != nil {
 		return "", err
@@ -161,6 +186,11 @@ func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcaptu
 	if combined {
 		if err := retainOwnerNativeValidation(report, plan, sum, sink); err != nil {
 			fmt.Fprintln(diagnostic, "native suites-only originals:", err)
+		}
+	}
+	if cgo {
+		if err := retainOwnerCGOOriginals(report, plan, sum, sink); err != nil {
+			fmt.Fprintln(diagnostic, "cgo originals: unavailable:", err)
 		}
 	}
 	return sink.Seal()

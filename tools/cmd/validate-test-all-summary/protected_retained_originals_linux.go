@@ -68,6 +68,7 @@ type retainedIndexV1 struct {
 	InventoryGaps    []string                  `json:"inventory_gaps,omitempty"`
 	CanonicalGo      *retainedCanonicalGo      `json:"canonical_go,omitempty"`
 	NativeValidation *retainedNativeValidation `json:"native_validation,omitempty"`
+	CGOOriginals     *retainedCGOOriginals     `json:"cgo_originals,omitempty"`
 }
 
 type retainedOwnerShadowArm struct {
@@ -208,12 +209,16 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		return protectedV3JoinedOriginals{}, fmt.Errorf("retained original plan does not match the independent pin")
 	}
 	gaps := slices.Clone(plan.NestedInventory.Unresolved)
-	v4 := index.Schema == retainedIndexV4Schema
+	v5 := index.Schema == retainedIndexV5Schema
+	v4 := index.Schema == retainedIndexV4Schema || v5
 	nativeIndex := v4 || index.Schema == retainedIndexV3Schema
 	nativeVersion := "v3"
 	var extensions []string
 	if v4 {
 		nativeVersion = "v4"
+		if v5 {
+			nativeVersion = "v5"
+		}
 		for _, family := range plan.NestedInventory.Families {
 			if retainedV4EmptyExtension(family) {
 				extensions = append(extensions, "unsupported empty family "+family.ID)
@@ -308,7 +313,7 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	}
 	if hasNested {
 		if v4 {
-			result.gaps = append(result.gaps, "v4 index does not retain other nested terminals")
+			result.gaps = append(result.gaps, nativeVersion+" index does not retain other nested terminals")
 		} else if nativeIndex {
 			result.gaps = append(result.gaps, "v3 index does not retain other nested originals")
 		} else if index.CanonicalGo == nil {
@@ -340,13 +345,16 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	}
 
 	budget := 64 << 20
-	read := func(ref retainedOriginalRef) ([]byte, bool) {
+	readLimited := func(ref retainedOriginalRef, limit int64) ([]byte, bool) {
 		if ref.StoredAs == "" || ctx.Err() != nil || budget <= 0 {
 			return nil, false
 		}
-		raw, err := readRetainedOriginal(root, ref.StoredAs)
+		raw, err := readBoundedRetainedOriginal(root, ref.StoredAs, limit)
 		budget -= len(raw)
 		return raw, err == nil && budget >= 0 && providerWitnessDigest(raw) == ref.SHA256
+	}
+	read := func(ref retainedOriginalRef) ([]byte, bool) {
+		return readLimited(ref, retainedOriginalLimit)
 	}
 	if index.CanonicalGo != nil {
 		joinRetainedGo(ctx, root, plan, id.PlanSHA256, *index.CanonicalGo, rows, witness, read, &result)
@@ -415,6 +423,9 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	if v4 {
 		joinRetainedNativeValidation(plan, wantBinding, nativeFamily, expected, rows[retainedNativeABIKey],
 			*index.NativeValidation, read, &result)
+	}
+	if v5 {
+		joinRetainedCGO(plan, wantBinding, *index.CGOOriginals, readLimited, &result)
 	}
 	return result, nil
 }
