@@ -76,6 +76,9 @@ type auditReplay struct {
 const auditLogLimit = 1 << 20
 
 func reproTestAll(root string, args []string, out, diagnostic io.Writer) int {
+	if len(args) > 0 && args[0] == "incident" {
+		return showAuditIncident(args[1:], out, diagnostic)
+	}
 	if len(args) > 0 && args[0] == "replay-group" {
 		return reproTestAllGroup(root, args[1:], out, diagnostic)
 	}

@@ -30,8 +30,9 @@ const quickRunUnchecked = "quick profile core, broad Go, and all full, historica
 	"Unicode, CI and release checks remain outstanding"
 
 type quickRunBinding struct {
-	Head, Tree string
-	Tests      []selector.Test
+	Head, Tree   string
+	Tests        []selector.Test
+	ObserveNamed bool `json:"observe_named,omitempty"`
 }
 
 type quickRunResult struct {
@@ -57,8 +58,9 @@ func runQuick(root string, args []string, started time.Time, out, diagnostic io.
 	flags.SetOutput(diagnostic)
 	base := flags.String("base", "", "trusted comparison base ref")
 	head := flags.String("head", "", "candidate ref checked out without local changes")
+	observe := flags.Bool("observe-named", false, "retain a local observation for one ordinary named test")
 	if err := flags.Parse(args); err != nil || *base == "" || *head == "" || flags.NArg() != 0 {
-		fmt.Fprintln(diagnostic, "usage: verify run-quick --base REF --head REF")
+		fmt.Fprintln(diagnostic, "usage: verify run-quick --base REF --head REF [--observe-named]")
 		return 4
 	}
 	plan, tests, err := planQuickRun(context.Background(), root, *base, *head)
@@ -76,7 +78,7 @@ func runQuick(root string, args []string, started time.Time, out, diagnostic io.
 		for _, test := range tests {
 			result.Planned = append(result.Planned, test.ID())
 		}
-		binding := &quickRunBinding{Head: plan.Head, Tree: plan.HeadTree, Tests: tests}
+		binding := &quickRunBinding{Head: plan.Head, Tree: plan.HeadTree, Tests: tests, ObserveNamed: *observe}
 		opts := options{
 			Selectors: result.Planned, Budget: namedDefaultBudget, Fresh: true, QuickRun: binding,
 		}

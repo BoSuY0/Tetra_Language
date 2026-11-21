@@ -170,9 +170,10 @@ func (s *resultStream) write(batch []byte) {
 }
 
 type jobResult struct {
-	results        []ledger.Result
-	infrastructure bool
-	err            error
+	quickObservation *quickNamedObservation
+	results          []ledger.Result
+	infrastructure   bool
+	err              error
 }
 
 func execute(ctx context.Context, req spec, dir string, s *reservedSlot, jobs []job,
@@ -184,6 +185,12 @@ func execute(ctx context.Context, req spec, dir string, s *reservedSlot, jobs []
 		return "incomplete", []ledger.Result{result}, nil
 	}
 	defer f.Close()
+	observeNamed := req.Options.QuickRun != nil && req.Options.QuickRun.ObserveNamed
+	emptyStream := false
+	if observeNamed {
+		info, err := f.Stat()
+		emptyStream = err == nil && info.Mode().IsRegular() && info.Size() == 0
+	}
 	stream := &resultStream{f: f, sealedWrites: make(map[string]string)}
 	if !req.Options.NoWait {
 		stream.live = os.NewFile(4, "live-events")
@@ -233,7 +240,11 @@ func execute(ctx context.Context, req spec, dir string, s *reservedSlot, jobs []
 	var all []ledger.Result
 	var uncertain error
 	ranOrProven := false
+	var quickObservation *quickNamedObservation
 	for result := range done {
+		if len(jobs) == 1 {
+			quickObservation = result.quickObservation
+		}
 		if errors.Is(result.err, admission.ErrScopeUncertain) {
 			uncertain = errors.Join(uncertain, result.err)
 		}
@@ -252,7 +263,8 @@ func execute(ctx context.Context, req spec, dir string, s *reservedSlot, jobs []
 			all = append(all, r)
 		}
 	}
-	if err := f.Sync(); err != nil || stream.firstErr != nil {
+	synced := f.Sync() == nil && stream.firstErr == nil
+	if !synced {
 		if status == "passed" {
 			status = "incomplete"
 		}
@@ -267,6 +279,12 @@ func execute(ctx context.Context, req spec, dir string, s *reservedSlot, jobs []
 	}
 	if uncertain != nil {
 		status = "incomplete"
+	}
+	if observeNamed {
+		if !emptyStream || !synced || ctx.Err() != nil || quickObservation == nil ||
+			quickObservation.retain(dir, f) != nil {
+			_ = log.Append(ledger.Event{Time: time.Now(), Kind: "quick_named_observation_unavailable"})
+		}
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
 	return status, all, uncertain
@@ -407,10 +425,11 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 	defer errFile.Close()
 	start := time.Now()
 	_ = log.Append(ledger.Event{Time: start, Kind: "start", Detail: j.packagePath + " " + j.pattern})
-	out, runErr := services.EffectiveExecutor().Run(ctx, verifyexec.Job{
+	launch := verifyexec.Job{
 		RunKey: req.ID, Name: j.packagePath, Class: "interactive", Argv: argv, Dir: s.path,
 		Env: jobEnv, CompilerWeight: 1, Stdout: writer, Stderr: errFile,
-	})
+	}
+	out, runErr := services.EffectiveExecutor().Run(ctx, launch)
 	if errors.Is(runErr, admission.ErrScopeUncertain) {
 		cancel()
 	}
@@ -460,7 +479,12 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 		Load1: systemLoad()}); err != nil {
 		infra = true
 	}
-	return jobResult{results: values(results), infrastructure: infra, err: runErr}
+	rows := values(results)
+	var observation *quickNamedObservation
+	if !infra && ctx.Err() == nil {
+		observation = observeQuickNamedJob(req, j, launch, out, rows)
+	}
+	return jobResult{quickObservation: observation, results: rows, infrastructure: infra, err: runErr}
 }
 
 func approvedSkipDetail(entries []skips.Entry, pkg, test, message string, env []string) string {

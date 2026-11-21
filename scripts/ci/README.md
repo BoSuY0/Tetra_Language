@@ -357,6 +357,17 @@ profile core and broad Go check remain outstanding, along with full,
 historical exact, Unicode, CI and release requirements. The fixed scope
 does not imply a five-minute guarantee.
 
+Add `--observe-named` to retain a local launch and terminal observation for
+one ordinary top-level Go case. It writes `quick-named-observation.json`
+beside the existing attempt files if the single case has a matching fresh
+Go start and terminal. The record references exact lines in `results.jsonl`
+by offset, size and digest; it does not copy the stream. It includes the
+executor request's argv, directory and allowlisted Go settings as supplied
+to the runner, and labels any timestamps as Go JSON named run/terminal
+events. It does not verify the exact executable or module closure, attest
+an independent observer, or establish a comparable full-run time basis.
+If observation is unavailable, the advisory result and exit are unchanged.
+
 Before relying on advisory selection beyond local feedback, compare it with
 the unchanged required profiles on the same pinned trees in shadow. Track
 missed required signals, executed checks, applicable skips and exceptions,
