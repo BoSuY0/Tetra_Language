@@ -55,6 +55,7 @@ type Sink struct {
 	published bool
 	goBundle  *canonicalGoOriginals
 	goLeaves  map[string]canonicalGoLeaf
+	nativeABI *retainedNativeABI
 }
 
 type unit struct {
@@ -74,12 +75,13 @@ type original struct {
 
 type indexedUnit struct {
 	unit
-	ExitCode *int      `json:"exit_code,omitempty"`
-	Action   string    `json:"terminal_action,omitempty"`
-	Terminal original  `json:"terminal"`
-	Log      *original `json:"log,omitempty"`
-	Smoke    *original `json:"smoke,omitempty"`
-	Conflict bool      `json:"conflict,omitempty"`
+	ExitCode  *int                `json:"exit_code,omitempty"`
+	Action    string              `json:"terminal_action,omitempty"`
+	Terminal  original            `json:"terminal"`
+	Log       *original           `json:"log,omitempty"`
+	Smoke     *original           `json:"smoke,omitempty"`
+	Conflict  bool                `json:"conflict,omitempty"`
+	NativeABI *nativeABIOriginals `json:"native_x64_abi,omitempty"`
 }
 
 type finalIndex struct {
@@ -93,14 +95,18 @@ type finalIndex struct {
 }
 
 func Create(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
-	return create(owner, binding, planBytes, false)
+	return create(owner, binding, planBytes, 1)
 }
 
 func CreateWithCanonicalGo(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
-	return create(owner, binding, planBytes, true)
+	return create(owner, binding, planBytes, 2)
 }
 
-func create(owner *os.Root, binding Binding, planBytes []byte, includeGo bool) (*Sink, error) {
+func CreateWithNativeX64ABI(owner *os.Root, binding Binding, planBytes []byte) (*Sink, error) {
+	return create(owner, binding, planBytes, 3)
+}
+
+func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Sink, error) {
 	var plan testallplan.NestedPlan
 	if owner == nil {
 		return nil, errors.New("an open owner storage root is required")
@@ -148,6 +154,24 @@ func create(owner *os.Root, binding Binding, planBytes []byte, includeGo bool) (
 		}
 	}
 
+	var nativeABI *retainedNativeABI
+	if version == 3 {
+		for _, family := range inv.Families {
+			if family.ID != nativeABIFamily || family.Protocol != "native-suites-only.v1" ||
+				family.ParentStep != "repo test script" {
+				continue
+			}
+			for _, child := range family.Required {
+				if child.ID == nativeABIID && child.Target == testallplan.FullPlatform &&
+					child.ResultMode == testallplan.ChildNativeReport && child.Artifact == "x64-abi.json" {
+					nativeABI = newRetainedNativeABI(family.RevisionSHA256)
+				}
+			}
+		}
+		if nativeABI == nil {
+			return nil, errors.New("exact native x64 ABI original is outside the pinned plan")
+		}
+	}
 	parent, err := owner.Open(".")
 	if err != nil {
 		return nil, err
@@ -174,8 +198,8 @@ func create(owner *os.Root, binding Binding, planBytes []byte, includeGo bool) (
 		return nil, err
 	}
 	s := &Sink{root: root, directory: dir, binding: binding, plan: plan, expected: expected,
-		wrappers: make(map[string]observation), conflicts: make(map[string]bool)}
-	if includeGo {
+		wrappers: make(map[string]observation), conflicts: make(map[string]bool), nativeABI: nativeABI}
+	if version == 2 {
 		s.goBundle = &canonicalGoOriginals{
 			Observation: original{Name: CanonicalGoObservationName, Missing: "canonical-go-original-not-delivered"},
 			Stream:      original{Name: CanonicalGoStreamName, Missing: "canonical-go-original-not-delivered"},

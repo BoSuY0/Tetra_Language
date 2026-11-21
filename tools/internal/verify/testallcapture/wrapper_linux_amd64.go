@@ -320,6 +320,9 @@ func (s *Sink) index() finalIndex {
 			Stream:      s.checkStored(s.goBundle.Stream),
 		}
 	}
+	if s.nativeABI != nil {
+		index.Schema = "tetra.test-all.original-index.v3"
+	}
 	for _, step := range s.plan.RequiredSteps {
 		want := s.expected[step]
 		row := indexedUnit{
@@ -363,6 +366,14 @@ func (s *Sink) index() finalIndex {
 					row.Action, row.Terminal = leaf.action, s.checkStored(leaf.terminal)
 					row.Conflict = row.Terminal.Missing == "stored-digest-mismatch"
 				}
+			}
+			if s.nativeABI != nil && family.ID == nativeABIFamily && child.ID == nativeABIID {
+				native := *s.nativeABI
+				native.originals.Report = s.checkStored(native.originals.Report)
+				row.ExitCode, row.Terminal = native.exit, s.checkStored(native.terminal)
+				row.NativeABI = &native.originals
+				row.Conflict = native.conflict || row.Terminal.Missing == "stored-digest-mismatch" ||
+					native.originals.Report.Missing == "stored-digest-mismatch"
 			}
 			index.Units = append(index.Units, row)
 		}

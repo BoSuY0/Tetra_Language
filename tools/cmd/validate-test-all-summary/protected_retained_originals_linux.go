@@ -45,17 +45,18 @@ type retainedOriginalRef struct {
 }
 
 type retainedIndexUnit struct {
-	Family      string               `json:"family_id,omitempty"`
-	ID          string               `json:"id"`
-	Target      string               `json:"target"`
-	ResultMode  string               `json:"result_mode"`
-	Disposition string               `json:"disposition"`
-	ExitCode    *int                 `json:"exit_code,omitempty"`
-	Action      string               `json:"terminal_action,omitempty"`
-	Terminal    retainedOriginalRef  `json:"terminal"`
-	Log         *retainedOriginalRef `json:"log,omitempty"`
-	Smoke       *retainedOriginalRef `json:"smoke,omitempty"`
-	Conflict    bool                 `json:"conflict,omitempty"`
+	Family      string                `json:"family_id,omitempty"`
+	ID          string                `json:"id"`
+	Target      string                `json:"target"`
+	ResultMode  string                `json:"result_mode"`
+	Disposition string                `json:"disposition"`
+	ExitCode    *int                  `json:"exit_code,omitempty"`
+	Action      string                `json:"terminal_action,omitempty"`
+	Terminal    retainedOriginalRef   `json:"terminal"`
+	Log         *retainedOriginalRef  `json:"log,omitempty"`
+	Smoke       *retainedOriginalRef  `json:"smoke,omitempty"`
+	Conflict    bool                  `json:"conflict,omitempty"`
+	NativeABI   *retainedNativeABIRef `json:"native_x64_abi,omitempty"`
 }
 
 type retainedIndexV1 struct {
@@ -196,7 +197,7 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	id := expected.gate.identity
 	wantBinding := retainedIndexBinding{id.shadowIdentity, id.PlanSHA256, id.ContractSHA256, id.Target}
 	if !decodeRetainedOriginal(indexBytes, &index) ||
-		!(index.Schema == retainedIndexSchema && index.CanonicalGo == nil ||
+		!((index.Schema == retainedIndexSchema || index.Schema == retainedIndexV3Schema) && index.CanonicalGo == nil ||
 			index.Schema == retainedIndexV2Schema && index.CanonicalGo != nil && index.CanonicalGo.valid()) ||
 		index.retainedIndexBinding != wantBinding || index.PlanFile != "plan.json" || len(index.Units) != len(expected.units) {
 		return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated final index does not match the pinned attempt and exact coverage")
@@ -208,9 +209,15 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		return protectedV3JoinedOriginals{}, fmt.Errorf("retained original plan does not match the independent pin")
 	}
 	gaps := slices.Clone(plan.NestedInventory.Unresolved)
+	nativeV3 := index.Schema == retainedIndexV3Schema
+	nativeFamily := false
 	for _, family := range plan.NestedInventory.Families {
 		if len(family.Pending) != 0 {
 			gaps = append(gaps, "pending coverage in "+family.ID)
+		}
+		if nativeV3 && family.ID == nestedNativeFamily {
+			nativeFamily = family.ParentStep == "repo test script" && family.Protocol == "native-suites-only.v1" &&
+				len(family.Environment) == 0 && id.Target == testallplan.FullPlatform
 		}
 	}
 	if !slices.Equal(index.InventoryGaps, gaps) {
@@ -237,6 +244,15 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated index has a duplicate or unapproved unit")
 		}
 		rows[key] = row
+		if nativeV3 && key == retainedNativeABIKey {
+			if !nativeFamily || !validRetainedNativeABI(row, unit) {
+				return protectedV3JoinedOriginals{}, fmt.Errorf("invalid v3 native x64 ABI original references or unit")
+			}
+			continue
+		}
+		if row.NativeABI != nil {
+			return protectedV3JoinedOriginals{}, fmt.Errorf("native x64 ABI originals are outside their v3 index row")
+		}
 		if index.CanonicalGo != nil && row.Family == canonicalGoFamily && row.ResultMode == testallplan.ResultRun {
 			if !validRetainedNamedGo(row) {
 				return protectedV3JoinedOriginals{}, fmt.Errorf("invalid v2 named Go original reference")
@@ -274,14 +290,22 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has missing or conflicting originals", row.ID))
 		}
 	}
+	if nativeV3 && rows[retainedNativeABIKey].NativeABI == nil {
+		return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated v3 index lacks its required native x64 ABI row")
+	}
 	if hasNested {
-		if index.CanonicalGo == nil {
+		if nativeV3 {
+			result.gaps = append(result.gaps, "v3 index does not retain other nested originals")
+		} else if index.CanonicalGo == nil {
 			result.gaps = append(result.gaps, "v1 index does not retain nested originals")
 		} else {
 			result.gaps = append(result.gaps, "v2 index does not retain other nested originals")
 		}
 	}
 	primary := index.PrimaryFailure
+	if primary.NativeABI != nil {
+		return protectedV3JoinedOriginals{}, fmt.Errorf("native x64 ABI originals are outside their v3 index row")
+	}
 	if primary.ID == "" {
 		if primary != (retainedIndexUnit{Terminal: retainedOriginalRef{Name: retainedPrimaryName, Missing: "primary-failure-not-delivered"}}) {
 			return protectedV3JoinedOriginals{}, fmt.Errorf("invalid absent primary failure reference")
@@ -311,6 +335,9 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	}
 	if index.CanonicalGo != nil {
 		joinRetainedGo(ctx, root, plan, id.PlanSHA256, *index.CanonicalGo, rows, witness, read, &result)
+	}
+	if nativeV3 {
+		joinRetainedNativeABI(wantBinding, rows[retainedNativeABIKey], witness, read, &result)
 	}
 	for i, fact := range witness.Facts {
 		if fact.Key.FamilyID != "" {

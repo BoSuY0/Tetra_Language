@@ -27,7 +27,7 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 		flags.PrintDefaults()
 	}
 	var reportDir, ownerDir, planPath string
-	var includeGo bool
+	var includeGo, includeNativeABI bool
 	binding := testallcapture.Binding{Identity: testallplan.Identity{Mode: "full", Profile: testallplan.FullProfile}}
 	flags.StringVar(&reportDir, "closed-report", "", "Absolute path to the owner's private, closed capture report")
 	flags.StringVar(&ownerDir, "owner-root", "", "Absolute path to a separate private mode-0700 output root")
@@ -39,19 +39,20 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 	flags.StringVar(&binding.AttemptID, "attempt-id", "", "Independent attempt ID pin")
 	flags.StringVar(&binding.Target, "target", "", "Independent target pin")
 	flags.BoolVar(&includeGo, "canonical-go-originals", false, "Seal v2 with supported named canonical Go originals")
+	flags.BoolVar(&includeNativeABI, "native-x64-abi-originals", false, "Seal v3 with the one planned local x64 ABI original")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || reportDir == "" || ownerDir == "" || planPath == "" ||
+	if flags.NArg() != 0 || (includeGo && includeNativeABI) || reportDir == "" || ownerDir == "" || planPath == "" ||
 		binding.PlanSHA256 == "" || binding.ContractSHA256 == "" || binding.CandidateSHA == "" ||
 		binding.CandidateTree == "" || binding.AttemptID == "" || binding.Target == "" {
 		flags.Usage()
 		return 2
 	}
-	hash, err := sealOwnerCapture(reportDir, ownerDir, planPath, binding, includeGo, diagnostic)
+	hash, err := sealOwnerCapture(reportDir, ownerDir, planPath, binding, includeGo, includeNativeABI, diagnostic)
 	if err != nil {
 		fmt.Fprintln(diagnostic, "test-all original seal unavailable:", err)
 		return 2
@@ -62,7 +63,9 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 	return 0
 }
 
-func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcapture.Binding, includeGo bool, diagnostic io.Writer) (string, error) {
+func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcapture.Binding,
+	includeGo, includeNativeABI bool, diagnostic io.Writer,
+) (string, error) {
 	for _, name := range []string{reportDir, ownerDir, planPath} {
 		if !filepath.IsAbs(name) || filepath.Clean(name) != name {
 			return "", errors.New("report, output and plan paths must be clean absolute paths")
@@ -118,6 +121,9 @@ func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcaptu
 	if includeGo {
 		create = testallcapture.CreateWithCanonicalGo
 	}
+	if includeNativeABI {
+		create = testallcapture.CreateWithNativeX64ABI
+	}
 	sink, err := create(owner, binding, raw.Bytes())
 	if err != nil {
 		return "", err
@@ -140,6 +146,11 @@ func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcaptu
 	if includeGo {
 		if err := retainOwnerCanonicalGo(report, plan, sum, sink); err != nil {
 			fmt.Fprintln(diagnostic, "canonical Go originals: unavailable:", err)
+		}
+	}
+	if includeNativeABI {
+		if err := sink.RecordNativeX64ABI(report, nativeReportOutcome); err != nil {
+			fmt.Fprintln(diagnostic, "native x64 ABI originals:", err)
 		}
 	}
 	return sink.Seal()
