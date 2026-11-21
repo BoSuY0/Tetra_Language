@@ -44,6 +44,8 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 	platform := fs.String("platform", testallplan.FullPlatform, "expected native host")
 	lineBreakRoster := fs.String("line-break-roster", "", "independently selected LineBreak expectation file")
 	lineBreakPin := fs.String("line-break-roster-sha256", "", "independently expected LineBreak roster SHA-256")
+	bidiRoster := fs.String("bidi-character-roster", "", "independently selected BidiCharacter expectation file")
+	bidiPin := fs.String("bidi-character-roster-sha256", "", "independently expected BidiCharacter roster SHA-256")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !fullObjectID.MatchString(*approved) {
 		fmt.Fprintln(diagnostic, "nested-inventory requires --approved SHA --profile PROFILE")
 		return 4
@@ -52,6 +54,12 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 	if withLineBreak && (*profile != testallplan.ExhaustiveUnicodeProfile ||
 		*lineBreakRoster == "" || *lineBreakPin == "") {
 		fmt.Fprintln(diagnostic, "LineBreak roster requires its file and SHA-256 on the Unicode release profile")
+		return 4
+	}
+	withBidi := *bidiRoster != "" || *bidiPin != ""
+	if withBidi && (*profile != testallplan.ExhaustiveUnicodeProfile ||
+		*bidiRoster == "" || *bidiPin == "" || withLineBreak) {
+		fmt.Fprintln(diagnostic, "BidiCharacter roster requires only its file and SHA-256 on the Unicode release profile")
 		return 4
 	}
 	ctx := context.Background()
@@ -71,6 +79,12 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 			if withLineBreak {
 				optIn := lineBreakReleaseInventory{NestedInventory: inventory}
 				err = addApprovedLineBreakRoster(ctx, root, *lineBreakRoster, *lineBreakPin, &optIn)
+				if err == nil {
+					err = json.NewEncoder(out).Encode(optIn)
+				}
+			} else if withBidi {
+				optIn := bidiCharacterReleaseInventory{NestedInventory: inventory}
+				err = addApprovedBidiCharacterRoster(ctx, root, *bidiRoster, *bidiPin, &optIn)
 				if err == nil {
 					err = json.NewEncoder(out).Encode(optIn)
 				}

@@ -167,6 +167,8 @@ func run(args []string) int {
 		return printNestedInventory(root, args[1:], os.Stdout, os.Stderr)
 	case "reconcile-line-break":
 		return reconcileLineBreak(root, args[1:], os.Stdout, os.Stderr)
+	case "reconcile-bidi-character":
+		return reconcileBidiCharacter(root, args[1:], os.Stdout, os.Stderr)
 	case "draft-go-roster":
 		return draftGoRoster(root, args[1:], os.Stdout, os.Stderr)
 	case "reconcile-go-roster":
@@ -252,6 +254,7 @@ func usage() {
 		"       verify plan-full --approved SHA --head SHA --attempt ID [--nested]")
 	fmt.Fprintln(os.Stderr, "       verify nested-inventory --approved SHA --profile PROFILE")
 	fmt.Fprintln(os.Stderr, "       verify reconcile-line-break --help")
+	fmt.Fprintln(os.Stderr, "       verify reconcile-bidi-character --help")
 	fmt.Fprintln(os.Stderr, "       verify draft-go-roster --approved SHA --package DIRECTORY")
 	fmt.Fprintln(os.Stderr, "       verify reconcile-go-roster --approved SHA --head SHA"+
 		" --enumeration FILE --enumeration-sha256 SHA --draft FILE")
