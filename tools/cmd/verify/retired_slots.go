@@ -55,6 +55,8 @@ func collectRetiredWarnings(receipt *ledger.Receipt, g *retiredCleanups) {
 	receipt.Warnings = append(receipt.Warnings, g.wait()...)
 }
 
+func slotTreeBase(root string) string { return filepath.Join(root, ".cache/v") }
+
 func retiredBase(root string) string { return filepath.Join(root, ".cache/v-retired") }
 
 func openRetiredLock(dir string, flags int) (*os.File, error) {
@@ -207,9 +209,9 @@ func readRetiredRecord(dir string) (retiredSlotRecord, error) {
 }
 
 func cleanRetiredSlot(ctx context.Context, root, dir string, record retiredSlotRecord) error {
-	sourceParent := filepath.Join(root, ".cache/v")
+	sourceParent := slotTreeBase(root)
 	if record.Run != "" {
-		sourceParent = filepath.Join(root, ".cache/verify/images")
+		sourceParent = retainedImageBase(root)
 	}
 	if err := errors.Join(syncDirectory(sourceParent), syncDirectory(dir)); err != nil {
 		return err

@@ -86,7 +86,11 @@ func reproTestAllGroup(root string, args []string, out, diagnostic io.Writer) in
 	claim := auditGroupClaim{Schema: auditGroupClaimSchema, Group: group,
 		OriginalVerdict: result.OriginalVerdict, Original: bundle, DiagnosticID: id}
 	code := 2
-	dir, err := claimAuditGroup(args[0], claim)
+	var dir string
+	err = validateAuditIncidentPlacement(root, args[0])
+	if err == nil {
+		dir, err = claimAuditGroup(args[0], claim)
+	}
 	if err != nil {
 		fmt.Fprintln(diagnostic, "test-all grouped repro unavailable:", err)
 	} else {
@@ -96,6 +100,21 @@ func reproTestAllGroup(root string, args []string, out, diagnostic io.Writer) in
 		fmt.Fprintln(diagnostic, "test-all grouped diagnostic output unavailable")
 	}
 	return code
+}
+
+func validateAuditIncidentPlacement(root, incident string) error {
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return errors.New("cannot check incident placement without an absolute clean verify root")
+	}
+	for _, parent := range [...]string{
+		slotTreeBase(root), retiredBase(root), retainedImageBase(root), mutationWorkBase(root),
+	} {
+		rel, err := filepath.Rel(parent, incident)
+		if err == nil && filepath.IsLocal(rel) {
+			return errors.New("incident directory must be outside verify-managed disposable trees")
+		}
+	}
+	return nil
 }
 
 func claimAuditGroup(incident string, claim auditGroupClaim) (string, error) {

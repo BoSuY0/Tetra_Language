@@ -25,6 +25,9 @@ import (
 	"tetra_language/tools/internal/verify/slot"
 )
 
+func retainedImageBase(root string) string { return filepath.Join(root, ".cache/verify/images") }
+func mutationWorkBase(root string) string  { return filepath.Join(root, ".cache/verify/mutations") }
+
 type imageRecord struct {
 	Run, Owner, Image, Path, Status string
 	Started                         time.Time
@@ -529,7 +532,7 @@ func additionalImageInventory(ctx context.Context, root string) (
 		}
 		return size, nil
 	}
-	workBase := filepath.Join(root, ".cache/verify/mutations")
+	workBase := mutationWorkBase(root)
 	if err := canonicalOptionalDirectory(workBase); err != nil {
 		return nil, nil, err
 	}
@@ -631,7 +634,7 @@ func additionalImageInventory(ctx context.Context, root string) (
 		}
 		add(a, size)
 	}
-	base := filepath.Join(root, ".cache/v")
+	base := slotTreeBase(root)
 	if err := canonicalOptionalDirectory(base); err != nil {
 		return nil, nil, err
 	}
@@ -858,7 +861,7 @@ func pruneImageInventory(ctx context.Context, root string, f *os.File,
 	if err != nil {
 		return err
 	}
-	base := filepath.Join(root, ".cache/verify/images")
+	base := retainedImageBase(root)
 	entries, err := os.ReadDir(base)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
