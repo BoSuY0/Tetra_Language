@@ -645,7 +645,8 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 			"live-tree runs cannot be used for full checks, proof anchors or commit acceptance")
 	}
 	r.GitTree = image.GitTree
-	r.EnvironmentDigest = environmentDigest(namedJobEnvironment(req, s))
+	jobEnv, _ := namedJobEnvironment(req, s)
+	r.EnvironmentDigest = environmentDigest(jobEnv)
 	r.Exceptions = image.Exceptions
 	if binding == nil {
 		r.Warnings = append(r.Warnings,

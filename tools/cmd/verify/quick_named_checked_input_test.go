@@ -44,7 +44,7 @@ func TestQuickNamedCheckedInputFollowsExecutorJob(t *testing.T) {
 		called = true
 		return verifyexec.Outcome{ExitCode: 0}, nil
 	})
-	outcome, supplied, err := runNamedExecutor(t.Context(), req, j, launch, executor)
+	outcome, supplied, err := runNamedExecutor(t.Context(), req, j, launch, preparedNamedWorkspace{}, executor)
 	if err != nil || !called {
 		t.Fatalf("inert named executor did not run: called=%v error=%v", called, err)
 	}

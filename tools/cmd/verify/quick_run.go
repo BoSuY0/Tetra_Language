@@ -305,20 +305,37 @@ func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot
 			return unavailable, err
 		}
 	}
-	return b.checkedNamedInput(root, image, entries[b.Tests[0].File]), nil
+	checked := b.checkedNamedInput(root, image, entries[b.Tests[0].File])
+	return checked.withWorkspace(image, entries["go.work"]), nil
 }
 
-func namedJobEnvironment(req spec, s *reservedSlot) []string {
-	env := jobEnvironment(req.Root, s.number)
-	if req.Options.QuickRun == nil {
-		return env
-	}
-	work := filepath.Join(s.path, "go.work")
-	if _, err := os.Lstat(work); os.IsNotExist(err) {
+type preparedNamedWorkspace struct {
+	value   string
+	size    int64
+	regular bool
+}
+
+func prepareNamedWorkspace(root string) preparedNamedWorkspace {
+	work := filepath.Join(root, "go.work")
+	info, err := os.Lstat(work)
+	if os.IsNotExist(err) {
 		work = "off"
 	}
-	return envWith(env, map[string]string{"GOWORK": work, "GOOS": "linux",
-		"GOARCH": "amd64", "GO111MODULE": "on", "GOFLAGS": "-mod=readonly"})
+	prepared := preparedNamedWorkspace{value: work}
+	if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 == 0 {
+		prepared.size, prepared.regular = info.Size(), true
+	}
+	return prepared
+}
+
+func namedJobEnvironment(req spec, s *reservedSlot) ([]string, preparedNamedWorkspace) {
+	env := jobEnvironment(req.Root, s.number)
+	if req.Options.QuickRun == nil {
+		return env, preparedNamedWorkspace{}
+	}
+	workspace := prepareNamedWorkspace(s.path)
+	return envWith(env, map[string]string{"GOWORK": workspace.value, "GOOS": "linux",
+		"GOARCH": "amd64", "GO111MODULE": "on", "GOFLAGS": "-mod=readonly"}), workspace
 }
 
 func quickRunOutcome(status string, results []ledger.Result, tests []selector.Test) string {

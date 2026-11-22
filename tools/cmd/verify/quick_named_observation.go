@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -27,28 +28,29 @@ const (
 )
 
 type quickNamedObservation struct {
-	Schema            string                   `json:"schema"`
-	Run               string                   `json:"run"`
-	Head              string                   `json:"head"`
-	Tree              string                   `json:"tree"`
-	PlannedID         string                   `json:"planned_id"`
-	Package           string                   `json:"package"`
-	Test              string                   `json:"test"`
-	Argv              []string                 `json:"argv"`
-	Directory         string                   `json:"directory"`
-	LaunchSource      string                   `json:"launch_source"`
-	Environment       map[string]string        `json:"launch_environment_allowlist"`
-	ExitCode          int                      `json:"executor_exit_code"`
-	StreamSHA256      string                   `json:"results_sha256"`
-	StreamBytes       int64                    `json:"results_size"`
-	Start             quickNamedEvent          `json:"named_start"`
-	Terminal          quickNamedEvent          `json:"named_terminal"`
-	TimeBasis         string                   `json:"named_time_basis"`
-	Executable        string                   `json:"exact_executable"`
-	ModuleClosure     string                   `json:"module_closure"`
-	IndependentOrigin string                   `json:"independent_observation_origin"`
-	ComparableTime    string                   `json:"cross_arm_time_basis"`
-	CheckedInput      *quickNamedInputIdentity `json:"checked_input,omitempty"`
+	Schema            string                       `json:"schema"`
+	Run               string                       `json:"run"`
+	Head              string                       `json:"head"`
+	Tree              string                       `json:"tree"`
+	PlannedID         string                       `json:"planned_id"`
+	Package           string                       `json:"package"`
+	Test              string                       `json:"test"`
+	Argv              []string                     `json:"argv"`
+	Directory         string                       `json:"directory"`
+	LaunchSource      string                       `json:"launch_source"`
+	Environment       map[string]string            `json:"launch_environment_allowlist"`
+	ExitCode          int                          `json:"executor_exit_code"`
+	StreamSHA256      string                       `json:"results_sha256"`
+	StreamBytes       int64                        `json:"results_size"`
+	Start             quickNamedEvent              `json:"named_start"`
+	Terminal          quickNamedEvent              `json:"named_terminal"`
+	TimeBasis         string                       `json:"named_time_basis"`
+	Executable        string                       `json:"exact_executable"`
+	ModuleClosure     string                       `json:"module_closure"`
+	IndependentOrigin string                       `json:"independent_observation_origin"`
+	ComparableTime    string                       `json:"cross_arm_time_basis"`
+	CheckedInput      *quickNamedInputIdentity     `json:"checked_input,omitempty"`
+	CheckedWorkspace  *quickNamedWorkspaceIdentity `json:"checked_workspace,omitempty"`
 }
 
 type quickNamedInputIdentity struct {
@@ -56,9 +58,21 @@ type quickNamedInputIdentity struct {
 	TupleSHA256 string `json:"tuple_sha256"`
 }
 
+type quickNamedWorkspaceIdentity struct {
+	Scope   string `json:"scope"`
+	BlobOID string `json:"git_blob_oid"`
+	Size    int64  `json:"size_bytes"`
+}
+
+type quickNamedSuppliedInputs struct {
+	source    quickNamedInputIdentity
+	workspace quickNamedWorkspaceIdentity
+}
+
 type quickNamedCheckedInput struct {
 	run, root, head, tree, testID, file string
 	identity                            quickNamedInputIdentity
+	workspaceBlob                       string
 }
 
 func (b quickRunBinding) checkedNamedInput(root string, image slot.Image, entry verifyfull.TreeEntry) quickNamedCheckedInput {
@@ -79,6 +93,15 @@ func (b quickRunBinding) checkedNamedInput(root string, image slot.Image, entry 
 	}
 }
 
+func (checked quickNamedCheckedInput) withWorkspace(image slot.Image, entry verifyfull.TreeEntry) quickNamedCheckedInput {
+	if _, writable := image.Exceptions["go.work"]; !writable && checked.identity.TupleSHA256 != "" &&
+		string(entry.Path) == "go.work" && entry.Mode == "100644" &&
+		fullObjectID.MatchString(entry.OID) && len(entry.OID) == len(checked.tree) {
+		checked.workspaceBlob = entry.OID
+	}
+	return checked
+}
+
 func (checked quickNamedCheckedInput) attach(run string, jobs []job) {
 	if checked.identity.TupleSHA256 == "" || len(jobs) != 1 || len(jobs[0].tests) != 1 {
 		return
@@ -93,10 +116,12 @@ func namedJobArgv(j job) []string {
 	return []string{"go", "test", "-json", "-count=1", "-p=1", "-run", j.pattern, j.packagePath}
 }
 
-func runNamedExecutor(ctx context.Context, req spec, j job, launch verifyexec.Job, executor verifyexec.Executor) (
-	verifyexec.Outcome, quickNamedInputIdentity, error,
+func runNamedExecutor(ctx context.Context, req spec, j job, launch verifyexec.Job,
+	workspace preparedNamedWorkspace, executor verifyexec.Executor,
+) (
+	verifyexec.Outcome, quickNamedSuppliedInputs, error,
 ) {
-	var supplied quickNamedInputIdentity
+	var supplied quickNamedSuppliedInputs
 	if checked, b := j.checkedInput, req.Options.QuickRun; checked.identity.TupleSHA256 != "" &&
 		b != nil && b.ObserveNamed && req.Options.Fresh && len(b.Tests) == 1 && len(j.tests) == 1 {
 		test := b.Tests[0]
@@ -107,7 +132,25 @@ func runNamedExecutor(ctx context.Context, req spec, j job, launch verifyexec.Jo
 			test.Package == launch.Name && j.packagePath == test.Package &&
 			quickRunName.MatchString(test.Name) && test.Name != "TestMain" &&
 			j.pattern == "^("+test.Name+")$" && slices.Equal(launch.Argv, namedJobArgv(j)) {
-			supplied = checked.identity
+			supplied.source = checked.identity
+			if checked.workspaceBlob != "" && workspace.regular && workspace.size >= 0 &&
+				workspace.value == filepath.Join(launch.Dir, "go.work") {
+				var matches int
+				for _, entry := range launch.Env {
+					if value, ok := strings.CutPrefix(entry, "GOWORK="); ok {
+						if value != workspace.value {
+							matches = -1
+							break
+						}
+						matches++
+					}
+				}
+				if matches == 1 {
+					supplied.workspace = quickNamedWorkspaceIdentity{
+						Scope: "sealed-candidate-git-workspace-file.v1", BlobOID: checked.workspaceBlob, Size: workspace.size,
+					}
+				}
+			}
 		}
 	}
 	outcome, err := executor.Run(ctx, launch)
@@ -123,7 +166,7 @@ type quickNamedEvent struct {
 }
 
 func observeQuickNamedJob(req spec, j job, launch verifyexec.Job, outcome verifyexec.Outcome,
-	rows []ledger.Result, checkedInput quickNamedInputIdentity,
+	rows []ledger.Result, checkedInput quickNamedSuppliedInputs,
 ) *quickNamedObservation {
 	b := req.Options.QuickRun
 	if b == nil || !b.ObserveNamed || !req.Options.Fresh || len(b.Tests) != 1 || len(j.tests) != 1 ||
@@ -165,9 +208,13 @@ func observeQuickNamedJob(req spec, j job, launch verifyexec.Job, outcome verify
 		Executable: "unavailable", ModuleClosure: "unavailable",
 		IndependentOrigin: "unavailable", ComparableTime: "unavailable",
 	}
-	if checkedInput.TupleSHA256 != "" {
+	if checkedInput.source.TupleSHA256 != "" {
 		observation.Schema = "tetra.verify.quick-named-observation.v2"
-		observation.CheckedInput = &checkedInput
+		observation.CheckedInput = &checkedInput.source
+		if checkedInput.workspace.BlobOID != "" {
+			observation.Schema = "tetra.verify.quick-named-observation.v3"
+			observation.CheckedWorkspace = &checkedInput.workspace
+		}
 	}
 	return observation
 }

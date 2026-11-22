@@ -319,7 +319,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 		return withError(results, fmt.Errorf("telemetry path is unavailable or contains a symlink"))
 	}
 	argv := namedJobArgv(j)
-	jobEnv := namedJobEnvironment(req, s)
+	jobEnv, workspace := namedJobEnvironment(req, s)
 	reader, writer := io.Pipe()
 	events := make(chan error, 1)
 	go func() {
@@ -430,7 +430,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 		RunKey: req.ID, Name: j.packagePath, Class: "interactive", Argv: argv, Dir: s.path,
 		Env: jobEnv, CompilerWeight: 1, Stdout: writer, Stderr: errFile,
 	}
-	out, checkedInput, runErr := runNamedExecutor(ctx, req, j, launch, services.EffectiveExecutor())
+	out, checkedInput, runErr := runNamedExecutor(ctx, req, j, launch, workspace, services.EffectiveExecutor())
 	if errors.Is(runErr, admission.ErrScopeUncertain) {
 		cancel()
 	}
