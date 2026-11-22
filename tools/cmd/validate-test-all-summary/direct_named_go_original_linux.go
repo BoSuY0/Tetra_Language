@@ -239,8 +239,17 @@ func readDirectNamedGoOriginal(parent *os.Root, expected directNamedGoScope, pin
 	if !privateRetainedDirectory(root) {
 		return unavailable, errors.New("direct named Go original directory is not private")
 	}
+	return readDirectNamedGoPinned(expected, pin, func(name string, limit int64) ([]byte, error) {
+		return readBoundedRetainedOriginal(root, name, limit)
+	})
+}
+
+func readDirectNamedGoPinned(expected directNamedGoScope, pin directNamedGoPin,
+	readLeaf func(string, int64) ([]byte, error),
+) (directNamedGoReadback, error) {
+	var unavailable directNamedGoReadback
 	read := func(name string, expected directNamedGoPin) ([]byte, error) {
-		raw, err := readBoundedRetainedOriginal(root, name, expected.Bytes)
+		raw, err := readLeaf(name, expected.Bytes)
 		if err != nil || directNamedGoBytes(raw) != expected {
 			return nil, errors.New("direct named Go original does not match its pin")
 		}
