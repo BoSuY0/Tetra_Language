@@ -57,6 +57,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "read-local-go-cgo-v5" {
 		os.Exit(runLocalGoCGOV5(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-native-v4" {
+		os.Exit(runLocalNativeV4(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var summaryPath string
 	var reportDir string
 	var format string
