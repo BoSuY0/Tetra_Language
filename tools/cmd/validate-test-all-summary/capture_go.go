@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"go/token"
 	"io/fs"
@@ -19,6 +20,8 @@ import (
 const canonicalGoFamily = "canonical.go"
 const canonicalGoPackage = "go-test-package"
 const canonicalGoObservation = "canonical-go-observation.json"
+const canonicalGoOriginalStream = "canonical-go-stdout.jsonl"
+const canonicalGoClaim = "canonical-go-claim"
 const canonicalGoStage = "canonical-go-stage.json"
 const canonicalGoDuplicate = "canonical-go-duplicate.json"
 
@@ -170,7 +173,7 @@ func captureCanonicalGo(state captureState, operation string, args []string) err
 	if err != nil {
 		return err
 	}
-	if err := os.Mkdir(filepath.Join(scratch, "canonical-go-claim"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(scratch, canonicalGoClaim), 0o700); err != nil {
 		if os.IsExist(err) {
 			_ = captureWrite(scratch, canonicalGoDuplicate, state.identity())
 			return errors.New("canonical Go invocation already observed for this attempt")
@@ -184,10 +187,25 @@ func captureCanonicalGo(state captureState, operation string, args []string) err
 	}
 	if operation == "nested-go" && len(args) != 0 && slices.Equal(args[1:], canonicalGoArgv) {
 		if code, err := strconv.Atoi(args[0]); err == nil && code >= 0 && code <= 255 {
-			observeCanonicalGo(scratch, obs, code, args[1:])
+			var raw *bytes.Buffer
+			if canonicalGoOriginalsEnabled(state) {
+				raw = new(bytes.Buffer)
+			}
+			observeCanonicalGo(scratch, obs, code, args[1:], raw)
+			if raw != nil && raw.Len() != 0 && obs.RawSHA256 != "" {
+				_ = captureWriteFile(filepath.Join(scratch, canonicalGoClaim), canonicalGoOriginalStream,
+					func(out *os.File) error { _, err := raw.WriteTo(out); return err })
+			}
 		}
 	}
 	return captureWrite(scratch, canonicalGoStage, obs)
+}
+
+func canonicalGoOriginalsEnabled(state captureState) bool {
+	return os.Getenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS") == "1" &&
+		state.Plan.Schema == testallplan.SchemaV3 && state.Plan.Mode == "full" &&
+		state.Plan.Profile == testallplan.FullProfile && state.Plan.Platform == testallplan.FullPlatform &&
+		captureContractSHA.MatchString(state.PlanSHA)
 }
 
 func canonicalGoScratch() (string, error) {
@@ -198,7 +216,7 @@ func canonicalGoScratch() (string, error) {
 	return path, nil
 }
 
-func observeCanonicalGo(scratch string, obs *canonicalGoReceipt, code int, argv []string) {
+func observeCanonicalGo(scratch string, obs *canonicalGoReceipt, code int, argv []string, raw *bytes.Buffer) {
 	obs.Argv = argv
 	if code == 126 || code == 127 {
 		obs.Reason = "process-start-unconfirmed"
@@ -211,7 +229,7 @@ func observeCanonicalGo(scratch string, obs *canonicalGoReceipt, code int, argv 
 		return
 	}
 	obs.Environment, obs.Unmatched = observedCanonicalGoEnv(path)
-	facts, digest, complete := readCanonicalGoStream(filepath.Join(path, "stdout.jsonl"))
+	facts, digest, complete := readCanonicalGoStream(filepath.Join(path, "stdout.jsonl"), raw)
 	obs.RawSHA256, obs.StreamComplete = digest, complete
 	switch {
 	case len(obs.Unmatched) != 0:
@@ -291,7 +309,8 @@ func finishCanonicalGo(dir string, state captureState) error {
 		return captureWrite(dir, canonicalGoObservation, obs)
 	}
 	obs.Reason = "not-observed"
-	if scratch, err := canonicalGoScratch(); err == nil {
+	scratch, scratchErr := canonicalGoScratch()
+	if scratchErr == nil {
 		var staged canonicalGoReceipt
 		if _, err := readShadowJSON(filepath.Join(scratch, canonicalGoStage), &staged); err == nil {
 			if sameCanonicalGoStage(*obs, staged) {
@@ -312,7 +331,24 @@ func finishCanonicalGo(dir string, state captureState) error {
 			row.Status, row.Reason = "incomplete", obs.Reason
 		}
 	}
-	return captureWrite(dir, canonicalGoObservation, obs)
+	if err := captureWrite(dir, canonicalGoObservation, obs); err != nil {
+		return err
+	}
+	if !canonicalGoOriginalsEnabled(state) || scratchErr != nil || obs.Reason == "duplicate-invocation" ||
+		!captureContractSHA.MatchString(obs.RawSHA256) {
+		return nil
+	}
+	staged := filepath.Join(scratch, canonicalGoClaim, canonicalGoOriginalStream)
+	if _, err := os.Lstat(staged); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return captureWriteFile(dir, canonicalGoOriginalStream, func(out *os.File) error {
+		sum, err := readShadowFile(staged, out)
+		if err != nil || sum != obs.RawSHA256 {
+			return errors.New("staged canonical Go original does not match the observed digest")
+		}
+		return nil
+	})
 }
 
 func sameCanonicalGoStage(expect, staged canonicalGoReceipt) bool {

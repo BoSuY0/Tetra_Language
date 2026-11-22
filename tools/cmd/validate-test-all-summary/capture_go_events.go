@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -86,7 +87,7 @@ func (facts canonicalGoFacts) apply(row *canonicalGoRow, allowPass bool) {
 	}
 }
 
-func readCanonicalGoStream(path string) (canonicalGoFacts, string, bool) {
+func readCanonicalGoStream(path string, raw *bytes.Buffer) (canonicalGoFacts, string, bool) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, "", false
@@ -100,12 +101,24 @@ func readCanonicalGoStream(path string) (canonicalGoFacts, string, bool) {
 	if err != nil || !os.SameFile(info, opened) {
 		return nil, "", false
 	}
+	limit := strictjson.DefaultLimits().MaxInputBytes
+	if opened.Size() > int64(limit) {
+		raw = nil
+	}
 	hash := sha256.New()
 	reader := bufio.NewReaderSize(io.TeeReader(file, hash), 1<<20)
 	facts := canonicalGoFacts{}
 	complete, discarding, identities := true, false, 0
 	for {
 		line, readErr := reader.ReadSlice('\n')
+		if raw != nil {
+			if len(line) > limit-raw.Len() {
+				raw.Reset()
+				raw = nil
+			} else {
+				_, _ = raw.Write(line)
+			}
+		}
 		if errors.Is(readErr, bufio.ErrBufferFull) {
 			complete, discarding = false, true
 			continue
