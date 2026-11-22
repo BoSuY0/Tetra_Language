@@ -31,16 +31,44 @@ type protectedHostSmokePolicy struct {
 }
 
 type protectedHostSmokeReport struct {
-	Schema          string   `json:"schema"`
-	Status          string   `json:"status"`
-	ObservationOnly bool     `json:"observation_only"`
-	Peer            string   `json:"peer"`
-	Parity          string   `json:"parity"`
-	Unit            string   `json:"unit"`
-	Observation     string   `json:"observation"`
-	WitnessVerified bool     `json:"witness_verified"`
-	PolicySHA256    string   `json:"policy_sha256,omitempty"`
-	Gaps            []string `json:"gaps,omitempty"`
+	Schema          string                            `json:"schema"`
+	Status          string                            `json:"status"`
+	ObservationOnly bool                              `json:"observation_only"`
+	Peer            string                            `json:"peer"`
+	Parity          string                            `json:"parity"`
+	Unit            string                            `json:"unit"`
+	Observation     string                            `json:"observation"`
+	WitnessVerified bool                              `json:"witness_verified"`
+	PolicySHA256    string                            `json:"policy_sha256,omitempty"`
+	Gaps            []string                          `json:"gaps,omitempty"`
+	FailureHandoff  *protectedHostSmokeFailureHandoff `json:"failure_handoff,omitempty"`
+}
+
+type retainedHostSmokeObjectRef struct {
+	SHA256 string `json:"sha256"`
+	Size   int    `json:"size"`
+}
+
+type retainedHostSmokeTerminalRef struct {
+	retainedHostSmokeObjectRef
+	ExitCode int `json:"exit_code"`
+}
+
+type retainedHostSmokeFailureRefs struct {
+	NumberedTerminal *retainedHostSmokeTerminalRef `json:"numbered_terminal,omitempty"`
+	PrimaryFailure   *retainedHostSmokeTerminalRef `json:"primary_failure,omitempty"`
+	Log              *retainedHostSmokeObjectRef   `json:"log,omitempty"`
+	Report           *retainedHostSmokeObjectRef   `json:"report,omitempty"`
+}
+
+type protectedHostSmokeFailureHandoff struct {
+	Schema      string                       `json:"schema"`
+	Role        string                       `json:"role"`
+	Identity    protectedV3WireIdentity      `json:"identity"`
+	Unit        string                       `json:"unit"`
+	IndexSHA256 string                       `json:"index_sha256"`
+	Originals   retainedHostSmokeFailureRefs `json:"originals"`
+	Unverified  []string                     `json:"unverified,omitempty"`
 }
 
 func runProtectedHostSmokeObservation(args []string, out, diagnostic io.Writer) int {
@@ -49,7 +77,8 @@ func runProtectedHostSmokeObservation(args []string, out, diagnostic io.Writer) 
 
 func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer, attester githubOfflineAttester) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(out, "Usage: observe-protected-host-smoke --policy-root DIR --policy-sha256 SHA256")
+		fmt.Fprintln(out, "Usage: observe-protected-host-smoke --policy-root DIR --policy-sha256 SHA256 "+
+			"[--failure-handoff]")
 		fmt.Fprintln(out, "Read one already-retained stock host-smoke role; no workload, peer, parity or passing gate.")
 		return 0
 	}
@@ -71,10 +100,11 @@ func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
 	flags.SetOutput(io.Discard)
 	flags.Func("policy-root", "private directory holding the independent role policy", set(&policyPath))
 	flags.Func("policy-sha256", "independent SHA-256 of policy.json", set(&pin))
+	handoff := flags.Bool("failure-handoff", false, "include verified references for an already-qualified failure")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || policyPath == "" || pin == "" {
 		result.Gaps = []string{"the independent policy root and digest are required"}
 	} else {
-		observeProtectedHostSmoke(context.Background(), policyPath, pin, attester, &result)
+		observeProtectedHostSmoke(context.Background(), policyPath, pin, attester, *handoff, &result)
 	}
 	if err := json.NewEncoder(out).Encode(result); err != nil {
 		fmt.Fprintln(diagnostic, "write protected host-smoke observation failed")
@@ -87,7 +117,7 @@ func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
 }
 
 func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester githubOfflineAttester,
-	result *protectedHostSmokeReport,
+	handoff bool, result *protectedHostSmokeReport,
 ) {
 	unavailable := func(reason string) { result.Gaps = append(result.Gaps, reason) }
 	if !protectedSHA256(pin) {
@@ -173,7 +203,11 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 		result.Gaps = append(result.Gaps, gaps...)
 		return
 	}
-	arm, scoped, err := openRetainedShadowArm(ctx, source)
+	var refs *retainedHostSmokeFailureRefs
+	if handoff {
+		refs = &retainedHostSmokeFailureRefs{}
+	}
+	arm, scoped, err := openRetainedShadowArmWithSmokeRefs(ctx, source, refs)
 	if err != nil {
 		unavailable("bounded retained attempt or final index is unavailable")
 		return
@@ -200,6 +234,30 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 	case row.state == "failed" || slices.ContainsFunc(report.TerminalFailures,
 		func(f protectedV3TerminalFailure) bool { return f.Key == key }):
 		result.Status, result.Observation = "failed", "qualified_failure"
+		if refs != nil {
+			if refs.NumberedTerminal == nil && refs.PrimaryFailure == nil {
+				unavailable("qualified failure has no verified handoff terminal reference")
+				return
+			}
+			detail := &protectedHostSmokeFailureHandoff{
+				Schema: "tetra.test-all.protected-host-smoke-failure-handoff.v1", Role: "canonical",
+				Identity: policy.Role.Identity, Unit: key.ID, IndexSHA256: providerWitnessDigest(arm.Retained.Index),
+				Originals: *refs,
+			}
+			if refs.NumberedTerminal == nil {
+				detail.Unverified = append(detail.Unverified, "numbered_terminal")
+			}
+			if refs.PrimaryFailure == nil {
+				detail.Unverified = append(detail.Unverified, "primary_failure")
+			}
+			if refs.Log == nil {
+				detail.Unverified = append(detail.Unverified, "log")
+			}
+			if refs.Report == nil {
+				detail.Unverified = append(detail.Unverified, "report")
+			}
+			result.FailureHandoff = detail
+		}
 	case row.state == "passed":
 		result.Observation = "observed"
 	default:

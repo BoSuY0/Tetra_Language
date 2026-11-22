@@ -110,6 +110,12 @@ func verifyOwnerRetainedPair(ctx context.Context, pins protectedV3ShadowRolePins
 }
 
 func openRetainedShadowArm(ctx context.Context, source retainedOwnerShadowArm) (githubShadowCustodyArm, *os.Root, error) {
+	return openRetainedShadowArmWithSmokeRefs(ctx, source, nil)
+}
+
+func openRetainedShadowArmWithSmokeRefs(ctx context.Context, source retainedOwnerShadowArm,
+	smokeRefs *retainedHostSmokeFailureRefs,
+) (githubShadowCustodyArm, *os.Root, error) {
 	arm := githubShadowCustodyArm{Expected: source.Expected, Retained: githubShadowCustodyInput{
 		Evidence:  protectedV3ShadowEvidence{Witness: source.Witness, Bundle: source.Bundle},
 		Statement: source.CustodyStatement, Attestation: source.CustodyAttestation,
@@ -133,7 +139,7 @@ func openRetainedShadowArm(ctx context.Context, source retainedOwnerShadowArm) (
 	}
 	arm.Retained.Index = index
 	arm.Retained.Evidence.joinOriginals = func(expected protectedV3Expected, witness protectedV3Witness) (protectedV3JoinedOriginals, error) {
-		return joinRetainedOriginals(ctx, root, plan.Plan, index, expected, witness)
+		return joinRetainedOriginals(ctx, root, plan.Plan, index, expected, witness, smokeRefs)
 	}
 	return arm, root, nil
 }
@@ -193,7 +199,7 @@ func decodeRetainedOriginal(raw []byte, into any) bool {
 }
 
 func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexBytes []byte,
-	expected protectedV3Expected, witness protectedV3Witness,
+	expected protectedV3Expected, witness protectedV3Witness, smokeRefs *retainedHostSmokeFailureRefs,
 ) (protectedV3JoinedOriginals, error) {
 	var index retainedIndexV1
 	id := expected.gate.identity
@@ -379,6 +385,13 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has no exact retained terminal", fact.Key.ID))
 			continue
 		}
+		smokeFailure := smokeRefs != nil && fact.Key.ID == protectedHostSmokeStep &&
+			fact.Outcome == "failed" && *fact.Exit != 0
+		if smokeFailure {
+			smokeRefs.NumberedTerminal = &retainedHostSmokeTerminalRef{
+				retainedHostSmokeObjectRef{row.Terminal.SHA256, len(raw)}, *fact.Exit,
+			}
+		}
 		ref := row.Log
 		if o.Artifact != "" {
 			ref = row.Smoke
@@ -391,6 +404,14 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 				artifact, artifactOK = read(*ref)
 				artifactOK = artifactOK && diagnosticSmokeMatches(artifact,
 					smokeEvidence{target: o.Target, file: o.Artifact, runtime: o.ResultMode == testallplan.ResultRun})
+			}
+			if smokeFailure {
+				if logOK {
+					smokeRefs.Log = &retainedHostSmokeObjectRef{row.Log.SHA256, len(log)}
+				}
+				if artifactOK {
+					smokeRefs.Report = &retainedHostSmokeObjectRef{ref.SHA256, len(artifact)}
+				}
 			}
 			if logOK && artifactOK {
 				result.artifacts[fact.Artifact] = artifact
@@ -415,6 +436,11 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			result.retainedFailure = ok && decodeRetainedOriginal(raw, &record) &&
 				record.captureIdentity == (captureIdentity{Identity: wantBinding.Identity, PlanSHA: wantBinding.PlanSHA256}) &&
 				record.Step == primary.ID && record.ExitCode == *f.Exit
+			if result.retainedFailure && smokeRefs != nil && f.Key.ID == protectedHostSmokeStep {
+				smokeRefs.PrimaryFailure = &retainedHostSmokeTerminalRef{
+					retainedHostSmokeObjectRef{primary.Terminal.SHA256, len(raw)}, *f.Exit,
+				}
+			}
 		}
 		if !result.retainedFailure {
 			result.gaps = append(result.gaps, "authenticated retained failure has no exact indexed primary original")
