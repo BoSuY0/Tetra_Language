@@ -21,16 +21,27 @@ func TestThrowingAggregateResultReleasesEveryPathV1(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 	if os.Getenv("TETRA_NATIVE_RSS_PROBE_V1") == "1" {
-		if len(os.Args) < 5 || os.Args[len(os.Args)-4] != "--" {
+		args := os.Args
+		var receipt []string
+		if n := len(args); n >= 9 && args[n-4] == "--branch-arm-memory-receipt-v1" {
+			receipt, args = args[n-3:], args[:n-4]
+		}
+		if len(args) < 5 || args[len(args)-4] != "--" {
 			t.Fatal("native RSS probe requires cap, limit, and executable")
 		}
-		virtualKB, virtualErr := strconv.ParseInt(os.Args[len(os.Args)-3], 10, 64)
-		residentKB, residentErr := strconv.ParseInt(os.Args[len(os.Args)-2], 10, 64)
+		virtualKB, virtualErr := strconv.ParseInt(args[len(args)-3], 10, 64)
+		residentKB, residentErr := strconv.ParseInt(args[len(args)-2], 10, 64)
 		if virtualErr != nil || residentErr != nil || virtualKB < 0 || residentKB <= 0 {
 			t.Fatal("native RSS probe has invalid limits")
 		}
-		path := os.Args[len(os.Args)-1]
+		path := args[len(args)-1]
 		peak := testkit.RequireNativeExactRSSV10c(t, path, virtualKB, 0)
+		if receipt != nil && os.Getenv("TETRA_MEMORY_SOAK_TIER") == "" {
+			if err := testkit.WriteBranchArmMemoryReceiptV1(receipt[0], receipt[1], receipt[2],
+				virtualKB, residentKB, peak); err != nil {
+				t.Log("opted-in native Memory receipt was not retained")
+			}
+		}
 		if peak.RSS > residentKB {
 			t.Fatalf("isolated native peak resident set %d kB, want at most %d kB",
 				peak.RSS, residentKB)
@@ -130,11 +141,13 @@ func runThrowingAggregateRSSV1(t *testing.T, name, path string) {
 // Measure a compiled executable from the existing fresh test-process probe.
 // A direct fork from the compiler-heavy test process can report its inherited
 // pre-exec resident peak instead of the compiled program's own peak.
-func runIsolatedNativeRSSV1(t *testing.T, name, path string, virtualKB, residentKB int64) {
+func runIsolatedNativeRSSV1(t *testing.T, name, path string, virtualKB, residentKB int64, receiptArgs ...string) {
 	t.Helper()
-	command := nativeRSSHelperCommandV10c(t,
+	args := []string{
 		"-test.run=^TestThrowingAggregateResultReleasesEveryPathV1$", "-test.v", "--",
-		strconv.FormatInt(virtualKB, 10), strconv.FormatInt(residentKB, 10), path)
+		strconv.FormatInt(virtualKB, 10), strconv.FormatInt(residentKB, 10), path,
+	}
+	command := nativeRSSHelperCommandV10c(t, append(args, receiptArgs...)...)
 	command.Env = append(os.Environ(), "TETRA_NATIVE_RSS_PROBE_V1=1")
 	output, err := command.CombinedOutput()
 	if err != nil {

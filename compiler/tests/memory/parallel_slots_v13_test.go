@@ -98,10 +98,10 @@ func nativeSoakV13(t *testing.T, run func()) {
 }
 
 // runSoakRSSV13 is runIsolatedNativeRSSV1 inside a soak slot.
-func runSoakRSSV13(t *testing.T, name, path string, virtualKB, residentKB int64) {
+func runSoakRSSV13(t *testing.T, name, path string, virtualKB, residentKB int64, receiptArgs ...string) {
 	t.Helper()
 	nativeSoakV13(t, func() {
-		runIsolatedNativeRSSV1(t, name, path, virtualKB, residentKB)
+		runIsolatedNativeRSSV1(t, name, path, virtualKB, residentKB, receiptArgs...)
 	})
 }
 

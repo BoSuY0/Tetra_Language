@@ -11,6 +11,7 @@ type NativeResidentPeakV10c struct {
 	RSS, PSS, AnonHuge int64
 	Samples            int
 	Stdout, Stderr     []byte
+	terminal           nativeExactTerminalV10c
 }
 
 func RequireNativeExactRSSV10c(t *testing.T, path string,
