@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -131,6 +132,23 @@ func readGit(ctx context.Context, root string, args ...string) ([]byte, error) {
 		return nil, errors.New("bounded audit Git read failed")
 	}
 	return output.Bytes(), nil
+}
+
+func ReadBoundedGitBlob(ctx context.Context, gitDir, oid string, remaining int64) ([]byte, error) {
+	if !filepath.IsAbs(gitDir) || filepath.Clean(gitDir) != gitDir || !gitOID.MatchString(oid) {
+		return nil, errors.New("bounded Git blob identity is unavailable")
+	}
+	rawSize, err := readGit(ctx, gitDir, "--git-dir=.", "cat-file", "-s", oid)
+	size, sizeErr := strconv.ParseInt(strings.TrimSuffix(string(rawSize), "\n"), 10, 64)
+	if err != nil || sizeErr != nil || size < 0 || size > limitDocument || size > remaining ||
+		string(rawSize) != strconv.FormatInt(size, 10)+"\n" {
+		return nil, errors.New("Git blob size is unavailable or exceeds the data limit")
+	}
+	raw, err := readGit(ctx, gitDir, "--git-dir=.", "cat-file", "blob", oid)
+	if err != nil || int64(len(raw)) != size {
+		return nil, errors.New("bounded Git blob read is incomplete")
+	}
+	return raw, nil
 }
 
 func readBoundFile(path string, limit int64) ([]byte, error) {
