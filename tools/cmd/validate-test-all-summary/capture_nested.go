@@ -43,6 +43,7 @@ type nestedRecord struct {
 	captureIdentity
 	nestedTerminal
 	NativePayload *nestedArtifact `json:"native_payload,omitempty"`
+	NativeLaunch  *nativeLaunch   `json:"native_launch,omitempty"`
 }
 
 type nestedObservation struct {
@@ -171,8 +172,9 @@ func runNestedCapture(args []string, out, diagnostic io.Writer) int {
 	switch {
 	case args[0] == "nested-enabled" && len(args) == 2:
 		return 0
-	case args[0] == "nested-native" && len(args) == 6:
-		err = captureNativeTerminal(report, state, args[2], args[3], args[4], args[5])
+	case args[0] == "nested-native" && (len(args) == 6 ||
+		(len(args) == 13 && args[2] == "x64" && args[3] == "abi")):
+		err = captureNativeTerminal(report, state, args[2], args[3], args[4], args[5], args[6:])
 	case args[0] == "nested-native-targets" && len(args) == 2:
 		err = captureNativeTargets(report, state)
 	case args[0] == "nested-native-validate" && len(args) == 2:

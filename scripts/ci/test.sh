@@ -224,6 +224,28 @@ run_linux_native_report() {
   if ! exec {fd}>"$report"; then
     return 2
   fi
+  if [[ "$triple" == x64 && "$suite" == abi ]]; then
+    local -a argv=("$terra" test --target "$triple" "--$suite" --report=json)
+    local executable_fd=
+    if [[ "$terra" == /* && -f "$terra" ]] && { exec {executable_fd}<"$terra"; } 2>/dev/null &&
+      [[ ! "$terra" -ef "/dev/fd/$executable_fd" ]]; then
+      exec {executable_fd}<&-
+      executable_fd=
+    fi
+    if [[ -n "$executable_fd" ]]; then
+      "${argv[@]}" >&"$fd" {executable_fd}<&- || code=$?
+      exec {fd}>&-
+      observe_nested nested-native "$triple" "$suite" "$report" "$code" \
+        --launch-fd "${argv[@]}" 3<&"$executable_fd" {executable_fd}<&-
+      exec {executable_fd}<&-
+    else
+      "${argv[@]}" >&"$fd" || code=$?
+      exec {fd}>&-
+      observe_nested nested-native "$triple" "$suite" "$report" "$code" \
+        --launch-unavailable "${argv[@]}"
+    fi
+    return "$code"
+  fi
   "$terra" test --target "$triple" "--$suite" --report=json >&"$fd" || code=$?
   exec {fd}>&-
   observe_nested nested-native "$triple" "$suite" "$report" "$code"
