@@ -16,18 +16,15 @@ import (
 	"strings"
 
 	"tetra_language/tools/internal/verify/auditfacts"
+	"tetra_language/tools/internal/verify/flowresult"
 )
 
 const (
 	flowDataProjectionDir = "flow-data"
-	flowDataMaxBytes      = 16 << 20
+	flowDataMaxBytes      = flowresult.MaxDataBytes
 )
 
-type flowDataProjection struct {
-	Candidate, Tree, ManifestSHA256 string
-	Files                           int
-	Bytes                           int64
-}
+type flowDataProjection = flowresult.Projection
 
 func materializeFlowData(ctx context.Context, repo string, parent *os.Root,
 	candidate, tree, pin string, raw []byte) (flowDataProjection, error) {

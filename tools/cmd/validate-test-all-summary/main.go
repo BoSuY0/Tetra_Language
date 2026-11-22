@@ -66,6 +66,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "read-local-go-test-edge" {
 		os.Exit(runLocalGoTestEdge(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-flow-only" {
+		os.Exit(runLocalFlowOnly(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var summaryPath string
 	var reportDir string
 	var format string
