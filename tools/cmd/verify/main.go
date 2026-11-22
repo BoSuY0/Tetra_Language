@@ -161,6 +161,8 @@ func run(args []string) int {
 		return explainSubject(root, args[1:])
 	case "plan-quick":
 		return planQuick(root, args[1:], os.Stdout, os.Stderr)
+	case "plan-quick-named":
+		return planQuickNamed(root, args[1:], os.Stdout, os.Stderr)
 	case "plan-full":
 		return planFull(root, args[1:], os.Stdout, os.Stderr)
 	case "nested-inventory":
@@ -250,6 +252,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "       verify recover-slot <1-4>")
 	fmt.Fprintln(os.Stderr, "       verify explain <file-or-function>")
 	fmt.Fprintln(os.Stderr, "       verify plan-quick --base REF --head REF")
+	fmt.Fprintln(os.Stderr, "       verify plan-quick-named --base REF --head REF")
 	fmt.Fprintln(os.Stderr,
 		"       verify plan-full --approved SHA --head SHA --attempt ID [--nested]")
 	fmt.Fprintln(os.Stderr, "       verify nested-inventory --approved SHA --profile PROFILE")
