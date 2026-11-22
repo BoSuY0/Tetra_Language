@@ -665,8 +665,9 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	}
 	_ = log.Append(ledger.Event{Time: time.Now(), Kind: "capture_end", Detail: image.Digest,
 		Seconds: time.Since(captureStart).Seconds()})
+	var checkedInput quickNamedCheckedInput
 	if binding != nil {
-		if err := binding.checkImage(ctx, s.path, image); err != nil {
+		if checkedInput, err = binding.checkImage(ctx, s.path, image); err != nil {
 			r.Status = "refused"
 			r.Warnings = append(r.Warnings, err.Error())
 			idle = true
@@ -901,6 +902,9 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 		r.Warnings = append(r.Warnings, err.Error())
 		idle = true
 		return
+	}
+	if len(req.Options.OwnPaths) == 0 {
+		checkedInput.attach(req.ID, jobs)
 	}
 	timings.schedule(jobs)
 	if err = slot.CheckExceptions(s.path, image.Exceptions); err != nil {

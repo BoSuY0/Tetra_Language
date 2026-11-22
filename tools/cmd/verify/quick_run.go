@@ -266,22 +266,23 @@ func quickCountTestNames(path string, raw []byte, counts map[string]int) bool {
 	}
 }
 
-func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot.Image) error {
+func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot.Image) (quickNamedCheckedInput, error) {
+	var unavailable quickNamedCheckedInput
 	if len(b.Tests) == 0 || image.RequireFull() != nil || image.GitTree != b.Tree {
-		return fmt.Errorf("sealed capture does not match the candidate Git tree")
+		return unavailable, fmt.Errorf("sealed capture does not match the candidate Git tree")
 	}
 	head, err := gitRead(ctx, root, nil, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil || strings.TrimSpace(string(head)) != b.Head {
-		return fmt.Errorf("sealed capture does not match the candidate commit")
+		return unavailable, fmt.Errorf("sealed capture does not match the candidate commit")
 	}
 	extra, err := gitRead(ctx, root, nil, "ls-files", "--others", "--ignored",
 		"--exclude-standard", "-z")
 	if err != nil || len(extra) != 0 {
-		return fmt.Errorf("sealed capture has unpinned ignored inputs or they could not be checked")
+		return unavailable, fmt.Errorf("sealed capture has unpinned ignored inputs or they could not be checked")
 	}
 	tree, err := readRepositoryTree(ctx, root, b.Tree)
 	if err != nil {
-		return err
+		return unavailable, err
 	}
 	entries := make(map[string]verifyfull.TreeEntry, len(tree.Entries))
 	for _, entry := range tree.Entries {
@@ -290,19 +291,21 @@ func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot
 	id := b.Tests[0].Package
 	graph, err := quickPackageGraph(ctx, root, []string{id}, entries)
 	if err != nil {
-		return fmt.Errorf("sealed Go metadata does not verify the inputs: %w", err)
+		return unavailable, fmt.Errorf("sealed Go metadata does not verify the inputs: %w", err)
 	}
 	pkg := graph.packages[id]
 	for _, test := range b.Tests {
 		if test.Package != id || !pkg.testFiles[test.File] ||
 			pkg.importPath != "tetra_language/"+strings.TrimPrefix(id, "./") {
-			return fmt.Errorf("changed test file is not active in the sealed package: %s", test.File)
+			return unavailable, fmt.Errorf("changed test file is not active in the sealed package: %s", test.File)
 		}
 	}
 	if scope, ok := quickModuleScopes[id]; ok {
-		return scope.verify(root, pkg, graph.listed, entries)
+		if err := scope.verify(root, pkg, graph.listed, entries); err != nil {
+			return unavailable, err
+		}
 	}
-	return nil
+	return b.checkedNamedInput(root, image, entries[b.Tests[0].File]), nil
 }
 
 func namedJobEnvironment(req spec, s *reservedSlot) []string {

@@ -178,7 +178,7 @@ func TestQuickRunCaptureAndOutcomeRequireExactEvidence(t *testing.T) {
 	}
 	root := t.TempDir()
 	for _, tc := range cases {
-		if err := binding.checkImage(t.Context(), root, tc.image); err == nil ||
+		if _, err := binding.checkImage(t.Context(), root, tc.image); err == nil ||
 			!strings.Contains(err.Error(), tc.error) {
 			t.Fatalf("capture %+v: %v", tc.image, err)
 		}

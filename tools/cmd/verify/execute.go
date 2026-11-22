@@ -30,10 +30,11 @@ import (
 )
 
 type job struct {
-	packagePath string
-	tests       []selector.Test
-	pattern     string
-	estimate    time.Duration
+	packagePath  string
+	tests        []selector.Test
+	pattern      string
+	estimate     time.Duration
+	checkedInput quickNamedCheckedInput
 }
 
 const quickWorkers = 4
@@ -317,7 +318,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 	if err != nil || resolved != telemetry {
 		return withError(results, fmt.Errorf("telemetry path is unavailable or contains a symlink"))
 	}
-	argv := []string{"go", "test", "-json", "-count=1", "-p=1", "-run", j.pattern, j.packagePath}
+	argv := namedJobArgv(j)
 	jobEnv := namedJobEnvironment(req, s)
 	reader, writer := io.Pipe()
 	events := make(chan error, 1)
@@ -429,7 +430,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 		RunKey: req.ID, Name: j.packagePath, Class: "interactive", Argv: argv, Dir: s.path,
 		Env: jobEnv, CompilerWeight: 1, Stdout: writer, Stderr: errFile,
 	}
-	out, runErr := services.EffectiveExecutor().Run(ctx, launch)
+	out, checkedInput, runErr := runNamedExecutor(ctx, req, j, launch, services.EffectiveExecutor())
 	if errors.Is(runErr, admission.ErrScopeUncertain) {
 		cancel()
 	}
@@ -482,7 +483,7 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 	rows := values(results)
 	var observation *quickNamedObservation
 	if !infra && ctx.Err() == nil {
-		observation = observeQuickNamedJob(req, j, launch, out, rows)
+		observation = observeQuickNamedJob(req, j, launch, out, rows, checkedInput)
 	}
 	return jobResult{quickObservation: observation, results: rows, infrastructure: infra, err: runErr}
 }

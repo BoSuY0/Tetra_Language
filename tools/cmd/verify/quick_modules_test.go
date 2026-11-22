@@ -96,7 +96,7 @@ func TestQuickRunReviewedModuleInputs(t *testing.T) {
 			b := quickRunBinding{Head: head, Tree: plan.HeadTree, Tests: tests}
 			image := slot.Image{GitTree: plan.HeadTree, Digest: "fixture",
 				Sealed: true, Level: slot.Full}
-			err = b.checkImage(t.Context(), root, image)
+			_, err = b.checkImage(t.Context(), root, image)
 			if tc.wantImage == "" && err != nil ||
 				tc.wantImage != "" && (err == nil || !strings.Contains(err.Error(), tc.wantImage)) {
 				t.Fatalf("metadata proof: got %v, want %q", err, tc.wantImage)

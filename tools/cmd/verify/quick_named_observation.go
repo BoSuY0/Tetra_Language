@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,7 +16,9 @@ import (
 
 	"tetra_language/internal/strictjson"
 	verifyexec "tetra_language/tools/internal/verify/exec"
+	verifyfull "tetra_language/tools/internal/verify/full"
 	"tetra_language/tools/internal/verify/ledger"
+	"tetra_language/tools/internal/verify/slot"
 )
 
 const (
@@ -24,27 +27,91 @@ const (
 )
 
 type quickNamedObservation struct {
-	Schema            string            `json:"schema"`
-	Run               string            `json:"run"`
-	Head              string            `json:"head"`
-	Tree              string            `json:"tree"`
-	PlannedID         string            `json:"planned_id"`
-	Package           string            `json:"package"`
-	Test              string            `json:"test"`
-	Argv              []string          `json:"argv"`
-	Directory         string            `json:"directory"`
-	LaunchSource      string            `json:"launch_source"`
-	Environment       map[string]string `json:"launch_environment_allowlist"`
-	ExitCode          int               `json:"executor_exit_code"`
-	StreamSHA256      string            `json:"results_sha256"`
-	StreamBytes       int64             `json:"results_size"`
-	Start             quickNamedEvent   `json:"named_start"`
-	Terminal          quickNamedEvent   `json:"named_terminal"`
-	TimeBasis         string            `json:"named_time_basis"`
-	Executable        string            `json:"exact_executable"`
-	ModuleClosure     string            `json:"module_closure"`
-	IndependentOrigin string            `json:"independent_observation_origin"`
-	ComparableTime    string            `json:"cross_arm_time_basis"`
+	Schema            string                   `json:"schema"`
+	Run               string                   `json:"run"`
+	Head              string                   `json:"head"`
+	Tree              string                   `json:"tree"`
+	PlannedID         string                   `json:"planned_id"`
+	Package           string                   `json:"package"`
+	Test              string                   `json:"test"`
+	Argv              []string                 `json:"argv"`
+	Directory         string                   `json:"directory"`
+	LaunchSource      string                   `json:"launch_source"`
+	Environment       map[string]string        `json:"launch_environment_allowlist"`
+	ExitCode          int                      `json:"executor_exit_code"`
+	StreamSHA256      string                   `json:"results_sha256"`
+	StreamBytes       int64                    `json:"results_size"`
+	Start             quickNamedEvent          `json:"named_start"`
+	Terminal          quickNamedEvent          `json:"named_terminal"`
+	TimeBasis         string                   `json:"named_time_basis"`
+	Executable        string                   `json:"exact_executable"`
+	ModuleClosure     string                   `json:"module_closure"`
+	IndependentOrigin string                   `json:"independent_observation_origin"`
+	ComparableTime    string                   `json:"cross_arm_time_basis"`
+	CheckedInput      *quickNamedInputIdentity `json:"checked_input,omitempty"`
+}
+
+type quickNamedInputIdentity struct {
+	Scope       string `json:"scope"`
+	TupleSHA256 string `json:"tuple_sha256"`
+}
+
+type quickNamedCheckedInput struct {
+	run, root, head, tree, testID, file string
+	identity                            quickNamedInputIdentity
+}
+
+func (b quickRunBinding) checkedNamedInput(root string, image slot.Image, entry verifyfull.TreeEntry) quickNamedCheckedInput {
+	if !b.ObserveNamed || len(b.Tests) != 1 {
+		return quickNamedCheckedInput{}
+	}
+	test := b.Tests[0]
+	if _, writable := image.Exceptions[test.File]; writable ||
+		len(entry.Path) > 4096 || string(entry.Path) != test.File || entry.Mode != "100644" {
+		return quickNamedCheckedInput{}
+	}
+	const scope = "sealed-candidate-git-named-test-file.v1"
+	raw := scope + "\x00" + string(entry.Path) + "\x00" + entry.Mode + "\x00" + entry.OID + "\x00"
+	sum := sha256.Sum256([]byte(raw))
+	return quickNamedCheckedInput{
+		root: root, head: b.Head, tree: image.GitTree, testID: test.ID(), file: test.File,
+		identity: quickNamedInputIdentity{Scope: scope, TupleSHA256: hex.EncodeToString(sum[:])},
+	}
+}
+
+func (checked quickNamedCheckedInput) attach(run string, jobs []job) {
+	if checked.identity.TupleSHA256 == "" || len(jobs) != 1 || len(jobs[0].tests) != 1 {
+		return
+	}
+	if t := jobs[0].tests[0]; t.ID() == checked.testID && t.File == checked.file {
+		checked.run = run
+		jobs[0].checkedInput = checked
+	}
+}
+
+func namedJobArgv(j job) []string {
+	return []string{"go", "test", "-json", "-count=1", "-p=1", "-run", j.pattern, j.packagePath}
+}
+
+func runNamedExecutor(ctx context.Context, req spec, j job, launch verifyexec.Job, executor verifyexec.Executor) (
+	verifyexec.Outcome, quickNamedInputIdentity, error,
+) {
+	var supplied quickNamedInputIdentity
+	if checked, b := j.checkedInput, req.Options.QuickRun; checked.identity.TupleSHA256 != "" &&
+		b != nil && b.ObserveNamed && req.Options.Fresh && len(b.Tests) == 1 && len(j.tests) == 1 {
+		test := b.Tests[0]
+		if checked.run != "" && checked.run == req.ID && checked.run == launch.RunKey &&
+			checked.root == launch.Dir && checked.head == b.Head && checked.tree == b.Tree &&
+			checked.testID == test.ID() && checked.file == test.File &&
+			j.tests[0].ID() == test.ID() && j.tests[0].File == test.File &&
+			test.Package == launch.Name && j.packagePath == test.Package &&
+			quickRunName.MatchString(test.Name) && test.Name != "TestMain" &&
+			j.pattern == "^("+test.Name+")$" && slices.Equal(launch.Argv, namedJobArgv(j)) {
+			supplied = checked.identity
+		}
+	}
+	outcome, err := executor.Run(ctx, launch)
+	return outcome, supplied, err
 }
 
 type quickNamedEvent struct {
@@ -56,7 +123,7 @@ type quickNamedEvent struct {
 }
 
 func observeQuickNamedJob(req spec, j job, launch verifyexec.Job, outcome verifyexec.Outcome,
-	rows []ledger.Result,
+	rows []ledger.Result, checkedInput quickNamedInputIdentity,
 ) *quickNamedObservation {
 	b := req.Options.QuickRun
 	if b == nil || !b.ObserveNamed || !req.Options.Fresh || len(b.Tests) != 1 || len(j.tests) != 1 ||
@@ -90,7 +157,7 @@ func observeQuickNamedJob(req spec, j job, launch verifyexec.Job, outcome verify
 			env[name] = val
 		}
 	}
-	return &quickNamedObservation{
+	observation := &quickNamedObservation{
 		Schema: "tetra.verify.quick-named-observation.v1", Run: req.ID, Head: b.Head, Tree: b.Tree,
 		PlannedID: test.ID(), Package: "tetra_language/" + pkg, Test: test.Name,
 		Argv: slices.Clone(launch.Argv), Directory: launch.Dir, LaunchSource: "local-executor-job",
@@ -98,6 +165,11 @@ func observeQuickNamedJob(req spec, j job, launch verifyexec.Job, outcome verify
 		Executable: "unavailable", ModuleClosure: "unavailable",
 		IndependentOrigin: "unavailable", ComparableTime: "unavailable",
 	}
+	if checkedInput.TupleSHA256 != "" {
+		observation.Schema = "tetra.verify.quick-named-observation.v2"
+		observation.CheckedInput = &checkedInput
+	}
+	return observation
 }
 
 func (obs *quickNamedObservation) retain(dir string, written *os.File) error {
