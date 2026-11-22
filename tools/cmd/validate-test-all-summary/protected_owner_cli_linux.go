@@ -166,16 +166,9 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 	}
 	defer scratch.Close()
 
-	verifier := githubCLIAttestationVerifier{Scratch: policy.Verifier.ScratchRoot,
-		ExecutableSHA256: policy.Verifier.ExecutableSHA256, TrustedRootSHA256: policy.Verifier.TrustedRootSHA256}
-	verifier.Executable, err = readBoundedRetainedOriginal(root, "gh", githubCLIVerifierLimit)
-	if err != nil || len(verifier.Executable) == 0 || providerWitnessDigest(verifier.Executable) != verifier.ExecutableSHA256 {
-		return incomplete("offline verifier bytes are absent or do not match the independent policy")
-	}
-	verifier.TrustedRoot, err = readRetainedOriginal(root, "trusted_root.jsonl")
-	if err != nil || providerWitnessDigest(verifier.TrustedRoot) != verifier.TrustedRootSHA256 ||
-		!validGitHubCLITrustedRoot(verifier.TrustedRoot) {
-		return incomplete("trusted root bytes are absent, unsupported or do not match the independent policy")
+	verifier, err := loadProtectedOwnerVerifier(root, policy.Verifier)
+	if err != nil {
+		return incomplete(err.Error())
 	}
 	var arms [2]retainedOwnerShadowArm
 	var armGaps [2][]string
@@ -237,15 +230,39 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 }
 
 func decodeProtectedOwnerPolicy(raw []byte, policy *protectedOwnerPolicy) bool {
-	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 12, MaxArrayItems: 16_000,
-		MaxObjectKeys: 32, MaxValues: 400_000, MaxStringBytes: 4096}
-	if strictjson.Decode(raw, policy, limits) != nil ||
+	if !decodeProtectedOwnerConfig(raw, policy) ||
 		!(policy.Schema == protectedOwnerPolicySchema && policy.NamedGo == nil ||
 			policy.Schema == protectedOwnerPolicyV2Schema && policy.NamedGo != nil) ||
 		policy.Current.Scope.Units == nil || policy.Candidate.Scope.Units == nil {
 		return false
 	}
-	canonical, err := json.Marshal(policy)
+	return protectedOwnerExactConfig(raw, policy)
+}
+
+func loadProtectedOwnerVerifier(root *os.Root, pins protectedOwnerVerifier) (githubCLIAttestationVerifier, error) {
+	verifier := githubCLIAttestationVerifier{Scratch: pins.ScratchRoot,
+		ExecutableSHA256: pins.ExecutableSHA256, TrustedRootSHA256: pins.TrustedRootSHA256}
+	var err error
+	verifier.Executable, err = readBoundedRetainedOriginal(root, "gh", githubCLIVerifierLimit)
+	if err != nil || len(verifier.Executable) == 0 || providerWitnessDigest(verifier.Executable) != verifier.ExecutableSHA256 {
+		return verifier, errors.New("offline verifier bytes are absent or do not match the independent policy")
+	}
+	verifier.TrustedRoot, err = readRetainedOriginal(root, "trusted_root.jsonl")
+	if err != nil || providerWitnessDigest(verifier.TrustedRoot) != verifier.TrustedRootSHA256 ||
+		!validGitHubCLITrustedRoot(verifier.TrustedRoot) {
+		return verifier, errors.New("trusted root bytes are absent, unsupported or do not match the independent policy")
+	}
+	return verifier, nil
+}
+
+func decodeProtectedOwnerConfig(raw []byte, dst any) bool {
+	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 12, MaxArrayItems: 16_000,
+		MaxObjectKeys: 32, MaxValues: 400_000, MaxStringBytes: 4096}
+	return strictjson.Decode(raw, dst, limits) == nil
+}
+
+func protectedOwnerExactConfig(raw []byte, value any) bool {
+	canonical, err := json.Marshal(value)
 	if err != nil {
 		return false
 	}
