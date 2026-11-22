@@ -350,6 +350,11 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		}
 	}
 
+	if smokeRefs != nil {
+		row := rows[protectedV3Key{ID: protectedHostSmokeStep}]
+		smokeRefs.logIndexed = row.Log != nil && row.Log.Name != "" && row.Log.SHA256 != ""
+		smokeRefs.reportIndexed = row.Smoke != nil && row.Smoke.Name != "" && row.Smoke.SHA256 != ""
+	}
 	budget := 64 << 20
 	readLimited := func(ref retainedOriginalRef, limit int64) ([]byte, bool) {
 		if ref.StoredAs == "" || ctx.Err() != nil || budget <= 0 {

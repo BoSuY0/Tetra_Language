@@ -59,16 +59,24 @@ type retainedHostSmokeFailureRefs struct {
 	PrimaryFailure   *retainedHostSmokeTerminalRef `json:"primary_failure,omitempty"`
 	Log              *retainedHostSmokeObjectRef   `json:"log,omitempty"`
 	Report           *retainedHostSmokeObjectRef   `json:"report,omitempty"`
+	logIndexed       bool
+	reportIndexed    bool
+}
+
+type protectedHostSmokeArtifactAvailability struct {
+	Log    string `json:"log"`
+	Report string `json:"report"`
 }
 
 type protectedHostSmokeFailureHandoff struct {
-	Schema      string                       `json:"schema"`
-	Role        string                       `json:"role"`
-	Identity    protectedV3WireIdentity      `json:"identity"`
-	Unit        string                       `json:"unit"`
-	IndexSHA256 string                       `json:"index_sha256"`
-	Originals   retainedHostSmokeFailureRefs `json:"originals"`
-	Unverified  []string                     `json:"unverified,omitempty"`
+	Schema       string                                  `json:"schema"`
+	Role         string                                  `json:"role"`
+	Identity     protectedV3WireIdentity                 `json:"identity"`
+	Unit         string                                  `json:"unit"`
+	IndexSHA256  string                                  `json:"index_sha256"`
+	Originals    retainedHostSmokeFailureRefs            `json:"originals"`
+	Unverified   []string                                `json:"unverified,omitempty"`
+	Availability *protectedHostSmokeArtifactAvailability `json:"availability,omitempty"`
 }
 
 func runProtectedHostSmokeObservation(args []string, out, diagnostic io.Writer) int {
@@ -78,7 +86,7 @@ func runProtectedHostSmokeObservation(args []string, out, diagnostic io.Writer) 
 func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer, attester githubOfflineAttester) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprintln(out, "Usage: observe-protected-host-smoke --policy-root DIR --policy-sha256 SHA256 "+
-			"[--failure-handoff]")
+			"[--failure-handoff | --failure-handoff-v2]")
 		fmt.Fprintln(out, "Read one already-retained stock host-smoke role; no workload, peer, parity or passing gate.")
 		return 0
 	}
@@ -101,10 +109,13 @@ func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
 	flags.Func("policy-root", "private directory holding the independent role policy", set(&policyPath))
 	flags.Func("policy-sha256", "independent SHA-256 of policy.json", set(&pin))
 	handoff := flags.Bool("failure-handoff", false, "include verified references for an already-qualified failure")
+	availability := flags.Bool("failure-handoff-v2", false, "include closed-index availability for a qualified failure")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || policyPath == "" || pin == "" {
 		result.Gaps = []string{"the independent policy root and digest are required"}
+	} else if *handoff && *availability {
+		result.Gaps = []string{"select only one failure handoff version"}
 	} else {
-		observeProtectedHostSmoke(context.Background(), policyPath, pin, attester, *handoff, &result)
+		observeProtectedHostSmoke(context.Background(), policyPath, pin, attester, *handoff, *availability, &result)
 	}
 	if err := json.NewEncoder(out).Encode(result); err != nil {
 		fmt.Fprintln(diagnostic, "write protected host-smoke observation failed")
@@ -117,7 +128,7 @@ func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
 }
 
 func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester githubOfflineAttester,
-	handoff bool, result *protectedHostSmokeReport,
+	handoff, availability bool, result *protectedHostSmokeReport,
 ) {
 	unavailable := func(reason string) { result.Gaps = append(result.Gaps, reason) }
 	if !protectedSHA256(pin) {
@@ -204,7 +215,7 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 		return
 	}
 	var refs *retainedHostSmokeFailureRefs
-	if handoff {
+	if handoff || availability {
 		refs = &retainedHostSmokeFailureRefs{}
 	}
 	arm, scoped, err := openRetainedShadowArmWithSmokeRefs(ctx, source, refs)
@@ -256,6 +267,13 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 			if refs.Report == nil {
 				detail.Unverified = append(detail.Unverified, "report")
 			}
+			if availability {
+				detail.Schema = "tetra.test-all.protected-host-smoke-failure-handoff.v2"
+				detail.Availability = &protectedHostSmokeArtifactAvailability{
+					Log:    hostSmokeArtifactAvailability(refs.Log, refs.logIndexed),
+					Report: hostSmokeArtifactAvailability(refs.Report, refs.reportIndexed),
+				}
+			}
 			result.FailureHandoff = detail
 		}
 	case row.state == "passed":
@@ -263,6 +281,16 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 	default:
 		unavailable("no qualified stock host-smoke terminal and report")
 	}
+}
+
+func hostSmokeArtifactAvailability(verified *retainedHostSmokeObjectRef, indexed bool) string {
+	if verified != nil {
+		return "verified"
+	}
+	if indexed {
+		return "bound_not_verified"
+	}
+	return "not_indexed"
 }
 
 func protectedHostSmokeScope(cfg protectedOwnerArm) bool {
