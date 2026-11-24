@@ -139,6 +139,14 @@ func openLocalDirectNamedGoDir(parent int, path string, store bool) (int, error)
 }
 
 func readLocalDirectNamedGoLeaf(dir int, name string, limit int64) ([]byte, error) {
+	return readLocalDirectNamedGoLeafWithSeal(dir, name, limit, false)
+}
+
+func readLocalDirectNamedGoSealedLeaf(dir int, name string, limit int64) ([]byte, error) {
+	return readLocalDirectNamedGoLeafWithSeal(dir, name, limit, true)
+}
+
+func readLocalDirectNamedGoLeafWithSeal(dir int, name string, limit int64, sealed bool) ([]byte, error) {
 	if !retainedOriginalFilename(name) {
 		return nil, errors.New("invalid direct named Go leaf")
 	}
@@ -149,7 +157,7 @@ func readLocalDirectNamedGoLeaf(dir int, name string, limit int64) ([]byte, erro
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG ||
+	if unix.Fstat(fd, &st) != nil || (sealed && st.Mode&0o7777 != 0o400) || st.Mode&unix.S_IFMT != unix.S_IFREG ||
 		st.Uid != uint32(os.Geteuid()) || st.Mode&0o077 != 0 || st.Nlink != 1 || st.Size < 0 || st.Size > limit {
 		return nil, errors.New("direct named Go leaf is not a bounded, private, single-link owner file")
 	}

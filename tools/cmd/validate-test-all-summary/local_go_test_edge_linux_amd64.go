@@ -18,7 +18,7 @@ var localGoEdgeGitOID = regexp.MustCompile("^[0-9a-f]{40}$")
 
 func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 	const usage = "usage: validate-test-all-summary read-local-go-test-edge " +
-		"--role in-package|external-only|mixed-external|test-only-external " +
+		"--role in-package|external-only|mixed-external|test-only-external|test-only-in-package-module " +
 		"--owner-root ABS_DIR --expected-scope ABS_FILE --scope-sha256 SHA256"
 	opts := map[string]string{"--role": "", "--owner-root": "", "--expected-scope": "", "--scope-sha256": ""}
 	if len(args) != 2*len(opts) {
@@ -45,6 +45,7 @@ func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 		verify, scopeRole = gotestedge.VerifyMixedExternal, "mixed-external-test"
 	case "test-only-external":
 		verify, scopeRole = gotestedge.VerifyTestOnlyExternal, "test-only-external-test"
+	case moduleEdgeRole:
 	default:
 		fmt.Fprintln(diagnostic, usage)
 		return 2
@@ -54,6 +55,9 @@ func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 		!protectedSHA256(scopeSHA) || protectedOwnerContains(ownerPath, scopePath) {
 		fmt.Fprintln(diagnostic, usage)
 		return 2
+	}
+	if role == moduleEdgeRole {
+		return readLocalModuleTestEdge(ownerPath, scopePath, scopeSHA, out, diagnostic)
 	}
 	raw, pins, ok := readLocalGoEdgeScope(scopePath, scopeSHA, scopeRole)
 	if !ok {
