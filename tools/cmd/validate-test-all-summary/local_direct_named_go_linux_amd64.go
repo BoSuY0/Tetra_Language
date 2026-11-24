@@ -22,7 +22,15 @@ type localDirectNamedGoSpan struct {
 }
 
 func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
-	const usage = "usage: validate-test-all-summary read-local-direct-named-go --owner-root ABS_DIR " +
+	archived := len(args) > 0 && args[0] == "--archive=swo439"
+	if archived {
+		args = args[1:]
+	}
+	command := "read-local-direct-named-go"
+	if archived {
+		command += " --archive=swo439"
+	}
+	usage := "usage: validate-test-all-summary " + command + " --owner-root ABS_DIR " +
 		"--expected-scope ABS_FILE --scope-sha256 SHA256 --receipt-bytes N --receipt-sha256 SHA256"
 	opts := map[string]string{
 		"--owner-root": "", "--expected-scope": "", "--scope-sha256": "", "--receipt-bytes": "", "--receipt-sha256": "",
@@ -50,6 +58,9 @@ func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
 		return 2
 	}
 
+	if archived {
+		return readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA, pin, out, diagnostic)
+	}
 	expected, ok := readLocalDirectNamedGoScope(scopePath, scopeSHA)
 	if !ok {
 		fmt.Fprintln(diagnostic, "direct named Go original unavailable: independent scope is absent or invalid")

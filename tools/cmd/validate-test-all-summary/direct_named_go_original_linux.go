@@ -135,18 +135,22 @@ func directNamedGoStreamComplete(stdout []byte) bool {
 }
 
 func directNamedGoEvent(stdout []byte, scope directNamedGoScope) *directNamedGoTerminal {
+	return directNamedGoEventFor(stdout, scope.ImportPath, scope.Test)
+}
+
+func directNamedGoEventFor(stdout []byte, importPath, test string) *directNamedGoTerminal {
 	facts, _, complete := scanCanonicalGoStream(bytes.NewReader(stdout))
-	pkg := facts[scope.ImportPath]
+	pkg := facts[importPath]
 	if !complete || len(facts) != 1 || pkg == nil || pkg.cached || len(pkg.tests) != 1 {
 		return nil
 	}
-	named := pkg.tests[scope.Test]
+	named := pkg.tests[test]
 	if named == nil || !named.complete() || named.length < 1 || named.length > directNamedGoSpanLimit {
 		return nil
 	}
 	line := stdout[named.offset : named.offset+int64(named.length)]
 	return &directNamedGoTerminal{
-		Action: named.action, Package: scope.ImportPath, Test: scope.Test, Offset: named.offset,
+		Action: named.action, Package: importPath, Test: test, Offset: named.offset,
 		Pin: directNamedGoBytes(line), Raw: bytes.Clone(line),
 	}
 }
