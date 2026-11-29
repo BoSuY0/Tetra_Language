@@ -25,7 +25,8 @@ def signal_child(fd, signum):
         pass
 
 
-def checked_teardown(scratch, run_key, keeper_pid, before_deadline, boot=None):
+def checked_teardown(scratch, run_key, keeper_pid, before_deadline, boot=None, *,
+                     start_ns=START, limit_ns=LIMIT):
     scratch = Path(scratch)
     raw = (scratch / "scope-teardown.json").read_bytes()
     cleanup = json.loads(raw)
@@ -66,10 +67,10 @@ def checked_teardown(scratch, run_key, keeper_pid, before_deadline, boot=None):
             and scope_terminal["anchor"] == original_anchor
             and original_anchor["cgroup"] == group + "/anchor"
             and cleanup["control_cpus"] and cleanup["cold_start_ns"] == custody["cold_start_ns"]
-            == proof["cold_start_ns"] == START
+            == proof["cold_start_ns"] == start_ns
             and cleanup["deadline_ns"] == custody["deadline_ns"]
-            == proof["deadline_ns"] == START + LIMIT
-            and START <= custody["admitted_ns"] == proof["admitted_ns"]
+            == proof["deadline_ns"] == start_ns + limit_ns
+            and start_ns <= custody["admitted_ns"] == proof["admitted_ns"]
             <= scope_terminal["started_ns"] <= scope_terminal["ended_ns"]):
         raise ValueError("owned exact scope removal and reaping were not proved")
     if not (verifier["reaped"] and type(verifier["wait_status"]) is int
@@ -84,7 +85,7 @@ def checked_teardown(scratch, run_key, keeper_pid, before_deadline, boot=None):
     if before_deadline and not (boot is not None and boot["proof_sha256"] == proof_digest
                                 and cleanup["acknowledged"] and verifier["wait_status"] == 0
                                 and scope_terminal["scope_launcher_wait_status"] == 0
-                                and cleanup["ended_ns"] <= START + LIMIT):
+                                and cleanup["ended_ns"] <= start_ns + limit_ns):
         raise ValueError("exact custody did not complete successfully on the original clock")
     return raw
 
@@ -117,6 +118,63 @@ def source_commit(root):
     return head
 
 
+def launch_keeper(root, scratch, adapter, start_ns, limit_ns, mode=""):
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise ValueError("checked exact cleanup authority is unavailable")
+    output = Path(scratch) / "run-path"
+    source = source_commit(root)
+    data = adapter.read_bytes()
+    if not 0 < len(data) <= 1 << 20:
+        raise ValueError("exact keeper source is not bounded")
+    source_fd = os.memfd_create("tetra-exact-keeper", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        with os.fdopen(os.dup(source_fd), "wb") as stream:
+            stream.write(data)
+        fcntl.fcntl(source_fd, fcntl.F_ADD_SEALS,
+                    fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        run_key = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + "-" + secrets.token_hex(8)
+        args = ["/usr/bin/python3", "-I", "-B", f"/proc/self/fd/{source_fd}",
+                str(root), scratch, run_key, source, str(start_ns),
+                str(start_ns + limit_ns), str(output)]
+        if mode:
+            args.append(mode)
+        remaining = (start_ns + limit_ns - time.monotonic_ns()) / 1e9
+        if remaining <= 0:
+            return 124, run_key, None
+        process = subprocess.Popen(args, cwd=root, start_new_session=True, pass_fds=(source_fd,))
+        fd = os.pidfd_open(process.pid)
+        try:
+            code = process.wait(timeout=remaining)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            signal_child(fd, signal.SIGTERM)
+            try:
+                process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                signal_child(fd, signal.SIGKILL)
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    print(f"exact timeout, keeper reap unproved; receipts: {scratch}",
+                          file=sys.stderr)
+                    return 2, run_key, process.pid
+            try:
+                checked_teardown(scratch, run_key, process.pid, False,
+                                 start_ns=start_ns, limit_ns=limit_ns)
+            except (OSError, ValueError, LookupError, TypeError) as error:
+                print(f"exact timeout, teardown unproved: {error}; receipts: {scratch}",
+                      file=sys.stderr)
+                return 2, run_key, process.pid
+            print(f"exact timeout, keeper and verifier reaped and owned scope gone: {scratch}",
+                  file=sys.stderr)
+            return 124, run_key, process.pid
+        finally:
+            os.close(fd)
+    finally:
+        os.close(source_fd)
+    return code, run_key, process.pid
+
+
 def run() -> int:
     if sys.argv[1:] != ["--cold-exact"]:
         print("verify full --cold-exact cannot be combined with other options", file=sys.stderr)
@@ -146,57 +204,9 @@ def run() -> int:
         for problem in problems:
             print(f"verify exact cold incomplete: {problem}", file=sys.stderr)
         return 4
-    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
-        raise ValueError("checked exact cleanup authority is unavailable")
     scratch = tempfile.mkdtemp(prefix="verify-exact-launch-", dir=root / ".cache")
     output = Path(scratch) / "run-path"
-    source = source_commit(root)
-    data = adapter.read_bytes()
-    if not 0 < len(data) <= 1 << 20:
-        raise ValueError("exact keeper source is not bounded")
-    source_fd = os.memfd_create("tetra-exact-keeper", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
-    try:
-        with os.fdopen(os.dup(source_fd), "wb") as stream:
-            stream.write(data)
-        fcntl.fcntl(source_fd, fcntl.F_ADD_SEALS,
-                    fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
-                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
-        run_key = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + "-" + secrets.token_hex(8)
-        args = ["/usr/bin/python3", "-I", "-B", f"/proc/self/fd/{source_fd}",
-                str(root), scratch, run_key, source, str(START),
-                str(START + LIMIT), str(output)]
-        remaining = (START + LIMIT - time.monotonic_ns()) / 1e9
-        if remaining <= 0:
-            return 124
-        process = subprocess.Popen(args, cwd=root, start_new_session=True, pass_fds=(source_fd,))
-        fd = os.pidfd_open(process.pid)
-        try:
-            code = process.wait(timeout=remaining)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            signal_child(fd, signal.SIGTERM)
-            try:
-                process.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                signal_child(fd, signal.SIGKILL)
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    print(f"exact timeout, keeper reap unproved; receipts: {scratch}",
-                          file=sys.stderr)
-                    return 2
-            try:
-                checked_teardown(scratch, run_key, process.pid, False)
-            except (OSError, ValueError, LookupError, TypeError) as error:
-                print(f"exact timeout, teardown unproved: {error}; receipts: {scratch}",
-                      file=sys.stderr)
-                return 2
-            print(f"exact timeout, keeper and verifier reaped and owned scope gone: {scratch}",
-                  file=sys.stderr)
-            return 124
-        finally:
-            os.close(fd)
-    finally:
-        os.close(source_fd)
+    code, run_key, keeper_pid = launch_keeper(root, scratch, adapter, START, LIMIT)
     if code != 0:
         print(f"exact refusal: retained custody receipts in {scratch}", file=sys.stderr)
         return code if code > 0 else 128 - code
@@ -221,7 +231,7 @@ def run() -> int:
     if scopes["compiler_ledger_sha256"] != evidence["compiler_ledger_sha256"] or (
             scopes["compiler_inventory_sha256"] != evidence["compiler_inventory_sha256"]):
         raise ValueError("metered compiler ledger digest does not match the exact receipt")
-    raw_cleanup = checked_teardown(scratch, run_key, process.pid, True, boot)
+    raw_cleanup = checked_teardown(scratch, run_key, keeper_pid, True, boot)
     if not (result["complete"] and result["cold"] and result["everything_ran_fresh"]
             and result["exact_profile_sha256"] == hashlib.sha256(profile_bytes).hexdigest()
             and result["exact_final_controls"] == [

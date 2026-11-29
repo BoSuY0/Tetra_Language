@@ -65,6 +65,9 @@ func run(args []string) int {
 	if len(args) != 0 && args[0] == "_exact_keeper" {
 		return runExactKeeper(args[1:])
 	}
+	if len(args) != 0 && args[0] == "_exact_keeper_control" {
+		return runExactKeeperControl(args[1:])
+	}
 	if len(args) != 0 && args[0] == "_exact_capture_worker" {
 		return runExactCaptureWorker(args[1:])
 	}

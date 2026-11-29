@@ -67,7 +67,7 @@ func exactKeeperSHA(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func exactKeeperInputs(args []string, policy *exactKeeperPolicy) (
+func exactKeeperInputs(args []string, policy *exactKeeperPolicy, mode string) (
 	admission.ExactMeterSpec, admission.ExactBootstrapExpected, error,
 ) {
 	var spec admission.ExactMeterSpec
@@ -92,13 +92,23 @@ func exactKeeperInputs(args []string, policy *exactKeeperPolicy) (
 		end <= now.Nano() || end-start != int64(300*time.Second) {
 		return spec, expected, errors.New("invalid original exact keeper clock")
 	}
-	policyRaw, err := os.ReadFile(filepath.Join(root, "scripts/ci/test-exact-admission.json"))
-	if err != nil {
-		return spec, expected, err
+	var policyRaw []byte
+	if mode == "" {
+		data, err := os.ReadFile(filepath.Join(root, "scripts/ci/test-exact-admission.json"))
+		if err != nil {
+			return spec, expected, err
+		}
+		policyRaw = data
 	}
 	profile, err := os.ReadFile(filepath.Join(root, "scripts/ci/test-exact-cold.json"))
 	if err != nil {
 		return spec, expected, err
+	}
+	if mode != "" {
+		policyRaw, err = readKeeperControlPolicy(root, scratch, mode, profile)
+		if err != nil {
+			return spec, expected, err
+		}
 	}
 	keeper, err := os.ReadFile(filepath.Join(root, "scripts/ci/verify-exact-keeper.py"))
 	if err != nil {
@@ -137,12 +147,16 @@ func exactKeeperInputs(args []string, policy *exactKeeperPolicy) (
 	boot := policy.Bootstrap
 	command := exactKeeperHash(append(append([]string{root, boot.GoSHA256}, argv...), env...)...)
 	keeperSHA := exactKeeperSHA(keeper)
+	binding := []string{root, scratch, run, source, args[4], args[5],
+		exactKeeperSHA(policyRaw), exactKeeperSHA(profile), keeperSHA, command}
+	if mode != "" {
+		binding = append(binding, mode)
+	}
 	expected = admission.ExactBootstrapExpected{
 		RunKey: run, Job: exactBootstrapJob, Lane: boot.Lane, KeeperSourceSHA256: keeperSHA,
 		CommandSHA256: command, ColdStartNS: start, DeadlineNS: end, Weight: boot.Weight,
 		MemoryMiB: boot.MemoryMiB, JobCPUCapUsec: boot.JobCPUCapUsec,
-		RunBindingSHA256: exactKeeperHash(root, scratch, run, source, args[4], args[5],
-			exactKeeperSHA(policyRaw), exactKeeperSHA(profile), keeperSHA, command),
+		RunBindingSHA256: exactKeeperHash(binding...),
 	}
 	return spec, expected, nil
 }
@@ -173,14 +187,14 @@ func checkExactControlAffinity(mask string) error {
 }
 
 func runExactKeeper(args []string) int {
-	if err := exactKeeperHandoff(args, exactKeeperWiring{}); err != nil {
+	if err := exactKeeperHandoff(args, exactKeeperWiring{}, ""); err != nil {
 		fmt.Fprintln(os.Stderr, "verify exact keeper:", err)
 		return 4
 	}
 	return 2
 }
 
-func exactKeeperHandoff(args []string, wiring exactKeeperWiring) (returnErr error) {
+func exactKeeperHandoff(args []string, wiring exactKeeperWiring, mode string) (returnErr error) {
 	if len(args) != 14 {
 		return errors.New("exact keeper requires one launch identity and seven custody descriptors")
 	}
@@ -206,13 +220,13 @@ func exactKeeperHandoff(args []string, wiring exactKeeperWiring) (returnErr erro
 		files[i] = os.NewFile(uintptr(fd), fmt.Sprintf("exact-keeper-%d", i))
 	}
 	var policy exactKeeperPolicy
-	spec, expected, err := exactKeeperInputs(args, &policy)
+	spec, expected, err := exactKeeperInputs(args, &policy, mode)
 	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if wiring.compiler == nil || wiring.replay == nil || wiring.capture == nil {
+	if mode == "" && (wiring.compiler == nil || wiring.replay == nil || wiring.capture == nil) {
 		return errors.New("exact compiler, replay and profile authority are not installed")
 	}
 	var now unix.Timespec
@@ -226,6 +240,9 @@ func exactKeeperHandoff(args []string, wiring exactKeeperWiring) (returnErr erro
 	lease := admission.ExactBootstrapLease{Control: files[0], Scope: files[1],
 		Payload: files[2], Leaf: files[3], KeeperSource: files[4], Proof: files[5],
 		Verifier: files[6], Expected: expected}
+	if mode != "" {
+		return exactKeeperControl(ctx, args[1], spec, lease, mode)
+	}
 	capture := wiring.capture
 	capture.root, capture.scratch, capture.runKey, capture.commit =
 		args[0], args[1], expected.RunKey, args[3]

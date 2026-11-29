@@ -8,6 +8,7 @@ import re
 import select
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -21,6 +22,7 @@ CLONE_INTO_CGROUP = 1 << 33
 SYS_CLONE3_AMD64 = 435
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 SEALS = fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL
+CONTROL_MODES = ("keeper-control", "keeper-control-late-failure")
 
 ANCHOR = r"""
 import os, select, sys, time
@@ -348,7 +350,36 @@ def atomic_receipt(path, data):
     return hashlib.sha256(raw).hexdigest()
 
 
-def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
+def read_control_policy(root, scratch, mode, profile_raw):
+    if (mode not in CONTROL_MODES
+            or not scratch.name.startswith("verify-exact-keeper-control-")
+            or scratch.resolve(strict=True) != scratch
+            or os.path.lexists(root / "scripts/ci/test-exact-admission.json")):
+        raise ValueError("invalid test-only keeper control")
+    profile = json.loads(profile_raw)
+    if not isinstance(profile, dict):
+        raise ValueError("invalid exact cold profile")
+    unresolved = profile.get("unresolved")
+    if (profile.get("schema") != "tetra.verify.exact-cold.v1"
+            or not isinstance(unresolved, list) or not unresolved):
+        raise ValueError("keeper control requires an unresolved production profile")
+    directory = scratch.lstat()
+    if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != os.geteuid()
+            or stat.S_IMODE(directory.st_mode) != 0o700):
+        raise ValueError("keeper control requires a private owned directory")
+    fd = os.open(scratch / "keeper-control-policy.json",
+                 os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 32768:
+            raise ValueError("keeper control policy must be a small regular file")
+        raw = stream.read(32769)
+        if len(raw) != info.st_size:
+            raise ValueError("keeper control policy changed while reading")
+    return raw
+
+
+def keep(source_fd, root, scratch, run, source, start, deadline, run_path, mode=""):
     if not 0 < start < time.monotonic_ns() < deadline or deadline - start != 300_000_000_000:
         raise ValueError("keeper did not receive the original cold clock")
     if (not re.fullmatch(r"[0-9]{8}T[0-9]{6}-[0-9a-f]{16}", run) or
@@ -357,8 +388,10 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
     root, scratch = Path(root), Path(scratch)
     if scratch.parent != root / ".cache" or run_path != str(scratch / "run-path"):
         raise ValueError("invalid exact launch paths")
-    policy_bytes = (root / "scripts/ci/test-exact-admission.json").read_bytes()
+    policy_bytes = None if mode else (root / "scripts/ci/test-exact-admission.json").read_bytes()
     profile = (root / "scripts/ci/test-exact-cold.json").read_bytes()
+    if mode:
+        policy_bytes = read_control_policy(root, scratch, mode, profile)
     policy = json.loads(policy_bytes)
     spec_raw = policy["meter_spec_json"]
     spec = json.loads(spec_raw)
@@ -377,6 +410,15 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
         raise ValueError("exact control affinity was not installed")
     lane, weight, memory_mib, cap = (boot[key] for key in
                                     ("lane", "weight", "memory_mib", "cpu_cap_usec"))
+    if mode:
+        expected_lanes = {"keeper-work": "work", "keeper-quiet": "quiet",
+                          "keeper-quiet-reserve-1": "quiet", "keeper-quiet-reserve-2": "quiet"}
+        declared = {item["id"]: item["phase"] for item in spec["lanes"]}
+        if (declared != expected_lanes or len(spec["lanes"]) != len(expected_lanes) or
+                spec["max_jobs"] != 1 or spec["max_reservation_weight"] != 1 or
+                spec["memory_hint_limit_bytes"] < 32 << 20 or
+                lane != "keeper-work" or weight != 1):
+            raise ValueError("keeper control needs its fixed inert roster and scope plan")
     total = spec["total_cpu_budget_seconds"] * 1e6
     if (not 1 <= spec["max_reservation_weight"] <= 4 or
             not 0 < weight <= spec["max_reservation_weight"] or spec["max_jobs"] < 1 or
@@ -404,7 +446,8 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
     source_sha = hashlib.sha256(os.pread(source_fd, 1 << 20, 0)).hexdigest()
     binding = digest(str(root), str(scratch), run, source, str(start), str(deadline),
                      hashlib.sha256(policy_bytes).hexdigest(),
-                     hashlib.sha256(profile).hexdigest(), source_sha, command_sha)
+                     hashlib.sha256(profile).hexdigest(), source_sha, command_sha,
+                     *((mode,) if mode else ()))
     uid = os.geteuid()
     scope = (CGROUP / "user.slice" / f"user-{uid}.slice" / f"user@{uid}.service" /
              "app.slice" / f"tetraverify-exact-{run.replace('-', '')}.scope")
@@ -514,7 +557,8 @@ def keep(source_fd, root, scratch, run, source, start, deadline, run_path):
             control.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
             fds = (child.fileno(), *handles[:3], source_fd, proof_fd, binary_fd)
             executable = f"/proc/self/fd/{binary_fd}"
-            launch = [executable, "_exact_keeper", str(root), str(scratch), run, source,
+            entry = ["_exact_keeper_control", mode] if mode else ["_exact_keeper"]
+            launch = [executable, *entry, str(root), str(scratch), run, source,
                       str(start), str(deadline), run_path, *(str(fd) for fd in fds)]
             deadline_timeout(deadline)
             verifier = subprocess.Popen(launch, cwd=root, pass_fds=fds,
@@ -584,8 +628,11 @@ if __name__ == "__main__":
             raise ValueError("exact keeper source is not sealed")
         os.set_inheritable(fd, False)
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(124))
-        root, scratch, run, source, start, deadline, output = sys.argv[1:]
-        sys.exit(keep(fd, root, scratch, run, source, int(start), int(deadline), output))
+        root, scratch, run, source, start, deadline, output, *control = sys.argv[1:]
+        if len(control) > 1 or control and control[0] not in CONTROL_MODES:
+            raise ValueError("invalid explicit keeper control mode")
+        sys.exit(keep(fd, root, scratch, run, source, int(start), int(deadline), output,
+                      control[0] if control else ""))
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(f"verify exact keeper: {error}", file=sys.stderr)
         sys.exit(2)
