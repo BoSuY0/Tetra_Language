@@ -1,0 +1,335 @@
+module swo84_counter_v2.counter
+
+import lib.core.morph as morph
+import lib.core.scene as scene
+import lib.core.surface_host_v2 as packet
+import lib.core.surface_host_runtime_v2 as host
+import lib.core.surface_runtime as runtime
+
+struct Counter:
+    order: Int
+    count: Int
+    presses: Int
+    keys: Int
+    resets: Int
+    status: Int
+    width: Int
+    height: Int
+    closed: Bool
+
+struct CounterAction:
+    kind: Int
+    code: Int
+    width: Int
+    height: Int
+
+func init() -> Counter:
+    return Counter(
+        order: 1, count: 0, presses: 0, keys: 0, resets: 0, status: 0,
+        width: 320, height: 200, closed: false,
+    )
+
+func reset(state: inout Counter) -> Int:
+    state.count = 0
+    state.resets = state.resets + 1
+    state.status = 2
+    return 0
+
+func update(state: inout Counter, action: CounterAction) -> scene.UpdateResult:
+    let exact_resize: Bool = action.width == 400 * 64 && action.height == 240 * 64
+    if action.kind == packet.event_close() && state.order == 5:
+        state.closed = true
+        return scene.update_result(0, 0, 0, 0, true, 0, 0, state.order)
+    if action.kind == packet.event_pointer_up() && state.order == 1:
+        state.count = state.count + 1
+        state.presses = state.presses + 1
+        state.status = 1
+    else if action.kind == packet.event_key_down() && state.order == 2:
+        state.keys = state.keys + 1
+        if action.code == 82:
+            let _reset: Int = reset(state)
+        else:
+            state.count = state.count + 1
+            state.status = 1
+    else if action.kind == packet.event_resize() && state.order == 3 && exact_resize:
+        state.width = action.width / 64
+        state.height = action.height / 64
+    else if action.kind == 0 && state.order == 4:
+        let _internal_reset: Int = reset(state)
+    else:
+        return scene.update_result(0, 0, 0, 0, false, scene.error_state(), 0, state.order)
+    state.order = state.order + 1
+    return scene.update_result(1, 0, 0, 0, false, 0, 0, state.order)
+
+func advance_host(state: inout Counter, event: scene.UiEvent, window: Int) -> Int:
+    if event.window_id != window:
+        return 0
+    if event.kind == packet.event_compositor_lost():
+        return -1
+    if event.kind == packet.event_scale():
+        if event.x != 64:
+            return -1
+        return 0
+    let input: Bool = event.kind == packet.event_pointer_up() ||
+        event.kind == packet.event_key_down()
+    if event.kind == packet.event_resize():
+        if event.x == state.width * 64 && event.y == state.height * 64:
+            return 0
+    else if !input && event.kind != packet.event_close():
+        return 0
+    let action: CounterAction = CounterAction(
+        kind: event.kind, code: event.code, width: event.x, height: event.y,
+    )
+    let result: scene.UpdateResult = update(state, action)
+    if result.diagnostic != 0:
+        return -1
+    return result.rebuild_scope
+
+func advance_internal_reset(state: inout Counter) -> Int:
+    let action: CounterAction = CounterAction(kind: 0, code: 0, width: 0, height: 0)
+    let result: scene.UpdateResult = update(state, action)
+    if result.diagnostic != 0:
+        return -1
+    return 0
+
+func outcome(state: borrow Counter) -> Int:
+    if state.closed && state.order == 5 && state.presses == 1 && state.keys == 1 &&
+       state.resets >= 1 && state.count == 0 && state.status == 2 &&
+       state.width == 400 && state.height == 240:
+        return 1
+    return 31
+
+func box(
+    arena: inout scene.SceneArena, values: inout []i32,
+    x: Int, y: Int, w: Int, h: Int
+) -> scene.LayoutRef
+uses mem:
+    let fixed: Int = scene.layout_size_fixed()
+    let spec: scene.LayoutConstraints = scene.layout_constraints(
+        values, scene.layout_mode_absolute(), x * 64, y * 64, fixed, fixed, w * 64, h * 64,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        scene.layout_align_start(), scene.layout_align_start(), scene.layout_justify_start(),
+        scene.layout_wrap_none(), scene.layout_overflow_clip(), scene.layout_overflow_clip(),
+        0, 0, 0, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0
+    )
+    return scene.draft_layout_constraints(arena, spec)
+
+func node(
+    arena: inout scene.SceneArena, id: Int, parent: scene.NodeRef, layout: scene.LayoutRef,
+    paint: scene.PaintRef, title: scene.TextRef, role: Int, actions: Int
+) -> scene.NodeRef:
+    return scene.draft_node_resolved(
+        arena, scene.key(1, id), parent, scene.text_none(), paint, layout,
+        scene.interaction_none(), scene.state_none(), scene.motion_none(), scene.asset_none(),
+        role, title, scene.text_none(), actions, role == 0
+    )
+
+func label(
+    arena: inout scene.SceneArena, values: inout []i32, root: scene.NodeRef,
+    id: Int, y: Int, text: borrow String
+) -> scene.NodeRef
+uses mem:
+    let content: scene.TextRef = scene.draft_text(arena, text)
+    let position: scene.LayoutRef = box(arena, values, 32, y, 150, 12)
+    let color: Int = scene.display_pack_rgba(236, 242, 240, 255)
+    let style: scene.TextStyleRef = scene.draft_text_style(
+        arena, scene.text_style_props(
+            1, 9 * 64, 400, 100, 0, color, 0, 12 * 64, 0, scene.text_none(), 0, 0
+        )
+    )
+    let semantics: scene.AccessibilityRef = scene.draft_accessibility(
+        arena, 0, scene.text_none(), scene.text_none(), scene.text_none(),
+        scene.key_none(), scene.key_none(), 0, true, -1, -1
+    )
+    return scene.draft_node_styled_accessible(
+        arena, scene.key(1, id), root, content, scene.paint_none(), position,
+        scene.interaction_none(), scene.state_none(), scene.motion_none(), scene.asset_none(),
+        style, semantics
+    )
+
+func view(state: borrow Counter, window: inout scene.WindowRuntime) -> Int
+uses alloc, mem:
+    if scene.window_begin_scene(window) != scene.error_ok():
+        return 0
+    var layout: []i32 = core.make_i32(scene.layout_constraints_word_count())
+    let empty: scene.TextRef = scene.text_none()
+    let bg: scene.PaintRef = scene.draft_paint(
+        window.scene, scene.paint_layer(1, 18, 24, 28, 255, 0, 0, 0, 0, 0)
+    )
+    let fg: scene.PaintRef = scene.draft_paint(
+        window.scene, scene.paint_layer(1, 236, 242, 240, 255, 0, 0, 0, 0, 0)
+    )
+    let blue: scene.PaintRef = scene.draft_paint(
+        window.scene, scene.paint_layer(1, 60, 142, 212, 255, 0, 0, 0, 0, 0)
+    )
+    let red: scene.PaintRef = scene.draft_paint(
+        window.scene, scene.paint_layer(1, 210, 96, 78, 255, 0, 0, 0, 0, 0)
+    )
+    let green: scene.PaintRef = scene.draft_paint(
+        window.scene, scene.paint_layer(1, 88, 174, 128, 255, 0, 0, 0, 0, 0)
+    )
+    let status_bg: scene.PaintRef = scene.draft_paint(
+        window.scene, scene.paint_layer(1, 28, 36, 42, 255, 0, 0, 0, 0, 0)
+    )
+    let full: scene.LayoutRef = box(window.scene, layout, 0, 0, state.width, state.height)
+    let root: scene.NodeRef = node(window.scene, 1, scene.ref_none(), full, bg, empty, 1, 0)
+    let _title: scene.NodeRef = label(
+        window.scene, layout, root, 2, 28, "Surface Release Counter"
+    )
+    let _count: scene.NodeRef = label(window.scene, layout, root, 3, 56, "Count")
+    let _key: scene.NodeRef = label(window.scene, layout, root, 4, 76, "Key")
+    let count_box: scene.LayoutRef = box(window.scene, layout, 96, 58, 24 + state.count * 8, 8)
+    let _count_bar: scene.NodeRef = node(window.scene, 5, root, count_box, green, empty, 0, 0)
+    if state.keys > 0:
+        let key_box: scene.LayoutRef = box(window.scene, layout, 96, 78, 24 + state.keys * 8, 8)
+        let _key_bar: scene.NodeRef = node(window.scene, 6, root, key_box, blue, empty, 0, 0)
+    if state.resets > 0:
+        let reset_width: Int = 24 + state.resets * 8
+        let reset_box: scene.LayoutRef = box(window.scene, layout, 136, 78, reset_width, 8)
+        let _reset_bar: scene.NodeRef = node(window.scene, 7, root, reset_box, red, empty, 0, 0)
+    let button_y: Int = state.height / 2 - 24
+    let button_box: scene.LayoutRef = box(window.scene, layout, 32, button_y, 160, 48)
+    let button_name: scene.TextRef = scene.draft_text(window.scene, "Count")
+    let button_role: Int = morph.recipe_role(morph.recipe_kind_button())
+    let button: scene.NodeRef = node(
+        window.scene, 8, root, button_box, fg, button_name, button_role, 1
+    )
+    let inset: scene.LayoutRef = box(window.scene, layout, 1, 1, 158, 46)
+    let _inset: scene.NodeRef = node(window.scene, 9, button, inset, blue, empty, 0, 0)
+    let status_y: Int = state.height / 2 + 40
+    let status_box: scene.LayoutRef = box(window.scene, layout, 32, status_y, state.width - 64, 32)
+    let status_name: scene.TextRef = scene.draft_text(window.scene, "Saved")
+    let status_role: Int = morph.recipe_role(morph.recipe_kind_status())
+    let status: scene.NodeRef = node(
+        window.scene, 10, root, status_box, status_bg, status_name, status_role, 0
+    )
+    let mark: scene.LayoutRef = box(window.scene, layout, 12, 12, 24 + state.status * 12, 8)
+    let _mark: scene.NodeRef = node(window.scene, 11, status, mark, green, empty, 0, 0)
+    let top: scene.LayoutRef = box(window.scene, layout, 0, 0, state.width, 1)
+    let bottom: scene.LayoutRef = box(window.scene, layout, 0, state.height - 1, state.width, 1)
+    let left: scene.LayoutRef = box(window.scene, layout, 0, 0, 1, state.height)
+    let right: scene.LayoutRef = box(window.scene, layout, state.width - 1, 0, 1, state.height)
+    let _top: scene.NodeRef = node(window.scene, 12, root, top, fg, empty, 0, 0)
+    let _bottom: scene.NodeRef = node(window.scene, 13, root, bottom, fg, empty, 0, 0)
+    let _left: scene.NodeRef = node(window.scene, 14, root, left, fg, empty, 0, 0)
+    let _right: scene.NodeRef = node(window.scene, 15, root, right, fg, empty, 0, 0)
+    if scene.window_commit_scene(window) != scene.error_ok():
+        return 0
+    return scene.window_node_count(window)
+
+func scene_packet(window: borrow scene.WindowRuntime) -> []u8
+uses alloc, mem:
+    let resolved: scene.ResolvedScene = scene.resolved_scene(window.scene)
+    let required: Int = scene.frame_packet_required_bytes(window.scene, resolved)
+    if required <= 0:
+        return core.make_u8(0)
+    var bytes: []u8 = core.make_u8(required)
+    let wrote: Int = scene.write_frame_packet(
+        window.scene, resolved, window.width_26_6, window.height_26_6, window.scale_26_6, bytes
+    )
+    if wrote != required:
+        return core.make_u8(0)
+    return bytes
+
+func render_counter(app: inout runtime.App, state: borrow Counter) -> Int
+uses alloc, capability, mem, surface:
+    if scene.window_set_metrics(app.window, state.width * 64, state.height * 64, 64, 65536) !=
+       scene.error_ok() || runtime.request_rebuild(app) != scene.error_ok() ||
+       runtime.prepare_build(app) != scene.error_ok():
+        return -1
+    app.previous_display = scene.display_list_init(app.display_words, app.display_spans)
+    let nodes: Int = view(state, app.window)
+    return runtime.end_build(app, nodes)
+
+func submit_counter(app: inout runtime.App, state: borrow Counter) -> Int
+uses alloc, capability, io, mem, surface:
+    if host.metrics(app.handle, host.metrics_window(), app.metrics_words) != scene.error_ok() ||
+       app.metrics_words[4] != state.width || app.metrics_words[5] != state.height ||
+       app.metrics_words[6] != state.width * 4 || app.metrics_words[3] != 64 ||
+       app.metrics_words[8] != state.order - 1:
+        return -1
+    if render_counter(app, state) != scene.error_ok() ||
+       host.metrics(app.handle, host.metrics_window(), app.metrics_words) != scene.error_ok() ||
+       app.metrics_words[8] != state.order:
+        return -1
+    let length: Int = packet.get_i32(app.packet_storage.borrow(), 12)
+    if length <= 0 || length > app.packet_storage.len:
+        return -1
+    let submitted: []u8 = app.packet_storage.prefix(length)
+    let authored: []u8 = scene_packet(app.window)
+    if authored.len == 0 ||
+       packet.validate_canonical_packet(submitted.borrow()) != scene.error_ok() ||
+       packet.packet_window_id(submitted.borrow()) != app.handle ||
+       packet.get_i32(authored.borrow(), 20) != app.handle ||
+       packet.packet_generation(submitted.borrow()) != packet.get_i32(authored.borrow(), 24) ||
+       packet.get_i32(submitted.borrow(), 28) != state.width * 64 ||
+       packet.get_i32(submitted.borrow(), 32) != state.height * 64 ||
+       packet.packet_scale_26_6(submitted.borrow()) != 64:
+        return -1
+    print(authored)
+    print(submitted)
+    return 0
+
+func drive(app: inout runtime.App, state: inout Counter) -> Int
+uses alloc, capability, io, mem, surface:
+    if submit_counter(app, state) != 0:
+        return 31
+    var feedback: []i32 = core.make_i32(host.correlated_presentation_metrics_word_count())
+    while !state.closed:
+        var wait_ms: Int = -1
+        if state.order == 4:
+            wait_ms = 100
+        if host.wait_events(app.retry_words, app.required_words, wait_ms) != scene.error_ok():
+            return 31
+        let used: Int = app.required_words[0]
+        if used < packet.event_packet_header_words() || used > app.retry_words.len:
+            return 31
+        let events: []i32 = app.retry_words.prefix(used)
+        let records: Int = packet.event_packet_count(events.borrow())
+        if records < 0 || events[2] != used:
+            return 31
+        var i: Int = 0
+        while i < records && !state.closed:
+            let base: Int = packet.event_record_base(i)
+            let event: scene.UiEvent = scene.ui_event(
+                events[base], events[base + 1], events[base + 2], events[base + 3],
+                events[base + 4], events[base + 5], events[base + 6], events[base + 7]
+            )
+            let action: Int = advance_host(state, event, app.handle)
+            if action < 0:
+                return 31
+            if action == 1:
+                let user_input: Bool = event.kind == packet.event_pointer_up() ||
+                    event.kind == packet.event_key_down()
+                if user_input &&
+                   scene.event_record_input_correlation(
+                       app.events, event.timestamp, events[base + 8]
+                   ) != scene.error_ok():
+                    return 31
+                if submit_counter(app, state) != 0:
+                    return 31
+            i = i + 1
+        if state.order == 4:
+            let feedback_status: Int = host.metrics(
+                app.handle, host.metrics_correlated_presentation(), feedback
+            )
+            if feedback_status != scene.error_ok():
+                return 31
+            let committed: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+            if feedback[1] == 1 && feedback[2] == committed.epoch:
+                if advance_internal_reset(state) != 0 || submit_counter(app, state) != 0:
+                    return 31
+    return outcome(state)
+
+func main() -> Int
+uses alloc, capability, io, mem, surface:
+    var app: runtime.App = runtime.app_init()
+    var state: Counter = init()
+    if runtime.open(app, "Surface Release Counter", state.width, state.height) != scene.error_ok():
+        return 31
+    var status: Int = 31
+    if runtime.set_gpu_mode(app, runtime.gpu_mode_cpu()) == scene.error_ok():
+        status = drive(app, state)
+    if runtime.close(app) != scene.error_ok():
+        return 31
+    return status

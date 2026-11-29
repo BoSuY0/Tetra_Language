@@ -1,0 +1,47 @@
+module swo142_counter_attempt.attempt
+
+enum PacketOriginalsResult:
+    case discarded
+    case complete(Int, Int, []u8, []u8, []u8, []i32)
+
+func discard_packet_attempt(attempt: inout Attempt) -> PacketOriginalsResult
+uses mem:
+    let _discarded: Int = discard(attempt)
+    return PacketOriginalsResult.discarded
+
+func drive_packet_attempt(app: inout runtime.App) -> PacketOriginalsResult
+uses alloc, capability, mem, surface:
+    var attempt: Attempt = begin(app)
+    let generation: Int = submit_driver_sequence(app, attempt)
+    if generation < 0:
+        return discard_packet_attempt(attempt)
+
+    let window: Int = attempt.window
+    let committed: scene.ResolvedScene = scene.resolved_scene(app.window.scene)
+    let width: Int = scene.window_width_26_6(app.window)
+    let height: Int = scene.window_height_26_6(app.window)
+    let scale: Int = scene.window_scale_26_6(app.window)
+    let host_length: Int = packet.get_i32(app.packet_storage.borrow(), 12)
+    if app.handle != window || committed.epoch != generation ||
+       width != attempt.state.width * 64 || height != attempt.state.height * 64 || scale != 64 ||
+       host_length < packet.packet_header_bytes() || host_length > app.packet_storage.len:
+        return discard_packet_attempt(attempt)
+
+    let scene_length: Int = scene.frame_packet_required_bytes(app.window.scene, committed)
+    if scene_length <= 0:
+        return discard_packet_attempt(attempt)
+    var authored: []u8 = core.make_u8(scene_length)
+    if scene.write_frame_packet(app.window.scene, committed, width, height, scale, authored) !=
+       scene_length:
+        return discard_packet_attempt(attempt)
+    let prefix: []u8 = app.packet_storage.prefix(host_length)
+    let submitted: []u8 = prefix.copy()
+
+    let result: InputResult = finish_driver_inputs(app, attempt)
+    match result:
+        case InputResult.discarded:
+            return PacketOriginalsResult.discarded
+        case InputResult.complete(events, ordinals):
+            return PacketOriginalsResult.complete(
+                window, generation, authored, submitted, events, ordinals
+            )
