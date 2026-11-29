@@ -56,6 +56,13 @@ type incrementalNativeEntry struct {
 	buildState *incrementalWebBuildState
 }
 
+type incrementalInputs struct {
+	world        *World
+	key          string
+	moduleHashes map[string][32]byte
+	moduleNames  []string
+}
+
 type incrementalWebBuildState struct {
 	lowering        *lower.ProgramResult
 	memory          *memorypipeline.State
@@ -151,19 +158,20 @@ func (op compilerOperation) buildIncremental(
 	if target == "linux-x64" && nativeIncrementalSessionOptionsSupported(opt) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		key, hashes, _, err := incrementalWebIdentity(inputPath, target, opt)
+		inputs, err := loadIncrementalInputs(inputPath, target, opt)
 		if err != nil {
 			return nil, fmt.Errorf("incremental identity: %w", err)
 		}
 		var previous *incrementalWebBuildState
-		if cached, ok := s.nativeEntries[key]; ok {
+		if cached, ok := s.nativeEntries[inputs.key]; ok {
 			previous = cached.buildState
 		}
 		stats, buildState, err := buildLinuxX64IncrementalSession(
 			inputPath,
 			outputPath,
 			opt,
-			hashes,
+			inputs.world,
+			inputs.moduleHashes,
 			previous,
 		)
 		if err != nil {
@@ -172,7 +180,7 @@ func (op compilerOperation) buildIncremental(
 		if s.nativeEntries == nil {
 			s.nativeEntries = make(map[string]incrementalNativeEntry)
 		}
-		s.nativeEntries[key] = incrementalNativeEntry{buildState: buildState}
+		s.nativeEntries[inputs.key] = incrementalNativeEntry{buildState: buildState}
 		return stats, nil
 	}
 	if target != "wasm32-web" {
@@ -181,10 +189,11 @@ func (op compilerOperation) buildIncremental(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key, hashes, names, err := incrementalWebIdentity(inputPath, target, opt)
+	inputs, err := loadIncrementalInputs(inputPath, target, opt)
 	if err != nil {
 		return nil, fmt.Errorf("incremental identity: %w", err)
 	}
+	key, hashes, names := inputs.key, inputs.moduleHashes, inputs.moduleNames
 	if cached, ok := s.entries[key]; ok && equalModuleHashes(cached.moduleHashes, hashes) {
 		if err := publishIncrementalWebEntry(outputPath, cached); err != nil {
 			return nil, err
@@ -252,6 +261,7 @@ func buildLinuxX64IncrementalSession(
 	inputPath string,
 	outputPath string,
 	opt BuildOptions,
+	world *World,
 	moduleHashes map[string][32]byte,
 	previous *incrementalWebBuildState,
 ) (*BuildStats, *incrementalWebBuildState, error) {
@@ -268,10 +278,6 @@ func buildLinuxX64IncrementalSession(
 		return nil, nil, fmt.Errorf(
 			"linux-x64 incremental session resolved to a non-native build path",
 		)
-	}
-	world, err := loadWorldForBuild(inputPath, opt)
-	if err != nil {
-		return nil, nil, err
 	}
 	modules := make([]string, 0, len(world.ByModule))
 	changed := make(map[string]bool, len(world.ByModule))
@@ -599,20 +605,20 @@ func captureIncrementalNativePlan(
 	}
 }
 
-func incrementalWebIdentity(inputPath, target string, opt BuildOptions) (string, map[string][32]byte, []string, error) {
+func loadIncrementalInputs(inputPath, target string, opt BuildOptions) (incrementalInputs, error) {
 	abs, err := filepath.Abs(inputPath)
 	if err != nil {
-		return "", nil, nil, err
+		return incrementalInputs{}, err
 	}
 	world, err := loadWorldForBuild(abs, opt)
 	if err != nil {
-		return "", nil, nil, err
+		return incrementalInputs{}, err
 	}
 	hashes := make(map[string][32]byte, len(world.ByModule))
 	names := make([]string, 0, len(world.ByModule))
 	for name, file := range world.ByModule {
 		if file == nil {
-			return "", nil, nil, fmt.Errorf("compiler: incremental module %q has no source", name)
+			return incrementalInputs{}, fmt.Errorf("compiler: incremental module %q has no source", name)
 		}
 		hashes[name] = sha256.Sum256(file.Src)
 		names = append(names, name)
@@ -620,10 +626,12 @@ func incrementalWebIdentity(inputPath, target string, opt BuildOptions) (string,
 	sort.Strings(names)
 	encodedOpt, err := json.Marshal(opt)
 	if err != nil {
-		return "", nil, nil, err
+		return incrementalInputs{}, err
 	}
 	identity := sha256.Sum256(append(append([]byte(abs+"\x00"+target+"\x00"), encodedOpt...), byte(0)))
-	return fmt.Sprintf("%x", identity), hashes, names, nil
+	return incrementalInputs{
+		world: world, key: fmt.Sprintf("%x", identity), moduleHashes: hashes, moduleNames: names,
+	}, nil
 }
 
 func equalModuleHashes(left, right map[string][32]byte) bool {
