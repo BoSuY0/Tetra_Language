@@ -30,6 +30,11 @@ var officialLineBreakRows struct {
 	identity unicodeFactsDigest
 }
 
+var (
+	ordinaryBidiRowsMu sync.Mutex
+	ordinaryBidiRows   = make(map[string]bidiCharacterCase)
+)
+
 func loadLineBreakCases(t *testing.T, maximum int) []lineBreakCase {
 	t.Helper()
 	return loadLineBreakCasesFor(t, maximum, nil)
@@ -73,14 +78,31 @@ func loadBidiCharacterCasesFor(t *testing.T, maximum int, facts *unicodeCheckerF
 	// The ordinary tests need at most 226 of the 91,707 rows.
 	path := testkit.RepoPath(t, unicodeBidiFixture)
 	var identity *unicodeFactsDigest
+	parse := parseBidiCharacterRow
 	if facts != nil {
 		identity = &facts.fixture
+	} else if maximum > 0 {
+		parse = parseOrdinaryBidiRow
 	}
-	cases, err := readUnicodeFixture(path, maximum, parseBidiCharacterRow, identity)
+	cases, err := readUnicodeFixture(path, maximum, parse, identity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return cases
+}
+
+func parseOrdinaryBidiRow(line string) (bidiCharacterCase, error) {
+	ordinaryBidiRowsMu.Lock()
+	defer ordinaryBidiRowsMu.Unlock()
+	if row, ok := ordinaryBidiRows[line]; ok {
+		return row, nil
+	}
+	row, err := parseBidiCharacterRow(line)
+	if err != nil {
+		return row, err
+	}
+	ordinaryBidiRows[line] = row
+	return row, nil
 }
 
 func readUnicodeFixture[T any](

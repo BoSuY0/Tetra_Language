@@ -368,7 +368,7 @@ func runOfficialLineBreakRange(t *testing.T, first, end int) {
 	t.Helper()
 	cases := loadLineBreakCases(t, end)[first:]
 	checkUnicodeRowsPassed(
-		t, lineBreakConformanceSuite.executable(t), lineBreakConformanceFrame(t, first, cases), end-first,
+		t, lineBreakConformanceSuite.executable(t), ordinaryLineBreakConformanceFrame(t, first, cases), end-first,
 	)
 }
 
