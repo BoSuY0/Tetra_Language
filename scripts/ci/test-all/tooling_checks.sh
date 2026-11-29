@@ -97,14 +97,6 @@ TETRA
   test -f "$tmp_dir/hub-downloaded.todex"
 }
 
-check_cross_target_smoke() {
-  run_tetra_smoke_target "linux-x64" "false" "$tmp_dir/linux-smoke.json"
-  run_tetra_smoke_target "macos-x64" "false" "$tmp_dir/macos-smoke.json"
-  run_tetra_smoke_target "windows-x64" "false" "$tmp_dir/windows-smoke.json"
-  run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"
-  run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"
-}
-
 check_wasm_smoke_schema() {
   local target="$1"
   local report="$report_dir/$target-artifact-smoke.json"

@@ -12,7 +12,8 @@ import (
 func TestNativeRollupReadsCurrentValuesAndRejectsChangedLayout(t *testing.T) {
 	const header = "1000-9000 ---p 00000000 00:00 0             [rollup]\n"
 	field := func(label string, value int) string { return fmt.Sprintf("%-16s%8d kB\n", label, value) }
-	record := header + field("Rss:", 16) + field("Pss:", 4) + field("Private_Hugetlb:", 0) + field("AnonHugePages:", 8)
+	record := header + field("Rss:", 16) + field("Pss:", 4) +
+		field("Private_Hugetlb:", 0) + field("AnonHugePages:", 8)
 	var layout nativeRollupLayoutV10c
 	// Use the same kind of mutable read buffer as the live observer.
 	buf := []byte(record)
@@ -37,8 +38,14 @@ func TestNativeRollupReadsCurrentValuesAndRejectsChangedLayout(t *testing.T) {
 		{"overflow column", strings.Replace(record, "      16", "123456789", 1), false, false},
 		{"negative", strings.Replace(record, "      16", "      -1", 1), false, true},
 		{"invalid digit", strings.Replace(record, "      16", "      1x", 1), false, true},
-		{"embedded newline in an ignored field", strings.Replace(record, "       0", "\nRss: 42", 1), false, true},
-		{"invalid label boundary", strings.Replace(record, "Private_Hugetlb:       0", "Private_Hugetlb:bad-rng ", 1), false, true},
+		{
+			"embedded newline in an ignored field",
+			strings.Replace(record, "       0", "\nRss: 42", 1), false, true,
+		},
+		{
+			"invalid label boundary",
+			strings.Replace(record, "Private_Hugetlb:       0", "Private_Hugetlb:bad-rng ", 1), false, true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want, err := parseNativeSmapsV10c(tc.input)
@@ -67,7 +74,8 @@ func TestNativeRollupLayoutOnlyLearnsSingleKernelRecords(t *testing.T) {
 	}
 	var layout nativeRollupLayoutV10c
 	layout.learn(header + pss + rss)
-	if got, ok := layout.parse(header + pss + rss); !ok || got != (NativeResidentV10c{RSS: 9, PSS: 5}) {
+	if got, ok := layout.parse(header + pss + rss); !ok ||
+		got != (NativeResidentV10c{RSS: 9, PSS: 5}) {
 		t.Fatalf("optional huge field, different field order: %+v, %t", got, ok)
 	}
 }
@@ -76,7 +84,9 @@ func TestNativeRSSOnlyUsesCompleteEntryInputs(t *testing.T) {
 	ok := nativeRSSStopReportV10c{loaded: true, size: 84, info: nativeRSSSyscallInfoV10c{
 		Op: 3, Arch: 0xc000003e, Data: [8]uint64{syscall.SYS_MMAP, 11, 22, 33, 44, 55, 66, 77},
 	}}
-	want := syscall.PtraceRegs{Orig_rax: syscall.SYS_MMAP, Rdi: 11, Rsi: 22, Rdx: 33, R10: 44, R8: 55, R9: 66}
+	want := syscall.PtraceRegs{
+		Orig_rax: syscall.SYS_MMAP, Rdi: 11, Rsi: 22, Rdx: 33, R10: 44, R8: 55, R9: 66,
+	}
 	if got, used := ok.entryInputs(); !used || got != want {
 		t.Fatalf("entry fields: %+v, used=%t", got, used)
 	}

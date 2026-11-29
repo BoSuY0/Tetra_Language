@@ -212,11 +212,11 @@ func RequireNativeLightSoakV19(t *testing.T, path string, virtualKiB, residentKi
 	if timedOut.Load() {
 		t.Fatal("light soak deadline expired")
 	}
-	out, err := os.ReadFile(stdout.Name())
+	out, err := readNativeOutput(stdout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	errOut, err := os.ReadFile(stderr.Name())
+	errOut, err := readNativeOutput(stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -173,11 +173,15 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   `run_unsupported_reason` that includes the host identity, the exact `runner_probe_command`, and
   the no-host-fallback reason. General target limitations stay in `unsupported_reason`.
   `wasm32-wasi` uses `run_mode: "wasi_runner"` and is runnable when the CLI can discover `wasmtime`
-  or the Node WASI fallback. `wasm32-web` uses `run_mode: "web_runner"` and is runnable when the CLI
-  can discover a Chromium-compatible browser runner. Browser automation is also the production Web
-  UI smoke evidence when the UI validator accepts the report. Missing runners set
-  `run_supported: false` with a `run_unsupported_reason`. `run_runner` records the selected runner
-  only when `run_supported` is true. Linux native target promotion is additionally guarded by
+  or the Node WASI fallback. For `wasm32-web` (`run_mode: "web_runner"`), `run` and
+  `smoke --run=true` use a Chromium-compatible browser that passes the headless probe. For Web,
+  `run_supported` reports browser discovery and probe success, not module execution. The probe
+  does not check `python3` for the local HTTP server or Node for asynchronous browser-result
+  polling. That Node helper polls Chromium; the standalone Node Web runner does not serve as a
+  CLI fallback. Production Web UI smoke requires separate browser evidence accepted by its UI
+  validator. Missing or unusable runners set `run_supported: false` with a
+  `run_unsupported_reason`. `run_runner` records the selected runner only when `run_supported`
+  is true. Linux native target promotion is additionally guarded by
   `tools/cmd/validate-linux-native-targets`: `linux-x64` must remain the runnable LP64 baseline,
   `linux-x86` must remain i386 SysV build-only until full runtime/stdlib/FFI evidence passes, and
   `linux-x32` must remain x32 SysV build-only with x86_64 registers plus 32-bit pointer/native-int

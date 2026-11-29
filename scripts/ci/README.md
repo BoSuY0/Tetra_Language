@@ -5,6 +5,15 @@ CI-facing entrypoints live here.
 `test.sh` is the canonical Go test-suite entrypoint. There is no root-level
 compatibility wrapper. Its formatting gate uses gofmt from the pinned Go
 distribution, so a different formatter on `PATH` cannot change the result.
+When the canonical runner supplies `GOCACHE` and `GOTMPDIR` together, the
+line-length validator uses the same Go cache as the rest of that run.
+The Linux CI job sets `TETRA_CI_NATIVE_CLI` to the executable built by its
+own bootstrap step, which uses the same pinned build settings as the
+native evidence command. Standalone runs still build their own executable.
+
+The Linux CI TOON gate also uses that bootstrap executable and hands its
+validated canonical JSON manifest to the job's docs verification step.
+TOON and docs still validate the same reports and tracked manifest bytes.
 
 Set `TETRA_GO_SHARDS=1` to run the canonical Go stage with `tools/cmd/go-shard`,
 package settings from
@@ -72,6 +81,189 @@ directory. Full and stabilization modes run the canonical `test.sh` once.
 Their safety-readiness stage requires that same run to pass, then validates
 the current CLI feature report. It does not repeat the safety Go tests.
 
+To reconcile one attempt locally without changing how it runs:
+
+```sh
+go run ./tools/cmd/validate-test-all-summary --summary REPORT/summary.json \
+  --shadow-plan EXPECTED.json --shadow-observation OBSERVED.json
+```
+
+The caller supplies both JSON files independently of the report directory:
+
+- Before execution, retain a `tetra.test-all.shadow-plan.v1` object with
+  `schema`, `candidate_sha` and `candidate_tree` (full Git IDs),
+  a unique `attempt_id`, `mode` (`quick`, `full`, or `stabilization`),
+  `profile` (`separate.test-all-<mode>`), and the finalized
+  `required_steps` array of step names. Use the existing profile inventory,
+  not discovered outcomes or the advisory `verify plan-quick` output.
+- Retain a `tetra.test-all.shadow-observation.v1` object with the same
+  observed identity fields, the exact plan file's `plan_sha256`, and
+  `artifacts`, a map from relative filenames to lowercase SHA-256 digests
+  captured for that attempt. A pass needs the selected `summary.json` or
+  `summary.toon`, its step logs, and the smoke JSON the validator checks:
+  native host smoke for every profile and the five build smokes for full
+  or stabilization. Do not rebuild the observation from a later report.
+  If a required step fails, retain its first failure as
+  `required_failure: {"step":"…","exit_code":1}` (with the observed exit code)
+  separately from the report files.
+
+A matching retained failure wins even if the report is lost or replaced.
+The validator binary exits 0 for `SHADOW PASS`, 1 for `SHADOW FAIL`, or 2
+for `SHADOW INCOMPLETE` (including a missing or mismatched artifact).
+Digests bind bytes, not who ran the steps or where. This check does not
+establish provenance, approve a plan, publish a required check, or confer
+release authority. The normal runner and structural validation are unchanged.
+
+Add `--shadow-failure-json` to emit a read-only
+`tetra.test-all.shadow-failure.v1` diagnostic on stdout only for a bound
+failure. The exit stays 1 even if report artifacts or diagnostic output
+are lost. It names the first required failure, its target when known, and
+local evidence with matching digests. Evidence with missing bytes or a
+conflicting failure record is marked unavailable. A matching smoke file
+is raw evidence, not a cause classification. Cause remains `unknown`.
+
+Exact reproduction is unavailable from these reports: the displayed
+command loses argv boundaries, and test-all does not retain the exact
+input bytes and execution environment required by `verify repro`. The
+diagnostic never prints the command as a replay recipe, runs report text,
+copies raw logs, or retries the step.
+
+For a caller that captured the existing **ownership production audit**
+as a pinned validator binary, the verifier can retain a local bundle and
+perform one explicit diagnostic replay:
+
+```sh
+scripts/ci/verify repro --test-all record BINDING.json FAILURE.json STEP.log VALIDATOR
+scripts/ci/verify repro --test-all replay BINDING.json FAILURE.json STEP.log VALIDATOR
+```
+
+`FAILURE.json` is the same-attempt shadow failure diagnostic for the first
+required failure, with a bound step log and exit 1. The independent
+`tetra.verify.test-all-repro-binding.v1` JSON has `schema`, the same
+`candidate_sha`, `candidate_tree`, `attempt_id`, `plan_sha256`, `mode`,
+and `profile`, plus `target` (`linux/amd64`), `toolchain`
+(`go1.26.5-X:nodwarf5`), and SHA-256 digests `executable_sha256`,
+`input_sha256`, `diagnostic_sha256`, and `original_log_sha256`. It requires
+the original observed `env` array `["LANG=C","TZ=UTC"]` and the exact
+`argv` array:
+
+```json
+["./validate-ownership-audit", "--audit",
+ "docs/release/production/ownership_production_audit.md", "--expected-status", "achieved"]
+```
+
+Retain this binding independently of the report. Do not derive invocation
+data from the display command: the stock test-all `go run` invocation does
+not capture this context and cannot be imported as this supported mode.
+The bundle pins the audit blob in the expected Git tree. Keep that object,
+the independently pinned executable, and the original log; the verifier
+does not copy raw logs or environment values outside the fixed allowlist.
+The replay uses fresh local staging, an explicit fixed invocation and a
+separate ledger and ID. The first replay claim consumes the local
+allowance even if interrupted. Recording success means the bundle was
+stored; replay returns 1 for the original FAIL even if the diagnostic
+passes. Refused or unavailable evidence returns 2 without running a step.
+This is local diagnostic evidence, not provenance, promotion, or permission
+to run another profile. Other steps still report reproduction unavailable.
+
+To collect evidence while running the existing Linux amd64 full profile,
+set `TETRA_TEST_ALL_CAPTURE_PLAN` to the independently prepared SWO-45
+v2 full plan and set `TETRA_TEST_ALL_CAPTURE_PLAN_SHA256` and
+`TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256` to the independently expected
+digests. Use a fresh report directory and the planned tracked checkout.
+The same attempt ID cannot start again in that checkout.
+
+The opt-in runner writes `shadow-observation.json` beside its canonical
+JSON summary. `shadow-capture/*-terminal.json` records each observed exit,
+planned disposition and result mode, and the log digest. Runtime/build
+smoke rows also retain the expected target and available matching JSON
+digest. The Go-suite entry binds only its terminal outcome and log,
+not a complete nested Go inventory or replayable Go inputs. Missing
+evidence never becomes a pass; the first required nonzero result is
+retained separately before report collection. No output grants admission.
+
+For a replayable audit, supply the pinned Go validator path in
+`TETRA_TEST_ALL_CAPTURE_AUDIT` and its independently expected digest in
+`TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256`. The opted-in audit runs its fixed
+argv/env once against the Git-pinned audit bytes and hashes its actual
+log output. When it is the primary failure, the runner writes
+`shadow-capture/audit-repro-binding.json` and `shadow-capture/failure.json`;
+use those files and the original log and validator with the command above
+after checking the binding against your independent plan and tool pins. Without the
+audit pin, the runner keeps the stock audit and does not offer exact replay.
+These files are local, candidate-side observations; independent custody
+and the contract-bound consumer remain separate. With capture unset, the
+runner keeps its original commands and output.
+
+An independently pinned SWO-57 v3 Linux full plan also enables nested
+capture inside the existing `repo test script` step. It must match the
+approved and checked-out input revisions. The additive
+`shadow-capture/nested-observation.json` binds unique known family/child
+terminals to the same attempt, tree, and raw plan digest. Its artifact
+paths are relative to the original report directory.
+
+- Native x86/x64/x32 ABI, atomic and fuzz reports each have their own
+  actual process exit and captured report digest. In v3, the existing
+  `--suites-only` command runs once on ten kernel-sealed snapshots of
+  the original `targets.json` and nine suite reports. Its mode, exact
+  argv, exit, input context and mapping from those temporary descriptor
+  paths to retained report-relative hashes are recorded in
+  `shadow-capture/nested-native-validation.json`
+  (`tetra.test-all.native-validation.v1`). Descriptor paths describe
+  that invocation; they are not reopened by the comparator. A local
+  native pass requires all ten retained artifacts beneath the same
+  report root and the corresponding bound successful validation.
+  Loss of a companion can't turn a known suite or validator failure
+  into a pass. The validator's group exit is not a suite exit.
+- Only v3 capture changes the cgo command's output format to `-json`.
+  Selection, count, timeout and cgo setting stay the same. The actual
+  group argv, environment and exit go to `nested-cgo-invocation.json`
+  under `shadow-capture/`. Child rows use exact package/test events;
+  missing, skipped or conflicting successes stay incomplete. There are
+  no per-test exit codes. Retained artifacts are projections of the
+  named Go events, not arbitrary test output.
+
+Unsupported or not-started families do not emit success rows. The v3
+plan retains its pending and unresolved rosters, including unmodeled
+Go tests and native subcases. This is not the historical exact or
+exhaustive Unicode profile, a comparator verdict, or protected custody.
+
+A Linux full v3 plan with a pinned `canonical.go` roster can also emit
+`shadow-capture/canonical-go-observation.json`
+(`tetra.test-all.canonical-go-observation.v1`). Only the existing
+unsharded command in `repo test script` receives `-json`. Its four
+package patterns, flags, environment, exit, and position before cgo
+and native checks stay the same. Sharded execution keeps its command
+and writes an unresolved sidecar; its per-shard records don't attest
+the ordinary invocation. Quick, stabilization, and other profiles
+without this opt-in don't change.
+
+The sidecar binds the attempt, candidate tree, raw plan digest and
+family revision. It carries actual argv and process exit when observed,
+the digest of Go stdout, and an allowlist of matching effective
+environment values. Mismatches name the keys without retaining their
+arbitrary values. Projection rows are keyed by `(family_id,id)`.
+`package` and optional `test` are exact Go event identities, including
+the exact subtest name when pinned. `terminal_action` describes a parsed
+event; it is not the row's `status` (`pass`, `fail`, or `incomplete`).
+A pass requires fresh matching events and a complete, successful
+invocation. Unseen or skipped cases never inherit the package pass.
+A no-test package is not certified as buildable or inapplicable from
+these events. Cached, duplicate, stale, malformed, or partial evidence
+cannot qualify a pass; bound failures survive malformed or duplicate
+evidence. Unpinned dynamic cases are not covered by this sidecar.
+
+Temporary Go stdout and the projected staging receipt are removed with
+the attempt scratch. Go stderr and the exit diagnostic still go to the
+ordinary step log; JSON stdout isn't copied to it. The sidecar retains
+no event output text, environment paths, or independently approved
+roster or authority.
+
+Before the broad Go command, `test.sh` provisions the publication lock declared
+in `verify-slot-manifest.json` for clean checkouts. It leaves a matching existing
+lock in place and refuses symlinks or mismatched contents. The authority
+validator still requires the lock and never provisions it itself.
+
 Other CI workflows may still delegate to stable legacy scripts until their
 implementation slices migrate.
 
@@ -108,6 +300,79 @@ to older images. The option does not promise to free disk space.
 If the verifier source changes and the launcher cannot rebuild it, the
 launcher prints the build error and exits with status 2. Only `verify show`
 may open an existing receipt with the last successfully built verifier.
+
+To explain an advisory quick selection for an explicit base and candidate:
+
+```sh
+scripts/ci/verify plan-quick --base BASE --head HEAD
+```
+
+The base must be an ancestor of the clean checked-out candidate. The JSON
+plan identifies both commits and trees, the base quick contract's digest,
+its mandatory core, and affected Go package IDs with reasons. For source
+edits it includes known transitive production and test importers; a change
+confined to an ordinary Go test file selects its owning package. It uses
+the pinned Linux amd64, cgo-disabled Go package metadata, not a graph cache.
+
+`broader_required` means the diff or package metadata cannot support a
+narrow plan. Additions, deletions, renames, sensitive paths, generated or
+non-Go inputs, and dirty or incomplete checkouts are examples. Recorded
+top-level test seconds are partial historical work, not elapsed time or a
+five-minute promise. Units without estimates are marked unknown.
+
+This command only plans. It does not run tests, change the broad Go check
+in `test-all.sh --quick`, or replace any full, historical exact, Unicode,
+required, or release check. An exit status of zero means JSON was written,
+not that a test passed.
+
+To run the supported named subset as a separate advisory check:
+
+```sh
+scripts/ci/verify run-quick --base BASE --head HEAD
+```
+
+This supports body-only edits in one existing, ordinary Go test file under
+`internal/` or in the reviewed Go-only packages `compiler/actorwire` and
+`tools/internal/reportdecode`. The additional packages must belong to the
+base test inventory and resolve to their pinned workspace module, active
+test files, and reviewed Go import closure in the sealed slot. Native,
+embedded, or unreviewed package inputs require broader coverage. Other
+compiler, CLI, and tools packages remain plan-only; in particular CLI
+setup can depend on compiler runtime and trust inputs.
+
+The test names must already exist, be unambiguous, and not be
+referenced elsewhere in the package. The rest of the file and tree must be
+unchanged. A custom `TestMain`, helper or fixture edits, inactive or
+live-only tests, and unsupported inputs require broader coverage. The
+verifier checks the commit, tree, Go package inputs and exact test IDs in a
+sealed Btrfs slot before launching. It excludes ignored inputs and generated
+seeds and runs the selected cases fresh through the existing named runner.
+
+The JSON reports only the advisory result. Exit 0 means every named case
+passed; 1 means every case produced an outcome and at least one failed;
+2 means incomplete, including skips or missing terminal events; and 4 means
+`broader_required` or invalid usage.
+The command never falls back to a package-wide or full run. The quick
+profile core and broad Go check remain outstanding, along with full,
+historical exact, Unicode, CI and release requirements. The fixed scope
+does not imply a five-minute guarantee.
+
+Add `--observe-named` to retain a local launch and terminal observation for
+one ordinary top-level Go case. It writes `quick-named-observation.json`
+beside the existing attempt files if the single case has a matching fresh
+Go start and terminal. The record references exact lines in `results.jsonl`
+by offset, size and digest; it does not copy the stream. It includes the
+executor request's argv, directory and allowlisted Go settings as supplied
+to the runner, and labels any timestamps as Go JSON named run/terminal
+events. It does not verify the exact executable or module closure, attest
+an independent observer, or establish a comparable full-run time basis.
+If observation is unavailable, the advisory result and exit are unchanged.
+
+Before relying on advisory selection beyond local feedback, compare it with
+the unchanged required profiles on the same pinned trees in shadow. Track
+missed required signals, executed checks, applicable skips and exceptions,
+and time to the first useful result; a count of named tests isn't parity.
+Do not change required checks or publish release status from this command.
 
 To see which tests exercised a compiler Go function, name the file and function:
 

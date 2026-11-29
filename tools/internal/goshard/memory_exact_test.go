@@ -52,12 +52,17 @@ func TestExactMemoryAccountsForLoadOnBothThreads(t *testing.T) {
 
 func TestExactMemoryCPUWindowRejectsUnreliableCounters(t *testing.T) {
 	a := cpuTimeSample("cpu  0 0 0 0 0 0 0 0\ncpu0 1 2 3 10 2 3 4 5 700 900\ncpu1 0 0 0 20 0 0 0 0\n")
-	b := cpuTimeSample("cpu0 3 2 3 16 4 3 4 5 6000 7000\ncpu1 0 0 0 4 0 0 0 0\ncpu2 0 0 0 900 0 0 0 0\ncpu3 0 0 0 X 0 0 0 0\n")
+	b := cpuTimeSample(
+		"cpu0 3 2 3 16 4 3 4 5 6000 7000\ncpu1 0 0 0 4 0 0 0 0\n" +
+			"cpu2 0 0 0 900 0 0 0 0\ncpu3 0 0 0 X 0 0 0 0\n",
+	)
 	got := idleDuringPreparation(a, b)
 	if len(got) != 1 || got[0] != .8 || a[0].total != 30 {
 		t.Fatalf("initial=%v, final=%v, idle fractions=%v", a, b, got)
 	}
-	got = idleDuringPreparation(map[int]cpuTicks{0: {0, 5}, 1: {0, 20}}, map[int]cpuTicks{0: {5, 10}, 1: {20, 30}})
+	got = idleDuringPreparation(
+		map[int]cpuTicks{0: {0, 5}, 1: {0, 20}}, map[int]cpuTicks{0: {5, 10}, 1: {20, 30}},
+	)
 	if len(got) != 0 {
 		t.Fatalf("accepted short or inconsistent samples: %v", got)
 	}
@@ -76,7 +81,9 @@ func TestExactMemoryCombinedBuildStillRunsVet(t *testing.T) {
 			rec := &weightRecorder{weights: map[string]int{}}
 			job := shard{Package: goPackage{ImportPath: path, Dir: filepath.Join(root, name),
 				TestGoFiles: []string{"fixture_test.go"}}, RSSMiB: 4096}
-			res := prepare(t.Context(), root, out, out, Options{Timeout: 2 * time.Minute, Executor: rec}, job, false, 2)
+			res := prepare(
+				t.Context(), root, out, out, Options{Timeout: 2 * time.Minute, Executor: rec}, job, false, 2,
+			)
 			if (res.Err != nil) != (name == "badvet") || rec.weights["build"] != 2 {
 				t.Fatalf("build=%v, jobs=%v", res.Err, rec.calls)
 			}
@@ -85,7 +92,8 @@ func TestExactMemoryCombinedBuildStillRunsVet(t *testing.T) {
 				if err != nil || !strings.Contains(string(log), "fmt.Printf format %d") || len(rec.calls) != 1 {
 					t.Fatalf("vet diagnostic=%q; jobs %v; err=%v", log, rec.calls, err)
 				}
-			} else if !slices.Contains(res.Listed, "TestPassing") || rec.weights["list"] != 1 || len(rec.calls) != 2 {
+			} else if !slices.Contains(res.Listed, "TestPassing") || rec.weights["list"] != 1 ||
+				len(rec.calls) != 2 {
 				t.Fatalf("listed=%v jobs=%v", res.Listed, rec.calls)
 			}
 		})
@@ -98,9 +106,13 @@ func TestExactMemoryPlansWholeParentsBeforeOrdinaryWork(t *testing.T) {
 	cfg := packageConfig{
 		Shards: 2, MemorySoaks: true, SoakCPUs: 2, SoakShards: 1, RSSMiB: 1,
 		QuietTests: []string{"TestQuiet"}, PinGroups: [][]string{{"TestNew", "TestPinned"}},
-		exactMemory: map[string][]string{"TestKnown": {"TestKnown"}, "TestNew": {"TestNew/one", "TestNew/two"}},
+		exactMemory: map[string][]string{
+			"TestKnown": {"TestKnown"}, "TestNew": {"TestNew/one", "TestNew/two"},
+		},
 	}
-	soaks := map[string]bool{"TestKnown": true, "TestNew": true, "TestPinned": true, "TestOtherSoak": true}
+	soaks := map[string]bool{
+		"TestKnown": true, "TestNew": true, "TestPinned": true, "TestOtherSoak": true,
+	}
 	times := map[string]float64{"TestSlow": 100, "TestQuiet": 200, "TestKnown": 2}
 	jobs, err := planShards(pkg, names, times, cfg, soaks, false)
 	if err != nil {
@@ -135,7 +147,8 @@ func TestExactMemoryPlansWholeParentsBeforeOrdinaryWork(t *testing.T) {
 func TestExactMemoryRequiresEvidenceFromEachLeaf(t *testing.T) {
 	const name = "TestParent/child"
 	const marker = "memory_test.go:123" + historicalMemoryMarker
-	const reading = "probe_test.go:33: exact native smaps Rss=360 Pss=360 AnonHugePages=0 KiB (12000038 samples)"
+	const reading = "probe_test.go:33: exact native smaps Rss=360 Pss=360 " +
+		"AnonHugePages=0 KiB (12000038 samples)"
 	type event struct{ name, line string }
 	for _, c := range []struct {
 		label, outcome string
@@ -143,20 +156,26 @@ func TestExactMemoryRequiresEvidenceFromEachLeaf(t *testing.T) {
 		want           bool
 	}{
 		{"complete", "pass", []event{{name, marker}, {name, reading}}, true},
-		{"short tier", "pass", []event{{name, "probe: soak tier=short rounds=200000 observer=exact"}, {name, reading}}, false},
+		{"short tier", "pass", []event{
+			{name, "probe: soak tier=short rounds=200000 observer=exact"}, {name, reading},
+		}, false},
 		{"undeclared leaf", "pass", []event{{"TestParent", marker}, {name, reading}}, false},
 		{"sibling reading", "pass", []event{{name, marker}, {"TestOther", reading}}, false},
 		{"no terminal", "", []event{{name, marker}, {name, reading}}, false},
 		{"skipped", "skip", []event{{name, marker}, {name, reading}}, false},
 		{"duplicate marker", "pass", []event{{name, marker}, {name, reading}, {name, marker}}, false},
 		{"duplicate reading", "pass", []event{{name, marker}, {name, reading}, {name, reading}}, false},
-		{"zero samples", "pass", []event{{name, marker}, {name, strings.ReplaceAll(reading, "12000038", "0")}}, false},
+		{"zero samples", "pass", []event{
+			{name, marker}, {name, strings.ReplaceAll(reading, "12000038", "0")},
+		}, false},
 	} {
 		t.Run(c.label, func(t *testing.T) {
 			proof := &exactMemoryProof{}
 			var failed bool
 			for _, e := range c.events {
-				if err := observeExactMemory(map[string]*exactMemoryProof{name: proof}, e.name, e.line); err != nil {
+				if err := observeExactMemory(
+					map[string]*exactMemoryProof{name: proof}, e.name, e.line,
+				); err != nil {
 					failed = true
 				}
 			}
@@ -182,7 +201,7 @@ func TestExactMemoryInventoryRejectsWrongCases(t *testing.T) {
 		if err := os.WriteFile(path, []byte(strings.Replace(valid, c.from, c.to, 1)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cases, err := readExactMemoryCases(path)
+		cases, err := readExactMemoryCases(path, nil)
 		if c.from == "valid-case" {
 			if err != nil || !slices.Equal(cases["TestA"], []string{"TestA/one"}) {
 				t.Fatalf("valid inventory: %v / %v", cases, err)
@@ -195,7 +214,9 @@ func TestExactMemoryInventoryRejectsWrongCases(t *testing.T) {
 
 func TestExactMemoryRefusesShortcutsAndHigherLimits(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		if err := configureExactMemory(t.TempDir(), Options{ExactMemorySlots: 1}, &configFile{}); err == nil {
+		if err := configureExactMemory(
+			t.TempDir(), Options{ExactMemorySlots: 1}, &configFile{},
+		); err == nil {
 			t.Fatal("accepted an unsupported host")
 		}
 		return
@@ -205,9 +226,18 @@ func TestExactMemoryRefusesShortcutsAndHigherLimits(t *testing.T) {
 		opts Options
 		want string
 	}{
-		{"short tier", Options{ExactMemorySlots: 1, Env: []string{"TETRA_MEMORY_SOAK_TIER=short"}}, "historical tier"},
-		{"explicit ceiling", Options{ExactMemorySlots: 2, Env: []string{"TETRA_MEMORY_SOAK_SLOTS=1"}}, "between 1 and 1"},
-		{"proof skip", Options{ExactMemorySlots: 1, Omit: map[string][]string{tetraMemoryPackage: {"TestX"}}}, "fresh"},
+		{"short tier",
+			Options{ExactMemorySlots: 1, Env: []string{"TETRA_MEMORY_SOAK_TIER=short"}},
+			"historical tier",
+		},
+		{"explicit ceiling",
+			Options{ExactMemorySlots: 2, Env: []string{"TETRA_MEMORY_SOAK_SLOTS=1"}},
+			"between 1 and 1",
+		},
+		{"proof skip",
+			Options{ExactMemorySlots: 1, Omit: map[string][]string{tetraMemoryPackage: {"TestX"}}},
+			"fresh",
+		},
 		{"unpinned", Options{ExactMemorySlots: 1, Env: []string{"TETRA_MEMORY_SOAK_PIN=0"}}, "pinning"},
 		{"too many workers", Options{ExactMemorySlots: 1, MaxHeavy: 5}, "four compiler jobs"},
 	} {

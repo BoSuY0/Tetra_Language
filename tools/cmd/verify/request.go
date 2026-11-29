@@ -67,6 +67,10 @@ func checkInputs(root string, opts options) (
 	if opts.NoRetainPass && !sealed {
 		return nil, m, nil, nil, &refused{noRetainPassNeedsSlot}
 	}
+	if opts.QuickRun != nil && (!sealed || !sameTests(opts.QuickRun.Tests, tests)) {
+		return nil, m, nil, nil,
+			&refused{"advisory quick requires a sealed slot and the exact inferred test IDs"}
+	}
 	runnable := tests
 	var liveOnly map[string]liveOnlyEntry
 	if sealed {
@@ -75,10 +79,19 @@ func checkInputs(root string, opts options) (
 			return nil, m, nil, nil, fmt.Errorf("read live-only inventory: %w", err)
 		}
 		runnable, _ = excludeLiveOnly(tests, liveOnly)
+		if opts.QuickRun != nil && len(runnable) != len(tests) {
+			return nil, m, nil, nil, &refused{"an inferred test requires live-only inputs"}
+		}
 	}
-	failures := preflight.Check(context.Background(), root, runnable, m)
+	check := preflight.Check
+	if opts.QuickRun != nil && len(runnable) != 0 {
+		if _, reviewed := quickModuleScopes[runnable[0].Package]; reviewed {
+			check = preflight.CheckGoOnly
+		}
+	}
+	failures := check(context.Background(), root, runnable, m)
 	var warnings []string
-	if sealed && hasTrustFailure(failures) {
+	if sealed && opts.QuickRun == nil && hasTrustFailure(failures) {
 		lock := filepath.Join(root, ".cache/memory-w3-20261011/locks/trust.lock")
 		plan, planErr := trust.Inspect(root, lock)
 		if planErr == nil {

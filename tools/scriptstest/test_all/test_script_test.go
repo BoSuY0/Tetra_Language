@@ -540,6 +540,10 @@ exit 9
 printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: %s\n' \
   "${GOTOOLCHAIN-}" "${GOEXPERIMENT-}" "${CGO_ENABLED-}" "${GOAMD64-}" "$*" \
   >>"${TETRA_TEST_GO_LOG:?}"
+if [[ -n "${TETRA_TEST_CACHE_LOG:-}" && "$1" == run &&
+      "$*" == *./tools/cmd/validate/line-length* ]]; then
+  printf '%s\n' "$GOCACHE" "$GOTMPDIR" >"$TETRA_TEST_CACHE_LOG"
+fi
 if [[ "${TETRA_FAIL_FMT:-0}" == 1 && "$1" == run && "$2" == ./tools/cmd/go-shard ]]; then
   exit 19
 fi
@@ -676,6 +680,77 @@ exit 0
 		strings.Contains(string(undoRaw), "run ./tools/cmd/go-shard --out ") {
 		t.Fatalf("default target ran unexpected Go commands:\n%s", undoRaw)
 	}
+
+	t.Run("bootstrap handoff", func(t *testing.T) {
+		bootstrap := filepath.Join(t.TempDir(), "bootstrap tetra")
+		if err := os.WriteFile(bootstrap, []byte(
+			"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\"\n",
+		), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		reuseLog := filepath.Join(root, "go-reuse.log")
+		cacheLog := filepath.Join(root, "line-length-cache.log")
+		cmd := newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+			"TETRA_CI_NATIVE_CLI=" + bootstrap,
+			"TETRA_TEST_GO_LOG=" + reuseLog,
+			"TETRA_TEST_GOROOT=" + goRoot,
+			"TETRA_TEST_CACHE_LOG=" + cacheLog,
+		})
+		var cachePaths []string
+		for _, entry := range cmd.Env {
+			key, value, _ := strings.Cut(entry, "=")
+			if key == "GOCACHE" || key == "GOTMPDIR" {
+				cachePaths = append(cachePaths, value)
+			}
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("bootstrap handoff failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(cacheLog)
+		if err != nil || len(cachePaths) != 2 || string(got) != strings.Join(cachePaths, "\n")+"\n" {
+			t.Fatalf("line-length cache = %q, %v; want %q", got, err, cachePaths)
+		}
+		got, err = os.ReadFile(reuseLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		build := pinnedEnv("0") + " :: build -buildvcs=false -o " +
+			filepath.Join(root, ".cache", "ci-linux-native", "tetra") + " ./cli/cmd/tetra\n"
+		if want := strings.Replace(string(undoRaw), build, "", 1); want == string(undoRaw) ||
+			string(got) != want {
+			t.Fatalf("handoff should omit only the native CLI build:\nbefore:\n%s\nafter:\n%s",
+				undoRaw, got)
+		}
+		reportDir := filepath.Join(root, ".cache", "ci-linux-native")
+		wantReports := map[string]string{"targets.json": "targets --format=json\n"}
+		for _, triple := range []string{"x86", "x64", "x32"} {
+			for kind, flag := range map[string]string{
+				"abi": "--abi", "atomic": "--atomic-stress", "fuzz": "--fuzz",
+			} {
+				wantReports[triple+"-"+kind+".json"] =
+					"test --target " + triple + " " + flag + " --report=json\n"
+			}
+		}
+		for name, want := range wantReports {
+			got, err := os.ReadFile(filepath.Join(reportDir, name))
+			if err != nil || string(got) != want {
+				t.Errorf("native report %s = %q, %v; want %q", name, got, err, want)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(reportDir, "tetra")); !os.IsNotExist(err) {
+			t.Errorf("unexpected native CLI in report directory: %v", err)
+		}
+
+		missing := newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+			"TETRA_CI_NATIVE_CLI=missing tetra",
+			"TETRA_TEST_GO_LOG=" + reuseLog,
+			"TETRA_TEST_GOROOT=" + goRoot,
+		})
+		out, err := missing.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "TETRA_CI_NATIVE_CLI is not an executable") {
+			t.Fatalf("invalid handoff was not rejected: %v\n%s", err, out)
+		}
+	})
 }
 
 // runtimeTrustGoToolchain returns the Go release that runtime object trust

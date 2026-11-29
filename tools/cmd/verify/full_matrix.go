@@ -27,6 +27,7 @@ import (
 type coldExperimentOptions struct {
 	cold, mutants, matrix bool
 	maps, allowLong       bool
+	memoryEvidence        bool
 	maxMutants            int
 	mutationTime, budget  time.Duration
 }
@@ -38,15 +39,18 @@ func parseColdExperiment(args []string) (coldExperimentOptions, error) {
 	for _, arg := range args {
 		name, value, hasValue := strings.Cut(arg, "=")
 		switch name {
-		case "--maps", "--allow-long":
+		case "--maps", "--allow-long", "--retain-memory-evidence":
 			if hasValue || seen[name] {
 				return result, fmt.Errorf("invalid or duplicate %s", name)
 			}
 			seen[name] = true
-			if name == "--maps" {
+			switch name {
+			case "--maps":
 				result.maps = true
-			} else {
+			case "--allow-long":
 				result.allowLong = true
+			case "--retain-memory-evidence":
+				result.memoryEvidence = true
 			}
 		case "--matrix", "--detection-matrix":
 			if hasValue || seen["matrix"] {
@@ -89,6 +93,9 @@ func parseColdExperiment(args []string) (coldExperimentOptions, error) {
 	}
 	if result.allowLong && !result.cold {
 		return result, errors.New("--allow-long requires --cold")
+	}
+	if result.memoryEvidence && (!result.cold || result.mutants || result.matrix) {
+		return result, errors.New("--retain-memory-evidence requires an ordinary --cold run")
 	}
 	if !result.matrix && !result.mutants &&
 		(seen["--max-mutants"] || seen["--mutation-time"] || seen["--new-test-budget"]) {

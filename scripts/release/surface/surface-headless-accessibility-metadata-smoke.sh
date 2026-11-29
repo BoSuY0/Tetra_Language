@@ -45,7 +45,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-accessibility-metadata.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode headless-accessibility-metadata \
   --source examples/surface/toolkit/surface_accessibility_settings.tetra \
   --report "$report_path"

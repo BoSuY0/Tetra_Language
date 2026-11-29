@@ -44,7 +44,7 @@ mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-text-focus-input.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-text-focus-input \
 	--source examples/surface/runtime/surface_textbox_app.tetra \
 	--report "$report_path"

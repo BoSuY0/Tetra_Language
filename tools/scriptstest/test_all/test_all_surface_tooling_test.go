@@ -2,6 +2,7 @@ package testall
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -372,6 +373,60 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 		if !hasTestAllStep(summary, step) {
 			t.Fatalf("full gate missing %q step: %#v", step, summary.Steps)
 		}
+	}
+	validateFixtureSmokeSummary(t, reportDir)
+}
+
+func TestTestAllFullCrossTargetSmokeRetainsMacFailure(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		keepGoing bool
+	}{
+		{"fail-after-group", false},
+		{"keep-going", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := testAllFakeRepo(t, false)
+			reportDir := filepath.Join(root, "report")
+			args := []string{"--full", "--json-only", "--report-dir", reportDir}
+			if test.keepGoing {
+				args = append(args, "--keep-going")
+			}
+			out, err := runTestAll(t, root,
+				[]string{"TETRA_FAKE_SMOKE_FAILURE_TARGET=macos-x64"}, args...)
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 1 {
+				t.Fatalf("want gate exit 1, got %v: %s", err, out)
+			}
+			summary := decodeTestAllSummary(t, out)
+			if summary.Status != "fail" || summary.FailedCount != 1 {
+				t.Fatalf("macOS failure was masked: %s", out)
+			}
+			crossTarget := map[string]string{}
+			for _, step := range summary.Steps {
+				if target, ok := strings.CutPrefix(step.Name, "cross-target build smoke "); ok {
+					crossTarget[target] = step.Status
+				}
+			}
+			if len(crossTarget) != 5 || crossTarget["macos-x64"] != "fail" ||
+				crossTarget["wasm32-web"] != "pass" {
+				t.Fatalf("required independent target verdicts missing: %v", crossTarget)
+			}
+			if hasTestAllStep(summary, "wasm32-web smoke schema") != test.keepGoing {
+				t.Fatalf("incorrect behavior after the cross-target group: %s", out)
+			}
+			validateFixtureSmokeSummary(t, reportDir)
+		})
+	}
+}
+
+func validateFixtureSmokeSummary(t *testing.T, reportDir string) {
+	t.Helper()
+	cmd := exec.Command("go", "run", "./tools/cmd/validate-test-all-summary",
+		"--report-dir", reportDir, "--summary", filepath.Join(reportDir, "summary.json"))
+	cmd.Dir = repoRoot(t)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("real summary validator rejected runner fixture: %v\n%s", err, out)
 	}
 }
 

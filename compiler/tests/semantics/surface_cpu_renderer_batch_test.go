@@ -27,7 +27,7 @@ type surfaceFixtureSource struct {
 	text string
 }
 
-const surfaceBatchSize = 12
+const surfaceBatchSize = 24
 
 type surfaceFixtureExecutable struct {
 	path string
@@ -63,7 +63,8 @@ var (
 
 func (family *surfaceFixtureFamily) register(source string) surfaceFixture {
 	fixture := surfaceFixture{family: family, index: len(family.sources)}
-	family.sources = append(family.sources, surfaceFixtureSource{id: nextSurfaceFixtureID, text: source})
+	family.sources = append(family.sources,
+		surfaceFixtureSource{id: nextSurfaceFixtureID, text: source})
 	nextSurfaceFixtureID++
 	return fixture
 }
@@ -134,7 +135,9 @@ func (fixture surfaceFixture) executable(t *testing.T) surfaceFixtureExecutable 
 	return surfaceFixtureBuilds.links[source.id]
 }
 
-func (project *surfaceFixtureProject) build(t *testing.T, sources []surfaceFixtureSource, needsSurface bool) (string, error) {
+func (project *surfaceFixtureProject) build(
+	t *testing.T, sources []surfaceFixtureSource, needsSurface bool,
+) (string, error) {
 	t.Helper()
 	if len(sources) == 0 || len(sources) > surfaceBatchSize+2 {
 		return "", fmt.Errorf("invalid Surface fixture count: %d", len(sources))
@@ -160,7 +163,8 @@ func (project *surfaceFixtureProject) build(t *testing.T, sources []surfaceFixtu
 			return "", fmt.Errorf("duplicate Surface fixture ID: %d", source.id)
 		}
 		fmt.Fprintf(&imports, "import app.%s as %s\n", module, module)
-		fmt.Fprintf(&dispatch, "    if selector[0] == %d:\n        return %s.run_checked()\n", slot, module)
+		fmt.Fprintf(&dispatch,
+			"    if selector[0] == %d:\n        return %s.run_checked()\n", slot, module)
 		body = strings.Replace(body, main, "\nfunc run_fixture() -> Int", 1)
 		files[modulePath] = "module app." + module + body + fmt.Sprintf(`
 func run_checked() -> Int
@@ -189,7 +193,9 @@ uses alloc, capability, io, mem` + extraEffect + `:
 	out := filepath.Join(project.root, fmt.Sprintf("surface-fixtures-%d", project.nextBuild))
 	project.nextBuild++
 	entry := filepath.Join(project.root, "app", "main.t4")
-	opts := compiler.BuildOptions{DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}}, Jobs: 1}
+	opts := compiler.BuildOptions{
+		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}}, Jobs: 1,
+	}
 	if _, err := project.session.BuildFileWithStatsOpt(entry, out, "linux-x64", opts); err != nil {
 		return "", fmt.Errorf("build Surface batch starting at fixture %d: %w", sources[0].id, err)
 	}
@@ -218,7 +224,8 @@ func runSurfaceSelection(t *testing.T, path string, input []byte, id int) (strin
 		var ok bool
 		output, ok = bytes.CutSuffix(output, []byte{byte(id >> 8), byte(id)})
 		if !ok {
-			t.Fatalf("missing Surface fixture %d receipt: stdout %q stderr %q", id, stdout.Bytes(), stderr.Bytes())
+			t.Fatalf("missing Surface fixture %d receipt: stdout %q stderr %q",
+				id, stdout.Bytes(), stderr.Bytes())
 		}
 	}
 	return string(output) + stderr.String(), exit
@@ -270,13 +277,16 @@ uses alloc, io, mem:
 		{"empty", nil, first, "", 125},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if output, exit := runSurfaceSelection(t, path, c.input, c.id); output != c.want || exit != c.exit {
+			if output, exit := runSurfaceSelection(t, path, c.input, c.id); output != c.want ||
+				exit != c.exit {
 				t.Fatalf("output %q exit %d; want %q exit %d", output, exit, c.want, c.exit)
 			}
 		})
 	}
 	t.Run("rejects-duplicate-id", func(t *testing.T) {
-		source := surfaceFixtureSource{id: first, text: "module app.main\nfunc main() -> Int:\n    return 42\n"}
+		source := surfaceFixtureSource{
+			id: first, text: "module app.main\nfunc main() -> Int:\n    return 42\n",
+		}
 		if _, err := project.build(t, []surfaceFixtureSource{source, source}, false); err == nil ||
 			!strings.Contains(err.Error(), "duplicate Surface fixture ID") {
 			t.Fatalf("expected duplicate fixture ID error, got %v", err)

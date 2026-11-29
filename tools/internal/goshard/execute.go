@@ -74,18 +74,33 @@ func executeJob(ctx context.Context, opts Options, name, dir string, argv, env [
 func executeWeighted(ctx context.Context, opts Options, weight int, name, dir string,
 	argv, env []string, memory int, budget float64, stdout, stderr io.Writer,
 ) (verifyexec.Outcome, error) {
+	return executeSubmitted(ctx, opts, verifyexec.Job{
+		RunKey: opts.RunKey, Name: name, Argv: argv, Dir: dir, Env: env,
+		CompilerWeight: weight, MemoryMiB: memory, CPUBudgetSeconds: budget,
+		Stdout: stdout, Stderr: stderr, NoSwap: opts.noSwap,
+	}, nil)
+}
+
+func executeSubmitted(ctx context.Context, opts Options, job verifyexec.Job,
+	launch *exactMemoryLaunch,
+) (verifyexec.Outcome, error) {
 	executor := opts.Executor
 	if executor == nil {
 		executor = verifyexec.Direct{}
 	}
-	class := opts.Class
-	if class == "" {
-		class = "interactive"
+	job.Class = opts.Class
+	if job.Class == "" {
+		job.Class = "interactive"
 	}
-	outcome, err := executor.Run(ctx, verifyexec.Job{RunKey: opts.RunKey, Name: name,
-		Class: class, Argv: argv, Dir: dir, Env: env, CompilerWeight: weight,
-		MemoryMiB: memory, CPUBudgetSeconds: budget, Stdout: stdout, Stderr: stderr,
-		NoSwap: opts.noSwap})
+	outcome, err := executor.Run(ctx, job)
+	if launch != nil {
+		launch.Invocation = exactInvocation(job, outcome, err)
+	} else if capture := opts.exactCapture; capture != nil {
+		switch job.Name {
+		case "go list", "build " + tetraMemoryPackage, "list " + tetraMemoryPackage:
+			capture.Preparation = append(capture.Preparation, exactInvocation(job, outcome, err))
+		}
+	}
 	if err == nil && outcome.CPUBudgetExceeded {
 		err = fmt.Errorf("CPU budget exceeded after %.3f seconds", outcome.CPUSeconds)
 	}
@@ -282,7 +297,23 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	result := jobResult{Job: job}
 	streamPath := filepath.Join(out, "shards", fmt.Sprintf("%s-%d.jsonl",
 		slug(job.Package.ImportPath), job.Index))
-	stream, err := os.Create(streamPath)
+	defaultStreamPath := streamPath
+	capture := opts.MemoryEvidence
+	if job.Package.ImportPath != tetraMemoryPackage {
+		capture = nil
+	}
+	openFlags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	mode := os.FileMode(0o666)
+	if capture != nil {
+		streamPath = filepath.Join(capture.Directory, fmt.Sprintf("shard-%d.jsonl", job.Index))
+		openFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+		mode = 0o600
+	}
+	stream, err := os.OpenFile(streamPath, openFlags, mode)
+	if err != nil && capture != nil {
+		capture, streamPath = nil, defaultStreamPath
+		stream, err = os.Create(streamPath)
+	}
 	if err != nil {
 		result.Err = err
 		return result
@@ -367,17 +398,32 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if job.Light {
 		weight = 0
 	}
-	outcome, err := executeWeighted(shardCtx, opts, weight, fmt.Sprintf("shard %s:%d",
-		job.Package.ImportPath, job.Index), job.Package.Dir, append([]string{"go"}, args...),
-		shardEnv, job.RSSMiB, job.CPUBudgetSeconds,
-		io.MultiWriter(stream, output), stream)
+	argv := append([]string{"go"}, args...)
+	if opts.exactCapture != nil && len(job.ExactMemory) != 0 {
+		result.exactLaunch = new(exactMemoryLaunch)
+	}
+	outcome, err := executeSubmitted(shardCtx, opts, verifyexec.Job{
+		RunKey: opts.RunKey, Name: fmt.Sprintf("shard %s:%d", job.Package.ImportPath, job.Index),
+		Argv: argv, Dir: job.Package.Dir, Env: shardEnv, CompilerWeight: weight,
+		MemoryMiB: job.RSSMiB, CPUBudgetSeconds: job.CPUBudgetSeconds,
+		Stdout: io.MultiWriter(stream, output), Stderr: stream, NoSwap: opts.noSwap,
+	}, result.exactLaunch)
 	result.CPUSeconds = outcome.CPUSeconds
 	result.MemoryPeak = outcome.MemoryPeakBytes
 	if job.Soak && opts.Executor == nil {
 		after, afterErr = readSwap()
 	}
+	if result.exactLaunch != nil {
+		result.exactLaunch.stream, _ = stream.Stat()
+	}
 	closeErr := stream.Close()
 	result.Seconds = time.Since(started).Seconds()
+	if closeErr != nil && result.exactLaunch != nil {
+		result.exactLaunch.stream = nil
+	}
+	if capture != nil {
+		result.memoryLaunch = capture.launch(streamPath, job, argv, shardEnv, outcome, err, closeErr)
+	}
 	if err != nil {
 		result.Err = fmt.Errorf("shard %d: %w (see %s)", job.Index, err, streamPath)
 	} else if closeErr != nil {
@@ -437,7 +483,8 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	for name, proof := range proofs {
 		test := byTest[name]
 		if !proof.passed(test.Outcome) {
-			result.Failures = append(result.Failures, "missing or inconsistent two-million-round memory evidence: "+name)
+			result.Failures = append(result.Failures,
+				"missing or inconsistent two-million-round memory evidence: "+name)
 			continue
 		}
 		test.ExactMemorySamples = proof.samples

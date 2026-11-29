@@ -4,10 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"tetra_language/compiler"
 )
+
+var studioTestSource = sync.OnceValue(func() string {
+	return surfaceAppSourceV2(surfaceAppTemplateSpec{Kind: "studio"})
+})
 
 func TestSurfacePresenterV2WebRejectsMissingMemoryCallABIAdapter(t *testing.T) {
 	tmp := t.TempDir()
@@ -49,7 +54,7 @@ func TestSurfaceStudioWebTemplateRejectsMissingMemoryCallABIAdapter(t *testing.T
 	tmp := t.TempDir()
 	sourcePath := filepath.Join(tmp, "main.tetra")
 	outputPath := filepath.Join(tmp, "studio.wasm")
-	source := surfaceAppSourceV2(surfaceAppTemplateSpec{Kind: "studio"})
+	source := studioTestSource()
 	for _, forbidden := range []string{
 		"tetra_surface_web_step",
 		"tetra_surface_web_animation_active",
@@ -86,7 +91,7 @@ func TestSurfaceStudioWebTemplateRejectsMissingMemoryCallABIAdapter(t *testing.T
 }
 
 func TestSurfaceStudioTemplateReleasesEveryRegisteredFontOnInitializationFailure(t *testing.T) {
-	source := surfaceAppSourceV2(surfaceAppTemplateSpec{Kind: "studio"})
+	source := studioTestSource()
 	for _, want := range []string{
 		"release_partial_emoji",
 		"release_common_failure_arabic",
@@ -107,7 +112,7 @@ func TestSurfaceStudioTemplateReleasesEveryRegisteredFontOnInitializationFailure
 }
 
 func TestSurfaceStudioTemplateDamageBuffersCoverFlagshipAtTwoX(t *testing.T) {
-	source := surfaceAppSourceV2(surfaceAppTemplateSpec{Kind: "studio"})
+	source := studioTestSource()
 	for _, want := range []string{
 		"runtime.tile_words = core.make_i32(4096)",
 		"runtime.damage_storage = core.make_u8(8192)",
@@ -119,7 +124,7 @@ func TestSurfaceStudioTemplateDamageBuffersCoverFlagshipAtTwoX(t *testing.T) {
 }
 
 func TestSurfaceStudioTemplateBuildsCommandPaletteAsCanonicalSceneOverlay(t *testing.T) {
-	source := surfaceAppSourceV2(surfaceAppTemplateSpec{Kind: "studio"})
+	source := studioTestSource()
 	for _, want := range []string{
 		"if state.palette_open:",
 		"kind: morph.recipe_kind_menu()",
@@ -133,7 +138,7 @@ func TestSurfaceStudioTemplateBuildsCommandPaletteAsCanonicalSceneOverlay(t *tes
 }
 
 func TestSurfaceStudioTemplateConsumesCompiledLocaleCatalogs(t *testing.T) {
-	source := surfaceAppSourceV2(surfaceAppTemplateSpec{Kind: "studio"})
+	source := studioTestSource()
 	for _, want := range []string{
 		"import lib.core.i18n as i18n",
 		"en_catalog: i18n.CompiledCatalog",

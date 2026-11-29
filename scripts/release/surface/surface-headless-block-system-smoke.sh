@@ -51,7 +51,7 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-block-system.json"
 examples_report_path="$report_dir/surface-block-examples.json"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-block-system \
 	--source examples/surface/block_core/surface_block_system.tetra \
 	--report "$report_path"

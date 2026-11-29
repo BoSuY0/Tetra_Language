@@ -1315,18 +1315,14 @@ final release audit proves that separate checkout state.
   through the smoke probe, presents a 400x240 RGBA frame, records click/key/resize/text/close event
   evidence, validates `host_evidence.level:"linux-x64-real-window"`, and rejects headless,
   memfd-only, docs-only, metadata-only, legacy `.ui.*`, DOM/web-only, fake, or stale evidence for
-  that promotion level. The wasm32-web starter gate
-  `scripts/release/surface/surface-wasm32-web-smoke.sh` builds and runs
-  `examples/surface/runtime/surface_counter.tetra` through compiler-owned
-  `tetra_surface_host_v1.__tetra_surface_*` imports without user JavaScript or legacy
-  `.ui.json`/`.ui.web.mjs`/`.ui.html` sidecars, validates only that exact Surface host allowlist,
-  and emits a strict `tetra.surface.runtime.v1` report for the compiler-owned Node web runner. The
-  wasm32-web browser canvas/input gate
-  `scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh` builds and runs
-  `examples/surface/runtime/surface_browser_counter.tetra` in a real Chromium- compatible browser
-  canvas, presents and reads back Tetra-owned RGBA pixels, dispatches pointer/key/resize/text input
-  through the tiny Surface Host ABI, records `host_evidence.level:"wasm32-web-browser-canvas-input"`
-  and `tetra.surface.browser-canvas-trace.v1` source/canvas checksums, and rejects Node-only,
+  that promotion level. The legacy `scripts/release/surface/surface-wasm32-web-smoke.sh` and
+  `scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh` wrappers call the retired
+  `tools/cmd/surface-runtime-smoke`. Web wrappers that still call it do not produce current
+  Surface 2 evidence. The standalone Node runner is separate from the Surface browser canvas/input
+  evidence level. That level requires a real Chromium-compatible browser, presentation and
+  readback of Tetra-owned RGBA pixels, and pointer/key/resize/text dispatch through the Surface
+  Host ABI. The report records `host_evidence.level:"wasm32-web-browser-canvas-input"` and
+  `tetra.surface.browser-canvas-trace.v1` source/canvas checksums, and rejects Node-only,
   DOM-only, user-JS, metadata-only, fake, stale, or legacy sidecar evidence for that level. The
   TextBox focus/text input gates
   `scripts/release/surface/surface-headless-text-focus-input-smoke.sh`,
@@ -1387,13 +1383,15 @@ final release audit proves that separate checkout state.
   `reports/v0.4.0/native-ui-linux-x64.json` using the strict `tetra.ui.native-runtime.v1` schema.
   The validator rejects metadata-only, web-only, native-shell sidecar-only, synthetic-only, missing
   event execution, and missing state-transition evidence.
-- WASM runtime execution is supported when the required host runner is discoverable. `wasm32-wasi`
-  uses `run_mode: "wasi_runner"` and runs through `wasmtime` or the Node WASI fallback. `wasm32-web`
-  uses `run_mode: "web_runner"` and runs through the Node web runtime runner. Browser automation
-  remains UI-smoke evidence, not the production `wasm32-web` runtime runner. Missing runners are
-  explicit environment blockers in `targets --format=json`; Linux-x64 native UI runtime evidence
-  remains a separate `ui.native-runtime` release artifact and does not promote macOS/Windows native
-  UI claims.
+- For WASM runtime execution, `wasm32-wasi` uses `run_mode: "wasi_runner"` with `wasmtime` or the
+  Node WASI fallback. For `wasm32-web`, `tetra run` and `tetra smoke --run=true` use a
+  Chromium-compatible browser that passes the headless probe. `targets --format=json` reports
+  `run_mode: "web_runner"` and sets `run_supported` based on that probe; it does not assert that
+  a module ran. `scripts/tools/web_run_module.mjs` is a separate Node runner, not a CLI fallback.
+  Browser UI smoke has its own evidence and validator; neither a CLI runner probe nor a build-only
+  artifact establishes UI runtime behavior. These runner modes do not expand the Linux-x64
+  production scope in `docs/spec/flow/v0_4_scope.md`. Linux-x64 native UI runtime evidence remains a
+  separate `ui.native-runtime` release artifact and does not promote macOS/Windows native UI claims.
 - Cross-platform UI runtime promotion is tracked by `ui.platform-runtime` and the separate
   `tetra.ui.platform-runtime.v1` evidence contract. Target metadata records `ui_runtime_status`:
   `linux-x64` and `wasm32-web` are production-backed by their current runtime smokes, `windows-x64`

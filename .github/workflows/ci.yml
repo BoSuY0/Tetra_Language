@@ -134,15 +134,25 @@ jobs:
         if: matrix.canonical
         shell: bash
         run: bash scripts/ci/test.sh
+        env:
+          TETRA_CI_NATIVE_CLI: ./tetra
       - name: TOON format focused gate
+        id: toon_gate
         if: runner.os == 'Linux'
         shell: bash
-        run: bash scripts/ci/toon-format-check.sh
+        env:
+          TETRA_CMD: ./tetra
+        run: |
+          docs_manifest="$(mktemp -d "$RUNNER_TEMP/tetra-docs.XXXXXX")/manifest.json"
+          TETRA_CI_DOCS_MANIFEST_OUT="$docs_manifest" bash scripts/ci/toon-format-check.sh
+          printf 'docs_manifest=%s\n' "$docs_manifest" >>"$GITHUB_OUTPUT"
       - name: Verify docs manifest
         if: matrix.canonical
         shell: bash
+        env:
+          TETRA_CI_DOCS_MANIFEST: ${{ steps.toon_gate.outputs.docs_manifest }}
         run: |
-          go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json
+          cp -- "$TETRA_CI_DOCS_MANIFEST" docs/generated/manifest.json
           go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
           git diff --exit-code -- docs/generated/manifest.json
       - name: Smoke

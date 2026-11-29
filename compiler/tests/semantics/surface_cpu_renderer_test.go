@@ -531,7 +531,8 @@ func TestSurfaceCPURendererComputesExactOpaqueCoverRowRuns(t *testing.T) {
 	}
 }
 
-var rendererBlurredShadowOpaqueCoverMatchesCanonicalPixels = registerRendererFixture(`module app.main
+var rendererBlurredShadowOpaqueCoverMatchesCanonicalPixels = registerRendererFixture(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -696,7 +697,8 @@ func TestSurfaceCPURendererShadowCacheEvictsWithinCallerBudget(t *testing.T) {
 	}
 }
 
-var rendererShadowSourceLeavesBlurDestinationPlaneUntouched = registerRendererFixture(`module app.main
+var rendererShadowSourceLeavesBlurDestinationPlaneUntouched = registerRendererFixture(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -841,7 +843,8 @@ func TestSurfaceCPURendererCompositesOwnedGlyphMasks(t *testing.T) {
 	}
 }
 
-var rendererKeepsGlyphPixelsOutsideCommittedDamageUntouched = registerRendererFixture(`module app.main
+var rendererKeepsGlyphPixelsOutsideCommittedDamageUntouched = registerRendererFixture(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu

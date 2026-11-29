@@ -3,6 +3,84 @@ set -euo pipefail
 
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
+start_shadow_capture() {
+  shadow_capture_tool=""
+  shadow_capture_audit=""
+  shadow_capture_nested=""
+  shadow_capture_owner_args=()
+  shadow_capture_owner_go_originals=0
+  local plan="${TETRA_TEST_ALL_CAPTURE_PLAN:-}"
+  local plan_pin="${TETRA_TEST_ALL_CAPTURE_PLAN_SHA256:-}"
+  local contract_pin="${TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256:-}"
+  local audit="${TETRA_TEST_ALL_CAPTURE_AUDIT:-}"
+  local audit_pin="${TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256:-}"
+  if [[ -n "${TETRA_TEST_ALL_CAPTURE_OWNER_ROOT:-}" ]]; then
+    shadow_capture_owner_args=(
+      --owner-root "$TETRA_TEST_ALL_CAPTURE_OWNER_ROOT"
+      --plan "$plan" --plan-sha256 "$plan_pin" --contract-sha256 "$contract_pin"
+      --candidate-sha "${TETRA_TEST_ALL_CAPTURE_OWNER_CANDIDATE_SHA:-}"
+      --candidate-tree "${TETRA_TEST_ALL_CAPTURE_OWNER_CANDIDATE_TREE:-}"
+      --attempt-id "${TETRA_TEST_ALL_CAPTURE_OWNER_ATTEMPT_ID:-}"
+      --target "${TETRA_TEST_ALL_CAPTURE_OWNER_TARGET:-}"
+    )
+    if [[ "${TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS:-}" == 1 ]]; then
+      shadow_capture_owner_go_originals=1
+      shadow_capture_owner_args+=(--canonical-go-originals)
+    fi
+  fi
+  unset TETRA_TEST_ALL_CAPTURE_OWNER_ROOT TETRA_TEST_ALL_CAPTURE_OWNER_CANDIDATE_SHA \
+    TETRA_TEST_ALL_CAPTURE_OWNER_CANDIDATE_TREE TETRA_TEST_ALL_CAPTURE_OWNER_ATTEMPT_ID \
+    TETRA_TEST_ALL_CAPTURE_OWNER_TARGET TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS
+  if [[ -z "$plan$plan_pin$contract_pin$audit$audit_pin" ]]; then
+    return 0
+  fi
+  unset TETRA_TEST_ALL_CAPTURE_PLAN TETRA_TEST_ALL_CAPTURE_PLAN_SHA256 \
+    TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256 TETRA_TEST_ALL_CAPTURE_AUDIT \
+    TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256
+  shadow_capture_audit="$audit"
+  shadow_capture_tool="$tmp_dir/observe-test-all"
+  if ! go build -o "$shadow_capture_tool" ./tools/cmd/validate-test-all-summary ||
+    ! "$shadow_capture_tool" capture-test-all start "$report_dir" "$mode" \
+      "$plan" "$plan_pin" "$contract_pin" "$audit" "$audit_pin"; then
+    echo "cannot start opted-in test-all capture" >&2
+    exit 2
+  fi
+  if "$shadow_capture_tool" capture-test-all nested-enabled "$report_dir"; then
+    shadow_capture_nested=1
+  fi
+}
+
+capture_test_all_observation() {
+  if [[ "$1" == finish && -n "$shadow_capture_nested" ]]; then
+    local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+    if [[ "$shadow_capture_owner_go_originals" == 1 ]]; then
+      local -x TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS=1
+    fi
+  fi
+  if [[ -n "$shadow_capture_tool" ]] &&
+    ! "$shadow_capture_tool" capture-test-all "$1" "$report_dir" "${@:2}"; then
+    echo "warning: test-all capture incomplete; preserving the original step result" >&2
+  fi
+}
+
+seal_closed_capture_for_owner() {
+  if [[ "${#shadow_capture_owner_args[@]}" -eq 0 ]]; then
+    return 0
+  fi
+  local closed_report
+  if [[ -z "$shadow_capture_tool" ]] ||
+    ! closed_report="$(realpath -- "$report_dir")" ||
+    ! "$shadow_capture_tool" capture-test-all seal-originals \
+      --closed-report "$closed_report" "${shadow_capture_owner_args[@]}" >&2; then
+    printf 'warning: test-all owner handoff unavailable; preserving the original test result\n' >&2
+  fi
+}
+
+run_captured_audit() {
+  "$shadow_capture_tool" capture-test-all audit "$report_dir" \
+    "$shadow_capture_audit" "$tmp_dir"
+}
+
 normalize_release_report_dir() {
   if [[ "$mode" != "full" && "$mode" != "stabilization" ]]; then
     return

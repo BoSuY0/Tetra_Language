@@ -33,16 +33,20 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 		return fmt.Errorf("exact memory tests require the historical tier; got %q", tier)
 	}
 	if len(opts.Omit) != 0 || opts.PerTestCover || opts.MaxHeavy > 4 || opts.LightRSSMiB != 0 {
-		return fmt.Errorf("exact memory tests require fresh cases, shared fixture groups and at most four compiler jobs")
+		return fmt.Errorf(
+			"exact memory tests require fresh cases, shared fixture groups and at most four compiler jobs",
+		)
 	}
 	settings := cfg.Packages[tetraMemoryPackage]
-	if pin, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_PIN"); pin == "0" || settings.Env["TETRA_MEMORY_SOAK_PIN"] == "0" {
+	if pin, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_PIN"); pin == "0" ||
+		settings.Env["TETRA_MEMORY_SOAK_PIN"] == "0" {
 		return fmt.Errorf("exact memory slots require native CPU pinning")
 	}
 	if !settings.MemorySoaks {
 		return fmt.Errorf("exact memory tests require the Tetra memory shard configuration")
 	}
-	cases, err := readExactMemoryCases(filepath.Join(root, "scripts", "ci", "test-tiers.json"))
+	path := filepath.Join(root, "scripts", "ci", "test-tiers.json")
+	cases, err := readExactMemoryCases(path, opts.exactCapture)
 	if err != nil {
 		return err
 	}
@@ -54,7 +58,7 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 	return nil
 }
 
-func readExactMemoryCases(path string) (map[string][]string, error) {
+func readExactMemoryCases(path string, capture *exactMemoryCapture) (map[string][]string, error) {
 	var inv struct {
 		Schema string `json:"schema"`
 		State  string `json:"state"`
@@ -63,11 +67,12 @@ func readExactMemoryCases(path string) (map[string][]string, error) {
 			Cases []string `json:"cases"`
 		} `json:"legs"`
 	}
-	if err := readJSON(path, &inv); err != nil {
+	if err := readShardInput(path, &inv, capture, "historical_inventory"); err != nil {
 		return nil, err
 	}
 	if inv.Schema != "tetra.verify.test-tiers.v1" || inv.State != "complete" {
-		return nil, fmt.Errorf("%s: expected a complete test tier inventory, got %q / %q", path, inv.Schema, inv.State)
+		return nil, fmt.Errorf("%s: expected a complete test tier inventory, got %q / %q",
+			path, inv.Schema, inv.State)
 	}
 	const prefix = "./compiler/tests/memory/"
 	byParent := make(map[string][]string)

@@ -48,7 +48,7 @@ report_path="$report_dir/surface-wasm32-web-browser-canvas-minimal-toolkit.json"
 wasm_path="$report_dir/surface-wasm32-web-browser-canvas-minimal-toolkit-artifacts/surface-\
 toolkit-form.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-minimal-toolkit \
   --source examples/surface/toolkit/surface_toolkit_form.tetra \
   --report "$report_path"

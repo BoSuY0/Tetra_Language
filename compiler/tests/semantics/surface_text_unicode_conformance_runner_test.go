@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -46,12 +45,12 @@ type unicodeConformanceSuite struct {
 	checker string
 
 	// TestMain owns the executable's directory. Each input still runs in a new process.
-	mu   sync.Mutex
 	path string
 }
 
 var (
-	bidiConformanceSuite = unicodeConformanceSuite{
+	unicodeConformanceBuildMu sync.Mutex
+	bidiConformanceSuite      = unicodeConformanceSuite{
 		tag:     'B',
 		total:   unicode17BidiCharacterCaseCount,
 		runner:  "run_packed_bidi",
@@ -80,15 +79,12 @@ func (suite *unicodeConformanceSuite) frame(t *testing.T, first, rows int, body 
 
 func (suite *unicodeConformanceSuite) executable(t *testing.T) string {
 	t.Helper()
-	suite.mu.Lock()
-	defer suite.mu.Unlock()
+	unicodeConformanceBuildMu.Lock()
+	defer unicodeConformanceBuildMu.Unlock()
 	if suite.path != "" {
 		return suite.path
 	}
-	root, err := os.MkdirTemp(surfaceSceneRoot, suite.runner+"-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := filepath.Join(surfaceSceneRoot, "unicode-conformance")
 
 	runner := strings.NewReplacer(
 		"@STATUS@\n", unicodeConformanceStatus,
@@ -100,7 +96,7 @@ func (suite *unicodeConformanceSuite) executable(t *testing.T) string {
 	source := imports + runner + "\n" + suite.checker
 	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": source})
 	entry := filepath.Join(root, "app", "main.t4")
-	out := filepath.Join(root, "unicode-conformance")
+	out := filepath.Join(root, suite.runner)
 	session := compiler.NewIncrementalBuildSession()
 	if _, err := session.BuildFileWithStatsOpt(entry,
 		out, "linux-x64", compiler.BuildOptions{
@@ -117,6 +113,22 @@ func checkUnicodeConformanceFrame(
 	t *testing.T, path string, frame []byte, wantStatus string, wantExit int,
 ) {
 	t.Helper()
+	unicodeCheckerCall{}.check(t, path, frame, wantStatus, wantExit)
+}
+
+func (call unicodeCheckerCall) check(
+	t *testing.T, path string, frame []byte, wantStatus string, wantExit int,
+) {
+	t.Helper()
+	var identity *unicodeCheckerIdentity
+	if call.facts != nil {
+		var err error
+		identity, err = call.prepare(path, frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer identity.file.Close()
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, path)
@@ -124,12 +136,20 @@ func checkUnicodeConformanceFrame(
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := testkit.RunCommandContinuingEvidenceStops(command)
-	if ctx.Err() != nil {
-		t.Fatalf("Unicode conformance program: %v", ctx.Err())
-	}
+	ctxErr := ctx.Err()
 	var exitErr *exec.ExitError
+	hasExitError := errors.As(err, &exitErr)
+	if identity != nil && (err == nil || hasExitError) {
+		if factErr := call.retain(t.Name(), path, identity, frame, wantExit,
+			command.ProcessState, ctxErr != nil, stdout.Bytes(), stderr.Len()); factErr != nil {
+			t.Errorf("retain Unicode checker evidence: %v", factErr)
+		}
+	}
+	if ctxErr != nil {
+		t.Fatalf("Unicode conformance program: %v", ctxErr)
+	}
 	exit := 0
-	if errors.As(err, &exitErr) {
+	if hasExitError {
 		exit = exitErr.ExitCode()
 	} else if err != nil {
 		t.Fatalf("start Unicode conformance program: %v", err)
@@ -168,13 +188,13 @@ func checkGeneratedUnicodeResult(t *testing.T, subject, output string, exit int)
 }
 
 func runUnicodeConformanceBatches(t *testing.T, path string, first, end int,
-	frame func(*testing.T, int, int) []byte,
+	frame func(*testing.T, int, int) []byte, facts *unicodeCheckerFacts,
 ) {
 	t.Helper()
 	for start := first; start < end; start += unicodeConformanceBatchRows {
 		last := min(start+unicodeConformanceBatchRows, end)
 		if !t.Run(fmt.Sprintf("%05d-%05d", start, last-1), func(t *testing.T) {
-			checkUnicodeRowsPassed(t, path, frame(t, start, last), last-start)
+			facts.call("").checkRows(t, path, frame(t, start, last), last-start)
 		}) {
 			return
 		}
@@ -183,7 +203,12 @@ func runUnicodeConformanceBatches(t *testing.T, path string, first, end int,
 
 func checkUnicodeRowsPassed(t *testing.T, path string, frame []byte, rows int) {
 	t.Helper()
-	checkUnicodeConformanceFrame(t, path, frame, fmt.Sprintf("P%06x000000", rows), 42)
+	unicodeCheckerCall{}.checkRows(t, path, frame, rows)
+}
+
+func (call unicodeCheckerCall) checkRows(t *testing.T, path string, frame []byte, rows int) {
+	t.Helper()
+	call.check(t, path, frame, fmt.Sprintf("P%06x000000", rows), 42)
 }
 
 func bidiConformanceFrame(t *testing.T, first int, cases []bidiCharacterCase) []byte {
@@ -240,46 +265,54 @@ func lineBreakConformanceFrame(t *testing.T, first int, cases []lineBreakCase) [
 	return lineBreakConformanceSuite.frame(t, first, len(cases), body)
 }
 
-func checkBidiConformanceFailureStatus(t *testing.T, path string, cases []bidiCharacterCase) {
+func checkBidiConformanceFailureStatus(t *testing.T, path string, cases []bidiCharacterCase,
+	facts *unicodeCheckerFacts,
+) {
 	t.Helper()
 	// Row 41 used to match the success exit status. Row 255 checks a larger row index.
 	for _, index := range []int{41, 255} {
 		bad := slices.Clone(cases[:256])
 		bad[index].resolvedLevel = 1 - bad[index].resolvedLevel
 		status := fmt.Sprintf("F%06x000001", index)
-		checkUnicodeConformanceFrame(t, path, bidiConformanceFrame(t, 0, bad), status, 1)
+		facts.call(fmt.Sprintf("inline-row-%d", index)).check(
+			t, path, bidiConformanceFrame(t, 0, bad), status, 1,
+		)
 	}
 	t.Run("removed-scalar-level", func(t *testing.T) {
 		bad := cases[41]
 		bad.levels = slices.Clone(bad.levels)
 		bad.levels[3] = 0 // The fixture marks this scalar as removed.
 		frame := bidiConformanceFrame(t, 40, []bidiCharacterCase{cases[40], bad})
-		checkUnicodeConformanceFrame(t, path, frame, "F000029000005", 1)
+		facts.call("").check(t, path, frame, "F000029000005", 1)
 	})
 	t.Run("visual-order", func(t *testing.T) {
 		bad := cases[255]
 		bad.order = slices.Clone(bad.order)
 		bad.order[0] = 1
 		frame := bidiConformanceFrame(t, 254, []bidiCharacterCase{cases[254], bad})
-		checkUnicodeConformanceFrame(t, path, frame, "F0000ff000006", 1)
+		facts.call("").check(t, path, frame, "F0000ff000006", 1)
 	})
 }
 
-func checkLineBreakConformanceFailureStatus(t *testing.T, path string, cases []lineBreakCase) {
+func checkLineBreakConformanceFailureStatus(t *testing.T, path string, cases []lineBreakCase,
+	facts *unicodeCheckerFacts,
+) {
 	t.Helper()
 	for _, index := range []int{41, 255} {
 		bad := slices.Clone(cases[:256])
 		bad[index].breaks = slices.Clone(bad[index].breaks)
 		bad[index].breaks[0] = !bad[index].breaks[0]
 		status := fmt.Sprintf("F%06x000002", index)
-		checkUnicodeConformanceFrame(t, path, lineBreakConformanceFrame(t, 0, bad), status, 1)
+		facts.call(fmt.Sprintf("inline-row-%d", index)).check(
+			t, path, lineBreakConformanceFrame(t, 0, bad), status, 1,
+		)
 	}
 	frame := lineBreakConformanceFrame(t, 0, cases[:1])
 	t.Run("terminal-boundary", func(t *testing.T) {
 		bad := slices.Clone(frame)
 		bad[len(bad)-1] = 1 // Allowed is different from the required mandatory boundary.
 		status := fmt.Sprintf("F000000%06x", len(cases[0].codepoints)+2)
-		checkUnicodeConformanceFrame(t, path, bad, status, 1)
+		facts.call("").check(t, path, bad, status, 1)
 	})
 	for _, control := range []struct {
 		name, status string
@@ -298,7 +331,7 @@ func checkLineBreakConformanceFailureStatus(t *testing.T, path string, cases []l
 		{"trailing", "F000000001008", func(frame []byte) []byte { return append(frame, 0) }},
 	} {
 		t.Run(control.name, func(t *testing.T) {
-			checkUnicodeConformanceFrame(t, path, control.change(slices.Clone(frame)), control.status, 1)
+			facts.call("").check(t, path, control.change(slices.Clone(frame)), control.status, 1)
 		})
 	}
 }

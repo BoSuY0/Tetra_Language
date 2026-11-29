@@ -84,6 +84,24 @@ if [[ $# -gt 0 ]]; then
   exit 2
 fi
 
+nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
+nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
+nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"
+unset TETRA_TEST_ALL_NESTED_TOOL TETRA_TEST_ALL_NESTED_REPORT TETRA_TEST_ALL_NESTED_SCRATCH
+if [[ -n "$nested_tool$nested_report$nested_scratch" ]] &&
+  [[ ! -x "$nested_tool" || ! -d "$nested_report/shadow-capture" ||
+     "$nested_scratch" != /* || ! -d "$nested_scratch" ]]; then
+  echo "test.sh: incomplete nested producer handoff" >&2
+  exit 2
+fi
+
+observe_nested() {
+  if ! TETRA_TEST_ALL_NESTED_SCRATCH="$nested_scratch" \
+    "$nested_tool" capture-test-all "$1" "$nested_report" "${@:2}"; then
+    echo "warning: nested test-all capture incomplete; preserving command result" >&2
+  fi
+}
+
 gofmt_bin="$(go env GOROOT)/bin/gofmt"
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   unformatted="$(
@@ -112,10 +130,17 @@ if [[ -n "$unformatted" ]]; then
   exit 1
 fi
 
-mkdir -p .cache/go-build-line-length .cache/go-tmp-line-length
+line_length_cache="$repo_root/.cache/go-build-line-length"
+line_length_tmp="$repo_root/.cache/go-tmp-line-length"
+if [[ "$mode" == canonical && -n "${GOCACHE:-}" && -n "${GOTMPDIR:-}" ]]; then
+  line_length_cache="$GOCACHE"
+  line_length_tmp="$GOTMPDIR"
+else
+  mkdir -p -- "$line_length_cache" "$line_length_tmp"
+fi
 GOTELEMETRY=off \
-  GOCACHE="$repo_root/.cache/go-build-line-length" \
-  GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
+  GOCACHE="$line_length_cache" \
+  GOTMPDIR="$line_length_tmp" \
   go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
@@ -134,29 +159,51 @@ GOTELEMETRY=off \
 # like.
 check_linux_native_evidence() {
   local report_dir="$repo_root/.cache/ci-linux-native"
-  rm -rf "$report_dir"
-  mkdir -p "$report_dir"
+  local tetra_bin="${TETRA_CI_NATIVE_CLI:-}"
+  if [[ -n "$tetra_bin" ]]; then
+    if [[ "$tetra_bin" != /* ]]; then
+      tetra_bin="$repo_root/$tetra_bin"
+    fi
+    if [[ ! -f "$tetra_bin" || ! -x "$tetra_bin" ]]; then
+      echo "test.sh: TETRA_CI_NATIVE_CLI is not an executable file: $tetra_bin" >&2
+      return 1
+    fi
+  fi
+  if [[ -n "$nested_tool" ]]; then
+    report_dir="$nested_scratch/linux-native"
+    mkdir -- "$report_dir"
+  else
+    rm -rf "$report_dir"
+    mkdir -p "$report_dir"
+  fi
 
-  local tetra_bin="$report_dir/tetra"
-  go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+  if [[ -z "$tetra_bin" ]]; then
+    tetra_bin="$report_dir/tetra"
+    go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+  fi
 
   "$tetra_bin" targets --format=json >"$report_dir/targets.json"
+  if [[ -n "$nested_tool" ]]; then
+    observe_nested nested-native-targets
+  fi
 
   local target_args=()
   local triple
   for triple in x86 x64 x32; do
-    "$tetra_bin" test --target "$triple" --abi --report=json \
-      >"$report_dir/$triple-abi.json"
-    "$tetra_bin" test --target "$triple" --atomic-stress --report=json \
-      >"$report_dir/$triple-atomic.json"
-    "$tetra_bin" test --target "$triple" --fuzz --report=json \
-      >"$report_dir/$triple-fuzz.json"
+    run_linux_native_report "$tetra_bin" "$triple" abi "$report_dir/$triple-abi.json"
+    run_linux_native_report "$tetra_bin" "$triple" atomic-stress "$report_dir/$triple-atomic.json"
+    run_linux_native_report "$tetra_bin" "$triple" fuzz "$report_dir/$triple-fuzz.json"
     local suites="$report_dir/$triple-abi.json"
     suites="$suites:$report_dir/$triple-atomic.json"
     suites="$suites:$report_dir/$triple-fuzz.json"
     target_args+=(--target "linux-$triple:$suites")
   done
 
+  if [[ -n "$nested_tool" ]]; then
+    TETRA_TEST_ALL_NESTED_SCRATCH="$nested_scratch" \
+      "$nested_tool" capture-test-all nested-native-validate "$nested_report"
+    return
+  fi
   go run -buildvcs=false ./tools/cmd/validate-linux-native-targets \
     --suites-only \
     --targets "$report_dir/targets.json" \
@@ -164,7 +211,23 @@ check_linux_native_evidence() {
     --pending "x86 island free executable smoke" \
     --pending "x86 actor-state self-host runtime smoke" \
     --pending "x32 island free executable smoke" \
-    --pending "x32 actor-state self-host runtime smoke"
+    --pending "x32 actor-state self-host runtime smoke" || return "$?"
+}
+
+run_linux_native_report() {
+  local terra="$1" triple="$2" suite="$3" report="$4"
+  if [[ -z "$nested_tool" ]]; then
+    "$terra" test --target "$triple" "--$suite" --report=json >"$report"
+    return
+  fi
+  local fd code=0
+  if ! exec {fd}>"$report"; then
+    return 2
+  fi
+  "$terra" test --target "$triple" "--$suite" --report=json >&"$fd" || code=$?
+  exec {fd}>&-
+  observe_nested nested-native "$triple" "$suite" "$report" "$code"
+  return "$code"
 }
 
 # check_cgo_refusal runs, with cgo on, the tests that prove a cgo build of the
@@ -176,10 +239,50 @@ check_cgo_refusal() {
   tests+='|TestAutoIslandClosedSourceRouteV2Native'
   tests+='|TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal'
   tests+='|TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal)$'
+  if [[ -n "$nested_tool" ]]; then
+    local output="$nested_scratch/cgo-results.jsonl"
+    local platform fd code=0
+    local argv=(go test -json ./compiler ./compiler/tests/memory
+      -run "$tests" -count=1 -timeout=10m)
+    platform="$(CGO_ENABLED=1 go env GOOS GOARCH CGO_ENABLED)" || platform=""
+    if ! exec {fd}>"$output"; then
+      return 2
+    fi
+    CGO_ENABLED=1 "${argv[@]}" >&"$fd" || code=$?
+    exec {fd}>&-
+    CGO_ENABLED=1 observe_nested nested-cgo "$output" "$platform" "$code" "${argv[@]}"
+    if [[ "$code" -ne 0 ]]; then
+      cat -- "$output" || true
+    fi
+    return "$code"
+  fi
   CGO_ENABLED=1 go test ./compiler ./compiler/tests/memory \
     -run "$tests" \
     -count=1 \
     -timeout=10m
+}
+
+run_observed_canonical_go() {
+  local sink="$nested_scratch/canonical-go"
+  local fd code=0
+  if ! mkdir -- "$sink" || ! exec {fd}>"$sink/stdout.jsonl"; then
+    observe_nested nested-go-unresolved sink-unavailable
+    go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+    return
+  fi
+  local argv=(go test -json ./... ./compiler/... ./cli/... ./tools/...
+    -p=4 -count=1 -timeout=45m)
+  if go env -json GOOS GOARCH GOVERSION GOTOOLCHAIN GOAMD64 CGO_ENABLED GOEXPERIMENT \
+    GOFLAGS GOENV GOWORK >"$sink/environment.tmp"; then
+    mv -- "$sink/environment.tmp" "$sink/environment.json" || true
+  fi
+  "${argv[@]}" >&"$fd" || code=$?
+  exec {fd}>&-
+  observe_nested nested-go "$code" "${argv[@]}"
+  if [[ "$code" -ne 0 ]]; then
+    printf 'canonical Go invocation exited %s; see canonical-go-observation.json\n' "$code" >&2
+  fi
+  return "$code"
 }
 
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts.tools.test_knowledge_graph
@@ -188,9 +291,18 @@ PYTHONDONTWRITEBYTECODE=1 python3 tools/knowledge_graph/verify_baseline.py
 
 case "$mode" in
   canonical)
+    python3 -B scripts/ci/authority_lock_seed.py
     if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]; then
-      go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+      if [[ -n "$nested_tool" ]] &&
+        "$nested_tool" capture-test-all nested-go-enabled "$nested_report"; then
+        run_observed_canonical_go
+      else
+        go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+      fi
     else
+      if [[ -n "$nested_tool" ]]; then
+        observe_nested nested-go-unresolved sharded
+      fi
       mkdir -p "$repo_root/.cache"
       shard_out="$(mktemp -d "$repo_root/.cache/go-shard-XXXXXXXX")"
       cleanup_shard() { rm -rf -- "$shard_out"; }

@@ -137,12 +137,12 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		("surface_release_require_fresh_report_dir \"$report_dir_arg\" " +
 			"\"$repo_root\" \"surface_product_slice_gate:\""),
 		`flagship_source="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
-		("go run ./tools/cmd/surface-runtime-smoke --mode headless-block" +
-			"-system --source \"$flagship_source\""),
-		("go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-real" +
-			"-window-block-system --source \"$flagship_source\""),
-		("go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web-bro" +
-			"wser-canvas-block-system --source \"$flagship_source\""),
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
+		`--mode headless-block-system --source "$flagship_source" --report "$headless_report"`,
+		(`--mode linux-x64-real-window-block-system --source "$flagship_source" ` +
+			`--report "$linux_report"`),
+		(`--mode wasm32-web-browser-canvas-block-system --source "$flagship_source" ` +
+			`--report "$wasm_report"`),
 		`go run ./cli/cmd/tetra surface dev --source "$flagship_source"`,
 		`--change-file "token:lib/core/morph/morph.tetra"`,
 		`--change-file "recipe:lib/core/morph/morph.tetra"`,
@@ -170,9 +170,10 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 	}
 	assertOrderedFragments(t, text,
 		`surface_release_require_fresh_report_dir "$report_dir_arg"`,
-		`surface-runtime-smoke --mode headless-block-system`,
-		`surface-runtime-smoke --mode linux-x64-real-window-block-system`,
-		`surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system`,
+		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
+		`--mode headless-block-system`,
+		`--mode linux-x64-real-window-block-system`,
+		`--mode wasm32-web-browser-canvas-block-system`,
 		`go run ./cli/cmd/tetra surface dev`,
 		`surface-package-smoke.sh`,
 		`morph-rendered-beauty-gate.sh --report-dir "$mrb_gate_dir"`,

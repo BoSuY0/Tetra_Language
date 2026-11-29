@@ -186,7 +186,8 @@ surface_wasm32_web_browser_run_unlogged() {
   fi
 }
 
-surface_wasm32_web_browser_run surface-runtime-smoke yes go run ./tools/cmd/surface-runtime-smoke \
+surface_wasm32_web_browser_run runtime-evidence yes \
+  bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-release-browser --source examples/surface/release/surface_release_form.tetra \
   --report "$report_path"
 surface_wasm32_web_browser_run validate-wasm-imports no go run ./tools/cmd/validate-wasm-imports \

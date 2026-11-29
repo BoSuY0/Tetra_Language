@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,19 +54,40 @@ var inlineStructLiteralPattern = regexp.MustCompile(
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: validate-flow-only <file-or-dir>...")
-		os.Exit(2)
+	os.Exit(runFlowOnly(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func runFlowOnly(paths []string, stdout, stderr io.Writer) int {
+	machine := len(paths) >= 2 && paths[0] == "--result-json" && paths[1] == "--"
+	if machine {
+		paths = paths[2:]
 	}
-	issues, err := validatePaths(os.Args[1:])
+	if len(paths) == 0 {
+		if machine {
+			_ = writeFlowResult(stdout, nil, false)
+		} else {
+			fmt.Fprintln(stderr, "usage: validate-flow-only <file-or-dir>...")
+		}
+		return 2
+	}
+	issues, err := validatePaths(paths)
+	if machine {
+		if writeFlowResult(stdout, issues, err == nil) != nil {
+			return 2
+		}
+		if err != nil || len(issues) > 0 {
+			return 1
+		}
+		return 0
+	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
 	if len(issues) > 0 {
 		for _, issue := range issues {
 			fmt.Fprintf(
-				os.Stderr,
+				stderr,
 				"%s:%d:%d: %s\n",
 				issue.Path,
 				issue.Line,
@@ -73,8 +95,9 @@ func main() {
 				issue.Message,
 			)
 		}
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func validatePaths(paths []string) ([]flowIssue, error) {
@@ -114,10 +137,10 @@ func validatePaths(paths []string) ([]flowIssue, error) {
 	var issues []flowIssue
 	for _, file := range files {
 		fileIssues, err := validateFile(file)
-		if err != nil {
-			return nil, err
-		}
 		issues = append(issues, fileIssues...)
+		if err != nil {
+			return issues, err
+		}
 	}
 	return issues, nil
 }
@@ -212,10 +235,7 @@ func validateFile(path string) ([]flowIssue, error) {
 			)
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	return issues, nil
+	return issues, scanner.Err()
 }
 
 func stripStringsAndLineComment(line string) string {

@@ -19,6 +19,18 @@ import (
 
 // Check reports each detected failure with an actionable fix.
 func Check(ctx context.Context, root string, tests []selector.Test, m slot.Manifest) []string {
+	return check(ctx, root, tests, m, true)
+}
+
+func CheckGoOnly(
+	ctx context.Context, root string, tests []selector.Test, m slot.Manifest,
+) []string {
+	return check(ctx, root, tests, m, false)
+}
+
+func check(ctx context.Context, root string, tests []selector.Test, m slot.Manifest,
+	checkCompilerSetup bool,
+) []string {
 	var failures []string
 	space := func(path string, min uint64, fix string) {
 		if problem := spaceFailure(path, min, fix); problem != "" {
@@ -55,7 +67,7 @@ func Check(ctx context.Context, root string, tests []selector.Test, m slot.Manif
 			}
 		}
 	}
-	if compilerTests {
+	if compilerTests && checkCompilerSetup {
 		c := exec.CommandContext(ctx, "/usr/bin/python3", "-c", trustCheck, root)
 		if out, err := c.CombinedOutput(); err != nil {
 			failures = append(failures, "RTM2008 trust inventory differs: "+

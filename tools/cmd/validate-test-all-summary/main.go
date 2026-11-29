@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/reportdecode"
+	"tetra_language/tools/internal/verify/testallplan"
 )
 
 type testAllSummary struct {
@@ -28,15 +30,35 @@ type testAllStep struct {
 	Name            string `json:"name"`
 	Status          string `json:"status"`
 	DurationSeconds int    `json:"duration_seconds"`
-	ExitCode        int    `json:"exit_code"`
+	ExitCode        *int   `json:"exit_code"`
 	Command         string `json:"command"`
 	Log             string `json:"log"`
 }
 
+const canonicalRepoTestCommand = "env -u TETRA_TEST_ALL_RELEASE_VERSION -u " +
+	"TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh"
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "capture-test-all" {
+		os.Exit(runTestAllCapture(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "compare-nested" {
+		os.Exit(runNestedComparison(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "compare-protected" {
+		os.Exit(runProtectedOwnerComparison(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "observe-protected-host-smoke" {
+		os.Exit(runProtectedHostSmokeObservation(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "read-branch-arm-memory" {
+		os.Exit(runBranchArmMemoryOriginal(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var summaryPath string
 	var reportDir string
 	var format string
+	var shadowPlan, shadowObservation, expectedContract string
+	var failureJSON bool
 	flag.StringVar(
 		&summaryPath,
 		"summary",
@@ -45,19 +67,41 @@ func main() {
 	)
 	flag.StringVar(&reportDir, "report-dir", "", "report directory containing logs")
 	flag.StringVar(&format, "format", "auto", "summary format: auto, json, or toon")
+	flag.StringVar(&shadowPlan, "shadow-plan", "", "expected finalized plan (shadow only)")
+	flag.StringVar(&shadowObservation, "shadow-observation", "", "retained observation (shadow only)")
+	flag.StringVar(&expectedContract, "shadow-contract-sha256", "",
+		"independently retained contract digest (required by v2 plans)")
+	flag.BoolVar(&failureJSON, "shadow-failure-json", false, "emit a bound failure diagnostic")
 	flag.Parse()
+	shadow, contractFlag := false, false
+	flag.Visit(func(f *flag.Flag) {
+		contractFlag = contractFlag || f.Name == "shadow-contract-sha256"
+		shadow = shadow || f.Name == "shadow-plan" || f.Name == "shadow-observation" ||
+			f.Name == "shadow-contract-sha256"
+	})
+	if contractFlag && !shadowContractSHA.MatchString(expectedContract) {
+		fmt.Fprintln(os.Stderr, "error: --shadow-contract-sha256 requires a lowercase SHA-256 digest")
+		os.Exit(2)
+	}
 
 	if summaryPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --summary is required")
 		os.Exit(2)
 	}
+	if reportDir == "" {
+		reportDir = filepath.Dir(summaryPath)
+	}
+	if shadow || failureJSON {
+		os.Exit(runShadowCheck(
+			shadowPlan, shadowObservation, expectedContract, summaryPath, reportDir, format,
+			failureJSON,
+			os.Stdout, os.Stderr,
+		))
+	}
 	raw, err := os.ReadFile(summaryPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
-	}
-	if reportDir == "" {
-		reportDir = filepath.Dir(summaryPath)
 	}
 	if err := validateTestAllSummaryFormat(raw, reportDir, format); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -74,6 +118,19 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 	if err := reportdecode.DecodeStrictFormat(raw, format, &summary); err != nil {
 		return err
 	}
+	return validateSummary(summary, func(step testAllStep) error {
+		return validateStepLog(step, reportDir)
+	}, func() error {
+		return validateSmokeEvidence(fullSmokeEvidence, func(name string, out any) error {
+			path := filepath.Join(reportDir, name)
+			return strictjson.DecodeExtensibleFile(path, out, strictjson.DefaultLimits())
+		})
+	})
+}
+
+func validateSummary(
+	summary testAllSummary, checkLog func(testAllStep) error, checkSmoke func() error,
+) error {
 	switch summary.Mode {
 	case "quick", "full", "stabilization":
 	default:
@@ -112,16 +169,23 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 		return fmt.Errorf("summary must contain at least one step")
 	}
 	failed := 0
+	repoTestCommand := ""
 	seenNames := make(map[string]bool, len(summary.Steps))
 	seenLogs := make(map[string]bool, len(summary.Steps))
 	for i, step := range summary.Steps {
-		if err := validateStep(step, reportDir, i+1); err != nil {
+		if err := validateStep(step, i+1); err != nil {
+			return err
+		}
+		if err := checkLog(step); err != nil {
 			return err
 		}
 		if seenNames[step.Name] {
 			return fmt.Errorf("duplicate step name %q", step.Name)
 		}
 		seenNames[step.Name] = true
+		if step.Name == "repo test script" {
+			repoTestCommand = step.Command
+		}
 		if seenLogs[step.Log] {
 			return fmt.Errorf("duplicate step log %q", step.Log)
 		}
@@ -144,8 +208,16 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 		return fmt.Errorf("fail summary contains no failing steps")
 	}
 	if summary.Status == "pass" {
-		if err := validateRequiredPassingSteps(summary.Mode, seenNames); err != nil {
+		if err := validateRequiredPassingSteps(summary.Mode, seenNames, false); err != nil {
 			return err
+		}
+		if summary.Mode != "quick" {
+			if repoTestCommand != canonicalRepoTestCommand {
+				return fmt.Errorf("repo test script does not record the canonical test.sh invocation")
+			}
+			if err := checkSmoke(); err != nil {
+				return err
+			}
 		}
 	}
 	if summary.ReleaseVersion != "" &&
@@ -169,42 +241,34 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 	return nil
 }
 
-func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
-	required := []string{
-		"json diagnostic shape",
-		"host smoke linux-x64",
-	}
+var quickPassingSteps = append(
+	append([]string{"go test all packages"}, testallplan.CommonSteps()...),
+	"host smoke linux-x64",
+)
+
+var fullPassingSteps = testallplan.FullStepIDs()
+
+var stabilizationPassingSteps = testallplan.StabilizationStepIDs()
+
+func validateRequiredPassingSteps(mode string, seen map[string]bool, exactQuick bool) error {
+	required := fullPassingSteps
 	if mode == "quick" {
-		if !seen["compile all Go test packages"] && !seen["go test all packages"] {
-			return fmt.Errorf(
-				"missing required step %q for %s pass summary",
-				"compile all Go test packages",
-				mode,
-			)
+		required = quickPassingSteps
+		if !exactQuick {
+			required = []string{"json diagnostic shape", "host smoke linux-x64"}
+			if !seen["compile all Go test packages"] && !seen["go test all packages"] {
+				return fmt.Errorf(
+					"missing required step %q for %s pass summary",
+					"compile all Go test packages",
+					mode,
+				)
+			}
 		}
-	} else {
-		required = append(required, "go test all packages")
-	}
-	if mode == "full" || mode == "stabilization" {
-		required = append(required,
-			"docs manifest diff",
-			"safety readiness evidence",
-			"ownership production audit",
-			"tooling summary aggregation",
-		)
 	}
 	if mode == "stabilization" {
-		required = append(required,
-			"Memory functional and Surface 2 truth gate",
-			"frontend callable focused gate",
-			"safety runtime focused gate",
-			"lowering ir focused gate",
-			"wasi runner smoke",
-			"web runtime browser smoke",
-			"api diff review artifact",
-			"working tree whitespace audit",
-		)
+		required = append(append([]string{}, required...), stabilizationPassingSteps...)
 	}
+	known := make(map[string]bool, len(required))
 	for _, step := range required {
 		if !seen[step] {
 			return fmt.Errorf(
@@ -212,6 +276,73 @@ func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 				step,
 				mode,
 			)
+		}
+		known[step] = true
+	}
+	if mode != "quick" || exactQuick {
+		for step := range seen {
+			if !known[step] {
+				return fmt.Errorf("unknown step %q for %s pass summary", step, mode)
+			}
+		}
+	}
+	return nil
+}
+
+type smokeEvidence struct {
+	target  string
+	file    string
+	runtime bool
+}
+
+var fullSmokeEvidence = func() []smokeEvidence {
+	var evidence []smokeEvidence
+	for _, step := range testallplan.FullObligations() {
+		if step.Artifact != "" {
+			evidence = append(evidence, smokeEvidence{
+				step.Target, step.Artifact, step.ResultMode == testallplan.ResultRun,
+			})
+		}
+	}
+	return evidence
+}()
+
+func validateSmokeEvidence(expected []smokeEvidence, decode func(string, any) error) error {
+	for _, want := range expected {
+		var report struct {
+			Target string `json:"target"`
+			Host   string `json:"host"`
+			Cases  []struct {
+				Name        string `json:"name"`
+				Unsupported bool   `json:"unsupported"`
+				Ran         *bool  `json:"ran"`
+				Pass        bool   `json:"pass"`
+				ActualExit  *int   `json:"actual_exit"`
+			} `json:"cases"`
+		}
+		if err := decode(want.file, &report); err != nil {
+			return fmt.Errorf("smoke evidence %s: %w", want.file, err)
+		}
+		if report.Target != want.target || (want.runtime && report.Host != want.target) {
+			return fmt.Errorf("smoke evidence %s has wrong target or runtime host", want.file)
+		}
+		seen := map[string]bool{}
+		supported := 0
+		for _, c := range report.Cases {
+			if c.Name == "" || seen[c.Name] || !c.Pass || c.Ran == nil {
+				return fmt.Errorf("smoke evidence %s has missing, duplicate, or failing case data", want.file)
+			}
+			seen[c.Name] = true
+			if !c.Unsupported {
+				supported++
+			}
+			ran := want.runtime && !c.Unsupported
+			if *c.Ran != ran || (c.ActualExit != nil) != ran {
+				return fmt.Errorf("smoke evidence %s has wrong execution mode for case %q", want.file, c.Name)
+			}
+		}
+		if supported == 0 {
+			return fmt.Errorf("smoke evidence %s has no supported cases", want.file)
 		}
 	}
 	return nil
@@ -226,21 +357,24 @@ func expectedTestAllSummaryArtifact(version string) string {
 	return "tetra.release.v" + slug + ".test-all-summary.v1"
 }
 
-func validateStep(step testAllStep, reportDir string, expectedIndex int) error {
+func validateStep(step testAllStep, expectedIndex int) error {
 	if step.Name == "" {
 		return fmt.Errorf("step missing name")
 	}
+	if step.ExitCode == nil {
+		return fmt.Errorf("step %s missing exit code", step.Name)
+	}
 	switch step.Status {
 	case "pass":
-		if step.ExitCode != 0 {
+		if *step.ExitCode != 0 {
 			return fmt.Errorf(
 				"pass step %s has non-zero exit code %d",
 				step.Name,
-				step.ExitCode,
+				*step.ExitCode,
 			)
 		}
 	case "fail":
-		if step.ExitCode == 0 {
+		if *step.ExitCode == 0 {
 			return fmt.Errorf("fail step %s has zero exit code", step.Name)
 		}
 	default:
@@ -262,6 +396,10 @@ func validateStep(step testAllStep, reportDir string, expectedIndex int) error {
 	if err := validateLogOrdinal(step.Log, expectedIndex); err != nil {
 		return fmt.Errorf("step %s %w", step.Name, err)
 	}
+	return nil
+}
+
+func validateStepLog(step testAllStep, reportDir string) error {
 	logPath := filepath.Join(reportDir, step.Log)
 	if info, err := os.Stat(logPath); err != nil {
 		if os.IsNotExist(err) {

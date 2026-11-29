@@ -145,6 +145,7 @@ cleanup() {
   rm -rf "$tmp_dir"
 }
 trap cleanup EXIT
+start_shadow_capture
 
 json_escape() {
   local s="${1-}"
@@ -200,9 +201,11 @@ write_summary() {
     echo "}"
   } >"$summary_json"
 
+  capture_test_all_observation finish
   if wants_toon_summary; then
     go run ./tools/cmd/json-to-toon --in "$summary_json" --out "$summary_toon"
   fi
+  seal_closed_capture_for_owner || true
 }
 
 validate_summary() {
@@ -242,10 +245,22 @@ record_step() {
     "$exit_code" \
     "$(json_escape "$command")" \
     "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
+  capture_test_all_observation terminal "$name" "$exit_code" "$log_rel"
 }
 
 slugify() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
+}
+
+exit_failed_step() {
+  write_summary "fail"
+  validate_summary_best_effort
+  if [[ "$json_only" == true ]]; then
+    cat -- "$summary_json"
+  else
+    printf '\nFull report: %s\n' "$summary_md" >&2
+  fi
+  exit 1
 }
 
 run_step() {
@@ -263,6 +278,11 @@ run_step() {
   log_rel="logs/${step_id}-${slug}.log"
   log_path="$report_dir/$log_rel"
   command="$*"
+  if [[ "$name" == "repo test script" && -n "$shadow_capture_nested" ]]; then
+    local -x TETRA_TEST_ALL_NESTED_TOOL="$shadow_capture_tool"
+    local -x TETRA_TEST_ALL_NESTED_REPORT="$report_dir"
+    local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+  fi
 
   if [[ "$json_only" != true ]]; then
     printf '== [%s] %s ==\n' "$step_id" "$name"
@@ -287,14 +307,7 @@ run_step() {
       tail -n 80 "$log_path" >&2 || true
     fi
     if [[ "$keep_going" != true ]]; then
-      write_summary "fail"
-      validate_summary_best_effort
-      if [[ "$json_only" == true ]]; then
-        cat -- "$summary_json"
-      else
-        printf '\nFull report: %s\n' "$summary_md" >&2
-      fi
-      exit 1
+      exit_failed_step
     fi
   fi
 }
@@ -981,12 +994,23 @@ TETRA
   test -f "$tmp_dir/hub-downloaded.todex"
 }
 
-check_cross_target_smoke() {
-  run_tetra_smoke_target "linux-x64" "false" "$tmp_dir/linux-smoke.json"
-  run_tetra_smoke_target "macos-x64" "false" "$tmp_dir/macos-smoke.json"
-  run_tetra_smoke_target "windows-x64" "false" "$tmp_dir/windows-smoke.json"
-  run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"
-  run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"
+run_cross_target_smoke() {
+  local continue_after_group="$keep_going"
+  local prior_failures="$failed_count"
+  local keep_going=true
+  run_step "cross-target build smoke linux-x64" \
+    run_tetra_smoke_target "linux-x64" "false" "$report_dir/linux-smoke.json"
+  run_step "cross-target build smoke macos-x64" \
+    run_tetra_smoke_target "macos-x64" "false" "$report_dir/macos-smoke.json"
+  run_step "cross-target build smoke windows-x64" \
+    run_tetra_smoke_target "windows-x64" "false" "$report_dir/windows-smoke.json"
+  run_step "cross-target build smoke wasm32-wasi" \
+    run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"
+  run_step "cross-target build smoke wasm32-web" \
+    run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"
+  if [[ "$continue_after_group" != true && "$failed_count" -gt "$prior_failures" ]]; then
+    exit_failed_step
+  fi
 }
 
 check_wasm_smoke_schema() {
@@ -1155,8 +1179,12 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "docs verification" \
     go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
   run_step "safety readiness evidence" check_safety_readiness
-  run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
-    docs/release/production/ownership_production_audit.md --expected-status achieved
+  if [[ -n "$shadow_capture_audit" ]]; then
+    run_step "ownership production audit" run_captured_audit
+  else
+    run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
+      docs/release/production/ownership_production_audit.md --expected-status achieved
+  fi
   run_step "performance report schema" check_performance_report
   run_step "techempower report schemas" check_techempower_reports
   run_step "lsp stdio smoke" check_lsp_smoke
@@ -1164,7 +1192,7 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "tetra doc examples" check_tetra_doc
   run_step "generated api docs" check_generated_api_docs
   run_step "eco dependency bundle vault" check_eco_suite
-  run_step "cross-target build smoke" check_cross_target_smoke
+  run_cross_target_smoke
   run_step "wasm32-wasi smoke schema" \
     check_wasm_smoke_schema "wasm32-wasi"
   run_step "wasm32-web smoke schema" \

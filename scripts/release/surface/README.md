@@ -4,6 +4,13 @@ Surface release gates live here while Tetra Surface remains experimental.
 
 Current entrypoints:
 
+The product-slice flagship and the legacy headless, Linux-x64, and Web wrappers preserve their
+runtime evidence requirements, but refuse before validating a success report. Existing Wayland
+presentation support does not give the legacy fixtures a Surface 2 capture path. Passing these
+obligations requires the approved scenario to emit matching scene, host and presented-frame
+artifacts with its input trace, plus a validator for that host and scenario. The removed smoke
+writer, an isolated presenter fixture, build artifacts, and standalone Node are not substitutes.
+
 - `gate.sh` runs the complete experimental Surface release gate. It executes
   the headless, Linux-x64 starter, Linux-x64 real-window, wasm32-web starter,
   wasm32-web browser canvas/input, TextBox focus/text input, component-tree,

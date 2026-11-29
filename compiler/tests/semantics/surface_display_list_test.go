@@ -2,7 +2,8 @@ package compiler_test
 
 import "testing"
 
-var fixtureDisplayListBuildsOptionalTransactionalCommandOffsetIndex = displayListFixtures.register(`module app.main
+var fixtureDisplayListBuildsOptionalTransactionalCommandOffsetIndex = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func append_three(list: inout scene.DisplayList, generation: Int) -> Int
@@ -46,7 +47,8 @@ func TestSurfaceDisplayListBuildsOptionalTransactionalCommandOffsetIndex(t *test
 	}
 }
 
-var fixtureDisplayListImageCommandPreservesFullAssetIdentity = displayListFixtures.register(`module app.main
+var fixtureDisplayListImageCommandPreservesFullAssetIdentity = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -110,7 +112,8 @@ func TestSurfaceDisplayListImageCommandPreservesFullAssetIdentity(t *testing.T) 
 	}
 }
 
-var fixtureDisplayListBuildsPathCommandDirectlyFromResolvedScene = displayListFixtures.register(`module app.main
+var fixtureDisplayListBuildsPathCommandDirectlyFromResolvedScene = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -231,7 +234,8 @@ func TestSurfaceDisplayListBuildsPathCommandDirectlyFromResolvedScene(t *testing
 	}
 }
 
-var fixtureDisplayListBuildsCanonicalTypedCommandsFromResolvedScene = displayListFixtures.register(`module app.main
+var fixtureDisplayListBuildsCanonicalTypedCommandsFromResolvedScene = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func root_constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -365,7 +369,9 @@ func TestSurfaceDisplayListBuildsCanonicalTypedCommandsFromResolvedScene(t *test
 	}
 }
 
-var fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList = displayListFixtures.register(`module app.main
+var (
+	fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList = displayListFixtures.
+		register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -409,15 +415,18 @@ uses alloc, mem:
         return 6
     return 42
 `)
+)
 
 func TestSurfaceDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList(t *testing.T) {
-	stdout, exitCode := fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList.run(t)
+	stdout, exitCode :=
+		fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList noncanonical layer effect boundary mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-var fixtureDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata = displayListFixtures.register(`module app.main
+var fixtureDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -470,7 +479,8 @@ func TestSurfaceDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata(t *tes
 	}
 }
 
-var fixtureDisplayListUsesZOrderAndReappliesAncestorClips = displayListFixtures.register(`module app.main
+var fixtureDisplayListUsesZOrderAndReappliesAncestorClips = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32, mode: Int, width_kind: Int, height_kind: Int, width: Int, height: Int, overflow: Int, z: Int) -> scene.LayoutConstraints
@@ -524,7 +534,8 @@ func TestSurfaceDisplayListUsesZOrderAndReappliesAncestorClips(t *testing.T) {
 	}
 }
 
-var fixtureDisplayListCommitIsTransactionalOnCapacityFailure = displayListFixtures.register(`module app.main
+var fixtureDisplayListCommitIsTransactionalOnCapacityFailure = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func main() -> Int
@@ -558,7 +569,8 @@ func TestSurfaceDisplayListCommitIsTransactionalOnCapacityFailure(t *testing.T) 
 	}
 }
 
-var fixtureDisplayListAppliesTranslationToExactVisualBounds = displayListFixtures.register(`module app.main
+var fixtureDisplayListAppliesTranslationToExactVisualBounds = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func main() -> Int
@@ -592,7 +604,8 @@ func TestSurfaceDisplayListAppliesTranslationToExactVisualBounds(t *testing.T) {
 	}
 }
 
-var fixtureDisplayListAppliesAffineMatrixToExactVisualBounds = displayListFixtures.register(`module app.main
+var fixtureDisplayListAppliesAffineMatrixToExactVisualBounds = displayListFixtures.register(
+	`module app.main
 import lib.core.scene as scene
 
 func main() -> Int

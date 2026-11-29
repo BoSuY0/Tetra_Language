@@ -752,9 +752,20 @@ func (e *boundedExecutor) Run(ctx context.Context, job verifyexec.Job) (verifyex
 
 func runSharded(ctx context.Context, executor verifyexec.Executor,
 	run, image, scratch, runPath string, env []string, leg inventoryLeg, plan legProofs,
-) (legResult, []ledger.Result, error) {
+) (result legResult, tests []ledger.Result, runFailure error) {
 	started := time.Now()
-	result := legResult{ID: leg.ID, Kind: leg.Kind, Status: "incomplete"}
+	result = legResult{ID: leg.ID, Kind: leg.Kind, Status: "incomplete"}
+	if capture := leg.memoryEvidence; capture != nil {
+		defer func() {
+			capture.Finish()
+			result.MemoryEvidence = capture.Receipt
+			if capture.Err != nil {
+				result.MemoryEvidenceError = capture.Err.Error()
+			} else if capture.Receipt == nil {
+				result.MemoryEvidenceError = "Memory shard capture did not start"
+			}
+		}()
+	}
 	omit := map[string][]string{}
 	for _, entry := range leg.LiveOnly {
 		pkg := "tetra_language/" + strings.TrimPrefix(entry.Package, "./")
@@ -788,7 +799,8 @@ func runSharded(ctx context.Context, executor verifyexec.Executor,
 		Config: leg.ShardConfig, Durations: leg.Durations, Context: ctx, Env: env,
 		Executor: bounded, Omit: omit,
 		Class: "cold", RunKey: run, Stream: io.Discard, MaxHeavy: jobs,
-		MaxSlots: leg.ShardLimits.CompilerSlots, LightRSSMiB: leg.ShardLimits.LightRSSMiB,
+		MemoryEvidence: leg.memoryEvidence,
+		MaxSlots:       leg.ShardLimits.CompilerSlots, LightRSSMiB: leg.ShardLimits.LightRSSMiB,
 		Timeout:                 time.Duration(leg.ShardLimits.WallSeconds * float64(time.Second)),
 		PackageCPUBudgets:       leg.ShardLimits.PackageCPUSeconds,
 		DefaultCPUBudgetSeconds: leg.ShardLimits.DefaultCPUSeconds, RequireCPUBudget: true,

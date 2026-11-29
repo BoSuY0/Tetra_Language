@@ -45,7 +45,8 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-wasm32-web.json"
 wasm_path="$report_dir/surface-wasm32-web-artifacts/surface-counter.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web --report "$report_path"
+bash "$script_dir/runtime-evidence-unavailable.sh" --mode wasm32-web \
+  --source examples/surface/runtime/surface_counter.tetra --report "$report_path"
 go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
 go run ./tools/cmd/validate-surface-runtime --report "$report_path"
 go run ./tools/cmd/validate-artifact-hashes \

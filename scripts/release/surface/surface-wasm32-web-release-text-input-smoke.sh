@@ -47,7 +47,7 @@ report_path="$report_dir/surface-wasm32-web-release-text-input.json"
 wasm_path="$report_dir/surface-wasm32-web-release-text-input-artifacts/surface-release-text-\
 input.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-release-text-input \
   --source examples/surface/release/surface_release_text_input.tetra \
   --report "$report_path"

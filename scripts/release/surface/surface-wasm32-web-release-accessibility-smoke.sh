@@ -49,7 +49,7 @@ report_path="$report_dir/surface-wasm32-web-release-accessibility.json"
 wasm_path="$report_dir/surface-wasm32-web-release-accessibility-artifacts/surface-release-\
 accessibility.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-release-accessibility \
   --source examples/surface/release/surface_release_accessibility.tetra \
   --report "$report_path"

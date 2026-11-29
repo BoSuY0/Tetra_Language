@@ -189,8 +189,8 @@ if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
   exit 1
 fi
 
-surface_linux_x64_release_window_run "runtime-smoke" "yes" go run \
-  ./tools/cmd/surface-runtime-smoke --mode linux-x64-release-window --source \
+surface_linux_x64_release_window_run "runtime-smoke" "yes" bash \
+  "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64-release-window --source \
   examples/surface/release/surface_release_form.tetra --report "$report_path"
 surface_linux_x64_release_window_run "validate-runtime" "no" go run \
   ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1

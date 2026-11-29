@@ -35,14 +35,16 @@ run_tetra() {
   else
     if [[ -z "$tetra_bin" ]]; then
       tetra_bin="$tmp_dir/tetra"
-      go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+      GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+        go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
     fi
     "$tetra_bin" "$@"
   fi
 }
 
 go_test() {
-  go test -buildvcs=false "$@"
+  GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+    go test -buildvcs=false "$@"
 }
 
 check_pair() {
@@ -258,5 +260,9 @@ go_test "${toon_tool_packages[@]}" \
   -run 'TOON|JSONToTOON|Smoke|Summary|Manifest|Eco' \
   -count=1
 go_test ./internal/toon -run 'TestExampleFixturesMatchCanonicalJSON' -count=1
+
+if [[ -n "${TETRA_CI_DOCS_MANIFEST_OUT:-}" ]]; then
+  (set -o noclobber; cat -- "$tmp_dir/manifest.json" >"$TETRA_CI_DOCS_MANIFEST_OUT")
+fi
 
 printf 'OK toon-format-check\n'

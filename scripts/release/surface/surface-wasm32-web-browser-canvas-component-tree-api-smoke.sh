@@ -47,7 +47,7 @@ report_path="$report_dir/surface-wasm32-web-browser-canvas-component-tree-api.js
 wasm_path="$report_dir/surface-wasm32-web-browser-canvas-component-tree-api-artifacts/surface-\
 tree-app.wasm"
 
-go run ./tools/cmd/surface-runtime-smoke \
+bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-component-tree-api \
   --source examples/surface/toolkit/surface_tree_app.tetra \
   --report "$report_path"

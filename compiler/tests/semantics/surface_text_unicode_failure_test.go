@@ -71,6 +71,8 @@ func TestOrdinaryPackedBidiReportsExactRow(t *testing.T) {
 	bad.levels = slices.Clone(bad.levels)
 	bad.levels[0]++
 	path := bidiConformanceSuite.executable(t)
-	checkUnicodeConformanceFrame(t, path, bidiConformanceFrame(t, row, []bidiCharacterCase{bad}), "F00000c000002", 1)
+	checkUnicodeConformanceFrame(
+		t, path, bidiConformanceFrame(t, row, []bidiCharacterCase{bad}), "F00000c000002", 1,
+	)
 	checkUnicodeRowsPassed(t, path, bidiConformanceFrame(t, row, cases), 1)
 }

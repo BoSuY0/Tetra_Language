@@ -72,7 +72,7 @@ func runFull(root string, args []string) int {
 	defer stop()
 	opts := verifyfull.Options{Root: root, Cold: settings.cold, Mutants: settings.mutants,
 		Matrix: settings.matrix, Output: os.Stdout, SkipMaps: !settings.maps,
-		AllowLong: settings.allowLong}
+		AllowLong: settings.allowLong, RetainMemoryEvidence: settings.memoryEvidence}
 	// A missing or corrupt anchor is rejected before any slot, scope, or job is acquired.
 	if !settings.cold {
 		if _, err := verifyfull.LoadAnchor(root, ""); err != nil {

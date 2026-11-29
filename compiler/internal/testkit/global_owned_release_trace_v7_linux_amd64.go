@@ -144,11 +144,11 @@ func (child *globalNativeTraceChildV7) stop() {
 
 func (child *globalNativeTraceChildV7) output(t *testing.T) (out, errorOut []byte) {
 	t.Helper()
-	out, err := os.ReadFile(child.stdout.Name())
+	out, err := readNativeOutput(child.stdout)
 	if err != nil {
 		t.Fatal(err)
 	}
-	errorOut, err = os.ReadFile(child.stderr.Name())
+	errorOut, err = readNativeOutput(child.stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

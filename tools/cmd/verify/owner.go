@@ -296,6 +296,7 @@ func owner(root, id string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 4
 	}
+	advisory := req.Options.QuickRun != nil
 	if req.Subscriber == "" {
 		req.Subscriber = id
 	}
@@ -338,6 +339,9 @@ func owner(root, id string) int {
 	r := ledger.Receipt{Schema: "tetra.verify.receipt.v1", Run: id, Status: "incomplete",
 		CheckClass: "quick", Owner: req.Subscriber,
 		Started: time.Now(), Unchecked: "changed code outside the named tests is not mapped"}
+	if advisory {
+		r.CheckClass, r.Unchecked = quickRunClass, quickRunUnchecked
+	}
 	r.SoakForm = selectedSoakForm(req.Tests)
 	r.Warnings = append(r.Warnings, req.PreflightWarnings...)
 	_ = log.Append(ledger.Event{Time: r.Started, Kind: "enqueue"})
@@ -369,7 +373,7 @@ func owner(root, id string) int {
 		if sealErr == nil && sealed {
 			var goBinary string
 			goBinary, sealErr = pinnedGo(ctx)
-			if sealErr == nil {
+			if sealErr == nil && !advisory {
 				services.PreSeal = slotTrust{root: root, goBinary: goBinary, log: log}
 				r.Warnings = append(r.Warnings, "trust is derived in the sealed slot; "+
 					"verify live stamps before committing")
@@ -385,7 +389,7 @@ func owner(root, id string) int {
 	for _, result := range r.Results {
 		failedTest = failedTest || result.Status == "failed"
 	}
-	if failedTest && r.Image != "" && !shared.joined {
+	if failedTest && !advisory && r.Image != "" && !shared.joined {
 		changed, changeErr := changedSinceGreen(ctx, req, r)
 		if changeErr != nil {
 			r.Warnings = append(r.Warnings, "changed files since last green are unknown: "+
@@ -472,6 +476,7 @@ func ownerExitCode(status string) int {
 }
 
 func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *ledger.Receipt) {
+	binding := req.Options.QuickRun
 	retired := &retiredCleanups{}
 	ctx = context.WithValue(ctx, retiredCleanupKey{}, retired)
 	defer collectRetiredWarnings(r, retired)
@@ -506,6 +511,11 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	if req.Options.NoRetainPass && !onBtrfs {
 		r.Status = "refused"
 		r.Warnings = append(r.Warnings, noRetainPassNeedsSlot)
+		return
+	}
+	if binding != nil && !onBtrfs {
+		r.Status = "refused"
+		r.Warnings = append(r.Warnings, "advisory quick requires a sealed Btrfs slot")
 		return
 	}
 	if req.NeedsDerivedTrust && (!onBtrfs || services.PreSeal == nil) {
@@ -565,7 +575,12 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	_ = log.Append(ledger.Event{Time: captureStart, Kind: "capture_start", Detail: s.path})
 	var image slot.Image
 	if onBtrfs {
-		image, err = slot.Capture(ctx, req.Root, s.path, manifest, services.PreSeal, slot.Quick)
+		capture, hook, level := manifest, services.PreSeal, slot.Quick
+		if binding != nil {
+			capture.IgnoredInputs, capture.FullIgnoredInputs, capture.Seeds = nil, nil, nil
+			hook, level = nil, slot.Full
+		}
+		image, err = slot.Capture(ctx, req.Root, s.path, capture, hook, level)
 	} else {
 		image, err = slot.CaptureLive(ctx, req.Root, manifest)
 	}
@@ -630,12 +645,17 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 			"live-tree runs cannot be used for full checks, proof anchors or commit acceptance")
 	}
 	r.GitTree = image.GitTree
-	r.EnvironmentDigest = environmentDigest(jobEnvironment(req.Root, s.number))
+	jobEnv, _ := namedJobEnvironment(req, s)
+	r.EnvironmentDigest = environmentDigest(jobEnv)
 	r.Exceptions = image.Exceptions
-	r.Warnings = append(r.Warnings,
-		"capture can combine concurrent live edits; not a full-check receipt")
-	r.Warnings = append(r.Warnings, "quick identity uses Git's dirty-file detection; "+
-		"metadata collisions or transient edits may be missed")
+	if binding == nil {
+		r.Warnings = append(r.Warnings,
+			"capture can combine concurrent live edits; not a full-check receipt")
+		r.Warnings = append(r.Warnings, "quick identity uses Git's dirty-file detection; "+
+			"metadata collisions or transient edits may be missed")
+	} else {
+		r.Warnings = append(r.Warnings, "full capture binds inputs only; this is not a full check")
+	}
 	if services.Executor == nil {
 		r.Warnings = append(r.Warnings,
 			"direct execution does not record cgroup memory peaks or enforce descendant lifetimes")
@@ -646,15 +666,28 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	}
 	_ = log.Append(ledger.Event{Time: time.Now(), Kind: "capture_end", Detail: image.Digest,
 		Seconds: time.Since(captureStart).Seconds()})
+	var checkedInput quickNamedCheckedInput
+	if binding != nil {
+		if checkedInput, err = binding.checkImage(ctx, s.path, image); err != nil {
+			r.Status = "refused"
+			r.Warnings = append(r.Warnings, err.Error())
+			idle = true
+			return
+		}
+	}
 	selectStart = time.Now()
 	sealed, sealedManifest, err := selected(s.path, req.Options)
 	_ = log.Append(ledger.Event{Time: time.Now(), Kind: "selection", Detail: "captured",
 		Seconds: time.Since(selectStart).Seconds()})
-	if err != nil || !sameTests(tests, sealed) || !reflect.DeepEqual(manifest, sealedManifest) {
+	if err != nil || !sameTests(tests, sealed) || !reflect.DeepEqual(manifest, sealedManifest) ||
+		(binding != nil && !sameTests(binding.Tests, sealed)) {
 		if err == nil {
 			err = fmt.Errorf("selected tests or slot manifest changed during capture")
 		}
 		r.Warnings = append(r.Warnings, err.Error())
+		if binding != nil {
+			r.Status = "refused"
+		}
 		idle = true
 		return
 	}
@@ -741,6 +774,12 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 			return
 		}
 		executable, liveIncomplete = excludeLiveOnly(sealed, liveOnly)
+	}
+	if binding != nil && len(liveIncomplete) != 0 {
+		r.Status = "refused"
+		r.Warnings = append(r.Warnings, "an inferred test requires live-only inputs")
+		idle = true
+		return
 	}
 	_ = log.Append(ledger.Event{Time: time.Now(), Kind: "execution_path", Detail: s.path})
 	setupStarted := time.Now()
@@ -865,6 +904,9 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 		idle = true
 		return
 	}
+	if len(req.Options.OwnPaths) == 0 {
+		checkedInput.attach(req.ID, jobs)
+	}
 	timings.schedule(jobs)
 	if err = slot.CheckExceptions(s.path, image.Exceptions); err != nil {
 		r.Warnings = append(r.Warnings, "before tests: "+err.Error())
@@ -957,6 +999,9 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	}
 	r.Results = append(r.Results, skipped...)
 	r.Status, r.Results = includeLiveOnlyResults(r.Status, r.Results, liveIncomplete)
+	if binding != nil {
+		r.Status = quickRunOutcome(r.Status, r.Results, binding.Tests)
+	}
 	if req.Options.Record && executionErr == nil && shadowComplete(r) {
 		recordStart := time.Now()
 		_ = log.Append(ledger.Event{Time: recordStart, Kind: "record_start"})
@@ -1016,7 +1061,7 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 			r.ScratchInventoryDigest = digest
 		}
 	}
-	if onBtrfs && (r.Status == "passed" || r.Status == "failed") {
+	if binding == nil && onBtrfs && (r.Status == "passed" || r.Status == "failed") {
 		finalizeQuickImage(ctx, req, s.path, sealedManifest, log, r)
 	}
 	if shadow != nil && image.Sealed && req.followUp != nil {

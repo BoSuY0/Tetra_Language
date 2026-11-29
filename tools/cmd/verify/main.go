@@ -26,19 +26,21 @@ import (
 )
 
 const noRetainPassNeedsSlot = "--no-retain-pass requires a sealed Btrfs slot"
+const namedDefaultBudget = 120 * time.Second
 
 type options struct {
-	Selectors    []string      `json:"selectors"`
-	Budget       time.Duration `json:"budget"`
-	FailFast     bool          `json:"fail_fast"`
-	Record       bool          `json:"record"`
-	Fresh        bool          `json:"fresh"`
-	Mutate       bool          `json:"mutate"`
-	JSONL        bool          `json:"jsonl"`
-	NoWait       bool          `json:"no_wait"`
-	Run          string        `json:"run,omitempty"`
-	OwnPaths     []string      `json:"own_paths,omitempty"`
-	NoRetainPass bool          `json:"no_retain_pass,omitempty"`
+	Selectors    []string         `json:"selectors"`
+	Budget       time.Duration    `json:"budget"`
+	FailFast     bool             `json:"fail_fast"`
+	Record       bool             `json:"record"`
+	Fresh        bool             `json:"fresh"`
+	Mutate       bool             `json:"mutate"`
+	JSONL        bool             `json:"jsonl"`
+	NoWait       bool             `json:"no_wait"`
+	Run          string           `json:"run,omitempty"`
+	OwnPaths     []string         `json:"own_paths,omitempty"`
+	NoRetainPass bool             `json:"no_retain_pass,omitempty"`
+	QuickRun     *quickRunBinding `json:"advisory_quick,omitempty"`
 }
 
 type spec struct {
@@ -157,6 +159,26 @@ func run(args []string) int {
 		return recoverSlot(root, args[1:], os.Stdout, os.Stderr)
 	case "explain":
 		return explainSubject(root, args[1:])
+	case "plan-quick":
+		return planQuick(root, args[1:], os.Stdout, os.Stderr)
+	case "plan-quick-named":
+		return planQuickNamed(root, args[1:], os.Stdout, os.Stderr)
+	case "plan-full":
+		return planFull(root, args[1:], os.Stdout, os.Stderr)
+	case "nested-inventory":
+		return printNestedInventory(root, args[1:], os.Stdout, os.Stderr)
+	case "reconcile-line-break":
+		return reconcileLineBreak(root, args[1:], os.Stdout, os.Stderr)
+	case "reconcile-bidi-character":
+		return reconcileBidiCharacter(root, args[1:], os.Stdout, os.Stderr)
+	case "draft-go-roster":
+		return draftGoRoster(root, args[1:], os.Stdout, os.Stderr)
+	case "reconcile-go-roster":
+		return reconcileGoRoster(root, args[1:], os.Stdout, os.Stderr)
+	case "enumerate-go-roster":
+		return enumerateGoRoster(root, args[1:], os.Stdout, os.Stderr, runDraftGo)
+	case "run-quick":
+		return runQuick(root, args[1:], invocationStarted, os.Stdout, os.Stderr)
 	case "coverage":
 		return captureCoverage(root, args[1:])
 	case "memory":
@@ -166,6 +188,9 @@ func run(args []string) int {
 	case "reuse":
 		return reuseReport(root, args[1:])
 	case "repro":
+		if len(args) > 1 && args[1] == "--test-all" {
+			return reproTestAll(root, args[2:], os.Stdout, os.Stderr)
+		}
 		if !readyJobHome(root) {
 			return 2
 		}
@@ -219,13 +244,25 @@ func usage() {
 		" [--record] [--fresh [--no-retain-pass]] [--mutate]"+
 		" [--jsonl] [--no-wait] [--own PATH] [--run=ID]")
 	fmt.Fprintln(os.Stderr, "       verify full [--cold] [--maps] [--allow-long] [--mutants]"+
-		" [--detection-matrix] [--max-mutants=N] [--mutation-time=D]")
+		" [--detection-matrix] [--max-mutants=N] [--mutation-time=D] [--retain-memory-evidence]")
 	fmt.Fprintln(os.Stderr, "       verify accept-commit <run> [--tree REF] [--release]")
 	fmt.Fprintln(os.Stderr, "       verify show <run> [--failures] [--jsonl]")
 	fmt.Fprintln(os.Stderr, "       verify restamp --plan")
 	fmt.Fprintln(os.Stderr, "       verify images")
 	fmt.Fprintln(os.Stderr, "       verify recover-slot <1-4>")
 	fmt.Fprintln(os.Stderr, "       verify explain <file-or-function>")
+	fmt.Fprintln(os.Stderr, "       verify plan-quick --base REF --head REF")
+	fmt.Fprintln(os.Stderr, "       verify plan-quick-named --base REF --head REF")
+	fmt.Fprintln(os.Stderr,
+		"       verify plan-full --approved SHA --head SHA --attempt ID [--nested]")
+	fmt.Fprintln(os.Stderr, "       verify nested-inventory --approved SHA --profile PROFILE")
+	fmt.Fprintln(os.Stderr, "       verify reconcile-line-break --help")
+	fmt.Fprintln(os.Stderr, "       verify reconcile-bidi-character --help")
+	fmt.Fprintln(os.Stderr, "       verify draft-go-roster --approved SHA --package DIRECTORY")
+	fmt.Fprintln(os.Stderr, "       verify reconcile-go-roster --approved SHA --head SHA"+
+		" --enumeration FILE --enumeration-sha256 SHA --draft FILE")
+	fmt.Fprintln(os.Stderr, "       verify enumerate-go-roster --approved SHA --toolchain-cache DIR")
+	fmt.Fprintln(os.Stderr, "       verify run-quick --base REF --head REF")
 	fmt.Fprintln(os.Stderr, "       verify coverage <compiler-package/TestName>")
 	fmt.Fprintln(os.Stderr, "       verify memory <run> <test-id> | verify rank")
 	fmt.Fprintln(os.Stderr, "       verify reuse")
@@ -235,7 +272,7 @@ func usage() {
 }
 
 func parseOptions(args []string) (options, error) {
-	o := options{Budget: 120 * time.Second}
+	o := options{Budget: namedDefaultBudget}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -422,6 +459,12 @@ func startRun(root string, opts options, invocationStarted time.Time, started fu
 		_ = child.Wait()
 		fmt.Fprintln(os.Stderr, "verify: owner did not start; inspect", filepath.Join(dir, "owner.log"))
 		return 2
+	}
+	if opts.QuickRun != nil {
+		_, _ = io.Copy(io.Discard, eventR)
+		_ = child.Wait()
+		launchRetiredCleaner(root)
+		return child.ProcessState.ExitCode()
 	}
 	if opts.JSONL {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"event": "run", "id": id,

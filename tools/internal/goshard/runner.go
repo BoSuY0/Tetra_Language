@@ -16,12 +16,19 @@ import (
 )
 
 func readJSON(path string, value any) error {
+	return readShardInput(path, value, nil, "")
+}
+
+func readShardInput(path string, value any, capture *exactMemoryCapture, kind string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	if err := strictjson.DecodeExtensible(data, value, strictjson.UnlimitedLimits()); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
+	}
+	if capture != nil {
+		capture.Inputs[kind] = exactEvidenceRef(path, data)
 	}
 	return nil
 }
@@ -45,7 +52,8 @@ func loadInputs(root string, opts Options) (durationsFile, configFile, *selectio
 	durations := durationsFile{Schema: durationsSchema, Packages: map[string]map[string]float64{}}
 	config := configFile{Schema: configSchema, Packages: map[string]packageConfig{}}
 	if opts.Durations != "" {
-		if err := readJSON(defaultFile(root, opts.Durations), &durations); err != nil {
+		if err := readShardInput(defaultFile(root, opts.Durations), &durations,
+			opts.exactCapture, "durations"); err != nil {
 			return durations, config, nil, fmt.Errorf("read durations: %w", err)
 		}
 		if durations.Schema != durationsSchema || durations.Packages == nil {
@@ -53,7 +61,8 @@ func loadInputs(root string, opts Options) (durationsFile, configFile, *selectio
 		}
 	}
 	if opts.Config != "" {
-		if err := readJSON(defaultFile(root, opts.Config), &config); err != nil {
+		if err := readShardInput(defaultFile(root, opts.Config), &config,
+			opts.exactCapture, "shard_config"); err != nil {
 			return durations, config, nil, fmt.Errorf("read shard config: %w", err)
 		}
 		if config.Schema != configSchema || config.Packages == nil {
@@ -99,7 +108,8 @@ func loadInputs(root string, opts Options) (durationsFile, configFile, *selectio
 	var selection *selectionFile
 	if opts.Select != "" {
 		selection = new(selectionFile)
-		if err := readJSON(defaultFile(root, opts.Select), selection); err != nil {
+		if err := readShardInput(defaultFile(root, opts.Select), selection,
+			opts.exactCapture, "selection"); err != nil {
 			return durations, config, nil, fmt.Errorf("read selection: %w", err)
 		}
 		if selection.Schema != selectionSchema {
@@ -129,6 +139,9 @@ func selectedNames(names []string, selected *selectionPackage) ([]string, error)
 
 // Run executes the selected packages and writes a machine-readable receipt.
 func Run(opts Options) (returnErr error) {
+	if opts.RetainExactMemoryEvidence && (opts.ExactMemorySlots <= 0 || opts.MemoryEvidence != nil) {
+		return fmt.Errorf("--retain-exact-memory-evidence needs standalone --exact-memory-slots")
+	}
 	limit := 4
 	if opts.MaxSlots > 0 {
 		limit = 16
@@ -178,7 +191,21 @@ func Run(opts Options) (returnErr error) {
 		MaxHeavy: opts.MaxHeavy, MaxSlots: opts.MaxSlots, Outcome: "pass",
 		Packages: []packageResult{}, Failures: []string{}}
 	tests := testsFile{Schema: testsSchema, Packages: map[string][]string{}}
+	var binaryDir string
+	var retained []jobResult
+	var exactPlan []shard
 	defer func() {
+		if capture := opts.exactCapture; capture != nil {
+			ref, err := capture.save(exactPlan, retained)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "go-shard: could not write local exact Memory evidence: %v\n", err)
+			} else {
+				results.ExactMemoryEvidence = &ref
+			}
+			if binaryDir != "" {
+				_ = os.RemoveAll(binaryDir)
+			}
+		}
 		results.Seconds = time.Since(started).Seconds()
 		if returnErr != nil {
 			results.Outcome = "fail"
@@ -194,6 +221,13 @@ func Run(opts Options) (returnErr error) {
 			returnErr = errors.Join(returnErr, err)
 		}
 	}()
+	if opts.RetainExactMemoryEvidence {
+		capture, err := beginExactMemoryCapture(root, out, started)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "go-shard: could not start local exact Memory evidence: %v\n", err)
+		}
+		opts.exactCapture = capture
+	}
 	durations, cfg, selection, err := loadInputs(root, opts)
 	if err != nil {
 		return err
@@ -337,11 +371,24 @@ func Run(opts Options) (returnErr error) {
 			state.Available, reserveBytes)
 	}
 	results.MemoryBudget = state.Available - reserveBytes
-	binaryDir, err := os.MkdirTemp(out, ".binaries-")
+	binaryDir, err = os.MkdirTemp(out, ".binaries-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(binaryDir)
+	if capture := opts.MemoryEvidence; capture != nil {
+		if err := capture.begin(root, opts); err != nil {
+			capture.Err = err
+			opts.MemoryEvidence = nil
+		} else {
+			capture.finish = func() {
+				defer os.RemoveAll(binaryDir)
+				capture.Err = capture.save(retained)
+			}
+		}
+	}
+	if opts.MemoryEvidence == nil && opts.exactCapture == nil {
+		defer os.RemoveAll(binaryDir)
+	}
 	byPath := make(map[string]*packageResult)
 	var prepJobs []shard
 	for _, pkg := range selectedPackages {
@@ -434,6 +481,13 @@ func Run(opts Options) (returnErr error) {
 			pkg.Outcome = "skip"
 			continue
 		}
+		if capture := opts.MemoryEvidence; capture != nil && pkg.ImportPath == tetraMemoryPackage {
+			capture.bindBinary(item.Job.Binary)
+		}
+		if capture := opts.exactCapture; capture != nil && pkg.ImportPath == tetraMemoryPackage {
+			capture.binary = item.Job.Binary
+			capture.prepared, _ = os.Lstat(capture.binary)
+		}
 		names, selectErr := selectedNames(item.Listed, chosen[pkg.ImportPath])
 		if selectErr != nil {
 			pkg.Outcome = "fail"
@@ -488,6 +542,9 @@ func Run(opts Options) (returnErr error) {
 				continue
 			}
 			jobs = append(jobs, plan[i])
+			if opts.exactCapture != nil && len(plan[i].ExactMemory) != 0 {
+				exactPlan = append(exactPlan, plan[i])
+			}
 		}
 	}
 	if prepErr != nil {
@@ -524,6 +581,9 @@ func Run(opts Options) (returnErr error) {
 			}
 			return runShard(ctx, out, opts, job)
 		}, opts.TotalCPUBudgetSeconds)
+	if opts.MemoryEvidence != nil || opts.exactCapture != nil {
+		retained = completed
+	}
 	completedJobs := make(map[string]bool)
 	for _, item := range completed {
 		pkg := byPath[item.Job.Package.ImportPath]

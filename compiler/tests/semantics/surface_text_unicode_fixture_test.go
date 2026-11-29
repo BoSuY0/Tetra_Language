@@ -2,8 +2,10 @@ package compiler_test
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -14,23 +16,42 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
+const (
+	unicodeBidiFixture      = "tools/unicodegen/testdata/17.0.0/BidiCharacterTest.txt.gz"
+	unicodeLineBreakFixture = "tools/unicodegen/testdata/17.0.0/LineBreakTest.txt.gz"
+)
+
 // Ordinary line-break regressions select rows scattered across the whole file.
 // Share only the immutable input. A failure control must copy any row it changes.
 var officialLineBreakRows struct {
 	sync.Once
-	cases []lineBreakCase
-	err   error
+	cases    []lineBreakCase
+	err      error
+	identity unicodeFactsDigest
 }
 
 func loadLineBreakCases(t *testing.T, maximum int) []lineBreakCase {
 	t.Helper()
-	path := testkit.RepoPath(t, "tools", "unicodegen", "testdata", "17.0.0", "LineBreakTest.txt.gz")
+	return loadLineBreakCasesFor(t, maximum, nil)
+}
+
+func loadLineBreakCasesFor(t *testing.T, maximum int, facts *unicodeCheckerFacts) []lineBreakCase {
+	t.Helper()
+	path := testkit.RepoPath(t, unicodeLineBreakFixture)
 	data := &officialLineBreakRows
 	data.Do(func() {
-		data.cases, data.err = readUnicodeFixture(path, 0, parseLineBreakRow)
+		var identity *unicodeFactsDigest
+		if facts != nil || (os.Getenv(unicodeFactsDirEnv) != "" &&
+			os.Getenv(unicodeFactsAttemptEnv) != "") {
+			identity = &data.identity
+		}
+		data.cases, data.err = readUnicodeFixture(path, 0, parseLineBreakRow, identity)
 	})
 	if data.err != nil {
 		t.Fatal(data.err)
+	}
+	if facts != nil {
+		facts.fixture = data.identity
 	}
 	if maximum == 0 {
 		return data.cases
@@ -43,22 +64,46 @@ func loadLineBreakCases(t *testing.T, maximum int) []lineBreakCase {
 
 func loadBidiCharacterCases(t *testing.T, maximum int) []bidiCharacterCase {
 	t.Helper()
+	return loadBidiCharacterCasesFor(t, maximum, nil)
+}
+
+func loadBidiCharacterCasesFor(t *testing.T, maximum int, facts *unicodeCheckerFacts,
+) []bidiCharacterCase {
+	t.Helper()
 	// The ordinary tests need at most 226 of the 91,707 rows.
-	path := testkit.RepoPath(t, "tools", "unicodegen", "testdata", "17.0.0", "BidiCharacterTest.txt.gz")
-	cases, err := readUnicodeFixture(path, maximum, parseBidiCharacterRow)
+	path := testkit.RepoPath(t, unicodeBidiFixture)
+	var identity *unicodeFactsDigest
+	if facts != nil {
+		identity = &facts.fixture
+	}
+	cases, err := readUnicodeFixture(path, maximum, parseBidiCharacterRow, identity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return cases
 }
 
-func readUnicodeFixture[T any](path string, maximum int, parse func(string) (T, error)) ([]T, error) {
+func readUnicodeFixture[T any](
+	path string, maximum int, parse func(string) (T, error), identity *unicodeFactsDigest,
+) ([]T, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	reader, err := gzip.NewReader(file)
+	var source io.Reader = file
+	if identity != nil {
+		raw, err := io.ReadAll(io.LimitReader(file, unicodeFactsFixtureLimit+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(raw) > unicodeFactsFixtureLimit {
+			return nil, fmt.Errorf("%s: Unicode fixture exceeds evidence limit", path)
+		}
+		*identity = unicodeDigest(raw)
+		source = bytes.NewReader(raw)
+	}
+	reader, err := gzip.NewReader(source)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
