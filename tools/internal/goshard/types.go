@@ -31,7 +31,10 @@ type Options struct {
 	// ExactMemorySlots starts the selected historical Tetra memory tests in one
 	// bounded pool. Zero leaves the configured shard layout unchanged.
 	ExactMemorySlots int
-
+	// PipelineExact overlaps exact memory tests with preparation on other cores.
+	PipelineExact bool
+	// ExactMemoryMask selects one allowed logical CPU per reserved physical core.
+	ExactMemoryMask           string
 	RetainExactMemoryEvidence bool
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
@@ -80,6 +83,7 @@ type selectionPackage struct {
 
 type configFile struct {
 	exactCPUIdle map[int]float64
+	exactCPUSet  []int
 	Schema       string `json:"schema"`
 	// DefaultRSSMiB is the measured peak RSS bound of every package that has no
 	// rss_mib of its own. Zero keeps such packages on a compiler slot.
@@ -217,10 +221,22 @@ type runResults struct {
 	Outcome      string          `json:"outcome"`
 	Packages     []packageResult `json:"packages"`
 	Shards       []shardTiming   `json:"shards,omitempty"`
+	Pipeline     []pipelineStage `json:"pipeline,omitempty"`
 	Failures     []string        `json:"failures"`
 	MemoryBudget uint64          `json:"memory_budget_bytes"`
 
 	ExactMemoryEvidence *MemoryEvidenceFile `json:"exact_memory_evidence,omitempty"`
+}
+
+type pipelineStage struct {
+	Stage         string    `json:"stage"`
+	Package       string    `json:"package,omitempty"`
+	Index         int       `json:"index"`
+	Dispatched    time.Time `json:"dispatched"`
+	Seconds       float64   `json:"seconds"`
+	CPUs          []int     `json:"cpus"`
+	CompilerSlots int       `json:"compiler_slots"`
+	Error         string    `json:"error,omitempty"`
 }
 
 type testsFile struct {
@@ -252,4 +268,6 @@ type shard struct {
 	// Light jobs hold no compiler slot; Slots is the count a slot job holds.
 	Light bool
 	Slots int
+	stage pipelineJob
+	meter *packageMeter
 }

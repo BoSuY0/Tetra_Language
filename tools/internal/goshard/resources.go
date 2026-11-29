@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,8 +95,12 @@ func readSwapCounters() (swapCounters, error) {
 }
 
 func parseCPUList(value string) ([]int, error) {
+	return parseCPUListLimited(value, -1)
+}
+
+func parseCPUListLimited(value string, maxCPU int) ([]int, error) {
 	var cpus []int
-	for _, part := range strings.Split(strings.TrimSpace(value), ",") {
+	for part := range strings.SplitSeq(strings.TrimSpace(value), ",") {
 		a, b, rangeFound := strings.Cut(part, "-")
 		first, err := strconv.Atoi(a)
 		if err != nil || first < 0 {
@@ -104,12 +109,25 @@ func parseCPUList(value string) ([]int, error) {
 		last := first
 		if rangeFound {
 			last, err = strconv.Atoi(b)
-			if err != nil || last < first || last-first > 65535 {
+			if err != nil || last < first {
 				return nil, fmt.Errorf("invalid CPU list %q", value)
 			}
 		}
-		for cpu := first; cpu <= last; cpu++ {
+		if maxCPU >= 0 {
+			if last > maxCPU {
+				return nil, fmt.Errorf("CPU %d exceeds the native affinity mask", last)
+			}
+			if last-first >= maxCPU+1-len(cpus) {
+				return nil, fmt.Errorf("CPU list has more entries than the native affinity mask")
+			}
+		} else if last-first > 65535 {
+			return nil, fmt.Errorf("invalid CPU list %q", value)
+		}
+		for cpu := first; ; cpu++ {
 			cpus = append(cpus, cpu)
+			if cpu == last {
+				break
+			}
 		}
 	}
 	return cpus, nil
@@ -117,6 +135,7 @@ func parseCPUList(value string) ([]int, error) {
 
 type cpuCore struct {
 	cpus            []int
+	siblings        []int
 	freq            int64
 	unknownTopology bool
 }
@@ -145,15 +164,12 @@ func cpuCores() ([]*cpuCore, error) {
 		prefix := fmt.Sprintf("/sys/devices/system/cpu/cpu%d/", cpu)
 		idBytes, _ := os.ReadFile(prefix + "topology/core_cpus_list")
 		id := strings.TrimSpace(string(idBytes))
-		unknown := id == ""
-		if unknown {
-			id = strconv.Itoa(cpu)
-		}
 		item := byID[id]
-		if item == nil {
+		if item == nil || id == "" {
+			siblings, err := parseCPUList(id)
 			freqBytes, _ := os.ReadFile(prefix + "cpufreq/cpuinfo_max_freq")
 			freq, _ := strconv.ParseInt(strings.TrimSpace(string(freqBytes)), 10, 64)
-			item = &cpuCore{freq: freq, unknownTopology: unknown}
+			item = &cpuCore{freq: freq, siblings: siblings, unknownTopology: err != nil}
 			byID[id] = item
 			cores = append(cores, item)
 		}
@@ -198,24 +214,68 @@ func sortSlowFirst(cores []*cpuCore) {
 // Each exact observer and its child share one logical CPU. Leave its siblings
 // idle within this run: a busy sibling would share that core's execution time.
 func exactMemoryCPUs(
-	cores []*cpuCore, slots int, idle map[int]float64,
+	cores []*cpuCore, slots int, idle map[int]float64, fixed []int,
 ) (native, regular []int, err error) {
-	if slots < 1 || slots >= len(cores) {
+	if len(fixed) == 0 && (slots < 1 || slots >= len(cores)) {
 		return nil, nil, fmt.Errorf(
 			"%d exact memory slots need %d distinct cores including one for other tests; found %d",
 			slots, slots+1, len(cores),
 		)
 	}
+	const spare = 3
+	if len(fixed) > 0 && (slots < 1 || slots > len(cores)-spare) {
+		return nil, nil, fmt.Errorf("%d exact slots need %d spare physical cores; found %d total",
+			slots, spare, len(cores))
+	}
 	observed, allFreq := true, true
+	owner := make(map[int]*cpuCore)
 	for _, core := range cores {
 		if core.unknownTopology || len(core.cpus) == 0 {
 			return nil, nil, fmt.Errorf("cannot establish physical core isolation for exact memory tests")
 		}
+		siblings := core.siblings
+		if len(siblings) == 0 {
+			siblings = core.cpus
+		}
 		allFreq = allFreq && core.freq > 0
-		for _, cpu := range core.cpus {
+		for _, cpu := range siblings {
+			if owner[cpu] != nil {
+				return nil, nil, fmt.Errorf("overlapping physical core topology for CPU %d", cpu)
+			}
+			owner[cpu] = core
 			_, ok := idle[cpu]
 			observed = observed && ok
 		}
+	}
+	for _, core := range cores {
+		for _, cpu := range core.cpus {
+			if owner[cpu] != core {
+				return nil, nil, fmt.Errorf("inconsistent physical core topology for CPU %d", cpu)
+			}
+		}
+	}
+	if len(fixed) > 0 {
+		if len(fixed) != slots {
+			return nil, nil, fmt.Errorf("expected %d explicit exact CPUs; got %d", slots, len(fixed))
+		}
+		reserved := make(map[*cpuCore]bool)
+		for _, cpu := range fixed {
+			core := owner[cpu]
+			if core == nil || !slices.Contains(core.cpus, cpu) {
+				return nil, nil, fmt.Errorf("exact CPU %d is not in the allowed affinity", cpu)
+			}
+			if reserved[core] {
+				return nil, nil, fmt.Errorf("exact CPU %d repeats an already reserved physical core", cpu)
+			}
+			reserved[core] = true
+		}
+		var remaining []*cpuCore
+		for _, core := range cores {
+			if !reserved[core] {
+				remaining = append(remaining, core)
+			}
+		}
+		return slices.Clone(fixed), threadOrder(remaining), nil
 	}
 	type ranked struct {
 		core   *cpuCore
@@ -229,16 +289,22 @@ func exactMemoryCPUs(
 			if !allFreq {
 				score = 1
 			}
-			var sum float64
 			for _, cpu := range core.cpus {
-				sum += idle[cpu]
 				if idle[cpu] > idle[thread] {
 					thread = cpu
 				}
 			}
+			siblings := core.siblings
+			if len(siblings) == 0 {
+				siblings = core.cpus
+			}
+			var sum float64
+			for _, cpu := range siblings {
+				sum += idle[cpu]
+			}
 			// A busy sibling shares the physical core. Use the mean idle
 			// fraction to rank cores, then pin to the least busy allowed thread.
-			score *= sum / float64(len(core.cpus))
+			score *= sum / float64(len(siblings))
 		}
 		order = append(order, ranked{core, thread, score})
 	}

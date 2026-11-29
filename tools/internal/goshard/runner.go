@@ -417,69 +417,38 @@ func Run(opts Options) (returnErr error) {
 	for i := range results.Packages {
 		byPath[results.Packages[i].ImportPath] = &results.Packages[i]
 	}
-	// Vet the selected packages together so shared dependencies are loaded once.
-	// On failure, vet each package again to retain package-specific diagnostics.
-	vetted := false
-	// With only one exact-memory package, compile and vet in the same Go
-	// invocation. There are no other preparation jobs to share the slots.
-	buildSlots := 0
-	if opts.ExactMemorySlots > 0 && len(prepJobs) == 1 {
-		buildSlots = min(opts.MaxHeavy, 3, max(1, int(results.MemoryBudget/(2048<<20))))
-		if opts.MaxSlots > 0 {
-			buildSlots = min(buildSlots, opts.MaxSlots)
-		}
-		prepJobs[0].RSSMiB = max(prepJobs[0].RSSMiB, 2048*buildSlots)
-	}
-	if buildSlots == 0 && (len(prepJobs) > 1 || opts.MaxSlots > 0 && len(prepJobs) > 0) {
-		slots := opts.MaxSlots
-		if slots == 0 {
-			slots = opts.MaxHeavy
-			if opts.Class == "merge" || opts.Class == "cold" {
-				slots = min(slots, 3)
-			}
-		}
-		slots = min(slots, int(results.MemoryBudget/(2048<<20)))
-		if slots > 0 {
-			var vetPackages []string
-			for _, job := range prepJobs {
-				vetPackages = append(vetPackages, job.Package.ImportPath)
-			}
-			vetted = vetAll(ctx, root, out, opts, vetPackages, slots) == nil
-		}
-	}
-	// After the shared vet, a preparation job is one Go build of a test binary.
-	// It starts no Tetra compiler, so with a light limit it holds no slot.
-	for i := range prepJobs {
-		prepJobs[i].Light = vetted && opts.LightRSSMiB > 0
-	}
-	prepared, prepErr := scheduleSlots(ctx, prepJobs, opts.MaxHeavy, opts.MaxSlots,
-		results.MemoryBudget, memory, func(ctx context.Context, job shard) jobResult {
-			return prepare(ctx, root, out, binaryDir, opts, job, vetted, buildSlots)
-		}, 0)
 	var jobs []shard
 	failed := false
-	for _, item := range prepared {
+	planned := make(map[string]bool)
+	planPrepared := func(item jobResult) (_ []shard, planErr error) {
 		pkg := byPath[item.Job.Package.ImportPath]
+		defer func() {
+			if opts.PipelineExact && planErr != nil {
+				pkg.Outcome = "fail"
+				pkg.Failures = append(pkg.Failures, planErr.Error())
+			}
+		}()
+		planned[pkg.ImportPath] = true
 		pkg.Seconds += item.Seconds
 		if item.Err != nil {
 			pkg.Outcome = "fail"
 			pkg.Failures = append(pkg.Failures, item.Err.Error())
 			failed = true
-			continue
+			return nil, nil
 		}
 		tests.Packages[pkg.ImportPath] = append([]string{}, item.Listed...)
 		for _, name := range opts.Omit[pkg.ImportPath] {
 			if !containsName(item.Listed, name) {
-				return fmt.Errorf("omitted test not present in built test binary: %s/%s",
+				return nil, fmt.Errorf("omitted test not present in built test binary: %s/%s",
 					pkg.ImportPath, name)
 			}
 		}
 		if len(item.Job.Package.TestGoFiles)+len(item.Job.Package.XTestGoFiles) == 0 {
 			if opts.ExactMemorySlots > 0 && pkg.ImportPath == tetraMemoryPackage {
-				return fmt.Errorf("the exact memory package has no test files")
+				return nil, fmt.Errorf("the exact memory package has no test files")
 			}
 			pkg.Outcome = "skip"
-			continue
+			return nil, nil
 		}
 		if capture := opts.MemoryEvidence; capture != nil && pkg.ImportPath == tetraMemoryPackage {
 			capture.bindBinary(item.Job.Binary)
@@ -493,39 +462,41 @@ func Run(opts Options) (returnErr error) {
 			pkg.Outcome = "fail"
 			pkg.Failures = append(pkg.Failures, selectErr.Error())
 			failed = true
-			continue
+			return nil, nil
 		}
 		settings := cfg.settings(pkg.ImportPath)
 		if settings.exactMemory != nil {
 			for parent := range settings.exactMemory {
 				if !containsName(item.Listed, parent) {
-					return fmt.Errorf("exact memory parent not present in the test binary: %s", parent)
+					return nil, fmt.Errorf("exact memory parent not present in the test binary: %s", parent)
 				}
 			}
 			if len(names) == 0 {
-				return fmt.Errorf("no exact memory tests were selected")
+				return nil, fmt.Errorf("no exact memory tests were selected")
 			}
 		}
 		if selection != nil && chosen[pkg.ImportPath].Tests != nil && len(names) == 0 {
 			pkg.Outcome = "skip"
-			continue
+			return nil, nil
 		}
-		settings.PinGroups, err = loadPinGroups(root, item.Job.Package, names)
+		groups, err := loadPinGroups(root, item.Job.Package, names)
 		if err != nil {
-			return fmt.Errorf("load pin groups: %w", err)
+			return nil, fmt.Errorf("load pin groups: %w", err)
 		}
+		settings.PinGroups = groups
 		var soaks map[string]bool
 		if settings.MemorySoaks {
 			soaks, err = soakTests(item.Job.Package)
 			if err != nil {
-				return fmt.Errorf("classify memory soaks: %w", err)
+				return nil, fmt.Errorf("classify memory soaks: %w", err)
 			}
 		}
-		plan, planErr := planShards(item.Job.Package, names, durations.Packages[pkg.ImportPath],
+		plan, err := planShards(item.Job.Package, names, durations.Packages[pkg.ImportPath],
 			settings, soaks, opts.PerTestCover)
-		if planErr != nil {
-			return planErr
+		if err != nil {
+			return nil, err
 		}
+		ready := plan[:0]
 		for i := range plan {
 			plan[i].Binary = item.Job.Binary
 			plan[i].ApprovedSkips = settings.ApprovedSkips
@@ -541,46 +512,69 @@ func Run(opts Options) (returnErr error) {
 			if len(plan[i].Omit) == len(plan[i].Names) && len(plan[i].Names) > 0 {
 				continue
 			}
-			jobs = append(jobs, plan[i])
+			ready = append(ready, plan[i])
 			if opts.exactCapture != nil && len(plan[i].ExactMemory) != 0 {
 				exactPlan = append(exactPlan, plan[i])
 			}
 		}
+		jobs = append(jobs, ready...)
+		return ready, nil
 	}
-	if prepErr != nil {
-		for i := range results.Packages {
-			pkg := &results.Packages[i]
-			if pkg.Outcome != "fail" {
+	var completed []jobResult
+	var runErr error
+	if opts.PipelineExact {
+		completed, runErr = runExactPipeline(ctx, root, out, binaryDir, opts, &results,
+			prepJobs, memory, planPrepared, initialCPU, cfg.exactCPUSet)
+		for _, job := range prepJobs {
+			if !planned[job.Package.ImportPath] {
+				pkg := byPath[job.Package.ImportPath]
 				pkg.Outcome = "fail"
-				pkg.Failures = append(pkg.Failures, "package execution did not complete")
+				pkg.Failures = append(pkg.Failures, "package preparation did not complete")
 			}
 		}
-		return fmt.Errorf("preparing packages: %w", prepErr)
-	}
-	if opts.ExactMemorySlots > 0 {
-		cfg.exactCPUIdle = idleDuringPreparation(initialCPU, readCPUTicks())
-		results.ExactCPUIdle = cfg.exactCPUIdle
-	}
-	if err := assignMasks(jobs, cfg); err != nil {
-		return err
-	}
-	lanes, err := shardLanes(jobs, cfg.SlotLaneCPUs, opts.MaxHeavy, opts.MaxSlots)
-	if err != nil {
-		return err
-	}
-	meters, err := packageMeters(jobs, opts)
-	if err != nil {
-		return err
-	}
-	completed, runErr := scheduleLanes(ctx, jobs, opts.MaxHeavy, opts.MaxSlots, lanes,
-		results.MemoryBudget, memory, func(ctx context.Context, job shard) jobResult {
-			if meter := meters[job.Package.ImportPath]; meter != nil {
-				return meter.run(ctx, job, func(job shard) jobResult {
-					return runShard(ctx, out, opts, job)
-				})
+	} else {
+		prepared, prepErr := prepareAll(ctx, root, out, binaryDir, opts, prepJobs,
+			results.MemoryBudget, memory)
+		for _, item := range prepared {
+			if _, err := planPrepared(item); err != nil {
+				return err
 			}
-			return runShard(ctx, out, opts, job)
-		}, opts.TotalCPUBudgetSeconds)
+		}
+		if prepErr != nil {
+			for i := range results.Packages {
+				pkg := &results.Packages[i]
+				if pkg.Outcome != "fail" {
+					pkg.Outcome = "fail"
+					pkg.Failures = append(pkg.Failures, "package execution did not complete")
+				}
+			}
+			return fmt.Errorf("preparing packages: %w", prepErr)
+		}
+		if opts.ExactMemorySlots > 0 {
+			cfg.exactCPUIdle = idleDuringPreparation(initialCPU, readCPUTicks())
+			results.ExactCPUIdle = cfg.exactCPUIdle
+		}
+		if err := assignMasks(jobs, cfg); err != nil {
+			return err
+		}
+		lanes, err := shardLanes(jobs, cfg.SlotLaneCPUs, opts.MaxHeavy, opts.MaxSlots)
+		if err != nil {
+			return err
+		}
+		meters, err := packageMeters(jobs, opts)
+		if err != nil {
+			return err
+		}
+		completed, runErr = scheduleLanes(ctx, jobs, opts.MaxHeavy, opts.MaxSlots, lanes,
+			results.MemoryBudget, memory, func(ctx context.Context, job shard) jobResult {
+				if meter := meters[job.Package.ImportPath]; meter != nil {
+					return meter.run(ctx, job, func(job shard) jobResult {
+						return runShard(ctx, out, opts, job)
+					})
+				}
+				return runShard(ctx, out, opts, job)
+			}, opts.TotalCPUBudgetSeconds)
+	}
 	if opts.MemoryEvidence != nil || opts.exactCapture != nil {
 		retained = completed
 	}

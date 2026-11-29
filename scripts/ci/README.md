@@ -74,6 +74,15 @@ any pages swapped by the job invalidate the result. The report includes
 the job's CPU mask and swap counters. With only the memory package selected,
 one Go command builds its test binary and runs the same vet checks.
 
+To prepare other packages while the historical tests run, add
+`--pipeline-exact --exact-memory-cpus CPU_LIST` to the same command. Supply
+one allowed logical CPU ID per physical core and match the number in
+`--exact-memory-slots`. Use comma-separated IDs or ranges. Leave at least
+three other physical cores available. The runner rejects two threads from
+the same core. Other jobs in this run use the remaining cores while the
+historical tests run. This mode cannot reserve cores against unrelated
+processes. Leave out the new flags to keep the existing schedule.
+
 `test-all.sh` is the canonical summarized release/stabilization test runner.
 There is no root-level compatibility wrapper.
 Quick mode runs the Go stage once and writes its output under the report

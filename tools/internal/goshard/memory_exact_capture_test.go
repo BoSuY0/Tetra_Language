@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -113,7 +114,7 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || runtime.NumCPU() < 2 {
 		t.Skip("exact standalone planner requires Linux amd64 with a regular CPU pool")
 	}
-	modes := []string{"bound", "default", "prelaunch", "short", "packaging", "refuse non-exact"}
+	modes := []string{"bound", "pipeline", "default", "prelaunch", "short", "packaging", "refuse non-exact"}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
@@ -183,6 +184,16 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 				}),
 			}
 			switch mode {
+			case "pipeline":
+				cores, err := cpuCores()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(cores) < 4 {
+					t.Skip("explicit exact mode needs three spare physical cores")
+				}
+				opts.PipelineExact = true
+				opts.ExactMemoryMask = strconv.Itoa(cores[0].cpus[0])
 			case "short":
 				opts.Env[0] += "short"
 			case "refuse non-exact":
@@ -220,6 +231,9 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 					t.Fatalf("changed normal result: %+v", results)
 				}
 				if mode == "default" {
+					if len(results.Pipeline) != 0 || submission.Argv[0] != "go" {
+						t.Fatal("the default run used the opt-in pipeline")
+					}
 					dirs, _ := filepath.Glob(filepath.Join(out, "exact-memory-evidence-*"))
 					if len(dirs) != 0 {
 						t.Fatalf("default created evidence directories: %v", dirs)
@@ -271,6 +285,10 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 			rawPath := filepath.Join("shards", slug(tetraMemoryPackage)+"-0.jsonl")
 			bytes := readExactFixtureFile(t, filepath.Join(out, rawPath))
 			call := record.Invocation
+			if mode == "pipeline" &&
+				!slices.Equal(call.Argv[:min(4, len(call.Argv))], []string{"taskset", "-c", opts.ExactMemoryMask, "go"}) {
+				t.Fatalf("retained invocation lacks the selected CPU: %v", call.Argv)
+			}
 			envHash := sha256.Sum256([]byte(strings.Join(submission.Env, "\x00")))
 			if string(bytes) != raw || record.Raw == nil ||
 				*record.Raw != exactEvidenceRef(rawPath, bytes) ||

@@ -10,15 +10,33 @@ import (
 )
 
 const tetraMemoryPackage = "tetra_language/compiler/tests/memory"
+const exactAutoSlots = 8
+const exactMaxCPU = 1023
 
 func configureExactMemory(root string, opts Options, cfg *configFile) error {
+	if opts.ExactMemoryMask != "" && (!opts.PipelineExact || opts.ExactMemorySlots == 0) {
+		return fmt.Errorf("--exact-memory-cpus requires --pipeline-exact and --exact-memory-slots")
+	}
 	if opts.ExactMemorySlots == 0 {
+		if opts.PipelineExact {
+			return fmt.Errorf("--pipeline-exact requires --exact-memory-slots")
+		}
 		return nil
 	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		return fmt.Errorf("exact Tetra memory tests require Linux amd64")
 	}
-	limit := min(8, max(1, runtime.NumCPU()/4))
+	limit := min(exactAutoSlots, max(1, runtime.NumCPU()/4))
+	if opts.ExactMemoryMask != "" {
+		cpus, err := parseCPUListLimited(opts.ExactMemoryMask, exactMaxCPU)
+		if err != nil {
+			return fmt.Errorf("--exact-memory-cpus: %w", err)
+		}
+		if len(cpus) != opts.ExactMemorySlots {
+			return fmt.Errorf("--exact-memory-cpus must supply one CPU per --exact-memory-slots")
+		}
+		cfg.exactCPUSet, limit = cpus, len(cpus)
+	}
 	if raw, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_SLOTS"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
@@ -44,6 +62,20 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 	}
 	if !settings.MemorySoaks {
 		return fmt.Errorf("exact memory tests require the Tetra memory shard configuration")
+	}
+	if len(cfg.exactCPUSet) > exactAutoSlots {
+		factor := (len(cfg.exactCPUSet) + exactAutoSlots - 1) / exactAutoSlots
+		rss := settings.SoakRSSMiB
+		if rss <= 0 {
+			rss = cfg.settings(tetraMemoryPackage).RSSMiB
+		}
+		if rss <= 0 {
+			rss = 2048
+		}
+		if uint64(rss) > (^uint64(0)>>20)/uint64(factor) {
+			return fmt.Errorf("exact memory RSS reservation is too large for %d slots", len(cfg.exactCPUSet))
+		}
+		settings.SoakRSSMiB = rss * factor
 	}
 	path := filepath.Join(root, "scripts", "ci", "test-tiers.json")
 	cases, err := readExactMemoryCases(path, opts.exactCapture)

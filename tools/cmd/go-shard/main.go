@@ -27,6 +27,10 @@ func main() {
 			"(0: use the configured layout)")
 	flag.BoolVar(&opts.RetainExactMemoryEvidence, "retain-exact-memory-evidence", false,
 		"bind original historical exact Memory shard streams to a local attempt")
+	flag.BoolVar(&opts.PipelineExact, "pipeline-exact", false,
+		"overlap exact memory tests with other package preparation on separate physical cores")
+	flag.StringVar(&opts.ExactMemoryMask, "exact-memory-cpus", "",
+		"with --pipeline-exact, place exact slots on these CPUs, one per physical core")
 	flag.IntVar(&opts.LightRSSMiB, "light-rss-mib", 0,
 		"with --max-slots, test shards configured below this RSS hold no slot")
 	flag.DurationVar(&opts.Timeout, "timeout", 45*time.Minute, "per-build and per-shard wall deadline")
