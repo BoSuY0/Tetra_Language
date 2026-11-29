@@ -14,6 +14,12 @@ const exactAutoSlots = 8
 const exactMaxCPU = 1023
 
 func configureExactMemory(root string, opts Options, cfg *configFile) error {
+	if opts.ExactReadyFirst && (!opts.PipelineExact || opts.ExactMemorySlots == 0) {
+		return fmt.Errorf("--exact-ready-first requires --pipeline-exact and --exact-memory-slots")
+	}
+	if opts.BatchBuildOnly && (!opts.PipelineExact || opts.ExactMemorySlots == 0) {
+		return fmt.Errorf("--batch-build-only requires --pipeline-exact and --exact-memory-slots")
+	}
 	if opts.ExactMemoryMask != "" && (!opts.PipelineExact || opts.ExactMemorySlots == 0) {
 		return fmt.Errorf("--exact-memory-cpus requires --pipeline-exact and --exact-memory-slots")
 	}

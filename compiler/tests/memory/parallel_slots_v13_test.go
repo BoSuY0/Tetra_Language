@@ -37,6 +37,11 @@ var (
 	))
 )
 
+type soakHolderV13 struct {
+	cpu   int
+	ready bool
+}
+
 func newSoakSlotsV15(count int) chan int {
 	slots := make(chan int, count)
 	for _, cpu := range soakSlotCPUsV15(count) {
@@ -67,8 +72,9 @@ func soakSlotCountV13(value string, cpus int) int {
 func parallelSoakV13(t *testing.T) {
 	t.Helper()
 	t.Parallel()
+	cpu, ready := admitReadySoakV20(t)
 	soakProcessLockV13.Lock()
-	soakHoldersV13.Store(t, struct{}{})
+	soakHoldersV13.Store(t, soakHolderV13{cpu: cpu, ready: ready})
 	t.Cleanup(func() {
 		soakHoldersV13.Delete(t)
 		soakProcessLockV13.Unlock()
@@ -83,12 +89,21 @@ func parallelSoakV13(t *testing.T) {
 // starts runs there too; the thread's mask is restored before it is unlocked.
 func nativeSoakV13(t *testing.T, run func()) {
 	t.Helper()
-	if _, held := soakHoldersV13.Load(t); held {
+	value, held := soakHoldersV13.Load(t)
+	if held {
 		soakProcessLockV13.Unlock()
 		defer soakProcessLockV13.Lock()
 	}
-	cpu := <-soakSlotsV13
-	defer func() { soakSlotsV13 <- cpu }()
+	var cpu int
+	if readySoakV20 != nil {
+		if !held || !value.(soakHolderV13).ready {
+			t.Fatal("exact ready-first native soak did not hold its assigned CPU")
+		}
+		cpu = value.(soakHolderV13).cpu
+	} else {
+		cpu = <-soakSlotsV13
+		defer func() { soakSlotsV13 <- cpu }()
+	}
 	runtime.LockOSThread()
 	restore := func() bool { return true }
 	defer func() {

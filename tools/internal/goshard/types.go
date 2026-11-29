@@ -36,6 +36,8 @@ type Options struct {
 	// ExactMemoryMask selects one allowed logical CPU per reserved physical core.
 	ExactMemoryMask           string
 	RetainExactMemoryEvidence bool
+	ExactReadyFirst           bool
+	BatchBuildOnly            bool
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
 	// the Go builds of the test binaries hold no compiler slot either.
@@ -231,6 +233,7 @@ type runResults struct {
 type pipelineStage struct {
 	Stage         string    `json:"stage"`
 	Package       string    `json:"package,omitempty"`
+	Packages      []string  `json:"packages,omitempty"`
 	Index         int       `json:"index"`
 	Dispatched    time.Time `json:"dispatched"`
 	Seconds       float64   `json:"seconds"`
@@ -253,6 +256,7 @@ type shard struct {
 	Soak    bool
 	// ExactMemory names the historical leaves that must run in this shard.
 	ExactMemory []string
+	readyLeaves map[string]readyLeafEvidence
 	// Width is the CPU count of a wide soak shard; zero is the package's width.
 	Width int
 	// Quiet shards run after all other jobs, on a core of their own.

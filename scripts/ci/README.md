@@ -83,6 +83,15 @@ the same core. Other jobs in this run use the remaining cores while the
 historical tests run. This mode cannot reserve cores against unrelated
 processes. Leave out the new flags to keep the existing schedule.
 
+Add `--batch-build-only` to compile packages without tests in one batch after
+shared vet. If the batch fails, the runner builds each package separately.
+
+The optional `--exact-ready-first` policy requires the historical exact
+pipeline and a match to the archived memory sources. It waits for Go parent
+barriers, then gives native CPUs to the longest ready tests first. It still
+requires fresh individual passes and exact sample counts. If the source
+digest differs, the runner refuses this policy rather than reusing timings.
+
 `test-all.sh` is the canonical summarized release/stabilization test runner.
 There is no root-level compatibility wrapper.
 Quick mode runs the Go stage once and writes its output under the report

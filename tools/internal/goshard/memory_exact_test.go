@@ -356,6 +356,7 @@ func TestExactMemoryRefusesShortcutsAndHigherLimits(t *testing.T) {
 			Options{ExactMemorySlots: 1, ExactMemoryMask: "0-1023,0", PipelineExact: true},
 			"more entries than the native affinity mask",
 		},
+		{"batch without pipeline", Options{BatchBuildOnly: true}, "--batch-build-only requires"},
 		{"unpinned", Options{ExactMemorySlots: 1, Env: []string{"TETRA_MEMORY_SOAK_PIN=0"}}, "pinning"},
 		{"too many workers", Options{ExactMemorySlots: 1, MaxHeavy: 5}, "four compiler jobs"},
 	} {
