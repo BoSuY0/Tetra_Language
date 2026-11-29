@@ -76,6 +76,7 @@ type fullSlots struct {
 	archiveDigest                         string
 	manifest                              slot.Manifest
 	preSeal                               verify.PreSeal
+	exact                                 *exactCapture
 	executor                              *fullExecutor
 	retired                               *retiredCleanups
 	// identify is replaceable by a fixture; nil selects the Btrfs identity.
@@ -90,12 +91,17 @@ func (p *fullSlots) slotIdentity(ctx context.Context, path string) (string, erro
 }
 
 type fullLease struct {
-	provider      *fullSlots
-	reserved      *reservedSlot
-	image         slot.Image
-	moduleCreated bool
-	moduleID      string
+	provider         *fullSlots
+	reserved         *reservedSlot
+	image            slot.Image
+	moduleCreated    bool
+	moduleID         string
+	exactCheckpoint  string
+	exactImageChecks int
+	exactTrustPasses int
 }
+
+func (l *fullLease) ExactTrustPasses() int { return l.exactTrustPasses }
 
 func (p *fullSlots) Acquire(ctx context.Context, level slot.Level) (verifyfull.SlotLease, error) {
 	if level != slot.Full {
@@ -103,6 +109,21 @@ func (p *fullSlots) Acquire(ctx context.Context, level slot.Level) (verifyfull.S
 	}
 	if p.executor == nil || p.executor.inner == nil {
 		return nil, errors.New("full provider requires a tracked executor")
+	}
+	if p.exact != nil {
+		if p.exact.root != p.root {
+			return nil, errors.New("exact capture and provider use different source roots")
+		}
+		lease, err := p.exact.acquire(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		module, err := newFullModuleCache(lease, p.manifest.Scratch)
+		if err != nil {
+			return nil, errors.Join(err, lease.reserved.release(false))
+		}
+		p.executor.module.Store(module)
+		return lease, nil
 	}
 	p.retired = &retiredCleanups{}
 	ctx = context.WithValue(ctx, retiredCleanupKey{}, p.retired)
@@ -162,6 +183,22 @@ func (p *fullSlots) verifyImage(ctx context.Context, current verifyfull.SlotLeas
 		lease.reserved.identity == "" {
 		return errors.New("full image lease does not belong to this provider")
 	}
+	if p.exact != nil {
+		stage := "verify-initial-image"
+		switch lease.exactImageChecks {
+		case 0:
+		case 1:
+			stage = "verify-final-image"
+		default:
+			return errors.New("unexpected exact image verification")
+		}
+		if _, err := p.exact.worker(ctx, stage, lease.reserved.identity,
+			lease.exactCheckpoint); err != nil {
+			return err
+		}
+		lease.exactImageChecks++
+		return nil
+	}
 	identity, err := slot.Identity(ctx, lease.Path())
 	if err != nil || identity != lease.reserved.identity {
 		return errors.Join(errors.New("full slot identity changed"), err)
@@ -203,6 +240,13 @@ func (l *fullLease) Path() string      { return l.reserved.path }
 func (l *fullLease) Image() slot.Image { return l.image }
 
 func (l *fullLease) SaveTreeManifest(ctx context.Context, runDir string) error {
+	if c := l.provider.exact; c != nil {
+		if runDir != filepath.Join(c.root, ".cache/verify/runs", c.runKey) {
+			return errors.New("exact tree manifest requires the bootstrapped run directory")
+		}
+		_, err := c.worker(ctx, "record-tree-manifest", l.reserved.identity, l.exactCheckpoint)
+		return err
+	}
 	manifest, err := verifyfull.CaptureTreeManifest(ctx, l.Path(), l.image.GitTree)
 	if err != nil {
 		return err
@@ -318,6 +362,9 @@ func (l *fullLease) Release(ctx context.Context, keep bool) (returnErr error) {
 	}
 	if l.provider.executor.uncertain.Load() {
 		return l.reserved.release(false)
+	}
+	if l.provider.exact != nil {
+		return l.reserved.release(keep && l.exactImageChecks == 2)
 	}
 	identity, err := l.provider.slotIdentity(ctx, l.Path())
 	if err != nil || identity == "" || identity != l.reserved.identity {

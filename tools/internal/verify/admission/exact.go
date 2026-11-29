@@ -34,15 +34,16 @@ var ErrExactUnavailable = errors.New("exact cgroup admission unavailable")
 // scheduler affinity and swap, but is not a sandbox for code that can change
 // user cgroups or delegate work outside the session. It does not count compilers.
 type Exact struct {
-	lanes  map[string]*exactLane
-	root   string
-	jobs   string
-	unit   string
-	anchor *os.File
-	done   <-chan error
-	mu     sync.Mutex
-	failed error
-	closed bool
+	lanes   map[string]*exactLane
+	root    string
+	jobs    string
+	unit    string
+	anchor  *os.File
+	done    <-chan error
+	custody func() error
+	mu      sync.Mutex
+	failed  error
+	closed  bool
 }
 
 var _ verifyexec.Executor = (*Exact)(nil)
@@ -125,7 +126,15 @@ func (e *Exact) start(ctx context.Context) (err error) {
 	if err := writeControl(e.root, "cgroup.subtree_control", "+cpuset +cpu +memory"); err != nil {
 		return err
 	}
-	effective, err := readControl(e.root, "cpuset.cpus.effective")
+	if err := exactDelegatedLanes(e.root, e.lanes); err != nil {
+		return err
+	}
+	e.anchor, e.done = anchorWrite, done
+	return ctx.Err()
+}
+
+func exactDelegatedLanes(group string, lanes map[string]*exactLane) error {
+	effective, err := readControl(group, "cpuset.cpus.effective")
 	if err != nil {
 		return err
 	}
@@ -133,7 +142,7 @@ func (e *Exact) start(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	for name, lane := range e.lanes {
+	for name, lane := range lanes {
 		reserved, _ := exactCPUList(lane.reserved)
 		for _, cpu := range reserved {
 			if !slices.Contains(available, cpu) {
@@ -141,8 +150,7 @@ func (e *Exact) start(ctx context.Context) (err error) {
 			}
 		}
 	}
-	e.anchor, e.done = anchorWrite, done
-	return ctx.Err()
+	return nil
 }
 
 // Close releases the transient scope. It refuses to close with active jobs.
@@ -158,6 +166,10 @@ func (e *Exact) Close() error {
 		}
 	}
 	e.closed = true
+	if e.custody != nil {
+		e.failed = errors.Join(e.failed, e.custody())
+		return e.failed
+	}
 	e.failed = errors.Join(e.failed, e.anchor.Close(), stopExactScope(e.unit, e.root, e.done))
 	return e.failed
 }
@@ -278,6 +290,15 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = j.Dir, j.Stdout, j.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(fd.Fd())}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	replay, err := registerExactReplayLeaf(ctx, j, group, fd)
+	if err != nil {
+		return out, err
+	}
+	if replay != nil {
+		defer replay.invalidate()
+	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
@@ -285,7 +306,6 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 	if err := cmd.Start(); err != nil {
 		return out, fmt.Errorf("%w: start %s in exact cgroup: %w", ErrExactUnavailable, j.Name, err)
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
 	if cpuLimit > 0 {
 		watched := make(chan struct{})
 		go func() {
@@ -296,8 +316,6 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 			cancel(nil)
 			<-watched
 		}()
-	} else {
-		defer cancel(nil)
 	}
 	wait := make(chan error, 1)
 	go func() { wait <- cmd.Wait() }()
@@ -319,6 +337,7 @@ func (e *Exact) run(ctx context.Context, j verifyexec.Job, cpuLimit uint64) (
 			}
 		}
 	}
+	replay.invalidate()
 	if runErr != nil {
 		cleanup := killExact(group, done)
 		if cleanup != nil || !errors.Is(runErr, ErrExactCPUBudget) {

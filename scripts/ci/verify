@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -u -o pipefail
 
+if [[ "${1:-}" == full ]]; then
+  for arg in "${@:2}"; do
+    if [[ "$arg" == --cold-exact ]]; then
+      exec python3 -I -B "$(dirname "$0")/verify-exact-cold.py" "${@:2}"
+    fi
+  done
+fi
+
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 bin="$root/.cache/verify/bin/verify"
 build="$root/.cache/verify/bootstrap"

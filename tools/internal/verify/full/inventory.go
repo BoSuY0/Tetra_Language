@@ -48,6 +48,7 @@ type inventoryLeg struct {
 	// queueSeconds is the wait for a compiler slot that a leg may add to its own
 	// wall ceiling when another lane runs beside it.
 	queueSeconds float64
+	exact        *ExactColdOptions
 }
 
 type shardLimits struct {

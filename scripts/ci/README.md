@@ -291,6 +291,59 @@ and emit exact-SHA evidence validated by `validate-toon-v33-conformance`.
 
 ## verify
 
+### Exact cold acceptance candidate (Linux amd64)
+
+`scripts/ci/verify full --cold-exact` is a separate opt-in prototype.
+It does not change `verify full --cold`. The launcher refuses before it
+creates a scope or starts a build if `test-exact-cold.json` lists unresolved
+requirements or if the host has no reviewed `test-exact-admission.json`
+policy. The checked-in profile still has unresolved requirements. No fixture
+or archived run qualifies as a fresh exact receipt.
+
+The candidate extends the checked-in `test-tiers.json` plan. It keeps the
+four-module binary inventory, formatting and graph gates, cgo refusals,
+cache-free CLI build and nine native reports, and two named live-only tests.
+The shard report must identify only those two tests as required live work, and
+the live leg must record each fresh pass once. Maps remain an optional,
+separate recording pass; test-all and release checks keep their own receipts.
+`test-exact-cold.json` adds the 36 named two-million-round cases with original
+per-leaf counts (240,001,304 total), both native cap controls, and both
+whole-file Unicode 17 plans (91,707 bidi and 19,338 line-break rows, including
+both failure-status checks). The historic sample counts are acceptance
+expectations, never a replacement for fresh measurements.
+
+The launcher shares one 300-second monotonic clock with
+`scripts/ci/verify-exact-keeper.py`. The keeper accounts for the verifier
+bootstrap before the first build and passes the original deadline to the
+verifier. The verifier builds in fresh task-owned Go scratch, routes the
+live-only tests separately, and collects kernel CPU and swap counters.
+The receipt also requires independent evidence of compiler concurrency and
+no surviving descendants. A successful exact run never publishes a light
+anchor.
+
+The admitted runner shares one typed lane map and resource meter with the
+outer legs. The first layout uses three disjoint one-core quiet lanes. The
+global work-to-quiet transition waits for every ordinary task to finish.
+After the quiet tests, the verifier reruns `go env GOROOT` and `command -v go`
+and rechecks the original fingerprints, without reopening a work lane.
+Those two read-only jobs and their scope receipts are required. The meter
+rejects CPU-time overruns using terminal counters; it isn't a hard cumulative
+CPU quota. Kernel scope evidence doesn't replace the compiler-transaction
+ledger or its provenance. The final receipt binds the saved scope ledger,
+compiler ledger, and executable/hook inventory by content digest.
+
+Checkout-bound Graphify/CodeGraph data and runtimes, a private Btrfs slot,
+pinned Go inputs, a short enough sealed socket path, and measured kernel
+admission are prerequisites. Missing or stale graph data is an incomplete
+gate, not an approved skip. The separate Windows/macOS runtime jobs and their
+remote artifacts aren't executable locally; that doesn't qualify Linux
+Wayland/accessibility, x32, or the paired broker profiles as skipped. The
+failed historical product sweep includes held profiles and private inputs; it
+does not establish their applicable inventory. Resolve those against the
+checked-in workflows and observed host prerequisites before an acceptance
+run. Verify twice on the same clean source/profile and comparable physical
+core masks with fresh caches and the full clock each time.
+
 `verify run <selector>...` runs the named Go tests. A selector can name a test,
 a recognized subtest, a test file, a package, or a test ID as a receipt prints
 it (`./pkg/TestName`). `--budget=120s` is the default;
@@ -492,7 +545,10 @@ measured test times in `test-durations.json`, so no single test binary sets the
 length of the run. The pass runs up to 16 jobs, and at most 3 of them hold a
 compiler slot; shards of packages below 700 MiB run without one. The other legs
 and the live-only tests run at the same time as the pass, in a second lane, so
-the longer lane sets the wall time. Measured on 2026-11-10 on the 32-CPU
+the longer lane sets the wall time. The native evidence legs use the CLI built
+by the cache-free compiler leg in the same run. That build starts with a new
+empty Go build cache even if other legs have already compiled Go packages.
+Measured on 2026-11-10 on the 32-CPU
 development laptop: 30.0 min for the whole run and 27.7 min for the pass, against
 53.7 to 55.7 min for `test.sh`. The three compiler slots set the length: the jobs
 that hold one add up to about 4,050 s. The pass replaces three earlier legs:

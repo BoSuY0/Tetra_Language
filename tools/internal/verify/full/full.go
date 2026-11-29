@@ -3,6 +3,7 @@ package full
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -232,6 +233,7 @@ type ShadowLegDecision struct {
 // under Root/.cache/verify. A shared ColdLockDir is required across checkouts.
 type Options struct {
 	Cold        bool
+	ExactCold   *ExactColdOptions
 	Mutants     bool
 	Matrix      bool
 	Experiment  *ExperimentConfig
@@ -280,12 +282,27 @@ func Run(ctx context.Context, opts Options, services verify.Services) (int, erro
 		_, err := fmt.Fprintln(opts.Output, "Release checks require the existing fresh release gate.")
 		return 4, err
 	}
-	if opts.RetainMemoryEvidence && (!opts.Cold || opts.Mutants || opts.Matrix) {
+	if opts.RetainMemoryEvidence &&
+		(!opts.Cold || opts.Mutants || opts.Matrix || opts.ExactCold != nil) {
 		return 4, fmt.Errorf("Memory evidence retention requires an ordinary cold run")
+	}
+	exact := opts.ExactCold
+	if exact != nil {
+		if !opts.Cold || !opts.SkipMaps || opts.AllowLong || opts.Mutants || opts.Matrix ||
+			exact.Started.IsZero() || time.Since(exact.Started) < 0 ||
+			exact.Slots < 1 || exact.Slots > 8 {
+			return refuse(opts.Output, errors.New("invalid exact cold launch contract"))
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, exact.Started.Add(ExactColdLimit))
+		defer cancel()
+		if err := ctx.Err(); err != nil {
+			return 2, err
+		}
 	}
 	var cost coldPlanCost
 	costKnown := false
-	if opts.Cold {
+	if opts.Cold && opts.ExactCold == nil {
 		if inventory, ok := readColdInventory(opts.Root); ok {
 			cost, costKnown, _ = coldEstimate(inventory)
 		}
@@ -310,7 +327,7 @@ func Run(ctx context.Context, opts Options, services verify.Services) (int, erro
 	if (opts.Mutants || opts.Matrix) && !tooLong {
 		return runColdExperiment(ctx, opts, services)
 	}
-	if opts.Cold {
+	if opts.Cold && opts.ExactCold == nil {
 		if _, err := fmt.Fprintln(opts.Output, coldCost(opts.Root)); err != nil {
 			return 2, err
 		}
@@ -341,6 +358,25 @@ func Run(ctx context.Context, opts Options, services verify.Services) (int, erro
 			}
 		}
 		return refuse(opts.Output, err)
+	}
+	if exact != nil {
+		exact.profile, exact.raw, err = loadExactProfile(root, inventory)
+		if err != nil {
+			return refuse(opts.Output, err)
+		}
+		if err := checkExactPrerequisites(root, exact.profile); err != nil {
+			return refuse(opts.Output, err)
+		}
+		admission, ok := services.Executor.(ExactAdmission)
+		if !ok || exact.Placement == nil {
+			return refuse(opts.Output, errors.New("exact admission or typed placement unavailable"))
+		}
+		if err := checkExactLanePlan(exact.Placement, exact.Slots); err != nil {
+			return refuse(opts.Output, err)
+		}
+		if err := admission.CheckExactHost(ctx, root, exact.Placement); err != nil {
+			return refuse(opts.Output, err)
+		}
 	}
 	return runPlan(ctx, opts, services, inventory, raw)
 }

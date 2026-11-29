@@ -103,7 +103,9 @@ func TestSealedExactRejectsCrossingTheCallBoundary(t *testing.T) {
 		{"not cold", func(o *Options) { o.Class = "interactive" }, "supplied cold executor"},
 		{"selection", func(o *Options) { o.Select = "selection.json" }, "selection or proof omissions"},
 		{"standalone mask", func(o *Options) { o.ExactMemoryMask = "0" }, "standalone scheduling"},
-		{"standalone ready order", func(o *Options) { o.ExactReadyFirst = true }, "standalone scheduling"},
+		{"standalone ready order", func(o *Options) {
+			o.ExactReadyFirst = true
+		}, "standalone scheduling"},
 		{"standalone batch", func(o *Options) { o.BatchBuildOnly = true }, "standalone scheduling"},
 		{"no placement", func(o *Options) {}, "explicit placement plan"},
 		{"no quiet callback", func(o *Options) {
