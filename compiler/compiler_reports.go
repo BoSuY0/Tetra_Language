@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/allocplan"
 	buildreports "tetra_language/compiler/internal/buildreports"
 	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/machine"
@@ -574,6 +575,7 @@ func buildLayoutReport(target string, checked *semantics.CheckedProgram) layoutR
 }
 
 func ValidateLayoutReport(report layoutReport) error {
+	entryledger.Unrecordable("ValidateLayoutReport", "entry replay is not implemented")
 	return buildreports.ValidateLayoutReport(report)
 }
 
@@ -582,6 +584,7 @@ func buildPerformanceReport(target string) perfReport {
 }
 
 func ValidatePerformanceBlockerReport(report perfReport) error {
+	entryledger.Unrecordable("ValidatePerformanceBlockerReport", "entry replay is not implemented")
 	return buildreports.ValidatePerformanceBlockerReport(report)
 }
 

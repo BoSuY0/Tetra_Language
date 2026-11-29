@@ -1723,7 +1723,7 @@ func validateReleaseReportRow(row ReportRow) error {
 	default:
 		return nil
 	}
-	return validateReleaseFact(Fact{
+	return validateReleaseFact(&Fact{
 		ID:                          row.SourceFactID,
 		FunctionID:                  row.FunctionID,
 		Claim:                       Claim(row.Claim),

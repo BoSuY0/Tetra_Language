@@ -76,7 +76,7 @@ func main() -> Int uses alloc, mem:
     boxes[0] = holder
     drop(boxes)
     return 0
-`, "guarded struct-field element"},
+`, ""},
 		{"mixed-consume", closureMixedConsumeSourceV10, ""},
 		{"mixed-consume-scalar-companion", strings.Replace(strings.Replace(
 			closureMixedConsumeSourceV10, "func use(cb: consume fn() -> Int)",

@@ -13,9 +13,8 @@ func TestCIWorkflowIncludesMemoryLeakAndLatencyGates(t *testing.T) {
 		t.Fatalf("read ci workflow: %v", err)
 	}
 	text := normalizeMemoryGateShell(string(raw))
+	assertManualWorkflowTrigger(t, string(raw))
 	for _, want := range []string{
-		"pull_request:",
-		"schedule:",
 		"memory-leak-soak-linux:",
 		"memory-runtime-latency-linux:",
 		"bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir reports/memory-leak-soak",

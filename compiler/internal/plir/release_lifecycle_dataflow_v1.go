@@ -184,7 +184,8 @@ func verifyTryOutcomeEdgesV1(
 		}
 		for _, use := range call.ReleaseUses {
 			if use.Role == ReleaseUseConsume {
-				if !verifiedScalarThrowConsumeCallV3(fn, call, descriptors) &&
+				if !verifiedThrowingClosureFrameOwnerInputV12(fn, call, descriptors) &&
+					!verifiedScalarThrowConsumeCallV3(fn, call, descriptors) &&
 					!verifiedConsumeArgTemporaryTryV2(fn, call, descriptors) &&
 					!verifiedScalarThrowingHeapConsumeV3(fn, call, descriptors) &&
 					!verifiedScalarThrowConsumedGeneralV2(fn, call, descriptors) {
@@ -747,7 +748,7 @@ func verifyCanonicalReleaseLifecycleWithDescriptorsV1(
 			if !group[member.ID] {
 				continue
 			}
-			if err := releaseDataflowAliasesV1(fn, member); err != nil {
+			if err := releaseDataflowAliasesV1(fn, member, descriptors); err != nil {
 				return err
 			}
 		}
@@ -784,7 +785,8 @@ func verifyCanonicalReleaseLifecycleWithDescriptorsV1(
 					matched = true
 				}
 			}
-			for _, op := range fn.Ops {
+			for position := range fn.Ops {
+				op := &fn.Ops[position]
 				if !matched && (op.Kind == OpReturn || op.Kind == OpThrow) &&
 					action.Source == string(op.Kind)+"@"+op.Source {
 					cleanup[op.ID] = append(cleanup[op.ID], action)
@@ -925,7 +927,8 @@ func verifyCanonicalGuardedReleaseGroupV1(
 		descriptor, found := descriptors[binding.DescriptorID]
 		if !found || descriptor.Action.Kind != releasecontract.ReleaseActionChildren ||
 			(descriptor.Layout.Kind != releasecontract.ReleaseLayoutEnum &&
-				descriptor.Layout.Kind != releasecontract.ReleaseLayoutOptional) {
+				descriptor.Layout.Kind != releasecontract.ReleaseLayoutOptional &&
+				!guardedStructSumDescriptorV15(descriptor, descriptors)) {
 			return fmt.Errorf(
 				"plir verifier: %s guarded release binding %q is not a sum descriptor",
 				fn.Name,
@@ -1020,7 +1023,10 @@ func releaseDataflowOperationV1(
 	if check && !mentioned && state != releaseLiveV1 {
 		for alias := range aliases {
 			if releaseDataflowInputReadsV1(alias, op.Inputs) &&
-				!releaseDataflowInactiveSumReturnLeafV1(fn, binding, op, state, descriptors) {
+				!releaseDataflowInactiveSumReturnLeafV1(fn, binding, op, state, descriptors) &&
+				!releaseDataflowInactiveSumRootReadV16(fn, group, alias, op, state) &&
+				!releaseDataflowLeafPhaseAssemblyV16(fn, binding, group, op, state, descriptors) &&
+				!releaseDataflowTransferredHeaderLengthV13(fn, group, aliases, op, state) {
 				return state, releaseDataflowErrorV1(
 					fn, binding, releaseDataflowNotLiveDefectV1(state, "use"), op.Source,
 				)
@@ -1080,7 +1086,14 @@ func releaseDataflowMaterializationV1(fn Function) error {
 			}
 		case OpCall:
 			if op.CallDispatch == CallDispatchIndirect {
-				return fmt.Errorf("plir verifier: %s indirect release call at %s", fn.Name, op.ID)
+				if op.RuntimeCallbackTransferV12 == nil {
+					return fmt.Errorf(
+						"plir verifier: %s indirect release call at %s", fn.Name, op.ID,
+					)
+				}
+				if err := verifyRuntimeCallbackTransferV12(fn, op, nil); err != nil {
+					return err
+				}
 			}
 			if op.CallNoUnwind && (op.CallDispatch != CallDispatchDirect || op.CallTarget == "") {
 				return fmt.Errorf("plir verifier: %s invalid non-unwinding call at %s", fn.Name, op.ID)
@@ -1160,10 +1173,11 @@ func releaseDataflowReadAliasesV1(fn Function, group map[string]bool) map[string
 				}
 			}
 		}
-		for _, op := range fn.Ops {
+		for position := range fn.Ops {
+			op := &fn.Ops[position]
 			if op.Kind == OpAllocIntent {
 				for _, binding := range fn.ReleaseBindings {
-					if group[binding.ID] && releaseDataflowIslandAllocationV2(fn, op, binding) {
+					if group[binding.ID] && releaseDataflowIslandAllocationV2(fn, *op, binding) {
 						output := op.Outputs[0]
 						if !aliases[output] {
 							aliases[output], changed = true, true
@@ -1461,6 +1475,11 @@ func releaseDataflowNestedIslandActiveRebindV2(
 	ops map[string]Operation,
 	descriptors map[string]releasecontract.ReleaseDescriptorV1,
 ) bool {
+	if releaseDataflowDirectIslandEnumActiveRebindV13(
+		fn, old, block, index, ops, descriptors,
+	) {
+		return true
+	}
 	root, oldCase, found := releaseDataflowNestedIslandOldRootV2(old)
 	if !found || oldCase != "held" || index < 5 || descriptors == nil {
 		return false
@@ -1928,16 +1947,7 @@ func releaseDataflowReadAliasesAtOpsV1(
 		zeroRebind bool
 	}
 	assignments := map[string][]assignment{}
-	previous := map[string]Operation{}
-	beforePrevious := map[string]Operation{}
-	for _, block := range fn.Blocks {
-		for index := 1; index < len(block.Ops); index++ {
-			previous[block.Ops[index]] = ops[block.Ops[index-1]]
-			if index > 1 {
-				beforePrevious[block.Ops[index]] = ops[block.Ops[index-2]]
-			}
-		}
-	}
+	prior := newReleaseDataflowPriorOpsV1(fn.Blocks, ops)
 	oldPath := releaseDataflowValuePathV1(binding.ValueID)
 	nestedRoot, _, nestedIsland := releaseDataflowNestedIslandOldRootV2(binding)
 	for _, op := range fn.Ops {
@@ -1947,7 +1957,7 @@ func releaseDataflowReadAliasesAtOpsV1(
 		}
 		output := releaseDataflowValuePathV1(op.Outputs[0])
 		zeroRebind := nestedIsland && releaseDataflowNestedIslandZeroRebindV2(
-			fn, binding, op, previous[op.ID], beforePrevious[op.ID], descriptors,
+			fn, binding, op, prior.previousOf(op.ID), prior.beforePreviousOf(op.ID), descriptors,
 		)
 		// An ordinary assignment cannot forge a zero-owner replacement of
 		// this released nested Island. Only the adjacent checked root rebind
@@ -1972,7 +1982,7 @@ func releaseDataflowReadAliasesAtOpsV1(
 			assignments[op.ID] = append(assignments[op.ID], item)
 		}
 	}
-	if len(assignments) == 0 && !ownedStringHasSuccessorV8(fn, previous) {
+	if len(assignments) == 0 && !ownedStringHasSuccessorV8(fn, prior.previousOf) {
 		return nil
 	}
 	birthAliases := map[string][]string{}
@@ -2003,7 +2013,9 @@ func releaseDataflowReadAliasesAtOpsV1(
 	}
 	apply := func(id string, state releaseStateV1, active map[string]bool) map[string]bool {
 		if len(assignments[id]) == 0 && len(birthAliases[id]) == 0 {
-			return ownedStringSuccessorAliasesV8(fn, group, aliases, ops[id], previous[id], active)
+			return ownedStringSuccessorAliasesV8(
+				fn, group, aliases, ops[id], prior.previousOf(id), active,
+			)
 		}
 		next := copyAliases(active)
 		for _, item := range assignments[id] {
@@ -2020,7 +2032,9 @@ func releaseDataflowReadAliasesAtOpsV1(
 		for _, alias := range birthAliases[id] {
 			next[alias] = true
 		}
-		return ownedStringSuccessorAliasesV8(fn, group, aliases, ops[id], previous[id], next)
+		return ownedStringSuccessorAliasesV8(
+			fn, group, aliases, ops[id], prior.previousOf(id), next,
+		)
 	}
 	initial := copyAliases(aliases)
 	canonical := map[string]bool{}
@@ -2130,14 +2144,11 @@ func releaseDataflowInputReadsV1(valueID string, inputs []string) bool {
 		}
 		// exprPath separates operators with spaces. Literal labels replace
 		// spaces with underscores; their payload is text, not value names.
-		for _, operand := range strings.Split(input, " ") {
+		for operand := range strings.SplitSeq(input, " ") {
 			if strings.HasPrefix(operand, "string:") {
 				continue
 			}
-			for _, token := range strings.FieldsFunc(operand, func(r rune) bool {
-				return !unicode.IsLetter(r) && !unicode.IsDigit(r) &&
-					r != '_' && r != '$' && r != '.' && r != ':'
-			}) {
+			for token := range strings.FieldsFuncSeq(operand, releaseDataflowTokenBreakV1) {
 				if prefix, path, found := strings.Cut(token, ":"); found {
 					switch prefix {
 					case "param", "local", "view", "alloc_intent":
@@ -2146,14 +2157,27 @@ func releaseDataflowInputReadsV1(valueID string, inputs []string) bool {
 						continue
 					}
 				}
-				if token == owner || strings.HasPrefix(token, owner+".") ||
-					strings.HasPrefix(owner, token+".") {
+				if token == owner || releaseDataflowFieldOfV1(token, owner) ||
+					releaseDataflowFieldOfV1(owner, token) {
 					return true
 				}
 			}
 		}
 	}
 	return false
+}
+
+// releaseDataflowTokenBreakV1 reports whether a rune ends a value name inside
+// an expression path operand.
+func releaseDataflowTokenBreakV1(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) &&
+		r != '_' && r != '$' && r != '.' && r != ':'
+}
+
+// releaseDataflowFieldOfV1 reports whether path starts with root followed by
+// a dot.
+func releaseDataflowFieldOfV1(path string, root string) bool {
+	return len(path) > len(root) && path[len(root)] == '.' && path[:len(root)] == root
 }
 
 // A tagged return reads only the payload selected by its discriminant. The
@@ -2205,7 +2229,10 @@ func releaseDataflowInactiveSumReturnLeafV1(
 	return rootRead && !exactLeafRead
 }
 
-func releaseDataflowAliasesV1(fn Function, binding ReleaseBindingV1) error {
+func releaseDataflowAliasesV1(
+	fn Function, binding ReleaseBindingV1,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) error {
 	group := releaseDataflowBindingGroupV1(fn, binding)
 	transfers := false
 	for _, op := range fn.Ops {
@@ -2229,6 +2256,9 @@ func releaseDataflowAliasesV1(fn Function, binding ReleaseBindingV1) error {
 			if op.Kind == OpAssign {
 				// A borrowed field may be initialized before its owned birth.
 				// The lattice rejects this write when an allocation is live.
+				continue
+			}
+			if releaseDataflowLeafPhaseOpV16(fn, binding, group, op, descriptors) {
 				continue
 			}
 			return fmt.Errorf("plir verifier: %s unbound owner write at %s (%s)",
@@ -2258,6 +2288,10 @@ func releaseDataflowAliasesV1(fn Function, binding ReleaseBindingV1) error {
 			continue
 		case OpCall, OpGuard, OpForSlice:
 			continue
+		case OpPrint:
+			if releaseDataflowPrintBorrowV1(fn, binding, op) {
+				continue
+			}
 		case OpAssign:
 			if len(op.Inputs) == 1 && len(op.Outputs) == 1 {
 				for _, value := range fn.Values {
@@ -2287,6 +2321,7 @@ func releaseDataflowAliasesV1(fn Function, binding ReleaseBindingV1) error {
 			continue
 		case OpAggregate:
 			if canonicalAggregateAliasUseV1(fn, op, binding) || transfers ||
+				releaseDataflowLeafPhaseOpV16(fn, binding, group, op, descriptors) ||
 				releaseDataflowOwnerAggregateUseV1(
 					fn, op, binding.ValueID, binding.TypeName,
 				) {
@@ -2311,6 +2346,22 @@ func releaseDataflowAliasesV1(fn Function, binding ReleaseBindingV1) error {
 		}
 	}
 	return nil
+}
+
+// Print lowers to a synchronous byte write. It borrows a typed string or byte
+// slice and creates no alias; the lifetime lattice still rejects a dead owner.
+func releaseDataflowPrintBorrowV1(fn Function, binding ReleaseBindingV1, op Operation) bool {
+	if len(op.Inputs) != 1 || len(op.Outputs) != 0 || len(op.ReleaseUses) != 0 ||
+		(binding.TypeName != "str" && binding.TypeName != "[]u8") ||
+		!releaseOperationValueMatches(binding.ValueID, op.Inputs[0]) {
+		return false
+	}
+	for _, value := range fn.Values {
+		if value.ID == binding.ValueID && value.Type == binding.TypeName {
+			return true
+		}
+	}
+	return false
 }
 
 // Assignment births replace the contents of an existing owner slot. Their

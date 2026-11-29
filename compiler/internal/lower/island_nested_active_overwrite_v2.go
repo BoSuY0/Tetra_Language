@@ -261,6 +261,11 @@ func canonicalNestedIslandActiveMoveBirthV2(
 func (l *lowerer) emitNestedIslandActiveOverwriteV2(
 	stmt *frontend.AssignStmt, target lvalueInfo,
 ) (bool, error) {
+	if handled, err := l.emitDirectIslandEnumActiveOverwriteV13(
+		stmt, target,
+	); handled {
+		return true, err
+	}
 	f := l.canonicalRelease
 	if f == nil || stmt == nil || target.Global || target.SlotCount != 3 {
 		return false, nil
@@ -449,6 +454,9 @@ func (f *canonicalReleaseFunction) nestedIslandActiveMoveAtV2(
 func (f *canonicalReleaseFunction) nestedIslandActiveOverwriteStoredV2(
 	fn ir.IRFunc, dropIndex int, old canonicalReleaseBinding,
 ) bool {
+	if len(old.islandGuards) == 1 {
+		return f.directIslandEnumActiveOverwriteStoredV13(fn, dropIndex, old)
+	}
 	if birthID := strings.TrimSuffix(
 		old.binding.BirthID,
 		":output:0",

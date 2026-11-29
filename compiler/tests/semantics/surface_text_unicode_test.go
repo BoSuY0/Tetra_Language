@@ -219,6 +219,11 @@ uses alloc, mem:
 
 func TestSurfaceTextUnicode17OfficialGraphemeBreakTestRuntime(t *testing.T) {
 	cases := loadUnicode17GraphemeBreakCases(t)
+	stdout, exit := buildAndRunSurfaceText(t, generatedUnicodeGraphemeSource(cases))
+	checkGeneratedUnicodeResult(t, "official Unicode 17 GraphemeBreakTest", stdout, exit)
+}
+
+func generatedUnicodeGraphemeSource(cases []graphemeBreakCase) string {
 	const casesPerFunction = 24
 	maxBytes := 1
 	for _, testCase := range cases {
@@ -229,6 +234,7 @@ func TestSurfaceTextUnicode17OfficialGraphemeBreakTestRuntime(t *testing.T) {
 
 	var src strings.Builder
 	src.WriteString("module app.main\nimport lib.core.text as text\n\n")
+	src.WriteString(unicodeConformanceStatus)
 	functionCount := (len(cases) + casesPerFunction - 1) / casesPerFunction
 	for function := 0; function < functionCount; function++ {
 		start := function * casesPerFunction
@@ -263,19 +269,18 @@ func TestSurfaceTextUnicode17OfficialGraphemeBreakTestRuntime(t *testing.T) {
 		}
 		src.WriteString("    return 0\n\n")
 	}
-	src.WriteString("func main() -> Int\nuses alloc, mem:\n")
+	src.WriteString("func main() -> Int\nuses alloc, io, mem:\n")
 	fmt.Fprintf(&src, "    var storage: []u8 = core.make_u8(%d)\n", maxBytes)
 	fmt.Fprintf(&src, "    var input: []u8 = core.make_u8(%d)\n", maxBytes)
 	for function := 0; function < functionCount; function++ {
 		fmt.Fprintf(&src, "    let result_%d: Int = grapheme_cases_%d(storage, input)\n", function, function)
-		fmt.Fprintf(&src, "    if result_%d != 0:\n        return result_%d %% 200 + 1\n", function, function)
+		fmt.Fprintf(&src, "    if result_%d != 0:\n"+
+			"        return write_status(1, result_%d - 1, 1)\n",
+			function, function)
 	}
 	src.WriteString("    return 42\n")
 
-	stdout, exitCode := buildAndRunSurfaceText(t, src.String())
-	if stdout != "" || exitCode != 42 {
-		t.Fatalf("official Unicode 17 GraphemeBreakTest runtime mismatch: stdout=%q exit=%d cases=%d", stdout, exitCode, len(cases))
-	}
+	return src.String()
 }
 
 func TestSurfaceTextModelFailedPasteIsAtomicAndHistoryIsBounded(t *testing.T) {

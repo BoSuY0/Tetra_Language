@@ -8,6 +8,7 @@ import (
 	"tetra_language/compiler/internal/buildruntime/memrt"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
+	semanticsmodel "tetra_language/compiler/internal/semantics/model"
 )
 
 func RequiredActorRuntimeSymbols() []string {
@@ -133,6 +134,12 @@ func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
 
 func SurfaceProgramDispatchRegistryV1() []byte {
 	return execkernel.SurfaceProgramDispatchRegistryV1()
+}
+
+func SurfaceTextProgramDispatchRegistryV1(
+	templates []semanticsmodel.SurfacePrivacyTemplateV1,
+) ([]byte, error) {
+	return execkernel.SurfaceTextProgramDispatchRegistryV1(templates)
 }
 
 func BuildSurfaceDispatchObjectV1(

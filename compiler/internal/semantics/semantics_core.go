@@ -3732,33 +3732,7 @@ func resolveTypeName(
 			}
 			return canonical, nil
 		}
-		parts := strings.Split(ref.Name, ".")
-		if len(parts) == 1 {
-			if target, ok := imports[ref.Name]; ok {
-				if symbol, isSymbol := importSymbolTarget(target); isSymbol {
-					return symbol, nil
-				}
-			}
-			return qualifyName(module, ref.Name), nil
-		}
-		if target, ok := imports[parts[0]]; ok {
-			if _, isSymbol := importSymbolTarget(target); isSymbol {
-				return "", fmt.Errorf(
-					"%s: selective import '%s' cannot be used as a namespace",
-					frontend.FormatPos(ref.At),
-					parts[0],
-				)
-			}
-			if len(parts) != 2 {
-				return "", fmt.Errorf(
-					"%s: expected '%s.<type>'",
-					frontend.FormatPos(ref.At),
-					parts[0],
-				)
-			}
-			return target + "." + parts[1], nil
-		}
-		return ref.Name, nil
+		return resolveImportedTypeNameV1(ref.Name, ref.At, module, imports)
 	case frontend.TypeRefFunction:
 		for i := range ref.Params {
 			paramName, err := resolveTypeName(&ref.Params[i], module, imports)
@@ -3960,21 +3934,68 @@ func resolveEnumCasePattern(
 	return typeName, caseInfo, true, nil
 }
 
+// resolveImportedTypeNameV1 resolves a named type that is not a builtin: a
+// bare name through a selective import or the current module, a dotted name
+// through the import alias before its first dot.
+func resolveImportedTypeNameV1(
+	name string,
+	at frontend.Position,
+	module string,
+	imports map[string]string,
+) (string, error) {
+	head, rest, dotted := strings.Cut(name, ".")
+	if !dotted {
+		if target, ok := imports[name]; ok {
+			if symbol, isSymbol := importSymbolTarget(target); isSymbol {
+				return symbol, nil
+			}
+		}
+		return qualifyName(module, name), nil
+	}
+	if target, ok := imports[head]; ok {
+		if _, isSymbol := importSymbolTarget(target); isSymbol {
+			return "", fmt.Errorf(
+				"%s: selective import '%s' cannot be used as a namespace",
+				frontend.FormatPos(at),
+				head,
+			)
+		}
+		if strings.Contains(rest, ".") {
+			return "", fmt.Errorf(
+				"%s: expected '%s.<type>'",
+				frontend.FormatPos(at),
+				head,
+			)
+		}
+		return target + "." + rest, nil
+	}
+	return name, nil
+}
+
+// splitLastDottedPartV1 splits a name at its last dot. A name with no dot is
+// not dotted.
+func splitLastDottedPartV1(name string) (head, last string, dotted bool) {
+	dot := strings.LastIndexByte(name, '.')
+	if dot < 0 {
+		return "", "", false
+	}
+	return name[:dot], name[dot+1:], true
+}
+
 func resolveEnumCaseConstructorCall(
 	e *frontend.CallExpr,
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
 ) (string, EnumCaseInfo, bool, error) {
-	parts := strings.Split(e.Name, ".")
-	if len(parts) < 2 {
+	shortName, caseName, dotted := splitLastDottedPartV1(e.Name)
+	if !dotted {
 		return "", EnumCaseInfo{}, false, nil
 	}
-	caseName := parts[len(parts)-1]
 	typeRef := frontend.TypeRef{
 		At:   e.At,
 		Kind: frontend.TypeRefNamed,
-		Name: strings.Join(parts[:len(parts)-1], "."),
+		Name: shortName,
 	}
 	typeName, err := resolveTypeName(&typeRef, module, imports)
 	if err != nil {
@@ -3982,7 +4003,6 @@ func resolveEnumCaseConstructorCall(
 	}
 	info, ok := types[typeName]
 	if !ok || info.Kind != TypeEnum {
-		shortName := strings.Join(parts[:len(parts)-1], ".")
 		if altName, altInfo, found := findUniqueEnumByShortName(shortName, module, types); found {
 			typeName = altName
 			info = altInfo
@@ -4012,13 +4032,15 @@ func findUniqueEnumByShortName(
 			return localName, info, true
 		}
 	}
+	suffix := "." + shortName
 	var foundName string
 	var foundInfo *TypeInfo
 	for name, info := range types {
-		if info == nil || info.Kind != TypeEnum {
+		// The name is ruled on first: it is at hand, and the entry is not.
+		if name != shortName && !strings.HasSuffix(name, suffix) {
 			continue
 		}
-		if name != shortName && !strings.HasSuffix(name, "."+shortName) {
+		if info == nil || info.Kind != TypeEnum {
 			continue
 		}
 		if foundInfo != nil && foundName != name {
@@ -4629,13 +4651,17 @@ func rewriteSyntheticViewMethodCall(
 			wantArgs,
 		)
 	}
-	receiverType, err := viewReceiverTypeFromExpr(
-		e.Args[0],
-		locals,
-		globals,
-		types,
-		e.At,
-	)
+	receiverType, elementCopy := collectionElementCopyReceiverV15(e.Args[0], method, locals, types)
+	var err error
+	if !elementCopy {
+		receiverType, err = viewReceiverTypeFromExpr(
+			e.Args[0],
+			locals,
+			globals,
+			types,
+			e.At,
+		)
+	}
 	if err != nil {
 		return true, err
 	}

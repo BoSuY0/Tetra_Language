@@ -356,16 +356,17 @@ func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := ("run_step \"go test all packages\" env -u TETRA_TEST_ALL_RELEAS" +
-		"E_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY" +
-		"_REVIEW_SIGNOFF go test ./compiler/... ./cli/... ./tools/... -" +
-		"count=1 -timeout=20m")
 	text := normalizedStaticText(raw)
-	if !strings.Contains(text, want) {
-		t.Fatalf(
-			"test_all top-level go test should bypass cache and allow the full package gate with %q",
-			want,
-		)
+	for _, want := range []string{
+		`if [[ "$mode" == "quick" ]]`,
+		`if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]`,
+		`go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m`,
+		`go run ./tools/cmd/go-shard --out "$report_dir/go-shard"`,
+		`GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("test-all Go stage missing %q", want)
+		}
 	}
 	wantRepo := ("run_step \"repo test script\" env -u TETRA_TEST_ALL_RELEASE_VE" +
 		"RSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REV" +
@@ -375,6 +376,45 @@ func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
 			"test_all repo script should clear release signoff env with %q",
 			wantRepo,
 		)
+	}
+}
+
+func TestTestAllQuickGoShardRequiresOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		shards bool
+	}{
+		{name: "default"},
+		{name: "opt in", shards: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := testAllFakeRepo(t, false)
+			logPath := filepath.Join(root, "go.log")
+			env := []string{"TETRA_FAKE_GO_LOG=" + logPath}
+			if tc.shards {
+				env = append(env, "TETRA_GO_SHARDS=1")
+			}
+			out, err := runTestAll(t, root, env, "--quick", "--json-only", "--report-dir",
+				filepath.Join(root, "report"))
+			if err != nil {
+				t.Fatalf("quick test failed: %v\n%s", err, out)
+			}
+			raw, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			log := string(raw)
+			shard := strings.Contains(log, "run ./tools/cmd/go-shard --out ")
+			old := strings.Contains(log,
+				"test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m")
+			if shard != tc.shards || old == tc.shards {
+				t.Fatalf("shard=%t, old=%t, opt-in=%t\n%s", shard, old, tc.shards, log)
+			}
+			if tc.shards &&
+				!strings.Contains(log, " ./... ./compiler/... ./cli/... ./tools/...\n") {
+				t.Fatalf("sharded target does not cover every workspace module:\n%s", log)
+			}
+		})
 	}
 }
 
@@ -505,9 +545,8 @@ func TestTestAllFullRunsSafetyReadinessGate(t *testing.T) {
 		`run_step "safety readiness evidence" check_safety_readiness`,
 		`go run ./tools/cmd/validate-safety-readiness`,
 		`--out "$report_dir/safety-readiness.json"`,
-		("go test ./compiler/... -run 'Ownership|Borrow|Consume|Inout|Li" +
-			"fetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|Pri" +
-			"vacy|Consent|Budget|MMIO|Mem' -count=1"),
+		`if [[ "${canonical_go_suite_passed:-false}" != true ]]; then`,
+		`readonly canonical_go_suite_passed`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing safety readiness coverage %q", want)

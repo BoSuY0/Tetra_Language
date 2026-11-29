@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"tetra_language/compiler/internal/entryledger/capture"
 )
 
 const (
@@ -151,20 +153,11 @@ func WriteObject(path string, obj *Object) error {
 // MarshalObject returns the canonical TOBJ v9 wire image without introducing
 // a filesystem boundary. Runtime trust authenticates this exact image.
 func MarshalObject(obj *Object) ([]byte, error) {
-	var sink objectMarshalSink
-	if err := writeObject(&sink, obj); err != nil {
+	var image bytes.Buffer
+	if err := writeObject(&image, obj); err != nil {
 		return nil, err
 	}
-	return sink.raw, nil
-}
-
-type objectMarshalSink struct {
-	raw []byte
-}
-
-func (sink *objectMarshalSink) Write(raw []byte) (int, error) {
-	sink.raw = raw
-	return len(raw), nil
+	return image.Bytes(), nil
 }
 
 func CurrentObjectVersion() uint8 {
@@ -215,6 +208,7 @@ func (sym Symbol) CallABIDigestString() string {
 
 func ReadObject(path string) (*Object, error) {
 	data, err := os.ReadFile(path)
+	capture.Read(path, data, err)
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +221,9 @@ func ParseObject(raw []byte) (*Object, error) {
 	return readObject(bytes.NewReader(raw))
 }
 
-func writeObject(w io.Writer, obj *Object) error {
+// writeObject validates obj and writes its wire image to out piece by piece, in
+// the order of the format. After an error out holds an incomplete image.
+func writeObject(out objectWireOutput, obj *Object) error {
 	if obj == nil {
 		return fmt.Errorf("missing object")
 	}
@@ -278,141 +274,143 @@ func writeObject(w io.Writer, obj *Object) error {
 		return err
 	}
 
-	var buf bytes.Buffer
-	if _, err := buf.Write([]byte(objectMagic)); err != nil {
+	if image, keeps := out.(objectWireImage); keeps {
+		image.Grow(objectWireSize(obj, len(profile.Rows)))
+	}
+	if _, err := out.Write([]byte(objectMagic)); err != nil {
 		return err
 	}
-	if err := writeU8(&buf, objectVersion); err != nil {
+	if err := writeU8(out, objectVersion); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.Target); err != nil {
+	if err := writeString(out, obj.Target); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.Module); err != nil {
+	if err := writeString(out, obj.Module); err != nil {
 		return err
 	}
-	if _, err := buf.Write(obj.SrcHash[:]); err != nil {
+	if _, err := out.Write(obj.SrcHash[:]); err != nil {
 		return err
 	}
-	if _, err := buf.Write(obj.WorldSigHash[:]); err != nil {
+	if _, err := out.Write(obj.WorldSigHash[:]); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.CompilerVersion); err != nil {
+	if err := writeString(out, obj.CompilerVersion); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.PublicAPIHash); err != nil {
+	if err := writeString(out, obj.PublicAPIHash); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.MemoryPlanSchema); err != nil {
+	if err := writeString(out, obj.MemoryPlanSchema); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.MemoryPlanDigest); err != nil {
+	if err := writeString(out, obj.MemoryPlanDigest); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.MemoryLoweringSchema); err != nil {
+	if err := writeString(out, obj.MemoryLoweringSchema); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.MemoryLoweringDigest); err != nil {
+	if err := writeString(out, obj.MemoryLoweringDigest); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.CodegenCacheVariant); err != nil {
+	if err := writeString(out, obj.CodegenCacheVariant); err != nil {
 		return err
 	}
-	if err := writeString(&buf, obj.EmittedISARequirement); err != nil {
+	if err := writeString(out, obj.EmittedISARequirement); err != nil {
 		return err
 	}
-	for buf.Len()%8 != 0 {
-		if err := writeU8(&buf, 0); err != nil {
+	for out.Len()%8 != 0 {
+		if err := writeU8(out, 0); err != nil {
 			return err
 		}
 	}
-	if err := writeU32(&buf, uint32(len(profile.Rows))); err != nil {
+	if err := writeU32(out, uint32(len(profile.Rows))); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, 0); err != nil {
+	if err := writeU32(out, 0); err != nil {
 		return err
 	}
-	if err := writeU64(&buf, uint64(profile.Requirements)); err != nil {
+	if err := writeU64(out, uint64(profile.Requirements)); err != nil {
 		return err
 	}
 	for _, row := range profile.Rows {
-		if err := writeU32(&buf, uint32(row.Kind)); err != nil {
+		if err := writeU32(out, uint32(row.Kind)); err != nil {
 			return err
 		}
-		if err := writeU32(&buf, 0); err != nil {
+		if err := writeU32(out, 0); err != nil {
 			return err
 		}
-		if _, err := buf.Write(row.Digest[:]); err != nil {
+		if _, err := out.Write(row.Digest[:]); err != nil {
 			return err
 		}
 	}
-	if err := writeU32(&buf, uint32(len(obj.Code))); err != nil {
+	if err := writeU32(out, uint32(len(obj.Code))); err != nil {
 		return err
 	}
-	if _, err := buf.Write(obj.Code); err != nil {
+	if _, err := out.Write(obj.Code); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, uint32(len(obj.RData))); err != nil {
+	if err := writeU32(out, uint32(len(obj.RData))); err != nil {
 		return err
 	}
-	if _, err := buf.Write(obj.RData); err != nil {
+	if _, err := out.Write(obj.RData); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, uint32(len(obj.Data))); err != nil {
+	if err := writeU32(out, uint32(len(obj.Data))); err != nil {
 		return err
 	}
-	if _, err := buf.Write(obj.Data); err != nil {
+	if _, err := out.Write(obj.Data); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, obj.RDataAlign); err != nil {
+	if err := writeU32(out, obj.RDataAlign); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, obj.BSSBytes); err != nil {
+	if err := writeU32(out, obj.BSSBytes); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, obj.BSSAlign); err != nil {
+	if err := writeU32(out, obj.BSSAlign); err != nil {
 		return err
 	}
-	if err := writeU32(&buf, uint32(len(obj.Symbols))); err != nil {
+	if err := writeU32(out, uint32(len(obj.Symbols))); err != nil {
 		return err
 	}
 	for _, sym := range obj.Symbols {
-		if err := writeString(&buf, sym.Name); err != nil {
+		if err := writeString(out, sym.Name); err != nil {
 			return err
 		}
-		if err := writeU8(&buf, uint8(sym.Section)); err != nil {
+		if err := writeU8(out, uint8(sym.Section)); err != nil {
 			return err
 		}
-		if err := writeU32(&buf, sym.Offset); err != nil {
+		if err := writeU32(out, sym.Offset); err != nil {
 			return err
 		}
-		if err := writeBool(&buf, sym.HasSignature); err != nil {
+		if err := writeBool(out, sym.HasSignature); err != nil {
 			return err
 		}
-		if err := writeU32(&buf, uint32(sym.ParamSlots)); err != nil {
+		if err := writeU32(out, uint32(sym.ParamSlots)); err != nil {
 			return err
 		}
-		if err := writeU32(&buf, uint32(sym.ReturnSlots)); err != nil {
+		if err := writeU32(out, uint32(sym.ReturnSlots)); err != nil {
 			return err
 		}
-		if err := writeBool(&buf, sym.HasContractDigest); err != nil {
+		if err := writeBool(out, sym.HasContractDigest); err != nil {
 			return err
 		}
 		if sym.HasContractDigest {
-			if _, err := buf.Write(sym.ContractDigest[:]); err != nil {
+			if _, err := out.Write(sym.ContractDigest[:]); err != nil {
 				return err
 			}
 		}
-		if err := writeBool(&buf, sym.HasCallABIDigest); err != nil {
+		if err := writeBool(out, sym.HasCallABIDigest); err != nil {
 			return err
 		}
 		if sym.HasCallABIDigest {
-			if _, err := buf.Write(sym.CallABIDigest[:]); err != nil {
+			if _, err := out.Write(sym.CallABIDigest[:]); err != nil {
 				return err
 			}
 		}
 	}
-	if err := writeU32(&buf, uint32(len(obj.Relocs))); err != nil {
+	if err := writeU32(out, uint32(len(obj.Relocs))); err != nil {
 		return err
 	}
 	for _, reloc := range obj.Relocs {
@@ -422,21 +420,20 @@ func writeObject(w io.Writer, obj *Object) error {
 		if err != nil {
 			return err
 		}
-		if err := writeU8(&buf, uint8(reloc.Kind)); err != nil {
+		if err := writeU8(out, uint8(reloc.Kind)); err != nil {
 			return err
 		}
-		if err := writeU32(&buf, reloc.At); err != nil {
+		if err := writeU32(out, reloc.At); err != nil {
 			return err
 		}
-		if err := writeString(&buf, reloc.Name); err != nil {
+		if err := writeString(out, reloc.Name); err != nil {
 			return err
 		}
-		if err := writeU32(&buf, reloc.Addend); err != nil {
+		if err := writeU32(out, reloc.Addend); err != nil {
 			return err
 		}
 	}
-	_, err := w.Write(buf.Bytes())
-	return err
+	return nil
 }
 
 func readObject(r io.Reader) (*Object, error) {
@@ -563,7 +560,7 @@ func readObject(r io.Reader) (*Object, error) {
 			return nil, fmt.Errorf("read object contract row %d kind: %w", i, err)
 		}
 		kind := ObjectContractKindV1(kindRaw)
-		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 {
+		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractPrivacyCallABIV1 {
 			return nil, fmt.Errorf("object contract table has unknown contract kind %d", kind)
 		}
 		if i != 0 && kind <= previous {
@@ -1056,7 +1053,7 @@ func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen, bssLen int) er
 			return fmt.Errorf("fixed object-contract union row addend is forbidden")
 		}
 		if kind, ok := ParseObjectContractKindSymbolV1(reloc.Name); ok {
-			if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 ||
+			if kind < ObjectContractScalarSourceV1 || kind > ObjectContractPrivacyCallABIV1 ||
 				reloc.Addend > 31 {
 				return fmt.Errorf("reserved object-contract kind relocation addend out of range")
 			}

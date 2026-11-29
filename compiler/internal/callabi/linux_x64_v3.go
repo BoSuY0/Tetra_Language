@@ -64,6 +64,7 @@ type LinuxX64CallABIRequestV3 struct {
 	Throws                        bool
 	OwnerTokens                   OwnerTokenABIContractV1
 	RequiresMemDomain             bool
+	RequiresPrivacyContext        bool
 	RawPointerBoundsParams        []int
 	RawPointerBoundsLeaves        []LinuxX64RawPointerParamV3
 	LogicalFunctionContractDigest string
@@ -72,6 +73,7 @@ type LinuxX64CallABIRequestV3 struct {
 type LogicalCallABIRequestV3 struct {
 	FunctionContractDigest string
 	RequiresMemDomain      bool
+	RequiresPrivacyContext bool
 }
 
 type CallableTypeContractRequestV3 struct {
@@ -136,15 +138,21 @@ func DeriveLogicalCallABIDigestV3(request LogicalCallABIRequestV3) (string, erro
 		return "", fmt.Errorf("callabi v3: invalid semantic function contract digest")
 	}
 	payload := struct {
-		Schema                 string `json:"schema"`
-		FunctionContractDigest string `json:"function_contract_digest"`
-		MemoryCallABIContract  string `json:"memory_call_abi_contract"`
-		RequiresMemDomain      bool   `json:"requires_mem_domain"`
+		Schema                   string `json:"schema"`
+		FunctionContractDigest   string `json:"function_contract_digest"`
+		MemoryCallABIContract    string `json:"memory_call_abi_contract"`
+		RequiresMemDomain        bool   `json:"requires_mem_domain"`
+		RequiresPrivacyContext   bool   `json:"requires_privacy_context,omitempty"`
+		PrivacyCallABIContractV1 string `json:"privacy_call_abi_contract,omitempty"`
 	}{
 		Schema:                 "tetra.call-abi.logical.v3",
 		FunctionContractDigest: request.FunctionContractDigest,
 		MemoryCallABIContract:  MemoryCallABIContractDigestV3,
 		RequiresMemDomain:      request.RequiresMemDomain,
+		RequiresPrivacyContext: request.RequiresPrivacyContext,
+	}
+	if request.RequiresPrivacyContext {
+		payload.PrivacyCallABIContractV1 = PrivacyCallABIContractDigestV1
 	}
 	return callABIV3Digest("tetra.call-abi.logical-digest.v3", payload)
 }
@@ -165,19 +173,26 @@ type LinuxX64CallABIV3 struct {
 	MemoryDomainSlot              int                          `json:"memory_domain_slot"`
 	AllocatorAuthoritySlot        int                          `json:"allocator_authority_slot"`
 	RawPointerBounds              []LinuxX64RawPointerBoundsV3 `json:"raw_pointer_bounds,omitempty"`
-	SourceValueBaseSlot           int                          `json:"source_value_base_slot"`
-	OwnerTokens                   OwnerTokenABIContractV1      `json:"owner_tokens"`
-	ParamTokenSlots               []LinuxX64ParamTokenSlotV2   `json:"param_token_slots,omitempty"`
-	PhysicalParamSlots            int                          `json:"physical_param_slots"`
-	ResultSlots                   []LinuxX64ReturnSlotV2       `json:"result_slots,omitempty"`
-	ResultSlotCount               int                          `json:"result_slot_count"`
-	StatusSlot                    int                          `json:"status_slot"`
-	Transport                     LinuxX64ReturnTransportV2    `json:"transport"`
-	RegisterReturnSlots           int                          `json:"register_return_slots"`
-	SRetFrame                     *LinuxX64SRetFrameV2         `json:"sret_frame,omitempty"`
-	LogicalDigest                 string                       `json:"logical_digest"`
-	PhysicalDigest                string                       `json:"physical_digest"`
-	Digest                        string                       `json:"digest"`
+
+	// The privacy context fields form their own block so their tags stay narrow.
+	RequiresPrivacyContext  bool   `json:"requires_privacy_context,omitempty"`
+	PrivacyCallABIContract  string `json:"privacy_call_abi_contract,omitempty"`
+	PrivacyContextBaseSlot  int    `json:"privacy_context_base_slot,omitempty"`
+	PrivacyContextSlotCount int    `json:"privacy_context_slot_count,omitempty"`
+
+	SourceValueBaseSlot int                        `json:"source_value_base_slot"`
+	OwnerTokens         OwnerTokenABIContractV1    `json:"owner_tokens"`
+	ParamTokenSlots     []LinuxX64ParamTokenSlotV2 `json:"param_token_slots,omitempty"`
+	PhysicalParamSlots  int                        `json:"physical_param_slots"`
+	ResultSlots         []LinuxX64ReturnSlotV2     `json:"result_slots,omitempty"`
+	ResultSlotCount     int                        `json:"result_slot_count"`
+	StatusSlot          int                        `json:"status_slot"`
+	Transport           LinuxX64ReturnTransportV2  `json:"transport"`
+	RegisterReturnSlots int                        `json:"register_return_slots"`
+	SRetFrame           *LinuxX64SRetFrameV2       `json:"sret_frame,omitempty"`
+	LogicalDigest       string                     `json:"logical_digest"`
+	PhysicalDigest      string                     `json:"physical_digest"`
+	Digest              string                     `json:"digest"`
 }
 
 // LinuxX64RawPointerBoundsV3 identifies the immutable base/usable pair that
@@ -203,6 +218,7 @@ func DeriveLinuxX64CallABIV3(
 	logicalDigest, err := DeriveLogicalCallABIDigestV3(LogicalCallABIRequestV3{
 		FunctionContractDigest: request.LogicalFunctionContractDigest,
 		RequiresMemDomain:      request.RequiresMemDomain,
+		RequiresPrivacyContext: request.RequiresPrivacyContext,
 	})
 	if err != nil {
 		return LinuxX64CallABIV3{}, err
@@ -243,9 +259,25 @@ func DeriveLinuxX64CallABIV3(
 		memorySlots = LinuxX64MemoryBindingSlotCountV3
 	}
 	rawPointerBoundsSlots := len(rawPointerBounds) * 2
+	privacyContextSlots := 0
+	if request.RequiresPrivacyContext {
+		privacyContextSlots = LinuxX64PrivacyContextSlotCountV3
+	}
 	hiddenPrefixSlots, err := checkedLinuxX64BoundedSlotAddV2(
 		memorySlots,
 		rawPointerBoundsSlots,
+		LinuxX64PhysicalParamSlotLimitV2,
+		"hidden physical parameter slots",
+	)
+	if err != nil {
+		return LinuxX64CallABIV3{}, fmt.Errorf(
+			"%s",
+			strings.ReplaceAll(err.Error(), "v2", "v3"),
+		)
+	}
+	hiddenPrefixSlots, err = checkedLinuxX64BoundedSlotAddV2(
+		hiddenPrefixSlots,
+		privacyContextSlots,
 		LinuxX64PhysicalParamSlotLimitV2,
 		"hidden physical parameter slots",
 	)
@@ -281,6 +313,7 @@ func DeriveLinuxX64CallABIV3(
 		RequiresMemDomain:             request.RequiresMemDomain,
 		MemoryDomainSlot:              LinuxX64NoMemoryBindingSlotV3,
 		AllocatorAuthoritySlot:        LinuxX64NoMemoryBindingSlotV3,
+		RequiresPrivacyContext:        request.RequiresPrivacyContext,
 		SourceValueBaseSlot:           hiddenSRet + hiddenPrefixSlots,
 		OwnerTokens:                   cloneOwnerTokenContractV1(base.OwnerTokens),
 		PhysicalParamSlots:            physicalParamSlots,
@@ -294,6 +327,11 @@ func DeriveLinuxX64CallABIV3(
 	if request.RequiresMemDomain {
 		abi.MemoryDomainSlot = hiddenSRet
 		abi.AllocatorAuthoritySlot = hiddenSRet + 1
+	}
+	if request.RequiresPrivacyContext {
+		abi.PrivacyCallABIContract = PrivacyCallABIContractDigestV1
+		abi.PrivacyContextBaseSlot = hiddenSRet + memorySlots + rawPointerBoundsSlots
+		abi.PrivacyContextSlotCount = LinuxX64PrivacyContextSlotCountV3
 	}
 	if len(rawPointerBounds) > 0 {
 		abi.RawPointerBounds = make(
@@ -346,6 +384,7 @@ func ValidateLinuxX64CallABIV3(abi LinuxX64CallABIV3) error {
 		Throws:                        abi.Throws,
 		OwnerTokens:                   cloneOwnerTokenContractV1(abi.OwnerTokens),
 		RequiresMemDomain:             abi.RequiresMemDomain,
+		RequiresPrivacyContext:        abi.RequiresPrivacyContext,
 		RawPointerBoundsLeaves:        rawPointerBoundsParamsV3(abi.RawPointerBounds),
 		LogicalFunctionContractDigest: abi.LogicalFunctionContractDigest,
 	})
@@ -455,9 +494,11 @@ func ValidateExternalMemoryCallABIV3(external bool, effects []string) error {
 	normalized := append([]string(nil), effects...)
 	sort.Strings(normalized)
 	for _, effect := range normalized {
-		if strings.TrimSpace(effect) == "mem" {
+		effect = strings.TrimSpace(effect)
+		if effect == "mem" || effect == "privacy" {
 			return fmt.Errorf(
-				"@export function with normalized 'uses mem' is forbidden by CallABI v3",
+				"@export function with normalized 'uses %s' is forbidden by CallABI v3",
+				effect,
 			)
 		}
 	}

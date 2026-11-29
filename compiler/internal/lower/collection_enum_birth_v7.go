@@ -66,6 +66,12 @@ func (l *lowerer) emitCollectionEnumLocalV7(stmt *frontend.LetStmt) (bool, error
 	) {
 		return true, canonicalReleaseUnsupported(f.name, "enum local source case")
 	}
+	activeLeavesV12, nestedGuardsV12, err := f.collectionEnumActiveLeavesV12(
+		stmt, info, operation,
+	)
+	if err != nil {
+		return true, err
+	}
 	start := len(l.instrs)
 	slots, err := l.lowerExprAs(stmt.Value, info.Name)
 	if err != nil {
@@ -80,7 +86,11 @@ func (l *lowerer) emitCollectionEnumLocalV7(stmt *frontend.LetStmt) (bool, error
 	transfers := f.transferBySource[operation.Source]
 	used := make([]bool, len(transfers))
 	for i, leaf := range info.CollectionValue.EnumV7.Leaves {
-		if leaf.Ordinal == variant.Ordinal {
+		active := leaf.Ordinal == variant.Ordinal
+		if nestedGuardsV12 {
+			active = activeLeavesV12[leaf.Path]
+		}
+		if active {
 			matched := false
 			for j, plan := range transfers {
 				from := f.bindings[plan.BindingID]

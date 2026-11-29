@@ -33,10 +33,12 @@ type p68PermitInputV2 struct {
 	taskCaller        *tobj.Object
 	coordinatorCaller *tobj.Object
 	leaves            []*tobj.Object
+	finalImage        *RuntimeTrustLinkOutputV1
+	taskSources       []*TaskSourceLeafFinalV3
 }
 
-// A retained input owns its leaf-pointer list. Copying the candidate alone
-// would let a caller replace a leaf through the shared backing array.
+// A retained input owns its leaf and source-binding pointer lists. Copying the
+// candidate alone would let a caller replace an item through a shared array.
 // This snapshot grants no authority and does not create a ready permit.
 type p68RetainedPermitInputV2 struct {
 	p68PermitInputV2
@@ -44,6 +46,7 @@ type p68RetainedPermitInputV2 struct {
 
 func retainP68PermitInputV2(input p68PermitInputV2) p68RetainedPermitInputV2 {
 	input.leaves = append([]*tobj.Object(nil), input.leaves...)
+	input.taskSources = append([]*TaskSourceLeafFinalV3(nil), input.taskSources...)
 	return p68RetainedPermitInputV2{p68PermitInputV2: input}
 }
 
@@ -107,9 +110,7 @@ func prepareP68PermitV2(input p68PermitInputV2) (*p68PermitV2, error) {
 			return nil, err
 		}
 	}
-	return nil, fmt.Errorf(
-		"P68 permit: closed source, role Code, scheduler, startup, leaf and edge origin is absent",
-	)
+	return prepareTaskAuthorityPermitV3(input)
 }
 
 // This exact constructor comparison supplies the instruction-boundary and
@@ -249,11 +250,18 @@ func p68SameInputPointersV2(left, right p68PermitInputV2) bool {
 	if left.image != right.image || left.provider != right.provider ||
 		left.query != right.query || left.fullMemory != right.fullMemory ||
 		left.actorCaller != right.actorCaller || left.taskCaller != right.taskCaller ||
-		left.coordinatorCaller != right.coordinatorCaller || len(left.leaves) != len(right.leaves) {
+		left.coordinatorCaller != right.coordinatorCaller ||
+		left.finalImage != right.finalImage || len(left.leaves) != len(right.leaves) ||
+		len(left.taskSources) != len(right.taskSources) {
 		return false
 	}
 	for index := range left.leaves {
 		if left.leaves[index] != right.leaves[index] {
+			return false
+		}
+	}
+	for index := range left.taskSources {
+		if left.taskSources[index] != right.taskSources[index] {
 			return false
 		}
 	}

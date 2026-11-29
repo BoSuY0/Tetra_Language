@@ -79,10 +79,16 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		if b.walkCollectionOptionalLocalV4(s) {
 			break
 		}
+		if b.walkGlobalOwnedImageStringLetV12(s) {
+			break
+		}
 		if b.walkOptionalEmptyRootLetV2(s) {
 			break
 		}
 		if b.walkThrowingHeapStructCatchLetV4(s) {
+			break
+		}
+		if b.walkThrowingOptionalCatchLetV14(s) {
 			break
 		}
 		if b.walkOwnedSliceBranchLetV1(s) {
@@ -106,6 +112,7 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 				),
 			})
 		} else if !exprStoresDirectlyIntoTarget(s.Value) &&
+			!b.ownedStringConcatStoresTargetV16(s.Value) &&
 			(!collectionTake || !b.collectionTakeExprs[index]) {
 			opIndex := b.recordLocalAssignment(s.Name, s.Value, s.At)
 			if !b.attachOwnedStringGuardedFrameMoveV10(opIndex, exprPath(s.Value), s.Name) {
@@ -118,6 +125,9 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		b.defineGuardedViewLocalV3(s.Name, "let", sourceString(s.At), 0)
 	case *frontend.AssignStmt:
 		if b.walkClosureAggregateOverwriteV10(s) {
+			return false
+		}
+		if b.walkGlobalOwnedImageStringReplacementV12(s) {
 			return false
 		}
 		// checked literal loop stages its bare Island successor
@@ -222,7 +232,9 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 			}
 		}
 	case *frontend.ReturnStmt:
-		b.walkExpr(s.Value, "$return")
+		if !b.walkOwnedStringReturnV16(s.Value) {
+			b.walkExpr(s.Value, "$return")
+		}
 		input := exprPath(s.Value)
 		if _, call := wrappedCallExpr(s.Value); call {
 			if binding, exists := b.releaseBindingForValue("$return"); exists {
@@ -284,7 +296,10 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 	case *frontend.ThrowStmt:
 		b.walkExpr(s.Value, "$throw")
 		input := exprPath(s.Value)
-		if _, call := wrappedCallExpr(s.Value); call {
+		scalarThrow := b.throwingOwnedErrorScalarThrowV14(s.Value)
+		if scalarThrow {
+			input = throwingOwnedErrorScalarThrowInputV14(input)
+		} else if _, call := wrappedCallExpr(s.Value); call {
 			if binding, exists := b.releaseBindingForValue("$throw"); exists {
 				input = binding.ValueID
 			} else if input == "" {
@@ -315,9 +330,13 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		escapeUses, escapePaths := b.aggregateEscapeReleaseUses(s.Value)
 		op.Inputs = append(op.Inputs, escapePaths...)
 		op.ReleaseUses = append(op.ReleaseUses, escapeUses...)
-		inlineUses, inlinePaths := b.aggregatePathReleaseUsesV1("$throw")
-		op.Inputs = append(op.Inputs, inlinePaths...)
-		op.ReleaseUses = append(op.ReleaseUses, inlineUses...)
+		// A scalar case of an owned error enum births no `$throw` leaf, so
+		// the leaf binding of an owned throw on another path is not its own.
+		if !scalarThrow {
+			inlineUses, inlinePaths := b.aggregatePathReleaseUsesV1("$throw")
+			op.Inputs = append(op.Inputs, inlinePaths...)
+			op.ReleaseUses = append(op.ReleaseUses, inlineUses...)
+		}
 		b.replayDeferredReleaseExitV2(&op)
 		b.addOperation(op)
 		b.rememberReleaseCleanupPointV1(stmt)
@@ -827,6 +846,7 @@ func (b *builder) matchStatementIsClosedV1(s *frontend.MatchStmt) bool {
 
 func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 	b.walkExpr(s.Value, s.ScrutineeLocal)
+	scrutinee := b.matchScrutineeReleasePathV18(s)
 	joinBlock := b.newBlock("match_join", s.At, false)
 	branchState := b.snapshotLocalProofState()
 	branchRelease := b.snapshotReleaseBindingsV1()
@@ -857,8 +877,8 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 				Operation{
 					Kind:   OpGuard,
 					Source: sourceString(matchCase.At),
-					Inputs: []string{exprPath(s.Value)},
-					Note:   exprPath(s.Value),
+					Inputs: []string{scrutinee},
+					Note:   scrutinee,
 				},
 			)
 			caseTestOperation = b.ops[len(b.ops)-1].ID
@@ -895,8 +915,8 @@ func (b *builder) walkMatchStmt(s *frontend.MatchStmt, loop *loopTargets) bool {
 		b.current = bodyBlock
 		b.bindSumPatternReleaseAliasesV1(
 			matchCase.Pattern,
-			exprPath(s.Value),
-			b.typeNameForValuePath(exprPath(s.Value)),
+			scrutinee,
+			b.typeNameForValuePath(scrutinee),
 		)
 		b.bindCheckedSumPayloadArmV3(b.fn.SumPayloadMatchMovesV3[matchCase])
 		b.checkedGuardedViewPatternAliasesForCaseV3(s, matchCase, bodyBlock, caseTestOperation)
@@ -1249,6 +1269,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 				callTarget, dispatch, e.Args,
 			),
 			GuardedCallExplicitV2: b.guardedConsumeCallExplicitV2(callTarget, dispatch, e.Args),
+			NamedNestedIslandV12:  b.namedNestedIslandConsumedSourceV12(e, callTarget, dispatch),
 			CallDispatch:          dispatch,
 			CallTarget:            callTarget,
 			Note:                  note,
@@ -1262,6 +1283,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		b.addOperation(op)
 		b.attachCallReleaseLifecycle(opIndex, e, targetName, name)
 	case *frontend.BinaryExpr:
+		if b.walkOwnedStringConcatV12(e, targetName) {
+			break
+		}
 		if e.Op == frontend.TokenAmpAmp || e.Op == frontend.TokenPipePipe {
 			b.walkShortCircuitBinaryV1(e)
 			break
@@ -1283,6 +1307,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		if b.walkThrowingOwnedSliceTryV2(e, targetName) {
 			break
 		}
+		if b.walkThrowingHeapSumFrameTryV12(e, targetName) {
+			break
+		}
 		if b.walkThrowingSingleHeapSumTryV3(e, targetName) {
 			break
 		}
@@ -1297,7 +1324,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		fieldTargets := b.structLiteralAllocationFieldTargets(e, targetName)
 		inputs := make([]string, 0, len(e.Fields))
 		for _, field := range e.Fields {
-			fieldTarget := fieldTargets[field.Name]
+			fieldTarget := b.returnFieldCopyTargetV15(field.Value, fieldTargets[field.Name])
 			b.walkExpr(field.Value, fieldTarget)
 			b.bindAggregateExpressionAliasesV1(targetName+"."+field.Name, field.Value)
 			input := exprPath(field.Value)

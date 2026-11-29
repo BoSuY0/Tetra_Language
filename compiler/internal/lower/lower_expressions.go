@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	lowercallables "tetra_language/compiler/internal/lower/callables"
@@ -853,6 +854,7 @@ func (l *lowerer) lowerPartialOwnedExitExpr(
 	expr frontend.Expr,
 	expectedType string,
 ) (int, int, bool, error) {
+	l.lowerThrowingOwnedErrorScalarThrowV14(expr, expectedType)
 	slots, ownedLocal, handled, err := l.lowerPartialOwnedStructExitExpr(
 		expr,
 		expectedType,
@@ -1282,6 +1284,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			return slots, err
 		}
 		loadKind, ok := lowerIndexLoadKind(elemType, l.types)
+		if layout, _, islandLayout := l.collectionIndexLayoutV1(e.Base, elemType); islandLayout &&
+			len(layout.islandLeavesV12) != 0 {
+			ok = false
+		}
 		if !ok {
 			layout, slots, layoutOK := l.collectionIndexLayoutV1(e.Base, elemType)
 			if !layoutOK {
@@ -1301,17 +1307,25 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 					layout.ownedLeaves[0].Path == "" {
 					l.collectionTakeOwnerTokens[e] = tokens[0]
 				}
-				l.emitWithLeafPlansV1(ir.IRInstr{
-					Kind:                   ir.IRCollectionTakeV1,
-					ArgSlots:               slots,
-					CollectionStride:       layout.stride,
-					CollectionSlotOffsets:  layout.slotOffsets,
-					CollectionValueOffsets: layout.valueOffsets,
-					CollectionTokenOffsets: layout.tokenOffsets,
-					CollectionLiveOffsets:  layout.liveOffsets,
-					CollectionTokenLocals:  tokens,
-					Pos:                    e.At,
-				}, plans)
+				instr := ir.IRInstr{
+					Kind:                      ir.IRCollectionTakeV1,
+					ArgSlots:                  slots,
+					CollectionStride:          layout.stride,
+					CollectionSlotOffsets:     layout.slotOffsets,
+					CollectionValueOffsets:    layout.valueOffsets,
+					CollectionTokenOffsets:    layout.tokenOffsets,
+					CollectionLiveOffsets:     layout.liveOffsets,
+					CollectionIslandLeavesV12: layout.islandLeavesV12,
+					CollectionTokenLocals:     tokens,
+					Pos:                       e.At,
+				}
+				plansAtSite := plans
+				if len(layout.islandLeavesV12) == 1 && layout.islandLeavesV12[0] &&
+					len(plans) == 1 {
+					instr.ReleaseProducePlan = releasePlanIRRef(plans[0])
+					plansAtSite = nil
+				}
+				l.emitWithLeafPlansV1(instr, plansAtSite)
 				return slots, nil
 			}
 			l.emit(ir.IRInstr{
@@ -1431,8 +1445,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			for slot := callErrorSlots - 1; slot >= 0; slot-- {
 				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.throwScratchBase + slot, Pos: e.At})
 			}
-			for slot := 0; slot < callSuccessSlots; slot++ {
-				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.throwScratchBase, Pos: e.At})
+			// The success slots sit under the error slots. Discard them into
+			// their own scratch slot: discarding into the error scratch would
+			// overwrite the stored error tag with success slot 0.
+			if callSuccessSlots > 0 {
+				discard := l.allocScratchSlots(1)
+				for slot := 0; slot < callSuccessSlots; slot++ {
+					l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
+				}
 			}
 		}
 
@@ -1565,6 +1585,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			)
 		}
 	case *frontend.BinaryExpr:
+		if slots, handled, err := l.lowerOwnedStringConcatV12(e); handled {
+			return slots, err
+		}
 		if (e.Op == frontend.TokenEqEq || e.Op == frontend.TokenBangEq) && (isNoneExpr(
 			e.Left,
 		) || isNoneExpr(
@@ -2877,8 +2900,30 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	}
 	total := 0
 	callSig, hasCallSig := l.funcs[e.Name]
+	surfaceTextCertificate := callSig.SurfaceTextIntrinsicV1
+	if surfaceTextCertificate != nil {
+		if e.Name != surfaceTextCertificate.Function {
+			return 0, fmt.Errorf(
+				"%s: Surface Text certificate names %q for call %q",
+				frontend.FormatPos(e.At),
+				surfaceTextCertificate.Function,
+				e.Name,
+			)
+		}
+		if l.target != runtimeabi.SurfaceTextSourceTargetV1 || !l.explicitMemoryRuntimeV2 {
+			return 0, fmt.Errorf(
+				"%s: Surface Text v1 requires linux-x64 with explicit Memory Runtime v2",
+				frontend.FormatPos(e.At),
+			)
+		}
+		if err := runtimeabi.ValidateSurfaceTextIntrinsicCertificateV1(
+			*surfaceTextCertificate,
+		); err != nil {
+			return 0, fmt.Errorf("%s: %w", frontend.FormatPos(e.At), err)
+		}
+	}
 	var physicalCallABI *linuxX64OwnerTokenLoweringABI
-	if hasCallSig {
+	if hasCallSig && surfaceTextCertificate == nil {
 		var err error
 		physicalCallABI, err = deriveLinuxX64OwnerTokenLoweringABI(
 			e.Name,
@@ -2899,7 +2944,8 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return 0, err
 	}
 	spillArguments := physicalCallABI != nil &&
-		physicalCallABI.contract.RequiresMemDomain
+		(physicalCallABI.contract.RequiresMemDomain ||
+			physicalCallABI.contract.RequiresPrivacyContext)
 	for _, arg := range e.Args {
 		if expressionMayBranch(arg) || l.isStagedConsumeArgTemporaryV2(arg) {
 			spillArguments = true
@@ -2987,6 +3033,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			collectionType = "[]" + e.TypeArgs[0].Name
 		}
 		layout, ok := collectionOwnedLayoutV1(collectionType, l.types)
+		if !ok {
+			layout, ok = collectionWideScalarLayoutV12(collectionType, l.types)
+		}
 		if !ok {
 			return 0, lowerUnsupportedError(
 				e.At,
@@ -4764,7 +4813,8 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		physicalOwnerTokenABI := physicalCallABI
 		if physicalOwnerTokenABI != nil &&
-			physicalOwnerTokenABI.contract.RequiresMemDomain {
+			(physicalOwnerTokenABI.contract.RequiresMemDomain ||
+				physicalOwnerTokenABI.contract.RequiresPrivacyContext) {
 			// Argument lowering happens before intrinsic dispatch. Keep intrinsic
 			// calls free of the hidden Memory CallABI pair, and reorder only the
 			// semantic direct call that actually consumes the pair.
@@ -4785,6 +4835,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				physicalOwnerTokenABI,
 				e.Args,
 			); err != nil {
+				return 0, err
+			}
+			if err := l.emitPrivacyCallABIV3Context(e, physicalOwnerTokenABI); err != nil {
 				return 0, err
 			}
 			for _, arg := range spilled {
@@ -4870,15 +4923,68 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				physicalOwnerTokenABI.contract.RequiresMemDomain,
 			MemoryDomainLocal:       l.memoryDomainLocal,
 			AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
-			ReleaseConsumePlan:      consumeRef,
-			ReleaseProducePlan:      produceRef,
-			OwnerTokenLocal:         produceTokenLocal,
-			HasOwnerToken:           hasProduceToken,
-			ConsumeOwnerTokenLocal:  consumeTokenLocal,
-			HasConsumeOwnerToken:    hasConsumeToken,
-			ReleaseLeafPath:         consumeLeafPath,
-			ReleaseLeafDescriptor:   consumeLeafDescriptor,
-			Pos:                     e.At,
+			RequiresPrivacyContext: physicalOwnerTokenABI != nil &&
+				physicalOwnerTokenABI.contract.RequiresPrivacyContext,
+			PrivacyContextBaseLocal: func() int {
+				if physicalOwnerTokenABI == nil ||
+					!physicalOwnerTokenABI.contract.RequiresPrivacyContext {
+					return 0
+				}
+				return l.privacyContextBaseLocal
+			}(),
+			PrivacyContextDigest: func() string {
+				if physicalOwnerTokenABI == nil ||
+					!physicalOwnerTokenABI.contract.RequiresPrivacyContext {
+					return ""
+				}
+				return physicalOwnerTokenABI.contract.PrivacyCallABIContract
+			}(),
+			ReleaseConsumePlan:     consumeRef,
+			ReleaseProducePlan:     produceRef,
+			OwnerTokenLocal:        produceTokenLocal,
+			HasOwnerToken:          hasProduceToken,
+			ConsumeOwnerTokenLocal: consumeTokenLocal,
+			HasConsumeOwnerToken:   hasConsumeToken,
+			ReleaseLeafPath:        consumeLeafPath,
+			ReleaseLeafDescriptor:  consumeLeafDescriptor,
+			Pos:                    e.At,
+		}
+		if surfaceTextCertificate != nil {
+			if total != surfaceTextCertificate.ParamSlots {
+				return 0, fmt.Errorf(
+					"%s: Surface Text call %q lowered %d argument slots, want %d",
+					frontend.FormatPos(e.At),
+					e.Name,
+					total,
+					surfaceTextCertificate.ParamSlots,
+				)
+			}
+			callInstr.Name = runtimeabi.SurfaceTextPrivateCallSymbolV1
+			callInstr.SurfaceTextIntrinsicV1 = ir.CloneSurfaceTextIntrinsicV1(
+				surfaceTextCertificate,
+			)
+			callInstr.RequirementUses = ir.IRRequirementUsesMemoryV1 |
+				ir.IRRequirementOwnerSurfaceTextV1
+			if l.privacyContextBaseLocal < 0 {
+				return 0, fmt.Errorf(
+					"%s: Surface Text call %q has no authenticated privacy context",
+					frontend.FormatPos(e.At),
+					e.Name,
+				)
+			}
+			callInstr.RequiresPrivacyContext = true
+			callInstr.PrivacyContextBaseLocal = l.privacyContextBaseLocal
+			callInstr.PrivacyContextDigest = callabi.PrivacyCallABIContractDigestV1
+			ordinal, ok := l.surfaceTextTemplateOrdinalsV1[e]
+			if !ok {
+				return 0, fmt.Errorf(
+					"%s: Surface Text call %q has no checked privacy template",
+					frontend.FormatPos(e.At),
+					e.Name,
+				)
+			}
+			callInstr.HasPrivacyTemplateOrdinal = true
+			callInstr.PrivacyTemplateOrdinal = ordinal
 		}
 		if guardedConsume {
 			callInstr.HasGuardedConsumeTransportV2 = true
@@ -6033,6 +6139,42 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 			frontend.FormatPos(e.At),
 		)
 	}
+	if hasOwnedErrorCleanup {
+		ref, exact, err := l.throwingOwnedErrorCatchReleaseRefV12(e, call)
+		if err != nil {
+			return 0, err
+		}
+		if exact {
+			tokenLocal, found := l.callErrorOwnerTokens[call]
+			if !found || tokenLocal < 0 {
+				return 0, fmt.Errorf(
+					"%s: throwing owned error V12 catch has no physical owner token",
+					frontend.FormatPos(e.At),
+				)
+			}
+			ownedErrorCleanup.releasePlan = ref
+			ownedErrorCleanup.ownerTokenLocal = tokenLocal
+			ownedErrorCleanup.hasOwnerToken = true
+			// A multi-variant error enum owns its payload only in the
+			// owned case, so every cleanup edge checks the exact tag.
+			if info := l.types[e.ErrorType]; info != nil &&
+				info.Kind == semantics.TypeEnum && len(info.EnumCases) > 1 {
+				_, ordinal, _, ok := semantics.ThrowingOwnedErrorLayoutV12(
+					e.ErrorType, l.types,
+				)
+				if !ok {
+					return 0, fmt.Errorf(
+						"%s: throwing owned error V12 catch lost its owned case",
+						frontend.FormatPos(e.At),
+					)
+				}
+				ownedErrorCleanup.hasConditionalLocal = true
+				ownedErrorCleanup.conditionalLocal = errorInfo.Base
+				ownedErrorCleanup.hasConditionalTagExactValue = true
+				ownedErrorCleanup.conditionalTagExactValue = ordinal
+			}
+		}
+	}
 
 	successLabel := l.newLabel()
 	endLabel := l.newLabel()
@@ -6195,6 +6337,7 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		); err != nil {
 			return 0, err
 		}
+		l.lowerThrowingOptionalCatchEmptyTokensV14(e, call, c.At)
 		if hasOwnedErrorCleanup {
 			errorCleanupSlot := ownedErrorCleanup.local - errorInfo.Base
 			if (!hasOwnedCatchRelayCleanup && !hasOwnedCatchResultCleanup) ||
@@ -7396,12 +7539,13 @@ func globalArrayBackingByteLen(
 }
 
 type collectionIndexLayoutV1 struct {
-	stride       uint32
-	slotOffsets  []uint32
-	valueOffsets []uint32
-	tokenOffsets []uint32
-	liveOffsets  []uint32
-	ownedLeaves  []semantics.CollectionOwnedLeafLayoutV1
+	stride          uint32
+	slotOffsets     []uint32
+	valueOffsets    []uint32
+	tokenOffsets    []uint32
+	liveOffsets     []uint32
+	islandLeavesV12 []bool
+	ownedLeaves     []semantics.CollectionOwnedLeafLayoutV1
 }
 
 func (l *lowerer) collectionIndexLayoutV1(
@@ -7414,16 +7558,21 @@ func (l *lowerer) collectionIndexLayoutV1(
 	}
 	baseInfo := l.types[baseType]
 	elemInfo := l.types[elemType]
-	if baseInfo == nil || elemInfo == nil || baseInfo.CollectionElement == nil ||
-		elemInfo.SlotCount < 2 {
+	if baseInfo == nil || elemInfo == nil || baseInfo.CollectionElement == nil {
 		return collectionIndexLayoutV1{}, 0, false
 	}
 	layout := baseInfo.CollectionElement
+	islandValue := elemInfo.SlotCount == 1 && len(layout.OwnedLeaves) == 1 &&
+		layout.OwnedLeaves[0].IslandV12
+	if elemInfo.SlotCount < 2 && !islandValue {
+		return collectionIndexLayoutV1{}, 0, false
+	}
 	stride := layout.Stride
 	live := make([]uint32, 0, len(layout.OwnedLeaves))
 	values := make([]uint32, 0, len(layout.OwnedLeaves))
 	tokens := make([]uint32, 0, len(layout.OwnedLeaves))
 	leaves := []semantics.CollectionOwnedLeafLayoutV1(nil)
+	islandLeavesV12 := []bool(nil)
 	if baseInfo.Kind == semantics.TypeArray {
 		stride = layout.ValueBytes
 	} else {
@@ -7433,17 +7582,27 @@ func (l *lowerer) collectionIndexLayoutV1(
 			live = append(live, leaf.LiveOffset)
 		}
 		leaves = append(leaves, layout.OwnedLeaves...)
+		for _, leaf := range layout.OwnedLeaves {
+			if leaf.IslandV12 {
+				islandLeavesV12 = make([]bool, len(layout.OwnedLeaves))
+				for index, candidate := range layout.OwnedLeaves {
+					islandLeavesV12[index] = candidate.IslandV12
+				}
+				break
+			}
+		}
 	}
 	if stride == 0 || len(layout.ValueSlotOffsets) != elemInfo.SlotCount {
 		return collectionIndexLayoutV1{}, 0, false
 	}
 	return collectionIndexLayoutV1{
-		stride:       stride,
-		slotOffsets:  append([]uint32(nil), layout.ValueSlotOffsets...),
-		valueOffsets: values,
-		tokenOffsets: tokens,
-		liveOffsets:  live,
-		ownedLeaves:  leaves,
+		stride:          stride,
+		slotOffsets:     append([]uint32(nil), layout.ValueSlotOffsets...),
+		valueOffsets:    values,
+		tokenOffsets:    tokens,
+		liveOffsets:     live,
+		islandLeavesV12: islandLeavesV12,
+		ownedLeaves:     leaves,
 	}, elemInfo.SlotCount, true
 }
 

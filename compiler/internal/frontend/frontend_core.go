@@ -1157,7 +1157,7 @@ func bridgeFlowSyntax(
 }
 
 func looksLikeFlowSyntax(src []byte) bool {
-	for _, line := range strings.Split(string(src), "\n") {
+	for line := range strings.SplitSeq(string(src), "\n") {
 		content := strings.TrimSpace(line)
 		if content == "" || strings.HasPrefix(content, "//") {
 			continue

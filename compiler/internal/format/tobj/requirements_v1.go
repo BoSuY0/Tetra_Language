@@ -48,6 +48,7 @@ const (
 	ObjectContractIslandBackingClosePhysicalV1
 	ObjectContractActorEntryABIV1
 	ObjectContractActorRuntimeIntegratedV1
+	ObjectContractPrivacyCallABIV1
 )
 
 type ObjectRequirementV1 uint64
@@ -71,9 +72,10 @@ const (
 	ObjectRequirementIslandBackingV1
 	ObjectRequirementActorEntryABIV1
 	ObjectRequirementActorRuntimeIntegratedV1
+	ObjectRequirementUsesPrivacyV1
 )
 
-const objectRequirementKnownMaskV1 ObjectRequirementV1 = (1 << 18) - 1
+const objectRequirementKnownMaskV1 ObjectRequirementV1 = (1 << 19) - 1
 
 type ObjectRequirementRowIdentityV1 struct {
 	Kind   ObjectContractKindV1 `json:"kind"`
@@ -118,11 +120,18 @@ func DeriveObjectRequirementsV1(
 		return ObjectRequirementProfileV1{}, fmt.Errorf("object requirements v1: target is empty")
 	}
 	requirements := ObjectRequirementV1(0)
-	for _, function := range funcs {
+	// Functions and instructions are read in place. An instruction is a large
+	// record, and this pass needs two small fields of it.
+	for functionIndex := range funcs {
+		function := &funcs[functionIndex]
 		if function.RequiresMemDomain {
 			requirements |= ObjectRequirementUsesMemoryV1
 		}
-		for _, instruction := range function.Instrs {
+		if function.RequiresPrivacyContext {
+			requirements |= ObjectRequirementUsesPrivacyV1
+		}
+		for instructionIndex := range function.Instrs {
+			instruction := &function.Instrs[instructionIndex]
 			typedUses := ObjectRequirementV1(instruction.RequirementUses)
 			if typedUses&^objectRequirementKnownMaskV1 != 0 {
 				return ObjectRequirementProfileV1{}, fmt.Errorf(
@@ -302,6 +311,9 @@ func projectObjectRequirementRowsV1(
 			ObjectContractMemoryTypedOwnerDirectoryV1,
 		)
 	}
+	if bits&ObjectRequirementUsesPrivacyV1 != 0 {
+		add(ObjectContractPrivacyCallABIV1)
+	}
 	if bits&ObjectRequirementKernelMemrtV1 != 0 {
 		add(
 			ObjectContractMemrtKernelExtensionProviderV1,
@@ -466,7 +478,7 @@ func ParseObjectContractTableBytesV1(
 	for index := range rows {
 		offset := 16 + index*40
 		kind := ObjectContractKindV1(binary.LittleEndian.Uint32(raw[offset : offset+4]))
-		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 {
+		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractPrivacyCallABIV1 {
 			return ObjectRequirementProfileV1{}, fmt.Errorf(
 				"object contract table has unknown contract kind %d",
 				kind,

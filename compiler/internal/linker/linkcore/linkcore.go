@@ -3,6 +3,7 @@ package linkcore
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -405,9 +406,10 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 	}
 	unionDigest := sha256.Sum256(table)
 
-	text := append([]byte(nil), entryStub...)
-	rdata := append([]byte(nil), table...)
-	data := make([]byte, 0)
+	textLen, rdataLen, dataLen := linkedSectionLengthsV1(len(entryStub), len(table), objs)
+	text := append(linkedSectionBufferV1(textLen), entryStub...)
+	rdata := append(linkedSectionBufferV1(rdataLen), table...)
+	data := make([]byte, 0, dataLen)
 	textBases := make(map[*tobj.Object]int, len(objs))
 	rdataBases := make(map[*tobj.Object]int, len(objs))
 	dataBases := make(map[*tobj.Object]int, len(objs))
@@ -1159,27 +1161,37 @@ func resolveDataTarget(
 	return int(target), nil
 }
 
+// The four maintenance providers share one module name, and the wire image
+// carries it, so an object under another name has none of their digests. An
+// object under that name is marshalled and hashed once, and its one digest is
+// compared with all four identities.
 func isExactMemoryRuntimeMaintenanceProviderV1(obj *tobj.Object) bool {
-	return exactCompilerRuntimeObjectV1(
-		obj,
+	if obj == nil || obj.Module != runtimeabi.MemoryRuntimeMaintenanceModuleV1 {
+		return false
+	}
+	digest, ok := compilerRuntimeObjectDigestV1(obj)
+	if !ok {
+		return false
+	}
+	for _, expected := range [...]string{
 		exactMemoryRuntimeMaintenanceObjectSHA256V1,
-	) || exactCompilerRuntimeObjectV1(
-		obj,
 		exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1,
-	) || exactCompilerRuntimeObjectV1(
-		obj,
 		exactMemoryRuntimeActorMaintenanceObjectSHA256V1,
-	) || exactCompilerRuntimeObjectV1(
-		obj,
 		exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1,
-	)
+	} {
+		if digest == expected {
+			return true
+		}
+	}
+	return false
 }
 
+// The wire image carries the module name, so an object under another name
+// cannot have the provider's digest. Checking the name first skips marshalling
+// and hashing every other object of a link, such as the execution kernel.
 func isExactMemoryRuntimeV2FullProviderV1(obj *tobj.Object) bool {
-	return exactCompilerRuntimeObjectV1(
-		obj,
-		exactMemoryRuntimeV2FullObjectSHA256V1,
-	)
+	return obj != nil && obj.Module == runtimeabi.MemoryRuntimeV2Module &&
+		exactCompilerRuntimeObjectV1(obj, exactMemoryRuntimeV2FullObjectSHA256V1)
 }
 
 const (
@@ -1191,14 +1203,23 @@ const (
 		"ee675311ca0fc789406cf38e911cd50"
 	exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1 = "f3f124ff1e97881e1fc17c3d0e34d4e7" +
 		"83eda5ef3d4a88138cc6c0cc908557c9"
-	exactMemoryRuntimeV2FullObjectSHA256V1 = "1959ed1e9863d66c825104d787ee8cc7" +
-		"4413ff4f9e5633c1b2e010dea6fce5e6"
+	exactMemoryRuntimeV2FullObjectSHA256V1 = "86d418f3a39d77a5f77fcf730df47404" +
+		"882fed8f44692f456276321a76ad6324"
 )
 
+// A digest is 64 hex characters, so an expected value of another length never
+// matches.
 func exactCompilerRuntimeObjectV1(obj *tobj.Object, expected string) bool {
 	if obj == nil || len(expected) != 64 {
 		return false
 	}
+	digest, ok := compilerRuntimeObjectDigestV1(obj)
+	return ok && digest == expected
+}
+
+// compilerRuntimeObjectDigestV1 returns the lower-case hex SHA-256 of the
+// authenticated wire image of obj, which must not be nil.
+func compilerRuntimeObjectDigestV1(obj *tobj.Object) (string, bool) {
 	// Target-feature attestations describe how the surrounding executable was
 	// selected. They do not change this compiler-owned provider's authenticated
 	// code, data, symbols, or relocations. Exclude these two envelope fields from
@@ -1208,12 +1229,11 @@ func exactCompilerRuntimeObjectV1(obj *tobj.Object, expected string) bool {
 	authenticated := *obj
 	authenticated.CodegenCacheVariant = ""
 	authenticated.EmittedISARequirement = ""
-	wire, err := tobj.MarshalObject(&authenticated)
+	digest, err := tobj.ObjectWireSHA256(&authenticated)
 	if err != nil {
-		return false
+		return "", false
 	}
-	digest := sha256.Sum256(wire)
-	return fmt.Sprintf("%x", digest) == expected
+	return hex.EncodeToString(digest[:]), true
 }
 
 func checkedPatchOffset(base int, offset uint32, width, limit int, label string) (int, error) {
@@ -1240,6 +1260,39 @@ func alignUpInt(value, align int) int {
 func appendAlignment(raw []byte, alignment int) []byte {
 	padding := (-len(raw)) & (alignment - 1)
 	return append(raw, make([]byte, padding)...)
+}
+
+// linkedSectionLengthsV1 returns the lengths the text, read-only data and
+// data sections reach once the placement loop has put every object after the
+// entry stub and the contract table. It sizes the section buffers only: the
+// placement loop still decides every base and every byte.
+func linkedSectionLengthsV1(
+	entryStubLen, tableLen int, objs []*tobj.Object,
+) (text, rdata, data int) {
+	text, rdata = entryStubLen, tableLen
+	for _, obj := range objs {
+		text += (-text) & (objectCodeAlignment - 1)
+		text += len(obj.Code)
+		if len(obj.RData) != 0 {
+			rdata += (-rdata) & (objectRDataAlignment - 1)
+		}
+		rdata += len(obj.RData)
+		if len(obj.Data) != 0 {
+			data += (-data) & (objectDataAlignment - 1)
+		}
+		data += len(obj.Data)
+	}
+	return text, rdata, data
+}
+
+// linkedSectionBufferV1 returns an empty buffer with room for a section of
+// the given length. A section of no bytes stays nil, as it does when it
+// grows by append.
+func linkedSectionBufferV1(length int) []byte {
+	if length == 0 {
+		return nil
+	}
+	return make([]byte, 0, length)
 }
 
 func CollectImports(iatRelocs []IATDisp32Reloc, extra []string) []string {

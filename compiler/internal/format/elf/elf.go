@@ -249,7 +249,8 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 }
 
 // renderELF64LinuxX64StaticV3 is shared by the legacy writer and the private
-// frozen-image path. It does not publish its mutable buffer to a caller.
+// frozen-image path. It builds the image in storage of its own and keeps no
+// reference to it, so the caller is the only holder of the returned bytes.
 func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	if img == nil {
 		return nil, fmt.Errorf("missing ELF image")
@@ -291,6 +292,13 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	entry := uint64(LinuxX64BaseVaddr+layout.CodeOffset) + img.EntryOffset
 
 	var buf bytes.Buffer
+	// The size of the image is known from the layout. Reserving it writes the
+	// image once instead of moving it each time the buffer doubles.
+	if img.LifecycleV1 {
+		buf.Grow(layout.FileSize + lifecycleELFMetadataBoundV1)
+	} else {
+		buf.Grow(layout.FileSize)
+	}
 	eIdent := [16]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}
 	if _, err := buf.Write(eIdent[:]); err != nil {
 		return nil, err
@@ -467,7 +475,7 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return append([]byte(nil), imageBytes...), nil
+	return imageBytes, nil
 }
 
 func validateLifecycleMetadataV1(img *Image) error {
@@ -515,6 +523,15 @@ type elf64LifecycleSymbolV1 struct {
 	typeID       uint8
 }
 
+// lifecycleELFMetadataBoundV1 is at least the size of the metadata a lifecycle
+// image carries after its loaded extent: the symbol and string tables, the
+// section headers and the padding in front of them.
+const lifecycleELFMetadataBoundV1 = 4096
+
+// appendLifecycleELF64MetadataV1 appends the lifecycle sections and symbols to
+// base and records the section table in the ELF header at its start. It writes
+// into the storage of base where that has room, so base belongs to the result
+// afterwards.
 func appendLifecycleELF64MetadataV1(
 	base []byte,
 	img *Image,
@@ -615,8 +632,7 @@ func appendLifecycleELF64MetadataV1(
 		binary.LittleEndian.PutUint64(entry[16:24], symbol.size)
 	}
 
-	imageBytes := append([]byte(nil), base...)
-	imageBytes = appendELFAlignmentV1(imageBytes, 8)
+	imageBytes := appendELFAlignmentV1(base, 8)
 	symtabOffset := len(imageBytes)
 	imageBytes = append(imageBytes, symtab...)
 	strtabOffset := len(imageBytes)

@@ -18,18 +18,18 @@ func TestKernelMemrtActorBridgeV2PreservesV1EntryBytes(t *testing.T) {
 		wantBytes int
 		wantHash  string
 	}{
-		{"default-0", 0, defaultKernelMemrtEntryConfigV1(), 4556,
-			"1813c0b121369e76ff72cc8b726dcf55b9a32d42ea57555a0b1df53f037adc09"},
-		{"default-2", 2, defaultKernelMemrtEntryConfigV1(), 4565,
-			"0dc93e9fd7c975cf7b7dd6cee179137b23d787525d72c2cf7542ad99cd8804e2"},
+		{"default-0", 0, defaultKernelMemrtEntryConfigV1(), 4775,
+			"eee1b6653e475985f2bc941b10582876a7d5c0fd6519cd6f8ec899dc0054d7ef"},
+		{"default-2", 2, defaultKernelMemrtEntryConfigV1(), 4784,
+			"973118792c4ab514b4c3e537b9045aa0ea093cfdd73590e2b42ec576816b2de6"},
 		{"surface-0", 0, kernelMemrtEntryConfigV1{
 			CPUCap:      runtimeabi.MaximumSurfaceLanesV1,
 			DomainFlags: uint32(runtimeabi.ExecDomainSurfaceV1 | runtimeabi.ExecDomainBlockingIOV1),
-		}, 4556, "862622603e459c40419491d4f89dd9063084b9e1010e9896c8b5721a580776f5"},
+		}, 4775, "ab816f74575f76596d70c857078d5dc9e189e1abb3ae0fa810d91e6fd2f14a80"},
 		{"surface-2", 2, kernelMemrtEntryConfigV1{
 			CPUCap:      runtimeabi.MaximumSurfaceLanesV1,
 			DomainFlags: uint32(runtimeabi.ExecDomainSurfaceV1 | runtimeabi.ExecDomainBlockingIOV1),
-		}, 4565, "816674b7ea9eba2830f6ff3a835f7916395382a833d4f3e0f573c0692c662a79"},
+		}, 4784, "975d87cf71b1eb7d7eb461c21f047ca5a17afa4ef19bb4a4000eb308db6a0703"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stub, err := emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(

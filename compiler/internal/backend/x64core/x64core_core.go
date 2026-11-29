@@ -699,6 +699,7 @@ func functionHasTempRegionIR(fn ir.IRFunc) bool {
 
 func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 	smallHeapStateDataIndex := -1
+	smallHeapFailureDiagnosticDataIndex := -1
 	memoryBindingDataIndex := -1
 	scalarTrapReturnedDataIndex := -1
 	var runtimeHeapTelemetry *runtimeHeapTelemetryState
@@ -789,6 +790,17 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			*dataBlobs = append(*dataBlobs, make([]byte, 16))
 			smallHeapStateDataIndex = len(*dataBlobs) - 1
 			return smallHeapStateDataIndex
+		}
+		ensureSmallHeapFailureDiagnostic := func() int {
+			if smallHeapFailureDiagnosticDataIndex >= 0 {
+				return smallHeapFailureDiagnosticDataIndex
+			}
+			*dataBlobs = append(
+				*dataBlobs,
+				[]byte(processHeapMmapFailureDiagnosticV1),
+			)
+			smallHeapFailureDiagnosticDataIndex = len(*dataBlobs) - 1
+			return smallHeapFailureDiagnosticDataIndex
 		}
 		ensureScalarTrapReturnedData := func() int {
 			if scalarTrapReturnedDataIndex >= 0 {
@@ -1980,6 +1992,14 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 					break
 				}
+				if handled, err := emitSurfaceTextCallV1(
+					e, fn, instr, &stackDepth, callPatches,
+				); handled {
+					if err != nil {
+						return err
+					}
+					break
+				}
 				if err := abi.EmitCall(e, instr, &stackDepth, callPatches); err != nil {
 					return err
 				}
@@ -3096,6 +3116,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				importPatches,
 				leaPatches,
 				stateIndex,
+				ensureSmallHeapFailureDiagnostic(),
 			); err != nil {
 				return err
 			}
@@ -4153,6 +4174,7 @@ func emitSmallHeapAllocatorHelper(
 	importPatches *[]x64obj.ImportPatch,
 	leaPatches *[]x64obj.LeaPatch,
 	stateIndex int,
+	failureDiagnosticDataIndex int,
 ) error {
 	sysv, ok := abi.(*x64abi.SysVUnix)
 	if !ok {
@@ -4189,7 +4211,14 @@ func emitSmallHeapAllocatorHelper(
 	e.MovRsiRax()
 	e.PushRsi()
 	sysv.EmitMemoryReserve(e)
-	if err := emitSmallHeapMmapFailureGuard(e, abi, stackDepth, importPatches); err != nil {
+	if err := emitSmallHeapMmapFailureGuard(
+		e,
+		abi,
+		stackDepth,
+		importPatches,
+		leaPatches,
+		failureDiagnosticDataIndex,
+	); err != nil {
 		return err
 	}
 	e.PopRsi()
@@ -4213,7 +4242,14 @@ func emitSmallHeapAllocatorHelper(
 	largeOff := len(e.Buf)
 	e.PushRsi()
 	sysv.EmitMemoryReserve(e)
-	if err := emitSmallHeapMmapFailureGuard(e, abi, stackDepth, importPatches); err != nil {
+	if err := emitSmallHeapMmapFailureGuard(
+		e,
+		abi,
+		stackDepth,
+		importPatches,
+		leaPatches,
+		failureDiagnosticDataIndex,
+	); err != nil {
 		return err
 	}
 	e.PopRsi()
@@ -4243,11 +4279,21 @@ func emitSmallHeapMmapFailureGuard(
 	abi x64abi.ABI,
 	stackDepth int,
 	importPatches *[]x64obj.ImportPatch,
+	leas *[]x64obj.LeaPatch,
+	diagnosticDataIndex int,
 ) error {
 	e.CmpRaxImm32(-4095)
 	failAt := e.JaeRel32()
 	doneAt := e.JmpRel32()
 	failOff := len(e.Buf)
+	if err := emitProcessHeapMmapFailureDiagnosticV1(
+		e,
+		abi,
+		leas,
+		diagnosticDataIndex,
+	); err != nil {
+		return err
+	}
 	if err := abi.EmitExit(e, 2, stackDepth, importPatches); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package compiler
 import (
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/buildnative"
+	"tetra_language/compiler/internal/entryledger"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -15,7 +16,11 @@ func buildFileWithStatsOptAndCodegenSelection(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
-) (*BuildStats, error) {
+) (stats *BuildStats, err error) {
+	observation := entryledger.BeginBuild(inputPath, outputPath, target, opt, explicitSelection != nil)
+	if observation != nil {
+		defer func() { observation.Finish(stats, err) }()
+	}
 	if err := resolveMemoryRuntimePolicyForBuild(&opt); err != nil {
 		return nil, err
 	}
@@ -49,7 +54,7 @@ func buildFileWithStatsOptAndCodegenSelection(
 			choice.V2Refusal = err.Error()
 		}
 	}
-	stats, err := buildFileWithStatsOptAndSingleMemoryRouteV8(
+	stats, err = buildFileWithStatsOptAndSingleMemoryRouteV8(
 		inputPath, outputPath, target, opt, explicitSelection,
 	)
 	if err != nil {

@@ -7,22 +7,23 @@ import (
 )
 
 type CheckedProgram struct {
-	Funcs                 []CheckedFunc
-	Enums                 []CheckedEnum
-	Structs               []CheckedStruct
-	UIStates              []CheckedUIState
-	UIViews               []CheckedUIView
-	Protocols             []CheckedProtocol
-	FuncSigs              map[string]FuncSig
-	Types                 map[string]*TypeInfo
-	GlobalsByModule       map[string]map[string]GlobalInfo
-	GlobalDataByModule    map[string][][]byte
-	MainIndex             int
-	MainName              string
-	ReleaseABI            string
-	ReleaseDescriptors    []releasecontract.ReleaseDescriptorV1
-	ActorSendableRegistry ActorSendableRegistryV1
-	SurfaceApp            *StaticSurfaceAppConvention
+	Funcs                     []CheckedFunc
+	Enums                     []CheckedEnum
+	Structs                   []CheckedStruct
+	UIStates                  []CheckedUIState
+	UIViews                   []CheckedUIView
+	Protocols                 []CheckedProtocol
+	FuncSigs                  map[string]FuncSig
+	Types                     map[string]*TypeInfo
+	GlobalsByModule           map[string]map[string]GlobalInfo
+	GlobalDataByModule        map[string][][]byte
+	MainIndex                 int
+	MainName                  string
+	ReleaseABI                string
+	ReleaseDescriptors        []releasecontract.ReleaseDescriptorV1
+	ActorSendableRegistry     ActorSendableRegistryV1
+	SurfaceApp                *StaticSurfaceAppConvention
+	SurfacePrivacyTemplatesV1 []SurfacePrivacyTemplateV1
 }
 
 type StaticSurfaceAppConvention struct {
@@ -87,6 +88,11 @@ type CheckedFunc struct {
 	// Private process-root construction facts, with no frontend wire fields.
 	GlobalOwnedRootsV10      map[string]bool
 	GlobalOwnedWritebacksV10 map[int]bool
+
+	StringConcatExprsV12          map[*frontend.BinaryExpr]bool
+	IslandCollectionStoresV12     map[*frontend.AssignStmt]bool
+	IslandCollectionTakesV12      map[*frontend.IndexExpr]bool
+	SurfaceTextTemplateOrdinalsV1 map[*frontend.CallExpr]uint32
 }
 
 type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1
@@ -260,6 +266,7 @@ type FuncSig struct {
 	ActorTaskSourceAPISchema            string
 	ActorTaskSourceAPIDigest            string
 	ActorStateDescriptor                *ActorStateDescriptorV1
+	SurfaceTextIntrinsicV1              *runtimeabi.SurfaceTextIntrinsicCertificateV1
 	Privacy                             *FunctionPrivacySummaryV1
 	Effects                             []string
 	TouchesMutableGlobals               bool
@@ -363,6 +370,7 @@ type CollectionOwnedLeafLayoutV1 struct {
 	ValueOffset uint32
 	TokenOffset uint32
 	LiveOffset  uint32
+	IslandV12   bool `json:",omitempty"`
 }
 
 // CollectionElementLayoutV1 is the checked linux-x64 backing layout for one

@@ -13,6 +13,12 @@ import (
 const collectionEnumBirthNoteV7 = "collection enum guarded birth v7:"
 
 func CollectionEnumBirthV7(op Operation) bool {
+	return collectionEnumBirthMarkedV7(&op)
+}
+
+// collectionEnumBirthMarkedV7 is CollectionEnumBirthV7 for an operation read
+// in place.
+func collectionEnumBirthMarkedV7(op *Operation) bool {
 	return op.Kind == OpAssign && strings.HasPrefix(op.Note, collectionEnumBirthNoteV7)
 }
 
@@ -88,10 +94,11 @@ func verifyCollectionEnumBirthSitesV7(
 	for _, binding := range fn.ReleaseBindings {
 		bindings[binding.ID] = binding
 	}
-	for _, op := range fn.Ops {
-		if !CollectionEnumBirthV7(op) {
+	for position := range fn.Ops {
+		if !collectionEnumBirthMarkedV7(&fn.Ops[position]) {
 			continue
 		}
+		op := fn.Ops[position]
 		if !collectionEnumBirthAssignProofV7(fn, op, bindings) {
 			return fmt.Errorf("plir verifier: %s enum birth lacks exact token continuity at %s",
 				fn.Name, op.ID)
@@ -119,6 +126,14 @@ func verifyCollectionEnumBirthSitesV7(
 			return fmt.Errorf("plir verifier: enum collection birth is not a guarded enum")
 		}
 		ordinal, _ := strconv.Atoi(strings.TrimPrefix(op.Note, collectionEnumBirthNoteV7))
+		if op.CollectionEnumBirthV8 != nil && op.CollectionEnumBirthV8.ActiveLeavesV12 != nil {
+			if err := verifyCollectionEnumNestedBirthV12(
+				fn, op, root, sources, descriptors,
+			); err != nil {
+				return err
+			}
+			continue
+		}
 		leaves := map[string]bool{}
 		var walk func(string, string, int32) error
 		walk = func(id, path string, guard int32) error {
@@ -202,11 +217,15 @@ func (b *builder) walkCollectionEnumLocalV7(stmt *frontend.LetStmt) bool {
 	}
 	info := b.types[b.typeNameForValuePath(stmt.Name)]
 	if info == nil || info.CollectionValue == nil || info.CollectionValue.EnumV7 == nil ||
+		len(info.CollectionValue.EnumV7.Cases) == 0 ||
 		(!b.collectionEnumPutSourceV7(stmt.Name, b.fn.Decl.Body) &&
 			!semantics.HeapEnumFrameRootV10c(b.fn, stmt.Name, b.types)) {
 		return false
 	}
 	layout := info.CollectionValue
+	if b.collectionLeaflessClosureLayoutV15(info.Name, layout) {
+		return false // A leafless closure value has no claim to transfer.
+	}
 	if _, take := stmt.Value.(*frontend.IndexExpr); take {
 		return false
 	}
@@ -249,9 +268,17 @@ func (b *builder) walkCollectionEnumLocalV7(stmt *frontend.LetStmt) bool {
 	var uses []ReleaseUseV1
 	var inputs []string
 	fact := &CollectionEnumBirthV8{}
+	activeLeavesV12, nestedGuardsV12 := b.collectionEnumActiveLeavesV12(stmt, info, fact)
+	if b.releaseErr != nil {
+		return true
+	}
 	allocations := map[string]releasecontract.ReleaseAllocationRefV1{}
 	for _, leaf := range layout.EnumV7.Leaves {
-		if leaf.Ordinal != variant.Ordinal {
+		active := leaf.Ordinal == variant.Ordinal
+		if nestedGuardsV12 {
+			active = activeLeavesV12[leaf.Path]
+		}
+		if !active {
 			continue
 		}
 		path := temporary + "." + leaf.Path

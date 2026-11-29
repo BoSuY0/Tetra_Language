@@ -162,17 +162,23 @@ func (p *cleanupPlanBuilder) bindDeferredReleaseExitV2(start int, point releaseC
 }
 
 func verifyDeferredReleaseExitSnapshotsV2(fn Function) error {
-	values := map[string]Value{}
-	for _, value := range fn.Values {
-		values[value.ID] = value
-	}
-	for stageIndex, stage := range fn.Ops {
-		if !strings.HasPrefix(stage.Note, deferredExitSnapshotPrefixV2) {
+	// The value index is built for the first snapshot; most functions have
+	// none.
+	var values map[string]Value
+	for stageIndex := range fn.Ops {
+		if !strings.HasPrefix(fn.Ops[stageIndex].Note, deferredExitSnapshotPrefixV2) {
 			continue
 		}
+		stage := fn.Ops[stageIndex]
 		if stage.Kind != OpAssign || len(stage.Inputs) != 1 || len(stage.Outputs) != 1 ||
 			len(stage.ReleaseUses) != 0 || !strings.HasPrefix(stage.Outputs[0], "local:$deferred_exit_v2_") {
 			return fmt.Errorf("plir verifier: %s invalid deferred exit snapshot", fn.Name)
+		}
+		if values == nil {
+			values = make(map[string]Value, len(fn.Values))
+			for _, value := range fn.Values {
+				values[value.ID] = value
+			}
 		}
 		value, found := values[stage.Outputs[0]]
 		if !found || value.Kind != ValueLocal || !deferredExitScalarTypeV2(value.Type, nil) ||
@@ -180,7 +186,8 @@ func verifyDeferredReleaseExitSnapshotsV2(fn Function) error {
 			return fmt.Errorf("plir verifier: %s deferred exit snapshot lacks scalar storage", fn.Name)
 		}
 		uses := 0
-		for index, op := range fn.Ops {
+		for index := range fn.Ops {
+			op := &fn.Ops[index]
 			if op.Block == stage.Block && op.Source == stage.Source &&
 				index > stageIndex && (op.Kind == OpReturn || op.Kind == OpThrow) &&
 				stage.Note == deferredExitSnapshotPrefixV2+string(op.Kind) &&
@@ -196,8 +203,8 @@ func verifyDeferredReleaseExitSnapshotsV2(fn Function) error {
 }
 
 func hasDeferredReleaseReplayV2(fn Function) bool {
-	for _, op := range fn.Ops {
-		if op.DeferredReleaseReplayV2 {
+	for position := range fn.Ops {
+		if fn.Ops[position].DeferredReleaseReplayV2 {
 			return true
 		}
 	}

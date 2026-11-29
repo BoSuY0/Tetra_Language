@@ -278,6 +278,9 @@ func (l *lowerer) guardedConsumedDirectSourceV2(
 	if l.guardedConsumedMixedSourceV2(call, rootName, rootType) {
 		return true // The exact explicit-v2 mixed frame keeps every inactive leaf unbound.
 	}
+	if l.guardedConsumedNamedNestedSourceV12(call, rootName, rootType) {
+		return true
+	}
 	stmts := l.canonicalRelease.sourceBody
 	if len(stmts) == 1 {
 		unsafe, ok := stmts[0].(*frontend.UnsafeStmt)
@@ -889,15 +892,20 @@ func canonicalNestedConsumedParamEntryV2(
 			return refusal("does not have the checked sum guard and payload chain")
 		}
 	} else {
-		// Preserve the pre-v2 refusal boundary on the auto route.
-		if len(leaf.Guards) != 2 {
-			return refusal("does not match one nested guarded leaf")
-		}
-		if leaf.Guards[0].Kind != releasecontract.ReleaseGuardOptionalPresent ||
-			leaf.Guards[0].Path != "" ||
-			leaf.Guards[1].Kind != releasecontract.ReleaseGuardEnumTagEq ||
-			leaf.Guards[1].Path != "value" {
-			return refusal("does not have the checked optional and enum guard chain")
+		if !canonicalNamedNestedIslandParamEntryV12(
+			checked, fn, binding, root, rootLocal.TypeName,
+			rootRef.DescriptorID, leaf, types, descriptors,
+		) {
+			// Preserve the pre-v2 refusal boundary on the auto route.
+			if len(leaf.Guards) != 2 {
+				return refusal("does not match one nested guarded leaf")
+			}
+			if leaf.Guards[0].Kind != releasecontract.ReleaseGuardOptionalPresent ||
+				leaf.Guards[0].Path != "" ||
+				leaf.Guards[1].Kind != releasecontract.ReleaseGuardEnumTagEq ||
+				leaf.Guards[1].Path != "value" {
+				return refusal("does not have the checked optional and enum guard chain")
+			}
 		}
 	}
 	lanePath, descriptorGuards, leafID, matched := canonicalGuardedParamDescriptorPathV2(

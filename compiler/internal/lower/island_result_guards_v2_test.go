@@ -39,7 +39,7 @@ func TestIslandConditionalResultShapeV2(t *testing.T) {
 				instr.IslandResultPlansV2 = append(instr.IslandResultPlansV2, other)
 			}
 			fn := ir.IRFunc{Name: "result", ReturnSlots: 3, Instrs: []ir.IRInstr{instr}}
-			if err := verifyIslandResultSlotsV2(fn, 0, instr); (err == nil) != want {
+			if err := verifyIslandResultSlotsV2(fn, 0, &instr); (err == nil) != want {
 				t.Fatalf("shape error = %v, want accepted=%v", err, want)
 			}
 		})

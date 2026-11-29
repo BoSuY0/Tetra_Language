@@ -358,7 +358,8 @@ func checkExprWithEffects(
 				}
 			}
 		}
-		if path, ok := canonicalOwnershipAccessPath(e); ok {
+		if path, ok := canonicalOwnershipAccessPath(e); ok &&
+			!admittedNestedConsumedLengthV12(state, e) {
 			if err := state.checkNotConsumed(path, e.At); err != nil {
 				return "", regionNone, err
 			}
@@ -951,17 +952,10 @@ func checkExprWithEffects(
 			return "", regionNone, fmt.Errorf("%s: unsupported unary operator", frontend.FormatPos(e.At))
 		}
 	case *frontend.BinaryExpr:
-		for _, operand := range []frontend.Expr{e.Left, e.Right} {
-			if err := rejectUnboundOwnedAllocationSliceRvalue(
-				operand,
-				funcs,
-				module,
-				imports,
-				state,
-			); err != nil {
-				return "", regionNone, err
-			}
-		}
+		// The first scan keeps the pinned refusal order. A failure is final
+		// only when the scan still fails after the operands are checked, so a
+		// call argument the v2 lane names as a consume temporary is registered.
+		unboundErr := rejectUnboundBinaryOperandsV15(e, funcs, module, imports, state)
 		ltype, _, err := checkExprWithEffects(
 			e.Left,
 			locals,
@@ -974,6 +968,9 @@ func checkExprWithEffects(
 			effects,
 			analysis,
 		)
+		if err != nil && unboundErr != nil {
+			return "", regionNone, unboundErr
+		}
 		if err != nil {
 			return "", regionNone, err
 		}
@@ -989,8 +986,18 @@ func checkExprWithEffects(
 			effects,
 			analysis,
 		)
+		if unboundErr != nil && (err != nil ||
+			rejectUnboundBinaryOperandsV15(e, funcs, module, imports, state) != nil) {
+			return "", regionNone, unboundErr
+		}
 		if err != nil {
 			return "", regionNone, err
+		}
+		if handled, err := checkOwnedStringConcatV12(e, ltype, rtype, effects, state); handled {
+			if err != nil {
+				return "", regionNone, err
+			}
+			return "str", regionNone, nil
 		}
 		switch e.Op {
 		case frontend.TokenPlus,
@@ -2850,18 +2857,15 @@ func resolveFunctionFieldCall(
 	name string,
 	locals map[string]LocalInfo,
 ) (FunctionFieldInfo, bool, error) {
-	if !strings.Contains(name, ".") {
+	localName, fieldPath, dotted := strings.Cut(name, ".")
+	if !dotted {
 		return FunctionFieldInfo{}, false, nil
 	}
-	parts := strings.Split(name, ".")
-	if len(parts) < 2 {
-		return FunctionFieldInfo{}, false, nil
-	}
-	local, ok := locals[parts[0]]
+	local, ok := locals[localName]
 	if !ok || len(local.FunctionFields) == 0 {
 		return FunctionFieldInfo{}, false, nil
 	}
-	field, ok := local.FunctionFields[strings.Join(parts[1:], ".")]
+	field, ok := local.FunctionFields[fieldPath]
 	return field, ok, nil
 }
 
@@ -3955,9 +3959,10 @@ func checkCallExprWithEffects(
 				return "", regionNone, unsupportedEnumPayloadCallCaptureError(e.At, e.Name, hiddenSlots)
 			}
 		}
-		if local.FunctionValue == "" || (local.FunctionTypeValue && len(
-			local.FunctionCaptures,
-		) == 0 && local.SlotCount == FnPtrSlotCount) {
+		if !directNamedOwnedFunctionValueV12(local, types) &&
+			(local.FunctionValue == "" || (local.FunctionTypeValue && len(
+				local.FunctionCaptures,
+			) == 0 && local.SlotCount == FnPtrSlotCount)) {
 			if !local.FunctionTypeValue {
 				return "", regionNone, unsupportedFunctionValueCallError(e.At, e.Name)
 			}
@@ -4676,7 +4681,8 @@ func checkCallExprWithEffects(
 		analysis.touchesMutableGlobals = true
 	}
 	if analysis != nil && !isBuiltin &&
-		sig.ReleaseLifecycleUnsupported != "" {
+		sig.ReleaseLifecycleUnsupported != "" &&
+		!scopedIslandScalarCallBoundaryV12(sig, e) {
 		mergeReleaseLifecycleUnsupported(
 			analysis,
 			sig.ReleaseLifecycleUnsupported,
@@ -8113,6 +8119,9 @@ func consumeIslandSourceLocals(
 					state,
 				)
 			}
+			return
+		}
+		if consumeIslandAggregateSourceV12(expr, typeName, locals, types, state) {
 			return
 		}
 		markConsumedResourceExpr(expr, typeName, locals, types, state)
@@ -11743,6 +11752,7 @@ func monomorphizeGenerics(world *module.World) error {
 	if err := normalizeExtensionMethodNames(world); err != nil {
 		return err
 	}
+	prepareOwnedStringConcatOperandsV15(world)
 	fileImports := make(map[*frontend.FileAST]map[string]string, len(world.Files))
 	generics := map[string]genericDef{}
 	for _, file := range world.Files {

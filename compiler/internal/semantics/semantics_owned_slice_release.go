@@ -171,7 +171,9 @@ func bindOwnedAllocationSliceFromExpr(
 	if state == nil || target == "" {
 		return
 	}
-	defer state.recordHeapEnumFrameBirthV10c(target, typeName, expr, types)
+	defer state.finishHeapEnumFrameBirthV12(
+		target, typeName, expr, funcs, types, module, imports,
+	)
 	if bindClosureAggregateV10(
 		target, typeName, valueType, expr, funcs, types, module, imports, state,
 	) {
@@ -186,6 +188,11 @@ func bindOwnedAllocationSliceFromExpr(
 		return
 	}
 	if bindIndependentHeapSumResultV3(target, typeName, valueType, expr, funcs, types, state) {
+		return
+	}
+	if bindThrowingHeapSumFrameResultV12(
+		target, typeName, valueType, expr, funcs, types, state,
+	) {
 		return
 	}
 	if bindThrowingSingleHeapSumResultV3(target, typeName, valueType, expr, funcs, types, state) {
@@ -212,7 +219,8 @@ func bindOwnedAllocationSliceFromExpr(
 		state,
 	)
 	owned := ownedAllocationValueTypeV1(typeName, state.canonicalAggregateReleaseV1) &&
-		ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state)
+		(ownedAllocationSliceExprHasAuthority(expr, funcs, module, imports, state) ||
+			ownedStringMatchLetAuthorityV17(typeName, expr, state))
 	delete(state.ownedAllocationSlices, target)
 	if !owned {
 		return
@@ -239,6 +247,8 @@ func ownedAllocationSliceExprHasAuthority(
 		return ok && state != nil && state.ownedAllocationSlices[path]
 	case *frontend.IndexExpr:
 		return state != nil && state.collectionTakeExprs[value]
+	case *frontend.BinaryExpr:
+		return state != nil && state.stringConcatExprsV12[value]
 	case *frontend.TryExpr:
 		return ownedAllocationSliceExprHasAuthority(
 			value.X,
@@ -263,6 +273,9 @@ func ownedAllocationSliceExprHasAuthority(
 			return true
 		}
 		if stateCanonicalReleaseV1(state) && canonicalOwnedStringBirthV1(value.Name) {
+			return true
+		}
+		if state != nil && ownedStringRecursiveCallV16(value, state.ownedStringRecursionV16) {
 			return true
 		}
 		sig, ok := ownedAllocationSliceCallSig(value, funcs)
@@ -295,6 +308,8 @@ func canonicalOwnedStringRvalueV1(
 	state *regionState,
 ) bool {
 	switch value := expr.(type) {
+	case *frontend.BinaryExpr:
+		return state != nil && state.stringConcatExprsV12[value]
 	case *frontend.TryExpr:
 		return canonicalOwnedStringRvalueV1(value.X, funcs, module, imports, state)
 	case *frontend.AwaitExpr:
@@ -353,7 +368,8 @@ func rejectCanonicalNestedOwnedStringV1(
 	imports map[string]string,
 	state *regionState,
 ) error {
-	if ownedStringAggregateConstructionV7(expr, state) || ownedStringBorrowCallV8(expr, state) {
+	if ownedStringAggregateConstructionV7(expr, state) || ownedStringBorrowCallV8(expr, state) ||
+		ownedStringMatchBirthSyntaxV16(expr, state) {
 		return nil
 	}
 	if !stateCanonicalReleaseV1(state) ||
@@ -410,7 +426,7 @@ func firstOwnedAllocationSliceRvalue(
 	imports map[string]string,
 	state *regionState,
 ) frontend.Expr {
-	if expr == nil {
+	if expr == nil || ownedStringConsumeTemporaryV15(expr, state) {
 		return nil
 	}
 	if call, ok := expr.(*frontend.CallExpr); ok &&

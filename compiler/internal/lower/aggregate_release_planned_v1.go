@@ -272,7 +272,9 @@ func (f *canonicalReleaseFunction) onlyOwnerLeafDropsV1(
 		return false
 	}
 	for _, drop := range drops {
-		if !strings.HasPrefix(f.bindings[drop.BindingID].localName, owner+".") {
+		binding := f.bindings[drop.BindingID]
+		if !strings.HasPrefix(binding.localName, owner+".") &&
+			(binding.localName != owner || !binding.composite) {
 			return false
 		}
 	}
@@ -280,7 +282,9 @@ func (f *canonicalReleaseFunction) onlyOwnerLeafDropsV1(
 }
 
 // emitOwnerLeafDropsV1 retires the leaves an overwritten owner still holds
-// when the assignment moves no authority into it.
+// when the assignment moves no authority into it. A composite root that owns
+// the whole value, such as a call result held by a guarded enum field, drops
+// its leaves under their case guards while the old value is still stored.
 func (l *lowerer) emitOwnerLeafDropsV1(owner string, pos frontend.Position) error {
 	f := l.canonicalRelease
 	if f != nil && f.onlyOwnerLeafDropsV1(owner, f.dropBySource[releaseSource(pos)]) {
@@ -341,6 +345,15 @@ func (l *lowerer) emitAggregateOverwriteDropsV1(pos frontend.Position) error {
 
 func (l *lowerer) aggregateLeafOwnerTokenV1(expr frontend.Expr, path string) (int, bool) {
 	path = strings.ReplaceAll(path, "/", ".")
+	if token, proved := l.instantiatedOwnedConstructorReturnTokenV12(expr, path); proved {
+		return token, true
+	}
+	if token, proved := l.throwingHeapSumFrameReturnTokenV12(expr, path); proved {
+		return token, true
+	}
+	if token, proved := l.heapEnumConstructorReturnTokenV12(expr, path); proved {
+		return token, true
+	}
 	if token, proved := l.collectionEnumReturnTokenV10(expr, path); proved {
 		return token, true
 	}
@@ -348,6 +361,9 @@ func (l *lowerer) aggregateLeafOwnerTokenV1(expr frontend.Expr, path string) (in
 		return token, true
 	}
 	if token, proved := l.erasedClosureCompositeTokenV10(expr, path); proved {
+		return token, true
+	}
+	if token, proved := l.closureResultCarrierTokenV14(expr, path); proved {
 		return token, true
 	}
 	if tried, ok := expr.(*frontend.TryExpr); ok {
@@ -375,6 +391,9 @@ func (l *lowerer) aggregateLeafOwnerTokenV1(expr frontend.Expr, path string) (in
 	}
 	if root, ok := islandLocalPath(expr); ok {
 		if token, proved := l.heapSumEntryTokenV10c(root, path); proved {
+			return token, true
+		}
+		if token, proved := l.heapEnumConstructorLeafTokenV12(root, path); proved {
 			return token, true
 		}
 		if token, proved := l.optionalConsumeReturnEntryTokenV4(root, path); proved {
@@ -497,7 +516,13 @@ func (l *lowerer) bindAggregateCallLeafTokensV1(
 				binding := l.canonicalRelease.bindings[plan.BindingID]
 				candidateID := ""
 				if binding.composite && canonicalCallResultRootMatchesV1(binding.localName, path) {
-					if canonicalLeaf, found := canonicalReleaseLeafForPath(binding.leaves, leaf); found {
+					canonicalLeaf, found := heapSumReleaseLeafV12(binding, leaf)
+					if !found {
+						canonicalLeaf, found = l.throwingHeapSumFrameReleaseLeafV12(
+							binding, call, leaf,
+						)
+					}
+					if found {
 						candidateID = canonicalLeaf.tokenValueID
 					}
 				} else if binding.storage == canonicalReleaseStorageAllocation &&
@@ -1025,7 +1050,8 @@ func (l *lowerer) emitAggregateExitTokensV1(
 	seen := map[int]bool{}
 	for _, path := range paths {
 		if kind == callabi.LinuxX64SlotResultTokenV2 &&
-			l.conditionalHeapLeafInactiveV2(expr, l.returnType, path) {
+			(l.conditionalHeapLeafInactiveV2(expr, l.returnType, path) ||
+				l.optionalPayloadInactiveReturnV12(expr, path)) {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 			continue
 		}

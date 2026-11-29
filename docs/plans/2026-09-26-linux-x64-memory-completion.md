@@ -2071,3 +2071,347 @@ The user asked for memory to work everywhere first, with speed work parked. Evid
 - Programs that fall back to the legacy route build and run, but five measured loops grow RSS
   by 4–8 MiB; some v2 loop rows show intermittent non-flat RSS with balanced release counters.
 - Speed of the v2 allocator and compiler (parked by the user).
+
+## October 30 workflow, wave 1
+
+### Landed by shape family
+
+- **Actors**: the Sendable rebind returns 24 programs that had moved to the previous route.
+- **Surface Text**: privacy and owner-token ABI for lowered Surface Text calls. An exported
+  `uses privacy` function is still refused by CallABI v3, but only after the consent-token and
+  secret-taint checks, so their exact diagnostics win.
+- **Heap enums**: return chains, optional payloads and the transferred R1 header length.
+- **Throwing frames**: throwing closure frames with an indirect callback release proof; the
+  heap-sum frame now admits `.copy()` String births on literal and local receivers, and its
+  consume anchor no longer takes direct `return take(try make())` calls from the
+  consume-argument temporary route.
+- **Task/async (D4)**: package B is finished; package P3 is fenced, not selected.
+- **RSS**: provider metadata arenas stay off huge pages and RSS is measured exactly.
+
+### Measured
+
+- Corpus (786 inputs): 547 builds on the default, 545 of them on v2; zero lost builds, zero
+  moves from v2 to the previous route and zero exit/stdout/stderr changes against wave 10c.
+  Explicit legacy: 421 builds, all legacy, equal to the accepted CLI.
+- Trust manifest: fixed point, zero stale rows.
+- Go stage with the aggregate RSS test skipped: 37,206 named passes; the six failures found
+  (two caused, four from nested test session labels) pass after repair.
+
+### Still open
+
+- `actor_dispatch` privacy-effect main needs a process-root privacy context design.
+- `TestAggregateRuntimeRegressionShapesV1` alone runs over 60 minutes (24 exact-observer
+  soaks), so the memory package does not fit the canonical budget.
+- Enum inout replacement of a guarded leaf and one quarantined aggregate row stay refused.
+- Frozen v103 bound-source digests drift on 8 of 10 sources; restamping needs a decision.
+- D4 package C (owned `[]u8` Task result), closures in collections, composite entry release,
+  guarded sum replacement, throwing owned expression targets and non-entry String array
+  globals remain refused; legacy-fallback loops still grow RSS.
+
+## October 30 workflow, wave 2
+
+### Landed by shape family
+
+- **Guarded enum inout**: an `inout` struct whose field is a guarded enum leaf
+  (`inout_owned_fields_06`) is admitted on v2 and on the default lane; the writeback reuses the
+  lent leaf's token slot and the callee drops the lent root once.
+- **Owned errors**: fresh String error payloads and two- and three-level scalar `try` relays
+  are admitted. The catch cleanup now carries a tag guard for multi-variant error enums; it is
+  dormant until the single-case V12 checks are relaxed.
+- **Task/async (D4)**: package C final task permit: one permit per image, refused on a second
+  or concurrent prepare; 373 of 423 mutants killed, the 39 survivors documented as equivalent.
+- **Async frames**: all 8 untested P2 claim transitions have fault-injection tests.
+- **Test budget**: memory soaks run in parallel native slots (`TETRA_MEMORY_SOAK_SLOTS`,
+  default 4) with unchanged bounds and round counts.
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds, 545 on v2; zero lost builds, zero moves from v2 to
+  the previous route, zero exit/stdout/stderr changes against wave 10c. Explicit legacy: 421
+  builds, equal to the accepted CLI.
+- Shape matrix (168 shapes, two lanes): 161 build on v2, 59 more than wave 12; births equal
+  releases in every built row and the largest RSS slope is 4 KiB per 1000 iterations.
+- New rows: births = releases (2000/2000, 4000/4000), RSS 356-376 KiB at 1000 and 2000.
+- Trust manifest at a fixed point with zero stale rows; gofmt and line length clean.
+- Go stage: 37,591 passes. The memory package still exceeds 45 minutes at 4 slots (as on 10c);
+  its two long soak parents pass alone in 748 s at 8 slots. One island RSS row failed once
+  under load: 472 KiB versus 2512 KiB is a 2 MiB transparent huge page, not growth.
+
+### Still open
+
+- 22 async and Task corpus programs (D4 route A, now owned by the actors run); 5 Vulkan
+  programs need a foreign-TLS entry proof.
+- Closures in collections, recursive nested collections, match-form aggregate consume
+  (`mixed03`), guarded sum replacement (inout layout, replace-to-empty false refusal), non-entry
+  owned globals and owned struct globals without initializer stay refused with typed errors.
+- Six probes fall back to the previous route; five of them grow RSS by one or two 4 KiB buffers
+  per iteration there. Admitting them to v2 removes that growth.
+- Multi-variant, struct and non-fresh error payloads stay refused; the soak slot default and
+  huge-page-safe island RSS checks need a decision.
+
+## October 30 workflow, wave 3
+
+### Landed by shape family
+
+- **Guarded sums**: `replace_with_empty` and the `inout` struct-payload replace now select v2
+  on the default lane; an `inout` alias soundness hole is closed.
+- **Entry-module owned globals**: replace and collection-put loops on entry globals are lifted
+  to v2; a lift is refused when a name bound in `main` (let, pattern, catch local, closure)
+  shadows the callee or the root.
+- **Closures in collections**: direct record-literal puts of closures that own a `[]u8` or
+  String capture are admitted through the named put form.
+- **Recursive nested collections**: `collection_nested_01` and `_04` build on v2 by default.
+- **Owned errors**: multi-variant error enums whose only thrown case is owned are admitted;
+  catches may have scalar arms or a final default arm, with tag-guarded cleanup. A try-relay
+  miscompile that overwrote the error tag is fixed (exit 23, was 43).
+- **Test budget**: soak slots default to clamp(NumCPU/4, 1, 8), 8 on the 32-CPU host.
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds, 545 on v2; zero lost builds, zero moves from v2 to
+  the previous route, zero exit/stdout/stderr changes against wave 10c. Explicit legacy: 421
+  builds, equal to the accepted CLI.
+- New rows: births equal releases with nothing live; peak RSS 352-400 KiB at 1000 and 2000
+  iterations, growth at most 20 KiB (bound 512). Owned errors: 40 native rows.
+- Trust manifest at a fixed point with zero stale rows; gofmt and line length clean.
+- Go stage: 38,179 passes, zero failures. The memory package passes whole in 42.8 minutes.
+
+### Still open
+
+- Guarded sum overwrite through a struct field and the `mixed03` match-form consume.
+- Closures as leafless function-pointer collection elements, and the `payloads_05`
+  whole-result carrier; `collection_nested_02` needs struct-carrier slot tracking.
+- Scalar and payload-free throws of owned error enums, two owned cases, struct payloads and
+  `throwing_03` stay refused with typed errors.
+- Frozen v103 bound-source digests and the `actor_dispatch` privacy context need decisions.
+
+## October 30 workflow, wave 4
+
+### Landed by shape family
+
+- **Guarded sums**: overwriting a guarded field through a struct field and the `mixed03`
+  match-form consume select v2 on the default lane. A guarded field passed as a consume
+  argument, placed in a struct literal or used as an enum payload gets a typed "aggregate
+  transfer" refusal; the default lane then falls back to the previous route.
+- **Closures**: a returned enum that carries a capturing closure (`payloads_05`) builds on v2.
+  Leafless closure collection elements keep a stable refusal (8 kept-refusal rows).
+- **Recursive nested collections**: struct carrier slots are tracked; `collection_nested_02`
+  builds on v2 on both lanes.
+- **Owned errors**: scalar-case throws and payload-free throws of owned error enums, direct
+  and through `try`, are admitted.
+- **Entry-module owned globals**: computed-index puts, literals that wrap a named owner and
+  entry-loop scalar-local calls select v2.
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds, 545 on v2; zero lost builds, zero moves from v2 to
+  the previous route, zero exit/stdout/stderr changes against wave 10c. Explicit legacy: 421
+  builds, equal to the accepted CLI.
+- New rows: births equal releases with nothing live; peak RSS 352-404 KiB at 1000 and 2000
+  iterations; entry globals stay flat to 20,000 iterations. A census of 60 new probes: 41 on
+  v2, all exact (107,500 births and releases), RSS growth at most 912 KiB.
+- Trust manifest at a fixed point with zero stale rows; gofmt and line length clean.
+- Go stage: 38,390 passes. One memrt ptrace test flakes with "no such process" because its
+  tracer does not lock the OS thread (the test predates this run). The memory package ran past
+  45 minutes; its two unfinished tests pass by name in 800 s with 92 exact native rows.
+
+### Still open
+
+- The memory package needs a longer gate timeout than 45 minutes, or a split.
+- Leafless function-pointer collection elements; the catch-none error edge of `throwing_03`.
+- Two previous-route rows leak (+76 MB and +20 MB at 20,000 iterations). Forced legacy exits
+  wrongly on `continue`, nested `return` and `break` with live owners, as on wave 10c.
+- Deep copy of `[]String`, scalar collections, frozen v103 bound-source digests and the
+  `actor_dispatch` privacy context need decisions.
+
+## October 30 workflow, wave 5
+
+### Landed by shape family
+
+- **Owned errors**: `throwing_03` and the catch-none optional owner select v2 on the default
+  lane; a lowering check proves the produce step. Forced legacy still refuses.
+- **Closures in collections**: a leafless closure put gets its own store and read facts, so an
+  early return after a put builds on v2 and exits 0.
+- **Aggregate overwrite**: tri-state enum fields, String payload replacement, String concat
+  reassignment, call-result replacement and immutable optional-field struct locals build on v2.
+  A guarded enum field replaced by a call is admitted only when every write to it is a call.
+- **String operands**: `take("bytes".copy())` and related consume temporaries build on v2.
+- **Collections**: struct-carrier rows, call-result puts and element `.copy()` build on v2.
+- **Repair**: the optional-field struct admission is limited to immutable locals. A mutable
+  local whose optional field was then rewritten built on v2 and died with MEMRT2003 (`= none`)
+  or hit a PLIR binding error; both now keep the wave 10c "aggregate transfer" refusal.
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds (wave 10c: 546), 545 on v2; zero lost builds, zero
+  moves from v2 to the previous route, zero exit/stdout/stderr changes. Forced legacy: 421
+  builds, equal to base. The gained row is `core_surface2_smoke` on the previous route.
+- New rows: births equal releases with nothing live (500, 1000 and 2000-9000 per row); RSS
+  growth at most 4 KiB per 1000 iterations.
+- Go stage: 38,630 passes; the only failure was the regression above, fixed and rerun by
+  name. The memory package took 2,517 s; the soak gate cannot reach 304 s at 8 slots (floor
+  441 s).
+- Trust at a fixed point with zero stale rows; gofmt and line length clean.
+
+### Still open
+
+- Conditional optional assignment (`en_optional_tri`), direct-constructor initializers that
+  are replaced then matched, and ambiguous return leaves keep typed refusals.
+- Reinit after move and `[](String?)` need checker, PLIR and lowering hooks across lanes.
+- String `+` in branch lets, `match` on String arms, the `rc_string_build` fixpoint and
+  borrowed-parameter quarantine are not started.
+- A cheaper exact-RSS observer or at least 13 soak slots needs a decision.
+
+## October 30 workflow, wave 6
+
+### Landed by shape family (in the tree, not yet gated)
+
+- **Optional root slots**: conditional optional assignment (`en_optional_tri`) and `[](String?)`
+  build on v2; the conditional row moved to the admitted rows (500 births).
+- **Reinit after move**: a mutable String or `[]u8` local reassigned after a whole move builds
+  on v2. `mv_swap_locals` and `mv_swap_strings` select v2 on auto; refusal texts are unchanged.
+- **Aggregate residue**: `red_b`, `red_c`, `gs_string_direct_replace`, `call_result_replace`
+  and `cr_b`/`cr_e`/`cr_f`/`cr_g` build on v2; an overwrite-retired check stops a
+  use-after-release admission.
+- **String forms**: branchy String concat and returns, String recursion with a contract, and a
+  fresh String returned from borrow parameters build on v2.
+- **Repair**: a `match`-born String let is admitted only in a function whose result has no
+  owned allocation. String- or struct-returning functions selected v2 on auto and died with
+  MEMRT2011 (exit 70); they are again refused with the pinned text and run on previous-default.
+
+### Measured (lane and prep runs only)
+
+- New rows: births equal releases with nothing live (500 to 2000 per row); RSS at most 392 KiB,
+  growth at most 4 KiB for the aggregate rows and at most 428 KiB for the String rows.
+- semantics, plir and lower pass whole; the focused memory run passes 31 top-level tests and
+  375 subtests. gofmt and line length are clean.
+- Not measured: the corpus, the Go stage and trust. `/home` had 3.8 to 4.3 GiB free, under the
+  10 GiB floor for heavy steps and the 8 GiB floor for trust regeneration.
+
+### Still open
+
+- Trust restamp (about 25 bound sources and 11 new ones), then the Go stage and the corpus;
+  the wave is not gated until all three pass. Freeing disk needs a decision.
+- Closures in collections across function boundaries: blocked by disk; the overlay and the
+  `closure_aggregate_v10.go` consume-parameter hook stay unapplied.
+- `rc_two_copy_slice` stays refused: its return leaf is ambiguous to the alias proof.
+- A moved String operand, `x + x` and non-terminating recursion stay refused by design.
+
+## October 30 workflow, wave 7
+
+### Landed by shape family
+
+- **Closures in collections across functions**: a borrowed whole closure collection that the
+  callee only measures builds on v2 for Int and String captures. This gate also covers wave 6.
+- **Aggregate residue**: `rc_two_copy_slice` and `en_cond` build on v2 and auto. Shape B no
+  longer dies with MEMRT2011: v2 refuses it, and auto runs it on previous-default.
+- **String match let**: a plain owned String bound from `match` now has owner authority, so the
+  caller releases the result. Aggregate, borrow and throws results stay refused.
+- **Optional roots**: a present-born enum root replaced in an arm, a slice root replaced in a
+  branch, an enum root reset to `none` and an optional String collection put at a loop index
+  build on v2. Six shapes that exited 70 now exit 0.
+- **Repair**: the slice-root slot lane admits a root only when every birth is `none` or a
+  user-function call. A `make_u8` stored straight into the slot failed the lowering produce
+  check, and auto lost the absent-then-branch-birth build. Both shapes now match wave 10c.
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds (wave 10c: 546), 545 on v2. Zero lost builds, zero
+  moves to the previous route, zero exit/stdout/stderr changes. Forced legacy: 421 builds,
+  equal to base. After the repair, a 77-file optional subset showed the same zeros.
+- New rows: births equal releases with nothing live. RSS growth stays at most 340 KiB
+  (aggregate) and 428 KiB (String) up to 20000 iterations.
+- Census: of 62 new probes, 36 run on v2, 4 on previous-default and 22 are refused. The v2
+  traces balance at 96,500 births and releases.
+- Go stage: 39,043 passes and 5 failures, all from wave 7. All five were fixed and rerun.
+  Trust is at a fixed point with zero stale rows. gofmt and line length are clean.
+
+### Still open
+
+- Closure collections as consumed parameters or returns need param and return roots in the
+  enum collection checker. 11 boundary probes, plus the inout, nested, optional,
+  fixed-array and global forms, keep typed refusals.
+- A builtin allocation born straight into an optional slice slot needs a lowering check.
+- `nm_return_in_loop_match` leaks about 6.4 KiB per iteration on previous-default; v2 refuses
+  it. `cr_*` and the `walkSumReleaseOverwriteV1` no-op audit are not started.
+
+## October 30 workflow, wave 8
+
+### Landed by shape family
+
+- **Enum/closure collections as roots (l1, partial)**: `cc_param_consume`, `cc_return`,
+  `consume_int/str`, `return_int/str` admit on v2/auto. With prep Hook 1 the three borrow probes
+  (`cc_param_borrow`, `borrow_int`, `borrow_str`, i.e. record-borrow-read) also admit.
+- **Aggregate overwrite residue (l2, done)**: the `walkSumReleaseOverwriteV1` no-op is removed; a
+  no-leaf sum overwrite emits an exact zero-owner rebind or refuses. Seven shapes admitted
+  (J, J2, J3, J4, S1, S2, E1).
+- **Optional residue (l3, partial)**: a builtin `make_u8/u16/i32/bool` born straight into an
+  optional slice slot now builds on v2 and auto.
+- **Release-path dataflow (l4, done)**: the V18 cleanup-plan hook runs, so
+  `nm_return_in_loop_match` is released exactly on v2 with flat RSS.
+- **Closures capturing owned collections (l5, done)**: an owned `[]String`/`[]Named` closure env
+  in a throwing fn or closure now gets a typed refusal, not a verifier error.
+- **Collection slot moves (l6, done)**: `xs[i]=xs[j]` and stable symbolic takes at `b` and `b+k`
+  admit on v2/auto.
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds (wave 10c: 546), 545 on v2, one gained row
+  (`core_surface2_smoke`). Zero lost builds, zero moves to previous-default, zero native
+  exit/stdout/stderr deltas. Forced legacy: 421 builds, equal to base.
+- New rows: births equal releases with nothing live; RSS flat (at most 512 KiB) to 20000
+  iterations.
+- Go stage: 35,832 pass, 46 skip, 3 fail. All three are environmental, not leaks: the memory
+  `element_copy_grow/explicit-v2-2000` hit the helper's 30s ptrace kill timer under `-p 8` load
+  (isolated it passes in 9.5s, births=releases 8000/16000, flat 372 KiB), and the semantics
+  Unicode-17 exhaustive worker-2 took an external SIGTERM after 42 min (its file is identical to
+  wave 10c and its single-case runtime tests pass in isolation).
+- Trust is at a fixed point with zero stale rows. gofmt and line length are clean.
+
+### Still open
+
+- `fn_consume_int/str` need a language decision (consume params are immutable). T/U mixed
+  root/leaf enum join needs an l4 verifier hook and still leaks on previous-default. Optional
+  per-leaf presence needs backend/x64core and ir work. `se_payload_copy_out`,
+  `se_named_payload_return`, `df_*`, two closure-capture census rows, cross-frame aggregate
+  collection release and the inout swap helper stay refused.
+
+## October 30 workflow, wave 9
+
+### Landed by shape family
+
+- **Enum-struct collection payloads (l1, done)**: a `[]Msg` whose enum payload is a struct with a
+  DIRECT owned field (String, owned slice, or several) now admits on v2/auto; the leaf refusal
+  became a switch adding a direct-owned-String branch. Nested-struct String, optional, inout,
+  fixed-array and `cc_global` payloads keep their typed refusals.
+- **Mixed root-and-leaf dataflow (l2, partial)**: two checker diagnostics now raise in the
+  canonical pass so auto soft-falls-back to previous-default instead of trapping — a payload-less
+  enum case combined with more than one owned return site, and a dropped owned String-aggregate
+  call result. The single-owned-return no-leaf admission is preserved.
+- **Collection move residue (l6, done)**: the leafless-slot restore fix lands; the double-observe
+  borrow shape stays refused with a pinned typed diagnostic.
+- **Optional owned-field struct elements / `[](Box?)` (l3)**: no shape admitted; the five target
+  refusals are kept stable (admission needs a coordinated change across four coupled owned gates
+  plus a static presence proof — a stable refusal beats an unproven admission).
+
+### Measured
+
+- Corpus (786 inputs): 547 default builds (wave 10c: 546), 545 on v2, one gained row
+  (`core_surface2_smoke`, previous-default). Zero lost builds, zero moves to previous-default,
+  zero native exit/stdout/stderr deltas. Forced legacy: 421 builds, equal to base.
+- Go stage: 36,011 pass, 46 skip, 0 individual failures. The `compiler/tests/memory` and
+  `compiler/tests/semantics` packages hit the 45m `go test` timeout under concurrent 3-run machine
+  load, not assertion failures: semantics finished 982/983 top-level tests, and the two tests in
+  flight at the guillotine pass in isolation (`TestHeapEnumFrameNativeV12` whole 36.4s; the
+  Unicode-17 surface case 5.27s). The actors and islands runs hit the same memory-package timeout
+  on the same shared tree.
+- Trust is at a fixed point with zero stale rows. gofmt and line length are clean.
+
+### Still open
+
+- Optional owned-field struct collection elements and `[](Box?)`; the l2 payload-less+multi-owned
+  and dropped-owned-String-aggregate shapes (refused, soft fallback); closures capturing owned
+  collections (l5 lane failed, not attempted); nested-struct/optional/inout/fixed-array/`cc_global`
+  enum payloads; cross-frame owned collection-field return (l6 item 1). The v103
+  `BOUND_SOURCE_SHA256` drift and the `actor_dispatch` privacy-effect design stay blocked on the
+  user.

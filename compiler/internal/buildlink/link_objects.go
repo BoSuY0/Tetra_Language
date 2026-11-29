@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/physicalabi"
@@ -41,6 +43,7 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 		}
 		seenPaths[pathKey] = path
 		raw, err := os.ReadFile(path)
+		capture.Read(path, raw, err)
 		if err != nil {
 			return nil, fmt.Errorf("read link object %s: %w", path, err)
 		}

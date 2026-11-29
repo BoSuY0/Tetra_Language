@@ -25,6 +25,7 @@ func collectionEnumIRLayoutV7(layout *model.CollectionEnumElementV7) *ir.Collect
 	}
 	value := &ir.CollectionEnumElementV7{
 		ValueBytes: layout.ValueBytes, FilledOffset: layout.FilledOffset, Stride: layout.Stride,
+		SingleCaseV12: layout.SingleCaseV12,
 	}
 	for _, variant := range layout.Cases {
 		value.Cases = append(value.Cases, ir.CollectionEnumCaseV7{
@@ -104,7 +105,13 @@ func (f *canonicalReleaseFunction) collectionEnumTransferSourceV7(
 				}
 				base, direct := index.Base.(*frontend.IdentExpr)
 				found = direct && checked.Locals[base.Name].TypeName == fact.CollectionType &&
-					op.Inputs[0] == base.Name
+					op.Inputs[0] == base.Name ||
+					f.closureCollectionFieldBaseV12(
+						checked, index.Base, fact.CollectionType, op.Inputs[0],
+					)
+				found = found || f.collectionEnumStructFieldBaseV14(
+					checked, index.Base, fact.CollectionType, op.Inputs[0],
+				)
 			case *frontend.WhileStmt:
 				walk(stmt.Body)
 			case *frontend.IfStmt:
@@ -196,6 +203,9 @@ func (l *lowerer) prepareCollectionEnumInstructionV7(instr *ir.IRInstr) {
 		return
 	}
 	layout := f.collectionNestedSourceLayoutV7(*instr)
+	if layout == nil {
+		layout = f.collectionEnumBorrowRestoreLayoutV18(*instr)
+	}
 	if layout == nil || layout.EnumV7 == nil {
 		return
 	}
@@ -259,6 +269,9 @@ func (f *canonicalReleaseFunction) validateCollectionEnumIRV7(fn ir.IRFunc) erro
 	for index, instr := range fn.Instrs {
 		proof, required := f.collectionEnumSitesV7[index]
 		layout := f.collectionNestedSourceLayoutV7(instr)
+		if layout == nil {
+			layout = f.collectionEnumBorrowRestoreLayoutV18(instr)
+		}
 		expected := layout != nil && layout.EnumV7 != nil
 		if !required && !expected && instr.CollectionEnumV7 == nil {
 			continue
@@ -283,6 +296,9 @@ func (f *canonicalReleaseFunction) validateCollectionEnumIRV7(fn ir.IRFunc) erro
 			return err
 		}
 		if instr.Kind == ir.IRCollectionPutV1 {
+			if f.closureCollectionRecordLeafPutAtV12(fn, index, layout) {
+				continue
+			}
 			binding := f.bindings[instr.ReleaseTransferPlan.BindingID]
 			if !f.collectionEnumPlanAtV7(fn, index, binding, instr.ReleaseTransferPlan) ||
 				len(proof.Stage) == 0 || index < len(proof.Stage) ||

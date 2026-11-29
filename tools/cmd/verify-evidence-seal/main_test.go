@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,18 +25,100 @@ func TestLoadSealContractAcceptsEveryCanonicalGenericVerifier(t *testing.T) {
 	if err := json.Unmarshal(raw, &registry); err != nil {
 		t.Fatal(err)
 	}
+	decoded, err := decodeSealContractRegistry(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
 	count := 0
 	for _, row := range registry.Contracts {
 		if row.SealVerifier.SourcePackage != "tools/cmd/verify-evidence-seal" {
 			continue
 		}
-		if _, err := loadSealContract(raw, row.TaskID); err != nil {
+		if _, err := decoded.contract(row.TaskID); err != nil {
 			t.Fatalf("%s: %v", row.TaskID, err)
 		}
 		count++
 	}
 	if count != 136 {
 		t.Fatalf("canonical generic seal contracts = %d, want 136", count)
+	}
+}
+
+func TestLoadSealContractRegistryInputs(t *testing.T) {
+	contractPath, _, _ := writeSealFixture(t, t.TempDir())
+	raw, err := os.ReadFile(contractPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const taskID = "V1-999"
+	want, err := loadSealContract(raw, taskID)
+	if err != nil || want.taskID != taskID || want.evidenceArtifact != "reports/task.json" {
+		t.Fatalf("load valid contract: %+v, %v", want, err)
+	}
+
+	var wire struct {
+		Schema    string            `json:"schema"`
+		Contracts []json.RawMessage `json:"contracts"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	withRows := func(rows ...json.RawMessage) []byte {
+		t.Helper()
+		encoded, err := json.Marshal(map[string]any{
+			"schema": wire.Schema, "contracts": rows, "future_field": true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
+	goodRow := wire.Contracts[0]
+	for _, test := range []struct {
+		name, taskID string
+		raw          []byte
+		wantError    string
+	}{
+		{"malformed JSON", taskID, []byte("{"), "evidence contract registry identity is invalid"},
+		{"duplicate JSON field", taskID, []byte(
+			"{\"schema\":\"tetra.v1.roadmap.evidence-contracts.v16\",\"future\":0,\"future\":1}"),
+			"evidence contract registry identity is invalid"},
+		{"unknown task", "V1-000", raw, "task evidence contract is absent or duplicated"},
+		{"duplicate task before row validation", taskID,
+			withRows(json.RawMessage("{\"task_id\":\"V1-999\"}"), goodRow),
+			"task evidence contract is absent or duplicated"},
+		{"invalid matching row", taskID, withRows(json.RawMessage("{\"task_id\":\"V1-999\"}")),
+			"seal verifier contract is invalid"},
+		{"unrelated row and extension", taskID,
+			withRows(json.RawMessage("{\"task_id\":\"V1-000\"}"), goodRow), ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := loadSealContract(test.raw, test.taskID)
+			if test.wantError != "" {
+				if err == nil || err.Error() != test.wantError {
+					t.Fatalf("load error = %v, want %q", err, test.wantError)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("load contract = %+v, %v; want %+v", got, err, want)
+			}
+		})
+	}
+
+	decoded, err := decodeSealContractRegistry(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := decoded.contract(taskID)
+	if err != nil || !reflect.DeepEqual(first, want) {
+		t.Fatalf("first result = %+v, %v; want %+v", first, err, want)
+	}
+	first.requiredClaimIDs[0] = "changed claim"
+	first.artifacts[0].locator = "changed artifact"
+	second, err := decoded.contract(taskID)
+	if err != nil || !reflect.DeepEqual(second, want) {
+		t.Fatalf("result after mutation = %+v, %v; want %+v", second, err, want)
 	}
 }
 

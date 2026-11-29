@@ -45,7 +45,12 @@ const (
 	domainMoveLocalSourceTotalCount
 	domainMoveLocalSourceAuthority
 	domainMoveLocalEntryOrdinal
-	domainMoveFrameBytes = 480
+	domainMoveLocalStatus
+	domainMoveLocalPinnedSlot
+	domainMoveLocalLockedSlot
+	domainMoveLocalSlotBound
+	domainMoveLocalSameDomain
+	domainMoveFrameBytes = 496
 )
 
 const domainMoveStackFlags = 16
@@ -85,7 +90,7 @@ func buildLinuxX64DomainMoveCandidateObject() (*tobj.Object, error) {
 }
 
 func BuildLinuxX64V2FullObject() (*tobj.Object, error) {
-	object, err := buildLinuxX64DomainMoveCandidateObject()
+	object, err := sharedLinuxX64DomainMoveCandidateObject()
 	if err != nil {
 		return nil, err
 	}
@@ -114,26 +119,43 @@ func emitMemoryRuntimeDomainMoveV2(ctx memoryRuntimeDropEmitter) int {
 	e.MovMem64RbpDispRax(domainMoveLocalFlags)
 	e.XorEaxEax()
 	e.MovMem64RbpDispRax(domainMoveLocalMovedBytes)
+	// The frame is never zeroed: the release epilogue must see "nothing
+	// pinned, nothing locked" until the acquisition phases record a slot.
+	e.MovMem64RbpDispRax(domainMoveLocalPinnedSlot)
+	e.MovMem64RbpDispRax(domainMoveLocalLockedSlot)
 	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(domainMoveLocalRoot)
 	emitDomainMoveValidateArguments(e)
 	emitDomainRequireActiveLifecycle(e, domainMoveLocalRoot, false, 0, ctx.relocs)
+	overEpilogueAt := e.JmpRel32()
+	failAt := len(e.Buf)
+	emitDomainMoveReleaseAndReturn(ctx)
+	patchMemoryRuntimeJump(e, overEpilogueAt, len(e.Buf))
 	emitWorkerAcquireRegistryLock(e, domainMoveLocalRoot)
-	emitDomainRequireActiveLifecycle(e, domainMoveLocalRoot, true, 0, nil)
-	emitDomainMoveResolveDestination(e)
-	emitDomainMoveValidateDestinationAuthority(e)
+	emitDomainRequireActiveLifecycle(e, domainMoveLocalRoot, true, failAt, nil)
+	emitDomainMoveResolveDestination(e, failAt)
+	emitDomainMoveValidateDestinationAuthority(e, failAt)
 	e.MovRaxFromRbpDisp(domainMoveLocalCount)
 	e.TestRaxRax()
 	emptyAt := e.JzRel32()
-	emitDomainMovePreflightDirect(ctx)
-	emitDomainMoveValidateDestinationBudget(e)
-	emitDomainMoveCommitDirect(ctx)
+	emitDomainMoveValidateSourcePairs(ctx, failAt)
+	e.MovRaxFromRbpDisp(domainMoveLocalSameDomain)
+	e.TestRaxRax()
+	sameDomainLocksAt := e.JnzRel32()
+	emitDomainMoveAcquireTransferLocks(ctx, failAt)
+	patchMemoryRuntimeJump(e, sameDomainLocksAt, len(e.Buf))
+	emitDomainMovePreflightDirect(ctx, failAt)
+	emitDomainMoveValidateDestinationBudget(e, failAt)
+	e.MovRaxFromRbpDisp(domainMoveLocalSameDomain)
+	e.TestRaxRax()
+	sameDomainCommitAt := e.JnzRel32()
+	emitDomainMoveValidateDestinationCounters(e, failAt)
+	emitDomainMoveCommitDirect(ctx, failAt)
+	patchMemoryRuntimeJump(e, sameDomainCommitAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
 	emitTelemetryDomainMoveCommit(e)
-	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusOK,
-	)
+	emitDomainFail(e, failAt, runtimeabi.MemoryRuntimeV2StatusOK)
 	return rootRelocAt
 }
 
@@ -185,7 +207,7 @@ func emitDomainMoveValidateArguments(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
 }
 
-func emitDomainMoveResolveDestination(e *x64.Emitter) {
+func emitDomainMoveResolveDestination(e *x64.Emitter, failAt int) {
 	e.MovRaxFromRbpDisp(domainMoveLocalDestination)
 	emitDomainMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
 	e.Emit(0x48, 0x39, 0xd0)
@@ -196,6 +218,7 @@ func emitDomainMoveResolveDestination(e *x64.Emitter) {
 		arena:   domainMoveLocalDestinationArena,
 		slot:    domainMoveLocalDestinationSlot,
 		ordinal: domainMoveLocalDestinationOrdinal,
+		failAt:  failAt,
 	})
 	doneAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, processAt, len(e.Buf))
@@ -208,28 +231,32 @@ func emitDomainMoveResolveDestination(e *x64.Emitter) {
 // authority argument to be the ACTIVE authority of the resolved
 // destination: the embedded process authority for the process domain, the
 // record sharing the slot ordinal for a child domain.
-func emitDomainMoveValidateDestinationAuthority(e *x64.Emitter) {
+func emitDomainMoveValidateDestinationAuthority(e *x64.Emitter, failAt int) {
 	e.MovRaxFromRbpDisp(domainMoveLocalDestinationSlot)
 	e.TestRaxRax()
 	processAt := e.JzRel32()
 	emitDomainLoadParentAuthority(
 		e, domainMoveLocalRoot, domainMoveLocalDestination,
-		domainMoveLocalDestinationAuthority, domainMoveLocalDestinationOrdinal, 0, 0,
+		domainMoveLocalDestinationAuthority, domainMoveLocalDestinationOrdinal, 0, failAt,
 	)
 	e.MovRaxFromRbpDisp(domainMoveLocalDestinationAuthority)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
 	childAt := e.JzRel32()
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		e, domainMoveLocalRoot, failAt, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
 	)
 	patchMemoryRuntimeJump(e, processAt, len(e.Buf))
-	emitDomainMoveRequireProcessAuthority(e, domainMoveLocalDestinationAuthority)
+	emitDomainMoveRequireProcessAuthority(e, domainMoveLocalDestinationAuthority, failAt)
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 }
 
 // emitDomainMoveRequireProcessAuthority reports STALE_HANDLE under the
 // lock unless authorityLocal is the ACTIVE embedded process authority.
-func emitDomainMoveRequireProcessAuthority(e *x64.Emitter, authorityLocal int32) {
+func emitDomainMoveRequireProcessAuthority(
+	e *x64.Emitter,
+	authorityLocal int32,
+	failAt int,
+) {
 	emitDomainLoadRootToRdi(e, domainMoveLocalRoot)
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootProcessAllocatorAuthorityOffset)
 	emitDomainMovRdxFromRbp(e, authorityLocal)
@@ -256,7 +283,7 @@ func emitDomainMoveRequireProcessAuthority(e *x64.Emitter, authorityLocal int32)
 		patchMemoryRuntimeJump(e, at, len(e.Buf))
 	}
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		e, domainMoveLocalRoot, failAt, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
 	)
 	patchMemoryRuntimeJump(e, validAt, len(e.Buf))
 }
@@ -265,7 +292,7 @@ func emitDomainMoveRequireProcessAuthority(e *x64.Emitter, authorityLocal int32)
 // full authority before it dereferences allocation metadata. A malformed
 // source domain is a broken allocation identity and stays MEMRT2007; a valid
 // domain with a stale authority remains a recoverable STALE_HANDLE.
-func emitDomainMoveValidateSourceAuthority(ctx memoryRuntimeDropEmitter) {
+func emitDomainMoveValidateSourceAuthority(ctx memoryRuntimeDropEmitter, failAt int) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalDomain)
 	emitDomainMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
@@ -274,16 +301,16 @@ func emitDomainMoveValidateSourceAuthority(ctx memoryRuntimeDropEmitter) {
 	emitDomainMoveResolveSourceDomainBeforeMetadata(ctx)
 	emitDomainLoadParentAuthority(
 		e, domainMoveLocalRoot, dropLocalDomain, domainMoveLocalSourceAuthority,
-		domainMoveLocalEntryOrdinal, 0, 0,
+		domainMoveLocalEntryOrdinal, 0, failAt,
 	)
 	e.MovRaxFromRbpDisp(domainMoveLocalSourceAuthority)
 	e.Emit(0x48, 0x39, 0xd0)
 	childAt := e.JzRel32()
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		e, domainMoveLocalRoot, failAt, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
 	)
 	patchMemoryRuntimeJump(e, processAt, len(e.Buf))
-	emitDomainMoveRequireProcessAuthority(e, domainMoveLocalSourceAuthority)
+	emitDomainMoveRequireProcessAuthority(e, domainMoveLocalSourceAuthority, failAt)
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 }
 
@@ -364,7 +391,7 @@ func emitDomainMoveResolveSourceDomainBeforeMetadata(ctx memoryRuntimeDropEmitte
 	patchMemoryRuntimeJump(e, authorityArenaAt, len(e.Buf))
 }
 
-func emitDomainMovePreflightDirect(ctx memoryRuntimeDropEmitter) {
+func emitDomainMovePreflightDirect(ctx memoryRuntimeDropEmitter, failAt int) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(domainMoveLocalEntries)
 	e.MovMem64RbpDispRax(domainMoveLocalCursor)
@@ -376,28 +403,28 @@ func emitDomainMovePreflightDirect(ctx memoryRuntimeDropEmitter) {
 	e.MovMem64RbpDispRax(domainMoveLocalDestinationMovedBytes)
 	loopAt := len(e.Buf)
 	emitDomainMoveLoadCurrentEntry(e)
-	emitDomainMoveRejectDuplicate(e)
-	emitDomainMoveValidateCurrentAllocation(ctx)
+	emitDomainMoveRejectDuplicate(e, failAt)
+	emitDomainMoveValidateCurrentAllocation(ctx, failAt)
 	e.MovRaxFromRbpDisp(dropLocalUsable)
-	emitDomainMoveAccumulate(e, domainMoveLocalMovedBytes)
-	emitDomainMoveAccumulateDestinationDebit(e)
+	emitDomainMoveAccumulate(e, domainMoveLocalMovedBytes, failAt)
+	emitDomainMoveAccumulateDestinationDebit(e, failAt)
 	e.MovRaxFromRbpDisp(dropLocalRequested)
-	emitDomainMoveAccumulate(e, domainMoveLocalMovedRequested)
-	emitDomainMovePreflightSourceAggregate(ctx)
+	emitDomainMoveAccumulate(e, domainMoveLocalMovedRequested, failAt)
+	emitDomainMovePreflightSourceAggregate(ctx, failAt)
 	emitDomainMoveAdvanceLoop(e, loopAt)
 }
 
-func emitDomainMoveAccumulateDestinationDebit(e *x64.Emitter) {
+func emitDomainMoveAccumulateDestinationDebit(e *x64.Emitter, failAt int) {
 	e.MovRaxFromRbpDisp(dropLocalDomain)
 	emitWorkerMovRdxFromRbpDisp(e, domainMoveLocalDestination)
 	e.Emit(0x48, 0x39, 0xd0)
 	differentAt := e.JnzRel32()
 	e.MovRaxFromRbpDisp(dropLocalUsable)
-	emitDomainMoveAccumulate(e, domainMoveLocalDestinationMovedBytes)
+	emitDomainMoveAccumulate(e, domainMoveLocalDestinationMovedBytes, failAt)
 	patchMemoryRuntimeJump(e, differentAt, len(e.Buf))
 }
 
-func emitDomainMovePreflightSourceAggregate(ctx memoryRuntimeDropEmitter) {
+func emitDomainMovePreflightSourceAggregate(ctx memoryRuntimeDropEmitter, failAt int) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalDomain)
 	e.MovMem64RbpDispRax(domainMoveLocalSourceHandle)
@@ -415,11 +442,11 @@ func emitDomainMovePreflightSourceAggregate(ctx memoryRuntimeDropEmitter) {
 	e.Emit(0x48, 0x39, 0xd0)
 	differentAt := e.JnzRel32()
 	emitDomainMoveLoadEntryAt(e, domainMoveLocalSourceScanCursor)
-	emitDomainMoveValidateCurrentAllocation(ctx)
+	emitDomainMoveValidateCurrentAllocation(ctx, failAt)
 	e.MovRaxFromRbpDisp(dropLocalRequested)
-	emitDomainMoveAccumulate(e, domainMoveLocalSourceTotalRequested)
+	emitDomainMoveAccumulate(e, domainMoveLocalSourceTotalRequested, failAt)
 	e.MovRaxFromRbpDisp(dropLocalUsable)
-	emitDomainMoveAccumulate(e, domainMoveLocalSourceTotalUsable)
+	emitDomainMoveAccumulate(e, domainMoveLocalSourceTotalUsable, failAt)
 	e.MovRaxFromRbpDisp(domainMoveLocalSourceTotalCount)
 	e.AddRaxImm32(1)
 	e.MovMem64RbpDispRax(domainMoveLocalSourceTotalCount)
@@ -444,6 +471,7 @@ func emitDomainMovePreflightSourceAggregate(ctx memoryRuntimeDropEmitter) {
 		arena:   domainMoveLocalSourceArena,
 		slot:    domainMoveLocalSourceSlot,
 		ordinal: domainMoveLocalSourceOrdinal,
+		failAt:  failAt,
 	})
 	e.MovRaxFromRbpDisp(domainMoveLocalSourceSlot)
 	e.MovRdiRax()
@@ -474,12 +502,12 @@ func emitDomainMovePreflightSourceAggregate(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, processAt, len(e.Buf))
 }
 
-func emitDomainMoveValidateCurrentAllocation(ctx memoryRuntimeDropEmitter) {
+func emitDomainMoveValidateCurrentAllocation(ctx memoryRuntimeDropEmitter, failAt int) {
 	e := ctx.e
 	// Every caller loads an entry into the shared drop locals. Authenticate its
 	// source pair here so aggregate scans and the commit pass cannot look up
 	// metadata from an unauthenticated entry.
-	emitDomainMoveValidateSourceAuthority(ctx)
+	emitDomainMoveValidateSourceAuthority(ctx, failAt)
 	emitDropLookupMetadata(ctx)
 	emitDomainMoveValidateTokenShape(ctx)
 	emitDropValidateMetadataPointer(ctx)
@@ -528,7 +556,7 @@ func emitDomainMoveValidateTokenShape(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, epochAt, len(e.Buf))
 }
 
-func emitDomainMoveRejectDuplicate(e *x64.Emitter) {
+func emitDomainMoveRejectDuplicate(e *x64.Emitter, failAt int) {
 	e.MovRaxFromRbpDisp(domainMoveLocalEntries)
 	e.MovMem64RbpDispRax(domainMoveLocalDuplicateCursor)
 	loopAt := len(e.Buf)
@@ -546,7 +574,7 @@ func emitDomainMoveRejectDuplicate(e *x64.Emitter) {
 	e.Emit(0x48, 0x39, 0xd0)
 	notDuplicateAt := e.JnzRel32()
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0,
+		e, domainMoveLocalRoot, failAt,
 		runtimeabi.MemoryRuntimeV2StatusInvalidArgument,
 	)
 	patchMemoryRuntimeJump(e, notDuplicateAt, len(e.Buf))
@@ -578,12 +606,12 @@ func emitDomainMoveLoadEntryAt(e *x64.Emitter, cursorLocal int32) {
 	e.MovMem64RbpDispRax(domainMoveLocalSourceAuthority)
 }
 
-func emitDomainMoveAccumulate(e *x64.Emitter, totalLocal int32) {
+func emitDomainMoveAccumulate(e *x64.Emitter, totalLocal int32, failAt int) {
 	emitWorkerMovRdxFromRbpDisp(e, totalLocal)
 	e.AddRaxRdx()
 	noOverflowAt := e.JaeRel32()
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusSizeOverflow,
+		e, domainMoveLocalRoot, failAt, runtimeabi.MemoryRuntimeV2StatusSizeOverflow,
 	)
 	patchMemoryRuntimeJump(e, noOverflowAt, len(e.Buf))
 	e.MovMem64RbpDispRax(totalLocal)
@@ -600,7 +628,7 @@ func emitDomainMoveAdvanceLoop(e *x64.Emitter, loopAt int) {
 	patchMemoryRuntimeJump(e, backAt, loopAt)
 }
 
-func emitDomainMoveValidateDestinationBudget(e *x64.Emitter) {
+func emitDomainMoveValidateDestinationBudget(e *x64.Emitter, failAt int) {
 	e.MovRaxFromRbpDisp(domainMoveLocalDestinationSlot)
 	e.TestRaxRax()
 	processAt := e.JzRel32()
@@ -613,7 +641,7 @@ func emitDomainMoveValidateDestinationBudget(e *x64.Emitter) {
 	e.AddRaxRdx()
 	noOverflowAt := e.JaeRel32()
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusBudgetExceeded,
+		e, domainMoveLocalRoot, failAt, runtimeabi.MemoryRuntimeV2StatusBudgetExceeded,
 	)
 	patchMemoryRuntimeJump(e, noOverflowAt, len(e.Buf))
 	e.MovRdxFromRdiDisp(linuxX64MemoryDomainBudgetOffset)
@@ -622,14 +650,14 @@ func emitDomainMoveValidateDestinationBudget(e *x64.Emitter) {
 	e.Emit(0x48, 0x39, 0xd0)
 	budgetAt := emitAllocateJbeRel32(e)
 	emitDomainLockedReturn(
-		e, domainMoveLocalRoot, 0, runtimeabi.MemoryRuntimeV2StatusBudgetExceeded,
+		e, domainMoveLocalRoot, failAt, runtimeabi.MemoryRuntimeV2StatusBudgetExceeded,
 	)
 	patchMemoryRuntimeJump(e, budgetAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, unlimitedAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, processAt, len(e.Buf))
 }
 
-func emitDomainMoveCommitDirect(ctx memoryRuntimeDropEmitter) {
+func emitDomainMoveCommitDirect(ctx memoryRuntimeDropEmitter, failAt int) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(domainMoveLocalEntries)
 	e.MovMem64RbpDispRax(domainMoveLocalCursor)
@@ -637,8 +665,8 @@ func emitDomainMoveCommitDirect(ctx memoryRuntimeDropEmitter) {
 	e.MovMem64RbpDispRax(domainMoveLocalRemaining)
 	loopAt := len(e.Buf)
 	emitDomainMoveLoadCurrentEntry(e)
-	emitDomainMoveValidateCurrentAllocation(ctx)
-	emitDomainMoveDebitSourceDirect(ctx)
+	emitDomainMoveValidateCurrentAllocation(ctx, failAt)
+	emitDomainMoveDebitSourceDirect(ctx, failAt)
 	emitDomainMoveCommitIdentityField(
 		e,
 		linuxX64MemoryDirectDomainOffset,
@@ -682,7 +710,7 @@ func emitDomainMoveCommitIdentityField(
 	e.MovMem64RdiDispRax(0)
 }
 
-func emitDomainMoveDebitSourceDirect(ctx memoryRuntimeDropEmitter) {
+func emitDomainMoveDebitSourceDirect(ctx memoryRuntimeDropEmitter, failAt int) {
 	e := ctx.e
 	e.MovRaxFromRbpDisp(dropLocalDomain)
 	emitDomainMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
@@ -694,6 +722,7 @@ func emitDomainMoveDebitSourceDirect(ctx memoryRuntimeDropEmitter) {
 		arena:   domainMoveLocalSourceArena,
 		slot:    domainMoveLocalSourceSlot,
 		ordinal: domainMoveLocalSourceOrdinal,
+		failAt:  failAt,
 	})
 	e.MovRaxFromRbpDisp(domainMoveLocalSourceSlot)
 	e.MovRdiRax()

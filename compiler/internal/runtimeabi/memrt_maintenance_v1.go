@@ -157,21 +157,26 @@ func MemoryRuntimeMaintenanceSymbolContractsV1() []MemoryRuntimeMaintenanceSymbo
 	)
 }
 
+// The table is hashed once. The IR verifier looks a runtime symbol up for every
+// call instruction, so hashing the four preimages per lookup is not affordable.
+// Nothing in this package writes to the table; exported callers get a copy.
+var memoryRuntimeMaintenanceSymbolContractTableV1 = [...]MemoryRuntimeMaintenanceSymbolContractV1{
+	{
+		Target: "linux-x64", Module: MemoryRuntimeMaintenanceModuleV1,
+		Name: MemoryRuntimeWorkerMaintenanceV1Symbol, ParamSlots: 3, ReturnSlots: 2,
+		Digest:         sha256.Sum256([]byte(memoryRuntimeWorkerMaintenanceContractPreimageV1)),
+		PhysicalDigest: sha256.Sum256([]byte(memoryRuntimeWorkerMaintenancePhysicalPreimageV1)),
+	},
+	{
+		Target: "linux-x64", Module: MemoryRuntimeMaintenanceModuleV1,
+		Name: MemoryRuntimeTypedOwnerBindV1Symbol, ParamSlots: 2, ReturnSlots: 1,
+		Digest:         sha256.Sum256([]byte(memoryRuntimeTypedOwnerBindContractPreimageV1)),
+		PhysicalDigest: sha256.Sum256([]byte(memoryRuntimeTypedOwnerBindPhysicalPreimageV1)),
+	},
+}
+
 func memoryRuntimeMaintenanceSymbolContractsV1() []MemoryRuntimeMaintenanceSymbolContractV1 {
-	return []MemoryRuntimeMaintenanceSymbolContractV1{
-		{
-			Target: "linux-x64", Module: MemoryRuntimeMaintenanceModuleV1,
-			Name: MemoryRuntimeWorkerMaintenanceV1Symbol, ParamSlots: 3, ReturnSlots: 2,
-			Digest:         sha256.Sum256([]byte(memoryRuntimeWorkerMaintenanceContractPreimageV1)),
-			PhysicalDigest: sha256.Sum256([]byte(memoryRuntimeWorkerMaintenancePhysicalPreimageV1)),
-		},
-		{
-			Target: "linux-x64", Module: MemoryRuntimeMaintenanceModuleV1,
-			Name: MemoryRuntimeTypedOwnerBindV1Symbol, ParamSlots: 2, ReturnSlots: 1,
-			Digest:         sha256.Sum256([]byte(memoryRuntimeTypedOwnerBindContractPreimageV1)),
-			PhysicalDigest: sha256.Sum256([]byte(memoryRuntimeTypedOwnerBindPhysicalPreimageV1)),
-		},
-	}
+	return memoryRuntimeMaintenanceSymbolContractTableV1[:]
 }
 
 func MemoryRuntimeMaintenanceSymbolContractForNameV1(

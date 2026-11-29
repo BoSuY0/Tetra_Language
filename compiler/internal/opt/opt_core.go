@@ -1380,33 +1380,46 @@ func (s *inlineSmallPureState) run(ctx *PassContext) error {
 			continue
 		}
 		localSlots := fn.LocalSlots
-		instrs := append([]ir.IRInstr(nil), fn.Instrs...)
+		// Each round rewrites the call sites of the body the round before left,
+		// until a round finds none. A round reads its body and writes another
+		// one, and it starts that one at the first site it rewrites.
+		instrs := fn.Instrs
 		for {
-			next := make([]ir.IRInstr, 0, len(instrs))
+			var next []ir.IRInstr
 			changed := false
-			for site, instr := range instrs {
+			for site := range instrs {
 				replacement, ok := s.rewriteInlineCall(
 					fn.Name,
-					instr,
+					&instrs[site],
 					site,
 					funcs,
 					candidates,
 					&localSlots,
 				)
 				if ok {
+					if !changed {
+						next = make([]ir.IRInstr, site, len(instrs))
+						copy(next, instrs[:site])
+						changed = true
+					}
 					next = append(next, replacement...)
-					changed = true
 					continue
 				}
-				next = append(next, instr)
+				if changed {
+					next = append(next, instrs[site])
+				}
 			}
-			instrs = next
 			if !changed {
 				break
 			}
+			instrs = next
 		}
 		fn.LocalSlots = localSlots
-		fn.Instrs = instrs
+		// The function gets a body of its own, of exactly its length, whether
+		// or not a site was rewritten: funcs and the caller of the pass may
+		// still hold the body it had.
+		fn.Instrs = make([]ir.IRInstr, len(instrs))
+		copy(fn.Instrs, instrs)
 	}
 	return nil
 }
@@ -1417,7 +1430,7 @@ func (s *inlineSmallPureState) reportDecisions() []PassDecision {
 
 func (s *inlineSmallPureState) rewriteInlineCall(
 	caller string,
-	instr ir.IRInstr,
+	instr *ir.IRInstr,
 	site int,
 	funcs map[string]ir.IRFunc,
 	candidates map[string]inlineCandidate,
@@ -1640,8 +1653,8 @@ func inlineFunctionHasReleaseAuthorityV1(fn ir.IRFunc) bool {
 	if len(fn.OwnedParams) != 0 {
 		return true
 	}
-	for _, instr := range fn.Instrs {
-		if instr.HasReleaseAuthorityV1() {
+	for index := range fn.Instrs {
+		if fn.Instrs[index].HasReleaseAuthorityV1() {
 			return true
 		}
 	}
@@ -2775,6 +2788,10 @@ func (m Manager) runSelected(
 		report.MemorySnapshotAfter = report.MemorySnapshotBefore
 		report.MemoryDelta.Stage = memoryfacts.StageOptimization
 	}
+	// A pass is checked against a copy of the program it was given. The copy is
+	// read by the checks of that pass alone, so the next pass copies into the
+	// same storage.
+	var beforeStorage programCloneStorage
 	for passIndex, pass := range passes {
 		if opt.GuardedConsumeViewV3 != nil {
 			if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {
@@ -2804,7 +2821,7 @@ func (m Manager) runSelected(
 		if !opt.OmitDumps {
 			row.BeforeDump = FormatProgram(prog)
 		}
-		before := cloneProgram(prog)
+		before := beforeStorage.clone(prog)
 		passCtx := &PassContext{
 			Program: prog, PassName: pass.Name, Memory: memoryCtx,
 			guardedConsumeViewV3: opt.GuardedConsumeViewV3,
@@ -3665,23 +3682,87 @@ func validateAsyncSuspendPointPreservation(before, after *ir.IRProgram) error {
 	return nil
 }
 
+// cloneProgram copies a program so that a change to the functions of either
+// one, to their owned parameters, instructions or island result plans, does not
+// show in the other. Everything else an instruction points to is shared.
 func cloneProgram(prog *ir.IRProgram) *ir.IRProgram {
+	return new(programCloneStorage).clone(prog)
+}
+
+// programCloneStorage holds one copy of a program, as cloneProgram makes it,
+// in storage that the next copy takes over.
+type programCloneStorage struct {
+	prog   ir.IRProgram
+	funcs  []ir.IRFunc
+	owned  [][]ir.IROwnedParam
+	instrs [][]ir.IRInstr
+}
+
+// clone copies the program into the storage and returns the copy. The copy
+// before it is overwritten, so the caller must have finished with that one.
+//
+// A function of the copy has no owned parameters or instructions as nil, also
+// where the program has an empty list, and no list has room to grow into.
+func (s *programCloneStorage) clone(prog *ir.IRProgram) *ir.IRProgram {
 	if prog == nil {
 		return nil
 	}
-	out := *prog
-	out.Funcs = make([]ir.IRFunc, len(prog.Funcs))
-	for i, fn := range prog.Funcs {
-		out.Funcs[i] = fn
-		out.Funcs[i].OwnedParams = append([]ir.IROwnedParam(nil), fn.OwnedParams...)
-		out.Funcs[i].Instrs = append([]ir.IRInstr(nil), fn.Instrs...)
-		for j := range out.Funcs[i].Instrs {
-			out.Funcs[i].Instrs[j].IslandResultPlansV2 = ir.CloneIslandResultPlansV2(
+	count := len(prog.Funcs)
+	if s.funcs == nil || cap(s.funcs) < count {
+		s.funcs = make([]ir.IRFunc, count)
+	}
+	if len(s.owned) < count {
+		s.owned = append(s.owned, make([][]ir.IROwnedParam, count-len(s.owned))...)
+		s.instrs = append(s.instrs, make([][]ir.IRInstr, count-len(s.instrs))...)
+	}
+	// Storage that this copy does not fill must not keep the last one alive.
+	if count < len(s.funcs) {
+		clear(s.funcs[count:])
+	}
+	for i := count; i < len(s.owned); i++ {
+		s.owned[i], s.instrs[i] = nil, nil
+	}
+	s.funcs = s.funcs[:count]
+	for i := range prog.Funcs {
+		fn := &prog.Funcs[i]
+		s.owned[i] = refillCloneStorage(s.owned[i], fn.OwnedParams)
+		s.instrs[i] = refillCloneStorage(s.instrs[i], fn.Instrs)
+		for j := range s.instrs[i] {
+			s.instrs[i][j].IslandResultPlansV2 = ir.CloneIslandResultPlansV2(
 				fn.Instrs[j].IslandResultPlansV2,
 			)
 		}
+		s.funcs[i] = *fn
+		s.funcs[i].OwnedParams = clippedOrNil(s.owned[i])
+		s.funcs[i].Instrs = clippedOrNil(s.instrs[i])
 	}
-	return &out
+	s.prog = *prog
+	s.prog.Funcs = s.funcs[:count:count]
+	return &s.prog
+}
+
+// refillCloneStorage copies the values into the storage, which it replaces
+// when the storage is too small, and clears what the values do not fill.
+func refillCloneStorage[T any](storage, values []T) []T {
+	if cap(storage) < len(values) {
+		storage = make([]T, len(values))
+		copy(storage, values)
+		return storage
+	}
+	if len(values) < len(storage) {
+		clear(storage[len(values):])
+	}
+	storage = storage[:len(values)]
+	copy(storage, values)
+	return storage
+}
+
+// clippedOrNil gives the values without room to grow into, and nil for none.
+func clippedOrNil[T any](values []T) []T {
+	if len(values) == 0 {
+		return nil
+	}
+	return values[:len(values):len(values)]
 }
 
 func instrName(kind ir.IRInstrKind) string {

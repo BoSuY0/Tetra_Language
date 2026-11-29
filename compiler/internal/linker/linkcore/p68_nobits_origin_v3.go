@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -413,11 +412,7 @@ func p68NOBITSFinalOriginV3(
 		origin.plan.state.Load() != runtimeTrustPlanLinkedV1 || len(origin.postCode) == 0 {
 		return nil, fmt.Errorf("RTM1002 origin_missing: P68 NOBITS final RTM origin changed")
 	}
-	wire, err := json.Marshal(result)
-	if err != nil || sha256.Sum256(wire) != origin.ordinaryHash ||
-		!bytes.Equal(result.Text, origin.ordinaryCode) ||
-		!bytes.Equal(result.RData, origin.ordinaryRData) ||
-		!bytes.Equal(result.Data, origin.ordinaryData) {
+	if !origin.ordinaryUnchangedV3(result) {
 		return nil, fmt.Errorf("RTM1009 post_lto_mutation: P68 NOBITS ordinary result changed")
 	}
 	if hash, err := p68FinalRXMetadataHashV3(*linked); err != nil || hash != origin.postMetaHash {

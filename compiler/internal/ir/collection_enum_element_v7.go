@@ -4,6 +4,7 @@ import "fmt"
 
 type CollectionEnumElementV7 struct {
 	ValueBytes, FilledOffset, Stride uint32
+	SingleCaseV12                    bool `json:",omitempty"`
 	Cases                            []CollectionEnumCaseV7
 	Leaves                           []CollectionEnumLeafV7
 	ValuesV10                        []CollectionGuardedValueV10 `json:",omitempty"`
@@ -57,12 +58,17 @@ func ValidateCollectionEnumInstructionV7(instr IRInstr) error {
 			used[local] = true
 		}
 	}
+	if len(layout.Cases) == 0 {
+		return validateClosureCollectionRecordV12(instr)
+	}
+	validCases := len(layout.Cases) >= 2 && len(layout.Cases) <= 64 ||
+		layout.SingleCaseV12 && len(layout.Cases) == 1
 	if instr.CollectionOptionalV4 != nil ||
-		layout.ValueBytes < 24 || layout.ValueBytes%8 != 0 ||
+		layout.ValueBytes < collectionEnumMinValueBytesV15(layout) || layout.ValueBytes%8 != 0 ||
 		layout.ValueBytes/8 != uint32(instr.ArgSlots) || layout.FilledOffset != layout.ValueBytes ||
 		layout.Stride != layout.ValueBytes+8+uint32(len(layout.Leaves))*16 ||
 		layout.Stride > 1<<31-1 || instr.CollectionStride != layout.Stride ||
-		len(layout.Cases) < 2 || len(layout.Cases) > 64 || len(layout.Leaves) == 0 ||
+		!validCases ||
 		len(instr.CollectionSlotOffsets) != instr.ArgSlots ||
 		len(instr.CollectionValueOffsets) != len(layout.Leaves) ||
 		len(instr.CollectionTokenOffsets) != len(layout.Leaves) ||

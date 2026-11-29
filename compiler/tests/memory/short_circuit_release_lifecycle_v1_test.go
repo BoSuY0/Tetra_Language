@@ -229,34 +229,35 @@ func TestShortCircuitDropReleaseUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "short-circuit-release-proof", `
+	parallelSoakV13(t)
+	binaryPath, err := buildBlockLocalSource(t, "short-circuit-release-proof", soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var index: Int = 0
     var total: Int = 0
     let p: Bool = true
-    while index < 2000000:
+    while index < {{SOAK_ROUNDS}}:
         var a: []u8 = core.make_u8(4096)
         a[0] = 7
-        if p && index < 1000000:
+        if p && index < ({{SOAK_ROUNDS}} / 2):
             a[0] = 7
         total = total + a[0]
         drop(a)
         index = index + 1
-    return total - 14000000
-`)
+    return total - {{SOAK_ROUNDS}} * 7
+`))
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(short-circuit pressure): %v", err)
 	}
 	// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 	// allocator and runtime variation, not for a leak, which would be three
 	// orders of magnitude larger.
-	const maxResidentKB = 72 * 1024
-	runIsolatedNativeRSSV1(t, "short circuit under 4 GB cap", binaryPath,
-		4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(72 * 1024)
+	runTieredSoakRSSV19(t, "short circuit under address-space cap", binaryPath,
+		soakVirtualLimitV19(4000000), maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 

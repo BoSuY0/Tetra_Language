@@ -1,0 +1,48 @@
+module compiler.tests.fixtures.surface_text_call_v1
+
+import lib.core.surface as surface
+import lib.core.widgets.text_editor as text_editor
+
+pub func call_open(
+    window: borrow surface.Surface,
+    initial_utf8: borrow []u8,
+    config: text_editor.TextEditorConfig,
+    accessibility_name: borrow String
+) -> text_editor.TextOpenResult
+uses effects.memory, privacy
+privacy:
+    return text_editor.open(window, initial_utf8, config, accessibility_name)
+
+func main() -> Int
+uses alloc, capability, effects.memory, io, mem, privacy, surface
+privacy:
+    let window: surface.Surface = surface.Surface(handle: 0, width: 4, height: 4)
+    var initial: []u8 = core.make_u8(3)
+    initial[0] = 65
+    initial[1] = 66
+    initial[2] = 67
+    let config: text_editor.TextEditorConfig = text_editor.TextEditorConfig(
+        multiline: true,
+        read_only: false,
+        password: false,
+        soft_wrap: true,
+        base_direction: text_editor.TextBaseDirection.ltr,
+        language: text_editor.TextLanguage.en,
+    )
+    let opened: text_editor.TextOpenResult = text_editor.open(
+        window, initial, config, "editor"
+    )
+    match opened:
+    case text_editor.TextOpenResult.opened(value, state):
+        var mutable_editor = value
+        let _: text_editor.TextMutationResult = text_editor.insert(
+            mutable_editor, initial
+        )
+        var copied: []u8 = core.make_u8(16)
+        let __: text_editor.TextReadResult = text_editor.copy_utf8(
+            mutable_editor, state.selection, copied
+        )
+        let ___: text_editor.TextCloseResult = text_editor.close(mutable_editor)
+    case text_editor.TextOpenResult.failed(_failure):
+        let ignored: Int = 0
+    return 0

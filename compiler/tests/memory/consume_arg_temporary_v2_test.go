@@ -273,12 +273,6 @@ func main() -> Int uses alloc, mem:
     let xs: []u8 = fill()
     return take(view(xs))
 `, "requires a direct owned result"},
-		{"String", `
-func take(xs: consume String) -> Int:
-    return xs.len
-func main() -> Int uses alloc, mem:
-    return take("bytes".copy())
-`, "cannot be an owned String"},
 		{"aggregate_source_reuse", `
 struct Box:
     data: []u8

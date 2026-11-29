@@ -1,0 +1,546 @@
+package goshard
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"tetra_language/internal/strictjson"
+	verifyexec "tetra_language/tools/internal/verify/exec"
+)
+
+// Benchmarks are listed by -test.list but do not run during ordinary go test.
+var listedName = regexp.MustCompile(`^(Test|Fuzz|Example)[^[:space:]]*$`)
+var skipMessage = regexp.MustCompile(`^\s*[^\n]*\.go:[0-9]+: (.*)\s*$`)
+
+var vetAnalyzers = []string{
+	"-atomic", "-bool", "-buildtags", "-directive", "-errorsas", "-ifaceassert",
+	"-nilfunc", "-printf", "-slog", "-stringintconv", "-tests",
+}
+
+// lookupEnv returns the last value of key in env.
+func lookupEnv(env []string, key string) (string, bool) {
+	for i := len(env) - 1; i >= 0; i-- {
+		if value, ok := strings.CutPrefix(env[i], key+"="); ok {
+			return value, true
+		}
+	}
+	return "", false
+}
+
+func envWith(env []string, changes map[string]string) []string {
+	result := make([]string, 0, len(env)+len(changes))
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if _, replaced := changes[name]; !replaced {
+			result = append(result, entry)
+		}
+	}
+	keys := make([]string, 0, len(changes))
+	for key := range changes {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		result = append(result, key+"="+changes[key])
+	}
+	return result
+}
+
+func jobEnv(opts Options) []string {
+	if opts.Env != nil {
+		return opts.Env
+	}
+	return os.Environ()
+}
+
+func executeJob(ctx context.Context, opts Options, name, dir string, argv, env []string,
+	memory int, budget float64, stdout, stderr io.Writer,
+) (verifyexec.Outcome, error) {
+	return executeWeighted(ctx, opts, 1, name, dir, argv, env, memory, budget, stdout, stderr)
+}
+
+// executeWeighted runs one job that holds weight compiler slots; zero holds none.
+func executeWeighted(ctx context.Context, opts Options, weight int, name, dir string,
+	argv, env []string, memory int, budget float64, stdout, stderr io.Writer,
+) (verifyexec.Outcome, error) {
+	executor := opts.Executor
+	if executor == nil {
+		executor = verifyexec.Direct{}
+	}
+	class := opts.Class
+	if class == "" {
+		class = "interactive"
+	}
+	outcome, err := executor.Run(ctx, verifyexec.Job{RunKey: opts.RunKey, Name: name,
+		Class: class, Argv: argv, Dir: dir, Env: env, CompilerWeight: weight,
+		MemoryMiB: memory, CPUBudgetSeconds: budget, Stdout: stdout, Stderr: stderr,
+		NoSwap: opts.noSwap})
+	if err == nil && outcome.CPUBudgetExceeded {
+		err = fmt.Errorf("CPU budget exceeded after %.3f seconds", outcome.CPUSeconds)
+	}
+	if err == nil && outcome.ExitCode != 0 {
+		err = fmt.Errorf("exit status %d", outcome.ExitCode)
+	}
+	return outcome, err
+}
+
+func listPackages(ctx context.Context, root string, patterns []string,
+	opts Options) ([]goPackage, error) {
+	args := append([]string{"list", "-json"}, patterns...)
+	var stdout, stderr bytes.Buffer
+	_, err := executeJob(ctx, opts, "go list", root, append([]string{"go"}, args...),
+		jobEnv(opts), 1024, 0, &stdout, &stderr)
+	if err != nil {
+		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	frames, err := goListFrames(stdout.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("parse go list: %w", err)
+	}
+	var packages []goPackage
+	for _, frame := range frames {
+		var pkg goPackage
+		if err := strictjson.DecodeExtensible(frame, &pkg,
+			strictjson.UnlimitedLimits()); err != nil {
+			return nil, fmt.Errorf("parse go list: %w", err)
+		}
+		packages = append(packages, pkg)
+	}
+	if len(packages) == 0 {
+		return nil, fmt.Errorf("go list found no packages")
+	}
+	sort.Slice(packages, func(i, j int) bool {
+		return packages[i].ImportPath < packages[j].ImportPath
+	})
+	return packages, nil
+}
+
+// go list -json emits a stream of pretty-printed objects, not a JSON array.
+// Framing only finds object boundaries; strictjson validates each object.
+func goListFrames(data []byte) ([][]byte, error) {
+	var frames [][]byte
+	for index := 0; index < len(data); {
+		switch data[index] {
+		case ' ', '\t', '\r', '\n':
+			index++
+			continue
+		case '{':
+		default:
+			return nil, fmt.Errorf("expected a package object at byte %d", index)
+		}
+		start, depth := index, 0
+		quoted, escaped := false, false
+		for ; index < len(data); index++ {
+			current := data[index]
+			if quoted {
+				if escaped {
+					escaped = false
+				} else if current == '\\' {
+					escaped = true
+				} else if current == '"' {
+					quoted = false
+				}
+				continue
+			}
+			switch current {
+			case '"':
+				quoted = true
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					index++
+					frames = append(frames, data[start:index])
+					goto nextObject
+				}
+			}
+		}
+		return nil, fmt.Errorf("unfinished package object at byte %d", start)
+	nextObject:
+	}
+	return frames, nil
+}
+
+// vetAll vets every pattern in one job that holds slots compiler slots. It also
+// compiles the packages, so the per-package builds that follow only link. A
+// failure is not attributed here: the caller then vets package by package.
+func vetAll(ctx context.Context, root, out string, opts Options, patterns []string,
+	slots int,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	log, err := os.Create(filepath.Join(out, "build", "vet-all.log"))
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	args := append([]string{"go", "vet", fmt.Sprintf("-p=%d", slots)}, vetAnalyzers...)
+	_, err = executeWeighted(ctx, opts, slots, "vet all", root, append(args, patterns...),
+		jobEnv(opts), 2048*slots, 0, log, log)
+	return err
+}
+
+func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
+	job shard, vetted bool, buildSlots int,
+) (result jobResult) {
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	started := time.Now()
+	result = jobResult{Job: job}
+	defer func() { result.Seconds = time.Since(started).Seconds() }()
+	logPath := filepath.Join(out, "build", slug(job.Package.ImportPath)+".log")
+	log, err := os.Create(logPath)
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	defer log.Close()
+	binary := filepath.Join(binaryDir, slug(job.Package.ImportPath)+".test")
+	weight := slotNeed(job)
+	vetFlag, parallel := "-vet=off", 1
+	if buildSlots > 0 {
+		weight, parallel = buildSlots, buildSlots
+		analyzers := make([]string, 0, len(vetAnalyzers))
+		for _, analyzer := range vetAnalyzers {
+			analyzers = append(analyzers, strings.TrimPrefix(analyzer, "-"))
+		}
+		vetFlag = "-vet=" + strings.Join(analyzers, ",")
+	}
+	args := []string{"test", "-c", vetFlag, fmt.Sprintf("-p=%d", parallel), "-o", binary}
+	if opts.PerTestCover {
+		cover := "./..."
+		if strings.HasPrefix(job.Package.ImportPath, "tetra_language/") {
+			cover = "tetra_language/compiler/...,tetra_language/cli/...,tetra_language/tools/..."
+		}
+		args = append(args, "-cover", "-coverpkg="+cover)
+	}
+	args = append(args, job.Package.ImportPath)
+	_, buildErr := executeWeighted(ctx, opts, weight, "build "+job.Package.ImportPath, root,
+		append([]string{"go"}, args...), jobEnv(opts), job.RSSMiB, 0, log, log)
+	var vetErr error
+	if !vetted && buildSlots == 0 {
+		vetArgs := append([]string{"vet", "-p=1"}, vetAnalyzers...)
+		vetArgs = append(vetArgs, job.Package.ImportPath)
+		_, vetErr = executeWeighted(ctx, opts, slotNeed(job), "vet "+job.Package.ImportPath, root,
+			append([]string{"go"}, vetArgs...), jobEnv(opts), job.RSSMiB, 0, log, log)
+	}
+	if buildErr != nil || vetErr != nil {
+		result.Err = fmt.Errorf("build=%v vet=%v (see %s)", buildErr, vetErr, logPath)
+		return result
+	}
+	if len(job.Package.TestGoFiles)+len(job.Package.XTestGoFiles) == 0 {
+		return result
+	}
+	changes := map[string]string{"TETRA_MEMORY_SOAK_SLOTS": "1"}
+	for key, value := range job.Env {
+		changes[key] = value
+	}
+	var output bytes.Buffer
+	_, listErr := executeWeighted(ctx, opts, slotNeed(job), "list "+job.Package.ImportPath,
+		job.Package.Dir, []string{binary, "-test.list=."}, envWith(jobEnv(opts), changes),
+		job.RSSMiB, 0, &output, &output)
+	if listErr != nil {
+		_, _ = log.Write(output.Bytes())
+		result.Err = fmt.Errorf("test list: %w (see %s)", listErr, logPath)
+		return result
+	}
+	scanner := bufio.NewScanner(&output)
+	for scanner.Scan() {
+		name := strings.TrimSpace(scanner.Text())
+		if listedName.MatchString(name) {
+			result.Listed = append(result.Listed, name)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		result.Err = err
+	}
+	result.Job.Binary = binary
+	return result
+}
+
+type testEvent struct {
+	Action  string  `json:"Action"`
+	Test    string  `json:"Test"`
+	Elapsed float64 `json:"Elapsed"`
+	Output  string  `json:"Output"`
+}
+
+func runShard(ctx context.Context, out string, opts Options, job shard) jobResult {
+	started := time.Now()
+	result := jobResult{Job: job}
+	streamPath := filepath.Join(out, "shards", fmt.Sprintf("%s-%d.jsonl",
+		slug(job.Package.ImportPath), job.Index))
+	stream, err := os.Create(streamPath)
+	if err != nil {
+		result.Err = err
+		return result
+	}
+	args := []string{"tool", "test2json", "-t", "-p", job.Package.ImportPath}
+	if len(job.Mask) > 0 {
+		if _, err := exec.LookPath("taskset"); err != nil {
+			_ = stream.Close()
+			result.Err = fmt.Errorf("taskset is required for soak CPU masks: %w", err)
+			return result
+		}
+		args = append(args, "taskset", "-c", maskKey(job.Mask))
+	}
+	args = append(args, job.Binary, "-test.v=test2json", "-test.paniconexit0",
+		"-test.timeout="+opts.Timeout.String())
+	var escaped []string
+	for _, name := range job.Names {
+		escaped = append(escaped, regexp.QuoteMeta(name))
+	}
+	pattern := "^$"
+	if len(escaped) > 0 {
+		pattern = "^(" + strings.Join(escaped, "|") + ")$"
+	}
+	args = append(args, "-test.run="+pattern)
+	if len(job.Omit) != 0 {
+		var omitted []string
+		for _, name := range job.Omit {
+			omitted = append(omitted, regexp.QuoteMeta(name))
+		}
+		args = append(args, "-test.skip=^("+strings.Join(omitted, "|")+")$")
+	}
+	if opts.TestLog {
+		path := filepath.Join(out, "testlog", fmt.Sprintf("%s-%d.log",
+			slug(job.Package.ImportPath), job.Index))
+		args = append(args, "-test.testlogfile="+path)
+	}
+	changes := make(map[string]string)
+	for key, value := range job.Env {
+		changes[key] = value
+	}
+	if job.Package.ImportPath == tetraMemoryPackage {
+		changes["TETRA_MEMORY_SOAK_SLOTS"] = "1"
+		if job.Soak {
+			changes["TETRA_MEMORY_SOAK_SLOTS"] = fmt.Sprint(len(job.Mask))
+		}
+	}
+	if opts.PerTestCover && len(job.Names) == 1 {
+		coverDir := filepath.Join(out, "cover", slug(job.Package.ImportPath), job.Names[0])
+		if err := os.MkdirAll(coverDir, 0o755); err != nil {
+			_ = stream.Close()
+			result.Err = err
+			return result
+		}
+		entries, err := os.ReadDir(coverDir)
+		if err != nil || len(entries) != 0 {
+			_ = stream.Close()
+			result.Err = fmt.Errorf("coverage directory is not empty: %s", coverDir)
+			return result
+		}
+		changes["GOCOVERDIR"] = coverDir
+		args = append(args, "-test.gocoverdir="+coverDir)
+	}
+	shardCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	output := opts.Stream
+	if output == nil {
+		output = os.Stdout
+	}
+	readSwap := opts.swapState
+	if readSwap == nil {
+		readSwap = readSwapCounters
+	}
+	var before, after swapCounters
+	var beforeErr, afterErr error
+	if job.Soak && opts.Executor == nil {
+		before, beforeErr = readSwap()
+	}
+	shardEnv := envWith(jobEnv(opts), changes)
+	// A soak measures resident memory; pages moved to swap would hide growth.
+	opts.noSwap = job.Soak
+	weight := 1
+	if job.Light {
+		weight = 0
+	}
+	outcome, err := executeWeighted(shardCtx, opts, weight, fmt.Sprintf("shard %s:%d",
+		job.Package.ImportPath, job.Index), job.Package.Dir, append([]string{"go"}, args...),
+		shardEnv, job.RSSMiB, job.CPUBudgetSeconds,
+		io.MultiWriter(stream, output), stream)
+	result.CPUSeconds = outcome.CPUSeconds
+	result.MemoryPeak = outcome.MemoryPeakBytes
+	if job.Soak && opts.Executor == nil {
+		after, afterErr = readSwap()
+	}
+	closeErr := stream.Close()
+	result.Seconds = time.Since(started).Seconds()
+	if err != nil {
+		result.Err = fmt.Errorf("shard %d: %w (see %s)", job.Index, err, streamPath)
+	} else if closeErr != nil {
+		result.Err = closeErr
+	}
+	file, openErr := os.Open(streamPath)
+	if openErr != nil {
+		result.Err = openErr
+		return result
+	}
+	defer file.Close()
+	byTest := make(map[string]testResult)
+	messages := make(map[string]string)
+	terminalCount := make(map[string]int)
+	explicit := make(map[string]string)
+	var proofs map[string]*exactMemoryProof
+	if opts.ExactMemorySlots > 0 && job.Package.ImportPath == tetraMemoryPackage {
+		proofs = make(map[string]*exactMemoryProof, len(job.ExactMemory))
+		for _, name := range job.ExactMemory {
+			proofs[name] = new(exactMemoryProof)
+		}
+	}
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 16*1024*1024)
+	for scanner.Scan() {
+		var event testEvent
+		if strictjson.DecodeExtensible(scanner.Bytes(), &event, strictjson.UnlimitedLimits()) != nil ||
+			event.Test == "" {
+			continue
+		}
+		if event.Action == "output" {
+			line := strings.TrimSpace(event.Output)
+			if proofs != nil {
+				if err := observeExactMemory(proofs, event.Test, line); err != nil {
+					result.Failures = append(result.Failures, err.Error())
+				}
+			}
+			if match := skipMessage.FindStringSubmatch(event.Output); len(match) == 2 {
+				messages[event.Test] = match[1]
+			}
+			for _, outcome := range []string{"pass", "fail", "skip"} {
+				marker := "--- " + strings.ToUpper(outcome) + ": " + event.Test + " ("
+				if strings.HasPrefix(line, marker) {
+					explicit[event.Test] = outcome
+				}
+			}
+		}
+		if event.Action == "pass" || event.Action == "fail" || event.Action == "skip" {
+			terminalCount[event.Test]++
+			byTest[event.Test] = testResult{Name: event.Test, Outcome: event.Action,
+				Seconds: event.Elapsed}
+		}
+	}
+	if scanErr := scanner.Err(); scanErr != nil {
+		result.Err = scanErr
+	}
+	for name, proof := range proofs {
+		test := byTest[name]
+		if !proof.passed(test.Outcome) {
+			result.Failures = append(result.Failures, "missing or inconsistent two-million-round memory evidence: "+name)
+			continue
+		}
+		test.ExactMemorySamples = proof.samples
+		byTest[name] = test
+	}
+	for _, test := range byTest {
+		if test.Outcome == "skip" && opts.ApproveSkip != nil {
+			test.Detail = opts.ApproveSkip(job.Package.ImportPath, test.Name,
+				messages[test.Name], shardEnv)
+		}
+		result.Tests = append(result.Tests, test)
+		if test.Outcome == "fail" {
+			result.Failures = append(result.Failures, test.Name)
+		}
+		if terminalCount[test.Name] != 1 {
+			result.Failures = append(result.Failures, "duplicate terminal result: "+test.Name)
+		}
+		// test2json can synthesize a pass if a test process exits without finishing.
+		if test.Outcome != "fail" && explicit[test.Name] != test.Outcome {
+			result.Failures = append(result.Failures, "missing terminal output: "+test.Name)
+		}
+		approved := opts.ApproveSkip == nil && containsName(job.ApprovedSkips, test.Name)
+		if test.Outcome == "skip" && !approved && test.Detail == "" {
+			result.Failures = append(result.Failures, "unapproved skip: "+test.Name)
+		}
+	}
+	for _, name := range job.Names {
+		if containsName(job.Omit, name) {
+			if terminalCount[name] != 0 {
+				result.Failures = append(result.Failures, "omitted test unexpectedly ran: "+name)
+			}
+		} else if terminalCount[name] != 1 {
+			result.Failures = append(result.Failures, "missing terminal result: "+name)
+		}
+	}
+	if job.Soak {
+		var measurementErr error
+		if opts.Executor == nil {
+			measurementErr = invalidateSwappedSoak(&result, before, after, beforeErr, afterErr)
+		} else {
+			measurementErr = invalidateScopeSwap(&result, outcome)
+		}
+		if measurementErr != nil {
+			_, _ = fmt.Fprintf(output, "%s: %v\n", job.Package.ImportPath, measurementErr)
+		}
+	}
+	sort.Slice(result.Tests, func(i, j int) bool {
+		return result.Tests[i].Name < result.Tests[j].Name
+	})
+	sort.Strings(result.Failures)
+	return result
+}
+
+func invalidateScopeSwap(result *jobResult, outcome verifyexec.Outcome) error {
+	reason := "job cgroup swap counters unavailable"
+	if outcome.SwapAccounted {
+		result.Swap = &scopeSwap{InPages: outcome.SwapInPages, OutPages: outcome.SwapOutPages}
+		if outcome.SwapInPages == 0 && outcome.SwapOutPages == 0 {
+			return nil
+		}
+		reason = fmt.Sprintf("job cgroup swap activity: in=%d out=%d pages",
+			outcome.SwapInPages, outcome.SwapOutPages)
+	}
+	for i := range result.Tests {
+		if result.Tests[i].Outcome == "pass" {
+			result.Tests[i].Outcome = "not_measured"
+		}
+	}
+	err := fmt.Errorf("soak RSS not measured: %s", reason)
+	result.Err = errors.Join(result.Err, err)
+	return err
+}
+
+func invalidateSwappedSoak(result *jobResult, before, after swapCounters,
+	beforeErr, afterErr error,
+) error {
+	var reason string
+	switch {
+	case beforeErr != nil || afterErr != nil:
+		reason = fmt.Sprintf("swap counters unavailable: %v", errors.Join(beforeErr, afterErr))
+	case after.In < before.In || after.Out < before.Out:
+		reason = "swap counters went backwards"
+	case after != before:
+		reason = fmt.Sprintf("machine swap activity: pswpin %d -> %d, pswpout %d -> %d",
+			before.In, after.In, before.Out, after.Out)
+	default:
+		return nil
+	}
+	for i := range result.Tests {
+		if result.Tests[i].Outcome == "pass" {
+			result.Tests[i].Outcome = "not_measured"
+		}
+	}
+	err := fmt.Errorf("soak RSS not measured: %s", reason)
+	result.Err = errors.Join(result.Err, err)
+	return err
+}
+
+func containsName(names []string, name string) bool {
+	for _, candidate := range names {
+		if candidate == name {
+			return true
+		}
+	}
+	return false
+}

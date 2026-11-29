@@ -28,15 +28,15 @@ type closureErasedGroupV8 struct {
 	blocked bool
 }
 
+// closureReservedNameV8 reports whether a dot-separated part of the name
+// starts with the closure namespace. The namespace holds no dot, so a part
+// starts with it exactly when the name does or when it follows a dot.
+func closureReservedNameV8(name string) bool {
+	return strings.HasPrefix(name, closureNamespaceV7) ||
+		strings.Contains(name, "."+closureNamespaceV7)
+}
+
 func rejectClosureInternalReferencesV8(file *frontend.FileAST) error {
-	reserved := func(name string) bool {
-		for _, part := range strings.Split(name, ".") {
-			if strings.HasPrefix(part, closureNamespaceV7) {
-				return true
-			}
-		}
-		return false
-	}
 	seen := map[uintptr]bool{}
 	var walk func(reflect.Value) error
 	walk = func(value reflect.Value) error {
@@ -59,7 +59,7 @@ func rejectClosureInternalReferencesV8(file *frontend.FileAST) error {
 			case *frontend.LetStmt:
 				name, at = node.Name, node.At
 			}
-			if reserved(name) {
+			if closureReservedNameV8(name) {
 				return lifetimeDiagnosticf(at, "the managed closure namespace is reserved for compiler proofs")
 			}
 		}
@@ -119,6 +119,7 @@ func (p *closureProgramV7) discoverErasedClosuresV8() {
 			c.discoverErasedStatementsV8(fn.Body)
 		}
 	}
+	p.discoverClosureCollectionSignaturesV14()
 }
 
 func (c *closureContextV7) discoverErasedStatementsV8(stmts []frontend.Stmt) {
@@ -139,6 +140,12 @@ func (c *closureContextV7) discoverErasedStatementsV8(stmts []frontend.Stmt) {
 		case *frontend.WhileStmt:
 			c.branch().discoverErasedStatementsV8(s.Body)
 		case *frontend.ForRangeStmt:
+			c.branch().discoverErasedStatementsV8(s.Body)
+		case *frontend.MatchStmt:
+			for _, arm := range s.Cases {
+				c.branch().discoverErasedStatementsV8(arm.Body)
+			}
+		case *frontend.UnsafeStmt:
 			c.branch().discoverErasedStatementsV8(s.Body)
 		}
 	}
@@ -188,11 +195,16 @@ func (c *closureContextV7) discoverErasedExpressionV8(
 	// Keep the proved closed-target representation for this entire signature.
 	for name := range c.capturePositions(closure) {
 		local := c.locals[name]
-		if closureResourceTypeV7(local.typ) && !local.owned {
+		managedResource := c.closureManagedCaptureV12(local.typ)
+		islandCapture := c.closureCaptureContainsIslandV12(local.typ, map[string]bool{})
+		group.env.islandCapture = group.env.islandCapture || islandCapture
+		group.blocked = group.blocked || islandCapture
+		if managedResource && !local.owned {
 			group.blocked = true
 		}
-		group.env.owned = group.env.owned || (closureResourceTypeV7(local.typ) && local.owned)
+		group.env.owned = group.env.owned || managedResource && local.owned
 	}
+	c.blockNestedClosureGroupsV12(closure, group)
 }
 
 func (c *closureContextV7) erasedKeyV8(ref frontend.TypeRef) (string, error) {
@@ -266,7 +278,7 @@ func (c *closureContextV7) eraseClosureV8(
 	for i, capture := range env.captures {
 		payload[padding+i], args[padding+i] = capture.Type, value.Fields[i].Value
 		mode := ""
-		if closureResourceTypeV7(capture.Type) {
+		if c.closureManagedCaptureV12(capture.Type) {
 			mode = "borrow"
 		}
 		params[i] = frontend.ParamDecl{
@@ -298,7 +310,13 @@ func (p *closureProgramV7) finishErasedClosuresV8() error {
 	if err := p.refuseUnprovedClosureStorageV10(); err != nil {
 		return err
 	}
+	if err := p.refuseClosureStorageBoundariesV12(); err != nil {
+		return err
+	}
 	p.normalizeClosureFieldsV10()
+	if err := p.normalizeClosureStorageV12(); err != nil {
+		return err
+	}
 	keys := make([]string, 0, len(p.erased.groups))
 	for key := range p.erased.groups {
 		keys = append(keys, key)

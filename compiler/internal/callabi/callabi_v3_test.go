@@ -157,6 +157,78 @@ func TestLinuxX64CallABIV3OrdersRawPointerBoundsBeforeSource(t *testing.T) {
 	}
 }
 
+func TestLinuxX64CallABIV3OrdersPrivacyAfterRawBoundsBeforeSource(t *testing.T) {
+	owners := emptyOwnerTokenContractV3Test(t)
+	makeRequest := func(resultSlots int) LinuxX64CallABIRequestV3 {
+		return LinuxX64CallABIRequestV3{
+			ParamLayouts: []LinuxX64ParamLayoutV2{{
+				Mode: LinuxX64ParamInputV2, InputValueSlots: 1,
+			}},
+			ParamValueSlots:               1,
+			ResultValueSlots:              resultSlots,
+			OwnerTokens:                   owners,
+			RequiresMemDomain:             true,
+			RequiresPrivacyContext:        true,
+			RawPointerBoundsParams:        []int{0},
+			LogicalFunctionContractDigest: callABIV3TestFunctionDigest,
+		}
+	}
+	direct, err := DeriveLinuxX64CallABIV3(makeRequest(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if direct.PrivacyContextBaseSlot != 4 ||
+		direct.PrivacyContextSlotCount != LinuxX64PrivacyContextSlotCountV3 ||
+		direct.SourceValueBaseSlot != 12 || direct.PhysicalParamSlots != 13 ||
+		direct.PrivacyCallABIContract != PrivacyCallABIContractDigestV1 {
+		t.Fatalf("direct privacy CallABI = %#v", direct)
+	}
+	framed, err := DeriveLinuxX64CallABIV3(makeRequest(11))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if framed.PrivacyContextBaseSlot != 5 || framed.SourceValueBaseSlot != 13 ||
+		framed.PhysicalParamSlots != 14 {
+		t.Fatalf("framed privacy CallABI = %#v", framed)
+	}
+	if err := ValidateLinuxX64CallABIV3(framed); err != nil {
+		t.Fatalf("ValidateLinuxX64CallABIV3 privacy: %v", err)
+	}
+	tampered := framed
+	tampered.PrivacyContextBaseSlot++
+	if err := ValidateLinuxX64CallABIV3(tampered); err == nil {
+		t.Fatal("privacy context slot substitution was accepted")
+	}
+}
+
+func TestPrivacyCallContextV1AuthenticatesAllEightSlots(t *testing.T) {
+	context := PrivacyCallContextV1{
+		DescriptorHandle:       3<<32 | 5,
+		RegistryHandle:         PrivacyRegistryHandleV1,
+		RegistryGeneration:     3,
+		Ordinal:                4,
+		DescriptorDigestQwords: [4]uint64{1, 2, 3, 4},
+	}
+	if err := AuthenticatePrivacyCallContextV1(context, context); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*PrivacyCallContextV1){
+		"descriptor": func(value *PrivacyCallContextV1) { value.DescriptorHandle++ },
+		"registry":   func(value *PrivacyCallContextV1) { value.RegistryHandle++ },
+		"generation": func(value *PrivacyCallContextV1) { value.RegistryGeneration++ },
+		"ordinal":    func(value *PrivacyCallContextV1) { value.Ordinal++ },
+		"digest":     func(value *PrivacyCallContextV1) { value.DescriptorDigestQwords[2]++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tampered := context
+			mutate(&tampered)
+			if err := AuthenticatePrivacyCallContextV1(context, tampered); err == nil {
+				t.Fatal("tampered privacy context was accepted")
+			}
+		})
+	}
+}
+
 func TestLinuxX64CallABIV3BindsRawPointerLeafIdentity(t *testing.T) {
 	abi, err := DeriveLinuxX64CallABIV3(LinuxX64CallABIRequestV3{
 		ParamLayouts: []LinuxX64ParamLayoutV2{{

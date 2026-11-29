@@ -9,6 +9,9 @@ import (
 // owner. Keep the try error edge without asking the owned-result constructor
 // for a descriptor that this result must not carry.
 func (b *builder) walkBorrowedStringTryV10(e *frontend.TryExpr, target string) bool {
+	if b.walkThrowingClosureFrameTryV12(e, target) {
+		return true
+	}
 	call, direct := e.X.(*frontend.CallExpr)
 	if !direct || !b.fn.ExplicitMemoryRuntimeV2 || b.frameIsReleaseQuarantinedV1() {
 		return false

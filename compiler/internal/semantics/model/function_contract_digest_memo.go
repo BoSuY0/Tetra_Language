@@ -1,6 +1,10 @@
 package model
 
-import "reflect"
+import (
+	"reflect"
+	"sync"
+	"unsafe"
+)
 
 // FunctionContractDigestMemo answers FunctionContractDigest and skips the
 // computation for a signature it has already digested under the same name.
@@ -19,18 +23,23 @@ import "reflect"
 // A memo belongs to one build and is not safe for concurrent use. The zero value
 // is ready to use, and a nil memo computes every request.
 type FunctionContractDigestMemo struct {
-	entries  map[string]functionContractDigestMemoEntry
+	entries  map[string]*funcSigShareEntry[string]
+	share    *FunctionContractDigestShare
 	computed int
 }
 
-type functionContractDigestMemoEntry struct {
-	sig    FuncSig
-	digest string
+func NewFunctionContractDigestMemo() *FunctionContractDigestMemo {
+	return NewFunctionContractDigestMemoSharing(nil)
 }
 
-func NewFunctionContractDigestMemo() *FunctionContractDigestMemo {
+// NewFunctionContractDigestMemoSharing returns a memo that also reads and feeds
+// share. A nil share gives the memo of NewFunctionContractDigestMemo.
+func NewFunctionContractDigestMemoSharing(
+	share *FunctionContractDigestShare,
+) *FunctionContractDigestMemo {
 	return &FunctionContractDigestMemo{
-		entries: make(map[string]functionContractDigestMemoEntry),
+		entries: make(map[string]*funcSigShareEntry[string]),
+		share:   share,
 	}
 }
 
@@ -40,26 +49,74 @@ func (m *FunctionContractDigestMemo) Digest(name string, sig FuncSig) (string, e
 	if m == nil {
 		return FunctionContractDigest(name, sig)
 	}
-	if entry, ok := m.entries[name]; ok && reflect.DeepEqual(entry.sig, sig) {
-		return entry.digest, nil
+	if entry := m.entries[name]; entry != nil && funcSigsDeepEqual(&entry.sig, &sig) {
+		return entry.value, nil
+	}
+	shared := m.share.slot(name)
+	if entry := shared.find(&sig); entry != nil {
+		m.keep(name, entry)
+		return entry.value, nil
 	}
 	m.computed++
 	digest, err := FunctionContractDigest(name, sig)
 	if err != nil {
 		return "", err
 	}
-	// Only a copy that is deeply equal to sig can stand in for it in the
-	// comparison above. A signature without such a copy is computed every time.
-	kept, ok := functionContractDigestMemoCopy(sig)
-	if !ok || !reflect.DeepEqual(kept, sig) {
-		return digest, nil
+	// A signature without a private copy is computed every time.
+	if entry := newFuncSigShareEntry(sig, digest); entry != nil {
+		m.keep(name, entry)
+		shared.offer(entry)
 	}
-	if m.entries == nil {
-		m.entries = make(map[string]functionContractDigestMemoEntry)
-	}
-	m.entries[name] = functionContractDigestMemoEntry{sig: kept, digest: digest}
 	return digest, nil
 }
+
+func (m *FunctionContractDigestMemo) keep(name string, entry *funcSigShareEntry[string]) {
+	if m.entries == nil {
+		m.entries = make(map[string]*funcSigShareEntry[string])
+	}
+	m.entries[name] = entry
+}
+
+// FunctionContractDigestShare carries contract digests from one build to the
+// next for a fixed set of names; funcSigShare states what it keeps and why its
+// answers are the ones FunctionContractDigest returns. It is safe for concurrent
+// use, and a nil share keeps nothing.
+type FunctionContractDigestShare struct {
+	kept *funcSigShare[string]
+}
+
+// NewFunctionContractDigestShare returns an empty share for names.
+func NewFunctionContractDigestShare(names []string) *FunctionContractDigestShare {
+	return &FunctionContractDigestShare{kept: newFuncSigShare[string](names)}
+}
+
+// Kept returns how many signatures the share holds.
+func (s *FunctionContractDigestShare) Kept() int {
+	if s == nil {
+		return 0
+	}
+	return s.kept.keptCount()
+}
+
+func (s *FunctionContractDigestShare) slot(name string) *funcSigShareSlot[string] {
+	if s == nil {
+		return nil
+	}
+	return s.kept.slot(name)
+}
+
+// funcSigsDeepEqual reports reflect.DeepEqual(*kept, *sig). kept is a copy a
+// memo made, so it holds no cycle and the comparison ends.
+func funcSigsDeepEqual(kept, sig *FuncSig) bool {
+	if program := funcSigDeepEqualProgram(); program != nil {
+		return program.equal(unsafe.Pointer(kept), unsafe.Pointer(sig))
+	}
+	return reflect.DeepEqual(*kept, *sig)
+}
+
+var funcSigDeepEqualProgram = sync.OnceValue(func() *deepEqualProgram {
+	return compileDeepEqualProgram(reflect.TypeFor[FuncSig]())
+})
 
 // functionContractDigestMemoCopy returns a copy of sig that shares no slice, map
 // or pointer with it, so no later change to sig can reach the copy. CloneFuncSig

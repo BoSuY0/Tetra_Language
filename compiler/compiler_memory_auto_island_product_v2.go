@@ -3,6 +3,7 @@ package compiler
 import (
 	"slices"
 	"strings"
+	"sync"
 
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/semantics"
@@ -749,7 +750,12 @@ type autoIslandBuiltinContractV2 struct {
 	unsafe  string
 }
 
-func autoIslandCanonicalBuiltinsV2() (map[string]bool, bool) {
+// autoIslandCanonicalBuiltinsV2 returns the builtins an automatic island
+// product may call. The builtin manifest is fixed for the process, so the table
+// is built once; callers only read it.
+var autoIslandCanonicalBuiltinsV2 = sync.OnceValues(buildAutoIslandCanonicalBuiltinsV2)
+
+func buildAutoIslandCanonicalBuiltinsV2() (map[string]bool, bool) {
 	expected := map[string]autoIslandBuiltinContractV2{
 		"core.island_new":   {[]string{"i32"}, "island", []string{"alloc", "islands", "mem"}, "always"},
 		"core.island_reset": {[]string{"island"}, "island", []string{"islands", "mem"}, "always"},

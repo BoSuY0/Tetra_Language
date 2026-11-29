@@ -85,9 +85,9 @@ func TestGlobalOwnedWritebackV10Refusals(t *testing.T) {
 			"func replace(size: Int) -> Int throws Int", 1), "throwing boundary"},
 		{"borrowed_sibling", strings.Replace(base, "func replace(size: Int)",
 			"func replace(size: Int, view: borrow []u16)", 1), "disjoint-owner proof"},
-		{"image_string", strings.Replace(globalWritebackSourceV10("string", true),
-			"var storage: String = fresh(65536)", `var storage: String = "initial"`, 1),
-			"canonical zero-owner input binding"},
+		{"immutable_image_string", strings.Replace(globalWritebackSourceV10("string", true),
+			"var storage: String = fresh(65536)", `val storage: String = "initial"`, 1),
+			"cannot assign to val 'storage'"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			_, _, err := checkGlobalRootsSourceV7(t, row.source, true, true)

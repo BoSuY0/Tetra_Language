@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/internal/strictjson"
 )
 
@@ -145,6 +147,7 @@ func Enforce(report Report, opt EnforcementOptions) error {
 
 func ReadContractFile(path string) (ContractFile, error) {
 	raw, err := os.ReadFile(path)
+	capture.Read(path, raw, err)
 	if err != nil {
 		return ContractFile{}, err
 	}

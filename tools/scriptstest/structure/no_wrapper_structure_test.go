@@ -289,6 +289,12 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 
 		// This test needs package-private compiler APIs: Auto route and object closure.
 		"memory_runtime_auto_test.go": true,
+
+		// This test needs package-private compiler APIs: the unselected async origin.
+		"compiler_async_authority_origin_v3_test.go": true,
+
+		// This test needs package-private compiler APIs: checked Task authority inputs.
+		"compiler_task_authority_origin_v3_test.go": true,
 	}
 
 	matches, err := filepath.Glob(filepath.Join(root, "compiler", "*_test.go"))

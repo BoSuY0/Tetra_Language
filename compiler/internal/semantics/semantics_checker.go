@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/module"
@@ -123,6 +122,9 @@ type CheckOptions struct {
 	// Eager String expression staging still needs a checked frame release contract.
 	ownedStringExpressionFramesV10 map[string]bool
 
+	// A staged throwing sum must retain the ordinary frame release contract.
+	throwingHeapSumFramesV12 map[string]bool
+
 	// CachedFunctions are accepted only from a caller that has verified the
 	// exact function AST and every public dependency contract unchanged. They
 	// skip body analysis while declarations, whole-world topology and final app
@@ -202,12 +204,16 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	// The assembly loop below hands them to the checked function so lowering
 	// can close every allocation the aggregate still owns.
 	aggregateDropOwnersByFunc := make(map[string]map[*frontend.DropStmt][]string)
+	stringConcatExprsByFuncV12 := make(map[string]map[*frontend.BinaryExpr]bool)
+	islandCollectionStoresByFuncV12 := make(map[string]map[*frontend.AssignStmt]bool)
+	islandCollectionTakesByFuncV12 := make(map[string]map[*frontend.IndexExpr]bool)
 	sumPayloadFactsByFuncV3 := make(map[string]*sumPayloadMoveFactsV3)
 	consumeArgTemporariesByFuncV2 := make(map[string]map[frontend.Expr]ConsumeArgTemporaryV2)
 	borrowArgTemporariesByFuncV2 := make(map[string]map[frontend.Expr]BorrowArgTemporaryV2)
 	inoutOwnedSlicesByFuncV2 := make(map[string]map[int]bool)
 	sendTypedOwnedByFuncV2 := make(map[string]semanticsmodel.SendTypedOwnedCallsV2)
 	actorStateDescriptorsByMethod := make(map[string]*ActorStateDescriptorV1)
+	var exportPrivacyOrder exportPrivacyCallABIOrderV1
 	checked := CheckedProgram{
 		MainIndex:          -1,
 		Types:              types,
@@ -437,20 +443,28 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
+			wideScalarV12 := collectionWideScalarElementV12(
+				elemInfo,
+				opt.ExplicitMemoryRuntimeV2,
+			)
 			if !isSupportedCollectionElemTypeV1(
 				elemInfo,
 				types,
 				opt.CanonicalAggregateReleaseV1,
-			) {
+			) && !wideScalarV12 {
 				return nil, fmt.Errorf("slice element type '%s' is not supported", elem)
 			}
 			info := makeSliceTypeInfo(name, elem)
 			if opt.CanonicalAggregateReleaseV1 {
-				layout, err := collectionElementLayoutV1(elem, types)
-				if err != nil {
-					return nil, err
+				if wideScalarV12 {
+					info.CollectionElement = collectionWideScalarElementLayoutV12()
+				} else {
+					layout, err := collectionElementLayoutV1(elem, types)
+					if err != nil {
+						return nil, err
+					}
+					info.CollectionElement = layout
 				}
-				info.CollectionElement = layout
 			}
 			types[name] = info
 			if opt.CanonicalAggregateReleaseV1 {
@@ -1106,6 +1120,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 	}
 
+	world, err = prepareThrowingHeapSumFramesV12(world, types, &opt)
+	if err != nil {
+		return nil, err
+	}
 	world, err = prepareOwnedStringThrowingBirthsV8(world, types, &opt)
 	if err != nil {
 		return nil, err
@@ -1141,6 +1159,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 
 	for _, file := range world.Files {
 		module := file.Module
+		surfaceTextIntrinsicModuleV1 := frontend.IsVerifiedSurfaceTextIntrinsicModuleV1(file)
 		interfaceModule := world.InterfaceModules[module]
 		interfaceContractSet := interfaceContracts[module]
 		imports, err := collectImportAliases(file)
@@ -1259,11 +1278,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				); err != nil {
 					return nil, err
 				}
-				if err := callabi.ValidateExternalMemoryCallABIV3(
+				if err := exportPrivacyOrder.validateSignature(
+					fn,
 					fn.ExportName != "",
 					effects,
 				); err != nil {
-					return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+					return nil, err
 				}
 				policy, err := parseFunctionClausePolicy(fn)
 				if err != nil {
@@ -1521,11 +1541,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
 			}
-			if err := callabi.ValidateExternalMemoryCallABIV3(
+			if err := exportPrivacyOrder.validateSignature(
+				fn,
 				fn.ExportName != "" && !compilerOwnedSurfaceLaneRawExport,
 				effects,
 			); err != nil {
-				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+				return nil, err
 			}
 			policy, err := parseFunctionClausePolicy(fn)
 			if err != nil {
@@ -1619,6 +1640,16 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			); err != nil {
 				return nil, err
 			}
+			if surfaceTextIntrinsicModuleV1 {
+				if err := semanticsmodel.BindFuncSigSurfaceTextIntrinsicV1(
+					fullName,
+					fn.SurfaceTextIntrinsic,
+					&sig,
+					types,
+				); err != nil {
+					return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+				}
+			}
 			checked.FuncSigs[fullName] = sig
 		}
 	}
@@ -1640,6 +1671,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		types,
 		opt.CanonicalAggregateReleaseV1,
 	); err != nil {
+		return nil, err
+	}
+	instantiatedEnumCollectionSingletonsV12, err :=
+		collectInstantiatedEnumCollectionSingletonsV12(world, checked.FuncSigs, types)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1760,8 +1796,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	analysisFiles := worldFilesImportsFirst(world)
 	// Every convergence check below digests each function's contract again. One
 	// memo for the whole check computes a digest only for a signature that
-	// differs from the last one digested under that name.
-	contractDigests := semanticsmodel.NewFunctionContractDigestMemo()
+	// differs from the last one digested under that name, and the digests of
+	// the builtins come from the earlier checks of this process.
+	builtinContractDigests, _ := builtinFuncSigShares()
+	contractDigests := semanticsmodel.NewFunctionContractDigestMemoSharing(
+		builtinContractDigests,
+	)
 	interproceduralPlan, interproceduralFuncs, err := buildSemanticInterproceduralPlan(
 		world,
 		analysisFiles,
@@ -2036,6 +2076,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					state.canonicalAggregateReleaseV1 = opt.CanonicalAggregateReleaseV1
 					state.explicitMemoryRuntimeV2 = opt.CanonicalAggregateReleaseV1 &&
 						opt.ExplicitMemoryRuntimeV2
+					state.instantiatedEnumCollectionSingletonsV12 =
+						instantiatedEnumCollectionSingletonsV12
 					state.inoutReleaseParams = fn.Params
 					state.borrowArgFactsV2 = newBorrowArgFactsV2(fn, state.explicitMemoryRuntimeV2)
 					if fields, ok := actorStateFieldsByMethod[fullName]; ok {
@@ -2043,7 +2085,17 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					}
 					initParamRegions(fn.Params, state, types)
 					sig := checked.FuncSigs[fullName]
+					state.ownedSliceAlternativeReturnV12 = newOwnedSliceAlternativeReturnV12(
+						fn,
+						sig,
+						state.explicitMemoryRuntimeV2,
+					)
 					initOwnedAllocationSliceParams(fn.Params, state, types)
+					state.ownedStringRecursionV16 = newOwnedStringRecursionV16(
+						fn, fullName, sig, state.explicitMemoryRuntimeV2,
+					)
+					state.ownedStringMatchLetV16 = state.explicitMemoryRuntimeV2 &&
+						ownedStringMatchLetResultV17(sig, types)
 					inoutOwnedSlicesByFuncV2[fullName], err = checkProcessRootInoutReassignV10(
 						fn, sig, checked.FuncSigs, types, module, imports, state, opt, locals)
 					if err != nil {
@@ -2116,6 +2168,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
+					if err := prepareIslandCollectionTransportV12(
+						fn, locals, types, state,
+					); err != nil {
+						return nil, err
+					}
 					if err := validateCollectionOwnershipV1(
 						fn,
 						locals,
@@ -2172,6 +2229,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						aggregateDropOwnersByFunc[fullName] =
 							state.aggregateDropOwners
 					}
+					stringConcatExprsByFuncV12[fullName] = state.stringConcatExprsV12
+					islandCollectionStoresByFuncV12[fullName] = state.islandCollectionStoresV12
+					islandCollectionTakesByFuncV12[fullName] = state.islandCollectionTakesV12
 					sumPayloadFactsByFuncV3[fullName] = state.sumPayloadMovesV3
 					consumeArgTemporariesByFuncV2[fullName] = state.consumeArgTemporariesV2
 					sendTypedOwnedByFuncV2[fullName] = analysis.sendTypedOwnedCallsV2
@@ -2204,6 +2264,21 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							fn, sig, checked.FuncSigs, types, module, imports, true,
 							opt.ExplicitMemoryRuntimeV2,
 						)
+					// The v13 enum-field proof replaces the generic aggregate
+					// dataflow scan for its three exact explicit-v2 shapes.
+					enumFieldTransferV13 := opt.CanonicalAggregateReleaseV1 &&
+						opt.ExplicitMemoryRuntimeV2 && enumFieldAggregateTransferV13(
+						fn, sig, checked.FuncSigs, types, module, imports,
+						interproceduralFuncs,
+					)
+					canonicalDataflow = canonicalDataflow || enumFieldTransferV13
+					// The V14 optional `none` catch proof reads the binding
+					// as the call's own result on explicit v2.
+					canonicalDataflow = canonicalDataflow ||
+						opt.CanonicalAggregateReleaseV1 && opt.ExplicitMemoryRuntimeV2 &&
+							throwingOptionalCatchTransferV14(
+								fn, sig, checked.FuncSigs, types, module, imports,
+							)
 					if sig.ReleaseLifecycleUnsupported ==
 						ReleaseLifecycleUnsupportedAggregateTransferV1 && canonicalDataflow {
 						sig.ReleaseLifecycleUnsupported = ""
@@ -2220,7 +2295,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							)) {
 						analysis.releaseLifecycleUnsupported = ""
 					}
-					if opt.CanonicalAggregateReleaseV1 &&
+					if opt.CanonicalAggregateReleaseV1 && !enumFieldTransferV13 &&
 						functionNeedsAggregateDataflowQuarantineV1(
 							fn, checked.FuncSigs, types, module, imports, true,
 							opt.ExplicitMemoryRuntimeV2,
@@ -2567,6 +2642,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 		}
 	}
+	if err := exportPrivacyOrder.finish(); err != nil {
+		return nil, err
+	}
 	if err := validateBudgetContexts(world, checked.FuncSigs); err != nil {
 		return nil, err
 	}
@@ -2786,6 +2864,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 
 				GlobalOwnedRootsV10:      globalOwnedRootsFactV10(opt, fn),
 				GlobalOwnedWritebacksV10: globalOwnedWritebacksFactV10(opt, fn),
+
+				StringConcatExprsV12:      stringConcatExprsByFuncV12[fullName],
+				IslandCollectionStoresV12: islandCollectionStoresByFuncV12[fullName],
+				IslandCollectionTakesV12:  islandCollectionTakesByFuncV12[fullName],
 			})
 		}
 	}
@@ -2804,6 +2886,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
+		return nil, err
+	}
+	if err := bindInoutGuardedEnumDescriptorsV13(&checked); err != nil {
 		return nil, err
 	}
 	if err := validateConsumeArgTemporaryContractsV2(&checked); err != nil {
@@ -2829,6 +2914,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err := validateOwnedStringExpressionContractsV10(
 		&checked, opt.ownedStringExpressionFramesV10,
 	); err != nil {
+		return nil, err
+	}
+	if err := validateThrowingHeapSumFrameContractsV12(
+		&checked, opt.throwingHeapSumFramesV12,
+	); err != nil {
+		return nil, err
+	}
+	if err := populateSurfaceTextPrivacyTemplatesV1(&checked); err != nil {
 		return nil, err
 	}
 
@@ -3882,6 +3975,8 @@ func exprSecretTainted(
 }
 
 func bindInitialFunctionPrivacySummariesV1(funcs map[string]FuncSig) error {
+	// The summaries of the builtins come from the earlier checks of this process.
+	_, builtinSummaries := builtinFuncSigShares()
 	names := make([]string, 0, len(funcs))
 	for name := range funcs {
 		names = append(names, name)
@@ -3898,7 +3993,7 @@ func bindInitialFunctionPrivacySummariesV1(funcs map[string]FuncSig) error {
 			}
 			continue
 		}
-		summary, err := semanticsmodel.CanonicalFunctionPrivacySummaryV1(name, sig)
+		summary, err := builtinSummaries.Canonical(name, sig)
 		if err != nil {
 			return fmt.Errorf("%s privacy summary: %w", name, err)
 		}
@@ -10017,14 +10112,8 @@ func inferCatchExprType(
 				return "", err
 			}
 		}
-		armType, err := inferExprTypeForDecl(
-			c.Value,
-			armLocals,
-			globals,
-			funcs,
-			types,
-			module,
-			imports,
+		armType, err := inferCatchArmTypeV12(
+			c.Value, sig.ReturnType, armLocals, globals, funcs, types, module, imports,
 		)
 		if err != nil {
 			return "", err
@@ -15407,7 +15496,14 @@ func collectExprLocals(
 			scopes.localScopes[e.ErrorLocal] = scopes.currentScopeID()
 		}
 		*slotIndex += errorInfo.SlotCount
-		e.ResultLocal = uniqueHiddenLocal("__catch_result", e.At, locals)
+		if !throwingOwnedStringCatchMarkerV12(e.ResultLocal) {
+			e.ResultLocal = uniqueHiddenLocal("__catch_result", e.At, locals)
+		} else if _, duplicate := locals[e.ResultLocal]; duplicate {
+			return fmt.Errorf(
+				"%s: duplicate compiler-owned catch result anchor",
+				frontend.FormatPos(e.At),
+			)
+		}
 		e.ResultType = resultType
 		locals[e.ResultLocal] = LocalInfo{
 			Base:      *slotIndex,
@@ -19595,6 +19691,9 @@ func bindResourceTreeFromExpr(
 	if state == nil || name == "" {
 		return nil
 	}
+	if handled, err := bindIslandCollectionTakeV12(name, expr, state); handled {
+		return err
+	}
 	state.clearResourceTree(name)
 	if !typeContainsResourceHandle(typeName, types) {
 		state.bindResource(name, "", false)
@@ -22426,6 +22525,8 @@ func checkReturnStmt(
 	exactOwnedSliceReturn := callerSigOK &&
 		ownedAllocationSliceType(returnType) &&
 		callerSig.ReturnOwnership != "borrow"
+	alternativeOwnedSliceReturn := exactOwnedSliceReturn &&
+		state.allowsOwnedSliceAlternativeReturnV12(s.Value, returnType)
 	ownedIslandReturn := tname == "island" && returnType == "island" &&
 		(!callerSigOK || callerSig.ReturnOwnership != "borrow")
 	ownedIslandCallResult := (!callerSigOK || callerSig.ReturnOwnership != "borrow") &&
@@ -22485,7 +22586,7 @@ func checkReturnStmt(
 		if state.canonicalAggregateReleaseV1 && callerSig.ReturnOwnership != "borrow" {
 			removeOwnedIslandResultRegionsV2(tree, returnType, types)
 		}
-		if !typeContainsResourceHandle(returnType, types) {
+		if !typeContainsResourceHandle(returnType, types) && !alternativeOwnedSliceReturn {
 			if err := state.recordReturnRegionSummary(tree, s.At); err != nil {
 				return err
 			}
@@ -22547,6 +22648,9 @@ func checkReturnStmt(
 			// Scope and borrowed-owner checks have already run. An affine
 			// capability return transfers ownership, not a borrowed region.
 			// Reset and pass-through branches may therefore share a result.
+			returnedRegion = regionNone
+		}
+		if alternativeOwnedSliceReturn {
 			returnedRegion = regionNone
 		}
 		if err := state.recordReturnRegion(returnedRegion, s.At); err != nil {
@@ -22957,6 +23061,14 @@ func checkStmts(
 						break
 					}
 					if handled, err := checkOwnedStringGuardedDropV10(s, tname, types, state); handled {
+						if err != nil {
+							return err
+						}
+						break
+					}
+					if handled, err := checkInstantiatedOwnedAggregateParamDropV12(
+						s, tname, funcs, types, state, analysis,
+					); handled {
 						if err != nil {
 							return err
 						}
@@ -23711,6 +23823,11 @@ func checkStmts(
 				return err
 			}
 		case *frontend.AssignStmt:
+			if err := state.captureIslandCollectionStoreV12(
+				s, funcs, module, imports,
+			); err != nil {
+				return err
+			}
 			if s.CompoundValue != nil && compoundIndexTargetHasSideEffects(s.Target) {
 				return fmt.Errorf(("%s: compound index assignment target with side effects is " +
 					"not supported; use an explicit temporary index"), frontend.FormatPos(s.At))
@@ -23758,7 +23875,9 @@ func checkStmts(
 				}
 			}
 			if id, ok := s.Target.(*frontend.IdentExpr); ok {
-				if err := state.checkNotConsumed(id.Name, s.At); err != nil {
+				if err := state.checkAssignTargetNotConsumedV16(
+					id.Name, s.Value, s.At, locals,
+				); err != nil {
 					return err
 				}
 				if g, ok := globals[id.Name]; ok {
@@ -24028,7 +24147,7 @@ func checkStmts(
 					return err
 				}
 			}
-			if !targetInfo.Mutable {
+			if !targetInfo.Mutable && !collectionEnumBorrowRestorePutV18(s, borrowedParams) {
 				if targetInfo.Const {
 					return fmt.Errorf("%s: cannot assign to const '%s'", frontend.FormatPos(s.At), targetInfo.Name)
 				}
@@ -26016,6 +26135,16 @@ func checkStmts(
 			if err := rejectUnboundOwnedAllocationSliceRvalue(
 				s.Expr,
 				funcs,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
+			if err := rejectDroppedOwnedStringAggregateResultV7(
+				s.Expr,
+				funcs,
+				types,
 				module,
 				imports,
 				state,

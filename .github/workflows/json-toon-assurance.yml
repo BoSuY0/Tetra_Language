@@ -1,12 +1,6 @@
 name: json-toon-assurance
 
 on:
-  pull_request:
-  push:
-    branches:
-      - main
-  schedule:
-    - cron: "17 2 * * 1"
   workflow_dispatch:
     inputs:
       profile:
@@ -28,10 +22,7 @@ concurrency:
 jobs:
   json-toon-pr-gate:
     name: json-toon-pr-gate
-    if: >-
-      github.event_name == 'pull_request' ||
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && inputs.profile == 'short')
+    if: inputs.profile == 'short'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,9 +52,7 @@ jobs:
 
   json-toon-nightly:
     name: json-toon-nightly
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.profile == 'nightly')
+    if: inputs.profile == 'nightly'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

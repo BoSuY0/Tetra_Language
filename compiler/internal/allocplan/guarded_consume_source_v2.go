@@ -36,7 +36,20 @@ type GuardedConsumeSourceV2 struct {
 
 	ExplicitMemoryRuntimeV2 bool `json:"explicit_memory_runtime_v2,omitempty"`
 
-	ParamProof *plir.IslandConsumedParamProofV2 `json:"param_proof,omitempty"`
+	ParamProof           *plir.IslandConsumedParamProofV2    `json:"param_proof,omitempty"`
+	NamedNestedIslandV12 *GuardedConsumeNamedNestedIslandV12 `json:"named_nested_island_v12,omitempty"`
+}
+
+// GuardedConsumeNamedNestedIslandV12 maps the callee's sole guarded leaf to
+// the exact caller birth that two immutable enum constructors transported.
+type GuardedConsumeNamedNestedIslandV12 struct {
+	LeafPath      string `json:"leaf_path"`
+	TypeName      string `json:"type_name"`
+	ValueID       string `json:"value_id"`
+	BirthID       string `json:"birth_id"`
+	BindingID     string `json:"binding_id"`
+	BindingDigest string `json:"binding_digest"`
+	DescriptorID  string `json:"descriptor_id"`
 }
 
 func finalizeGuardedConsumeSourceV2(in GuardedConsumeSourceV2) (GuardedConsumeSourceV2, error) {
@@ -44,6 +57,10 @@ func finalizeGuardedConsumeSourceV2(in GuardedConsumeSourceV2) (GuardedConsumeSo
 	if in.ParamProof != nil {
 		proof := plir.CloneIslandConsumedParamProofV2(*in.ParamProof)
 		out.ParamProof = &proof
+	}
+	if in.NamedNestedIslandV12 != nil {
+		fact := *in.NamedNestedIslandV12
+		out.NamedNestedIslandV12 = &fact
 	}
 	out.Digest = ""
 	if out.Schema != GuardedConsumeSourceSchemaV2 || out.Caller == "" ||
@@ -53,13 +70,28 @@ func finalizeGuardedConsumeSourceV2(in GuardedConsumeSourceV2) (GuardedConsumeSo
 		out.RootDescriptor == "" || out.CalleeContractDigest == "" {
 		return GuardedConsumeSourceV2{}, fmt.Errorf("guarded consume source: incomplete checked identity")
 	}
-	if out.ExplicitMemoryRuntimeV2 != (out.ParamProof != nil) ||
+	if out.ExplicitMemoryRuntimeV2 && out.ParamProof == nil ||
+		!out.ExplicitMemoryRuntimeV2 && out.NamedNestedIslandV12 == nil &&
+			out.ParamProof != nil ||
+		out.NamedNestedIslandV12 != nil && out.ParamProof == nil ||
 		out.ParamProof != nil && (out.ParamProof.ParamIndex != out.ParamIndex ||
 			out.ParamProof.RootType != out.SourceRootType ||
 			out.ParamProof.RootDescriptor != out.RootDescriptor) {
 		return GuardedConsumeSourceV2{}, fmt.Errorf(
 			"guarded consume source: explicit checked parameter mismatch",
 		)
+	}
+	if fact := out.NamedNestedIslandV12; fact != nil {
+		if len(out.ParamProof.Leaves) != 1 || fact.LeafPath == "" ||
+			fact.TypeName != "island" || !strings.HasPrefix(fact.ValueID, "local:") ||
+			fact.BirthID == "" || fact.BindingID == "" || fact.BindingDigest == "" ||
+			fact.DescriptorID == "" || fact.LeafPath != out.ParamProof.Leaves[0].Path ||
+			fact.TypeName != out.ParamProof.Leaves[0].TypeName ||
+			fact.DescriptorID != out.ParamProof.Leaves[0].DescriptorID {
+			return GuardedConsumeSourceV2{}, fmt.Errorf(
+				"guarded consume source: named nested Island binding mismatch",
+			)
+		}
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
@@ -140,6 +172,8 @@ func guardedConsumeSourceRowsV2(prog *plir.Program) ([]GuardedConsumeSourceV2, e
 				if ref == nil || ref.Kind != releasecontract.DescriptorRefConcrete ||
 					!(guardedConsumeIslandDescriptorV2(ref.DescriptorID, descriptors) ||
 						op.GuardedCallExplicitV2 &&
+							plir.GuardedConsumeIslandDescriptorV2(ref.DescriptorID, descriptors) ||
+						op.NamedNestedIslandV12 &&
 							plir.GuardedConsumeIslandDescriptorV2(ref.DescriptorID, descriptors)) {
 					continue
 				}
@@ -191,10 +225,36 @@ func guardedConsumeSourceRowsV2(prog *plir.Program) ([]GuardedConsumeSourceV2, e
 					SourceValueID: valueID, RootDescriptor: ref.DescriptorID,
 					CalleeContractDigest: summary.ContractDigest,
 				}
+				if op.NamedNestedIslandV12 {
+					proof, binding, err := plir.CheckedNamedNestedIslandSourceV12(
+						caller, callee, op, prog.ReleaseDescriptorPool,
+					)
+					if err != nil || proof.ParamIndex != index || len(proof.Leaves) != 1 {
+						return nil, fmt.Errorf(
+							"guarded consume source: %s call %q named nested Island mismatch",
+							caller.Name,
+							op.ID,
+						)
+					}
+					rowInput.ParamProof = &proof
+					rowInput.NamedNestedIslandV12 = &GuardedConsumeNamedNestedIslandV12{
+						LeafPath: proof.Leaves[0].Path, TypeName: binding.TypeName,
+						ValueID: binding.ValueID, BirthID: binding.BirthID,
+						BindingID: binding.ID, BindingDigest: binding.Digest,
+						DescriptorID: binding.DescriptorID,
+					}
+				}
 				if op.GuardedCallExplicitV2 {
 					proof, err := plir.CheckedIslandConsumedParamProofV2(callee, index, descriptors)
 					if err != nil {
 						return nil, err
+					}
+					if rowInput.ParamProof != nil && !reflect.DeepEqual(*rowInput.ParamProof, proof) {
+						return nil, fmt.Errorf(
+							"guarded consume source: %s call %q checked proofs differ",
+							caller.Name,
+							op.ID,
+						)
 					}
 					rowInput.ExplicitMemoryRuntimeV2 = true
 					rowInput.ParamProof = &proof

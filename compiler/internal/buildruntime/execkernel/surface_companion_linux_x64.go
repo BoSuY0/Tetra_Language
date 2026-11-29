@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 //go:embed native/surface_companion_linux_x64.c
@@ -26,6 +27,13 @@ var executionKernelSurfaceContractsV1 = map[string]struct {
 	executionKernelSurfaceDomainCloseSymbolV1:  {params: 1, returns: 1},
 	executionKernelSurfaceShutdownSymbolV1:     {params: 0, returns: 1},
 	executionKernelThreadEntrySymbolV1:         {params: 0, returns: 0},
+	runtimeabi.SurfacePrivacyResolverSymbolV1:  {params: 6, returns: 1},
+	runtimeabi.SurfacePrivacyContextSymbolV1:   {params: 3, returns: 1},
+	runtimeabi.SurfaceTextPrivateCallSymbolV1:  {params: 4, returns: 1},
+	runtimeabi.SurfaceTextResultAbortSymbolV1:  {params: 2, returns: 1},
+	runtimeabi.SurfaceTextProviderAdapterSymbolV1: {
+		params: 6, returns: 1,
+	},
 }
 
 func buildLinuxX64SurfaceObjectV1(programRegistry []byte) (*tobj.Object, error) {
@@ -109,6 +117,9 @@ func validateLinuxX64SurfaceObjectV1(object *tobj.Object, note []byte) error {
 		"__tetra_memory_worker_detach_v2":   false,
 		"__tetra_memory_domain_open_v2":     false,
 		"__tetra_memory_domain_close_v2":    false,
+		"__tetra_memory_allocate_v2":        false,
+		"__tetra_memory_drop_begin_v2":      false,
+		"__tetra_memory_drop_finish_v2":     false,
 		"__tetra_memrt_typed_owner_bind_v1": false,
 	}
 	for _, relocation := range object.Relocs {

@@ -45,12 +45,12 @@ func (g *Graph) AddFact(f Fact) (FactID, error) {
 	}
 	inferredCostClass := f.CostClass == ""
 	if inferredCostClass {
-		f.CostClass = inferCostClass(f)
+		f.CostClass = inferCostClass(&f)
 	}
 	if inferredCostClass && f.CostClass == CostDynamicCheckRequired {
 		f.NormalBuildCheck = true
 	}
-	if err := g.validateFact(f); err != nil {
+	if err := g.validateFact(&f); err != nil {
 		return "", err
 	}
 	g.facts[f.ID] = cloneFact(f)
@@ -72,7 +72,7 @@ func (g *Graph) DeriveFact(parentID FactID, f Fact) (FactID, error) {
 		return "", fmt.Errorf("memoryfacts: parent fact_id %q does not exist", parentID)
 	}
 	f.ParentFactID = parentID
-	if isUnsafeUnknown(parent) && isSafeProvenance(f.ProvenanceClass) {
+	if isUnsafeUnknown(&parent) && isSafeProvenance(f.ProvenanceClass) {
 		return "", fmt.Errorf(
 			"memoryfacts: unsafe_unknown fact %q cannot derive %s",
 			parentID,
@@ -145,7 +145,7 @@ func (g *Graph) AttachLoweringStorage(
 	if strings.TrimSpace(artifactID) != "" {
 		f.LoweredArtifactID = artifactID
 	}
-	if err := g.validateFact(f); err != nil {
+	if err := g.validateFact(&f); err != nil {
 		return err
 	}
 	g.facts[factID] = f
@@ -164,9 +164,9 @@ func (g *Graph) MarkValidated(factID FactID, validatorName string) error {
 	f.ValidatorName = validatorName
 	if f.CostClass == CostInstrumentationOnly &&
 		zeroCostValidationRequiredClaim(f.Claim) {
-		f.CostClass = inferCostClass(f)
+		f.CostClass = inferCostClass(&f)
 	}
-	if err := g.validateFact(f); err != nil {
+	if err := g.validateFact(&f); err != nil {
 		return err
 	}
 	g.facts[factID] = f
@@ -198,14 +198,14 @@ func (g *Graph) Validate() error {
 	}
 	for _, id := range g.order {
 		f := g.facts[id]
-		if err := g.validateFact(f); err != nil {
+		if err := g.validateFact(&f); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (g *Graph) validateFact(f Fact) error {
+func (g *Graph) validateFact(f *Fact) error {
 	if f.ID == "" {
 		return fmt.Errorf("memoryfacts: fact_id is required")
 	}
@@ -217,7 +217,7 @@ func (g *Graph) validateFact(f Fact) error {
 				f.ParentFactID,
 			)
 		}
-		if isUnsafeUnknown(parent) && isSafeProvenance(f.ProvenanceClass) {
+		if isUnsafeUnknown(&parent) && isSafeProvenance(f.ProvenanceClass) {
 			return fmt.Errorf(
 				"memoryfacts: unsafe_unknown fact %q cannot derive %s",
 				f.ParentFactID,
@@ -475,7 +475,7 @@ func (g *Graph) validateFact(f Fact) error {
 	return validateReleaseFact(f)
 }
 
-func islandBackedFact(f Fact) bool {
+func islandBackedFact(f *Fact) bool {
 	return strings.TrimSpace(f.IslandID) != "" ||
 		f.StoragePlan == StorageExplicitIsland ||
 		f.ActualLoweringStorage == StorageExplicitIsland

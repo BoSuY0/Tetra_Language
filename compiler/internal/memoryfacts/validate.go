@@ -1,6 +1,6 @@
 package memoryfacts
 
-func isUnsafeUnknown(f Fact) bool {
+func isUnsafeUnknown(f *Fact) bool {
 	return f.ProvenanceClass == ProvenanceUnsafeUnknown ||
 		f.UnsafeClass == UnsafeUnknown
 }
@@ -20,7 +20,7 @@ func hasSafeProvenanceFromUnsafeUnknown(
 	return isSafeProvenance(provenance) && unsafe == UnsafeUnknown
 }
 
-func requiresLoweredArtifact(f Fact) bool {
+func requiresLoweredArtifact(f *Fact) bool {
 	return RowRequiresArtifact(
 		string(f.StoragePlan),
 		string(f.ActualLoweringStorage),
@@ -56,7 +56,7 @@ func knownCostClass(class CostClass) bool {
 	return KnownCostClass(string(class))
 }
 
-func inferCostClass(f Fact) CostClass {
+func inferCostClass(f *Fact) CostClass {
 	if ZeroCostValidationRequiredClaim(f.Claim) && f.ValidationState != ValidationPass {
 		if isUnsafeUnknown(f) {
 			return CostConservativeFallback
@@ -96,7 +96,7 @@ func capMemDisallowedProofClaim(
 	return CapMemDisallowedProofClaim(claim, validatorName, reason)
 }
 
-func zeroCostProvenClaimDisallowed(f Fact) bool {
+func zeroCostProvenClaimDisallowed(f *Fact) bool {
 	return ZeroCostProvenClaimDisallowed(
 		f.Claim,
 		string(f.CostClass),
@@ -110,7 +110,7 @@ func zeroCostValidationRequiredClaim(claim string) bool {
 	return ZeroCostValidationRequiredClaim(claim)
 }
 
-func factClaimLevelForCost(f Fact) string {
+func factClaimLevelForCost(f *Fact) string {
 	switch f.ValidationState {
 	case ValidationPass:
 		return string(ClaimValidated)

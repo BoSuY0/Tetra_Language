@@ -27,12 +27,10 @@ func (s *releaseDataflowBoundaryV1) setGlobalOwnedInoutBoundaryV10(
 func (s *releaseDataflowBoundaryV1) globalOwnedWritebackAssignmentV10(
 	stmt *frontend.AssignStmt,
 ) bool {
-	name := exprNameForInoutV2(stmt.Target)
-	typeName := s.inoutTypes[name]
-	if typeName == "" {
-		typeName = s.localTypes[name]
-	}
-	return s.globalOwnedInoutV10[name] && stmt.CompoundValue == nil &&
+	_, typeName, target := globalOwnedAssignmentTargetV12(
+		stmt.Target, s.globalOwnedInoutV10, s.inoutTypes, s.localTypes, s.types,
+	)
+	return target && stmt.CompoundValue == nil &&
 		globalFreshProducerV10(stmt.Value, typeName, s.funcs, s.types,
 			s.module, s.imports, false)
 }

@@ -18955,7 +18955,7 @@ func TestVerifyCollectionInstructionV1(t *testing.T) {
 					Instrs: []ir.IRInstr{test.instr},
 				},
 				0,
-				test.instr,
+				&test.instr,
 			)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("verify = %v, want %q", err, test.want)

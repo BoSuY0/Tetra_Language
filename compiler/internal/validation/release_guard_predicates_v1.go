@@ -28,7 +28,9 @@ type releaseGuardPredicateV1 struct {
 // numbering. Only a contiguous prefix that skips this exact release qualifies.
 func releaseGuardPredicatesV1(fn ir.IRFunc) [][]releaseGuardPredicateV1 {
 	var events [][]releaseGuardPredicateV1
-	for index, instr := range fn.Instrs {
+	var labelUses map[int]int
+	for index := range fn.Instrs {
+		instr := &fn.Instrs[index]
 		if !instr.HasReleaseAuthorityV1() {
 			continue
 		}
@@ -43,19 +45,17 @@ func releaseGuardPredicatesV1(fn ir.IRFunc) [][]releaseGuardPredicateV1 {
 		var predicates []releaseGuardPredicateV1
 		if index >= loads && after < len(fn.Instrs) && fn.Instrs[after].Kind == ir.IRLabel {
 			skip := fn.Instrs[after].Label
-			unique := true
-			for i, op := range fn.Instrs {
-				if i != after && op.Kind == ir.IRLabel && op.Label == skip {
-					unique = false
-					break
-				}
+			if labelUses == nil {
+				labelUses = releaseGuardLabelUsesV1(fn.Instrs)
 			}
+			// The label at after is one use; any other makes the skip ambiguous.
+			unique := labelUses[skip] == 1
 			for end := index - loads; unique && end >= 2; {
-				jump := fn.Instrs[end-1]
+				jump := &fn.Instrs[end-1]
 				if jump.Kind != ir.IRJmpIfZero || jump.Label != skip {
 					break
 				}
-				last := fn.Instrs[end-2]
+				last := &fn.Instrs[end-2]
 				predicate := releaseGuardPredicateV1{kind: last.Kind}
 				width := 0
 				switch {
@@ -83,4 +83,16 @@ func releaseGuardPredicatesV1(fn ir.IRFunc) [][]releaseGuardPredicateV1 {
 		events = append(events, predicates)
 	}
 	return events
+}
+
+// releaseGuardLabelUsesV1 counts, for each label number, the label
+// instructions that carry it.
+func releaseGuardLabelUsesV1(instrs []ir.IRInstr) map[int]int {
+	uses := map[int]int{}
+	for index := range instrs {
+		if instrs[index].Kind == ir.IRLabel {
+			uses[instrs[index].Label]++
+		}
+	}
+	return uses
 }

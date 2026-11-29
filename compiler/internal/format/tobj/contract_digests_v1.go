@@ -35,7 +35,7 @@ func ParseObjectContractKindSymbolV1(name string) (ObjectContractKindV1, bool) {
 		return 0, false
 	}
 	value, err := strconv.Atoi(name[len(prefix):])
-	if err != nil || value < 1 || value > 32 {
+	if err != nil || value < 1 || value > 33 {
 		return 0, false
 	}
 	return ObjectContractKindV1(value), true
@@ -127,6 +127,8 @@ var objectContractDigestHexV1 = map[ObjectContractKindV1]string{
 		"795224cafac97590a417fbebcc6416b4",
 	ObjectContractActorRuntimeIntegratedV1: "38ea284a797e1d724fdf0979aeef7248" +
 		"d69eee5df0d8c2b1a7c5de5a88b93510",
+	ObjectContractPrivacyCallABIV1: "ac4ea3a20d383be46fb7fee362c37266bffc9a3e" +
+		"3fb928a51863e238fd2663c9",
 }
 
 func objectContractDigestV1(target string, kind ObjectContractKindV1) ([32]byte, error) {

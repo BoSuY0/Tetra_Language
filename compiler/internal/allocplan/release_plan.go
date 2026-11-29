@@ -3,12 +3,12 @@ package allocplan
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -115,6 +115,10 @@ func ClonePlan(in *Plan) *Plan {
 					proof.Leaves[j].Guards = slices.Clone(proof.Leaves[j].Guards)
 				}
 				out.GuardedConsumeSourcesV2[i].ParamProof = &proof
+			}
+			if row.NamedNestedIslandV12 != nil {
+				fact := *row.NamedNestedIslandV12
+				out.GuardedConsumeSourcesV2[i].NamedNestedIslandV12 = &fact
 			}
 		}
 	}
@@ -553,11 +557,10 @@ func validateReleaseDropFlags(
 }
 
 func releasePlanDigestCanonical(plan ReleasePlanV1) (string, error) {
-	raw, err := json.Marshal(plan)
+	sum, err := jsonexact.SHA256("", &plan)
 	if err != nil {
 		return "", fmt.Errorf("allocplan release digest: %w", err)
 	}
-	sum := sha256.Sum256(raw)
 	return ReleasePlanDigestPrefixV1 + hex.EncodeToString(sum[:]), nil
 }
 

@@ -54,6 +54,7 @@ type InterfaceFunctionContractsV1 struct {
 	ReleaseABI               string `json:"release_abi,omitempty"`
 	OwnerTokenABI            string `json:"owner_token_abi,omitempty"`
 	MemoryCallABI            string `json:"memory_call_abi"`
+	PrivacyCallABI           string `json:"privacy_call_abi,omitempty"`
 	ActorRelationsABI        string `json:"actor_relations_abi"`
 	ActorRelationsSourceAPI  string `json:"actor_relations_source_api"`
 	ActorSystemMessageSchema string `json:"actor_system_message_schema"`
@@ -67,11 +68,13 @@ type InterfaceFunctionContractsV1 struct {
 }
 
 type InterfaceFunctionContractV1 struct {
-	Name                 string                   `json:"name"`
-	Digest               string                   `json:"digest"`
-	RequiresMemDomain    bool                     `json:"requires_mem_domain"`
-	LogicalCallABIDigest string                   `json:"logical_call_abi_digest,omitempty"`
-	Contract             model.FunctionContractV1 `json:"contract"`
+	Name                   string                   `json:"name"`
+	Digest                 string                   `json:"digest"`
+	RequiresMemDomain      bool                     `json:"requires_mem_domain"`
+	RequiresPrivacyContext bool                     `json:"requires_privacy_context,omitempty"`
+	PrivacyCallABIContract string                   `json:"privacy_call_abi_contract,omitempty"`
+	LogicalCallABIDigest   string                   `json:"logical_call_abi_digest,omitempty"`
+	Contract               model.FunctionContractV1 `json:"contract"`
 }
 
 func EncodeInterfaceContractBlock(report InterfaceFunctionContractsV1) ([]byte, error) {
@@ -207,6 +210,7 @@ func ValidateInterfaceContractBlock(
 		)
 	}
 	seen := map[string]struct{}{}
+	requiresPrivacyReport := false
 	for _, fn := range report.Functions {
 		if strings.TrimSpace(fn.Name) == "" {
 			return fmt.Errorf("interface contract function name is empty")
@@ -236,6 +240,7 @@ func ValidateInterfaceContractBlock(
 			return fmt.Errorf("interface contract %q: %w", fn.Name, err)
 		}
 		requiresMemDomain := functionContractRequiresMemoryDomain(fn.Contract)
+		requiresPrivacyContext := functionContractRequiresPrivacyContext(fn.Contract)
 		if fn.RequiresMemDomain != requiresMemDomain {
 			return fmt.Errorf(
 				"interface contract %q requires_mem_domain = %t, want %t from normalized effects",
@@ -244,11 +249,37 @@ func ValidateInterfaceContractBlock(
 				requiresMemDomain,
 			)
 		}
-		if requiresMemDomain {
+		if fn.RequiresPrivacyContext != requiresPrivacyContext {
+			return fmt.Errorf(
+				("interface contract %q requires_privacy_context = %t, want %t " +
+					"from normalized effects"),
+				fn.Name,
+				fn.RequiresPrivacyContext,
+				requiresPrivacyContext,
+			)
+		}
+		if requiresPrivacyContext {
+			requiresPrivacyReport = true
+			if fn.PrivacyCallABIContract != callabi.PrivacyCallABIContractDigestV1 {
+				return fmt.Errorf(
+					"interface contract %q privacy CallABI contract %q, want %q",
+					fn.Name,
+					fn.PrivacyCallABIContract,
+					callabi.PrivacyCallABIContractDigestV1,
+				)
+			}
+		} else if fn.PrivacyCallABIContract != "" {
+			return fmt.Errorf(
+				"interface contract %q carries privacy CallABI metadata without privacy",
+				fn.Name,
+			)
+		}
+		if requiresMemDomain || requiresPrivacyContext {
 			expected, err := callabi.DeriveLogicalCallABIDigestV3(
 				callabi.LogicalCallABIRequestV3{
 					FunctionContractDigest: fn.Digest,
-					RequiresMemDomain:      true,
+					RequiresMemDomain:      requiresMemDomain,
+					RequiresPrivacyContext: requiresPrivacyContext,
 				},
 			)
 			if err != nil {
@@ -264,10 +295,22 @@ func ValidateInterfaceContractBlock(
 			}
 		} else if fn.LogicalCallABIDigest != "" {
 			return fmt.Errorf(
-				"interface contract %q carries logical CallABI digest without normalized 'mem' effect",
+				("interface contract %q carries logical CallABI digest without normalized " +
+					"'mem' or 'privacy' effect"),
 				fn.Name,
 			)
 		}
+	}
+	if requiresPrivacyReport {
+		if report.PrivacyCallABI != callabi.PrivacyCallABIContractDigestV1 {
+			return fmt.Errorf(
+				"interface privacy CallABI %q, want %q",
+				report.PrivacyCallABI,
+				callabi.PrivacyCallABIContractDigestV1,
+			)
+		}
+	} else if report.PrivacyCallABI != "" {
+		return fmt.Errorf("interface carries privacy CallABI without a privacy function")
 	}
 	return validateInterfaceReleaseContract(report)
 }
@@ -374,6 +417,7 @@ func canonicalInterfaceContractReport(
 		ReleaseABI:                    strings.TrimSpace(report.ReleaseABI),
 		OwnerTokenABI:                 strings.TrimSpace(report.OwnerTokenABI),
 		MemoryCallABI:                 strings.TrimSpace(report.MemoryCallABI),
+		PrivacyCallABI:                strings.TrimSpace(report.PrivacyCallABI),
 		ActorRelationsABI:             strings.TrimSpace(report.ActorRelationsABI),
 		ActorRelationsSourceAPI:       strings.TrimSpace(report.ActorRelationsSourceAPI),
 		ActorSystemMessageSchema:      strings.TrimSpace(report.ActorSystemMessageSchema),
@@ -508,6 +552,15 @@ func interfaceContractBlockMarkers(schema string) (string, string) {
 func functionContractRequiresMemoryDomain(contract model.FunctionContractV1) bool {
 	for _, effect := range contract.Effects {
 		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
+func functionContractRequiresPrivacyContext(contract model.FunctionContractV1) bool {
+	for _, effect := range contract.Effects {
+		if effect == "privacy" {
 			return true
 		}
 	}

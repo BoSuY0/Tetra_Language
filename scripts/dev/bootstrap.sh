@@ -5,6 +5,9 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
+# Match the build settings accepted by the standalone runtime trust manifest.
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
+
 release_artifact="tetra.release.v0_4_0.bootstrap-binaries.v1"
 
 usage() {
@@ -36,7 +39,7 @@ case "$(go env GOOS)" in
   windows) exe=".exe" ;;
 esac
 
-go build -o "./tetra${exe}" ./cli/cmd/tetra
+go build -buildvcs=false -o "./tetra${exe}" ./cli/cmd/tetra
 cp "./tetra${exe}" "./t${exe}"
 echo "Built: ./tetra${exe} ./t${exe}"
 echo "Artifact: $release_artifact"

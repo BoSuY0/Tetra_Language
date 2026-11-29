@@ -2,6 +2,7 @@ package surface2frame_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -10,8 +11,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"tetra_language/compiler"
+	"tetra_language/internal/evidencestop"
 	frame "tetra_language/internal/surface2frame"
 )
 
@@ -334,11 +337,15 @@ func compileAndRunPacket(t *testing.T, sourcePathHint, source string) []byte {
 	}); err != nil {
 		t.Fatalf("build compiled Tetra packet producer: %v", err)
 	}
-	cmd := exec.Command(out)
-	raw, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("run compiled Tetra packet producer: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, out)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := evidencestop.Run(cmd); err != nil {
+		t.Fatalf("run compiled Tetra packet producer: %v; stderr: %s", err, stderr.String())
 	}
+	raw := stdout.Bytes()
 	if len(raw) == 0 {
 		t.Fatal("compiled Tetra packet producer emitted no bytes")
 	}

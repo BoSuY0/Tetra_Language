@@ -96,7 +96,7 @@ func ValidateLinuxX64ObjectsV1(objects []*tobj.Object) error {
 		return err
 	}
 	for _, object := range objects {
-		if _, err := tobj.MarshalObject(object); err != nil {
+		if err := tobj.ValidateObject(object); err != nil {
 			return fmt.Errorf("EXECOBJ1004 invalid TOBJ v9 provider: %w", err)
 		}
 	}
@@ -216,13 +216,20 @@ func validateRuntimeGlobalInitialImageV1(data []byte) error {
 	return nil
 }
 
+// zeroBlockV1 is what allZeroV1 compares against, one block at a time.
+var zeroBlockV1 [4096]byte
+
+// allZeroV1 reports whether every byte of value is zero. The initial image of
+// the runtime global is megabytes of zeros and is checked on every build, so
+// the check compares whole blocks instead of single bytes.
 func allZeroV1(value []byte) bool {
-	for _, item := range value {
-		if item != 0 {
+	for len(value) > len(zeroBlockV1) {
+		if !bytes.Equal(value[:len(zeroBlockV1)], zeroBlockV1[:]) {
 			return false
 		}
+		value = value[len(zeroBlockV1):]
 	}
-	return true
+	return bytes.Equal(value, zeroBlockV1[:len(value)])
 }
 
 func validateProviderObjectV1(

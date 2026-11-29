@@ -405,6 +405,10 @@ check_docs_manifest() {
 }
 
 check_safety_readiness() {
+  if [[ "${canonical_go_suite_passed:-false}" != true ]]; then
+    echo "safety readiness requires a passed canonical Go suite in this run" >&2
+    return 1
+  fi
   ./tetra features --format=json >"$report_dir/safety-features.json"
   go run ./tools/cmd/validate-safety-readiness \
     --features "$report_dir/safety-features.json" \
@@ -412,9 +416,7 @@ check_safety_readiness() {
     --ownership-spec docs/spec/runtime/ownership_v1.md \
     --effects-spec docs/spec/runtime/effects_capabilities_privacy_v1.md \
     --out "$report_dir/safety-readiness.json" || return 1
-  go test ./compiler/... -run \
-    'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|'\
-'Privacy|Consent|Budget|MMIO|Mem' -count=1 || return 1
+  echo "Safety Go tests passed in the canonical Go stage."
 }
 
 line_list_contains_exact() {
@@ -1098,19 +1100,35 @@ if [[ "$json_only" != true ]]; then
   printf 'report_dir: %s\n\n' "$report_dir"
 fi
 
-run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
-  TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... \
-  ./cli/... ./tools/... -count=1 -timeout=20m
+if [[ "$mode" == "quick" ]]; then
+  if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]; then
+    run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+      TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF \
+      GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+      go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+  else
+    run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+      TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF \
+      GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+      go run ./tools/cmd/go-shard --out "$report_dir/go-shard" \
+      ./... ./compiler/... ./cli/... ./tools/...
+  fi
+else
+  run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
+    TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh
+fi
+# This is the first stage. A later safety report can reuse its complete Go
+# coverage only if this invocation passed the canonical suite.
+canonical_go_suite_passed=false
+if [[ "$mode" != "quick" && "$failed_count" -eq 0 ]]; then
+  canonical_go_suite_passed=true
+fi
+readonly canonical_go_suite_passed
 run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers
 run_step "bounds proof blocker suite" check_bounds_proof_blockers
 run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate
 run_step "RAM contract fuzz oracle artifact gate" check_ram_contract_fuzz_oracle_gate
 run_step "host leak blocker suite" check_host_leak_blockers
-
-if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
-  run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
-    TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF bash scripts/ci/test.sh
-fi
 
 run_step "bootstrap" bash scripts/dev/bootstrap.sh
 run_step "version preflight" check_release_version

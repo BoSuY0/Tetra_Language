@@ -3,12 +3,12 @@ package model
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
+	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
@@ -318,7 +318,50 @@ func validatePrivacyValueContractV1(
 	return nil
 }
 
+// A purpose mask is 256 bits in lowercase hex. Only the low 24 bits of its
+// first 64-bit word may be set: hex digits 10 to 15.
+const (
+	privacyPurposeMaskDigitsV1     = 64
+	privacyPurposeMaskFirstDigitV1 = 10
+	privacyPurposeMaskEndDigitV1   = 16
+)
+
 func validatePrivacyPurposeMaskV1(mask string) error {
+	if validPrivacyPurposeMaskV1(mask) {
+		return nil
+	}
+	return privacyPurposeMaskErrorV1(mask)
+}
+
+// validPrivacyPurposeMaskV1 rules on the digits of mask directly. It accepts
+// exactly the masks for which privacyPurposeMaskErrorV1 finds no fault.
+func validPrivacyPurposeMaskV1(mask string) bool {
+	// Nearly every mask the checker joins is the mask of all production
+	// purposes, and the digit check below accepts that one.
+	if mask == PrivacyAllProductionPurposesV1 {
+		return true
+	}
+	if len(mask) != privacyPurposeMaskDigitsV1 {
+		return false
+	}
+	for index := 0; index < len(mask); index++ {
+		digit := mask[index]
+		if index < privacyPurposeMaskFirstDigitV1 || index >= privacyPurposeMaskEndDigitV1 {
+			if digit != '0' {
+				return false
+			}
+			continue
+		}
+		if (digit < '0' || digit > '9') && (digit < 'a' || digit > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// privacyPurposeMaskErrorV1 is the full check of a purpose mask. It names the
+// fault of a mask that validPrivacyPurposeMaskV1 refused.
+func privacyPurposeMaskErrorV1(mask string) error {
 	if len(mask) != 64 || strings.ToLower(mask) != mask {
 		return fmt.Errorf("purpose mask %q is not lowercase 256-bit hex", mask)
 	}
@@ -342,15 +385,31 @@ func IntersectPrivacyPurposeMasksV1(left, right string) (string, error) {
 	if err := validatePrivacyPurposeMaskV1(left); err != nil {
 		return "", err
 	}
+	// A mask equal to an accepted mask needs no second ruling.
+	if left == right {
+		return left, nil
+	}
 	if err := validatePrivacyPurposeMaskV1(right); err != nil {
 		return "", err
 	}
-	leftBytes, _ := hex.DecodeString(left)
-	rightBytes, _ := hex.DecodeString(right)
-	for index := range leftBytes {
-		leftBytes[index] &= rightBytes[index]
+	// Both masks are lowercase hex of one length, so the intersection is the
+	// intersection of their digits.
+	const digits = "0123456789abcdef"
+	var out [privacyPurposeMaskDigitsV1]byte
+	for index := range out {
+		leftDigit := privacyHexDigitValueV1(left[index])
+		rightDigit := privacyHexDigitValueV1(right[index])
+		out[index] = digits[leftDigit&rightDigit]
 	}
-	return hex.EncodeToString(leftBytes), nil
+	return string(out[:]), nil
+}
+
+// privacyHexDigitValueV1 is the value of a lowercase hex digit.
+func privacyHexDigitValueV1(digit byte) byte {
+	if digit <= '9' {
+		return digit - '0'
+	}
+	return digit - 'a' + 10
 }
 
 func bindFunctionPrivacyDigestV1(
@@ -365,9 +424,11 @@ func bindFunctionPrivacyDigestV1(
 	return summary, nil
 }
 
-func functionPrivacySummaryDigestV1(
+// canonicalFunctionPrivacySummaryV1 returns summary in the form its digest
+// covers.
+func canonicalFunctionPrivacySummaryV1(
 	summary FunctionPrivacySummaryV1,
-) (string, error) {
+) FunctionPrivacySummaryV1 {
 	canonical := cloneFunctionPrivacySummaryV1(summary)
 	canonical.Digest = ""
 	for i := range canonical.Parameters {
@@ -384,14 +445,18 @@ func functionPrivacySummaryDigestV1(
 		value.Flags = canonicalPrivacyFlagsV1(value.Flags)
 		value.ParameterSources = canonicalPrivacyParameterSourcesV1(value.ParameterSources)
 	}
-	raw, err := json.Marshal(canonical)
+	return canonical
+}
+
+func functionPrivacySummaryDigestV1(
+	summary FunctionPrivacySummaryV1,
+) (string, error) {
+	canonical := canonicalFunctionPrivacySummaryV1(summary)
+	sum, err := jsonexact.SHA256("tetra.semantic.function-privacy-summary.v1\x00", &canonical)
 	if err != nil {
 		return "", fmt.Errorf("encode privacy summary: %w", err)
 	}
-	h := sha256.New()
-	h.Write([]byte("tetra.semantic.function-privacy-summary.v1\x00"))
-	h.Write(raw)
-	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 func cloneFunctionPrivacySummaryV1(

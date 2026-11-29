@@ -9,8 +9,9 @@ import (
 )
 
 type linuxX64EntryCallABIV3 struct {
-	paramSlots int
-	binding    *callabi.MemoryDomainBindingV1
+	paramSlots      int
+	binding         *callabi.MemoryDomainBindingV1
+	requiresPrivacy bool
 }
 
 func resolveLinuxX64EntryCallABIV3(
@@ -39,8 +40,13 @@ func resolveLinuxX64EntryCallABIV3(
 	if entry == nil || !entry.HasSignature || entry.ParamSlots == 0 {
 		return linuxX64EntryCallABIV3{}, nil
 	}
-	if entry.ParamSlots != callabi.LinuxX64MemoryBindingSlotCountV3 ||
-		entry.ReturnSlots != 1 {
+	requiresMemDomain := entry.ParamSlots == callabi.LinuxX64MemoryBindingSlotCountV3 ||
+		entry.ParamSlots == callabi.LinuxX64MemoryBindingSlotCountV3+
+			callabi.LinuxX64PrivacyContextSlotCountV3
+	requiresPrivacy := entry.ParamSlots == callabi.LinuxX64PrivacyContextSlotCountV3 ||
+		entry.ParamSlots == callabi.LinuxX64MemoryBindingSlotCountV3+
+			callabi.LinuxX64PrivacyContextSlotCountV3
+	if (!requiresMemDomain && !requiresPrivacy) || entry.ReturnSlots != 1 {
 		return linuxX64EntryCallABIV3{}, fmt.Errorf(
 			"entry symbol %q has incompatible signature params=%d returns=%d",
 			mainName,
@@ -71,7 +77,8 @@ func resolveLinuxX64EntryCallABIV3(
 		callabi.LinuxX64CallABIRequestV3{
 			ResultValueSlots:              1,
 			OwnerTokens:                   owners,
-			RequiresMemDomain:             true,
+			RequiresMemDomain:             requiresMemDomain,
+			RequiresPrivacyContext:        requiresPrivacy,
 			LogicalFunctionContractDigest: entry.ContractDigestString(),
 		},
 	)
@@ -88,12 +95,16 @@ func resolveLinuxX64EntryCallABIV3(
 			mainName,
 		)
 	}
-	binding := &callabi.MemoryDomainBindingV1{
-		DomainHandle:       runtimeabi.MemoryProcessRootDomainHandleV2,
-		AllocatorAuthority: runtimeabi.MemoryProcessRootAllocatorAuthorityV1,
+	var binding *callabi.MemoryDomainBindingV1
+	if requiresMemDomain {
+		binding = &callabi.MemoryDomainBindingV1{
+			DomainHandle:       runtimeabi.MemoryProcessRootDomainHandleV2,
+			AllocatorAuthority: runtimeabi.MemoryProcessRootAllocatorAuthorityV1,
+		}
 	}
 	return linuxX64EntryCallABIV3{
-		paramSlots: callabi.LinuxX64MemoryBindingSlotCountV3,
-		binding:    binding,
+		paramSlots:      entry.ParamSlots,
+		binding:         binding,
+		requiresPrivacy: requiresPrivacy,
 	}, nil
 }

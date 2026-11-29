@@ -125,6 +125,15 @@ func main() {
 		"release-notes",
 		"release notes file to validate against the actor capability manifest",
 	)
+	reconcile := flag.Bool(
+		"reconcile",
+		false,
+		"cross-check the Actor task/report registries with the manifest and roadmap graph",
+	)
+	taskRegistry := flag.String("task-registry", "", "Actor task registry (default: repo)")
+	reportRegistry := flag.String("report-registry", "", "Actor report registry (default: repo)")
+	graph := flag.String("graph", "", "roadmap task graph (default: newest under release)")
+	out := flag.String("out", "", "write the reconciliation summary JSON (not under reports/)")
 	flag.Parse()
 	if *manifestPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --manifest is required")
@@ -140,6 +149,40 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if !*reconcile {
+		return
+	}
+	os.Exit(runReconcile(reconcileOptions{
+		Root:               *root,
+		ManifestPath:       *manifestPath,
+		TaskRegistryPath:   *taskRegistry,
+		ReportRegistryPath: *reportRegistry,
+		GraphPath:          *graph,
+	}, *out))
+}
+
+// runReconcile prints issues to stderr and returns the process exit code.
+func runReconcile(options reconcileOptions, out string) int {
+	summary, err := reconcileActorContracts(options)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if out != "" {
+		if err := writeReconcileSummary(options.Root, out, summary); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	for _, issue := range summary.Issues {
+		fmt.Fprintln(os.Stderr, issue)
+	}
+	fmt.Printf("actor contract reconciliation: %s (%d issues)\n", summary.Verdict,
+		len(summary.Issues))
+	if summary.Verdict != "PASS" {
+		return 1
+	}
+	return 0
 }
 
 func validateActorCapabilitiesManifestFile(path, root string) error {

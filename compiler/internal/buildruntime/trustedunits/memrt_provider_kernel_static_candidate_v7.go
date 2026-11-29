@@ -17,18 +17,18 @@ const (
 )
 
 var kernelStaticFullProviderProjectionV7 = [32]byte{
-	0x19, 0x59, 0xed, 0x1e, 0x98, 0x63, 0xd6, 0x6c,
-	0x82, 0x51, 0x04, 0xd7, 0x87, 0xee, 0x8c, 0xc7,
-	0x44, 0x13, 0xff, 0x4f, 0x9e, 0x56, 0x33, 0xc1,
-	0xb2, 0xe0, 0x10, 0xde, 0xa6, 0xfc, 0xe5, 0xe6,
+	0x86, 0xd4, 0x18, 0xf3, 0xa3, 0x9d, 0x77, 0xa5,
+	0xf7, 0x7f, 0xcf, 0x73, 0x0d, 0xf4, 0x74, 0x04,
+	0x88, 0x2f, 0xed, 0x8f, 0x44, 0x69, 0x2f, 0x45,
+	0x62, 0x76, 0x32, 0x1a, 0x76, 0xad, 0x63, 0x24,
 }
 
 // These are the four pre-injection TOBJ identities from the current V1 producer,
 // in BuildRuntimeTrustedUnitsV1 order. A change to the predecessor producer
 // needs a distinct candidate rather than reusing generator version 7.
 var kernelStaticPredecessorWireSHA256V7 = [4]string{
-	"cbdbb4e427ebebfc3027390be8daf1838986059449aada204180b96bbd1dc211",
-	"1819c339072adec4673ceb2004489f311d3d9c8ddb6faa74201802944d20fc7c",
+	"cf0b9cfadcbdeac462e4c3551d65c7ad0189a4cca9afc62af99f57fa49f2a657",
+	"2b9103389c4613ca9b048fa48053506c6156b94f43fe95c04c71c831d1d8b482",
 	"1abcc267c8b5f0ca8b86a60856640965df601a7f16d1b947d1991e56cef818de",
 	"14eeb338b393a58b1e757786261c9c850ddec5012d5af8e55906fde18ef66803",
 }
@@ -135,7 +135,7 @@ func kernelStaticProviderPCFieldV7(
 		)
 	}
 	placed := unit.Object
-	if source == nil || len(source.Code) != 256632 || len(source.Code) < 94 ||
+	if source == nil || len(source.Code) != 258055 || len(source.Code) < 94 ||
 		!bytes.Equal(source.Code[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) ||
 		len(placed.Code) < 94 || !bytes.Equal(placed.Code[89:94], source.Code[89:94]) {
 		return 0, 0, fmt.Errorf("kernel static candidate V7: canonical source bridge changed")
@@ -152,7 +152,7 @@ func kernelStaticProviderPCFieldV7(
 		}
 		fieldReloc[at] = reloc
 	}
-	if len(fieldReloc) != 914 {
+	if len(fieldReloc) != 924 {
 		return 0, 0, fmt.Errorf("kernel static candidate V7: source relocation inventory changed")
 	}
 	seenReloc := make(map[int]bool, len(fieldReloc))
@@ -289,7 +289,7 @@ func kernelStaticProviderPCFieldV7(
 			work = append(work, next)
 		}
 	}
-	if len(seenInstruction) != 49381 || fields != 7475 || relocated != 914 ||
+	if len(seenInstruction) != 49524 || fields != 7652 || relocated != 924 ||
 		len(seenReloc) != len(fieldReloc) || changed != 1 {
 		return 0, 0, fmt.Errorf(
 			"kernel static candidate V7: source PC-relative inventory changed: instructions=%d fields=%d "+

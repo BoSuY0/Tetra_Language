@@ -118,6 +118,9 @@ func (b *builder) checkInoutReleaseBirthV1(stmt frontend.Stmt, binding ReleaseBi
 			supported = b.globalOwnedBareInoutV10(index)
 		}
 		if !supported {
+			supported = b.inoutGuardedEnumWritebackV13(index)
+		}
+		if !supported {
 			b.setReleaseError(
 				("%s: owned slice inout assignment to '%s' is unsupported until " +
 					"inout token sidecars and overwrite cleanup are available"),
@@ -148,7 +151,9 @@ func (p *cleanupPlanBuilder) markReleaseUsesAtSourceV1(
 	if p == nil || p.builder == nil || state == nil {
 		return
 	}
-	for _, op := range p.builder.ops {
+	ops := p.builder.ops
+	for position := range ops {
+		op := &ops[position]
 		if op.Source != source {
 			continue
 		}
@@ -252,6 +257,9 @@ func (b *builder) attachOwnedInoutReleaseV1(
 		}
 	}
 	if !supported {
+		leaves, supported = b.inoutGuardedEnumCallerLeavesV13(root, sig, index)
+	}
+	if !supported {
 		b.setReleaseError("plir: %s unsupported inout allocation layout", b.fn.Name)
 		return
 	}
@@ -341,6 +349,12 @@ func canonicalAggregateAliasUseV1(fn Function, birth Operation, binding ReleaseB
 				if len(op.Inputs) != 1 || len(op.Outputs) != 1 {
 					return false
 				}
+			case OpAllocIntent:
+				if !releaseDataflowIslandAggregateAliasAllocationV12(
+					fn, op, alias, binding,
+				) {
+					return false
+				}
 			case OpIndexLoad, OpIndexStore:
 				if len(op.Inputs) != 2 || op.Inputs[0] != alias {
 					return false
@@ -374,6 +388,11 @@ func (b *builder) aggregateParamReleaseClaimsV1(
 		leaves, supported = b.conditionalIslandResultLeavesV2(typeName, descriptorID)
 	}
 	if !supported {
+		if claims, exact := b.guardedStructArgumentClaimsV13(
+			name, typeName, descriptorID,
+		); exact {
+			return claims
+		}
 		path, leafType := b.consumedReleaseClaimV1(name, typeName)
 		return []aggregateParamReleaseClaimV1{{path, leafType, descriptorID, ""}}
 	}
@@ -452,8 +471,10 @@ func (b *builder) adoptAggregateReleaseLeavesV1(
 			b.bindAggregateReleaseAliasV1(path, arg)
 			continue
 		}
-		if !aliases && semantics.OwnedAllocationReturnMayAliasV1(sig,
-			semantics.OwnedAllocationLeafV1{Path: leaf.path, TypeName: leaf.typeName}, b.types) {
+		checkedLeaf := semantics.OwnedAllocationLeafV1{Path: leaf.path, TypeName: leaf.typeName}
+		if !aliases && semantics.OwnedAllocationReturnMayAliasV1(sig, checkedLeaf, b.types) &&
+			!(b.fn.CanonicalAggregateReleaseV1 &&
+				semantics.AggregateReturnLeafProvenFreshV17(sig, checkedLeaf, b.types)) {
 			b.setReleaseError(
 				"plir: %s release lifecycle unsupported: aggregate transfer (ambiguous return leaf %s)",
 				b.fn.Name, path,
@@ -804,7 +825,8 @@ func (b *builder) walkBareOwnedSliceInoutOverwriteV2(stmt *frontend.AssignStmt) 
 // the leaves it still owns and the new value installs the leaves its case
 // builds, which may be none at all.
 func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target string) bool {
-	if target == "" || strings.Contains(target, ".") || !b.fn.CanonicalAggregateReleaseV1 ||
+	if target == "" || strings.Contains(target, ".") && !b.guardedSumStructFieldTargetV16(target) ||
+		!b.fn.CanonicalAggregateReleaseV1 ||
 		b.releaseLifecycleQuarantinedV1() || exprPath(stmt.Value) == target {
 		return false
 	}
@@ -870,8 +892,7 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 			return true
 		}
 	}
-	if replacement, born := b.releaseBindingForValue(temporary); born &&
-		replacement.TypeName == b.typeNameForValuePath(target) {
+	if replacement := b.sumOverwriteReplacementV15(target, temporary); replacement != "" {
 		drop := func(path string) {
 			old, exists := b.releaseBindingForValue(path)
 			if !exists {
@@ -892,7 +913,7 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 			drop(target + "." + leaf.Path)
 		}
 		index := b.recordLocalAssignmentPath(target, temporary, stmt.At)
-		b.attachLocalMoveReleaseLifecycle(index, temporary, target)
+		b.attachLocalMoveReleaseLifecycle(index, replacement, target)
 		return true
 	}
 	source := exprPath(stmt.Value)
@@ -901,8 +922,15 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 			source = temporary
 		}
 	}
+	oldLeafDropped := false
+	if !nestedIslandNone {
+		b.dropInoutGuardedEnumRootV13(stmt, target)
+		oldLeafDropped = b.dropGuardedSumFieldCallRootV16(stmt, target)
+		oldLeafDropped = b.dropSumLocalCallRootV18(stmt, target) || oldLeafDropped
+	}
 	oldIslandDropped := false
 	activeIslandMoved := false
+	newLeafMoved := false
 	for _, leaf := range leaves {
 		path := target + "." + leaf.Path
 		if old, exists := b.releaseBindingForValue(path); exists {
@@ -922,6 +950,7 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 					ReleaseUses: []ReleaseUseV1{use},
 				})
 				oldIslandDropped = oldIslandDropped || nestedIslandNone
+				oldLeafDropped = true
 			}
 			delete(b.releaseBindingByValue, path)
 		}
@@ -933,6 +962,7 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 		if !found {
 			continue
 		}
+		newLeafMoved = true
 		index := b.recordLocalAssignmentPath(path, input, stmt.At)
 		if !releaseOperationValueMatches(binding.ValueID, input) {
 			b.bindAggregateReleaseAliasV1(path, input)
@@ -969,6 +999,12 @@ func (b *builder) walkSumReleaseOverwriteV1(stmt *frontend.AssignStmt, target st
 			Inputs: []string{temporary}, Outputs: []string{target},
 			Note: nestedIslandZeroRootRebindNoteV2,
 		})
+	}
+	if !nestedIslandNone && !newLeafMoved {
+		b.finishSumOverwriteNoLeafV18(stmt, target, temporary, oldLeafDropped)
+		if b.releaseErr != nil {
+			return true
+		}
 	}
 	b.recordOwnedStringEmptySuccessorV8(stmt, target)
 	return true
@@ -1043,6 +1079,9 @@ func (b *builder) attachNestedIslandActiveMoveV2(
 func (b *builder) nestedIslandActiveRebindInputV2(
 	typeName string, expr frontend.Expr,
 ) string {
+	if direct := b.directIslandEnumActiveRebindInputV13(typeName, expr); direct != "" {
+		return direct
+	}
 	outer := b.types[typeName]
 	if outer == nil || outer.Kind != semantics.TypeOptional || outer.SlotCount != 3 {
 		return ""

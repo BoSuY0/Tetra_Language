@@ -180,10 +180,11 @@ func TestRangePreheaderDropReleaseUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "range-preheader-proof", `
+	parallelSoakV13(t)
+	binaryPath, err := buildBlockLocalSource(t, "range-preheader-proof", soakSourceV19(`
 func trips(b: Bool) -> Int:
     if b:
-        return 2000000
+        return {{SOAK_ROUNDS}}
     return 1
 
 func main() -> Int
@@ -196,16 +197,16 @@ uses alloc, mem:
         a[0] = 7
         total = total + a[0]
         drop(a)
-    return total - 14000000
-`)
+    return total - {{SOAK_ROUNDS}} * 7
+`))
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(range preheader pressure): %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 

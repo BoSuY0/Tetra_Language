@@ -33,6 +33,7 @@ type closureEnvironmentV7 struct {
 	borrowed          []*closureSourceV7
 	owned             bool
 	borrowedResources bool
+	islandCapture     bool
 }
 
 type closureSourceV7 struct {
@@ -179,10 +180,11 @@ func (p *closureProgramV7) function(file *frontend.FileAST, fn *frontend.FuncDec
 	if params == nil {
 		params = c.erasedParametersV8(fn)
 	}
+	closureDefaultBorrowErasedParamsV18(fn, params)
 	for i, param := range fn.Params {
 		local := closureLocalV7{typ: param.Type, mutable: param.Ownership == "inout",
 			env: params[i], owned: param.Ownership == "consume"}
-		if closureResourceTypeV7(param.Type) {
+		if closureResourceTypeV7(param.Type) || c.closureManagedCaptureV12(param.Type) {
 			local.borrowed = param.Ownership == "borrow" || param.Ownership == "inout"
 			local.source = &closureSourceV7{name: param.Name}
 			local.roots = []*closureSourceV7{local.source}
@@ -204,6 +206,11 @@ func (p *closureProgramV7) function(file *frontend.FileAST, fn *frontend.FuncDec
 		c.locals[param.Name] = local
 		c.managed = c.managed || local.env != nil
 	}
+	staged, err := c.normalizeClosureObservationsV12(fn.Body)
+	if err != nil {
+		return nil, err
+	}
+	fn.Body = staged
 	if err := c.statements(fn.Body); err != nil {
 		return nil, err
 	}
@@ -310,11 +317,20 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 				if local.owned {
 					local.roots = []*closureSourceV7{local.source}
 				} else {
-					local.borrowed, local.roots = c.borrowedSource(s.Value)
+					if borrowed, roots, handled := c.closureDirectResourceViewV12(
+						s.Value, typ, s.Mutable,
+					); handled {
+						local.borrowed, local.roots = borrowed, roots
+					} else {
+						local.borrowed, local.roots = c.borrowedSource(s.Value)
+					}
 					if !local.borrowed {
 						local.roots = []*closureSourceV7{local.source}
 					}
 				}
+			} else if c.closureManagedCaptureV12(typ) {
+				local.source = &closureSourceV7{name: s.Name}
+				local.roots = []*closureSourceV7{local.source}
 			}
 			if env != nil || c.erasedStorageTypeV8(typ) {
 				local.source = &closureSourceV7{name: s.Name}
@@ -400,6 +416,12 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 				c.locals[id.Name] = local
 			}
 		case *frontend.AssignStmt:
+			if handled, err := c.closureCollectionAssignV12(s); handled {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			if handled, err := c.closureFieldAssignV10(s); handled {
 				if err != nil {
 					return err
@@ -460,6 +482,18 @@ func (c *closureContextV7) statements(stmts []frontend.Stmt) error {
 			if err := c.merge(branch); err != nil {
 				return err
 			}
+		case *frontend.MatchStmt:
+			if err := c.closureMatchStmtV12(s); err != nil {
+				return err
+			}
+		case *frontend.UnsafeStmt:
+			branch := c.branch()
+			if err := branch.statements(s.Body); err != nil {
+				return err
+			}
+			if err := c.merge(branch); err != nil {
+				return err
+			}
 		default:
 			if err := c.visitStatement(stmt); err != nil {
 				return err
@@ -504,6 +538,14 @@ func (c *closureContextV7) expression(expr frontend.Expr) (*closureEnvironmentV7
 			return nil, err
 		}
 		return env, nil
+	}
+	if env, handled, err := c.closureCollectionValueV12(expr); handled || err != nil {
+		return env, err
+	}
+	if match, ok := expr.(*frontend.MatchExpr); ok {
+		if env, handled, err := c.closureMatchExprV12(match); handled || err != nil {
+			return env, err
+		}
 	}
 	if handled, err := c.erasedStorageV8(expr); handled || err != nil {
 		return nil, err
@@ -554,7 +596,8 @@ func (c *closureContextV7) needsEnvironment(closure *frontend.ClosureExpr) bool 
 	for name := range c.capturePositions(closure) {
 		typ := c.locals[name].typ
 		if typ.Kind == frontend.TypeRefSlice || typ.Kind == frontend.TypeRefOptional ||
-			typ.Name == "str" || typ.Name == "String" {
+			typ.Kind == frontend.TypeRefFunction || typ.Name == "str" || typ.Name == "String" ||
+			c.closureManagedCaptureV12(typ) {
 			return true
 		}
 	}
@@ -650,7 +693,8 @@ func (c *closureContextV7) closure(
 		c.erasedGroupV8(signature) == nil {
 		return closure, nil, nil
 	}
-	if c.fn.Async || len(c.fn.TypeParams) != 0 || closure.Decl.Async ||
+	if c.fn.Async || len(c.fn.TypeParams) != 0 &&
+		!c.throwingClosureFrameGenericTemplateV12(closure, signature) || closure.Decl.Async ||
 		len(closure.Decl.TypeParams) != 0 || len(closure.Decl.SemanticClauses) != 0 {
 		return nil, nil, lifetimeDiagnosticf(closure.At,
 			"generic, async, or semantic-clause managed closures are unsupported")
@@ -682,6 +726,8 @@ func (c *closureContextV7) closure(
 	value := &frontend.StructLitExpr{
 		At: closure.At, Type: frontend.TypeRef{At: closure.At, Name: name},
 	}
+	nestedCaptures := map[string]*closureEnvironmentV7{}
+	islandCaptures := map[string]bool{}
 	for len(positions) != 0 {
 		capture, at, _ := firstCapture(positions)
 		delete(positions, capture)
@@ -694,17 +740,43 @@ func (c *closureContextV7) closure(
 			return nil, nil, lifetimeDiagnosticf(at,
 				"capture '%s' has no source lifetime proof after %s", capture, reason)
 		}
-		if local.env != nil || local.typ.Kind == frontend.TypeRefFunction ||
-			!closureCaptureDataTypeV7(local.typ) {
+		captureType := local.typ
+		managedResource := c.closureManagedCaptureV12(local.typ)
+		env.islandCapture = env.islandCapture ||
+			c.closureCaptureContainsIslandV12(local.typ, map[string]bool{})
+		islandCaptures[capture] = local.typ.Kind == frontend.TypeRefNamed &&
+			local.typ.Name == "island"
+		ownedResource := false
+		if local.env != nil {
+			if local.typ.Kind != frontend.TypeRefFunction || !local.env.owned ||
+				local.env.borrowedResources || local.borrowed {
+				return nil, nil, lifetimeDiagnosticf(at,
+					"nested closure capture '%s' requires a proved owned environment", capture)
+			}
+			if !closureNestedCaptureCallsOnlyV12(closure.Decl.Body, capture) {
+				return nil, nil, lifetimeDiagnosticf(at,
+					"nested closure capture '%s' supports direct borrowing calls only", capture)
+			}
+			captureType = closureEnvironmentRefV8(local.env, at)
+			nestedCaptures[capture] = local.env
+			env.islandCapture = env.islandCapture || local.env.islandCapture
+			managedResource, ownedResource = true, true
+		} else if local.typ.Kind == frontend.TypeRefFunction ||
+			(!closureCaptureDataTypeV7(local.typ) && !managedResource) {
 			return nil, nil, lifetimeDiagnosticf(at,
 				"managed closure capture '%s' needs a supported data-value release descriptor", capture)
 		}
-		if closureResourceTypeV7(local.typ) {
-			if !local.owned && !local.borrowed {
+		if managedResource {
+			if !local.owned && !local.borrowed && !ownedResource {
 				return nil, nil, lifetimeDiagnosticf(at,
 					"managed closure capture '%s' needs a proved owned source or borrowed source", capture)
 			}
-			if local.owned {
+			if (local.typ.Name == "island" || c.closureAggregateCaptureV12(local.typ)) &&
+				!local.owned && local.env == nil {
+				return nil, nil, lifetimeDiagnosticf(at,
+					"managed closure capture '%s' requires a proved owned aggregate source", capture)
+			}
+			if local.owned || ownedResource {
 				if c.loopRoots[local.source] {
 					return nil, nil, lifetimeDiagnosticf(at,
 						"owned capture '%s' in a loop requires a source born in that iteration", capture)
@@ -718,15 +790,18 @@ func (c *closureContextV7) closure(
 				env.borrowedResources = true
 			}
 		}
-		decl.Fields = append(decl.Fields, frontend.FieldDecl{At: at, Name: capture, Type: local.typ})
+		decl.Fields = append(decl.Fields, frontend.FieldDecl{At: at, Name: capture, Type: captureType})
 		value.Fields = append(value.Fields, frontend.StructFieldInit{At: at, Name: capture,
 			Value: &frontend.IdentExpr{At: at, Name: capture}})
 		env.captures = append(env.captures,
-			frontend.ClosureCapture{At: at, Name: capture, Type: local.typ})
-		if local.owned && closureResourceTypeV7(local.typ) {
+			frontend.ClosureCapture{At: at, Name: capture, Type: captureType})
+		if managedResource && (local.owned || ownedResource) {
 			local.unavailable = true
 			c.locals[capture] = local
 		}
+	}
+	if err := c.closureCollectionCaptureGatesV18(closure, env.captures); err != nil {
+		return nil, nil, err
 	}
 	if len(decl.Fields) == 0 {
 		decl.Fields = []frontend.FieldDecl{{At: closure.At, Name: "tag",
@@ -746,14 +821,17 @@ func (c *closureContextV7) closure(
 		Type: frontend.TypeRef{At: closure.At, Name: name}, Ownership: "borrow"}
 	invoke.Params = append([]frontend.ParamDecl{envParam}, explicitClosureParams(closure)...)
 	invoke.Body = cloneStmts(closure.Decl.Body, nil)
-	if err := visitClosureExprsV7(
-		reflect.ValueOf(invoke.Body), func(expr frontend.Expr) (frontend.Expr, error) {
-			return refuseNestedClosureV7(expr)
-		}); err != nil {
+	if err := rewriteNestedClosureCallsV12(invoke.Body, receiver, nestedCaptures); err != nil {
+		return nil, nil, err
+	}
+	if err := rewriteClosureCaptureFieldsV12(invoke.Body, receiver, islandCaptures); err != nil {
 		return nil, nil, err
 	}
 	var aliases []frontend.Stmt
 	for _, capture := range env.captures {
+		if nestedCaptures[capture.Name] != nil || islandCaptures[capture.Name] {
+			continue
+		}
 		aliases = append(aliases, &frontend.LetStmt{At: capture.At, Name: capture.Name,
 			Type: capture.Type, Value: &frontend.FieldAccessExpr{At: capture.At,
 				Base: &frontend.IdentExpr{At: capture.At, Name: receiver}, Field: capture.Name}})
@@ -834,6 +912,9 @@ func (c *closureContextV7) borrowedSource(expr frontend.Expr) (bool, []*closureS
 	if _, constant := expr.(*frontend.StringLitExpr); constant {
 		return true, nil
 	}
+	if borrowed, roots := c.closureIslandViewSourceV12(expr); borrowed {
+		return true, roots
+	}
 	if id, alias := expr.(*frontend.IdentExpr); alias {
 		local := c.locals[id.Name]
 		return local.borrowed, local.roots
@@ -909,6 +990,12 @@ func (c *closureContextV7) inferType(expr frontend.Expr) frontend.TypeRef {
 }
 
 func (c *closureContextV7) ownedSource(expr frontend.Expr, typ frontend.TypeRef) bool {
+	if owned, handled := c.closureOwnedSourceV12(expr, typ); handled {
+		return owned
+	}
+	if c.closureCollectionBirthV18(expr, typ) {
+		return true
+	}
 	if _, ok := expr.(*frontend.IdentExpr); ok {
 		// A plain resource alias does not prove a fresh owner birth or transfer.
 		return false
@@ -959,6 +1046,13 @@ func (p *closureProgramV7) lookup(file *frontend.FileAST, name string) *frontend
 }
 
 func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7, error) {
+	if c.closureObservationDispatchV12(call) {
+		c.managed = true
+		return nil, nil
+	}
+	if borrowed, _ := c.closureIslandViewSourceV12(call); borrowed {
+		return nil, nil
+	}
 	base := strings.SplitN(call.Name, ".", 2)[0]
 	if local := c.locals[base]; local.borrowResult {
 		if reason := c.sourceEnded(local.roots); reason != "" {
@@ -1002,6 +1096,9 @@ func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7,
 		if env != nil {
 			args[i] = env
 		}
+	}
+	if handled, err := c.closureEnumConstructorCallV12(call, args); handled {
+		return nil, err
 	}
 	if local := c.locals[call.Name]; local.env != nil || receiverEnv != nil {
 		if receiverEnv != nil {
@@ -1083,6 +1180,7 @@ func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7,
 			"managed closure boundary requires a checked source implementation; "+
 				"interface and intrinsic callable ABIs are not erased")
 	}
+	closureDefaultBorrowErasedParamsV18(fn, args)
 	if handled, env, err := c.erasedCallV8(fn, call, args); handled {
 		return env, err
 	}
@@ -1115,7 +1213,7 @@ func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7,
 			return nil, err
 		}
 		if env := args[i]; env != nil {
-			param := fn.Params[i]
+			param := closureDefaultBorrowParamV18(fn, i)
 			if param.Type.Kind != frontend.TypeRefFunction ||
 				(param.Ownership != "borrow" && param.Ownership != "consume") {
 				return nil, lifetimeDiagnosticf(call.At,
@@ -1148,6 +1246,7 @@ func (c *closureContextV7) call(call *frontend.CallExpr) (*closureEnvironmentV7,
 		copy.Public, copy.Synthetic = true, true
 		for i, env := range args {
 			copy.Params[i].Type = closureEnvironmentRefV8(env, copy.Params[i].At)
+			copy.Params[i].Ownership = closureDefaultBorrowParamV18(fn, i).Ownership
 		}
 		c.program.specializations[key] = copy
 		c.program.generated[file] = append(c.program.generated[file], copy)
@@ -1218,6 +1317,12 @@ func unsupportedClosureStatementV7(stmts []frontend.Stmt) frontend.Stmt {
 		case *frontend.WhileStmt:
 			bodies = [][]frontend.Stmt{s.Body}
 		case *frontend.ForRangeStmt:
+			bodies = [][]frontend.Stmt{s.Body}
+		case *frontend.MatchStmt:
+			for _, arm := range s.Cases {
+				bodies = append(bodies, arm.Body)
+			}
+		case *frontend.UnsafeStmt:
 			bodies = [][]frontend.Stmt{s.Body}
 		default:
 			return stmt

@@ -249,7 +249,8 @@ func validateAllocationLoweringWithProvenLoopCurrentV1(
 	seenRegion := map[string]map[string]bool{}
 	seenIsland := map[string]map[string]bool{}
 	for _, fn := range prog.Funcs {
-		for i, instr := range fn.Instrs {
+		for i := range fn.Instrs {
+			instr := &fn.Instrs[i]
 			switch instr.Kind {
 			case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
 				want, matchedName, ok := lookupStorageExpectation(expected[fn.Name], instr.Name)
@@ -470,10 +471,11 @@ type islandExpectation struct {
 }
 
 type islandLifetimeState struct {
-	idx    int
-	stack  []string
-	locals []string
-	freed  map[string]bool
+	idx                      int
+	stack                    []string
+	locals                   []string
+	freed                    map[string]bool
+	islandCollectionSlotsV12 map[string]string
 }
 
 type islandReturnSummary struct {
@@ -872,6 +874,7 @@ func stepExplicitIslandLifetimeState(
 	stack := append([]string(nil), cur.stack...)
 	locals := append([]string(nil), cur.locals...)
 	freed := cloneBoolMap(cur.freed)
+	islandCollectionSlotsV12 := cloneIslandCollectionSlotsV12(cur.islandCollectionSlotsV12)
 	branchConst := int32(0)
 	branchConstKnown := false
 	pop, push, ok := validationStackEffect(instr)
@@ -904,6 +907,12 @@ func stepExplicitIslandLifetimeState(
 	case ir.IRConstI32:
 		stack = append(stack, islandI32ConstTag(instr.Imm))
 	case ir.IRReturn:
+		if len(islandCollectionSlotsV12) != 0 {
+			return nil, fmt.Errorf(
+				"allocation lowering validation: %s returns with live Island collection authority",
+				fn.Name,
+			)
+		}
 		if err := calls.guardedParams[fn.Name].terminalV2(fn, cur); err != nil {
 			return nil, err
 		}
@@ -947,9 +956,25 @@ func stepExplicitIslandLifetimeState(
 		tag := explicitIslandHandleTag(fn.Name, cur.idx)
 		delete(freed, tag)
 		stack = append(rest, tag)
+	case ir.IRCollectionMakeV1:
+		popped, rest := popStackTags(stack, pop)
+		if tag := firstFreedIslandUse(popped, freed); tag != "" {
+			return nil, fmt.Errorf(
+				"allocation lowering validation: %s instruction %d collection allocation uses freed %s",
+				fn.Name,
+				cur.idx,
+				tag,
+			)
+		}
+		stack = append(rest, islandCollectionIdentityTagV12(fn.Name, cur.idx), "")
 	case ir.IRDropOwned:
 		// This proof annotation leaves the runtime operand unchanged. Keep
 		// its identity for the following physical release operation.
+		if err := validateIslandCollectionDropStateV12(
+			fn, cur.idx, instr, locals, islandCollectionSlotsV12,
+		); err != nil {
+			return nil, err
+		}
 	case ir.IRIslandFree:
 		popped, rest := popStackTags(stack, pop)
 		tag := firstExplicitIslandHandleTag(popped)
@@ -1068,7 +1093,7 @@ func stepExplicitIslandLifetimeState(
 			break
 		}
 		if instr.Local >= 0 && instr.Local < len(locals) {
-			locals[instr.Local] = firstIslandLifetimeValueTag(popped)
+			locals[instr.Local] = firstIslandOrCollectionValueTagV12(popped)
 		}
 	case ir.IRLoadLocal:
 		if instr.Local >= 0 && instr.Local < len(locals) {
@@ -1137,7 +1162,11 @@ func stepExplicitIslandLifetimeState(
 			for _, outcome := range outcomes {
 				next = append(next, islandLifetimeState{idx: cur.idx + 1,
 					stack:  append(append([]string(nil), rest...), outcome.tags...),
-					locals: append([]string(nil), locals...), freed: outcome.freed})
+					locals: append([]string(nil), locals...), freed: outcome.freed,
+					islandCollectionSlotsV12: cloneIslandCollectionSlotsV12(
+						islandCollectionSlotsV12,
+					),
+				})
 			}
 			return next, nil
 		}
@@ -1157,7 +1186,9 @@ func stepExplicitIslandLifetimeState(
 			}
 			tags[status] = islandI32ConstTag(0)
 			success := islandLifetimeState{idx: cur.idx + 1,
-				stack: append(append([]string(nil), rest...), tags...), locals: locals, freed: freed}
+				stack: append(append([]string(nil), rest...), tags...), locals: locals, freed: freed,
+				islandCollectionSlotsV12: islandCollectionSlotsV12,
+			}
 			failure := cloneIslandLifetimeState(success)
 			for _, result := range instr.IslandResultPlansV2 {
 				if tag := tags[result.Slot]; cur.freed[tag] {
@@ -1169,6 +1200,27 @@ func stepExplicitIslandLifetimeState(
 			return []islandLifetimeState{success, failure}, nil
 		}
 		stack = append(rest, tags...)
+	case ir.IRCollectionPutV1, ir.IRCollectionTakeV1:
+		nextStack, nextLocals, nextSlots, handled, err := stepIslandCollectionStateV12(
+			fn, cur.idx, instr, stack, locals, islandCollectionSlotsV12, freed, calls,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if handled {
+			stack, locals, islandCollectionSlotsV12 = nextStack, nextLocals, nextSlots
+			break
+		}
+		popped, rest := popStackTags(stack, pop)
+		if tag := firstFreedIslandUse(popped, freed); tag != "" {
+			return nil, fmt.Errorf(
+				"allocation lowering validation: %s instruction %d explicit island use after free via %s",
+				fn.Name,
+				cur.idx,
+				tag,
+			)
+		}
+		stack = pushEmptyTags(rest, push)
 	case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
 		ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked,
 		ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16,
@@ -1205,7 +1257,10 @@ func stepExplicitIslandLifetimeState(
 		}
 	}
 
-	next := islandLifetimeState{idx: cur.idx + 1, stack: stack, locals: locals, freed: freed}
+	next := islandLifetimeState{
+		idx: cur.idx + 1, stack: stack, locals: locals, freed: freed,
+		islandCollectionSlotsV12: islandCollectionSlotsV12,
+	}
 	switch instr.Kind {
 	case ir.IRJmp:
 		next.idx = labels[instr.Label]
@@ -1707,10 +1762,11 @@ func cloneBoolMap(in map[string]bool) map[string]bool {
 
 func cloneIslandLifetimeState(state islandLifetimeState) islandLifetimeState {
 	return islandLifetimeState{
-		idx:    state.idx,
-		stack:  append([]string(nil), state.stack...),
-		locals: append([]string(nil), state.locals...),
-		freed:  cloneBoolMap(state.freed),
+		idx:                      state.idx,
+		stack:                    append([]string(nil), state.stack...),
+		locals:                   append([]string(nil), state.locals...),
+		freed:                    cloneBoolMap(state.freed),
+		islandCollectionSlotsV12: cloneIslandCollectionSlotsV12(state.islandCollectionSlotsV12),
 	}
 }
 
@@ -1730,6 +1786,18 @@ func islandLifetimeStateKey(state islandLifetimeState) string {
 		b.WriteString(strconv.Itoa(i))
 		b.WriteByte('=')
 		b.WriteString(tag)
+		b.WriteByte(',')
+	}
+	b.WriteByte('|')
+	collectionKeys := make([]string, 0, len(state.islandCollectionSlotsV12))
+	for key := range state.islandCollectionSlotsV12 {
+		collectionKeys = append(collectionKeys, key)
+	}
+	sort.Strings(collectionKeys)
+	for _, key := range collectionKeys {
+		b.WriteString(key)
+		b.WriteByte('=')
+		b.WriteString(state.islandCollectionSlotsV12[key])
 		b.WriteByte(',')
 	}
 	b.WriteByte('|')
@@ -1776,7 +1844,8 @@ func buildStackCallSummariesIncremental(
 			queued[fn.Name] = true
 		}
 		seenCallee := map[string]bool{}
-		for _, instr := range fn.Instrs {
+		for i := range fn.Instrs {
+			instr := &fn.Instrs[i]
 			if instr.Kind != ir.IRCall || instr.Name == "" || seenCallee[instr.Name] {
 				continue
 			}
@@ -1828,7 +1897,8 @@ func summarizeStackCall(
 ) (stackCallSummary, bool) {
 	labels := map[int]int{}
 	stateCheckpoints := map[int]bool{}
-	for i, instr := range fn.Instrs {
+	for i := range fn.Instrs {
+		instr := &fn.Instrs[i]
 		if instr.Kind == ir.IRLabel {
 			labels[instr.Label] = i
 			stateCheckpoints[i] = true
@@ -1882,10 +1952,10 @@ func stepStackCallSummaryState(
 	labels map[int]int,
 	callSummaries map[string]stackCallSummary,
 ) ([]stackEscapeState, []string, bool) {
-	instr := fn.Instrs[cur.idx]
+	instr := &fn.Instrs[cur.idx]
 	stack := cur.stack
 	locals := cur.locals
-	pop, push, ok := validationStackEffect(instr)
+	pop, push, ok := validationStackEffectAt(instr)
 	if !ok {
 		return nil, nil, false
 	}
@@ -1899,7 +1969,7 @@ func stepStackCallSummaryState(
 			if instr.Kind == ir.IRStoreGlobal {
 				return nil, nil, false
 			}
-			retTags, ok := stackCallReturnTags(instr, popped, callSummaries)
+			retTags, ok := stackCallReturnTags(*instr, popped, callSummaries)
 			if !ok {
 				return nil, nil, false
 			}
@@ -2211,6 +2281,33 @@ func stackCallReturnTags(
 	popped []string,
 	summaries map[string]stackCallSummary,
 ) ([]string, bool) {
+	if instr.SurfaceTextIntrinsicV1 != nil {
+		if err := ir.ValidateSurfaceTextCallV1(instr); err != nil ||
+			len(popped) != instr.ArgSlots {
+			return nil, false
+		}
+		for poppedIndex, tag := range popped {
+			if tag == "" {
+				continue
+			}
+			sourceSlot := instr.ArgSlots - 1 - poppedIndex
+			if !ir.SurfaceTextArgumentSlotNoEscapeV1(instr, sourceSlot) {
+				return nil, false
+			}
+		}
+		tags := make([]string, instr.RetSlots)
+		for returnSlot := range tags {
+			sourceSlot, ok := ir.SurfaceTextInoutReturnSourceSlotV1(instr, returnSlot)
+			if !ok {
+				continue
+			}
+			poppedIndex := instr.ArgSlots - 1 - sourceSlot
+			if poppedIndex >= 0 && poppedIndex < len(popped) {
+				tags[returnSlot] = popped[poppedIndex]
+			}
+		}
+		return tags, true
+	}
 	tags := make([]string, instr.RetSlots)
 	summary, ok := summaries[instr.Name]
 	if !ok {

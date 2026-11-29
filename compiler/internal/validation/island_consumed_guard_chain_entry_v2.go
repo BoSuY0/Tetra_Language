@@ -28,8 +28,8 @@ func (c islandCallLifetimesV2) hasExplicitConsumedChainV2(function string) bool 
 	return false
 }
 
-// VerifyIslandConsumedParamEntryV2 verifies the final entry against the
-// explicit checked caller-source rows. It grants no call or cleanup authority.
+// VerifyIslandConsumedParamEntryV2 verifies the final entry against checked
+// caller-source rows. It grants no call or cleanup authority.
 func VerifyIslandConsumedParamEntryV2(plan *allocplan.Plan, fn ir.IRFunc) error {
 	if plan == nil {
 		return fmt.Errorf("allocation lowering validation: missing consumed Island plan")
@@ -55,13 +55,14 @@ func (c islandCallLifetimesV2) guardedConsumedChainEntryV2(
 		if source.CallTarget != fn.Name {
 			continue
 		}
-		if !source.ExplicitMemoryRuntimeV2 || source.ParamProof == nil ||
+		if !source.ExplicitMemoryRuntimeV2 && source.NamedNestedIslandV12 == nil ||
+			source.ParamProof == nil ||
 			source.ParamIndex != source.ParamProof.ParamIndex ||
 			source.SourceRootType != source.ParamProof.RootType ||
 			source.RootDescriptor != source.ParamProof.RootDescriptor ||
 			source.CalleeContractDigest != fn.ContractDigest || fn.ContractDigest == "" ||
 			!fn.RequiresContractDigest || !fn.NativeIslandCapabilityV2 {
-			return refuse("has no explicit checked caller chain")
+			return refuse("has no checked caller chain")
 		}
 		if proof != nil && !reflect.DeepEqual(*proof, *source.ParamProof) {
 			return refuse("has different checked caller chains")
@@ -70,7 +71,7 @@ func (c islandCallLifetimesV2) guardedConsumedChainEntryV2(
 		proof = &copy
 	}
 	if proof == nil {
-		return refuse("has no explicit checked caller chain")
+		return refuse("has no checked caller chain")
 	}
 	descriptors :=
 		make(map[string]releasecontract.ReleaseDescriptorV1, len(c.descriptorPool.Descriptors))

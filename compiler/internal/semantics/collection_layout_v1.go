@@ -79,6 +79,13 @@ func collectionElementLayoutWalkV1(
 		if !component && info.CollectionValue != nil && info.CollectionValue.OptionalV4 != nil {
 			return info.CollectionValue, nil
 		}
+		if component {
+			if layout, ok, err := optionalFieldComponentLayoutV20(
+				typeName, info, types, visiting,
+			); ok || err != nil {
+				return layout, err
+			}
+		}
 		return nil, fmt.Errorf("collection element type '%s' is not supported", typeName)
 	case TypeSlice:
 		layout := aggregateValueLayoutV1(info.SlotCount)
@@ -252,11 +259,24 @@ func checkCollectionNewCallV1(
 	if err := prepareCollectionConstructionV7(collectionType, types, state); err != nil {
 		return "", regionNone, err
 	}
-	info, err := ensureCanonicalCollectionTypeInfoV1(collectionType, types)
+	info, wideScalar, err := prepareCollectionWideScalarV12(
+		collectionType,
+		elemType,
+		types,
+		state,
+	)
 	if err != nil {
 		return "", regionNone, err
 	}
-	if info.CollectionElement == nil || len(info.CollectionElement.OwnedLeaves) == 0 {
+	if !wideScalar {
+		info, err = ensureCanonicalCollectionTypeInfoV1(collectionType, types)
+		if err != nil {
+			return "", regionNone, err
+		}
+	}
+	if info.CollectionElement == nil ||
+		len(info.CollectionElement.OwnedLeaves) == 0 && !wideScalar &&
+			!collectionLeaflessClosureLayoutV15(elemType, info.CollectionElement, types) {
 		return "", regionNone, fmt.Errorf(
 			"%s: collection_new requires an element type with owned leaves",
 			frontend.FormatPos(call.TypeArgs[0].At),

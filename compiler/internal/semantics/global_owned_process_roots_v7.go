@@ -115,11 +115,19 @@ func prepareGlobalOwnedProcessRootsV7(
 	if len(roots) == 0 {
 		return world, nil
 	}
+	world, err = liftGlobalEntryReplacementsV14(world, roots, byName)
+	if err != nil {
+		return nil, err
+	}
 	world, err = prepareGlobalCalleeProducerV8(world, roots, byName)
 	if err != nil {
 		return nil, err
 	}
 	world, err = prepareGlobalOwnedProducersV10(world, roots, byName, types)
+	if err != nil {
+		return nil, err
+	}
+	world, err = nameGlobalCollectionPutSourcesV14(world, roots, byName, types)
 	if err != nil {
 		return nil, err
 	}
@@ -671,6 +679,9 @@ func rootIdentForGlobalArrayV7(expr frontend.Expr) string {
 func emptyGlobalRootValueV7(root globalProcessRootV7, types map[string]*TypeInfo,
 ) (frontend.Expr, error) {
 	at := root.decl.At
+	if value := emptyGlobalImageStringValueV12(root); value != nil {
+		return value, nil
+	}
 	if info := types[root.typeName]; info != nil && info.Kind == TypeOptional {
 		return &frontend.NoneLitExpr{At: at}, nil
 	}

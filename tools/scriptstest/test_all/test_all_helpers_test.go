@@ -513,11 +513,13 @@ var testAllAllowedExplicitEnvKeys = map[string]struct{}{
 	"TETRA_FAKE_SMOKE_REPORT_FAIL":             {},
 	"TETRA_FAKE_TETRA_VERSION":                 {},
 	"TETRA_FAKE_ZERO_DOCTOR_REPORT":            {},
+	"TETRA_GO_SHARDS":                          {},
 	"TETRA_TEST_ALL_RELEASE_ARTIFACT":          {},
 	"TETRA_TEST_ALL_RELEASE_VERSION":           {},
 	"TETRA_TEST_TODIUM_SCOPE_LOG":              {},
 	"TETRA_TEST_GO_LOG":                        {},
 	"TETRA_TEST_GOFMT_LOG":                     {},
+	"TETRA_TEST_GOROOT":                        {},
 	"TETRA_TEST_PYTHON_LOG":                    {},
 }
 

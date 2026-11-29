@@ -346,7 +346,7 @@ uses alloc, islands, mem:
 	}
 }
 
-func TestFunctionValueOwnedSliceConsumeFailsClosedBeforeAuthority(t *testing.T) {
+func TestFunctionValueOwnedSliceConsumeResolvesBeforeAuthority(t *testing.T) {
 	program, err := frontend.Parse([]byte(`
 func sink(value: consume []u8) -> Int:
     drop(value)
@@ -368,9 +368,9 @@ uses alloc, islands, mem:
 	_, err = Check(program)
 	if err == nil || !strings.Contains(
 		err.Error(),
-		"owned slice consume through function-typed call is unsupported",
+		"requires owned allocation authority for 'bytes'",
 	) {
-		t.Fatalf("Check error = %v, want function-type release ABI diagnostic", err)
+		t.Fatalf("Check error = %v, want allocation-authority diagnostic", err)
 	}
 }
 
@@ -1088,7 +1088,7 @@ uses alloc, mem:
 	}
 }
 
-func TestOwnedAllocationSliceIndirectConsumeFailsClosed(t *testing.T) {
+func TestOwnedAllocationSliceDirectNamedFunctionValueConsume(t *testing.T) {
 	program, err := frontend.Parse([]byte(`
 func sink(value: consume []u8) -> Int:
     drop(value)
@@ -1103,12 +1103,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	_, err = Check(program)
-	if err == nil || !strings.Contains(
-		err.Error(),
-		"owned slice consume through function-typed call is unsupported",
-	) {
-		t.Fatalf("Check error = %v, want indirect consume ABI rejection", err)
+	if _, err = Check(program); err != nil {
+		t.Fatalf("Check direct named function value consume: %v", err)
 	}
 }
 

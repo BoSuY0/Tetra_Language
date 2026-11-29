@@ -1,0 +1,52 @@
+{
+  "schema": "tetra.actors.actor-broker-native-sources.v1",
+  "task_id": "V1-069C",
+  "claim_scope": "VERIFIED_SOURCE_ACQUISITION_ONLY",
+  "approval_date": "2026-11-02",
+  "network_admission": "FETCH_THEN_CLOSED",
+  "source_count": 3,
+  "sources": [
+    {
+      "ordinal": 0,
+      "source_id": "SL-GLIBC-2_43-TETRA",
+      "kind": "GIT_ARCHIVE_TAR",
+      "upstream": "https://sourceware.org/git/glibc.git",
+      "version": "glibc-2.43 maintenance commit 1c9988e52540c844928c6d93ff45305adc2c24a0",
+      "git_commit": "1c9988e52540c844928c6d93ff45305adc2c24a0",
+      "git_tree": "0fa358553eb3ed41bbebeea5ea153b53b63b75d3",
+      "archive_prefix": "glibc-2.43-tetra/",
+      "archive_command": "git archive --format=tar --prefix=<archive_prefix> <git_commit>",
+      "size_bytes": 284293120,
+      "sha256": "667d59d8ff4f57a6ab8d7071f6845d4547bb3530e5c29f200bcd421b522f9525"
+    },
+    {
+      "ordinal": 1,
+      "source_id": "SL-CRATE-AWS-LC-SYS-0_42_0",
+      "kind": "CARGO_CRATE",
+      "upstream": "https://static.crates.io/crates/aws-lc-sys/aws-lc-sys-0.42.0.crate",
+      "version": "aws-lc-sys 0.42.0",
+      "size_bytes": 9649430,
+      "sha256": "6d9ceb1da931507a12f4fccea479dccd00da1943e1b4ae72d8e502d707361444"
+    },
+    {
+      "ordinal": 2,
+      "source_id": "SL-CRATE-AWS-LC-RS-1_17_1",
+      "kind": "CARGO_CRATE",
+      "upstream": "https://static.crates.io/crates/aws-lc-rs/aws-lc-rs-1.17.1.crate",
+      "version": "aws-lc-rs 1.17.1",
+      "size_bytes": 240498,
+      "sha256": "4342d8937fc7e5dd9b1c60292261c0670c882a2cd1719cfc11b1af41731e32ad"
+    }
+  ],
+  "patch_closure": [
+    "glibc/0001-rtld-shstk.patch",
+    "glibc/0002-nptl-exact-stack.patch",
+    "glibc/0003-clone3-only.patch",
+    "glibc/0004-single-arena.patch",
+    "glibc/0005-relink-liveness-note.patch",
+    "aws-lc/0001-static-memory.patch"
+  ],
+  "status": "VERIFIED",
+  "promotable": false,
+  "authority": "NONAUTHORITY_FOR_V1_104"
+}

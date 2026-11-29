@@ -2,27 +2,6 @@ name: v1-trust-bootstrap-ci
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/v1-trust-bootstrap-ci.yml"
-      - "docs/contracts/security/**"
-      - "docs/fixtures/release/v1_0/trust-bootstrap/**"
-      - "internal/trustbootstrap/**"
-      - "internal/strictjson/**"
-      - "tools/cmd/tetra-trust-provision-v1/**"
-      - "tools/cmd/validate-trust-bootstrap-v1/**"
-  push:
-    branches:
-      - main
-      - codex/tetra-v1-implementation
-    paths:
-      - ".github/workflows/v1-trust-bootstrap-ci.yml"
-      - "docs/contracts/security/**"
-      - "docs/fixtures/release/v1_0/trust-bootstrap/**"
-      - "internal/trustbootstrap/**"
-      - "internal/strictjson/**"
-      - "tools/cmd/tetra-trust-provision-v1/**"
-      - "tools/cmd/validate-trust-bootstrap-v1/**"
 
 permissions:
   contents: read

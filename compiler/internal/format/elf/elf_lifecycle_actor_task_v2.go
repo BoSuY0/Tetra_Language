@@ -50,6 +50,7 @@ func LinuxX64ActorTaskLifecycleLayoutV2(
 // appendLifecycleActorTaskELF64MetadataV2 emits an explicit section and one
 // hidden local symbol for each successor NOBITS region. These symbols are for
 // inspection only; the linker must never use .symtab as capability authority.
+// Like appendLifecycleELF64MetadataV1 it writes into the storage of base.
 func appendLifecycleActorTaskELF64MetadataV2(
 	base []byte,
 	img *Image,
@@ -141,8 +142,7 @@ func appendLifecycleActorTaskELF64MetadataV2(
 		binary.LittleEndian.PutUint64(entry[8:16], symbol.value)
 		binary.LittleEndian.PutUint64(entry[16:24], symbol.size)
 	}
-	imageBytes := append([]byte(nil), base...)
-	imageBytes = appendELFAlignmentV1(imageBytes, 8)
+	imageBytes := appendELFAlignmentV1(base, 8)
 	symtabOffset := len(imageBytes)
 	imageBytes = append(imageBytes, symtab...)
 	strtabOffset := len(imageBytes)

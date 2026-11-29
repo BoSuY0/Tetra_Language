@@ -34,6 +34,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/linker/linkcore"
 	"tetra_language/compiler/internal/lower"
+	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 	"tetra_language/compiler/internal/semantics"
@@ -128,9 +129,9 @@ func collectTypedTaskRuntimeUsage(checked *semantics.CheckedProgram) (bool, int)
 
 func loadWorldForBuild(inputPath string, opt BuildOptions) (*World, error) {
 	if opt.ProjectRoot == "" && len(opt.SourceRoots) == 0 && len(opt.DependencyRoots) == 0 {
-		return LoadWorld(inputPath)
+		return module.LoadWorld(inputPath)
 	}
-	return LoadWorldOpt(inputPath, WorldOptions{
+	return module.LoadWorldOpt(inputPath, module.LoadOptions{
 		Root:            opt.ProjectRoot,
 		SourceRoots:     opt.SourceRoots,
 		DependencyRoots: opt.DependencyRoots,
@@ -565,6 +566,10 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	)
 	surfacePersistentKernelUsed, surfacePersistentKernelPos :=
 		collectSurfacePersistentKernelUsagePosition(checked)
+	surfaceTextRuntimeUsed := len(checked.SurfacePrivacyTemplatesV1) != 0
+	if surfaceTextRuntimeUsed {
+		surfacePersistentKernelUsed = true
+	}
 	surfaceV2TextRuntimeUsed, _ := collectSurfaceV2TextRuntimeUsagePosition(checked)
 	surfaceV2AssetRuntimeUsed, _ := collectSurfaceV2AssetRuntimeUsagePosition(checked)
 	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos :=
@@ -648,6 +653,13 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			surfacePersistentKernelPos,
 			native.triple,
 			"persistent Surface Execution Kernel",
+		)
+	}
+	if surfaceTextRuntimeUsed && native.triple != runtimeabi.SurfaceTextSourceTargetV1 {
+		return targetRuntimeDiagnostic(
+			surfacePersistentKernelPos,
+			native.triple,
+			"Surface Text v1",
 		)
 	}
 	if opt.SurfaceHostRequired {
@@ -1144,7 +1156,16 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 
 	var programDispatchRegistry []byte
 	if surfacePersistentKernelUsed {
-		programDispatchRegistry = buildruntime.SurfaceProgramDispatchRegistryV1()
+		if surfaceTextRuntimeUsed {
+			programDispatchRegistry, err = buildruntime.SurfaceTextProgramDispatchRegistryV1(
+				checked.SurfacePrivacyTemplatesV1,
+			)
+			if err != nil {
+				return err
+			}
+		} else {
+			programDispatchRegistry = buildruntime.SurfaceProgramDispatchRegistryV1()
+		}
 		dispatchObject, err := buildruntime.BuildSurfaceDispatchObjectV1(
 			native.triple,
 			programDispatchRegistry,
@@ -1161,7 +1182,8 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	generatedRequirements := compilerGeneratedObjectRequirementsV1(
 		(actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed) &&
 			!ordinaryDynamicProduct,
-		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed,
+		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed ||
+			surfaceTextRuntimeUsed,
 		(opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)) ||
 			surfacePersistentKernelUsed,
 		runtimeObjectPlan.ExecutionKernel,
@@ -1299,15 +1321,13 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	}
 
 	beforeProviderCount = len(objects)
-	if ordinaryDynamicProduct {
-		objects, err = memrt.SelectProvider(native.triple, objects)
-	} else {
-		objects, err = buildruntime.SelectKernelMemrtBindingV1(
-			native.triple,
-			objects,
-			programDispatchRegistry,
-		)
-	}
+	// A previous-default dynamic main keeps loader TLS. A referenced Kernel still
+	// needs the closed provider set for its Memory-attached helper workers.
+	objects, err = buildruntime.SelectKernelMemrtBindingV1(
+		native.triple,
+		objects,
+		programDispatchRegistry,
+	)
 	if err != nil {
 		return err
 	}

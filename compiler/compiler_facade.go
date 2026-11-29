@@ -25,6 +25,7 @@ import (
 	"tetra_language/compiler/internal/cache"
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/deps"
+	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/macho"
 	"tetra_language/compiler/internal/format/pe"
@@ -84,10 +85,12 @@ const (
 )
 
 func Parse(src []byte) (*Program, error) {
+	entryledger.Unrecordable("Parse", "AST output is not replayable")
 	return frontend.Parse(src)
 }
 
 func ParseFile(src []byte, filename string) (*FileAST, error) {
+	entryledger.Unrecordable("ParseFile", "AST output is not replayable")
 	return frontend.ParseFile(src, filename)
 }
 
@@ -95,18 +98,22 @@ func ParseFile(src []byte, filename string) (*FileAST, error) {
 // subset into the canonical runtime-free PathBlob representation. Runtime
 // targets consume the blob and never parse XML/SVG themselves.
 func CompileSurfaceSVGPathBlob(src []byte) ([]byte, error) {
+	entryledger.Unrecordable("CompileSurfaceSVGPathBlob", "entry replay is not implemented")
 	return surfaceassets.CompileSVGPathBlob(src, surfaceassets.DefaultSVGPathLimits())
 }
 
 func NormalizeFlowForMigration(src []byte, filename string) ([]byte, error) {
+	entryledger.Unrecordable("NormalizeFlowForMigration", "entry replay is not implemented")
 	return frontend.NormalizeFlowForMigration(src, filename)
 }
 
 func LoadWorld(entryPath string) (*World, error) {
+	entryledger.Unrecordable("LoadWorld", "world input closure is not recorded")
 	return module.LoadWorld(entryPath)
 }
 
 func LoadWorldOpt(entryPath string, opt WorldOptions) (*World, error) {
+	entryledger.Unrecordable("LoadWorldOpt", "world input closure is not recorded")
 	return module.LoadWorldOpt(entryPath, opt)
 }
 
@@ -114,19 +121,23 @@ func LoadWorldOpt(entryPath string, opt WorldOptions) (*World, error) {
 // Boundary: this API does not resolve filesystem modules/import graphs; use
 // LoadWorld + CheckWorld for cross-module checking.
 func Check(prog *Program) (*CheckedProgram, error) {
+	entryledger.Unrecordable("Check", "checked program input is not replayable")
 	return semantics.Check(prog)
 }
 
 // CheckWorld validates a module graph loaded from filesystem sources.
 func CheckWorld(world *World) (*CheckedProgram, error) {
+	entryledger.Unrecordable("CheckWorld", "world input is not replayable")
 	return semantics.CheckWorld(world)
 }
 
 func CheckWorldOpt(world *World, opt CheckOptions) (*CheckedProgram, error) {
+	entryledger.Unrecordable("CheckWorldOpt", "world input is not replayable")
 	return semantics.CheckWorldOpt(world, opt)
 }
 
 func Lower(checked *CheckedProgram) (*IRProgram, error) {
+	entryledger.Unrecordable("Lower", "checked program input is not replayable")
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{
 		AllocPlan: allocationPlanOptionsForTarget(""),
 	})
@@ -148,6 +159,7 @@ func Lower(checked *CheckedProgram) (*IRProgram, error) {
 }
 
 func BuildPLIR(checked *CheckedProgram) (*PLIRProgram, error) {
+	entryledger.Unrecordable("BuildPLIR", "checked program input is not replayable")
 	prog, err := plir.FromCheckedProgram(checked)
 	if err != nil {
 		return nil, err
@@ -159,10 +171,12 @@ func BuildPLIR(checked *CheckedProgram) (*PLIRProgram, error) {
 }
 
 func FormatPLIR(prog *PLIRProgram) string {
+	entryledger.Unrecordable("FormatPLIR", "PLIR input is not replayable")
 	return plir.FormatText(prog)
 }
 
 func LowerModule(checked *CheckedProgram, module string) ([]IRFunc, error) {
+	entryledger.Unrecordable("LowerModule", "checked program input is not replayable")
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{
 		AllocPlan: allocationPlanOptionsForTarget(""),
 	})
@@ -184,6 +198,7 @@ func LowerModule(checked *CheckedProgram, module string) ([]IRFunc, error) {
 }
 
 func LowerModules(checked *CheckedProgram) (map[string][]IRFunc, error) {
+	entryledger.Unrecordable("LowerModules", "checked program input is not replayable")
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{
 		AllocPlan: allocationPlanOptionsForTarget(""),
 	})
@@ -227,22 +242,27 @@ func publicReleaseLoweringOptions() lower.Options {
 }
 
 func LowerUI(checked *CheckedProgram) (*UILoweredBundle, error) {
+	entryledger.Unrecordable("LowerUI", "checked program input is not replayable")
 	return lower.LowerUI(checked)
 }
 
 func LowerUIToolkit(bundle *UILoweredBundle) (*UIToolkitBundle, error) {
+	entryledger.Unrecordable("LowerUIToolkit", "UI bundle input is not replayable")
 	return lower.LowerUIToolkit(bundle)
 }
 
 func VerifyIRProgram(prog *IRProgram) error {
+	entryledger.Unrecordable("VerifyIRProgram", "IR input is not replayable")
 	return lower.VerifyProgram(prog)
 }
 
 func VerifyIRFunc(fn IRFunc) error {
+	entryledger.Unrecordable("VerifyIRFunc", "IR input is not replayable")
 	return lower.VerifyFunc(fn)
 }
 
 func CodegenObjectLinuxX64(funcs []IRFunc) (*Object, error) {
+	entryledger.Unrecordable("CodegenObjectLinuxX64", "IR input is not replayable")
 	if err := verifyIRFuncs(funcs); err != nil {
 		return nil, err
 	}
@@ -250,6 +270,7 @@ func CodegenObjectLinuxX64(funcs []IRFunc) (*Object, error) {
 }
 
 func CodegenObjectLinuxX86(funcs []IRFunc) (*Object, error) {
+	entryledger.Unrecordable("CodegenObjectLinuxX86", "IR input is not replayable")
 	if err := verifyIRFuncs(funcs); err != nil {
 		return nil, err
 	}
@@ -257,6 +278,7 @@ func CodegenObjectLinuxX86(funcs []IRFunc) (*Object, error) {
 }
 
 func CodegenObjectWindowsX64(funcs []IRFunc) (*Object, error) {
+	entryledger.Unrecordable("CodegenObjectWindowsX64", "IR input is not replayable")
 	if err := verifyIRFuncs(funcs); err != nil {
 		return nil, err
 	}
@@ -264,6 +286,7 @@ func CodegenObjectWindowsX64(funcs []IRFunc) (*Object, error) {
 }
 
 func CodegenObjectMacOSX64(funcs []IRFunc) (*Object, error) {
+	entryledger.Unrecordable("CodegenObjectMacOSX64", "IR input is not replayable")
 	if err := verifyIRFuncs(funcs); err != nil {
 		return nil, err
 	}
@@ -280,50 +303,62 @@ func verifyIRFuncs(funcs []IRFunc) error {
 }
 
 func LinkLinuxX64(objects []*Object, mainName string) (*elf.Image, error) {
+	entryledger.Unrecordable("LinkLinuxX64", "object inputs are not replayable")
 	return linker.LinkLinuxX64(objects, mainName)
 }
 
 func LinkLinuxX32(objects []*Object, mainName string) (*elf.Image, error) {
+	entryledger.Unrecordable("LinkLinuxX32", "object inputs are not replayable")
 	return linker.LinkLinuxX32(objects, mainName)
 }
 
 func LinkLinuxX86(objects []*Object, mainName string) (*elf.Image, error) {
+	entryledger.Unrecordable("LinkLinuxX86", "object inputs are not replayable")
 	return linker.LinkLinuxX86(objects, mainName)
 }
 
 func LinkWindowsX64(objects []*Object, mainName string) (*pe.PEImage, error) {
+	entryledger.Unrecordable("LinkWindowsX64", "object inputs are not replayable")
 	return linker.LinkWindowsX64(objects, mainName)
 }
 
 func LinkMacOSX64(objects []*Object, mainName string) (*macho.MachOImage, error) {
+	entryledger.Unrecordable("LinkMacOSX64", "object inputs are not replayable")
 	return linker.LinkMacOSX64(objects, mainName)
 }
 
 func WriteELF64LinuxX64(path string, img *elf.Image) error {
+	entryledger.Unrecordable("WriteELF64LinuxX64", "image input is not replayable")
 	return elf.WriteELF64LinuxX64(path, img)
 }
 
 func WriteELF32LinuxX32(path string, img *elf.Image) error {
+	entryledger.Unrecordable("WriteELF32LinuxX32", "image input is not replayable")
 	return elf.WriteELF32LinuxX32(path, img)
 }
 
 func WriteELF32LinuxX86(path string, img *elf.Image) error {
+	entryledger.Unrecordable("WriteELF32LinuxX86", "image input is not replayable")
 	return elf.WriteELF32LinuxX86(path, img)
 }
 
 func WritePE64WindowsX64(path string, img *pe.PEImage) error {
+	entryledger.Unrecordable("WritePE64WindowsX64", "image input is not replayable")
 	return pe.WritePE64WindowsX64(path, img)
 }
 
 func WriteMachO64MacOSX64(path string, img *macho.MachOImage) error {
+	entryledger.Unrecordable("WriteMachO64MacOSX64", "image input is not replayable")
 	return macho.WriteMachO64MacOSX64(path, img)
 }
 
 func ReadObject(path string) (*Object, error) {
+	entryledger.Unrecordable("ReadObject", "object bytes are not recorded")
 	return tobj.ReadObject(path)
 }
 
 func WriteObject(path string, obj *Object) error {
+	entryledger.Unrecordable("WriteObject", "object input is not replayable")
 	return tobj.WriteObject(path, obj)
 }
 
@@ -597,6 +632,10 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		if err != nil {
 			return nil, err
 		}
+	}
+	if entryledger.Enabled() {
+		digests, _ := loweringResult.ModuleLoweringDigests(buildplan.SourceModules(build.world))
+		entryledger.CaptureIR(outputPath, loweringResult.Program, digests)
 	}
 	if explicitSelection == nil {
 		if selectedStats, selected, selectedErr := buildLiteralIslandLoopSelectedOutputV2(
@@ -2979,6 +3018,7 @@ type DiagnosticCodeInfo struct {
 }
 
 func DiagnosticCodeRegistry() map[string]DiagnosticCodeInfo {
+	entryledger.Unrecordable("DiagnosticCodeRegistry", "entry replay is not implemented")
 	return map[string]DiagnosticCodeInfo{
 		DiagnosticCodeParse: {
 			Severity: "error",
@@ -3032,6 +3072,7 @@ func DiagnosticCodeRegistry() map[string]DiagnosticCodeInfo {
 }
 
 func DiagnosticFromError(err error) Diagnostic {
+	entryledger.Unrecordable("DiagnosticFromError", "entry replay is not implemented")
 	if err == nil {
 		return Diagnostic{}
 	}
@@ -3080,6 +3121,7 @@ func defaultString(got string, fallback string) string {
 // ---- docs.go ----
 
 func GenerateAPIDocs(paths []string) ([]byte, error) {
+	entryledger.Unrecordable("GenerateAPIDocs", "entry replay is not implemented")
 	files, err := collectDocFiles(paths)
 	if err != nil {
 		return nil, err
@@ -3109,6 +3151,7 @@ func GenerateAPIDocs(paths []string) ([]byte, error) {
 }
 
 func GenerateAPIDocsFromSource(src []byte, filename string) ([]byte, error) {
+	entryledger.Unrecordable("GenerateAPIDocsFromSource", "entry replay is not implemented")
 	file, err := frontend.ParseFile(src, filename)
 	if err != nil {
 		return nil, err
@@ -3466,6 +3509,7 @@ type FullV1FeatureGateCommand struct {
 // by docs/contracts/compiler/full-v1-feature-ledger.v1.json. The returned
 // slices are detached so callers cannot mutate the compiler's frozen view.
 func FullV1FeatureGateCommands() []FullV1FeatureGateCommand {
+	entryledger.Unrecordable("FullV1FeatureGateCommands", "entry replay is not implemented")
 	commands := []FullV1FeatureGateCommand{
 		fullV1FeatureGateCommand(
 			"actor-runtime-tests",
@@ -3664,6 +3708,7 @@ func fullV1FeatureSuccessorGateCommand(
 // reflect the supported surface, while future work stays planned or post-v1
 // until promoted with release-gate evidence.
 func FeatureRegistry() []FeatureInfo {
+	entryledger.Unrecordable("FeatureRegistry", "entry replay is not implemented")
 	features := []FeatureInfo{
 		{
 			ID:     "cli.core",
@@ -6289,6 +6334,7 @@ func FeatureRegistry() []FeatureInfo {
 
 // FormatSource returns canonical Flow formatting for the supported v1 surface.
 func FormatSource(src []byte, filename string) ([]byte, error) {
+	entryledger.Unrecordable("FormatSource", "entry replay is not implemented")
 	return formatSourceWithInlineComments(src, filename, formatSourceWithoutInlineComments)
 }
 
@@ -8180,20 +8226,24 @@ const (
 )
 
 func T4Formats() []FormatInfo {
+	entryledger.Unrecordable("T4Formats", "entry replay is not implemented")
 	return formats.All()
 }
 
 func SourceExtensions() []string {
+	entryledger.Unrecordable("SourceExtensions", "entry replay is not implemented")
 	return formats.SourceExtensions()
 }
 
 func IsSourceFile(path string) bool {
+	entryledger.Unrecordable("IsSourceFile", "entry replay is not implemented")
 	return formats.IsSourceFile(path)
 }
 
 // ---- interface.go ----
 
 func GenerateInterfaceFile(inputPath string) ([]byte, error) {
+	entryledger.Unrecordable("GenerateInterfaceFile", "entry replay is not implemented")
 	raw, err := os.ReadFile(inputPath)
 	if err != nil {
 		return nil, err
@@ -8227,6 +8277,7 @@ func GenerateInterfaceFile(inputPath string) ([]byte, error) {
 }
 
 func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
+	entryledger.Unrecordable("GenerateInterfaceFromSource", "entry replay is not implemented")
 	file, err := frontend.ParseFile(src, filename)
 	if err != nil {
 		return nil, err
@@ -8251,6 +8302,9 @@ func GenerateInterfaceFromSource(src []byte, filename string) ([]byte, error) {
 // It is intentionally limited to syntax-projection tests; executable and
 // persisted interfaces must use a checked interface generator.
 func GenerateInterfaceSyntaxOnlyForTesting(src []byte, filename string) ([]byte, error) {
+	entryledger.Unrecordable(
+		"GenerateInterfaceSyntaxOnlyForTesting", "entry replay is not implemented",
+	)
 	file, err := frontend.ParseFile(src, filename)
 	if err != nil {
 		return nil, err
@@ -8259,6 +8313,14 @@ func GenerateInterfaceSyntaxOnlyForTesting(src []byte, filename string) ([]byte,
 }
 
 func GenerateInterfaceFromCheckedProgram(
+	file *frontend.FileAST,
+	checked *semantics.CheckedProgram,
+) ([]byte, error) {
+	entryledger.Unrecordable("GenerateInterfaceFromCheckedProgram", "entry replay is not implemented")
+	return generateInterfaceFromCheckedProgram(file, checked)
+}
+
+func generateInterfaceFromCheckedProgram(
 	file *frontend.FileAST,
 	checked *semantics.CheckedProgram,
 ) ([]byte, error) {
@@ -8326,7 +8388,7 @@ func interfaceFingerprintFromCheckedProgram(
 		surfaceFile = parsed
 	}
 	if surfaceFile.Module != "" {
-		raw, err := GenerateInterfaceFromCheckedProgram(surfaceFile, checked)
+		raw, err := generateInterfaceFromCheckedProgram(surfaceFile, checked)
 		if err != nil {
 			return "", err
 		}
@@ -8495,6 +8557,9 @@ func interfaceFunctionContractsFromChecked(
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
 		report.Functions = append(report.Functions, entry)
+		if entry.RequiresPrivacyContext {
+			report.PrivacyCallABI = callabi.PrivacyCallABIContractDigestV1
+		}
 		seen[name] = true
 	}
 	for _, fn := range file.Funcs {
@@ -8532,6 +8597,9 @@ func interfaceFunctionContractsFromChecked(
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
 		report.Functions = append(report.Functions, entry)
+		if entry.RequiresPrivacyContext {
+			report.PrivacyCallABI = callabi.PrivacyCallABIContractDigestV1
+		}
 		seen[name] = true
 	}
 	if err := attachInterfaceReleaseContract(&report, checked); err != nil {
@@ -8644,6 +8712,13 @@ func attachInterfaceReleaseContract(
 	report.Schema = t4iface.InterfaceContractsSchemaV6
 	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
 	report.MemoryCallABI = callabi.MemoryCallABIContractDigestV3
+	report.PrivacyCallABI = ""
+	for _, fn := range report.Functions {
+		if fn.RequiresPrivacyContext {
+			report.PrivacyCallABI = callabi.PrivacyCallABIContractDigestV1
+			break
+		}
+	}
 	report.ReleaseABI = checked.ReleaseABI
 	report.ReleaseDescriptorPool = &pool
 	return nil
@@ -8657,15 +8732,27 @@ func interfaceFunctionContractV6(
 		Digest:   contract.Digest,
 		Contract: contract,
 	}
+	requiresMemDomain := false
+	requiresPrivacyContext := false
 	for _, effect := range contract.Effects {
-		if effect != "mem" {
-			continue
+		switch effect {
+		case "mem":
+			requiresMemDomain = true
+		case "privacy":
+			requiresPrivacyContext = true
 		}
-		entry.RequiresMemDomain = true
+	}
+	entry.RequiresMemDomain = requiresMemDomain
+	entry.RequiresPrivacyContext = requiresPrivacyContext
+	if requiresPrivacyContext {
+		entry.PrivacyCallABIContract = callabi.PrivacyCallABIContractDigestV1
+	}
+	if requiresMemDomain || requiresPrivacyContext {
 		logicalDigest, err := callabi.DeriveLogicalCallABIDigestV3(
 			callabi.LogicalCallABIRequestV3{
 				FunctionContractDigest: contract.Digest,
-				RequiresMemDomain:      true,
+				RequiresMemDomain:      requiresMemDomain,
+				RequiresPrivacyContext: requiresPrivacyContext,
 			},
 		)
 		if err != nil {
@@ -8676,7 +8763,6 @@ func interfaceFunctionContractV6(
 			)
 		}
 		entry.LogicalCallABIDigest = logicalDigest
-		break
 	}
 	return entry, nil
 }
@@ -8731,6 +8817,7 @@ func interfaceCheckedFuncName(moduleName string, fn *frontend.FuncDecl) string {
 }
 
 func InterfaceFingerprintFromSource(src []byte, filename string) (string, error) {
+	entryledger.Unrecordable("InterfaceFingerprintFromSource", "entry replay is not implemented")
 	raw, err := GenerateInterfaceFromSource(src, filename)
 	if err != nil {
 		return "", err
@@ -8746,10 +8833,12 @@ func InterfaceFingerprintFromSource(src []byte, filename string) (string, error)
 }
 
 func InterfaceFingerprintFromT4I(raw []byte) (string, error) {
+	entryledger.Unrecordable("InterfaceFingerprintFromT4I", "entry replay is not implemented")
 	return t4iface.ValidateHash(raw)
 }
 
 func ValidateInterfaceAgainstSource(src []byte, iface []byte, filename string) error {
+	entryledger.Unrecordable("ValidateInterfaceAgainstSource", "entry replay is not implemented")
 	expected, err := InterfaceFingerprintFromSource(src, filename)
 	if err != nil {
 		return err
@@ -9126,6 +9215,7 @@ func writeInterfaceHashOnlySurface(
 }
 
 func InterfaceOutputPath(inputPath string) string {
+	entryledger.Unrecordable("InterfaceOutputPath", "entry replay is not implemented")
 	ext := filepath.Ext(inputPath)
 	if ext == "" {
 		return inputPath + T4InterfaceExtension
@@ -10950,6 +11040,7 @@ type LSPAnalysis struct {
 }
 
 func AnalyzeLSPFile(path string) (LSPAnalysis, error) {
+	entryledger.Unrecordable("AnalyzeLSPFile", "entry replay is not implemented")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return LSPAnalysis{}, err
@@ -10980,6 +11071,7 @@ func AnalyzeLSPFile(path string) (LSPAnalysis, error) {
 }
 
 func AnalyzeLSPSource(src []byte, filename string) LSPAnalysis {
+	entryledger.Unrecordable("AnalyzeLSPSource", "entry replay is not implemented")
 	out := LSPAnalysis{
 		URI:         filename,
 		Diagnostics: []Diagnostic{},
@@ -11509,6 +11601,7 @@ type RuntimeManifest struct {
 }
 
 func GetManifest() (Manifest, error) {
+	entryledger.Unrecordable("GetManifest", "entry replay is not implemented")
 	builtins, err := semantics.DescribeBuiltins()
 	if err != nil {
 		return Manifest{}, err
@@ -11652,6 +11745,7 @@ type TestRunnerReport struct {
 }
 
 func TestRunnerSources(src []byte, filename string) ([]TestRunnerSource, error) {
+	entryledger.Unrecordable("TestRunnerSources", "entry replay is not implemented")
 	file, err := frontend.ParseFile(src, filename)
 	if err != nil {
 		return nil, err
@@ -11939,6 +12033,7 @@ func testRunnerUsesClause() string {
 }
 
 func (s TestRunnerSource) Result(exitCode int, runErr error) TestRunnerResult {
+	entryledger.Unrecordable("TestRunnerSource.Result", "entry replay is not implemented")
 	return s.ResultWithDuration(exitCode, runErr, 0)
 }
 
@@ -11947,6 +12042,7 @@ func (s TestRunnerSource) ResultWithDuration(
 	runErr error,
 	durationMS int64,
 ) TestRunnerResult {
+	entryledger.Unrecordable("TestRunnerSource.ResultWithDuration", "entry replay is not implemented")
 	result := TestRunnerResult{
 		Name:         s.Name,
 		Filename:     s.Filename,
@@ -11965,6 +12061,7 @@ func (s TestRunnerSource) ResultWithDuration(
 }
 
 func NewTestRunnerReport(results []TestRunnerResult) TestRunnerReport {
+	entryledger.Unrecordable("NewTestRunnerReport", "entry replay is not implemented")
 	report := TestRunnerReport{
 		Total:   len(results),
 		Files:   []TestRunnerFileReport{},
@@ -12012,6 +12109,7 @@ func NewTestRunnerReportForTarget(
 	results []TestRunnerResult,
 	target string,
 ) TestRunnerReport {
+	entryledger.Unrecordable("NewTestRunnerReportForTarget", "entry replay is not implemented")
 	report := NewTestRunnerReport(results)
 	report.Target = strings.TrimSpace(target)
 	return report
@@ -12060,5 +12158,6 @@ func sanitizeTestName(name string) string {
 // ---- version.go ----
 
 func Version() string {
+	entryledger.Unrecordable("Version", "entry replay is not implemented")
 	return version.CompilerVersion
 }

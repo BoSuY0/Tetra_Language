@@ -197,20 +197,71 @@ func isCopyIntoOperation(op plir.Operation) bool {
 	return op.Kind == plir.OpCall && strings.Contains(op.Note, "copy_into")
 }
 
+// sourceFactKindsV1 lists the fact kinds a source path is looked up under, in
+// lookup order.
+var sourceFactKindsV1 = [...]plir.FactKind{
+	plir.FactBorrowedImm,
+	plir.FactBorrowedMut,
+	plir.FactProvenanceKnown,
+	plir.FactOwned,
+	plir.FactNoEscape,
+}
+
+// valueIDPrefixesV1 lists the value-kind prefixes a path is looked up under,
+// in lookup order.
+var valueIDPrefixesV1 = [...]string{"view:", "alloc_intent:", "local:", "param:"}
+
+const longestValueIDPrefixV1 = len("alloc_intent:")
+
+// A path names a value under these candidate IDs, in this order: its owner,
+// the owner under each value-kind prefix, and, for a path that is not its own
+// owner, the path and the path under each prefix. Both lookups below walk the
+// candidates in that order without building them: each prefix is written
+// right in front of the name in one buffer.
+
+// sourceFactIDForPath returns the first source fact recorded for a candidate
+// ID of the path. A candidate without a kind prefix counts only when it is a
+// value ID, when it holds a colon, or when no values are known.
 func sourceFactIDForPath(
 	path string,
 	factIDs map[plirFactKey]FactID,
 	values map[string]plir.Value,
 ) FactID {
-	for _, valueID := range candidateValueIDs(path, values) {
-		for _, kind := range []plir.FactKind{
-			plir.FactBorrowedImm,
-			plir.FactBorrowedMut,
-			plir.FactProvenanceKnown,
-			plir.FactOwned,
-			plir.FactNoEscape,
-		} {
-			if id := factIDs[plirFactKey{kind: kind, valueID: valueID}]; id != "" {
+	owner := normalizeOwnerID(path)
+	if owner == "" {
+		return ""
+	}
+	if id := sourceFactIDForNameV1(owner, factIDs, values); id != "" || path == owner {
+		return id
+	}
+	return sourceFactIDForNameV1(path, factIDs, values)
+}
+
+func sourceFactIDForNameV1(
+	name string,
+	factIDs map[plirFactKey]FactID,
+	values map[string]plir.Value,
+) FactID {
+	bare := len(values) == 0
+	if !bare {
+		if _, bare = values[name]; !bare {
+			bare = strings.Contains(name, ":")
+		}
+	}
+	if bare {
+		for _, kind := range sourceFactKindsV1 {
+			if id := factIDs[plirFactKey{kind: kind, valueID: name}]; id != "" {
+				return id
+			}
+		}
+	}
+	var buffer [longestValueIDPrefixV1 + 83]byte
+	key := append(buffer[:longestValueIDPrefixV1], name...)
+	for _, prefix := range valueIDPrefixesV1 {
+		start := longestValueIDPrefixV1 - len(prefix)
+		copy(key[start:longestValueIDPrefixV1], prefix)
+		for _, kind := range sourceFactKindsV1 {
+			if id := factIDs[plirFactKey{kind: kind, valueID: string(key[start:])}]; id != "" {
 				return id
 			}
 		}
@@ -218,45 +269,33 @@ func sourceFactIDForPath(
 	return ""
 }
 
+// valueIDForPath returns the first candidate ID of the path that is a value
+// ID, or "".
 func valueIDForPath(path string, values map[string]plir.Value) string {
-	for _, valueID := range candidateValueIDs(path, values) {
-		if _, ok := values[valueID]; ok {
-			return valueID
+	owner := normalizeOwnerID(path)
+	if owner == "" || len(values) == 0 {
+		return ""
+	}
+	if id := valueIDForNameV1(owner, values); id != "" || path == owner {
+		return id
+	}
+	return valueIDForNameV1(path, values)
+}
+
+func valueIDForNameV1(name string, values map[string]plir.Value) string {
+	if _, ok := values[name]; ok {
+		return name
+	}
+	var buffer [longestValueIDPrefixV1 + 83]byte
+	key := append(buffer[:longestValueIDPrefixV1], name...)
+	for _, prefix := range valueIDPrefixesV1 {
+		start := longestValueIDPrefixV1 - len(prefix)
+		copy(key[start:longestValueIDPrefixV1], prefix)
+		if _, ok := values[string(key[start:])]; ok {
+			return string(key[start:])
 		}
 	}
 	return ""
-}
-
-func candidateValueIDs(path string, values map[string]plir.Value) []string {
-	owner := normalizeOwnerID(path)
-	if owner == "" {
-		return nil
-	}
-	candidates := []string{owner}
-	for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:"} {
-		candidates = append(candidates, prefix+owner)
-	}
-	if path != owner {
-		candidates = append(candidates, path)
-		for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:"} {
-			candidates = append(candidates, prefix+path)
-		}
-	}
-	out := candidates[:0]
-	seen := map[string]bool{}
-	for _, candidate := range candidates {
-		if candidate == "" || seen[candidate] {
-			continue
-		}
-		if len(values) > 0 {
-			if _, ok := values[candidate]; !ok && !strings.Contains(candidate, ":") {
-				continue
-			}
-		}
-		seen[candidate] = true
-		out = append(out, candidate)
-	}
-	return out
 }
 
 func derivedFactID(parentID FactID, suffix string) FactID {

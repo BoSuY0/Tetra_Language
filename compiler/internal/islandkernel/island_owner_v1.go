@@ -281,6 +281,9 @@ type IslandOwnerRuntimeV1 struct {
 	retainedMappings     uint32
 }
 
+// RegionTransferMaxEntriesV2 is the native domain_move batch limit.
+const RegionTransferMaxEntriesV2 = 256
+
 type RegionTransferRequestV2 struct {
 	Entries               []runtimeabi.MemoryMoveEntryV2
 	Destination           runtimeabi.MemoryDomainBindingV1
@@ -952,8 +955,18 @@ func TransferRegionsV2(
 	runtime *runtimeabi.MemoryAllocatorV2,
 	request RegionTransferRequestV2,
 ) (runtimeabi.MemoryRuntimeV2StatusCode, error) {
-	if runtime == nil || len(request.Entries) > 256 {
+	if runtime == nil {
 		return runtimeabi.MemoryRuntimeV2StatusInvalidArgument, nil
+	}
+	if len(request.Entries) > RegionTransferMaxEntriesV2 {
+		// Native domain_move validates the destination authority and the
+		// transfer kind before the count, then returns RESOURCE_EXHAUSTED.
+		if request.Destination.AllocatorAuthority == 0 ||
+			request.TransferKind < runtimeabi.MemoryTransferActorMessageV2 ||
+			request.TransferKind > runtimeabi.MemoryTransferTaskResultV2 {
+			return runtimeabi.MemoryRuntimeV2StatusInvalidArgument, nil
+		}
+		return runtimeabi.MemoryRuntimeV2StatusResourceExhausted, nil
 	}
 	if !request.CompilerBorrowsClosed {
 		return runtimeabi.MemoryRuntimeV2StatusBusy, nil

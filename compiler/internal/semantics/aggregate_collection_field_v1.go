@@ -571,6 +571,9 @@ func rejectAggregateCollectionScopeEscapeV1(
 	if collectionEnumScopeTransferV8(target, targetType, value, locals, types, state) {
 		return nil
 	}
+	if heapEnumFrameScopeTransferV12(target, targetType, value, locals, types, state) {
+		return nil
+	}
 	directTarget := ownedCollectionTypeV1(targetType, types)
 	frameExit := ""
 	switch {

@@ -56,6 +56,13 @@ func (s *releaseDataflowBoundaryV1) ownedSliceStatementV2(stmt frontend.Stmt) (b
 	switch value := stmt.(type) {
 	case *frontend.LetStmt:
 		name, err := resolveTypeName(&value.Type, s.module, s.imports)
+		if err == nil && name == "str" && s.ownedStringMatchBranchBirthV16(value.Value) {
+			s.locals[value.Name] = true
+			s.localTypes[value.Name] = name
+			s.owners[value.Name] = true
+			flow.branchBorn[value.Name] = true
+			return true, true
+		}
 		if err != nil || !ownedAllocationSliceType(name) {
 			return false, true
 		}

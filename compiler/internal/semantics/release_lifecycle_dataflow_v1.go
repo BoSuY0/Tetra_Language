@@ -17,6 +17,11 @@ func functionCanUseReleaseDataflowV1(
 	if fn == nil || sig.Async {
 		return false
 	}
+	if canonical && IslandExactAggregateTransferV13(
+		fn, sig, types, module, imports,
+	) {
+		return true
+	}
 	if canonical && len(explicitV2) != 0 && explicitV2[0] {
 		if _, proved := structOptionalFieldSourceV3(fn, sig, funcs, types, module, imports); proved {
 			return true
@@ -41,7 +46,9 @@ func functionCanUseReleaseDataflowV1(
 			if canonical && index < len(sig.ParamTypes) &&
 				index < len(sig.ParamOwnership) && sig.ParamOwnership[index] == "consume" {
 				if len(explicitV2) != 0 && explicitV2[0] {
-					sumSupported = sumSupported || islandConsumedSumReleaseSupportedV2(name, types)
+					sumSupported = sumSupported ||
+						guardedHeapConsumedSumV12(name, types) ||
+						islandConsumedSumReleaseSupportedV2(name, types)
 				} else if matched, supported := islandConsumedLegacySumReleaseSupportV2(name, types); matched {
 					sumSupported = supported
 				}
@@ -49,7 +56,8 @@ func functionCanUseReleaseDataflowV1(
 			if canonical && index == len(sig.ParamTypes) {
 				allowSum := sig.ThrowsType == ""
 				allowSum = allowSum || len(explicitV2) != 0 && explicitV2[0] &&
-					throwingSingleHeapSumSignatureV3(sig, types)
+					(throwingHeapSumFrameSignatureV12(sig, types) ||
+						throwingSingleHeapSumSignatureV3(sig, types))
 				if !allowSum && canonicalNestedThrowingResultDescriptorV2(
 					name, sig.ReturnReleaseDescriptor, types) {
 					if guarded, ok := OwnedReleaseGuardedLeavesV2(name, types); ok {
@@ -86,6 +94,8 @@ func functionCanUseReleaseDataflowV1(
 		explicitDeferredReleaseV2: canonical && len(explicitV2) != 0 && explicitV2[0],
 		canonicalAggregates:       canonical,
 		closedConditionalDeferV1:  canonical && conditionalDeferredOwnedSliceSyntaxV1(fn.Body),
+		decl:                      fn,
+		currentSig:                sig,
 		funcs:                     funcs, types: types, module: module, imports: imports,
 		locals:                             map[string]bool{},
 		localTypes:                         map[string]string{},
@@ -137,6 +147,8 @@ type releaseDataflowBoundaryV1 struct {
 	types                              map[string]*TypeInfo
 	module                             string
 	imports                            map[string]string
+	decl                               *frontend.FuncDecl
+	currentSig                         FuncSig
 	locals                             map[string]bool
 	localTypes                         map[string]string
 	nestedIslandNoneOrigins            map[string]bool
@@ -164,6 +176,16 @@ func functionNeedsAggregateDataflowQuarantineV1(
 	if fn == nil {
 		return false
 	}
+	if canonical && aggregateResidueProducerNeedsQuarantineV17(
+		fn, funcs[qualifyName(module, fn.Name)], types,
+	) {
+		return true
+	}
+	if canonical && IslandExactAggregateTransferV13(
+		fn, funcs[qualifyName(module, fn.Name)], types, module, imports,
+	) {
+		return false
+	}
 	if canonical {
 		if _, exact := CheckedLoopCurrentOwnerCandidateV1(CheckedFunc{
 			CanonicalAggregateReleaseV1: true,
@@ -183,6 +205,8 @@ func functionNeedsAggregateDataflowQuarantineV1(
 		explicitDeferredReleaseV2: canonical && len(explicitV2) != 0 && explicitV2[0],
 		canonicalAggregates:       canonical,
 		closedConditionalDeferV1:  canonical && conditionalDeferredOwnedSliceSyntaxV1(fn.Body),
+		decl:                      fn,
+		currentSig:                funcs[qualifyName(module, fn.Name)],
 		funcs:                     funcs, types: types, module: module, imports: imports,
 		locals: map[string]bool{}, owners: map[string]bool{}, inout: map[string]bool{},
 		localTypes:                         map[string]string{},
@@ -277,12 +301,30 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 					_, supported = OwnedReleaseLeavesV2(name, s.types)
 					supported = supported ||
 						closureAggregateDataflowV10(name, s.types, []bool{s.explicitDeferredReleaseV2}) ||
-						s.ownedStringGuardedLocalFrameV10(name, v.Value)
+						closureCollectionMapDataflowV12(name, s.types, []bool{s.explicitDeferredReleaseV2}) ||
+						s.explicitDeferredReleaseV2 && CollectionEnumStructCarrierV14(name, s.types) ||
+						s.ownedStringGuardedLocalFrameV10(name, v.Value) ||
+						s.explicitDeferredReleaseV2 && guardedHeapOptionalStructLocalV12(
+							s.decl, name, v.Value, s.types, s.module, s.imports,
+						) ||
+						s.explicitDeferredReleaseV2 &&
+							guardedSumStructLocalV16(
+								s.decl, v.Name, name, v.Value, s.types, s.consumesArgumentV16,
+							) ||
+						s.explicitDeferredReleaseV2 &&
+							guardedSumStructLocalV15(
+								s.decl, v.Name, name, v.Value, s.types, s.consumesArgumentV16,
+								s.aggregateOverwriteCallReplacementV15,
+							) ||
+						s.explicitDeferredReleaseV2 && optionalFieldStructLocalV15(
+							s.decl, v.Mutable, name, v.Value, s.types, s.module, s.imports,
+						)
 				}
 				if s.sumTypeV1(name) {
 					if !s.sumValueStaticallyKnownV1(name, v.Value) &&
 						!s.collectionOptionalTakeMaterializationV4(name, v.Value) &&
-						!s.collectionEnumTakeMaterializationV8(name, v.Value) {
+						!s.collectionEnumTakeMaterializationV8(name, v.Value) &&
+						!s.closureCollectionMapTakeMaterializationV12(name, v.Value) {
 						return false
 					}
 				} else if !supported && !carrier {
@@ -349,13 +391,16 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 			}
 			if target, ok := v.Target.(*frontend.IdentExpr); ok && s.owners[target.Name] &&
 				ownedAllocationSliceType(s.localTypes[target.Name]) {
-				if !blockLocalBirthIsAllocationV1(v.Value) {
+				if !blockLocalBirthIsAllocationV1(v.Value) &&
+					!s.reinitAfterMoveSourceV16(target.Name, v.Value) {
 					return false
 				}
 			}
 			if target, ok := v.Target.(*frontend.IdentExpr); ok && s.owners[target.Name] &&
 				s.localTypes[target.Name] == "str" && !blockLocalBirthIsStringV1(v.Value) &&
-				!s.globalOwnedWritebackAssignmentV10(v) {
+				!s.globalOwnedWritebackAssignmentV10(v) &&
+				!s.ownedStringConcatReplacementV15(v.Value) &&
+				!s.reinitAfterMoveSourceV16(target.Name, v.Value) {
 				return false
 			}
 			if !s.expression(v.Target) ||
@@ -688,6 +733,9 @@ func (s *releaseDataflowBoundaryV1) sumValueStaticallyKnownV1(
 		if name, ok := canonicalOwnedAllocationSliceBuiltinReturnType(value.Name); ok {
 			return name == info.ElemType
 		}
+		if info.Kind == TypeOptional && collectionOptionalStringCopyBirthV4(value, info.ElemType) {
+			return true
+		}
 		name, err := resolveCheckedCallName(value.Name, s.funcs, s.module, s.imports, value.At)
 		sig, found := s.funcs[name]
 		if err != nil || !found || sig.ReleaseLifecycleUnsupported != "" {
@@ -725,7 +773,9 @@ func (s *releaseDataflowBoundaryV1) expressionHasOwnedAggregateBirthV1(expr fron
 		leaves, _ := OwnedAllocationLeavesV1(sig.ReturnType, s.types)
 		for _, leaf := range leaves {
 			if _, aliases := OwnedAllocationReturnSourceV1(sig, leaf, s.types); !aliases &&
-				!OwnedAllocationReturnMayAliasV1(sig, leaf, s.types) {
+				(!OwnedAllocationReturnMayAliasV1(sig, leaf, s.types) ||
+					s.canonicalAggregates &&
+						AggregateReturnLeafProvenFreshV17(sig, leaf, s.types)) {
 				return true
 			}
 		}
@@ -810,6 +860,12 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 		if handled, supported := s.sendTypedOwnedDataflowV2(v); handled {
 			return supported
 		}
+		if s.closureCollectionObservationCallV12(v) {
+			return true
+		}
+		if s.runtimeCallbackConsumeTransferV12(v) {
+			return s.consumeArgCallArgumentsV2(v)
+		}
 		if s.locals[v.Name] || v.Name == "core.send_typed" {
 			return false
 		}
@@ -819,7 +875,9 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 			leaves, _ := OwnedAllocationLeavesV1(sig.ReturnType, s.types)
 			for _, leaf := range leaves {
 				if _, exact := OwnedAllocationReturnSourceV1(sig, leaf, s.types); !exact &&
-					OwnedAllocationReturnMayAliasV1(sig, leaf, s.types) {
+					OwnedAllocationReturnMayAliasV1(sig, leaf, s.types) &&
+					!(s.canonicalAggregates &&
+						AggregateReturnLeafProvenFreshV17(sig, leaf, s.types)) {
 					s.ambiguousAggregateCall = true
 					return false
 				}
@@ -829,11 +887,14 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 			if destination < 0 || destination >= len(v.Args) {
 				continue
 			}
+			identityTransfer := s.explicitDeferredReleaseV2 &&
+				loopCarriedInoutIdentityTransferV12(sig, destination, s.types)
 			path, _ := canonicalOwnershipAccessPath(v.Args[destination])
 			root, _, _ := strings.Cut(path, ".")
 			name := s.pathTypeV1(path, s.localTypes)
 			if s.branchDepth != 0 && s.owners[root] && !ownedAllocationSliceType(name) &&
 				(!s.canonicalAggregates || !InoutOwnedReleaseWritebackV1(sig, destination)) &&
+				!identityTransfer &&
 				typeContainsOwnedAllocationSlice(name, s.types, nil) {
 				// A conditional writeback can retire only one arm's old claim.
 				// The cleanup plan cannot yet preserve that authority at a join.
@@ -849,7 +910,8 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 					owner, _, _ := strings.Cut(path, ".")
 					if (s.inout[root] && s.owners[owner] ||
 						semanticStringAt(sig.ParamOwnership, source.ParamIndex) == "consume") &&
-						(!s.canonicalAggregates || !InoutOwnedReleaseWritebackV1(sig, destination)) {
+						(!s.canonicalAggregates || !InoutOwnedReleaseWritebackV1(sig, destination)) &&
+						!identityTransfer {
 						return false
 					}
 				}
@@ -913,7 +975,8 @@ func (s *releaseDataflowBoundaryV1) directThrowingAggregateTryV1(
 		ownedAllocationSliceType(sig.ReturnType) {
 		return false
 	}
-	if s.throwingSingleHeapSumTryV3(sig, call) {
+	if s.throwingHeapSumFrameTryV12(sig, call) ||
+		s.throwingSingleHeapSumTryV3(sig, call) {
 		return true
 	}
 	leaves, supported := OwnedReleaseLeavesV2(sig.ReturnType, s.types)

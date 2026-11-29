@@ -13,7 +13,6 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/plir"
-	"tetra_language/internal/strictjson"
 )
 
 const LoopCurrentOwnerPhysicalSchemaV1 = "tetra.allocplan.loop-current-owner-physical.v1"
@@ -99,8 +98,13 @@ func LoopCurrentOwnerIRFuncDigestV1(fn ir.IRFunc) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(raw)
-	return "loop-current-owner-ir-func:sha256:" + hex.EncodeToString(sum[:]), nil
+	return LoopCurrentOwnerIRFuncWireDigestV1(raw), nil
+}
+
+// LoopCurrentOwnerIRFuncWireDigestV1 is LoopCurrentOwnerIRFuncDigestV1 for a
+// caller that already holds json.Marshal(fn) as wire.
+func LoopCurrentOwnerIRFuncWireDigestV1(wire []byte) string {
+	return loopCurrentOwnerIRFuncWireSumDigestV1(sha256.Sum256(wire))
 }
 
 // FinalizeLoopCurrentOwnerPhysicalV1 validates row shape and computes its
@@ -115,28 +119,32 @@ func FinalizeLoopCurrentOwnerPhysicalV1(
 	if out.Schema != LoopCurrentOwnerPhysicalSchemaV1 || out.SourcePlanDigest == "" ||
 		out.ReleaseABI == "" || out.Function == "" || out.WhileSource == "" ||
 		out.PreOptIRFuncDigest == "" || len(out.PreOptIRFuncWire) == 0 ||
-		!json.Valid(out.PreOptIRFuncWire) || out.IndexLocal < 0 || out.LimitLocal < 0 ||
+		out.IndexLocal < 0 || out.LimitLocal < 0 ||
 		!validLoopCurrentOwnerSlotTripleV1(out.Root) ||
 		!validLoopCurrentOwnerSlotTripleV1(out.Scratch) ||
 		!validLoopCurrentOwnerPhysicalIndicesV1(out) {
 		return LoopCurrentOwnerPhysicalV1{}, fmt.Errorf("loop current owner physical: incomplete row")
 	}
-	var fn ir.IRFunc
-	if err := strictjson.Decode(
-		out.PreOptIRFuncWire, &fn, strictjson.DefaultLimits(),
-	); err != nil || fn.Name != out.Function {
+	wireSum := sha256.Sum256(out.PreOptIRFuncWire)
+	name, decoded, canonical := loopCurrentOwnerIRFuncWiresV1.check(
+		wireSum, out.PreOptIRFuncWire,
+	)
+	// A canonical wire is valid JSON. Any other wire is ruled on in the order
+	// of the checks: JSON syntax, strict decoding and the name, canonical form.
+	if !canonical && !json.Valid(out.PreOptIRFuncWire) {
+		return LoopCurrentOwnerPhysicalV1{}, fmt.Errorf("loop current owner physical: incomplete row")
+	}
+	if !decoded || name != out.Function {
 		return LoopCurrentOwnerPhysicalV1{}, fmt.Errorf(
 			"loop current owner physical: invalid function wire",
 		)
 	}
-	canonicalWire, err := json.Marshal(fn)
-	if err != nil || !bytes.Equal(canonicalWire, out.PreOptIRFuncWire) {
+	if !canonical {
 		return LoopCurrentOwnerPhysicalV1{}, fmt.Errorf(
 			"loop current owner physical: noncanonical function wire",
 		)
 	}
-	functionDigest, err := LoopCurrentOwnerIRFuncDigestV1(fn)
-	if err != nil || functionDigest != out.PreOptIRFuncDigest {
+	if loopCurrentOwnerIRFuncWireSumDigestV1(wireSum) != out.PreOptIRFuncDigest {
 		return LoopCurrentOwnerPhysicalV1{}, fmt.Errorf(
 			"loop current owner physical: function digest changed",
 		)
@@ -621,8 +629,7 @@ func loopCurrentOwnerPhysicalFunctionWireV1(row LoopCurrentOwnerPhysicalV1, fn i
 	if err != nil || !bytes.Equal(raw, row.PreOptIRFuncWire) {
 		return fmt.Errorf("loop current owner physical: complete function changed")
 	}
-	digest, err := LoopCurrentOwnerIRFuncDigestV1(fn)
-	if err != nil || digest != row.PreOptIRFuncDigest {
+	if LoopCurrentOwnerIRFuncWireDigestV1(raw) != row.PreOptIRFuncDigest {
 		return fmt.Errorf("loop current owner physical: function digest changed")
 	}
 	return nil

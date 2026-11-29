@@ -1,0 +1,26 @@
+package memory_test
+
+import (
+	"os"
+	"testing"
+)
+
+func TestGitHubDeepMemoryDefaults(t *testing.T) {
+	if _, set := os.LookupEnv("TETRA_MEMORY_SOAK_TIER"); set {
+		t.Fatal("TETRA_MEMORY_SOAK_TIER must be unset for the deep memory run")
+	}
+	if shortenedSoakV19() {
+		t.Fatal("default soak must not use the shortened tier")
+	}
+	if got := soakSourceV19("{{SOAK_ROUNDS}}"); got != "2000000" {
+		t.Fatalf("default soak rounds = %s, want 2000000", got)
+	}
+	for _, historical := range []int64{4_000_000, 1_600_000, 64 * 1024, 72 * 1024} {
+		if got := soakVirtualLimitV19(historical); got != historical {
+			t.Errorf("virtual limit = %d, want historical limit %d", got, historical)
+		}
+		if got := soakResidentLimitV19(historical); got != historical {
+			t.Errorf("resident limit = %d, want historical limit %d", got, historical)
+		}
+	}
+}

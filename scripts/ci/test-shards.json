@@ -1,0 +1,89 @@
+{
+  "schema": "tetra.test.go-shard.config.v1",
+  "default_rss_mib": 512,
+  "slot_lane_cpus": 0,
+  "packages": {
+    "tetra_language/compiler": {
+      "shards": 6,
+      "rss_mib": 2304
+    },
+    "tetra_language/compiler/tests/memory": {
+      "shards": 12,
+      "rss_mib": 384,
+      "memory_soaks": true,
+      "soak_shards": 3,
+      "soak_rss_mib": 512,
+      "soak_cpus_per_shard": 2,
+      "own_cpus": 6,
+      "soak_wide_cpus": {
+        "TestAggregateRuntimeRegressionShapesV1": 8
+      },
+      "light_soaks": {
+        "soak_shards": 2,
+        "soak_cpus_per_shard": 2,
+        "seconds": {
+          "TestAggregateRuntimeRegressionShapesV1": 48,
+          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 4,
+          "TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap": 3,
+          "TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap": 1,
+          "TestRangePreheaderDropReleaseUnderAnAddressSpaceCap": 1,
+          "TestCatchExpressionDropReleaseUnderAnAddressSpaceCap": 1,
+          "TestBranchDiamondDropReleasesUnderAnAddressSpaceCap": 1,
+          "TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap": 1,
+          "TestShortCircuitDropReleaseUnderAnAddressSpaceCap": 1,
+          "TestMatchExpressionDropReleaseUnderAnAddressSpaceCap": 1,
+          "TestForRangeDropReleaseUnderAnAddressSpaceCap": 1,
+          "TestCleanupOnlyReleaseUnderAnAddressSpaceCap": 1,
+          "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap": 1,
+          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 1
+        }
+      },
+      "quiet_tests": [
+        "TestClosureCollectionTransportBorrowNativeV16",
+        "TestFunctionRegionMC30V1WorkLoopReleasesAndStaysFlat",
+        "TestOptionalRootV17KeepsRSSFlat",
+        "TestOptionalRootV18BuiltinMakeKeepsRSSFlat",
+        "TestCollectionEnumTransportNativeV18"
+      ]
+    },
+    "tetra_language/compiler/tests/semantics": {
+      "shards": 6,
+      "rss_mib": 2253
+    },
+    "tetra_language/cli/cmd/tetra": {
+      "shards": 6,
+      "rss_mib": 5120,
+      "env": {
+        "WAYLAND_DISPLAY": ""
+      }
+    },
+    "tetra_language/tools/scriptstest/release_v10": {
+      "shards": 4,
+      "rss_mib": 2048
+    },
+    "tetra_language/tools/scriptstest/workspace": {
+      "rss_mib": 2560
+    },
+    "tetra_language/compiler/tests/lowering": {
+      "rss_mib": 2304
+    },
+    "tetra_language/tools/internal/localbenchmarktier1": {
+      "rss_mib": 2048
+    },
+    "tetra_language/compiler/internal/entryledger": {
+      "rss_mib": 1792
+    },
+    "tetra_language/tools/scriptstest/test_all": {
+      "rss_mib": 1536
+    },
+    "tetra_language/compiler/internal/linker/linkcore": {
+      "rss_mib": 1024
+    },
+    "tetra_language/tools/scriptstest/surface/probes": {
+      "rss_mib": 1024
+    },
+    "tetra_language/tools/internal/verify/trust": {
+      "rss_mib": 1024
+    }
+  }
+}

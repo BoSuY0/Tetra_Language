@@ -89,7 +89,11 @@ func islandResultFailureOnlyV2(fn ir.IRFunc, results []ir.IRIslandResultPlanV2) 
 func mergeIslandFailureStateV2(
 	previous, incoming islandLifetimeState,
 ) (islandLifetimeState, bool, bool) {
-	if len(previous.stack) != len(incoming.stack) || len(previous.locals) != len(incoming.locals) {
+	if len(previous.stack) != len(incoming.stack) || len(previous.locals) != len(incoming.locals) ||
+		!equalIslandCollectionSlotsV12(
+			previous.islandCollectionSlotsV12,
+			incoming.islandCollectionSlotsV12,
+		) {
 		return islandLifetimeState{}, false, false
 	}
 	merged := cloneIslandLifetimeState(previous)

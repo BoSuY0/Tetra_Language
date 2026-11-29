@@ -546,6 +546,9 @@ func validateOwnedStringExpressionContractsV10(
 }
 
 func (s *releaseDataflowBoundaryV1) borrowedStringTryStatementV10(stmt frontend.Stmt) bool {
+	if s.throwingOwnedStringCatchStatementV12(stmt) {
+		return true
+	}
 	value, declared := stmt.(*frontend.LetStmt)
 	if !declared || !s.explicitDeferredReleaseV2 {
 		return false

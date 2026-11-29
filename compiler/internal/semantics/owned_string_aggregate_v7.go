@@ -190,6 +190,17 @@ func ownedStringAggregateConstructionV7(expr frontend.Expr, state *regionState) 
 	switch value := expr.(type) {
 	case *frontend.StructLitExpr:
 		return !ownedStringNestedControlFlowV7(value)
+	case *frontend.CatchExpr:
+		if !throwingOwnedStringCatchMarkerV12(value.ResultLocal) ||
+			value.ResultType != "str" || len(value.Cases) == 0 {
+			return false
+		}
+		for _, arm := range value.Cases {
+			if arm.Guard != nil || !throwingOwnedStringCatchArmSyntaxV12(arm.Value) {
+				return false
+			}
+		}
+		return true
 	case *frontend.CallExpr:
 		short := value.ResolvedType
 		if dot := strings.LastIndex(short, "."); dot >= 0 {

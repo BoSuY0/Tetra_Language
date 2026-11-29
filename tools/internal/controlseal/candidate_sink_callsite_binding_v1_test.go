@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
+	"reflect"
 	"strconv"
 	"testing"
 )
@@ -74,6 +76,8 @@ func TestCSE3002CandidateSinkCallsiteBindingV1ReplaysExactClosure(t *testing.T) 
 }
 
 func TestCSE3002CandidateSinkCallsiteBindingV1RejectsAmbiguousRows(t *testing.T) {
+	var pristine candidateSinkCallsiteFixtureCopyV1
+	var snapshot []byte
 	for name, mutate := range map[string]func(*SeccompStaticClosureV8){
 		"wrong selected program": func(value *SeccompStaticClosureV8) {
 			value.Manifest.Roles[0].SelectedProgram = "C5_W2"
@@ -125,16 +129,47 @@ func TestCSE3002CandidateSinkCallsiteBindingV1RejectsAmbiguousRows(t *testing.T)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			inputs, closure := candidateSinkCallsiteBindingFixtureV1(t)
-			mutate(&closure)
+			if snapshot == nil {
+				pristine.Inputs, pristine.Closure = candidateSinkCallsiteBindingFixtureV1(t)
+				raw, err := json.Marshal(pristine)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot = raw
+			}
+			fixture := pristine.clone(t, snapshot)
+			mutate(&fixture.Closure)
 			if _, err := ControlSealCandidateSinkCallsiteDigestsV1(
-				closure,
-				inputs,
+				fixture.Closure,
+				fixture.Inputs,
 			); FailureCode(err) != "CSE3002" {
 				t.Fatalf("failure = %v, want CSE3002", err)
 			}
 		})
 	}
+	if snapshot != nil {
+		pristine.clone(t, snapshot) // Check isolation after the final row too.
+	}
+}
+
+type candidateSinkCallsiteFixtureCopyV1 struct {
+	Inputs  RuntimeInputBytesV14
+	Closure SeccompStaticClosureV8
+}
+
+func (pristine candidateSinkCallsiteFixtureCopyV1) clone(
+	t *testing.T, snapshot []byte,
+) candidateSinkCallsiteFixtureCopyV1 {
+	t.Helper()
+	// Decode into a zero value so each row owns its slices, maps, and pointers.
+	var copy candidateSinkCallsiteFixtureCopyV1
+	if err := json.Unmarshal(snapshot, &copy); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(pristine, copy) {
+		t.Fatal("candidate sink fixture copy differs from the validated fixture")
+	}
+	return copy
 }
 
 func candidateSinkCallsiteBindingFixtureV1(

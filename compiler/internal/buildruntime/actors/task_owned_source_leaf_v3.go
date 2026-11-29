@@ -18,28 +18,15 @@ import (
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
+	"tetra_language/compiler/internal/tasksourceabi"
 )
 
 const taskSourceFatalSymbolV3 = "__tetra_actor_program_fatal_v2"
 
-// TaskSourceEdgeV3 binds an actual external instruction to a closed target.
-// Final placement and caller origin remain separate permit obligations.
-type TaskSourceEdgeV3 struct {
-	At             uint32
-	Target         string
-	ContractDigest [32]byte
-	CallABIDigest  [32]byte
-	CodeDigest     [32]byte
-	ObjectDigest   [32]byte
-}
-
-// TaskSourceLocatorSiteV3 is an unrelocated, constructor-owned Code LEA.
-// It must resolve to the sealed startup page, not an ordinary named RData.
-type TaskSourceLocatorSiteV3 struct {
-	At           uint32
-	Module       string
-	ObjectDigest [32]byte
-}
+// These aliases keep the stage-1 API stable while the linker consumes only
+// leaf-free replay values. Linkcore must not import this actors package.
+type TaskSourceEdgeV3 = tasksourceabi.TaskSourceEdgeV3
+type TaskSourceLocatorSiteV3 = tasksourceabi.TaskSourceLocatorSiteV3
 
 // TaskOwnedSourceLeafV3 owns a complete replayable source-leaf artifact.
 // It grants no selected runtime, source admission or final-image permit.

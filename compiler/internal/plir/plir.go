@@ -1,15 +1,16 @@
 package plir
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/layoutopt"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/releasecontract"
@@ -123,24 +124,26 @@ type DeferredExitInputV1 struct {
 }
 
 type FunctionSummary struct {
-	ContractSchema        string                        `json:"contract_schema,omitempty"`
-	ContractDigest        string                        `json:"contract_digest,omitempty"`
-	SemanticContract      *semantics.FunctionContractV1 `json:"semantic_contract,omitempty"`
-	RequiresMemDomain     bool                          `json:"requires_mem_domain"`
-	MemoryCallABIContract string                        `json:"memory_call_abi_contract"`
-	LogicalCallABIDigest  string                        `json:"logical_call_abi_digest,omitempty"`
-	Generic               bool                          `json:"generic,omitempty"`
-	GenericArity          int                           `json:"generic_arity,omitempty"`
-	Public                bool                          `json:"public,omitempty"`
-	Async                 bool                          `json:"async,omitempty"`
-	ParamNames            []string                      `json:"param_names,omitempty"`
-	ParamTypes            []string                      `json:"param_types,omitempty"`
-	ParamOwnership        []string                      `json:"param_ownership,omitempty"`
-	ReturnType            string                        `json:"return_type,omitempty"`
-	ReturnOwnership       string                        `json:"return_ownership,omitempty"`
-	ThrowsType            string                        `json:"throws_type,omitempty"`
-	Effects               []string                      `json:"effects,omitempty"`
-	TouchesMutableGlobals bool                          `json:"touches_mutable_globals,omitempty"`
+	ContractSchema         string                        `json:"contract_schema,omitempty"`
+	ContractDigest         string                        `json:"contract_digest,omitempty"`
+	SemanticContract       *semantics.FunctionContractV1 `json:"semantic_contract,omitempty"`
+	RequiresMemDomain      bool                          `json:"requires_mem_domain"`
+	MemoryCallABIContract  string                        `json:"memory_call_abi_contract"`
+	RequiresPrivacyContext bool                          `json:"requires_privacy_context,omitempty"`
+	PrivacyCallABIContract string                        `json:"privacy_call_abi_contract,omitempty"`
+	LogicalCallABIDigest   string                        `json:"logical_call_abi_digest,omitempty"`
+	Generic                bool                          `json:"generic,omitempty"`
+	GenericArity           int                           `json:"generic_arity,omitempty"`
+	Public                 bool                          `json:"public,omitempty"`
+	Async                  bool                          `json:"async,omitempty"`
+	ParamNames             []string                      `json:"param_names,omitempty"`
+	ParamTypes             []string                      `json:"param_types,omitempty"`
+	ParamOwnership         []string                      `json:"param_ownership,omitempty"`
+	ReturnType             string                        `json:"return_type,omitempty"`
+	ReturnOwnership        string                        `json:"return_ownership,omitempty"`
+	ThrowsType             string                        `json:"throws_type,omitempty"`
+	Effects                []string                      `json:"effects,omitempty"`
+	TouchesMutableGlobals  bool                          `json:"touches_mutable_globals,omitempty"`
 
 	ReleaseLifecycleUnsupported string `json:"release_lifecycle_unsupported,omitempty"`
 
@@ -215,14 +218,20 @@ func functionSummaryFromSemanticContract(
 		ReleaseLifecycleUnsupported: contract.ReleaseLifecycleUnsupported,
 	}
 	for _, effect := range contract.Effects {
-		if effect != "mem" {
-			continue
+		switch effect {
+		case "mem":
+			summary.RequiresMemDomain = true
+		case "privacy":
+			summary.RequiresPrivacyContext = true
+			summary.PrivacyCallABIContract = callabi.PrivacyCallABIContractDigestV1
 		}
-		summary.RequiresMemDomain = true
+	}
+	if summary.RequiresMemDomain || summary.RequiresPrivacyContext {
 		logicalDigest, err := callabi.DeriveLogicalCallABIDigestV3(
 			callabi.LogicalCallABIRequestV3{
 				FunctionContractDigest: contract.Digest,
-				RequiresMemDomain:      true,
+				RequiresMemDomain:      summary.RequiresMemDomain,
+				RequiresPrivacyContext: summary.RequiresPrivacyContext,
 			},
 		)
 		if err != nil {
@@ -233,7 +242,6 @@ func functionSummaryFromSemanticContract(
 			)
 		}
 		summary.LogicalCallABIDigest = logicalDigest
-		break
 	}
 	for _, param := range contract.Params {
 		summary.ParamNames = append(summary.ParamNames, param.Name)
@@ -298,7 +306,24 @@ func validateFunctionSummarySemanticContract(
 	expectedProjection := *expected
 	actualProjection.SemanticContract = nil
 	expectedProjection.SemanticContract = nil
-	actualJSON, err := json.Marshal(actualProjection)
+	return compareFunctionSummaryTexts(functionName, &actualProjection, &expectedProjection)
+}
+
+// summaryTexts holds the buffers compareFunctionSummaryTexts writes into.
+var summaryTexts = sync.Pool{New: func() any { return new([]byte) }}
+
+// compareFunctionSummaryTexts reports a summary whose JSON text is not the
+// text of the summary its semantic contract gives. Both texts are written
+// into one buffer, one after the other, and the buffer is kept for the next
+// call.
+func compareFunctionSummaryTexts(
+	functionName string,
+	actual *FunctionSummary,
+	expected *FunctionSummary,
+) error {
+	held := summaryTexts.Get().(*[]byte)
+	defer summaryTexts.Put(held)
+	text, err := jsonexact.Append((*held)[:0], actual)
 	if err != nil {
 		return fmt.Errorf(
 			"function summary %q projection: %w",
@@ -306,7 +331,9 @@ func validateFunctionSummarySemanticContract(
 			err,
 		)
 	}
-	expectedJSON, err := json.Marshal(expectedProjection)
+	*held = text[:0]
+	actualLength := len(text)
+	text, err = jsonexact.Append(text, expected)
 	if err != nil {
 		return fmt.Errorf(
 			"function summary %q semantic projection: %w",
@@ -314,7 +341,8 @@ func validateFunctionSummarySemanticContract(
 			err,
 		)
 	}
-	if string(actualJSON) != string(expectedJSON) {
+	*held = text[:0]
+	if string(text[:actualLength]) != string(text[actualLength:]) {
 		return fmt.Errorf(
 			("function summary %q does not match its authenticated semantic " +
 				"contract"),
@@ -524,25 +552,33 @@ type Operation struct {
 	// Exact source argument positions for the guarded consumed-parameter
 	// grammar. An empty entry is an argument that is not a direct local name.
 	// This slice is absent for ordinary calls and grants no release authority.
-	CallArgDirectLocalsV2 []string                   `json:"call_arg_direct_locals_v2,omitempty"`
-	GuardedCallExplicitV2 bool                       `json:"guarded_call_explicit_v2,omitempty"`
-	Outputs               []string                   `json:"outputs,omitempty"`
-	CallDispatch          CallDispatch               `json:"call_dispatch,omitempty"`
-	CallNoUnwind          bool                       `json:"call_no_unwind,omitempty"`
-	CallTarget            string                     `json:"call_target,omitempty"`
-	CallContractDigest    string                     `json:"call_contract_digest,omitempty"`
-	RequiresMemDomain     bool                       `json:"requires_mem_domain,omitempty"`
-	MemoryCallABIContract string                     `json:"memory_call_abi_contract,omitempty"`
-	LogicalCallABIDigest  string                     `json:"logical_call_abi_digest,omitempty"`
-	UnsafeClass           UnsafeClass                `json:"unsafe_class,omitempty"`
-	Note                  string                     `json:"note,omitempty"`
-	ReleaseUses           []ReleaseUseV1             `json:"release_uses,omitempty"`
-	SendTypedOwnedV2      *SendTypedOwnedOperationV2 `json:"send_typed_owned_v2,omitempty"`
+	CallArgDirectLocalsV2  []string                   `json:"call_arg_direct_locals_v2,omitempty"`
+	GuardedCallExplicitV2  bool                       `json:"guarded_call_explicit_v2,omitempty"`
+	NamedNestedIslandV12   bool                       `json:"named_nested_island_v12,omitempty"`
+	Outputs                []string                   `json:"outputs,omitempty"`
+	CallDispatch           CallDispatch               `json:"call_dispatch,omitempty"`
+	CallNoUnwind           bool                       `json:"call_no_unwind,omitempty"`
+	CallTarget             string                     `json:"call_target,omitempty"`
+	CallContractDigest     string                     `json:"call_contract_digest,omitempty"`
+	RequiresMemDomain      bool                       `json:"requires_mem_domain,omitempty"`
+	MemoryCallABIContract  string                     `json:"memory_call_abi_contract,omitempty"`
+	RequiresPrivacyContext bool                       `json:"requires_privacy_context,omitempty"`
+	PrivacyCallABIContract string                     `json:"privacy_call_abi_contract,omitempty"`
+	LogicalCallABIDigest   string                     `json:"logical_call_abi_digest,omitempty"`
+	UnsafeClass            UnsafeClass                `json:"unsafe_class,omitempty"`
+	Note                   string                     `json:"note,omitempty"`
+	ReleaseUses            []ReleaseUseV1             `json:"release_uses,omitempty"`
+	SendTypedOwnedV2       *SendTypedOwnedOperationV2 `json:"send_typed_owned_v2,omitempty"`
+
+	// line-length: ignore-next-line
+	RuntimeCallbackTransferV12 *RuntimeCallbackTransferProofV12 `json:"runtime_callback_transfer_v12,omitempty"`
 
 	CollectionElementReadV2 *CollectionElementReadV2 `json:"collection_element_read_v2,omitempty"`
 
 	CollectionElementStoreV2 *CollectionElementStoreV2 `json:"collection_element_store_v2,omitempty"`
 	CollectionEnumBirthV8    *CollectionEnumBirthV8    `json:"collection_enum_birth_v8,omitempty"`
+	// line-length: ignore-next-line
+	IslandCollectionTransportV12 *IslandCollectionTransportV12 `json:"island_collection_transport_v12,omitempty"`
 
 	AsyncSuspendPoint *AsyncSuspendPointV1 `json:"async_suspend_point,omitempty"`
 
@@ -587,11 +623,10 @@ type AsyncFrameReleaseBindingV1 struct {
 
 func AsyncFrameLayoutDigestV1(point AsyncSuspendPointV1) (string, error) {
 	point.FrameLayoutDigest = ""
-	data, err := json.Marshal(point)
+	digest, err := jsonexact.SHA256("", &point)
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(data)
 	return "async-frame:sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
@@ -798,6 +833,10 @@ func (k FactKind) MarshalJSON() ([]byte, error) {
 	return json.Marshal(k.String())
 }
 
+// The text of a fact kind depends on its number alone, so the digest encoder
+// may keep it.
+func init() { jsonexact.KeepTexts[FactKind]() }
+
 type Fact struct {
 	ID       string   `json:"id"`
 	Kind     FactKind `json:"kind"`
@@ -859,7 +898,10 @@ func FromCheckedProgramIncremental(
 		if previous != nil && !changedModules[fn.Module] && !checkedLoopCandidate {
 			cached, ok := previousByName[fn.Name]
 			if !ok || cached.Module != fn.Module {
-				return nil, fmt.Errorf("plir: verified unchanged module %q is missing cached function %q", fn.Module, fn.Name)
+				return nil, fmt.Errorf(
+					"plir: verified unchanged module %q is missing cached function %q",
+					fn.Module, fn.Name,
+				)
 			}
 			if len(cached.LoopCurrentOwnerPhisV1) != 0 {
 				return nil, fmt.Errorf("plir: cached function %q has a stale loop-current row", fn.Name)
@@ -888,6 +930,7 @@ type canonicalBuilderContextV1 struct {
 	callBoundaryProofs  map[string]corerangeproof.CallBoundaryLenProof
 	helperSummaryProofs map[string]corerangeproof.HelperSummaryProof
 	helperOffsetProofs  map[string]corerangeproof.HelperOffsetProof
+	ownedCtorCallsV12   map[string]ownedCtorCallProofV12
 }
 
 // The normal build and source replay use one canonical metadata setup.
@@ -936,6 +979,8 @@ func newCanonicalBuilderContextV1(
 	context.callBoundaryProofs = corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	context.helperSummaryProofs = corerangeproof.CollectHelperSummaryProofs(checked)
 	context.helperOffsetProofs = corerangeproof.CollectHelperOffsetProofs(checked)
+	context.ownedCtorCallsV12 =
+		collectInstantiatedOwnedConstructorCallsV12(checked)
 	return context, nil
 }
 
@@ -977,6 +1022,7 @@ func (c *canonicalBuilderContextV1) buildFunctionV1(
 		releaseBindingByID:      map[string]ReleaseBindingV1{},
 		releaseBirthByOwner:     map[string][]string{},
 		releaseExpectedByValue:  map[string]string{},
+		ownedCtorCallsV12:       c.ownedCtorCallsV12,
 	}
 	l.closedMemoryRawReleaseV1 =
 		semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
@@ -1020,8 +1066,8 @@ func propagateReleaseOptimizationInvalidation(prog *Program) {
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
 		known[fn.Name] = struct{}{}
-		for _, op := range fn.Ops {
-			if op.Kind == OpRelease {
+		for position := range fn.Ops {
+			if fn.Ops[position].Kind == OpRelease {
 				releases[fn.Name] = true
 				break
 			}
@@ -1035,7 +1081,8 @@ func propagateReleaseOptimizationInvalidation(prog *Program) {
 			if releases[fn.Name] {
 				continue
 			}
-			for _, op := range fn.Ops {
+			for position := range fn.Ops {
+				op := &fn.Ops[position]
 				if op.Kind != OpCall {
 					continue
 				}
@@ -1138,6 +1185,7 @@ type builder struct {
 	collectionTakeExprs          map[*frontend.IndexExpr]bool
 	callABIErr                   error
 	closedMemoryRawReleaseV1     bool
+	ownedCtorCallsV12            map[string]ownedCtorCallProofV12
 
 	consumeArgPendingV2       []string
 	consumeArgErrorCleanupsV2 []CleanupAction
@@ -1160,22 +1208,29 @@ func (b *builder) bindOperationMemoryCallABI(op *Operation) {
 	}
 	sig, ok := b.funcs[target]
 	if !ok {
-		contractDigest, requiresMemDomain, found, err :=
+		contractDigest, requiresMemDomain, requiresPrivacyContext, found, err :=
 			b.callableTypeCallABIContractDigest(target)
 		if err != nil {
 			b.callABIErr = err
 			return
 		}
-		if !found || !requiresMemDomain {
+		if !found || !requiresMemDomain && !requiresPrivacyContext {
 			return
 		}
-		b.bindOperationMemoryCallABIDigest(op, contractDigest)
+		b.bindOperationCallABIDigest(
+			op,
+			contractDigest,
+			requiresMemDomain,
+			requiresPrivacyContext,
+		)
 		return
 	}
 	if b.fn.ThrowsType != "" && op.CallDispatch == CallDispatchDirect {
 		op.CallNoUnwind = sig.ThrowsType == "" && !sig.Async
 	}
-	if !funcSigRequiresMemoryDomain(sig) {
+	requiresMemDomain := funcSigRequiresMemoryDomain(sig)
+	requiresPrivacyContext := funcSigRequiresPrivacyContext(sig)
+	if !requiresMemDomain && !requiresPrivacyContext {
 		return
 	}
 	contract, err := semantics.ProjectFunctionContractV1(target, sig)
@@ -1188,17 +1243,25 @@ func (b *builder) bindOperationMemoryCallABI(op *Operation) {
 		return
 	}
 	op.CallTarget = target
-	b.bindOperationMemoryCallABIDigest(op, contract.Digest)
+	b.bindOperationCallABIDigest(
+		op,
+		contract.Digest,
+		requiresMemDomain,
+		requiresPrivacyContext,
+	)
 }
 
-func (b *builder) bindOperationMemoryCallABIDigest(
+func (b *builder) bindOperationCallABIDigest(
 	op *Operation,
 	contractDigest string,
+	requiresMemDomain bool,
+	requiresPrivacyContext bool,
 ) {
 	logicalDigest, err := callabi.DeriveLogicalCallABIDigestV3(
 		callabi.LogicalCallABIRequestV3{
 			FunctionContractDigest: contractDigest,
-			RequiresMemDomain:      true,
+			RequiresMemDomain:      requiresMemDomain,
+			RequiresPrivacyContext: requiresPrivacyContext,
 		},
 	)
 	if err != nil {
@@ -1213,21 +1276,28 @@ func (b *builder) bindOperationMemoryCallABIDigest(
 		op.CallDispatch = CallDispatchDirect
 	}
 	op.CallContractDigest = contractDigest
-	op.RequiresMemDomain = true
-	op.MemoryCallABIContract = callabi.MemoryCallABIContractDigestV3
+	op.RequiresMemDomain = requiresMemDomain
+	if requiresMemDomain {
+		op.MemoryCallABIContract = callabi.MemoryCallABIContractDigestV3
+	}
+	op.RequiresPrivacyContext = requiresPrivacyContext
+	if requiresPrivacyContext {
+		op.PrivacyCallABIContract = callabi.PrivacyCallABIContractDigestV1
+	}
 	op.LogicalCallABIDigest = logicalDigest
 }
 
 func (b *builder) callableTypeCallABIContractDigest(
 	name string,
-) (string, bool, bool, error) {
+) (string, bool, bool, bool, error) {
 	if b == nil || name == "" {
-		return "", false, false, nil
+		return "", false, false, false, nil
 	}
 	if local, ok := b.fn.Locals[name]; ok {
 		requiresMemDomain := effectsRequireMemoryDomain(local.FunctionEffects)
+		requiresPrivacyContext := effectsRequirePrivacyContext(local.FunctionEffects)
 		if !local.FunctionTypeValue && local.FunctionValue == "" {
-			return "", false, false, nil
+			return "", false, false, false, nil
 		}
 		digest, err := callabi.DeriveCallableTypeContractDigestV3(
 			callabi.CallableTypeContractRequestV3{
@@ -1240,18 +1310,19 @@ func (b *builder) callableTypeCallABIContractDigest(
 			},
 		)
 		if err != nil {
-			return "", false, true, fmt.Errorf(
+			return "", false, false, true, fmt.Errorf(
 				"plir: indirect callable %q CallABI contract: %w",
 				name,
 				err,
 			)
 		}
-		return digest, requiresMemDomain, true, nil
+		return digest, requiresMemDomain, requiresPrivacyContext, true, nil
 	}
 	if global, ok := b.globals[name]; ok {
 		requiresMemDomain := effectsRequireMemoryDomain(global.FunctionEffects)
+		requiresPrivacyContext := effectsRequirePrivacyContext(global.FunctionEffects)
 		if !global.FunctionTypeValue && global.FunctionValue == "" {
-			return "", false, false, nil
+			return "", false, false, false, nil
 		}
 		digest, err := callabi.DeriveCallableTypeContractDigestV3(
 			callabi.CallableTypeContractRequestV3{
@@ -1264,24 +1335,37 @@ func (b *builder) callableTypeCallABIContractDigest(
 			},
 		)
 		if err != nil {
-			return "", false, true, fmt.Errorf(
+			return "", false, false, true, fmt.Errorf(
 				"plir: indirect global callable %q CallABI contract: %w",
 				name,
 				err,
 			)
 		}
-		return digest, requiresMemDomain, true, nil
+		return digest, requiresMemDomain, requiresPrivacyContext, true, nil
 	}
-	return "", false, false, nil
+	return "", false, false, false, nil
 }
 
 func funcSigRequiresMemoryDomain(sig semantics.FuncSig) bool {
 	return effectsRequireMemoryDomain(sig.Effects)
 }
 
+func funcSigRequiresPrivacyContext(sig semantics.FuncSig) bool {
+	return effectsRequirePrivacyContext(sig.Effects)
+}
+
 func effectsRequireMemoryDomain(effects []string) bool {
 	for _, effect := range effects {
 		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
+func effectsRequirePrivacyContext(effects []string) bool {
+	for _, effect := range effects {
+		if effect == "privacy" {
 			return true
 		}
 	}
@@ -1514,7 +1598,8 @@ func (b *builder) function() (Function, error) {
 			b.fn,
 			b.funcs,
 			b.types,
-		) &&
+		) && !b.instantiatedOwnedConstructorControlFlowV12() &&
+		!b.guardedStructMatchConsumeV15() &&
 		// The escape carve-out is a default-lane proof; the canonical
 		// lane decides aggregate escapes through the release dataflow.
 		(b.fn.CanonicalAggregateReleaseV1 ||

@@ -24,6 +24,7 @@ func collectionLeafGuardsV10(leaf OwnedGuardedReleaseLeafV2) []model.CollectionE
 func collectionNestedSumValuesV10(
 	name string, types map[string]*TypeInfo, layout *model.CollectionEnumElementV7,
 ) error {
+	root := name
 	var values []model.CollectionGuardedValueV10
 	var tags []model.CollectionGuardedTagV10
 	var walk func(string, int, []model.CollectionElementGuardV10, int) error
@@ -56,7 +57,7 @@ func collectionNestedSumValuesV10(
 				tag += info.SlotCount - 1
 				kind, count = releasecontract.ReleaseGuardOptionalPresent, 2
 			}
-			if len(guards) != 0 {
+			if len(guards) != 0 || name != root {
 				tags = append(tags, model.CollectionGuardedTagV10{
 					Kind: string(kind), Offset: uint32(tag) * 8, CaseCount: count,
 					Guards: append([]model.CollectionElementGuardV10(nil), guards...),

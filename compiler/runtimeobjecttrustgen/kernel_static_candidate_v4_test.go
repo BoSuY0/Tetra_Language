@@ -90,7 +90,7 @@ func TestKernelStaticCandidateV4BindsOnlyCorrectedNonActorKernelEntry(t *testing
 	}
 	before := baseline[1].Object.Code
 	after := candidate.Bundle.Units[1].Object.Code
-	if len(before) != 276718 || len(after) != len(before) ||
+	if len(before) != 278142 || len(after) != len(before) ||
 		!bytes.Equal(before[:90], after[:90]) || !bytes.Equal(before[94:], after[94:]) ||
 		!bytes.Equal(before[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) ||
 		!bytes.Equal(after[89:94], []byte{0xe8, 0x15, 0x8f, 0x03, 0x00}) {

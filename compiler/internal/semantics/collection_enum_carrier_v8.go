@@ -77,6 +77,20 @@ func (p *collectionEnumSourceV8) carrierBirth(stmt *frontend.LetStmt) error {
 		delete(p.held[root], key)
 		return nil
 	}
+	if call, direct := stmt.Value.(*frontend.CallExpr); direct {
+		if candidate, _, exact := p.instantiatedEnumCollectionSingletonCallV12(
+			call,
+		); exact && candidate.returnType == name {
+			p.roots[stmt.Name] = map[string]bool{"[0]": true}
+			return nil
+		}
+	}
+	if p.resultRootBirthV18(stmt) {
+		p.roots[stmt.Name] = map[string]bool{}
+		p.boundaryV18[stmt.Name] = collectionEnumBoundaryResultV18
+		delete(p.emptiedV18, stmt.Name)
+		return nil
+	}
 	call, direct := stmt.Value.(*frontend.CallExpr)
 	if !direct || !collectionNewBuiltinV1(call.Name) {
 		return ownershipDiagnosticf(stmt.At,

@@ -132,8 +132,10 @@ func ResolveCallName(
 	imports map[string]string,
 	pos frontend.Position,
 ) (string, error) {
-	parts := strings.Split(name, ".")
-	if len(parts) == 1 {
+	// Only the part before the first dot and the rest after that dot matter:
+	// a name that no import alias opens is returned as it is spelled.
+	head, rest, dotted := strings.Cut(name, ".")
+	if !dotted {
 		if target, ok := imports[name]; ok {
 			if symbol, isSymbol := ImportSymbolTarget(target); isSymbol {
 				return symbol, nil
@@ -141,30 +143,22 @@ func ResolveCallName(
 		}
 		return QualifyName(module, name), nil
 	}
-	if target, ok := imports[parts[0]]; ok {
+	if target, ok := imports[head]; ok {
 		if _, isSymbol := ImportSymbolTarget(target); isSymbol {
 			return "", fmt.Errorf(
 				"%s: selective import '%s' cannot be used as a namespace",
-				frontend.FormatPos(pos), parts[0],
+				frontend.FormatPos(pos), head,
 			)
 		}
-		if len(parts) < 2 {
+		if rest == "" {
 			return "", fmt.Errorf(
 				"%s: expected '%s.<func>'",
-				frontend.FormatPos(pos), parts[0],
+				frontend.FormatPos(pos), head,
 			)
 		}
-		suffix := strings.Join(parts[1:], ".")
-		if suffix == "" {
-			return "", fmt.Errorf(
-				"%s: expected '%s.<func>'",
-				frontend.FormatPos(pos), parts[0],
-			)
-		}
-		return target + "." + suffix, nil
+		return target + "." + rest, nil
 	}
-	modPath := strings.Join(parts[:len(parts)-1], ".")
-	return modPath + "." + parts[len(parts)-1], nil
+	return name, nil
 }
 
 // ResolveKnownCallName retains direct known-symbol precedence over aliases.

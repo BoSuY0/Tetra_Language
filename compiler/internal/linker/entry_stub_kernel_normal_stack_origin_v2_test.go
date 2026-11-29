@@ -14,8 +14,8 @@ func TestKernelNormalStackOriginV2PreservesV1BytesAndOrder(t *testing.T) {
 		bytes int
 		hash  string
 	}{
-		{0, 4556, "1813c0b121369e76ff72cc8b726dcf55b9a32d42ea57555a0b1df53f037adc09"},
-		{2, 4565, "0dc93e9fd7c975cf7b7dd6cee179137b23d787525d72c2cf7542ad99cd8804e2"},
+		{0, 4775, "eee1b6653e475985f2bc941b10582876a7d5c0fd6519cd6f8ec899dc0054d7ef"},
+		{2, 4784, "973118792c4ab514b4c3e537b9045aa0ea093cfdd73590e2b42ec576816b2de6"},
 	} {
 		t.Run(fmt.Sprintf("arity-%d", tc.arity), func(t *testing.T) {
 			v1, err := emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(

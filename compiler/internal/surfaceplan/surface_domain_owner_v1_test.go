@@ -5,6 +5,9 @@ import (
 	"reflect"
 	"testing"
 	"unsafe"
+
+	"tetra_language/compiler/internal/semantics/model"
+	"tetra_language/compiler/internal/semantics/policy"
 )
 
 func TestSurfaceDomainOwnerTypedOwnerABIAndBudgetsV1(t *testing.T) {
@@ -197,11 +200,36 @@ func TestSurfaceDomainOwnerShutdownClosesReverseOrdinalTypedOwnersV1(t *testing.
 }
 
 func surfacePrivacyRegistryForTestV1() SurfacePrivacyRegistryV1 {
-	var registry SurfacePrivacyRegistryV1
-	for ordinal := range registry.Digests {
-		registry.Digests[ordinal] = sha256.Sum256([]byte{byte(ordinal + 1), 0x53, 0x56})
+	templates := surfacePrivacyTemplatesForTestV1(SurfaceDomainOwnerCountV1)
+	registry, err := NewSurfacePrivacyRegistryWithEntropyV1(
+		SurfaceProcessRootGenerationV1,
+		templates,
+		func(out []byte) error {
+			for index := range out {
+				out[index] = byte(index + 1)
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		panic(err)
 	}
 	return registry
+}
+
+func surfacePrivacyTemplatesForTestV1(count int) []model.SurfacePrivacyTemplateV1 {
+	templates := make([]model.SurfacePrivacyTemplateV1, count)
+	for ordinal := range templates {
+		templates[ordinal] = model.SurfacePrivacyTemplateV1{
+			Class:                uint8(ordinal % 5),
+			ProvenanceKind:       model.SurfacePrivacyProvenanceSourceV1,
+			ProvenanceDepth:      1,
+			SourceLocationDigest: sha256.Sum256([]byte{byte(ordinal + 1), 0x53, 0x56}),
+			CheckedJoinDigest:    sha256.Sum256([]byte{byte(ordinal + 1), 0x4a, 0x4f}),
+			SinkPolicyDigest:     policy.PrivacySinkPolicyDigestBytesV1(),
+		}
+	}
+	return templates
 }
 
 func closeEventsV1(trace []SurfaceMemoryLifecycleEventV1) []SurfaceMemoryLifecycleEventV1 {

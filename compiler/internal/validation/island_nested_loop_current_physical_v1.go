@@ -181,8 +181,7 @@ func loopCurrentPhysicalFunctionIdentityV1(
 	if err != nil || !bytes.Equal(raw, row.PreOptIRFuncWire) {
 		return fmt.Errorf("loop current owner: %s complete pre-opt function changed", row.Function)
 	}
-	digest, err := allocplan.LoopCurrentOwnerIRFuncDigestV1(fn)
-	if err != nil || digest != row.PreOptIRFuncDigest {
+	if allocplan.LoopCurrentOwnerIRFuncWireDigestV1(raw) != row.PreOptIRFuncDigest {
 		return fmt.Errorf("loop current owner: %s pre-opt function digest changed", row.Function)
 	}
 	return nil

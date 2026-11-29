@@ -12,6 +12,7 @@ import (
 
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/buildnative"
+	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/memorypipeline"
@@ -24,6 +25,14 @@ import (
 // intentionally explicit and bounded to one caller instead of introducing a
 // process-global cache with invisible lifetime or cross-project aliasing.
 type IncrementalBuildSession struct {
+	mu            sync.Mutex
+	entries       map[string]incrementalWebEntry
+	nativeEntries map[string]incrementalNativeEntry
+}
+
+// Conversion to this type makes a changed session layout a compile-time error
+// until its initial-state recording is reviewed.
+type recordedIncrementalSessionShape struct {
 	mu            sync.Mutex
 	entries       map[string]incrementalWebEntry
 	nativeEntries map[string]incrementalNativeEntry
@@ -67,16 +76,63 @@ type incrementalNativePlanState struct {
 }
 
 func NewIncrementalBuildSession() *IncrementalBuildSession {
-	return &IncrementalBuildSession{
+	if !entryledger.Enabled() {
+		return &IncrementalBuildSession{
+			entries:       make(map[string]incrementalWebEntry),
+			nativeEntries: make(map[string]incrementalNativeEntry),
+		}
+	}
+	record := entryledger.BeginNamedBuild("NewIncrementalBuildSession", "", "", "", BuildOptions{})
+	session := &IncrementalBuildSession{
 		entries:       make(map[string]incrementalWebEntry),
 		nativeEntries: make(map[string]incrementalNativeEntry),
 	}
+	_ = (*recordedIncrementalSessionShape)(session)
+	mutexReady := session.mu.TryLock()
+	if mutexReady {
+		session.mu.Unlock()
+	}
+	if !mutexReady ||
+		session.entries == nil || session.nativeEntries == nil ||
+		len(session.entries) != 0 || len(session.nativeEntries) != 0 {
+		record.Refuse("initial incremental session state is not supported")
+	} else {
+		entryledger.RegisterIncrementalSession(session)
+	}
+	record.RecordValue("incremental_session", struct {
+		Fields, Entries, NativeEntries int
+		EntriesPresent, NativePresent  bool
+	}{3, len(session.entries), len(session.nativeEntries),
+		session.entries != nil, session.nativeEntries != nil})
+	record.Finish(nil, nil)
+	return session
 }
 
 func (s *IncrementalBuildSession) BuildFileWithStatsOpt(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
-) (*BuildStats, error) {
+) (stats *BuildStats, buildErr error) {
+	if entryledger.Enabled() {
+		release, fresh := entryledger.AcquireIncrementalSession(s)
+		defer release()
+		record := entryledger.BeginNamedBuild("IncrementalBuildSession.BuildFileWithStatsOpt",
+			inputPath, outputPath, target, opt)
+		if s == nil || !fresh {
+			record.Refuse("incremental session is untracked or previously used")
+		} else {
+			s.mu.Lock()
+			empty := s.entries != nil && s.nativeEntries != nil &&
+				len(s.entries) == 0 && len(s.nativeEntries) == 0
+			s.mu.Unlock()
+			if !empty {
+				record.Refuse("initial incremental session state changed")
+			}
+		}
+		if target != "linux-x64" || !nativeIncrementalSessionOptionsSupported(opt) {
+			record.Refuse("incremental build mode is not replayable")
+		}
+		defer func() { record.Finish(stats, buildErr) }()
+	}
 	if s == nil {
 		return nil, fmt.Errorf("compiler: nil incremental build session")
 	}

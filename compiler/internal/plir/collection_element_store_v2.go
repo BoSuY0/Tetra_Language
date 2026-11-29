@@ -15,6 +15,11 @@ type CollectionElementStoreV2 struct {
 	DescriptorID      string   `json:"descriptor_id"`
 	Stride            uint32   `json:"stride"`
 	LeafDescriptorIDs []string `json:"leaf_descriptor_ids"`
+	IslandV12         bool     `json:"island_v12,omitempty"`
+	// LeaflessV15 marks a checked leafless closure element store. It carries
+	// no leaf, no transfer use and no value input
+	// (walkCollectionLeaflessPutV15, collectionLeaflessStoreProofV15).
+	LeaflessV15 bool `json:"leafless_v15,omitempty"`
 }
 
 func (b *builder) recordCollectionElementStoreV2(index *frontend.IndexExpr) {
@@ -24,6 +29,13 @@ func (b *builder) recordCollectionElementStoreV2(index *frontend.IndexExpr) {
 	_, layout, ok := b.collectionIndexLayoutV1(index)
 	if !ok || len(layout.OwnedLeaves) == 0 {
 		return
+	}
+	for _, leaf := range layout.OwnedLeaves {
+		if leaf.IslandV12 {
+			// Island transport must carry its dedicated checked fact. The
+			// ordinary recorder cannot authorize it from a layout alone.
+			return
+		}
 	}
 	typeName := b.typeNameForValuePath(exprPath(index.Base))
 	id, err := semantics.OwnedAllocationDescriptorIDV1(typeName)
@@ -48,6 +60,9 @@ func (b *builder) recordCollectionElementStoreV2(index *frontend.IndexExpr) {
 
 func collectionElementStoreProofV2(fn Function, op Operation) bool {
 	fact := op.CollectionElementStoreV2
+	if fact != nil && fact.LeaflessV15 {
+		return collectionLeaflessStoreProofV15(op)
+	}
 	if fact == nil || fact.Stride == 0 || len(fact.LeafDescriptorIDs) == 0 ||
 		op.Kind != OpIndexStore || len(op.Outputs) != 0 ||
 		len(op.Inputs) != 2+len(fact.LeafDescriptorIDs) ||
@@ -55,6 +70,9 @@ func collectionElementStoreProofV2(fn Function, op Operation) bool {
 		op.Note != fmt.Sprintf(
 			"collection_put stride:%d leaves:%d", fact.Stride, len(fact.LeafDescriptorIDs),
 		) {
+		return false
+	}
+	if fact.IslandV12 && !islandCollectionTransportProofV12(fn, op) {
 		return false
 	}
 	id, err := semantics.OwnedAllocationDescriptorIDV1(fact.CollectionType)
@@ -109,8 +127,9 @@ func releaseDataflowCollectionElementStoreV2(
 }
 
 func verifyCollectionElementStoresV2(fn Function) error {
-	for _, op := range fn.Ops {
-		if op.CollectionElementStoreV2 != nil && !collectionElementStoreProofV2(fn, op) {
+	for position := range fn.Ops {
+		op := &fn.Ops[position]
+		if op.CollectionElementStoreV2 != nil && !collectionElementStoreProofV2(fn, *op) {
 			return fmt.Errorf("plir verifier: %s malformed collection element store at %s", fn.Name, op.ID)
 		}
 	}

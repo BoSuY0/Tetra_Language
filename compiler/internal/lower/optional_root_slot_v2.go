@@ -13,6 +13,8 @@ type optionalRootSlotSiteV2 struct {
 	source      string
 	empty       bool
 	initial     bool
+	reborn      bool
+	builtin     bool
 	produce     string
 	transfer    string
 	payloadBase int
@@ -73,7 +75,7 @@ func optionalRootSlotSourceSitesV2(
 			if !direct || id.Name != root {
 				continue
 			}
-			value = stmt.Value
+			value, site.reborn = stmt.Value, plir.OptionalRootRebornV17(op)
 		default:
 			continue
 		}
@@ -82,9 +84,11 @@ func optionalRootSlotSourceSitesV2(
 			continue
 		}
 		if !empty {
-			if _, direct := value.(*frontend.CallExpr); !direct {
+			call, direct := value.(*frontend.CallExpr)
+			if !direct {
 				continue
 			}
+			site.builtin = optionalRootBuiltinMakeV18(call.Name)
 		}
 		for _, use := range op.ReleaseUses {
 			if use.Role == plir.ReleaseUseProduce {
@@ -134,9 +138,7 @@ func (l *lowerer) takeOptionalRootProduceV2(
 		)
 	}
 	binding := f.bindings[plans[0].BindingID]
-	if binding.localName != site.root || !binding.composite || binding.slots != 3 ||
-		len(binding.leaves) != 1 || binding.leaves[0].path != "value" ||
-		binding.leaves[0].tokenLocal < 0 {
+	if binding.localName != site.root || !optionalRootSlotStorageV16(binding) {
 		return allocplan.ReleasePlanV1{}, canonicalReleaseBinding{}, canonicalReleaseUnsupported(
 			f.name, "optional root exact storage",
 		)
@@ -152,9 +154,14 @@ func (l *lowerer) emitOptionalRootEmptyBirthV2(
 	if err != nil {
 		return err
 	}
-	for slot := 0; slot < 3; slot++ {
+	for slot := 0; slot < binding.slots; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: binding.local + slot, Pos: pos})
+	}
+	// Later leaf tokens are zeroed first; the first leaf's store names the birth.
+	for _, later := range binding.leaves[1:] {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: later.tokenLocal, Pos: pos})
 	}
 	leaf := binding.leaves[0]
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
@@ -163,7 +170,7 @@ func (l *lowerer) emitOptionalRootEmptyBirthV2(
 		ReleaseProducePlan: releasePlanIRRef(produce), ReleaseLeafPath: leaf.path,
 		ReleaseLeafDescriptor: leaf.descriptorID, OwnerTokenLocal: leaf.tokenLocal, HasOwnerToken: true,
 	})
-	l.islandSliceOwnerTokens[site.root+".value"] = leaf.tokenLocal
+	l.publishOptionalRootTokensV16(site.root, binding)
 	return nil
 }
 
@@ -175,6 +182,12 @@ func (l *lowerer) emitOptionalRootReplacementV2(stmt *frontend.AssignStmt) (bool
 	f := l.canonicalRelease
 	source := releaseSource(stmt.At)
 	drops := f.dropBySource[source]
+	if site.reborn {
+		if len(drops) != 0 || !site.empty {
+			return true, canonicalReleaseUnsupported(f.name, "optional root reborn slot")
+		}
+		return true, l.emitOptionalRootEmptyBirthV2(site, stmt.At)
+	}
 	if len(drops) != 1 || f.bindings[drops[0].BindingID].localName != site.root ||
 		!f.bindings[drops[0].BindingID].composite {
 		return true, canonicalReleaseUnsupported(f.name, "optional root exact old release")
@@ -190,11 +203,11 @@ func (l *lowerer) emitOptionalRootReplacementV2(stmt *frontend.AssignStmt) (bool
 	if err != nil {
 		return true, err
 	}
-	if slots != 3 {
+	if slots != f.bindings[site.produce].slots || slots <= 0 {
 		return true, canonicalReleaseUnsupported(f.name, "optional root staged RHS slots")
 	}
-	staged := l.allocScratchSlots(3)
-	for slot := 2; slot >= 0; slot-- {
+	staged := l.allocScratchSlots(slots)
+	for slot := slots - 1; slot >= 0; slot-- {
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: staged + slot, Pos: stmt.At})
 	}
 	// Never publish the new presence flag or token before retiring the old
@@ -206,35 +219,21 @@ func (l *lowerer) emitOptionalRootReplacementV2(stmt *frontend.AssignStmt) (bool
 	if len(transfers) != 1 || transfers[0].BindingID != site.transfer {
 		return true, canonicalReleaseUnsupported(f.name, "optional root exact payload transfer")
 	}
-	from := f.bindings[site.transfer]
-	fromToken, tokenOK := f.tokenLocals[from.tokenValueID]
 	produce, to, err := l.takeOptionalRootProduceV2(site, stmt.At)
 	if err != nil {
 		return true, err
 	}
-	leaf := to.leaves[0]
-	if !tokenOK || from.composite || from.storage != canonicalReleaseStorageAllocation ||
-		from.binding.DescriptorID != leaf.descriptorID || fromToken == leaf.tokenLocal {
+	pairs, paired := f.optionalRootTokenPairsV16(f.bindings[site.transfer], to)
+	if !paired {
 		return true, canonicalReleaseUnsupported(f.name, "optional root distinct payload token")
 	}
-	l.emit(ir.IRInstr{
-		Kind: ir.IRLoadLocal, Local: fromToken, Pos: stmt.At,
-		ReleaseTransferPlan: releasePlanIRRef(transfers[0]),
-		OwnerTokenLocal:     fromToken, HasOwnerToken: true,
-	})
-	l.emit(ir.IRInstr{
-		Kind: ir.IRStoreLocal, Local: leaf.tokenLocal, Pos: stmt.At,
-		ReleaseProducePlan: releasePlanIRRef(produce), ReleaseLeafPath: leaf.path,
-		ReleaseLeafDescriptor: leaf.descriptorID, OwnerTokenLocal: leaf.tokenLocal, HasOwnerToken: true,
-	})
-	for slot := 0; slot < 3; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: staged + slot, Pos: stmt.At})
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: to.local + slot, Pos: stmt.At})
-	}
+	l.emitOptionalRootTokenPairsV17(pairs, transfers[0], produce, stmt.At)
+	pairedCopy := optionalRootPairedSlotCopyV16(f.bindings[site.transfer], to)
+	l.emitOptionalRootSlotCopyV16(staged, to, pairedCopy, stmt.At)
 	site.payloadBase = staged
 	f.optionalRootSlotsV2[id] = site
 	delete(f.transferBySource, source)
-	l.islandSliceOwnerTokens[site.root+".value"] = leaf.tokenLocal
+	l.publishOptionalRootTokensV16(site.root, to)
 	return true, nil
 }
 
@@ -247,7 +246,7 @@ func (f *canonicalReleaseFunction) optionalRootProduceAtV2(
 ) bool {
 	site, found := f.optionalRootSlotsV2[ref.ActionID]
 	if !found || site.produce != binding.binding.ID || site.root != binding.localName ||
-		!binding.composite || len(binding.leaves) != 1 || binding.slots != 3 || index < 1 {
+		!optionalRootSlotStorageV16(binding) || index < 1 {
 		return false
 	}
 	leaf := binding.leaves[0]
@@ -255,41 +254,36 @@ func (f *canonicalReleaseFunction) optionalRootProduceAtV2(
 	previous := fn.Instrs[index-1]
 	if store.Kind != ir.IRStoreLocal || store.Local != leaf.tokenLocal ||
 		!store.HasOwnerToken || store.OwnerTokenLocal != leaf.tokenLocal ||
-		store.ReleaseLeafPath != "value" || store.ReleaseLeafDescriptor != leaf.descriptorID ||
+		store.ReleaseLeafPath != leaf.path || store.ReleaseLeafDescriptor != leaf.descriptorID ||
 		store.ReleaseProducePlan != ref || releaseSource(store.Pos) != site.source {
 		return false
 	}
 	if site.empty {
-		if index < 7 || previous.Kind != ir.IRConstI32 || previous.Imm != 0 ||
-			previous.ReleaseTransferPlan.PlanID != "" {
-			return false
-		}
-		for slot := 0; slot < 3; slot++ {
-			constant, write := fn.Instrs[index-7+2*slot], fn.Instrs[index-6+2*slot]
-			if constant.Kind != ir.IRConstI32 || constant.Imm != 0 ||
-				write.Kind != ir.IRStoreLocal || write.Local != binding.local+slot {
-				return false
-			}
-		}
-		return true
+		return optionalRootEmptyBirthAtV16(fn, index, binding)
 	}
 	transfer, transferOK := f.expected[previous.ReleaseTransferPlan.PlanID]
-	from := f.bindings[site.transfer]
-	token, tokenOK := f.tokenLocals[from.tokenValueID]
-	if !transferOK || transfer.BindingID != site.transfer || transfer.ActionID != ref.ActionID ||
-		previous.ReleaseTransferPlan != releasePlanIRRef(transfer) || !tokenOK ||
-		from.composite || from.binding.DescriptorID != leaf.descriptorID || token == leaf.tokenLocal ||
-		previous.Kind != ir.IRLoadLocal || previous.Local != token ||
-		!previous.HasOwnerToken || previous.OwnerTokenLocal != token ||
-		site.payloadBase < 0 || index+6 >= len(fn.Instrs) {
+	pairs, paired := f.optionalRootTokenPairsV16(f.bindings[site.transfer], binding)
+	if !transferOK || !paired || transfer.BindingID != site.transfer ||
+		transfer.ActionID != ref.ActionID ||
+		previous.ReleaseTransferPlan != releasePlanIRRef(transfer) ||
+		previous.Kind != ir.IRLoadLocal || previous.Local != pairs[0].fromToken ||
+		!previous.HasOwnerToken || previous.OwnerTokenLocal != pairs[0].fromToken ||
+		previous.ReleaseLeafPath != pairs[0].fromPath ||
+		previous.ReleaseLeafDescriptor != pairs[0].fromDescriptor ||
+		pairs[0].to.tokenLocal != leaf.tokenLocal || site.payloadBase < 0 ||
+		index+2*(len(pairs)-1)+2*binding.slots >= len(fn.Instrs) {
 		return false
 	}
-	for slot := 0; slot < 3; slot++ {
-		load, write := fn.Instrs[index+1+2*slot], fn.Instrs[index+2+2*slot]
-		if load.Kind != ir.IRLoadLocal || load.Local != site.payloadBase+slot ||
-			write.Kind != ir.IRStoreLocal || write.Local != binding.local+slot {
+	next := index + 1
+	for _, pair := range pairs[1:] {
+		load, write := fn.Instrs[next], fn.Instrs[next+1]
+		if load.Kind != ir.IRLoadLocal || load.Local != pair.fromToken ||
+			write.Kind != ir.IRStoreLocal || write.Local != pair.to.tokenLocal ||
+			load.ReleaseTransferPlan.PlanID != "" || write.ReleaseProducePlan.PlanID != "" {
 			return false
 		}
+		next += 2
 	}
-	return true
+	pairedCopy := optionalRootPairedSlotCopyV16(f.bindings[site.transfer], binding)
+	return optionalRootSlotCopyAtV16(fn, next, site.payloadBase, binding, pairedCopy)
 }

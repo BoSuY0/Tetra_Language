@@ -1,0 +1,27 @@
+func write_status_word(output: inout []u8, start: Int, value: Int) -> Int
+uses mem:
+    var factor: Int = 1048576
+    var index: Int = start
+    while factor > 0:
+        let digit: Int = value / factor % 16
+        if digit < 10:
+            output[index] = 48 + digit
+        else:
+            output[index] = 87 + digit
+        index = index + 1
+        factor = factor / 16
+    return index
+
+func write_status(code: Int, row: Int, assertion: Int) -> Int
+uses alloc, io, mem:
+    var output: []u8 = core.make_u8(13)
+    output[0] = 70
+    if code == 42:
+        output[0] = 80
+    let next: Int = write_status_word(output, 1, row)
+    let end: Int = write_status_word(output, next, assertion)
+    if end != 13:
+        return 4
+    print(output)
+    return code
+

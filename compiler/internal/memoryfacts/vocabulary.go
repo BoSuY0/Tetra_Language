@@ -1,6 +1,9 @@
 package memoryfacts
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 type Claim = string
 type ProofKind = string
@@ -786,11 +789,44 @@ func CapMemAuthorizationContext(validatorName string, reason string) bool {
 	return capMemAuthorizationContext(validatorName, reason)
 }
 
+// capMemAuthorizationContext reports whether the validator name or the reason
+// mentions cap.mem or cap_mem, in any letter case.
+//
+// The ruling is on the two texts trimmed, joined by a space and lowercased.
+// For texts of plain ASCII each text is searched as it stands instead, which
+// gives the same answer: the two spellings hold no space, so neither can
+// reach across the joining space or into trimmed space, and lowercasing ASCII
+// changes only A to Z. Every graph validation asks this for every fact.
 func capMemAuthorizationContext(validatorName string, reason string) bool {
+	nameMentions, nameASCII := asciiTextMentionsCapMem(validatorName)
+	reasonMentions, reasonASCII := asciiTextMentionsCapMem(reason)
+	if nameASCII && reasonASCII {
+		return nameMentions || reasonMentions
+	}
 	context := strings.ToLower(
 		strings.TrimSpace(validatorName) + " " + strings.TrimSpace(reason),
 	)
 	return strings.Contains(context, "cap.mem") || strings.Contains(context, "cap_mem")
+}
+
+// asciiTextMentionsCapMem reports whether text is plain ASCII and, if it is,
+// whether it holds cap.mem or cap_mem in any letter case.
+func asciiTextMentionsCapMem(text string) (mentions bool, ascii bool) {
+	for index := 0; index < len(text); index++ {
+		char := text[index]
+		if char >= utf8.RuneSelf {
+			return false, false
+		}
+		if !mentions && char|0x20 == 'c' && len(text)-index >= len("cap.mem") {
+			mentions = text[index+1]|0x20 == 'a' &&
+				text[index+2]|0x20 == 'p' &&
+				(text[index+3] == '.' || text[index+3] == '_') &&
+				text[index+4]|0x20 == 'm' &&
+				text[index+5]|0x20 == 'e' &&
+				text[index+6]|0x20 == 'm'
+		}
+	}
+	return mentions, true
 }
 
 func BroadNoAliasClaim(claim string) bool {
@@ -965,6 +1001,16 @@ func containsClaim(values []string, value string) bool {
 	return false
 }
 
+// normalizeClaim trims and lowercases a claim. A claim of printable ASCII
+// with no space and no capital letter is already in that form, and nearly
+// every claim is one of the compiler's own lowercase names, so that case is
+// answered by one pass over the bytes.
 func normalizeClaim(claim string) string {
-	return strings.ToLower(strings.TrimSpace(claim))
+	for index := 0; index < len(claim); index++ {
+		char := claim[index]
+		if char <= ' ' || char >= utf8.RuneSelf || ('A' <= char && char <= 'Z') {
+			return strings.ToLower(strings.TrimSpace(claim))
+		}
+	}
+	return claim
 }

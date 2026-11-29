@@ -101,6 +101,7 @@ class CodeGraphState:
     available: bool
     stale: bool
     detail: str
+    uninitialized: bool = False
 
 
 @dataclass(frozen=True)
@@ -1231,9 +1232,13 @@ def collect_codegraph_state(root: Path) -> CodeGraphState:
         status = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         return CodeGraphState(False, True, f"invalid status JSON: {error}")
+    if not isinstance(status, dict):
+        return CodeGraphState(False, True, "invalid status JSON: expected an object")
     pending = status.get("pendingChanges") or {}
-    pending_count = sum(value for value in pending.values() if isinstance(value, int))
     index = status.get("index") or {}
+    if not isinstance(pending, dict) or not isinstance(index, dict):
+        return CodeGraphState(False, True, "invalid status JSON: expected index and pending objects")
+    pending_count = sum(value for value in pending.values() if isinstance(value, int))
     stale = bool(
         not status.get("initialized")
         or pending_count
@@ -1242,7 +1247,12 @@ def collect_codegraph_state(root: Path) -> CodeGraphState:
         or index.get("reindexRecommended")
     )
     detail = f"pending={pending_count}, state={index.get('state', 'unknown')}"
-    return CodeGraphState(True, stale, detail)
+    uninitialized = (
+        status.get("initialized") is False
+        and status.get("projectPath") == os.fspath(root.resolve())
+        and status.get("indexPath") == os.fspath(root.resolve() / ".codegraph")
+    )
+    return CodeGraphState(True, stale, detail, uninitialized)
 
 
 def _print_paths(label: str, paths: tuple[str, ...]) -> None:
@@ -1279,7 +1289,11 @@ def print_report(
                     "graphify": (
                         asdict(graphify) if full_details else _bounded_state(graphify)
                     ),
-                    "codegraph": asdict(codegraph),
+                    "codegraph": {
+                        "available": codegraph.available,
+                        "stale": codegraph.stale,
+                        "detail": codegraph.detail,
+                    },
                 },
                 indent=2,
             )
@@ -1325,16 +1339,56 @@ def _run(
     *,
     environment: dict[str, str] | None = None,
     route_output_to_stderr: bool = False,
+    noninteractive: bool = False,
 ) -> None:
     result = subprocess.run(
         command,
         cwd=root,
         env=environment,
+        stdin=subprocess.DEVNULL if noninteractive else None,
         stdout=sys.stderr if route_output_to_stderr else None,
         check=False,
     )
     if result.returncode != 0:
         raise RuntimeError(f"command failed with exit {result.returncode}: {' '.join(command)}")
+
+
+def _refresh_codegraph(root: Path, *, machine_output: bool) -> None:
+    current = collect_codegraph_state(root)
+    try:
+        runtime = _codegraph_runtime(root)
+    except RuntimeError:
+        return
+    if runtime is None or not current.stale:
+        return
+
+    environment = _codegraph_environment(root)
+    if current.uninitialized:
+        index = root / ".codegraph"
+        try:
+            mode = index.lstat().st_mode
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISDIR(mode) or any(index.iterdir()):
+                raise RuntimeError(f"refusing to initialize CodeGraph: {index} is not empty")
+        # The pinned CLI offers Git hooks only when it considers the watcher disabled.
+        # Init itself starts no watcher. Do not change the watch policy for sync.
+        init_environment = {**environment, "CODEGRAPH_FORCE_WATCH": "1"}
+        init_environment.pop("CODEGRAPH_NO_WATCH", None)
+        _run(
+            [*runtime.command, "init", "."],
+            root,
+            environment=init_environment,
+            route_output_to_stderr=machine_output,
+            noninteractive=True,
+        )
+    _run(
+        [*runtime.command, "sync", "."],
+        root,
+        environment=environment,
+        route_output_to_stderr=machine_output,
+    )
 
 
 def _optional_sha256(path: Path) -> str | None:
@@ -1533,7 +1587,7 @@ def _json_value_end(data: mmap.mmap, start: int) -> int:
     raise RuntimeError("unterminated Graphify JSON value")
 
 
-def _top_level_value_bounds(data: mmap.mmap, key: str) -> tuple[int, int]:
+def _top_level_values(data: mmap.mmap) -> Iterator[tuple[str, int, int]]:
     index = _skip_json_space(data, 0)
     if index >= len(data) or data[index] != ord("{"):
         raise RuntimeError("Graphify graph root is not an object")
@@ -1549,21 +1603,13 @@ def _top_level_value_bounds(data: mmap.mmap, key: str) -> tuple[int, int]:
             raise RuntimeError("invalid Graphify top-level object")
         value_start = _skip_json_space(data, index + 1)
         value_end = _json_value_end(data, value_start)
-        if candidate == key:
-            return value_start, value_end
+        # A lookup may stop here. It checks the separator only if it continues.
+        yield candidate, value_start, value_end
         index = _skip_json_space(data, value_end)
         if index < len(data) and data[index] == ord(","):
             index = _skip_json_space(data, index + 1)
         elif index < len(data) and data[index] != ord("}"):
             raise RuntimeError("invalid Graphify top-level separator")
-    raise KeyError(key)
-
-
-def _top_level_array_start(data: mmap.mmap, key: str) -> int:
-    start, _ = _top_level_value_bounds(data, key)
-    if data[start] != ord("["):
-        raise RuntimeError(f"Graphify {key} is not an array")
-    return start + 1
 
 
 def _iter_mmap_objects(data: mmap.mmap, start: int) -> Iterator[dict[str, Any]]:
@@ -1627,35 +1673,68 @@ def _iter_mmap_object_bytes(data: mmap.mmap, start: int) -> Iterator[bytes]:
 def _graph_array(path: Path, key: str) -> Iterator[dict[str, Any]]:
     with path.open("rb") as source:
         with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            try:
-                start = _top_level_array_start(data, key)
-            except KeyError:
-                return
-            yield from _iter_mmap_objects(data, start)
+            yield from _GraphSnapshot(data).objects(key)
 
 
 def _graph_array_bytes(path: Path, key: str) -> Iterator[bytes]:
     with path.open("rb") as source:
         with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            try:
-                start = _top_level_array_start(data, key)
-            except KeyError:
-                return
-            yield from _iter_mmap_object_bytes(data, start)
+            yield from _GraphSnapshot(data).raw_objects(key)
 
 
 def _top_level_scalar(path: Path, key: str, default: Any) -> Any:
     with path.open("rb") as source:
         with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            try:
-                start, end = _top_level_value_bounds(data, key)
-            except KeyError:
-                return default
-            try:
-                value = json.loads(bytes(data[start:end]))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                return default
-            return value
+            return _GraphSnapshot(data).scalar(key, default)
+
+
+class _GraphSnapshot:
+    """Reuse a single on-demand scan of the root fields of an open graph."""
+
+    def __init__(self, data: mmap.mmap) -> None:
+        self.data = data
+        self._bounds: dict[str, tuple[int, int]] = {}
+        self._fields = _top_level_values(data)
+
+    def bounds(self, key: str) -> tuple[int, int]:
+        if key in self._bounds:
+            return self._bounds[key]
+        for candidate, start, end in self._fields:
+            # As with a separate lookup, a duplicate key keeps its first value.
+            self._bounds.setdefault(candidate, (start, end))
+            if candidate == key:
+                return self._bounds[key]
+        raise KeyError(key)
+
+    def _array_start(self, key: str) -> int:
+        start, _ = self.bounds(key)
+        if self.data[start] != ord("["):
+            raise RuntimeError(f"Graphify {key} is not an array")
+        return start + 1
+
+    def objects(self, key: str) -> Iterator[dict[str, Any]]:
+        try:
+            start = self._array_start(key)
+        except KeyError:
+            return
+        yield from _iter_mmap_objects(self.data, start)
+
+    def raw_objects(self, key: str) -> Iterator[bytes]:
+        try:
+            start = self._array_start(key)
+        except KeyError:
+            return
+        yield from _iter_mmap_object_bytes(self.data, start)
+
+    def scalar(self, key: str, default: Any) -> Any:
+        try:
+            start, end = self.bounds(key)
+        except KeyError:
+            return default
+        try:
+            return json.loads(bytes(self.data[start:end]))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return default
 
 
 def _selected_graph_item(
@@ -1848,8 +1927,9 @@ def _repository_link_endpoint_node(
     return identities[0]
 
 
-def _desired_repository_links(root: Path) -> list[dict[str, Any]]:
-    specs = _repository_link_specs(root)
+def _desired_repository_links(
+    root: Path, specs: list[dict[str, Any]], graph: _GraphSnapshot,
+) -> list[dict[str, Any]]:
     required_paths = {
         endpoint["path"]
         for spec in specs
@@ -1858,8 +1938,7 @@ def _desired_repository_links(root: Path) -> list[dict[str, Any]]:
     nodes: dict[str, list[dict[str, Any]]] = {
         path: [] for path in required_paths
     }
-    graph_path = root / "graphify-out/graph.json"
-    for node in _graph_array(graph_path, "nodes"):
+    for node in graph.objects("nodes"):
         raw_source = node.get("source_file")
         if not isinstance(raw_source, str):
             continue
@@ -1891,77 +1970,55 @@ def _refresh_repository_links(root: Path) -> bool:
         root / "graphify-out/graph.json",
         "Graphify graph",
     )
-    desired = _desired_repository_links(root)
-    current = [
-        item
-        for item in _graph_array(graph_path, "links")
-        if item.get("_origin") == REPOSITORY_LINK_ORIGIN
-    ]
-    if current == desired:
-        return False
-
+    specs = _repository_link_specs(root)
     temporary_name: str | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=graph_path.parent,
-            prefix=".graph.json.",
-            suffix=".tmp",
-            delete=False,
-        ) as output:
-            temporary_name = output.name
-            output.write(b'{"hyperedges":[')
-            _write_graph_array_bytes(
-                output,
-                _graph_array_bytes(graph_path, "hyperedges"),
-                (),
-                (),
-                lambda _item: False,
-            )
-            output.write(b'],"input_tokens":')
-            output.write(
-                json.dumps(_top_level_scalar(graph_path, "input_tokens", 0)).encode(
-                    "ascii"
-                )
-            )
-            output.write(b',"output_tokens":')
-            output.write(
-                json.dumps(_top_level_scalar(graph_path, "output_tokens", 0)).encode(
-                    "ascii"
-                )
-            )
-            output.write(b',"nodes":[')
-            _write_graph_array_bytes(
-                output,
-                _graph_array_bytes(graph_path, "nodes"),
-                (),
-                (),
-                lambda _item: False,
-            )
-            output.write(b'],"links":[')
-            _write_graph_array_bytes(
-                output,
-                _graph_array_bytes(graph_path, "links"),
-                desired,
-                (),
-                lambda item: item.get("_origin") == REPOSITORY_LINK_ORIGIN,
-                force_parse=True,
-            )
-            output.write(b'],"directed":')
-            output.write(
-                b"true"
-                if bool(_top_level_scalar(graph_path, "directed", False))
-                else b"false"
-            )
-            output.write(b"}\n")
-            output.flush()
-            os.fsync(output.fileno())
+        with graph_path.open("rb") as source:
+            with mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                graph = _GraphSnapshot(data)
+                desired = _desired_repository_links(root, specs, graph)
+                current = [
+                    item for item in graph.objects("links")
+                    if item.get("_origin") == REPOSITORY_LINK_ORIGIN
+                ]
+                if current == desired:
+                    return False
+                with tempfile.NamedTemporaryFile(
+                    mode="wb", dir=graph_path.parent, prefix=".graph.json.",
+                    suffix=".tmp", delete=False,
+                ) as output:
+                    temporary_name = output.name
+                    _write_repository_link_graph(output, graph, desired)
+                    output.flush()
+                    os.fsync(output.fileno())
         os.replace(temporary_name, graph_path)
         temporary_name = None
     finally:
         if temporary_name:
             Path(temporary_name).unlink(missing_ok=True)
     return True
+
+
+def _write_repository_link_graph(
+    output: Any, graph: _GraphSnapshot, desired: list[dict[str, Any]],
+) -> None:
+    output.write(b'{"hyperedges":[')
+    _write_graph_array_bytes(output, graph.raw_objects("hyperedges"), (), (), lambda _: False)
+    output.write(b'],"input_tokens":')
+    output.write(json.dumps(graph.scalar("input_tokens", 0)).encode("ascii"))
+    output.write(b',"output_tokens":')
+    output.write(json.dumps(graph.scalar("output_tokens", 0)).encode("ascii"))
+    output.write(b',"nodes":[')
+    _write_graph_array_bytes(output, graph.raw_objects("nodes"), (), (), lambda _: False)
+    output.write(b'],"links":[')
+    _write_graph_array_bytes(
+        output, graph.raw_objects("links"), desired, (),
+        lambda item: item.get("_origin") == REPOSITORY_LINK_ORIGIN,
+        force_parse=True,
+    )
+    output.write(b'],"directed":')
+    output.write(b"true" if bool(graph.scalar("directed", False)) else b"false")
+    output.write(b"}\n")
 
 
 def _graph_item_members(item: dict[str, Any]) -> tuple[Any, ...]:
@@ -2471,18 +2528,7 @@ def refresh(
         if _refresh_repository_links(root):
             graph_changed = True
 
-        codegraph_current = collect_codegraph_state(root)
-        try:
-            codegraph = _codegraph_runtime(root)
-        except RuntimeError:
-            codegraph = None
-        if codegraph is not None and codegraph_current.stale:
-            _run(
-                [*codegraph.command, "sync", "."],
-                root,
-                environment=_codegraph_environment(root),
-                route_output_to_stderr=machine_output,
-            )
+        _refresh_codegraph(root, machine_output=machine_output)
 
         after = collect_graphify_state(root, persist_source_index=True)
         if after.semantic_stale:

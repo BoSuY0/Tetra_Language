@@ -304,11 +304,23 @@ func ValidateTaskDomain(_ context.Context, options Options) (DomainVerdict, erro
 }
 
 func loadDomainContract(raw []byte, taskID string) (domainContract, error) {
+	registry, err := decodeDomainRegistry(raw)
+	if err != nil {
+		return domainContract{}, err
+	}
+	return registry.bind(taskID)
+}
+
+func decodeDomainRegistry(raw []byte) (domainRegistry, error) {
 	var registry domainRegistry
 	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil ||
 		!strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.evidence-contracts.v") {
-		return domainContract{}, errors.New("evidence contract registry identity is invalid")
+		return domainRegistry{}, errors.New("evidence contract registry identity is invalid")
 	}
+	return registry, nil
+}
+
+func (registry domainRegistry) bind(taskID string) (domainContract, error) {
 	var matches []int
 	for index := range registry.Contracts {
 		if registry.Contracts[index].TaskID == taskID {

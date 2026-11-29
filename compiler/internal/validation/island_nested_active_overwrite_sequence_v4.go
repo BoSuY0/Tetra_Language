@@ -85,7 +85,8 @@ func nestedIslandActivePlanSignalV4(plan allocplan.FunctionPlan) int {
 // Removing or renaming a marker cannot downgrade a real third move to V3.
 func nestedIslandActivePhysicalMoveCountV4(fn ir.IRFunc) int {
 	count := 0
-	for index, instr := range fn.Instrs {
+	for index := range fn.Instrs {
+		instr := &fn.Instrs[index]
 		if index == 0 || instr.Kind != ir.IRStoreLocal ||
 			fn.Instrs[index-1].Kind != ir.IRLoadLocal {
 			continue

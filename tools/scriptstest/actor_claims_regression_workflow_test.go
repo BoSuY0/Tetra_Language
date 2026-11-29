@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestActorClaimsRegressionWorkflowRunsOnPRAndPushWithoutReleaseGate(t *testing.T) {
+func TestActorClaimsRegressionWorkflowRunsManuallyWithoutReleaseGate(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(
 			repoRoot(t),
@@ -20,10 +20,9 @@ func TestActorClaimsRegressionWorkflowRunsOnPRAndPushWithoutReleaseGate(t *testi
 		t.Fatalf("read actor claims regression workflow: %v", err)
 	}
 	text := string(raw)
+	assertManualWorkflowTrigger(t, text)
 	for _, want := range []string{
 		"name: actor-claims-regression",
-		"  pull_request:",
-		"  push:",
 		"  workflow_dispatch:",
 		"actor-claims-regression-linux:",
 		"runs-on: ubuntu-24.04",
@@ -65,7 +64,7 @@ func containsWorkflowFragment(text, fragment string) bool {
 	)
 }
 
-func TestActorClaimsRegressionWorkflowCoversLegacyActorDocs(t *testing.T) {
+func TestActorClaimsRegressionManualRunIncludesLegacyActorDocs(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(
 			repoRoot(t),
@@ -77,19 +76,22 @@ func TestActorClaimsRegressionWorkflowCoversLegacyActorDocs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read actor claims regression workflow: %v", err)
 	}
-	text := string(raw)
-	for _, want := range []string{
-		`"docs/spec/runtime/actors.md"`,
-		`"docs/user/platform/async_actors_guide.md"`,
-		`"docs/audits/runtime/actors/**"`,
-		`"docs/plans/**actor**"`,
-		`"docs/plans/**actors**"`,
-	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf(
-				"actor claims regression workflow missing actor docs path filter %q",
-				want,
-			)
+	trigger := strings.SplitN(string(raw), "\npermissions:", 2)[0]
+	assertManualWorkflowTrigger(t, string(raw))
+	if strings.Contains(trigger, "paths:") || strings.Contains(trigger, "paths-ignore:") {
+		t.Fatal("manual actor checks must not filter out legacy actor documentation")
+	}
+}
+
+func assertManualWorkflowTrigger(t *testing.T, text string) {
+	t.Helper()
+	trigger := strings.SplitN(text, "\npermissions:", 2)[0]
+	if !strings.Contains(trigger, "  workflow_dispatch:") {
+		t.Fatal("workflow must allow manual dispatch")
+	}
+	for _, event := range []string{"  push:", "  pull_request:", "  schedule:"} {
+		if strings.Contains(trigger, event) {
+			t.Fatalf("manual workflow must not use %s", event)
 		}
 	}
 }

@@ -13,12 +13,14 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestAggregateReleaseLifecycleV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
+	parallelSoakV13(t)
 	for _, test := range []struct {
 		name, source, want string
 	}{
@@ -482,7 +484,7 @@ func pick(c: Choice) -> String uses alloc, mem:
 func main() -> Int uses alloc, mem:
     let s: String = pick(Choice.right)
     return s.len - 2
-`, "owned String rvalue requires an ownership target"},
+`, ""},
 		{"string_literal_overwrite", `func main() -> Int uses alloc, mem:
     var s: String = "abc".copy()
     s = "lit"
@@ -1856,7 +1858,9 @@ func main() -> Int uses alloc, mem:
     let s: String = pick(Choice.right)
     return s.len - 2
 `,
-			"owned String rvalue requires an ownership target",
+			// w7-l3 (ownedStringMatchLetAuthorityV17) admits a plain owned
+			// String bound from a match, so explicit v2 now builds this row.
+			"",
 		},
 	}
 	for _, test := range tests {
@@ -2006,7 +2010,7 @@ func checkPriorAggregateBranchingPassThroughReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Cat:
     words: []i32
     bytes: []u8
@@ -2038,11 +2042,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-branching-pass-through-soak",
@@ -2051,12 +2055,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -2551,7 +2555,7 @@ func checkPriorAggregateConsumeSinkReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Box:
     bytes: []u8
 
@@ -2574,11 +2578,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-consume-sink-soak",
@@ -2590,12 +2594,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -2701,7 +2705,7 @@ func checkPriorAggregateEnumPayloadReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 enum Buffer:
     case bytes([]u8)
     case empty
@@ -2721,11 +2725,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-enum-payload-soak",
@@ -2734,12 +2738,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -2904,7 +2908,7 @@ func checkPriorAggregateEscapeReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Box:
     bytes: []u8
 
@@ -2923,11 +2927,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(4096)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-escape-soak",
@@ -2936,12 +2940,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -2958,7 +2962,7 @@ func checkPriorAggregateEscapePassThroughStaysSingleClaimedV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	binaryPath, err := buildBlockLocalSource(t, "aggregate-escape-pass", `
+	binaryPath, err := buildBlockLocalSource(t, "aggregate-escape-pass", soakSourceV19(`
 struct Box:
     bytes: []u8
 
@@ -2977,16 +2981,16 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(4096)
         i = i + 1
     return acc
-`)
+`))
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 }
 
 // A frame that hands its owned slice parameters to a helper and installs what
@@ -3095,16 +3099,16 @@ func checkPriorAggregateNestedProducerReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := aggregateNestedProducerSourceV1 + `
+	source := aggregateNestedProducerSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-nested-producer-soak",
@@ -3116,12 +3120,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -3237,7 +3241,7 @@ func checkPriorAggregateOptionalCarrierReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Box<T>:
     value: T
 
@@ -3260,11 +3264,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-optional-carrier-soak",
@@ -3273,12 +3277,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -3410,7 +3414,7 @@ func checkPriorAggregateOptionalFieldReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Buffer:
     bytes: []u8?
 
@@ -3432,11 +3436,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-optional-field-soak",
@@ -3445,12 +3449,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -3487,20 +3491,17 @@ uses alloc, mem:
 	}
 }
 
-// The other half of the boundary, measured rather than assumed: an allocation
-// called straight into an optional field has no local to carry its birth, and
-// the plan's search for the stores that fill the binding does not cross the
-// tag. Admitting it reached lowering as `unplanned release birth` -- an
-// internal failure rather than a documented refusal -- so the scan refuses it
-// and the quarantine is what the compiler reports.
-func checkPriorAggregateOptionalInPlaceBirthQuarantineHolds(t *testing.T) {
+// The other half of the boundary, now admitted: an allocation called straight
+// into an optional field used to reach lowering as `unplanned release birth`,
+// so this row held its quarantine. Wave 13 (w5-l3, optionalFieldStructLocalV15)
+// admits a struct whose only heap leaves sit under optional fields, so the
+// row now holds the admission instead: the in-place birth builds on explicit
+// v2, releases its one owner exactly, and the default lane selects v2.
+func checkPriorAggregateOptionalInPlaceBirthReleasesExactly(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	_, err := buildBlockLocalSource(
-		t,
-		"aggregate-optional-in-place-birth",
-		`
+	const source = `
 struct Buffer:
     bytes: []u8?
 
@@ -3511,13 +3512,18 @@ uses alloc, mem:
     if total == 42:
         return 0
     return total
-`,
-	)
-	if err == nil {
-		t.Fatal("the in-place birth built, want a release diagnostic")
+`
+	binaryPath, err := buildBlockLocalSource(t, "aggregate-optional-in-place-birth", source)
+	if err != nil {
+		t.Fatalf("explicit v2 build: %v", err)
 	}
-	if !strings.Contains(err.Error(), "aggregate transfer") {
-		t.Fatalf("diagnostic = %v, want an aggregate transfer refusal", err)
+	testkit.RequireGlobalOwnedNativeReleaseV7(t, binaryPath, 0, 1)
+	auto, stats := buildGuardedSumPolicyV14(t, "auto", source, compiler.MemoryRuntimeAuto)
+	if stats.MemoryRuntimeSelection.SelectedRoute != "v2" {
+		t.Fatalf("default selection = %#v", stats.MemoryRuntimeSelection)
+	}
+	if got := guardedSumExitV14(t, auto); got != 0 {
+		t.Fatalf("auto exit = %d, want 0", got)
 	}
 }
 
@@ -3892,7 +3898,7 @@ func checkPriorAggregateParameterTransferReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Box:
     words: []i32
     count: Int
@@ -3911,11 +3917,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step(1)
         i = i + 1
-    return total - 2000000
-`
+    return total - {{SOAK_ROUNDS}}
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-parameter-transfer-soak",
@@ -3924,12 +3930,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4147,7 +4153,7 @@ func checkPriorAggregateCountingProducerReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Box:
     words: []i32
     tags: []u8
@@ -4172,11 +4178,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step(1)
         i = i + 1
-    return total - 2000000
-`
+    return total - {{SOAK_ROUNDS}}
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-counting-producer-soak",
@@ -4185,12 +4191,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4276,7 +4282,7 @@ func checkPriorNonConsumingHandOffReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Box:
     words: []i32
     count: Int
@@ -4299,11 +4305,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-consuming-hand-off-soak",
@@ -4312,12 +4318,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4399,7 +4405,7 @@ func checkPriorTransferredLengthReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Buffer:
     bytes: []u8
     len: Int
@@ -4419,11 +4425,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"transferred-length-soak",
@@ -4435,12 +4441,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4540,7 +4546,7 @@ func checkPriorAggregateAliasAcrossControlFlowReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Window:
     bytes: []u8
 
@@ -4565,11 +4571,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-alias-control-flow-soak",
@@ -4578,12 +4584,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4707,16 +4713,16 @@ func checkPriorAggregateTransferModelReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := aggregateTransferModelSourceV1 + `
+	source := aggregateTransferModelSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"aggregate-transfer-model-soak",
@@ -4728,12 +4734,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4841,16 +4847,16 @@ func checkPriorBranchGuardAggregateEscapeReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := branchGuardAggregateEscapeSourceV1 + `
+	source := branchGuardAggregateEscapeSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"branch-guard-aggregate-escape-soak",
@@ -4862,12 +4868,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -4984,16 +4990,16 @@ func checkPriorNonOwningAggregateCursorReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := nonOwningAggregateCursorSourceV1 + `
+	source := nonOwningAggregateCursorSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-owning-aggregate-cursor-soak",
@@ -5005,12 +5011,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -5118,7 +5124,7 @@ func checkPriorNonOwningMutatingFrameReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	const source = `
+	source := soakSourceV19(`
 struct Store:
     words: []i32
     count: Int
@@ -5154,11 +5160,11 @@ func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var acc: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         acc = acc + step(1)
         i = i + 1
     return acc
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-owning-mutating-frame-soak",
@@ -5167,12 +5173,12 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -5295,16 +5301,16 @@ func checkPriorNonOwningAggregateProducerReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := nonOwningAggregateProducerSourceV1 + `
+	source := nonOwningAggregateProducerSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-owning-aggregate-producer-soak",
@@ -5316,12 +5322,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -5427,16 +5433,16 @@ func checkPriorNonOwningAggregateResultReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := nonOwningAggregateResultSourceV1 + `
+	source := nonOwningAggregateResultSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-owning-aggregate-result-soak",
@@ -5448,12 +5454,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -5564,16 +5570,16 @@ func checkPriorNonOwningAggregateSliceReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := nonOwningAggregateSliceSourceV1 + `
+	source := nonOwningAggregateSliceSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-owning-aggregate-slice-soak",
@@ -5585,12 +5591,12 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
@@ -5710,16 +5716,16 @@ func checkPriorNonOwningAggregateViewReleasesNativelyV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	source := nonOwningAggregateViewSourceV1 + `
+	source := nonOwningAggregateViewSourceV1 + soakSourceV19(`
 func main() -> Int
 uses alloc, mem:
     var i: Int = 0
     var total: Int = 0
-    while i < 2000000:
+    while i < {{SOAK_ROUNDS}}:
         total = total + step()
         i = i + 1
     return total
-`
+`)
 	binaryPath, err := buildBlockLocalSource(
 		t,
 		"non-owning-aggregate-view-soak",
@@ -5731,16 +5737,18 @@ uses alloc, mem:
 	// Reclaim compiler memory here. Measure the native executable
 	// from a separate fresh process.
 	debug.FreeOSMemory()
-	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	maxResidentKB := soakResidentLimitV19(64 * 1024)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB)
 	// The cap has to be the thing that would stop a leak, so prove it binds.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 	if tightErr := tight.Run(); tightErr == nil {
-		t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+		t.Fatal("the 1 GB reference cap did not bind")
 	}
 }
 
 func TestAggregateRuntimeRegressionShapesV1(t *testing.T) {
+	// Every row is a parallel soak leaf; see parallel_slots_v13_test.go.
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		run  func(*testing.T)
@@ -5874,8 +5882,8 @@ func TestAggregateRuntimeRegressionShapesV1(t *testing.T) {
 			run:  checkPriorAggregateOptionalPayloadQuarantineHolds,
 		},
 		{
-			name: "AggregateOptionalInPlaceBirthQuarantineHolds",
-			run:  checkPriorAggregateOptionalInPlaceBirthQuarantineHolds,
+			name: "AggregateOptionalInPlaceBirthReleasesExactly",
+			run:  checkPriorAggregateOptionalInPlaceBirthReleasesExactly,
 		},
 		{
 			name: "AggregateOwnedSliceDropReleasesNatively",
@@ -6058,7 +6066,10 @@ func TestAggregateRuntimeRegressionShapesV1(t *testing.T) {
 			run:  checkPriorNonOwningAggregateViewReleasesNativelyV1,
 		},
 	} {
-		t.Run(test.name, test.run)
+		t.Run(test.name, func(t *testing.T) {
+			parallelSoakV13(t)
+			test.run(t)
+		})
 	}
 }
 
@@ -6122,7 +6133,7 @@ func wrap<T>(x: consume T) -> T:
 	if defaultErr != nil {
 		t.Fatalf("selected V2 default build: %v", defaultErr)
 	}
-	runIsolatedNativeRSSV1(t, t.Name(), defaultPath, 1600000, 256*1024)
+	runSoakRSSV13(t, t.Name(), defaultPath, 1600000, 256*1024)
 
 	v2Path := filepath.Join(dir, "v2")
 	_, err := compiler.BuildFileWithStatsOpt(
@@ -6137,7 +6148,7 @@ func wrap<T>(x: consume T) -> T:
 	assertModuleGenericAliasShadowReleaseAccountingV1(t, v2Path+".plir.json")
 
 	const maxResidentKB = 256 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), v2Path, 1600000, maxResidentKB)
+	runSoakRSSV13(t, t.Name(), v2Path, 1600000, maxResidentKB)
 }
 
 func assertModuleGenericAliasShadowReleaseAccountingV1(t *testing.T, reportPath string) {
@@ -6205,5 +6216,5 @@ func main() -> Int uses alloc, mem:
 		t.Fatalf("build: %v", err)
 	}
 	const maxResidentKB = 64 * 1024
-	runIsolatedNativeRSSV1(t, t.Name(), binaryPath, 4000000, maxResidentKB)
+	runSoakRSSV13(t, t.Name(), binaryPath, 4000000, maxResidentKB)
 }

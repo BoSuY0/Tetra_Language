@@ -154,7 +154,9 @@ func (c islandCallLifetimesV2) guardedConsumedChainCallerSourceV2(
 			source = row
 		}
 	}
-	return source, matches == 1 && source.ExplicitMemoryRuntimeV2 && source.ParamProof != nil &&
+	return source, matches == 1 &&
+		(source.ExplicitMemoryRuntimeV2 || source.NamedNestedIslandV12 != nil) &&
+		source.ParamProof != nil &&
 		reflect.DeepEqual(*source.ParamProof, chain.proof)
 }
 
@@ -164,6 +166,12 @@ func (c islandCallLifetimesV2) guardedConsumedChainCallerLeafV2(
 	caller string, source allocplan.GuardedConsumeSourceV2, chain *guardedConsumedChainV2,
 	owner ir.IROwnedParam, bindingID string,
 ) bool {
+	if owner.OwnershipDomain == ir.IROwnershipDomainIsland &&
+		source.NamedNestedIslandV12 != nil {
+		return c.namedNestedIslandCallerLeafV12(
+			caller, source, chain, owner, bindingID,
+		)
+	}
 	leafMatches, bindingMatches := 0, 0
 	for _, leaf := range chain.proof.Leaves {
 		if leaf.BindingID != owner.ReleaseBinding.BindingID {

@@ -390,13 +390,14 @@ func TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		source string
 	}{
 		{
 			name: "closed_match",
-			source: `
+			source: soakSourceV19(`
 enum Choice:
     case left
     case right
@@ -405,7 +406,7 @@ func main() -> Int
 uses alloc, mem:
     var index: Int = 0
     var total: Int = 0
-    while index < 2000000:
+    while index < {{SOAK_ROUNDS}}:
         var c: Choice = Choice.left
         if index % 2 == 0:
             c = Choice.right
@@ -418,14 +419,14 @@ uses alloc, mem:
         case _:
             drop(a)
         index = index + 1
-    return total - 7000000
-`,
+    return total - ({{SOAK_ROUNDS}} / 2) * 7
+`),
 		},
 		{
 			// The same pressure without a default arm: the match is closed by
 			// naming every case, and both arms are taken 1,000,000 times each.
 			name: "enum_complete_match",
-			source: `
+			source: soakSourceV19(`
 enum Choice:
     case left
     case right
@@ -434,7 +435,7 @@ func main() -> Int
 uses alloc, mem:
     var index: Int = 0
     var total: Int = 0
-    while index < 2000000:
+    while index < {{SOAK_ROUNDS}}:
         var c: Choice = Choice.left
         if index % 2 == 0:
             c = Choice.right
@@ -448,12 +449,12 @@ uses alloc, mem:
             total = total + a[0]
             drop(a)
         index = index + 1
-    return total - 14000000
-`,
+    return total - {{SOAK_ROUNDS}} * 7
+`),
 		},
 		{
 			name: "iflet",
-			source: `
+			source: soakSourceV19(`
 func find(x: Int) -> Int?:
     if x % 2 == 0:
         return x
@@ -463,7 +464,7 @@ func main() -> Int
 uses alloc, mem:
     var index: Int = 0
     var total: Int = 0
-    while index < 2000000:
+    while index < {{SOAK_ROUNDS}}:
         var maybe: Int? = find(index)
         var a: []u8 = core.make_u8(4096)
         a[0] = 7
@@ -473,11 +474,12 @@ uses alloc, mem:
         else:
             drop(a)
         index = index + 1
-    return total - 7000000
-`,
+    return total - ({{SOAK_ROUNDS}} / 2) * 7
+`),
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			parallelSoakV13(t)
 			binaryPath, err := buildBlockLocalSource(
 				t,
 				"match-iflet-release-proof",
@@ -489,14 +491,14 @@ uses alloc, mem:
 			// 8.192 GB requested, 72 MB allowed resident. The headroom is for
 			// allocator and runtime variation, not for a leak, which would be
 			// three orders of magnitude larger.
-			const maxResidentKB = 72 * 1024
-			runIsolatedNativeRSSV1(t, test.name+" under 4 GB cap", binaryPath,
-				4000000, maxResidentKB)
+			maxResidentKB := soakResidentLimitV19(72 * 1024)
+			runTieredSoakRSSV19(t, test.name+" under address-space cap", binaryPath,
+				soakVirtualLimitV19(4000000), maxResidentKB)
 			// The cap has to be the thing that would stop a leak, so prove it
 			// binds: the same binary cannot even reserve its heap under 1 GB.
 			tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)
 			if tightErr := tight.Run(); tightErr == nil {
-				t.Fatal("the 1 GB cap did not bind, so the 4 GB result proves nothing")
+				t.Fatal("the 1 GB reference cap did not bind")
 			}
 		})
 	}

@@ -1,7 +1,6 @@
 package linkcore
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"sort"
 
@@ -57,16 +56,18 @@ func captureP68OriginLedgerV3(
 			return nil, fmt.Errorf("P68 origin: object placement is duplicated")
 		}
 		seen[object] = struct{}{}
-		wire, err := tobj.MarshalObject(object)
+		wireSHA, err := tobj.ObjectWireSHA256(object)
 		if err != nil {
 			return nil, fmt.Errorf("P68 origin: object wire is invalid: %w", err)
 		}
 		ledger.entries = append(ledger.entries, p68OriginEntryV3{
-			object: object, placement: placement, wireSHA: sha256.Sum256(wire),
+			object: object, placement: placement, wireSHA: wireSHA,
 		})
 	}
 	ledger.sealed = append([]p68OriginEntryV3(nil), ledger.entries...)
-	if err := ledger.validateCurrentV3(); err != nil {
+	// The loop above hashed every wire a moment ago, so hashing megabytes of
+	// section data again here could only return the same digests.
+	if err := ledger.validateV3(p68WiresHashedByCaptureV3); err != nil {
 		return nil, err
 	}
 	return ledger, nil
@@ -93,6 +94,20 @@ func (ledger *p68OriginLedgerV3) placementForV3(
 // geometry and aliases between retained objects. A later final-image check
 // must still verify every relocation field and every unpatched byte.
 func (ledger *p68OriginLedgerV3) validateCurrentV3() error {
+	return ledger.validateV3(p68WiresHashedAgainV3)
+}
+
+// p68WireCheckV3 says whether a validation hashes the object wires again.
+type p68WireCheckV3 bool
+
+const (
+	p68WiresHashedAgainV3 p68WireCheckV3 = true
+	// p68WiresHashedByCaptureV3 is for captureP68OriginLedgerV3 alone, which
+	// validates the entries it has just hashed.
+	p68WiresHashedByCaptureV3 p68WireCheckV3 = false
+)
+
+func (ledger *p68OriginLedgerV3) validateV3(wires p68WireCheckV3) error {
 	if ledger == nil || ledger.image == nil || len(ledger.entries) == 0 {
 		return fmt.Errorf("P68 origin: retained linker image is missing")
 	}
@@ -114,9 +129,11 @@ func (ledger *p68OriginLedgerV3) validateCurrentV3() error {
 		if object == nil {
 			return fmt.Errorf("P68 origin: retained object is missing")
 		}
-		wire, err := tobj.MarshalObject(object)
-		if err != nil || sha256.Sum256(wire) != entry.wireSHA {
-			return fmt.Errorf("P68 origin: retained object wire changed")
+		if wires == p68WiresHashedAgainV3 {
+			wireSHA, err := tobj.ObjectWireSHA256(object)
+			if err != nil || wireSHA != entry.wireSHA {
+				return fmt.Errorf("P68 origin: retained object wire changed")
+			}
 		}
 		if err := p68PlacementRangeV3(placement.codeBase, len(object.Code),
 			len(ledger.image.Text), objectCodeAlignment); err != nil {

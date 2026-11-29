@@ -56,10 +56,13 @@ func TestTaskOwnedSourceLeafV3NativeRejectsAbsentAuthority(t *testing.T) {
 			}
 			base := filepath.Join(root, ".cache", "task-source-leaf-v3")
 			if session := os.Getenv("W3_SESSION"); session != "" {
-				if filepath.Base(session) != session {
+				// W3 sessions may be nested labels such as "w13/lane".
+				if !filepath.IsLocal(session) {
 					t.Fatal("invalid test session")
 				}
-				base = filepath.Join(root, ".cache", "memory-w3-20261011", session, "wave11", "native")
+				base = filepath.Join(
+					root, ".cache", "memory-w3-20261011", session, "wave11", "native",
+				)
 			}
 			if err := os.MkdirAll(base, 0o755); err != nil {
 				t.Fatal(err)

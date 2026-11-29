@@ -17,6 +17,44 @@ const nativeRSSFilterUnavailableV10c = "native_rss_filter_unavailable\n"
 // The filter allows every syscall. Selected calls also notify the ptracer.
 func nativeRSSFilterLauncherV10c(t *testing.T, subject, argv0 string) string {
 	t.Helper()
+	return nativeRSSFilterLauncherWithCallsV19(t, subject, argv0,
+		append(append([]uint32(nil), nativeRSSCheckpointSyscallsV12[:]...),
+			nativeRSSFilterControlSyscallsV12[:]...))
+}
+
+func nativeRSSFilterLauncherWithCallsV19(
+	t *testing.T, subject, argv0 string, calls []uint32,
+) string {
+	t.Helper()
+	var filter []byte
+	instruction := func(code uint16, jt, jf byte, value uint32) {
+		var bytes [8]byte
+		binary.LittleEndian.PutUint16(bytes[:], code)
+		bytes[2], bytes[3] = jt, jf
+		binary.LittleEndian.PutUint32(bytes[4:], value)
+		filter = append(filter, bytes[:]...)
+	}
+	instruction(0x20, 0, 0, 4)          // LD seccomp_data.arch
+	instruction(0x15, 1, 0, 0xc000003e) // JEQ AUDIT_ARCH_X86_64
+	instruction(0x06, 0, 0, 0x7ff00000) // unknown ABIs notify the ptracer too
+	instruction(0x20, 0, 0, 0)          // LD seccomp_data.nr
+	notify := func(number uint32) {
+		instruction(0x15, 0, 1, number)
+		instruction(0x06, 0, 0, 0x7ff00000) // SECCOMP_RET_TRACE, data=0
+	}
+	for _, number := range calls {
+		notify(number)
+	}
+	instruction(0x06, 0, 0, 0x7fff0000) // SECCOMP_RET_ALLOW
+	return nativeRSSFilterLauncherWithProgramV7(t, subject, argv0, filter)
+}
+
+// nativeRSSFilterLauncherWithProgramV7 builds the launcher around a complete
+// seccomp filter program, given as its 8-byte instructions in order.
+func nativeRSSFilterLauncherWithProgramV7(
+	t *testing.T, subject, argv0 string, filter []byte,
+) string {
+	t.Helper()
 	const dataBase = uint64(0x402000)
 	var data []byte
 	put := func(bytes []byte) uint64 {
@@ -40,29 +78,6 @@ func nativeRSSFilterLauncherV10c(t *testing.T, subject, argv0 string) string {
 	for _, address := range append(environment, 0) {
 		put(word(address))
 	}
-	var filter []byte
-	instruction := func(code uint16, jt, jf byte, value uint32) {
-		var bytes [8]byte
-		binary.LittleEndian.PutUint16(bytes[:], code)
-		bytes[2], bytes[3] = jt, jf
-		binary.LittleEndian.PutUint32(bytes[4:], value)
-		filter = append(filter, bytes[:]...)
-	}
-	instruction(0x20, 0, 0, 4)          // LD seccomp_data.arch
-	instruction(0x15, 1, 0, 0xc000003e) // JEQ AUDIT_ARCH_X86_64
-	instruction(0x06, 0, 0, 0x7ff00000) // unknown ABIs notify the ptracer too
-	instruction(0x20, 0, 0, 0)          // LD seccomp_data.nr
-	for _, number := range []uint32{
-		syscall.SYS_MMAP, syscall.SYS_MUNMAP, syscall.SYS_MPROTECT,
-		syscall.SYS_MADVISE, syscall.SYS_MREMAP, syscall.SYS_BRK,
-		syscall.SYS_EXIT, syscall.SYS_EXIT_GROUP, syscall.SYS_CLONE,
-		syscall.SYS_FORK, syscall.SYS_VFORK, syscall.SYS_MLOCK,
-		syscall.SYS_MLOCKALL, syscall.SYS_EXECVE, 325, 435, 322,
-	} {
-		instruction(0x15, 0, 1, number)
-		instruction(0x06, 0, 0, 0x7ff00000) // SECCOMP_RET_TRACE, data=0
-	}
-	instruction(0x06, 0, 0, 0x7fff0000) // SECCOMP_RET_ALLOW
 	filterAddress := put(filter)
 	var program [16]byte
 	binary.LittleEndian.PutUint16(program[:], uint16(len(filter)/8))

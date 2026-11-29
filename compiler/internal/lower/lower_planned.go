@@ -297,7 +297,10 @@ func lowerWithVerifiedPlanIncrementalCore(
 		ownedReturnSummaries,
 	)
 
-	prog := ir.IRProgram{MainIndex: checked.MainIndex, MainName: checked.MainName}
+	prog := ir.IRProgram{
+		MainIndex: physicalMainIndexWithoutSurfaceTextDeclarationsV1(checked),
+		MainName:  checked.MainName,
+	}
 	moduleIndex := map[string][]int{}
 	guardedCallers := make(map[string]bool, len(plan.GuardedConsumeSourcesV2))
 	for _, row := range plan.GuardedConsumeSourcesV2 {
@@ -339,6 +342,9 @@ func lowerWithVerifiedPlanIncrementalCore(
 	stagedTargets := collectStagedTypedTaskTargets(wrappers)
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
 	for _, fn := range checked.Funcs {
+		if surfaceTextIntrinsicDeclarationV1(fn) {
+			continue
+		}
 		releaseFn := canonicalRelease.function(fn.Name)
 		viewSource, guardedViewFunction := guardedViewSources[fn.Module+"\x00"+fn.Name]
 		functionOptions := opt
@@ -346,9 +352,22 @@ func lowerWithVerifiedPlanIncrementalCore(
 			functionOptions.CanonicalReleaseLowering = false
 			functionOptions.OwnedAllocDropLowering = true
 		}
+		ownedErrorCatch, ownedErrorCatchSupported :=
+			throwingOwnedErrorCatchLoweringV12(fn, checked, ownedThrowSummaries)
+		if ownedErrorCatch {
+			if !ownedErrorCatchSupported || releaseFn != nil && len(releaseFn.bindings) != 0 {
+				return nil, fmt.Errorf(
+					"lower: throwing owned error V12 catch requires an isolated scalar frame",
+				)
+			}
+			functionOptions.CanonicalReleaseLowering = false
+			functionOptions.OwnedAllocDropLowering = true
+			releaseFn = nil
+		}
 		// Release proofs have lowering-local instruction anchors. Rebuild
 		// release-bearing functions so cached code cannot lose those proofs.
 		if previous != nil && !guardedCallers[fn.Name] && !guardedViewFunction &&
+			!ownedErrorCatch &&
 			(releaseFn == nil || len(releaseFn.bindings) == 0) &&
 			(!changedModules[fn.Module] ||
 				changedFunctions != nil && !changedFunctions[fn.Name]) {
@@ -398,6 +417,13 @@ func lowerWithVerifiedPlanIncrementalCore(
 		// The complete function wire is captured below. Record the selected
 		// native capability lane before any release or physical-row proof.
 		irFunc.NativeIslandCapabilityV2 = nativeIslandCapability
+		if ownedErrorCatch {
+			if err := validateThrowingOwnedErrorCatchIRV12(
+				fn, checked, ownedThrowSummaries, irFunc,
+			); err != nil {
+				return nil, err
+			}
+		}
 		if err := releaseFn.rebaseGuardedCallTransportsV2(&irFunc); err != nil {
 			return nil, err
 		}
@@ -853,6 +879,8 @@ type jsonDigestEncoder struct {
 	digest  hash.Hash
 	writer  *jsonDigestWriter
 	encoder *json.Encoder
+	// instrs holds instruction text on its way to the digest.
+	instrs []byte
 }
 
 type jsonDigestWriter struct {
@@ -932,6 +960,43 @@ func writeJSONDigestArray[T any](encoder *jsonDigestEncoder, values []T) error {
 	return encoder.writePart("]")
 }
 
+// irInstrDigestChunkBytes is how much instruction text is gathered before it
+// goes to the digest.
+const irInstrDigestChunkBytes = 32 << 10
+
+// writeIRInstrDigestArray writes the bytes writeJSONDigestArray writes for
+// the same instructions. Each instruction's fields are written by name
+// instead of being found by reflection.
+func writeIRInstrDigestArray(encoder *jsonDigestEncoder, instrs []ir.IRInstr) error {
+	if instrs == nil {
+		return encoder.writePart("null")
+	}
+	if encoder.writer.hasTail {
+		return fmt.Errorf("lower: JSON digest writer has an unconsumed tail")
+	}
+	text := append(encoder.instrs[:0], '[')
+	for index := range instrs {
+		if index != 0 {
+			text = append(text, ',')
+		}
+		var err error
+		text, err = ir.AppendInstrJSONV1(text, &instrs[index])
+		if err != nil {
+			return err
+		}
+		if len(text) >= irInstrDigestChunkBytes {
+			if _, err := encoder.digest.Write(text); err != nil {
+				return err
+			}
+			text = text[:0]
+		}
+	}
+	text = append(text, ']')
+	encoder.instrs = text[:0]
+	_, err := encoder.digest.Write(text)
+	return err
+}
+
 func writeIRFuncDigestArray(encoder *jsonDigestEncoder, funcs []ir.IRFunc) error {
 	if funcs == nil {
 		return encoder.writePart("null")
@@ -970,13 +1035,35 @@ func writeIRFuncDigest(encoder *jsonDigestEncoder, fn ir.IRFunc) error {
 		{"RequiresMemDomain", fn.RequiresMemDomain},
 		{"MemoryDomainLocal", fn.MemoryDomainLocal},
 		{"AllocatorAuthorityLocal", fn.AllocatorAuthorityLocal},
+	}
+	if fn.RequiresPrivacyContext || fn.PrivacyContextBaseLocal != 0 ||
+		fn.PrivacyContextDigest != "" {
+		fields = append(fields,
+			struct {
+				name  string
+				value any
+			}{"RequiresPrivacyContext", fn.RequiresPrivacyContext},
+			struct {
+				name  string
+				value any
+			}{"PrivacyContextBaseLocal", fn.PrivacyContextBaseLocal},
+			struct {
+				name  string
+				value any
+			}{"PrivacyContextDigest", fn.PrivacyContextDigest},
+		)
+	}
+	fields = append(fields, []struct {
+		name  string
+		value any
+	}{
 		{"SourceValueBaseLocal", fn.SourceValueBaseLocal},
 		{"ParamScalarKinds", fn.ParamScalarKinds},
 		{"LocalScalarKinds", fn.LocalScalarKinds},
 		{"ReturnScalarKinds", fn.ReturnScalarKinds},
 		{"OwnedParams", fn.OwnedParams},
 		{"Policy", fn.Policy},
-	}
+	}...)
 	if err := encoder.writePart("{"); err != nil {
 		return err
 	}
@@ -995,7 +1082,7 @@ func writeIRFuncDigest(encoder *jsonDigestEncoder, fn ir.IRFunc) error {
 	if err := encoder.writePart(`,"Instrs":`); err != nil {
 		return err
 	}
-	if err := writeJSONDigestArray(encoder, fn.Instrs); err != nil {
+	if err := writeIRInstrDigestArray(encoder, fn.Instrs); err != nil {
 		return err
 	}
 	if err := encoder.writePart(`,"NativeIslandCapabilityV2":`); err != nil {
@@ -1164,6 +1251,9 @@ func cloneIRFunc(fn ir.IRFunc) ir.IRFunc {
 	}
 	fn.Instrs = append([]ir.IRInstr(nil), fn.Instrs...)
 	for i := range fn.Instrs {
+		fn.Instrs[i].SurfaceTextIntrinsicV1 = ir.CloneSurfaceTextIntrinsicV1(
+			fn.Instrs[i].SurfaceTextIntrinsicV1,
+		)
 		fn.Instrs[i].IslandResultPlansV2 = ir.CloneIslandResultPlansV2(fn.Instrs[i].IslandResultPlansV2)
 		fn.Instrs[i].GuardedConsumeTransportV2.Tokens = append(
 			[]ir.IRGuardedConsumeTokenV2(nil), fn.Instrs[i].GuardedConsumeTransportV2.Tokens...,

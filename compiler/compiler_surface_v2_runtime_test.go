@@ -483,15 +483,21 @@ uses alloc, capability, mem, runtime, surface:
 					"persistent Surface presenter executable lacks the exact closed dispatch registry",
 				)
 			}
-			stdout, exitCode := runKernelCombinedBinary(t, out)
-			if stdout != "" || exitCode != 42 {
-				t.Fatalf(
-					"persistent Surface presenter lanes=%d = stdout %q exit %d, want empty/42",
-					laneCount,
-					stdout,
-					exitCode,
-				)
-			}
+			t.Run("display", func(t *testing.T) {
+				if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" ||
+					os.Getenv("WAYLAND_DISPLAY") == "" || os.Getenv("XDG_RUNTIME_DIR") == "" {
+					t.Skip("real Linux Wayland target unavailable")
+				}
+				stdout, exitCode := runKernelCombinedBinary(t, out)
+				if stdout != "" || exitCode != 42 {
+					t.Fatalf(
+						"persistent Surface presenter lanes=%d = stdout %q exit %d, want empty/42",
+						laneCount,
+						stdout,
+						exitCode,
+					)
+				}
+			})
 		})
 	}
 }

@@ -435,6 +435,9 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 			e.Name,
 		)
 	}
+	if err := l.validateRuntimeCallbackTargetSetV12(e, local, targets); err != nil {
+		return 0, err
+	}
 	total := 0
 	for i, arg := range e.Args {
 		slots, err := l.lowerCallableExplicitArgument(arg, local.FunctionParamTypes, i)
@@ -779,7 +782,7 @@ func (l *lowerer) emitCallableTargetCallV3(
 		argSlots = physicalParamSlots(sig.ParamSlots, abi)
 		returnSlots = abi.contract.ResultSlotCount
 	}
-	l.emit(ir.IRInstr{
+	callInstruction := ir.IRInstr{
 		Kind:                    ir.IRCall,
 		Name:                    target,
 		ArgSlots:                argSlots,
@@ -790,7 +793,19 @@ func (l *lowerer) emitCallableTargetCallV3(
 		MemoryDomainLocal:       l.memoryDomainLocal,
 		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
 		Pos:                     e.At,
-	})
+	}
+	handled, err := l.emitRuntimeCallbackTransferCallV12(
+		e,
+		target,
+		sig,
+		callInstruction,
+	)
+	if err != nil {
+		return 0, err
+	}
+	if !handled {
+		l.emit(callInstruction)
+	}
 	if err := l.normalizeLinuxX64ThrowCallResultV3(e, sig, abi); err != nil {
 		return 0, err
 	}

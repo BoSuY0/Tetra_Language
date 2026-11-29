@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func repositoryAuthorities(t *testing.T) ([]byte, []byte, []byte) {
+func repositoryAuthorities(t *testing.T) ([]byte, []byte, []byte, []byte) {
 	t.Helper()
 	root := filepath.Clean(filepath.Join("..", "..", ".."))
 	textDocument, err := os.ReadFile(
@@ -37,16 +37,31 @@ func repositoryAuthorities(t *testing.T) ([]byte, []byte, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return textDocument, webDocument, successorDocument
-}
-
-func TestGenerateContractsReproducesFrozenAuthority(t *testing.T) {
-	textDocument, webDocument, successorDocument := repositoryAuthorities(t)
-	first, err := GenerateContracts(textDocument, webDocument, successorDocument)
+	privacySuccessorDocument, err := os.ReadFile(
+		filepath.Join(
+			root,
+			"docs",
+			"architecture",
+			"surface_text_privacy_descriptor_successor_v1.md",
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := GenerateContracts(textDocument, webDocument, successorDocument)
+	return textDocument, webDocument, successorDocument, privacySuccessorDocument
+}
+
+func TestGenerateContractsReproducesFrozenAuthority(t *testing.T) {
+	textDocument, webDocument, successorDocument, privacyDocument := repositoryAuthorities(t)
+	first, err := GenerateContracts(
+		textDocument, webDocument, successorDocument, privacyDocument,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := GenerateContracts(
+		textDocument, webDocument, successorDocument, privacyDocument,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +82,12 @@ func TestGenerateContractsReproducesFrozenAuthority(t *testing.T) {
 	if len(first.WebPreimage) != WebPreimageBytes ||
 		shaHex(first.WebPreimage) != WebPreimageSHA256 {
 		t.Fatal("web preimage identity mismatch")
+	}
+	if !bytes.Contains(
+		first.RuntimeGo,
+		[]byte("const SurfacePrivacyContextSymbolV1 = \"__tetra_surface_text_privacy_context_v1\""),
+	) {
+		t.Fatal("runtime ABI lacks the privacy context loader symbol")
 	}
 	for name, raw := range map[string][]byte{
 		"physical": first.PhysicalABI,
@@ -92,8 +113,10 @@ func TestSharedDigestSuccessorProjectsActiveTextProfile(t *testing.T) {
 	if TextPreimageSHA256 != active {
 		t.Fatalf("text profile digest = %s, want V63 %s", TextPreimageSHA256, active)
 	}
-	textDocument, webDocument, successorDocument := repositoryAuthorities(t)
-	contracts, err := GenerateContracts(textDocument, webDocument, successorDocument)
+	textDocument, webDocument, successorDocument, privacyDocument := repositoryAuthorities(t)
+	contracts, err := GenerateContracts(
+		textDocument, webDocument, successorDocument, privacyDocument,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +142,7 @@ func TestSharedDigestSuccessorProjectsActiveTextProfile(t *testing.T) {
 }
 
 func TestGenerateContractsRejectsAuthorityHashAndFenceMutations(t *testing.T) {
-	textDocument, webDocument, successorDocument := repositoryAuthorities(t)
+	textDocument, webDocument, successorDocument, privacyDocument := repositoryAuthorities(t)
 	mutatedHash := append([]byte(nil), textDocument...)
 	mutatedHash[128] ^= 1
 	duplicateFence := append([]byte(nil), textDocument...)
@@ -130,15 +153,20 @@ func TestGenerateContractsRejectsAuthorityHashAndFenceMutations(t *testing.T) {
 	webMutation[len(webMutation)-2] ^= 1
 	successorMutation := append([]byte(nil), successorDocument...)
 	successorMutation[len(successorMutation)-2] ^= 1
-	for name, documents := range map[string][3][]byte{
-		"text hash":       {mutatedHash, webDocument, successorDocument},
-		"duplicate fence": {duplicateFence, webDocument, successorDocument},
-		"CR":              {carriageReturn, webDocument, successorDocument},
-		"web hash":        {textDocument, webMutation, successorDocument},
-		"successor hash":  {textDocument, webDocument, successorMutation},
+	privacyMutation := append([]byte(nil), privacyDocument...)
+	privacyMutation[len(privacyMutation)-2] ^= 1
+	for name, documents := range map[string][4][]byte{
+		"text hash":       {mutatedHash, webDocument, successorDocument, privacyDocument},
+		"duplicate fence": {duplicateFence, webDocument, successorDocument, privacyDocument},
+		"CR":              {carriageReturn, webDocument, successorDocument, privacyDocument},
+		"web hash":        {textDocument, webMutation, successorDocument, privacyDocument},
+		"successor hash":  {textDocument, webDocument, successorMutation, privacyDocument},
+		"privacy hash":    {textDocument, webDocument, successorDocument, privacyMutation},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := GenerateContracts(documents[0], documents[1], documents[2]); err == nil {
+			if _, err := GenerateContracts(
+				documents[0], documents[1], documents[2], documents[3],
+			); err == nil {
 				t.Fatal("mutated authority accepted")
 			}
 		})
@@ -165,7 +193,7 @@ func TestExtractCanonicalPreimageRejectsAmbiguity(t *testing.T) {
 }
 
 func TestUnicodeConformanceAuthorityClosure(t *testing.T) {
-	textDocument, _, successorDocument := repositoryAuthorities(t)
+	textDocument, _, successorDocument, _ := repositoryAuthorities(t)
 	preimage, err := VerifyTextAuthority(textDocument, successorDocument)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +224,7 @@ func TestUnicodeConformanceAuthorityClosure(t *testing.T) {
 }
 
 func TestFontProfileAuthorityClosure(t *testing.T) {
-	textDocument, _, successorDocument := repositoryAuthorities(t)
+	textDocument, _, successorDocument, _ := repositoryAuthorities(t)
 	preimage, err := VerifyTextAuthority(textDocument, successorDocument)
 	if err != nil {
 		t.Fatal(err)
@@ -218,8 +246,10 @@ func TestFontProfileAuthorityClosure(t *testing.T) {
 }
 
 func TestRuntimeSourceContainsNoExternalTextEngineOrSystemFontAccess(t *testing.T) {
-	textDocument, webDocument, successorDocument := repositoryAuthorities(t)
-	contracts, err := GenerateContracts(textDocument, webDocument, successorDocument)
+	textDocument, webDocument, successorDocument, privacyDocument := repositoryAuthorities(t)
+	contracts, err := GenerateContracts(
+		textDocument, webDocument, successorDocument, privacyDocument,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,9 +19,11 @@ func emitCollectionEnumStateV7(
 	hole := e.JzRel32()
 	e.CmpRaxImm32(1)
 	*fail = append(*fail, e.JnzRel32())
-	e.MovRaxFromRdiDisp(0)
-	e.CmpRaxImm32(int32(len(layout.Cases) - 1))
-	*fail = append(*fail, e.JaRel32())
+	if len(layout.Cases) != 0 {
+		e.MovRaxFromRdiDisp(0)
+		e.CmpRaxImm32(int32(len(layout.Cases) - 1))
+		*fail = append(*fail, e.JaRel32())
+	}
 	if err := emitCollectionSumTagsV10(e, layout, nil, fail); err != nil {
 		return err
 	}
@@ -47,9 +49,15 @@ func emitCollectionEnumStateV7(
 	if err := x64.PatchRel32(e.Buf, hole, len(e.Buf)); err != nil {
 		return err
 	}
-	e.MovRaxFromRdiDisp(0)
-	e.TestRaxRax()
-	*fail = append(*fail, e.JnzRel32())
+	valueBytes := uint32(8)
+	if len(layout.Cases) == 0 {
+		valueBytes = layout.ValueBytes
+	}
+	for offset := uint32(0); offset < valueBytes; offset += 8 {
+		e.MovRaxFromRdiDisp(int32(offset))
+		e.TestRaxRax()
+		*fail = append(*fail, e.JnzRel32())
+	}
 	for _, leaf := range layout.Leaves {
 		for _, offset := range []uint32{leaf.TokenOffset, leaf.LiveOffset} {
 			e.MovRaxFromRdiDisp(int32(offset))
@@ -125,9 +133,11 @@ func emitCollectionEnumPutV7(
 	e.AddRaxRdx()
 	e.MovMem64RbpDispRax(-int32((instr.CollectionAddressLocal + 1) * 8))
 	tagLocal := instr.CollectionValueLocals[0]
-	e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
-	e.CmpRaxImm32(int32(len(layout.Cases) - 1))
-	fail = append(fail, e.JaRel32())
+	if len(layout.Cases) != 0 {
+		e.MovRaxFromRbpDisp(-int32((tagLocal + 1) * 8))
+		e.CmpRaxImm32(int32(len(layout.Cases) - 1))
+		fail = append(fail, e.JaRel32())
+	}
 	if err := emitCollectionSumTagsV10(e, layout, instr.CollectionValueLocals, &fail); err != nil {
 		return err
 	}
@@ -202,6 +212,10 @@ func emitCollectionEnumDropContentsV7(
 		instr.CollectionIndexLocal < 0 || instr.CollectionAddressLocal < 0 ||
 		!instr.RequiresMemDomain || instr.MemoryDomainLocal < 0 || instr.AllocatorAuthorityLocal < 0 {
 		return fmt.Errorf("enum collection drop lacks checked authority")
+	}
+	if collectionLeaflessEnumV15(instr) {
+		// No element owns a leaf: the backing release is a flat free.
+		return nil
 	}
 	e.MovRaxFromRspDisp(0)
 	e.MovMem64RbpDispRax(-int32((instr.CollectionBaseLocal + 1) * 8))

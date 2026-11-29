@@ -136,6 +136,10 @@ func ReleaseDescriptorPoolDigestV1(pool ReleaseDescriptorPoolV1) (string, error)
 }
 
 func ValidateReleaseDescriptorPoolV1(pool ReleaseDescriptorPoolV1) error {
+	return acceptedReleaseDescriptorPoolsV1.validate(pool)
+}
+
+func validateReleaseDescriptorPoolInFullV1(pool ReleaseDescriptorPoolV1) error {
 	canonical := CanonicalReleaseDescriptorPoolV1(pool)
 	if err := validateDigest(canonical.Digest, ReleaseDescriptorPoolDigestPrefix); err != nil {
 		return fmt.Errorf("release descriptor pool: %w", err)

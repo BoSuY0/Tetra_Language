@@ -13,7 +13,8 @@ import (
 // Payload paths bind each active source claim to one leaf of the whole sum.
 // Sources can be named owners; they need not occupy the new enum's storage.
 type CollectionEnumBirthV8 struct {
-	Payloads []CollectionEnumPayloadV8 `json:"payloads"`
+	Payloads        []CollectionEnumPayloadV8 `json:"payloads"`
+	ActiveLeavesV12 *[]string                 `json:"active_leaves_v12,omitempty"`
 }
 
 type CollectionEnumPayloadV8 struct {

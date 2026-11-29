@@ -1,6 +1,8 @@
 package semantics
 
 import (
+	"strings"
+
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/releasecontract"
 )
@@ -74,8 +76,14 @@ func (p *collectionEnumSourceV8) structPayloadV10(
 			"enum collection struct payload requires unguarded owned field claims")
 	}
 	for _, leaf := range leaves {
-		if !(ownedAllocationSliceType(leaf.TypeName) ||
-			ownedCollectionReleaseV7(leaf.TypeName, p.flow.types)) {
+		switch {
+		case ownedAllocationSliceType(leaf.TypeName) ||
+			ownedCollectionReleaseV7(leaf.TypeName, p.flow.types):
+			// An owned slice or nested enum-collection leaf keeps its prior claim.
+		case ownedStringLeafV7(leaf.TypeName, p.flow.types) && !strings.Contains(leaf.Path, "."):
+			// A direct owned String field gets its own release leaf. A nested
+			// String (a struct field of a struct field) stays refused this wave.
+		default:
 			return ownershipDiagnosticf(expr.Pos(),
 				"enum collection struct payload field '%s' lacks an independent owner claim", leaf.Path)
 		}

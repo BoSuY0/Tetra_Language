@@ -72,6 +72,7 @@ type RuntimeTrustEntryStubPatchesV1 struct {
 	TypedOwnerDigestAt     [5]int
 	DomainOpenAt           int
 	DomainCloseAt          int
+	PrivacyContextAt       int
 	StandaloneIsland       bool
 }
 
@@ -613,6 +614,9 @@ func (plan *RuntimeTrustPlanV1) patchRuntimeTrustEntryStubV1(
 	}
 	combined = append(combined, patches.TypedOwnerBindAt[:]...)
 	combined = append(combined, patches.TypedOwnerDigestAt[:]...)
+	if patches.PrivacyContextAt != 0 {
+		combined = append(combined, patches.PrivacyContextAt)
+	}
 	hasCombined := false
 	for _, at := range combined {
 		if at != 0 {
@@ -694,6 +698,15 @@ func (plan *RuntimeTrustPlanV1) patchRuntimeTrustEntryStubV1(
 			return targetErr
 		}
 		if err := patchCall(target.at, offset); err != nil {
+			return err
+		}
+	}
+	if patches.PrivacyContextAt != 0 {
+		offset, targetErr := ordinaryCodeTarget(runtimeabi.SurfacePrivacyContextSymbolV1)
+		if targetErr != nil {
+			return targetErr
+		}
+		if err := patchCall(patches.PrivacyContextAt, offset); err != nil {
 			return err
 		}
 	}

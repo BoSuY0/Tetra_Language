@@ -28,10 +28,12 @@ func cloneCollectionNestedValueV7(value *collectionNestedValueV7) *collectionNes
 }
 
 type collectionNestedSourceV7 struct {
-	flow     *collectionOwnershipFlowV1
-	values   map[string]*collectionNestedValueV7
-	consumed map[string]bool
-	context  string
+	flow                      *collectionOwnershipFlowV1
+	values                    map[string]*collectionNestedValueV7
+	consumed                  map[string]bool
+	scalarObservationSinksV12 map[string]string
+	matchViewsV13             map[string]bool
+	context                   string
 }
 
 func (f *collectionOwnershipFlowV1) collectionNestedTakeOwnerV7(expr frontend.Expr) string {
@@ -59,7 +61,7 @@ func (f *collectionOwnershipFlowV1) collectionNestedValueOwnsV7(name string) boo
 			return true
 		}
 	}
-	return false
+	return f.collectionEnumStructCarrierElementV14(name)
 }
 
 func validateCollectionNestedSourcesV7(f *collectionOwnershipFlowV1, fn *frontend.FuncDecl) error {
@@ -79,8 +81,10 @@ func validateCollectionNestedSourcesV7(f *collectionOwnershipFlowV1, fn *fronten
 		return ownershipDiagnosticf(fn.Pos,
 			"nested collection owners require a proved async or closure frame release walk")
 	}
-	p := collectionNestedSourceV7{flow: f, values: map[string]*collectionNestedValueV7{},
-		consumed: map[string]bool{}}
+	p := collectionNestedSourceV7{
+		flow: f, values: map[string]*collectionNestedValueV7{}, consumed: map[string]bool{},
+		scalarObservationSinksV12: map[string]string{},
+	}
 	return p.walk(fn.Body)
 }
 
@@ -128,6 +132,12 @@ func (p *collectionNestedSourceV7) read(expr frontend.Expr, whole bool) error {
 	}
 	switch e := expr.(type) {
 	case *frontend.FieldAccessExpr:
+		if p.readNestedConsumedLengthV12(e) {
+			return nil
+		}
+		if handled, err := p.readNestedScalarObservationV12(e); handled {
+			return err
+		}
 		return p.read(e.Base, true)
 	case *frontend.IndexExpr:
 		slots, key, owning := p.index(e)
@@ -147,6 +157,7 @@ func (p *collectionNestedSourceV7) read(expr frontend.Expr, whole bool) error {
 	case *frontend.UnaryExpr:
 		return p.read(e.X, false)
 	case *frontend.CallExpr:
+		p.clearNestedConsumedMovesV12()
 		_, enumBirth := p.enumConstructorV8(e)
 		for _, arg := range e.Args {
 			name, _ := inferExprTypeForDecl(arg, p.flow.locals, p.flow.globals,
@@ -210,6 +221,7 @@ func (p *collectionNestedSourceV7) value(expr frontend.Expr) (*collectionNestedV
 	case *frontend.IndexExpr:
 		slots, key, owning := p.index(e)
 		if owning {
+			p.invalidateNestedConsumedTargetV12(e.Base)
 			value = slots[key]
 			delete(slots, key)
 		}
@@ -249,6 +261,7 @@ func (p *collectionNestedSourceV7) clone() collectionNestedSourceV7 {
 		copy.values[name] = cloneCollectionNestedValueV7(value)
 	}
 	copy.consumed = maps.Clone(p.consumed)
+	copy.scalarObservationSinksV12 = maps.Clone(p.scalarObservationSinksV12)
 	return copy
 }
 
@@ -283,6 +296,7 @@ func (p *collectionNestedSourceV7) branches(left, right []frontend.Stmt) error {
 	for name, consumed := range first.consumed {
 		second.consumed[name] = second.consumed[name] || consumed
 	}
+	second.mergeNestedConsumedMovesV12(&first)
 	*p = second
 	return nil
 }
@@ -291,11 +305,15 @@ func (p *collectionNestedSourceV7) walk(body []frontend.Stmt) error {
 	for _, raw := range body {
 		switch stmt := raw.(type) {
 		case *frontend.LetStmt:
+			p.invalidateNestedConsumedTargetV12(&frontend.IdentExpr{Name: stmt.Name})
 			if source, copy := stmt.Value.(*frontend.IdentExpr); copy && p.values[source.Name] != nil &&
 				(len(p.values[source.Name].roots) != 0 ||
 					ownedAllocationValueTypeV1(p.flow.locals[source.Name].TypeName, true)) {
 				return ownershipDiagnosticf(stmt.At,
 					"nested collection copies require a proved unique owner; use an element take")
+			}
+			if err := p.matchViewMoveV13(stmt.Value); err != nil {
+				return err
 			}
 			value, err := p.value(stmt.Value)
 			if err != nil {
@@ -304,6 +322,9 @@ func (p *collectionNestedSourceV7) walk(body []frontend.Stmt) error {
 			p.values[stmt.Name] = value
 			delete(p.consumed, stmt.Name)
 		case *frontend.AssignStmt:
+			if p.heapEnumFrameMoveV12(stmt) {
+				continue
+			}
 			_, indexedTarget := stmt.Target.(*frontend.IndexExpr)
 			if path, named := resourcePathForExpr(stmt.Target); named && !indexedTarget {
 				root, field, _ := strings.Cut(path, ".")
@@ -329,11 +350,16 @@ func (p *collectionNestedSourceV7) walk(body []frontend.Stmt) error {
 						return ownershipDiagnosticf(stmt.At,
 							"nested collection put requires a local stable slot")
 					}
+					if err := p.matchViewMoveV13(stmt.Value); err != nil {
+						return err
+					}
+					p.invalidateNestedConsumedTargetV12(index.Base)
 					value, err := p.value(stmt.Value)
 					if err != nil {
 						return err
 					}
 					slots[key] = value
+					p.recordNestedConsumedMoveV12(index.Base, stmt.Value)
 					continue
 				}
 			}
@@ -366,6 +392,9 @@ func (p *collectionNestedSourceV7) walk(body []frontend.Stmt) error {
 				}
 			}
 		case *frontend.ReturnStmt:
+			if err := p.matchViewMoveV13(stmt.Value); err != nil {
+				return err
+			}
 			if index, indexed := stmt.Value.(*frontend.IndexExpr); indexed {
 				if _, _, owning := p.index(index); owning {
 					return ownershipDiagnosticf(stmt.At,
@@ -380,14 +409,23 @@ func (p *collectionNestedSourceV7) walk(body []frontend.Stmt) error {
 				return err
 			}
 		case *frontend.DropStmt:
+			if err := p.matchViewMoveV13(stmt.Value); err != nil {
+				return err
+			}
 			if err := p.read(stmt.Value, true); err != nil {
 				return err
 			}
 			if name, named := stmt.Value.(*frontend.IdentExpr); named {
+				p.invalidateNestedConsumedTargetV12(stmt.Value)
+				delete(p.values, name.Name)
 				p.consumed[name.Name] = true
 			}
 		case *frontend.ExprStmt:
 			if err := p.read(stmt.Expr, true); err != nil {
+				return err
+			}
+		case *frontend.MatchStmt:
+			if err := p.matchV13(stmt); err != nil {
 				return err
 			}
 		default:

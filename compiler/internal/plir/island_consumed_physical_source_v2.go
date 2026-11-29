@@ -11,7 +11,7 @@ import (
 
 // IslandConsumedParamProofV2 retains the checked slot layout alongside the
 // descriptor ancestry. A descriptor alone has no physical payload offsets.
-// Only the explicit v2 builder emits this source proof.
+// Explicit v2 and the exact named nested Island route emit this source proof.
 type IslandConsumedParamProofV2 struct {
 	ParamIndex     int                              `json:"param_index"`
 	RootName       string                           `json:"root_name"`
@@ -44,7 +44,7 @@ func CloneIslandConsumedParamProofV2(proof IslandConsumedParamProofV2) IslandCon
 }
 
 func (b *builder) bindIslandConsumedParamProofsV2(fn *Function) error {
-	if b == nil || fn == nil || !b.fn.ExplicitMemoryRuntimeV2 || fn.Summary == nil ||
+	if b == nil || fn == nil || fn.Summary == nil ||
 		fn.ReleaseUnsupported != nil {
 		return nil
 	}
@@ -53,12 +53,18 @@ func (b *builder) bindIslandConsumedParamProofsV2(fn *Function) error {
 			continue
 		}
 		local, found := b.fn.Locals[rootName]
+		if !found || !b.fn.ExplicitMemoryRuntimeV2 &&
+			!semantics.IslandEnumNestedConsumedParamV12(
+				b.fn, rootName, local.TypeName, b.types,
+			) {
+			continue
+		}
 		leaves, supported := semantics.OwnedReleaseGuardedLeavesV2(local.TypeName, b.types)
 		hasIsland := false
 		for _, leaf := range leaves {
 			hasIsland = hasIsland || leaf.TypeName == "island" && len(leaf.Guards) > 0
 		}
-		if !found || !supported || !hasIsland {
+		if !supported || !hasIsland {
 			continue
 		}
 		if index >= len(fn.Summary.ParamReleaseDescriptors) ||
@@ -227,11 +233,16 @@ func CheckedIslandConsumedParamProofV2(
 func verifyIslandConsumedParamProofsV2(
 	fn Function, descriptors map[string]releasecontract.ReleaseDescriptorV1,
 ) error {
-	if !fn.ExplicitMemoryRuntimeV2 && len(fn.IslandConsumedParamsV2) != 0 {
-		return fmt.Errorf("plir verifier: %s consumed Island proof requires explicit v2", fn.Name)
-	}
 	for _, proof := range fn.IslandConsumedParamsV2 {
-		want, err := CheckedIslandConsumedParamProofV2(fn, proof.ParamIndex, descriptors)
+		var want IslandConsumedParamProofV2
+		var err error
+		if fn.ExplicitMemoryRuntimeV2 {
+			want, err = CheckedIslandConsumedParamProofV2(fn, proof.ParamIndex, descriptors)
+		} else {
+			want, err = CheckedNamedNestedIslandConsumedParamProofV12(
+				fn, proof.ParamIndex, descriptors,
+			)
+		}
 		if err != nil || !reflect.DeepEqual(proof, want) {
 			return fmt.Errorf("plir verifier: %s consumed Island source proof mismatch", fn.Name)
 		}

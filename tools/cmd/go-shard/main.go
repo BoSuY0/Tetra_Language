@@ -1,0 +1,41 @@
+// Command go-shard runs Go test packages as independently scheduled shards.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"tetra_language/tools/internal/goshard"
+)
+
+func main() {
+	var opts goshard.Options
+	flag.StringVar(&opts.Out, "out", "", "directory for results and shard streams")
+	flag.StringVar(&opts.Select, "select", "", "test selection file")
+	flag.StringVar(&opts.Durations, "durations", "scripts/ci/test-durations.json", "durations file")
+	flag.StringVar(&opts.Config, "config", "scripts/ci/test-shards.json", "package shard settings")
+	flag.StringVar(&opts.SkipInventory, "skip-inventory", "scripts/ci/test-tiers.json",
+		"conditional skip inventory (empty: no inventory approvals)")
+	flag.IntVar(&opts.MaxHeavy, "max-heavy", 4,
+		"maximum concurrent jobs (1 to 4, or up to 16 with --max-slots)")
+	flag.IntVar(&opts.MaxSlots, "max-slots", 0,
+		"maximum jobs holding a compiler slot (0: every job holds one)")
+	flag.IntVar(&opts.ExactMemorySlots, "exact-memory-slots", 0,
+		"start the exact Tetra memory tests first with this many native slots (0: use the configured layout)")
+	flag.IntVar(&opts.LightRSSMiB, "light-rss-mib", 0,
+		"with --max-slots, test shards configured below this RSS hold no slot")
+	flag.DurationVar(&opts.Timeout, "timeout", 45*time.Minute, "per-build and per-shard wall deadline")
+	flag.BoolVar(&opts.TestLog, "testlog", false, "record Go test input logs")
+	flag.BoolVar(&opts.PerTestCover, "per-test-cover", false, "record coverage for each test")
+	flag.StringVar(&opts.WriteDurations, "write-durations", "", "write observed test durations")
+	flag.Parse()
+	opts.Patterns = flag.Args()
+	fmt.Fprintln(os.Stderr,
+		"go-shard: experimental; sealed execution, CPU budgets, and full parity are not established")
+	if err := goshard.Run(opts); err != nil {
+		fmt.Fprintln(os.Stderr, "go-shard:", err)
+		os.Exit(1)
+	}
+}

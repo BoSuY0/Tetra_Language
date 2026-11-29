@@ -126,9 +126,10 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
 	if actorBridgeSites != nil && normalStackSites != nil {
 		return runtimeTrustEntryStubV1{}, fmt.Errorf("combined private entry candidates are unsupported")
 	}
-	if mainParamSlots != 0 && mainParamSlots != 2 {
+	if mainParamSlots != 0 && mainParamSlots != 2 &&
+		mainParamSlots != 8 && mainParamSlots != 10 {
 		return runtimeTrustEntryStubV1{}, fmt.Errorf(
-			"kernel/memrt main ABI arity is %d, want 0 or 2",
+			"kernel/memrt main ABI arity is %d, want 0, 2, 8, or 10",
 			mainParamSlots,
 		)
 	}
@@ -656,6 +657,15 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
 	kernelInitAt := e.CallRel32()
 	e.TestEaxEax()
 	fatal = append(fatal, e.JnzRel32())
+	privacyContextAt := 0
+	if mainParamSlots == 8 || mainParamSlots == 10 {
+		e.MovEdiImm32(0)
+		emitKernelMemrtLeaRspV1(e, 6, kernelMemrtEntryExecConfigV1) // rsi
+		e.MovEdxImm32(64)
+		privacyContextAt = e.CallRel32()
+		e.TestEaxEax()
+		fatal = append(fatal, e.JnzRel32())
+	}
 	if normalStackSites != nil {
 		// At this site the main Memory worker is attached, FS was read back,
 		// worker READY is published, and real Kernel init returned success.
@@ -671,11 +681,47 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
 		fatal = append(fatal, normalStackSites.denyAt)
 	}
 
+	mainStackBytes := int32(0)
 	if mainParamSlots == 2 {
 		e.Emit(0x48, 0x8b, 0x3c, 0x24)       // mov rdi,[rsp]
 		e.Emit(0x48, 0x8b, 0x74, 0x24, 0x08) // mov rsi,[rsp+8]
+	} else if mainParamSlots == 8 {
+		mainStackBytes = 16
+		e.SubRspImm32(mainStackBytes)
+		for index := int32(6); index < 8; index++ {
+			e.MovRaxFromRspDisp(
+				mainStackBytes + kernelMemrtEntryExecConfigV1 + index*8,
+			)
+			e.MovMem64RspDispRax((index - 6) * 8)
+		}
+		e.MovRaxFromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1)
+		e.MovRdiRax()
+		e.MovRsiFromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 8)
+		e.MovRdxFromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 16)
+		e.MovRcxFromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 24)
+		e.MovR8FromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 32)
+		e.MovR9FromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 40)
+	} else if mainParamSlots == 10 {
+		mainStackBytes = 32
+		e.SubRspImm32(mainStackBytes)
+		for index := int32(4); index < 8; index++ {
+			e.MovRaxFromRspDisp(
+				mainStackBytes + kernelMemrtEntryExecConfigV1 + index*8,
+			)
+			e.MovMem64RspDispRax((index - 4) * 8)
+		}
+		e.MovRaxFromRspDisp(mainStackBytes + kernelMemrtEntryOutputBindingV1)
+		e.MovRdiRax()
+		e.MovRsiFromRspDisp(mainStackBytes + kernelMemrtEntryOutputBindingV1 + 8)
+		e.MovRdxFromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1)
+		e.MovRcxFromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 8)
+		e.MovR8FromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 16)
+		e.MovR9FromRspDisp(mainStackBytes + kernelMemrtEntryExecConfigV1 + 24)
 	}
 	mainCallAt := e.CallRel32()
+	if mainStackBytes != 0 {
+		e.AddRspImm32(mainStackBytes)
+	}
 	e.MovMem64RspDispRax(kernelMemrtEntryMainResultV1)
 
 	// Tetra code owns the general callee-saved registers. Reload the retained
@@ -827,6 +873,7 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithCandidateHooksV2(
 		runtimeGlobalAt: runtimeGlobalAt, typedOwnerBindAt: typedOwnerBindAt,
 		typedOwnerDigestAt: typedOwnerDigestAt, shutdownOwnerBaseAt: shutdownOwnerBaseAt,
 		domainOpenAt: domainOpenAt, domainCloseAt: domainCloseAt,
+		privacyContextAt: privacyContextAt,
 	}, nil
 }
 
@@ -844,6 +891,7 @@ func emitKernelMemrtOwnerMappingV1(
 	e.Emit(0x45, 0x31, 0xc9)                         // xor r9d,r9d
 	e.MovEaxImm32(9)                                 // SYS_mmap
 	e.Syscall()
+	e.SparseMetadataNoHugePagesV10c()
 	e.TestRaxRax()
 	*fatal = append(*fatal, e.JleRel32())
 	e.Emit(0x48, 0xa9, 0xff, 0x0f, 0, 0) // test rax,4095

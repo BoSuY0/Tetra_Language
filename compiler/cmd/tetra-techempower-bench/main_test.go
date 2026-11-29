@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +64,7 @@ func TestExerciseEndpointCountsEachFailedRequestOnce(t *testing.T) {
 }
 
 func TestRunBenchmarkRecordsLatencyPercentilesAndIntegrityMetadata(t *testing.T) {
+	wantGit := benchmarkGitFixture(t, benchmarkFixtureHead, true)
 	server := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -95,8 +101,8 @@ func TestRunBenchmarkRecordsLatencyPercentilesAndIntegrityMetadata(t *testing.T)
 		report.Environment.GoVersion == "" {
 		t.Fatalf("report missing environment: %#v", report.Environment)
 	}
-	if report.Git.WorktreeStatus == "" {
-		t.Fatalf("report missing git state: %#v", report.Git)
+	if report.Git != wantGit {
+		t.Fatalf("git state = %#v, want %#v", report.Git, wantGit)
 	}
 	for _, endpoint := range report.Endpoints {
 		if endpoint.P50LatencyMS < 0 || endpoint.P90LatencyMS < 0 ||
@@ -165,6 +171,7 @@ func TestSemanticChecksForFortunesIncludeSortingEvidence(t *testing.T) {
 }
 
 func TestRunBenchmarkChecksEndpointsAndWritesReport(t *testing.T) {
+	wantGit := benchmarkGitFixture(t, benchmarkFixtureHead, false)
 	server := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -221,6 +228,9 @@ func TestRunBenchmarkChecksEndpointsAndWritesReport(t *testing.T) {
 		raw, _ := json.MarshalIndent(report, "", "  ")
 		t.Fatalf("validateReport: %v\n%s", err, raw)
 	}
+	if report.Git != wantGit {
+		t.Fatalf("git state = %#v, want %#v", report.Git, wantGit)
+	}
 	if report.Status != "pass" || report.Summary.EndpointCount != 6 ||
 		report.Summary.TotalRequests != 48 {
 		t.Fatalf("summary = %#v status=%s", report.Summary, report.Status)
@@ -236,6 +246,7 @@ func TestRunBenchmarkChecksEndpointsAndWritesReport(t *testing.T) {
 }
 
 func TestRunBenchmarkFailsWhenThresholdIsMissed(t *testing.T) {
+	wantGit := benchmarkGitFixture(t, "", true)
 	server := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -270,6 +281,81 @@ func TestRunBenchmarkFailsWhenThresholdIsMissed(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(report.Limitations, "\n"), "skip-db enabled") {
 		t.Fatalf("skip-db limitation missing: %#v", report.Limitations)
+	}
+	if report.Git != wantGit {
+		t.Fatalf("git state = %#v, want %#v", report.Git, wantGit)
+	}
+}
+
+const benchmarkFixtureHead = "f7b877701fbf855b44c0a9e86f3fdce2c298b07f"
+
+// The existing git-fixtures/tags test pack from go-git-fixtures/v4 at
+// v4.3.2-0.20231010084843-55a94097c399, under Apache-2.0 (see LICENSE).
+// Pack name: pack-b68617dd8637fe6409d9842825a843a1d9a6e484.pack.
+const benchmarkFixturePack = `
+UEFDSwAAAAIAAAAHlAt4nJ3LQQrCMBBA0X1OMXtBJu2kk4KI4NpDTNJEBxoDMQWv41m8mII3cP
+d58HtLCRg9TWkWiylzIIsTBcKMzHZcXPBhFp8jj0a2fqsNLu/XU0uF8yZLqw84lPir07WIrvtY
+yxEsMZF36AbY4YBovlq09/Tvb/SuXWU1HxSFOK7JCXicNcxLCgIxEEXReVZRc1GqY8VKg4jg2E
+UklQ8thjRtBF2Oa3Fjtr/ZeYP7qj9FaZDYW2bGLvlkjfFEgq6PdpPWKUjUonvrkZNq9zGC1FKG
+pprLPy5nvmeOExyfj9tQKhyuLkz1AtsiX+1zccN5NRc76IiJrCEkWKBGVMrBpw//8xf8YDFq5Q
+OACHicm8m4iHGCA2diXl5+SWJJaspENwtFI0NTBW0DIwMDLq7UisTcgpxUBbi8QkliOhcAxsUQ
+7sMJeJwlzE0KwjAQhuF9TjF7UfIzaRIQEVx7iEwyhEpDSo2gx/EsXkxtd8+7+L5GN04deAiZdS
+DSWeUBDZInHSI7Z2P2STP6ZE1Qor9mBpoaiR7Liv0P/yi8wPXzfo61weUR89LucKxp07nUOE6H
+1OoJFDpEb9Ea2EktpRAR1n3ejr+bgi53wwl4nCXMTQrCMBCG4X1OMXtRJnaaSUFEcO0h8jMpFU
+NKjKDH8SxeTG13z7v4vuKvEhowWjIyOI2S2JNGQ54wIbPuYu+tH5xNgTvVXrNAqyKquXHB9od/
+jFLh8nk/p1zg/HCxljscclh1GrObbrtQ8hE0MZHtiQ1scI+olINlH9fjL1JALhOgAnicMzQwMD
+MxUSgpSk1leDb30exNF685e3drriuPunHoSU/wRADS7w8IMHicAwAAAAABtoYX3YY3/mQJ2YQo
+JahDodmm5IQ=
+`
+
+func benchmarkGitFixture(t *testing.T, revision string, untracked bool) GitState {
+	t.Helper()
+	dir := t.TempDir()
+	// Chdir and Setenv restore the process state and require a sequential test.
+	// The server and its request workers run only after the fixture is ready.
+	t.Chdir(dir)
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "GIT_") {
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_OPTIONAL_LOCKS", "0")
+	want := GitState{Head: "unknown", WorktreeStatus: "clean"}
+	if _, err := exec.LookPath("git"); err != nil {
+		return want // Keep testing the report when Git is unavailable.
+	}
+	benchmarkFixtureGit(t, nil, "init", "--quiet", "--template=", "--object-format=sha1")
+	if revision != "" {
+		pack, err := base64.StdEncoding.DecodeString(benchmarkFixturePack)
+		if err != nil {
+			t.Fatal(err)
+		}
+		benchmarkFixtureGit(t, pack, "unpack-objects", "-q")
+		benchmarkFixtureGit(t, nil, "checkout", "--quiet", "--detach", revision)
+		want.Head = revision[:12]
+	}
+	if untracked {
+		path := filepath.Join(dir, "untracked.txt")
+		if err := os.WriteFile(path, []byte("fixture\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want.WorktreeStatus = "dirty"
+	}
+	return want
+}
+
+func benchmarkFixtureGit(t *testing.T, input []byte, args ...string) {
+	t.Helper()
+	command := exec.Command("git", args...)
+	command.Stdin = bytes.NewReader(input)
+	if out, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("prepare Git fixture (%s): %v\n%s", args[0], err, out)
 	}
 }
 

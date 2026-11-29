@@ -17,6 +17,11 @@ import (
 
 const module = "__tetra_exec_surface_v1"
 
+// pinnedClangVersion is the host clang that produced the embedded companion
+// object. It moved from 22.1.5 when the host toolchain was upgraded and the
+// Surface Text privacy successor changed the companion source.
+const pinnedClangVersion = "clang version 23.1.4"
+
 var exports = map[string]buildnative.TrustedNativeSymbol{
 	"__tetra_exec_surface_v1_init": {
 		Name:        "__tetra_exec_surface_v1_init",
@@ -63,6 +68,31 @@ var exports = map[string]buildnative.TrustedNativeSymbol{
 		ParamSlots:  0,
 		ReturnSlots: 0,
 	},
+	"__tetra_surface_text_privacy_resolve_v1": {
+		Name:        "__tetra_surface_text_privacy_resolve_v1",
+		ParamSlots:  6,
+		ReturnSlots: 1,
+	},
+	"__tetra_surface_text_privacy_context_v1": {
+		Name:        "__tetra_surface_text_privacy_context_v1",
+		ParamSlots:  3,
+		ReturnSlots: 1,
+	},
+	"__tetra_surface_text_call_v1": {
+		Name:        "__tetra_surface_text_call_v1",
+		ParamSlots:  4,
+		ReturnSlots: 1,
+	},
+	"__tetra_surface_text_result_abort_v1": {
+		Name:        "__tetra_surface_text_result_abort_v1",
+		ParamSlots:  2,
+		ReturnSlots: 1,
+	},
+	"__tetra_surface_text_adapter_v1": {
+		Name:        "__tetra_surface_text_adapter_v1",
+		ParamSlots:  6,
+		ReturnSlots: 1,
+	},
 }
 
 var internalLinks = map[string]struct{}{
@@ -72,14 +102,18 @@ var internalLinks = map[string]struct{}{
 	"__tetra_memory_worker_detach_v2":     {},
 	"__tetra_memory_domain_open_v2":       {},
 	"__tetra_memory_domain_close_v2":      {},
+	"__tetra_memory_allocate_v2":          {},
+	"__tetra_memory_drop_begin_v2":        {},
+	"__tetra_memory_drop_finish_v2":       {},
 	"__tetra_memrt_typed_owner_bind_v1":   {},
 }
 
 func main() {
 	version, err := exec.Command("clang", "--version").CombinedOutput()
 	fail(err)
-	if first := strings.SplitN(strings.TrimSpace(string(version)), "\n", 2)[0]; first != "clang version 22.1.5" {
-		fail(fmt.Errorf("clang version = %q, want clang version 22.1.5", first))
+	first := strings.SplitN(strings.TrimSpace(string(version)), "\n", 2)[0]
+	if first != pinnedClangVersion {
+		fail(fmt.Errorf("clang version = %q, want %s", first, pinnedClangVersion))
 	}
 	root, err := filepath.Abs("../../..")
 	fail(err)

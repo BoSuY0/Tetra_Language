@@ -59,10 +59,6 @@ type SurfaceDomainOwnerSlotV1 struct {
 	SurfaceRegistryGeneration uint64
 }
 
-type SurfacePrivacyRegistryV1 struct {
-	Digests [SurfaceDomainOwnerCountV1][32]byte
-}
-
 type SurfaceRenderOwnerBindingV1 struct {
 	Ordinal                 uint32
 	RootGeneration          uint64
@@ -128,16 +124,17 @@ type SurfaceMemoryDomainV1 struct {
 	hostReady          bool
 	fault              surfaceBootstrapFaultV1
 
-	allocator    *runtimeabi.MemoryAllocatorV2
-	processRoot  runtimeabi.MemoryDomainBindingV1
-	runtimeArena *runtimeabi.MemoryTypedOwnerArenaV2
-	renderArena  *runtimeabi.MemoryTypedOwnerArenaV2
-	textArena    *runtimeabi.MemoryTypedOwnerArenaV2
-	runtimeOwner runtimeabi.MemoryDomainOwnerIdentityV1
-	runtimePair  runtimeabi.MemoryDomainBindingV1
-	owners       [SurfaceDomainOwnerCountV1]SurfaceDomainOwnerSlotV1
-	trace        []SurfaceMemoryLifecycleEventV1
-	textAllocs   map[surfaceTextAllocationKeyV1]surfaceTextAllocationV1
+	allocator              *runtimeabi.MemoryAllocatorV2
+	processRoot            runtimeabi.MemoryDomainBindingV1
+	runtimeArena           *runtimeabi.MemoryTypedOwnerArenaV2
+	renderArena            *runtimeabi.MemoryTypedOwnerArenaV2
+	textArena              *runtimeabi.MemoryTypedOwnerArenaV2
+	runtimeOwner           runtimeabi.MemoryDomainOwnerIdentityV1
+	runtimePair            runtimeabi.MemoryDomainBindingV1
+	owners                 [SurfaceDomainOwnerCountV1]SurfaceDomainOwnerSlotV1
+	trace                  []SurfaceMemoryLifecycleEventV1
+	textAllocs             map[surfaceTextAllocationKeyV1]surfaceTextAllocationV1
+	surfacePrivacyBindings map[uint64]SurfacePrivacyBindingV1
 }
 
 func NewSurfaceMemoryDomainV1(
@@ -225,17 +222,7 @@ func validateSurfacePrivacyRegistryV1(
 	if rootGeneration != SurfaceProcessRootGenerationV1 {
 		return fmt.Errorf("SURFACEOWNER1004 Surface root generation must be one in v1")
 	}
-	seen := make(map[[32]byte]struct{}, SurfaceDomainOwnerCountV1)
-	for ordinal, digest := range registry.Digests {
-		if digest == ([32]byte{}) {
-			return fmt.Errorf("SURFACEOWNER1005 privacy digest %d is zero", ordinal)
-		}
-		if _, exists := seen[digest]; exists {
-			return fmt.Errorf("SURFACEOWNER1006 privacy digest %d aliases another ordinal", ordinal)
-		}
-		seen[digest] = struct{}{}
-	}
-	return nil
+	return registry.validateV1(rootGeneration)
 }
 
 func (root *SurfaceMemoryDomainV1) openRuntimeOwnerLockedV1() error {
@@ -406,6 +393,7 @@ func (root *SurfaceMemoryDomainV1) openOwnerLockedV1(ordinal uint32) error {
 func (root *SurfaceMemoryDomainV1) rollbackLockedV1(lastTouched int) error {
 	root.hostReady = false
 	root.state = SurfaceMemoryClosingV1
+	clear(root.surfacePrivacyBindings)
 	var rollbackErrors []error
 	for index := lastTouched; index >= 0; index-- {
 		if err := root.closeOwnerLockedV1(uint32(index)); err != nil {
@@ -577,8 +565,9 @@ func (root *SurfaceMemoryDomainV1) ResolveRenderOwnerV1(
 			"SURFACEOWNER1015 Surface root identity is not ACTIVE",
 		)
 	}
-	if ordinal >= SurfaceDomainOwnerCountV1 || privacyDigest == ([32]byte{}) ||
-		root.registry.Digests[ordinal] != privacyDigest {
+	entry, ok := root.registry.EntryV1(ordinal)
+	if !ok || privacyDigest == ([32]byte{}) ||
+		entry.DescriptorDigest != privacyDigest {
 		return SurfaceRenderOwnerBindingV1{}, fmt.Errorf(
 			"SURFACEOWNER1016 privacy registry identity mismatch",
 		)
@@ -617,6 +606,7 @@ func (root *SurfaceMemoryDomainV1) ShutdownV1() error {
 	}
 	root.hostReady = false
 	root.state = SurfaceMemoryClosingV1
+	clear(root.surfacePrivacyBindings)
 	for index := SurfaceDomainOwnerCountV1 - 1; index >= 0; index-- {
 		if err := root.closeOwnerLockedV1(uint32(index)); err != nil {
 			return err

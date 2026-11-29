@@ -17,17 +17,21 @@ import (
 // ordinary image before plan patches and the plan result before ELF-address
 // relocations. A caller cannot create or replace this private origin record.
 type p68FinalRXOriginV3 struct {
-	plan          *RuntimeTrustPlanV1
-	ordinary      *Result
-	ordinaryHash  [32]byte
-	ordinaryCode  []byte
-	ordinaryRData []byte
-	ordinaryData  []byte
-	entryPatches  RuntimeTrustEntryStubPatchesV1
-	postCode      []byte
-	postRData     []byte
-	postData      []byte
-	postMetaHash  [32]byte
+	plan     *RuntimeTrustPlanV1
+	ordinary *Result
+	// ordinaryMetaHash covers every exported field of the ordinary result but
+	// the bytes of its three sections. ordinaryHeldInput reports that those
+	// sections held the retained input bytes at capture.
+	ordinaryMetaHash  [32]byte
+	ordinaryHeldInput bool
+	ordinaryCode      []byte
+	ordinaryRData     []byte
+	ordinaryData      []byte
+	entryPatches      RuntimeTrustEntryStubPatchesV1
+	postCode          []byte
+	postRData         []byte
+	postData          []byte
+	postMetaHash      [32]byte
 }
 
 func captureP68FinalRXOriginV3(
@@ -38,15 +42,62 @@ func captureP68FinalRXOriginV3(
 		input.OrdinaryResult.p68OriginLedgerV3 == nil {
 		return nil, nil // Old RTM call forms retain their existing behavior.
 	}
-	wire, err := json.Marshal(input.OrdinaryResult)
+	hash, err := p68OrdinaryMetadataHashV3(input.OrdinaryResult)
 	if err != nil {
 		return nil, fmt.Errorf("P68 final RX: ordinary result cannot be retained: %w", err)
 	}
 	return &p68FinalRXOriginV3{
-		plan: plan, ordinary: input.OrdinaryResult, ordinaryHash: sha256.Sum256(wire),
+		plan: plan, ordinary: input.OrdinaryResult, ordinaryMetaHash: hash,
+		ordinaryHeldInput: bytes.Equal(input.OrdinaryResult.Text, input.Code) &&
+			bytes.Equal(input.OrdinaryResult.RData, input.RData) &&
+			bytes.Equal(input.OrdinaryResult.Data, input.Data),
 		ordinaryCode: bytes.Clone(input.Code), ordinaryRData: bytes.Clone(input.RData),
 		ordinaryData: bytes.Clone(input.Data), entryPatches: *input.EntryStubPatches,
 	}, nil
+}
+
+// p68OrdinaryMetadataHashV3 hashes the JSON form of result with the bytes of
+// its three sections left out. The JSON form of a section holds its bytes and
+// whether the slice is nil. The hash keeps the second fact, and
+// ordinaryUnchangedV3 compares the bytes directly, so megabytes of section data
+// are neither encoded nor hashed. An error is the one json.Marshal(result)
+// returns: a byte slice cannot fail to encode.
+func p68OrdinaryMetadataHashV3(result *Result) ([32]byte, error) {
+	metadata := *result
+	metadata.Text = p68SectionPresenceV3(result.Text)
+	metadata.RData = p68SectionPresenceV3(result.RData)
+	metadata.Data = p68SectionPresenceV3(result.Data)
+	wire, err := json.Marshal(&metadata)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(wire), nil
+}
+
+// p68SectionPresenceV3 returns a slice without bytes that is nil exactly when
+// section is nil.
+func p68SectionPresenceV3(section []byte) []byte {
+	if section == nil {
+		return nil
+	}
+	return []byte{}
+}
+
+// ordinaryUnchangedV3 reports whether json.Marshal(result) is what it was for
+// the ordinary result at capture and the sections of result hold the retained
+// input bytes.
+//
+// Two JSON forms of a result are equal exactly when every field has the same
+// form in both. For the three sections that means the same bytes and the same
+// nil state as at capture. The sections must also equal the retained input
+// bytes, so they have the bytes they had at capture exactly when the ordinary
+// result held the input bytes at capture.
+func (origin *p68FinalRXOriginV3) ordinaryUnchangedV3(result *Result) bool {
+	hash, err := p68OrdinaryMetadataHashV3(result)
+	return err == nil && hash == origin.ordinaryMetaHash && origin.ordinaryHeldInput &&
+		bytes.Equal(result.Text, origin.ordinaryCode) &&
+		bytes.Equal(result.RData, origin.ordinaryRData) &&
+		bytes.Equal(result.Data, origin.ordinaryData)
 }
 
 func (origin *p68FinalRXOriginV3) sealPostPlanV3(output RuntimeTrustLinkOutputV1) error {
@@ -121,11 +172,7 @@ func ObserveP68FinalRXStaticV3(
 		result.p68OriginLedgerV3 == nil {
 		return nil, fmt.Errorf("P68 final RX: private plan origin changed")
 	}
-	wire, err := json.Marshal(result)
-	if err != nil || sha256.Sum256(wire) != origin.ordinaryHash ||
-		!bytes.Equal(result.Text, origin.ordinaryCode) ||
-		!bytes.Equal(result.RData, origin.ordinaryRData) ||
-		!bytes.Equal(result.Data, origin.ordinaryData) {
+	if !origin.ordinaryUnchangedV3(result) {
 		return nil, fmt.Errorf("P68 final RX: retained ordinary result changed")
 	}
 	if hash, err := p68FinalRXMetadataHashV3(*linked); err != nil || hash != origin.postMetaHash {
@@ -434,7 +481,22 @@ func p68ReachableFinalCodeV3(
 		from int
 		kind string
 	}
-	pred := make(map[int]predecessor)
+	// The last control edge found into each Code offset, for the diagnostic
+	// below: (from<<1 | direct) + 1, and zero while no edge is recorded. Every
+	// offset written or read here is inside Code.
+	const predDirect = 1
+	predPacked := make([]int, len(code))
+	pred := func(at int) (predecessor, bool) {
+		packed := predPacked[at]
+		if packed == 0 {
+			return predecessor{}, false
+		}
+		packed--
+		if packed&predDirect != 0 {
+			return predecessor{packed >> 1, "direct"}, true
+		}
+		return predecessor{packed >> 1, "fallthrough"}, true
+	}
 	work := append([]int(nil), seeds...)
 	unresolved := 0
 	for len(work) != 0 {
@@ -452,12 +514,14 @@ func p68ReachableFinalCodeV3(
 				root := owner[at]
 				steps := 0
 				for steps < 10000 {
-					prior, ok := pred[root]
+					prior, ok := pred(root)
 					if !ok || prior.kind == "direct" || seedSet[root] || prior.from == root {
 						break
 					}
 					root, steps = prior.from, steps+1
 				}
+				atPredecessor, _ := pred(at)
+				rootPredecessor, _ := pred(root)
 				return 0, fmt.Errorf(
 					"P68 final RX: control at %#x enters instruction interior at %#x in extent [%d,%d), seed=%v "+
 						"predecessor=%+v owner-root=%d root-predecessor=%+v steps=%d",
@@ -466,9 +530,9 @@ func p68ReachableFinalCodeV3(
 					extents[index].start,
 					extents[index].end,
 					seedSet[at],
-					pred[at],
+					atPredecessor,
 					root,
-					pred[root],
+					rootPredecessor,
 					steps,
 				)
 			}
@@ -500,7 +564,7 @@ func p68ReachableFinalCodeV3(
 					return 0, fmt.Errorf("P68 final RX: direct control leaves Code")
 				}
 				work = append(work, int(target))
-				pred[int(target)] = predecessor{at, "direct"}
+				predPacked[int(target)] = (at<<1 | predDirect) + 1
 				if target < int64(extent.start) || target >= int64(extent.end) {
 					unresolved++
 				} // Cross-origin CallABI.
@@ -530,7 +594,7 @@ func p68ReachableFinalCodeV3(
 				return 0, fmt.Errorf("P68 final RX: reachable control falls into a gap or another origin")
 			}
 			work = append(work, next)
-			pred[next] = predecessor{at, "fallthrough"}
+			predPacked[next] = at<<1 + 1
 		}
 	}
 	return unresolved, nil

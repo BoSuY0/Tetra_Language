@@ -2,8 +2,7 @@ package compiler_test
 
 import "testing"
 
-func TestSurfaceDisplayListBuildsOptionalTransactionalCommandOffsetIndex(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListBuildsOptionalTransactionalCommandOffsetIndex = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func append_three(list: inout scene.DisplayList, generation: Int) -> Int
@@ -38,15 +37,16 @@ uses alloc, mem:
     if scene.display_list_command_start(fallback, 2) != 43 || scene.display_list_command_payload_at(fallback, 1, 6) != 30:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListBuildsOptionalTransactionalCommandOffsetIndex(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListBuildsOptionalTransactionalCommandOffsetIndex.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList command offset index mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListImageCommandPreservesFullAssetIdentity(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListImageCommandPreservesFullAssetIdentity = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -101,15 +101,16 @@ uses alloc, mem:
     if scene.display_list_command_payload_at(list, 1, 13) != 23 || scene.display_list_command_payload_at(list, 1, 14) != 29 || scene.display_list_command_payload_at(list, 1, 15) != 5 || scene.display_list_command_payload_at(list, 1, 16) != 2668 || scene.display_list_command_payload_at(list, 1, 17) != 2:
         return 30
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListImageCommandPreservesFullAssetIdentity(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListImageCommandPreservesFullAssetIdentity.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList image identity contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListBuildsPathCommandDirectlyFromResolvedScene(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListBuildsPathCommandDirectlyFromResolvedScene = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 
@@ -221,15 +222,16 @@ uses alloc, mem:
     if pixels[15] != 0:
         return 91
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListBuildsPathCommandDirectlyFromResolvedScene(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListBuildsPathCommandDirectlyFromResolvedScene.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("ResolvedScene path DisplayList contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListBuildsCanonicalTypedCommandsFromResolvedScene(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListBuildsCanonicalTypedCommandsFromResolvedScene = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func root_constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -354,16 +356,16 @@ uses alloc, mem:
     if scene.display_list_build(mismatch, arena, resolved, cache, runs) != scene.error_invalid():
         return 12
     return 42
-`
+`)
 
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+func TestSurfaceDisplayListBuildsCanonicalTypedCommandsFromResolvedScene(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListBuildsCanonicalTypedCommandsFromResolvedScene.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical DisplayList contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -406,15 +408,16 @@ uses alloc, mem:
     if scene.display_list_generation(list) != 7 || scene.display_list_command_count(list) != 1 || scene.display_list_command_opcode(list, 0) != scene.display_op_save():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList noncanonical layer effect boundary mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32) -> scene.LayoutConstraints
@@ -458,15 +461,16 @@ uses alloc, mem:
     if scene.display_list_generation(list) != resolved.epoch || scene.display_list_command_count(list) != 3 || scene.display_list_command_opcode(list, 1) != scene.display_op_fill_rrect():
         return 6
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList static motion metadata mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListUsesZOrderAndReappliesAncestorClips(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListUsesZOrderAndReappliesAncestorClips = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func constraints(values: inout []i32, mode: Int, width_kind: Int, height_kind: Int, width: Int, height: Int, overflow: Int, z: Int) -> scene.LayoutConstraints
@@ -511,15 +515,16 @@ uses alloc, mem:
     if scene.display_list_command_node_slot(list, 0) != root.slot || scene.display_list_command_node_slot(list, 3) != low.slot || scene.display_list_command_node_slot(list, 4) != root.slot || scene.display_list_command_opcode(list, 4) != scene.display_op_clip_rrect() || scene.display_list_command_node_slot(list, 6) != high.slot || scene.display_list_command_node_slot(list, 7) != root.slot:
         return 5
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListUsesZOrderAndReappliesAncestorClips(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListUsesZOrderAndReappliesAncestorClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList z-order/ancestor clip mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListCommitIsTransactionalOnCapacityFailure(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListCommitIsTransactionalOnCapacityFailure = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func main() -> Int
@@ -544,16 +549,16 @@ uses alloc, mem:
     if before.hi != after.hi || before.lo != after.lo || scene.display_list_generation(list) != 17 || scene.display_list_command_count(list) != 1:
         return 4
     return 42
-`
+`)
 
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+func TestSurfaceDisplayListCommitIsTransactionalOnCapacityFailure(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListCommitIsTransactionalOnCapacityFailure.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("transactional DisplayList contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListAppliesTranslationToExactVisualBounds(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListAppliesTranslationToExactVisualBounds = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func main() -> Int
@@ -578,15 +583,16 @@ uses alloc, mem:
     if scene.display_list_command_visual_width(list, 6) != 128 || scene.display_list_command_visual_height(list, 6) != 128:
         return 4
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListAppliesTranslationToExactVisualBounds(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListAppliesTranslationToExactVisualBounds.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList translation bounds mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
 }
 
-func TestSurfaceDisplayListAppliesAffineMatrixToExactVisualBounds(t *testing.T) {
-	src := `module app.main
+var fixtureDisplayListAppliesAffineMatrixToExactVisualBounds = displayListFixtures.register(`module app.main
 import lib.core.scene as scene
 
 func main() -> Int
@@ -608,8 +614,10 @@ uses alloc, mem:
     if scene.display_list_command_visual_x(list, 1) != 0 || scene.display_list_command_visual_y(list, 1) != 0 || scene.display_list_command_visual_width(list, 1) != 128 || scene.display_list_command_visual_height(list, 1) != 64:
         return 2
     return 42
-`
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+`)
+
+func TestSurfaceDisplayListAppliesAffineMatrixToExactVisualBounds(t *testing.T) {
+	stdout, exitCode := fixtureDisplayListAppliesAffineMatrixToExactVisualBounds.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList affine bounds mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

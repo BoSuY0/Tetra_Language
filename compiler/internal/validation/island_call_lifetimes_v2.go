@@ -493,7 +493,10 @@ func nestedIslandActiveSourceValueIDV2(source, target string) bool {
 func (c islandCallLifetimesV2) applyNestedIslandActiveTransferV2(
 	fn ir.IRFunc, storeIndex int, tag string, stack, locals []string, freed map[string]bool,
 ) (string, int, error) {
-	site, ok := c.nestedIslandActiveTransferSiteV2(fn, storeIndex)
+	site, ok := c.directIslandEnumActiveTransferSiteV13(fn, storeIndex)
+	if !ok {
+		site, ok = c.nestedIslandActiveTransferSiteV2(fn, storeIndex)
+	}
 	if chain, found := c.activeChainsV3[fn.Name]; found && storeIndex == chain.secondStore {
 		site = nestedIslandActiveTransferSiteV2{
 			sourceLocal: chain.secondScratch, sourceID: chain.secondSource,
@@ -568,6 +571,9 @@ func (c islandCallLifetimesV2) ownerBinding(fn ir.IRFunc, tag string) string {
 				return result.Plan.BindingID
 			}
 		}
+		if binding := c.islandCollectionTakeBindingV12(fn, index, instr, tag); binding != "" {
+			return binding
+		}
 		if tag != explicitIslandHandleTag(fn.Name, index) {
 			continue
 		}
@@ -583,6 +589,9 @@ func (c islandCallLifetimesV2) ownerBinding(fn ir.IRFunc, tag string) string {
 			if chain, found := c.activeChainsV3[fn.Name]; found && index == chain.secondStore &&
 				instr.Local == chain.rootLocal {
 				return chain.secondTarget
+			}
+			if site, valid := c.directIslandEnumActiveTransferSiteV13(fn, index); valid {
+				return site.targetID
 			}
 			if site, valid := c.nestedIslandActiveTransferSiteV2(fn, index); valid {
 				return site.targetID

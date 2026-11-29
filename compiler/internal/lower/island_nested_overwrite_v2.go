@@ -34,6 +34,11 @@ func (l *lowerer) bindNestedIslandNoneOverwriteV2(
 		local.TypeName == "" {
 		return binding, canonicalReleaseUnsupported(f.name, "nested Island overwrite root")
 	}
+	if direct, handled, err := l.bindDirectIslandEnumOverwriteV13(
+		drop, binding,
+	); handled {
+		return direct, err
+	}
 	outer := l.types[local.TypeName]
 	if outer == nil || outer.Kind != semantics.TypeOptional ||
 		outer.SlotCount != local.SlotCount {

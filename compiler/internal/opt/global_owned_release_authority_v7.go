@@ -10,8 +10,8 @@ func globalOwnedReleaseAuthorityOpaqueV7(fn ir.IRFunc) bool {
 	if !fn.ExplicitMemoryRuntimeV2 {
 		return false
 	}
-	for _, instr := range fn.Instrs {
-		if instr.HasReleaseAuthorityV1() {
+	for index := range fn.Instrs {
+		if fn.Instrs[index].HasReleaseAuthorityV1() {
 			return true
 		}
 	}

@@ -121,6 +121,11 @@ type roadmapSchemaStore struct {
 	byID map[string]map[string]any
 }
 
+type roadmapSchemaValidation struct {
+	*roadmapSchemaStore
+	patterns map[string]*regexp.Regexp
+}
+
 type staticDeclarationFixture struct {
 	reference map[string]any
 	row       map[string]any
@@ -637,6 +642,28 @@ func TestRoadmapExecutionSchemasRejectDuplicateJSONKeys(t *testing.T) {
 	}
 }
 
+func TestRoadmapDecodedSchemaInputMatchesNormalization(t *testing.T) {
+	for _, test := range []struct{ name, raw string }{
+		{"null root", "null"},
+		{"empty object", "{}"},
+		{"nested null and empty containers", `{"object":{},"array":[],"nested":[null,{},[]]}`},
+		{"lexical numbers", `{"numbers":[-0,0,1E+02,1e-02,1.000,9007199254740993]}`},
+		{"strings and booleans", `{"f":false,"t":true,"s":"\u0061é\u2028\uD800<>&","key\u003d":1}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			decoded := decodeRoadmapObject(t, []byte(test.raw))
+			want := normalizeJSON(t, decoded.fields)
+			if got := decoded.schemaValue(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("decoded input = %#v, normalized input = %#v", got, want)
+			}
+			store := &roadmapSchemaStore{byID: map[string]map[string]any{
+				"test": {"const": want},
+			}}
+			assertDecodedSchemaAccepts(t, store, "test", "#", decoded)
+		})
+	}
+}
+
 func TestRoadmapExecutionSemanticU64Fixtures(t *testing.T) {
 	store := loadRoadmapSchemaStore(t)
 	valid := []any{
@@ -709,7 +736,7 @@ func TestRoadmapTypedProofRefFixtures(t *testing.T) {
 
 func TestRoadmapTypedProofExpansionAndDigestClosure(t *testing.T) {
 	root := repoRoot(t)
-	load := func(relative string) map[string]any {
+	load := func(relative string) decodedRoadmapObject {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))
 		if err != nil {
 			t.Fatal(err)
@@ -717,15 +744,16 @@ func TestRoadmapTypedProofExpansionAndDigestClosure(t *testing.T) {
 		if !bytes.HasSuffix(raw, []byte("\n")) || bytes.HasSuffix(raw, []byte("\n\n")) {
 			t.Fatalf("%s is not exact one-LF pretty JSON transport", relative)
 		}
-		return decodeJSONDocument(t, raw)
+		return decodeRoadmapObject(t, raw)
 	}
-	registry := load("docs/contracts/release/v1-roadmap-proof-modules.v1.json")
-	manifest := load("docs/contracts/release/v1-roadmap-proof-cases.v1.json")
-	taskIO := load("docs/contracts/release/v1-roadmap-task-io.v1.json")
-	evidence := load("docs/contracts/release/v1-roadmap-evidence-contracts.v1.json")
+	registryDoc := load("docs/contracts/release/v1-roadmap-proof-modules.v1.json")
+	manifestDoc := load("docs/contracts/release/v1-roadmap-proof-cases.v1.json")
+	taskIO := load("docs/contracts/release/v1-roadmap-task-io.v1.json").fields
+	evidence := load("docs/contracts/release/v1-roadmap-evidence-contracts.v1.json").fields
 	store := loadRoadmapSchemaStore(t)
-	assertSchemaAccepts(t, store, successorProofRegistrySchemaID, "#", registry)
-	assertSchemaAccepts(t, store, successorProofCasesSchemaID, "#", manifest)
+	assertDecodedSchemaAccepts(t, store, successorProofRegistrySchemaID, "#", registryDoc)
+	assertDecodedSchemaAccepts(t, store, successorProofCasesSchemaID, "#", manifestDoc)
+	registry, manifest := registryDoc.fields, manifestDoc.fields
 
 	profile := registry["proof_profile"].(map[string]any)
 	profilePreimage := cloneJSONObject(t, profile)
@@ -7348,6 +7376,23 @@ func decodeJSONDocument(t *testing.T, raw []byte) map[string]any {
 	return doc
 }
 
+// decodedRoadmapObject holds a document decoded by decodeJSONDocument.
+type decodedRoadmapObject struct {
+	fields map[string]any
+}
+
+func decodeRoadmapObject(t *testing.T, raw []byte) decodedRoadmapObject {
+	t.Helper()
+	return decodedRoadmapObject{fields: decodeJSONDocument(t, raw)}
+}
+
+func (doc decodedRoadmapObject) schemaValue() any {
+	if doc.fields == nil {
+		return nil // The root JSON value was null.
+	}
+	return doc.fields
+}
+
 func rejectDuplicateJSONKeys(raw []byte) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -7605,11 +7650,35 @@ func assertSchemaAccepts(
 	instance any,
 ) {
 	t.Helper()
+	assertSchemaAcceptsInput(t, store, documentID, ref, func() any {
+		return normalizeJSON(t, instance)
+	})
+}
+
+func assertDecodedSchemaAccepts(
+	t *testing.T,
+	store *roadmapSchemaStore,
+	documentID string,
+	ref string,
+	instance decodedRoadmapObject,
+) {
+	t.Helper()
+	assertSchemaAcceptsInput(t, store, documentID, ref, instance.schemaValue)
+}
+
+func assertSchemaAcceptsInput(
+	t *testing.T,
+	store *roadmapSchemaStore,
+	documentID string,
+	ref string,
+	schemaValue func() any,
+) {
+	t.Helper()
 	schema, resolvedID, err := store.resolve(documentID, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.validate(resolvedID, schema, normalizeJSON(t, instance), "$instance"); err != nil {
+	if err := store.validate(resolvedID, schema, schemaValue(), "$instance"); err != nil {
 		t.Fatalf("valid instance rejected: %v", err)
 	}
 }
@@ -7652,12 +7721,22 @@ func (store *roadmapSchemaStore) validate(
 	instance any,
 	where string,
 ) error {
+	validation := roadmapSchemaValidation{roadmapSchemaStore: store}
+	return validation.validate(currentID, schema, instance, where)
+}
+
+func (validation *roadmapSchemaValidation) validate(
+	currentID string,
+	schema map[string]any,
+	instance any,
+	where string,
+) error {
 	if ref, ok := schema["$ref"].(string); ok {
-		resolved, resolvedID, err := store.resolve(currentID, ref)
+		resolved, resolvedID, err := validation.resolve(currentID, ref)
 		if err != nil {
 			return fmt.Errorf("%s: %w", where, err)
 		}
-		if err := store.validate(resolvedID, resolved, instance, where); err != nil {
+		if err := validation.validate(resolvedID, resolved, instance, where); err != nil {
 			return err
 		}
 	}
@@ -7680,7 +7759,7 @@ func (store *roadmapSchemaStore) validate(
 		matches := 0
 		for _, raw := range oneOf {
 			candidate, ok := raw.(map[string]any)
-			if ok && store.validate(currentID, candidate, instance, where) == nil {
+			if ok && validation.validate(currentID, candidate, instance, where) == nil {
 				matches++
 			}
 		}
@@ -7694,7 +7773,7 @@ func (store *roadmapSchemaStore) validate(
 			if !ok {
 				return fmt.Errorf("%s: allOf branch is not an object", where)
 			}
-			if err := store.validate(currentID, candidate, instance, where); err != nil {
+			if err := validation.validate(currentID, candidate, instance, where); err != nil {
 				return err
 			}
 		}
@@ -7705,15 +7784,15 @@ func (store *roadmapSchemaStore) validate(
 
 	switch value := instance.(type) {
 	case map[string]any:
-		if err := validateObjectKeywords(store, currentID, schema, value, where); err != nil {
+		if err := validation.validateObjectKeywords(currentID, schema, value, where); err != nil {
 			return err
 		}
 	case []any:
-		if err := validateArrayKeywords(store, currentID, schema, value, where); err != nil {
+		if err := validation.validateArrayKeywords(currentID, schema, value, where); err != nil {
 			return err
 		}
 	case string:
-		if err := validateStringKeywords(schema, value, where); err != nil {
+		if err := validation.validateStringKeywords(schema, value, where); err != nil {
 			return err
 		}
 	case json.Number:
@@ -7772,8 +7851,7 @@ func instanceMatchesType(rawType any, instance any) bool {
 	return false
 }
 
-func validateObjectKeywords(
-	store *roadmapSchemaStore,
+func (validation *roadmapSchemaValidation) validateObjectKeywords(
 	currentID string,
 	schema map[string]any,
 	value map[string]any,
@@ -7800,15 +7878,14 @@ func validateObjectKeywords(
 		if !ok {
 			return fmt.Errorf("%s/%s: property schema is invalid", where, name)
 		}
-		if err := store.validate(currentID, childSchema, child, where+"/"+name); err != nil {
+		if err := validation.validate(currentID, childSchema, child, where+"/"+name); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateArrayKeywords(
-	store *roadmapSchemaStore,
+func (validation *roadmapSchemaValidation) validateArrayKeywords(
 	currentID string,
 	schema map[string]any,
 	value []any,
@@ -7842,7 +7919,7 @@ func validateArrayKeywords(
 			if !ok {
 				return fmt.Errorf("%s/%d: prefixItems schema is invalid", where, index)
 			}
-			if err := store.validate(
+			if err := validation.validate(
 				currentID,
 				itemSchema,
 				value[index],
@@ -7858,7 +7935,7 @@ func validateArrayKeywords(
 	if rawItems, ok := schema["items"].(map[string]any); ok {
 		for i := prefixLength; i < len(value); i++ {
 			item := value[i]
-			if err := store.validate(
+			if err := validation.validate(
 				currentID,
 				rawItems,
 				item,
@@ -7871,7 +7948,9 @@ func validateArrayKeywords(
 	return nil
 }
 
-func validateStringKeywords(schema map[string]any, value string, where string) error {
+func (validation *roadmapSchemaValidation) validateStringKeywords(
+	schema map[string]any, value string, where string,
+) error {
 	length := int64(utf8.RuneCountInString(value))
 	if min, ok := integerKeyword(schema, "minLength"); ok && length < min {
 		return fmt.Errorf("%s: string shorter than minLength", where)
@@ -7880,9 +7959,17 @@ func validateStringKeywords(schema map[string]any, value string, where string) e
 		return fmt.Errorf("%s: string longer than maxLength", where)
 	}
 	if pattern, ok := schema["pattern"].(string); ok {
-		matcher, err := regexp.Compile(pattern)
-		if err != nil {
-			return fmt.Errorf("%s: invalid schema pattern: %w", where, err)
+		matcher := validation.patterns[pattern]
+		if matcher == nil {
+			var err error
+			matcher, err = regexp.Compile(pattern)
+			if err != nil {
+				return fmt.Errorf("%s: invalid schema pattern: %w", where, err)
+			}
+			if validation.patterns == nil {
+				validation.patterns = make(map[string]*regexp.Regexp)
+			}
+			validation.patterns[pattern] = matcher
 		}
 		if !matcher.MatchString(value) {
 			return fmt.Errorf("%s: string does not match pattern", where)
