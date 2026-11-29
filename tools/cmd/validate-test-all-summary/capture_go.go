@@ -20,6 +20,7 @@ const canonicalGoFamily = "canonical.go"
 const canonicalGoPackage = "go-test-package"
 const canonicalGoObservation = "canonical-go-observation.json"
 const canonicalGoOriginalStream = "canonical-go-stdout.jsonl"
+const canonicalGoClaim = "canonical-go-claim"
 const canonicalGoStage = "canonical-go-stage.json"
 const canonicalGoDuplicate = "canonical-go-duplicate.json"
 
@@ -171,7 +172,8 @@ func captureCanonicalGo(state captureState, operation string, args []string) err
 	if err != nil {
 		return err
 	}
-	if err := os.Mkdir(filepath.Join(scratch, "canonical-go-claim"), 0o700); err != nil {
+	claim := filepath.Join(scratch, canonicalGoClaim)
+	if err := os.Mkdir(claim, 0o700); err != nil {
 		if os.IsExist(err) {
 			_ = captureWrite(scratch, canonicalGoDuplicate, state.identity())
 			return errors.New("canonical Go invocation already observed for this attempt")
@@ -186,9 +188,31 @@ func captureCanonicalGo(state captureState, operation string, args []string) err
 	if operation == "nested-go" && len(args) != 0 && slices.Equal(args[1:], canonicalGoArgv) {
 		if code, err := strconv.Atoi(args[0]); err == nil && code >= 0 && code <= 255 {
 			observeCanonicalGo(scratch, obs, code, args[1:])
+			if canonicalGoOriginalsEnabled(state) && captureContractSHA.MatchString(obs.RawSHA256) {
+				source := filepath.Join(scratch, "canonical-go", "stdout.jsonl")
+				// Raw evidence is optional. A changed or oversized stream must not replace the receipt.
+				_ = writeCanonicalGoOriginal(claim, source, obs.RawSHA256)
+			}
 		}
 	}
 	return captureWrite(scratch, canonicalGoStage, obs)
+}
+
+func canonicalGoOriginalsEnabled(state captureState) bool {
+	return os.Getenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS") == "1" &&
+		state.Plan.Schema == testallplan.SchemaV3 && state.Plan.Mode == "full" &&
+		state.Plan.Profile == testallplan.FullProfile && state.Plan.Platform == testallplan.FullPlatform &&
+		captureContractSHA.MatchString(state.PlanSHA)
+}
+
+func writeCanonicalGoOriginal(dir, source, digest string) error {
+	return captureWriteFile(dir, canonicalGoOriginalStream, func(out *os.File) error {
+		sum, err := readShadowFile(source, out)
+		if err != nil || sum != digest {
+			return errors.New("canonical Go original stream does not match the observed digest")
+		}
+		return nil
+	})
 }
 
 func canonicalGoScratch() (string, error) {
@@ -315,18 +339,15 @@ func finishCanonicalGo(dir string, state captureState) error {
 	if err := captureWrite(dir, canonicalGoObservation, obs); err != nil {
 		return err
 	}
-	if os.Getenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS") != "1" ||
-		state.Plan.Schema != testallplan.SchemaV3 || scratchErr != nil ||
+	if !canonicalGoOriginalsEnabled(state) || scratchErr != nil || obs.Reason == "duplicate-invocation" ||
 		!captureContractSHA.MatchString(obs.RawSHA256) {
 		return nil
 	}
-	return captureWriteFile(dir, canonicalGoOriginalStream, func(out *os.File) error {
-		sum, err := readShadowFile(filepath.Join(scratch, "canonical-go", "stdout.jsonl"), out)
-		if err != nil || sum != obs.RawSHA256 {
-			return errors.New("canonical Go original stream does not match the observed digest")
-		}
+	source := filepath.Join(scratch, canonicalGoClaim, canonicalGoOriginalStream)
+	if _, err := os.Lstat(source); errors.Is(err, os.ErrNotExist) {
 		return nil
-	})
+	}
+	return writeCanonicalGoOriginal(dir, source, obs.RawSHA256)
 }
 
 func finalizeCanonicalGoRows(obs *canonicalGoReceipt) {

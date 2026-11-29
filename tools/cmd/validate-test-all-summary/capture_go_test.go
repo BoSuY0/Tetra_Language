@@ -106,6 +106,59 @@ func TestCanonicalGoSidecar(t *testing.T) {
 	}
 }
 
+func TestCanonicalGoRetainsBoundOriginal(t *testing.T) {
+	raw := goFixtureEvent("start", goFixturePkg, "") +
+		goFixtureEvent("run", goFixturePkg, "TestExact") +
+		goFixtureEvent("pass", goFixturePkg, "TestExact") +
+		goFixtureEvent("pass", goFixturePkg, "")
+	for _, tc := range []struct {
+		name, mode, enabled string
+		duplicate, want     bool
+	}{
+		{name: "original survives source removal", mode: "full", enabled: "1", want: true},
+		{name: "duplicate keeps no original", mode: "full", enabled: "1", duplicate: true},
+		{name: "other mode keeps no original", mode: "quick", enabled: "1"},
+		{name: "disabled keeps no original", mode: "full", enabled: "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS", tc.enabled)
+			state, source := newCanonicalGoFixture(t, raw, "")
+			state.Plan.Schema, state.Plan.Mode = testallplan.SchemaV3, tc.mode
+			state.Plan.Profile, state.Plan.Platform = testallplan.FullProfile, testallplan.FullPlatform
+			state.PlanSHA = strings.Repeat("a", 64)
+			args := append([]string{"0"}, canonicalGoArgv...)
+			if err := captureCanonicalGo(state, "nested-go", args); err != nil {
+				t.Fatal(err)
+			}
+			if tc.duplicate && captureCanonicalGo(state, "nested-go", args) == nil {
+				t.Fatal("duplicate invocation was accepted")
+			}
+			if err := os.Remove(source); err != nil {
+				t.Fatal(err)
+			}
+			result := t.TempDir()
+			if err := finishCanonicalGo(result, state); err != nil {
+				t.Fatal(err)
+			}
+			original, err := os.ReadFile(filepath.Join(result, canonicalGoOriginalStream))
+			if tc.want {
+				if err != nil || string(original) != raw {
+					t.Fatal("the original stream was not retained exactly")
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatal("retained or could not check an unapproved original stream")
+			}
+			var observation canonicalGoReceipt
+			if _, err := readShadowJSON(filepath.Join(result, canonicalGoObservation), &observation); err != nil {
+				t.Fatal(err)
+			}
+			if tc.duplicate && observation.Reason != "duplicate-invocation" {
+				t.Fatal("the observation did not report the duplicate invocation")
+			}
+		})
+	}
+}
+
 func goFixtureEvent(action, pkg, test string) string {
 	raw, _ := json.Marshal(struct {
 		Action, Package string
@@ -120,7 +173,7 @@ func goFixtureCacheOutput() string {
 	return string(raw) + "\n"
 }
 
-func writeCanonicalGoFixture(t *testing.T, raw, exit, rewrite string) canonicalGoReceipt {
+func newCanonicalGoFixture(t *testing.T, raw, rewrite string) (captureState, string) {
 	t.Helper()
 	scratch := t.TempDir()
 	t.Setenv("TETRA_TEST_ALL_NESTED_SCRATCH", scratch)
@@ -149,7 +202,8 @@ func writeCanonicalGoFixture(t *testing.T, raw, exit, rewrite string) canonicalG
 	if err := captureWrite(dir, "environment.json", env); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "stdout.jsonl"), []byte(raw), 0o600); err != nil {
+	source := filepath.Join(dir, "stdout.jsonl")
+	if err := os.WriteFile(source, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	family := testallplan.ChildFamily{ID: canonicalGoFamily, ParentStep: "repo test script",
@@ -170,6 +224,12 @@ func writeCanonicalGoFixture(t *testing.T, raw, exit, rewrite string) canonicalG
 		Identity: testallplan.Identity{AttemptID: "current", CandidateTree: "tree"}},
 		PlanSHA: "pinned",
 		Nested:  &testallplan.NestedInventory{Families: []testallplan.ChildFamily{family}}}
+	return state, source
+}
+
+func writeCanonicalGoFixture(t *testing.T, raw, exit, rewrite string) canonicalGoReceipt {
+	t.Helper()
+	state, _ := newCanonicalGoFixture(t, raw, rewrite)
 	args := append([]string{exit}, canonicalGoArgv...)
 	if rewrite == "argv" {
 		args[len(args)-1] = "-timeout=wrong"
@@ -191,9 +251,9 @@ func writeCanonicalGoFixture(t *testing.T, raw, exit, rewrite string) canonicalG
 		t.Fatal(err)
 	}
 	var observed canonicalGoReceipt
-	_, err = readShadowJSON(filepath.Join(result, canonicalGoObservation), &observed)
+	_, err := readShadowJSON(filepath.Join(result, canonicalGoObservation), &observed)
 	if err != nil || observed.captureIdentity != state.identity() ||
-		observed.FamilyRevision != family.RevisionSHA256 {
+		observed.FamilyRevision != state.Nested.Families[0].RevisionSHA256 {
 		t.Fatalf("receipt identity does not bind current attempt: %+v: %v", observed, err)
 	}
 	return observed
