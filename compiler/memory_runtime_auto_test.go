@@ -442,6 +442,8 @@ func autoIslandStandaloneCanonicalObjectForTest(
 	options BuildOptions,
 ) *Object {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.auto-source-object")
+	defer op.Finish(gateErr)
 	root := t.TempDir()
 	path := filepath.Join(root, "main.tetra")
 	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {

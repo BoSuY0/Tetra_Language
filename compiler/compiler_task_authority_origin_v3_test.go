@@ -16,6 +16,8 @@ func taskAuthorityCompilerInputForTestV3(
 	length int,
 ) taskAuthorityCompilerInputV3 {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.task-authority-fixture")
+	defer op.Finish(gateErr)
 	root := t.TempDir()
 	entry := filepath.Join(root, "app", "main.tetra")
 	writeTestFiles(t, root, map[string]string{

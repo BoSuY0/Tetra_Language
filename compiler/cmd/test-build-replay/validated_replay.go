@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/strictjson"
 )
 
@@ -127,6 +128,18 @@ func replayValidated(ledger, workDir, imageRoot, imageID, baselineImageID, valid
 	if err != nil {
 		return err
 	}
+	selected := make(map[string]bool, len(requested))
+	for _, name := range requested {
+		selected[name] = true
+	}
+	if compilergate.MustEnroll() {
+		for i, entry := range entries {
+			if baseline.Entries[i].Validated && (requested == nil || selected[entry.Test]) &&
+				entry.Entry != "NewIncrementalBuildSession" {
+				return errIsolatedAdmission
+			}
+		}
+	}
 	if needsRecordedLookup(entries, requested) {
 		if err := checkLookupSource(imageRoot, baseline.LookupSourceDigest); err != nil {
 			return err
@@ -160,10 +173,6 @@ func replayValidated(ledger, workDir, imageRoot, imageID, baselineImageID, valid
 		BaselineImageIdentity: baselineImageID, CurrentImageIdentity: imageID,
 		CurrentCompilerIdentity: identity, GoBuilderIdentity: goIdentity, ValidatorIdentity: validatorID,
 		RequestedTests: requested, Entries: make([]buildVerdictEntry, len(entries)),
-	}
-	selected := make(map[string]bool, len(requested))
-	for _, name := range requested {
-		selected[name] = true
 	}
 	compilerIDs := make(map[string]bool)
 	jobs := make(chan job)

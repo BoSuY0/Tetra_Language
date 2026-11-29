@@ -22,6 +22,7 @@ type replayPaths struct {
 	controlLedger string
 	workerLedger  string
 	redirect      []string
+	admission     *isolatedReplayAdmission
 }
 
 func makeReplayRoot(workDir, requested string) (string, error) {

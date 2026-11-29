@@ -199,10 +199,13 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 				}
 				continue
 			}
-			analysis := compiler.AnalyzeLSPSource(
-				[]byte(params.TextDocument.Text),
-				params.TextDocument.URI,
+			analysis, err := compiler.AnalyzeLSPDocument(
+				[]byte(params.TextDocument.Text), params.TextDocument.URI,
 			)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			openDocs[params.TextDocument.URI] = lspOpenDocument{
 				Text:     params.TextDocument.Text,
 				Analysis: analysis,
@@ -234,7 +237,11 @@ func runLSPStdio(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 				continue
 			}
 			text := params.ContentChanges[len(params.ContentChanges)-1].Text
-			analysis := compiler.AnalyzeLSPSource([]byte(text), params.TextDocument.URI)
+			analysis, err := compiler.AnalyzeLSPDocument([]byte(text), params.TextDocument.URI)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 			openDocs[params.TextDocument.URI] = lspOpenDocument{
 				Text:     text,
 				Analysis: analysis,

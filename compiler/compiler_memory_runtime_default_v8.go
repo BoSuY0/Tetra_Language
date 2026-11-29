@@ -20,6 +20,19 @@ func buildFileWithStatsOptAndCodegenSelection(
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
 ) (stats *BuildStats, err error) {
+	op, err := beginCompilerOperation("compiler.build")
+	if err != nil {
+		return nil, err
+	}
+	defer op.Finish(&err)
+	return op.buildFile(inputPath, outputPath, target, opt, explicitSelection)
+}
+
+func (compilerOperation) buildFile(
+	inputPath, outputPath, target string,
+	opt BuildOptions,
+	explicitSelection *buildnative.CodegenSelection,
+) (stats *BuildStats, err error) {
 	observation := entryledger.BeginBuild(inputPath, outputPath, target, opt, explicitSelection != nil)
 	if observation != nil {
 		defer func() { observation.Finish(stats, err) }()

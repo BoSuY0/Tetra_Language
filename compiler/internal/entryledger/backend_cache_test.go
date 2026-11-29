@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/internal/compilergate"
 )
 
 func TestBackendEditCannotReuseCachedObject(t *testing.T) {
@@ -45,8 +46,15 @@ func TestBackendEditCannotReuseCachedObject(t *testing.T) {
 		t.Fatal(err)
 	}
 	binaries := []string{filepath.Join(dir, "compiler-before"), filepath.Join(dir, "compiler-after")}
+	tag, err := compilergate.ChildBuildTag()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for index, binary := range binaries {
 		args := []string{"build", "-buildvcs=false", "-o", binary}
+		if tag != "" {
+			args = append(args, "-tags="+tag)
+		}
 		if index == 1 {
 			args = append(args, "-overlay="+overlayPath)
 		}

@@ -32,6 +32,32 @@ uses alloc, mem:
 func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 	t *testing.T,
 ) {
+	checked := nativeOwnerTokenRelayObjectForTest(t)
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.owner-token-adapter-refusal")
+	defer op.Finish(gateErr)
+	macState, err := buildMemoryStateForTarget(checked, "macos-x64")
+	if err != nil {
+		t.Fatalf("macos memory pipeline: %v", err)
+	}
+	macResult, err := lowerMemoryStateForBuild(
+		checked,
+		macState,
+		"macos-x64",
+		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
+		nil,
+	)
+	if err == nil || macResult != nil || !strings.Contains(
+		err.Error(),
+		`target "macos-x64" has no physical adapter for hidden Memory or owner-token CallABI v3`,
+	) {
+		t.Fatalf("macos CallABI v3 adapter rejection = result %#v, error %v", macResult, err)
+	}
+}
+
+func nativeOwnerTokenRelayObjectForTest(t *testing.T) *CheckedProgram {
+	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.owner-token-relay-object")
+	defer op.Finish(gateErr)
 	program, err := Parse([]byte(linuxX64OwnerTokenRelaySource))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -114,23 +140,7 @@ func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 			t.Fatalf("TOBJ has no symbol %q", name)
 		}
 	}
-	macState, err := buildMemoryStateForTarget(checked, "macos-x64")
-	if err != nil {
-		t.Fatalf("macos memory pipeline: %v", err)
-	}
-	macResult, err := lowerMemoryStateForBuild(
-		checked,
-		macState,
-		"macos-x64",
-		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
-		nil,
-	)
-	if err == nil || macResult != nil || !strings.Contains(
-		err.Error(),
-		`target "macos-x64" has no physical adapter for hidden Memory or owner-token CallABI v3`,
-	) {
-		t.Fatalf("macos CallABI v3 adapter rejection = result %#v, error %v", macResult, err)
-	}
+	return checked
 }
 
 func TestLinuxX64OwnedSliceOwnerTokenRelayRunsNatively(t *testing.T) {

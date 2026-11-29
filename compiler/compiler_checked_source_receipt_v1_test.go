@@ -10,6 +10,8 @@ import (
 
 func autoIslandCheckedSourceFixtureV1(t *testing.T) p68SourceFixtureV3 {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.checked-source-fixture")
+	defer op.Finish(gateErr)
 	root := t.TempDir()
 	writeTestFiles(t, root, map[string]string{
 		"main.tetra": autoIslandStandaloneSource,

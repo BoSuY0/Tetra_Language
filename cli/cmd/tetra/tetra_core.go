@@ -24,6 +24,7 @@ import (
 	"tetra_language/cli/internal/actornet"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/evidencestop"
 	"tetra_language/internal/outputformat"
 	"tetra_language/internal/strictjson"
@@ -3558,21 +3559,26 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}
-	world, err := compiler.LoadWorldOpt(input, worldOpt)
-	if err != nil {
-		writeDiagnostic(stderr, *diagnostics, err)
-		return 1
-	}
-	checkOpt := compiler.CheckOptions{RequireMain: true}
-	if *interfaceOnly {
-		checkOpt.RequireMain = false
-	}
-	if _, err := compiler.CheckWorldOpt(world, checkOpt); err != nil {
+	if err := checkCLIFile(input, worldOpt, !*interfaceOnly); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "Checked: %s\n", input)
 	return 0
+}
+
+func checkCLIFile(input string, worldOpt compiler.WorldOptions, requireMain bool) (err error) {
+	lease, err := compilergate.Enter(context.Background(), "cli.check")
+	if err != nil {
+		return err
+	}
+	defer lease.Finish(&err)
+	world, err := compiler.LoadWorldOpt(input, worldOpt)
+	if err != nil {
+		return err
+	}
+	_, err = compiler.CheckWorldOpt(world, compiler.CheckOptions{RequireMain: requireMain})
+	return err
 }
 
 func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {

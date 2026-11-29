@@ -19,6 +19,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/evidencestop"
 	"time"
 )
@@ -111,10 +112,15 @@ func CheckX32CtxSwitchObjectSmoke(deps CtxSwitchDeps) error {
 func buildX86CtxSwitchObject(
 	deps CtxSwitchDeps,
 	funcs []ir.IRFunc,
-) (CtxSwitchObject, error) {
+) (result CtxSwitchObject, err error) {
 	if deps.BuildX86Object != nil {
 		return deps.BuildX86Object(funcs)
 	}
+	lease, err := compilergate.Enter(context.Background(), "compiler.native.abi-x86-object")
+	if err != nil {
+		return result, err
+	}
+	defer lease.Finish(&err)
 	obj, err := linux_x86.CodegenObjectLinuxX86(funcs)
 	if err != nil {
 		return CtxSwitchObject{}, err
@@ -125,10 +131,15 @@ func buildX86CtxSwitchObject(
 func buildX32CtxSwitchObject(
 	deps CtxSwitchDeps,
 	funcs []ir.IRFunc,
-) (CtxSwitchObject, error) {
+) (result CtxSwitchObject, err error) {
 	if deps.BuildX32Object != nil {
 		return deps.BuildX32Object(funcs)
 	}
+	lease, err := compilergate.Enter(context.Background(), "compiler.native.abi-x32-object")
+	if err != nil {
+		return result, err
+	}
+	defer lease.Finish(&err)
 	obj, err := linux_x32.CodegenObjectLinuxX32(funcs)
 	if err != nil {
 		return CtxSwitchObject{}, err

@@ -18,6 +18,7 @@ import (
 	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/internal/compilergate"
 	"tetra_language/internal/strictjson"
 )
 
@@ -65,8 +66,9 @@ type observation struct {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "-internal-tracer-fd" {
-		if err := traceWorkerDescriptor(); err != nil {
+	if len(os.Args) == 2 && (os.Args[1] == "-internal-tracer-fd" ||
+		os.Args[1] == compilergate.ReplayTracerArgument) {
+		if err := traceWorkerDescriptor(os.Args[1] == compilergate.ReplayTracerArgument); err != nil {
 			fmt.Fprintln(os.Stderr, "test-build-replay tracer:", err)
 			os.Exit(1)
 		}
@@ -274,6 +276,9 @@ func runWithOptions(
 		return err
 	}
 	for observation := range observations {
+		if errors.Is(observation.err, compilergate.ErrAdmission) {
+			return observation.err
+		}
 		item := observation.job
 		results[item.index].ElapsedNS = observation.took.Nanoseconds()
 		got, ok := replayed[observation.output]
@@ -388,7 +393,7 @@ func replay(root string, item job) (result observation) {
 	if item.isolated && hasCompilerIdentity(item.entry.Build) {
 		result.entry, result.err = replayIsolated(paths, item.entry)
 		result.dir = ""
-		if result.err != nil {
+		if result.err != nil && !errors.Is(result.err, compilergate.ErrAdmission) {
 			result.err = &changedInputError{reason: "exact-path replay failed: " + result.err.Error()}
 		}
 		return result

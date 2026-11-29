@@ -43,6 +43,8 @@ func explicitIslandStaticFixtureWithCheckedSelectionV2(
 	t *testing.T, entry string, explicit bool,
 ) explicitIslandStaticFixtureV2 {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.explicit-source-fixture")
+	defer op.Finish(gateErr)
 	opt := BuildOptions{
 		Jobs: 1, Emit: EmitExe, MemoryRuntimePolicy: MemoryRuntimeV2,
 		MemoryRuntimeV2: true,

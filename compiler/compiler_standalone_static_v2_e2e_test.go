@@ -86,6 +86,8 @@ func standaloneStaticV2ClosedFixtureForSourceForTest(
 	t *testing.T, source string, preOpt BuildOptions,
 ) standaloneStaticV2ClosedFixture {
 	t.Helper()
+	op, gateErr := beginTestCompilerOperation(t, "compiler.native.standalone-fixture")
+	defer op.Finish(gateErr)
 	root := t.TempDir()
 	entry := filepath.Join(root, "main.tetra")
 	if err := os.WriteFile(entry, []byte(source), 0o600); err != nil {

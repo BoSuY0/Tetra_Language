@@ -13,11 +13,13 @@ import (
 
 	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/internal/compilergate"
 )
 
 func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && os.Args[1] == "-internal-tracer-fd" {
-		if err := traceWorkerDescriptor(); err != nil {
+	if len(os.Args) == 2 && (os.Args[1] == "-internal-tracer-fd" ||
+		os.Args[1] == compilergate.ReplayTracerArgument) {
+		if err := traceWorkerDescriptor(os.Args[1] == compilergate.ReplayTracerArgument); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
