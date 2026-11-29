@@ -23,8 +23,16 @@ func (s *releaseDataflowBoundaryV1) collectionOptionalTakeMaterializationV4(
 	optional := s.types[name]
 	if root == nil || root.Kind != TypeSlice || root.ElemType != name ||
 		root.CollectionElement == nil || root.CollectionElement.OptionalV4 == nil ||
-		optional == nil || optional.Kind != TypeOptional || optional.CollectionValue == nil ||
-		!reflect.DeepEqual(root.CollectionElement, optional.CollectionValue) {
+		optional == nil || optional.Kind != TypeOptional {
+		return false
+	}
+	if IsNominalOptionalCollectionV4(root) {
+		shape, ok := NominalOptionalCollectionSourceV4(s.decl, s.types, s.module, s.imports)
+		if !ok || shape.Take == nil || shape.Take.Value != index ||
+			shape.Root.Name != base.Name || shape.CollectionType != root.Name {
+			return false
+		}
+	} else if !reflect.DeepEqual(root.CollectionElement, optional.CollectionValue) {
 		return false
 	}
 	derived, err := collectionOptionalElementLayoutV4(name, s.types)

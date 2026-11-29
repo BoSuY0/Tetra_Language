@@ -522,7 +522,7 @@ func (l *lowerer) emitOptionalPayloadRootLetV4(
 	if err != nil {
 		return err
 	}
-	pairs, paired := f.optionalRootTokenPairsV16(from, to)
+	pairs, paired := f.optionalRootTokenPairsV16(from, to, site.memberPath)
 	if !paired {
 		return canonicalReleaseUnsupported(f.name, "optional initial payload distinct token")
 	}

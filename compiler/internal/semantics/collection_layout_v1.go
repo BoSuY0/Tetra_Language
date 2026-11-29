@@ -1,6 +1,7 @@
 package semantics
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -256,22 +257,26 @@ func checkCollectionNewCallV1(
 	if state != nil && state.explicitMemoryRuntimeV2 {
 		collectionType = groupedCollectionTypeNameV4("[]", elemType)
 	}
-	if err := prepareCollectionConstructionV7(collectionType, types, state); err != nil {
-		return "", regionNone, err
-	}
-	info, wideScalar, err := prepareCollectionWideScalarV12(
-		collectionType,
-		elemType,
-		types,
-		state,
-	)
-	if err != nil {
-		return "", regionNone, err
-	}
-	if !wideScalar {
-		info, err = ensureCanonicalCollectionTypeInfoV1(collectionType, types)
+	info := types[collectionType]
+	wideScalar := false
+	if IsNominalOptionalCollectionV4(info) {
+		if info.Kind != TypeSlice || info.ElemType != elemType || !state.explicitMemoryRuntimeV2 ||
+			state.nominalOptionalRootV4 == nil || state.nominalOptionalRootV4.Value != call {
+			return "", regionNone, ownershipDiagnosticf(call.At, nominalOptionalScopeDiagnosticV4)
+		}
+	} else {
+		if err := prepareCollectionConstructionV7(collectionType, types, state); err != nil {
+			return "", regionNone, err
+		}
+		info, wideScalar, err = prepareCollectionWideScalarV12(collectionType, elemType, types, state)
 		if err != nil {
 			return "", regionNone, err
+		}
+		if !wideScalar {
+			info, err = ensureCanonicalCollectionTypeInfoV1(collectionType, types)
+			if err != nil {
+				return "", regionNone, err
+			}
 		}
 	}
 	if info.CollectionElement == nil ||
@@ -311,6 +316,9 @@ func ensureCanonicalCollectionTypeInfoV1(
 	if !ok || elemType == "" {
 		return nil, fmt.Errorf("invalid owned collection type '%s'", typeName)
 	}
+	if IsNominalOptionalCollectionV4(types[typeName]) {
+		return nil, errors.New(nominalOptionalScopeDiagnosticV4)
+	}
 	elemInfo := types[elemType]
 	if elemInfo == nil {
 		var err error
@@ -323,7 +331,8 @@ func ensureCanonicalCollectionTypeInfoV1(
 			return nil, err
 		}
 	}
-	if collectionNestedOwnedElementV1(elemInfo) && !ownedCollectionReleaseV7(elemType, types) {
+	if IsNominalOptionalCollectionV4(elemInfo) ||
+		collectionNestedOwnedElementV1(elemInfo) && !ownedCollectionReleaseV7(elemType, types) {
 		return nil, fmt.Errorf("slice element type '%s' is not supported", elemType)
 	}
 	elemLayout := elemInfo.CollectionValue

@@ -157,12 +157,26 @@ func (b *builder) walkCollectionOptionalLocalV4(stmt *frontend.LetStmt) bool {
 		return false
 	}
 	info := b.types[b.typeNameForValuePath(stmt.Name)]
-	if info == nil || info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil ||
+	if info == nil || info.Kind != semantics.TypeOptional {
+		return false
+	}
+	layout := info.CollectionValue
+	shape := b.nominalOptionalV4
+	nominal := shape.Root != nil && shape.IsSlotBirth(stmt) && info.Name == shape.OptionalType
+	if nominal {
+		root := b.types[b.typeNameForValuePath(shape.Root.Name)]
+		if !semantics.IsNominalOptionalCollectionV4(root) || root.Kind != semantics.TypeSlice ||
+			root.Name != shape.CollectionType || root.ElemType != info.Name {
+			b.setReleaseError("plir: guarded nominal optional lacks its checked collection root")
+			return true
+		}
+		layout = root.CollectionElement
+	} else if layout == nil || layout.OptionalV4 == nil ||
 		!b.collectionOptionalPutSourceV4(stmt.Name, b.fn.Decl.Body) {
 		return false
 	}
 	id, err := semantics.CollectionOptionalReleaseDescriptorV4(
-		info.CollectionValue, b.types, releaseDescriptorsInPool(b.releasePool),
+		layout, b.types, releaseDescriptorsInPool(b.releasePool),
 	)
 	if err != nil {
 		b.setReleaseError("plir: guarded optional collection local: %v", err)
@@ -175,6 +189,24 @@ func (b *builder) walkCollectionOptionalLocalV4(stmt *frontend.LetStmt) bool {
 			Outputs: []string{stmt.Name}, Note: optionalRootEmptySlotV2,
 		})
 		b.produceOptionalRootSlotV2(index, stmt.Name, id)
+		return true
+	}
+	if nominal {
+		temporary := fmt.Sprintf("%s$overwrite%d", stmt.Name, b.opSeq)
+		b.walkExpr(stmt.Value, temporary)
+		input := temporary + ".value." + shape.Member
+		payload, live := b.releaseBindingForValue(input)
+		if !live || payload.TypeName != "[]u8" || payload.ValueID != valueID(ValueLocal, input) {
+			b.setReleaseError("plir: guarded nominal optional lacks its exact member birth")
+			return true
+		}
+		transfer, found := b.terminalReleaseUseForValue(input, ReleaseUseTransfer, payload.DescriptorID)
+		if found {
+			index := b.recordLocalAssignmentPath(stmt.Name, input, stmt.At)
+			b.ops[index].Note = optionalRootNominalMemberV4
+			b.ops[index].ReleaseUses = []ReleaseUseV1{transfer}
+			b.produceOptionalRootSlotV2(index, stmt.Name, id)
+		}
 		return true
 	}
 	call, direct := stmt.Value.(*frontend.CallExpr)

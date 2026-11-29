@@ -20,25 +20,64 @@ type collectionOptionalSourceProofV4 struct {
 	materialized bool
 	filled       map[string]bool
 	parameters   map[string]bool
+	nominal      NominalOptionalCollectionV4
+	takePaths    [2]nominalOptionalTakenPathV4
+}
+
+type nominalOptionalTakenPathV4 struct {
+	hole, survivor NominalOptionalInitializationV4
 }
 
 func validateCollectionOptionalSourcesV4(
 	f *collectionOwnershipFlowV1, fn *frontend.FuncDecl,
 ) error {
-	if err := validateCollectionOptionalPutBirthsV4(f, fn); err != nil {
+	nominal, found := NominalOptionalCollectionSourceV4(fn, f.types, f.module, f.imports)
+	for name, local := range f.locals {
+		if IsNominalOptionalCollectionV4(f.types[local.TypeName]) &&
+			(!found || nominal.Root != f.state.nominalOptionalRootV4 ||
+				name != nominal.Root.Name || local.TypeName != nominal.CollectionType) {
+			return ownershipDiagnosticf(fn.Pos, nominalOptionalScopeDiagnosticV4)
+		}
+	}
+	if found {
+		producers := []*frontend.CallExpr{nominal.Producer, nominal.SecondProducer}
+		if nominal.Branch != nil && nominal.Refill != nil {
+			producers = append(producers, nominal.Refill.Producer)
+		}
+		for _, step := range nominal.Initialization {
+			producers = append(producers, step.Producer)
+		}
+		for _, call := range producers {
+			if call == nil {
+				continue
+			}
+			name, err := resolveCheckedCallName(call.Name, f.funcs, f.module, f.imports, call.At)
+			sig, resolved := f.funcs[name]
+			if err != nil || !resolved || sig.Async || sig.Generic || sig.ThrowsType != "" ||
+				sig.ReturnType != "[]u8" || sig.ReturnOwnership == "borrow" {
+				return ownershipDiagnosticf(call.At,
+					"nominal optional member requires an owned slice producer")
+			}
+		}
+	} else {
+		nominal = NominalOptionalCollectionV4{}
+	}
+	if err := validateCollectionOptionalPutBirthsV4(f, fn, nominal); err != nil {
 		return err
 	}
-	return checkCollectionOptionalSourceProofV4(f, fn)
+	return checkCollectionOptionalSourceProofV4(f, fn, nominal)
 }
 
 func checkCollectionOptionalSourceProofV4(
 	f *collectionOwnershipFlowV1, fn *frontend.FuncDecl,
+	nominal NominalOptionalCollectionV4,
 ) error {
 	if f.state == nil || !f.state.explicitMemoryRuntimeV2 {
 		return nil
 	}
 	p := collectionOptionalSourceProofV4{
-		flow: f, roots: map[string]bool{}, declarations: map[string]*frontend.LetStmt{},
+		nominal: nominal,
+		flow:    f, roots: map[string]bool{}, declarations: map[string]*frontend.LetStmt{},
 		consumed:   map[string]bool{},
 		putSources: map[string]bool{}, views: map[string]bool{},
 		filled: map[string]bool{}, parameters: map[string]bool{},
@@ -58,7 +97,17 @@ func checkCollectionOptionalSourceProofV4(
 		)
 	}
 	p.collectPutSources(fn.Body)
-	return p.walk(fn.Body, false)
+	if err := p.walk(fn.Body, false); err != nil {
+		return err
+	}
+	if nominal.Branch != nil && nominal.Take == nil {
+		key, stable := p.indexKey(nominal.Puts[0].Target.(*frontend.IndexExpr))
+		if !stable || !p.filled[key] {
+			return ownershipDiagnosticf(nominal.Branch.At,
+				"nominal slot must be initialized on both branch predecessors")
+		}
+	}
+	return nil
 }
 
 func (p *collectionOptionalSourceProofV4) collectPutSources(body []frontend.Stmt) {
@@ -134,6 +183,13 @@ func (p *collectionOptionalSourceProofV4) expr(raw frontend.Expr, indexAllowed b
 				"optional collection owner is supported only by local index and len operations")
 		}
 	case *frontend.FieldAccessExpr:
+		for _, observation := range [2]*NominalOptionalObservationV4{
+			p.nominal.Observation, p.nominal.TakenObservation,
+		} {
+			if observation != nil && e == observation.Projection && p.views[observation.Guard.Name] {
+				return nil
+			}
+		}
 		if base, direct := e.Base.(*frontend.IdentExpr); direct && p.views[base.Name] {
 			if e.Field != "len" {
 				return ownershipDiagnosticf(e.At,
@@ -160,6 +216,23 @@ func (p *collectionOptionalSourceProofV4) expr(raw frontend.Expr, indexAllowed b
 			if !indexAllowed {
 				return ownershipDiagnosticf(e.At,
 					"optional collection index requires a new local or a guarded observation")
+			}
+			var choice *NominalOptionalReadChoiceV4
+			if obs := p.nominal.Observation; obs != nil && e == obs.Read {
+				choice = obs.Choice
+			}
+			if p.nominal.TakeChoice != nil && e == p.nominal.Take.Value {
+				choice = p.nominal.TakeChoice
+			}
+			if choice != nil {
+				for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
+					key, stable := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)
+					if !stable || !p.filled[key] {
+						return ownershipDiagnosticf(e.At,
+							"optional collection choice requires both slots to be initialized")
+					}
+				}
+				return p.expr(e.Index, false)
 			}
 			key, stable := p.indexKey(e)
 			if !stable || !p.filled[key] {
@@ -244,11 +317,26 @@ func (p *collectionOptionalSourceProofV4) put(stmt *frontend.AssignStmt) error {
 		return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 	}
 	info := p.flow.types[p.flow.locals[source.Name].TypeName]
-	if info == nil || info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
+	base := stmt.Target.(*frontend.IndexExpr).Base.(*frontend.IdentExpr)
+	root := p.flow.types[p.flow.locals[base.Name].TypeName]
+	if info == nil {
 		return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
 	}
-	switch value := p.declarations[source.Name].Value.(type) {
+	decl := p.declarations[source.Name]
+	if IsNominalOptionalCollectionV4(root) {
+		if p.nominal.Root == nil || base.Name != p.nominal.Root.Name ||
+			info.Name != root.ElemType || !p.nominal.IsSlotBirth(decl) {
+			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+		}
+	} else if info.CollectionValue == nil || info.CollectionValue.OptionalV4 == nil {
+		return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+	}
+	switch value := decl.Value.(type) {
 	case *frontend.NoneLitExpr:
+	case *frontend.StructLitExpr:
+		if !p.nominal.IsPresentBirth(decl) {
+			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+		}
 	case *frontend.IndexExpr:
 		if !p.index(value) {
 			return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
@@ -306,6 +394,33 @@ func (p *collectionOptionalSourceProofV4) unsupportedBody(
 	return err
 }
 
+func (p *collectionOptionalSourceProofV4) bindBoundedTakePathsV4() bool {
+	shape := p.nominal
+	if p.declarations[shape.Root.Name] != shape.Root ||
+		p.declarations[shape.TakeIndex.Name] != shape.TakeIndex {
+		return false
+	}
+	sites := shape.Initialization[:2]
+	for i, slot := range shape.TakeChoice.Slots {
+		selected, survivor := sites[0], sites[1]
+		if slot == survivor.Index {
+			selected, survivor = survivor, selected
+		}
+		if selected.Index != slot || survivor.Index != shape.TakeChoice.Slots[1-i] {
+			return false
+		}
+		for _, site := range [2]NominalOptionalInitializationV4{selected, survivor} {
+			key, stable := p.indexKey(site.Put.Target.(*frontend.IndexExpr))
+			if !stable || !p.filled[key] || site.Producer == nil ||
+				p.declarations[site.Local.Name] != site.Local || !p.consumed[site.Local.Name] {
+				return false
+			}
+		}
+		p.takePaths[i] = nominalOptionalTakenPathV4{hole: selected, survivor: survivor}
+	}
+	return true
+}
+
 func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bool) error {
 	for _, raw := range body {
 		switch stmt := raw.(type) {
@@ -335,8 +450,18 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 				return err
 			}
 			if index, taken := stmt.Value.(*frontend.IndexExpr); taken && p.index(index) {
-				key, _ := p.indexKey(index)
-				delete(p.filled, key)
+				if choice := p.nominal.TakeChoice; choice != nil && stmt == p.nominal.Take {
+					if p.nominal.Refill != nil && !p.bindBoundedTakePathsV4() {
+						return ownershipDiagnosticf(stmt.At, "nominal take requires two live residents")
+					}
+					for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
+						key, _ := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)
+						delete(p.filled, key)
+					}
+				} else {
+					key, _ := p.indexKey(index)
+					delete(p.filled, key)
+				}
 			}
 			p.declarations[stmt.Name] = stmt
 			delete(p.consumed, stmt.Name)
@@ -357,6 +482,35 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 					return err
 				}
 				key, stable := p.indexKey(index)
+				shape := p.nominal
+				if shape.Refill != nil && stmt == shape.Refill.Put {
+					if shape.TakeChoice == nil {
+						if !stable || p.filled[key] ||
+							shape.Branch != nil && (p.declarations[shape.Root.Name] != shape.Root ||
+								p.declarations[shape.Take.Name] != shape.Take) {
+							return ownershipDiagnosticf(stmt.At, "nominal refill requires its taken slot")
+						}
+					} else {
+						if !stable || p.declarations[shape.Root.Name] != shape.Root ||
+							p.declarations[shape.Take.Name] != shape.Take ||
+							p.declarations[shape.TakeIndex.Name] != shape.TakeIndex ||
+							!nominalOptionalNameV4(index.Index, shape.TakeIndex.Name) {
+							return ownershipDiagnosticf(stmt.At, "nominal refill requires its taken index")
+						}
+						for i, path := range p.takePaths {
+							if path.hole.Put == nil || path.hole.Index != shape.TakeChoice.Slots[i] ||
+								path.survivor.Put == nil || path.survivor.Index != shape.TakeChoice.Slots[1-i] {
+								return ownershipDiagnosticf(stmt.At, "nominal refill requires both taken paths")
+							}
+						}
+						p.takePaths = [2]nominalOptionalTakenPathV4{}
+						stable = false
+					}
+				}
+				if p.nominal.Retires && stmt == p.nominal.Puts[1] && (!stable || !p.filled[key]) {
+					return ownershipDiagnosticf(stmt.At,
+						"nominal replacement requires an initialized slot")
+				}
 				if err := p.put(stmt); err != nil {
 					return err
 				}
@@ -380,7 +534,9 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 			}
 			previous := maps.Clone(p.views)
 			filled := maps.Clone(p.filled)
-			if index, indexed := stmt.Value.(*frontend.IndexExpr); indexed && p.index(index) {
+			if observation := p.nominal.TakenObservation; observation != nil && stmt == observation.Guard {
+				p.views[stmt.Name] = true
+			} else if index, indexed := stmt.Value.(*frontend.IndexExpr); indexed && p.index(index) {
 				p.views[stmt.Name] = true
 			} else if name, named := stmt.Value.(*frontend.IdentExpr); named && p.putSources[name.Name] {
 				p.views[stmt.Name] = true

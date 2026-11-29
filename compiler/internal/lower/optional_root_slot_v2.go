@@ -15,6 +15,7 @@ type optionalRootSlotSiteV2 struct {
 	initial     bool
 	reborn      bool
 	builtin     bool
+	memberPath  string
 	produce     string
 	transfer    string
 	payloadBase int
@@ -23,7 +24,7 @@ type optionalRootSlotSiteV2 struct {
 // Bind every slot marker to its checked source statement. Empty births can
 // only come from literal none; payload births need the exact source transfer.
 func optionalRootSlotSourceSitesV2(
-	checked semantics.CheckedFunc, prog plir.Function,
+	checked semantics.CheckedFunc, prog plir.Function, types map[string]*semantics.TypeInfo,
 ) map[string]optionalRootSlotSiteV2 {
 	if !checked.ExplicitMemoryRuntimeV2 || checked.Decl == nil {
 		return nil
@@ -56,6 +57,9 @@ func optionalRootSlotSourceSitesV2(
 		}
 	}
 	walk(checked.Decl.Body)
+	nominal, nominalSource := semantics.NominalOptionalCollectionSourceV4(
+		checked.Decl, types, checked.Module, checked.Imports,
+	)
 	out := map[string]optionalRootSlotSiteV2{}
 	for _, op := range prog.Ops {
 		root, empty, marked := plir.OptionalRootSlotOperationV2(op)
@@ -83,7 +87,13 @@ func optionalRootSlotSourceSitesV2(
 		if none != empty {
 			continue
 		}
-		if !empty {
+		if plir.OptionalRootInitialNominalMemberV4(op) {
+			decl, local := statements[op.Source].(*frontend.LetStmt)
+			if !nominalSource || !site.initial || empty || !local || !nominal.IsPresentBirth(decl) {
+				continue
+			}
+			site.memberPath = "value/" + nominal.Member
+		} else if !empty {
 			call, direct := value.(*frontend.CallExpr)
 			if !direct {
 				continue
@@ -223,7 +233,7 @@ func (l *lowerer) emitOptionalRootReplacementV2(stmt *frontend.AssignStmt) (bool
 	if err != nil {
 		return true, err
 	}
-	pairs, paired := f.optionalRootTokenPairsV16(f.bindings[site.transfer], to)
+	pairs, paired := f.optionalRootTokenPairsV16(f.bindings[site.transfer], to, site.memberPath)
 	if !paired {
 		return true, canonicalReleaseUnsupported(f.name, "optional root distinct payload token")
 	}
@@ -262,7 +272,7 @@ func (f *canonicalReleaseFunction) optionalRootProduceAtV2(
 		return optionalRootEmptyBirthAtV16(fn, index, binding)
 	}
 	transfer, transferOK := f.expected[previous.ReleaseTransferPlan.PlanID]
-	pairs, paired := f.optionalRootTokenPairsV16(f.bindings[site.transfer], binding)
+	pairs, paired := f.optionalRootTokenPairsV16(f.bindings[site.transfer], binding, site.memberPath)
 	if !transferOK || !paired || transfer.BindingID != site.transfer ||
 		transfer.ActionID != ref.ActionID ||
 		previous.ReleaseTransferPlan != releasePlanIRRef(transfer) ||

@@ -47,7 +47,7 @@ func optionalRootSlotLeafPathV16(path string) string {
 // Pair every payload token with its slot token, in descriptor leaf order. The
 // payload's tokens stay distinct from the slot's tokens.
 func (f *canonicalReleaseFunction) optionalRootTokenPairsV16(
-	from, to canonicalReleaseBinding,
+	from, to canonicalReleaseBinding, memberPath string,
 ) ([]optionalRootTokenPairV16, bool) {
 	if f == nil || !optionalRootSlotStorageV16(to) {
 		return nil, false
@@ -57,13 +57,23 @@ func (f *canonicalReleaseFunction) optionalRootTokenPairsV16(
 		targets[leaf.tokenLocal] = true
 	}
 	if !from.composite {
+		path := "value"
+		if memberPath != "" {
+			if from.binding.TypeName != "[]u8" || to.slots != 3 {
+				return nil, false
+			}
+			path = memberPath
+		}
 		token, found := f.tokenLocals[from.tokenValueID]
 		if !found || from.storage != canonicalReleaseStorageAllocation || len(to.leaves) != 1 ||
-			to.leaves[0].path != "value" || from.binding.DescriptorID != to.leaves[0].descriptorID ||
+			to.leaves[0].path != path || from.binding.DescriptorID != to.leaves[0].descriptorID ||
 			targets[token] {
 			return nil, false
 		}
 		return []optionalRootTokenPairV16{{fromToken: token, to: to.leaves[0]}}, true
+	}
+	if memberPath != "" {
+		return nil, false
 	}
 	if from.binding.TypeName+"?" != to.binding.TypeName || len(from.leaves) != len(to.leaves) {
 		return nil, false

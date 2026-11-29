@@ -81,6 +81,26 @@ func (s *State) applyLoweringWithLoopCandidateV1(
 	// Check their complete source and IR linkage before changing the graph,
 	// plan, or phase. A later IR mutation must compare with this retained copy.
 	candidatePlan := allocplan.ClonePlan(s.Plan)
+	if err := s.CheckCollectionFieldCleanupPlanV1(); err != nil {
+		return err
+	}
+	if err := candidatePlan.BindCollectionFieldCleanupLocalsV1(
+		evidence.CollectionFieldCleanupsV1,
+	); err != nil {
+		return err
+	}
+	if err := allocplan.VerifyCollectionFieldCleanupIRV1(candidatePlan, program); err != nil {
+		return err
+	}
+	if err := s.CheckFlatOptionalCapturePlanV4(); err != nil {
+		return err
+	}
+	if err := candidatePlan.BindFlatOptionalCaptureLocalsV4(evidence.FlatOptionalCapturesV4); err != nil {
+		return err
+	}
+	if err := allocplan.VerifyFlatOptionalCaptureIRV4(candidatePlan, program); err != nil {
+		return err
+	}
 	candidatePlan.GuardedConsumePhysicalV2 = make(
 		[]allocplan.GuardedConsumePhysicalV2,
 		len(evidence.GuardedConsumePhysicalV2),

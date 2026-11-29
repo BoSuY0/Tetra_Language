@@ -575,6 +575,8 @@ type Operation struct {
 
 	CollectionElementReadV2 *CollectionElementReadV2 `json:"collection_element_read_v2,omitempty"`
 
+	CollectionOptionalMoveOutV4 *CollectionOptionalMoveOutV4 `json:"optional_move_out_v4,omitempty"`
+
 	CollectionElementStoreV2 *CollectionElementStoreV2 `json:"collection_element_store_v2,omitempty"`
 	CollectionEnumBirthV8    *CollectionEnumBirthV8    `json:"collection_enum_birth_v8,omitempty"`
 	// line-length: ignore-next-line
@@ -919,6 +921,9 @@ func FromCheckedProgramIncremental(
 		return nil, err
 	}
 	propagateReleaseOptimizationInvalidation(out)
+	if _, err := CheckedCollectionFieldCleanupLayoutsV1(checked, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -1023,6 +1028,14 @@ func (c *canonicalBuilderContextV1) buildFunctionV1(
 		releaseBirthByOwner:     map[string][]string{},
 		releaseExpectedByValue:  map[string]string{},
 		ownedCtorCallsV12:       c.ownedCtorCallsV12,
+	}
+	if fn.ExplicitMemoryRuntimeV2 {
+		shape, ok := semantics.NominalOptionalCollectionSourceV4(
+			fn.Decl, l.types, fn.Module, fn.Imports,
+		)
+		if ok {
+			l.nominalOptionalV4 = shape
+		}
 	}
 	l.closedMemoryRawReleaseV1 =
 		semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
@@ -1130,6 +1143,7 @@ func operationCallTarget(note string) string {
 }
 
 type builder struct {
+	nominalOptionalV4            semantics.NominalOptionalCollectionV4
 	fn                           semantics.CheckedFunc
 	funcs                        map[string]semantics.FuncSig
 	globals                      map[string]semantics.GlobalInfo
@@ -1721,6 +1735,12 @@ func (b *builder) function() (Function, error) {
 		ExplicitMemoryRuntimeV2:     b.fn.ExplicitMemoryRuntimeV2,
 	}
 	if err := b.bindIslandConsumedParamProofsV2(&fn); err != nil {
+		return Function{}, err
+	}
+	if err := b.bindNominalOptionalRetirementV4(&fn); err != nil {
+		return Function{}, err
+	}
+	if err := b.bindNominalOptionalMoveOutV4(&fn); err != nil {
 		return Function{}, err
 	}
 	b.attachProofUses(&fn)

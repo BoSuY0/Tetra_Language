@@ -257,8 +257,13 @@ func (b *builder) produceOptionalRootSlotV2(index int, name, descriptor string) 
 		Tokens: releaseInheritedTokenBindings(b.releasePool, descriptor, birth),
 	}
 	for _, use := range op.ReleaseUses {
-		if use.Role == ReleaseUseTransfer &&
-			!optionalRootCopyPayloadTokensV16(b.releaseBindingByID[use.BindingID], binding.Tokens) {
+		if use.Role != ReleaseUseTransfer {
+			continue
+		}
+		source := b.releaseBindingByID[use.BindingID]
+		if OptionalRootInitialNominalMemberV4(op) && len(source.Tokens) == 1 && len(binding.Tokens) == 1 {
+			binding.Tokens[0].Allocation = source.Tokens[0].Allocation
+		} else if !optionalRootCopyPayloadTokensV16(source, binding.Tokens) {
 			b.setReleaseError("plir: optional root payload needs its exact allocation tokens")
 			return
 		}
@@ -307,14 +312,41 @@ func (p *cleanupPlanBuilder) optionalRootCleanupGenerationV2(item cleanupPlanIte
 func OptionalRootSlotOperationV2(op Operation) (string, bool, bool) {
 	if op.Kind != OpAssign || len(op.Inputs) != 1 || len(op.Outputs) != 1 ||
 		(op.Note != optionalRootEmptySlotV2 && op.Note != optionalRootRebindV2 &&
-			op.Note != optionalRootInitialPayloadV4) {
+			!OptionalRootInitialPayloadV4(op)) {
 		return "", false, false
 	}
 	return op.Outputs[0], op.Inputs[0] == "none", true
 }
 
 func OptionalRootInitialPayloadV4(op Operation) bool {
-	return op.Note == optionalRootInitialPayloadV4
+	return op.Note == optionalRootInitialPayloadV4 || OptionalRootInitialNominalMemberV4(op)
+}
+
+const optionalRootNominalMemberV4 = "optional root initial nominal member v4"
+
+func OptionalRootInitialNominalMemberV4(op Operation) bool {
+	return op.Note == optionalRootNominalMemberV4
+}
+
+func optionalRootNominalDescriptorV4(
+	target releasecontract.ReleaseBindingV1, descriptor releasecontract.ReleaseDescriptorV1,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) (string, bool) {
+	if len(descriptor.Children) != 1 || len(descriptor.Children[0].Guards) != 1 ||
+		descriptor.Children[0].Guards[0].Kind != releasecontract.ReleaseGuardOptionalPresent ||
+		len(target.Tokens) != 1 {
+		return "", false
+	}
+	child := descriptors[descriptor.Children[0].DescriptorID]
+	if child.Layout.Kind != releasecontract.ReleaseLayoutStruct || len(child.Children) != 1 {
+		return "", false
+	}
+	field := child.Children[0]
+	member, err := semantics.OwnedAllocationDescriptorIDV1("[]u8")
+	return member, err == nil && field.DescriptorID == member && field.Repeat == nil &&
+		field.TypeParamIndex == nil && len(field.Guards) == 0 &&
+		target.Tokens[0].LeafPath == "value/"+field.Path &&
+		len(descriptorScopedReleaseGuardIDs(target.DescriptorID, descriptors)) == 1
 }
 
 func optionalRootSlotAssignProofV2(
@@ -359,13 +391,20 @@ func optionalRootSlotAssignProofV2(
 		}
 		return true
 	}
-	if (op.Note != optionalRootRebindV2 && op.Note != optionalRootInitialPayloadV4) ||
+	if (op.Note != optionalRootRebindV2 && !OptionalRootInitialPayloadV4(op)) ||
 		source.ID == "" || len(op.ReleaseUses) != 2 ||
-		source.TypeName+"?" != target.TypeName || len(source.DropFlags) != 0 ||
+		len(source.DropFlags) != 0 ||
 		!releaseOperationValueMatches(source.ValueID, op.Inputs[0]) {
 		return false
 	}
-	return optionalRootPayloadTokensV16(source, target.Tokens)
+	if OptionalRootInitialNominalMemberV4(op) {
+		return source.TypeName == "[]u8" && len(source.Tokens) == 1 &&
+			len(target.Tokens) == 1 && source.Tokens[0].LeafPath == "" &&
+			strings.HasPrefix(target.Tokens[0].LeafPath, "value/") &&
+			source.Tokens[0].Allocation == target.Tokens[0].Allocation
+	}
+	return source.TypeName+"?" == target.TypeName &&
+		optionalRootPayloadTokensV16(source, target.Tokens)
 }
 
 // ops and bindings index fn.Ops and fn.ReleaseBindings by ID; the release
@@ -385,7 +424,7 @@ func verifyOptionalRootSlotSitesV2(
 				note = found.Note
 			}
 			if note != optionalRootEmptySlotV2 && note != optionalRootRebindV2 &&
-				note != optionalRootInitialPayloadV4 {
+				note != optionalRootInitialPayloadV4 && note != optionalRootNominalMemberV4 {
 				continue
 			}
 			op := ops.at(id)
@@ -405,19 +444,49 @@ func verifyOptionalRootSlotSitesV2(
 				}
 			}
 			descriptor := descriptors[target.DescriptorID]
+			member, nominal := optionalRootNominalDescriptorV4(target, descriptor, descriptors)
+			validGuard := optionalRootSlotGuardsExactV16(target, descriptor, descriptors)
+			if nominal {
+				validGuard = op.Note == optionalRootEmptySlotV2 || OptionalRootInitialNominalMemberV4(op)
+			} else if OptionalRootInitialNominalMemberV4(op) {
+				validGuard = false
+			}
 			if descriptor.Layout.Kind != releasecontract.ReleaseLayoutOptional ||
 				descriptor.Layout.ShapeID != releaseDataflowSumShapeIDV2(
 					releasecontract.ReleaseLayoutOptional, target.TypeName, 1) ||
-				len(descriptor.Children) != 1 || descriptor.Children[0].Path != "value" ||
-				!optionalRootSlotGuardsExactV16(target, descriptor, descriptors) {
+				len(descriptor.Children) != 1 || descriptor.Children[0].Path != "value" || !validGuard {
 				return fmt.Errorf(
 					"plir verifier: %s optional root slot has no exact optional descriptor", fn.Name,
 				)
 			}
+			sourceDescriptor := descriptor.Children[0].DescriptorID
+			if nominal {
+				sourceDescriptor = member
+				if index+1 >= len(block.Ops) {
+					return fmt.Errorf("plir verifier: %s nominal optional has no guarded put", fn.Name)
+				}
+				put := ops.at(block.Ops[index+1])
+				if !nominalOptionalPutProofV4(fn, put, target, bindings) {
+					return fmt.Errorf("plir verifier: %s nominal optional lacks its exact guarded put", fn.Name)
+				}
+			}
 			for _, use := range op.ReleaseUses {
-				if use.Role == ReleaseUseTransfer &&
-					bindings[use.BindingID].DescriptorID != descriptor.Children[0].DescriptorID {
+				if use.Role != ReleaseUseTransfer {
+					continue
+				}
+				source := bindings[use.BindingID]
+				if source.DescriptorID != sourceDescriptor {
 					return fmt.Errorf("plir verifier: %s optional root slot changed its heap descriptor", fn.Name)
+				}
+				if nominal {
+					id, _, _ := strings.Cut(source.BirthID, ":output:")
+					call, found := ops.find(id)
+					if !found || call.Kind != OpCall || call.CallDispatch != CallDispatchDirect ||
+						len(call.Inputs) != 0 || len(call.ReleaseUses) != 1 ||
+						call.ReleaseUses[0].Role != ReleaseUseProduce ||
+						call.ReleaseUses[0].BindingID != source.ID {
+						return fmt.Errorf("plir verifier: %s nominal member has no exact call birth", fn.Name)
+					}
 				}
 			}
 			if op.Note == optionalRootEmptySlotV2 {
@@ -426,7 +495,7 @@ func verifyOptionalRootSlotSitesV2(
 				}
 				continue
 			}
-			if op.Note == optionalRootInitialPayloadV4 && fn.ExplicitMemoryRuntimeV2 {
+			if OptionalRootInitialPayloadV4(op) && fn.ExplicitMemoryRuntimeV2 {
 				continue // Exact transfer and guarded produce were proved above.
 			}
 			if index == 0 {
@@ -444,4 +513,29 @@ func verifyOptionalRootSlotSitesV2(
 		}
 	}
 	return nil
+}
+
+func nominalOptionalPutProofV4(
+	fn Function, put Operation, source releasecontract.ReleaseBindingV1,
+	bindings map[string]releasecontract.ReleaseBindingV1,
+) bool {
+	store := put.CollectionElementStoreV2
+	if put.Kind != OpIndexStore || store == nil || store.CollectionType != "[]("+source.TypeName+")" ||
+		len(put.Inputs) != 3 || !releaseOperationValueMatches(source.ValueID, put.Inputs[2]) ||
+		len(put.ReleaseUses) != 1 || put.ReleaseUses[0].BindingID != source.ID ||
+		put.ReleaseUses[0].Role != ReleaseUseTransfer {
+		return false
+	}
+	found := false
+	for _, backing := range bindings {
+		if backing.TypeName != store.CollectionType ||
+			!releaseOperationValueMatches(backing.ValueID, put.Inputs[0]) {
+			continue
+		}
+		if found || !releaseDataflowCollectionElementStoreV2(fn, backing, put) {
+			return false
+		}
+		found = true
+	}
+	return found
 }

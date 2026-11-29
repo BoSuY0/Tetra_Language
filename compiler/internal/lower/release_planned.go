@@ -62,9 +62,10 @@ type canonicalReleaseFunction struct {
 	globalOwnedImageRootsV12   map[string]bool
 	heapEnumReturnChainsV12    map[string]heapEnumReturnChainProofV12
 
-	collectionNestedSitesV7 map[int]collectionNestedSiteV7
-	collectionEnumSitesV7   map[int]collectionEnumSiteV7
-	collectionEnumBirthsV7  map[string]collectionEnumBirthProofV7
+	collectionNestedSitesV7  map[int]collectionNestedSiteV7
+	collectionFieldLayoutsV1 map[string]semantics.CollectionElementLayoutV1
+	collectionEnumSitesV7    map[int]collectionEnumSiteV7
+	collectionEnumBirthsV7   map[string]collectionEnumBirthProofV7
 
 	heapEnumReplacementsV10c map[string]heapEnumReplacementProofV10c
 
@@ -197,6 +198,10 @@ func buildCanonicalReleaseProgramWithOptions(
 	result := &canonicalReleaseProgram{
 		functions:       make(map[string]*canonicalReleaseFunction, len(checked.Funcs)),
 		legacyFunctions: make(map[string]bool),
+	}
+	collectionFieldLayouts, err := plir.CheckedCollectionFieldCleanupLayoutsV1(checked, prog)
+	if err != nil {
+		return nil, err
 	}
 	checkedByName := make(map[string]semantics.CheckedFunc, len(checked.Funcs))
 	for _, fn := range checked.Funcs {
@@ -363,6 +368,7 @@ func buildCanonicalReleaseProgramWithOptions(
 		if err != nil {
 			return nil, err
 		}
+		releaseFn.collectionFieldLayoutsV1 = collectionFieldLayouts
 		result.functions[fn.Name] = releaseFn
 	}
 	return result, nil
@@ -1265,7 +1271,7 @@ func buildCanonicalReleaseFunctionWithSourceV1(
 		opByID[op.ID] = op
 	}
 	result.operations = opByID
-	result.optionalRootSlotsV2 = optionalRootSlotSourceSitesV2(checked, prog)
+	result.optionalRootSlotsV2 = optionalRootSlotSourceSitesV2(checked, prog, types)
 	result.globalOwnedImageStringsV12 = globalOwnedImageStringSourceSitesV12(checked, prog)
 	result.globalOwnedImageRootsV12 = globalOwnedImageStringRootsV12(source)
 	produceCounts := make(map[string]int)
@@ -1670,18 +1676,7 @@ func cleanupReleaseOrder(release allocplan.ReleasePlanV1) int {
 }
 
 func releasePlanIRRef(release allocplan.ReleasePlanV1) ir.IRReleasePlanRefV1 {
-	return ir.IRReleasePlanRefV1{
-		PlanID:           release.ID,
-		PlanDigest:       release.Digest,
-		ActionID:         release.ActionID,
-		ActionSource:     release.ActionSource,
-		Role:             string(release.Role),
-		BindingID:        release.BindingID,
-		BindingDigest:    release.BindingDigest,
-		DescriptorID:     release.DescriptorID,
-		DescriptorAction: string(release.DescriptorAction.Kind),
-		EarlyReleaseSafe: release.EarlyReleaseSafe,
-	}
+	return release.IRRefV1()
 }
 
 func releaseSource(pos frontend.Position) string {

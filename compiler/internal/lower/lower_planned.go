@@ -8,6 +8,7 @@ import (
 	"hash"
 	"reflect"
 	"sort"
+	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/frontend"
@@ -522,6 +523,61 @@ func lowerWithVerifiedPlanIncrementalCore(
 	evidence, err := loweringEvidenceFromProgram(plan, &prog)
 	if err != nil {
 		return nil, err
+	}
+	for _, fn := range prog.Funcs {
+		releaseFn := canonicalRelease.function(fn.Name)
+		if ids, capture := plan.FlatOptionalCaptureBindingsV4(fn.Name); capture {
+			if releaseFn == nil {
+				return nil, fmt.Errorf("%w: %s lacks canonical release bindings",
+					allocplan.ErrFlatOptionalCaptureV4, fn.Name)
+			}
+			mapping := allocplan.FlatOptionalCaptureLocalsV4{
+				Function: fn.Name, Bindings: ids, Tokens: make([]int, len(ids)),
+			}
+			for i, id := range ids {
+				if id == "" {
+					continue
+				}
+				binding, found := releaseFn.bindings[id]
+				token, mapped := releaseFn.tokenLocals[binding.tokenValueID]
+				if found && len(binding.leaves) == 1 {
+					token, mapped = binding.leaves[0].tokenLocal, true
+				}
+				if !found || !mapped || token < 0 {
+					return nil, fmt.Errorf("%w: %s lacks a mapped capture token",
+						allocplan.ErrFlatOptionalCaptureV4, fn.Name)
+				}
+				mapping.Tokens[i] = token
+				if i == 0 {
+					mapping.Backing = binding.local
+				}
+				birth := releaseFn.operations[strings.TrimSuffix(binding.binding.BirthID, ":output:0")]
+				if fact := birth.CollectionOptionalMoveOutV4; fact != nil &&
+					fact.TakenBindingID == id {
+					mapping.Taken = binding.local
+				}
+			}
+			evidence.FlatOptionalCapturesV4 = append(evidence.FlatOptionalCapturesV4, mapping)
+		}
+		if releaseFn == nil || len(releaseFn.collectionFieldLayoutsV1) == 0 {
+			continue
+		}
+		for id, binding := range releaseFn.bindings {
+			if _, field := releaseFn.collectionFieldLayoutsV1[id]; !field {
+				continue
+			}
+			token, ok := releaseFn.tokenLocals[binding.tokenValueID]
+			if !ok || binding.local < 0 || binding.slots != 2 {
+				return nil, fmt.Errorf("%w: %s lacks mapped cleanup locals",
+					allocplan.ErrCollectionFieldCleanupV1, fn.Name)
+			}
+			evidence.CollectionFieldCleanupsV1 = append(
+				evidence.CollectionFieldCleanupsV1, allocplan.CollectionFieldCleanupLocalsV1{
+					Function: fn.Name, BindingID: id, TokenValueID: binding.tokenValueID,
+					Pointer: binding.local, Length: binding.local + 1, Token: token,
+				},
+			)
+		}
 	}
 	for _, source := range plan.GuardedConsumeSourcesV2 {
 		row, found := guardedPhysicalBySource[source.Digest]

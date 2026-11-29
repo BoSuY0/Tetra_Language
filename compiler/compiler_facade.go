@@ -1264,6 +1264,8 @@ func loadCheckedBuildWorldProfiled(
 	// build sets it for an auto route only after this check. Only that choice
 	// admits the conditional consume join release (decision D-02a).
 	checkOptions.ExplicitMemoryRuntimeV2 = opt.MemoryRuntimeV2 && target == "linux-x64"
+	checkOptions.PlanCollectionFieldResultsV1 = checkOptions.ExplicitMemoryRuntimeV2 &&
+		opt.Emit == EmitExe && !opt.InterfaceOnly
 	checked, err := semantics.CheckWorldOpt(world, checkOptions)
 	if err != nil {
 		return checkedBuildWorld{}, err
@@ -2105,6 +2107,12 @@ func lowerMemoryStateForBuildWithSummaryCache(
 		}
 	}
 	if err := optimizeMemoryStateForBuild(state, result, opt); err != nil {
+		return nil, nil, err
+	}
+	if err := state.CheckCollectionFieldCleanupPlanV1(); err != nil {
+		return nil, nil, err
+	}
+	if err := state.CheckFlatOptionalCapturePlanV4(); err != nil {
 		return nil, nil, err
 	}
 	cache := validation.BuildAllocationSummaryCache(result.Program, previousCache, changedFunctions)

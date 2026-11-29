@@ -4,10 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/jsonexact"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
@@ -54,6 +56,18 @@ type ReleaseAllocationLinkV1 struct {
 	PlanDigest string `json:"plan_digest"`
 }
 
+func (release ReleasePlanV1) IRRefV1() ir.IRReleasePlanRefV1 {
+	return ir.IRReleasePlanRefV1{
+		PlanID: release.ID, PlanDigest: release.Digest,
+		ActionID: release.ActionID, ActionSource: release.ActionSource,
+		Role: string(release.Role), BindingID: release.BindingID,
+		BindingDigest:    release.BindingDigest,
+		DescriptorID:     release.DescriptorID,
+		DescriptorAction: string(release.DescriptorAction.Kind),
+		EarlyReleaseSafe: release.EarlyReleaseSafe,
+	}
+}
+
 func FinalizeReleasePlanV1(in ReleasePlanV1) (ReleasePlanV1, error) {
 	out := canonicalReleasePlanV1(in)
 	out.Digest = ""
@@ -98,6 +112,19 @@ func ClonePlan(in *Plan) *Plan {
 		return nil
 	}
 	out := *in
+	out.collectionFieldCleanupsV1 = slices.Clone(in.collectionFieldCleanupsV1)
+	out.flatOptionalCapturesV4 = slices.Clone(in.flatOptionalCapturesV4)
+	for i := range out.flatOptionalCapturesV4 {
+		row := &out.flatOptionalCapturesV4[i]
+		row.locals.Bindings = slices.Clone(row.locals.Bindings)
+		row.locals.Tokens = slices.Clone(row.locals.Tokens)
+		row.steps = slices.Clone(row.steps)
+		for j := range row.terminalSlots {
+			slots := &row.terminalSlots[j]
+			slots.cells = maps.Clone(slots.cells)
+			slots.members = maps.Clone(slots.members)
+		}
+	}
 	out.IslandBorrowedParamsV10 = append(
 		[]IslandBorrowedParamSourceV10(nil), in.IslandBorrowedParamsV10...,
 	)

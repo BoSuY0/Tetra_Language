@@ -8,10 +8,16 @@ import (
 // the explicit V2 successor, so legacy optional-slice names stay unchanged.
 func prepareCollectionOptionalLocalTypesV4(
 	fn *frontend.FuncDecl, types map[string]*TypeInfo,
-	module string, imports map[string]string, opt CheckOptions,
+	module string, imports map[string]string, opt CheckOptions, scopes *scopeInfo,
 ) error {
 	if fn == nil || !opt.CanonicalAggregateReleaseV1 || !opt.ExplicitMemoryRuntimeV2 {
 		return nil
+	}
+	if shape, nominal := NominalOptionalCollectionSourceV4(fn, types, module, imports); nominal {
+		if err := seedNominalOptionalCollectionV4(shape, types); err != nil {
+			return err
+		}
+		scopes.nominalOptionalRootV4 = shape.Root
 	}
 	if err := seedOptionalFieldCollectionsFromBodyV20(fn, types, module, imports); err != nil {
 		return err
@@ -128,6 +134,7 @@ const collectionOptionalPutSourceDiagnosticV4 = "optional collection put require
 
 func validateCollectionOptionalPutBirthsV4(
 	f *collectionOwnershipFlowV1, fn *frontend.FuncDecl,
+	nominal NominalOptionalCollectionV4,
 ) error {
 	if f.state == nil || !f.state.explicitMemoryRuntimeV2 {
 		return nil
@@ -176,6 +183,10 @@ func validateCollectionOptionalPutBirthsV4(
 				birth := declarations[source.Name].Value
 				switch value := birth.(type) {
 				case *frontend.NoneLitExpr:
+				case *frontend.StructLitExpr:
+					if !nominal.IsPresentBirth(declarations[source.Name]) {
+						return ownershipDiagnosticf(stmt.At, collectionOptionalPutSourceDiagnosticV4)
+					}
 				case *frontend.IndexExpr:
 					if !guardedIndex(value) {
 						return ownershipDiagnosticf(

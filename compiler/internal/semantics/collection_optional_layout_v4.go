@@ -58,8 +58,13 @@ func collectionOptionalElementLayoutV4(
 				"guarded collection element '%s' ownership layout overflows", name,
 			)
 		}
+		path := leaf.Path
+		if field, nominal := nominalOptionalCollectionMemberV4(info.ElemType, types); nominal &&
+			path == "value."+field {
+			path = "value/" + field
+		}
 		layout.Leaves = append(layout.Leaves, CollectionOptionalLeafV4{
-			Path: leaf.Path, TypeName: leaf.TypeName, ValueOffset: uint32(leaf.Offset) * 8,
+			Path: path, TypeName: leaf.TypeName, ValueOffset: uint32(leaf.Offset) * 8,
 			TokenOffset: next, LiveOffset: next + 8,
 			TagOffset: layout.TagOffset, PresentValue: 1,
 		})
@@ -82,7 +87,14 @@ func admitCollectionOptionalElementV4(
 	if err != nil || len(guarded.Leaves) != 1 || guarded.Leaves[0].Path != "value" {
 		return false
 	}
-	layout := aggregateValueLayoutV1(info.SlotCount)
+	info.CollectionValue = collectionOptionalValueLayoutV4(guarded)
+	return true
+}
+
+func collectionOptionalValueLayoutV4(
+	guarded *CollectionOptionalElementLayoutV4,
+) *CollectionElementLayoutV1 {
+	layout := aggregateValueLayoutV1(int(guarded.ValueBytes / 8))
 	layout.Stride = guarded.Stride
 	layout.OptionalV4 = guarded
 	for _, leaf := range guarded.Leaves {
@@ -91,8 +103,7 @@ func admitCollectionOptionalElementV4(
 			TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
 		})
 	}
-	info.CollectionValue = layout
-	return true
+	return layout
 }
 
 func isSupportedCollectionElemTypeV4(
@@ -118,15 +129,7 @@ func CollectionOptionalReleaseDescriptorV4(
 	if err != nil || !reflect.DeepEqual(guarded, derived) {
 		return "", fmt.Errorf("guarded collection tag differs from checked optional layout")
 	}
-	value := aggregateValueLayoutV1(int(guarded.ValueBytes / 8))
-	value.Stride, value.OptionalV4 = guarded.Stride, derived
-	for _, leaf := range derived.Leaves {
-		value.OwnedLeaves = append(value.OwnedLeaves, CollectionOwnedLeafLayoutV1{
-			Path: leaf.Path, TypeName: leaf.TypeName, ValueOffset: leaf.ValueOffset,
-			TokenOffset: leaf.TokenOffset, LiveOffset: leaf.LiveOffset,
-		})
-	}
-	if !reflect.DeepEqual(layout, value) {
+	if !reflect.DeepEqual(layout, collectionOptionalValueLayoutV4(derived)) {
 		return "", fmt.Errorf("guarded collection operands differ from checked optional layout")
 	}
 	tree, err := semanticAggregateOwnershipTreeV1(

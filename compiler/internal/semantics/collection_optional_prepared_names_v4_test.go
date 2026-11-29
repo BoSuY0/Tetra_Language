@@ -25,7 +25,7 @@ func TestCollectionOptionalPreparedNamesV4(t *testing.T) {
 			fn := program.Funcs[0]
 			err = prepareCollectionOptionalLocalTypesV4(fn, types, "", nil, CheckOptions{
 				CanonicalAggregateReleaseV1: true, ExplicitMemoryRuntimeV2: test.explicit,
-			})
+			}, newScopeInfo())
 			if err != nil {
 				t.Fatal(err)
 			}
