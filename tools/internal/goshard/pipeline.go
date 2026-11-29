@@ -2,6 +2,7 @@ package goshard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -53,14 +54,22 @@ func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Opt
 	results *runResults, prep []shard, memory func() (memoryState, error),
 	plan func(jobResult) ([]shard, error), initialCPU map[int]cpuTicks, fixed []int,
 ) ([]jobResult, error) {
-	cores, err := cpuCores()
-	if err != nil {
-		return nil, err
-	}
-	results.ExactCPUIdle = idleDuringPreparation(initialCPU, readCPUTicks())
-	native, regular, err := exactMemoryCPUs(cores, opts.ExactMemorySlots, results.ExactCPUIdle, fixed)
-	if err != nil {
-		return nil, err
+	placement := opts.SealedPlacement
+	var cores []*cpuCore
+	var native, regular []int
+	if placement == nil {
+		var err error
+		cores, err = cpuCores()
+		if err != nil {
+			return nil, err
+		}
+		results.ExactCPUIdle = idleDuringPreparation(initialCPU, readCPUTicks())
+		native, regular, err = exactMemoryCPUs(
+			cores, opts.ExactMemorySlots, results.ExactCPUIdle, fixed,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 	limit := min(opts.MaxHeavy, 3)
 	if opts.MaxSlots > 0 {
@@ -92,6 +101,9 @@ func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Opt
 	var buildOnly []shard
 	var buildOnlyPackages []string
 	unblock := func(result jobResult) ([]shard, error) {
+		if errors.Is(result.Err, errSealedPlacement) {
+			return nil, result.Err
+		}
 		switch result.Job.stage {
 		case pipelineVet:
 			vetted = result.Err == nil
@@ -129,7 +141,9 @@ func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Opt
 			if err != nil {
 				return nil, err
 			}
-			assignQuietMasksOn(jobs, cores)
+			if placement == nil {
+				assignQuietMasksOn(jobs, cores)
+			}
 			if err := assignExactMasks(jobs, native, regular); err != nil {
 				return nil, err
 			}
@@ -144,12 +158,13 @@ func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Opt
 		}
 		return nil, nil
 	}
-	completed, runErr := dispatch(ctx, initial, opts.MaxHeavy, limit, laneSet{}, results.MemoryBudget,
+	lanes := laneSet{sealed: placement, beforeQuiet: opts.BeforeSealedQuiet}
+	completed, runErr := dispatch(ctx, initial, opts.MaxHeavy, limit, lanes, results.MemoryBudget,
 		memory, func(ctx context.Context, job shard) jobResult {
 			switch job.stage {
 			case pipelineVet:
 				started := time.Now()
-				err := vetAll(ctx, root, out, opts, vetPackages, vetSlots, job.Mask)
+				err := vetAll(ctx, root, out, opts, vetPackages, vetSlots, job.Mask, job.lane)
 				return jobResult{Job: job, Err: err, Seconds: time.Since(started).Seconds()}
 			case pipelineBuild:
 				if job.Package.ImportPath == tetraMemoryPackage {
@@ -173,6 +188,9 @@ func runExactPipeline(ctx context.Context, root, out, binaryDir string, opts Opt
 		entry := pipelineStage{Package: job.Package.ImportPath, Index: job.Index,
 			Dispatched: item.Dispatched.UTC(), Seconds: item.Seconds,
 			CPUs: job.Mask, CompilerSlots: slotNeed(job)}
+		if job.lane != nil {
+			entry.Lane, entry.CPUs = job.lane.ID, job.lane.CPUs
+		}
 		if item.Err != nil {
 			entry.Error = item.Err.Error()
 		}
@@ -212,7 +230,7 @@ func buildOnlyPackagesOnce(ctx context.Context, root, out string, opts Options,
 	defer log.Close()
 	args := []string{"go", "test", "-c", "-vet=off", "-p=1", "-o", os.DevNull}
 	argv := maskedCommand(job.Mask, append(args, packages...))
-	_, result.Err = executeWeighted(ctx, opts, slotNeed(job), "build no-test packages", root,
+	_, result.Err = executeWeighted(ctx, opts, nil, slotNeed(job), "build no-test packages", root,
 		argv, jobEnv(opts), job.RSSMiB, 0, log, log)
 	return result
 }

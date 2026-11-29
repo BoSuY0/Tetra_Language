@@ -138,8 +138,16 @@ func selectedNames(names []string, selected *selectionPackage) ([]string, error)
 }
 
 // Run executes the selected packages and writes a machine-readable receipt.
-func Run(opts Options) (returnErr error) {
-	if opts.RetainExactMemoryEvidence && (opts.ExactMemorySlots <= 0 || opts.MemoryEvidence != nil) {
+func Run(opts Options) error {
+	if opts.SealedPlacement != nil || opts.BeforeSealedQuiet != nil {
+		return fmt.Errorf("sealed placement requires RunSealedExact")
+	}
+	return run(opts, nil)
+}
+
+func run(opts Options, liveIDs []string) (returnErr error) {
+	if opts.RetainExactMemoryEvidence &&
+		(opts.ExactMemorySlots <= 0 || opts.MemoryEvidence != nil || opts.SealedPlacement != nil) {
 		return fmt.Errorf("--retain-exact-memory-evidence needs standalone --exact-memory-slots")
 	}
 	limit := 4
@@ -207,15 +215,18 @@ func Run(opts Options) (returnErr error) {
 			}
 		}
 		results.Seconds = time.Since(started).Seconds()
-		if returnErr != nil {
-			results.Outcome = "fail"
-			results.Failures = append(results.Failures, returnErr.Error())
-		}
 		sort.Slice(results.Packages, func(i, j int) bool {
 			return results.Packages[i].ImportPath < results.Packages[j].ImportPath
 		})
+		sort.Slice(results.ExternalTests, func(i, j int) bool {
+			return results.ExternalTests[i].ID < results.ExternalTests[j].ID
+		})
 		if err := writeJSON(filepath.Join(out, "tests.json"), tests); err != nil {
 			returnErr = errors.Join(returnErr, err)
+		}
+		if returnErr != nil {
+			results.Outcome = "fail"
+			results.Failures = append(results.Failures, returnErr.Error())
 		}
 		if err := writeJSON(filepath.Join(out, "results.json"), results); err != nil {
 			returnErr = errors.Join(returnErr, err)
@@ -231,6 +242,13 @@ func Run(opts Options) (returnErr error) {
 	durations, cfg, selection, err := loadInputs(root, opts)
 	if err != nil {
 		return err
+	}
+	var externalByDir map[string][]sealedLiveTest
+	if liveIDs != nil {
+		externalByDir, err = sealedLiveTests(root, liveIDs)
+		if err != nil {
+			return err
+		}
 	}
 	var skipEntries []skips.Entry
 	if opts.SkipInventory != "" {
@@ -270,7 +288,9 @@ func Run(opts Options) (returnErr error) {
 	}
 	var initialCPU map[int]cpuTicks
 	if opts.ExactMemorySlots > 0 {
-		initialCPU = readCPUTicks()
+		if opts.SealedPlacement == nil {
+			initialCPU = readCPUTicks()
+		}
 		if opts.Executor == nil {
 			if err := useExactMemoryScopes(&opts); err != nil {
 				return err
@@ -316,6 +336,9 @@ func Run(opts Options) (returnErr error) {
 	}
 	if opts.ExactMemorySlots > 0 && seenSlug[slug(tetraMemoryPackage)] != tetraMemoryPackage {
 		return fmt.Errorf("exact memory patterns must include %s", tetraMemoryPackage)
+	}
+	if err := checkSealedLivePackages(externalByDir, selectedPackages); err != nil {
+		return err
 	}
 	if opts.SkipInventory != "" {
 		opts.ApproveSkip, err = inventorySkipApprover(root, skipEntries, selectedPackages)
@@ -437,6 +460,11 @@ func Run(opts Options) (returnErr error) {
 			return nil, nil
 		}
 		tests.Packages[pkg.ImportPath] = append([]string{}, item.Listed...)
+		external := externalByDir[filepath.Clean(item.Job.Package.Dir)]
+		externalNames, err := bindSealedLiveNames(item.Listed, external)
+		if err != nil {
+			return nil, err
+		}
 		for _, name := range opts.Omit[pkg.ImportPath] {
 			if !containsName(item.Listed, name) {
 				return nil, fmt.Errorf("omitted test not present in built test binary: %s/%s",
@@ -510,12 +538,17 @@ func Run(opts Options) (returnErr error) {
 				plan[i].RSSMiB < opts.LightRSSMiB
 			plan[i].Own = plan[i].Light && settings.OwnCPUs > 0 && !opts.PerTestCover &&
 				!plan[i].Soak && !plan[i].Quiet
+			plan[i].External = externalNames
+			outside := 0
 			for _, name := range plan[i].Names {
 				if containsName(opts.Omit[pkg.ImportPath], name) {
 					plan[i].Omit = append(plan[i].Omit, name)
+					outside++
+				} else if containsName(externalNames, name) {
+					outside++
 				}
 			}
-			if len(plan[i].Omit) == len(plan[i].Names) && len(plan[i].Names) > 0 {
+			if outside == len(plan[i].Names) && outside > 0 {
 				continue
 			}
 			ready = append(ready, plan[i])
@@ -524,6 +557,11 @@ func Run(opts Options) (returnErr error) {
 			}
 		}
 		jobs = append(jobs, ready...)
+		for _, entry := range external {
+			results.ExternalTests = append(results.ExternalTests, externalTest{
+				ID: entry.id, Disposition: "required_live",
+			})
+		}
 		return ready, nil
 	}
 	var completed []jobResult
@@ -593,6 +631,9 @@ func Run(opts Options) (returnErr error) {
 		if opts.ExactMemorySlots > 0 {
 			timing.CPUs, timing.Swap = item.Job.Mask, item.Swap
 		}
+		if lane := item.Job.lane; lane != nil {
+			timing.Lane, timing.CPUs = lane.ID, lane.CPUs
+		}
 		results.Shards = append(results.Shards, timing)
 		completedJobs[fmt.Sprintf("%s:%d", pkg.ImportPath, item.Job.Index)] = true
 		pkg.Seconds += item.Seconds
@@ -654,6 +695,9 @@ func Run(opts Options) (returnErr error) {
 	}
 	if failed {
 		return fmt.Errorf("one or more packages failed")
+	}
+	if len(results.ExternalTests) != len(liveIDs) {
+		return fmt.Errorf("sealed exact run did not route every manifest live-only ID")
 	}
 	return nil
 }

@@ -38,6 +38,9 @@ type Options struct {
 	RetainExactMemoryEvidence bool
 	ExactReadyFirst           bool
 	BatchBuildOnly            bool
+	SealedPlacement           *SealedPlacement
+	// BeforeSealedQuiet hands off the drained work phase to the sealed caller.
+	BeforeSealedQuiet func(context.Context) error
 	// LightRSSMiB lets a test shard run without a compiler slot when its
 	// package's configured RSS is below this value. It needs MaxSlots. With it,
 	// the Go builds of the test binaries hold no compiler slot either.
@@ -203,6 +206,7 @@ type shardTiming struct {
 	MemoryPeak int64      `json:"memory_peak_bytes"`
 	Light      bool       `json:"light,omitempty"`
 	CPUs       []int      `json:"cpus,omitempty"`
+	Lane       string     `json:"lane,omitempty"`
 	Swap       *scopeSwap `json:"scope_swap,omitempty"`
 }
 
@@ -213,21 +217,27 @@ type scopeSwap struct {
 }
 
 type runResults struct {
-	ExactCPUIdle map[int]float64 `json:"cpu_idle_fraction_during_preparation,omitempty"`
-	Schema       string          `json:"schema"`
-	Started      time.Time       `json:"started"`
-	Seconds      float64         `json:"seconds"`
-	Timeout      string          `json:"timeout"`
-	MaxHeavy     int             `json:"max_heavy"`
-	MaxSlots     int             `json:"max_slots,omitempty"`
-	Outcome      string          `json:"outcome"`
-	Packages     []packageResult `json:"packages"`
-	Shards       []shardTiming   `json:"shards,omitempty"`
-	Pipeline     []pipelineStage `json:"pipeline,omitempty"`
-	Failures     []string        `json:"failures"`
-	MemoryBudget uint64          `json:"memory_budget_bytes"`
+	ExactCPUIdle  map[int]float64 `json:"cpu_idle_fraction_during_preparation,omitempty"`
+	Schema        string          `json:"schema"`
+	Started       time.Time       `json:"started"`
+	Seconds       float64         `json:"seconds"`
+	Timeout       string          `json:"timeout"`
+	MaxHeavy      int             `json:"max_heavy"`
+	MaxSlots      int             `json:"max_slots,omitempty"`
+	Outcome       string          `json:"outcome"`
+	Packages      []packageResult `json:"packages"`
+	Shards        []shardTiming   `json:"shards,omitempty"`
+	Pipeline      []pipelineStage `json:"pipeline,omitempty"`
+	ExternalTests []externalTest  `json:"external_tests,omitempty"`
+	Failures      []string        `json:"failures"`
+	MemoryBudget  uint64          `json:"memory_budget_bytes"`
 
 	ExactMemoryEvidence *MemoryEvidenceFile `json:"exact_memory_evidence,omitempty"`
+}
+
+type externalTest struct {
+	ID          string `json:"id"`
+	Disposition string `json:"disposition"`
 }
 
 type pipelineStage struct {
@@ -238,6 +248,7 @@ type pipelineStage struct {
 	Dispatched    time.Time `json:"dispatched"`
 	Seconds       float64   `json:"seconds"`
 	CPUs          []int     `json:"cpus"`
+	Lane          string    `json:"lane,omitempty"`
 	CompilerSlots int       `json:"compiler_slots"`
 	Error         string    `json:"error,omitempty"`
 }
@@ -269,9 +280,11 @@ type shard struct {
 	ApprovedSkips    []string
 	CPUBudgetSeconds float64
 	Omit             []string
+	External         []string
 	// Light jobs hold no compiler slot; Slots is the count a slot job holds.
 	Light bool
 	Slots int
 	stage pipelineJob
 	meter *packageMeter
+	lane  *SealedLane
 }
