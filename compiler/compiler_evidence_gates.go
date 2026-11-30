@@ -1394,30 +1394,8 @@ func checkAtomicContendedCASLoop(tgt ctarget.Target, iters int) error {
 		}
 		return nil
 	}
-	var counter atomic.Uint64
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for worker := 0; worker < workers; worker++ {
-		go func(worker int) {
-			defer wg.Done()
-			for i := 0; i < iters; i++ {
-				for {
-					old := counter.Load()
-					if counter.CompareAndSwap(old, old+1) {
-						break
-					}
-					atomicStressYield(i, worker)
-				}
-				atomicStressYield(i, worker+17)
-			}
-		}(worker)
-	}
-	wg.Wait()
-	want := uint64(workers * iters)
-	if got := counter.Load(); got != want {
-		return fmt.Errorf("64-bit pointer CAS counter = %d, want %d", got, want)
-	}
-	return nil
+	_, err := runAtomicContendedCAS64(iters)
+	return err
 }
 
 func checkAtomicMessagePassing(tgt ctarget.Target, iters int) error {
@@ -1788,13 +1766,6 @@ func packABA32(ptr uint32, stamp uint32) uint32 {
 
 func packABA64(ptr uint64, stamp uint64) uint64 {
 	return ((stamp & 0xffffffff) << 32) | (ptr & 0xffffffff)
-}
-
-func atomicStressYield(iter int, salt int) {
-	x := uint32(iter*1103515245 + salt*12345 + 0x9e3779b9)
-	if x&7 == 0 {
-		runtime.Gosched()
-	}
 }
 
 func checkAtomicObjectMatrix(tgt ctarget.Target) error {

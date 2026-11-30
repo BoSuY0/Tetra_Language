@@ -28,6 +28,7 @@ type NativeResidentPeakV10c struct {
 	NativeResidentV10c
 	Samples        int
 	Stdout, Stderr []byte
+	terminal       nativeExactTerminalV10c
 }
 
 func nativeSmapsASCIISpaceV10c(ch byte) bool {
@@ -578,6 +579,7 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 		t.Fatal(err)
 	}
 	exit := -1
+	exited := false
 	exitingGroups := make(map[int]bool)
 	simpleImage := true
 	type queuedStop struct {
@@ -605,6 +607,7 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 			}
 		}
 		if tid == process.Pid {
+			exited = terminal.Exited()
 			exit = terminal.ExitStatus()
 			if terminal.Signaled() {
 				exit = -int(terminal.Signal())
@@ -860,6 +863,9 @@ func requireNativeExactRSSV10c(t *testing.T, path string,
 	if peak.Samples < 2 || peak.RSS <= 0 {
 		t.Fatalf("native image had insufficient RSS samples: %d, peak=%d",
 			peak.Samples, peak.RSS)
+	}
+	peak.terminal = nativeExactTerminalV10c{
+		exited: exited, exitCode: exit, selectedPath: path, filteredSameFile: filtered,
 	}
 	t.Logf("exact native smaps Rss=%d Pss=%d AnonHugePages=%d KiB (%d samples)",
 		peak.RSS, peak.PSS, peak.AnonHuge, peak.Samples)

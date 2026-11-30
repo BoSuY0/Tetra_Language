@@ -4,9 +4,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +19,21 @@ import (
 )
 
 const nativeAwaitingValidation = "report bytes observed; suites-only validation not yet confirmed"
+const nativeLaunchBinaryLimit = 64 << 20
+
+type nativeLaunch struct {
+	Status     string                  `json:"status"`
+	Reason     string                  `json:"reason,omitempty"`
+	Argv       []string                `json:"argv,omitempty"`
+	Executable *nativeLaunchExecutable `json:"executable,omitempty"`
+}
+
+type nativeLaunchExecutable struct {
+	Path        string `json:"path"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
+	Observation string `json:"observation"`
+}
 
 func nativeCaptureChild(
 	family testallplan.ChildFamily, triple, suite string,
@@ -28,7 +47,8 @@ func nativeCaptureChild(
 	return testallplan.Child{}, false
 }
 
-func captureNativeTerminal(report string, state captureState, triple, suite, path, exit string,
+func captureNativeTerminal(
+	report string, state captureState, triple, suite, path, exit string, launch []string,
 ) error {
 	family := nestedFamily(state, nestedNativeFamily)
 	child, ok := nativeCaptureChild(family, triple, suite)
@@ -36,8 +56,17 @@ func captureNativeTerminal(report string, state captureState, triple, suite, pat
 	if !ok || err != nil || code < 0 || code > 255 || path != nativeCapturePath(child.Artifact) {
 		return errors.New("native terminal does not match its planned command or file")
 	}
+	if len(launch) != 0 && (child.ID != "native/linux-x64/abi" ||
+		child.Target != "linux-x64" || child.ResultMode != testallplan.ChildNativeReport) {
+		return errors.New("native launch receipt does not match the planned linux-x64 ABI command")
+	}
 	dir := filepath.Join(report, captureDir)
 	record := newNestedRecord(state, family, child)
+	if len(launch) != 0 {
+		record.NativeLaunch = &nativeLaunch{
+			Status: "unavailable", Reason: "no supported native suite report and wait status",
+		}
+	}
 	if code == 126 || code == 127 {
 		record.Reason = "could not establish that the native suite executable started"
 		return captureWrite(dir, nestedRecordFile(child), record)
@@ -67,7 +96,57 @@ func captureNativeTerminal(report string, state captureState, triple, suite, pat
 			}
 		}
 	}
+	if record.NativeLaunch != nil && record.Artifact != nil {
+		record.NativeLaunch = observeNativeABILaunch(launch)
+	}
 	return captureWrite(dir, nestedRecordFile(child), record)
+}
+
+func observeNativeABILaunch(launch []string) *nativeLaunch {
+	result := &nativeLaunch{Status: "unavailable", Reason: "unrecognized x64 ABI launch arguments"}
+	if len(launch) != 7 || (launch[0] != "--launch-fd" && launch[0] != "--launch-unavailable") ||
+		!slices.Equal(launch[2:], []string{"test", "--target", "x64", "--abi", "--report=json"}) {
+		return result
+	}
+	result.Argv = launch[1:]
+	result.Reason = "opened executable identity unavailable"
+	path := result.Argv[0]
+	if launch[0] != "--launch-fd" || !filepath.IsAbs(path) {
+		return result
+	}
+	file := os.NewFile(3, "observed-native-executable")
+	if file == nil {
+		return result
+	}
+	defer file.Close()
+	before, err := file.Stat()
+	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 ||
+		before.Size() > nativeLaunchBinaryLimit {
+		return result
+	}
+	current, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, current) {
+		return result
+	}
+	hash := sha256.New()
+	count, err := io.Copy(hash, io.LimitReader(file, nativeLaunchBinaryLimit+1))
+	if err != nil || count != before.Size() {
+		return result
+	}
+	after, err := file.Stat()
+	current, pathErr := os.Stat(path)
+	if err != nil || pathErr != nil || !os.SameFile(before, after) ||
+		!os.SameFile(after, current) || after.Size() != count ||
+		after.ModTime() != before.ModTime() || current.Size() != count ||
+		current.ModTime() != after.ModTime() {
+		return result
+	}
+	result.Status, result.Reason = "observed", ""
+	result.Executable = &nativeLaunchExecutable{
+		Path: path, Size: count, SHA256: fmt.Sprintf("%x", hash.Sum(nil)),
+		Observation: "opened-before-launch-hashed-after-wait",
+	}
+	return result
 }
 
 func nativeReportOutcome(raw []byte, target string) string {

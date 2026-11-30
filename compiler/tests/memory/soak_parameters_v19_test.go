@@ -78,13 +78,14 @@ func soakResidentLimitV19(historical int64) int64 {
 	return soakResidentKiBV19
 }
 
-func runTieredSoakRSSV19(t *testing.T, name, path string, virtualKB, residentKB int64) {
+func runTieredSoakRSSV19(t *testing.T, name, path string, virtualKB, residentKB int64, receiptArgs ...string) {
 	t.Helper()
 	switch tier := os.Getenv("TETRA_MEMORY_SOAK_TIER"); tier {
 	case "":
 		t.Log("soak tier=historical rounds=2000000 observer=exact")
 	case "short":
 		t.Log("soak tier=short rounds=200000 observer=exact")
+		receiptArgs = nil
 	case "light":
 		t.Log("soak tier=light rounds=200000 observer=live_count+VmHWM")
 		nativeSoakV13(t, func() {
@@ -94,7 +95,7 @@ func runTieredSoakRSSV19(t *testing.T, name, path string, virtualKB, residentKB 
 	default:
 		t.Fatalf("unknown TETRA_MEMORY_SOAK_TIER %q", tier)
 	}
-	runSoakRSSV13(t, name, path, virtualKB, residentKB)
+	runSoakRSSV13(t, name, path, virtualKB, residentKB, receiptArgs...)
 }
 
 func TestSoakRoundsV19(t *testing.T) {
