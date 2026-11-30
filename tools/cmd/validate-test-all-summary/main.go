@@ -54,6 +54,21 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "read-branch-arm-memory" {
 		os.Exit(runBranchArmMemoryOriginal(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-go-cgo-v5" {
+		os.Exit(runLocalGoCGOV5(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-native-v4" {
+		os.Exit(runLocalNativeV4(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-direct-named-go" {
+		os.Exit(runLocalDirectNamedGo(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-go-test-edge" {
+		os.Exit(runLocalGoTestEdge(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "read-local-flow-only" {
+		os.Exit(runLocalFlowOnly(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var summaryPath string
 	var reportDir string
 	var format string

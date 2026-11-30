@@ -3,28 +3,21 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 
-	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/verify/flowresult"
 	verifyfull "tetra_language/tools/internal/verify/full"
 )
 
-const flowDataManifestSchema = "tetra.verify.flow-data-manifest.v1"
+const flowDataManifestSchema = flowresult.ManifestSchema
 
 var flowDataRoots = [...]string{"examples", "lib", "__rt", "compiler/selfhostrt"}
 
-type flowDataManifest struct {
-	Schema    string                 `json:"schema"`
-	Candidate string                 `json:"candidate"`
-	Tree      string                 `json:"tree"`
-	Entries   []verifyfull.TreeEntry `json:"entries"`
-}
+type flowDataManifest flowresult.Manifest
 
 func verifyFlowDataManifest(ctx context.Context, repo, candidate, tree, pin string, raw []byte) error {
 	manifest, err := decodeFlowDataManifest(candidate, tree, pin, raw)
@@ -70,23 +63,8 @@ func verifyFlowDataManifest(ctx context.Context, repo, candidate, tree, pin stri
 }
 
 func decodeFlowDataManifest(candidate, tree, pin string, raw []byte) (flowDataManifest, error) {
-	var manifest flowDataManifest
-	limits := strictjson.DefaultLimits()
-	if !fullObjectID.MatchString(candidate) || !fullObjectID.MatchString(tree) ||
-		len(candidate) != len(tree) || len(raw) > limits.MaxInputBytes ||
-		fmt.Sprintf("%x", sha256.Sum256(raw)) != pin {
-		return manifest, errors.New("Flow manifest requires exact candidate, tree and independently matched digest")
-	}
-	if err := strictjson.Decode(raw, &manifest, limits); err != nil {
-		return manifest, err
-	}
-	canonical, err := json.Marshal(manifest)
-	if err != nil || !bytes.Equal(raw, append(canonical, '\n')) ||
-		manifest.Schema != flowDataManifestSchema || manifest.Candidate != candidate ||
-		manifest.Tree != tree || manifest.Entries == nil {
-		return manifest, errors.New("Flow manifest is not canonical for the expected candidate tree")
-	}
-	return manifest, nil
+	manifest, err := flowresult.DecodeManifest(candidate, tree, pin, raw)
+	return flowDataManifest(manifest), err
 }
 
 func (manifest flowDataManifest) match(subtrees map[string][]verifyfull.TreeEntry) error {

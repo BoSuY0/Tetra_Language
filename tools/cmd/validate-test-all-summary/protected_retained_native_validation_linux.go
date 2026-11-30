@@ -30,6 +30,11 @@ type retainedNativeValidationPayload struct {
 	EarlyReceipt retainedOriginalRef `json:"early_receipt"`
 }
 
+type retainedNativeValidationMember struct {
+	ID, Leaf, Early string
+	Child           testallplan.Child
+}
+
 func (index retainedIndexV1) validOriginalSections() bool {
 	if (index.Schema == retainedIndexV5Schema) != (index.CGOOriginals != nil) {
 		return false
@@ -90,11 +95,7 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 		return
 	}
 	result.gaps = append(result.gaps, group.Gaps...)
-	type member struct {
-		ID, Leaf, Early string
-		Child           testallplan.Child
-	}
-	members := []member{{ID: nativeTargetsID, Leaf: nativeTargetsFile, Early: nativeTargetsRecordFile}}
+	members := []retainedNativeValidationMember{{ID: nativeTargetsID, Leaf: nativeTargetsFile, Early: nativeTargetsRecordFile}}
 	for _, arch := range []string{"x86", "x64", "x32"} {
 		for _, suite := range []string{"abi", "atomic-stress", "fuzz"} {
 			child, ok := nativeCaptureChild(family, arch, suite)
@@ -105,7 +106,7 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 				gap("missing independent policy for a planned native suite")
 				return
 			}
-			members = append(members, member{child.ID, child.Artifact, nestedRecordFile(child), child})
+			members = append(members, retainedNativeValidationMember{child.ID, child.Artifact, nestedRecordFile(child), child})
 		}
 	}
 	indexedComplete := group.Receipt.StoredAs != ""
@@ -126,19 +127,28 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 		gap("indexed storage state does not match its references")
 		return
 	}
+	state := captureState{Plan: plan.Plan, PlanSHA: binding.PlanSHA256, Nested: &plan.NestedInventory}
+	if verifyRetainedNativeValidationStorage(state, family, abi, group, members, read, gap) {
+		result.gaps = append(result.gaps, retainedNativeValidationObserved)
+	}
+}
+
+func verifyRetainedNativeValidationStorage(state captureState, family testallplan.ChildFamily,
+	abi retainedIndexUnit, group retainedNativeValidation, members []retainedNativeValidationMember,
+	read func(retainedOriginalRef) ([]byte, bool), gap func(string),
+) bool {
 	raw, ok := read(group.Receipt)
 	var receipt nativeValidationReceipt
-	state := captureState{Plan: plan.Plan, PlanSHA: binding.PlanSHA256, Nested: &plan.NestedInventory}
 	limits := strictjson.DefaultLimits()
 	if !ok {
 		gap("exact validator receipt unavailable (" + group.Receipt.Missing + ")")
-		return
+		return false
 	}
 	if strictjson.Decode(raw, &receipt, limits) != nil || receipt.nativeValidationContext != nativeContext(state, family) ||
 		receipt.ExitCode == nil || group.LauncherExit == nil || *receipt.ExitCode != *group.LauncherExit ||
 		len(receipt.Payloads) != len(group.Payloads) {
 		gap("original validator receipt does not match the pinned attempt and group")
-		return
+		return false
 	}
 	payloads := make(map[string]nativeValidationPayload)
 	descriptors, fdSeen := map[string]string{}, map[string]bool{}
@@ -148,7 +158,7 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 		if !valid || payload.ID == "" || descriptors[payload.ID] != "" || fdSeen[payload.SnapshotPath] ||
 			(owner != "" && owner != pid) || !protectedSHA256(payload.SHA256) {
 			gap("original validator receipt has unbound payload descriptors")
-			return
+			return false
 		}
 		owner, fdSeen[payload.SnapshotPath] = pid, true
 		payloads[payload.ID], descriptors[payload.ID] = payload, payload.SnapshotPath
@@ -156,12 +166,12 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 	for _, item := range group.Payloads {
 		if payloads[item.ID].nestedArtifact != (nestedArtifact{Path: item.Payload.Name, SHA256: item.Payload.SHA256}) {
 			gap("original validator receipt does not match the indexed payload roster")
-			return
+			return false
 		}
 	}
 	if !slices.Equal(receipt.Argv, nativeValidatorArgv(descriptors)) {
 		gap("original validator argv is not the modeled suites-only invocation")
-		return
+		return false
 	}
 
 	complete := true
@@ -207,7 +217,5 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 		gap(item.ID + " early original does not bind the exact attempt and payload")
 		complete = false
 	}
-	if complete {
-		result.gaps = append(result.gaps, retainedNativeValidationObserved)
-	}
+	return complete
 }
