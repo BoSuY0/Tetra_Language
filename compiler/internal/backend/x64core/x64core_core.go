@@ -15,7 +15,10 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
 	machinebounds "tetra_language/compiler/internal/machine/bounds"
+	ssapass "tetra_language/compiler/internal/opt/ssa"
+	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/ssair"
 )
 
 // ---- allocation_loop_register.go ----
@@ -730,6 +733,15 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if _, err := opt.EffectiveTargetFeatures(); err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
 		}
+		program, err := plir.NativeFromLegalized(fn)
+		if err != nil {
+			return err
+		}
+		ssa := ssair.NativeFromPLIR(program)
+		if err := ssapass.Prepare(&ssa); err != nil {
+			return err
+		}
+		body := machine.NativeFromSSA(ssa)
 		if fn.CExportTarget != "" {
 			return emitCExport(e, abi, opt, fn, callPatches)
 		}
@@ -1453,8 +1465,15 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			e.MovMem64RbpDispImm(functionTempRegionSizeOffset, 0)
 		}
 
-		for instrIndex := 0; instrIndex < len(fn.Instrs); instrIndex++ {
-			instr := fn.Instrs[instrIndex]
+		block := 0
+		for instrIndex := 0; instrIndex < len(body.Ops); instrIndex++ {
+			for instrIndex >= body.Blocks[block].End {
+				block++
+			}
+			if instrIndex == body.Blocks[block].Start {
+				stackDepth = body.Blocks[block].StackIn
+			}
+			instr := *body.Ops[instrIndex].Encoding
 			if err := ir.ValidateCollectionNestedInstructionV7(instr, fn.LocalSlots); err != nil {
 				return err
 			}

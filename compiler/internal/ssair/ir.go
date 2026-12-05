@@ -15,11 +15,24 @@ type Type string
 
 const (
 	TypeVoid   Type = "void"
+	TypeI8     Type = "i8"
+	TypeI16    Type = "i16"
 	TypeI32    Type = "i32"
+	TypeI64    Type = "i64"
+	TypeU8     Type = "u8"
+	TypeU16    Type = "u16"
+	TypeU32    Type = "u32"
+	TypeU64    Type = "u64"
+	TypeF32    Type = "f32"
+	TypeF64    Type = "f64"
+	TypeChar   Type = "char"
 	TypeBool   Type = "bool"
 	TypePtr    Type = "ptr"
 	TypeEffect Type = "effect"
 	TypeString Type = "string"
+	// TypeSlot is an unclassified ABI slot, not an i32. An aggregate can
+	// occupy several slots that have different representations.
+	TypeSlot Type = "slot"
 )
 
 type ValueID string

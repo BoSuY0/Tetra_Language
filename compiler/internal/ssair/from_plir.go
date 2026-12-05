@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/scalar"
 )
 
 func BuildFromProgramIR(prog *plir.Program) (*Program, error) {
@@ -155,22 +156,27 @@ func valueIDs(values []string) []ValueID {
 }
 
 func typeFromProgramIR(typ string) Type {
-	switch strings.ToLower(strings.TrimSpace(typ)) {
+	typ = strings.TrimSpace(typ)
+	switch strings.ToLower(typ) {
 	case "", "void":
 		return TypeVoid
 	case "int", "i32":
 		return TypeI32
 	case "bool":
 		return TypeBool
-	case "ptr", "rawptr", "rawptr<u8>":
+	case "ptr", "rawptr":
 		return TypePtr
 	case "string":
 		return TypeString
 	default:
-		if strings.HasPrefix(strings.ToLower(typ), "[]") {
+		if kind := scalar.Lookup(strings.ToLower(typ)); kind != scalar.Invalid {
+			return Type(kind.String())
+		}
+		if strings.HasPrefix(strings.ToLower(typ), "rawptr<") {
 			return TypePtr
 		}
-		return TypeI32
+		// Preserve the identity of a named aggregate, array, or sum type.
+		return Type(typ)
 	}
 }
 

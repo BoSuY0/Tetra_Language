@@ -2207,6 +2207,7 @@ func TestObjectEmitSharedLiteralAddsDataRelocArtifacts(t *testing.T) {
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRStrLit, Str: []byte("shared-data")},
+			{Kind: ir.IRWrite},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRReturn},
 		},
