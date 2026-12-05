@@ -5,7 +5,8 @@ CI-facing entrypoints live here.
 Pushes and pull requests run the Linux bootstrap, native smoke suite, a copied
 CLI outside the checkout, and frontend and CLI tests. The two slow Surface
 fixtures run in the full CLI suite at night. The nightly workflow also runs the
-full compiler, memory, and semantics packages. The other jobs remain manual.
+full compiler, memory, semantics, and v1.0 release test packages.
+The other jobs remain manual.
 
 Run `bash scripts/ci/standalone-cli.sh ./tetra` after bootstrap to compile and
 run the standalone programs. Run `bash scripts/ci/check-new-file-names.sh`
@@ -37,6 +38,13 @@ without that cache. CI and release runs request fresh tests. Set
 `TETRA_GO_SHARDS=0` for the unsharded Go command. Both modes cover the four
 workspace modules. An observed run keeps its existing fresh command and
 defaults to unsharded execution.
+
+The seccomp compiler test checks all projected rows and 4,096 deterministic
+differential records per program by default. Set
+`TETRA_EXHAUSTIVE_SECCOMP_ORACLE=1` to run the independent 1,048,576-record
+campaign and check the full verification receipt. Nightly CI and the v1.0
+release gate set this flag. The verification command still requires the full
+campaign to produce a receipt.
 
 The canonical script allows 16 jobs, of which at most three hold compiler
 slots. The standalone runner defaults to four jobs and keeps a 3 GiB memory

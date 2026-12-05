@@ -93,7 +93,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [./compiler/tests/memory, ./compiler/tests/semantics, ./compiler, ./cli/...]
+        package:
+          - ./compiler/tests/memory
+          - ./compiler/tests/semantics
+          - ./compiler
+          - ./cli/...
+          - ./tools/scriptstest/release_v10
     env:
       CGO_ENABLED: "0"
       GOAMD64: v1
@@ -113,6 +118,7 @@ jobs:
         env:
           GO_PACKAGE: ${{ matrix.package }}
           TETRA_MEMORY_SOAK_TIER: full
+          TETRA_EXHAUSTIVE_SECCOMP_ORACLE: "1"
         run: |
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           go test "$GO_PACKAGE" -p=4 -count=1 -timeout=3h

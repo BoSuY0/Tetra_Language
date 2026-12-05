@@ -590,6 +590,7 @@ run_step "go test packages" env \
   -u TETRA_TEST_ALL_RELEASE_VERSION \
   -u TETRA_TEST_ALL_RELEASE_ARTIFACT \
   TETRA_MEMORY_SOAK_TIER=full \
+  TETRA_EXHAUSTIVE_SECCOMP_ORACLE=1 \
   go test ./compiler/... ./cli/... ./tools/... -count=1
 run_step "full stabilization wrapper" env \
   -u TETRA_SECURITY_REVIEW_SIGNOFF \

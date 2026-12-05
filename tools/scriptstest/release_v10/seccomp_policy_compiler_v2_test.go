@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -857,6 +858,7 @@ func seccompV2Bundle(t *testing.T) (*seccompc.Template, []byte, *seccompc.Bundle
 }
 
 func TestSeccompPolicyCompilerV2(t *testing.T) {
+	const sampleRecords = 4096
 	root := repoRoot(t)
 	template, templateRaw, bundle := seccompV2Bundle(t)
 	temporary := t.TempDir()
@@ -895,7 +897,7 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 		"--object-dir", objectDirectory,
 		"--resolved", resolvedDirectory,
 		"--template", templatePath,
-		"--structural", "--semantic", "--differential-records", "128",
+		"--structural", "--semantic", "--differential-records", strconv.Itoa(sampleRecords),
 	)
 	command.Dir = root
 	command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONHASHSEED=0", "LC_ALL=C", "LANG=C"}
@@ -913,14 +915,23 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 		t.Fatalf("decode oracle output: %v\n%s", err, output)
 	}
 	if result.Status != "PASS" || result.MaterializedProgramCount != 32 ||
-		result.ProjectedRowsPerProgram != 65_536 || result.DifferentialRowsPerProgram != 128 {
+		result.ProjectedRowsPerProgram != 65_536 || result.DifferentialRowsPerProgram != sampleRecords {
 		t.Fatalf("oracle result mismatch: %+v", result)
+	}
+
+	compiler := filepath.Join(temporary, "compile-seccomp-policy")
+	command = exec.Command(
+		"go", "build", "-buildvcs=false", "-o", compiler, "./tools/cmd/compile-seccomp-policy",
+	)
+	command.Dir = root
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("build compiler CLI: %v\n%s", err, output)
 	}
 
 	cliObjects := filepath.Join(temporary, "cli-objects")
 	cliReceipt := filepath.Join(temporary, "cli-receipt.json")
 	command = exec.Command(
-		"go", "run", "-buildvcs=false", "./tools/cmd/compile-seccomp-policy", "compile",
+		compiler, "compile",
 		"--template", templatePath, "--object-dir", cliObjects, "--receipt", cliReceipt,
 	)
 	command.Dir = root
@@ -966,17 +977,48 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 	if _, err := os.Lstat(finalReceipt); !os.IsNotExist(err) {
 		t.Fatalf("rejected symbolic final left output: %v", err)
 	}
-	verifyOutput := filepath.Join(temporary, "verify-output")
-	command = exec.Command(
-		"go", "run", "-buildvcs=false", "./tools/cmd/compile-seccomp-policy", "verify",
-		"--template", templatePath, "--variants", "0,1,2,3,4,5,6,7",
-		"--oracle", "scripts/release/v1_0/verify-seccomp-program-v2.py", "--out", verifyOutput,
+	oracle := "scripts/release/v1_0/verify-seccomp-program-v2.py"
+	t.Run("sample-cannot-authorize-verified-receipt", func(t *testing.T) {
+		// Replay the real sampled result to test the CLI's campaign-size check.
+		// A successful sample must not produce an authoritative receipt.
+		bounded := filepath.Join(temporary, "bounded-oracle.py")
+		source := "print(" + strconv.Quote(string(bytes.TrimSpace(output))) + ")\n"
+		if err := os.WriteFile(bounded, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		outDir := filepath.Join(temporary, "rejected-verification")
+		output, err := runSeccompVerifyCLI(compiler, root, templatePath, bounded, outDir)
+		if err == nil || !bytes.Contains(output, []byte("lacks a complete bounded campaign")) {
+			t.Fatalf("expected incomplete campaign refusal: %v\n%s", err, output)
+		}
+		if _, err := os.Lstat(outDir); !os.IsNotExist(err) {
+			t.Fatalf("incomplete campaign left verification output: %v", err)
+		}
+	})
+	if os.Getenv("TETRA_EXHAUSTIVE_SECCOMP_ORACLE") != "1" {
+		return
+	}
+	t.Run("exhaustive", func(t *testing.T) {
+		verifyOutput := filepath.Join(temporary, "verify-output")
+		output, err := runSeccompVerifyCLI(compiler, root, templatePath, oracle, verifyOutput)
+		if err != nil {
+			t.Fatalf("compiler full verification: %v\n%s", err, output)
+		}
+		assertSeccompExhaustiveReceipt(t, root, temporary, verifyOutput)
+	})
+}
+
+func runSeccompVerifyCLI(compiler, root, template, oracle, outDir string) ([]byte, error) {
+	command := exec.Command(
+		compiler, "verify", "--template", template, "--variants", "0,1,2,3,4,5,6,7",
+		"--oracle", oracle, "--out", outDir,
 	)
 	command.Dir = root
-	command.Env = os.Environ()
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("compiler full verification: %v\n%s", err, output)
-	}
+	return command.CombinedOutput()
+}
+
+func assertSeccompExhaustiveReceipt(t *testing.T, root, temporary, verifyOutput string) {
+	t.Helper()
 	verificationReceipt, err := os.ReadFile(filepath.Join(verifyOutput, "verify-receipt.json"))
 	if err != nil || !bytes.Contains(verificationReceipt, []byte(`"status":"SYMBOLIC_PASS"`)) ||
 		!bytes.Contains(

@@ -94,6 +94,7 @@ class WorkflowContractTests(unittest.TestCase):
                     self.assertEqual(job["if"], "github.event_name == 'schedule'")
                     step = next(s for s in job["steps"] if s.get("name") == "Run full package tests")
                     self.assertEqual(step["env"]["TETRA_MEMORY_SOAK_TIER"], "full")
+                    self.assertEqual(step["env"]["TETRA_EXHAUSTIVE_SECCOMP_ORACLE"], "1")
                     self.assertEqual(
                         set(job["strategy"]["matrix"]["package"]),
                         {
@@ -101,6 +102,7 @@ class WorkflowContractTests(unittest.TestCase):
                             "./compiler/tests/semantics",
                             "./compiler",
                             "./cli/...",
+                            "./tools/scriptstest/release_v10",
                         },
                     )
                 else:

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"tetra_language/tools/internal/tracetest"
 )
 
 func TestTraceIsolationRuntimeActiveAuthority(t *testing.T) {
@@ -302,14 +304,6 @@ func TestTraceIsolationRuntimeProducerOverlayCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goTool, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gccTool, err := exec.LookPath("gcc")
-	if err != nil {
-		t.Fatal(err)
-	}
 	cpioTool, err := exec.LookPath("cpio")
 	if err != nil {
 		t.Fatal(err)
@@ -323,76 +317,37 @@ func TestTraceIsolationRuntimeProducerOverlayCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	overlays := make([][]byte, 0, 2)
-	cache := filepath.Join(t.TempDir(), "go-cache")
+	guestSource := filepath.Join(repository, runtimeGuestSourcePath)
+	roleSource := filepath.Join(repository, runtimeRoleSourcePath)
 	for pass := 0; pass < 2; pass++ {
 		root := t.TempDir()
 		runtimeRoot := filepath.Join(root, "runtime")
 		if err := os.Mkdir(runtimeRoot, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		controller := filepath.Join(runtimeRoot, "init")
-		command := exec.Command(
-			goTool,
-			"build",
-			"-buildvcs=false",
-			"-trimpath",
-			"-ldflags=-buildid=",
-			"-o",
-			controller,
-			filepath.Join(repository, runtimeGuestSourcePath),
-		)
-		command.Dir = repository
-		command.Env = append(
-			os.Environ(),
-			"CGO_ENABLED=0",
-			"GOOS=linux",
-			"GOARCH=amd64",
-			"GOCACHE="+cache,
-		)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("build controller %d: %v\n%s", pass+1, err, output)
-		}
-		for role := 1; role <= 6; role++ {
-			roleText := strconv.Itoa(role)
-			outputPath := filepath.Join(runtimeRoot, "role-"+roleText)
-			command := exec.Command(
-				gccTool,
-				"-Wall",
-				"-Wextra",
-				"-Werror",
-				"-nostdlib",
-				"-static-pie",
-				"-fPIE",
-				"-fno-ident",
-				"-fno-stack-protector",
-				"-frandom-seed=tetra-trace-role-"+roleText,
-				"-Wl,--build-id=none,-z,noexecstack,-e,_start",
-				"-DTETRA_TRACE_ROLE="+roleText,
-				filepath.Join(repository, runtimeRoleSourcePath),
-				"-o",
-				outputPath,
-			)
-			command.Env = append(os.Environ(), "LC_ALL=C", "SOURCE_DATE_EPOCH=0")
-			if output, err := command.CombinedOutput(); err != nil {
-				t.Fatalf("build role %d/%d: %v\n%s", pass+1, role, err, output)
+		for _, dir := range []string{root, runtimeRoot} {
+			if err := os.Chmod(dir, 0o755); err != nil {
+				t.Fatal(err)
 			}
+		}
+		controller := filepath.Join(runtimeRoot, "init")
+		if err := tracetest.BuildGuest(t.Context(), repository, guestSource, controller); err != nil {
+			t.Fatalf("build controller %d: %v", pass+1, err)
+		}
+		roles, err := tracetest.BuildRoles(t.Context(), repository, roleSource, runtimeRoot)
+		if err != nil {
+			t.Fatalf("build roles pass %d: %v", pass+1, err)
 		}
 		if err := os.Chmod(controller, 0o555); err != nil {
 			t.Fatal(err)
 		}
-		for role := 1; role <= 6; role++ {
-			if err := os.Chmod(filepath.Join(runtimeRoot, "role-"+strconv.Itoa(role)), 0o555); err != nil {
+		for _, role := range roles {
+			if err := os.Chmod(role, 0o555); err != nil {
 				t.Fatal(err)
 			}
 		}
 		epoch := time.Unix(0, 0)
-		for _, path := range append([]string{root, runtimeRoot, controller}, func() []string {
-			paths := make([]string, 0, 6)
-			for role := 1; role <= 6; role++ {
-				paths = append(paths, filepath.Join(runtimeRoot, "role-"+strconv.Itoa(role)))
-			}
-			return paths
-		}()...) {
+		for _, path := range append([]string{root, runtimeRoot, controller}, roles...) {
 			if err := os.Chtimes(path, epoch, epoch); err != nil {
 				t.Fatal(err)
 			}

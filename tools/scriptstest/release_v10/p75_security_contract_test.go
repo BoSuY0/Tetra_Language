@@ -487,6 +487,7 @@ func replaceP75AuthorityTag(
 }
 
 func TestP75FourLineAuthorityTagMutationCorpus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func([]byte, string, string) []byte
@@ -542,6 +543,7 @@ func TestP75FourLineAuthorityTagMutationCorpus(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			relative, tag, entryID, digest := p75AuthorityTagFixture(t, root)
 			replaceP75AuthorityTag(
@@ -557,6 +559,7 @@ func TestP75FourLineAuthorityTagMutationCorpus(t *testing.T) {
 
 	for _, name := range []string{"duplicate", "mixed legacy"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			relative, tag, entryID, digest := p75AuthorityTagFixture(t, root)
 			path := filepath.Join(root, filepath.FromSlash(relative))
@@ -622,6 +625,7 @@ func mutateP75ProjectionRow(
 }
 
 func TestP75SecurityAuthorityGraphArchitectureOnly(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	reportMap, out, err := runP75Validator(t, root)
 	if err != nil {
@@ -683,6 +687,7 @@ func TestP75SecurityAuthorityGraphArchitectureOnly(t *testing.T) {
 }
 
 func TestP75P207CanonicalGraphValue(t *testing.T) {
+	t.Parallel()
 	canonical, digest := p75CanonicalGraphValue(t, repoRoot(t))
 	if len(canonical) != 9804 {
 		t.Fatalf("canonical graph value bytes = %d, want 9804", len(canonical))
@@ -693,6 +698,7 @@ func TestP75P207CanonicalGraphValue(t *testing.T) {
 }
 
 func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		current     [2]string
@@ -762,6 +768,7 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			for index := range test.current {
 				mutateP75File(
@@ -778,7 +785,9 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 }
 
 func TestP75P207SwappedNodeMarkerAndStaleParentReject(t *testing.T) {
+	t.Parallel()
 	t.Run("swapped_graph_contract_marker", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		mutateP75File(
 			t,
@@ -790,6 +799,7 @@ func TestP75P207SwappedNodeMarkerAndStaleParentReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A206_PROJECTION_MISMATCH")
 	})
 	t.Run("swapped_node_marker", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		graph.Nodes[0].Marker, graph.Nodes[1].Marker =
@@ -798,6 +808,7 @@ func TestP75P207SwappedNodeMarkerAndStaleParentReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A203_INVENTORY_MISMATCH")
 	})
 	t.Run("stale_parent", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		nodes := make(map[string]p75AuthorityNode, len(graph.Nodes))
@@ -821,6 +832,7 @@ func TestP75P207SwappedNodeMarkerAndStaleParentReject(t *testing.T) {
 }
 
 func TestP75MixedAuthorityRegistryGenerationRejects(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	path := filepath.Join(
 		root,
@@ -859,6 +871,7 @@ func TestP75MixedAuthorityRegistryGenerationRejects(t *testing.T) {
 }
 
 func TestP75EquivalentCopiesProduceSameReport(t *testing.T) {
+	t.Parallel()
 	firstRoot := buildP75SecurityFixture(t)
 	secondRoot := buildP75SecurityFixture(t)
 	_, first, firstErr := runP75Validator(t, firstRoot)
@@ -879,6 +892,7 @@ func TestP75EquivalentCopiesProduceSameReport(t *testing.T) {
 }
 
 func TestP75DocumentedRepoOptionWorks(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	cmd := exec.Command(
 		"python3",
@@ -901,6 +915,7 @@ func TestP75DocumentedRepoOptionWorks(t *testing.T) {
 }
 
 func TestP75UnknownOptionIsCanonicalFailure(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	report := requireP75Failure(
 		t,
@@ -914,6 +929,7 @@ func TestP75UnknownOptionIsCanonicalFailure(t *testing.T) {
 }
 
 func TestP75InternalFailureIsNonLeakingAndNeverPublishes(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	secret := "P75_SECRET_/private/validator/source"
 	mutateP75File(
@@ -982,10 +998,12 @@ func TestP75CurrentRepositoryRequiresFinalOwnerDAG(t *testing.T) {
 }
 
 func TestP75EveryNodeGraphFieldMutationRejects(t *testing.T) {
+	t.Parallel()
 	base := readP75Graph(t, repoRoot(t))
 	for index, node := range base.Nodes {
 		for _, field := range []string{"bytes", "digest", "marker"} {
 			t.Run(node.ID+"_"+field, func(t *testing.T) {
+				t.Parallel()
 				root := buildP75SecurityFixture(t)
 				graph := readP75Graph(t, root)
 				switch field {
@@ -1007,6 +1025,7 @@ func TestP75EveryNodeGraphFieldMutationRejects(t *testing.T) {
 }
 
 func TestP75GraphCardinalityAndOrderRejects(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*p75AuthorityGraph)
@@ -1044,6 +1063,7 @@ func TestP75GraphCardinalityAndOrderRejects(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			graph := readP75Graph(t, root)
 			test.mutate(&graph)
@@ -1054,6 +1074,7 @@ func TestP75GraphCardinalityAndOrderRejects(t *testing.T) {
 }
 
 func TestP75AuthorityGraphCycleRejects(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	graph := readP75Graph(t, root)
 	graph.Edges[len(graph.Edges)-1] = p75AuthorityEdge{
@@ -1072,9 +1093,11 @@ func TestP75AuthorityGraphCycleRejects(t *testing.T) {
 }
 
 func TestP75EverySourceProjectionAndMarkerMutationRejects(t *testing.T) {
+	t.Parallel()
 	base := readP75Graph(t, repoRoot(t))
 	for _, node := range base.Nodes {
 		t.Run(node.ID+"_projection", func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			opener := "<!-- BEGIN " + node.Marker + " -->\n" +
 				"\x60\x60\x60text\n"
@@ -1084,6 +1107,7 @@ func TestP75EverySourceProjectionAndMarkerMutationRejects(t *testing.T) {
 			)
 		})
 		t.Run(node.ID+"_marker", func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			mutateP75File(
 				t,
@@ -1100,6 +1124,7 @@ func TestP75EverySourceProjectionAndMarkerMutationRejects(t *testing.T) {
 }
 
 func TestP75ProjectionFramingAndParentSetRejects(t *testing.T) {
+	t.Parallel()
 	base := readP75Graph(t, repoRoot(t))
 	nodeByID := map[string]p75AuthorityNode{}
 	for _, node := range base.Nodes {
@@ -1112,6 +1137,7 @@ func TestP75ProjectionFramingAndParentSetRejects(t *testing.T) {
 		".projection_sha256=" + producer.ProjectionSHA256
 
 	t.Run("duplicate_marker", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		opener := "<!-- BEGIN " + consumer.Marker + " -->\n" +
 			"\x60\x60\x60text\n"
@@ -1119,11 +1145,13 @@ func TestP75ProjectionFramingAndParentSetRejects(t *testing.T) {
 		requireP75Failure(t, root, "P75A206_PROJECTION_MISMATCH")
 	})
 	t.Run("missing_parent", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		mutateP75File(t, root, consumer.Path, parentRow, "not_"+parentRow)
 		requireP75Failure(t, root, "P75A207_PARENT_MISMATCH")
 	})
 	t.Run("extra_parent", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		extra := "parent.UNDECLARED.projection_sha256=" +
 			strings.Repeat("0", 64) + "\n"
@@ -1133,6 +1161,7 @@ func TestP75ProjectionFramingAndParentSetRejects(t *testing.T) {
 }
 
 func TestP75EveryParentDigestMutationRejects(t *testing.T) {
+	t.Parallel()
 	base := readP75Graph(t, repoRoot(t))
 	nodeByID := map[string]p75AuthorityNode{}
 	for _, node := range base.Nodes {
@@ -1141,6 +1170,7 @@ func TestP75EveryParentDigestMutationRejects(t *testing.T) {
 	for _, edge := range base.Edges {
 		name := edge.Producer + "_to_" + edge.Consumer
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			producer := nodeByID[edge.Producer]
 			consumer := nodeByID[edge.Consumer]
@@ -1155,11 +1185,13 @@ func TestP75EveryParentDigestMutationRejects(t *testing.T) {
 }
 
 func TestP75EveryEdgeAndOwnerOrdinalMutationRejects(t *testing.T) {
+	t.Parallel()
 	base := readP75Graph(t, repoRoot(t))
 	for index, edge := range base.Edges {
 		t.Run(
 			fmt.Sprintf("edge_%02d_%s", index, edge.Purpose),
 			func(t *testing.T) {
+				t.Parallel()
 				root := buildP75SecurityFixture(t)
 				graph := readP75Graph(t, root)
 				graph.Edges = append(
@@ -1175,6 +1207,7 @@ func TestP75EveryEdgeAndOwnerOrdinalMutationRejects(t *testing.T) {
 	}
 	for index, node := range base.Nodes {
 		t.Run("ordinal_"+node.ID, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			graph := readP75Graph(t, root)
 			graph.Nodes[index].OwnerOutputOrdinal++
@@ -1197,7 +1230,9 @@ func TestP75EveryEdgeAndOwnerOrdinalMutationRejects(t *testing.T) {
 }
 
 func TestP75OwnerForwardAndTaskCycleReject(t *testing.T) {
+	t.Parallel()
 	t.Run("owner_forward", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		path := filepath.Join(root, filepath.FromSlash(p75TaskGraphPath))
 		raw, err := os.ReadFile(path)
@@ -1219,6 +1254,7 @@ func TestP75OwnerForwardAndTaskCycleReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A209_OWNER_FORWARD")
 	})
 	t.Run("task_cycle", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		path := filepath.Join(root, filepath.FromSlash(p75TaskGraphPath))
 		raw, err := os.ReadFile(path)
@@ -1242,8 +1278,10 @@ func TestP75OwnerForwardAndTaskCycleReject(t *testing.T) {
 }
 
 func TestP75TaskGraphIdentityRejects(t *testing.T) {
+	t.Parallel()
 	for _, field := range []string{"schema", "task_count"} {
 		t.Run(field, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			path := filepath.Join(root, filepath.FromSlash(p75TaskGraphPath))
 			raw, err := os.ReadFile(path)
@@ -1266,6 +1304,7 @@ func TestP75TaskGraphIdentityRejects(t *testing.T) {
 }
 
 func TestP75UnrelatedTaskGraphChangeDoesNotRestampSecurity(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	_, before, err := runP75Validator(t, root)
 	if err != nil {
@@ -1298,6 +1337,7 @@ func TestP75UnrelatedTaskGraphChangeDoesNotRestampSecurity(t *testing.T) {
 }
 
 func TestP75OwnerAncestryPathRestampsSecurity(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	_, before, err := runP75Validator(t, root)
 	if err != nil {
@@ -1349,7 +1389,9 @@ func writeP75JSON(t *testing.T, path string, value any) {
 }
 
 func TestP75UnsafePathAndFileIdentityReject(t *testing.T) {
+	t.Parallel()
 	t.Run("unsafe_relative_path", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		graph.Nodes[0].Path = "../escape.md"
@@ -1357,6 +1399,7 @@ func TestP75UnsafePathAndFileIdentityReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A204_UNSAFE_PATH")
 	})
 	t.Run("parent_symlink", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		docs := filepath.Join(root, "docs")
 		architecture := filepath.Join(docs, "architecture")
@@ -1370,6 +1413,7 @@ func TestP75UnsafePathAndFileIdentityReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A204_UNSAFE_PATH")
 	})
 	t.Run("direct_symlink", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		path := filepath.Join(root, filepath.FromSlash(graph.Nodes[0].Path))
@@ -1383,6 +1427,7 @@ func TestP75UnsafePathAndFileIdentityReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A204_UNSAFE_PATH")
 	})
 	t.Run("hardlink", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		path := filepath.Join(root, filepath.FromSlash(graph.Nodes[0].Path))
@@ -1392,6 +1437,7 @@ func TestP75UnsafePathAndFileIdentityReject(t *testing.T) {
 		requireP75Failure(t, root, "P75A204_UNSAFE_PATH")
 	})
 	t.Run("source_cap", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		path := filepath.Join(root, filepath.FromSlash(graph.Nodes[0].Path))
@@ -1414,6 +1460,7 @@ func TestP75UnsafePathAndFileIdentityReject(t *testing.T) {
 }
 
 func TestP75IdentityDriftRejects(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	graph := readP75Graph(t, root)
 	path := filepath.Join(root, filepath.FromSlash(graph.Nodes[0].Path))
@@ -1440,6 +1487,7 @@ func TestP75IdentityDriftRejects(t *testing.T) {
 }
 
 func TestP75LoadedValidatorIdentitySubstitutionRejects(t *testing.T) {
+	t.Parallel()
 	root := buildP75SecurityFixture(t)
 	path := p75ValidatorPath(root)
 	raw, err := os.ReadFile(path)
@@ -1509,6 +1557,7 @@ func TestP75LoadedValidatorIdentitySubstitutionRejects(t *testing.T) {
 }
 
 func TestP75SchemaAndClaimInjectionRejects(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		path   string
@@ -1543,6 +1592,7 @@ func TestP75SchemaAndClaimInjectionRejects(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			path := filepath.Join(root, filepath.FromSlash(test.path))
 			raw, err := os.ReadFile(path)
@@ -1561,6 +1611,7 @@ func TestP75SchemaAndClaimInjectionRejects(t *testing.T) {
 }
 
 func TestP75GraphClaimAndMalformedJSONRejects(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{
 		"product_node_count",
 		"product_edge_count",
@@ -1572,6 +1623,7 @@ func TestP75GraphClaimAndMalformedJSONRejects(t *testing.T) {
 		"PROMOTABLE",
 	} {
 		t.Run(key, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			path := filepath.Join(root, filepath.FromSlash(p75GraphPath))
 			raw, err := os.ReadFile(path)
@@ -1590,6 +1642,7 @@ func TestP75GraphClaimAndMalformedJSONRejects(t *testing.T) {
 		})
 	}
 	t.Run("duplicate_key", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		path := filepath.Join(root, filepath.FromSlash(p75GraphPath))
 		raw, err := os.ReadFile(path)
@@ -1610,7 +1663,9 @@ func TestP75GraphClaimAndMalformedJSONRejects(t *testing.T) {
 }
 
 func TestP75BOMCRLFFloatAndNullRejects(t *testing.T) {
+	t.Parallel()
 	t.Run("bom", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		path := filepath.Join(root, filepath.FromSlash(graph.Nodes[0].Path))
@@ -1625,6 +1680,7 @@ func TestP75BOMCRLFFloatAndNullRejects(t *testing.T) {
 		requireP75Failure(t, root, "P75A204_UNSAFE_PATH")
 	})
 	t.Run("crlf", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		mutateP75File(t, root, graph.Nodes[0].Path, "\n", "\r\n")
@@ -1632,6 +1688,7 @@ func TestP75BOMCRLFFloatAndNullRejects(t *testing.T) {
 	})
 	for _, scalar := range []string{"1.5", "null"} {
 		t.Run(scalar, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			path := filepath.Join(root, filepath.FromSlash(p75GraphPath))
 			raw, err := os.ReadFile(path)
@@ -1653,7 +1710,9 @@ func TestP75BOMCRLFFloatAndNullRejects(t *testing.T) {
 }
 
 func TestP75FailureNeverPublishesAndSuccessIsCreateOnly(t *testing.T) {
+	t.Parallel()
 	t.Run("failure_no_output", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		graph := readP75Graph(t, root)
 		node := graph.Nodes[0]
@@ -1682,6 +1741,7 @@ func TestP75FailureNeverPublishesAndSuccessIsCreateOnly(t *testing.T) {
 		}
 	})
 	t.Run("success_create_only", func(t *testing.T) {
+		t.Parallel()
 		root := buildP75SecurityFixture(t)
 		outRelative := "reports/p75/success.json"
 		outPath := filepath.Join(root, filepath.FromSlash(outRelative))
@@ -1719,6 +1779,7 @@ func TestP75FailureNeverPublishesAndSuccessIsCreateOnly(t *testing.T) {
 }
 
 func TestP75PublicationUsesAtomicNoReplace(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), filepath.FromSlash(p75ValidatorRelative)),
 	)
@@ -1739,6 +1800,7 @@ func TestP75PublicationUsesAtomicNoReplace(t *testing.T) {
 }
 
 func TestP75UsesOneHeldRepositoryRoot(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), filepath.FromSlash(p75ValidatorRelative)),
 	)
@@ -1761,6 +1823,7 @@ func TestP75UsesOneHeldRepositoryRoot(t *testing.T) {
 }
 
 func TestP75SelectedAllocatorSeccompAndTraceSemantics(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	checks := map[string][]string{
 		"docs/architecture/broker_allocator_v2.md": {
@@ -1808,6 +1871,7 @@ func TestP75SelectedAllocatorSeccompAndTraceSemantics(t *testing.T) {
 }
 
 func TestP75ForbiddenSemanticMutationRejects(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		path        string
@@ -1871,6 +1935,7 @@ func TestP75ForbiddenSemanticMutationRejects(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			root := buildP75SecurityFixture(t)
 			mutateP75ProjectionRow(
 				t,

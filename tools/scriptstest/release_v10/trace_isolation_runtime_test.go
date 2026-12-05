@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"tetra_language/tools/internal/tracetest"
 )
 
 const traceIsolationRuntimeRoot = "tools/scriptstest/release_v10/testdata/trace_isolation_runtime"
@@ -136,42 +138,16 @@ func TestTraceIsolationRuntimeBootScriptIsFailClosed(t *testing.T) {
 
 func TestTraceIsolationRuntimeGuestAndRolesAreReproducible(t *testing.T) {
 	repository := repoRoot(t)
-	goTool, err := exec.LookPath("go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gccTool, err := exec.LookPath("gcc")
-	if err != nil {
-		t.Fatal(err)
-	}
+	sourceRoot := filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot))
+	guestSource := filepath.Join(sourceRoot, "trace_isolation_guest.go")
+	roleSource := filepath.Join(sourceRoot, "trace_isolation_role.c")
 	roots := []string{t.TempDir(), t.TempDir()}
 	guestOutputs := make([][]byte, 0, 2)
 	roleOutputs := make([][][]byte, 2)
 	for pass, root := range roots {
 		guest := filepath.Join(root, "runtime-init")
-		command := exec.Command(
-			goTool,
-			"build",
-			"-buildvcs=false",
-			"-trimpath",
-			"-ldflags=-buildid=",
-			"-o",
-			guest,
-			filepath.Join(
-				repository,
-				filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_guest.go"),
-			),
-		)
-		command.Dir = repository
-		command.Env = append(
-			os.Environ(),
-			"CGO_ENABLED=0",
-			"GOOS=linux",
-			"GOARCH=amd64",
-			"GOCACHE="+filepath.Join(root, "go-cache"),
-		)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("build guest pass %d: %v\n%s", pass+1, err, output)
+		if err := tracetest.BuildGuest(t.Context(), repository, guestSource, guest); err != nil {
+			t.Fatalf("build guest pass %d: %v", pass+1, err)
 		}
 		guestRaw, err := os.ReadFile(guest)
 		if err != nil {
@@ -180,29 +156,17 @@ func TestTraceIsolationRuntimeGuestAndRolesAreReproducible(t *testing.T) {
 		guestOutputs = append(guestOutputs, guestRaw)
 		assertTraceRuntimeStaticELF(t, guest, false, 0)
 
-		for role := 1; role <= 6; role++ {
-			outputPath := filepath.Join(root, "role-"+string(rune('0'+role)))
-			arguments := []string{
-				"-Wall", "-Wextra", "-Werror", "-nostdlib", "-static-pie", "-fPIE", "-fno-ident", "-fno-stack-protector",
-				"-frandom-seed=tetra-trace-role-" + string(rune('0'+role)),
-				"-Wl,--build-id=none,-z,noexecstack,-e,_start", "-DTETRA_TRACE_ROLE=" + string(rune('0'+role)),
-				filepath.Join(
-					repository,
-					filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_role.c"),
-				), "-o", outputPath,
-			}
-			command := exec.Command(gccTool, arguments...)
-			command.Dir = repository
-			command.Env = append(os.Environ(), "LC_ALL=C", "SOURCE_DATE_EPOCH=0")
-			if output, err := command.CombinedOutput(); err != nil {
-				t.Fatalf("build role %d pass %d: %v\n%s", role, pass+1, err, output)
-			}
+		paths, err := tracetest.BuildRoles(t.Context(), repository, roleSource, root)
+		if err != nil {
+			t.Fatalf("build roles pass %d: %v", pass+1, err)
+		}
+		for index, outputPath := range paths {
 			roleRaw, err := os.ReadFile(outputPath)
 			if err != nil {
 				t.Fatal(err)
 			}
 			roleOutputs[pass] = append(roleOutputs[pass], roleRaw)
-			assertTraceRuntimeStaticELF(t, outputPath, true, role)
+			assertTraceRuntimeStaticELF(t, outputPath, true, index+1)
 		}
 		if pass == 0 {
 			testTraceRuntimeRoleProtocol(t, filepath.Join(root, "role-1"))
@@ -211,17 +175,17 @@ func TestTraceIsolationRuntimeGuestAndRolesAreReproducible(t *testing.T) {
 	if !bytes.Equal(guestOutputs[0], guestOutputs[1]) {
 		t.Fatal("guest controller differs across disjoint builds")
 	}
-	for role := 0; role < 6; role++ {
+	for role := range tracetest.RoleCount {
 		if !bytes.Equal(roleOutputs[0][role], roleOutputs[1][role]) {
 			t.Fatalf("role %d differs across disjoint builds", role+1)
 		}
 	}
-	unique := make(map[string]bool, 6)
+	unique := make(map[string]bool, tracetest.RoleCount)
 	for _, raw := range roleOutputs[0] {
 		unique[string(raw)] = true
 	}
-	if len(unique) != 6 {
-		t.Fatalf("role image set has %d unique binaries, want 6", len(unique))
+	if len(unique) != tracetest.RoleCount {
+		t.Fatalf("role image set has %d unique binaries, want %d", len(unique), tracetest.RoleCount)
 	}
 }
 

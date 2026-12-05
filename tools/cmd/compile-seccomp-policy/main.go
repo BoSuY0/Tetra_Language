@@ -219,6 +219,9 @@ func runVerify(arguments []string) error {
 		oracleResult.Status != "PASS" {
 		return errors.New("independent oracle output is not canonical PASS evidence")
 	}
+	if !oracleResult.hasFullCampaign() {
+		return errIncompleteCampaign
+	}
 	mutationCount, mutationRoot, err := mutationCampaign(first)
 	if err != nil {
 		return err
@@ -380,6 +383,17 @@ type independentOracleResult struct {
 	Status                            string `json:"status"`
 }
 
+var errIncompleteCampaign = errors.New(
+	"symbolic verification receipt lacks a complete bounded campaign",
+)
+
+func (result independentOracleResult) hasFullCampaign() bool {
+	return result.ObjectCount == seccompc.ProgramCount &&
+		result.MaterializedProgramCount == seccompc.ProgramCount &&
+		result.ExhaustiveProjectedRowsPerProgram == 65_536 &&
+		result.DifferentialRecordsPerProgram == 1_048_576
+}
+
 type compilerReceiptOptions struct {
 	Status               string
 	EvidenceMode         string
@@ -539,14 +553,11 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 				return nil, fmt.Errorf("oracle %s is not SHA-256", label)
 			}
 		}
-		if oracle.ObjectCount != seccompc.ProgramCount || oracle.MaterializedProgramCount != seccompc.ProgramCount ||
-			oracle.ExhaustiveProjectedRowsPerProgram != 65_536 || oracle.DifferentialRecordsPerProgram != 1_048_576 ||
+		if !oracle.hasFullCampaign() ||
 			options.MutationCount <= 0 ||
 			options.MutationRoot == ([32]byte{}) ||
 			options.IndependentOracleSHA == ([32]byte{}) {
-			return nil, errors.New(
-				"symbolic verification receipt lacks a complete bounded campaign",
-			)
+			return nil, errIncompleteCampaign
 		}
 		bundleRoot, err := programBundleRoot(bundle, options.FinalProgramSHA256, identity)
 		if err != nil {
