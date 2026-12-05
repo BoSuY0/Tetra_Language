@@ -80,14 +80,13 @@ func TestCIWorkflowIncludesManualStabilizationAndRobustnessJobs(t *testing.T) {
 		t.Fatalf("read ci workflow: %v", err)
 	}
 	text := string(raw)
-	assertManualWorkflowTrigger(t, text)
 	for _, want := range []string{
 		"workflow_dispatch:",
 		"test-all-quick-linux:",
-		"github.event_name != 'schedule'",
+		"test-all-quick-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick",
 		"stabilization-linux:",
-		"github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+		"stabilization-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-stabilization-ci --",
 		("bash scripts/ci/test-all.sh --stabilization --keep-going --rep" +
 			"ort-dir reports/ci-test-all-stabilization"),
@@ -160,7 +159,8 @@ func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"permissions:\n  contents: read",
-		"concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}",
+		"concurrency:\n  group: ${{ github.workflow }}-" +
+			"${{ github.event_name }}-${{ github.ref }}",
 		"cancel-in-progress: true",
 	} {
 		if !containsWorkflowFragment(text, want) {
@@ -168,6 +168,9 @@ func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 		}
 	}
 	for _, job := range []string{
+		"fast-smoke-linux:",
+		"fast-go-linux:",
+		"nightly-full-linux:",
 		"test:",
 		"test-all-quick-linux:",
 		"stabilization-linux:",
@@ -203,7 +206,7 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"surface-release-readiness-linux:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+		"surface-release-readiness-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 90",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -297,7 +300,7 @@ func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"surface-product-slice-linux:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+		"surface-product-slice-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 90",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -336,7 +339,8 @@ func TestCIWorkflowIncludesIntegratedMemoryIslandsSurfaceReadinessJob(t *testing
 	text := string(raw)
 	for _, want := range []string{
 		"memory-islands-surface-release-readiness-linux:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+		"memory-islands-surface-release-readiness-linux:\n" +
+			"    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 120",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -377,7 +381,7 @@ func TestCIWorkflowIncludesMemory100ProdStableGateJob(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"memory-100-prod-stable-linux:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+		"memory-100-prod-stable-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 150",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -444,7 +448,7 @@ func TestCIWorkflowIncludesActorRuntimeFoundationGateJob(t *testing.T) {
 	}
 	for _, want := range []string{
 		"actor-runtime-foundation-linux:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+		"actor-runtime-foundation-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 120",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -492,7 +496,7 @@ func TestCIWorkflowIncludesRAMContractReleaseReadinessJob(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"ram-contract-release-readiness-linux:",
-		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
+		"ram-contract-release-readiness-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 60",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -655,7 +659,7 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"supply-chain-vulnerability-scan-linux:",
-		"github.event_name != 'schedule'",
+		"supply-chain-vulnerability-scan-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 20",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
@@ -686,7 +690,7 @@ func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"release-v0-4-0-readiness-linux:",
-		"github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+		"release-v0-4-0-readiness-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"needs: test",
 		"mkdir -p reports/ci-release-v0.4.0-readiness reports/v0.4.0",
 		"./tetra features --format=json > reports/v0.4.0/features.json",
@@ -732,7 +736,7 @@ func TestCIWorkflowValidatesTechEmpowerReportSchemas(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"techempower-report-schemas-linux:",
-		"github.event_name != 'schedule'",
+		"techempower-report-schemas-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"timeout-minutes: 20",
 		"name: Validate TechEmpower report schemas",
 		("go run ./tools/cmd/validate-techempower-report --report docs/" +

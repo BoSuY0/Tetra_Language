@@ -190,6 +190,32 @@ func TestModuleLoadWorldWithDependencyRootsResolvesCrossCapsuleImport(t *testing
 	}
 }
 
+func TestModuleLoadWorldUsesExplicitStandardLibraryBeforeFallback(t *testing.T) {
+	app, bundled := t.TempDir(), t.TempDir()
+	const path = "lib/core/math.t4"
+	const math = "module lib.core.math\nfunc answer() -> Int:\n    return 42\n"
+	writeModuleFiles(t, app, map[string]string{
+		"main.t4": "module main\nimport lib.core.math as math\n" +
+			"func main() -> Int:\n    return math.answer()\n",
+	})
+	writeModuleFiles(t, bundled, map[string]string{path: math})
+
+	opt := LoadOptions{DependencyRoots: []ModuleRoot{{Root: bundled, StdlibFallback: true}}}
+	load := func(wantRoot string) {
+		t.Helper()
+		world, err := LoadWorldOpt(filepath.Join(app, "main.t4"), opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := world.ByModule["lib.core.math"].Path; got != filepath.Join(wantRoot, path) {
+			t.Fatalf("resolved math to %q, want root %q", got, wantRoot)
+		}
+	}
+	load(bundled)
+	writeModuleFiles(t, app, map[string]string{path: math})
+	load(app)
+}
+
 func TestModuleLoadWorldFallsBackToT4InterfaceForDependencyImport(t *testing.T) {
 	tmp := t.TempDir()
 	appRoot := filepath.Join(tmp, "App")

@@ -29,6 +29,7 @@ import (
 	"tetra_language/internal/outputformat"
 	"tetra_language/internal/strictjson"
 	"tetra_language/internal/surface2buildmanifest"
+	"tetra_language/lib"
 	"time"
 )
 
@@ -1195,7 +1196,8 @@ func discoverWASIRunner(repoRoot string) (wasiRunner, error) {
 	helper := filepath.Join(repoRoot, "scripts", "tools", "wasi_run_module.mjs")
 	if repoRoot == "" || !fileExists(helper) {
 		return wasiRunner{}, fmt.Errorf(
-			"cannot run target wasm32-wasi: missing WASI node helper scripts/tools/wasi_run_module.mjs",
+			"cannot run target wasm32-wasi: missing WASI runner: " +
+				"Node needs scripts/tools/wasi_run_module.mjs",
 		)
 	}
 	return wasiRunner{Name: "node-wasi", Path: node, Helper: helper}, nil
@@ -1779,6 +1781,10 @@ func findRepoRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return findRepoRootFrom(dir)
+}
+
+func findRepoRootFrom(dir string) (string, error) {
 	for {
 		if fileExists(filepath.Join(dir, "go.work")) && fileExists(filepath.Join(dir, "examples")) {
 			return dir, nil
@@ -1938,7 +1944,7 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 		if input == "" {
 			input = defaultInputPath()
 		}
-		return input, compiler.WorldOptions{}, nil, nil
+		return resolveLooseCLIInput(input, startDir)
 	}
 
 	projectReference := isProjectReference(input, ctx)
@@ -1947,7 +1953,7 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 		if err != nil {
 			return "", compiler.WorldOptions{}, nil, fmt.Errorf("resolve input path: %w", err)
 		}
-		return entry, compiler.WorldOptions{}, nil, nil
+		return resolveLooseCLIInput(entry, startDir)
 	}
 
 	entry := ctx.EntryPath
@@ -1957,6 +1963,14 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 		DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
 	}
 	return entry, opt, ctx, nil
+}
+
+func resolveLooseCLIInput(
+	entry string,
+	startDir string,
+) (string, compiler.WorldOptions, *cliProjectContext, error) {
+	roots, err := appendProjectStdlibDependencyRoot(startDir, nil)
+	return entry, compiler.WorldOptions{DependencyRoots: roots}, nil, err
 }
 
 func resolveCLIProjectInput(input string) (string, compiler.WorldOptions, *cliProjectContext, error) {
@@ -2026,7 +2040,10 @@ func discoverCLIProject(startDir string) (*cliProjectContext, error) {
 		dependencyRoots = nil
 	}
 	dependencyRoots = append(dependencyRoots, artifactRoots...)
-	dependencyRoots = appendProjectStdlibDependencyRoot(root, dependencyRoots)
+	dependencyRoots, err = appendProjectStdlibDependencyRoot(root, dependencyRoots)
+	if err != nil {
+		return nil, err
+	}
 	manifests := append([]capsuleManifest{manifest}, dependencyManifests...)
 	return &cliProjectContext{
 		Found:           true,
@@ -2044,20 +2061,19 @@ func discoverCLIProject(startDir string) (*cliProjectContext, error) {
 func appendProjectStdlibDependencyRoot(
 	projectRoot string,
 	roots []compiler.ModuleRoot,
-) []compiler.ModuleRoot {
-	repoRoot, err := findRepoRoot()
-	if err != nil {
-		return roots
+) ([]compiler.ModuleRoot, error) {
+	root, err := findRepoRootFrom(projectRoot)
+	if err == nil && fileExists(filepath.Join(root, lib.CoreMathPath)) {
+		if root == projectRoot {
+			return roots, nil
+		}
+	} else {
+		root, err = lib.CoreRoot()
+		if err != nil {
+			return nil, fmt.Errorf("load standard library: %w", err)
+		}
 	}
-	repoRoot = filepath.Clean(repoRoot)
-	projectRoot = filepath.Clean(projectRoot)
-	if repoRoot == "" || repoRoot == projectRoot {
-		return roots
-	}
-	if !fileExists(filepath.Join(repoRoot, "lib", "core")) {
-		return roots
-	}
-	return append(roots, compiler.ModuleRoot{Root: repoRoot})
+	return append(roots, compiler.ModuleRoot{Root: root, StdlibFallback: true}), nil
 }
 
 func findProjectCapsule(startDir string) (string, string, bool, error) {

@@ -2,6 +2,15 @@
 
 CI-facing entrypoints live here.
 
+Pushes and pull requests run the Linux bootstrap, native smoke suite, a copied
+CLI outside the checkout, and frontend and CLI tests. The two slow Surface
+fixtures run in the full CLI suite at night. The nightly workflow also runs the
+full compiler, memory, and semantics packages. The other jobs remain manual.
+
+Run `bash scripts/ci/standalone-cli.sh ./tetra` after bootstrap to compile and
+run the standalone programs. Run `bash scripts/ci/check-new-file-names.sh`
+after staging to apply the same file name rule that CI applies to new files.
+
 `test.sh` is the canonical Go test-suite entrypoint. There is no root-level
 compatibility wrapper. Its formatting gate uses gofmt from the pinned Go
 distribution, so a different formatter on `PATH` cannot change the result.

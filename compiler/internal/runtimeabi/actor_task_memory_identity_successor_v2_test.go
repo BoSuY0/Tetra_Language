@@ -435,6 +435,10 @@ func actorIdentityFixedPointForTestV2(t *testing.T, blocks []actorIdentityAuthor
 	return nil, nil
 }
 
+// Keep the predecessor bytes as data after retirement of the roadmap scripts.
+const actorIdentityPredecessor = "compiler/internal/runtimeabi/testdata/" +
+	"actor_identity_predecessor.txt"
+
 func actorIdentityFixtureForTestV2(t *testing.T) actorIdentityFixtureV2 {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
@@ -444,7 +448,7 @@ func actorIdentityFixtureForTestV2(t *testing.T) actorIdentityFixtureV2 {
 	f := actorIdentityFixtureV2{
 		root: filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..")),
 	}
-	v63 := actorIdentityReadForTestV2(t, f.root, "scripts/release/v1_0/product_orchestration_v63.py")
+	v63 := actorIdentityReadForTestV2(t, f.root, actorIdentityPredecessor)
 	v103 := actorIdentityReadForTestV2(
 		t,
 		f.root,
@@ -565,7 +569,7 @@ func TestActorTaskMemoryIdentityCatalogV2CurrentSource(t *testing.T) {
 				leaf.SuccessorDigest != sha256.Sum256([]byte(want)) ||
 				leaf.ProofScope != "identity-only-unselected-native-origin-unproved" ||
 				leaf.V63SourceSHA256 != actorIdentityDigestForTestV2(
-					actorIdentityReadForTestV2(t, f.root, "scripts/release/v1_0/product_orchestration_v63.py"),
+					actorIdentityReadForTestV2(t, f.root, actorIdentityPredecessor),
 				) ||
 				leaf.V103SourceSHA256 != actorIdentityDigestForTestV2(
 					actorIdentityReadForTestV2(

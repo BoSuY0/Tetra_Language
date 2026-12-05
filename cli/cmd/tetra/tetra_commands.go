@@ -29,6 +29,7 @@ import (
 	"tetra_language/internal/surface2frame"
 	"tetra_language/internal/surface2golden"
 	"tetra_language/internal/surface2performance"
+	"tetra_language/lib"
 	"tetra_language/tools/validators/surface"
 	"tetra_language/tools/validators/surfaceinspector"
 	"time"
@@ -61,12 +62,24 @@ func runDoctor(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "doctor accepts at most one path")
 		return 2
 	}
-	report := doctorReport{}
+	start := "."
 	if fs.NArg() == 1 {
-		report = buildProjectDoctorReport(fs.Arg(0))
-	} else if ctx, err := discoverCLIProject("."); err == nil && ctx != nil && ctx.Found {
-		report = buildProjectDoctorReport(ctx.Root)
-	} else {
+		start = fs.Arg(0)
+	}
+	var report doctorReport
+	ctx, err := discoverCLIProject(start)
+	switch {
+	case err != nil:
+		report = doctorReport{Status: "fail", Checks: []doctorCheck{
+			failCheck("project capsule", err.Error()),
+		}}
+	case ctx != nil && ctx.Found:
+		report = buildProjectDoctorReport(ctx)
+	case fs.NArg() == 1:
+		report = doctorReport{Status: "fail", Checks: []doctorCheck{
+			failCheck("project capsule", "not found"),
+		}}
+	default:
 		report = buildDoctorReport()
 	}
 	switch *format {
@@ -94,20 +107,7 @@ func runDoctor(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func buildProjectDoctorReport(start string) doctorReport {
-	ctx, err := discoverCLIProject(start)
-	if err != nil {
-		return doctorReport{
-			Status: "fail",
-			Checks: []doctorCheck{failCheck("project capsule", err.Error())},
-		}
-	}
-	if ctx == nil || !ctx.Found {
-		return doctorReport{
-			Status: "fail",
-			Checks: []doctorCheck{failCheck("project capsule", "not found")},
-		}
-	}
+func buildProjectDoctorReport(ctx *cliProjectContext) doctorReport {
 	checks := []doctorCheck{
 		passCheck("version", compiler.Version()),
 		passCheck("project root", ctx.Root),
@@ -154,33 +154,35 @@ func buildProjectDoctorReport(start string) doctorReport {
 }
 
 func buildDoctorReport() doctorReport {
-	checks := []doctorCheck{
+	if root, err := findRepoRoot(); err == nil &&
+		fileExists(filepath.Join(root, "scripts", "dev", "bootstrap.sh")) {
+		return buildDoctorReportForRoot(root)
+	}
+	checks := doctorInstallChecks()
+	root, err := lib.CoreRoot()
+	if err != nil {
+		checks = append(checks, failCheck("standard library", err.Error()))
+	} else {
+		checks = append(checks, passCheck("standard library", root))
+	}
+	return doctorReport{Status: doctorStatus(checks), Checks: checks}
+}
+
+func doctorInstallChecks() []doctorCheck {
+	return []doctorCheck{
 		passCheck("version", compiler.Version()),
 		passCheck("supported targets", strings.Join(ctarget.SupportedTriples(), ", ")),
 		passCheck("build-only targets", strings.Join(ctarget.BuildOnlyTriples(), ", ")),
 		passCheck("planned targets", strings.Join(ctarget.PlannedTriples(), ", ")),
+		targetMetadataCheck(),
+		toolingCommandsCheck(),
 	}
-	root, err := findRepoRoot()
-	if err != nil {
-		checks = append(checks, failCheck("repo root", err.Error()))
-		return doctorReport{Status: doctorStatus(checks), Checks: checks}
-	}
-	return buildDoctorReportForRootWithChecks(root, checks)
 }
 
 func buildDoctorReportForRoot(root string) doctorReport {
-	checks := []doctorCheck{
-		passCheck("version", compiler.Version()),
-		passCheck("supported targets", strings.Join(ctarget.SupportedTriples(), ", ")),
-		passCheck("build-only targets", strings.Join(ctarget.BuildOnlyTriples(), ", ")),
-		passCheck("planned targets", strings.Join(ctarget.PlannedTriples(), ", ")),
-	}
-	return buildDoctorReportForRootWithChecks(root, checks)
-}
-
-func buildDoctorReportForRootWithChecks(root string, checks []doctorCheck) doctorReport {
-	checks = append(checks,
+	checks := append(doctorInstallChecks(),
 		passCheck("repo root", root),
+		pathCheck(root, lib.CoreMathPath),
 		pathCheck(root, "__rt/actors_sysv.tetra"),
 		pathCheck(root, "__rt/actors_win64.tetra"),
 		pathCheck(root, "compiler/selfhostrt/actors_sysv.tetra"),
@@ -191,8 +193,6 @@ func buildDoctorReportForRootWithChecks(root string, checks []doctorCheck) docto
 		manifestSurfaceCheck(root),
 		smokeSourcesCheck(root),
 		runtimeExportsCheck(root),
-		targetMetadataCheck(),
-		toolingCommandsCheck(),
 	)
 	return doctorReport{Status: doctorStatus(checks), Checks: checks}
 }

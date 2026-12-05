@@ -2073,6 +2073,8 @@ func parsePreparedSource(
 	return file, nil
 }
 
+// TODO(Phase 2): Replace the text editor intrinsic registry, signatures, and
+// parser annotation with declarations linked through the standard C FFI.
 var surfaceTextIntrinsicNamesV1 = map[string]struct{}{
 	"core.surface_text_open_v1":                   {},
 	"core.surface_text_close_v1":                  {},

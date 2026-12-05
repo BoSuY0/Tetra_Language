@@ -34,6 +34,8 @@ type LoadOptions struct {
 type ModuleRoot struct {
 	Root        string
 	SourceRoots []string
+	// StdlibFallback only supplies lib.core imports absent from explicit roots.
+	StdlibFallback bool
 }
 
 const (
@@ -411,6 +413,9 @@ func resolveModulePath(
 		return "", false, err
 	}
 	for _, depRoot := range dependencyRoots {
+		if depRoot.StdlibFallback {
+			continue
+		}
 		depMatches, err := resolveModuleMatchesInRoot(
 			depRoot.Root,
 			module,
@@ -420,6 +425,20 @@ func resolveModulePath(
 			return "", false, err
 		}
 		matches = append(matches, depMatches...)
+	}
+	if len(matches) == 0 && strings.HasPrefix(module, "lib.core.") {
+		for _, depRoot := range dependencyRoots {
+			if !depRoot.StdlibFallback {
+				continue
+			}
+			matches, err = resolveModuleMatchesInRoot(depRoot.Root, module, depRoot.SourceRoots)
+			if err != nil {
+				return "", false, err
+			}
+			if len(matches) != 0 {
+				break
+			}
+		}
 	}
 	if len(matches) > 1 {
 		paths := make([]string, 0, len(matches))
@@ -619,8 +638,9 @@ func cleanModuleRoots(in []ModuleRoot) ([]ModuleRoot, error) {
 		}
 		seen[root] = struct{}{}
 		out = append(out, ModuleRoot{
-			Root:        root,
-			SourceRoots: cleanSourceRoots(item.SourceRoots),
+			Root:           root,
+			SourceRoots:    cleanSourceRoots(item.SourceRoots),
+			StdlibFallback: item.StdlibFallback,
 		})
 	}
 	return out, nil

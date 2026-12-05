@@ -112,6 +112,10 @@ The binary release baseline is `linux-x64`. Other target/runtime claims remain
 gated by the evidence named in the release docs. Private release downloads need
 a GitHub token; see `docs/user/start/install.md`.
 
+New binaries include the `lib.core` standard library. Outside the source tree,
+`tetra doctor` checks the installed CLI and prepares the library in your user
+cache. You can build programs with `import lib.core.math` without cloning Tetra.
+
 ---
 
 ## Syntax at a glance

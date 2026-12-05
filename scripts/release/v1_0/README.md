@@ -2,6 +2,10 @@
 
 `gate.sh` is the v1.0 release gate entrypoint.
 
+The old numbered roadmap validators and orchestration scripts are archived
+in Git at `dcd0dd969`. The unnumbered `validate-v1-roadmap.py` remains for
+historical contract tests. It is outside the release gate.
+
 This directory also owns the v1.0 release evidence helpers:
 
 - `api-diff.sh`

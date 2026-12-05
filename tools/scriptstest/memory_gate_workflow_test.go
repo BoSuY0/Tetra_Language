@@ -13,10 +13,9 @@ func TestCIWorkflowIncludesMemoryLeakAndLatencyGates(t *testing.T) {
 		t.Fatalf("read ci workflow: %v", err)
 	}
 	text := normalizeMemoryGateShell(string(raw))
-	assertManualWorkflowTrigger(t, string(raw))
 	for _, want := range []string{
-		"memory-leak-soak-linux:",
-		"memory-runtime-latency-linux:",
+		"memory-leak-soak-linux: if: github.event_name == 'workflow_dispatch'",
+		"memory-runtime-latency-linux: if: github.event_name == 'workflow_dispatch'",
 		"bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir reports/memory-leak-soak",
 		"bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir reports/memory-runtime-latency",
 		"go run ./tools/cmd/validate-memory-gates --kind leak --report reports/memory-leak-soak/memory-leak-soak.json --report-dir reports/memory-leak-soak",

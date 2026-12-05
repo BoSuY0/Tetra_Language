@@ -24,6 +24,8 @@ import (
 
 // ---- checker.go ----
 
+// TODO(Phase 2): Replace this Surface renderer export exception with the
+// standard C ABI and the same signature checks as other C exports.
 func compilerOwnedSurfaceLaneRawExportV1(
 	moduleName string,
 	fn *frontend.FuncDecl,

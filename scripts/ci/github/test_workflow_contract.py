@@ -67,7 +67,6 @@ class WorkflowContractTests(unittest.TestCase):
     def test_non_release_workflows_are_manual_only(self):
         names = (
             "actor-claims-regression.yml",
-            "ci.yml",
             "full-platform-ui-runtime.yml",
             "json-toon-assurance.yml",
             "v1-trust-bootstrap-ci.yml",
@@ -75,6 +74,35 @@ class WorkflowContractTests(unittest.TestCase):
         for name in names:
             with self.subTest(workflow=name):
                 self.assertEqual(set(self.workflow(name)["on"]), {"workflow_dispatch"})
+
+    def test_ci_runs_fast_jobs_on_changes_and_full_packages_nightly(self):
+        workflow = self.workflow("ci.yml")
+        self.assertEqual(
+            set(workflow["on"]), {"push", "pull_request", "schedule", "workflow_dispatch"}
+        )
+        self.assertEqual(workflow["on"]["schedule"], [{"cron": "23 2 * * *"}])
+        fast = {"fast-smoke-linux", "fast-go-linux"}
+        for name, job in workflow["jobs"].items():
+            with self.subTest(job=name):
+                if name in fast:
+                    self.assertEqual(
+                        job["if"],
+                        "github.event_name == 'push' || github.event_name == 'pull_request'",
+                    )
+                    self.assertEqual(job["timeout-minutes"], 5)
+                elif name == "nightly-full-linux":
+                    self.assertEqual(job["if"], "github.event_name == 'schedule'")
+                    self.assertEqual(
+                        set(job["strategy"]["matrix"]["package"]),
+                        {
+                            "./compiler/tests/memory",
+                            "./compiler/tests/semantics",
+                            "./compiler",
+                            "./cli/...",
+                        },
+                    )
+                else:
+                    self.assertEqual(job["if"], "github.event_name == 'workflow_dispatch'")
 
 
 if __name__ == "__main__":
