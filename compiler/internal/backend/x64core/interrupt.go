@@ -9,7 +9,9 @@ import (
 	"tetra_language/compiler/internal/ir"
 )
 
-func emitInterrupt(e *x64.Emitter, abi x64abi.ABI, fn ir.IRFunc, patches *[]x64obj.CallPatch) error {
+func emitInterrupt(
+	e *x64.Emitter, abi x64abi.ABI, fn ir.IRFunc, patches *[]x64obj.CallPatch,
+) error {
 	if !e.Freestanding || fn.ReturnSlots != 0 || fn.ParamSlots < 1 || fn.ParamSlots > 2 {
 		return fmt.Errorf("invalid x86-64 interrupt adapter for %q", fn.Name)
 	}

@@ -79,6 +79,17 @@ func TestValidateTargetsReportRejectsLinuxHostNativeMarkedUnsupported(t *testing
 	}
 }
 
+func TestValidateTargetsReportRejectsFreestandingHostRun(t *testing.T) {
+	targets := defaultTargetsForTest(true)
+	target := &targets[len(targets)-1]
+	target.RunSupported = true
+	target.RunUnsupportedReason = ""
+	err := validateTargetsReport(targetsReportJSON(targets))
+	if err == nil || !strings.Contains(err.Error(), "invalid freestanding run contract") {
+		t.Fatalf("expected freestanding run rejection, got %v", err)
+	}
+}
+
 func TestValidateTargetsReportRejectsWrongOrder(t *testing.T) {
 	raw := targetsReportJSONWithLists(
 		[]string{"windows-x64", "linux-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
@@ -251,7 +262,7 @@ func TestValidateMemoryCapabilityClaimsRejectsAlignmentWithoutTargetABI(t *testi
 func targetsReportJSON(targets []targetReportEntry) []byte {
 	return targetsReportJSONWithLists(
 		[]string{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
-		[]string{"linux-x86", "linux-x32"},
+		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"},
 		[]string{},
 		targets,
 	)
@@ -288,6 +299,20 @@ func defaultTargetsForTest(wasiRunnerAvailable bool) []targetReportEntry {
 		webTargetForTest(),
 		linuxBuildOnlyTargetForTest("linux-x86"),
 		linuxBuildOnlyTargetForTest("linux-x32"),
+		freestandingTargetForTest("x86_64-freestanding", "x64", "sysv", true),
+		freestandingTargetForTest("i386-freestanding", "x86", "i386-sysv", false),
+	}
+}
+
+func freestandingTargetForTest(triple, arch, abi string, optimize bool) targetReportEntry {
+	return targetReportEntry{
+		Triple: triple, Status: "build_only", OS: "freestanding",
+		Arch: arch, ABI: abi, Format: "elf", ExeExt: ".elf", BuildOnly: true,
+		RunMode: "unsupported", RunUnsupportedReason: "requires a boot environment",
+		UIRuntimeStatus: "unsupported", SupportsReleaseOptimize: optimize,
+		MemoryBuild: "yes", MemoryLower: "yes", MemoryRun: "no",
+		MemoryRawDiagnostics: "partial", MemoryRegionLowering: "none",
+		MemoryAlignmentSemantics: "none", MemoryClaimLevel: "build_lower_only",
 	}
 }
 

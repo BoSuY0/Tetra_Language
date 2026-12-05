@@ -58,7 +58,7 @@
       "id": "contract-cli-to-dispatch",
       "tool": "graphify",
       "category": "cross_domain",
-      "argv": ["path", "docs_spec_policy_cli_contracts", "cli_cmd_tetra_tetra_core_runcli"],
+      "argv": ["path", "docs_spec_policy_cli_contracts", "cli_cmd_tetra_cli_invocation_runcli"],
       "expected_anchors": ["cli_contracts.md", "runCLI()", "implemented_by"]
     },
     {

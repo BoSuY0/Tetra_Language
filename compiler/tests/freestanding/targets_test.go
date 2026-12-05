@@ -1,10 +1,12 @@
-package compiler
+package freestanding
 
 import (
 	"debug/elf"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"tetra_language/compiler"
 )
 
 func TestFreestandingRelocatableEntry(t *testing.T) {
@@ -26,8 +28,8 @@ func entry() -> i32:
 		"i386-freestanding":   elf.ELFCLASS32,
 	} {
 		t.Run(triple, func(t *testing.T) {
-			opt := BuildOptions{Emit: EmitNativeObject, NoSSE: true, NoRedZone: true}
-			if _, err := BuildFileWithStatsOpt(input, output, triple, opt); err != nil {
+			opt := compiler.BuildOptions{Emit: compiler.EmitNativeObject, NoSSE: true, NoRedZone: true}
+			if _, err := compiler.BuildFileWithStatsOpt(input, output, triple, opt); err != nil {
 				t.Fatal(err)
 			}
 			obj, err := elf.Open(output)

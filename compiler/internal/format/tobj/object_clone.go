@@ -20,9 +20,8 @@ func CacheObject(build func() (*Object, error)) func() (*Object, error) {
 // it. A nil slice stays nil and an empty one stays empty, so the copy has the
 // wire image of obj and is equal to it field by field.
 //
-// Symbol, Reloc and the requirement rows hold no slice, map or pointer, so an
-// element copy is a deep copy. The clone test walks the types by reflection and
-// fails when a new field needs more than that.
+// The copied slices have elements that hold no slice, map or pointer. The
+// clone test walks the types and fails when a field needs a deeper copy.
 func CloneObject(obj *Object) *Object {
 	if obj == nil {
 		return nil
@@ -38,5 +37,6 @@ func CloneObject(obj *Object) *Object {
 	clone.Data = bytes.Clone(obj.Data)
 	clone.Symbols = slices.Clone(obj.Symbols)
 	clone.Relocs = slices.Clone(obj.Relocs)
+	clone.NativeLayout = slices.Clone(obj.NativeLayout)
 	return &clone
 }

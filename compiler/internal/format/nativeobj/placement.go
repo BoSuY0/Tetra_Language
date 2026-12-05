@@ -56,10 +56,12 @@ type fragment struct {
 	rule             tobj.NativePlacement
 }
 
-func (o *object) applyNativePlacements(src *tobj.Object) error {
+func (o *object) applyNativePlacements(
+	symbols []tobj.Symbol, layout map[string]tobj.NativePlacement,
+) error {
 	var marks [sectionCount]map[uint32]fragment
-	for _, s := range src.Symbols {
-		rule, ok := src.NativeLayout[s.Name]
+	for _, s := range symbols {
+		rule, ok := layout[s.Name]
 		if !ok || (rule.Section == "" && rule.Align == 0 && !rule.Retain) {
 			continue
 		}

@@ -1,15 +1,18 @@
-package compiler
+package freestanding
 
 import (
+	"bytes"
 	"debug/elf"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler"
 )
 
 func TestFreestandingDriverLayout(t *testing.T) {
-	input := writeDriverFixture(t, `module driver
+	source := `module driver
 
 @used
 @align(4096)
@@ -21,10 +24,17 @@ var storage: i32 = 5
 @cold
 func backup() -> i32:
     return storage
-`)
+`
+	formatted, err := compiler.FormatSource([]byte(source), "driver.t4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := writeDriverFixture(t, string(formatted))
 	output := filepath.Join(filepath.Dir(input), "driver.o")
-	opt := BuildOptions{Emit: EmitNativeObject}
-	if _, err := BuildFileWithStatsOpt(input, output, "x86_64-freestanding", opt); err != nil {
+	opt := compiler.BuildOptions{Emit: compiler.EmitNativeObject}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		input, output, "x86_64-freestanding", opt,
+	); err != nil {
 		t.Fatal(err)
 	}
 	obj, err := elf.Open(output)
@@ -55,6 +65,31 @@ func backup() -> i32:
 	}
 }
 
+func TestFreestandingFormatPreservesAssembly(t *testing.T) {
+	source := `module driver
+
+unsafe global_asm(".section .scratch")
+
+@naked
+func boot() -> void:
+    unsafe:
+        asm("ret", options(nomem, preserves_flags))
+`
+	once, err := compiler.FormatSource([]byte(source), "driver.t4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"unsafe global_asm(", "@naked", "asm(\"ret\","} {
+		if !bytes.Contains(once, []byte(want)) {
+			t.Fatalf("formatted driver lost %q:\n%s", want, once)
+		}
+	}
+	twice, err := compiler.FormatSource(once, "driver.t4")
+	if err != nil || !bytes.Equal(once, twice) {
+		t.Fatalf("formatted assembly is not stable: %v", err)
+	}
+}
+
 func TestFreestandingInterruptRequiresRealtimeClause(t *testing.T) {
 	input := writeDriverFixture(t, `module driver
 
@@ -70,8 +105,8 @@ func handler(frame: *const InterruptStackFrame) -> void noalloc noblock:
     return
 `)
 	output := filepath.Join(filepath.Dir(input), "driver.o")
-	opt := BuildOptions{Emit: EmitNativeObject}
-	_, err := BuildFileWithStatsOpt(input, output, "x86_64-freestanding", opt)
+	opt := compiler.BuildOptions{Emit: compiler.EmitNativeObject}
+	_, err := compiler.BuildFileWithStatsOpt(input, output, "x86_64-freestanding", opt)
 	if err == nil || !strings.Contains(err.Error(), "@interrupt requires noalloc, noblock") {
 		t.Fatalf("missing interrupt clause diagnostic: %v", err)
 	}

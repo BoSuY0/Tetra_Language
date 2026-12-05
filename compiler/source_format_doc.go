@@ -261,7 +261,7 @@ func (p *sourcePrinter) exprDoc(expr frontend.Expr, parent int) sourceDoc {
 			}
 			args = append(args, doc)
 		}
-		name := value.Name
+		name := sourceCallName(value.Name)
 		if len(value.TypeArgs) > 0 {
 			typeArgs := make([]string, 0, len(value.TypeArgs))
 			for _, arg := range value.TypeArgs {

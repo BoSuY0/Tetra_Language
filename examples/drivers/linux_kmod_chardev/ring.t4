@@ -8,13 +8,17 @@ func ring_open(head: u32, used: u32) -> i32:
 
 @export("tetra_ring_write")
 func ring_write(
-    bytes: *mut u8, head: u32, used_out: *mut u32, source: *const u8, limit: u32
+    bytes: *mut u8,
+    head: u32,
+    used_out: *mut u32,
+    source: *const u8,
+    limit: u32
 ) -> u32:
     unsafe:
         let used = used_out.read()
         var n: u32 = 0u32
         while n < limit && used + n < 256u32:
-            let slot = (head + used + n) & 255u32
+            let slot = head + used + n & 255u32
             let dest = bytes.offset(slot as isize)
             let from = source.offset(n as isize)
             dest.write(from.read())
@@ -23,13 +27,11 @@ func ring_write(
         return n
 
 @export("tetra_ring_peek")
-func ring_peek(
-    bytes: *const u8, head: u32, used: u32, out: *mut u8, limit: u32
-) -> u32:
+func ring_peek(bytes: *const u8, head: u32, used: u32, out: *mut u8, limit: u32) -> u32:
     unsafe:
         var n: u32 = 0u32
         while n < limit && n < used:
-            let slot = (head + n) & 255u32
+            let slot = head + n & 255u32
             let dest = out.offset(n as isize)
             let from = bytes.offset(slot as isize)
             dest.write(from.read())
@@ -43,7 +45,7 @@ func ring_consume(head: *mut u32, used: *mut u32, count: u32) -> void:
         var n: u32 = count
         if n > available:
             n = available
-        head.write((head.read() + n) & 255u32)
+        head.write(head.read() + n & 255u32)
         used.write(available - n)
 
 @export("tetra_ring_ioctl")

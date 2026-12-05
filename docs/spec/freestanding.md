@@ -90,3 +90,17 @@ segment. Add a second `u64` parameter only for a vector that pushes an error
 code. Use `noalloc noblock realtime`. The compiler saves the integer registers
 and returns with `iretq`. Install the exported symbol in the interrupt table;
 do not call it as a function.
+
+## Driver smoke test
+
+Bootstrap the compiler, then run `bash scripts/tests/driver-qemu-smoke.sh`.
+The test needs x86-64 QEMU, GNU as, GRUB's x86-64 EFI tools, OVMF, and mtools.
+For the Linux guest, it also needs kmod, cpio, a static C toolchain, and a
+kernel image that matches a prepared kbuild tree and accepts unsigned modules.
+Set `TETRA_DRIVER_KDIR` and `TETRA_DRIVER_KERNEL` if these files are outside
+the running kernel's module directory. Set `TETRA_DRIVER_OVMF_CODE` and
+`TETRA_DRIVER_OVMF_VARS` when the firmware is outside the default locations.
+
+Use `--bare-only` or `--linux-only` to run one guest. With
+`TETRA_DRIVER_KEEP_LOGS=1`, the test prints the location of the serial and
+kbuild logs under `.cache/`. The test does not load a module on the host.

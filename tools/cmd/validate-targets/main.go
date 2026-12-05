@@ -133,7 +133,7 @@ func validateTargetsReport(raw []byte) error {
 	if err := validateTargetList(
 		"build_only",
 		report.BuildOnly,
-		[]string{"linux-x86", "linux-x32"},
+		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"},
 	); err != nil {
 		return err
 	}
@@ -259,6 +259,16 @@ func validateTargetMetadata(got []targetReportEntry) error {
 			RunMode:                 "host_probed",
 			SupportsDebugInfo:       false,
 			SupportsReleaseOptimize: false,
+		},
+		{
+			Triple: "x86_64-freestanding", Status: "build_only", OS: "freestanding",
+			Arch: "x64", ABI: "sysv", Format: "elf", ExeExt: ".elf",
+			BuildOnly: true, RunMode: "unsupported", SupportsReleaseOptimize: true,
+		},
+		{
+			Triple: "i386-freestanding", Status: "build_only", OS: "freestanding",
+			Arch: "x86", ABI: "i386-sysv", Format: "elf", ExeExt: ".elf",
+			BuildOnly: true, RunMode: "unsupported",
 		},
 	}
 	if len(got) != len(want) {
@@ -440,6 +450,10 @@ type memoryCapabilityExpectation struct {
 
 func expectedMemoryCapability(triple string) (memoryCapabilityExpectation, bool) {
 	switch triple {
+	case "x86_64-freestanding", "i386-freestanding":
+		return memoryCapabilityExpectation{
+			"yes", "yes", "no", "partial", "none", "none", "build_lower_only",
+		}, true
 	case "linux-x64":
 		return memoryCapabilityExpectation{
 			"yes",
@@ -807,13 +821,15 @@ func validateUIRuntimeMetadata(entry targetReportEntry) error {
 		return nil
 	}
 	wantStatus := map[string]string{
-		"linux-x64":   "production",
-		"windows-x64": "requires_target_host_evidence",
-		"macos-x64":   "requires_target_host_evidence",
-		"wasm32-web":  "production",
-		"wasm32-wasi": "unsupported",
-		"linux-x86":   "unsupported",
-		"linux-x32":   "unsupported",
+		"linux-x64":           "production",
+		"windows-x64":         "requires_target_host_evidence",
+		"macos-x64":           "requires_target_host_evidence",
+		"wasm32-web":          "production",
+		"wasm32-wasi":         "unsupported",
+		"linux-x86":           "unsupported",
+		"linux-x32":           "unsupported",
+		"x86_64-freestanding": "unsupported",
+		"i386-freestanding":   "unsupported",
 	}[entry.Triple]
 	if entry.UIRuntimeStatus != wantStatus {
 		return fmt.Errorf(
@@ -1007,9 +1023,14 @@ func validateRunContract(entry targetReportEntry) error {
 				)
 			}
 		}
+	case "unsupported":
+		if entry.OS != "freestanding" || !entry.BuildOnly || entry.RunSupported ||
+			entry.RunRunner != "" || entry.RunUnsupportedReason != "requires a boot environment" {
+			return fmt.Errorf("target metadata[%s]: invalid freestanding run contract", entry.Triple)
+		}
 	default:
 		return fmt.Errorf(
-			"target metadata[%s].run_mode = %q, want host_native, host_probed, wasi_runner, or web_runner",
+			"target metadata[%s].run_mode = %q is not recognized",
 			entry.Triple,
 			entry.RunMode,
 		)

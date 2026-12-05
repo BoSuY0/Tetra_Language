@@ -194,6 +194,10 @@ func collectObject(src *tobj.Object) (*object, error) {
 	put(dataSection, slices.Clone(src.Data), uint32(len(src.Data)), 16)
 	put(bssSection, nil, src.BSSBytes, uint32(bssAlign))
 	funcSizes := textSymbolSizes(src)
+	layout := make(map[string]tobj.NativePlacement, len(src.NativeLayout))
+	for _, rule := range src.NativeLayout {
+		layout[rule.Name] = rule
+	}
 	for _, s := range src.Symbols {
 		if s.Name == "" || s.Section < tobj.SymbolSectionCodeV1 ||
 			s.Section > tobj.SymbolSectionDataV1 || strings.IndexByte(s.Name, 0) >= 0 {
@@ -202,8 +206,8 @@ func collectObject(src *tobj.Object) (*object, error) {
 		sym := symbol{
 			name: PrivateName(s.Name), section: uint16(s.Section), value: s.Offset, hidden: true,
 		}
-		layout := src.NativeLayout[s.Name]
-		sym.size, sym.weak = layout.Size, layout.Weak
+		rule := layout[s.Name]
+		sym.size, sym.weak = rule.Size, rule.Weak
 		if s.Section == tobj.SymbolSectionCodeV1 {
 			sym.size = funcSizes[s.Offset]
 		}
@@ -226,8 +230,8 @@ func collectObject(src *tobj.Object) (*object, error) {
 			return nil, fmt.Errorf("native object %q: %w", src.Module, err)
 		}
 	}
-	if len(src.NativeLayout) != 0 {
-		if err := o.applyNativePlacements(src); err != nil {
+	if len(layout) != 0 {
+		if err := o.applyNativePlacements(src.Symbols, layout); err != nil {
 			return nil, err
 		}
 	}

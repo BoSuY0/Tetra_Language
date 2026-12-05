@@ -17,7 +17,7 @@
         "path": "docs/spec/policy/cli_contracts.md"
       },
       "target": {
-        "path": "cli/cmd/tetra/tetra_core.go",
+        "path": "cli/cmd/tetra/cli_invocation.go",
         "symbol": "runCLI()"
       },
       "relation": "implemented_by",

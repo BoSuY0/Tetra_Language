@@ -13,23 +13,21 @@ import (
 func applyDriverLayout(
 	obj *Object, module string, funcs []ir.IRFunc, world *World, checked *semantics.CheckedProgram,
 ) error {
-	set := func(name string, attr frontend.DriverAttributes, size uint32, weak bool) {
-		if obj.NativeLayout == nil {
-			obj.NativeLayout = make(map[string]tobj.NativePlacement)
-		}
+	add := func(name string, attr frontend.DriverAttributes, size uint32, weak, readOnly bool) {
 		section := attr.Section
 		if section == "" && attr.Cold {
 			section = ".text.unlikely"
 		}
-		obj.NativeLayout[name] = tobj.NativePlacement{
-			Section: section, Align: attr.Align, Size: size, Weak: weak, Retain: attr.Used,
-		}
+		obj.NativeLayout = append(obj.NativeLayout, tobj.NativePlacement{
+			Name: name, Section: section, Align: attr.Align, Size: size,
+			Weak: weak, Retain: attr.Used, ReadOnly: readOnly,
+		})
 	}
 	for _, fn := range funcs {
 		if fn.Driver.NeedsELFLayout() {
-			set(fn.Name, fn.Driver, 0, false)
+			add(fn.Name, fn.Driver, 0, false, false)
 			if fn.ExportName != "" {
-				set(fn.ExportName, fn.Driver, 0, fn.Driver.Weak)
+				add(fn.ExportName, fn.Driver, 0, fn.Driver.Weak, false)
 			}
 		}
 	}
@@ -61,15 +59,11 @@ func applyDriverLayout(
 			obj.Symbols = append(obj.Symbols, tobj.Symbol{
 				Name: name, Section: tobj.SymbolSectionDataV1, Offset: off, NativeExport: public,
 			})
-			set(name, g.Driver, offsets[end]-off, g.Driver.Weak)
-			if strings.HasPrefix(g.Driver.Section, ".rodata") {
-				if g.Mutable {
-					return fmt.Errorf("%s: a mutable global cannot use a read-only section", g.Name)
-				}
-				rule := obj.NativeLayout[name]
-				rule.ReadOnly = true
-				obj.NativeLayout[name] = rule
+			readOnly := strings.HasPrefix(g.Driver.Section, ".rodata")
+			if readOnly && g.Mutable {
+				return fmt.Errorf("%s: a mutable global cannot use a read-only section", g.Name)
 			}
+			add(name, g.Driver, offsets[end]-off, g.Driver.Weak, readOnly)
 		}
 	}
 	return nil

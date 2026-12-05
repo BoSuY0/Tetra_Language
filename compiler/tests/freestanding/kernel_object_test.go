@@ -1,4 +1,4 @@
-package compiler
+package freestanding
 
 import (
 	"debug/elf"
@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler"
 )
 
 func TestFreestandingKernelRejectsUserlandAndUnsafeInstructions(t *testing.T) {
@@ -23,8 +25,8 @@ func TestFreestandingKernelRejectsUserlandAndUnsafeInstructions(t *testing.T) {
 				"    unsafe:\n        asm(\"" + tc.asm + "\"" + tc.operand + ")\n"
 			input := writeDriverFixture(t, src)
 			output := filepath.Join(filepath.Dir(input), "driver.o")
-			opt := BuildOptions{Emit: EmitNativeObject, CodeModel: "kernel"}
-			_, err := BuildFileWithStatsOpt(input, output, "x86_64-freestanding", opt)
+			opt := compiler.BuildOptions{Emit: compiler.EmitNativeObject, CodeModel: "kernel"}
+			_, err := compiler.BuildFileWithStatsOpt(input, output, "x86_64-freestanding", opt)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %q, got %v", tc.want, err)
 			}
@@ -40,8 +42,12 @@ func driver() -> i32:
     return 7
 `)
 	output := filepath.Join(filepath.Dir(input), "driver.o")
-	opt := BuildOptions{Emit: EmitNativeObject, CodeModel: "kernel", KernelReturnThunk: true}
-	if _, err := BuildFileWithStatsOpt(input, output, "x86_64-freestanding", opt); err != nil {
+	opt := compiler.BuildOptions{
+		Emit: compiler.EmitNativeObject, CodeModel: "kernel", KernelReturnThunk: true,
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		input, output, "x86_64-freestanding", opt,
+	); err != nil {
 		t.Fatal(err)
 	}
 	obj, err := elf.Open(output)

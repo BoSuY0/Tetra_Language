@@ -63,10 +63,11 @@ type Object struct {
 	Symbols  []Symbol
 	Relocs   []Reloc
 	// NativeLayout is used by the ELF writer before TOBJ serialization.
-	NativeLayout map[string]NativePlacement `json:"-"`
+	NativeLayout []NativePlacement `json:"-"`
 }
 
 type NativePlacement struct {
+	Name     string
 	Section  string
 	Align    uint32
 	Size     uint32

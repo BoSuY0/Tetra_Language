@@ -9778,8 +9778,8 @@ func TestDoctorCommandJSON(t *testing.T) {
 			sawRuntimeExports = true
 		}
 		if check.Name == "target metadata" && check.Status == "pass" &&
-			strings.Contains(check.Detail, "7 targets") &&
-			strings.Contains(check.Detail, "2 build-only") {
+			strings.Contains(check.Detail, "9 targets") &&
+			strings.Contains(check.Detail, "4 build-only") {
 			sawTargetMetadata = true
 		}
 		if check.Name == "tooling commands" && check.Status == "pass" &&

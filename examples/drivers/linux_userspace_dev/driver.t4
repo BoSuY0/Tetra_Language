@@ -2,11 +2,16 @@ module driver
 
 import lib.sys.linux as linux
 
-func main() -> i32 uses io, mmio:
+func main() -> i32
+uses io, mmio:
     unsafe:
         let terminal = "/dev/ptmx\x00"
-        let terminal_fd = linux.openat(linux.AT_FDCWD as i64, terminal.ptr as *const u8,
-            (linux.O_RDWR | linux.O_NOCTTY | linux.O_CLOEXEC) as u64, 0u32)
+        let terminal_fd = linux.openat(
+            linux.AT_FDCWD as i64,
+            terminal.ptr as *const u8,
+            (linux.O_RDWR | linux.O_NOCTTY | linux.O_CLOEXEC) as u64,
+            0u32
+        )
         if terminal_fd < 0i64:
             return 1
         let name = "tetra-driver-buffer\x00"
@@ -14,8 +19,14 @@ func main() -> i32 uses io, mmio:
         let zero = "\x00"
         if mem < 0i64 || linux.pwrite(mem, zero.ptr as *const u8, 1usize, 4095u64) != 1i64:
             return 2
-        let mapped = linux.mmap(0usize, 4096usize, (linux.PROT_READ | linux.PROT_WRITE) as u64,
-            linux.MAP_SHARED as u64, mem, 0u64)
+        let mapped = linux.mmap(
+            0usize,
+            4096usize,
+            (linux.PROT_READ | linux.PROT_WRITE) as u64,
+            linux.MAP_SHARED as u64,
+            mem,
+            0u64
+        )
         if mapped < 0i64:
             return 3
         let base = mapped as usize
@@ -33,21 +44,22 @@ func main() -> i32 uses io, mmio:
         let epoll = linux.epoll_create(linux.EPOLL_CLOEXEC as u32)
         if notify < 0i64 || epoll < 0i64:
             return 6
-        if linux.epoll_ctl(epoll, linux.EPOLL_CTL_ADD, notify, event as *const linux.EpollEvent) != 0i64:
+        if linux.epoll_ctl(epoll, linux.EPOLL_CTL_ADD, notify, event as *const linux.EpollEvent) !=
+           0i64:
             return 7
         if linux.write(notify, counter as *const u8, 8usize) != 8i64:
             return 8
         if linux.epoll_wait(epoll, event, 1, 1000) != 1i64:
             return 9
         let ready = event.read()
-        if ready.data != 0x12345678u64 || (ready.events & 1u32) == 0u32:
+        if ready.data != 0x12345678u64 || ready.events & 1u32 == 0u32:
             return 10
         if linux.read(notify, counter as *mut u8, 8usize) != 8i64:
             return 11
         if core.volatile_read<u64>(counter) != 1u64:
             return 12
         let dma = linux.dma_alloc_pages(4096usize)
-        if dma < 0i64 || (dma as usize & 4095usize) != 0usize:
+        if dma < 0i64 || dma as usize & 4095usize != 0usize:
             return 13
         if linux.dma_free_pages(dma as usize, 4096usize) != 0i64:
             return 14

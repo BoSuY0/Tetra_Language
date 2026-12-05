@@ -19,6 +19,9 @@ func (p *sourcePrinter) targetGuard(at frontend.Position) {
 		if guard.Arch != "" {
 			options = append(options, "target_arch = "+quoteTetraString([]byte(guard.Arch)))
 		}
+		if guard.ABI != "" {
+			options = append(options, "target_abi = "+quoteTetraString([]byte(guard.ABI)))
+		}
 		if guard.Freestanding {
 			options = append(options, "freestanding")
 		}
@@ -28,6 +31,39 @@ func (p *sourcePrinter) targetGuard(at frontend.Position) {
 
 func sourcePositionBefore(a, b frontend.Position) bool {
 	return a.Line < b.Line || a.Line == b.Line && a.Col < b.Col
+}
+
+func sourceCallName(name string) string {
+	if name == frontend.InlineAssemblyCall {
+		return "asm"
+	}
+	return name
+}
+
+func (p *sourcePrinter) driverAttributes(indent int, d frontend.DriverAttributes) {
+	if d.Section != "" {
+		p.line(indent, "@section("+quoteTetraString([]byte(d.Section))+")")
+	}
+	if d.LinkName != "" {
+		p.line(indent, "@link_name("+quoteTetraString([]byte(d.LinkName))+")")
+	}
+	if d.Align != 0 {
+		p.line(indent, "@align("+strconv.FormatUint(uint64(d.Align), 10)+")")
+	}
+	if d.Inline != "" {
+		p.line(indent, "@inline("+d.Inline+")")
+	}
+	for _, attr := range []struct {
+		name string
+		set  bool
+	}{
+		{"naked", d.Naked}, {"no_mangle", d.NoMangle}, {"used", d.Used},
+		{"weak", d.Weak}, {"cold", d.Cold}, {"interrupt", d.Interrupt},
+	} {
+		if attr.set {
+			p.line(indent, "@"+attr.name)
+		}
+	}
 }
 
 func formatRepresentation(repr string) string {
