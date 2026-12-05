@@ -13,7 +13,11 @@ import (
 )
 
 func LinkLinuxX64(objects []*tobj.Object, mainName string) (*elf.Image, error) {
-	return linkLinuxSysV(objects, mainName, "linux-x64", 60, func(codeSize, dataSize int) int {
+	return LinkLinuxX64Userland(objects, mainName, false)
+}
+
+func LinkLinuxX64Userland(objects []*tobj.Object, mainName string, pie bool) (*elf.Image, error) {
+	return linkLinuxSysV(objects, mainName, "linux-x64", 60, pie, func(codeSize, dataSize int) int {
 		layout := elf.LinuxX64LayoutV8(codeSize, 0, dataSize, false)
 		return layout.DataOffset - layout.CodeOffset
 	})
@@ -26,6 +30,7 @@ func LinkLinuxX32(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 		mainName,
 		"linux-x32",
 		x32SyscallBit+60,
+		false,
 		func(codeSize, dataSize int) int {
 			layout := elf.LinuxX32Layout(codeSize, dataSize)
 			return layout.DataOffset - layout.CodeOffset
@@ -115,6 +120,7 @@ func linkLinuxSysV(
 	mainName string,
 	expectedTarget string,
 	sysExit uint32,
+	pie bool,
 	dataStartRelFor func(codeSize, dataSize int) int,
 ) (*elf.Image, error) {
 	for _, obj := range objects {
@@ -168,6 +174,16 @@ func linkLinuxSysV(
 	if err != nil {
 		return nil, err
 	}
+	var rebase linuxPositionFixup
+	if pie {
+		if len(res.FuncAbsRelocs) != 0 || len(res.DataAbsRelocs) != 0 {
+			return nil, fmt.Errorf("absolute 32-bit relocations require --no-pie")
+		}
+		rebase, err = appendLinuxPositionFixup(res)
+		if err != nil {
+			return nil, err
+		}
+	}
 	dataStartRel := dataStartRelFor(len(res.Text), len(res.Data))
 	rdataStartRel := 0
 	dataVaddr := elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).DataOffset
@@ -218,6 +234,13 @@ func linkLinuxSysV(
 				return nil, err
 			}
 			bssStartRel = dynamicBSSStartRel
+		}
+	}
+	if pie {
+		dataVaddr -= elf.LinuxX64BaseVaddr
+		codeVaddr -= elf.LinuxX64BaseVaddr
+		if err := rebase.apply(res.Text, int(codeVaddr), dataStartRel); err != nil {
+			return nil, err
 		}
 	}
 	for _, reloc := range res.BSSRelocs {
@@ -318,15 +341,16 @@ func linkLinuxSysV(
 	}
 
 	return &elf.Image{
-		Code:              res.Text,
-		RData:             res.RData,
-		RDataAlign:        res.RDataAlign,
-		Data:              res.Data,
-		BSSSize:           res.BSSSize,
-		BSSAlign:          res.BSSAlign,
-		EntryOffset:       uint64(res.EntryOffset),
-		DynamicImports:    dynamicImports,
-		DynamicCallRelocs: dynamicCalls,
+		Code:                res.Text,
+		RData:               res.RData,
+		RDataAlign:          res.RDataAlign,
+		Data:                res.Data,
+		BSSSize:             res.BSSSize,
+		BSSAlign:            res.BSSAlign,
+		EntryOffset:         uint64(res.EntryOffset),
+		PositionIndependent: pie,
+		DynamicImports:      dynamicImports,
+		DynamicCallRelocs:   dynamicCalls,
 	}, nil
 }
 

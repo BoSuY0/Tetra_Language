@@ -195,7 +195,8 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	)
 	release := fs.Bool("release", false, "enable release optimization and compile-time devtool stripping")
 	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
-	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
+	emit := fs.String("emit", "exe", "emit mode: exe, obj, staticlib, sharedlib, or tobj")
+	noPIE := fs.Bool("no-pie", false, "use a fixed image address for Linux x64 executables")
 	explain := fs.Bool(
 		"explain",
 		false,
@@ -364,6 +365,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 			return 2
 		}
 		opt.ReleaseOptimize = *release
+		opt.NoPIE = *noPIE
 		applyBuildReportOptions(
 			&opt,
 			*explain,
@@ -477,6 +479,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	opt.ReleaseOptimize = *release
+	opt.NoPIE = *noPIE
 	applyBuildReportOptions(
 		&opt,
 		*explain,
@@ -960,8 +963,14 @@ func buildOptions(
 		opt.Emit = compiler.EmitExe
 	case "object":
 		opt.Emit = compiler.EmitObject
-	case "library":
+	case "library", "tobj":
 		opt.Emit = compiler.EmitLibrary
+	case "obj":
+		opt.Emit = compiler.EmitNativeObject
+	case "staticlib":
+		opt.Emit = compiler.EmitStaticLib
+	case "sharedlib":
+		opt.Emit = compiler.EmitSharedLib
 	default:
 		return opt, fmt.Errorf("unsupported --emit %q", emit)
 	}
@@ -1103,11 +1112,34 @@ func buildOnlyNativeRunUnsupportedReason(tgt ctarget.Target) string {
 }
 
 func defaultOutput(tgt ctarget.Target, emit string) string {
+	return targetOutputName("app", tgt, emit)
+}
+
+func targetOutputName(base string, tgt ctarget.Target, emit string) string {
 	switch emit {
-	case "object", "library":
-		return "app.tobj"
+	case "object", "library", "tobj":
+		return base + ".tobj"
+	case "obj":
+		if tgt.OS == ctarget.OSWindows {
+			return base + ".obj"
+		}
+		return base + ".o"
+	case "staticlib":
+		if tgt.OS == ctarget.OSWindows {
+			return base + ".lib"
+		}
+		return "lib" + base + ".a"
+	case "sharedlib":
+		switch tgt.OS {
+		case ctarget.OSWindows:
+			return base + ".dll"
+		case ctarget.OSMacOS:
+			return "lib" + base + ".dylib"
+		default:
+			return "lib" + base + ".so"
+		}
 	default:
-		return "app" + tgt.ExeExt
+		return base + tgt.ExeExt
 	}
 }
 
@@ -1127,12 +1159,7 @@ func projectBuildTargets(ctx *cliProjectContext) []string {
 }
 
 func allTargetsOutput(out string, tgt ctarget.Target, emit string) string {
-	name := "app-" + tgt.Triple
-	if emit == "object" || emit == "library" {
-		name += ".tobj"
-	} else {
-		name += tgt.ExeExt
-	}
+	name := targetOutputName("app-"+tgt.Triple, tgt, emit)
 	if out == "" {
 		return name
 	}
@@ -4255,7 +4282,7 @@ func (cli cliInvocation) runWorkspaceBuild(args []string, stdout io.Writer, stde
 		"type-check interface/API graph without emitting executable code",
 	)
 	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
-	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
+	emit := fs.String("emit", "exe", "emit mode: exe, obj, staticlib, sharedlib, or tobj")
 	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")

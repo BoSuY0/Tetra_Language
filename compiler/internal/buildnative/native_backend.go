@@ -385,11 +385,7 @@ func ExecutableBackends() map[ctarget.OS]ExecutableBackend {
 				}
 			},
 			Link: func(outputPath string, objects []*tobj.Object, mainName string) error {
-				img, err := linker.LinkLinuxX64(objects, mainName)
-				if err != nil {
-					return err
-				}
-				return elf.WriteELF64LinuxX64(outputPath, img)
+				return LinkLinuxX64Userland(outputPath, objects, mainName, false)
 			},
 			ActorRuntime: actorsrt.BuildLinuxX64,
 		},
@@ -438,6 +434,16 @@ func ExecutableBackends() map[ctarget.OS]ExecutableBackend {
 			ActorRuntime: actorsrt.BuildMacOSX64,
 		},
 	}
+}
+
+func LinkLinuxX64Userland(
+	output string, objects []*tobj.Object, main string, pie bool,
+) error {
+	img, err := linker.LinkLinuxX64Userland(objects, main, pie)
+	if err != nil {
+		return err
+	}
+	return elf.WriteELF64LinuxX64(output, img)
 }
 
 // LinkLinuxX64RuntimeTrustV1 is the explicit product boundary for a static

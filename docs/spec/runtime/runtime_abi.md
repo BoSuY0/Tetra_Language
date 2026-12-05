@@ -52,6 +52,18 @@ or the private closure ABI. Reserved `__tetra_*` runtime symbols still
 use the authenticated compiler ABI. Linux ILP32 targets retain their
 existing scalar export boundary.
 
+### Native output
+
+Use `tetra build --emit obj` to write an input for a system linker. The
+output is ELF64 on Linux, COFF on Windows, and Mach-O on macOS.
+`--emit staticlib` writes an archive. `--emit sharedlib` writes a platform
+shared library. Archive and shared library output needs the applicable
+system tool. `--emit tobj` writes Tetra's internal object format.
+
+Ordinary Linux x64 executables are position-independent by default.
+Use `--no-pie` to select a fixed address. Authenticated lifecycle images
+keep their fixed, verified layout.
+
 ## Calling convention per target
 
 - `linux-x64`, `macos-x64`: SysV AMD64 ABI (first args in `rdi, rsi, rdx, rcx, r8, r9`)

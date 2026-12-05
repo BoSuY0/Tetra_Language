@@ -14,6 +14,8 @@ repr(C, packed) struct Packet:
     d: u8
     e: u8
 
+var count_offset: i32 = 17
+
 extern "C":
     func rotate(value: Pair, delta: i8) -> Pair as tetra_rotate_pair
     func packet(
@@ -22,7 +24,8 @@ extern "C":
 
 @export("tetra_rotate_pair")
 func rotate_pair(value: Pair, delta: i8) -> Pair:
-    return Pair(weight: value.weight + 0.5, count: value.count + (delta as i32))
+    let count = value.count + (delta as i32) + count_offset - 17
+    return Pair(weight: value.weight + 0.5, count: count)
 
 @export("tetra_pair_matches")
 func pair_matches(weight: f64, count: i32) -> Bool:

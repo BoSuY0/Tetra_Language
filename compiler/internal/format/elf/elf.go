@@ -24,10 +24,11 @@ type Image struct {
 	Lifecycle   *LifecycleMetadataV1
 	// ActorTaskNOBITSV2 selects a separate, exact two-region lifecycle
 	// geometry. It is a layout request, never a source or capability proof.
-	ActorTaskNOBITSV2 *ActorTaskNOBITSRequestV2
-	EntryOffset       uint64
-	DynamicImports    []DynamicImport
-	DynamicCallRelocs []DynamicCallReloc
+	ActorTaskNOBITSV2   *ActorTaskNOBITSRequestV2
+	EntryOffset         uint64
+	PositionIndependent bool
+	DynamicImports      []DynamicImport
+	DynamicCallRelocs   []DynamicCallReloc
 }
 
 // LifecycleMetadataV1 names the linker-synthesized immutable records and the
@@ -289,7 +290,11 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 			NOBITSRequest{Size: img.BSSSize, Align: img.BSSAlign},
 		)
 	}
-	entry := uint64(LinuxX64BaseVaddr+layout.CodeOffset) + img.EntryOffset
+	if img.LifecycleV1 && img.PositionIndependent {
+		return nil, fmt.Errorf("frozen lifecycle images require a fixed virtual address")
+	}
+	base, fileType := img.linuxX64Identity()
+	entry := uint64(base+layout.CodeOffset) + img.EntryOffset
 
 	var buf bytes.Buffer
 	// The size of the image is known from the layout. Reserving it writes the
@@ -303,7 +308,7 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	if _, err := buf.Write(eIdent[:]); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint16(2)); err != nil {
+	if err := writeLE(&buf, fileType); err != nil {
 		return nil, err
 	}
 	if err := writeLE(&buf, uint16(0x3E)); err != nil {
@@ -359,10 +364,10 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	if err := writeLE(&buf, uint64(0)); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr)); err != nil {
+	if err := writeLE(&buf, uint64(base)); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr)); err != nil {
+	if err := writeLE(&buf, uint64(base)); err != nil {
 		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.RDataOffset)); err != nil {
@@ -384,10 +389,10 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	if err := writeLE(&buf, uint64(layout.RDataOffset)); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.RDataOffset)); err != nil {
+	if err := writeLE(&buf, uint64(base+layout.RDataOffset)); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.RDataOffset)); err != nil {
+	if err := writeLE(&buf, uint64(base+layout.RDataOffset)); err != nil {
 		return nil, err
 	}
 	if err := writeLE(&buf, uint64(len(img.RData))); err != nil {
@@ -409,10 +414,10 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 	if err := writeLE(&buf, uint64(layout.DataOffset)); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.DataOffset)); err != nil {
+	if err := writeLE(&buf, uint64(base+layout.DataOffset)); err != nil {
 		return nil, err
 	}
-	if err := writeLE(&buf, uint64(LinuxX64BaseVaddr+layout.DataOffset)); err != nil {
+	if err := writeLE(&buf, uint64(base+layout.DataOffset)); err != nil {
 		return nil, err
 	}
 	if err := writeLE(&buf, uint64(layout.DataFileSize)); err != nil {

@@ -48,9 +48,12 @@ import (
 type EmitMode = buildapi.EmitMode
 
 const (
-	EmitExe     = buildapi.EmitExe
-	EmitObject  = buildapi.EmitObject
-	EmitLibrary = buildapi.EmitLibrary
+	EmitExe          = buildapi.EmitExe
+	EmitObject       = buildapi.EmitObject
+	EmitLibrary      = buildapi.EmitLibrary
+	EmitNativeObject = buildapi.EmitNativeObject
+	EmitStaticLib    = buildapi.EmitStaticLib
+	EmitSharedLib    = buildapi.EmitSharedLib
 )
 
 type RuntimeMode = buildapi.RuntimeMode
@@ -2411,6 +2414,9 @@ func buildObjectFileWithStatsOpt(
 	loweringResult, err := lowerMemoryStateForBuild(checked, memoryState, tgt.Triple, opt, nil)
 	if err != nil {
 		return nil, err
+	}
+	if opt.Emit == EmitNativeObject || opt.Emit == EmitStaticLib || opt.Emit == EmitSharedLib {
+		return emitNativeObjectWorld(outputPath, tgt, opt, world, checked, loweringResult)
 	}
 	funcs, err := loweringResult.ModuleFuncs(world.EntryModule)
 	if err != nil {

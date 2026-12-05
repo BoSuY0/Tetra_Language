@@ -6,6 +6,9 @@ const (
 	EmitExe EmitMode = iota
 	EmitObject
 	EmitLibrary
+	EmitNativeObject
+	EmitStaticLib
+	EmitSharedLib
 )
 
 type RuntimeMode int

@@ -48,6 +48,7 @@ type BuildOptions struct {
 	MemoryBudgetBytes                                int64
 	RAMContractFile                                  string
 	Emit                                             EmitMode
+	NoPIE                                            bool
 	Runtime                                          RuntimeMode
 	RuntimeObjectPath                                string
 	TrustedRuntimeBundleID                           string

@@ -1020,7 +1020,7 @@ func resolveExecutableBuildTarget(
 				reason,
 			)
 		}
-	case EmitObject, EmitLibrary:
+	case EmitObject, EmitLibrary, EmitNativeObject, EmitStaticLib, EmitSharedLib:
 		stats, err := buildObjectFileWithStatsOpt(inputPath, outputPath, tgt, opt)
 		return nativeBuildTarget{}, true, stats, err
 	default:
@@ -1035,6 +1035,11 @@ func resolveExecutableBuildTarget(
 			"unsupported target: %s",
 			tgt.Triple,
 		)
+	}
+	if tgt.Triple == "linux-x64" && !opt.NoPIE {
+		backend.link = func(output string, objects []*Object, main string) error {
+			return buildnative.LinkLinuxX64Userland(output, objects, main, true)
+		}
 	}
 	native := nativeBuildTarget{
 		target:  tgt,

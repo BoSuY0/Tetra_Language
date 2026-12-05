@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	linuxX64DynamicProgramHeaders = 6
+	linuxX64DynamicProgramHeaders = 7
 	linuxX64DynamicHeaderBytes    = 64 + linuxX64DynamicProgramHeaders*56
 	linuxX64Interpreter           = "/lib64/ld-linux-x86-64.so.2\x00"
 	linuxX64PLTEntryBytes         = 16
@@ -127,10 +127,13 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	text := append([]byte(nil), img.Code...)
 	pltOffset := len(text)
 	text = append(text, make([]byte, (len(imports)+1)*linuxX64PLTEntryBytes)...)
-	dataVaddr := uint64(LinuxX64BaseVaddr + layout.dataOffset)
+	base, fileType := img.linuxX64Identity()
+	dataVaddr := uint64(base + layout.dataOffset)
 	gotVaddr := dataVaddr + uint64(layout.gotOffset)
 	dynamicVaddr := dataVaddr + uint64(layout.dynamicOffset)
-	if err := encodeLinuxX64PLT(text, pltOffset, layout.codeOffset, gotVaddr, imports); err != nil {
+	if err := encodeLinuxX64PLT(
+		text, pltOffset, base+layout.codeOffset, gotVaddr, imports,
+	); err != nil {
 		return err
 	}
 	for _, relocation := range img.DynamicCallRelocs {
@@ -153,7 +156,7 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	putU64(rw, layout.gotOffset, dynamicVaddr)
 	for index := range imports {
 		entryVaddr := uint64(
-			LinuxX64BaseVaddr + layout.codeOffset + pltOffset + (index+1)*linuxX64PLTEntryBytes,
+			base + layout.codeOffset + pltOffset + (index+1)*linuxX64PLTEntryBytes,
 		)
 		putU64(rw, layout.gotOffset+(index+3)*8, entryVaddr+6)
 		rela := layout.relaOffset + index*24
@@ -174,14 +177,16 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 		dataVaddr,
 		layout,
 		len(dynstr),
+		img.PositionIndependent,
 	)
 
 	var out bytes.Buffer
-	if err := writeDynamicELFHeader(&out, uint64(LinuxX64BaseVaddr+layout.codeOffset)+img.EntryOffset); err != nil {
+	entry := uint64(base+layout.codeOffset) + img.EntryOffset
+	if err := writeDynamicELFHeader(&out, entry, fileType); err != nil {
 		return err
 	}
 	interpOffset := linuxX64DynamicHeaderBytes
-	if err := writeDynamicProgramHeaders(&out, interpOffset, layout, len(text)); err != nil {
+	if err := writeDynamicProgramHeaders(&out, interpOffset, layout, uint64(base)); err != nil {
 		return err
 	}
 	if out.Len() != linuxX64DynamicHeaderBytes {
@@ -313,7 +318,7 @@ func makeLinuxX64DynamicLayout(
 	cursor += (importCount + 5) * 4
 	cursor = alignUp(cursor, 8)
 	layout.dynamicOffset = cursor
-	layout.dynamicSize = (libraryCount + 11) * 16
+	layout.dynamicSize = (libraryCount + 12) * 16
 	layout.rwSize = cursor + layout.dynamicSize
 	layout.memSize = layout.rwSize
 	if nobits.Size > 0 {
@@ -329,11 +334,11 @@ func makeLinuxX64DynamicLayout(
 
 func encodeLinuxX64PLT(
 	text []byte,
-	pltOffset, codeOffset int,
+	pltOffset, codeVaddr int,
 	gotVaddr uint64,
 	imports []DynamicImport,
 ) error {
-	pltVaddr := uint64(LinuxX64BaseVaddr + codeOffset + pltOffset)
+	pltVaddr := uint64(codeVaddr + pltOffset)
 	plt0 := text[pltOffset : pltOffset+16]
 	copy(plt0, []byte{0xff, 0x35, 0, 0, 0, 0, 0xff, 0x25, 0, 0, 0, 0, 0x0f, 0x1f, 0x40, 0x00})
 	if err := putDisp32(plt0, 2, gotVaddr+8, pltVaddr+6); err != nil {
@@ -346,7 +351,7 @@ func encodeLinuxX64PLT(
 		start := pltOffset + (index+1)*16
 		entry := text[start : start+16]
 		copy(entry, []byte{0xff, 0x25, 0, 0, 0, 0, 0x68, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0})
-		entryVaddr := uint64(LinuxX64BaseVaddr + codeOffset + start)
+		entryVaddr := uint64(codeVaddr + start)
 		if err := putDisp32(entry, 2, gotVaddr+uint64(index+3)*8, entryVaddr+6); err != nil {
 			return err
 		}
@@ -402,6 +407,7 @@ func writeDynamicTable(
 	dataVaddr uint64,
 	layout linuxX64DynamicLayout,
 	dynstrSize int,
+	pie bool,
 ) {
 	cursor := 0
 	put := func(tag int64, value uint64) {
@@ -422,16 +428,19 @@ func writeDynamicTable(
 	put(20, 7)
 	put(23, dataVaddr+uint64(layout.relaOffset))
 	put(9, 24)
+	if pie {
+		put(0x6ffffffb, 0x08000000) // DT_FLAGS_1, DF_1_PIE.
+	}
 	put(0, 0)
 }
 
-func writeDynamicELFHeader(out *bytes.Buffer, entry uint64) error {
+func writeDynamicELFHeader(out *bytes.Buffer, entry uint64, fileType uint16) error {
 	ident := [16]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}
 	if _, err := out.Write(ident[:]); err != nil {
 		return err
 	}
 	values := []any{
-		uint16(2), uint16(0x3e), uint32(1), entry, uint64(64), uint64(0),
+		fileType, uint16(0x3e), uint32(1), entry, uint64(64), uint64(0),
 		uint32(0), uint16(64), uint16(56), uint16(linuxX64DynamicProgramHeaders),
 		uint16(0), uint16(0), uint16(0),
 	}
@@ -447,17 +456,19 @@ func writeDynamicProgramHeaders(
 	out *bytes.Buffer,
 	interpOffset int,
 	layout linuxX64DynamicLayout,
-	textSize int,
+	base uint64,
 ) error {
-	rdataVaddr := uint64(LinuxX64BaseVaddr + layout.rdataOffset)
-	dataVaddr := uint64(LinuxX64BaseVaddr + layout.dataOffset)
+	rdataVaddr := base + uint64(layout.rdataOffset)
+	dataVaddr := base + uint64(layout.dataOffset)
+	const phdrBytes = linuxX64DynamicProgramHeaders * 56
 	headers := [][8]uint64{
+		{6, 4, 64, base + 64, base + 64, phdrBytes, phdrBytes, 8},
 		{
 			3,
 			4,
 			uint64(interpOffset),
-			uint64(LinuxX64BaseVaddr + interpOffset),
-			uint64(LinuxX64BaseVaddr + interpOffset),
+			base + uint64(interpOffset),
+			base + uint64(interpOffset),
 			uint64(len(linuxX64Interpreter)),
 			uint64(len(linuxX64Interpreter)),
 			1,
@@ -466,8 +477,8 @@ func writeDynamicProgramHeaders(
 			1,
 			5,
 			0,
-			LinuxX64BaseVaddr,
-			LinuxX64BaseVaddr,
+			base,
+			base,
 			uint64(layout.rdataOffset),
 			uint64(layout.rdataOffset),
 			0x1000,
@@ -504,7 +515,6 @@ func writeDynamicProgramHeaders(
 		},
 		{0x6474e551, 6, 0, 0, 0, 0, 0, 16},
 	}
-	_ = textSize
 	for _, header := range headers {
 		if err := writeProgramHeader64(out, uint32(header[0]), uint32(header[1]), header[2], header[3], header[4], header[5], header[6], header[7]); err != nil {
 			return err
