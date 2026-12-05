@@ -89,14 +89,14 @@ uses alloc, mem:
 
 // Scan a JSON array of integers in [-999999, 999999]. Each byte is
 // visited once. Finish the current number before consuming its delimiter.
-func json_array(data: []u8, length: Int, initial: u64, result: inout []i32) -> u64
+func json_array(data: []u8, initial: u64, result: inout []i32) -> u64
 uses mem:
     var digest: u64 = initial
     var state: Int = 0
     var value: Int = 0
     var negative: Bool = false
     var i: Int = 0
-    while i < length:
+    while i < data.len:
         let byte: u8 = data[i]
         i = i + 1
         let digit: u32 = (byte as u32) - 48u32
@@ -138,10 +138,11 @@ uses mem:
 
 func json_work(data: []u8, length: Int, repeats: Int, seed: u32, ok: inout []i32) -> u64
 uses mem:
+    let payload: []u8 = core.slice_prefix_u8(data, length)
     var i: Int = 0
     var digest: u64 = seed as u64
     while i < repeats:
-        digest = json_array(data, length, digest ^ (i as u64), ok)
+        digest = json_array(payload, digest ^ (i as u64), ok)
         if ok[0] == 0:
             return 0u64
         i = i + 1

@@ -946,7 +946,6 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			native = &nativeFrame{e: e, a: allocation, base: frameSlots, fast: level.ReleasePasses()}
 			if native.fast && !opt.DebugInfo {
 				native.useCount = nativeUseCounts(&body)
-				native.bindLocalAliases(&body)
 				if _, sysv := abi.(*x64abi.SysVUnix); sysv && registerWidthBytes == 8 && !e.Freestanding {
 					reductions = nativeReductions(&body)
 				}
@@ -1050,13 +1049,6 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			simpleReturn := native != nil && instr.Kind == ir.IRReturn && fn.ReturnSlots == 1
 			if native != nil {
 				last := instrIndex+1 == body.Blocks[block].End
-				if !last && native.foldArithmeticStore(machineOp, &body.Ops[instrIndex+1]) {
-					instrIndex++
-					if instrIndex+1 == body.Blocks[block].End {
-						native.phiOutputs(&body.Blocks[block])
-					}
-					continue
-				}
 				if instrIndex+2 == body.Blocks[block].End {
 					next := &body.Ops[instrIndex+1]
 					if sc, ok := native.branchComparison(machineOp, next); ok {

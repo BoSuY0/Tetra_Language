@@ -22,12 +22,13 @@ type NativeHome struct {
 }
 
 type NativeAllocation struct {
-	Homes      []NativeHome
-	Immediates map[ssair.NativeValue]uint64
-	SpillSlots int
-	PhiSlots   int
-	Saved      []PhysReg
-	LocalHomes map[int]PhysReg
+	Homes        []NativeHome
+	Immediates   map[ssair.NativeValue]uint64
+	LocalAliases map[ssair.NativeValue]PhysReg
+	SpillSlots   int
+	PhiSlots     int
+	Saved        []PhysReg
+	LocalHomes   map[int]PhysReg
 }
 
 type NativeAllocationTrace struct {
@@ -36,8 +37,7 @@ type NativeAllocationTrace struct {
 }
 
 // AllocateNative builds live intervals from explicit uses, including phi
-// operands on CFG edges. Every use outside its defining block must go through
-// a phi, so no virtual register is implicitly live through another block.
+// operands on CFG edges and values that stay live across blocks.
 // Clobbering operations (including calls) constrain the intervals that cross
 // them; an operand that dies at the operation can still use a volatile register.
 func AllocateNative(
@@ -45,6 +45,21 @@ func AllocateNative(
 	trace *NativeAllocationTrace,
 ) (NativeAllocation, error) {
 	out := NativeAllocation{Homes: make([]NativeHome, len(fn.Types))}
+	saved := make(map[PhysReg]bool)
+	gprs := registers.GPR
+	if len(fn.HotLocals) != 0 {
+		out.LocalHomes = make(map[int]PhysReg)
+		gprs = make([]PhysReg, 0, len(registers.GPR))
+		for _, reg := range registers.GPR {
+			if i := len(out.LocalHomes); i < len(fn.HotLocals) && !slices.Contains(registers.Volatile, reg) {
+				out.LocalHomes[fn.HotLocals[i]] = reg
+				saved[reg] = true
+			} else {
+				gprs = append(gprs, reg)
+			}
+		}
+		out.LocalAliases = nativeLocalAliases(fn, out.LocalHomes)
+	}
 	if registers.RematerializeConstants {
 		for _, op := range fn.Ops {
 			var bits uint64
@@ -66,7 +81,7 @@ func AllocateNative(
 	intervals := make([]Interval, len(fn.Types))
 	defBlock := make([]int, len(fn.Types))
 	touch := func(v ssair.NativeValue, pos int) {
-		if _, ok := out.Immediates[v]; ok {
+		if _, ok := out.Immediates[v]; ok || out.LocalAliases[v] != "" {
 			return
 		}
 		interval := &intervals[v]
@@ -129,7 +144,6 @@ func AllocateNative(
 			gpr = append(gpr, interval)
 		}
 	}
-	saved := make(map[PhysReg]bool)
 	allocate := func(intervals []Interval, regs []PhysReg) error {
 		if len(intervals) == 0 {
 			return nil
@@ -155,19 +169,6 @@ func AllocateNative(
 		out.SpillSlots += spills
 		return nil
 	}
-	gprs := registers.GPR
-	if len(fn.HotLocals) != 0 {
-		out.LocalHomes = make(map[int]PhysReg)
-		gprs = make([]PhysReg, 0, len(registers.GPR))
-		for _, reg := range registers.GPR {
-			if i := len(out.LocalHomes); i < len(fn.HotLocals) && !slices.Contains(registers.Volatile, reg) {
-				out.LocalHomes[fn.HotLocals[i]] = reg
-				saved[reg] = true
-			} else {
-				gprs = append(gprs, reg)
-			}
-		}
-	}
 	if err := allocate(gpr, gprs); err != nil {
 		return NativeAllocation{}, err
 	}
@@ -188,6 +189,67 @@ func AllocateNative(
 		}
 	}
 	return out, nil
+}
+
+// A local in a saved register can supply same-block uses directly until its
+// next write. A definition immediately followed by a store to that local can
+// also use the local's register.
+func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.NativeValue]PhysReg {
+	if len(homes) == 0 {
+		return nil
+	}
+	last := make([]int, len(body.Types))
+	for i, op := range body.Ops {
+		for _, v := range op.Uses {
+			last[v] = i + 1
+		}
+	}
+	for _, b := range body.Blocks {
+		for _, edge := range b.Edges {
+			for _, v := range edge.Args {
+				last[v] = max(last[v], b.End+1)
+			}
+		}
+	}
+	aliases := make(map[ssair.NativeValue]PhysReg)
+	written := make(map[int]int, len(homes))
+	for _, b := range body.Blocks {
+		clear(written)
+		for i := b.End - 1; i >= b.Start; i-- {
+			op := &body.Ops[i]
+			switch op.Encoding.Kind {
+			case ir.IRStoreLocal:
+				slot, v := op.Encoding.Local, op.Uses[0]
+				if reg := homes[slot]; reg != "" {
+					if i > b.Start && last[v] <= b.End &&
+						(written[slot] == 0 || last[v] <= written[slot]) {
+						prev := &body.Ops[i-1]
+						if len(prev.Defs) == 1 && prev.Defs[0] == v && canWriteLocalRegister(prev) {
+							aliases[v] = reg
+						}
+					}
+					written[slot] = i + 1
+				}
+			case ir.IRLoadLocal:
+				slot, v := op.Encoding.Local, op.Defs[0]
+				if reg := homes[slot]; reg != "" && last[v] > i+1 && last[v] <= b.End &&
+					(written[slot] == 0 || last[v] <= written[slot]) {
+					aliases[v] = reg
+				}
+			}
+		}
+	}
+	return aliases
+}
+
+func canWriteLocalRegister(op *NativeInstruction) bool {
+	switch op.Encoding.Kind {
+	case ir.IRConstI32, ir.IRConstU32, ir.IRConstI64, ir.IRLoadLocal:
+		// The selector can rematerialize a constant or defer the load.
+		return false
+	default:
+		return true
+	}
 }
 
 func verifyNativeHomes(intervals []Interval, allocation NativeAllocation) error {

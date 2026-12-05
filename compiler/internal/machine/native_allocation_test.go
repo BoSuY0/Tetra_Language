@@ -7,6 +7,39 @@ import (
 	"tetra_language/compiler/internal/ssair"
 )
 
+func TestNativeAllocationAliasesOnlyLoadsThatPrecedeTheNextWrite(t *testing.T) {
+	read := &ir.IRInstr{Kind: ir.IRLoadLocal, Local: 1}
+	program := NativeFunction{
+		Types: []ssair.Type{
+			ssair.TypeSlot, ssair.TypeI32, ssair.TypeI32, ssair.TypeI32, ssair.TypeI32,
+		},
+		Blocks:    []NativeBlock{{Start: 0, End: 7, Reachable: true}},
+		HotLocals: []int{1},
+		Ops: []NativeInstruction{
+			{Encoding: &ir.IRInstr{Kind: ir.IRConstI32, Imm: 11}, Defs: []ssair.NativeValue{1}},
+			{Encoding: read, Defs: []ssair.NativeValue{2}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1}, Uses: []ssair.NativeValue{1}},
+			{Encoding: read, Defs: []ssair.NativeValue{3}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRAddI32}, Uses: []ssair.NativeValue{2, 3},
+				Defs: []ssair.NativeValue{4}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1}, Uses: []ssair.NativeValue{4}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRReturn}, Uses: []ssair.NativeValue{4}},
+		},
+	}
+	a, err := AllocateNative(&program, NativeRegisterSet{
+		GPR: []PhysReg{"r10", "r11", "rbx"}, Volatile: []PhysReg{"r10", "r11"},
+		RematerializeConstants: true,
+	}, func(*NativeInstruction) bool { return false }, new(NativeAllocationTrace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := a.LocalHomes[1]
+	if a.LocalAliases[2] != "" || a.LocalAliases[3] != home ||
+		a.LocalAliases[4] != home || home == "" {
+		t.Fatalf("aliases = %v, want the second load and addition in the local home", a.LocalAliases)
+	}
+}
+
 func TestNativeAllocationSeparatesBanksAndPreservesLiveValuesAtCalls(t *testing.T) {
 	call := ir.IRInstr{Kind: ir.IRCall}
 	plain := ir.IRInstr{}

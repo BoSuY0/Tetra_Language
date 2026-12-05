@@ -21,18 +21,29 @@ type valueKey struct {
 // localBlocks identifies private frame slots. A slot that is addressed or
 // used implicitly by a runtime operation must stay in memory.
 func localBlocks(fn *ssair.NativeFunction) (map[int]int, bool) {
-	if fn.Source.Body.Policy.HasBudget || fn.Source.Body.Policy.HasConsent ||
-		fn.Source.Body.RequiresMemDomain || fn.Source.Body.RequiresPrivacyContext {
+	body := &fn.Source.Body
+	if body.Policy.HasBudget || body.Policy.HasConsent || body.RequiresPrivacyContext ||
+		body.RequiresMemDomain && len(body.OwnedParams) != 0 {
 		return nil, false
 	}
 	// A slot used by more than one block keeps its stores. Its loads can
 	// still reuse the nearest definition in the same block.
 	const escaped = -2
 	slots := make(map[int]int)
+	if body.RequiresMemDomain {
+		// An ambient domain argument alone does not make source locals
+		// addressable. Preserve all slots that carry hidden authority.
+		for i := range body.SourceValueBaseLocal {
+			slots[i] = escaped
+		}
+		slots[body.MemoryDomainLocal] = escaped
+		slots[body.AllocatorAuthorityLocal] = escaped
+	}
 	for i, b := range fn.Blocks {
 		for j := range b.Instructions {
 			in := fn.Encoding(&b.Instructions[j])
-			if in.HasMemoryRawBounds || in.HasAsyncSuspendPoint || in.SurfaceTextIntrinsicV1 != nil {
+			if in.HasMemoryRawBounds || in.HasAsyncSuspendPoint || in.SurfaceTextIntrinsicV1 != nil ||
+				body.RequiresMemDomain && !usesOnlyExplicitLocals(in) {
 				return nil, false
 			}
 			switch in.Kind {
@@ -63,6 +74,23 @@ func localBlocks(fn *ssair.NativeFunction) (map[int]int, bool) {
 	return slots, true
 }
 
+// A function that carries hidden authority only uses this optimization if
+// each instruction accesses its frame through explicit local operands.
+func usesOnlyExplicitLocals(in *ir.IRInstr) bool {
+	switch in.Kind {
+	case ir.IRLoadLocal, ir.IRStoreLocal, ir.IRConstI32, ir.IRConstU32, ir.IRConstI64,
+		ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero, ir.IRReturn, ir.IRTrap, ir.IRScalar,
+		ir.IRI64FromI32, ir.IRI64FromU32,
+		ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
+		ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked,
+		ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
+		return true
+	default:
+		_, ok := ir.LegacyIntegerOperation(in.Kind)
+		return ok
+	}
+}
+
 // preferHotLocals selects still-addressable local values that survived block
 // promotion and can stay in one of the frame's saved registers.
 func preferHotLocals(fn *ssair.NativeFunction, limit int) {
@@ -89,6 +117,10 @@ func preferHotLocals(fn *ssair.NativeFunction, limit int) {
 		weight := 1 << min(depth, 5)
 		for j := range block.Instructions {
 			in := fn.Encoding(&block.Instructions[j])
+			if in.Kind == ir.IRCall {
+				// Leave saved registers available for values live across calls.
+				limit = min(limit, 4)
+			}
 			if (in.Kind == ir.IRLoadLocal || in.Kind == ir.IRStoreLocal) && private[in.Local] != -2 {
 				counts[in.Local] += weight
 			}

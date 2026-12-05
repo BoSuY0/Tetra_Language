@@ -1,6 +1,7 @@
 package ssa
 
 import (
+	"slices"
 	"testing"
 
 	"tetra_language/compiler/internal/ir"
@@ -8,6 +9,47 @@ import (
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/ssair"
 )
+
+func TestPromoteOnlySourceLocalsInFrameWithAuthority(t *testing.T) {
+	fn := ir.IRFunc{
+		Name: "count", ParamSlots: 2, LocalSlots: 3, ReturnSlots: 1,
+		RequiresMemDomain: true, SourceValueBaseLocal: 2, AllocatorAuthorityLocal: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRLoadLocal, Local: 2}, {Kind: ir.IRConstI32, Imm: 8},
+			{Kind: ir.IRCmpLtI32}, {Kind: ir.IRJmpIfZero, Label: 2},
+			{Kind: ir.IRLoadLocal, Local: 2}, {Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRAddI32}, {Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 0}, {Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1}, {Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRJmp, Label: 1}, {Kind: ir.IRLabel, Label: 2},
+			{Kind: ir.IRLoadLocal, Local: 2}, {Kind: ir.IRReturn},
+		},
+	}
+	out := optimizeForTest(t, fn, Options{Level: optlevel.O2})
+	if !slices.Equal(out.HotLocals, []int{2}) {
+		t.Fatalf("preferred locals = %v, want source counter only", out.HotLocals)
+	}
+	var authorityLoads, authorityStores [2]int
+	for _, b := range out.Blocks {
+		for _, op := range b.Instructions {
+			in := out.Encoding(&op)
+			if in.Local >= 2 {
+				continue
+			}
+			switch in.Kind {
+			case ir.IRLoadLocal:
+				authorityLoads[in.Local]++
+			case ir.IRStoreLocal:
+				authorityStores[in.Local]++
+			}
+		}
+	}
+	if authorityLoads != [2]int{1, 1} || authorityStores != [2]int{1, 1} {
+		t.Fatalf("hidden authority accesses changed: loads %v stores %v",
+			authorityLoads, authorityStores)
+	}
+}
 
 func optimizeForTest(t *testing.T, fn ir.IRFunc, opt Options) ssair.NativeFunction {
 	t.Helper()

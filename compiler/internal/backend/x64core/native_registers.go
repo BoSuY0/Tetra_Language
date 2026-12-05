@@ -69,10 +69,9 @@ type nativeFrame struct {
 	e *x64.Emitter
 	a machine.NativeAllocation
 	// base is the size of the ordinary frame, in slots.
-	base         int
-	fast         bool
-	useCount     []uint8
-	localAliases map[ssair.NativeValue]byte
+	base     int
+	fast     bool
+	useCount []uint8
 }
 
 func (f *nativeFrame) slots() int {
@@ -177,8 +176,8 @@ func emitNativeMove(e *x64.Emitter, dst, src byte) {
 }
 
 func (f *nativeFrame) read(v ssair.NativeValue, dst byte) {
-	if reg, ok := f.localAliases[v]; ok {
-		emitNativeMove(f.e, dst, reg)
+	if reg := f.a.LocalAliases[v]; reg != "" {
+		emitNativeMove(f.e, dst, nativeRegCode(reg))
 		return
 	}
 	if immediate, ok := f.a.Immediates[v]; ok {
@@ -197,6 +196,10 @@ func (f *nativeFrame) read(v ssair.NativeValue, dst byte) {
 }
 
 func (f *nativeFrame) write(v ssair.NativeValue, src byte) {
+	if reg := f.a.LocalAliases[v]; reg != "" {
+		emitNativeMove(f.e, nativeRegCode(reg), src)
+		return
+	}
 	home := f.a.Homes[v]
 	switch xmm, float := nativeXMM(home.Register); {
 	case home.Register == "":
@@ -296,7 +299,7 @@ func (f *nativeFrame) emitDirect(
 		case ir.IRLocalAddr:
 			emitNativeRBP(e, 0x8d, nativeRAX, off)
 		case ir.IRLoadLocal:
-			if _, ok := f.localAliases[op.Defs[0]]; ok {
+			if f.a.LocalAliases[op.Defs[0]] != "" {
 				return true, nil
 			}
 			if reg := f.a.LocalHomes[instr.Local]; reg != "" {
@@ -342,7 +345,7 @@ func (f *nativeFrame) emitDirect(
 			f.emitRegisterCast(op.Uses[0], op.Defs[0], sc.Kind, sc.Other) {
 			return true, nil
 		}
-		if f.fast && f.emitRegisterArithmetic(op, sc, nativeRAX) {
+		if f.fast && f.emitRegisterArithmetic(op, sc) {
 			return true, nil
 		}
 		f.read(op.Uses[0], nativeRAX)
@@ -372,7 +375,7 @@ func (f *nativeFrame) emitDirect(
 		if !direct {
 			return false, nil
 		}
-		if f.fast && f.emitRegisterArithmetic(op, sc, nativeRAX) {
+		if f.fast && f.emitRegisterArithmetic(op, sc) {
 			return true, nil
 		}
 		f.read(op.Uses[0], nativeRAX)
@@ -388,28 +391,18 @@ func (f *nativeFrame) emitDirect(
 }
 
 func (f *nativeFrame) emitRegisterArithmetic(
-	op *machine.NativeInstruction, sc ir.ScalarInstructionInfo, preferred byte,
+	op *machine.NativeInstruction, sc ir.ScalarInstructionInfo,
 ) bool {
 	if !sc.Kind.Integer() || len(op.Uses) != 2 {
 		return false
 	}
 	left, right := op.Uses[0], op.Uses[1]
 	dst := f.gprHome(op.Defs[0])
-	if preferred != nativeRAX {
-		dst = preferred
-	}
-	finish := func(reg byte) {
-		if preferred != nativeRAX {
-			emitNativeMove(f.e, preferred, reg)
-		} else {
-			f.write(op.Defs[0], reg)
-		}
-	}
 	wide := sc.Kind.Bits() == 64
 	if sc.Op.Comparison() {
 		f.emitCompare(left, right, wide)
 		emitSetRegister(f.e, dst, scalarCondition(sc.Op, sc.Kind.Signed()))
-		finish(dst)
+		f.write(op.Defs[0], dst)
 		return true
 	}
 	if sc.Kind.Bits() < 32 {
@@ -441,7 +434,7 @@ func (f *nativeFrame) emitRegisterArithmetic(
 		} else {
 			f.e.Emit(0xd3, 0xc0|ext<<3|dst&7)
 		}
-		finish(dst)
+		f.write(op.Defs[0], dst)
 		return true
 	}
 	var opcode, ext byte
@@ -477,7 +470,7 @@ func (f *nativeFrame) emitRegisterArithmetic(
 			f.read(left, dst)
 			emitALUImmediate(f.e, ext, dst, wide, int32(imm))
 		}
-		finish(dst)
+		f.write(op.Defs[0], dst)
 		return true
 	}
 	src := f.gprHome(right)
@@ -503,7 +496,7 @@ func (f *nativeFrame) emitRegisterArithmetic(
 		f.e.Emit(0x0f)
 	}
 	f.e.Emit(opcode, 0xc0|((reg&7)<<3)|(rm&7))
-	finish(dst)
+	f.write(op.Defs[0], dst)
 	return true
 }
 
@@ -605,8 +598,8 @@ func emitRegisterCompare(e *x64.Emitter, left, right byte, wide bool) {
 }
 
 func (f *nativeFrame) gprHome(v ssair.NativeValue) byte {
-	if r, ok := f.localAliases[v]; ok {
-		return r
+	if r := f.a.LocalAliases[v]; r != "" {
+		return nativeRegCode(r)
 	}
 	reg := f.a.Homes[v].Register
 	if _, float := nativeXMM(reg); float || reg == "" {
