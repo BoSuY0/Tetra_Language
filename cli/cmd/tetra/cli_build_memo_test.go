@@ -129,10 +129,11 @@ func (m *cliBuildMemo) key(
 	if target != "linux-x64" {
 		return none, fmt.Errorf("unverified target")
 	}
-	// Only executable builds with default behavior are eligible. This also
+	// Only plain and release executable builds are eligible. This also
 	// rejects reports, external objects and future nonzero option fields.
 	safe := opt
 	safe.Jobs = 0
+	safe.ReleaseOptimize = false
 	safe.ProjectRoot = ""
 	safe.SourceRoots = nil
 	safe.DependencyRoots = nil
@@ -364,6 +365,9 @@ func TestCLIBuildMemoRejectsChangedInputs(t *testing.T) {
 	}{
 		{name: "options", change: func(_ *testing.T, _ string, opt *compiler.BuildOptions) {
 			opt.Jobs = 2
+		}},
+		{name: "release", change: func(_ *testing.T, _ string, opt *compiler.BuildOptions) {
+			opt.ReleaseOptimize = true
 		}},
 		{name: "empty option slice", change: func(_ *testing.T, _ string, opt *compiler.BuildOptions) {
 			opt.LinkObjectPaths = []string{}

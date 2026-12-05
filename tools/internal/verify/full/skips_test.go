@@ -269,7 +269,7 @@ func TestApprovedSkipInventoryRequiresExactNamesAndConditions(t *testing.T) {
 			t.Fatalf("missing lane %d: %+v", i, found)
 		}
 	}
-	name := "TestNewSurfaceAppGeneratesAllSurface2TemplateKinds/studio/display"
+	name := "TestNewSurfaceAppGeneratesSurface2Studio/display"
 	if len(skips.Match(inventory.ApprovedSkips, "./cli/cmd/tetra", name,
 		"real Linux Wayland target unavailable")) == 0 {
 		t.Fatal("missing studio display skip")

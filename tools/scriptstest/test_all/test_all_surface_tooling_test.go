@@ -11,9 +11,11 @@ import (
 func TestSmokeSourceSetsUseUnifiedRegistry(t *testing.T) {
 	root := repoRoot(t)
 	files := map[string][]string{
-		"scripts/ci/test-all.sh": {
+		"scripts/ci/test-all/smoke_docs_checks.sh": {
 			`./tetra smoke --list --target linux-x64 --format=json >"$report_dir/smoke-list.json"`,
 			`run_tetra_smoke_target "linux-x64" "true" "$report_dir/host-smoke.json"`,
+		},
+		"scripts/ci/test-all.sh": {
 			`run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"`,
 			`run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"`,
 		},
@@ -54,8 +56,7 @@ func TestSmokeSourceSetsUseUnifiedRegistry(t *testing.T) {
 }
 
 func TestTestAllWASMSchemaChecksUseArtifactSmokeReports(t *testing.T) {
-	root := repoRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "ci", "test-all.sh"))
+	raw, err := readTestAllScript(t)
 	if err != nil {
 		t.Fatalf("read test-all.sh: %v", err)
 	}
@@ -77,8 +78,8 @@ func TestTestAllValidatesDocsManifests(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		`go run ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json"`,
-		`go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`,
+		`run_ci_tool ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json"`,
+		`run_ci_tool ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing manifest validation %q", want)
@@ -115,8 +116,8 @@ func TestTestAllFullValidatesTechEmpowerReportsWhenPresent(t *testing.T) {
 		`docs/benchmarks/techempower_scram_single_query_local_report.json`,
 		`docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`,
 		`docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`,
-		`go run ./tools/cmd/validate-techempower-report --report "$report"`,
-		`go run ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db`,
+		`run_ci_tool ./tools/cmd/validate-techempower-report --report "$report"`,
+		`run_ci_tool ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db`,
 		`run_step "techempower report schemas" check_techempower_reports`,
 	} {
 		if !strings.Contains(text, want) {
@@ -439,7 +440,8 @@ func TestTestAllWasmSchemaValidationUsesPersistedArtifactReports(t *testing.T) {
 	for _, want := range []string{
 		`local report="$report_dir/$target-artifact-smoke.json"`,
 		`test -s "$report" || return 1`,
-		`go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report" || return 1`,
+		`run_ci_tool ./tools/cmd/smoke-report-to-checklist ` +
+			`--validate-only --report "$report" || return 1`,
 		`go run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report "$report" || return 1`,
 	} {
 		if !strings.Contains(text, want) {
@@ -632,18 +634,18 @@ func TestTestAllStabilizationRunsFocusedGates(t *testing.T) {
 		t.Fatalf("read fake go log: %v", err)
 	}
 	log := string(raw)
-	for _, want := range []string{
-		"test ./tools/cmd/validate-lsp-stdio/...",
-		"./tools/cmd/validate-api-docs/...",
-		"./tools/cmd/validate-wasi-smoke-report/...",
-		"./tools/cmd/verify-docs/...",
+	if !strings.HasPrefix(log, "test -json ./... ") || strings.Count("\n"+log, "\ntest ") != 1 {
+		t.Fatalf("stabilization must run one Go test stage:\n%s", log)
+	}
+	for _, name := range []string{
+		"compiler pipeline focused gate", "frontend callable focused gate",
+		"safety runtime focused gate", "lowering ir focused gate", "wasm ui focused gate",
+		"eco dx focused gate", "lsp docs validators focused gate",
 	} {
-		if !strings.Contains(log, want) {
-			t.Fatalf(
-				"stabilization missing validator go invocation %q in log:\n%s",
-				want,
-				log,
-			)
+		stepLog := testAllStepLog(t, summary, name)
+		data, err := os.ReadFile(filepath.Join(reportDir, stepLog))
+		if err != nil || !strings.Contains(string(data), "test passes from the first Go stage") {
+			t.Fatalf("focused gate %s did not check Go results: %s %v", name, data, err)
 		}
 	}
 }

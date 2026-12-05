@@ -17,12 +17,17 @@ fi
 
 func writePassingPython(t *testing.T, binDir string) {
 	t.Helper()
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(
 		filepath.Join(binDir, "python3"),
-		[]byte("#!/usr/bin/env bash\nset -euo pipefail\n"+
-			"if [[ -n \"${TETRA_TEST_PYTHON_LOG:-}\" ]]; then\n"+
-			"  printf '%s\\n' \"$*\" >>\"$TETRA_TEST_PYTHON_LOG\"\n"+
-			"fi\nexit 0\n"),
+		shellScript("#!/usr/bin/env bash", "set -euo pipefail",
+			`if [[ "${1-} ${2-}" == "-B "*/test-all/go_results.py ]]; then`,
+			"  exec "+shellSingleQuote(python)+` "$@"`, "fi",
+			`if [[ -n "${TETRA_TEST_PYTHON_LOG:-}" ]]; then`,
+			`  printf '%s\n' "$*" >>"$TETRA_TEST_PYTHON_LOG"`, "fi"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)

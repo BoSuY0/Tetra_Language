@@ -130,7 +130,7 @@ func BenchmarkNamedSelection(b *testing.B) {
 			"TestActorsPingPongBuildAndRun", "TestExampleHello", "TestIslandOverflowExampleV2",
 			"TestTaskSmokeExampleBuildAndRun", "TestTestCommandRunsMicroserviceCapsuleSourceRootExample",
 			"TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem",
-			"TestSmokeCommandWritesReport",
+			"TestSmokeCommandListsCasesAsTOON",
 			"TestSmokeCommandWritesTOONReportMirror",
 			"TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets",
 			"TestValidateP23FuzzPropertyDifferentialRejectsFakeClaimsAndDrift",

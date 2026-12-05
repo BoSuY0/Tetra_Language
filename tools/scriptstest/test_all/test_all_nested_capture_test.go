@@ -169,7 +169,7 @@ if [[ "$*" == "env GOOS GOARCH CGO_ENABLED" ]]; then
   exit 0
 fi
 if [[ "${1-} ${2-} ${3-}" == "test -json ./..." ]]; then
-  exit 0
+  exec bash bin/emit-go-events
 fi
 if [[ "${1-} ${2-}" == "test -json" ]]; then
   cat -- "$TETRA_FIXTURE_CGO_JSON"

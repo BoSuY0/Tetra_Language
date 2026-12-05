@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+input_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+mode="${1:-all}"
+declare -A packages=()
+emit() {
+  printf '{"Time":"2026-01-01T00:00:00Z","Action":"%s","Package":"tetra_language/%s"' \
+    "$1" "$2"
+  if [[ -n "${3:-}" ]]; then
+    printf ',"Test":"%s"' "$3"
+  fi
+  printf '}\n'
+}
+while IFS=$'\t' read -r package test_name; do
+  if [[ "$mode" == compiler-cases && "$package" != compiler ||
+    "$mode" == other-packages && "$package" == compiler ]]; then
+    continue
+  fi
+  if [[ "$mode" != compiler-cases && -z "${packages[$package]:-}" ]]; then
+    emit start "$package"
+    packages[$package]=1
+  fi
+  emit run "$package" "$test_name"
+  skip=0
+  case "$test_name" in
+    TestMemoryFactsRejectsUnsafeUnknownToSafeKnown)
+      skip="${TETRA_FAKE_SKIP_UNSAFE_PROMOTION_LIST:-0}" ;;
+    TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID)
+      skip="${TETRA_FAKE_SKIP_BOUNDS_PROOF_LIST:-0}" ;;
+    TestRunMemoryFuzzShortWritesValidatedArtifacts)
+      skip="${TETRA_FAKE_SKIP_MEMORY_FUZZ_ORACLE_LIST:-0}" ;;
+    TestBrokerCloseReopenWithoutGoroutineLeak)
+      skip="${TETRA_FAKE_SKIP_HOST_LEAK_LIST:-0}" ;;
+    TestRunRAMContractFuzzShortWritesValidatedArtifacts)
+      skip="${TETRA_FAKE_SKIP_RAM_CONTRACT_LIST:-0}" ;;
+  esac
+  if [[ "$skip" == 1 ]]; then
+    emit skip "$package" "$test_name"
+  else
+    emit pass "$package" "$test_name"
+  fi
+done <"$input_dir/go-stage.tsv"
+for package in "${!packages[@]}"; do
+  emit pass "$package"
+done

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,7 +139,7 @@ func validateTestAllSummaryFormat(raw []byte, reportDir string, format string) e
 	return validateSummary(summary, func(step testAllStep) error {
 		return validateStepLog(step, reportDir)
 	}, func() error {
-		return validateSmokeEvidence(fullSmokeEvidence, func(name string, out any) error {
+		return validateSmokeEvidence(localSmokeEvidence(reportDir), func(name string, out any) error {
 			path := filepath.Join(reportDir, name)
 			return strictjson.DecodeExtensibleFile(path, out, strictjson.DefaultLimits())
 		})
@@ -321,6 +324,31 @@ var fullSmokeEvidence = func() []smokeEvidence {
 	}
 	return evidence
 }()
+
+// The local wrapper can reuse its run report for the Linux x64 build gate.
+// Protected captures still use the separate build-mode report in the plan.
+func localSmokeEvidence(reportDir string) []smokeEvidence {
+	const linuxReport = "linux-smoke.json"
+	var host, linux json.RawMessage
+	limits := strictjson.DefaultLimits()
+	if err := strictjson.DecodeExtensibleFile(
+		filepath.Join(reportDir, "host-smoke.json"), &host, limits,
+	); err != nil {
+		return fullSmokeEvidence
+	}
+	if err := strictjson.DecodeExtensibleFile(
+		filepath.Join(reportDir, linuxReport), &linux, limits,
+	); err != nil || !bytes.Equal(host, linux) {
+		return fullSmokeEvidence
+	}
+	expected := slices.Clone(fullSmokeEvidence)
+	for i := range expected {
+		if expected[i].file == linuxReport {
+			expected[i].runtime = true
+		}
+	}
+	return expected
+}
 
 func validateSmokeEvidence(expected []smokeEvidence, decode func(string, any) error) error {
 	for _, want := range expected {

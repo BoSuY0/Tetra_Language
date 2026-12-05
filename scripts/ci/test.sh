@@ -94,6 +94,12 @@ nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
 nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
 nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"
 unset TETRA_TEST_ALL_NESTED_TOOL TETRA_TEST_ALL_NESTED_REPORT TETRA_TEST_ALL_NESTED_SCRATCH
+go_output=()
+if [[ "${TETRA_CI_GO_JSON:-0}" == 1 ]]; then
+  go_output+=(-json)
+fi
+shared_cli_ready="${TETRA_TEST_ALL_SHARED_CLI_READY:-}"
+unset TETRA_CI_GO_JSON TETRA_TEST_ALL_SHARED_CLI_READY
 if [[ -n "$nested_tool$nested_report$nested_scratch" ]] &&
   [[ ! -x "$nested_tool" || ! -d "$nested_report/shadow-capture" ||
      "$nested_scratch" != /* || ! -d "$nested_scratch" ]]; then
@@ -345,7 +351,8 @@ case "$mode" in
         "$nested_tool" capture-test-all nested-go-enabled "$nested_report"; then
         run_observed_canonical_go
       else
-        go test ./... ./compiler/... ./cli/... ./tools/... -p=4 "${test_count[@]}" -timeout=45m
+        go test "${go_output[@]}" ./... ./compiler/... ./cli/... ./tools/... \
+          -p=4 "${test_count[@]}" -timeout=45m
       fi
     else
       if [[ -n "$nested_tool" ]]; then
@@ -366,6 +373,16 @@ case "$mode" in
       "$shard_bin" "${shard_flags[@]}" ./... ./compiler/... ./cli/... ./tools/...
     fi
     check_cgo_refusal
+    cli_ready_dir="${shared_cli_ready%/*}"
+    if [[ "${cli_ready_dir%/*}" == "$repo_root/.cache" &&
+      "${cli_ready_dir##*/}" =~ ^test-all-[a-zA-Z0-9]{8}$ &&
+      "$shared_cli_ready" == "$cli_ready_dir/shared-cli-ready" &&
+      -d "$cli_ready_dir" && ! -L "$cli_ready_dir" && -O "$cli_ready_dir" &&
+      -z "$nested_tool" && -z "${TETRA_CI_NATIVE_CLI:-}" ]]; then
+      bash scripts/dev/bootstrap.sh
+      export TETRA_CI_NATIVE_CLI="$repo_root/tetra"
+      (umask 077; set -o noclobber; : >"$shared_cli_ready")
+    fi
     check_linux_native_evidence
     ;;
   frontend-focused)

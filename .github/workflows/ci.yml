@@ -81,9 +81,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$GOCACHE" "$GOTMPDIR"
-          # Run the two slow Surface fixtures in the full nightly CLI suite.
-          slow='TestNewSurfaceAppGeneratesAllSurface2TemplateKinds'
-          slow+='|TestStudioFrameViewUsesPreallocatedStorageAndEmitsMemoryEvidence'
+          # The full nightly suite also tests the complete Studio runtime.
+          slow='TestNewSurfaceAppGeneratesSurface2Studio'
           go test ./lib ./compiler/internal/frontend/... ./cli/... -p=4 -count=1 \
             -timeout=4m -skip "^($slow)$"
   nightly-full-linux:

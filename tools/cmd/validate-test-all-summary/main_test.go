@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -88,6 +89,31 @@ func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
 	out, err := runSummaryValidator(t, dir)
 	if err != nil {
 		t.Fatalf("validator failed: %v\n%s", err, out)
+	}
+}
+
+func TestValidateTestAllSummaryReusesOnlyMatchingLinuxHostReport(t *testing.T) {
+	dir, summary := fullSummaryFixture(t, "full")
+	raw := writeFullSummaryFixture(t, dir, summary)
+	host, err := os.ReadFile(filepath.Join(dir, "host-smoke.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux := filepath.Join(dir, "linux-smoke.json")
+	if err := os.WriteFile(linux, host, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateTestAllSummary(raw, dir); err != nil {
+		t.Fatalf("identical Linux build and run report was refused: %v", err)
+	}
+	object := bytes.TrimSpace(host)
+	changed := append(bytes.Clone(object[:len(object)-1]), `,"other_run":true}`...)
+	if err := os.WriteFile(linux, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateTestAllSummary(raw, dir); err == nil ||
+		!strings.Contains(err.Error(), "linux-smoke.json has wrong execution mode") {
+		t.Fatalf("different Linux run report substituted for build report: %v", err)
 	}
 }
 

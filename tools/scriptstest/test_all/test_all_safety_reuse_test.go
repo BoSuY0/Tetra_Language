@@ -19,7 +19,8 @@ func TestFullSafetyCoverageRequiresTheCurrentCanonicalSuite(t *testing.T) {
 			goLog := filepath.Join(root, "go.log")
 			if err := os.WriteFile(filepath.Join(root, "scripts", "ci", "test.sh"),
 				shellScript("#!/usr/bin/env bash", "set -euo pipefail",
-					`printf 'ran\n' >> canonical.log`, "exit "+exit), 0o755); err != nil {
+					`printf 'ran\n' >> canonical.log`, "bash bin/emit-go-events", "exit "+exit),
+				0o755); err != nil {
 				t.Fatal(err)
 			}
 			out, err := runTestAll(t, root, []string{"TETRA_FAKE_GO_LOG=" + goLog},

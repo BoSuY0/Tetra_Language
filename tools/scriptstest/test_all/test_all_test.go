@@ -94,9 +94,7 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 		`TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim`,
 		`TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants`,
 		`TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport`,
-		`go test ./compiler/internal/memoryfacts_test \` + "\n" +
-			`    -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1`,
-		`go test ./compiler -run 'Unsafe|Raw|MemoryFuzzOracle' -count=1`,
+		`require_go_results require-names "$@"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf(
@@ -325,10 +323,7 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 		`TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof`,
 		`TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID`,
 		`TestMemoryFuzzOracleReportCoversV12ReleaseEvidence`,
-		("go test ./compiler/internal/plir/plir_test ./compiler/internal/lower ./c" +
-			"ompiler/internal/validation -run 'Bounds|Proof|Unchecked' -cou" +
-			"nt=1"),
-		`go test ./compiler -run 'Bounds|MemoryFuzzOracle' -count=1`,
+		`require_bounds_go_test_names ./compiler 'Bounds|MemoryFuzzOracle'`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf(
@@ -641,7 +636,6 @@ func TestTestAllRunsHostLeakBlockerSuite(t *testing.T) {
 		`require_host_leak_go_test_names ./cli/internal/actornet 'Broker|Leak|CloseWithoutCancel'`,
 		`TestBrokerCloseReopenWithoutGoroutineLeak`,
 		`TestBrokerCloseWithoutCancelStopsServeWatcher`,
-		`go test ./cli/internal/actornet -run 'Broker|Leak|CloseWithoutCancel' -count=1`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf(
@@ -824,10 +818,8 @@ func TestTestAllStabilizationProducesAPIReviewWithoutApprovingBaseline(t *testin
 }
 
 func TestTestAllWorkflowLivesInCIEntryPoint(t *testing.T) {
-	root := repoRoot(t)
-	ciPath := filepath.Join(root, "scripts", "ci", "test-all.sh")
 	assertLegacyFileRemoved(t, "scripts/test_all.sh", "scripts/ci/test-all.sh")
-	ciRaw, err := os.ReadFile(ciPath)
+	ciRaw, err := readTestAllScript(t)
 	if err != nil {
 		t.Fatalf("read ci test-all: %v", err)
 	}

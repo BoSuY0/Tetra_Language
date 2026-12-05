@@ -4,7 +4,7 @@ set -euo pipefail
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
 check_working_tree_whitespace() {
-  if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git diff --check
   else
     echo "not a git work tree; skipping whitespace audit"
@@ -32,14 +32,28 @@ check_short_alias_version() {
   echo "$short_version"
 }
 
+check_bootstrap() {
+  if [[ -f "$tmp_dir/shared-cli-ready" && -x ./tetra && -x ./t ]]; then
+    echo "Using the CLI built by the canonical Go stage."
+    return 0
+  fi
+  bash scripts/dev/bootstrap.sh
+}
+
+run_examples_json() {
+  ./tetra test --report=json examples >"$report_dir/tetra-test-report.json" || return 1
+  if [[ "$mode" == quick ]]; then
+    check_test_json
+  fi
+}
+
 check_test_json() {
-  ./tetra test --report=json examples > "$report_dir/tetra-test-report.json"
-  test -s "$report_dir/tetra-test-report.json"
+  test -s "$report_dir/tetra-test-report.json" || return 1
   go run ./tools/cmd/validate-test-report --report "$report_dir/tetra-test-report.json"
 }
 
 check_tetra_doc() {
-  ./tetra doc examples > "$report_dir/tetra-docs.md"
+  ./tetra doc examples >"$report_dir/tetra-docs.md"
   go run ./tools/cmd/validate-api-docs --docs "$report_dir/tetra-docs.md"
 }
 
@@ -50,13 +64,13 @@ check_json_diagnostic_case() {
   local stdout="$tmp_dir/$name.out"
   local diagnostic="$report_dir/$name.json"
   shift 2
-  cat > "$source"
-  if ./tetra check --diagnostics=json "$source" > "$stdout" 2> "$diagnostic"; then
+  cat >"$source"
+  if ./tetra check --diagnostics=json "$source" >"$stdout" 2>"$diagnostic"; then
     echo "expected tetra check --diagnostics=json to fail for $name" >&2
     return 1
   fi
-  test ! -s "$stdout"
-  go run ./tools/cmd/validate-diagnostic \
+  test ! -s "$stdout" || return 1
+  run_ci_tool ./tools/cmd/validate-diagnostic \
     --diagnostic "$diagnostic" \
     --severity error \
     --contains "$contains" \
@@ -64,65 +78,60 @@ check_json_diagnostic_case() {
 }
 
 check_json_diagnostic() {
-  check_json_diagnostic_case "invalid-diagnostic" "unknown function" << 'TETRA'
+  check_json_diagnostic_case "invalid-diagnostic" "unknown function" <<'TETRA' || return 1
 func main() -> Int:
     return missing_call()
 TETRA
-  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" << 'TETRA'
+  check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'" <<'TETRA' || return 1
 func main() -> Int:
     print("missing uses\n")
     return 0
 TETRA
-  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" << 'TETRA'
+  check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" <<'TETRA' || return 1
 func main() -> Int:
 	return 0
 TETRA
-  check_json_diagnostic_case \
-    "planned-actor-diagnostic" \
-    "actor declarations currently support state fields and func methods only" << 'TETRA'
+  check_json_diagnostic_case "planned-actor-diagnostic" "actor declarations currently support \
+state fields and func methods only" <<'TETRA' || return 1
 actor Worker:
     return 0
 TETRA
 
   local wasm_out="$tmp_dir/hello.wasm"
-  ./tetra build \
-    --target wasm32-wasi \
-    -o "$wasm_out" \
-    examples/smoke/basic/hello.tetra \
-    > "$tmp_dir/wasm-target-build.out" \
-    2> "$report_dir/wasm-target-build.err"
+  ./tetra build --target wasm32-wasi -o "$wasm_out" examples/smoke/basic/hello.tetra \
+    >"$tmp_dir/wasm-target-build.out" 2>"$report_dir/wasm-target-build.err"
   test -s "$wasm_out"
   test "$(od -An -tx1 -N4 "$wasm_out" | tr -d ' \n')" = "0061736d"
 }
 
 check_targets_report() {
-  ./tetra targets --format=json > "$report_dir/targets.json"
+  ./tetra targets --format=json >"$report_dir/targets.json"
   go run ./tools/cmd/validate-targets --report "$report_dir/targets.json"
 }
 
 check_doctor_report() {
-  ./tetra doctor --format=json > "$report_dir/doctor.json"
+  ./tetra doctor --format=json >"$report_dir/doctor.json"
   go run ./tools/cmd/validate-doctor --report "$report_dir/doctor.json"
 }
 
 check_docs_manifest() {
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-  go run ./tools/cmd/gen-manifest -o "$tmp_dir/manifest.json"
-  go run ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json"
+  run_ci_tool ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json || return 1
+  go run ./tools/cmd/gen-manifest -o "$tmp_dir/manifest.json" || return 1
+  run_ci_tool ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json" || return 1
   diff -u docs/generated/manifest.json "$tmp_dir/manifest.json"
 }
 
 check_safety_readiness() {
-  ./tetra features --format=json > "$report_dir/safety-features.json"
+  if [[ "${canonical_go_suite_passed:-false}" != true ]]; then
+    echo "safety readiness requires a passed canonical Go suite in this run" >&2
+    return 1
+  fi
+  ./tetra features --format=json >"$report_dir/safety-features.json"
   go run ./tools/cmd/validate-safety-readiness \
     --features "$report_dir/safety-features.json" \
     --current-surface docs/spec/core/current_supported_surface.md \
     --ownership-spec docs/spec/runtime/ownership_v1.md \
     --effects-spec docs/spec/runtime/effects_capabilities_privacy_v1.md \
     --out "$report_dir/safety-readiness.json" || return 1
-  local safety_pattern
-  safety_pattern='Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island'
-  safety_pattern+='|Actor|Task|Unsafe|Capability|Effect|Privacy|Consent'
-  safety_pattern+='|Budget|MMIO|Mem'
-  go test ./compiler/... -run "$safety_pattern" -count=1 || return 1
+  echo "Safety Go tests passed in the canonical Go stage."
 }

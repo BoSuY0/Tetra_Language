@@ -393,11 +393,10 @@ func TestTestAllUnexpectedFailureEvidenceIncludesBlockerLog(t *testing.T) {
 	evidence := collectUnexpectedTestAllFailure(t, root, reportDir, out)
 	for _, want := range []string{
 		"unsafe promotion blocker suite",
-		("missing required unsafe promotion blocker test: ./compiler/int" +
+		("missing required unsafe promotion blocker test pass: ./compiler/int" +
 			"ernal/memoryfacts_test TestMemoryFactsRejectsUnsafeUnknownToSafeKno" +
 			"wn"),
-		"package=./compiler/internal/memoryfacts_test",
-		"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
+		"package=./...",
 		"skip_unsafe_present=1",
 		"list_result=skipped_by_explicit_control",
 	} {
@@ -429,37 +428,16 @@ func TestTestAllNormalFakeGoTraceShowsNoSkipControls(t *testing.T) {
 		"skip_host_leak_present=0",
 		"skip_memory_fuzz_present=0",
 		"skip_ram_contract_present=0",
-		"package=./compiler/internal/memoryfacts_test",
-		"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
-		"package=./compiler/internal/validation",
-		"list_pattern=Bounds|Proof|Unchecked",
+		"package=./...",
+		"list_mode=0",
 		"list_result=normal",
 	} {
 		if !strings.Contains(evidence, want) {
 			t.Fatalf("normal fake-go trace missing %q:\n%s", want, evidence)
 		}
 	}
-	for _, sequence := range [][]string{
-		{
-			"package=./compiler/internal/memoryfacts_test",
-			"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
-			"list_result=normal",
-			"emitted_line_count=15",
-		},
-		{
-			"package=./compiler/internal/validation",
-			"list_pattern=Bounds|Proof|Unchecked",
-			"list_result=normal",
-			"emitted_line_count=3",
-		},
-	} {
-		if !containsAllInOrder(evidence, sequence...) {
-			t.Fatalf(
-				"normal list trace missing ordered fields %v:\n%s",
-				sequence,
-				evidence,
-			)
-		}
+	if strings.Count(evidence, "command=test\n") != 1 || strings.Contains(evidence, "list_mode=1") {
+		t.Fatalf("quick must run one Go test stage and no test lists:\n%s", evidence)
 	}
 }
 

@@ -95,7 +95,20 @@ func testAllStepLog(t *testing.T, summary testAllSummary, name string) string {
 
 func readTestAllScript(t *testing.T) ([]byte, error) {
 	t.Helper()
-	return os.ReadFile(filepath.Join(repoRoot(t), "scripts", "ci", "test-all.sh"))
+	dir := filepath.Join(repoRoot(t), "scripts", "ci")
+	var content bytes.Buffer
+	for _, path := range []string{
+		"test-all.sh", "test-all/helpers.sh", "test-all/reporting.sh", "test-all/core_checks.sh",
+		"test-all/blocker_gates.sh", "test-all/smoke_docs_checks.sh", "test-all/tooling_checks.sh",
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, path))
+		if err != nil {
+			return nil, err
+		}
+		content.Write(data)
+		content.WriteByte('\n')
+	}
+	return content.Bytes(), nil
 }
 
 func normalizedStaticText(raw []byte) string {

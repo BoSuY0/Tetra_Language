@@ -155,18 +155,25 @@ func goCaptureFixtureFamily(t *testing.T) testallplan.ChildFamily {
 func canonicalGoFixtureStream(t *testing.T, terminal string) []byte {
 	t.Helper()
 	var raw bytes.Buffer
-	for _, ev := range []struct{ action, test string }{
-		{"start", ""}, {"run", canonicalGoFixtureName},
-		{terminal, canonicalGoFixtureName}, {terminal, ""},
-	} {
-		row := map[string]string{"Action": ev.action, "Package": canonicalGoFixturePackage}
-		if ev.test != "" {
-			row["Test"] = ev.test
+	write := func(action, name string) {
+		row := map[string]string{"Action": action, "Package": canonicalGoFixturePackage}
+		if name != "" {
+			row["Test"] = name
 		}
 		if err := json.NewEncoder(&raw).Encode(row); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if terminal == "pass" {
+		raw.Write(fakeGoStageEvents(t, "other-packages"))
+	}
+	write("start", "")
+	write("run", canonicalGoFixtureName)
+	write(terminal, canonicalGoFixtureName)
+	if terminal == "pass" {
+		raw.Write(fakeGoStageEvents(t, "compiler-cases"))
+	}
+	write(terminal, "")
 	return raw.Bytes()
 }
 
@@ -228,6 +235,7 @@ if [[ "${1-}" == build && "${*: -1}" == ./tools/cmd/go-shard ]]; then
   cat >"$2" <<'SHARD'
 #!/usr/bin/env bash
 printf 'go-shard %s\n' "$*" >>"$TETRA_FIXTURE_CANONICAL_ARGV"
+bash bin/emit-go-events
 SHARD
   chmod +x "$2"
   exit 0

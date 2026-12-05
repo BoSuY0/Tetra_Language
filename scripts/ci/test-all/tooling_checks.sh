@@ -5,7 +5,7 @@ set -euo pipefail
 
 check_eco_suite() {
   mkdir -p "$tmp_dir/project/src"
-  cat > "$tmp_dir/project/Tetra.capsule" << 'CAPSULE'
+  cat >"$tmp_dir/project/Tetra.capsule" <<'CAPSULE'
 manifest "tetra.capsule.v1"
 capsule App:
   id "tetra://app"
@@ -14,7 +14,7 @@ capsule App:
   permission "io"
   dependency "tetra://core" "0.1.0"
 CAPSULE
-  cat > "$tmp_dir/Core.capsule" << 'CAPSULE'
+  cat >"$tmp_dir/Core.capsule" <<'CAPSULE'
 manifest "tetra.capsule.v1"
 capsule Core:
   id "tetra://core"
@@ -22,7 +22,7 @@ capsule Core:
   target "linux-x64"
   permission "io"
 CAPSULE
-  cat > "$tmp_dir/project/src/main.tetra" << 'TETRA'
+  cat >"$tmp_dir/project/src/main.tetra" <<'TETRA'
 func main() -> Int:
     return 0
 TETRA
@@ -64,8 +64,8 @@ TETRA
     --trust "$tmp_dir/tetra.trust-snapshot.json" \
     -C "$tmp_dir/materialized"
   test -f "$tmp_dir/materialized/tetra.materialization.json"
-  go run ./tools/cmd/validate-eco-materialization \
-    --materialization "$tmp_dir/materialized/tetra.materialization.json"
+  go run ./tools/cmd/validate-eco-materialization --materialization \
+    "$tmp_dir/materialized/tetra.materialization.json"
   ./tetra eco publish \
     --package "$tmp_dir/project.todex" \
     --registry "$tmp_dir/registry" \
@@ -101,7 +101,7 @@ check_wasm_smoke_schema() {
   local target="$1"
   local report="$report_dir/$target-artifact-smoke.json"
   test -s "$report" || return 1
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report" || return 1
+  run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report" || return 1
   if [[ "$target" == "wasm32-wasi" ]]; then
     go run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report "$report" || return 1
   fi
@@ -144,7 +144,7 @@ write_tooling_summary() {
     local bytes
     for rel in "${artifacts[@]}"; do
       if [[ -f "$report_dir/$rel" ]]; then
-        bytes="$(wc -c < "$report_dir/$rel" | tr -d ' ')"
+        bytes="$(wc -c <"$report_dir/$rel" | tr -d ' ')"
       else
         bytes=0
       fi
@@ -166,7 +166,7 @@ write_tooling_summary() {
     echo
     echo '  ]'
     echo "}"
-  } > "$summary"
+  } >"$summary"
 
   {
     echo "# Tooling Summary"
@@ -179,13 +179,13 @@ write_tooling_summary() {
     echo
     for rel in "${artifacts[@]}"; do
       if [[ -f "$report_dir/$rel" ]]; then
-        bytes="$(wc -c < "$report_dir/$rel" | tr -d ' ')"
+        bytes="$(wc -c <"$report_dir/$rel" | tr -d ' ')"
         echo "- \`$rel\`: required, exists:true, bytes:$bytes"
       else
         echo "- \`$rel\`: required, exists:false, bytes:0"
       fi
     done
-  } > "$summary_md"
+  } >"$summary_md"
 
   for rel in "${artifacts[@]}"; do
     if [[ ! -f "$report_dir/$rel" ]]; then

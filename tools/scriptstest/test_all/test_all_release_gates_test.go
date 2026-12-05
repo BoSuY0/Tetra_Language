@@ -360,7 +360,7 @@ func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
 	for _, want := range []string{
 		`if [[ "$mode" == "quick" ]]`,
 		`if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]`,
-		`go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m`,
+		`go test -json ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m`,
 		`go run ./tools/cmd/go-shard --out "$report_dir/go-shard"`,
 		`GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1`,
 	} {
@@ -406,7 +406,7 @@ func TestTestAllQuickGoShardRequiresOptIn(t *testing.T) {
 			log := string(raw)
 			shard := strings.Contains(log, "run ./tools/cmd/go-shard --out ")
 			old := strings.Contains(log,
-				"test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m")
+				"test -json ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m")
 			if shard != tc.shards || old == tc.shards {
 				t.Fatalf("shard=%t, old=%t, opt-in=%t\n%s", shard, old, tc.shards, log)
 			}
@@ -444,12 +444,12 @@ func TestTestAllValidatesHostSmokeReport(t *testing.T) {
 	if !strings.Contains(text, run) {
 		t.Fatalf("test_all missing host smoke report command %q", run)
 	}
-	validate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+	validate := ("run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only -" +
 		"-report \"$report_path\" --format=json")
 	if !strings.Contains(text, validate) {
 		t.Fatalf("test_all missing host smoke report validation %q", validate)
 	}
-	toonValidate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+	toonValidate := ("run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only -" +
 		"-report \"$toon_report_path\" --format=toon")
 	if !strings.Contains(text, toonValidate) {
 		t.Fatalf("test_all missing host smoke TOON validation %q", toonValidate)

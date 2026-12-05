@@ -168,7 +168,7 @@ write_summary() {
     echo "## Steps"
     echo
     cat -- "$tmp_dir/steps.md"
-  } > "$summary_md"
+  } >"$summary_md"
 
   {
     echo "{"
@@ -188,24 +188,22 @@ write_summary() {
     ' "$tmp_dir/steps.jsonl"
     echo '  ]'
     echo "}"
-  } > "$summary_json"
+  } >"$summary_json"
 
+  capture_test_all_observation finish
   if wants_toon_summary; then
     go run ./tools/cmd/json-to-toon --in "$summary_json" --out "$summary_toon"
   fi
+  seal_closed_capture_for_owner || true
 }
 
 validate_summary() {
   local failures=0
-  go run ./tools/cmd/validate-test-all-summary \
-    --summary "$summary_json" \
-    --report-dir "$report_dir" \
-    --format=json || failures=1
+  go run ./tools/cmd/validate-test-all-summary --summary "$summary_json" --report-dir \
+    "$report_dir" --format=json || failures=1
   if wants_toon_summary; then
-    go run ./tools/cmd/validate-test-all-summary \
-      --summary "$summary_toon" \
-      --report-dir "$report_dir" \
-      --format=toon || failures=1
+    go run ./tools/cmd/validate-test-all-summary --summary "$summary_toon" --report-dir \
+      "$report_dir" --format=toon || failures=1
   fi
   return "$failures"
 }
@@ -227,7 +225,7 @@ record_step() {
   printf -- \
     '- `%s`: `%s` in %ss, exit `%s`, command `%s` ([%s](%s))\n' \
     "$name" "$status" "$seconds" "$exit_code" "$command" \
-    "$log_rel" "$log_rel" >> "$tmp_dir/steps.md"
+    "$log_rel" "$log_rel" >>"$tmp_dir/steps.md"
   printf \
     '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
     "$(json_escape "$name")" \
@@ -235,7 +233,8 @@ record_step() {
     "$seconds" \
     "$exit_code" \
     "$(json_escape "$command")" \
-    "$(json_escape "$log_rel")" >> "$tmp_dir/steps.jsonl"
+    "$(json_escape "$log_rel")" >>"$tmp_dir/steps.jsonl"
+  capture_test_all_observation terminal "$name" "$exit_code" "$log_rel"
 }
 
 slugify() {
@@ -257,6 +256,23 @@ run_step() {
   log_rel="logs/${step_id}-${slug}.log"
   log_path="$report_dir/$log_rel"
   command="$*"
+  if [[ "$step_count" -eq 1 ]]; then
+    go_stage_log="$log_path"
+  fi
+  if [[ "$name" == "repo test script" ]]; then
+    local -x TETRA_CI_GO_JSON=1
+    if [[ -n "$shadow_capture_nested" ]]; then
+      local -x TETRA_TEST_ALL_NESTED_TOOL="$shadow_capture_tool"
+      local -x TETRA_TEST_ALL_NESTED_REPORT="$report_dir"
+      local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+    else
+      # Captured runs select fresh tests in test.sh itself.
+      local -x TETRA_TEST_FRESH=1
+      if [[ -z "$shadow_capture_tool" && -z "${TETRA_CI_NATIVE_CLI:-}" ]]; then
+        local -x TETRA_TEST_ALL_SHARED_CLI_READY="$tmp_dir/shared-cli-ready"
+      fi
+    fi
+  fi
 
   if [[ "$json_only" != true ]]; then
     printf '== [%s] %s ==\n' "$step_id" "$name"
@@ -265,7 +281,7 @@ run_step() {
   local end_s
   start_s="$(date +%s)"
 
-  if "$@" > "$log_path" 2>&1; then
+  if "$@" >"$log_path" 2>&1; then
     end_s="$(date +%s)"
     record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
     if [[ "$json_only" != true ]]; then
@@ -281,14 +297,18 @@ run_step() {
       tail -n 80 "$log_path" >&2 || true
     fi
     if [[ "$keep_going" != true ]]; then
-      write_summary "fail"
-      validate_summary_best_effort
-      if [[ "$json_only" == true ]]; then
-        cat -- "$summary_json"
-      else
-        printf '\nFull report: %s\n' "$summary_md" >&2
-      fi
-      exit 1
+      exit_failed_step
     fi
   fi
+}
+
+exit_failed_step() {
+  write_summary "fail"
+  validate_summary_best_effort
+  if [[ "$json_only" == true ]]; then
+    cat -- "$summary_json"
+  else
+    printf '\nFull report: %s\n' "$summary_md" >&2
+  fi
+  exit 1
 }

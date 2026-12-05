@@ -13,3 +13,13 @@ source "$script_dir/test-all/blocker_gates.sh"
 source "$script_dir/test-all/smoke_docs_checks.sh"
 # shellcheck source=scripts/ci/test-all/tooling_checks.sh
 source "$script_dir/test-all/tooling_checks.sh"
+
+run_ci_tool() {
+  local package="$1"
+  shift
+  local bin="$tool_dir/${package##*/}"
+  if [[ ! -x "$bin" ]]; then
+    go build -buildvcs=false -o "$bin" "$package" || return 1
+  fi
+  "$bin" "$@"
+}

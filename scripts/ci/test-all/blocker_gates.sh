@@ -3,23 +3,32 @@ set -euo pipefail
 
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
-require_named_go_test_names() {
-  local label="$1"
-  shift
-  local package="$1"
-  local pattern="$2"
-  shift 2
-  local list_out
-  if ! list_out="$(go test "$package" -list "$pattern")"; then
+read_go_results() {
+  if [[ "$go_stage_passed" != true ]]; then
+    echo "this check requires a passed Go stage in this run" >&2
     return 1
   fi
-  local name
-  for name in "$@"; do
-    if ! printf '%s\n' "$list_out" | grep -qx "$name"; then
-      echo "missing required $label test: $package $name" >&2
-      return 1
-    fi
-  done
+  if [[ -s "$go_results_index" ]]; then
+    return 0
+  fi
+  local events="$go_stage_log"
+  if [[ -n "$shadow_capture_nested" && -s "$tmp_dir/canonical-go/stdout.jsonl" ]]; then
+    events="$tmp_dir/canonical-go/stdout.jsonl"
+  fi
+  python3 -B "$script_dir/test-all/go_results.py" collect "$events" \
+    >"$go_results_index.new" || return 1
+  mv -- "$go_results_index.new" "$go_results_index"
+}
+
+require_go_results() {
+  read_go_results || return 1
+  local action="$1"
+  shift
+  python3 -B "$script_dir/test-all/go_results.py" "$action" "$go_results_index" "$@"
+}
+
+require_named_go_test_names() {
+  require_go_results require-names "$@"
 }
 
 require_go_test_names() {
@@ -56,10 +65,6 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotions \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims \
     TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/internal/memoryfacts_test \
-    -run 'UnsafeUnknown|UnsafeVerified|Promotion' \
-    -count=1 || return 1
-
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
   require_go_test_names ./compiler/cmd/validate-memory-report "$unsafe_report_pattern" \
     TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown \
@@ -68,28 +73,19 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeUnknownZeroCost \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim \
     TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/cmd/validate-memory-report \
-    -run "$unsafe_report_pattern" \
-    -count=1 || return 1
-
   require_go_test_names ./compiler 'Unsafe|Raw|MemoryFuzzOracle' \
     TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants \
     TestClassifyMemoryFuzzOracleObservation \
     TestValidateMemoryFuzzOracleReportRejectsDrift \
     TestMemoryFuzzOracleReportCoversV12ReleaseEvidence \
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift || return 1
-  go test ./compiler -run 'Unsafe|Raw|MemoryFuzzOracle' -count=1 || return 1
-
   memory_fuzz_report_pattern='MemoryFuzzOracle|Unsafe|Promotion|Blocking'
   require_go_test_names \
     ./tools/cmd/validate-memory-fuzz-oracle \
     "$memory_fuzz_report_pattern" \
     TestValidateMemoryFuzzOracleReportFileAcceptsCompilerReport \
     TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport \
-    TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence || return 1
-  go test ./tools/cmd/validate-memory-fuzz-oracle \
-    -run "$memory_fuzz_report_pattern" \
-    -count=1
+    TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence
 }
 
 check_bounds_proof_blockers() {
@@ -104,13 +100,6 @@ check_bounds_proof_blockers() {
     TestForSliceLoopUsesProofTaggedUncheckedIndexLoad \
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
-  go test \
-    ./compiler/internal/plir/plir_test \
-    ./compiler/internal/lower \
-    ./compiler/internal/validation \
-    -run 'Bounds|Proof|Unchecked' \
-    -count=1 || return 1
-
   require_bounds_go_test_names ./compiler/internal/memoryfacts_test 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
     TestMemoryIdealV6ProjectsMissingProofRejection \
@@ -119,18 +108,11 @@ check_bounds_proof_blockers() {
   require_bounds_go_test_names ./compiler/cmd/validate-memory-report 'Bounds|Proof' \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
-  go test \
-    ./compiler/internal/memoryfacts_test \
-    ./compiler/cmd/validate-memory-report \
-    -run 'Bounds|Proof' \
-    -count=1 || return 1
-
   require_bounds_go_test_names ./compiler 'Bounds|MemoryFuzzOracle' \
     TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants \
     TestMemoryFuzzOracleReportCoversV12ReleaseEvidence \
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift \
-    TestBuildBoundsAndProofReportsShowWhileRangeReason || return 1
-  go test ./compiler -run 'Bounds|MemoryFuzzOracle' -count=1
+    TestBuildBoundsAndProofReportsShowWhileRangeReason
 }
 
 check_memory_fuzz_oracle_gate() {
@@ -156,14 +138,8 @@ check_memory_fuzz_oracle_gate() {
     TestMemoryFuzzOracleReportCoversV12ReleaseEvidence \
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift || return 1
 
-  go test ./compiler -run MemoryFuzzOracle -count=1 || return 1
-  go test \
-    ./tools/cmd/memory-fuzz-short \
-    ./tools/cmd/validate-memory-fuzz-oracle \
-    -count=1 || return 1
   go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-memory-fuzz-oracle \
-    --report "$fuzz_dir/memory-fuzz-oracle.json" \
+  go run ./tools/cmd/validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" \
     --artifact-dir "$fuzz_dir" || return 1
   test -s "$fuzz_dir/memory-fuzz-oracle.json" || return 1
   test -s "$fuzz_dir/summary.md" || return 1
@@ -193,19 +169,11 @@ check_ram_contract_fuzz_oracle_gate() {
     TestRAMContractRejectsMissingBlockerExplanation \
     TestRAMContractEnforcementFailsForHeap || return 1
 
-  go test \
-    ./compiler/internal/ramcontract \
-    ./tools/cmd/validate-ram-contract-report \
-    ./tools/cmd/ram-contract-fuzz-short \
-    ./tools/cmd/validate-ram-contract-fuzz-oracle \
-    -run 'RAMContract|Fuzz|Blocker|Enforce' \
-    -count=1 || return 1
   go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-ram-contract-fuzz-oracle \
-    --report "$fuzz_dir/ram-contract-fuzz-oracle.json" \
-    --artifact-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-ram-contract-report \
-    --report "$fuzz_dir/ram-contract-report.json" || return 1
+  go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report \
+    "$fuzz_dir/ram-contract-fuzz-oracle.json" --artifact-dir "$fuzz_dir" || return 1
+  go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json" \
+    || return 1
   go run ./tools/cmd/validate-memory-grade-report \
     --report "$fuzz_dir/memory-grade-report.json" || return 1
   go run ./tools/cmd/validate-proof-store-summary \
@@ -223,6 +191,5 @@ check_host_leak_blockers() {
     TestBrokerCloseReopenWithoutGoroutineLeak \
     TestBrokerCloseWithoutCancelStopsServeWatcher \
     TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport \
-    TestBrokerReportsNodeDownForMissingDestination || return 1
-  go test ./cli/internal/actornet -run 'Broker|Leak|CloseWithoutCancel' -count=1
+    TestBrokerReportsNodeDownForMissingDestination
 }
