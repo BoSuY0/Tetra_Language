@@ -805,7 +805,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			); err != nil {
 				return err
 			}
-			rt, err := buildEmbeddedSurfaceV2RuntimeObject(native.triple, native.codegen)
+			rt, err := buildEmbeddedSurfaceV2RuntimeObject(native)
 			if err != nil {
 				return err
 			}
@@ -873,7 +873,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	if coreRuntimeUsed {
 		runtimeObjectHandled := false
 		if timeOnlyRuntime {
-			rt, err := buildEmbeddedSelfHostTimeRuntimeObject(native.triple, native.codegen)
+			rt, err := buildEmbeddedSelfHostTimeRuntimeObject(native)
 			if err != nil {
 				return err
 			}
@@ -998,7 +998,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			} else {
 				switch runtimeMode {
 				case RuntimeSelfHost:
-					rt, err = buildEmbeddedSelfHostActorsRuntimeObject(native.triple, native.codegen)
+					rt, err = buildEmbeddedSelfHostActorsRuntimeObject(native)
 				case RuntimeBuiltin:
 					if native.backend.actorRuntime == nil {
 						return fmt.Errorf("actors runtime is not supported on target %s", native.triple)
@@ -3516,49 +3516,36 @@ func embeddedSelfHostTimeRuntimeSource(target string) ([]byte, string, error) {
 }
 
 func buildEmbeddedSelfHostActorsRuntimeObject(
-	target string,
-	codegen func([]IRFunc, [][]byte) (*Object, error),
+	native nativeBuildTarget,
 ) (*Object, error) {
-	src, filename, err := embeddedSelfHostActorsRuntimeSource(target)
+	src, filename, err := embeddedSelfHostActorsRuntimeSource(native.triple)
 	if err != nil {
 		return nil, err
 	}
-	return buildEmbeddedSelfHostRuntimeObject(target, src, filename, codegen)
+	return buildnative.BuildCachedSelfHostRuntimeObject(native.selection, src, filename)
 }
 
 func buildEmbeddedSelfHostTimeRuntimeObject(
-	target string,
-	codegen func([]IRFunc, [][]byte) (*Object, error),
+	native nativeBuildTarget,
 ) (*Object, error) {
-	src, filename, err := embeddedSelfHostTimeRuntimeSource(target)
+	src, filename, err := embeddedSelfHostTimeRuntimeSource(native.triple)
 	if err != nil {
 		return nil, err
 	}
-	return buildEmbeddedSelfHostRuntimeObject(target, src, filename, codegen)
+	return buildnative.BuildCachedSelfHostRuntimeObject(native.selection, src, filename)
 }
 
 func buildEmbeddedSurfaceV2RuntimeObject(
-	target string,
-	codegen func([]IRFunc, [][]byte) (*Object, error),
+	native nativeBuildTarget,
 ) (*Object, error) {
-	if target != "linux-x64" {
-		return nil, fmt.Errorf("Surface v2 trusted runtime not available for target %s", target)
+	if native.triple != "linux-x64" {
+		return nil, fmt.Errorf("Surface v2 trusted runtime not available for target %s", native.triple)
 	}
-	return buildEmbeddedSelfHostRuntimeObject(
-		target,
+	return buildnative.BuildCachedSelfHostRuntimeObject(
+		native.selection,
 		embeddedSurfaceV2LinuxX64,
 		"<embedded selfhostrt surface_v2_linux_x64>",
-		codegen,
 	)
-}
-
-func buildEmbeddedSelfHostRuntimeObject(
-	target string,
-	src []byte,
-	filename string,
-	codegen func([]IRFunc, [][]byte) (*Object, error),
-) (*Object, error) {
-	return buildruntime.BuildEmbeddedSelfHostRuntimeObject(target, src, filename, codegen)
 }
 
 // ---- selfhostrt_embed.go ----

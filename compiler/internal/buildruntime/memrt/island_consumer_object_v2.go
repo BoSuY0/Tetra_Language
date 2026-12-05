@@ -14,6 +14,12 @@ import (
 // authenticate this exact consumer, the backing companion and the full Memory
 // provider together before a source lowering can select any of these entries.
 func BuildLinuxX64IslandConsumerObject() (*tobj.Object, error) {
+	return linuxX64IslandConsumerObject()
+}
+
+var linuxX64IslandConsumerObject = tobj.CacheObject(buildLinuxX64IslandConsumerObject)
+
+func buildLinuxX64IslandConsumerObject() (*tobj.Object, error) {
 	e := &x64.Emitter{}
 	var symbols []tobj.Symbol
 	var relocs []tobj.Reloc

@@ -14,6 +14,12 @@ import (
 // selection and the linker bind this exact object, its exact Island consumer
 // and the full Memory provider before executable placement.
 func BuildLinuxX64IslandBackingObject() (*tobj.Object, error) {
+	return linuxX64IslandBackingObject()
+}
+
+var linuxX64IslandBackingObject = tobj.CacheObject(buildLinuxX64IslandBackingObject)
+
+func buildLinuxX64IslandBackingObject() (*tobj.Object, error) {
 	e := &x64.Emitter{}
 	var symbols []tobj.Symbol
 	var relocs []tobj.Reloc

@@ -6,10 +6,25 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"sync"
 )
 
+var verifyCompiledStandaloneStaticSettings = sync.OnceValue(func() error {
+	info, ok := debug.ReadBuildInfo()
+	return validateStandaloneStaticBuildInfoV2(info, ok)
+})
+
+var readCompiledStandaloneStaticBundle = sync.OnceValues(func() (EmbeddedBundleV1, error) {
+	return verifyStandaloneStaticCompiledV2(
+		embeddedLinuxX64StandaloneStaticManifestBytesV2,
+		embeddedLinuxX64StandaloneStaticManifestDigestV2,
+		embeddedLinuxX64StandaloneStaticProducerSetDigestV2,
+		embeddedLinuxX64StandaloneStaticDeclarationsV2,
+	)
+})
+
 // EmbeddedLinuxX64StandaloneStaticBundleV2 checks the compiled build mode and
-// parses the versioned root on demand. This accessor is not a selector. The
+// parses the versioned root once and returns an owned copy. The
 // selected binary still needs the separately audited source and build receipt.
 func EmbeddedLinuxX64StandaloneStaticBundleV2() (EmbeddedBundleV1, error) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || !standaloneStaticCGO0V2() {
@@ -17,8 +32,7 @@ func EmbeddedLinuxX64StandaloneStaticBundleV2() (EmbeddedBundleV1, error) {
 			"RTM1011 unsupported_target_privilege: standalone static V2 requires linux/amd64 without cgo",
 		)
 	}
-	info, ok := debug.ReadBuildInfo()
-	if err := validateStandaloneStaticBuildInfoV2(info, ok); err != nil {
+	if err := verifyCompiledStandaloneStaticSettings(); err != nil {
 		return EmbeddedBundleV1{}, err
 	}
 	if embeddedLinuxX64StandaloneStaticGeneratorSourceDigestV2 == ([32]byte{}) {
@@ -26,12 +40,11 @@ func EmbeddedLinuxX64StandaloneStaticBundleV2() (EmbeddedBundleV1, error) {
 			"RTM1003 manifest_digest_mismatch: standalone static V2 source digest is absent",
 		)
 	}
-	return verifyStandaloneStaticCompiledV2(
-		embeddedLinuxX64StandaloneStaticManifestBytesV2,
-		embeddedLinuxX64StandaloneStaticManifestDigestV2,
-		embeddedLinuxX64StandaloneStaticProducerSetDigestV2,
-		embeddedLinuxX64StandaloneStaticDeclarationsV2,
-	)
+	bundle, err := readCompiledStandaloneStaticBundle()
+	if err != nil {
+		return EmbeddedBundleV1{}, err
+	}
+	return cloneEmbeddedBundleV1(bundle), nil
 }
 
 // ReadBuildInfo is evidence of the compiler settings recorded in this Go

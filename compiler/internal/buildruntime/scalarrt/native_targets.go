@@ -12,6 +12,12 @@ import (
 const linuxX32SyscallBit uint32 = 0x40000000
 
 func BuildMacOSX64Object() (*tobj.Object, error) {
+	return macOSX64Object()
+}
+
+var macOSX64Object = tobj.CacheObject(buildMacOSX64Object)
+
+func buildMacOSX64Object() (*tobj.Object, error) {
 	return buildSysVX64Object("macos-x64", 0x2000004, 0x2000001)
 }
 
@@ -24,6 +30,12 @@ func BuildLinuxX32Object() (*tobj.Object, error) {
 }
 
 func BuildWindowsX64Object() (*tobj.Object, error) {
+	return windowsX64Object()
+}
+
+var windowsX64Object = tobj.CacheObject(buildWindowsX64Object)
+
+func buildWindowsX64Object() (*tobj.Object, error) {
 	contract := runtimeabi.ScalarTrapContractV1()
 	returnedDataOffset := len(contract.UnknownCodeDiagnostic) +
 		len(contract.IntegerDivideByZeroDiagnostic)

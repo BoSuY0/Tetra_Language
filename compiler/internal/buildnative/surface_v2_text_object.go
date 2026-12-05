@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"sync"
 
 	"tetra_language/compiler/internal/format/tobj"
 )
@@ -60,6 +61,12 @@ var compilerOwnedSurfaceV2TextSignatures = map[string]TrustedNativeSymbol{
 }
 
 func BuildCompilerOwnedSurfaceV2TextObject() (*tobj.Object, error) {
+	return surfaceV2TextObject()
+}
+
+var surfaceV2TextObject = tobj.CacheObject(buildSurfaceV2TextObject)
+
+func buildSurfaceV2TextObject() (*tobj.Object, error) {
 	if err := verifyEmbeddedSurfaceV2TextInputs(); err != nil {
 		return nil, err
 	}
@@ -82,7 +89,9 @@ func BuildCompilerOwnedSurfaceV2TextObject() (*tobj.Object, error) {
 	return object, nil
 }
 
-func verifyEmbeddedSurfaceV2TextInputs() error {
+var verifyEmbeddedSurfaceV2TextInputs = sync.OnceValue(checkEmbeddedSurfaceV2TextInputs)
+
+func checkEmbeddedSurfaceV2TextInputs() error {
 	sourceHash := sha256.Sum256(embeddedSurfaceV2TextLinuxX64Source)
 	if hex.EncodeToString(sourceHash[:]) != compilerOwnedSurfaceV2TextSourceSHA256 {
 		return fmt.Errorf("compiler-owned Surface v2 text source sha256 mismatch")

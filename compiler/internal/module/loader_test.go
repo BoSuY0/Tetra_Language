@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/frontend"
 )
 
 func TestModuleLoadWorldResolvesImportGraph(t *testing.T) {
@@ -214,6 +216,60 @@ func TestModuleLoadWorldUsesExplicitStandardLibraryBeforeFallback(t *testing.T) 
 	load(bundled)
 	writeModuleFiles(t, app, map[string]string{path: math})
 	load(app)
+}
+
+func TestCoreParseCacheKeepsWorldsIndependent(t *testing.T) {
+	root := t.TempDir()
+	const library = "lib/core/math.t4"
+	const math = "module lib.core.math\nfunc answer() -> Int:\n    return 42\n"
+	writeModuleFiles(t, root, map[string]string{
+		library: math,
+		"main.t4": "module main\nimport lib.core.math as math\n" +
+			"func main() -> Int:\n    return 0\n",
+	})
+	entry := filepath.Join(root, "main.t4")
+	load := func(t *testing.T) *frontend.FileAST {
+		t.Helper()
+		world, err := LoadWorld(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return world.ByModule["lib.core.math"]
+	}
+	t.Run("readers", func(t *testing.T) {
+		for _, name := range []string{"a", "b", "c", "d"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				file := load(t)
+				statement := file.Funcs[0].Body[0].(*frontend.ReturnStmt)
+				if file.Funcs[0].Name != "answer" || string(file.Src) != math ||
+					statement.At.Line != 3 {
+					t.Fatal("another load mutated the parsed file")
+				}
+				file.Funcs[0].Name = name
+				statement.At.Line = -1
+				file.Src[0] = '!'
+			})
+		}
+	})
+	if file := load(t); file.Funcs[0].Name != "answer" || string(file.Src) != math {
+		t.Fatal("a caller mutated the cached syntax")
+	}
+	path := filepath.Join(root, library)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(math, "answer", "result", 1)
+	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if file := load(t); file.Funcs[0].Name != "result" || string(file.Src) != updated {
+		t.Fatal("changing the bytes with the same size and timestamp reused old syntax")
+	}
 }
 
 func TestModuleLoadWorldFallsBackToT4InterfaceForDependencyImport(t *testing.T) {

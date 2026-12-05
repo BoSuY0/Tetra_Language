@@ -193,6 +193,10 @@ const (
 // Actor entry IDs are computed as FNV-1a 32-bit hashes of the string literals used in
 // `core.spawn(...)`.
 func BuildLinuxX64(entries []string) (*tobj.Object, error) {
+	return cachedActorObject(linuxActorObjects, entries, buildLinuxX64)
+}
+
+func buildLinuxX64(entries []string) (*tobj.Object, error) {
 	abi := x64abi.LinuxSysV()
 	const linuxMapPrivateAnon = 0x22
 	object, err := buildSysVUnixX64(
@@ -10558,6 +10562,10 @@ func emitTaskJoinTyped(e *x64.Emitter, slots int, callPatches *[]callPatch) erro
 // ---- macos_x64.go ----
 
 func BuildMacOSX64(entries []string) (*tobj.Object, error) {
+	return cachedActorObject(macOSActorObjects, entries, buildMacOSX64)
+}
+
+func buildMacOSX64(entries []string) (*tobj.Object, error) {
 	abi := x64abi.MacSysV()
 	const macMapPrivateAnon = 0x1002
 	return buildSysVUnixX64(
@@ -11185,6 +11193,10 @@ const (
 // Actor entry IDs are computed as FNV-1a 32-bit hashes of the string literals used in
 // `core.spawn(...)`.
 func BuildWindowsX64(entries []string) (*tobj.Object, error) {
+	return cachedActorObject(windowsActorObjects, entries, buildWindowsX64)
+}
+
+func buildWindowsX64(entries []string) (*tobj.Object, error) {
 	if err := validateRuntimeEntrySymbols(entries); err != nil {
 		return nil, err
 	}

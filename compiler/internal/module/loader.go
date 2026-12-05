@@ -213,6 +213,15 @@ func parseFileFromPath(path string) (*frontend.FileAST, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read source: %w", err)
 	}
+	if len(src) <= maxCoreSourceBytes && isCoreSourcePath(path) {
+		if info, err := os.Stat(path); err == nil {
+			return parseCoreSource(path, src, info.ModTime().UnixNano())
+		}
+	}
+	return parseModuleSource(path, src)
+}
+
+func parseModuleSource(path string, src []byte) (*frontend.FileAST, error) {
 	interfaceHash := ""
 	if filepath.Ext(path) == formats.T4InterfaceExtension {
 		hash, err := t4iface.ValidateHash(src)

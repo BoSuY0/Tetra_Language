@@ -28,23 +28,39 @@ type maintenanceRuntimeEmitterV1 struct {
 	islandOnly  bool
 }
 
+var (
+	linuxX64MaintenanceObject             = cacheLinuxX64Maintenance(false, false)
+	linuxX64SurfaceMaintenanceObject      = cacheLinuxX64Maintenance(true, false)
+	linuxX64ActorMaintenanceObject        = cacheLinuxX64Maintenance(false, true)
+	linuxX64SurfaceActorMaintenanceObject = cacheLinuxX64Maintenance(true, true)
+)
+
+func cacheLinuxX64Maintenance(surface, actors bool) func() (*tobj.Object, error) {
+	return tobj.CacheObject(func() (*tobj.Object, error) {
+		return buildLinuxX64MaintenanceObject(surface, actors)
+	})
+}
+
 // BuildLinuxX64MaintenanceObject builds only the separately selected Kernel
 // extension namespace.  It never changes the frozen eighteen-symbol provider
 // set selected by the __tetra_memory_ prefix.
 func BuildLinuxX64MaintenanceObject() (*tobj.Object, error) {
-	return buildLinuxX64MaintenanceObject(false, false)
+	return linuxX64MaintenanceObject()
 }
 
 // BuildLinuxX64SurfaceMaintenanceObject builds the same closed maintenance
 // provider with the two linker-sealed Surface owner classes enabled.
 func BuildLinuxX64SurfaceMaintenanceObject() (*tobj.Object, error) {
-	return buildLinuxX64MaintenanceObject(true, false)
+	return linuxX64SurfaceMaintenanceObject()
 }
 
 // BuildLinuxX64ActorMaintenanceObject enables the authenticated ACTOR_TASK
 // binder. Domain and activation support remain separate provider contracts.
 func BuildLinuxX64ActorMaintenanceObject(surface bool) (*tobj.Object, error) {
-	return buildLinuxX64MaintenanceObject(surface, true)
+	if surface {
+		return linuxX64SurfaceActorMaintenanceObject()
+	}
+	return linuxX64ActorMaintenanceObject()
 }
 
 func buildLinuxX64MaintenanceObject(surface, actors bool) (*tobj.Object, error) {

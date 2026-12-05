@@ -3,6 +3,7 @@ package tobj
 import (
 	"bytes"
 	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"tetra_language/compiler/internal/testkit/clonecheck"
@@ -13,6 +14,37 @@ func filledObjectForCloneTest(t *testing.T) *Object {
 	object := &Object{}
 	clonecheck.Fill(t, object)
 	return object
+}
+
+func TestObjectCacheReturnsIndependentCopies(t *testing.T) {
+	cache := NewObjectCache[string](2)
+	base := filledObjectForCloneTest(t)
+	var builds atomic.Int32
+	build := func() (*Object, error) {
+		builds.Add(1)
+		return CloneObject(base), nil
+	}
+	t.Run("readers", func(t *testing.T) {
+		for _, name := range []string{"a", "b", "c", "d"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				obj, err := cache.Build("same", build)
+				if err != nil || !reflect.DeepEqual(obj, base) {
+					t.Fatalf("cached object differs: %v", err)
+				}
+				clonecheck.Scribble(t, obj)
+			})
+		}
+	})
+	if builds.Load() != 1 {
+		t.Fatalf("built the same object %d times", builds.Load())
+	}
+	other, err := cache.Build("different", func() (*Object, error) {
+		return &Object{Module: "different"}, nil
+	})
+	if err != nil || other.Module != "different" {
+		t.Fatalf("a different key reused the first object: %v", err)
+	}
 }
 
 // The object is filled by reflection, so a field added to Object, Symbol, Reloc

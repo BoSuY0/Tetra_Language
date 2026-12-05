@@ -10,6 +10,12 @@ import (
 // restricted to Island. Selection never imports the Kernel maintenance unit.
 // Executable identity and entry-stub placement, not this builder, grant trust.
 func BuildLinuxX64IslandBootstrapObject() (*tobj.Object, error) {
+	return linuxX64IslandBootstrapObject()
+}
+
+var linuxX64IslandBootstrapObject = tobj.CacheObject(buildLinuxX64IslandBootstrapObject)
+
+func buildLinuxX64IslandBootstrapObject() (*tobj.Object, error) {
 	e := &x64.Emitter{}
 	var relocs []tobj.Reloc
 	rootAt := emitMemoryRuntimeTypedOwnerBindV1(maintenanceRuntimeEmitterV1{

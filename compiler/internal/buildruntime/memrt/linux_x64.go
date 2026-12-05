@@ -515,6 +515,12 @@ func linuxX64MemoryRuntimeData() ([]byte, error) {
 }
 
 func BuildLinuxX64Object() (*tobj.Object, error) {
+	return linuxX64Object()
+}
+
+var linuxX64Object = tobj.CacheObject(buildLinuxX64Object)
+
+func buildLinuxX64Object() (*tobj.Object, error) {
 	emitter := &x64.Emitter{}
 	symbols := make([]tobj.Symbol, 0, len(runtimeabi.RequiredMemoryBackendSymbols()))
 	footprintPathRelocAt := -1

@@ -64,6 +64,12 @@ var compilerOwnedSurfaceHostV2Signatures = map[string]TrustedNativeSymbol{
 }
 
 func BuildCompilerOwnedSurfaceHostV2LinuxObject() (*tobj.Object, error) {
+	return surfaceHostV2LinuxObject()
+}
+
+var surfaceHostV2LinuxObject = tobj.CacheObject(buildSurfaceHostV2LinuxObject)
+
+func buildSurfaceHostV2LinuxObject() (*tobj.Object, error) {
 	sourceHash := sha256.Sum256(embeddedSurfaceHostV2LinuxX64Source)
 	if hex.EncodeToString(sourceHash[:]) != compilerOwnedSurfaceHostV2SourceSHA256 {
 		return nil, fmt.Errorf("compiler-owned Surface Host v2 source sha256 mismatch")

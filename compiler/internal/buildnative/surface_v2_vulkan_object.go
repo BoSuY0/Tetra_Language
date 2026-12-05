@@ -54,6 +54,12 @@ var compilerOwnedSurfaceV2VulkanImports = map[string]string{
 }
 
 func BuildCompilerOwnedSurfaceV2VulkanObject() (*tobj.Object, error) {
+	return surfaceV2VulkanObject()
+}
+
+var surfaceV2VulkanObject = tobj.CacheObject(buildSurfaceV2VulkanObject)
+
+func buildSurfaceV2VulkanObject() (*tobj.Object, error) {
 	if got := fmt.Sprintf("%x", sha256.Sum256(embeddedSurfaceV2VulkanLinuxX64Source)); got != compilerOwnedSurfaceV2VulkanSourceSHA256 {
 		return nil, fmt.Errorf("compiler-owned Vulkan source sha256 mismatch")
 	}

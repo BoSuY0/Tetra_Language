@@ -39,6 +39,12 @@ var compilerOwnedSurfaceV2AssetsSignatures = map[string]TrustedNativeSymbol{
 }
 
 func BuildCompilerOwnedSurfaceV2AssetsObject() (*tobj.Object, error) {
+	return surfaceV2AssetsObject()
+}
+
+var surfaceV2AssetsObject = tobj.CacheObject(buildSurfaceV2AssetsObject)
+
+func buildSurfaceV2AssetsObject() (*tobj.Object, error) {
 	if err := verifyEmbeddedSurfaceV2AssetsInputs(); err != nil {
 		return nil, err
 	}

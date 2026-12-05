@@ -14,6 +14,12 @@ const (
 )
 
 func BuildLinuxX64Object() (*tobj.Object, error) {
+	return linuxX64Object()
+}
+
+var linuxX64Object = tobj.CacheObject(buildLinuxX64Object)
+
+func buildLinuxX64Object() (*tobj.Object, error) {
 	return buildSysVX64Object("linux-x64", linuxX64SysWrite, linuxX64SysExitGroup)
 }
 
