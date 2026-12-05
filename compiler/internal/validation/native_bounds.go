@@ -2,68 +2,83 @@ package validation
 
 import (
 	"tetra_language/compiler/internal/ir"
-	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/plir"
 )
 
-// BindNativeBounds uses the validated PLIR reference as the final machine
-// proof ID. A candidate store retains its runtime check unless that same
-// validation authorizes its exact source site and operation.
-func BindNativeBounds(program *ir.IRProgram, proofs *plir.Program, report ProofReport) {
-	loads := make(map[string][]RemovedCheck)
-	for _, check := range report.RemovedChecks {
-		loads[check.Function] = append(loads[check.Function], check)
+// ValidateBoundsForBuild checks the same proofs as the report path without
+// retaining report rows. If bind is set, it records the validated IDs and
+// authorizes exact store sites. A failed check leaves the program unchanged.
+func ValidateBoundsForBuild(program *ir.IRProgram, proofs *plir.Program, bind bool) error {
+	var wanted map[string]bool
+	want := func(name string) {
+		if wanted == nil {
+			wanted = make(map[string]bool)
+		}
+		wanted[name] = true
 	}
-	wanted := make(map[string]bool)
-	for _, fn := range program.Funcs {
-		for i := range fn.Instrs {
-			in := &fn.Instrs[i]
-			if in.ProofID != "" && isIndexStore(in.Kind) {
-				wanted[fn.Name] = true
-				break
+	if err := walkBoundsChecks(program, func(name string, _ int, _ *ir.IRInstr) error {
+		want(name)
+		return nil
+	}, nil); err != nil {
+		return err
+	}
+	if err := verifyPLIRBounds(proofs, len(wanted) != 0); err != nil {
+		return err
+	}
+	if proofs == nil {
+		return nil
+	}
+	type candidate struct {
+		name string
+		site int
+		in   *ir.IRInstr
+	}
+	var candidates []candidate
+	if bind {
+		for _, fn := range program.Funcs {
+			for site := range fn.Instrs {
+				in := &fn.Instrs[site]
+				if !in.BoundsProven && in.ProofID != "" && isIndexStore(in.Kind) {
+					want(fn.Name)
+					candidates = append(candidates, candidate{fn.Name, site, in})
+				}
 			}
 		}
 	}
-	if len(loads) == 0 && len(wanted) == 0 {
-		return
+	if len(wanted) == 0 {
+		return nil
 	}
 	guards, terms, uses := collectPLIRProofEvidence(proofs, wanted)
-	for _, fn := range program.Funcs {
-		for _, check := range loads[fn.Name] {
-			fn.Instrs[check.Site].ProofID = check.ProofID
+	type binding struct {
+		in    *ir.IRInstr
+		id    string
+		store bool
+	}
+	var binds []binding
+	if err := walkBoundsChecks(program, func(name string, site int, in *ir.IRInstr) error {
+		check := removedCheckAt(name, site, in)
+		if _, err := validateBoundsUse(&check, guards[name], terms[name], uses[name]); err != nil {
+			return err
 		}
-		if !wanted[fn.Name] {
-			continue
+		if bind && in.ProofID != check.ProofID {
+			binds = append(binds, binding{in, check.ProofID, in.BoundsProven})
 		}
-		for site := range fn.Instrs {
-			in := &fn.Instrs[site]
-			if in.ProofID == "" || !isIndexStore(in.Kind) {
-				continue
-			}
-			check := removedCheckAt(fn.Name, site, in)
-			if check.Source == "" {
-				continue
-			}
-			const operation = "index_store"
-			guard, term, use := guards[fn.Name], terms[fn.Name], uses[fn.Name]
-			if !guard[check.ProofID] || !proofUsesContainSite(use[check.ProofID], operation, check.Source) {
-				id, ok := resolveRemovedProofID(check, operation, guard, term, use)
-				if !ok {
-					continue
-				}
-				check.ProofID = id
-			}
-			proof := term[check.ProofID]
-			if proof.Operation != operation {
-				continue
-			}
-			req := islandKernelProofRequest(proof, operation)
-			if islandkernel.CanEliminateBoundsCheck(req).Decision == islandkernel.Accept &&
-				islandkernel.CanEraseRuntimeCheck(req).Decision == islandkernel.Accept {
-				in.ProofID, in.BoundsProven = check.ProofID, true
+		return nil
+	}, nil); err != nil {
+		return err
+	}
+	for _, c := range candidates {
+		check := removedCheckAt(c.name, c.site, c.in)
+		if check.Source != "" {
+			if _, err := validateBoundsUse(&check, guards[c.name], terms[c.name], uses[c.name]); err == nil {
+				binds = append(binds, binding{c.in, check.ProofID, true})
 			}
 		}
 	}
+	for _, b := range binds {
+		b.in.ProofID, b.in.BoundsProven = b.id, b.store
+	}
+	return nil
 }
 
 func isIndexStore(kind ir.IRInstrKind) bool {

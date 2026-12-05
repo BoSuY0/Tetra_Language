@@ -762,6 +762,12 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		}
 		build.world = nil
 	}
+	reportRequested := explainReportsRequested(opt)
+	if !reportRequested {
+		// Native objects and any trust receipt now own what the linker needs.
+		memoryState = nil
+		loweringResult = nil
+	}
 	var artifactISARequirement string
 	if err := linkNativeExecutableWithClosedIslandReceiptsV2(
 		publicationV10.nativePath(outputPath),
@@ -821,16 +827,18 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		native.triple, build.checked); err != nil {
 		return nil, err
 	}
-	if err := emitExplainReports(
-		outputPath,
-		native.triple,
-		build.checked,
-		opt,
-		memoryState,
-		loweringResult,
-		publicationV10,
-	); err != nil {
-		return nil, err
+	if reportRequested {
+		if err := emitExplainReports(
+			outputPath,
+			native.triple,
+			build.checked,
+			opt,
+			memoryState,
+			loweringResult,
+			publicationV10,
+		); err != nil {
+			return nil, err
+		}
 	}
 	if profiler != nil {
 		if compilerProcessMemoryRelease != nil {
@@ -2143,7 +2151,7 @@ func lowerMemoryStateForBuildWithSummaryCache(
 		); err != nil {
 			return nil, nil, err
 		}
-		if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
+		if err := validation.ValidateBoundsForBuild(result.Program, state.PLIR, false); err != nil {
 			return nil, nil, err
 		}
 		cache := validation.BuildAllocationSummaryCache(result.Program, nil, nil)
@@ -2168,16 +2176,18 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	if err := validation.ValidateAllocationLoweringWithSummaryCache(state.Plan, result.Program, cache); err != nil {
 		return nil, nil, err
 	}
-	bounds, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR)
-	if err != nil {
-		return nil, nil, err
-	}
+	bind := false
 	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() {
 		switch target {
 		case "linux-x64", "macos-x64", "windows-x64", "linux-x32":
-			validation.BindNativeBounds(result.Program, state.PLIR, bounds)
-			bindNativeNoAlias(checked, state.PLIR, result.Program)
+			bind = true
 		}
+	}
+	if err := validation.ValidateBoundsForBuild(result.Program, state.PLIR, bind); err != nil {
+		return nil, nil, err
+	}
+	if bind {
+		bindNativeNoAlias(checked, state.PLIR, result.Program)
 	}
 	return result, cache, nil
 }
@@ -2219,7 +2229,10 @@ func optimizeMemoryStateForBuild(
 	}
 	report, err := optimizer.NewManager().RunWithOptions(
 		result.Program,
-		optimizer.Options{MemoryFacts: snapshot, OmitDumps: true, GuardedConsumeViewV3: ticket},
+		optimizer.Options{
+			MemoryFacts: snapshot, OmitDumps: true, GuardedConsumeViewV3: ticket,
+			OmitReports: !opt.Explain && !opt.EmitMemoryReport && !ramContractRequested(opt),
+		},
 		optimizer.RegisteredPasses()...,
 	)
 	if err != nil {

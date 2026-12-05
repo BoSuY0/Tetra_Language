@@ -115,10 +115,17 @@ func TestCheckBoundsProofsWithPLIRAcceptsLiveDominatingProof(t *testing.T) {
 	if len(report.RemovedChecks) != 1 {
 		t.Fatalf("report = %+v, want one removed check", report)
 	}
+	if err := ValidateBoundsForBuild(irProg, plirProg, true); err != nil {
+		t.Fatalf("ValidateBoundsForBuild: %v", err)
+	}
 	irProg.Funcs[0].Instrs[0].Pos.Line++
 	if _, err := CheckBoundsProofsWithPLIR(irProg, plirProg); err == nil ||
 		!strings.Contains(err.Error(), "does not authorize the access") {
 		t.Fatalf("moved access reused the proof: %v", err)
+	}
+	if err := ValidateBoundsForBuild(irProg, plirProg, true); err == nil ||
+		!strings.Contains(err.Error(), "does not authorize the access") {
+		t.Fatalf("build accepted a moved access without a report: %v", err)
 	}
 }
 

@@ -54,21 +54,7 @@ func ValidateTranslation(
 			return TranslationReport{}, err
 		}
 	}
-	beforeProofs, err := CheckBoundsProofs(before)
-	if err != nil {
-		return TranslationReport{}, fmt.Errorf(
-			"translation validation: input proof validation failed: %w",
-			err,
-		)
-	}
-	afterProofs, err := CheckBoundsProofs(after)
-	if err != nil {
-		return TranslationReport{}, fmt.Errorf(
-			"translation validation: output proof validation failed: %w",
-			err,
-		)
-	}
-	proofFactsCompared, err := validateProofFactMultiset(beforeProofs, afterProofs)
+	proofFactsCompared, err := validateProofFactMultiset(before, after)
 	if err != nil {
 		return TranslationReport{}, err
 	}
@@ -346,9 +332,15 @@ func validateTranslationFunctionShape(before ir.IRFunc, after ir.IRFunc) error {
 	return validateReleaseAuthorityV1(before, after)
 }
 
-func validateProofFactMultiset(before ProofReport, after ProofReport) (int, error) {
-	beforeSet := proofFactMultiset(before)
-	afterSet := proofFactMultiset(after)
+func validateProofFactMultiset(before, after *ir.IRProgram) (int, error) {
+	beforeSet, err := proofFactMultiset(before)
+	if err != nil {
+		return 0, fmt.Errorf("translation validation: input proof validation failed: %w", err)
+	}
+	afterSet, err := proofFactMultiset(after)
+	if err != nil {
+		return 0, fmt.Errorf("translation validation: output proof validation failed: %w", err)
+	}
 	if !sameStringIntMap(beforeSet, afterSet) {
 		return 0, fmt.Errorf(
 			"translation validation: proof facts changed: before=%s after=%s",
@@ -363,13 +355,17 @@ func validateProofFactMultiset(before ProofReport, after ProofReport) (int, erro
 	return total, nil
 }
 
-func proofFactMultiset(report ProofReport) map[string]int {
-	out := map[string]int{}
-	for _, removed := range report.RemovedChecks {
-		key := removed.Function + "\x00" + removed.Kind + "\x00" + removed.ProofID
+func proofFactMultiset(prog *ir.IRProgram) (map[string]int, error) {
+	var out map[string]int
+	err := walkBoundsChecks(prog, func(name string, _ int, in *ir.IRInstr) error {
+		if out == nil {
+			out = make(map[string]int)
+		}
+		key := name + "\x00" + boundsKind(in.Kind) + "\x00" + in.ProofID
 		out[key]++
-	}
-	return out
+		return nil
+	}, nil)
+	return out, err
 }
 
 func sameStringIntMap(left map[string]int, right map[string]int) bool {

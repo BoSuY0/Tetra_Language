@@ -2452,10 +2452,13 @@ type Pass struct {
 type Manager struct{}
 
 type Options struct {
-	OnlyPass             string
-	ProfileInput         *ProfileCollection
-	MemoryFacts          memoryfacts.Snapshot
-	OmitDumps            bool
+	OnlyPass     string
+	ProfileInput *ProfileCollection
+	MemoryFacts  memoryfacts.Snapshot
+	OmitDumps    bool
+	// OmitReports keeps semantic validation and proof changes while omitting
+	// the pass descriptions, dumps and informational facts for the report.
+	OmitReports          bool
 	GuardedConsumeViewV3 *memorypipeline.GuardedConsumeViewOptimizerTicketV3
 	LoopCurrentOwnerV1   *memorypipeline.LoopCurrentOwnerOptimizerTicketV1
 }
@@ -2766,7 +2769,15 @@ func (m Manager) runSelected(
 	profileEvidence *OptimizerProfileInputEvidence,
 	passes ...Pass,
 ) (Report, error) {
-	report := Report{Passes: make([]PassReport, 0, len(passes))}
+	var report Report
+	if !opt.OmitReports {
+		report.Passes = make([]PassReport, 0, len(passes))
+	}
+	record := func(row PassReport) {
+		if !opt.OmitReports {
+			report.Passes = append(report.Passes, row)
+		}
+	}
 	if opt.GuardedConsumeViewV3 != nil && opt.LoopCurrentOwnerV1 != nil {
 		return report, fmt.Errorf(
 			"mixed V3 view and loop owner optimizer tickets need a separate joint proof",
@@ -2784,8 +2795,10 @@ func (m Manager) runSelected(
 	}
 	memoryCtx := newMemoryContext(opt.MemoryFacts)
 	if memoryCtx.Enabled {
-		report.MemorySnapshotBefore = memoryCtx.Snapshot.Digest()
-		report.MemorySnapshotAfter = report.MemorySnapshotBefore
+		if !opt.OmitReports {
+			report.MemorySnapshotBefore = memoryCtx.Snapshot.Digest()
+			report.MemorySnapshotAfter = report.MemorySnapshotBefore
+		}
 		report.MemoryDelta.Stage = memoryfacts.StageOptimization
 	}
 	// A pass is checked against a copy of the program it was given. The copy is
@@ -2806,9 +2819,12 @@ func (m Manager) runSelected(
 		if err := validatePassMetadata(pass); err != nil {
 			return report, err
 		}
-		row := newPassReport(pass, profileEvidence)
-		if memoryCtx.Enabled {
-			row.MemorySnapshotBefore = memoryCtx.Snapshot.Digest()
+		row := PassReport{Name: pass.Name}
+		if !opt.OmitReports {
+			row = newPassReport(pass, profileEvidence)
+			if memoryCtx.Enabled {
+				row.MemorySnapshotBefore = memoryCtx.Snapshot.Digest()
+			}
 		}
 		if err := lower.VerifyProgram(prog); err != nil {
 			return report, fmt.Errorf(
@@ -2818,7 +2834,7 @@ func (m Manager) runSelected(
 			)
 		}
 		row.VerifiedInput = true
-		if !opt.OmitDumps {
+		if !opt.OmitDumps && !opt.OmitReports {
 			row.BeforeDump = FormatProgram(prog)
 		}
 		before := beforeStorage.clone(prog)
@@ -2828,42 +2844,45 @@ func (m Manager) runSelected(
 			loopCurrentOwnerV1:   opt.LoopCurrentOwnerV1,
 		}
 		if err := pass.Run(passCtx); err != nil {
-			report.Passes = append(report.Passes, row)
+			record(row)
 			return report, fmt.Errorf("%s failed: %w", pass.Name, err)
 		}
 		if opt.GuardedConsumeViewV3 != nil {
 			if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {
-				report.Passes = append(report.Passes, row)
+				record(row)
 				return report, fmt.Errorf("%s V3 guarded consume view preservation failed: %w", pass.Name, err)
 			}
 		}
 		if opt.LoopCurrentOwnerV1 != nil {
 			if err := opt.LoopCurrentOwnerV1.VerifyProgram(prog); err != nil {
-				report.Passes = append(report.Passes, row)
+				record(row)
 				return report, fmt.Errorf("%s loop current owner preservation failed: %w", pass.Name, err)
 			}
 		}
 		if err := validateAsyncSuspendPointPreservation(before, prog); err != nil {
-			report.Passes = append(report.Passes, row)
+			record(row)
 			return report, fmt.Errorf("%s async proof preservation failed: %w", pass.Name, err)
 		}
 		if pass.Decisions != nil {
-			row.Decisions = append([]PassDecision(nil), pass.Decisions()...)
+			row.Decisions = pass.Decisions()
+			if !opt.OmitReports {
+				row.Decisions = append([]PassDecision(nil), row.Decisions...)
+			}
 		}
 		row.MemoryDelta = passCtx.memoryDelta
 		if err := validateMemoryDecisionEvidence(pass, row, memoryCtx); err != nil {
-			report.Passes = append(report.Passes, row)
+			record(row)
 			return report, fmt.Errorf(
 				"%s memory decision evidence failed: %w",
 				pass.Name,
 				err,
 			)
 		}
-		if !opt.OmitDumps {
+		if !opt.OmitDumps && !opt.OmitReports {
 			row.AfterDump = FormatProgram(prog)
 		}
 		if err := lower.VerifyProgram(prog); err != nil {
-			report.Passes = append(report.Passes, row)
+			record(row)
 			return report, fmt.Errorf(
 				"%s output verification failed: %w",
 				pass.Name,
@@ -2874,61 +2893,61 @@ func (m Manager) runSelected(
 		if pass.ValidationStrategy == ValidationTranslation {
 			translationReport, err := validation.ValidateTranslation(before, prog)
 			if err != nil {
-				report.Passes = append(report.Passes, row)
+				record(row)
 				return report, fmt.Errorf(
 					"%s translation validation failed: %w",
 					pass.Name,
 					err,
 				)
 			}
-			metadata, err := validation.BuildOptimizationValidationMetadata(
-				before,
-				prog,
-				validation.OptimizationMetadataOptions{
-					PassName:                  pass.Name,
-					InputKind:                 string(pass.InputKind),
-					OutputKind:                string(pass.OutputKind),
-					InputVerifier:             pass.InputVerifier,
-					OutputVerifier:            pass.OutputVerifier,
-					ValidationStrategy:        string(pass.ValidationStrategy),
-					RequiredFacts:             factStrings(pass.RequiredFacts),
-					PreservedFacts:            factStrings(pass.PreservedFacts),
-					InvalidatedFacts:          factStrings(pass.InvalidatedFacts),
-					ProofRule:                 string(pass.ProofRule),
-					TranslationValidationHook: pass.TranslationValidationHook,
-					ReportRows: append(
-						[]string(nil),
-						pass.ReportRows...),
-					NegativeTestMarker: pass.NegativeTestMarker,
-					ProfileInputPolicy: string(pass.ProfileInputPolicy),
-				},
-			)
-			if err != nil {
-				report.Passes = append(report.Passes, row)
-				return report, fmt.Errorf(
-					"%s validation metadata failed: %w",
-					pass.Name,
-					err,
+			if !opt.OmitReports {
+				metadata, err := validation.BuildOptimizationValidationMetadata(
+					before,
+					prog,
+					validation.OptimizationMetadataOptions{
+						PassName:                  pass.Name,
+						InputKind:                 string(pass.InputKind),
+						OutputKind:                string(pass.OutputKind),
+						InputVerifier:             pass.InputVerifier,
+						OutputVerifier:            pass.OutputVerifier,
+						ValidationStrategy:        string(pass.ValidationStrategy),
+						RequiredFacts:             factStrings(pass.RequiredFacts),
+						PreservedFacts:            factStrings(pass.PreservedFacts),
+						InvalidatedFacts:          factStrings(pass.InvalidatedFacts),
+						ProofRule:                 string(pass.ProofRule),
+						TranslationValidationHook: pass.TranslationValidationHook,
+						ReportRows: append(
+							[]string(nil),
+							pass.ReportRows...),
+						NegativeTestMarker: pass.NegativeTestMarker,
+						ProfileInputPolicy: string(pass.ProfileInputPolicy),
+					},
 				)
-			}
-			if profileEvidence != nil {
-				metadata.ProfileInputDigest = profileEvidence.Digest
-				metadata.ProfileInputSchemaVersion = profileEvidence.SchemaVersion
-				if err := validation.ValidateOptimizationValidationMetadata(metadata); err != nil {
-					report.Passes = append(report.Passes, row)
+				if err != nil {
+					record(row)
 					return report, fmt.Errorf(
 						"%s validation metadata failed: %w",
 						pass.Name,
 						err,
 					)
 				}
+				if profileEvidence != nil {
+					metadata.ProfileInputDigest = profileEvidence.Digest
+					metadata.ProfileInputSchemaVersion = profileEvidence.SchemaVersion
+					if err := validation.ValidateOptimizationValidationMetadata(metadata); err != nil {
+						record(row)
+						return report, fmt.Errorf(
+							"%s validation metadata failed: %w", pass.Name, err,
+						)
+					}
+				}
+				row.TranslationValidated = true
+				row.TranslationReport = &translationReport
+				row.ValidationMetadata = &metadata
 			}
-			row.TranslationValidated = true
-			row.TranslationReport = &translationReport
-			row.ValidationMetadata = &metadata
 		}
-		if _, err := validation.CheckBoundsProofs(prog); err != nil {
-			report.Passes = append(report.Passes, row)
+		if err := validation.CheckBoundsProofTags(prog); err != nil {
+			record(row)
 			return report, fmt.Errorf(
 				"%s proof verification failed: %w",
 				pass.Name,
@@ -2937,22 +2956,27 @@ func (m Manager) runSelected(
 		}
 		row.VerifiedProofs = true
 		if memoryCtx.Enabled {
-			passDelta := buildOptimizerMemoryDelta(passIndex, row)
-			row.MemoryDelta = passDelta
-			nextSnapshot, err := applyOptimizerDeltaToSnapshot(
-				memoryCtx.Snapshot,
-				passDelta,
-			)
-			if err != nil {
-				report.Passes = append(report.Passes, row)
-				return report, fmt.Errorf("%s memory delta failed: %w", pass.Name, err)
+			passDelta := row.MemoryDelta
+			if !opt.OmitReports {
+				passDelta = buildOptimizerMemoryDelta(passIndex, row)
 			}
-			memoryCtx.Snapshot = nextSnapshot
-			row.MemorySnapshotAfter = nextSnapshot.Digest()
-			report.MemoryDelta = mergeMemoryDeltas(report.MemoryDelta, passDelta)
-			report.MemorySnapshotAfter = row.MemorySnapshotAfter
+			row.MemoryDelta = passDelta
+			if len(passDelta.Add)+len(passDelta.Invalidate)+len(passDelta.Attach)+
+				len(passDelta.Validate) != 0 {
+				nextSnapshot, err := applyOptimizerDeltaToSnapshot(memoryCtx.Snapshot, passDelta)
+				if err != nil {
+					record(row)
+					return report, fmt.Errorf("%s memory delta failed: %w", pass.Name, err)
+				}
+				memoryCtx.Snapshot = nextSnapshot
+				report.MemoryDelta = mergeMemoryDeltas(report.MemoryDelta, passDelta)
+			}
+			if !opt.OmitReports {
+				row.MemorySnapshotAfter = memoryCtx.Snapshot.Digest()
+				report.MemorySnapshotAfter = row.MemorySnapshotAfter
+			}
 		}
-		report.Passes = append(report.Passes, row)
+		record(row)
 	}
 	return report, nil
 }

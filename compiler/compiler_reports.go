@@ -264,10 +264,10 @@ func emitExplainReports(
 	loweringResult *lower.ProgramResult,
 	publicationV10 ...*memoryDefaultPublicationV10,
 ) error {
-	writeReport, writeReportBytes, writeFile := memoryDefaultReportWritersV10(publicationV10)
 	if !explainReportsRequested(opt) {
 		return nil
 	}
+	writeReport, writeReportBytes, writeFile := memoryDefaultReportWritersV10(publicationV10)
 	plirOnly := explainReportsPLIROnly(opt)
 	if plirOnly {
 		if state != nil {
@@ -294,7 +294,10 @@ func emitExplainReports(
 		return err
 	}
 	irProg := loweringResult.Program
-	bounds := buildBoundsReport(irProg, checked, target)
+	var bounds boundsReport
+	if opt.Explain || opt.EmitProof || opt.EmitBoundsReport {
+		bounds = buildBoundsReport(irProg, checked, target)
+	}
 	if opt.Explain || opt.EmitPLIR {
 		if err := writePLIRReports(outputPath, plirProg, publicationV10...); err != nil {
 			return err
@@ -367,40 +370,40 @@ func emitExplainReports(
 		if err := ramcontract.ValidateReport(ramReport); err != nil {
 			return fmt.Errorf("validate RAM contract report: %w", err)
 		}
-		gradeReport := ramcontract.BuildGradeReport(ramReport)
-		if err := ramcontract.ValidateGradeReport(gradeReport); err != nil {
-			return fmt.Errorf("validate memory grade report: %w", err)
-		}
-		proofStore := ramcontract.BuildProofStoreSummary(ramReport)
-		if err := ramcontract.ValidateProofStoreSummary(proofStore); err != nil {
-			return fmt.Errorf("validate proof store summary: %w", err)
-		}
-		pipeline := ramcontract.BuildPipelineCoverage(
-			target,
-			ramReport.GitHead,
-			"tetra-compiler",
-			buildEntrypointForOptions(opt),
-			outputPath,
-			[]string{
-				"plir.VerifyProgram",
-				"allocplan.VerifyPlan",
-				"validation.ValidateAllocationLowering",
-				"validation.CheckBoundsProofsWithPLIR",
-				"ramcontract.ValidateReport",
-			},
-		)
-		if err := ramcontract.ValidatePipelineCoverage(pipeline); err != nil {
-			return fmt.Errorf("validate pipeline coverage: %w", err)
-		}
-		heapBlockers := ramcontract.BuildHeapBlockerReport(ramReport)
-		if err := ramcontract.ValidateBlockerReport(heapBlockers, "heap"); err != nil {
-			return fmt.Errorf("validate heap blocker report: %w", err)
-		}
-		copyBlockers := ramcontract.BuildCopyBlockerReport(ramReport)
-		if err := ramcontract.ValidateBlockerReport(copyBlockers, "copy"); err != nil {
-			return fmt.Errorf("validate copy blocker report: %w", err)
-		}
 		if opt.Explain || opt.EmitRAMContractReport {
+			gradeReport := ramcontract.BuildGradeReport(ramReport)
+			if err := ramcontract.ValidateGradeReport(gradeReport); err != nil {
+				return fmt.Errorf("validate memory grade report: %w", err)
+			}
+			proofStore := ramcontract.BuildProofStoreSummary(ramReport)
+			if err := ramcontract.ValidateProofStoreSummary(proofStore); err != nil {
+				return fmt.Errorf("validate proof store summary: %w", err)
+			}
+			pipeline := ramcontract.BuildPipelineCoverage(
+				target,
+				ramReport.GitHead,
+				"tetra-compiler",
+				buildEntrypointForOptions(opt),
+				outputPath,
+				[]string{
+					"plir.VerifyProgram",
+					"allocplan.VerifyPlan",
+					"validation.ValidateAllocationLowering",
+					"validation.CheckBoundsProofsWithPLIR",
+					"ramcontract.ValidateReport",
+				},
+			)
+			if err := ramcontract.ValidatePipelineCoverage(pipeline); err != nil {
+				return fmt.Errorf("validate pipeline coverage: %w", err)
+			}
+			heapBlockers := ramcontract.BuildHeapBlockerReport(ramReport)
+			if err := ramcontract.ValidateBlockerReport(heapBlockers, "heap"); err != nil {
+				return fmt.Errorf("validate heap blocker report: %w", err)
+			}
+			copyBlockers := ramcontract.BuildCopyBlockerReport(ramReport)
+			if err := ramcontract.ValidateBlockerReport(copyBlockers, "copy"); err != nil {
+				return fmt.Errorf("validate copy blocker report: %w", err)
+			}
 			for _, report := range []struct {
 				path string
 				data any

@@ -151,166 +151,199 @@ func VerifierMap() []StageVerifier {
 	}
 }
 
-func CheckBoundsProofs(prog *ir.IRProgram) (ProofReport, error) {
+func walkBoundsChecks(
+	prog *ir.IRProgram, removed func(string, int, *ir.IRInstr) error, kept func(),
+) error {
 	if prog == nil {
-		return ProofReport{}, fmt.Errorf("proof checker: missing IR program")
+		return fmt.Errorf("proof checker: missing IR program")
 	}
-	report := ProofReport{}
 	for _, fn := range prog.Funcs {
 		for i := range fn.Instrs {
-			instr := &fn.Instrs[i]
-			switch instr.Kind {
-			case ir.IRIndexLoadI32Unchecked,
-				ir.IRIndexLoadU8Unchecked,
-				ir.IRIndexLoadU16Unchecked:
-				if instr.ProofID == "" {
-					return report, fmt.Errorf(
-						"proof checker: %s instruction %d removes bounds check without proof id",
-						fn.Name,
-						i,
-					)
-				}
-				report.RemovedChecks = append(report.RemovedChecks, removedCheckAt(fn.Name, i, instr))
+			in := &fn.Instrs[i]
+			switch in.Kind {
+			case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
 			case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
-				if instr.BoundsProven {
-					report.RemovedChecks = append(report.RemovedChecks, removedCheckAt(fn.Name, i, instr))
-				} else {
-					report.LeftChecks++
+				if !in.BoundsProven {
+					if kept != nil {
+						kept()
+					}
+					continue
 				}
 			case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16:
-				report.LeftChecks++
+				if kept != nil {
+					kept()
+				}
+				continue
+			default:
+				continue
+			}
+			if in.ProofID == "" {
+				return fmt.Errorf("proof checker: %s instruction %d removes bounds check without proof id",
+					fn.Name, i)
+			}
+			if removed != nil {
+				if err := removed(fn.Name, i, in); err != nil {
+					return err
+				}
 			}
 		}
 	}
-	return report, nil
+	return nil
+}
+
+// CheckBoundsProofTags checks for proof IDs without materializing a report.
+func CheckBoundsProofTags(prog *ir.IRProgram) error {
+	return walkBoundsChecks(prog, nil, nil)
+}
+
+func CheckBoundsProofs(prog *ir.IRProgram) (ProofReport, error) {
+	var report ProofReport
+	err := walkBoundsChecks(prog, func(name string, site int, in *ir.IRInstr) error {
+		check := removedCheckAt(name, site, in)
+		check.FactsUsed = []string{"index_in_range", "len_stable"}
+		report.RemovedChecks = append(report.RemovedChecks, check)
+		return nil
+	}, func() { report.LeftChecks++ })
+	return report, err
 }
 
 func removedCheckAt(name string, site int, in *ir.IRInstr) RemovedCheck {
-	removed := RemovedCheck{
-		Function: name, Site: site, Kind: boundsKind(in.Kind), ProofID: in.ProofID,
-		FactsUsed: []string{"index_in_range", "len_stable"},
-	}
+	removed := RemovedCheck{Function: name, Site: site, Kind: boundsKind(in.Kind), ProofID: in.ProofID}
 	if in.Pos != (frontend.Position{}) {
 		removed.Source = frontend.FormatPos(in.Pos)
 	}
 	return removed
 }
 
+func verifyPLIRBounds(proofProg *plir.Program, needProofs bool) error {
+	if proofProg == nil {
+		if !needProofs {
+			return nil
+		}
+		return fmt.Errorf("proof checker: missing PLIR program for removed bounds checks")
+	}
+	if err := plir.VerifyProgram(proofProg); err != nil {
+		return fmt.Errorf("proof checker: PLIR proof verification failed: %w", err)
+	}
+	return nil
+}
+
 func CheckBoundsProofsWithPLIR(
-	prog *ir.IRProgram,
-	proofProg *plir.Program,
+	prog *ir.IRProgram, proofProg *plir.Program,
 ) (ProofReport, error) {
 	report, err := CheckBoundsProofs(prog)
 	if err != nil {
 		return report, err
 	}
-	if proofProg == nil {
-		if len(report.RemovedChecks) == 0 {
-			return report, nil
-		}
-		return report, fmt.Errorf(
-			"proof checker: missing PLIR program for removed bounds checks",
-		)
-	}
-	if err := plir.VerifyProgram(proofProg); err != nil {
-		return report, fmt.Errorf(
-			"proof checker: PLIR proof verification failed: %w",
-			err,
-		)
+	if err := verifyPLIRBounds(proofProg, len(report.RemovedChecks) > 0); err != nil {
+		return report, err
 	}
 	if len(report.RemovedChecks) == 0 {
 		return report, nil
 	}
-	wanted := make(map[string]bool, len(report.RemovedChecks))
+	wanted := make(map[string]bool)
 	for i := range report.RemovedChecks {
 		wanted[report.RemovedChecks[i].Function] = true
 	}
 	guards, terms, uses := collectPLIRProofEvidence(proofProg, wanted)
 	for i := range report.RemovedChecks {
 		removed := &report.RemovedChecks[i]
-		want := expectedProofOperationForRemovedCheck(*removed)
-		if !guards[removed.Function][removed.ProofID] ||
-			!proofUsesContainSite(uses[removed.Function][removed.ProofID], want, removed.Source) {
-			if proofID, ok := resolveRemovedProofID(
-				*removed,
-				want,
-				guards[removed.Function],
-				terms[removed.Function],
-				uses[removed.Function],
-			); ok {
-				removed.ProofID = proofID
-			}
-		}
-		if !guards[removed.Function][removed.ProofID] {
-			return report, fmt.Errorf(
-				"proof checker: %s removed bounds check proof id %q not found in PLIR proof guards",
-				removed.Function,
-				removed.ProofID,
-			)
-		}
-		proofUses := uses[removed.Function][removed.ProofID]
-		if len(proofUses) == 0 {
-			return report, fmt.Errorf(
-				"proof checker: %s removed bounds check proof id %q has no dominated PLIR proof use",
-				removed.Function,
-				removed.ProofID,
-			)
-		}
-		term, ok := terms[removed.Function][removed.ProofID]
-		if !ok {
-			return report, fmt.Errorf(
-				"proof checker: %s removed bounds check proof id %q has no typed proof term",
-				removed.Function,
-				removed.ProofID,
-			)
-		}
-		if want != "" && term.Operation != want {
-			return report, fmt.Errorf(
-				"proof checker: %s removed bounds check proof id %q operation %q does not match %q",
-				removed.Function,
-				removed.ProofID,
-				term.Operation,
-				want,
-			)
-		}
-		if want != "" && !proofUsesContainOperation(proofUses, want) {
-			return report, fmt.Errorf(
-				"proof checker: %s removed bounds check proof id %q proof use operation does not match %q",
-				removed.Function,
-				removed.ProofID,
-				want,
-			)
-		}
-		if !proofUsesContainSite(proofUses, want, removed.Source) {
-			return report, fmt.Errorf("proof checker: %s proof %q does not authorize the access at %s",
-				removed.Function, removed.ProofID, removed.Source)
-		}
-		proofReq := islandKernelProofRequest(term, want)
-		if decision := islandkernel.CanEliminateBoundsCheck(
-			proofReq,
-		); decision.Decision !=
-			islandkernel.Accept {
-			return report, fmt.Errorf(
-				"proof checker: %s removed bounds check proof id %q rejected by islandkernel: %s",
-				removed.Function,
-				removed.ProofID,
-				decision.Reason.Code,
-			)
-		}
-		if decision := islandkernel.CanEraseRuntimeCheck(
-			proofReq,
-		); decision.Decision !=
-			islandkernel.Accept {
-			return report, fmt.Errorf(
-				"proof checker: %s removed runtime check proof id %q rejected by islandkernel: %s",
-				removed.Function,
-				removed.ProofID,
-				decision.Reason.Code,
-			)
+		name := removed.Function
+		term, err := validateBoundsUse(removed, guards[name], terms[name], uses[name])
+		if err != nil {
+			return report, err
 		}
 		removed.ProofTerm = validationProofTermFromProgramIR(term)
 	}
 	return report, nil
+}
+
+func validateBoundsUse(
+	removed *RemovedCheck, guards map[string]bool,
+	terms map[string]plir.ProofTerm, uses map[string][]plirProofUseEvidence,
+) (plir.ProofTerm, error) {
+	want := expectedProofOperationForRemovedCheck(*removed)
+	if !guards[removed.ProofID] ||
+		!proofUsesContainSite(uses[removed.ProofID], want, removed.Source) {
+		if proofID, ok := resolveRemovedProofID(
+			*removed,
+			want,
+			guards,
+			terms,
+			uses,
+		); ok {
+			removed.ProofID = proofID
+		}
+	}
+	if !guards[removed.ProofID] {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed bounds check proof id %q not found in PLIR proof guards",
+			removed.Function,
+			removed.ProofID,
+		)
+	}
+	proofUses := uses[removed.ProofID]
+	if len(proofUses) == 0 {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed bounds check proof id %q has no dominated PLIR proof use",
+			removed.Function,
+			removed.ProofID,
+		)
+	}
+	term, ok := terms[removed.ProofID]
+	if !ok {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed bounds check proof id %q has no typed proof term",
+			removed.Function,
+			removed.ProofID,
+		)
+	}
+	if want != "" && term.Operation != want {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed bounds check proof id %q operation %q does not match %q",
+			removed.Function,
+			removed.ProofID,
+			term.Operation,
+			want,
+		)
+	}
+	if want != "" && !proofUsesContainOperation(proofUses, want) {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed bounds check proof id %q proof use operation does not match %q",
+			removed.Function,
+			removed.ProofID,
+			want,
+		)
+	}
+	if !proofUsesContainSite(proofUses, want, removed.Source) {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s proof %q does not authorize the access at %s",
+			removed.Function, removed.ProofID, removed.Source)
+	}
+	proofReq := islandKernelProofRequest(term, want)
+	if decision := islandkernel.CanEliminateBoundsCheck(
+		proofReq,
+	); decision.Decision !=
+		islandkernel.Accept {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed bounds check proof id %q rejected by islandkernel: %s",
+			removed.Function,
+			removed.ProofID,
+			decision.Reason.Code,
+		)
+	}
+	if decision := islandkernel.CanEraseRuntimeCheck(
+		proofReq,
+	); decision.Decision !=
+		islandkernel.Accept {
+		return plir.ProofTerm{}, fmt.Errorf(
+			"proof checker: %s removed runtime check proof id %q rejected by islandkernel: %s",
+			removed.Function,
+			removed.ProofID,
+			decision.Reason.Code,
+		)
+	}
+	return term, nil
 }
 
 // plirOperationEvidence is the part of a PLIR operation that a proof use

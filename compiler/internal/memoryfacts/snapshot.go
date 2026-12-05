@@ -10,9 +10,10 @@ import (
 )
 
 type Snapshot struct {
-	programID        string
-	facts            []Fact
-	byID             map[FactID]Fact
+	programID string
+	facts     []Fact
+	// The index points into the immutable fact slice. Keep one copy per fact.
+	byID             map[FactID]*Fact
 	byValue          map[ValueKey][]FactID
 	byAllocation     map[AllocationKey][]FactID
 	byReleaseBinding map[ReleaseBindingKey][]FactID
@@ -149,7 +150,7 @@ func (g *Graph) Snapshot() (Snapshot, error) {
 	s := Snapshot{
 		programID:        g.programID,
 		facts:            make([]Fact, 0, len(g.order)),
-		byID:             map[FactID]Fact{},
+		byID:             make(map[FactID]*Fact, len(g.order)),
 		byValue:          map[ValueKey][]FactID{},
 		byAllocation:     map[AllocationKey][]FactID{},
 		byReleaseBinding: map[ReleaseBindingKey][]FactID{},
@@ -159,7 +160,7 @@ func (g *Graph) Snapshot() (Snapshot, error) {
 	for _, id := range g.order {
 		f := cloneFact(g.facts[id])
 		s.facts = append(s.facts, f)
-		s.byID[f.ID] = f
+		s.byID[f.ID] = &s.facts[len(s.facts)-1]
 		if f.FunctionID != "" && f.ValueID != "" {
 			key := ValueKey{FunctionID: f.FunctionID, ValueID: f.ValueID}
 			s.byValue[key] = append(s.byValue[key], f.ID)
@@ -203,7 +204,10 @@ func (s Snapshot) Facts() []Fact {
 
 func (s Snapshot) Fact(id FactID) (Fact, bool) {
 	f, ok := s.byID[id]
-	return cloneFact(f), ok
+	if !ok {
+		return Fact{}, false
+	}
+	return cloneFact(*f), true
 }
 
 func (s Snapshot) FactsForValue(key ValueKey) []Fact {
@@ -546,7 +550,7 @@ func (s Snapshot) ResolveProof(query ProofQuery) (ProofEvidence, bool) {
 		if query.Epoch != 0 && f.Epoch != query.Epoch {
 			continue
 		}
-		if proofKindAuthorizesOptimization(f.ProofKind) && isUnsafeUnknown(&f) {
+		if proofKindAuthorizesOptimization(f.ProofKind) && isUnsafeUnknown(f) {
 			continue
 		}
 		return ProofEvidence{
@@ -656,7 +660,7 @@ func (s Snapshot) factsForIDs(ids []FactID) []Fact {
 	out := make([]Fact, 0, len(ids))
 	for _, id := range ids {
 		if f, ok := s.byID[id]; ok {
-			out = append(out, cloneFact(f))
+			out = append(out, cloneFact(*f))
 		}
 	}
 	sortFactsByDeterministicKey(out)

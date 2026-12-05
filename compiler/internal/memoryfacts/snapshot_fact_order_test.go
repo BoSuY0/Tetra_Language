@@ -132,14 +132,14 @@ func TestSnapshotDigestAndFactListsKeepTheirOrder(t *testing.T) {
 	random := rand.New(rand.NewSource(7))
 	for _, count := range []int{0, 1, 30, 400} {
 		facts := factsForOrderTest(random, count)
-		snapshot := Snapshot{programID: "program", facts: facts, byID: map[FactID]Fact{}}
+		snapshot := Snapshot{programID: "program", facts: facts, byID: map[FactID]*Fact{}}
 		var ids []FactID
 		for i := range facts {
 			// Facts of one id differ here, so each gets an id of its own.
 			id := FactID(fmt.Sprintf("%s#%d", facts[i].ID, i))
 			held := facts[i]
 			held.ID = FactID(fmt.Sprintf("fact-%d", i%7))
-			snapshot.byID[id] = held
+			snapshot.byID[id] = &held
 			ids = append(ids, id)
 		}
 		before := slices.Clone(facts)
@@ -153,7 +153,7 @@ func TestSnapshotDigestAndFactListsKeepTheirOrder(t *testing.T) {
 		got := snapshot.factsForIDs(ids)
 		want := make([]Fact, 0, len(ids))
 		for _, id := range ids {
-			want = append(want, cloneFact(snapshot.byID[id]))
+			want = append(want, cloneFact(*snapshot.byID[id]))
 		}
 		sortFactsComparingBuiltKeysForTest(want)
 		if !reflect.DeepEqual(got, want) {
