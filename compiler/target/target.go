@@ -836,6 +836,16 @@ func (t Target) ScalarLayout(name string) (ScalarLayout, bool) {
 	}
 }
 
+// HasNativeCABI reports whether this target uses the native x64 C boundary.
+func HasNativeCABI(triple string) bool {
+	switch triple {
+	case "linux-x64", "macos-x64", "windows-x64":
+		return true
+	default:
+		return false
+	}
+}
+
 func (t Target) StructLayout(fields []LayoutField) (AggregateLayout, error) {
 	return t.structLayout(fields, false)
 }

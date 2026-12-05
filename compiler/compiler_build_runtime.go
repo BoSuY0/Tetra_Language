@@ -3222,7 +3222,8 @@ func targetExportedFFITypeRefName(ref frontend.TypeRef) string {
 }
 
 func validateTargetExportedFFIABI(checked *semantics.CheckedProgram, target string) error {
-	if checked == nil || !targetRequiresExplicitAggregateExportGate(target) {
+	if checked == nil || ctarget.HasNativeCABI(target) ||
+		!targetRequiresExplicitAggregateExportGate(target) {
 		return nil
 	}
 	for _, fn := range checked.Funcs {

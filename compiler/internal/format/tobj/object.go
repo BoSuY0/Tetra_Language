@@ -100,6 +100,7 @@ const (
 type Symbol struct {
 	Name              string
 	Section           SymbolSectionV1
+	NativeExport      bool `json:",omitempty"`
 	Offset            uint32
 	HasSignature      bool
 	ParamSlots        int
@@ -109,6 +110,10 @@ type Symbol struct {
 	HasCallABIDigest  bool
 	CallABIDigest     [32]byte
 }
+
+// Bit 7 of the wire section byte identifies a C entry adapter. The low bits
+// continue to encode the section. Existing objects leave this bit clear.
+const symbolNativeExport = 0x80
 
 type RelocKind uint8
 
@@ -133,6 +138,10 @@ const (
 	// RelocBSSDisp32 patches a PC-relative displacement in Code to the NOBITS
 	// section of the same object. Its addend is the byte offset in that section.
 	RelocBSSDisp32 RelocKind = 13
+	// C relocations are unprivileged native linker references, without any
+	// trusted runtime import identity or implicit authority.
+	RelocCCallRel32 RelocKind = 14
+	RelocCGOTDisp32 RelocKind = 15
 )
 
 type Reloc struct {
@@ -378,7 +387,11 @@ func writeObject(out objectWireOutput, obj *Object) error {
 		if err := writeString(out, sym.Name); err != nil {
 			return err
 		}
-		if err := writeU8(out, uint8(sym.Section)); err != nil {
+		section := uint8(sym.Section)
+		if sym.NativeExport {
+			section |= symbolNativeExport
+		}
+		if err := writeU8(out, section); err != nil {
 			return err
 		}
 		if err := writeU32(out, sym.Offset); err != nil {
@@ -671,7 +684,10 @@ func readObject(r io.Reader) (*Object, error) {
 		if err != nil {
 			return nil, err
 		}
-		sym := Symbol{Name: name, Section: SymbolSectionV1(sectionRaw), Offset: offset}
+		sym := Symbol{
+			Name: name, Section: SymbolSectionV1(sectionRaw &^ symbolNativeExport), Offset: offset,
+			NativeExport: sectionRaw&symbolNativeExport != 0,
+		}
 		hasSignature, err := readBool(r)
 		if err != nil {
 			return nil, err
@@ -878,6 +894,9 @@ func validateSymbolRecord(sym Symbol, codeLen, rdataLen, dataLen int) error {
 	if uint64(sym.Offset) >= uint64(sectionLen) {
 		return fmt.Errorf("symbol offset out of range for %q", sym.Name)
 	}
+	if sym.NativeExport && (sym.Section != SymbolSectionCodeV1 || !ValidCLinkName(sym.Name)) {
+		return fmt.Errorf("invalid C export %q", sym.Name)
+	}
 	if sym.Section != SymbolSectionCodeV1 &&
 		(sym.HasSignature || sym.ParamSlots != 0 || sym.ReturnSlots != 0) {
 		return fmt.Errorf("non-Code symbol %q has call signature metadata", sym.Name)
@@ -1033,6 +1052,10 @@ func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen, bssLen int) er
 		}
 		if reloc.Addend != 0 {
 			return fmt.Errorf("call relocation addend must be zero")
+		}
+	case RelocCCallRel32, RelocCGOTDisp32:
+		if !ValidCLinkName(reloc.Name) || reloc.Addend != 0 {
+			return fmt.Errorf("invalid C relocation symbol or addend")
 		}
 	case RelocFuncAddrDisp32, RelocFuncAddrAbs32:
 		if reloc.Name == "" {

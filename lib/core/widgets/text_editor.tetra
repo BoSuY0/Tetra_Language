@@ -1,5 +1,7 @@
 // Stable Surface Text editor API for bounded native input and layout work.
 // Effects: alloc, capability, io, islands, mem, privacy
+// Intrinsic declarations certify access to a private C provider. They do not
+// expose editor ownership or the privacy context to user C declarations.
 // ```tetra doctest
 // // lib.core.widgets.text_editor. owns the stable editor API.
 // func text_editor_doctest() -> Int:

@@ -173,6 +173,11 @@ func checkExprWithEffects(
 		}
 		if !ok {
 			if g, ok := globals[e.Name]; ok {
+				if g.Extern != "" {
+					if err := requireCOperation(e.At, state, effects); err != nil {
+						return "", regionNone, err
+					}
+				}
 				if analysis != nil && g.Mutable {
 					analysis.touchesMutableGlobals = true
 				}
@@ -252,6 +257,11 @@ func checkExprWithEffects(
 		}
 		return info.TypeName, regionNone, nil
 	case *frontend.FieldAccessExpr:
+		if _, foreign := cStaticAccess(e, locals, globals); foreign {
+			if err := requireCOperation(e.At, state, effects); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if err := rejectUnboundOwnedAllocationSliceRvalue(
 			e.Base,
 			funcs,

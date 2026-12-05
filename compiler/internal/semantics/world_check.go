@@ -3,6 +3,7 @@ package semantics
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"tetra_language/compiler/internal/frontend"
@@ -10,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/releasecontract"
 	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 	semanticsmodel "tetra_language/compiler/internal/semantics/model"
+	ctarget "tetra_language/compiler/target"
 )
 
 func Check(prog *frontend.Program) (*CheckedProgram, error) {
@@ -370,6 +372,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			return info, nil
 		}
 		if info, ok := installRawPointerType(name, types); ok {
+			return info, nil
+		}
+		if info, ok := installCFunctionType(name, types); ok {
 			return info, nil
 		}
 		if info, handled, err := installTuple(name, types, buildType); handled {
@@ -1267,6 +1272,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					genericParamTypes,
 					returnType,
 					types,
+					false,
 				); err != nil {
 					return nil, err
 				}
@@ -1520,12 +1526,21 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			for i, name := range paramNames {
 				paramTypeByName[name] = paramTypes[i]
 			}
+			if fn.Extern != "" {
+				if err := validateExternSignature(fn, paramTypes, retName, types); err != nil {
+					return nil, err
+				}
+				if !slices.Contains(effects, "link") {
+					effects = append(effects, "link")
+				}
+			}
 			if err := validateExportedOpaqueABISignature(
 				module,
 				fn,
 				paramTypeByName,
 				retName,
 				types,
+				ctarget.HasNativeCABI(opt.TargetTriple),
 			); err != nil {
 				return nil, err
 			}
@@ -1539,22 +1554,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			); err != nil {
 				return nil, err
 			}
-			compilerOwnedSurfaceLaneRawExport, err :=
-				compilerOwnedSurfaceLaneRawExportV1(
-					module,
-					fn,
-					paramTypes,
-					paramSlots,
-					retName,
-					returnSlots,
-					effects,
-				)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
-			}
 			if err := exportPrivacyOrder.validateSignature(
 				fn,
-				fn.ExportName != "" && !compilerOwnedSurfaceLaneRawExport,
+				fn.ExportName != "",
 				effects,
 			); err != nil {
 				return nil, err
@@ -1570,6 +1572,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				paramOwnership[i] = fn.Params[i].Ownership
 			}
 			sig, err := buildDeclaredFuncSig(fullName, funcSigSpec{
+				Extern:                       fn.Extern,
+				Variadic:                     fn.Variadic,
+				ExportSymbol:                 fn.ExportName,
 				Public:                       declarationIsPublic(file, fn.Public),
 				HasNoAlloc:                   policy.hasNoAlloc,
 				HasNoBlock:                   policy.hasNoBlock,
@@ -1957,7 +1962,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					if len(fn.TypeParams) > 0 {
 						continue
 					}
-					if fn.SurfaceTextIntrinsic != "" {
+					if fn.SurfaceTextIntrinsic != "" || fn.Extern != "" {
 						continue
 					}
 					if len(fn.Body) == 0 {
@@ -2713,7 +2718,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		globals := checked.GlobalsByModule[module]
 		for _, fn := range file.Funcs {
 			fullName := checkedFuncFullName(module, fn)
-			if interfaceModule {
+			if interfaceModule || fn.Extern != "" {
 				continue
 			}
 			if len(fn.TypeParams) > 0 {

@@ -54,6 +54,20 @@ func (l *lowerer) lowerRawMethod(call *frontend.CallExpr, op string) (int, error
 	if op == "offset" {
 		return l.lowerRawOffset(call, elem)
 	}
+	if op == "slice" {
+		if _, err := l.lowerExprAs(call.Args[1], "i32"); err != nil {
+			return 0, err
+		}
+		shift := int32(0)
+		switch elem {
+		case "u16":
+			shift = 1
+		case "i32":
+			shift = 2
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRRawSliceFromParts, Imm: shift, ArgSlots: 2, Pos: call.At})
+		return 2, nil
+	}
 	base := l.allocScratchSlots(1)
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base, Pos: call.At})
 	switch op {

@@ -36,6 +36,18 @@ func checkCallExprWithEffects(
 		}
 		return "usize", regionNone, err
 	}
+	if e.Name == frontend.AddressOfCall {
+		if err := requireCOperation(e.At, state, effects); err != nil {
+			return "", regionNone, err
+		}
+		name, symbol, err := cStaticAddress(e, locals, globals)
+		if err != nil {
+			return "", regionNone, err
+		}
+		e.CAddress, e.ResolvedType = symbol, name
+		_, err = ensureTypeInfo(name, types)
+		return name, regionNone, err
+	}
 	scalarCheck := func(arg frontend.Expr) (string, error) {
 		name, _, err := checkExprWithEffects(
 			arg, locals, globals, funcs, types, module, imports, state, effects, analysis,
@@ -55,6 +67,18 @@ func checkCallExprWithEffects(
 		return name, regionNone, err
 	}
 	if e.Name == frontend.CastCall {
+		foreignType, symbol, err := resolveCFunctionAddress(e, locals, globals, funcs, module, imports)
+		if err != nil {
+			return "", regionNone, err
+		}
+		if symbol != "" {
+			if err := requireCOperation(e.At, state, effects); err != nil {
+				return "", regionNone, err
+			}
+			e.CAddress, e.ResolvedType = symbol, foreignType
+			_, err := ensureTypeInfo(foreignType, types)
+			return foreignType, regionNone, err
+		}
 		operandType, operandRegion := "", regionNone
 		name, err := checkScalarCast(e, types, module, imports, func(arg frontend.Expr) (string, error) {
 			checkedType, checkedRegion, err := checkExprWithEffects(
@@ -75,6 +99,20 @@ func checkCallExprWithEffects(
 			return name, operandRegion, nil
 		}
 		return name, regionNone, nil
+	}
+	infer := func(expr frontend.Expr) (string, error) {
+		return inferExprTypeForDecl(expr, locals, globals, funcs, types, module, imports)
+	}
+	if receiver, name := cCallbackReceiver(e, locals, globals, infer); receiver != nil {
+		if err := validateCForeignCallContext(e.At, effects, funcs); err != nil {
+			return "", regionNone, err
+		}
+		params, result, variadic, _ := CFunctionType(name)
+		if err := validateCValue(name, false, types); err != nil {
+			return "", regionNone, err
+		}
+		return checkCCall(e, frontend.CCall{Receiver: receiver, Result: result, Variadic: variadic},
+			params, nil, types, state, effects, analysis, scalarCheck)
 	}
 	if op, receiver, args := rawOperationSource(e, locals, globals); receiver != nil {
 		pointer, err := inferExprTypeForDecl(receiver, locals, globals, funcs, types, module, imports)
@@ -103,7 +141,7 @@ func checkCallExprWithEffects(
 			e.Name = rawMethodPrefix + op
 			e.Args = append([]frontend.Expr{receiver}, args...)
 			e.ResolvedType = result
-			if op == "offset" || op == "read" && typeMayContainRegion(result, types) {
+			if op == "offset" || op == "slice" || op == "read" && typeMayContainRegion(result, types) {
 				return result, region, nil
 			}
 			return result, regionNone, nil
@@ -1221,6 +1259,14 @@ func checkCallExprWithEffects(
 	}
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
+	}
+	if sig.Extern != "" {
+		if err := validateCForeignCallContext(e.At, effects, funcs); err != nil {
+			return "", regionNone, err
+		}
+		call := frontend.CCall{Symbol: sig.Extern, Result: sig.ReturnType, Variadic: sig.Variadic}
+		return checkCCall(e, call, sig.ParamTypes, sig.Effects, types, state, effects,
+			analysis, scalarCheck)
 	}
 	if err := checkNativeForeignTLSV9(resolved, e.At, state); err != nil {
 		return "", regionNone, err

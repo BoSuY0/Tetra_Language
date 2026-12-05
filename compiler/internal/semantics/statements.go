@@ -940,6 +940,11 @@ func checkStmts(
 				analysis.touchesMutableGlobals = true
 			}
 		case *frontend.AssignStmt:
+			if _, foreign := cStaticAccess(s.Target, locals, globals); foreign {
+				if err := requireCOperation(s.At, state, effects); err != nil {
+					return err
+				}
+			}
 			inferTarget := func(expr frontend.Expr) (string, error) {
 				return inferExprTypeForDecl(expr, locals, globals, funcs, types, module, imports)
 			}

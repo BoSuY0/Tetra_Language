@@ -59,7 +59,8 @@ func collectWorldGlobals(
 			functionReturnOwnership := ""
 			functionThrowsType := ""
 			functionEffects := []string(nil)
-			if glob.Type.Name != "" || glob.Type.Elem != nil || functionTypeValue {
+			if glob.Type.Name != "" || glob.Type.Elem != nil || functionTypeValue ||
+				glob.Type.Kind == frontend.TypeRefCFunction {
 				var err error
 				if functionTypeValue {
 					functionParamTypes,
@@ -91,6 +92,23 @@ func collectWorldGlobals(
 				if err != nil {
 					return err
 				}
+			}
+			if glob.Extern != "" {
+				if err := validateExternSymbol(glob.Extern, glob.At); err != nil {
+					return err
+				}
+				if err := validateCValue(resolved, false, types); err != nil {
+					return effectDiagnosticf(glob.At, "C static %q: %s", glob.Name, err)
+				}
+				if _, err := ensureTypeInfo(resolved, types); err != nil {
+					return err
+				}
+				glob.Type.Name = resolved
+				globals[glob.Name] = GlobalInfo{
+					DataIndex: -1, Extern: glob.Extern, TypeName: resolved, Mutable: glob.Mutable,
+					Public: declarationIsPublic(file, glob.Public),
+				}
+				continue
 			}
 			call, callInit := glob.Init.(*frontend.CallExpr)
 			if callInit && glob.Const && call.Name == frontend.ArrayLiteralCall {

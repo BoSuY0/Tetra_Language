@@ -31,6 +31,12 @@ func AppendInstrJSONV1(dst []byte, instr *IRInstr) ([]byte, error) {
 	}
 	w := instrJSONWriterV1{dst: dst}
 	w.int(`{"Kind":`, int64(instr.Kind))
+	if instr.CABI != nil {
+		w.value(`,"CABI":`, instr.CABI)
+	}
+	if instr.CAddress {
+		w.raw(`,"CAddress":true`)
+	}
 	w.int(`,"Imm":`, int64(instr.Imm))
 	w.uint(`,"Imm64":`, instr.Imm64)
 	w.int(`,"Local":`, int64(instr.Local))
@@ -308,6 +314,8 @@ func (w *instrJSONWriterV1) value(key string, value any) {
 type (
 	instrShapeV1 struct {
 		Kind                               IRInstrKind
+		CABI                               *CCallABI
+		CAddress                           bool
 		Imm                                int32
 		Imm64                              uint64
 		Local                              int

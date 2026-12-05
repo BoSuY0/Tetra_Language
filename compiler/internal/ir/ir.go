@@ -38,6 +38,8 @@ func RejectSynchronousAsyncFallbackV1(target string, fn IRFunc) error {
 type IRFunc struct {
 	Name                    string
 	ExportName              string
+	ExportABI               *CCallABI `json:",omitempty"`
+	CExportTarget           string    `json:",omitempty"`
 	ParamSlots              int
 	LocalSlots              int
 	ReturnSlots             int
@@ -69,6 +71,15 @@ type IRFunc struct {
 }
 
 type IRScalarKindV1 uint8
+
+// RawSliceInputSlots distinguishes an unsafe typed pointer view from a
+// Memory view, which also consumes a capability operand.
+func (instr IRInstr) RawSliceInputSlots() int {
+	if instr.ArgSlots == 2 {
+		return 2
+	}
+	return 3
+}
 
 const (
 	IRScalarI32V1 IRScalarKindV1 = iota
@@ -476,6 +487,8 @@ type IRBulkCopyV1 struct {
 
 type IRInstr struct {
 	Kind                               IRInstrKind
+	CABI                               *CCallABI `json:",omitempty"`
+	CAddress                           bool      `json:",omitempty"`
 	Imm                                int32
 	Imm64                              uint64
 	Local                              int

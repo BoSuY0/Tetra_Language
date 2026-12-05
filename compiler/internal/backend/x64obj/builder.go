@@ -24,6 +24,8 @@ type PatchKind uint8
 const (
 	PatchCallRel32 PatchKind = iota
 	PatchFuncAddrRel32
+	PatchCCallRel32
+	PatchCGOTDisp32
 )
 
 type CallPatch struct {
@@ -122,6 +124,7 @@ func buildObjectWithDataPrefixV3(
 	funcOffsets := make(map[string]int)
 	symbolOffsets := make(map[string]int)
 	symbolSigs := make(map[string]ir.IRFunc)
+	cExports := make(map[string]struct{})
 	var callPatches []CallPatch
 	var importPatches []ImportPatch
 
@@ -147,7 +150,7 @@ func buildObjectWithDataPrefixV3(
 		funcOffsets[fn.Name] = len(e.Buf)
 		symbolOffsets[fn.Name] = len(e.Buf)
 		symbolSigs[fn.Name] = fn
-		if fn.ExportName != "" {
+		if fn.ExportName != "" && fn.ExportABI == nil {
 			if _, exists := symbolOffsets[fn.ExportName]; exists {
 				return nil, fmt.Errorf("duplicate exported symbol '%s'", fn.ExportName)
 			}
@@ -161,6 +164,31 @@ func buildObjectWithDataPrefixV3(
 			functionExtents = append(functionExtents, p68FunctionExtentV3(
 				fn.Name, funcOffsets[fn.Name], e.Buf,
 			))
+		}
+	}
+	for _, fn := range funcs {
+		if fn.ExportABI == nil {
+			continue
+		}
+		if !tobj.ValidCLinkName(fn.ExportName) || fn.ExportABI.Indirect || fn.ExportABI.Variadic {
+			return nil, fmt.Errorf("invalid C export %q", fn.ExportName)
+		}
+		if _, exists := cExports[fn.ExportName]; exists {
+			return nil, fmt.Errorf("duplicate C export %q", fn.ExportName)
+		}
+		if _, exists := symbolOffsets[fn.ExportName]; exists && fn.ExportName != fn.Name {
+			return nil, fmt.Errorf("C export %q conflicts with a Tetra symbol", fn.ExportName)
+		}
+		cExports[fn.ExportName] = struct{}{}
+		symbolOffsets[fn.ExportName] = len(e.Buf)
+		symbolSigs[fn.ExportName] = fn
+		adapter := ir.IRFunc{
+			Name: fn.ExportName, CExportTarget: fn.Name, ExportABI: fn.ExportABI,
+			ParamSlots: fn.ParamSlots, LocalSlots: fn.ParamSlots, ReturnSlots: fn.ReturnSlots,
+		}
+		if err := emit(e, adapter, &dataBlobs, &leaPatches, &callPatches, importPatchesPtr,
+			opt); err != nil {
+			return nil, err
 		}
 	}
 	if err := e.ValidateEmittedISARequirement(opt); err != nil {
@@ -184,6 +212,12 @@ func buildObjectWithDataPrefixV3(
 		case PatchFuncAddrRel32:
 			patchLabel = "function address"
 			relocKind = tobj.RelocFuncAddrDisp32
+		case PatchCCallRel32:
+			patchLabel = "C function call"
+			relocKind = tobj.RelocCCallRel32
+		case PatchCGOTDisp32:
+			patchLabel = "C symbol address"
+			relocKind = tobj.RelocCGOTDisp32
 		default:
 			return nil, fmt.Errorf(
 				"unsupported symbol patch kind %d for %q",
@@ -197,7 +231,8 @@ func buildObjectWithDataPrefixV3(
 		if patch.Name == "" {
 			return nil, fmt.Errorf("%s patch name is empty", patchLabel)
 		}
-		if target, ok := funcOffsets[patch.Name]; ok {
+		if target, ok := funcOffsets[patch.Name]; ok &&
+			patch.Kind != PatchCCallRel32 && patch.Kind != PatchCGOTDisp32 {
 			if err := x64.PatchRel32(code, patch.At, target); err != nil {
 				return nil, err
 			}
@@ -298,6 +333,7 @@ func buildObjectWithDataPrefixV3(
 		if err != nil {
 			return nil, err
 		}
+		_, sym.NativeExport = cExports[name]
 		symbols = append(symbols, sym)
 	}
 
@@ -386,7 +422,7 @@ func validateObjectLocalCallSignatures(
 	functionSigs map[string]ir.IRFunc,
 ) error {
 	for _, instr := range fn.Instrs {
-		if instr.Kind != ir.IRCall {
+		if instr.Kind != ir.IRCall || instr.CABI != nil {
 			continue
 		}
 		target, ok := functionSigs[instr.Name]

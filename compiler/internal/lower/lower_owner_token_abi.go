@@ -71,7 +71,7 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	target string,
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
-	requiresMemDomain := functionRequiresMemoryDomain(name, sig)
+	requiresMemDomain := functionRequiresMemoryDomain(sig)
 	requiresPrivacyContext := functionRequiresPrivacyContext(sig)
 	requiresOwnerTokenAdapter := enabled && functionRequiresOwnerTokenAdapter(sig)
 	if target != "" && target != "linux-x64" &&
@@ -93,12 +93,6 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	}
 	if target != "linux-x64" ||
 		(!enabled && !requiresMemDomain && !requiresPrivacyContext) {
-		return nil, nil
-	}
-	// The native Surface dispatch stub calls the lane raw exports with plain
-	// SysV registers, so they never carry a hidden CallABI v3 prefix.
-	if compilerOwnedSurfaceLaneRawFunctionV1(name) &&
-		!requiresPrivacyContext && !requiresOwnerTokenAdapter {
 		return nil, nil
 	}
 	abi, err := physicalabi.DeriveLinuxX64FunctionV3WithOwnerTokenMode(
@@ -142,30 +136,13 @@ func memDomainOnlyLoweringV1(target string, requiresOwnerTokenAdapter bool) bool
 	return target == "linux-x86" || target == "linux-x32"
 }
 
-func functionRequiresMemoryDomain(name string, sig semantics.FuncSig) bool {
-	if compilerOwnedSurfaceLaneRawFunctionV1(name) {
-		return false
-	}
+func functionRequiresMemoryDomain(sig semantics.FuncSig) bool {
 	for _, effect := range sig.Effects {
 		if effect == "mem" {
 			return true
 		}
 	}
 	return false
-}
-
-func compilerOwnedSurfaceLaneRawFunctionV1(name string) bool {
-	switch name {
-	case "lib.core.surface_renderer.persistent_load_i32",
-		"lib.core.surface_renderer.persistent_load_ptr",
-		"lib.core.surface_renderer.persistent_render_lane",
-		"lib.core.surface_renderer.persistent_raster_tile_v1",
-		"lib.core.surface_renderer.persistent_effect_tile_v1",
-		"lib.core.surface_renderer.persistent_composite_tile_v1":
-		return true
-	default:
-		return false
-	}
 }
 
 func functionRequiresOwnerTokenAdapter(sig semantics.FuncSig) bool {

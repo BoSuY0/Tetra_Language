@@ -8,7 +8,8 @@ import (
 
 func isRawAddress(name string) bool {
 	_, _, typed := RawPointerElement(name)
-	return typed || name == "ptr" || name == "rawptr" || name == "nullable_ptr"
+	return typed || name == "ptr" || name == "rawptr" || name == "nullable_ptr" ||
+		isCFunctionType(name)
 }
 
 func pointerCastAllowed(source, target string, types map[string]*TypeInfo) bool {
@@ -35,7 +36,7 @@ func rawMethodArity(name string) int {
 	switch name {
 	case "read":
 		return 0
-	case "offset", "write":
+	case "offset", "write", "slice":
 		return 1
 	}
 	return -1
@@ -87,6 +88,26 @@ func rawMethodType(op, pointer string, args []frontend.Expr, at frontend.Positio
 			return "", fmt.Errorf("%s: pointer offset requires isize or usize", frontend.FormatPos(at))
 		}
 		return pointer, nil
+	case "slice":
+		if !mutable {
+			return "", fmt.Errorf("%s: raw slice needs a *mut pointer", frontend.FormatPos(at))
+		}
+		switch elem {
+		case "u8", "u16", "i32", "bool":
+		default:
+			return "", fmt.Errorf("%s: cannot form a raw slice of %q", frontend.FormatPos(at), elem)
+		}
+		applyTypeExpectation(args[0], "i32")
+		length, err := check(args[0])
+		if err != nil {
+			return "", err
+		}
+		if length != "i32" {
+			return "", fmt.Errorf("%s: raw slice length must be i32", frontend.FormatPos(at))
+		}
+		name := "[]" + elem
+		_, err = ensureTypeInfo(name, types)
+		return name, err
 	case "write":
 		if !mutable {
 			return "", fmt.Errorf("%s: cannot write through a *const pointer", frontend.FormatPos(at))

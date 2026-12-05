@@ -1,61 +1,9 @@
 package semantics
 
 import (
-	"fmt"
-	"reflect"
 	"strings"
 	"tetra_language/compiler/internal/frontend"
 )
-
-// TODO(Phase 2): Replace this Surface renderer export exception with the
-// standard C ABI and the same signature checks as other C exports.
-func compilerOwnedSurfaceLaneRawExportV1(
-	moduleName string,
-	fn *frontend.FuncDecl,
-	paramTypes []string,
-	paramSlots int,
-	returnType string,
-	returnSlots int,
-	effects []string,
-) (bool, error) {
-	if moduleName != "lib.core.surface_renderer" || fn == nil {
-		return false, nil
-	}
-	switch fn.ExportName {
-	case "tetra_surface_raster_tile_v1",
-		"tetra_surface_effect_tile_v1",
-		"tetra_surface_composite_tile_v1":
-		// Continue below. These are the only raw external Surface lane entries.
-	default:
-		return false, nil
-	}
-
-	wantParamTypes := []string{"i32", "ptr", "i32", "i32", "ptr"}
-	wantEffects := []string{"capability", "mem"}
-	exact := paramSlots == 5 &&
-		reflect.DeepEqual(paramTypes, wantParamTypes) &&
-		returnType == "i32" &&
-		returnSlots == 1 &&
-		!fn.Async &&
-		!fn.HasThrows &&
-		fn.ReturnOwnership == "" &&
-		reflect.DeepEqual(effects, wantEffects)
-	if exact {
-		for _, param := range fn.Params {
-			if param.Ownership != "" {
-				exact = false
-				break
-			}
-		}
-	}
-	if !exact {
-		return false, fmt.Errorf(
-			("compiler-owned Surface lane raw export must use the exact five-slot " +
-				"signature (i32, ptr, i32, i32, ptr) -> i32 uses capability, mem"),
-		)
-	}
-	return true, nil
-}
 
 func validateExportedConsentTokenABISignature(
 	_ string,
@@ -503,11 +451,22 @@ func validateExportedOpaqueABISignature(
 	paramTypes map[string]string,
 	returnType string,
 	types map[string]*TypeInfo,
+	cABI bool,
 ) error {
 	if fn == nil || fn.ExportName == "" {
 		return nil
 	}
 	allowRuntimeHandles := isInternalRuntimeABIExport(module, fn)
+	cABI = cABI && !allowRuntimeHandles
+	if cABI {
+		if err := validateExternSymbol(fn.ExportName, fn.Pos); err != nil {
+			return err
+		}
+		if fn.Async || fn.Variadic || fn.ReturnOwnership != "" {
+			return effectDiagnosticf(fn.Pos,
+				"C exports cannot be async, variadic, or return an ownership marker")
+		}
+	}
 	for _, param := range fn.Params {
 		paramType := paramTypes[param.Name]
 		if param.Ownership != "" {
@@ -519,6 +478,9 @@ func validateExportedOpaqueABISignature(
 				param.Ownership,
 				param.Name,
 			)
+		}
+		if cABI && validateCValue(paramType, false, types) == nil {
+			continue
 		}
 		if isOpaqueCapabilityTokenType(paramType) {
 			return effectDiagnosticf(
@@ -590,6 +552,53 @@ func validateExportedOpaqueABISignature(
 			)
 		}
 	}
+	resultIsC := cABI && validateCValue(returnType, true, types) == nil
+	if !resultIsC {
+		if err := validateExportedOpaqueABIResult(
+			fn, returnType, types, allowRuntimeHandles,
+		); err != nil {
+			return err
+		}
+	}
+	for _, param := range fn.Params {
+		paramType := paramTypes[param.Name]
+		if exposure, ok := exportedDefaultStructABIExposureForType(paramType, types); ok {
+			return effectDiagnosticf(
+				param.At,
+				("exported function '%s' parameter '%s' type '%s' requires " +
+					"explicit repr(C); default Tetra layout is compiler-owned " +
+					"and has no public ABI"),
+				fn.Name,
+				param.Name,
+				exposure.TypeName,
+			)
+		}
+		if cABI {
+			if err := validateCValue(paramType, false, types); err != nil {
+				return effectDiagnosticf(param.At, "C parameter %q: %s", param.Name, err)
+			}
+		}
+	}
+	if exposure, ok := exportedDefaultStructABIExposureForType(returnType, types); ok {
+		return effectDiagnosticf(
+			fn.ReturnType.At,
+			("exported function '%s' return type '%s' requires explicit " +
+				"repr(C); default Tetra layout is compiler-owned and has no " +
+				"public ABI"),
+			fn.Name,
+			exposure.TypeName,
+		)
+	}
+	if cABI && !resultIsC {
+		return effectDiagnosticf(fn.ReturnType.At, "C result: %s",
+			validateCValue(returnType, true, types))
+	}
+	return nil
+}
+
+func validateExportedOpaqueABIResult(
+	fn *frontend.FuncDecl, returnType string, types map[string]*TypeInfo, allowRuntimeHandles bool,
+) error {
 	if isOpaqueCapabilityTokenType(returnType) {
 		return effectDiagnosticf(
 			fn.ReturnType.At,
@@ -650,30 +659,6 @@ func validateExportedOpaqueABISignature(
 			exposure.Kind,
 			exposure.TypeName,
 			returnType,
-		)
-	}
-	for _, param := range fn.Params {
-		paramType := paramTypes[param.Name]
-		if exposure, ok := exportedDefaultStructABIExposureForType(paramType, types); ok {
-			return effectDiagnosticf(
-				param.At,
-				("exported function '%s' parameter '%s' type '%s' requires " +
-					"explicit repr(C); default Tetra layout is compiler-owned " +
-					"and has no public ABI"),
-				fn.Name,
-				param.Name,
-				exposure.TypeName,
-			)
-		}
-	}
-	if exposure, ok := exportedDefaultStructABIExposureForType(returnType, types); ok {
-		return effectDiagnosticf(
-			fn.ReturnType.At,
-			("exported function '%s' return type '%s' requires explicit " +
-				"repr(C); default Tetra layout is compiler-owned and has no " +
-				"public ABI"),
-			fn.Name,
-			exposure.TypeName,
 		)
 	}
 	return nil

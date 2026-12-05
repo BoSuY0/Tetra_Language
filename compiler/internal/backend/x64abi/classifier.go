@@ -29,6 +29,9 @@ type ABIParam struct {
 	Type   string
 	Fields []ctarget.LayoutField
 	Packed bool
+	// Layout carries checked field offsets, including nested or explicit
+	// alignment. If absent, the classifier computes offsets from Fields.
+	Layout *ctarget.AggregateLayout
 }
 
 type ABISignature struct {
@@ -44,6 +47,7 @@ type ABILocation struct {
 	Class             ABIClass
 	Register          string
 	Registers         []string
+	RegisterOffsets   []int
 	Classes           []ABIClass
 	StackOffsetBytes  int
 	StackSlotBytes    int
@@ -157,45 +161,84 @@ func (c Classifier) ClassifySignature(sig ABISignature) (ABIPlan, error) {
 		RegisterWidthBits: c.target.RegisterWidthBits,
 		Params:            make([]ABILocation, 0, len(sig.Params)),
 	}
+	win := c.usesWin64AggregateRules()
+	if win {
+		plan.Win64ShadowSpaceBytes = 32
+	}
 	if sig.Variadic {
 		plan.Variadic = true
 		plan.FixedParamCount = sig.FixedParamCount
 		plan.VarargStartIndex = sig.FixedParamCount
 		plan.RegisterVarargs = true
-		if c.target.ABI == ctarget.ABIWin64 {
-			plan.Win64ShadowSpaceBytes = 32
+		if !win {
+			plan.SysVRequiresAL = true
+			plan.VarargRegisterSaveBytes = 176
 		}
 	}
 	intRegs := 0
+	if sig.Return != nil {
+		ret, err := c.classifyValue(*sig.Return)
+		if err != nil {
+			return ABIPlan{}, err
+		}
+		switch {
+		case len(ret.Classes) > 0:
+			c.assignAggregateReturnRegisters(&ret)
+		case ret.Class == ABIClassMemory:
+			ret.Indirect = true
+			ret.Register = c.intArgRegs[0]
+			intRegs = 1
+		case ret.Class == ABIClassSSE:
+			ret.Register = c.floatRetReg
+		default:
+			ret.Register = c.intRetReg
+		}
+		if len(ret.Registers) == 0 {
+			ret.Registers = []string{ret.Register}
+		}
+		plan.Return = ret
+	}
+	hidden := intRegs
 	floatRegs := 0
 	stackOffset := 0
+	onStack := func(loc *ABILocation, size int) {
+		if !win {
+			align := maxInt(c.stackSlot, loc.AlignBytes)
+			stackOffset = (stackOffset + align - 1) &^ (align - 1)
+		}
+		loc.StackOffsetBytes = stackOffset
+		loc.StackSlotBytes = alignStackSlot(size, c.stackSlot)
+		stackOffset += loc.StackSlotBytes
+	}
 	for paramIndex, param := range sig.Params {
 		loc, err := c.classifyValue(param)
 		if err != nil {
 			return ABIPlan{}, err
 		}
-		if c.target.ABI == ctarget.ABIWin64 && len(loc.Classes) == 0 {
-			if paramIndex < len(c.intArgRegs) {
+		if win {
+			slot := paramIndex + hidden
+			if slot < len(c.intArgRegs) {
 				if loc.Class == ABIClassSSE {
-					loc.Register = c.floatArgRegs[paramIndex]
+					loc.Register = c.floatArgRegs[slot]
+					if sig.Variadic {
+						plan.Win64VarargFloatMirrors = append(
+							plan.Win64VarargFloatMirrors,
+							VarargFloatMirror{paramIndex, loc.Register, c.intArgRegs[slot]},
+						)
+					}
 				} else {
-					loc.Register = c.intArgRegs[paramIndex]
+					loc.Register = c.intArgRegs[slot]
 				}
 				loc.Registers = []string{loc.Register}
-				c.recordVarargFloatMetadata(&plan, sig, paramIndex, loc)
 			} else {
-				loc.StackOffsetBytes = stackOffset
-				loc.StackSlotBytes = c.stackSlot
-				stackOffset += c.stackSlot
+				onStack(&loc, c.stackSlot)
 			}
 			plan.Params = append(plan.Params, loc)
 			continue
 		}
-		if len(loc.Classes) > 0 && loc.Class != ABIClassMemory {
+		if len(loc.Classes) > 0 {
 			if !c.assignAggregateArgRegisters(&loc, &intRegs, &floatRegs) {
-				loc.StackOffsetBytes = stackOffset
-				loc.StackSlotBytes = alignStackSlot(loc.SizeBytes, c.stackSlot)
-				stackOffset += loc.StackSlotBytes
+				onStack(&loc, loc.SizeBytes)
 			}
 			plan.Params = append(plan.Params, loc)
 			continue
@@ -207,9 +250,7 @@ func (c Classifier) ClassifySignature(sig ABISignature) (ABIPlan, error) {
 				loc.Registers = []string{loc.Register}
 				intRegs++
 			} else {
-				loc.StackOffsetBytes = stackOffset
-				loc.StackSlotBytes = c.stackSlot
-				stackOffset += c.stackSlot
+				onStack(&loc, c.stackSlot)
 			}
 		case ABIClassSSE:
 			if floatRegs < len(c.floatArgRegs) {
@@ -217,92 +258,21 @@ func (c Classifier) ClassifySignature(sig ABISignature) (ABIPlan, error) {
 				loc.Registers = []string{loc.Register}
 				floatRegs++
 			} else {
-				loc.StackOffsetBytes = stackOffset
-				loc.StackSlotBytes = c.stackSlot
-				stackOffset += c.stackSlot
+				onStack(&loc, c.stackSlot)
 			}
 		default:
-			loc.StackOffsetBytes = stackOffset
-			loc.StackSlotBytes = alignStackSlot(loc.SizeBytes, c.stackSlot)
-			stackOffset += loc.StackSlotBytes
-		}
-		if loc.Class == ABIClassSSE && loc.Register != "" {
-			c.recordVarargFloatMetadata(&plan, sig, paramIndex, loc)
+			onStack(&loc, loc.SizeBytes)
 		}
 		plan.Params = append(plan.Params, loc)
 	}
-	if sig.Return != nil {
-		ret, err := c.classifyValue(*sig.Return)
-		if err != nil {
-			return ABIPlan{}, err
-		}
-		if len(ret.Classes) > 0 && ret.Class != ABIClassMemory {
-			c.assignAggregateReturnRegisters(&ret)
-			plan.Return = ret
-			return plan, nil
-		}
-		switch ret.Class {
-		case ABIClassInteger:
-			ret.Register = c.intRetReg
-			ret.Registers = []string{ret.Register}
-		case ABIClassSSE:
-			ret.Register = c.floatRetReg
-			ret.Registers = []string{ret.Register}
-		case ABIClassMemory:
-			ret.Indirect = true
-			ret.Register = c.intArgRegs[0]
-			ret.Registers = []string{ret.Register}
-		default:
-			c.assignAggregateReturnRegisters(&ret)
-		}
-		plan.Return = ret
+	if plan.SysVRequiresAL {
+		plan.SysV_ALSSERegisterCount = floatRegs
 	}
 	return plan, nil
 }
 
-func (c Classifier) recordVarargFloatMetadata(
-	plan *ABIPlan,
-	sig ABISignature,
-	paramIndex int,
-	loc ABILocation,
-) {
-	if !sig.Variadic {
-		return
-	}
-	switch c.target.ABI {
-	case ctarget.ABISysV, ctarget.ABIX32SysV:
-		if loc.Register != "" && strings.HasPrefix(loc.Register, "xmm") {
-			plan.SysVRequiresAL = true
-			plan.SysV_ALSSERegisterCount++
-			plan.VarargRegisterSaveBytes = 176
-		}
-	case ctarget.ABIWin64:
-		if paramIndex < sig.FixedParamCount || loc.Register == "" ||
-			!strings.HasPrefix(loc.Register, "xmm") {
-			return
-		}
-		if gp, ok := c.win64MirrorRegisterForParam(paramIndex); ok {
-			plan.Win64VarargFloatMirrors = append(
-				plan.Win64VarargFloatMirrors,
-				VarargFloatMirror{
-					ParamIndex:  paramIndex,
-					XMMRegister: loc.Register,
-					GPRegister:  gp,
-				},
-			)
-		}
-	}
-}
-
-func (c Classifier) win64MirrorRegisterForParam(paramIndex int) (string, bool) {
-	if paramIndex < 0 || paramIndex >= len(c.intArgRegs) {
-		return "", false
-	}
-	return c.intArgRegs[paramIndex], true
-}
-
 func (c Classifier) classifyValue(param ABIParam) (ABILocation, error) {
-	if len(param.Fields) > 0 {
+	if len(param.Fields) > 0 || param.Layout != nil {
 		return c.classifyAggregate(param)
 	}
 	layout, ok := c.target.ScalarLayout(param.Type)
@@ -336,7 +306,9 @@ func (c Classifier) classifyValue(param ABIParam) (ABILocation, error) {
 func (c Classifier) classifyAggregate(param ABIParam) (ABILocation, error) {
 	var layout ctarget.AggregateLayout
 	var err error
-	if param.Packed {
+	if param.Layout != nil {
+		layout = *param.Layout
+	} else if param.Packed {
 		layout, err = c.target.PackedStructLayout(param.Fields)
 	} else {
 		layout, err = c.target.StructLayout(param.Fields)
@@ -445,7 +417,11 @@ func (c Classifier) assignAggregateArgRegisters(
 		*floatRegs+needFloat > len(c.floatArgRegs) {
 		return false
 	}
-	for _, class := range loc.Classes {
+	for index, class := range loc.Classes {
+		if class == ABIClassUnknown {
+			continue
+		}
+		loc.RegisterOffsets = append(loc.RegisterOffsets, index*8)
 		switch class {
 		case ABIClassSSE:
 			loc.Registers = append(loc.Registers, c.floatArgRegs[*floatRegs])
@@ -466,7 +442,11 @@ func (c Classifier) assignAggregateReturnRegisters(loc *ABILocation) {
 	floatRetRegs := []string{"xmm0", "xmm1"}
 	intRegs := 0
 	floatRegs := 0
-	for _, class := range loc.Classes {
+	for index, class := range loc.Classes {
+		if class == ABIClassUnknown {
+			continue
+		}
+		loc.RegisterOffsets = append(loc.RegisterOffsets, index*8)
 		switch class {
 		case ABIClassSSE:
 			if floatRegs < len(floatRetRegs) {
@@ -491,7 +471,7 @@ func aggregateRegisterNeeds(classes []ABIClass) (int, int) {
 	for _, class := range classes {
 		if class == ABIClassSSE {
 			floatRegs++
-		} else {
+		} else if class == ABIClassInteger {
 			intRegs++
 		}
 	}
@@ -524,8 +504,8 @@ func aggregateEightbyteClasses(layout ctarget.AggregateLayout) []ABIClass {
 	}
 	mark(layout.Fields, 0)
 	for i, class := range classes {
-		if class == ABIClassUnknown {
-			classes[i] = ABIClassInteger
+		if class == "" {
+			classes[i] = ABIClassUnknown
 		}
 	}
 	return classes
@@ -555,7 +535,7 @@ func abiExtensionFor(name string, widthBits int, registerWidthBits int) ABIExten
 		return ABIExtendNone
 	}
 	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "i8", "i16", "i32", "isize", "c_long", "ssize_t", "native_int":
+	case "i8", "i16", "i32", "int", "c_int", "isize", "c_long", "ssize_t", "native_int":
 		return ABIExtendSign
 	default:
 		return ABIExtendZero

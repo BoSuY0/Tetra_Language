@@ -466,11 +466,13 @@ func emitWebNonControlInstr(
 		writeI32Const(body, 0)
 		push(1)
 	case ir.IRRawSliceFromParts:
-		if err := pop(3, "raw_slice_from_parts"); err != nil {
+		if err := pop(instr.RawSliceInputSlots(), "raw_slice_from_parts"); err != nil {
 			return 0, err
 		}
-		body.WriteByte(0x21)
-		writeULEB(body, uint32(tempByteLen))
+		if instr.RawSliceInputSlots() == 3 {
+			body.WriteByte(0x21)
+			writeULEB(body, uint32(tempByteLen))
+		}
 		body.WriteByte(0x21)
 		writeULEB(body, uint32(tempLen))
 		body.WriteByte(0x21)
@@ -797,7 +799,7 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
 		return 1, 2, true
 	case ir.IRRawSliceFromParts:
-		return 3, 2, true
+		return instr.RawSliceInputSlots(), 2, true
 	case ir.IRSliceWindow:
 		return 4, 2, true
 	case ir.IRSlicePrefix, ir.IRSliceSuffix:

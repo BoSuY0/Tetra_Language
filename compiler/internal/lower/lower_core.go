@@ -4228,9 +4228,14 @@ func lowerCheckedFuncWithOptions(
 		l.abiReturnSlots,
 		types,
 	)
+	exportABI, err := cExportABI(fn, sig, types, opt.Target, paramSlots, l.abiReturnSlots)
+	if err != nil {
+		return ir.IRFunc{}, err
+	}
 	return ir.IRFunc{
 		Name:                   fn.Name,
 		ExportName:             fn.Decl.ExportName,
+		ExportABI:              exportABI,
 		ParamSlots:             paramSlots,
 		LocalSlots:             l.localSlots,
 		ReturnSlots:            l.abiReturnSlots,
@@ -5854,6 +5859,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.rememberRawPtrMetadataForLocalValue(info, s.Value)
 	case *frontend.AssignStmt:
 		if lowered, err := l.lowerActorStateAssignmentV2(s.Target, s.Value, s.At); lowered || err != nil {
+			return err
+		}
+		if lowered, err := l.lowerCStaticStore(s); lowered || err != nil {
 			return err
 		}
 		if idx, ok := s.Target.(*frontend.IndexExpr); ok {
@@ -11972,6 +11980,9 @@ func VerifyFunc(fn ir.IRFunc) error {
 				return verifyError(fn, i, "region slice is missing allocation name")
 			}
 		case ir.IRRawSliceFromParts:
+			if instr.ArgSlots != 0 && (instr.ArgSlots != 2 || instr.HasMemoryRawBounds) {
+				return verifyError(fn, i, "invalid raw slice input slots or bounds authority")
+			}
 			if instr.Imm < 0 || instr.Imm > 2 {
 				return verifyError(
 					fn,
@@ -11985,6 +11996,17 @@ func VerifyFunc(fn ir.IRFunc) error {
 				return verifyError(fn, i, "global slot %d out of bounds", instr.Local)
 			}
 		case ir.IRCall:
+			if instr.CABI != nil {
+				if err := instr.CABI.CheckSlots(instr.ArgSlots, instr.RetSlots); err != nil {
+					return verifyError(fn, i, "%s", err)
+				}
+				if instr.RequiresMemDomain || instr.RequiresPrivacyContext ||
+					instr.CallABIDigest != "" || instr.LogicalCallABIDigest != "" ||
+					instr.SurfaceTextIntrinsicV1 != nil || instr.HasAsyncSuspendPoint {
+					return verifyError(fn, i, "C call carries internal calling authority")
+				}
+				break
+			}
 			if instr.Name == "" {
 				return verifyError(fn, i, "call is missing target name")
 			}
@@ -12978,7 +13000,7 @@ func stackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) {
 	case ir.IRRegionEnter, ir.IRRegionReset:
 		return 0, 0, true
 	case ir.IRRawSliceFromParts:
-		return 3, 2, true
+		return instr.RawSliceInputSlots(), 2, true
 	case ir.IRSliceWindow:
 		return 4, 2, true
 	case ir.IRSlicePrefix, ir.IRSliceSuffix:

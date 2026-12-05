@@ -1436,7 +1436,7 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	candidates map[string]inlineCandidate,
 	localSlots *int,
 ) ([]ir.IRInstr, bool) {
-	if instr.Kind != ir.IRCall {
+	if instr.Kind != ir.IRCall || instr.CABI != nil {
 		return nil, false
 	}
 	if instr.HasAsyncSuspendPoint {
@@ -1615,7 +1615,7 @@ func analyzeInlineWrapperCandidate(
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			bodyInstrs++
 		case ir.IRCall:
-			if instr.HasAsyncSuspendPoint {
+			if instr.HasAsyncSuspendPoint || instr.CABI != nil {
 				candidate.reason = "async_suspend_point"
 				return candidate, false
 			}

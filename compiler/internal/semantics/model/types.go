@@ -181,6 +181,7 @@ const (
 
 type GlobalInfo struct {
 	DataIndex               int
+	Extern                  string `json:",omitempty"`
 	TypeName                string
 	Mutable                 bool
 	Const                   bool
@@ -214,6 +215,9 @@ type GlobalArrayBackingInfo struct {
 }
 
 type FuncSig struct {
+	Extern                              string `json:",omitempty"`
+	Variadic                            bool   `json:",omitempty"`
+	ExportSymbol                        string `json:",omitempty"`
 	Generic                             bool
 	GenericArity                        int
 	Public                              bool

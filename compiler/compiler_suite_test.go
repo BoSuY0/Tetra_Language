@@ -14730,7 +14730,7 @@ func TestX32PointerFFIGateCoversOnlyUnverifiedPointerLikeAndFunctionPointerSpell
 	}
 }
 
-func TestNativeTargetsRejectExportedAggregateFFIParameters(t *testing.T) {
+func TestILP32TargetsRejectExportedAggregateFFIParameters(t *testing.T) {
 	t.Parallel()
 	src := `repr(C) struct Pair:
     lo: Int
@@ -14743,10 +14743,7 @@ func ffi_pair(p: Pair) -> Int:
 
 	for _, target := range []string{
 		"linux-x86",
-		"linux-x64",
 		"linux-x32",
-		"macos-x64",
-		"windows-x64",
 	} {
 		t.Run(target, func(t *testing.T) {
 			tmp := t.TempDir()
@@ -14782,7 +14779,7 @@ func ffi_pair(p: Pair) -> Int:
 	}
 }
 
-func TestNativeTargetsRejectExportedAggregateFFIReturns(t *testing.T) {
+func TestILP32TargetsRejectExportedAggregateFFIReturns(t *testing.T) {
 	t.Parallel()
 	src := `repr(C) struct Pair:
     lo: Int
@@ -14795,10 +14792,7 @@ func ffi_make_pair() -> Pair:
 
 	for _, target := range []string{
 		"linux-x86",
-		"linux-x64",
 		"linux-x32",
-		"macos-x64",
-		"windows-x64",
 	} {
 		t.Run(target, func(t *testing.T) {
 			tmp := t.TempDir()

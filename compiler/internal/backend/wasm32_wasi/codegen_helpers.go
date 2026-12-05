@@ -125,7 +125,7 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
 		return 1, 2, true
 	case ir.IRRawSliceFromParts:
-		return 3, 2, true
+		return instr.RawSliceInputSlots(), 2, true
 	case ir.IRSliceWindow:
 		return 4, 2, true
 	case ir.IRSlicePrefix, ir.IRSliceSuffix:

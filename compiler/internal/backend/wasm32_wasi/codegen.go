@@ -63,6 +63,9 @@ func CodegenObjectWithDataPrefix(
 		if err := ir.RejectSynchronousAsyncFallbackV1("wasm32-wasi", fn); err != nil {
 			return nil, err
 		}
+		if ir.UsesCABI(fn) {
+			return nil, fmt.Errorf("extern C requires a native x64 C ABI target")
+		}
 	}
 	out := make([]Function, 0, len(funcs))
 	globalSlots := 0
@@ -846,11 +849,13 @@ func compileFunction(
 			emitWasmZeroSliceSentinel(&body)
 			push(2)
 		case ir.IRRawSliceFromParts:
-			if err := pop(3, "raw_slice_from_parts"); err != nil {
+			if err := pop(instr.RawSliceInputSlots(), "raw_slice_from_parts"); err != nil {
 				return nil, err
 			}
-			body.WriteByte(0x21) // local.set tempByteLen, discard cap.mem token
-			writeULEB(&body, uint32(tempByteLen))
+			if instr.RawSliceInputSlots() == 3 {
+				body.WriteByte(0x21) // local.set tempByteLen, discard cap.mem token
+				writeULEB(&body, uint32(tempByteLen))
+			}
 			body.WriteByte(0x21) // local.set tempLen
 			writeULEB(&body, uint32(tempLen))
 			body.WriteByte(0x21) // local.set tempPtr
@@ -1583,11 +1588,13 @@ func emitWASINonControlInstr(
 		emitWasmZeroSliceSentinel(body)
 		push(2)
 	case ir.IRRawSliceFromParts:
-		if err := pop(3, "raw_slice_from_parts"); err != nil {
+		if err := pop(instr.RawSliceInputSlots(), "raw_slice_from_parts"); err != nil {
 			return 0, err
 		}
-		body.WriteByte(0x21)
-		writeULEB(body, uint32(tempByteLen))
+		if instr.RawSliceInputSlots() == 3 {
+			body.WriteByte(0x21)
+			writeULEB(body, uint32(tempByteLen))
+		}
 		body.WriteByte(0x21)
 		writeULEB(body, uint32(tempLen))
 		body.WriteByte(0x21)

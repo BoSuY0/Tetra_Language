@@ -1,0 +1,24 @@
+module c_boundary
+
+repr(C) struct Pair:
+    weight: f64
+    count: i32
+
+extern "C":
+    func rotate(value: Pair, delta: i8) -> Pair as tetra_rotate_pair
+
+@export("tetra_rotate_pair")
+func rotate_pair(value: Pair, delta: i8) -> Pair:
+    return Pair(weight: value.weight + 0.5, count: value.count + (delta as i32))
+
+@export("tetra_pair_matches")
+func pair_matches(weight: f64, count: i32) -> Bool:
+    return weight == 1.75 && count == -2
+
+func main() -> Int uses link:
+    unsafe:
+        let check = pair_matches as extern "C" fn(f64, i32) -> bool
+        let result = rotate(Pair(weight: 1.25, count: 1), -3i8)
+        if check(result.weight, result.count):
+            return 0
+    return 1

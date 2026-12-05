@@ -92,6 +92,7 @@ type Result struct {
 	Symbols      map[string]int
 	RDataSymbols map[string]int
 	DataSymbols  map[string]int
+	CExports     map[string]int
 
 	RDataRelocs        []RDataDisp32Reloc
 	DataRelocs         []DataDisp32Reloc
@@ -467,6 +468,7 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 	}
 
 	codeSymbols := make(map[string]int)
+	cExports := make(map[string]int)
 	rdataSymbols := make(map[string]int, len(union.Rows)+1)
 	dataSymbols := make(map[string]int)
 	symbolSigs := make(map[string]tobj.Symbol)
@@ -495,6 +497,9 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 			switch sym.Section {
 			case tobj.SymbolSectionCodeV1:
 				codeSymbols[sym.Name] = textBases[obj] + int(sym.Offset)
+				if sym.NativeExport {
+					cExports[sym.Name] = textBases[obj] + int(sym.Offset)
+				}
 				if sym.HasSignature {
 					symbolSigs[sym.Name] = sym
 				}
@@ -530,6 +535,7 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 		Symbols:               codeSymbols,
 		RDataSymbols:          rdataSymbols,
 		DataSymbols:           dataSymbols,
+		CExports:              cExports,
 		ObjectContractProfile: union,
 		ObjectContractTable:   append([]byte(nil), table...),
 		CapabilityUnionDigest: unionDigest,
@@ -871,6 +877,10 @@ func applyObjectRelocations(
 			}
 		}
 		switch reloc.Kind {
+		case tobj.RelocCCallRel32, tobj.RelocCGOTDisp32:
+			if err := applyInternalCRelocation(result, obj, textBase, reloc); err != nil {
+				return err
+			}
 		case tobj.RelocCallRel32, tobj.RelocFuncAddrDisp32:
 			if reloc.Name == "" || reloc.Addend != 0 {
 				return fmt.Errorf(

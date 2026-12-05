@@ -17195,27 +17195,12 @@ uses alloc, capability, mem:
 	}
 }
 
-func TestLowerSurfacePersistentRawLaneCallABIClosureIsExact(t *testing.T) {
-	for _, name := range []string{
-		"lib.core.surface_renderer.persistent_load_i32",
-		"lib.core.surface_renderer.persistent_load_ptr",
-		"lib.core.surface_renderer.persistent_render_lane",
-		"lib.core.surface_renderer.persistent_raster_tile_v1",
-		"lib.core.surface_renderer.persistent_effect_tile_v1",
-		"lib.core.surface_renderer.persistent_composite_tile_v1",
-	} {
-		if !compilerOwnedSurfaceLaneRawFunctionV1(name) {
-			t.Fatalf("exact compiler-owned Surface raw lane function %q rejected", name)
-		}
+func TestLowerMemoryDomainFollowsDeclaredEffects(t *testing.T) {
+	if !functionRequiresMemoryDomain(semantics.FuncSig{Effects: []string{"mem"}}) {
+		t.Fatal("a memory effect must get the checked memory domain")
 	}
-	for _, name := range []string{
-		"app.surface_renderer.persistent_raster_tile_v1",
-		"lib.core.surface_renderer.persistent_raster_tile_v1_alias",
-		"lib.core.surface_presenter_v2.persistent_load_i32",
-	} {
-		if compilerOwnedSurfaceLaneRawFunctionV1(name) {
-			t.Fatalf("substituted Surface raw lane function %q accepted", name)
-		}
+	if functionRequiresMemoryDomain(semantics.FuncSig{Effects: []string{"link"}}) {
+		t.Fatal("an ordinary foreign call does not get a hidden memory domain")
 	}
 }
 

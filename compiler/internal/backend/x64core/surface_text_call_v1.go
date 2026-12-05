@@ -4,17 +4,19 @@ import (
 	"fmt"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
-// emitSurfaceTextCallV1 adapts the language stack to the closed native
-// Surface Text adapter. The adapter receives source arguments and writes the
-// complete flattened source result into a caller-owned qword block. It is the
-// only native path allowed for a certified Surface Text intrinsic.
+// emitSurfaceTextCallV1 packages checked values for the private C provider.
+// The certificate authorizes the provider call. The C boundary supplies the
+// calling convention without exposing opaque values as user C types.
 func emitSurfaceTextCallV1(
 	e *x64.Emitter,
+	abi x64abi.ABI,
+	opt x64.CodegenOptions,
 	fn ir.IRFunc,
 	instr ir.IRInstr,
 	stackDepth *int,
@@ -55,20 +57,35 @@ func emitSurfaceTextCallV1(
 
 	// Source values are pushed in logical order, so the block at the previous
 	// RSP is reversed. The native adapter uses that exact representation.
-	e.LeaRdiRspDisp(frameBytes)
-	e.MovEsiImm32(uint32(instr.ArgSlots))
-	e.LeaRdxRspDisp(0)
-	e.MovEcxImm32(uint32(instr.RetSlots))
+	cLEA(e, cRegAX, cRegSP, int(frameBytes))
+	e.PushRax()
+	e.MovEaxImm32(uint32(instr.ArgSlots))
+	e.PushRax()
+	cLEA(e, cRegAX, cRegSP, 16)
+	e.PushRax()
+	e.MovEaxImm32(uint32(instr.RetSlots))
+	e.PushRax()
 	contextOffset := -int32((instr.PrivacyContextBaseLocal + 1) * 8)
-	e.LeaR8RbpDisp(contextOffset)
+	e.LeaRaxRbpDisp(contextOffset)
+	e.PushRax()
 	callIdentity := uint64(instr.PrivacyTemplateOrdinal)<<32 |
 		uint64(instr.SurfaceTextIntrinsicV1.CallKind)
-	e.MovR9Imm64(callIdentity)
-	at := e.CallRel32()
-	*callPatches = append(*callPatches, x64obj.CallPatch{
-		At:   at,
-		Name: runtimeabi.SurfaceTextProviderAdapterSymbolV1,
-	})
+	e.MovRaxImm64(callIdentity)
+	e.PushRax()
+	ptr := ir.CScalarValue("ptr", opt.EffectivePointerWidthBits()/8)
+	count := ir.CScalarValue("u32", 4)
+	call := ir.IRInstr{
+		Kind: ir.IRCall, Name: runtimeabi.SurfaceTextProviderAdapterSymbolV1, ArgSlots: 6,
+		CABI: &ir.CCallABI{Fixed: 6, Params: []ir.CValue{
+			ptr, count, ptr, count, ptr, ir.CScalarValue("u64", 8),
+		}},
+	}
+	depth := stackBefore + frameSlots + call.ArgSlots
+	if err := emitCCallBoundary(
+		e, abi, opt, call, &depth, callPatches, x64obj.PatchCallRel32,
+	); err != nil {
+		return true, err
+	}
 
 	// Replace the source arguments with the adapter's reversed result block.
 	// destinationSlots is nonnegative for every closed intrinsic shape.
@@ -76,7 +93,7 @@ func emitSurfaceTextCallV1(
 	if destinationSlots < 0 {
 		return true, fmt.Errorf("x64 backend: Surface Text result frame underflow")
 	}
-	for slot := 0; slot < instr.RetSlots; slot++ {
+	for slot := instr.RetSlots - 1; slot >= 0; slot-- {
 		e.MovRaxFromRspDisp(int32(slot * 8))
 		e.MovMem64RspDispRax(int32((destinationSlots + slot) * 8))
 	}

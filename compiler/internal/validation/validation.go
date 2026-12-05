@@ -544,7 +544,7 @@ func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) 
 	case ir.IRRegionEnter, ir.IRRegionReset:
 		return 0, 0, true
 	case ir.IRRawSliceFromParts:
-		return 3, 2, true
+		return instr.RawSliceInputSlots(), 2, true
 	case ir.IRSliceWindow:
 		return 4, 2, true
 	case ir.IRSlicePrefix, ir.IRSliceSuffix:

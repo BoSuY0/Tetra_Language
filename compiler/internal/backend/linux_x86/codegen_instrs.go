@@ -615,11 +615,13 @@ func emitMakeSlice(
 	return e.patchRel32(doneAt, doneOff)
 }
 
-func emitRawSliceFromParts(e *emitter, pop func(int) error, push func(int)) error {
-	if err := pop(3); err != nil {
+func emitRawSliceFromParts(e *emitter, slots int, pop func(int) error, push func(int)) error {
+	if err := pop(slots); err != nil {
 		return err
 	}
-	e.popEdx()
+	if slots == 3 {
+		e.popEdx()
+	}
 	e.popEcx()
 	e.popEax()
 	e.pushEax()

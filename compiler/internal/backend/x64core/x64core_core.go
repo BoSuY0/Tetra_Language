@@ -730,6 +730,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if _, err := opt.EffectiveTargetFeatures(); err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
 		}
+		if fn.CExportTarget != "" {
+			return emitCExport(e, abi, opt, fn, callPatches)
+		}
 		pointerWidthBytes, err := opt.PointerWidthBytes()
 		if err != nil {
 			return fmt.Errorf("x64 backend: %w", err)
@@ -739,6 +742,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			return fmt.Errorf("x64 backend: %w", err)
 		}
 		if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
+			opt.DisableMachinePaths = true
+		}
+		if ir.UsesCABI(fn) {
 			opt.DisableMachinePaths = true
 		}
 		nativeIslands := usesNativeIslandCapabilityV2(abi, opt)
@@ -2014,6 +2020,12 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 			case ir.IRCall:
+				if instr.CABI != nil {
+					if err := emitCCall(e, abi, opt, instr, &stackDepth, callPatches); err != nil {
+						return err
+					}
+					break
+				}
 				if handled, err := emitIslandTerminalBudgetV2(e, abi, fn, instrIndex,
 					&stackDepth, dataBlobs, leaPatches, opt); handled {
 					if err != nil {
@@ -2022,7 +2034,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					break
 				}
 				if handled, err := emitSurfaceTextCallV1(
-					e, fn, instr, &stackDepth, callPatches,
+					e, abi, opt, fn, instr, &stackDepth, callPatches,
 				); handled {
 					if err != nil {
 						return err
@@ -2405,10 +2417,12 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 			case ir.IRRawSliceFromParts:
-				if err := pop(3); err != nil {
+				if err := pop(instr.RawSliceInputSlots()); err != nil {
 					return err
 				}
-				e.PopRdx()
+				if instr.RawSliceInputSlots() == 3 {
+					e.PopRdx()
+				}
 				e.PopRcx()
 				e.PopRax()
 				stackBeforePush := stackDepth
@@ -2980,6 +2994,13 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PushRax()
 				push(2)
 			case ir.IRSymAddr:
+				if instr.CAddress {
+					if err := emitCAddress(e, instr.Name, callPatches); err != nil {
+						return err
+					}
+					push(1)
+					break
+				}
 				if instr.Name == "" {
 					return fmt.Errorf(
 						"x64 backend: symbol address is missing name in function '%s'",

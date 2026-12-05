@@ -380,14 +380,14 @@ func TestWin64ClassifierPassesLargeAggregatesByReference(t *testing.T) {
 		t.Fatalf("ClassifySignature: %v", err)
 	}
 	if got := plan.Params[0]; got.Class != ABIClassMemory || !got.Indirect ||
-		got.Register != "rcx" ||
-		!sameStrings(got.Registers, []string{"rcx"}) ||
+		got.Register != "rdx" ||
+		!sameStrings(got.Registers, []string{"rdx"}) ||
 		len(got.Classes) != 0 ||
 		got.StackSlotBytes != 0 ||
 		got.SizeBytes != 16 ||
 		got.ABIBytes != 8 {
 		t.Fatalf(
-			"Win64 large aggregate param = %#v, want by-reference pointer in rcx",
+			"Win64 large aggregate param = %#v, want by-reference pointer in rdx after sret",
 			got,
 		)
 	}

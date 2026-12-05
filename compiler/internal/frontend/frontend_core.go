@@ -90,6 +90,7 @@ type CapsuleEntryDecl struct {
 type GlobalDecl struct {
 	At      Position
 	Name    string
+	Extern  string `json:",omitempty"`
 	Type    TypeRef
 	Mutable bool
 	Const   bool
@@ -100,6 +101,8 @@ type GlobalDecl struct {
 type FuncDecl struct {
 	Pos                  Position
 	Name                 string
+	Extern               string `json:",omitempty"`
+	Variadic             bool   `json:",omitempty"`
 	ExportName           string
 	SurfaceTextIntrinsic string
 	Public               bool
@@ -169,6 +172,7 @@ const (
 	TypeRefRawPointer
 	TypeRefDynamic
 	TypeRefTuple
+	TypeRefCFunction
 )
 
 type TypeRef struct {
@@ -184,6 +188,7 @@ type TypeRef struct {
 	ReturnOwnership string
 	Throws          *TypeRef
 	Uses            []string
+	Variadic        bool `json:",omitempty"`
 }
 
 const (
@@ -848,11 +853,26 @@ type CallExpr struct {
 	Args         []Expr
 	ArgLabels    []string
 	ResolvedType string
+	CCall        *CCall `json:",omitempty"`
+	CAddress     string `json:",omitempty"`
+}
+
+// CCall records a checked native call shape. A callback has a receiver where
+// a named call has an external symbol.
+type CCall struct {
+	Receiver Expr
+	Symbol   string
+	Args     []string
+	Result   string
+	Variadic bool
+	Fixed    int
 }
 
 // CastCall is the internal name for 'as'. Its one type argument is the
 // destination, and its one value argument is the operand.
 const CastCall = "<as>"
+
+const AddressOfCall = "<address-of>"
 
 // TypeMemberCall marks type arguments that apply to a static receiver.
 const TypeMemberCall = "<type-member>."
@@ -1235,6 +1255,9 @@ func looksLikeFlowSyntax(src []byte) bool {
 			continue
 		}
 		header := strings.TrimPrefix(content, "pub ")
+		if strings.HasPrefix(header, "extern ") && strings.HasSuffix(header, ":") {
+			return true
+		}
 		if strings.HasPrefix(header, "func ") ||
 			strings.HasPrefix(header, "async func ") {
 			return true
@@ -1454,6 +1477,7 @@ const (
 	TokenShiftLeft
 	TokenShiftRight
 	TokenRangeInclusive
+	TokenEllipsis
 )
 
 type token struct {
@@ -1635,11 +1659,13 @@ func (l *lexer) nextToken() (token, error) {
 	case '.':
 		if l.peekNext() == '.' && l.idx+2 < len(l.src) {
 			switch l.src[l.idx+2] {
-			case '<', '=':
+			case '<', '=', '.':
 				literal := string(l.src[l.idx : l.idx+3])
 				kind := TokenRangeUntil
 				if literal == "..=" {
 					kind = TokenRangeInclusive
+				} else if literal == "..." {
+					kind = TokenEllipsis
 				}
 				l.advance()
 				l.advance()
@@ -2629,6 +2655,16 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		case TokenIdent:
 			switch p.cur.lit {
+			case "extern":
+				funcs, globals, err := p.parseExternBlock(public)
+				if err != nil {
+					return nil, err
+				}
+				file.Funcs = append(file.Funcs, funcs...)
+				file.Globals = append(file.Globals, globals...)
+				seenFunc = seenFunc || len(funcs) != 0
+				seenGlobal = seenGlobal || len(globals) != 0
+				continue
 			case "typealias":
 				alias, err := p.parseTypeAlias(public)
 				if err != nil {
@@ -4227,6 +4263,17 @@ func (p *parser) parseCast() (Expr, error) {
 }
 
 func (p *parser) parseUnary() (Expr, error) {
+	if p.cur.typ == TokenAmp {
+		at := p.cur.pos
+		if err := p.next(); err != nil {
+			return nil, err
+		}
+		value, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &CallExpr{At: at, Name: AddressOfCall, Args: []Expr{value}}, nil
+	}
 	if p.cur.typ == TokenTry {
 		opTok := p.cur
 		if err := p.next(); err != nil {
@@ -4951,6 +4998,8 @@ func TokenName(tt TokenType) string {
 		return "..<"
 	case TokenRangeInclusive:
 		return "..="
+	case TokenEllipsis:
+		return "..."
 	case TokenQuestion:
 		return "?"
 	case TokenLBracket:
@@ -6365,11 +6414,18 @@ func (p *parser) expectPathPart() (token, error) {
 }
 
 func (p *parser) parseParams() ([]ParamDecl, error) {
+	return p.parseFixedParams(false)
+}
+
+func (p *parser) parseFixedParams(variadic bool) ([]ParamDecl, error) {
 	if p.cur.typ == TokenRParen {
 		return nil, nil
 	}
 	var params []ParamDecl
 	for {
+		if variadic && p.cur.typ == TokenEllipsis {
+			break
+		}
 		nameTok, err := p.expect(TokenIdent)
 		if err != nil {
 			return nil, err
@@ -6415,6 +6471,9 @@ func (p *parser) parseParams() ([]ParamDecl, error) {
 			},
 		)
 		if p.cur.typ != TokenComma {
+			if variadic && p.cur.typ == TokenEllipsis {
+				return nil, p.unexpected("comma before ...")
+			}
 			break
 		}
 		if err := p.next(); err != nil {
@@ -6694,6 +6753,9 @@ func (p *parser) parseReturnTypeRef() (TypeRef, string, error) {
 }
 
 func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
+	if p.cur.typ == TokenIdent && p.cur.lit == "extern" && p.peek.typ == TokenString {
+		return p.parseCFunctionType()
+	}
 	if p.cur.typ == TokenIdent && p.cur.lit == "dyn" {
 		at := p.cur.pos
 		if err := p.next(); err != nil {

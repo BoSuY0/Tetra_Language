@@ -5264,16 +5264,16 @@ func persistent_preflight_at_scale(
     )
     return preflight_contract(probe, list, glyphs, false)
 
-func persistent_load_i32(bytes: borrow []u8, offset: Int, memory: cap.mem) -> Int
-uses mem:
+func persistent_load_i32(address: *const u8, offset: Int) -> Int:
     unsafe:
-        return core.load_i32(core.ptr_add(bytes.ptr, offset, memory), memory)
+        let field = address.offset(offset) as *const i32
+        return field.read()
     return -1
 
-func persistent_load_ptr(bytes: borrow []u8, offset: Int, memory: cap.mem) -> ptr
-uses mem:
+func persistent_load_ptr(address: *const u8, offset: Int) -> ptr:
     unsafe:
-        return core.load_ptr(core.ptr_add(bytes.ptr, offset, memory), memory)
+        let field = address.offset(offset) as *const ptr
+        return field.read()
     return 0
 
 func persistent_render_lane(
@@ -5283,52 +5283,43 @@ func persistent_render_lane(
     descriptor_bytes: Int,
     lane: Int,
     worker_local: ptr
-) -> Int
-uses capability, mem:
+) -> Int:
+    let null_pointer: ptr = 0
     if entry_id != expected_entry ||
+       descriptor == null_pointer ||
        descriptor_bytes != 128 ||
        lane < 0 ||
        lane >= persistent_lane_limit():
         return scene.error_invalid()
     unsafe:
-        let memory: cap.mem = core.cap_mem()
-        let null_pointer: ptr = 0
-        let descriptor_view: []u8 = core.raw_slice_u8_from_parts(
-            descriptor,
-            descriptor_bytes,
-            memory
-        )
-        if persistent_load_i32(descriptor_view.borrow(), 0, memory) != 1 ||
-           persistent_load_i32(descriptor_view.borrow(), 4, memory) != 128 ||
-           persistent_load_i32(descriptor_view.borrow(), 12, memory) != 0 ||
-           persistent_load_i32(descriptor_view.borrow(), 20, memory) != lane ||
-           persistent_load_i32(descriptor_view.borrow(), 120, memory) != lane + 1 ||
-           persistent_load_i32(descriptor_view.borrow(), 124, memory) != 0:
+        let descriptor_view = descriptor as *const u8
+        if persistent_load_i32(descriptor_view, 0) != 1 ||
+           persistent_load_i32(descriptor_view, 4) != 128 ||
+           persistent_load_i32(descriptor_view, 12) != 0 ||
+           persistent_load_i32(descriptor_view, 20) != lane ||
+           persistent_load_i32(descriptor_view, 120) != lane + 1 ||
+           persistent_load_i32(descriptor_view, 124) != 0:
             return scene.error_invalid()
-        let context_ptr: ptr = persistent_load_ptr(descriptor_view.borrow(), 48, memory)
+        let context_ptr: ptr = persistent_load_ptr(descriptor_view, 48)
         if context_ptr == null_pointer ||
-           persistent_load_i32(descriptor_view.borrow(), 56, memory) !=
+           persistent_load_i32(descriptor_view, 56) !=
            persistent_context_bytes() ||
-           persistent_load_i32(descriptor_view.borrow(), 60, memory) != 0:
+           persistent_load_i32(descriptor_view, 60) != 0:
             return scene.error_invalid()
-        let context_view: []u8 = core.raw_slice_u8_from_parts(
-            context_ptr,
-            persistent_context_bytes(),
-            memory
-        )
-        if persistent_load_i32(context_view.borrow(), 0, memory) != persistent_context_magic() ||
-           persistent_load_i32(context_view.borrow(), 4, memory) != persistent_context_bytes() ||
-           persistent_load_i32(context_view.borrow(), 184, memory) != 1:
+        let context_view = context_ptr as *const u8
+        if persistent_load_i32(context_view, 0) != persistent_context_magic() ||
+           persistent_load_i32(context_view, 4) != persistent_context_bytes() ||
+           persistent_load_i32(context_view, 184) != 1:
             return scene.error_invalid()
-        let generation: Int = persistent_load_i32(context_view.borrow(), 8, memory)
-        let width: Int = persistent_load_i32(context_view.borrow(), 12, memory)
-        let height: Int = persistent_load_i32(context_view.borrow(), 16, memory)
-        let tile_size: Int = persistent_load_i32(context_view.borrow(), 20, memory)
-        let tile_count: Int = persistent_load_i32(context_view.borrow(), 24, memory)
-        let lane_count: Int = persistent_load_i32(context_view.borrow(), 28, memory)
-        let scale_26_6: Int = persistent_load_i32(context_view.borrow(), 32, memory)
-        let private_scratch_bytes: Int = persistent_load_i32(context_view.borrow(), 64, memory)
-        let clip_words: Int = persistent_load_i32(context_view.borrow(), 68, memory)
+        let generation: Int = persistent_load_i32(context_view, 8)
+        let width: Int = persistent_load_i32(context_view, 12)
+        let height: Int = persistent_load_i32(context_view, 16)
+        let tile_size: Int = persistent_load_i32(context_view, 20)
+        let tile_count: Int = persistent_load_i32(context_view, 24)
+        let lane_count: Int = persistent_load_i32(context_view, 28)
+        let scale_26_6: Int = persistent_load_i32(context_view, 32)
+        let private_scratch_bytes: Int = persistent_load_i32(context_view, 64)
+        let clip_words: Int = persistent_load_i32(context_view, 68)
         if generation <= 0 ||
            width <= 0 ||
            height <= 0 ||
@@ -5342,13 +5333,13 @@ uses capability, mem:
            private_scratch_bytes < 0 ||
            clip_words < clip_record_stride() + 1:
             return scene.error_invalid()
-        let words_len: Int = persistent_load_i32(context_view.borrow(), 80, memory)
-        let spans_len: Int = persistent_load_i32(context_view.borrow(), 96, memory)
-        let tiles_len: Int = persistent_load_i32(context_view.borrow(), 112, memory)
-        let entries_len: Int = persistent_load_i32(context_view.borrow(), 128, memory)
-        let pixels_len: Int = persistent_load_i32(context_view.borrow(), 144, memory)
-        let image_entries_len: Int = persistent_load_i32(context_view.borrow(), 160, memory)
-        let image_pixels_len: Int = persistent_load_i32(context_view.borrow(), 176, memory)
+        let words_len: Int = persistent_load_i32(context_view, 80)
+        let spans_len: Int = persistent_load_i32(context_view, 96)
+        let tiles_len: Int = persistent_load_i32(context_view, 112)
+        let entries_len: Int = persistent_load_i32(context_view, 128)
+        let pixels_len: Int = persistent_load_i32(context_view, 144)
+        let image_entries_len: Int = persistent_load_i32(context_view, 160)
+        let image_pixels_len: Int = persistent_load_i32(context_view, 176)
         if words_len <= 0 ||
            spans_len <= 0 ||
            tiles_len <= 0 ||
@@ -5357,53 +5348,27 @@ uses capability, mem:
            image_entries_len < 0 ||
            image_pixels_len < 0:
             return scene.error_invalid()
-        let words: []i32 = core.raw_slice_i32_from_parts(
-            persistent_load_ptr(context_view.borrow(), 72, memory),
-            words_len,
-            memory
-        )
-        let spans: []i32 = core.raw_slice_i32_from_parts(
-            persistent_load_ptr(context_view.borrow(), 88, memory),
-            spans_len,
-            memory
-        )
-        let tiles: []i32 = core.raw_slice_i32_from_parts(
-            persistent_load_ptr(context_view.borrow(), 104, memory),
-            tiles_len,
-            memory
-        )
-        let entries: []i32 = core.raw_slice_i32_from_parts(
-            persistent_load_ptr(context_view.borrow(), 120, memory),
-            entries_len,
-            memory
-        )
-        let pixels: []u8 = core.raw_slice_u8_from_parts(
-            persistent_load_ptr(context_view.borrow(), 136, memory),
-            pixels_len,
-            memory
-        )
-        let image_entries: []i32 = core.raw_slice_i32_from_parts(
-            persistent_load_ptr(context_view.borrow(), 152, memory),
-            image_entries_len,
-            memory
-        )
-        let image_pixels: []u8 = core.raw_slice_u8_from_parts(
-            persistent_load_ptr(context_view.borrow(), 168, memory),
-            image_pixels_len,
-            memory
-        )
+        let words: []i32 = (persistent_load_ptr(context_view, 72) as *mut i32).slice(words_len)
+        let spans: []i32 = (persistent_load_ptr(context_view, 88) as *mut i32).slice(spans_len)
+        let tiles: []i32 = (persistent_load_ptr(context_view, 104) as *mut i32).slice(tiles_len)
+        let entries: []i32 = (persistent_load_ptr(context_view, 120) as *mut i32).slice(entries_len)
+        let pixels: []u8 = (persistent_load_ptr(context_view, 136) as *mut u8).slice(pixels_len)
+        let image_entries_ptr = persistent_load_ptr(context_view, 152) as *mut i32
+        let image_pixels_ptr = persistent_load_ptr(context_view, 168) as *mut u8
+        let image_entries: []i32 = image_entries_ptr.slice(image_entries_len)
+        let image_pixels: []u8 = image_pixels_ptr.slice(image_pixels_len)
         let list: scene.DisplayList = scene.DisplayList(
             words: words,
             spans: spans,
             generation: generation,
-            active_bank: persistent_load_i32(context_view.borrow(), 36, memory),
-            active_words_len: persistent_load_i32(context_view.borrow(), 40, memory),
-            active_span_len: persistent_load_i32(context_view.borrow(), 44, memory),
+            active_bank: persistent_load_i32(context_view, 36),
+            active_words_len: persistent_load_i32(context_view, 40),
+            active_span_len: persistent_load_i32(context_view, 44),
         )
         let plan: frame.FramePlan = frame.FramePlan(
             tiles: tiles,
             generation: generation,
-            active_bank: persistent_load_i32(context_view.borrow(), 48, memory),
+            active_bank: persistent_load_i32(context_view, 48),
             count: tile_count,
             width: width,
             height: height,
@@ -5412,10 +5377,10 @@ uses capability, mem:
         let glyphs: FrameResources = FrameResources(
             entries: entries,
             pixels: pixels,
-            count: persistent_load_i32(context_view.borrow(), 56, memory),
+            count: persistent_load_i32(context_view, 56),
             image_entries: image_entries,
             image_pixels: image_pixels,
-            image_count: persistent_load_i32(context_view.borrow(), 60, memory),
+            image_count: persistent_load_i32(context_view, 60),
         )
         let lane_nodes: Int = persistent_lane_node_count(plan, lane, lane_count)
         let output_bytes: Int = persistent_lane_output_bytes(plan, lane, lane_count)
@@ -5424,36 +5389,24 @@ uses capability, mem:
             clip_words
         )
         if lane_nodes <= 0 ||
-           persistent_load_i32(descriptor_view.borrow(), 28, memory) != lane_nodes ||
+           persistent_load_i32(descriptor_view, 28) != lane_nodes ||
            output_bytes <= 0 ||
-           persistent_load_i32(descriptor_view.borrow(), 88, memory) != lane_private_bytes ||
-           persistent_load_i32(descriptor_view.borrow(), 92, memory) != 0 ||
-           persistent_load_i32(descriptor_view.borrow(), 104, memory) != output_bytes ||
-           persistent_load_i32(descriptor_view.borrow(), 108, memory) != 0:
+           persistent_load_i32(descriptor_view, 88) != lane_private_bytes ||
+           persistent_load_i32(descriptor_view, 92) != 0 ||
+           persistent_load_i32(descriptor_view, 104) != output_bytes ||
+           persistent_load_i32(descriptor_view, 108) != 0:
             return scene.error_invalid()
-        let scratch_ptr: ptr = persistent_load_ptr(descriptor_view.borrow(), 80, memory)
-        let output_ptr: ptr = persistent_load_ptr(descriptor_view.borrow(), 96, memory)
+        let scratch_ptr: ptr = persistent_load_ptr(descriptor_view, 80)
+        let output_ptr: ptr = persistent_load_ptr(descriptor_view, 96)
         if scratch_ptr == null_pointer || output_ptr == null_pointer:
             return scene.error_invalid()
         let clip_offset: Int = persistent_align_four(private_scratch_bytes)
-        var lane_storage: []u8 = core.raw_slice_u8_from_parts(
-            scratch_ptr,
-            lane_private_bytes,
-            memory
-        )
+        var lane_storage: []u8 = (scratch_ptr as *mut u8).slice(lane_private_bytes)
         var lane_scratch: []u8 = lane_storage.prefix(private_scratch_bytes)
         var lane_clip_bytes: []u8 = lane_storage.window(clip_offset, clip_words * 4)
-        var lane_clips: []i32 = core.raw_slice_i32_from_parts(
-            lane_clip_bytes.ptr,
-            clip_words,
-            memory
-        )
-        let output: []u8 = core.raw_slice_u8_from_parts(output_ptr, output_bytes, memory)
-        let output_words: []i32 = core.raw_slice_i32_from_parts(
-            output_ptr,
-            output_bytes / 4,
-            memory
-        )
+        var lane_clips: []i32 = (lane_clip_bytes.ptr as *mut i32).slice(clip_words)
+        let output: []u8 = (output_ptr as *mut u8).slice(output_bytes)
+        let output_words: []i32 = (output_ptr as *mut i32).slice(output_bytes / 4)
         var output_at: Int = 0
         var tile_index: Int = lane
         while tile_index < tile_count:
@@ -5513,8 +5466,7 @@ func persistent_raster_tile_v1(
     descriptor_bytes: i32,
     lane: i32,
     worker_local: ptr
-) -> i32
-uses capability, mem:
+) -> i32:
     return persistent_render_lane(1, entry_id, descriptor, descriptor_bytes, lane, worker_local)
 
 @export("tetra_surface_effect_tile_v1")
@@ -5524,8 +5476,7 @@ func persistent_effect_tile_v1(
     descriptor_bytes: i32,
     lane: i32,
     worker_local: ptr
-) -> i32
-uses capability, mem:
+) -> i32:
     return persistent_render_lane(2, entry_id, descriptor, descriptor_bytes, lane, worker_local)
 
 @export("tetra_surface_composite_tile_v1")
@@ -5535,8 +5486,7 @@ func persistent_composite_tile_v1(
     descriptor_bytes: i32,
     lane: i32,
     worker_local: ptr
-) -> i32
-uses capability, mem:
+) -> i32:
     return persistent_render_lane(3, entry_id, descriptor, descriptor_bytes, lane, worker_local)
 
 func persistent_cache_capacity_valid(

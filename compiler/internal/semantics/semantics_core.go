@@ -2929,8 +2929,23 @@ func inferExprTypeForDecl(
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return inferAggregateLiteral(e, types, infer)
 		}
+		if e.Name == frontend.AddressOfCall {
+			name, _, err := cStaticAddress(e, locals, globals)
+			return name, err
+		}
 		if e.Name == frontend.CastCall {
+			name, symbol, err := resolveCFunctionAddress(e, locals, globals, funcs, module, imports)
+			if err != nil || symbol != "" {
+				return name, err
+			}
 			return checkScalarCast(e, types, module, imports, infer)
+		}
+		if e.CCall != nil {
+			return e.CCall.Result, nil
+		}
+		if receiver, name := cCallbackReceiver(e, locals, globals, infer); receiver != nil {
+			_, result, _, _ := CFunctionType(name)
+			return result, nil
 		}
 		if frontend.IsLayoutQuery(e.Name) {
 			_, _, err := ResolveLayoutQuery(e, types, module, imports)
@@ -3711,6 +3726,8 @@ func resolveTypeName(
 		return "", fmt.Errorf("missing type")
 	}
 	switch ref.Kind {
+	case frontend.TypeRefCFunction:
+		return resolveCFunctionType(ref, module, imports)
 	case frontend.TypeRefTuple:
 		items := make([]string, len(ref.TypeArgs))
 		for index := range ref.TypeArgs {
@@ -3799,6 +3816,9 @@ func resolveTypeName(
 			return ref.Name, nil
 		}
 		if _, _, typed := RawPointerElement(ref.Name); typed {
+			return ref.Name, nil
+		}
+		if isCFunctionType(ref.Name) {
 			return ref.Name, nil
 		}
 		if resolved, handled, err := resolveActorTaskBuiltinTypeRefV1(
@@ -5954,6 +5974,9 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 		return info, err
 	}
 	if info, ok := installRawPointerType(name, types); ok {
+		return info, nil
+	}
+	if info, ok := installCFunctionType(name, types); ok {
 		return info, nil
 	}
 	if elem, ok := optionalElemName(name); ok {

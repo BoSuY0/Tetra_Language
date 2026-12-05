@@ -92,6 +92,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
+		if e.CCall != nil || e.CAddress != "" {
+			return e.ResolvedType, nil
+		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return e.ResolvedType, nil
 		}
@@ -1050,6 +1053,14 @@ func (l *lowerer) inferStructConstructorCallType(
 // ---- lower_expr.go ----
 
 func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
+	if symbol, name, offset, err := l.cStaticStorage(expr); err != nil {
+		return 0, err
+	} else if symbol != "" {
+		l.emitCAddress(symbol, expr.Pos())
+		address := l.saveStorageValue("ptr", 1, expr.Pos())
+		err := l.loadFromRaw(name, address, offset, expr.Pos())
+		return l.types[name].SlotCount, err
+	}
 	switch e := expr.(type) {
 	case *frontend.MatchExpr:
 		return l.lowerMatchExpr(e)
@@ -1538,6 +1549,13 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return l.lowerAwaitCallV1(call)
 	case *frontend.CallExpr:
+		if e.CCall != nil {
+			return l.lowerCCall(e)
+		}
+		if e.CAddress != "" {
+			l.emitCAddress(e.CAddress, e.At)
+			return 1, nil
+		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return l.lowerAggregateLiteral(e)
 		}

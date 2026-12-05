@@ -21,34 +21,36 @@ and link-object validation also treat TOBJ metadata as part of the ABI: target m
 errors, duplicate link object paths are hard errors, and link objects carrying a non-matching
 compiler version are rejected before linking.
 
-## User `@export` FFI boundary
+## C foreign function interface
 
-Non-runtime `@export` functions are part of the native FFI surface, so target ABI gaps must fail
-before object code is written. On native targets, exported parameters or return types that require
-aggregate C ABI handling, such as structs, arrays, slices, strings, enums, and optionals, are
-rejected with a target-aware diagnostic until the target has verified aggregate C ABI lowering.
-Export a scalar wrapper or provide a target-specific runtime object with a verified ABI instead.
+On `linux-x64`, `macos-x64`, and `windows-x64`, declare functions and data
+defined in C with an `extern "C"` block:
 
-Scalar `@export` wrappers are build-verified in the x86/x64/x32 target suites: the emitted TOBJ must
-contain the exported symbol with signature metadata for the selected target and must not collect
-relocations from a different platform ABI. The Linux family suites now cover canonical `ptr`
-wrappers plus source-level `c_int`/`c_uint` wrappers, and the ILP32 Linux suites also cover `usize`,
-`isize`, `size_t`, `ssize_t`, `native_int`, `native_uint`, `c_long`, and `c_ulong` wrappers as
-1-slot 32-bit source scalars on `linux-x86` and `linux-x32`. The same suites also build
-target-specific atomic object smoke tests so the scalar FFI surface is checked alongside the
-target's lock-free atomic code generation contract. The OS-specific x64 ABI suite cells also build
-object smoke tests for `macos-x64` and `windows-x64`, keeping SysV Mach-O-style relocation evidence
-separate from Win64 PE/COFF IAT relocation evidence. `linux-x86` and `linux-x32` now build canonical
-`ptr`/`rawptr`/`nullable_ptr`/`ref`, `c_int`/`c_uint`, and ILP32 native/libc scalar parameter/return
-`@export` object smokes with target-specific symbol metadata, including a nullable pointer
-null-return object smoke and a non-nullable `ref` null-return type diagnostic. Function-pointer
-spellings (`fnptr`, `fn(...) -> ...`) remain rejected until their C ABI wrappers are verified. This
-keeps x32's 32-bit pointer/libc ABI, i386's 32-bit cdecl boundary, and the compiler-owned callable
-slot ABI from silently passing through unverified target assumptions.
+```tetra
+extern "C":
+    func measure(value: f64) -> f64
+    func write_message(format: *const u8, ...) -> c_int as printf
+    static sample_count: c_int
+```
 
-Internal runtime exports are separate: modules `__rt` and `__rt.*` may export reserved `__tetra_*`
-symbols using the compiler-owned slot ABI documented below. That exemption does not make arbitrary
-user aggregate FFI valid on native targets.
+Use `as` to give a declaration a local name that differs from its linker
+symbol. A `static const` can be read but cannot be assigned. The expression
+`&sample_count` gives the address of the C static. Foreign calls and static
+access require an `unsafe` block and the `link` effect. An FFI declaration
+can require other effects with `uses`.
+
+C values include scalars, raw pointers, function pointers, and plain
+`repr(C)` records. Pass a record by value or use a typed raw pointer when
+the C declaration takes its address. Use `extern "C" fn(A) -> R` for a C
+function pointer. To pass a Tetra function to C, give it an
+`@export("symbol")` name and cast the function to its exact C function
+pointer type. In a variadic call, small integers promote to `i32` and
+`f32` promotes to `f64` after the fixed arguments.
+
+A C signature cannot expose Tetra ownership, raw slice or string views,
+or the private closure ABI. Reserved `__tetra_*` runtime symbols still
+use the authenticated compiler ABI. Linux ILP32 targets retain their
+existing scalar export boundary.
 
 ## Calling convention per target
 

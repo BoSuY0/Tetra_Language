@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -30,6 +31,8 @@ func TestSurfaceTextCallV1UsesOnlyClosedNativeAdapter(t *testing.T) {
 	var calls []x64obj.CallPatch
 	handled, err := emitSurfaceTextCallV1(
 		e,
+		x64abi.LinuxSysV(),
+		x64.CodegenOptions{},
 		ir.IRFunc{Name: "caller", LocalSlots: 10},
 		instr,
 		&depth,
@@ -48,7 +51,7 @@ func TestSurfaceTextCallV1UsesOnlyClosedNativeAdapter(t *testing.T) {
 	wantIdentity := uint64(3)<<32 | uint64(certificate.CallKind)
 	foundIdentity := false
 	for index := 0; index+10 <= len(e.Buf); index++ {
-		if e.Buf[index] == 0x49 && e.Buf[index+1] == 0xb9 &&
+		if e.Buf[index] == 0x48 && e.Buf[index+1] == 0xb8 &&
 			binary.LittleEndian.Uint64(e.Buf[index+2:index+10]) == wantIdentity {
 			foundIdentity = true
 			break
@@ -78,6 +81,8 @@ func TestSurfaceTextCallV1RejectsContextOutsideFrame(t *testing.T) {
 	var calls []x64obj.CallPatch
 	handled, err := emitSurfaceTextCallV1(
 		e,
+		x64abi.LinuxSysV(),
+		x64.CodegenOptions{},
 		ir.IRFunc{Name: "caller", LocalSlots: 9},
 		instr,
 		&depth,

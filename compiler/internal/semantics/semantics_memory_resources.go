@@ -4220,7 +4220,7 @@ func typeMayContainPtrVisiting(
 	if resolved, ok := memo[typeName]; ok {
 		return resolved
 	}
-	if typeName == "ptr" {
+	if typeName == "ptr" || isCFunctionType(typeName) {
 		memo[typeName] = true
 		return true
 	}

@@ -6370,7 +6370,7 @@ func validateFormatterBodyShapes(file *frontend.FileAST) error {
 		return nil
 	}
 	for _, fn := range file.Funcs {
-		if fn.SurfaceTextIntrinsic != "" {
+		if fn.SurfaceTextIntrinsic != "" || fn.Extern != "" {
 			continue
 		}
 		if err := requireFormatterBody(fn.Pos, len(fn.Body)); err != nil {
@@ -7284,6 +7284,15 @@ func (p *sourcePrinter) associatedTypes(types []frontend.AssociatedTypeDecl) {
 }
 
 func (p *sourcePrinter) globalDecl(g *frontend.GlobalDecl) {
+	if g.Extern != "" {
+		p.line(0, publicPrefix(g.Public)+`extern "C":`)
+		header := "static "
+		if !g.Mutable {
+			header += "const "
+		}
+		p.line(1, header+g.Name+": "+formatTypeRef(g.Type)+formatExternAlias(g.Name, g.Extern))
+		return
+	}
 	kw := "val"
 	if g.Mutable {
 		kw = "var"
@@ -7315,6 +7324,10 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 	name string,
 	indent int,
 ) {
+	if fn.Extern != "" {
+		p.externFunction(fn, indent)
+		return
+	}
 	if fn.SurfaceTextIntrinsic != "" {
 		p.line(indent, "@surface_text_intrinsic("+strconv.Quote(fn.SurfaceTextIntrinsic)+")")
 		typeParams := formatTypeParameters(fn.TypeParams, fn.TypeParamBounds)
@@ -7779,6 +7792,8 @@ func formatTypeRef(ref frontend.TypeRef) string {
 		return "dyn " + formatTypeRef(*ref.Elem)
 	case frontend.TypeRefTuple:
 		return formatTuple(formatTypeList(ref.TypeArgs))
+	case frontend.TypeRefCFunction:
+		return formatCFunctionType(ref)
 	case frontend.TypeRefFunction:
 		params := make([]string, 0, len(ref.Params))
 		for i, param := range ref.Params {

@@ -63,6 +63,39 @@ func formatTypeList(refs []frontend.TypeRef) []string {
 	return items
 }
 
+func formatExternAlias(name, symbol string) string {
+	if name != symbol {
+		return " as " + symbol
+	}
+	return ""
+}
+
+func (p *sourcePrinter) externFunction(fn *frontend.FuncDecl, indent int) {
+	p.line(indent, publicPrefix(fn.Public)+`extern "C":`)
+	header := p.functionHeaderLayout("func", false, fn.Name, fn.Params, fn.ReturnType,
+		fn.ReturnOwnership, false, frontend.TypeRef{})
+	if fn.Variadic {
+		header.params = append(header.params, "...")
+	}
+	ending := formatExternAlias(fn.Name, fn.Extern)
+	if len(fn.Uses) > 0 {
+		ending += " uses " + strings.Join(fn.Uses, ", ")
+	}
+	if header.needsMultiline(indent+1, ending) {
+		p.emitMultilineFunctionHeader(indent+1, header, ending)
+	} else {
+		p.line(indent+1, header.singleLine()+ending)
+	}
+}
+
+func formatCFunctionType(ref frontend.TypeRef) string {
+	args := formatTypeList(ref.Params)
+	if ref.Variadic {
+		args = append(args, "...")
+	}
+	return `extern "C" fn(` + strings.Join(args, ", ") + ") -> " + formatTypeRef(*ref.Return)
+}
+
 func formatTuple(parts []string) string {
 	items := strings.Join(parts, ", ")
 	if len(parts) == 1 {
@@ -124,6 +157,9 @@ func wrapSourceExpr(source string, precedence, parent int) string {
 
 func (p *sourcePrinter) formatCoreCall(call *frontend.CallExpr, parent int) (string, bool) {
 	switch call.Name {
+	case frontend.AddressOfCall:
+		source := "&" + p.formatExprPrec(call.Args[0], sourceUnaryPrecedence)
+		return wrapSourceExpr(source, sourceUnaryPrecedence, parent), true
 	case frontend.CastCall:
 		out := p.formatExprPrec(call.Args[0], sourceCastPrecedence) +
 			" as " + formatTypeRef(call.TypeArgs[0])

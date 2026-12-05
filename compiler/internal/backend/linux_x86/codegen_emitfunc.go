@@ -26,6 +26,9 @@ func buildObject(
 		if err := ir.RejectSynchronousAsyncFallbackV1("linux-x86", fn); err != nil {
 			return nil, err
 		}
+		if ir.UsesCABI(fn) {
+			return nil, fmt.Errorf("extern C requires a native x64 C ABI target")
+		}
 		if fn.ParamSlots < 0 || fn.LocalSlots < 0 || fn.LocalSlots < fn.ParamSlots ||
 			fn.ReturnSlots < 0 {
 			return nil, fmt.Errorf("function '%s' has invalid slots", fn.Name)
@@ -641,7 +644,7 @@ func emitFunc(
 				return err
 			}
 		case ir.IRRawSliceFromParts:
-			if err := emitRawSliceFromParts(e, pop, push); err != nil {
+			if err := emitRawSliceFromParts(e, instr.RawSliceInputSlots(), pop, push); err != nil {
 				return err
 			}
 		case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
