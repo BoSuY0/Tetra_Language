@@ -133,7 +133,7 @@ func validateTargetsReport(raw []byte) error {
 	if err := validateTargetList(
 		"build_only",
 		report.BuildOnly,
-		[]string{"linux-x86", "linux-x32"},
+		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"},
 	); err != nil {
 		return err
 	}
@@ -192,7 +192,6 @@ func validateTargetMetadata(got []targetReportEntry) error {
 			ExeExt:                  ".exe",
 			BuildOnly:               false,
 			RunMode:                 "host_native",
-			SupportsDebugInfo:       true,
 			SupportsReleaseOptimize: true,
 		},
 		{
@@ -205,7 +204,6 @@ func validateTargetMetadata(got []targetReportEntry) error {
 			ExeExt:                  "",
 			BuildOnly:               false,
 			RunMode:                 "host_native",
-			SupportsDebugInfo:       true,
 			SupportsReleaseOptimize: true,
 		},
 		{
@@ -259,6 +257,29 @@ func validateTargetMetadata(got []targetReportEntry) error {
 			RunMode:                 "host_probed",
 			SupportsDebugInfo:       false,
 			SupportsReleaseOptimize: false,
+		},
+		{
+			Triple:                  "x86_64-freestanding",
+			Status:                  "build_only",
+			OS:                      "freestanding",
+			Arch:                    "x64",
+			ABI:                     "sysv",
+			Format:                  "elf",
+			ExeExt:                  ".elf",
+			BuildOnly:               true,
+			RunMode:                 "unsupported",
+			SupportsReleaseOptimize: true,
+		},
+		{
+			Triple:    "i386-freestanding",
+			Status:    "build_only",
+			OS:        "freestanding",
+			Arch:      "x86",
+			ABI:       "i386-sysv",
+			Format:    "elf",
+			ExeExt:    ".elf",
+			BuildOnly: true,
+			RunMode:   "unsupported",
 		},
 	}
 	if len(got) != len(want) {
@@ -470,6 +491,14 @@ func expectedMemoryCapability(triple string) (memoryCapabilityExpectation, bool)
 			"special",
 			"build_lower_only",
 		}, true
+	case "x86_64-freestanding":
+		return memoryCapabilityExpectation{
+			"yes", "yes", "no", "partial", "none", "yes", "build_lower_only",
+		}, true
+	case "i386-freestanding":
+		return memoryCapabilityExpectation{
+			"yes", "yes", "no", "partial", "none", "partial", "build_lower_only",
+		}, true
 	case "macos-x64", "windows-x64":
 		return memoryCapabilityExpectation{
 			"yes",
@@ -676,9 +705,11 @@ func hasTargetSpecificABIEvidence(entry targetReportEntry) bool {
 	}
 	switch entry.MemoryAlignmentSemantics {
 	case "yes":
-		return entry.Triple == "linux-x64" && entry.ABI == "sysv"
+		return entry.ABI == "sysv" &&
+			(entry.Triple == "linux-x64" || entry.Triple == "x86_64-freestanding")
 	case "partial":
-		return entry.Triple == "linux-x86" && entry.ABI == "i386-sysv"
+		return entry.ABI == "i386-sysv" &&
+			(entry.Triple == "linux-x86" || entry.Triple == "i386-freestanding")
 	case "special":
 		return entry.Triple == "linux-x32" && entry.ABI == "x32-sysv"
 	case "wasm rules":
@@ -807,13 +838,15 @@ func validateUIRuntimeMetadata(entry targetReportEntry) error {
 		return nil
 	}
 	wantStatus := map[string]string{
-		"linux-x64":   "production",
-		"windows-x64": "requires_target_host_evidence",
-		"macos-x64":   "requires_target_host_evidence",
-		"wasm32-web":  "production",
-		"wasm32-wasi": "unsupported",
-		"linux-x86":   "unsupported",
-		"linux-x32":   "unsupported",
+		"linux-x64":           "production",
+		"windows-x64":         "requires_target_host_evidence",
+		"macos-x64":           "requires_target_host_evidence",
+		"wasm32-web":          "production",
+		"wasm32-wasi":         "unsupported",
+		"linux-x86":           "unsupported",
+		"linux-x32":           "unsupported",
+		"x86_64-freestanding": "unsupported",
+		"i386-freestanding":   "unsupported",
 	}[entry.Triple]
 	if entry.UIRuntimeStatus != wantStatus {
 		return fmt.Errorf(
@@ -851,6 +884,15 @@ func validateUIRuntimeMetadata(entry targetReportEntry) error {
 
 func validateRunContract(entry targetReportEntry) error {
 	switch entry.RunMode {
+	case "unsupported":
+		if entry.OS != "freestanding" || !entry.BuildOnly ||
+			entry.RunSupported || entry.RunRunner != "" ||
+			entry.RunnerProbeCommand != "" || entry.ReleaseGate != "" || len(entry.EvidenceArtifacts) != 0 ||
+			entry.RuntimeStatus != "none" || entry.StdlibStatus != "none" {
+			return fmt.Errorf(
+				"target %s: freestanding targets must not claim host or runtime support", entry.Triple,
+			)
+		}
 	case "host_native":
 		if entry.RunRunner != "" {
 			return fmt.Errorf(
@@ -1009,7 +1051,7 @@ func validateRunContract(entry targetReportEntry) error {
 		}
 	default:
 		return fmt.Errorf(
-			"target metadata[%s].run_mode = %q, want host_native, host_probed, wasi_runner, or web_runner",
+			"target metadata[%s].run_mode = %q, want a host, runner, or unsupported mode",
 			entry.Triple,
 			entry.RunMode,
 		)

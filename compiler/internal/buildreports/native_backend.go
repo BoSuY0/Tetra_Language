@@ -85,6 +85,18 @@ func buildMachineBackendFunctionReports(
 }
 
 func nativeOperationName(instr *ir.IRInstr) string {
+	if instr.Kind == ir.IRScalar {
+		if data, err := ir.DecodeScalar(instr); err == nil {
+			switch data.Op {
+			case ir.ScalarAdd:
+				return "add"
+			case ir.ScalarDiv:
+				return "div"
+			case ir.ScalarRem:
+				return "mod"
+			}
+		}
+	}
 	switch instr.Kind {
 	case ir.IRReturn:
 		return "return"

@@ -471,16 +471,20 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		if err := ir.RejectSynchronousAsyncFallbackV1("x64", fn); err != nil {
 			return err
 		}
-		if _, err := opt.EffectiveTargetFeatures(); err != nil {
+		features, err := opt.EffectiveTargetFeatures()
+		if err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
 		}
 		level := opt.Optimization.Effective(opt.ReleaseOptimize)
 		if opt.DisableMachinePaths || opt.EmitRuntimeHeapTelemetry {
 			level = optlevel.O0
 		}
-		body, allocation, err := prepareNative(fn, nil, ssapass.Options{
+		_, sysv := abi.(*x64abi.SysVUnix)
+		vectorize := sysv && opt.EffectiveRegisterWidthBits() == 64 && level.ReleasePasses() &&
+			!opt.DebugInfo && !e.Freestanding
+		body, allocation, reductions, err := prepareNative(fn, nil, ssapass.Options{
 			Level: level, Debug: opt.DebugInfo, Resolve: lookup,
-		})
+		}, vectorize)
 		if err != nil {
 			return err
 		}
@@ -910,7 +914,9 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		// Proven unit-stride loops can use a SIMD instruction sequence. The
 		// vector selectors inspect operations and proof tags rather than the
 		// function name, and decline when no supported plan exists.
-		if level == optlevel.O3 && !opt.DebugInfo && !e.Freestanding {
+		intelSIMD := features.Source == x64.TargetFeatureSourceIntelCPUID &&
+			features.Has(x64.TargetFeatureAVX2) && (opt.Optimization == "" || level == optlevel.O2)
+		if (level == optlevel.O3 || intelSIMD) && !opt.DebugInfo && !e.Freestanding {
 			selectors := [...]func(
 				*x64.Emitter, ir.IRFunc, x64abi.ABI, x64.CodegenOptions, runtimeHeapTelemetryFlushFunc,
 			) (bool, error){
@@ -941,14 +947,16 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		e.PushDebugFrame()
 		frameSlots := fn.LocalSlots + returnBufferSlots + functionTempRegionSlots
 		var native *nativeFrame
-		var reductions map[int]nativeReduction
 		if !opt.DisableMachinePaths {
 			native = &nativeFrame{e: e, a: allocation, base: frameSlots, fast: level.ReleasePasses()}
+			for _, op := range body.Ops {
+				if op.Encoding.Kind == ir.IRCall && actorRuntimeCall(op.Encoding) {
+					native.actorScratchSlots = len(actorScratchRegisters)
+					break
+				}
+			}
 			if native.fast && !opt.DebugInfo {
 				native.useCount = nativeUseCounts(&body)
-				if _, sysv := abi.(*x64abi.SysVUnix); sysv && registerWidthBytes == 8 && !e.Freestanding {
-					reductions = nativeReductions(&body)
-				}
 			}
 			frameSlots = native.slots()
 		}
@@ -972,6 +980,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		if native != nil {
 			native.bindLocals(fn)
 		}
+		positiveDivisors := nativePositiveDivisors(&body)
 		indexTrapLabel := 0
 		emitIndexTrap := func(at int) {
 			if indexTrapLabel == 0 {
@@ -1036,7 +1045,8 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					return err
 				}
 			}
-			if !opt.DebugInfo && !body.Changed && len(body.HotLocals) == 0 {
+			if !opt.DebugInfo && !body.Changed && len(body.HotLocals) == 0 && instr.Kind == ir.IRConstI32 &&
+				(native == nil || nativeBulkKeepsPhi(&body, block, instrIndex)) {
 				if consumed, err := emitCopyBulkLoopV1(e, fn, instrIndex, stackDepth,
 					abi, importPatches, opt); consumed != 0 || err != nil {
 					if err != nil {
@@ -1045,6 +1055,35 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					instrIndex += consumed - 1
 					continue
 				}
+			}
+			if remainder, checked := positiveDivisors[instrIndex]; checked {
+				if native == nil {
+					if err := pop(2); err != nil {
+						return err
+					}
+					e.PopRcx()
+					e.PopRax()
+				} else {
+					native.read(machineOp.Uses[0], nativeRAX)
+					native.read(machineOp.Uses[1], nativeRCX)
+				}
+				e.Cdq()
+				e.IdivEcx()
+				result := nativeRAX
+				if remainder {
+					result = nativeRDX
+				}
+				if native != nil {
+					native.write(machineOp.Defs[0], result)
+					if instrIndex+1 == body.Blocks[block].End {
+						native.phiOutputs(&body.Blocks[block])
+					}
+				} else {
+					emitNativeMove(e, nativeRAX, result)
+					e.PushRax()
+					push(1)
+				}
+				continue
 			}
 			simpleReturn := native != nil && instr.Kind == ir.IRReturn && fn.ReturnSlots == 1
 			if native != nil {
@@ -1664,8 +1703,15 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					}
 					break
 				}
+				saveActorScratch := native != nil && actorRuntimeCall(&instr)
+				if saveActorScratch {
+					native.actorScratch(true)
+				}
 				if err := abi.EmitCall(e, instr, &stackDepth, callPatches); err != nil {
 					return err
+				}
+				if saveActorScratch {
+					native.actorScratch(false)
 				}
 			case ir.IRLabel:
 				if instr.Label < 0 {

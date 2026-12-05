@@ -512,6 +512,7 @@ func Parse(triple string) (Target, error) {
 		t.UnsupportedReason = "requires a boot environment"
 		t.RuntimeStatus, t.StdlibStatus = "none", "none"
 		t.MemoryRun, t.MemoryRegionLowering, t.MemoryClaimLevel = "no", "none", "build_lower_only"
+		t.MemoryRawDiagnostics = "partial"
 		t.SupportsDebugInfo = false
 		t.SyscallInstruction, t.SyscallNumbering, t.SyscallErrorRange = "", "", ""
 		t.SyscallArgRegisters = nil

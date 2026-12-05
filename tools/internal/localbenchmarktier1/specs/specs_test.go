@@ -145,7 +145,7 @@ func TestZeroHeapMicrobenchSpecsStayOutsideTier1Matrix(t *testing.T) {
 	}
 }
 
-func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T) {
+func TestIntegerLoopsTetraSourceUsesNativeSSAAndLinearScan(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -184,10 +184,12 @@ func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T
 			SSAPath              string   `json:"ssa_path"`
 			SSAVerified          bool     `json:"ssa_verified"`
 			InstructionSelection []string `json:"instruction_selection"`
-			Validation           struct {
+			Allocation           struct {
+				Assignments map[string]string `json:"assignments"`
+			} `json:"allocation"`
+			Validation struct {
 				MachineVerifier    string `json:"machine_verifier"`
 				AllocationVerifier string `json:"allocation_verifier"`
-				StackChurnOps      int    `json:"stack_churn_ops"`
 			} `json:"validation"`
 		} `json:"machine_functions"`
 	}
@@ -201,9 +203,9 @@ func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T
 		}
 		foundRow = true
 		if row.BackendPath != "register" || row.Category != "register_path" ||
-			row.Detail != "machine-ir-const-modulo-loop" || row.Reason != "eligible_machine_ir_subset" {
+			row.Detail != "machine-ir-linear-scan" || row.Reason != "machine_ir_linear_scan" {
 			t.Fatalf(
-				"integer_loops backend row = %+v, want register const-modulo machine path",
+				"integer_loops backend row = %+v, want linear scan",
 				row,
 			)
 		}
@@ -215,10 +217,9 @@ func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T
 		if row.Function != "p25.integer_loops.main" {
 			continue
 		}
-		if row.Path != "machine-ir-const-modulo-loop" || !row.SSAVerified ||
-			row.SSAPath != "value-ssa-v1" {
+		if row.Path != "machine-ir-linear-scan" || !row.SSAVerified || row.SSAPath != "native-ssa" {
 			t.Fatalf(
-				"integer_loops machine row = %+v, want verified const-modulo path",
+				"integer_loops machine row = %+v, want verified native SSA",
 				row,
 			)
 		}
@@ -230,10 +231,10 @@ func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T
 		}
 		if row.Validation.MachineVerifier != "pass" ||
 			row.Validation.AllocationVerifier != "pass" ||
-			row.Validation.StackChurnOps != 0 {
+			len(row.Allocation.Assignments) == 0 {
 			t.Fatalf(
-				"integer_loops validation = %+v, want verifier pass and zero stack churn",
-				row.Validation,
+				"integer_loops validation = %+v, allocation = %+v",
+				row.Validation, row.Allocation,
 			)
 		}
 		return
@@ -241,7 +242,7 @@ func TestIntegerLoopsTetraSourceBuildsWithRegisterModuloLoopBackend(t *testing.T
 	t.Fatalf("integer_loops machine report missing: %+v", report.MachineFunctions)
 }
 
-func TestRecursionTetraSourceBuildsWithRegisterRecursionBackend(t *testing.T) {
+func TestRecursionTetraSourceUsesNativeSSAAndLinearScan(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -280,34 +281,33 @@ func TestRecursionTetraSourceBuildsWithRegisterRecursionBackend(t *testing.T) {
 			SSAPath              string   `json:"ssa_path"`
 			SSAVerified          bool     `json:"ssa_verified"`
 			InstructionSelection []string `json:"instruction_selection"`
-			Validation           struct {
+			Allocation           struct {
+				Assignments map[string]string `json:"assignments"`
+			} `json:"allocation"`
+			Validation struct {
 				MachineVerifier    string `json:"machine_verifier"`
 				AllocationVerifier string `json:"allocation_verifier"`
 				CallClobbers       string `json:"call_clobbers"`
-				StackChurnOps      int    `json:"stack_churn_ops"`
 			} `json:"validation"`
 		} `json:"machine_functions"`
 	}
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatalf("parse backend report: %v\n%s", err, raw)
 	}
-	wantFunctions := map[string]string{
-		"p25.recursion.fib":  "machine-ir-recursive-fib",
-		"p25.recursion.main": "machine-ir-recursion-main-loop",
+	wantFunctions := map[string]bool{
+		"p25.recursion.fib":  true,
+		"p25.recursion.main": true,
 	}
 	seenRows := map[string]bool{}
 	for _, row := range report.Functions {
-		wantDetail, ok := wantFunctions[row.Function]
-		if !ok {
+		if !wantFunctions[row.Function] {
 			continue
 		}
 		seenRows[row.Function] = true
 		if row.BackendPath != "register" || row.Category != "register_path" ||
-			row.Detail != wantDetail || row.Reason != "eligible_machine_ir_subset" {
+			row.Detail != "machine-ir-linear-scan" || row.Reason != "machine_ir_linear_scan" {
 			t.Fatalf(
-				"recursion backend row = %+v, want register %s machine path",
-				row,
-				wantDetail,
+				"recursion backend row = %+v, want linear scan", row,
 			)
 		}
 	}
@@ -322,13 +322,12 @@ func TestRecursionTetraSourceBuildsWithRegisterRecursionBackend(t *testing.T) {
 	}
 	seenMachine := map[string]bool{}
 	for _, row := range report.MachineFunctions {
-		wantPath, ok := wantFunctions[row.Function]
-		if !ok {
+		if !wantFunctions[row.Function] {
 			continue
 		}
 		seenMachine[row.Function] = true
-		if row.Path != wantPath || !row.SSAVerified || row.SSAPath != "value-ssa-v1" {
-			t.Fatalf("recursion machine row = %+v, want verified %s", row, wantPath)
+		if row.Path != "machine-ir-linear-scan" || !row.SSAVerified || row.SSAPath != "native-ssa" {
+			t.Fatalf("recursion machine row = %+v, want verified native SSA", row)
 		}
 		if !containsString(row.InstructionSelection, "call") {
 			t.Fatalf(
@@ -339,10 +338,10 @@ func TestRecursionTetraSourceBuildsWithRegisterRecursionBackend(t *testing.T) {
 		if row.Validation.MachineVerifier != "pass" ||
 			row.Validation.AllocationVerifier != "pass" ||
 			row.Validation.CallClobbers != "validated" ||
-			row.Validation.StackChurnOps != 0 {
+			len(row.Allocation.Assignments) == 0 {
 			t.Fatalf(
-				"recursion validation = %+v, want verifier/allocation/clobber pass and zero stack churn",
-				row.Validation,
+				"recursion validation = %+v, allocation = %+v",
+				row.Validation, row.Allocation,
 			)
 		}
 	}

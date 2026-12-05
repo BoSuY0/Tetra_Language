@@ -50,6 +50,15 @@ func TestReadTargetsReportReportsTargetsCommandFailure(t *testing.T) {
 	}
 }
 
+func TestValidateTargetsReportRejectsFreestandingRuntimeClaim(t *testing.T) {
+	targets := defaultTargetsForTest(true)
+	targets[len(targets)-1].RunSupported = true
+	err := validateTargetsReport(targetsReportJSON(targets))
+	if err == nil || !strings.Contains(err.Error(), "must not claim host or runtime support") {
+		t.Fatalf("freestanding runtime claim: %v", err)
+	}
+}
+
 func TestValidateTargetsReportAcceptsExpectedShape(t *testing.T) {
 	raw := targetsReportJSON(defaultTargetsForTest(true))
 	if err := validateTargetsReport(raw); err != nil {
@@ -251,7 +260,7 @@ func TestValidateMemoryCapabilityClaimsRejectsAlignmentWithoutTargetABI(t *testi
 func targetsReportJSON(targets []targetReportEntry) []byte {
 	return targetsReportJSONWithLists(
 		[]string{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
-		[]string{"linux-x86", "linux-x32"},
+		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"},
 		[]string{},
 		targets,
 	)
@@ -288,7 +297,26 @@ func defaultTargetsForTest(wasiRunnerAvailable bool) []targetReportEntry {
 		webTargetForTest(),
 		linuxBuildOnlyTargetForTest("linux-x86"),
 		linuxBuildOnlyTargetForTest("linux-x32"),
+		freestandingTargetForTest("x86_64-freestanding"),
+		freestandingTargetForTest("i386-freestanding"),
 	}
+}
+
+func freestandingTargetForTest(triple string) targetReportEntry {
+	entry := targetReportEntry{
+		Triple: triple, Status: "build_only", OS: "freestanding", Format: "elf", ExeExt: ".elf",
+		BuildOnly: true, RunMode: "unsupported", RunUnsupportedReason: "requires a boot environment",
+		RuntimeStatus: "none", StdlibStatus: "none",
+		MemoryBuild: "yes", MemoryLower: "yes", MemoryRun: "no", MemoryRawDiagnostics: "partial",
+		MemoryRegionLowering: "none", MemoryClaimLevel: "build_lower_only",
+	}
+	if triple == "x86_64-freestanding" {
+		entry.Arch, entry.ABI, entry.MemoryAlignmentSemantics = "x64", "sysv", "yes"
+		entry.SupportsReleaseOptimize = true
+	} else {
+		entry.Arch, entry.ABI, entry.MemoryAlignmentSemantics = "x86", "i386-sysv", "partial"
+	}
+	return entry
 }
 
 func linuxX64TargetForTest() targetReportEntry {
@@ -315,7 +343,6 @@ func hostRequiredTargetForTest(triple string) targetReportEntry {
 	}[triple]
 	entry.ExeExt = map[string]string{"windows-x64": ".exe"}[triple]
 	entry.RunUnsupportedReason = triple + " cannot run on host linux/amd64"
-	entry.SupportsDebugInfo = true
 	entry.SupportsReleaseOptimize = true
 	return entry
 }

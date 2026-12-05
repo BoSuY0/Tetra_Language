@@ -7,7 +7,7 @@ import (
 	"tetra_language/compiler/internal/memorypipeline"
 )
 
-func TestT13ReleaseOptimizeAdvancesCanonicalMemoryStateThroughOptimizer(t *testing.T) {
+func TestT13ReleaseOptimizeRecordsPassFactsForMemoryReport(t *testing.T) {
 	t.Parallel()
 	checked := t13CheckedProgram(t, "fun main(): i32 { return 1 }\n")
 	state, err := buildMemoryStateForTarget(checked, "linux-x64")
@@ -19,7 +19,7 @@ func TestT13ReleaseOptimizeAdvancesCanonicalMemoryStateThroughOptimizer(t *testi
 		checked,
 		state,
 		"linux-x64",
-		BuildOptions{ReleaseOptimize: true},
+		BuildOptions{ReleaseOptimize: true, EmitMemoryReport: true},
 		nil,
 	)
 	if err != nil {

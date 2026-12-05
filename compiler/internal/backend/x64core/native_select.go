@@ -163,3 +163,61 @@ func nativeUseCounts(body *machine.NativeFunction) []uint8 {
 	}
 	return out
 }
+
+// Positive i32 divisors cannot raise either x86 signed division exception.
+// Use the SSA operand, so a neighboring literal from another path cannot
+// suppress a trap.
+func nativePositiveDivisors(body *machine.NativeFunction) map[int]bool {
+	var candidates map[int]bool // value is true for a remainder
+	for i, op := range body.Ops {
+		var kind ir.ScalarOp
+		switch op.Encoding.Kind {
+		case ir.IRDivI32:
+			kind = ir.ScalarDiv
+		case ir.IRModI32:
+			kind = ir.ScalarRem
+		case ir.IRScalar:
+			if op.Encoding.Imm != int32(ir.ScalarDiv) && op.Encoding.Imm != int32(ir.ScalarRem) {
+				continue
+			}
+			data, err := ir.DecodeScalar(op.Encoding)
+			if err == nil && data.Kind == scalar.I32 && data.CanTrap() {
+				kind = data.Op
+			}
+		}
+		if kind == 0 {
+			continue
+		}
+		if candidates == nil {
+			candidates = make(map[int]bool)
+		}
+		candidates[i] = kind == ir.ScalarRem
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	literals := make(map[ssair.NativeValue]bool)
+	for _, op := range body.Ops {
+		if op.Encoding.Kind == ir.IRConstI32 && op.Encoding.Imm > 0 {
+			literals[op.Defs[0]] = true
+		}
+	}
+	for i := range candidates {
+		if !literals[body.Ops[i].Uses[1]] {
+			delete(candidates, i)
+		}
+	}
+	return candidates
+}
+
+// A stack-IR bulk copy cannot implement the parallel copies on machine CFG
+// edges. Retain the selected scalar loop if a value travels through it.
+func nativeBulkKeepsPhi(body *machine.NativeFunction, block, start int) bool {
+	end := start + ir.CopyBulkProofLoopInstructionsV1
+	for j := block + 1; j < len(body.Blocks) && body.Blocks[j].Start < end; j++ {
+		if len(body.Blocks[j].Params) != 0 {
+			return false
+		}
+	}
+	return true
+}

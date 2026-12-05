@@ -76,26 +76,27 @@ fn matrix(repeats: u32, mut state: u32) -> u64 {
 
 fn json_array(data: &[u8], mut digest: u64) -> Option<u64> {
     let (mut state, mut value) = (0, 0i32);
-    let mut negative = false;
+    let mut sign = 1;
+    let whitespace = 0x100002600u64;
     for &byte in data {
         let digit = u32::from(byte).wrapping_sub(u32::from(b'0'));
-        if state == 4 && digit <= 9 {
-            if value == 0 {
-                return None;
-            }
-            value = value * 10 + digit as i32;
-            if value > 999999 {
-                return None;
-            }
-            continue;
-        }
         if state == 4 {
-            let number = if negative { -value } else { value };
-            digest = digest.wrapping_mul(1099511628211) ^ (number + 999999) as u64;
+            if digit <= 9 {
+                if value == 0 {
+                    return None;
+                }
+                value = value * 10 + digit as i32;
+                if value > 999999 {
+                    return None;
+                }
+                continue;
+            }
+            digest = digest.wrapping_mul(1099511628211) ^ (sign * value + 999999) as u64;
+            sign = 1;
             state = 5;
         }
-        if matches!(byte, b' ' | b'\t' | b'\n' | b'\r') {
-            if state == 3 {
+        if byte <= 32 {
+            if ((whitespace >> byte) & 1) == 0 || state == 3 {
                 return None;
             }
             continue;
@@ -104,9 +105,11 @@ fn json_array(data: &[u8], mut digest: u64) -> Option<u64> {
             (0, b'[') => state = 1,
             (1 | 5, b']') => state = 6,
             (5, b',') => state = 2,
-            (1 | 2, b'-') => state = 3,
+            (1 | 2, b'-') => {
+                state = 3;
+                sign = -1;
+            }
             (1..=3, _) if digit <= 9 => {
-                negative = state == 3;
                 value = digit as i32;
                 state = 4;
             }

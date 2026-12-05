@@ -14,6 +14,7 @@ import (
 // The caller must first verify the PLIR program and lowering.
 func bindNativeNoAlias(
 	checked *semantics.CheckedProgram, proofs *plir.Program, program *ir.IRProgram,
+	protected map[string]bool,
 ) {
 	facts := make(map[string][]string)
 	for _, fn := range proofs.Funcs {
@@ -33,6 +34,9 @@ func bindNativeNoAlias(
 	byName := make(map[string]*ir.IRFunc, len(program.Funcs))
 	for i := range program.Funcs {
 		fn := &program.Funcs[i]
+		if protected[fn.Name] {
+			continue
+		}
 		byName[fn.Name], fn.NoAliasSliceParams = fn, nil
 	}
 	for i := range checked.Funcs {

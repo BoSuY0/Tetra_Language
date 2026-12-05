@@ -40,6 +40,28 @@ func TestNativeAllocationAliasesOnlyLoadsThatPrecedeTheNextWrite(t *testing.T) {
 	}
 }
 
+func TestNativeAllocationKeepsLoadsUsedInEarlierBlocks(t *testing.T) {
+	program := NativeFunction{
+		Types: []ssair.Type{ssair.TypeVoid, ssair.TypeI32},
+		Blocks: []NativeBlock{
+			{End: 1, Edges: []ssair.NativeEdge{{To: 2}}},
+			{Start: 1, End: 2},
+			{Start: 2, End: 6, Edges: []ssair.NativeEdge{{To: 1}}},
+		},
+		Ops: []NativeInstruction{
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmp}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRReturn}, Uses: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRLoadLocal, Local: 1}, Defs: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRStoreLocal, Local: 2}, Uses: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1}, Uses: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmp}},
+		},
+	}
+	if aliases := nativeLocalAliases(&program, map[int]PhysReg{1: "rbx"}); aliases[1] != "" {
+		t.Fatalf("aliases = %v, a load used in another block must have its own home", aliases)
+	}
+}
+
 func TestNativeAllocationSeparatesBanksAndPreservesLiveValuesAtCalls(t *testing.T) {
 	call := ir.IRInstr{Kind: ir.IRCall}
 	plain := ir.IRInstr{}

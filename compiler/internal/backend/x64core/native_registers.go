@@ -2,6 +2,7 @@ package x64core
 
 import (
 	"fmt"
+	"strings"
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
@@ -19,25 +20,49 @@ import (
 func PrepareNative(
 	fn ir.IRFunc, trace *machine.NativeAllocationTrace,
 ) (machine.NativeFunction, machine.NativeAllocation, error) {
-	return prepareNative(fn, trace, ssapass.Options{})
+	body, allocation, _, err := prepareNative(fn, trace, ssapass.Options{}, false)
+	return body, allocation, err
 }
 
 func prepareNative(
-	fn ir.IRFunc, trace *machine.NativeAllocationTrace, opt ssapass.Options,
-) (machine.NativeFunction, machine.NativeAllocation, error) {
+	fn ir.IRFunc, trace *machine.NativeAllocationTrace, opt ssapass.Options, vectorize bool,
+) (machine.NativeFunction, machine.NativeAllocation, map[int]nativeReduction, error) {
 	program, err := plir.NativeFromLegalized(fn)
 	if err != nil {
-		return machine.NativeFunction{}, machine.NativeAllocation{}, err
+		return machine.NativeFunction{}, machine.NativeAllocation{}, nil, err
 	}
 	ssa := ssair.NativeFromPLIR(program)
 	if err := ssapass.Prepare(&ssa, opt); err != nil {
-		return machine.NativeFunction{}, machine.NativeAllocation{}, err
+		return machine.NativeFunction{}, machine.NativeAllocation{}, nil, err
 	}
 	body := machine.NativeFromSSA(ssa)
+	var reductions map[int]nativeReduction
+	if vectorize {
+		reductions = nativeReductions(&body)
+	}
 	regs := nativeRegisters
 	regs.RematerializeConstants = opt.Level.Effective(false).ReleasePasses()
+	if regs.RematerializeConstants && !opt.Debug && len(reductions) == 0 && registerOnlyLeaf(&body) {
+		// The prologue has already saved the arguments. With no macros or
+		// calls, these registers remain free throughout the body.
+		regs.GPR = []machine.PhysReg{"r10", "r11", "r9", "rbx", "r12", "r13", "rsi", "rdi"}
+		regs.Volatile = []machine.PhysReg{"r10", "r11", "r9", "xmm2", "xmm3", "xmm4", "xmm5"}
+	}
 	allocation, err := machine.AllocateNative(&body, regs, nativeClobbers, trace)
-	return body, allocation, err
+	return body, allocation, reductions, err
+}
+
+func registerOnlyLeaf(body *machine.NativeFunction) bool {
+	if len(body.HotLocals) == 0 {
+		return false
+	}
+	for i := range body.Ops {
+		op := &body.Ops[i]
+		if op.Encoding.Kind != ir.IRReturn && nativeClobbers(op) {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *nativeFrame) tailCall(op *machine.NativeInstruction, restart int) error {
@@ -51,7 +76,9 @@ func (f *nativeFrame) tailCall(op *machine.NativeInstruction, restart int) error
 }
 
 var nativeRegisters = machine.NativeRegisterSet{
-	GPR:      []machine.PhysReg{"r10", "r11", "rbx", "r12", "r13", "r14", "r15"},
+	// R14 carries the actor task group. R15 carries the scheduler or worker
+	// context. A runtime call can read these registers without an SSA operand.
+	GPR:      []machine.PhysReg{"r10", "r11", "rbx", "r12", "r13"},
 	XMM:      []machine.PhysReg{"xmm2", "xmm3", "xmm4", "xmm5"},
 	Volatile: []machine.PhysReg{"r10", "r11", "xmm2", "xmm3", "xmm4", "xmm5"},
 }
@@ -69,13 +96,45 @@ type nativeFrame struct {
 	e *x64.Emitter
 	a machine.NativeAllocation
 	// base is the size of the ordinary frame, in slots.
-	base     int
-	fast     bool
-	useCount []uint8
+	base              int
+	actorScratchSlots int
+	fast              bool
+	useCount          []uint8
 }
 
 func (f *nativeFrame) slots() int {
-	return f.base + f.a.SpillSlots + f.a.PhiSlots + len(f.a.Saved)
+	return f.base + f.a.SpillSlots + f.a.PhiSlots + f.actorScratchSlots + len(f.a.Saved)
+}
+
+var actorScratchRegisters = [...]byte{3, 12, 13} // RBX, R12, R13
+
+// The legacy assembly actor runtime uses additional scratch registers. Its
+// private entry points can leave them changed when they return to Tetra code.
+func actorRuntimeCall(in *ir.IRInstr) bool {
+	if !strings.HasPrefix(in.Name, "__tetra_") || in.CABI != nil {
+		return false
+	}
+	name := in.Name[len("__tetra_"):]
+	families := [...]string{
+		"actor_", "task_", "net_", "deadline_", "time_", "sleep_", "timer_",
+	}
+	for _, family := range families {
+		if strings.HasPrefix(name, family) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *nativeFrame) actorScratch(save bool) {
+	base := f.base + f.a.SpillSlots + f.a.PhiSlots
+	for i, reg := range actorScratchRegisters {
+		if save {
+			f.storeFrame(reg, base+i)
+		} else {
+			f.loadFrame(reg, base+i)
+		}
+	}
 }
 
 func (f *nativeFrame) save() {
@@ -127,6 +186,12 @@ func nativeRegCode(reg machine.PhysReg) byte {
 	switch reg {
 	case "rbx":
 		return 3
+	case "rsi":
+		return 6
+	case "rdi":
+		return 7
+	case "r9":
+		return 9
 	case "r10":
 		return 10
 	case "r11":
@@ -135,10 +200,6 @@ func nativeRegCode(reg machine.PhysReg) byte {
 		return 12
 	case "r13":
 		return 13
-	case "r14":
-		return 14
-	case "r15":
-		return 15
 	default:
 		panic("unrecognized allocated GPR: " + string(reg))
 	}
@@ -269,9 +330,16 @@ func (f *nativeFrame) emitPrivateCall(
 		f.read(v, nativeRAX)
 		emitMoveRaxToScalarCallArg(f.e, kind, i)
 	}
+	saveActorScratch := actorRuntimeCall(instr)
+	if saveActorScratch {
+		f.actorScratch(true)
+	}
 	emitScalarCallFramePrologue(f.e, kind)
 	*patches = append(*patches, x64obj.CallPatch{At: f.e.CallSymbol(), Name: instr.Name})
 	emitScalarCallFrameEpilogue(f.e, kind)
+	if saveActorScratch {
+		f.actorScratch(false)
+	}
 	if len(op.Defs) > 0 {
 		f.write(op.Defs[0], nativeRAX)
 	}

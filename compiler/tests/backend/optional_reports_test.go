@@ -1,4 +1,4 @@
-package compiler
+package compiler_test
 
 import (
 	"bytes"
@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"tetra_language/compiler"
 )
 
 func TestOptionalBuildReportsPreserveNativeOutput(t *testing.T) {
@@ -25,14 +27,14 @@ uses alloc, mem:
 		t.Fatal(err)
 	}
 	without, with := filepath.Join(dir, "plain"), filepath.Join(dir, "reports")
-	baseline := BuildOptions{Emit: EmitExe, Optimization: OptimizeRelease}
-	if _, err := BuildFileWithStatsOpt(path, without, "linux-x64", baseline); err != nil {
+	baseline := compiler.BuildOptions{Emit: compiler.EmitExe, Optimization: compiler.OptimizeRelease}
+	if _, err := compiler.BuildFileWithStatsOpt(path, without, "linux-x64", baseline); err != nil {
 		t.Fatal(err)
 	}
 	reporting := baseline
 	reporting.EmitMemoryReport = true
 	reporting.EmitBoundsReport = true
-	if _, err := BuildFileWithStatsOpt(path, with, "linux-x64", reporting); err != nil {
+	if _, err := compiler.BuildFileWithStatsOpt(path, with, "linux-x64", reporting); err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{".bounds.json", ".memory.json"} {

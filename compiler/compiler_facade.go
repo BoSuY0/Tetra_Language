@@ -2151,7 +2151,7 @@ func lowerMemoryStateForBuildWithSummaryCache(
 		); err != nil {
 			return nil, nil, err
 		}
-		if err := validation.ValidateBoundsForBuild(result.Program, state.PLIR, false); err != nil {
+		if err := validation.ValidateBoundsForBuild(result.Program, state.PLIR, false, nil); err != nil {
 			return nil, nil, err
 		}
 		cache := validation.BuildAllocationSummaryCache(result.Program, nil, nil)
@@ -2183,11 +2183,22 @@ func lowerMemoryStateForBuildWithSummaryCache(
 			bind = true
 		}
 	}
-	if err := validation.ValidateBoundsForBuild(result.Program, state.PLIR, bind); err != nil {
+	var protected map[string]bool
+	if bind && len(state.Plan.GuardedConsumeViewCFGV3) != 0 {
+		// The memory optimizer retains an exact copy of these functions.
+		// Verify their existing checks without adding optimization metadata.
+		protected = make(map[string]bool, len(state.Plan.GuardedConsumeViewCFGV3))
+		for _, row := range state.Plan.GuardedConsumeViewCFGV3 {
+			protected[row.Source.Function] = true
+		}
+	}
+	if err := validation.ValidateBoundsForBuild(
+		result.Program, state.PLIR, bind, protected,
+	); err != nil {
 		return nil, nil, err
 	}
 	if bind {
-		bindNativeNoAlias(checked, state.PLIR, result.Program)
+		bindNativeNoAlias(checked, state.PLIR, result.Program, protected)
 	}
 	return result, cache, nil
 }

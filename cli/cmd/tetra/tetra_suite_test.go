@@ -9778,8 +9778,7 @@ func TestDoctorCommandJSON(t *testing.T) {
 			sawRuntimeExports = true
 		}
 		if check.Name == "target metadata" && check.Status == "pass" &&
-			strings.Contains(check.Detail, "7 targets") &&
-			strings.Contains(check.Detail, "2 build-only") {
+			check.Detail == "9 targets, 4 build-only" {
 			sawTargetMetadata = true
 		}
 		if check.Name == "tooling commands" && check.Status == "pass" &&
@@ -15550,7 +15549,7 @@ func TestTargetsCommandJSON(t *testing.T) {
 		got.ExeExt != ".exe" ||
 		got.PointerWidthBits != 64 ||
 		got.RegisterWidthBits != 64 ||
-		!got.SupportsDebugInfo ||
+		got.SupportsDebugInfo ||
 		!got.SupportsReleaseOptimize {
 		t.Fatalf("windows-x64 metadata = %#v", got)
 	}

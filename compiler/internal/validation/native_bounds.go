@@ -8,7 +8,9 @@ import (
 // ValidateBoundsForBuild checks the same proofs as the report path without
 // retaining report rows. If bind is set, it records the validated IDs and
 // authorizes exact store sites. A failed check leaves the program unchanged.
-func ValidateBoundsForBuild(program *ir.IRProgram, proofs *plir.Program, bind bool) error {
+func ValidateBoundsForBuild(
+	program *ir.IRProgram, proofs *plir.Program, bind bool, protected map[string]bool,
+) error {
 	var wanted map[string]bool
 	want := func(name string) {
 		if wanted == nil {
@@ -36,6 +38,9 @@ func ValidateBoundsForBuild(program *ir.IRProgram, proofs *plir.Program, bind bo
 	var candidates []candidate
 	if bind {
 		for _, fn := range program.Funcs {
+			if protected[fn.Name] {
+				continue
+			}
 			for site := range fn.Instrs {
 				in := &fn.Instrs[site]
 				if !in.BoundsProven && in.ProofID != "" && isIndexStore(in.Kind) {
@@ -60,7 +65,7 @@ func ValidateBoundsForBuild(program *ir.IRProgram, proofs *plir.Program, bind bo
 		if _, err := validateBoundsUse(&check, guards[name], terms[name], uses[name]); err != nil {
 			return err
 		}
-		if bind && in.ProofID != check.ProofID {
+		if bind && !protected[name] && in.ProofID != check.ProofID {
 			binds = append(binds, binding{in, check.ProofID, in.BoundsProven})
 		}
 		return nil

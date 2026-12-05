@@ -198,16 +198,24 @@ func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.N
 	if len(homes) == 0 {
 		return nil
 	}
-	last := make([]int, len(body.Types))
+	type useRange struct{ first, last int }
+	uses := make([]useRange, len(body.Types))
+	record := func(v ssair.NativeValue, pos int) {
+		r := &uses[v]
+		if r.first == 0 || pos < r.first {
+			r.first = pos
+		}
+		r.last = max(r.last, pos)
+	}
 	for i, op := range body.Ops {
 		for _, v := range op.Uses {
-			last[v] = i + 1
+			record(v, i+1)
 		}
 	}
 	for _, b := range body.Blocks {
 		for _, edge := range b.Edges {
 			for _, v := range edge.Args {
-				last[v] = max(last[v], b.End+1)
+				record(v, b.End+1)
 			}
 		}
 	}
@@ -221,8 +229,9 @@ func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.N
 			case ir.IRStoreLocal:
 				slot, v := op.Encoding.Local, op.Uses[0]
 				if reg := homes[slot]; reg != "" {
-					if i > b.Start && last[v] <= b.End &&
-						(written[slot] == 0 || last[v] <= written[slot]) {
+					r := uses[v]
+					if i > b.Start && r.first > b.Start && r.last <= b.End &&
+						(written[slot] == 0 || r.last <= written[slot]) {
 						prev := &body.Ops[i-1]
 						if len(prev.Defs) == 1 && prev.Defs[0] == v && canWriteLocalRegister(prev) {
 							aliases[v] = reg
@@ -232,8 +241,9 @@ func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.N
 				}
 			case ir.IRLoadLocal:
 				slot, v := op.Encoding.Local, op.Defs[0]
-				if reg := homes[slot]; reg != "" && last[v] > i+1 && last[v] <= b.End &&
-					(written[slot] == 0 || last[v] <= written[slot]) {
+				r := uses[v]
+				if reg := homes[slot]; reg != "" && r.first > i+1 && r.last <= b.End &&
+					(written[slot] == 0 || r.last <= written[slot]) {
 					aliases[v] = reg
 				}
 			}

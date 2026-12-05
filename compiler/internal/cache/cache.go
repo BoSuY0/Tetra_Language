@@ -31,7 +31,7 @@ const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-
 	tobj.StructuredScopeObjectDigestV1 + "-" +
 	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
 	callabi.PrivacyCallABIContractDigestV1 + "-" +
-	semantics.FunctionContractSchemaV4 + "-tobj-v9-codegen-variant-emitted-isa-native-ssa")
+	semantics.FunctionContractSchemaV4 + "-tobj-v9-codegen-variant-emitted-isa-native-ssa-context")
 
 // CodegenCacheVariant is a validated discriminator for machine-code inputs
 // that are not represented by source, target, build tag, or object contracts.
@@ -334,6 +334,7 @@ func LoadCachedObject(
 		expectedMemoryLoweringDigest,
 		expectedRequirementProfile,
 		"",
+		false,
 	)
 }
 
@@ -378,6 +379,7 @@ func LoadCachedObjectForCodegenVariant(
 		expectedMemoryLoweringDigest,
 		expectedRequirementProfile,
 		variant.discriminator,
+		debugBuildTag(buildTag),
 	)
 }
 
@@ -388,11 +390,12 @@ func loadCachedObjectAtPath(
 	expectedMemoryLoweringDigest string,
 	expectedRequirementProfile tobj.ObjectRequirementProfileV1,
 	expectedCodegenCacheVariant string,
+	debug bool,
 ) (*tobj.Object, bool, error) {
 	var obj *tobj.Object
 	var err error
-	if capture.Active() {
-		var raw []byte
+	var raw []byte
+	if debug || capture.Active() {
 		raw, err = os.ReadFile(path)
 		if err == nil {
 			capture.Read(path, raw, nil)
@@ -450,6 +453,9 @@ func loadCachedObjectAtPath(
 		return nil, false, nil
 	}
 	if !objectRequirementProfileMatches(obj, expectedRequirementProfile) {
+		return nil, false, nil
+	}
+	if debug && !loadDebugSidecar(path, raw, obj) {
 		return nil, false, nil
 	}
 	return obj, true, nil
@@ -534,7 +540,7 @@ func StoreCachedObject(root, target, buildTag string, obj *tobj.Object) error {
 	if err != nil {
 		return err
 	}
-	return storeCachedObjectAtPath(path, obj)
+	return storeCachedObjectAtPath(path, obj, false)
 }
 
 // StoreCachedObjectForCodegenVariant stores an object under the exact codegen
@@ -589,7 +595,7 @@ func StoreCachedObjectForCodegenVariant(
 	if err != nil {
 		return err
 	}
-	return storeCachedObjectAtPath(path, obj)
+	return storeCachedObjectAtPath(path, obj, debugBuildTag(buildTag))
 }
 
 func codegenRequirementProfile(
@@ -614,7 +620,7 @@ func codegenRequirementProfile(
 	return tobj.NewObjectRequirementProfileV1(target, 0)
 }
 
-func storeCachedObjectAtPath(path string, obj *tobj.Object) error {
+func storeCachedObjectAtPath(path string, obj *tobj.Object, debug bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -631,6 +637,16 @@ func storeCachedObjectAtPath(path string, obj *tobj.Object) error {
 	if err := tobj.WriteObject(tmpPath, obj); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
+	}
+	if debug {
+		wire, err := os.ReadFile(tmpPath)
+		if err == nil {
+			err = storeDebugSidecar(path, wire, obj)
+		}
+		if err != nil {
+			_ = os.Remove(tmpPath)
+			return err
+		}
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)

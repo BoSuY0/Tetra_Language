@@ -1,4 +1,4 @@
-package compiler
+package compiler_test
 
 import (
 	"debug/dwarf"
@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"tetra_language/compiler"
 )
 
 func TestNativeDebugSourceAndFrame(t *testing.T) {
@@ -36,16 +38,16 @@ func main() -> Int:
 		name  string
 		debug bool
 		fixed bool
-		level OptimizationLevel
+		level compiler.OptimizationLevel
 	}{
-		{"pie", true, false, OptimizeNone},
-		{"optimized_fixed", true, true, OptimizeRelease},
-		{"stripped", false, false, OptimizeNone},
+		{"pie", true, false, compiler.OptimizeNone},
+		{"optimized_fixed", true, true, compiler.OptimizeRelease},
+		{"stripped", false, false, compiler.OptimizeNone},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output := filepath.Join(dir, tc.name)
-			_, err := BuildFileWithStatsOpt(path, output, "linux-x64", BuildOptions{
-				Emit: EmitExe, DebugInfo: tc.debug, NoPIE: tc.fixed, Optimization: tc.level,
+			_, err := compiler.BuildFileWithStatsOpt(path, output, "linux-x64", compiler.BuildOptions{
+				Emit: compiler.EmitExe, DebugInfo: tc.debug, NoPIE: tc.fixed, Optimization: tc.level,
 			})
 			if err != nil {
 				t.Fatal(err)

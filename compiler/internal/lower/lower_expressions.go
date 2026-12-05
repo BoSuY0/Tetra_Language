@@ -5414,7 +5414,7 @@ func (l *lowerer) lowerFunctionTempRegionCopyLet(
 		loadKind,
 		storeKind,
 		copyLoopBoundsProofID(name, call.At),
-		pos,
+		call.At,
 	)
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: dstPtr, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: dstLen, Pos: pos})
@@ -5592,7 +5592,7 @@ func (l *lowerer) lowerStackCopyLet(
 		loadKind,
 		storeKind,
 		copyLoopBoundsProofID(name, call.At),
-		pos,
+		call.At,
 	)
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: dstPtr, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: dstLen, Pos: pos})

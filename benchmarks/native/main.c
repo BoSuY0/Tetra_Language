@@ -64,32 +64,33 @@ static uint64_t matrix(uint32_t repeats, uint32_t state) {
 }
 
 static bool json_array(const uint8_t *p, size_t n, uint64_t *digest) {
-    int state = 0, value = 0;
-    bool negative = false;
+    int state = 0, value = 0, sign = 1;
+    const uint64_t whitespace = UINT64_C(0x100002600);
     for (size_t i = 0; i < n; ++i) {
         uint8_t byte = p[i];
         uint32_t digit = (uint32_t)byte - '0';
-        if (state == 4 && digit <= 9) {
-            if (value == 0) return false;
-            value = value * 10 + (int)digit;
-            if (value > 999999) return false;
-            continue;
-        }
         if (state == 4) {
-            int number = negative ? -value : value;
-            *digest = (*digest * UINT64_C(1099511628211)) ^ (uint64_t)(number + 999999);
+            if (digit <= 9) {
+                if (value == 0) return false;
+                value = value * 10 + (int)digit;
+                if (value > 999999) return false;
+                continue;
+            }
+            *digest = (*digest * UINT64_C(1099511628211)) ^ (uint64_t)(sign * value + 999999);
+            sign = 1;
             state = 5;
         }
-        if (byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r') {
-            if (state == 3) return false;
+        if (byte <= 32) {
+            if (((whitespace >> byte) & 1) == 0 || state == 3) return false;
             continue;
         }
         if (state == 0 && byte == '[') state = 1;
         else if ((state == 1 || state == 5) && byte == ']') state = 6;
         else if (state == 5 && byte == ',') state = 2;
-        else if ((state == 1 || state == 2) && byte == '-') state = 3;
-        else if (state >= 1 && state <= 3 && digit <= 9) {
-            negative = state == 3;
+        else if ((state == 1 || state == 2) && byte == '-') {
+            state = 3;
+            sign = -1;
+        } else if (state >= 1 && state <= 3 && digit <= 9) {
             value = (int)digit;
             state = 4;
         } else return false;
