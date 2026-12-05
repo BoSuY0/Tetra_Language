@@ -646,7 +646,7 @@ exit 0
 		t.Fatalf("default target did not enable the Go result cache:\n%s", rawLog)
 	}
 
-	const cgoPrefix = "test ./compiler ./compiler/tests/memory -run ^("
+	const cgoPrefix = "test ./compiler/tests/memory -run ^("
 	if len(cgoCalls) != 1 || !strings.HasPrefix(cgoCalls[0], cgoPrefix) {
 		t.Fatalf("want one CGO_ENABLED=1 call %q...; calls:\n%s", cgoPrefix, rawLog)
 	}
@@ -654,25 +654,31 @@ exit 0
 	if !ok {
 		t.Fatalf("cgo refusal call has no anchored -run pattern: %s", cgoCalls[0])
 	}
+	required := []string{
+		"TestAutoIslandClosedSourceRouteV2Native",
+		"TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal",
+		"TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal",
+	}
+	if pattern != strings.Join(required, "|") {
+		t.Fatalf("wrong standalone cgo refusal roster: %s", pattern)
+	}
 	// A renamed test would leave the -run pattern matching nothing, which go
 	// test reports as a pass.
 	var sources strings.Builder
-	for _, dir := range []string{"compiler", filepath.Join("compiler", "tests", "memory")} {
-		paths, err := filepath.Glob(filepath.Join(repoRoot(t), dir, "*_test.go"))
+	paths, err := filepath.Glob(filepath.Join(repoRoot(t), "compiler/tests/memory/*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, path := range paths {
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sources.Write(raw)
-		}
+		sources.Write(raw)
 	}
-	for _, name := range strings.Split(pattern, "|") {
+	for _, name := range required {
 		if !strings.Contains(sources.String(), "\nfunc "+name+"(t *testing.T) {") {
-			t.Fatalf("cgo refusal test %s is not in ./compiler or ./compiler/tests/memory", name)
+			t.Fatalf("cgo refusal test %s is not in ./compiler/tests/memory", name)
 		}
 	}
 	undoLog := filepath.Join(root, "go-undo.log")

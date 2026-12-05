@@ -23,9 +23,27 @@ uses alloc, islands, mem:
 `
 
 func TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal(t *testing.T) {
+	checkStandaloneStaticV2CGORefusal(t, "u8", compiler.MemoryRuntimeAuto)
+	for _, element := range []string{"u8", "u16", "i32", "bool"} {
+		if element != "u8" {
+			t.Run(element+"/auto", func(t *testing.T) {
+				checkStandaloneStaticV2CGORefusal(t, element, compiler.MemoryRuntimeAuto)
+			})
+		}
+		t.Run(element+"/explicit", func(t *testing.T) {
+			checkStandaloneStaticV2CGORefusal(t, element, compiler.MemoryRuntimeV2)
+		})
+	}
+}
+
+func checkStandaloneStaticV2CGORefusal(
+	t *testing.T, element string, policy compiler.MemoryRuntimePolicy,
+) {
+	t.Helper()
 	root := t.TempDir()
 	entry := filepath.Join(root, "main.tetra")
-	if err := os.WriteFile(entry, []byte(standaloneStaticV2CGORefusalSource), 0o600); err != nil {
+	source := strings.ReplaceAll(standaloneStaticV2CGORefusalSource, "u8", element)
+	if err := os.WriteFile(entry, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const wantRefusal = "RTM1011 unsupported_target_privilege: standalone static V2 requires " +
@@ -45,11 +63,14 @@ func TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			opt := compiler.BuildOptions{
+				Jobs: 1, Emit: compiler.EmitExe, MemoryRuntimePolicy: policy,
+			}
 			_, err := compiler.BuildFileWithStatsOpt(
-				entry, output, "linux-x64", compiler.BuildOptions{Jobs: 1, Emit: compiler.EmitExe},
+				entry, output, "linux-x64", opt,
 			)
 			if err == nil || !strings.Contains(err.Error(), wantRefusal) {
-				t.Fatalf("Auto closed Island did not reach the cgo admission gate: %v", err)
+				t.Fatalf("closed Island did not reach the cgo admission gate: %v", err)
 			}
 			got, readErr := os.ReadFile(output)
 			if test.existing {

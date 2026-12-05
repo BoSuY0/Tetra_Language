@@ -58,6 +58,25 @@ func TestStandaloneStaticV2ClosureBindsActualWorkspaceAndDecoderSource(t *testin
 			t.Errorf("closure omitted %s", name)
 		}
 	}
+	embeddedObjects := map[string]bool{
+		"surface_host_v2_linux_x64.o":   false,
+		"surface_v2_assets_linux_x64.o": false,
+		"surface_v2_text_linux_x64.o":   false,
+		"surface_v2_vulkan_linux_x64.o": false,
+	}
+	for _, record := range closure.LinkerRecords {
+		const prefix = "repo/compiler/internal/buildnative/embedded/"
+		name, ok := strings.CutPrefix(record.Path, prefix)
+		if _, expected := embeddedObjects[name]; ok && expected {
+			embeddedObjects[name] = record.Kind == 3 && record.Bytes > 0 &&
+				record.Digest != ([32]byte{})
+		}
+	}
+	for name, found := range embeddedObjects {
+		if !found {
+			t.Errorf("linker closure omitted embedded object %s", name)
+		}
+	}
 	if closure.BuildRecord.Digest == ([32]byte{}) || len(closure.ModuleRecords) < 100 {
 		t.Fatal("module graph or build settings were not captured")
 	}

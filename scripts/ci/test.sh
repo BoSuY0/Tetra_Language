@@ -39,8 +39,7 @@ CGO_ENABLED=0 and GOAMD64=v1, the toolchain that runtime object trust accepts:
 - Go tests for the root, compiler, CLI, and tools modules, sharded by default
 - TETRA_GO_SHARDS=0 selects the unsharded Go tests
 - --fresh runs the tests without the Go result cache; TETRA_TEST_FRESH=1 does the same
-- the cgo refusal tests of ./compiler and ./compiler/tests/memory, with
-  CGO_ENABLED=1
+- the cgo refusal tests of ./compiler/tests/memory, with CGO_ENABLED=1
 - Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
   checked against the release validator's required result list
 
@@ -133,22 +132,31 @@ export GOTELEMETRY=off
 mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$TMPDIR"
 
 gofmt_bin="$(go env GOROOT)/bin/gofmt"
+format_inputs() {
+  while IFS= read -r -d '' path; do
+    # The object generators format these declarations before writing them.
+    case "${path#./}" in
+      compiler/internal/buildnative/surface_host_v2_linux_object_generated.go | \
+      compiler/internal/buildnative/surface_v2_text_object_generated.go | \
+      compiler/internal/buildnative/surface_v2_assets_object_generated.go | \
+      compiler/internal/buildnative/surface_v2_vulkan_object_generated.go) continue ;;
+    esac
+    if [[ -f "$path" ]]; then
+      printf '%s\0' "$path"
+    fi
+  done
+}
+
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   unformatted="$(
     git ls-files -z --cached --others --exclude-standard '*.go' |
-      while IFS= read -r -d '' path; do
-        if [[ -f "$path" ]]; then
-          printf '%s\0' "$path"
-        fi
-      done |
+      format_inputs |
       xargs -0 "$gofmt_bin" -l
   )"
 else
   unformatted="$(
-    find . -name '*.go' \
-      -not -path './.gocache/*' \
-      -not -path './.cache/*' \
-      -print0 |
+    find . \( -path './.gocache' -o -path './.cache' \) -prune -o -name '*.go' -print0 |
+      format_inputs |
       xargs -0 "$gofmt_bin" -l
   )"
 fi
@@ -273,18 +281,17 @@ run_linux_native_report() {
 
 # check_cgo_refusal runs, with cgo on, the tests that prove a cgo build of the
 # standalone static V2 runtime is refused before it writes an output. The main
-# run builds without cgo, so build tags leave two of these tests out and the
-# other two take their no-cgo branch.
+# run builds without cgo. The memory package covers the typed cgo refusal
+# matrix without building the compiler's root test package a second time.
 check_cgo_refusal() {
-  local tests='^(TestAutoIslandStandaloneRunsNatively'
-  tests+='|TestAutoIslandClosedSourceRouteV2Native'
+  local tests='TestAutoIslandClosedSourceRouteV2Native'
   tests+='|TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal'
-  tests+='|TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal)$'
+  tests+='|TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal'
   if [[ -n "$nested_tool" ]]; then
     local output="$nested_scratch/cgo-results.jsonl"
     local platform fd code=0
     local argv=(go test -json ./compiler ./compiler/tests/memory
-      -run "$tests" -count=1 -timeout=10m)
+      -run "^(TestAutoIslandStandaloneRunsNatively|$tests)$" -count=1 -timeout=10m)
     platform="$(CGO_ENABLED=1 go env GOOS GOARCH CGO_ENABLED)" || platform=""
     if ! exec {fd}>"$output"; then
       return 2
@@ -297,8 +304,8 @@ check_cgo_refusal() {
     fi
     return "$code"
   fi
-  CGO_ENABLED=1 go test ./compiler ./compiler/tests/memory \
-    -run "$tests" \
+  CGO_ENABLED=1 go test ./compiler/tests/memory \
+    -run "^($tests)$" \
     "${test_count[@]}" \
     -timeout=10m
 }
