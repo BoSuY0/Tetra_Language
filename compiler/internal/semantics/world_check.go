@@ -92,10 +92,14 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	world = activeWorld
+	freestanding := opt.TargetTriple == "x86_64-freestanding" ||
+		opt.TargetTriple == "i386-freestanding"
 	for _, file := range world.Files {
-		if len(file.GlobalAssembly) != 0 && opt.TargetTriple != "x86_64-freestanding" &&
-			opt.TargetTriple != "i386-freestanding" {
+		if len(file.GlobalAssembly) != 0 && !freestanding {
 			return nil, fmt.Errorf("%s: global_asm requires a freestanding x86 target", file.Path)
+		}
+		if err := checkDriverDeclarations(file, opt.TargetTriple, freestanding); err != nil {
+			return nil, err
 		}
 	}
 	if err := prepareTypeAliases(world); err != nil {

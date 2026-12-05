@@ -4236,6 +4236,7 @@ func lowerCheckedFuncWithOptions(
 	}
 	return ir.IRFunc{
 		Name:                   fn.Name,
+		Driver:                 fn.Decl.Driver,
 		ExportName:             fn.Decl.ExportName,
 		ExportABI:              exportABI,
 		ParamSlots:             paramSlots,

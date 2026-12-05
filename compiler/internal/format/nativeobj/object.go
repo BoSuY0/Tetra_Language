@@ -24,6 +24,9 @@ type section struct {
 	bytes []byte
 	size  uint32
 	align uint32
+	name  string
+	kind  uint16
+	keep  bool
 }
 
 type symbol struct {
@@ -32,6 +35,8 @@ type symbol struct {
 	value   uint32
 	local   bool
 	hidden  bool
+	weak    bool
+	size    uint32
 }
 
 type fixupKind uint8
@@ -52,7 +57,7 @@ type fixup struct {
 }
 
 type object struct {
-	sections [sectionCount]section
+	sections []section
 	symbols  []symbol
 	seen     map[string]symbol
 	fixups   []fixup
@@ -97,7 +102,7 @@ func MarshalUnits(target string, sources []*tobj.Object) ([]byte, error) {
 }
 
 func collectUnits(target string, sources []*tobj.Object) (*object, error) {
-	out := &object{seen: make(map[string]symbol)}
+	out := newObject()
 	for i, src := range sources {
 		if src == nil || src.Target != target {
 			return nil, fmt.Errorf("input %d does not match native object target %s", i+1, target)
@@ -117,13 +122,24 @@ func collectUnits(target string, sources []*tobj.Object) (*object, error) {
 }
 
 func (o *object) addUnit(unit *object, index int) error {
-	var bases [sectionCount]uint32
-	for i := textSection; i <= bssSection; i++ {
-		s := &o.sections[i]
+	bases := make([]uint32, len(unit.sections))
+	sections := make([]uint16, len(unit.sections))
+	for i := 1; i < len(unit.sections); i++ {
 		other := unit.sections[i]
+		n, err := o.sectionIndex(other.name, other.kind, other.keep)
+		if err != nil {
+			return err
+		}
+		sections[i] = n
+		s := &o.sections[n]
 		base := paddedOffset(s.size, other.align)
-		if i != bssSection {
+		if other.kind != bssSection {
 			s.bytes = append(s.bytes, make([]byte, int(base-s.size))...)
+			if other.kind == textSection {
+				for p := s.size; p < base; p++ {
+					s.bytes[p] = 0x90 // nop
+				}
+			}
 			s.bytes = append(s.bytes, other.bytes...)
 		}
 		bases[i], s.size, s.align = base, base+other.size, max(s.align, other.align)
@@ -134,12 +150,13 @@ func (o *object) addUnit(unit *object, index int) error {
 			s.name = localName(s)
 		}
 		s.value += bases[s.section]
+		s.section = sections[s.section]
 		old, duplicate := o.seen[s.name]
 		if !duplicate {
 			o.addSymbol(s)
-		} else if old.section != undefined && s.section != undefined {
+		} else if old.section != undefined && s.section != undefined && !old.weak && !s.weak {
 			return fmt.Errorf("duplicate symbol definition %q", s.name)
-		} else if old.section == undefined && s.section != undefined {
+		} else if s.section != undefined && (old.section == undefined || old.weak && !s.weak) {
 			o.seen[s.name] = s
 		}
 	}
@@ -148,6 +165,7 @@ func (o *object) addUnit(unit *object, index int) error {
 			f.target = localName(target)
 		}
 		f.at += bases[f.section]
+		f.section = sections[f.section]
 		o.fixups = append(o.fixups, f)
 	}
 	// Keep insertion order while replacing declarations with definitions.
@@ -166,11 +184,16 @@ func collectObject(src *tobj.Object) (*object, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := &object{seen: make(map[string]symbol)}
-	o.sections[textSection] = section{slices.Clone(src.Code), uint32(len(src.Code)), 16}
-	o.sections[readOnlySection] = section{src.RData, uint32(len(src.RData)), uint32(rdataAlign)}
-	o.sections[dataSection] = section{slices.Clone(src.Data), uint32(len(src.Data)), 16}
-	o.sections[bssSection] = section{nil, src.BSSBytes, uint32(bssAlign)}
+	o := newObject()
+	put := func(i int, bytes []byte, size uint32, align uint32) {
+		s := &o.sections[i]
+		s.bytes, s.size, s.align = bytes, size, align
+	}
+	put(textSection, slices.Clone(src.Code), uint32(len(src.Code)), 16)
+	put(readOnlySection, src.RData, uint32(len(src.RData)), uint32(rdataAlign))
+	put(dataSection, slices.Clone(src.Data), uint32(len(src.Data)), 16)
+	put(bssSection, nil, src.BSSBytes, uint32(bssAlign))
+	funcSizes := textSymbolSizes(src)
 	for _, s := range src.Symbols {
 		if s.Name == "" || s.Section < tobj.SymbolSectionCodeV1 ||
 			s.Section > tobj.SymbolSectionDataV1 || strings.IndexByte(s.Name, 0) >= 0 {
@@ -179,8 +202,13 @@ func collectObject(src *tobj.Object) (*object, error) {
 		sym := symbol{
 			name: PrivateName(s.Name), section: uint16(s.Section), value: s.Offset, hidden: true,
 		}
+		layout := src.NativeLayout[s.Name]
+		sym.size, sym.weak = layout.Size, layout.Weak
+		if s.Section == tobj.SymbolSectionCodeV1 {
+			sym.size = funcSizes[s.Offset]
+		}
 		if s.NativeExport {
-			if s.Section != tobj.SymbolSectionCodeV1 || !tobj.ValidCLinkName(s.Name) {
+			if !tobj.ValidCLinkName(s.Name) {
 				return nil, fmt.Errorf("invalid C export %q", s.Name)
 			}
 			sym.name, sym.hidden = s.Name, false
@@ -196,6 +224,11 @@ func collectObject(src *tobj.Object) (*object, error) {
 	for _, r := range src.Relocs {
 		if err := o.collectFixup(src.Target, r); err != nil {
 			return nil, fmt.Errorf("native object %q: %w", src.Module, err)
+		}
+	}
+	if len(src.NativeLayout) != 0 {
+		if err := o.applyNativePlacements(src); err != nil {
+			return nil, err
 		}
 	}
 	return o, nil

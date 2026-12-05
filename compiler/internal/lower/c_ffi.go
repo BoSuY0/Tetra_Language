@@ -15,7 +15,8 @@ func cExportABI(
 	fn semantics.CheckedFunc, sig semantics.FuncSig, types map[string]*semantics.TypeInfo,
 	target string, params, returns int,
 ) (*ir.CCallABI, error) {
-	if fn.Decl.ExportName == "" || strings.HasPrefix(fn.Decl.ExportName, "__tetra_") ||
+	if fn.Decl.ExportName == "" || fn.Decl.Driver.Interrupt || fn.Decl.Driver.Naked ||
+		strings.HasPrefix(fn.Decl.ExportName, "__tetra_") ||
 		!ctarget.HasNativeCABI(target) {
 		return nil, nil
 	}

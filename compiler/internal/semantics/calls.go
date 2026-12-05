@@ -59,6 +59,9 @@ func checkCallExprWithEffects(
 		if state == nil || !state.inUnsafe() {
 			return "", regionNone, effectDiagnosticf(e.At, "asm requires an unsafe block")
 		}
+		if caller, ok := currentCallerSignature(effects, funcs); ok && caller.HasRealtime {
+			return "", regionNone, effectDiagnosticf(e.At, "realtime functions cannot use inline asm")
+		}
 		return "void", regionNone, checkAssembly(e, locals, types, scalarCheck)
 	}
 	if spec, ok := DeviceIntrinsic(e.Name); ok {

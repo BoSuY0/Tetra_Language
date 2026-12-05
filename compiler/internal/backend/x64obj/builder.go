@@ -151,12 +151,15 @@ func buildObjectWithDataPrefixV3(
 		funcOffsets[fn.Name] = len(e.Buf)
 		symbolOffsets[fn.Name] = len(e.Buf)
 		symbolSigs[fn.Name] = fn
-		if fn.ExportName != "" && fn.ExportABI == nil {
+		if fn.ExportName != "" && fn.ExportABI == nil && !fn.Driver.Interrupt {
 			if _, exists := symbolOffsets[fn.ExportName]; exists {
 				return nil, fmt.Errorf("duplicate exported symbol '%s'", fn.ExportName)
 			}
 			symbolOffsets[fn.ExportName] = len(e.Buf)
 			symbolSigs[fn.ExportName] = fn
+			if opt.Freestanding {
+				cExports[fn.ExportName] = struct{}{}
+			}
 		}
 		if err := emit(e, fn, &dataBlobs, &leaPatches, &callPatches, importPatchesPtr, opt); err != nil {
 			return nil, err
@@ -168,10 +171,11 @@ func buildObjectWithDataPrefixV3(
 		}
 	}
 	for _, fn := range funcs {
-		if fn.ExportABI == nil {
+		if fn.ExportABI == nil && !fn.Driver.Interrupt {
 			continue
 		}
-		if !tobj.ValidCLinkName(fn.ExportName) || fn.ExportABI.Indirect || fn.ExportABI.Variadic {
+		if !tobj.ValidCLinkName(fn.ExportName) ||
+			fn.ExportABI != nil && (fn.ExportABI.Indirect || fn.ExportABI.Variadic) {
 			return nil, fmt.Errorf("invalid C export %q", fn.ExportName)
 		}
 		if _, exists := cExports[fn.ExportName]; exists {
@@ -185,6 +189,7 @@ func buildObjectWithDataPrefixV3(
 		symbolSigs[fn.ExportName] = fn
 		adapter := ir.IRFunc{
 			Name: fn.ExportName, CExportTarget: fn.Name, ExportABI: fn.ExportABI,
+			Driver:     fn.Driver,
 			ParamSlots: fn.ParamSlots, LocalSlots: fn.ParamSlots, ReturnSlots: fn.ReturnSlots,
 		}
 		if err := emit(e, adapter, &dataBlobs, &leaPatches, &callPatches, importPatchesPtr,
@@ -241,7 +246,7 @@ func buildObjectWithDataPrefixV3(
 			} else {
 				relocKind = tobj.RelocFuncAddrAbs64
 			}
-		} else if target, ok := funcOffsets[patch.Name]; ok &&
+		} else if target, ok := funcOffsets[patch.Name]; ok && !opt.Freestanding &&
 			(patch.Kind == PatchCallRel32 || patch.Kind == PatchFuncAddrRel32) {
 			if err := x64.PatchRel32(code, patch.At, target); err != nil {
 				return nil, err

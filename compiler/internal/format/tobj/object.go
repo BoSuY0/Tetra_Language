@@ -62,6 +62,17 @@ type Object struct {
 	BSSAlign uint32
 	Symbols  []Symbol
 	Relocs   []Reloc
+	// NativeLayout is used by the ELF writer before TOBJ serialization.
+	NativeLayout map[string]NativePlacement `json:"-"`
+}
+
+type NativePlacement struct {
+	Section  string
+	Align    uint32
+	Size     uint32
+	Weak     bool
+	Retain   bool
+	ReadOnly bool
 }
 
 // SectionAlignmentDefault applies when an object declares no alignment for

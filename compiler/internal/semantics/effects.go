@@ -717,6 +717,11 @@ func validateFunctionPolicyClauses(
 		return err
 	}
 	declaredEffects := effectSet(effects)
+	if fn.Driver.Interrupt {
+		// An interrupt handler may use the checked, single-access device
+		// intrinsics. Its declaration still carries the MMIO effect.
+		delete(declaredEffects, "mmio")
+	}
 	hasEffect := func(name string) bool {
 		_, ok := declaredEffects[name]
 		return ok

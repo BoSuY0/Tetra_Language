@@ -37,6 +37,7 @@ func RejectSynchronousAsyncFallbackV1(target string, fn IRFunc) error {
 
 type IRFunc struct {
 	Name                    string
+	Driver                  frontend.DriverAttributes `json:",omitzero"`
 	ExportName              string
 	ExportABI               *CCallABI `json:",omitempty"`
 	CExportTarget           string    `json:",omitempty"`

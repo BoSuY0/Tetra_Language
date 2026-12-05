@@ -286,6 +286,11 @@ func emitFunc(
 	opt x64.CodegenOptions,
 	scalarTrapReturnedDataIndex int,
 ) error {
+	if fn.Driver.Naked {
+		code, err := x86assembly.Naked(fn, 32)
+		e.emit(code...)
+		return err
+	}
 	if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 		return fmt.Errorf("x86 backend: function '%s' has invalid slots", fn.Name)
 	}

@@ -97,6 +97,7 @@ type GlobalDecl struct {
 	Const   bool
 	Public  bool
 	Init    Expr
+	Driver  DriverAttributes `json:",omitzero"`
 }
 
 type FuncDecl struct {
@@ -106,6 +107,7 @@ type FuncDecl struct {
 	Variadic             bool   `json:",omitempty"`
 	ExportName           string
 	SurfaceTextIntrinsic string
+	Driver               DriverAttributes `json:",omitzero"`
 	Public               bool
 	Synthetic            bool
 	Closure              bool
@@ -2862,7 +2864,33 @@ func (p *parser) parseFile() (*FileAST, error) {
 			}
 			file.Globals = append(file.Globals, glob)
 			continue
-		case TokenAt, TokenFn, TokenFun, TokenAsync:
+		case TokenAt:
+			attrs, err := p.parseDeclarationAttributes()
+			if err != nil {
+				return nil, err
+			}
+			if p.cur.typ == TokenVar || p.cur.typ == TokenVal || p.cur.typ == TokenConst {
+				if seenFunc || seenActor || attrs.export != "" || attrs.surface != "" ||
+					attrs.driver.Naked || attrs.driver.Interrupt || attrs.driver.Inline != "" ||
+					attrs.driver.Cold {
+					return nil, diagnosticErrorf(p.cur.pos, "invalid attributes on a global")
+				}
+				seenGlobal = true
+				glob, err := p.parseGlobalDecl(public)
+				if err != nil {
+					return nil, err
+				}
+				glob.Driver = attrs.driver
+				file.Globals = append(file.Globals, glob)
+				continue
+			}
+			seenFunc = true
+			fn, err := p.parseAttributedFunc(public, *attrs)
+			if err != nil {
+				return nil, err
+			}
+			file.Funcs = append(file.Funcs, fn)
+		case TokenFn, TokenFun, TokenAsync:
 			seenFunc = true
 			fn, err := p.parseFuncDecl(public)
 			if err != nil {
@@ -3789,9 +3817,14 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 	return view, nil
 }
 
-func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
-	exportName := ""
-	surfaceTextIntrinsic := ""
+type declarationAttributes struct {
+	export, surface string
+	driver          DriverAttributes
+}
+
+func (p *parser) parseDeclarationAttributes() (*declarationAttributes, error) {
+	attrs := &declarationAttributes{}
+	seen := make(map[string]bool)
 	for p.cur.typ == TokenAt {
 		attrTok := p.cur
 		if err := p.next(); err != nil {
@@ -3802,11 +3835,17 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 			return nil, err
 		}
 		if nameTok.lit != "export" && nameTok.lit != "surface_text_intrinsic" {
-			return nil, diagnosticErrorf(
-				attrTok.pos,
-				"unknown attribute '@%s'",
-				nameTok.lit,
-			)
+			if seen[nameTok.lit] {
+				return nil, diagnosticErrorf(attrTok.pos, "duplicate @%s attribute", nameTok.lit)
+			}
+			seen[nameTok.lit] = true
+			if err := p.parseDriverAttribute(nameTok, &attrs.driver); err != nil {
+				return nil, err
+			}
+			if err := p.consumeOptionalSemicolon(); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if _, err := p.expect(TokenLParen); err != nil {
 			return nil, err
@@ -3823,12 +3862,12 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 			return nil, diagnosticErrorf(valTok.pos, "@%s name must not be empty", nameTok.lit)
 		}
 		if nameTok.lit == "export" {
-			if exportName != "" {
+			if attrs.export != "" {
 				return nil, diagnosticErrorf(attrTok.pos, "duplicate @export attribute")
 			}
-			exportName = attributeValue
+			attrs.export = attributeValue
 		} else {
-			if surfaceTextIntrinsic != "" {
+			if attrs.surface != "" {
 				return nil, diagnosticCodeErrorf(
 					DiagnosticCodeSurfaceTextSealedV1,
 					attrTok.pos,
@@ -3843,12 +3882,25 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 					attributeValue,
 				)
 			}
-			surfaceTextIntrinsic = attributeValue
+			attrs.surface = attributeValue
 		}
 		if err := p.consumeOptionalSemicolon(); err != nil {
 			return nil, err
 		}
 	}
+	return attrs, nil
+}
+
+func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
+	attrs, err := p.parseDeclarationAttributes()
+	if err != nil {
+		return nil, err
+	}
+	return p.parseAttributedFunc(public, *attrs)
+}
+
+func (p *parser) parseAttributedFunc(public bool, attrs declarationAttributes) (*FuncDecl, error) {
+	exportName, surfaceTextIntrinsic := attrs.export, attrs.surface
 	if p.cur.typ == TokenPub {
 		if surfaceTextIntrinsic == "" || public {
 			return nil, diagnosticErrorf(p.cur.pos, "unexpected pub after function attribute")
@@ -3877,6 +3929,15 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	nameTok, err := p.expect(TokenIdent)
 	if err != nil {
 		return nil, err
+	}
+	if attrs.driver.NoMangle || attrs.driver.LinkName != "" {
+		if exportName != "" || attrs.driver.NoMangle && attrs.driver.LinkName != "" {
+			return nil, diagnosticErrorf(nameTok.pos, "choose one export or link name attribute")
+		}
+		exportName = attrs.driver.SymbolName(nameTok.lit)
+	}
+	if (attrs.driver.Interrupt || attrs.driver.Weak) && exportName == "" {
+		exportName = nameTok.lit
 	}
 	typeParams, typeParamBounds, err := p.parseTypeParamsWithBounds(true)
 	if err != nil {
@@ -3978,6 +4039,7 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 		Name:                 nameTok.lit,
 		ExportName:           exportName,
 		SurfaceTextIntrinsic: surfaceTextIntrinsic,
+		Driver:               attrs.driver,
 		Public:               public,
 		Async:                async,
 		TypeParams:           typeParams,

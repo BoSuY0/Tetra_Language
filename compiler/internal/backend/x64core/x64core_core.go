@@ -739,6 +739,14 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if _, err := opt.EffectiveTargetFeatures(); err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
 		}
+		if fn.CExportTarget != "" && fn.Driver.Interrupt {
+			return emitInterrupt(e, abi, fn, callPatches)
+		}
+		if fn.Driver.Naked {
+			code, err := x86assembly.Naked(fn, 64)
+			e.Emit(code...)
+			return err
+		}
 		program, err := plir.NativeFromLegalized(fn)
 		if err != nil {
 			return err

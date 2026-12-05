@@ -1513,6 +1513,10 @@ func (s *inlineSmallPureState) notInlined(
 
 func analyzeInlineCandidate(fn ir.IRFunc) inlineCandidate {
 	candidate := inlineCandidate{fn: fn}
+	if fn.Driver.Inline == "never" || fn.Driver.Naked || fn.Driver.Interrupt {
+		candidate.reason = "inline_attribute"
+		return candidate
+	}
 	if inlineFunctionHasReleaseAuthorityV1(fn) {
 		candidate.reason = "release_authority"
 		return candidate
@@ -1529,7 +1533,7 @@ func analyzeInlineCandidate(fn ir.IRFunc) inlineCandidate {
 		candidate.reason = "control_flow"
 		return candidate
 	}
-	if len(fn.Instrs)-1 > inlineSmallPureMaxBodyInstrs {
+	if fn.Driver.Inline != "always" && len(fn.Instrs)-1 > inlineSmallPureMaxBodyInstrs {
 		candidate.reason = "not_small"
 		return candidate
 	}
@@ -1585,6 +1589,10 @@ func analyzeInlineWrapperCandidate(
 	candidates map[string]inlineCandidate,
 ) (inlineCandidate, bool) {
 	candidate := inlineCandidate{fn: fn}
+	if fn.Driver.Inline == "never" || fn.Driver.Naked || fn.Driver.Interrupt {
+		candidate.reason = "inline_attribute"
+		return candidate, false
+	}
 	if inlineFunctionHasReleaseAuthorityV1(fn) {
 		candidate.reason = "release_authority"
 		return candidate, false

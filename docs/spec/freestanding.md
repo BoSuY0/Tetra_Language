@@ -68,3 +68,25 @@ Use `core.memory_barrier_read()`, `core.memory_barrier_write()`, or
 `core.memory_barrier_full()` for x86 hardware fences. `core.compiler_fence()`
 orders compiler operations without emitting an instruction. `core.cpu_relax()`
 uses `pause`. The caller must arrange the hardware memory mapping and alignment.
+
+## Driver symbols and interrupt handlers
+
+`@section("name")` places a function or global in an ELF section.
+`@align(N)` sets a power-of-two alignment in bytes. `@used` retains the
+section at link time, and `@weak` declares a replaceable ELF symbol.
+`@no_mangle` publishes the declaration name. `@link_name("name")` supplies
+an explicit link name. `@cold` groups code in `.text.unlikely`.
+`@inline(never)` blocks inlining. `@inline(always)` requires the inliner to
+expand each direct Tetra call; the build reports a call it cannot expand.
+
+A `@naked` function has one operand-free `asm` statement. Its author owns
+registers, the stack, and return control. Use `global_asm` if the routine
+needs assembly relocations.
+
+A freestanding x86-64 `@interrupt` function returns `void` and takes a
+`*const InterruptStackFrame`. Declare the frame as five consecutive `u64`
+fields: instruction pointer, code segment, flags, stack pointer, and stack
+segment. Add a second `u64` parameter only for a vector that pushes an error
+code. Use `noalloc noblock realtime`. The compiler saves the integer registers
+and returns with `iretq`. Install the exported symbol in the interrupt table;
+do not call it as a function.
