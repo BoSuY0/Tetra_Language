@@ -4462,7 +4462,7 @@ func irScalarKindsForTypeV1(
 	}
 	out := make([]ir.IRScalarKindV1, info.SlotCount)
 	switch info.Kind {
-	case semantics.TypeI64:
+	case semantics.TypeI64, semantics.TypeU64, semantics.TypeF64:
 		out[0] = ir.IRScalarI64V1
 		return out
 	case semantics.TypeU32:
@@ -12844,6 +12844,9 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 // 1.6 KB, so the verifier must not copy one per question it asks.
 func stackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) {
 	switch instr.Kind {
+	case ir.IRScalar:
+		info, err := ir.DecodeScalar(instr)
+		return info.Operands, 1, err == nil
 	case ir.IRWrite:
 		return 2, 0, true
 	case ir.IRStrLit:

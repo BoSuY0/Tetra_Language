@@ -252,7 +252,7 @@ func actorTransferRowForPayload(
 		"",
 	)
 	switch reportTypeKind(payloadType, types) {
-	case semantics.TypeI32, semantics.TypeU8, semantics.TypeBool:
+	case semantics.TypeI32, semantics.TypeU8, semantics.TypeU16, semantics.TypeBool:
 		base.Ownership = "copy"
 		base.TransferMode = "copy"
 		base.RuntimePath = "actor_mailbox_value_slot"

@@ -567,7 +567,7 @@ func enumFieldScalarTypeV13(name string, types map[string]*TypeInfo) bool {
 	}
 	if info := types[name]; info != nil {
 		switch info.Kind {
-		case TypeI32, TypeI64, TypeU8, TypeU32, TypeBool:
+		case TypeI32, TypeI64, TypeU8, TypeU16, TypeU32, TypeBool:
 		default:
 			return false
 		}

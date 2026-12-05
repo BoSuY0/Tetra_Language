@@ -726,6 +726,9 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 			sig = "u32"
 		case semantics.TypeU8:
 			sig = "u8"
+		case semantics.TypeU16, semantics.TypeI8, semantics.TypeI16, semantics.TypeU64,
+			semantics.TypeF32, semantics.TypeF64, semantics.TypeChar, semantics.TypeUnit:
+			sig = info.Name
 		case semantics.TypeBool:
 			sig = "bool"
 		case semantics.TypePtr:

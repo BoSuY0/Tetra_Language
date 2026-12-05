@@ -24,19 +24,8 @@ func MaskSourceComments(src []byte, filename string) ([]byte, []SourceCommentSpa
 	masked := append([]byte(nil), src...)
 	var comments []SourceCommentSpan
 	for offset := 0; offset < len(src); {
-		if src[offset] == '"' {
-			offset++
-			for offset < len(src) {
-				ch := src[offset]
-				offset++
-				if ch == '\\' && offset < len(src) {
-					offset++
-					continue
-				}
-				if ch == '"' {
-					break
-				}
-			}
+		if literal, ok := scanQuotedLiteral(src, offset); ok {
+			offset = literal.end
 			continue
 		}
 		span, ok, err := scanSourceComment(src, offset)

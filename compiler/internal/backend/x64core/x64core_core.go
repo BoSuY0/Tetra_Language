@@ -1519,6 +1519,18 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovRaxImm64(instr.Imm64)
 				e.PushRax()
 				push(1)
+			case ir.IRScalar:
+				data, err := ir.DecodeScalar(&instr)
+				if err != nil {
+					return err
+				}
+				if err := pop(data.Operands); err != nil {
+					return err
+				}
+				if err := emitScalar(e, data, emitScalarTrap); err != nil {
+					return err
+				}
+				push(1)
 			case ir.IRLoadLocal:
 				off, err := localSlotOffset(instr.Local)
 				if err != nil {
@@ -3144,6 +3156,11 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 func irFuncHasScalarDivRemV1(fn ir.IRFunc) bool {
 	for _, instr := range fn.Instrs {
 		switch instr.Kind {
+		case ir.IRScalar:
+			info, _ := ir.DecodeScalar(&instr)
+			if info.CanTrap() {
+				return true
+			}
 		case ir.IRDivI32, ir.IRModI32, ir.IRDivI64, ir.IRModI64,
 			ir.IRDivU32, ir.IRModU32:
 			return true
@@ -3154,6 +3171,12 @@ func irFuncHasScalarDivRemV1(fn ir.IRFunc) bool {
 
 func irFuncScalarDivRemIsStaticallySafeV1(fn ir.IRFunc) bool {
 	for index, instr := range fn.Instrs {
+		if instr.Kind == ir.IRScalar {
+			info, _ := ir.DecodeScalar(&instr)
+			if info.CanTrap() {
+				return false
+			}
+		}
 		if instr.Kind != ir.IRDivI32 && instr.Kind != ir.IRModI32 &&
 			instr.Kind != ir.IRDivU32 && instr.Kind != ir.IRModU32 &&
 			instr.Kind != ir.IRDivI64 && instr.Kind != ir.IRModI64 {

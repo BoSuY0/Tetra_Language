@@ -149,7 +149,9 @@ func collectCalleesFromExpr(
 			collectCalleesFromExpr(c.Value, mod, out, types, locals, globals, imports)
 		}
 	case *frontend.CallExpr:
-		if isEnumCaseConstructorName(e.Name, mod, types, imports) {
+		_, _, scalar := semantics.ScalarIntrinsic(e.Name)
+		if e.Name == frontend.CastCall || scalar && strings.HasPrefix(e.Name, "core.") ||
+			isEnumCaseConstructorName(e.Name, mod, types, imports) {
 			for _, arg := range e.Args {
 				collectCalleesFromExpr(arg, mod, out, types, locals, globals, imports)
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -591,33 +592,61 @@ type NumberExpr struct {
 	Literal IntegerLiteralV1
 }
 
+type FloatExpr struct {
+	At   Position
+	Bits uint64
+	F32  bool
+}
+
+func (e *FloatExpr) exprNode()     {}
+func (e *FloatExpr) Pos() Position { return e.At }
+
+type CharExpr struct {
+	At    Position
+	Value rune
+}
+
+func (e *CharExpr) exprNode()     {}
+func (e *CharExpr) Pos() Position { return e.At }
+
+type UnitExpr struct {
+	At Position
+}
+
+func (e *UnitExpr) exprNode()     {}
+func (e *UnitExpr) Pos() Position { return e.At }
+
 func (e *NumberExpr) exprNode() {}
 func (e *NumberExpr) Pos() Position {
 	return e.At
 }
 
-// IntegerLiteralSuffixV1 is the closed suffix vocabulary of the v1 lexer.
-// Suffix meaning is checked by the scalar semantics successor; the frontend
-// records it without narrowing the literal magnitude.
+// IntegerLiteralSuffixV1 records a source integer type without narrowing the magnitude.
 type IntegerLiteralSuffixV1 uint8
 
 const (
 	IntegerLiteralSuffixNone IntegerLiteralSuffixV1 = iota
 	IntegerLiteralSuffixI64
 	IntegerLiteralSuffixU32
+	IntegerLiteralSuffixI8
+	IntegerLiteralSuffixI16
+	IntegerLiteralSuffixI32
+	IntegerLiteralSuffixU8
+	IntegerLiteralSuffixU16
+	IntegerLiteralSuffixU64
+	IntegerLiteralSuffixISize
+	IntegerLiteralSuffixUSize
 )
 
+var integerSuffixNames = [...]string{
+	"", "i64", "u32", "i8", "i16", "i32", "u8", "u16", "u64", "isize", "usize",
+}
+
 func (s IntegerLiteralSuffixV1) String() string {
-	switch s {
-	case IntegerLiteralSuffixNone:
-		return ""
-	case IntegerLiteralSuffixI64:
-		return "i64"
-	case IntegerLiteralSuffixU32:
-		return "u32"
-	default:
+	if int(s) >= len(integerSuffixNames) {
 		return ""
 	}
+	return integerSuffixNames[s]
 }
 
 // IntegerLiteralV1 is the target-independent integer literal AST. The source
@@ -793,6 +822,10 @@ type CallExpr struct {
 	ArgLabels    []string
 	ResolvedType string
 }
+
+// CastCall is the internal name for 'as'. Its one type argument is the
+// destination, and its one value argument is the operand.
+const CastCall = "<as>"
 
 func (e *CallExpr) exprNode() {}
 func (e *CallExpr) Pos() Position {
@@ -1065,7 +1098,13 @@ func bridgeFlowSyntax(
 	var blocks []flowBlock
 	pendingBlockIndent := -1
 	pendingBlockKind := ""
+	literalOpens, literalContinues := literalLines(src)
 	for lineNo, line := range lines {
+		if literalContinues[lineNo] {
+			out.WriteString(line)
+			out.WriteByte('\n')
+			continue
+		}
 		trimmedRight := strings.TrimRight(line, " \t\r")
 		content := strings.TrimSpace(trimmedRight)
 		if content == "" {
@@ -1127,8 +1166,11 @@ func bridgeFlowSyntax(
 			blocks = blocks[:len(blocks)-1]
 		}
 
+		if literalOpens[lineNo] {
+			content = strings.TrimLeft(line, " \t")
+		}
 		content = flowRewriteLine(content, opts)
-		if strings.HasSuffix(content, ":") {
+		if !literalOpens[lineNo] && strings.HasSuffix(content, ":") {
 			header := strings.TrimSpace(strings.TrimSuffix(content, ":"))
 			content = flowRewriteBlockHeader(header, opts) + " {"
 			kind := flowBlockKind(header)
@@ -1373,6 +1415,14 @@ const (
 	TokenBang
 	TokenRangeUntil
 	TokenQuestion
+	TokenFloat
+	TokenChar
+	TokenAmp
+	TokenPipe
+	TokenCaret
+	TokenTilde
+	TokenShiftLeft
+	TokenShiftRight
 )
 
 type token struct {
@@ -1381,6 +1431,8 @@ type token struct {
 	lit         string
 	str         []byte
 	integer     IntegerLiteralV1
+	float       FloatExpr
+	character   rune
 	startOffset int
 	endOffset   int
 }
@@ -1412,6 +1464,10 @@ func (l *lexer) nextToken() (token, error) {
 
 	ch := l.peek()
 	pos := l.pos()
+
+	if ch == '"' || ch == '\'' || ch == '`' || ch == 'r' && l.peekNext() == '"' {
+		return l.readQuoted()
+	}
 
 	if isIdentStart(ch) {
 		start := l.idx
@@ -1503,12 +1559,10 @@ func (l *lexer) nextToken() (token, error) {
 	}
 
 	if isDigit(ch) {
-		return l.readIntegerLiteral(pos)
+		return l.readNumber(pos)
 	}
 
 	switch ch {
-	case '"':
-		return l.readString()
 	case '-':
 		if l.peekNext() == '>' {
 			l.advance()
@@ -1532,6 +1586,11 @@ func (l *lexer) nextToken() (token, error) {
 		l.advance()
 		return token{typ: TokenAssign, pos: pos, lit: "="}, nil
 	case '<':
+		if l.peekNext() == '<' {
+			l.advance()
+			l.advance()
+			return token{typ: TokenShiftLeft, pos: pos, lit: "<<"}, nil
+		}
 		if l.peekNext() == '=' {
 			l.advance()
 			l.advance()
@@ -1588,6 +1647,11 @@ func (l *lexer) nextToken() (token, error) {
 		l.advance()
 		return token{typ: TokenQuestion, pos: pos, lit: "?"}, nil
 	case '>':
+		if l.peekNext() == '>' {
+			l.advance()
+			l.advance()
+			return token{typ: TokenShiftRight, pos: pos, lit: ">>"}, nil
+		}
 		if l.peekNext() == '=' {
 			l.advance()
 			l.advance()
@@ -1604,19 +1668,25 @@ func (l *lexer) nextToken() (token, error) {
 		l.advance()
 		return token{typ: TokenBang, pos: pos, lit: "!"}, nil
 	case '&':
-		if l.peekNext() == '&' {
-			l.advance()
+		l.advance()
+		if l.peek() == '&' {
 			l.advance()
 			return token{typ: TokenAmpAmp, pos: pos, lit: "&&"}, nil
 		}
-		return token{}, l.errorf(pos, "unexpected character: '&' (did you mean '&&'?)")
+		return token{typ: TokenAmp, pos: pos, lit: "&"}, nil
 	case '|':
-		if l.peekNext() == '|' {
-			l.advance()
+		l.advance()
+		if l.peek() == '|' {
 			l.advance()
 			return token{typ: TokenPipePipe, pos: pos, lit: "||"}, nil
 		}
-		return token{}, l.errorf(pos, "unexpected character: '|' (did you mean '||'?)")
+		return token{typ: TokenPipe, pos: pos, lit: "|"}, nil
+	case '^':
+		l.advance()
+		return token{typ: TokenCaret, pos: pos, lit: "^"}, nil
+	case '~':
+		l.advance()
+		return token{typ: TokenTilde, pos: pos, lit: "~"}, nil
 	default:
 		return token{}, l.errorf(pos, "unexpected character: %q", ch)
 	}
@@ -1640,66 +1710,12 @@ func (l *lexer) checkUTF8() error {
 	return nil
 }
 
-func (l *lexer) readString() (token, error) {
-	pos := l.pos()
-	l.advance()
-	var out []byte
-	for {
-		if l.idx >= len(l.src) {
-			return token{}, l.errorf(pos, "unterminated string literal")
-		}
-		ch := l.advance()
-		if ch == '"' {
-			break
-		}
-		if ch == '\\' {
-			if l.idx >= len(l.src) {
-				return token{}, l.errorf(pos, "unterminated escape sequence")
-			}
-			esc := l.advance()
-			switch esc {
-			case 'n':
-				out = append(out, '\n')
-			case 'r':
-				out = append(out, '\r')
-			case 't':
-				out = append(out, '\t')
-			case '\\':
-				out = append(out, '\\')
-			case '"':
-				out = append(out, '"')
-			case 'x':
-				if l.idx+1 >= len(l.src) || !isHexDigit(l.src[l.idx]) ||
-					!isHexDigit(l.src[l.idx+1]) {
-					return token{}, l.errorf(pos, "unsupported escape: \\%c", esc)
-				}
-				hi := l.advance()
-				lo := l.advance()
-				out = append(out, hexValue(hi)<<4|hexValue(lo))
-			default:
-				return token{}, l.errorf(pos, "unsupported escape: \\%c", esc)
-			}
-			continue
-		}
-		out = append(out, ch)
-	}
-
-	return token{typ: TokenString, pos: pos, lit: string(out), str: out}, nil
-}
-
 func (l *lexer) readIntegerLiteral(pos Position) (token, error) {
 	start := l.idx
 	for l.idx < len(l.src) && isIntegerLiteralCandidate(l.peek()) {
 		l.advance()
 	}
 	spelling := string(l.src[start:l.idx])
-	if strings.Contains(spelling, "_") {
-		return token{}, l.errorf(
-			pos,
-			"integer literal %q uses a digit separator; digit separators are forbidden",
-			spelling,
-		)
-	}
 	if strings.HasPrefix(spelling, "0X") || strings.HasPrefix(spelling, "0B") {
 		return token{}, l.errorf(
 			pos,
@@ -1723,20 +1739,18 @@ func (l *lexer) readIntegerLiteral(pos Position) (token, error) {
 
 	suffix := IntegerLiteralSuffixNone
 	digits := digitsAndSuffix
-	switch {
-	case strings.HasSuffix(digitsAndSuffix, "i64"):
-		suffix = IntegerLiteralSuffixI64
-		digits = strings.TrimSuffix(digitsAndSuffix, "i64")
-	case strings.HasSuffix(digitsAndSuffix, "u32"):
-		suffix = IntegerLiteralSuffixU32
-		digits = strings.TrimSuffix(digitsAndSuffix, "u32")
-	default:
-		lower := strings.ToLower(digitsAndSuffix)
-		if strings.HasSuffix(lower, "i64") || strings.HasSuffix(lower, "u32") {
+	lower := strings.ToLower(digitsAndSuffix)
+	for i, name := range integerSuffixNames[1:] {
+		if strings.HasSuffix(digitsAndSuffix, name) {
+			suffix = IntegerLiteralSuffixV1(i + 1)
+			digits = strings.TrimSuffix(digitsAndSuffix, name)
+			break
+		}
+		if strings.HasSuffix(lower, name) {
 			return token{}, l.errorf(
 				pos,
-				"integer literal %q suffix must be lowercase i64 or u32",
-				spelling,
+				"integer literal %q suffix must be lowercase %s",
+				spelling, name,
 			)
 		}
 	}
@@ -1750,6 +1764,13 @@ func (l *lexer) readIntegerLiteral(pos Position) (token, error) {
 		)
 	}
 	for i := 0; i < len(digits); i++ {
+		if digits[i] == '_' {
+			if i == 0 || i+1 == len(digits) || !integerDigitValidForBase(digits[i-1], base) ||
+				!integerDigitValidForBase(digits[i+1], base) {
+				return token{}, l.errorf(pos, "digit separator must appear between digits in %q", spelling)
+			}
+			continue
+		}
 		if integerDigitValidForBase(digits[i], base) {
 			continue
 		}
@@ -1758,7 +1779,7 @@ func (l *lexer) readIntegerLiteral(pos Position) (token, error) {
 			(base == 10 || (i > 0 && len(invalidTail) > 1)) {
 			return token{}, l.errorf(
 				pos,
-				"invalid integer literal suffix %q in %q; expected i64 or u32",
+				"invalid integer literal suffix %q in %q",
 				invalidTail,
 				spelling,
 			)
@@ -1772,7 +1793,7 @@ func (l *lexer) readIntegerLiteral(pos Position) (token, error) {
 		)
 	}
 
-	magnitude, err := strconv.ParseUint(digits, int(base), 64)
+	magnitude, err := strconv.ParseUint(strings.ReplaceAll(digits, "_", ""), int(base), 64)
 	if err != nil {
 		if numErr, ok := err.(*strconv.NumError); ok && numErr.Err == strconv.ErrRange {
 			return token{}, l.errorf(
@@ -2362,6 +2383,8 @@ func surfaceTextTypeKeyV1(reference TypeRef) string {
 }
 
 type parser struct {
+	allowUnitReturn       bool
+	castType              bool
 	l                     *lexer
 	cur                   token
 	peek                  token
@@ -3671,6 +3694,7 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	if p.cur.typ != TokenFn && p.cur.typ != TokenFun {
 		return nil, p.unexpected("fn/fun")
 	}
+	allowImplicitUnit := p.cur.lit == "func"
 	if err := p.next(); err != nil {
 		return nil, err
 	}
@@ -3694,18 +3718,23 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	if _, err := p.expect(TokenRParen); err != nil {
 		return nil, err
 	}
+	retType := TypeRef{At: nameTok.pos, Kind: TypeRefNamed, Name: "void"}
+	var returnOwnership string
 	switch p.cur.typ {
 	case TokenArrow, TokenColon:
 		if err := p.next(); err != nil {
 			return nil, err
 		}
+		retType, returnOwnership, err = p.parseReturnTypeRef()
+		if err != nil {
+			return nil, err
+		}
+	case TokenLBrace, TokenThrows, TokenUses:
+		if !allowImplicitUnit {
+			return nil, p.unexpected("-> or :")
+		}
 	default:
 		return nil, p.unexpected("-> or :")
-	}
-
-	retType, returnOwnership, err := p.parseReturnTypeRef()
-	if err != nil {
-		return nil, err
 	}
 
 	var throws TypeRef
@@ -3759,7 +3788,11 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 		}
 		body = []Stmt{&ReturnStmt{At: returnPos, Value: expr}}
 	} else {
+		allowUnitReturn := p.allowUnitReturn
+		p.allowUnitReturn = retType.Kind == TypeRefNamed &&
+			(retType.Name == "void" || retType.Name == "Void" || retType.Name == "unit")
 		body, err = p.parseBlock()
+		p.allowUnitReturn = allowUnitReturn
 		if err != nil {
 			return nil, err
 		}
@@ -3948,8 +3981,43 @@ func (p *parser) parseEquality() (Expr, error) {
 	return left, nil
 }
 
+func (p *parser) parseBitwiseOr() (Expr, error) {
+	return p.parseOperatorChain(p.parseBitwiseXor, TokenPipe)
+}
+
+func (p *parser) parseBitwiseXor() (Expr, error) {
+	return p.parseOperatorChain(p.parseBitwiseAnd, TokenCaret)
+}
+
+func (p *parser) parseBitwiseAnd() (Expr, error) {
+	return p.parseOperatorChain(p.parseShift, TokenAmp)
+}
+
+func (p *parser) parseShift() (Expr, error) {
+	return p.parseOperatorChain(p.parseAdditive, TokenShiftLeft, TokenShiftRight)
+}
+
+func (p *parser) parseOperatorChain(operand func() (Expr, error), ops ...TokenType) (Expr, error) {
+	left, err := operand()
+	if err != nil {
+		return nil, err
+	}
+	for slices.Contains(ops, p.cur.typ) {
+		op := p.cur
+		if err := p.next(); err != nil {
+			return nil, err
+		}
+		right, err := operand()
+		if err != nil {
+			return nil, err
+		}
+		left = &BinaryExpr{At: op.pos, Op: op.typ, Left: left, Right: right}
+	}
+	return left, nil
+}
+
 func (p *parser) parseRelational() (Expr, error) {
-	left, err := p.parseAdditive()
+	left, err := p.parseBitwiseOr()
 	if err != nil {
 		return nil, err
 	}
@@ -3960,7 +4028,7 @@ func (p *parser) parseRelational() (Expr, error) {
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		right, err := p.parseAdditive()
+		right, err := p.parseBitwiseOr()
 		if err != nil {
 			return nil, err
 		}
@@ -3997,22 +4065,28 @@ func (p *parser) parseAdditive() (Expr, error) {
 }
 
 func (p *parser) parseMultiplicative() (Expr, error) {
-	left, err := p.parseUnary()
+	return p.parseOperatorChain(p.parseCast, TokenStar, TokenSlash, TokenPercent)
+}
+
+func (p *parser) parseCast() (Expr, error) {
+	value, err := p.parseUnary()
 	if err != nil {
 		return nil, err
 	}
-	for p.cur.typ == TokenStar || p.cur.typ == TokenSlash || p.cur.typ == TokenPercent {
-		opTok := p.cur
+	for p.cur.typ == TokenAs {
+		pos := p.cur.pos
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		right, err := p.parseUnary()
+		p.castType = true
+		ref, err := p.parseTypeRef()
+		p.castType = false
 		if err != nil {
 			return nil, err
 		}
-		left = &BinaryExpr{At: opTok.pos, Op: opTok.typ, Left: left, Right: right}
+		value = &CallExpr{At: pos, Name: CastCall, Args: []Expr{value}, TypeArgs: []TypeRef{ref}}
 	}
-	return left, nil
+	return value, nil
 }
 
 func (p *parser) parseUnary() (Expr, error) {
@@ -4038,7 +4112,7 @@ func (p *parser) parseUnary() (Expr, error) {
 		}
 		return &AwaitExpr{At: opTok.pos, X: x}, nil
 	}
-	if p.cur.typ == TokenMinus || p.cur.typ == TokenBang {
+	if p.cur.typ == TokenMinus || p.cur.typ == TokenBang || p.cur.typ == TokenTilde {
 		opTok := p.cur
 		if err := p.next(); err != nil {
 			return nil, err
@@ -4064,6 +4138,18 @@ func (p *parser) parsePrimary() (Expr, error) {
 			return nil, err
 		}
 		return p.parsePostfix(num)
+	case TokenFloat:
+		value := p.cur.float
+		if err := p.next(); err != nil {
+			return nil, err
+		}
+		return p.parsePostfix(&value)
+	case TokenChar:
+		value := &CharExpr{At: p.cur.pos, Value: p.cur.character}
+		if err := p.next(); err != nil {
+			return nil, err
+		}
+		return p.parsePostfix(value)
 	case TokenTrue:
 		tok := p.cur
 		if err := p.next(); err != nil {
@@ -4169,7 +4255,10 @@ func (p *parser) parsePrimary() (Expr, error) {
 		if err := p.next(); err != nil {
 			return nil, err
 		}
+		suppress := p.suppressStructLiteral
+		p.suppressStructLiteral = false
 		expr, err := p.parseExpr()
+		p.suppressStructLiteral = suppress
 		if err != nil {
 			return nil, err
 		}
@@ -4478,6 +4567,15 @@ func cloneCompoundTarget(expr Expr) Expr {
 		)}
 	case *NumberExpr:
 		return &NumberExpr{At: e.At, Literal: e.Literal}
+	case *FloatExpr:
+		copy := *e
+		return &copy
+	case *CharExpr:
+		copy := *e
+		return &copy
+	case *UnitExpr:
+		copy := *e
+		return &copy
 	case *BoolLitExpr:
 		return &BoolLitExpr{At: e.At, Value: e.Value}
 	case *NoneLitExpr:
@@ -4513,6 +4611,13 @@ func cloneCompoundTarget(expr Expr) Expr {
 }
 
 func (p *parser) expect(tt TokenType) (token, error) {
+	if tt == TokenGreater && p.cur.typ == TokenShiftRight {
+		left := p.cur
+		left.typ, left.lit = TokenGreater, ">"
+		p.cur = left
+		p.cur.pos.Col++
+		return left, nil
+	}
 	if p.cur.typ != tt {
 		return token{}, p.unexpected(TokenName(tt))
 	}
@@ -4549,6 +4654,10 @@ func TokenName(tt TokenType) string {
 		return "number"
 	case TokenString:
 		return "string"
+	case TokenFloat:
+		return "floating-point number"
+	case TokenChar:
+		return "character"
 	case TokenFn:
 		return "fn"
 	case TokenFun:
@@ -4653,6 +4762,18 @@ func TokenName(tt TokenType) string {
 		return "&&"
 	case TokenPipePipe:
 		return "||"
+	case TokenAmp:
+		return "&"
+	case TokenPipe:
+		return "|"
+	case TokenCaret:
+		return "^"
+	case TokenTilde:
+		return "~"
+	case TokenShiftLeft:
+		return "<<"
+	case TokenShiftRight:
+		return ">>"
 	case TokenBang:
 		return "!"
 	case TokenComma:
@@ -5007,9 +5128,10 @@ func isBlankOrCommentLine(line string) bool {
 func sourceTopLevelLines(src []byte) []bool {
 	lines := strings.Split(string(src), "\n")
 	topLevel := make([]bool, len(lines))
+	_, literalContinues := literalLines(src)
 	for idx, line := range lines {
 		indent, _, err := flowIndent(line)
-		topLevel[idx] = err == nil && indent == 0
+		topLevel[idx] = err == nil && indent == 0 && !literalContinues[idx]
 	}
 	return topLevel
 }
@@ -5235,19 +5357,6 @@ func (p *parser) parseElseBlock() ([]Stmt, error) {
 }
 
 func (p *parser) parseConditionExpr() (Expr, error) {
-	if p.cur.typ == TokenLParen {
-		if err := p.next(); err != nil {
-			return nil, err
-		}
-		cond, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(TokenRParen); err != nil {
-			return nil, err
-		}
-		return cond, nil
-	}
 	prevSuppress := p.suppressStructLiteral
 	p.suppressStructLiteral = true
 	cond, err := p.parseExpr()
@@ -5936,11 +6045,11 @@ func (p *parser) tryParseTypeArgsBefore(next TokenType) ([]TypeRef, bool, error)
 		}
 		break
 	}
-	if p.cur.typ != TokenGreater {
+	if p.cur.typ != TokenGreater && p.cur.typ != TokenShiftRight {
 		restore()
 		return nil, false, nil
 	}
-	if err := p.next(); err != nil {
+	if _, err := p.expect(TokenGreater); err != nil {
 		restore()
 		return nil, false, err
 	}
@@ -6610,7 +6719,17 @@ func (p *parser) parseOptionalNamedTypeArgs() ([]TypeRef, error) {
 	if p.cur.typ != TokenLess {
 		return nil, nil
 	}
-	return p.parseTypeArgs()
+	if !p.castType {
+		return p.parseTypeArgs()
+	}
+	// A less-than operator can follow a cast type without type arguments.
+	current, next, lexer := p.cur, p.peek, *p.l
+	args, err := p.parseTypeArgs()
+	if err != nil {
+		p.cur, p.peek, *p.l = current, next, lexer
+		return nil, nil
+	}
+	return args, nil
 }
 
 func (p *parser) parseBlock() ([]Stmt, error) {
@@ -6696,6 +6815,13 @@ func (p *parser) parseStmt() (Stmt, error) {
 		pos := p.cur.pos
 		if err := p.next(); err != nil {
 			return nil, err
+		}
+		if p.allowUnitReturn &&
+			(p.cur.typ == TokenRBrace || p.cur.typ == TokenSemicolon || p.cur.pos.Line > pos.Line) {
+			if err := p.consumeOptionalSemicolon(); err != nil {
+				return nil, err
+			}
+			return &ReturnStmt{At: pos, Value: &UnitExpr{At: pos}}, nil
 		}
 		expr, err := p.parseExpr()
 		if err != nil {
@@ -7025,7 +7151,8 @@ func (p *parser) parseAssignmentOp() (TokenType, Position, error) {
 
 func isCompoundAssignmentOp(tt TokenType) bool {
 	switch tt {
-	case TokenPlus, TokenMinus, TokenStar, TokenSlash, TokenPercent:
+	case TokenPlus, TokenMinus, TokenStar, TokenSlash, TokenPercent,
+		TokenAmp, TokenPipe, TokenCaret, TokenShiftLeft, TokenShiftRight:
 		return true
 	default:
 		return false

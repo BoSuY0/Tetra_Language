@@ -60,7 +60,7 @@ func throwingClosureFrameScalarFieldV12(info *TypeInfo) bool {
 		return false
 	}
 	switch info.Kind {
-	case TypeI32, TypeI64, TypeU8, TypeU32, TypeBool:
+	case TypeI32, TypeI64, TypeU8, TypeU16, TypeU32, TypeBool:
 		return true
 	default:
 		return false

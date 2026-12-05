@@ -799,7 +799,7 @@ func (f *collectionOwnershipFlowV1) typeMayHoldCollectionV1(
 	visiting[typeName] = true
 	defer delete(visiting, typeName)
 	switch info.Kind {
-	case TypeI32, TypeI64, TypeU8, TypeU32, TypeBool, TypeStr:
+	case TypeI32, TypeI64, TypeU8, TypeU16, TypeU32, TypeBool, TypeStr:
 		return false
 	case TypeSlice, TypeArray, TypeOptional:
 		return f.typeMayHoldCollectionV1(info.ElemType, collectionType, visiting)
@@ -935,7 +935,7 @@ func (f *collectionOwnershipFlowV1) scalarFieldTypeV1(typeName string) bool {
 		return false
 	}
 	switch info.Kind {
-	case TypeI32, TypeI64, TypeU8, TypeU32, TypeBool, TypeStr:
+	case TypeI32, TypeI64, TypeU8, TypeU16, TypeU32, TypeBool, TypeStr:
 		return true
 	}
 	return false

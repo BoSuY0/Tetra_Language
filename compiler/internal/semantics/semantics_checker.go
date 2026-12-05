@@ -103,6 +103,7 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 type CheckOptions struct {
 	RequireMain                 bool
 	EnableILP32NativeScalars    bool
+	UseWasm32NativeScalars      bool
 	CanonicalAggregateReleaseV1 bool
 	// ExplicitMemoryRuntimeV2 is true only when the build explicitly selected
 	// the V2 memory runtime, never for the auto memory-runtime route. It is
@@ -175,6 +176,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	installSurfaceTextOpaqueTypesV1(world, types)
 	if opt.EnableILP32NativeScalars {
 		addILP32NativeScalarTypes(types)
+	}
+	if opt.UseWasm32NativeScalars {
+		types["isize"].Kind = TypeI32
+		types["usize"].Kind = TypeU32
 	}
 	if err := validateInstalledActorStaticABIV1(types); err != nil {
 		return nil, err
@@ -2077,13 +2082,19 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						module,
 						imports,
 					) {
-						if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
-							return nil, err
+						if checked.FuncSigs[fullName].ReturnType == "void" {
+							fn.Body = append(fn.Body, &frontend.ReturnStmt{
+								At: fn.Pos, Value: &frontend.UnitExpr{At: fn.Pos},
+							})
+						} else {
+							if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
+								return nil, err
+							}
+							return nil, fmt.Errorf(
+								"function '%s' must end with return",
+								fullName,
+							)
 						}
-						return nil, fmt.Errorf(
-							"function '%s' must end with return",
-							fullName,
-						)
 					}
 					if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
 						return nil, err

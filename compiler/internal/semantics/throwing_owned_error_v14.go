@@ -53,7 +53,7 @@ func throwingOwnedErrorScalarPayloadV14(name string, types map[string]*TypeInfo)
 		return false
 	}
 	switch info.Kind {
-	case TypeI32, TypeI64, TypeU8, TypeBool, TypeU32:
+	case TypeI32, TypeI64, TypeU8, TypeU16, TypeBool, TypeU32:
 		return true
 	default:
 		return false

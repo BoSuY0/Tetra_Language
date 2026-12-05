@@ -838,8 +838,8 @@ func TestLexFuzzRegressionCorpus(t *testing.T) {
 			wantErr: "invalid UTF-8 encoding",
 		},
 		{name: "nul byte", src: []byte{0x00}, wantErr: "unexpected character"},
-		{name: "lone ampersand", src: []byte("&"), wantErr: "did you mean '&&'?"},
-		{name: "lone pipe", src: []byte("|"), wantErr: "did you mean '||'?"},
+		{name: "bitwise ampersand", src: []byte("&")},
+		{name: "bitwise pipe", src: []byte("|")},
 		{
 			name:    "unterminated escape",
 			src:     []byte(`"trailing\`),
@@ -1031,10 +1031,8 @@ func TestLexErrors(t *testing.T) {
 	tests := []struct {
 		src string
 	}{
-		{"&"}, // lone &
-		{"|"}, // lone |
 		{"`"}, // unknown char
-		{"~"}, // unknown char
+		{"$"}, // unknown character
 	}
 
 	for _, tt := range tests {

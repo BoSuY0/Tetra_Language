@@ -79,7 +79,7 @@ func throwingOwnedErrorScalarTypeV12(
 		return false
 	}
 	switch info.Kind {
-	case semantics.TypeI32, semantics.TypeI64, semantics.TypeU8,
+	case semantics.TypeI32, semantics.TypeI64, semantics.TypeU8, semantics.TypeU16,
 		semantics.TypeBool, semantics.TypeU32:
 		return true
 	default:

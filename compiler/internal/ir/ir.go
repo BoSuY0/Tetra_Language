@@ -364,6 +364,8 @@ const (
 	// IRMemoryV2ProcessBinding pushes the object-private process binding as
 	// (domain_handle, allocator_authority) with the authority on top.
 	IRMemoryV2ProcessBinding
+	// IRScalar carries a checked scalar operation. See DecodeScalar.
+	IRScalar
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

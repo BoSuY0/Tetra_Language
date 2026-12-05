@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/scalar"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/target"
 )
@@ -18408,7 +18409,11 @@ func TestVerifyFuncRejectsMissingBudgetGuardBeforeChargedInstruction(t *testing.
 
 func TestStackEffectCoversEveryIRInstrKind(t *testing.T) {
 	for kind := ir.IRWrite; kind < ir.IRInstrKindCount; kind++ {
-		_, _, known := stackEffect(ir.IRInstr{Kind: kind, ArgSlots: 1, RetSlots: 1})
+		instr := ir.IRInstr{Kind: kind, ArgSlots: 1, RetSlots: 1}
+		if kind == ir.IRScalar {
+			instr = ir.ScalarInstruction(ir.ScalarNeg, scalar.F32, scalar.Invalid, frontend.Position{})
+		}
+		_, _, known := stackEffect(instr)
 		if !known {
 			t.Fatalf("missing stack effect for IR kind %d", kind)
 		}
@@ -18813,6 +18818,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 	}
 
 	uncharged := []ir.IRInstrKind{
+		ir.IRScalar,
 		ir.IRStrLit,
 		ir.IRConstI32,
 		ir.IRLoadLocal,

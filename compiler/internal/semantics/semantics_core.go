@@ -2790,9 +2790,18 @@ func inferExprTypeForDecl(
 	module string,
 	imports map[string]string,
 ) (string, error) {
+	infer := func(value frontend.Expr) (string, error) {
+		return inferExprTypeForDecl(value, locals, globals, funcs, types, module, imports)
+	}
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return frontendNumberLiteralTypeV1(e)
+		return IntegerLiteralType(e, types)
+	case *frontend.FloatExpr:
+		return FloatLiteralType(e), nil
+	case *frontend.CharExpr:
+		return "char", nil
+	case *frontend.UnitExpr:
+		return "void", nil
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.StringLitExpr:
@@ -2815,22 +2824,41 @@ func inferExprTypeForDecl(
 		}
 		return "", fmt.Errorf("unknown identifier '%s'", e.Name)
 	case *frontend.UnaryExpr:
-		switch e.Op {
-		case frontend.TokenMinus:
-			return "i32", nil
-		case frontend.TokenBang:
-			return "bool", nil
-		default:
-			return "", fmt.Errorf("unsupported unary operator")
+		if literal, ok := e.X.(*frontend.NumberExpr); ok && e.Op == frontend.TokenMinus {
+			if name, minimum := MinimumIntegerLiteral(literal, types); minimum {
+				return name, nil
+			}
 		}
+		operand, err := infer(e.X)
+		if err != nil {
+			return "", err
+		}
+		return scalarUnaryType(e.Op, operand, e.At)
 	case *frontend.BinaryExpr:
+		left, err := infer(e.Left)
+		if err != nil {
+			return "", err
+		}
+		right, err := infer(e.Right)
+		if err != nil {
+			return "", err
+		}
+		if result, handled, err := scalarBitwiseType(e.Op, left, right, e.At); handled {
+			return result, err
+		}
 		switch e.Op {
 		case frontend.TokenPlus,
 			frontend.TokenMinus,
 			frontend.TokenStar,
 			frontend.TokenSlash,
 			frontend.TokenPercent:
-			return "i32", nil
+			if distinctSourceScalarWidthV1(left) {
+				return left, nil
+			}
+			if left == "str" && right == "str" && e.Op == frontend.TokenPlus {
+				return "str", nil
+			}
+			return "i32", nil // Existing narrow-integer arithmetic promotes to Int.
 		case frontend.TokenEqEq,
 			frontend.TokenBangEq,
 			frontend.TokenLess,
@@ -2889,6 +2917,12 @@ func inferExprTypeForDecl(
 		}
 		return resolved, nil
 	case *frontend.CallExpr:
+		if e.Name == frontend.CastCall {
+			return checkScalarCast(e, types, module, imports, infer)
+		}
+		if isScalarIntrinsicSource(e.Name, locals, globals, funcs, module, imports, e.At) {
+			return checkScalarIntrinsic(e, types, infer)
+		}
 		if enumType, _, ok, err := resolveEnumCaseConstructorCall(
 			e,
 			types,
@@ -3784,6 +3818,10 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "u8", true
 	case "u16", "UInt16":
 		return "u16", true
+	case "i8", "i16", "u64", "f32", "f64", "char":
+		return name, true
+	case "void", "Void", "unit":
+		return "void", true
 	case "c_int":
 		return "c_int", true
 	case "c_uint":
@@ -5404,6 +5442,14 @@ const (
 	TypeOptional = model.TypeOptional
 	TypeU32      = model.TypeU32
 	TypeOpaque   = model.TypeOpaque
+	TypeI8       = model.TypeI8
+	TypeI16      = model.TypeI16
+	TypeU16      = model.TypeU16
+	TypeU64      = model.TypeU64
+	TypeF32      = model.TypeF32
+	TypeF64      = model.TypeF64
+	TypeChar     = model.TypeChar
+	TypeUnit     = model.TypeUnit
 
 	MaxActorStateSlots   = model.MaxActorStateSlots
 	MaxActorStateBytesV1 = model.MaxActorStateBytesV1
@@ -5518,7 +5564,16 @@ func baseTypes() map[string]*TypeInfo {
 		"i64":    {Name: "i64", Kind: TypeI64, SlotCount: 1, Public: true},
 		"u32":    {Name: "u32", Kind: TypeU32, SlotCount: 1, Public: true},
 		"u8":     {Name: "u8", Kind: TypeU8, SlotCount: 1, Public: true},
-		"u16":    {Name: "u16", Kind: TypeU8, SlotCount: 1, Public: true},
+		"u16":    {Name: "u16", Kind: TypeU16, SlotCount: 1, Public: true},
+		"i8":     {Name: "i8", Kind: TypeI8, SlotCount: 1, Public: true},
+		"i16":    {Name: "i16", Kind: TypeI16, SlotCount: 1, Public: true},
+		"u64":    {Name: "u64", Kind: TypeU64, SlotCount: 1, Public: true},
+		"isize":  {Name: "isize", Kind: TypeI64, SlotCount: 1, Public: true},
+		"usize":  {Name: "usize", Kind: TypeU64, SlotCount: 1, Public: true},
+		"f32":    {Name: "f32", Kind: TypeF32, SlotCount: 1, Public: true},
+		"f64":    {Name: "f64", Kind: TypeF64, SlotCount: 1, Public: true},
+		"char":   {Name: "char", Kind: TypeChar, SlotCount: 1, Public: true},
+		"void":   {Name: "void", Kind: TypeUnit, Public: true},
 		"c_int":  {Name: "c_int", Kind: TypeI32, SlotCount: 1, Public: true},
 		"c_uint": {Name: "c_uint", Kind: TypeI32, SlotCount: 1, Public: true},
 		"bool":   {Name: "bool", Kind: TypeBool, SlotCount: 1, Public: true},
@@ -5707,9 +5762,9 @@ func baseTypes() map[string]*TypeInfo {
 }
 
 func addILP32NativeScalarTypes(types map[string]*TypeInfo) {
+	types["isize"].Kind = TypeI32
+	types["usize"].Kind = TypeU32
 	for _, name := range []string{
-		"usize",
-		"isize",
 		"size_t",
 		"ssize_t",
 		"native_int",
@@ -5918,9 +5973,8 @@ func targetLayoutOnlyScalarError(name string) error {
 
 func isTargetLayoutOnlyScalar(name string) bool {
 	switch strings.TrimSpace(name) {
-	case "i8", "i16", "u64", "uint",
-		"usize", "isize", "size_t", "ssize_t", "native_int", "native_uint",
-		"c_long", "c_ulong", "f32", "f64", "ref", "nullable_ptr", "rawptr":
+	case "uint", "size_t", "ssize_t", "native_int", "native_uint",
+		"c_long", "c_ulong", "ref", "nullable_ptr", "rawptr":
 		return true
 	default:
 		return false
@@ -6097,57 +6151,15 @@ func evalConstI32(expr frontend.Expr) (int64, bool, bool) {
 }
 
 func frontendNumberLiteralTypeV1(expr *frontend.NumberExpr) (string, error) {
-	if expr == nil {
-		return "", fmt.Errorf("nil integer literal")
-	}
-	switch expr.Literal.Suffix {
-	case frontend.IntegerLiteralSuffixNone:
-		if expr.Literal.MagnitudeU64 > uint64(maxConstI32) {
-			return "", fmt.Errorf(
-				"%s: integer literal %s exceeds Int range 0..2147483647",
-				frontend.FormatPos(expr.At),
-				expr.Literal.CanonicalSpelling(),
-			)
-		}
-		return "i32", nil
-	case frontend.IntegerLiteralSuffixI64:
-		if expr.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
-			return "", fmt.Errorf(
-				"%s: integer literal %s exceeds i64 range 0..9223372036854775807",
-				frontend.FormatPos(expr.At),
-				expr.Literal.CanonicalSpelling(),
-			)
-		}
-		return "i64", nil
-	case frontend.IntegerLiteralSuffixU32:
-		if expr.Literal.MagnitudeU64 > uint64(^uint32(0)) {
-			return "", fmt.Errorf(
-				"%s: integer literal %s exceeds u32 range 0..4294967295",
-				frontend.FormatPos(expr.At),
-				expr.Literal.CanonicalSpelling(),
-			)
-		}
-		return "u32", nil
-	default:
-		return "", fmt.Errorf(
-			"%s: integer literal has invalid scalar suffix %d",
-			frontend.FormatPos(expr.At),
-			expr.Literal.Suffix,
-		)
-	}
+	return IntegerLiteralType(expr, nil)
 }
 
 func sourceScalarTypeV1(name string) bool {
-	switch name {
-	case "i32", "i64", "u32":
-		return true
-	default:
-		return false
-	}
+	return ScalarKind(name, nil) != 0
 }
 
 func distinctSourceScalarWidthV1(name string) bool {
-	return name == "i64" || name == "u32"
+	return name != "i32" && name != "u8" && name != "u16" && sourceScalarTypeV1(name)
 }
 
 func scalarTypeMismatchReasonV1(expected, actual string) string {
@@ -6204,7 +6216,7 @@ func isInt32Like(name string) bool {
 		name == "c_uint" ||
 		name == "task.error" ||
 		name == "actor.exit_reason" ||
-		IsILP32NativeScalarType(name)
+		(name != "isize" && name != "usize" && IsILP32NativeScalarType(name))
 }
 
 func isConditionType(name string) bool {
@@ -6213,7 +6225,8 @@ func isConditionType(name string) bool {
 
 func isReservedTypeName(name string) bool {
 	switch name {
-	case "i32",
+	case "i8", "i16", "u64", "f32", "f64", "char", "void", "Void", "unit",
+		"i32",
 		"i64",
 		"Int64",
 		"u32",
@@ -6414,7 +6427,7 @@ func typeActorTaskSendable(
 		return false
 	}
 	switch info.Kind {
-	case TypeI32, TypeI64, TypeU8, TypeBool, TypeActor:
+	case TypeI32, TypeI64, TypeU8, TypeU16, TypeBool, TypeActor:
 		return true
 	case TypeEnum:
 		for _, c := range info.EnumCases {
@@ -6465,7 +6478,7 @@ func typeActorTaskSendabilityUnsafeReason(
 		)
 	}
 	switch info.Kind {
-	case TypeI32, TypeI64, TypeU8, TypeBool, TypeActor:
+	case TypeI32, TypeI64, TypeU8, TypeU16, TypeBool, TypeActor:
 		return ""
 	case TypeEnum:
 		for _, c := range info.EnumCases {

@@ -108,8 +108,14 @@ func checkExprWithEffects(
 ) (string, int, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		typeName, err := frontendNumberLiteralTypeV1(e)
+		typeName, err := IntegerLiteralType(e, types)
 		return typeName, regionNone, err
+	case *frontend.FloatExpr:
+		return FloatLiteralType(e), regionNone, nil
+	case *frontend.CharExpr:
+		return "char", regionNone, nil
+	case *frontend.UnitExpr:
+		return "void", regionNone, nil
 	case *frontend.BoolLitExpr:
 		return "bool", regionNone, nil
 	case *frontend.NoneLitExpr:
@@ -888,13 +894,8 @@ func checkExprWithEffects(
 	case *frontend.UnaryExpr:
 		if e.Op == frontend.TokenMinus {
 			if literal, ok := e.X.(*frontend.NumberExpr); ok {
-				switch {
-				case literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
-					literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1:
-					return "i32", regionNone, nil
-				case literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
-					literal.Literal.MagnitudeU64 == uint64(1)<<63:
-					return "i64", regionNone, nil
+				if name, ok := MinimumIntegerLiteral(literal, types); ok {
+					return name, regionNone, nil
 				}
 			}
 		}
@@ -922,35 +923,8 @@ func checkExprWithEffects(
 		if err != nil {
 			return "", regionNone, err
 		}
-		switch e.Op {
-		case frontend.TokenMinus:
-			if xtype == "u32" {
-				return "", regionNone, fmt.Errorf(
-					"%s: unary '-' is not defined for u32",
-					frontend.FormatPos(e.At),
-				)
-			}
-			if xtype == "i64" {
-				return "i64", regionNone, nil
-			}
-			if !isInt32Like(xtype) {
-				return "", regionNone, fmt.Errorf(
-					"%s: unary '-' expects Int or i64",
-					frontend.FormatPos(e.At),
-				)
-			}
-			return "i32", regionNone, nil
-		case frontend.TokenBang:
-			if !isConditionType(xtype) {
-				return "", regionNone, fmt.Errorf(
-					"%s: unary '!' expects bool or i32/u8",
-					frontend.FormatPos(e.At),
-				)
-			}
-			return "bool", regionNone, nil
-		default:
-			return "", regionNone, fmt.Errorf("%s: unsupported unary operator", frontend.FormatPos(e.At))
-		}
+		result, err := scalarUnaryType(e.Op, xtype, e.At)
+		return result, regionNone, err
 	case *frontend.BinaryExpr:
 		// The first scan keeps the pinned refusal order. A failure is final
 		// only when the scan still fails after the operands are checked, so a
@@ -999,6 +973,9 @@ func checkExprWithEffects(
 			}
 			return "str", regionNone, nil
 		}
+		if result, handled, err := scalarBitwiseType(e.Op, ltype, rtype, e.At); handled {
+			return result, regionNone, err
+		}
 		switch e.Op {
 		case frontend.TokenPlus,
 			frontend.TokenMinus,
@@ -1013,6 +990,10 @@ func checkExprWithEffects(
 						ltype,
 						rtype,
 					)
+				}
+				if ltype == "char" || e.Op == frontend.TokenPercent && ScalarKind(ltype, types).Float() {
+					return "", regionNone, fmt.Errorf("%s: operator '%s' is not defined for '%s'",
+						frontend.FormatPos(e.At), frontend.TokenName(e.Op), ltype)
 				}
 				return ltype, regionNone, nil
 			}
@@ -3519,6 +3500,27 @@ func checkCallExprWithEffects(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) (string, int, error) {
+	scalarCheck := func(arg frontend.Expr) (string, error) {
+		name, _, err := checkExprWithEffects(
+			arg, locals, globals, funcs, types, module, imports, state, effects, analysis,
+		)
+		return name, err
+	}
+	if e.Name == frontend.CastCall {
+		name, err := checkScalarCast(e, types, module, imports, scalarCheck)
+		if err == nil {
+			e.ResolvedType = name
+			e.TypeArgs[0].Name = name
+		}
+		return name, regionNone, err
+	}
+	if isScalarIntrinsicSource(e.Name, locals, globals, funcs, module, imports, e.At) {
+		name, err := checkScalarIntrinsic(e, types, scalarCheck)
+		if err == nil && !strings.HasPrefix(e.Name, "core.") {
+			e.Name = "core." + e.Name
+		}
+		return name, regionNone, err
+	}
 	callerSig, hasCallerSig := currentCallerSignature(effects, funcs)
 	if err := checkTaskOwnedBuiltinBoundaryV2(e, state); err != nil {
 		return "", regionNone, err
@@ -7748,7 +7750,7 @@ func validateTypedActorMessageType(
 		)
 	}
 	switch info.Kind {
-	case TypeI32, TypeU8, TypeBool, TypeIsland:
+	case TypeI32, TypeU8, TypeU16, TypeBool, TypeIsland:
 		return nil
 	case TypeEnum:
 		if len(info.EnumCases) > 255 {
@@ -8717,6 +8719,13 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 			TypeI64,
 			TypeU32,
 			TypeU8,
+			TypeU16,
+			TypeI8,
+			TypeI16,
+			TypeU64,
+			TypeF32,
+			TypeF64,
+			TypeChar,
 			TypeBool,
 			TypePtr,
 			TypeCap,
@@ -12575,6 +12584,12 @@ func monomorphizeExpr(
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
 		return frontendNumberLiteralTypeV1(e)
+	case *frontend.FloatExpr:
+		return FloatLiteralType(e), nil
+	case *frontend.CharExpr:
+		return "char", nil
+	case *frontend.UnitExpr:
+		return "void", nil
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.StringLitExpr:
@@ -12661,13 +12676,13 @@ func monomorphizeExpr(
 		return "", nil
 	case *frontend.UnaryExpr:
 		if e.Op == frontend.TokenMinus {
-			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
-				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
-				literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
-				return "i32", nil
+			if literal, ok := e.X.(*frontend.NumberExpr); ok {
+				if name, minimum := MinimumIntegerLiteral(literal, nil); minimum {
+					return name, nil
+				}
 			}
 		}
-		_, err := monomorphizeExpr(
+		operand, err := monomorphizeExpr(
 			e.X,
 			env,
 			funcDecls,
@@ -12682,9 +12697,19 @@ func monomorphizeExpr(
 			imports,
 			structCtx,
 		)
-		return "i32", err
+		if err != nil {
+			return "", err
+		}
+		if e.Op == frontend.TokenBang {
+			return "bool", nil
+		}
+		if operand == "" {
+			return "", nil
+		}
+		name, _ := scalarUnaryType(e.Op, operand, e.At)
+		return name, nil
 	case *frontend.BinaryExpr:
-		if _, err := monomorphizeExpr(
+		left, err := monomorphizeExpr(
 			e.Left,
 			env,
 			funcDecls,
@@ -12698,10 +12723,11 @@ func monomorphizeExpr(
 			module,
 			imports,
 			structCtx,
-		); err != nil {
+		)
+		if err != nil {
 			return "", err
 		}
-		if _, err := monomorphizeExpr(
+		right, err := monomorphizeExpr(
 			e.Right,
 			env,
 			funcDecls,
@@ -12715,8 +12741,12 @@ func monomorphizeExpr(
 			module,
 			imports,
 			structCtx,
-		); err != nil {
+		)
+		if err != nil {
 			return "", err
+		}
+		if name, handled, _ := scalarBitwiseType(e.Op, left, right, e.At); handled {
+			return name, nil
 		}
 		switch e.Op {
 		case frontend.TokenEqEq,
@@ -12728,6 +12758,9 @@ func monomorphizeExpr(
 			frontend.TokenAmpAmp, frontend.TokenPipePipe:
 			return "bool", nil
 		default:
+			if distinctSourceScalarWidthV1(left) || left == "str" && right == "str" {
+				return left, nil
+			}
 			return "i32", nil
 		}
 	case *frontend.TryExpr:
@@ -12964,6 +12997,16 @@ func monomorphizeExpr(
 				return "", err
 			}
 			argTypes = append(argTypes, tname)
+		}
+		if e.Name == frontend.CastCall && len(e.TypeArgs) == 1 {
+			return resolveTypeName(&e.TypeArgs[0], module, imports)
+		}
+		if _, _, intrinsic := ScalarIntrinsic(e.Name); intrinsic && len(argTypes) > 0 {
+			_, shadowed := env[e.Name]
+			_, userFunction := funcDecls[module+"."+e.Name]
+			if !shadowed && !userFunction && imports["core"] == "" {
+				return argTypes[0], nil
+			}
 		}
 		if enumTypeName, ok := monomorphizeEnumConstructorTypeName(e, enumDecls, module, imports); ok {
 			return enumTypeName, nil
@@ -13526,6 +13569,15 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
 		return &frontend.NumberExpr{At: e.At, Literal: e.Literal}
+	case *frontend.FloatExpr:
+		value := *e
+		return &value
+	case *frontend.CharExpr:
+		value := *e
+		return &value
+	case *frontend.UnitExpr:
+		value := *e
+		return &value
 	case *frontend.BoolLitExpr:
 		return &frontend.BoolLitExpr{At: e.At, Value: e.Value}
 	case *frontend.NoneLitExpr:

@@ -1207,8 +1207,6 @@ func checkActorSystemReceiveError(t *testing.T, src string) error {
 func TestEnsureTypeInfoRejectsTargetLayoutOnlyNativeIntegers(t *testing.T) {
 	types := baseTypes()
 	for _, name := range []string{
-		"usize",
-		"isize",
 		"size_t",
 		"ssize_t",
 		"native_int",
@@ -1261,8 +1259,12 @@ func TestEnsureTypeInfoAcceptsILP32NativeIntegerAliasesWhenEnabled(t *testing.T)
 			if err != nil {
 				t.Fatalf("ensureTypeInfo(%q): %v", name, err)
 			}
-			if info.Kind != TypeI32 || info.SlotCount != 1 || !info.Public {
-				t.Fatalf("type info = %#v, want public 1-slot TypeI32 alias", info)
+			want := TypeI32
+			if name == "usize" {
+				want = TypeU32
+			}
+			if info.Kind != want || info.SlotCount != 1 || !info.Public {
+				t.Fatalf("type info = %#v, want public 1-slot scalar kind %v", info, want)
 			}
 		})
 	}

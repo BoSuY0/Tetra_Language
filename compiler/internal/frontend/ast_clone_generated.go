@@ -179,12 +179,16 @@ func cloneExpr(value Expr) Expr {
 		return cloneSyntaxPtr(node, cloneCallExpr)
 	case *CatchExpr:
 		return cloneSyntaxPtr(node, cloneCatchExpr)
+	case *CharExpr:
+		return cloneSyntaxPtr(node, syntaxValue[CharExpr])
 	case *ClosureExpr:
 		return cloneSyntaxPtr(node, cloneClosureExpr)
 	case *EnumCasePatternExpr:
 		return cloneSyntaxPtr(node, cloneEnumCasePatternExpr)
 	case *FieldAccessExpr:
 		return cloneSyntaxPtr(node, cloneFieldAccessExpr)
+	case *FloatExpr:
+		return cloneSyntaxPtr(node, syntaxValue[FloatExpr])
 	case *IdentExpr:
 		return cloneSyntaxPtr(node, syntaxValue[IdentExpr])
 	case *IndexExpr:
@@ -205,6 +209,8 @@ func cloneExpr(value Expr) Expr {
 		return cloneSyntaxPtr(node, cloneTryExpr)
 	case *UnaryExpr:
 		return cloneSyntaxPtr(node, cloneUnaryExpr)
+	case *UnitExpr:
+		return cloneSyntaxPtr(node, syntaxValue[UnitExpr])
 	default:
 		panic("unknown parsed Expr type")
 	}

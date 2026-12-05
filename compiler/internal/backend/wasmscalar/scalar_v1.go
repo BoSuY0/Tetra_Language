@@ -46,6 +46,11 @@ func Types(kinds []ir.IRScalarKindV1, slots int) []byte {
 func HasDivisionTrap(instrs []ir.IRInstr) bool {
 	for _, instr := range instrs {
 		switch instr.Kind {
+		case ir.IRScalar:
+			info, _ := ir.DecodeScalar(&instr)
+			if info.CanTrap() {
+				return true
+			}
 		case ir.IRDivI32, ir.IRModI32, ir.IRDivI64, ir.IRModI64,
 			ir.IRDivU32, ir.IRModU32:
 			return true
@@ -57,6 +62,11 @@ func HasDivisionTrap(instrs []ir.IRInstr) bool {
 func NeedsI64Temps(instrs []ir.IRInstr) bool {
 	for _, instr := range instrs {
 		switch instr.Kind {
+		case ir.IRScalar:
+			info, _ := ir.DecodeScalar(&instr)
+			if info.Kind.Bits() == 64 {
+				return true
+			}
 		case ir.IRDivI64, ir.IRModI64, ir.IRI32FromI64Optional,
 			ir.IRU32FromI64Optional:
 			return true
@@ -67,6 +77,9 @@ func NeedsI64Temps(instrs []ir.IRInstr) bool {
 
 func StackEffect(instr ir.IRInstr) (int, int, bool) {
 	switch instr.Kind {
+	case ir.IRScalar:
+		info, err := ir.DecodeScalar(&instr)
+		return info.Operands, 1, err == nil
 	case ir.IRConstI64, ir.IRConstU32:
 		return 0, 1, true
 	case ir.IRAddI64, ir.IRSubI64, ir.IRMulI64, ir.IRDivI64, ir.IRModI64,
@@ -97,6 +110,18 @@ func Emit(
 		return false, fmt.Errorf("wasm scalar v1: missing body")
 	}
 	switch instr.Kind {
+	case ir.IRScalar:
+		info, err := ir.DecodeScalar(&instr)
+		if err != nil {
+			return true, err
+		}
+		if err := pop(info.Operands, "scalar"); err != nil {
+			return true, err
+		}
+		if err := emitScalar(body, info, trapImport, temps); err != nil {
+			return true, err
+		}
+		push(1)
 	case ir.IRConstI64:
 		WriteI64Const(body, int64(instr.Imm64))
 		push(1)

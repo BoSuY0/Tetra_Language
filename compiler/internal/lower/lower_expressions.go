@@ -18,6 +18,7 @@ import (
 	"tetra_language/compiler/internal/plir"
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/scalar"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -33,37 +34,13 @@ func lowerIndexStoreKind(
 func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		switch e.Literal.Suffix {
-		case frontend.IntegerLiteralSuffixNone:
-			if e.Literal.MagnitudeU64 > uint64(^uint32(0)>>1) {
-				return "", fmt.Errorf(
-					"%s: integer literal %s is outside the closed Int lowering domain",
-					frontend.FormatPos(e.At),
-					e.Literal.CanonicalSpelling(),
-				)
-			}
-			return "i32", nil
-		case frontend.IntegerLiteralSuffixI64:
-			if e.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
-				return "", fmt.Errorf(
-					"%s: integer literal %s is outside the closed i64 lowering domain",
-					frontend.FormatPos(e.At),
-					e.Literal.CanonicalSpelling(),
-				)
-			}
-			return "i64", nil
-		case frontend.IntegerLiteralSuffixU32:
-			if e.Literal.MagnitudeU64 > uint64(^uint32(0)) {
-				return "", fmt.Errorf(
-					"%s: integer literal %s is outside the closed u32 lowering domain",
-					frontend.FormatPos(e.At),
-					e.Literal.CanonicalSpelling(),
-				)
-			}
-			return "u32", nil
-		default:
-			return "", fmt.Errorf("%s: invalid scalar literal suffix", frontend.FormatPos(e.At))
-		}
+		return semantics.IntegerLiteralType(e, l.types)
+	case *frontend.FloatExpr:
+		return semantics.FloatLiteralType(e), nil
+	case *frontend.CharExpr:
+		return "char", nil
+	case *frontend.UnitExpr:
+		return "void", nil
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.NoneLitExpr:
@@ -115,6 +92,12 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
+		if e.Name == frontend.CastCall {
+			return e.ResolvedType, nil
+		}
+		if _, ok := scalarIntrinsicOp(e.Name); ok && len(e.Args) > 0 {
+			return l.inferExprType(e.Args[0])
+		}
 		if typeName, _, ok := l.resolveEnumCaseConstructor(e); ok {
 			return typeName, nil
 		}
@@ -210,13 +193,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 			return "bool", nil
 		}
 		if literal, ok := e.X.(*frontend.NumberExpr); ok && e.Op == frontend.TokenMinus {
-			if literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
-				literal.Literal.MagnitudeU64 == uint64(1)<<31 {
-				return "i32", nil
-			}
-			if literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
-				literal.Literal.MagnitudeU64 == uint64(1)<<63 {
-				return "i64", nil
+			if name, minimum := semantics.MinimumIntegerLiteral(literal, l.types); minimum {
+				return name, nil
 			}
 		}
 		return l.inferExprType(e.X)
@@ -1067,39 +1045,20 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	case *frontend.CatchExpr:
 		return l.lowerCatchExpr(e)
 	case *frontend.NumberExpr:
-		switch e.Literal.Suffix {
-		case frontend.IntegerLiteralSuffixNone:
-			value, ok := e.Int32Value()
-			if !ok {
-				return 0, lowerUnsupportedError(
-					e.At,
-					"integer literal %s is outside the closed Int lowering domain",
-					e.Literal.CanonicalSpelling(),
-				)
-			}
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
-		case frontend.IntegerLiteralSuffixI64:
-			if e.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
-				return 0, lowerUnsupportedError(
-					e.At,
-					"integer literal %s is outside the closed i64 lowering domain",
-					e.Literal.CanonicalSpelling(),
-				)
-			}
-			l.emit(ir.IRInstr{Kind: ir.IRConstI64, Imm64: e.Literal.MagnitudeU64, Pos: e.At})
-		case frontend.IntegerLiteralSuffixU32:
-			if e.Literal.MagnitudeU64 > uint64(^uint32(0)) {
-				return 0, lowerUnsupportedError(
-					e.At,
-					"integer literal %s is outside the closed u32 lowering domain",
-					e.Literal.CanonicalSpelling(),
-				)
-			}
-			l.emit(ir.IRInstr{Kind: ir.IRConstU32, Imm64: e.Literal.MagnitudeU64, Pos: e.At})
-		default:
-			return 0, lowerUnsupportedError(e.At, "invalid scalar literal suffix")
+		name, err := semantics.IntegerLiteralType(e, l.types)
+		if err != nil {
+			return 0, err
 		}
+		l.emitScalarLiteral(name, e.Literal.MagnitudeU64, e.At)
 		return 1, nil
+	case *frontend.FloatExpr:
+		l.emitScalarLiteral(semantics.FloatLiteralType(e), e.Bits, e.At)
+		return 1, nil
+	case *frontend.CharExpr:
+		l.emitScalarLiteral("char", uint64(e.Value), e.At)
+		return 1, nil
+	case *frontend.UnitExpr:
+		return 0, nil
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: e.At})
@@ -1535,6 +1494,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return l.lowerAwaitCallV1(call)
 	case *frontend.CallExpr:
+		if e.Name == frontend.CastCall {
+			return l.lowerScalarCast(e)
+		}
+		if op, ok := scalarIntrinsicOp(e.Name); ok {
+			return l.lowerScalarIntrinsic(e, op)
+		}
 		return l.lowerCallExpr(e)
 	case *frontend.ClosureExpr:
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: l.closureSymbolName(e), Pos: e.At})
@@ -1542,14 +1507,8 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	case *frontend.UnaryExpr:
 		if e.Op == frontend.TokenMinus {
 			if literal, ok := e.X.(*frontend.NumberExpr); ok {
-				if literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
-					literal.Literal.MagnitudeU64 == uint64(1)<<31 {
-					l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: -1 << 31, Pos: e.At})
-					return 1, nil
-				}
-				if literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
-					literal.Literal.MagnitudeU64 == uint64(1)<<63 {
-					l.emit(ir.IRInstr{Kind: ir.IRConstI64, Imm64: uint64(1) << 63, Pos: e.At})
+				if name, ok := semantics.MinimumIntegerLiteral(literal, l.types); ok {
+					l.emitScalarLiteral(name, -literal.Literal.MagnitudeU64, e.At)
 					return 1, nil
 				}
 			}
@@ -1563,10 +1522,15 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			return 0, err
 		}
 		if slots != 1 {
-			return 0, fmt.Errorf("%s: unary operand must be i32", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf("%s: unary operand must use one slot", frontend.FormatPos(e.At))
 		}
+		rep := semantics.ScalarKind(operandType, l.types)
 		switch e.Op {
 		case frontend.TokenMinus:
+			if rep.Float() || rep.Signed() && operandType != "i32" && operandType != "i64" {
+				l.emit(ir.ScalarInstruction(ir.ScalarNeg, rep, scalar.Invalid, e.At))
+				return 1, nil
+			}
 			kind := ir.IRNegI32
 			if operandType == "i64" {
 				kind = ir.IRNegI64
@@ -1576,6 +1540,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		case frontend.TokenBang:
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
 			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
+			return 1, nil
+		case frontend.TokenTilde:
+			l.emit(ir.ScalarInstruction(ir.ScalarNot, rep, scalar.Invalid, e.At))
 			return 1, nil
 		default:
 			return 0, lowerUnsupportedError(
@@ -1686,42 +1653,16 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			return 0, err
 		}
 		if leftSlots != 1 || rightSlots != 1 {
-			return 0, fmt.Errorf("%s: binary operands must be i32", frontend.FormatPos(e.At))
+			return 0, fmt.Errorf("%s: binary operands must each use one slot", frontend.FormatPos(e.At))
+		}
+		if handled, err := l.lowerScalarInstruction(e, leftType); handled {
+			return 1, err
 		}
 		kind, err := scalarBinaryIRKindV1(leftType, e.Op)
 		if err != nil {
 			return 0, lowerUnsupportedError(e.At, "%v", err)
 		}
-		switch e.Op {
-		case frontend.TokenPlus:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenMinus:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenStar:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenSlash:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenPercent:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenEqEq:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenBangEq:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenLess:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenLessEq:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenGreater:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		case frontend.TokenGreaterEq:
-			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
-		default:
-			return 0, lowerUnsupportedError(
-				e.At,
-				"unsupported binary operator '%s'",
-				frontend.TokenName(e.Op),
-			)
-		}
+		l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		return 1, nil
 	default:
 		return 0, lowerUnsupportedError(expr.Pos(), "unsupported expression kind %T", expr)

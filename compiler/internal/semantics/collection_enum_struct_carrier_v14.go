@@ -194,7 +194,7 @@ func CollectionEnumStructCarrierV14(name string, types map[string]*TypeInfo) boo
 		case field.FunctionTypeValue || info == nil:
 			return false
 		case info.Kind == TypeI32 || info.Kind == TypeI64 || info.Kind == TypeU8 ||
-			info.Kind == TypeU32 || info.Kind == TypeBool:
+			info.Kind == TypeU16 || info.Kind == TypeU32 || info.Kind == TypeBool:
 		case info.Kind == TypeSlice && info.CollectionElement != nil &&
 			info.CollectionElement.EnumV7 != nil && ownedCollectionReleaseV7(field.TypeName, types):
 			selected = true

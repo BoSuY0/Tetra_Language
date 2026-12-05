@@ -786,6 +786,32 @@ func main() -> Int:
 - `core.task_spawn_i32` runs zero-argument `i32` workers through the cooperative task MVP
 - Generic functions are monomorphized at call sites using deterministic specialization names
 
+## Core Scalars
+
+- Integers: `i8`, `i16`, `i32`, `i64`, `isize`, `u8`, `u16`, `u32`, `u64`, and `usize`. The
+  `isize` and `usize` types have the width of a pointer on the target. Integer literals default to
+  `i32`. Append a type name for another integer type, as in `0xFF_00u16`. An underscore must
+  have a digit on each side.
+- Floating point: `f32` and `f64` use IEEE-754 binary32 and binary64 on x64 and WebAssembly.
+  Decimal and exponent literals such as `1.25` and `2e-9` default to `f64`. Use `f32` as a
+  suffix for binary32 rounding. NaN is unordered and compares unequal to every value.
+- Characters and strings: `'a'` contains one Unicode scalar. Quoted literals support `\0`,
+  `\xNN`, and `\u{hex}`. Raw strings use `r"..."` or backticks and preserve backslashes.
+  Triple-quoted strings preserve line breaks and indentation.
+- Unit return: omit the return type of a `func` or write `-> Void`. Use a bare `return` to
+  exit early. Reaching the end of the body returns a unit value.
+
+Use `value as Type` for a numeric conversion. Integer destinations retain the low bits of
+an integer input. A floating-point input truncates toward zero, saturates outside the
+destination integer range, and converts NaN to zero. Converting an invalid integer to
+`char` produces the Unicode replacement character.
+
+Bitwise AND, OR, and XOR use operands of the same integer type. Shift and rotate counts
+can use any integer type and are reduced modulo the width of the left operand. A signed
+right shift extends the sign. The `clz`, `ctz`, `popcnt`, `bswap16`, `bswap32`, `bswap64`,
+`rotl`, and `rotr` intrinsics return the type of the first argument. For zero inputs,
+`clz` and `ctz` return the width of that type.
+
 ## Expression Precedence
 
 From tightest to loosest:
@@ -795,32 +821,39 @@ From tightest to loosest:
   - **Associativity:** left
 
 - **Level:** 2
-  - **Forms:** prefix `!`, prefix `-`, `try`, `await`
+  - **Forms:** prefix `!`, prefix `-`, prefix `~`, `try`, `await`
   - **Associativity:** prefix
 
 - **Level:** 3
-  - **Forms:** `*`, `/`, `%`
+  - **Forms:** `as`
   - **Associativity:** left
 
 - **Level:** 4
-  - **Forms:** `+`, `-`
+  - **Forms:** `*`, `/`, `%`
   - **Associativity:** left
 
 - **Level:** 5
+  - **Forms:** `+`, `-`
+  - **Associativity:** left
+
+- **Levels:** 6–9
+  - **Forms:** `<<` and `>>`, then `&`, then `^`, then `|`
+  - **Associativity:** left
+
+- **Level:** 10
   - **Forms:** `<`, `<=`, `>`, `>=`
   - **Associativity:** non-chaining
 
-- **Level:** 6
+- **Level:** 11
   - **Forms:** `==`, `!=`
   - **Associativity:** non-chaining
 
-- **Level:** 7
+- **Level:** 12
   - **Forms:** `&&`
   - **Associativity:** left
 
-- **Level:** 8
-  - **Forms:** `                                                                               |
-    | `
+- **Level:** 13
+  - **Forms:** `||`
   - **Associativity:** left
 
 Relational and equality chains such as `a < b < c` and `a == b == c` are diagnostics rather than

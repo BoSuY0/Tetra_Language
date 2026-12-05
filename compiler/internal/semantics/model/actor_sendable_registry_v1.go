@@ -157,7 +157,7 @@ func BuildActorSendableRegistryV1(
 			row.Slots = 1
 		}
 		switch info.Kind {
-		case TypeI32, TypeI64, TypeU8, TypeBool, TypeU32:
+		case TypeI32, TypeI64, TypeU8, TypeU16, TypeBool, TypeU32:
 			row.Kind = ActorSendableKindScalarV1
 			row.LocalTransfer = ActorSendableTransferCopyV1
 		case TypeStruct:

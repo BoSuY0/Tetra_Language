@@ -334,6 +334,14 @@ const (
 	TypeOptional
 	TypeU32
 	TypeOpaque
+	TypeI8
+	TypeI16
+	TypeU16
+	TypeU64
+	TypeF32
+	TypeF64
+	TypeChar
+	TypeUnit
 )
 
 const (
