@@ -263,11 +263,12 @@ type ViewAccessibilityDecl struct {
 }
 
 type EnumDecl struct {
-	At     Position
-	Name   string
-	Public bool
-	Repr   string
-	Cases  []EnumCaseDecl
+	At         Position
+	Name       string
+	Public     bool
+	Repr       string
+	TypeParams []string
+	Cases      []EnumCaseDecl
 }
 
 type EnumCaseDecl struct {
@@ -278,23 +279,35 @@ type EnumCaseDecl struct {
 }
 
 type ExtensionDecl struct {
-	At      Position
-	Target  TypeRef
-	Public  bool
-	Methods []*FuncDecl
+	At              Position
+	Target          TypeRef
+	Public          bool
+	Methods         []*FuncDecl
+	TypeParams      []string
+	TypeParamBounds []TypeParamBound
 }
 
 type ProtocolDecl struct {
-	At           Position
-	Name         string
-	Public       bool
-	Requirements []FuncSigDecl
+	At              Position
+	Name            string
+	Public          bool
+	Requirements    []FuncSigDecl
+	AssociatedTypes []AssociatedTypeDecl
+}
+
+type AssociatedTypeDecl struct {
+	At   Position
+	Name string
+	Type TypeRef
 }
 
 type ImplDecl struct {
-	At       Position
-	Type     TypeRef
-	Protocol TypeRef
+	At              Position
+	Type            TypeRef
+	Protocol        TypeRef
+	TypeParams      []string
+	TypeParamBounds []TypeParamBound
+	AssociatedTypes []AssociatedTypeDecl
 }
 
 type FuncSigDecl struct {
@@ -308,6 +321,8 @@ type FuncSigDecl struct {
 	HasThrows       bool
 	Params          []ParamDecl
 	Uses            []string
+	DefaultBody     []Stmt
+	HasDefault      bool
 }
 
 type PrintStmt struct {
@@ -829,6 +844,9 @@ type CallExpr struct {
 // CastCall is the internal name for 'as'. Its one type argument is the
 // destination, and its one value argument is the operand.
 const CastCall = "<as>"
+
+// TypeMemberCall marks type arguments that apply to a static receiver.
+const TypeMemberCall = "<type-member>."
 
 func (e *CallExpr) exprNode() {}
 func (e *CallExpr) Pos() Position {
@@ -2686,7 +2704,9 @@ func (p *parser) parseFile() (*FileAST, error) {
 					return nil, err
 				}
 				file.Extensions = append(file.Extensions, ext)
-				file.Funcs = append(file.Funcs, ext.Methods...)
+				if len(ext.TypeParams) == 0 && len(ext.Target.TypeArgs) == 0 {
+					file.Funcs = append(file.Funcs, ext.Methods...)
+				}
 				continue
 			case "actor":
 				if seenFunc || seenView || seenGlobal {
@@ -2799,8 +2819,11 @@ func (p *parser) parseImplDecl() (*ImplDecl, error) {
 	if err := p.next(); err != nil {
 		return nil, err
 	}
-	typePos := p.cur.pos
-	typeParts, err := p.parsePathParts()
+	params, bounds, err := p.parseTypeParamsWithBounds(true)
+	if err != nil {
+		return nil, err
+	}
+	typ, err := p.parseTypeRef()
 	if err != nil {
 		return nil, err
 	}
@@ -2812,16 +2835,22 @@ func (p *parser) parseImplDecl() (*ImplDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	var bindings []AssociatedTypeDecl
+	if p.cur.typ == TokenLBrace {
+		bindings, err = p.parseAssociatedTypeBindings()
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := p.consumeOptionalSemicolon(); err != nil {
 		return nil, err
 	}
 	return &ImplDecl{
-		At: pos,
-		Type: TypeRef{
-			At:   typePos,
-			Kind: TypeRefNamed,
-			Name: strings.Join(typeParts, "."),
-		},
+		At:              pos,
+		Type:            typ,
+		TypeParams:      params,
+		TypeParamBounds: bounds,
+		AssociatedTypes: bindings,
 		Protocol: TypeRef{
 			At:   protoPos,
 			Kind: TypeRefNamed,
@@ -2846,12 +2875,26 @@ func (p *parser) parseProtocolDecl(public bool) (*ProtocolDecl, error) {
 		return nil, err
 	}
 	var requirements []FuncSigDecl
+	var associated []AssociatedTypeDecl
 	seen := map[string]struct{}{}
+	seenTypes := map[string]bool{}
 	for p.cur.typ != TokenRBrace && p.cur.typ != TokenEOF {
 		if p.cur.typ == TokenSemicolon {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
+			continue
+		}
+		if p.cur.typ == TokenIdent && p.cur.lit == "type" {
+			decl, err := p.parseAssociatedType(false)
+			if err != nil {
+				return nil, err
+			}
+			if seenTypes[decl.Name] {
+				return nil, diagnosticErrorf(decl.At, "duplicate associated type '%s'", decl.Name)
+			}
+			seenTypes[decl.Name] = true
+			associated = append(associated, decl)
 			continue
 		}
 		req, err := p.parseFuncSignatureDecl()
@@ -2871,14 +2914,15 @@ func (p *parser) parseProtocolDecl(public bool) (*ProtocolDecl, error) {
 	if _, err := p.expect(TokenRBrace); err != nil {
 		return nil, err
 	}
-	if len(requirements) == 0 {
+	if len(requirements) == 0 && len(associated) == 0 {
 		return nil, diagnosticErrorf(pos, "protocol requires at least one requirement")
 	}
 	return &ProtocolDecl{
-		At:           pos,
-		Name:         nameTok.lit,
-		Public:       public,
-		Requirements: requirements,
+		At:              pos,
+		Name:            nameTok.lit,
+		Public:          public,
+		Requirements:    requirements,
+		AssociatedTypes: associated,
 	}, nil
 }
 
@@ -2914,17 +2958,22 @@ func (p *parser) parseFuncSignatureDecl() (FuncSigDecl, error) {
 	if _, err := p.expect(TokenRParen); err != nil {
 		return FuncSigDecl{}, err
 	}
+	retType := TypeRef{At: nameTok.pos, Kind: TypeRefNamed, Name: "void"}
+	var returnOwnership string
 	switch p.cur.typ {
 	case TokenArrow, TokenColon:
 		if err := p.next(); err != nil {
 			return FuncSigDecl{}, err
 		}
+		retType, returnOwnership, err = p.parseReturnTypeRef()
+		if err != nil {
+			return FuncSigDecl{}, err
+		}
 	default:
-		return FuncSigDecl{}, p.unexpected("-> or :")
-	}
-	retType, returnOwnership, err := p.parseReturnTypeRef()
-	if err != nil {
-		return FuncSigDecl{}, err
+		if p.cur.pos.Line == nameTok.pos.Line && p.cur.typ != TokenRBrace &&
+			p.cur.typ != TokenLBrace && p.cur.typ != TokenSemicolon && p.cur.typ != TokenUses {
+			return FuncSigDecl{}, p.unexpected("-> or :")
+		}
 	}
 	var throws TypeRef
 	hasThrows := false
@@ -2949,6 +2998,17 @@ func (p *parser) parseFuncSignatureDecl() (FuncSigDecl, error) {
 			"semantic clauses are not allowed in protocol requirements",
 		)
 	}
+	hasDefault := p.cur.typ == TokenLBrace
+	var body []Stmt
+	if hasDefault {
+		oldUnit := p.allowUnitReturn
+		p.allowUnitReturn = retType.Name == "void" || retType.Name == "Void" || retType.Name == "unit"
+		body, err = p.parseBlock()
+		p.allowUnitReturn = oldUnit
+		if err != nil {
+			return FuncSigDecl{}, err
+		}
+	}
 	if err := p.consumeOptionalSemicolon(); err != nil {
 		return FuncSigDecl{}, err
 	}
@@ -2963,6 +3023,8 @@ func (p *parser) parseFuncSignatureDecl() (FuncSigDecl, error) {
 		HasThrows:       hasThrows,
 		Params:          params,
 		Uses:            uses,
+		HasDefault:      hasDefault,
+		DefaultBody:     body,
 	}, nil
 }
 
@@ -2974,12 +3036,14 @@ func (p *parser) parseExtensionDecl(public bool) (*ExtensionDecl, error) {
 	if err := p.next(); err != nil {
 		return nil, err
 	}
-	target := TypeRef{At: p.cur.pos, Kind: TypeRefNamed}
-	parts, err := p.parsePathParts()
+	params, bounds, err := p.parseTypeParamsWithBounds(true)
 	if err != nil {
 		return nil, err
 	}
-	target.Name = strings.Join(parts, ".")
+	target, err := p.parseTypeRef()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := p.expect(TokenLBrace); err != nil {
 		return nil, err
 	}
@@ -3006,10 +3070,12 @@ func (p *parser) parseExtensionDecl(public bool) (*ExtensionDecl, error) {
 		return nil, diagnosticErrorf(pos, "extension requires at least one method")
 	}
 	return &ExtensionDecl{
-		At:      pos,
-		Target:  target,
-		Public:  public,
-		Methods: methods,
+		At:              pos,
+		Target:          target,
+		Public:          public,
+		Methods:         methods,
+		TypeParams:      params,
+		TypeParamBounds: bounds,
 	}, nil
 }
 
@@ -4222,6 +4288,15 @@ func (p *parser) parsePrimary() (Expr, error) {
 		typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
 		if err != nil {
 			return nil, err
+		}
+		if !hasTypeArgs {
+			args, typed, err := p.tryParseTypeArgsBefore(TokenDot)
+			if err != nil {
+				return nil, err
+			}
+			if typed {
+				return p.parseTypeMember(name, args, pos)
+			}
 		}
 		if p.cur.typ == TokenLParen {
 			if err := p.next(); err != nil {
@@ -5751,6 +5826,20 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
+		if args, typed, err := p.tryParseTypeArgsBefore(TokenDot); err != nil {
+			return nil, err
+		} else if typed {
+			if _, err := p.expect(TokenDot); err != nil {
+				return nil, err
+			}
+			member, err := p.expectPathPart()
+			if err != nil {
+				return nil, err
+			}
+			base := TypeRef{Kind: TypeRefNamed, Name: strings.Join(parts, "."), TypeArgs: args}
+			typeName := surfaceTextTypeKeyV1(base)
+			parts = []string{typeName, member.lit}
+		}
 		if p.cur.typ == TokenLParen {
 			if len(parts) == 1 && parts[0] == "some" {
 				if err := p.next(); err != nil {
@@ -6398,6 +6487,10 @@ func (p *parser) parseEnumDecl(public bool) (*EnumDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	typeParams, err := p.parseTypeParams()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := p.expect(TokenLBrace); err != nil {
 		return nil, err
 	}
@@ -6446,7 +6539,9 @@ func (p *parser) parseEnumDecl(public bool) (*EnumDecl, error) {
 			nameTok.lit,
 		)
 	}
-	return &EnumDecl{At: pos, Name: nameTok.lit, Public: public, Cases: cases}, nil
+	return &EnumDecl{
+		At: pos, Name: nameTok.lit, Public: public, TypeParams: typeParams, Cases: cases,
+	}, nil
 }
 
 func (p *parser) parseEnumCasePayload() ([]TypeRef, bool, error) {

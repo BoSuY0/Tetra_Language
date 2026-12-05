@@ -47,27 +47,19 @@ func rawOperationSource(
 	if op, ok := RawPointerOperation(call.Name); ok && len(call.Args) > 0 {
 		return op, call.Args[0], call.Args[1:]
 	}
-	if op, ok := strings.CutPrefix(call.Name, "__method."); ok {
-		if rawMethodArity(op) >= 0 && len(call.Args) > 0 {
-			return op, call.Args[0], call.Args[1:]
-		}
+	name, receiver, prepend := receiverCall(call, func(root string) bool {
+		_, local := locals[root]
+		_, global := globals[root]
+		return local || global
+	})
+	if receiver == nil || rawMethodArity(name) < 0 {
 		return "", nil, nil
 	}
-	parts := strings.Split(call.Name, ".")
-	if len(parts) < 2 || rawMethodArity(parts[len(parts)-1]) < 0 {
-		return "", nil, nil
+	args = call.Args
+	if !prepend {
+		args = args[1:]
 	}
-	root := parts[0]
-	if _, local := locals[root]; !local {
-		if _, global := globals[root]; !global {
-			return "", nil, nil
-		}
-	}
-	receiver = &frontend.IdentExpr{At: call.At, Name: root}
-	for _, field := range parts[1 : len(parts)-1] {
-		receiver = &frontend.FieldAccessExpr{At: call.At, Base: receiver, Field: field}
-	}
-	return parts[len(parts)-1], receiver, call.Args
+	return name, receiver, args
 }
 
 func rawMethodType(op, pointer string, args []frontend.Expr, at frontend.Position,

@@ -3245,7 +3245,7 @@ func main() -> Int:
 	}
 }
 
-func TestGenericFunctionProtocolBoundRequirementCallUnsupported(t *testing.T) {
+func TestGenericFunctionProtocolBoundRequirementCallMonomorphizes(t *testing.T) {
 	t.Parallel()
 	src := []byte(`
 struct Vec2:
@@ -3272,15 +3272,12 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	_, err = compiler.Check(prog)
-	if err == nil {
-		t.Fatalf("expected unsupported generic-bound requirement call diagnostic")
+	checked, err := compiler.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
 	}
-	if !strings.Contains(
-		err.Error(),
-		"calling protocol requirement 'echo' through generic bound 'T' is not supported in this MVP",
-	) {
-		t.Fatalf("error = %v", err)
+	if _, err := compiler.Lower(checked); err != nil {
+		t.Fatalf("Lower: %v", err)
 	}
 }
 
@@ -3945,7 +3942,7 @@ func main() -> Int:
 	}
 }
 
-func TestGenericStructNestedGenericFieldExplicitDiagnostic(t *testing.T) {
+func TestGenericStructNestedGenericField(t *testing.T) {
 	t.Parallel()
 	src := []byte(`
 struct Box<T>:
@@ -3962,13 +3959,16 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	_, err = compiler.Check(prog)
-	if err == nil {
-		t.Fatalf("expected nested generic struct diagnostic")
+	checked, err := compiler.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
 	}
-	if !strings.Contains(err.Error(), "nested generic struct instantiation") ||
-		!strings.Contains(err.Error(), "Outer__T_i32.inner") {
-		t.Fatalf("error = %v", err)
+	outer := checked.Types["Outer__T_i32"]
+	if outer == nil || outer.FieldMap["inner"].TypeName != "Box__T_i32" {
+		t.Fatalf("nested type = %#v", outer)
+	}
+	if _, err := compiler.Lower(checked); err != nil {
+		t.Fatalf("Lower: %v", err)
 	}
 }
 

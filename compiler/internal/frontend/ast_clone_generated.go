@@ -30,6 +30,7 @@ func cloneCapsuleDecl(value CapsuleDecl) CapsuleDecl {
 }
 
 func cloneEnumDecl(value EnumDecl) EnumDecl {
+	value.TypeParams = cloneSyntaxValues(value.TypeParams)
 	value.Cases = cloneSyntaxSlice(value.Cases, cloneEnumCaseDecl)
 	return value
 }
@@ -63,18 +64,24 @@ func cloneActorDecl(value ActorDecl) ActorDecl {
 
 func cloneProtocolDecl(value ProtocolDecl) ProtocolDecl {
 	value.Requirements = cloneSyntaxSlice(value.Requirements, cloneFuncSigDecl)
+	value.AssociatedTypes = cloneSyntaxSlice(value.AssociatedTypes, cloneAssociatedTypeDecl)
 	return value
 }
 
 func cloneExtensionDecl(value ExtensionDecl) ExtensionDecl {
 	value.Target = cloneTypeRef(value.Target)
 	value.Methods = cloneSyntaxPointers(value.Methods, cloneFuncDecl)
+	value.TypeParams = cloneSyntaxValues(value.TypeParams)
+	value.TypeParamBounds = cloneSyntaxSlice(value.TypeParamBounds, cloneTypeParamBound)
 	return value
 }
 
 func cloneImplDecl(value ImplDecl) ImplDecl {
 	value.Type = cloneTypeRef(value.Type)
 	value.Protocol = cloneTypeRef(value.Protocol)
+	value.TypeParams = cloneSyntaxValues(value.TypeParams)
+	value.TypeParamBounds = cloneSyntaxSlice(value.TypeParamBounds, cloneTypeParamBound)
+	value.AssociatedTypes = cloneSyntaxSlice(value.AssociatedTypes, cloneAssociatedTypeDecl)
 	return value
 }
 
@@ -162,6 +169,17 @@ func cloneFuncSigDecl(value FuncSigDecl) FuncSigDecl {
 	value.Throws = cloneTypeRef(value.Throws)
 	value.Params = cloneSyntaxSlice(value.Params, cloneParamDecl)
 	value.Uses = cloneSyntaxValues(value.Uses)
+	value.DefaultBody = cloneSyntaxSlice(value.DefaultBody, cloneStmt)
+	return value
+}
+
+func cloneAssociatedTypeDecl(value AssociatedTypeDecl) AssociatedTypeDecl {
+	value.Type = cloneTypeRef(value.Type)
+	return value
+}
+
+func cloneTypeParamBound(value TypeParamBound) TypeParamBound {
+	value.Bound = cloneTypeRef(value.Bound)
 	return value
 }
 
@@ -214,11 +232,6 @@ func cloneExpr(value Expr) Expr {
 	default:
 		panic("unknown parsed Expr type")
 	}
-}
-
-func cloneTypeParamBound(value TypeParamBound) TypeParamBound {
-	value.Bound = cloneTypeRef(value.Bound)
-	return value
 }
 
 func cloneParamDecl(value ParamDecl) ParamDecl {

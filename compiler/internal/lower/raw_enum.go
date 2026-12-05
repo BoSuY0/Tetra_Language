@@ -1,11 +1,56 @@
 package lower
 
 import (
+	"strings"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/scalar"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func (l *lowerer) emitStorageZero(kind ir.IRScalarKindV1, at frontend.Position) {
+	op := ir.IRConstI32
+	if kind == ir.IRScalarI64V1 {
+		op = ir.IRConstI64
+	}
+	l.emit(ir.IRInstr{Kind: op, Pos: at})
+}
+
+func (l *lowerer) emitStorageZeroTail(name string, count int, at frontend.Position) {
+	if count == 0 || !strings.HasPrefix(l.target, "wasm32-") {
+		l.emitZeroSlots(count, at)
+		return
+	}
+	kinds := irScalarKindsForTypeV1(name, l.types, make(map[string]bool))
+	for _, kind := range kinds[len(kinds)-count:] {
+		l.emitStorageZero(kind, at)
+	}
+}
+
+func (l *lowerer) fitSumPayload(
+	sum, arm string, offset, slots int, at frontend.Position,
+) {
+	if slots == 0 || !strings.HasPrefix(l.target, "wasm32-") {
+		return
+	}
+	input := irScalarKindsForTypeV1(arm, l.types, make(map[string]bool))
+	output := irScalarKindsForTypeV1(sum, l.types, make(map[string]bool))
+	if len(input) != slots || offset+slots > len(output) {
+		return
+	}
+	diff := false
+	for slot := range input {
+		diff = diff || (input[slot] == ir.IRScalarI64V1) != (output[offset+slot] == ir.IRScalarI64V1)
+	}
+	if !diff {
+		return
+	}
+	base := l.saveStorageValue(arm, slots, at)
+	for slot, kind := range input {
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base + slot, Pos: at})
+		l.reshapeStorageCarrier(kind, output[offset+slot], at)
+	}
+}
 
 func (l *lowerer) loadRawEnum(
 	info *semantics.TypeInfo, layout semantics.StorageLayout, ptr, offset int, at frontend.Position,
@@ -24,11 +69,7 @@ func (l *lowerer) loadRawEnum(
 	kinds := irScalarKindsForTypeV1(info.Name, l.types, make(map[string]bool))
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base, Pos: at})
 	for slot := 1; slot < info.SlotCount; slot++ {
-		kind := ir.IRConstI32
-		if kinds[slot] == ir.IRScalarI64V1 {
-			kind = ir.IRConstI64
-		}
-		l.emit(ir.IRInstr{Kind: kind, Pos: at})
+		l.emitStorageZero(kinds[slot], at)
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: at})
 	}
 	err := l.visitRawEnumCases(info, layout, base, at, func(field semantics.StorageField) error {

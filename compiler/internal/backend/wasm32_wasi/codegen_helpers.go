@@ -85,6 +85,11 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 			work = append(work, state{idx: cur.idx + 1, height: nextHeight})
 		}
 	}
+	for i, reachable := range seen {
+		if !reachable {
+			heights[i] = -1
+		}
+	}
 	return labels, heights, nil
 }
 

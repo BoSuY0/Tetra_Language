@@ -2941,6 +2941,7 @@ func inferExprTypeForDecl(
 		if isScalarIntrinsicSource(e.Name, locals, globals, funcs, module, imports, e.At) {
 			return checkScalarIntrinsic(e, types, infer)
 		}
+		rewriteConcreteReceiverCall(e, locals, globals, funcs, infer)
 		if enumType, _, ok, err := resolveEnumCaseConstructorCall(
 			e,
 			types,

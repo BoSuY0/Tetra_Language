@@ -1171,7 +1171,7 @@ func compileFunctionWithControlFlow(
 			)
 		}
 		labelToBlock[label] = bid
-		if heights[idx] != 0 {
+		if heights[idx] > 0 {
 			return nil, fmt.Errorf(
 				"wasm backend: unsupported non-zero stack at label %d in function '%s'",
 				label,
@@ -1189,6 +1189,9 @@ func compileFunctionWithControlFlow(
 	body.WriteByte(0x40)
 
 	for bi, block := range blocks {
+		if heights[block.start] < 0 {
+			continue
+		}
 		body.WriteByte(0x20) // local.get pc
 		writeULEB(body, uint32(pcLocal))
 		writeI32Const(body, int32(bi))

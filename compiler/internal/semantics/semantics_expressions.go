@@ -521,7 +521,7 @@ func checkExprWithEffects(
 					}
 				}
 			}
-			if len(caseInfo.PayloadTypes) == 0 {
+			if len(caseInfo.PayloadTypes) == 0 && e.ResolvedType != enumType {
 				return "", regionNone, fmt.Errorf(
 					"%s: enum case '%s.%s' has no payload; use '%s.%s'",
 					frontend.FormatPos(e.At),
@@ -3612,6 +3612,9 @@ func checkCallExprWithEffects(
 		}
 		return name, regionNone, err
 	}
+	rewriteConcreteReceiverCall(e, locals, globals, funcs, func(arg frontend.Expr) (string, error) {
+		return inferExprTypeForDecl(arg, locals, globals, funcs, types, module, imports)
+	})
 	callerSig, hasCallerSig := currentCallerSignature(effects, funcs)
 	if err := checkTaskOwnedBuiltinBoundaryV2(e, state); err != nil {
 		return "", regionNone, err
@@ -11808,12 +11811,28 @@ type genericDef struct {
 	conformances map[protocolConformanceKey]frontend.Position
 	protocols    map[string]genericProtocolInfo
 	knownTypes   map[string]struct{}
+	associated   associatedTypesByImpl
 }
 
-type genericStructDef struct {
-	module string
-	file   *frontend.FileAST
-	decl   *frontend.StructDecl
+type genericAggregateDef struct {
+	module      string
+	file        *frontend.FileAST
+	structure   *frontend.StructDecl
+	enumeration *frontend.EnumDecl
+}
+
+func (d genericAggregateDef) typeParams() []string {
+	if d.structure != nil {
+		return d.structure.TypeParams
+	}
+	return d.enumeration.TypeParams
+}
+
+func (d genericAggregateDef) kindName() string {
+	if d.structure != nil {
+		return "struct"
+	}
+	return "enum"
 }
 
 type genericWorkItem struct {
@@ -11862,17 +11881,6 @@ func monomorphizeGenerics(world *module.World) error {
 			return err
 		}
 		fileImports[file] = imports
-		for _, fn := range file.Funcs {
-			if len(fn.TypeParams) > 0 {
-				fullName := monomorphizeFuncDeclFullName(file.Module, fn)
-				generics[fullName] = genericDef{
-					module:  file.Module,
-					file:    file,
-					imports: imports,
-					decl:    fn,
-				}
-			}
-		}
 	}
 	conformances, err := collectProtocolConformances(world, fileImports)
 	if err != nil {
@@ -11880,16 +11888,27 @@ func monomorphizeGenerics(world *module.World) error {
 	}
 	protocols := collectGenericProtocolInfos(world)
 	knownTypes := collectGenericKnownTypes(world)
-	for name, def := range generics {
-		def.conformances = conformances
-		def.protocols = protocols
-		def.knownTypes = knownTypes
-		generics[name] = def
-	}
+	associated := make(associatedTypesByImpl)
 	structCtx := newGenericStructContext(world, fileImports)
 	if structCtx != nil {
+		structCtx.conformances = conformances
+		structCtx.associated = associated
 		if err := structCtx.rewriteWorld(world); err != nil {
 			return err
+		}
+	}
+	if err := prepareProtocolInstances(world, fileImports, structCtx, associated); err != nil {
+		return err
+	}
+	for _, file := range world.Files {
+		for _, fn := range file.Funcs {
+			if len(fn.TypeParams) > 0 {
+				generics[monomorphizeFuncDeclFullName(file.Module, fn)] = genericDef{
+					module: file.Module, file: file, imports: fileImports[file], decl: fn,
+					conformances: conformances, protocols: protocols, knownTypes: knownTypes,
+					associated: associated,
+				}
+			}
 		}
 	}
 	if len(generics) == 0 {
@@ -11919,10 +11938,29 @@ func monomorphizeGenerics(world *module.World) error {
 		for name, st := range structCtx.created {
 			structDecls[name] = st
 		}
+		for name, enum := range structCtx.createdEnums {
+			enumDecls[name] = enum
+		}
+		structCtx.enumIndex = enumDecls
 	}
 	created := map[string]*frontend.FuncDecl{}
 	createdByFile := map[*frontend.FileAST]map[string]*frontend.FuncDecl{}
 	var work []genericWorkItem
+	if structCtx != nil {
+		structCtx.generated = func(file *frontend.FileAST, fn *frontend.FuncDecl) {
+			name := monomorphizeFuncDeclFullName(file.Module, fn)
+			funcDecls[name] = fn
+			if len(fn.TypeParams) > 0 {
+				generics[name] = genericDef{
+					module: file.Module, file: file, imports: fileImports[file], decl: fn,
+					conformances: conformances, protocols: protocols, knownTypes: knownTypes,
+					associated: associated,
+				}
+			} else {
+				work = append(work, genericWorkItem{fn: fn, module: file.Module, imports: fileImports[file]})
+			}
+		}
+	}
 	for _, file := range world.Files {
 		imports := fileImports[file]
 		for _, fn := range file.Funcs {
@@ -12073,6 +12111,9 @@ func collectProtocolConformances(
 	for _, file := range world.Files {
 		imports := fileImports[file]
 		for _, impl := range file.Impls {
+			if isParameterizedImpl(impl) {
+				continue
+			}
 			typeName, err := resolveTypeName(&impl.Type, file.Module, imports)
 			if err != nil {
 				return nil, err
@@ -12139,17 +12180,24 @@ func newGenericStructContext(
 	world *module.World,
 	fileImports map[*frontend.FileAST]map[string]string,
 ) *genericStructContext {
-	templates := map[string]genericStructDef{}
+	templates := map[string]genericAggregateDef{}
 	for _, file := range world.Files {
 		for _, st := range file.Structs {
 			if len(st.TypeParams) == 0 {
 				continue
 			}
 			fullName := qualifyName(file.Module, st.Name)
-			templates[fullName] = genericStructDef{
-				module: file.Module,
-				file:   file,
-				decl:   st,
+			templates[fullName] = genericAggregateDef{
+				module:    file.Module,
+				file:      file,
+				structure: st,
+			}
+		}
+		for _, en := range file.Enums {
+			if len(en.TypeParams) > 0 {
+				templates[qualifyName(file.Module, en.Name)] = genericAggregateDef{
+					module: file.Module, file: file, enumeration: en,
+				}
 			}
 		}
 	}
@@ -12164,10 +12212,33 @@ func newGenericStructContext(
 		created:       created,
 		createdByFile: createdByFile,
 		fileImports:   fileImports,
+		createdEnums:  make(map[string]*frontend.EnumDecl),
+		enumFiles:     make(map[*frontend.FileAST]map[string]*frontend.EnumDecl),
 	}
 }
 
 func (ctx *genericStructContext) rewriteWorld(world *module.World) error {
+	if err := ctx.collectGenericMembers(world); err != nil {
+		return err
+	}
+	for _, file := range world.Files {
+		for _, ext := range file.Extensions {
+			if len(ext.TypeParams) == 0 && len(ext.Target.TypeArgs) > 0 {
+				ref := substituteTypeRef(ext.Target, nil)
+				if err := ctx.rewriteTypeRef(&ref, file.Module, ctx.fileImports[file]); err != nil {
+					return err
+				}
+			}
+		}
+		for _, impl := range file.Impls {
+			if len(impl.TypeParams) == 0 && len(impl.Type.TypeArgs) > 0 {
+				ref := substituteTypeRef(impl.Type, nil)
+				if err := ctx.rewriteTypeRef(&ref, file.Module, ctx.fileImports[file]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	for _, file := range world.Files {
 		imports := ctx.fileImports[file]
 		for _, st := range file.Structs {
@@ -12181,6 +12252,9 @@ func (ctx *genericStructContext) rewriteWorld(world *module.World) error {
 			}
 		}
 		for _, enum := range file.Enums {
+			if len(enum.TypeParams) != 0 {
+				continue
+			}
 			for i := range enum.Cases {
 				for j := range enum.Cases[i].Payload {
 					if err := ctx.rewriteTypeRef(&enum.Cases[i].Payload[j], file.Module, imports); err != nil {
@@ -12242,14 +12316,53 @@ func (ctx *genericStructContext) finalize(world *module.World) {
 			}
 		}
 		file.Structs = kept
+		enums := file.Enums[:0]
+		for _, enum := range file.Enums {
+			if len(enum.TypeParams) == 0 {
+				enums = append(enums, enum)
+			}
+		}
+		names := make([]string, 0, len(ctx.enumFiles[file]))
+		for name := range ctx.enumFiles[file] {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			enums = append(enums, ctx.enumFiles[file][name])
+		}
+		file.Enums = enums
+		extensions := file.Extensions[:0]
+		for _, ext := range file.Extensions {
+			if !isParameterizedExtension(ext) {
+				extensions = append(extensions, ext)
+			}
+		}
+		file.Extensions = extensions
+		impls := file.Impls[:0]
+		for _, impl := range file.Impls {
+			if !isParameterizedImpl(impl) {
+				impls = append(impls, impl)
+			}
+		}
+		file.Impls = impls
 	}
 }
 
 type genericStructContext struct {
-	templates     map[string]genericStructDef
-	created       map[string]*frontend.StructDecl
-	createdByFile map[*frontend.FileAST]map[string]*frontend.StructDecl
-	fileImports   map[*frontend.FileAST]map[string]string
+	templates      map[string]genericAggregateDef
+	created        map[string]*frontend.StructDecl
+	createdByFile  map[*frontend.FileAST]map[string]*frontend.StructDecl
+	fileImports    map[*frontend.FileAST]map[string]string
+	createdEnums   map[string]*frontend.EnumDecl
+	enumFiles      map[*frontend.FileAST]map[string]*frontend.EnumDecl
+	enumIndex      map[string]*frontend.EnumDecl
+	depth          int
+	genericMembers map[string][]genericMemberTemplate
+	conformances   map[protocolConformanceKey]frontend.Position
+	protocolInfo   map[string]genericProtocolInfo
+	associated     associatedTypesByImpl
+	world          *module.World
+	generated      func(*frontend.FileAST, *frontend.FuncDecl)
 }
 
 func (ctx *genericStructContext) rewriteTypeRef(
@@ -12304,31 +12417,35 @@ func (ctx *genericStructContext) rewriteTypeRef(
 		}
 		if len(ref.TypeArgs) == 0 {
 			return fmt.Errorf(
-				"%s: generic struct '%s' requires %d type argument(s)",
+				"%s: generic %s '%s' requires %d type argument(s)",
 				frontend.FormatPos(ref.At),
+				generic.kindName(),
 				ref.Name,
-				len(generic.decl.TypeParams),
+				len(generic.typeParams()),
 			)
 		}
-		if len(ref.TypeArgs) != len(generic.decl.TypeParams) {
+		if len(ref.TypeArgs) != len(generic.typeParams()) {
 			return fmt.Errorf(
-				"%s: generic struct '%s' expects %d type argument, got %d",
+				"%s: generic %s '%s' expects %d type argument, got %d",
 				frontend.FormatPos(ref.At),
+				generic.kindName(),
 				ref.Name,
-				len(generic.decl.TypeParams),
+				len(generic.typeParams()),
 				len(ref.TypeArgs),
 			)
 		}
 		subst := map[string]string{}
-		for i, tp := range generic.decl.TypeParams {
+		for i, tp := range generic.typeParams() {
 			if containsFunctionTypeRef(ref.TypeArgs[i]) {
 				return fmt.Errorf(
-					("%s: generic struct '%s' type argument '%s' uses function " +
-						"type; generic struct instantiation cannot carry " +
+					("%s: generic %s '%s' type argument '%s' uses function " +
+						"type; generic %s instantiation cannot carry " +
 						"function-typed values under the supported fnptr ABI"),
 					frontend.FormatPos(ref.TypeArgs[i].At),
+					generic.kindName(),
 					ref.Name,
 					tp,
+					generic.kindName(),
 				)
 			}
 			argName, err := resolveTypeName(&ref.TypeArgs[i], module, imports)
@@ -12350,85 +12467,46 @@ func (ctx *genericStructContext) rewriteTypeRef(
 }
 
 func (ctx *genericStructContext) instantiate(
-	generic genericStructDef,
+	generic genericAggregateDef,
 	subst map[string]string,
 	at frontend.Position,
 ) (string, error) {
-	name := mangleGenericName(generic.decl.Name, generic.decl.TypeParams, subst)
+	if ctx.depth >= 128 {
+		return "", fmt.Errorf(
+			"%s: generic type specialization exceeds 128 nested types", frontend.FormatPos(at),
+		)
+	}
+	ctx.depth++
+	defer func() { ctx.depth-- }()
+	if generic.enumeration != nil {
+		return ctx.instantiateEnum(generic, subst)
+	}
+	name := mangleGenericName(generic.structure.Name, generic.structure.TypeParams, subst)
 	fullName := qualifyName(generic.module, name)
-	if existing, exists := ctx.created[fullName]; exists {
-		if hasGenericStructTemplateRefs(existing) {
-			return "", fmt.Errorf(
-				"%s: nested generic struct instantiation for '%s' is not supported in this MVP",
-				frontend.FormatPos(at),
-				displayTypeName(fullName, generic.module),
-			)
-		}
+	if _, exists := ctx.created[fullName]; exists {
 		return name, nil
 	}
-	clone := *generic.decl
+	clone := *generic.structure
 	clone.Name = name
 	clone.TypeParams = nil
-	clone.Fields = make([]frontend.FieldDecl, len(generic.decl.Fields))
+	clone.Fields = make([]frontend.FieldDecl, len(generic.structure.Fields))
 	ctx.created[fullName] = &clone
 	if _, ok := ctx.createdByFile[generic.file]; !ok {
 		ctx.createdByFile[generic.file] = map[string]*frontend.StructDecl{}
 	}
 	ctx.createdByFile[generic.file][name] = &clone
 	imports := ctx.fileImports[generic.file]
-	for i, field := range generic.decl.Fields {
+	for i, field := range generic.structure.Fields {
 		clone.Fields[i] = field
 		clone.Fields[i].Type = substituteTypeRef(field.Type, subst)
-		if hasGenericTypeArgs(clone.Fields[i].Type) {
-			return "", fmt.Errorf(
-				"%s: nested generic struct instantiation for '%s.%s' is not supported in this MVP",
-				frontend.FormatPos(clone.Fields[i].At),
-				displayTypeName(fullName, generic.module),
-				clone.Fields[i].Name,
-			)
-		}
 		if err := ctx.rewriteTypeRef(&clone.Fields[i].Type, generic.module, imports); err != nil {
 			return "", err
 		}
 	}
-	if hasGenericStructTemplateRefs(&clone) {
-		return "", fmt.Errorf(
-			"%s: nested generic struct instantiation for '%s' is not supported in this MVP",
-			frontend.FormatPos(at),
-			displayTypeName(fullName, generic.module),
-		)
+	if err := ctx.specializeMembers(generic, generic.structure.Name, fullName, subst); err != nil {
+		return "", err
 	}
 	return name, nil
-}
-
-func hasGenericStructTemplateRefs(st *frontend.StructDecl) bool {
-	if st == nil {
-		return false
-	}
-	for i := range st.Fields {
-		if hasGenericTypeArgs(st.Fields[i].Type) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasGenericTypeArgs(ref frontend.TypeRef) bool {
-	if len(ref.TypeArgs) > 0 {
-		return true
-	}
-	if ref.Elem != nil && hasGenericTypeArgs(*ref.Elem) {
-		return true
-	}
-	if ref.Return != nil && hasGenericTypeArgs(*ref.Return) {
-		return true
-	}
-	for i := range ref.Params {
-		if hasGenericTypeArgs(ref.Params[i]) {
-			return true
-		}
-	}
-	return false
 }
 
 func hasDirectFunctionTypeRef(ref frontend.TypeRef) bool {
@@ -12580,6 +12658,8 @@ func (ctx *genericStructContext) rewriteExpr(
 		return nil
 	}
 	switch e := expr.(type) {
+	case *frontend.EnumCasePatternExpr:
+		return ctx.rewriteEnumPatternType(&e.TypeName, e.At, module, imports)
 	case *frontend.BinaryExpr:
 		if err := ctx.rewriteExpr(e.Left, module, imports); err != nil {
 			return err
@@ -12624,6 +12704,11 @@ func (ctx *genericStructContext) rewriteExpr(
 		}
 		return nil
 	case *frontend.CallExpr:
+		if strings.HasPrefix(e.Name, frontend.TypeMemberCall) {
+			if err := ctx.rewriteTypeMember(e, module, imports); err != nil {
+				return err
+			}
+		}
 		for i := range e.TypeArgs {
 			if err := ctx.rewriteTypeRef(&e.TypeArgs[i], module, imports); err != nil {
 				return err
@@ -12646,6 +12731,11 @@ func (ctx *genericStructContext) rewriteExpr(
 		}
 		return nil
 	case *frontend.FieldAccessExpr:
+		if name, ok := e.Base.(*frontend.IdentExpr); ok {
+			if err := ctx.rewriteEnumPatternType(&name.Name, name.At, module, imports); err != nil {
+				return err
+			}
+		}
 		return ctx.rewriteExpr(e.Base, module, imports)
 	case *frontend.IndexExpr:
 		if err := ctx.rewriteExpr(e.Base, module, imports); err != nil {
@@ -13069,6 +13159,19 @@ func monomorphizeExpr(
 		); err != nil {
 			return "", err
 		}
+		method, receiver, prepend := receiverCall(e, func(root string) bool { return env[root] != "" })
+		if receiver != nil {
+			base, err := monomorphizeExpr(
+				receiver, env, funcDecls, structDecls, enumDecls, generics, created, createdByFile,
+				work, fileImports, module, imports, structCtx,
+			)
+			if err != nil {
+				return "", err
+			}
+			if qualified := base + "." + method; funcDecls[qualified] != nil {
+				applyReceiverCall(e, qualified, receiver, prepend)
+			}
+		}
 		argTypes := make([]string, 0, len(e.Args))
 		for _, arg := range e.Args {
 			tname, err := monomorphizeExpr(
@@ -13155,7 +13258,23 @@ func monomorphizeExpr(
 			)
 		}
 		subst := map[string]string{}
+		if len(e.TypeArgs) != 0 {
+			if len(e.TypeArgs) != len(generic.decl.TypeParams) {
+				return "", fmt.Errorf("%s: '%s' expects %d type arguments",
+					frontend.FormatPos(e.At), e.Name, len(generic.decl.TypeParams))
+			}
+			for i, param := range generic.decl.TypeParams {
+				name, err := resolveTypeName(&e.TypeArgs[i], module, imports)
+				if err != nil {
+					return "", err
+				}
+				subst[param] = name
+			}
+		}
 		for i, param := range generic.decl.Params {
+			if argTypes[i] == "" && len(e.TypeArgs) != 0 {
+				continue // The specialized signature will check the argument.
+			}
 			if argTypes[i] == "" {
 				return "", fmt.Errorf(
 					"%s: cannot infer generic argument for '%s' arg %d",
@@ -13180,6 +13299,9 @@ func monomorphizeExpr(
 		}
 		if err := checkGenericProtocolBounds(e.At, e.Name, generic, subst, module); err != nil {
 			return "", err
+		}
+		if err := bindAssociatedTypes(generic, subst); err != nil {
+			return "", fmt.Errorf("%s: %w", frontend.FormatPos(e.At), err)
 		}
 		name := mangleGenericName(generic.decl.Name, generic.decl.TypeParams, subst)
 		fullName := genericInstanceFullName(generic, name)
@@ -13211,6 +13333,7 @@ func monomorphizeExpr(
 			)
 		}
 		e.Name = fullName
+		e.TypeArgs = nil
 		return genericTypeName(returnType), nil
 	case *frontend.ClosureExpr:
 		return "ptr", nil
@@ -13758,9 +13881,18 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 		for i := range e.TypeArgs {
 			typeArgs[i] = substituteTypeRef(e.TypeArgs[i], subst)
 		}
+		name := e.Name
+		prefix := ""
+		if strings.HasPrefix(name, frontend.TypeMemberCall) {
+			prefix = frontend.TypeMemberCall
+			name = strings.TrimPrefix(name, prefix)
+		}
+		if root, rest, found := strings.Cut(name, "."); found && subst[root] != "" {
+			name = subst[root] + "." + rest
+		}
 		return &frontend.CallExpr{
 			At:           e.At,
-			Name:         e.Name,
+			Name:         prefix + name,
 			TypeArgs:     typeArgs,
 			Args:         args,
 			ArgLabels:    labels,
@@ -13865,6 +13997,22 @@ func typeRefFromGenericTypeName(at frontend.Position, name string) frontend.Type
 			Elem: &elemRef,
 			Len:  n,
 		}
+	}
+	if elem, mutable, ok := RawPointerElement(name); ok {
+		elemRef := typeRefFromGenericTypeName(at, elem)
+		prefix := "*const "
+		if mutable {
+			prefix = "*mut "
+		}
+		return frontend.TypeRef{At: at, Kind: frontend.TypeRefRawPointer, Name: prefix, Elem: &elemRef}
+	}
+	if base, args, ok := strings.Cut(name, "<"); ok && strings.HasSuffix(args, ">") {
+		list := splitGenericTypeList(strings.TrimSuffix(args, ">"))
+		ref := frontend.TypeRef{At: at, Kind: frontend.TypeRefNamed, Name: base}
+		for _, arg := range list {
+			ref.TypeArgs = append(ref.TypeArgs, typeRefFromGenericTypeName(at, arg))
+		}
+		return ref
 	}
 	return frontend.TypeRef{At: at, Kind: frontend.TypeRefNamed, Name: name}
 }

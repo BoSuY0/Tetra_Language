@@ -4690,8 +4690,14 @@ func (l *lowerer) matchStmtHasCompleteEnumPatterns(s *frontend.MatchStmt) bool {
 			return false
 		}
 		caseInfo, ok := info.CaseMap[caseName]
-		if !ok || len(caseInfo.PayloadTypes) != 0 {
+		if !ok {
 			return false
+		}
+		if len(caseInfo.PayloadTypes) != 0 {
+			payload, ok := c.Pattern.(*frontend.EnumCasePatternExpr)
+			if !ok || !payload.HasPayload || len(payload.Bindings) != len(caseInfo.PayloadTypes) {
+				return false
+			}
 		}
 		seen[caseName] = struct{}{}
 	}
@@ -6609,6 +6615,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		if defaultLabel >= 0 {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: defaultLabel, Pos: s.At})
+		} else if !cleanupFall && l.matchStmtHasCompleteCoverage(s) {
+			// A valid sum tag must select an arm. Keep the fallback in the
+			// covered dispatch instead of adding a fallthrough edge.
+			for i, c := range s.Cases {
+				if c.Guard == nil {
+					l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: caseLabels[i], Pos: s.At})
+					break
+				}
+			}
 		} else {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: fallLabel, Pos: s.At})
 		}

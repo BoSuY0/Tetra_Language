@@ -966,6 +966,7 @@ func (l *lowerer) lowerEnumCaseConstructorCall(
 				i+1,
 			)
 		}
+		l.fitSumPayload(typeName, caseInfo.PayloadTypes[i], 1+payloadSlots, slots, arg.Pos())
 		payloadSlots += slots
 	}
 	padding := info.SlotCount - 1 - payloadSlots
@@ -977,7 +978,7 @@ func (l *lowerer) lowerEnumCaseConstructorCall(
 			caseInfo.Name,
 		)
 	}
-	l.emitZeroSlots(padding, e.At)
+	l.emitStorageZeroTail(typeName, padding, e.At)
 	return info.SlotCount, true, nil
 }
 
@@ -1142,7 +1143,7 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			if !ok {
 				return 0, fmt.Errorf("%s: unknown enum type '%s'", frontend.FormatPos(e.At), e.EnumType)
 			}
-			l.emitZeroSlots(info.SlotCount-1, e.At)
+			l.emitStorageZeroTail(e.EnumType, info.SlotCount-1, e.At)
 			return info.SlotCount, nil
 		}
 		if name, err := l.inferExprType(e.Base); err == nil {
@@ -1865,7 +1866,7 @@ func (l *lowerer) lowerExprAs(expr frontend.Expr, expectedType string) (int, err
 		return l.lowerExpr(expr)
 	}
 	if actualType == "none" {
-		l.emitZeroSlots(expectedInfo.SlotCount-1, expr.Pos())
+		l.emitStorageZeroTail(expectedInfo.ElemType, expectedInfo.SlotCount-1, expr.Pos())
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: expr.Pos()})
 		return expectedInfo.SlotCount, nil
 	}
@@ -6631,6 +6632,10 @@ func (l *lowerer) emitIfLetPatternBindings(
 			return nil
 		}
 		payloadOffset := 1
+		var sumKinds []ir.IRScalarKindV1
+		if strings.HasPrefix(l.target, "wasm32-") {
+			sumKinds = irScalarKindsForTypeV1(valueInfo.TypeName, l.types, make(map[string]bool))
+		}
 		for i, binding := range enumPat.Bindings {
 			bindInfo, ok := l.locals[binding]
 			if !ok {
@@ -6651,6 +6656,10 @@ func (l *lowerer) emitIfLetPatternBindings(
 					binding,
 				)
 			}
+			var bindingKinds []ir.IRScalarKindV1
+			if len(sumKinds) != 0 {
+				bindingKinds = irScalarKindsForTypeV1(bindInfo.TypeName, l.types, make(map[string]bool))
+			}
 			for slot := 0; slot < bindInfo.SlotCount; slot++ {
 				l.emit(
 					ir.IRInstr{
@@ -6659,6 +6668,9 @@ func (l *lowerer) emitIfLetPatternBindings(
 						Pos:   enumPat.At,
 					},
 				)
+				if slot < len(bindingKinds) && payloadOffset+slot < len(sumKinds) {
+					l.reshapeStorageCarrier(sumKinds[payloadOffset+slot], bindingKinds[slot], enumPat.At)
+				}
 			}
 			for slot := bindInfo.SlotCount - 1; slot >= 0; slot-- {
 				l.emit(

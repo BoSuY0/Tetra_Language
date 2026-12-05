@@ -1045,6 +1045,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 			req.Uses = reqEffects
 			reqTypeParams := make(map[string]struct{}, len(req.TypeParams))
+			reqTypeParams["Self"] = struct{}{}
+			for _, assoc := range ctx.decl.AssociatedTypes {
+				reqTypeParams["Self."+assoc.Name] = struct{}{}
+			}
 			for _, tp := range req.TypeParams {
 				reqTypeParams[tp] = struct{}{}
 			}
@@ -1788,7 +1792,17 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					module,
 				)
 			}
+			bindings, err := protocolImplSubstitution(proto.decl, impl, typeName, module, imports)
+			if err != nil {
+				return nil, err
+			}
+			for _, name := range bindings {
+				if _, err := buildType(name); err != nil {
+					return nil, fmt.Errorf("associated type in impl '%s: %s': %w", typeName, protoName, err)
+				}
+			}
 			for _, req := range proto.decl.Requirements {
+				req = specializeProtocolRequirement(req, bindings)
 				methodName := typeName + "." + req.Name
 				method, methodModule, methodImports, err := findFuncDecl(
 					world,
@@ -17399,7 +17413,6 @@ func validateGenericFuncDecl(
 	for _, name := range fn.TypeParams {
 		params[name] = struct{}{}
 	}
-	boundParams := map[string]struct{}{}
 	for _, bound := range fn.TypeParamBounds {
 		if _, ok := params[bound.Name]; !ok {
 			return fmt.Errorf(
@@ -17408,7 +17421,6 @@ func validateGenericFuncDecl(
 				bound.Name,
 			)
 		}
-		boundParams[bound.Name] = struct{}{}
 		if bound.Bound.Kind != frontend.TypeRefNamed || len(bound.Bound.TypeArgs) > 0 {
 			return fmt.Errorf(
 				"%s: generic bound for '%s' must name a protocol",
@@ -17459,225 +17471,6 @@ func validateGenericFuncDecl(
 	for _, param := range fn.Params {
 		if err := validateGenericTypeRef(param.Type, params); err != nil {
 			return fmt.Errorf("%s: %v", frontend.FormatPos(param.At), err)
-		}
-	}
-	if err := validateGenericBoundRequirementCalls(fn.Body, boundParams); err != nil {
-		return err
-	}
-	return nil
-}
-
-func validateGenericBoundRequirementCalls(
-	stmts []frontend.Stmt,
-	boundParams map[string]struct{},
-) error {
-	if len(boundParams) == 0 {
-		return nil
-	}
-	return walkGenericBoundRequirementCallsInStmts(stmts, boundParams)
-}
-
-func walkGenericBoundRequirementCallsInStmts(
-	stmts []frontend.Stmt,
-	boundParams map[string]struct{},
-) error {
-	for _, stmt := range stmts {
-		switch s := stmt.(type) {
-		case *frontend.ReturnStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.ThrowStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.DeferStmt:
-			if err := walkGenericBoundRequirementCallsInStmts(s.Body, boundParams); err != nil {
-				return err
-			}
-		case *frontend.PrintStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.ExpectStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Cond, boundParams); err != nil {
-				return err
-			}
-		case *frontend.FreeStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.DropStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.LetStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.AssignStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Target, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-		case *frontend.IfStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Cond, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Then, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Else, boundParams); err != nil {
-				return err
-			}
-		case *frontend.IfLetStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Pattern, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Then, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Else, boundParams); err != nil {
-				return err
-			}
-		case *frontend.WhileStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Cond, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Body, boundParams); err != nil {
-				return err
-			}
-		case *frontend.ForRangeStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Start, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(s.End, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(s.Iterable, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Body, boundParams); err != nil {
-				return err
-			}
-		case *frontend.MatchStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Value, boundParams); err != nil {
-				return err
-			}
-			for i := range s.Cases {
-				if err := walkGenericBoundRequirementCallsInExpr(s.Cases[i].Pattern, boundParams); err != nil {
-					return err
-				}
-				if err := walkGenericBoundRequirementCallsInExpr(s.Cases[i].Guard, boundParams); err != nil {
-					return err
-				}
-				if err := walkGenericBoundRequirementCallsInStmts(s.Cases[i].Body, boundParams); err != nil {
-					return err
-				}
-			}
-		case *frontend.UnsafeStmt:
-			if err := walkGenericBoundRequirementCallsInStmts(s.Body, boundParams); err != nil {
-				return err
-			}
-		case *frontend.IslandStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Size, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInStmts(s.Body, boundParams); err != nil {
-				return err
-			}
-		case *frontend.ExprStmt:
-			if err := walkGenericBoundRequirementCallsInExpr(s.Expr, boundParams); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func walkGenericBoundRequirementCallsInExpr(
-	expr frontend.Expr,
-	boundParams map[string]struct{},
-) error {
-	if expr == nil {
-		return nil
-	}
-	switch e := expr.(type) {
-	case *frontend.CallExpr:
-		if parts := strings.Split(e.Name, "."); len(parts) == 2 {
-			if _, ok := boundParams[parts[0]]; ok {
-				return fmt.Errorf(("%s: calling protocol requirement '%s' through generic bound " +
-					"'%s' is not supported in this MVP; specialize the operation " +
-					"outside the generic"), frontend.FormatPos(e.At), parts[1], parts[0])
-			}
-		}
-		for _, arg := range e.Args {
-			if err := walkGenericBoundRequirementCallsInExpr(arg, boundParams); err != nil {
-				return err
-			}
-		}
-	case *frontend.MatchExpr:
-		if err := walkGenericBoundRequirementCallsInExpr(e.Value, boundParams); err != nil {
-			return err
-		}
-		for i := range e.Cases {
-			if err := walkGenericBoundRequirementCallsInExpr(e.Cases[i].Pattern, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(e.Cases[i].Guard, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(e.Cases[i].Value, boundParams); err != nil {
-				return err
-			}
-		}
-	case *frontend.CatchExpr:
-		if err := walkGenericBoundRequirementCallsInExpr(e.Call, boundParams); err != nil {
-			return err
-		}
-		for i := range e.Cases {
-			if err := walkGenericBoundRequirementCallsInExpr(e.Cases[i].Pattern, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(e.Cases[i].Guard, boundParams); err != nil {
-				return err
-			}
-			if err := walkGenericBoundRequirementCallsInExpr(e.Cases[i].Value, boundParams); err != nil {
-				return err
-			}
-		}
-	case *frontend.UnaryExpr:
-		return walkGenericBoundRequirementCallsInExpr(e.X, boundParams)
-	case *frontend.BinaryExpr:
-		if err := walkGenericBoundRequirementCallsInExpr(e.Left, boundParams); err != nil {
-			return err
-		}
-		return walkGenericBoundRequirementCallsInExpr(e.Right, boundParams)
-	case *frontend.FieldAccessExpr:
-		return walkGenericBoundRequirementCallsInExpr(e.Base, boundParams)
-	case *frontend.IndexExpr:
-		if err := walkGenericBoundRequirementCallsInExpr(e.Base, boundParams); err != nil {
-			return err
-		}
-		return walkGenericBoundRequirementCallsInExpr(e.Index, boundParams)
-	case *frontend.TryExpr:
-		return walkGenericBoundRequirementCallsInExpr(e.X, boundParams)
-	case *frontend.AwaitExpr:
-		return walkGenericBoundRequirementCallsInExpr(e.X, boundParams)
-	case *frontend.StructLitExpr:
-		for _, field := range e.Fields {
-			if err := walkGenericBoundRequirementCallsInExpr(field.Value, boundParams); err != nil {
-				return err
-			}
-		}
-	case *frontend.ClosureExpr:
-		if e.Decl != nil {
-			return walkGenericBoundRequirementCallsInStmts(e.Decl.Body, boundParams)
 		}
 	}
 	return nil

@@ -17,6 +17,10 @@ func TestPackedHeaderExample(t *testing.T) {
 	runCoreLanguageExample(t, filepath.Join("examples", "network", "ipv4_tcp_header.tetra"))
 }
 
+func TestGenericValuesExample(t *testing.T) {
+	runCoreLanguageExample(t, filepath.Join("examples", "generics", "generic_values.tetra"))
+}
+
 func runCoreLanguageExample(t *testing.T, example string) {
 	t.Helper()
 	root := filepath.Join("..", "..", "..")

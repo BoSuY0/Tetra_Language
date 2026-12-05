@@ -812,6 +812,22 @@ right shift extends the sign. The `clz`, `ctz`, `popcnt`, `bswap16`, `bswap32`, 
 `rotl`, and `rotr` intrinsics return the type of the first argument. For zero inputs,
 `clz` and `ctz` return the width of that type.
 
+## Generic Types And Protocol Members
+
+Structs and enums support type parameters, including nested types such as `Outer<Box<Int>>`.
+Use `Result<Option<Int>, Error>.Ok(value)` to construct a case and use the same qualified
+case name in a pattern. A recursive field can refer to its own type through a raw pointer.
+
+Use `f<Int>(value)` to specify a function's type arguments or `Box<Int>.new(value)` to
+specify the receiver type of a static method. An `extension<T> Box<T>` applies to each
+matching specialization. An `impl<T: Eq> Box<T>: Equatable` applies when `T` conforms to `Eq`.
+Calls through a generic bound select the concrete method during compilation.
+
+Use `type Item` in a protocol to declare an associated type. Bind it with
+`type Item = Int` in the implementation body. A requirement can use `Self.Item`, and a
+generic function with a matching bound can use `T.Item`. If a requirement has a body,
+it supplies a default method. A method on the concrete type takes precedence.
+
 ## Raw Pointers And Storage Layout
 
 Use `*const T` for a read-only raw pointer and `*mut T` for a writable raw pointer. Raw pointer
