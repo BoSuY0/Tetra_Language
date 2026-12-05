@@ -4,16 +4,18 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
 	compiler "tetra_language/compiler"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandCapabilityV2ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -292,7 +294,7 @@ uses alloc, islands, mem:
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 					defer cancel()
-					result, err := exec.CommandContext(ctx, output).CombinedOutput()
+					result, err := testkit.NativeCombinedOutputContext(ctx, output)
 					if err != nil || len(result) != 0 {
 						t.Fatalf("native Island source: %v, output=%q", err, result)
 					}
@@ -303,6 +305,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandCapabilityV2ImportedBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -359,7 +362,7 @@ func dispose(owner: consume island) -> Int:
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			if result, err := exec.CommandContext(ctx, output).CombinedOutput(); err != nil ||
+			if result, err := testkit.NativeCombinedOutputContext(ctx, output); err != nil ||
 				len(result) != 0 {
 				t.Fatalf("imported native Island source: %v, output=%q", err, result)
 			}

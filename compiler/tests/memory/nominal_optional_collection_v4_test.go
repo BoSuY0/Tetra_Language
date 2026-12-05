@@ -12,6 +12,7 @@ import (
 )
 
 func TestNominalOptionalBoundedTakeNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -42,6 +43,7 @@ func main() -> Int uses alloc, mem, capability, io:
 }
 
 func TestNominalOptionalBoundedRefillNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -76,6 +78,7 @@ func main() -> Int uses alloc, mem, capability, io:
 }
 
 func TestNominalOptionalBoundedMixedTakeNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -165,6 +168,7 @@ func requireNominalOptionalSelectedNativeV4(
 }
 
 func TestNominalOptionalRefillNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -187,6 +191,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalTakenLocalObservationNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fill() -> []u8 uses alloc, mem:
@@ -205,6 +210,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalTakeNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fill() -> []u8 uses alloc, mem:
@@ -220,6 +226,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalCollectionNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fill() -> []u8 uses alloc, mem:
@@ -236,6 +243,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalConditionalCollectionNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fill() -> []u8 uses alloc, mem:
@@ -267,6 +275,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalRetirementNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fill() -> []u8 uses alloc, mem:
@@ -283,6 +292,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalPresentReplacementNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -301,6 +311,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalTwoLiveSlotsNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -319,6 +330,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalInitializationNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -339,6 +351,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalStructuralPartialInitializationNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -359,6 +372,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalMemberObservationNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fresh() -> []u8 uses alloc, mem:
@@ -376,6 +390,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalConditionalTakeNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fresh() -> []u8 uses alloc, mem:
@@ -402,6 +417,7 @@ func main() -> Int uses alloc, mem, capability, io:
 }
 
 func TestNominalOptionalConditionalRefillNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func original() -> []u8 uses alloc, mem:
@@ -441,6 +457,7 @@ func requireNominalOptionalConditionalTakeNativeV4(
 }
 
 func TestNominalOptionalConditionalObservationNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func fresh() -> []u8 uses alloc, mem:
@@ -478,6 +495,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalStructuralObservationNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:
@@ -513,6 +531,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNominalOptionalBoundedReadIndexNativeV4(t *testing.T) {
+	t.Parallel()
 	const source = `struct Packet:
     bytes: []u8
 func first() -> []u8 uses alloc, mem:

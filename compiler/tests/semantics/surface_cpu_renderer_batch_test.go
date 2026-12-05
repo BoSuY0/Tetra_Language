@@ -96,7 +96,7 @@ func (fixture surfaceFixture) executable(t *testing.T) surfaceFixtureExecutable 
 
 	var group []surfaceFixtureSource
 	if surfaceFixtureBuilds.project == nil {
-		root, err := os.MkdirTemp(surfaceSceneRoot, "surface-fixtures-")
+		root, err := os.MkdirTemp(surfaceBatchRoot, "surface-fixtures-")
 		if err != nil {
 			return surfaceFixtureExecutable{err: err}
 		}
@@ -234,6 +234,7 @@ func runSurfaceSelection(t *testing.T, path string, input []byte, id int) (strin
 }
 
 func TestSurfaceRendererBatchDispatch(t *testing.T) {
+	t.Parallel()
 	const first = 257
 	project := surfaceFixtureProject{root: t.TempDir(), session: compiler.NewIncrementalBuildSession()}
 	path, err := project.build(t, []surfaceFixtureSource{

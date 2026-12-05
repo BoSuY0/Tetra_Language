@@ -7,6 +7,7 @@ import (
 )
 
 func TestCollectionOptionalFormatterRoundTripV4(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ source, formatted, lsp string }{
 		{"[]([]u8?)", "[]([]u8?)", "[]([]u8?)"},
 		{"[][]u8?", "[][]u8?", "[][]u8?"},

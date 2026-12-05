@@ -70,6 +70,7 @@ var globalEntryKindsV14 = []string{"struct_callee", "struct_entry", "u8_entry",
 	"u8_entry_conditional", "collection_callee", "collection_entry"}
 
 func TestGlobalOwnedEntryV14Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -90,6 +91,7 @@ func TestGlobalOwnedEntryV14Native(t *testing.T) {
 }
 
 func TestGlobalOwnedEntryV14RSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

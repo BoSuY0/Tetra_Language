@@ -23,6 +23,7 @@ uses alloc, islands, mem:
 `
 
 func TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal(t *testing.T) {
+	t.Parallel()
 	checkStandaloneStaticV2CGORefusal(t, "u8", compiler.MemoryRuntimeAuto)
 	for _, element := range []string{"u8", "u16", "i32", "bool"} {
 		if element != "u8" {

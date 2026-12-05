@@ -11,6 +11,7 @@ import (
 )
 
 func TestIslandAutoClosedProductSuccessorV2(t *testing.T) {
+	t.Parallel()
 	for _, source := range []struct {
 		name, text string
 	}{

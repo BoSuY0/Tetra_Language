@@ -89,6 +89,7 @@ func collectionOptionalStringSourceV16(step, iterations string) string {
 // lane selects v2. Forced legacy has no []String? element support, so it
 // keeps its type refusal and there is no legacy exit to compare.
 func TestCollectionOptionalStringV16ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -114,6 +115,7 @@ func TestCollectionOptionalStringV16ReleasesExactly(t *testing.T) {
 // Doubling the iterations doubles the births and keeps the peak RSS flat
 // under the 1,600,000 KiB address-space cap.
 func TestCollectionOptionalStringV16KeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -144,6 +146,7 @@ func TestCollectionOptionalStringV16KeepsRSSFlat(t *testing.T) {
 // A slot source read after a branch may have consumed it keeps its typed
 // refusal. Forced legacy keeps its element type refusal.
 func TestCollectionOptionalStringV16KeepsRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, step, want string }{
 		{"maybe_consumed_source", `func step(i: Int) -> Int uses alloc, mem:
     var xs: [](String?) = core.collection_new<String?>(2)

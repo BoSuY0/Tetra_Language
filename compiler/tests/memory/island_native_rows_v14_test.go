@@ -265,16 +265,20 @@ func islandNativeRowsLaneNameV14(explicit bool) string {
 // image retains each dropped mapping until teardown by contract, so its pair
 // is bounded by 4.5 KiB per extra retained mapping on top of the 512 KiB.
 func TestIslandNativeRowsV14Loops(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 	root, scratch := islandNativeRowsScratchV14(t)
 	for _, row := range islandNativeRowsLoopV14() {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			for _, explicit := range []bool{false, true} {
 				t.Run(islandNativeRowsLaneNameV14(explicit), func(t *testing.T) {
+					t.Parallel()
 					for _, mode := range islandNativeRowsModesV14 {
 						t.Run(mode.name, func(t *testing.T) {
+							t.Parallel()
 							runIslandNativeLoopRowV14(t, root, scratch, row, explicit, mode)
 						})
 					}
@@ -313,6 +317,7 @@ func runIslandNativeLoopRowV14(t *testing.T, root, scratch string,
 // Island services (exit 0) and the named enum rebind, a recorded defect. The
 // RSS pair is default versus explicit v2 for the same mode.
 func TestIslandNativeRowsV14Services(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -633,6 +638,7 @@ uses alloc, islands, mem:
 // TestIslandNativeRowsV14SpecForms records the default-lane outcome of each
 // spec form with exact Island and heap conservation, in the normal profile.
 func TestIslandNativeRowsV14SpecForms(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

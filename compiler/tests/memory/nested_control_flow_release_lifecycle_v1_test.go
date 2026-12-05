@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // Every slice before this one taught the release proofs one construct and then
@@ -20,6 +22,7 @@ import (
 // where an uncovered call may throw past the release below.
 
 func TestNestedControlFlowOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -322,7 +325,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
@@ -388,6 +391,7 @@ uses alloc, mem:
 // rather than an internal compiler error -- which is what a carve-out that
 // admits more than its verifier can prove looks like from here.
 func TestNestedControlFlowShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -418,6 +422,7 @@ func TestNestedControlFlowShapesKeepTheirQuarantine(t *testing.T) {
 // produces and once with a wrong one, so the zero above is an assertion about
 // which arm ran rather than an accident of a program that computes nothing.
 func TestNestedControlFlowReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -508,7 +513,7 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				runErr := exec.Command(binaryPath).Run()
+				runErr := testkit.RunNative(binaryPath)
 				if run.wantErr && runErr == nil {
 					t.Fatalf("%s/%s exited zero, so the shape asserts nothing", test.name, run.label)
 				}

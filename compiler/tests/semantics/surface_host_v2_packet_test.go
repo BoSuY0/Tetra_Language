@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceHostV2PublishesCorrelatedPresentationMetricsContract(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.surface_host_runtime_v2 as runtime
 
@@ -20,6 +21,7 @@ func main() -> Int:
 }
 
 func TestSurfaceHostV2ConfiguredWindowCreateFailsBeforeHostMutation(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_runtime_v2 as runtime
@@ -50,6 +52,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceHostV2BuildsCanonicalWindowSpecWithUTF8Title(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_v2 as host
@@ -101,6 +104,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceHostV2FramePacketUsesValidatedCallerOwnedSections(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_v2 as host
@@ -168,6 +172,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceHostV2SerializesCanonicalDisplayListAndDamagePlan(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
@@ -242,6 +247,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceHostV2SerializesGenerationBoundFrameResources(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_v2 as host
@@ -307,6 +313,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceHostV2SerializesCanonicalRuntimeMetrics(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_v2 as host
@@ -345,6 +352,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceHostV2EventPacketPreservesKeyTextCompositionAndWindowIdentity(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_v2 as host
@@ -419,6 +427,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceHostV2DrainsLifecycleEventsWithoutCollidingWithSubmit(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_host_v2 as host

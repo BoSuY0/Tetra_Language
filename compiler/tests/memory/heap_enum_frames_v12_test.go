@@ -213,6 +213,7 @@ func main() -> Int uses alloc, islands, mem:
 `
 
 func TestHeapEnumFrameNativeV12(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -306,6 +307,7 @@ func TestHeapEnumFrameNativeV12(t *testing.T) {
 }
 
 func TestIslandEnumNamedNestedNativeV12(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

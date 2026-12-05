@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -83,6 +84,9 @@ func loadInputs(root string, opts Options) (durationsFile, configFile, *selectio
 			if _, exists := settings.Env["TETRA_MEMORY_SOAK_TIER"]; exists {
 				return durations, config, nil, fmt.Errorf("%s: soak tier must come from verify", pkg)
 			}
+			if settings.ParallelRSSMiB < 0 {
+				return durations, config, nil, fmt.Errorf("%s: invalid parallel_rss_mib", pkg)
+			}
 			for name, width := range settings.SoakWide {
 				if width <= 0 || !settings.MemorySoaks {
 					return durations, config, nil, fmt.Errorf(
@@ -93,7 +97,7 @@ func loadInputs(root string, opts Options) (durationsFile, configFile, *selectio
 			if settings.OwnCPUs < 0 {
 				return durations, config, nil, fmt.Errorf("%s: invalid own_cpus", pkg)
 			}
-			for _, name := range settings.QuietTests {
+			for _, name := range slices.Concat(settings.QuietTests, settings.ParallelQuietTests) {
 				if !listedName.MatchString(name) || strings.Contains(name, "/") ||
 					settings.SoakWide[name] > 0 {
 					return durations, config, nil, fmt.Errorf(
@@ -169,10 +173,14 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	if opts.Out == "" || opts.MaxHeavy <= 0 || opts.MaxHeavy > limit || opts.Timeout <= 0 {
 		return fmt.Errorf("--out, --max-heavy between 1 and 4, and positive --timeout are required")
 	}
-	if opts.MaxSlots < 0 || opts.MaxSlots > 3 || opts.MaxSlots > opts.MaxHeavy ||
+	slotLimit := 3
+	if opts.standalone() {
+		slotLimit = 4
+	}
+	if opts.MaxSlots < 0 || opts.MaxSlots > slotLimit || opts.MaxSlots > opts.MaxHeavy ||
 		opts.LightRSSMiB < 0 || (opts.MaxSlots == 0 && opts.LightRSSMiB != 0) {
-		return fmt.Errorf("--max-slots must be 0 to 3 and at most --max-heavy; " +
-			"--light-rss-mib needs --max-slots")
+		return fmt.Errorf("--max-slots must be 0 to %d and at most --max-heavy; "+
+			"--light-rss-mib needs --max-slots", slotLimit)
 	}
 	root := opts.Root
 	if root == "" {
@@ -539,6 +547,10 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 			return nil, nil
 		}
 		settings := cfg.settings(pkg.ImportPath)
+		if opts.standalone() && opts.TestParallel > 1 {
+			settings.RSSMiB = max(settings.RSSMiB, settings.ParallelRSSMiB)
+			settings.QuietTests = slices.Concat(settings.QuietTests, settings.ParallelQuietTests)
+		}
 		if settings.exactMemory != nil {
 			for parent := range settings.exactMemory {
 				if !containsName(item.Listed, parent) {
@@ -560,7 +572,7 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		settings.PinGroups = groups
 		var soaks map[string]bool
 		if settings.MemorySoaks {
-			soaks, err = soakTests(item.Job.Package)
+			soaks, err = soakTests(item.Job.Package, settings.exactMemory)
 			if err != nil {
 				return nil, fmt.Errorf("classify memory soaks: %w", err)
 			}

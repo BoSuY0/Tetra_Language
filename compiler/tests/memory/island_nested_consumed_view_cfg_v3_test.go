@@ -17,6 +17,7 @@ import (
 // and absent. Release mode's 1.5 GB owner exceeds the 4 GB live charge on a
 // later call if either held route fails to release its consumed Island.
 func TestIslandNestedConsumedViewCFGV3Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -39,6 +40,7 @@ func TestIslandNestedConsumedViewCFGV3Native(t *testing.T) {
 }
 
 func TestIslandNestedConsumedViewCFGV3CheckedSource(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, cases string }{
 		{"empty-first", "    case empty\n    case held(island, []u8)\n"},
 		{"held-first", "    case held(island, []u8)\n    case empty\n"},

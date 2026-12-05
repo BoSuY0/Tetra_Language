@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,10 +16,12 @@ import (
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/semantics"
+	"tetra_language/compiler/internal/testkit"
 	"tetra_language/compiler/internal/validation"
 )
 
 func TestIslandNestedActiveOverwriteChainV3CheckedSource(t *testing.T) {
+	t.Parallel()
 	for _, order := range activeOverwriteChainOrdersV3() {
 		t.Run(order.name, func(t *testing.T) {
 			source := activeOverwriteChainSourceV3(order.cases, "64", "128", "256", 1)
@@ -60,6 +61,7 @@ func TestIslandNestedActiveOverwriteChainV3CheckedSource(t *testing.T) {
 }
 
 func TestIslandNestedActiveOverwriteChainV3Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -91,6 +93,7 @@ func TestIslandNestedActiveOverwriteChainV3Native(t *testing.T) {
 // g1 or g2 is retained, a later step exceeds the same limit. This proves
 // logical charge release, not physical unmapping. Only a 192-byte view is read.
 func TestIslandNestedActiveOverwriteChainV3LiveBudgetNative(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -171,7 +174,7 @@ func runIslandNestedActiveOverwriteChainV3(
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	got, err := exec.CommandContext(ctx, output).CombinedOutput()
+	got, err := testkit.NativeCombinedOutputContext(ctx, output)
 	if ctx.Err() != nil || err != nil || len(got) != 0 {
 		t.Fatalf("native active overwrite chain: context=%v process=%v output=%s", ctx.Err(), err, got)
 	}

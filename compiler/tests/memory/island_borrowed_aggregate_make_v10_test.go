@@ -91,6 +91,7 @@ func buildAggregateIslandBorrowNativeV10(t *testing.T, source string, explicit b
 }
 
 func TestIslandAggregateBorrowMakeV10ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -111,6 +112,7 @@ func TestIslandAggregateBorrowMakeV10ProductionBuild(t *testing.T) {
 }
 
 func TestIslandAggregateBorrowMakeV10LoopRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

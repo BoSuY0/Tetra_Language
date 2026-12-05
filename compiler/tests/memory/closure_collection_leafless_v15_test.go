@@ -111,6 +111,7 @@ var closureCollectionLeaflessRowsV15 = []struct {
 }
 
 func TestClosureCollectionLeaflessNativeV15(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native closure collection evidence requires linux-x64")
 	}
@@ -139,7 +140,7 @@ func TestClosureCollectionLeaflessNativeV15(t *testing.T) {
 					t.Fatalf("selected another route: %+v", stats.MemoryRuntimeSelection)
 				}
 				if !explicit {
-					output, runErr := exec.Command(binary).CombinedOutput()
+					output, runErr := testkit.NativeCombinedOutput(binary)
 					if runErr != nil || len(output) != 0 {
 						t.Fatalf("default result: error=%v output=%q", runErr, output)
 					}
@@ -164,6 +165,7 @@ func TestClosureCollectionLeaflessNativeV15(t *testing.T) {
 // A leafless put outside the checked length still traps on the capacity guard
 // (exit 1, no output), while the same put at an in-bounds index exits 0.
 func TestClosureCollectionLeaflessCapacityTrapNativeV15(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native closure collection evidence requires linux-x64")
 	}
@@ -191,7 +193,7 @@ func TestClosureCollectionLeaflessCapacityTrapNativeV15(t *testing.T) {
 			compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true}); err != nil {
 			t.Fatalf("build %s: %v", row.index, err)
 		}
-		output, err := exec.Command(binary).CombinedOutput()
+		output, err := testkit.NativeCombinedOutput(binary)
 		code := 0
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			code = exitErr.ExitCode()

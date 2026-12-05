@@ -150,6 +150,7 @@ pub func make(data: consume []u8) -> fn() -> borrow []u8:
 }
 
 func TestClosureErasedV8NativeFreshProcessLoops(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

@@ -88,6 +88,7 @@ var globalEntryKindsV15 = []string{"computed_struct_callee", "computed_struct_en
 	"entry_local_call"}
 
 func TestGlobalOwnedEntryV15Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -108,6 +109,7 @@ func TestGlobalOwnedEntryV15Native(t *testing.T) {
 }
 
 func TestGlobalOwnedEntryV15RSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

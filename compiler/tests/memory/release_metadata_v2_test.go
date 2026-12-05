@@ -21,6 +21,7 @@ import (
 func TestReleaseMetadataPublicLoweringUsesAuthenticatedSnapshotPlan(
 	t *testing.T,
 ) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func dispose(value: consume island) -> Int:
     drop(value)
@@ -85,6 +86,7 @@ func main() -> Int:
 }
 
 func TestReleaseMetadataSnapshotRejectsProofFreeReleaseFacts(t *testing.T) {
+	t.Parallel()
 	graph := memoryfacts.NewGraph("proof-free-release")
 	fact := memoryfacts.Fact{
 		ID:                   "release:binding:proof-free",
@@ -121,6 +123,7 @@ func TestReleaseMetadataSnapshotRejectsProofFreeReleaseFacts(t *testing.T) {
 func TestReleaseMetadataPublicLoweringDoesNotInferConsumedPointerOwner(
 	t *testing.T,
 ) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func sink(value: consume ptr) -> Int:
     return 0
@@ -146,6 +149,7 @@ func main() -> Int:
 func TestReleaseMetadataPublicOwnedSliceCleanupUsesExactPlanToken(
 	t *testing.T,
 ) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func main() -> Int
 uses alloc, mem:
@@ -206,6 +210,7 @@ uses alloc, mem:
 func TestReleaseMetadataCompilerArtifactsBindPlanAndLoweringDigests(
 	t *testing.T,
 ) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func dispose(value: consume island) -> Int:
     drop(value)
@@ -317,6 +322,7 @@ func main() -> Int:
 func TestReleaseMetadataPublicLoweringRejectsUnsupportedLifecycleWithoutFallback(
 	t *testing.T,
 ) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func dispose(value: consume island, flag: Int) -> Int:
     if flag == 0:

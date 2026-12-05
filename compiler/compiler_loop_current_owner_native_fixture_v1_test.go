@@ -107,6 +107,7 @@ uses alloc, islands, mem:
 // are future native oracles. No Tetra object, native output, or loop is executed.
 // Large capacities are source/IR only; no budget or physical unmap is proved.
 func TestLoopCurrentOwnerNativeFixtureV1SourceIR(t *testing.T) {
+	t.Parallel()
 	var passNames []string
 	for _, pass := range optimizer.RegisteredPasses() {
 		passNames = append(passNames, pass.Name)

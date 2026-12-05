@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceMotionOverridesDriveCanonicalDisplayListAndCPUPixels(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu

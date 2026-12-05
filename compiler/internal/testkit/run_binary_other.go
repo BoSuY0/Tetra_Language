@@ -4,12 +4,14 @@ package testkit
 
 import (
 	"bytes"
+	"context"
 	"os/exec"
+
 	"tetra_language/internal/evidencestop"
 )
 
-func runBinaryProcess(path string) (string, string, int, error) {
-	command := exec.Command(path)
+func runBinaryProcess(ctx context.Context, path string) (string, string, int, error) {
+	command := exec.CommandContext(ctx, path)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -22,6 +24,10 @@ func runBinaryProcess(path string) (string, string, int, error) {
 		return stdout.String(), stderr.String(), exitErr.ExitCode(), nil
 	}
 	return stdout.String(), stderr.String(), -1, err
+}
+
+func retryBinaryLaunch[T any](launch func() (T, error)) (T, error) {
+	return launch()
 }
 
 func RunCommandContinuingEvidenceStops(command *exec.Cmd) error {

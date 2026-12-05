@@ -15,6 +15,7 @@ var studioTestSource = sync.OnceValue(func() string {
 })
 
 func TestSurfacePresenterV2WebRejectsMissingMemoryCallABIAdapter(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	sourcePath := filepath.Join(tmp, "app", "main.tetra")
 	outputPath := filepath.Join(tmp, "presenter.wasm")
@@ -47,6 +48,7 @@ uses mem:
 }
 
 func TestSurfaceStudioWebTemplateRejectsMissingMemoryCallABIAdapter(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +93,7 @@ func TestSurfaceStudioWebTemplateRejectsMissingMemoryCallABIAdapter(t *testing.T
 }
 
 func TestSurfaceStudioTemplateReleasesEveryRegisteredFontOnInitializationFailure(t *testing.T) {
+	t.Parallel()
 	source := studioTestSource()
 	for _, want := range []string{
 		"release_partial_emoji",
@@ -112,6 +115,7 @@ func TestSurfaceStudioTemplateReleasesEveryRegisteredFontOnInitializationFailure
 }
 
 func TestSurfaceStudioTemplateDamageBuffersCoverFlagshipAtTwoX(t *testing.T) {
+	t.Parallel()
 	source := studioTestSource()
 	for _, want := range []string{
 		"runtime.tile_words = core.make_i32(4096)",
@@ -124,6 +128,7 @@ func TestSurfaceStudioTemplateDamageBuffersCoverFlagshipAtTwoX(t *testing.T) {
 }
 
 func TestSurfaceStudioTemplateBuildsCommandPaletteAsCanonicalSceneOverlay(t *testing.T) {
+	t.Parallel()
 	source := studioTestSource()
 	for _, want := range []string{
 		"if state.palette_open:",
@@ -138,6 +143,7 @@ func TestSurfaceStudioTemplateBuildsCommandPaletteAsCanonicalSceneOverlay(t *tes
 }
 
 func TestSurfaceStudioTemplateConsumesCompiledLocaleCatalogs(t *testing.T) {
+	t.Parallel()
 	source := studioTestSource()
 	for _, want := range []string{
 		"import lib.core.i18n as i18n",

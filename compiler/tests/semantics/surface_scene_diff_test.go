@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceSceneTextStyleChangeInvalidatesCanonicalText(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -44,6 +45,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneKeyedDiffClassifiesExactInvalidations(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -103,6 +105,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneIndexedDiffEmitsAllocationFreePatchEntries(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 

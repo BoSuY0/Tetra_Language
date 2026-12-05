@@ -5,6 +5,7 @@ import "testing"
 // The Morph declarative builder resolves boxes into canonical layout
 // constraints and paints through the same recipe table as hand-drafted scenes.
 func TestSurfaceMorphBuilderResolvesFlowLayout(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.morph as morph
@@ -142,6 +143,7 @@ uses alloc, mem:
 // frame, inspect rendered pixels, inject a pointer press, route the action to
 // the reducer and rebuild.
 func TestSurfaceRuntimeHeadlessTurnRoutesActions(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.morph as morph
@@ -240,11 +242,12 @@ uses alloc, capability, mem, surface:
     var box: []i32 = core.make_i32(4)
     if runtime.node_box(app, morph.ui_key(5), box) != scene.error_ok():
         return 150
-    let bx: Int = box[0] / 64 + 4
-    let by: Int = box[1] / 64 + 4
-    let blue: Int = runtime.headless_channel(app, bx, by, 2)
-    let red: Int = runtime.headless_channel(app, bx, by, 0)
-    if blue != 64 || red != 238:
+    // Use the right interior, clear of both rounded corners and the label.
+    let bx: Int = (box[0] + box[2]) / 64 - 24
+    let by: Int = (box[1] + box[3] / 2) / 64
+    let red: Int = runtime.headless_channel(app, bx, by, 2)
+    let blue: Int = runtime.headless_channel(app, bx, by, 0)
+    if red != 64 || blue != 238:
         return 160
     if runtime.begin_turn(app, 0) != runtime.turn_idle():
         return 170

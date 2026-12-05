@@ -8,6 +8,7 @@ import (
 )
 
 func TestDomainOwnerTypedOwnerDirectoryResolvesSixClasses(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	classes := []runtimeabi.MemoryTypedOwnerResolverClassV2{
 		runtimeabi.MemoryTypedOwnerResolverActorTaskV2,
@@ -154,6 +155,7 @@ func TestDomainOwnerTypedOwnerDirectoryResolvesSixClasses(t *testing.T) {
 }
 
 func TestTypedOwnerSurfaceClassesRequireOneSharedArenaAndRenderFirst(t *testing.T) {
+	t.Parallel()
 	for _, class := range []runtimeabi.MemoryTypedOwnerResolverClassV2{
 		runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2,
 		runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2,
@@ -218,6 +220,7 @@ func TestTypedOwnerSurfaceClassesRequireOneSharedArenaAndRenderFirst(t *testing.
 }
 
 func TestTypedOwnerDescriptorsUseExactLinkerSealedLayoutDigests(t *testing.T) {
+	t.Parallel()
 	classes := []runtimeabi.MemoryTypedOwnerResolverClassV2{
 		runtimeabi.MemoryTypedOwnerResolverActorTaskV2,
 		runtimeabi.MemoryTypedOwnerResolverRequestV2,
@@ -242,6 +245,7 @@ func TestTypedOwnerDescriptorsUseExactLinkerSealedLayoutDigests(t *testing.T) {
 }
 
 func TestDomainOwnerRuntimeRequiresHandleSpecificContractDigest(t *testing.T) {
+	t.Parallel()
 	arena, err := runtimeabi.NewMemoryTypedOwnerArenaV2(
 		runtimeabi.MemoryTypedOwnerResolverRuntimeV2, 1,
 	)
@@ -279,6 +283,7 @@ func TestDomainOwnerRuntimeRequiresHandleSpecificContractDigest(t *testing.T) {
 }
 
 func TestDomainMovePreflightsPairsBoundsAndBudgetBeforeAtomicCommit(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	arena := bindOwnerArenaV2ForTest(
 		t, runtime, runtimeabi.MemoryTypedOwnerResolverActorTaskV2,
@@ -426,6 +431,7 @@ func TestDomainMovePreflightsPairsBoundsAndBudgetBeforeAtomicCommit(t *testing.T
 }
 
 func TestDomainOwnerChildClosesAfterParentEntersClosing(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	actorTaskArena := bindOwnerArenaV2ForTest(
 		t, runtime, runtimeabi.MemoryTypedOwnerResolverActorTaskV2,

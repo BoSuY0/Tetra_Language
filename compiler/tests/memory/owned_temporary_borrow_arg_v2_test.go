@@ -44,6 +44,7 @@ func run(fail: Bool) -> Int throws SliceError uses alloc, mem:
 }
 
 func TestOwnedTemporaryBorrowArgPLIRV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedTemporaryBorrowCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkBorrowReturnSourceV2(ownedSliceThrowingPreludeV2+test.body, true)
@@ -72,6 +73,7 @@ func TestOwnedTemporaryBorrowArgPLIRV2(t *testing.T) {
 }
 
 func TestOwnedTemporaryBorrowArgRunsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -89,6 +91,7 @@ func TestOwnedTemporaryBorrowArgRunsV2(t *testing.T) {
 }
 
 func TestOwnedTemporaryBorrowArgRefusalsV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, body, diagnostic string }{
 		{"async_caller", `func look(xs: borrow []u8) -> Int uses mem:
     return xs.len

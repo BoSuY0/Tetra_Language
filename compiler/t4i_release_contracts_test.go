@@ -14,6 +14,7 @@ import (
 )
 
 func TestGeneratedT4ICarriesPublicReleaseDescriptorClosureV4(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.memory
 
@@ -56,6 +57,7 @@ pub func raw(value: consume ptr) -> ptr:
 }
 
 func TestGeneratedT4ICarriesOwnedAllocationSliceReleaseRefs(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -110,6 +112,7 @@ uses alloc, mem:
 }
 
 func TestGeneratedGenericOwnedSliceConsumeT4IParity(t *testing.T) {
+	t.Parallel()
 	source := []byte(`
 module lib.generic_buffers
 
@@ -267,6 +270,7 @@ func main() -> Int:
 func TestGeneratedT4IExcludesPrivateGenericSyntheticReleaseClosure(
 	t *testing.T,
 ) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.privacy
 
@@ -304,6 +308,7 @@ uses alloc, mem:
 func TestGeneratedT4IKeepsSemanticallyPublicGenericSyntheticReleaseClosure(
 	t *testing.T,
 ) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.implicit_public
 
@@ -339,6 +344,7 @@ uses alloc, mem:
 }
 
 func TestGeneratedGenericExactOwnedSliceReturnT4IParity(t *testing.T) {
+	t.Parallel()
 	for _, elem := range []string{"u8", "u16", "i32"} {
 		t.Run(elem, func(t *testing.T) {
 			moduleName := "lib.generic_return_" + elem
@@ -462,6 +468,7 @@ func main() -> Int:
 func TestGenerateInterfaceRejectsUnprovedGenericExactOwnedSliceReturn(
 	t *testing.T,
 ) {
+	t.Parallel()
 	_, err := GenerateInterfaceFromSource([]byte(`
 module lib.generic_unproved
 
@@ -482,6 +489,7 @@ uses alloc, mem:
 func TestGenerateInterfaceRejectsShadowedOwnedSliceBuiltinAliasProof(
 	t *testing.T,
 ) {
+	t.Parallel()
 	_, err := GenerateInterfaceFromSource([]byte(`
 module lib.generic_shadow
 
@@ -502,6 +510,7 @@ pub func produce<T>(
 }
 
 func TestImportedGenericReleaseQuarantineSurvivesSpecialization(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.generic_buffers
 
@@ -550,6 +559,7 @@ uses alloc, mem:
 }
 
 func TestGeneratedT4ICarriesCleanupFrameQuarantine(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.async_buffers
 
@@ -572,6 +582,7 @@ uses alloc, mem:
 }
 
 func TestImportedOwnedSliceReleaseRefSurvivesModuleBoundary(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -622,6 +633,7 @@ uses alloc, mem:
 }
 
 func TestImportedOwnedSliceThrowRejectsMissingAuthenticatedDescriptor(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.errors
 
@@ -681,6 +693,7 @@ func main() -> Int:
 }
 
 func TestGenerateInterfaceFromSourceCarriesOwnedSliceThrowDescriptor(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.errors
 
@@ -712,6 +725,7 @@ uses alloc, mem:
 }
 
 func TestGenerateInterfaceRejectsMixedOwnedBorrowedSliceReturn(t *testing.T) {
+	t.Parallel()
 	_, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -742,6 +756,7 @@ uses alloc, mem:
 // a measured use-after-free (the plan frees it at the return and the caller
 // reads freed memory, rc=139 on linux-x64), which is why it is still refused.
 func TestImportedAggregateReleaseQuarantineSurvivesModuleBoundary(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -820,6 +835,7 @@ uses alloc, mem:
 // carve-out could silently regress into "quarantined again" and only the
 // corpus would notice.
 func TestImportedAggregatePassThroughCrossesTheBoundaryClear(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -889,6 +905,7 @@ uses alloc, mem:
 // body, and `find` hands a borrowed one straight into a call, which marked the
 // calling frame at the argument.
 func TestImportedReadOnlyAggregateFrameCrossesTheBoundaryClear(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.stores
 
@@ -939,6 +956,7 @@ pub func find(store: borrow Store, needle: i32) -> Int:
 // The contract it publishes must say the release is canonical, because the
 // module that imports it reads this and nothing else.
 func TestImportedNonConsumingHandOffCrossesTheBoundaryClear(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.stores
 
@@ -986,6 +1004,7 @@ uses alloc, mem:
 // it. Neither store creates, strands or moves an allocation, so the contract
 // the importing module reads must say the release is canonical.
 func TestImportedNonOwningMutatingFrameCrossesTheBoundaryClear(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.stores
 
@@ -1034,6 +1053,7 @@ pub func put(store: inout Store, value: i32) -> Int:
 // carries an allocation, which strands one and adopts another, so the frame
 // keeps its quarantine across the boundary.
 func TestImportedAdoptingAggregateStoreKeepsItsQuarantine(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.stores
 
@@ -1076,6 +1096,7 @@ pub func swap_words(store: inout Store, other: Store) -> Int:
 // that hands it over does lose the release, and both frames stay quarantined
 // across the boundary.
 func TestImportedConsumingAggregateHandOffKeepsItsQuarantine(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.stores
 
@@ -1119,6 +1140,7 @@ uses alloc, mem:
 // argument -- an empty release plan is canonical by construction -- does not
 // apply to it. The quarantine has to survive the boundary.
 func TestImportedAllocatingAggregateFrameKeepsItsQuarantine(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.stores
 
@@ -1148,6 +1170,7 @@ uses alloc, mem:
 }
 
 func TestImportedControlFlowReleaseQuarantineSurvivesModuleBoundary(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -1217,6 +1240,7 @@ uses alloc, mem:
 }
 
 func TestOwnedSliceAuthorityFromCorePrefixedModuleSurvivesBoundary(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module core.buffers
 
@@ -1262,6 +1286,7 @@ uses alloc, mem:
 }
 
 func TestImportedReleaseQuarantinePropagatesThroughFunctionValues(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.callbacks
 
@@ -1339,6 +1364,7 @@ func main() -> Int:
 }
 
 func TestImportedOwnedSliceConsumeRequiresAuthenticatedReleaseRef(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.buffers
 
@@ -1400,6 +1426,7 @@ func main() -> Int:
 }
 
 func TestGeneratedT4IWithoutReleaseRefsCarriesEmptyV4ABI(t *testing.T) {
+	t.Parallel()
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.scalar
 
@@ -1423,6 +1450,7 @@ pub func identity(value: Int) -> Int:
 }
 
 func TestGeneratedT4IReleasePoolIsConsumedAcrossModuleBoundary(t *testing.T) {
+	t.Parallel()
 	ifaceRaw, err := GenerateInterfaceFromSource([]byte(`
 module lib.memory
 
@@ -1479,6 +1507,7 @@ uses alloc, islands, mem:
 }
 
 func TestInterfaceReleaseClosureKeepsGenericChildUnsubstituted(t *testing.T) {
+	t.Parallel()
 	index := 0
 	root, err := releasecontract.FinalizeReleaseDescriptorV1(
 		releasecontract.ReleaseDescriptorV1{

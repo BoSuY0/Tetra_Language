@@ -48,7 +48,7 @@ type doctorCheck struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-func runDoctor(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runDoctor(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	format := fs.String("format", "text", "output format: text, json, or toon")
@@ -80,7 +80,7 @@ func runDoctor(args []string, stdout io.Writer, stderr io.Writer) int {
 			failCheck("project capsule", "not found"),
 		}}
 	default:
-		report = buildDoctorReport()
+		report = cli.buildDoctorReport()
 	}
 	switch *format {
 	case "text", "":
@@ -153,12 +153,12 @@ func buildProjectDoctorReport(ctx *cliProjectContext) doctorReport {
 	return doctorReport{Status: doctorStatus(checks), Checks: checks}
 }
 
-func buildDoctorReport() doctorReport {
+func (cli cliInvocation) buildDoctorReport() doctorReport {
 	if root, err := findRepoRoot(); err == nil &&
 		fileExists(filepath.Join(root, "scripts", "dev", "bootstrap.sh")) {
-		return buildDoctorReportForRoot(root)
+		return cli.buildDoctorReportForRoot(root)
 	}
-	checks := doctorInstallChecks()
+	checks := cli.doctorInstallChecks()
 	root, err := lib.CoreRoot()
 	if err != nil {
 		checks = append(checks, failCheck("standard library", err.Error()))
@@ -168,19 +168,19 @@ func buildDoctorReport() doctorReport {
 	return doctorReport{Status: doctorStatus(checks), Checks: checks}
 }
 
-func doctorInstallChecks() []doctorCheck {
+func (cli cliInvocation) doctorInstallChecks() []doctorCheck {
 	return []doctorCheck{
 		passCheck("version", compiler.Version()),
 		passCheck("supported targets", strings.Join(ctarget.SupportedTriples(), ", ")),
 		passCheck("build-only targets", strings.Join(ctarget.BuildOnlyTriples(), ", ")),
 		passCheck("planned targets", strings.Join(ctarget.PlannedTriples(), ", ")),
-		targetMetadataCheck(),
+		cli.targetMetadataCheck(),
 		toolingCommandsCheck(),
 	}
 }
 
-func buildDoctorReportForRoot(root string) doctorReport {
-	checks := append(doctorInstallChecks(),
+func (cli cliInvocation) buildDoctorReportForRoot(root string) doctorReport {
+	checks := append(cli.doctorInstallChecks(),
 		passCheck("repo root", root),
 		pathCheck(root, lib.CoreMathPath),
 		pathCheck(root, "__rt/actors_sysv.tetra"),
@@ -403,8 +403,8 @@ func runtimeExportsCheck(root string) doctorCheck {
 	)
 }
 
-func targetMetadataCheck() doctorCheck {
-	entries := buildTargetReportEntries()
+func (cli cliInvocation) targetMetadataCheck() doctorCheck {
+	entries := cli.buildTargetReportEntries()
 	seen := map[string]bool{}
 	buildOnlyCount := 0
 	for _, entry := range entries {
@@ -899,7 +899,7 @@ type featuresReport struct {
 	Features []compiler.FeatureInfo `json:"features"`
 }
 
-func runTargets(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runTargets(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("targets", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	format := fs.String("format", "text", "output format: text, json, or toon")
@@ -917,7 +917,7 @@ func runTargets(args []string, stdout io.Writer, stderr io.Writer) int {
 		Supported: ctarget.SupportedTriples(),
 		BuildOnly: ctarget.BuildOnlyTriples(),
 		Planned:   ctarget.PlannedTriples(),
-		Targets:   buildTargetReportEntries(),
+		Targets:   cli.buildTargetReportEntries(),
 	}
 	switch *format {
 	case "text", "":
@@ -1029,7 +1029,7 @@ func runFormats(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 }
 
-func buildTargetReportEntries() []targetReportEntry {
+func (cli cliInvocation) buildTargetReportEntries() []targetReportEntry {
 	host, hostOK := hostTarget()
 	triples := append([]string{}, ctarget.SupportedTriples()...)
 	triples = append(triples, ctarget.BuildOnlyTriples()...)
@@ -1041,7 +1041,7 @@ func buildTargetReportEntries() []targetReportEntry {
 			continue
 		}
 		buildOnly := ctarget.IsBuildOnlyTarget(tgt.Triple)
-		runSupported, runRunner, runUnsupportedReason := targetRunSupport(tgt, host, hostOK)
+		runSupported, runRunner, runUnsupportedReason := cli.targetRunSupport(tgt, host, hostOK)
 		out = append(out, targetReportEntry{
 			Triple:                   tgt.Triple,
 			Status:                   tgt.Status.String(),
@@ -1100,7 +1100,9 @@ func atomicPointerWidthBits(tgt ctarget.Target) int {
 	return layout.WidthBits
 }
 
-func targetRunSupport(tgt ctarget.Target, host string, hostOK bool) (bool, string, string) {
+func (cli cliInvocation) targetRunSupport(
+	tgt ctarget.Target, host string, hostOK bool,
+) (bool, string, string) {
 	switch tgt.RunMode {
 	case ctarget.RunModeHostNative:
 		if hostOK && host == tgt.Triple {
@@ -1119,18 +1121,18 @@ func targetRunSupport(tgt ctarget.Target, host string, hostOK bool) (bool, strin
 				tgt.Triple,
 			)
 		}
-		if canRunBuildOnlyNativeTargetOnHost(tgt) {
+		if cli.canRunBuildOnlyNativeTargetOnHost(tgt) {
 			return true, "", ""
 		}
 		return false, "", buildOnlyNativeRunUnsupportedReason(tgt)
 	case ctarget.RunModeWASIRunner:
-		runner, err := discoverWASIRunner("")
+		runner, err := cli.discoverWASIRunner("")
 		if err != nil {
 			return false, "", err.Error()
 		}
 		return true, runner.Name, ""
 	case ctarget.RunModeWebRunner:
-		runner, err := discoverWebRunner()
+		runner, err := cli.discoverWebRunner()
 		if err != nil {
 			return false, "", err.Error()
 		}
@@ -3834,7 +3836,7 @@ type surfaceDevChange struct {
 	path string
 }
 
-func runSurface(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runSurface(args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
 		printSurfaceUsage(stderr)
 		return 2
@@ -3845,9 +3847,9 @@ func runSurface(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "check":
-		return runCheck(args[1:], stdout, stderr)
+		return cli.runCheck(args[1:], stdout, stderr)
 	case "run":
-		return runSurfaceRun(args[1:], stdout, stderr)
+		return cli.runSurfaceRun(args[1:], stdout, stderr)
 	case "dev":
 		return runSurfaceDev(args[1:], stdout, stderr)
 	case "inspect":
@@ -4316,7 +4318,7 @@ func runSurfaceInspectCommand(args []string, stdout io.Writer, stderr io.Writer)
 	return 0
 }
 
-func runSurfaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runSurfaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	runArgs := []string{"--target", "linux-x64"}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -4335,7 +4337,7 @@ func runSurfaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
 			runArgs = append(runArgs, arg)
 		}
 	}
-	return runRun(runArgs, stdout, stderr)
+	return cli.runRun(runArgs, stdout, stderr)
 }
 
 func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -5116,7 +5118,7 @@ func defaultReportLabel(path string) string {
 
 // ---- test_command.go ----
 
-func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	target := fs.String("target", defaultTarget(), "target triple ("+supportedTargetsHelp+")")
@@ -5182,7 +5184,7 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		)
 		return 2
 	}
-	paths := fs.Args()
+	paths := cli.paths(fs.Args())
 	explicitPaths := len(paths) > 0
 	explicitTarget := testArgsIncludeTargetFlag(args)
 	explicitSingleFileInput := false
@@ -5194,7 +5196,7 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	var projectCtx *cliProjectContext
 	var worldOpt compiler.WorldOptions
 	if len(paths) == 0 {
-		ctx, err := discoverCLIProject(".")
+		ctx, err := discoverCLIProject(cli.path("."))
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -5212,10 +5214,10 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 			if explicitTarget && isRequiredTargetSuiteTriple(tgt.Triple) {
 				return runTargetDefaultSuite(tgt, reportFormatValue, stdout, stderr)
 			}
-			paths = []string{"."}
+			paths = []string{cli.path(".")}
 		}
 	} else if len(paths) == 1 {
-		resolved, resolvedWorldOpt, ctx, err := resolveCLIInput(paths[0])
+		resolved, resolvedWorldOpt, ctx, err := cli.resolveCLIInput(paths[0])
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -5242,7 +5244,7 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		)
 		return 2
 	}
-	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !canRunBuildOnlyNativeTargetOnHost(tgt) {
+	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !cli.canRunBuildOnlyNativeTargetOnHost(tgt) {
 		reason := buildOnlyNativeRunUnsupportedReason(tgt)
 		writeTargetRuntimeDiagnostic(
 			stderr,
@@ -5251,7 +5253,7 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		)
 		return 2
 	}
-	if !canRunNativeExecutableTargetOnHost(tgt) {
+	if !cli.canRunNativeExecutableTargetOnHost(tgt) {
 		writeTargetRuntimeDiagnostic(
 			stderr,
 			*diagnostics,
@@ -5402,7 +5404,7 @@ func runTest(args []string, stdout io.Writer, stderr io.Writer) int {
 					return 1
 				}
 			}
-			code := execNativeProgram(outPath, io.Discard, io.Discard)
+			code := cli.deps.execNativeProgram(outPath, io.Discard, io.Discard)
 			name := runner.Name
 			if name == "" {
 				name = fmt.Sprintf("%s#%d", file, i+1)

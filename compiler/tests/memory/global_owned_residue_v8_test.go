@@ -124,6 +124,7 @@ func step() -> Int uses alloc, mem:
 }
 
 func TestGlobalOwnedResidueV8Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -141,6 +142,7 @@ func TestGlobalOwnedResidueV8Native(t *testing.T) {
 }
 
 func TestGlobalOwnedResidueV8RSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

@@ -12,6 +12,7 @@ import (
 )
 
 func TestRuntimeObjectOverrideRejectsTrustedOnlyDynamicImportRelocation(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok || runtime.GOARCH != "amd64" {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)

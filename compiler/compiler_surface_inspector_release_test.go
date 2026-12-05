@@ -8,6 +8,7 @@ import (
 )
 
 func TestReleaseOptimizeCompilesOutDisabledSurfaceInspectorCallGraph(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	entry := filepath.Join(dir, "app", "main.tetra")
 	source := `

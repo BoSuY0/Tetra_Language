@@ -11,6 +11,7 @@ import (
 // The P3 compiler origin is unselected: it refuses an incomplete checked
 // transaction, and no production compiler file creates or links one.
 func TestAsyncAuthorityOriginV3StaysUnselected(t *testing.T) {
+	t.Parallel()
 	receipt, err := prepareCompilerAsyncAuthorityOriginV3(compilerAsyncAuthorityInputV3{})
 	if err == nil || receipt != nil ||
 		!strings.Contains(err.Error(), "checked transaction is absent") {

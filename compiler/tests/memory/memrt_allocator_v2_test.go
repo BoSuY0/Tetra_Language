@@ -8,6 +8,7 @@ import (
 )
 
 func TestAllocatorV2ReturnsExactFortyByteRecordsAndZeroesEveryFailure(t *testing.T) {
+	t.Parallel()
 	if got := unsafe.Sizeof(runtimeabi.MemoryRawAllocationV1{}); got != 40 {
 		t.Fatalf("MemoryRawAllocationV1 size = %d, want 40", got)
 	}

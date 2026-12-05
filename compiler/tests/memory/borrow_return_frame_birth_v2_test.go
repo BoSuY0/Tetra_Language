@@ -18,6 +18,7 @@ func fill() -> []u8 uses alloc, mem:
 `
 
 func TestBorrowReturnFrameBirthRefusesAtCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, canonical := range []bool{false, true} {
 		for _, test := range []struct {
 			name, body string
@@ -60,6 +61,7 @@ func TestBorrowReturnFrameBirthRefusesAtCheckV2(t *testing.T) {
 }
 
 func TestBorrowReturnParameterPathsRemainValidV2(t *testing.T) {
+	t.Parallel()
 	for _, canonical := range []bool{false, true} {
 		for _, body := range []string{
 			`func view(seed: borrow []u8) -> borrow []u8:
@@ -94,6 +96,7 @@ func TestBorrowReturnParameterPathsRemainValidV2(t *testing.T) {
 }
 
 func TestBorrowReturnCollectionParameterAuthoritiesV2(t *testing.T) {
+	t.Parallel()
 	const declarations = "struct Bag:\n    items: [][]u8\nstruct Outer:\n    inner: Bag\n"
 	for _, explicit := range []bool{false, true} {
 		lane := "auto"
@@ -156,6 +159,7 @@ func TestBorrowReturnCollectionParameterAuthoritiesV2(t *testing.T) {
 }
 
 func TestBorrowReturnCallerStorageAuthoritiesV2(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		lane := "default"
 		if explicit {
@@ -216,6 +220,7 @@ func TestBorrowReturnCallerStorageAuthoritiesV2(t *testing.T) {
 }
 
 func TestBorrowReturnEffectiveParameterAuthoritiesV2(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		lane := "default"
 		if explicit {
@@ -369,6 +374,7 @@ func TestBorrowReturnEffectiveParameterAuthoritiesV2(t *testing.T) {
 }
 
 func TestBorrowReturnInoutReplacementRefusesAtCheckV2(t *testing.T) {
+	t.Parallel()
 	const declarations = "struct FramePair:\n    left: []u8\n    right: []u8\n" +
 		"struct FrameSized:\n    bytes: []u8\n    size: Int\n"
 	const borrowview = "func borrowview(xs: borrow []u8) -> borrow []u8:\n    return xs\n"
@@ -476,6 +482,7 @@ func TestBorrowReturnInoutReplacementRefusesAtCheckV2(t *testing.T) {
 }
 
 func TestBorrowReturnActiveEnumCaseAuthoritiesV2(t *testing.T) {
+	t.Parallel()
 	const choice = "enum ReturnChoice:\n    case first([]u8)\n" +
 		"    case second([]u8)\n    case pair([]u8, []u8)\n"
 	for _, explicit := range []bool{false, true} {
@@ -555,6 +562,7 @@ func TestBorrowReturnActiveEnumCaseAuthoritiesV2(t *testing.T) {
 }
 
 func TestBorrowReturnOwnedConsumeProjectionV2(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		lane := "default"
 		if explicit {
@@ -602,6 +610,7 @@ func TestBorrowReturnOwnedConsumeProjectionV2(t *testing.T) {
 }
 
 func TestBorrowReturnOwnedProjectionRequiresEveryReturnV2(t *testing.T) {
+	t.Parallel()
 	for _, explicit := range []bool{false, true} {
 		for _, returns := range []struct{ first, last, diagnostic string }{
 			{"xs", "ys", "mixes owned allocation and borrowed authority"},
@@ -620,6 +629,7 @@ func TestBorrowReturnOwnedProjectionRequiresEveryReturnV2(t *testing.T) {
 }
 
 func TestBorrowReturnPLIRRejectsReleaseBindingV2(t *testing.T) {
+	t.Parallel()
 	checked, err := checkBorrowReturnSourceV2(borrowReturnFramePreludeV2, true)
 	if err != nil {
 		t.Fatal(err)

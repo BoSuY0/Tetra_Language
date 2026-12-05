@@ -39,6 +39,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOptionalRootReassignmentProofV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, reset string }{
 		{"some_to_some", ""},
 		{"none_then_some", "        o = none\n"},
@@ -70,6 +71,7 @@ func TestOptionalRootReassignmentProofV2(t *testing.T) {
 }
 
 func TestOptionalRootReassignmentGenerationTerminalsV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, body string }{
 		{"absent_scope_end", `    let x: []u8? = none
     return 0
@@ -149,6 +151,7 @@ func TestOptionalRootReassignmentGenerationTerminalsV2(t *testing.T) {
 }
 
 func TestOptionalRootReassignmentNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -165,6 +168,7 @@ func TestOptionalRootReassignmentNativeV2(t *testing.T) {
 }
 
 func TestOptionalRootReassignmentExitEdgesV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -270,6 +274,7 @@ func step() -> Int uses alloc, mem:
 }
 
 func TestOptionalRootReassignmentFunctionFalloffRefusedV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, result, want string }{
 		{"unknown_void", "void", "unknown type 'void'"},
 		{"scalar_missing_return", "Int", "function 'work' must end with return"},
@@ -290,6 +295,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOptionalRootReassignmentSlotProofRefusesMutationV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []string{"non_none_entry", "missing_old_release", "wrong_payload_source"} {
 		t.Run(test, func(t *testing.T) {
 			file, err := frontend.ParseFile(
@@ -348,6 +354,7 @@ func TestOptionalRootReassignmentSlotProofRefusesMutationV2(t *testing.T) {
 }
 
 func TestOptionalRootReassignmentStalePayloadRefusedV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, prefix, body string }{
 		{"read_after_none", "", `    var o: []u8? = core.make_u8(2)
     if let y = o:
@@ -439,6 +446,7 @@ func replace(old: borrow []u8?) -> []u8 uses alloc, mem:
 }
 
 func TestOptionalRootFieldReplacementKeepsLoweringRefusalV2(t *testing.T) {
+	t.Parallel()
 	for _, rhs := range []string{"none", "core.make_u8(8)"} {
 		t.Run(rhs, func(t *testing.T) {
 			buildDeferExitProbeV2(t, `struct Holder:
@@ -453,6 +461,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOptionalRootReassignmentFreshPayloadV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -489,6 +498,7 @@ func TestOptionalRootReassignmentFreshPayloadV2(t *testing.T) {
 }
 
 func TestOptionalRootReassignmentDefaultBoundaryV2(t *testing.T) {
+	t.Parallel()
 	for _, reset := range []string{"", "        o = none\n"} {
 		dir := t.TempDir()
 		input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "default")

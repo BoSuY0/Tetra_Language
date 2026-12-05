@@ -99,6 +99,7 @@ type fullV1FeatureLedgerRow struct {
 }
 
 func TestFullV1FeatureLedgerMatchesTypedScopeAndManifest(t *testing.T) {
+	t.Parallel()
 	root := filepath.Clean("..")
 	expected := expectedFullV1FeatureLedger(t, root)
 	expectedRaw := marshalFullV1Ledger(t, expected)
@@ -123,6 +124,7 @@ func TestFullV1FeatureLedgerMatchesTypedScopeAndManifest(t *testing.T) {
 }
 
 func TestFullV1FeatureLedgerRejectsSemanticMutations(t *testing.T) {
+	t.Parallel()
 	root := filepath.Clean("..")
 	expected := expectedFullV1FeatureLedger(t, root)
 	mutations := map[string]func(*fullV1FeatureLedger){
@@ -178,6 +180,7 @@ func TestFullV1FeatureLedgerRejectsSemanticMutations(t *testing.T) {
 }
 
 func TestFullV1FeatureGateCommandsAreFrozenAndDetached(t *testing.T) {
+	t.Parallel()
 	commands := FullV1FeatureGateCommands()
 	if len(commands) != 31 {
 		t.Fatalf("full-v1 command count = %d, want 31", len(commands))

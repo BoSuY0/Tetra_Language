@@ -15,6 +15,7 @@ import (
 )
 
 func TestLSPStdioNavigationUsesUTF16AfterUnicodeText(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///unicode.tetra"
 	const source = `const answer: Int = 42
 
@@ -98,6 +99,7 @@ func main() -> Int:
 }
 
 func TestLSPStdioDiagnosticsUseUTF16AfterUnicodeText(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///unicode-diagnostic.tetra"
 	const valid = "func greeting() -> String:\n    return \"Привіт 😀\"\n"
 	const invalid = "func greeting() -> String:\n    return \"Привіт 😀\" $\n"
@@ -130,6 +132,7 @@ func TestLSPStdioDiagnosticsUseUTF16AfterUnicodeText(t *testing.T) {
 }
 
 func TestLSPStdioExpectDiagnosticUsesOriginalIndentedColumn(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///expect-position.tetra"
 	const source = "test \"Привіт 😀\":\r\n    expect @\r\n"
 	messages := toolingRunLSPSession(t, toolingLSPOpenDocument(uri, source))
@@ -148,6 +151,7 @@ func TestLSPStdioExpectDiagnosticUsesOriginalIndentedColumn(t *testing.T) {
 }
 
 func TestLSPStdioDocumentSymbolsUseUTF16AfterUnicodeBlockComment(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///unicode-symbol.tetra"
 	const source = `const /* Привіт 😀 answer */ answer: Int = 42
 const /* Привіт 😀 c */ c: Int = 7
@@ -201,6 +205,7 @@ func f() -> Int:
 }
 
 func TestLSPStdioReferencesAndRenameSkipMultilineBlockComments(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///block-comments.tetra"
 	const source = `const answer: Int = 42
 
@@ -267,6 +272,7 @@ func main() -> Int:
 }
 
 func TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///comment-quickfix.tetra"
 	const body = "\n    print(\"Привіт 😀\")\n    return 0\n"
 	for _, test := range []struct {
@@ -352,6 +358,7 @@ func TestLSPStdioMissingUsesQuickFixIgnoresColonInUnicodeComment(t *testing.T) {
 }
 
 func TestLSPStdioFormattingUsesUTF16EndAndPreservesComments(t *testing.T) {
+	t.Parallel()
 	const uri = "file:///unicode-format.tetra"
 	const source = "func greeting() -> String: // заголовок\n" +
 		"  return \"Привіт 😀 // literal\" // коментар 😀"
@@ -401,6 +408,7 @@ func TestLSPStdioFormattingUsesUTF16EndAndPreservesComments(t *testing.T) {
 }
 
 func TestFmtCommandPreservesInlineCommentsAndMeaning(t *testing.T) {
+	t.Parallel()
 	const source = `func greeting()->String: // заголовок 😀
   return "Привіт 😀 \"//\" https://example.test/a//b /* literal */" // результат 😀
 

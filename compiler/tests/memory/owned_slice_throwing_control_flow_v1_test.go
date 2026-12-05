@@ -91,6 +91,7 @@ func ownedSliceThrowingSourceV2(body string, iterations int) string {
 }
 
 func TestOwnedSliceThrowingControlFlowRunsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -118,6 +119,7 @@ func TestOwnedSliceThrowingControlFlowRunsV2(t *testing.T) {
 }
 
 func TestOwnedSliceThrowingControlFlowPLIRV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedSliceThrowingCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkBorrowReturnSourceV2(ownedSliceThrowingPreludeV2+test.body, true)
@@ -136,6 +138,7 @@ func TestOwnedSliceThrowingControlFlowPLIRV2(t *testing.T) {
 }
 
 func TestOwnedSliceThrowingControlFlowRefusalsV2(t *testing.T) {
+	t.Parallel()
 	const types = `struct SliceBox:
     bytes: []u8
 struct SlicePair:
@@ -244,6 +247,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestOwnedSliceTryLiteralRefusesAtCheckV2(t *testing.T) {
+	t.Parallel()
 	const declarations = `struct SliceBox:
     bytes: []u8
 struct SlicePair:
@@ -321,6 +325,7 @@ struct SizedSlice:
 }
 
 func TestOwnedSliceCatchResultForgeriesRefuseV2(t *testing.T) {
+	t.Parallel()
 	for _, forge := range []struct {
 		name   string
 		change func(*plir.Function, *plir.Operation)

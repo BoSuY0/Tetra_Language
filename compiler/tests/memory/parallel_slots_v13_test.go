@@ -143,6 +143,7 @@ func matchesSoakMaskV13(mask string, allowed []int, slot int) bool {
 }
 
 func TestSoakSlotAssignedMaskV13(t *testing.T) {
+	t.Parallel()
 	allowed := []int{3, 5}
 	if !matchesSoakMaskV13("5,3", allowed, 3) {
 		t.Fatal("the complete assigned mask should match in either order")
@@ -169,6 +170,7 @@ func runSoakRSSV13(t *testing.T, name, path string, virtualKB, residentKB int64,
 }
 
 func TestSoakSlotsDefaultV13(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct {
 		value string
 		cpus  int

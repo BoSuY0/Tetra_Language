@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceI18nCompiledCatalogsPluralRulesAndLocaleSwitch(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.i18n as i18n
 
@@ -61,6 +62,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceI18nFormatsLocalizedNumbersAndDatesWithoutAllocation(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.i18n as i18n
 

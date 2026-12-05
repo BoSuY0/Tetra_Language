@@ -25,6 +25,7 @@ const sendTypedOwnedPreludeV2 = `enum Msg:
 `
 
 func TestSendTypedOwnedConsumeAtCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body, want string
 	}{
@@ -87,6 +88,7 @@ func TestSendTypedOwnedConsumeAtCheckV2(t *testing.T) {
 }
 
 func TestSendTypedOwnedReceiveBirthAtCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body, want string
 	}{
@@ -122,6 +124,7 @@ func TestSendTypedOwnedReceiveBirthAtCheckV2(t *testing.T) {
 }
 
 func TestSendTypedOwnedUnsupportedPayloadAtCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, want string
 	}{
@@ -179,6 +182,7 @@ func main() -> Int uses actors, alloc, mem, islands:
 }
 
 func TestSendTypedOwnedCompilerPipelineV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, prelude, body string }{
 		{"named_send", sendTypedOwnedPreludeV2, `    let xs: []u8 = core.make_u8(2)
     let msg: Msg = Msg.bytes(xs)
@@ -237,6 +241,7 @@ enum Msg:
 }
 
 func TestSendTypedOwnedExplicitSelectionAtCheckV2(t *testing.T) {
+	t.Parallel()
 	const source = `enum Msg:
     case bytes([]u8)
 func main() -> Int uses actors, alloc, mem:
@@ -268,6 +273,7 @@ func main() -> Int uses actors, alloc, mem:
 }
 
 func TestSendTypedOwnedAdmissionGuardV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, body, want string }{
 		{"owner_free_variant", "    return core.send_typed(core.self(), Msg.empty)\n",
 			"no exact owned source claim"},
@@ -286,6 +292,7 @@ func TestSendTypedOwnedAdmissionGuardV2(t *testing.T) {
 }
 
 func TestSendTypedOwnedNativeRuntimeSelectionV2(t *testing.T) {
+	t.Parallel()
 	const body = "func main() -> Int uses actors, alloc, mem:\n" +
 		"    let xs: []u8 = core.make_u8(2)\n" +
 		"    let msg: Msg = Msg.bytes(xs)\n" +
@@ -334,6 +341,7 @@ func TestSendTypedOwnedNativeRuntimeSelectionV2(t *testing.T) {
 }
 
 func TestSendTypedOwnedMailboxNeedV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body          string
 		canonical, explicit bool
@@ -386,6 +394,7 @@ func TestSendTypedOwnedMailboxNeedV2(t *testing.T) {
 }
 
 func TestSendTypedOwnedPLIRMutationRefusedV2(t *testing.T) {
+	t.Parallel()
 	const source = "func main() -> Int uses actors, alloc, mem:\n" +
 		"    return core.send_typed(core.self(), Msg.bytes(core.make_u8(2)))\n"
 	for _, test := range []struct {
@@ -427,6 +436,7 @@ func TestSendTypedOwnedPLIRMutationRefusedV2(t *testing.T) {
 }
 
 func TestSendTypedOwnedRootBindingAdapterV2(t *testing.T) {
+	t.Parallel()
 	const body = "func main() -> Int uses actors, alloc, mem:\n" +
 		"    let xs: []u8 = core.make_u8(2)\n" +
 		"    let msg: Msg = Msg.bytes(xs)\n" +
@@ -499,6 +509,7 @@ func TestSendTypedOwnedRootBindingAdapterV2(t *testing.T) {
 }
 
 func TestSendTypedScalarPredecessorAtCheckV2(t *testing.T) {
+	t.Parallel()
 	const source = `enum Msg:
     case number(Int)
 func main() -> Int uses actors:

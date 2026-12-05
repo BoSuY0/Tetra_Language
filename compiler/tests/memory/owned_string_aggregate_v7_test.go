@@ -197,6 +197,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOwnedStringAggregateNativeV7(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -212,6 +213,7 @@ func TestOwnedStringAggregateNativeV7(t *testing.T) {
 }
 
 func TestOwnedStringAggregateRefusalsV7(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, diagnostic string
 	}{
@@ -318,6 +320,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOwnedStringAggregateCheckedLifecycleV7(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedStringAggregateSourcesV7 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkOwnedStringAggregateV7(test.source, true)

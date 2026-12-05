@@ -114,6 +114,7 @@ func step(i: Int) -> Int uses alloc, mem:
 // Every residue row releases each birth once on explicit v2, selects v2 on
 // the default lane and exits as forced legacy does.
 func TestAggregateOverwriteV16ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -140,6 +141,7 @@ func TestAggregateOverwriteV16ReleasesExactly(t *testing.T) {
 
 // Doubling the iterations doubles the births and keeps the peak RSS flat.
 func TestAggregateOverwriteV16KeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -174,6 +176,7 @@ func TestAggregateOverwriteV16KeepsRSSFlat(t *testing.T) {
 // explicit v2 and falls back on the default lane with the forced-legacy
 // exit.
 func TestAggregateOverwriteV16KeepsTypedRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct {
 		name, body, want string
 		exit             int

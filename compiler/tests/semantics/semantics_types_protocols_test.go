@@ -15,6 +15,7 @@ import (
 // ---- features_test.go ----
 
 func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
+	t.Parallel()
 	features := compiler.FeatureRegistry()
 	if len(features) == 0 {
 		t.Fatal("FeatureRegistry returned no entries")
@@ -2391,6 +2392,7 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 }
 
 func TestFeatureRegistryCLICoreCoversDocumentedPublicCommands(t *testing.T) {
+	t.Parallel()
 	var cliCore compiler.FeatureInfo
 	for _, feature := range compiler.FeatureRegistry() {
 		if feature.ID == "cli.core" {
@@ -2442,6 +2444,7 @@ func TestFeatureRegistryCLICoreCoversDocumentedPublicCommands(t *testing.T) {
 func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(
 	t *testing.T,
 ) {
+	t.Parallel()
 	byID := map[string]compiler.FeatureInfo{}
 	for _, feature := range compiler.FeatureRegistry() {
 		byID[feature.ID] = feature
@@ -2588,6 +2591,7 @@ func TestFeatureRegistryDeclaresSurfaceDirectionAndLegacyMetadataBoundary(
 }
 
 func TestVerifiedTrackCitesMasterPlanAuditDocs(t *testing.T) {
+	t.Parallel()
 	var verified compiler.FeatureInfo
 	for _, feature := range compiler.FeatureRegistry() {
 		if feature.ID == "compiler.verified-track" {
@@ -2640,6 +2644,7 @@ func hasFeatureDoc(docs []string, want string) bool {
 }
 
 func TestFeatureRegistryReturnsDefensiveCopy(t *testing.T) {
+	t.Parallel()
 	features := compiler.FeatureRegistry()
 	features[0].ID = "mutated"
 	features[0].Docs[0] = "mutated.md"
@@ -2650,6 +2655,7 @@ func TestFeatureRegistryReturnsDefensiveCopy(t *testing.T) {
 }
 
 func TestManifestBuiltinsExposeCanonicalSafetyEffectsAndPolicies(t *testing.T) {
+	t.Parallel()
 	manifest, err := compiler.GetManifest()
 	if err != nil {
 		t.Fatalf("GetManifest: %v", err)
@@ -2715,6 +2721,7 @@ func TestManifestBuiltinsExposeCanonicalSafetyEffectsAndPolicies(t *testing.T) {
 // ---- generics_test.go ----
 
 func TestGenericFunctionParseCheckAndDocs(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func id<T>(x: T) -> T:
     return x
@@ -2742,6 +2749,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionMonomorphizedCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func id<T>(x: T) -> T:
     return x
@@ -2791,6 +2799,7 @@ func main() -> Int:
 }
 
 func TestP9GenericIdentityDisappearsAfterSmallPureInlining(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func id<T>(x: T) -> T:
     return x
@@ -2827,6 +2836,7 @@ func main() -> Int:
 }
 
 func TestP17GenericWrapperDisappearsAfterSmallPureInlining(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func id<T>(x: T) -> T:
     return x
@@ -2880,6 +2890,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundConformancePasses(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -2963,6 +2974,7 @@ func hasOptDecision(
 }
 
 func TestGenericFunctionProtocolBoundRejectsMissingImpl(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -2995,6 +3007,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundRejectsMismatchedImplSignature(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -3030,6 +3043,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundCrossModuleConformancePasses(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/core.tetra": `module engine.core
 pub struct Vec2:
@@ -3080,6 +3094,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundCrossModuleRejectsMissingImpl(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/core.tetra": `module engine.core
 pub struct Vec2:
@@ -3121,6 +3136,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundRejectsUnknownProtocolBound(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -3150,6 +3166,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundRejectsNonProtocolBound(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -3181,6 +3198,7 @@ func main() -> Int:
 func TestGenericFunctionProtocolBoundRejectsPrivateCrossModuleProtocolBound(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/core.tetra": `module engine.core
 pub struct Vec2:
@@ -3228,6 +3246,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionProtocolBoundRequirementCallUnsupported(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -3266,6 +3285,7 @@ func main() -> Int:
 }
 
 func TestGenericStructSameModuleMonomorphizedHappyPath(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Box<T>:
     value: T
@@ -3307,6 +3327,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionReturningGenericStructMonomorphizesStruct(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Box<T>:
     value: T
@@ -3366,6 +3387,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionInfersThroughGenericStructParameter(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Box<T>:
     value: T
@@ -3414,6 +3436,7 @@ func main() -> Int:
 }
 
 func TestStableGenericCollectionSourceAPIMonomorphizesVecAndHashMap(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3517,6 +3540,7 @@ uses alloc, mem:
 }
 
 func TestGenericStructRejectsMissingTypeArgs(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Box<T>:
     value: T
@@ -3539,6 +3563,7 @@ func main() -> Int:
 }
 
 func TestGenericStructRejectsInvalidArity(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Box<T>:
     value: T
@@ -3564,6 +3589,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionInfersOptionalParameterElement(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func unwrap<T>(value: T?) -> T:
     if let x = value:
@@ -3592,6 +3618,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionUnsupportedArgDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func id<T>(x: T) -> T:
     return x
@@ -3616,6 +3643,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionRejectsAmbiguousReturnOnlyInference(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func zero<T>() -> T:
     return 0
@@ -3637,6 +3665,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionCrossModuleMonomorphizedCall(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/util.tetra": `module engine.util
 func id<T>(x: T) -> T:
@@ -3670,6 +3699,7 @@ func main() -> Int:
 }
 
 func TestGenericStructCrossModuleMonomorphizedHappyPath(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/box.tetra": `module engine.box
 pub struct Box<T>:
@@ -3704,6 +3734,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionMonomorphizedNamesAvoidTypeCollisions(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"a.tetra": `module a
 struct b_c:
@@ -3770,6 +3801,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionMultiTypeParametersMonomorphized(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func choose<T, U>(left: T, right: U) -> T:
     return left
@@ -3798,6 +3830,7 @@ func main() -> Int:
 }
 
 func TestGenericStructMultiTypeParametersMonomorphized(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Pair<T, U>:
     left: T
@@ -3826,6 +3859,7 @@ func main() -> Int:
 }
 
 func TestGenericStructMonomorphizedNamesAvoidTypeCollisions(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"a.tetra": `module a
 pub struct b_c:
@@ -3879,6 +3913,7 @@ func main() -> Int:
 }
 
 func TestGenericStructOptionalFieldMonomorphized(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct MaybeBox<T>:
     value: T?
@@ -3911,6 +3946,7 @@ func main() -> Int:
 }
 
 func TestGenericStructNestedGenericFieldExplicitDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Box<T>:
     value: T
@@ -3937,6 +3973,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionReturnOnlyInferenceDiagnosticStable(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func make<T>() -> T:
     return 0
@@ -3966,6 +4003,7 @@ func main() -> Int:
 }
 
 func TestGenericFunctionDuplicateRecursiveWorkMonomorphizesOnce(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func down<T>(x: T, n: Int) -> T:
     if n == 0:
@@ -3998,6 +4036,7 @@ func main() -> Int:
 }
 
 func TestGenericStructFunctionTypeArgumentRejected(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Holder<T>:
     cb: T
@@ -4028,6 +4067,7 @@ func main() -> Int:
 // ---- interface_test.go ----
 
 func TestGenerateInterfaceFromSourceWritesT4IStubs(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module math.core
 
 struct Point:
@@ -4062,6 +4102,7 @@ func enabled() -> Bool:
 func TestGenerateInterfaceFromSourcePreservesFunctionTypedParameterReturnStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.identity
 
 pub func identity(f: fn(Int) -> Int) -> fn(Int) -> Int:
@@ -4089,6 +4130,7 @@ pub func identity(f: fn(Int) -> Int) -> fn(Int) -> Int:
 }
 
 func TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module lib.views
 
 pub func view(xs: borrow []u8) -> borrow []u8:
@@ -4147,6 +4189,7 @@ func main() -> Int:
 }
 
 func TestInterfaceFingerprintTracksBorrowedReturnLifetimeSource(t *testing.T) {
+	t.Parallel()
 	srcA := []byte(`module lib.views
 
 pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
@@ -4175,6 +4218,7 @@ pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
 func TestInterfaceFingerprintRejectsTamperedBorrowedReturnLifetimeMetadata(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.views
 
 pub func view(xs: borrow []u8) -> borrow []u8:
@@ -4203,6 +4247,7 @@ pub func view(xs: borrow []u8) -> borrow []u8:
 func TestGenerateInterfaceFromSourcePreservesReturnedFunctionHandleMetadata(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.maker
 
 pub func make() -> fn(Int) -> Int:
@@ -4306,6 +4351,7 @@ func main() -> Int:
 func TestGenerateInterfaceFromSourcePreservesFunctionTypedStructFieldReturnStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub struct Holder:
@@ -4340,6 +4386,7 @@ pub func pick(holder: Holder) -> fn(Int) -> Int:
 func TestGenerateInterfaceFromSourcePreservesFunctionTypedNestedStructFieldReturnStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub struct Holder:
@@ -4379,6 +4426,7 @@ pub func pick(box: Box) -> fn(Int) -> Int:
 func TestGenerateInterfaceFromSourcePreservesFunctionTypedStructParameterWholeReturnStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub struct Holder:
@@ -4419,6 +4467,7 @@ pub func echo(box: Box) -> Box:
 func TestGenerateInterfaceFromSourcePreservesFunctionTypedEnumParameterWholeReturnStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub enum MaybeCallback:
@@ -4455,6 +4504,7 @@ pub func echo(choice: MaybeCallback) -> MaybeCallback:
 func TestGenerateInterfaceFromSourcePreservesReturnedAggregateClosureStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub enum MaybeCallback:
@@ -4496,6 +4546,7 @@ pub func makeBox() -> Box:
 }
 
 func TestGenerateInterfaceFromSourcePreservesReturnedEnumClosureStub(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub enum MaybeCallback:
@@ -4534,6 +4585,7 @@ pub func makeChoice() -> MaybeCallback:
 func TestGenerateInterfaceFromSourcePreservesReturnedThrowingAggregateClosureStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub enum Boom:
@@ -4581,6 +4633,7 @@ pub func makeBox() -> Box:
 func TestGenerateInterfaceFromSourcePreservesReturnedThrowingStructFieldClosureStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub enum Boom:
@@ -4622,6 +4675,7 @@ pub func makeHolder() -> Holder:
 func TestGenerateInterfaceFromSourcePreservesReturnedThrowingEnumClosureStub(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module lib.callbacks
 
 pub enum Boom:
@@ -4664,6 +4718,7 @@ pub func makeChoice() -> MaybeCallback:
 func TestGenerateInterfaceFromSourceFiltersPrivateSurfaceAndHashesPublicAPI(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module math.core
 
 import hidden.impl as impl
@@ -4720,6 +4775,7 @@ func hidden() -> Int:
 }
 
 func TestInterfaceFingerprintFromSourceIsPublicAPIStable(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module math.core
 
 pub func add(a: Int, b: Int) -> Int:
@@ -4763,6 +4819,7 @@ func hidden() -> Int:
 }
 
 func TestValidateInterfaceAgainstSourceReportsPublicAPIMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module math.core
 
 pub func add(a: Int, b: Int) -> Int:
@@ -4783,6 +4840,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestGenerateInterfaceFromSourceKeepsImportsRequiredByPublicAPI(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module math.core
 
 import math.types as mt
@@ -4816,6 +4874,7 @@ func private_helper(v: hidden.Secret) -> Int:
 func TestGenerateInterfaceFromSourceEmitsTypecheckableExtensionDeclarations(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module engine.vec
 
 pub struct Vec2:
@@ -4889,6 +4948,7 @@ func main() -> Int:
 func TestGenerateInterfaceFromSourceEmitsProtocolImplDeclarationsBeforeFunctions(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module engine.core
 
 pub struct Vec2:
@@ -4973,6 +5033,7 @@ func main() -> Int:
 }
 
 func TestGenerateInterfaceFromSourceKeepsImportsRequiredOnlyByImpls(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module app.impls
 
 import engine.core as core
@@ -5003,6 +5064,7 @@ pub func marker() -> Int:
 func TestGenerateInterfaceFromSourceKeepsImportsRequiredOnlyByGenericBounds(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module app.generics
 
 import engine.core as core
@@ -5035,6 +5097,7 @@ pub func id<T: core.Echoable>(x: T) -> T:
 func TestGenerateInterfaceFromSourcePreservesGenericStructTypeArgsAndImports(
 	t *testing.T,
 ) {
+	t.Parallel()
 	core, err := compiler.ParseFile([]byte(`module engine.core
 
 pub struct Vec2:
@@ -5097,6 +5160,7 @@ pub func wrap(box: Box<core.Vec2>) -> Box<core.Vec2>:
 func TestGeneratedInterfaceGenericStructTypeArgsCheckAndLowerAcrossModules(
 	t *testing.T,
 ) {
+	t.Parallel()
 	core, err := compiler.ParseFile([]byte(`module engine.core
 
 pub struct Vec2:
@@ -5200,6 +5264,7 @@ func main() -> Int:
 func TestGenerateInterfaceFromSourceKeepsImportsRequiredByFunctionTypeRefs(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module app.callbacks
 
 import engine.core as core
@@ -5232,6 +5297,7 @@ import engine.core as core
 }
 
 func TestGeneratedInterfaceFunctionTypeRefsCheckAndLowerAcrossModules(t *testing.T) {
+	t.Parallel()
 	core, err := compiler.ParseFile([]byte(`module engine.core
 
 pub struct Vec2:
@@ -5307,6 +5373,7 @@ func main() -> Int:
 func TestGenerateInterfaceFromSourcePreservesProtocolRequirementTypeParams(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`module app.protocols
 
 pub protocol Mapper:
@@ -5331,6 +5398,7 @@ pub protocol Mapper:
 }
 
 func TestInterfaceFingerprintFromSourceTracksHashOnlyPublicSurface(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module app.config
 
 pub const build: Int = 1
@@ -5362,6 +5430,7 @@ pub const build: Int = 1
 // ---- optional_match_test.go ----
 
 func TestOptionalMatchNoneCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe(flag: Bool) -> Int?:
     if flag:
@@ -5391,6 +5460,7 @@ func main() -> Int:
 }
 
 func TestOptionalMatchRejectsNonNonePattern(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let value: Int? = 1
@@ -5417,6 +5487,7 @@ func main() -> Int:
 }
 
 func TestOptionalMatchSomeBindingCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe(flag: Bool) -> Int?:
     if flag:
@@ -5449,6 +5520,7 @@ func main() -> Int:
 }
 
 func TestEnumExhaustiveMatchNoDefaultCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum Color:
     case red
@@ -5476,6 +5548,7 @@ func main() -> Int:
 }
 
 func TestBuildOptionalMatchNoneSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5501,6 +5574,7 @@ func main() -> Int:
 }
 
 func TestBuildOptionalMatchSomeSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5528,6 +5602,7 @@ func main() -> Int:
 // ---- optionals_test.go ----
 
 func TestOptionalNoneEqualityLowers(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe() -> Int?:
     return none
@@ -5559,6 +5634,7 @@ func main() -> Int:
 }
 
 func TestOptionalIfLetLowers(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func unwrap(value: Int?) -> Int:
     if let x = value:
@@ -5586,6 +5662,7 @@ func main() -> Int:
 }
 
 func TestOptionalIfLetSomePatternCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func unwrap(value: Int?) -> Int:
     if let some(x) = value:
@@ -5613,6 +5690,7 @@ func main() -> Int:
 }
 
 func TestOptionalIfLetNonePatternCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func score(value: Int?) -> Int:
     if let none = value:
@@ -5637,6 +5715,7 @@ func main() -> Int:
 }
 
 func TestOptionalIfLetPatternRejectsNonOptionalValue(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     if let some(x) = 1:
@@ -5661,6 +5740,7 @@ func main() -> Int:
 }
 
 func TestOptionalImplicitSomeReturnAndLetLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe() -> Int?:
     return 42
@@ -5686,6 +5766,7 @@ func main() -> Int:
 }
 
 func TestOptionalSmallIntLiteralPayloadsCheckAndLower(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 func main() -> Int:
     let byte: UInt8? = 255
@@ -5699,6 +5780,7 @@ func main() -> Int:
 }
 
 func TestOptionalSmallIntLiteralPayloadsRejectOutOfRange(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -5742,6 +5824,7 @@ func main() -> Int:
 }
 
 func TestNestedOptionalLiteralPayloadsCheckAndLower(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 func main() -> Int:
     let nested: Int?? = 42
@@ -5754,6 +5837,7 @@ func main() -> Int:
 }
 
 func TestNestedOptionalReturnPayloadCheckAndLower(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 func make_nested() -> Int??:
     return 42
@@ -5765,6 +5849,7 @@ func main() -> Int:
 }
 
 func TestNestedOptionalSmallIntLiteralPayloadsRejectOutOfRange(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -5799,6 +5884,7 @@ func main() -> Int:
 }
 
 func TestOptionalAllowsMultiSlotPayload(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe(flag: Bool) -> String?:
     if flag:
@@ -5838,6 +5924,7 @@ func main() -> Int:
 }
 
 func TestOptionalMatchExhaustiveNoDefaultWithMultiSlotPayload(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe(flag: Bool) -> String?:
     if flag:
@@ -5870,6 +5957,7 @@ func main() -> Int:
 }
 
 func TestOptionalMatchMissingSomeCaseNeedsReturn(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func maybe(flag: Bool) -> String?:
     if flag:
@@ -5897,6 +5985,7 @@ func main() -> Int:
 }
 
 func TestOptionalStructPayloadIfLetAndMatchLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Pair:
     x: Int
@@ -5947,6 +6036,7 @@ func main() -> Int:
 }
 
 func TestOptionalNarrowingBindingsDoNotEscapeCaseScope(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -5992,6 +6082,7 @@ func main() -> Int:
 // ---- protocol_conformance_test.go ----
 
 func TestProtocolConformanceChecksExtensionMethod(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6021,6 +6112,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceChecksThrowingExtensionMethod(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum DrawError:
     case failed
@@ -6059,6 +6151,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsThrowingRequirementMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6092,6 +6185,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceReportsMissingMethod(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6118,6 +6212,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceSupportsGenericRequirementMVP(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6144,6 +6239,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsGenericRequirementCountMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6174,6 +6270,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsUndeclaredGenericTypeInRequirement(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6198,6 +6295,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceViaImportedExtensionClause(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/core.tetra": `module engine.core
 struct Vec2:
@@ -6245,6 +6343,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceViaImportedExtensionGenericRequirement(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/core.tetra": `module engine.core
 struct Vec2:
@@ -6284,6 +6383,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsDuplicateImplClause(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6315,6 +6415,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceReportsReturnTypeMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6345,6 +6446,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsDuplicateRequirement(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6373,6 +6475,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceReportsParameterCountMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6403,6 +6506,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceReportsParameterTypeMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6435,6 +6539,7 @@ func main() -> Int:
 func TestProtocolConformanceRejectsThrowingMethodForNonThrowingRequirement(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum DrawError:
     case failed
@@ -6470,6 +6575,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsThrowTypeMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum DrawError:
     case failed
@@ -6508,6 +6614,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsMissingRequiredEffect(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6538,6 +6645,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceSupportsGenericRequirementAlphaEquivalence(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6564,6 +6672,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsInvalidSelfParameterName(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6594,6 +6703,7 @@ func main() -> Int:
 }
 
 func TestProtocolConformanceRejectsSelfParameterTypeMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6629,6 +6739,7 @@ func main() -> Int:
 // ---- protocols_test.go ----
 
 func TestProtocolParseCheckAndDocs(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6663,6 +6774,7 @@ func main() -> Int:
 }
 
 func TestProtocolNoLongerPlannedDiagnostic(t *testing.T) {
+	t.Parallel()
 	_, err := compiler.Parse([]byte("protocol P:\n"))
 	if err == nil {
 		t.Fatalf("expected block error, not silent success")
@@ -6675,6 +6787,7 @@ func TestProtocolNoLongerPlannedDiagnostic(t *testing.T) {
 // ---- small_int_range_test.go ----
 
 func TestSmallIntLiteralRangeBoundaries(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func take_byte(value: UInt8) -> Int:
     return value
@@ -6698,6 +6811,7 @@ func main() -> Int:
 }
 
 func TestSmallIntLiteralRangeRejectsOutOfRangeContextualValues(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -6845,6 +6959,7 @@ func main() -> Int:
 // ---- type_inference_test.go ----
 
 func TestLocalTypeInference(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 fun main(): i32 {
   let x = 40
@@ -6862,6 +6977,7 @@ fun main(): i32 {
 }
 
 func TestFlowLetIsImmutable(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> i32:
   let x = 1
@@ -6878,6 +6994,7 @@ func main() -> i32:
 }
 
 func TestV1CanonicalTypeNamesAndStructuralSlots(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Packet:
     id: Int
@@ -6921,6 +7038,7 @@ func main() -> Int:
 }
 
 func TestV1StructConstructorsRejectInvalidFields(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -6989,6 +7107,7 @@ func main() -> Int:
 }
 
 func TestV1InferenceRequiresAnnotationForNoneAndUsesExpectedOptionals(t *testing.T) {
+	t.Parallel()
 	err := testkit.CheckProgram(`
 func main() -> Int:
     let value = none
@@ -7016,6 +7135,7 @@ func main() -> Int:
 }
 
 func TestV1APIDocsUseCanonicalBuiltinTypeNames(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 const answer: Int = 42
 
@@ -7038,6 +7158,7 @@ func audit(token: ConsentToken, secret: SecretInt, text: String, byte: Byte) -> 
 }
 
 func TestV1OpaqueHandleTypesAreNotInterchangeable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -7096,6 +7217,7 @@ uses capability, io:
 // ---- typed_errors_test.go ----
 
 func TestTypedErrorsParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7133,6 +7255,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsRejectBareThrowingCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum E:
     case bad
@@ -7157,6 +7280,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsRejectTryOutsideThrowingFunction(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum E:
     case bad
@@ -7181,6 +7305,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsAllowMultiSlotErrorPayload(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func fail(flag: Bool) -> Int throws String:
     if flag:
@@ -7214,6 +7339,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsAllowEnumPayloadError(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ParseError:
     case unexpected(Int)
@@ -7251,6 +7377,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsTryPropagatesIntoOptionalThrows(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func fail(flag: Bool) -> Int throws Int:
     if flag:
@@ -7284,6 +7411,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsTryPropagatesMultiSlotIntoOptionalThrows(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func fail(flag: Bool) -> Int throws String:
     if flag:
@@ -7317,6 +7445,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsGenericEnumThrowMonomorphizes(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7348,6 +7477,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsRejectWrongThrowType(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7377,6 +7507,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsImportedThrowingFunctionCheckAndLower(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"engine/errors.tetra": `module engine.errors
 enum ReadError:
@@ -7421,6 +7552,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchExpressionEnumPayloadSmoke(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7453,6 +7585,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchPayloadCaseRequiresDestructuringDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7485,6 +7618,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchNoPayloadCaseRejectsPayloadSyntaxDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7514,6 +7648,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchRejectsNonThrowingCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func read() -> Int:
     return 42
@@ -7537,6 +7672,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchBindingScopeDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case denied(Int)
@@ -7564,6 +7700,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchRequiresExhaustiveCases(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7591,6 +7728,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchRejectsHandlerTypeMismatch(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7617,6 +7755,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchGuardEnumPayloadSmoke(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case denied(Int)
@@ -7645,6 +7784,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchGuardedEnumPayloadCaseIsNotExhaustive(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case denied(Int)
@@ -7674,6 +7814,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchDuplicateUnguardedEnumPayloadCaseDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case denied(Int)
@@ -7702,6 +7843,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchDefaultMustBeLastDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case eof
@@ -7731,6 +7873,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchRejectsWrongEnumCaseDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum ReadError:
     case denied(Int)
@@ -7760,6 +7903,7 @@ func main() -> Int:
 }
 
 func TestTypedErrorsCatchRuntimeErrorAndSuccessPaths(t *testing.T) {
+	t.Parallel()
 	src := `
 enum ReadError:
     case eof

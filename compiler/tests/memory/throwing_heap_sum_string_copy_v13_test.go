@@ -44,6 +44,7 @@ func main() -> Int uses alloc, mem:
 `
 
 func TestThrowingHeapSumStringCopyReleasesOnDefaultV13(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}

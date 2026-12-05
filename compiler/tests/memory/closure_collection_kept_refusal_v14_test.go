@@ -81,6 +81,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestClosureCollectionKeptRefusalsNativeV14(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("explicit memory runtime v2 builds require linux-x64")
 	}

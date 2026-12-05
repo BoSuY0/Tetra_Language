@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // Allocate a buffer, read it with a range loop, free it. It is the reason a
@@ -22,6 +24,7 @@ import (
 // them that stay refused.
 
 func TestIteratedOwnerDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -187,7 +190,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
@@ -238,6 +241,7 @@ uses alloc, mem:
 // bare name. These are the four shapes nearest to it that are still refused,
 // and each is refused for its own reason.
 func TestIteratedOwnerShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -259,6 +263,7 @@ func TestIteratedOwnerShapesKeepTheirQuarantine(t *testing.T) {
 // one, so the zero is an assertion about what the loop read and not an
 // accident.
 func TestIteratedOwnerShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -328,7 +333,7 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				runErr := exec.Command(binaryPath).Run()
+				runErr := testkit.RunNative(binaryPath)
 				if run.wantErr && runErr == nil {
 					t.Fatalf("%s/%s exited zero, so the shape asserts nothing", test.name, run.label)
 				}

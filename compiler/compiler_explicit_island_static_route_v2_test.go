@@ -9,6 +9,7 @@ import (
 )
 
 func TestExplicitIslandStaticRouteV2CapturesOriginalSource(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "main.tetra")
 	writeTestFiles(t, root, map[string]string{"main.tetra": explicitIslandStaticSourceV2})
@@ -44,6 +45,7 @@ func TestExplicitIslandStaticRouteV2CapturesOriginalSource(t *testing.T) {
 }
 
 func TestExplicitIslandStaticRouteV2LiteralGuardHasSeparatePolicy(t *testing.T) {
+	t.Parallel()
 	f := newExplicitIslandStaticFixtureV2(t)
 	fresh, err := f.snapshot.freshWorldV2()
 	if err != nil {
@@ -75,6 +77,7 @@ func TestExplicitIslandStaticRouteV2LiteralGuardHasSeparatePolicy(t *testing.T) 
 }
 
 func TestExplicitIslandStaticRouteV2PreWriteRefusals(t *testing.T) {
+	t.Parallel()
 	f := newExplicitIslandStaticFixtureV2(t)
 	receipt, err := f.prepare()
 	if err != nil {

@@ -73,6 +73,11 @@ type Options struct {
 	noSwap bool
 }
 
+func (opts Options) standalone() bool {
+	return opts.Executor == nil && opts.Class == "" && opts.RunKey == "" &&
+		opts.ExactMemorySlots == 0 && opts.MemoryEvidence == nil
+}
+
 type durationsFile struct {
 	Schema   string                        `json:"schema"`
 	Packages map[string]map[string]float64 `json:"packages"`
@@ -120,6 +125,10 @@ type packageConfig struct {
 	SoakRSSMiB  int  `json:"soak_rss_mib"`
 	SoakCPUs    int  `json:"soak_cpus_per_shard"`
 	MemorySoaks bool `json:"memory_soaks"`
+	// ParallelRSSMiB reserves memory for standalone parallel tests and their children.
+	ParallelRSSMiB int `json:"parallel_rss_mib"`
+	// ParallelQuietTests need an idle core when standalone tests run in parallel.
+	ParallelQuietTests []string `json:"parallel_quiet_tests"`
 	// SoakWide gives a soak test a shard of its own with this many CPUs.
 	SoakWide map[string]int `json:"soak_wide_cpus"`
 	// QuietTests have a fixed wall-clock budget that a busy machine breaks. Each

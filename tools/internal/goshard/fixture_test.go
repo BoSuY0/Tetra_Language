@@ -33,6 +33,22 @@ func fixtureMemory() (memoryState, error) {
 	return memoryState{Available: reserveBytes + 16*1024*1024*1024}, nil
 }
 
+func TestStandaloneFourCompilerSlotsKeepEvidenceLimit(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	opts := Options{
+		Root: fixtureModule(t), Out: t.TempDir(), Patterns: []string{"./ok"},
+		MaxHeavy: 5, MaxSlots: 4, Timeout: time.Minute,
+		Stream: io.Discard, memoryState: fixtureMemory,
+	}
+	if err := Run(opts); err != nil {
+		t.Fatalf("standalone run with four slots: %v", err)
+	}
+	opts.Class, opts.Out = "cold", t.TempDir()
+	if err := Run(opts); err == nil || !strings.Contains(err.Error(), "must be 0 to 3") {
+		t.Fatalf("evidence run accepted four slots: %v", err)
+	}
+}
+
 func TestDevelopmentShardsReuseOnlyGoTestResults(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")

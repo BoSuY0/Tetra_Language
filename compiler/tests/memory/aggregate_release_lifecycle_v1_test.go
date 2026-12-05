@@ -1811,7 +1811,7 @@ uses alloc, mem:
 				}
 				return
 			}
-			if output, err := exec.Command(path).CombinedOutput(); err != nil {
+			if output, err := testkit.NativeCombinedOutput(path); err != nil {
 				t.Fatalf("run = %v: %s", err, output)
 			}
 		})
@@ -1819,6 +1819,7 @@ uses alloc, mem:
 }
 
 func TestDefaultLaneInternalErrorProbesHaveSourceOutcomesV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1969,7 +1970,7 @@ func checkPriorAggregateBranchingPassThroughRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -1995,7 +1996,7 @@ func checkPriorAggregateBranchingPassThroughValueAssertionIsLiveV1(t *testing.T)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong count still exited zero")
 	}
 }
@@ -2213,7 +2214,7 @@ func checkPriorAggregateCallBuiltOwnedFieldBuildsAndRunsV1(t *testing.T) {
 			if err != nil {
 				t.Fatalf("build: %v\nsource:\n%s", err, head+body)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("native run: %v\n%s", runErr, output)
 			}
@@ -2241,7 +2242,7 @@ func checkPriorAggregateCallBuiltOwnedFieldValueAssertionIsLiveV1(t *testing.T) 
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr == nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr == nil {
 		t.Fatalf("deliberately wrong expectation still exited 0\n%s", output)
 	}
 }
@@ -2359,7 +2360,7 @@ func checkPriorAggregateCallBuiltOwnedFieldKeepsThePlanOwnerTokenV1(t *testing.T
 			if err != nil {
 				t.Fatalf("build: %v\nsource:\n%s", err, head+body)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			text := string(output)
 			if strings.Contains(text, "MEMRT2003") ||
 				strings.Contains(text, "zero_or_malformed_token") {
@@ -2443,13 +2444,13 @@ func checkPriorAggregateCallBuiltOwnedFieldBoundariesV1(t *testing.T) {
 				if err != nil {
 					t.Fatalf("build admitted leaf shape: %v", err)
 				}
-				if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+				if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 					t.Fatalf("run admitted leaf shape: %v\n%s", err, output)
 				}
 				return
 			}
 			if err == nil {
-				output, _ := exec.Command(binaryPath).CombinedOutput()
+				output, _ := testkit.NativeCombinedOutput(binaryPath)
 				t.Fatalf("expected rejection, built instead\n%s", output)
 			}
 			text := err.Error()
@@ -2519,7 +2520,7 @@ func checkPriorAggregateConsumeSinkRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -2543,7 +2544,7 @@ func checkPriorAggregateConsumeSinkValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -2665,7 +2666,7 @@ func checkPriorAggregateEnumPayloadRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -2691,7 +2692,7 @@ func checkPriorAggregateEnumPayloadValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -2776,7 +2777,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("run: %v\n%s", runErr, output)
 	}
 }
@@ -2813,7 +2814,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("run: %v\n%s", runErr, output)
 	}
 }
@@ -2866,7 +2867,7 @@ func checkPriorAggregateEscapeRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -2890,7 +2891,7 @@ func checkPriorAggregateEscapeValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong byte still exited zero")
 	}
 }
@@ -3062,7 +3063,7 @@ func checkPriorAggregateNestedProducerRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -3086,7 +3087,7 @@ func checkPriorAggregateNestedProducerValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -3200,7 +3201,7 @@ func checkPriorAggregateOptionalCarrierRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -3226,7 +3227,7 @@ func checkPriorAggregateOptionalCarrierValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong score still exited zero")
 	}
 }
@@ -3309,7 +3310,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("run: %v\n%s", runErr, output)
 	}
 }
@@ -3374,7 +3375,7 @@ func checkPriorAggregateOptionalFieldRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -3400,7 +3401,7 @@ func checkPriorAggregateOptionalFieldValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -3696,7 +3697,7 @@ func checkPriorAggregateOwnedSliceReleaseShapesRunNatively(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			binaryPath := buildAggregateReleaseProgramV1(t, head+tail)
-			if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+			if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 				t.Fatalf("native run: %v\n%s", err, output)
 			}
 		})
@@ -3755,7 +3756,7 @@ func checkPriorAggregateOwnedSliceReleaseBoundaryShapesNeverDisagree(t *testing.
 				compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
 			)
 			if err == nil {
-				if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+				if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 					t.Fatalf("native run: %v\n%s", runErr, output)
 				}
 				return
@@ -3830,7 +3831,7 @@ func checkPriorAggregateElementStoreBeforeConstructionRunsNatively(t *testing.T)
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -3850,7 +3851,7 @@ func checkPriorAggregateParameterTransferRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -3874,7 +3875,7 @@ func checkPriorAggregateParameterTransferValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -3973,7 +3974,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	wrong := strings.Replace(source, "- 42", "- 41", 1)
@@ -4058,7 +4059,7 @@ func buildDefaultLaneSourceV1(
 // would see. A signal is reported as 128+signal, the way a shell reports it, so
 // a segfault on one lane never reads as an ordinary non-zero exit.
 func aggregateExitCodeV1(binaryPath string) int {
-	err := exec.Command(binaryPath).Run()
+	err := testkit.RunNative(binaryPath)
 	if err == nil {
 		return 0
 	}
@@ -4115,7 +4116,7 @@ func checkPriorAggregateCountingProducerRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4139,7 +4140,7 @@ func checkPriorAggregateCountingProducerValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -4245,7 +4246,7 @@ func checkPriorNonConsumingHandOffRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4269,7 +4270,7 @@ func checkPriorNonConsumingHandOffValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -4368,7 +4369,7 @@ func checkPriorTransferredLengthRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4392,7 +4393,7 @@ func checkPriorTransferredLengthValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong capacity still exited zero")
 	}
 }
@@ -4506,7 +4507,7 @@ func checkPriorAggregateAliasAcrossControlFlowRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4532,7 +4533,7 @@ func checkPriorAggregateAliasAcrossControlFlowValueAssertionIsLiveV1(t *testing.
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -4676,7 +4677,7 @@ func checkPriorAggregateTransferModelRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4700,7 +4701,7 @@ func checkPriorAggregateTransferModelValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -4809,7 +4810,7 @@ func checkPriorBranchGuardAggregateEscapeRunsNativelyV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4834,7 +4835,7 @@ func checkPriorBranchGuardAggregateEscapeValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -4954,7 +4955,7 @@ func checkPriorNonOwningAggregateCursorRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -4978,7 +4979,7 @@ func checkPriorNonOwningAggregateCursorValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -5086,7 +5087,7 @@ func checkPriorNonOwningMutatingFrameRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -5110,7 +5111,7 @@ func checkPriorNonOwningMutatingFrameValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -5263,7 +5264,7 @@ func checkPriorNonOwningAggregateProducerRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -5288,7 +5289,7 @@ func checkPriorNonOwningAggregateProducerValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -5396,7 +5397,7 @@ func checkPriorNonOwningAggregateResultRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -5420,7 +5421,7 @@ func checkPriorNonOwningAggregateResultValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -5534,7 +5535,7 @@ func checkPriorNonOwningAggregateSliceRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -5558,7 +5559,7 @@ func checkPriorNonOwningAggregateSliceValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -5680,7 +5681,7 @@ func checkPriorNonOwningAggregateViewRunsNatively(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err != nil {
+	if err := testkit.RunNative(binaryPath); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 }
@@ -5704,7 +5705,7 @@ func checkPriorNonOwningAggregateViewValueAssertionIsLiveV1(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if err := exec.Command(binaryPath).Run(); err == nil {
+	if err := testkit.RunNative(binaryPath); err == nil {
 		t.Fatal("a wrong total still exited zero")
 	}
 }
@@ -6074,6 +6075,7 @@ func TestAggregateRuntimeRegressionShapesV1(t *testing.T) {
 }
 
 func TestModuleGenericAliasShadowReleaseV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6196,6 +6198,7 @@ func assertModuleGenericAliasShadowReleaseAccountingV1(t *testing.T, reportPath 
 // 32 KiB String literal and lets the copy go at the end of the call: 256 MB
 // resident if the release never fires, against a 64 MB budget.
 func TestOwnedStringCopyReleasesNativelyV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

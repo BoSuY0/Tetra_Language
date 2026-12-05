@@ -198,6 +198,7 @@ var guardedSumDropRowsV16 = []guardedSumRowV16{
 }
 
 func TestGuardedSumV16StructLocalReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -214,6 +215,7 @@ func TestGuardedSumV16StructLocalReleasesExactly(t *testing.T) {
 }
 
 func TestGuardedSumV16StructLocalDefaultSelectsV2AndMatchesLegacy(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -237,6 +239,7 @@ func TestGuardedSumV16StructLocalDefaultSelectsV2AndMatchesLegacy(t *testing.T) 
 // Doubling the iterations must not grow the resident peak by more than
 // 512 KiB, under the suite's 1600000 KiB address-space cap.
 func TestGuardedSumV16FieldReplaceFlatRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -270,6 +273,7 @@ func TestGuardedSumV16FieldReplaceFlatRSS(t *testing.T) {
 // replacement, a field moved from another struct, and a whole reassignment of
 // the struct after a field replacement.
 func TestGuardedSumV16FieldReplaceKeepsRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, source, want string }{
 		{"field_let_alias", guardedSumPreludeV14 +
 			`func step(i: Int) -> Int uses alloc, mem:
@@ -356,6 +360,7 @@ func step(i: Int) -> Int uses alloc, mem:
 // A payload binder read after its field was replaced is a use after
 // replacement on every lane.
 func TestGuardedSumV16BinderReadAfterFieldReplaceRefused(t *testing.T) {
+	t.Parallel()
 	source := guardedSumSourceV14(guardedSumPreludeV14+
 		`func step(i: Int) -> Int uses alloc, mem:
     var slot: Slot = Slot(value: Wrapped.box(Box(data: fill())))

@@ -90,6 +90,7 @@ var islandResidueFamiliesV10 = []string{
 }
 
 func TestIslandResidueCompletionV10ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -109,6 +110,7 @@ func TestIslandResidueCompletionV10ProductionBuild(t *testing.T) {
 }
 
 func TestIslandResidueCompletionV10LoopRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

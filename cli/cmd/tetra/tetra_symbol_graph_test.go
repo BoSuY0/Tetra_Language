@@ -11,6 +11,7 @@ import (
 )
 
 func TestInspectSymbolsCommandWritesJSON(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	source := filepath.Join(root, "main.tetra")
 	if err := os.WriteFile(source, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
@@ -34,6 +35,7 @@ func TestInspectSymbolsCommandWritesJSON(t *testing.T) {
 }
 
 func TestInspectSymbolsCommandReportsPerFileDiagnosticsWithSuccess(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	broken := filepath.Join(root, "broken.tetra")
 	if err := os.WriteFile(broken, []byte("func broken( -> Int\n"), 0o644); err != nil {
@@ -54,6 +56,7 @@ func TestInspectSymbolsCommandReportsPerFileDiagnosticsWithSuccess(t *testing.T)
 }
 
 func TestInspectSymbolsCommandArgumentErrors(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	if code := runCLI([]string{"inspect", "symbols", "--format=yaml"}, &stdout, &stderr); code != 2 {
 		t.Fatalf("invalid format exit = %d, stderr=%q", code, stderr.String())
@@ -66,6 +69,7 @@ func TestInspectSymbolsCommandArgumentErrors(t *testing.T) {
 }
 
 func TestInspectSymbolsCommandInfrastructureError(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	missing := filepath.Join(t.TempDir(), "missing.tetra")
 	if code := runCLI([]string{"inspect", "symbols", missing}, &stdout, &stderr); code != 1 {

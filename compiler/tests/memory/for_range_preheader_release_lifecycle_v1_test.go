@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // A range loop's bounds and iterable are evaluated once, before the body, in
@@ -21,6 +23,7 @@ import (
 // negative rows below are about the owner and not about the branch.
 
 func TestRangePreheaderOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -163,9 +166,9 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
-			if runErr != nil {
-				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
+			output, exit := testkit.RunBinaryCombined(t, binaryPath)
+			if exit != 0 {
+				t.Fatalf("%s: exit %d\n%s", test.name, exit, output)
 			}
 		})
 	}
@@ -215,6 +218,7 @@ uses alloc, mem:
 // read once per loop rather than once per path, and neither scan has a place to
 // record that.
 func TestRangePreheaderShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -245,6 +249,7 @@ func TestRangePreheaderShapesKeepTheirQuarantine(t *testing.T) {
 // produces and once with a wrong one, so the zero above is an assertion about
 // how many times the loop ran and not an accident.
 func TestRangePreheaderReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -322,12 +327,12 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				runErr := exec.Command(binaryPath).Run()
-				if run.wantErr && runErr == nil {
+				output, exit := testkit.RunBinaryCombined(t, binaryPath)
+				if run.wantErr && exit == 0 {
 					t.Fatalf("%s/%s exited zero, so the shape asserts nothing", test.name, run.label)
 				}
-				if !run.wantErr && runErr != nil {
-					t.Fatalf("%s/%s: %v", test.name, run.label, runErr)
+				if !run.wantErr && exit != 0 {
+					t.Fatalf("%s/%s: exit %d\n%s", test.name, run.label, exit, output)
 				}
 			}
 		})

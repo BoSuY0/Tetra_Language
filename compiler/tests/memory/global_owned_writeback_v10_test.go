@@ -90,6 +90,7 @@ func middle(size: Int) -> Int uses alloc, mem:
 }
 
 func TestGlobalOwnedWritebackV10Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -109,6 +110,7 @@ func TestGlobalOwnedWritebackV10Native(t *testing.T) {
 }
 
 func TestGlobalOwnedWritebackV10RSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -129,6 +131,7 @@ func TestGlobalOwnedWritebackV10RSS(t *testing.T) {
 }
 
 func TestGlobalOwnedWritebackV10TwoRoots(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -164,6 +167,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestGlobalOwnedWritebackV10BorrowedCopy(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -191,6 +195,7 @@ func TestGlobalOwnedWritebackV10BorrowedCopy(t *testing.T) {
 }
 
 func TestGlobalOwnedWritebackV10EmptyAndExit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -219,6 +224,7 @@ func TestGlobalOwnedWritebackV10EmptyAndExit(t *testing.T) {
 }
 
 func TestGlobalOwnedWritebackV10ExplicitInoutArgument(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

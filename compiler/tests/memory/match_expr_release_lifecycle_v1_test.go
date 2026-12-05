@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // A match expression used to reach the release proofs as one opaque marker
@@ -16,6 +18,7 @@ import (
 // Each source below exits non-zero if a read did not observe its own write, and
 // fails the build if the release plan was wrong.
 func TestMatchExpressionOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -161,7 +164,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
@@ -221,6 +224,7 @@ uses alloc, mem:
 // may reach an internal compiler error, which is what a carve-out that admits
 // more than its verifier can prove looks like from here.
 func TestMatchExpressionShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -278,6 +282,7 @@ uses alloc, mem:
 // the second must not, which makes the zero above an assertion rather than an
 // accident of a program that computes nothing.
 func TestMatchExpressionReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -346,7 +351,7 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				output, runErr := exec.Command(binaryPath).CombinedOutput()
+				output, runErr := testkit.NativeCombinedOutput(binaryPath)
 				if run.wantZero != (runErr == nil) {
 					t.Fatalf(
 						"%s/%s: exit error = %v, want zero exit = %t\n%s",

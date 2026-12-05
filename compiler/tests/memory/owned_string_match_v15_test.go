@@ -31,6 +31,7 @@ func main() -> Int uses alloc, mem:
 `
 
 func TestOwnedStringMatchSelectsV2V15(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native route evidence requires linux-x64")
 	}

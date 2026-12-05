@@ -46,13 +46,17 @@ campaign and check the full verification receipt. Nightly CI and the v1.0
 release gate set this flag. The verification command still requires the full
 campaign to produce a receipt.
 
-The canonical script allows 16 jobs, of which at most three hold compiler
-slots. The standalone runner defaults to four jobs and keeps a 3 GiB memory
+The canonical script allows 16 jobs, of which at most four hold compiler
+slots. Each regular shard can run up to six parallel tests.
+A quiet or soak shard limits parallel tests to its assigned CPUs.
+The standalone runner defaults to four jobs and keeps a 3 GiB memory
 reserve. Use `--max-heavy` to lower the limit.
-With `--max-slots=N` (at most 3) only N jobs hold a compiler slot at once and
+With `--max-slots=N` only N jobs hold a compiler slot at once and
 `--max-heavy` may go up to 16. With `--light-rss-mib`, a test shard holds no slot
 when its package's `rss_mib` (`default_rss_mib` for a package that is not listed)
 is below that value, and the Go builds of the test binaries hold none either.
+Evidence runs retain their limit of three compiler slots.
+Tests marked `parallel_quiet_tests` keep their existing deadlines on idle CPUs.
 
 Pinned tests stay together before the runner balances shard durations. A group
 with an unknown duration stays in the catch-all shard. The runner vets selected

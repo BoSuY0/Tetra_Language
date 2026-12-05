@@ -275,6 +275,7 @@ func choose(which: Int) -> Multi uses alloc, mem:
 }
 
 func TestIndependentHeapSumResultClaimsV3(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		owners   int
@@ -348,6 +349,7 @@ func TestIndependentHeapSumResultClaimsV3(t *testing.T) {
 }
 
 func TestIndependentHeapSumResultRunsV3(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -384,6 +386,7 @@ func TestIndependentHeapSumResultRunsV3(t *testing.T) {
 }
 
 func TestIndependentHeapSumResultRefusalsV3(t *testing.T) {
+	t.Parallel()
 	source := independentHeapSumSourceV3(2, false)
 	for _, test := range []struct{ name, source, want string }{
 		{"leaf_read_after_move", strings.Replace(source, "        return result0\n",
@@ -444,6 +447,7 @@ func sumConsumeNestedDescriptorSourceV3(declarations, root, value string) string
 }
 
 func TestSumConsumeNestedDescriptorPathsV3(t *testing.T) {
+	t.Parallel()
 	for _, test := range sumConsumeNestedDescriptorShapesV3 {
 		t.Run(test.name, func(t *testing.T) {
 			source := sumConsumeNestedDescriptorSourceV3(test.declarations, test.root, test.value)
@@ -503,6 +507,7 @@ func TestSumConsumeNestedDescriptorPathsV3(t *testing.T) {
 }
 
 func TestSumConsumeOptionalEnumRunsV3(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -545,6 +550,7 @@ func step(flag: Bool) -> Int uses alloc, mem:
 `
 
 func TestConsumedOptionalPayloadProofV3(t *testing.T) {
+	t.Parallel()
 	checked, err := checkBorrowReturnSourceV2(consumedOptionalPayloadSourceV3, true)
 	if err != nil {
 		t.Fatal(err)
@@ -632,6 +638,7 @@ func TestConsumedOptionalPayloadProofV3(t *testing.T) {
 }
 
 func TestConsumedOptionalPayloadRunsV3(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -656,6 +663,7 @@ func TestConsumedOptionalPayloadRunsV3(t *testing.T) {
 }
 
 func TestSumPayloadMoveOutRunsNativelyV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -717,6 +725,7 @@ func main() -> Int uses alloc, mem:
 
 // e04: one drop of a constructor-born payload, outside any loop.
 func TestSumPayloadDropOfMatchedPayloadRunsV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -745,6 +754,7 @@ func main() -> Int uses alloc, mem:
 // Release mode keeps six 1.5 GB islands in sequence under the live-charge
 // budget, which a leaked island would exceed.
 func TestSumPayloadIslandMoveOutAndDropV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -784,6 +794,7 @@ uses alloc, islands, mem:
 // scrutinee that no longer owns it, is refused at its source position. A
 // binder of a borrowed scrutinee names an allocation this frame does not own.
 func TestSumPayloadMoveOutRefusalsV1(t *testing.T) {
+	t.Parallel()
 	const prelude = `enum Packet:
     case bytes([]u8)
     case empty
@@ -957,6 +968,7 @@ func main() -> Int uses alloc, mem:
 // The legacy lane has no sum release lifecycle: its binders keep refusing
 // the move or drop with the wording they always had.
 func TestSumPayloadMoveOutStaysRefusedOnLegacyLaneV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range sumPayloadMoveOutHeapShapesV1[:3] {
 		want := map[string]string{
 			"L01_match_payload_drop":             "drop requires owned allocation authority, got '[]u8'",

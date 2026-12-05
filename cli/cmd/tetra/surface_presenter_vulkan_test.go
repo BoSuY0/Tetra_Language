@@ -13,6 +13,7 @@ import (
 )
 
 func TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || os.Getenv("WAYLAND_DISPLAY") == "" || os.Getenv("XDG_RUNTIME_DIR") == "" {
 		t.Skip("real Linux Wayland target unavailable")
 	}

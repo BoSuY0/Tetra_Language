@@ -105,9 +105,26 @@ func goEnumerationPatterns(script []byte) ([]string, error) {
 		return nil, fmt.Errorf("unsupported approved unsharded Go guard")
 	}
 	command, observed := strings.CutPrefix(command, dispatch)
+	patterns := canonicalGoRosterPatterns()
+	const optionalJSON = `
+go_output=()
+if [[ "${TETRA_CI_GO_JSON:-0}" == 1 ]]; then
+  go_output+=(-json)
+fi
+`
+	if observed && strings.HasPrefix(command, "        go test \"${go_output[@]}\" ") {
+		patternLine := strings.Join(patterns, " ")
+		flags := `-p=4 "${test_count[@]}" -timeout=45m`
+		fallback := "        go test \"${go_output[@]}\" " + patternLine + " \\\n" +
+			"          " + flags + "\n"
+		rest, valid := strings.CutPrefix(command, fallback)
+		if !valid || strings.Count(before, optionalJSON) != 1 {
+			return nil, fmt.Errorf("unsupported approved Go JSON fallback")
+		}
+		command = "        go test " + patternLine + " " + flags + "\n" + rest
+	}
 	line, rest, ok := strings.Cut(command, "\n")
 	args := strings.Fields(line)
-	patterns := canonicalGoRosterPatterns()
 	end := 2 + len(patterns)
 	closing := "    else\n"
 	if observed {

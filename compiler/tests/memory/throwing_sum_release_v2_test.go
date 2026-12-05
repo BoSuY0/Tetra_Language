@@ -48,6 +48,7 @@ func run(flag: Bool) -> Int throws Err uses alloc, mem:
 `
 
 func TestThrowingHeapStructTransportProofV4(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, function string }{
 		{"catch_join", throwingHeapStructCatchSourceV4, "step"},
 		{"scratch_then_commit", throwingHeapFieldReplacementSourceV4, "run"},
@@ -91,6 +92,7 @@ func TestThrowingHeapStructTransportProofV4(t *testing.T) {
 }
 
 func TestThrowingHeapStructTransportRejectsForgedEdgesV4(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, function string
 		mutate                 func(*plir.Function) bool
@@ -241,6 +243,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestThrowingSingleHeapSumProofV3(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		optional bool
@@ -296,6 +299,7 @@ func TestThrowingSingleHeapSumProofV3(t *testing.T) {
 }
 
 func TestThrowingSingleHeapSumRunsV3(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -337,6 +341,7 @@ func TestThrowingSingleHeapSumRunsV3(t *testing.T) {
 }
 
 func TestThrowingSingleHeapSumRefusalsV3(t *testing.T) {
+	t.Parallel()
 	for _, optional := range []bool{false, true} {
 		name := "enum"
 		if optional {
@@ -457,6 +462,7 @@ func main() -> Int uses alloc, mem:
 `
 
 func TestThrowingHeapConsumeRunsV3(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -481,6 +487,7 @@ func TestThrowingHeapConsumeRunsV3(t *testing.T) {
 }
 
 func TestThrowingHeapConsumePLIRProofV3(t *testing.T) {
+	t.Parallel()
 	source, _, _ := strings.Cut(throwingHeapConsumeSourceV3, "\nfunc main()")
 	checked, err := checkBorrowReturnSourceV2(source, true)
 	if err != nil {
@@ -527,6 +534,7 @@ func TestThrowingHeapConsumePLIRProofV3(t *testing.T) {
 }
 
 func TestThrowingHeapConsumeDefaultAndUseAfterMoveV3(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, want string
 		defaultLane        bool

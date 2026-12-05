@@ -233,6 +233,7 @@ func TestReadySoakGateV20CanonicalRuntime(t *testing.T) {
 }
 
 func TestReadySoakGateV20RefusesInvalidBatch(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"missing", "duplicate", "unexpected", "canceled"} {
 		t.Run(kind, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -283,6 +284,7 @@ func TestReadySoakGateV20RefusesInvalidBatch(t *testing.T) {
 }
 
 func TestReadySoakGateV20LeasesRankedCPUs(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		g, err := newReadySoakGateV20(map[string]int{"long": 3, "medium": 2, "short": 1}, []int{7, 16})
 		if err != nil {

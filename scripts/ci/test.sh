@@ -90,16 +90,17 @@ if [[ "$fresh" != 0 && "$fresh" != 1 ]]; then
   exit 2
 fi
 
-nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
-nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
-nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"
-unset TETRA_TEST_ALL_NESTED_TOOL TETRA_TEST_ALL_NESTED_REPORT TETRA_TEST_ALL_NESTED_SCRATCH
 go_output=()
 if [[ "${TETRA_CI_GO_JSON:-0}" == 1 ]]; then
   go_output+=(-json)
 fi
 shared_cli_ready="${TETRA_TEST_ALL_SHARED_CLI_READY:-}"
 unset TETRA_CI_GO_JSON TETRA_TEST_ALL_SHARED_CLI_READY
+
+nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
+nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
+nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"
+unset TETRA_TEST_ALL_NESTED_TOOL TETRA_TEST_ALL_NESTED_REPORT TETRA_TEST_ALL_NESTED_SCRATCH
 if [[ -n "$nested_tool$nested_report$nested_scratch" ]] &&
   [[ ! -x "$nested_tool" || ! -d "$nested_report/shadow-capture" ||
      "$nested_scratch" != /* || ! -d "$nested_scratch" ]]; then
@@ -137,7 +138,9 @@ export TMPDIR="${TMPDIR:-"$repo_root/.cache/ci-tmp"}"
 export GOTELEMETRY=off
 mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$TMPDIR"
 
-gofmt_bin="$(go env GOROOT)/bin/gofmt"
+go_bin_dir="$(go env GOROOT)/bin"
+export PATH="$go_bin_dir:$PATH"
+gofmt_bin="$go_bin_dir/gofmt"
 format_inputs() {
   while IFS= read -r -d '' path; do
     # The object generators format these declarations before writing them.
@@ -365,8 +368,8 @@ case "$mode" in
       if ! cmp -s "$ci_tmp/go-shard-bin" "$shard_bin"; then
         mv -f -- "$ci_tmp/go-shard-bin" "$shard_bin"
       fi
-      shard_flags=(--out "$ci_tmp/go-shard" --max-heavy=16 --max-slots=3
-        --light-rss-mib=384 --test-parallel=1 --soak-scopes)
+      shard_flags=(--out "$ci_tmp/go-shard" --max-heavy=16 --max-slots=4
+        --light-rss-mib=384 --test-parallel=6 --soak-scopes)
       if [[ "$fresh" == 0 ]]; then
         shard_flags+=(--cache-results)
       fi

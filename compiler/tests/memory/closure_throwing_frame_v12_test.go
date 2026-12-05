@@ -75,6 +75,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestThrowingClosureFrameNativeV12(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native throwing closure frame evidence requires linux-x64")
 	}

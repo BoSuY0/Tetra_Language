@@ -98,6 +98,7 @@ func closedIslandSourceFixtureAtEntryV2(
 }
 
 func TestAutoIslandClosedCheckedSourceOrderedCacheAndObjectlessDAGV2(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "app", "main.tetra")
 	writeTestFiles(t, root, map[string]string{
@@ -168,6 +169,7 @@ uses alloc, islands, mem:
 }
 
 func TestAutoIslandClosedCheckedSourceFreshDerivationV2(t *testing.T) {
+	t.Parallel()
 	fixture := closedIslandSourceFixtureForTestV2(t)
 	prepare := func() (*autoIslandClosedCheckedSourceReceiptV2, error) {
 		return prepareAutoIslandClosedCheckedSourceReceiptV2(
@@ -228,6 +230,7 @@ func TestAutoIslandClosedCheckedSourceFreshDerivationV2(t *testing.T) {
 }
 
 func TestAutoIslandClosedConditionalSourceHasBoundedTerminalTrapV2(t *testing.T) {
+	t.Parallel()
 	object := autoIslandStandaloneCanonicalObjectForTest(
 		t,
 		autoIslandClosedRawSourceV2,

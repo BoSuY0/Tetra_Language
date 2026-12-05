@@ -20,9 +20,11 @@ import (
 func developmentBatchPackage(opts Options, selection *selectionFile,
 	settings packageConfig, budget uint64,
 ) bool {
+	configuredParallel := opts.standalone() && opts.TestParallel > 1 &&
+		(settings.ParallelRSSMiB > 0 || len(settings.ParallelQuietTests) > 0)
 	return opts.CacheResults && selection == nil && budget >= 2048<<20 &&
 		!settings.MemorySoaks && settings.Shards <= 1 && settings.OwnCPUs == 0 &&
-		len(settings.QuietTests) == 0 && len(settings.Env) == 0
+		!configuredParallel && len(settings.QuietTests) == 0 && len(settings.Env) == 0
 }
 
 type developmentOutput struct {

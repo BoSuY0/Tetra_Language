@@ -4,16 +4,18 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
 	compiler "tetra_language/compiler"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandAggregateV2ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -152,7 +154,7 @@ uses alloc, islands, mem:
 						}
 						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 						defer cancel()
-						out, err := exec.CommandContext(ctx, output).CombinedOutput()
+						out, err := testkit.NativeCombinedOutputContext(ctx, output)
 						if err != nil || len(out) != 0 {
 							t.Fatalf("native Island aggregate: %v, output=%q", err, out)
 						}

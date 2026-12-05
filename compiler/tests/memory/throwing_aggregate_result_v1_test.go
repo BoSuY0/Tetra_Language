@@ -17,6 +17,7 @@ import (
 // Result leaves cross a throwing call through registers or SRet. The callee
 // releases them on failure; their caller releases them on success.
 func TestThrowingAggregateResultReleasesEveryPathV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -161,6 +162,7 @@ func runIsolatedNativeRSSV1(t *testing.T, name, path string, virtualKB, resident
 }
 
 func TestIsolatedNativeRSSProbeRefusesLowLimitV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -175,6 +177,7 @@ func TestIsolatedNativeRSSProbeRefusesLowLimitV1(t *testing.T) {
 }
 
 func TestIsolatedNativeRSSProbeRejectsCapSetupFailureV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

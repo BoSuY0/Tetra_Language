@@ -11,6 +11,7 @@ import (
 )
 
 func TestMemoryRuntimeV2GateRejectsMissingOrSubstitutedOwnerFixture(t *testing.T) {
+	t.Parallel()
 	repoRoot := memoryCoreV2GateRepoRoot(t)
 	gateBytes, err := os.ReadFile(filepath.Join(
 		repoRoot,

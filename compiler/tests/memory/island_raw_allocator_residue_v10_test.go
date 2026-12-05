@@ -14,6 +14,7 @@ import (
 // Keep the corpus's raw function unchanged. This isolates its memory proof
 // from the separate, unproved async declaration in the same corpus program.
 func TestIslandRawAllocatorResidueV10Control(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

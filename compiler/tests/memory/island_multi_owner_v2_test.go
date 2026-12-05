@@ -4,16 +4,18 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
 	compiler "tetra_language/compiler"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandMultipleOwnersV2ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -138,7 +140,7 @@ uses alloc, islands, mem:
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 					defer cancel()
-					result, err := exec.CommandContext(ctx, output).CombinedOutput()
+					result, err := testkit.NativeCombinedOutputContext(ctx, output)
 					if err != nil || len(result) != 0 {
 						t.Fatalf("multiple native Island owners: %v, output=%q", err, result)
 					}

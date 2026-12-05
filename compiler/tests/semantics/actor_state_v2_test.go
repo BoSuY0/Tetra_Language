@@ -15,6 +15,7 @@ import (
 )
 
 func TestActorStateV2BuildsFrozenAggregateDescriptorRegistryAndInitializer(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 struct Pair:
     first: Int
@@ -153,6 +154,7 @@ uses actors:
 }
 
 func TestActorStateV2BuildsEnumAndOptionalState(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 enum Mode:
     case idle
@@ -213,6 +215,7 @@ uses actors:
 }
 
 func TestActorStateV2RejectsForbiddenAndUnboundedShapesWithCanonicalPath(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		source string

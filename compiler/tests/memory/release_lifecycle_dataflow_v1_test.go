@@ -1,13 +1,15 @@
 package memory_test
 
 import (
-	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestReleaseLifecycleDataflowV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -700,7 +702,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatal(err)
 			}
-			if output, err := exec.Command(path).CombinedOutput(); err != nil {
+			if output, err := testkit.NativeCombinedOutput(path); err != nil {
 				t.Fatalf("run = %v: %s", err, output)
 			}
 		})

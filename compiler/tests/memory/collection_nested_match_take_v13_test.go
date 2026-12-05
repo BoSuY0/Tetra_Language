@@ -129,10 +129,12 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestCollectionNestedMatchArmNativeV13(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionNestedMatchArmRowsV13)
 }
 
 func TestCollectionNestedMatchTakeNativeV13(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionNestedMatchTakeRowsV13)
 }
 
@@ -159,6 +161,7 @@ func step(i: Int) -> Int uses alloc, mem:
 ` + collectionNestedLoopMainV13
 
 func TestCollectionNestedMatchArmRefusalV13(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input := filepath.Join(dir, "main.tetra")
 	source := strings.ReplaceAll(collectionNestedMatchArmMoveOrKeepV13, "ITERATIONS", "8")

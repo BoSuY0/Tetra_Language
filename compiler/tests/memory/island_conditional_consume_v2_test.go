@@ -106,6 +106,7 @@ func runIslandConditionalConsumeResultV2(
 }
 
 func TestIslandConditionalConsumeV2Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -140,6 +141,7 @@ func TestIslandConditionalConsumeV2Native(t *testing.T) {
 }
 
 func TestIslandConstantRemainderV2Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -183,6 +185,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandCheckedExplicitSelectionV2Incremental(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name              string
 		previous, current bool
@@ -237,6 +240,7 @@ func TestIslandCheckedExplicitSelectionV2Incremental(t *testing.T) {
 }
 
 func TestIslandCheckedExplicitSelectionV2Translation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name          string
 		before, after bool
@@ -306,6 +310,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandTerminalBudgetV2Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

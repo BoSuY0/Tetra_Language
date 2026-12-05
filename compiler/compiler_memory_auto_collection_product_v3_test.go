@@ -121,6 +121,7 @@ func (compilerOperation) autoCollectionObjectForCheckedFixtureV3(
 }
 
 func TestAutoCollectionClosedSourceProductV3ProvenFamilies(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source string
 		wantTake     bool
@@ -250,6 +251,7 @@ func autoCollectionParsedCallV3(t *testing.T, world *World) *frontend.CallExpr {
 }
 
 func TestAutoCollectionClosedSourceProductV3Refusals(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		edit func(*World, *frontend.CallExpr)
@@ -451,6 +453,7 @@ func TestAutoCollectionClosedSourceProductV3Refusals(t *testing.T) {
 }
 
 func TestAutoCollectionClosedSourceProductV3PolicyBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		edit func(*BuildOptions, *bool, *string)
@@ -530,6 +533,7 @@ func autoCollectionCheckedCallV3(
 }
 
 func TestAutoCollectionClosedSourceProductV3CheckedRefusals(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		edit func(*autoCollectionSourceProductV3, *CheckedProgram, *frontend.CallExpr)
@@ -684,6 +688,7 @@ func TestAutoCollectionClosedSourceProductV3CheckedRefusals(t *testing.T) {
 }
 
 func TestAutoCollectionClosedSourceProductV3OwnershipRefusals(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, function, want string
 	}{
@@ -740,6 +745,7 @@ func TestAutoCollectionClosedSourceProductV3OwnershipRefusals(t *testing.T) {
 }
 
 func TestAutoCollectionClosedSourceProductV3FacadeRouteAndLegacy(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, wantError string
 		options                 BuildOptions
@@ -805,6 +811,7 @@ func TestAutoCollectionClosedSourceProductV3FacadeRouteAndLegacy(t *testing.T) {
 }
 
 func TestAutoCollectionClosedSourceProductV3FinalObjectRefusals(t *testing.T) {
+	t.Parallel()
 	_, accepted := autoCollectionLoweredFixtureV3(t, autoCollectionBorrowSourceV3)
 	for _, test := range []struct {
 		name string

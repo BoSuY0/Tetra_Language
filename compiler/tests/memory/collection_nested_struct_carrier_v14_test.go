@@ -81,12 +81,14 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestCollectionNestedStructCarrierNativeV14(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionNestedStructCarrierRowsV14)
 }
 
 // TestCollectionNestedStructCarrierRefusalV14 keeps v2 refusing reads that
 // alias a carrier slot and moves of a struct carrier field.
 func TestCollectionNestedStructCarrierRefusalV14(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, body, diagnostic string }{
 		{"aliasing_field_read", `    let view: []Packet = bags[0].values
     return 0

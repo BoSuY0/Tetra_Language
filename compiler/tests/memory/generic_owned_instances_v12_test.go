@@ -318,6 +318,7 @@ func buildGenericOwnedNativeRouteV12(
 }
 
 func TestGenericOwnedInstancesNativeReleaseV12(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native generic-owned evidence requires linux-x64")
 	}
@@ -334,6 +335,7 @@ func TestGenericOwnedInstancesNativeReleaseV12(t *testing.T) {
 // The peak is sampled from the fresh native image after exec, so the Go test
 // process that forks it is not measured. Doubling the loop must not grow it.
 func TestGenericOwnedInstancesNativeRSSV12(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native generic-owned evidence requires linux-x64")
 	}
@@ -381,6 +383,7 @@ func runGenericOwnedNativeV12(t *testing.T, binary string) genericOwnedNativeRun
 // Three shapes have no legacy lowering; forced legacy must refuse them with a
 // stable diagnostic instead of building a different program.
 func TestGenericOwnedInstancesLegacyParityV12(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native generic-owned evidence requires linux-x64")
 	}

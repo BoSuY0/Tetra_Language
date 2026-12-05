@@ -13,6 +13,7 @@ import (
 )
 
 func TestCollectionFieldResultPhysicalV1(t *testing.T) {
+	t.Parallel()
 	file, err := frontend.ParseFile([]byte(aggregateCollectionFieldReturnSourceV1), "h5.tetra")
 	if err != nil {
 		t.Fatal(err)

@@ -157,6 +157,7 @@ func optionalRootSlotSourceV16(step, iterations string) string {
 // v2, nothing is live at exit, the default lane selects v2, and the exit
 // matches forced legacy.
 func TestOptionalRootSlotV16ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -184,6 +185,7 @@ func TestOptionalRootSlotV16ReleasesExactly(t *testing.T) {
 // Doubling the iterations doubles the births and keeps the peak RSS flat
 // under the 1,600,000 KiB address-space cap.
 func TestOptionalRootSlotV16KeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -215,6 +217,7 @@ func TestOptionalRootSlotV16KeepsRSSFlat(t *testing.T) {
 // refusal on every lane. TestOptionalRootV17ReleasesExactly covers the
 // present-born root reassigned in one arm, which the guarded slot now admits.
 func TestOptionalRootSlotV16KeepsRefusals(t *testing.T) {
+	t.Parallel()
 	maybeConsumed := optionalRootSlotSourceV16(`func sink(t: consume Tri?) -> Int uses alloc, mem:
     return 0
 func step(i: Int) -> Int uses alloc, mem:

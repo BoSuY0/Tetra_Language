@@ -124,6 +124,7 @@ var optionalRootRowsV17 = []optionalRootRowV17{
 // exit, the default lane selects v2, and its exit matches forced legacy where
 // legacy builds the shape.
 func TestOptionalRootV17ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -158,6 +159,7 @@ func TestOptionalRootV17ReleasesExactly(t *testing.T) {
 // 1,600,000 KiB address-space cap. The String row stops at 4000 iterations, so
 // its traced run stays inside the 30 s trace timer.
 func TestOptionalRootV17KeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -192,6 +194,7 @@ func TestOptionalRootV17KeepsRSSFlat(t *testing.T) {
 // to restore that element on every exit, so explicit v2 keeps refusing it,
 // either at the restore check or, earlier, at the symbolic-index alias check.
 func TestOptionalRootV17KeepsRefusals(t *testing.T) {
+	t.Parallel()
 	afterTake := optionalRootSlotSourceV16(`func step(i: Int) -> Int uses alloc, mem:
     var xs: [](String?) = core.collection_new<String?>(2)
     let a: String? = "abc".copy()
@@ -216,6 +219,7 @@ func TestOptionalRootV17KeepsRefusals(t *testing.T) {
 // proof of the generation the reset still holds. Explicit v2 refuses it with
 // a stable diagnostic, and the default lane falls back with the legacy exit.
 func TestOptionalRootV17RefusesResetAfterWholeMove(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native fallback evidence requires linux-x64")
 	}

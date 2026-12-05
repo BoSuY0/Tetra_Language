@@ -35,6 +35,7 @@ func islandNativeFreshRSSV10(t *testing.T, binary string) int64 {
 }
 
 func TestIslandNativeFreshRSSHelperV10(t *testing.T) {
+	t.Parallel()
 	binary := os.Getenv("TETRA_ISLAND_NATIVE_RSS_V10")
 	if binary == "" {
 		t.Skip("fresh-process helper only")

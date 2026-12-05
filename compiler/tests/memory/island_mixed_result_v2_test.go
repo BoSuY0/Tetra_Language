@@ -15,6 +15,7 @@ import (
 // isolated native RSS probe caps the peak at 64 MiB. This is a leak regression,
 // not calibrated performance evidence.
 func TestIslandMixedConditionalReleaseSoakV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

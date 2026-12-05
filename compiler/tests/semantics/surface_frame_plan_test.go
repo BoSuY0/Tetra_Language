@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceFramePlanDeduplicatesDamageTilesAndRollsBackOnCapacity(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
@@ -35,6 +36,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceFramePlanUsesDisplayListVisualBoundsInsteadOfFullViewport(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
@@ -73,6 +75,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceFramePlanIncludesShadowOutsetsInOldAndNewDamage(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame

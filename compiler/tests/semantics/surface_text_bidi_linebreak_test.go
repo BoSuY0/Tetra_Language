@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceTextBidiAndLineBreakUseCallerOwnedWorkspaces(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.text as text
 
@@ -57,6 +58,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceTextBidiAndLineBreakRejectInsufficientCapacity(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.text as text
 

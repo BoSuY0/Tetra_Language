@@ -11,6 +11,7 @@ import (
 )
 
 func TestSurfaceAppLargeStateInitUpdateRunsThroughNativeABI(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -84,6 +85,7 @@ func checkSurfaceAppConventionSource(t *testing.T, src string) (*compiler.Checke
 }
 
 func TestSurfaceAppStaticConventionRecordsTypedEntrySymbols(t *testing.T) {
+	t.Parallel()
 	checked, err := checkSurfaceAppConventionSource(t, `module app.main
 import lib.core.scene as scene
 
@@ -126,6 +128,7 @@ func main() -> Int:
 }
 
 func TestSurfaceAppStateSchemaHashTracksNestedStateLayout(t *testing.T) {
+	t.Parallel()
 	source := func(field string) string {
 		return `module app.main
 import lib.core.scene as scene
@@ -159,6 +162,7 @@ func main() -> Int:
 }
 
 func TestSurfaceAppActionRegistryIsStableAndTracksPayloadSchema(t *testing.T) {
+	t.Parallel()
 	source := func(textCase string) string {
 		return `module app.main
 import lib.core.scene as scene
@@ -206,6 +210,7 @@ func main() -> Int:
 }
 
 func TestSurfaceAppStaticConventionRejectsPartialAndForgeableContracts(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -274,6 +279,7 @@ func main() -> Int:
 }
 
 func TestSurfaceAppStaticConventionHardFailsLegacyDeliveryModules(t *testing.T) {
+	t.Parallel()
 	for _, blocked := range []struct {
 		module string
 		want   string
@@ -309,6 +315,7 @@ func main() -> Int:
 }
 
 func TestSurfaceAppStaticConventionHardFailsTransitiveLegacyDeliveryModule(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main

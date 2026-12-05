@@ -17,13 +17,15 @@ func slug(importPath string) string {
 	return strings.NewReplacer("/", "_", ".", "_").Replace(importPath)
 }
 
-// soakTests follows same-package function references to classify test parents,
-// including helpers stored in tables and passed to t.Run.
-func soakTests(pkg goPackage) (map[string]bool, error) {
+// soakTests follows references to native soak helpers, including helpers stored
+// in tables and passed to t.Run. Only exact roster entries can also qualify
+// through the original Parallel rule.
+func soakTests(pkg goPackage, exact map[string][]string) (map[string]bool, error) {
 	soak := map[string]bool{
 		"parallelSoakV13": true, "nativeSoakV13": true,
 		"runSoakRSSV13": true, "runTieredSoakRSSV19": true,
 	}
+	parallel := make(map[string]bool)
 	calls := make(map[string]map[string]bool)
 	files := append(append(append(append([]string{}, pkg.GoFiles...), pkg.CgoFiles...),
 		pkg.TestGoFiles...), pkg.XTestGoFiles...)
@@ -45,34 +47,22 @@ func soakTests(pkg goPackage) (map[string]bool, error) {
 				if ident, ok := node.(*ast.Ident); ok {
 					calls[name][ident.Name] = true
 				}
-				call, ok := node.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				switch f := call.Fun.(type) {
-				case *ast.Ident:
-					calls[name][f.Name] = true
-				case *ast.SelectorExpr:
-					if f.Sel.Name == "Parallel" {
-						soak[name] = true
+				if call, ok := node.(*ast.CallExpr); len(exact) > 0 && ok {
+					selector, ok := call.Fun.(*ast.SelectorExpr)
+					if ok && selector.Sel.Name == "Parallel" {
+						parallel[name] = true
 					}
 				}
 				return true
 			})
 		}
 	}
-	changed := true
-	for changed {
-		changed = false
-		for caller, edges := range calls {
-			if soak[caller] {
-				continue
-			}
-			for callee := range edges {
-				if soak[callee] {
-					soak[caller], changed = true, true
-					break
-				}
+	includeCallers(soak, calls)
+	if len(parallel) > 0 {
+		includeCallers(parallel, calls)
+		for name := range exact {
+			if parallel[name] {
+				soak[name] = true
 			}
 		}
 	}
@@ -83,6 +73,24 @@ func soakTests(pkg goPackage) (map[string]bool, error) {
 		}
 	}
 	return result, nil
+}
+
+func includeCallers(marked map[string]bool, calls map[string]map[string]bool) {
+	changed := true
+	for changed {
+		changed = false
+		for caller, edges := range calls {
+			if marked[caller] {
+				continue
+			}
+			for callee := range edges {
+				if marked[callee] {
+					marked[caller], changed = true, true
+					break
+				}
+			}
+		}
+	}
 }
 
 // planShards assigns each listed test exactly once. Unknown durations go in a

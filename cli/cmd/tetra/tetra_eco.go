@@ -41,7 +41,7 @@ const (
 	ecoPackageMetadataPath   = "tetra.package.json"
 )
 
-func runEco(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runEco(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(
 			stderr,
@@ -69,7 +69,7 @@ func runEco(args []string, stdout io.Writer, stderr io.Writer) int {
 	case "verify":
 		return runEcoVerify(args[1:], stdout, stderr)
 	case "artifacts":
-		return runEcoArtifacts(args[1:], stdout, stderr)
+		return cli.runEcoArtifacts(args[1:], stdout, stderr)
 	case "pack":
 		return runEcoPack(args[1:], stdout, stderr)
 	case "unpack":
@@ -171,13 +171,7 @@ func decodeEcoStructuredStrict(raw []byte, format string, out interface{}) error
 }
 
 func defaultCapsulePath() string {
-	if fileExists(compiler.CapsuleFileName) {
-		return compiler.CapsuleFileName
-	}
-	if fileExists(compiler.LegacyCapsuleFileName) {
-		return compiler.LegacyCapsuleFileName
-	}
-	return compiler.CapsuleFileName
+	return defaultCLI().defaultPath(compiler.CapsuleFileName, compiler.LegacyCapsuleFileName)
 }
 
 func findCapsulePath(dir string) (string, error) {
@@ -250,7 +244,7 @@ func isSupportedCapsuleTarget(target string) bool {
 
 // ---- eco_artifacts.go ----
 
-func runEcoArtifacts(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runEcoArtifacts(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, "usage: tetra eco artifacts <build|check> [options]")
 		return 2
@@ -261,7 +255,7 @@ func runEcoArtifacts(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "build":
-		return runEcoArtifactsBuild(args[1:], stdout, stderr)
+		return cli.runEcoArtifactsBuild(args[1:], stdout, stderr)
 	case "check":
 		return runEcoArtifactsCheck(args[1:], stdout, stderr)
 	default:
@@ -270,7 +264,7 @@ func runEcoArtifacts(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 }
 
-func runEcoArtifactsBuild(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runEcoArtifactsBuild(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("eco artifacts build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	targetFlag := fs.String(
@@ -304,10 +298,11 @@ func runEcoArtifactsBuild(args []string, stdout io.Writer, stderr io.Writer) int
 		fmt.Fprintln(stderr, "eco artifacts build accepts at most one Capsule.t4 path")
 		return 2
 	}
-	capsulePath := defaultCapsulePath()
+	capsulePath := cli.defaultPath(compiler.CapsuleFileName, compiler.LegacyCapsuleFileName)
 	if fs.NArg() == 1 {
-		capsulePath = fs.Arg(0)
+		capsulePath = cli.path(fs.Arg(0))
 	}
+	*lockPath = cli.path(*lockPath)
 	if *checkOnly {
 		issues, err := checkCapsuleArtifacts(
 			capsulePath,

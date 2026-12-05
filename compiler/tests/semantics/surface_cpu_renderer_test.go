@@ -31,6 +31,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererWritesPackedOpaqueRunsInFourPixelBatches(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererWritesPackedOpaqueRunsInFourPixelBatches.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer packed opaque-run batch mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -73,6 +74,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererBlendsPremultipliedBGRAAndClips(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererBlendsPremultipliedBGRAAndClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer BGRA/clip contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -116,6 +118,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererBlendsWithCallerCachedTargetDepth(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererBlendsWithCallerCachedTargetDepth.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer cached target depth mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -155,6 +158,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererRejectsUnsupportedEffectBeforePixelMutation(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererRejectsUnsupportedEffectBeforePixelMutation.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer fail-closed contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -201,6 +205,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererAntialiasesPerCornerRRectsAndRoundedClips(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAntialiasesPerCornerRRectsAndRoundedClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer rounded AA/clip contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -225,6 +230,7 @@ func main() -> Int:
 `)
 
 func TestSurfaceCPURendererAlignedInsideCoverageMatchesCanonicalShape(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAlignedInsideCoverageMatchesCanonicalShape.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer aligned coverage mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -249,6 +255,7 @@ func main() -> Int:
 `)
 
 func TestSurfaceCPURendererAlignedCoverageMatchesCanonicalShapeWithHalo(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAlignedCoverageMatchesCanonicalShapeWithHalo.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer aligned halo coverage mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -289,6 +296,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererKnownAlignedClipCoverageMatchesCanonical(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererKnownAlignedClipCoverageMatchesCanonical.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer aligned clip coverage mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -314,6 +322,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererDetectsOnlyPixelAlignedActiveClips(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererDetectsOnlyPixelAlignedActiveClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer active aligned-clip detection mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -348,6 +357,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererDrawsRoundedBordersWithoutFillingInterior(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererDrawsRoundedBordersWithoutFillingInterior.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer rounded border contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -372,6 +382,7 @@ func main() -> Int:
 `)
 
 func TestSurfaceCPURendererScansSquareFastClipsOnlyForEligibleFills(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererScansSquareFastClipsOnlyForEligibleFills.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer square fast candidate mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -429,6 +440,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererInterpolatesGradientsInLinearLight(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererInterpolatesGradientsInLinearLight.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer linear-light gradient contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -466,6 +478,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererAppliesBoundedSeparableRoundedShadowBlur(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAppliesBoundedSeparableRoundedShadowBlur.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer separable rounded shadow mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -495,6 +508,7 @@ func main() -> Int:
 `)
 
 func TestSurfaceCPURendererComputesOnlyExactOpaqueShadowRowRuns(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererComputesOnlyExactOpaqueShadowRowRuns.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer opaque shadow run mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -525,6 +539,7 @@ func main() -> Int:
 `)
 
 func TestSurfaceCPURendererComputesExactOpaqueCoverRowRuns(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererComputesExactOpaqueCoverRowRuns.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer opaque cover row mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -581,6 +596,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererBlurredShadowOpaqueCoverMatchesCanonicalPixels(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererBlurredShadowOpaqueCoverMatchesCanonicalPixels.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer blurred shadow opaque cover parity mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -658,6 +674,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererReusesBoundedShadowMaskAcrossGenerations(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererReusesBoundedShadowMaskAcrossGenerations.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer bounded shadow cache mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -691,6 +708,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererShadowCacheEvictsWithinCallerBudget(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererShadowCacheEvictsWithinCallerBudget.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer bounded shadow cache eviction mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -725,6 +743,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererShadowSourceLeavesBlurDestinationPlaneUntouched(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererShadowSourceLeavesBlurDestinationPlaneUntouched.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer shadow source plane ownership mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -769,6 +788,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererUsesCallerOwnedSeparableShadowBlur(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererUsesCallerOwnedSeparableShadowBlur.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer caller-owned shadow blur contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -837,6 +857,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererCompositesOwnedGlyphMasks(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererCompositesOwnedGlyphMasks.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer glyph-mask contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -907,6 +928,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererKeepsGlyphPixelsOutsideCommittedDamageUntouched(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererKeepsGlyphPixelsOutsideCommittedDamageUntouched.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer glyph damage clipping mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -989,6 +1011,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererResolvesFullHashImageResources(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererResolvesFullHashImageResources.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer full-hash image resource mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1083,6 +1106,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererFillsLineOnlyPathBlobResource(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererFillsLineOnlyPathBlobResource.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer line PathBlob fill mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1161,6 +1185,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererSelectsExactSizedGenerationGlyphLease(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererSelectsExactSizedGenerationGlyphLease.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer exact glyph lease contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1265,6 +1290,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererFillsLeasedCanonicalPathBlob(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererFillsLeasedCanonicalPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer PathBlob fill contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1342,6 +1368,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererClipsThroughLeasedPathBlob(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererClipsThroughLeasedPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer PathBlob clip mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1441,6 +1468,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererFillsQuadraticAndCubicPathBlob(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererFillsQuadraticAndCubicPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer curved PathBlob fill mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1555,6 +1583,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererStrokesLeasedPathBlob(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererStrokesLeasedPathBlob.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer PathBlob stroke/clip mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1613,6 +1642,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererAppliesNestedTranslationTransform(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAppliesNestedTranslationTransform.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer nested translation mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1656,6 +1686,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererAppliesNonUniformScaleTransform(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAppliesNonUniformScaleTransform.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer non-uniform scale mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1714,6 +1745,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererScalesRoundedPrimitivesAndClips(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererScalesRoundedPrimitivesAndClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled rounded primitive/clip mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1759,6 +1791,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererScalesRoundedBorders(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererScalesRoundedBorders.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled rounded border mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1805,6 +1838,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererScalesLinearLightGradients(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererScalesLinearLightGradients.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled linear-light gradient mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1885,6 +1919,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererScalesLeasedImages(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererScalesLeasedImages.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled leased image mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1927,6 +1962,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererScalesRoundedShadows(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererScalesRoundedShadows.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer scaled rounded shadow mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1998,6 +2034,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererCompositesOpacityAsGroup(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererCompositesOpacityAsGroup.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer group opacity mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2042,6 +2079,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererRendersOnlyCommittedDamageTiles(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererRendersOnlyCommittedDamageTiles.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer committed damage-tile contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2099,6 +2137,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererPartitionsDamageAcrossAtMostFourWorkerLanes(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererPartitionsDamageAcrossAtMostFourWorkerLanes.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer worker-lane partition mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2142,6 +2181,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererDoesNotRasterCleanGapBetweenDamageTiles(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererDoesNotRasterCleanGapBetweenDamageTiles.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer clean damage gap mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2179,6 +2219,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererValidatesScaleBeforeEmptyDamageFastPath(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererValidatesScaleBeforeEmptyDamageFastPath.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer empty-damage scale validation mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2241,6 +2282,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererDamageShadowMatchesFullRasterInsideDirtyTile(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererDamageShadowMatchesFullRasterInsideDirtyTile.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer damage-shadow equivalence mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2294,6 +2336,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceCPURendererAppliesFramePacketDeviceScale(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := rendererAppliesFramePacketDeviceScale.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("CPU renderer FramePacket device-scale contract mismatch: stdout=%q exit=%d", stdout, exitCode)

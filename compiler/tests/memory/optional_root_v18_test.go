@@ -89,6 +89,7 @@ var optionalRootRowsV18 = []optionalRootRowV17{
 // exit, the default lane selects v2, and its exit matches forced legacy where
 // legacy builds the shape.
 func TestOptionalRootV18BuiltinMakeReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -122,6 +123,7 @@ func TestOptionalRootV18BuiltinMakeReleasesExactly(t *testing.T) {
 // 1,600,000 KiB address-space cap. The loop row stops at 5000 iterations, so
 // its 20000 traced births stay inside the 30 s trace timer.
 func TestOptionalRootV18BuiltinMakeKeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}

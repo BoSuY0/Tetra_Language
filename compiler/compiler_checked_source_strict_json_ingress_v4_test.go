@@ -20,6 +20,7 @@ func (expression *checkedSourceIngressExprV4) MarshalJSON() ([]byte, error) {
 }
 
 func TestCheckedSourceASTStrictJSONIngressV4(t *testing.T) {
+	t.Parallel()
 	number := &frontend.NumberExpr{
 		At:      frontend.Position{File: "original.tetra", Line: 4, Col: 8},
 		Literal: frontend.IntegerLiteralV1{BaseU8: 10, MagnitudeU64: 9007199254740993},

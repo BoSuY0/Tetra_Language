@@ -211,13 +211,20 @@ func tableHelper() { runTieredSoakRSSV19() }
 func TestIndirect() { indirect() }
 func TestTable() { _ = []func(){tableHelper} }
 func TestParallel() { anything.Parallel() }
+func TestOtherParallel() { anything.Parallel() }
 func TestOrdinary() {}
 `)
-	got, err := soakTests(goPackage{Dir: root, GoFiles: []string{"helper.go"},
-		TestGoFiles: []string{"soak_test.go"}})
-	want := map[string]bool{"TestIndirect": true, "TestParallel": true, "TestTable": true}
+	pkg := goPackage{Dir: root, GoFiles: []string{"helper.go"},
+		TestGoFiles: []string{"soak_test.go"}}
+	got, err := soakTests(pkg, nil)
+	want := map[string]bool{"TestIndirect": true, "TestTable": true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("soaks = %v, error = %v; want %v", got, err, want)
+	}
+	got, err = soakTests(pkg, map[string][]string{"TestParallel": nil, "TestOrdinary": nil})
+	want["TestParallel"] = true
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("exact soaks = %v, error = %v; want %v", got, err, want)
 	}
 }
 
@@ -231,6 +238,25 @@ func TestPlanShardsUsesLongestProcessingTime(t *testing.T) {
 	if !reflect.DeepEqual(jobs[0].Names, []string{"TestA", "TestD"}) ||
 		!reflect.DeepEqual(jobs[1].Names, []string{"TestB", "TestC"}) {
 		t.Fatalf("unexpected LPT plan: %#v", jobs)
+	}
+}
+
+func TestShardTestParallelKeepsIsolatedTestCPUWidths(t *testing.T) {
+	for _, row := range []struct {
+		job  shard
+		want int
+	}{
+		{shard{}, 4},
+		{shard{Light: true}, 0},
+		{shard{Quiet: true, Mask: []int{3}}, 1},
+		{shard{Soak: true, Mask: []int{3, 5}}, 2},
+	} {
+		if got := shardTestParallel(Options{TestParallel: 4}, row.job); got != row.want {
+			t.Errorf("shard %+v: parallel = %d, want %d", row.job, got, row.want)
+		}
+		if got := shardTestParallel(Options{}, row.job); got != 0 {
+			t.Errorf("shard %+v: unset parallel = %d, want 0", row.job, got)
+		}
 	}
 }
 

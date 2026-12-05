@@ -253,6 +253,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOwnedStringSuccessorCheckedV8(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedStringSuccessorSourcesV8 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkOwnedStringAggregateV7(test.source, true)
@@ -280,6 +281,7 @@ func TestOwnedStringSuccessorCheckedV8(t *testing.T) {
 }
 
 func TestOwnedStringSuccessorNativeV8(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native successor evidence requires linux-x64")
 	}
@@ -295,6 +297,7 @@ func TestOwnedStringSuccessorNativeV8(t *testing.T) {
 }
 
 func TestOwnedStringSuccessorRefusalsV8(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, diagnostic string }{
 		{"borrow_escape", `func view(text: borrow String) -> borrow String:
     return text
@@ -360,6 +363,7 @@ func main() -> Int throws Fault uses alloc, mem:
 }
 
 func TestOwnedStringNestedBirthSourceCopyV8(t *testing.T) {
+	t.Parallel()
 	source := ""
 	for _, test := range ownedStringSuccessorSourcesV8 {
 		if test.name == "nested_throwing_struct" {

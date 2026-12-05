@@ -4,8 +4,37 @@
   "slot_lane_cpus": 0,
   "packages": {
     "tetra_language/compiler": {
-      "shards": 6,
-      "rss_mib": 2304
+      "shards": 4,
+      "rss_mib": 2304,
+      "parallel_rss_mib": 4096,
+      "parallel_quiet_tests": [
+        "TestActorFairnessYieldingWorkersBothMakeBoundedProgressBuildAndRun",
+        "TestActorSpawnsTaskAndReceivesCompletionBuildAndRun",
+        "TestActorStarvationTimedSleepersWakeInDeadlineOrderBuildAndRun",
+        "TestDeadlineAwareRuntimeSelfHostBuildAndRun",
+        "TestDocumentedTaskTimeBuiltinSelfHostParity",
+        "TestTaskDeadlineBuiltinSelfHostParityBuildAndRun",
+        "TestTaskGroupCancelWakesActorRecvMsgUntilBeforeDeadlineBuildAndRun",
+        "TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun",
+        "TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun",
+        "TestTaskGroupCancelWakesSelect2BeforeDeadlineBuildAndRun",
+        "TestTaskGroupCancelWhileActorWaitsOnJoinI32WakesWithZeroValueBuildAndRun",
+        "TestTaskGroupCancelWhileActorWaitsOnJoinReturnsCanceledBuildAndRun",
+        "TestTaskGroupJoinUntilTimeoutThenCancelFinalJoinBuildAndRun",
+        "TestTaskJoinResultWaitStateAllowsSleepingTaskDeadlineBuildAndRun",
+        "TestTaskJoinTypedWaitStateAllowsSleepingThrowBuildAndRun",
+        "TestTaskJoinUntilReturnsCompletedTaskBeforeDeadlineBuildAndRun",
+        "TestTaskJoinUntilTimesOutThenFinalJoinCompletesBuildAndRun",
+        "TestTaskJoinWaitStateAllowsSleepingTaskDeadlineBuildAndRun",
+        "TestTaskJoinWaitStateSelfHostRuntimeBuildAndRun",
+        "TestTaskPollReturnsTimeoutUntilTaskCompletesBuildAndRun",
+        "TestTaskSpawnsActorAndReceivesMailboxReplyBuildAndRun",
+        "TestTetraBug0009DualBlockingRecvMsgFanIn",
+        "TestTetraBug0010DualBlockingRecvValueFanIn",
+        "TestTimerReadyAndSelect2TaskTimerBuildAndRun",
+        "TestWaitCompositionRuntimeSelfHostBuildAndRun",
+        "TestYieldAllowsReadyTaskToRunBuildAndRun"
+      ]
     },
     "tetra_language/compiler/internal/frontend": {
       "rss_mib": 256
@@ -22,6 +51,7 @@
     "tetra_language/compiler/tests/memory": {
       "shards": 12,
       "rss_mib": 384,
+      "parallel_rss_mib": 3072,
       "memory_soaks": true,
       "soak_shards": 3,
       "soak_rss_mib": 512,
@@ -34,20 +64,20 @@
         "soak_shards": 2,
         "soak_cpus_per_shard": 2,
         "seconds": {
-          "TestAggregateRuntimeRegressionShapesV1": 48,
-          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 4,
-          "TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap": 3,
-          "TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap": 1,
-          "TestRangePreheaderDropReleaseUnderAnAddressSpaceCap": 1,
-          "TestCatchExpressionDropReleaseUnderAnAddressSpaceCap": 1,
-          "TestBranchDiamondDropReleasesUnderAnAddressSpaceCap": 1,
-          "TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap": 1,
-          "TestShortCircuitDropReleaseUnderAnAddressSpaceCap": 1,
-          "TestMatchExpressionDropReleaseUnderAnAddressSpaceCap": 1,
-          "TestForRangeDropReleaseUnderAnAddressSpaceCap": 1,
-          "TestCleanupOnlyReleaseUnderAnAddressSpaceCap": 1,
-          "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap": 1,
-          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 1
+          "TestAggregateRuntimeRegressionShapesV1": 27.65,
+          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 2.37,
+          "TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap": 2.36,
+          "TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap": 0.84,
+          "TestRangePreheaderDropReleaseUnderAnAddressSpaceCap": 1.88,
+          "TestCatchExpressionDropReleaseUnderAnAddressSpaceCap": 1.82,
+          "TestBranchDiamondDropReleasesUnderAnAddressSpaceCap": 3.2,
+          "TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap": 1.01,
+          "TestShortCircuitDropReleaseUnderAnAddressSpaceCap": 2.31,
+          "TestMatchExpressionDropReleaseUnderAnAddressSpaceCap": 0.87,
+          "TestForRangeDropReleaseUnderAnAddressSpaceCap": 0.85,
+          "TestCleanupOnlyReleaseUnderAnAddressSpaceCap": 0.86,
+          "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap": 0.83,
+          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 0.82
         }
       },
       "quiet_tests": [
@@ -59,22 +89,23 @@
       ]
     },
     "tetra_language/compiler/tests/semantics": {
-      "shards": 6,
-      "rss_mib": 2253
+      "shards": 4,
+      "rss_mib": 2253,
+      "parallel_rss_mib": 4096
     },
     "tetra_language/cli/cmd/tetra": {
-      "shards": 6,
+      "shards": 4,
       "rss_mib": 5120,
       "env": {
         "WAYLAND_DISPLAY": ""
       }
     },
     "tetra_language/tools/scriptstest/release_v10": {
-      "shards": 4,
+      "shards": 2,
       "rss_mib": 2048
     },
     "tetra_language/tools/scriptstest/workspace": {
-      "rss_mib": 2560
+      "rss_mib": 256
     },
     "tetra_language/compiler/tests/lowering": {
       "rss_mib": 2304
@@ -86,9 +117,11 @@
       "rss_mib": 1792
     },
     "tetra_language/tools/scriptstest/test_all": {
+      "shards": 3,
       "rss_mib": 1536
     },
     "tetra_language/compiler/internal/linker/linkcore": {
+      "shards": 4,
       "rss_mib": 1024
     },
     "tetra_language/tools/scriptstest/surface/probes": {

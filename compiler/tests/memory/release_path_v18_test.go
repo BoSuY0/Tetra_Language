@@ -95,6 +95,7 @@ func releasePathSourceV18(step string, iterations int) string {
 // Explicit v2 releases every birth exactly once, the default lane selects v2
 // with exit 0, and forced legacy still builds and exits 0.
 func TestReleasePathV18MatchOverCallReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -131,6 +132,7 @@ func TestReleasePathV18MatchOverCallReleasesExactly(t *testing.T) {
 // low counts that finish within the budget. A per-iteration leak still adds
 // megabytes across the 1000 -> 2000 gap, far past the 512 KiB tolerance.
 func TestReleasePathV18MatchOverCallKeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}

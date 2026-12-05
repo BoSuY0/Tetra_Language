@@ -123,6 +123,7 @@ uses alloc, islands, mem:
 }
 
 func TestAutoIslandClosedSourceProductV2ProvenFamilies(t *testing.T) {
+	t.Parallel()
 	opt := BuildOptions{Emit: EmitExe}
 	for _, tc := range []struct {
 		name   string
@@ -160,6 +161,7 @@ func TestAutoIslandClosedSourceProductV2ProvenFamilies(t *testing.T) {
 }
 
 func TestAutoIslandClosedSourceProductV2Refusals(t *testing.T) {
+	t.Parallel()
 	opt := BuildOptions{Emit: EmitExe}
 	base := autoIslandSourceWorldV2(t, autoIslandClosedRawSourceV2)
 	if !autoIslandClosedSourceProductEligibleV2(base, opt, true, "linux-x64") {
@@ -281,6 +283,7 @@ func hidden() -> Int uses mem:
 }
 
 func TestAutoIslandClosedSourceProductV2ImportedShadowing(t *testing.T) {
+	t.Parallel()
 	opt := BuildOptions{Emit: EmitExe}
 	for _, tc := range []struct {
 		name string

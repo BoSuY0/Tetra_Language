@@ -13,6 +13,7 @@ import (
 )
 
 func TestLightSoakRejectsLowPeakLimitV19(t *testing.T) {
+	t.Parallel()
 	if path := os.Getenv("TETRA_LIGHT_SOAK_LOW_LIMIT_V19"); path != "" {
 		testkit.RequireNativeLightSoakV19(t, path, 1_500_000, 1, 30*time.Second)
 		return

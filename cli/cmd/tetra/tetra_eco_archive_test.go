@@ -11,6 +11,7 @@ import (
 )
 
 func TestEcoArchiveLimits(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		limits ecoArchiveLimits
@@ -53,6 +54,7 @@ func TestEcoArchiveLimits(t *testing.T) {
 }
 
 func TestEcoUnpackRejectsOversizedHeaderBeforeReadingBodyOrWriting(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
@@ -80,6 +82,7 @@ func TestEcoUnpackRejectsOversizedHeaderBeforeReadingBodyOrWriting(t *testing.T)
 }
 
 func TestEcoArchiveRejectsTruncatedEntry(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	if err := tw.WriteHeader(&tar.Header{Name: "truncated", Size: 4}); err != nil {

@@ -63,6 +63,7 @@ func buildGlobalRootsNativeV7(t *testing.T, source string, optimize bool) string
 }
 
 func TestGlobalOwnedProcessRootsV7NativeRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -77,6 +78,7 @@ func TestGlobalOwnedProcessRootsV7NativeRelease(t *testing.T) {
 }
 
 func TestGlobalOwnedProcessRootsV7TypedSlices(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -97,6 +99,7 @@ func TestGlobalOwnedProcessRootsV7TypedSlices(t *testing.T) {
 }
 
 func TestGlobalOwnedProcessRootsV7InitializationAndExit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -189,6 +192,7 @@ func globalRootsFreshRSSV7(t *testing.T, path string) int64 {
 }
 
 func TestGlobalOwnedProcessRootsV7LoopRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

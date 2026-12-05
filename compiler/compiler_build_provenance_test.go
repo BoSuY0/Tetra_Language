@@ -9,6 +9,7 @@ import (
 )
 
 func TestBuildStatsBindExactLoadedSourceClosure(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "app")
 	engineDir := filepath.Join(dir, "engine")

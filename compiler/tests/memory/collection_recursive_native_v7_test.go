@@ -99,6 +99,7 @@ func step(i: Int) -> Int uses alloc, mem:
 `
 
 func TestCollectionRecursiveNativeV7(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

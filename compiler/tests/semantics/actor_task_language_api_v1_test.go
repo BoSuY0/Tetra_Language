@@ -9,6 +9,7 @@ import (
 )
 
 func TestTypeActorTaskLanguageContractIsExactAndDigestBound(t *testing.T) {
+	t.Parallel()
 	contract := semantics.ActorTaskLanguageContractV1()
 	if contract.Schema != "tetra.actor.language.source-api.v1" {
 		t.Fatalf("schema = %q", contract.Schema)
@@ -53,6 +54,7 @@ func TestTypeActorTaskLanguageContractIsExactAndDigestBound(t *testing.T) {
 }
 
 func TestTypeActorRefAndTaskPhantomsAreInvariant(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Ping:
     value: Int
@@ -99,6 +101,7 @@ func main() -> Int:
 }
 
 func TestTypeActorTaskResultSumsReturnEveryOwner(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 struct Message:
     value: Int
@@ -142,6 +145,7 @@ func main() -> Int:
 }
 
 func TestTypeActorTaskAllFrozenResultSumsAreMaterialized(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 struct State:
     value: Int
@@ -270,6 +274,7 @@ func main() -> Int:
 }
 
 func TestTypeActorStateDescriptorIsTypedAndNotEightSlotCapped(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 actor Worker:
     var s0: Int = 0
@@ -326,6 +331,7 @@ uses actors:
 }
 
 func TestTypeActorTaskFullV1RejectsLegacyAliasMixing(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Message:
     value: Int

@@ -143,6 +143,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestGuardedSumV16EdgeExitsReleaseExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -172,6 +173,7 @@ func TestGuardedSumV16EdgeExitsReleaseExactly(t *testing.T) {
 // transfer" refusal on explicit v2, not an untyped PLIR verifier error, and
 // fall back on the default lane with the forced-legacy exit.
 func TestGuardedSumV16FieldMoveKeepsTypedRefusals(t *testing.T) {
+	t.Parallel()
 	const consumer = `func eat(w: consume Wrapped) -> Int uses alloc, mem:
     match w:
     case Wrapped.box(box):
@@ -288,6 +290,7 @@ func step(i: Int) -> Int uses alloc, mem:
 // sum. No lane anchors that allocation yet, so every lane refuses the same
 // way and the default lane loses nothing.
 func TestGuardedSumV16WholeReturnRefusedOnEveryLane(t *testing.T) {
+	t.Parallel()
 	source := guardedSumSourceV14(guardedSumPreludeV14+`func make() -> Slot uses alloc, mem:
     var slot: Slot = Slot(value: Wrapped.box(Box(data: fill())))
     slot.value = Wrapped.box(Box(data: fill()))

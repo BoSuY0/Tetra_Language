@@ -8,6 +8,7 @@ import (
 )
 
 func TestRegionTransferV2UsesAtomicMemrtCommit(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	actorArena := bindOwnerArenaV2ForTest(
 		t,
@@ -50,6 +51,7 @@ func TestRegionTransferV2UsesAtomicMemrtCommit(t *testing.T) {
 }
 
 func TestRegionTransferV2RejectsBoundariesWithoutPartialMutation(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	actorArena := bindOwnerArenaV2ForTest(
 		t,
@@ -133,6 +135,7 @@ func TestRegionTransferV2RejectsBoundariesWithoutPartialMutation(t *testing.T) {
 }
 
 func TestRegionTransferV2SameDomainIsValidatedNoOp(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	allocation, status := runtime.AllocateV2(5, 8, root)
 	if status != runtimeabi.MemoryRuntimeV2StatusOK {

@@ -139,6 +139,7 @@ var islandLiveBorrowLanesV1 = []islandLiveBorrowLaneV1{
 }
 
 func TestIslandLiveBorrowBoundaryV1RejectsUseAfterConsume(t *testing.T) {
+	t.Parallel()
 	for _, c := range islandLiveBorrowCasesV1 {
 		source, consumeLine, useLine := islandLiveBorrowNegativeV1(c)
 		for _, lane := range islandLiveBorrowLanesV1 {
@@ -161,6 +162,7 @@ func TestIslandLiveBorrowBoundaryV1RejectsUseAfterConsume(t *testing.T) {
 }
 
 func TestIslandLiveBorrowBoundaryV1EndedBorrowReleasesNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

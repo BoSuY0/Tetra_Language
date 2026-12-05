@@ -99,6 +99,7 @@ func main() -> Int uses alloc, mem:
 // local source, and by-value boundaries require an exact release proof.
 // Admitted shapes must run to exit 0 under the 1.6 GB address-space cap.
 func TestAggregateCollectionFieldV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -768,6 +769,7 @@ func step() -> Int uses alloc, mem:
 }
 
 func TestAggregateCollectionConsumerRefusalsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -878,6 +880,7 @@ func main() -> Int:
 // shape is refused by an aggregate collection rule with --memory-runtime-v2
 // and still builds without it, where the auto memory-runtime route checks it.
 func TestAggregateCollectionFieldDefaultLaneV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

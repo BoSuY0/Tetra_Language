@@ -51,5 +51,6 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestOwnedStringConcatNativeV15(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, ownedStringConcatRowsV15)
 }

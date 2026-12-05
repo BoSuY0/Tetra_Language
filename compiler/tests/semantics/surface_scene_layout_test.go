@@ -73,6 +73,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneCanonicalLayoutConstraintsRoundTripAndRejectInvalid.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical layout constraints contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -159,6 +160,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneAllocationFreeIncrementalLayoutAndReverseZHitTest(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneAllocationFreeIncrementalLayoutAndReverseZHitTest.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("incremental layout/cache contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -225,6 +227,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneLayoutFailsClosedForUnimplementedExecutionClaims(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneLayoutFailsClosedForUnimplementedExecutionClaims.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("layout execution capability contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -293,6 +296,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneDockConsumesRemainingBoxInPaintOrder(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneDockConsumesRemainingBoxInPaintOrder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("sequential dock layout mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -345,6 +349,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneRowCrossAxisAlignmentUsesParentAndSelf(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneRowCrossAxisAlignmentUsesParentAndSelf.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("row cross-axis alignment mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -399,6 +404,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneRowWrapTracksMaximumLineCrossExtent(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneRowWrapTracksMaximumLineCrossExtent.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("row wrap line metrics mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -456,6 +462,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneFlexGrowUsesBasisAndDeterministicRemainder(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneFlexGrowUsesBasisAndDeterministicRemainder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("flex grow/basis layout mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -515,6 +522,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneWrapDistributesFlexAndJustifyWithinEachLine(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneWrapDistributesFlexAndJustifyWithinEachLine.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("wrapped flex/justify line layout mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -568,6 +576,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceSceneColumnWrapShrinksOversizedLineBeforePlacement(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureSceneColumnWrapShrinksOversizedLineBeforePlacement.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("column wrap shrink line layout mismatch: stdout=%q exit=%d", stdout, exitCode)

@@ -30,6 +30,7 @@ func isMandatoryLineBreakCodepoint(value rune) bool {
 }
 
 func TestSurfaceTextUnicode17OfficialBidiExamplesRuntime(t *testing.T) {
+	t.Parallel()
 	// Keep an independent positive check with the example bytes compiled as literals.
 	stdout, exit := buildAndRunSurfaceText(
 		t, generatedUnicodeBidiSource(0, loadBidiCharacterCases(t, 12)),
@@ -38,34 +39,42 @@ func TestSurfaceTextUnicode17OfficialBidiExamplesRuntime(t *testing.T) {
 }
 
 func TestSurfaceTextUnicode17BidiIsolatingRunCase12Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 12)
 }
 
 func TestSurfaceTextUnicode17BidiNestedOverrideBracketCase22Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 22)
 }
 
 func TestSurfaceTextUnicode17BidiNestedIsolateCase24Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 24)
 }
 
 func TestSurfaceTextUnicode17BidiRemovedJoinerNSMCase38Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 38)
 }
 
 func TestSurfaceTextUnicode17BidiBracketDepthCase48Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 48)
 }
 
 func TestSurfaceTextUnicode17BidiEmbeddedHebrewCase81Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 81)
 }
 
 func TestSurfaceTextUnicode17BidiDeepNestedBracketCase103Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 103)
 }
 
 func TestSurfaceTextUnicode17BidiCanonicalBracketCase225Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialBidiCase(t, 225)
 }
 
@@ -79,6 +88,7 @@ func requireExhaustiveUnicodeTier(t *testing.T) {
 }
 
 func TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime(t *testing.T) {
+	t.Parallel()
 	requireExhaustiveUnicodeTier(t)
 	facts := startUnicodeCheckerFacts(t, "bidi", unicodeBidiFixture)
 	cases := loadBidiCharacterCasesFor(t, 0, facts)
@@ -155,6 +165,7 @@ func generatedUnicodeBidiSource(first int, cases []bidiCharacterCase) string {
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCasesRuntime(t *testing.T) {
+	t.Parallel()
 	// Keep the generated source path independent of the streamed conformance driver.
 	stdout, exit := buildAndRunSurfaceText(
 		t, generatedUnicodeLineBreakSource(0, loadLineBreakCases(t, 128)),
@@ -163,130 +174,162 @@ func TestSurfaceTextUnicode17OfficialLineBreakCasesRuntime(t *testing.T) {
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases128To175Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 128, 176)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases176To223Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 176, 224)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases224To271Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 224, 272)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases272To319Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 272, 320)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases320To367Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 320, 368)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases368To415Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 368, 416)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases416To463Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 416, 464)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases464To511Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 464, 512)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases512To767Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 512, 768)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases768To1023Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 768, 1024)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases1024To1279Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 1024, 1280)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases1280To1535Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 1280, 1536)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases1536To1791Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 1536, 1792)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases1792To2047Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 1792, 2048)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases2048To2303Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 2048, 2304)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases2304To2559Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 2304, 2560)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases2560To2815Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 2560, 2816)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases2816To3071Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 2816, 3072)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases3072To3327Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 3072, 3328)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases3328To3583Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 3328, 3584)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases3584To3839Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 3584, 3840)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases3840To4095Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 3840, 4096)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases4096To4351Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 4096, 4352)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases4352To4607Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 4352, 4608)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases4608To4863Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 4608, 4864)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases4864To5119Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 4864, 5120)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases5120To5375Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 5120, 5376)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases5376To5631Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 5376, 5632)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases5632To5887Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 5632, 5888)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases5888To6143Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 5888, 6144)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases6144To6399Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 6144, 6400)
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakExhaustiveRuntime(t *testing.T) {
+	t.Parallel()
 	requireExhaustiveUnicodeTier(t)
 	facts := startUnicodeCheckerFacts(t, "line-break", unicodeLineBreakFixture)
 	cases := loadLineBreakCasesFor(t, 0, facts)
@@ -305,62 +348,77 @@ func TestSurfaceTextUnicode17OfficialLineBreakExhaustiveRuntime(t *testing.T) {
 }
 
 func TestSurfaceTextUnicode17OfficialLineBreakCases3072To3086Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 3072, 3087)
 }
 
 func TestSurfaceTextUnicode17LineBreakMandatoryCase3312Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 3312, 3313)
 }
 
 func TestSurfaceTextUnicode17LineBreakWordInitialHyphenCombiningCase7178Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 7178, 7179)
 }
 
 func TestSurfaceTextUnicode17LineBreakStartFinalQuoteCase13800Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 13800, 13801)
 }
 
 func TestSurfaceTextUnicode17LineBreakStandaloneSolidusNumberCase15624Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 15624, 15625)
 }
 
 func TestSurfaceTextUnicode17LineBreakRegionalIndicatorCombiningCase17922Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 17922, 17923)
 }
 
 func TestSurfaceTextUnicode17LineBreakLeadingJoinerCase18776Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 18776, 18777)
 }
 
 func TestSurfaceTextUnicode17LineBreakNumericExpressionCase19165Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 19165, 19166)
 }
 
 func TestSurfaceTextUnicode17LineBreakBalineseConjunctCase19302Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 19302, 19303)
 }
 
 func TestSurfaceTextUnicode17LineBreakFrenchQuotationCase19309Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 19309, 19310)
 }
 
 func TestSurfaceTextUnicode17LineBreakFrenchParagraphCase19311Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 19311, 19312)
 }
 
 func TestSurfaceTextUnicode17LineBreakNumericPostfixCase19317Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 19317, 19318)
 }
 
 func TestSurfaceTextUnicode17LineBreakInitialQuotationCase196Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 196, 197)
 }
 
 func TestSurfaceTextUnicode17LineBreakFinalQuotationCase200Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 200, 201)
 }
 
 func TestSurfaceTextUnicode17LineBreakExtendedPictographicCase240Runtime(t *testing.T) {
+	t.Parallel()
 	runOfficialLineBreakRange(t, 240, 241)
 }
 

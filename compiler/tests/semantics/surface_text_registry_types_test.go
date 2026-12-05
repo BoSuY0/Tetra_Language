@@ -10,6 +10,7 @@ import (
 )
 
 func TestSurfaceTextRegistryTypesCompileOnlyThroughSealedModule(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -27,6 +28,7 @@ func TestSurfaceTextRegistryTypesCompileOnlyThroughSealedModule(t *testing.T) {
 }
 
 func TestSurfaceTextRegistryTypesRejectDirectUserSpelling(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main

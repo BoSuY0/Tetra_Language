@@ -38,6 +38,7 @@ func loopCurrentOwnerNativePermitForTestV1(t *testing.T) *loopCurrentOwnerNative
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1Fresh(t *testing.T) {
+	t.Parallel()
 	path, requested := loopCurrentOwnerNativePermitInputsV1(t)
 	requested.ProjectRoot = filepath.Dir(path)
 	requested.SourceRoots = []string{"."}
@@ -76,6 +77,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1Fresh(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1Options(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		edit func(*BuildOptions)
@@ -129,6 +131,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1Options(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1Mutations(t *testing.T) {
+	t.Parallel()
 	foreign := loopCurrentOwnerNativePermitForTestV1(t)
 	// A copied permit fails its identity check before any mutation is examined.
 	// Reuse the issued permit and restore each edit on subtest exit.
@@ -255,6 +258,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1Mutations(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1IdentityAndInputs(t *testing.T) {
+	t.Parallel()
 	permit := loopCurrentOwnerNativePermitForTestV1(t)
 	copy := *permit
 	for _, invalid := range []*loopCurrentOwnerNativeSourceIRPermitV1{nil, {}, &copy} {
@@ -307,6 +311,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1IdentityAndInputs(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1NoCachePreplanning(t *testing.T) {
+	t.Parallel()
 	permit := loopCurrentOwnerNativePermitForTestV1(t)
 	cachePath := filepath.Join(permit.build.world.Root, ".tetra_cache")
 	// Any cache traversal fails with ELOOP. The ordinary cache loader propagates
@@ -370,6 +375,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1NoCachePreplanning(t *testing.T) 
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1CacheDecision(t *testing.T) {
+	t.Parallel()
 	for _, telemetry := range []bool{false, true} {
 		allowed, err := nativeObjectCacheAllowedForLoopCurrentOwnerV1(nil,
 			BuildOptions{EmitRuntimeHeapTelemetry: telemetry})
@@ -406,6 +412,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1CacheDecision(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1LiveSource(t *testing.T) {
+	t.Parallel()
 	permit := loopCurrentOwnerNativePermitForTestV1(t)
 	path := permit.build.world.EntryPath
 	before := slices.Clone(permit.build.world.Files[0].Src)
@@ -427,6 +434,7 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1LiveSource(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1ObjectlessModule(t *testing.T) {
+	t.Parallel()
 	path, options := loopCurrentOwnerNativePermitInputsV1(t)
 	root := filepath.Dir(path)
 	if err := os.Mkdir(filepath.Join(root, "lib"), 0o700); err != nil {

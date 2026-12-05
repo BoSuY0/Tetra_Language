@@ -32,6 +32,7 @@ func buildMemoryV2Source(t *testing.T, name, source string) error {
 }
 
 func TestCoreCallBuiltinFrameBuildsOnTheV2Lane(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

@@ -17,6 +17,7 @@ import (
 // ---- allocation_length_contract_test.go ----
 
 func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -65,6 +66,7 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
 }
 
 func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -122,6 +124,7 @@ func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing
 }
 
 func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -172,6 +175,7 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 }
 
 func TestAllocationLengthMakeConstructorsWasmCallABIV3FailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, islands, mem:
     var total = 0
@@ -205,6 +209,7 @@ uses alloc, islands, mem:
 // ---- allocation_stack_lowering_test.go ----
 
 func TestBuildStackLoweredFixedLocalSlicesLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -253,6 +258,7 @@ func TestBuildStackLoweredFixedLocalSlicesLinuxX64(t *testing.T) {
 }
 
 func TestBuildStackBorrowedLocalViewsLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -277,6 +283,7 @@ uses alloc, mem:
 }
 
 func TestBuildStackLoweredCopyOfLocalViewLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -299,6 +306,7 @@ uses alloc, mem:
 }
 
 func TestBuildScalarReplacedTinySliceLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -322,6 +330,7 @@ uses alloc, mem:
 // ---- memory_ideal_v4_boundary_test.go ----
 
 func TestMemoryIdealV4BorrowedViewUsedBeforeAsyncAwaitBoundary(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 async func ready() -> Int:
     return 1
@@ -338,6 +347,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV4BorrowedViewUsedBeforeTaskActorBoundary(t *testing.T) {
+	t.Parallel()
 	t.Run("task_boundary_after_local_borrow_use", func(t *testing.T) {
 		testkit.RequireFileCheckOK(t, `
 func worker() -> Int:
@@ -370,6 +380,7 @@ uses actors, alloc, mem:
 }
 
 func TestMemoryIdealV4BorrowedAsyncResultRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func producer(x: borrow ptr) -> ptr:
     return x
@@ -383,6 +394,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV4ActorBoundaryCopyAndBorrowDiagnostics(t *testing.T) {
+	t.Parallel()
 	t.Run("copy_before_actor_send_accepted", func(t *testing.T) {
 		testkit.RequireFileCheckOK(t, `
 enum Msg:
@@ -485,6 +497,7 @@ uses actors:
 }
 
 func TestMemoryIdealV4TaskBoundaryCurrentSurfaceDiagnostics(t *testing.T) {
+	t.Parallel()
 	t.Run("copy_before_typed_task_boundary_accepted", func(t *testing.T) {
 		testkit.RequireFileCheckOK(t, `
 enum TaskErr:
@@ -537,6 +550,7 @@ uses runtime:
 }
 
 func TestMemoryIdealV4TaskActorBroadNoAliasRejected(t *testing.T) {
+	t.Parallel()
 	t.Run("task_boundary_mutable_global_rejected", func(t *testing.T) {
 		testkit.RequireFileCheckErrorContains(t, `
 var g: Int
@@ -571,6 +585,7 @@ uses actors:
 // ---- memory_ideal_v5_raw_pointer_test.go ----
 
 func TestMemoryIdealV5AllocBytesRootPtrAddInBoundsTypeChecks(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 func main() -> Int
 uses alloc, capability, mem:
@@ -585,6 +600,7 @@ uses alloc, capability, mem:
 }
 
 func TestMemoryIdealV5RawSliceFromPartsUnsafeGatewayTypeChecks(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 func main() -> Int
 uses alloc, capability, mem:
@@ -598,6 +614,7 @@ uses alloc, capability, mem:
 }
 
 func TestMemoryIdealV5RawSliceFromPartsOutsideUnsafeRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func forge(p: ptr, n: Int, mem: cap.mem) -> []u8
 uses capability, mem:
@@ -608,6 +625,7 @@ uses capability, mem:
 // ---- slice_bool_test.go ----
 
 func TestSliceBoolSemanticsAcceptance(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int
 uses alloc, islands, mem:
@@ -623,6 +641,7 @@ uses alloc, islands, mem:
 }
 
 func TestSliceBoolSemanticsRejectWrongElementType(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int
 uses alloc, mem:
@@ -633,6 +652,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int
 uses alloc, mem:
@@ -643,6 +663,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int
 uses alloc, mem:
@@ -654,6 +675,7 @@ uses alloc, mem:
 }
 
 func TestSliceRepresentationMetadataRegistryRejectsReservedNames(t *testing.T) {
+	t.Parallel()
 	for _, field := range []string{
 		"owner_id",
 		"region_id",
@@ -675,6 +697,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsNestedLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -688,6 +711,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsNestedPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -701,6 +725,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsGenericNestedPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -714,6 +739,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsInoutLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func mutate(xs: inout []u8) -> Int:
     xs.len = 64
@@ -722,6 +748,7 @@ func mutate(xs: inout []u8) -> Int:
 }
 
 func TestSliceMetadataAssignmentRejectsOptionalPayloadLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int
 uses alloc, mem:
@@ -733,6 +760,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsEnumPayloadPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum BufferMsg:
     case bytes([]u8)
@@ -748,6 +776,7 @@ uses alloc, mem:
 }
 
 func TestRawSliceFromPartsRequiresUnsafe(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func forge(p: ptr, n: Int, mem: cap.mem) -> []u8
 uses capability, mem:
@@ -756,6 +785,7 @@ uses capability, mem:
 }
 
 func TestRawSliceFromPartsUnsafeGatewayTypeChecks(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int
 uses alloc, capability, mem:
@@ -769,6 +799,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildRawSliceFromPartsSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -795,6 +826,7 @@ func TestBuildRawSliceFromPartsSmoke(t *testing.T) {
 }
 
 func TestBuildMakeBoolSliceSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -819,6 +851,7 @@ func TestBuildMakeBoolSliceSmoke(t *testing.T) {
 }
 
 func TestBuildIslandMakeBoolSliceSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -839,6 +872,7 @@ func TestBuildIslandMakeBoolSliceSmoke(t *testing.T) {
 }
 
 func TestSliceBoolWasmMakeBoolCallABIV3FailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []bool = make_bool(2)
@@ -862,6 +896,7 @@ uses alloc, mem:
 }
 
 func TestSliceBoolWasmIslandMakeBoolCallABIV3FailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -883,6 +918,7 @@ uses alloc, islands, mem:
 }
 
 func TestSliceWasmIslandMakeU8I32CallABIV3FailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -968,6 +1004,7 @@ func verifyELF(path string) error {
 // ---- slice_u16_test.go ----
 
 func TestSliceU16SemanticsAcceptance(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int
 uses alloc, islands, mem:
@@ -983,6 +1020,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildMakeU16SliceSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1005,6 +1043,7 @@ func TestBuildMakeU16SliceSmoke(t *testing.T) {
 }
 
 func TestBuildIslandMakeU16SliceSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1025,6 +1064,7 @@ func TestBuildIslandMakeU16SliceSmoke(t *testing.T) {
 }
 
 func TestSliceU16WasmIslandMakeU16CallABIV3FailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -1049,6 +1089,7 @@ uses alloc, islands, mem:
 // ---- slice_view_test.go ----
 
 func TestSliceViewConstructorsTypeCheckForSupportedSlices(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int
 uses alloc, mem:
@@ -1067,6 +1108,7 @@ uses alloc, mem:
 }
 
 func TestSliceViewConstructorMetadataAssignmentStillRejects(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -1108,6 +1150,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsGenericNestedLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -1121,6 +1164,7 @@ uses alloc, mem:
 }
 
 func TestSliceMetadataAssignmentRejectsInoutParameterLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func poke(xs: inout []u8) -> Int:
     xs.len = 9
@@ -1134,6 +1178,7 @@ uses alloc, mem:
 }
 
 func TestResolveAssignTargetRejectsSliceMetadataPathBeforeIndexing(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int
 uses alloc, mem:
@@ -1144,6 +1189,7 @@ uses alloc, mem:
 }
 
 func TestBuildSliceWindowPrefixSuffixSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1171,6 +1217,7 @@ func TestBuildSliceWindowPrefixSuffixSmoke(t *testing.T) {
 }
 
 func TestBuildSliceViewConstructorsAllElementKindsSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1205,6 +1252,7 @@ func TestBuildSliceViewConstructorsAllElementKindsSmoke(t *testing.T) {
 }
 
 func TestSliceWindowRejectsInvalidRangesBeforeConstruction(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1238,6 +1286,7 @@ func TestSliceWindowRejectsInvalidRangesBeforeConstruction(t *testing.T) {
 }
 
 func TestSliceViewConstructorsWasmCallABIV3FailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []u8 = make_u8(4)
@@ -1262,6 +1311,7 @@ uses alloc, mem:
 // ---- string_metadata_test.go ----
 
 func TestStringMetadataAssignmentRejectsLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int:
     var text: String = "*"
@@ -1271,6 +1321,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int:
     var tiny: String = "*"
@@ -1281,6 +1332,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsNestedLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     text: String
@@ -1293,6 +1345,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsNestedPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     text: String
@@ -1305,6 +1358,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsGenericNestedLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -1317,6 +1371,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsOptionalPayloadPtr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int:
     var maybe: String? = "*"
@@ -1327,6 +1382,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsEnumPayloadLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum TextMsg:
     case text(String)
@@ -1341,6 +1397,7 @@ func main() -> Int:
 }
 
 func TestStringMetadataAssignmentRejectsInoutParameterLen(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func poke(text: inout String) -> Int:
     text.len = 9
@@ -1355,6 +1412,7 @@ func main() -> Int:
 // ---- string_view_test.go ----
 
 func TestStringViewConstructorsTypeCheck(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int:
     let text: String = "abcdef"
@@ -1366,6 +1424,7 @@ func main() -> Int:
 }
 
 func TestStringViewConstructorsFromLiteralTypeCheck(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int:
     let mid: String = "abcdef".window(1, 3)
@@ -1376,6 +1435,7 @@ func main() -> Int:
 }
 
 func TestBuildStringWindowPrefixSuffixSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1419,6 +1479,7 @@ func TestBuildStringWindowPrefixSuffixSmoke(t *testing.T) {
 }
 
 func TestStringViewConstructorsRejectInvalidRangesBeforeConstruction(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1455,6 +1516,7 @@ func TestStringViewConstructorsRejectInvalidRangesBeforeConstruction(t *testing.
 }
 
 func TestStringViewConstructorsBuildOnlyTargets(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int:
     let text: String = "abcdef"
     let mid: String = text.window(1, 3)
@@ -1494,6 +1556,7 @@ func TestStringViewConstructorsBuildOnlyTargets(t *testing.T) {
 // ---- surface_stdlib_release_lifetime_test.go ----
 
 func TestSurfaceReleaseTextInputExampleLoadsCoreTextModule(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -1522,6 +1585,7 @@ func TestSurfaceReleaseTextInputExampleLoadsCoreTextModule(t *testing.T) {
 }
 
 func TestSurfaceReleaseTextInputExampleBuildsLinuxX64(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -1542,6 +1606,7 @@ func TestSurfaceReleaseTextInputExampleBuildsLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceReleaseCounterExampleLoadsStableWidgetAccessibilityModules(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "release", "surface_release_counter.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -1571,6 +1636,7 @@ func TestSurfaceReleaseCounterExampleLoadsStableWidgetAccessibilityModules(t *te
 }
 
 func TestSurfaceModuleDefinesClipboardAndCompositionABIWrappers(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -1612,6 +1678,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceClipboardRejectsBorrowedTextBoundaryWithoutCopy(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		body string
@@ -1658,6 +1725,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceClipboardAcceptsCopiedTextBoundary(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -1689,6 +1757,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceSafeViewLifetimeRejectsBorrowedTextBoxBuffer(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1710,6 +1779,7 @@ func main() -> Int:
 }
 
 func TestSurfaceSafeViewLifetimeRejectsBorrowedWidgetStateLabel(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 
@@ -1727,6 +1797,7 @@ func main() -> Int:
 }
 
 func TestSurfaceSafeViewLifetimeRejectsBorrowedAccessibilityLabel(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.accessibility as accessibility
@@ -1747,6 +1818,7 @@ func main() -> Int:
 }
 
 func TestSurfaceSafeViewLifetimeAcceptsOwnedCopyState(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -1793,6 +1865,7 @@ func main() -> Int:
 }
 
 func TestSurfaceMigrationExamplesCheck(t *testing.T) {
+	t.Parallel()
 	examples := []string{
 		filepath.Join("examples", "surface", "migration", "surface_migration_ui_web_smoke.tetra"),
 		filepath.Join(
@@ -1820,6 +1893,7 @@ func TestSurfaceMigrationExamplesCheck(t *testing.T) {
 }
 
 func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -1839,6 +1913,7 @@ func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1(t *testing.T) {
 }
 
 func TestSurfaceFrameCannotEscapeViaReturn(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1855,6 +1930,7 @@ func main() -> Int:
 }
 
 func TestSurfaceFramePixelsCannotEscapeViaReturn(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1871,6 +1947,7 @@ func main() -> Int:
 }
 
 func TestSurfaceFramePixelsAliasCannotEscapeViaReturn(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1888,6 +1965,7 @@ func main() -> Int:
 }
 
 func TestSurfaceFramePixelsCannotEscapeViaStructConstructorReturn(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1912,6 +1990,7 @@ func main() -> Int:
 // owned-slice rule reaches this assignment first and refuses it there. The
 // escape is still refused, one rule earlier and for a stricter reason.
 func TestSurfaceFramePixelsCannotEscapeViaInoutAssignment(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1933,6 +2012,7 @@ func main() -> Int:
 // rule has nothing to say. Measured: this is the spelling that still reaches
 // surfaceFramePixelsEscapeExpr.
 func TestSurfaceBorrowedFramePixelsCannotEscapeViaInoutAssignment(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1949,6 +2029,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotBeStoredInGlobalState(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1962,6 +2043,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotBeStoredInUserStructField(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -1976,6 +2058,7 @@ func main() -> Int:
 }
 
 func TestSurfaceDrawContextCannotBeStoredInUserStructField(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.draw as draw
@@ -1990,6 +2073,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotBeStoredInUserEnumPayload(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2004,6 +2088,7 @@ func main() -> Int:
 }
 
 func TestSurfaceDrawContextCannotBeStoredInUserEnumPayload(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.draw as draw
@@ -2018,6 +2103,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotEscapeViaThrow(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2034,6 +2120,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotEscapeViaFunctionTypedReturnCapture(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as s
@@ -2051,6 +2138,7 @@ func main() -> Int:
 }
 
 func TestSurfaceFramePixelsCannotEscapeViaFunctionTypedReturnCapture(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2070,6 +2158,7 @@ func main() -> Int:
 }
 
 func TestSurfaceFramePixelsCannotEscapeViaThrow(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2086,6 +2175,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotCrossTypedTaskErrorBoundary(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2108,6 +2198,7 @@ func main() -> Int:
 }
 
 func TestSurfaceEventCannotCrossTypedActorMessageBoundary(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2124,6 +2215,7 @@ uses actors:
 }
 
 func TestSurfaceHandleCannotCrossTypedTaskErrorBoundary(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2146,6 +2238,7 @@ func main() -> Int:
 }
 
 func TestSurfaceHandleCannotCrossTypedActorMessageBoundary(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2162,6 +2255,7 @@ uses actors:
 }
 
 func TestSurfaceDrawContextCannotEscapeViaReturn(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2180,6 +2274,7 @@ func main() -> Int:
 }
 
 func TestSurfaceFrameCannotEscapeViaInoutAssignment(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2196,6 +2291,7 @@ func main() -> Int:
 }
 
 func TestSurfaceDrawContextCannotUseFrameAfterPresent(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2221,6 +2317,7 @@ uses alloc, mem, surface:
 // reached. The alias is still refused, and the DrawContext sibling below
 // still pins the surface-specific diagnostic.
 func TestSurfaceFramePixelsAliasCannotBeUsedAfterPresent(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2239,6 +2336,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceDrawContextFramePixelsAliasCannotBeUsedAfterPresent(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2259,6 +2357,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceDirectHostPresentMarksFramePixelsPresented(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2280,6 +2379,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceDirectHostPresentChecksFrameSurfaceOwner(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2300,6 +2400,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceAliasCannotBeClosedAfterOwnerClose(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2316,6 +2417,7 @@ uses surface:
 }
 
 func TestSurfaceAliasCannotBeUsedAfterOwnerClose(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2332,6 +2434,7 @@ uses surface:
 }
 
 func TestSurfaceStructLiteralHandleAliasCannotBeUsedAfterOwnerClose(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2348,6 +2451,7 @@ uses surface:
 }
 
 func TestSurfaceFrameCannotBePresentedAfterSurfaceClose(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2364,6 +2468,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceManualFrameCannotBePresentedAfterSurfaceClose(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2381,6 +2486,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceDrawContextFrameCannotBePresentedAfterSurfaceClose(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2399,6 +2505,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceDrawContextFrameAssignmentTracksNewSurfaceOwner(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2421,6 +2528,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceDirectHostCloseConsumesSurfaceHandleOwner(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2436,6 +2544,7 @@ uses surface:
 }
 
 func TestSurfaceDirectHostCloseConsumesSurfaceHandleIntAliasOwner(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2452,6 +2561,7 @@ uses surface:
 }
 
 func TestSurfaceDirectHostHandleUseAfterCloseRejected(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.surface as surface
@@ -2529,6 +2639,7 @@ func surfaceReferenceExamplePaths() []string {
 }
 
 func TestSurfaceCounterExampleLoadsCoreSurfaceAndDrawModules(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "runtime", "surface_counter.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -2547,6 +2658,7 @@ func TestSurfaceCounterExampleLoadsCoreSurfaceAndDrawModules(t *testing.T) {
 }
 
 func TestSurfaceComponentCounterExampleLoadsStaticComponentAbilities(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -2575,6 +2687,7 @@ func TestSurfaceComponentCounterExampleLoadsStaticComponentAbilities(t *testing.
 }
 
 func TestSurfaceTextInputExampleLoadsTextBoxComponent(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "runtime", "surface_text_input.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -2597,6 +2710,7 @@ func TestSurfaceTextInputExampleLoadsTextBoxComponent(t *testing.T) {
 }
 
 func TestSurfaceTextModuleDefinesProductionTextBufferAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2654,6 +2768,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceTextModuleDefinesP09EditingIMEClipboardAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2721,6 +2836,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceProductionToolkitDefinesStyleAndWidgetAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2795,6 +2911,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceBlockMinimalExampleLoadsBlockModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_minimal.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -2817,6 +2934,7 @@ func TestSurfaceBlockMinimalExampleLoadsBlockModel(t *testing.T) {
 }
 
 func TestSurfaceBlockModuleDefinesCorePropertySchema(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2863,6 +2981,7 @@ func main() -> Int:
 }
 
 func TestSurfaceMorphV1AuthoringAPIIsRemoved(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2918,6 +3037,7 @@ func main() -> Int:
 }
 
 func TestHistoricalSurfaceMorphRecipeAppsRejectRemovedMorphV1(t *testing.T) {
+	t.Parallel()
 	for _, rel := range surfaceMorphRecipeExamplePaths() {
 		t.Run(rel, func(t *testing.T) {
 			entry := testkit.RepoPath(t, filepath.FromSlash(rel))
@@ -2961,6 +3081,7 @@ func TestHistoricalSurfaceMorphRecipeAppsRejectRemovedMorphV1(t *testing.T) {
 }
 
 func TestHistoricalSurfaceReferenceAppsRejectRemovedMorphV1(t *testing.T) {
+	t.Parallel()
 	for _, rel := range surfaceReferenceExamplePaths() {
 		t.Run(rel, func(t *testing.T) {
 			entry := testkit.RepoPath(t, filepath.FromSlash(rel))
@@ -3017,6 +3138,7 @@ func TestHistoricalSurfaceReferenceAppsRejectRemovedMorphV1(t *testing.T) {
 }
 
 func TestSurfaceBlockTreeExampleLoadsBlockGraphModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_tree.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3039,6 +3161,7 @@ func TestSurfaceBlockTreeExampleLoadsBlockGraphModel(t *testing.T) {
 }
 
 func TestSurfaceBlockTreeExampleRunsGraphValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_tree.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-tree")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3056,6 +3179,7 @@ func TestSurfaceBlockTreeExampleRunsGraphValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockPaintLayersExampleLoadsPaintModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -3084,6 +3208,7 @@ func TestSurfaceBlockPaintLayersExampleLoadsPaintModel(t *testing.T) {
 }
 
 func TestSurfaceBlockPaintLayersExampleRunsPaintValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -3107,6 +3232,7 @@ func TestSurfaceBlockPaintLayersExampleRunsPaintValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockTextExampleLoadsTextModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_text.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3134,6 +3260,7 @@ func TestSurfaceBlockTextExampleLoadsTextModel(t *testing.T) {
 }
 
 func TestSurfaceBlockTextExampleRunsTextValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_text.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-text")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3151,6 +3278,7 @@ func TestSurfaceBlockTextExampleRunsTextValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockInputExampleLoadsEditableTextModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_input.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3173,6 +3301,7 @@ func TestSurfaceBlockInputExampleLoadsEditableTextModel(t *testing.T) {
 }
 
 func TestSurfaceBlockTextSpecDefinesMeasurementFallbackAndCacheAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3264,6 +3393,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceBlockLayoutExampleLoadsLayoutModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_layout.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3286,6 +3416,7 @@ func TestSurfaceBlockLayoutExampleLoadsLayoutModel(t *testing.T) {
 }
 
 func TestSurfaceBlockLayoutExampleRunsLayoutValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_layout.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-layout")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3309,6 +3440,7 @@ func TestSurfaceBlockLayoutExampleRunsLayoutValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockLayoutSpecDefinesConstraintsAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3386,6 +3518,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockLayoutSpecDefinesDensityAndStableRoundingAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3425,6 +3558,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockEventsExampleLoadsEventFocusModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_events.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3447,6 +3581,7 @@ func TestSurfaceBlockEventsExampleLoadsEventFocusModel(t *testing.T) {
 }
 
 func TestSurfaceBlockEventsExampleRunsEventFocusValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_events.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-events")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3470,6 +3605,7 @@ func TestSurfaceBlockEventsExampleRunsEventFocusValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockEventFocusDefinesRoutingAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3571,6 +3707,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceBlockStatesExampleLoadsSelectorResolver(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_states.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3593,6 +3730,7 @@ func TestSurfaceBlockStatesExampleLoadsSelectorResolver(t *testing.T) {
 }
 
 func TestSurfaceBlockStatesExampleRunsStateValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_states.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-states")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3616,6 +3754,7 @@ func TestSurfaceBlockStatesExampleRunsStateValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockStateResolverDefinesGenericAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3673,6 +3812,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockMotionExampleLoadsTransitionModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_motion.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3695,6 +3835,7 @@ func TestSurfaceBlockMotionExampleLoadsTransitionModel(t *testing.T) {
 }
 
 func TestSurfaceBlockMotionExampleRunsTransitionValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_motion.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-motion")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3718,6 +3859,7 @@ func TestSurfaceBlockMotionExampleRunsTransitionValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockMotionDefinesTransitionAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3767,6 +3909,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockAssetsExampleLoadsAssetPipeline(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -3795,6 +3938,7 @@ func TestSurfaceBlockAssetsExampleLoadsAssetPipeline(t *testing.T) {
 }
 
 func TestSurfaceBlockAssetsExampleRunsAssetValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -3824,6 +3968,7 @@ func TestSurfaceBlockAssetsExampleRunsAssetValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockAssetsDefinesManifestAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -3880,6 +4025,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockAccessibilityExampleLoadsMetadataModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -3908,6 +4054,7 @@ func TestSurfaceBlockAccessibilityExampleLoadsMetadataModel(t *testing.T) {
 }
 
 func TestSurfaceBlockAccessibilityExampleRunsMetadataValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(
 		t,
 		"examples",
@@ -3941,6 +4088,7 @@ func TestSurfaceBlockAccessibilityExampleRunsMetadataValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockSystemExampleLoadsHeadlessGoldenModel(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_system.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
@@ -3963,6 +4111,7 @@ func TestSurfaceBlockSystemExampleLoadsHeadlessGoldenModel(t *testing.T) {
 }
 
 func TestSurfaceBlockSystemExampleRunsHeadlessGoldenValidation(t *testing.T) {
+	t.Parallel()
 	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_system.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-system")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -3986,9 +4135,11 @@ func TestSurfaceBlockSystemExampleRunsHeadlessGoldenValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
+	t.Parallel()
 	for _, rel := range surfaceBlockBeautyExamplePaths() {
 		rel := rel
 		t.Run(filepath.Base(rel), func(t *testing.T) {
+			t.Parallel()
 			entry := testkit.RepoPath(t, strings.Split(rel, "/")...)
 			raw, err := os.ReadFile(entry)
 			if err != nil {
@@ -4035,27 +4186,21 @@ func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
 				}
 			}
 
-			world, err := compiler.LoadWorld(entry)
+			out := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(rel), ".tetra"))
+			stats, err := compiler.BuildFileWithStatsOpt(
+				entry, out, "linux-x64", compiler.BuildOptions{Jobs: 1},
+			)
 			if err != nil {
-				t.Fatalf("LoadWorld(%s): %v", rel, err)
+				t.Fatalf("BuildFileWithStatsOpt(%s): %v", rel, err)
+			}
+			loaded := make(map[string]bool, len(stats.SourceUnits))
+			for _, unit := range stats.SourceUnits {
+				loaded[unit.Module] = true
 			}
 			for _, module := range []string{"lib.core.surface", "lib.core.block"} {
-				if _, ok := world.ByModule[module]; !ok {
-					t.Fatalf("%s did not load module %s; modules=%v", rel, module, world.ByModule)
+				if !loaded[module] {
+					t.Fatalf("%s build did not load module %s", rel, module)
 				}
-			}
-			if _, err := compiler.CheckWorld(world); err != nil {
-				t.Fatalf("CheckWorld(%s): %v", rel, err)
-			}
-
-			out := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(rel), ".tetra"))
-			if _, err := compiler.BuildFileWithStatsOpt(
-				entry,
-				out,
-				"linux-x64",
-				compiler.BuildOptions{Jobs: 1},
-			); err != nil {
-				t.Fatalf("BuildFileWithStatsOpt(%s): %v", rel, err)
 			}
 			output, exitCode := testkit.RunBinaryCombined(t, out)
 			if exitCode != 0 {
@@ -4066,6 +4211,7 @@ func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
 }
 
 func TestSurfaceBlockAccessibilityDefinesMetadataAPI(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -4107,6 +4253,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockEditableTextRejectsBorrowedStorage(t *testing.T) {
+	t.Parallel()
 	requireSurfaceCheckErrorContains(t, map[string]string{
 		"app/main.t4": `module app.main
 import lib.core.text as text
@@ -4122,6 +4269,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockModuleDefinesPaintLayerGrammar(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -4214,6 +4362,7 @@ uses alloc, mem:
 // ---- ui_semantics_test.go ----
 
 func TestUICheckStateViewBindingsEventsCommandsOK(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 state CounterState:
     var count: Int = 0
@@ -4234,6 +4383,7 @@ func main() -> Int:
 }
 
 func TestUICheckEventRequiresExistingCommand(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 state CounterState:
     var count: Int = 0
@@ -4246,6 +4396,7 @@ view CounterView(state: CounterState):
 }
 
 func TestUICheckStyleTypeMismatch(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 state CounterState:
     var count: Int = 0
@@ -4258,6 +4409,7 @@ view CounterView(state: CounterState):
 }
 
 func TestUICheckRejectsImmutableStateWrites(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 state CounterState:
     const seed: Int = 1
@@ -4269,6 +4421,7 @@ view CounterView(state: CounterState):
 }
 
 func TestUICheckRequiresAtLeastOneCommandPerView(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 state CounterState:
     var count: Int = 0
@@ -4279,6 +4432,7 @@ view CounterView(state: CounterState):
 }
 
 func TestUICheckRejectsReturnInsideViewCommand(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 state CounterState:
     var count: Int = 0

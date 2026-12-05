@@ -179,9 +179,13 @@ func TestGoRosterReconciliation(t *testing.T) {
 		if err != nil || !slices.Equal(patterns, canonicalGoRosterPatterns()) {
 			t.Fatalf("could not read real canonical policy: %v %v", patterns, err)
 		}
-		changed := bytes.Replace(script, []byte("      go test ./... ./compiler/... ./cli/..."),
-			[]byte("      go test ./... ./cli/..."), 1)
-		if _, err := goEnumerationPatterns(changed); err == nil || bytes.Equal(changed, script) {
+		changed := bytes.Replace(script,
+			[]byte(`go test "${go_output[@]}" ./... ./compiler/... ./cli/...`),
+			[]byte(`go test "${go_output[@]}" ./... ./cli/...`), 1)
+		if bytes.Equal(changed, script) {
+			t.Fatal("control did not change the fallback execution policy")
+		}
+		if _, err := goEnumerationPatterns(changed); err == nil {
 			t.Fatal("changed execution policy accepted despite unchanged help text")
 		}
 		checker(t, root, approved, approved, enumerated, proposed, digest(enumerated), 0,

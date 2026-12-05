@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // A catch expression was the last construct the release proofs saw as one
@@ -33,6 +35,7 @@ func risky(flag: Bool) -> Int throws ReadError:
 `
 
 func TestCatchExpressionOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -199,7 +202,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
@@ -256,6 +259,7 @@ uses alloc, mem:
 // reach an internal compiler error, which is what a carve-out that admits more
 // than its verifier can prove looks like from here.
 func TestCatchExpressionShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -335,6 +339,7 @@ uses alloc, mem:
 // the second must not, which makes the zero above an assertion rather than an
 // accident of a program that computes nothing.
 func TestCatchExpressionReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -395,7 +400,7 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				output, runErr := exec.Command(binaryPath).CombinedOutput()
+				output, runErr := testkit.NativeCombinedOutput(binaryPath)
 				if run.wantZero != (runErr == nil) {
 					t.Fatalf(
 						"%s/%s: exit error = %v, want zero exit = %t\n%s",

@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceBlockDraftsCanonicalResolvedSceneNode(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.block as block
 import lib.core.scene as scene

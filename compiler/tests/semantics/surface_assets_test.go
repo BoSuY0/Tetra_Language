@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceAssetsUseFullSHA256BoundedTransactionalCache(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.assets as assets
 

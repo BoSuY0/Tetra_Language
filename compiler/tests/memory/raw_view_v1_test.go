@@ -37,6 +37,7 @@ func rawViewSourceV1(prefix, body string) string {
 // the v2 lane, reads and writes land in the allocation, and a view that would
 // reach past the allocation's usable bytes traps with exit 2 when it is made.
 func TestRawViewOverBorrowedAllocationV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -115,6 +116,7 @@ func TestRawViewOverBorrowedAllocationV1(t *testing.T) {
 // A raw view is a borrow of its allocation: it cannot be dropped, outlive
 // the allocation's release, or escape the function that owns the allocation.
 func TestRawViewBorrowBoundariesV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, prefix, body, want string
 	}{
@@ -176,6 +178,7 @@ func TestRawViewBorrowBoundariesV1(t *testing.T) {
 // The legacy lane has no raw release lifecycle, so it keeps refusing a
 // view over a borrowed raw allocation.
 func TestRawViewStaysRefusedOnLegacyLaneV1(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "raw-view-default.tetra")
 	source := rawViewSourceV1("", `

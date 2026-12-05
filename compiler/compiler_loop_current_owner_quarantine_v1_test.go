@@ -53,6 +53,7 @@ func loopCurrentOwnerFacadeCheckedV1(
 }
 
 func TestLoopCurrentOwnerFacadeRefusesBeforePreparedLoweringV1(t *testing.T) {
+	t.Parallel()
 	loopChecked := loopCurrentOwnerFacadeCheckedV1(t, loopCurrentOwnerFacadeSourceV1, false)
 	ordinary := loopCurrentOwnerFacadeCheckedV1(t, "func main() -> Int:\n    return 0\n", false)
 	state, err := memorypipeline.Build(ordinary, memorypipeline.Options{Target: "linux-x64"})
@@ -82,6 +83,7 @@ func TestLoopCurrentOwnerFacadeRefusesBeforePreparedLoweringV1(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerGenuineFacadeShortcutsRefuseV1(t *testing.T) {
+	t.Parallel()
 	checked := loopCurrentOwnerFacadeCheckedV1(t, loopCurrentOwnerFacadeSourceV1, true)
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{Target: "linux-x64"})
 	if err != nil {

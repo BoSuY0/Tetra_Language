@@ -98,6 +98,7 @@ func islandNativeRowsTraceV14(
 // the measured image use 4 KiB pages, so a 1 MiB untouched payload cannot be
 // counted as one resident 2 MiB huge page under machine load.
 func TestIslandNativeRowsV14Helper(t *testing.T) {
+	t.Parallel()
 	binary := os.Getenv(islandNativeRowsBinaryEnvV14)
 	if binary == "" {
 		t.Skip("fresh-process helper only")

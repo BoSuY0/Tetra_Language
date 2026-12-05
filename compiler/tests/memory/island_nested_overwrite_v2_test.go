@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -12,9 +11,11 @@ import (
 	"time"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandNestedNoneOverwriteV2ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -76,7 +77,7 @@ uses alloc, islands, mem:
 				}
 				for shard := 0; shard < shards; shard++ {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-					got, err := exec.CommandContext(ctx, output).CombinedOutput()
+					got, err := testkit.NativeCombinedOutputContext(ctx, output)
 					cancel()
 					if err != nil || len(got) != 0 {
 						t.Fatalf("native nested none overwrite shard %d: %v\n%s", shard, err, got)

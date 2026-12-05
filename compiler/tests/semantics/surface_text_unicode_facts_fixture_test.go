@@ -15,6 +15,7 @@ import (
 )
 
 func TestLocalUnicodeCheckerFactsTinyFrame(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native checker requires Linux x64")
 	}

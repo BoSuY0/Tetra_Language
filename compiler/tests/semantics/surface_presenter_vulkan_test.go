@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceVulkanPresenterDispatchesOneCanonicalRendererIntoTheMapping(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame
@@ -156,6 +157,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceVulkanPresenterFallsBackToExactCPUForAffineBlurredShadow(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_frame as frame

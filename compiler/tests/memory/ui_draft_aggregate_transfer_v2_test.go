@@ -55,6 +55,7 @@ var uiDraftCasesV2 = []struct{ name, body string }{
 }
 
 func TestUIDraftBorrowedAggregateTransferProofV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range uiDraftCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
 			file, err := frontend.ParseFile([]byte(uiDraftSourceV2(test.body)), "ui-draft.tetra")
@@ -107,6 +108,7 @@ func TestUIDraftBorrowedAggregateTransferProofV2(t *testing.T) {
 }
 
 func TestUIDraftBorrowedAggregateTransferNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -138,6 +140,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestUIDraftAggregateTransferNegativesV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, want string }{
 		{"ambiguous_sibling_fields", `struct Ui:
     first: []i32

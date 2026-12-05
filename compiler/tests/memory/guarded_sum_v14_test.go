@@ -148,7 +148,7 @@ func buildGuardedSumPolicyV14(t *testing.T, name, source string,
 
 func guardedSumExitV14(t *testing.T, binary string) int {
 	t.Helper()
-	err := exec.Command(binary).Run()
+	err := testkit.RunNative(binary)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -161,6 +161,7 @@ func guardedSumExitV14(t *testing.T, binary string) int {
 }
 
 func TestGuardedSumV14ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -177,6 +178,7 @@ func TestGuardedSumV14ReleasesExactly(t *testing.T) {
 }
 
 func TestGuardedSumV14DefaultSelectsV2AndMatchesLegacy(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -202,6 +204,7 @@ func TestGuardedSumV14DefaultSelectsV2AndMatchesLegacy(t *testing.T) {
 // Doubling the iterations must not grow the resident peak by more than
 // 512 KiB, under the suite's 1600000 KiB address-space cap.
 func TestGuardedSumV14FlatRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -231,6 +234,7 @@ func TestGuardedSumV14FlatRSS(t *testing.T) {
 
 // Forms that still need a proof keep their typed refusals on explicit v2.
 func TestGuardedSumV14KeepsRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, source, want string }{
 		{"payload_read_after_release", guardedSumPreludeV14 +
 			`func step(i: Int) -> Int uses alloc, mem:

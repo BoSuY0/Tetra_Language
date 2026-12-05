@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceRuntimeLoopDoesNoFrameWorkWhileIdle(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.surface_loop as loop
 

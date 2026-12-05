@@ -18,6 +18,7 @@ import (
 // releasing owners. Keep its bounded correctness coverage separate from release
 // admission. The four D3 throwing shapes must run on explicit V2.
 func TestDefaultLaneRuntimeFailuresReducedOwners(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

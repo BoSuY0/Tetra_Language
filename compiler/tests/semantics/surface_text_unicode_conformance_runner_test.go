@@ -92,7 +92,7 @@ func (suite *unicodeConformanceSuite) executable(t *testing.T) string {
 	if suite.path != "" {
 		return suite.path
 	}
-	root := filepath.Join(surfaceSceneRoot, "unicode-conformance")
+	root := filepath.Join(surfaceBatchRoot, "unicode-conformance", suite.runner)
 
 	runner := strings.NewReplacer(
 		"@STATUS@\n", unicodeConformanceStatus,

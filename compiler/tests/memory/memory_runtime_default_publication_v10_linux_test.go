@@ -13,6 +13,7 @@ import (
 )
 
 func TestMemoryRuntimeDefaultSelectionV10LateRefusalPublication(t *testing.T) {
+	t.Parallel()
 	if runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}

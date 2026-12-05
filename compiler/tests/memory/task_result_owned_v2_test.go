@@ -17,6 +17,7 @@ import (
 )
 
 func TestTaskOwnedEntryABIAndPhysicalLoweringV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		handle runtimeabi.TaskOwnedHandleV2
@@ -162,6 +163,7 @@ func main() -> Int:
 }
 
 func TestTaskOwnedResultSourceAdmissionStaysClosedV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, worker, wantDefault, wantV2 string
 	}{
@@ -213,6 +215,7 @@ func TestTaskOwnedResultSourceAdmissionStaysClosedV2(t *testing.T) {
 }
 
 func TestTaskOwnedSuccessorSourceBoundaryV2(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{
 		"task_spawn_owned_v2", "task_join_owned_v2", "task_drop_owned_v2",
 	} {
@@ -261,6 +264,7 @@ func TestTaskOwnedSuccessorSourceBoundaryV2(t *testing.T) {
 }
 
 func TestTaskOwnedResultPlanV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, result, ownership string
 		explicit                bool
@@ -305,6 +309,7 @@ func TestTaskOwnedResultPlanV2(t *testing.T) {
 }
 
 func TestTaskOwnedResultComponentV2RemainsUnselectedAndExact(t *testing.T) {
+	t.Parallel()
 	component, err := actorsrt.BuildTaskResultTransportComponentV2()
 	if err != nil {
 		t.Fatal(err)

@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceMotionSchedulerIsDeterministicInterruptibleAndReducedMotionAware(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.surface_motion as motion
 
@@ -55,6 +56,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceMotionSchedulerConsumesSceneMotionAndDrivesDirtyOnlyFrames(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface_loop as loop

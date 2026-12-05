@@ -11,6 +11,7 @@ import (
 )
 
 func TestSurfaceInspectWritesSnapshot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	packetPath := filepath.Join(dir, "surface-frame.packet")
 	hostPacketPath := filepath.Join(dir, "surface-host.packet")
@@ -99,6 +100,7 @@ func TestSurfaceInspectWritesSnapshot(t *testing.T) {
 }
 
 func TestSurfaceInspectRejectsReconstructedV1Report(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"surface", "inspect", "--report", "legacy.json"}, &stdout, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "reconstructed v1 reports are not canonical evidence") {
@@ -107,6 +109,7 @@ func TestSurfaceInspectRejectsReconstructedV1Report(t *testing.T) {
 }
 
 func TestSurfaceGoldenRoutesToCanonicalWorkflow(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"surface", "golden", "help"}, &stdout, &stderr)
 	if code != 0 || !strings.Contains(stdout.String(), "surface-golden <capture|approve|compare>") {
@@ -115,6 +118,7 @@ func TestSurfaceGoldenRoutesToCanonicalWorkflow(t *testing.T) {
 }
 
 func TestSurfaceMeasureRoutesToRawPerformanceKernel(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"surface", "measure", "--help"}, &stdout, &stderr)
 	if code != 0 || !strings.Contains(stdout.String(), "--executable") || !strings.Contains(stdout.String(), "raw") {
@@ -135,6 +139,7 @@ func TestSurfaceMeasureRoutesToRawPerformanceKernel(t *testing.T) {
 }
 
 func TestSurfaceInspectRejectsMismatchedHostPacketWithoutReplacingSnapshot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	framePath := filepath.Join(dir, "frame.packet")
 	hostPath := filepath.Join(dir, "host.packet")
@@ -165,6 +170,7 @@ func TestSurfaceInspectRejectsMismatchedHostPacketWithoutReplacingSnapshot(t *te
 }
 
 func TestSurfaceProvenanceBindsCanonicalChainAndRejectsArtifactMismatch(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	framePacket := canonicalInspectorFramePacket()
 	hostPacket := canonicalInspectorHostPacket()
@@ -334,6 +340,7 @@ func canonicalInspectorHostPacket() []byte {
 }
 
 func TestSurfaceCompileSVGWritesValidatedPathBlob(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input := filepath.Join(dir, "icon.svg")
 	output := filepath.Join(dir, "icon.pathblob")

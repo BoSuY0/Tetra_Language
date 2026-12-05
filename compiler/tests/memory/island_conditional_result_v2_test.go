@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -12,9 +11,11 @@ import (
 	"time"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandConditionalResultV2ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -173,7 +174,7 @@ uses alloc, islands, mem:
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 					defer cancel()
-					if got, err := exec.CommandContext(ctx, output).CombinedOutput(); err != nil || len(got) != 0 {
+					if got, err := testkit.NativeCombinedOutputContext(ctx, output); err != nil || len(got) != 0 {
 						t.Fatalf("native conditional result: %v\n%s", err, got)
 					}
 				})

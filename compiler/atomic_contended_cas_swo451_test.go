@@ -9,6 +9,7 @@ import (
 )
 
 func TestLocalLinuxX64AtomicContendedCAS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Fatal("local contended CAS requires Linux amd64")
 	}

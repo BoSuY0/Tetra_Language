@@ -163,6 +163,7 @@ func throwingOwnedErrorFamiliesV14() []throwingOwnedErrorFamilyV14 {
 }
 
 func TestThrowingOwnedErrorV14Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native owned error evidence requires linux-x64")
 	}
@@ -221,6 +222,7 @@ func main() -> Int:
 `
 
 func TestThrowingOwnedErrorV14TryRelayKeepsTag(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native try relay evidence requires linux-x64")
 	}
@@ -244,7 +246,7 @@ func TestThrowingOwnedErrorV14TryRelayKeepsTag(t *testing.T) {
 			); err != nil {
 				t.Fatalf("build: %v", err)
 			}
-			err = exec.Command(binary).Run()
+			err = testkit.RunNative(binary)
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 23 {
 				t.Fatalf("run = %v, want the E.b arm exit 23", err)
@@ -354,6 +356,7 @@ func throwingOwnedErrorRefusalsV14() []throwingOwnedErrorRefusalV13 {
 }
 
 func TestThrowingOwnedErrorV14Refusals(t *testing.T) {
+	t.Parallel()
 	scratch := throwingOwnedErrorScratchV13(t)
 	for _, row := range throwingOwnedErrorRefusalsV14() {
 		t.Run(row.name, func(t *testing.T) {

@@ -29,6 +29,7 @@ func loopCurrentOwnerFreshFacadeInputsV1(
 }
 
 func TestLoopCurrentOwnerFreshFacadeOutputFenceV1(t *testing.T) {
+	t.Parallel()
 	checked := loopCurrentOwnerFacadeCheckedV1(t, loopCurrentOwnerFacadeSourceV1, true)
 	state, err := buildMemoryStateForTarget(checked, "linux-x64", BuildOptions{
 		MemoryRuntimePolicy: MemoryRuntimeV2,
@@ -73,6 +74,7 @@ func TestLoopCurrentOwnerFreshFacadeOutputFenceV1(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerFreshFacadeFinalV1(t *testing.T) {
+	t.Parallel()
 	heldFirst := strings.Replace(loopCurrentOwnerFacadeSourceV1,
 		"    case empty\n    case held(island)",
 		"    case held(island)\n    case empty", 1)
@@ -115,6 +117,7 @@ func TestLoopCurrentOwnerFreshFacadeFinalV1(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerFreshFacadeRefusalsV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		edit     func(*memorypipeline.State, *BuildOptions)
@@ -208,6 +211,7 @@ func TestLoopCurrentOwnerFreshFacadeRefusalsV1(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerFreshFacadePolicyOriginV1(t *testing.T) {
+	t.Parallel()
 	checked := loopCurrentOwnerFacadeCheckedV1(t, loopCurrentOwnerFacadeSourceV1, true)
 	if err := requireExplicitLoopCurrentOwnerPolicyV1(checked, false); err == nil ||
 		!strings.Contains(err.Error(), "explicit MemoryRuntimeV2 policy") {
@@ -224,6 +228,7 @@ func TestLoopCurrentOwnerFreshFacadePolicyOriginV1(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerFreshFacadeOrdinaryNoRowV1(t *testing.T) {
+	t.Parallel()
 	checked := loopCurrentOwnerFacadeCheckedV1(t,
 		"func main() -> Int:\n    return 0\n", true)
 	opt := BuildOptions{MemoryRuntimePolicy: MemoryRuntimeV2,

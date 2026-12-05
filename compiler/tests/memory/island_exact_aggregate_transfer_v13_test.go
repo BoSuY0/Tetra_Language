@@ -95,6 +95,7 @@ func main() -> Int uses alloc, islands, mem:
 `
 
 func TestIslandExactAggregateTransferNativeV13(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

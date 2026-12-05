@@ -30,6 +30,7 @@ func choose(which: Int) -> R uses alloc, mem:
 // An enum or supported optional local on the canonical lane owns the leaves
 // of the case it was built with. Each shape builds and runs on the v2 lane.
 func TestSumReleaseRunsOnV2LaneV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -183,6 +184,7 @@ func main() -> Int uses alloc, mem:
 // These rows invoke every owning and non-owning runtime arm through each
 // supported terminal action.
 func TestCalledSumReleaseRunsOnV2LaneV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -264,6 +266,7 @@ func main() -> Int uses alloc, mem:
 // added to the canonical lane. Implicit inspection and scope exit still run;
 // explicit ownership operations and pattern consumption stay refused.
 func TestCalledSumReleaseDefaultLaneVerdictsV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -349,6 +352,7 @@ func main() -> Int uses alloc, mem:
 // payloads that it touches, through each way a sum leaf is born, moved and
 // released; the peak resident set stays bounded only if all of them return.
 func TestSumReleaseReturnsEveryLeafV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -394,6 +398,7 @@ func main() -> Int uses alloc, mem:
 // bounded resident peak therefore proves that runtime-arm guards select one
 // release and that no owning arm is silently skipped.
 func TestCalledSumReleaseReturnsEveryRuntimeArmV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -478,6 +483,7 @@ func buildSumReleaseErrorV1(t *testing.T, name, source string, v2 bool) error {
 // A sum is released at most once, only by the frame that owns it, and a
 // moved sum no longer owns the leaves it handed over.
 func TestSumReleaseBoundariesV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, want string }{
 		{"called_enum_double_drop", calledSumReleaseV1 + `func main() -> Int uses alloc, mem:
     let r: R = choose(1)
@@ -582,6 +588,7 @@ func main() -> Int uses alloc, mem:
 // The legacy lane has no sum release lifecycle and keeps refusing a whole
 // drop of an enum or optional.
 func TestSumDropStaysRefusedOnLegacyLaneV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, want string }{
 		{"enum", sumReleasePacketV1 + `func main() -> Int uses alloc, mem:
     let p: Packet = Packet.bytes(make_u8(2))

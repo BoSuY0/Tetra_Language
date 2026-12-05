@@ -3,6 +3,7 @@ package memory
 import (
 	"fmt"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -147,6 +148,7 @@ func throwingOwnedErrorScalarBirthsV14(
 }
 
 func TestThrowingOwnedErrorScalarThrowV14Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native scalar throw evidence requires linux-x64")
 	}
@@ -154,26 +156,27 @@ func TestThrowingOwnedErrorScalarThrowV14Native(t *testing.T) {
 	for _, family := range throwingOwnedErrorScalarFamiliesV14() {
 		for _, fail := range []bool{false, true} {
 			for _, v2 := range []bool{false, true} {
-				var firstPeak int64
-				for _, iterations := range []int{1000, 2000} {
-					name := fmt.Sprintf(
-						"%s/fail-%t/v2-%t/%d", family.name, fail, v2, iterations,
-					)
-					t.Run(name, func(t *testing.T) {
-						binary := throwingOwnedErrorBuildV14(t, scratch, family.name,
-							throwingOwnedErrorScalarSourceV14(family, iterations, fail), v2)
-						want := throwingOwnedErrorScalarBirthsV14(family, iterations, fail)
-						peak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, binary, want)
-						t.Logf("births=releases=%d peak=%d KiB", want, peak)
-						if iterations == 1000 {
-							firstPeak = peak
-							return
-						}
-						if growth := peak - firstPeak; firstPeak > 0 && growth > 512 {
-							t.Fatalf("exact RSS grew: 1000=%d 2000=%d KiB", firstPeak, peak)
-						}
-					})
-				}
+				name := fmt.Sprintf("%s/fail-%t/v2-%t", family.name, fail, v2)
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					var firstPeak int64
+					for _, iterations := range []int{1000, 2000} {
+						t.Run(strconv.Itoa(iterations), func(t *testing.T) {
+							binary := throwingOwnedErrorBuildV14(t, scratch, family.name,
+								throwingOwnedErrorScalarSourceV14(family, iterations, fail), v2)
+							want := throwingOwnedErrorScalarBirthsV14(family, iterations, fail)
+							peak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, binary, want)
+							t.Logf("births=releases=%d peak=%d KiB", want, peak)
+							if iterations == 1000 {
+								firstPeak = peak
+								return
+							}
+							if growth := peak - firstPeak; firstPeak > 0 && growth > 512 {
+								t.Fatalf("exact RSS grew: 1000=%d 2000=%d KiB", firstPeak, peak)
+							}
+						})
+					}
+				})
 			}
 		}
 	}

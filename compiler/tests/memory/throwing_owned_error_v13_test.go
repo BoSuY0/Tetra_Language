@@ -139,6 +139,7 @@ func throwingOwnedErrorScratchV13(t *testing.T) string {
 }
 
 func TestThrowingOwnedErrorV13Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native owned error evidence requires linux-x64")
 	}
@@ -273,6 +274,7 @@ func throwingOwnedErrorRelayRefusalV13(name, body string) throwingOwnedErrorRefu
 }
 
 func TestThrowingOwnedErrorV13Refusals(t *testing.T) {
+	t.Parallel()
 	scratch := throwingOwnedErrorScratchV13(t)
 	for _, row := range throwingOwnedErrorRefusalsV13() {
 		t.Run(row.name, func(t *testing.T) {

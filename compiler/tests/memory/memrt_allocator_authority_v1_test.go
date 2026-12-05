@@ -123,6 +123,7 @@ func closeOwnedDomainV2ForTest(
 func TestAllocatorAuthorityLifecycleRejectsSubstitutionAndReissuesIndependently(
 	t *testing.T,
 ) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	arena := bindOwnerArenaV2ForTest(
 		t,
@@ -233,6 +234,7 @@ func TestAllocatorAuthorityLifecycleRejectsSubstitutionAndReissuesIndependently(
 func TestAllocatorAuthorityGenerationExhaustionAndAllocatorInstancesAreIndependent(
 	t *testing.T,
 ) {
+	t.Parallel()
 	if next, ok := runtimeabi.NextMemoryAllocatorAuthorityGenerationV1(0); ok || next != 0 {
 		t.Fatalf("zero authority generation advanced to %d, %v", next, ok)
 	}

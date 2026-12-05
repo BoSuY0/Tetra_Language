@@ -6,6 +6,7 @@ import "testing"
 // the Vulkan device when one exists and keeps the device across static
 // frames. Without a device the same application renders on the CPU.
 func TestSurfaceRuntimePrefersVulkanPresenterHeadless(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.morph as morph
@@ -213,7 +214,7 @@ uses alloc, capability, mem, surface:
         return 60
     return result
 `
-	stdout, code := buildAndRunSurfaceSceneIsolated(t, src)
+	stdout, code := buildAndRunSurfaceScene(t, src)
 	switch code {
 	case 42:
 		t.Log("preferred Vulkan device presented both headless frames and held the device")

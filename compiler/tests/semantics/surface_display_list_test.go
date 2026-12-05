@@ -41,6 +41,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListBuildsOptionalTransactionalCommandOffsetIndex(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListBuildsOptionalTransactionalCommandOffsetIndex.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList command offset index mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -106,6 +107,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListImageCommandPreservesFullAssetIdentity(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListImageCommandPreservesFullAssetIdentity.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList image identity contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -228,6 +230,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListBuildsPathCommandDirectlyFromResolvedScene(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListBuildsPathCommandDirectlyFromResolvedScene.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("ResolvedScene path DisplayList contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -363,6 +366,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListBuildsCanonicalTypedCommandsFromResolvedScene(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListBuildsCanonicalTypedCommandsFromResolvedScene.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical DisplayList contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -418,6 +422,7 @@ uses alloc, mem:
 )
 
 func TestSurfaceDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode :=
 		fixtureDisplayListRejectsNoncanonicalLayerEffectsWithoutReplacingActiveList.run(t)
 	if stdout != "" || exitCode != 42 {
@@ -473,6 +478,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListPaintsStaticSceneWithUnscheduledMotionMetadata.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList static motion metadata mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -528,6 +534,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListUsesZOrderAndReappliesAncestorClips(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListUsesZOrderAndReappliesAncestorClips.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList z-order/ancestor clip mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -563,6 +570,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListCommitIsTransactionalOnCapacityFailure(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListCommitIsTransactionalOnCapacityFailure.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("transactional DisplayList contract mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -598,6 +606,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListAppliesTranslationToExactVisualBounds(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListAppliesTranslationToExactVisualBounds.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList translation bounds mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -630,6 +639,7 @@ uses alloc, mem:
 `)
 
 func TestSurfaceDisplayListAppliesAffineMatrixToExactVisualBounds(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureDisplayListAppliesAffineMatrixToExactVisualBounds.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("DisplayList affine bounds mismatch: stdout=%q exit=%d", stdout, exitCode)

@@ -247,6 +247,7 @@ func parseBidiCharacterRow(line string) (bidiCharacterCase, error) {
 }
 
 func TestUnicodeFixtureRejectsMalformedExpectations(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, row string }{
 		{"direction", "0061;bad;0;0;0"},
 		{"paragraph", "0061;0;bad;0;0"},

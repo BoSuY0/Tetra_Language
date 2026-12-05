@@ -16,6 +16,7 @@ uses alloc, islands, mem:
 `
 
 func TestDropOwnedIslandIsSafeOutsideUnsafeBlock(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -26,6 +27,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropOwnedIslandRejectsUseAfterDrop(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -37,6 +39,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropOwnedIslandRejectsDoubleDrop(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -48,6 +51,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesOwnedSliceView(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -60,6 +64,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesOwnedSliceLength(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -72,6 +77,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesAliasedOwnedSliceView(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -85,6 +91,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesConditionallyReboundOwnedSlice(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func probe(flag: Bool) -> Int
 uses alloc, islands, mem:
@@ -105,6 +112,7 @@ func main() -> Int:
 }
 
 func TestDropIslandInvalidatesFunctionValueBorrowReturnSliceAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func view(xs: borrow []u8) -> borrow []u8:
     return xs.borrow()
@@ -122,6 +130,7 @@ uses alloc, islands, mem:
 }
 
 func TestFunctionValueBorrowReturnRejectsDistinctIslandCandidates(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func choose(first: borrow []u8, second: borrow []u8) -> borrow []u8:
     return first.borrow()
@@ -142,6 +151,7 @@ uses alloc, islands, mem:
 }
 
 func TestSliceOwnerSurvivesIslandHandlePathRebind(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int
 uses alloc, islands, mem:
@@ -156,6 +166,7 @@ uses alloc, islands, mem:
 }
 
 func TestDroppingReboundNewOwnerKeepsOldSliceAlive(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int
 uses alloc, islands, mem:
@@ -172,6 +183,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesDerivedOwnedSliceView(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -185,6 +197,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesNestedAggregateSliceView(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -201,6 +214,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesNestedAggregateSliceLength(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -217,6 +231,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesImplicitOptionalSlicePayload(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -232,6 +247,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesIfLetPayloadAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -248,6 +264,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesEnumSlicePayload(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum MaybeBytes:
     case some([]u8)
@@ -269,6 +286,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesEnumMatchPayloadAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum MaybeBytes:
     case some([]u8)
@@ -292,6 +310,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesMatchExprResult(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum Choice:
     case first
@@ -313,6 +332,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesNestedFieldAssignedFromMatchExpr(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum Choice:
     case first
@@ -338,6 +358,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesCatchExprResult(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum ReadError:
     case failed
@@ -361,6 +382,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesStructBorrowReturnLeaf(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -380,6 +402,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesAggregateArgumentBorrowReturn(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -400,6 +423,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesFunctionValueAggregateArgumentBorrowReturn(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -421,6 +445,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesFunctionValueAggregateBorrowReturn(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -442,6 +467,7 @@ uses alloc, islands, mem:
 }
 
 func TestMultiLeafBorrowReturnPreservesSiblingOwnerPrecision(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Pair:
     left: []u8
@@ -466,6 +492,7 @@ uses alloc, islands, mem:
 }
 
 func TestBorrowedAggregateReturnPreservesExactSourceLeafPaths(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Pair:
     left: []u8
@@ -491,6 +518,7 @@ uses alloc, islands, mem:
 }
 
 func TestCrossModuleBorrowedAggregateReturnPreservesSourceLeafPaths(t *testing.T) {
+	t.Parallel()
 	libSource := `module lib.swap_pair
 
 pub struct Pair:
@@ -544,6 +572,7 @@ uses alloc, islands, mem:
 }
 
 func TestBorrowedEnumReturnAllowsDisjointGuardedOwnerLeaves(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 enum Choice:
     case first([]u8)
@@ -564,6 +593,7 @@ func main() -> Int:
 }
 
 func TestDropIslandInvalidatesEnumBorrowReturnPayload(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum MaybeBytes:
     case some([]u8)
@@ -588,6 +618,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesOptionalAggregateBorrowReturnPayload(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -609,6 +640,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesDirectImplicitOptionalAggregatePayload(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -627,6 +659,7 @@ uses alloc, islands, mem:
 }
 
 func TestCrossModuleOptionalAggregateBorrowReturnPreservesOwner(t *testing.T) {
+	t.Parallel()
 	libSource := `module lib.optional_views
 
 pub struct Box:
@@ -678,6 +711,7 @@ uses alloc, islands, mem:
 }
 
 func TestOptionalBorrowReturnUsesExactNonzeroParam(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func maybe(dummy: borrow []u8, xs: borrow []u8) -> borrow []u8?:
     return xs.borrow()
@@ -699,6 +733,7 @@ uses alloc, islands, mem:
 }
 
 func TestInoutCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func store(xs: consume []u8, out: inout []u8) -> Int:
     out = xs
@@ -717,6 +752,7 @@ uses alloc, islands, mem:
 }
 
 func TestInoutAggregateCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -738,6 +774,7 @@ uses alloc, islands, mem:
 }
 
 func TestInoutCallTransfersWholeAggregateOwnersWithSiblingPrecision(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Pair:
     left: []u8
@@ -765,6 +802,7 @@ uses alloc, islands, mem:
 }
 
 func TestInoutCallAppliesSliceOwnerSwapSimultaneously(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func swap(left: inout []u8, right: inout []u8) -> Int:
     let temporary: []u8 = left
@@ -786,6 +824,7 @@ uses alloc, islands, mem:
 }
 
 func TestConsumeIslandCallInvalidatesDependentSlice(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int:
     drop(isl)
@@ -802,6 +841,7 @@ uses alloc, islands, mem:
 }
 
 func TestCrossModuleConsumeIslandCallInvalidatesDependentSlice(t *testing.T) {
+	t.Parallel()
 	libSource := `module lib.dispose_island
 
 pub func dispose(isl: consume island) -> Int:
@@ -848,6 +888,7 @@ uses alloc, islands, mem:
 }
 
 func TestFunctionValueConsumeIslandCallInvalidatesDependentSlice(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int:
     drop(isl)
@@ -865,6 +906,7 @@ uses alloc, islands, mem:
 }
 
 func TestCrossModuleInoutCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
+	t.Parallel()
 	libSource := `module lib.owner_store
 
 pub func store(xs: consume []u8, out: inout []u8) -> Int:
@@ -907,6 +949,7 @@ uses alloc, islands, mem:
 }
 
 func TestCrossModuleInoutAggregateCallRejectsIslandSliceForOwnedConsume(t *testing.T) {
+	t.Parallel()
 	libSource := `module lib.aggregate_owner_store
 
 pub struct Box:
@@ -952,6 +995,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesImplicitOptionalAggregatePayload(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -971,6 +1015,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesReboundAggregateSliceField(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -990,6 +1035,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropIslandInvalidatesBorrowedReturnSliceAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func view(xs: borrow []u8) -> borrow []u8:
     return xs.borrow()
@@ -1006,6 +1052,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropAggregateFieldKeepsUnrelatedSiblingUsable(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Box:
     isl: island
@@ -1020,6 +1067,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropAggregateFieldRejectsWholeUseUntilRebuilt(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     isl: island
@@ -1037,6 +1085,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropOwnedIslandRvalueIsSafe(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, dropIslandFactory+`
 func main() -> Int
 uses alloc, islands, mem:
@@ -1046,6 +1095,7 @@ uses alloc, islands, mem:
 }
 
 func TestDropConsumeIslandParameterIsSafe(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func dispose(isl: consume island) -> Int:
     drop(isl)
@@ -1057,6 +1107,7 @@ func main() -> Int:
 }
 
 func TestDropDefaultIslandParameterIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: island) -> Int:
     drop(isl)
@@ -1068,6 +1119,7 @@ func main() -> Int:
 }
 
 func TestDropAliasOfDefaultIslandParameterIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: island) -> Int:
     let alias: island = isl
@@ -1080,6 +1132,7 @@ func main() -> Int:
 }
 
 func TestDropBorrowedIslandIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: borrow island) -> Int:
     drop(isl)
@@ -1088,6 +1141,7 @@ func dispose(isl: borrow island) -> Int:
 }
 
 func TestDropAliasOfBorrowedIslandIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: borrow island) -> Int:
     let alias: island = isl
@@ -1097,6 +1151,7 @@ func dispose(isl: borrow island) -> Int:
 }
 
 func TestDropFieldOfBorrowedAggregateIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     isl: island
@@ -1111,6 +1166,7 @@ func main() -> Int:
 }
 
 func TestDropMatchOfBorrowedIslandReportsSourceParameter(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum Choice:
     case first
@@ -1131,6 +1187,7 @@ func main() -> Int:
 }
 
 func TestDropAliasOfBorrowedAggregateFieldIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     isl: island
@@ -1146,6 +1203,7 @@ func main() -> Int:
 }
 
 func TestDropFieldOfDefaultAggregateParameterIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     isl: island
@@ -1160,6 +1218,7 @@ func main() -> Int:
 }
 
 func TestDropInoutIslandIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: inout island) -> Int:
     drop(isl)
@@ -1168,6 +1227,7 @@ func dispose(isl: inout island) -> Int:
 }
 
 func TestDropFieldOfInoutAggregateIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 struct Box:
     isl: island
@@ -1182,6 +1242,7 @@ func main() -> Int:
 }
 
 func TestUserDefinedDeinitIsReserved(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func deinit(value: consume island) -> Int:
     drop(value)
@@ -1193,6 +1254,7 @@ func main() -> Int:
 }
 
 func TestDropRejectsNonOwnedType(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int:
     drop(1)
@@ -1201,6 +1263,7 @@ func main() -> Int:
 }
 
 func TestDropRejectsTwoDeferredDropsOfSameOwner(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int:
     defer:
@@ -1215,6 +1278,7 @@ func main() -> Int:
 }
 
 func TestDropRejectsImmediateDropAfterDeferredDrop(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int:
     defer:
@@ -1228,6 +1292,7 @@ func main() -> Int:
 }
 
 func TestDropRejectsOverwriteOfDeferredOwner(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, dropIslandFactory+`
 func dispose(isl: consume island) -> Int
 uses alloc, islands, mem:
@@ -1243,6 +1308,7 @@ func main() -> Int:
 }
 
 func TestLegacyFreeIslandReportsDropMigration(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int
 uses islands, mem:
@@ -1255,6 +1321,7 @@ func main() -> Int:
 }
 
 func TestDropRejectsDropAfterDeferredDrop(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int
 uses islands, mem:
@@ -1269,6 +1336,7 @@ func main() -> Int:
 }
 
 func TestDropRejectsDeferredResourceUseAfterImmediateDrop(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func dispose(isl: consume island) -> Int
 uses islands, mem:

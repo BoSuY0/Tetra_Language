@@ -34,6 +34,7 @@ const (
 )
 
 func TestRawOwnershipFrozenTypesAndPublicBuiltins(t *testing.T) {
+	t.Parallel()
 	if err := semantics.ValidateMemoryLanguageSourceAPIContractV1(); err != nil {
 		t.Fatalf("source API contract: %v", err)
 	}
@@ -152,6 +153,7 @@ func main() -> Int:
 }
 
 func TestRawOwnershipCoreMemoryModuleUsesFrozenBorrowProjection(t *testing.T) {
+	t.Parallel()
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller did not resolve the test path")
@@ -190,6 +192,7 @@ func TestRawOwnershipCoreMemoryModuleUsesFrozenBorrowProjection(t *testing.T) {
 }
 
 func TestRawAllocatorRequiresUnsafeAndRejectsForbiddenStorage(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func bad(mem: cap.mem) -> raw.Allocator
 uses mem:
@@ -265,6 +268,7 @@ func main() -> Int:
 }
 
 func TestRawOwnershipRejectsGlobalActorAsyncAndTaskStorage(t *testing.T) {
+	t.Parallel()
 	for name, fixture := range map[string]struct {
 		source string
 		want   string
@@ -333,6 +337,7 @@ func main() -> Int:
 }
 
 func TestRawFreeResultCannotEscapeOrBeIgnored(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func release(allocation: consume raw.Allocation, mem: cap.mem) -> raw.FreeResult
 uses mem:
@@ -430,6 +435,7 @@ func main() -> Int:
 }
 
 func TestRawFreeResultDirectMatchKeepsRejectedOwnerInTheCallFrame(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func release(allocation: consume raw.Allocation, mem: cap.mem) -> Int
 uses mem:
@@ -562,6 +568,7 @@ func main() -> Int:
 }
 
 func TestRawOwnersMoveExactlyOnceAcrossLocalsAndConsumeCalls(t *testing.T) {
+	t.Parallel()
 	for name, fixture := range map[string]struct {
 		source string
 		want   string
@@ -609,6 +616,7 @@ func main() -> Int:
 }
 
 func TestRawOwnershipRejectsInvalidLayoutBeforeLowering(t *testing.T) {
+	t.Parallel()
 	for name, layout := range map[string]string{
 		"zero bytes":         "raw.Layout(bytes: 0, alignment: 8)",
 		"negative bytes":     "raw.Layout(bytes: -1, alignment: 8)",
@@ -634,6 +642,7 @@ func main() -> Int:
 func TestRawOwnershipRejectsForeignAndInteriorPointerAdoptionBeforeLowering(
 	t *testing.T,
 ) {
+	t.Parallel()
 	for name, source := range map[string]string{
 		"foreign pointer assignment": `
 func adopt(pointer: ptr) -> raw.Allocation:
@@ -667,6 +676,7 @@ func main() -> Int:
 }
 
 func TestBorrowEscapeFromRawAllocationIsRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func leak(allocation: borrow raw.Allocation) -> ptr:
     unsafe:
@@ -705,6 +715,7 @@ func main() -> Int:
 }
 
 func TestDropRawAllocationRejectsUseAfterDropAndDoubleDrop(t *testing.T) {
+	t.Parallel()
 	for name, tail := range map[string]string{
 		"use after drop": `
     unsafe:
@@ -730,6 +741,7 @@ func main() -> Int:
 }
 
 func TestCallABIRawMemoryPLIRBindsV3AndReleaseDescriptor(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func allocator(mem: cap.mem) -> raw.Allocator
 uses mem:
@@ -892,6 +904,7 @@ func main() -> Int:
 }
 
 func TestRawAllocationCleanupCoversSynchronousBranchExits(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func branch(flag: Bool, mem: cap.mem) -> Int throws raw.AllocateError
 uses mem:
@@ -948,6 +961,7 @@ func main() -> Int:
 }
 
 func TestRawAllocationCleanupAllowsIndependentDeferActions(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func allocate_with_defer(mem: cap.mem) -> Int throws raw.AllocateError
 uses io, mem:
@@ -992,6 +1006,7 @@ func main() -> Int:
 }
 
 func TestBorrowRawAllowsSynchronousMMIOOperands(t *testing.T) {
+	t.Parallel()
 	checkMemoryProgram(t, `
 func use(allocation: borrow raw.Allocation, io: cap.io) -> Int
 uses io, mmio:
@@ -1006,6 +1021,7 @@ func main() -> Int:
 }
 
 func TestBorrowRawLowersAsCallFreeLexicalProjection(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func borrow(allocation: borrow raw.Allocation) -> Int:
     unsafe:
@@ -1091,6 +1107,7 @@ func main() -> Int:
 }
 
 func TestRawAllocatorLowersAsAuthenticatedCallFreeBindingCopy(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func allocator(mem: cap.mem) -> raw.Allocator
 uses mem:
@@ -1153,6 +1170,7 @@ func main() -> Int:
 }
 
 func TestRawProviderExecutionUsesDedicatedV1023IIR(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func release(allocation: consume raw.Allocation, mem: cap.mem) -> Int
 uses mem:
@@ -1198,6 +1216,7 @@ func main() -> Int:
 }
 
 func TestRawSignatureOnlyObjectKeepsMemoryABIIdentity(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func relay(allocation: consume raw.Allocation) -> raw.Allocation:
     return allocation
@@ -1253,6 +1272,7 @@ func main() -> Int:
 }
 
 func TestCallABIRawMemoryT4RoundTripPreservesOwnerAndReleaseIdentity(t *testing.T) {
+	t.Parallel()
 	file, err := compiler.ParseFile([]byte(`
 module lib.rawmem
 
@@ -1306,6 +1326,7 @@ uses mem:
 }
 
 func TestRawOwnershipReleaseDescriptorsAreClosedAndExact(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func inspect(allocator: consume raw.Allocator, allocation: consume raw.Allocation) -> Int:
     drop(allocation)
@@ -1361,6 +1382,7 @@ func main() -> Int:
 }
 
 func TestRawOwnershipImplicitCFGCleanupUsesExactReleaseDescriptors(t *testing.T) {
+	t.Parallel()
 	checked := checkMemoryProgram(t, `
 func cleanup_allocator(mem: cap.mem) -> Int
 uses mem:
@@ -1521,6 +1543,7 @@ func main() -> Int:
 }
 
 func TestStaleMemoryABIRequirementsUseExactFrozenDigests(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.DeriveObjectRequirementsV1("linux-x64", []ir.IRFunc{{
 		Name:              "uses_memory",
 		RequiresMemDomain: true,

@@ -57,6 +57,7 @@ func requireCheckFileOK(t *testing.T, src string) {
 }
 
 func TestAsyncParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 async func answer() -> Int:
     return 42
@@ -88,6 +89,7 @@ func main() -> Int:
 }
 
 func TestAsyncUnsupportedTargetAdaptersRejectSynchronousFallback(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 async func worker(value: Int) -> Int:
     return value
@@ -154,6 +156,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectAwaitOutsideAsync(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 async func answer() -> Int:
     return 42
@@ -175,6 +178,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBareAsyncCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 async func answer() -> Int:
     return 42
@@ -199,6 +203,7 @@ func main() -> Int:
 }
 
 func TestAsyncTypedErrorPropagationTryAwaitCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum AsyncErr:
     case failed
@@ -226,6 +231,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitReturn(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -242,6 +248,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitInterproceduralReturn(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -261,6 +268,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaAwaitGlobalAssign(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -280,6 +288,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitGlobalAssign(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -301,6 +310,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaTryAwaitAggregateOptionalGlobalAssign(
 	t *testing.T,
 ) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -323,6 +333,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitGlobalFieldAssign(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -346,6 +357,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitStructFieldGlobalAssign(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -368,6 +380,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitOptionalGlobalAssign(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -387,6 +400,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaTryAwaitMatchOptionalGlobalAssign(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -410,6 +424,7 @@ func main() -> Int:
 }
 
 func TestAsyncTypedErrorBoundaryRejectsAwaitTryForm(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -426,6 +441,7 @@ func main() -> Int:
 }
 
 func TestTaskSpawnJoinCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int:
     return 42
@@ -449,6 +465,7 @@ uses runtime:
 }
 
 func TestTaskSmokeExampleBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -466,6 +483,7 @@ func TestTaskSmokeExampleBuildAndRun(t *testing.T) {
 }
 
 func TestTaskSpawnRequiresRuntimeUse(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int:
     return 42
@@ -487,6 +505,7 @@ func main() -> task.i32:
 }
 
 func TestTaskSpawnRejectsInvalidTargetShape(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker(x: Int) -> Int:
     return x
@@ -512,6 +531,7 @@ uses runtime:
 }
 
 func TestTaskSpawnRejectsAsyncTarget(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 async func worker() -> Int:
     return 42
@@ -534,6 +554,7 @@ uses runtime:
 }
 
 func TestActorSpawnRejectsThrowingTarget(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum SpawnErr:
     case boom
@@ -560,6 +581,7 @@ uses actors:
 }
 
 func TestTaskSpawnRejectsThrowingTarget(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum SpawnErr:
     case boom
@@ -575,6 +597,7 @@ uses runtime:
 }
 
 func TestTaskSpawnJoinTypedErrorCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum TaskErr:
     case boom
@@ -604,6 +627,7 @@ func main() -> Int:
 }
 
 func TestTaskJoinTypedErrorRequiresTry(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum TaskErr:
     case boom
@@ -622,6 +646,7 @@ func main() -> Int:
 }
 
 func TestTaskJoinTypedErrorCatchCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum TaskErr:
     case boom
@@ -656,6 +681,7 @@ func main() -> Int:
 }
 
 func TestTaskSpawnJoinTypedPayloadErrorTryCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum TaskErr:
     case boom(Int)
@@ -686,6 +712,7 @@ func main() -> Int:
 }
 
 func TestTaskSpawnJoinTypedPayloadErrorCatchBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -717,6 +744,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupRejectsThrowingTarget(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum SpawnErr:
     case boom
@@ -733,6 +761,7 @@ uses runtime:
 }
 
 func TestTaskSpawnRejectsMutableGlobalTarget(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 var g: Int
 
@@ -748,6 +777,7 @@ uses runtime:
 }
 
 func TestActorSpawnRejectsMutableGlobalTarget(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 var g: Int
 
@@ -764,6 +794,7 @@ uses actors:
 }
 
 func TestTaskSpawnAllowsImmutableGlobalTarget(t *testing.T) {
+	t.Parallel()
 	requireCheckFileOK(t, `
 val g: Int = 41
 
@@ -778,6 +809,7 @@ uses runtime:
 }
 
 func TestTaskGroupsTypedHandlesAndJoinResultCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int:
     return 42
@@ -804,6 +836,7 @@ uses runtime:
 }
 
 func TestTaskGroupCancelAllowsTypedErrorResult(t *testing.T) {
+	t.Parallel()
 	requireCheckFileOK(t, `
 func worker() -> Int:
     return 99
@@ -822,6 +855,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedPayloadErrorSuccessBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -856,6 +890,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedPayloadErrorCatchBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -888,6 +923,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedPayloadCancelBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -921,6 +957,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedRejectsSpawnAfterClose(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum GroupErr:
     case stopped
@@ -938,6 +975,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedRejectsMaybeClosedAfterControlFlowMerge(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum GroupErr:
     case stopped
@@ -956,6 +994,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedRejectsOptionalPayloadAliasAfterClose(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum GroupErr:
     case stopped
@@ -976,6 +1015,7 @@ uses runtime:
 }
 
 func TestTaskSpawnGroupTypedRejectsMutableGlobalTarget(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 enum GroupErr:
     case stopped
@@ -999,6 +1039,7 @@ uses runtime:
 // ---- async_borrow_lifetime_test.go ----
 
 func TestAsyncBorrowLifetimeAllowsPreAwaitLocalUse(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 async func ready() -> Int:
     return 1
@@ -1015,6 +1056,7 @@ func main() -> Int:
 }
 
 func TestAsyncBorrowLifetimeRejectsPostAwaitLocalUse(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1030,6 +1072,7 @@ func main() -> Int:
 }
 
 func TestAsyncBorrowLifetimeRejectsPostTryAwaitLocalUse(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -1048,6 +1091,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsBorrowedPointerAliasAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1064,6 +1108,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsBorrowedStructFieldAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct Holder:
     item: ptr
@@ -1083,6 +1128,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsNestedBorrowedStructFieldAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct Inner:
     item: ptr
@@ -1105,6 +1151,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsOptionalBorrowedPayloadAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1123,6 +1170,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsEnumBorrowedPayloadAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 enum MaybePtr:
     case some(ptr)
@@ -1147,6 +1195,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryJoinRejectsAwaitedBranchBorrowedAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1164,6 +1213,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryJoinRejectsElseBranchAwaitBorrowedAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1183,6 +1233,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryLoopRejectsBorrowedAliasAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1202,6 +1253,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsInoutAliasAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1218,6 +1270,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryNestedAwaitRejectsBorrowedAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func first() -> Int:
     return 1
@@ -1238,6 +1291,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryTryAwaitRejectsBorrowedAlias(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 enum AsyncErr:
     case failed
@@ -1257,6 +1311,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryUnreachableAwaitDoesNotInvalidate(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 async func ready() -> Int:
     return 1
@@ -1274,6 +1329,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryAllowsOwnedScalarAndCopiesAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 async func ready() -> Int:
     return 1
@@ -1292,6 +1348,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryAllowsSafeImmutableCallableSnapshot(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 async func ready() -> Int:
     return 1
@@ -1309,6 +1366,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsCallableMutableCaptureAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1328,6 +1386,7 @@ func main() -> Int:
 func TestAsyncAwaitBoundaryRejectsReturnedCallableBorrowedCaptureAfterAwait(
 	t *testing.T,
 ) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func identity(cb: fn(Int) -> Int) -> fn(Int) -> Int:
     return cb
@@ -1349,6 +1408,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsCallableResourceCaptureByExistingGuard(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1368,6 +1428,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryRejectsCallableBorrowedCaptureAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 async func ready() -> Int:
     return 1
@@ -1385,6 +1446,7 @@ func main() -> Int:
 }
 
 func TestAsyncAwaitBoundaryAllowsStaticFunctionSymbolAfterAwait(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 func add1(x: Int) -> Int:
     return x + 1
@@ -1405,6 +1467,7 @@ func main() -> Int:
 func TestAsyncAwaitBoundaryRejectsAwaitedBorrowedReturnSourceAndImportedInterface(
 	t *testing.T,
 ) {
+	t.Parallel()
 	libSource := `module lib.await_boundary
 
 pub async func view(xs: borrow []u8) -> borrow []u8:
@@ -1454,6 +1517,7 @@ func main() -> Int:
 // ---- async_inout_ownership_test.go ----
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitInoutAssignment(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_inout_base.t4": `module lib.ownership_async_inout_base
 
@@ -1484,6 +1548,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitInoutAssignment(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_inout_base_await.t4": `module lib.ownership_async_inout_base_await
 
@@ -1511,6 +1576,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitCallbackInout(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_callback_base_await.t4": `module lib.ownership_async_callback_base_await
 
@@ -1543,6 +1609,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayAwaitEnumPayloadCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_relay_base_await.t4": `module lib.ownership_async_relay_base_await
 
@@ -1583,6 +1650,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitEnumPayloadCallbackInoutWithThrows(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_relay_base_throws_" +
 			"await.t4"): (("module lib.ownership_async_relay_base_" +
@@ -1616,6 +1684,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitOptionalEnumPayloadCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_relay_optional_pay" +
 			"load_await.t4"): (("module lib.ownership_async_relay_optio" +
@@ -1651,6 +1720,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitEnumPayloadCallbackInoutChain(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_relay_chain_base.t4": `module lib.ownership_async_relay_chain_base
 
@@ -1701,6 +1771,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitEnumPayloadCallbackInoutChain(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_relay_chain_base_n" +
 			"o_throw.t4"): (("module lib.ownership_async_relay_chain" +
@@ -1740,6 +1811,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitOptionalEnumPayloadCallbackInoutChain(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_relay_chain_option" +
 			"al_base.t4"): (("module lib.ownership_async_relay_chain" +
@@ -1782,6 +1854,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitStructFieldCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_callback_struct_await.t4": `module lib.ownership_async_callback_struct_await
 
@@ -1817,6 +1890,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitOptionalStructFieldCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_callback_struct_op" +
 			"tional_await.t4"): (("module lib.ownership_async_callback_st" +
@@ -1850,6 +1924,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitEnumPayloadCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_callback_enum_await.t4": `module lib.ownership_async_callback_enum_await
 
@@ -1890,6 +1965,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitOptionalEnumPayloadCallbackInoutChainNoThrow(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_relay_chain_option" +
 			"al_base_no_throw.t4"): (("module lib.ownership_async_relay_chain" +
@@ -1931,6 +2007,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitStructFieldCallbackInoutChain(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_callback_struct_ch" +
 			"ain_base.t4"): (("module lib.ownership_async_callback_st" +
@@ -1968,6 +2045,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitInoutAssignment(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_inout_base.t4": `module lib.ownership_async_inout_base
 
@@ -2007,6 +2085,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitStructFieldCallbackInoutChain(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_relay_struct_chain" +
 			"_base.t4"): (("module lib.ownership_async_relay_struc" +
@@ -2043,6 +2122,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitCallbackInout(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_callback_base.t4": `module lib.ownership_async_callback_base
 
@@ -2078,6 +2158,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitStructFieldCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_callback_struct.t4": `module lib.ownership_async_callback_struct
 
@@ -2116,6 +2197,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitOptionalStructFieldCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		("lib/ownership_async_callback_struct_op" +
 			"tional.t4"): (("module lib.ownership_async_callback_st" +
@@ -2150,6 +2232,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitEnumPayloadCallbackInout(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_callback_enum.t4": `module lib.ownership_async_callback_enum
 
@@ -2193,6 +2276,7 @@ func main() -> Int:
 // ---- async_ownership_test.go ----
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitReturn(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async.t4": `module lib.ownership_async
 
@@ -2222,6 +2306,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleAwaitReturn(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async.t4": `module lib.ownership_async
 
@@ -2248,6 +2333,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleTryAwaitGlobalAssign(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async.t4": `module lib.ownership_async
 
@@ -2280,6 +2366,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitReturn(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2316,6 +2403,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayAwaitReturn(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2351,6 +2439,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitGlobalAssign(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2390,6 +2479,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayAwaitOptionalReturn(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2428,6 +2518,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitOptionalGlobalAssign(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2470,6 +2561,7 @@ func main() -> Int:
 }
 
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayMatchOptionalReturn(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2512,6 +2604,7 @@ func main() -> Int:
 func TestAsyncRejectBorrowedEscapeViaCrossModuleRelayTryAwaitMatchOptionalGlobalAssign(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/ownership_async_base.t4": `module lib.ownership_async_base
 
@@ -2560,6 +2653,7 @@ func main() -> Int:
 // ---- atomic_builtin_test.go ----
 
 func TestAtomicBuiltinInvalidFormsReportExplicitDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		call string
@@ -2603,6 +2697,7 @@ uses alloc, capability, mem:
 }
 
 func TestAtomicBuiltinI64AndWeakCompareExchangeSurfaceChecks(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func main() -> Int
 uses alloc, capability, mem:
@@ -2621,6 +2716,7 @@ uses alloc, capability, mem:
 // ---- borrow_copy_test.go ----
 
 func TestSliceAndStringBorrowTypeCheckWithoutAllocEffect(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func slice_len(xs: []i32) -> Int:
     let b: []i32 = xs.window(1, 2).borrow()
@@ -2636,6 +2732,7 @@ func main() -> Int:
 }
 
 func TestBuildSliceCopyCreatesIndependentOwnedStorage(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2667,6 +2764,7 @@ uses alloc, mem:
 }
 
 func TestBuildStringCopyCreatesIndependentOwnedStorage(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2695,6 +2793,7 @@ uses alloc, mem:
 }
 
 func TestBuildCopyIntoMutatesDestinationAndReturnsCount(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2726,6 +2825,7 @@ uses alloc, mem:
 }
 
 func TestBuildStringCopyIntoMutatesDestinationAndReturnsCount(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2755,6 +2855,7 @@ uses alloc, mem:
 }
 
 func TestBuildCopyIntoRejectsInsufficientDestination(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2775,6 +2876,7 @@ uses alloc, mem:
 }
 
 func TestBuildCopyIntoZeroLengthSucceedsWithoutTouchingDestination(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2801,6 +2903,7 @@ uses alloc, mem:
 }
 
 func TestBorrowedSliceAndStringEscapeDiagnostics(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func leak(xs: []i32) -> []i32:
     let b: []i32 = xs.borrow()
@@ -2820,6 +2923,7 @@ func main() -> Int:
 }
 
 func TestBorrowedSliceAndStringBorrowedReturnContracts(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func view_bytes(xs: borrow []u8) -> borrow []u8:
     return xs.window(1, 2).borrow()
@@ -2860,6 +2964,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedBorrowedReturnOwnershipContract(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Holder:
     cb: fn(borrow []u8) -> borrow []u8
@@ -2963,6 +3068,7 @@ uses alloc, mem:
 }
 
 func TestBorrowedReturnForwardingRequiresBorrowReturn(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func inner(xs: borrow []u8) -> borrow []u8:
     return xs.window(1, 2).borrow()
@@ -2987,6 +3093,7 @@ func main() -> Int:
 }
 
 func TestBorrowedReturnBranchOriginConsistency(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func choose_same(flag: Bool, xs: borrow []u8) -> borrow []u8:
     if flag:
@@ -3009,6 +3116,7 @@ func main() -> Int:
 }
 
 func TestBorrowedReturnRejectsUnsafeUnknownProvenance(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func bad(xs: []u8) -> borrow []u8
 uses capability, mem:
@@ -3022,6 +3130,7 @@ func main() -> Int:
 }
 
 func TestBorrowedAggregateEscapeDiagnostics(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct Box:
     bytes: []u8
@@ -3129,6 +3238,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV0BorrowStructOptionalLocalAndCopyEscapes(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Box:
     bytes: []u8
@@ -3169,6 +3279,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV1BorrowEnumPayloadAndGenericWrapperLocalUse(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Box<T>:
     value: T
@@ -3195,6 +3306,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV1BorrowEnumPayloadGlobalStorageRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 enum MaybeBytes:
     case some([]u8)
@@ -3210,6 +3322,7 @@ func stash(xs: borrow []u8) -> Int:
 }
 
 func TestMemoryIdealV1BorrowGenericWrapperGlobalStorageRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -3223,6 +3336,7 @@ func stash(xs: borrow []u8) -> Int:
 }
 
 func TestMemoryIdealV1BorrowEnumPayloadAndGenericWrapperCopyEscapes(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 struct Box<T>:
     value: T
@@ -3254,6 +3368,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2KnownCallbackAndFunctionTypedFieldBorrowUse(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct Sink:
     cb: fn(borrow []u8) -> Int
@@ -3274,6 +3389,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2CopyBeforeCallbackEscapeAccepted(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func takes_owned(xs: []u8) -> Int:
     return xs.len
@@ -3290,6 +3406,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2BorrowedCallbackNonBorrowParamRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func takes_owned(xs: []u8) -> Int:
     return xs.len
@@ -3304,6 +3421,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2BorrowedCallbackReturnAsOwnedRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func view(xs: borrow []u8) -> borrow []u8:
     return xs.window(0, 1).borrow()
@@ -3318,6 +3436,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2BorrowedCallbackGlobalStorageRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 var saved: []u8
 
@@ -3332,6 +3451,7 @@ func bad(xs: borrow []u8) -> Int:
 }
 
 func TestMemoryIdealV2BorrowedCallbackConsumeAndInoutRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func consume_bytes(xs: consume []u8) -> Int:
     return xs.len
@@ -3360,6 +3480,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2CallbackAliasesInoutArgumentRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func touch(dst: inout []u8, view: borrow []u8) -> Int:
     return dst.len + view.len
@@ -3373,6 +3494,7 @@ uses alloc, mem:
 }
 
 func TestMemoryIdealV2UnknownCallbackTargetConservativeRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 func apply(cb: fn(borrow []u8) -> Int, xs: borrow []u8) -> Int:
     return cb(xs)
@@ -3387,6 +3509,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV2CapturingCallbackGlobalEscapeRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 var saved: fn(Int) -> Int = add0
 
@@ -3406,6 +3529,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV3KnownStaticProtocolTargetBorrowUse(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 struct BorrowView:
     value: []u8
@@ -3429,6 +3553,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV3BorrowedInterfaceReturnAsOwnedRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct BorrowView:
     value: []u8
@@ -3452,6 +3577,7 @@ func main() -> Int:
 }
 
 func TestMemoryIdealV3BorrowedInterfaceGlobalStorageRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct BorrowView:
     value: []u8
@@ -3474,6 +3600,7 @@ func bad(xs: borrow []u8) -> Int:
 }
 
 func TestMemoryIdealV3UnknownDynamicDispatchConservativeRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct Vec2:
     x: Int
@@ -3508,6 +3635,7 @@ func main() -> Int:
 }
 
 func TestBorrowedViewGlobalStorageRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 var saved: []i32
 
@@ -3518,6 +3646,7 @@ func stash(xs: []i32) -> Int:
 }
 
 func TestBorrowedActorSendRejectedUnlessCopied(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum Msg:
     case bytes([]u8)
@@ -3569,6 +3698,7 @@ uses actors, alloc, mem:
 }
 
 func TestBorrowedTaskBoundaryTypedErrorPayloadRejected(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum TaskErr:
     case bytes([]u8)
@@ -3618,6 +3748,7 @@ uses alloc, mem, runtime:
 }
 
 func TestCopyResultMayEscapeSafely(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func owned_copy(xs: []i32) -> []i32
 uses alloc, mem:
@@ -3629,6 +3760,7 @@ func main() -> Int:
 }
 
 func TestBorrowCopyUnsupportedMemoryCallABIV3TargetsFailClosed(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []u8 = make_u8(2)
@@ -3668,6 +3800,7 @@ uses alloc, mem:
 func TestBorrowEscapeMatrixRejectsGenericBorrowAggregateGlobalFieldTarget(
 	t *testing.T,
 ) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 struct Box<T>:
     value: T
@@ -3686,6 +3819,7 @@ func stash(xs: borrow []u8) -> Int:
 func TestBorrowEscapeMatrixRejectsCrossModuleGenericBorrowAggregateGlobalFieldTarget(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/model.t4": `module lib.model
 
@@ -3717,6 +3851,7 @@ func main() -> Int:
 }
 
 func TestBorrowEscapeMatrixAllowsCopiedGenericAggregateGlobalFieldTarget(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckOK(t, `
 struct Box<T>:
     value: T
@@ -3739,6 +3874,7 @@ func main() -> Int:
 // ---- callable_borrow_escape_test.go ----
 
 func TestCallableBorrowEscapeRejectsBorrowedStringCaptureGlobalStore(t *testing.T) {
+	t.Parallel()
 	testkit.RequireFileCheckErrorContains(t, `
 var cb: fn(Int) -> Int = add0
 

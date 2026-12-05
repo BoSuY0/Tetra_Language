@@ -82,6 +82,7 @@ func buildBorrowedIslandMakeNativeV2(
 }
 
 func TestIslandBorrowedMakeV2ProductionBuild(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -127,6 +128,7 @@ func borrowedIslandMakeFreshRSSV2(t *testing.T, path string) int64 {
 }
 
 func TestIslandBorrowedMakeV2LoopRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

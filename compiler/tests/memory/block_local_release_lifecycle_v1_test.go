@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // buildBlockLocalSource compiles one program on the canonical release lane and
@@ -36,6 +38,7 @@ func buildBlockLocalSource(t *testing.T, name, source string) (string, error) {
 // without any merge-point reasoning. Both arms allocate, write, read back and
 // release; a non-zero exit means a read did not observe its own write.
 func TestBranchArmOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -61,7 +64,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(branch arm owned drop): %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("native branch arm owned allocation/drop: %v\n%s", runErr, output)
 	}
 }
@@ -70,6 +73,7 @@ uses alloc, mem:
 // released inside the innermost body of two nested loops is still confined to
 // one basic block, which is all the block-local proof needs.
 func TestNestedLoopOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -92,7 +96,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(nested loop owned drop): %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("native nested loop owned allocation/drop: %v\n%s", runErr, output)
 	}
 }
@@ -101,6 +105,7 @@ uses alloc, mem:
 // early exit cannot skip anything. The loop proof rejects the shape on its CFG
 // edges; the block-local proof does not need them.
 func TestLoopBreakAfterOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -122,7 +127,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(loop break owned drop): %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("native loop break owned allocation/drop: %v\n%s", runErr, output)
 	}
 }
@@ -197,6 +202,7 @@ uses alloc, mem:
 // because it becomes an allocation intent rather than a call, so this shape
 // must build; the call cases above prove the exception is not a hole.
 func TestBlockLocalOverlappingOwnersRunNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -220,7 +226,7 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(block-local two owners): %v", err)
 	}
-	if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+	if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 		t.Fatalf("native block-local two owners: %v\n%s", runErr, output)
 	}
 }
@@ -230,6 +236,7 @@ uses alloc, mem:
 // total, so a zero exit would mean the assertions in the tests above are
 // vacuous rather than satisfied.
 func TestBlockLocalReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -289,7 +296,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(live assertion control): %v", err)
 			}
-			if err := exec.Command(binaryPath).Run(); err == nil {
+			if err := testkit.RunNative(binaryPath); err == nil {
 				t.Fatal("control exited zero, so the totals are not live assertions")
 			}
 		})

@@ -68,6 +68,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestNamedFunctionOwnedV12NativeRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native named-function ownership evidence requires linux-x64")
 	}

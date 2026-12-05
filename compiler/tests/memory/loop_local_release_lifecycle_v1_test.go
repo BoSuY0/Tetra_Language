@@ -3,13 +3,14 @@ package memory_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	compiler "tetra_language/compiler"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // An owned allocation born and dropped inside one loop iteration returns its
@@ -18,6 +19,7 @@ import (
 // loop allocates far more than the process can hold at once: a release that
 // did not happen would exhaust the allocator instead of exiting zero.
 func TestLoopLocalOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -45,7 +47,7 @@ uses alloc, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(loop-local owned drop): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("native loop-local owned allocation/drop: %v\n%s", err, output)
 	}
 }
@@ -58,6 +60,7 @@ uses alloc, mem:
 // PLIR proof then rejects the same function, which surfaces as an internal
 // consistency error. This test admits the first and fails on the second.
 func TestLoopLocalReleaseBoundaryShapesNeverDisagree(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -152,7 +155,7 @@ uses alloc, mem:
 				compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
 			)
 			if err == nil {
-				if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+				if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 					t.Fatalf("native loop shape: %v\n%s", runErr, output)
 				}
 				return
@@ -184,6 +187,7 @@ uses alloc, mem:
 // admit calls in the window and it fails, and whoever widens it has to answer
 // for unwinding first.
 func TestLoopLocalThrowingCallInsideTheWindowStaysQuarantined(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -244,7 +248,7 @@ uses alloc, mem:
 		if err != nil {
 			return err
 		}
-		if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+		if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 			t.Fatalf("%s did not run clean: %v\n%s", name, runErr, output)
 		}
 		return nil
@@ -281,6 +285,7 @@ uses alloc, mem:
 // builds and returns zero: four iterations each store 7 and read it back, so a
 // non-zero exit means the read did not observe the write.
 func TestLoopLocalOwnedAllocationReadThenDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -311,7 +316,7 @@ uses alloc, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(loop-local read/drop): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("native loop-local read then drop: %v\n%s", err, output)
 	}
 }
@@ -321,6 +326,7 @@ uses alloc, mem:
 // releasing it; a release that did not happen, or happened once per two
 // allocations, would grow the process without bound instead of exiting zero.
 func TestLoopLocalOwnedAllocationReadThenDropDoesNotLeak(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -351,7 +357,7 @@ uses alloc, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(loop-local read/drop many): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("native loop-local read then drop at scale: %v\n%s", err, output)
 	}
 }
@@ -365,6 +371,7 @@ uses alloc, mem:
 // predicate lifted the release quarantine from a function the verifier then
 // refused, which is the internal inconsistency this lane exists to prevent.
 func TestLoopLocalOwnedAllocationEscapeShapesStayRejected(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

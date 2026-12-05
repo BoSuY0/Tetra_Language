@@ -27,6 +27,7 @@ func checkIslandReplacementSourceV2(t *testing.T, source string, explicit bool) 
 }
 
 func TestIslandReplacementViewCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, declarations, body string
 		refuse                   bool
@@ -81,6 +82,7 @@ func TestIslandReplacementViewCheckV2(t *testing.T) {
 }
 
 func TestIslandReplacementProofV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, declaration, target string }{
 		{"field", "var h: Holder = Holder(owner: core.island_new(64))", "h.owner"},
 		{"optional", "var h: island? = core.island_new(64)", "h"},
@@ -116,6 +118,7 @@ func TestIslandReplacementProofV2(t *testing.T) {
 }
 
 func TestIslandReplacementLoopCheckerV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, rootType, value string }{
 		{"bare", "island", "core.island_new(64)"},
 		{"enum", "Inner?", "Inner.held(core.island_new(64))"},
@@ -144,10 +147,12 @@ func TestIslandReplacementLoopCheckerV2(t *testing.T) {
 }
 
 func TestIslandFieldReplacementNativeV2(t *testing.T) {
+	t.Parallel()
 	testIslandDirectReplacementNativeV2(t, false)
 }
 
 func TestIslandOptionalReplacementNativeV2(t *testing.T) {
+	t.Parallel()
 	testIslandDirectReplacementNativeV2(t, true)
 }
 

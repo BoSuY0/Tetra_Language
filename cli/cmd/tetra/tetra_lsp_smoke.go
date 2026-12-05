@@ -1515,7 +1515,7 @@ type smokeListReport struct {
 	ExcludedExamples []smokeExcludedExample `json:"excluded_examples,omitempty"`
 }
 
-func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("smoke", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	target := fs.String(
@@ -1562,7 +1562,7 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 		if !ok {
 			return 2
 		}
-		return writeSmokeList(
+		return cli.writeSmokeList(
 			stdout,
 			stderr,
 			smokeCasesForTarget(*islandsDebug, tgt),
@@ -1611,7 +1611,7 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 	runWeb := false
 	var webRunner string
 	if *runBuilt && tgt.Triple == "wasm32-wasi" {
-		runner, err := discoverWASIRunner(repoRoot)
+		runner, err := cli.discoverWASIRunner(repoRoot)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
@@ -1621,7 +1621,7 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 		shouldRun = true
 	}
 	if *runBuilt && tgt.Triple == "wasm32-web" {
-		runner, err := discoverWebRunner()
+		runner, err := cli.discoverWebRunner()
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 2
@@ -1697,7 +1697,7 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 					continue
 				}
 			} else if runWeb {
-				actual, err = execWebProgramWithBrowserRunner(outPath, webRunner, io.Discard, io.Discard)
+				actual, err = cli.execWebProgramWithBrowserRunner(outPath, webRunner, io.Discard, io.Discard)
 				if err != nil {
 					caseReport.Error = "run: " + err.Error()
 					caseReport.Pass = false
@@ -1824,7 +1824,7 @@ func smokeArtifactDir(reportPath string) string {
 	return filepath.Join(filepath.Dir(reportPath), stem+"-artifacts")
 }
 
-func writeSmokeList(
+func (cli cliInvocation) writeSmokeList(
 	stdout io.Writer,
 	stderr io.Writer,
 	cases []smokeCase,
@@ -1833,7 +1833,7 @@ func writeSmokeList(
 	tgt ctarget.Target,
 ) int {
 	host, hostOK := hostTarget()
-	runSupported, _, _ := targetRunSupport(tgt, host, hostOK)
+	runSupported, _, _ := cli.targetRunSupport(tgt, host, hostOK)
 	report := smokeListReport{
 		Target:       tgt.Triple,
 		BuildOnly:    ctarget.IsBuildOnlyTarget(tgt.Triple),

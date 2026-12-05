@@ -2,7 +2,6 @@ package memory_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -168,13 +167,14 @@ func closureCaptureCollectionBuildV18(t *testing.T, step string, iterations int,
 // nothing stays live, and the exact fresh-process peak does not grow from
 // 1000 to 20000 iterations.
 func TestClosureCaptureCollectionV18Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native closure collection evidence requires linux-x64")
 	}
 	for _, row := range closureCaptureCollectionRowsV18 {
 		t.Run(row.name, func(t *testing.T) {
 			auto := closureCaptureCollectionBuildV18(t, row.step, 1000, false)
-			if output, err := exec.Command(auto).CombinedOutput(); err != nil ||
+			if output, err := testkit.NativeCombinedOutput(auto); err != nil ||
 				len(output) != 0 {
 				t.Fatalf("default result: error=%v output=%q", err, output)
 			}

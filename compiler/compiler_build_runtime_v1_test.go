@@ -18,6 +18,7 @@ import (
 )
 
 func TestIslandNativeProductCannotDowngradeRuntimeTrustV2(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64", tobj.ObjectRequirementIslandBackingV1,
 	)
@@ -39,6 +40,7 @@ func TestIslandNativeProductCannotDowngradeRuntimeTrustV2(t *testing.T) {
 }
 
 func TestIslandNativeProductRequirementClosureV2(t *testing.T) {
+	t.Parallel()
 	for _, requirement := range []tobj.ObjectRequirementV1{
 		0, tobj.ObjectRequirementUsesMemoryV1,
 		tobj.ObjectRequirementKernelMemrtV1, tobj.ObjectRequirementIslandBackingV1,
@@ -57,6 +59,7 @@ func TestIslandNativeProductRequirementClosureV2(t *testing.T) {
 }
 
 func TestIslandNativeProductKernelCompanionCannotDowngradeV2(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64", tobj.ObjectRequirementKernelMemrtV1,
 	)
@@ -77,6 +80,7 @@ func TestIslandNativeProductKernelCompanionCannotDowngradeV2(t *testing.T) {
 }
 
 func TestKernelMemrtMaintenanceGeneratedRequirementAxesAreIndependent(t *testing.T) {
+	t.Parallel()
 	memoryOnly := compilerGeneratedObjectRequirementsV1(false, false, true, false)
 	if memoryOnly&tobj.ObjectRequirementKernelMemrtV1 != 0 {
 		t.Fatal("memrt-only generated object acquired the Kernel companion capability")
@@ -90,6 +94,7 @@ func TestKernelMemrtMaintenanceGeneratedRequirementAxesAreIndependent(t *testing
 }
 
 func TestKernelMemrtDynamicImportStaysOutsideStaticRuntimeTrustProduct(t *testing.T) {
+	t.Parallel()
 	withoutImport := &tobj.Object{}
 	withImport := &tobj.Object{Relocs: []tobj.Reloc{{
 		Kind: tobj.RelocImportCallRel32,
@@ -104,6 +109,7 @@ func TestKernelMemrtDynamicImportStaysOutsideStaticRuntimeTrustProduct(t *testin
 }
 
 func TestKernelMemrtDynamicImportCannotDowngradeExplicitRuntimeTrustProduct(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64",
 		tobj.ObjectRequirementKernelMemrtV1,
@@ -135,6 +141,7 @@ func TestKernelMemrtDynamicImportCannotDowngradeExplicitRuntimeTrustProduct(t *t
 }
 
 func TestKernelMemrtNativeProductUsesSealedRuntimeTrustV1(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64",
 		tobj.ObjectRequirementKernelMemrtV1,
@@ -187,6 +194,7 @@ func TestKernelMemrtNativeProductUsesSealedRuntimeTrustV1(t *testing.T) {
 }
 
 func TestKernelMemrtNativeProductPublishesMainWorkerBindingV1(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64",
 		tobj.ObjectRequirementKernelMemrtV1,

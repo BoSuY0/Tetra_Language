@@ -9,6 +9,7 @@ import (
 )
 
 func TestWASMWebIncrementalSessionReusesOnlyVerifiedUnchangedSlices(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	enginePath := filepath.Join(tmp, "engine", "render.tetra")
 	entryPath := filepath.Join(tmp, "app", "main.tetra")
@@ -111,6 +112,7 @@ func TestWASMWebIncrementalSessionReusesOnlyVerifiedUnchangedSlices(t *testing.T
 func TestLinuxX64IncrementalSessionRechecksChangedBodiesAndReusesDependencies(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	enginePath := filepath.Join(tmp, "engine", "render.tetra")
 	entryPath := filepath.Join(tmp, "app", "main.tetra")

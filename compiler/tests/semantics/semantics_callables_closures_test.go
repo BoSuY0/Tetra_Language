@@ -18,6 +18,7 @@ import (
 func TestCapturedFunctionTypedReturnNestedStructReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -65,6 +66,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnNestedStructFieldReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -110,6 +112,7 @@ func main() -> Int:
 }
 
 func TestClosureCaptureDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -218,6 +221,7 @@ func main() -> Int:
 }
 
 func TestSemanticClausesParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int
 uses budget
@@ -242,6 +246,7 @@ budget(10):
 }
 
 func TestSemanticClauseNothrowRejectsThrows(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum E:
     case bad
@@ -281,6 +286,7 @@ func hasInstrKind(fn *compiler.IRFunc, kind ir.IRInstrKind) bool {
 }
 
 func TestBudgetRuntimeChecksAreLowered(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func tick() -> Int
 uses budget
@@ -319,6 +325,7 @@ budget(4):
 }
 
 func TestBudgetFailureABIReturnAndThrowShapesAreLowered(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Pair:
     x: Int
@@ -488,6 +495,7 @@ func assertBudgetFailureTailImms(t *testing.T, fn *compiler.IRFunc, want []int32
 }
 
 func TestPrivacyConsentRuntimeChecksAreLowered(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func seal(token: consent.token) -> secret.i32
 uses privacy
@@ -524,6 +532,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedEnumParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -571,6 +580,7 @@ func main() -> Int:
 func TestFunctionTypedEnumParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -626,6 +636,7 @@ func main() -> Int:
 func TestImportedFunctionTypedEnumParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -675,6 +686,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedEnumParameterPayloadReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -727,6 +739,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedEnumParameterPayloadReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -776,6 +789,7 @@ func main() -> Int:
 func TestImportedCapturedInlineEnumPayloadReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -824,6 +838,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedInlineParameterReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -865,6 +880,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/identity.t4": `module lib.identity
 
@@ -900,6 +916,7 @@ func main() -> Int:
 func TestImportedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/identity.t4": `module lib.identity
 
@@ -940,6 +957,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterReturnedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -987,6 +1005,7 @@ func main() -> Int:
 func TestFunctionTypedParameterReturnedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1037,6 +1056,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedInlineParameterReturnedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1084,6 +1104,7 @@ func main() -> Int:
 func TestImportedCapturedParameterStructFieldReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/pack.t4": `module lib.pack
 
@@ -1125,6 +1146,7 @@ func main() -> Int:
 func TestImportedFunctionTypedParameterReturnedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/pack.t4": `module lib.pack
 
@@ -1169,6 +1191,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterReturnedNestedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1219,6 +1242,7 @@ func main() -> Int:
 func TestFunctionTypedParameterReturnedNestedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1272,6 +1296,7 @@ func main() -> Int:
 func TestCapturedInlineParamNestedStructFieldReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1322,6 +1347,7 @@ func main() -> Int:
 func TestImportedCapturedParamNestedStructFieldReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/pack.t4": `module lib.pack
 
@@ -1366,6 +1392,7 @@ func main() -> Int:
 func TestImportedFunctionTypedParameterReturnedNestedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/pack.t4": `module lib.pack
 
@@ -1414,6 +1441,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterAliasReturnedStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1462,6 +1490,7 @@ func main() -> Int:
 func TestCapturedParamFieldAliasStructFieldReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1510,6 +1539,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterReturnedEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -1562,6 +1592,7 @@ func main() -> Int:
 func TestFunctionTypedParameterReturnedEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -1617,6 +1648,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterAliasReturnedEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -1670,6 +1702,7 @@ func main() -> Int:
 func TestCapturedParamFieldAliasEnumPayloadReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1726,6 +1759,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedInlineParameterReturnedEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -1778,6 +1812,7 @@ func main() -> Int:
 func TestImportedCapturedParamEnumPayloadReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/pack.t4": `module lib.pack
 
@@ -1824,6 +1859,7 @@ func main() -> Int:
 func TestImportedFunctionTypedParameterReturnedEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/pack.t4": `module lib.pack
 
@@ -1873,6 +1909,7 @@ func main() -> Int:
 func TestCapturedParamStructFieldReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -1921,6 +1958,7 @@ func main() -> Int:
 func TestCapturedParamEnumPayloadReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -1976,6 +2014,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedReturnCallCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/maker.t4": `module lib.maker
 
@@ -2006,6 +2045,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnAliasChainCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2049,6 +2089,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnStructFieldReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2093,6 +2134,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnMutableLocalReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2134,6 +2176,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnEnumPayloadReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -2183,6 +2226,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnedStructEnumPayloadCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -2235,6 +2279,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnedEnumPayloadCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -2284,6 +2329,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedReturnedEnumPayloadCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	packSrc := []byte(`module lib.pack
 
 pub enum MaybeCallback:
@@ -2341,6 +2387,7 @@ func main() -> Int:
 func TestCapturedParamReturnEnumPayloadReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -2394,6 +2441,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnWholeStructReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2438,6 +2486,7 @@ func main() -> Int:
 func TestDirectClosureWholeStructReassignSnapshotsToGlobal(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2480,6 +2529,7 @@ func main() -> Int:
 func TestDirectClosureWholeNestedStructReassignSnapshotsToGlobal(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2523,6 +2573,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedParameterCannotEscapeIntoGlobalFunctionValue(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2564,6 +2615,7 @@ func main() -> Int:
 func TestFunctionTypedParameterLocalAliasCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2608,6 +2660,7 @@ func main() -> Int:
 func TestFunctionTypedParameterMutableLocalReassignmentCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2653,6 +2706,7 @@ func main() -> Int:
 func TestFunctionTypedParameterStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2700,6 +2754,7 @@ func main() -> Int:
 func TestFunctionTypedParameterEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum Choice:
     case some(fn(Int) -> Int)
@@ -2749,6 +2804,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2790,6 +2846,7 @@ func main() -> Int:
 func TestFunctionTypedParameterReturnCallCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2836,6 +2893,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterAliasReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2878,6 +2936,7 @@ func main() -> Int:
 func TestFunctionTypedParameterAliasReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -2925,6 +2984,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterFieldReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -2970,6 +3030,7 @@ func main() -> Int:
 func TestFunctionTypedParameterFieldReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3020,6 +3081,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterReassignedFieldReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3068,6 +3130,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterEnumPayloadReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3120,6 +3183,7 @@ func main() -> Int:
 func TestCapturedParamReassignedEnumPayloadReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3173,6 +3237,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedStructParameterFieldReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3220,6 +3285,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedStructParameterFieldReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3261,6 +3327,7 @@ func main() -> Int:
 func TestImportedCapturedInlineStructParamFieldReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3301,6 +3368,7 @@ func main() -> Int:
 func TestImportedCapturedNestedStructParamFieldReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3344,6 +3412,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedStructParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3389,6 +3458,7 @@ func main() -> Int:
 func TestFunctionTypedStructParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3442,6 +3512,7 @@ func main() -> Int:
 func TestImportedFunctionTypedStructParameterWholeReturnCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3489,6 +3560,7 @@ func main() -> Int:
 // ---- closures_global_escape_return_test.go ----
 
 func TestFullCallableGlobalEscapeRejectsMutableReturnedClosureDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -3528,6 +3600,7 @@ func main() -> Int:
 func TestFullCallableGlobalEscapeRejectsMutableReturnedStructFieldDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3575,6 +3648,7 @@ func main() -> Int:
 func TestFullCallableGlobalEscapeRejectsMutableReturnedEnumPayloadDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3627,6 +3701,7 @@ func main() -> Int:
 func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedClosureDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -3663,6 +3738,7 @@ func main() -> Int:
 func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedStructFieldDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/maker.t4": `module lib.maker
 
@@ -3706,6 +3782,7 @@ func main() -> Int:
 func TestImportedFullCallableGlobalEscapeRejectsMutableReturnedEnumPayloadDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/maker.t4": `module lib.maker
 
@@ -3754,6 +3831,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedStructFieldCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -3792,6 +3870,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedEnumPayloadCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3835,6 +3914,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedDirectClosureWholeEnumReassignmentCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -3882,6 +3962,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnCallCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -3918,6 +3999,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnLocalCanSnapshotIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -3955,6 +4037,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnCallStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -4003,6 +4086,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedReturnCallEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -4053,6 +4137,7 @@ func main() -> Int:
 func TestCapturedFunctionTypedParameterReturnLocalAliasCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -4097,6 +4182,7 @@ func main() -> Int:
 func TestCapturedParamReturnMutableLocalReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -4142,6 +4228,7 @@ func main() -> Int:
 func TestCapturedParamReturnStructFieldReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -4190,6 +4277,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedParameterReturnLocalAliasCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4228,6 +4316,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnMutableLocalReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4268,6 +4357,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedParameterReturnStructFieldCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4309,6 +4399,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnStructFieldReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4351,6 +4442,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnNestedStructFieldReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4397,6 +4489,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnWholeStructReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4439,6 +4532,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnStructValuedFieldReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4485,6 +4579,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnWholeNestedStructReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4531,6 +4626,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedParameterReturnEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4577,6 +4673,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnEnumPayloadReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4624,6 +4721,7 @@ func main() -> Int:
 func TestImportedCapturedParamReturnStructEnumPayloadReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4676,6 +4774,7 @@ func main() -> Int:
 func TestImportedCapturedFunctionTypedReturnedStructEnumPayloadCannotEscapeIntoGlobalFunctionValue(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4729,6 +4828,7 @@ func main() -> Int:
 func TestImportedCapturedImportedStructEnumPayloadReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4785,6 +4885,7 @@ func main() -> Int:
 func TestImportedCapturedStructEnumPayloadWholeStructReassignRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4839,6 +4940,7 @@ func main() -> Int:
 func TestImportedCapturedNestedStructEnumPayloadReturnRejectsGlobalEscape(
 	t *testing.T,
 ) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/callbacks.t4": `module lib.callbacks
 
@@ -4897,6 +4999,7 @@ func main() -> Int:
 // ---- closures_semantic_clauses_test.go ----
 
 func TestClosureLiteralParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let f: ptr = fn(x: Int) -> Int:
@@ -4917,6 +5020,7 @@ func main() -> Int:
 }
 
 func TestGenericClosureLiteralParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let f: ptr = fn<T>(x: T) -> T:
@@ -4938,6 +5042,7 @@ func main() -> Int:
 }
 
 func TestGenericClosureLiteralInferenceFromCallArgs(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let pick: ptr = fn<T>(x: T, y: T) -> T:
@@ -4961,6 +5066,7 @@ func main() -> Int:
 }
 
 func TestGenericClosureLiteralUnsupportedDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -5028,6 +5134,7 @@ func main() -> Int:
 }
 
 func TestClosureFunctionValueInvocationParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let f: ptr = fn(x: Int) -> Int:
@@ -5048,6 +5155,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedClosureValueParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let add1: fn(Int) -> Int = fn(x: Int) -> Int:
@@ -5068,6 +5176,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedNamedClosureSymbolParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 closure add1(x: Int) -> Int:
     return x + 1
@@ -5090,6 +5199,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedNamedFunctionSymbolParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func add1(x: Int) -> Int:
     return x + 1
@@ -5112,6 +5222,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedCallableParamParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func add1(x: Int) -> Int:
     return x + 1
@@ -5137,6 +5248,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedDirectNamedCallableParamParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func add1(x: Int) -> Int:
     return x + 1
@@ -5161,6 +5273,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedReturnSymbolBackedValueParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func add1(x: Int) -> Int:
     return x + 1
@@ -5188,6 +5301,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedClosureValueUnsupportedDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -5493,6 +5607,7 @@ func main() -> Int:
 }
 
 func TestClosureImmutableScalarCaptureParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let y: Int = 1
@@ -5519,6 +5634,7 @@ func main() -> Int:
 func TestClosureImmutableScalarCaptureLabeledDirectCallParseCheckAndLower(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let y: Int = 1
@@ -5540,6 +5656,7 @@ func main() -> Int:
 }
 
 func TestClosureImmutableScalarCaptureMixedLabeledDirectCallDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let y: Int = 1
@@ -5564,6 +5681,7 @@ func main() -> Int:
 func TestClosureImmutableScalarCaptureExplicitTypeArgsDirectCallDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let y: Int = 1
@@ -5586,6 +5704,7 @@ func main() -> Int:
 }
 
 func TestClosureImmutableStringCaptureParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let text: String = "A"
@@ -5607,6 +5726,7 @@ func main() -> Int:
 }
 
 func TestClosureImmutableStructCaptureParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Pair:
     left: Int
@@ -5634,6 +5754,7 @@ func main() -> Int:
 }
 
 func TestFunctionTypedLocalAliasesCapturedPtrClosureParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let base: Int = 1
@@ -5656,6 +5777,7 @@ func main() -> Int:
 }
 
 func TestCapturedPtrClosureAsDirectCallbackArgumentParseCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
     return cb(x)
@@ -5682,6 +5804,7 @@ func main() -> Int:
 func TestCapturedPtrClosureReturnedAsFunctionTypedValueParseCheckAndLower(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 func make() -> fn(Int) -> Int:
     let base: Int = 1
@@ -5709,6 +5832,7 @@ func main() -> Int:
 func TestFunctionTypedMutableLocalReassignsCapturedPtrClosureParseCheckAndLower(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 func add0(x: Int) -> Int:
     return x
@@ -5737,6 +5861,7 @@ func main() -> Int:
 func TestFunctionTypedStructFieldStoresCapturedPtrClosureParseCheckAndLower(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -5764,6 +5889,7 @@ func main() -> Int:
 func TestFunctionTypedEnumPayloadStoresCapturedPtrClosureParseCheckAndLower(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -5794,6 +5920,7 @@ func main() -> Int:
 }
 
 func TestCapturedPtrClosureCanSnapshotIntoGlobalFunctionValue(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -5828,6 +5955,7 @@ func main() -> Int:
 func TestFullCallableEscapedNineCaptureReturnPassesSemanticClassification(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 func make() -> fn(Int) -> Int:
     let one: Int = 1
@@ -5892,6 +6020,7 @@ func main() -> Int:
 func TestFullCallableEscapedGlobalNineCapturePassesSemanticClassification(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -5931,6 +6060,7 @@ func main() -> Int:
 }
 
 func TestFullCallableStructFieldNineCapturePassesSemanticClassification(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -5986,6 +6116,7 @@ func main() -> Int:
 }
 
 func TestFullCallableStructFieldNineCaptureLowersHandleEnvironment(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -6030,6 +6161,7 @@ func main() -> Int:
 }
 
 func TestFullCallableEnumPayloadNineCapturePassesSemanticClassification(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -6105,6 +6237,7 @@ func main() -> Int:
 }
 
 func TestFullCallableEnumPayloadNineCaptureLowersHandleEnvironment(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -6154,6 +6287,7 @@ func main() -> Int:
 }
 
 func TestFullCallableGlobalEscapeRejectsMutableCaptureDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -6190,6 +6324,7 @@ func main() -> Int:
 func TestFullCallableGlobalEscapeRejectsMutableFunctionTypedAliasDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	src := []byte(`
 var cb: fn(Int) -> Int = add0
 
@@ -6228,6 +6363,7 @@ func main() -> Int:
 }
 
 func TestFullCallableGlobalEscapeRejectsMutableStructFieldDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Holder:
     cb: fn(Int) -> Int
@@ -6267,6 +6403,7 @@ func main() -> Int:
 }
 
 func TestFullCallableGlobalEscapeRejectsMutableEnumPayloadDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MaybeCallback:
     case some(fn(Int) -> Int)
@@ -6313,6 +6450,7 @@ func main() -> Int:
 // ---- inlining_specialization_test.go ----
 
 func TestP17KnownEnumPayloadMatchFoldsAfterSCCP(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum Result:
     case ok(Int)
@@ -6381,6 +6519,7 @@ func main() -> Int:
 }
 
 func TestP17ProvenSomeOptionalMatchFoldsAfterSCCP(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     let value: Int? = 42
@@ -6456,6 +6595,7 @@ func main() -> Int:
 }
 
 func TestP17StaticExtensionCallInlinesAfterSmallPure(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6526,6 +6666,7 @@ func main() -> Int:
 }
 
 func TestP17StaticProtocolConformanceCallInlinesAfterSmallPure(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct Vec2:
     x: Int
@@ -6664,6 +6805,7 @@ func hasPassDecisionCallee(
 // ---- turbo_build_test.go ----
 
 func TestBuildDeterministicAcrossJobs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6722,6 +6864,7 @@ func TestBuildDeterministicAcrossJobs(t *testing.T) {
 }
 
 func TestConcurrentBuildsSameCache(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6788,6 +6931,7 @@ func TestConcurrentBuildsSameCache(t *testing.T) {
 }
 
 func TestBuildCacheHitNoLowering(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

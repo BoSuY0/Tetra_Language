@@ -161,6 +161,7 @@ func currentSoakThreadCPUsV15() []int {
 }
 
 func TestSoakSlotCPUOrderV15(t *testing.T) {
+	t.Parallel()
 	// Two fast two-thread cores, two slow single-thread cores, one CPU with
 	// no topology, and a fast core whose second thread is not allowed.
 	core := map[int]string{0: "0-1", 1: "0-1", 2: "2-3", 3: "2-3", 4: "4", 5: "5", 7: "7-8"}
@@ -204,6 +205,7 @@ func TestSoakSlotCPUsV15(t *testing.T) {
 }
 
 func TestSoakSlotPinRestoresV15(t *testing.T) {
+	t.Parallel()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	before := currentSoakThreadCPUsV15()

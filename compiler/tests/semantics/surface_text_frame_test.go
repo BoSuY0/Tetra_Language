@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceTextRuntimeAllocationSnapshotMeasuresShapeAndRaster(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.surface as surface
 import lib.core.text as text
@@ -65,6 +66,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceTextFrameShapesPinnedStudioIconGlyphs(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.surface as surface
 import lib.core.text as text
@@ -104,6 +106,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceTextFrameBuildsRealSceneGlyphsAndMasks(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.surface as surface

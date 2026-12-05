@@ -73,6 +73,7 @@ var aggregateResidueRowsV18 = []struct {
 // Every admitted row releases each birth once on explicit v2, selects v2 on
 // the default lane, and exits 0 like forced legacy.
 func TestAggregateResidueV18OverwriteRowsReleaseExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -118,6 +119,7 @@ func aggregateResidueRequireAdmittedV18(t *testing.T, name, source string, birth
 
 // Doubling the iterations doubles the births and keeps the peak RSS flat.
 func TestAggregateResidueV18OverwriteRowsKeepRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -150,6 +152,7 @@ func TestAggregateResidueV18OverwriteRowsKeepRSSFlat(t *testing.T) {
 // the join would need the verifier to group a root generation with a leaf
 // generation. The default lane falls back with the forced-legacy exit.
 func TestAggregateResidueV18MixedRootLeafJoinKeepsRefusal(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, body, owner string }{
 		{"root_then_leaf", `    var o: Tri = make(1)
     if i % 2 == 0:

@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // Allocate a buffer and simply let it go out of scope. No `drop`, no `free`,
@@ -27,6 +29,7 @@ import (
 // stay refused.
 
 func TestCleanupOnlyReleaseRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -286,7 +289,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
@@ -440,6 +443,7 @@ uses alloc, mem:
 // own reason. A shape that starts compiling should move up to the table above
 // with the argument that made it provable, not be deleted from here.
 func TestCleanupOnlyShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -544,6 +548,7 @@ uses alloc, mem:
 // wrong half of the pair is the same program with one digit changed, so a
 // harness that ignored the exit code would pass both.
 func TestCleanupOnlyShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -660,7 +665,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			runErr := exec.Command(binaryPath).Run()
+			runErr := testkit.RunNative(binaryPath)
 			if test.wantOK && runErr != nil {
 				t.Fatalf("%s exited non-zero: %v", test.name, runErr)
 			}

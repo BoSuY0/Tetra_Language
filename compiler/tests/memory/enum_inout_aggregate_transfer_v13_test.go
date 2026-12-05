@@ -72,6 +72,7 @@ func enumInoutSourceV13(source, iterations string) string {
 }
 
 func TestEnumInoutAggregateTransferV13ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -94,6 +95,7 @@ func TestEnumInoutAggregateTransferV13ReleasesExactly(t *testing.T) {
 }
 
 func TestEnumInoutAggregateTransferV13DefaultSelectsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -125,6 +127,7 @@ func TestEnumInoutAggregateTransferV13DefaultSelectsV2(t *testing.T) {
 // Doubling the iterations must not grow the resident peak by more than
 // 512 KiB, under the suite's 1600000 KiB address-space cap.
 func TestEnumInoutAggregateTransferV13FlatRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -156,6 +159,7 @@ func TestEnumInoutAggregateTransferV13FlatRSS(t *testing.T) {
 }
 
 func TestEnumInoutAggregateTransferV13KeepsRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, source, want string }{
 		{"inout_empty_caller", enumInoutAggregatePreludeV13 +
 			`func replace(value: inout Packet) -> Int uses alloc, mem:

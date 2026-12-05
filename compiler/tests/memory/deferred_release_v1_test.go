@@ -21,6 +21,7 @@ const deferredReleaseFillV1 = `func fill() -> []u8 uses alloc, mem:
 `
 
 func TestDeferredReleaseLifecycleV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

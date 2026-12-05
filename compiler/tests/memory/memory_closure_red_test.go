@@ -53,6 +53,7 @@ type expectedClosureRow struct {
 }
 
 func TestMemoryClosureREDRegistryIsSparseAndFailClosed(t *testing.T) {
+	t.Parallel()
 	root := filepath.Clean(filepath.Join("..", "..", ".."))
 	document := readClosureLedger(t, root)
 	if err := validateRedProjection(document); err != nil {
@@ -72,6 +73,7 @@ func TestMemoryClosureREDRegistryIsSparseAndFailClosed(t *testing.T) {
 }
 
 func TestMemoryClosureREDRejectsFalseGreenAndDenseRows(t *testing.T) {
+	t.Parallel()
 	root := filepath.Clean(filepath.Join("..", "..", ".."))
 	for name, mutate := range map[string]func(*closureLedger){
 		"false-green": func(document *closureLedger) {

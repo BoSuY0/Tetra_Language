@@ -304,6 +304,7 @@ func main() -> Int:
 }
 
 func TestOwnedStringExpressionRefusalsV10(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, diagnostic string }{
 		{"guarded_optional_none_read", `struct Box:
     text: String
@@ -377,6 +378,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestOwnedStringExpressionCheckedV10(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedStringExpressionSourcesV10 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkOwnedStringAggregateV7(test.source, true)
@@ -403,6 +405,7 @@ func TestOwnedStringExpressionCheckedV10(t *testing.T) {
 }
 
 func TestOwnedStringExpressionNativeV10(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native String expression evidence requires linux-x64")
 	}
@@ -418,6 +421,7 @@ func TestOwnedStringExpressionNativeV10(t *testing.T) {
 }
 
 func TestOwnedStringGuardedCheckedV10(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedStringGuardedSourcesV10 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkOwnedStringAggregateV7(test.source, true)
@@ -444,6 +448,7 @@ func TestOwnedStringGuardedCheckedV10(t *testing.T) {
 }
 
 func TestOwnedStringGuardedNativeV10(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native guarded String evidence requires linux-x64")
 	}
@@ -459,6 +464,7 @@ func TestOwnedStringGuardedNativeV10(t *testing.T) {
 }
 
 func TestOwnedStringArrayCheckedV10(t *testing.T) {
+	t.Parallel()
 	for _, test := range ownedStringArraySourcesV10 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkOwnedStringAggregateV7(test.source, true)
@@ -477,6 +483,7 @@ func TestOwnedStringArrayCheckedV10(t *testing.T) {
 }
 
 func TestOwnedStringArrayNativeV10(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native String array evidence requires linux-x64")
 	}
@@ -492,6 +499,7 @@ func TestOwnedStringArrayNativeV10(t *testing.T) {
 }
 
 func TestOwnedStringArrayRefusalsV10(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, source, diagnostic string }{
 		{"wrong_length", `func main() -> Int uses alloc, mem:
     let texts: [2]String = core.collection_new<String>(3)
@@ -584,6 +592,7 @@ func main() -> Int uses alloc, mem:
 `
 
 func TestOwnedStringArrayModulesV10(t *testing.T) {
+	t.Parallel()
 	entry, err := frontend.ParseFile([]byte(stringArrayEntryV10), "main.tetra")
 	if err != nil {
 		t.Fatal(err)

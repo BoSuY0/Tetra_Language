@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
@@ -35,6 +36,7 @@ import (
 // ---- actor_net_test.go ----
 
 func TestActorNetCommandHelp(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"actor-net", "--help"}, &stdout, &stderr)
 	if code != 0 {
@@ -51,6 +53,7 @@ func TestActorNetCommandHelp(t *testing.T) {
 }
 
 func TestActorNetCommandRejectsInvalidArgs(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI([]string{"actor-net", "--definitely-invalid"}, &bytes.Buffer{}, &stderr)
 	if code != 2 {
@@ -61,6 +64,7 @@ func TestActorNetCommandRejectsInvalidArgs(t *testing.T) {
 // ---- build_test.go ----
 
 func TestDefaultOutputUsesTargetExtensionAndEmitMode(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		target string
 		emit   string
@@ -85,6 +89,7 @@ func TestDefaultOutputUsesTargetExtensionAndEmitMode(t *testing.T) {
 }
 
 func TestBuildCommandJSONDiagnosticsForOptionValidation(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{
@@ -102,6 +107,7 @@ func TestBuildCommandJSONDiagnosticsForOptionValidation(t *testing.T) {
 }
 
 func TestBuildCommandWritesHashBoundReleaseManifest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input := filepath.Join(dir, "main.t4")
 	binary := filepath.Join(dir, "app")
@@ -129,6 +135,7 @@ func TestBuildCommandWritesHashBoundReleaseManifest(t *testing.T) {
 }
 
 func TestBuildManifestRejectsUnprovenExternalObjectBeforeBuild(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input := filepath.Join(dir, "main.t4")
 	binary := filepath.Join(dir, "app")
@@ -153,6 +160,7 @@ func TestBuildManifestRejectsUnprovenExternalObjectBeforeBuild(t *testing.T) {
 }
 
 func TestBuildCommandRejectsWebStudioWithoutCallABIAdapterBeforeAtomicOutput(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "Studio")
 	var stdout, stderr bytes.Buffer
@@ -308,6 +316,7 @@ func verifyStudioFrameMemoryEvidence(t *testing.T, output string) {
 }
 
 func TestApplyMemoryRuntimeV2OptionRequiresLinuxX64(t *testing.T) {
+	t.Parallel()
 	var opt compiler.BuildOptions
 	var stderr bytes.Buffer
 	if applyMemoryRuntimeV2Option(&opt, "wasm32-wasi", true, "text", &stderr) {
@@ -330,6 +339,7 @@ func TestApplyMemoryRuntimeV2OptionRequiresLinuxX64(t *testing.T) {
 }
 
 func TestBuildMemoryRuntimePolicyFlags(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name  string
 		args  []string
@@ -368,6 +378,7 @@ func TestBuildMemoryRuntimePolicyFlags(t *testing.T) {
 }
 
 func TestBuildCommandAutoMemoryRuntimeKeepsCanonicalSafetyAndLegacyOptOut(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "main.tetra")
 	writeCLIProjectFile(t, dir, "main.tetra", `
@@ -445,6 +456,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestBuildCommandMemoryRuntimeV2RunsOwnedCleanup(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -474,6 +486,7 @@ uses alloc, mem:
 }
 
 func TestBuildCommandMemoryRuntimeV2RejectsMixedAllTargetsBeforeBuild(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -487,17 +500,10 @@ func TestBuildCommandMemoryRuntimeV2RejectsMixedAllTargetsBeforeBuild(t *testing
 `)
 	writeCLIProjectFile(t, dir, "src/main.t4", "func main() -> Int:\n    return 0\n")
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(oldWD) })
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"build", "--all-targets", "--memory-runtime-v2"}, &stdout, &stderr)
+	code := invocation.run([]string{"build", "--all-targets", "--memory-runtime-v2"}, &stdout, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "build --memory-runtime-v2 requires linux-x64, got wasm32-wasi") {
 		t.Fatalf("mixed target build exit = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -507,6 +513,7 @@ func TestBuildCommandMemoryRuntimeV2RejectsMixedAllTargetsBeforeBuild(t *testing
 }
 
 func TestApplyRuntimeHeapTelemetryOptionsRequiresExplicitFlagAndLinuxX64(t *testing.T) {
+	t.Parallel()
 	var opt compiler.BuildOptions
 	if applyRuntimeHeapTelemetryOptions(
 		&opt,
@@ -556,6 +563,7 @@ type ioDiscard struct{}
 func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }
 
 func TestBuildCommandExplainFlagsWriteReports(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	outPath := filepath.Join(dir, "app")
@@ -606,6 +614,7 @@ uses alloc, mem:
 }
 
 func TestBuildCommandWASMTargetWritesWasmModule(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := strings.Join([]string{
@@ -658,6 +667,7 @@ func TestBuildCommandWASMTargetWritesWasmModule(t *testing.T) {
 }
 
 func TestBuildCommandLinuxX32AutoRuntimeWritesSelfHostELF(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "time_x32.tetra")
 	outPath := filepath.Join(dir, "time-x32")
@@ -694,6 +704,7 @@ uses runtime:
 }
 
 func TestBuildCommandUIWritesBackendSidecars(t *testing.T) {
+	t.Parallel()
 	src := `state CounterState:
     var count: Int = 0
 
@@ -755,6 +766,7 @@ func main() -> Int:
 }
 
 func TestBuildCommandWASMWebPackageOutputIsDeterministic(t *testing.T) {
+	t.Parallel()
 	src := `state CounterState:
     var count: Int = 0
 
@@ -817,6 +829,7 @@ func main() -> Int:
 }
 
 func TestBuildCommandRejectsUnsupportedDiagnosticsMode(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -848,6 +861,7 @@ func TestBuildCommandRejectsUnsupportedDiagnosticsMode(t *testing.T) {
 }
 
 func TestBuildCommandRejectsInvalidTarget(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI(
 		[]string{"build", "--target", "not-a-target", "examples/flow/flow_hello.tetra"},
@@ -868,6 +882,7 @@ func TestBuildCommandRejectsInvalidTarget(t *testing.T) {
 }
 
 func TestBuildCommandJSONDiagnosticsForInvalidTarget(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{
@@ -895,6 +910,7 @@ func TestBuildCommandJSONDiagnosticsForInvalidTarget(t *testing.T) {
 }
 
 func TestBuildCommandJSONDiagnosticsForTooManyInputs(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{"build", "--diagnostics=json", "one.tetra", "two.tetra"},
@@ -907,6 +923,7 @@ func TestBuildCommandJSONDiagnosticsForTooManyInputs(t *testing.T) {
 }
 
 func TestBuildCommandUsesDefaultInput(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -915,20 +932,11 @@ func TestBuildCommandUsesDefaultInput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.t4"), src, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 	out := filepath.Join(dir, "app")
 
 	var stdout bytes.Buffer
-	code := runCLI(
+	code := invocation.run(
 		[]string{"build", "--target", mustHostTarget(t), "-o", out},
 		&stdout,
 		&bytes.Buffer{},
@@ -942,6 +950,7 @@ func TestBuildCommandUsesDefaultInput(t *testing.T) {
 }
 
 func TestBuildCommandDiscoversCapsuleT4ProjectEntry(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -957,20 +966,12 @@ func TestBuildCommandDiscoversCapsuleT4ProjectEntry(t *testing.T) {
 `)
 	writeCLIProjectFile(t, dir, "src/main.t4", "func main() -> Int:\n    return 0\n")
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	out := filepath.Join(dir, "app")
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"build", "--target", mustHostTarget(t), "-o", out}, &stdout, &stderr)
+	args := []string{"build", "--target", mustHostTarget(t), "-o", out}
+	code := invocation.run(args, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"build exit code = %d, stdout=%q stderr=%q",
@@ -985,6 +986,7 @@ func TestBuildCommandDiscoversCapsuleT4ProjectEntry(t *testing.T) {
 }
 
 func TestBuildAndRunCommandsAcceptExplicitProjectDirectory(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -1028,6 +1030,7 @@ func TestBuildAndRunCommandsAcceptExplicitProjectDirectory(t *testing.T) {
 }
 
 func TestBuildCheckRunCommandsAcceptExplicitProjectSourceFile(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -1088,6 +1091,7 @@ func TestBuildCheckRunCommandsAcceptExplicitProjectSourceFile(t *testing.T) {
 }
 
 func TestBuildCommandUsesCapsuleInterfaceAndObjectArtifacts(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	libSrc := filepath.Join(dir, "Math", "src", "math", "core.t4")
@@ -1133,20 +1137,11 @@ func TestBuildCommandUsesCapsuleInterfaceAndObjectArtifacts(t *testing.T) {
 		"module app.main\nimport math.core as math\nfunc main() -> Int:\n    return math.add(40, 2)\n",
 	)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(filepath.Join(dir, "App")); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(filepath.Join(dir, "App"), cliDeps{})
 
 	out := filepath.Join(dir, "App", "app")
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"build", "--target", target, "-o", out}, &stdout, &stderr)
+	code := invocation.run([]string{"build", "--target", target, "-o", out}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"build exit code = %d, stdout=%q stderr=%q",
@@ -1161,6 +1156,7 @@ func TestBuildCommandUsesCapsuleInterfaceAndObjectArtifacts(t *testing.T) {
 }
 
 func TestBuildCommandArtifactsAutoRepairsStaleObject(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, target)
@@ -1195,21 +1191,12 @@ func TestBuildCommandArtifactsAutoRepairsStaleObject(t *testing.T) {
 		"module math.core\nfunc add(a: Int, b: Int) -> Int:\n    return a + b + 1\n",
 	)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(appRoot); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(appRoot, cliDeps{})
 
 	stdout.Reset()
 	stderr.Reset()
 	out := filepath.Join(appRoot, "app")
-	code = runCLI(
+	code = invocation.run(
 		[]string{"build", "--artifacts=auto", "--target", target, "-o", out},
 		&stdout,
 		&stderr,
@@ -1231,6 +1218,7 @@ func TestBuildCommandArtifactsAutoRepairsStaleObject(t *testing.T) {
 }
 
 func TestBuildCommandWASMProjectLockDoesNotRequireNativeArtifacts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, "wasm32-wasi")
 	lockPath := filepath.Join(appRoot, "Tetra.lock")
@@ -1250,20 +1238,11 @@ func TestBuildCommandWASMProjectLockDoesNotRequireNativeArtifacts(t *testing.T) 
 		)
 	}
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(appRoot); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(appRoot, cliDeps{})
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"build"}, &stdout, &stderr)
+	code = invocation.run([]string{"build"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"build exit code = %d, stdout=%q stderr=%q",
@@ -1278,6 +1257,7 @@ func TestBuildCommandWASMProjectLockDoesNotRequireNativeArtifacts(t *testing.T) 
 }
 
 func TestBuildCommandUsesCapsuleDefaultTarget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -1290,19 +1270,10 @@ func TestBuildCommandUsesCapsuleDefaultTarget(t *testing.T) {
 `)
 	writeCLIProjectFile(t, dir, "src/main.t4", "func main() -> Int:\n    return 0\n")
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"build"}, &stdout, &stderr)
+	code := invocation.run([]string{"build"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"build exit code = %d, stdout=%q stderr=%q",
@@ -1317,6 +1288,7 @@ func TestBuildCommandUsesCapsuleDefaultTarget(t *testing.T) {
 }
 
 func TestBuildCommandAllTargetsBuildsCapsuleTargets(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -1330,19 +1302,10 @@ func TestBuildCommandAllTargetsBuildsCapsuleTargets(t *testing.T) {
 `)
 	writeCLIProjectFile(t, dir, "src/main.t4", "func main() -> Int:\n    return 0\n")
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"build", "--all-targets"}, &stdout, &stderr)
+	code := invocation.run([]string{"build", "--all-targets"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"build --all-targets exit code = %d, stdout=%q stderr=%q",
@@ -1359,6 +1322,7 @@ func TestBuildCommandAllTargetsBuildsCapsuleTargets(t *testing.T) {
 }
 
 func TestBuildCommandJSONDiagnostics(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad.tetra")
 	if err := os.WriteFile(
@@ -1389,6 +1353,7 @@ func TestBuildCommandJSONDiagnostics(t *testing.T) {
 // ---- check_diagnostics_actor_transitive_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForTransitiveActorAliasUseAfterTransferCodes(t *testing.T) {
+	t.Parallel()
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_actor_transitive_alias_transfer.tetra")
@@ -1456,6 +1421,7 @@ uses actors:
 }
 
 func TestCheckCommandJSONDiagnosticsForTaskGroupCancelReturnProvenanceCodes(t *testing.T) {
+	t.Parallel()
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_group_cancel_return_provenance.tetra")
@@ -1509,6 +1475,7 @@ uses runtime:
 func TestCheckCommandJSONDiagnosticsForTaskHandleGroupOptionalPayloadJoinCloseAliasCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	t.Run("same module task-handle if-let optional-payload join", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_optional_payload_join_alias.tetra")
@@ -1619,6 +1586,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForActorEnumPayloadAliasUseAfterTransferCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_actor_enum_payload_alias_transfer.tetra")
 	src := `enum MoveMsg:
@@ -1649,6 +1617,7 @@ uses actors:
 func TestCheckCommandJSONDiagnosticsForCrossModuleActorEnumPayloadAliasUseAfterTransferCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -1690,6 +1659,7 @@ uses actors:
 }
 
 func TestCheckCommandJSONDiagnosticsForTaskStructFieldAliasUseAfterTransferCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_task_struct_field_alias_transfer.tetra")
 	src := `struct TaskBox:
@@ -1718,6 +1688,7 @@ uses runtime:
 func TestCheckCommandJSONDiagnosticsForCrossModuleTaskStructFieldAliasUseAfterTransferCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -1753,6 +1724,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForTaskEnumPayloadAliasUseAfterTransferCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_task_enum_payload_alias_transfer.tetra")
 	src := `enum TaskMsg:
@@ -1784,6 +1756,7 @@ uses runtime:
 func TestCheckCommandJSONDiagnosticsForCrossModuleTaskEnumPayloadAliasUseAfterTransferCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -1822,6 +1795,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForPrivacyConsentSafetyCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_privacy.tetra")
 	src := `func seal(token: consent.token) -> secret.i32
@@ -1841,6 +1815,7 @@ uses privacy:
 }
 
 func TestCheckCommandJSONDiagnosticsForRecursiveSecretSignaturePrivacyCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_secret_signature.tetra")
 	src := `func seal(payload: secret.i32?) -> Int:
@@ -1858,6 +1833,7 @@ func TestCheckCommandJSONDiagnosticsForRecursiveSecretSignaturePrivacyCode(t *te
 }
 
 func TestCheckCommandJSONDiagnosticsForTooManyInputs(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{"check", "--diagnostics=json", "one.tetra", "two.tetra"},
@@ -1870,6 +1846,7 @@ func TestCheckCommandJSONDiagnosticsForTooManyInputs(t *testing.T) {
 }
 
 func TestCheckCommandRejectsLocalCapsuleDependencyCycle(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "App/Capsule.t4", `capsule App:
     id "tetra://app"
@@ -1901,19 +1878,10 @@ func TestCheckCommandRejectsLocalCapsuleDependencyCycle(t *testing.T) {
 		"module math.core\nfunc add(a: Int, b: Int) -> Int:\n    return a + b\n",
 	)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(filepath.Join(dir, "App")); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(filepath.Join(dir, "App"), cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"check"}, &stdout, &stderr)
+	code := invocation.run([]string{"check"}, &stdout, &stderr)
 	if code == 0 {
 		t.Fatalf(
 			"expected check failure for dependency cycle, stdout=%q stderr=%q",
@@ -1929,6 +1897,7 @@ func TestCheckCommandRejectsLocalCapsuleDependencyCycle(t *testing.T) {
 // ---- check_diagnostics_callable_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForCallableMutableCaptureGlobalEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_callable_global_escape.tetra")
 	src := `var cb: fn(Int) -> Int = add0
@@ -1953,6 +1922,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCapturedCallableGlobalStorageCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_captured_callable_global_storage.tetra")
 	src := `struct Holder:
@@ -1985,6 +1955,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForFunctionTypedParameterGlobalStorageCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_parameter_global_storage.tetra")
 	src := `var cb: fn(Int) -> Int = add0
@@ -2013,6 +1984,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForFunctionValueUnsupportedEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_value_escape.tetra")
 	src := `func add1(x: Int) -> Int:
@@ -2036,6 +2008,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCapturingClosureRawPointerEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_capturing_closure_raw_pointer_escape.tetra")
 	src := `func choose(p: ptr) -> Int:
@@ -2054,6 +2027,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCallableResourceCaptureEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_callable_resource_capture_escape.tetra")
 	src := `struct PtrBox:
@@ -2089,6 +2063,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCallableMutableCaptureHeapEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_callable_mutable_capture_heap_escape.tetra")
 	src := `func pick() -> fn(Int) -> Int:
@@ -2119,6 +2094,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericClosureCaptureCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_generic_closure_capture.tetra")
 	src := `func main() -> Int:
@@ -2135,6 +2111,7 @@ func TestCheckCommandJSONDiagnosticsForGenericClosureCaptureCode(t *testing.T) {
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericCallbackClosureCaptureCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_generic_callback_closure_capture.tetra")
 	src := `func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -2158,6 +2135,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForFunctionTypedStorageUnsupportedCaptureCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_typed_storage_capture.tetra")
 	src := `struct PtrBox:
@@ -2182,6 +2160,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForFunctionTypedReturnUnsupportedCaptureCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_typed_return_capture.tetra")
 	src := `struct PtrBox:
@@ -2209,6 +2188,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCapturedClosureExplicitTypeArgsCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_captured_closure_explicit_type_args.tetra")
 	src := `func main() -> Int:
@@ -2228,6 +2208,7 @@ func TestCheckCommandJSONDiagnosticsForCapturedClosureExplicitTypeArgsCode(t *te
 }
 
 func TestCheckCommandJSONDiagnosticsForFunctionTypedExplicitTypeArgsCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_typed_explicit_type_args.tetra")
 	src := `func main() -> Int:
@@ -2247,6 +2228,7 @@ func TestCheckCommandJSONDiagnosticsForFunctionTypedExplicitTypeArgsCode(t *test
 }
 
 func TestCheckCommandJSONDiagnosticsForUnsupportedFunctionValueCallCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_function_value_call.tetra")
 	src := `func main() -> Int:
@@ -2264,6 +2246,7 @@ func TestCheckCommandJSONDiagnosticsForUnsupportedFunctionValueCallCode(t *testi
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericClosurePointerEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_generic_closure_pointer_escape.tetra")
 	src := `func use(p: ptr) -> Int:
@@ -2285,6 +2268,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericClosureDirectCallRequirementCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_generic_closure_direct_call_requirement.tetra")
 	src := `func main() -> Int:
@@ -2305,6 +2289,7 @@ func TestCheckCommandJSONDiagnosticsForGenericClosureDirectCallRequirementCode(t
 // ---- check_diagnostics_lifetime_borrow_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime.tetra")
 	src := `func leak(x: borrow ptr) -> ptr:
@@ -2319,6 +2304,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowFixedArrayAliasReturnEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_fixed_array_alias_return.tetra")
 	src := `func leak(x: borrow [2]Int) -> [2]Int:
@@ -2334,6 +2320,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowStringAliasReturnEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_string_alias_return.tetra")
 	src := `func leak(x: borrow str) -> str:
@@ -2353,6 +2340,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowOptionalAssignmentEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_optional_assignment.tetra")
 	src := `func leak(x: borrow ptr) -> ptr?:
@@ -2371,6 +2359,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceOptionalAssignmentEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_slice_optional_assignment.tetra")
 	src := `func leak(x: borrow []u8) -> []u8?:
@@ -2393,6 +2382,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceOptionalAssignmentCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -2463,6 +2453,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowSliceOptionalAssignmentEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -2551,6 +2542,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceStructEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -2613,6 +2605,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowSliceStructEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -2682,6 +2675,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowNestedSliceStructEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -2753,6 +2747,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowNestedSliceStructEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -2833,6 +2828,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowNestedSliceEnumPayloadEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -2910,6 +2906,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowNestedSliceEnumPayloadEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -2991,6 +2988,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowSliceEnumEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -3037,6 +3035,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowSliceEnumEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -3093,6 +3092,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForSafeViewBorrowedOwnedReturnCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_safe_view_owned_return.tetra")
 	src := `func bad(xs: borrow []u8) -> []u8:
@@ -3112,6 +3112,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForSafeViewActorBoundaryCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_safe_view_actor_boundary.tetra")
 	src := `enum Msg:
@@ -3135,6 +3136,7 @@ uses actors, alloc, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForSafeViewTaskBoundaryCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_safe_view_task_boundary.tetra")
 	src := `enum TaskErr:
@@ -3162,6 +3164,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForSafeViewAggregateHiddenBorrowCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_safe_view_aggregate_return.tetra")
 	src := `struct Box:
@@ -3186,6 +3189,7 @@ func main() -> Int:
 // ---- check_diagnostics_lifetime_global_assignment_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForBorrowedPtrOptionalGlobalAssignmentCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_optional_global.tetra")
 	src := `var leaked: ptr? = none
@@ -3208,6 +3212,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForBorrowedStringGlobalAssignmentCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_string_global.tetra")
 	src := `var leaked: str = ""
@@ -3232,6 +3237,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleBorrowedPtrOptionalGlobalAssignmentCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -3267,6 +3273,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForBorrowedPtrAggregateOptionalGlobalAssignmentCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_aggregate_optional_global.tetra")
 	src := `struct PtrBox:
@@ -3294,6 +3301,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleBorrowedPtrAggregateOptionalGlobalAssignmentCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -3335,6 +3343,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForBorrowedSliceOptionalPayloadGlobalAssignmentCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_slice_optional_payload_global.tetra")
 	src := `var leaked: []u8? = none
@@ -3361,6 +3370,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForBorrowedSliceGlobalAssignmentCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_slice_global.tetra")
 	src := `var leaked: []u8
@@ -3385,6 +3395,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleBorrowedSliceOptionalPayloadGlobalAssignmentCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -3422,6 +3433,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleBorrowedSliceGlobalAssignmentCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -3457,6 +3469,7 @@ func main() -> Int:
 // ---- check_diagnostics_lifetime_ptr_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumAliasReturnEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_alias_return.tetra")
 	src := `enum PtrMsg:
@@ -3478,6 +3491,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumAliasReturnEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -3506,6 +3520,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrAggregateReturnEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -3583,6 +3598,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrAggregateReturnEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -3671,6 +3687,7 @@ pub struct OuterBox:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -3733,6 +3750,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -3802,6 +3820,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrAggregateGlobalEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -3890,6 +3909,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrAggregateGlobalEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		modelSrc string
@@ -4004,6 +4024,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadReturnEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_payload_return.tetra")
 	src := `enum PtrMsg:
@@ -4029,6 +4050,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumPayloadReturnEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -4061,6 +4083,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadGlobalEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_payload_global.tetra")
 	src := `enum PtrMsg:
@@ -4091,6 +4114,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumGlobalEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_global.tetra")
 	src := `enum PtrMsg:
@@ -4119,6 +4143,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumPayloadGlobalEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -4160,6 +4185,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumGlobalEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -4195,6 +4221,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrEnumPayloadInoutEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_lifetime_ptr_enum_payload_inout.tetra")
 	src := `enum PtrMsg:
@@ -4225,6 +4252,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrEnumPayloadInoutEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -4264,6 +4292,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrOptionalPayloadInoutEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -4315,6 +4344,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalPayloadInoutEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -4377,6 +4407,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrOptionalPayloadGlobalEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -4432,6 +4463,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalPayloadGlobalEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -4498,6 +4530,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForLifetimeBorrowPtrOptionalPayloadReturnEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -4547,6 +4580,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalPayloadReturnEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -4607,6 +4641,7 @@ func main() -> Int:
 // ---- check_diagnostics_metadata_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForRepresentationMetadataAssignmentCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -4642,6 +4677,7 @@ uses alloc, mem:
 // ---- check_diagnostics_misc_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForSemanticError(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad.tetra")
 	if err := os.WriteFile(
@@ -4661,6 +4697,7 @@ func TestCheckCommandJSONDiagnosticsForSemanticError(t *testing.T) {
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericBorrowReturnCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -4712,6 +4749,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleGenericBorrowReturnCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -4773,6 +4811,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForProtocolImplOwnershipMismatchCodes(t *testing.T) {
+	t.Parallel()
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_protocol_impl_ownership_mismatch.tetra")
@@ -4850,6 +4889,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForImportedOwnershipBorrowSliceAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -4966,6 +5006,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForScopedIslandOptionalRegionEscapeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_scoped_island_optional_region.tetra")
 	src := `func make() -> []u8?
@@ -4990,6 +5031,7 @@ uses alloc, islands, mem:
 // ---- check_diagnostics_ownership_basic_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForOwnershipUseAfterConsumeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_ownership.tetra")
 	src := `func take(x: consume Int) -> Int:
@@ -5007,6 +5049,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForOwnershipPartialStructConsumeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_partial_struct_consume.tetra")
 	src := `struct Pair:
@@ -5031,6 +5074,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForOwnershipPartialStructCopyAfterConsumeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_partial_struct_copy_after_consume.tetra")
 	src := `struct Pair:
@@ -5053,6 +5097,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForOwnershipPartialEnumConsumeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_partial_enum_consume.tetra")
 	src := `enum PairMsg:
@@ -5085,6 +5130,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForOwnershipPartialEnumCopyAfterConsumeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_partial_enum_copy_after_consume.tetra")
 	src := `enum PairMsg:
@@ -5111,6 +5157,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModulePartialCopyAfterConsumeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		modelSrc string
@@ -5187,6 +5234,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipPartialEnumConstructorAfterConsumeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -5254,6 +5302,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModulePartialEnumConstructorAfterConsumeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		modelSrc string
@@ -5336,6 +5385,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForOwnershipOptionalPayloadConsumeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_optional_payload_consume.tetra")
 	src := `func take(raw: consume ptr) -> ptr:
@@ -5366,6 +5416,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -5455,6 +5506,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -5553,6 +5605,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -5675,6 +5728,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -5783,6 +5837,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -5920,6 +5975,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -6089,6 +6145,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -6221,6 +6278,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForCapturedFunctionTypedLocalOwnershipAliasCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -6282,6 +6340,7 @@ func main() -> Int:
 // ---- check_diagnostics_ownership_borrow_payload_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrEnumPayloadCallEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6341,6 +6400,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrEnumPayloadCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6409,6 +6469,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrOptionalPayloadOwnedCallEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_ownership_ptr_optional_payload_owned_call.tetra")
 	src := `func sink(raw: ptr) -> Int:
@@ -6437,6 +6498,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrOptionalPayloadOwnedCallEscapeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -6475,6 +6537,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -6534,6 +6597,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6592,6 +6656,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -6685,6 +6750,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6817,6 +6883,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrOptionalAssignmentConsumeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_ownership_ptr_optional_assignment_consume.tetra")
 	src := `func sink(value: consume ptr?) -> Int:
@@ -6843,6 +6910,7 @@ func main() -> Int:
 // ---- check_diagnostics_ownership_borrow_ptr_aggregate_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrAggregateCallEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6897,6 +6965,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -6960,6 +7029,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForImportedOwnershipBorrowPtrAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -7027,6 +7097,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForImportedOwnershipBorrowPtrNestedAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -7099,6 +7170,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowPtrNestedAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -7159,6 +7231,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrNestedAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sinkSrc  string
@@ -7225,6 +7298,7 @@ func main() -> Int:
 // ---- check_diagnostics_ownership_borrow_slice_call_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateCallEscapeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -7323,6 +7397,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -7434,6 +7509,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateGenericCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		typeSrc  string
@@ -7535,6 +7611,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -7651,6 +7728,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForOwnershipBorrowOptionalPtrGenericCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		callee   string
@@ -7708,6 +7786,7 @@ func main() -> Int:
 func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowOptionalPtrGenericCallEscapeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		libSrc   string
@@ -7775,6 +7854,7 @@ func main() -> Int:
 // ---- check_diagnostics_resource_actor_test.go ----
 
 func TestCheckCommandJSONDiagnosticsForLegacyIslandFreeMigrationCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "legacy_island_free.tetra")
 	src := `func dispose(isl: consume island) -> Int
@@ -7796,6 +7876,7 @@ func main() -> Int:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceUseAfterFreeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_free.tetra")
 	src := `func main() -> Int
@@ -7814,6 +7895,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceStructFieldAliasUseAfterFreeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_struct_field_alias_free.tetra")
 	src := `struct IslandBox:
@@ -7838,6 +7920,7 @@ uses alloc, islands, mem:
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceStructFieldAliasUseAfterFreeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -7869,6 +7952,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceEnumPayloadAliasUseAfterFreeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_enum_payload_alias_free.tetra")
 	src := `enum MoveMsg:
@@ -7895,6 +7979,7 @@ uses alloc, islands, mem:
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceEnumPayloadAliasUseAfterFreeCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -7933,6 +8018,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceOptionalPayloadFreeCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_optional_payload_free.tetra")
 	src := `func use(value: island?) -> Int:
@@ -7959,6 +8045,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceOptionalWrapperAliasUseAfterFreeCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -8026,6 +8113,7 @@ uses alloc, islands, mem:
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceOptionalWrapperAliasUseAfterFreeCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		libSrc string
@@ -8108,6 +8196,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceDoubleJoinCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_join.tetra")
 	src := `func worker() -> Int:
@@ -8126,6 +8215,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForTaskGroupUseAfterCloseCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_task_group_close.tetra")
 	src := `func main() -> Int
@@ -8141,6 +8231,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceAmbiguousProvenanceCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_provenance.tetra")
 	src := `struct IslandBox:
@@ -8165,6 +8256,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForIslandTransferNonLocalPayloadCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_island_transfer_payload.tetra")
 	src := `enum MoveMsg:
@@ -8186,6 +8278,7 @@ uses actors, alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForActorUseAfterTransferCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_actor_use_after_transfer.tetra")
 	src := `func worker() -> Int:
@@ -8207,6 +8300,7 @@ uses actors:
 }
 
 func TestCheckCommandJSONDiagnosticsForActorBranchConsumeReuseCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_actor_branch_consume_reuse.tetra")
 	src := `func worker() -> Int:
@@ -8233,6 +8327,7 @@ uses actors:
 }
 
 func TestCheckCommandJSONDiagnosticsForActorMatchLoopConsumeReuseCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -8300,6 +8395,7 @@ uses actors:
 }
 
 func TestCheckCommandJSONDiagnosticsForTaskUseAfterTransferCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_task_use_after_transfer.tetra")
 	src := `func worker() -> Int:
@@ -8322,6 +8418,7 @@ uses runtime:
 }
 
 func TestCheckCommandJSONDiagnosticsForActorStructFieldAliasUseAfterTransferCode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_actor_struct_field_alias_transfer.tetra")
 	src := `struct ActorBox:
@@ -8349,6 +8446,7 @@ uses actors:
 func TestCheckCommandJSONDiagnosticsForCrossModuleActorStructFieldAliasUseAfterTransferCode(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule App:
     id "tetra://app"
@@ -8389,6 +8487,7 @@ uses actors:
 func TestCheckCommandJSONDiagnosticsForGenericActorStructFieldAliasUseAfterTransferCodes(
 	t *testing.T,
 ) {
+	t.Parallel()
 	t.Run("same module", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_actor_generic_struct_field_alias_transfer.tetra")
@@ -8458,6 +8557,7 @@ uses actors:
 }
 
 func TestCheckCommandJSONDiagnosticsForGenericResourceAliasFinalizationCodes(t *testing.T) {
+	t.Parallel()
 	t.Run("same module task-handle", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_generic_struct_alias_join.tetra")
@@ -8629,6 +8729,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForTransitiveResourceAliasFinalizationCodes(t *testing.T) {
+	t.Parallel()
 	t.Run("same module task-handle", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_transitive_alias_join.tetra")
@@ -8802,6 +8903,7 @@ uses alloc, islands, mem:
 }
 
 func TestCheckCommandJSONDiagnosticsForEnumConstructorReturnResourceAliasCodes(t *testing.T) {
+	t.Parallel()
 	t.Run("same module task-handle", func(t *testing.T) {
 		dir := t.TempDir()
 		srcPath := filepath.Join(dir, "bad_task_enum_constructor_return_alias_join.tetra")
@@ -8931,6 +9033,7 @@ uses runtime:
 // ---- check_test.go ----
 
 func TestCheckCommandUsesDefaultMainT4(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(
 		filepath.Join(dir, "main.t4"),
@@ -8939,19 +9042,10 @@ func TestCheckCommandUsesDefaultMainT4(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"check"}, &stdout, &stderr)
+	code := invocation.run([]string{"check"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"check exit code = %d, stdout=%q stderr=%q",
@@ -8965,7 +9059,36 @@ func TestCheckCommandUsesDefaultMainT4(t *testing.T) {
 	}
 }
 
+func TestRunCLIWithDepsKeepsWorkDirsIndependent(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name, source string
+		exit         int
+	}{
+		{"valid", "func main() -> Int:\n    return 0\n", 0},
+		{"invalid", "func main() -> Int:\n    return missing_name\n", 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIProjectFile(t, dir, "entry.t4", row.source)
+			var stdout, stderr bytes.Buffer
+			code := runCLIWithDeps([]string{"check", "entry.t4"}, dir, cliDeps{}, &stdout, &stderr)
+			if code != row.exit {
+				t.Fatalf("exit = %d, want %d: %s%s", code, row.exit, stdout.String(), stderr.String())
+			}
+			if code == 0 && stdout.String() != "Checked: entry.t4\n" {
+				t.Fatalf("unexpected output: %q", stdout.String())
+			}
+			if code != 0 && !strings.Contains(stderr.String(), "missing_name") {
+				t.Fatalf("missing diagnostic for local file: %s", stderr.String())
+			}
+		})
+	}
+}
+
 func TestCheckCommandDiscoversCapsuleT4ProjectEntryAndSourceRoots(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -9000,19 +9123,10 @@ func TestCheckCommandDiscoversCapsuleT4ProjectEntryAndSourceRoots(t *testing.T) 
 		"module components.counter\nfunc value() -> Int:\n    return 42\n",
 	)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"check"}, &stdout, &stderr)
+	code := invocation.run([]string{"check"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"check exit code = %d, stdout=%q stderr=%q",
@@ -9027,6 +9141,7 @@ func TestCheckCommandDiscoversCapsuleT4ProjectEntryAndSourceRoots(t *testing.T) 
 }
 
 func TestCheckCommandExplicitProjectDirectoryUsesCapsuleEntry(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -9066,6 +9181,7 @@ func TestCheckCommandExplicitProjectDirectoryUsesCapsuleEntry(t *testing.T) {
 }
 
 func TestCheckCommandResolvesLocalCapsuleDependencyImport(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -9095,19 +9211,10 @@ func TestCheckCommandResolvesLocalCapsuleDependencyImport(t *testing.T) {
 		"module app.main\nimport math.core as math\nfunc main() -> Int:\n    return math.add(40, 2)\n",
 	)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(filepath.Join(dir, "App")); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(filepath.Join(dir, "App"), cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"check"}, &stdout, &stderr)
+	code := invocation.run([]string{"check"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"check exit code = %d, stdout=%q stderr=%q",
@@ -9118,6 +9225,7 @@ func TestCheckCommandResolvesLocalCapsuleDependencyImport(t *testing.T) {
 	}
 }
 func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -9176,20 +9284,11 @@ func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) 
         src
 `)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(filepath.Join(dir, "App")); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(filepath.Join(dir, "App"), cliDeps{})
 
 	stdout.Reset()
 	stderr.Reset()
-	code = runCLI([]string{"check"}, &stdout, &stderr)
+	code = invocation.run([]string{"check"}, &stdout, &stderr)
 	if code == 0 {
 		t.Fatalf(
 			"expected check failure for stale Tetra.lock, stdout=%q stderr=%q",
@@ -9207,6 +9306,7 @@ func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) 
 }
 
 func TestCheckCommandSucceedsWithoutOutputFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
@@ -9232,6 +9332,7 @@ func TestCheckCommandSucceedsWithoutOutputFile(t *testing.T) {
 }
 
 func TestTargetAwareCommandsRejectInvalidTargetConsistently(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -9275,20 +9376,12 @@ func TestTargetAwareCommandsRejectInvalidTargetConsistently(t *testing.T) {
 }
 
 func TestCheckCommandReportsMissingDefaultMain(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stderr bytes.Buffer
-	code := runCLI([]string{"check"}, &bytes.Buffer{}, &stderr)
+	code := invocation.run([]string{"check"}, &bytes.Buffer{}, &stderr)
 	if code != 1 {
 		t.Fatalf("exit code = %d, stderr=%q", code, stderr.String())
 	}
@@ -9300,6 +9393,7 @@ func TestCheckCommandReportsMissingDefaultMain(t *testing.T) {
 // ---- clean_test.go ----
 
 func TestCleanCommandRemovesCacheDirectories(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, path := range []string{".tetra_cache", "tetra_cache"} {
 		if err := os.MkdirAll(filepath.Join(dir, path, "nested"), 0o755); err != nil {
@@ -9313,19 +9407,10 @@ func TestCleanCommandRemovesCacheDirectories(t *testing.T) {
 			t.Fatalf("write cache entry: %v", err)
 		}
 	}
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout bytes.Buffer
-	code := runCLI([]string{"clean"}, &stdout, &bytes.Buffer{})
+	code := invocation.run([]string{"clean"}, &stdout, &bytes.Buffer{})
 	if code != 0 {
 		t.Fatalf("clean exit code = %d, stdout=%q", code, stdout.String())
 	}
@@ -9344,6 +9429,7 @@ func TestCleanCommandRemovesCacheDirectories(t *testing.T) {
 }
 
 func TestCleanCommandTargetRemovesOnlyRequestedTargetCache(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, path := range []string{
 		filepath.Join(".tetra_cache", "linux-x64", "entry"),
@@ -9358,19 +9444,10 @@ func TestCleanCommandTargetRemovesOnlyRequestedTargetCache(t *testing.T) {
 			t.Fatalf("write cache entry: %v", err)
 		}
 	}
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"clean", "--target", "linux-x64"}, &stdout, &stderr)
+	code := invocation.run([]string{"clean", "--target", "linux-x64"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"clean --target exit code = %d, stdout=%q stderr=%q",
@@ -9415,6 +9492,7 @@ func TestCleanCommandTargetRemovesOnlyRequestedTargetCache(t *testing.T) {
 // ---- cli_contract_test.go ----
 
 func TestVersionCommand(t *testing.T) {
+	t.Parallel()
 	var stdout bytes.Buffer
 	code := runCLI([]string{"version"}, &stdout, &bytes.Buffer{})
 	if code != 0 {
@@ -9426,6 +9504,7 @@ func TestVersionCommand(t *testing.T) {
 }
 
 func TestCLIContractDocumentedCommandsHaveHelpAndInvalidArgBehavior(t *testing.T) {
+	t.Parallel()
 	commands := documentedCLICommands(t)
 	if len(commands) == 0 {
 		t.Fatal("no documented CLI commands found")
@@ -9529,6 +9608,7 @@ func validDocumentedCLICommand(rest string) (string, bool) {
 // ---- doc_test.go ----
 
 func TestDocCommandWritesAPIDocsToStdout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "api.tetra")
 	if err := os.WriteFile(
@@ -9550,6 +9630,7 @@ func TestDocCommandWritesAPIDocsToStdout(t *testing.T) {
 }
 
 func TestDocCommandDiscoversCapsuleProjectSources(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -9565,19 +9646,10 @@ func TestDocCommandDiscoversCapsuleProjectSources(t *testing.T) {
 		"module app.main\nfunc answer() -> Int:\n    return 42\n",
 	)
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"doc"}, &stdout, &stderr)
+	code := invocation.run([]string{"doc"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("doc exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -9588,6 +9660,7 @@ func TestDocCommandDiscoversCapsuleProjectSources(t *testing.T) {
 }
 
 func TestDocCommandWritesAPIDocsToFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "api.tetra")
 	outPath := filepath.Join(dir, "docs", "api.md")
@@ -9613,6 +9686,7 @@ func TestDocCommandWritesAPIDocsToFile(t *testing.T) {
 }
 
 func TestDocCommandGeneratedOutputPassesAPIValidator(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "api.tetra")
 	outPath := filepath.Join(dir, "api.md")
@@ -9641,6 +9715,7 @@ test "answer":
 }
 
 func TestDocCommandJSONDiagnostics(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{"doc", "--diagnostics=json", "/tmp/does-not-exist.tetra"},
@@ -9655,6 +9730,7 @@ func TestDocCommandJSONDiagnostics(t *testing.T) {
 // ---- doctor_test.go ----
 
 func TestDoctorCommandJSON(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Status string `json:"status"`
 		Checks []struct {
@@ -9723,6 +9799,7 @@ func TestDoctorCommandJSON(t *testing.T) {
 }
 
 func TestDoctorCommandTOON(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Status string `json:"status"`
 		Checks []struct {
@@ -9747,8 +9824,10 @@ func TestDoctorCommandTOON(t *testing.T) {
 }
 
 func TestTargetMetadataCheck(t *testing.T) {
+	t.Parallel()
 	t.Run("wasi runner available", func(t *testing.T) {
-		restore := stubLookPath(func(name string) (string, error) {
+		invocation := defaultCLI()
+		invocation.deps.commandLookPath = func(name string) (string, error) {
 			if name == "wasmtime" {
 				return "/usr/bin/wasmtime", nil
 			}
@@ -9759,28 +9838,27 @@ func TestTargetMetadataCheck(t *testing.T) {
 				return "/usr/bin/chromium", nil
 			}
 			return "", exec.ErrNotFound
-		})
-		defer restore()
-		restoreHost := stubLinuxX32HostSupport(false)
-		defer restoreHost()
+		}
+		invocation.deps.webRunnerProbe = func(string) error { return nil }
+		invocation.deps.linuxX32HostSupport = func() bool { return false }
 
-		check := targetMetadataCheck()
+		check := invocation.targetMetadataCheck()
 		if check.Status != "pass" {
 			t.Fatalf("targetMetadataCheck = %#v", check)
 		}
-		wasi := targetReportEntryForTest(t, buildTargetReportEntries(), "wasm32-wasi")
+		wasi := targetReportEntryForTest(t, invocation.buildTargetReportEntries(), "wasm32-wasi")
 		if wasi.BuildOnly || wasi.RunMode != "wasi_runner" || wasi.RunRunner != "wasmtime" ||
 			!wasi.RunSupported ||
 			wasi.RunUnsupportedReason != "" {
 			t.Fatalf("wasm32-wasi target metadata = %#v", wasi)
 		}
-		web := targetReportEntryForTest(t, buildTargetReportEntries(), "wasm32-web")
+		web := targetReportEntryForTest(t, invocation.buildTargetReportEntries(), "wasm32-web")
 		if web.BuildOnly || web.RunMode != "web_runner" || !web.RunSupported ||
 			web.RunRunner == "" ||
 			web.RunUnsupportedReason != "" {
 			t.Fatalf("wasm32-web target metadata = %#v", web)
 		}
-		x32 := targetReportEntryForTest(t, buildTargetReportEntries(), "linux-x32")
+		x32 := targetReportEntryForTest(t, invocation.buildTargetReportEntries(), "linux-x32")
 		if !x32.BuildOnly || x32.RunMode != "host_probed" || x32.PointerWidthBits != 32 ||
 			x32.RegisterWidthBits != 64 ||
 			!strings.Contains(x32.UnsupportedReason, "host-probed source run/test execution") ||
@@ -9796,22 +9874,23 @@ func TestTargetMetadataCheck(t *testing.T) {
 	})
 
 	t.Run("wasi runner missing", func(t *testing.T) {
-		restore := stubLookPath(func(name string) (string, error) {
+		invocation := defaultCLI()
+		invocation.deps.commandLookPath = func(name string) (string, error) {
 			return "", exec.ErrNotFound
-		})
-		defer restore()
+		}
+		invocation.deps.webRunnerProbe = func(string) error { return nil }
 
-		check := targetMetadataCheck()
+		check := invocation.targetMetadataCheck()
 		if check.Status != "pass" {
 			t.Fatalf("targetMetadataCheck = %#v", check)
 		}
-		wasi := targetReportEntryForTest(t, buildTargetReportEntries(), "wasm32-wasi")
+		wasi := targetReportEntryForTest(t, invocation.buildTargetReportEntries(), "wasm32-wasi")
 		if wasi.BuildOnly || wasi.RunMode != "wasi_runner" || wasi.RunRunner != "" ||
 			wasi.RunSupported ||
 			!strings.Contains(wasi.RunUnsupportedReason, "missing WASI runner") {
 			t.Fatalf("wasm32-wasi target metadata without runner = %#v", wasi)
 		}
-		web := targetReportEntryForTest(t, buildTargetReportEntries(), "wasm32-web")
+		web := targetReportEntryForTest(t, invocation.buildTargetReportEntries(), "wasm32-web")
 		if web.BuildOnly || web.RunMode != "web_runner" || web.RunSupported ||
 			!strings.Contains(web.RunUnsupportedReason, "browser runner unavailable") {
 			t.Fatalf("wasm32-web target metadata without runner = %#v", web)
@@ -9835,6 +9914,7 @@ func targetReportEntryForTest(
 }
 
 func TestDoctorCommandProjectJSON(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -9884,6 +9964,7 @@ func TestDoctorCommandProjectJSON(t *testing.T) {
 }
 
 func TestDoctorCommandRejectsUnsupportedFormat(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI([]string{"doctor", "--format=yaml"}, &bytes.Buffer{}, &stderr)
 	if code != 2 {
@@ -9895,11 +9976,12 @@ func TestDoctorCommandRejectsUnsupportedFormat(t *testing.T) {
 }
 
 func TestDoctorReportFilesystemProbesFailInIncompleteRepo(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "examples"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	report := buildDoctorReportForRoot(root)
+	report := defaultCLI().buildDoctorReportForRoot(root)
 	if report.Status != "fail" {
 		t.Fatalf("doctor status = %q, checks=%#v", report.Status, report.Checks)
 	}
@@ -9947,6 +10029,7 @@ capsule App:
 // ---- eco_test.go ----
 
 func TestEcoVerifySingleCapsuleExpandsPathDependenciesIntoTetraLock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -9990,6 +10073,7 @@ func TestEcoVerifySingleCapsuleExpandsPathDependenciesIntoTetraLock(t *testing.T
 }
 
 func TestEcoArtifactsBuildGeneratesDependencyArtifactsLockAndBuildsProject(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
@@ -10088,20 +10172,11 @@ func TestEcoArtifactsBuildGeneratesDependencyArtifactsLockAndBuildsProject(t *te
 		}
 	}
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(appRoot); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(appRoot, cliDeps{})
 	stdout.Reset()
 	stderr.Reset()
 	out := filepath.Join(appRoot, "app")
-	code = runCLI([]string{"build", "--target", target, "-o", out}, &stdout, &stderr)
+	code = invocation.run([]string{"build", "--target", target, "-o", out}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf(
 			"build exit code = %d, stdout=%q stderr=%q",
@@ -10116,6 +10191,7 @@ func TestEcoArtifactsBuildGeneratesDependencyArtifactsLockAndBuildsProject(t *te
 }
 
 func TestEcoArtifactsCheckDetectsStaleInterfaceAndSuggestsRepair(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, target)
@@ -10189,6 +10265,7 @@ func TestEcoArtifactsCheckDetectsStaleInterfaceAndSuggestsRepair(t *testing.T) {
 }
 
 func TestEcoArtifactsBuildCheckDryRunDoesNotWriteArtifacts(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, target)
@@ -10234,6 +10311,7 @@ func TestEcoArtifactsBuildCheckDryRunDoesNotWriteArtifacts(t *testing.T) {
 }
 
 func TestEcoArtifactsBuildAllTargetsSkipsWASMObjectTargets(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, target)
@@ -10287,6 +10365,7 @@ func TestEcoArtifactsBuildAllTargetsSkipsWASMObjectTargets(t *testing.T) {
 }
 
 func TestEcoVerifyPackAndUnpack(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Tetra.capsule")
 	src := `capsule Demo:
@@ -10326,6 +10405,7 @@ func TestEcoVerifyPackAndUnpack(t *testing.T) {
 }
 
 func TestEcoVerifyHelpExitsSuccessfully(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI([]string{"eco", "verify", "--help"}, &bytes.Buffer{}, &stderr)
 	if code != 0 {
@@ -10337,6 +10417,7 @@ func TestEcoVerifyHelpExitsSuccessfully(t *testing.T) {
 }
 
 func TestEcoTopLevelHelpMentionsVerifyLock(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"eco", "--help"}, &stdout, &stderr)
 	if code != 0 {
@@ -10353,6 +10434,7 @@ func TestEcoTopLevelHelpMentionsVerifyLock(t *testing.T) {
 }
 
 func TestEcoPackUnpackVaultHelpExitsSuccessfully(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"eco", "pack", "--help"},
 		{"eco", "unpack", "--help"},
@@ -10384,6 +10466,7 @@ func TestEcoPackUnpackVaultHelpExitsSuccessfully(t *testing.T) {
 }
 
 func TestEcoPackProjectBundle(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Tetra.capsule")
 	if err := os.WriteFile(capsule, []byte(`capsule Demo:
@@ -10440,6 +10523,7 @@ func TestEcoPackProjectBundle(t *testing.T) {
 }
 
 func TestEcoPackProjectBundleUsesT4CapsuleAndSource(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Capsule.t4")
 	if err := os.WriteFile(capsule, []byte(`capsule Demo:
@@ -10492,6 +10576,7 @@ func TestEcoPackProjectBundleUsesT4CapsuleAndSource(t *testing.T) {
 }
 
 func TestEcoVerifyStructuredCapsuleT4WritesPolicyLock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Capsule.t4")
 	if err := os.WriteFile(capsule, []byte(`capsule Demo:
@@ -10548,6 +10633,7 @@ func TestEcoVerifyStructuredCapsuleT4WritesPolicyLock(t *testing.T) {
 }
 
 func TestEcoVerifyDependencyGraphAndLock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "Core.capsule")
 	app := filepath.Join(dir, "App.capsule")
@@ -10594,6 +10680,7 @@ func TestEcoVerifyDependencyGraphAndLock(t *testing.T) {
 }
 
 func TestEcoVerifyRejectsPermissionEscalationFromDependency(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "Core.capsule")
 	app := filepath.Join(dir, "App.capsule")
@@ -10624,6 +10711,7 @@ func TestEcoVerifyRejectsPermissionEscalationFromDependency(t *testing.T) {
 }
 
 func TestEcoVerifyRejectsDuplicateManifestIDField(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	app := filepath.Join(dir, "App.capsule")
 	if err := os.WriteFile(app, []byte(`capsule App:
@@ -10645,6 +10733,7 @@ func TestEcoVerifyRejectsDuplicateManifestIDField(t *testing.T) {
 }
 
 func TestEcoVerifyReportsMissingDependency(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	app := filepath.Join(dir, "App.capsule")
 	if err := os.WriteFile(app, []byte(`capsule App:
@@ -10665,6 +10754,7 @@ func TestEcoVerifyReportsMissingDependency(t *testing.T) {
 }
 
 func TestEcoVerifyReportsDuplicateIDAndTargetMismatch(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	one := filepath.Join(dir, "One.capsule")
 	two := filepath.Join(dir, "Two.capsule")
@@ -10706,6 +10796,7 @@ func TestEcoVerifyReportsDuplicateIDAndTargetMismatch(t *testing.T) {
 }
 
 func TestEcoVaultAddListAndVerify(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "module.tetra")
 	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
@@ -10761,6 +10852,7 @@ func TestEcoVaultAddListAndVerify(t *testing.T) {
 }
 
 func TestEcoVaultVerifyDetectsCorruptObject(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "module.tetra")
 	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
@@ -10879,6 +10971,7 @@ func ecoHubFetchArgs(url, toStore, out string) []string {
 }
 
 func TestEcoBetaPublishDownloadAndTetraHubPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
 	if err := os.MkdirAll(filepath.Join(project, "src"), 0o755); err != nil {
@@ -11104,6 +11197,7 @@ capsule Demo:
 }
 
 func TestEcoPublishStableChannelProducesProductionMetadata(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -11260,6 +11354,7 @@ func TestEcoPublishStableChannelProducesProductionMetadata(t *testing.T) {
 }
 
 func TestEcoTetraHubStableChannelProducesProductionMetadata(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -11396,6 +11491,7 @@ func TestEcoTetraHubStableChannelProducesProductionMetadata(t *testing.T) {
 }
 
 func TestEcoTetraHubMirrorCopiesStablePackageAndWritesReport(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -11559,6 +11655,7 @@ func TestEcoTetraHubMirrorCopiesStablePackageAndWritesReport(t *testing.T) {
 }
 
 func TestEcoTetraHubFetchMirrorsStablePackageOverHTTP(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -11698,6 +11795,7 @@ func TestEcoTetraHubFetchMirrorsStablePackageOverHTTP(t *testing.T) {
 }
 
 func TestEcoTetraHubFetchRejectsTamperedHTTPPackage(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -11803,6 +11901,7 @@ func TestEcoTetraHubFetchRejectsTamperedHTTPPackage(t *testing.T) {
 }
 
 func TestEcoTetraHubMirrorRejectsTamperedSourcePackage(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -11905,6 +12004,7 @@ func TestEcoTetraHubMirrorRejectsTamperedSourcePackage(t *testing.T) {
 }
 
 func TestEcoTetraHubMirrorRejectsDestinationSymlinkTraversal(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -12005,6 +12105,7 @@ func TestEcoTetraHubMirrorRejectsDestinationSymlinkTraversal(t *testing.T) {
 }
 
 func TestEcoDownloadRejectsTamperedPublishedPackage(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
 	if err := os.MkdirAll(filepath.Join(project, "src"), 0o755); err != nil {
@@ -12092,6 +12193,7 @@ capsule Demo:
 }
 
 func TestEcoDownloadRejectsPublishMetadataUnknownFieldsAndKeyMismatches(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		mutate    func(map[string]any)
@@ -12225,6 +12327,7 @@ func TestEcoDownloadRejectsPublishMetadataUnknownFieldsAndKeyMismatches(t *testi
 }
 
 func TestEcoUnpackRejectsTamperedPackageContent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -12270,6 +12373,7 @@ func TestEcoUnpackRejectsTamperedPackageContent(t *testing.T) {
 }
 
 func TestEcoUnpackRejectsTamperedPackageMetadata(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -12318,6 +12422,7 @@ func TestEcoUnpackRejectsTamperedPackageMetadata(t *testing.T) {
 }
 
 func TestEcoVaultVerifyRejectsTamperedObject(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store := filepath.Join(dir, "vault")
 	source := filepath.Join(dir, "src", "main.tetra")
@@ -12367,6 +12472,7 @@ func TestEcoVaultVerifyRejectsTamperedObject(t *testing.T) {
 }
 
 func TestEcoDogfoodFixtureLocalLifecycle(t *testing.T) {
+	t.Parallel()
 	root, err := findRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -12561,6 +12667,7 @@ func TestEcoDogfoodFixtureLocalLifecycle(t *testing.T) {
 }
 
 func TestEcoDocsDeclareLocalOnlyBetaScope(t *testing.T) {
+	t.Parallel()
 	root, err := findRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -12798,6 +12905,7 @@ func testCommand(t *testing.T, name string, args ...string) *exec.Cmd {
 // ---- eco_wave10_test.go ----
 
 func TestEcoVerifyManifestV1PermissionsAndLockMetadata(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "Core.capsule")
 	app := filepath.Join(dir, "Tetra.capsule")
@@ -12850,6 +12958,7 @@ capsule App:
 }
 
 func TestEcoVerifyRejectsMissingRequiredManifestFields(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		text string
@@ -12900,6 +13009,7 @@ target "linux-x64"
 }
 
 func TestEcoCapsuleFixtureMatrix(t *testing.T) {
+	t.Parallel()
 	root, err := findRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -12990,6 +13100,7 @@ func TestEcoCapsuleFixtureMatrix(t *testing.T) {
 }
 
 func TestEcoLockFixtureRejectsGraphHashMismatch(t *testing.T) {
+	t.Parallel()
 	root, err := findRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -13016,6 +13127,7 @@ func TestEcoLockFixtureRejectsGraphHashMismatch(t *testing.T) {
 }
 
 func TestEcoVerifyManifestV1RejectsDependencyPermissionEscalation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "Core.capsule")
 	app := filepath.Join(dir, "Tetra.capsule")
@@ -13052,6 +13164,7 @@ capsule App:
 }
 
 func TestEcoVerifyRejectsDependencyVersionMismatch(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	core := filepath.Join(dir, "Core.capsule")
 	app := filepath.Join(dir, "Tetra.capsule")
@@ -13084,6 +13197,7 @@ capsule App:
 }
 
 func TestEcoSeedExportImportRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Tetra.capsule")
 	writeCapsuleFile(t, capsule, `manifest "tetra.capsule.v1"
@@ -13134,6 +13248,7 @@ capsule App:
 }
 
 func TestEcoSeedImportRejectsUnsupportedPermissionsModel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	seedPath := filepath.Join(dir, "seed.json")
 	lockPath := filepath.Join(dir, "lock.json")
@@ -13172,6 +13287,7 @@ func TestEcoSeedImportRejectsUnsupportedPermissionsModel(t *testing.T) {
 }
 
 func TestEcoPackProjectBundleIsDeterministic(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	project := filepath.Join(dir, "project")
 	if err := os.MkdirAll(filepath.Join(project, "src"), 0o755); err != nil {
@@ -13235,6 +13351,7 @@ capsule Demo:
 }
 
 func TestEcoUnpackRejectsUnsafeArchivePath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pkgPath := filepath.Join(dir, "unsafe.todex")
 	writeTarGzFixture(t, pkgPath, "../evil.tetra", []byte("func main() -> Int:\n    return 0\n"))
@@ -13252,6 +13369,7 @@ func TestEcoUnpackRejectsUnsafeArchivePath(t *testing.T) {
 }
 
 func TestEcoUnpackRejectsArchiveSymlinkEntry(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pkgPath := filepath.Join(dir, "symlink-entry.todex")
 	writeTodexWithSymlinkEntry(t, pkgPath)
@@ -13274,6 +13392,7 @@ func TestEcoUnpackRejectsArchiveSymlinkEntry(t *testing.T) {
 }
 
 func TestEcoUnpackRejectsOutputSymlinkAncestor(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, capsule := writeEcoProjectFixture(t, dir)
 	pkgPath := filepath.Join(dir, "demo.todex")
@@ -13320,6 +13439,7 @@ func TestEcoUnpackRejectsOutputSymlinkAncestor(t *testing.T) {
 }
 
 func TestEcoNeedMapTrustSnapshotAndMaterialize(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Tetra.capsule")
 	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
@@ -13464,6 +13584,7 @@ capsule Demo:
 }
 
 func TestEcoNeedMapRejectsUnsupportedLockSchema(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "tetra.lock.json")
 	if err := os.WriteFile(lockPath, []byte(`{
@@ -13497,6 +13618,7 @@ func TestEcoNeedMapRejectsUnsupportedLockSchema(t *testing.T) {
 }
 
 func TestEcoTrustSnapshotRejectsLockGraphHashMismatch(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	capsule := filepath.Join(dir, "Tetra.capsule")
 	writeCapsuleFile(t, capsule, `manifest "tetra.capsule.v1"
@@ -13562,6 +13684,7 @@ capsule App:
 }
 
 func TestEcoTrustSnapshotRejectsUnreadableVaultStore(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, store string)
@@ -13647,6 +13770,7 @@ capsule App:
 // ---- fmt_test.go ----
 
 func TestFmtCommandCheckAndStdout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := "func main() -> Int\nuses mem, io:\n    return 0\n"
@@ -13671,6 +13795,7 @@ func TestFmtCommandCheckAndStdout(t *testing.T) {
 }
 
 func TestCollectTetraFilesIncludesT4AndLegacyTetra(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	files := map[string]string{
 		"main.t4":      "func main() -> Int:\n    return 0\n",
@@ -13698,6 +13823,7 @@ func TestCollectTetraFilesIncludesT4AndLegacyTetra(t *testing.T) {
 }
 
 func TestCollectTetraFilesSkipsCapsuleManifest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `manifest "tetra.capsule.v1"
 capsule Demo:
@@ -13716,6 +13842,7 @@ capsule Demo:
 }
 
 func TestFormatCommandWriteIsIdempotentAndPreservesStandaloneComments(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := `// module docs
@@ -13765,6 +13892,7 @@ func main() -> Int uses mem, io:
 }
 
 func TestFormatCommandJSONDiagnosticsAcceptInlineComment(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := strings.Join([]string{
@@ -13785,6 +13913,7 @@ func TestFormatCommandJSONDiagnosticsAcceptInlineComment(t *testing.T) {
 }
 
 func TestFmtCommandJSONDiagnosticsForInvalidModeCombination(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{
@@ -13803,6 +13932,7 @@ func TestFmtCommandJSONDiagnosticsForInvalidModeCombination(t *testing.T) {
 }
 
 func TestFmtCommandJSONDiagnosticsForMissingPath(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(t, []string{"fmt", "--diagnostics=json"}, 2)
 	if diag.Code != "TETRA0001" || diag.Message != "fmt requires at least one path" ||
 		diag.Severity != "error" {
@@ -13811,6 +13941,7 @@ func TestFmtCommandJSONDiagnosticsForMissingPath(t *testing.T) {
 }
 
 func TestFmtCommandJSONDiagnosticsForMultipleStdoutFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	one := filepath.Join(dir, "one.tetra")
 	two := filepath.Join(dir, "two.tetra")
@@ -13828,6 +13959,7 @@ func TestFmtCommandJSONDiagnosticsForMultipleStdoutFiles(t *testing.T) {
 }
 
 func TestFmtCheckJSONDiagnosticsForUnformattedFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := "func main() -> Int uses io:\n    return 0\n"
@@ -13842,6 +13974,7 @@ func TestFmtCheckJSONDiagnosticsForUnformattedFile(t *testing.T) {
 }
 
 func TestFmtCheckTOONDiagnosticsForUnformattedFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	src := "func main() -> Int uses io:\n    return 0\n"
@@ -13856,6 +13989,7 @@ func TestFmtCheckTOONDiagnosticsForUnformattedFile(t *testing.T) {
 }
 
 func TestFormatCommandCheckJSONDiagnosticsIncludesFirstDiffPosition(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(
@@ -13876,6 +14010,7 @@ func TestFormatCommandCheckJSONDiagnosticsIncludesFirstDiffPosition(t *testing.T
 // ---- interface_test.go ----
 
 func TestInterfaceCommandWritesT4IFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "math.t4")
 	outPath := filepath.Join(dir, "math.t4i")
@@ -13907,6 +14042,7 @@ func TestInterfaceCommandWritesT4IFile(t *testing.T) {
 }
 
 func TestInterfaceCommandCheckReportsStalePublicAPI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, filepath.FromSlash("math/core.t4"))
 	writeCLIProjectFile(t, dir, "math/core.t4", `module math.core
@@ -13946,6 +14082,7 @@ pub func add(a: Int, b: Bool) -> Int:
 }
 
 func TestCheckCommandInterfaceOnlyDoesNotRequireMain(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, filepath.FromSlash("math/core.t4"))
 	writeCLIProjectFile(t, dir, "math/core.t4", `module math.core
@@ -13967,6 +14104,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildCommandInterfaceOnlyDoesNotRequireMain(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, filepath.FromSlash("math/core.t4"))
 	writeCLIProjectFile(t, dir, "math/core.t4", `module math.core
@@ -14001,6 +14139,7 @@ pub func add(a: Int, b: Int) -> Int:
 // ---- lsp_test.go ----
 
 func TestLSPCommandSmoke(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "sample.tetra")
 	src := "func main() -> Int:\n    return 0\n"
@@ -14019,6 +14158,7 @@ func TestLSPCommandSmoke(t *testing.T) {
 }
 
 func TestLSPCommandSmokeTOONFormat(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "sample.tetra")
 	src := "func main() -> Int:\n    return 0\n"
@@ -14049,6 +14189,7 @@ func TestLSPCommandSmokeTOONFormat(t *testing.T) {
 }
 
 func TestLSPStdioRejectsTOONFormat(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"lsp", "--stdio", "--format=toon"}, &stdout, &stderr)
 	if code != 2 {
@@ -14060,6 +14201,7 @@ func TestLSPStdioRejectsTOONFormat(t *testing.T) {
 }
 
 func TestLSPSymbolKindMapsGlobals(t *testing.T) {
+	t.Parallel()
 	if got := lspSymbolKind("const"); got != 14 {
 		t.Fatalf("const symbol kind = %d, want 14", got)
 	}
@@ -14072,6 +14214,7 @@ func TestLSPSymbolKindMapsGlobals(t *testing.T) {
 }
 
 func TestLSPDocumentSymbolsIncludeDetail(t *testing.T) {
+	t.Parallel()
 	got := lspDocumentSymbols(compiler.LSPAnalysis{
 		Symbols: []compiler.LSPSymbol{{
 			Name:   "answer",
@@ -14090,6 +14233,7 @@ func TestLSPDocumentSymbolsIncludeDetail(t *testing.T) {
 }
 
 func TestLSPStdioInitializeAndDidOpen(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14144,6 +14288,7 @@ func TestLSPStdioInitializeAndDidOpen(t *testing.T) {
 }
 
 func TestLSPStdioDidOpenPublishesPrivacyConsentDiagnosticCode(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14201,6 +14346,7 @@ func TestLSPStdioDidOpenPublishesPrivacyConsentDiagnosticCode(t *testing.T) {
 }
 
 func TestLSPStdioDidOpenPublishesEffectPolicyDiagnosticCode(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14257,6 +14403,7 @@ func TestLSPStdioDidOpenPublishesEffectPolicyDiagnosticCode(t *testing.T) {
 }
 
 func TestLSPStdioUnknownRequestMethodReturnsJSONRPCError(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":99,"method":"tetra/unknown","params":{}}`)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":100,"method":"shutdown","params":{}}`)
@@ -14279,6 +14426,7 @@ func TestLSPStdioUnknownRequestMethodReturnsJSONRPCError(t *testing.T) {
 }
 
 func TestLSPStdioStringRequestIDPreservesCorrelation(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(
 		t,
@@ -14319,6 +14467,7 @@ func TestLSPStdioStringRequestIDPreservesCorrelation(t *testing.T) {
 }
 
 func TestLSPStdioInvalidJSONRPCVersionReturnsRequestError(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"1.0","id":7,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":8,"method":"shutdown","params":{}}`)
@@ -14338,6 +14487,7 @@ func TestLSPStdioInvalidJSONRPCVersionReturnsRequestError(t *testing.T) {
 }
 
 func TestLSPStdioMalformedRequestParamsReturnsInvalidParamsError(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14364,6 +14514,7 @@ func TestLSPStdioMalformedRequestParamsReturnsInvalidParamsError(t *testing.T) {
 }
 
 func TestLSPStdioUnopenedDocumentRequestsUseDocumentedEmptyPolicy(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14431,6 +14582,7 @@ func TestLSPStdioUnopenedDocumentRequestsUseDocumentedEmptyPolicy(t *testing.T) 
 }
 
 func TestLSPStdioTranscriptFixtureCoversEditingRequests(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	for _, body := range loadLSPTranscriptFixture(t, "full_session.jsonl") {
 		writeLSPTestMessage(t, &input, body)
@@ -14477,6 +14629,7 @@ func TestLSPStdioTranscriptFixtureCoversEditingRequests(t *testing.T) {
 }
 
 func TestLSPStdioCodeActionReturnsMissingUsesQuickFix(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14533,6 +14686,7 @@ func TestLSPStdioCodeActionReturnsMissingUsesQuickFix(t *testing.T) {
 }
 
 func TestLSPStdioCompletionReturnsOpenDocumentSymbols(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14573,6 +14727,7 @@ func TestLSPStdioCompletionReturnsOpenDocumentSymbols(t *testing.T) {
 }
 
 func TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14613,6 +14768,7 @@ func TestLSPStdioDefinitionReturnsOpenDocumentSymbolLocation(t *testing.T) {
 }
 
 func TestLSPStdioReferencesReturnsOpenDocumentLocations(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14663,6 +14819,7 @@ func TestLSPStdioReferencesReturnsOpenDocumentLocations(t *testing.T) {
 }
 
 func TestLSPStdioReferencesSkipsCommentsAndStrings(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14710,6 +14867,7 @@ func TestLSPStdioReferencesSkipsCommentsAndStrings(t *testing.T) {
 }
 
 func TestLSPStdioRenameReturnsWorkspaceEditForOpenDocument(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14761,6 +14919,7 @@ func TestLSPStdioRenameReturnsWorkspaceEditForOpenDocument(t *testing.T) {
 }
 
 func TestLSPStdioRenameSkipsCommentsAndStrings(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14815,6 +14974,7 @@ func TestLSPStdioRenameSkipsCommentsAndStrings(t *testing.T) {
 }
 
 func TestLSPStdioRenameRejectsInvalidNewName(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14853,6 +15013,7 @@ func TestLSPStdioRenameRejectsInvalidNewName(t *testing.T) {
 }
 
 func TestLSPStdioRenameRejectsLocalShadowing(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14889,6 +15050,7 @@ func TestLSPStdioRenameRejectsLocalShadowing(t *testing.T) {
 }
 
 func TestLSPStdioFormattingReturnsFullDocumentEdit(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14929,6 +15091,7 @@ func TestLSPStdioFormattingReturnsFullDocumentEdit(t *testing.T) {
 }
 
 func TestLSPStdioDidChangePublishesUpdatedDiagnostics(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -14969,6 +15132,7 @@ func TestLSPStdioDidChangePublishesUpdatedDiagnostics(t *testing.T) {
 }
 
 func TestLSPStdioDidCloseClearsDiagnostics(t *testing.T) {
+	t.Parallel()
 	var input bytes.Buffer
 	writeLSPTestMessage(t, &input, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
 	writeLSPTestMessage(
@@ -15193,6 +15357,7 @@ func loadLSPTranscriptFixture(t *testing.T, name string) []string {
 // ---- lsp_wire_test.go ----
 
 func TestReadLSPMessageRejectsTooLargeContentLength(t *testing.T) {
+	t.Parallel()
 	reader := bufio.NewReader(
 		strings.NewReader(fmt.Sprintf("Content-Length: %d\r\n\r\n", maxLSPContentLength+1)),
 	)
@@ -15207,6 +15372,7 @@ func TestReadLSPMessageRejectsTooLargeContentLength(t *testing.T) {
 }
 
 func TestReadLSPMessageReadsNormalContentLength(t *testing.T) {
+	t.Parallel()
 	reader := bufio.NewReader(strings.NewReader("Content-Length: 15\r\n\r\n{\"jsonrpc\":\"2\"}"))
 
 	body, err := readLSPMessage(reader)
@@ -15221,6 +15387,7 @@ func TestReadLSPMessageReadsNormalContentLength(t *testing.T) {
 // ---- metadata_test.go ----
 
 func TestTargetsCommandText(t *testing.T) {
+	t.Parallel()
 	var stdout bytes.Buffer
 	code := runCLI([]string{"targets"}, &stdout, &bytes.Buffer{})
 	if code != 0 {
@@ -15246,8 +15413,9 @@ func TestTargetsCommandText(t *testing.T) {
 }
 
 func TestTargetsCommandJSON(t *testing.T) {
-	restoreHost := stubLinuxX32HostSupport(false)
-	defer restoreHost()
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.linuxX32HostSupport = func() bool { return false }
 
 	type targetMeta struct {
 		Triple                   string   `json:"triple"`
@@ -15298,7 +15466,7 @@ func TestTargetsCommandJSON(t *testing.T) {
 		Planned   []string     `json:"planned"`
 		Targets   []targetMeta `json:"targets"`
 	}
-	runCLIJSONStdout(t, []string{"targets", "--format=json"}, 0, &report)
+	invocation.runCLIJSONStdout(t, []string{"targets", "--format=json"}, 0, &report)
 	if strings.Join(
 		report.Supported,
 		",",
@@ -15591,7 +15759,9 @@ func TestTargetsCommandJSON(t *testing.T) {
 }
 
 func TestTargetsCommandJSONMarksWASIRunSupportedWhenRunnerExists(t *testing.T) {
-	restore := stubLookPath(func(name string) (string, error) {
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.commandLookPath = func(name string) (string, error) {
 		if name == "wasmtime" {
 			return "/usr/bin/wasmtime", nil
 		}
@@ -15599,10 +15769,10 @@ func TestTargetsCommandJSONMarksWASIRunSupportedWhenRunnerExists(t *testing.T) {
 			return "/usr/bin/chromium", nil
 		}
 		return "", exec.ErrNotFound
-	})
-	defer restore()
+	}
+	invocation.deps.webRunnerProbe = func(string) error { return nil }
 
-	report := targetsJSONForTest(t)
+	report := invocation.targetsJSONForTest(t)
 	wasm := targetMetaForTest(t, report, "wasm32-wasi")
 	if wasm.BuildOnly || wasm.RunMode != "wasi_runner" || wasm.RunRunner != "wasmtime" ||
 		!wasm.RunSupported ||
@@ -15618,12 +15788,14 @@ func TestTargetsCommandJSONMarksWASIRunSupportedWhenRunnerExists(t *testing.T) {
 }
 
 func TestTargetsCommandJSONMarksWASIRunUnsupportedWhenRunnerMissing(t *testing.T) {
-	restore := stubLookPath(func(name string) (string, error) {
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.commandLookPath = func(name string) (string, error) {
 		return "", exec.ErrNotFound
-	})
-	defer restore()
+	}
+	invocation.deps.webRunnerProbe = func(string) error { return nil }
 
-	report := targetsJSONForTest(t)
+	report := invocation.targetsJSONForTest(t)
 	wasm := targetMetaForTest(t, report, "wasm32-wasi")
 	if wasm.BuildOnly || wasm.RunMode != "wasi_runner" || wasm.RunRunner != "" ||
 		wasm.RunSupported ||
@@ -15633,8 +15805,10 @@ func TestTargetsCommandJSONMarksWASIRunUnsupportedWhenRunnerMissing(t *testing.T
 }
 
 func TestTargetsCommandJSONRejectsWebRunnerWhenProbeFails(t *testing.T) {
+	t.Parallel()
 	const browser = "/usr/bin/chromium"
-	restore := stubLookPath(func(name string) (string, error) {
+	invocation := defaultCLI()
+	invocation.deps.commandLookPath = func(name string) (string, error) {
 		switch name {
 		case "chromium":
 			return browser, nil
@@ -15643,11 +15817,10 @@ func TestTargetsCommandJSONRejectsWebRunnerWhenProbeFails(t *testing.T) {
 		default:
 			return "", exec.ErrNotFound
 		}
-	})
-	defer restore()
-	webRunnerProbe = func(string) error { return fmt.Errorf("headless unavailable") }
+	}
+	invocation.deps.webRunnerProbe = func(string) error { return fmt.Errorf("headless unavailable") }
 
-	web := targetMetaForTest(t, targetsJSONForTest(t), "wasm32-web")
+	web := targetMetaForTest(t, invocation.targetsJSONForTest(t), "wasm32-web")
 	if web.BuildOnly || web.RunMode != "web_runner" || web.RunSupported || web.RunRunner != "" {
 		t.Fatalf("wasm32-web metadata after failed probe with Node available = %#v", web)
 	}
@@ -15659,6 +15832,7 @@ func TestTargetsCommandJSONRejectsWebRunnerWhenProbeFails(t *testing.T) {
 }
 
 func TestTargetsCommandTOON(t *testing.T) {
+	t.Parallel()
 	var report targetsJSONReportForTest
 	raw := runCLITOONStdout(t, []string{"targets", "--format=toon"}, 0, &report)
 	if !strings.Contains(raw, "targets[") || !strings.Contains(raw, "supported[") {
@@ -15686,9 +15860,13 @@ type targetsJSONReportForTest struct {
 }
 
 func targetsJSONForTest(t *testing.T) targetsJSONReportForTest {
+	return defaultCLI().targetsJSONForTest(t)
+}
+
+func (invocation cliInvocation) targetsJSONForTest(t *testing.T) targetsJSONReportForTest {
 	t.Helper()
 	var report targetsJSONReportForTest
-	runCLIJSONStdout(t, []string{"targets", "--format=json"}, 0, &report)
+	invocation.runCLIJSONStdout(t, []string{"targets", "--format=json"}, 0, &report)
 	return report
 }
 
@@ -15726,6 +15904,7 @@ func hasString(items []string, want string) bool {
 }
 
 func TestTargetsCommandRejectsUnsupportedFormat(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI([]string{"targets", "--format=yaml"}, &bytes.Buffer{}, &stderr)
 	if code != 2 {
@@ -15737,6 +15916,7 @@ func TestTargetsCommandRejectsUnsupportedFormat(t *testing.T) {
 }
 
 func TestFeaturesCommandJSON(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Schema   string `json:"schema"`
 		Version  string `json:"version"`
@@ -16250,6 +16430,7 @@ func TestFeaturesCommandJSON(t *testing.T) {
 }
 
 func TestFeaturesCommandTOON(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Schema   string `json:"schema"`
 		Version  string `json:"version"`
@@ -16267,6 +16448,7 @@ func TestFeaturesCommandTOON(t *testing.T) {
 }
 
 func TestFeaturesCommandRejectsUnsupportedFormat(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI([]string{"features", "--format=yaml"}, &bytes.Buffer{}, &stderr)
 	if code != 2 {
@@ -16278,6 +16460,7 @@ func TestFeaturesCommandRejectsUnsupportedFormat(t *testing.T) {
 }
 
 func TestFormatsCommandListsOfficialT4Family(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Formats []struct {
 			Name      string `json:"name"`
@@ -16339,6 +16522,7 @@ func TestFormatsCommandListsOfficialT4Family(t *testing.T) {
 }
 
 func TestFormatsCommandTOON(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Formats []struct {
 			Name      string `json:"name"`
@@ -16356,6 +16540,7 @@ func TestFormatsCommandTOON(t *testing.T) {
 // ---- new_app_test.go ----
 
 func TestNewAppScaffoldCreatesRunnableT4Project(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -16419,6 +16604,7 @@ func TestNewAppScaffoldCreatesRunnableT4Project(t *testing.T) {
 }
 
 func TestNewAppLockOptionWritesTetraLock(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -16448,6 +16634,7 @@ func TestNewAppLockOptionWritesTetraLock(t *testing.T) {
 }
 
 func TestNewAppRejectsExistingDirectory(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"new", "app", dir}, &stdout, &stderr)
@@ -16465,6 +16652,7 @@ func TestNewAppRejectsExistingDirectory(t *testing.T) {
 }
 
 func TestProjectInfoCommandJSON(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -16540,18 +16728,22 @@ func assertSurfaceMinimalScaffold(t *testing.T, appDir, target, sourceText strin
 }
 
 func TestNewSurfaceAppGeneratesSurface2Minimal(t *testing.T) {
+	t.Parallel()
 	testNewSurfaceAppSurface2Template(t, "minimal")
 }
 
 func TestNewSurfaceAppGeneratesSurface2Dashboard(t *testing.T) {
+	t.Parallel()
 	testNewSurfaceAppSurface2Template(t, "dashboard")
 }
 
 func TestNewSurfaceAppGeneratesSurface2Settings(t *testing.T) {
+	t.Parallel()
 	testNewSurfaceAppSurface2Template(t, "settings")
 }
 
 func TestNewSurfaceAppGeneratesSurface2Studio(t *testing.T) {
+	t.Parallel()
 	testNewSurfaceAppSurface2Template(t, "studio")
 }
 
@@ -16786,7 +16978,7 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 		verifyStudioFrameMemoryEvidence(t, output)
 		return
 	}
-	installCLIBuildMemo(t, appDir)
+	memo := newCLIBuildMemo(t, appDir)
 
 	stdout.Reset()
 	stderr.Reset()
@@ -16799,7 +16991,7 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 	stderr.Reset()
 	hostOutput := filepath.Join(dir, "surface-"+kind)
 	args := []string{"build", "--target", target, "-o", hostOutput, appDir}
-	if code = runCLI(args, &stdout, &stderr); code != 0 {
+	if code = memo.run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("host build %s exit code = %d, stdout=%q stderr=%q",
 			kind, code, stdout.String(), stderr.String())
 	}
@@ -16898,10 +17090,10 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 					t.Errorf("restore studio source: %v", err)
 				}
 			})
-			t.Chdir(dir)
 			var runStdout, runStderr bytes.Buffer
-			code := runCLI(
-				[]string{"run", "--target", target, appDir}, &runStdout, &runStderr,
+			code := runCLIWithDeps(
+				[]string{"run", "--target", target, appDir}, dir,
+				cliDeps{buildFile: memo.compile}, &runStdout, &runStderr,
 			)
 			if code != 0 {
 				t.Fatalf(
@@ -16928,7 +17120,7 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 	} else {
 		stdout.Reset()
 		stderr.Reset()
-		if code = runCLI([]string{"run", "--target", target, appDir},
+		if code = memo.run([]string{"run", "--target", target, appDir},
 			&stdout, &stderr); code != 0 {
 			t.Fatalf("host run %s exit code = %d, stdout=%q stderr=%q",
 				kind, code, stdout.String(), stderr.String())
@@ -16956,6 +17148,7 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 }
 
 func TestSurfaceStudioWebInteractionTraceRequiresCanonicalAdapter(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "SurfaceStudioWeb")
 	var stdout, stderr bytes.Buffer
@@ -16987,6 +17180,7 @@ func TestSurfaceStudioWebInteractionTraceRequiresCanonicalAdapter(t *testing.T) 
 }
 
 func TestNewSurfaceAppRejectsUnknownTemplateKind(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
@@ -17014,6 +17208,7 @@ func TestNewSurfaceAppRejectsUnknownTemplateKind(t *testing.T) {
 }
 
 func TestSurfaceMigrateCheckReportsLegacyAuthoringWithSourceLocations(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "src/main.tetra", `module main
 import lib.core.block as block
@@ -17047,6 +17242,7 @@ func main() -> Int:
 }
 
 func TestSurfaceMigrateCheckAcceptsGeneratedSurface2Project(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "CleanSurface")
 	var stdout, stderr bytes.Buffer
 	if code := runCLI([]string{"new", "surface-app", "--template", "minimal", dir}, &stdout, &stderr); code != 0 {
@@ -17093,6 +17289,7 @@ func assertSurfaceTemplateSourceHasNoForbiddenRuntime(t *testing.T, source strin
 // ---- project_test.go ----
 
 func TestProjectSyncWritesLockForProjectWithoutDependencies(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -17129,6 +17326,7 @@ func TestProjectSyncWritesLockForProjectWithoutDependencies(t *testing.T) {
 }
 
 func TestProjectSyncCheckReportsMissingLockWithoutWriting(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -17168,6 +17366,7 @@ func TestProjectSyncCheckReportsMissingLockWithoutWriting(t *testing.T) {
 }
 
 func TestProjectSyncRejectsTargetAndAllTargetsTogether(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Capsule.t4", `capsule Demo:
     id "tetra://demo"
@@ -17200,6 +17399,7 @@ func TestProjectSyncRejectsTargetAndAllTargetsTogether(t *testing.T) {
 }
 
 func TestProjectSyncGeneratesDependencyArtifactsAndLock(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, target)
@@ -17241,6 +17441,7 @@ func TestProjectSyncGeneratesDependencyArtifactsAndLock(t *testing.T) {
 }
 
 func TestProjectSyncWritesLockForBuildOnlyTargetWithoutNativeArtifacts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, "wasm32-wasi")
 
@@ -17267,6 +17468,7 @@ func TestProjectSyncWritesLockForBuildOnlyTargetWithoutNativeArtifacts(t *testin
 }
 
 func TestProjectDepsAddPathDiscoversMetadataAndAppendsDeps(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -17314,6 +17516,7 @@ func TestProjectDepsAddPathDiscoversMetadataAndAppendsDeps(t *testing.T) {
 }
 
 func TestProjectDepsAddRejectsDuplicate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -17352,6 +17555,7 @@ func TestProjectDepsAddRejectsDuplicate(t *testing.T) {
 }
 
 func TestProjectDepsAddAllowsMetadataOverride(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -17404,6 +17608,7 @@ func TestProjectDepsAddAllowsMetadataOverride(t *testing.T) {
 }
 
 func TestProjectDepsListJSONReportsResolvedPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -17449,6 +17654,7 @@ func TestProjectDepsListJSONReportsResolvedPath(t *testing.T) {
 }
 
 func TestProjectDepsRemoveByID(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "App/Capsule.t4", `capsule App:
     id "tetra://app"
@@ -17490,6 +17696,7 @@ func TestProjectDepsRemoveByID(t *testing.T) {
 }
 
 func TestProjectDepsRemoveRejectsAmbiguousID(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "App/Capsule.t4", `capsule App:
     id "tetra://app"
@@ -17523,6 +17730,7 @@ func TestProjectDepsRemoveRejectsAmbiguousID(t *testing.T) {
 }
 
 func TestProjectDepsCheckPassesForValidDependency(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Math/Capsule.t4", `capsule Math:
     id "tetra://math"
@@ -17561,6 +17769,7 @@ func TestProjectDepsCheckPassesForValidDependency(t *testing.T) {
 }
 
 func TestProjectDepsCheckFailsForMissingPathVersionMismatchAndCycle(t *testing.T) {
+	t.Parallel()
 	t.Run("missing path", func(t *testing.T) {
 		dir := t.TempDir()
 		writeCLIProjectFile(t, dir, "App/Capsule.t4", `capsule App:
@@ -17674,6 +17883,7 @@ func TestProjectDepsCheckFailsForMissingPathVersionMismatchAndCycle(t *testing.T
 // ---- ram_contract_cli_test.go ----
 
 func TestBuildCommandRAMContractFlagsWriteReports(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	outPath := filepath.Join(dir, "app")
@@ -17711,6 +17921,7 @@ uses alloc, mem:
 }
 
 func TestBuildCommandFailIfHeapJSONDiagnostic(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "heap.tetra")
 	outPath := filepath.Join(dir, "app")
@@ -17745,6 +17956,7 @@ uses alloc, mem:
 // ---- run_test.go ----
 
 func TestRunCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
+	t.Parallel()
 	target := nonHostTarget(t)
 	diag := runCLIJSONDiagnostic(t, []string{"run", "--diagnostics=json", "--target", target}, 2)
 	if diag.Code != compiler.DiagnosticCodeTargetRuntime || diag.Severity != "error" ||
@@ -17754,6 +17966,7 @@ func TestRunCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
 }
 
 func TestRunCommandTOONDiagnosticsForHostTargetMismatch(t *testing.T) {
+	t.Parallel()
 	target := nonHostTarget(t)
 	diag := runCLITOONDiagnostic(t, []string{"run", "--diagnostics=toon", "--target", target}, 2)
 	if diag.Code != compiler.DiagnosticCodeTargetRuntime || diag.Severity != "error" ||
@@ -17763,17 +17976,19 @@ func TestRunCommandTOONDiagnosticsForHostTargetMismatch(t *testing.T) {
 }
 
 func TestRunCommandJSONDiagnosticsForWASMWebRuntimeUnsupported(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	restore := stubLookPath(func(name string) (string, error) {
+	invocation := defaultCLI()
+	invocation.deps.commandLookPath = func(name string) (string, error) {
 		return "", exec.ErrNotFound
-	})
-	defer restore()
+	}
+	invocation.deps.webRunnerProbe = func(string) error { return nil }
 
-	diag := runCLIJSONDiagnostic(
+	diag := invocation.runCLIJSONDiagnostic(
 		t,
 		[]string{"run", "--diagnostics=json", "--target", "wasm32-web", srcPath},
 		1,
@@ -17786,6 +18001,7 @@ func TestRunCommandJSONDiagnosticsForWASMWebRuntimeUnsupported(t *testing.T) {
 }
 
 func TestRunCommandUsesBrowserRunnerForWASMWeb(t *testing.T) {
+	t.Parallel()
 	requireLocalTCPBind(t)
 
 	dir := t.TempDir()
@@ -17799,16 +18015,17 @@ printf '<html><body><pre id="result">exit:7</pre></body></html>\n'
 `), 0o755); err != nil {
 		t.Fatalf("write fake browser: %v", err)
 	}
-	restore := stubLookPath(func(name string) (string, error) {
+	invocation := defaultCLI()
+	invocation.deps.commandLookPath = func(name string) (string, error) {
 		if name == "chromium" {
 			return browser, nil
 		}
 		return "", exec.ErrNotFound
-	})
-	defer restore()
+	}
+	invocation.deps.webRunnerProbe = func(string) error { return nil }
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"run", "--target", "wasm32-web", srcPath}, &stdout, &stderr)
+	code := invocation.run([]string{"run", "--target", "wasm32-web", srcPath}, &stdout, &stderr)
 	if code != 7 {
 		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -17818,15 +18035,16 @@ printf '<html><body><pre id="result">exit:7</pre></body></html>\n'
 }
 
 func TestRunCommandJSONDiagnosticsForLinuxX32HostUnsupported(t *testing.T) {
-	restore := stubLinuxX32HostSupport(false)
-	defer restore()
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.linuxX32HostSupport = func() bool { return false }
 
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diag := runCLIJSONDiagnostic(
+	diag := invocation.runCLIJSONDiagnostic(
 		t,
 		[]string{"run", "--diagnostics=json", "--target", "x32", srcPath},
 		2,
@@ -17849,16 +18067,16 @@ func TestRunCommandJSONDiagnosticsForLinuxX32HostUnsupported(t *testing.T) {
 }
 
 func TestRunCommandUsesLinuxX32HostRunnerWhenProbePasses(t *testing.T) {
-	restoreHost := stubLinuxX32HostSupport(true)
-	defer restoreHost()
-	restoreExec := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.linuxX32HostSupport = func() bool { return true }
+	invocation.deps.execNativeProgram = func(path string, stdout io.Writer, stderr io.Writer) int {
 		if err := requireX32ExecutableFile(path); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		return 42
-	})
-	defer restoreExec()
+	}
 
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
@@ -17866,7 +18084,7 @@ func TestRunCommandUsesLinuxX32HostRunnerWhenProbePasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"run", "--target", "x32", srcPath}, &stdout, &stderr)
+	code := invocation.run([]string{"run", "--target", "x32", srcPath}, &stdout, &stderr)
 	if code != 42 {
 		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -17876,6 +18094,7 @@ func TestRunCommandUsesLinuxX32HostRunnerWhenProbePasses(t *testing.T) {
 }
 
 func TestExecWebProgramWithBrowserRunnerParsesBrowserExitResult(t *testing.T) {
+	t.Parallel()
 	requireLocalTCPBind(t)
 
 	dir := t.TempDir()
@@ -17897,7 +18116,7 @@ printf '<html><body><pre id="result">exit:7</pre></body></html>\n'
 		t.Fatalf("write fake browser: %v", err)
 	}
 
-	exit, err := execWebProgramWithBrowserRunner(
+	exit, err := defaultCLI().execWebProgramWithBrowserRunner(
 		wasmPath,
 		browser,
 		&bytes.Buffer{},
@@ -17912,6 +18131,7 @@ printf '<html><body><pre id="result">exit:7</pre></body></html>\n'
 }
 
 func TestSurfaceBrowserGPUFlagsPermitRealWebGPUProbe(t *testing.T) {
+	t.Parallel()
 	flags := surfaceBrowserGPUFlags()
 	joined := strings.Join(flags, " ")
 	if strings.Contains(joined, "--disable-gpu") {
@@ -17923,6 +18143,7 @@ func TestSurfaceBrowserGPUFlagsPermitRealWebGPUProbe(t *testing.T) {
 }
 
 func TestSurfaceHostImportsRejectWebTargetWithoutCallABIAdapter(t *testing.T) {
+	t.Parallel()
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		t.Skipf("repo root unavailable: %v", err)
@@ -17978,6 +18199,7 @@ func requireLocalTCPBind(t *testing.T) {
 }
 
 func TestRunCommandPropagatesProgramExitCode(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -17994,6 +18216,7 @@ func TestRunCommandPropagatesProgramExitCode(t *testing.T) {
 }
 
 func TestRunCommandPropagatesLinuxX86NoRuntimeExitCode(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18012,6 +18235,7 @@ func TestRunCommandPropagatesLinuxX86NoRuntimeExitCode(t *testing.T) {
 }
 
 func TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18032,6 +18256,7 @@ func TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode(t *testing.T) {
 }
 
 func TestRunCommandPropagatesLinuxX86GlobalExitCode(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18051,6 +18276,7 @@ func TestRunCommandPropagatesLinuxX86GlobalExitCode(t *testing.T) {
 }
 
 func TestRunCommandPropagatesLinuxX86DirectCallbackExitCode(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18103,6 +18329,7 @@ func missingMemoryCallABIDiagnostic(target string) string {
 }
 
 func TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18124,6 +18351,7 @@ func TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode(t *testing.T) {
 }
 
 func TestRunCommandRejectsRetiredLinuxX86AllocBytes(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18139,6 +18367,7 @@ func TestRunCommandRejectsRetiredLinuxX86AllocBytes(t *testing.T) {
 }
 
 func TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18156,6 +18385,7 @@ func TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation(t *testing.T) {
 }
 
 func TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18174,6 +18404,7 @@ func TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation(t *testing.T) {
 }
 
 func TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18192,6 +18423,7 @@ func TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation(t *testing.T
 }
 
 func TestRunCommandPropagatesLinuxX86PrintStringStdout(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18214,6 +18446,7 @@ func TestRunCommandPropagatesLinuxX86PrintStringStdout(t *testing.T) {
 }
 
 func TestRunCommandPropagatesLinuxX86PrintSliceStdout(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18238,6 +18471,7 @@ func TestRunCommandPropagatesLinuxX86PrintSliceStdout(t *testing.T) {
 }
 
 func TestRunCommandRejectsLinuxX86ScopedIslandUntilTD004I(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18257,6 +18491,7 @@ func TestRunCommandRejectsLinuxX86ScopedIslandUntilTD004I(t *testing.T) {
 }
 
 func TestRunCommandRejectsLinuxX86ScopedIslandDebugUntilTD004I(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18276,6 +18511,7 @@ func TestRunCommandRejectsLinuxX86ScopedIslandDebugUntilTD004I(t *testing.T) {
 }
 
 func TestRunCommandRejectsLinuxX86ScopedIslandOverflowUntilTD004I(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18294,6 +18530,7 @@ func TestRunCommandRejectsLinuxX86ScopedIslandOverflowUntilTD004I(t *testing.T) 
 }
 
 func TestRunCommandRejectsRetiredLinuxX86MMIOAllocation(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18312,6 +18549,7 @@ func TestRunCommandRejectsRetiredLinuxX86MMIOAllocation(t *testing.T) {
 }
 
 func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	tests := []struct {
@@ -18392,6 +18630,7 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 }
 
 func TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -18400,19 +18639,10 @@ func TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary(t *testing.T) {
 	if err := os.WriteFile(srcPath, []byte("func main() -> Int:\n    return 0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"run", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
+	code := invocation.run([]string{"run", "--target", mustHostTarget(t), srcPath}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -18427,6 +18657,7 @@ func TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary(t *testing.T) {
 }
 
 var linuxX86TestProbe struct {
+	sync.Mutex
 	workDir  string
 	environ  []string
 	artifact cliMemoArtifact
@@ -18448,6 +18679,8 @@ func requireLinuxX86Execution(t *testing.T) {
 	outPath := filepath.Join(dir, "execution-probe")
 	workDir, err := os.Getwd()
 	environ := os.Environ()
+	linuxX86TestProbe.Lock()
+	defer linuxX86TestProbe.Unlock()
 	reusable := err == nil && os.Getenv("TETRA_TEST_ENTRY_LEDGER") == ""
 	hit := reusable && linuxX86TestProbe.workDir == workDir &&
 		reflect.DeepEqual(linuxX86TestProbe.environ, environ)
@@ -18506,6 +18739,7 @@ func requireLinuxX86Execution(t *testing.T) {
 // ---- smoke_test.go ----
 
 func TestSmokeCommandWritesTOONReportMirror(t *testing.T) {
+	t.Parallel()
 	target, ok := hostTarget()
 	if !ok {
 		t.Skip("host target unsupported")
@@ -18572,6 +18806,7 @@ func TestSmokeCommandWritesTOONReportMirror(t *testing.T) {
 }
 
 func TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"macos-x64", "windows-x64"} {
 		t.Run(target, func(t *testing.T) {
 			reportPath := filepath.Join(t.TempDir(), target+"-smoke.json")
@@ -18641,6 +18876,7 @@ func TestSmokeCommandBuildOnlyNativeTargetsMarkUnsupportedFilesystem(t *testing.
 }
 
 func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Target       string `json:"target"`
 		BuildOnly    bool   `json:"build_only"`
@@ -18767,6 +19003,7 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 }
 
 func TestSmokeCommandListsCasesAsTOON(t *testing.T) {
+	t.Parallel()
 	var report smokeListReport
 	raw := runCLITOONStdout(t, []string{"smoke", "--list", "--format=toon"}, 0, &report)
 	if report.Target == "" || report.Total != len(report.Cases) || report.Total < 39 {
@@ -18778,6 +19015,7 @@ func TestSmokeCommandListsCasesAsTOON(t *testing.T) {
 }
 
 func TestSmokeCommandListsNativeSurfaceCounter(t *testing.T) {
+	t.Parallel()
 	var report smokeListReport
 	runCLIJSONStdout(
 		t,
@@ -18806,6 +19044,7 @@ func TestSmokeCommandListsNativeSurfaceCounter(t *testing.T) {
 }
 
 func TestSmokeCommandListsNativeSurfaceTextInput(t *testing.T) {
+	t.Parallel()
 	var report smokeListReport
 	runCLIJSONStdout(
 		t,
@@ -18834,6 +19073,7 @@ func TestSmokeCommandListsNativeSurfaceTextInput(t *testing.T) {
 }
 
 func TestSmokeCommandKeepsInvalidDoubleFreeOutOfDebugList(t *testing.T) {
+	t.Parallel()
 	var report smokeListReport
 	runCLIJSONStdout(t, []string{"smoke", "--list", "--format=json", "--islands-debug"}, 0, &report)
 	if !report.IslandsDebug {
@@ -18847,6 +19087,7 @@ func TestSmokeCommandKeepsInvalidDoubleFreeOutOfDebugList(t *testing.T) {
 }
 
 func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
+	t.Parallel()
 	rows := islandsDebugScopeRows(nil)
 	required := map[string]string{
 		"overflow_trap":  "not_run_nonclaim",
@@ -18886,6 +19127,7 @@ func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 }
 
 func TestSmokeCommandIslandOverflowScopeRequiresExecution(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		actual int
@@ -18911,6 +19153,7 @@ func TestSmokeCommandIslandOverflowScopeRequiresExecution(t *testing.T) {
 }
 
 func TestSmokeCommandListsWASMRuntimeTargets(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		var report struct {
 			Target       string `json:"target"`
@@ -18984,6 +19227,7 @@ func TestSmokeCommandListsWASMRuntimeTargets(t *testing.T) {
 }
 
 func TestSmokeCommandBuildsWASMTargetWithoutRun(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		var stdout bytes.Buffer
 		reportPath := filepath.Join(t.TempDir(), target+"-smoke.json")
@@ -19027,6 +19271,7 @@ func TestSmokeCommandBuildsWASMTargetWithoutRun(t *testing.T) {
 }
 
 func TestSmokeCommandWASMReportUsesDurableArtifacts(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		var stdout bytes.Buffer
 		reportDir := t.TempDir()
@@ -19157,17 +19402,19 @@ esac
 }
 
 func TestSmokeCommandListWASIRunSupportedTracksRunnerAvailability(t *testing.T) {
+	t.Parallel()
 	t.Run("runner available", func(t *testing.T) {
-		restore := stubLookPath(func(name string) (string, error) {
+		invocation := defaultCLI()
+		invocation.deps.commandLookPath = func(name string) (string, error) {
 			if name == "wasmtime" {
 				return "/usr/bin/wasmtime", nil
 			}
 			return "", exec.ErrNotFound
-		})
-		defer restore()
+		}
+		invocation.deps.webRunnerProbe = func(string) error { return nil }
 
 		var report smokeListReport
-		runCLIJSONStdout(
+		invocation.runCLIJSONStdout(
 			t,
 			[]string{"smoke", "--list", "--target", "wasm32-wasi", "--format=json"},
 			0,
@@ -19179,13 +19426,14 @@ func TestSmokeCommandListWASIRunSupportedTracksRunnerAvailability(t *testing.T) 
 	})
 
 	t.Run("runner missing", func(t *testing.T) {
-		restore := stubLookPath(func(name string) (string, error) {
+		invocation := defaultCLI()
+		invocation.deps.commandLookPath = func(name string) (string, error) {
 			return "", exec.ErrNotFound
-		})
-		defer restore()
+		}
+		invocation.deps.webRunnerProbe = func(string) error { return nil }
 
 		var report smokeListReport
-		runCLIJSONStdout(
+		invocation.runCLIJSONStdout(
 			t,
 			[]string{"smoke", "--list", "--target", "wasm32-wasi", "--format=json"},
 			0,
@@ -19198,6 +19446,7 @@ func TestSmokeCommandListWASIRunSupportedTracksRunnerAvailability(t *testing.T) 
 }
 
 func TestSmokeCommandWASMTargetGroupsIncludeDogfoodWebUI(t *testing.T) {
+	t.Parallel()
 	var report smokeListReport
 	runCLIJSONStdout(
 		t,
@@ -19225,6 +19474,7 @@ func TestSmokeCommandWASMTargetGroupsIncludeDogfoodWebUI(t *testing.T) {
 }
 
 func TestSmokeCommandRejectsFormatWithoutList(t *testing.T) {
+	t.Parallel()
 	var stderr bytes.Buffer
 	code := runCLI([]string{"smoke", "--format=json"}, &bytes.Buffer{}, &stderr)
 	if code != 2 {
@@ -19238,6 +19488,7 @@ func TestSmokeCommandRejectsFormatWithoutList(t *testing.T) {
 // ---- surface_dev_test.go ----
 
 func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	if target != "linux-x64" {
 		t.Skip("Surface dev fast rebuild cache evidence is currently linux-x64 scoped")
@@ -19407,6 +19658,7 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 }
 
 func TestSurfaceDevCommandWritesWebIncrementalGenerationReport(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	entry, tokens, recipes := writeSurfaceDevFixture(t, dir)
 	reportPath := filepath.Join(dir, "surface-dev-web.json")
@@ -19469,6 +19721,7 @@ func TestSurfaceDevCommandWritesWebIncrementalGenerationReport(t *testing.T) {
 }
 
 func TestSurfaceWebDevWatchServesAndAtomicallyRebuildsLiveGeneration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	entry, tokens, _ := writeSurfaceDevFixture(t, dir)
 	outDir := filepath.Join(dir, "watch-out")
@@ -19617,6 +19870,7 @@ func TestSurfaceWebDevWatchServesAndAtomicallyRebuildsLiveGeneration(t *testing.
 }
 
 func TestSurfaceWebWatchFingerprintIncludesConfiguredDependencyRoots(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	dependency := t.TempDir()
 	entry := filepath.Join(project, "app", "main.tetra")
@@ -19644,6 +19898,7 @@ func TestSurfaceWebWatchFingerprintIncludesConfiguredDependencyRoots(t *testing.
 }
 
 func TestGeneratedStudioSurfaceDevWebRequiresCanonicalAdapter(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "Studio")
 	var stdout, stderr bytes.Buffer
@@ -19683,6 +19938,7 @@ func TestGeneratedStudioSurfaceDevWebRequiresCanonicalAdapter(t *testing.T) {
 }
 
 func TestSurfaceDevCommandJSONDiagnosticIncludesSurfacePath(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	if target != "linux-x64" {
 		t.Skip("Surface dev diagnostic smoke is currently linux-x64 scoped")
@@ -20024,6 +20280,7 @@ func surfaceDevTestSHA(seed int) string {
 // ---- test_all_script_test.go ----
 
 func TestTestAllScriptInterface(t *testing.T) {
+	t.Parallel()
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -20065,6 +20322,7 @@ func TestTestAllScriptInterface(t *testing.T) {
 }
 
 func TestTestAllScriptKeepGoingJSONOnly(t *testing.T) {
+	t.Parallel()
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -20368,6 +20626,7 @@ esac
 // ---- test_command_test.go ----
 
 func TestTestCommandJSONDiagnosticsForWASMRuntimeUnsupported(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{"test", "--diagnostics=json", "--target", "wasm32-web"},
@@ -20392,8 +20651,9 @@ func TestTestCommandJSONDiagnosticsForWASMRuntimeUnsupported(t *testing.T) {
 }
 
 func TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported(t *testing.T) {
-	restore := stubLinuxX32HostSupport(false)
-	defer restore()
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.linuxX32HostSupport = func() bool { return false }
 
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "sample.tetra")
@@ -20404,7 +20664,7 @@ func TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported(t *testing.T) 
 	); err != nil {
 		t.Fatal(err)
 	}
-	diag := runCLIJSONDiagnostic(
+	diag := invocation.runCLIJSONDiagnostic(
 		t,
 		[]string{"test", "--diagnostics=json", "--target", "x32", srcPath},
 		2,
@@ -20427,16 +20687,16 @@ func TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported(t *testing.T) 
 }
 
 func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
-	restoreHost := stubLinuxX32HostSupport(true)
-	defer restoreHost()
-	restoreExec := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
+	t.Parallel()
+	invocation := defaultCLI()
+	invocation.deps.linuxX32HostSupport = func() bool { return true }
+	invocation.deps.execNativeProgram = func(path string, stdout io.Writer, stderr io.Writer) int {
 		if err := requireX32ExecutableFile(path); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		return 0
-	})
-	defer restoreExec()
+	}
 
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "sample.tetra")
@@ -20448,7 +20708,7 @@ func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", "x32", srcPath}, &stdout, &stderr)
+	code := invocation.run([]string{"test", "--target", "x32", srcPath}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -20463,6 +20723,7 @@ func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
 }
 
 func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		target string
 		want   []string
@@ -20576,19 +20837,10 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			dir := t.TempDir()
-			oldWD, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chdir(dir); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				_ = os.Chdir(oldWD)
-			})
+			invocation := newCLIInvocation(dir, cliDeps{})
 
 			var stdout, stderr bytes.Buffer
-			code := runCLI([]string{"test", "--target", tc.target}, &stdout, &stderr)
+			code := invocation.run([]string{"test", "--target", tc.target}, &stdout, &stderr)
 			if code != 0 {
 				t.Fatalf(
 					"test exit code = %d, stdout=%q stderr=%q",
@@ -20611,6 +20863,7 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 }
 
 func TestTestCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
+	t.Parallel()
 	target := nonHostTarget(t)
 	diag := runCLIJSONDiagnostic(t, []string{"test", "--diagnostics=json", "--target", target}, 2)
 	if diag.Code != compiler.DiagnosticCodeTargetRuntime || diag.Severity != "error" ||
@@ -20620,6 +20873,7 @@ func TestTestCommandJSONDiagnosticsForHostTargetMismatch(t *testing.T) {
 }
 
 func TestTestCommandJSONDiagnosticsForUnsupportedReportFormat(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(t, []string{"test", "--diagnostics=json", "--report=yaml"}, 2)
 	if diag.Code != "TETRA0001" || diag.Message != "unsupported --report format" ||
 		diag.Severity != "error" {
@@ -20628,6 +20882,7 @@ func TestTestCommandJSONDiagnosticsForUnsupportedReportFormat(t *testing.T) {
 }
 
 func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--all-targets", "--brutal"}, &stdout, &stderr)
 	if code != 0 {
@@ -20684,6 +20939,7 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 }
 
 func TestTestCommandAllTargetsBrutalJSONUsesTargetSpecificFiles(t *testing.T) {
+	t.Parallel()
 	assertAllTargetsBrutalJSONReport(
 		t,
 		[]string{"test", "--all-targets", "--brutal", "--report=json"},
@@ -20691,6 +20947,7 @@ func TestTestCommandAllTargetsBrutalJSONUsesTargetSpecificFiles(t *testing.T) {
 }
 
 func TestTestCommandAllTargetsBrutalFormatJSONUsesTargetSpecificFiles(t *testing.T) {
+	t.Parallel()
 	assertAllTargetsBrutalJSONReport(
 		t,
 		[]string{"test", "--all-targets", "--brutal", "--format=json"},
@@ -20780,6 +21037,7 @@ func assertAllTargetsBrutalJSONReport(t *testing.T, args []string) {
 }
 
 func TestTestCommandJSONDiagnosticsForTargetSpecificSuiteUnsupported(t *testing.T) {
+	t.Parallel()
 	diag := runCLIJSONDiagnostic(
 		t,
 		[]string{"test", "--diagnostics=json", "--target", "x32", "--abi", "--atomic-stress"},
@@ -20801,6 +21059,7 @@ func TestTestCommandJSONDiagnosticsForTargetSpecificSuiteUnsupported(t *testing.
 }
 
 func TestTestCommandRunsX32FuzzSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", "--fuzz"}, &stdout, &stderr)
 	if code != 0 {
@@ -20820,6 +21079,7 @@ func TestTestCommandRunsX32FuzzSuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX64FuzzSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x64", "--fuzz"}, &stdout, &stderr)
 	if code != 0 {
@@ -20839,6 +21099,7 @@ func TestTestCommandRunsX64FuzzSuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX86FuzzSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", "--fuzz"}, &stdout, &stderr)
 	if code != 0 {
@@ -20858,6 +21119,7 @@ func TestTestCommandRunsX86FuzzSuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX32AtomicStressSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", "--atomic-stress"}, &stdout, &stderr)
 	if code != 0 {
@@ -20879,6 +21141,7 @@ func TestTestCommandRunsX32AtomicStressSuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX64AtomicStressSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x64", "--atomic-stress"}, &stdout, &stderr)
 	if code != 0 {
@@ -20900,6 +21163,7 @@ func TestTestCommandRunsX64AtomicStressSuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", "--atomic-stress"}, &stdout, &stderr)
 	if code != 0 {
@@ -20921,6 +21185,7 @@ func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX32ABISuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", "--abi"}, &stdout, &stderr)
 	if code != 0 || stderr.Len() != 0 {
@@ -20979,6 +21244,7 @@ func TestTestCommandRunsX32ABISuite(t *testing.T) {
 }
 
 func TestTestCommandRunsX86ABISuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", "--abi"}, &stdout, &stderr)
 	if code != 0 || stderr.Len() != 0 {
@@ -21037,6 +21303,7 @@ func TestTestCommandRunsX86ABISuite(t *testing.T) {
 }
 
 func TestTestCommandRunsLinuxX86SourceTestsWhenKernelSupports(t *testing.T) {
+	t.Parallel()
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -21063,6 +21330,7 @@ func TestTestCommandRunsLinuxX86SourceTestsWhenKernelSupports(t *testing.T) {
 }
 
 func TestTestCommandRunsX64ABISuite(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x64", "--abi"}, &stdout, &stderr)
 	if code != 0 {
@@ -21093,6 +21361,7 @@ func TestTestCommandRunsX64ABISuite(t *testing.T) {
 }
 
 func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
+	t.Parallel()
 	var report struct {
 		Total  int    `json:"total"`
 		Passed int    `json:"passed"`
@@ -21168,6 +21437,7 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 }
 
 func TestTestCommandRunsTetraTests(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21188,6 +21458,7 @@ func TestTestCommandRunsTetraTests(t *testing.T) {
 }
 
 func TestTestCommandDiscoversCapsuleSourceRoots(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21203,19 +21474,10 @@ func TestTestCommandDiscoversCapsuleSourceRoots(t *testing.T) {
 	writeCLIProjectFile(t, dir, "src/passes.t4", "test \"project ok\":\n    expect 40 + 2 == 42\n")
 	writeCLIProjectFile(t, dir, "other/fails.t4", "test \"should not run\":\n    expect 1 == 2\n")
 
-	oldWD, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(oldWD)
-	})
+	invocation := newCLIInvocation(dir, cliDeps{})
 
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", mustHostTarget(t)}, &stdout, &stderr)
+	code := invocation.run([]string{"test", "--target", mustHostTarget(t)}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -21226,6 +21488,7 @@ func TestTestCommandDiscoversCapsuleSourceRoots(t *testing.T) {
 }
 
 func TestTestCommandExplicitProjectDirectoryUsesSourceRootsAndImports(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21265,6 +21528,7 @@ func TestTestCommandExplicitProjectDirectoryUsesSourceRootsAndImports(t *testing
 }
 
 func TestTestCommandDirectoryScanUsesNestedCapsuleSourceRoots(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21314,6 +21578,7 @@ func TestTestCommandDirectoryScanUsesNestedCapsuleSourceRoots(t *testing.T) {
 }
 
 func TestTestCommandDirectoryScanFallsBackForNestedLegacyModulePath(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21347,6 +21612,7 @@ func TestTestCommandDirectoryScanFallsBackForNestedLegacyModulePath(t *testing.T
 }
 
 func TestTestCommandRunsMicroserviceCapsuleSourceRootExample(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21444,6 +21710,7 @@ func TestTestCommandRunsMicroserviceCapsuleSourceRootExample(t *testing.T) {
 }
 
 func TestTestCommandRunsModuleFileWithImportsAndMain(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21497,6 +21764,7 @@ func TestTestCommandRunsModuleFileWithImportsAndMain(t *testing.T) {
 }
 
 func TestTestCommandJSONReport(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21551,6 +21819,7 @@ func TestTestCommandJSONReport(t *testing.T) {
 }
 
 func TestTestCommandTOONReport(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21581,6 +21850,7 @@ func TestTestCommandTOONReport(t *testing.T) {
 }
 
 func TestTestCommandTOONReportFormatAlias(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21607,6 +21877,7 @@ func TestTestCommandTOONReportFormatAlias(t *testing.T) {
 }
 
 func TestTestCommandJSONReportMultipleBlocks(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21654,6 +21925,7 @@ test "second":
 }
 
 func TestTestCommandReportsFailingExpectText(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21676,6 +21948,7 @@ func TestTestCommandReportsFailingExpectText(t *testing.T) {
 }
 
 func TestTestCommandJSONReportIncludesFailureError(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21713,6 +21986,7 @@ func TestTestCommandJSONReportIncludesFailureError(t *testing.T) {
 }
 
 func TestTestCommandJSONReportUsesEmptyArraysWhenNoTestsExist(t *testing.T) {
+	t.Parallel()
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -21746,25 +22020,6 @@ func TestTestCommandJSONReportUsesEmptyArraysWhenNoTestsExist(t *testing.T) {
 
 // ---- test_helpers_test.go ----
 
-func stubLookPath(fn func(string) (string, error)) func() {
-	old := commandLookPath
-	oldWebRunnerProbe := webRunnerProbe
-	commandLookPath = fn
-	webRunnerProbe = func(string) error { return nil }
-	return func() {
-		commandLookPath = old
-		webRunnerProbe = oldWebRunnerProbe
-	}
-}
-
-func stubLinuxX32HostSupport(supported bool) func() {
-	old := linuxX32HostSupport
-	linuxX32HostSupport = func() bool { return supported }
-	return func() {
-		linuxX32HostSupport = old
-	}
-}
-
 func expectedLinuxX32HostUnsupportedReason(t *testing.T) string {
 	t.Helper()
 	tgt, err := ctarget.Parse("linux-x32")
@@ -21782,14 +22037,6 @@ func requireLinuxX32HostUnsupportedReason(t *testing.T, got string) {
 	}
 }
 
-func stubNativeExec(fn func(string, io.Writer, io.Writer) int) func() {
-	old := execNativeProgram
-	execNativeProgram = fn
-	return func() {
-		execNativeProgram = old
-	}
-}
-
 type cliJSONDiagnostic struct {
 	Code     string `json:"code"`
 	Message  string `json:"message"`
@@ -21801,9 +22048,15 @@ type cliJSONDiagnostic struct {
 }
 
 func runCLIJSONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiagnostic {
+	return defaultCLI().runCLIJSONDiagnostic(t, args, wantExit)
+}
+
+func (invocation cliInvocation) runCLIJSONDiagnostic(
+	t *testing.T, args []string, wantExit int,
+) cliJSONDiagnostic {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := runCLI(args, &stdout, &stderr)
+	code := invocation.run(args, &stdout, &stderr)
 	if code != wantExit {
 		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -21847,9 +22100,15 @@ func runCLITOONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiag
 }
 
 func runCLIJSONStdout(t *testing.T, args []string, wantExit int, out any) string {
+	return defaultCLI().runCLIJSONStdout(t, args, wantExit, out)
+}
+
+func (invocation cliInvocation) runCLIJSONStdout(
+	t *testing.T, args []string, wantExit int, out any,
+) string {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := runCLI(args, &stdout, &stderr)
+	code := invocation.run(args, &stdout, &stderr)
 	if code != wantExit {
 		t.Fatalf("exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -22092,6 +22351,7 @@ func writeWorkspaceTestProject(
 // ---- test_structure_test.go ----
 
 func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
+	t.Parallel()
 	expected := map[string][]string{
 		"cli_contract_test.go": {
 			"TestVersionCommand",
@@ -22787,6 +23047,7 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 // ---- workspace_test.go ----
 
 func TestWorkspaceInitAddListAndRemove(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "App/Capsule.t4", `capsule App:
     id "tetra://app"
@@ -22867,6 +23128,7 @@ func TestWorkspaceInitAddListAndRemove(t *testing.T) {
 }
 
 func TestWorkspaceCheckGraphAndSync(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	appRoot := writeArtifactBuildFixture(t, dir, target)
@@ -22953,6 +23215,7 @@ member "App"
 }
 
 func TestWorkspaceCheckFailures(t *testing.T) {
+	t.Parallel()
 	t.Run("missing member", func(t *testing.T) {
 		dir := t.TempDir()
 		writeCLIProjectFile(t, dir, "Tetra.workspace", `workspace "tetra.workspace.v1"
@@ -23035,6 +23298,7 @@ member "Math"
 }
 
 func TestWorkspaceBuildWritesPerMemberOutputsAndJSONSummary(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	tgt, err := ctarget.Parse(target)
 	if err != nil {
@@ -23081,6 +23345,7 @@ member "Tool"
 }
 
 func TestWorkspaceBuildSkipsDependentAfterFailedDependency(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	writeCLIProjectFile(t, dir, "Lib/Capsule.t4", fmt.Sprintf(`capsule Lib:
@@ -23147,6 +23412,7 @@ member "App"
 }
 
 func TestWorkspaceTestFailFastJSONSummary(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	writeWorkspaceTestProject(t, dir, "Pass", "tetra://pass", target, "pass ok", "40 + 2 == 42")
@@ -23185,6 +23451,7 @@ member "Later"
 }
 
 func TestWorkspaceRunMemberAndUnknownMember(t *testing.T) {
+	t.Parallel()
 	target := mustHostTarget(t)
 	dir := t.TempDir()
 	writeWorkspaceMainProject(t, dir, "App", "tetra://app", target, 7)

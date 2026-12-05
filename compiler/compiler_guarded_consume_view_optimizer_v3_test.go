@@ -122,6 +122,7 @@ func guardedViewFunctionWireV3(t *testing.T, program *ir.IRProgram, name string)
 }
 
 func TestGuardedConsumeViewV3GenuineSixPassPreservation(t *testing.T) {
+	t.Parallel()
 	state, result := checkedGuardedViewOptimizerFixtureV3(t)
 	ticket, err := state.GuardedConsumeViewOptimizerTicketV3()
 	if err != nil {
@@ -194,6 +195,7 @@ func TestGuardedConsumeViewV3GenuineSixPassPreservation(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3GenuineFacadeOptimization(t *testing.T) {
+	t.Parallel()
 	state, result := checkedGuardedViewOptimizerFixtureV3(t)
 	protectedBefore := guardedViewFunctionWireV3(t, result.Program, "take")
 	ordinaryBefore := guardedViewFunctionWireV3(t, result.Program, "main")
@@ -226,6 +228,7 @@ func TestGuardedConsumeViewV3GenuineFacadeOptimization(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3GenuineSkipAndRepeat(t *testing.T) {
+	t.Parallel()
 	state, result := checkedGuardedViewOptimizerFixtureV3(t)
 	protectedBefore := guardedViewFunctionWireV3(t, result.Program, "take")
 	if err := state.SkipOptimization(); err == nil {
@@ -256,6 +259,7 @@ func TestGuardedConsumeViewV3GenuineSkipAndRepeat(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3GenuineEntrySelectorMutation(t *testing.T) {
+	t.Parallel()
 	swapEntry := func(t *testing.T, program *ir.IRProgram) {
 		t.Helper()
 		for index := range program.Funcs {
@@ -309,6 +313,7 @@ func TestGuardedConsumeViewV3GenuineEntrySelectorMutation(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3GenuinePassRejectsProtectedMutation(t *testing.T) {
+	t.Parallel()
 	state, result := checkedGuardedViewOptimizerFixtureV3(t)
 	ticket, err := state.GuardedConsumeViewOptimizerTicketV3()
 	if err != nil || ticket == nil {
@@ -336,6 +341,7 @@ func TestGuardedConsumeViewV3GenuinePassRejectsProtectedMutation(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3GenuineTicketRejectsMutations(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		change func(*memorypipeline.State, *lower.ProgramResult)
@@ -391,6 +397,7 @@ func TestGuardedConsumeViewV3GenuineTicketRejectsMutations(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3IncrementalSourceRemintsTicket(t *testing.T) {
+	t.Parallel()
 	first, _ := checkedGuardedViewOptimizerFixtureV3(t)
 	firstTicket, err := first.GuardedConsumeViewOptimizerTicketV3()
 	if err != nil {
@@ -425,6 +432,7 @@ func TestGuardedConsumeViewV3IncrementalSourceRemintsTicket(t *testing.T) {
 }
 
 func TestGuardedConsumeViewV3UnsealedOptimizerRefuses(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []memorypipeline.Phase{
 		memorypipeline.PhaseLowered,
 		memorypipeline.PhaseOptimized,

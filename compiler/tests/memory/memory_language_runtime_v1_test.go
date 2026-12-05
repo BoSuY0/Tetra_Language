@@ -12,9 +12,11 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestMemoryLanguageRuntimeOwnerReturnLowersToExactProviderCalls(t *testing.T) {
+	t.Parallel()
 	fixture := memoryOwnerReturnFixturePathV1(t)
 	objectPath := filepath.Join(t.TempDir(), "memory-owner-return.tobj")
 	if _, err := compiler.BuildFileWithStatsOpt(
@@ -54,6 +56,7 @@ func TestMemoryLanguageRuntimeOwnerReturnLowersToExactProviderCalls(t *testing.T
 }
 
 func TestMemoryLanguageRuntimeOwnerReturnRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -67,12 +70,13 @@ func TestMemoryLanguageRuntimeOwnerReturnRunsNatively(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(owner-return executable): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("native owner-return fixture: %v\n%s", err, output)
 	}
 }
 
 func TestMemoryLanguageRuntimeSupportsTwoLiveRawAllocations(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -129,12 +133,13 @@ uses capability, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(two live allocations): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("two-live-allocation fixture: %v\n%s", err, output)
 	}
 }
 
 func TestMemoryLanguageRuntimeRejectsInvalidLayoutBeforeProviderMutation(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -178,12 +183,13 @@ uses capability, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(invalid layout): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("invalid-layout fixture: %v\n%s", err, output)
 	}
 }
 
 func TestOwnerReturnIRKindsRemainDedicatedAndClosed(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []ir.IRInstrKind{
 		ir.IRMemoryRawAllocateV1,
 		ir.IRMemoryRawBorrowV1,
@@ -197,6 +203,7 @@ func TestOwnerReturnIRKindsRemainDedicatedAndClosed(t *testing.T) {
 }
 
 func TestMemoryLanguageRuntimeRejectsRawAccessWithoutExactBorrowProducer(t *testing.T) {
+	t.Parallel()
 	fn := ir.IRFunc{
 		Name:        "missing_raw_borrow_producer",
 		LocalSlots:  2,
@@ -222,6 +229,7 @@ func TestMemoryLanguageRuntimeRejectsRawAccessWithoutExactBorrowProducer(t *test
 }
 
 func TestMemoryLanguageRuntimeRejectsBorrowedPointerOutOfBoundsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -268,7 +276,7 @@ uses capability, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(borrowed-pointer OOB): %v", err)
 	}
-	err := exec.Command(binaryPath).Run()
+	err := testkit.RunNative(binaryPath)
 	exit, ok := err.(*exec.ExitError)
 	if !ok || exit.ExitCode() != 2 {
 		t.Fatalf("borrowed-pointer OOB exit = %v, want 2", err)
@@ -278,6 +286,7 @@ uses capability, mem:
 func TestMemoryLanguageRuntimeAcceptsInBoundsDerivedBorrowedPointerNatively(
 	t *testing.T,
 ) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -331,12 +340,13 @@ uses capability, mem:
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(derived borrowed pointer): %v", err)
 	}
-	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(binaryPath); err != nil {
 		t.Fatalf("derived borrowed-pointer fixture: %v\n%s", err, output)
 	}
 }
 
 func TestMemoryLanguageRuntimeRunnableExamplesUseFrozenOwnerAPI(t *testing.T) {
+	t.Parallel()
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller did not resolve the Memory runtime test path")

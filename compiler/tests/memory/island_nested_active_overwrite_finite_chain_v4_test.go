@@ -41,6 +41,7 @@ func finiteActiveOverwriteSixCapacitiesV4() []string {
 }
 
 func TestIslandNestedFiniteActiveOverwriteV4CheckedSource(t *testing.T) {
+	t.Parallel()
 	for _, chain := range []struct {
 		name       string
 		capacities []string
@@ -104,6 +105,7 @@ func TestIslandNestedFiniteActiveOverwriteV4CheckedSource(t *testing.T) {
 }
 
 func TestIslandNestedFiniteActiveOverwriteV4NativeThree(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -135,6 +137,7 @@ func TestIslandNestedFiniteActiveOverwriteV4NativeThree(t *testing.T) {
 // These four six-overwrite modes are representative. The three-overwrite test
 // covers the complete debug, optimizer, policy, and enum-order product.
 func TestIslandNestedFiniteActiveOverwriteV4NativeSixRepresentative(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -198,6 +201,7 @@ func TestIslandNestedFiniteActiveOverwriteV4NativeSixRepresentative(t *testing.T
 // generation makes the next step exceed it. This checks logical charge debit,
 // not physical unmapping. The source touches only a 192-byte view.
 func TestIslandNestedFiniteActiveOverwriteV4LiveBudgetNativeSix(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

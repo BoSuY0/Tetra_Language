@@ -14,6 +14,7 @@ import (
 )
 
 func TestMemoryRuntimeDefaultSelectionV10RequestedReports(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}
@@ -83,6 +84,7 @@ func TestMemoryRuntimeDefaultSelectionV10RequestedReports(t *testing.T) {
 }
 
 func TestMemoryRuntimeDefaultSelectionV10RefusalPreservesCallerFiles(t *testing.T) {
+	t.Parallel()
 	for _, policy := range []compiler.MemoryRuntimePolicy{
 		compiler.MemoryRuntimeAuto, compiler.MemoryRuntimeV2, compiler.MemoryRuntimeLegacy,
 	} {
@@ -115,6 +117,7 @@ func TestMemoryRuntimeDefaultSelectionV10RefusalPreservesCallerFiles(t *testing.
 }
 
 func TestMemoryRuntimeDefaultSelectionV10SuccessfulCachePublication(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}

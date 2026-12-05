@@ -42,6 +42,7 @@ uses alloc, islands, mem:
 `
 
 func TestAutoIslandStandaloneSourceRoute(t *testing.T) {
+	t.Parallel()
 	base := BuildOptions{Emit: EmitExe}
 	world := autoMemoryRuntimeWorldForTest(t, autoIslandStandaloneSource)
 	if autoMemoryRuntimeV2WorldEligible(world, base, true, "linux-x64") {
@@ -117,6 +118,7 @@ func TestAutoIslandStandaloneSourceRoute(t *testing.T) {
 }
 
 func TestAutoIslandStandaloneObjectClosure(t *testing.T) {
+	t.Parallel()
 	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", autoIslandStandaloneRequirements)
 	if err != nil {
 		t.Fatalf("Island requirement profile: %v", err)
@@ -280,6 +282,7 @@ func TestAutoIslandStandaloneObjectClosure(t *testing.T) {
 }
 
 func TestAutoIslandStandaloneCanonicalCallInventory(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []struct {
 		name string
 		opt  BuildOptions
@@ -322,6 +325,7 @@ func TestAutoIslandStandaloneCanonicalCallInventory(t *testing.T) {
 }
 
 func TestAutoIslandClosedSourceObjectClosureV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source string
 	}{
@@ -410,6 +414,7 @@ func TestAutoIslandClosedSourceObjectClosureV2(t *testing.T) {
 }
 
 func TestAutoIslandStandalonePreservesCanonicalSizeDiagnostic(t *testing.T) {
+	t.Parallel()
 	// The source shape admits a numeric literal by magnitude. The canonical
 	// checker must still reject an unsafe width for the Island capacity.
 	source := strings.Replace(autoIslandStandaloneSource, "island(16)", "island(16u32)", 1)
@@ -499,6 +504,7 @@ func autoIslandStandaloneCanonicalObjectForTest(
 }
 
 func TestAutoIslandStandaloneRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -636,6 +642,7 @@ func autoMemoryRuntimeImportedWorldForTest(t *testing.T) (*World, string) {
 }
 
 func TestAutoMemoryRuntimeV2ClosedImportedSource(t *testing.T) {
+	t.Parallel()
 	world, _ := autoMemoryRuntimeImportedWorldForTest(t)
 	base := BuildOptions{Jobs: 1, Emit: EmitExe}
 	if len(world.Files) != 3 || !autoMemoryRuntimeV2WorldEligible(world, base, true, "linux-x64") {
@@ -715,6 +722,7 @@ func TestAutoMemoryRuntimeV2ClosedImportedSource(t *testing.T) {
 }
 
 func TestAutoMemoryRuntimeV2ClosedImportedSourceRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -742,6 +750,7 @@ func TestAutoMemoryRuntimeV2ClosedImportedSourceRunsNatively(t *testing.T) {
 }
 
 func TestAutoMemoryRuntimeV2PolicyAndSourceBoundary(t *testing.T) {
+	t.Parallel()
 	world := autoMemoryRuntimeWorldForTest(t, autoMemoryRuntimeOwnedSource)
 	base := BuildOptions{Jobs: 1, Emit: EmitExe}
 	if !autoMemoryRuntimeV2WorldEligible(world, base, true, "linux-x64") {
@@ -846,6 +855,7 @@ func TestAutoMemoryRuntimeV2PolicyAndSourceBoundary(t *testing.T) {
 }
 
 func TestAutoMemoryRuntimeV2RejectsParsedCallbackShadow(t *testing.T) {
+	t.Parallel()
 	const source = `
 func helper() -> Int:
     return 1
@@ -861,6 +871,7 @@ func main() -> Int:
 }
 
 func TestAutoMemoryRuntimeV2PolicyAndCacheIdentity(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name       string
 		opt        BuildOptions
@@ -916,6 +927,7 @@ func TestAutoMemoryRuntimeV2PolicyAndCacheIdentity(t *testing.T) {
 }
 
 func TestAutoMemoryRuntimeV2FinalObjectClosure(t *testing.T) {
+	t.Parallel()
 	if err := validateAutoMemoryRuntimeV2ObjectClosure([]*Object{{}}); err != nil {
 		t.Fatalf("ordinary object rejected: %v", err)
 	}
@@ -968,6 +980,7 @@ func TestAutoMemoryRuntimeV2FinalObjectClosure(t *testing.T) {
 }
 
 func TestAutoMemoryRuntimeV2PreservesCanonicalSafetyDiagnostic(t *testing.T) {
+	t.Parallel()
 	// The default semantic lane accepts this owned String in a struct field.
 	// The canonical lane rejects it before code generation.
 	const source = `
@@ -1033,6 +1046,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestAutoMemoryRuntimeV2OwnedSliceRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1056,6 +1070,7 @@ func TestAutoMemoryRuntimeV2OwnedSliceRunsNatively(t *testing.T) {
 }
 
 func TestAutoMemoryRuntimeV2LiteralStringCopyRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

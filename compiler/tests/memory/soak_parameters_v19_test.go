@@ -159,6 +159,7 @@ func TestSoakSourceV19(t *testing.T) {
 }
 
 func TestSoakTierRejectsUnknownV19(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TETRA_TEST_UNKNOWN_SOAK_TIER_V19") == "1" {
 		runTieredSoakRSSV19(t, "unused", "unused", 0, 0)
 		return
@@ -173,6 +174,7 @@ func TestSoakTierRejectsUnknownV19(t *testing.T) {
 }
 
 func TestLightSoakSourceV19(t *testing.T) {
+	t.Parallel()
 	const source = "func main() -> Int\nuses alloc, mem:\n" +
 		"    while i < 200000:\n        i = i + 1\n    return i\n"
 	want := "func main() -> Int\nuses alloc, mem, io:\n" +

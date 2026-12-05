@@ -470,9 +470,11 @@ func (a *asyncAuthorityNativeEmitterV3) addSumV5(target int) {
 // awaited Int whose sum is the row's scalar, and a one-bit leaf mutation makes
 // the same harness fail.
 func TestAsyncAuthoritySetNativeFinalImageV5(t *testing.T) {
+	t.Parallel()
 	for index, row := range asyncAuthoritySetRowsV5() {
 		index, row := index, row
 		t.Run(fmt.Sprintf("row%d", index+1), func(t *testing.T) {
+			t.Parallel()
 			origin, certificate := asyncAuthoritySetOriginV5(t, row)
 			if got := len(certificate.Suspensions); got != len(row.awaited) {
 				t.Fatalf("suspensions=%d, awaited=%d", got, len(row.awaited))

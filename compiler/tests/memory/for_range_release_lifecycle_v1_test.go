@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // A for-range loop used to reach the release proofs in one of two shapes that
@@ -18,6 +20,7 @@ import (
 // already answered. Each source below exits non-zero if a read did not observe its
 // own write, and fails the build if the release plan was wrong.
 func TestForRangeOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -196,7 +199,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			if output, runErr := exec.Command(binaryPath).CombinedOutput(); runErr != nil {
+			if output, runErr := testkit.NativeCombinedOutput(binaryPath); runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
 		})
@@ -242,6 +245,7 @@ uses alloc, mem:
 // may reach an internal compiler error, which is what a semantic predicate wider
 // than the PLIR proof produces.
 func TestForRangeBoundaryShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -334,6 +338,7 @@ uses alloc, mem:
 // second must not, which makes the zero above an assertion rather than an
 // accident of a program that computes nothing.
 func TestForRangeReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -399,7 +404,7 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				output, runErr := exec.Command(binaryPath).CombinedOutput()
+				output, runErr := testkit.NativeCombinedOutput(binaryPath)
 				if run.wantErr && runErr == nil {
 					t.Fatalf(
 						"%s/%s exited zero, so the passing run asserts nothing\n%s",

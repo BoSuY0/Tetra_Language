@@ -125,6 +125,7 @@ func (f explicitIslandStaticFixtureV2) prepare() (
 }
 
 func TestExplicitIslandStaticSourceReceiptV2FullIdentityAndMutations(t *testing.T) {
+	t.Parallel()
 	f := newExplicitIslandStaticFixtureV2(t)
 	r, err := f.prepare()
 	if err != nil {
@@ -199,6 +200,7 @@ func TestExplicitIslandStaticSourceReceiptV2FullIdentityAndMutations(t *testing.
 }
 
 func TestExplicitIslandStaticSourceReceiptV2CrossRouteRefusal(t *testing.T) {
+	t.Parallel()
 	f := newExplicitIslandStaticFixtureV2(t)
 	r, err := f.prepare()
 	if err != nil {
@@ -247,6 +249,7 @@ func TestExplicitIslandStaticSourceReceiptV2CrossRouteRefusal(t *testing.T) {
 }
 
 func TestExplicitIslandStaticSourceReceiptV2CheckedSelection(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		explicit bool
@@ -284,6 +287,7 @@ func TestExplicitIslandStaticSourceReceiptV2CheckedSelection(t *testing.T) {
 }
 
 func TestExplicitIslandStaticSourceReceiptV2OrderedCacheAndObjectlessDAG(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "app", "main.tetra")
 	writeTestFiles(t, root, map[string]string{
@@ -347,6 +351,7 @@ uses alloc, islands, mem:
 }
 
 func TestExplicitIslandStaticSourcePolicyV2Refusals(t *testing.T) {
+	t.Parallel()
 	file, err := ParseFile([]byte(explicitIslandStaticSourceV2), "main.tetra")
 	if err != nil {
 		t.Fatal(err)

@@ -38,6 +38,7 @@ import (
 // ---- abi_suite_test.go ----
 
 func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		target string
 		names  []string
@@ -198,6 +199,7 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 }
 
 func TestP21ABIVerificationReportCoversTargetsTasksAndNonClaims(t *testing.T) {
+	t.Parallel()
 	report := BuildP21ABIVerificationReport()
 	if report.Schema != abiVerificationSchemaV1 {
 		t.Fatalf("ABI report schema = %q, want %q", report.Schema, abiVerificationSchemaV1)
@@ -262,6 +264,7 @@ func TestP21ABIVerificationReportCoversTargetsTasksAndNonClaims(t *testing.T) {
 }
 
 func TestValidateP21ABIVerificationReportRejectsFakeClaims(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*ABIVerificationReport)
@@ -357,6 +360,7 @@ func p21ABIHasString(items []string, want string) bool {
 // ---- actors_capacity_test.go ----
 
 func TestActorStateDescriptorAcceptsMoreThanEightTypedSlots(t *testing.T) {
+	t.Parallel()
 	requireCheckFileOK(t, `
 actor Slots:
     var s0: Int = 1
@@ -380,6 +384,7 @@ uses actors, runtime:
 }
 
 func TestActorStateSlotLimitAllowsEightSlots(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -415,6 +420,7 @@ uses actors:
 }
 
 func TestActorMessagePoolBudgetAtDocumentedCapacityBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -457,6 +463,7 @@ uses actors:
 }
 
 func TestActorMessagePoolExhaustionReturnsCheckedFailure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -515,6 +522,7 @@ uses actors:
 }
 
 func TestActorMessagePoolReclaimsDrainedMessagesBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -566,6 +574,7 @@ uses actors:
 }
 
 func TestActorTypedMessagePoolReclaimsDrainedMessagesBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -628,6 +637,7 @@ uses actors:
 }
 
 func TestActorMessagePoolExhaustionCoversTaggedMessages(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -683,6 +693,7 @@ uses actors:
 }
 
 func TestActorMessagePoolExhaustionCoversTypedMessages(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -741,6 +752,7 @@ uses actors:
 }
 
 func TestActorMailboxFullReturnsCheckedBackpressure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -778,6 +790,7 @@ uses actors:
 }
 
 func TestActorMailboxBackpressureRecoversAfterSelfDrainBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -833,6 +846,7 @@ uses actors:
 }
 
 func TestActorTaggedMailboxBackpressureRecoversAfterSelfDrainBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -894,6 +908,7 @@ uses actors:
 }
 
 func TestActorTypedMailboxBackpressureRecoversWithoutPartialPayloadBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -965,6 +980,7 @@ uses actors:
 }
 
 func TestActorInvalidHandleSendReturnsCheckedFailure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1007,6 +1023,7 @@ uses actors:
 }
 
 func TestActorSendToDoneActorReturnsCheckedFailure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1043,6 +1060,7 @@ uses actors, runtime:
 }
 
 func TestActorSendToStoppingActorReturnsCheckedFailure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1082,6 +1100,7 @@ uses actors, runtime:
 }
 
 func TestActorSendToCanceledActorReturnsCheckedFailure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1139,6 +1158,7 @@ uses actors, runtime:
 }
 
 func TestActorSlotReuseInvalidatesStaleHandleBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1172,6 +1192,7 @@ uses actors, runtime:
 }
 
 func TestActorDoneSlotsRequireWaitBeforeReuseBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1243,6 +1264,7 @@ uses actors, runtime:
 }
 
 func TestActorWaitBlocksUntilTargetDoneBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1280,6 +1302,7 @@ uses actors:
 }
 
 func TestActorWaitResultStatusUsesPublicLifecycleEnumBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1351,6 +1374,7 @@ uses actors:
 }
 
 func TestActorWaitInvalidAndStaleRefsReturnDeadStatusBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1433,6 +1457,7 @@ uses actors, runtime:
 }
 
 func TestLibCoreActorsLifecycleWrappersBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1646,6 +1671,7 @@ uses actors, runtime:
 }
 
 func TestLibCoreActorsStatusResultInvalidAndStaleBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1715,6 +1741,7 @@ uses actors, runtime:
 }
 
 func TestLibCoreActorsLifecycleWrappersInvalidAndStaleTaxonomyBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1835,6 +1862,7 @@ uses actors, runtime:
 }
 
 func TestLibCoreActorsWaitInvalidAndStaleTaxonomyBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1916,6 +1944,7 @@ uses actors, runtime:
 }
 
 func TestActorWaitUntilTimesOutBeforeTargetDoneBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1960,6 +1989,7 @@ uses actors, runtime:
 }
 
 func TestActorStatusEnumReadyAndExitedBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2024,6 +2054,7 @@ uses actors, runtime:
 }
 
 func TestActorStatusRunningSurvivesYieldBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2077,6 +2108,7 @@ uses actors, runtime:
 }
 
 func TestActorStatusStartingBeforeFirstDispatchBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2134,6 +2166,7 @@ uses actors, runtime:
 }
 
 func TestActorStatusStoppingAfterActorStopBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2195,6 +2228,7 @@ uses actors, runtime:
 }
 
 func TestActorStatusCanceledAfterTaskGroupCancelBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2255,6 +2289,7 @@ uses actors, runtime:
 }
 
 func TestActorMonitorRefsAreUniqueAndDemonitorableBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2288,6 +2323,7 @@ uses actors:
 }
 
 func TestActorLinkPropagatesAbnormalExitBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2328,6 +2364,7 @@ uses actors, runtime:
 }
 
 func TestActorUnlinkStopsAbnormalExitPropagationBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2371,6 +2408,7 @@ uses actors, runtime:
 }
 
 func TestActorFailureNonzeroExitBecomesDoneWithoutRestartBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2435,6 +2473,7 @@ uses actors, runtime:
 }
 
 func TestActorLifecycleReceivesPendingMessageFromDoneSenderBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2473,6 +2512,7 @@ uses actors, runtime:
 func TestActorLifecycleDoneActorWithPendingMailboxDoesNotStallBlockedActorsBuildAndRun(
 	t *testing.T,
 ) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2524,6 +2564,7 @@ uses actors, runtime:
 }
 
 func TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2600,6 +2641,7 @@ uses actors, runtime:
 }
 
 func TestActorLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2645,6 +2687,7 @@ uses actors:
 }
 
 func TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2691,6 +2734,7 @@ uses runtime:
 }
 
 func TestActorRejectedSendsDoNotConsumeMessagePool(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2774,6 +2818,7 @@ uses actors, runtime:
 }
 
 func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "docs", "spec", "runtime", "actors.md"))
 	if err != nil {
 		t.Fatalf("read actors spec: %v", err)
@@ -2847,6 +2892,7 @@ func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
 // ---- actors_declaration_state_test.go ----
 
 func TestActorsTypedMessagesCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum CounterMsg:
     case inc(Int, Int)
@@ -2880,6 +2926,7 @@ func worker() -> Int:
 }
 
 func TestActorDeclarationMVPCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 actor Worker:
     func run() -> Int:
@@ -2904,6 +2951,7 @@ uses actors:
 }
 
 func TestActorDeclarationAllowsImmutableStateFields(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 actor Worker:
     val id: Int = 7
@@ -2930,6 +2978,7 @@ uses actors:
 }
 
 func TestActorDeclarationAllowsMutableStateField(t *testing.T) {
+	t.Parallel()
 	requireCheckFileOK(t, `
 actor Worker:
     var count: Int = 0
@@ -2945,6 +2994,7 @@ uses actors:
 }
 
 func TestActorDeclarationStateFieldAccessUsesConstInitializer(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 actor Worker:
     val step: Int = 7
@@ -2973,6 +3023,7 @@ uses actors:
 }
 
 func TestActorStateLowerUsesRuntimeLoadStoreCalls(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 actor Worker:
     var count: Int = 0
@@ -3009,6 +3060,7 @@ uses actors:
 }
 
 func TestActorStateRuntimeAutoBuildAndRunSmoke(t *testing.T) {
+	t.Parallel()
 	src := `
 actor Counter:
     var count: Int = 0
@@ -3037,6 +3089,7 @@ uses actors:
 }
 
 func TestDocumentedActorStateRuntimeBoundaryAndDiagnostics(t *testing.T) {
+	t.Parallel()
 	mode, err := selectRuntimeMode(RuntimeAuto, runtimeUsageProfile{actorStateUsed: true})
 	if err != nil {
 		t.Fatalf("selectRuntimeMode: %v", err)
@@ -3079,6 +3132,7 @@ uses actors:
 }
 
 func TestActorStateExtendedScalarsRuntimeAutoBuildAndRunSmoke(t *testing.T) {
+	t.Parallel()
 	src := `
 actor Counter:
     var err: task.error = 0
@@ -3119,6 +3173,7 @@ uses actors:
 }
 
 func TestActorStateSelfHostRuntimeBuildAndRunSmoke(t *testing.T) {
+	t.Parallel()
 	src := `
 actor Counter:
     var count: Int = 0
@@ -3145,6 +3200,7 @@ uses actors:
 }
 
 func TestActorDeclarationRequiresStateFieldInitializer(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 actor Worker:
     val step: Int
@@ -3159,6 +3215,7 @@ uses actors:
 }
 
 func TestActorDeclarationRejectsIncompleteStringStateInitializer(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 actor Worker:
     val title: String = "worker"
@@ -3173,6 +3230,7 @@ uses actors:
 }
 
 func TestActorDeclarationAllowsExtendedScalarStateFieldTypes(t *testing.T) {
+	t.Parallel()
 	requireCheckFileOK(t, `
 actor Worker:
     var err: task.error = 0
@@ -3191,6 +3249,7 @@ uses actors:
 }
 
 func TestActorDeclarationRejectsPtrStateFieldType(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 actor Worker:
     val raw: ptr = 0
@@ -3205,6 +3264,7 @@ uses actors:
 }
 
 func TestActorDeclarationRejectsNonConstStateInitializer(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 actor Worker:
     val step: Int = core.recv()
@@ -3220,6 +3280,7 @@ uses actors:
 }
 
 func TestActorDeclarationMethodRequiresExplicitUsesActors(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 actor Worker:
     func run() -> Int:
@@ -3247,6 +3308,7 @@ uses actors:
 }
 
 func TestActorDeclarationSpawnBuildAndRunBuiltinRuntime(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -3282,6 +3344,7 @@ func TestActorDeclarationSpawnBuildAndRunBuiltinRuntime(t *testing.T) {
 // ---- actors_runtime_symbols_test.go ----
 
 func TestCanonicalSelfHostRuntimeSources(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		path       string
 		wantModule string
@@ -3312,6 +3375,7 @@ func TestCanonicalSelfHostRuntimeSources(t *testing.T) {
 }
 
 func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		src       string
@@ -3363,6 +3427,7 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 }
 
 func TestRequiredTimeRuntimeSymbols(t *testing.T) {
+	t.Parallel()
 	got := map[string]struct{}{}
 	for _, name := range requiredTimeRuntimeSymbols() {
 		got[name] = struct{}{}
@@ -3382,6 +3447,7 @@ func TestRequiredTimeRuntimeSymbols(t *testing.T) {
 }
 
 func TestRequiredActorRuntimeSymbolsIncludeTaggedMessageABI(t *testing.T) {
+	t.Parallel()
 	got := map[string]struct{}{}
 	for _, name := range requiredActorRuntimeSymbols() {
 		got[name] = struct{}{}
@@ -3408,6 +3474,7 @@ func TestRequiredActorRuntimeSymbolsIncludeTaggedMessageABI(t *testing.T) {
 }
 
 func TestRequiredActorStateRuntimeSymbols(t *testing.T) {
+	t.Parallel()
 	got := map[string]struct{}{}
 	for _, name := range requiredActorStateRuntimeSymbols() {
 		got[name] = struct{}{}
@@ -3423,6 +3490,7 @@ func TestRequiredActorStateRuntimeSymbols(t *testing.T) {
 }
 
 func TestActorGlueExportsProgramRuntimeSymbols(t *testing.T) {
+	t.Parallel()
 	dispatchFn, err := buildActorDispatchFunc([]string{"main", "pong"}, nil)
 	if err != nil {
 		t.Fatalf("build dispatch: %v", err)
@@ -3439,6 +3507,7 @@ func TestActorGlueExportsProgramRuntimeSymbols(t *testing.T) {
 }
 
 func TestActorDispatchStateInitializationMatchesRuntimeStoreABI(t *testing.T) {
+	t.Parallel()
 	checked := &semantics.CheckedProgram{
 		Funcs: []semantics.CheckedFunc{
 			{
@@ -3473,6 +3542,7 @@ func TestActorDispatchStateInitializationMatchesRuntimeStoreABI(t *testing.T) {
 }
 
 func TestGeneratedActorGlueIsVerifiedBeforeNativeCodegen(t *testing.T) {
+	t.Parallel()
 	checked := &semantics.CheckedProgram{
 		Funcs: []semantics.CheckedFunc{
 			{
@@ -3544,6 +3614,7 @@ func assertObjectHasSymbols(t *testing.T, obj *Object, names ...string) {
 // ---- actors_scheduler_targets_test.go ----
 
 func TestRuntimeSchedulerActorSleepDoesNotBlockSendWakeBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func slow() -> Int
 uses actors, runtime:
@@ -3581,6 +3652,7 @@ uses actors, runtime:
 }
 
 func TestActorFairnessYieldingWorkersBothMakeBoundedProgressBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker_a() -> Int
 uses actors, runtime:
@@ -3663,6 +3735,7 @@ uses actors, runtime:
 }
 
 func TestActorStarvationTimedSleepersWakeInDeadlineOrderBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func slow() -> Int
 uses actors, runtime:
@@ -3716,6 +3789,7 @@ uses actors, runtime:
 }
 
 func TestActorRecvUntilTimesOutWithNoMessagesBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func main() -> Int
 uses actors, runtime:
@@ -3736,6 +3810,7 @@ uses actors, runtime:
 }
 
 func TestActorRecvUntilReturnsMessageBeforeDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func delayed() -> Int
 uses actors, runtime:
@@ -3763,6 +3838,7 @@ uses actors, runtime:
 }
 
 func TestActorRecvPollReturnsTimeoutThenMessageBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func delayed() -> Int
 uses actors, runtime:
@@ -3794,6 +3870,7 @@ uses actors, runtime:
 }
 
 func TestActorRecvMsgUntilTimesOutAndReturnsTaggedMessageBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func tagged() -> Int
 uses actors, runtime:
@@ -3828,6 +3905,7 @@ uses actors, runtime:
 }
 
 func TestActorSpawnsTaskAndReceivesCompletionBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func task_worker() -> Int:
     return 5
@@ -3867,6 +3945,7 @@ uses actors, runtime:
 }
 
 func TestActorsPingPongRuntimeModeParity(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -3908,6 +3987,7 @@ func TestActorsPingPongRuntimeModeParity(t *testing.T) {
 }
 
 func TestActorsPingPongBuildsSelfHostRuntimeForAllX64Targets(t *testing.T) {
+	t.Parallel()
 	srcPath := filepath.Join("..", "examples", "actors", "actors_pingpong.tetra")
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
@@ -3937,6 +4017,7 @@ func TestActorsPingPongBuildsSelfHostRuntimeForAllX64Targets(t *testing.T) {
 }
 
 func TestActorsPingPongBuildsSelfHostRuntimeForX32(t *testing.T) {
+	t.Parallel()
 	srcPath := filepath.Join("..", "examples", "actors", "actors_pingpong.tetra")
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
@@ -3971,6 +4052,7 @@ func TestActorsPingPongBuildsSelfHostRuntimeForX32(t *testing.T) {
 }
 
 func TestX32MultiSpawnActorRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "actors_x32_multi_spawn.tetra")
 	outPath := filepath.Join(tmp, "actors-x32-multi-spawn")
@@ -4027,6 +4109,7 @@ uses actors, runtime:
 }
 
 func TestX86SingleActorRuntimeBuildsAndRunsWhenHostSupportsI386(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "actors_x86.tetra")
 	outPath := filepath.Join(tmp, "actors-x86")
@@ -4077,6 +4160,7 @@ uses actors:
 }
 
 func TestX86MultiSpawnActorsRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "actors_multi_spawn_x86.tetra")
 	outPath := filepath.Join(tmp, "actors-multi-spawn-x86")
@@ -4133,6 +4217,7 @@ uses actors, runtime:
 }
 
 func TestX86ActorStateRejectsKernelMemrtBinding(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "actor_state_x86.tetra")
 	outPath := filepath.Join(tmp, "actor-state-x86")
@@ -4172,6 +4257,7 @@ uses actors:
 // ---- actors_test.go ----
 
 func TestActorsPingPongBuildAndRun(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -4200,6 +4286,7 @@ func TestActorsPingPongBuildAndRun(t *testing.T) {
 }
 
 func TestActorsPingPongBuildAndRunBuiltinRuntime(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -4233,6 +4320,7 @@ func TestActorsPingPongBuildAndRunBuiltinRuntime(t *testing.T) {
 }
 
 func TestActorsPingPongBuildAndRunSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -4266,6 +4354,7 @@ func TestActorsPingPongBuildAndRunSelfHostRuntime(t *testing.T) {
 }
 
 func TestActorsTaggedStressBuildAndRunWithBothRuntimes(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -4311,6 +4400,7 @@ func TestActorsTaggedStressBuildAndRunWithBothRuntimes(t *testing.T) {
 }
 
 func TestActorFanoutMailboxDrainSoakBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4383,6 +4473,7 @@ uses actors, runtime:
 }
 
 func TestActorRuntimeBuiltinCapacityLimitReturnsNoExtraActor(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4425,6 +4516,7 @@ uses actors, runtime:
 // ---- actors_typed_messages_test.go ----
 
 func TestActorsTypedMessagesRejectNonEnumSend(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int
 uses actors:
@@ -4448,6 +4540,7 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesRejectReferencePayload(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum BadMsg:
     case text(String)
@@ -4477,6 +4570,7 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesAllowIslandTransferCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MoveMsg:
     case take(island)
@@ -4506,6 +4600,7 @@ uses actors:
 }
 
 func TestActorsTypedMessagesIslandTransferConsumesSource(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MoveMsg:
     case take(island)
@@ -4535,6 +4630,7 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesEnumConstructionConsumesIslandSource(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MoveMsg:
     case take(island)
@@ -4565,6 +4661,7 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesStructConstructionConsumesIslandSource(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 struct MoveBox:
     token: island
@@ -4598,6 +4695,7 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4641,6 +4739,7 @@ uses actors, alloc, islands, mem:
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveConsumesSenderSlice(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum MoveMsg:
     case region(island, []i32)
@@ -4670,6 +4769,7 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveExplainReport(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4747,6 +4847,7 @@ uses actors, alloc, islands, mem:
 }
 
 func TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4795,6 +4896,7 @@ uses actors, alloc, islands, mem:
 }
 
 func TestActorTransferScalarSendExplainReportIncludesCopyEvidence(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4867,6 +4969,7 @@ uses actors:
 }
 
 func TestActorPingPongRuntimeCallBackendSidecarUsesRegisterPath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5005,6 +5108,7 @@ uses actors:
 }
 
 func TestActorsTypedPayloadBuildAndRunWithBothRuntimes(t *testing.T) {
+	t.Parallel()
 	_, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -5062,6 +5166,7 @@ uses actors:
 // ---- atomic_suite_test.go ----
 
 func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		target string
 		names  []string
@@ -5159,6 +5264,7 @@ func TestAtomicStressIterationsRejectsInvalidEnv(t *testing.T) {
 // ---- atomic_target_diagnostics_test.go ----
 
 func TestAtomicIRTargetInfoUsesX32PointerWidth(t *testing.T) {
+	t.Parallel()
 	tgt, err := ctarget.Parse("linux-x32")
 	if err != nil {
 		t.Fatalf("parse target: %v", err)
@@ -5183,6 +5289,7 @@ func TestAtomicIRTargetInfoUsesX32PointerWidth(t *testing.T) {
 }
 
 func TestX86RejectsI64AtomicWidthBeforeObject(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_i64_x86.tetra")
 	outPath := filepath.Join(tmp, "atomic_i64_x86.tobj")
@@ -5225,6 +5332,7 @@ uses alloc, capability, mem:
 // ---- compatibility_stability_v1_test.go ----
 
 func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP24CompatibilityStabilityV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24CompatibilityStabilityV1Report: %v", err)
@@ -5302,6 +5410,7 @@ func TestP24CompatibilityStabilityV1CoversMasterPlanTargets(t *testing.T) {
 }
 
 func TestValidateP24CompatibilityStabilityV1RejectsFakeClaimsAndWeakEvidence(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP24CompatibilityStabilityV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24CompatibilityStabilityV1Report: %v", err)
@@ -5763,6 +5872,7 @@ func verifyELF(path string) error {
 // ---- compiler_core_runtime_test.go ----
 
 func TestBuildCoreSerializationSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5781,6 +5891,7 @@ func TestBuildCoreSerializationSmoke(t *testing.T) {
 }
 
 func TestBuildCoreFilesystemSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5799,6 +5910,7 @@ func TestBuildCoreFilesystemSmoke(t *testing.T) {
 }
 
 func TestBuildCoreNetworkingSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5817,6 +5929,7 @@ func TestBuildCoreNetworkingSmoke(t *testing.T) {
 }
 
 func TestBuildCoreNetSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5835,6 +5948,7 @@ func TestBuildCoreNetSmoke(t *testing.T) {
 }
 
 func TestBuildCoreJSONSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5853,6 +5967,7 @@ func TestBuildCoreJSONSmoke(t *testing.T) {
 }
 
 func TestBuildCoreHTTPSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5871,6 +5986,7 @@ func TestBuildCoreHTTPSmoke(t *testing.T) {
 }
 
 func TestBuildCorePostgresSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5889,6 +6005,7 @@ func TestBuildCorePostgresSmoke(t *testing.T) {
 }
 
 func TestBuildCorePostgresPreparedSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5907,6 +6024,7 @@ func TestBuildCorePostgresPreparedSmoke(t *testing.T) {
 }
 
 func TestBuildCorePostgresResultSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5927,6 +6045,7 @@ func TestBuildCorePostgresResultSmoke(t *testing.T) {
 // This smoke proves that the executable backend rejects an unreachable async
 // declaration. It is not evidence for a native suspend/resume adapter.
 func TestBuildCoreWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5940,6 +6059,7 @@ func TestBuildCoreWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 }
 
 func TestBuildCoreSyncSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5958,6 +6078,7 @@ func TestBuildCoreSyncSmoke(t *testing.T) {
 }
 
 func TestBuildCoreTimeSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5976,6 +6097,7 @@ func TestBuildCoreTimeSmoke(t *testing.T) {
 }
 
 func TestBuildCoreCryptoSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -5994,6 +6116,7 @@ func TestBuildCoreCryptoSmoke(t *testing.T) {
 }
 
 func TestBuildExtensionSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6012,6 +6135,7 @@ func TestBuildExtensionSmoke(t *testing.T) {
 }
 
 func TestBuildGenericSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6030,6 +6154,7 @@ func TestBuildGenericSmoke(t *testing.T) {
 }
 
 func TestCoreV015SemanticDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -6089,6 +6214,7 @@ func TestCoreV015SemanticDiagnostics(t *testing.T) {
 }
 
 func TestBuildFlowStructSyntax(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6103,6 +6229,7 @@ func TestBuildFlowStructSyntax(t *testing.T) {
 }
 
 func TestBuildFlowIslandSyntax(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6129,6 +6256,7 @@ func TestBuildFlowIslandSyntax(t *testing.T) {
 }
 
 func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6145,6 +6273,7 @@ func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
 }
 
 func TestBuildBudgetedUnsafeCallsPreserveIRStack(t *testing.T) {
+	t.Parallel()
 	src := `func main() -> Int
 uses alloc, budget, capability, mem
 budget(16):
@@ -6162,6 +6291,7 @@ budget(16):
 }
 
 func TestBuildBudgetRuntimeGuardAllowsAndFailsDeterministically(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6207,6 +6337,7 @@ budget(0):
 }
 
 func TestBuildBudgetFailureABIReturnAndThrowShapes(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6303,6 +6434,7 @@ budget(16):
 }
 
 func TestBuildPrivacyConsentRequiresAuthenticatedBrokerProvider(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6329,6 +6461,7 @@ privacy:
 }
 
 func TestBuildPrivacySealUnsealStaticOnlyDeterministicIdentity(t *testing.T) {
+	t.Parallel()
 	src := `func roundtrip(token: consent.token, value: Int) -> Int
 uses privacy
 privacy
@@ -6366,6 +6499,7 @@ privacy:
 // ---- compiler_examples_microservices_test.go ----
 
 func TestExampleHello(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6384,6 +6518,7 @@ func TestExampleHello(t *testing.T) {
 }
 
 func TestExampleGlobalsSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6404,6 +6539,7 @@ func TestExampleGlobalsSmoke(t *testing.T) {
 }
 
 func TestExampleStructCtorSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6423,6 +6559,7 @@ func TestExampleStructCtorSmoke(t *testing.T) {
 }
 
 func TestExampleExperimentalMath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6442,6 +6579,7 @@ func TestExampleExperimentalMath(t *testing.T) {
 }
 
 func TestExampleExperimentalMemcpy(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6461,6 +6599,7 @@ func TestExampleExperimentalMemcpy(t *testing.T) {
 }
 
 func TestExampleCapMemPtr(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6480,6 +6619,7 @@ func TestExampleCapMemPtr(t *testing.T) {
 }
 
 func TestExampleCapMemPtrAddLocal(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -6499,6 +6639,7 @@ func TestExampleCapMemPtrAddLocal(t *testing.T) {
 }
 
 func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -7470,6 +7611,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 // ---- compiler_interface_only_callable_test.go ----
 
 func TestBuildInterfaceOnlyModeFunctionTypedParameterReturnGlobalEscapeDiagnostic(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.identity
 
@@ -7519,6 +7661,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeFunctionTypedParameterLocalAliasReturnGlobalEscapeDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.identity
 
@@ -7569,6 +7712,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeFunctionTypedStructFieldReturnGlobalEscapeDiagnostic(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7650,6 +7794,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeFunctionTypedNestedStructFieldReturnGlobalEscapeDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7708,6 +7853,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeFunctionTypedStructParameterWholeReturnGlobalEscapeDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7767,6 +7913,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeFunctionTypedEnumParameterWholeReturnGlobalEscapeDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7827,6 +7974,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeFunctionTypedEnumPayloadMatchReturnGlobalEscapeDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7889,6 +8037,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedAggregateClosurePayloadStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7940,6 +8089,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedEnumClosurePayloadStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -7988,6 +8138,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8044,6 +8195,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8099,6 +8251,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadRequiresTryDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8156,6 +8309,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadRequiresTryDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8208,6 +8362,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedThrowingStructFieldClosureStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8258,6 +8413,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeReturnedThrowingStructFieldClosureRequiresTryDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8305,6 +8461,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedThrowingStructFieldClosureCallbackStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8358,6 +8515,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeReturnedThrowingStructFieldClosureCallbackThrowsMismatchDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8410,6 +8568,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8469,6 +8628,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8527,6 +8687,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeReturnedThrowingEnumClosurePayloadCallbackThrowsMismatchDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8585,6 +8746,7 @@ func main() -> Int:
 func TestBuildInterfaceOnlyModeReturnedThrowingAggregateClosurePayloadCallbackThrowsMismatchDiagnostic(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.callbacks
 
@@ -8647,6 +8809,7 @@ func main() -> Int:
 // ---- compiler_interface_only_region_test.go ----
 
 func TestBuildInterfaceOnlyModeDoesNotRequireMain(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"math/core.t4": "module math.core\npub func add(a: Int, b: Int) -> Int:\n    return a + b\n",
@@ -8671,6 +8834,7 @@ func TestBuildInterfaceOnlyModeDoesNotRequireMain(t *testing.T) {
 }
 
 func TestBuildInterfaceOnlyModeAcceptsGeneratedT4IWithImportedSignatureType(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	corePath := filepath.Join(tmp, filepath.FromSlash("math/core.t4"))
 	writeTestFiles(t, tmp, map[string]string{
@@ -8707,6 +8871,7 @@ pub func norm(v: mt.Vec) -> Int:
 }
 
 func TestBuildInterfaceOnlyModeAcceptsGeneratedT4IWithStructReturnStub(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module math.core
 
@@ -8737,6 +8902,7 @@ pub func origin() -> Point:
 }
 
 func TestBuildInterfaceOnlyModeRejectsAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8781,6 +8947,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsOptionalAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8834,6 +9001,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsEnumPayloadRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8885,6 +9053,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsOptionalEnumPayloadRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8942,6 +9111,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsBranchAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -8992,6 +9162,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsBranchOptionalAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9049,6 +9220,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsBranchOptionalMixedAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	_, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
 pub struct PairBuf:
@@ -9070,6 +9242,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsMatchAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9125,6 +9298,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsMatchOptionalAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	_, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
 pub enum Mode:
@@ -9151,6 +9325,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsIfLetOptionalAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9208,6 +9383,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsIfLetMixedAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9258,6 +9434,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildInterfaceOnlyModeRejectsMatchMixedAggregateRegionReturnEscape(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.buffers
 
@@ -9315,6 +9492,7 @@ uses alloc, islands, mem:
 // ---- compiler_interface_only_resources_test.go ----
 
 func TestBuildRejectsInterfaceOnlyDependencyWithoutInterfaceOnlyMode(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module math.core
 
@@ -9348,6 +9526,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildInterfaceOnlyModeAllowsT4IDependencyWithoutOutput(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module math.core
 
@@ -9382,6 +9561,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.views
 
@@ -9423,6 +9603,7 @@ func main() -> Int:
 }
 
 func TestBuildInterfaceOnlyModePreservesTypedErrorResourceThrowProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9470,6 +9651,7 @@ uses runtime:
 func TestBuildInterfaceOnlyModePreservesTypedErrorFieldLocalAliasResourceThrowProvenance(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9522,6 +9704,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesTypedErrorResourceRethrowProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9573,6 +9756,7 @@ uses runtime:
 func TestBuildInterfaceOnlyModePreservesTypedErrorFieldLocalAliasResourceRethrowProvenance(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9629,6 +9813,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9676,6 +9861,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9722,6 +9908,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesLocalAliasResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9764,6 +9951,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesAggregateLocalAliasResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9811,6 +9999,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesAggregateFieldResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9858,6 +10047,7 @@ uses runtime:
 func TestBuildInterfaceOnlyModePreservesAggregateFieldLocalAliasResourceReturnProvenance(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9906,6 +10096,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesLetOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -9953,6 +10144,7 @@ uses runtime:
 func TestBuildInterfaceOnlyModePreservesOptionalFieldLocalAliasResourceReturnProvenance(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10004,6 +10196,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesDirectIfLetOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10057,6 +10250,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesDirectMatchOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10111,6 +10305,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesStructOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10162,6 +10357,7 @@ uses runtime:
 func TestBuildInterfaceOnlyModePreservesStructOptionalFieldLocalAliasResourceReturnProvenance(
 	t *testing.T,
 ) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10217,6 +10413,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesIfLetOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10271,6 +10468,7 @@ uses runtime:
 }
 
 func TestBuildInterfaceOnlyModePreservesMatchOptionalResourceReturnProvenance(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	iface, err := GenerateInterfaceFromSource([]byte(`module lib.resources
 
@@ -10328,6 +10526,7 @@ uses runtime:
 // ---- compiler_language_world_test.go ----
 
 func TestBuildValAssignmentFails(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10339,6 +10538,7 @@ func TestBuildValAssignmentFails(t *testing.T) {
 }
 
 func TestBuildStructLiteralAndFieldAssign(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10355,6 +10555,7 @@ func TestBuildStructLiteralAndFieldAssign(t *testing.T) {
 }
 
 func TestBuildStructParam(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10372,6 +10573,7 @@ func TestBuildStructParam(t *testing.T) {
 }
 
 func TestBuildStructCrossModule(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10392,6 +10594,7 @@ func TestBuildStructCrossModule(t *testing.T) {
 }
 
 func TestBuildImportedGlobalOnlyModuleSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10418,6 +10621,7 @@ func main() -> Int:
 }
 
 func TestBuildStructValFieldAssignFails(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10430,6 +10634,7 @@ func TestBuildStructValFieldAssignFails(t *testing.T) {
 }
 
 func TestBuildFunctionCall(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10446,6 +10651,7 @@ func TestBuildFunctionCall(t *testing.T) {
 }
 
 func TestBuildFunctionCallSevenArgs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10463,6 +10669,7 @@ func TestBuildFunctionCallSevenArgs(t *testing.T) {
 }
 
 func TestBuildFunctionCallEightArgs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10481,6 +10688,7 @@ func TestBuildFunctionCallEightArgs(t *testing.T) {
 }
 
 func TestBuildFunctionCallNineArgs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10499,6 +10707,7 @@ func TestBuildFunctionCallNineArgs(t *testing.T) {
 }
 
 func TestBuildFunctionCallPackNineArgs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10522,6 +10731,7 @@ func TestBuildFunctionCallPackNineArgs(t *testing.T) {
 }
 
 func TestBuildFunctionCallEightArgsNonEmptyStack(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10540,6 +10750,7 @@ func TestBuildFunctionCallEightArgsNonEmptyStack(t *testing.T) {
 }
 
 func TestBuildFunctionCallNineArgsNonEmptyStack(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10558,6 +10769,7 @@ func TestBuildFunctionCallNineArgsNonEmptyStack(t *testing.T) {
 }
 
 func TestBuildFunctionCallSevenArgsNonEmptyStack(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10575,6 +10787,7 @@ func TestBuildFunctionCallSevenArgsNonEmptyStack(t *testing.T) {
 }
 
 func TestBuildFunctionCallNestedArgs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10599,6 +10812,7 @@ func TestBuildFunctionCallNestedArgs(t *testing.T) {
 }
 
 func TestBuildMultiFileCrossModuleCall(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10619,6 +10833,7 @@ func TestBuildMultiFileCrossModuleCall(t *testing.T) {
 }
 
 func TestBuildMultiFileAliasCall(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10638,6 +10853,7 @@ func TestBuildMultiFileAliasCall(t *testing.T) {
 }
 
 func TestBuildMultiFileMissingModule(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10652,6 +10868,7 @@ func TestBuildMultiFileMissingModule(t *testing.T) {
 }
 
 func TestBuildMultiFileImportCycle(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10667,6 +10884,7 @@ func TestBuildMultiFileImportCycle(t *testing.T) {
 }
 
 func TestBuildMultiFileDuplicateModule(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10686,6 +10904,7 @@ func TestBuildMultiFileDuplicateModule(t *testing.T) {
 }
 
 func TestLoadWorldRejectsDuplicateImportPath(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
@@ -10705,6 +10924,7 @@ func TestLoadWorldRejectsDuplicateImportPath(t *testing.T) {
 }
 
 func TestLoadWorldReportsMissingImportPath(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	files := map[string]string{
 		"app/game.tetra": ("module app.game\nimport engine.missing as missing\nfun main():" +
@@ -10723,6 +10943,7 @@ func TestLoadWorldReportsMissingImportPath(t *testing.T) {
 }
 
 func TestLoadWorldReportsImportCycle(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	files := map[string]string{
 		"app/game.tetra": "module app.game\nimport mod.a as a\nfun main(): i32 {\n  return a.ping()\n}\n",
@@ -10741,6 +10962,7 @@ func TestLoadWorldReportsImportCycle(t *testing.T) {
 }
 
 func TestLoadWorldReportsDuplicateModuleDeclaration(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": ("module engine.render\nfun add_one(x: i32): i32 {\n  return x " +
@@ -10763,6 +10985,7 @@ func TestLoadWorldReportsDuplicateModuleDeclaration(t *testing.T) {
 }
 
 func TestCheckWorldRejectsImportAliasShadowingTopLevelName(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/math.tetra": "module engine.math\nfun inc(x: i32): i32 {\n  return x + 1\n}\n",
@@ -10785,6 +11008,7 @@ func TestCheckWorldRejectsImportAliasShadowingTopLevelName(t *testing.T) {
 }
 
 func TestBuildValArgument(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10801,6 +11025,7 @@ func TestBuildValArgument(t *testing.T) {
 }
 
 func TestBuildEmptyStatements(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -10818,6 +11043,7 @@ func TestBuildEmptyStatements(t *testing.T) {
 // ---- compiler_pipeline_stage_test.go ----
 
 func TestPipelineResolveNativeTargetStage(t *testing.T) {
+	t.Parallel()
 	native, handled, stats, err := resolveExecutableBuildTarget(
 		"missing.tetra",
 		"out",
@@ -10954,6 +11180,7 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 }
 
 func TestNativeCodegenOptionsInheritTargetWidths(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		target        string
 		pointerWidth  int
@@ -10993,6 +11220,7 @@ func TestNativeCodegenOptionsInheritTargetWidths(t *testing.T) {
 }
 
 func TestNativeCodegenOptionsUsePortableTargetFeatureBaseline(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		target      string
 		wantFeature bool
@@ -11044,6 +11272,7 @@ func TestNativeCodegenOptionsUsePortableTargetFeatureBaseline(t *testing.T) {
 }
 
 func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
+	t.Parallel()
 	tgt, err := ctarget.Parse("x86")
 	if err != nil {
 		t.Fatalf("parse x86: %v", err)
@@ -11069,6 +11298,7 @@ func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
 }
 
 func TestBuildTagFromOptionsIncludesLinkedObjectContentDeterministically(t *testing.T) {
+	t.Parallel()
 	firstHash := sha256.Sum256([]byte("first-object"))
 	secondHash := sha256.Sum256([]byte("second-object"))
 	changedHash := sha256.Sum256([]byte("second-object-changed"))
@@ -11105,6 +11335,7 @@ func TestBuildTagFromOptionsIncludesLinkedObjectContentDeterministically(t *test
 }
 
 func TestPipelineLoadCheckedBuildWorldRequireMainStage(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"math/core.t4": "module math.core\npub func add(a: Int, b: Int) -> Int:\n    return a + b\n",
@@ -11129,6 +11360,7 @@ func TestPipelineLoadCheckedBuildWorldRequireMainStage(t *testing.T) {
 }
 
 func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"app/main.t4": "module app.main\nfun main(): i32 {\n  return 42\n}\n",
@@ -11278,6 +11510,7 @@ func compileLinkedObjectPlanForTest(
 }
 
 func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	writeTestFiles(t, tmp, map[string]string{
 		"engine/render.t4": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
@@ -11423,6 +11656,7 @@ func compileColdNativeModuleCacheStageForTest(
 }
 
 func TestP7CompilerPhaseProfileMemoryBudgetReducesWorkerCount(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11466,6 +11700,7 @@ func TestP7CompilerPhaseProfileMemoryBudgetReducesWorkerCount(t *testing.T) {
 }
 
 func TestP7NativeExecutableHashStableAcrossWorkerCounts(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11522,6 +11757,7 @@ func TestP7NativeExecutableHashStableAcrossWorkerCounts(t *testing.T) {
 }
 
 func TestP7JSONReportHashesStableAcrossWorkerCounts(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11766,6 +12002,7 @@ func testP7FailedProfiledBuildReleasesMemory(
 }
 
 func TestP7WriteReportStreamsJSONToTemporaryFileAndRenames(t *testing.T) {
+	t.Parallel()
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
@@ -11788,6 +12025,7 @@ func TestP7WriteReportStreamsJSONToTemporaryFileAndRenames(t *testing.T) {
 }
 
 func TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames(t *testing.T) {
+	t.Parallel()
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
@@ -11816,6 +12054,7 @@ func TestP7CompilerPhaseProfileStreamsJSONToTemporaryFileAndRenames(t *testing.T
 }
 
 func TestP7EmitPLIROnlyReturnsBeforeAllocPlanAndIRReportIntermediates(t *testing.T) {
+	t.Parallel()
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
@@ -11850,6 +12089,7 @@ func (p7FailingJSONReport) MarshalJSON() ([]byte, error) {
 }
 
 func TestP7WriteReportRemovesTemporaryFileAfterFailure(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "alloc-report.json")
 	original := []byte("{\"version\":\"original\"}\n")
@@ -11912,6 +12152,7 @@ func functionBodyForNeedleFromSourceForTest(t *testing.T, source string, needle 
 // ---- compiler_targets_cache_test.go ----
 
 func TestNewOperatorMul(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11924,6 +12165,7 @@ func TestNewOperatorMul(t *testing.T) {
 }
 
 func TestNewOperatorDiv(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11936,6 +12178,7 @@ func TestNewOperatorDiv(t *testing.T) {
 }
 
 func TestNewOperatorMod(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11948,6 +12191,7 @@ func TestNewOperatorMod(t *testing.T) {
 }
 
 func TestNewOperatorGreater(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11960,6 +12204,7 @@ func TestNewOperatorGreater(t *testing.T) {
 }
 
 func TestNewOperatorGreaterEq(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11972,6 +12217,7 @@ func TestNewOperatorGreaterEq(t *testing.T) {
 }
 
 func TestNewOperatorLessEq(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11984,6 +12230,7 @@ func TestNewOperatorLessEq(t *testing.T) {
 }
 
 func TestNewOperatorBangEq(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -11996,6 +12243,7 @@ func TestNewOperatorBangEq(t *testing.T) {
 }
 
 func TestNewOperatorAmpAmp(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12008,6 +12256,7 @@ func TestNewOperatorAmpAmp(t *testing.T) {
 }
 
 func TestNewOperatorAmpAmpFalse(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12020,6 +12269,7 @@ func TestNewOperatorAmpAmpFalse(t *testing.T) {
 }
 
 func TestNewOperatorPipePipe(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12032,6 +12282,7 @@ func TestNewOperatorPipePipe(t *testing.T) {
 }
 
 func TestNewOperatorPipePipeFalse(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12044,6 +12295,7 @@ func TestNewOperatorPipePipeFalse(t *testing.T) {
 }
 
 func TestNewOperatorPrecedenceMixed(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12057,6 +12309,7 @@ func TestNewOperatorPrecedenceMixed(t *testing.T) {
 }
 
 func TestExprStmt(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12070,6 +12323,7 @@ fun main(): i32 { side(); return 42 }`
 }
 
 func TestExprStmtQualified(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12086,6 +12340,7 @@ func TestExprStmtQualified(t *testing.T) {
 }
 
 func TestBuildWASMHelloWritesModule(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join("..", "examples", "smoke", "basic", "hello.tetra")
 
@@ -12123,6 +12378,7 @@ func TestBuildWASMHelloWritesModule(t *testing.T) {
 }
 
 func TestBuildWASMWebUIWritesSidecars(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "ui_web.tetra")
 	src := `state CounterState:
@@ -12191,6 +12447,7 @@ func main() -> Int:
 }
 
 func TestBuildNativeUIWritesShellSidecar(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12256,6 +12513,7 @@ func main() -> Int:
 }
 
 func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	files := map[string]string{
 		"engine/render.tetra": "module engine.render\nfun add_one(x: i32): i32 {\n  return x + 1\n}\n",
@@ -12341,6 +12599,7 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 }
 
 func TestBuildWASMCacheStatsRemainColdAcrossBuilds(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		tmp := t.TempDir()
 		files := map[string]string{
@@ -12388,6 +12647,7 @@ func requireCheckFileOK(t *testing.T, src string) {
 }
 
 func TestBuildHello(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12403,6 +12663,7 @@ func TestBuildHello(t *testing.T) {
 }
 
 func TestBuildTwoPrints(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12418,6 +12679,7 @@ func TestBuildTwoPrints(t *testing.T) {
 }
 
 func TestBuildStrLiteralValue(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12433,6 +12695,7 @@ func TestBuildStrLiteralValue(t *testing.T) {
 }
 
 func TestBuildStrParam(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12449,6 +12712,7 @@ func TestBuildStrParam(t *testing.T) {
 }
 
 func TestBuildStrReturn(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12465,6 +12729,7 @@ func TestBuildStrReturn(t *testing.T) {
 }
 
 func TestBuildExpressionBodiedFunction(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12480,6 +12745,7 @@ func TestBuildExpressionBodiedFunction(t *testing.T) {
 }
 
 func TestBuildMakeI32Slice(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12497,6 +12763,7 @@ func TestBuildMakeI32Slice(t *testing.T) {
 }
 
 func TestBuildMakeZeroLengthSlices(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12527,6 +12794,7 @@ func TestBuildMakeZeroLengthSlices(t *testing.T) {
 }
 
 func TestBuildMakeU8Print(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12544,6 +12812,7 @@ func TestBuildMakeU8Print(t *testing.T) {
 }
 
 func TestBuildMmioSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12563,6 +12832,7 @@ func TestBuildMmioSmoke(t *testing.T) {
 }
 
 func TestBuildIslandsDebugDoubleFreeRejectedBySemantics(t *testing.T) {
+	t.Parallel()
 	requireCheckFileErrorContains(t, `
 func alias(isl: island) -> island:
     return isl
@@ -12580,6 +12850,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12610,6 +12881,7 @@ func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
 }
 
 func TestBuildIslandsDebugOverflowFails(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12633,6 +12905,7 @@ func TestBuildIslandsDebugOverflowFails(t *testing.T) {
 }
 
 func TestBuildSliceBoundsCheck(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12649,6 +12922,7 @@ func TestBuildSliceBoundsCheck(t *testing.T) {
 }
 
 func TestBuildRawPtrAddNegativeOffsetBoundsDiagnostic(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12674,6 +12948,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildRawPtrAddAllocationUpperBoundDiagnostic(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12699,6 +12974,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildRawPtrAddDirectI32OffsetAccess(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12723,6 +12999,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildRawPtrAddDirectPtrOffsetAccess(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12748,6 +13025,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildRawAllocZeroSizeDiagnostic(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12770,6 +13048,7 @@ uses alloc, mem:
 }
 
 func TestBuildRawStoreI32AllocationBaseWidthDiagnostic(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12794,6 +13073,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildRawStorePtrAllocationBaseWidthDiagnostic(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12818,6 +13098,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12843,6 +13124,7 @@ func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
 }
 
 func TestBuildNonZeroReturn(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12858,6 +13140,7 @@ func TestBuildNonZeroReturn(t *testing.T) {
 }
 
 func TestBuildLetExpr(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12873,6 +13156,7 @@ func TestBuildLetExpr(t *testing.T) {
 }
 
 func TestBuildIfElseReturn(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12888,6 +13172,7 @@ func TestBuildIfElseReturn(t *testing.T) {
 }
 
 func TestBuildWhileCounter(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12905,6 +13190,7 @@ func TestBuildWhileCounter(t *testing.T) {
 }
 
 func TestBuildLessThan(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12920,6 +13206,7 @@ func TestBuildLessThan(t *testing.T) {
 }
 
 func TestBuildEqEqFalse(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12935,6 +13222,7 @@ func TestBuildEqEqFalse(t *testing.T) {
 }
 
 func TestBuildWhileLess(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12951,6 +13239,7 @@ func TestBuildWhileLess(t *testing.T) {
 }
 
 func TestBuildNewStyleNoSemicolons(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12966,6 +13255,7 @@ func TestBuildNewStyleNoSemicolons(t *testing.T) {
 }
 
 func TestBuildFlowSyntaxHelloWithAliases(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12983,6 +13273,7 @@ func TestBuildFlowSyntaxHelloWithAliases(t *testing.T) {
 }
 
 func TestBuildBoolBranchSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -12996,6 +13287,7 @@ func TestBuildBoolBranchSmoke(t *testing.T) {
 }
 
 func TestBuildForRangeSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13020,6 +13312,7 @@ uses io:
 }
 
 func TestBuildEnumMatchSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13035,6 +13328,7 @@ func TestBuildEnumMatchSmoke(t *testing.T) {
 }
 
 func TestBuildEnumMatchExhaustiveNoDefaultSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13049,6 +13343,7 @@ func TestBuildEnumMatchExhaustiveNoDefaultSmoke(t *testing.T) {
 }
 
 func TestBuildEnumPayloadMatchSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13065,6 +13360,7 @@ func TestBuildEnumPayloadMatchSmoke(t *testing.T) {
 }
 
 func TestBuildEnumPayloadMultiValueCaseSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13080,6 +13376,7 @@ func TestBuildEnumPayloadMultiValueCaseSmoke(t *testing.T) {
 }
 
 func TestBuildEnumPayloadNoPayloadCaseInWideEnumSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13095,6 +13392,7 @@ func TestBuildEnumPayloadNoPayloadCaseInWideEnumSmoke(t *testing.T) {
 }
 
 func TestBuildEnumPayloadActorMessageDataSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13111,6 +13409,7 @@ func TestBuildEnumPayloadActorMessageDataSmoke(t *testing.T) {
 }
 
 func TestBuildMatchExpressionEnumPayloadSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13126,6 +13425,7 @@ func TestBuildMatchExpressionEnumPayloadSmoke(t *testing.T) {
 }
 
 func TestMatchExpressionRequiresExhaustiveCases(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int)\n  case err(Int)\n\nfunc main() -> " +
 		"Int:\n  let result: Result = Result.ok(42)\n  let score: Int " +
 		"= match result:\n  case Result.ok(value):\n    value\n  return " +
@@ -13138,6 +13438,7 @@ func TestMatchExpressionRequiresExhaustiveCases(t *testing.T) {
 }
 
 func TestMatchExpressionRejectsMismatchedCaseTypes(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int)\n  case err(Int)\n\nfunc main() -> " +
 		"Int:\n  let result: Result = Result.ok(42)\n  let score: Int " +
 		"= match result:\n  case Result.ok(value):\n    value\n  case " +
@@ -13150,6 +13451,7 @@ func TestMatchExpressionRejectsMismatchedCaseTypes(t *testing.T) {
 }
 
 func TestMatchExpressionBindingScopeDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int)\n  case err(Int)\n\nfunc main() -> " +
 		"Int:\n  let result: Result = Result.ok(42)\n  let score: Int " +
 		"= match result:\n  case Result.ok(value):\n    value\n  case " +
@@ -13162,6 +13464,7 @@ func TestMatchExpressionBindingScopeDiagnostic(t *testing.T) {
 }
 
 func TestBuildIfLetEnumPayloadSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13177,6 +13480,7 @@ func TestBuildIfLetEnumPayloadSmoke(t *testing.T) {
 }
 
 func TestBuildIfLetEnumNoPayloadSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13191,6 +13495,7 @@ func TestBuildIfLetEnumNoPayloadSmoke(t *testing.T) {
 }
 
 func TestBuildMatchGuardEnumPayloadSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13207,6 +13512,7 @@ func TestBuildMatchGuardEnumPayloadSmoke(t *testing.T) {
 }
 
 func TestEnumMatchExhaustiveThreeCasesNoDefaultCheck(t *testing.T) {
+	t.Parallel()
 	src := ("enum Color:\n  case red\n  case green\n  case blue\n\nfunc main()" +
 		" -> Int:\n  let color: Color = Color.blue\n  match color:\n  " +
 		"case Color.red:\n    return 1\n  case Color.green:\n    return " +
@@ -13217,6 +13523,7 @@ func TestEnumMatchExhaustiveThreeCasesNoDefaultCheck(t *testing.T) {
 }
 
 func TestEnumMatchMissingCaseStillNeedsReturn(t *testing.T) {
+	t.Parallel()
 	src := ("enum Color:\n  case red\n  case green\n\nfunc main() -> Int:\n  " +
 		"let color: Color = Color.green\n  match color:\n  case " +
 		"Color.red:\n    return 1\n")
@@ -13228,6 +13535,7 @@ func TestEnumMatchMissingCaseStillNeedsReturn(t *testing.T) {
 }
 
 func TestEnumPayloadConstructorArityDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int)\n\nfunc main() -> Int:\n  let " +
 		"result: Result = Result.ok()\n  return 0\n")
 	if err := testkit.CheckProgram(src); err == nil {
@@ -13238,6 +13546,7 @@ func TestEnumPayloadConstructorArityDiagnostic(t *testing.T) {
 }
 
 func TestEnumPayloadConstructorTypeDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int)\n\nfunc main() -> Int:\n  let " +
 		"result: Result = Result.ok(\"nope\")\n  return 0\n")
 	if err := testkit.CheckProgram(src); err == nil {
@@ -13248,6 +13557,7 @@ func TestEnumPayloadConstructorTypeDiagnostic(t *testing.T) {
 }
 
 func TestEnumPayloadBindingScopeDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int)\n  case empty\n\nfunc main() -> " +
 		"Int:\n  let result: Result = Result.ok(1)\n  match result:\n  " +
 		"case Result.ok(value):\n    let inside: Int = value\n  case " +
@@ -13260,6 +13570,7 @@ func TestEnumPayloadBindingScopeDiagnostic(t *testing.T) {
 }
 
 func TestEnumNoPayloadConstructorCallDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Color:\n  case red\n\nfunc main() -> Int:\n  let color: " +
 		"Color = Color.red()\n  return 0\n")
 	if err := testkit.CheckProgram(src); err == nil {
@@ -13270,6 +13581,7 @@ func TestEnumNoPayloadConstructorCallDiagnostic(t *testing.T) {
 }
 
 func TestEnumPayloadPatternArityDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int, Int)\n\nfunc main() -> Int:\n  let " +
 		"result: Result = Result.ok(1, 2)\n  match result:\n  case " +
 		"Result.ok(value):\n    return value\n")
@@ -13281,6 +13593,7 @@ func TestEnumPayloadPatternArityDiagnostic(t *testing.T) {
 }
 
 func TestEnumPayloadPatternRequiresPayloadSyntaxDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13303,6 +13616,7 @@ func main() -> Int:
 }
 
 func TestEnumPayloadGuardedBarePatternStillRequiresDestructuring(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13332,6 +13646,7 @@ func main() -> Int:
 }
 
 func TestMatchExpressionGuardedEnumPayloadCaseIsNotExhaustive(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13354,6 +13669,7 @@ func main() -> Int:
 }
 
 func TestEnumMatchGuardedCasesDoNotCountAsExhaustive(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13375,6 +13691,7 @@ func main() -> Int:
 }
 
 func TestEnumMatchDuplicateUnguardedPayloadCaseDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13398,6 +13715,7 @@ func main() -> Int:
 }
 
 func TestEnumMatchDefaultMustBeLastDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Color:
   case red
@@ -13419,6 +13737,7 @@ func main() -> Int:
 }
 
 func TestMatchExpressionDefaultMustBeLastDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Color:
   case red
@@ -13441,6 +13760,7 @@ func main() -> Int:
 }
 
 func TestEnumMatchRejectsWrongEnumCaseDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13470,6 +13790,7 @@ func main() -> Int:
 }
 
 func TestEnumNoPayloadPatternRejectsPayloadSyntaxDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := `
 enum Result:
   case ok(Int)
@@ -13491,6 +13812,7 @@ func main() -> Int:
 }
 
 func TestEnumPayloadPatternDuplicateBindingParseDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := ("enum Result:\n  case ok(Int, Int)\n\nfunc main() -> Int:\n  let " +
 		"result: Result = Result.ok(1, 2)\n  match result:\n  case " +
 		"Result.ok(value, value):\n    return value\n")
@@ -13502,6 +13824,7 @@ func TestEnumPayloadPatternDuplicateBindingParseDiagnostic(t *testing.T) {
 }
 
 func TestCrossModuleEnumPayloadConstructorAndMatchCheckLower(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"lib/result.tetra": "module lib.result\n\npub enum Result:\n  case ok(Int)\n  case err(Int)\n",
 		"app/main.tetra": ("module app.main\nimport lib.result as res\n\nfunc main() -> " +
@@ -13525,6 +13848,7 @@ func TestCrossModuleEnumPayloadConstructorAndMatchCheckLower(t *testing.T) {
 }
 
 func TestBuildCrossModuleNoPayloadEnumMatchSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13544,6 +13868,7 @@ func TestBuildCrossModuleNoPayloadEnumMatchSmoke(t *testing.T) {
 }
 
 func TestBuildIntMatchSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13558,6 +13883,7 @@ func TestBuildIntMatchSmoke(t *testing.T) {
 }
 
 func TestBuildTypedErrorsSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13576,6 +13902,7 @@ func TestBuildTypedErrorsSmoke(t *testing.T) {
 }
 
 func TestBuildEnumPayloadSmokeFile(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13596,6 +13923,7 @@ func TestBuildEnumPayloadSmokeFile(t *testing.T) {
 // This smoke proves that the executable backend rejects an unreachable async
 // declaration. It is not evidence for a native suspend/resume adapter.
 func TestBuildWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13609,6 +13937,7 @@ func TestBuildWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 }
 
 func TestBuildTaskSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13627,6 +13956,7 @@ func TestBuildTaskSmoke(t *testing.T) {
 }
 
 func TestBuildCoreMathSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13645,6 +13975,7 @@ func TestBuildCoreMathSmoke(t *testing.T) {
 }
 
 func TestBuildCoreMemorySmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13664,6 +13995,7 @@ func TestBuildCoreMemorySmoke(t *testing.T) {
 }
 
 func TestBuildCoreStringsSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13682,6 +14014,7 @@ func TestBuildCoreStringsSmoke(t *testing.T) {
 }
 
 func TestBuildCoreSlicesSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13703,6 +14036,7 @@ func TestBuildCoreSlicesSmoke(t *testing.T) {
 }
 
 func TestBuildCoreIOSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13722,6 +14056,7 @@ func TestBuildCoreIOSmoke(t *testing.T) {
 }
 
 func TestBuildCoreTestingSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13740,6 +14075,7 @@ func TestBuildCoreTestingSmoke(t *testing.T) {
 }
 
 func TestBuildCoreCollectionsSmoke(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13758,6 +14094,7 @@ func TestBuildCoreCollectionsSmoke(t *testing.T) {
 }
 
 func TestBuildCoreCollectionsGenericCacheKeyIncludesMonomorphizedFuncs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13818,6 +14155,7 @@ uses alloc, mem:
 // ---- distributed_actor_runtime_test.go ----
 
 func TestCollectDistributedActorRuntimeUsage(t *testing.T) {
+	t.Parallel()
 	checked := checkedDistributedActorProgram(t, `
 func worker() -> Int:
     return 0
@@ -13847,6 +14185,7 @@ uses actors, runtime:
 }
 
 func TestRequiredDistributedActorRuntimeSymbols(t *testing.T) {
+	t.Parallel()
 	got := map[string]struct{}{}
 	for _, name := range requiredDistributedActorRuntimeSymbols() {
 		got[name] = struct{}{}
@@ -13875,6 +14214,7 @@ func TestRequiredDistributedActorRuntimeSymbols(t *testing.T) {
 }
 
 func TestRuntimeObjectValidationRejectsMissingDistributedActorSymbols(t *testing.T) {
+	t.Parallel()
 	obj := &Object{Symbols: runtimeObjectSymbols(requiredActorRuntimeSymbols())}
 	annotateRuntimeObjectSignatures(obj)
 	err := validateDistributedActorRuntimeObject(obj)
@@ -13890,6 +14230,7 @@ func TestRuntimeObjectValidationRejectsMissingDistributedActorSymbols(t *testing
 }
 
 func TestDistributedActorRuntimeRejectsUnsupportedNativeTargets(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "distributed_actor_status.tetra")
 	if err := os.WriteFile(srcPath, []byte(`
@@ -13916,6 +14257,7 @@ uses actors, runtime:
 }
 
 func TestDistributedActorRuntimeBuildsWithLinuxBuiltinRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "distributed_actor_linux.tetra")
 	if err := os.WriteFile(srcPath, []byte(`
@@ -13963,6 +14305,7 @@ func checkedDistributedActorProgram(t *testing.T, src string) *semantics.Checked
 // ---- feature_surface_audit_test.go ----
 
 func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t *testing.T) {
+	t.Parallel()
 	report := BuildP22FeatureSurfaceAudit()
 	if report.SchemaVersion != featureSurfaceAuditSchemaV1 {
 		t.Fatalf(
@@ -14128,6 +14471,7 @@ func TestP22FeatureSurfaceAuditCoversMasterPlanCategoriesAndRegistryBoundaries(t
 }
 
 func TestValidateP22FeatureSurfaceAuditRejectsFakePromotionAndDrift(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*FeatureSurfaceAuditReport)
@@ -14341,6 +14685,7 @@ func cloneFeatureSurfaceAuditReport(report FeatureSurfaceAuditReport) FeatureSur
 // ---- ffi_target_diagnostics_test.go ----
 
 func TestX32PointerFFIGateCoversOnlyUnverifiedPointerLikeAndFunctionPointerSpellings(t *testing.T) {
+	t.Parallel()
 	for _, typeName := range []string{
 		"fnptr",
 		"fn(Int) -> Int",
@@ -14386,6 +14731,7 @@ func TestX32PointerFFIGateCoversOnlyUnverifiedPointerLikeAndFunctionPointerSpell
 }
 
 func TestNativeTargetsRejectExportedAggregateFFIParameters(t *testing.T) {
+	t.Parallel()
 	src := `repr(C) struct Pair:
     lo: Int
     hi: Int
@@ -14437,6 +14783,7 @@ func ffi_pair(p: Pair) -> Int:
 }
 
 func TestNativeTargetsRejectExportedAggregateFFIReturns(t *testing.T) {
+	t.Parallel()
 	src := `repr(C) struct Pair:
     lo: Int
     hi: Int
@@ -14487,6 +14834,7 @@ func ffi_make_pair() -> Pair:
 }
 
 func TestLinuxX86AndX32BuildExportedPointerFFIBoundaryObjects(t *testing.T) {
+	t.Parallel()
 	src := `@export("ffi_ptr_identity_c")
 func ffi_ptr_identity(p: ptr) -> ptr:
     return p
@@ -14572,6 +14920,7 @@ func ffi_ref_identity(p: ref) -> ref:
 }
 
 func TestLinuxX86AndX32RejectRefNullReturnWithoutObject(t *testing.T) {
+	t.Parallel()
 	src := `@export("ffi_ref_null_c")
 func ffi_ref_null() -> ref:
     return 0
@@ -14615,6 +14964,7 @@ func ffi_ref_null() -> ref:
 }
 
 func TestLinuxFamilyBuildsExportedCIntFFIScalarObjects(t *testing.T) {
+	t.Parallel()
 	src := `@export("ffi_c_int_identity_c")
 func ffi_c_int_identity(n: c_int) -> c_int:
     return n
@@ -14656,6 +15006,7 @@ func ffi_c_int_identity(n: c_int) -> c_int:
 }
 
 func TestLinuxFamilyBuildsExportedCUIntFFIScalarObjects(t *testing.T) {
+	t.Parallel()
 	src := `@export("ffi_c_uint_identity_c")
 func ffi_c_uint_identity(n: c_uint) -> c_uint:
     return n
@@ -14697,6 +15048,7 @@ func ffi_c_uint_identity(n: c_uint) -> c_uint:
 }
 
 func TestLinuxX86AndX32BuildExportedILP32NativeLibcFFIScalarObjects(t *testing.T) {
+	t.Parallel()
 	src := `@export("ffi_usize_identity_c")
 func ffi_usize_identity(n: usize) -> usize:
     return n
@@ -14778,6 +15130,7 @@ func ffi_c_ulong_identity(n: c_ulong) -> c_ulong:
 }
 
 func TestLinuxX86RejectsExportedPointerAndFunctionPointerFFIBoundaryUntilVerified(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -14829,6 +15182,7 @@ func ffi_callback_param(cb: fn(Int) -> Int) -> Int:
 }
 
 func TestNativeTargetsRejectUnsupportedTargetLayoutScalarsWithSourceNativeDiagnostic(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		target   string
 		name     string
@@ -14938,6 +15292,7 @@ func ffi_f64_return() -> f64:
 }
 
 func TestLinuxX32RejectsExportedFunctionPointerFFIBoundaryUntilVerified(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -15009,6 +15364,7 @@ func ffi_callback_return() -> fn(Int) -> Int:
 // ---- filesystem_runtime_test.go ----
 
 func TestFilesystemRuntimeRequiredSymbolsAndSignatures(t *testing.T) {
+	t.Parallel()
 	got := requiredFilesystemRuntimeSymbols()
 	if len(got) != 1 || got[0] != "__tetra_fs_exists" {
 		t.Fatalf("filesystem runtime symbols = %#v, want __tetra_fs_exists", got)
@@ -15027,6 +15383,7 @@ func TestFilesystemRuntimeRequiredSymbolsAndSignatures(t *testing.T) {
 }
 
 func TestLinuxX86FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
+	t.Parallel()
 	rt := buildLinuxX86FilesystemRuntimeObject()
 	if rt.Target != "linux-x86" {
 		t.Fatalf("runtime target = %q, want linux-x86", rt.Target)
@@ -15063,6 +15420,7 @@ func TestLinuxX86FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
 }
 
 func TestLinuxX32FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
+	t.Parallel()
 	rt := buildLinuxX32FilesystemRuntimeObject()
 	if rt.Target != "linux-x32" {
 		t.Fatalf("runtime target = %q, want linux-x32", rt.Target)
@@ -15102,6 +15460,7 @@ func TestLinuxX32FilesystemRuntimeObjectExportsFsExists(t *testing.T) {
 }
 
 func TestCollectFilesystemRuntimeUsage(t *testing.T) {
+	t.Parallel()
 	prog, err := Parse([]byte(`
 func probe(cap: cap.io) -> Bool
 uses io:
@@ -15123,6 +15482,7 @@ func main() -> Int:
 }
 
 func TestValidateFilesystemRuntimeObjectChecksSignatureMetadata(t *testing.T) {
+	t.Parallel()
 	obj := runtimeObjectWithFilesystemRuntimeSignatures()
 	if err := validateFilesystemRuntimeObject(obj); err != nil {
 		t.Fatalf("validate filesystem runtime object: %v", err)
@@ -15143,6 +15503,7 @@ func TestValidateFilesystemRuntimeObjectChecksSignatureMetadata(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsMissingFilesystemSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -15194,6 +15555,7 @@ uses capability, io:
 }
 
 func TestFilesystemRuntimeExistsBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -15218,6 +15580,7 @@ uses capability, io:
 }
 
 func TestLinuxX64FilesystemRuntimeComposesWithTaskScheduler(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -15249,6 +15612,7 @@ uses capability, io, runtime:
 }
 
 func TestX86FilesystemRuntimeExistsBuildsAndRunsWhenHostSupportsI386(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "filesystem_x86.tetra")
 	outPath := filepath.Join(tmp, "filesystem-x86")
@@ -15292,6 +15656,7 @@ uses capability, io:
 }
 
 func TestX32FilesystemRuntimeExistsBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "filesystem_x32.tetra")
 	outPath := filepath.Join(tmp, "filesystem-x32")
@@ -15335,6 +15700,7 @@ uses capability, io:
 }
 
 func TestX86FilesystemRuntimeComposesWithTaskScheduler(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "filesystem_mixed_x86.tetra")
 	outPath := filepath.Join(tmp, "filesystem-mixed-x86")
@@ -15383,6 +15749,7 @@ uses capability, io, runtime:
 }
 
 func TestX32FilesystemRuntimeComposesWithTaskScheduler(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "filesystem_mixed_x32.tetra")
 	outPath := filepath.Join(tmp, "filesystem-mixed-x32")
@@ -15431,6 +15798,7 @@ uses capability, io, runtime:
 }
 
 func TestFilesystemRuntimeRejectsUnsupportedNativeTargets(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "filesystem_main.tetra")
 	if err := os.WriteFile(srcPath, []byte(`
@@ -15494,6 +15862,7 @@ func runtimeObjectSymbols(names []string) []Symbol {
 // ---- first_class_callables_coverage_test.go ----
 
 func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP22FirstClassCallableCoverage()
 	if err != nil {
 		t.Fatalf("BuildP22FirstClassCallableCoverage: %v", err)
@@ -15627,6 +15996,7 @@ func TestP22FirstClassCallableCoverageProvesSafeABIWitnesses(t *testing.T) {
 }
 
 func TestValidateP22FirstClassCallableCoverageRejectsFakeClaimsAndDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP22FirstClassCallableCoverage()
 	if err != nil {
 		t.Fatalf("BuildP22FirstClassCallableCoverage: %v", err)
@@ -15810,6 +16180,7 @@ func p22FirstClassCallableHasString(items []string, want string) bool {
 // ---- formal_core_v1_test.go ----
 
 func TestP23FormalCoreV1CoversMachineCheckableCoreRules(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP23FormalCoreV1Report()
 	if err != nil {
 		t.Fatalf("BuildP23FormalCoreV1Report: %v", err)
@@ -15939,6 +16310,7 @@ func TestP23FormalCoreV1CoversMachineCheckableCoreRules(t *testing.T) {
 }
 
 func TestValidateP23FormalCoreV1RejectsFakeClaimsAndDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP23FormalCoreV1Report()
 	if err != nil {
 		t.Fatalf("BuildP23FormalCoreV1Report: %v", err)
@@ -16082,6 +16454,7 @@ func p23AssertFormalCoreRow(t *testing.T, row FormalCoreV1Row, wants []string) {
 // ---- fuzz_property_differential_v1_test.go ----
 
 func TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP23FuzzPropertyDifferentialReport()
 	if err != nil {
 		t.Fatalf("BuildP23FuzzPropertyDifferentialReport: %v", err)
@@ -16205,6 +16578,7 @@ func TestP23FuzzPropertyDifferentialReportCoversMasterPlanTargets(t *testing.T) 
 }
 
 func TestValidateP23FuzzPropertyDifferentialRejectsFakeClaimsAndDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP23FuzzPropertyDifferentialReport()
 	if err != nil {
 		t.Fatalf("BuildP23FuzzPropertyDifferentialReport: %v", err)
@@ -16345,6 +16719,7 @@ func p23AssertFuzzRow(t *testing.T, row FuzzPropertyDifferentialRow, wants []str
 // ---- fuzz_suite_test.go ----
 
 func TestRunTargetFuzzChecksCoversX86AndX64Family(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		target string
 		names  []string
@@ -16414,6 +16789,7 @@ func TestRunTargetFuzzChecksCoversX86AndX64Family(t *testing.T) {
 // ---- link_object_contract_test.go ----
 
 func TestLinkObjectTargetMismatch(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16453,6 +16829,7 @@ func TestLinkObjectTargetMismatch(t *testing.T) {
 }
 
 func TestBuildLinksInterfaceDependencyWithMatchingImplementationObject(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16510,6 +16887,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildLinksGeneratedInterfaceExtensionWithMatchingImplementationObject(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16581,6 +16959,7 @@ func main() -> Int:
 }
 
 func TestBuildRejectsInterfaceDependencyWithoutImplementationObject(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16629,6 +17008,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildRejectsInterfaceImplementationAPIHashMismatch(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16692,6 +17072,7 @@ pub func add(a: Int, b: Bool) -> Int:
 }
 
 func TestBuildRejectsDuplicateInterfaceImplementationObjects(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16755,6 +17136,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildRejectsInterfaceImplementationMissingSymbol(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16821,6 +17203,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildRejectsInterfaceImplementationSignatureMismatch(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16895,6 +17278,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildRejectsInterfaceImplementationMissingSignatureMetadata(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -16965,6 +17349,7 @@ pub func add(a: Int, b: Int) -> Int:
 }
 
 func TestBuildRejectsInterfaceImplementationGenericExport(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17031,6 +17416,7 @@ pub func id<T>(x: T) -> T:
 }
 
 func TestReadLinkObjectsRejectsDuplicatePath(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17057,6 +17443,7 @@ func TestReadLinkObjectsRejectsDuplicatePath(t *testing.T) {
 }
 
 func TestReadLinkObjectsRejectsMissingModuleIdentity(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17082,6 +17469,7 @@ func TestReadLinkObjectsRejectsMissingModuleIdentity(t *testing.T) {
 }
 
 func TestReadLinkObjectsRejectsDuplicateSymbolsBeforeLinking(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17113,6 +17501,7 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsBeforeLinking(t *testing.T) {
 }
 
 func TestReadLinkObjectsRejectsDuplicateSymbolsInsideObject(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17142,6 +17531,7 @@ func writeFile(path string, body string) error {
 }
 
 func TestLinkObjectLibraryBuildPath(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17184,6 +17574,7 @@ func TestLinkObjectLibraryBuildPath(t *testing.T) {
 }
 
 func TestRepeatedLinkObjectsAreAccepted(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17225,6 +17616,7 @@ func TestRepeatedLinkObjectsAreAccepted(t *testing.T) {
 }
 
 func TestLinkObjectDuplicateSymbolDiagnostic(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17271,6 +17663,7 @@ func TestLinkObjectDuplicateSymbolDiagnostic(t *testing.T) {
 }
 
 func TestLinkObjectMissingSymbolDiagnostic(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -17308,6 +17701,7 @@ func TestLinkObjectMissingSymbolDiagnostic(t *testing.T) {
 // ---- manifest_test.go ----
 
 func TestManifestRuntimeABIIncludesFullRequiredSymbolSets(t *testing.T) {
+	t.Parallel()
 	manifest, err := GetManifest()
 	if err != nil {
 		t.Fatalf("GetManifest: %v", err)
@@ -17370,6 +17764,7 @@ func TestManifestRuntimeABIIncludesFullRequiredSymbolSets(t *testing.T) {
 }
 
 func TestManifestIncludesLinuxNativePromotionGateMetadata(t *testing.T) {
+	t.Parallel()
 	manifest, err := GetManifest()
 	if err != nil {
 		t.Fatalf("GetManifest: %v", err)
@@ -17436,6 +17831,7 @@ func TestManifestIncludesLinuxNativePromotionGateMetadata(t *testing.T) {
 }
 
 func TestManifestIncludesMemoryCapabilityMatrixMetadata(t *testing.T) {
+	t.Parallel()
 	manifest, err := GetManifest()
 	if err != nil {
 		t.Fatalf("GetManifest: %v", err)
@@ -17509,6 +17905,7 @@ func TestManifestIncludesMemoryCapabilityMatrixMetadata(t *testing.T) {
 }
 
 func TestManifestIncludesLinuxNativeSyscallPackMetadata(t *testing.T) {
+	t.Parallel()
 	manifest, err := GetManifest()
 	if err != nil {
 		t.Fatalf("GetManifest: %v", err)
@@ -17575,6 +17972,7 @@ func stringSliceContains(items []string, want string) bool {
 }
 
 func TestManifestBuiltinsExposeStableUnsafePoliciesForPublicSurface(t *testing.T) {
+	t.Parallel()
 	manifest, err := GetManifest()
 	if err != nil {
 		t.Fatalf("GetManifest: %v", err)
@@ -17637,6 +18035,7 @@ func TestManifestBuiltinsExposeStableUnsafePoliciesForPublicSurface(t *testing.T
 // ---- memory_fuzz_oracle_v1_test.go ----
 
 func TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants(t *testing.T) {
+	t.Parallel()
 	report, err := BuildMemoryFuzzOracleReport()
 	if err != nil {
 		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
@@ -17739,6 +18138,7 @@ func TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants(t *testing.T) 
 }
 
 func TestMemoryFuzzOracleRejectsUnknownVocabularyStatus(t *testing.T) {
+	t.Parallel()
 	report, err := BuildMemoryFuzzOracleReport()
 	if err != nil {
 		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
@@ -17758,6 +18158,7 @@ func TestMemoryFuzzOracleRejectsUnknownVocabularyStatus(t *testing.T) {
 }
 
 func TestClassifyMemoryFuzzOracleObservation(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		category MemoryFuzzOracleCategory
@@ -17832,6 +18233,7 @@ func TestClassifyMemoryFuzzOracleObservation(t *testing.T) {
 }
 
 func TestValidateMemoryFuzzOracleReportRejectsDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildMemoryFuzzOracleReport()
 	if err != nil {
 		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
@@ -17890,6 +18292,7 @@ func TestValidateMemoryFuzzOracleReportRejectsDrift(t *testing.T) {
 }
 
 func TestMemoryFuzzOracleReportCoversV12ReleaseEvidence(t *testing.T) {
+	t.Parallel()
 	report, err := BuildMemoryFuzzOracleReport()
 	if err != nil {
 		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
@@ -18006,6 +18409,7 @@ func TestMemoryFuzzOracleReportCoversV12ReleaseEvidence(t *testing.T) {
 }
 
 func TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildMemoryFuzzOracleReport()
 	if err != nil {
 		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
@@ -18144,6 +18548,7 @@ func removeMemoryFuzzSliceCoverage(
 // ---- net_runtime_http_test.go ----
 
 func TestNetRuntimeHTTPPlaintextServerBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18326,6 +18731,7 @@ uses alloc, capability, io, mem:
 }
 
 func TestNetRuntimeHTTPPipelinedPlaintextJSONBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18533,6 +18939,7 @@ uses alloc, capability, io, mem:
 // ---- net_runtime_linux_x64_epoll_test.go ----
 
 func TestNetRuntimeEpollReadinessBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18674,6 +19081,7 @@ uses alloc, capability, io, mem:
 }
 
 func TestNetRuntimeEpollWaitOneIntoBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18788,6 +19196,7 @@ uses alloc, capability, io, mem:
 }
 
 func TestNetStdlibAcceptNonblockingAndEpollFlagHelpersBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18923,6 +19332,7 @@ uses alloc, capability, io, mem:
 // ---- net_runtime_linux_x64_socket_test.go ----
 
 func TestNetRuntimeSocketLifecycleBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18952,6 +19362,7 @@ uses capability, io:
 }
 
 func TestNetRuntimeSocketOptionsBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -18984,6 +19395,7 @@ uses capability, io:
 }
 
 func TestNetRuntimeEpollControlLifecycleBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -19027,6 +19439,7 @@ uses capability, io:
 }
 
 func TestNetRuntimeTCPClientConnectWriteBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -19100,6 +19513,7 @@ uses alloc, capability, io, mem:
 }
 
 func TestNetRuntimeTCPServerRecvSendBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -19218,6 +19632,7 @@ uses alloc, capability, io, mem:
 }
 
 func TestNetRuntimeTCPServerAcceptReadWriteBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -20083,6 +20498,7 @@ func dialTCP4Localhost(ctx context.Context, port int) (*net.TCPConn, error) {
 // ---- net_runtime_target_smoke_test.go ----
 
 func TestNetRuntimeRejectsUnsupportedNativeTargets(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "net_main.tetra")
 	if err := os.WriteFile(srcPath, []byte(`
@@ -20118,6 +20534,7 @@ uses capability, io:
 }
 
 func TestX86NetworkingLifecycleRuntimeBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "net_socket_lifecycle_x86.tetra")
 	outPath := filepath.Join(tmp, "net-socket-lifecycle-x86")
@@ -20151,6 +20568,7 @@ uses capability, io:
 }
 
 func TestX32NetworkingLifecycleRuntimeBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "net_socket_lifecycle_x32.tetra")
 	outPath := filepath.Join(tmp, "net-socket-lifecycle-x32")
@@ -20184,6 +20602,7 @@ uses capability, io:
 }
 
 func TestX86NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingSocketOptions(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20192,6 +20611,7 @@ func TestX86NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX86(t *testing.T
 }
 
 func TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingSocketOptions(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20200,6 +20620,7 @@ func TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32(t *testing.T
 }
 
 func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20208,6 +20629,7 @@ func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *test
 }
 
 func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20216,6 +20638,7 @@ func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *test
 }
 
 func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20224,6 +20647,7 @@ func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testi
 }
 
 func TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20232,6 +20656,7 @@ func TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32(t *testi
 }
 
 func TestX86NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingEpollControlLifecycle(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20240,6 +20665,7 @@ func TestX86NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX86(t *t
 }
 
 func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingEpollControlLifecycle(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20248,6 +20674,7 @@ func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(t *t
 }
 
 func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20256,6 +20683,7 @@ func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.
 }
 
 func TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+	t.Parallel()
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20264,6 +20692,7 @@ func TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32(t *testing.
 }
 
 func TestX86NetworkingLifecycleRuntimeComposesWithTaskScheduler(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "net_socket_task_x86.tetra")
 	outPath := filepath.Join(tmp, "net-socket-task-x86")
@@ -20302,6 +20731,7 @@ uses capability, io, runtime:
 }
 
 func TestX32NetworkingLifecycleRuntimeComposesWithTaskScheduler(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "net_socket_task_x32.tetra")
 	outPath := filepath.Join(tmp, "net-socket-task-x32")
@@ -20342,6 +20772,7 @@ uses capability, io, runtime:
 // ---- net_runtime_test.go ----
 
 func TestNetRuntimeRequiredSymbolsAndSignatures(t *testing.T) {
+	t.Parallel()
 	got := requiredNetRuntimeSymbols()
 	want := []string{
 		"__tetra_net_socket_tcp4",
@@ -20415,6 +20846,7 @@ func TestNetRuntimeRequiredSymbolsAndSignatures(t *testing.T) {
 }
 
 func TestLinuxX86BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T) {
+	t.Parallel()
 	rt := buildLinuxX86BasicNetRuntimeObject()
 	if rt.Target != "linux-x86" {
 		t.Fatalf("runtime target = %q, want linux-x86", rt.Target)
@@ -20491,6 +20923,7 @@ func TestLinuxX86BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T
 }
 
 func TestLinuxX32BasicNetRuntimeObjectExportsSocketNonblockingClose(t *testing.T) {
+	t.Parallel()
 	rt := buildLinuxX32BasicNetRuntimeObject()
 	if rt.Target != "linux-x32" {
 		t.Fatalf("runtime target = %q, want linux-x32", rt.Target)
@@ -20586,6 +21019,7 @@ func runtimeSymbolsMatch(symbols []Symbol, names []string) bool {
 }
 
 func TestCollectNetRuntimeUsage(t *testing.T) {
+	t.Parallel()
 	prog, err := Parse([]byte(`
 func probe(cap: cap.io) -> Int
 uses io:
@@ -20608,6 +21042,7 @@ func main() -> Int:
 }
 
 func TestValidateNetRuntimeObjectChecksSignatureMetadata(t *testing.T) {
+	t.Parallel()
 	obj := runtimeObjectWithNetRuntimeSignatures()
 	if err := validateNetRuntimeObject(obj); err != nil {
 		t.Fatalf("validate networking runtime object: %v", err)
@@ -20628,6 +21063,7 @@ func TestValidateNetRuntimeObjectChecksSignatureMetadata(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsMissingNetSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -20681,6 +21117,7 @@ uses capability, io:
 // ---- protocol_trait_object_decision_test.go ----
 
 func TestP22ProtocolTraitObjectDecisionKeepsStaticFastPath(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP22ProtocolTraitObjectDecision()
 	if err != nil {
 		t.Fatalf("BuildP22ProtocolTraitObjectDecision: %v", err)
@@ -20854,6 +21291,7 @@ func TestP22ProtocolTraitObjectDecisionKeepsStaticFastPath(t *testing.T) {
 }
 
 func TestValidateP22ProtocolTraitObjectDecisionRejectsFakeClaimsAndDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP22ProtocolTraitObjectDecision()
 	if err != nil {
 		t.Fatalf("BuildP22ProtocolTraitObjectDecision: %v", err)
@@ -21044,6 +21482,7 @@ func p22ProtocolTraitHasString(items []string, want string) bool {
 // ---- reports_internal_test.go ----
 
 func TestValidateAllocationPlanReportRejectsMismatch(t *testing.T) {
+	t.Parallel()
 	plan := &allocplan.Plan{
 		Totals: allocplan.Totals{Stack: 1},
 		Functions: []allocplan.FunctionPlan{{
@@ -21081,6 +21520,7 @@ func TestValidateAllocationPlanReportRejectsMismatch(t *testing.T) {
 }
 
 func TestValidateMemoryReportForEmissionRejectsAlteredProjection(t *testing.T) {
+	t.Parallel()
 	graph := emissionProjectionGraph(t)
 	report := memoryfacts.BuildReportFromGraph(graph)
 	report.Rows[0].CostClass = memoryfacts.CostConservativeFallback
@@ -21096,6 +21536,7 @@ func TestValidateMemoryReportForEmissionRejectsAlteredProjection(t *testing.T) {
 }
 
 func TestValidateMemoryReportForEmissionRejectsDroppedProjectedFact(t *testing.T) {
+	t.Parallel()
 	graph := emissionProjectionGraph(t)
 	report := memoryfacts.BuildReportFromGraph(graph)
 	report.Rows = report.Rows[:1]
@@ -21146,6 +21587,7 @@ func emissionProjectionGraph(t *testing.T) *memoryfacts.Graph {
 }
 
 func TestBuildLayoutReportRecordsP21DefaultReprCAndExportDecisions(t *testing.T) {
+	t.Parallel()
 	checked := &semantics.CheckedProgram{
 		Structs: []semantics.CheckedStruct{
 			{
@@ -21263,6 +21705,7 @@ func TestBuildLayoutReportRecordsP21DefaultReprCAndExportDecisions(t *testing.T)
 }
 
 func TestValidateLayoutReportRejectsFakeP21Decisions(t *testing.T) {
+	t.Parallel()
 	report := layoutReport{
 		ReportEnvelope: reportEnvelope{SchemaVersion: 2, Kind: "layout", Target: "linux-x64"},
 		Policy:         p21LayoutPolicy,
@@ -21377,6 +21820,7 @@ func buildMinimalValidLayoutReportForTest() layoutReport {
 }
 
 func TestWrapAllocationPlanReportV2IncludesRuntimeSummary(t *testing.T) {
+	t.Parallel()
 	plan := &allocplan.Plan{
 		Totals: allocplan.Totals{Stack: 1, ExplicitIsland: 1},
 		Functions: []allocplan.FunctionPlan{{
@@ -21475,6 +21919,7 @@ func TestWrapAllocationPlanReportV2IncludesRuntimeSummary(t *testing.T) {
 }
 
 func TestWrapAllocationPlanReportV2IncludesFunctionTempRegionSummary(t *testing.T) {
+	t.Parallel()
 	plan := &allocplan.Plan{
 		Totals: allocplan.Totals{FunctionTempRegion: 1},
 		Functions: []allocplan.FunctionPlan{{
@@ -21530,6 +21975,7 @@ func TestWrapAllocationPlanReportV2IncludesFunctionTempRegionSummary(t *testing.
 }
 
 func TestValidateAllocationPlanReportRejectsRuntimeSummaryMismatch(t *testing.T) {
+	t.Parallel()
 	plan := &allocplan.Plan{
 		Totals: allocplan.Totals{Heap: 1},
 		Functions: []allocplan.FunctionPlan{{
@@ -21567,6 +22013,7 @@ func TestValidateAllocationPlanReportRejectsRuntimeSummaryMismatch(t *testing.T)
 }
 
 func TestBackendReportListsRegisterAndStackFallbackPaths(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "add",
@@ -21611,6 +22058,7 @@ func TestBackendReportListsRegisterAndStackFallbackPaths(t *testing.T) {
 }
 
 func TestBackendReportPromotesFunctionCallsBenchmarkMainCallLoop(t *testing.T) {
+	t.Parallel()
 	src := `module p25.function_calls
 
 func mix(a: Int, b: Int) -> Int:
@@ -21670,6 +22118,7 @@ func main() -> Int:
 }
 
 func TestBackendReportPromotesCompileTimeBenchmarkMainEqualityTailCallLoop(t *testing.T) {
+	t.Parallel()
 	src := `module p25.compile_time
 
 func f0(x: Int) -> Int:
@@ -21777,6 +22226,7 @@ func main() -> Int:
 }
 
 func TestBackendReportPromotesRecursionBenchmarkFibAndMain(t *testing.T) {
+	t.Parallel()
 	src := `module p25.recursion
 
 func fib(n: Int) -> Int:
@@ -21879,6 +22329,7 @@ func main() -> Int:
 }
 
 func TestBackendReportPromotesIntegerLoopsBenchmarkMainModuloLoop(t *testing.T) {
+	t.Parallel()
 	src := `module p25.integer_loops
 
 func main() -> Int:
@@ -21957,6 +22408,7 @@ func main() -> Int:
 }
 
 func TestBackendReportPromotesBoundsCheckLoopsBenchmarkMain(t *testing.T) {
+	t.Parallel()
 	src := `module p25.bounds_check_loops
 
 func main() -> Int
@@ -22043,6 +22495,7 @@ uses alloc, mem:
 }
 
 func TestBackendCoverageAuditClassifiesFallbackReasonsAndHotness(t *testing.T) {
+	t.Parallel()
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "response_cost",
@@ -22201,6 +22654,7 @@ func TestBackendCoverageAuditClassifiesFallbackReasonsAndHotness(t *testing.T) {
 }
 
 func TestBackendCoverageStackSliceFallsThroughToControlFlowBlocker(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		kind ir.IRInstrKind
@@ -22239,6 +22693,7 @@ func TestBackendCoverageStackSliceFallsThroughToControlFlowBlocker(t *testing.T)
 }
 
 func TestBackendCoverageIndexStoreFallsThroughToControlFlowBlocker(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		stackKind ir.IRInstrKind
@@ -22284,6 +22739,7 @@ func TestBackendCoverageIndexStoreFallsThroughToControlFlowBlocker(t *testing.T)
 }
 
 func TestBackendCoverageAllocationLoopReportsMachineIRPath(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport(
 		"linux-x64",
 		&ir.IRProgram{Funcs: []ir.IRFunc{allocationLoopBenchmarkIRFuncForReport()}},
@@ -22343,6 +22799,7 @@ func TestBackendCoverageAllocationLoopReportsMachineIRPath(t *testing.T) {
 }
 
 func TestBackendCoverageRuntimeAllocationIRStillBlocksBeforeControlFlow(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		kind ir.IRInstrKind
@@ -22382,6 +22839,7 @@ func TestBackendCoverageRuntimeAllocationIRStillBlocksBeforeControlFlow(t *testi
 }
 
 func TestBackendCoverageRegionIslandIRUsesPreciseFallbackBeforeControlFlow(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		kind    ir.IRInstrKind
@@ -22456,6 +22914,7 @@ func TestBackendCoverageRegionIslandIRUsesPreciseFallbackBeforeControlFlow(t *te
 }
 
 func TestBackendCoverageSummaryCountsRowsAndCategories(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "add",
@@ -22501,6 +22960,7 @@ func TestBackendCoverageSummaryCountsRowsAndCategories(t *testing.T) {
 }
 
 func TestBackendReportRuntimeFeaturesAreEmptyForSimpleScalar(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "add",
 		ParamSlots:  2,
@@ -22573,6 +23033,7 @@ func TestBackendReportRuntimeFeaturesAreEmptyForSimpleScalar(t *testing.T) {
 }
 
 func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "heap_alloc",
@@ -22674,6 +23135,7 @@ func TestBackendReportRuntimeFeaturesClassifyHeapActorTaskAndUnknownRuntime(t *t
 }
 
 func TestBackendReportRuntimeObjectPlanEvidenceForSimpleProgram(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredProgram(t, `
 func main() -> Int:
     return 0
@@ -22720,6 +23182,7 @@ func main() -> Int:
 }
 
 func TestBackendReportRuntimeObjectPlanEvidenceForTaskRuntime(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredProgram(t, `
 func worker() -> Int:
     return 41
@@ -22771,6 +23234,7 @@ uses runtime:
 }
 
 func TestBackendMachineReportsRequireSSAVerifiedPath(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "add",
@@ -22837,6 +23301,7 @@ func TestBackendMachineReportsRequireSSAVerifiedPath(t *testing.T) {
 }
 
 func TestBackendMachineReportIncludesDivModInstructionSelection(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "div_mod",
 		ParamSlots:  2,
@@ -22881,6 +23346,7 @@ func TestBackendMachineReportIncludesDivModInstructionSelection(t *testing.T) {
 }
 
 func TestBackendReportIncludesMultiSlotReturnABIBoundary(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "add",
@@ -22944,6 +23410,7 @@ func TestBackendReportIncludesMultiSlotReturnABIBoundary(t *testing.T) {
 }
 
 func TestBackendCoverageSummaryIncludesOrdinaryCorpusNoStackChurn(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		scalarCorpusFunc("response_cost", ir.IRAddI32),
 		scalarCorpusFunc("flip_count", ir.IRMulI32),
@@ -22990,6 +23457,7 @@ func TestBackendCoverageSummaryIncludesOrdinaryCorpusNoStackChurn(t *testing.T) 
 }
 
 func TestBackendReportBoundsMultiSlotHeaderAndAggregateBoundaryEvidence(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "simple_pair_return",
@@ -23061,6 +23529,7 @@ func TestBackendReportBoundsMultiSlotHeaderAndAggregateBoundaryEvidence(t *testi
 }
 
 func TestBackendMachineReportValidatesCallClobbersAndSpillReloadEvidence(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name:        "apply",
 		ParamSlots:  1,
@@ -23120,6 +23589,7 @@ func TestBackendMachineReportValidatesCallClobbersAndSpillReloadEvidence(t *test
 }
 
 func TestBoundsAndProofReportsRemoveSliceSumProofTaggedStore(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredProgram(t, `
 func slice_sum(xs: inout []i32) -> Int
 uses mem:
@@ -23195,6 +23665,7 @@ uses alloc, mem:
 }
 
 func TestP50BoundsAndProofReportsRemoveHashLookupCallBoundaryLoads(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
 module p25.hash_table
 
@@ -23268,6 +23739,7 @@ uses alloc, mem:
 }
 
 func TestP55BoundsAndProofReportsRemoveAllocationLiteralZeroStoreLoad(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
 module p25.allocation
 
@@ -23338,6 +23810,7 @@ uses alloc, mem:
 }
 
 func TestP58BoundsAndProofReportsRemoveRegionIslandLiteralZeroStoreLoad(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
 module p25.region_island_allocation
 
@@ -23424,6 +23897,7 @@ uses alloc, islands, mem:
 }
 
 func TestP110BackendReportKeepsCanonicalRegionIslandMainFailClosed(t *testing.T) {
+	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.region_island_allocation
 
@@ -23469,6 +23943,7 @@ uses alloc, islands, mem:
 }
 
 func TestP63BoundsAndProofReportsRemoveJsonWriteMessageObjectStores(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
 module p25.json_parse_stringify
 
@@ -23560,6 +24035,7 @@ uses alloc, mem:
 }
 
 func TestP65BoundsAndProofReportsRemovePostgreSQLHelperOffsetAccesses(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
 module p25.postgresql_single_multiple_update
 
@@ -23675,6 +24151,7 @@ uses alloc, mem:
 }
 
 func TestP69BackendReportPromotesPostgreSQLFrameTypeAtButKeepsMainFallback(t *testing.T) {
+	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.postgresql_single_multiple_update
 
@@ -23732,6 +24209,7 @@ uses alloc, mem:
 }
 
 func TestP72BackendReportPromotesExactPostgreSQLInoutWritersAndMain(t *testing.T) {
+	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.postgresql_single_multiple_update
 
@@ -23844,6 +24322,7 @@ uses alloc, mem:
 func TestP90BackendReportPromotesExactHelperSummaryWritersAndKeepsCanonicalCallersFailClosed(
 	t *testing.T,
 ) {
+	t.Parallel()
 	assertHelperSummaryReport := func(
 		t *testing.T,
 		report backendReport,
@@ -24013,6 +24492,7 @@ uses alloc, mem:
 }
 
 func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "aggregate_return",
@@ -24097,6 +24577,7 @@ func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T
 }
 
 func TestP93BackendReportPromotesExactParallelMapReduceMain(t *testing.T) {
+	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.parallel_map_reduce
 
@@ -24199,6 +24680,7 @@ uses runtime:
 }
 
 func TestP93BackendReportKeepsUnrelatedMultiReturnCallsFallback(t *testing.T) {
+	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
 			Name:        "different_runtime_ret2",
@@ -24248,6 +24730,7 @@ func TestP93BackendReportKeepsUnrelatedMultiReturnCallsFallback(t *testing.T) {
 }
 
 func TestP67BoundsAndProofReportsRemoveHTTPMultiHelperSummaryStores(t *testing.T) {
+	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
 module p25.http_plaintext_json
 
@@ -24369,6 +24852,7 @@ uses alloc, mem:
 }
 
 func TestP96BackendReportPromotesExactSliceSumMain(t *testing.T) {
+	t.Parallel()
 	src := `module p25.slice_sum
 
 func main() -> Int
@@ -24468,6 +24952,7 @@ uses alloc, mem:
 }
 
 func TestP101BackendReportPromotesExactMatrixMultiplyMain(t *testing.T) {
+	t.Parallel()
 	src := `module p25.matrix_multiply
 
 func main() -> Int
@@ -24572,6 +25057,7 @@ uses alloc, mem:
 }
 
 func TestP120BackendReportPromotesHashLookupAndHashTableMain(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -24679,6 +25165,7 @@ uses alloc, mem:
 }
 
 func TestCallABIV3LinuxX64SRetBindingRunsEndToEnd(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -24711,6 +25198,7 @@ uses mem:
 }
 
 func TestP120WindowsBackendReportDoesNotPromoteHashTableMainWithoutEmitterSupport(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "p25", "hash_table.tetra")
 	outPath := filepath.Join(tmp, "hash_table_tetra_windows")
@@ -24967,6 +25455,7 @@ func containsReportString(values []string, want string) bool {
 }
 
 func TestBuildOptionsExposeNoBackendSemanticMode(t *testing.T) {
+	t.Parallel()
 	buildOptionsType := reflect.TypeOf(BuildOptions{})
 	for i := 0; i < buildOptionsType.NumField(); i++ {
 		fieldName := strings.ToLower(buildOptionsType.Field(i).Name)
@@ -24999,6 +25488,7 @@ func TestBuildOptionsExposeNoBackendSemanticMode(t *testing.T) {
 }
 
 func TestNativeCodegenOptionsCarryRuntimeHeapTelemetry(t *testing.T) {
+	t.Parallel()
 	got := nativeCodegenOptions(BuildOptions{
 		EmitRuntimeHeapTelemetry:         true,
 		RuntimeHeapTelemetryActorDomains: true,
@@ -25017,6 +25507,7 @@ func TestNativeCodegenOptionsCarryRuntimeHeapTelemetry(t *testing.T) {
 }
 
 func TestPerformanceReportIncludesBlockerDiagnostics(t *testing.T) {
+	t.Parallel()
 	report := buildPerformanceReport("linux-x64")
 	got := map[string]bool{}
 	for _, blocker := range report.Blockers {
@@ -25048,6 +25539,7 @@ func TestPerformanceReportIncludesBlockerDiagnostics(t *testing.T) {
 }
 
 func TestPerformanceReportCoversP20BenchmarkBlockers(t *testing.T) {
+	t.Parallel()
 	report := buildPerformanceReport("linux-x64")
 	if report.SchemaVersion != 3 || report.MatrixScope != "p20.0_benchmark_matrix" {
 		t.Fatalf(
@@ -25184,6 +25676,7 @@ func TestPerformanceReportCoversP20BenchmarkBlockers(t *testing.T) {
 }
 
 func TestValidatePerformanceBlockerReportRejectsWeakP20Evidence(t *testing.T) {
+	t.Parallel()
 	report := buildPerformanceReport("linux-x64")
 	report.Blockers = report.Blockers[:len(report.Blockers)-1]
 	err := ValidatePerformanceBlockerReport(report)
@@ -25256,6 +25749,7 @@ func containsReasonCode(values []string, want string) bool {
 // ---- runtime_hardening_v1_test.go ----
 
 func TestP24RuntimeHardeningV1CoversMasterPlanTargets(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP24RuntimeHardeningV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24RuntimeHardeningV1Report: %v", err)
@@ -25357,6 +25851,7 @@ func TestP24RuntimeHardeningV1CoversMasterPlanTargets(t *testing.T) {
 }
 
 func TestValidateP24RuntimeHardeningV1RejectsFakeClaimsAndWeakEvidence(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP24RuntimeHardeningV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24RuntimeHardeningV1Report: %v", err)
@@ -25486,6 +25981,7 @@ func p24AssertRuntimeHardeningRow(t *testing.T, row RuntimeHardeningV1Row, wants
 // ---- runtime_heap_telemetry_test.go ----
 
 func TestLinuxX64RuntimeHeapTelemetrySidecarFromCompiledBinary(t *testing.T) {
+	t.Parallel()
 	sidecar := buildRunReadHeapTelemetrySidecar(t, `func main() -> Int
 uses alloc, mem:
     var xs: []i32 = make_i32(2)
@@ -25507,6 +26003,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64RuntimeHeapTelemetryReportsZeroForStackMakeSlice(t *testing.T) {
+	t.Parallel()
 	sidecar := buildRunReadHeapTelemetrySidecar(t, `func main() -> Int
 uses alloc, mem:
     let n: Int = 4
@@ -25536,6 +26033,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64RuntimeHeapTelemetryActorDomainsFromBuiltinRuntime(t *testing.T) {
+	t.Parallel()
 	sidecar := buildRunReadHeapTelemetrySidecarWithOptions(t, `func pong() -> i32
 uses actors:
     var v: i32 = core.recv()
@@ -25558,6 +26056,7 @@ uses actors:
 }
 
 func TestLinuxX64RuntimeHeapTelemetryActorStackTrimReleasesExcessDoneStacks(t *testing.T) {
+	t.Parallel()
 	src := strings.Join([]string{
 		"func done() -> i32:",
 		"    return 0",
@@ -25832,6 +26331,7 @@ func numberValue(v any) float64 {
 // ---- runtime_override_test.go ----
 
 func TestRuntimeObjectOverrideActorsPingPong(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -25903,6 +26403,7 @@ func TestRuntimeObjectOverrideActorsPingPong(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRelinksWhenRuntimeObjectChanges(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -25999,6 +26500,7 @@ func buildHostRuntimeObject(triple string, actorEntries []string) (*Object, erro
 }
 
 func TestRuntimeObjectOverrideRejectsWithoutRuntimeUsage(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26040,6 +26542,7 @@ func TestRuntimeObjectOverrideRejectsWithoutRuntimeUsage(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsMissingRequiredSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26075,6 +26578,7 @@ func TestRuntimeObjectOverrideRejectsMissingRequiredSymbols(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsSignatureMismatch(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26135,6 +26639,7 @@ func TestRuntimeObjectOverrideRejectsSignatureMismatch(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsMissingTaggedMessageSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26189,6 +26694,7 @@ func TestRuntimeObjectOverrideRejectsMissingTaggedMessageSymbols(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsMissingActorStateSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26252,6 +26758,7 @@ uses actors:
 }
 
 func TestRuntimeObjectOverrideRejectsMissingTimeSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26303,6 +26810,7 @@ uses runtime:
 }
 
 func TestRuntimeObjectOverrideRejectsTargetMismatch(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -26343,6 +26851,7 @@ func TestRuntimeObjectOverrideRejectsTargetMismatch(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideBindsKernelActorRuntimeOnlyOnLinuxX64(t *testing.T) {
+	t.Parallel()
 	srcPath := filepath.Join("..", "examples", "actors", "actors_pingpong.tetra")
 	world, err := LoadWorld(srcPath)
 	if err != nil {
@@ -26412,6 +26921,7 @@ func TestRuntimeObjectOverrideBindsKernelActorRuntimeOnlyOnLinuxX64(t *testing.T
 // ---- security_review_gate_v1_test.go ----
 
 func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP24SecurityReviewGateV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24SecurityReviewGateV1Report: %v", err)
@@ -26568,6 +27078,7 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 }
 
 func TestValidateP24SecurityReviewGateV1RejectsFakeClaimsAndWeakEvidence(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP24SecurityReviewGateV1Report()
 	if err != nil {
 		t.Fatalf("BuildP24SecurityReviewGateV1Report: %v", err)
@@ -26748,6 +27259,7 @@ func p24AssertSecurityReviewGateRow(t *testing.T, row SecurityReviewGateV1Row, w
 // ---- self_hosting_gate_v1_test.go ----
 
 func TestP23SelfHostingGateV1BlocksPromotionUntilBootstrapEvidenceExists(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP23SelfHostingGateV1Report()
 	if err != nil {
 		t.Fatalf("BuildP23SelfHostingGateV1Report: %v", err)
@@ -26904,6 +27416,7 @@ func TestP23SelfHostingGateV1BlocksPromotionUntilBootstrapEvidenceExists(t *test
 }
 
 func TestValidateP23SelfHostingGateV1RejectsFakeClaimsAndWeakEvidence(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP23SelfHostingGateV1Report()
 	if err != nil {
 		t.Fatalf("BuildP23SelfHostingGateV1Report: %v", err)
@@ -27071,6 +27584,7 @@ func p23AssertSelfHostingGateRow(t *testing.T, row SelfHostingGateV1Row, wants [
 // ---- surface_runtime_test.go ----
 
 func TestSurfaceRuntimeRequiredSymbolsAndSignatures(t *testing.T) {
+	t.Parallel()
 	got := requiredSurfaceRuntimeSymbols()
 	want := []string{
 		"__tetra_surface_open",
@@ -27134,6 +27648,7 @@ func TestSurfaceRuntimeRequiredSymbolsAndSignatures(t *testing.T) {
 }
 
 func TestCollectSurfaceRuntimeUsage(t *testing.T) {
+	t.Parallel()
 	prog, err := Parse([]byte(`
 func probe() -> Int
 uses surface:
@@ -27155,6 +27670,7 @@ func main() -> Int:
 }
 
 func TestValidateSurfaceRuntimeObjectChecksSignatureMetadata(t *testing.T) {
+	t.Parallel()
 	obj := runtimeObjectWithSurfaceRuntimeSignatures()
 	if err := validateSurfaceRuntimeObject(obj); err != nil {
 		t.Fatalf("validate surface runtime object: %v", err)
@@ -27175,6 +27691,7 @@ func TestValidateSurfaceRuntimeObjectChecksSignatureMetadata(t *testing.T) {
 }
 
 func TestRuntimeObjectOverrideRejectsMissingSurfaceSymbols(t *testing.T) {
+	t.Parallel()
 	tgt, ok := ctarget.Host()
 	if !ok {
 		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
@@ -27222,6 +27739,7 @@ uses surface:
 }
 
 func TestSurfaceRuntimeRejectsUnsupportedNativeTargets(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "surface_main.tetra")
 	if err := os.WriteFile(srcPath, []byte(`
@@ -27256,6 +27774,7 @@ uses surface:
 }
 
 func TestSurfaceRuntimeBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27281,6 +27800,7 @@ uses surface, alloc, mem:
 }
 
 func TestSurfaceRuntimePollEventCoordinatesLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27310,6 +27830,7 @@ uses surface:
 }
 
 func TestSurfaceRuntimePollEventTextPayloadLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27338,6 +27859,7 @@ uses surface, alloc, mem:
 }
 
 func TestSurfaceRuntimePollEventBufferLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27365,6 +27887,7 @@ uses surface, alloc, mem:
 }
 
 func TestSurfaceRuntimePollEventBufferSequenceLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27396,6 +27919,7 @@ uses surface, alloc, mem:
 }
 
 func TestSurfaceRuntimePresentPreservesPollEventCursorLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27427,6 +27951,7 @@ uses surface, alloc, mem:
 }
 
 func TestSurfaceCounterExampleBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27454,6 +27979,7 @@ func TestSurfaceCounterExampleBuildAndRunLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceTextInputExampleBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27481,6 +28007,7 @@ func TestSurfaceTextInputExampleBuildAndRunLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceMigrationExamplesBuildAndRunLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27556,6 +28083,7 @@ func TestSurfaceMigrationExamplesBuildAndRunLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1LinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27603,6 +28131,7 @@ func requireHiddenMemoryCallABIV3AdapterRejection(
 }
 
 func TestSurfaceCounterExampleRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "surface-counter.wasm")
 	requireHiddenMemoryCallABIV3AdapterRejection(
@@ -27625,6 +28154,7 @@ func TestSurfaceCounterExampleRejectsWASM32WebWithoutCallABIV3Adapter(t *testing
 }
 
 func TestSurfaceTextInputRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "surface-text-input.wasm")
 	requireHiddenMemoryCallABIV3AdapterRejection(
@@ -27645,6 +28175,7 @@ func TestSurfaceTextInputRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 }
 
 func TestTenSlotReturnDoesNotClobberBuiltinRuntimeSchedulerLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -27702,6 +28233,7 @@ func runtimeObjectWithSurfaceRuntimeSignatures() *Object {
 // ---- task_runtime_cancellation_actor_test.go ----
 
 func TestTaskCancellationCheckpointUngroupedTaskBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -27731,6 +28263,7 @@ uses runtime:
 }
 
 func TestTaskCancellationCheckpointSeesSelfCanceledGroupBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -27760,6 +28293,7 @@ uses runtime:
 }
 
 func TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func child() -> Int
 uses runtime:
@@ -27797,6 +28331,7 @@ uses runtime:
 }
 
 func TestTaskSpawnsActorAndReceivesMailboxReplyBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func actor_worker() -> Int
 uses actors:
@@ -27837,6 +28372,7 @@ uses actors, runtime:
 }
 
 func TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func actor_waiter() -> Int
 uses actors, runtime:
@@ -27891,6 +28427,7 @@ uses actors, runtime:
 }
 
 func TestTaskGroupCancelWakesActorRecvMsgUntilBeforeDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func actor_waiter() -> Int
 uses actors, runtime:
@@ -27951,6 +28488,7 @@ uses actors, runtime:
 }
 
 func TestTaskGroupCurrentInheritedByChildTaskBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func leaf() -> Int:
     return 1
@@ -27992,6 +28530,7 @@ uses runtime:
 }
 
 func TestTaskGroupCurrentVisibleInGroupTaskBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func leaf() -> Int:
     return 1
@@ -28021,6 +28560,7 @@ uses runtime:
 }
 
 func TestTaskGroupCloseMarksOpenGroupClosedBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func main() -> Int
 uses runtime:
@@ -28040,6 +28580,7 @@ uses runtime:
 }
 
 func TestTaskGroupClosePreservesCanceledStatusBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func main() -> Int
 uses runtime:
@@ -28060,6 +28601,7 @@ uses runtime:
 }
 
 func TestNestedTaskSpawnI32BuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func child() -> Int:
     return 7
@@ -28092,6 +28634,7 @@ uses runtime:
 // ---- task_runtime_deadlines_test.go ----
 
 func TestTimeRuntimeBuiltinsLowerToRuntimeCalls(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int
 uses runtime:
@@ -28127,6 +28670,7 @@ uses runtime:
 }
 
 func TestDeadlineAwareRuntimeBuiltinsCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int
 uses runtime:
@@ -28166,6 +28710,7 @@ uses actors, runtime:
 }
 
 func TestWaitCompositionRuntimeBuiltinsCheckAndLower(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int
 uses runtime:
@@ -28213,6 +28758,7 @@ uses actors, runtime:
 }
 
 func TestTimeRuntimeLogicalClockBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func main() -> Int
 uses runtime:
@@ -28232,6 +28778,7 @@ uses runtime:
 }
 
 func TestSleepUntilUsesAbsoluteDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func main() -> Int
 uses runtime:
@@ -28257,6 +28804,7 @@ uses runtime:
 }
 
 func TestTaskSleepTimersWakeInDeadlineOrderBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -28287,6 +28835,7 @@ uses runtime:
 }
 
 func TestTaskJoinUntilTimesOutThenFinalJoinCompletesBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28329,6 +28878,7 @@ uses runtime:
 }
 
 func TestTaskJoinUntilReturnsCompletedTaskBeforeDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28361,6 +28911,7 @@ uses runtime:
 }
 
 func TestTaskPollReturnsTimeoutUntilTaskCompletesBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28399,6 +28950,7 @@ uses runtime:
 }
 
 func TestYieldAllowsReadyTaskToRunBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses actors:
@@ -28437,6 +28989,7 @@ uses actors, runtime:
 }
 
 func TestTimerReadyAndSelect2TaskTimerBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28477,6 +29030,7 @@ uses runtime:
 }
 
 func TestDocumentedTaskTimeBuiltinSelfHostParity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -28617,6 +29171,7 @@ uses runtime:
 }
 
 func TestWaitCompositionRuntimeSelfHostBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses actors, runtime:
@@ -28671,6 +29226,7 @@ uses actors, runtime:
 }
 
 func TestDeadlineAwareRuntimeSelfHostBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28707,6 +29263,7 @@ uses runtime:
 }
 
 func TestTaskJoinWaitStateAllowsSleepingTaskDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28738,6 +29295,7 @@ uses runtime:
 }
 
 func TestTaskJoinWaitStateSelfHostRuntimeBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28767,6 +29325,7 @@ uses runtime:
 }
 
 func TestTaskDeadlineBuiltinSelfHostParityBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28822,6 +29381,7 @@ uses runtime:
 }
 
 func TestTaskJoinResultWaitStateAllowsSleepingTaskDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28856,6 +29416,7 @@ uses runtime:
 }
 
 func TestTaskJoinTypedWaitStateAllowsSleepingThrowBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 enum WaitErr:
     case boom(Int)
@@ -28895,6 +29456,7 @@ uses runtime:
 }
 
 func TestRuntimeSchedulerCanceledSleepingTaskReturnsCancelBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28933,6 +29495,7 @@ uses runtime:
 // ---- task_runtime_group_cancel_test.go ----
 
 func TestTaskGroupLowersToRuntimeCalls(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int:
     return 41
@@ -28972,6 +29535,7 @@ uses runtime:
 }
 
 func TestTaskGroupCancelAfterSpawnBeforeJoinBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int:
     return 77
@@ -28997,6 +29561,7 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -29038,6 +29603,7 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWhileActorWaitsOnJoinReturnsCanceledBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29090,6 +29656,7 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWhileActorWaitsOnJoinI32WakesWithZeroValueBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29138,6 +29705,7 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWakesSelect2BeforeDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29185,6 +29753,7 @@ uses runtime:
 }
 
 func TestTaskGroupJoinUntilTimeoutThenCancelFinalJoinBuildAndRun(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -29230,6 +29799,7 @@ uses runtime:
 }
 
 func TestTaskGroupCurrentLowersToRuntimeCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int
 uses runtime:
@@ -29257,6 +29827,7 @@ uses runtime:
 }
 
 func TestTaskCancellationCheckpointLowersToRuntimeCalls(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int
 uses runtime:
@@ -29285,6 +29856,7 @@ uses runtime:
 }
 
 func TestTimeRuntimeBuiltinsRequireRuntimeUse(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func main() -> Int:
     return core.time_now_ms()
@@ -29442,6 +30014,7 @@ func hasIRFuncPrefix(funcs []IRFunc, prefix string) bool {
 // ---- task_runtime_lowering_test.go ----
 
 func TestTaskSpawnI32LowersToRuntimeSpawn(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int:
     return 41
@@ -29476,6 +30049,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedPayloadLowersToRuntimeWrapper(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum TaskErr:
     case boom(Int)
@@ -29542,6 +30116,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedStagedSlotsFiveLowersToRuntimeStagedPath(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 enum TaskErr:
     case boom(Int, Int)
@@ -29578,6 +30153,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedStagedSlotBuildAndRunSmoke(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		src      string
@@ -29636,6 +30212,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedRejectsExplicitSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "main.tetra")
 	outPath := filepath.Join(tmp, "main")
@@ -29673,6 +30250,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedStagedSlotsEightNestedSpawnAutoAndBuiltinRuntimeParity(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int, Int, Int, Int, Int)
@@ -29714,6 +30292,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedStagedSlotsRejectsExplicitSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "main.tetra")
 	outPath := filepath.Join(tmp, "main")
@@ -29748,6 +30327,7 @@ uses runtime:
 }
 
 func TestDocumentedTypedTaskSelfHostRuntimeDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -29820,6 +30400,7 @@ uses runtime:
 }
 
 func TestTaskSpawnI32TypedRejectsHandleSlotsAboveEightEarly(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 enum TaskErr:
     case huge(Int, Int, Int, Int, Int, Int)
@@ -29839,6 +30420,7 @@ uses runtime:
 // ---- task_runtime_targets_test.go ----
 
 func TestX32ExecutableBuildsAutoSelfHostTimeRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "time_x32.tetra")
 	outPath := filepath.Join(tmp, "time-x32")
@@ -29873,6 +30455,7 @@ uses runtime:
 }
 
 func TestX86TimeRuntimeBuildsAndRunsWhenHostSupportsI386(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "time_x86.tetra")
 	outPath := filepath.Join(tmp, "time-x86")
@@ -29913,6 +30496,7 @@ uses runtime:
 }
 
 func TestX86SingleTaskRuntimeBuildsAndRunsWhenHostSupportsI386(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "task_x86.tetra")
 	outPath := filepath.Join(tmp, "task-x86")
@@ -29954,6 +30538,7 @@ uses runtime:
 }
 
 func TestX86TypedTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int)
@@ -30019,6 +30604,7 @@ uses runtime:
 }
 
 func TestX86StagedTypedTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int, Int, Int, Int, Int)
@@ -30084,6 +30670,7 @@ uses runtime:
 }
 
 func TestX86SingleTaskGroupRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -30159,6 +30746,7 @@ uses runtime:
 }
 
 func TestX86MultiSpawnTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "task_multi_spawn_x86.tetra")
 	outPath := filepath.Join(tmp, "task-multi-spawn-x86")
@@ -30211,6 +30799,7 @@ uses runtime:
 }
 
 func TestX86MultiSpawnTaskGroupRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "task_group_multi_spawn_x86.tetra")
 	outPath := filepath.Join(tmp, "task-group-multi-spawn-x86")
@@ -30272,6 +30861,7 @@ uses runtime:
 }
 
 func TestX86TypedTaskGroupRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int)
@@ -30352,6 +30942,7 @@ uses runtime:
 }
 
 func TestX32MultiSpawnTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "task_multi_spawn_x32.tetra")
 	outPath := filepath.Join(tmp, "task-multi-spawn-x32")
@@ -30404,6 +30995,7 @@ uses runtime:
 }
 
 func TestX32MultiSpawnTypedTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "typed_task_multi_spawn_x32.tetra")
 	outPath := filepath.Join(tmp, "typed-task-multi-spawn-x32")
@@ -30462,6 +31054,7 @@ uses runtime:
 }
 
 func TestX32MultiSpawnTaskGroupRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "task_group_multi_spawn_x32.tetra")
 	outPath := filepath.Join(tmp, "task-group-multi-spawn-x32")
@@ -30523,6 +31116,7 @@ uses runtime:
 }
 
 func TestX32TypedTaskGroupRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int)
@@ -30603,6 +31197,7 @@ uses runtime:
 }
 
 func TestX32SingleTaskRuntimeBuildsAutoSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "task_single_x32.tetra")
 	outPath := filepath.Join(tmp, "task-single-x32")
@@ -30641,6 +31236,7 @@ uses runtime:
 }
 
 func TestX32TypedTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int)
@@ -30706,6 +31302,7 @@ uses runtime:
 }
 
 func TestX32StagedTypedTaskRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 enum TaskErr:
     case boom(Int, Int, Int, Int, Int)
@@ -30771,6 +31368,7 @@ uses runtime:
 }
 
 func TestX32SingleTaskGroupRuntimeBuildsSelfHostRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -30846,6 +31444,7 @@ uses runtime:
 }
 
 func TestX32ExplicitBuiltinRuntimeStillRejects(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "time_x32_builtin.tetra")
 	outPath := filepath.Join(tmp, "time-x32-builtin")
@@ -30882,6 +31481,7 @@ uses runtime:
 // ---- task_runtime_test.go ----
 
 func TestSelectRuntimeModeStabilizationMatrix(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		requested RuntimeMode
@@ -31003,6 +31603,7 @@ func TestSelectRuntimeModeStabilizationMatrix(t *testing.T) {
 }
 
 func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
+	t.Parallel()
 	usage := runtimeUsageProfile{timeRuntimeUsed: true}
 	got, err := runtimeModeForNativeTarget("linux-x32", RuntimeAuto, RuntimeBuiltin, usage)
 	if err != nil {
@@ -31105,6 +31706,7 @@ func TestRuntimeModeForLinuxX32AutoUsesSelfHostWhenSupported(t *testing.T) {
 }
 
 func TestTargetSpecificSelfHostMultiSpawnOverrideStaysLinuxILP32Only(t *testing.T) {
+	t.Parallel()
 	usage := runtimeUsageProfile{actorSpawnCount: 2}
 	for _, target := range []string{"linux-x64", "macos-x64", "windows-x64"} {
 		if got, err := selectRuntimeModeForNativeTarget(target, RuntimeSelfHost, usage); err == nil ||
@@ -31120,6 +31722,7 @@ func TestTargetSpecificSelfHostMultiSpawnOverrideStaysLinuxILP32Only(t *testing.
 }
 
 func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
+	t.Parallel()
 	usage := runtimeUsageProfile{taskGroupsUsed: true, actorSpawnCount: 1}
 	got, err := runtimeModeForNativeTarget("linux-x86", RuntimeAuto, RuntimeBuiltin, usage)
 	if err != nil {
@@ -31210,6 +31813,7 @@ func TestRuntimeModeForLinuxX86AutoUsesSelfHostWhenSupported(t *testing.T) {
 }
 
 func TestNativeRuntimeCapabilityTableDocumentsCurrentLinuxFamily(t *testing.T) {
+	t.Parallel()
 	x64 := nativeRuntimeCapabilitiesForTarget("linux-x64")
 	if !x64.actors || !x64.actorState || !x64.tasks || !x64.taskGroups || !x64.typedTasks ||
 		!x64.time ||
@@ -31255,6 +31859,7 @@ func TestNativeRuntimeCapabilityTableDocumentsCurrentLinuxFamily(t *testing.T) {
 }
 
 func TestTaskSpawnI32CollectsRuntimeEntry(t *testing.T) {
+	t.Parallel()
 	src := []byte(`
 func worker() -> Int:
     return 41
@@ -31289,6 +31894,7 @@ uses runtime:
 }
 
 func TestRequiredTypedTaskRuntimeSymbolsSupportStagedSlotsUpToEight(t *testing.T) {
+	t.Parallel()
 	base := map[string]struct{}{}
 	for _, name := range requiredTypedTaskRuntimeSymbols(4) {
 		base[name] = struct{}{}
@@ -31319,6 +31925,7 @@ func TestRequiredTypedTaskRuntimeSymbolsSupportStagedSlotsUpToEight(t *testing.T
 }
 
 func TestRequiredTypedTaskRuntimeSymbolsClampToSupportedABIEnvelope(t *testing.T) {
+	t.Parallel()
 	low := requiredTypedTaskRuntimeSymbols(0)
 	if got, want := strings.Join(
 		low,
@@ -31360,6 +31967,7 @@ func TestRequiredTypedTaskRuntimeSymbolsClampToSupportedABIEnvelope(t *testing.T
 }
 
 func TestValidateTypedTaskRuntimeObjectRejectsMissingStagedSymbols(t *testing.T) {
+	t.Parallel()
 	obj := &Object{}
 	for _, name := range requiredTypedTaskRuntimeSymbols(4) {
 		obj.Symbols = append(obj.Symbols, Symbol{Name: name})
@@ -31372,6 +31980,7 @@ func TestValidateTypedTaskRuntimeObjectRejectsMissingStagedSymbols(t *testing.T)
 }
 
 func TestValidateTaskRuntimeObjectChecksSignatureMetadata(t *testing.T) {
+	t.Parallel()
 	t.Run("correct metadata passes", func(t *testing.T) {
 		obj := runtimeObjectWithTaskRuntimeSignatures()
 		if err := validateTaskRuntimeObject(obj); err != nil {
@@ -31440,6 +32049,7 @@ func runtimeObjectWithTaskRuntimeSignatures() *Object {
 }
 
 func TestRuntimeObjectSignatureUsesSharedRuntimeABI(t *testing.T) {
+	t.Parallel()
 	names := append([]string{}, requiredActorRuntimeSymbols()...)
 	names = append(names, requiredActorStateRuntimeSymbols()...)
 	names = append(names, requiredDistributedActorRuntimeSymbols()...)
@@ -31486,6 +32096,7 @@ func replaceRuntimeSymbolSignature(obj *Object, name string, paramSlots int, ret
 }
 
 func TestRequiredTaskRuntimeSymbolsIncludeDeadlineAndCancellationABI(t *testing.T) {
+	t.Parallel()
 	got := map[string]struct{}{}
 	for _, name := range requiredTaskRuntimeSymbols() {
 		got[name] = struct{}{}
@@ -31506,6 +32117,7 @@ func TestRequiredTaskRuntimeSymbolsIncludeDeadlineAndCancellationABI(t *testing.
 }
 
 func TestRequiredTaskGroupRuntimeSymbolsIncludeCancellationABI(t *testing.T) {
+	t.Parallel()
 	got := map[string]struct{}{}
 	for _, name := range requiredTaskGroupRuntimeSymbols() {
 		got[name] = struct{}{}
@@ -31525,6 +32137,7 @@ func TestRequiredTaskGroupRuntimeSymbolsIncludeCancellationABI(t *testing.T) {
 }
 
 func TestValidateTaskGroupRuntimeObjectRejectsMissingCancellationSymbols(t *testing.T) {
+	t.Parallel()
 	obj := &Object{}
 	for _, name := range requiredTaskGroupRuntimeSymbols() {
 		if name == "__tetra_task_group_cancel" {
@@ -31576,6 +32189,7 @@ func requireTetraBugInterfaceOnlyBuild(t *testing.T, src string) {
 }
 
 func TestTetraBug0001GenericInferenceDirectCallArgument(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -31597,6 +32211,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0002ModuleExtensionStaticCall(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRunFiles(t, map[string]string{
@@ -31628,6 +32243,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0003FunctionTypedStructFieldEnumPayload(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -31659,6 +32275,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0004FormatterPreservesFunctionTypedLocalAnnotation(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -31699,6 +32316,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0005ModuleActorEntrypointString(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRunFiles(t, map[string]string{
@@ -31727,6 +32345,7 @@ uses actors:
 }
 
 func TestTetraBug0006FormatterPreservesFunctionTypedGlobalAnnotation(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -31755,6 +32374,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0007DerivedPtrAddComposesProvenance(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -31778,6 +32398,7 @@ uses alloc, capability, mem:
 }
 
 func TestTetraBug0008FormatterPreservesMutableActorState(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -31813,6 +32434,7 @@ uses actors:
 }
 
 func TestTetraBug0009DualBlockingRecvMsgFanIn(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code, timedOut := buildAndRunWithOptionsTimeout(t, `
@@ -31858,6 +32480,7 @@ uses actors:
 }
 
 func TestTetraBug0010DualBlockingRecvValueFanIn(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code, timedOut := buildAndRunWithOptionsTimeout(t, `
@@ -31898,6 +32521,7 @@ uses actors:
 }
 
 func TestTetraBug0011StructConstructorOptionalFieldCoercion(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -31922,6 +32546,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0012EnumConstructorOptionalPayloadCoercion(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -31954,6 +32579,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0013DerivedPtrParamLoopPreservesProvenance(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -31996,6 +32622,7 @@ uses alloc, capability, mem:
 }
 
 func TestTetraBug0014FormatterPreservesGenericProtocolRequirementTypeParams(t *testing.T) {
+	t.Parallel()
 	src := `
 struct Vec2:
     x: Int
@@ -32016,6 +32643,7 @@ protocol Mapper:
 }
 
 func TestTetraBug0015ImportedGenericExtensionStaticCallMonomorphizes(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRunFiles(t, map[string]string{
@@ -32051,6 +32679,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0016MatchCasePayloadBindingsAreSiblingScoped(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32075,6 +32704,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0020GenericIdentityAcceptsFunctionTypedLocal(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32101,6 +32731,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0022GenericCallbackAcceptsFunctionSymbol(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32122,6 +32753,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0031EnumPayloadAcceptsGenericStructInstantiation(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32150,6 +32782,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0033TypedTaskHandleCanUsePublicTaskAnnotation(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32178,6 +32811,7 @@ uses runtime:
 }
 
 func TestTetraBug0033TypedTaskPublicHandleContainersAndGroup(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32251,6 +32885,7 @@ uses runtime:
 }
 
 func TestTetraBug0035TypedActorRejectsMismatchedEnumMessageType(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32293,6 +32928,7 @@ uses actors:
 }
 
 func TestTetraBug0037GlobalFixedArrayWriteRoundTrips(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32313,6 +32949,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0037ZeroedGlobalFixedArrayReadsZero(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32332,6 +32969,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0037GlobalStructFixedArrayFieldRoundTrips(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32355,6 +32993,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0038ScalarInoutWritesBackCallerLocal(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32378,6 +33017,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0038FunctionTypedInoutWritesBackCallerLocal(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32402,6 +33042,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0038OptionalPointerInoutWritesBackCallerLocal(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32437,6 +33078,7 @@ uses alloc, capability, mem:
 }
 
 func TestTetraBug0048FunctionTypedOptionalReturnLocalCall(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32459,6 +33101,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0049GenericInferenceUsesGenericStructFieldSelection(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32484,6 +33127,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0040SelfHostTaskGroupDiagnostic(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -32521,6 +33165,7 @@ uses runtime:
 }
 
 func TestTetraBug0041IfLetPayloadBindingCanBeReusedAfterScopeExit(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32547,6 +33192,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0043FormatterPreservesPublicModifiers(t *testing.T) {
+	t.Parallel()
 	src := `
 module probes.pub_format_probe
 
@@ -32590,6 +33236,7 @@ pub func score(route: Route) -> Int:
 }
 
 func TestTetraBug0044FormatterPreservesSelectiveImports(t *testing.T) {
+	t.Parallel()
 	src := `
 module app.main
 
@@ -32608,6 +33255,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0045OptionalTaskGroupPayloadSpawnReturnsWorkerValue(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32638,6 +33286,7 @@ uses runtime:
 }
 
 func TestTetraBug0045IfLetTaskSpawnRegistersRuntimeAndEntry(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32664,6 +33313,7 @@ uses runtime:
 }
 
 func TestTetraBug0045IfLetTypedTaskGroupSpawnEmitsWrapper(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32704,6 +33354,7 @@ uses runtime:
 }
 
 func TestTetraBug0046GenericIdentityPreservesTaskGroupResource(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32735,6 +33386,7 @@ uses runtime:
 }
 
 func TestTetraBug0047IslandParameterCanReturnAggregateConstructor(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -32769,6 +33421,7 @@ uses alloc, islands, mem:
 }
 
 func TestTetraBug0050MatchExpressionCollectsTypedTaskRuntimeSymbols(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	stdout, code := buildAndRun(t, `
@@ -32805,6 +33458,7 @@ uses runtime:
 }
 
 func TestTetraBug0051FormatterPreservesNestedCatchInMatchArm(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -32854,6 +33508,7 @@ uses runtime:
 }
 
 func TestTetraBug0052FormatterPreservesNestedMatchInCatchArm(t *testing.T) {
+	t.Parallel()
 	requireTetraBugLinuxAMD64(t)
 
 	src := `
@@ -32896,6 +33551,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0053AwaitedOptionalResourceLocalBuilds(t *testing.T) {
+	t.Parallel()
 	requireTetraBugInterfaceOnlyBuild(t, `
 async func maybe_task(handle: task.i32) -> task.i32?:
     let out: task.i32? = handle
@@ -32911,6 +33567,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0054AwaitedResourceAggregateLocalBuilds(t *testing.T) {
+	t.Parallel()
 	requireTetraBugInterfaceOnlyBuild(t, `
 struct TaskBox:
     handle: task.i32
@@ -32928,6 +33585,7 @@ func main() -> Int:
 }
 
 func TestTetraBug0055DirectAwaitedPointerReturnBuilds(t *testing.T) {
+	t.Parallel()
 	requireTetraBugInterfaceOnlyBuild(t, `
 async func derive(base: ptr, offset: Int, memory_cap: cap.mem) -> ptr
 uses mem:
@@ -32947,6 +33605,7 @@ func main() -> Int:
 // ---- translation_validation_v2_test.go ----
 
 func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) {
+	t.Parallel()
 	report, err := BuildP23TranslationValidationV2()
 	if err != nil {
 		t.Fatalf("BuildP23TranslationValidationV2: %v", err)
@@ -33080,6 +33739,7 @@ func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) 
 }
 
 func TestValidateP23TranslationValidationV2RejectsFakeClaimsAndDrift(t *testing.T) {
+	t.Parallel()
 	base, err := BuildP23TranslationValidationV2()
 	if err != nil {
 		t.Fatalf("BuildP23TranslationValidationV2: %v", err)
@@ -33209,6 +33869,7 @@ func p23AssertTranslationRow(t *testing.T, row TranslationValidationV2Row, wants
 // ---- wasm_policy_test.go ----
 
 func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		instr   ir.IRInstr
@@ -33307,6 +33968,7 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 }
 
 func TestWASMBuildRejectsMemoryCallBeforeBackendEmission(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, filepath.FromSlash("app/main.tetra"))
 	src := `module app.main
@@ -33340,6 +34002,7 @@ uses capability, mem:
 // ---- wasm_runtime_diagnostics_test.go ----
 
 func TestWasmRuntimeBuiltinsUseTargetAwareDiagnostics(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		src         string

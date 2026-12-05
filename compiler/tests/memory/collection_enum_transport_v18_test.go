@@ -2,7 +2,6 @@ package memory_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -58,6 +57,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestCollectionEnumTransportNativeV18(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native closure collection evidence requires linux-x64")
 	}
@@ -85,7 +85,7 @@ func TestCollectionEnumTransportNativeV18(t *testing.T) {
 					t.Fatalf("selected another route: %+v", stats.MemoryRuntimeSelection)
 				}
 				if !explicit {
-					output, runErr := exec.Command(binary).CombinedOutput()
+					output, runErr := testkit.NativeCombinedOutput(binary)
 					if runErr != nil || len(output) != 0 {
 						t.Fatalf("default result: error=%v output=%q", runErr, output)
 					}

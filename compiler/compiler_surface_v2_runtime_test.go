@@ -37,6 +37,7 @@ uses surface:
 `
 
 func TestSurfaceV2HandshakeBuildsAndRunsLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -62,6 +63,7 @@ func TestSurfaceV2HandshakeBuildsAndRunsLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceHostV2CompilerOwnedRuntimeBuildsAndRunsLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -88,6 +90,7 @@ uses surface:
 }
 
 func TestSurfaceV2VulkanProbeIsPublicAndUsageScopedLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -210,6 +213,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceHostV2CompilerOwnedRuntimeResolvesFullLinuxX64ABI(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -258,6 +262,7 @@ uses surface:
 }
 
 func TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -293,6 +298,7 @@ func TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64(t *testing.
 }
 
 func TestSurfaceV2BuiltinBaseFontPackShapesUkrainianLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -314,6 +320,7 @@ func TestSurfaceV2BuiltinBaseFontPackShapesUkrainianLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceV2BuiltinEmojiFontPackShapesAndRastersZWJSequenceLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -339,6 +346,7 @@ func TestSurfaceV2BuiltinEmojiFontPackShapesAndRastersZWJSequenceLinuxX64(t *tes
 }
 
 func TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -367,6 +375,7 @@ func TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64
 }
 
 func TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -564,6 +573,7 @@ func runKernelCombinedBinary(t *testing.T, path string) (string, int) {
 }
 
 func TestSurfaceV2SelectsFirstCompleteFallbackFontLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -596,6 +606,7 @@ func TestSurfaceV2SelectsFirstCompleteFallbackFontLinuxX64(t *testing.T) {
 }
 
 func TestSurfaceV2DecodesPinnedPNGJPEGWebPAndHashesBytesLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -724,6 +735,7 @@ func assertSurfaceV2StaticExecutable(t *testing.T, path string) {
 }
 
 func TestSurfaceV2FreeTypeMalformedCmapIsContainedLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1163,6 +1175,7 @@ uses alloc, mem, surface:
 }
 
 func TestSurfaceV2HandshakeRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_handshake.tetra")
@@ -1180,6 +1193,7 @@ func TestSurfaceV2HandshakeRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T)
 }
 
 func TestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_builtin_font.tetra")
@@ -1206,6 +1220,7 @@ func TestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter(t *testing.T) {
 }
 
 func TestSurfaceV2WebAssetsRejectWithoutCallABIV3Adapter(t *testing.T) {
+	t.Parallel()
 	png := surfaceV2DecodeBase64(
 		t,
 		"iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVQI1wXBAQEAAACCIKb33EAkQ8EBOtwFf"+
@@ -1266,6 +1281,7 @@ func TestSurfaceV2WebAssetsRejectWithoutCallABIV3Adapter(t *testing.T) {
 }
 
 func TestSurfaceV2FallbackRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
+	t.Parallel()
 	font, err := os.ReadFile(
 		filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"),
 	)
@@ -1298,6 +1314,7 @@ func TestSurfaceV2FallbackRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) 
 }
 
 func TestSurfaceV2WebBuildDoesNotLoadOrRetainTextRuntimeWhenUnused(t *testing.T) {
+	t.Parallel()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node not found; skipping Surface v2 Web lazy text runtime execution")
@@ -1355,6 +1372,7 @@ console.log("surface-v2-web-no-text-ok");
 }
 
 func TestWASMWebArtifactSetRollbackKeepsPreviousCompleteGeneration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "app.wasm")
 	paths := []string{
@@ -1405,6 +1423,7 @@ func TestWASMWebArtifactSetRollbackKeepsPreviousCompleteGeneration(t *testing.T)
 }
 
 func TestWASMWebArtifactSetPublishesHashBoundManifestLast(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	outputPath := filepath.Join(dir, "app.wasm")
 	set := wasmWebArtifactSet{
@@ -1434,6 +1453,7 @@ func TestWASMWebArtifactSetPublishesHashBoundManifestLast(t *testing.T) {
 }
 
 func TestSurfaceV2HandshakeLinksVerifiedTrustedNativeObjectsAndArchivesLinuxX64(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1584,6 +1604,7 @@ func TestSurfaceV2HandshakeLinksVerifiedTrustedNativeObjectsAndArchivesLinuxX64(
 }
 
 func TestSurfaceV2RejectsUnknownCompilerOwnedTrustedRuntimeBundleID(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

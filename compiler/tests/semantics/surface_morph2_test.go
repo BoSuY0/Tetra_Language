@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceMorph2TypedTokenResolutionOrderAndPrecisionConstants(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.morph as morph
 
@@ -68,6 +69,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceMorph2RecipeDraftsCanonicalInteractiveSceneNode(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.morph as morph
 import lib.core.scene as scene
@@ -135,6 +137,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceMorph2AllComponentKindsUseSpecificLayoutPolicies(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.morph as morph
 import lib.core.scene as scene

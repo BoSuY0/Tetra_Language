@@ -2,7 +2,7 @@
   "schema": "tetra.verify.test-tiers.v1",
   "state": "complete",
   "script": "scripts/ci/test.sh",
-  "script_sha256": "596ce5b5f1e1cd5e8bb24c2d606969c8251e3ec8f1d4dec05ed1889169dd5ddc",
+  "script_sha256": "68bb430d46b741163631d824e9fc2bef93d4e0415cc198c601539f1b8e08936d",
   "quick_script": "scripts/ci/test-all.sh",
   "quick_script_sha256": "658147363191927328c219795964a1ded31890943a669caa3b50175c66a47fd4",
   "cold_estimate": "one sharded pass beside the other legs; measured on 2026-11-10",

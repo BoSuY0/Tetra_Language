@@ -20,10 +20,12 @@ import (
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/semantics"
+	"tetra_language/compiler/internal/testkit"
 	"tetra_language/compiler/internal/validation"
 )
 
 func TestIslandConsumedMixedInactiveFrameProofV2(t *testing.T) {
+	t.Parallel()
 	for _, heldFirst := range []bool{false, true} {
 		for _, activeIndex := range []int{0, 3} {
 			t.Run(fmt.Sprintf("held_first_%t/active_%d", heldFirst, activeIndex), func(t *testing.T) {
@@ -242,6 +244,7 @@ func TestIslandConsumedMixedInactiveFrameProofV2(t *testing.T) {
 }
 
 func TestIslandConsumedGuardChainLifetimeV2(t *testing.T) {
+	t.Parallel()
 	inner := "enum Inner:\n    case empty\n    case held(island)\n"
 	four := "enum Inner:\n    case unused0\n    case unused1\n    case held(island)\n" +
 		"enum Outer:\n    case nothing\n    case wrap(Inner?)\n"
@@ -566,6 +569,7 @@ func cloneIslandGuardChainProgramV2(program *ir.IRProgram) *ir.IRProgram {
 }
 
 func TestIslandConsumedPhysicalEntryProofV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, declarations, root, value string }{
 		{"plain", "enum Inner:\n    case empty\n    case held(island)\n", "Inner", "Inner.empty"},
 		{"optional", "", "island?", "none"},
@@ -724,6 +728,7 @@ func TestIslandConsumedPhysicalEntryProofV2(t *testing.T) {
 }
 
 func TestIslandConsumedGeneralTryProofV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, declarations, root, value string }{
 		{"plain", "enum Inner:\n    case empty\n    case held(island)\n",
 			"Inner", "Inner.held(core.island_new(64))"},
@@ -880,6 +885,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandConsumedCallerSourceProofV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, declarations, root, inactive string }{
 		{"plain", "enum Inner:\n    case empty\n    case held(island)\n", "Inner", "Inner.empty"},
 		{"optional", "", "island?", "none"},
@@ -978,6 +984,7 @@ func TestIslandConsumedCallerSourceProofV2(t *testing.T) {
 }
 
 func TestIslandConsumedGuardChainProofV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, declarations, root string
 		guards                   int
@@ -1037,6 +1044,7 @@ func TestIslandConsumedGuardChainProofV2(t *testing.T) {
 }
 
 func TestIslandConsumedSumGuardChainNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1122,6 +1130,7 @@ func runIslandOwnerMemoryNativeV2(
 // misses even one terminal release. The None and empty calls exercise distinct
 // inactive layouts in the same native image.
 func TestIslandNestedConsumedParamNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1174,6 +1183,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandNestedConsumedViewNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1236,6 +1246,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandNestedConsumedViewOtherArmHeapNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1298,6 +1309,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandNestedConsumedParamThrowingNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1373,7 +1385,7 @@ func runNestedConsumedParamNativeV2(
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	got, err := exec.CommandContext(ctx, output).CombinedOutput()
+	got, err := testkit.NativeCombinedOutputContext(ctx, output)
 	cancel()
 	if err != nil || len(got) != 0 {
 		t.Fatalf("native guarded consume debug=%t optimize=%t: %v\n%s",

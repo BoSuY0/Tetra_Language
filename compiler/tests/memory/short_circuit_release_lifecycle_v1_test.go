@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // `&&` and `||` are the one construct the PLIR builder described wrongly
@@ -20,6 +22,7 @@ import (
 // below it. These pin the shapes that rests on, and the ones just outside it.
 
 func TestShortCircuitOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -213,7 +216,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("%s: %v\n%s", test.name, runErr, output)
 			}
@@ -266,6 +269,7 @@ uses alloc, mem:
 // internal compiler error -- which is what a carve-out admitting more than its
 // verifier can prove looks like from here.
 func TestShortCircuitShapesKeepTheirQuarantine(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -296,6 +300,7 @@ func TestShortCircuitShapesKeepTheirQuarantine(t *testing.T) {
 // produces and once with a wrong one, so the zero above is an assertion rather
 // than an accident of a program that computes nothing.
 func TestShortCircuitReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -365,7 +370,7 @@ uses alloc, mem:
 				if err != nil {
 					t.Fatalf("BuildFileWithStatsOpt(%s/%s): %v", test.name, run.label, err)
 				}
-				runErr := exec.Command(binaryPath).Run()
+				runErr := testkit.RunNative(binaryPath)
 				if run.wantErr && runErr == nil {
 					t.Fatalf("%s/%s exited zero, so the shape asserts nothing", test.name, run.label)
 				}

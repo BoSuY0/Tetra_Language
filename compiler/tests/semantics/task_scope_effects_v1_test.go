@@ -9,6 +9,7 @@ import (
 )
 
 func TestTaskEffectConcurrentGroupIsCanonical(t *testing.T) {
+	t.Parallel()
 	program, err := compiler.Parse([]byte(`
 func main() -> Int
 uses effects.concurrent:
@@ -27,6 +28,7 @@ uses effects.concurrent:
 }
 
 func TestTaskEffectMustBeDeclaredAtCallBoundary(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 func task_operation() -> Int
 uses tasks:

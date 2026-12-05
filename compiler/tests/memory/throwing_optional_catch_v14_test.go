@@ -188,6 +188,7 @@ func TestThrowingOptionalCatchNativeV14(t *testing.T) {
 // Forced legacy keeps the selected-V2 refusal: only the V14 proof carries
 // the owner token through the `none` arm.
 func TestThrowingOptionalCatchLegacyRefusalV14(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native optional catch evidence requires linux-x64")
 	}

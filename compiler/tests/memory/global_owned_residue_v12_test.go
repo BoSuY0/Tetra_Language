@@ -64,6 +64,7 @@ var storage: Box = Box(data: fill())
 }
 
 func TestGlobalOwnedResidueV12NativeRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -79,6 +80,7 @@ func TestGlobalOwnedResidueV12NativeRelease(t *testing.T) {
 }
 
 func TestGlobalOwnedResidueV12ExitRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -88,6 +90,7 @@ func TestGlobalOwnedResidueV12ExitRelease(t *testing.T) {
 }
 
 func TestGlobalOwnedResidueV12RSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

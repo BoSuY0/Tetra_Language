@@ -126,6 +126,7 @@ func literalIslandLoopNativePermitForTestV2(
 }
 
 func TestLiteralIslandLoopNativePermitV2(t *testing.T) {
+	t.Parallel()
 	for _, bare := range []bool{false, true} {
 		for _, sites := range []int{1, 2} {
 			t.Run(fmt.Sprintf("bare_%t/sites_%d", bare, sites), func(t *testing.T) {
@@ -147,6 +148,7 @@ func TestLiteralIslandLoopNativePermitV2(t *testing.T) {
 }
 
 func TestLiteralIslandLoopNativePermitPolicyAndOriginV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		edit func(*loopCurrentOwnerNativeSourceIRPermitV1) *loopCurrentOwnerNativeSourceIRPermitV1
@@ -221,6 +223,7 @@ func TestLiteralIslandLoopNativePermitPolicyAndOriginV2(t *testing.T) {
 }
 
 func TestLiteralIslandLoopNativeAuthenticatedConstructionV2(t *testing.T) {
+	t.Parallel()
 	permit := literalIslandLoopNativePermitForTestV2(t, true, 2)
 	objects, err := prepareLoopCurrentOwnerNativeSourceObjectsV1(permit)
 	if err != nil {
@@ -240,6 +243,7 @@ func TestLiteralIslandLoopNativeAuthenticatedConstructionV2(t *testing.T) {
 }
 
 func TestLiteralIslandLoopNativeSelectorMutationsV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name     string
 		edit     func(*loopCurrentOwnerNativeSourceIRPermitV1)
@@ -329,6 +333,7 @@ func TestLiteralIslandLoopNativeSelectorMutationsV2(t *testing.T) {
 }
 
 func TestLiteralIslandLoopNativeUnsupportedSelectionV2(t *testing.T) {
+	t.Parallel()
 	permit := literalIslandLoopNativePermitForTestV2(t, true, 2)
 	output := filepath.Join(t.TempDir(), "must-not-write")
 	stats, err := buildFileWithStatsOptAndCodegenSelection(permit.build.world.EntryPath,
@@ -343,6 +348,7 @@ func TestLiteralIslandLoopNativeUnsupportedSelectionV2(t *testing.T) {
 }
 
 func TestLiteralIslandLoopNativeThrowingRefusalV2(t *testing.T) {
+	t.Parallel()
 	for _, bare := range []bool{false, true} {
 		t.Run(fmt.Sprintf("bare_%t", bare), func(t *testing.T) {
 			typeName, value := "Inner?", "Inner.held(core.island_new(64))"

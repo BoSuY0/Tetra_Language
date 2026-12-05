@@ -1,7 +1,9 @@
 package testkit
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -42,7 +44,7 @@ func WriteFiles(t testing.TB, root string, files map[string]string) {
 
 func RunBinary(t testing.TB, path string) (string, int) {
 	t.Helper()
-	stdout, stderr, exitCode, err := runBinaryProcess(path)
+	stdout, stderr, exitCode, err := runBinaryProcess(context.Background(), path)
 	if err != nil {
 		t.Fatalf("run binary failed: %v stderr=%s", err, stderr)
 	}
@@ -51,9 +53,27 @@ func RunBinary(t testing.TB, path string) (string, int) {
 
 func RunBinaryCombined(t testing.TB, path string) (string, int) {
 	t.Helper()
-	stdout, stderr, exitCode, err := runBinaryProcess(path)
+	stdout, stderr, exitCode, err := runBinaryProcess(context.Background(), path)
 	if err != nil {
 		t.Fatalf("run binary failed: %v stderr=%s", err, stderr)
 	}
 	return stdout + stderr, exitCode
+}
+
+// NativeCombinedOutput runs a test executable and retries a transient busy launch.
+func NativeCombinedOutput(path string) ([]byte, error) {
+	return NativeCombinedOutputContext(context.Background(), path)
+}
+
+func NativeCombinedOutputContext(ctx context.Context, path string) ([]byte, error) {
+	return retryBinaryLaunch(func() ([]byte, error) {
+		return exec.CommandContext(ctx, path).CombinedOutput()
+	})
+}
+
+func RunNative(path string) error {
+	_, err := retryBinaryLaunch(func() (struct{}, error) {
+		return struct{}{}, exec.Command(path).Run()
+	})
+	return err
 }

@@ -15,6 +15,7 @@ import (
 )
 
 func TestBuildCommandMemoryRuntimeDefaultSelectionV8(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}
@@ -70,6 +71,7 @@ func TestBuildCommandMemoryRuntimeDefaultSelectionV8(t *testing.T) {
 }
 
 func TestBuildCommandMemoryRuntimeDefaultSelectionV8Conflict(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
 	if err := os.WriteFile(input, []byte("func main() -> Int:\n    return 0\n"), 0o600); err != nil {

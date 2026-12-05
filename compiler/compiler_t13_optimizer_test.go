@@ -8,6 +8,7 @@ import (
 )
 
 func TestT13ReleaseOptimizeAdvancesCanonicalMemoryStateThroughOptimizer(t *testing.T) {
+	t.Parallel()
 	checked := t13CheckedProgram(t, "fun main(): i32 { return 1 }\n")
 	state, err := buildMemoryStateForTarget(checked, "linux-x64")
 	if err != nil {
@@ -36,6 +37,7 @@ func TestT13ReleaseOptimizeAdvancesCanonicalMemoryStateThroughOptimizer(t *testi
 }
 
 func TestT13NonReleaseAdvancesWithoutFabricatedOptimizerFacts(t *testing.T) {
+	t.Parallel()
 	checked := t13CheckedProgram(t, "fun main(): i32 { return 1 }\n")
 	state, err := buildMemoryStateForTarget(checked, "linux-x64")
 	if err != nil {

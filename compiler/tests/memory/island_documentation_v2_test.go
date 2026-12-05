@@ -13,9 +13,12 @@ import (
 	"time"
 
 	compiler "tetra_language/compiler"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandOverflowExampleV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -33,7 +36,7 @@ func TestIslandOverflowExampleV2(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				result, err := exec.CommandContext(ctx, output).CombinedOutput()
+				result, err := testkit.NativeCombinedOutputContext(ctx, output)
 				var exit *exec.ExitError
 				if !errors.As(err, &exit) || exit.ExitCode() != 70 ||
 					string(result) != "island_resource_exhausted\n" {
@@ -45,6 +48,7 @@ func TestIslandOverflowExampleV2(t *testing.T) {
 }
 
 func TestIslandDocumentationExamplesV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -85,7 +89,7 @@ func TestIslandDocumentationExamplesV2(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
-				result, err := exec.CommandContext(ctx, output).CombinedOutput()
+				result, err := testkit.NativeCombinedOutputContext(ctx, output)
 				if err != nil || len(result) != 0 {
 					t.Fatalf("documented Island example: %v, output=%q", err, result)
 				}

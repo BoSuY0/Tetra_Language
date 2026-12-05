@@ -8,6 +8,7 @@ import (
 )
 
 func TestSourceCacheHashV1ExcludesIntegerSpellingAndBase(t *testing.T) {
+	t.Parallel()
 	sources := [][]byte{
 		[]byte("func main() -> Int:\n    return 00042\n"),
 		[]byte("func main() -> Int:\n    return 0x02A\n"),

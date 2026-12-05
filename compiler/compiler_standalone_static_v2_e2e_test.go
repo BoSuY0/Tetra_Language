@@ -231,6 +231,7 @@ func standaloneStaticV2ClosedFixtureForSourceForTest(
 }
 
 func TestStandaloneStaticV2PreWriteRefusals(t *testing.T) {
+	t.Parallel()
 	fixture := standaloneStaticV2ClosedFixtureForTest(t)
 	output := filepath.Join(t.TempDir(), "preserve-me")
 	want := []byte("existing output must stay byte-identical")
@@ -296,6 +297,7 @@ func TestStandaloneStaticV2PreWriteRefusals(t *testing.T) {
 }
 
 func TestStandaloneStaticV2ClosedIslandWritesFrozenImageAndRuns(t *testing.T) {
+	t.Parallel()
 	fixture := standaloneStaticV2ClosedFixtureForTest(t)
 	frozen, err := linker.LinkLinuxX64RuntimeTrustClosedIslandStandaloneStaticV2(
 		fixture.objects, "main", fixture.origin,
@@ -331,6 +333,7 @@ func TestStandaloneStaticV2ClosedIslandWritesFrozenImageAndRuns(t *testing.T) {
 }
 
 func TestStandaloneStaticV2AutoClosedIslandSelectsFrozenWriterAndRuns(t *testing.T) {
+	t.Parallel()
 	fixture := standaloneStaticV2ClosedFixtureForTest(t)
 	frozen, err := linker.LinkLinuxX64RuntimeTrustClosedIslandStandaloneStaticV2(
 		fixture.objects, "main", fixture.origin,
@@ -366,6 +369,7 @@ func TestStandaloneStaticV2AutoClosedIslandSelectsFrozenWriterAndRuns(t *testing
 }
 
 func TestStandaloneStaticV2AutoFiniteChainV4SelectsFrozenWriterAndRuns(t *testing.T) {
+	t.Parallel()
 	const sourceSHA256 = "4937ad4fbb535b746da8bd8a4c085446e64e4e7d8adf42666d30a061611cfa58"
 	if got := fmt.Sprintf(
 		"%x",

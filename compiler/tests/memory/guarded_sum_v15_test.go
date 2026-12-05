@@ -35,6 +35,7 @@ var guardedSumRowsV15 = []struct{ name, source string }{
 }
 
 func TestGuardedSumV15MatchConsumeReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -51,6 +52,7 @@ func TestGuardedSumV15MatchConsumeReleasesExactly(t *testing.T) {
 }
 
 func TestGuardedSumV15MatchConsumeDefaultSelectsV2AndMatchesLegacy(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -76,6 +78,7 @@ func TestGuardedSumV15MatchConsumeDefaultSelectsV2AndMatchesLegacy(t *testing.T)
 // Doubling the iterations must not grow the resident peak by more than
 // 512 KiB, under the suite's 1600000 KiB address-space cap.
 func TestGuardedSumV15MatchConsumeFlatRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -107,6 +110,7 @@ func TestGuardedSumV15MatchConsumeFlatRSS(t *testing.T) {
 // refusal on explicit v2: a binder held by a let view, a binder indexed, and
 // a struct whose enum field holds the payload-less case.
 func TestGuardedSumV15MatchConsumeKeepsRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, source string }{
 		{"binder_let_view", enumInoutAggregatePreludeV13 +
 			`func measure(value: consume Outer) -> Int:

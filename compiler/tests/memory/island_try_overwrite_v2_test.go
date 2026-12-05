@@ -15,6 +15,7 @@ import (
 )
 
 func TestIslandTryOverwriteLowerV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, refusal string
 		tokens        bool
@@ -146,6 +147,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandTryReplacementViewCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, stale := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stale_%t", stale), func(t *testing.T) {
 			source := `enum Failure:
@@ -194,6 +196,7 @@ uses alloc, islands, mem:
 }
 
 func TestIslandTryOverwriteProofV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, remove string }{
 		{"complete", ""}, {"missing-error-owner", "try_error@"}, {"missing-success-owner", "return@"},
 	} {
@@ -261,6 +264,7 @@ func TestIslandTryOverwriteProofV2(t *testing.T) {
 }
 
 func TestIslandTryOverwriteNativeV2(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, initial, replacement string
 		throwOnly                  bool

@@ -32,6 +32,7 @@ uses alloc, mem:
 func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 	t *testing.T,
 ) {
+	t.Parallel()
 	checked := nativeOwnerTokenRelayObjectForTest(t)
 	op, gateErr := beginTestCompilerOperation(t, "compiler.native.owner-token-adapter-refusal")
 	defer op.Finish(gateErr)
@@ -144,6 +145,7 @@ func nativeOwnerTokenRelayObjectForTest(t *testing.T) *CheckedProgram {
 }
 
 func TestLinuxX64OwnedSliceOwnerTokenRelayRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -167,6 +169,7 @@ func TestLinuxX64OwnedSliceOwnerTokenRelayRunsNatively(t *testing.T) {
 }
 
 func TestLinuxX64MemoryRuntimeV2OwnedSliceRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -199,6 +202,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64MemoryRuntimeV2AllocationBoundariesRunNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -243,6 +247,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64MemoryRuntimeV2OwnedSliceKindsRunNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -279,6 +284,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64MemoryRuntimeV2OwnedSliceCopiesRunNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -323,6 +329,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64MemoryRuntimeV2AutomaticCleanupRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -352,6 +359,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64MemoryRuntimeV2ZeroAllocationBinaryStaysProviderFree(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -400,6 +408,7 @@ func TestLinuxX64MemoryRuntimeV2ZeroAllocationBinaryStaysProviderFree(t *testing
 }
 
 func TestLinuxX64MemoryRuntimeV2OwnerTokenRelayRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -429,6 +438,7 @@ func TestLinuxX64MemoryRuntimeV2OwnerTokenRelayRunsNatively(t *testing.T) {
 func TestLinuxX64MemoryRuntimeV2OwnedSliceObjectUsesOnlyV2MemoryRelocations(
 	t *testing.T,
 ) {
+	t.Parallel()
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "memory_runtime_v2_relocs.tetra")
 	objectPath := filepath.Join(dir, "memory_runtime_v2_relocs.tobj")
@@ -478,6 +488,7 @@ uses alloc, mem:
 }
 
 func TestLinuxX64MemoryRuntimeV2OwnedSliceOverwriteRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -510,6 +521,7 @@ uses alloc, mem:
 }
 
 func TestMemoryRuntimeV2BuildOptionsFailClosed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "main.tetra")
 	if err := os.WriteFile(
@@ -562,6 +574,7 @@ func TestMemoryRuntimeV2BuildOptionsFailClosed(t *testing.T) {
 }
 
 func TestLinuxX64MemoryRuntimeV2TaskLifecycleUsesProcessOwnerBinding(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "task_memory_runtime_v2.tetra")
 	outputPath := filepath.Join(dir, "task_memory_runtime_v2")
@@ -595,6 +608,7 @@ uses alloc, mem, runtime:
 }
 
 func TestLinuxX64MemoryRuntimeV2TaskWorkerMemoryEffectFailsClosed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "task_worker_memory_runtime_v2.tetra")
 	outputPath := filepath.Join(dir, "task_worker_memory_runtime_v2")
@@ -718,6 +732,7 @@ func assertCallResultTokenRelayedForMemoryTest(
 }
 
 func TestLinuxX64ScopedIslandFinalizersRunExactlyOnce(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

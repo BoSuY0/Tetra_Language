@@ -90,6 +90,7 @@ func actorSendableBoundaryChainSourceV1(structs int) (string, string, string) {
 }
 
 func TestActorSendableBoundaryV1SourceDepthCap(t *testing.T) {
+	t.Parallel()
 	decls, root, literal := actorSendableBoundaryChainSourceV1(31)
 	requireActorSendableBoundaryAcceptV1(
 		t, actorSendableBoundaryProgramV1(decls, root, literal),
@@ -105,6 +106,7 @@ func TestActorSendableBoundaryV1SourceDepthCap(t *testing.T) {
 }
 
 func TestActorSendableBoundaryV1SourceItemCap(t *testing.T) {
+	t.Parallel()
 	var decls, leaf strings.Builder
 	decls.WriteString("struct Leaf:\n")
 	leaf.WriteString("Leaf(")
@@ -176,6 +178,7 @@ func requireActorSendableBoundaryTypeRefusalV1(t *testing.T, source, want string
 }
 
 func TestActorSendableBoundaryV1SourceDiagnostics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, decls, stateType, path, reason string
 	}{

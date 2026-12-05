@@ -56,5 +56,6 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestOwnedStringBranchNativeV16(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, ownedStringBranchRowsV16)
 }

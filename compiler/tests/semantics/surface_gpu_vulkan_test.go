@@ -53,6 +53,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanBatchHonorsBoundedDamageDispatch(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanBatchHonorsBoundedDamageDispatch.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan bounded damage dispatch mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -383,6 +384,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersCanonicalOpaqueFillDisplayListExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical DisplayList Vulkan/CPU parity mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -687,6 +689,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanPacksGenerationBoundPathBlobResourcesTransactionally(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanPacksGenerationBoundPathBlobResourcesTransactionally.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan PathBlob resource packet mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -780,6 +783,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersGenerationBoundBGRAImageResourceExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan generation-bound image mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -864,6 +868,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan generation-bound glyph mask mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -955,6 +960,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanExpandsShapedMultiGlyphRunInPaintOrder(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanExpandsShapedMultiGlyphRunInPaintOrder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan multi-glyph shaped run mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1053,6 +1059,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersProductionSizedGlyphRunExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersProductionSizedGlyphRunExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan production-sized glyph run mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1786,6 +1793,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersMixedImageAndGlyphResourcesInPaintOrder(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersMixedImageAndGlyphResourcesInPaintOrder.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan mixed image/glyph resource order mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -1910,6 +1918,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersStudioOpacityRoundedFillExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan Studio opacity rounded fill mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2075,6 +2084,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersAffineRoundedFillExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersAffineRoundedFillExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine rounded fill mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2139,6 +2149,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersAffineLinearGradientExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersAffineLinearGradientExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine linear gradient mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2205,6 +2216,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersAffineRoundedBorderExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersAffineRoundedBorderExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine rounded border mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2270,6 +2282,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRendersAffineRoundedShadowExactlyLikeCPU(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRendersAffineRoundedShadowExactlyLikeCPU.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine rounded shadow mismatch: stdout=%q exit=%d", stdout, exitCode)
@@ -2361,6 +2374,7 @@ uses alloc, mem, surface:
 `)
 
 func TestSurfaceVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity(t *testing.T) {
+	t.Parallel()
 	stdout, exitCode := fixtureVulkanRejectsAffineBlurredRoundedShadowWithoutMutationUntilParity.run(t)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan affine blurred rounded shadow fail-closed mismatch: stdout=%q exit=%d", stdout, exitCode)

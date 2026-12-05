@@ -113,6 +113,7 @@ func taskAuthorityCompilerInputForTestV3(
 }
 
 func TestTaskAuthorityCompilerOriginV3BindsCheckedTransaction(t *testing.T) {
+	t.Parallel()
 	input := taskAuthorityCompilerInputForTestV3(t, 3)
 	receipt, err := prepareTaskAuthorityCompilerOriginV3(input)
 	if err != nil {
@@ -140,6 +141,7 @@ func TestTaskAuthorityCompilerOriginV3BindsCheckedTransaction(t *testing.T) {
 }
 
 func TestTaskAuthorityCompilerOriginV3RejectsMutation(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func(*taskAuthorityCompilerInputV3, *taskAuthorityCompilerOriginV3)
@@ -215,6 +217,7 @@ func TestTaskAuthorityCompilerOriginV3RejectsMutation(t *testing.T) {
 }
 
 func TestTaskAuthorityCompilerOriginV3RejectsForeignReceiptAndSet(t *testing.T) {
+	t.Parallel()
 	input := taskAuthorityCompilerInputForTestV3(t, 3)
 	for _, names := range [][]string{nil, {input.sourceNames[0], input.sourceNames[0]}} {
 		changed := input

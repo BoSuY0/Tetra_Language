@@ -25,6 +25,7 @@ func main() -> Int uses alloc, mem:
 `
 
 func TestStructOptionalFieldRunsV3(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -46,6 +47,7 @@ func TestStructOptionalFieldRunsV3(t *testing.T) {
 }
 
 func TestStructOptionalFieldDefaultAndProducerBoundaryV3(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, want string
 		defaultLane        bool

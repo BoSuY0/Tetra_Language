@@ -58,6 +58,7 @@ func loopCurrentOwnerNativeSourceObjectsForTestV1(
 // The emitted machine bytes stay in TOBJ values. This test does not select a
 // provider, link an image, write an object, or execute the source loop.
 func TestLoopCurrentOwnerNativeSourceObjectsV1Fresh(t *testing.T) {
+	t.Parallel()
 	modes := loopCurrentOwnerNativeFixtureModesV1()
 	if len(modes) != 6 {
 		t.Fatal("native source fixture inventory changed")
@@ -124,6 +125,7 @@ func TestLoopCurrentOwnerNativeSourceObjectsV1Fresh(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceObjectsV1NoCache(t *testing.T) {
+	t.Parallel()
 	permit := loopCurrentOwnerNativeSourceObjectPermitForTestV1(t,
 		loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128})
 	root := permit.build.world.Root
@@ -156,6 +158,7 @@ func TestLoopCurrentOwnerNativeSourceObjectsV1NoCache(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeSourceObjectsV1Mutations(t *testing.T) {
+	t.Parallel()
 	foreign := loopCurrentOwnerNativeSourceObjectsForTestV1(t)
 	copy := *foreign
 	for _, test := range []struct {
@@ -321,6 +324,7 @@ func setMapEntryForTestV1[K comparable, V any](entries map[K]V, key K, value V) 
 }
 
 func TestLoopCurrentOwnerNativeSourceObjectsV1Objectless(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := filepath.Join(root, "main.tetra")
 	if err := os.Mkdir(filepath.Join(root, "lib"), 0o700); err != nil {

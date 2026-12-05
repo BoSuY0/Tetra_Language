@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"runtime"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 // Each shape below holds an owned allocation across a control-flow edge and
@@ -13,6 +15,7 @@ import (
 // block, so each one is the branch proof's work. A non-zero exit means a read
 // did not observe its own write; a fatal means the release plan was wrong.
 func TestBranchDiamondOwnedAllocationDropRunsNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -146,7 +149,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", test.name, err)
 			}
-			output, runErr := exec.Command(binaryPath).CombinedOutput()
+			output, runErr := testkit.NativeCombinedOutput(binaryPath)
 			if runErr != nil {
 				t.Fatalf("native %s: %v\n%s", test.name, runErr, output)
 			}
@@ -207,6 +210,7 @@ uses alloc, mem:
 // and the second must not, which makes the zero above an assertion rather than
 // an accident of a program that computes nothing.
 func TestBranchDiamondReleaseShapesCarryLiveAssertions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -264,7 +268,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(live): %v", err)
 			}
-			if output, runErr := exec.Command(live).CombinedOutput(); runErr != nil {
+			if output, runErr := testkit.NativeCombinedOutput(live); runErr != nil {
 				t.Fatalf("the checksum run failed: %v\n%s", runErr, output)
 			}
 			control, err := buildBlockLocalSource(
@@ -275,7 +279,7 @@ uses alloc, mem:
 			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(control): %v", err)
 			}
-			if exec.Command(control).Run() == nil {
+			if testkit.RunNative(control) == nil {
 				t.Fatal("the wrong checksum also exited zero, so the run asserts nothing")
 			}
 		})

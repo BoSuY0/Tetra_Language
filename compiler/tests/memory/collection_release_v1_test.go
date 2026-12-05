@@ -24,6 +24,7 @@ const collectionFillSourceV1 = `func fill() -> []u8 uses alloc, mem:
 `
 
 func TestCollectionReleaseLifecycleV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -641,6 +642,7 @@ const collectionSymbolicLoopV2 = `func main() -> Int uses alloc, mem:
 `
 
 func TestCollectionSymbolicIndexV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -803,6 +805,7 @@ func step() -> Int:
 }
 
 func TestCollectionElementReadProofV2(t *testing.T) {
+	t.Parallel()
 	source := collectionSymbolicTypesV2 + `func step() -> Int uses alloc, mem:
     var xs: []Box = core.collection_new<Box>(2)
     var k: Int = 0
@@ -941,6 +944,7 @@ func main() -> Int uses alloc, mem:
 `
 
 func TestCollectionOptionalElementsNativeV4(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

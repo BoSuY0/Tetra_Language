@@ -15,6 +15,7 @@ import (
 )
 
 func TestPipelineIntelCodegenCacheVariantSeparatesFromPortable(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFiles(t, root, map[string]string{
 		"app/main.t4": "module app.main\nfun main(): i32 {\n  return 42\n}\n",
@@ -184,6 +185,7 @@ func compileIntelModuleCacheObjectForTest(
 }
 
 func TestBuildFileWithExplicitIntelSelectionEndToEnd(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeTestFiles(t, root, map[string]string{
 		"main.tetra": ("func main() -> Int\n" +
@@ -381,6 +383,7 @@ func TestBuildFileWithExplicitIntelSelectionEndToEnd(t *testing.T) {
 }
 
 func TestExplicitIntelSelectionBuildBoundaryRejectsUnsupportedModes(t *testing.T) {
+	t.Parallel()
 	tgt, err := ctarget.Parse("linux-x64")
 	if err != nil {
 		t.Fatalf("parse target: %v", err)
@@ -407,6 +410,7 @@ func TestExplicitIntelSelectionBuildBoundaryRejectsUnsupportedModes(t *testing.T
 }
 
 func TestBoundIntelSelectionBuildBoundaryRejectsMissingOrTargetDrift(t *testing.T) {
+	t.Parallel()
 	if _, err := buildFileWithStatsOptAndBoundIntelSelection(
 		"missing.tetra",
 		"out",
@@ -437,6 +441,7 @@ func TestBoundIntelSelectionBuildBoundaryRejectsMissingOrTargetDrift(t *testing.
 }
 
 func TestIntelSelectionAttestsCompilerOwnedRuntimeButNotLinkedObject(t *testing.T) {
+	t.Parallel()
 	tgt, err := ctarget.Parse("linux-x64")
 	if err != nil {
 		t.Fatalf("parse target: %v", err)
@@ -482,6 +487,7 @@ func TestIntelSelectionAttestsCompilerOwnedRuntimeButNotLinkedObject(t *testing.
 }
 
 func TestCompilerGeneratedNativeObjectAttestationRejectsSelectionDrift(t *testing.T) {
+	t.Parallel()
 	tgt, err := ctarget.Parse("linux-x64")
 	if err != nil {
 		t.Fatalf("parse target: %v", err)
@@ -531,6 +537,7 @@ func TestCompilerGeneratedNativeObjectAttestationRejectsSelectionDrift(t *testin
 }
 
 func TestConfigureNativeBuildTargetCodegenPreservesIntelSelection(t *testing.T) {
+	t.Parallel()
 	tgt, err := ctarget.Parse("linux-x64")
 	if err != nil {
 		t.Fatalf("parse target: %v", err)

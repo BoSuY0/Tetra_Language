@@ -121,6 +121,7 @@ func assertLoopCurrentOwnerNativeInventoryForTestV1(
 // This group selects source and provider TOBJs only in memory. It does not
 // invoke the strict linker, render an ELF, write an executable, or execute it.
 func TestLoopCurrentOwnerNativeProvidersV1Fresh(t *testing.T) {
+	t.Parallel()
 	modes := loopCurrentOwnerNativeFixtureModesV1()
 	if len(modes) != 6 {
 		t.Fatal("canonical fixture inventory changed")
@@ -142,6 +143,7 @@ func TestLoopCurrentOwnerNativeProvidersV1Fresh(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeProvidersV1Refusals(t *testing.T) {
+	t.Parallel()
 	providers := loopCurrentOwnerNativeProvidersForTestV1(t,
 		loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128})
 	sourceCopy := *providers.source
@@ -181,6 +183,7 @@ func TestLoopCurrentOwnerNativeProvidersV1Refusals(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeProvidersV1Mutations(t *testing.T) {
+	t.Parallel()
 	type tx = loopCurrentOwnerNativeProvidersV1
 	mode := loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128}
 	foreign := loopCurrentOwnerNativeProvidersForTestV1(t, mode)
@@ -317,6 +320,7 @@ func TestLoopCurrentOwnerNativeProvidersV1Mutations(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeProvidersV1NoCache(t *testing.T) {
+	t.Parallel()
 	mode := loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128}
 	permit := loopCurrentOwnerNativeSourceObjectPermitForTestV1(t, mode)
 	root := permit.build.world.Root
@@ -350,6 +354,7 @@ func TestLoopCurrentOwnerNativeProvidersV1NoCache(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeProvidersV1Objectless(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "lib"), 0o700); err != nil {
 		t.Fatal(err)
@@ -422,6 +427,7 @@ uses alloc, islands, mem:
 // These early refusals cannot reach provider construction, strict linking,
 // image rendering, or the ELF writer. The sentinel is an ordinary test file.
 func TestLoopCurrentOwnerNativeExecutableV1Unissued(t *testing.T) {
+	t.Parallel()
 	if image, err := freezeLoopCurrentOwnerNativeExecutableV1(nil); image != nil || err == nil {
 		t.Fatal("nil providers reached strict linking")
 	}
@@ -511,6 +517,7 @@ func assertLoopCurrentOwnerNativeStaticImageForTestV1(
 }
 
 func TestLoopCurrentOwnerNativeExecutableV1Freeze(t *testing.T) {
+	t.Parallel()
 	for _, mode := range loopCurrentOwnerNativeFixtureModesV1()[:4] {
 		t.Run(mode.name, func(t *testing.T) {
 			image := loopCurrentOwnerNativeExecutableForTestV1(t, mode)
@@ -525,6 +532,7 @@ func TestLoopCurrentOwnerNativeExecutableV1Freeze(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeExecutableV1Write(t *testing.T) {
+	t.Parallel()
 	image := loopCurrentOwnerNativeExecutableForTestV1(t,
 		loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128})
 	want := assertLoopCurrentOwnerNativeStaticImageForTestV1(t, image)
@@ -577,6 +585,7 @@ func TestLoopCurrentOwnerNativeExecutableV1Write(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeExecutableV1Mutations(t *testing.T) {
+	t.Parallel()
 	type tx = loopCurrentOwnerNativeExecutableV1
 	mode := loopCurrentOwnerNativeFixtureModeV1{initialBytes: 64, bodyBytes: 128}
 	foreign := loopCurrentOwnerNativeExecutableForTestV1(t, mode)
@@ -662,6 +671,7 @@ func TestLoopCurrentOwnerNativeExecutableV1Mutations(t *testing.T) {
 }
 
 func TestLoopCurrentOwnerNativeExecutableV1Runs(t *testing.T) {
+	t.Parallel()
 	for _, mode := range loopCurrentOwnerNativeFixtureModesV1()[:4] {
 		t.Run(mode.name, func(t *testing.T) {
 			image := loopCurrentOwnerNativeExecutableForTestV1(t, mode)

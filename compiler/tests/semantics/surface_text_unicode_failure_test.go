@@ -8,6 +8,7 @@ import (
 )
 
 func TestGeneratedUnicodeLineBreakReportsExactRow(t *testing.T) {
+	t.Parallel()
 	all := loadLineBreakCases(t, 768)
 	for _, row := range []struct{ first, count, offset int }{
 		{128, 48, 41}, {0, 128, 41}, {512, 256, 255},
@@ -26,6 +27,7 @@ func TestGeneratedUnicodeLineBreakReportsExactRow(t *testing.T) {
 }
 
 func TestGeneratedUnicodeBidiReportsExactRow(t *testing.T) {
+	t.Parallel()
 	const first = 12
 	cases := loadBidiCharacterCases(t, first+1)[first:]
 	cases[0].levels = slices.Clone(cases[0].levels)
@@ -37,6 +39,7 @@ func TestGeneratedUnicodeBidiReportsExactRow(t *testing.T) {
 }
 
 func TestGeneratedUnicodeGraphemeReportsExactRow(t *testing.T) {
+	t.Parallel()
 	// The old modulo return code for row 40 was 42, the success status.
 	const last = 40
 	cases := loadUnicode17GraphemeBreakCases(t)[:last+1]
@@ -49,6 +52,7 @@ func TestGeneratedUnicodeGraphemeReportsExactRow(t *testing.T) {
 }
 
 func TestOrdinaryPackedLineBreakReportsExactRow(t *testing.T) {
+	t.Parallel()
 	path := lineBreakConformanceSuite.executable(t)
 	const first = 512
 	cases := loadLineBreakCases(t, first+256)[first:]
@@ -65,6 +69,7 @@ func TestOrdinaryPackedLineBreakReportsExactRow(t *testing.T) {
 }
 
 func TestOrdinaryPackedBidiReportsExactRow(t *testing.T) {
+	t.Parallel()
 	const row = 12
 	cases := loadBidiCharacterCases(t, row+1)[row:]
 	bad := cases[0]

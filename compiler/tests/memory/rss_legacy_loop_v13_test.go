@@ -163,6 +163,7 @@ func rssLegacyLoopRunV13(t *testing.T, path string) rssLegacyLoopResultV13 {
 }
 
 func TestRSSLegacyFallbackLoopsReleaseOnDefaultV13(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 const nestedThrowingNativeSourceV2 = `enum Inner:
@@ -72,6 +73,7 @@ func main() -> Int uses alloc, islands, mem:
 // The caller acquires a nested result only on success. On failure, its prior
 // Island and any owner created inside the callee must still be released.
 func TestIslandNestedThrowingResultProductionV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -115,6 +117,7 @@ func TestIslandNestedThrowingResultProductionV2(t *testing.T) {
 // Arm 0 creates two prior Islands per iteration. Debug mode retains dropped
 // mappings, so 2,048 iterations fill its 4,096-map cap and 2,049 exceed it.
 func TestIslandNestedThrowingDebugMappingCapV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -143,7 +146,7 @@ func TestIslandNestedThrowingDebugMappingCapV2(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			got, err := exec.CommandContext(ctx, output).CombinedOutput()
+			got, err := testkit.NativeCombinedOutputContext(ctx, output)
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 70 ||
 				string(got) != "island_resource_exhausted\n" {
@@ -154,6 +157,7 @@ func TestIslandNestedThrowingDebugMappingCapV2(t *testing.T) {
 }
 
 func TestIslandNestedThrowingSeparateLocalProductionV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -182,6 +186,7 @@ func TestIslandNestedThrowingSeparateLocalProductionV2(t *testing.T) {
 }
 
 func TestIslandNestedThrowingDebugArmSoakV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

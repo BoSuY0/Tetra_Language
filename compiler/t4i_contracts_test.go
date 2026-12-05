@@ -15,6 +15,7 @@ import (
 )
 
 func TestCheckedInterfaceMaterializesInferredBorrowedResultOwnership(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, parameter, result string
 		origin, unknown, borrow bool
@@ -71,6 +72,7 @@ func TestCheckedInterfaceMaterializesInferredBorrowedResultOwnership(t *testing.
 }
 
 func TestT4IGenerationContainsContractBlockAndHashCoversIt(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module lib.views
 
 pub func view(xs: borrow []u8) -> borrow []u8:
@@ -107,6 +109,7 @@ pub func view(xs: borrow []u8) -> borrow []u8:
 }
 
 func TestT4IContractChangeChangesInterfaceHash(t *testing.T) {
+	t.Parallel()
 	srcA := []byte(`module lib.views
 
 pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
@@ -126,6 +129,7 @@ pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
 }
 
 func TestT4ILoaderUsesContractNotSyntheticBodySummary(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module lib.views
 
 pub func choose(a: borrow []u8, b: borrow []u8) -> borrow []u8:
@@ -152,6 +156,7 @@ func main() -> Int:
 }
 
 func TestT4ILoaderRejectsSignatureAndContractTampering(t *testing.T) {
+	t.Parallel()
 	src := []byte(`module lib.views
 
 pub func view(xs: borrow []u8) -> borrow []u8:
@@ -194,6 +199,7 @@ func main() -> Int:
 }
 
 func TestTOBJSymbolContractDigestMatchesGeneratedT4I(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, filepath.FromSlash("lib/views.t4"))
 	outPath := filepath.Join(tmp, "views.tobj")
@@ -268,6 +274,7 @@ func add(a: Int, b: Int) -> Int:
 }
 
 func TestTOBJSymbolContractDigestBindsPrivacySummary(t *testing.T) {
+	t.Parallel()
 	type builtPrivacyContract struct {
 		contract t4iface.InterfaceFunctionContractV1
 		symbol   Symbol
@@ -350,6 +357,7 @@ privacy:
 }
 
 func TestT4IPrivacySummaryRejectsSecretArgumentBeforeImportedObservableEffect(t *testing.T) {
+	t.Parallel()
 	iface := generateCheckedInterfaceForTest(t, []byte(`module lib.privacy
 
 var stored: Int = 0
@@ -391,6 +399,7 @@ privacy:
 }
 
 func TestT4IUnknownCallbackSummaryRejectsSecretArgumentAcrossInterface(t *testing.T) {
+	t.Parallel()
 	iface := generateCheckedInterfaceForTest(t, []byte(`module lib.callbacks
 
 pub func dispatch(callback: fn(Int) -> Int, value: Int) -> Int:
@@ -442,6 +451,7 @@ func equalIntSlice(left, right []int) bool {
 }
 
 func TestT4ILegacyMissingContractIsAlwaysRejected(t *testing.T) {
+	t.Parallel()
 	trivial := t4iface.WithHashHeader([]byte(`module lib.math
 func add(a: Int, b: Int) -> Int:
     return 0

@@ -7,6 +7,7 @@ import (
 )
 
 func TestRequestOwnerLifecycleAuthenticatesParentSequenceAndPair(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	arena := bindOwnerArenaV2ForTest(
 		t, runtime, runtimeabi.MemoryTypedOwnerResolverRequestV2,
@@ -74,6 +75,7 @@ func TestRequestOwnerLifecycleAuthenticatesParentSequenceAndPair(t *testing.T) {
 }
 
 func TestRequestOwnerRuntimeParentRequiresExactActiveRuntimeRow(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	requestArena := bindOwnerArenaV2ForTest(
 		t, runtime, runtimeabi.MemoryTypedOwnerResolverRequestV2,
@@ -119,6 +121,7 @@ func TestRequestOwnerRuntimeParentRequiresExactActiveRuntimeRow(t *testing.T) {
 }
 
 func TestRequestOwnerProcessParentRejectsIdentitySubstitution(t *testing.T) {
+	t.Parallel()
 	runtime, root := newInitializedAllocatorV2ForTest(t)
 	arena := bindOwnerArenaV2ForTest(
 		t, runtime, runtimeabi.MemoryTypedOwnerResolverRequestV2,

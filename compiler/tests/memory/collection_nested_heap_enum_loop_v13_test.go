@@ -3,7 +3,6 @@ package memory_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -189,7 +188,7 @@ func requireNativeLaneRowsV13(t *testing.T, rows []nativeLaneRowV13) {
 						explicit, stats.MemoryRuntimeSelection)
 				}
 				if !explicit {
-					output, runErr := exec.Command(binary).CombinedOutput()
+					output, runErr := testkit.NativeCombinedOutput(binary)
 					if runErr != nil || len(output) != 0 {
 						t.Fatalf("default result: error=%v output=%q", runErr, output)
 					}
@@ -214,17 +213,21 @@ func requireNativeLaneRowsV13(t *testing.T, rows []nativeLaneRowV13) {
 }
 
 func TestCollectionNestedConsumedLengthNativeV13(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionNestedConsumedLengthRowsV13)
 }
 
 func TestCollectionNestedEnumOptionalPayloadNativeV13(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionEnumOptionalPayloadRowsV13)
 }
 
 func TestHeapEnumReturnChainNativeV13(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, heapEnumReturnChainRowsV13)
 }
 
 func TestLoopInoutTransferNativeV13(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, loopInoutTransferRowsV13)
 }

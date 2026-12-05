@@ -68,6 +68,7 @@ var aggregateResidueFreshRowsV17 = []struct {
 // the default lane with exit 0. Forced legacy still refuses the leaf as
 // ambiguous: only the canonical lane runs the producer proof.
 func TestAggregateResidueV17FreshCopyLeafReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -96,6 +97,7 @@ func TestAggregateResidueV17FreshCopyLeafReleasesExactly(t *testing.T) {
 
 // Doubling the iterations doubles the births and keeps the peak RSS flat.
 func TestAggregateResidueV17FreshCopyLeafKeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -124,6 +126,7 @@ func TestAggregateResidueV17FreshCopyLeafKeepsRSSFlat(t *testing.T) {
 // the forced-legacy exit. A leaf that another field aliases keeps the
 // ambiguous return leaf diagnostic on every lane.
 func TestAggregateResidueV17AliasingLeavesKeepRefusals(t *testing.T) {
+	t.Parallel()
 	mixed := aggregateResidueSourceV17(`func make(n: Int, src: []u8) -> Named uses alloc, mem:
     if n == 0:
         return Named(data: src.copy(), id: 0)
@@ -202,6 +205,7 @@ func score(t: borrow Tri) -> Int:
 // guardedSumBranchSuccessorV17; until that hook lands the shape keeps its
 // typed refusal and the row is skipped.
 func TestAggregateResidueV17GuardedSumBranchJoin(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}

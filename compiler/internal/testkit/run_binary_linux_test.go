@@ -3,6 +3,7 @@
 package testkit
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -37,7 +38,7 @@ func TestRunBinaryProcessRetriesTransientTextFileBusy(t *testing.T) {
 		closed <- writer.Close()
 	}()
 
-	stdout, stderr, exitCode, runErr := runBinaryProcess(path)
+	stdout, stderr, exitCode, runErr := runBinaryProcess(t.Context(), path)
 	if closeErr := <-closed; closeErr != nil {
 		t.Fatalf("close regression writer: %v", closeErr)
 	}
@@ -73,8 +74,14 @@ func TestRunBinaryProcessRejectsPersistentTextFileBusy(t *testing.T) {
 	}
 	defer writer.Close()
 
-	_, _, _, runErr := runBinaryProcess(path)
+	_, _, _, runErr := runBinaryProcess(t.Context(), path)
 	if !errors.Is(runErr, syscall.ETXTBSY) {
 		t.Fatalf("persistent writer error = %v, want ETXTBSY", runErr)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	_, runErr = NativeCombinedOutputContext(ctx, path)
+	if !errors.Is(runErr, context.DeadlineExceeded) {
+		t.Fatalf("persistent writer with deadline: %v", runErr)
 	}
 }

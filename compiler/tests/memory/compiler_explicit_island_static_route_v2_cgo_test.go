@@ -15,6 +15,7 @@ import (
 )
 
 func TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "main.tetra")
 	testkit.WriteFiles(t, root, map[string]string{"main.tetra": explicitIslandStaticSourceV2})

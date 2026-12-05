@@ -7,6 +7,7 @@ import (
 )
 
 func TestLSPUTF16CharacterToByteOffset(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		line      string
@@ -46,6 +47,7 @@ func TestLSPUTF16CharacterToByteOffset(t *testing.T) {
 }
 
 func TestLSPByteOffsetToUTF16Character(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		line     string
@@ -79,6 +81,7 @@ func TestLSPByteOffsetToUTF16Character(t *testing.T) {
 }
 
 func TestLSPPositionRoundTripAtCodePointBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{"", "answer", "Україна", "😀", "aї😀z", "e\u0301x"} {
 		t.Run(line, func(t *testing.T) {
 			boundaries := []int{}
@@ -99,6 +102,7 @@ func TestLSPPositionRoundTripAtCodePointBoundaries(t *testing.T) {
 }
 
 func TestLSPTextLinesCRLF(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		text string
@@ -120,6 +124,7 @@ func TestLSPTextLinesCRLF(t *testing.T) {
 }
 
 func TestLSPByteRangeToUTF16Range(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		text      string
@@ -167,6 +172,7 @@ func TestLSPByteRangeToUTF16Range(t *testing.T) {
 }
 
 func TestLSPUTF16DocumentEnd(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		text     string
@@ -195,6 +201,7 @@ func TestLSPUTF16DocumentEnd(t *testing.T) {
 }
 
 func TestLSPDocumentCodeLinesPreserveByteColumns(t *testing.T) {
+	t.Parallel()
 	blank := func(text string) string { return strings.Repeat(" ", len(text)) }
 	tests := []struct {
 		name string

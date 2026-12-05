@@ -18,6 +18,7 @@ const heapSumNativeFillV10c = `func fill() -> []u8 uses alloc, mem:
 `
 
 func TestHeapSumFrameNativeV10c(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

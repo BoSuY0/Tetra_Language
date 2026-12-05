@@ -93,6 +93,7 @@ func (driver *islandOwnerDriverV1) CloseIslandV1(
 }
 
 func TestIslandOwnerV1CreateResetDropConservesIdentityAndBytes(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{}
 	runtime, err := islandkernel.NewIslandOwnerRuntimeV1(
 		1,
@@ -157,6 +158,7 @@ func TestIslandOwnerV1CreateResetDropConservesIdentityAndBytes(t *testing.T) {
 }
 
 func TestIslandOwnerV1FailuresNeverPublishOrPartiallyDrop(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{failOpen: runtimeabi.MemoryRuntimeV2StatusResourceExhausted}
 	runtime, err := islandkernel.NewIslandOwnerRuntimeV1(
 		1,
@@ -215,6 +217,7 @@ func TestIslandOwnerV1FailuresNeverPublishOrPartiallyDrop(t *testing.T) {
 }
 
 func TestIslandOwnerV1RejectsCapacityPlusOneAndLiveBorrowOperations(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{}
 	runtime, err := islandkernel.NewIslandOwnerRuntimeV1(
 		1,
@@ -251,6 +254,7 @@ func TestIslandOwnerV1RejectsCapacityPlusOneAndLiveBorrowOperations(t *testing.T
 }
 
 func TestIslandOwnerV1CapacityBoundariesAndExactMappedExtents(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{}
 	runtime := newIslandOwnerRuntimeV1ForTest(t, driver, islandkernel.IslandProfileNormalV1)
 
@@ -305,6 +309,7 @@ func TestIslandOwnerV1CapacityBoundariesAndExactMappedExtents(t *testing.T) {
 }
 
 func TestIslandOwnerV1ResetScrubsExactUsedHighWater(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{}
 	runtime := newIslandOwnerRuntimeV1ForTest(t, driver, islandkernel.IslandProfileNormalV1)
 	capability, status, err := runtime.NewV1(islandkernel.IslandCapacityMaxBytesV2)
@@ -357,6 +362,7 @@ func TestIslandOwnerV1ResetScrubsExactUsedHighWater(t *testing.T) {
 }
 
 func TestIslandOwnerV1DescriptorAndOwnerIdentityRejectSubstitution(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{}
 	runtime := newIslandOwnerRuntimeV1ForTest(t, driver, islandkernel.IslandProfileNormalV1)
 	capability, status, err := runtime.NewV1(1)
@@ -405,6 +411,7 @@ func TestIslandOwnerV1DescriptorAndOwnerIdentityRejectSubstitution(t *testing.T)
 }
 
 func TestIslandOwnerV1MalformedOpenResultNeverPublishes(t *testing.T) {
+	t.Parallel()
 	mutations := map[string]func(*islandkernel.IslandOpenResultV1){
 		"zero domain": func(result *islandkernel.IslandOpenResultV1) {
 			result.Binding.DomainHandle = 0
@@ -456,6 +463,7 @@ func TestIslandOwnerV1MalformedOpenResultNeverPublishes(t *testing.T) {
 }
 
 func TestIslandOwnerV1FailureWithNonzeroOpenResultIsIntegrityFailure(t *testing.T) {
+	t.Parallel()
 	domain, _ := runtimeabi.PackMemoryDomainHandleV2(2, 2)
 	authority, _ := runtimeabi.PackMemoryDomainHandleV2(3, 2)
 	token, _ := runtimeabi.PackMemoryAllocationTokenV2(1, 1)
@@ -488,6 +496,7 @@ func TestIslandOwnerV1FailureWithNonzeroOpenResultIsIntegrityFailure(t *testing.
 }
 
 func TestIslandOwnerV1DebugRetentionAndGovernorBoundaries(t *testing.T) {
+	t.Parallel()
 	t.Run("two maximum mappings exceed virtual cap", func(t *testing.T) {
 		driver := &islandOwnerDriverV1{}
 		runtime := newIslandOwnerRuntimeV1ForTest(t, driver, islandkernel.IslandProfileDebugV1)
@@ -560,6 +569,7 @@ func TestIslandOwnerV1DebugRetentionAndGovernorBoundaries(t *testing.T) {
 }
 
 func TestIslandOwnerV1DebugCloseRetryPreservesExactIdentity(t *testing.T) {
+	t.Parallel()
 	driver := &islandOwnerDriverV1{}
 	runtime := newIslandOwnerRuntimeV1ForTest(t, driver, islandkernel.IslandProfileDebugV1)
 	capability, status, err := runtime.NewV1(8)

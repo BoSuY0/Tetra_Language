@@ -159,6 +159,7 @@ func step(i: Int) -> Int uses alloc, mem:
 // copied on two exits and a String local reassigned from a concatenation
 // release each birth once on explicit v2 and select v2 on the default lane.
 func TestAggregateOverwriteV15ReleasesExactly(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -190,6 +191,7 @@ func TestAggregateOverwriteV15ReleasesExactly(t *testing.T) {
 
 // Doubling the iterations doubles the births and keeps the peak RSS flat.
 func TestAggregateOverwriteV15KeepsRSSFlat(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
@@ -221,6 +223,7 @@ func TestAggregateOverwriteV15KeepsRSSFlat(t *testing.T) {
 // release proof yet. It keeps a typed refusal on explicit v2 and falls back
 // on the default lane with the forced-legacy exit.
 func TestAggregateOverwriteV15KeepsTypedRefusals(t *testing.T) {
+	t.Parallel()
 	for _, row := range []struct{ name, source, want string }{
 		{"call_empty_call_replace", aggregateOverwriteCallTypesV15 +
 			`func step(i: Int) -> Int uses alloc, mem:

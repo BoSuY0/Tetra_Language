@@ -18,6 +18,7 @@ import (
 // ---- explain_reports_alloc_test.go ----
 
 func TestBuildAllocReportShowsValidEmptyConstructorNoAllocatorAccess(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -121,6 +122,7 @@ uses alloc, mem:
 }
 
 func TestBuildAllocReportShowsStackLoweredActualStorage(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -245,6 +247,7 @@ uses alloc, mem:
 }
 
 func TestBuildOwnedAllocDropOptInExecutableContainsMunmapAndRuns(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -298,6 +301,7 @@ uses alloc, capability, mem:
 }
 
 func TestBuildAllocReportScopesStackStorageEvidencePerTarget(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -440,6 +444,7 @@ uses alloc, mem:
 }
 
 func TestBuildAllocReportShowsFunctionTempRegionLoweredActualStorage(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -619,6 +624,7 @@ foundRegion:
 }
 
 func TestBuildReportsShowBorrowCopyProvenanceAndAllocationIntent(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -712,6 +718,7 @@ uses alloc, mem:
 }
 
 func TestBuildCommandEmitMemoryReportWritesSchemaV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -799,6 +806,7 @@ uses alloc, capability, mem:
 // ---- explain_reports_bounds_test.go ----
 
 func TestBuildBoundsReportShowsWindowLoopCheckRemoval(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -883,6 +891,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsReportShowsViewChainReason(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -978,6 +987,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsAndProofReportsShowWhileRangeReason(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1051,6 +1061,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsAndProofReportsShowCanonicalWhileIncrementReasons(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1171,6 +1182,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsReportShowsMutationInvalidationReason(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1281,6 +1293,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsReportShowsBranchGuardReasons(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1384,6 +1397,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsReportDoesNotClaimProofForInvalidConstructorLoop(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1455,6 +1469,7 @@ uses alloc, mem:
 }
 
 func TestBuildBoundsReportShowsStringWindowLoopCheckRemoval(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1538,6 +1553,7 @@ uses mem:
 func TestBuildBoundsReportDoesNotClaimProofForInvalidStringViewConstructorLoop(
 	t *testing.T,
 ) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1643,6 +1659,7 @@ func decodeMemoryReportTestProjection(
 }
 
 func TestBuildReportsShowBorrowedReturnNoAllocationAndCopyOwnership(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1728,6 +1745,7 @@ uses alloc, mem:
 }
 
 func TestBuildReportsShowCopyIntoNoFreshAllocation(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1814,6 +1832,7 @@ uses alloc, mem:
 }
 
 func TestBuildReportsShowInoutNoAliasProofFact(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -1879,6 +1898,7 @@ uses alloc, mem:
 }
 
 func TestBuildReportsShowFunctionSummaryFacts(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2013,6 +2033,7 @@ uses alloc, mem:
 }
 
 func TestBuildReportsMemoryFactIDsAndSiteIDsStableAcrossRuns(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2056,6 +2077,7 @@ uses alloc, capability, mem:
 }
 
 func TestReportFlagsDoNotChangeBorrowedReturnFailure(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2137,6 +2159,7 @@ func buildMemoryReportFactKeys(
 // ---- explain_reports_test.go ----
 
 func TestBuildExplainReportsTruthProofAndAllocationArtifacts(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2294,6 +2317,7 @@ uses alloc, mem:
 }
 
 func TestBuildCompilerPhaseProfileRecordsP7PhaseRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2397,6 +2421,7 @@ uses alloc, mem:
 }
 
 func TestP7CompilerPhaseProfileDropsObjectReferencesBeforeReports(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2455,6 +2480,7 @@ func main() -> Int:
 }
 
 func TestP7CompilerPhaseProfileReleasesTransientIRBeforeModuleCodegen(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2548,6 +2574,7 @@ func main() -> Int:
 }
 
 func TestP7CompilerPhaseProfileReleasesSemanticStateAtFinalCleanup(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2639,6 +2666,7 @@ func main() -> Int:
 }
 
 func TestBuildMemoryReportMarksSliceViewDynamicBoundsChecks(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2705,6 +2733,7 @@ uses alloc, mem:
 }
 
 func TestBuildMemoryReportValidatesExplicitIslandHelperLowering(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2773,6 +2802,7 @@ uses alloc, islands, mem:
 }
 
 func TestBuildExplainReportsMachineScalarBackendPath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2819,6 +2849,7 @@ func main() -> Int:
 }
 
 func TestBuildExplainReportsMachineLoopBackendPath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2877,6 +2908,7 @@ func main() -> Int:
 }
 
 func TestBuildExplainReportsMachineSliceSumBackendPath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -2952,6 +2984,7 @@ uses alloc, mem:
 }
 
 func TestBuildExplainReportsMachineCallBackendPath(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -3007,6 +3040,7 @@ func main() -> Int:
 }
 
 func TestBackendReportOnlyExplainShowsSelectionFallbackPaths(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -3091,6 +3125,7 @@ uses alloc, mem:
 // ---- plir_api_test.go ----
 
 func TestCompilerBuildPLIRFormatsSliceLoopFacts(t *testing.T) {
+	t.Parallel()
 	prog, err := compiler.Parse([]byte(`
 func sum(xs: []i32) -> Int
 uses mem:
@@ -3127,6 +3162,7 @@ uses alloc, mem:
 // ---- ram_contract_build_test.go ----
 
 func TestBuildFailIfHeapRejectsHeapFallback(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "heap.tetra")
 	outPath := filepath.Join(dir, "app")
@@ -3154,6 +3190,7 @@ uses alloc, mem:
 }
 
 func TestBuildEmitRAMContractReportWritesValidatedReports(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "main.tetra")
 	outPath := filepath.Join(dir, "app")

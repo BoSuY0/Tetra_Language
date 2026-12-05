@@ -36,6 +36,7 @@ func requireMemoryCallABIV3Unsupported(
 }
 
 func TestTypeFullV1ScalarLiteralRangesAndDirectMinima(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckOK(t, `
 func scalar_boundaries() -> Int:
     let int_max: Int = 2147483647
@@ -89,6 +90,7 @@ func main() -> Int:
 }
 
 func TestTypeFullV1ScalarOperatorsRejectMixedWidths(t *testing.T) {
+	t.Parallel()
 	for _, expr := range []string{
 		"a + b",
 		"a - b",
@@ -132,6 +134,7 @@ func main() -> Int:
 }
 
 func TestTypeFullV1ScalarArithmeticConversionsAndTrapRuntime(t *testing.T) {
+	t.Parallel()
 	src := `
 func main() -> Int:
     let int_min: Int = -2147483648
@@ -201,6 +204,7 @@ func main() -> Int:
 }
 
 func TestTypeFullV1ScalarCodegenBuildsAllSevenTargets(t *testing.T) {
+	t.Parallel()
 	src := `
 func wide(a: i64, b: i64) -> i64:
     return (a + b) * 3i64 / 2i64 % 17i64
@@ -244,6 +248,7 @@ func main() -> Int:
 }
 
 func TestCallableMemoryCallABIV3AuthenticatesHiddenBinding(t *testing.T) {
+	t.Parallel()
 	ownerTokens, err := callabi.NewOwnerTokenABIContractV1(nil)
 	if err != nil {
 		t.Fatalf("NewOwnerTokenABIContractV1: %v", err)
@@ -295,6 +300,7 @@ func TestCallableMemoryCallABIV3AuthenticatesHiddenBinding(t *testing.T) {
 }
 
 func TestCallableExternalUsesMemExportRejectsBeforeLowering(t *testing.T) {
+	t.Parallel()
 	testkit.RequireCheckErrorContains(t, `
 @export("ffi_allocating")
 func allocating() -> Int

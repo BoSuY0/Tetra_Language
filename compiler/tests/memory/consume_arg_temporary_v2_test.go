@@ -227,6 +227,7 @@ func checkConsumeArgTemporarySourceV2(
 }
 
 func TestConsumeArgTemporaryCheckV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range consumeArgTemporaryCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkConsumeArgTemporarySourceV2(test.source, true)
@@ -252,6 +253,7 @@ func TestConsumeArgTemporaryCheckV2(t *testing.T) {
 }
 
 func TestConsumeArgTemporaryDefaultRefusalV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range consumeArgTemporaryCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := checkConsumeArgTemporarySourceV2(test.source, false)
@@ -263,6 +265,7 @@ func TestConsumeArgTemporaryDefaultRefusalV2(t *testing.T) {
 }
 
 func TestConsumeArgTemporaryNegativeV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, source, diagnostic string
 	}{
@@ -339,6 +342,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestConsumeArgTemporaryNativeV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -360,6 +364,7 @@ func TestConsumeArgTemporaryNativeV2(t *testing.T) {
 }
 
 func TestConsumeArgTemporaryLoopV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -445,6 +450,7 @@ func main() -> Int uses ` + effects + `:
 }
 
 func TestConsumeArgTemporaryVerifierRejectsMutationV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func(*plir.Function) bool

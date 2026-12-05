@@ -10,8 +10,8 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-var surfaceSceneSession = compiler.NewIncrementalBuildSession()
-var surfaceSceneRoot string
+// Only batched fixture executables outlive their individual tests.
+var surfaceBatchRoot string
 
 func TestMain(m *testing.M) {
 	root, err := os.MkdirTemp("", "tetra-surface-scene-tests-")
@@ -19,7 +19,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "create Surface scene test root: %v\n", err)
 		os.Exit(1)
 	}
-	surfaceSceneRoot = root
+	surfaceBatchRoot = root
 	exitCode := m.Run()
 	if err := os.RemoveAll(root); err != nil {
 		fmt.Fprintf(os.Stderr, "remove Surface scene test root %s: %v\n", root, err)
@@ -31,30 +31,9 @@ func TestMain(m *testing.M) {
 }
 
 func buildAndRunSurfaceScene(t *testing.T, src string) (string, int) {
-	return buildAndRunSurfaceSceneWithSession(
-		t,
-		src,
-		surfaceSceneSession,
-		surfaceSceneRoot,
-	)
-}
-
-func buildAndRunSurfaceSceneIsolated(t *testing.T, src string) (string, int) {
-	return buildAndRunSurfaceSceneWithSession(
-		t,
-		src,
-		compiler.NewIncrementalBuildSession(),
-		t.TempDir(),
-	)
-}
-
-func buildAndRunSurfaceSceneWithSession(
-	t *testing.T,
-	src string,
-	session *compiler.IncrementalBuildSession,
-	root string,
-) (string, int) {
 	t.Helper()
+	root := t.TempDir()
+	session := compiler.NewIncrementalBuildSession()
 	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": src})
 	entry := filepath.Join(root, "app", "main.t4")
 	out := filepath.Join(root, "surface-scene")
@@ -73,6 +52,7 @@ func buildAndRunSurfaceSceneWithSession(
 }
 
 func TestSurfaceSceneBuildsOptionalRecordAndNodeOffsetIndex(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -103,6 +83,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneLosslessTextPaintA11yCompilesAndRuns(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -162,6 +143,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneRollbackAndFailedCommitPreserveActiveGeneration(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -215,6 +197,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneRejectsStaleAndCrossWindowParents(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -256,6 +239,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneCapacityFailureIsAtomic(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -290,6 +274,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneResolvedRecordsRoundTripAndSerializeDeterministically(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -402,6 +387,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneUsesOneTopologyForLookupHitTestAndAccessibility(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -496,6 +482,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneLegacyHitTestIsExplicitlyNonclaim(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -524,6 +511,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneRejectsInvalidUTF8WithoutReplacingActiveScene(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -561,6 +549,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneEpochOverflowFailsBeforeDraftMutation(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -589,6 +578,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceApplicationAndWindowRuntimeOwnLifecycleAndTypedActions(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -639,6 +629,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceWindowRuntimeOwnsValidatedViewportAndTextScale(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -676,6 +667,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneCommitRevalidatesCorruptedKeysAndParents(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 

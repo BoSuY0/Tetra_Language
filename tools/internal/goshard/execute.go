@@ -381,6 +381,16 @@ type testEvent struct {
 	Output  string  `json:"Output"`
 }
 
+func shardTestParallel(opts Options, job shard) int {
+	if job.Light {
+		return 0
+	}
+	if job.Quiet || job.Soak {
+		return min(opts.TestParallel, max(1, len(job.Mask)))
+	}
+	return opts.TestParallel
+}
+
 func runShard(ctx context.Context, out string, opts Options, job shard) jobResult {
 	started := time.Now()
 	result := jobResult{Job: job}
@@ -429,8 +439,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		pattern = "^(" + strings.Join(escaped, "|") + ")$"
 	}
 	args = append(args, "-test.run="+pattern)
-	if opts.TestParallel > 0 && !job.Light {
-		args = append(args, fmt.Sprintf("-test.parallel=%d", opts.TestParallel))
+	parallel := shardTestParallel(opts, job)
+	if parallel > 0 {
+		args = append(args, fmt.Sprintf("-test.parallel=%d", parallel))
 	}
 	if len(job.Omit)+len(job.External) != 0 {
 		var omitted []string
@@ -534,8 +545,8 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		// the standalone restriction keeps cached results out of evidence.
 		argv = []string{"go", "test", "-json", "-p=1", "-vet=off",
 			"-timeout=" + opts.Timeout.String(), "-run=" + pattern, "."}
-		if opts.TestParallel > 0 && !job.Light {
-			argv = append(argv, fmt.Sprintf("-parallel=%d", opts.TestParallel))
+		if parallel > 0 {
+			argv = append(argv, fmt.Sprintf("-parallel=%d", parallel))
 		}
 		argv = maskedCommand(job.Mask, argv)
 	} else if opts.PipelineExact {

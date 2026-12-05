@@ -3,6 +3,7 @@ package compiler_test
 import "testing"
 
 func TestSurfaceSceneEventsNormalizeAndCoalesceOnlyLossyPointerMotion(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -66,6 +67,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneEventsBuildCaptureTargetBubbleRouteAndDeferRebuild(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -165,6 +167,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneAccessibilityActionTargetsKeyAndUsesSceneOwnedAction(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 
@@ -235,6 +238,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceSceneEventsConstrainFocusModalScopeAndPointerCapture(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.scene as scene
 

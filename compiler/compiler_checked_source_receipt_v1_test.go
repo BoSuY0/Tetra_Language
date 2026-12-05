@@ -72,6 +72,7 @@ func autoIslandCheckedSourceFixtureV1(t *testing.T) p68SourceFixtureV3 {
 }
 
 func TestCheckedSourceReceiptAutoIslandRouteAndMutationV1(t *testing.T) {
+	t.Parallel()
 	fixture := autoIslandCheckedSourceFixtureV1(t)
 	prepare := func() (*autoIslandCheckedSourceReceiptV1, error) {
 		return prepareAutoIslandCheckedSourceReceiptV1(
@@ -153,6 +154,7 @@ func TestCheckedSourceReceiptAutoIslandRouteAndMutationV1(t *testing.T) {
 }
 
 func TestCheckedSourceReceiptAutoIslandReemitsCacheOnlyV1(t *testing.T) {
+	t.Parallel()
 	fixture := autoIslandCheckedSourceFixtureV1(t)
 	state, err := buildMemoryStateForTarget(
 		fixture.build.checked, "linux-x64", fixture.opt,
@@ -201,6 +203,7 @@ func TestCheckedSourceReceiptAutoIslandReemitsCacheOnlyV1(t *testing.T) {
 }
 
 func TestCheckedSourceReceiptOrderedCompiledCacheDAGV1(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "app", "main.tetra")
 	writeTestFiles(t, root, map[string]string{
@@ -244,6 +247,7 @@ func TestCheckedSourceReceiptOrderedCompiledCacheDAGV1(t *testing.T) {
 }
 
 func TestCheckedSourceReceiptRetainsObjectlessSourceV1(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "app", "main.tetra")
 	writeTestFiles(t, root, map[string]string{

@@ -21,6 +21,7 @@ const deferExitFillV2 = `func fill() -> []u8 uses alloc, mem:
 `
 
 func TestDeferredReleaseExitEdgesV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -166,6 +167,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestDeferredReleaseRefusesConsumedOwnersV2(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		body string
@@ -239,6 +241,7 @@ func buildDeferExitProbeV2(t *testing.T, source, want string) string {
 }
 
 func TestDeferredReleaseLIFOEffectsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

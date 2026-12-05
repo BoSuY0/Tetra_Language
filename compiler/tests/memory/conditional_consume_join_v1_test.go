@@ -33,6 +33,7 @@ func sink(xs: consume []u8) -> Int uses mem:
 const conditionalConsumeJoinStillRefusedV1 = "is not released on every path"
 
 func TestConditionalConsumeJoinReleasesTheKeepingPathNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -160,6 +161,7 @@ func main() -> Int uses alloc, mem:
 //   - A guarded catch arm can fail into the next arm test, so a catch with
 //     one places no release on its success edge.
 func TestConditionalConsumeJoinKeepsItsNativeRefusals(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -341,6 +343,7 @@ func conditionalConsumeCatchLoopV1(n, modes int) string {
 // control above); a release the consuming path also ran would free the same
 // owner twice. The default now selects the admitted V2 route as well.
 func TestConditionalConsumeJoinReleasesTheCatchSuccessEdgeNatively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -444,6 +447,7 @@ func step(mode: Int) -> Int uses alloc, mem:
 // The default and explicit V2 release each keeping path. The L15 legacy
 // control cannot release 1500 owners of 1 MiB under the same 1.6 GB cap.
 func TestConditionalConsumeJoinDefaultSelectsV2Natively(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -659,6 +663,7 @@ func conditionalConsumeJoinHasEdgeV1(edges []string, want string) bool {
 }
 
 func TestConditionalConsumeJoinPLIRReleasesTheBypassEdgeV1(t *testing.T) {
+	t.Parallel()
 	prog, fn := conditionalConsumeJoinPLIRV1(t, `func step(flag: Bool) -> Int uses alloc, mem:
     let xs: []u8 = fill()
     var r: Int = 0
@@ -693,6 +698,7 @@ func TestConditionalConsumeJoinPLIRReleasesTheBypassEdgeV1(t *testing.T) {
 }
 
 func TestConditionalConsumeJoinPLIRReleasesTheKeepingArmV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body, edge string
 	}{
@@ -736,6 +742,7 @@ func TestConditionalConsumeJoinPLIRReleasesTheKeepingArmV1(t *testing.T) {
 }
 
 func TestConditionalConsumeJoinPLIRNestedAndLoopShapesV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body string
 		releases   int
@@ -783,6 +790,7 @@ func TestConditionalConsumeJoinPLIRNestedAndLoopShapesV1(t *testing.T) {
 // one the walk reaches after the join makes the flush drop the release the
 // inner join recorded.
 func TestConditionalConsumeJoinPLIRDropsASecondConsumeSiteV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body string
 		// elses is the number of if_else blocks, or -1 to leave it unchecked.
@@ -836,6 +844,7 @@ func TestConditionalConsumeJoinPLIRDropsASecondConsumeSiteV1(t *testing.T) {
 // its refusal, and so does a function with a closed conditional defer: none of
 // them gains a join release or an else block.
 func TestConditionalConsumeJoinPLIRKeepsItsRefusalsV1(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, body string
 		lane       conditionalConsumeJoinLaneV1
@@ -934,6 +943,7 @@ func conditionalConsumeCatchReleasesV1(fn plir.Function) map[string][]plir.Clean
 }
 
 func TestConditionalConsumeJoinPLIRReleasesTheCatchSuccessEdgeV1(t *testing.T) {
+	t.Parallel()
 	prog, fn := conditionalConsumeCatchPLIRV1(t, `func step(flag: Bool) -> Int uses alloc, mem:
     let xs: []u8 = fill()
     return catch fail(flag):
@@ -976,6 +986,7 @@ func TestConditionalConsumeJoinPLIRReleasesTheCatchSuccessEdgeV1(t *testing.T) {
 }
 
 func TestConditionalConsumeJoinPLIRReleasesTheKeepingCatchArmV1(t *testing.T) {
+	t.Parallel()
 	prog, fn := conditionalConsumeCatchPLIRV1(t, `func step(flag: Bool) -> Int uses alloc, mem:
     let xs: []u8 = fill()
     return catch fail(flag):
@@ -1008,6 +1019,7 @@ func TestConditionalConsumeJoinPLIRReleasesTheKeepingCatchArmV1(t *testing.T) {
 // arm or with two arms that consume the owner. None of them gains a catch
 // release or a split success edge.
 func TestConditionalConsumeJoinPLIRKeepsItsCatchRefusalsV1(t *testing.T) {
+	t.Parallel()
 	const consumeOne = `func step(flag: Bool) -> Int uses alloc, mem:
     let xs: []u8 = fill()
     return catch fail(flag):

@@ -68,6 +68,7 @@ func main() -> Int:
 }
 
 func TestGlobalOwnedImageStringV12NativeRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -84,6 +85,7 @@ func TestGlobalOwnedImageStringV12NativeRelease(t *testing.T) {
 }
 
 func TestGlobalOwnedImageStringV12ImageIsInactive(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -98,6 +100,7 @@ func TestGlobalOwnedImageStringV12ImageIsInactive(t *testing.T) {
 }
 
 func TestGlobalOwnedImageStringV12LiteralReplacementNativeRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -112,6 +115,7 @@ func TestGlobalOwnedImageStringV12LiteralReplacementNativeRelease(t *testing.T) 
 }
 
 func TestGlobalOwnedImageStringV12LiteralReplacementDefaultSelectsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -138,6 +142,7 @@ func TestGlobalOwnedImageStringV12LiteralReplacementDefaultSelectsV2(t *testing.
 }
 
 func TestGlobalOwnedImageStringV12LiteralReplacementRSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -155,6 +160,7 @@ func TestGlobalOwnedImageStringV12LiteralReplacementRSS(t *testing.T) {
 }
 
 func TestGlobalOwnedImageStringV12ExitRelease(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -169,6 +175,7 @@ func TestGlobalOwnedImageStringV12ExitRelease(t *testing.T) {
 }
 
 func TestGlobalOwnedImageStringV12RSS(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

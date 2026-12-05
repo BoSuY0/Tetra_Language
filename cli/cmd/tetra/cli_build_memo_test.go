@@ -34,29 +34,27 @@ type cliBuildMemo struct {
 	compared   int
 }
 
-// installCLIBuildMemo is for sequential tests whose project and outputs are separate.
+// newCLIBuildMemo is for tests whose project and outputs are separate.
 // An unsupported input or option always uses the real compiler.
-func installCLIBuildMemo(t *testing.T, project string) *cliBuildMemo {
+func newCLIBuildMemo(t *testing.T, project string) *cliBuildMemo {
 	t.Helper()
 	project, err := filepath.Abs(project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := cliBuildFileWithStatsOpt
-	if reflect.ValueOf(previous).Pointer() !=
-		reflect.ValueOf(compiler.BuildFileWithStatsOpt).Pointer() {
-		t.Fatal("CLI build memo is already installed")
-	}
 	memo := &cliBuildMemo{
-		t: t, project: project, build: previous, artifacts: make(map[[32]byte]cliMemoArtifact),
+		t: t, project: project, build: compiler.BuildFileWithStatsOpt,
+		artifacts: make(map[[32]byte]cliMemoArtifact),
 	}
-	cliBuildFileWithStatsOpt = memo.compile
 	t.Cleanup(func() {
-		cliBuildFileWithStatsOpt = previous
 		t.Logf("CLI build memo: %d real builds, %d hits, %d byte comparisons",
 			memo.realBuilds, memo.hits, memo.compared)
 	})
 	return memo
+}
+
+func (m *cliBuildMemo) run(args []string, stdout, stderr io.Writer) int {
+	return runCLIWithDeps(args, "", cliDeps{buildFile: m.compile}, stdout, stderr)
 }
 
 func (m *cliBuildMemo) compile(
@@ -391,14 +389,14 @@ func TestCLIBuildMemoRejectsChangedInputs(t *testing.T) {
 			project := filepath.Join(dir, "project")
 			input := filepath.Join(project, "main.tetra")
 			writeCLIProjectFile(t, dir, "project/main.tetra", "func main() -> Int:\n    return 0\n")
-			memo := installCLIBuildMemo(t, project)
+			memo := newCLIBuildMemo(t, project)
 			opt := compiler.BuildOptions{Jobs: 1, ProjectRoot: project}
 			target := mustHostTarget(t)
-			first, err := cliBuildFileWithStatsOpt(input, filepath.Join(dir, "first"), target, opt)
+			first, err := memo.compile(input, filepath.Join(dir, "first"), target, opt)
 			if err != nil {
 				t.Fatal(err)
 			}
-			cached, err := cliBuildFileWithStatsOpt(input, filepath.Join(dir, "cached"), target, opt)
+			cached, err := memo.compile(input, filepath.Join(dir, "cached"), target, opt)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -416,7 +414,7 @@ func TestCLIBuildMemoRejectsChangedInputs(t *testing.T) {
 			if tc.badArch {
 				target = "bad-target"
 			}
-			_, err = cliBuildFileWithStatsOpt(input, filepath.Join(dir, "changed"), target, opt)
+			_, err = memo.compile(input, filepath.Join(dir, "changed"), target, opt)
 			if (err != nil) != tc.badArch {
 				t.Fatalf("changed build error = %v", err)
 			}
@@ -461,10 +459,10 @@ func TestCLIBuildMemoDetectsDependencyChanges(t *testing.T) {
 			opt := compiler.BuildOptions{Jobs: 1, ProjectRoot: project,
 				SourceRoots:     []string{"src"},
 				DependencyRoots: []compiler.ModuleRoot{{Root: filepath.Join(dir, "deps")}}}
-			memo := installCLIBuildMemo(t, project)
+			memo := newCLIBuildMemo(t, project)
 			target := mustHostTarget(t)
 			for _, name := range []string{"first", "cached"} {
-				_, err := cliBuildFileWithStatsOpt(input, filepath.Join(dir, name), target, opt)
+				_, err := memo.compile(input, filepath.Join(dir, name), target, opt)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -477,7 +475,7 @@ func TestCLIBuildMemoDetectsDependencyChanges(t *testing.T) {
 				t.Fatalf("same dependency: real=%d hits=%d", memo.realBuilds, memo.hits)
 			}
 			tc.change(t, dir)
-			_, err := cliBuildFileWithStatsOpt(input, filepath.Join(dir, "changed"), target, opt)
+			_, err := memo.compile(input, filepath.Join(dir, "changed"), target, opt)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("changed dependency error = %v", err)
 			}
@@ -494,10 +492,10 @@ func TestCLIBuildMemoVerifiesOutputPaths(t *testing.T) {
 	project := filepath.Join(dir, "project")
 	input := filepath.Join(project, "main.tetra")
 	writeCLIProjectFile(t, dir, "project/main.tetra", "func main() -> Int:\n    return 0\n")
-	memo := installCLIBuildMemo(t, project)
+	memo := newCLIBuildMemo(t, project)
 	opt := compiler.BuildOptions{Jobs: 1, ProjectRoot: project}
 	for _, name := range []string{"first", "second"} {
-		_, err := cliBuildFileWithStatsOpt(input, filepath.Join(dir, name), mustHostTarget(t), opt)
+		_, err := memo.compile(input, filepath.Join(dir, name), mustHostTarget(t), opt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,11 +516,11 @@ func TestCLIBuildMemoDoesNotSkipReports(t *testing.T) {
 	project := filepath.Join(dir, "project")
 	input := filepath.Join(project, "main.tetra")
 	writeCLIProjectFile(t, dir, "project/main.tetra", "func main() -> Int:\n    return 0\n")
-	memo := installCLIBuildMemo(t, project)
+	memo := newCLIBuildMemo(t, project)
 	opt := compiler.BuildOptions{Jobs: 1, ProjectRoot: project, Explain: true}
 	for _, name := range []string{"first", "second"} {
 		output := filepath.Join(dir, name)
-		if _, err := cliBuildFileWithStatsOpt(input, output, mustHostTarget(t), opt); err != nil {
+		if _, err := memo.compile(input, output, mustHostTarget(t), opt); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(output + ".explain.txt"); err != nil {
@@ -558,6 +556,7 @@ func TestCLIBuildMemoDoesNotAddLedgerEntries(t *testing.T) {
 }
 
 func TestCLIBuildMemoRejectsSidecars(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ output, sidecar string }{
 		{"app[1]", "app[1].ui.json"},
 		{"app.exe", "app.ui.json"},

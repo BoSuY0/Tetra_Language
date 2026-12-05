@@ -7,6 +7,7 @@ import (
 )
 
 func TestSurfaceWebDevLiteralFastPathIsStructuralAndFailClosed(t *testing.T) {
+	t.Parallel()
 	oldSource := []byte("module app.main\nfunc main() -> Int:\n    let value: []u8 = \"Build succeeded\"\n    return value.len\n")
 	newSource := []byte("module app.main\nfunc main() -> Int:\n    let value: []u8 = \"Build completed\"\n    return value.len\n")
 	oldLiteral, newLiteral, ok, err := sameShapeSingleStringEdit(oldSource, newSource, "main.tetra")
@@ -40,6 +41,7 @@ func TestSurfaceWebDevLiteralFastPathIsStructuralAndFailClosed(t *testing.T) {
 }
 
 func TestSurfaceWebDevScalarFastPathRequiresOneFunctionScopedLiteral(t *testing.T) {
+	t.Parallel()
 	oldSource := []byte("module app.main\nfunc init() -> Int:\n    return 220 * 64\nfunc main() -> Int:\n    return init()\n")
 	newSource := []byte("module app.main\nfunc init() -> Int:\n    return 221 * 64\nfunc main() -> Int:\n    return init()\n")
 	function, oldValue, newValue, ok, err := sameShapeSingleNumberEdit(oldSource, newSource, "main.tetra")
@@ -60,6 +62,7 @@ func TestSurfaceWebDevScalarFastPathRequiresOneFunctionScopedLiteral(t *testing.
 }
 
 func TestSurfaceWebDevSessionPatchesVerifiedScalarWithoutWholeWorldCompile(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	sourcePath := filepath.Join(tmp, "app", "main.tetra")
 	outputPath := filepath.Join(tmp, "app.wasm")

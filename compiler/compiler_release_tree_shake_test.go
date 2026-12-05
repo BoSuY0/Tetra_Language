@@ -8,6 +8,7 @@ import (
 )
 
 func TestPruneReleaseExecutableFunctionsKeepsOnlyDirectAndRuntimeReachability(t *testing.T) {
+	t.Parallel()
 	program := &ir.IRProgram{
 		MainIndex: 2,
 		MainName:  "app.main",

@@ -2,7 +2,6 @@ package memory_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -82,6 +81,7 @@ func closureCollectionTransportRowsV16() []struct {
 }
 
 func TestClosureCollectionTransportBorrowNativeV16(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native closure collection evidence requires linux-x64")
 	}
@@ -109,7 +109,7 @@ func TestClosureCollectionTransportBorrowNativeV16(t *testing.T) {
 					t.Fatalf("selected another route: %+v", stats.MemoryRuntimeSelection)
 				}
 				if !explicit {
-					output, runErr := exec.Command(binary).CombinedOutput()
+					output, runErr := testkit.NativeCombinedOutput(binary)
 					if runErr != nil || len(output) != 0 {
 						t.Fatalf("default result: error=%v output=%q", runErr, output)
 					}
@@ -143,6 +143,7 @@ func TestClosureCollectionTransportBorrowNativeV16(t *testing.T) {
 // stays out until the checker admits the synthesized restore put, and a put
 // into a consume parameter is an assignment to an immutable parameter.
 func TestClosureCollectionTransportKeptRefusalsNativeV16(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("explicit memory runtime v2 builds require linux-x64")
 	}

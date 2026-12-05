@@ -38,6 +38,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestInoutOwnedSliceReassignPLIRV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range inoutOwnedSliceReassignCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
 			checked, err := checkBorrowReturnSourceV2(ownedSliceThrowingPreludeV2+test.body, true)
@@ -69,6 +70,7 @@ func TestInoutOwnedSliceReassignPLIRV2(t *testing.T) {
 }
 
 func TestInoutOwnedSliceReassignRunsV2(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -86,6 +88,7 @@ func TestInoutOwnedSliceReassignRunsV2(t *testing.T) {
 }
 
 func TestInoutOwnedSliceReassignBoundariesV2(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ name, body, diagnostic string }{
 		{
 			"T15_throw_before_commit",

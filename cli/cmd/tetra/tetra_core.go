@@ -74,17 +74,8 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 
 // ---- main.go ----
 
-var commandLookPath = exec.LookPath
-var webRunnerProbe = probeWebRunner
-var execNativeProgram = execProgram
-var linuxX86HostSupport = canRunLinuxX86OnHost
-var linuxX32HostSupport = canRunLinuxX32OnHost
-var cliBuildFileWithStatsOpt = compiler.BuildFileWithStatsOpt
-
-var linuxX86ProbeOnce sync.Once
-var linuxX86ProbeResult bool
-var linuxX32ProbeOnce sync.Once
-var linuxX32ProbeResult bool
+var linuxX86Probe = sync.OnceValue(probeLinuxX86Execution)
+var linuxX32Probe = sync.OnceValue(probeLinuxX32Execution)
 
 type multiFlag []string
 
@@ -104,7 +95,7 @@ func main() {
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runCLI(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) run(args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
 		printUsage(stderr)
 		return 2
@@ -126,7 +117,7 @@ func runCLI(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stdout, compiler.Version())
 		return 0
 	case "targets":
-		return runTargets(args[1:], stdout, stderr)
+		return cli.runTargets(args[1:], stdout, stderr)
 	case "features":
 		return runFeatures(args[1:], stdout, stderr)
 	case "formats":
@@ -136,35 +127,35 @@ func runCLI(args []string, stdout io.Writer, stderr io.Writer) int {
 	case "project":
 		return runProject(args[1:], stdout, stderr)
 	case "workspace":
-		return runWorkspace(args[1:], stdout, stderr)
+		return cli.runWorkspace(args[1:], stdout, stderr)
 	case "interface":
 		return runInterface(args[1:], stdout, stderr)
 	case "doctor":
-		return runDoctor(args[1:], stdout, stderr)
+		return cli.runDoctor(args[1:], stdout, stderr)
 	case "actor-net":
 		return runActorNet(args[1:], stdout, stderr)
 	case "check":
-		return runCheck(args[1:], stdout, stderr)
+		return cli.runCheck(args[1:], stdout, stderr)
 	case "build":
-		return runBuild(args[1:], stdout, stderr)
+		return cli.runBuild(args[1:], stdout, stderr)
 	case "run":
-		return runRun(args[1:], stdout, stderr)
+		return cli.runRun(args[1:], stdout, stderr)
 	case "smoke":
-		return runSmoke(args[1:], stdout, stderr)
+		return cli.runSmoke(args[1:], stdout, stderr)
 	case "surface":
-		return runSurface(args[1:], stdout, stderr)
+		return cli.runSurface(args[1:], stdout, stderr)
 	case "fmt":
 		return runFmt(args[1:], stdout, stderr)
 	case "test":
-		return runTest(args[1:], stdout, stderr)
+		return cli.runTest(args[1:], stdout, stderr)
 	case "doc":
-		return runDoc(args[1:], stdout, stderr)
+		return cli.runDoc(args[1:], stdout, stderr)
 	case "inspect":
 		return runInspect(args[1:], stdout, stderr)
 	case "clean":
-		return runClean(args[1:], stdout, stderr)
+		return cli.runClean(args[1:], stdout, stderr)
 	case "eco":
-		return runEco(args[1:], stdout, stderr)
+		return cli.runEco(args[1:], stdout, stderr)
 	case "lsp":
 		return runLSP(args[1:], stdout, stderr)
 	default:
@@ -178,7 +169,7 @@ func isHelpArgs(args []string) bool {
 	return len(args) == 1 && (args[0] == "-h" || args[0] == "--help")
 }
 
-func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	target := fs.String(
@@ -304,7 +295,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	requestedInput := input
 
-	input, worldOpt, projectCtx, err := resolveCLIInput(input)
+	input, worldOpt, projectCtx, err := cli.resolveCLIInput(input)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -320,7 +311,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "Artifacts repaired: %s\n", projectCtx.CapsulePath)
-		input, worldOpt, projectCtx, err = resolveCLIInput(requestedInput)
+		input, worldOpt, projectCtx, err = cli.resolveCLIInput(requestedInput)
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -430,8 +421,8 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			) {
 				return 2
 			}
-			output := allTargetsOutput(*out, tgt, *emit)
-			if _, err := cliBuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
+			output := cli.path(allTargetsOutput(cli.path(*out), tgt, *emit))
+			if _, err := cli.deps.buildFile(input, output, tgt.Triple, opt); err != nil {
 				writeDiagnostic(stderr, *diagnostics, err)
 				return 1
 			}
@@ -456,6 +447,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	if output == "" {
 		output = defaultOutput(tgt, *emit)
 	}
+	output = cli.path(output)
 
 	if err := validateDiscoveredProjectLock(projectCtx, tgt.Triple); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
@@ -539,7 +531,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 	}
-	stats, err := cliBuildFileWithStatsOpt(input, output, tgt.Triple, opt)
+	stats, err := cli.deps.buildFile(input, output, tgt.Triple, opt)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -751,7 +743,7 @@ func parseMemoryBudgetBytes(raw string) (int64, error) {
 	return n * multiplier, nil
 }
 
-func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	target := fs.String(
@@ -794,7 +786,7 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeValidationDiagnostic(stderr, *diagnostics, "run accepts at most one input path")
 		return 2
 	}
-	input, worldOpt, projectCtx, err := resolveCLIInput(input)
+	input, worldOpt, projectCtx, err := cli.resolveCLIInput(input)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -821,7 +813,8 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeValidationDiagnostic(stderr, *diagnostics, "--surface-host-report was removed; use canonical Surface 2 provenance artifacts")
 		return 2
 	}
-	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI && !canRunBuildOnlyNativeTargetOnHost(tgt) {
+	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI &&
+		!cli.canRunBuildOnlyNativeTargetOnHost(tgt) {
 		writeTargetRuntimeDiagnostic(
 			stderr,
 			*diagnostics,
@@ -834,7 +827,7 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if !isWASI && !isWeb {
-		if !canRunNativeExecutableTargetOnHost(tgt) {
+		if !cli.canRunNativeExecutableTargetOnHost(tgt) {
 			writeTargetRuntimeDiagnostic(
 				stderr,
 				*diagnostics,
@@ -848,7 +841,7 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 2
 		}
 	}
-	output := *out
+	output := cli.path(*out)
 	tmpDir := ""
 	if output == "" {
 		var err error
@@ -884,12 +877,12 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
-	if _, err := cliBuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
+	if _, err := cli.deps.buildFile(input, output, tgt.Triple, opt); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}
 	if isWASI {
-		exit, err := execWASMProgram(output, stdout, stderr)
+		exit, err := cli.execWASMProgram(output, stdout, stderr)
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -897,17 +890,17 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		return exit
 	}
 	if isWeb {
-		exit, err := execWebProgram(output, stdout, stderr)
+		exit, err := cli.execWebProgram(output, stdout, stderr)
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
 		}
 		return exit
 	}
-	return execNativeProgram(output, stdout, stderr)
+	return cli.deps.execNativeProgram(output, stdout, stderr)
 }
 
-func runClean(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runClean(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("clean", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	target := fs.String("target", "", "remove cache entries for one target")
@@ -930,7 +923,7 @@ func runClean(args []string, stdout io.Writer, stderr io.Writer) int {
 			filepath.Join(".tetra_cache", tgt.Triple),
 			filepath.Join("tetra_cache", tgt.Triple),
 		} {
-			if err := os.RemoveAll(path); err != nil {
+			if err := os.RemoveAll(cli.path(path)); err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
 			}
@@ -939,7 +932,7 @@ func runClean(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 0
 	}
 	for _, path := range []string{".tetra_cache", "tetra_cache"} {
-		if err := os.RemoveAll(path); err != nil {
+		if err := os.RemoveAll(cli.path(path)); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -1000,19 +993,19 @@ func hostTarget() (string, bool) {
 	return tgt.Triple, true
 }
 
-func canRunBuildOnlyNativeTargetOnHost(tgt ctarget.Target) bool {
+func (cli cliInvocation) canRunBuildOnlyNativeTargetOnHost(tgt ctarget.Target) bool {
 	switch tgt.Triple {
 	case "linux-x86":
-		return linuxX86HostSupport()
+		return cli.deps.linuxX86HostSupport()
 	case "linux-x32":
-		return linuxX32HostSupport()
+		return cli.deps.linuxX32HostSupport()
 	default:
 		return false
 	}
 }
 
-func canRunNativeExecutableTargetOnHost(tgt ctarget.Target) bool {
-	if canRunBuildOnlyNativeTargetOnHost(tgt) {
+func (cli cliInvocation) canRunNativeExecutableTargetOnHost(tgt ctarget.Target) bool {
+	if cli.canRunBuildOnlyNativeTargetOnHost(tgt) {
 		return true
 	}
 	host, ok := hostTarget()
@@ -1023,20 +1016,14 @@ func canRunLinuxX86OnHost() bool {
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
 		return false
 	}
-	linuxX86ProbeOnce.Do(func() {
-		linuxX86ProbeResult = probeLinuxX86Execution()
-	})
-	return linuxX86ProbeResult
+	return linuxX86Probe()
 }
 
 func canRunLinuxX32OnHost() bool {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		return false
 	}
-	linuxX32ProbeOnce.Do(func() {
-		linuxX32ProbeResult = probeLinuxX32Execution()
-	})
-	return linuxX32ProbeResult
+	return linuxX32Probe()
 }
 
 func probeLinuxX86Execution() bool {
@@ -1159,7 +1146,12 @@ func allTargetsOutput(out string, tgt ctarget.Target, emit string) string {
 }
 
 func execProgram(path string, stdout io.Writer, stderr io.Writer) int {
+	return execProgramInDir(path, "", stdout, stderr)
+}
+
+func execProgramInDir(path, workDir string, stdout io.Writer, stderr io.Writer) int {
 	cmd := exec.Command(path)
+	cmd.Dir = workDir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	if err := evidencestop.Run(cmd); err != nil {
@@ -1178,11 +1170,11 @@ type wasiRunner struct {
 	Helper string
 }
 
-func discoverWASIRunner(repoRoot string) (wasiRunner, error) {
-	if runner, err := commandLookPath("wasmtime"); err == nil {
+func (cli cliInvocation) discoverWASIRunner(repoRoot string) (wasiRunner, error) {
+	if runner, err := cli.deps.commandLookPath("wasmtime"); err == nil {
 		return wasiRunner{Name: "wasmtime", Path: runner}, nil
 	}
-	node, err := commandLookPath("node")
+	node, err := cli.deps.commandLookPath("node")
 	if err != nil {
 		return wasiRunner{}, fmt.Errorf(
 			"cannot run target wasm32-wasi: missing WASI runner: need wasmtime or node",
@@ -1203,11 +1195,11 @@ func discoverWASIRunner(repoRoot string) (wasiRunner, error) {
 	return wasiRunner{Name: "node-wasi", Path: node, Helper: helper}, nil
 }
 
-func discoverWebRunner() (string, error) {
+func (cli cliInvocation) discoverWebRunner() (string, error) {
 	var probeFailure string
 	for _, candidate := range []string{"chromium", "chromium-browser", "google-chrome", "chrome"} {
-		if runner, err := commandLookPath(candidate); err == nil {
-			if err := webRunnerProbe(runner); err != nil {
+		if runner, err := cli.deps.commandLookPath(candidate); err == nil {
+			if err := cli.deps.webRunnerProbe(runner); err != nil {
 				probeFailure = fmt.Sprintf("%s failed headless probe: %v", runner, err)
 				continue
 			}
@@ -1239,8 +1231,8 @@ type webRuntimeRunner struct {
 	Helper string
 }
 
-func discoverWebRuntimeRunner(repoRoot string) (webRuntimeRunner, error) {
-	node, err := commandLookPath("node")
+func (cli cliInvocation) discoverWebRuntimeRunner(repoRoot string) (webRuntimeRunner, error) {
+	node, err := cli.deps.commandLookPath("node")
 	if err != nil {
 		return webRuntimeRunner{}, fmt.Errorf(
 			"cannot run target wasm32-web: missing web runtime runner: need node",
@@ -1312,8 +1304,10 @@ func probeWebRunnerWithTimeout(runner string, timeout time.Duration) error {
 	}
 }
 
-func execWASMProgram(path string, stdout io.Writer, stderr io.Writer) (int, error) {
-	runner, err := discoverWASIRunner("")
+func (cli cliInvocation) execWASMProgram(
+	path string, stdout, stderr io.Writer,
+) (int, error) {
+	runner, err := cli.discoverWASIRunner("")
 	if err != nil {
 		return 0, err
 	}
@@ -1349,12 +1343,14 @@ func execWASMProgramWithRunner(
 	return cmd.ProcessState.ExitCode(), nil
 }
 
-func execWebProgram(path string, stdout io.Writer, stderr io.Writer) (int, error) {
-	runner, err := discoverWebRunner()
+func (cli cliInvocation) execWebProgram(
+	path string, stdout, stderr io.Writer,
+) (int, error) {
+	runner, err := cli.discoverWebRunner()
 	if err != nil {
 		return 0, err
 	}
-	return execWebProgramWithBrowserRunner(path, runner, stdout, stderr)
+	return cli.execWebProgramWithBrowserRunner(path, runner, stdout, stderr)
 }
 
 func execWebProgramWithRunner(
@@ -1382,7 +1378,7 @@ func execWebProgramWithRunner(
 	return cmd.ProcessState.ExitCode(), nil
 }
 
-func execWebProgramWithBrowserRunner(
+func (cli cliInvocation) execWebProgramWithBrowserRunner(
 	path string,
 	runner string,
 	stdout io.Writer,
@@ -1494,7 +1490,7 @@ func execWebProgramWithBrowserRunner(
 		)
 	}
 	if result == "pending" || result == "started" {
-		asyncResult, asyncErr := pollWebRunnerResultWithCDP(runner, url, "", stderr)
+		asyncResult, asyncErr := cli.pollWebRunnerResultWithCDP(runner, url, "", stderr)
 		if asyncErr != nil {
 			return 1, fmt.Errorf("cannot run target wasm32-web: %w", asyncErr)
 		}
@@ -1514,7 +1510,9 @@ func execWebProgramWithBrowserRunner(
 	return 1, fmt.Errorf("cannot run target wasm32-web: browser did not report an exit result; DOM=%q", domDiagnostic)
 }
 
-func execWebProgramWithBrowserScenario(path, runner, scenario string, stderr io.Writer) (string, error) {
+func (cli cliInvocation) execWebProgramWithBrowserScenario(
+	path, runner, scenario string, stderr io.Writer,
+) (string, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
@@ -1660,11 +1658,13 @@ import('./%s').then(async ({runTetra}) => {
 	}()
 	time.Sleep(300 * time.Millisecond)
 	pageURL := fmt.Sprintf("http://127.0.0.1:%d/%s", port, filepath.Base(runnerHTML))
-	return pollWebRunnerResultWithCDP(runner, pageURL, scenario, stderr)
+	return cli.pollWebRunnerResultWithCDP(runner, pageURL, scenario, stderr)
 }
 
-func pollWebRunnerResultWithCDP(runner, pageURL, scenario string, stderr io.Writer) (string, error) {
-	node, err := commandLookPath("node")
+func (cli cliInvocation) pollWebRunnerResultWithCDP(
+	runner, pageURL, scenario string, stderr io.Writer,
+) (string, error) {
+	node, err := cli.deps.commandLookPath("node")
 	if err != nil {
 		return "", errors.New("async browser completion requires the compiler-owned Node CDP helper")
 	}
@@ -1932,7 +1932,18 @@ type cliProjectContext struct {
 var defaultProjectSourceRoots = []string{"src", "ui", "tests", "drivers", "kernel", "game", "."}
 
 func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectContext, error) {
-	startDir, err := cliProjectStartDir(input)
+	return defaultCLI().resolveCLIInput(input)
+}
+
+func (cli cliInvocation) resolveCLIInput(
+	input string,
+) (string, compiler.WorldOptions, *cliProjectContext, error) {
+	input = cli.path(input)
+	start := input
+	if start == "" {
+		start = cli.workDir
+	}
+	startDir, err := cliProjectStartDir(start)
 	if err != nil {
 		return "", compiler.WorldOptions{}, nil, err
 	}
@@ -1942,7 +1953,7 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 	}
 	if ctx == nil || !ctx.Found {
 		if input == "" {
-			input = defaultInputPath()
+			input = cli.defaultPath(compiler.DefaultSourceFileName, compiler.LegacySourceFileName)
 		}
 		return resolveLooseCLIInput(input, startDir)
 	}
@@ -3494,7 +3505,7 @@ func buildProjectInfoReport(start string) (projectInfoReport, error) {
 
 // ---- source_commands.go ----
 
-func runDoc(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runDoc(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doc", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("o", "", "output markdown path; stdout when empty")
@@ -3508,9 +3519,9 @@ func runDoc(args []string, stdout io.Writer, stderr io.Writer) int {
 	if !validateDiagnosticsMode(stderr, *diagnostics) {
 		return 2
 	}
-	paths := fs.Args()
+	paths := cli.paths(fs.Args())
 	if len(paths) == 0 {
-		ctx, err := discoverCLIProject(".")
+		ctx, err := discoverCLIProject(cli.path("."))
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -3528,6 +3539,7 @@ func runDoc(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprint(stdout, string(docs))
 		return 0
 	}
+	*outPath = cli.path(*outPath)
 	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -3540,7 +3552,7 @@ func runDoc(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runCheck(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	interfaceOnly := fs.Bool(
@@ -3566,7 +3578,8 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeValidationDiagnostic(stderr, *diagnostics, "check accepts at most one input path")
 		return 2
 	}
-	input, worldOpt, projectCtx, err := resolveCLIInput(input)
+	requestedInput := input
+	input, worldOpt, projectCtx, err := cli.resolveCLIInput(input)
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -3578,6 +3591,13 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 	if err := checkCLIFile(input, worldOpt, !*interfaceOnly); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
+	}
+	if cli.workDir != "" && projectCtx == nil {
+		if requestedInput == "" {
+			input = filepath.Base(input)
+		} else {
+			input = requestedInput
+		}
 	}
 	fmt.Fprintf(stdout, "Checked: %s\n", input)
 	return 0
@@ -3796,16 +3816,6 @@ func moduleRootFromEntry(entryPath string, module string) (string, error) {
 	return root, nil
 }
 
-func defaultInputPath() string {
-	if fileExists(compiler.DefaultSourceFileName) {
-		return compiler.DefaultSourceFileName
-	}
-	if fileExists(compiler.LegacySourceFileName) {
-		return compiler.LegacySourceFileName
-	}
-	return compiler.DefaultSourceFileName
-}
-
 func moduleRelPathWithExtension(module string, extension string) string {
 	return filepath.FromSlash(strings.ReplaceAll(module, ".", "/") + extension)
 }
@@ -3846,7 +3856,7 @@ func runnerSourcePathForModuleFile(
 
 // ---- workspace.go ----
 
-func runWorkspace(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runWorkspace(args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(
 			stderr,
@@ -3877,11 +3887,11 @@ func runWorkspace(args []string, stdout io.Writer, stderr io.Writer) int {
 	case "sync":
 		return runWorkspaceSync(args[1:], stdout, stderr)
 	case "build":
-		return runWorkspaceBuild(args[1:], stdout, stderr)
+		return cli.runWorkspaceBuild(args[1:], stdout, stderr)
 	case "test":
-		return runWorkspaceTest(args[1:], stdout, stderr)
+		return cli.runWorkspaceTest(args[1:], stdout, stderr)
 	case "run":
-		return runWorkspaceRun(args[1:], stdout, stderr)
+		return cli.runWorkspaceRun(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown workspace command %q\n", args[0])
 		return 2
@@ -4225,7 +4235,7 @@ func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workspace build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	targetFlag := fs.String(
@@ -4348,7 +4358,7 @@ func runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			continue
 		}
 		var memberStdout, memberStderr bytes.Buffer
-		code := runBuild(memberArgs, &memberStdout, &memberStderr)
+		code := cli.runBuild(memberArgs, &memberStdout, &memberStderr)
 		status := "pass"
 		if code != 0 {
 			status = "fail"
@@ -4461,7 +4471,7 @@ func workspaceBuildOutputPath(
 	return output, nil
 }
 
-func runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workspace test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	target := fs.String("target", defaultTarget(), "target triple ("+supportedTargetsHelp+")")
@@ -4545,7 +4555,7 @@ func runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
 			member.ResolvedPath,
 		}
 		var memberStdout, memberStderr bytes.Buffer
-		code := runTest(memberArgs, &memberStdout, &memberStderr)
+		code := cli.runTest(memberArgs, &memberStdout, &memberStderr)
 		status := "pass"
 		if code != 0 {
 			status = "fail"
@@ -4583,7 +4593,7 @@ type workspaceRunOptions struct {
 	Diagnostics    string
 }
 
-func runWorkspaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
+func (cli cliInvocation) runWorkspaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt, code, err := parseWorkspaceRunArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -4635,7 +4645,7 @@ func runWorkspaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 	runArgs := workspaceRunMemberArgs(member, opt)
-	return runRun(runArgs, stdout, stderr)
+	return cli.runRun(runArgs, stdout, stderr)
 }
 
 func parseWorkspaceRunArgs(args []string) (workspaceRunOptions, int, error) {

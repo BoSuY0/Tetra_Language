@@ -2,16 +2,13 @@ package compiler_test
 
 import (
 	"bufio"
-	"crypto/sha256"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
-	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/testkit"
 )
 
@@ -68,39 +65,12 @@ func loadUnicode17GraphemeBreakCases(t *testing.T) []graphemeBreakCase {
 }
 
 func buildAndRunSurfaceText(t *testing.T, src string) (string, int) {
-	return buildAndRunSurfaceTextWithSession(
-		t,
-		src,
-		surfaceSceneSession,
-		surfaceSceneRoot,
-	)
-}
-
-func buildAndRunSurfaceTextWithSession(
-	t *testing.T,
-	src string,
-	session *compiler.IncrementalBuildSession,
-	root string,
-) (string, int) {
 	t.Helper()
-	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": src})
-	entry := filepath.Join(root, "app", "main.t4")
-	sourceDigest := sha256.Sum256([]byte(src))
-	out := filepath.Join(root, fmt.Sprintf("surface-text-%x", sourceDigest[:8]))
-	if _, err := session.BuildFileWithStatsOpt(entry, out, "linux-x64", compiler.BuildOptions{
-		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
-		Jobs:            1,
-	}); err != nil {
-		t.Fatalf("build Surface text runtime program: %v", err)
-	}
-	stdout, exitCode := runBinary(t, out)
-	if err := os.Remove(out); err != nil {
-		t.Fatalf("remove Surface text runtime program: %v", err)
-	}
-	return stdout, exitCode
+	return buildAndRunSurfaceScene(t, src)
 }
 
 func TestSurfaceTextUnicode17ExtendedGraphemeNavigation(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.text as text
 
@@ -145,6 +115,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceTextModelCallerOwnedIMEHistoryLinesAndSyntax(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.text as text
 
@@ -218,6 +189,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceTextUnicode17OfficialGraphemeBreakTestRuntime(t *testing.T) {
+	t.Parallel()
 	cases := loadUnicode17GraphemeBreakCases(t)
 	stdout, exit := buildAndRunSurfaceText(t, generatedUnicodeGraphemeSource(cases))
 	checkGeneratedUnicodeResult(t, "official Unicode 17 GraphemeBreakTest", stdout, exit)
@@ -284,6 +256,7 @@ func generatedUnicodeGraphemeSource(cases []graphemeBreakCase) string {
 }
 
 func TestSurfaceTextModelFailedPasteIsAtomicAndHistoryIsBounded(t *testing.T) {
+	t.Parallel()
 	src := `module app.main
 import lib.core.text as text
 

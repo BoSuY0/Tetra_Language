@@ -2,13 +2,13 @@ package memory_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 const ownedStringMatchPreludeV17 = `enum Choice:
@@ -111,6 +111,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestOwnedStringMatchResultV17Native(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, ownedStringMatchResultRowsV17)
 }
 
@@ -120,6 +121,7 @@ func TestOwnedStringMatchResultV17Native(t *testing.T) {
 // The throwing row fails the default lane's allocplan verifier on the catch
 // arm's copy, as it did before this change, so only its V2 refusal is pinned.
 func TestOwnedStringMatchResultV17Refusals(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -199,7 +201,7 @@ func main() -> Int uses alloc, mem:
 				t.Fatalf("default route = %+v, want previous-default",
 					stats.MemoryRuntimeSelection)
 			}
-			if output, err := exec.Command(binary).CombinedOutput(); err != nil ||
+			if output, err := testkit.NativeCombinedOutput(binary); err != nil ||
 				len(output) != 0 {
 				t.Fatalf("default run: error=%v output=%q", err, output)
 			}

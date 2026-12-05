@@ -10,6 +10,7 @@ import (
 )
 
 func TestMemrtMaintenanceCompanionIsExactAndOutsideFullProvider(t *testing.T) {
+	t.Parallel()
 	contracts := runtimeabi.MemoryRuntimeMaintenanceSymbolContractsV1()
 	if len(contracts) != 2 {
 		t.Fatalf("maintenance symbol count = %d, want 2", len(contracts))
@@ -45,6 +46,7 @@ func TestMemrtMaintenanceCompanionIsExactAndOutsideFullProvider(t *testing.T) {
 }
 
 func TestMemrtMaintenanceProviderObjectUsesSeparateSelector(t *testing.T) {
+	t.Parallel()
 	object, err := buildruntime.BuildEmbeddedMemoryRuntimeMaintenanceObject("linux-x64")
 	if err != nil {
 		t.Fatalf("BuildEmbeddedMemoryRuntimeMaintenanceObject: %v", err)
@@ -65,6 +67,7 @@ func TestMemrtMaintenanceProviderObjectUsesSeparateSelector(t *testing.T) {
 }
 
 func TestMemrtMaintenanceStaticTeardownConfigurationIsStandaloneBound(t *testing.T) {
+	t.Parallel()
 	configuration, err := runtimeabi.BuildStandaloneMemrtTeardownConfigurationV3()
 	if err != nil {
 		t.Fatalf("BuildStandaloneMemrtTeardownConfigurationV3: %v", err)

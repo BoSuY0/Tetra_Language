@@ -59,6 +59,7 @@ var collectionFormsRowsV15 = []nativeLaneRowV13{
 }
 
 func TestCollectionFormsNativeV15(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionFormsRowsV15)
 }
 
@@ -101,6 +102,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestCollectionFormsKeptRefusalsV15(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("explicit memory runtime v2 builds require linux-x64")
 	}

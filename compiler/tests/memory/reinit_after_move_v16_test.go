@@ -79,12 +79,14 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestReinitAfterMoveV16Native(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, reinitAfterMoveRowsV16)
 }
 
 // The String swap keeps the exit code and output of the legacy lane, which
 // never tracked String moves.
 func TestReinitAfterMoveV16LegacyEquality(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires linux-x64")
 	}
@@ -179,6 +181,7 @@ func step(i: Int) -> Int uses alloc, mem:
 }
 
 func TestReinitAfterMoveV16Refusals(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("explicit memory runtime v2 builds require linux-x64")
 	}

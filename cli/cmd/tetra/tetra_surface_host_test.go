@@ -381,6 +381,7 @@ func writeSurfaceRunFixture(t *testing.T, name string) string {
 }
 
 func TestRunRejectsRemovedSurfaceHostIPCSidecar(t *testing.T) {
+	t.Parallel()
 	src := writeSurfaceRunFixture(t, "surface_host_removed")
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "linux-x64", "--surface-host", "wayland", src}, &stdout, &stderr)
@@ -390,6 +391,7 @@ func TestRunRejectsRemovedSurfaceHostIPCSidecar(t *testing.T) {
 }
 
 func TestRunRejectsRemovedSurfaceHostReport(t *testing.T) {
+	t.Parallel()
 	src := writeSurfaceRunFixture(t, "surface_host_report_removed")
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "linux-x64", "--surface-host-report", filepath.Join(t.TempDir(), "host.json"), src}, &stdout, &stderr)
@@ -399,21 +401,23 @@ func TestRunRejectsRemovedSurfaceHostReport(t *testing.T) {
 }
 
 func TestSurfaceRunExecutesInProcessHostV2ApplicationDirectly(t *testing.T) {
+	t.Parallel()
 	src := writeSurfaceRunFixture(t, "surface_direct_run")
 	var gotPath string
-	restore := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
+	invocation := defaultCLI()
+	invocation.deps.execNativeProgram = func(path string, stdout io.Writer, stderr io.Writer) int {
 		gotPath = path
 		return 0
-	})
-	defer restore()
+	}
 	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"surface", "run", src}, &stdout, &stderr)
+	code := invocation.run([]string{"surface", "run", src}, &stdout, &stderr)
 	if code != 0 || strings.TrimSpace(gotPath) == "" {
 		t.Fatalf("direct Surface run exit=%d path=%q stdout=%q stderr=%q", code, gotPath, stdout.String(), stderr.String())
 	}
 }
 
 func TestSurfaceRunRejectsLegacyHostReportAlias(t *testing.T) {
+	t.Parallel()
 	src := writeSurfaceRunFixture(t, "surface_alias_removed")
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"surface", "run", "--host-report", filepath.Join(t.TempDir(), "host.json"), src}, &stdout, &stderr)
@@ -423,6 +427,7 @@ func TestSurfaceRunRejectsLegacyHostReportAlias(t *testing.T) {
 }
 
 func TestSurfaceStudioRealNiriCompositorCloseLifecycle(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TETRA_REAL_WAYLAND_E2E") != "1" {
 		t.Skip("set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor")
 	}
@@ -516,6 +521,7 @@ func TestSurfaceStudioRealNiriCompositorCloseLifecycle(t *testing.T) {
 }
 
 func TestSurfaceStudioRealWaylandCompact200PercentAccessibility(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TETRA_REAL_WAYLAND_E2E") != "1" {
 		t.Skip("set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor")
 	}
@@ -668,6 +674,7 @@ assert matched
 }
 
 func TestSurfaceStudioRealHyprlandShortcutsClipboardAccessibilityAndClose(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TETRA_REAL_HYPRLAND_E2E") != "1" {
 		t.Skip("set TETRA_REAL_HYPRLAND_E2E=1 to exercise a nested real Hyprland compositor")
 	}
@@ -1048,6 +1055,7 @@ raise SystemExit(1)
 }
 
 func TestSurfaceStudioRealOrcaNavigatesAndActivatesCommandPalette(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TETRA_REAL_ORCA_E2E") != "1" {
 		t.Skip("set TETRA_REAL_ORCA_E2E=1 to exercise a real Orca navigation/action journey")
 	}
@@ -1343,6 +1351,7 @@ raise SystemExit(1)
 }
 
 func TestSurfaceStudioRealWaylandATSPIActionPacesAnimation(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("TETRA_REAL_WAYLAND_E2E") != "1" {
 		t.Skip("set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor")
 	}

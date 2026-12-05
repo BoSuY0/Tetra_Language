@@ -103,10 +103,12 @@ var collectionTakeNativeRowsV18 = []nativeLaneRowV13{
 }
 
 func TestCollectionTakeV18SlotMovesNative(t *testing.T) {
+	t.Parallel()
 	requireNativeLaneRowsV13(t, collectionTakeNativeRowsV18)
 }
 
 func TestCollectionTakeV18KeptRefusals(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

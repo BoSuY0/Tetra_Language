@@ -94,6 +94,7 @@ func (fixture p68SourceFixtureV3) verifyV3(w *p68CheckedSourceWitnessV3) error {
 }
 
 func TestP68CheckedSourceWitnessReemitsCompiledAndCachedModuleV3(t *testing.T) {
+	t.Parallel()
 	fixture := p68SourceFixtureForTestV3(t)
 	witness := fixture.prepareV3(t)
 	if err := fixture.verifyV3(witness); err != nil {
@@ -130,6 +131,7 @@ func TestP68CheckedSourceWitnessReemitsCompiledAndCachedModuleV3(t *testing.T) {
 }
 
 func TestP68CheckedSourceWitnessMixedCompiledCachedDAGV3(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	entry := filepath.Join(root, "app", "main.tetra")
 	writeTestFiles(t, root, map[string]string{
@@ -190,6 +192,7 @@ func TestP68CheckedSourceWitnessMixedCompiledCachedDAGV3(t *testing.T) {
 }
 
 func TestP68CheckedSourceWitnessRejectsRetainedMutationV3(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func(*p68SourceFixtureV3)
@@ -236,6 +239,7 @@ func TestP68CheckedSourceWitnessRejectsRetainedMutationV3(t *testing.T) {
 }
 
 func TestP68CheckedSourceWitnessRefusesForeignAndLegacyInputsV3(t *testing.T) {
+	t.Parallel()
 	fixture := p68SourceFixtureForTestV3(t)
 	if _, err := prepareP68CheckedSourceWitnessV3(
 		fixture.build.world, fixture.build.checked, fixture.lowering,

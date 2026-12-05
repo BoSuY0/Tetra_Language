@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 const autoIslandClosedConditionalSourceV2 = `
@@ -96,6 +96,7 @@ uses alloc, islands, mem:
 `
 
 func TestAutoIslandClosedSourceRouteV2Native(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -204,7 +205,7 @@ uses alloc, islands, mem:
 								t.Fatalf("%s build: %v", policy.name, err)
 							}
 							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-							got, err := exec.CommandContext(ctx, output).CombinedOutput()
+							got, err := testkit.NativeCombinedOutputContext(ctx, output)
 							cancel()
 							if err != nil || len(got) != 0 {
 								t.Fatalf("%s native run: %v\n%s", policy.name, err, got)
@@ -242,6 +243,7 @@ func closedIslandTestBinaryCGOEnabledV2(t *testing.T) bool {
 }
 
 func TestAutoIslandClosedSourceRouteV2PreservesSafetyDiagnostic(t *testing.T) {
+	t.Parallel()
 	const source = `
 func main() -> Int
 uses alloc, islands, mem:

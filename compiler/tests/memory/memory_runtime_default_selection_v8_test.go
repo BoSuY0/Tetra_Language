@@ -18,6 +18,7 @@ import (
 )
 
 func TestMemoryRuntimeDefaultSelectionV8(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}
@@ -92,6 +93,7 @@ func TestMemoryRuntimeDefaultSelectionV8(t *testing.T) {
 }
 
 func TestMemoryRuntimeDefaultSelectionV8ForcedRefusal(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
 	if err := os.WriteFile(input, []byte("func main() -> Int:\n    return 17\n"), 0o600); err != nil {
@@ -110,6 +112,7 @@ func TestMemoryRuntimeDefaultSelectionV8ForcedRefusal(t *testing.T) {
 }
 
 func TestMemoryRuntimeDefaultSelectionV8PreservesFallbackDiagnostic(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
 	source := "func main() -> Int:\n    return missing\n"
@@ -137,6 +140,7 @@ func TestMemoryRuntimeDefaultSelectionV8PreservesFallbackDiagnostic(t *testing.T
 }
 
 func TestMemoryRuntimeDefaultSelectionV8BorrowedIsland(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}
@@ -187,6 +191,7 @@ func stringRunCountDefaultV8(count int) string {
 }
 
 func TestMemoryRuntimeDefaultSelectionV8HeapOwners(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native Linux x64 selection")
 	}
@@ -242,6 +247,7 @@ func main() -> Int uses alloc, mem:
 }
 
 func TestMemoryRuntimeDefaultSelectionV8InterfaceOnly(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
 	source := "func helper() -> Int:\n    return 17\n"
