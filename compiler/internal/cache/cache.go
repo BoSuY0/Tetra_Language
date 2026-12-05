@@ -17,6 +17,7 @@ import (
 	"tetra_language/compiler/internal/entryledger"
 	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
@@ -747,7 +748,7 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 				return "", err
 			}
 			sig = fmt.Sprintf("[%d]%s", info.ArrayLen, elemSig)
-		case semantics.TypeStruct:
+		case semantics.TypeStruct, semantics.TypeUnion:
 			parts := make([]string, 0, len(info.Fields))
 			for _, field := range info.Fields {
 				fieldSig, err := build(field.TypeName)
@@ -757,6 +758,12 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 				parts = append(parts, field.Name+":"+fieldSig)
 			}
 			sig = "struct{" + strings.Join(parts, ",") + "}"
+			if info.Kind == semantics.TypeUnion {
+				sig = "union{" + strings.Join(parts, ",") + "}"
+			}
+			if info.Repr != "" && info.Repr != frontend.StructReprDefault {
+				sig = "repr(" + info.Repr + ")" + sig
+			}
 		case semantics.TypeIsland:
 			sig = "island"
 		case semantics.TypeCap:
@@ -769,6 +776,9 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 				parts = append(parts, c.Name+"("+strings.Join(c.PayloadTypes, ",")+")")
 			}
 			sig = "enum{" + strings.Join(parts, ",") + "}"
+			if info.Repr != "" {
+				sig = "repr(" + info.Repr + ")" + sig
+			}
 		case semantics.TypeOptional:
 			elemSig, err := build(info.ElemType)
 			if err != nil {

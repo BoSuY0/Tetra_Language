@@ -739,7 +739,7 @@ func buildWASM32WebIncrementalSession(
 	}
 	allFunctionHashes := mergeIncrementalFunctionHashes(previous, functionHashes, changed)
 	changedFunctions := incrementalChangedFunctions(previous, allFunctionHashes)
-	checkOptions := semantics.CheckOptions{RequireMain: !opt.InterfaceOnly}
+	checkOptions := semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple)
 	usedIncrementalSemantics := previous != nil && previous.checked != nil && len(previous.functionHashes) > 0
 	if usedIncrementalSemantics {
 		checkOptions.CachedFunctions, checkOptions.CachedFuncSigs = incrementalFunctionCache(previous, allFunctionHashes, changed)
@@ -781,7 +781,7 @@ func buildWASM32WebIncrementalSession(
 		}
 		checked, err = semantics.CheckWorldOpt(
 			world,
-			semantics.CheckOptions{RequireMain: !opt.InterfaceOnly},
+			semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple),
 		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("full semantics after interface change: %w", err)

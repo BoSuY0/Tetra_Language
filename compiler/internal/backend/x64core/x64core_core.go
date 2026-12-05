@@ -880,26 +880,20 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			return -int32((slot + 1) * 8), nil
 		}
 		guardAllocationOffsetRawAccess := func(width int32) error {
-			e.CmpEdxImm32(0)
-			okAt := e.JgeRel32()
-			if err := abi.EmitExit(e, 2, stackDepth, importPatches); err != nil {
-				return err
-			}
-			okOff := len(e.Buf)
-			if err := x64.PatchRel32(e.Buf, okAt, okOff); err != nil {
-				return err
-			}
+			var invalid []int
 			e.MovRdiRax()
 			e.AndRdiImm32(-4096)
 			e.MovEcxFromRdiDisp(0)
 			e.AddRdiImm32(8)
 			e.SubRaxRdi()
+			invalid = append(invalid, e.JbRel32())
 			e.AddRdxRax()
-			e.AddEdxImm32(width)
-			e.CmpEdxEcx()
-			failAt := e.JaRel32()
-			e.AddEdxImm32(-width)
-			e.MovsxdRdxEdx()
+			invalid = append(invalid, e.JbRel32())
+			e.AddRdxImm32(width)
+			invalid = append(invalid, e.JbRel32())
+			e.Emit(0x48, 0x39, 0xca) // cmp rdx, rcx
+			invalid = append(invalid, e.JaRel32())
+			e.AddRdxImm32(-width)
 			e.MovRaxRdi()
 			e.AddRaxRdx()
 			doneAt := e.JmpRel32()
@@ -908,8 +902,10 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				return err
 			}
 			doneOff := len(e.Buf)
-			if err := x64.PatchRel32(e.Buf, failAt, failOff); err != nil {
-				return err
+			for _, failAt := range invalid {
+				if err := x64.PatchRel32(e.Buf, failAt, failOff); err != nil {
+					return err
+				}
 			}
 			if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
 				return err
@@ -1531,6 +1527,27 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 				push(1)
+			case ir.IRRawLoad, ir.IRRawStore:
+				n := 1
+				if instr.Kind == ir.IRRawStore {
+					n = 2
+				}
+				if err := pop(n); err != nil {
+					return err
+				}
+				if err := emitRawMemory(e, instr); err != nil {
+					return err
+				}
+				if instr.Kind == ir.IRRawLoad {
+					push(1)
+				}
+			case ir.IRRawCopy:
+				if err := pop(2); err != nil {
+					return err
+				}
+				if err := emitRawCopy(e, instr.Imm); err != nil {
+					return err
+				}
 			case ir.IRLoadLocal:
 				off, err := localSlotOffset(instr.Local)
 				if err != nil {

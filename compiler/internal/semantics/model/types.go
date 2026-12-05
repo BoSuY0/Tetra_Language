@@ -342,6 +342,7 @@ const (
 	TypeF64
 	TypeChar
 	TypeUnit
+	TypeUnion
 )
 
 const (
@@ -404,6 +405,8 @@ type TypeInfo struct {
 	Fields            []FieldInfo
 	FieldMap          map[string]FieldInfo
 	SlotCount         int
+	ScalarBytes       int
+	ScalarAlign       int
 	ElemType          string
 	ArrayLen          int
 	CollectionValue   *CollectionElementLayoutV1

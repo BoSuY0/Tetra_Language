@@ -103,7 +103,7 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 type CheckOptions struct {
 	RequireMain                 bool
 	EnableILP32NativeScalars    bool
-	UseWasm32NativeScalars      bool
+	TargetTriple                string
 	CanonicalAggregateReleaseV1 bool
 	// ExplicitMemoryRuntimeV2 is true only when the build explicitly selected
 	// the V2 memory runtime, never for the auto memory-runtime route. It is
@@ -177,9 +177,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if opt.EnableILP32NativeScalars {
 		addILP32NativeScalarTypes(types)
 	}
-	if opt.UseWasm32NativeScalars {
-		types["isize"].Kind = TypeI32
-		types["usize"].Kind = TypeU32
+	if err := setScalarLayouts(types, opt); err != nil {
+		return nil, err
 	}
 	if err := validateInstalledActorStaticABIV1(types); err != nil {
 		return nil, err
@@ -368,6 +367,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	for name, ctx := range enums {
+		if repr := ctx.decl.Repr; repr != "" &&
+			uint64(len(ctx.decl.Cases)-1) > ScalarKind(repr, types).MaxInteger() {
+			return nil, fmt.Errorf("%s: enum '%s' has too many cases for repr(%s)",
+				frontend.FormatPos(ctx.decl.At), name, repr)
+		}
 		caseMap := make(map[string]EnumCaseInfo, len(ctx.decl.Cases))
 		cases := make([]EnumCaseInfo, 0, len(ctx.decl.Cases))
 		for i, c := range ctx.decl.Cases {
@@ -385,6 +389,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		types[name] = &TypeInfo{
 			Name:      name,
 			Kind:      TypeEnum,
+			Repr:      ctx.decl.Repr,
 			Public:    ctx.public,
 			SlotCount: 1,
 			EnumCases: cases,
@@ -409,6 +414,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					info.CollectionValue = layout
 				}
 			}
+			return info, nil
+		}
+		if info, ok := installRawPointerType(name, types); ok {
 			return info, nil
 		}
 		if elem, ok := optionalElemName(name); ok {
@@ -657,6 +665,30 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			SlotCount: slotCount,
 		}
 		types[name] = info
+		if ctx.decl.Union {
+			info.Kind = TypeUnion
+			layout, err := LayoutOf(name, types)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(ctx.decl.At), err)
+			}
+			if layout.Size > 4096 {
+				return nil, fmt.Errorf("%s: union requires more than 4096 bytes",
+					frontend.FormatPos(ctx.decl.At))
+			}
+			for _, field := range fields {
+				if _, err := UnionLanes(field.TypeName, types); err != nil {
+					return nil, fmt.Errorf("%s: %w", frontend.FormatPos(ctx.decl.At), err)
+				}
+			}
+			info.SlotCount = layout.Size
+			state[name] = 2
+			return info, nil
+		}
+		if info.Repr != frontend.StructReprDefault && info.Repr != frontend.StructReprC {
+			if _, err := LayoutOf(name, types); err != nil {
+				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(ctx.decl.At), err)
+			}
+		}
 		if opt.CanonicalAggregateReleaseV1 {
 			layout, err := collectionElementLayoutV1(name, types)
 			if err == nil {
@@ -2972,6 +3004,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 	}
 
+	for name := range types {
+		elem, _, ok := RawPointerElement(name)
+		for ok {
+			if _, err := buildType(elem); err != nil {
+				return nil, fmt.Errorf("invalid pointee of '%s': %w", name, err)
+			}
+			elem, _, ok = RawPointerElement(elem)
+		}
+	}
 	return &checked, nil
 }
 

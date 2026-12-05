@@ -150,8 +150,9 @@ func collectCalleesFromExpr(
 		}
 	case *frontend.CallExpr:
 		_, _, scalar := semantics.ScalarIntrinsic(e.Name)
+		_, raw := semantics.RawPointerOperation(e.Name)
 		if e.Name == frontend.CastCall || scalar && strings.HasPrefix(e.Name, "core.") ||
-			isEnumCaseConstructorName(e.Name, mod, types, imports) {
+			raw || frontend.IsLayoutQuery(e.Name) || isEnumCaseConstructorName(e.Name, mod, types, imports) {
 			for _, arg := range e.Args {
 				collectCalleesFromExpr(arg, mod, out, types, locals, globals, imports)
 			}

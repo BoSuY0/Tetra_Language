@@ -10,8 +10,17 @@ import (
 )
 
 func TestScalarArithmeticExample(t *testing.T) {
+	runCoreLanguageExample(t, filepath.Join("examples", "numerics", "scalar_arithmetic.tetra"))
+}
+
+func TestPackedHeaderExample(t *testing.T) {
+	runCoreLanguageExample(t, filepath.Join("examples", "network", "ipv4_tcp_header.tetra"))
+}
+
+func runCoreLanguageExample(t *testing.T, example string) {
+	t.Helper()
 	root := filepath.Join("..", "..", "..")
-	source := filepath.Join(root, "examples", "numerics", "scalar_arithmetic.tetra")
+	source := filepath.Join(root, example)
 	for _, target := range []string{"linux-x64", "wasm32-wasi"} {
 		t.Run(target, func(t *testing.T) {
 			var run func(binary string) *exec.Cmd
@@ -28,13 +37,13 @@ func TestScalarArithmeticExample(t *testing.T) {
 			} else {
 				t.Skip("WASI proof needs wasmtime or node")
 			}
-			binary := filepath.Join(t.TempDir(), "arithmetic")
+			binary := filepath.Join(t.TempDir(), "example")
 			opts := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: true}
 			if _, err := compiler.BuildFileWithStatsOpt(source, binary, target, opts); err != nil {
-				t.Fatalf("build scalar example: %v", err)
+				t.Fatalf("build %s: %v", example, err)
 			}
 			if out, err := run(binary).CombinedOutput(); err != nil {
-				t.Fatalf("run scalar example: %v\n%s", err, out)
+				t.Fatalf("run %s: %v\n%s", example, err, out)
 			}
 		})
 	}

@@ -194,6 +194,9 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRMemWritePtrOffset, cost: 1},
 	{kind: ir.IRMemWriteArchPtrOffset, cost: 1},
 	{kind: ir.IRPtrAdd, cost: 1},
+	{kind: ir.IRRawLoad, cost: 1},
+	{kind: ir.IRRawStore, cost: 1},
+	{kind: ir.IRRawCopy, cost: 1},
 	{kind: ir.IRMmioReadI32, cost: 1},
 	{kind: ir.IRMmioWriteI32, cost: 1},
 	{kind: ir.IRSymAddr, cost: 1},
@@ -4207,6 +4210,9 @@ func lowerCheckedFuncWithOptions(
 		instrs[0].RequirementUses |= ir.IRRequirementUsesMemoryV1
 	}
 	localScalarKinds := irLocalScalarKindsV1(fn.Locals, l.localSlots, types)
+	for local, kind := range l.storageScratchKinds {
+		localScalarKinds[local] = kind
+	}
 	if physicalOwnerTokenABI != nil {
 		markLinuxX64CallABIMetadataScalarKindsV3(
 			localScalarKinds,
@@ -4484,11 +4490,8 @@ func irScalarKindsForTypeV1(
 				copy(out[field.Offset:], kinds)
 			}
 		}
-	case semantics.TypeArray:
-		elem := irScalarKindsForTypeV1(info.ElemType, types, visiting)
-		for i := 0; i < info.ArrayLen && len(elem) > 0; i++ {
-			copy(out[i*len(elem):], elem)
-		}
+	case semantics.TypeArray, semantics.TypeSlice, semantics.TypeStr:
+		// The value is a pointer and length. Its elements have separate storage.
 	case semantics.TypeEnum:
 		for _, enumCase := range info.EnumCases {
 			offset := 1
@@ -6703,6 +6706,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 // ---- lower_types_tasks.go ----
 
 type lowerer struct {
+	storageScratchKinds        map[int]ir.IRScalarKindV1
 	instrs                     []ir.IRInstr
 	functionName               string
 	locals                     map[string]semantics.LocalInfo
@@ -12844,6 +12848,10 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 // 1.6 KB, so the verifier must not copy one per question it asks.
 func stackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) {
 	switch instr.Kind {
+	case ir.IRRawLoad:
+		return 1, 1, true
+	case ir.IRRawStore, ir.IRRawCopy:
+		return 2, 0, true
 	case ir.IRScalar:
 		info, err := ir.DecodeScalar(instr)
 		return info.Operands, 1, err == nil

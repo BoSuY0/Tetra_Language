@@ -366,6 +366,13 @@ const (
 	IRMemoryV2ProcessBinding
 	// IRScalar carries a checked scalar operation. See DecodeScalar.
 	IRScalar
+	// IRRawLoad and IRRawStore are emitted within a checked unsafe boundary.
+	// Imm is the byte width (negative for a signed narrow load), and Imm64
+	// is the nonnegative byte offset.
+	IRRawLoad
+	IRRawStore
+	// IRRawCopy moves Imm bytes between possibly overlapping raw addresses.
+	IRRawCopy
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

@@ -77,6 +77,10 @@ func NeedsI64Temps(instrs []ir.IRInstr) bool {
 
 func StackEffect(instr ir.IRInstr) (int, int, bool) {
 	switch instr.Kind {
+	case ir.IRRawLoad:
+		return 1, 1, true
+	case ir.IRRawStore, ir.IRRawCopy:
+		return 2, 0, true
 	case ir.IRScalar:
 		info, err := ir.DecodeScalar(&instr)
 		return info.Operands, 1, err == nil
@@ -110,6 +114,24 @@ func Emit(
 		return false, fmt.Errorf("wasm scalar v1: missing body")
 	}
 	switch instr.Kind {
+	case ir.IRRawCopy:
+		if instr.Imm <= 0 {
+			return true, fmt.Errorf("raw copy requires a positive size")
+		}
+		if err := pop(2, "raw copy"); err != nil {
+			return true, err
+		}
+		writeI32Const(body, instr.Imm)
+		body.Write([]byte{0xfc, 0x0a, 0, 0}) // memory.copy
+	case ir.IRRawLoad, ir.IRRawStore:
+		pops, pushes, _ := StackEffect(instr)
+		if err := pop(pops, "raw memory access"); err != nil {
+			return true, err
+		}
+		if err := emitRawMemory(body, instr); err != nil {
+			return true, err
+		}
+		push(pushes)
 	case ir.IRScalar:
 		info, err := ir.DecodeScalar(&instr)
 		if err != nil {

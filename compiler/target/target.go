@@ -821,7 +821,7 @@ func (t Target) ScalarLayout(name string) (ScalarLayout, bool) {
 		return scalarLayout(scalar, 1, 1), true
 	case "i16", "u16":
 		return scalarLayout(scalar, 2, 2), true
-	case "i32", "u32", "int", "uint", "c_int", "c_uint", "f32":
+	case "i32", "u32", "int", "uint", "c_int", "c_uint", "f32", "char":
 		return scalarLayout(scalar, 4, 4), true
 	case "i64", "u64", "f64":
 		return scalarLayout(scalar, 8, t.align64()), true

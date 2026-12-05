@@ -79,6 +79,14 @@ func checkScalarCast(e *frontend.CallExpr, types map[string]*TypeInfo,
 	if err != nil {
 		return "", err
 	}
+	if isRawAddress(source) || isRawAddress(target) {
+		if pointerCastAllowed(source, target, types) {
+			_, err := ensureTypeInfo(target, types)
+			return target, err
+		}
+		return "", fmt.Errorf("%s: invalid pointer cast from '%s' to '%s'",
+			frontend.FormatPos(e.At), source, target)
+	}
 	from, to := ScalarKind(source, types), ScalarKind(target, types)
 	if from == scalar.Invalid || to == scalar.Invalid ||
 		from == scalar.Char && to.Float() || from.Float() && to == scalar.Char {
@@ -148,6 +156,8 @@ func ScalarIntrinsic(name string) (arity, width int, ok bool) {
 		return 1, 0, true
 	case "rotl", "rotr":
 		return 2, 0, true
+	case "pack_bits":
+		return 4, 0, true
 	case "bswap16":
 		return 1, 16, true
 	case "bswap32":
@@ -191,6 +201,9 @@ func checkScalarIntrinsic(e *frontend.CallExpr, types map[string]*TypeInfo,
 		if label != "" {
 			return "", fmt.Errorf("%s: %s does not take argument labels", frontend.FormatPos(e.At), e.Name)
 		}
+	}
+	if strings.TrimPrefix(e.Name, "core.") == "pack_bits" {
+		return checkBitPack(e, types, check)
 	}
 	var result string
 	for i, arg := range e.Args {

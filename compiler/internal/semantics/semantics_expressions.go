@@ -293,7 +293,12 @@ func checkExprWithEffects(
 				types,
 			)
 			if err != nil {
-				return "", regionNone, err
+				if !unionFieldPath(e, locals, globals, types) {
+					return "", regionNone, err
+				}
+				// An overlay member is a projection of the value, not a distinct
+				// local slot that can be addressed by a regular field path.
+				pathOK = false
 			}
 		}
 		baseRegion := regionNone
@@ -324,6 +329,9 @@ func checkExprWithEffects(
 		}
 		if err != nil {
 			return "", regionNone, err
+		}
+		if info := types[baseType]; info != nil && info.Kind == TypeUnion && !state.inUnsafe() {
+			return "", regionNone, effectDiagnosticf(e.At, "union field access requires an unsafe block")
 		}
 		if !pathOK {
 			baseInfo := types[baseType]
@@ -780,6 +788,34 @@ func checkExprWithEffects(
 		}
 		if info.RuntimeOwned && !info.UserConstructible {
 			return "", regionNone, runtimeOwnedConstructionError(e.At, resolved)
+		}
+		if info.Kind == TypeUnion {
+			if !state.inUnsafe() {
+				return "", regionNone, effectDiagnosticf(e.At, "union construction requires an unsafe block")
+			}
+			if len(e.Fields) != 1 {
+				return "", regionNone, fmt.Errorf(
+					"%s: construct a union with one field", frontend.FormatPos(e.At),
+				)
+			}
+			field := e.Fields[0]
+			member, ok := info.FieldMap[field.Name]
+			if !ok {
+				return "", regionNone, fmt.Errorf(
+					"%s: unknown union field '%s'", frontend.FormatPos(field.At), field.Name,
+				)
+			}
+			value, region, err := checkExprWithEffects(
+				field.Value, locals, globals, funcs, types, module, imports, state, effects, analysis,
+			)
+			if err != nil {
+				return "", regionNone, err
+			}
+			if !typesCompatibleWithNullPtr(member.TypeName, value, field.Value) {
+				return "", regionNone, fmt.Errorf("%s: union field '%s' expects '%s'",
+					frontend.FormatPos(field.At), field.Name, member.TypeName)
+			}
+			return resolved, region, nil
 		}
 		if info.Kind != TypeStruct {
 			return "", regionNone, fmt.Errorf("%s: '%s' is not a struct", frontend.FormatPos(e.At), resolved)
@@ -3500,6 +3536,14 @@ func checkCallExprWithEffects(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) (string, int, error) {
+	if frontend.IsLayoutQuery(e.Name) {
+		name, _, err := ResolveLayoutQuery(e, types, module, imports)
+		if err == nil {
+			e.TypeArgs[0].Name = name
+			e.ResolvedType = "usize"
+		}
+		return "usize", regionNone, err
+	}
 	scalarCheck := func(arg frontend.Expr) (string, error) {
 		name, _, err := checkExprWithEffects(
 			arg, locals, globals, funcs, types, module, imports, state, effects, analysis,
@@ -3507,12 +3551,59 @@ func checkCallExprWithEffects(
 		return name, err
 	}
 	if e.Name == frontend.CastCall {
-		name, err := checkScalarCast(e, types, module, imports, scalarCheck)
-		if err == nil {
-			e.ResolvedType = name
-			e.TypeArgs[0].Name = name
+		operandType, operandRegion := "", regionNone
+		name, err := checkScalarCast(e, types, module, imports, func(arg frontend.Expr) (string, error) {
+			checkedType, checkedRegion, err := checkExprWithEffects(
+				arg, locals, globals, funcs, types, module, imports, state, effects, analysis,
+			)
+			operandType, operandRegion = checkedType, checkedRegion
+			return checkedType, err
+		})
+		if err != nil {
+			return "", regionNone, err
 		}
-		return name, regionNone, err
+		if (isRawAddress(operandType) || isRawAddress(name)) && !state.inUnsafe() {
+			return "", regionNone, effectDiagnosticf(e.At, "raw pointer casts require an unsafe block")
+		}
+		e.ResolvedType = name
+		e.TypeArgs[0].Name = name
+		if isRawAddress(name) {
+			return name, operandRegion, nil
+		}
+		return name, regionNone, nil
+	}
+	if op, receiver, args := rawOperationSource(e, locals, globals); receiver != nil {
+		pointer, err := inferExprTypeForDecl(receiver, locals, globals, funcs, types, module, imports)
+		if _, _, typed := RawPointerElement(pointer); err == nil && typed {
+			if !state.inUnsafe() {
+				return "", regionNone, effectDiagnosticf(e.At, "raw pointer %s requires an unsafe block", op)
+			}
+			if len(e.TypeArgs) != 0 {
+				return "", regionNone, fmt.Errorf("raw pointer %s takes no type arguments", op)
+			}
+			for _, label := range e.ArgLabels {
+				if label != "" {
+					return "", regionNone, fmt.Errorf("raw pointer %s takes no argument labels", op)
+				}
+			}
+			_, region, err := checkExprWithEffects(
+				receiver, locals, globals, funcs, types, module, imports, state, effects, analysis,
+			)
+			if err != nil {
+				return "", regionNone, err
+			}
+			result, err := rawMethodType(op, pointer, args, e.At, types, scalarCheck)
+			if err != nil {
+				return "", regionNone, err
+			}
+			e.Name = rawMethodPrefix + op
+			e.Args = append([]frontend.Expr{receiver}, args...)
+			e.ResolvedType = result
+			if op == "offset" || op == "read" && typeMayContainRegion(result, types) {
+				return result, region, nil
+			}
+			return result, regionNone, nil
+		}
 	}
 	if isScalarIntrinsicSource(e.Name, locals, globals, funcs, module, imports, e.At) {
 		name, err := checkScalarIntrinsic(e, types, scalarCheck)
@@ -4929,7 +5020,8 @@ func checkCallExprWithEffects(
 				return "", regionNone, err
 			}
 		}
-		if !typesCompatibleWithNullPtr(sig.ParamTypes[i], argType, arg) {
+		if offset := resolved == "core.ptr_add" && i == 1 && pointerOffsetType(argType); !offset &&
+			!typesCompatibleWithNullPtr(sig.ParamTypes[i], argType, arg) {
 			if reason := scalarTypeMismatchReasonV1(sig.ParamTypes[i], argType); reason != "" {
 				return "", regionNone, fmt.Errorf(
 					"%s: %s",
@@ -12169,7 +12261,8 @@ func (ctx *genericStructContext) rewriteTypeRef(
 		return nil
 	}
 	switch ref.Kind {
-	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional:
+	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
+		frontend.TypeRefRawPointer:
 		return ctx.rewriteTypeRef(ref.Elem, module, imports)
 	case frontend.TypeRefFunction:
 		for i := range ref.Params {
@@ -13000,6 +13093,9 @@ func monomorphizeExpr(
 		}
 		if e.Name == frontend.CastCall && len(e.TypeArgs) == 1 {
 			return resolveTypeName(&e.TypeArgs[0], module, imports)
+		}
+		if frontend.IsLayoutQuery(e.Name) {
+			return "usize", nil
 		}
 		if _, _, intrinsic := ScalarIntrinsic(e.Name); intrinsic && len(argTypes) > 0 {
 			_, shadowed := env[e.Name]

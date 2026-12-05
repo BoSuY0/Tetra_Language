@@ -812,6 +812,28 @@ right shift extends the sign. The `clz`, `ctz`, `popcnt`, `bswap16`, `bswap32`, 
 `rotl`, and `rotr` intrinsics return the type of the first argument. For zero inputs,
 `clz` and `ctz` return the width of that type.
 
+## Raw Pointers And Storage Layout
+
+Use `*const T` for a read-only raw pointer and `*mut T` for a writable raw pointer. Raw pointer
+casts and operations require an `unsafe` block. Use `p.offset(n)` to move by `n` elements of `T`.
+The offset uses the width of a pointer on the target. Use `p.read()` to read a value and
+`p.write(value)` to write through a mutable pointer. The caller must supply valid storage for
+the complete value. The legacy `core.ptr_add` still takes a memory capability and uses byte
+offsets.
+
+The compiler evaluates `sizeof(T)`, `alignof(T)`, and `offsetof(Record, field)` to `usize` values.
+`repr(C)` uses the target's scalar alignment and source field order. `repr(packed)` reduces
+field alignment to one byte. Combine these with `repr(C, packed)`. Use `repr(align(N))` to
+set a minimum alignment, where `N` is a power of two. `repr(transparent)` requires one field
+with nonzero size. An enum's tag can use `repr(u8)`, `repr(u16)`, `repr(u32)`, `repr(u64)`,
+or `repr(i32)`.
+
+The fields of a `union` share the same storage. Construct a union with one field and read its
+fields in an `unsafe` block. Use `pack_bits(base, field, offset, width)` to replace a range of
+bits in an unsigned integer. The compiler checks the range and rejects a literal field that
+does not fit. For a field computed at run time, the operation uses only the specified low
+bits and preserves all other bits in `base`.
+
 ## Expression Precedence
 
 From tightest to loosest:

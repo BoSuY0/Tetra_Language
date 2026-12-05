@@ -162,6 +162,7 @@ const (
 	TypeRefArray
 	TypeRefOptional
 	TypeRefFunction
+	TypeRefRawPointer
 )
 
 type TypeRef struct {
@@ -190,6 +191,7 @@ type StructDecl struct {
 	TypeParams []string
 	Repr       string
 	Public     bool
+	Union      bool
 	Fields     []FieldDecl
 }
 
@@ -264,6 +266,7 @@ type EnumDecl struct {
 	At     Position
 	Name   string
 	Public bool
+	Repr   string
 	Cases  []EnumCaseDecl
 }
 
@@ -1212,7 +1215,7 @@ func looksLikeFlowSyntax(src []byte) bool {
 		if strings.HasPrefix(header, "struct ") && strings.HasSuffix(header, ":") {
 			return true
 		}
-		if strings.HasPrefix(header, "repr(C) struct ") &&
+		if (strings.HasPrefix(header, "repr(") || strings.HasPrefix(header, "union ")) &&
 			strings.HasSuffix(header, ":") {
 			return true
 		}
@@ -2572,15 +2575,40 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		case TokenIdent:
 			switch p.cur.lit {
-			case "repr":
+			case "repr", "union":
 				if seenFunc || seenView || seenActor || seenGlobal {
 					return nil, diagnosticErrorf(
 						p.cur.pos,
 						"struct must appear before globals/functions",
 					)
 				}
+				repr := StructReprDefault
+				if p.cur.lit == "repr" {
+					var err error
+					repr, err = p.parseRepr()
+					if err != nil {
+						return nil, err
+					}
+				}
+				if p.cur.typ == TokenEnum {
+					seenEnum = true
+					switch repr {
+					case "u8", "u16", "u32", "u64", "i32":
+					default:
+						return nil, diagnosticErrorf(
+							p.cur.pos, "unsupported enum representation '%s'", repr,
+						)
+					}
+					en, err := p.parseEnumDecl(public)
+					if err != nil {
+						return nil, err
+					}
+					en.Repr = repr
+					file.Enums = append(file.Enums, en)
+					continue
+				}
 				seenStruct = true
-				st, err := p.parseReprStructDecl(public)
+				st, err := p.parseStructDeclWithRepr(public, repr)
 				if err != nil {
 					return nil, err
 				}
@@ -4175,6 +4203,9 @@ func (p *parser) parsePrimary() (Expr, error) {
 		}
 		return p.parsePostfix(&StringLitExpr{At: tok.pos, Value: tok.str})
 	case TokenIdent:
+		if p.peek.typ == TokenLParen && IsLayoutQuery(p.cur.lit) {
+			return p.parseLayoutQuery()
+		}
 		if p.cur.lit == "closure" && p.peek.typ == TokenLParen {
 			return nil, diagnosticErrorf(
 				p.cur.pos,
@@ -6255,7 +6286,7 @@ func isOwnershipMarker(name string) bool {
 
 func (p *parser) startsTypeRef() bool {
 	return p.cur.typ == TokenIdent || p.cur.typ == TokenFn ||
-		p.cur.typ == TokenLBracket || p.cur.typ == TokenLParen
+		p.cur.typ == TokenLBracket || p.cur.typ == TokenLParen || p.cur.typ == TokenStar
 }
 
 func numberExprFromToken(tok token) (*NumberExpr, error) {
@@ -6282,34 +6313,6 @@ func isFunctionLikeCallee(parts []string) bool {
 	return ch == '_' || (ch >= 'a' && ch <= 'z')
 }
 
-func (p *parser) parseReprStructDecl(public bool) (*StructDecl, error) {
-	reprTok := p.cur
-	if reprTok.typ != TokenIdent || reprTok.lit != "repr" {
-		return nil, p.unexpected("repr")
-	}
-	if err := p.next(); err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokenLParen); err != nil {
-		return nil, err
-	}
-	nameTok, err := p.expect(TokenIdent)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(TokenRParen); err != nil {
-		return nil, err
-	}
-	if nameTok.lit != StructReprC {
-		return nil, diagnosticErrorf(
-			nameTok.pos,
-			"unsupported struct representation '%s'",
-			nameTok.lit,
-		)
-	}
-	return p.parseStructDeclWithRepr(public, StructReprC)
-}
-
 func (p *parser) parseStructDecl(public bool) (*StructDecl, error) {
 	return p.parseStructDeclWithRepr(public, StructReprDefault)
 }
@@ -6318,8 +6321,12 @@ func (p *parser) parseStructDeclWithRepr(
 	public bool,
 	repr string,
 ) (*StructDecl, error) {
-	if p.cur.typ != TokenStruct {
+	isUnion := p.cur.typ == TokenIdent && p.cur.lit == "union"
+	if p.cur.typ != TokenStruct && !isUnion {
 		return nil, p.unexpected("struct")
+	}
+	if _, err := StructRepresentation(repr); err != nil {
+		return nil, diagnosticErrorf(p.cur.pos, "%v", err)
 	}
 	if err := p.next(); err != nil {
 		return nil, err
@@ -6374,6 +6381,7 @@ func (p *parser) parseStructDeclWithRepr(
 		TypeParams: typeParams,
 		Repr:       repr,
 		Public:     public,
+		Union:      isUnion,
 		Fields:     fields,
 	}, nil
 }
@@ -6530,6 +6538,9 @@ func (p *parser) parseReturnTypeRef() (TypeRef, string, error) {
 }
 
 func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
+	if p.cur.typ == TokenStar {
+		return p.parseRawPointerType()
+	}
 	if p.cur.typ == TokenLParen {
 		return p.parseGroupedTypeRefV4()
 	}

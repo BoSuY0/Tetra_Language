@@ -2535,7 +2535,7 @@ func buildWASM32WASIWithStatsOpt(
 	}
 	checked, err := semantics.CheckWorldOpt(
 		world,
-		semantics.CheckOptions{RequireMain: !opt.InterfaceOnly},
+		semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple),
 	)
 	if err != nil {
 		return nil, err
@@ -2669,7 +2669,7 @@ func buildWASM32WEBWithStatsOpt(
 	finishPhase("load")
 	checked, err := semantics.CheckWorldOpt(
 		world,
-		semantics.CheckOptions{RequireMain: !opt.InterfaceOnly},
+		semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple),
 	)
 	if err != nil {
 		return nil, err

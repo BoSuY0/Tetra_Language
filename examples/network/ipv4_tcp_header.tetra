@@ -1,0 +1,103 @@
+module examples.network.ipv4_tcp_header
+
+repr(C, packed) struct IPv4Header:
+    version_length: u8
+    service: u8
+    total_length: u16
+    identification: u16
+    fragment: u16
+    time_to_live: u8
+    protocol: u8
+    checksum: u16
+    source: u32
+    destination: u32
+
+repr(C, packed) struct TCPHeader:
+    source_port: u16
+    destination_port: u16
+    sequence: u32
+    acknowledgement: u32
+    offset_flags: u16
+    window: u16
+    checksum: u16
+    urgent: u16
+
+repr(C, packed) struct NetworkWord:
+    high: u8
+    low: u8
+
+union Port:
+    word: u16
+    bytes: NetworkWord
+
+repr(align(16)) struct AlignedByte:
+    value: u8
+
+repr(transparent) struct WrappedPort:
+    value: u16
+
+repr(u8) enum PacketKind:
+    case ipv4
+    case ipv6
+
+var header_bytes: [6]u8
+
+func parse_headers(ip: String, tcp: String) -> Int:
+    if ip.len < (sizeof(IPv4Header) as Int) || tcp.len < (sizeof(TCPHeader) as Int):
+        return 1
+    if alignof(IPv4Header) != 1usize || offsetof(IPv4Header, protocol) != 9usize:
+        return 2
+    if sizeof(AlignedByte) != 16usize || alignof(AlignedByte) != 16usize:
+        return 3
+    if sizeof(WrappedPort) != sizeof(u16) || sizeof(PacketKind) != 1usize:
+        return 4
+    unsafe:
+        let ip_ptr = ip.ptr as *const IPv4Header
+        let ip_header = ip_ptr.read()
+        let version = ip_header.version_length >> 4
+        let ip_length = (ip_header.version_length & 0x0fu8) * 4
+        if version != 4u8 || ip_length != 20 || bswap16(ip_header.total_length) != 40u16:
+            return 5
+        let ip_bytes = ip.ptr as *const u8
+        if ip_bytes.offset(offsetof(IPv4Header, protocol)).read() != 6u8:
+            return 6
+        let tcp_ptr = tcp.ptr as *const TCPHeader
+        let header = tcp_ptr.read()
+        let flags = bswap16(header.offset_flags)
+        if flags >> 12 != 5u16 || flags & 0x01ffu16 != 2u16:
+            return 7
+        let ports = tcp.ptr as *const Port
+        let source = ports.read()
+        let destination = ports.offset(1isize).read()
+        if bswap16(source.word) != 1234u16 || destination.bytes.low != 80u8:
+            return 8
+        if pack_bits(pack_bits(0u8, version, 4, 4), 5u8, 0, 4) != 0x45u8:
+            return 9
+        let delta = 1usize << 32
+        let base = 100usize as *const u8
+        if (base.offset(delta) as usize) != 100usize + delta:
+            return 10
+    return 0
+
+func check_writable_header() -> Int:
+    var status: Int = 0
+    unsafe:
+        let bytes = header_bytes.ptr as *mut u8
+        let port = bytes.offset(1isize) as *mut WrappedPort
+        port.write(WrappedPort(value: 0x1234u16))
+        if port.read().value != 0x1234u16 || bytes.offset(2usize).read() != 0x12u8:
+            status = 11
+        let original = bytes as *const [3]u8
+        let overlap = bytes.offset(1usize) as *mut [3]u8
+        overlap.write(original.read())
+        if bytes.offset(2usize).read() != 0x34u8 || bytes.offset(3usize).read() != 0x12u8:
+            status = 12
+    return status
+
+func main() -> Int:
+    let ip = "\x45\x00\x00\x28\x00\x00\x40\x00\x40\x06\x00\x00\xc0\x00\x02\x01\xc6\x33\x64\x02"
+    let tcp = "\x04\xd2\x00\x50\x00\x00\x00\x00\x00\x00\x00\x00\x50\x02\x20\x00\x00\x00\x00\x00"
+    let status = parse_headers(ip, tcp)
+    if status != 0:
+        return status
+    return check_writable_header()

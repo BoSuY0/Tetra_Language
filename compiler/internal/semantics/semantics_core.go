@@ -682,7 +682,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnRegionParam: regionNone,
 		},
 		"core.ptr_add": {
-			ParamTypes:        []string{"ptr", "i32", capMem.Name},
+			ParamTypes:        []string{"ptr", "isize", capMem.Name},
 			ParamSlots:        3,
 			ReturnType:        "ptr",
 			ReturnSlots:       ptrInfo.SlotCount,
@@ -2888,6 +2888,13 @@ func inferExprTypeForDecl(
 		}
 		_, targetType, err := ResolveFieldAccessType(e, locals, globals, types)
 		if err != nil {
+			if base, baseErr := infer(e.Base); baseErr == nil {
+				if info := types[base]; info != nil {
+					if field, ok := info.FieldMap[e.Field]; ok {
+						return field.TypeName, nil
+					}
+				}
+			}
 			return "", err
 		}
 		return targetType, nil
@@ -2919,6 +2926,17 @@ func inferExprTypeForDecl(
 	case *frontend.CallExpr:
 		if e.Name == frontend.CastCall {
 			return checkScalarCast(e, types, module, imports, infer)
+		}
+		if frontend.IsLayoutQuery(e.Name) {
+			_, _, err := ResolveLayoutQuery(e, types, module, imports)
+			return "usize", err
+		}
+		if op, receiver, args := rawOperationSource(e, locals, globals); receiver != nil {
+			if pointer, err := infer(receiver); err == nil {
+				if _, _, typed := RawPointerElement(pointer); typed {
+					return rawMethodType(op, pointer, args, e.At, types, infer)
+				}
+			}
 		}
 		if isScalarIntrinsicSource(e.Name, locals, globals, funcs, module, imports, e.At) {
 			return checkScalarIntrinsic(e, types, infer)
@@ -3686,6 +3704,12 @@ func resolveTypeName(
 		return "", fmt.Errorf("missing type")
 	}
 	switch ref.Kind {
+	case frontend.TypeRefRawPointer:
+		elem, err := resolveTypeName(ref.Elem, module, imports)
+		if err != nil {
+			return "", err
+		}
+		return frontend.RawPointerPrefix(*ref) + elem, nil
 	case frontend.TypeRefSlice:
 		if ref.Elem == nil {
 			return "", fmt.Errorf(
@@ -3738,6 +3762,9 @@ func resolveTypeName(
 	case frontend.TypeRefNamed:
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
+		}
+		if _, _, typed := RawPointerElement(ref.Name); typed {
+			return ref.Name, nil
 		}
 		if resolved, handled, err := resolveActorTaskBuiltinTypeRefV1(
 			ref,
@@ -5450,6 +5477,7 @@ const (
 	TypeF64      = model.TypeF64
 	TypeChar     = model.TypeChar
 	TypeUnit     = model.TypeUnit
+	TypeUnion    = model.TypeUnion
 
 	MaxActorStateSlots   = model.MaxActorStateSlots
 	MaxActorStateBytesV1 = model.MaxActorStateBytesV1
@@ -5880,6 +5908,9 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 		return nil, err
 	}
 	if info, ok := types[name]; ok {
+		return info, nil
+	}
+	if info, ok := installRawPointerType(name, types); ok {
 		return info, nil
 	}
 	if elem, ok := optionalElemName(name); ok {

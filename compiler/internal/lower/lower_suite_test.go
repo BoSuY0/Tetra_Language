@@ -18693,6 +18693,9 @@ func TestAtomicPointerExchangeAndFenceStackEffects(t *testing.T) {
 
 func TestBudgetChargeModelIsExplicit(t *testing.T) {
 	charged := map[ir.IRInstrKind]int32{
+		ir.IRRawLoad:                  1,
+		ir.IRRawStore:                 1,
+		ir.IRRawCopy:                  1,
 		ir.IRWrite:                    1,
 		ir.IRCall:                     1,
 		ir.IRAllocBytes:               1,

@@ -1815,7 +1815,7 @@ func semanticsCheckOptionsForTarget(
 	return semantics.CheckOptions{
 		RequireMain:              requireMain,
 		EnableILP32NativeScalars: target == "linux-x86" || target == "linux-x32",
-		UseWasm32NativeScalars:   target == "wasm32-wasi" || target == "wasm32-web",
+		TargetTriple:             target,
 	}
 }
 

@@ -141,6 +141,13 @@ func (l *lowerer) lowerScalarCast(e *frontend.CallExpr) (int, error) {
 		return 0, err
 	}
 	from, to := semantics.ScalarKind(source, l.types), semantics.ScalarKind(e.ResolvedType, l.types)
+	if from == scalar.Invalid && l.types[source] != nil && l.types[source].Kind == semantics.TypePtr {
+		from = semantics.ScalarKind("usize", l.types)
+	}
+	if typeInfo := l.types[e.ResolvedType]; to == scalar.Invalid &&
+		typeInfo != nil && typeInfo.Kind == semantics.TypePtr {
+		to = semantics.ScalarKind("usize", l.types)
+	}
 	if from == scalar.Invalid || to == scalar.Invalid {
 		return 0, lowerUnsupportedError(e.At, "invalid cast from '%s' to '%s'", source, e.ResolvedType)
 	}

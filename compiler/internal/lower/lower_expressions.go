@@ -92,10 +92,14 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
-		if e.Name == frontend.CastCall {
+		if _, raw := semantics.RawPointerOperation(e.Name); raw ||
+			e.Name == frontend.CastCall || frontend.IsLayoutQuery(e.Name) {
 			return e.ResolvedType, nil
 		}
 		if _, ok := scalarIntrinsicOp(e.Name); ok && len(e.Args) > 0 {
+			return l.inferExprType(e.Args[0])
+		}
+		if e.Name == "core.pack_bits" {
 			return l.inferExprType(e.Args[0])
 		}
 		if typeName, _, ok := l.resolveEnumCaseConstructor(e); ok {
@@ -470,6 +474,9 @@ func (l *lowerer) lowerStructLiteralExpr(
 			frontend.FormatPos(e.At),
 			e.Type.Name,
 		)
+	}
+	if info.Kind == semantics.TypeUnion {
+		return l.lowerUnionLiteral(e, info)
 	}
 	fieldMap := make(map[string]frontend.Expr, len(e.Fields))
 	for _, field := range e.Fields {
@@ -1138,12 +1145,18 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			l.emitZeroSlots(info.SlotCount-1, e.At)
 			return info.SlotCount, nil
 		}
+		if name, err := l.inferExprType(e.Base); err == nil {
+			if info := l.types[name]; info != nil && info.Kind == semantics.TypeUnion {
+				return l.lowerUnionField(e, info)
+			}
+		}
 		if target, ok, err := l.resolveActorStateTargetV2(e); err != nil {
 			return 0, err
 		} else if ok {
 			return l.emitActorStateLoadV2(target.Base, target.SlotCount, e.At), nil
 		}
-		if _, _, _, ok := splitFieldPathLower(e); !ok {
+		target, fieldPathErr := l.resolveLValue(e)
+		if fieldPathErr != nil {
 			baseType, err := l.inferExprType(e.Base)
 			if err != nil {
 				return 0, err
@@ -1174,10 +1187,7 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 					frontend.FormatPos(e.At),
 				)
 			}
-			scratch := l.allocScratchSlots(slots)
-			for slot := slots - 1; slot >= 0; slot-- {
-				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratch + slot, Pos: e.At})
-			}
+			scratch := l.saveStorageValue(baseType, slots, e.At)
 			for slot := 0; slot < field.SlotCount; slot++ {
 				l.emit(ir.IRInstr{
 					Kind:  ir.IRLoadLocal,
@@ -1186,10 +1196,6 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				})
 			}
 			return field.SlotCount, nil
-		}
-		target, err := l.resolveLValue(e)
-		if err != nil {
-			return 0, err
 		}
 		if target.Global {
 			if g, ok := l.globals[target.Name]; ok {
@@ -1496,6 +1502,20 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	case *frontend.CallExpr:
 		if e.Name == frontend.CastCall {
 			return l.lowerScalarCast(e)
+		}
+		if frontend.IsLayoutQuery(e.Name) {
+			_, n, err := semantics.ResolveLayoutQuery(e, l.types, l.module, l.imports)
+			if err != nil {
+				return 0, err
+			}
+			l.emitScalarLiteral("usize", n, e.At)
+			return 1, nil
+		}
+		if op, raw := semantics.RawPointerOperation(e.Name); raw {
+			return l.lowerRawMethod(e, op)
+		}
+		if e.Name == "core.pack_bits" {
+			return l.lowerBitPack(e)
 		}
 		if op, ok := scalarIntrinsicOp(e.Name); ok {
 			return l.lowerScalarIntrinsic(e, op)
@@ -6707,7 +6727,11 @@ func (l *lowerer) rawPtrOffsetAliasFromExpr(
 			return rawPtrOffsetLocal{}, false
 		}
 		if alias.HasOffsetImm {
-			alias.OffsetImm += offsetValue
+			sum := int64(alias.OffsetImm) + int64(offsetValue)
+			if sum > int64(^uint32(0)>>1) {
+				return rawPtrOffsetLocal{}, false
+			}
+			alias.OffsetImm = int32(sum)
 		} else if alias.OffsetLocal < 0 {
 			alias.OffsetImm = offsetValue
 			alias.HasOffsetImm = true
