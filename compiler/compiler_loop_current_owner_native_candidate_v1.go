@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/semantics"
@@ -446,46 +447,6 @@ func (permit *loopCurrentOwnerNativeSourceIRPermitV1) verifySourceIRV1() error {
 	if err := permit.verifySelectionV1(permit.selection); err != nil {
 		return err
 	}
-	fresh, err := snapshot.freshWorldV2()
-	if err != nil {
-		return err
-	}
-	// Recheck the file-backed origin as well as the retained parsed objects.
-	// Loading and classification perform no native object-cache operations.
-	live, err := loadWorldForBuild(permit.build.world.EntryPath, permit.options)
-	if err != nil {
-		return fmt.Errorf("compiler: loop current owner live source reload: %w", err)
-	}
-	liveWire, err := p68WorldMetadataWireV3(live)
-	if err != nil || !bytes.Equal(liveWire, origin.worldWire) ||
-		len(live.Files) != len(origin.files) ||
-		!explicitIslandStaticSourceEligibleV2(live, permit.options) {
-		return fmt.Errorf("compiler: loop current owner live source identity changed")
-	}
-	for index, file := range live.Files {
-		retained := origin.files[index]
-		if file.Module != retained.module || file.Path != retained.path ||
-			file.InterfaceHash != retained.interfaceHash || !bytes.Equal(file.Src, retained.src) {
-			return fmt.Errorf("compiler: loop current owner live source bytes changed")
-		}
-	}
-	checkOptions := semanticsCheckOptionsForTarget(true, permit.target)
-	checkOptions.CanonicalAggregateReleaseV1 = true
-	checkOptions.ExplicitMemoryRuntimeV2 = permit.target == "linux-x64" &&
-		origin.options.MemoryRuntimePolicy == MemoryRuntimeV2 && origin.options.MemoryRuntimeV2
-	if _, err := semantics.CheckWorldOpt(fresh, checkOptions); err != nil {
-		return fmt.Errorf("compiler: loop current owner original source replay: %w", err)
-	}
-	if len(fresh.Files) != len(permit.build.world.Files) {
-		return fmt.Errorf("compiler: loop current owner source file count changed")
-	}
-	for index := range fresh.Files {
-		currentAST, currentErr := checkedSourceASTWithoutPositionsV2(permit.build.world.Files[index])
-		freshAST, freshErr := checkedSourceASTWithoutPositionsV2(fresh.Files[index])
-		if currentErr != nil || freshErr != nil || !bytes.Equal(currentAST, freshAST) {
-			return fmt.Errorf("compiler: loop current owner original checked AST changed")
-		}
-	}
 	if !checkedLoopCurrentOwnerFacadeShapeV1(permit.build.checked) ||
 		permit.build.checked.MainName != permit.mainName ||
 		permit.build.checked.MainIndex != permit.mainIndex ||
@@ -536,6 +497,51 @@ func (permit *loopCurrentOwnerNativeSourceIRPermitV1) verifySourceIRV1() error {
 		permit.lowering.Program, permit.state.PLIR,
 	); err != nil {
 		return err
+	}
+	return permit.verifySourceReplayV1(snapshot)
+}
+
+func (permit *loopCurrentOwnerNativeSourceIRPermitV1) verifySourceReplayV1(
+	snapshot *closedIslandSourceSnapshotV2,
+) error {
+	origin := permit.origin
+	// Recheck the files and the retained AST before accepting the permit.
+	// Loading and classification do not access the native object cache.
+	live, err := loadWorldForBuild(permit.build.world.EntryPath, permit.options)
+	if err != nil {
+		return fmt.Errorf("compiler: loop current owner live source reload: %w", err)
+	}
+	liveWire, err := p68WorldMetadataWireV3(live)
+	if err != nil || !bytes.Equal(liveWire, origin.worldWire) ||
+		len(live.Files) != len(origin.files) ||
+		!explicitIslandStaticSourceEligibleV2(live, permit.options) {
+		return fmt.Errorf("compiler: loop current owner live source identity changed")
+	}
+	for index, file := range live.Files {
+		retained := origin.files[index]
+		if file.Module != retained.module || file.Path != retained.path ||
+			file.InterfaceHash != retained.interfaceHash || !bytes.Equal(file.Src, retained.src) {
+			return fmt.Errorf("compiler: loop current owner live source bytes changed")
+		}
+	}
+	fresh, err := snapshot.freshWorldV2()
+	if err != nil {
+		return err
+	}
+	checkOptions := semanticsCheckOptionsForTarget(true, permit.target)
+	checkOptions.CanonicalAggregateReleaseV1 = true
+	checkOptions.ExplicitMemoryRuntimeV2 = permit.target == "linux-x64" &&
+		origin.options.MemoryRuntimePolicy == MemoryRuntimeV2 && origin.options.MemoryRuntimeV2
+	if _, err := semantics.CheckWorldOpt(fresh, checkOptions); err != nil {
+		return fmt.Errorf("compiler: loop current owner original source replay: %w", err)
+	}
+	if len(fresh.Files) != len(permit.build.world.Files) {
+		return fmt.Errorf("compiler: loop current owner source file count changed")
+	}
+	for index, file := range fresh.Files {
+		if !frontend.SameParsedSyntax(permit.build.world.Files[index], file) {
+			return fmt.Errorf("compiler: loop current owner original checked AST changed")
+		}
 	}
 	return nil
 }

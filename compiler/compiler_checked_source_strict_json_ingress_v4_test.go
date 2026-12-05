@@ -3,7 +3,6 @@ package compiler
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/frontend"
@@ -11,50 +10,51 @@ import (
 
 type checkedSourceIngressExprV4 struct {
 	frontend.Expr
-	wire []byte
+	wire   []byte
+	called bool
 }
 
 func (expression *checkedSourceIngressExprV4) MarshalJSON() ([]byte, error) {
+	expression.called = true
 	return expression.wire, nil
 }
 
 func TestCheckedSourceASTStrictJSONIngressV4(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		wire string
-		want string
-	}{
-		{"valid-exact-number-and-positions", `{"Magnitude":9007199254740993,` +
-			`"At":{"File":"original.tetra","Line":4,"Col":8},` +
-			`"Nested":[{"File":"nested.tetra","Line":5,"Col":9}]}`, ""},
-		{"duplicate-key", `{"Magnitude":1,"Magnitude":9007199254740993}`,
-			`duplicate key "Magnitude"`},
+	number := &frontend.NumberExpr{
+		At:      frontend.Position{File: "original.tetra", Line: 4, Col: 8},
+		Literal: frontend.IntegerLiteralV1{BaseU8: 10, MagnitudeU64: 9007199254740993},
+	}
+	left := &FileAST{Module: "main", Globals: []*frontend.GlobalDecl{{Name: "value", Init: number}}}
+	right := frontend.CloneParsedFile(left)
+	changed := right.Globals[0].Init.(*frontend.NumberExpr)
+	changed.At = frontend.Position{File: "fragment.tetra", Line: 15, Col: 9}
+	legacy := func(file *FileAST) []byte {
+		t.Helper()
+		wire, err := json.Marshal(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return legacyCheckedSourceASTProjectionV4(t, wire)
+	}
+	if !bytes.Equal(legacy(left), legacy(right)) || !frontend.SameParsedSyntax(left, right) {
+		t.Fatal("same syntax with different positions was refused")
+	}
+	changed.Literal.MagnitudeU64--
+	if bytes.Equal(legacy(left), legacy(right)) || frontend.SameParsedSyntax(left, right) {
+		t.Fatal("comparison lost an exact integer change")
+	}
+
+	for _, test := range []struct{ name, wire string }{
+		{"valid custom encoding", `{"Magnitude":9007199254740993}`},
+		{"duplicate key", `{"Magnitude":1,"Magnitude":9007199254740993}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			expr := &checkedSourceIngressExprV4{Expr: number, wire: []byte(test.wire)}
 			file := &FileAST{Module: "main", Globals: []*frontend.GlobalDecl{{
-				Name: "value", Init: &checkedSourceIngressExprV4{
-					Expr: &frontend.NumberExpr{}, wire: []byte(test.wire),
-				},
+				Name: "value", Init: expr,
 			}}}
-			got, err := checkedSourceASTWithoutPositionsV2(file)
-			if test.want != "" {
-				if err == nil || !strings.Contains(err.Error(), test.want) || got != nil {
-					t.Fatalf("malformed AST wire: want %q, got %v", test.want, err)
-				}
-				return
-			}
-			wire, marshalErr := json.Marshal(file)
-			if marshalErr != nil {
-				t.Fatal(marshalErr)
-			}
-			legacy := legacyCheckedSourceASTProjectionV4(t, wire)
-			if err != nil || !bytes.Equal(got, legacy) {
-				t.Fatalf("valid AST projection changed: %v", err)
-			}
-			if !bytes.Contains(got, []byte(`"Magnitude":9007199254740993`)) ||
-				!bytes.Contains(got, []byte(`"At":null`)) ||
-				!bytes.Contains(got, []byte(`"Nested":[null]`)) {
-				t.Fatalf("AST number or position projection changed: %s", got)
+			if frontend.SameParsedSyntax(file, file) || expr.called {
+				t.Fatal("comparison admitted or serialized a non-parser expression")
 			}
 		})
 	}

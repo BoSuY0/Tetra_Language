@@ -14,7 +14,6 @@ import (
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/semantics"
-	"tetra_language/internal/strictjson"
 )
 
 // A checked-source receipt is a compiler-local snapshot, not a serialized
@@ -307,15 +306,12 @@ func prepareClosedIslandCheckedSourceReceiptV2(
 	if err != nil {
 		return nil, err
 	}
-	for i := range fresh.Files {
-		originalAST, err := checkedSourceASTWithoutPositionsV2(build.world.Files[i])
-		if err != nil {
-			return nil, err
-		}
-		freshAST, err := checkedSourceASTWithoutPositionsV2(fresh.Files[i])
-		if err != nil || !bytes.Equal(originalAST, freshAST) {
-			return nil, fmt.Errorf("closed AutoIsland checked AST differs from original source for %q: %v",
-				fresh.Files[i].Module, err)
+	if len(fresh.Files) != len(build.world.Files) {
+		return nil, fmt.Errorf("closed AutoIsland checked AST file count changed")
+	}
+	for i, file := range fresh.Files {
+		if !frontend.SameParsedSyntax(build.world.Files[i], file) {
+			return nil, fmt.Errorf("closed AutoIsland checked AST differs from original source at %d", i)
 		}
 	}
 	if err := validateTargetExportedFFIABI(checked, "linux-x64"); err != nil {
@@ -352,48 +348,6 @@ func prepareClosedIslandCheckedSourceReceiptV2(
 	return derived, nil
 }
 
-// Fragment loading can retain original file positions while its source bytes
-// are a canonical merged module. Compare all parsed/checker AST content except
-// location triples; complete object and metadata checks still bind locations
-// if they affect emission. UseNumber prevents large literals collapsing while
-// projecting the AST through JSON.
-func checkedSourceASTWithoutPositionsV2(file *FileAST) ([]byte, error) {
-	if file == nil {
-		return nil, fmt.Errorf("closed AutoIsland AST is missing")
-	}
-	wire, err := json.Marshal(file)
-	if err != nil {
-		return nil, err
-	}
-	var parsed any
-	if err := strictjson.DecodeUseNumber(wire, &parsed, strictjson.DefaultLimits()); err != nil {
-		return nil, err
-	}
-	var strip func(any) any
-	strip = func(value any) any {
-		switch typed := value.(type) {
-		case map[string]any:
-			if len(typed) == 3 {
-				_, file := typed["File"]
-				_, line := typed["Line"]
-				_, col := typed["Col"]
-				if file && line && col {
-					return nil
-				}
-			}
-			for key, item := range typed {
-				typed[key] = strip(item)
-			}
-		case []any:
-			for i, item := range typed {
-				typed[i] = strip(item)
-			}
-		}
-		return value
-	}
-	return json.Marshal(strip(parsed))
-}
-
 // sourcePrefixForLinkV2 binds every placed source object in module order.
 // Objectless modules remain in the compiler receipt and have no placement.
 func (r *autoIslandClosedCheckedSourceReceiptV2) sourcePrefixForLinkV2(
@@ -426,9 +380,6 @@ func (r *checkedSourceReceiptV1) closedIslandSourcePrefixForLinkV2(
 	if err != nil || !bytes.Equal(optionWire, snapshot.optionWire) {
 		return nil, fmt.Errorf("closed Island source options changed: %v", err)
 	}
-	if _, err := snapshot.freshWorldV2(); err != nil {
-		return nil, err
-	}
 	result := make([]linkcore.ClosedIslandSourceObjectV1, 0, len(r.modules))
 	for _, source := range r.sourceModules {
 		if source.objectless {
@@ -451,6 +402,9 @@ func (r *checkedSourceReceiptV1) closedIslandSourcePrefixForLinkV2(
 	}
 	if len(result) != len(objects) {
 		return nil, fmt.Errorf("closed AutoIsland source object count changed")
+	}
+	if _, err := snapshot.freshWorldV2(); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

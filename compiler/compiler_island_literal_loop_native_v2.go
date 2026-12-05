@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"tetra_language/compiler/internal/buildnative"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/memorypipeline"
 	"tetra_language/compiler/internal/semantics"
@@ -90,9 +91,7 @@ func buildLiteralIslandLoopSelectedOutputV2(
 			file.InterfaceHash != retained.interfaceHash || !bytes.Equal(file.Src, retained.src) {
 			return nil, true, fmt.Errorf("compiler: literal Island loop initial source bytes changed")
 		}
-		initialAST, initialErr := checkedSourceASTWithoutPositionsV2(file)
-		freshAST, freshErr := checkedSourceASTWithoutPositionsV2(permit.build.world.Files[index])
-		if initialErr != nil || freshErr != nil || !bytes.Equal(initialAST, freshAST) {
+		if !frontend.SameParsedSyntax(file, permit.build.world.Files[index]) {
 			return nil, true, fmt.Errorf("compiler: literal Island loop initial source AST changed")
 		}
 	}

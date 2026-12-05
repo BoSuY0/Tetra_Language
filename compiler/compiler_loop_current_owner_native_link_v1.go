@@ -181,9 +181,9 @@ func loopCurrentOwnerNativeScalarCountV1(objects []*Object) (int, error) {
 	return count, nil
 }
 
-// Verification compares fresh canonical constructor bytes but never replaces
-// the captured selector-return origins. It replays the genuine source receipt
-// before provider checks, and checks live source again after those checks.
+// Verification checks the retained provider bytes before the full source
+// replay. It still checks the canonical providers and the live source before
+// accepting the result.
 func (result *loopCurrentOwnerNativeProvidersV1) verifyProvidersV1() error {
 	if result == nil || result.origin == nil || result.origin.result != result ||
 		result.source == nil || result.source != result.origin.source ||
@@ -196,12 +196,9 @@ func (result *loopCurrentOwnerNativeProvidersV1) verifyProvidersV1() error {
 		result.artifactISA != result.origin.artifactISA {
 		return fmt.Errorf("compiler: loop current owner provider origin changed")
 	}
-	if err := result.source.verifySourceObjectsV1(); err != nil {
-		return err
-	}
 	permit := result.source.permit
 	sourceCount := len(result.source.objects)
-	if sourceCount == 0 || result.scalarCount < 0 || result.scalarCount > 1 ||
+	if permit == nil || sourceCount == 0 || result.scalarCount < 0 || result.scalarCount > 1 ||
 		len(result.objects) != sourceCount+result.scalarCount+4 ||
 		len(result.origin.wires) != len(result.objects) ||
 		!slices.Equal(result.objects[:sourceCount], result.source.objects) ||
@@ -237,6 +234,9 @@ func (result *loopCurrentOwnerNativeProvidersV1) verifyProvidersV1() error {
 				err,
 			)
 		}
+	}
+	if err := result.source.verifySourceObjectsV1(); err != nil {
+		return err
 	}
 	if err := validateClosedIslandOriginPrefixV2(result.objects, &result.linkOrigin); err != nil {
 		return err
@@ -404,14 +404,11 @@ func (result *loopCurrentOwnerNativeExecutableV1) verifyExecutableLockedV1(
 		!reflect.DeepEqual(result.providers.selection, origin.selection) {
 		return fmt.Errorf("compiler: loop current owner executable origin changed or was consumed")
 	}
-	if err := result.providers.verifyProvidersV1(); err != nil {
-		return err
-	}
 	raw := result.image.BytesCopyV3()
 	if len(raw) == 0 || sha256.Sum256(raw) != origin.digest {
 		return fmt.Errorf("compiler: loop current owner frozen executable bytes changed")
 	}
-	return nil
+	return result.providers.verifyProvidersV1()
 }
 
 // All validation precedes the existing atomic frozen-image writer. A failed

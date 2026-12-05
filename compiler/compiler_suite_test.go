@@ -6504,6 +6504,15 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 	}
 
 	root := projectRoot(t)
+	slots := make(chan struct{}, 4)
+	runExample := func(group, name string, check func(*testing.T)) {
+		t.Run(group+"/"+filepath.ToSlash(name), func(t *testing.T) {
+			t.Parallel()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			check(t)
+		})
+	}
 	for _, name := range []string{
 		filepath.FromSlash("business/services/inventory_service.tetra"),
 		filepath.FromSlash("business/services/payments_service.tetra"),
@@ -6910,20 +6919,22 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("backend/misc/backend_experimental_buffer_mirror_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 	} {
-		stdout, exitCode, islandBindingPending := buildAndRunFileWithOptionsOrRequireIslandBinding(
-			t,
-			filepath.Join(root, "examples", "microservices", name),
-			BuildOptions{},
-		)
-		if islandBindingPending {
-			continue
-		}
-		if stdout != "" {
-			t.Fatalf("%s stdout mismatch: %q", name, stdout)
-		}
-		if exitCode != 0 {
-			t.Fatalf("%s exit code mismatch: %d", name, exitCode)
-		}
+		runExample("native", name, func(t *testing.T) {
+			stdout, exitCode, islandBindingPending := buildAndRunFileWithOptionsOrRequireIslandBinding(
+				t,
+				filepath.Join(root, "examples", "microservices", name),
+				BuildOptions{},
+			)
+			if islandBindingPending {
+				return
+			}
+			if stdout != "" {
+				t.Fatalf("%s stdout mismatch: %q", name, stdout)
+			}
+			if exitCode != 0 {
+				t.Fatalf("%s exit code mismatch: %d", name, exitCode)
+			}
+		})
 	}
 	for _, name := range []string{
 		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
@@ -6946,26 +6957,30 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
 	} {
-		requireExecutableAsyncAdapterError(
-			t,
-			filepath.Join(root, "examples", "microservices", name),
-		)
+		runExample("async-refusal", name, func(t *testing.T) {
+			requireExecutableAsyncAdapterError(
+				t,
+				filepath.Join(root, "examples", "microservices", name),
+			)
+		})
 	}
 	for _, name := range []string{
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_parallel_jobs_pack/app/main.tetra"),
 	} {
-		stdout, exitCode := buildAndRunFileWithOptions(
-			t,
-			filepath.Join(root, "examples", "microservices", name),
-			BuildOptions{Jobs: 4},
-		)
-		if stdout != "" {
-			t.Fatalf("%s stdout mismatch: %q", name, stdout)
-		}
-		if exitCode != 0 {
-			t.Fatalf("%s exit code mismatch: %d", name, exitCode)
-		}
+		runExample("four-build-jobs", name, func(t *testing.T) {
+			stdout, exitCode := buildAndRunFileWithOptions(
+				t,
+				filepath.Join(root, "examples", "microservices", name),
+				BuildOptions{Jobs: 4},
+			)
+			if stdout != "" {
+				t.Fatalf("%s stdout mismatch: %q", name, stdout)
+			}
+			if exitCode != 0 {
+				t.Fatalf("%s exit code mismatch: %d", name, exitCode)
+			}
+		})
 	}
 	for _, name := range []string{
 		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
@@ -7025,30 +7040,34 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler_typed_actor_payload_memory_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_typed_actor_enum_payload_memory_pack/app/main.tetra"),
 	} {
-		outPath := filepath.Join(t.TempDir(), "interface-only")
-		if _, err := BuildFileWithStatsOpt(
-			filepath.Join(root, "examples", "microservices", name),
-			outPath,
-			"linux-x64",
-			BuildOptions{Jobs: 4, InterfaceOnly: true},
-		); err != nil {
-			t.Fatalf("%s interface-only build: %v", name, err)
-		}
+		runExample("interface-only", name, func(t *testing.T) {
+			outPath := filepath.Join(t.TempDir(), "interface-only")
+			if _, err := BuildFileWithStatsOpt(
+				filepath.Join(root, "examples", "microservices", name),
+				outPath,
+				"linux-x64",
+				BuildOptions{Jobs: 4, InterfaceOnly: true},
+			); err != nil {
+				t.Fatalf("%s interface-only build: %v", name, err)
+			}
+		})
 	}
 	for _, name := range []string{
 		filepath.FromSlash("parallel/task_core/parallel_selfhost_deadline_service.tetra"),
 	} {
-		stdout, exitCode := buildAndRunFileWithOptions(
-			t,
-			filepath.Join(root, "examples", "microservices", name),
-			BuildOptions{Runtime: RuntimeSelfHost},
-		)
-		if stdout != "" {
-			t.Fatalf("%s stdout mismatch: %q", name, stdout)
-		}
-		if exitCode != 0 {
-			t.Fatalf("%s exit code mismatch: %d", name, exitCode)
-		}
+		runExample("self-host", name, func(t *testing.T) {
+			stdout, exitCode := buildAndRunFileWithOptions(
+				t,
+				filepath.Join(root, "examples", "microservices", name),
+				BuildOptions{Runtime: RuntimeSelfHost},
+			)
+			if stdout != "" {
+				t.Fatalf("%s stdout mismatch: %q", name, stdout)
+			}
+			if exitCode != 0 {
+				t.Fatalf("%s exit code mismatch: %d", name, exitCode)
+			}
+		})
 	}
 
 	bugLedgerRel := filepath.Join("docs", "project", "issues", "tetra-bugs-fixed-ledger.md")

@@ -130,113 +130,110 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1Options(t *testing.T) {
 
 func TestLoopCurrentOwnerNativeSourceIRPermitV1Mutations(t *testing.T) {
 	foreign := loopCurrentOwnerNativePermitForTestV1(t)
+	// A copied permit fails its identity check before any mutation is examined.
+	// Reuse the issued permit and restore each edit on subtest exit.
+	permit := loopCurrentOwnerNativePermitForTestV1(t)
 	for _, test := range []struct {
 		name string
-		edit func(*loopCurrentOwnerNativeSourceIRPermitV1)
+		edit func(*loopCurrentOwnerNativeSourceIRPermitV1) func()
 	}{
-		{
-			"checked-pointer",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.build.checked = foreign.build.checked },
-		},
-		{
-			"world-pointer",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.build.world = foreign.build.world },
-		},
-		{"state-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.state = foreign.state }},
-		{
-			"lowering-pointer",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.lowering = foreign.lowering },
-		},
-		{"final-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.final = foreign.final }},
-		{
-			"source-bytes",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.build.world.Files[0].Src[0] ^= 1 },
-		},
-		{
-			"source-ast",
-			func(
-				p *loopCurrentOwnerNativeSourceIRPermitV1,
-			) {
-				p.build.world.Files[0].Funcs[0].Name += "_changed"
-			},
-		},
-		{
-			"world-root",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.build.world.Root += "_changed" },
-		},
-		{
-			"checked-local-slots",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.build.checked.Funcs[0].LocalSlots++ },
-		},
-		{
-			"checked-types",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.build.checked.Types["forged"] = nil },
-		},
-		{"snapshot-source", func(p *loopCurrentOwnerNativeSourceIRPermitV1) {
-			p.build.explicitIslandStaticSourceSnapshot.files[0].src[0] ^= 1
+		{"checked-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.build.checked, foreign.build.checked)
 		}},
-		{"snapshot-core", func(p *loopCurrentOwnerNativeSourceIRPermitV1) {
-			copy := *p.build.explicitIslandStaticSourceSnapshot.closedIslandSourceSnapshotV2
-			p.build.explicitIslandStaticSourceSnapshot.closedIslandSourceSnapshotV2 = &copy
+		{"world-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.build.world, foreign.build.world)
 		}},
-		{
-			"options",
-			func(
-				p *loopCurrentOwnerNativeSourceIRPermitV1,
-			) {
-				p.options.IslandsDebug = !p.options.IslandsDebug
-			},
-		},
-		{"option-wire", func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.optionWire[0] ^= 1 }},
-		{
-			"selection",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.selection = buildnative.CodegenSelection{} },
-		},
-		{"target", func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.target = "linux-x86" }},
-		{
-			"evidence",
-			func(
-				p *loopCurrentOwnerNativeSourceIRPermitV1,
-			) {
-				p.lowering.Evidence.LoopCurrentOwnerPhysicalV1 = nil
-			},
-		},
-		{
-			"state-phase",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.state.Phase = memorypipeline.PhaseLowered },
-		},
-		{
-			"logical-row",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.state.Plan.LoopCurrentOwnerPhisV1 = nil },
-		},
-		{
-			"physical-row",
-			func(
-				p *loopCurrentOwnerNativeSourceIRPermitV1,
-			) {
-				p.state.Plan.LoopCurrentOwnerPhysicalV1 = nil
-			},
-		},
-		{"plir", func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.state.PLIR.Funcs = nil }},
-		{
-			"main-index",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.lowering.Program.MainIndex = -1 },
-		},
-		{"ordinary-main-body", func(p *loopCurrentOwnerNativeSourceIRPermitV1) {
-			p.lowering.Program.Funcs[p.lowering.Program.MainIndex].Instrs[0].Imm++
+		{"state-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.state, foreign.state)
 		}},
-		{
-			"function-order",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { slices.Reverse(p.lowering.Program.Funcs) },
-		},
-		{
-			"module-identity",
-			func(p *loopCurrentOwnerNativeSourceIRPermitV1) { p.modules[0] += "_changed" },
-		},
+		{"lowering-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.lowering, foreign.lowering)
+		}},
+		{"final-pointer", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.final, foreign.final)
+		}},
+		{"source-bytes", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			slot := &p.build.world.Files[0].Src[0]
+			return setForTestV1(slot, *slot^1)
+		}},
+		{"source-ast", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			slot := &p.build.world.Files[0].Funcs[0].Name
+			return setForTestV1(slot, *slot+"_changed")
+		}},
+		{"world-root", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.build.world.Root, p.build.world.Root+"_changed")
+		}},
+		{"checked-local-slots", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			slot := &p.build.checked.Funcs[0].LocalSlots
+			return setForTestV1(slot, *slot+1)
+		}},
+		{"checked-types", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			types := p.build.checked.Types
+			old, existed := types["forged"]
+			types["forged"] = nil
+			return func() {
+				if existed {
+					types["forged"] = old
+				} else {
+					delete(types, "forged")
+				}
+			}
+		}},
+		{"snapshot-source", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			slot := &p.build.explicitIslandStaticSourceSnapshot.files[0].src[0]
+			return setForTestV1(slot, *slot^1)
+		}},
+		{"snapshot-core", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			slot := &p.build.explicitIslandStaticSourceSnapshot.closedIslandSourceSnapshotV2
+			copy := **slot
+			return setForTestV1(slot, &copy)
+		}},
+		{"options", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.options.IslandsDebug, !p.options.IslandsDebug)
+		}},
+		{"option-wire", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.optionWire[0], p.optionWire[0]^1)
+		}},
+		{"selection", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.selection, buildnative.CodegenSelection{})
+		}},
+		{"target", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.target, "linux-x86")
+		}},
+		{"evidence", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.lowering.Evidence.LoopCurrentOwnerPhysicalV1, nil)
+		}},
+		{"state-phase", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.state.Phase, memorypipeline.PhaseLowered)
+		}},
+		{"logical-row", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.state.Plan.LoopCurrentOwnerPhisV1, nil)
+		}},
+		{"physical-row", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.state.Plan.LoopCurrentOwnerPhysicalV1, nil)
+		}},
+		{"plir", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.state.PLIR.Funcs, nil)
+		}},
+		{"main-index", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.lowering.Program.MainIndex, -1)
+		}},
+		{"ordinary-main-body", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			program := p.lowering.Program
+			slot := &program.Funcs[program.MainIndex].Instrs[0].Imm
+			return setForTestV1(slot, *slot+1)
+		}},
+		{"function-order", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			funcs := p.lowering.Program.Funcs
+			slices.Reverse(funcs)
+			return func() { slices.Reverse(funcs) }
+		}},
+		{"module-identity", func(p *loopCurrentOwnerNativeSourceIRPermitV1) func() {
+			return setForTestV1(&p.modules[0], p.modules[0]+"_changed")
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			permit := loopCurrentOwnerNativePermitForTestV1(t)
-			test.edit(permit)
+			defer test.edit(permit)()
 			if err := permit.verifySourceIRV1(); err == nil {
 				t.Fatal("mutated source/IR permit was accepted")
 			}
@@ -248,6 +245,9 @@ func TestLoopCurrentOwnerNativeSourceIRPermitV1Mutations(t *testing.T) {
 				t.Fatalf("mutated permit supplied a cache decision: allowed=%v error=%v", allowed, err)
 			}
 		})
+	}
+	if err := permit.verifySourceIRV1(); err != nil {
+		t.Fatalf("a mutation left the shared permit changed: %v", err)
 	}
 	if err := foreign.verifySourceIRV1(); err != nil {
 		t.Fatalf("another transaction changed: %v", err)

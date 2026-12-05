@@ -114,9 +114,6 @@ func (result *loopCurrentOwnerNativeSourceObjectsV1) verifyRetainedSourceObjects
 		!reflect.DeepEqual(result.sources, result.origin.sources) {
 		return fmt.Errorf("compiler: loop current owner source-object origin changed")
 	}
-	if err := result.permit.verifySourceIRV1(); err != nil {
-		return err
-	}
 	if !slices.Equal(result.plan.Modules, result.permit.modules) ||
 		len(result.plan.ToCompile) != len(result.plan.Modules) ||
 		len(result.stats.CacheHits) != 0 ||
@@ -152,6 +149,9 @@ func (result *loopCurrentOwnerNativeSourceObjectsV1) verifyRetainedSourceObjects
 	}
 	if !reflect.DeepEqual(sources, result.origin.sources) {
 		return fmt.Errorf("compiler: loop current owner retained source prefix changed")
+	}
+	if err := result.permit.verifySourceIRV1(); err != nil {
+		return err
 	}
 	return validateAutoIslandClosedSourceObjectClosureV2(objects, result.permit.options.IslandsDebug)
 }
