@@ -147,7 +147,8 @@ func nativeEffect(instr *ir.IRInstr) NativeEffect {
 		ir.IRCmpEqI64, ir.IRCmpLtI64, ir.IRCmpGtI64, ir.IRCmpLeI64, ir.IRCmpGeI64, ir.IRCmpNeI64,
 		ir.IRCmpEqU32, ir.IRCmpLtU32, ir.IRCmpGtU32, ir.IRCmpLeU32, ir.IRCmpGeU32, ir.IRCmpNeU32,
 		ir.IRTestBitI64, ir.IRI64FromI32, ir.IRI64FromU32,
-		ir.IRI32FromI64Optional, ir.IRI32FromU32Optional, ir.IRU32FromI32Optional, ir.IRU32FromI64Optional,
+		ir.IRI32FromI64Optional, ir.IRI32FromU32Optional,
+		ir.IRU32FromI32Optional, ir.IRU32FromI64Optional,
 		ir.IRCapIO, ir.IRCapMem, ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero, ir.IRReturn:
 		return EffectNone
 	default:
@@ -246,7 +247,8 @@ func VerifyNative(fn *NativeFunction) error {
 			}
 		}
 		for _, edge := range b.Edges {
-			if edge.To < 0 || edge.To >= len(fn.Blocks) || len(edge.Args) != len(fn.Blocks[edge.To].Inputs) ||
+			if edge.To < 0 || edge.To >= len(fn.Blocks) ||
+				len(edge.Args) != len(fn.Blocks[edge.To].Inputs) ||
 				edge.Memory != memory {
 				return fmt.Errorf("%s: invalid SSA edge from block %d", fn.Source.Body.Name, i)
 			}

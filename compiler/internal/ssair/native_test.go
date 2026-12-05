@@ -52,7 +52,8 @@ func TestNativeSSAKeepsVolatileAtomicAndBarrierInOrder(t *testing.T) {
 	}
 	fn := NativeFromPLIR(program)
 	b := &fn.Blocks[0]
-	read, store, fence, load := b.Instructions[2], b.Instructions[3], b.Instructions[4], b.Instructions[7]
+	read, store := b.Instructions[2], b.Instructions[3]
+	fence, load := b.Instructions[4], b.Instructions[7]
 	if read.Effect != EffectVolatile || fence.Effect != EffectBarrier || load.Effect != EffectAtomic ||
 		read.MemoryIn != b.Memory || store.MemoryIn != read.MemoryOut ||
 		fence.MemoryIn != store.MemoryOut || load.MemoryIn != fence.MemoryOut {
@@ -68,7 +69,9 @@ func TestNativeSSAKeepsVolatileAtomicAndBarrierInOrder(t *testing.T) {
 }
 
 func TestPLIRTypePreservesSourceAggregates(t *testing.T) {
-	for _, name := range []string{"i8", "u64", "f32", "f64", "char", "pkg.Record", "[]u16", "[8]u8", "?f64"} {
+	for _, name := range []string{
+		"i8", "u64", "f32", "f64", "char", "pkg.Record", "[]u16", "[8]u8", "?f64",
+	} {
 		if got := typeFromProgramIR(name); got != Type(name) {
 			t.Errorf("type %s mapped to %s", name, got)
 		}

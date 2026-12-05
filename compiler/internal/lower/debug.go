@@ -16,7 +16,9 @@ func debugPosition(at frontend.Position) debuginfo.Position {
 
 // fn already uses the physical frame slots, including any hidden ABI fields
 // inserted before source parameters or locals.
-func functionDebugSource(fn semantics.CheckedFunc, types map[string]*semantics.TypeInfo) *debuginfo.Source {
+func functionDebugSource(
+	fn semantics.CheckedFunc, types map[string]*semantics.TypeInfo,
+) *debuginfo.Source {
 	if fn.Decl.Synthetic || fn.Decl.Pos.File == "" || fn.Decl.Pos.Line < 1 {
 		return nil
 	}
@@ -124,7 +126,9 @@ func (t debugTypeTable) describe(name string, raw bool) *debuginfo.Type {
 				ft = &debuginfo.Type{Name: "*" + info.ElemType, Bytes: 8, Encoding: debuginfo.Pointer,
 					Element: t.describe(info.ElemType, true)}
 			}
-			typ.Fields = append(typ.Fields, debuginfo.Field{Name: field.Name, Type: ft, Offset: field.Offset * 8})
+			typ.Fields = append(typ.Fields, debuginfo.Field{
+				Name: field.Name, Type: ft, Offset: field.Offset * 8,
+			})
 		}
 		if info.Kind == semantics.TypeOptional {
 			typ.Fields = append(typ.Fields,

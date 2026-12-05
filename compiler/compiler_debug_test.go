@@ -72,7 +72,9 @@ func main() -> Int:
 
 func checkNativeDebugImage(t *testing.T, file *elf.File) {
 	t.Helper()
-	for _, name := range []string{".symtab", ".strtab", ".eh_frame", ".debug_info", ".debug_abbrev", ".debug_line"} {
+	for _, name := range []string{
+		".symtab", ".strtab", ".eh_frame", ".debug_info", ".debug_abbrev", ".debug_line",
+	} {
 		if section := file.Section(name); section == nil || section.Size == 0 {
 			t.Fatalf("missing populated %s", name)
 		}

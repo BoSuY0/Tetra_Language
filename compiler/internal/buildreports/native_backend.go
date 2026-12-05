@@ -12,7 +12,9 @@ import (
 	"tetra_language/compiler/internal/machine"
 )
 
-func buildMachineBackendFunctionReports(target string, program *ir.IRProgram) []MachineBackendFunctionReport {
+func buildMachineBackendFunctionReports(
+	target string, program *ir.IRProgram,
+) []MachineBackendFunctionReport {
 	report := make([]MachineBackendFunctionReport, 0, len(program.Funcs))
 	for _, fn := range program.Funcs {
 		if islandv2.ValidateCodegenTarget(target, []ir.IRFunc{fn}) != nil ||
@@ -71,7 +73,8 @@ func buildMachineBackendFunctionReports(target string, program *ir.IRProgram) []
 		report = append(report, MachineBackendFunctionReport{
 			Function: fn.Name, Path: "machine-ir-linear-scan", SSAPath: "native-ssa",
 			SSAVerified: true, InstructionSelection: selections, Dump: dump.String(),
-			Liveness: trace.Liveness, Intervals: trace.Intervals, Allocation: assignments, SpillSlots: allocation.SpillSlots,
+			Liveness: trace.Liveness, Intervals: trace.Intervals,
+			Allocation: assignments, SpillSlots: allocation.SpillSlots,
 			Validation: MachineValidationReport{
 				MachineVerifier: "pass", AllocationVerifier: "pass",
 				SpillReload: spillStatus, CallClobbers: clobberStatus,

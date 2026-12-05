@@ -553,6 +553,14 @@ func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) 
 		return pop, push, true
 	}
 	switch instr.Kind {
+	case ir.IRScalar, ir.IRTestBitI64, ir.IRConstI64, ir.IRConstU32,
+		ir.IRAddI64, ir.IRSubI64, ir.IRNegI64, ir.IRMulI64, ir.IRDivI64, ir.IRModI64,
+		ir.IRCmpLtI64, ir.IRCmpGtI64, ir.IRCmpGeI64, ir.IRCmpLeI64, ir.IRCmpNeI64,
+		ir.IRAddU32, ir.IRSubU32, ir.IRMulU32, ir.IRDivU32, ir.IRModU32,
+		ir.IRCmpEqU32, ir.IRCmpLtU32, ir.IRCmpGtU32, ir.IRCmpGeU32, ir.IRCmpLeU32, ir.IRCmpNeU32,
+		ir.IRI64FromI32, ir.IRI64FromU32, ir.IRI32FromI64Optional, ir.IRI32FromU32Optional,
+		ir.IRU32FromI32Optional, ir.IRU32FromI64Optional:
+		return ir.StackEffect(instr)
 	case ir.IRWrite:
 		return 2, 0, true
 	case ir.IRStrLit:

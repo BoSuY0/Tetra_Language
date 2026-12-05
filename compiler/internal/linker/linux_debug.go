@@ -11,7 +11,9 @@ import (
 	"tetra_language/compiler/internal/linker/linkcore"
 )
 
-func linkLinuxDebug(objects []*tobj.Object, res *linkcore.Result, main string) (*elf.DebugInfo, error) {
+func linkLinuxDebug(
+	objects []*tobj.Object, res *linkcore.Result, main string,
+) (*elf.DebugInfo, error) {
 	var debug elf.DebugInfo
 	sizes := make(map[int]int)
 	for _, obj := range objects {

@@ -24615,11 +24615,14 @@ func allocationLoopBenchmarkIRFuncForReport() ir.IRFunc {
 func assertNativeBackendCoverage(t *testing.T, report backendReport) {
 	t.Helper()
 	if len(report.Functions) == 0 || len(report.MachineFunctions) != len(report.Functions) {
-		t.Fatalf("backend report has %d functions and %d allocations", len(report.Functions), len(report.MachineFunctions))
+		t.Fatalf("backend report has %d functions and %d allocations",
+			len(report.Functions), len(report.MachineFunctions))
 	}
 	rows := backendRowsByFunction(report.Functions)
 	for _, row := range report.MachineFunctions {
-		assertBackendCoverageRow(t, rows[row.Function], "register", "register_path", "machine_ir_linear_scan")
+		assertBackendCoverageRow(
+			t, rows[row.Function], "register", "register_path", "machine_ir_linear_scan",
+		)
 		if row.Path != "machine-ir-linear-scan" || !row.SSAVerified ||
 			len(row.Intervals) != len(row.Allocation.Assignments)+len(row.Allocation.Spills) {
 			t.Fatalf("missing validated allocation for %s: %+v", row.Function, row)

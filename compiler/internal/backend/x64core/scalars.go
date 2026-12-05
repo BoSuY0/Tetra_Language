@@ -191,6 +191,10 @@ func emitPopulationCount(e *x64.Emitter, kind scalar.Kind) error {
 }
 
 func emitScalarSet(e *x64.Emitter, op ir.ScalarOp, signed bool) {
+	e.Emit(0x0f, scalarCondition(op, signed), 0xc0) // setcc al
+}
+
+func scalarCondition(op ir.ScalarOp, signed bool) byte {
 	unsignedCode := [...]byte{
 		ir.ScalarEq: 0x94, ir.ScalarNe: 0x95, ir.ScalarLt: 0x92,
 		ir.ScalarLe: 0x96, ir.ScalarGt: 0x97, ir.ScalarGe: 0x93,
@@ -199,11 +203,10 @@ func emitScalarSet(e *x64.Emitter, op ir.ScalarOp, signed bool) {
 		ir.ScalarEq: 0x94, ir.ScalarNe: 0x95, ir.ScalarLt: 0x9c,
 		ir.ScalarLe: 0x9e, ir.ScalarGt: 0x9f, ir.ScalarGe: 0x9d,
 	}
-	code := unsignedCode[op]
 	if signed {
-		code = signedCode[op]
+		return signedCode[op]
 	}
-	e.Emit(0x0f, code, 0xc0) // setcc al
+	return unsignedCode[op]
 }
 
 func scalarFloatPrefix(kind scalar.Kind) byte {

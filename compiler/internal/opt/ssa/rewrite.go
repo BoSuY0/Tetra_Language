@@ -71,24 +71,26 @@ func preferHotLocals(fn *ssair.NativeFunction, limit int) {
 		return
 	}
 	counts := make(map[int]int)
-	loop := make([]bool, len(fn.Blocks))
+	depthChange := make([]int, len(fn.Blocks)+1)
 	for i, block := range fn.Blocks {
 		for _, edge := range block.Edges {
 			if edge.To <= i {
-				for j := edge.To; j <= i; j++ {
-					loop[j] = true
-				}
+				depthChange[edge.To]++
+				depthChange[i+1]--
 			}
 		}
 	}
+	depth := 0
 	for i, block := range fn.Blocks {
-		if !loop[i] {
+		depth += depthChange[i]
+		if depth == 0 {
 			continue
 		}
+		weight := 1 << min(depth, 5)
 		for j := range block.Instructions {
 			in := fn.Encoding(&block.Instructions[j])
 			if (in.Kind == ir.IRLoadLocal || in.Kind == ir.IRStoreLocal) && private[in.Local] != -2 {
-				counts[in.Local]++
+				counts[in.Local] += weight
 			}
 		}
 	}
@@ -391,9 +393,13 @@ func reduceStrength(fn *ssair.NativeFunction) {
 	}
 }
 
-func constantAt(source int, in *ir.IRInstr, result ssair.NativeValue, v uint64) ssair.NativeInstruction {
+func constantAt(
+	source int, in *ir.IRInstr, result ssair.NativeValue, v uint64,
+) ssair.NativeInstruction {
 	mov := ir.IRInstr{Kind: ir.IRConstI64, Imm64: v, Pos: in.Pos}
-	return ssair.NativeInstruction{Source: source, Replacement: &mov, Defs: []ssair.NativeValue{result}}
+	return ssair.NativeInstruction{
+		Source: source, Replacement: &mov, Defs: []ssair.NativeValue{result},
+	}
 }
 
 func markSelfTailCalls(fn *ssair.NativeFunction) {

@@ -2836,10 +2836,12 @@ func verifyProofWiring(
 				edgeUse := operation.Kind == OpForSlice && guard.OpID == use.OpID &&
 					guard.Block == use.Block && dominators.dominates(operation.Block, use.Block)
 				if operation.Block != "" && operation.Block != use.Block && !edgeUse {
-					return nil, fmt.Errorf("plir verifier: %s proof use %q is in the wrong block", fn.Name, use.ProofID)
+					return nil, fmt.Errorf("plir verifier: %s proof use %q is in the wrong block",
+						fn.Name, use.ProofID)
 				}
 				if guardAt, ok := ops[guard.OpID]; ok && fn.Ops[guardAt].Block == use.Block && guardAt > at {
-					return nil, fmt.Errorf("plir verifier: %s proof use %q precedes its guard", fn.Name, use.ProofID)
+					return nil, fmt.Errorf("plir verifier: %s proof use %q precedes its guard",
+						fn.Name, use.ProofID)
 				}
 			}
 		}

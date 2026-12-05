@@ -14,12 +14,17 @@ type debugSections struct {
 }
 
 func newDebugSections(data []byte, base int) debugSections {
-	return debugSections{base: base, data: data, headers: []elf64SectionHeaderV1{{}}, names: []string{""}}
+	return debugSections{
+		base: base, data: data, headers: []elf64SectionHeaderV1{{}}, names: []string{""},
+	}
 }
 
-func (s *debugSections) add(name string, typ standard.SectionType, flags standard.SectionFlag, off, size, align int) uint32 {
+func (s *debugSections) add(
+	name string, typ standard.SectionType, flags standard.SectionFlag, off, size, align int,
+) uint32 {
 	h := elf64SectionHeaderV1{
-		Type: uint32(typ), Flags: uint64(flags), Offset: uint64(off), Size: uint64(size), Alignment: uint64(align),
+		Type: uint32(typ), Flags: uint64(flags), Offset: uint64(off),
+		Size: uint64(size), Alignment: uint64(align),
 	}
 	if flags&standard.SHF_ALLOC != 0 {
 		h.Address = uint64(s.base + off)
@@ -30,7 +35,9 @@ func (s *debugSections) add(name string, typ standard.SectionType, flags standar
 	return idx
 }
 
-func (s *debugSections) append(name string, typ standard.SectionType, align int, bytes []byte) uint32 {
+func (s *debugSections) append(
+	name string, typ standard.SectionType, align int, bytes []byte,
+) uint32 {
 	s.data = appendELFAlignmentV1(s.data, align)
 	idx := s.add(name, typ, 0, len(s.data), len(bytes), align)
 	s.data = append(s.data, bytes...)
@@ -115,17 +122,26 @@ func appendELFDebug(
 	return s.finish()
 }
 
-func (s *debugSections) addDynamicSections(layout linuxX64DynamicLayout, codeSize, imports, dynstr int) {
+func (s *debugSections) addDynamicSections(
+	layout linuxX64DynamicLayout, codeSize, imports, dynstr int,
+) {
 	const alloc, exec, write = standard.SHF_ALLOC, standard.SHF_EXECINSTR, standard.SHF_WRITE
-	s.add(".interp", standard.SHT_PROGBITS, alloc, linuxX64DynamicHeaderBytes, len(linuxX64Interpreter), 1)
-	s.add(".plt", standard.SHT_PROGBITS, alloc|exec, layout.codeOffset+codeSize, (imports+1)*linuxX64PLTEntryBytes, 1)
-	got := s.add(".got.plt", standard.SHT_PROGBITS, alloc|write, layout.dataOffset+layout.gotOffset, (imports+3)*8, 8)
-	str := s.add(".dynstr", standard.SHT_STRTAB, alloc, layout.dataOffset+layout.dynstrOffset, dynstr, 1)
-	sym := s.add(".dynsym", standard.SHT_DYNSYM, alloc, layout.dataOffset+layout.dynsymOffset, (imports+1)*24, 8)
+	s.add(".interp", standard.SHT_PROGBITS, alloc,
+		linuxX64DynamicHeaderBytes, len(linuxX64Interpreter), 1)
+	s.add(".plt", standard.SHT_PROGBITS, alloc|exec,
+		layout.codeOffset+codeSize, (imports+1)*linuxX64PLTEntryBytes, 1)
+	got := s.add(".got.plt", standard.SHT_PROGBITS, alloc|write,
+		layout.dataOffset+layout.gotOffset, (imports+3)*8, 8)
+	str := s.add(".dynstr", standard.SHT_STRTAB, alloc,
+		layout.dataOffset+layout.dynstrOffset, dynstr, 1)
+	sym := s.add(".dynsym", standard.SHT_DYNSYM, alloc,
+		layout.dataOffset+layout.dynsymOffset, (imports+1)*24, 8)
 	rela := s.add(".rela.plt", standard.SHT_RELA, alloc|standard.SHF_INFO_LINK,
 		layout.dataOffset+layout.relaOffset, imports*24, 8)
-	hash := s.add(".hash", standard.SHT_HASH, alloc, layout.dataOffset+layout.hashOffset, (imports+5)*4, 4)
-	dyn := s.add(".dynamic", standard.SHT_DYNAMIC, alloc|write, layout.dataOffset+layout.dynamicOffset, layout.dynamicSize, 8)
+	hash := s.add(".hash", standard.SHT_HASH, alloc,
+		layout.dataOffset+layout.hashOffset, (imports+5)*4, 4)
+	dyn := s.add(".dynamic", standard.SHT_DYNAMIC, alloc|write,
+		layout.dataOffset+layout.dynamicOffset, layout.dynamicSize, 8)
 	s.headers[sym].Link, s.headers[sym].Info, s.headers[sym].EntrySize = str, 1, 24
 	s.headers[rela].Link, s.headers[rela].Info, s.headers[rela].EntrySize = sym, got, 24
 	s.headers[hash].Link, s.headers[hash].EntrySize = sym, 4

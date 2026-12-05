@@ -1028,7 +1028,8 @@ func resolveExecutableBuildTarget(
 			"debug info requires a Linux x64 executable built with the internal linker",
 		)
 	}
-	if opt.Optimization.Effective(opt.ReleaseOptimize) != OptimizeNone && !tgt.SupportsReleaseOptimize {
+	if opt.Optimization.Effective(opt.ReleaseOptimize) != OptimizeNone &&
+		!tgt.SupportsReleaseOptimize {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"target does not support release optimization: %s",
 			tgt.Triple,
@@ -2171,10 +2172,12 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	if err != nil {
 		return nil, nil, err
 	}
-	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() &&
-		(target == "linux-x64" || target == "macos-x64" || target == "windows-x64" || target == "linux-x32") {
-		validation.BindNativeBounds(result.Program, state.PLIR, bounds)
-		bindNativeNoAlias(checked, state.PLIR, result.Program)
+	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() {
+		switch target {
+		case "linux-x64", "macos-x64", "windows-x64", "linux-x32":
+			validation.BindNativeBounds(result.Program, state.PLIR, bounds)
+			bindNativeNoAlias(checked, state.PLIR, result.Program)
+		}
 	}
 	return result, cache, nil
 }

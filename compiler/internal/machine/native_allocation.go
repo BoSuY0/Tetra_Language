@@ -6,12 +6,14 @@ import (
 	"sort"
 	"strconv"
 
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/ssair"
 )
 
 type NativeRegisterSet struct {
-	GPR, XMM []PhysReg
-	Volatile []PhysReg
+	GPR, XMM               []PhysReg
+	Volatile               []PhysReg
+	RematerializeConstants bool
 }
 
 type NativeHome struct {
@@ -21,6 +23,7 @@ type NativeHome struct {
 
 type NativeAllocation struct {
 	Homes      []NativeHome
+	Immediates map[ssair.NativeValue]uint64
 	SpillSlots int
 	PhiSlots   int
 	Saved      []PhysReg
@@ -42,10 +45,30 @@ func AllocateNative(
 	trace *NativeAllocationTrace,
 ) (NativeAllocation, error) {
 	out := NativeAllocation{Homes: make([]NativeHome, len(fn.Types))}
+	if registers.RematerializeConstants {
+		for _, op := range fn.Ops {
+			var bits uint64
+			switch op.Encoding.Kind {
+			case ir.IRConstI32:
+				bits = uint64(uint32(op.Encoding.Imm))
+			case ir.IRConstI64, ir.IRConstU32:
+				bits = op.Encoding.Imm64
+			default:
+				continue
+			}
+			if out.Immediates == nil {
+				out.Immediates = make(map[ssair.NativeValue]uint64)
+			}
+			out.Immediates[op.Defs[0]] = bits
+		}
+	}
 	names := make([]VReg, len(fn.Types))
 	intervals := make([]Interval, len(fn.Types))
 	defBlock := make([]int, len(fn.Types))
 	touch := func(v ssair.NativeValue, pos int) {
+		if _, ok := out.Immediates[v]; ok {
+			return
+		}
 		interval := &intervals[v]
 		if interval.Reg == "" {
 			names[v] = VReg(strconv.Itoa(int(v)))

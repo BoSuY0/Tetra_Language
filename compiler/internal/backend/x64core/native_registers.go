@@ -1,7 +1,6 @@
 package x64core
 
 import (
-	"encoding/binary"
 	"fmt"
 
 	"tetra_language/compiler/internal/backend/x64"
@@ -12,6 +11,7 @@ import (
 	ssapass "tetra_language/compiler/internal/opt/ssa"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/scalar"
 	"tetra_language/compiler/internal/ssair"
 )
 
@@ -34,7 +34,9 @@ func prepareNative(
 		return machine.NativeFunction{}, machine.NativeAllocation{}, err
 	}
 	body := machine.NativeFromSSA(ssa)
-	allocation, err := machine.AllocateNative(&body, nativeRegisters, nativeClobbers, trace)
+	regs := nativeRegisters
+	regs.RematerializeConstants = opt.Level.Effective(false).ReleasePasses()
+	allocation, err := machine.AllocateNative(&body, regs, nativeClobbers, trace)
 	return body, allocation, err
 }
 
@@ -67,8 +69,10 @@ type nativeFrame struct {
 	e *x64.Emitter
 	a machine.NativeAllocation
 	// base is the size of the ordinary frame, in slots.
-	base int
-	fast bool
+	base         int
+	fast         bool
+	useCount     []uint8
+	localAliases map[ssair.NativeValue]byte
 }
 
 func (f *nativeFrame) slots() int {
@@ -173,6 +177,14 @@ func emitNativeMove(e *x64.Emitter, dst, src byte) {
 }
 
 func (f *nativeFrame) read(v ssair.NativeValue, dst byte) {
+	if reg, ok := f.localAliases[v]; ok {
+		emitNativeMove(f.e, dst, reg)
+		return
+	}
+	if immediate, ok := f.a.Immediates[v]; ok {
+		emitRegisterConstant(f.e, dst, immediate)
+		return
+	}
 	home := f.a.Homes[v]
 	switch xmm, float := nativeXMM(home.Register); {
 	case home.Register == "":
@@ -198,9 +210,7 @@ func (f *nativeFrame) write(v ssair.NativeValue, src byte) {
 
 func (f *nativeFrame) pushArgs(op *machine.NativeInstruction) {
 	for _, v := range op.Uses {
-		home := f.a.Homes[v]
-		if _, float := nativeXMM(home.Register); !float && home.Register != "" {
-			reg := nativeRegCode(home.Register)
+		if reg := f.gprHome(v); reg != nativeRAX {
 			if reg >= 8 {
 				f.e.Emit(0x41)
 			}
@@ -214,7 +224,8 @@ func (f *nativeFrame) pushArgs(op *machine.NativeInstruction) {
 
 func (f *nativeFrame) popResults(op *machine.NativeInstruction, depth int) error {
 	if depth != len(op.Defs) {
-		return fmt.Errorf("x64 macro for opcode %d returned %d slots, want %d", op.Encoding.Kind, depth, len(op.Defs))
+		return fmt.Errorf("x64 macro for opcode %d returned %d slots, want %d",
+			op.Encoding.Kind, depth, len(op.Defs))
 	}
 	for i := len(op.Defs) - 1; i >= 0; i-- {
 		f.e.PopRax()
@@ -226,7 +237,8 @@ func (f *nativeFrame) popResults(op *machine.NativeInstruction, depth int) error
 func nativeClobbers(op *machine.NativeInstruction) bool {
 	switch op.Encoding.Kind {
 	case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero, ir.IRConstI32, ir.IRConstI64,
-		ir.IRConstU32, ir.IRLoadLocal, ir.IRStoreLocal, ir.IRLocalAddr, ir.IRScalar:
+		ir.IRConstU32, ir.IRLoadLocal, ir.IRStoreLocal, ir.IRLocalAddr, ir.IRScalar,
+		ir.IRI64FromI32, ir.IRI64FromU32:
 		return false
 	default:
 		if _, _, _, ok := nativeIndexOp(op.Encoding.Kind); ok {
@@ -241,8 +253,9 @@ func (f *nativeFrame) emitPrivateCall(
 	op *machine.NativeInstruction, abi x64abi.ABI, patches *[]x64obj.CallPatch,
 ) bool {
 	instr := op.Encoding
-	if instr.Kind != ir.IRCall || instr.Name == "" || instr.CABI != nil || instr.SurfaceTextIntrinsicV1 != nil ||
-		instr.Name == runtimeabi.ScalarTrapSymbolV1 || instr.Name == runtimeabi.SurfaceTextPrivateCallSymbolV1 {
+	if instr.Kind != ir.IRCall || instr.Name == "" || instr.CABI != nil ||
+		instr.SurfaceTextIntrinsicV1 != nil || instr.Name == runtimeabi.ScalarTrapSymbolV1 ||
+		instr.Name == runtimeabi.SurfaceTextPrivateCallSymbolV1 {
 		return false
 	}
 	kind, _, known := scalarCallABIFromBackendABI(abi)
@@ -267,7 +280,7 @@ func (f *nativeFrame) emitPrivateCall(
 
 func (f *nativeFrame) emitDirect(
 	op *machine.NativeInstruction, localOffset func(int) (int32, error), trap emitScalarTrapV1Func,
-	boundsTrap func() error,
+	boundsTrap func(int),
 ) (bool, error) {
 	e, instr := f.e, op.Encoding
 	if scale, store, checked, ok := nativeIndexOp(instr.Kind); ok {
@@ -283,6 +296,9 @@ func (f *nativeFrame) emitDirect(
 		case ir.IRLocalAddr:
 			emitNativeRBP(e, 0x8d, nativeRAX, off)
 		case ir.IRLoadLocal:
+			if _, ok := f.localAliases[op.Defs[0]]; ok {
+				return true, nil
+			}
 			if reg := f.a.LocalHomes[instr.Local]; reg != "" {
 				f.write(op.Defs[0], nativeRegCode(reg))
 				return true, nil
@@ -305,20 +321,15 @@ func (f *nativeFrame) emitDirect(
 			return true, nil
 		}
 	case ir.IRConstI32, ir.IRConstU32, ir.IRConstI64:
-		reg := f.gprHome(op.Defs[0])
-		if instr.Kind == ir.IRConstI64 && instr.Imm64 > uint64(^uint32(0)) {
-			e.Emit(0x48|reg>>3, 0xb8|reg&7)
-			e.Buf = binary.LittleEndian.AppendUint64(e.Buf, instr.Imm64)
-		} else {
-			value := uint32(instr.Imm64)
-			if instr.Kind == ir.IRConstI32 {
-				value = uint32(instr.Imm)
-			}
-			if reg >= 8 {
-				e.Emit(0x41)
-			}
-			e.Emit(0xb8|reg&7, byte(value), byte(value>>8), byte(value>>16), byte(value>>24))
+		if _, ok := f.a.Immediates[op.Defs[0]]; ok {
+			return true, nil
 		}
+		reg := f.gprHome(op.Defs[0])
+		value := instr.Imm64
+		if instr.Kind == ir.IRConstI32 {
+			value = uint64(uint32(instr.Imm))
+		}
+		emitRegisterConstant(e, reg, value)
 		if reg != nativeRAX {
 			return true, nil
 		}
@@ -327,7 +338,11 @@ func (f *nativeFrame) emitDirect(
 		if err != nil {
 			return true, err
 		}
-		if f.fast && f.emitRegisterArithmetic(op, sc) {
+		if f.fast && sc.Op == ir.ScalarCast &&
+			f.emitRegisterCast(op.Uses[0], op.Defs[0], sc.Kind, sc.Other) {
+			return true, nil
+		}
+		if f.fast && f.emitRegisterArithmetic(op, sc, nativeRAX) {
 			return true, nil
 		}
 		f.read(op.Uses[0], nativeRAX)
@@ -346,11 +361,18 @@ func (f *nativeFrame) emitDirect(
 			return true, err
 		}
 	default:
+		if f.fast && (instr.Kind == ir.IRI64FromI32 || instr.Kind == ir.IRI64FromU32) {
+			kind := scalar.I32
+			if instr.Kind == ir.IRI64FromU32 {
+				kind = scalar.U32
+			}
+			return f.emitRegisterCast(op.Uses[0], op.Defs[0], kind, scalar.I64), nil
+		}
 		sc, direct := ir.LegacyIntegerOperation(instr.Kind)
 		if !direct {
 			return false, nil
 		}
-		if f.fast && f.emitRegisterArithmetic(op, sc) {
+		if f.fast && f.emitRegisterArithmetic(op, sc, nativeRAX) {
 			return true, nil
 		}
 		f.read(op.Uses[0], nativeRAX)
@@ -365,29 +387,99 @@ func (f *nativeFrame) emitDirect(
 	return true, nil
 }
 
-func (f *nativeFrame) emitRegisterArithmetic(op *machine.NativeInstruction, sc ir.ScalarInstructionInfo) bool {
-	if !sc.Kind.Integer() || sc.Kind.Bits() < 32 || len(op.Uses) != 2 {
-		return false
-	}
-	var opcode byte
-	switch sc.Op {
-	case ir.ScalarAdd:
-		opcode = 0x01
-	case ir.ScalarSub:
-		opcode = 0x29
-	case ir.ScalarMul:
-		opcode = 0xaf
-	case ir.ScalarAnd:
-		opcode = 0x21
-	case ir.ScalarOr:
-		opcode = 0x09
-	case ir.ScalarXor:
-		opcode = 0x31
-	default:
+func (f *nativeFrame) emitRegisterArithmetic(
+	op *machine.NativeInstruction, sc ir.ScalarInstructionInfo, preferred byte,
+) bool {
+	if !sc.Kind.Integer() || len(op.Uses) != 2 {
 		return false
 	}
 	left, right := op.Uses[0], op.Uses[1]
 	dst := f.gprHome(op.Defs[0])
+	if preferred != nativeRAX {
+		dst = preferred
+	}
+	finish := func(reg byte) {
+		if preferred != nativeRAX {
+			emitNativeMove(f.e, preferred, reg)
+		} else {
+			f.write(op.Defs[0], reg)
+		}
+	}
+	wide := sc.Kind.Bits() == 64
+	if sc.Op.Comparison() {
+		f.emitCompare(left, right, wide)
+		emitSetRegister(f.e, dst, scalarCondition(sc.Op, sc.Kind.Signed()))
+		finish(dst)
+		return true
+	}
+	if sc.Kind.Bits() < 32 {
+		return false
+	}
+	if sc.Op.Shift() {
+		var ext byte
+		switch sc.Op {
+		case ir.ScalarShl:
+			ext = 4
+		case ir.ScalarShr:
+			ext = 5
+			if sc.Kind.Signed() {
+				ext = 7
+			}
+		case ir.ScalarRotl:
+			ext = 0
+		case ir.ScalarRotr:
+			ext = 1
+		}
+		count, hasConstant := f.a.Immediates[right]
+		if !hasConstant {
+			f.read(right, nativeRCX)
+		}
+		f.read(left, dst)
+		emitRegPrefix(f.e, 0, dst, wide)
+		if hasConstant {
+			f.e.Emit(0xc1, 0xc0|ext<<3|dst&7, byte(count))
+		} else {
+			f.e.Emit(0xd3, 0xc0|ext<<3|dst&7)
+		}
+		finish(dst)
+		return true
+	}
+	var opcode, ext byte
+	switch sc.Op {
+	case ir.ScalarAdd:
+		opcode, ext = 0x01, 0
+	case ir.ScalarSub:
+		opcode, ext = 0x29, 5
+	case ir.ScalarMul:
+		opcode = 0xaf
+	case ir.ScalarAnd:
+		opcode, ext = 0x21, 4
+	case ir.ScalarOr:
+		opcode, ext = 0x09, 1
+	case ir.ScalarXor:
+		opcode, ext = 0x31, 6
+	default:
+		return false
+	}
+	imm, hasConstant := f.a.Immediates[right]
+	if !hasConstant && sc.Op != ir.ScalarSub {
+		if lm, ok := f.a.Immediates[left]; ok {
+			left, right = right, left
+			imm, hasConstant = lm, true
+		}
+	}
+	if hasConstant && (!wide || uint64(int64(int32(imm))) == imm) {
+		if sc.Op == ir.ScalarMul {
+			src := f.getGPR(left, nativeRAX)
+			emitRegPrefix(f.e, dst, src, wide)
+			emitImmInstruction(f.e, 0x6b, 0x69, dst&7, src, int32(imm))
+		} else {
+			f.read(left, dst)
+			emitALUImmediate(f.e, ext, dst, wide, int32(imm))
+		}
+		finish(dst)
+		return true
+	}
 	src := f.gprHome(right)
 	if dst != nativeRAX && dst == src && left != right {
 		if sc.Op == ir.ScalarSub {
@@ -406,18 +498,12 @@ func (f *nativeFrame) emitRegisterArithmetic(op *machine.NativeInstruction, sc i
 	if sc.Op == ir.ScalarMul {
 		reg, rm = dst, src
 	}
-	rex := byte(0x40) | ((reg >> 3) << 2) | (rm >> 3)
-	if sc.Kind.Bits() == 64 {
-		rex |= 8
-	}
-	if rex != 0x40 {
-		f.e.Emit(rex)
-	}
+	emitRegPrefix(f.e, reg, rm, wide)
 	if sc.Op == ir.ScalarMul {
 		f.e.Emit(0x0f)
 	}
 	f.e.Emit(opcode, 0xc0|((reg&7)<<3)|(rm&7))
-	f.write(op.Defs[0], dst)
+	finish(dst)
 	return true
 }
 
@@ -435,56 +521,93 @@ func nativeIndexOp(kind ir.IRInstrKind) (scale byte, store, checked, ok bool) {
 }
 
 func (f *nativeFrame) emitIndex(
-	op *machine.NativeInstruction, scale byte, store, checked bool, trap func() error,
+	op *machine.NativeInstruction, scale byte, store, checked bool, trap func(int),
 ) error {
 	e := f.e
-	f.read(op.Uses[0], nativeRAX)
-	f.read(op.Uses[2], nativeRDX)
-	fail := -1
+	base, index := f.gprHome(op.Uses[0]), f.gprHome(op.Uses[2])
+	if base == nativeRAX {
+		f.read(op.Uses[0], base)
+	}
+	if index == nativeRAX {
+		index = nativeRDX
+		f.read(op.Uses[2], index)
+	}
 	if checked {
-		f.read(op.Uses[1], nativeRCX)
-		e.CmpEdxEcx()
-		fail = e.JaeRel32()
+		length := f.gprHome(op.Uses[1])
+		if length == nativeRAX {
+			length = nativeRCX
+			f.read(op.Uses[1], length)
+		}
+		emitRegisterCompare(e, index, length, false)
+		trap(e.JaeRel32())
 	} else if op.Encoding.ProofID == "" {
 		return fmt.Errorf("x64 backend: unchecked index load missing proof id")
 	}
-	// The address is RAX + RDX times the element size.
-	sib := scale<<6 | 0x10
+
+	var reg byte
 	if store {
-		f.read(op.Uses[3], 8)
-		switch scale {
-		case 0:
-			e.Emit(0x44, 0x88, 0x04, sib)
-		case 1:
-			e.Emit(0x66, 0x44, 0x89, 0x04, sib)
-		case 2:
-			e.Emit(0x44, 0x89, 0x04, sib)
+		reg = f.gprHome(op.Uses[3])
+		if reg == nativeRAX {
+			reg = 8
+			f.read(op.Uses[3], reg)
 		}
+	} else {
+		reg = f.gprHome(op.Defs[0])
+	}
+	sib := scale<<6 | (index&7)<<3 | base&7
+	modrm := (reg&7)<<3 | 4
+	// A SIB base of 5 encodes a disp32-only address in mod 0, including R13.
+	if base&7 == 5 {
+		modrm |= 0x40
+	}
+	rex := byte(0x40) | (reg>>3)<<2 | (index>>3)<<1 | base>>3
+	if store && scale == 1 {
+		e.Emit(0x66)
+	}
+	if rex != 0x40 || (store && scale == 0 && reg&7 >= 4) {
+		e.Emit(rex)
+	}
+	if store {
+		opcode := byte(0x89)
+		if scale == 0 {
+			opcode = 0x88
+		}
+		e.Emit(opcode, modrm, sib)
 	} else {
 		switch scale {
 		case 0:
-			e.Emit(0x0f, 0xb6, 0x04, sib)
+			e.Emit(0x0f, 0xb6)
 		case 1:
-			e.Emit(0x0f, 0xb7, 0x04, sib)
+			e.Emit(0x0f, 0xb7)
 		case 2:
-			e.Emit(0x8b, 0x04, sib)
+			e.Emit(0x8b)
 		}
-		f.write(op.Defs[0], nativeRAX)
+		e.Emit(modrm, sib)
 	}
-	if fail == -1 {
-		return nil
+	if base&7 == 5 {
+		e.Emit(0)
 	}
-	done := e.JmpRel32()
-	if err := x64.PatchRel32(e.Buf, fail, len(e.Buf)); err != nil {
-		return err
+	if !store && reg == nativeRAX {
+		f.write(op.Defs[0], reg)
 	}
-	if err := trap(); err != nil {
-		return err
+	return nil
+}
+
+func emitRegisterCompare(e *x64.Emitter, left, right byte, wide bool) {
+	rex := byte(0x40) | (right>>3)<<2 | left>>3
+	if wide {
+		rex |= 8
 	}
-	return x64.PatchRel32(e.Buf, done, len(e.Buf))
+	if rex != 0x40 {
+		e.Emit(rex)
+	}
+	e.Emit(0x39, 0xc0|(right&7)<<3|left&7)
 }
 
 func (f *nativeFrame) gprHome(v ssair.NativeValue) byte {
+	if r, ok := f.localAliases[v]; ok {
+		return r
+	}
 	reg := f.a.Homes[v].Register
 	if _, float := nativeXMM(reg); float || reg == "" {
 		return nativeRAX

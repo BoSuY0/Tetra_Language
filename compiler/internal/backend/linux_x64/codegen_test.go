@@ -13,9 +13,11 @@ import (
 	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/linker"
 	"tetra_language/compiler/internal/optlevel"
+	"tetra_language/compiler/internal/scalar"
 )
 
 func TestCodegenObjectLinuxX64SetsTargetAndUsesSysVRelocs(t *testing.T) {
@@ -122,7 +124,8 @@ func TestNativePhiUsesTheOperandFromTheTakenEdge(t *testing.T) {
 			{Kind: ir.IRAddI32}, {Kind: ir.IRReturn},
 		},
 	}
-	if got := buildLinkRunLinuxX64(t, []ir.IRFunc{selectValue, main}, x64.CodegenOptions{}, "phi-edges"); got != 46 {
+	got := buildLinkRunLinuxX64(t, []ir.IRFunc{selectValue, main}, x64.CodegenOptions{}, "phi-edges")
+	if got != 46 {
 		t.Fatalf("exit = %d, want 46", got)
 	}
 }
@@ -135,13 +138,44 @@ func TestNativeCallPreservesSpilledValues(t *testing.T) {
 	for i := int32(1); i <= 10; i++ {
 		main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRConstI32, Imm: i})
 	}
-	main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRCall, Name: "inc", ArgSlots: 1, RetSlots: 1})
+	main.Instrs = append(main.Instrs,
+		ir.IRInstr{Kind: ir.IRCall, Name: "inc", ArgSlots: 1, RetSlots: 1})
 	for range 9 {
 		main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRAddI32})
 	}
 	main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRReturn})
-	if got := buildLinkRunLinuxX64(t, []ir.IRFunc{incIRFunc(), main}, x64.CodegenOptions{}, "call-spills"); got != 56 {
+	got := buildLinkRunLinuxX64(t, []ir.IRFunc{incIRFunc(), main}, x64.CodegenOptions{}, "call-spills")
+	if got != 56 {
 		t.Fatalf("exit = %d, want 56", got)
+	}
+}
+
+func TestNativeImmediateRotationAndUnsignedBranch(t *testing.T) {
+	rotate := ir.IRFunc{
+		Name: "rotate", ParamSlots: 1, LocalSlots: 1, ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal}, {Kind: ir.IRConstI32, Imm: 13},
+			ir.ScalarInstruction(ir.ScalarRotl, scalar.U64, scalar.I32, frontend.Position{}),
+			{Kind: ir.IRConstI64, Imm64: 0x8000000000000000},
+			ir.ScalarInstruction(ir.ScalarGe, scalar.U64, scalar.Invalid, frontend.Position{}),
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRConstI32, Imm: 25}, {Kind: ir.IRReturn},
+			{Kind: ir.IRLabel, Label: 1}, {Kind: ir.IRConstI32, Imm: 17}, {Kind: ir.IRReturn},
+		},
+	}
+	main := ir.IRFunc{
+		Name: "main", ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI64, Imm64: 1 << 50},
+			{Kind: ir.IRCall, Name: "rotate", ArgSlots: 1, RetSlots: 1},
+			{Kind: ir.IRConstI64, Imm64: 1 << 49},
+			{Kind: ir.IRCall, Name: "rotate", ArgSlots: 1, RetSlots: 1},
+			{Kind: ir.IRAddI32}, {Kind: ir.IRReturn},
+		},
+	}
+	if got := buildLinkRunLinuxX64(t, []ir.IRFunc{rotate, main},
+		x64.CodegenOptions{Optimization: optlevel.O2}, "rotate-branch"); got != 42 {
+		t.Fatalf("unsigned rotate/branch returned %d, want 42", got)
 	}
 }
 

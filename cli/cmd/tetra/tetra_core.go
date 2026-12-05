@@ -582,13 +582,14 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		for index, unit := range stats.SourceUnits {
 			sourceUnits[index] = surface2buildmanifest.SourceUnit{Module: unit.Module, SHA256: unit.SHA256}
 		}
-		manifest, err := surface2buildmanifest.Create(input, output, tgt.Triple, *emit, optimization.ReleasePasses(), surface2buildmanifest.Provenance{
-			CompilerVersion:     stats.CompilerVersion,
-			CompilerPath:        compilerPath,
-			SourceClosureSHA256: stats.SourceClosureSHA256,
-			SourceUnits:         sourceUnits,
-			VCS:                 vcsIdentity,
-		})
+		manifest, err := surface2buildmanifest.Create(
+			input, output, tgt.Triple, *emit, optimization.ReleasePasses(), surface2buildmanifest.Provenance{
+				CompilerVersion:     stats.CompilerVersion,
+				CompilerPath:        compilerPath,
+				SourceClosureSHA256: stats.SourceClosureSHA256,
+				SourceUnits:         sourceUnits,
+				VCS:                 vcsIdentity,
+			})
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1

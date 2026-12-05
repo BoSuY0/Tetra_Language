@@ -76,7 +76,7 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 	}
 	removeDeadValues(fn)
 	if level.ReleasePasses() && !opt.Debug {
-		limit := 3
+		limit := 4
 		if level == optlevel.Os {
 			limit = 2
 		}

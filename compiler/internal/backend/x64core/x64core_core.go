@@ -918,7 +918,8 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				emitVectorMapI32AddConstRegisterFunction, emitVectorMemsetZeroU8RegisterFunction,
 			}
 			for _, selectVector := range selectors {
-				if ok, err := selectVector(e, body.Body, abi, opt, emitMainRuntimeHeapTelemetryFlush); ok || err != nil {
+				ok, err := selectVector(e, body.Body, abi, opt, emitMainRuntimeHeapTelemetryFlush)
+				if ok || err != nil {
 					return err
 				}
 			}
@@ -940,8 +941,16 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		e.PushDebugFrame()
 		frameSlots := fn.LocalSlots + returnBufferSlots + functionTempRegionSlots
 		var native *nativeFrame
+		var reductions map[int]nativeReduction
 		if !opt.DisableMachinePaths {
 			native = &nativeFrame{e: e, a: allocation, base: frameSlots, fast: level.ReleasePasses()}
+			if native.fast && !opt.DebugInfo {
+				native.useCount = nativeUseCounts(&body)
+				native.bindLocalAliases(&body)
+				if _, sysv := abi.(*x64abi.SysVUnix); sysv && registerWidthBytes == 8 && !e.Freestanding {
+					reductions = nativeReductions(&body)
+				}
+			}
 			frameSlots = native.slots()
 		}
 		localSize := x64.AlignStackSize(frameSlots * 8)
@@ -964,7 +973,13 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		if native != nil {
 			native.bindLocals(fn)
 		}
-		emitIndexTrap := func() error { return abi.EmitExit(e, 1, 0, importPatches) }
+		indexTrapLabel := 0
+		emitIndexTrap := func(at int) {
+			if indexTrapLabel == 0 {
+				indexTrapLabel = newInternalLabel()
+			}
+			patches = append(patches, labelPatch{at: at, label: indexTrapLabel})
+		}
 
 		block := 0
 		pending := -1
@@ -1000,6 +1015,11 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				lineAt = debuginfo.Position{File: instr.Pos.File, Line: instr.Pos.Line, Column: instr.Pos.Col}
 			}
 			if instrIndex == body.Blocks[block].Start {
+				if reduction, ok := reductions[instrIndex]; ok {
+					if err := native.emitReduction(reduction); err != nil {
+						return err
+					}
+				}
 				if native == nil {
 					stackDepth = body.Blocks[block].StackIn
 				} else if instr.Kind != ir.IRLabel {
@@ -1030,6 +1050,25 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			simpleReturn := native != nil && instr.Kind == ir.IRReturn && fn.ReturnSlots == 1
 			if native != nil {
 				last := instrIndex+1 == body.Blocks[block].End
+				if !last && native.foldArithmeticStore(machineOp, &body.Ops[instrIndex+1]) {
+					instrIndex++
+					if instrIndex+1 == body.Blocks[block].End {
+						native.phiOutputs(&body.Blocks[block])
+					}
+					continue
+				}
+				if instrIndex+2 == body.Blocks[block].End {
+					next := &body.Ops[instrIndex+1]
+					if sc, ok := native.branchComparison(machineOp, next); ok {
+						native.phiOutputs(&body.Blocks[block])
+						native.emitCompare(machineOp.Uses[0], machineOp.Uses[1], sc.Kind.Bits() == 64)
+						cc := (scalarCondition(sc.Op, sc.Kind.Signed()) - 0x10) ^ 1
+						at := scalarBranch(e, cc)
+						patches = append(patches, labelPatch{at: at, label: next.Encoding.Label})
+						instrIndex++
+						continue
+					}
+				}
 				if machineOp.TailSelf {
 					if err := native.tailCall(machineOp, restart); err != nil {
 						return err
@@ -2679,6 +2718,14 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				e.Emit(0x0f, 0x0b) // ud2
 				break
 			}
+		}
+
+		if indexTrapLabel != 0 {
+			labelOffsets[indexTrapLabel] = len(e.Buf)
+			if err := abi.EmitExit(e, 1, 0, importPatches); err != nil {
+				return err
+			}
+			e.Emit(0x0f, 0x0b) // the exit must not reach the next code origin
 		}
 
 		if len(smallHeapCalls) > 0 {
