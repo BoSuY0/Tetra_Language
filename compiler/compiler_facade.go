@@ -983,6 +983,15 @@ func resolveExecutableBuildTarget(
 	if err := opt.ValidateNativeLinkOptions(); err != nil {
 		return nativeBuildTarget{}, false, nil, err
 	}
+	if tgt.OS == ctarget.OSFreestanding || opt.Freestanding {
+		stats, err := buildFreestanding(inputPath, outputPath, tgt, opt)
+		return nativeBuildTarget{}, true, stats, err
+	}
+	if opt.Emit == EmitBinary || opt.CodeModel != "" || opt.NoSSE {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"--emit bin, --code-model and --no-sse require a freestanding build",
+		)
+	}
 	if opt.UsesSystemLinker() && !ctarget.HasNativeCABI(tgt.Triple) {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"system linking is unavailable for %s", tgt.Triple,
@@ -1839,9 +1848,10 @@ func semanticsCheckOptionsForTarget(
 	requireMain bool,
 	target string,
 ) semantics.CheckOptions {
+	ilp32 := target == "linux-x86" || target == "linux-x32" || target == "i386-freestanding"
 	return semantics.CheckOptions{
 		RequireMain:              requireMain,
-		EnableILP32NativeScalars: target == "linux-x86" || target == "linux-x32",
+		EnableILP32NativeScalars: ilp32,
 		TargetTriple:             target,
 	}
 }

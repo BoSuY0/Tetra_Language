@@ -121,7 +121,7 @@ func (a *SysVUnix) EmitCall(
 	if padding != 0 {
 		e.SubRspImm32(int32(padding))
 	}
-	*callPatches = append(*callPatches, x64obj.CallPatch{At: e.CallRel32(), Name: instr.Name})
+	*callPatches = append(*callPatches, x64obj.CallPatch{At: e.CallSymbol(), Name: instr.Name})
 	if padding != 0 {
 		e.AddRspImm32(int32(padding))
 	}
@@ -176,6 +176,10 @@ func (a *SysVUnix) EmitExit(
 ) error {
 	_ = stackSlots
 	_ = importPatches
+	if e.Freestanding {
+		e.Emit(0x0f, 0x0b) // ud2
+		return nil
+	}
 	e.MovEdiImm32(uint32(code))
 	e.MovEaxImm32(a.SysExit)
 	e.Syscall()

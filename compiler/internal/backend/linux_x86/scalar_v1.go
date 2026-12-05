@@ -1,10 +1,6 @@
 package linux_x86
 
-import (
-	"fmt"
-
-	"tetra_language/compiler/internal/ir"
-)
+import "tetra_language/compiler/internal/ir"
 
 const (
 	scalarI64DivHelperV1 = "__tetra_compiler_i64_div_v1"
@@ -82,15 +78,14 @@ func emitI64DivRemHelperV1(
 	e.movEdxFromEbpDisp(rhsHi)
 	e.orEaxEdx()
 	nonzero := e.jnzRel32()
-	if dataPatches == nil || returnedDiagnosticDataIndex < 0 {
-		return fmt.Errorf("x86 scalar trap helper: missing returned-diagnostic data")
-	}
-	emitScalarTrapCallV1(
+	if err := emitScalarTrapCallV1(
 		e,
 		callPatches,
 		dataPatches,
 		returnedDiagnosticDataIndex,
-	)
+	); err != nil {
+		return err
+	}
 	if err := e.patchRel32(nonzero, len(e.buf)); err != nil {
 		return err
 	}

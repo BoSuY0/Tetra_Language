@@ -38,8 +38,8 @@ func TestTargetListsAreStable(t *testing.T) {
 		got[4] != "wasm32-web" {
 		t.Fatalf("supported triples = %#v", got)
 	}
-	if got := BuildOnlyTriples(); len(got) != 2 || got[0] != "linux-x86" ||
-		got[1] != "linux-x32" {
+	if got := BuildOnlyTriples(); !reflect.DeepEqual(got,
+		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"}) {
 		t.Fatalf("build-only triples = %#v", got)
 	}
 	if got := PlannedTriples(); len(got) != 0 {
@@ -49,6 +49,19 @@ func TestTargetListsAreStable(t *testing.T) {
 		got[1] != "macos-x64" ||
 		got[2] != "windows-x64" {
 		t.Fatalf("actor runtime triples = %#v", got)
+	}
+}
+
+func TestFreestandingTargets(t *testing.T) {
+	for triple, width := range map[string]int{"x86_64-freestanding": 64, "i386-freestanding": 32} {
+		tgt, err := Parse(triple)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tgt.OS != OSFreestanding || tgt.Format != FormatELF || tgt.RunMode != RunModeUnsupported ||
+			tgt.PointerWidthBits != width || tgt.RuntimeStatus != "none" || tgt.SyscallInstruction != "" {
+			t.Errorf("incorrect freestanding metadata for %s: %+v", triple, tgt)
+		}
 	}
 }
 

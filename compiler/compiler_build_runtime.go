@@ -52,6 +52,7 @@ const (
 	EmitObject       = buildapi.EmitObject
 	EmitLibrary      = buildapi.EmitLibrary
 	EmitNativeObject = buildapi.EmitNativeObject
+	EmitBinary       = buildapi.EmitBinary
 	EmitStaticLib    = buildapi.EmitStaticLib
 	EmitSharedLib    = buildapi.EmitSharedLib
 )

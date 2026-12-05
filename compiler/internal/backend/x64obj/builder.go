@@ -26,6 +26,7 @@ const (
 	PatchFuncAddrRel32
 	PatchCCallRel32
 	PatchCGOTDisp32
+	PatchCAddrRel32
 )
 
 type CallPatch struct {
@@ -118,7 +119,7 @@ func buildObjectWithDataPrefixV3(
 		functionSigs[fn.Name] = fn
 	}
 
-	e := &x64.Emitter{}
+	e := &x64.Emitter{Freestanding: opt.Freestanding, LargeCodeModel: opt.LargeCodeModel}
 	var leaPatches []LeaPatch
 	dataBlobs := append([][]byte(nil), dataPrefix...)
 	funcOffsets := make(map[string]int)
@@ -218,6 +219,9 @@ func buildObjectWithDataPrefixV3(
 		case PatchCGOTDisp32:
 			patchLabel = "C symbol address"
 			relocKind = tobj.RelocCGOTDisp32
+		case PatchCAddrRel32:
+			patchLabel = "C symbol address"
+			relocKind = tobj.RelocCAddrDisp32
 		default:
 			return nil, fmt.Errorf(
 				"unsupported symbol patch kind %d for %q",
@@ -231,8 +235,14 @@ func buildObjectWithDataPrefixV3(
 		if patch.Name == "" {
 			return nil, fmt.Errorf("%s patch name is empty", patchLabel)
 		}
-		if target, ok := funcOffsets[patch.Name]; ok &&
-			patch.Kind != PatchCCallRel32 && patch.Kind != PatchCGOTDisp32 {
+		if e.AbsoluteSymbolField(patch.At) {
+			if patch.Kind == PatchCCallRel32 || patch.Kind == PatchCAddrRel32 {
+				relocKind = tobj.RelocCAddrAbs64
+			} else {
+				relocKind = tobj.RelocFuncAddrAbs64
+			}
+		} else if target, ok := funcOffsets[patch.Name]; ok &&
+			(patch.Kind == PatchCallRel32 || patch.Kind == PatchFuncAddrRel32) {
 			if err := x64.PatchRel32(code, patch.At, target); err != nil {
 				return nil, err
 			}
@@ -312,6 +322,13 @@ func buildObjectWithDataPrefixV3(
 		if mutableBlobs[patch.DataIndex] {
 			relocKind = tobj.RelocDataDisp32
 			addend = dataOffsets[patch.DataIndex]
+		}
+		if e.AbsoluteSymbolField(patch.At) {
+			if mutableBlobs[patch.DataIndex] {
+				relocKind = tobj.RelocDataAbs64
+			} else {
+				relocKind = tobj.RelocRDataAbs64
+			}
 		}
 		relocs = append(relocs, tobj.Reloc{
 			Kind:   relocKind,

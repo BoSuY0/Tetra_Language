@@ -15404,6 +15404,8 @@ func TestTargetsCommandText(t *testing.T) {
 		"Build-only targets:",
 		"linux-x86",
 		"linux-x32",
+		"x86_64-freestanding",
+		"i386-freestanding",
 		"Planned targets:",
 	} {
 		if !strings.Contains(out, want) {
@@ -15473,14 +15475,15 @@ func TestTargetsCommandJSON(t *testing.T) {
 	) != "linux-x64,windows-x64,macos-x64,wasm32-wasi,wasm32-web" {
 		t.Fatalf("supported targets = %#v", report.Supported)
 	}
-	if strings.Join(report.BuildOnly, ",") != "linux-x86,linux-x32" {
+	wantBuildOnly := []string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"}
+	if !reflect.DeepEqual(report.BuildOnly, wantBuildOnly) {
 		t.Fatalf("build-only targets = %#v", report.BuildOnly)
 	}
 	if len(report.Planned) != 0 {
 		t.Fatalf("planned targets = %#v", report.Planned)
 	}
-	if len(report.Targets) != 7 {
-		t.Fatalf("targets metadata count = %d, want 7: %#v", len(report.Targets), report.Targets)
+	if len(report.Targets) != 9 {
+		t.Fatalf("targets metadata count = %d, want 9: %#v", len(report.Targets), report.Targets)
 	}
 	byTriple := map[string]targetMeta{}
 	for _, tgt := range report.Targets {
@@ -15838,11 +15841,14 @@ func TestTargetsCommandTOON(t *testing.T) {
 	if !strings.Contains(raw, "targets[") || !strings.Contains(raw, "supported[") {
 		t.Fatalf("targets TOON output missing structured fields:\n%s", raw)
 	}
-	if len(report.Targets) != 7 {
-		t.Fatalf("targets metadata count = %d, want 7", len(report.Targets))
+	if len(report.Targets) != 9 {
+		t.Fatalf("targets metadata count = %d, want 9", len(report.Targets))
 	}
 	if targetMetaForTest(t, report, "linux-x64").RunMode == "" {
 		t.Fatalf("linux-x64 TOON target metadata incomplete: %#v", report)
+	}
+	if targetMetaForTest(t, report, "x86_64-freestanding").RunSupported {
+		t.Fatal("freestanding target must require a boot environment")
 	}
 }
 

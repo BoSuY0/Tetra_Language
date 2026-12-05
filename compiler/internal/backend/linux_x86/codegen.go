@@ -54,7 +54,8 @@ func CodegenObjectLinuxX86WithOptionsAndDataPrefix(
 }
 
 type emitter struct {
-	buf []byte
+	buf          []byte
+	freestanding bool
 }
 
 type labelPatch struct {

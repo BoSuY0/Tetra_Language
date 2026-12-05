@@ -55,6 +55,10 @@ type BuildOptions struct {
 	NativeLinkObjects                                []string
 	LinkerScript                                     string
 	NoStdlib                                         bool
+	Freestanding                                     bool
+	NoRedZone                                        bool
+	NoSSE                                            bool
+	CodeModel                                        string
 	Runtime                                          RuntimeMode
 	RuntimeObjectPath                                string
 	TrustedRuntimeBundleID                           string

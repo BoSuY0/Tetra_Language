@@ -9,6 +9,7 @@ const (
 	EmitNativeObject
 	EmitStaticLib
 	EmitSharedLib
+	EmitBinary
 )
 
 type RuntimeMode int

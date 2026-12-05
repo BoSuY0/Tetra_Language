@@ -27,6 +27,7 @@ const (
 	OSMacOS
 	OSWASI
 	OSWeb
+	OSFreestanding
 )
 
 func (o OS) String() string {
@@ -41,6 +42,8 @@ func (o OS) String() string {
 		return "wasi"
 	case OSWeb:
 		return "web"
+	case OSFreestanding:
+		return "freestanding"
 	default:
 		return "unknown"
 	}
@@ -437,7 +440,7 @@ func SupportedTriples() []string {
 }
 
 func BuildOnlyTriples() []string {
-	return []string{"linux-x86", "linux-x32"}
+	return []string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"}
 }
 
 func PlannedTriples() []string {
@@ -495,6 +498,25 @@ func Parse(triple string) (Target, error) {
 	rawTriple := strings.TrimSpace(triple)
 	canonical := normalizeAlias(rawTriple)
 	switch canonical {
+	case "x86_64-freestanding", "i386-freestanding":
+		base := "linux-x64"
+		if canonical == "i386-freestanding" {
+			base = "linux-x86"
+		}
+		t, err := Parse(base)
+		if err != nil {
+			return Target{}, err
+		}
+		t.Triple, t.OS, t.Status = canonical, OSFreestanding, StatusBuildOnly
+		t.ExeExt, t.RunMode = ".elf", RunModeUnsupported
+		t.UnsupportedReason = "requires a boot environment"
+		t.RuntimeStatus, t.StdlibStatus = "none", "none"
+		t.MemoryRun, t.MemoryRegionLowering, t.MemoryClaimLevel = "no", "none", "build_lower_only"
+		t.SupportsDebugInfo = false
+		t.SyscallInstruction, t.SyscallNumbering, t.SyscallErrorRange = "", "", ""
+		t.SyscallArgRegisters = nil
+		t.RunRunner, t.RunnerProbeCommand, t.ReleaseGate, t.EvidenceArtifacts = "", "", "", nil
+		return t, nil
 	case "linux-x86":
 		return Target{
 			Triple:              "linux-x86",
@@ -839,7 +861,7 @@ func (t Target) ScalarLayout(name string) (ScalarLayout, bool) {
 // HasNativeCABI reports whether this target uses the native x64 C boundary.
 func HasNativeCABI(triple string) bool {
 	switch triple {
-	case "linux-x64", "macos-x64", "windows-x64":
+	case "linux-x64", "macos-x64", "windows-x64", "x86_64-freestanding":
 		return true
 	default:
 		return false

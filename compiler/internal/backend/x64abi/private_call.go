@@ -83,7 +83,7 @@ func emitFramedPrivateCall(
 	if first != 0 {
 		regs.returnBuffer(e, discard)
 	}
-	*patches = append(*patches, x64obj.CallPatch{At: e.CallRel32(), Name: instr.Name})
+	*patches = append(*patches, x64obj.CallPatch{At: e.CallSymbol(), Name: instr.Name})
 	if discard != 0 {
 		e.AddRspImm32(discard)
 	}

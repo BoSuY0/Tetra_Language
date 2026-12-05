@@ -12,6 +12,8 @@ type CodegenOptions struct {
 	DisableMachinePaths              bool
 	EnableSmallHeap                  bool
 	DisableSmallHeap                 bool
+	Freestanding                     bool
+	LargeCodeModel                   bool
 	PointerWidthBits                 int
 	NativeIntWidthBits               int
 	RegisterWidthBits                int
@@ -64,6 +66,9 @@ func (o CodegenOptions) RegisterWidthBytes() (int32, error) {
 
 type Emitter struct {
 	Buf                   []byte
+	Freestanding          bool
+	LargeCodeModel        bool
+	absoluteSymbolFields  map[int]bool
 	emittedISARequirement EmittedISARequirement
 }
 
@@ -75,6 +80,28 @@ func (e *Emitter) CallRel32() int {
 	e.Emit(0xE8, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
 }
+
+// CallSymbol emits a call whose destination can be in a separate section or object.
+func (e *Emitter) CallSymbol() int {
+	if !e.LargeCodeModel {
+		return e.CallRel32()
+	}
+	at := e.absoluteSymbol(0x49, 0xbb) // movabs r11, address
+	e.Emit(0x41, 0xff, 0xd3)           // call r11
+	return at
+}
+
+func (e *Emitter) absoluteSymbol(rex, opcode byte) int {
+	e.Emit(rex, opcode, 0, 0, 0, 0, 0, 0, 0, 0)
+	at := len(e.Buf) - 8
+	if e.absoluteSymbolFields == nil {
+		e.absoluteSymbolFields = make(map[int]bool)
+	}
+	e.absoluteSymbolFields[at] = true
+	return at
+}
+
+func (e *Emitter) AbsoluteSymbolField(at int) bool { return e.absoluteSymbolFields[at] }
 
 func (e *Emitter) CallRipDisp32() int {
 	e.Emit(0xFF, 0x15, 0x00, 0x00, 0x00, 0x00)
@@ -92,11 +119,17 @@ func (e *Emitter) JzRel32() int {
 }
 
 func (e *Emitter) LeaRsiRipDisp() int {
+	if e.LargeCodeModel {
+		return e.absoluteSymbol(0x48, 0xbe)
+	}
 	e.Emit(0x48, 0x8D, 0x35, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
 }
 
 func (e *Emitter) LeaRaxRipDisp() int {
+	if e.LargeCodeModel {
+		return e.absoluteSymbol(0x48, 0xb8)
+	}
 	e.Emit(0x48, 0x8D, 0x05, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
 }
@@ -105,6 +138,9 @@ func (e *Emitter) LeaRaxRipDisp() int {
 // recognises as a privileged site: r11 is the only register a declared site may
 // name, so every lifecycle region address travels through it.
 func (e *Emitter) LeaR11RipDisp() int {
+	if e.LargeCodeModel {
+		return e.absoluteSymbol(0x49, 0xbb)
+	}
 	e.Emit(0x4C, 0x8D, 0x1D, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
 }
@@ -138,6 +174,9 @@ func (e *Emitter) LeaRdxRspDisp(disp int32) {
 }
 
 func (e *Emitter) LeaRdxRipDisp() int {
+	if e.LargeCodeModel {
+		return e.absoluteSymbol(0x48, 0xba)
+	}
 	e.Emit(0x48, 0x8D, 0x15, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
 }

@@ -89,7 +89,7 @@ func (m *multiFlag) Set(v string) error {
 }
 
 const supportedTargetsHelp = ("linux-x64, windows-x64, macos-x64, wasm32-wasi, wasm32-" +
-	"web; build-only: linux-x86, linux-x32")
+	"web; build-only: linux-x86, linux-x32, x86_64-freestanding, i386-freestanding")
 
 func main() {
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
@@ -195,7 +195,14 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	)
 	release := fs.Bool("release", false, "enable release optimization and compile-time devtool stripping")
 	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
-	emit := fs.String("emit", "exe", "emit mode: exe, obj, staticlib, sharedlib, or tobj")
+	emit := fs.String("emit", "exe", "emit mode: exe, obj, bin, staticlib, sharedlib, or tobj")
+	var freestanding, noSSE bool
+	fs.BoolVar(&freestanding, "freestanding", false, "omit Tetra startup and OS runtime")
+	fs.BoolVar(&freestanding, "no-std", false, "alias for --freestanding")
+	noRedZone := fs.Bool("no-red-zone", false, "do not use the x86-64 stack red zone")
+	fs.BoolVar(&noSSE, "no-sse", false, "reject floating-point and SIMD instructions")
+	fs.BoolVar(&noSSE, "soft-float", false, "alias for --no-sse")
+	codeModel := fs.String("code-model", "", "x86-64 address model: kernel, small, or large")
 	noPIE := fs.Bool("no-pie", false, "use a fixed image address for Linux x64 executables")
 	explain := fs.Bool(
 		"explain",
@@ -368,6 +375,8 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		}
 		opt.ReleaseOptimize = *release
 		opt.NoPIE = *noPIE
+		opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
+		opt.NoSSE, opt.CodeModel = noSSE, *codeModel
 		nativeLink.apply(&opt)
 		applyBuildReportOptions(
 			&opt,
@@ -483,6 +492,8 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	}
 	opt.ReleaseOptimize = *release
 	opt.NoPIE = *noPIE
+	opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
+	opt.NoSSE, opt.CodeModel = noSSE, *codeModel
 	nativeLink.apply(&opt)
 	if strings.TrimSpace(*buildManifest) != "" && opt.UsesSystemLinker() {
 		writeValidationDiagnostic(stderr, *diagnostics,
@@ -976,6 +987,8 @@ func buildOptions(
 		opt.Emit = compiler.EmitLibrary
 	case "obj":
 		opt.Emit = compiler.EmitNativeObject
+	case "bin":
+		opt.Emit = compiler.EmitBinary
 	case "staticlib":
 		opt.Emit = compiler.EmitStaticLib
 	case "sharedlib":
@@ -1126,6 +1139,8 @@ func defaultOutput(tgt ctarget.Target, emit string) string {
 
 func targetOutputName(base string, tgt ctarget.Target, emit string) string {
 	switch emit {
+	case "bin":
+		return base + ".bin"
 	case "object", "library", "tobj":
 		return base + ".tobj"
 	case "obj":

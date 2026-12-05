@@ -140,7 +140,14 @@ func emitScalarTrapCallV1(
 	callPatches *[]callPatch,
 	dataPatches *[]dataPatch,
 	returnedDiagnosticDataIndex int,
-) {
+) error {
+	if e.freestanding {
+		e.emit(0x0f, 0x0b) // ud2
+		return nil
+	}
+	if dataPatches == nil || returnedDiagnosticDataIndex < 0 {
+		return fmt.Errorf("x86 scalar trap: missing returned-diagnostic data")
+	}
 	e.movEaxImm32(runtimeabi.ScalarTrapIntegerDivideByZeroV1)
 	e.pushEax()
 	at := e.callRel32()
@@ -159,6 +166,7 @@ func emitScalarTrapCallV1(
 	e.int80()
 	emitExit(e, runtimeabi.ScalarTrapExitEquivalentV1)
 	e.emit(0x0f, 0x0b)
+	return nil
 }
 
 func emitScalarDivRem32V1(
@@ -178,15 +186,14 @@ func emitScalarDivRem32V1(
 	e.popEax()
 	e.testEcxEcx()
 	nonzero := e.jnzRel32()
-	if dataPatches == nil || returnedDiagnosticDataIndex < 0 {
-		return fmt.Errorf("x86 scalar trap: missing returned-diagnostic data")
-	}
-	emitScalarTrapCallV1(
+	if err := emitScalarTrapCallV1(
 		e,
 		callPatches,
 		dataPatches,
 		returnedDiagnosticDataIndex,
-	)
+	); err != nil {
+		return err
+	}
 	if err := e.patchRel32(nonzero, len(e.buf)); err != nil {
 		return err
 	}
@@ -990,6 +997,10 @@ func patchExitBranches(e *emitter, failAts []int, code int32) error {
 }
 
 func emitExit(e *emitter, code int32) {
+	if e.freestanding {
+		e.emit(0x0f, 0x0b) // ud2
+		return
+	}
 	e.movEbxImm32(uint32(code))
 	e.movEaxImm32(1)
 	e.int80()

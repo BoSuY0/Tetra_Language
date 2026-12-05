@@ -377,6 +377,10 @@ func emitScalarTrapCallV1(
 	importPatches *[]x64obj.ImportPatch,
 	returnedDiagnosticDataIndex int,
 ) error {
+	if e.Freestanding {
+		e.Emit(0x0f, 0x0b) // ud2
+		return nil
+	}
 	kind, _, ok := scalarCallABIFromBackendABI(abi)
 	if !ok {
 		return fmt.Errorf("x64 scalar trap: unsupported call ABI %T", abi)

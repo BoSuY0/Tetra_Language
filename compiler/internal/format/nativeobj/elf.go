@@ -1,6 +1,9 @@
 package nativeobj
 
-import "debug/elf"
+import (
+	"debug/elf"
+	"fmt"
+)
 
 type elfSection struct {
 	name      string
@@ -16,6 +19,14 @@ type elfSection struct {
 }
 
 func writeELF(obj *object) ([]byte, error) {
+	return writeELFClass(obj, false)
+}
+
+func writeELF386(obj *object) ([]byte, error) {
+	return writeELFClass(obj, true)
+}
+
+func writeELFClass(obj *object, i386 bool) ([]byte, error) {
 	const (
 		noteStack = sectionCount
 		relaText  = noteStack + 1
@@ -37,23 +48,34 @@ func writeELF(obj *object) ([]byte, error) {
 		{name: ".strtab", typ: elf.SHT_STRTAB, align: 1},
 		{name: ".shstrtab", typ: elf.SHT_STRTAB, align: 1},
 	}
+	headerSize, sectionSize, symbolSize, wordSize := 64, 64, 24, uint32(8)
+	if i386 {
+		headerSize, sectionSize, symbolSize, wordSize = 52, 40, 16, 4
+		sections[symtab].entrySize = uint32(symbolSize)
+		for _, i := range []int{relaText, relaData} {
+			sec := &sections[i]
+			sec.name = ".rel" + sec.name[len(".rela"):]
+			sec.typ, sec.entrySize = elf.SHT_REL, 8
+		}
+	}
+	sections[symtab].align = wordSize
 	for i := textSection; i <= bssSection; i++ {
 		sec := obj.sections[i]
 		sections[i].size, sections[i].align, sections[i].bytes = sec.size, sec.align, sec.bytes
 	}
 	names := newStringTable(1)
-	syms := make([]byte, 24)
+	syms := make([]byte, symbolSize)
 	index := make(map[string]uint32, len(obj.symbols))
 	for _, local := range []bool{true, false} {
 		if !local {
-			sections[symtab].info = uint32(len(syms) / 24)
+			sections[symtab].info = uint32(len(syms) / symbolSize)
 		}
 		for _, s := range obj.symbols {
 			if s.local != local {
 				continue
 			}
-			index[s.name] = uint32(len(syms) / 24)
-			syms = appendELFSymbol(syms, s, names.add(s.name))
+			index[s.name] = uint32(len(syms) / symbolSize)
+			syms = appendELFSymbol(syms, s, names.add(s.name), i386)
 		}
 	}
 	sections[symtab].bytes = syms
@@ -64,17 +86,33 @@ func writeELF(obj *object) ([]byte, error) {
 			to = relaData
 		}
 		sec := &sections[to]
-		sec.align = 8
-		sec.bytes = appendELFRela(sec.bytes, fix, index[fix.target])
+		if i386 {
+			if index[fix.target] > 0xffffff {
+				return nil, fmt.Errorf("ELF32 relocation symbol index exceeds 24 bits")
+			}
+			typ := elf.R_386_PC32
+			switch fix.kind {
+			case address32:
+				typ = elf.R_386_32
+			case addressPCRelative, callPCRelative:
+				le.PutUint32(sections[fix.section].bytes[fix.at:], ^uint32(3)) // implicit addend -4
+			default:
+				return nil, fmt.Errorf("unsupported i386 ELF relocation %d", fix.kind)
+			}
+			sec.bytes = le.AppendUint32(sec.bytes, fix.at)
+			sec.bytes = le.AppendUint32(sec.bytes, index[fix.target]<<8|uint32(typ))
+		} else {
+			sec.bytes = appendELFRela(sec.bytes, fix, index[fix.target])
+		}
 	}
-	sections[relaText].align, sections[relaData].align = 8, 8
+	sections[relaText].align, sections[relaData].align = wordSize, wordSize
 	sectionNames := newStringTable(1)
 	for _, sec := range sections {
 		sectionNames.add(sec.name)
 	}
 	sections[shstrtab].bytes = sectionNames.data
 
-	out := make([]byte, 64)
+	out := make([]byte, headerSize)
 	for i := 1; i < len(sections); i++ {
 		sec := &sections[i]
 		if sec.typ != elf.SHT_NOBITS {
@@ -84,12 +122,23 @@ func writeELF(obj *object) ([]byte, error) {
 		out = append(out, make([]byte, int(sec.offset)-len(out))...)
 		out = append(out, sec.bytes...)
 	}
-	shoff := paddedOffset(uint32(len(out)), 8)
+	shoff := paddedOffset(uint32(len(out)), wordSize)
 	out = append(out, make([]byte, int(shoff)-len(out))...)
 	for _, sec := range sections {
-		header := make([]byte, 64)
+		header := make([]byte, sectionSize)
 		le.PutUint32(header, sectionNames.add(sec.name))
 		le.PutUint32(header[4:], uint32(sec.typ))
+		if i386 {
+			le.PutUint32(header[8:], uint32(sec.flags))
+			le.PutUint32(header[16:], sec.offset)
+			le.PutUint32(header[20:], sec.size)
+			le.PutUint32(header[24:], sec.link)
+			le.PutUint32(header[28:], sec.info)
+			le.PutUint32(header[32:], sec.align)
+			le.PutUint32(header[36:], sec.entrySize)
+			out = append(out, header...)
+			continue
+		}
 		le.PutUint64(header[8:], uint64(sec.flags))
 		le.PutUint64(header[24:], uint64(sec.offset))
 		le.PutUint64(header[32:], uint64(sec.size))
@@ -101,17 +150,27 @@ func writeELF(obj *object) ([]byte, error) {
 	}
 	copy(out, []byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0})
 	le.PutUint16(out[16:], uint16(elf.ET_REL))
-	le.PutUint16(out[18:], uint16(elf.EM_X86_64))
 	le.PutUint32(out[20:], 1)
-	le.PutUint64(out[40:], uint64(shoff))
-	le.PutUint16(out[52:], 64)
-	le.PutUint16(out[58:], 64)
-	le.PutUint16(out[60:], uint16(len(sections)))
-	le.PutUint16(out[62:], shstrtab)
+	if i386 {
+		out[4] = byte(elf.ELFCLASS32)
+		le.PutUint16(out[18:], uint16(elf.EM_386))
+		le.PutUint32(out[32:], shoff)
+		le.PutUint16(out[40:], uint16(headerSize))
+		le.PutUint16(out[46:], uint16(sectionSize))
+		le.PutUint16(out[48:], uint16(len(sections)))
+		le.PutUint16(out[50:], shstrtab)
+	} else {
+		le.PutUint16(out[18:], uint16(elf.EM_X86_64))
+		le.PutUint64(out[40:], uint64(shoff))
+		le.PutUint16(out[52:], uint16(headerSize))
+		le.PutUint16(out[58:], uint16(sectionSize))
+		le.PutUint16(out[60:], uint16(len(sections)))
+		le.PutUint16(out[62:], shstrtab)
+	}
 	return out, nil
 }
 
-func appendELFSymbol(out []byte, s symbol, name uint32) []byte {
+func appendELFSymbol(out []byte, s symbol, name uint32, i386 bool) []byte {
 	binding := elf.STB_GLOBAL
 	if s.local {
 		binding = elf.STB_LOCAL
@@ -128,6 +187,12 @@ func appendELFSymbol(out []byte, s symbol, name uint32) []byte {
 		visibility = elf.STV_HIDDEN
 	}
 	out = le.AppendUint32(out, name)
+	if i386 {
+		out = le.AppendUint32(out, s.value)
+		out = le.AppendUint32(out, 0)
+		out = append(out, elf.ST_INFO(binding, typ), byte(visibility))
+		return le.AppendUint16(out, s.section)
+	}
 	out = append(out, elf.ST_INFO(binding, typ), byte(visibility))
 	out = le.AppendUint16(out, s.section)
 	out = le.AppendUint64(out, uint64(s.value))

@@ -183,7 +183,7 @@ func emitCCallBoundary(
 		cLoad(e, cRegR11, cRegSP, frame+(instr.ArgSlots-1)*8, 8, false)
 		e.Emit(0x41, 0xff, 0xd3) // call r11
 	} else {
-		at := e.CallRel32()
+		at := e.CallSymbol()
 		*patches = append(*patches, x64obj.CallPatch{
 			At: at, Name: instr.Name, Kind: linkage,
 		})
@@ -204,6 +204,13 @@ func emitCCallBoundary(
 func emitCAddress(e *x64.Emitter, name string, patches *[]x64obj.CallPatch) error {
 	if !tobj.ValidCLinkName(name) {
 		return fmt.Errorf("invalid C address symbol %q", name)
+	}
+	if e.Freestanding {
+		*patches = append(*patches, x64obj.CallPatch{
+			At: e.LeaRaxRipDisp(), Name: name, Kind: x64obj.PatchCAddrRel32,
+		})
+		e.PushRax()
+		return nil
 	}
 	// The linker resolves this load to a GOT entry, or relaxes it to LEA for
 	// a local non-preemptible definition.

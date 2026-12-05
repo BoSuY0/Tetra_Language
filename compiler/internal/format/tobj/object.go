@@ -142,6 +142,12 @@ const (
 	// trusted runtime import identity or implicit authority.
 	RelocCCallRel32 RelocKind = 14
 	RelocCGOTDisp32 RelocKind = 15
+	// These relocations are consumed by the system ELF object writer.
+	RelocCAddrDisp32   RelocKind = 16
+	RelocFuncAddrAbs64 RelocKind = 17
+	RelocCAddrAbs64    RelocKind = 18
+	RelocRDataAbs64    RelocKind = 19
+	RelocDataAbs64     RelocKind = 20
 )
 
 type Reloc struct {

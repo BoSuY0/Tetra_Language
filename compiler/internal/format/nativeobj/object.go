@@ -78,8 +78,10 @@ func MarshalUnits(target string, sources []*tobj.Object) ([]byte, error) {
 	}
 	var encode func(*object) ([]byte, error)
 	switch target {
-	case "linux-x64":
+	case "linux-x64", "x86_64-freestanding":
 		encode = writeELF
+	case "i386-freestanding":
+		encode = writeELF386
 	case "windows-x64":
 		encode = writeCOFF
 	case "macos-x64":
@@ -212,7 +214,7 @@ func (o *object) collectFixup(target string, r tobj.Reloc) error {
 	switch r.Kind {
 	case tobj.RelocCallRel32:
 		f.kind = callPCRelative
-	case tobj.RelocCCallRel32, tobj.RelocCGOTDisp32:
+	case tobj.RelocCCallRel32, tobj.RelocCGOTDisp32, tobj.RelocCAddrDisp32, tobj.RelocCAddrAbs64:
 		if r.Addend != 0 || !tobj.ValidCLinkName(r.Name) {
 			return fmt.Errorf("invalid C relocation for %q", r.Name)
 		}
@@ -220,14 +222,24 @@ func (o *object) collectFixup(target string, r tobj.Reloc) error {
 		f.kind = callPCRelative
 		if r.Kind == tobj.RelocCGOTDisp32 {
 			f.kind = loadGOT
+		} else if r.Kind == tobj.RelocCAddrDisp32 {
+			f.kind = addressPCRelative
+		} else if r.Kind == tobj.RelocCAddrAbs64 {
+			f.kind = address64
 		}
 	case tobj.RelocFuncAddrDisp32:
 	case tobj.RelocFuncAddrAbs32:
 		f.kind = address32
+	case tobj.RelocFuncAddrAbs64:
+		f.kind = address64
 	case tobj.RelocRDataDisp32:
 		base = readOnlySection
 	case tobj.RelocDataDisp32:
 		base = dataSection
+	case tobj.RelocRDataAbs64:
+		base, f.kind = readOnlySection, address64
+	case tobj.RelocDataAbs64:
+		base, f.kind = dataSection, address64
 	case tobj.RelocBSSDisp32:
 		base = bssSection
 	case tobj.RelocDataAbs32:

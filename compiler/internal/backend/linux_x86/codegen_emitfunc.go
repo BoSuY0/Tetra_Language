@@ -39,7 +39,7 @@ func buildObject(
 		functionSigs[fn.Name] = fn
 	}
 
-	e := &emitter{}
+	e := &emitter{freestanding: opt.Freestanding}
 	symbolOffsets := make(map[string]int)
 	symbolSigs := make(map[string]ir.IRFunc)
 	var callPatches []callPatch
@@ -48,7 +48,7 @@ func buildObject(
 	dataBlobs := make([][]byte, 0, len(dataPrefix))
 	dataBlobs = append(dataBlobs, dataPrefix...)
 	scalarTrapReturnedDataIndex := -1
-	if scalarTrapNeededV1(funcs) {
+	if !opt.Freestanding && scalarTrapNeededV1(funcs) {
 		contract := runtimeabi.ScalarTrapContractV1()
 		dataBlobs = append(
 			dataBlobs,
@@ -124,6 +124,9 @@ func buildObject(
 		sym, err := symbolForIRFunc(name, symbolOffsets[name], fn)
 		if err != nil {
 			return nil, err
+		}
+		if opt.Freestanding && name == fn.ExportName {
+			sym.NativeExport = true
 		}
 		symbols = append(symbols, sym)
 	}

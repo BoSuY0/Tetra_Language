@@ -24,8 +24,8 @@ func (opt BuildOptions) ValidateNativeLinkOptions() error {
 		return fmt.Errorf("native link inputs require a system linker")
 	}
 	if (opt.Linker != "" || opt.HasNativeLinkInputs()) && opt.Emit != EmitExe &&
-		opt.Emit != EmitSharedLib {
-		return fmt.Errorf("linker options require --emit exe or --emit sharedlib")
+		opt.Emit != EmitSharedLib && opt.Emit != EmitBinary {
+		return fmt.Errorf("linker options require --emit exe, --emit sharedlib, or --emit bin")
 	}
 	if opt.Emit == EmitSharedLib && opt.Linker == "internal" {
 		return fmt.Errorf("shared libraries require a system linker")
