@@ -15,6 +15,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/linker"
+	"tetra_language/compiler/internal/optlevel"
 )
 
 func TestCodegenObjectLinuxX64SetsTargetAndUsesSysVRelocs(t *testing.T) {
@@ -352,6 +353,23 @@ func TestCodegenObjectLinuxX64SliceSumMatchesStackFallbackWithTail(t *testing.T)
 	}
 	if fast != 28 {
 		t.Fatalf("sum([1..7]) exit = %d, want 28", fast)
+	}
+}
+
+func TestAggressiveOptimizationVectorizesProvenUnitStrideSum(t *testing.T) {
+	funcs := []ir.IRFunc{sumSliceIRFunc(true), mainCallsSumSliceTailIRFunc()}
+	opts := x64.CodegenOptions{Optimization: optlevel.O3}
+	obj, err := CodegenObjectLinuxX64WithOptions(funcs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(obj.Code, []byte{0x66, 0x0f, 0xfe}) {
+		t.Fatal("proven reduction has no packed integer add")
+	}
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		if got := buildLinkRunLinuxX64(t, funcs, opts, "simd-tail"); got != 28 {
+			t.Fatalf("exit = %d, want 28", got)
+		}
 	}
 }
 

@@ -65,6 +65,10 @@ func BuildTagFromOptions(
 	if opt.ReleaseOptimize {
 		tags = append(tags, "release-opt")
 	}
+	level := opt.Optimization.Effective(opt.ReleaseOptimize)
+	if level != "0" {
+		tags = append(tags, "opt="+string(level))
+	}
 	if opt.SurfaceInspectorEnabled {
 		tags = append(tags, "surface-inspector")
 	}

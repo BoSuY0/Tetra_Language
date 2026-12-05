@@ -40,7 +40,7 @@ func CodegenObjectLinuxX64WithOptionsAndDataPrefix(
 	obj, err := x64obj.BuildObjectWithDataPrefix(
 		funcs,
 		dataPrefix,
-		x64core.NewEmitFunc(x64abi.LinuxSysV()),
+		x64core.NewEmitFunc(x64abi.LinuxSysV(), funcs),
 		opt,
 		x64obj.Options{
 			CollectImports: false,

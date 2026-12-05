@@ -13,6 +13,8 @@ import (
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
+	ssapass "tetra_language/compiler/internal/opt/ssa"
+	"tetra_language/compiler/internal/optlevel"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
@@ -425,7 +427,20 @@ func functionHasTempRegionIR(fn ir.IRFunc) bool {
 	return false
 }
 
-func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
+func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
+	var inlineCandidates map[string]ir.IRFunc
+	lookup := func(name string) (ir.IRFunc, bool) {
+		if inlineCandidates == nil {
+			inlineCandidates = make(map[string]ir.IRFunc)
+			for _, functions := range modules {
+				for _, fn := range functions {
+					inlineCandidates[fn.Name] = fn
+				}
+			}
+		}
+		fn, ok := inlineCandidates[name]
+		return fn, ok
+	}
 	smallHeapStateDataIndex := -1
 	smallHeapFailureDiagnosticDataIndex := -1
 	memoryBindingDataIndex := -1
@@ -458,7 +473,13 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if _, err := opt.EffectiveTargetFeatures(); err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
 		}
-		body, allocation, err := PrepareNative(fn, nil)
+		level := opt.Optimization.Effective(opt.ReleaseOptimize)
+		if opt.DisableMachinePaths || opt.EmitRuntimeHeapTelemetry {
+			level = optlevel.O0
+		}
+		body, allocation, err := prepareNative(fn, nil, ssapass.Options{
+			Level: level, Debug: opt.DebugInfo, Resolve: lookup,
+		})
 		if err != nil {
 			return err
 		}
@@ -885,6 +906,23 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			emitAtomicI16FetchCASLoop:        emitAtomicI16FetchCASLoop,
 		}
 
+		// Proven unit-stride loops can use a SIMD instruction sequence. The
+		// vector selectors inspect operations and proof tags rather than the
+		// function name, and decline when no supported plan exists.
+		if level == optlevel.O3 && !opt.DebugInfo && !e.Freestanding {
+			selectors := [...]func(
+				*x64.Emitter, ir.IRFunc, x64abi.ABI, x64.CodegenOptions, runtimeHeapTelemetryFlushFunc,
+			) (bool, error){
+				emitVectorSliceSumRegisterFunction, emitVectorCopyU8RegisterFunction,
+				emitVectorMapI32AddConstRegisterFunction, emitVectorMemsetZeroU8RegisterFunction,
+			}
+			for _, selectVector := range selectors {
+				if ok, err := selectVector(e, body.Body, abi, opt, emitMainRuntimeHeapTelemetryFlush); ok || err != nil {
+					return err
+				}
+			}
+		}
+
 		returnBufferSlots := 0
 		if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
 			returnBufferSlots = 1
@@ -903,7 +941,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		frameSlots := fn.LocalSlots + returnBufferSlots + functionTempRegionSlots
 		var native *nativeFrame
 		if !opt.DisableMachinePaths {
-			native = &nativeFrame{e: e, a: allocation, base: frameSlots}
+			native = &nativeFrame{e: e, a: allocation, base: frameSlots, fast: level.ReleasePasses()}
 			frameSlots = native.slots()
 		}
 		localSize := x64.AlignStackSize(frameSlots * 8)
@@ -911,6 +949,10 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			e.SubRspImm32(int32(localSize))
 		}
 		abi.SpillParams(e, fn)
+		if native != nil {
+			native.save()
+		}
+		restart := len(e.Buf)
 		for i := fn.ParamSlots; i < fn.LocalSlots; i++ {
 			off := -int32((i + 1) * 8)
 			e.MovMem64RbpDispImm(off, 0)
@@ -920,7 +962,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			e.MovMem64RbpDispImm(functionTempRegionSizeOffset, 0)
 		}
 		if native != nil {
-			native.save()
+			native.bindLocals(fn)
 		}
 		emitIndexTrap := func() error { return abi.EmitExit(e, 1, 0, importPatches) }
 
@@ -966,17 +1008,29 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 			}
-			if consumed, err := emitCopyBulkLoopV1(e, fn, instrIndex, stackDepth,
-				abi, importPatches, opt); consumed != 0 || err != nil {
-				if err != nil {
-					return err
+			if !body.Changed && len(body.HotLocals) == 0 {
+				if consumed, err := emitCopyBulkLoopV1(e, fn, instrIndex, stackDepth,
+					abi, importPatches, opt); consumed != 0 || err != nil {
+					if err != nil {
+						return err
+					}
+					instrIndex += consumed - 1
+					continue
 				}
-				instrIndex += consumed - 1
-				continue
 			}
 			simpleReturn := native != nil && instr.Kind == ir.IRReturn && fn.ReturnSlots == 1
 			if native != nil {
 				last := instrIndex+1 == body.Blocks[block].End
+				if machineOp.TailSelf {
+					if err := native.tailCall(machineOp, restart); err != nil {
+						return err
+					}
+					continue
+				}
+				if machineOp.Fallthrough {
+					native.phiOutputs(&body.Blocks[block])
+					continue
+				}
 				branch := instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero
 				if last && branch {
 					native.phiOutputs(&body.Blocks[block])
@@ -1555,7 +1609,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					}
 					break
 				}
-				if handled, err := emitIslandTerminalBudgetV2(e, abi, fn, instrIndex,
+				if handled, err := emitIslandTerminalBudgetV2(e, abi, fn, machineOp.Source,
 					&stackDepth, dataBlobs, leaPatches, opt); handled {
 					if err != nil {
 						return err

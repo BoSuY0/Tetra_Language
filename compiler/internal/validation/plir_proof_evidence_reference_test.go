@@ -50,6 +50,7 @@ func collectPLIRProofEvidenceReference(proofProg *plir.Program) (
 					op := ops[fn.Name][use.OpID]
 					evidence.OpKind = op.Kind
 					evidence.OpNote = op.Note
+					evidence.Source = proofUseSite(use.Source, op.Source)
 				}
 				uses[fn.Name][use.ProofID] = append(
 					uses[fn.Name][use.ProofID],

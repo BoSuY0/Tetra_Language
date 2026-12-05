@@ -2830,17 +2830,11 @@ func proofIDForRange(
 	base string,
 	pos frontend.Position,
 ) string {
-	base = proofNamePart(base, "value")
-	return fmt.Sprintf("proof:%s:%s:%s:%d:%d", kind, indexName, base, pos.Line, pos.Col)
+	return rangeproof.RangeBoundsProofID(kind, indexName, base, pos)
 }
 
 func copyLoopProofID(name string, pos frontend.Position) string {
-	return fmt.Sprintf(
-		"proof:copy-loop:%s:%d:%d",
-		proofNamePart(name, "copy"),
-		pos.Line,
-		pos.Col,
-	)
+	return rangeproof.CopyLoopBoundsProofID(name, pos)
 }
 
 func proofNamePart(name string, fallback string) string {
@@ -2852,28 +2846,7 @@ func proofNamePart(name string, fallback string) string {
 }
 
 func forCollectionProofID(stmt *frontend.ForRangeStmt) string {
-	kind := "for-collection"
-	if isViewIterable(stmt.Iterable) {
-		kind = "for-collection-view"
-	}
-	return fmt.Sprintf("proof:%s:%s:%d:%d", kind, stmt.Name, stmt.At.Line, stmt.At.Col)
-}
-
-func isViewIterable(expr frontend.Expr) bool {
-	call, ok := expr.(*frontend.CallExpr)
-	if !ok || call == nil {
-		return false
-	}
-	name := call.Name
-	if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
-		name = builtin
-	}
-	return strings.HasPrefix(name, "core.slice_window_") ||
-		strings.HasPrefix(name, "core.slice_prefix_") ||
-		strings.HasPrefix(name, "core.slice_suffix_") ||
-		name == "core.string_window" ||
-		name == "core.string_prefix" ||
-		name == "core.string_suffix"
+	return rangeproof.ForCollectionBoundsProofID(stmt)
 }
 
 func containsString(items []string, want string) bool {

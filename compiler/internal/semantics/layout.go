@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/layoutopt"
 	"tetra_language/compiler/target"
 )
 
@@ -107,7 +108,8 @@ func valueStorageLayout(
 		if err != nil {
 			return StorageLayout{}, err
 		}
-		layout, err = storageFieldLayout(info.Fields, spec, info.Kind == TypeUnion, types, memo)
+		reorder := info.Kind == TypeStruct && (info.Repr == "" || info.Repr == frontend.StructReprDefault)
+		layout, err = storageFieldLayout(info.Fields, spec, info.Kind == TypeUnion, reorder, types, memo)
 		if err != nil {
 			return StorageLayout{}, fmt.Errorf("%s: %w", name, err)
 		}
@@ -126,7 +128,7 @@ func valueStorageLayout(
 			{Name: "value", TypeName: info.ElemType},
 		}
 		var err error
-		layout, err = storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, types, memo)
+		layout, err = storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, false, types, memo)
 		if err != nil {
 			return StorageLayout{}, err
 		}
@@ -144,7 +146,7 @@ func valueStorageLayout(
 }
 
 func storageFieldLayout(
-	fields []FieldInfo, spec frontend.StructLayoutSpec, union bool,
+	fields []FieldInfo, spec frontend.StructLayoutSpec, union, reorder bool,
 	types map[string]*TypeInfo, memo map[string]StorageLayout,
 ) (StorageLayout, error) {
 	layout := StorageLayout{Align: max(1, spec.Align)}
@@ -152,7 +154,25 @@ func storageFieldLayout(
 		return layout, fmt.Errorf("a union needs fields and cannot be transparent")
 	}
 	nonZero := 0
-	for _, field := range fields {
+	var order []int
+	if reorder && len(fields) > 1 {
+		alignments := make([]int, len(fields))
+		for i, field := range fields {
+			child, err := valueStorageLayout(field.TypeName, types, memo)
+			if err != nil {
+				return layout, err
+			}
+			alignments[i] = child.Align
+		}
+		order = layoutopt.FieldOrder(frontend.StructReprDefault, alignments)
+	}
+	layout.Fields = make([]StorageField, len(fields))
+	for i := range fields {
+		index := i
+		if order != nil {
+			index = order[i]
+		}
+		field := fields[index]
 		child, err := valueStorageLayout(field.TypeName, types, memo)
 		if err != nil {
 			return layout, err
@@ -172,9 +192,11 @@ func storageFieldLayout(
 		if child.Size > math.MaxInt32-at {
 			return layout, fmt.Errorf("layout is too large")
 		}
-		layout.Fields = append(layout.Fields, StorageField{
+		// Expose the offsets in logical slot order so a load still builds
+		// a value in declaration order.
+		layout.Fields[index] = StorageField{
 			Name: field.Name, Type: field.TypeName, ByteOffset: at, SlotOffset: field.Offset,
-		})
+		}
 		layout.Size = max(layout.Size, at+child.Size)
 	}
 	if spec.Transparent && nonZero != 1 {
@@ -207,7 +229,7 @@ func enumStorageLayout(
 		for i, name := range c.PayloadTypes {
 			fields[i].TypeName = name
 		}
-		payload, err := storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, types, memo)
+		payload, err := storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, false, types, memo)
 		if err != nil {
 			return StorageLayout{}, err
 		}
@@ -237,7 +259,7 @@ func EnumPayloadStorage(
 		fields[i] = FieldInfo{TypeName: name, Offset: slot}
 		slot += types[name].SlotCount
 	}
-	payload, err := storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, types, memo)
+	payload, err := storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, false, types, memo)
 	if err != nil {
 		return nil, err
 	}

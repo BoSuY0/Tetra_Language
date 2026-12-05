@@ -37,7 +37,7 @@ func CodegenObjectWindowsX64WithOptionsAndDataPrefix(
 	obj, err := x64obj.BuildObjectWithDataPrefix(
 		funcs,
 		dataPrefix,
-		x64core.NewEmitFunc(x64abi.NewWin64()),
+		x64core.NewEmitFunc(x64abi.NewWin64(), funcs),
 		opt,
 		x64obj.Options{
 			CollectImports: true,

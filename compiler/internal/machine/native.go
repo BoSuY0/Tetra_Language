@@ -9,10 +9,12 @@ import (
 // the SSA value numbers. Memory tokens are erased after fixing the order of
 // the target operations; they do not occupy physical registers.
 type NativeFunction struct {
-	Body   ir.IRFunc
-	Types  []ssair.Type
-	Blocks []NativeBlock
-	Ops    []NativeInstruction
+	Body      ir.IRFunc
+	Types     []ssair.Type
+	Blocks    []NativeBlock
+	Ops       []NativeInstruction
+	Changed   bool
+	HotLocals []int
 }
 
 type NativeBlock struct {
@@ -24,24 +26,32 @@ type NativeBlock struct {
 }
 
 type NativeInstruction struct {
-	Encoding   *ir.IRInstr
-	Uses, Defs []ssair.NativeValue
-	Effect     ssair.NativeEffect
+	Encoding    *ir.IRInstr
+	Uses, Defs  []ssair.NativeValue
+	Effect      ssair.NativeEffect
+	Source      int
+	TailSelf    bool
+	Fallthrough bool
 }
 
 func NativeFromSSA(fn ssair.NativeFunction) NativeFunction {
 	out := NativeFunction{
-		Body:   fn.Source.Body,
-		Types:  fn.Types,
-		Blocks: make([]NativeBlock, 0, len(fn.Blocks)),
-		Ops:    make([]NativeInstruction, 0, len(fn.Source.Body.Instrs)),
+		Body:      fn.Source.Body,
+		Types:     fn.Types,
+		Blocks:    make([]NativeBlock, 0, len(fn.Blocks)),
+		Ops:       make([]NativeInstruction, 0, len(fn.Source.Body.Instrs)),
+		Changed:   fn.Changed,
+		HotLocals: fn.HotLocals,
 	}
 	for i, b := range fn.Blocks {
 		start := len(out.Ops)
-		for _, instr := range b.Instructions {
+		for j := range b.Instructions {
+			instr := &b.Instructions[j]
 			out.Ops = append(out.Ops, NativeInstruction{
-				Encoding: &fn.Source.Body.Instrs[instr.Source],
+				Encoding: fn.Encoding(instr),
 				Uses:     instr.Uses, Defs: instr.Defs, Effect: instr.Effect,
+				Source: instr.Source, TailSelf: instr.TailSelf,
+				Fallthrough: instr.Fallthrough,
 			})
 		}
 		out.Blocks = append(out.Blocks, NativeBlock{

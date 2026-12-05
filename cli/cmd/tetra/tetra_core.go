@@ -193,7 +193,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	legacyMemoryRuntime := fs.Bool(
 		"legacy-memory-runtime", false, "keep the legacy memory runtime",
 	)
-	release := fs.Bool("release", false, "enable release optimization and compile-time devtool stripping")
+	optimizationFlags := addBuildOptimizationFlags(fs)
 	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
 	emit := fs.String("emit", "exe", "emit mode: exe, obj, bin, staticlib, sharedlib, or tobj")
 	var freestanding, noSSE bool
@@ -270,6 +270,11 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	if !validateDiagnosticsMode(stderr, *diagnostics) {
+		return 2
+	}
+	optimization, err := optimizationFlags.level()
+	if err != nil {
+		writeValidationDiagnostic(stderr, *diagnostics, err.Error())
 		return 2
 	}
 	memoryPolicy, memoryPolicyOK := memoryRuntimePolicyForBuildFlags(
@@ -373,7 +378,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 2
 		}
-		opt.ReleaseOptimize = *release
+		opt.Optimization = optimization
 		opt.NoPIE = *noPIE
 		opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 		opt.NoSSE, opt.CodeModel = noSSE, *codeModel
@@ -490,7 +495,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 2
 	}
-	opt.ReleaseOptimize = *release
+	opt.Optimization = optimization
 	opt.NoPIE = *noPIE
 	opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 	opt.NoSSE, opt.CodeModel = noSSE, *codeModel
@@ -572,7 +577,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		for index, unit := range stats.SourceUnits {
 			sourceUnits[index] = surface2buildmanifest.SourceUnit{Module: unit.Module, SHA256: unit.SHA256}
 		}
-		manifest, err := surface2buildmanifest.Create(input, output, tgt.Triple, *emit, *release, surface2buildmanifest.Provenance{
+		manifest, err := surface2buildmanifest.Create(input, output, tgt.Triple, *emit, optimization.ReleasePasses(), surface2buildmanifest.Provenance{
 			CompilerVersion:     stats.CompilerVersion,
 			CompilerPath:        compilerPath,
 			SourceClosureSHA256: stats.SourceClosureSHA256,

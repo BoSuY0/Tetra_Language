@@ -33,6 +33,9 @@ func (compilerOperation) buildFile(
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
 ) (stats *BuildStats, err error) {
+	if err := opt.ResolveOptimization(); err != nil {
+		return nil, err
+	}
 	observation := entryledger.BeginBuild(inputPath, outputPath, target, opt, explicitSelection != nil)
 	if observation != nil {
 		defer func() { observation.Finish(stats, err) }()

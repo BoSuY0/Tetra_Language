@@ -131,6 +131,9 @@ func (op compilerOperation) buildIncremental(
 	s *IncrementalBuildSession, inputPath, outputPath, target string,
 	opt BuildOptions,
 ) (stats *BuildStats, buildErr error) {
+	if err := opt.ResolveOptimization(); err != nil {
+		return nil, err
+	}
 	if entryledger.Enabled() {
 		release, fresh := entryledger.AcquireIncrementalSession(s)
 		defer release()
@@ -229,7 +232,7 @@ func nativeIncrementalSessionOptionsSupported(opt BuildOptions) bool {
 	return opt.Emit == EmitExe &&
 		!opt.IslandsDebug &&
 		!opt.DebugInfo &&
-		!opt.ReleaseOptimize &&
+		opt.Optimization.Effective(opt.ReleaseOptimize) == OptimizeNone &&
 		!opt.SurfaceInspectorEnabled &&
 		!opt.Explain &&
 		!opt.EmitPLIR &&

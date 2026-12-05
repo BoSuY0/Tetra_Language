@@ -35,6 +35,7 @@ import (
 	"tetra_language/compiler/internal/linker/linkcore"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/optlevel"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 	"tetra_language/compiler/internal/semantics"
@@ -66,6 +67,16 @@ const (
 )
 
 type BuildOptions = buildapi.BuildOptions
+
+type OptimizationLevel = optlevel.Level
+
+const (
+	OptimizeNone       = optlevel.O0
+	OptimizeBasic      = optlevel.O1
+	OptimizeRelease    = optlevel.O2
+	OptimizeAggressive = optlevel.O3
+	OptimizeSize       = optlevel.Os
+)
 
 type MemoryRuntimePolicy = buildapi.MemoryRuntimePolicy
 

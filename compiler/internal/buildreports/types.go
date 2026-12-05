@@ -516,10 +516,11 @@ type LayoutDecisionRow struct {
 }
 
 type LayoutFieldRow struct {
-	Name      string `json:"name"`
-	Type      string `json:"type"`
-	Offset    int    `json:"offset"`
-	SlotCount int    `json:"slot_count"`
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	Offset     int    `json:"offset"`
+	SlotCount  int    `json:"slot_count"`
+	ByteOffset *int   `json:"byte_offset,omitempty"`
 }
 
 type PerfReport struct {

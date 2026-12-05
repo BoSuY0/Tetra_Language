@@ -83,6 +83,7 @@ func CodegenOptionsForTarget(
 		IslandsDebug:                     opt.IslandsDebug,
 		DebugInfo:                        opt.DebugInfo,
 		ReleaseOptimize:                  opt.ReleaseOptimize,
+		Optimization:                     opt.Optimization.Effective(opt.ReleaseOptimize),
 		PointerWidthBits:                 tgt.PointerWidthBits,
 		NativeIntWidthBits:               tgt.NativeIntWidthBits,
 		RegisterWidthBits:                tgt.RegisterWidthBits,

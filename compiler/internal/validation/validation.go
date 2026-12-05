@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/memoryfacts"
@@ -41,6 +42,7 @@ type RemovedCheck struct {
 	ProofID   string     `json:"proof_id"`
 	ProofTerm *ProofTerm `json:"proof_term,omitempty"`
 	FactsUsed []string   `json:"facts_used,omitempty"`
+	Source    string     `json:"source,omitempty"`
 }
 
 type ProofTerm struct {
@@ -62,6 +64,7 @@ type plirProofUseEvidence struct {
 	OpID    string
 	OpKind  plir.OperationKind
 	OpNote  string
+	Source  string
 }
 
 type TranslationReport struct {
@@ -167,20 +170,30 @@ func CheckBoundsProofs(prog *ir.IRProgram) (ProofReport, error) {
 						i,
 					)
 				}
-				report.RemovedChecks = append(report.RemovedChecks, RemovedCheck{
-					Function:  fn.Name,
-					Site:      i,
-					Kind:      boundsKind(instr.Kind),
-					ProofID:   instr.ProofID,
-					FactsUsed: []string{"index_in_range", "len_stable"},
-				})
-			case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
-				ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
+				report.RemovedChecks = append(report.RemovedChecks, removedCheckAt(fn.Name, i, instr))
+			case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
+				if instr.BoundsProven {
+					report.RemovedChecks = append(report.RemovedChecks, removedCheckAt(fn.Name, i, instr))
+				} else {
+					report.LeftChecks++
+				}
+			case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16:
 				report.LeftChecks++
 			}
 		}
 	}
 	return report, nil
+}
+
+func removedCheckAt(name string, site int, in *ir.IRInstr) RemovedCheck {
+	removed := RemovedCheck{
+		Function: name, Site: site, Kind: boundsKind(in.Kind), ProofID: in.ProofID,
+		FactsUsed: []string{"index_in_range", "len_stable"},
+	}
+	if in.Pos != (frontend.Position{}) {
+		removed.Source = frontend.FormatPos(in.Pos)
+	}
+	return removed
 }
 
 func CheckBoundsProofsWithPLIR(
@@ -216,7 +229,8 @@ func CheckBoundsProofsWithPLIR(
 	for i := range report.RemovedChecks {
 		removed := &report.RemovedChecks[i]
 		want := expectedProofOperationForRemovedCheck(*removed)
-		if !guards[removed.Function][removed.ProofID] {
+		if !guards[removed.Function][removed.ProofID] ||
+			!proofUsesContainSite(uses[removed.Function][removed.ProofID], want, removed.Source) {
 			if proofID, ok := resolveRemovedProofID(
 				*removed,
 				want,
@@ -267,6 +281,10 @@ func CheckBoundsProofsWithPLIR(
 				want,
 			)
 		}
+		if !proofUsesContainSite(proofUses, want, removed.Source) {
+			return report, fmt.Errorf("proof checker: %s proof %q does not authorize the access at %s",
+				removed.Function, removed.ProofID, removed.Source)
+		}
 		proofReq := islandKernelProofRequest(term, want)
 		if decision := islandkernel.CanEliminateBoundsCheck(
 			proofReq,
@@ -298,8 +316,9 @@ func CheckBoundsProofsWithPLIR(
 // plirOperationEvidence is the part of a PLIR operation that a proof use
 // carries into the removed-check comparison.
 type plirOperationEvidence struct {
-	kind plir.OperationKind
-	note string
+	kind   plir.OperationKind
+	note   string
+	source string
 }
 
 // collectPLIRProofEvidence gathers the proof guards, the proof terms and the
@@ -348,8 +367,9 @@ func collectPLIRProofEvidence(
 		}
 		for op := range fn.Ops {
 			fnOps[fn.Ops[op].ID] = plirOperationEvidence{
-				kind: fn.Ops[op].Kind,
-				note: fn.Ops[op].Note,
+				kind:   fn.Ops[op].Kind,
+				note:   fn.Ops[op].Note,
+				source: fn.Ops[op].Source,
 			}
 		}
 		for term := range fn.ProofTerms {
@@ -365,6 +385,7 @@ func collectPLIRProofEvidence(
 				op := fnOps[use.OpID]
 				evidence.OpKind = op.kind
 				evidence.OpNote = op.note
+				evidence.Source = proofUseSite(use.Source, op.source)
 			}
 			fnUses[use.ProofID] = append(fnUses[use.ProofID], evidence)
 		}
@@ -380,6 +401,7 @@ func resolveRemovedProofID(
 	uses map[string][]plirProofUseEvidence,
 ) (string, bool) {
 	prefix := removed.ProofID + ":"
+	candidate := ""
 	for id, term := range terms {
 		if !strings.HasPrefix(id, prefix) || !guards[id] {
 			continue
@@ -387,17 +409,35 @@ func resolveRemovedProofID(
 		if wantOperation != "" && term.Operation != wantOperation {
 			continue
 		}
-		if wantOperation != "" && !proofUsesContainOperation(uses[id], wantOperation) {
+		if !proofUsesContainSite(uses[id], wantOperation, removed.Source) {
 			continue
 		}
-		return id, true
+		if candidate != "" {
+			return "", false
+		}
+		candidate = id
 	}
-	for id := range guards {
-		if strings.HasPrefix(id, prefix) {
-			return id, true
+	return candidate, candidate != ""
+}
+
+func proofUseSite(use, op string) string {
+	if use == "" {
+		return op
+	}
+	if op != "" && use != op {
+		return ""
+	}
+	return use
+}
+
+func proofUsesContainSite(uses []plirProofUseEvidence, operation string, source string) bool {
+	for _, use := range uses {
+		if (source == "" || source == use.Source) &&
+			(operation == "" || proofUseOperationMatches(use, operation)) {
+			return true
 		}
 	}
-	return "", false
+	return false
 }
 
 func expectedProofOperationForRemovedCheck(removed RemovedCheck) string {

@@ -1023,7 +1023,7 @@ func resolveExecutableBuildTarget(
 			tgt.Triple,
 		)
 	}
-	if opt.ReleaseOptimize && !tgt.SupportsReleaseOptimize {
+	if opt.Optimization.Effective(opt.ReleaseOptimize) != OptimizeNone && !tgt.SupportsReleaseOptimize {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"target does not support release optimization: %s",
 			tgt.Triple,
@@ -2162,8 +2162,14 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	if err := validation.ValidateAllocationLoweringWithSummaryCache(state.Plan, result.Program, cache); err != nil {
 		return nil, nil, err
 	}
-	if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
+	bounds, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR)
+	if err != nil {
 		return nil, nil, err
+	}
+	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() &&
+		(target == "linux-x64" || target == "macos-x64" || target == "windows-x64" || target == "linux-x32") {
+		validation.BindNativeBounds(result.Program, state.PLIR, bounds)
+		bindNativeNoAlias(checked, state.PLIR, result.Program)
 	}
 	return result, cache, nil
 }

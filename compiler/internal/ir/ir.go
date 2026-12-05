@@ -58,9 +58,12 @@ type IRFunc struct {
 	ParamScalarKinds        []IRScalarKindV1
 	LocalScalarKinds        []IRScalarKindV1
 	ReturnScalarKinds       []IRScalarKindV1
-	OwnedParams             []IROwnedParam
-	Policy                  IRPolicy
-	Instrs                  []IRInstr
+	// NoAliasSliceParams identifies the base slots of verified exclusive
+	// inout slice parameters. The length is in the next slot.
+	NoAliasSliceParams []int `json:",omitempty"`
+	OwnedParams        []IROwnedParam
+	Policy             IRPolicy
+	Instrs             []IRInstr
 
 	// NativeIslandCapabilityV2 selects the canonical Linux x64 capability lane.
 	// Legacy pointer-shaped Island IR must never use the native consumer.
@@ -520,6 +523,7 @@ type IRInstr struct {
 	OwnsErrorSlot                bool
 	OwnedErrorSlot               int
 	ProofID                      string
+	BoundsProven                 bool `json:",omitempty"`
 	LayoutID                     string
 	OwnershipDomain              IROwnershipDomain
 	ReleaseKind                  IRReleaseKind

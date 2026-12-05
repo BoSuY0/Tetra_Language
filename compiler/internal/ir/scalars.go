@@ -56,6 +56,35 @@ func (s ScalarInstructionInfo) CanTrap() bool {
 	return s.Kind.Integer() && (s.Op == ScalarDiv || s.Op == ScalarRem)
 }
 
+// LegacyIntegerOperation decodes the older, type-specific scalar opcodes.
+func LegacyIntegerOperation(kind IRInstrKind) (ScalarInstructionInfo, bool) {
+	ops := [...]ScalarOp{
+		IRAddI32: ScalarAdd, IRAddI64: ScalarAdd, IRAddU32: ScalarAdd,
+		IRSubI32: ScalarSub, IRSubI64: ScalarSub, IRSubU32: ScalarSub,
+		IRMulI32: ScalarMul, IRMulI64: ScalarMul, IRMulU32: ScalarMul,
+		IRDivI32: ScalarDiv, IRDivI64: ScalarDiv, IRDivU32: ScalarDiv,
+		IRModI32: ScalarRem, IRModI64: ScalarRem, IRModU32: ScalarRem,
+		IRNegI32: ScalarNeg, IRNegI64: ScalarNeg,
+		IRCmpEqI32: ScalarEq, IRCmpEqI64: ScalarEq, IRCmpEqU32: ScalarEq,
+		IRCmpNeI32: ScalarNe, IRCmpNeI64: ScalarNe, IRCmpNeU32: ScalarNe,
+		IRCmpLtI32: ScalarLt, IRCmpLtI64: ScalarLt, IRCmpLtU32: ScalarLt,
+		IRCmpLeI32: ScalarLe, IRCmpLeI64: ScalarLe, IRCmpLeU32: ScalarLe,
+		IRCmpGtI32: ScalarGt, IRCmpGtI64: ScalarGt, IRCmpGtU32: ScalarGt,
+		IRCmpGeI32: ScalarGe, IRCmpGeI64: ScalarGe, IRCmpGeU32: ScalarGe,
+	}
+	if kind < 0 || int(kind) >= len(ops) || ops[kind] == 0 {
+		return ScalarInstructionInfo{}, false
+	}
+	typ := scalar.I32
+	switch {
+	case kind == IRCmpEqI64, kind >= IRAddI64 && kind <= IRCmpNeI64:
+		typ = scalar.I64
+	case kind >= IRAddU32 && kind <= IRCmpNeU32:
+		typ = scalar.U32
+	}
+	return ScalarInstructionInfo{Kind: typ, Op: ops[kind]}, true
+}
+
 func DecodeScalar(instr *IRInstr) (ScalarInstructionInfo, error) {
 	s := ScalarInstructionInfo{
 		Op: ScalarOp(instr.Imm), Kind: scalar.Kind(instr.Imm64), Other: scalar.Kind(instr.Imm64 >> 8),

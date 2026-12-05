@@ -73,6 +73,9 @@ func AppendInstrJSONV1(dst []byte, instr *IRInstr) ([]byte, error) {
 	w.bool(`,"OwnsErrorSlot":`, instr.OwnsErrorSlot)
 	w.int(`,"OwnedErrorSlot":`, int64(instr.OwnedErrorSlot))
 	w.str(`,"ProofID":`, instr.ProofID)
+	if instr.BoundsProven {
+		w.raw(`,"BoundsProven":true`)
+	}
 	w.str(`,"LayoutID":`, instr.LayoutID)
 	w.str(`,"OwnershipDomain":`, string(instr.OwnershipDomain))
 	w.str(`,"ReleaseKind":`, string(instr.ReleaseKind))
@@ -342,6 +345,7 @@ type (
 		OwnsErrorSlot                      bool
 		OwnedErrorSlot                     int
 		ProofID                            string
+		BoundsProven                       bool
 		LayoutID                           string
 		OwnershipDomain                    IROwnershipDomain
 		ReleaseKind                        IRReleaseKind

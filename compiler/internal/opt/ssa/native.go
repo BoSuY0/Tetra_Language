@@ -1,11 +1,21 @@
 // Package ssa runs transformations on the executable SSA path.
 package ssa
 
-import "tetra_language/compiler/internal/ssair"
+import (
+	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/optlevel"
+	"tetra_language/compiler/internal/ssair"
+)
+
+type Options struct {
+	Level   optlevel.Level
+	Debug   bool
+	Resolve func(string) (ir.IRFunc, bool)
+}
 
 // Prepare checks the executable SSA before target selection and refines phi
 // types where every incoming edge agrees on a representation.
-func Prepare(fn *ssair.NativeFunction) error {
+func Prepare(fn *ssair.NativeFunction, opt Options) error {
 	if err := ssair.VerifyNative(fn); err != nil {
 		return err
 	}
@@ -44,6 +54,37 @@ func Prepare(fn *ssair.NativeFunction) error {
 				}
 			}
 		}
+	}
+	level := opt.Level.Effective(false)
+	if level == optlevel.O0 {
+		return nil
+	}
+	if !opt.Debug {
+		promoteAndNumber(fn, opt)
+		if level.ReleasePasses() {
+			reuseDisjointSliceLoads(fn)
+		}
+	}
+	sparseConstants(fn, !opt.Debug)
+	if level.ReleasePasses() {
+		reduceStrength(fn)
+		if !opt.Debug {
+			hoistLoopInvariants(fn)
+			numberDominatedValues(fn)
+			markSelfTailCalls(fn)
+		}
+	}
+	removeDeadValues(fn)
+	if level.ReleasePasses() && !opt.Debug {
+		limit := 3
+		if level == optlevel.Os {
+			limit = 2
+		}
+		preferHotLocals(fn, limit)
+	}
+	rethreadMemory(fn)
+	if fn.Changed {
+		return ssair.VerifyNative(fn)
 	}
 	return nil
 }

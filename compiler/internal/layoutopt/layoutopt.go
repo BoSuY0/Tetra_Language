@@ -1,6 +1,26 @@
 package layoutopt
 
-import "tetra_language/compiler/internal/frontend"
+import (
+	"sort"
+
+	"tetra_language/compiler/internal/frontend"
+)
+
+// FieldOrder places fields in decreasing order of byte alignment. Equal
+// alignments keep declaration order. Explicit representations keep all
+// fields in declaration order.
+func FieldOrder(repr string, alignments []int) []int {
+	order := make([]int, len(alignments))
+	for i := range order {
+		order[i] = i
+	}
+	if repr == "" || repr == frontend.StructReprDefault {
+		sort.SliceStable(order, func(i, j int) bool {
+			return alignments[order[i]] > alignments[order[j]]
+		})
+	}
+	return order
+}
 
 type LayoutPolicy struct {
 	Repr                 string

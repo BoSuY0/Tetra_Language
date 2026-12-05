@@ -6,6 +6,41 @@ import (
 	"tetra_language/compiler/internal/frontend"
 )
 
+func TestDefaultRawLayoutReducesPaddingAndPreservesLogicalSlots(t *testing.T) {
+	parse, err := frontend.Parse([]byte(`
+struct Compact:
+    first: u8
+    value: u64
+    last: u8
+repr(C) struct ABI:
+    first: u8
+    value: u64
+    last: u8
+func main() -> Int:
+    return 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := Check(parse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, err := LayoutOf("Compact", checked.Types)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abi, err := LayoutOf("ABI", checked.Types)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compact.Size != 16 || abi.Size != 24 || compact.Fields[0].ByteOffset != 8 ||
+		compact.Fields[1].ByteOffset != 0 || compact.Fields[1].SlotOffset != 1 ||
+		abi.Fields[1].ByteOffset != 8 {
+		t.Fatalf("compact=%+v, C ABI=%+v", compact, abi)
+	}
+}
+
 func TestRawLayoutBoundaries(t *testing.T) {
 	cases := []struct {
 		name string

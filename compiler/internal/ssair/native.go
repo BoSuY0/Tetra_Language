@@ -25,8 +25,10 @@ const (
 type NativeFunction struct {
 	Source plir.NativeFunction
 	// Zero is reserved for an absent operand.
-	Types  []Type
-	Blocks []NativeBlock
+	Types     []Type
+	Blocks    []NativeBlock
+	Changed   bool
+	HotLocals []int
 }
 
 type NativeBlock struct {
@@ -45,9 +47,25 @@ type NativeEdge struct {
 
 type NativeInstruction struct {
 	Source              int
+	Replacement         *ir.IRInstr
 	Uses, Defs          []NativeValue
 	Effect              NativeEffect
 	MemoryIn, MemoryOut NativeValue
+	TailSelf            bool
+	Fallthrough         bool
+}
+
+func (fn *NativeFunction) Encoding(instr *NativeInstruction) *ir.IRInstr {
+	if instr.Replacement != nil {
+		return instr.Replacement
+	}
+	return &fn.Source.Body.Instrs[instr.Source]
+}
+
+func (fn *NativeFunction) NewValue(typ Type) NativeValue {
+	v := NativeValue(len(fn.Types))
+	fn.Types = append(fn.Types, typ)
+	return v
 }
 
 // NativeFromPLIR converts each pushed slot to a single definition. Locals
@@ -57,11 +75,7 @@ func NativeFromPLIR(p plir.NativeFunction) NativeFunction {
 	out := NativeFunction{
 		Source: p, Types: []Type{TypeVoid}, Blocks: make([]NativeBlock, len(p.Blocks)),
 	}
-	newValue := func(typ Type) NativeValue {
-		v := NativeValue(len(out.Types))
-		out.Types = append(out.Types, typ)
-		return v
-	}
+	newValue := out.NewValue
 	for i, b := range p.Blocks {
 		block := &out.Blocks[i]
 		block.Memory = newValue(TypeEffect)
@@ -196,44 +210,36 @@ func nativeResultType(instr *ir.IRInstr, result int, fn *ir.IRFunc) Type {
 	return TypeSlot
 }
 
-// VerifyNative checks single definitions, the per-block memory chain and phi
-// arity before instruction selection. Locals have not been promoted yet, so
-// cross-block uses appear only as operands to successor phi nodes.
+// VerifyNative checks definitions, dominance, the per-block memory chain
+// and phi arity before instruction selection.
 func VerifyNative(fn *NativeFunction) error {
 	defs := make([]int, len(fn.Types))
+	order := make([]int, len(fn.Types))
 	for i, b := range fn.Blocks {
-		define := func(v NativeValue, memory bool) bool {
+		define := func(v NativeValue, memory bool, at int) bool {
 			if v == 0 || int(v) >= len(defs) || defs[v] != 0 || (fn.Types[v] == TypeEffect) != memory {
 				return false
 			}
-			defs[v] = i + 1
+			defs[v], order[v] = i+1, at
 			return true
 		}
-		defined := func(v NativeValue) bool {
-			return v > 0 && int(v) < len(defs) && defs[v] == i+1 && fn.Types[v] != TypeEffect
-		}
 		memory := b.Memory
-		if !define(memory, true) {
+		if !define(memory, true, 0) {
 			return fmt.Errorf("%s: invalid SSA memory phi in block %d", fn.Source.Body.Name, i)
 		}
 		for _, v := range b.Inputs {
-			if !define(v, false) {
+			if !define(v, false, 0) {
 				return fmt.Errorf("%s: invalid SSA phi %d", fn.Source.Body.Name, v)
 			}
 		}
-		for _, instr := range b.Instructions {
-			for _, v := range instr.Uses {
-				if !defined(v) {
-					return fmt.Errorf("%s: SSA use before definition of %d", fn.Source.Body.Name, v)
-				}
-			}
+		for j, instr := range b.Instructions {
 			for _, v := range instr.Defs {
-				if !define(v, false) {
+				if !define(v, false, j+1) {
 					return fmt.Errorf("%s: invalid SSA definition of %d", fn.Source.Body.Name, v)
 				}
 			}
 			if instr.Effect != EffectNone {
-				if instr.MemoryIn != memory || !define(instr.MemoryOut, true) {
+				if instr.MemoryIn != memory || !define(instr.MemoryOut, true, j+1) {
 					return fmt.Errorf("%s: invalid SSA memory chain at %d", fn.Source.Body.Name, instr.Source)
 				}
 				memory = instr.MemoryOut
@@ -244,8 +250,32 @@ func VerifyNative(fn *NativeFunction) error {
 				edge.Memory != memory {
 				return fmt.Errorf("%s: invalid SSA edge from block %d", fn.Source.Body.Name, i)
 			}
+		}
+	}
+	var cfg NativeFlow
+	for i, b := range fn.Blocks {
+		defined := func(v NativeValue, at int) bool {
+			if v == 0 || int(v) >= len(defs) || defs[v] == 0 || fn.Types[v] == TypeEffect {
+				return false
+			}
+			if defs[v] == i+1 {
+				return order[v] < at
+			}
+			if cfg.Immediate == nil {
+				cfg = AnalyzeNativeFlow(fn)
+			}
+			return cfg.Dominates(defs[v]-1, i)
+		}
+		for j, op := range b.Instructions {
+			for _, v := range op.Uses {
+				if !defined(v, j+1) {
+					return fmt.Errorf("%s: SSA use before definition of %d", fn.Source.Body.Name, v)
+				}
+			}
+		}
+		for _, edge := range b.Edges {
 			for _, v := range edge.Args {
-				if !defined(v) {
+				if !defined(v, len(b.Instructions)+1) {
 					return fmt.Errorf("%s: undefined SSA phi operand %d", fn.Source.Body.Name, v)
 				}
 			}

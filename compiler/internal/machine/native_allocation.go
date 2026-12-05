@@ -24,6 +24,7 @@ type NativeAllocation struct {
 	SpillSlots int
 	PhiSlots   int
 	Saved      []PhysReg
+	LocalHomes map[int]PhysReg
 }
 
 type NativeAllocationTrace struct {
@@ -43,6 +44,7 @@ func AllocateNative(
 	out := NativeAllocation{Homes: make([]NativeHome, len(fn.Types))}
 	names := make([]VReg, len(fn.Types))
 	intervals := make([]Interval, len(fn.Types))
+	defBlock := make([]int, len(fn.Types))
 	touch := func(v ssair.NativeValue, pos int) {
 		interval := &intervals[v]
 		if interval.Reg == "" {
@@ -60,10 +62,11 @@ func AllocateNative(
 			clobberCount[i+1]++
 		}
 	}
-	for _, block := range fn.Blocks {
+	for b, block := range fn.Blocks {
 		out.PhiSlots = max(out.PhiSlots, len(block.Params))
 		for _, v := range block.Params {
 			touch(v, block.Start*2)
+			defBlock[v] = b
 		}
 		for i := block.Start; i < block.End; i++ {
 			op := &fn.Ops[i]
@@ -72,6 +75,7 @@ func AllocateNative(
 			}
 			for _, v := range op.Defs {
 				touch(v, i*2+2)
+				defBlock[v] = b
 			}
 			if len(op.Defs) == 1 && len(op.Uses) > 0 {
 				intervals[op.Defs[0]].Copy = names[op.Uses[0]]
@@ -83,6 +87,7 @@ func AllocateNative(
 			}
 		}
 	}
+	liveIn, liveOut := extendNativeLifetimes(fn, defBlock, touch)
 	var gpr, xmm []Interval
 	for i, interval := range intervals {
 		if interval.Reg == "" {
@@ -127,7 +132,20 @@ func AllocateNative(
 		out.SpillSlots += spills
 		return nil
 	}
-	if err := allocate(gpr, registers.GPR); err != nil {
+	gprs := registers.GPR
+	if len(fn.HotLocals) != 0 {
+		out.LocalHomes = make(map[int]PhysReg)
+		gprs = make([]PhysReg, 0, len(registers.GPR))
+		for _, reg := range registers.GPR {
+			if i := len(out.LocalHomes); i < len(fn.HotLocals) && !slices.Contains(registers.Volatile, reg) {
+				out.LocalHomes[fn.HotLocals[i]] = reg
+				saved[reg] = true
+			} else {
+				gprs = append(gprs, reg)
+			}
+		}
+	}
+	if err := allocate(gpr, gprs); err != nil {
 		return NativeAllocation{}, err
 	}
 	if err := allocate(xmm, registers.XMM); err != nil {
@@ -141,7 +159,7 @@ func AllocateNative(
 		}
 	}
 	if trace != nil {
-		trace.Liveness = nativeLiveness(fn, names)
+		trace.Liveness = nativeLiveness(fn, names, liveIn, liveOut)
 		if err := verifyNativeHomes(trace.Intervals, out); err != nil {
 			return NativeAllocation{}, err
 		}
@@ -172,7 +190,71 @@ func verifyNativeHomes(intervals []Interval, allocation NativeAllocation) error 
 	return nil
 }
 
-func nativeLiveness(fn *NativeFunction, names []VReg) Liveness {
+type crossBlockValues []map[ssair.NativeValue]bool
+
+func extendNativeLifetimes(
+	fn *NativeFunction, defs []int, touch func(ssair.NativeValue, int),
+) (crossBlockValues, crossBlockValues) {
+	var uses crossBlockValues
+	for b, block := range fn.Blocks {
+		add := func(v ssair.NativeValue) {
+			if defs[v] == b {
+				return
+			}
+			if uses == nil {
+				uses = make(crossBlockValues, len(fn.Blocks))
+			}
+			if uses[b] == nil {
+				uses[b] = make(map[ssair.NativeValue]bool)
+			}
+			uses[b][v] = true
+		}
+		for i := block.Start; i < block.End; i++ {
+			for _, v := range fn.Ops[i].Uses {
+				add(v)
+			}
+		}
+		for _, edge := range block.Edges {
+			for _, v := range edge.Args {
+				add(v)
+			}
+		}
+	}
+	if uses == nil {
+		return nil, nil
+	}
+	liveIn, liveOut := uses, make(crossBlockValues, len(fn.Blocks))
+	for changed := true; changed; {
+		changed = false
+		for b := len(fn.Blocks) - 1; b >= 0; b-- {
+			for _, edge := range fn.Blocks[b].Edges {
+				for v := range liveIn[edge.To] {
+					if liveOut[b] == nil {
+						liveOut[b] = make(map[ssair.NativeValue]bool)
+					}
+					liveOut[b][v] = true
+					if defs[v] != b && !liveIn[b][v] {
+						if liveIn[b] == nil {
+							liveIn[b] = make(map[ssair.NativeValue]bool)
+						}
+						liveIn[b][v], changed = true, true
+					}
+				}
+			}
+		}
+	}
+	for b, block := range fn.Blocks {
+		for v := range liveIn[b] {
+			touch(v, block.Start*2)
+		}
+		for v := range liveOut[b] {
+			touch(v, block.End*2)
+		}
+	}
+	return liveIn, liveOut
+}
+
+func nativeLiveness(fn *NativeFunction, names []VReg, liveIn, liveOut crossBlockValues) Liveness {
 	liveness := Liveness{Blocks: make(map[string]BlockLiveness, len(fn.Blocks))}
 	for i, b := range fn.Blocks {
 		defs, uses, in, out := map[VReg]bool{}, map[VReg]bool{}, map[VReg]bool{}, map[VReg]bool{}
@@ -191,6 +273,14 @@ func nativeLiveness(fn *NativeFunction, names []VReg) Liveness {
 		}
 		for _, e := range b.Edges {
 			for _, v := range e.Args {
+				out[names[v]] = true
+			}
+		}
+		if liveIn != nil {
+			for v := range liveIn[i] {
+				in[names[v]] = true
+			}
+			for v := range liveOut[i] {
 				out[names[v]] = true
 			}
 		}

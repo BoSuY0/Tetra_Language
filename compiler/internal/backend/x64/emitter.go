@@ -3,11 +3,14 @@ package x64
 import (
 	"encoding/binary"
 	"fmt"
+
+	"tetra_language/compiler/internal/optlevel"
 )
 
 type CodegenOptions struct {
 	IslandsDebug                     bool
 	DebugInfo                        bool
+	Optimization                     optlevel.Level
 	ReleaseOptimize                  bool
 	DisableMachinePaths              bool
 	EnableSmallHeap                  bool

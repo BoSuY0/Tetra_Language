@@ -1576,6 +1576,11 @@ func VerifyFunction(fn Function) error {
 					fact.ProofID,
 				)
 			}
+			if term, ok := proofTerms[fact.ProofID]; ok && term.Kind == "bounds_check" &&
+				(term.IndexValueID != fact.Value || (fact.Lower.Kind == BoundConst && fact.Lower.Const < 0)) {
+				return fmt.Errorf("plir verifier: %s range fact for %q does not authorize proof %q",
+					fn.Name, fact.Value, fact.ProofID)
+			}
 			rangeProofs[fact.ProofID] = true
 		}
 	}
@@ -2816,13 +2821,26 @@ func verifyProofWiring(
 			)
 		}
 		if use.OpID != "" {
-			if _, ok := ops[use.OpID]; !ok {
+			at, ok := ops[use.OpID]
+			if !ok {
 				return nil, fmt.Errorf(
 					"plir verifier: %s proof use %q references unknown operation %q",
 					fn.Name,
 					use.ProofID,
 					use.OpID,
 				)
+			}
+			if use.UseKind == "bounds_check" {
+				operation := &fn.Ops[at]
+				// ForSlice represents its guard and the body load as one operation.
+				edgeUse := operation.Kind == OpForSlice && guard.OpID == use.OpID &&
+					guard.Block == use.Block && dominators.dominates(operation.Block, use.Block)
+				if operation.Block != "" && operation.Block != use.Block && !edgeUse {
+					return nil, fmt.Errorf("plir verifier: %s proof use %q is in the wrong block", fn.Name, use.ProofID)
+				}
+				if guardAt, ok := ops[guard.OpID]; ok && fn.Ops[guardAt].Block == use.Block && guardAt > at {
+					return nil, fmt.Errorf("plir verifier: %s proof use %q precedes its guard", fn.Name, use.ProofID)
+				}
 			}
 		}
 		if !dominators.dominates(guard.Block, use.Block) {

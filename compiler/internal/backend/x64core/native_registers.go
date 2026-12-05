@@ -12,7 +12,6 @@ import (
 	ssapass "tetra_language/compiler/internal/opt/ssa"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/runtimeabi"
-	"tetra_language/compiler/internal/scalar"
 	"tetra_language/compiler/internal/ssair"
 )
 
@@ -20,17 +19,33 @@ import (
 func PrepareNative(
 	fn ir.IRFunc, trace *machine.NativeAllocationTrace,
 ) (machine.NativeFunction, machine.NativeAllocation, error) {
+	return prepareNative(fn, trace, ssapass.Options{})
+}
+
+func prepareNative(
+	fn ir.IRFunc, trace *machine.NativeAllocationTrace, opt ssapass.Options,
+) (machine.NativeFunction, machine.NativeAllocation, error) {
 	program, err := plir.NativeFromLegalized(fn)
 	if err != nil {
 		return machine.NativeFunction{}, machine.NativeAllocation{}, err
 	}
 	ssa := ssair.NativeFromPLIR(program)
-	if err := ssapass.Prepare(&ssa); err != nil {
+	if err := ssapass.Prepare(&ssa, opt); err != nil {
 		return machine.NativeFunction{}, machine.NativeAllocation{}, err
 	}
 	body := machine.NativeFromSSA(ssa)
 	allocation, err := machine.AllocateNative(&body, nativeRegisters, nativeClobbers, trace)
 	return body, allocation, err
+}
+
+func (f *nativeFrame) tailCall(op *machine.NativeInstruction, restart int) error {
+	f.pushArgs(op)
+	for i := len(op.Uses) - 1; i >= 0; i-- {
+		f.e.PopRax()
+		f.storeFrame(nativeRAX, i)
+	}
+	at := f.e.JmpRel32()
+	return x64.PatchRel32(f.e.Buf, at, restart)
 }
 
 var nativeRegisters = machine.NativeRegisterSet{
@@ -53,6 +68,7 @@ type nativeFrame struct {
 	a machine.NativeAllocation
 	// base is the size of the ordinary frame, in slots.
 	base int
+	fast bool
 }
 
 func (f *nativeFrame) slots() int {
@@ -68,6 +84,18 @@ func (f *nativeFrame) save() {
 func (f *nativeFrame) restore() {
 	for i, reg := range f.a.Saved {
 		f.loadFrame(nativeRegCode(reg), f.slots()-i-1)
+	}
+}
+
+func (f *nativeFrame) bindLocals(fn ir.IRFunc) {
+	if len(f.a.LocalHomes) == 0 {
+		return
+	}
+	// Traverse frame offsets, not the map, so code is reproducible.
+	for slot := 0; slot < fn.LocalSlots; slot++ {
+		if reg := f.a.LocalHomes[slot]; reg != "" {
+			f.loadFrame(nativeRegCode(reg), slot)
+		}
 	}
 }
 
@@ -201,7 +229,7 @@ func nativeClobbers(op *machine.NativeInstruction) bool {
 		if _, _, _, ok := nativeIndexOp(op.Encoding.Kind); ok {
 			return false
 		}
-		_, direct := nativeIntegerOp(op.Encoding.Kind)
+		_, direct := ir.LegacyIntegerOperation(op.Encoding.Kind)
 		return !direct
 	}
 }
@@ -240,7 +268,7 @@ func (f *nativeFrame) emitDirect(
 ) (bool, error) {
 	e, instr := f.e, op.Encoding
 	if scale, store, checked, ok := nativeIndexOp(instr.Kind); ok {
-		return true, f.emitIndex(op, scale, store, checked, boundsTrap)
+		return true, f.emitIndex(op, scale, store, checked && !instr.BoundsProven, boundsTrap)
 	}
 	switch instr.Kind {
 	case ir.IRLoadLocal, ir.IRLocalAddr, ir.IRStoreLocal:
@@ -252,12 +280,20 @@ func (f *nativeFrame) emitDirect(
 		case ir.IRLocalAddr:
 			emitNativeRBP(e, 0x8d, nativeRAX, off)
 		case ir.IRLoadLocal:
+			if reg := f.a.LocalHomes[instr.Local]; reg != "" {
+				f.write(op.Defs[0], nativeRegCode(reg))
+				return true, nil
+			}
 			if reg := f.gprHome(op.Defs[0]); reg != nativeRAX {
 				emitNativeRBP(e, 0x8b, reg, off)
 				return true, nil
 			}
 			emitNativeRBP(e, 0x8b, nativeRAX, off)
 		case ir.IRStoreLocal:
+			if reg := f.a.LocalHomes[instr.Local]; reg != "" {
+				f.read(op.Uses[0], nativeRegCode(reg))
+				return true, nil
+			}
 			src := f.gprHome(op.Uses[0])
 			if src == nativeRAX {
 				f.read(op.Uses[0], src)
@@ -288,6 +324,9 @@ func (f *nativeFrame) emitDirect(
 		if err != nil {
 			return true, err
 		}
+		if f.fast && f.emitRegisterArithmetic(op, sc) {
+			return true, nil
+		}
 		f.read(op.Uses[0], nativeRAX)
 		if sc.Operands == 2 {
 			f.read(op.Uses[1], nativeRCX)
@@ -304,9 +343,12 @@ func (f *nativeFrame) emitDirect(
 			return true, err
 		}
 	default:
-		sc, direct := nativeIntegerOp(instr.Kind)
+		sc, direct := ir.LegacyIntegerOperation(instr.Kind)
 		if !direct {
 			return false, nil
+		}
+		if f.fast && f.emitRegisterArithmetic(op, sc) {
+			return true, nil
 		}
 		f.read(op.Uses[0], nativeRAX)
 		if len(op.Uses) == 2 {
@@ -318,6 +360,62 @@ func (f *nativeFrame) emitDirect(
 	}
 	f.write(op.Defs[0], nativeRAX)
 	return true, nil
+}
+
+func (f *nativeFrame) emitRegisterArithmetic(op *machine.NativeInstruction, sc ir.ScalarInstructionInfo) bool {
+	if !sc.Kind.Integer() || sc.Kind.Bits() < 32 || len(op.Uses) != 2 {
+		return false
+	}
+	var opcode byte
+	switch sc.Op {
+	case ir.ScalarAdd:
+		opcode = 0x01
+	case ir.ScalarSub:
+		opcode = 0x29
+	case ir.ScalarMul:
+		opcode = 0xaf
+	case ir.ScalarAnd:
+		opcode = 0x21
+	case ir.ScalarOr:
+		opcode = 0x09
+	case ir.ScalarXor:
+		opcode = 0x31
+	default:
+		return false
+	}
+	left, right := op.Uses[0], op.Uses[1]
+	dst := f.gprHome(op.Defs[0])
+	src := f.gprHome(right)
+	if dst != nativeRAX && dst == src && left != right {
+		if sc.Op == ir.ScalarSub {
+			dst = nativeRAX
+		} else {
+			left, right = right, left
+			src = f.gprHome(right)
+		}
+	}
+	f.read(left, dst)
+	if src == nativeRAX {
+		src = nativeRCX
+		f.read(right, src)
+	}
+	reg, rm := src, dst
+	if sc.Op == ir.ScalarMul {
+		reg, rm = dst, src
+	}
+	rex := byte(0x40) | ((reg >> 3) << 2) | (rm >> 3)
+	if sc.Kind.Bits() == 64 {
+		rex |= 8
+	}
+	if rex != 0x40 {
+		f.e.Emit(rex)
+	}
+	if sc.Op == ir.ScalarMul {
+		f.e.Emit(0x0f)
+	}
+	f.e.Emit(opcode, 0xc0|((reg&7)<<3)|(rm&7))
+	f.write(op.Defs[0], dst)
+	return true
 }
 
 func nativeIndexOp(kind ir.IRInstrKind) (scale byte, store, checked, ok bool) {
@@ -389,30 +487,4 @@ func (f *nativeFrame) gprHome(v ssair.NativeValue) byte {
 		return nativeRAX
 	}
 	return nativeRegCode(reg)
-}
-
-func nativeIntegerOp(kind ir.IRInstrKind) (ir.ScalarInstructionInfo, bool) {
-	ops := [...]ir.ScalarOp{
-		ir.IRAddI32: ir.ScalarAdd, ir.IRAddI64: ir.ScalarAdd, ir.IRAddU32: ir.ScalarAdd,
-		ir.IRSubI32: ir.ScalarSub, ir.IRSubI64: ir.ScalarSub, ir.IRSubU32: ir.ScalarSub,
-		ir.IRMulI32: ir.ScalarMul, ir.IRMulI64: ir.ScalarMul, ir.IRMulU32: ir.ScalarMul,
-		ir.IRNegI32: ir.ScalarNeg, ir.IRNegI64: ir.ScalarNeg,
-		ir.IRCmpEqI32: ir.ScalarEq, ir.IRCmpEqI64: ir.ScalarEq, ir.IRCmpEqU32: ir.ScalarEq,
-		ir.IRCmpNeI32: ir.ScalarNe, ir.IRCmpNeI64: ir.ScalarNe, ir.IRCmpNeU32: ir.ScalarNe,
-		ir.IRCmpLtI32: ir.ScalarLt, ir.IRCmpLtI64: ir.ScalarLt, ir.IRCmpLtU32: ir.ScalarLt,
-		ir.IRCmpLeI32: ir.ScalarLe, ir.IRCmpLeI64: ir.ScalarLe, ir.IRCmpLeU32: ir.ScalarLe,
-		ir.IRCmpGtI32: ir.ScalarGt, ir.IRCmpGtI64: ir.ScalarGt, ir.IRCmpGtU32: ir.ScalarGt,
-		ir.IRCmpGeI32: ir.ScalarGe, ir.IRCmpGeI64: ir.ScalarGe, ir.IRCmpGeU32: ir.ScalarGe,
-	}
-	if kind < 0 || int(kind) >= len(ops) || ops[kind] == 0 {
-		return ir.ScalarInstructionInfo{}, false
-	}
-	typ := scalar.I32
-	switch {
-	case kind == ir.IRCmpEqI64, kind >= ir.IRAddI64 && kind <= ir.IRCmpNeI64:
-		typ = scalar.I64
-	case kind >= ir.IRAddU32 && kind <= ir.IRCmpNeU32:
-		typ = scalar.U32
-	}
-	return ir.ScalarInstructionInfo{Kind: typ, Op: ops[kind]}, true
 }

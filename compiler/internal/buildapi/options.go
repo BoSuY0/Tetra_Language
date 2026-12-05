@@ -1,6 +1,11 @@
 package buildapi
 
-import "tetra_language/compiler/internal/module"
+import (
+	"fmt"
+
+	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/optlevel"
+)
 
 // MemoryRuntimePolicy selects the memory runtime for an executable build.
 // Auto is the zero value so callers that omit the policy use the bounded
@@ -17,6 +22,7 @@ type BuildOptions struct {
 	Jobs                             int
 	IslandsDebug                     bool
 	DebugInfo                        bool
+	Optimization                     optlevel.Level
 	ReleaseOptimize                  bool
 	SurfaceInspectorEnabled          bool
 	Explain                          bool
@@ -72,4 +78,12 @@ type BuildOptions struct {
 	SourceRoots                                      []string
 	DependencyRoots                                  []module.ModuleRoot
 	InterfaceOnly                                    bool
+}
+
+func (opt *BuildOptions) ResolveOptimization() error {
+	if !opt.Optimization.Valid() {
+		return fmt.Errorf("invalid optimization level %q", opt.Optimization)
+	}
+	opt.ReleaseOptimize = opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses()
+	return nil
 }

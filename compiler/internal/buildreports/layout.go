@@ -40,9 +40,8 @@ func BuildLayoutReport(target string, checked *semantics.CheckedProgram) LayoutR
 				"reordering, padding removal, hot/cold splitting, scalar replacement, " +
 				"and AoS-to-SoA transforms."),
 			"public ABI/exported FFI requires explicit repr(C).",
-			("No field reordering, padding removal, hot/cold splitting, " +
-				"scalar replacement, AoS-to-SoA transform, performance change, or " +
-				"runtime behavior change is claimed by this report."),
+			"Default raw layouts order fields by alignment. Logical slots keep declaration order.",
+			"This report does not claim a throughput change or other layout transformations.",
 		},
 	}
 	if checked == nil {
@@ -68,6 +67,13 @@ func BuildLayoutReport(target string, checked *semantics.CheckedProgram) LayoutR
 		}
 		if info != nil {
 			row.CurrentFieldLayout = layoutFieldRows(info.Fields)
+			if layout, err := semantics.LayoutOf(st.Name, checked.Types); err == nil {
+				for i := range row.CurrentFieldLayout {
+					if i < len(layout.Fields) {
+						row.CurrentFieldLayout[i].ByteOffset = &layout.Fields[i].ByteOffset
+					}
+				}
+			}
 		}
 		if policy.Repr == frontend.StructReprC {
 			row.Decision = "abi_locked_repr_c"

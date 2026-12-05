@@ -47,10 +47,11 @@ func TestCheckBoundsProofsReportsRemovedAndLeftChecks(t *testing.T) {
 }
 
 func TestCheckBoundsProofsWithPLIRAcceptsLiveDominatingProof(t *testing.T) {
+	pos := frontend.Position{File: "test.t4", Line: 3, Col: 4}
 	irProg := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name: "main",
 		Instrs: []ir.IRInstr{
-			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
+			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1", Pos: pos},
 		},
 	}}}
 	plirProg := &plir.Program{
@@ -74,7 +75,7 @@ func TestCheckBoundsProofsWithPLIRAcceptsLiveDominatingProof(t *testing.T) {
 				},
 			},
 			Ops: []plir.Operation{
-				{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"},
+				{ID: "op0", Kind: plir.OpIndexLoad, Block: "body", Source: frontend.FormatPos(pos)},
 			},
 			Facts: []plir.Fact{{
 				ID:      "f0",
@@ -113,6 +114,11 @@ func TestCheckBoundsProofsWithPLIRAcceptsLiveDominatingProof(t *testing.T) {
 	}
 	if len(report.RemovedChecks) != 1 {
 		t.Fatalf("report = %+v, want one removed check", report)
+	}
+	irProg.Funcs[0].Instrs[0].Pos.Line++
+	if _, err := CheckBoundsProofsWithPLIR(irProg, plirProg); err == nil ||
+		!strings.Contains(err.Error(), "does not authorize the access") {
+		t.Fatalf("moved access reused the proof: %v", err)
 	}
 }
 
