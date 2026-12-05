@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/testkit/clonecheck"
 )
 
@@ -94,6 +95,21 @@ func TestCloneObjectKeepsNilAndEmptyApart(t *testing.T) {
 		if object.RequirementProfile != nil && clone.RequirementProfile == object.RequirementProfile {
 			t.Fatalf("%s: the clone shares the requirement profile", name)
 		}
+	}
+}
+
+func TestCloneObjectKeepsRecursiveDebugTypesIndependent(t *testing.T) {
+	record := &debuginfo.Type{Name: "Node", Encoding: debuginfo.Record, Bytes: 8}
+	ptr := &debuginfo.Type{Encoding: debuginfo.Pointer, Bytes: 8, Element: record}
+	record.Fields = []debuginfo.Field{{Name: "next", Type: ptr}}
+	obj := &Object{DebugFunctions: []debuginfo.Function{{Source: &debuginfo.Source{Return: ptr}}}}
+	copy := CloneObject(obj).DebugFunctions[0].Source.Return
+	if copy == ptr || copy.Element == record || copy.Element.Fields[0].Type != copy {
+		t.Fatal("the clone shares the debug type or breaks its recursive link")
+	}
+	copy.Element.Fields[0].Name = "other"
+	if record.Fields[0].Name != "next" {
+		t.Fatal("the clone shares the debug record fields")
 	}
 }
 

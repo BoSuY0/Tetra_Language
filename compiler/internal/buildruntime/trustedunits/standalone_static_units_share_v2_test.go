@@ -232,7 +232,8 @@ func TestStandaloneStaticV2UnitsShareNoMemoryWithEachOther(t *testing.T) {
 func TestCloneRuntimeTrustedUnitsV1CopiesEveryFieldAndSharesNoMemory(t *testing.T) {
 	filled := func() []RuntimeTrustedUnitV1 {
 		var units []RuntimeTrustedUnitV1
-		clonecheck.Fill(t, &units)
+		// Cached objects can carry debug types that point to their own type.
+		clonecheck.FillTo(t, &units, 9)
 		return units
 	}
 	units := filled()
