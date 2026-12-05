@@ -16,6 +16,27 @@ import (
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
+// ScopeReleasePlan tracks initialized source values. Their Drop methods run
+// before the allocation releases for the scope, while storage is still live.
+// The live slot belongs to the function frame, separate from allocator tokens.
+type ScopeReleasePlan struct {
+	Drops []ScopeDrop
+}
+
+type ScopeDrop struct {
+	Local    string
+	LiveSlot int
+}
+
+func (plan ScopeReleasePlan) EmitReverse(emit func(ScopeDrop) error) error {
+	for index := len(plan.Drops) - 1; index >= 0; index-- {
+		if err := emit(plan.Drops[index]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 const (
 	ReleasePlanSchemaV1       = "tetra.alloc-release-plan.v1"
 	ReleasePlanDigestPrefixV1 = "alloc-release-plan:sha256:"

@@ -210,7 +210,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 
 	structs := make(map[string]structContext)
 	enums := make(map[string]enumContext)
-	protocols := make(map[string]protocolContext)
+	protocols := map[string]protocolContext{
+		dropProtocolName: {public: true, decl: builtinDropProtocol()},
+	}
 	actors := make([]actorContext, 0)
 	actorStateFieldsByMethod := make(map[string]map[string]ActorStateField)
 	// Whole aggregate drops resolved while checking a body, keyed by function.
@@ -397,6 +399,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 	}
 
+	for name, proto := range protocols {
+		installDynamicProtocol(name, proto.module, proto.public, types)
+	}
 	state := make(map[string]int)
 	enumCollectionLayoutsCompleteV8 := false
 	pendingEnumCollectionsV8 := map[string]bool{}
@@ -1830,6 +1835,23 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					return nil, err
 				}
 			}
+			if protoName == dropProtocolName {
+				dropMethod := typeName + ".drop"
+				sig := checked.FuncSigs[dropMethod]
+				if len(sig.Effects) != 0 || sig.ReturnOwnership != "" {
+					return nil, fmt.Errorf("%s: Drop must have no effects", frontend.FormatPos(impl.At))
+				}
+				typeInfo.DropMethod = dropMethod
+			}
+			dynamic := types[dynamicTypePrefix+protoName].Dynamic
+			dynamic.Implementations = append(dynamic.Implementations, typeName)
+		}
+	}
+	for name, proto := range protocols {
+		if err := bindDynamicMethods(
+			types[dynamicTypePrefix+name], proto.decl, proto.imports, checked.FuncSigs, types, buildType,
+		); err != nil {
+			return nil, err
 		}
 	}
 
@@ -22936,6 +22958,16 @@ func checkStmts(
 				}
 				return err
 			}
+			if info := types[tname]; info != nil && info.DropMethod != "" {
+				id, ok := s.Value.(*frontend.IdentExpr)
+				if !ok || locals[id.Name].TypeName != tname {
+					return ownershipDiagnosticf(s.At, "Drop requires a local value")
+				}
+				if err := consumeScopeDropLocal(id, locals, types, state); err != nil {
+					return err
+				}
+				break
+			}
 			if tname != "island" && !isMemoryRawReleaseType(tname) {
 				if !ownedAllocationValueTypeV1(tname, state.canonicalAggregateReleaseV1) {
 					if handled, err := checkClosureAggregateDropV10(s, tname, types, state); handled {
@@ -23110,6 +23142,9 @@ func checkStmts(
 				effects,
 				analysis,
 			); err != nil {
+				return err
+			}
+			if err := consumeScopeDropLocal(s.Value, locals, types, state); err != nil {
 				return err
 			}
 			if state.canonicalAggregateReleaseV1 {
@@ -23705,6 +23740,12 @@ func checkStmts(
 				state,
 			); err != nil {
 				return err
+			}
+			if err := consumeScopeDropLocal(s.Value, locals, types, state); err != nil {
+				return err
+			}
+			if info := types[resolved]; info != nil && info.DropMethod != "" {
+				analysis.touchesMutableGlobals = true
 			}
 		case *frontend.AssignStmt:
 			if err := state.captureIslandCollectionStoreV12(
@@ -24691,6 +24732,9 @@ func checkStmts(
 						state,
 					)
 				}
+			}
+			if err := consumeScopeDropLocal(s.Value, locals, types, state); err != nil {
+				return err
 			}
 			if targetOwnershipPath != "" {
 				if !clearConsumedReassignedHeapRootV2(targetOwnershipPath, targetType, types, state) {

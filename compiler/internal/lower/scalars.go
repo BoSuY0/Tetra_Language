@@ -140,6 +140,9 @@ func (l *lowerer) lowerScalarCast(e *frontend.CallExpr) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if info := l.types[e.ResolvedType]; info != nil && info.Dynamic != nil {
+		return l.lowerDynamicCast(e, source, info.Dynamic)
+	}
 	from, to := semantics.ScalarKind(source, l.types), semantics.ScalarKind(e.ResolvedType, l.types)
 	if from == scalar.Invalid && l.types[source] != nil && l.types[source].Kind == semantics.TypePtr {
 		from = semantics.ScalarKind("usize", l.types)

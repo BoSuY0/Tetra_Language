@@ -1396,8 +1396,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			return 0, fmt.Errorf("%s: try result slot mismatch", frontend.FormatPos(e.At))
 		}
 		errorOwnerTokenLocal, hasErrorOwnerToken := l.callErrorOwnerTokens[call]
+		payload := l.saveThrowOperands(
+			sig.ReturnType, sig.ThrowsType, callSuccessSlots, callErrorSlots, callCompact, e.At,
+		)
 		okLabel := l.newLabel()
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: okLabel, Pos: e.At})
+		if payload.active {
+			l.loadStoredSlots(payload.failure, callErrorSlots, e.At)
+		}
 
 		if callCompact {
 			if l.throwErrorSlots < 1 {
@@ -1414,7 +1420,7 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			// The success slots sit under the error slots. Discard them into
 			// their own scratch slot: discarding into the error scratch would
 			// overwrite the stored error tag with success slot 0.
-			if callSuccessSlots > 0 {
+			if !payload.active && callSuccessSlots > 0 {
 				discard := l.allocScratchSlots(1)
 				for slot := 0; slot < callSuccessSlots; slot++ {
 					l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
@@ -1463,7 +1469,7 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if err := l.emitDeferredFramesSince(0, e.At); err != nil {
+		if err := l.emitResultDefers(e.At); err != nil {
 			return 0, err
 		}
 		if err := l.emitCanonicalReleaseCleanup("try_error", e.At); err != nil {
@@ -1485,8 +1491,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if !callCompact {
 			successEntrySlots += callErrorSlots
 		}
-		l.emitZeroSlots(successEntrySlots, e.At)
+		if !payload.active {
+			l.emitZeroSlots(successEntrySlots, e.At)
+		}
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: okLabel, Pos: e.At})
+		if payload.active {
+			l.loadStoredSlots(payload.success, callSuccessSlots, e.At)
+			return callSuccessSlots, nil
+		}
 
 		if !callCompact {
 			for slot := 0; slot < callErrorSlots; slot++ {
@@ -1520,6 +1532,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		if op, ok := scalarIntrinsicOp(e.Name); ok {
 			return l.lowerScalarIntrinsic(e, op)
+		}
+		if dynamic, method, ok := semantics.DynamicCall(e.Name, l.types); ok {
+			return l.lowerDynamicCall(e, dynamic, method)
 		}
 		return l.lowerCallExpr(e)
 	case *frontend.ClosureExpr:
@@ -4765,6 +4780,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			)
 		}
 		consumedOwnedLocals := l.consumedOwnedAllocLocals(e.Args, sig.ParamOwnership)
+		for index, arg := range e.Args {
+			owner := ""
+			if index < len(sig.ParamOwnership) {
+				owner = sig.ParamOwnership[index]
+			}
+			if owner == "" || owner == "consume" {
+				l.moveScopeDrop(arg, e.At)
+			}
+		}
 		writebacks := []inoutWriteback(nil)
 		if sig.ThrowsType == "" {
 			var err error
@@ -6140,7 +6164,13 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 
 	successLabel := l.newLabel()
 	endLabel := l.newLabel()
+	payload := l.saveThrowOperands(
+		resultInfo.TypeName, errorInfo.TypeName, callSuccessSlots, callErrorSlots, callCompact, e.At,
+	)
 	l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: successLabel, Pos: e.At})
+	if payload.active {
+		l.loadStoredSlots(payload.failure, callErrorSlots, e.At)
+	}
 
 	if callCompact {
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: errorInfo.Base, Pos: e.At})
@@ -6148,9 +6178,11 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 		for slot := callErrorSlots - 1; slot >= 0; slot-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: errorInfo.Base + slot, Pos: e.At})
 		}
-		discard := l.ensureDiscardLocal()
-		for slot := 0; slot < callSuccessSlots; slot++ {
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
+		if !payload.active {
+			discard := l.ensureDiscardLocal()
+			for slot := 0; slot < callSuccessSlots; slot++ {
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
+			}
 		}
 	}
 
@@ -6341,9 +6373,13 @@ func (l *lowerer) lowerCatchExpr(e *frontend.CatchExpr) (int, error) {
 	if !callCompact {
 		successEntrySlots += callErrorSlots
 	}
-	l.emitZeroSlots(successEntrySlots, e.At)
+	if !payload.active {
+		l.emitZeroSlots(successEntrySlots, e.At)
+	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: successLabel, Pos: e.At})
-	if !callCompact {
+	if payload.active {
+		l.loadStoredSlots(payload.success, callSuccessSlots, e.At)
+	} else if !callCompact {
 		discard := l.ensureDiscardLocal()
 		for slot := 0; slot < callErrorSlots; slot++ {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})

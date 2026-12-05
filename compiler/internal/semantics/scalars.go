@@ -79,6 +79,16 @@ func checkScalarCast(e *frontend.CallExpr, types map[string]*TypeInfo,
 	if err != nil {
 		return "", err
 	}
+	if strings.HasPrefix(target, dynamicTypePrefix) {
+		info := types[target]
+		if info == nil || info.Dynamic == nil {
+			return "", fmt.Errorf("%s: unknown protocol '%s'", frontend.FormatPos(e.At), target)
+		}
+		if err := ensureTypeVisible(target, info, module, e.At); err != nil {
+			return "", err
+		}
+		return target, checkDynamicCast(source, info, e.At, types)
+	}
 	if isRawAddress(source) || isRawAddress(target) {
 		if pointerCastAllowed(source, target, types) {
 			_, err := ensureTypeInfo(target, types)

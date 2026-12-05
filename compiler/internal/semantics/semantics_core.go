@@ -2941,6 +2941,7 @@ func inferExprTypeForDecl(
 		if isScalarIntrinsicSource(e.Name, locals, globals, funcs, module, imports, e.At) {
 			return checkScalarIntrinsic(e, types, infer)
 		}
+		rewriteDynamicReceiverCall(e, locals, globals, types, infer)
 		rewriteConcreteReceiverCall(e, locals, globals, funcs, infer)
 		if enumType, _, ok, err := resolveEnumCaseConstructorCall(
 			e,
@@ -3705,6 +3706,12 @@ func resolveTypeName(
 		return "", fmt.Errorf("missing type")
 	}
 	switch ref.Kind {
+	case frontend.TypeRefDynamic:
+		protocol, err := resolveTypeName(ref.Elem, module, imports)
+		if err != nil {
+			return "", err
+		}
+		return dynamicTypePrefix + protocol, nil
 	case frontend.TypeRefRawPointer:
 		elem, err := resolveTypeName(ref.Elem, module, imports)
 		if err != nil {
@@ -3763,6 +3770,12 @@ func resolveTypeName(
 	case frontend.TypeRefNamed:
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
+		}
+		if _, dynamic := strings.CutPrefix(ref.Name, dynamicTypePrefix); dynamic {
+			return ref.Name, nil
+		}
+		if ref.Name == dropProtocolName {
+			return ref.Name, nil
 		}
 		if _, _, typed := RawPointerElement(ref.Name); typed {
 			return ref.Name, nil
@@ -4157,6 +4170,9 @@ func ensureTypeVisible(
 	module string,
 	pos frontend.Position,
 ) error {
+	if info != nil && info.Dynamic != nil && info.Dynamic.Module == module {
+		return nil
+	}
 	if info != nil && info.VisibleOnlyInModule != "" &&
 		module != info.VisibleOnlyInModule {
 		return fmt.Errorf(

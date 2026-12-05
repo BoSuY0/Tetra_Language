@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -749,6 +750,14 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 			}
 			sig = fmt.Sprintf("[%d]%s", info.ArrayLen, elemSig)
 		case semantics.TypeStruct, semantics.TypeUnion:
+			if info.Dynamic != nil {
+				encoded, err := json.Marshal(info.Dynamic)
+				if err != nil {
+					return "", err
+				}
+				sig = "dynamic:" + string(encoded)
+				break
+			}
 			parts := make([]string, 0, len(info.Fields))
 			for _, field := range info.Fields {
 				fieldSig, err := build(field.TypeName)
@@ -797,6 +806,9 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 			)
 		default:
 			return "", fmt.Errorf("unknown type kind")
+		}
+		if info.DropMethod != "" {
+			sig += ";drop=" + info.DropMethod
 		}
 		sigs[name] = sig
 		state[name] = 2

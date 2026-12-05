@@ -21,6 +21,10 @@ func TestGenericValuesExample(t *testing.T) {
 	runCoreLanguageExample(t, filepath.Join("examples", "generics", "generic_values.tetra"))
 }
 
+func TestRingBufferExample(t *testing.T) {
+	runCoreLanguageExample(t, "examples/generics/ring_buffer.tetra")
+}
+
 func runCoreLanguageExample(t *testing.T, example string) {
 	t.Helper()
 	root := filepath.Join("..", "..", "..")

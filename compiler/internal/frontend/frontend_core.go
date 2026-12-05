@@ -163,6 +163,7 @@ const (
 	TypeRefOptional
 	TypeRefFunction
 	TypeRefRawPointer
+	TypeRefDynamic
 )
 
 type TypeRef struct {
@@ -6633,6 +6634,20 @@ func (p *parser) parseReturnTypeRef() (TypeRef, string, error) {
 }
 
 func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
+	if p.cur.typ == TokenIdent && p.cur.lit == "dyn" {
+		at := p.cur.pos
+		if err := p.next(); err != nil {
+			return TypeRef{}, err
+		}
+		protocol, err := p.parseTypeRefPrimary()
+		if err != nil {
+			return TypeRef{}, err
+		}
+		if protocol.Kind != TypeRefNamed || len(protocol.TypeArgs) != 0 {
+			return TypeRef{}, diagnosticErrorf(at, "dyn expects a protocol name")
+		}
+		return TypeRef{At: at, Kind: TypeRefDynamic, Elem: &protocol}, nil
+	}
 	if p.cur.typ == TokenStar {
 		return p.parseRawPointerType()
 	}

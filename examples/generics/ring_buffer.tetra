@@ -1,0 +1,176 @@
+module examples.generics.ring_buffer
+
+enum Option<T>:
+    case Some(T)
+    case None
+
+enum Result<T, E>:
+    case Ok(T)
+    case Err(E)
+
+enum BufferError:
+    case full
+    case closed
+
+struct RingBuffer<T>:
+    first: Option<T>
+    second: Option<T>
+    read_index: Int
+    count: Int
+    drop_id: Int
+
+extension<T> RingBuffer<T>:
+    func new(drop_id: Int) -> RingBuffer<T>:
+        let empty = Option<T>.None
+        return RingBuffer<T>{first: empty, second: empty, read_index: 0, count: 0, drop_id: drop_id}
+
+    func push(self: inout RingBuffer<T>, value: T) -> Result<Int, BufferError>:
+        if self.count == 2:
+            return Result<Int, BufferError>.Err(BufferError.full)
+        if (self.read_index + self.count) & 1 == 0:
+            self.first = Option<T>.Some(value)
+        else:
+            self.second = Option<T>.Some(value)
+        self.count += 1
+        return Result<Int, BufferError>.Ok(self.count)
+
+    func pop(self: inout RingBuffer<T>) -> Option<T>:
+        if self.count == 0:
+            return Option<T>.None
+        var item = self.first
+        if self.read_index == 0:
+            self.first = Option<T>.None
+        else:
+            item = self.second
+            self.second = Option<T>.None
+        self.read_index ^= 1
+        self.count -= 1
+        return item
+
+    func drop(self: inout RingBuffer<T>):
+        if self.drop_id != 0:
+            record(self.drop_id)
+
+impl<T> RingBuffer<T>: Drop
+
+protocol Writer:
+    func write(self: inout Self, value: Int) -> Int
+
+struct Counter:
+    total: Int
+
+struct WeightedCounter:
+    total: Int
+
+extension Counter:
+    func write(self: inout Counter, value: Int) -> Int:
+        self.total += value
+        return self.total
+
+extension WeightedCounter:
+    func write(self: inout WeightedCounter, value: Int) -> Int:
+        self.total += 2 * value
+        return self.total
+
+impl Counter: Writer
+impl WeightedCounter: Writer
+
+var writer_storage: [2]i32
+var trace: Int
+
+func record(digit: Int):
+    trace = trace * 10 + digit
+
+func flush(item: Option<Int>, writer: dyn Writer) -> Int:
+    match item:
+        case Option<Int>.Some(value):
+            return writer.write(value)
+        case Option<Int>.None:
+            return -1
+
+func is_full(result: Result<Int, BufferError>) -> Bool:
+    match result:
+        case Result<Int, BufferError>.Ok(count):
+            return false
+        case Result<Int, BufferError>.Err(error):
+            return error == BufferError.full
+
+func try_buffer() -> Int:
+    var buffer = RingBuffer<Int>.new(0)
+    let first = buffer.push(10)
+    let second = buffer.push(20)
+    if is_full(first) || is_full(second) || !is_full(buffer.push(30)):
+        return 1
+    let item = buffer.pop()
+    if is_full(buffer.push(30)):
+        return 2
+    let next = buffer.pop()
+    let last = buffer.pop()
+    let empty = buffer.pop()
+    unsafe:
+        let backing = writer_storage.ptr as *mut Counter
+        let weighted = backing.offset(1usize) as *mut WeightedCounter
+        backing.write(Counter(total: 0))
+        weighted.write(WeightedCounter(total: 0))
+        let counter = backing as dyn Writer
+        let double_counter = weighted as dyn Writer
+        if flush(item, counter) != 10 || flush(next, double_counter) != 40:
+            return 3
+        if flush(last, counter) != 40 || flush(empty, double_counter) != -1:
+            return 4
+    return 0
+
+func exit_scope() -> Int:
+    var buffer = RingBuffer<Int>.new(1)
+    buffer = RingBuffer<Int>.new(2)
+    if trace == 1:
+        let inner = RingBuffer<Int>.new(3)
+    defer:
+        record(4)
+    defer:
+        if trace == 13:
+            record(5)
+    return 99
+
+func throw_from_scope() -> Int throws BufferError:
+    let buffer = RingBuffer<Int>.new(6)
+    defer:
+        record(7)
+    defer:
+        record(8)
+    throw BufferError.closed
+
+func forward_throw() -> Int throws BufferError:
+    let buffer = RingBuffer<Int>.new(9)
+    defer:
+        record(1)
+    return try throw_from_scope()
+
+func take_buffer(buffer: RingBuffer<Int>):
+    return
+
+func main() -> Int:
+    let status = try_buffer()
+    if status != 0:
+        return status
+    if exit_scope() != 99 || trace != 13542:
+        return 5
+    trace = 0
+    let caught = catch forward_throw():
+        case BufferError.closed:
+            10
+        case BufferError.full:
+            11
+    if caught != 10 || trace != 87619:
+        return 6
+    trace = 0
+    let owned = RingBuffer<Int>.new(2)
+    let moved = owned
+    take_buffer(moved)
+    if trace != 2:
+        return 7
+    let explicit = RingBuffer<Int>.new(3)
+    drop(explicit)
+    if trace != 23:
+        return 8
+    return 0

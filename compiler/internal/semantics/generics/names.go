@@ -77,6 +77,11 @@ func TypeName(ref frontend.TypeRef, canonical CanonicalTypeFunc) string {
 		return name
 	}
 	switch ref.Kind {
+	case frontend.TypeRefDynamic:
+		if ref.Elem == nil {
+			return "dyn"
+		}
+		return "dyn " + TypeName(*ref.Elem, canonical)
 	case frontend.TypeRefRawPointer:
 		prefix := frontend.RawPointerPrefix(ref)
 		if ref.Elem == nil {

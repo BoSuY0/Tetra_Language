@@ -3567,7 +3567,7 @@ func checkCallExprWithEffects(
 		}
 		e.ResolvedType = name
 		e.TypeArgs[0].Name = name
-		if isRawAddress(name) {
+		if isRawAddress(name) || types[name] != nil && types[name].Dynamic != nil {
 			return name, operandRegion, nil
 		}
 		return name, regionNone, nil
@@ -3612,9 +3612,11 @@ func checkCallExprWithEffects(
 		}
 		return name, regionNone, err
 	}
-	rewriteConcreteReceiverCall(e, locals, globals, funcs, func(arg frontend.Expr) (string, error) {
+	inferReceiver := func(arg frontend.Expr) (string, error) {
 		return inferExprTypeForDecl(arg, locals, globals, funcs, types, module, imports)
-	})
+	}
+	rewriteDynamicReceiverCall(e, locals, globals, types, inferReceiver)
+	rewriteConcreteReceiverCall(e, locals, globals, funcs, inferReceiver)
 	callerSig, hasCallerSig := currentCallerSignature(effects, funcs)
 	if err := checkTaskOwnedBuiltinBoundaryV2(e, state); err != nil {
 		return "", regionNone, err
@@ -5388,6 +5390,11 @@ func checkCallExprWithEffects(
 			inoutArgs = append(inoutArgs, ownershipArgRef{path: path, pos: arg.Pos()})
 		}
 		argRegions[i] = argRegion
+		if paramOwnership == "" {
+			if err := consumeScopeDropLocal(arg, locals, types, state); err != nil {
+				return "", regionNone, err
+			}
+		}
 	}
 	if resolved == "core.allocate_raw" && len(e.Args) == 3 {
 		if err := validateRawLayoutArgumentV1(e.Args[0]); err != nil {
@@ -12129,7 +12136,7 @@ func collectProtocolConformances(
 }
 
 func collectGenericProtocolInfos(world *module.World) map[string]genericProtocolInfo {
-	protocols := map[string]genericProtocolInfo{}
+	protocols := map[string]genericProtocolInfo{dropProtocolName: {public: true}}
 	for _, file := range world.Files {
 		for _, proto := range file.Protocols {
 			fullName := qualifyName(file.Module, proto.Name)
@@ -12375,7 +12382,7 @@ func (ctx *genericStructContext) rewriteTypeRef(
 	}
 	switch ref.Kind {
 	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
-		frontend.TypeRefRawPointer:
+		frontend.TypeRefRawPointer, frontend.TypeRefDynamic:
 		return ctx.rewriteTypeRef(ref.Elem, module, imports)
 	case frontend.TypeRefFunction:
 		for i := range ref.Params {

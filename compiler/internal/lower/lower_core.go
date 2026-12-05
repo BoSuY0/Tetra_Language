@@ -3975,6 +3975,7 @@ func lowerCheckedFuncWithOptions(
 		instrs:                     scratch.instrs,
 		functionName:               fn.Name,
 		locals:                     fn.Locals,
+		scopeDropParams:            fn.Decl.Params,
 		actorState:                 fn.ActorState,
 		globals:                    globals,
 		types:                      types,
@@ -4534,6 +4535,13 @@ func (l *lowerer) lowerBlock(stmts []frontend.Stmt, pos frontend.Position) error
 	currentOwnedCleanupScopeDepth := previousOwnedCleanupScopeDepth + 1
 	l.ownedCleanupScopeDepth = currentOwnedCleanupScopeDepth
 	l.deferFrames = append(l.deferFrames, deferFrame{})
+	if frameIndex == 0 {
+		for _, param := range l.scopeDropParams {
+			if param.Ownership == "" || param.Ownership == "consume" {
+				l.rememberScopeDrop(param.Name, param.At)
+			}
+		}
+	}
 	for _, stmt := range stmts {
 		if err := l.lowerStmt(stmt); err != nil {
 			l.deferFrames = l.deferFrames[:frameIndex]
@@ -4719,7 +4727,9 @@ func (l *lowerer) emitDeferredFrame(frameIndex int, pos frontend.Position) error
 			return err
 		}
 	}
-	return nil
+	return l.deferFrames[frameIndex].releases.EmitReverse(func(entry allocplan.ScopeDrop) error {
+		return l.emitScopeDrop(entry, pos)
+	})
 }
 
 func (l *lowerer) emitDeferredFramesSince(start int, pos frontend.Position) error {
@@ -4855,6 +4865,10 @@ func (l *lowerer) prepareGlobalStringFieldAccessesForStmt(
 
 func (l *lowerer) lowerStmt(stmt frontend.Stmt) (err error) {
 	defer func() {
+		if binding, ok := stmt.(*frontend.LetStmt); ok && err == nil {
+			l.moveScopeDrop(binding.Value, binding.At)
+			l.rememberScopeDrop(binding.Name, binding.At)
+		}
 		if err == nil && l.canonicalRelease != nil && semantics.BorrowArgStatementCleanupV2(
 			l.canonicalRelease.sourceCheckedProgramV1, l.canonicalRelease.name, stmt) {
 			err = l.emitCanonicalReleaseCleanup("borrow_arg_end", stmt.Pos())
@@ -5077,6 +5091,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			frontend.FormatPos(s.At),
 		)
 	case *frontend.DropStmt:
+		if id, ok := s.Value.(*frontend.IdentExpr); ok {
+			if entry, ok := l.scopeDrop(id.Name); ok {
+				return l.emitScopeDrop(entry, s.At)
+			}
+		}
 		owner := s.OwnerPath
 		if handled, err := l.emitClosureAggregateDropV10(s); handled {
 			return err
@@ -5292,6 +5311,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			); err != nil {
 				return err
 			}
+			l.moveScopeDrop(s.Value, s.At)
 			if err := l.emitDeferredFramesSince(0, s.At); err != nil {
 				return err
 			}
@@ -5377,7 +5397,8 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				return err
 			}
 		}
-		if err := l.emitDeferredFramesSince(0, s.At); err != nil {
+		l.moveScopeDrop(s.Value, s.At)
+		if err := l.emitResultDefers(s.At); err != nil {
 			return err
 		}
 		if err := l.emitCanonicalReleaseCleanup("return", s.At); err != nil {
@@ -5476,6 +5497,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			); err != nil {
 				return err
 			}
+			l.moveScopeDrop(s.Value, s.At)
 			if err := l.emitDeferredFramesSince(0, s.At); err != nil {
 				return err
 			}
@@ -5558,7 +5580,8 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if err := l.emitDeferredFramesSince(0, s.At); err != nil {
+		l.moveScopeDrop(s.Value, s.At)
+		if err := l.emitResultDefers(s.At); err != nil {
 			return err
 		}
 		if err := l.emitCanonicalReleaseCleanup("throw", s.At); err != nil {
@@ -6022,6 +6045,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		if slots != target.SlotCount {
 			return fmt.Errorf("%s: slot mismatch for assignment", frontend.FormatPos(s.At))
+		}
+		if err := l.replaceScopeDrop(s.Target, s.Value, target.TypeName, slots, s.At); err != nil {
+			return err
 		}
 		if assignmentRelease.produceRef.PlanID == "" {
 			if err := l.emitAggregateLeafMovesV1(s.At); err != nil {
@@ -6808,6 +6834,7 @@ type lowerer struct {
 	cleanupIslands             []islandCleanup
 	cleanupIslandSliceLocals   [][]string
 	deferFrames                []deferFrame
+	scopeDropParams            []frontend.ParamDecl
 	loopStack                  []loopLabels
 
 	consumeArgTemporariesV2 *consumeArgTemporaryLoweringV2
@@ -7211,7 +7238,8 @@ type loopLabels struct {
 }
 
 type deferFrame struct {
-	bodies [][]frontend.Stmt
+	bodies   [][]frontend.Stmt
+	releases allocplan.ScopeReleasePlan
 }
 
 func (l *lowerer) isDirectDeferredOwnedDropBodyV1(stmts []frontend.Stmt) bool {

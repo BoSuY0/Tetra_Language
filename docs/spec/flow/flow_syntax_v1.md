@@ -712,14 +712,14 @@ The v1 protocols contract accepts declarations with typed required function sign
 referenced types, and exposes them to formatter, generated docs, and LSP symbols.
 `impl Type: Protocol` checks that matching extension/static methods exist with compatible
 signatures, including effects, async, throws, parameter ownership markers, params, and return type.
-Duplicate impls are rejected. Protocol conformance is a static compile-time contract in this MVP: no
-witness tables, trait objects, runtime protocol values, existential containers, or dynamic dispatch
-model are introduced. Minimal generic protocol requirements are supported using syntax such as
+Duplicate impls are rejected. Protocol conformance is a static compile-time contract.
+An explicit `dyn` conversion can use that contract at runtime.
+Generic protocol requirements are supported using syntax such as
 `func map<T>(self: Vec2, value: T) -> T`. Current MVP limits:
 
 - requirement generic parameters are name-only (`<T>`); bounds in requirements are not supported;
 - conformance checks require matching generic parameter count/order and compatible signature shape;
-- no new runtime or dynamic dispatch model is introduced.
+- generic requirements are specialized before a call.
 
 Actor declarations (subset):
 
@@ -941,7 +941,25 @@ matrix, effect polymorphism/inference, protocol-bound generic dispatch, implicit
 syntax, distributed actors, and structured concurrency are planned for later releases.
 
 These boundaries are negative release guarantees, not undocumented extension points. In v1.0
-planning, richer ADT constructors/destructuring, nested payload patterns, protocol runtime values,
-trait objects/witness tables, dynamic dispatch through protocols, captured closure movement, and
-broad first-class function-value storage must continue to fail with explicit diagnostics until a
+planning, richer ADT constructors/destructuring, nested payload patterns, captured closure
+movement, and broad first-class function-value storage must fail with explicit diagnostics until a
 future plan promotes them with code, docs, tests, and release evidence.
+
+### Dynamic protocol values and scope cleanup
+
+An unsafe cast from a typed raw pointer to `dyn P` creates a two-slot value.
+One slot points to the concrete data. The other points to the implementation
+table. The concrete type must implement `P`. Use a `*mut T` pointer if any
+method takes `inout Self`. The caller must keep the pointed-to storage live
+while the dynamic value is in use.
+
+Call a dynamic method with `receiver.method(args)`. An erased method must
+have a fixed signature. Use a generic bound for requirements with associated
+types, generic methods, or other signatures that depend on the concrete type.
+
+Implement the built-in `Drop` protocol with `func drop(self: inout Self)`.
+This method has no declared effects and cannot throw. A local value runs its
+method when overwritten, dropped explicitly, or released at scope exit.
+Moving the local transfers cleanup to the new owner. At scope exit, `defer`
+bodies run in reverse registration order. Local values then drop in reverse
+declaration order, including on return and throw.

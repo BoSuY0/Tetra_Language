@@ -432,10 +432,32 @@ type TypeInfo struct {
 	InvariantArgs       []string
 	OwnerReturnSum      bool
 	VisibleOnlyInModule string
+	Dynamic             *DynamicProtocol
+	DropMethod          string
 
 	// OwnedStringAggregateV7 enables String leaf layouts in one explicit-v2
 	// checked program. It grants no ownership and is absent from source ASTs.
 	OwnedStringAggregateV7 bool
+}
+
+// DynamicProtocol describes an erased receiver. A table has one entry per
+// method; each entry selects the checked concrete implementation.
+type DynamicProtocol struct {
+	Module          string
+	Methods         map[string]DynamicMethod
+	Implementations []string
+	Mutable         bool
+	ObjectSafe      bool
+}
+
+type DynamicMethod struct {
+	Ordinal    int
+	Name       string
+	ParamNames []string
+	ParamTypes []string
+	ReturnType string
+	Effects    []string
+	InoutSelf  bool
 }
 
 type EnumCaseInfo struct {

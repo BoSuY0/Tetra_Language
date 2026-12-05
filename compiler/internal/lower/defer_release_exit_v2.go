@@ -14,7 +14,8 @@ func (l *lowerer) deferredReleaseReplayV2() bool {
 func (l *lowerer) emitDeferredFallthroughV2(
 	frame int, stmts []frontend.Stmt, pos frontend.Position,
 ) error {
-	if l.deferredReleaseReplayV2() && !l.blockMayFallthrough(stmts) {
+	explicitDrop := len(l.deferFrames[frame].releases.Drops) != 0
+	if (l.deferredReleaseReplayV2() || explicitDrop) && !l.blockMayFallthrough(stmts) {
 		return nil
 	}
 	return l.emitDeferredFrame(frame, pos)

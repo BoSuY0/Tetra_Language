@@ -32,6 +32,12 @@ func CollectExternalCalleesByModule(
 			continue
 		}
 		globals := checked.GlobalsByModule[mod]
+		for _, local := range fn.Locals {
+			if info := checked.Types[local.TypeName]; info != nil && info.DropMethod != "" &&
+				cache.ModuleOf(info.DropMethod) != mod {
+				names[info.DropMethod] = struct{}{}
+			}
+		}
 		for _, stmt := range fn.Decl.Body {
 			collectCalleesFromStmt(
 				stmt,
@@ -149,6 +155,18 @@ func collectCalleesFromExpr(
 			collectCalleesFromExpr(c.Value, mod, out, types, locals, globals, imports)
 		}
 	case *frontend.CallExpr:
+		if dynamic, method, ok := semantics.DynamicCall(e.Name, types); ok {
+			for _, concrete := range dynamic.Implementations {
+				symbol := concrete + "." + method.Name
+				if cache.ModuleOf(symbol) != mod {
+					out.names[symbol] = struct{}{}
+				}
+			}
+			for _, arg := range e.Args {
+				collectCalleesFromExpr(arg, mod, out, types, locals, globals, imports)
+			}
+			return
+		}
 		_, _, scalar := semantics.ScalarIntrinsic(e.Name)
 		_, raw := semantics.RawPointerOperation(e.Name)
 		if e.Name == frontend.CastCall || scalar && strings.HasPrefix(e.Name, "core.") ||

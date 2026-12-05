@@ -4228,6 +4228,10 @@ func typeMayContainPtrVisiting(
 	defer delete(visiting, typeName)
 
 	result := false
+	if info.Dynamic != nil {
+		memo[typeName] = true
+		return true
+	}
 	switch info.Kind {
 	case TypeStruct:
 		for _, field := range info.Fields {
@@ -4276,6 +4280,10 @@ func typeMayContainRegionVisiting(
 	visiting[typeName] = true
 	defer delete(visiting, typeName)
 
+	if info.Dynamic != nil {
+		memo[typeName] = true
+		return true
+	}
 	result := false
 	switch info.Kind {
 	case TypeSlice:
