@@ -1092,68 +1092,14 @@ func appendRawMemoryPointerSmokeBytes(
 			[]byte{
 				0xB8, 0x00, 0x00, 0x00, 0x00, 0x50, 0x48, 0x8B,
 				0x85, 0xF8, 0xFF, 0xFF, 0xFF, 0x50, 0x59, 0x5A,
-				0x58, 0x81, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x0F,
-				0x8D,
+				0x58, 0x48, 0x89, 0xC7,
 			}...)
 	}
-	data = append(
-		data,
-		[]byte{0x48, 0x89, 0xC7, 0x48, 0x81, 0xE7, 0x00, 0xF0, 0xFF, 0xFF}...)
-	data = append(
-		data,
-		[]byte{
-			0x8B,
-			0x8F,
-			0x00,
-			0x00,
-			0x00,
-			0x00,
-			0x48,
-			0x81,
-			0xC7,
-			0x08,
-			0x00,
-			0x00,
-			0x00,
-		}...)
-	data = append(
-		data,
-		[]byte{
-			0x48,
-			0x29,
-			0xF8,
-			0x48,
-			0x01,
-			0xC2,
-			0x81,
-			0xC2,
-			0x04,
-			0x00,
-			0x00,
-			0x00,
-			0x39,
-			0xCA,
-		}...)
-	data = append(data, []byte{0x48, 0x63, 0xD2, 0x48, 0x89, 0xF8, 0x48, 0x01, 0xD0}...)
+	for _, code := range x32RawOffsetBoundsCode(4) {
+		data = append(data, code...)
+	}
 	if strings.Contains(outPath, "raw_memory_bounds") {
-		data = append(
-			data,
-			[]byte{
-				0x48,
-				0x29,
-				0xF8,
-				0x48,
-				0x01,
-				0xC2,
-				0x81,
-				0xC2,
-				0x01,
-				0x00,
-				0x00,
-				0x00,
-				0x39,
-				0xCA,
-			}...)
+		data = append(data, x32RawOffsetWidthCheck(1)...)
 		data = append(data, []byte{0x44, 0x88, 0x00, 0x41, 0x50}...)
 		return append(data, []byte{0x0F, 0xB6, 0x00, 0x50}...)
 	}
@@ -1439,9 +1385,8 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 	deps := FFICheckDeps{
 		BuildLibrary: func(srcPath string, outPath string, target string) error {
 			lastTarget = target
-			if strings.Contains(srcPath, "u64_param") ||
-				strings.Contains(srcPath, "f64_return") ||
-				strings.Contains(srcPath, "usize_param") ||
+			if strings.Contains(srcPath, "uint_param") ||
+				strings.Contains(srcPath, "uint_return") ||
 				strings.Contains(srcPath, "size_t_param") ||
 				strings.Contains(srcPath, "native_int_return") ||
 				strings.Contains(srcPath, "c_long_return") {

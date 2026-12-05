@@ -8,7 +8,6 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/runtimeabi"
-	"tetra_language/compiler/internal/scalar"
 	semanticsexpressions "tetra_language/compiler/internal/semantics/expressions"
 	"tetra_language/compiler/internal/semantics/model"
 	semanticsworld "tetra_language/compiler/internal/semantics/world"
@@ -6238,7 +6237,8 @@ func distinctSourceScalarWidthV1(name string) bool {
 }
 
 func scalarTypeMismatchReasonV1(expected, actual string) string {
-	if sourceScalarTypeV1(expected) && sourceScalarTypeV1(actual) && expected != actual {
+	if expected != actual && sourceScalarTypeV1(expected) && sourceScalarTypeV1(actual) &&
+		(distinctSourceScalarWidthV1(expected) || distinctSourceScalarWidthV1(actual)) {
 		return fmt.Sprintf(
 			"implicit numeric conversion from '%s' to '%s' is forbidden",
 			actual,
@@ -6420,9 +6420,6 @@ func isSupportedArrayElemType(name string, types map[string]*TypeInfo) bool {
 func isSupportedCollectionElemType(info *TypeInfo) bool {
 	if info == nil {
 		return false
-	}
-	if ScalarKind(info.Name, nil) != scalar.Invalid {
-		return true
 	}
 	switch info.Name {
 	case "i32", "u8", "u16", "c_int", "c_uint", "bool",

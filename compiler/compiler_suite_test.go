@@ -15200,10 +15200,10 @@ func ffi_ref_param(n: ref) -> Int:
 		},
 		{
 			target:   "linux-x64",
-			name:     "x64_usize_param",
-			typeName: "usize",
-			src: `@export("ffi_usize_param_c")
-func ffi_usize_param(n: usize) -> Int:
+			name:     "x64_size_t_param",
+			typeName: "size_t",
+			src: `@export("ffi_size_t_param_c")
+func ffi_size_t_param(n: size_t) -> Int:
     return 0
 `,
 		},
@@ -15236,19 +15236,19 @@ func ffi_nullable_ptr_param(n: nullable_ptr) -> Int:
 		},
 		{
 			target:   "linux-x86",
-			name:     "x86_f64_return",
-			typeName: "f64",
-			src: `@export("ffi_f64_return_c")
-func ffi_f64_return() -> f64:
+			name:     "x86_uint_return",
+			typeName: "uint",
+			src: `@export("ffi_uint_return_c")
+func ffi_uint_return() -> uint:
     return 0
 `,
 		},
 		{
 			target:   "linux-x32",
-			name:     "x32_f64_return",
-			typeName: "f64",
-			src: `@export("ffi_f64_return_c")
-func ffi_f64_return() -> f64:
+			name:     "x32_uint_return",
+			typeName: "uint",
+			src: `@export("ffi_uint_return_c")
+func ffi_uint_return() -> uint:
     return 0
 `,
 		},

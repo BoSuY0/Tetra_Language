@@ -136,17 +136,20 @@ func TestValidateActorSystemMessagesRejectsOldSharedSystemKindStore(t *testing.T
 			"UserConstructible",
 			"ActorSendable",
 		}, "\n"),
-		"compiler/internal/semantics/semantics_expressions.go": strings.Join([]string{
+		"compiler/internal/semantics/actor_expressions.go": strings.Join([]string{
 			"isRuntimeSystemMessageSurfaceType",
 			"lib.core.actors.SystemMessage",
 			"lib.core.actors.SystemReceiveResult",
 			"runtime system messages cannot be sent through the ordinary actor mailbox",
 		}, "\n"),
-		"compiler/internal/semantics/semantics_checker.go": strings.Join([]string{
+		"compiler/internal/semantics/actor_resource_returns.go": strings.Join([]string{
 			"isFreshSystemReceiveResourceReturn",
-			"bindFreshResourceTree",
 			`"core.actor_recv_system_poll"`,
 			`"lib.core.actors.poll_system"`,
+		}, "\n"),
+		"compiler/internal/semantics/ownership.go": strings.Join([]string{
+			"isFreshSystemReceiveResourceReturn",
+			"bindFreshResourceTree",
 		}, "\n"),
 		"compiler/internal/lower/lower_expressions.go": strings.Join([]string{
 			"__tetra_actor_recv_system_begin",
@@ -363,8 +366,9 @@ func copyActorSystemMessageValidatorInputs(t *testing.T, root string) {
 		"scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh",
 		"docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json",
 		"compiler/internal/semantics/semantics_core.go",
-		"compiler/internal/semantics/semantics_expressions.go",
-		"compiler/internal/semantics/semantics_checker.go",
+		"compiler/internal/semantics/actor_expressions.go",
+		"compiler/internal/semantics/actor_resource_returns.go",
+		"compiler/internal/semantics/ownership.go",
 		"compiler/internal/lower/lower_expressions.go",
 		"compiler/internal/runtimeabi/runtimeabi.go",
 		"compiler/internal/actorsrt/actorsrt_core.go",

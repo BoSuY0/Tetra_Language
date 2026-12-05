@@ -9439,7 +9439,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				"current_static_only",
 				protocolTraitObjectDecisionKeepStaticOnly,
 				[]string{
-					("compiler/internal/semantics/semantics_checker.go stores " +
+					("compiler/internal/semantics/world_check.go stores " +
 						"protocols separately from value types and validates impl " +
 						"Type: Protocol clauses through compareProtocolRequirement."),
 					("Static witness static_conformance_direct_call records one " +
@@ -9467,7 +9467,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				"current_static_only",
 				protocolTraitObjectDecisionKeepStaticOnly,
 				[]string{
-					("compiler/internal/semantics/semantics_checker.go " +
+					("compiler/internal/semantics/generics.go " +
 						"validateGenericFuncDecl validates protocol bounds during " +
 						"monomorphization and rejects non-protocol, unknown, or " +
 						"private bounds."),
@@ -10975,7 +10975,7 @@ func buildP24RuntimeHardeningOverflowWitness() (RuntimeHardeningV1Witness, error
 		"foldConstBinaryI32",
 	)
 	constOverflow := p24RuntimeHardeningFileContains(
-		"compiler/internal/semantics/semantics_checker.go",
+		"compiler/internal/semantics/global_constants.go",
 		"overflow in global const expression",
 	)
 	return RuntimeHardeningV1Witness{
@@ -10984,7 +10984,7 @@ func buildP24RuntimeHardeningOverflowWitness() (RuntimeHardeningV1Witness, error
 		Paths: []string{
 			"compiler/internal/opt/opt_core.go",
 			"compiler/internal/opt/opt_core.go",
-			"compiler/internal/semantics/semantics_checker.go",
+			"compiler/internal/semantics/global_constants.go",
 			"compiler/internal/allocplan/plan.go",
 			"compiler/internal/runtimeabi/allocation_contract.go",
 		},

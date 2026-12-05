@@ -390,8 +390,13 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	snapshot, err := loadCompilerSnapshot(root)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	if *negativeFixtures {
-		result, err := runNegativeFixtures(root)
+		result, err := runNegativeFixtures(snapshot)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -403,11 +408,6 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	snapshot, err := loadCompilerSnapshot(root)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
 	if *requireFinal {
 		aggregate, err := buildFinalAggregate(root, snapshot)
 		if err != nil {
@@ -461,6 +461,13 @@ func regularFile(path string) bool {
 }
 
 func loadCompilerSnapshot(root string) (compilerSnapshot, error) {
+	return loadCompilerSnapshotUsing(root, loadAndValidateGeneratedManifest)
+}
+
+func loadCompilerSnapshotUsing(
+	root string,
+	loadManifest func(string) (compiler.Manifest, error),
+) (compilerSnapshot, error) {
 	authority, contracts, err := loadAndValidateAuthority(root)
 	if err != nil {
 		return compilerSnapshot{}, err
@@ -472,7 +479,7 @@ func loadCompilerSnapshot(root string) (compilerSnapshot, error) {
 	if err != nil {
 		return compilerSnapshot{}, err
 	}
-	manifest, err := loadAndValidateGeneratedManifest(root)
+	manifest, err := loadManifest(root)
 	if err != nil {
 		return compilerSnapshot{}, err
 	}
@@ -1058,6 +1065,10 @@ func loadAndValidateGeneratedManifest(root string) (compiler.Manifest, error) {
 	if !bytes.Equal(observed, expected) {
 		return compiler.Manifest{}, errors.New("FULLV1083: generated manifest is stale")
 	}
+	return validateGeneratedManifestBoundaries(manifest)
+}
+
+func validateGeneratedManifestBoundaries(manifest compiler.Manifest) (compiler.Manifest, error) {
 	ledgerBoundary := false
 	fullV1Boundary := false
 	for _, feature := range manifest.Features {
@@ -1329,11 +1340,7 @@ func validatePreActorCharacterization(
 	return nil
 }
 
-func runNegativeFixtures(root string) (negativeFixtureResultV1, error) {
-	snapshot, err := loadCompilerSnapshot(root)
-	if err != nil {
-		return negativeFixtureResultV1{}, err
-	}
+func runNegativeFixtures(snapshot compilerSnapshot) (negativeFixtureResultV1, error) {
 	valid, err := buildPreActorCharacterization(snapshot)
 	if err != nil {
 		return negativeFixtureResultV1{}, err

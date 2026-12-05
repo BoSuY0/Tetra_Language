@@ -2153,6 +2153,10 @@ func compileFunction(
 			}
 			body.WriteByte(0x10) // call console_log
 			writeULEB(&body, uint32(consoleLogImport))
+		case ir.IRTrap:
+			body.WriteByte(0x00) // unreachable
+			stackDepth = 0
+			terminated = true
 		case ir.IRReturn:
 			if err := pop(fn.ReturnSlots, "return"); err != nil {
 				return nil, err

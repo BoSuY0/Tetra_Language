@@ -190,8 +190,8 @@ func TestValidateFeaturesAcceptsMachineReadableCurrentFutureClaims(t *testing.T)
 			Scope: ("validated statically during monomorphization with " +
 				"same-module and cross-module impl conformance plus " +
 				"visibility diagnostics"),
-			Stability: ("calling protocol requirements through generic bounds and " +
-				"dynamic dispatch remain unsupported"),
+			Stability: ("calling protocol requirements through generic bounds specializes " +
+				"to a concrete call; static calls do not use witness tables or dynamic dispatch"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v0_3_scope.md",
@@ -629,8 +629,8 @@ func TestValidateFeaturesRejectsMemory100Overclaims(t *testing.T) {
 			Scope: ("validated statically during monomorphization with " +
 				"same-module and cross-module impl conformance plus " +
 				"visibility diagnostics"),
-			Stability: ("calling protocol requirements through generic bounds and " +
-				"dynamic dispatch remain unsupported"),
+			Stability: ("calling protocol requirements through generic bounds specializes " +
+				"to a concrete call; static calls do not use witness tables or dynamic dispatch"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v0_3_scope.md",
@@ -1130,8 +1130,8 @@ func TestValidateFeaturesRejectsFutureStatusPromotionWithoutRegistryUpdate(
 			Scope: ("validated statically during monomorphization with " +
 				"same-module and cross-module impl conformance plus " +
 				"visibility diagnostics"),
-			Stability: ("calling protocol requirements through generic bounds and " +
-				"dynamic dispatch remain unsupported"),
+			Stability: ("calling protocol requirements through generic bounds specializes " +
+				"to a concrete call; static calls do not use witness tables or dynamic dispatch"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v0_3_scope.md",

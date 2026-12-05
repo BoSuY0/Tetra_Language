@@ -15980,7 +15980,7 @@ func TestFeaturesCommandJSON(t *testing.T) {
 				"same-module and cross-module impl conformance",
 				"visibility diagnostics",
 				"calling protocol requirements through generic bounds",
-				"dynamic dispatch remain unsupported",
+				"static calls do not use witness tables or dynamic dispatch",
 			} {
 				if !strings.Contains(feature.Scope+" "+feature.Stability, want) {
 					t.Fatalf(

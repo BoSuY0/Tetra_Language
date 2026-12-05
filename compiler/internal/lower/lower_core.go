@@ -4405,7 +4405,21 @@ func irPhysicalReturnScalarKindsV3(
 	types map[string]*semantics.TypeInfo,
 ) []ir.IRScalarKindV1 {
 	if abi == nil {
-		return irReturnScalarKindsV1(sig.ReturnType, returnSlots, types)
+		out := irReturnScalarKindsV1(sig.ReturnType, returnSlots, types)
+		if sig.ThrowsType == "" {
+			offset := gSlotCount(sig.ReturnType, types)
+			for index, name := range sig.ParamTypes {
+				if index >= len(sig.ParamOwnership) || sig.ParamOwnership[index] != "inout" {
+					continue
+				}
+				kinds := irScalarKindsForTypeV1(name, types, map[string]bool{})
+				if offset < len(out) {
+					copy(out[offset:], kinds)
+				}
+				offset += len(kinds)
+			}
+		}
+		return out
 	}
 	out := make([]ir.IRScalarKindV1, returnSlots)
 	resultKinds := irScalarKindsForTypeV1(sig.ReturnType, types, map[string]bool{})
@@ -6660,16 +6674,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		if defaultLabel >= 0 {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: defaultLabel, Pos: s.At})
-		} else if !cleanupFall && l.matchStmtHasCompleteCoverage(s) {
-			// A valid sum tag must select an arm. Keep the fallback in the
-			// covered dispatch instead of adding a fallthrough edge.
-			for i, c := range s.Cases {
-				if c.Guard == nil {
-					l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: caseLabels[i], Pos: s.At})
-					break
-				}
-			}
+		} else if l.canonicalRelease == nil && l.matchStmtHasCompleteCoverage(s) {
+			// An invalid tag must not enter an arm whose payload was not checked.
+			l.emit(ir.IRInstr{Kind: ir.IRTrap, Pos: s.At})
 		} else {
+			// Keep the no-match edge in the CFG used by the release plan.
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: fallLabel, Pos: s.At})
 		}
 		mergeOwnedCaseState := matchStmtOwnedReturnBranchMergeOK(s)
@@ -7333,7 +7342,7 @@ func (l *lowerer) emitRaw(instr ir.IRInstr) {
 	} else {
 		l.stackHeight = l.stackHeight - pop + push
 	}
-	if instr.Kind == ir.IRReturn {
+	if instr.Kind == ir.IRReturn || instr.Kind == ir.IRTrap {
 		l.stackHeight = 0
 	}
 }
@@ -12200,6 +12209,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 		}
 
 		switch instr.Kind {
+		case ir.IRTrap:
+			// The process aborts without a successor or an ABI result.
 		case ir.IRReturn:
 			if cur.height != fn.ReturnSlots {
 				return verifyError(
@@ -12598,6 +12609,10 @@ func verifyLinearEmitterStack(fn ir.IRFunc) error {
 		if !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
 		}
+		if instr.Kind == ir.IRTrap {
+			height = 0
+			continue
+		}
 		if instr.Kind == ir.IRReturn {
 			if height < fn.ReturnSlots {
 				return verifyError(
@@ -12947,7 +12962,7 @@ func stackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) {
 		return 0, 0, true
 	case ir.IRJmpIfZero:
 		return 1, 0, true
-	case ir.IRReturn:
+	case ir.IRReturn, ir.IRTrap:
 		return 0, 0, true
 	case ir.IRMemoryV2Init:
 		return 0, 1, true

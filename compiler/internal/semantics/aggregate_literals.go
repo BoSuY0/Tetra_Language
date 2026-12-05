@@ -63,7 +63,8 @@ func inferAggregateLiteral(
 	switch e.Name {
 	case frontend.TupleLiteralCall:
 		items := make([]string, len(e.Args))
-		if expect, ok := tupleElements(e.ResolvedType); ok && len(expect) != len(items) {
+		expect, contextual := tupleElements(e.ResolvedType)
+		if contextual && len(expect) != len(items) {
 			return "", fmt.Errorf("%s: tuple has %d elements, expected %d",
 				frontend.FormatPos(e.At), len(items), len(expect))
 		}
@@ -72,6 +73,9 @@ func inferAggregateLiteral(
 			items[index], err = infer(item)
 			if err != nil {
 				return "", err
+			}
+			if contextual && typesCompatibleWithNullPtr(expect[index], items[index], item) {
+				items[index] = expect[index]
 			}
 		}
 		name = tupleTypeName(items)
@@ -98,13 +102,17 @@ func inferAggregateLiteral(
 				return "", err
 			}
 		}
+		if typeMayContainRegion(elem, types) {
+			return "", fmt.Errorf("%s: array literal element type '%s' requires managed storage",
+				frontend.FormatPos(e.At), elem)
+		}
 		for _, item := range e.Args {
 			applyTypeExpectation(item, elem)
 			actual, err := infer(item)
 			if err != nil {
 				return "", err
 			}
-			if actual != elem {
+			if !typesCompatibleWithNullPtr(elem, actual, item) {
 				return "", fmt.Errorf("%s: array element has type %s, expected %s",
 					frontend.FormatPos(item.Pos()), actual, elem)
 			}

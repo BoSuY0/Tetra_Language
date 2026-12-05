@@ -591,6 +591,8 @@ func stepFunctionTempRegionResetState(
 		}
 	case ir.IRRegionReset:
 		active = false
+	case ir.IRTrap:
+		return nil, nil
 	case ir.IRReturn:
 		if active {
 			return nil, fmt.Errorf(
@@ -920,6 +922,8 @@ func stepExplicitIslandLifetimeState(
 	switch instr.Kind {
 	case ir.IRConstI32:
 		stack = append(stack, islandI32ConstTag(instr.Imm))
+	case ir.IRTrap:
+		return nil, nil
 	case ir.IRReturn:
 		if len(islandCollectionSlotsV12) != 0 {
 			return nil, fmt.Errorf(
@@ -2117,6 +2121,8 @@ func stepStackEscapeState(
 	}
 
 	switch instr.Kind {
+	case ir.IRTrap:
+		return nil, nil
 	case ir.IRReturn:
 		if tag := firstStackTag(stack); tag != "" {
 			return nil, fmt.Errorf(

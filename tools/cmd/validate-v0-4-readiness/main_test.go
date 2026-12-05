@@ -158,7 +158,7 @@ func TestValidateReadinessAcceptsCurrentFeaturesAndRuntimeTargets(t *testing.T) 
 func TestValidateReadinessAcceptsLinuxOnlyNoEcoNetScope(t *testing.T) {
 	chdirReadinessEvidenceRoot(t,
 		"compiler/internal/frontend/frontend_core.go",
-		"compiler/internal/semantics/semantics_checker.go",
+		"compiler/internal/semantics/callable_contracts.go",
 		"compiler/internal/semantics/semantics_memory_resources.go",
 		"compiler/internal/lower/lower_core.go",
 		"compiler/internal/backend/native_shell/codegen.go",
@@ -1155,7 +1155,7 @@ func linuxOnlyScopeDecisionsJSON() []byte {
 		}),
 		featureDecision("language.callable-level2", decisionEvidence{
 			Implementation: []string{
-				"compiler/internal/semantics/semantics_checker.go",
+				"compiler/internal/semantics/callable_contracts.go",
 			},
 			Tests: []string{"go test ./compiler -run Closure -count=1"},
 			Docs: []string{

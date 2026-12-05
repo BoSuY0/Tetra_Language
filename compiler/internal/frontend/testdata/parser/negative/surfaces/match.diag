@@ -1,1 +1,1 @@
-testdata/parser/negative/match.tetra:3:20: expected identifier, got ,
+testdata/parser/negative/match.tetra:3:20: expected match pattern, got ,

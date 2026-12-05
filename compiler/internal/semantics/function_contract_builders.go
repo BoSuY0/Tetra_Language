@@ -50,6 +50,14 @@ func buildInterfaceFuncSig(
 	return finalizeFuncSigContract("interface", name, spec, types)
 }
 
+func buildDynamicMethodFuncSig(
+	name string,
+	spec funcSigSpec,
+	types map[string]*TypeInfo,
+) (FuncSig, error) {
+	return finalizeFuncSigContract("dynamic protocol requirement", name, spec, types)
+}
+
 func finalizeFuncSigContract(
 	kind string,
 	name string,

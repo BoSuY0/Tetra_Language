@@ -64,25 +64,21 @@ func (l *lowerer) lowerDynamicCall(
 	result := l.storageScratch(method.ReturnType, sig.ReturnSlots)
 	done := l.newLabel()
 	for index, concrete := range dynamic.Implementations {
-		next := -1
-		if index < len(dynamic.Implementations)-1 {
-			next = l.newLabel()
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: id, Pos: e.At})
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(index + 1), Pos: e.At})
-			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
-			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: next, Pos: e.At})
-		}
+		next := l.newLabel()
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: id, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(index + 1), Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: next, Pos: e.At})
 		if err := l.lowerDynamicImplementation(e, args, concrete, method, data); err != nil {
 			return 0, err
 		}
 		for slot := sig.ReturnSlots - 1; slot >= 0; slot-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: result + slot, Pos: e.At})
 		}
-		if next >= 0 {
-			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: done, Pos: e.At})
-			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: next, Pos: e.At})
-		}
+		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: done, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: next, Pos: e.At})
 	}
+	l.emit(ir.IRInstr{Kind: ir.IRTrap, Pos: e.At})
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: done, Pos: e.At})
 	for slot := 0; slot < sig.ReturnSlots; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: result + slot, Pos: e.At})

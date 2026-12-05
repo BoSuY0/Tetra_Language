@@ -289,7 +289,7 @@ func validateActorSystemMessages(root string) error {
 			},
 		},
 		{
-			path: "compiler/internal/semantics/semantics_expressions.go",
+			path: "compiler/internal/semantics/actor_expressions.go",
 			required: []string{
 				"isRuntimeSystemMessageSurfaceType",
 				"lib.core.actors.SystemMessage",
@@ -298,12 +298,18 @@ func validateActorSystemMessages(root string) error {
 			},
 		},
 		{
-			path: "compiler/internal/semantics/semantics_checker.go",
+			path: "compiler/internal/semantics/actor_resource_returns.go",
+			required: []string{
+				"isFreshSystemReceiveResourceReturn",
+				`"core.actor_recv_system_poll"`,
+				`"lib.core.actors.poll_system"`,
+			},
+		},
+		{
+			path: "compiler/internal/semantics/ownership.go",
 			required: []string{
 				"isFreshSystemReceiveResourceReturn",
 				"bindFreshResourceTree",
-				`"core.actor_recv_system_poll"`,
-				`"lib.core.actors.poll_system"`,
 			},
 		},
 		{

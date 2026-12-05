@@ -1082,6 +1082,10 @@ func compileFunction(
 			body.WriteByte(0x10) // call fd_write
 			writeULEB(&body, uint32(fdWriteImport))
 			body.WriteByte(0x1a) // drop errno
+		case ir.IRTrap:
+			body.WriteByte(0x00) // unreachable
+			stackDepth = 0
+			terminated = true
 		case ir.IRReturn:
 			if err := pop(fn.ReturnSlots, "return"); err != nil {
 				return nil, err
@@ -1137,9 +1141,11 @@ func compileFunctionWithControlFlow(
 		if instr.Kind == ir.IRLabel {
 			starts[i] = struct{}{}
 		}
-		if (instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero || instr.Kind == ir.IRReturn) &&
-			i+1 < len(fn.Instrs) {
-			starts[i+1] = struct{}{}
+		switch instr.Kind {
+		case ir.IRJmp, ir.IRJmpIfZero, ir.IRReturn, ir.IRTrap:
+			if i+1 < len(fn.Instrs) {
+				starts[i+1] = struct{}{}
+			}
 		}
 	}
 	var blockStarts []int
@@ -1270,6 +1276,10 @@ func compileFunctionWithControlFlow(
 				writeULEB(body, uint32(pcLocal))
 				body.WriteByte(0x0c) // br loop
 				writeULEB(body, 1)
+				terminated = true
+			case ir.IRTrap:
+				body.WriteByte(0x00) // unreachable
+				stackDepth = 0
 				terminated = true
 			case ir.IRReturn:
 				if stackDepth != fn.ReturnSlots {

@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"tetra_language/compiler"
+	"tetra_language/internal/strictjson"
 )
 
 // Phase 0 removed the old orchestrators from the active tree. This archive
@@ -19,6 +22,7 @@ import (
 // dd3700fdb23eb05ddb17d86ec2bb8fb45122d879. It is test data only.
 const historicalArchive = "testdata/full-v1-pre-phase-zero.tar.gz"
 const historicalArchiveSHA256 = "fa6f467a439bc6ada970ce693e83df88b2c5ee6aca7eb87797aee2a2d876e216"
+const historicalManifestSHA256 = "2f5d3e85474208b4ad0ef72334488cd45fbbd28bc09e946ba596e246abf9382b"
 
 var historicalCompilerDir string
 var prepareHistoricalCompiler = sync.OnceValues(func() (string, error) {
@@ -96,11 +100,7 @@ func historicalCompilerRoot(t *testing.T) string {
 }
 
 func TestBuildPreActorCharacterizationIsClosedAndComplete(t *testing.T) {
-	root := historicalCompilerRoot(t)
-	snapshot, err := loadCompilerSnapshot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := loadHistoricalCompilerSnapshot(t)
 	report, err := buildPreActorCharacterization(snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -169,12 +169,44 @@ func TestBuildPreActorCharacterizationIsClosedAndComplete(t *testing.T) {
 	}
 }
 
-func TestPreActorCharacterizationRejectsSemanticMutations(t *testing.T) {
-	root := historicalCompilerRoot(t)
-	snapshot, err := loadCompilerSnapshot(root)
+func loadHistoricalCompilerSnapshot(t *testing.T) compilerSnapshot {
+	t.Helper()
+	snapshot, err := loadCompilerSnapshotUsing(historicalCompilerRoot(t), loadHistoricalManifest)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return snapshot
+}
+
+func loadHistoricalManifest(root string) (compiler.Manifest, error) {
+	// The Phase 0 archive binds the manifest to the compiler that generated it.
+	// The live compiler can expose other builtins.
+	var manifest compiler.Manifest
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(generatedManifestLocator)))
+	if err != nil {
+		return manifest, err
+	}
+	if bytesSHA256(raw) != historicalManifestSHA256 {
+		return manifest, fmt.Errorf("historical compiler manifest digest mismatch")
+	}
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
+		return manifest, err
+	}
+	return validateGeneratedManifestBoundaries(manifest)
+}
+
+func TestGeneratedManifestMatchesCurrentCompiler(t *testing.T) {
+	root, err := findRepositoryRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadAndValidateGeneratedManifest(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreActorCharacterizationRejectsSemanticMutations(t *testing.T) {
+	snapshot := loadHistoricalCompilerSnapshot(t)
 	valid, err := buildPreActorCharacterization(snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -280,8 +312,7 @@ func TestPreActorCharacterizationRejectsSemanticMutations(t *testing.T) {
 }
 
 func TestNegativeFixtureCorpusRejectsEveryMutation(t *testing.T) {
-	root := historicalCompilerRoot(t)
-	result, err := runNegativeFixtures(root)
+	result, err := runNegativeFixtures(loadHistoricalCompilerSnapshot(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,11 +332,7 @@ func TestNegativeFixtureCorpusRejectsEveryMutation(t *testing.T) {
 }
 
 func TestPreActorCharacterizationCannotPromoteFinalAggregate(t *testing.T) {
-	root := historicalCompilerRoot(t)
-	snapshot, err := loadCompilerSnapshot(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	snapshot := loadHistoricalCompilerSnapshot(t)
 	report, err := buildPreActorCharacterization(snapshot)
 	if err != nil {
 		t.Fatal(err)

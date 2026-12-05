@@ -44,6 +44,9 @@ func applyTypeExpectation(expr frontend.Expr, expected string) {
 		if e.Literal.Suffix != frontend.IntegerLiteralSuffixNone || expected == scalar.I32.String() {
 			return
 		}
+		if expected == "u8" || expected == "u16" {
+			return // These contexts historically accept a plain Int value.
+		}
 		last := frontend.IntegerLiteralSuffixUSize
 		for suffix := frontend.IntegerLiteralSuffixI64; suffix <= last; suffix++ {
 			if suffix.String() == expected {
@@ -70,6 +73,9 @@ func applyTypeExpectation(expr frontend.Expr, expected string) {
 		}
 	case *frontend.BinaryExpr:
 		if inferredValueOperator(e.Op) {
+			if isInt32Like(expected) && !exactWidthOperator(e.Op) {
+				return
+			}
 			applyTypeExpectation(e.Left, expected)
 			if e.Op != frontend.TokenShiftLeft && e.Op != frontend.TokenShiftRight {
 				applyTypeExpectation(e.Right, expected)
@@ -121,7 +127,44 @@ func hintBinaryOperands(e *frontend.BinaryExpr, infer func(frontend.Expr) (strin
 		literal, typed = e.Right, e.Left
 	}
 	if name, err := infer(typed); err == nil {
-		applyTypeExpectation(literal, name)
+		// Existing narrow operands promote to Int in arithmetic and comparisons.
+		// Their bitwise operators use the exact width.
+		if isInt32Like(name) && !exactWidthOperator(e.Op) {
+			return
+		}
+		if (name == "u8" || name == "u16") && exactWidthOperator(e.Op) {
+			applyNarrowBitwiseExpectation(literal, name)
+		} else {
+			applyTypeExpectation(literal, name)
+		}
+	}
+}
+
+func applyNarrowBitwiseExpectation(expr frontend.Expr, name string) {
+	switch e := expr.(type) {
+	case *frontend.NumberExpr:
+		if e.Literal.Suffix == frontend.IntegerLiteralSuffixNone {
+			suffix := frontend.IntegerLiteralSuffixU8
+			if name == "u16" {
+				suffix = frontend.IntegerLiteralSuffixU16
+			}
+			e.Literal.Suffix = suffix
+		}
+	case *frontend.UnaryExpr:
+		applyNarrowBitwiseExpectation(e.X, name)
+	case *frontend.BinaryExpr:
+		applyNarrowBitwiseExpectation(e.Left, name)
+		applyNarrowBitwiseExpectation(e.Right, name)
+	}
+}
+
+func exactWidthOperator(op frontend.TokenType) bool {
+	switch op {
+	case frontend.TokenAmp, frontend.TokenPipe, frontend.TokenCaret,
+		frontend.TokenShiftLeft, frontend.TokenShiftRight:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -136,4 +179,16 @@ func inferredArithmeticType(left, right string) string {
 		return scalar.I32.String()
 	}
 	return ""
+}
+
+func applyCallTypeExpectation(arg frontend.Expr, callee string, index int, expected string) {
+	if builtin, ok := ResolveBuiltinAlias(callee); ok {
+		callee = builtin
+	}
+	// Raw-pointer proofs read literal offsets in their source form. Widen a
+	// plain Int when lowering the address calculation.
+	if callee == "core.ptr_add" && index == 1 {
+		return
+	}
+	applyTypeExpectation(arg, expected)
 }

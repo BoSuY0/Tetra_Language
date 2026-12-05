@@ -8808,6 +8808,7 @@ func updateKnownStackForOpaqueInstr(stack *[]knownStackValue, instr ir.IRInstr) 
 	case ir.IRCall,
 		ir.IRWrite,
 		ir.IRReturn,
+		ir.IRTrap,
 		ir.IRAllocBytes,
 		ir.IRRegionEnter,
 		ir.IRRegionReset,

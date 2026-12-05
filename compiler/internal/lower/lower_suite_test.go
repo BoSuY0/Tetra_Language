@@ -18876,6 +18876,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRJmp,
 		ir.IRJmpIfZero,
 		ir.IRReturn,
+		ir.IRTrap,
 		ir.IRIslandFree,
 		ir.IRDropOwned,
 		ir.IRReleaseAllocation,

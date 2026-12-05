@@ -225,20 +225,16 @@ func (p *sourcePrinter) exprDoc(expr frontend.Expr, parent int) sourceDoc {
 	case *frontend.IdentExpr:
 		return textDoc(value.Name)
 	case *frontend.UnaryExpr:
-		op := "-"
-		if value.Op == frontend.TokenBang {
-			op = "!"
-		}
-		return concatDocs(textDoc(op), p.exprDoc(value.X, 7))
+		return p.prefixExprDoc(tokenOp(value.Op), value.X, parent)
 	case *frontend.TryExpr:
-		return concatDocs(textDoc("try "), p.exprDoc(value.X, 7))
+		return p.prefixExprDoc("try ", value.X, parent)
 	case *frontend.AwaitExpr:
-		return concatDocs(textDoc("await "), p.exprDoc(value.X, 7))
+		return p.prefixExprDoc("await ", value.X, parent)
 	case *frontend.BinaryExpr:
 		precedence := exprPrecedence(value.Op)
 		operands, operators := flattenSourceBinary(value, precedence)
 		parts := make([]sourceDoc, 0, len(operands)*2-1)
-		parts = append(parts, p.exprDoc(operands[0], precedence))
+		parts = append(parts, p.exprDoc(operands[0], sourceBinaryLeftPrecedence(precedence)))
 		for index, operator := range operators {
 			parts = append(parts,
 				textDoc(" "+tokenOp(operator)),
@@ -254,6 +250,9 @@ func (p *sourcePrinter) exprDoc(expr frontend.Expr, parent int) sourceDoc {
 		}
 		return doc
 	case *frontend.CallExpr:
+		if source, ok := p.formatCoreCall(value, parent); ok {
+			return textDoc(source)
+		}
 		args := make([]sourceDoc, 0, len(value.Args))
 		for index, arg := range value.Args {
 			doc := p.exprDoc(arg, 0)
@@ -281,10 +280,10 @@ func (p *sourcePrinter) exprDoc(expr frontend.Expr, parent int) sourceDoc {
 		}
 		return sourceCallDoc(formatTypeRef(value.Type), fields, true)
 	case *frontend.FieldAccessExpr:
-		return concatDocs(p.exprDoc(value.Base, 8), textDoc("."+value.Field))
+		return concatDocs(p.exprDoc(value.Base, sourcePostfixPrecedence), textDoc("."+value.Field))
 	case *frontend.IndexExpr:
 		return concatDocs(
-			p.exprDoc(value.Base, 8),
+			p.exprDoc(value.Base, sourcePostfixPrecedence),
 			textDoc("["),
 			p.exprDoc(value.Index, 0),
 			textDoc("]"),
@@ -292,6 +291,14 @@ func (p *sourcePrinter) exprDoc(expr frontend.Expr, parent int) sourceDoc {
 	default:
 		return textDoc(p.formatExprPrec(expr, parent))
 	}
+}
+
+func (p *sourcePrinter) prefixExprDoc(prefix string, operand frontend.Expr, parent int) sourceDoc {
+	doc := concatDocs(textDoc(prefix), p.exprDoc(operand, sourceUnaryPrecedence))
+	if sourceUnaryPrecedence < parent {
+		return concatDocs(textDoc("("), doc, textDoc(")"))
+	}
+	return doc
 }
 
 func flattenSourceBinary(
@@ -303,7 +310,8 @@ func flattenSourceBinary(
 	left := expr.Left
 	for {
 		binary, ok := left.(*frontend.BinaryExpr)
-		if !ok || exprPrecedence(binary.Op) != precedence {
+		if !ok || exprPrecedence(binary.Op) != precedence ||
+			sourceBinaryLeftPrecedence(precedence) != precedence {
 			break
 		}
 		operands = append(operands, binary.Right)

@@ -37,9 +37,11 @@ func compileFunctionWithControlFlow(
 		if instr.Kind == ir.IRLabel {
 			starts[i] = struct{}{}
 		}
-		if (instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero || instr.Kind == ir.IRReturn) &&
-			i+1 < len(fn.Instrs) {
-			starts[i+1] = struct{}{}
+		switch instr.Kind {
+		case ir.IRJmp, ir.IRJmpIfZero, ir.IRReturn, ir.IRTrap:
+			if i+1 < len(fn.Instrs) {
+				starts[i+1] = struct{}{}
+			}
 		}
 	}
 	var blockStarts []int
@@ -170,6 +172,10 @@ func compileFunctionWithControlFlow(
 				writeULEB(body, uint32(pcLocal))
 				body.WriteByte(0x0c)
 				writeULEB(body, 1)
+				terminated = true
+			case ir.IRTrap:
+				body.WriteByte(0x00) // unreachable
+				stackDepth = 0
 				terminated = true
 			case ir.IRReturn:
 				if stackDepth != fn.ReturnSlots {
@@ -728,6 +734,7 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 		}
 		nextHeight := cur.height - pop + push
 		switch fn.Instrs[cur.idx].Kind {
+		case ir.IRTrap:
 		case ir.IRReturn:
 			if cur.height != fn.ReturnSlots {
 				return nil, nil, fmt.Errorf(
@@ -784,7 +791,7 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 		return 0, 0, true
 	case ir.IRJmpIfZero:
 		return 1, 0, true
-	case ir.IRReturn:
+	case ir.IRReturn, ir.IRTrap:
 		return 0, 0, true
 	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:

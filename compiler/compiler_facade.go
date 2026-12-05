@@ -6412,7 +6412,15 @@ func quoteTetraString(value []byte) string {
 	b.Grow(len(value) + 2)
 	b.WriteByte('"')
 	const hex = "0123456789abcdef"
-	for _, ch := range value {
+	for len(value) != 0 {
+		_, size := utf8.DecodeRune(value)
+		if size > 1 {
+			b.Write(value[:size])
+			value = value[size:]
+			continue
+		}
+		ch := value[0]
+		value = value[1:]
 		switch ch {
 		case '\n':
 			b.WriteString(`\n`)
@@ -6425,7 +6433,7 @@ func quoteTetraString(value []byte) string {
 		case '"':
 			b.WriteString(`\"`)
 		default:
-			if ch < 0x20 || ch == 0x7f {
+			if ch < 0x20 || ch >= 0x7f {
 				b.WriteString(`\x`)
 				b.WriteByte(hex[ch>>4])
 				b.WriteByte(hex[ch&0x0f])
@@ -6920,9 +6928,11 @@ type sourcePrinter struct {
 	b                  bytes.Buffer
 	closures           map[string]*frontend.FuncDecl
 	emitSynthetic      map[string]struct{}
+	targetGuards       []frontend.TargetGuard
 }
 
 type actorMethodGroup struct {
+	At      frontend.Position
 	Name    string
 	Public  bool
 	Fields  []frontend.StateFieldDecl
@@ -6932,6 +6942,7 @@ type actorMethodGroup struct {
 func (p *sourcePrinter) file(file *frontend.FileAST) {
 	p.closures = make(map[string]*frontend.FuncDecl, len(file.Funcs))
 	p.emitSynthetic = make(map[string]struct{})
+	p.targetGuards = file.TargetGuards
 	for _, fn := range file.Funcs {
 		if fn.Synthetic {
 			p.closures[fn.Name] = fn
@@ -6956,38 +6967,54 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 		p.blank()
 	}
 	for _, capsule := range file.Capsules {
+		p.targetGuard(capsule.At)
 		p.capsuleDecl(capsule)
 		p.blank()
 	}
+	for _, alias := range file.TypeAliases {
+		p.targetGuard(alias.At)
+		p.line(0, publicPrefix(alias.Public)+"typealias "+alias.Name+" = "+formatTypeRef(alias.Type))
+	}
+	if len(file.TypeAliases) > 0 {
+		p.blank()
+	}
 	for _, en := range file.Enums {
+		p.targetGuard(en.At)
 		p.enumDecl(en)
 		p.blank()
 	}
 	for _, st := range file.Structs {
+		p.targetGuard(st.At)
 		p.structDecl(st)
 		p.blank()
 	}
 	for _, proto := range file.Protocols {
+		p.targetGuard(proto.At)
 		p.protocolDecl(proto)
 		p.blank()
 	}
 	for _, ext := range file.Extensions {
+		p.targetGuard(ext.At)
 		p.extensionDecl(ext)
 		p.blank()
 	}
 	for _, impl := range file.Impls {
+		p.targetGuard(impl.At)
 		p.implDecl(impl)
 		p.blank()
 	}
 	for _, st := range file.States {
+		p.targetGuard(st.At)
 		p.stateDecl(st)
 		p.blank()
 	}
 	for _, view := range file.Views {
+		p.targetGuard(view.At)
 		p.viewDecl(view)
 		p.blank()
 	}
 	for _, g := range file.Globals {
+		p.targetGuard(g.At)
 		p.globalDecl(g)
 	}
 	if len(file.Globals) > 0 {
@@ -6995,6 +7022,7 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 	}
 	actorGroups, actorMethodNames := collectActorMethodGroups(file)
 	for _, group := range actorGroups {
+		p.targetGuard(group.At)
 		p.actorDecl(group)
 		p.blank()
 	}
@@ -7042,6 +7070,7 @@ func collectActorMethodGroups(
 			idx := len(groups)
 			groupIndex[actor.Name] = idx
 			groups = append(groups, actorMethodGroup{
+				At:     actor.At,
 				Name:   actor.Name,
 				Public: actor.Public,
 				Fields: append([]frontend.StateFieldDecl(nil), actor.Fields...),
@@ -7067,7 +7096,7 @@ func collectActorMethodGroups(
 		if !exists {
 			idx = len(groups)
 			groupIndex[actorName] = idx
-			groups = append(groups, actorMethodGroup{Name: actorName})
+			groups = append(groups, actorMethodGroup{At: fn.Pos, Name: actorName})
 		}
 		groups[idx].Methods = append(groups[idx].Methods, fn)
 		methodNames[fn.Name] = struct{}{}
@@ -7116,6 +7145,7 @@ func (p *sourcePrinter) actorDecl(group actorMethodGroup) {
 
 func (p *sourcePrinter) protocolDecl(proto *frontend.ProtocolDecl) {
 	p.line(0, publicPrefix(proto.Public)+"protocol "+proto.Name+":")
+	p.associatedTypes(proto.AssociatedTypes)
 	for _, req := range proto.Requirements {
 		p.protocolRequirementDecl(req, 1)
 	}
@@ -7129,7 +7159,8 @@ func (p *sourcePrinter) capsuleDecl(capsule *frontend.CapsuleDecl) {
 }
 
 func (p *sourcePrinter) enumDecl(en *frontend.EnumDecl) {
-	p.line(0, publicPrefix(en.Public)+"enum "+en.Name+":")
+	header := publicPrefix(en.Public) + formatRepresentation(en.Repr) + "enum " + en.Name
+	p.line(0, header+formatTypeParameters(en.TypeParams, nil)+":")
 	for _, c := range en.Cases {
 		line := "case " + c.Name
 		if len(c.Payload) > 0 {
@@ -7144,17 +7175,14 @@ func (p *sourcePrinter) enumDecl(en *frontend.EnumDecl) {
 }
 
 func (p *sourcePrinter) structDecl(st *frontend.StructDecl) {
-	typeParams := ""
-	if len(st.TypeParams) > 0 {
-		typeParams = "<" + strings.Join(st.TypeParams, ", ") + ">"
+	keyword := "struct "
+	if st.Union {
+		keyword = "union "
 	}
-	reprPrefix := ""
-	if st.Repr == frontend.StructReprC {
-		reprPrefix = "repr(C) "
-	}
-	p.line(0, publicPrefix(st.Public)+reprPrefix+"struct "+st.Name+typeParams+":")
+	header := publicPrefix(st.Public) + formatRepresentation(st.Repr) + keyword + st.Name
+	p.line(0, header+formatTypeParameters(st.TypeParams, nil)+":")
 	for _, f := range st.Fields {
-		p.line(1, f.Name+": "+formatTypeRef(f.Type))
+		p.line(1, publicPrefix(f.Public)+f.Name+": "+formatTypeRef(f.Type))
 	}
 }
 
@@ -7227,14 +7255,32 @@ func (p *sourcePrinter) viewDecl(view *frontend.ViewDecl) {
 }
 
 func (p *sourcePrinter) extensionDecl(ext *frontend.ExtensionDecl) {
-	p.line(0, publicPrefix(ext.Public)+"extension "+formatTypeRef(ext.Target)+":")
+	header := publicPrefix(ext.Public) + "extension"
+	header += formatTypeParameters(ext.TypeParams, ext.TypeParamBounds)
+	p.line(0, header+" "+formatTypeRef(ext.Target)+":")
 	for _, fn := range ext.Methods {
 		p.funcDeclWithNameAt(fn, strings.TrimPrefix(fn.Name, fn.ExtensionOf+"."), 1)
 	}
 }
 
 func (p *sourcePrinter) implDecl(impl *frontend.ImplDecl) {
-	p.line(0, "impl "+formatTypeRef(impl.Type)+": "+formatTypeRef(impl.Protocol))
+	header := "impl" + formatTypeParameters(impl.TypeParams, impl.TypeParamBounds)
+	header += " " + formatTypeRef(impl.Type) + ": " + formatTypeRef(impl.Protocol)
+	if len(impl.AssociatedTypes) != 0 {
+		header += ":"
+	}
+	p.line(0, header)
+	p.associatedTypes(impl.AssociatedTypes)
+}
+
+func (p *sourcePrinter) associatedTypes(types []frontend.AssociatedTypeDecl) {
+	for _, assoc := range types {
+		line := "type " + assoc.Name
+		if formatTypeRefPresent(assoc.Type) {
+			line += " = " + formatTypeRef(assoc.Type)
+		}
+		p.line(1, line)
+	}
 }
 
 func (p *sourcePrinter) globalDecl(g *frontend.GlobalDecl) {
@@ -7256,6 +7302,7 @@ func (p *sourcePrinter) globalDecl(g *frontend.GlobalDecl) {
 }
 
 func (p *sourcePrinter) funcDecl(fn *frontend.FuncDecl) {
+	p.targetGuard(fn.Pos)
 	p.funcDeclWithName(fn, fn.Name)
 }
 
@@ -7270,10 +7317,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 ) {
 	if fn.SurfaceTextIntrinsic != "" {
 		p.line(indent, "@surface_text_intrinsic("+strconv.Quote(fn.SurfaceTextIntrinsic)+")")
-		typeParams := ""
-		if len(fn.TypeParams) > 0 {
-			typeParams = "<" + strings.Join(fn.TypeParams, ", ") + ">"
-		}
+		typeParams := formatTypeParameters(fn.TypeParams, fn.TypeParamBounds)
 		header := p.functionHeaderLayout(
 			"func", fn.Async, name+typeParams, fn.Params, fn.ReturnType,
 			fn.ReturnOwnership, fn.HasThrows, fn.Throws,
@@ -7297,10 +7341,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 	if fn.ExportName != "" {
 		p.line(indent, "@export("+strconv.Quote(fn.ExportName)+")")
 	}
-	typeParams := ""
-	if len(fn.TypeParams) > 0 {
-		typeParams = "<" + strings.Join(fn.TypeParams, ", ") + ">"
-	}
+	typeParams := formatTypeParameters(fn.TypeParams, fn.TypeParamBounds)
 	keyword := "func"
 	if fn.Closure && !fn.Synthetic {
 		keyword = "closure"
@@ -7340,6 +7381,11 @@ func (p *sourcePrinter) protocolRequirementDecl(
 		sig.HasThrows,
 		sig.Throws,
 	)
+	if sig.HasDefault {
+		p.emitFunctionHeaderWithModifiers(indent, header, sig.Uses, nil)
+		p.stmts(sig.DefaultBody, indent+1)
+		return
+	}
 	uses := append([]string(nil), sig.Uses...)
 	sort.Strings(uses)
 	usesLine := ""
@@ -7367,6 +7413,7 @@ func (p *sourcePrinter) protocolRequirementDecl(
 }
 
 func (p *sourcePrinter) testDecl(test *frontend.TestDecl) {
+	p.targetGuard(test.At)
 	p.line(0, "test "+strconv.Quote(test.Name)+":")
 	p.stmts(test.Body, 1)
 }
@@ -7510,6 +7557,10 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 	case *frontend.ExpectStmt:
 		p.emitExprStatement(indent, "expect ", s.Cond, "")
 	case *frontend.ReturnStmt:
+		if _, unit := s.Value.(*frontend.UnitExpr); unit {
+			p.line(indent, "return")
+			return
+		}
 		if p.emitClosureValueStatement(indent, "return ", s.Value) {
 			return
 		}
@@ -7556,7 +7607,7 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 		p.emitExprStatement(indent, line, s.Value, "")
 	case *frontend.AssignStmt:
 		if s.Op != 0 && s.CompoundValue != nil {
-			prefix := p.formatExpr(s.Target) + " " + compoundAssignmentOp(s.Op) + "= "
+			prefix := p.formatExpr(s.Target) + " " + tokenOp(s.Op) + "= "
 			p.emitExprStatement(indent, prefix, s.CompoundValue, "")
 			return
 		}
@@ -7701,7 +7752,10 @@ func formatTypeRefPresent(ref frontend.TypeRef) bool {
 	case frontend.TypeRefSlice,
 		frontend.TypeRefArray,
 		frontend.TypeRefOptional,
-		frontend.TypeRefFunction:
+		frontend.TypeRefFunction,
+		frontend.TypeRefRawPointer,
+		frontend.TypeRefDynamic,
+		frontend.TypeRefTuple:
 		return true
 	default:
 		return false
@@ -7719,6 +7773,12 @@ func formatTypeRef(ref frontend.TypeRef) string {
 		return "[" + strconv.Itoa(ref.Len) + "]" + formatTypeRef(*ref.Elem)
 	case frontend.TypeRefOptional:
 		return formatTypeRef(*ref.Elem) + "?"
+	case frontend.TypeRefRawPointer:
+		return frontend.RawPointerPrefix(ref) + formatTypeRef(*ref.Elem)
+	case frontend.TypeRefDynamic:
+		return "dyn " + formatTypeRef(*ref.Elem)
+	case frontend.TypeRefTuple:
+		return formatTuple(formatTypeList(ref.TypeArgs))
 	case frontend.TypeRefFunction:
 		params := make([]string, 0, len(ref.Params))
 		for i, param := range ref.Params {
@@ -7747,11 +7807,7 @@ func formatTypeRef(ref frontend.TypeRef) string {
 		if len(ref.TypeArgs) == 0 {
 			return ref.Name
 		}
-		args := make([]string, 0, len(ref.TypeArgs))
-		for _, arg := range ref.TypeArgs {
-			args = append(args, formatTypeRef(arg))
-		}
-		return ref.Name + "<" + strings.Join(args, ", ") + ">"
+		return ref.Name + "<" + strings.Join(formatTypeList(ref.TypeArgs), ", ") + ">"
 	}
 }
 
@@ -7989,6 +8045,10 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
 		return e.Literal.CanonicalSpelling()
+	case *frontend.FloatExpr:
+		return formatFloat(e)
+	case *frontend.CharExpr:
+		return quoteTetraChar(e.Value)
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true"
@@ -8060,41 +8120,28 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 	case *frontend.IdentExpr:
 		return e.Name
 	case *frontend.UnaryExpr:
-		if e.Op == frontend.TokenBang {
-			return "!" + p.formatExprPrec(e.X, 7)
-		}
-		return "-" + p.formatExprPrec(e.X, 7)
+		return wrapSourceExpr(tokenOp(e.Op)+p.formatExprPrec(e.X, sourceUnaryPrecedence),
+			sourceUnaryPrecedence, parent)
 	case *frontend.TryExpr:
-		return "try " + p.formatExprPrec(e.X, 7)
+		return wrapSourceExpr("try "+p.formatExprPrec(e.X, sourceUnaryPrecedence),
+			sourceUnaryPrecedence, parent)
 	case *frontend.AwaitExpr:
-		return "await " + p.formatExprPrec(e.X, 7)
+		return wrapSourceExpr("await "+p.formatExprPrec(e.X, sourceUnaryPrecedence),
+			sourceUnaryPrecedence, parent)
 	case *frontend.BinaryExpr:
 		prec := exprPrecedence(e.Op)
-		left := p.formatExprPrec(e.Left, prec)
+		left := p.formatExprPrec(e.Left, sourceBinaryLeftPrecedence(prec))
 		right := p.formatExprPrec(e.Right, prec+1)
-		out := left + " " + tokenOp(e.Op) + " " + right
-		if prec < parent {
-			return "(" + out + ")"
-		}
-		return out
+		return wrapSourceExpr(left+" "+tokenOp(e.Op)+" "+right, prec, parent)
 	case *frontend.CallExpr:
-		args := make([]string, 0, len(e.Args))
-		for i, arg := range e.Args {
-			if i < len(e.ArgLabels) && e.ArgLabels[i] != "" {
-				args = append(args, e.ArgLabels[i]+": "+p.formatExpr(arg))
-				continue
-			}
-			args = append(args, p.formatExpr(arg))
+		if source, ok := p.formatCoreCall(e, parent); ok {
+			return source
 		}
 		typeArgs := ""
 		if len(e.TypeArgs) > 0 {
-			parts := make([]string, 0, len(e.TypeArgs))
-			for _, arg := range e.TypeArgs {
-				parts = append(parts, formatTypeRef(arg))
-			}
-			typeArgs = "<" + strings.Join(parts, ", ") + ">"
+			typeArgs = "<" + strings.Join(formatTypeList(e.TypeArgs), ", ") + ">"
 		}
-		return e.Name + typeArgs + "(" + strings.Join(args, ", ") + ")"
+		return e.Name + typeArgs + "(" + strings.Join(p.formatArguments(e), ", ") + ")"
 	case *frontend.StructLitExpr:
 		fields := make([]string, 0, len(e.Fields))
 		for _, f := range e.Fields {
@@ -8131,9 +8178,9 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 		}
 		return header + " = " + p.formatExpr(value)
 	case *frontend.FieldAccessExpr:
-		return p.formatExprPrec(e.Base, 8) + "." + e.Field
+		return p.formatExprPrec(e.Base, sourcePostfixPrecedence) + "." + e.Field
 	case *frontend.IndexExpr:
-		return p.formatExprPrec(e.Base, 8) + "[" + p.formatExpr(e.Index) + "]"
+		return p.formatExprPrec(e.Base, sourcePostfixPrecedence) + "[" + p.formatExpr(e.Index) + "]"
 	default:
 		return "<expr>"
 	}
@@ -8152,10 +8199,18 @@ func exprPrecedence(op frontend.TokenType) int {
 		frontend.TokenGreater,
 		frontend.TokenGreaterEq:
 		return 4
-	case frontend.TokenPlus, frontend.TokenMinus:
+	case frontend.TokenPipe:
 		return 5
-	case frontend.TokenStar, frontend.TokenSlash, frontend.TokenPercent:
+	case frontend.TokenCaret:
 		return 6
+	case frontend.TokenAmp:
+		return 7
+	case frontend.TokenShiftLeft, frontend.TokenShiftRight:
+		return 8
+	case frontend.TokenPlus, frontend.TokenMinus:
+		return 9
+	case frontend.TokenStar, frontend.TokenSlash, frontend.TokenPercent:
+		return 10
 	default:
 		return 0
 	}
@@ -8163,6 +8218,10 @@ func exprPrecedence(op frontend.TokenType) int {
 
 func tokenOp(op frontend.TokenType) string {
 	switch op {
+	case frontend.TokenBang:
+		return "!"
+	case frontend.TokenTilde:
+		return "~"
 	case frontend.TokenPipePipe:
 		return "||"
 	case frontend.TokenAmpAmp:
@@ -8189,23 +8248,16 @@ func tokenOp(op frontend.TokenType) string {
 		return "/"
 	case frontend.TokenPercent:
 		return "%"
-	default:
-		return "?"
-	}
-}
-
-func compoundAssignmentOp(op frontend.TokenType) string {
-	switch op {
-	case frontend.TokenPlus:
-		return "+"
-	case frontend.TokenMinus:
-		return "-"
-	case frontend.TokenStar:
-		return "*"
-	case frontend.TokenSlash:
-		return "/"
-	case frontend.TokenPercent:
-		return "%"
+	case frontend.TokenAmp:
+		return "&"
+	case frontend.TokenPipe:
+		return "|"
+	case frontend.TokenCaret:
+		return "^"
+	case frontend.TokenShiftLeft:
+		return "<<"
+	case frontend.TokenShiftRight:
+		return ">>"
 	default:
 		return "?"
 	}

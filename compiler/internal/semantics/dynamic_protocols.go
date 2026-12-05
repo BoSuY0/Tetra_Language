@@ -111,7 +111,7 @@ func bindDynamicMethods(
 			// Erased returns cannot require a specialized type or a borrowed lifetime.
 			return nil
 		}
-		sig := FuncSig{
+		spec := funcSigSpec{
 			Public: true, ParamSlots: info.SlotCount, ReturnSlots: ret.SlotCount,
 			ReturnType: method.ReturnType, ReturnRegionParam: regionNone,
 			ReturnResourceParam: regionNone, Effects: method.Effects,
@@ -130,14 +130,19 @@ func bindDynamicMethods(
 			}
 			method.ParamTypes = append(method.ParamTypes, name)
 			method.ParamNames = append(method.ParamNames, param.Name)
-			sig.ParamNames = append(sig.ParamNames, param.Name)
-			sig.ParamTypes = append(sig.ParamTypes, name)
-			sig.ParamOwnership = append(sig.ParamOwnership, param.Ownership)
-			sig.ParamSlots += typ.SlotCount
+			spec.ParamNames = append(spec.ParamNames, param.Name)
+			spec.ParamTypes = append(spec.ParamTypes, name)
+			spec.ParamOwnership = append(spec.ParamOwnership, param.Ownership)
+			spec.ParamSlots += typ.SlotCount
+		}
+		name := info.Name + "#" + req.Name
+		sig, err := buildDynamicMethodFuncSig(name, spec, types)
+		if err != nil {
+			return err
 		}
 		methods[req.Name] = method
 		mutable = mutable || method.InoutSelf
-		signatures[info.Name+"#"+req.Name] = sig
+		signatures[name] = sig
 	}
 	dynamic.Mutable = mutable
 	dynamic.Methods = methods

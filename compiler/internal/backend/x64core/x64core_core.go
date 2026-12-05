@@ -2073,6 +2073,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.TestEaxEax()
 				at := e.JzRel32()
 				patches = append(patches, labelPatch{at: at, label: instr.Label})
+			case ir.IRTrap:
+				e.Emit(0x0f, 0x0b) // ud2
+				stackDepth = 0
 			case ir.IRReturn:
 				if err := pop(fn.ReturnSlots); err != nil {
 					return err

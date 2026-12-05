@@ -62,6 +62,7 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 		}
 		nextHeight := cur.height - pop + push
 		switch fn.Instrs[cur.idx].Kind {
+		case ir.IRTrap:
 		case ir.IRReturn:
 			if cur.height != fn.ReturnSlots {
 				return nil, nil, fmt.Errorf(
@@ -118,7 +119,7 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 		return 0, 0, true
 	case ir.IRJmpIfZero:
 		return 1, 0, true
-	case ir.IRReturn:
+	case ir.IRReturn, ir.IRTrap:
 		return 0, 0, true
 	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:

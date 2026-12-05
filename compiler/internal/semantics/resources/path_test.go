@@ -209,11 +209,23 @@ func TestProductionOwnershipPathOperationsUseTypedAPI(t *testing.T) {
 		"compiler/internal/semantics/semantics_memory_resources.go": {
 			`strings.HasPrefix(name, prefixDot)`,
 		},
-		"compiler/internal/semantics/semantics_checker.go": {
+	}
+	// These files contain the checker declarations covered by the path
+	// evidence before the split. Keep the same checks after relocation.
+	checkerSources := []string{
+		"actor_resource_returns.go", "call_graph_analysis.go", "callable_bindings.go",
+		"callable_contracts.go", "declarations.go", "effects.go", "ffi.go",
+		"function_analysis.go", "generics.go", "global_constants.go", "globals.go",
+		"interface_contracts.go", "locals.go", "match_coverage.go", "ownership.go",
+		"ownership_sources.go", "privacy.go", "protocols.go", "returns.go",
+		"statements.go", "types.go", "world_check.go", "world_order.go",
+	}
+	for _, name := range checkerSources {
+		targets[filepath.Join("compiler", "internal", "semantics", name)] = []string{
 			`strings.HasPrefix(path, prefix)`,
 			`strings.TrimPrefix(path, prefix)`,
 			`resourceFieldPath(prefix, "$elem")`,
-		},
+		}
 	}
 	for rel, forbidden := range targets {
 		raw, err := os.ReadFile(filepath.Join(root, rel))

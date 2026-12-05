@@ -998,7 +998,7 @@ func validateFeatureTruthBoundaries(features map[string]featureManifest) error {
 			"same-module and cross-module impl conformance",
 			"visibility diagnostics",
 			"calling protocol requirements through generic bounds",
-			"dynamic dispatch remain unsupported",
+			"static calls do not use witness tables or dynamic dispatch",
 		},
 		"ui.toolkit-core": {
 			"production platform-independent UI Toolkit Core contract",

@@ -373,6 +373,8 @@ const (
 	IRRawStore
 	// IRRawCopy moves Imm bytes between possibly overlapping raw addresses.
 	IRRawCopy
+	// IRTrap terminates execution when a runtime invariant fails.
+	IRTrap
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

@@ -276,7 +276,7 @@ func step() -> Int uses alloc, mem:
 func TestOptionalRootReassignmentFunctionFalloffRefusedV2(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct{ name, result, want string }{
-		{"unknown_void", "void", "unknown type 'void'"},
+		{"unproved_void_cleanup", "void", "release lifecycle unsupported: control flow"},
 		{"scalar_missing_return", "Int", "function 'work' must end with return"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

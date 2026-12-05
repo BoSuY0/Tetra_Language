@@ -805,7 +805,7 @@ func sink(xs: consume []u8) -> Int uses mem:
     return xs.len - 16
 `
 	for _, test := range []struct{ name, body, want string }{
-		{"wildcard_payload_binding_keeps_parser_refusal", `func take(p: consume Pair) -> Int uses mem:
+		{"owned_payload_wildcard_refused", `func take(p: consume Pair) -> Int uses mem:
     match p:
     case Pair.two(a, _):
         return sink(a)
@@ -814,7 +814,7 @@ func sink(xs: consume []u8) -> Int uses mem:
 func main() -> Int uses alloc, mem:
     let p: Pair = Pair.two(core.make_u8(16), core.make_u8(16))
     return take(p)
-`, "enum payload pattern binding must be a named identifier"},
+`, "nested binding requires a plain value of type '[]u8'"},
 		{"consumed_two_leaf_root_return_refused", `func take(p: consume Pair) -> []u8 uses alloc, mem:
     match p:
     case Pair.two(a, b):

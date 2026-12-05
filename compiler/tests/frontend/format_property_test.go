@@ -218,6 +218,10 @@ func formatSemanticValue(value reflect.Value) any {
 		out := map[string]any{"$type": value.Type().PkgPath() + "." + value.Type().Name()}
 		for index := 0; index < value.NumField(); index++ {
 			field := value.Type().Field(index)
+			if value.Type().Name() == "IntegerLiteralV1" &&
+				field.Name == "OriginalSpellingForDiagnosticsOnly" {
+				continue
+			}
 			if field.PkgPath != "" ||
 				(value.Type().Name() == "FileAST" &&
 					(field.Name == "Src" || field.Name == "InterfaceHash")) {

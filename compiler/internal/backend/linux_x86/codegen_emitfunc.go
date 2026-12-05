@@ -853,6 +853,9 @@ func emitFunc(
 				return err
 			}
 			push(1)
+		case ir.IRTrap:
+			e.emit(0x0f, 0x0b) // ud2
+			stackDepth = 0
 		case ir.IRReturn:
 			if err := emitReturn(e, fn, pop); err != nil {
 				return err

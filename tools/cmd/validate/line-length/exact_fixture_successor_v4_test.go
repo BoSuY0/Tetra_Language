@@ -84,7 +84,10 @@ func TestExactFixtureV5RebindsOnlyMovedTestLines(t *testing.T) {
 	for index, row := range current.Fixtures {
 		old := previous.Fixtures[index]
 		switch strings.Join(old.PathComponents, "/") {
-		case "cli/cmd/tetra/tetra_suite_test.go", "compiler/compiler_suite_test.go":
+		case "cli/cmd/tetra/tetra_suite_test.go",
+			"compiler/compiler_suite_test.go",
+			"compiler/internal/lower/lower_suite_test.go":
+			// These files can be rebound. The exact line text and test selector must stay fixed.
 			row.FileSHA256, row.LineNumber = old.FileSHA256, old.LineNumber
 		}
 		if !reflect.DeepEqual(row, old) {

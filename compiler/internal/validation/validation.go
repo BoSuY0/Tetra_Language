@@ -533,7 +533,7 @@ func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) 
 		return 0, 0, true
 	case ir.IRJmpIfZero:
 		return 1, 0, true
-	case ir.IRReturn:
+	case ir.IRReturn, ir.IRTrap:
 		return 0, 0, true
 	case ir.IRAllocBytes, ir.IRIslandNew:
 		return 1, 1, true

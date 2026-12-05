@@ -9,7 +9,7 @@ import (
 
 func TestIntegerLiteralV1FormatterPreservesBaseAndCanonicalizesSpelling(t *testing.T) {
 	source := []byte("func values() -> Int:\n" +
-		"    let a: Int = 00042\n" +
+		"    let a: Int = 000_42\n" +
 		"    let b: i64 = 0x000AbCi64\n" +
 		"    let c: u32 = 0b00000101u32\n" +
 		"    let d: Int = 000\n" +
@@ -52,8 +52,8 @@ func TestIntegerLiteralV1PublicDiagnosticsRejectForbiddenSpellings(t *testing.T)
 		message string
 	}{
 		{"18446744073709551616", "exceeds UINT64_MAX"},
-		{"1_0", "digit separators are forbidden"},
-		{"1I64", "suffix must be lowercase i64 or u32"},
+		{"1__0", "digit separator must appear between digits"},
+		{"1I64", "suffix must be lowercase i64"},
 	} {
 		source := []byte("func main() -> Int:\n    return " + test.literal + "\n")
 		_, err := compiler.ParseFile(source, "integer_literals.tetra")

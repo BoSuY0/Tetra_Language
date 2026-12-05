@@ -128,7 +128,8 @@ func main() -> Int:
 	}
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int:
-    let wide: i64 = 1
+    let narrow: Int = 1
+    let wide: i64 = narrow
     return 0
 `, "implicit numeric conversion")
 }

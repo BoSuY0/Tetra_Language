@@ -2,7 +2,7 @@ module examples.flow.core_values
 
 typealias Count = i64
 typealias Pair = (Count, f32)
-typealias Readings = []Count
+typealias Readings = []Int
 
 enum Measurement:
     case reading(Pair)
@@ -58,8 +58,8 @@ func count_class(n: Count) -> Int:
             0
 
 func local_capture() -> Int:
-    var total = 1
-    let add: fn(Int) -> Int = fn(item: Int) -> Int:
+    var total: Count = 1
+    let add: fn(Count) -> Count = fn(item: Count) -> Count:
         total += item
         return total
     if add(4) != 5 || add(2) != 7:
@@ -73,7 +73,7 @@ func main() -> Int:
     let pair: Pair = (count + 2, 1.5 + 0.5)
     let inferred = (1, 2i64)
     let array = [1, 2, 3]
-    var readings: Readings = [3, count, 2]
+    var readings: Readings = [3, count as Int, 2]
     readings[0] = 10
     let empty: []Int = []
     if apply_scale(pair) != 18 || inferred.1 != 2 || array[2] != 3:
@@ -93,4 +93,14 @@ func main() -> Int:
         return 7
     if target_check() != (sizeof(usize) as Int) * 8:
         return 8
+    let byte_value: u8 = 255
+    if byte_value * 256 != 65280 || byte_value > 256:
+        return 9
+    var bytes: []u8 = [0]
+    bytes[0] = 255 - status_byte(1) * 256 + 256 - 1
+    if bytes[0] != 254:
+        return 10
     return local_capture()
+
+func status_byte(value: Int) -> Int:
+    return value

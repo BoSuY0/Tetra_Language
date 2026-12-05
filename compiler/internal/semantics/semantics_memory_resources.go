@@ -536,7 +536,8 @@ func configureClosureCaptures(
 			Kind: frontend.TypeRefNamed,
 			Name: info.TypeName,
 		}
-		if !isClosureCaptureType(info.TypeName, types) {
+		plainScalar := sourceScalarTypeV1(info.TypeName) && info.SlotCount == 1
+		if !isClosureCaptureType(info.TypeName, types) && !(scoped && plainScalar) {
 			unsupported = append(
 				unsupported,
 				unsupportedCapture{pos: pos, name: name, typeName: info.TypeName},
@@ -1410,7 +1411,7 @@ func staleEpochRejectedRow() MemoryBoundaryHandoffRow {
 			"test.go::TestMemoryBoundaryHandoffRejectsStaleIslandAfterResetAcrossActo" +
 			"rBoundary; compiler/tests/runtime/resource_finalization_" +
 			"test.go::TestIslandResetRejectsUseAfterReset; compiler/internal/" +
-			"semantics/semantics_expressions.go::consumeTypedActorTransferPayloads"),
+			"semantics/actor_expressions.go::consumeTypedActorTransferPayloads"),
 		Boundary: ("stale epoch rejection is enforced as consumed-resource " +
 			"semantics before actor send; no live stale-epoch runtime sanitizer " +
 			"bypass is claimed"),

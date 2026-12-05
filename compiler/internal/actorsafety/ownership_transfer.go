@@ -371,7 +371,7 @@ func borrowedViewCopyBoundaryRow() TypedActorOwnershipTransferRow {
 			"test.go::TestBorrowedSliceAcrossActorBoundaryRejectsUnlessCopied; " +
 			"compiler/tests/semantics/semantics_async_ownership_" +
 			"test.go::TestBorrowedActorSendRejectedUnlessCopied; compiler/internal/" +
-			"semantics/semantics_expressions.go::validateActorBoundaryPayloadExpr"),
+			"semantics/actor_expressions.go::validateActorBoundaryPayloadExpr"),
 		Boundary: ("covers checked typed actor message expressions; borrowed views " +
 			"do not get a zero-copy actor path unless the expression is explicitly " +
 			"copied or an owned-region slice moves with its owner"),
@@ -392,7 +392,7 @@ func wrapperPayloadRejectionRow() TypedActorOwnershipTransferRow {
 			"test.go::TestMemoryIdealV4ActorBoundaryCopyAndBorrowDiagnostics; " +
 			"compiler/internal/semantics/semantics_" +
 			"expressions.go::validateTypedActorMessageType; compiler/internal/" +
-			"semantics/semantics_expressions.go::validateActorBoundaryPayloadExpr"),
+			"semantics/actor_expressions.go::validateActorBoundaryPayloadExpr"),
 		Boundary: ("wrapper rejection evidence is source-checker evidence for " +
 			"current typed actor message payloads; it does not add distributed zero-" +
 			"copy transfer or hidden runtime behavior"),
@@ -498,7 +498,7 @@ func unsafeSendContractRow() TypedActorOwnershipTransferRow {
 			"test.go::TestUnsafePointerRequiresExplicitUnsafeSendContract; compiler/" +
 			"tests/safety/plan250_safety_runtime_" +
 			"test.go::TestPlan250SafetyRuntimeMatrix; compiler/internal/semantics/" +
-			"semantics_expressions.go::validateTypedActorMessageType"),
+			"actor_expressions.go::validateTypedActorMessageType"),
 		Boundary: ("current source typed actor messages reject ptr payloads; the " +
 			"unsafe-contract path is internal checker-model evidence until a " +
 			"separate audited unsafe send surface exists"),
@@ -517,7 +517,7 @@ func semanticsTransferCheckerRow() TypedActorOwnershipTransferRow {
 		},
 		Evidence: ("compiler/internal/semantics/semantics_" +
 			"expressions.go::checkTypedActorCallWithEffects; compiler/internal/" +
-			"semantics/semantics_expressions.go::validateActorBoundaryPayloadExpr; " +
+			"semantics/actor_expressions.go::validateActorBoundaryPayloadExpr; " +
 			"compiler/internal/semantics/semantics_" +
 			"expressions.go::consumeTypedActorTransferPayloads"),
 		Boundary: ("semantics checker evidence is conservative and source-level; it " +

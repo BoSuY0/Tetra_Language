@@ -16911,12 +16911,6 @@
       "reason": "existing debt"
     },
     {
-      "path": "compiler/internal/semantics/semantics_checker.go",
-      "line_hash": "sha256:a8ea1eaf1143909b2da770e32025f6ff3aa7c18d5ee932b1d24c9edc33a83f6c",
-      "length": 101,
-      "reason": "existing debt"
-    },
-    {
       "path": "compiler/internal/semantics/semantics_core.go",
       "line_hash": "sha256:10cf0f89be3d19db2a3d4a0ebfc440654c4599357694b61afd0e236cd1dc77f8",
       "length": 122,
@@ -17178,18 +17172,6 @@
       "path": "compiler/internal/semantics/semantics_core.go",
       "line_hash": "sha256:f8faac198e879cf9610034f84329f1699c1ad0255bccb43cb9ac0a90835b606c",
       "length": 122,
-      "reason": "existing debt"
-    },
-    {
-      "path": "compiler/internal/semantics/semantics_expressions.go",
-      "line_hash": "sha256:5c4c0d93be4afefae394b1b69fd9c05ab2fa78fabc3e18ff0a52d9a34d3ca185",
-      "length": 151,
-      "reason": "existing debt"
-    },
-    {
-      "path": "compiler/internal/semantics/semantics_expressions.go",
-      "line_hash": "sha256:fe801918a6555bcefff062a47115445b2bcd7c9a0272ca8e1ca0fce813d50fa8",
-      "length": 105,
       "reason": "existing debt"
     },
     {

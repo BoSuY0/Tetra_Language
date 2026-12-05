@@ -411,6 +411,8 @@ func stepOwnedDropReleaseState(
 			break
 		}
 		stack = pushOwnedUnknown(stack, instr.RetSlots)
+	case ir.IRTrap:
+		return nil, nil
 	case ir.IRReturn:
 		return nil, validateOwnedReturnState(
 			fn,

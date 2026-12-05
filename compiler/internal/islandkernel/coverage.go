@@ -50,7 +50,7 @@ func DangerousDecisionRoutes() []DangerousDecisionRoute {
 		directRoute(
 			"CanBorrow",
 			"May a reference borrow through this island token and epoch?",
-			[]string{"compiler/internal/semantics/semantics_checker.go"},
+			[]string{"compiler/internal/semantics/callable_contracts.go"},
 			[]string{"compiler/internal/semantics/semantics_suite_test.go"},
 			[]string{"islandkernel.CanBorrow"},
 			[]string{"CanBorrow", "borrow.live_epoch", "borrow.stale_epoch"},
@@ -58,7 +58,7 @@ func DangerousDecisionRoutes() []DangerousDecisionRoute {
 		directRoute(
 			"CanReturn",
 			"May this memory reference escape through return?",
-			[]string{"compiler/internal/semantics/semantics_checker.go"},
+			[]string{"compiler/internal/semantics/callable_contracts.go"},
 			[]string{"compiler/internal/semantics/semantics_suite_test.go"},
 			[]string{"islandkernel.CanReturn"},
 			[]string{"CanReturn", "escape.return_borrow"},
@@ -66,7 +66,7 @@ func DangerousDecisionRoutes() []DangerousDecisionRoute {
 		directRoute(
 			"CanStoreGlobal",
 			"May this memory reference be stored globally?",
-			[]string{"compiler/internal/semantics/semantics_checker.go"},
+			[]string{"compiler/internal/semantics/statements.go"},
 			[]string{"compiler/internal/semantics/semantics_suite_test.go"},
 			[]string{"islandkernel.CanStoreGlobal"},
 			[]string{"CanStoreGlobal", "escape.global_borrow"},

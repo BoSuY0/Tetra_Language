@@ -68,10 +68,10 @@ func TestCollectionEnumStructCarrierV14(t *testing.T) {
 ` + collectionEnumStructCarrierMatchV14, ""},
 		{"aliasing_field_read", `    let view: []Packet = bags[0].values
     return 0
-`, "enum collection owner requires a local collection_new birth"},
+`, "nested collection field extraction requires a proved element take"},
 		{"aliasing_element_take", `    let value: Packet = bags[0].values[0]
 ` + collectionEnumStructCarrierMatchV14,
-			"enum collection take requires a locally initialized stable slot"},
+			"nested collection index requires a locally initialized stable slot"},
 		{"partial_field_move", `    let moved: Bag = bags[0]
     let view: []Packet = moved.values
     return 0

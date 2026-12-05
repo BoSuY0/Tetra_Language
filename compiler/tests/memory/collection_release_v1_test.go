@@ -36,7 +36,7 @@ func TestCollectionReleaseLifecycleV1(t *testing.T) {
 		wantLegacy  string
 	}{
 		{
-			name: "a01_array_literal_parser_refusal",
+			name: "a01_array_literal_rejects_managed_element",
 			source: `struct Box:
     value: []u8
 func main() -> Int uses alloc, mem:
@@ -44,7 +44,7 @@ func main() -> Int uses alloc, mem:
     drop(xs)
     return 0
 `,
-			wantV2: "expected expression, got [",
+			wantV2: "array literal element type 'Box' requires managed storage",
 		},
 		{
 			name: "a02_borrowed_nested_slice_inspection",
