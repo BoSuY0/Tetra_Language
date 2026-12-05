@@ -54,7 +54,22 @@ func TestIslandCapabilityEmissionRejectsMissingBinding(t *testing.T) {
 }
 
 func TestIslandCapabilityEmissionKeepsCallsInOptimizedLoop(t *testing.T) {
-	fn := regionIslandAllocationMainStackIRFunc()
+	fn := ir.IRFunc{
+		Name: "allocate_in_loop", LocalSlots: 4, ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32}, {Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRLabel, Label: 0},
+			{Kind: ir.IRLoadLocal, Local: 0}, {Kind: ir.IRConstI32, Imm: 3},
+			{Kind: ir.IRCmpLtI32}, {Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRConstI32, Imm: 128}, {Kind: ir.IRIslandNew}, {Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 1}, {Kind: ir.IRConstI32, Imm: 8}, {Kind: ir.IRIslandMakeSliceI32},
+			{Kind: ir.IRStoreLocal, Local: 2}, {Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRLoadLocal, Local: 1}, {Kind: ir.IRIslandFree},
+			{Kind: ir.IRLoadLocal, Local: 0}, {Kind: ir.IRConstI32, Imm: 1}, {Kind: ir.IRAddI32},
+			{Kind: ir.IRStoreLocal, Local: 0}, {Kind: ir.IRJmp, Label: 0},
+			{Kind: ir.IRLabel, Label: 1}, {Kind: ir.IRConstI32}, {Kind: ir.IRReturn},
+		},
+	}
 	fn.RequiresMemDomain = true
 	fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal = fn.LocalSlots, fn.LocalSlots+1
 	fn.LocalSlots += 2

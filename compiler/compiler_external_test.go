@@ -2831,7 +2831,7 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("read backend report: %v", err)
 	}
-	if !strings.Contains(string(raw), "machine-ir-scalar") {
+	if !strings.Contains(string(raw), "machine-ir-linear-scan") {
 		t.Fatalf("backend report missing machine scalar path:\n%s", raw)
 	}
 	cmd := exec.Command(outPath)
@@ -2884,7 +2884,7 @@ func main() -> Int:
 		t.Fatalf("read backend report: %v", err)
 	}
 	for _, want := range []string{
-		"machine-ir-loop",
+		"machine-ir-linear-scan",
 		`"liveness"`,
 		`"allocation"`,
 		`"spills": {}`,
@@ -2951,7 +2951,7 @@ uses alloc, mem:
 		t.Fatalf("read backend report: %v", err)
 	}
 	for _, want := range []string{
-		"machine-ir-slice-sum",
+		"machine-ir-linear-scan",
 		"index_load",
 		"proof:while:",
 		`"liveness"`,
@@ -3014,10 +3014,9 @@ func main() -> Int:
 		t.Fatalf("read backend report: %v", err)
 	}
 	for _, want := range []string{
-		"machine-ir-call",
-		"call inc",
-		"abi:sysv",
-		"clobbers:rax,rcx,rdx,rsi,rdi,r8,r9,r10,r11",
+		"machine-ir-linear-scan",
+		"symbol:inc",
+		`"call_clobbers": "validated"`,
 		`"liveness"`,
 		`"allocation"`,
 	} {
@@ -3039,7 +3038,7 @@ func main() -> Int:
 	}
 }
 
-func TestBackendReportOnlyExplainShowsSelectionFallbackPaths(t *testing.T) {
+func TestBackendReportRequiresExplain(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -3099,10 +3098,9 @@ uses alloc, mem:
 	}
 	for _, want := range []string{
 		`"backend_path": "register"`,
-		`"backend_path": "stack"`,
 		`"function": "add"`,
 		`"function": "get"`,
-		`"reason": "unsupported_or_unproven_subset_uses_stack_fallback"`,
+		`"reason": "machine_ir_linear_scan"`,
 	} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("backend selection report missing %s:\n%s", want, raw)

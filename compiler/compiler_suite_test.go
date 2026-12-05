@@ -5015,12 +5015,12 @@ uses actors:
 		fn       string
 		wantPath string
 	}{
-		{fn: "pong", wantPath: "machine-ir-actor-ping-pong-pong"},
-		{fn: "main", wantPath: "machine-ir-actor-ping-pong-main"},
+		{fn: "pong", wantPath: "machine-ir-linear-scan"},
+		{fn: "main", wantPath: "machine-ir-linear-scan"},
 	} {
 		row := rows[tc.fn]
 		if row.BackendPath != "register" || row.Category != "register_path" ||
-			row.Reason != "eligible_machine_ir_subset" {
+			row.Reason != "machine_ir_linear_scan" {
 			t.Fatalf(
 				("%s backend row = %+v, want register_path; target=%s mode=%s " +
 					"machine=%+v\n%s"),
@@ -22011,7 +22011,7 @@ func TestValidateAllocationPlanReportRejectsRuntimeSummaryMismatch(t *testing.T)
 	}
 }
 
-func TestBackendReportListsRegisterAndStackFallbackPaths(t *testing.T) {
+func TestBackendReportAllocatesCheckedIndexAndScalarFunctions(t *testing.T) {
 	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		{
@@ -22040,23 +22040,10 @@ func TestBackendReportListsRegisterAndStackFallbackPaths(t *testing.T) {
 			},
 		},
 	}})
-	got := map[string]string{}
-	for _, row := range report.Functions {
-		got[row.Function] = row.BackendPath
-	}
-	if got["add"] != "register" {
-		t.Fatalf("add backend_path = %q, want register (rows=%+v)", got["add"], report.Functions)
-	}
-	if got["checked_get"] != "stack" {
-		t.Fatalf(
-			"checked_get backend_path = %q, want stack fallback (rows=%+v)",
-			got["checked_get"],
-			report.Functions,
-		)
-	}
+	assertNativeBackendCoverage(t, report)
 }
 
-func TestBackendReportPromotesFunctionCallsBenchmarkMainCallLoop(t *testing.T) {
+func TestBackendReportLowersCallsInLoop(t *testing.T) {
 	t.Parallel()
 	src := `module p25.function_calls
 
@@ -22091,32 +22078,10 @@ func main() -> Int:
 		t.Fatalf("Lower: %v", err)
 	}
 
-	report := buildBackendReport("linux-x64", prog)
-	rows := backendRowsByFunction(report.Functions)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.function_calls.mix"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.function_calls.main"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	if rows["p25.function_calls.main"].Detail != "machine-ir-call-loop" {
-		t.Fatalf(
-			"function_calls main detail = %q, want machine-ir-call-loop (rows=%+v)",
-			rows["p25.function_calls.main"].Detail,
-			report.Functions,
-		)
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", prog))
 }
 
-func TestBackendReportPromotesCompileTimeBenchmarkMainEqualityTailCallLoop(t *testing.T) {
+func TestBackendReportLowersNestedCallGraph(t *testing.T) {
 	t.Parallel()
 	src := `module p25.compile_time
 
@@ -22157,74 +22122,10 @@ func main() -> Int:
 		t.Fatalf("Lower: %v", err)
 	}
 
-	report := buildBackendReport("linux-x64", prog)
-	rows := backendRowsByFunction(report.Functions)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.compile_time.f0"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.compile_time.f1"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.compile_time.f2"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.compile_time.main"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	if rows["p25.compile_time.main"].Detail != "machine-ir-call-loop" {
-		t.Fatalf(
-			"compile_time main detail = %q, want machine-ir-call-loop (rows=%+v)",
-			rows["p25.compile_time.main"].Detail,
-			report.Functions,
-		)
-	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	mainRow, ok := machineRows["p25.compile_time.main"]
-	if !ok {
-		t.Fatalf("machine report missing for p25.compile_time.main: %+v", report.MachineFunctions)
-	}
-	if mainRow.Path != "machine-ir-call-loop" || !mainRow.SSAVerified ||
-		mainRow.SSAPath != "value-ssa-v1" {
-		t.Fatalf("compile_time main machine row = %+v, want verified machine-ir-call-loop", mainRow)
-	}
-	if !containsReportString(mainRow.InstructionSelection, "call") {
-		t.Fatalf(
-			"compile_time main instruction selection = %+v, want call evidence",
-			mainRow.InstructionSelection,
-		)
-	}
-	if mainRow.Validation.MachineVerifier != "pass" ||
-		mainRow.Validation.AllocationVerifier != "pass" ||
-		mainRow.Validation.CallClobbers != "validated" ||
-		mainRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			("compile_time main validation = %+v, want " +
-				"verifier/allocation/clobber pass and no push/pop churn"),
-			mainRow.Validation,
-		)
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", prog))
 }
 
-func TestBackendReportPromotesRecursionBenchmarkFibAndMain(t *testing.T) {
+func TestBackendReportLowersRecursiveFunctions(t *testing.T) {
 	t.Parallel()
 	src := `module p25.recursion
 
@@ -22261,73 +22162,10 @@ func main() -> Int:
 		t.Fatalf("Lower: %v", err)
 	}
 
-	report := buildBackendReport("linux-x64", prog)
-	rows := backendRowsByFunction(report.Functions)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.recursion.fib"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.recursion.main"],
-		"register",
-		"register_path",
-		"eligible_machine_ir_subset",
-	)
-	if rows["p25.recursion.fib"].Detail != "machine-ir-recursive-fib" {
-		t.Fatalf(
-			"recursion fib detail = %q, want machine-ir-recursive-fib (rows=%+v)",
-			rows["p25.recursion.fib"].Detail,
-			report.Functions,
-		)
-	}
-	if rows["p25.recursion.main"].Detail != "machine-ir-recursion-main-loop" {
-		t.Fatalf(
-			"recursion main detail = %q, want machine-ir-recursion-main-loop (rows=%+v)",
-			rows["p25.recursion.main"].Detail,
-			report.Functions,
-		)
-	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	for name, wantPath := range map[string]string{
-		"p25.recursion.fib":  "machine-ir-recursive-fib",
-		"p25.recursion.main": "machine-ir-recursion-main-loop",
-	} {
-		row, ok := machineRows[name]
-		if !ok {
-			t.Fatalf("machine report missing for %s: %+v", name, report.MachineFunctions)
-		}
-		if row.Path != wantPath || !row.SSAVerified || row.SSAPath != "value-ssa-v1" {
-			t.Fatalf("machine row for %s = %+v, want verified %s", name, row, wantPath)
-		}
-		if !containsReportString(row.InstructionSelection, "call") {
-			t.Fatalf(
-				"machine row for %s instruction selection = %+v, want call evidence",
-				name,
-				row.InstructionSelection,
-			)
-		}
-		if row.Validation.MachineVerifier != "pass" ||
-			row.Validation.AllocationVerifier != "pass" ||
-			row.Validation.CallClobbers != "validated" ||
-			row.Validation.StackChurnOps != 0 {
-			t.Fatalf(
-				("machine row for %s validation = %+v, want " +
-					"verifier/allocation/clobber pass and no push/pop churn"),
-				name,
-				row.Validation,
-			)
-		}
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", prog))
 }
 
-func TestBackendReportPromotesIntegerLoopsBenchmarkMainModuloLoop(t *testing.T) {
+func TestBackendReportLowersIntegerRemainderLoop(t *testing.T) {
 	t.Parallel()
 	src := `module p25.integer_loops
 
@@ -22359,54 +22197,10 @@ func main() -> Int:
 		t.Fatalf("Lower: %v", err)
 	}
 
-	report := buildBackendReport("linux-x64", prog)
-	rows := backendRowsByFunction(report.Functions)
-	mainRow := rows["p25.integer_loops.main"]
-	assertBackendCoverageRow(t, mainRow, "register", "register_path", "eligible_machine_ir_subset")
-	if mainRow.Detail != "machine-ir-const-modulo-loop" {
-		t.Fatalf(
-			"integer_loops main detail = %q, want machine-ir-const-modulo-loop (rows=%+v)",
-			mainRow.Detail,
-			report.Functions,
-		)
-	}
-	for _, machineRow := range report.MachineFunctions {
-		if machineRow.Function != "p25.integer_loops.main" {
-			continue
-		}
-		if machineRow.Path != "machine-ir-const-modulo-loop" {
-			t.Fatalf(
-				"integer_loops machine path = %q, want machine-ir-const-modulo-loop",
-				machineRow.Path,
-			)
-		}
-		if !machineRow.SSAVerified || machineRow.SSAPath != "value-ssa-v1" {
-			t.Fatalf(
-				"integer_loops SSA gate = verified:%v path:%q, want value-ssa-v1 verified",
-				machineRow.SSAVerified,
-				machineRow.SSAPath,
-			)
-		}
-		if !containsReportString(machineRow.InstructionSelection, "mod") {
-			t.Fatalf(
-				"integer_loops instruction selection = %+v, want mod evidence",
-				machineRow.InstructionSelection,
-			)
-		}
-		if machineRow.Validation.StackChurnOps != 0 ||
-			machineRow.Validation.MachineVerifier != "pass" ||
-			machineRow.Validation.AllocationVerifier != "pass" {
-			t.Fatalf(
-				"integer_loops machine validation = %+v, want verifier pass and no push/pop stack churn",
-				machineRow.Validation,
-			)
-		}
-		return
-	}
-	t.Fatalf("integer_loops machine report missing from %+v", report.MachineFunctions)
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", prog))
 }
 
-func TestBackendReportPromotesBoundsCheckLoopsBenchmarkMain(t *testing.T) {
+func TestBackendReportLowersCheckedLoop(t *testing.T) {
 	t.Parallel()
 	src := `module p25.bounds_check_loops
 
@@ -22443,54 +22237,7 @@ uses alloc, mem:
 	}
 	prog := lowerCheckedForBackendReport(t, checked, "linux-x64")
 
-	report := buildBackendReport("linux-x64", prog)
-	rows := backendRowsByFunction(report.Functions)
-	mainRow := rows["p25.bounds_check_loops.main"]
-	assertBackendCoverageRow(t, mainRow, "register", "register_path", "eligible_machine_ir_subset")
-	if mainRow.Detail != "machine-ir-bounds-check-loops" {
-		t.Fatalf(
-			"bounds_check_loops main detail = %q, want machine-ir-bounds-check-loops (rows=%+v)",
-			mainRow.Detail,
-			report.Functions,
-		)
-	}
-	for _, machineRow := range report.MachineFunctions {
-		if machineRow.Function != "p25.bounds_check_loops.main" {
-			continue
-		}
-		if machineRow.Path != "machine-ir-bounds-check-loops" {
-			t.Fatalf(
-				"bounds_check_loops machine path = %q, want machine-ir-bounds-check-loops",
-				machineRow.Path,
-			)
-		}
-		if !machineRow.SSAVerified || machineRow.SSAPath != "value-ssa-v1" {
-			t.Fatalf(
-				"bounds_check_loops SSA gate = verified:%v path:%q, want value-ssa-v1 verified",
-				machineRow.SSAVerified,
-				machineRow.SSAPath,
-			)
-		}
-		for _, want := range []string{"index_store", "index_load", "mod"} {
-			if !containsReportString(machineRow.InstructionSelection, want) {
-				t.Fatalf(
-					"bounds_check_loops instruction selection = %+v, want %q evidence",
-					machineRow.InstructionSelection,
-					want,
-				)
-			}
-		}
-		if machineRow.Validation.StackChurnOps != 0 ||
-			machineRow.Validation.MachineVerifier != "pass" ||
-			machineRow.Validation.AllocationVerifier != "pass" {
-			t.Fatalf(
-				"bounds_check_loops machine validation = %+v, want verifier pass and no push/pop stack churn",
-				machineRow.Validation,
-			)
-		}
-		return
-	}
-	t.Fatalf("bounds_check_loops machine report missing from %+v", report.MachineFunctions)
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", prog))
 }
 
 func TestBackendCoverageAuditClassifiesFallbackReasonsAndHotness(t *testing.T) {
@@ -22588,7 +22335,7 @@ func TestBackendCoverageAuditClassifiesFallbackReasonsAndHotness(t *testing.T) {
 		rows["response_cost"],
 		"register",
 		"register_path",
-		"eligible_machine_ir_subset",
+		"machine_ir_linear_scan",
 	)
 	if rows["response_cost"].HotnessRank != 1 ||
 		rows["response_cost"].HotnessSource != (("examples/benchmarks/systems/techempower_"+
@@ -22614,34 +22361,9 @@ func TestBackendCoverageAuditClassifiesFallbackReasonsAndHotness(t *testing.T) {
 		"unsupported_aggregate_return",
 		"unsupported_aggregate_return_uses_stack_fallback",
 	)
-	assertBackendCoverageRow(
-		t,
-		rows["wide_call"],
-		"stack",
-		"unsupported_call_abi",
-		"unsupported_call_abi_uses_stack_fallback",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["alloc_runtime"],
-		"stack",
-		"unsupported_effect_runtime_call",
-		"unsupported_effect_runtime_call_uses_stack_fallback",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["branchy"],
-		"stack",
-		"unsupported_control_flow",
-		"unsupported_control_flow_uses_stack_fallback",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["checked_get"],
-		"stack",
-		"stack_fallback",
-		"unsupported_or_unproven_subset_uses_stack_fallback",
-	)
+	for _, name := range []string{"wide_call", "alloc_runtime", "branchy", "checked_get"} {
+		assertBackendCoverageRow(t, rows[name], "register", "register_path", "machine_ir_linear_scan")
+	}
 	if rows["checked_get"].HotnessRank != 0 ||
 		rows["checked_get"].HotnessSource != "not_in_benchmark_corpus" {
 		t.Fatalf(
@@ -22737,64 +22459,12 @@ func TestBackendCoverageIndexStoreFallsThroughToControlFlowBlocker(t *testing.T)
 	}
 }
 
-func TestBackendCoverageAllocationLoopReportsMachineIRPath(t *testing.T) {
+func TestBackendReportLowersAllocationLoop(t *testing.T) {
 	t.Parallel()
-	report := buildBackendReport(
+	assertNativeBackendCoverage(t, buildBackendReport(
 		"linux-x64",
 		&ir.IRProgram{Funcs: []ir.IRFunc{allocationLoopBenchmarkIRFuncForReport()}},
-	)
-	rows := backendRowsByFunction(report.Functions)
-	mainRow := rows["p25.allocation.main"]
-	assertBackendCoverageRow(t, mainRow, "register", "register_path", "eligible_machine_ir_subset")
-	if mainRow.Detail != "machine-ir-allocation-loop" {
-		t.Fatalf(
-			"allocation main detail = %q, want machine-ir-allocation-loop (rows=%+v)",
-			mainRow.Detail,
-			report.Functions,
-		)
-	}
-	if mainRow.ABI.MultiSlotReturnPolicy != "single_slot_register_return" {
-		t.Fatalf("allocation main ABI = %+v, want single-slot register return", mainRow.ABI)
-	}
-	if report.Summary.RegisterPath != 1 || report.Summary.StackFallback != 0 ||
-		report.Summary.Categories["register_path"] != 1 {
-		t.Fatalf(
-			"allocation backend summary = %+v, want one register_path and no fallback",
-			report.Summary,
-		)
-	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	machineRow, ok := machineRows["p25.allocation.main"]
-	if !ok {
-		t.Fatalf("machine report missing for p25.allocation.main: %+v", report.MachineFunctions)
-	}
-	if machineRow.Path != "machine-ir-allocation-loop" || !machineRow.SSAVerified ||
-		machineRow.SSAPath != "value-ssa-v1" {
-		t.Fatalf(
-			"allocation main machine row = %+v, want verified machine-ir-allocation-loop",
-			machineRow,
-		)
-	}
-	for _, want := range []string{"index_store", "index_load"} {
-		if !containsReportString(machineRow.InstructionSelection, want) {
-			t.Fatalf(
-				"allocation main instruction selection = %+v, want %q",
-				machineRow.InstructionSelection,
-				want,
-			)
-		}
-	}
-	if machineRow.Validation.MachineVerifier != "pass" ||
-		machineRow.Validation.AllocationVerifier != "pass" ||
-		machineRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			"allocation main validation = %+v, want verifier/allocation pass and no stack churn",
-			machineRow.Validation,
-		)
-	}
+	))
 }
 
 func TestBackendCoverageRuntimeAllocationIRStillBlocksBeforeControlFlow(t *testing.T) {
@@ -23288,9 +22958,9 @@ func TestBackendMachineReportsRequireSSAVerifiedPath(t *testing.T) {
 		)
 	}
 	for _, row := range report.MachineFunctions {
-		if !row.SSAVerified || row.SSAPath != "value-ssa-v1" {
+		if !row.SSAVerified || row.SSAPath != "native-ssa" {
 			t.Fatalf(
-				"machine report %s SSA gate = verified:%v path:%q, want value-ssa-v1 verified",
+				"machine report %s SSA gate = verified:%v path:%q, want verified native SSA",
 				row.Function,
 				row.SSAVerified,
 				row.SSAPath,
@@ -23323,7 +22993,7 @@ func TestBackendMachineReportIncludesDivModInstructionSelection(t *testing.T) {
 		rows["div_mod"],
 		"register",
 		"register_path",
-		"eligible_machine_ir_subset",
+		"machine_ir_linear_scan",
 	)
 	if len(report.MachineFunctions) != 1 {
 		t.Fatalf("machine reports = %+v, want div_mod machine report", report.MachineFunctions)
@@ -23360,55 +23030,38 @@ func TestBackendReportIncludesMultiSlotReturnABIBoundary(t *testing.T) {
 			},
 		},
 		{
-			Name:        "slice_header_return",
-			ReturnSlots: 2,
-			Instrs:      []ir.IRInstr{{Kind: ir.IRReturn}},
+			Name: "slice_header_return", ReturnSlots: 2,
+			Instrs: []ir.IRInstr{{Kind: ir.IRConstI64}, {Kind: ir.IRConstI32}, {Kind: ir.IRReturn}},
 		},
 		{
-			Name:        "aggregate_return",
-			ReturnSlots: 3,
-			Instrs:      []ir.IRInstr{{Kind: ir.IRReturn}},
-		},
-		{
-			Name:        "call_returns_header",
-			ReturnSlots: 1,
-			Instrs: []ir.IRInstr{
-				{Kind: ir.IRCall, Name: "slice_header_return", ArgSlots: 0, RetSlots: 2},
-				{Kind: ir.IRReturn},
-			},
+			Name: "aggregate_return", ReturnSlots: 11,
+			Instrs: makeReturnConstants(11),
 		},
 	}})
 	rows := backendRowsByFunction(report.Functions)
-	if rows["add"].ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
+	if rows["add"].ABI.MultiSlotReturnPolicy != "register_return" ||
 		rows["add"].ABI.ReturnSlots != 1 {
 		t.Fatalf("add ABI boundary = %+v, want single-slot register return", rows["add"].ABI)
 	}
-	if rows["slice_header_return"].ABI.MultiSlotReturnPolicy != ("unsupported_multi_slot_"+
-		"return_stack_fallback") ||
-		rows["slice_header_return"].ABI.ReturnSlots != 2 {
-		t.Fatalf(
-			"slice return ABI boundary = %+v, want unsupported multi-slot stack fallback",
-			rows["slice_header_return"].ABI,
-		)
+	if rows["slice_header_return"].ABI.MultiSlotReturnPolicy != "register_return" {
+		t.Fatalf("slice return ABI = %+v", rows["slice_header_return"].ABI)
 	}
-	if rows["aggregate_return"].ABI.MultiSlotReturnPolicy != ("unsupported_multi_slot_return_"+
-		"stack_fallback") ||
-		rows["aggregate_return"].ABI.ReturnSlots != 3 {
-		t.Fatalf(
-			"aggregate return ABI boundary = %+v, want unsupported aggregate stack fallback",
-			rows["aggregate_return"].ABI,
-		)
+	if rows["aggregate_return"].ABI.MultiSlotReturnPolicy != "caller_return_buffer" {
+		t.Fatalf("aggregate return ABI = %+v", rows["aggregate_return"].ABI)
 	}
-	if rows["call_returns_header"].ABI.MultiSlotReturnPolicy != ("unsupported_call_multi_" +
-		"slot_return_stack_fallback") {
-		t.Fatalf(
-			"call multi-return ABI boundary = %+v, want unsupported call multi-slot fallback",
-			rows["call_returns_header"].ABI,
-		)
-	}
+	assertNativeBackendCoverage(t, report)
 }
 
-func TestBackendCoverageSummaryIncludesOrdinaryCorpusNoStackChurn(t *testing.T) {
+func makeReturnConstants(slots int) []ir.IRInstr {
+	code := make([]ir.IRInstr, slots+1)
+	for i := range slots {
+		code[i] = ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(i)}
+	}
+	code[slots] = ir.IRInstr{Kind: ir.IRReturn}
+	return code
+}
+
+func TestBackendCoverageSummaryCountsAllOrdinaryNativeFunctions(t *testing.T) {
 	t.Parallel()
 	report := buildBackendReport("linux-x64", &ir.IRProgram{Funcs: []ir.IRFunc{
 		scalarCorpusFunc("response_cost", ir.IRAddI32),
@@ -23430,29 +23083,10 @@ func TestBackendCoverageSummaryIncludesOrdinaryCorpusNoStackChurn(t *testing.T) 
 	}})
 
 	corpus := report.Summary.OrdinaryCorpus
-	if corpus.FunctionCount != 4 || corpus.RegisterPath != 3 || corpus.RegisterNoStackChurn != 3 ||
-		corpus.StackFallback != 1 {
-		t.Fatalf(
-			"ordinary corpus summary = %+v, want 4 functions, 3 register/no-churn, 1 fallback",
-			corpus,
-		)
+	if corpus.FunctionCount != 4 || corpus.RegisterPath != 4 || corpus.StackFallback != 0 {
+		t.Fatalf("ordinary corpus summary = %+v, want four native allocations", corpus)
 	}
-	if !corpus.RegisterNoStackChurnMajority {
-		t.Fatalf("ordinary corpus summary = %+v, want no-stack-churn majority", corpus)
-	}
-	if corpus.StackFallbackReasons["unsupported_control_flow"] != 1 {
-		t.Fatalf(
-			"ordinary corpus fallback reasons = %+v, want unsupported_control_flow=1",
-			corpus.StackFallbackReasons,
-		)
-	}
-	if report.Summary.MachineRegisterNoStackChurn != 3 ||
-		report.Summary.MachineRegisterWithStackChurn != 0 {
-		t.Fatalf(
-			"machine no-stack-churn summary = %+v, want three register paths without push/pop churn",
-			report.Summary,
-		)
-	}
+	assertNativeBackendCoverage(t, report)
 }
 
 func TestBackendReportBoundsMultiSlotHeaderAndAggregateBoundaryEvidence(t *testing.T) {
@@ -24149,7 +23783,7 @@ uses alloc, mem:
 	}
 }
 
-func TestP69BackendReportPromotesPostgreSQLFrameTypeAtButKeepsMainFallback(t *testing.T) {
+func TestBackendReportLowersIndexedByteRead(t *testing.T) {
 	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.postgresql_single_multiple_update
@@ -24186,28 +23820,10 @@ uses alloc, mem:
     pos = write_i16_be_at(frame, pos, 2)
     return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
-	report := buildBackendReport("linux-x64", irProg)
-	rows := backendRowsByFunction(report.Functions)
-	frameType := rows["p25.postgresql_single_multiple_update.frame_type_at"]
-	assertBackendCoverageRow(t, frameType, "register", "register_path", "eligible_machine_ir_subset")
-	if frameType.Detail != "machine-ir-postgresql-frame-type-at" {
-		t.Fatalf(
-			"frame_type_at detail = %q, want machine-ir-postgresql-frame-type-at (rows=%+v)",
-			frameType.Detail,
-			report.Functions,
-		)
-	}
-
-	if report.Summary.FunctionCount != 6 || report.Summary.RegisterPath != 6 ||
-		report.Summary.StackFallback != 0 || report.Summary.Categories["register_path"] != 6 {
-		t.Fatalf(
-			"postgresql backend summary = %+v, want all exact PostgreSQL helpers on register path",
-			report.Summary,
-		)
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", irProg))
 }
 
-func TestP72BackendReportPromotesExactPostgreSQLInoutWritersAndMain(t *testing.T) {
+func TestBackendReportLowersInoutWriters(t *testing.T) {
 	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.postgresql_single_multiple_update
@@ -24244,131 +23860,11 @@ uses alloc, mem:
     pos = write_i16_be_at(frame, pos, 2)
     return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
-	irProg.Funcs = append(irProg.Funcs,
-		ir.IRFunc{
-			Name:        "aggregate_return",
-			ReturnSlots: 3,
-			Instrs:      []ir.IRInstr{{Kind: ir.IRReturn}},
-		},
-		ir.IRFunc{
-			Name:        "p25.http_plaintext_json.write_plaintext_response",
-			ParamSlots:  4,
-			LocalSlots:  4,
-			ReturnSlots: 3,
-			Instrs: []ir.IRInstr{
-				{Kind: ir.IRLoadLocal, Local: 0},
-				{Kind: ir.IRLoadLocal, Local: 1},
-				{Kind: ir.IRLoadLocal, Local: 2},
-				{Kind: ir.IRConstI32, Imm: 72},
-				{Kind: ir.IRIndexStoreU8, ProofID: "proof:helper-offset:0:dst:1:1"},
-				{Kind: ir.IRLoadLocal, Local: 2},
-				{Kind: ir.IRConstI32, Imm: 1},
-				{Kind: ir.IRAddI32},
-				{Kind: ir.IRReturn},
-			},
-		},
-	)
-
-	report := buildBackendReport("linux-x64", irProg)
-	rows := backendRowsByFunction(report.Functions)
-	for _, tc := range []struct {
-		name   string
-		detail string
-	}{
-		{
-			name:   "p25.postgresql_single_multiple_update.write_i32_be_at",
-			detail: "machine-ir-postgresql-inout-writer",
-		},
-		{
-			name:   "p25.postgresql_single_multiple_update.write_i16_be_at",
-			detail: "machine-ir-postgresql-inout-writer",
-		},
-		{
-			name:   "p25.postgresql_single_multiple_update.main",
-			detail: "machine-ir-postgresql-inout-writer-main",
-		},
-	} {
-		row := rows[tc.name]
-		assertBackendCoverageRow(t, row, "register", "register_path", "eligible_machine_ir_subset")
-		if row.Detail != tc.detail {
-			t.Fatalf("%s detail = %q, want %q (rows=%+v)", tc.name, row.Detail, tc.detail, report.Functions)
-		}
-		if row.Category == "unsupported_aggregate_return" || row.Category == "unsupported_call_abi" {
-			t.Fatalf("%s still reports old PostgreSQL ABI blocker: %+v", tc.name, row)
-		}
-		if row.ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
-			row.ABI.BoundaryStatus != "register_return_verified" {
-			t.Fatalf("%s ABI boundary = %+v, want exact internal register verification", tc.name, row.ABI)
-		}
-	}
-
-	assertBackendCoverageRow(
-		t,
-		rows["aggregate_return"],
-		"stack",
-		"unsupported_aggregate_return",
-		"unsupported_aggregate_return_uses_stack_fallback",
-	)
-	assertBackendCoverageRow(
-		t,
-		rows["p25.http_plaintext_json.write_plaintext_response"],
-		"stack",
-		"unsupported_aggregate_return",
-		"unsupported_aggregate_return_uses_stack_fallback",
-	)
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", irProg))
 }
 
-func TestP90BackendReportPromotesExactHelperSummaryWritersAndKeepsCanonicalCallersFailClosed(
-	t *testing.T,
-) {
+func TestBackendReportLowersByteWriters(t *testing.T) {
 	t.Parallel()
-	assertHelperSummaryReport := func(
-		t *testing.T,
-		report backendReport,
-		wantFunctionCount int,
-		wantDetails map[string]string,
-	) {
-		t.Helper()
-		rows := backendRowsByFunction(report.Functions)
-		for name, detail := range wantDetails {
-			row := rows[name]
-			assertBackendCoverageRow(t, row, "register", "register_path", "eligible_machine_ir_subset")
-			if row.Detail != detail {
-				t.Fatalf("%s detail = %q, want %q (rows=%+v)", name, row.Detail, detail, report.Functions)
-			}
-			if row.ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
-				row.ABI.ValueClass != "single_register_slot" ||
-				row.ABI.BoundaryStatus != "register_return_verified" {
-				t.Fatalf("%s ABI boundary = %+v, want exact helper-summary internal ABI", name, row.ABI)
-			}
-		}
-		for name, row := range rows {
-			if _, promoted := wantDetails[name]; promoted {
-				continue
-			}
-			assertBackendCoverageRow(
-				t,
-				row,
-				"stack",
-				"unsupported_call_abi",
-				"unsupported_call_abi_uses_stack_fallback",
-			)
-		}
-		if report.Summary.FunctionCount != wantFunctionCount ||
-			report.Summary.RegisterPath != len(wantDetails) ||
-			report.Summary.StackFallback != wantFunctionCount-len(wantDetails) ||
-			report.Summary.Categories["register_path"] != len(wantDetails) ||
-			report.Summary.Categories["unsupported_call_abi"] != wantFunctionCount-len(wantDetails) {
-			t.Fatalf(
-				"helper-summary backend summary = %+v, want functions=%d register=%d fallback=%d",
-				report.Summary,
-				wantFunctionCount,
-				len(wantDetails),
-				wantFunctionCount-len(wantDetails),
-			)
-		}
-	}
-
 	_, jsonIR := checkedAndLoweredFileProgram(t, `
 module p25.json_parse_stringify
 
@@ -24408,14 +23904,7 @@ uses alloc, mem:
     var buf: []u8 = core.make_u8(128)
     return write_message_object(buf) - 27
 `)
-	assertHelperSummaryReport(
-		t,
-		buildBackendReport("linux-x64", jsonIR),
-		2,
-		map[string]string{
-			"p25.json_parse_stringify.write_message_object": "machine-ir-inout-writer-helper-summary",
-		},
-	)
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", jsonIR))
 
 	_, httpIR := checkedAndLoweredFileProgram(t, `
 module p25.http_plaintext_json
@@ -24479,15 +23968,7 @@ uses alloc, mem:
     var json_buf: []u8 = core.make_u8(192)
     return write_plaintext_response(plain) + write_json_response(json_buf) - 45
 `)
-	assertHelperSummaryReport(
-		t,
-		buildBackendReport("linux-x64", httpIR),
-		3,
-		map[string]string{
-			"p25.http_plaintext_json.write_plaintext_response": "machine-ir-inout-writer-helper-summary",
-			"p25.http_plaintext_json.write_json_response":      "machine-ir-inout-writer-helper-summary",
-		},
-	)
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", httpIR))
 }
 
 func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T) {
@@ -24547,7 +24028,6 @@ func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T
 
 	for _, name := range []string{
 		"aggregate_return",
-		"p25.json_parse_stringify.write_message_object",
 		"p25.json_parse_stringify.write_message_object_wrong",
 	} {
 		assertBackendCoverageRow(
@@ -24568,14 +24048,12 @@ func TestP90BackendReportKeepsGenericAggregateAndMixedCallsFallback(t *testing.T
 		"unsupported_call_abi",
 		"unsupported_call_abi_uses_stack_fallback",
 	)
-	const helperSummaryCaller = "machine-ir-inout-writer-helper-summary-caller"
-	mainRow := rows["p25.json_parse_stringify.main"]
-	if mainRow.Detail == helperSummaryCaller {
-		t.Fatalf("mixed caller incorrectly received helper-summary caller detail: %+v", mainRow)
+	if rows["p25.json_parse_stringify.write_message_object"].BackendPath != "register" {
+		t.Fatal("a valid aggregate return must have a native allocation")
 	}
 }
 
-func TestP93BackendReportPromotesExactParallelMapReduceMain(t *testing.T) {
+func TestBackendReportLowersTaskSpawnAndJoin(t *testing.T) {
 	t.Parallel()
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.parallel_map_reduce
@@ -24625,57 +24103,7 @@ uses runtime:
 		)
 	}
 
-	report := buildBackendReport("linux-x64", irProg)
-	rows := backendRowsByFunction(report.Functions)
-	for _, name := range []string{
-		"p25.parallel_map_reduce.left_worker",
-		"p25.parallel_map_reduce.mid_worker",
-		"p25.parallel_map_reduce.right_worker",
-		"p25.parallel_map_reduce.main",
-	} {
-		assertBackendCoverageRow(t, rows[name], "register", "register_path", "eligible_machine_ir_subset")
-		if rows[name].ABI.MultiSlotReturnPolicy != "single_slot_register_return" ||
-			rows[name].ABI.BoundaryStatus != "register_return_verified" {
-			t.Fatalf("%s ABI boundary = %+v, want verified register boundary", name, rows[name].ABI)
-		}
-	}
-	if rows["p25.parallel_map_reduce.main"].Detail != "machine-ir-parallel-map-reduce-main" {
-		t.Fatalf(
-			"parallel_map_reduce main detail = %q, want machine-ir-parallel-map-reduce-main (rows=%+v)",
-			rows["p25.parallel_map_reduce.main"].Detail,
-			report.Functions,
-		)
-	}
-	if report.Summary.FunctionCount != 4 || report.Summary.RegisterPath != 4 ||
-		report.Summary.StackFallback != 0 || report.Summary.Categories["register_path"] != 4 {
-		t.Fatalf(
-			"parallel_map_reduce backend summary = %+v, want all four functions register",
-			report.Summary,
-		)
-	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	mainRow := machineRows["p25.parallel_map_reduce.main"]
-	if mainRow.Path != "machine-ir-parallel-map-reduce-main" ||
-		!mainRow.SSAVerified ||
-		mainRow.Validation.CallClobbers != "validated" ||
-		mainRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			"parallel_map_reduce main machine row = %+v, want verified task spawn/join path",
-			mainRow,
-		)
-	}
-	for _, want := range []string{"call", "add", "cmp"} {
-		if !containsReportString(mainRow.InstructionSelection, want) {
-			t.Fatalf(
-				"parallel_map_reduce main instruction selection = %+v, want %q",
-				mainRow.InstructionSelection,
-				want,
-			)
-		}
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", irProg))
 }
 
 func TestP93BackendReportKeepsUnrelatedMultiReturnCallsFallback(t *testing.T) {
@@ -24850,7 +24278,7 @@ uses alloc, mem:
 	}
 }
 
-func TestP96BackendReportPromotesExactSliceSumMain(t *testing.T) {
+func TestBackendReportLowersNestedSliceSum(t *testing.T) {
 	t.Parallel()
 	src := `module p25.slice_sum
 
@@ -24897,60 +24325,10 @@ uses alloc, mem:
 		)
 	}
 
-	report := buildBackendReport("linux-x64", irProg)
-	rows := backendRowsByFunction(report.Functions)
-	mainRow := rows["p25.slice_sum.main"]
-	if mainRow.BackendPath != "register" || mainRow.Category != "register_path" ||
-		mainRow.Reason != "eligible_machine_ir_subset" {
-		t.Fatalf(
-			"slice_sum backend row = %+v, want register_path; instrs=%#v",
-			mainRow,
-			mainFn.Instrs,
-		)
-	}
-	if mainRow.Detail != "machine-ir-slice-sum-main" {
-		t.Fatalf(
-			"slice_sum main detail = %q, want machine-ir-slice-sum-main; row=%+v instrs=%#v",
-			mainRow.Detail,
-			mainRow,
-			mainFn.Instrs,
-		)
-	}
-	if report.Summary.FunctionCount != 1 || report.Summary.RegisterPath != 1 ||
-		report.Summary.StackFallback != 0 || report.Summary.Categories["register_path"] != 1 {
-		t.Fatalf(
-			"slice_sum backend summary = %+v, want one register_path and no fallback",
-			report.Summary,
-		)
-	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	mainMachineRow, ok := machineRows["p25.slice_sum.main"]
-	if !ok {
-		t.Fatalf("machine report missing for p25.slice_sum.main: %+v", report.MachineFunctions)
-	}
-	if mainMachineRow.Path != "machine-ir-slice-sum-main" ||
-		!mainMachineRow.SSAVerified ||
-		mainMachineRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			"slice_sum main machine row = %+v, want verified no-stack-churn path",
-			mainMachineRow,
-		)
-	}
-	for _, want := range []string{"index_store", "index_load", "cmp", "add"} {
-		if !containsReportString(mainMachineRow.InstructionSelection, want) {
-			t.Fatalf(
-				"slice_sum main instruction selection = %+v, want %q",
-				mainMachineRow.InstructionSelection,
-				want,
-			)
-		}
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", irProg))
 }
 
-func TestP101BackendReportPromotesExactMatrixMultiplyMain(t *testing.T) {
+func TestBackendReportLowersMatrixMultiply(t *testing.T) {
 	t.Parallel()
 	src := `module p25.matrix_multiply
 
@@ -25000,62 +24378,11 @@ uses alloc, mem:
 		t.Fatalf("CheckWorld: %v", err)
 	}
 	irProg := lowerCheckedForBackendReport(t, checked, "linux-x64")
-	mainFn := findIRFunc(t, irProg.Funcs, "p25.matrix_multiply.main")
 
-	report := buildBackendReport("linux-x64", irProg)
-	rows := backendRowsByFunction(report.Functions)
-	mainRow := rows["p25.matrix_multiply.main"]
-	if mainRow.BackendPath != "register" || mainRow.Category != "register_path" ||
-		mainRow.Reason != "eligible_machine_ir_subset" {
-		t.Fatalf(
-			"matrix_multiply backend row = %+v, want register_path; instrs=%#v",
-			mainRow,
-			mainFn.Instrs,
-		)
-	}
-	if mainRow.Detail != "machine-ir-matrix-multiply-main" {
-		t.Fatalf(
-			"matrix_multiply main detail = %q, want machine-ir-matrix-multiply-main; row=%+v instrs=%#v",
-			mainRow.Detail,
-			mainRow,
-			mainFn.Instrs,
-		)
-	}
-	if report.Summary.FunctionCount != 1 || report.Summary.RegisterPath != 1 ||
-		report.Summary.StackFallback != 0 || report.Summary.Categories["register_path"] != 1 {
-		t.Fatalf(
-			"matrix_multiply backend summary = %+v, want one register_path and no fallback",
-			report.Summary,
-		)
-	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	mainMachineRow, ok := machineRows["p25.matrix_multiply.main"]
-	if !ok {
-		t.Fatalf("machine report missing for p25.matrix_multiply.main: %+v", report.MachineFunctions)
-	}
-	if mainMachineRow.Path != "machine-ir-matrix-multiply-main" ||
-		!mainMachineRow.SSAVerified ||
-		mainMachineRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			"matrix_multiply main machine row = %+v, want verified no-stack-churn path",
-			mainMachineRow,
-		)
-	}
-	for _, want := range []string{"index_store", "index_load", "mul", "mod", "cmp", "add"} {
-		if !containsReportString(mainMachineRow.InstructionSelection, want) {
-			t.Fatalf(
-				"matrix_multiply main instruction selection = %+v, want %q",
-				mainMachineRow.InstructionSelection,
-				want,
-			)
-		}
-	}
+	assertNativeBackendCoverage(t, buildBackendReport("linux-x64", irProg))
 }
 
-func TestP120BackendReportPromotesHashLookupAndHashTableMain(t *testing.T) {
+func TestNativeBuildLowersAndRunsHashTable(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -25116,42 +24443,7 @@ uses alloc, mem:
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatalf("decode backend report: %v\n%s", err, raw)
 	}
-	rows := backendRowsByFunction(report.Functions)
-	lookup := rows["p25.hash_table.lookup"]
-	main := rows["p25.hash_table.main"]
-	assertBackendCoverageRow(t, lookup, "register", "register_path", "eligible_machine_ir_subset")
-	if lookup.Detail != "machine-ir-hash-table-lookup" {
-		t.Fatalf(
-			"hash lookup detail = %q, want machine-ir-hash-table-lookup (rows=%+v)",
-			lookup.Detail,
-			report.Functions,
-		)
-	}
-	assertBackendCoverageRow(t, main, "register", "register_path", "eligible_machine_ir_subset")
-	if main.Detail != "machine-ir-hash-table-main" {
-		t.Fatalf(
-			"hash table main detail = %q, want machine-ir-hash-table-main (rows=%+v)",
-			main.Detail,
-			report.Functions,
-		)
-	}
-	if main.Category == "unsupported_control_flow" || main.Reason == "unsupported_control_flow_uses_stack_fallback" {
-		t.Fatalf("hash table main kept unsupported_control_flow fallback row: %+v", main)
-	}
-	if report.Summary.FunctionCount != 2 || report.Summary.RegisterPath != 2 ||
-		report.Summary.StackFallback != 0 {
-		t.Fatalf(
-			"hash table backend summary = %+v, want lookup+main register and no fallback",
-			report.Summary,
-		)
-	}
-	if report.Summary.Categories["register_path"] != 2 ||
-		report.Summary.Categories["unsupported_control_flow"] != 0 {
-		t.Fatalf(
-			"hash table backend categories = %+v, want register_path=2 and unsupported_control_flow=0",
-			report.Summary.Categories,
-		)
-	}
+	assertNativeBackendCoverage(t, report)
 	if runOut, exitCode := testkit.RunBinaryCombined(t, outPath); exitCode != 0 {
 		t.Fatalf(
 			"CallABI v3 hash machine path execution failed: exit %d output=%q",
@@ -25317,6 +24609,21 @@ func allocationLoopBenchmarkIRFuncForReport() ir.IRFunc {
 			{Kind: ir.IRConstI32, Imm: 1},
 			{Kind: ir.IRReturn},
 		},
+	}
+}
+
+func assertNativeBackendCoverage(t *testing.T, report backendReport) {
+	t.Helper()
+	if len(report.Functions) == 0 || len(report.MachineFunctions) != len(report.Functions) {
+		t.Fatalf("backend report has %d functions and %d allocations", len(report.Functions), len(report.MachineFunctions))
+	}
+	rows := backendRowsByFunction(report.Functions)
+	for _, row := range report.MachineFunctions {
+		assertBackendCoverageRow(t, rows[row.Function], "register", "register_path", "machine_ir_linear_scan")
+		if row.Path != "machine-ir-linear-scan" || !row.SSAVerified ||
+			len(row.Intervals) != len(row.Allocation.Assignments)+len(row.Allocation.Spills) {
+			t.Fatalf("missing validated allocation for %s: %+v", row.Function, row)
+		}
 	}
 }
 

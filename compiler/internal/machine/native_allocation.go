@@ -1,0 +1,203 @@
+package machine
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+
+	"tetra_language/compiler/internal/ssair"
+)
+
+type NativeRegisterSet struct {
+	GPR, XMM []PhysReg
+	Volatile []PhysReg
+}
+
+type NativeHome struct {
+	Register PhysReg
+	Spill    int
+}
+
+type NativeAllocation struct {
+	Homes      []NativeHome
+	SpillSlots int
+	PhiSlots   int
+	Saved      []PhysReg
+}
+
+type NativeAllocationTrace struct {
+	Intervals []Interval
+	Liveness  Liveness
+}
+
+// AllocateNative builds live intervals from explicit uses, including phi
+// operands on CFG edges. Every use outside its defining block must go through
+// a phi, so no virtual register is implicitly live through another block.
+// Clobbering operations (including calls) constrain the intervals that cross
+// them; an operand that dies at the operation can still use a volatile register.
+func AllocateNative(
+	fn *NativeFunction, registers NativeRegisterSet, clobbers func(*NativeInstruction) bool,
+	trace *NativeAllocationTrace,
+) (NativeAllocation, error) {
+	out := NativeAllocation{Homes: make([]NativeHome, len(fn.Types))}
+	names := make([]VReg, len(fn.Types))
+	intervals := make([]Interval, len(fn.Types))
+	touch := func(v ssair.NativeValue, pos int) {
+		interval := &intervals[v]
+		if interval.Reg == "" {
+			names[v] = VReg(strconv.Itoa(int(v)))
+			*interval = Interval{Reg: names[v], Start: pos, End: pos}
+		} else {
+			interval.Start = min(interval.Start, pos)
+			interval.End = max(interval.End, pos)
+		}
+	}
+	clobberCount := make([]int, len(fn.Ops)+1)
+	for i := range fn.Ops {
+		clobberCount[i+1] = clobberCount[i]
+		if clobbers(&fn.Ops[i]) {
+			clobberCount[i+1]++
+		}
+	}
+	for _, block := range fn.Blocks {
+		out.PhiSlots = max(out.PhiSlots, len(block.Params))
+		for _, v := range block.Params {
+			touch(v, block.Start*2)
+		}
+		for i := block.Start; i < block.End; i++ {
+			op := &fn.Ops[i]
+			for _, v := range op.Uses {
+				touch(v, i*2+1)
+			}
+			for _, v := range op.Defs {
+				touch(v, i*2+2)
+			}
+			if len(op.Defs) == 1 && len(op.Uses) > 0 {
+				intervals[op.Defs[0]].Copy = names[op.Uses[0]]
+			}
+		}
+		for _, edge := range block.Edges {
+			for _, v := range edge.Args {
+				touch(v, block.End*2)
+			}
+		}
+	}
+	var gpr, xmm []Interval
+	for i, interval := range intervals {
+		if interval.Reg == "" {
+			continue
+		}
+		if clobberCount[interval.Start/2] != clobberCount[interval.End/2] {
+			interval.Avoid = registers.Volatile
+		}
+		if trace != nil {
+			trace.Intervals = append(trace.Intervals, interval)
+		}
+		switch fn.Types[i] {
+		case ssair.TypeF32, ssair.TypeF64:
+			xmm = append(xmm, interval)
+		default:
+			gpr = append(gpr, interval)
+		}
+	}
+	saved := make(map[PhysReg]bool)
+	allocate := func(intervals []Interval, regs []PhysReg) error {
+		if len(intervals) == 0 {
+			return nil
+		}
+		allocation, err := LinearScan(intervals, regs)
+		if err != nil {
+			return err
+		}
+		spills := 0
+		for _, interval := range intervals {
+			v, _ := strconv.Atoi(string(interval.Reg))
+			if r, ok := allocation.Assignments[interval.Reg]; ok {
+				out.Homes[v] = NativeHome{Register: r, Spill: -1}
+				if !slices.Contains(registers.Volatile, r) {
+					saved[r] = true
+				}
+			} else {
+				slot := allocation.Spills[interval.Reg]
+				out.Homes[v] = NativeHome{Spill: out.SpillSlots + slot}
+				spills = max(spills, slot+1)
+			}
+		}
+		out.SpillSlots += spills
+		return nil
+	}
+	if err := allocate(gpr, registers.GPR); err != nil {
+		return NativeAllocation{}, err
+	}
+	if err := allocate(xmm, registers.XMM); err != nil {
+		return NativeAllocation{}, err
+	}
+	for _, regs := range [][]PhysReg{registers.GPR, registers.XMM} {
+		for _, r := range regs {
+			if saved[r] {
+				out.Saved = append(out.Saved, r)
+			}
+		}
+	}
+	if trace != nil {
+		trace.Liveness = nativeLiveness(fn, names)
+		if err := verifyNativeHomes(trace.Intervals, out); err != nil {
+			return NativeAllocation{}, err
+		}
+	}
+	return out, nil
+}
+
+func verifyNativeHomes(intervals []Interval, allocation NativeAllocation) error {
+	ordered := slices.Clone(intervals)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Start < ordered[j].Start })
+	regEnds, slotEnds := map[PhysReg]int{}, map[int]int{}
+	for _, interval := range ordered {
+		v, _ := strconv.Atoi(string(interval.Reg))
+		home := allocation.Homes[v]
+		if r := home.Register; r != "" {
+			if regEnds[r] > interval.Start || slices.Contains(interval.Avoid, r) {
+				return fmt.Errorf("native allocation: value %d cannot use %s", v, r)
+			}
+			regEnds[r] = interval.End + 1
+		} else {
+			slot := home.Spill
+			if slot < 0 || slot >= allocation.SpillSlots || slotEnds[slot] > interval.Start {
+				return fmt.Errorf("native allocation: value %d cannot use spill slot %d", v, slot)
+			}
+			slotEnds[slot] = interval.End + 1
+		}
+	}
+	return nil
+}
+
+func nativeLiveness(fn *NativeFunction, names []VReg) Liveness {
+	liveness := Liveness{Blocks: make(map[string]BlockLiveness, len(fn.Blocks))}
+	for i, b := range fn.Blocks {
+		defs, uses, in, out := map[VReg]bool{}, map[VReg]bool{}, map[VReg]bool{}, map[VReg]bool{}
+		for _, v := range b.Params {
+			defs[names[v]], in[names[v]] = true, true
+		}
+		for j := b.Start; j < b.End; j++ {
+			for _, v := range fn.Ops[j].Uses {
+				if !defs[names[v]] {
+					uses[names[v]], in[names[v]] = true, true
+				}
+			}
+			for _, v := range fn.Ops[j].Defs {
+				defs[names[v]] = true
+			}
+		}
+		for _, e := range b.Edges {
+			for _, v := range e.Args {
+				out[names[v]] = true
+			}
+		}
+		liveness.Blocks[strconv.Itoa(i)] = BlockLiveness{
+			Use: setToSortedRegs(uses), Def: setToSortedRegs(defs),
+			LiveIn: setToSortedRegs(in), LiveOut: setToSortedRegs(out),
+		}
+	}
+	return liveness
+}

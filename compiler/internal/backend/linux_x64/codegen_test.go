@@ -94,23 +94,53 @@ func TestCodegenObjectLinuxX64UsesScalarRegisterPathForSimpleAdd(t *testing.T) {
 	}
 }
 
-func TestCodegenObjectLinuxX64UsesPostgreSQLFrameTypeAtRegisterPath(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{postgresqlFrameTypeAtIRFunc()})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
+func TestNativePhiUsesTheOperandFromTheTakenEdge(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
 	}
-	wantLoad := []byte{0x0F, 0xB6, 0x04, 0x0E}
-	if !bytes.Contains(obj.Code, wantLoad) {
-		t.Fatalf("frame_type_at register path missing movzx [rsi+rcx]: % x", obj.Code)
+	selectValue := ir.IRFunc{
+		Name: "select_value", ParamSlots: 1, LocalSlots: 1, ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal},
+			{Kind: ir.IRJmpIfZero, Label: 1},
+			{Kind: ir.IRConstI32, Imm: 12},
+			{Kind: ir.IRJmp, Label: 2},
+			{Kind: ir.IRLabel, Label: 1},
+			{Kind: ir.IRConstI32, Imm: 34},
+			{Kind: ir.IRLabel, Label: 2},
+			{Kind: ir.IRReturn},
+		},
 	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"frame_type_at register path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
+	main := ir.IRFunc{
+		Name: "main", ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRCall, Name: selectValue.Name, ArgSlots: 1, RetSlots: 1},
+			{Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRCall, Name: selectValue.Name, ArgSlots: 1, RetSlots: 1},
+			{Kind: ir.IRAddI32}, {Kind: ir.IRReturn},
+		},
+	}
+	if got := buildLinkRunLinuxX64(t, []ir.IRFunc{selectValue, main}, x64.CodegenOptions{}, "phi-edges"); got != 46 {
+		t.Fatalf("exit = %d, want 46", got)
+	}
+}
+
+func TestNativeCallPreservesSpilledValues(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	main := ir.IRFunc{Name: "main", ReturnSlots: 1}
+	for i := int32(1); i <= 10; i++ {
+		main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRConstI32, Imm: i})
+	}
+	main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRCall, Name: "inc", ArgSlots: 1, RetSlots: 1})
+	for range 9 {
+		main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRAddI32})
+	}
+	main.Instrs = append(main.Instrs, ir.IRInstr{Kind: ir.IRReturn})
+	if got := buildLinkRunLinuxX64(t, []ir.IRFunc{incIRFunc(), main}, x64.CodegenOptions{}, "call-spills"); got != 56 {
+		t.Fatalf("exit = %d, want 56", got)
 	}
 }
 
@@ -150,56 +180,8 @@ func TestCodegenObjectLinuxX64UsesRegisterLoopPathForSumN(t *testing.T) {
 			)
 		}
 	}
-	for _, want := range [][]byte{
-		{0x39, 0xCA},       // cmp edx,ecx
-		{0x01, 0xC8},       // add eax,ecx
-		{0x83, 0xC1, 0x01}, // add ecx,1
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("loop register path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64UsesRegisterLoopPathForConstantStride(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{sumStrideIRFunc()})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, want := range [][]byte{
-		{0x39, 0xCA},       // cmp edx,ecx
-		{0x01, 0xC8},       // add eax,ecx
-		{0x83, 0xC1, 0x02}, // add ecx,2
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("constant-stride register loop missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64UsesRegisterConstModuloLoopPathForIntegerLoops(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{integerLoopsBenchmarkMainIRFunc()})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"const-modulo loop register path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0x48, 0x81, 0xF9, 0x40, 0x0D, 0x03, 0x00}, // cmp rcx,200000
-		{0x41, 0xF7, 0xF8},                         // idiv r8d
-		{0x41, 0x01, 0xD2},                         // add r10d,edx
-		{0x83, 0xC1, 0x01},                         // add ecx,1
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("const-modulo loop register path missing % x sequence: % x", want, obj.Code)
-		}
+	if !bytes.Contains(obj.Code, []byte{0x0f, 0x84}) {
+		t.Fatalf("missing loop exit branch: % x", obj.Code)
 	}
 }
 
@@ -268,30 +250,6 @@ func TestCodegenObjectLinuxX64AllocationLoopNativePathMatchesStackFallback(t *te
 		t.Skip("linux/amd64 only")
 	}
 	funcs := []ir.IRFunc{allocationLoopIRFunc()}
-	fastObj, err := CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(fastObj.Code, forbidden) {
-			t.Fatalf(
-				"allocation-loop native path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				fastObj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0x48, 0x81, 0xF9, 0x00, 0x04, 0x00, 0x00}, // cmp rcx,1024
-		{0x0F, 0x83}, // checked bounds failure branch
-		{0x89, 0x08}, // mov [rax],ecx for xs[0] = r
-		{0x8B, 0x00}, // mov eax,[rax] for xs[0]
-	} {
-		if !bytes.Contains(fastObj.Code, want) {
-			t.Fatalf("allocation-loop native path missing % x sequence: % x", want, fastObj.Code)
-		}
-	}
-
 	fast := buildLinkRunLinuxX64(t, funcs, x64.CodegenOptions{}, "fast-allocation-loop")
 	stack := buildLinkRunLinuxX64(
 		t,
@@ -317,33 +275,6 @@ func TestCodegenObjectLinuxX64RegionIslandAllocationRejectsSupersededLowering(
 	}
 }
 
-func TestCodegenObjectLinuxX64BoundsCheckLoopsUsesNativePath(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{boundsCheckLoopsIRFunc()})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"bounds-check-loops native path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0x48, 0x81, 0xF9, 0x00, 0x10, 0x00, 0x00}, // cmp rcx,4096
-		{0x48, 0x81, 0xF9, 0x40, 0x0D, 0x03, 0x00}, // cmp rcx,200000
-		{0x41, 0xF7, 0xF8},                         // idiv r8d
-		{0x44, 0x89, 0x00},                         // mov [rax],r8d
-		{0x8B, 0x00},                               // mov eax,[rax]
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("bounds-check-loops native path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
 func TestCodegenObjectLinuxX64BoundsCheckLoopsNativePathMatchesStackFallback(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -366,32 +297,6 @@ func TestCodegenObjectLinuxX64BoundsCheckLoopsNativePathMatchesStackFallback(t *
 
 func TestCodegenObjectLinuxX64MatrixMultiplyMainNativePathMatchesStackFallback(t *testing.T) {
 	funcs := []ir.IRFunc{matrixMultiplyMainIRFunc()}
-	fastObj, err := CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(fastObj.Code, forbidden) {
-			t.Fatalf(
-				"matrix_multiply native path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				fastObj.Code,
-			)
-		}
-	}
-	repeat := &x64.Emitter{}
-	repeat.CmpRcxImm32(2000)
-	dimension := &x64.Emitter{}
-	dimension.CmpEdxImm32(3)
-	for _, want := range [][]byte{
-		repeat.Buf,
-		dimension.Buf,
-	} {
-		if !bytes.Contains(fastObj.Code, want) {
-			t.Fatalf("matrix_multiply native path missing % x sequence: % x", want, fastObj.Code)
-		}
-	}
-
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -430,34 +335,7 @@ func TestCodegenObjectLinuxX64RegisterDivModMatchesStackFallback(t *testing.T) {
 	}
 }
 
-func TestCodegenObjectLinuxX64UsesVectorSliceSumPathForProofLoop(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{sumSliceIRFunc(true)})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"slice-sum vector path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0x66, 0x0F, 0xEF, 0xC9},             // pxor xmm1,xmm1
-		{0xF3, 0x41, 0x0F, 0x6F, 0x04, 0x89}, // movdqu xmm0,[r9+rcx*4]
-		{0x66, 0x0F, 0xFE, 0xC8},             // paddd xmm1,xmm0
-		{0x66, 0x0F, 0x70, 0xC1, 0x4E},       // pshufd xmm0,xmm1,0x4e
-		{0x66, 0x0F, 0x7E, 0xC8},             // movd eax,xmm1
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("slice-sum vector path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64VectorSliceSumMatchesStackFallbackWithTail(t *testing.T) {
+func TestCodegenObjectLinuxX64SliceSumMatchesStackFallbackWithTail(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -477,34 +355,7 @@ func TestCodegenObjectLinuxX64VectorSliceSumMatchesStackFallbackWithTail(t *test
 	}
 }
 
-func TestCodegenObjectLinuxX64UsesVectorCopyU8PathForProofLoop(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{copyU8IRFunc(true)})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"copy-u8 vector path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0xF3, 0x41, 0x0F, 0x6F, 0x04, 0x09}, // movdqu xmm0,[r9+rcx]
-		{0xF3, 0x0F, 0x7F, 0x04, 0x0F},       // movdqu [rdi+rcx],xmm0
-		{0x83, 0xC1, 0x10},                   // add ecx,16
-		{0x0F, 0xB6, 0x04, 0x0E},             // movzx eax,byte ptr [rsi+rcx]
-		{0x88, 0x04, 0x0F},                   // mov [rdi+rcx],al
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("copy-u8 vector path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64VectorCopyU8MatchesStackFallbackWithTail(t *testing.T) {
+func TestCodegenObjectLinuxX64CopyU8MatchesStackFallbackWithTail(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -524,35 +375,7 @@ func TestCodegenObjectLinuxX64VectorCopyU8MatchesStackFallbackWithTail(t *testin
 	}
 }
 
-func TestCodegenObjectLinuxX64UsesVectorMapI32AddConstPathForProofLoop(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{mapAddI32IRFunc(true)})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"map-i32 vector path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0x66, 0x0F, 0x6E, 0xC8},             // movd xmm1,eax
-		{0x66, 0x0F, 0x70, 0xC9, 0x00},       // pshufd xmm1,xmm1,0
-		{0xF3, 0x41, 0x0F, 0x6F, 0x04, 0x89}, // movdqu xmm0,[r9+rcx*4]
-		{0x66, 0x0F, 0xFE, 0xC1},             // paddd xmm0,xmm1
-		{0xF3, 0x41, 0x0F, 0x7F, 0x04, 0x89}, // movdqu [r9+rcx*4],xmm0
-		{0x83, 0xC1, 0x04},                   // add ecx,4
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("map-i32 vector path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64VectorMapI32AddConstMatchesStackFallbackWithTail(t *testing.T) {
+func TestCodegenObjectLinuxX64MapI32AddConstMatchesStackFallbackWithTail(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -572,33 +395,7 @@ func TestCodegenObjectLinuxX64VectorMapI32AddConstMatchesStackFallbackWithTail(t
 	}
 }
 
-func TestCodegenObjectLinuxX64UsesVectorMemsetZeroU8PathForProofHelper(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{memsetZeroU8IRFunc(true)})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(obj.Code, forbidden) {
-			t.Fatalf(
-				"memset-zero-u8 vector path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				obj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0x66, 0x0F, 0xEF, 0xC0},       // pxor xmm0,xmm0
-		{0xF3, 0x0F, 0x7F, 0x04, 0x0F}, // movdqu [rdi+rcx],xmm0
-		{0x83, 0xC1, 0x10},             // add ecx,16
-		{0x88, 0x04, 0x0F},             // mov [rdi+rcx],al
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("memset-zero-u8 vector path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64VectorMemsetZeroU8MatchesStackFallbackWithTail(t *testing.T) {
+func TestCodegenObjectLinuxX64MemsetZeroU8MatchesStackFallbackWithTail(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -618,37 +415,13 @@ func TestCodegenObjectLinuxX64VectorMemsetZeroU8MatchesStackFallbackWithTail(t *
 	}
 }
 
-func TestCodegenObjectLinuxX64UsesRegisterSliceSumPathForProofConstantStrideLoop(t *testing.T) {
-	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{sumSliceStrideIRFunc(true, 2)})
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, want := range [][]byte{
-		{0x39, 0xCA},             // cmp edx,ecx
-		{0x45, 0x8B, 0x04, 0x89}, // mov r8d,[r9+rcx*4]
-		{0x45, 0x01, 0xC2},       // add r10d,r8d
-		{0x83, 0xC1, 0x02},       // add ecx,2
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("slice-stride register path missing % x sequence: % x", want, obj.Code)
-		}
-	}
-}
-
-func TestCodegenObjectLinuxX64SliceSumWithoutProofUsesCheckedStackFallback(t *testing.T) {
+func TestCodegenObjectLinuxX64SliceSumWithoutProofChecksBounds(t *testing.T) {
 	obj, err := CodegenObjectLinuxX64([]ir.IRFunc{sumSliceIRFunc(false)})
 	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
+		t.Fatal(err)
 	}
-	for _, want := range [][]byte{
-		{0x50},
-		{0x58},
-		{0x59},
-		{0x0F, 0x83}, // checked bounds failure branch
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("checked slice-sum fallback missing % x sequence: % x", want, obj.Code)
-		}
+	if !bytes.Contains(obj.Code, []byte{0x0f, 0x83}) {
+		t.Fatalf("missing bounds guard in SSA code: % x", obj.Code)
 	}
 }
 
@@ -756,26 +529,6 @@ func TestCodegenObjectLinuxX64RegisterTwoArgConstBoundCallLoopMatchesStackFallba
 		t.Skip("linux/amd64 only")
 	}
 	funcs := []ir.IRFunc{mixTwoArgIRFunc(), functionCallsBenchmarkMainIRFunc()}
-	fastObj, err := CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(fastObj.Code, forbidden) {
-			t.Fatalf(
-				"register two-arg call-loop path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				fastObj.Code,
-			)
-		}
-	}
-	if !bytes.Contains(fastObj.Code, []byte{0xE8}) {
-		t.Fatalf(
-			"register two-arg call-loop path missing direct call instruction: % x",
-			fastObj.Code,
-		)
-	}
-
 	fast := buildLinkRunLinuxX64(t, funcs, x64.CodegenOptions{}, "fast-two-arg-call-loop")
 	stack := buildLinkRunLinuxX64(
 		t,
@@ -801,28 +554,6 @@ func TestCodegenObjectLinuxX64RegisterCompileTimeCallLoopMatchesStackFallback(t 
 		compileTimeF2IRFunc(),
 		compileTimeBenchmarkMainIRFunc(),
 	}
-	fastObj, err := CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(fastObj.Code, forbidden) {
-			t.Fatalf(
-				"register compile_time call-loop path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				fastObj.Code,
-			)
-		}
-	}
-	for _, want := range [][]byte{
-		{0xE8},                         // direct call rel32 patches for f1/f2/main calls.
-		{0x3D, 0x00, 0x00, 0x00, 0x00}, // cmp eax,0 for total == 0 final guard.
-	} {
-		if !bytes.Contains(fastObj.Code, want) {
-			t.Fatalf("compile_time native path missing % x sequence: % x", want, fastObj.Code)
-		}
-	}
-
 	fast := buildLinkRunLinuxX64(t, funcs, x64.CodegenOptions{}, "fast-compile-time-call-loop")
 	stack := buildLinkRunLinuxX64(
 		t,
@@ -866,17 +597,6 @@ func TestCodegenObjectLinuxX64RecursionBenchmarkNativeMatchesStackFallback(t *te
 	fastObj, err := CodegenObjectLinuxX64(funcs)
 	if err != nil {
 		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, want := range [][]byte{
-		{0xE8},                         // real call rel32 patches for fib recursion and main -> fib.
-		{0x3D, 0x02, 0x00, 0x00, 0x00}, // cmp eax,2 in fib base guard.
-		{0x0F, 0x8C},                   // jl rel32 for fib base return.
-		{0x48, 0x81, 0xF9, 0x28, 0x00, 0x00, 0x00}, // cmp rcx,40 in main loop.
-		{0x3D, 0x98, 0x08, 0x00, 0x00},             // cmp eax,2200 in main final guard.
-	} {
-		if !bytes.Contains(fastObj.Code, want) {
-			t.Fatalf("recursion native path missing % x sequence: % x", want, fastObj.Code)
-		}
 	}
 	if got := countBytes(fastObj.Code, []byte{0xE8}); got < 3 {
 		t.Fatalf(
