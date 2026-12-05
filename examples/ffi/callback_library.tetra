@@ -1,0 +1,27 @@
+module callback_library
+
+repr(C) struct Reading:
+    samples: i32
+    weight: f64
+
+typealias ReadingCallback = extern "C" fn(Reading, i32) -> Reading
+
+@export("tetra_adjust_reading")
+func adjust(value: Reading, samples: i32) -> Reading:
+    return Reading(samples: value.samples + samples, weight: value.weight + 2.5)
+
+@export("tetra_reading_callback")
+func callback() -> ReadingCallback uses link:
+    unsafe:
+        return adjust as extern "C" fn(Reading, i32) -> Reading
+
+@export("tetra_apply_reading")
+func apply(value: Reading, delta: i32, transform: ReadingCallback) -> Reading uses link:
+    unsafe:
+        return transform(value, delta)
+
+@export("tetra_update_reading")
+func update(destination: *mut Reading) -> void:
+    unsafe:
+        let previous = destination.read()
+        destination.write(Reading(samples: previous.samples + 1, weight: previous.weight * 2.0))

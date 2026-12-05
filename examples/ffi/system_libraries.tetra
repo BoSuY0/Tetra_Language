@@ -1,0 +1,109 @@
+module system_libraries
+
+extern "C":
+    func fopen(path: *const u8, mode: *const u8) -> ptr
+    func fread(buffer: *mut u8, size: usize, count: usize, file: ptr) -> usize
+    func fclose(file: ptr) -> c_int
+    func malloc(size: usize) -> ptr
+    func release_bytes(memory: ptr) -> void as free
+    func sin(value: f64) -> f64
+    func cos(value: f64) -> f64
+    func sqlite3_open(path: *const u8, database: *mut ptr) -> c_int
+    func sqlite3_exec(
+        database: ptr,
+        sql: *const u8,
+        row: extern "C" fn(ptr, c_int, *const ptr, *const ptr) -> c_int,
+        data: ptr,
+        error: *mut ptr
+    ) -> c_int
+    func sqlite3_close(database: ptr) -> c_int
+
+func check_file() -> Int uses link:
+    unsafe:
+        let path = "examples/ffi/io_sample.txt\x00"
+        let mode = "rb\x00"
+        let stream = fopen(path.ptr as *const u8, mode.ptr as *const u8)
+        let null_pointer: ptr = 0
+        if stream == null_pointer:
+            return 11
+        let raw = malloc(5usize)
+        if raw == null_pointer:
+            fclose(stream)
+            return 12
+        let buffer = raw as *mut u8
+        let bytes_read = fread(buffer, 1usize, 5usize, stream)
+        let closed = fclose(stream)
+        if bytes_read != 5usize || closed != 0:
+            release_bytes(raw)
+            return 13
+        let first = buffer.read()
+        let last = buffer.offset(4isize).read()
+        release_bytes(raw)
+        if first != 84u8 || last != 97u8:
+            return 14
+        return 0
+
+func check_math() -> Int uses link:
+    unsafe:
+        let angle: f64 = 0.5
+        let sine = sin(angle)
+        let cosine = cos(angle)
+        let unit = sine * sine + cosine * cosine
+        if sine < 0.47 || sine > 0.49 || cosine < 0.87 || cosine > 0.89:
+            return 21
+        if unit < 0.9999999 || unit > 1.0000001:
+            return 22
+        return 0
+
+@export("tetra_sql_row")
+func read_row(output: ptr, columns: c_int, values: *const ptr, names: *const ptr) -> c_int:
+    unsafe:
+        if columns != 1:
+            return 1
+        let text = values.read() as *const u8
+        if text.read() != 52u8 || text.offset(1isize).read() != 50u8:
+            return 1
+        if text.offset(2isize).read() != 0u8:
+            return 1
+        let answer = output as *mut i32
+        answer.write(42)
+        return 0
+
+func check_sql() -> Int uses link:
+    unsafe:
+        let storage = malloc(16usize)
+        let null_pointer: ptr = 0
+        if storage == null_pointer:
+            return 31
+        let database = storage as *mut ptr
+        let answer = (storage as *mut u8).offset(8isize) as *mut i32
+        database.write(null_pointer)
+        answer.write(0)
+        let path = ":memory:\x00"
+        let opened = sqlite3_open(path.ptr as *const u8, database)
+        let handle = database.read()
+        if opened != 0:
+            if handle != null_pointer:
+                sqlite3_close(handle)
+            release_bytes(storage)
+            return 32
+        let statement = "SELECT 6 * 7 AS answer;\x00"
+        let callback = read_row as extern "C" fn(ptr, c_int, *const ptr, *const ptr) -> c_int
+        let no_error = 0usize as *mut ptr
+        let status = sqlite3_exec(handle, statement.ptr as *const u8,
+            callback, answer as ptr, no_error)
+        let closed = sqlite3_close(handle)
+        let result = answer.read()
+        release_bytes(storage)
+        if status != 0 || closed != 0 || result != 42:
+            return 33
+        return 0
+
+func main() -> Int uses link:
+    let file = check_file()
+    if file != 0:
+        return file
+    let math = check_math()
+    if math != 0:
+        return math
+    return check_sql()

@@ -147,8 +147,16 @@ func (p *parser) parseExternSymbol(name string) (string, error) {
 	if err := p.next(); err != nil {
 		return "", err
 	}
-	symbol, err := p.expect(TokenIdent)
-	return symbol.lit, err
+	symbol := p.cur.lit
+	if symbol == "" || !isIdentStart(symbol[0]) {
+		return "", p.unexpected("C linker symbol")
+	}
+	for i := 1; i < len(symbol); i++ {
+		if !isIdentPart(symbol[i]) {
+			return "", p.unexpected("C linker symbol")
+		}
+	}
+	return symbol, p.next()
 }
 
 func (p *parser) parseCFunctionType() (TypeRef, error) {
