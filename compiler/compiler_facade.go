@@ -3993,9 +3993,9 @@ func FeatureRegistry() []FeatureInfo {
 				"direct Vec2.draw IRCall, a protocol-bound generic concrete " +
 				"id__T_Vec2 direct call, runtime protocol value rejection " +
 				"with unknown type 'Drawable', generic-bound " +
-				"requirement-call rejection, and P17/P21 known-direct " +
+				"requirement-call rejection without a matching impl, and P17/P21 known-direct " +
 				"specialization evidence"),
-			Stability: ("current evidence/report decision only; runtime protocol " +
+			Stability: ("historical v0.4.0 evidence/report decision only; runtime protocol " +
 				"values, trait objects, witness tables, dynamic dispatch, " +
 				"conformance-table lookup, runtime existential ABI, broad " +
 				"protocol specialization, performance, runtime behavior " +
@@ -5046,11 +5046,9 @@ func FeatureRegistry() []FeatureInfo {
 				"for match/catch/if-let, with exhaustive unguarded enum " +
 				"match/catch coverage and stable diagnostics for arity, type," +
 				" duplicate, default-order, and payload-syntax errors"),
-			Stability: ("supported v0.3.0 static/runtime slice; cross-module enum " +
-				"constructor/match paths are checked and lowered, while " +
-				"advanced ADT constructors, nested destructuring patterns, " +
-				"richer payload algebra, and guard expansion remain " +
-				"future/post-v1"),
+			Stability: ("cross-module enum constructor/match paths and nested destructuring patterns " +
+				"in match are checked and lowered; advanced ADT constructors, richer payload " +
+				"algebra, and guard expansion remain future/post-v1"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/flow_syntax_v1.md",
@@ -5067,10 +5065,8 @@ func FeatureRegistry() []FeatureInfo {
 				"same-module and cross-module impl conformance with " +
 				"parameter ownership markers, requirement signature shape, " +
 				"and visibility diagnostics"),
-			Stability: ("supported v0.3.0 static conformance slice; calling protocol " +
-				"requirements through generic bounds, witness tables, trait " +
-				"objects, runtime protocol values, and dynamic dispatch " +
-				"remain unsupported"),
+			Stability: ("calling protocol requirements through generic bounds specializes " +
+				"to a concrete call; static calls do not use witness tables or dynamic dispatch"),
 			Docs: []string{
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v0_3_scope.md",

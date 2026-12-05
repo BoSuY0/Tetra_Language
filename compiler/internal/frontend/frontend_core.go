@@ -33,6 +33,8 @@ type FileAST struct {
 	Views         []*ViewDecl
 	Actors        []*ActorDecl
 	Protocols     []*ProtocolDecl
+	TypeAliases   []*TypeAliasDecl `json:",omitempty"`
+	TargetGuards  []TargetGuard    `json:",omitempty"`
 	Extensions    []*ExtensionDecl
 	Impls         []*ImplDecl
 	Globals       []*GlobalDecl
@@ -49,17 +51,19 @@ type ImportDecl struct {
 }
 
 type Program struct {
-	Capsules   []*CapsuleDecl
-	Enums      []*EnumDecl
-	Structs    []*StructDecl
-	States     []*StateDecl
-	Views      []*ViewDecl
-	Actors     []*ActorDecl
-	Protocols  []*ProtocolDecl
-	Extensions []*ExtensionDecl
-	Impls      []*ImplDecl
-	Funcs      []*FuncDecl
-	Tests      []*TestDecl
+	Capsules     []*CapsuleDecl
+	Enums        []*EnumDecl
+	Structs      []*StructDecl
+	States       []*StateDecl
+	Views        []*ViewDecl
+	Actors       []*ActorDecl
+	Protocols    []*ProtocolDecl
+	TypeAliases  []*TypeAliasDecl `json:",omitempty"`
+	TargetGuards []TargetGuard    `json:",omitempty"`
+	Extensions   []*ExtensionDecl
+	Impls        []*ImplDecl
+	Funcs        []*FuncDecl
+	Tests        []*TestDecl
 }
 
 type ActorDecl struct {
@@ -164,6 +168,7 @@ const (
 	TypeRefFunction
 	TypeRefRawPointer
 	TypeRefDynamic
+	TypeRefTuple
 )
 
 type TypeRef struct {
@@ -197,9 +202,10 @@ type StructDecl struct {
 }
 
 type FieldDecl struct {
-	At   Position
-	Name string
-	Type TypeRef
+	At     Position
+	Name   string
+	Type   TypeRef
+	Public bool `json:",omitempty"`
 }
 
 type StateDecl struct {
@@ -612,9 +618,11 @@ type NumberExpr struct {
 }
 
 type FloatExpr struct {
-	At   Position
-	Bits uint64
-	F32  bool
+	At       Position
+	Bits     uint64
+	F32      bool
+	Explicit bool   `json:",omitempty"`
+	Spelling string `json:"-"`
 }
 
 func (e *FloatExpr) exprNode()     {}
@@ -1445,6 +1453,7 @@ const (
 	TokenTilde
 	TokenShiftLeft
 	TokenShiftRight
+	TokenRangeInclusive
 )
 
 type token struct {
@@ -1624,11 +1633,19 @@ func (l *lexer) nextToken() (token, error) {
 		l.advance()
 		return token{typ: TokenComma, pos: pos, lit: ","}, nil
 	case '.':
-		if l.peekNext() == '.' && l.idx+2 < len(l.src) && l.src[l.idx+2] == '<' {
-			l.advance()
-			l.advance()
-			l.advance()
-			return token{typ: TokenRangeUntil, pos: pos, lit: "..<"}, nil
+		if l.peekNext() == '.' && l.idx+2 < len(l.src) {
+			switch l.src[l.idx+2] {
+			case '<', '=':
+				literal := string(l.src[l.idx : l.idx+3])
+				kind := TokenRangeUntil
+				if literal == "..=" {
+					kind = TokenRangeInclusive
+				}
+				l.advance()
+				l.advance()
+				l.advance()
+				return token{typ: kind, pos: pos, lit: literal}, nil
+			}
 		}
 		l.advance()
 		return token{typ: TokenDot, pos: pos, lit: "."}, nil
@@ -2020,17 +2037,19 @@ func Parse(src []byte) (*Program, error) {
 		)
 	}
 	return &Program{
-		Capsules:   file.Capsules,
-		Enums:      file.Enums,
-		Structs:    file.Structs,
-		States:     file.States,
-		Views:      file.Views,
-		Actors:     file.Actors,
-		Protocols:  file.Protocols,
-		Extensions: file.Extensions,
-		Impls:      file.Impls,
-		Funcs:      file.Funcs,
-		Tests:      file.Tests,
+		Capsules:     file.Capsules,
+		Enums:        file.Enums,
+		Structs:      file.Structs,
+		States:       file.States,
+		Views:        file.Views,
+		Actors:       file.Actors,
+		Protocols:    file.Protocols,
+		TypeAliases:  file.TypeAliases,
+		TargetGuards: file.TargetGuards,
+		Extensions:   file.Extensions,
+		Impls:        file.Impls,
+		Funcs:        file.Funcs,
+		Tests:        file.Tests,
 	}, nil
 }
 
@@ -2460,7 +2479,23 @@ func (p *parser) parseFile() (*FileAST, error) {
 	seenActor := false
 	seenGlobal := false
 	seenCapsule := false
-	for p.cur.typ != TokenEOF {
+	activeGuard := -1
+	for {
+		if activeGuard >= 0 {
+			file.TargetGuards[activeGuard].End = p.cur.pos
+			activeGuard = -1
+		}
+		if p.cur.typ == TokenEOF {
+			break
+		}
+		if p.cur.typ == TokenAt && p.peek.lit == "cfg" {
+			guard, err := p.parseTargetGuard()
+			if err != nil {
+				return nil, err
+			}
+			activeGuard = len(file.TargetGuards)
+			file.TargetGuards = append(file.TargetGuards, guard)
+		}
 		public := false
 		if p.cur.typ == TokenPub {
 			public = true
@@ -2594,6 +2629,13 @@ func (p *parser) parseFile() (*FileAST, error) {
 			continue
 		case TokenIdent:
 			switch p.cur.lit {
+			case "typealias":
+				alias, err := p.parseTypeAlias(public)
+				if err != nil {
+					return nil, err
+				}
+				file.TypeAliases = append(file.TypeAliases, alias)
+				continue
 			case "repr", "union":
 				if seenFunc || seenView || seenActor || seenGlobal {
 					return nil, diagnosticErrorf(
@@ -4223,6 +4265,16 @@ func (p *parser) parseUnary() (Expr, error) {
 
 func (p *parser) parsePrimary() (Expr, error) {
 	switch p.cur.typ {
+	case TokenLBracket:
+		at := p.cur.pos
+		if err := p.next(); err != nil {
+			return nil, err
+		}
+		items, err := p.parseLiteralElements(TokenRBracket, nil)
+		if err != nil {
+			return nil, err
+		}
+		return p.parsePostfix(&CallExpr{At: at, Name: ArrayLiteralCall, Args: items})
 	case TokenNumber:
 		tok := p.cur
 		if err := p.next(); err != nil {
@@ -4281,7 +4333,7 @@ func (p *parser) parsePrimary() (Expr, error) {
 			)
 		}
 		pos := p.cur.pos
-		parts, err := p.parsePathParts()
+		parts, err := p.parsePathPartsWithFields(true)
 		if err != nil {
 			return nil, err
 		}
@@ -4359,6 +4411,7 @@ func (p *parser) parsePrimary() (Expr, error) {
 		}
 		return p.parsePostfix(buildFieldAccess(parts, pos))
 	case TokenLParen:
+		at := p.cur.pos
 		if err := p.next(); err != nil {
 			return nil, err
 		}
@@ -4368,6 +4421,13 @@ func (p *parser) parsePrimary() (Expr, error) {
 		p.suppressStructLiteral = suppress
 		if err != nil {
 			return nil, err
+		}
+		if p.cur.typ == TokenComma {
+			items, err := p.parseLiteralElements(TokenRParen, []Expr{expr})
+			if err != nil {
+				return nil, err
+			}
+			return p.parsePostfix(&CallExpr{At: at, Name: TupleLiteralCall, Args: items})
 		}
 		if _, err := p.expect(TokenRParen); err != nil {
 			return nil, err
@@ -4505,7 +4565,7 @@ func (p *parser) parsePostfix(base Expr) (Expr, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			fieldTok, err := p.expectPathPart()
+			fieldTok, err := p.expectFieldPathPart()
 			if err != nil {
 				return nil, err
 			}
@@ -4627,7 +4687,7 @@ func (p *parser) parseLValue() (Expr, error) {
 		return nil, p.unexpected("identifier")
 	}
 	pos := p.cur.pos
-	parts, err := p.parsePathParts()
+	parts, err := p.parsePathPartsWithFields(true)
 	if err != nil {
 		return nil, err
 	}
@@ -4889,6 +4949,8 @@ func TokenName(tt TokenType) string {
 		return "."
 	case TokenRangeUntil:
 		return "..<"
+	case TokenRangeInclusive:
+		return "..="
 	case TokenQuestion:
 		return "?"
 	case TokenLBracket:
@@ -4923,8 +4985,6 @@ func plannedFeatureFromToken(tok token) (string, bool) {
 		return "trait declarations", true
 	case "interface":
 		return "interface declarations", true
-	case "typealias":
-		return "type alias declarations", true
 	case "macro":
 		return "macro declarations", true
 	default:
@@ -5325,7 +5385,7 @@ func (p *parser) parseIfLetValue() (Expr, error) {
 		return p.parseExpr()
 	}
 	pos := p.cur.pos
-	parts, err := p.parsePathParts()
+	parts, err := p.parsePathPartsWithFields(true)
 	if err != nil {
 		return nil, err
 	}
@@ -5761,7 +5821,7 @@ func (p *parser) parseCatchExpr() (Expr, error) {
 func (p *parser) parseMatchValue() (Expr, error) {
 	if p.cur.typ == TokenIdent {
 		pos := p.cur.pos
-		parts, err := p.parsePathParts()
+		parts, err := p.parsePathPartsWithFields(true)
 		if err != nil {
 			return nil, err
 		}
@@ -5813,20 +5873,29 @@ func (p *parser) parseMatchValue() (Expr, error) {
 	return p.parseExpr()
 }
 
-func (p *parser) parseMatchPattern() (Expr, error) {
+func (p *parser) parseMatchPatternAtom() (Expr, error) {
 	switch p.cur.typ {
-	case TokenNumber:
-		tok := p.cur
+	case TokenNumber, TokenFloat, TokenChar, TokenString, TokenTrue, TokenFalse:
+		return p.parsePrimary()
+	case TokenMinus:
+		return p.parseUnary()
+	case TokenLParen:
+		at := p.cur.pos
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		return numberExprFromToken(tok)
+		items, err := p.parsePatternList(TokenRParen)
+		if err != nil {
+			return nil, err
+		}
+		return &CallExpr{At: at, Name: TuplePatternCall, Args: items}, nil
 	case TokenIdent:
 		pos := p.cur.pos
 		parts, err := p.parsePathParts()
 		if err != nil {
 			return nil, err
 		}
+		var base TypeRef
 		if args, typed, err := p.tryParseTypeArgsBefore(TokenDot); err != nil {
 			return nil, err
 		} else if typed {
@@ -5837,7 +5906,7 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
-			base := TypeRef{Kind: TypeRefNamed, Name: strings.Join(parts, "."), TypeArgs: args}
+			base = TypeRef{At: pos, Kind: TypeRefNamed, Name: strings.Join(parts, "."), TypeArgs: args}
 			typeName := surfaceTextTypeKeyV1(base)
 			parts = []string{typeName, member.lit}
 		}
@@ -5846,7 +5915,7 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 				if err := p.next(); err != nil {
 					return nil, err
 				}
-				nameTok, err := p.expectPayloadBindingIdent("some pattern binding")
+				pattern, err := p.parseMatchPattern()
 				if err != nil {
 					return nil, err
 				}
@@ -5859,17 +5928,41 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 				if _, err := p.expect(TokenRParen); err != nil {
 					return nil, err
 				}
-				return &SomePatternExpr{At: pos, Name: nameTok.lit}, nil
+				if id, ok := pattern.(*IdentExpr); ok && id.Name != "_" {
+					return &SomePatternExpr{At: pos, Name: id.Name}, nil
+				}
+				return &CallExpr{At: pos, Name: SomePatternCall, Args: []Expr{pattern}}, nil
 			}
 			if len(parts) >= 2 {
-				bindings, err := p.parseEnumPayloadPatternBindings()
+				payloadPos := p.cur.pos
+				if err := p.next(); err != nil {
+					return nil, err
+				}
+				if p.cur.typ == TokenRParen {
+					return nil, diagnosticErrorf(payloadPos, "enum payload pattern requires at least one binding")
+				}
+				items, err := p.parsePatternList(TokenRParen)
 				if err != nil {
 					return nil, err
 				}
+				typeName := strings.Join(parts[:len(parts)-1], ".")
+				caseName := parts[len(parts)-1]
+				bindings, simple, err := simplePatternBindings(items, pos)
+				if err != nil {
+					return nil, err
+				}
+				if !simple {
+					if base.Name == "" {
+						base = TypeRef{At: pos, Name: typeName}
+					}
+					return &CallExpr{
+						At: pos, Name: EnumPatternPrefix + caseName, TypeArgs: []TypeRef{base}, Args: items,
+					}, nil
+				}
 				return &EnumCasePatternExpr{
 					At:         pos,
-					TypeName:   strings.Join(parts[:len(parts)-1], "."),
-					CaseName:   parts[len(parts)-1],
+					TypeName:   typeName,
+					CaseName:   caseName,
 					Bindings:   bindings,
 					HasPayload: true,
 				}, nil
@@ -5889,53 +5982,6 @@ func (p *parser) parseMatchPattern() (Expr, error) {
 	default:
 		return nil, p.unexpected("match pattern")
 	}
-}
-
-func (p *parser) parseEnumPayloadPatternBindings() ([]string, error) {
-	payloadPos := p.cur.pos
-	if err := p.next(); err != nil {
-		return nil, err
-	}
-	if p.cur.typ == TokenRParen {
-		return nil, diagnosticErrorf(
-			payloadPos,
-			"enum payload pattern requires at least one binding",
-		)
-	}
-	var bindings []string
-	seenBindings := map[string]struct{}{}
-	for {
-		nameTok, err := p.expectPayloadBindingIdent("enum payload pattern binding")
-		if err != nil {
-			return nil, err
-		}
-		if _, exists := seenBindings[nameTok.lit]; exists {
-			return nil, diagnosticErrorf(
-				nameTok.pos,
-				"duplicate enum payload binding '%s'",
-				nameTok.lit,
-			)
-		}
-		seenBindings[nameTok.lit] = struct{}{}
-		bindings = append(bindings, nameTok.lit)
-		if p.cur.typ != TokenComma {
-			break
-		}
-		commaPos := p.cur.pos
-		if err := p.next(); err != nil {
-			return nil, err
-		}
-		if p.cur.typ == TokenRParen {
-			return nil, diagnosticErrorf(
-				commaPos,
-				"enum payload pattern does not allow a trailing comma",
-			)
-		}
-	}
-	if _, err := p.expect(TokenRParen); err != nil {
-		return nil, err
-	}
-	return bindings, nil
 }
 
 func (p *parser) expectPayloadBindingIdent(context string) (token, error) {
@@ -6279,6 +6325,10 @@ func (p *parser) parseImportItems() ([]string, error) {
 }
 
 func (p *parser) parsePathParts() ([]string, error) {
+	return p.parsePathPartsWithFields(false)
+}
+
+func (p *parser) parsePathPartsWithFields(fields bool) ([]string, error) {
 	first, err := p.expectPathPart()
 	if err != nil {
 		return nil, err
@@ -6288,7 +6338,11 @@ func (p *parser) parsePathParts() ([]string, error) {
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		partTok, err := p.expectPathPart()
+		next := p.expectPathPart
+		if fields {
+			next = p.expectFieldPathPart
+		}
+		partTok, err := next()
 		if err != nil {
 			return nil, err
 		}
@@ -6440,6 +6494,12 @@ func (p *parser) parseStructDeclWithRepr(
 			}
 			continue
 		}
+		fieldPublic := p.cur.typ == TokenPub
+		if fieldPublic {
+			if err := p.next(); err != nil {
+				return nil, err
+			}
+		}
 		fieldTok, err := p.expect(TokenIdent)
 		if err != nil {
 			return nil, err
@@ -6453,7 +6513,7 @@ func (p *parser) parseStructDeclWithRepr(
 		}
 		fields = append(
 			fields,
-			FieldDecl{At: fieldTok.pos, Name: fieldTok.lit, Type: typ},
+			FieldDecl{At: fieldTok.pos, Name: fieldTok.lit, Type: typ, Public: fieldPublic},
 		)
 		if p.cur.typ == TokenComma {
 			if err := p.next(); err != nil {
@@ -7120,7 +7180,7 @@ func (p *parser) parseStmt() (Stmt, error) {
 			return p.parseIslandStmt()
 		}
 		pos := p.cur.pos
-		parts, err := p.parsePathParts()
+		parts, err := p.parsePathPartsWithFields(true)
 		if err != nil {
 			return nil, err
 		}

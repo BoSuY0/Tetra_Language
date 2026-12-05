@@ -77,6 +77,12 @@ func TypeName(ref frontend.TypeRef, canonical CanonicalTypeFunc) string {
 		return name
 	}
 	switch ref.Kind {
+	case frontend.TypeRefTuple:
+		items := make([]string, 0, len(ref.TypeArgs))
+		for _, item := range ref.TypeArgs {
+			items = append(items, TypeName(item, canonical))
+		}
+		return "(" + strings.Join(items, ",") + ")"
 	case frontend.TypeRefDynamic:
 		if ref.Elem == nil {
 			return "dyn"

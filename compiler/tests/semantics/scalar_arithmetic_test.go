@@ -25,6 +25,10 @@ func TestRingBufferExample(t *testing.T) {
 	runCoreLanguageExample(t, "examples/generics/ring_buffer.tetra")
 }
 
+func TestCoreValuesExample(t *testing.T) {
+	runCoreLanguageExample(t, "examples/flow/core_values.tetra")
+}
+
 func runCoreLanguageExample(t *testing.T, example string) {
 	t.Helper()
 	root := filepath.Join("..", "..", "..")

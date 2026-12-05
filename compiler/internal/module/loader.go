@@ -315,6 +315,8 @@ func mergeModuleFragment(file, fragment *frontend.FileAST) {
 	file.Views = append(file.Views, fragment.Views...)
 	file.Actors = append(file.Actors, fragment.Actors...)
 	file.Protocols = append(file.Protocols, fragment.Protocols...)
+	file.TypeAliases = append(file.TypeAliases, fragment.TypeAliases...)
+	file.TargetGuards = append(file.TargetGuards, fragment.TargetGuards...)
 	file.Extensions = append(file.Extensions, fragment.Extensions...)
 	file.Impls = append(file.Impls, fragment.Impls...)
 	file.Globals = append(file.Globals, fragment.Globals...)

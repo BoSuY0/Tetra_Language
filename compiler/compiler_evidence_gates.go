@@ -9486,8 +9486,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				[]string{
 					"protocol-bound generics are validated statically during monomorphization",
 					"no runtime generic values are introduced",
-					("generic-bound requirement calls remain unsupported until a " +
-						"report-visible dispatch model exists"),
+					"generic-bound requirement calls specialize to a checked concrete method",
 				},
 				[]string{
 					protocolTraitProtocolBoundGenericWitnessID,
@@ -9502,9 +9501,8 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				[]string{
 					("P22.2 decision is keep_static_conformance_only: runtime " +
 						"existential ABI is not designed in this slice."),
-					("Runtime boundary witness records protocol runtime value " +
-						"rejection with unknown type 'Drawable' because protocols " +
-						"are not value types in the current checker."),
+					("Runtime boundary witness records unknown type 'Drawable' " +
+						"because bare protocol names are not types of values."),
 					("docs/spec/core/current_supported_surface.md keeps runtime " +
 						"protocol values outside the current v0.4.0 support claim."),
 				},
@@ -9514,7 +9512,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 					"go test ./compiler -run 'P22ProtocolTrait|ValidateP22ProtocolTrait'",
 				},
 				[]string{
-					"runtime protocol values remain unsupported",
+					"runtime protocol values remain unsupported within the historical P22.2 decision",
 					("runtime existential promotion requires future ABI, lifetime," +
 						" ownership, diagnostics, docs, and report evidence"),
 					"not promoted in P22.2",
@@ -9528,23 +9526,20 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				protocolTraitObjectDecisionKeepStaticOnly,
 				[]string{
 					"Dynamic dispatch must be explicit and report-visible before promotion.",
-					("Runtime boundary witness records generic-bound requirement " +
-						"call rejection rather than lowering through witness-table " +
-						"dispatch."),
-					("FeatureRegistry language.protocol-bound-generics-static " +
-						"says calling protocol requirements through generic bounds, " +
-						"witness tables, trait objects, runtime protocol values, and " +
-						"dynamic dispatch remain unsupported."),
+					("Runtime boundary witness rejects a generic requirement call " +
+						"when its concrete type lacks the required impl."),
+					("The static witness specializes a valid requirement call before lowering. " +
+						"This report records the v0.4.0 decision, before explicit dyn values."),
 				},
 				[]string{
 					("go test ./compiler/tests/semantics -run " +
-						"'GenericFunctionProtocolBoundRequirementCallUnsupported'"),
+						"'GenericFunctionProtocolBoundRequirementCallMonomorphizes'"),
 					"go test ./compiler -run 'P22ProtocolTrait|ValidateP22ProtocolTrait'",
 				},
 				[]string{
 					"dynamic dispatch must be explicit and report-visible",
-					"dynamic dispatch is not promoted",
-					"generic-bound requirement calls remain diagnostics",
+					"dynamic dispatch is not promoted in the P22.2 evidence",
+					"generic-bound requirement calls need an explicit impl",
 				},
 				[]string{
 					protocolTraitRuntimeBoundaryWitnessID,
@@ -9588,7 +9583,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				"not_promoted",
 				protocolTraitObjectDecisionKeepStaticOnly,
 				[]string{
-					"No current lowering path emits witness tables for protocol values.",
+					"The checked static specialization does not emit a table.",
 					"Current specialization rows mention witness tables only as non-claims and future boundaries.",
 					("Future witness tables require future ABI evidence, " +
 						"lifetime/ownership rules, generated metadata, diagnostics, " +
@@ -9599,7 +9594,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 					"go test ./compiler -run 'P22ProtocolTrait|ValidateP22ProtocolTrait'",
 				},
 				[]string{
-					"witness tables are not emitted",
+					"witness tables are not emitted by this static witness",
 					"witness-table promotion is forbidden without future ABI evidence",
 					"conformance-table lookup is not promoted",
 				},
@@ -9612,8 +9607,7 @@ func BuildP22ProtocolTraitObjectDecision() (ProtocolTraitObjectDecisionReport, e
 				protocolTraitObjectDecisionKeepStaticOnly,
 				[]string{
 					"Trait objects are not promoted by P22.2.",
-					("Runtime existential values are not value types in the " +
-						"current checker and remain a future design question."),
+					"The historical P22.2 profile did not define an erased runtime value.",
 					("P22.0 feature surface audit routes protocol/trait-object " +
 						"runtime values to P22.2 and P22.2 keeps them out of the " +
 						"current branch without same-branch ABI/lifetime evidence."),
@@ -10012,7 +10006,7 @@ extension Vec2:
 impl Vec2: Echoable
 
 func id<T: Echoable>(x: T) -> T:
-    return x
+    return T.echo(x)
 
 func main() -> Int:
     let v: Vec2 = Vec2(x: 42)
@@ -10042,7 +10036,9 @@ func main() -> Int:
 	}
 	sig, ok := checked.FuncSigs["id__T_Vec2"]
 	main, hasMain := p222FindIRFunc(lowered, "main")
-	loweredDirectCall := hasMain && p222HasIRCall(main, "id__T_Vec2")
+	concrete, hasConcrete := p222FindIRFunc(lowered, "id__T_Vec2")
+	loweredDirectCall := hasMain && p222HasIRCall(main, "id__T_Vec2") &&
+		hasConcrete && p222HasIRCall(concrete, "Vec2.echo")
 	return ProtocolTraitObjectWitness{
 		ID:                       protocolTraitProtocolBoundGenericWitnessID,
 		Kind:                     "static_protocol_bound_generics",
@@ -10085,8 +10081,6 @@ protocol Echoable:
 extension Vec2:
     func echo(self: Vec2) -> Vec2:
         return self
-
-impl Vec2: Echoable
 
 func echoThroughBound<T: Echoable>(x: T) -> T:
     return T.echo(x)
@@ -10270,7 +10264,7 @@ func validateP22ProtocolRuntimeBoundaryWitness(
 	) ||
 		!strings.Contains(
 			witness.GenericRequirementCallDiagnostic,
-			"not supported in this MVP",
+			"does not satisfy bound 'Echoable'",
 		) {
 		return fmt.Errorf(
 			"protocol trait-object decision: runtime boundary witness drift: %#v",

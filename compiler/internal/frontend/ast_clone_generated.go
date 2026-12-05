@@ -11,6 +11,8 @@ func cloneFileAST(value FileAST) FileAST {
 	value.Views = cloneSyntaxPointers(value.Views, cloneViewDecl)
 	value.Actors = cloneSyntaxPointers(value.Actors, cloneActorDecl)
 	value.Protocols = cloneSyntaxPointers(value.Protocols, cloneProtocolDecl)
+	value.TypeAliases = cloneSyntaxPointers(value.TypeAliases, cloneTypeAliasDecl)
+	value.TargetGuards = cloneSyntaxValues(value.TargetGuards)
 	value.Extensions = cloneSyntaxPointers(value.Extensions, cloneExtensionDecl)
 	value.Impls = cloneSyntaxPointers(value.Impls, cloneImplDecl)
 	value.Globals = cloneSyntaxPointers(value.Globals, cloneGlobalDecl)
@@ -65,6 +67,11 @@ func cloneActorDecl(value ActorDecl) ActorDecl {
 func cloneProtocolDecl(value ProtocolDecl) ProtocolDecl {
 	value.Requirements = cloneSyntaxSlice(value.Requirements, cloneFuncSigDecl)
 	value.AssociatedTypes = cloneSyntaxSlice(value.AssociatedTypes, cloneAssociatedTypeDecl)
+	return value
+}
+
+func cloneTypeAliasDecl(value TypeAliasDecl) TypeAliasDecl {
+	value.Type = cloneTypeRef(value.Type)
 	return value
 }
 

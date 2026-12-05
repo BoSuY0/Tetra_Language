@@ -3196,7 +3196,7 @@ impl Vec2: Drawable
 			want: "return type differs",
 		},
 		{
-			name: "generic bound requirement call unsupported",
+			name: "bare protocol name is not a callable receiver",
 			src: `
 struct Vec2:
     x: Int

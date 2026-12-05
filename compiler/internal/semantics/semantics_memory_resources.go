@@ -493,6 +493,10 @@ func configureClosureCaptures(
 		return nil
 	}
 	captures := make([]frontend.ClosureCapture, 0, len(capturePositions))
+	scoped := writesCapturedLocal(closure, capturePositions)
+	if scoped && (boundary != callableBoundaryLocal || closure.Decl.Async || closure.Decl.HasThrows) {
+		return lifetimeDiagnosticf(closure.At, "mutable captures require a local synchronous closure")
+	}
 	captureParamSlots := 0
 	type unsupportedCapture struct {
 		pos      frontend.Position
@@ -511,7 +515,7 @@ func configureClosureCaptures(
 				name,
 			)
 		}
-		if info.Mutable && !allowMutableValueCaptures {
+		if info.Mutable && !allowMutableValueCaptures && !scoped {
 			return lifetimeDiagnosticf(
 				pos,
 				"closure capture '%s' is mutable; %s",
@@ -547,13 +551,17 @@ func configureClosureCaptures(
 				Mutable: info.Mutable,
 			},
 		)
+		ownership := ""
+		if scoped && info.Mutable {
+			ownership = "inout"
+		}
 		closure.Decl.Params = append(
 			closure.Decl.Params,
-			frontend.ParamDecl{At: pos, Name: name, Type: typeRef},
+			frontend.ParamDecl{At: pos, Name: name, Type: typeRef, Ownership: ownership},
 		)
 		sig.ParamNames = append(sig.ParamNames, name)
 		sig.ParamTypes = append(sig.ParamTypes, info.TypeName)
-		sig.ParamOwnership = append(sig.ParamOwnership, "")
+		sig.ParamOwnership = append(sig.ParamOwnership, ownership)
 		extendFunctionParamMetadataForCapture(&sig)
 		captureParamSlots += info.SlotCount
 	}
@@ -1509,6 +1517,8 @@ type ownershipJoinConflict struct {
 
 type scopeInfo struct {
 	nominalOptionalRootV4 *frontend.LetStmt
+	returnType            string
+	throwType             string
 
 	localScopes     map[string]int
 	localScopeSets  map[string]map[int]struct{}

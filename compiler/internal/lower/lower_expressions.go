@@ -92,6 +92,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
+		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
+			return e.ResolvedType, nil
+		}
 		if _, raw := semantics.RawPointerOperation(e.Name); raw ||
 			e.Name == frontend.CastCall || frontend.IsLayoutQuery(e.Name) {
 			return e.ResolvedType, nil
@@ -1085,6 +1088,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		info, ok := l.locals[e.Name]
 		if !ok {
 			if g, ok := l.globals[e.Name]; ok {
+				if g.ConstantTable != nil {
+					return l.lowerConstantTable(g, e.At), nil
+				}
 				if g.FunctionTypeValue && g.FunctionValue != "" {
 					if g.Mutable {
 						l.emitGlobalFunctionValueInitIfNeeded(g, e.At)
@@ -1200,6 +1206,15 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		if target.Global {
 			if g, ok := l.globals[target.Name]; ok {
+				if g.ConstantTable != nil {
+					if e.Field == "len" {
+						l.emitScalarLiteral("i32", uint64(g.ConstantTable.Count), e.At)
+						return 1, nil
+					}
+					l.lowerConstantTable(g, e.At)
+					l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: e.At})
+					return 1, nil
+				}
 				if g.TypeName == "str" && g.HasStringLiteralInit {
 					if !l.preparedStringFields[target.Name] {
 						l.emitGlobalStringLiteralInitIfNeeded(g, e.At)
@@ -1227,9 +1242,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		baseSlots, err := l.lowerExpr(e.Base)
-		if err != nil {
-			return 0, err
+		baseSlots := 2
+		if !l.lowerConstantTableIndexBase(e.Base) {
+			baseSlots, err = l.lowerExpr(e.Base)
+			if err != nil {
+				return 0, err
+			}
 		}
 		if baseSlots != 2 {
 			return 0, fmt.Errorf("%s: index base slot mismatch", frontend.FormatPos(e.At))
@@ -1240,6 +1258,13 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		if idxSlots != 1 {
 			return 0, fmt.Errorf("%s: index must be i32", frontend.FormatPos(e.At))
+		}
+		if l.typedScalarIndex(elemType) {
+			address, err := l.typedIndexAddress(elemType, e.At)
+			if err != nil {
+				return 0, err
+			}
+			return 1, l.loadFromRaw(elemType, address, 0, e.At)
 		}
 		if handled, slots, err := l.lowerCollectionEnumIndexV8(e, elemType); handled || err != nil {
 			return slots, err
@@ -1513,6 +1538,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return l.lowerAwaitCallV1(call)
 	case *frontend.CallExpr:
+		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
+			return l.lowerAggregateLiteral(e)
+		}
 		if e.Name == frontend.CastCall {
 			return l.lowerScalarCast(e)
 		}
@@ -5787,6 +5815,14 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 		}
 		nextLabel := l.newLabel()
 		guardFailLabels[i] = nextLabel
+		if frontend.RichPattern(c.Pattern) {
+			if err := l.emitRichPattern(c.Pattern, info, nextLabel); err != nil {
+				return 0, err
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: caseLabels[i], Pos: c.At})
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: nextLabel, Pos: c.At})
+			continue
+		}
 		if scrutTypeOK && scrutTypeInfo.Kind == semantics.TypeOptional {
 			if _, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
 				l.emit(

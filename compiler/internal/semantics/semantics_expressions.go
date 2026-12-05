@@ -178,6 +178,9 @@ func checkExprWithEffects(
 			return "", regionNone, err
 		}
 		info, ok := locals[e.Name]
+		if info.ScopedClosure {
+			return "", regionNone, scopedClosureEscape(e.At, e.Name)
+		}
 		if !ok {
 			if g, ok := globals[e.Name]; ok {
 				if analysis != nil && g.Mutable {
@@ -332,6 +335,17 @@ func checkExprWithEffects(
 		}
 		if info := types[baseType]; info != nil && info.Kind == TypeUnion && !state.inUnsafe() {
 			return "", regionNone, effectDiagnosticf(e.At, "union field access requires an unsafe block")
+		}
+		if err := checkFieldVisible(types[baseType], e.Field, module, e.At); err != nil {
+			return "", regionNone, err
+		}
+		if pathOK {
+			inferBase := func(expr frontend.Expr) (string, error) {
+				return inferExprTypeForDecl(expr, locals, globals, funcs, types, module, imports)
+			}
+			if err := checkFieldPathVisibility(e.Base, types, module, inferBase); err != nil {
+				return "", regionNone, err
+			}
 		}
 		if !pathOK {
 			baseInfo := types[baseType]
@@ -799,6 +813,9 @@ func checkExprWithEffects(
 				)
 			}
 			field := e.Fields[0]
+			if err := checkFieldVisible(info, field.Name, module, field.At); err != nil {
+				return "", regionNone, err
+			}
 			member, ok := info.FieldMap[field.Name]
 			if !ok {
 				return "", regionNone, fmt.Errorf(
@@ -822,6 +839,9 @@ func checkExprWithEffects(
 		}
 		seen := make(map[string]frontend.StructFieldInit, len(e.Fields))
 		for _, field := range e.Fields {
+			if err := checkFieldVisible(info, field.Name, module, field.At); err != nil {
+				return "", regionNone, err
+			}
 			if _, exists := info.FieldMap[field.Name]; !exists {
 				return "", regionNone, fmt.Errorf(
 					"%s: unknown field '%s'",
@@ -868,6 +888,7 @@ func checkExprWithEffects(
 				}
 				continue
 			}
+			applyTypeExpectation(init.Value, field.TypeName)
 			valType, valRegion, err := checkExprWithEffects(
 				init.Value,
 				locals,
@@ -962,6 +983,9 @@ func checkExprWithEffects(
 		result, err := scalarUnaryType(e.Op, xtype, e.At)
 		return result, regionNone, err
 	case *frontend.BinaryExpr:
+		hintBinaryOperands(e, func(expr frontend.Expr) (string, error) {
+			return inferExprTypeForDecl(expr, locals, globals, funcs, types, module, imports)
+		})
 		// The first scan keeps the pinned refusal order. A failure is final
 		// only when the scan still fails after the operands are checked, so a
 		// call argument the v2 lane names as a consume temporary is registered.
@@ -1121,14 +1145,8 @@ func checkMatchExpr(
 		return "", err
 	}
 	scrutInfo, scrutInfoOK := types[scrutType]
-	if !isInt32Like(scrutType) {
-		if !scrutInfoOK ||
-			(scrutInfo.Kind != TypeEnum && scrutInfo.Kind != TypeOptional) {
-			return "", fmt.Errorf(
-				"%s: match value must be enum or i32/u8",
-				frontend.FormatPos(e.At),
-			)
-		}
+	if !matchValueTypeAllowed(scrutType, types) {
+		return "", fmt.Errorf("%s: match value must be enum or i32/u8", frontend.FormatPos(e.At))
 	}
 	if e.ResultType == "" {
 		resultType, err := inferMatchExprType(
@@ -1243,6 +1261,10 @@ func checkMatchExpr(
 		restoreFlow(state, beforeFlow)
 		if c.Default {
 			seenDefault = true
+		} else if frontend.RichPattern(c.Pattern) {
+			if _, err := richPatternBindings(c.Pattern, scrutType, types, module, imports); err != nil {
+				return "", err
+			}
 		} else {
 			patType := ""
 			if some, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
@@ -3536,6 +3558,14 @@ func checkCallExprWithEffects(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) (string, int, error) {
+	if err := rewriteScopedClosureCall(e, locals, funcs, state); err != nil {
+		return "", regionNone, err
+	}
+	for _, arg := range e.Args {
+		if id, ok := arg.(*frontend.IdentExpr); ok && locals[id.Name].ScopedClosure {
+			return "", regionNone, scopedClosureEscape(id.At, id.Name)
+		}
+	}
 	if frontend.IsLayoutQuery(e.Name) {
 		name, _, err := ResolveLayoutQuery(e, types, module, imports)
 		if err == nil {
@@ -3549,6 +3579,19 @@ func checkCallExprWithEffects(
 			arg, locals, globals, funcs, types, module, imports, state, effects, analysis,
 		)
 		return name, err
+	}
+	if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
+		if e.Name == frontend.ArrayLiteralCall && len(e.Args) != 0 {
+			if caller, ok := currentCallerSignature(effects, funcs); ok {
+				allocation := FuncSig{Effects: []string{"alloc"}}
+				err := validateCallAgainstSemanticClauseTarget(caller, allocation, "array literal", e.At)
+				if err != nil {
+					return "", regionNone, err
+				}
+			}
+		}
+		name, err := inferAggregateLiteral(e, types, scalarCheck)
+		return name, regionNone, err
 	}
 	if e.Name == frontend.CastCall {
 		operandType, operandRegion := "", regionNone
@@ -5008,6 +5051,7 @@ func checkCallExprWithEffects(
 			}
 			argType = callbackType
 		} else {
+			applyTypeExpectation(arg, sig.ParamTypes[i])
 			var err error
 			argType, argRegion, err = checkExprWithEffects(
 				arg,
@@ -8488,6 +8532,9 @@ func checkStructConstructorCallWithEffects(
 				field.Name,
 			)
 		}
+		if err := checkFieldVisible(info, field.Name, module, arg.Pos()); err != nil {
+			return "", regionNone, true, err
+		}
 		if field.FunctionTypeValue {
 			markMutableFunctionTypedGlobalSource(arg, globals, analysis)
 			if _, err := validateFunctionTypeStructFieldBinding(
@@ -8507,6 +8554,7 @@ func checkStructConstructorCallWithEffects(
 			orderedLabels = append(orderedLabels, field.Name)
 			continue
 		}
+		applyTypeExpectation(arg, field.TypeName)
 		valType, valRegion, err := checkExprWithEffects(
 			arg,
 			locals,
@@ -12356,6 +12404,7 @@ func (ctx *genericStructContext) finalize(world *module.World) {
 }
 
 type genericStructContext struct {
+	aliases        *typeAliases
 	templates      map[string]genericAggregateDef
 	created        map[string]*frontend.StructDecl
 	createdByFile  map[*frontend.FileAST]map[string]*frontend.StructDecl
@@ -12380,7 +12429,33 @@ func (ctx *genericStructContext) rewriteTypeRef(
 	if ref == nil {
 		return nil
 	}
+	if ctx.aliases != nil {
+		if value, ok, err := ctx.aliases.lookup(ref, module, imports); ok || err != nil {
+			*ref = value
+			return err
+		}
+		for _, child := range []*frontend.TypeRef{ref.Elem, ref.Return, ref.Throws} {
+			if err := ctx.rewriteTypeRef(child, module, imports); err != nil {
+				return err
+			}
+		}
+		for _, list := range [][]frontend.TypeRef{ref.TypeArgs, ref.Params} {
+			for index := range list {
+				if err := ctx.rewriteTypeRef(&list[index], module, imports); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 	switch ref.Kind {
+	case frontend.TypeRefTuple:
+		for index := range ref.TypeArgs {
+			if err := ctx.rewriteTypeRef(&ref.TypeArgs[index], module, imports); err != nil {
+				return err
+			}
+		}
+		return nil
 	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
 		frontend.TypeRefRawPointer, frontend.TypeRefDynamic:
 		return ctx.rewriteTypeRef(ref.Elem, module, imports)
@@ -12666,6 +12741,11 @@ func (ctx *genericStructContext) rewriteExpr(
 	}
 	switch e := expr.(type) {
 	case *frontend.EnumCasePatternExpr:
+		if ctx.aliases != nil {
+			name, err := ctx.aliases.rewritePath(e.TypeName, e.At, module, imports)
+			e.TypeName = name
+			return err
+		}
 		return ctx.rewriteEnumPatternType(&e.TypeName, e.At, module, imports)
 	case *frontend.BinaryExpr:
 		if err := ctx.rewriteExpr(e.Left, module, imports); err != nil {
@@ -12711,7 +12791,13 @@ func (ctx *genericStructContext) rewriteExpr(
 		}
 		return nil
 	case *frontend.CallExpr:
-		if strings.HasPrefix(e.Name, frontend.TypeMemberCall) {
+		if ctx.aliases != nil {
+			name, err := ctx.aliases.rewritePath(e.Name, e.At, module, imports)
+			if err != nil {
+				return err
+			}
+			e.Name = name
+		} else if strings.HasPrefix(e.Name, frontend.TypeMemberCall) {
 			if err := ctx.rewriteTypeMember(e, module, imports); err != nil {
 				return err
 			}
@@ -12739,7 +12825,13 @@ func (ctx *genericStructContext) rewriteExpr(
 		return nil
 	case *frontend.FieldAccessExpr:
 		if name, ok := e.Base.(*frontend.IdentExpr); ok {
-			if err := ctx.rewriteEnumPatternType(&name.Name, name.At, module, imports); err != nil {
+			if ctx.aliases != nil {
+				canonical, err := ctx.aliases.rewritePath(name.Name, name.At, module, imports)
+				if err != nil {
+					return err
+				}
+				name.Name = canonical
+			} else if err := ctx.rewriteEnumPatternType(&name.Name, name.At, module, imports); err != nil {
 				return err
 			}
 		}

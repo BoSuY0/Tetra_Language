@@ -5689,6 +5689,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.cleanupIslands = l.cleanupIslands[:cleanupIndex]
 		l.cleanupIslandSliceLocals = l.cleanupIslandSliceLocals[:len(l.cleanupIslandSliceLocals)-1]
 	case *frontend.LetStmt:
+		if l.locals[s.Name].ScopedClosure {
+			return nil
+		}
 		if handled, err := l.emitCollectionEnumLocalV7(s); handled {
 			return err
 		}
@@ -5867,12 +5870,20 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if idxSlots != 1 {
 				return fmt.Errorf("%s: index must be i32", frontend.FormatPos(idx.At))
 			}
-			valSlots, err := l.lowerExpr(s.Value)
+			valSlots, err := l.lowerExprAs(s.Value, elemType)
 			if err != nil {
 				return err
 			}
 			if valSlots != 1 {
 				return fmt.Errorf("%s: index assignment expects single-slot value", frontend.FormatPos(s.At))
+			}
+			if l.typedScalarIndex(elemType) {
+				value := l.saveStorageValue(elemType, 1, s.At)
+				address, err := l.typedIndexAddress(elemType, s.At)
+				if err != nil {
+					return err
+				}
+				return l.storeToRaw(elemType, address, 0, value, s.At)
 			}
 			targetKind, ok := lowerIndexStoreKind(elemType, l.types)
 			if !ok {
@@ -6583,6 +6594,14 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			}
 			nextLabel := l.newLabel()
 			guardFailLabels[i] = nextLabel
+			if frontend.RichPattern(c.Pattern) {
+				if err := l.emitRichPattern(c.Pattern, info, nextLabel); err != nil {
+					return err
+				}
+				l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: caseLabels[i], Pos: c.At})
+				l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: nextLabel, Pos: c.At})
+				continue
+			}
 			if scrutTypeOK && scrutTypeInfo.Kind == semantics.TypeOptional {
 				if _, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
 					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base + info.SlotCount - 1, Pos: c.At})

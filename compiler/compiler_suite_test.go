@@ -21250,8 +21250,13 @@ func TestP22ProtocolTraitObjectDecisionKeepsStaticFastPath(t *testing.T) {
 	if boundary.ID == "" {
 		t.Fatalf("missing runtime boundary witness: %#v", report.Witnesses)
 	}
-	if !strings.Contains(boundary.RuntimeProtocolValueDiagnostic, "unknown type 'Drawable'") ||
-		!strings.Contains(boundary.GenericRequirementCallDiagnostic, "not supported in this MVP") {
+	validRuntimeDiagnostic := strings.Contains(
+		boundary.RuntimeProtocolValueDiagnostic, "unknown type 'Drawable'",
+	)
+	validBoundDiagnostic := strings.Contains(
+		boundary.GenericRequirementCallDiagnostic, "does not satisfy bound 'Echoable'",
+	)
+	if !validRuntimeDiagnostic || !validBoundDiagnostic {
 		t.Fatalf(
 			"runtime boundary witness = %#v, want runtime value and generic-bound call diagnostics",
 			boundary,

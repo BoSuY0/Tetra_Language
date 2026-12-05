@@ -25,7 +25,7 @@ type StorageField struct {
 	SlotOffset int
 }
 
-func setScalarLayouts(types map[string]*TypeInfo, opt CheckOptions) error {
+func semanticTarget(opt CheckOptions) (target.Target, error) {
 	triple := opt.TargetTriple
 	if triple == "" {
 		triple = "linux-x64"
@@ -33,7 +33,11 @@ func setScalarLayouts(types map[string]*TypeInfo, opt CheckOptions) error {
 			triple = "linux-x86"
 		}
 	}
-	tgt, err := target.Parse(triple)
+	return target.Parse(triple)
+}
+
+func setScalarLayouts(types map[string]*TypeInfo, opt CheckOptions) error {
+	tgt, err := semanticTarget(opt)
 	if err != nil {
 		return err
 	}
@@ -321,6 +325,9 @@ func ResolveLayoutQuery(
 	case "offsetof":
 		if len(call.Args) == 1 {
 			if field, ok := call.Args[0].(*frontend.IdentExpr); ok {
+				if err := checkFieldVisible(info, field.Name, module, field.At); err != nil {
+					return "", 0, err
+				}
 				for _, candidate := range layout.Fields {
 					if candidate.Name == field.Name {
 						return name, uint64(candidate.ByteOffset), nil

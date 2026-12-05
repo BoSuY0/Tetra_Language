@@ -85,12 +85,30 @@ func groupedTypeSpellingV4(ref TypeRef) string {
 }
 
 func (p *parser) parseGroupedTypeRefV4() (TypeRef, error) {
+	at := p.cur.pos
 	if _, err := p.expect(TokenLParen); err != nil {
 		return TypeRef{}, err
 	}
 	ref, err := p.parseTypeRef()
 	if err != nil {
 		return TypeRef{}, err
+	}
+	if p.cur.typ == TokenComma {
+		items := []TypeRef{ref}
+		for p.cur.typ == TokenComma {
+			if err := p.next(); err != nil {
+				return TypeRef{}, err
+			}
+			if p.cur.typ == TokenRParen {
+				break
+			}
+			item, err := p.parseTypeRef()
+			if err != nil {
+				return TypeRef{}, err
+			}
+			items = append(items, item)
+		}
+		ref = TypeRef{At: at, Kind: TypeRefTuple, TypeArgs: items}
 	}
 	if _, err := p.expect(TokenRParen); err != nil {
 		return TypeRef{}, err

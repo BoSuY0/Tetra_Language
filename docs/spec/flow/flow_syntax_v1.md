@@ -748,12 +748,42 @@ func id<T>(x: T) -> T:
     return x
 ```
 
-The v1 generics MVP parses, validates, formats, documents, and statically monomorphizes generic
-function calls with inferred value arguments across modules. Generated specialization names are
-deterministic and encode fully qualified type names to avoid collisions. No runtime generic value
-model, metadata-driven specialization, or dynamic dispatch behavior is introduced. Higher-ranked
-generics, explicit type arguments, generic structs, full protocol-bound generic dispatch, and
-specialization optimization remain post-v1.
+The compiler specializes generic functions and aggregate types before code generation.
+It infers type arguments from values or accepts them explicitly. Generic extensions,
+protocol bounds, associated types, and default methods use concrete specializations.
+Specialization names encode fully qualified types. Higher-ranked generics remain outside
+this profile.
+
+### Inferred values and target declarations
+
+Write `typealias ByteCount = usize` to give a type another name. A type alias
+does not change the layout or create a distinct type. An annotation, parameter,
+or return type can give a type to an unsuffixed literal. Without an expected
+type, an integer defaults to `i32` and a floating-point literal to `f64`.
+
+Write `(Int, f32)` for a tuple type and `(3, 1.5f32)` for a tuple value.
+Read its fields with `.0` and `.1`. Write `[1, 2, 3]` for an array. A
+slice annotation such as `let values: []Int = [1, 2, 3]` gives the same
+syntax a slice type. A global `const` table evaluates its elements at compile
+time. A direct index reads the table without allocating.
+
+In a struct that declares any `pub` field, the unmarked fields are private
+to the module. Structs without field marks keep the existing field visibility.
+
+A pattern can test a nested payload, a string, a range, or alternatives
+separated by `|`. Use `..<` for an exclusive upper bound and `..=` for an
+inclusive upper bound. Each alternative must bind the same names and types.
+Use `_` to ignore a value or cover the remaining cases.
+
+A local synchronous closure can write a captured variable while the variable
+is in scope. Bind the closure with `let` and call it
+directly. It cannot be returned, stored in an aggregate, or sent to another
+function.
+
+Place `@cfg(target_os = "linux", target_arch = "x86_64")` before a declaration
+to compile it only for that target. Separate keys with commas to require all
+of them. The `freestanding` key selects the web WASM target, which has no
+hosted OS ABI.
 
 Unsafe and scoped islands:
 
@@ -934,16 +964,8 @@ Language `capsule` declarations are distinct from Eco project packaging files (`
 `Tetra.capsule`). The former is source-language metadata; the latter is project/package manifest
 metadata.
 
-Advanced payload pattern forms beyond the promoted positional enum payload slice, richer ADT
-constructors/destructuring, exhaustive integer match checking, collection `for` exhaustiveness
-improvements, Callable Level 2 captured-closure semantics, full first-class function-value/callable
-matrix, effect polymorphism/inference, protocol-bound generic dispatch, implicit receiver-call
-syntax, distributed actors, and structured concurrency are planned for later releases.
-
-These boundaries are negative release guarantees, not undocumented extension points. In v1.0
-planning, richer ADT constructors/destructuring, nested payload patterns, captured closure
-movement, and broad first-class function-value storage must fail with explicit diagnostics until a
-future plan promotes them with code, docs, tests, and release evidence.
+Exhaustive integer match checking, effect polymorphism, and arbitrary escape of
+closures with mutable captures remain outside this profile.
 
 ### Dynamic protocol values and scope cleanup
 

@@ -8,6 +8,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/scalar"
 	semanticsexpressions "tetra_language/compiler/internal/semantics/expressions"
 	"tetra_language/compiler/internal/semantics/model"
 	semanticsworld "tetra_language/compiler/internal/semantics/world"
@@ -2835,6 +2836,7 @@ func inferExprTypeForDecl(
 		}
 		return scalarUnaryType(e.Op, operand, e.At)
 	case *frontend.BinaryExpr:
+		hintBinaryOperands(e, infer)
 		left, err := infer(e.Left)
 		if err != nil {
 			return "", err
@@ -2852,13 +2854,14 @@ func inferExprTypeForDecl(
 			frontend.TokenStar,
 			frontend.TokenSlash,
 			frontend.TokenPercent:
-			if distinctSourceScalarWidthV1(left) {
-				return left, nil
-			}
 			if left == "str" && right == "str" && e.Op == frontend.TokenPlus {
 				return "str", nil
 			}
-			return "i32", nil // Existing narrow-integer arithmetic promotes to Int.
+			if name := inferredArithmeticType(left, right); name != "" {
+				return name, nil
+			}
+			return "", fmt.Errorf("%s: cannot infer arithmetic result from '%s' and '%s'",
+				frontend.FormatPos(e.At), left, right)
 		case frontend.TokenEqEq,
 			frontend.TokenBangEq,
 			frontend.TokenLess,
@@ -2924,6 +2927,9 @@ func inferExprTypeForDecl(
 		}
 		return resolved, nil
 	case *frontend.CallExpr:
+		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
+			return inferAggregateLiteral(e, types, infer)
+		}
 		if e.Name == frontend.CastCall {
 			return checkScalarCast(e, types, module, imports, infer)
 		}
@@ -3706,6 +3712,16 @@ func resolveTypeName(
 		return "", fmt.Errorf("missing type")
 	}
 	switch ref.Kind {
+	case frontend.TypeRefTuple:
+		items := make([]string, len(ref.TypeArgs))
+		for index := range ref.TypeArgs {
+			var err error
+			items[index], err = resolveTypeName(&ref.TypeArgs[index], module, imports)
+			if err != nil {
+				return "", err
+			}
+		}
+		return tupleTypeName(items), nil
 	case frontend.TypeRefDynamic:
 		protocol, err := resolveTypeName(ref.Elem, module, imports)
 		if err != nil {
@@ -3772,6 +3788,12 @@ func resolveTypeName(
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
 		}
 		if _, dynamic := strings.CutPrefix(ref.Name, dynamicTypePrefix); dynamic {
+			return ref.Name, nil
+		}
+		if _, tuple := tupleElements(ref.Name); tuple {
+			return ref.Name, nil
+		}
+		if _, _, collection := literalArrayElem(ref.Name); collection {
 			return ref.Name, nil
 		}
 		if ref.Name == dropProtocolName {
@@ -5927,6 +5949,11 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	if info, ok := types[name]; ok {
 		return info, nil
 	}
+	if info, handled, err := installTuple(name, types, func(elem string) (*TypeInfo, error) {
+		return ensureTypeInfo(elem, types)
+	}); handled {
+		return info, err
+	}
 	if info, ok := installRawPointerType(name, types); ok {
 		return info, nil
 	}
@@ -6393,6 +6420,9 @@ func isSupportedArrayElemType(name string, types map[string]*TypeInfo) bool {
 func isSupportedCollectionElemType(info *TypeInfo) bool {
 	if info == nil {
 		return false
+	}
+	if ScalarKind(info.Name, nil) != scalar.Invalid {
+		return true
 	}
 	switch info.Name {
 	case "i32", "u8", "u16", "c_int", "c_uint", "bool",

@@ -2113,7 +2113,7 @@ func TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries(t *testing.T) {
 		"visibility diagnostics",
 		"calling protocol requirements through generic bounds",
 		"witness tables",
-		"dynamic dispatch remain unsupported",
+		"to a concrete call",
 	} {
 		if !strings.Contains(
 			protocolBoundGenerics.Scope+" "+protocolBoundGenerics.Stability,

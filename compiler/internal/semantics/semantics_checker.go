@@ -79,18 +79,20 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 		return nil, fmt.Errorf("no program provided")
 	}
 	file := &frontend.FileAST{
-		Module:     "",
-		Capsules:   prog.Capsules,
-		Enums:      prog.Enums,
-		Structs:    prog.Structs,
-		States:     prog.States,
-		Views:      prog.Views,
-		Actors:     prog.Actors,
-		Protocols:  prog.Protocols,
-		Extensions: prog.Extensions,
-		Impls:      prog.Impls,
-		Funcs:      prog.Funcs,
-		Tests:      prog.Tests,
+		Module:       "",
+		Capsules:     prog.Capsules,
+		Enums:        prog.Enums,
+		Structs:      prog.Structs,
+		States:       prog.States,
+		Views:        prog.Views,
+		Actors:       prog.Actors,
+		Protocols:    prog.Protocols,
+		TypeAliases:  prog.TypeAliases,
+		TargetGuards: prog.TargetGuards,
+		Extensions:   prog.Extensions,
+		Impls:        prog.Impls,
+		Funcs:        prog.Funcs,
+		Tests:        prog.Tests,
 	}
 	world := &module.World{
 		EntryModule: "",
@@ -144,6 +146,14 @@ func CheckWorld(world *module.World) (*CheckedProgram, error) {
 func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, error) {
 	if world == nil || len(world.Files) == 0 {
 		return nil, fmt.Errorf("no functions found")
+	}
+	activeWorld, err := selectTargetDeclarations(world, opt)
+	if err != nil {
+		return nil, err
+	}
+	world = activeWorld
+	if err := prepareTypeAliases(world); err != nil {
+		return nil, err
 	}
 	var collectionFieldScope collectionFieldScopeV1
 	if opt.PlanCollectionFieldResultsV1 && opt.RequireMain &&
@@ -424,6 +434,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		if info, ok := installRawPointerType(name, types); ok {
 			return info, nil
 		}
+		if info, handled, err := installTuple(name, types, buildType); handled {
+			return info, err
+		}
 		if elem, ok := optionalElemName(name); ok {
 			elemInfo, err := buildType(elem)
 			if err != nil {
@@ -563,6 +576,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		fieldMap := make(map[string]FieldInfo)
 		var fields []FieldInfo
 		slotCount := 0
+		explicitFields := false
+		for _, field := range ctx.decl.Fields {
+			explicitFields = explicitFields || field.Public
+		}
 		for i := range ctx.decl.Fields {
 			field := &ctx.decl.Fields[i]
 			if _, exists := fieldMap[field.Name]; exists {
@@ -646,6 +663,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				Offset:                  slotCount,
 				SlotCount:               fieldType.SlotCount,
 				UserAssignable:          true,
+				Private:                 explicitFields && !field.Public,
 				FunctionTypeValue:       field.Type.Kind == frontend.TypeRefFunction,
 				FunctionTypeRef:         field.Type,
 				FunctionParamTypes:      functionParamTypes,
@@ -2010,6 +2028,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 
 					locals := make(map[string]LocalInfo)
 					scopeInfo := newScopeInfo()
+					scopeInfo.returnType = checked.FuncSigs[fullName].ReturnType
+					scopeInfo.throwType = checked.FuncSigs[fullName].ThrowsType
 					slotIndex := 0
 					for _, param := range fn.Params {
 						if _, exists := locals[param.Name]; exists {
@@ -2801,6 +2821,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			}
 			locals := make(map[string]LocalInfo)
 			scopeInfo := newScopeInfo()
+			scopeInfo.returnType = checked.FuncSigs[fullName].ReturnType
+			scopeInfo.throwType = checked.FuncSigs[fullName].ThrowsType
 			slotIndex := 0
 			for _, param := range fn.Params {
 				if _, exists := locals[param.Name]; exists {
@@ -5015,6 +5037,12 @@ func bindPatternSecretTaintLocals(
 		analysis.setLocalPrivacyValueV1(fallbackName, privacyValue)
 	}
 	switch p := pattern.(type) {
+	case *frontend.CallExpr:
+		if frontend.RichPattern(p) {
+			for _, item := range p.Args {
+				bindPatternSecretTaintLocals(item, "", tainted, privacySources, privacyValue, analysis)
+			}
+		}
 	case *frontend.IdentExpr:
 		analysis.setLocalSecretTaint(p.Name, tainted)
 		analysis.setLocalPrivacyParameterSourcesV1(p.Name, privacySources)
@@ -10449,6 +10477,16 @@ func bindMatchPatternLocalsForInference(
 	module string,
 	imports map[string]string,
 ) error {
+	if frontend.RichPattern(pattern) {
+		bindings, err := richPatternBindings(pattern, scrutType, types, module, imports)
+		if err != nil {
+			return err
+		}
+		for name, typ := range bindings {
+			locals[name] = LocalInfo{SlotCount: types[typ].SlotCount, TypeName: typ}
+		}
+		return nil
+	}
 	info, ok := types[scrutType]
 	if !ok {
 		return fmt.Errorf("unknown type '%s'", scrutType)
@@ -10892,6 +10930,11 @@ func fileUsesExplicitPublic(file *frontend.FileAST) bool {
 			return true
 		}
 	}
+	for _, alias := range file.TypeAliases {
+		if alias.Public {
+			return true
+		}
+	}
 	for _, glob := range file.Globals {
 		if glob.Public {
 			return true
@@ -11006,6 +11049,10 @@ func evalGlobalConstI32Wide(
 		}
 		return int64(v.I32), true, false
 	case *frontend.UnaryExpr:
+		if e.Op == frontend.TokenTilde {
+			value, ok, overflow := evalGlobalConstI32Wide(e.X, values)
+			return int64(^int32(value)), ok, overflow
+		}
 		if e.Op != frontend.TokenMinus {
 			return 0, false, false
 		}
@@ -11045,6 +11092,20 @@ func evalGlobalConstI32Wide(
 				return 0, false, false
 			}
 			return checkedConstI32(left % right)
+		case frontend.TokenAmp:
+			return left & right, true, false
+		case frontend.TokenPipe:
+			return left | right, true, false
+		case frontend.TokenCaret:
+			return left ^ right, true, false
+		case frontend.TokenShiftLeft, frontend.TokenShiftRight:
+			if right < 0 || right >= 32 {
+				return 0, false, false
+			}
+			if e.Op == frontend.TokenShiftLeft {
+				return int64(int32(left) << uint(right)), true, false
+			}
+			return int64(int32(left) >> uint(right)), true, false
 		default:
 			return 0, false, false
 		}
@@ -11573,6 +11634,9 @@ func validateFunctionTypeNamedSymbolBinding(
 		)
 	}
 	if localInfo, ok := locals[init.Name]; ok {
+		if localInfo.ScopedClosure {
+			return "", scopedClosureEscape(init.At, init.Name)
+		}
 		if !localInfo.FunctionTypeValue && localInfo.FunctionValue != "" {
 			return validateFunctionTypeClosurePointerBinding(
 				name,
@@ -15492,7 +15556,7 @@ func collectExprLocals(
 		if err != nil {
 			return fmt.Errorf("%s: %v", frontend.FormatPos(e.At), err)
 		}
-		if scrutInfo.SlotCount != 1 && scrutInfo.Kind != TypeOptional && scrutInfo.Kind != TypeEnum {
+		if !matchValueTypeAllowed(scrutType, types) {
 			return fmt.Errorf("%s: match value must be single-slot", frontend.FormatPos(e.At))
 		}
 		resultType, err := inferMatchExprType(e, locals, globals, funcs, types, module, imports)
@@ -15724,6 +15788,13 @@ func collectExprLocals(
 			globals,
 		)
 	case *frontend.CallExpr:
+		if sig, err := resolveCallSigForInference(e, funcs, module, imports); err == nil {
+			for index, arg := range e.Args {
+				if index < len(sig.ParamTypes) {
+					applyTypeExpectation(arg, sig.ParamTypes[index])
+				}
+			}
+		}
 		if enumType, caseInfo, ok, err := resolveEnumCaseConstructorCall(
 			e,
 			types,
@@ -15733,6 +15804,9 @@ func collectExprLocals(
 			return err
 		} else if ok {
 			for i, arg := range e.Args {
+				if i < len(caseInfo.PayloadTypes) {
+					applyTypeExpectation(arg, caseInfo.PayloadTypes[i])
+				}
 				if i >= len(caseInfo.PayloadFunctionTypes) || !caseInfo.PayloadFunctionTypes[i] {
 					continue
 				}
@@ -15915,6 +15989,10 @@ func collectPatternLocals(
 	scopes *scopeInfo,
 	globals map[string]GlobalInfo,
 ) error {
+	if frontend.RichPattern(pattern) {
+		return collectRichPatternLocals(pattern, scrutType, locals, slotIndex, types, module, imports,
+			scopes, globals)
+	}
 	info, err := ensureTypeInfo(scrutType, types)
 	if err != nil {
 		return err
@@ -16032,6 +16110,7 @@ func collectLocals(
 				}
 				s.Type.Name = resolved
 			}
+			applyTypeExpectation(s.Value, resolved)
 			info, err := ensureTypeInfo(resolved, types)
 			if err != nil {
 				return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
@@ -16046,6 +16125,7 @@ func collectLocals(
 			functionTouchesMutableGlobals := false
 			functionReturnSnapshotAlias := false
 			functionDirectSnapshotAlias := false
+			scopedClosure := false
 			functionEscapeKind := CallableEscapeKind("")
 			functionHandleValue := false
 			var callableContract *CallableValueContractV1
@@ -16210,6 +16290,10 @@ func collectLocals(
 					captureBoundary,
 				); err != nil {
 					return err
+				}
+				scopedClosure = hasScopedClosureCaptures(closure)
+				if scopedClosure && s.Mutable {
+					return lifetimeDiagnosticf(s.At, "bind a scoped mutable closure with let")
 				}
 				callableContract, _ = closureCallableContract(closure, funcs, module)
 				if functionTypeValue && len(closure.Captures) > 0 {
@@ -16505,6 +16589,7 @@ func collectLocals(
 				FunctionEscapeKind:            functionEscapeKind,
 				FunctionHandleValue:           functionHandleValue,
 				FunctionTypeValue:             functionTypeValue,
+				ScopedClosure:                 scopedClosure,
 				FunctionParamTypes:            functionParamTypes,
 				FunctionParamOwnership:        functionParamOwnership,
 				FunctionReturnType:            functionReturnType,
@@ -16973,7 +17058,7 @@ func collectLocals(
 			if err != nil {
 				return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
 			}
-			if info.SlotCount != 1 && info.Kind != TypeOptional && info.Kind != TypeEnum {
+			if !matchValueTypeAllowed(scrutType, types) {
 				return fmt.Errorf("%s: match value must be single-slot", frontend.FormatPos(s.At))
 			}
 			s.ScrutineeLocal = uniqueHiddenLocal("__match_value", s.At, locals)
@@ -17006,6 +17091,13 @@ func collectLocals(
 					caseScopeIDs[i] = scopes.enterScope()
 				} else {
 					caseScopeIDs[i] = regionNone
+				}
+				if frontend.RichPattern(c.Pattern) {
+					if err := collectRichPatternLocals(
+						c.Pattern, scrutType, locals, slotIndex, types, module, imports, scopes, globals,
+					); err != nil {
+						return err
+					}
 				}
 				if some, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
 					if info.Kind != TypeOptional {
@@ -17187,6 +17279,9 @@ func collectLocals(
 				return err
 			}
 		case *frontend.ReturnStmt:
+			if scopes != nil {
+				applyTypeExpectation(s.Value, scopes.returnType)
+			}
 			if err := collectExprLocals(
 				s.Value,
 				locals,
@@ -17201,6 +17296,9 @@ func collectLocals(
 				return err
 			}
 		case *frontend.ThrowStmt:
+			if scopes != nil {
+				applyTypeExpectation(s.Value, scopes.throwType)
+			}
 			if err := collectExprLocals(
 				s.Value,
 				locals,
@@ -17257,6 +17355,9 @@ func collectLocals(
 				return err
 			}
 		case *frontend.AssignStmt:
+			if _, expected, err := resolveAssignTarget(s.Target, locals, globals, types); err == nil {
+				applyTypeExpectation(s.Value, expected)
+			}
 			if err := rejectRepresentationMetadataExprAssignment(
 				s.Target,
 				locals,
@@ -21829,6 +21930,7 @@ func checkReturnStmt(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) error {
+	applyTypeExpectation(s.Value, returnType)
 	tname := ""
 	regionID := regionNone
 	handledFunctionReturn := false
@@ -23507,6 +23609,7 @@ func checkStmts(
 			}
 			markAggregateCollectionBirthsV1(s.Name, resolved, s.Value, types, state)
 			if !handledFunctionSymbol {
+				applyTypeExpectation(s.Value, resolved)
 				var checkErr error
 				valType, valRegion, checkErr = checkExprWithEffects(
 					s.Value,
@@ -23748,6 +23851,12 @@ func checkStmts(
 				analysis.touchesMutableGlobals = true
 			}
 		case *frontend.AssignStmt:
+			inferTarget := func(expr frontend.Expr) (string, error) {
+				return inferExprTypeForDecl(expr, locals, globals, funcs, types, module, imports)
+			}
+			if err := checkFieldPathVisibility(s.Target, types, module, inferTarget); err != nil {
+				return err
+			}
 			if err := state.captureIslandCollectionStoreV12(
 				s, funcs, module, imports,
 			); err != nil {
@@ -24172,6 +24281,7 @@ func checkStmts(
 			valType := targetType
 			valRegion := regionNone
 			if !handledFunctionAssignment {
+				applyTypeExpectation(s.Value, targetType)
 				var err error
 				valType, valRegion, err = checkExprWithEffects(
 					s.Value,
@@ -25640,11 +25750,8 @@ func checkStmts(
 				return err
 			}
 			scrutInfo, scrutInfoOK := types[scrutType]
-			if !isInt32Like(scrutType) {
-				info, ok := types[scrutType]
-				if !ok || (info.Kind != TypeEnum && info.Kind != TypeOptional) {
-					return fmt.Errorf("%s: match value must be enum or i32/u8", frontend.FormatPos(s.At))
-				}
+			if !matchValueTypeAllowed(scrutType, types) {
+				return fmt.Errorf("%s: match value must be enum or i32/u8", frontend.FormatPos(s.At))
 			}
 			scrutineeResourcePath := s.ScrutineeLocal
 			scrutineeOwnershipPath := scrutineeResourcePath
@@ -25718,6 +25825,10 @@ func checkStmts(
 				}
 				if c.Default {
 					seenDefault = true
+				} else if frontend.RichPattern(c.Pattern) {
+					if _, err := richPatternBindings(c.Pattern, scrutType, types, module, imports); err != nil {
+						return err
+					}
 				} else {
 					patType := ""
 					if some, ok := c.Pattern.(*frontend.SomePatternExpr); ok {
@@ -26206,6 +26317,20 @@ func collectWorldGlobals(
 				if err != nil {
 					return err
 				}
+			}
+			call, callInit := glob.Init.(*frontend.CallExpr)
+			if callInit && glob.Const && call.Name == frontend.ArrayLiteralCall {
+				name, table, err := compileConstantTable(call, resolved, constValues, types)
+				if err != nil {
+					return err
+				}
+				glob.Type.Name = name
+				globals[glob.Name] = GlobalInfo{
+					DataIndex: len(dataBlobs), TypeName: name, Const: true, ConstantTable: table,
+					Public: declarationIsPublic(file, glob.Public),
+				}
+				dataBlobs = append(dataBlobs, make([]byte, 8), make([]byte, 8))
+				continue
 			}
 			if resolved == "" {
 				if glob.Mutable {

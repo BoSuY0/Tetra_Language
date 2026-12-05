@@ -764,7 +764,11 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 				if err != nil {
 					return "", err
 				}
-				parts = append(parts, field.Name+":"+fieldSig)
+				part := field.Name + ":" + fieldSig
+				if field.Private {
+					part = "private " + part
+				}
+				parts = append(parts, part)
 			}
 			sig = "struct{" + strings.Join(parts, ",") + "}"
 			if info.Kind == semantics.TypeUnion {

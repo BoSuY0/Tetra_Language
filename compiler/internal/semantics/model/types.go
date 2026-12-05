@@ -131,6 +131,7 @@ type LocalInfo struct {
 	FunctionHandleValue           bool
 	FunctionEnumPayload           bool
 	FunctionTypeValue             bool
+	ScopedClosure                 bool
 	FunctionParamTypes            []string
 	FunctionParamOwnership        []string
 	FunctionReturnType            string
@@ -198,6 +199,12 @@ type GlobalInfo struct {
 	HasStringLiteralInit    bool
 	StringLiteralInit       []byte
 	ArrayBackings           []GlobalArrayBackingInfo
+	ConstantTable           *ConstantTable
+}
+
+type ConstantTable struct {
+	Bytes []byte
+	Count int
 }
 
 type GlobalArrayBackingInfo struct {
@@ -359,6 +366,7 @@ type FieldInfo struct {
 	Offset                  int
 	SlotCount               int
 	UserAssignable          bool
+	Private                 bool
 	FunctionTypeValue       bool
 	FunctionTypeRef         frontend.TypeRef
 	FunctionParamTypes      []string

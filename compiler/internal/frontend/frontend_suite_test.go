@@ -3036,15 +3036,6 @@ func TestParseEnumPayloadPatternDiagnostics(t *testing.T) {
 			want: "duplicate enum payload binding 'code'",
 		},
 		{
-			name: "underscore payload binding",
-			src: `func main() -> Int:
-    match result:
-    case Result.ok(_):
-        return 0
-`,
-			want: "enum payload pattern binding must be a named identifier",
-		},
-		{
 			name: "unqualified payload pattern",
 			src: `func main() -> Int:
     match result:
@@ -3874,10 +3865,6 @@ func main() -> Int:
 			"planned feature 'interface declarations' is not implemented in the Tetra v1.0 profile",
 		},
 		{
-			10,
-			"planned feature 'type alias declarations' is not implemented in the Tetra v1.0 profile",
-		},
-		{
 			11,
 			"planned feature 'macro declarations' is not implemented in the Tetra v1.0 profile",
 		},
@@ -4506,11 +4493,6 @@ func TestPlan250ParserCallableUnsupportedAndPlannedDiagnostics(t *testing.T) {
 			name: "interface planned",
 			src:  "interface Renderable:\n    func draw() -> Int\n",
 			want: "planned feature 'interface declarations' is not implemented in the Tetra v1.0 profile",
-		},
-		{
-			name: "typealias planned",
-			src:  "typealias UserID = Int\n",
-			want: "planned feature 'type alias declarations' is not implemented in the Tetra v1.0 profile",
 		},
 		{
 			name: "macro planned",

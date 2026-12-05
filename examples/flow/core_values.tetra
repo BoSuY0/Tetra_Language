@@ -1,0 +1,96 @@
+module examples.flow.core_values
+
+typealias Count = i64
+typealias Pair = (Count, f32)
+typealias Readings = []Count
+
+enum Measurement:
+    case reading(Pair)
+    case absent
+
+enum Packet:
+    case measured(Measurement)
+    case omitted
+
+const base: Int = 3
+const thresholds: [3]Int = [base - 1, base << 1, (base + 1) * 2]
+
+@cfg(target_os = "linux", target_arch = "x86_64")
+func target_check() -> Int:
+    return 64
+
+@cfg(target_os = "wasi", target_arch = "wasm32")
+func target_check() -> Int:
+    return 32
+
+@cfg(target_arch = "wasm32", freestanding)
+func target_check() -> Int:
+    return 32
+
+func apply_scale(p: Pair) -> Count:
+    return p.0 + (p.1 as Count)
+
+func describe(text: String) -> Int:
+    return match text:
+        case "alpha" | "β":
+            1
+        case "gamma":
+            2
+        case _:
+            0
+
+func sample(packet: Packet) -> Int:
+    match packet:
+        case Packet.measured(Measurement.reading((4..=8, ratio))) if ratio > 1.0:
+            return 1
+        case Packet.measured(Measurement.absent):
+            return 2
+        case Packet.measured(Measurement.reading(_)):
+            return 3
+        case _:
+            return 0
+
+func count_class(n: Count) -> Int:
+    return match n:
+        case -1 | 2..<5:
+            1
+        case _:
+            0
+
+func local_capture() -> Int:
+    var total = 1
+    let add: fn(Int) -> Int = fn(item: Int) -> Int:
+        total += item
+        return total
+    if add(4) != 5 || add(2) != 7:
+        return 1
+    if total != 7:
+        return 2
+    return 0
+
+func main() -> Int:
+    let count: Count = 2 * (3 + 4)
+    let pair: Pair = (count + 2, 1.5 + 0.5)
+    let inferred = (1, 2i64)
+    let array = [1, 2, 3]
+    var readings: Readings = [3, count, 2]
+    readings[0] = 10
+    let empty: []Int = []
+    if apply_scale(pair) != 18 || inferred.1 != 2 || array[2] != 3:
+        return 1
+    if readings[0] + readings[1] != 24 || empty.len != 0:
+        return 2
+    if thresholds.len != 3 || thresholds[0] + thresholds[1] + thresholds[2] != 16:
+        return 3
+    if describe("β") != 1 || describe("gamma") != 2 || describe("alphabet") != 0:
+        return 4
+    let measured: Pair = (8, 2.0)
+    if sample(Packet.measured(Measurement.reading(measured))) != 1:
+        return 5
+    if sample(Packet.measured(Measurement.absent)) != 2 || sample(Packet.omitted) != 0:
+        return 6
+    if count_class(-1) != 1 || count_class(4) != 1 || count_class(5) != 0:
+        return 7
+    if target_check() != (sizeof(usize) as Int) * 8:
+        return 8
+    return local_capture()

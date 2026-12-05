@@ -67,7 +67,10 @@ func (l *lexer) readNumber(pos Position) (token, error) {
 	if bitSize == 32 {
 		bits = uint64(math.Float32bits(float32(value)))
 	}
-	valueExpr := FloatExpr{At: pos, Bits: bits, F32: bitSize == 32}
+	valueExpr := FloatExpr{
+		At: pos, Bits: bits, F32: bitSize == 32, Explicit: suffix != "",
+		Spelling: strings.ReplaceAll(number, "_", ""),
+	}
 	return token{typ: TokenFloat, pos: pos, float: valueExpr}, nil
 }
 
