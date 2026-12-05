@@ -13,6 +13,7 @@ import (
 	x64bounds "tetra_language/compiler/internal/backend/x64core/bounds"
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/backend/x86assembly"
+	"tetra_language/compiler/internal/backend/x86device"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
 	machinebounds "tetra_language/compiler/internal/machine/bounds"
@@ -1567,6 +1568,15 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				}
 				e.Emit(code...)
 				push(instr.RetSlots)
+			case ir.IRDeviceOperation:
+				n, results, _ := ir.StackEffect(&instr)
+				if err := pop(n); err != nil {
+					return err
+				}
+				if err := x86device.Emit(instr, e.Emit); err != nil {
+					return err
+				}
+				push(results)
 			case ir.IRRawLoad, ir.IRRawStore:
 				n := 1
 				if instr.Kind == ir.IRRawStore {

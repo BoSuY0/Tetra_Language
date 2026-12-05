@@ -2792,6 +2792,7 @@ func (m Manager) runSelected(
 	// read by the checks of that pass alone, so the next pass copies into the
 	// same storage.
 	var beforeStorage programCloneStorage
+	orderedDevice := collectOrderedDevice(prog)
 	for passIndex, pass := range passes {
 		if opt.GuardedConsumeViewV3 != nil {
 			if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {
@@ -2830,6 +2831,11 @@ func (m Manager) runSelected(
 		if err := pass.Run(passCtx); err != nil {
 			report.Passes = append(report.Passes, row)
 			return report, fmt.Errorf("%s failed: %w", pass.Name, err)
+		}
+		if len(orderedDevice) != 0 {
+			if err := verifyOrderedDevice(orderedDevice, prog); err != nil {
+				return report, fmt.Errorf("%s: %w", pass.Name, err)
+			}
 		}
 		if opt.GuardedConsumeViewV3 != nil {
 			if err := opt.GuardedConsumeViewV3.VerifyProgram(prog); err != nil {

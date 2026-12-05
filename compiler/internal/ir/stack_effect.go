@@ -6,6 +6,8 @@ func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 	switch instr.Kind {
 	case IRInlineAssembly:
 		return instr.ArgSlots, instr.RetSlots, instr.Assembly != nil
+	case IRDeviceOperation:
+		return DeviceOperation(DeviceOp(instr.Imm64))
 	case IRRawLoad:
 		return 1, 1, true
 	case IRRawStore, IRRawCopy:

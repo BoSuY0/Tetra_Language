@@ -95,6 +95,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 		if operation, ok := l.cOperations[e]; ok {
 			return operation.Result, nil
 		}
+		if _, ok := semantics.DeviceIntrinsic(e.Name); ok {
+			return e.ResolvedType, nil
+		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return e.ResolvedType, nil
 		}
@@ -1558,6 +1561,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		if e.Name == frontend.InlineAssemblyCall {
 			return 0, l.lowerAssembly(e)
+		}
+		if spec, ok := semantics.DeviceIntrinsic(e.Name); ok {
+			return l.lowerDeviceCall(e, spec)
 		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return l.lowerAggregateLiteral(e)

@@ -106,6 +106,15 @@ func NativeFromPLIR(p plir.NativeFunction) NativeFunction {
 }
 
 func nativeEffect(instr *ir.IRInstr) NativeEffect {
+	if instr.Kind == ir.IRDeviceOperation {
+		switch ir.DeviceOp(instr.Imm64) {
+		case ir.DeviceFenceRead, ir.DeviceFenceWrite, ir.DeviceFenceFull, ir.DeviceFenceCompiler:
+			return EffectBarrier
+		}
+	}
+	if instr.OrderedDeviceEffect() {
+		return EffectVolatile
+	}
 	switch kind := instr.Kind; {
 	case kind >= ir.IRAtomicFenceSeqCst && kind <= ir.IRAtomicFenceAcqRel:
 		return EffectBarrier
@@ -115,8 +124,6 @@ func nativeEffect(instr *ir.IRInstr) NativeEffect {
 	switch instr.Kind {
 	case ir.IRInlineAssembly:
 		return EffectInlineAssembly
-	case ir.IRMmioReadI32, ir.IRMmioWriteI32:
-		return EffectVolatile
 	case ir.IRCall, ir.IRCtxSwitch:
 		return EffectCall
 	case ir.IRDivI32, ir.IRModI32, ir.IRDivI64, ir.IRModI64, ir.IRDivU32, ir.IRModU32, ir.IRTrap:

@@ -6,6 +6,7 @@ import (
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x86assembly"
+	"tetra_language/compiler/internal/backend/x86device"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -870,6 +871,21 @@ func emitFunc(
 			}
 			e.emit(code...)
 			push(instr.RetSlots)
+		case ir.IRDeviceOperation, ir.IRRawLoad, ir.IRRawStore:
+			n, results, _ := ir.StackEffect(&instr)
+			if err := pop(n); err != nil {
+				return err
+			}
+			var err error
+			if instr.Kind == ir.IRDeviceOperation {
+				err = x86device.Emit(instr, e.emit)
+			} else {
+				err = emitTypedRawAccess(e, instr)
+			}
+			if err != nil {
+				return err
+			}
+			push(results)
 		case ir.IRTrap:
 			e.emit(0x0f, 0x0b) // ud2
 			stackDepth = 0

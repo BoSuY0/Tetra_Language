@@ -387,6 +387,7 @@ const (
 	// IRTrap terminates execution when a runtime invariant fails.
 	IRTrap
 	IRInlineAssembly
+	IRDeviceOperation
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -491,6 +492,7 @@ type IRInstr struct {
 	CABI                               *CCallABI       `json:",omitempty"`
 	CAddress                           bool            `json:",omitempty"`
 	Assembly                           *InlineAssembly `json:",omitempty"`
+	Volatile                           bool            `json:",omitempty"`
 	Imm                                int32
 	Imm64                              uint64
 	Local                              int

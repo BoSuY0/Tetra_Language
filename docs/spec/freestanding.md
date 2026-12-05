@@ -51,3 +51,20 @@ Use a module-level `unsafe global_asm("...")` declaration for boot code
 and standalone routines. It uses GNU assembler syntax and can define
 ELF sections and symbols. This form needs a freestanding target. Both
 forms use GNU `as` from the build host.
+
+## Device access
+
+Use `core.volatile_read<T>` and `core.volatile_write<T>` with a raw pointer
+to a scalar. Writes require a mutable pointer. The `core.mmio_read_u8`,
+`core.mmio_read_u16`, `core.mmio_read_u32`, and `core.mmio_read_u64` functions
+and their write counterparts also accept a device address as `usize`.
+These calls and the `core.port_in_*` and `core.port_out_*` functions require
+an `unsafe` block and `uses mmio`. Port numbers have type `u16`; port values
+have type `u8`, `u16`, or `u32`.
+
+Each volatile access uses one instruction at the selected width. The i386
+target rejects 64-bit accesses instead of dividing them into two operations.
+Use `core.memory_barrier_read()`, `core.memory_barrier_write()`, or
+`core.memory_barrier_full()` for x86 hardware fences. `core.compiler_fence()`
+orders compiler operations without emitting an instruction. `core.cpu_relax()`
+uses `pause`. The caller must arrange the hardware memory mapping and alignment.

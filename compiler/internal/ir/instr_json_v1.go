@@ -40,6 +40,9 @@ func AppendInstrJSONV1(dst []byte, instr *IRInstr) ([]byte, error) {
 	if instr.Assembly != nil {
 		w.value(`,"Assembly":`, instr.Assembly)
 	}
+	if instr.Volatile {
+		w.raw(`,"Volatile":true`)
+	}
 	w.int(`,"Imm":`, int64(instr.Imm))
 	w.uint(`,"Imm64":`, instr.Imm64)
 	w.int(`,"Local":`, int64(instr.Local))
@@ -320,6 +323,7 @@ type (
 		CABI                               *CCallABI
 		CAddress                           bool
 		Assembly                           *InlineAssembly
+		Volatile                           bool
 		Imm                                int32
 		Imm64                              uint64
 		Local                              int
