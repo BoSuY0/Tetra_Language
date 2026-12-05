@@ -2,6 +2,7 @@ package model
 
 type Options struct {
 	Target                            string
+	DebugInfo                         bool
 	PhysicalOwnerTokenABI             bool
 	StackAllocationLowering           bool
 	FunctionTempRegionLowering        bool

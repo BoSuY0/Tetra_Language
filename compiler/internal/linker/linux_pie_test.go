@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 )
@@ -15,11 +16,7 @@ func TestLinuxPIERebasesPointersInWritableData(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("needs Linux x64")
 	}
-	for _, withLibc := range []bool{false, true} {
-		name := "static"
-		if withLibc {
-			name = "dynamic"
-		}
+	for _, name := range []string{"static", "dynamic", "dynamic_debug"} {
 		t.Run(name, func(t *testing.T) {
 			obj := &tobj.Object{
 				Target: "linux-x64", Module: "pointer_rebase",
@@ -38,7 +35,7 @@ func TestLinuxPIERebasesPointersInWritableData(t *testing.T) {
 					{Kind: tobj.RelocDataDataAbs64, At: 0, Addend: 8},
 				},
 			}
-			if withLibc {
+			if name != "static" {
 				// Call getpid before reading the pointer. This exercises
 				// the system loader as well as the executable's rebase code.
 				obj.Code = append([]byte{
@@ -50,6 +47,9 @@ func TestLinuxPIERebasesPointersInWritableData(t *testing.T) {
 				obj.Relocs = append(obj.Relocs, tobj.Reloc{
 					Kind: tobj.RelocImportCallRel32, At: 5, Name: "libc.so.6:getpid",
 				})
+			}
+			if name == "dynamic_debug" {
+				obj.DebugFunctions = []debuginfo.Function{{Name: "entry", Size: len(obj.Code)}}
 			}
 			inputs := []*tobj.Object{obj}
 			prepareLinkerObjectsV8ForTest(t, inputs)
@@ -68,6 +68,15 @@ func TestLinuxPIERebasesPointersInWritableData(t *testing.T) {
 			defer file.Close()
 			if file.Type != debugelf.ET_DYN {
 				t.Fatalf("ELF type = %s, want ET_DYN", file.Type)
+			}
+			if name == "dynamic_debug" {
+				imports, err := file.DynamicSymbols()
+				if err != nil || len(imports) != 1 || imports[0].Name != "getpid" {
+					t.Fatalf("debug ELF lost dynamic imports: %v, %v", imports, err)
+				}
+				if syms, err := file.Symbols(); err != nil || len(syms) < 2 {
+					t.Fatalf("debug ELF lost text symbols: %v, %v", syms, err)
+				}
 			}
 			out, err := exec.CommandContext(t.Context(), program).CombinedOutput()
 			exit, ok := err.(*exec.ExitError)

@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 )
@@ -128,6 +129,7 @@ func buildObjectWithDataPrefixV3(
 	cExports := make(map[string]struct{})
 	var callPatches []CallPatch
 	var importPatches []ImportPatch
+	var debugFunctions []debuginfo.Function
 
 	var importPatchesPtr *[]ImportPatch
 	if options.CollectImports {
@@ -158,8 +160,14 @@ func buildObjectWithDataPrefixV3(
 			symbolOffsets[fn.ExportName] = len(e.Buf)
 			symbolSigs[fn.ExportName] = fn
 		}
+		if opt.DebugInfo {
+			e.StartDebugFunction(fn.Name, fn.Debug)
+		}
 		if err := emit(e, fn, &dataBlobs, &leaPatches, &callPatches, importPatchesPtr, opt); err != nil {
 			return nil, err
+		}
+		if opt.DebugInfo {
+			debugFunctions = append(debugFunctions, e.EndDebugFunction())
 		}
 		if witness != nil {
 			functionExtents = append(functionExtents, p68FunctionExtentV3(
@@ -187,9 +195,15 @@ func buildObjectWithDataPrefixV3(
 			Name: fn.ExportName, CExportTarget: fn.Name, ExportABI: fn.ExportABI,
 			ParamSlots: fn.ParamSlots, LocalSlots: fn.ParamSlots, ReturnSlots: fn.ReturnSlots,
 		}
+		if opt.DebugInfo {
+			e.StartDebugFunction(fn.ExportName, nil)
+		}
 		if err := emit(e, adapter, &dataBlobs, &leaPatches, &callPatches, importPatchesPtr,
 			opt); err != nil {
 			return nil, err
+		}
+		if opt.DebugInfo {
+			debugFunctions = append(debugFunctions, e.EndDebugFunction())
 		}
 	}
 	if err := e.ValidateEmittedISARequirement(opt); err != nil {
@@ -359,6 +373,7 @@ func buildObjectWithDataPrefixV3(
 			e.EmittedISARequirement(),
 		),
 		Code: code, RData: rdata, Data: data, Symbols: symbols, Relocs: relocs,
+		DebugFunctions: debugFunctions,
 	}
 	if witness != nil {
 		if err := witness.captureV3(obj, functionExtents, callPatches,

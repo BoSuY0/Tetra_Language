@@ -4233,7 +4233,7 @@ func lowerCheckedFuncWithOptions(
 	if err != nil {
 		return ir.IRFunc{}, err
 	}
-	return ir.IRFunc{
+	out := ir.IRFunc{
 		Name:                   fn.Name,
 		ExportName:             fn.Decl.ExportName,
 		ExportABI:              exportABI,
@@ -4273,7 +4273,11 @@ func lowerCheckedFuncWithOptions(
 		Policy:                  irPolicy,
 		Instrs:                  instrs,
 		ExplicitMemoryRuntimeV2: islandExplicitMemoryRuntimeV2(fn),
-	}, nil
+	}
+	if opt.DebugInfo {
+		out.Debug = functionDebugSource(fn, types)
+	}
+	return out, nil
 }
 
 func checkedFunctionUsesMemoryLanguageV1(

@@ -83,6 +83,16 @@ Expected output:
 Hello from Flow!
 ```
 
+For a Linux x64 build with debug information, pass `-g` (or `--debug`):
+
+```sh
+./tetra build -g --target linux-x64 -o app examples/flow/flow_hello.tetra
+gdb -ex 'break main' -ex run ./app
+```
+
+Use the internal linker for this build. GDB can show source lines, parameters,
+and locals. The ELF symbol table also lets `perf report` name Tetra functions.
+
 ---
 
 ## Install

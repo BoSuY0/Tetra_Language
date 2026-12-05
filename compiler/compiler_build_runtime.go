@@ -1425,6 +1425,9 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		return err
 	}
 	if closedOrigin != nil {
+		if opt.DebugInfo {
+			return fmt.Errorf("debug info is unavailable for the frozen closed Island ELF layout")
+		}
 		if err := buildnative.LinkLinuxX64RuntimeTrustClosedIslandStandaloneStaticV2(
 			outputPath, objects, mainName, *closedOrigin, native.selection,
 		); err != nil {
@@ -1513,6 +1516,9 @@ func linkNativeProductV1(
 		if err := buildruntime.ValidateKernelMemrtBindingV1(objects); err != nil {
 			return err
 		}
+	}
+	if native.selection.Options().DebugInfo {
+		return fmt.Errorf("debug info is unavailable for the frozen memory runtime ELF layout")
 	}
 	return buildnative.LinkLinuxX64RuntimeTrustV1(
 		outputPath,

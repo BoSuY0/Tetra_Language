@@ -38,5 +38,9 @@ func CloneObject(obj *Object) *Object {
 	clone.Data = bytes.Clone(obj.Data)
 	clone.Symbols = slices.Clone(obj.Symbols)
 	clone.Relocs = slices.Clone(obj.Relocs)
+	clone.DebugFunctions = slices.Clone(obj.DebugFunctions)
+	for i := range clone.DebugFunctions {
+		clone.DebugFunctions[i] = clone.DebugFunctions[i].Clone()
+	}
 	return &clone
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/entryledger/capture"
 )
 
@@ -62,6 +63,9 @@ type Object struct {
 	BSSAlign uint32
 	Symbols  []Symbol
 	Relocs   []Reloc
+	// DebugFunctions is an in-memory sidecar for the Linux executable linker.
+	// It is never serialized into, or trusted as evidence by, the TOBJ format.
+	DebugFunctions []debuginfo.Function
 }
 
 // SectionAlignmentDefault applies when an object declares no alignment for

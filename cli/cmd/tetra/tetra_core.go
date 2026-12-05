@@ -194,6 +194,9 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		"legacy-memory-runtime", false, "keep the legacy memory runtime",
 	)
 	optimizationFlags := addBuildOptimizationFlags(fs)
+	var debugInfo bool
+	fs.BoolVar(&debugInfo, "g", false, "include DWARF debug information in a Linux x64 executable")
+	fs.BoolVar(&debugInfo, "debug", false, "alias for -g")
 	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
 	emit := fs.String("emit", "exe", "emit mode: exe, obj, bin, staticlib, sharedlib, or tobj")
 	var freestanding, noSSE bool
@@ -379,6 +382,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 			return 2
 		}
 		opt.Optimization = optimization
+		opt.DebugInfo = debugInfo
 		opt.NoPIE = *noPIE
 		opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 		opt.NoSSE, opt.CodeModel = noSSE, *codeModel
@@ -496,6 +500,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	opt.Optimization = optimization
+	opt.DebugInfo = debugInfo
 	opt.NoPIE = *noPIE
 	opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 	opt.NoSSE, opt.CodeModel = noSSE, *codeModel

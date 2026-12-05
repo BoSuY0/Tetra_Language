@@ -54,11 +54,11 @@ func emitCExport(
 	if frame > 8<<20 {
 		return fmt.Errorf("C entry frame exceeds 8 MiB")
 	}
-	e.PushRbp()
-	e.MovRbpRsp()
+	e.PushDebugFrame()
 	cAdjustStack(e, -frame)
 	for i, reg := range savedGP {
 		cStore(e, reg, cRegSP, i*8, 8)
+		e.NoteDebugSave(reg, i*8-frame)
 	}
 	if win {
 		cSaveWinVectorRegisters(e, xmmBase, true)
@@ -118,8 +118,7 @@ func emitCExport(
 	for i, reg := range savedGP {
 		cLoad(e, reg, cRegSP, i*8, 8, false)
 	}
-	e.Leave()
-	e.Ret()
+	e.ReturnDebugFrame()
 	return nil
 }
 

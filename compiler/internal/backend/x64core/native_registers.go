@@ -77,7 +77,10 @@ func (f *nativeFrame) slots() int {
 
 func (f *nativeFrame) save() {
 	for i, reg := range f.a.Saved {
-		f.storeFrame(nativeRegCode(reg), f.slots()-i-1)
+		slot := f.slots() - i - 1
+		code := nativeRegCode(reg)
+		f.storeFrame(code, slot)
+		f.e.NoteDebugSave(code, -(slot+1)*8)
 	}
 }
 

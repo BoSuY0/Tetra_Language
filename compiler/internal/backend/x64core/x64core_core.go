@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64obj"
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
 	ssapass "tetra_language/compiler/internal/opt/ssa"
@@ -936,8 +937,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			functionTempRegionSizeOffset = -int32((fn.LocalSlots + returnBufferSlots + 2) * 8)
 		}
 
-		e.PushRbp()
-		e.MovRbpRsp()
+		e.PushDebugFrame()
 		frameSlots := fn.LocalSlots + returnBufferSlots + functionTempRegionSlots
 		var native *nativeFrame
 		if !opt.DisableMachinePaths {
@@ -968,6 +968,8 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 
 		block := 0
 		pending := -1
+		var lineStart int
+		var lineAt debuginfo.Position
 		finish := func() error {
 			if pending >= 0 {
 				if err := native.popResults(&body.Ops[pending], stackDepth); err != nil {
@@ -978,6 +980,9 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					native.phiOutputs(&body.Blocks[block])
 				}
 				stackDepth, pending = 0, -1
+			}
+			if opt.DebugInfo {
+				e.NoteDebugLine(lineStart, lineAt)
 			}
 			return nil
 		}
@@ -990,6 +995,10 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			}
 			machineOp := &body.Ops[instrIndex]
 			instr := *machineOp.Encoding
+			if opt.DebugInfo {
+				lineStart = len(e.Buf)
+				lineAt = debuginfo.Position{File: instr.Pos.File, Line: instr.Pos.Line, Column: instr.Pos.Col}
+			}
 			if instrIndex == body.Blocks[block].Start {
 				if native == nil {
 					stackDepth = body.Blocks[block].StackIn
@@ -1008,7 +1017,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					return err
 				}
 			}
-			if !body.Changed && len(body.HotLocals) == 0 {
+			if !opt.DebugInfo && !body.Changed && len(body.HotLocals) == 0 {
 				if consumed, err := emitCopyBulkLoopV1(e, fn, instrIndex, stackDepth,
 					abi, importPatches, opt); consumed != 0 || err != nil {
 					if err != nil {
@@ -1697,8 +1706,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if native != nil {
 					native.restore()
 				}
-				e.Leave()
-				e.Ret()
+				e.ReturnDebugFrame()
 			case ir.IRAllocBytes:
 				if err := abi.EmitAllocBytes(e, &stackDepth, opt, importPatches); err != nil {
 					return err
@@ -2675,6 +2683,9 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 
 		if len(smallHeapCalls) > 0 {
 			helperOff := len(e.Buf)
+			if e.DebugFunction != nil {
+				e.DebugFunction.Size = helperOff - e.DebugFunction.Start
+			}
 			stateIndex := ensureSmallHeapState()
 			if err := emitSmallHeapAllocatorHelper(
 				e,

@@ -12,7 +12,7 @@ import (
 func filledObjectForCloneTest(t *testing.T) *Object {
 	t.Helper()
 	object := &Object{}
-	clonecheck.Fill(t, object)
+	clonecheck.FillTo(t, object, 7)
 	return object
 }
 

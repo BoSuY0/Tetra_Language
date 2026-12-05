@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/optlevel"
 )
 
@@ -69,6 +70,7 @@ func (o CodegenOptions) RegisterWidthBytes() (int32, error) {
 
 type Emitter struct {
 	Buf                   []byte
+	DebugFunction         *debuginfo.Function
 	Freestanding          bool
 	LargeCodeModel        bool
 	absoluteSymbolFields  map[int]bool

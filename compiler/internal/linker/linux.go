@@ -213,6 +213,19 @@ func linkLinuxSysV(
 			return nil, err
 		}
 	}
+	var debug *elf.DebugInfo
+	if expectedTarget == "linux-x64" {
+		debug, err = linkLinuxDebug(objects, res, mainName)
+		if err != nil {
+			return nil, err
+		}
+		if debug != nil {
+			res.RData, err = debug.ReserveFrames(res.RData)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	dataStartRel := dataStartRelFor(len(res.Text), len(res.Data))
 	rdataStartRel := 0
 	dataVaddr := elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).DataOffset
@@ -269,6 +282,11 @@ func linkLinuxSysV(
 		dataVaddr -= elf.LinuxX64BaseVaddr
 		codeVaddr -= elf.LinuxX64BaseVaddr
 		if err := rebase.apply(res.Text, int(codeVaddr), dataStartRel); err != nil {
+			return nil, err
+		}
+	}
+	if debug != nil {
+		if err := debug.RelocateFrames(res.RData, rdataStartRel); err != nil {
 			return nil, err
 		}
 	}
@@ -380,6 +398,7 @@ func linkLinuxSysV(
 		PositionIndependent: options.pie,
 		DynamicImports:      dynamicImports,
 		DynamicCallRelocs:   dynamicCalls,
+		Debug:               debug,
 	}, nil
 }
 

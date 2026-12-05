@@ -226,7 +226,12 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	if _, err := out.Write(rw); err != nil {
 		return err
 	}
-	return writeExecutableFile(path, out.Bytes())
+	image, err := appendELFDebug(out.Bytes(), img, base, layout.codeOffset, layout.rdataOffset,
+		layout.dataOffset, layout.dataOffset+layout.bssOffset, &layout, len(imports), len(dynstr))
+	if err != nil {
+		return err
+	}
+	return writeExecutableFile(path, image)
 }
 
 func validateDynamicImports(

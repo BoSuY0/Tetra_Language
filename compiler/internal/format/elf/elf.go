@@ -29,6 +29,7 @@ type Image struct {
 	PositionIndependent bool
 	DynamicImports      []DynamicImport
 	DynamicCallRelocs   []DynamicCallReloc
+	Debug               *DebugInfo
 }
 
 // LifecycleMetadataV1 names the linker-synthesized immutable records and the
@@ -270,6 +271,9 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 		return nil, fmt.Errorf("entry offset out of range")
 	}
 	if img.LifecycleV1 {
+		if img.Debug != nil {
+			return nil, fmt.Errorf("frozen lifecycle ELF cannot contain ordinary debug metadata")
+		}
 		if err := validateLifecycleMetadataV1(img); err != nil {
 			return nil, err
 		}
@@ -480,7 +484,8 @@ func renderELF64LinuxX64StaticV3(img *Image) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return imageBytes, nil
+	return appendELFDebug(imageBytes, img, base, layout.CodeOffset, layout.RDataOffset,
+		layout.DataOffset, layout.BSSOffset, nil, 0, 0)
 }
 
 func validateLifecycleMetadataV1(img *Image) error {

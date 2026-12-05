@@ -189,6 +189,7 @@ func lowerOptionsForTarget(target string) lower.Options {
 
 func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out := lowerOptionsForTarget(target)
+	out.DebugInfo = opt.DebugInfo
 	out.OwnedAllocDropLowering = opt.OwnedAllocDropLowering
 	out.PhysicalOwnerTokenABI = opt.PhysicalOwnerTokenABI || opt.MemoryRuntimeV2
 	out.CanonicalReleaseLowering = opt.MemoryRuntimeV2

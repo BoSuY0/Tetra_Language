@@ -720,7 +720,7 @@ func Parse(triple string) (Target, error) {
 			MemoryRegionLowering:     "host-required",
 			MemoryAlignmentSemantics: "host-required",
 			MemoryClaimLevel:         "build_lower_only unless run",
-			SupportsDebugInfo:        true,
+			SupportsDebugInfo:        false,
 			SupportsReleaseOptimize:  true,
 		}, nil
 	case "macos-x64":
@@ -748,7 +748,7 @@ func Parse(triple string) (Target, error) {
 			MemoryRegionLowering:     "host-required",
 			MemoryAlignmentSemantics: "host-required",
 			MemoryClaimLevel:         "build_lower_only unless run",
-			SupportsDebugInfo:        true,
+			SupportsDebugInfo:        false,
 			SupportsReleaseOptimize:  true,
 		}, nil
 	case "wasm32-wasi":

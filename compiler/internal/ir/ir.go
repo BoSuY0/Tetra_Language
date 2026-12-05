@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/frontend"
 )
 
@@ -37,6 +38,7 @@ func RejectSynchronousAsyncFallbackV1(target string, fn IRFunc) error {
 
 type IRFunc struct {
 	Name                    string
+	Debug                   *debuginfo.Source `json:"-"`
 	ExportName              string
 	ExportABI               *CCallABI `json:",omitempty"`
 	CExportTarget           string    `json:",omitempty"`

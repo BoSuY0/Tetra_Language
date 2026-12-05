@@ -1023,6 +1023,11 @@ func resolveExecutableBuildTarget(
 			tgt.Triple,
 		)
 	}
+	if opt.DebugInfo && (opt.InterfaceOnly || opt.Emit != EmitExe || opt.UsesSystemLinker()) {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"debug info requires a Linux x64 executable built with the internal linker",
+		)
+	}
 	if opt.Optimization.Effective(opt.ReleaseOptimize) != OptimizeNone && !tgt.SupportsReleaseOptimize {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"target does not support release optimization: %s",
@@ -2197,7 +2202,9 @@ func optimizeMemoryStateForBuild(
 	if err != nil {
 		return err
 	}
-	if !opt.ReleaseOptimize {
+	// Optimized debug builds keep source frame slots and call boundaries.
+	// The executable SSA applies its debug-safe transformations later.
+	if !opt.ReleaseOptimize || opt.DebugInfo {
 		if ticket != nil {
 			return state.SkipOptimizationWithGuardedConsumeViewTicketV3(ticket, result.Program)
 		}
