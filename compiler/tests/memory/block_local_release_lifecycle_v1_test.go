@@ -163,11 +163,13 @@ uses alloc, mem:
 	maxResidentKB := soakResidentLimitV19(64 * 1024)
 	var receiptArgs []string
 	if dir := os.Getenv("TETRA_MEMORY_NATIVE_RECEIPT_DIR"); dir != "" &&
-		os.Getenv("TETRA_MEMORY_SOAK_TIER") == "" {
+		soakTierV19() == "full" {
 		receiptArgs = []string{"--branch-arm-memory-receipt-v1", dir,
-			os.Getenv("TETRA_MEMORY_NATIVE_RECEIPT_ATTEMPT"), fmt.Sprintf("%x", sha256.Sum256([]byte(source)))}
+			os.Getenv("TETRA_MEMORY_NATIVE_RECEIPT_ATTEMPT"), fmt.Sprintf("%x", sha256.Sum256([]byte(
+				source)))}
 	}
-	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB, receiptArgs...)
+	runTieredSoakRSSV19(t, t.Name(), binaryPath, soakVirtualLimitV19(4000000), maxResidentKB,
+		receiptArgs...)
 	// The cap has to be the thing that would stop a leak, so prove it binds:
 	// the same binary cannot even reserve its heap under 1 GB.
 	tight := exec.Command("sh", "-c", "ulimit -v 1000000; exec "+binaryPath)

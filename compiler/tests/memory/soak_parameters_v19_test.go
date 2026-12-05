@@ -19,8 +19,16 @@ const (
 	lightSoakResidentKiBV19 = soakResidentKiBV19 - 256
 )
 
-func shortenedSoakV19() bool {
+func soakTierV19() string {
 	tier := os.Getenv("TETRA_MEMORY_SOAK_TIER")
+	if tier == "" {
+		return "light"
+	}
+	return tier
+}
+
+func shortenedSoakV19() bool {
+	tier := soakTierV19()
 	return tier == "short" || tier == "light"
 }
 
@@ -37,7 +45,7 @@ func soakSourceV19(source string) string {
 		).Replace(source)
 	}
 	source = strings.ReplaceAll(source, "{{SOAK_ROUNDS}}", "200000")
-	if os.Getenv("TETRA_MEMORY_SOAK_TIER") == "light" {
+	if soakTierV19() == "light" {
 		source = lightSoakSourceV19(source)
 	}
 	return source
@@ -72,16 +80,18 @@ func soakResidentLimitV19(historical int64) int64 {
 	if !shortenedSoakV19() {
 		return historical
 	}
-	if os.Getenv("TETRA_MEMORY_SOAK_TIER") == "light" {
+	if soakTierV19() == "light" {
 		return lightSoakResidentKiBV19
 	}
 	return soakResidentKiBV19
 }
 
-func runTieredSoakRSSV19(t *testing.T, name, path string, virtualKB, residentKB int64, receiptArgs ...string) {
+func runTieredSoakRSSV19(t *testing.T, name, path string, virtualKB, residentKB int64,
+	receiptArgs ...string) {
 	t.Helper()
-	switch tier := os.Getenv("TETRA_MEMORY_SOAK_TIER"); tier {
-	case "":
+	switch tier := soakTierV19(); tier {
+	case "full":
+		// The exact gate consumes this event as the two-million-round receipt.
 		t.Log("soak tier=historical rounds=2000000 observer=exact")
 	case "short":
 		t.Log("soak tier=short rounds=200000 observer=exact")
@@ -100,7 +110,8 @@ func runTieredSoakRSSV19(t *testing.T, name, path string, virtualKB, residentKB 
 
 func TestSoakRoundsV19(t *testing.T) {
 	for _, test := range []struct{ tier, rounds string }{
-		{"", "2000000"},
+		{"", "200000"},
+		{"full", "2000000"},
 		{"short", "200000"},
 		{"light", "200000"},
 		{"invalid", "2000000"},
@@ -115,17 +126,19 @@ func TestSoakRoundsV19(t *testing.T) {
 }
 
 func TestSoakSourceV19(t *testing.T) {
+	const light = "(200000 / 2) * 10 (200000 / 2) * 7 200000 * 7 200000 * 12 " +
+		"(200000 / 2) 200000"
 	for _, test := range []struct {
 		tier, want string
 		virtual    int64
 		resident   int64
 	}{
-		{"", "10000000 7000000 14000000 24000000 1000000 2000000", 4000000, 73728},
+		{"", light, soakVirtualKiBV19, lightSoakResidentKiBV19},
+		{"full", "10000000 7000000 14000000 24000000 1000000 2000000", 4000000, 73728},
 		{"invalid", "10000000 7000000 14000000 24000000 1000000 2000000", 4000000, 73728},
 		{"short", "(200000 / 2) * 10 (200000 / 2) * 7 200000 * 7 200000 * 12 " +
 			"(200000 / 2) 200000", soakVirtualKiBV19, soakResidentKiBV19},
-		{"light", "(200000 / 2) * 10 (200000 / 2) * 7 200000 * 7 200000 * 12 " +
-			"(200000 / 2) 200000", soakVirtualKiBV19, lightSoakResidentKiBV19},
+		{"light", light, soakVirtualKiBV19, lightSoakResidentKiBV19},
 	} {
 		t.Run(test.tier, func(t *testing.T) {
 			t.Setenv("TETRA_MEMORY_SOAK_TIER", test.tier)

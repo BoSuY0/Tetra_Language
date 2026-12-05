@@ -20,7 +20,8 @@ func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 	const usage = "usage: validate-test-all-summary read-local-go-test-edge " +
 		"--role in-package|external-only|mixed-external|test-only-external|test-only-in-package-module " +
 		"--owner-root ABS_DIR --expected-scope ABS_FILE --scope-sha256 SHA256"
-	opts := map[string]string{"--role": "", "--owner-root": "", "--expected-scope": "", "--scope-sha256": ""}
+	opts := map[string]string{"--role": "", "--owner-root": "", "--expected-scope": "",
+		"--scope-sha256": ""}
 	if len(args) != 2*len(opts) {
 		fmt.Fprintln(diagnostic, usage)
 		return 2
@@ -50,7 +51,8 @@ func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 		fmt.Fprintln(diagnostic, usage)
 		return 2
 	}
-	ownerPath, scopePath, scopeSHA := opts["--owner-root"], opts["--expected-scope"], opts["--scope-sha256"]
+	ownerPath, scopePath, scopeSHA := opts["--owner-root"], opts["--expected-scope"],
+		opts["--scope-sha256"]
 	if !validProtectedOwnerPath(ownerPath) || !validProtectedOwnerPath(scopePath) ||
 		!protectedSHA256(scopeSHA) || protectedOwnerContains(ownerPath, scopePath) {
 		fmt.Fprintln(diagnostic, usage)
@@ -66,7 +68,8 @@ func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 	}
 	owner, err := openLocalDirectNamedGoDir(unix.AT_FDCWD, ownerPath, true)
 	if err != nil {
-		fmt.Fprintln(diagnostic, "Go test edge unavailable: evidence root is not a private owner directory")
+		fmt.Fprintln(diagnostic,
+			"Go test edge unavailable: evidence root is not a private owner directory")
 		return 2
 	}
 	defer unix.Close(owner)
@@ -84,16 +87,19 @@ func runLocalGoTestEdge(args []string, out, diagnostic io.Writer) int {
 		{"package-closure.jsonl", 512 << 10, pins["stdout_sha256"], &captured.Stdout},
 	} {
 		data, err := readLocalDirectNamedGoLeaf(owner, record.name, record.limit)
-		if err != nil || (record.pin != "" && (len(data) == 0 || providerWitnessDigest(data) != record.pin)) ||
+		if err != nil || (record.pin != "" && (len(data) == 0 || providerWitnessDigest(data) !=
+			record.pin)) ||
 			(record.name == "metadata.exit" && string(data) != "0\n") {
-			fmt.Fprintln(diagnostic, "Go test edge unavailable: retained metadata, digest, or recorded exit does not match")
+			fmt.Fprintln(diagnostic,
+				"Go test edge unavailable: retained metadata, digest, or recorded exit does not match")
 			return 2
 		}
 		*record.into = data
 	}
 	edge, err := verify(raw, scopeSHA, captured)
 	if err != nil {
-		fmt.Fprintln(diagnostic, "Go test edge unavailable: scoped edge not verified from recorded metadata")
+		fmt.Fprintln(diagnostic,
+			"Go test edge unavailable: scoped edge not verified from recorded metadata")
 		return 2
 	}
 	report := struct {
@@ -137,7 +143,8 @@ func readLocalGoEdgeScope(path, sha, role string) ([]byte, map[string]string, bo
 	if strictjson.Decode(raw, &scope, limits) != nil {
 		return nil, nil, false
 	}
-	fields := "module module_dir target test_file dependency go_root argv_sha256 settings_sha256 stdout_sha256"
+	fields :=
+		"module module_dir target test_file dependency go_root argv_sha256 settings_sha256 stdout_sha256"
 	if role == "" {
 		fields += " subject_commit subject_tree test_source_blob"
 		for _, key := range []string{"subject_commit", "subject_tree", "test_source_blob"} {
@@ -171,7 +178,8 @@ func readLocalGoEdgeScope(path, sha, role string) ([]byte, map[string]string, bo
 	}
 	for _, key := range []string{"module_dir", "go_root"} {
 		label := scope[key]
-		if !filepath.IsAbs(label) || filepath.Clean(label) != label || strings.ContainsAny(label, "\x00\r\n") {
+		if !filepath.IsAbs(label) || filepath.Clean(label) != label || strings.ContainsAny(label,
+			"\x00\r\n") {
 			return nil, nil, false
 		}
 	}
@@ -188,5 +196,6 @@ func localGoEdgeImportPath(label string) bool {
 }
 
 func localGoEdgeTestFile(label string) bool {
-	return filepath.Base(label) == label && localGoEdgeImportPath(label) && strings.HasSuffix(label, "_test.go")
+	return filepath.Base(label) == label && localGoEdgeImportPath(label) && strings.HasSuffix(label,
+		"_test.go")
 }

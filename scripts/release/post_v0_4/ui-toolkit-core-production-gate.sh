@@ -67,7 +67,7 @@ prepare_report_dir() {
 
 prepare_report_dir
 
-go test ./compiler/... ./cli/... ./tools/... -count=1
+TETRA_MEMORY_SOAK_TIER=full go test ./compiler/... ./cli/... ./tools/... -count=1
 go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json
 go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json

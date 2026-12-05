@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -235,10 +234,10 @@ func downloadGoProvisionArchives(
 	if len(raw) > limits.MaxInputBytes {
 		return fmt.Errorf("Go module download output exceeds the input limit")
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := strictjson.NewStream(bytes.NewReader(raw), limits)
 	for {
-		var frame json.RawMessage
-		if err := dec.Decode(&frame); err == io.EOF {
+		frame, err := dec.Next()
+		if err == io.EOF {
 			break
 		} else if err != nil {
 			return fmt.Errorf("partial Go module download output: %w", err)

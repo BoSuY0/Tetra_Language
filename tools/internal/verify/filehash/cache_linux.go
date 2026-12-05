@@ -36,6 +36,11 @@ type Cache struct {
 	dirty   map[string]string
 }
 
+// NewMemory creates a cache that is private to one verifier process.
+func NewMemory() *Cache {
+	return &Cache{entries: map[string]string{}, dirty: map[string]string{}}
+}
+
 // Open loads a bounded cache from an absolute, task-owned file path.
 func Open(path string) (*Cache, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {

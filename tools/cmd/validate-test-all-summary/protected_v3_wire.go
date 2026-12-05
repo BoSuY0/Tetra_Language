@@ -86,14 +86,16 @@ type protectedV3JoinedOriginals struct {
 	cgoNamedObservations   *protectedCGONamedObservations
 }
 
-type protectedV3OriginalJoin func(protectedV3Expected, protectedV3Witness) (protectedV3JoinedOriginals, error)
+type protectedV3OriginalJoin func(protectedV3Expected, protectedV3Witness) (
+	protectedV3JoinedOriginals, error)
 
 func (p protectedV3Expected) reconcileVersionedGitHubV3(
 	ctx context.Context, policy githubWitnessPolicy, verifier githubWitnessVerifier,
 	subject, bundle []byte, artifacts map[string][]byte,
 	validate func(protectedV3Key, protectedV3Fact, []byte) error,
 ) (protectedV3Report, error) {
-	return p.reconcileVersionedGitHubV3WithOriginals(ctx, policy, verifier, subject, bundle, artifacts, nil, validate)
+	return p.reconcileVersionedGitHubV3WithOriginals(ctx, policy, verifier, subject, bundle,
+		artifacts, nil, validate)
 }
 
 func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
@@ -125,7 +127,8 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 					return protectedV3Witness{}, joinErr
 				}
 				if len(joined.facts) != len(witness.Facts) {
-					return protectedV3Witness{}, fmt.Errorf("original evidence does not account for every witness fact")
+					return protectedV3Witness{}, fmt.Errorf(
+						"original evidence does not account for every witness fact")
 				}
 				facts := witness.Facts[:0]
 				for i, f := range witness.Facts {
@@ -156,7 +159,8 @@ func (p protectedV3Expected) reconcileVersionedGitHubV3WithOriginals(
 		report.cgoNamedObservations = cgoNamedObservations
 	}
 	if f := standaloneNamedFailure; report.Bound && f != nil {
-		if unit, ok := p.units[f.Key]; ok && p.classifyV3(unit, *f, clock.at, artifacts, validate) == "failed" {
+		if unit, ok := p.units[f.Key]; ok && p.classifyV3(unit, *f, clock.at, artifacts, validate) ==
+			"failed" {
 			report.StandaloneNamedFailures = []protectedV3Key{f.Key}
 			report.Complete = false
 			report.Status = "failed"
@@ -198,7 +202,8 @@ func (p protectedV3Expected) decodeProtectedV3Wire(
 		return empty, nil, fmt.Errorf("invalid or unbounded protected v3 witness envelope")
 	}
 	var observedSchema string
-	if json.Unmarshal(fields["schema"], &observedSchema) != nil || observedSchema != schema {
+	if strictjson.Decode(fields["schema"], &observedSchema, limits) != nil ||
+		observedSchema != schema {
 		return empty, nil, fmt.Errorf("unsupported protected v3 witness schema")
 	}
 	var observed protectedV3WireIdentity
@@ -226,18 +231,18 @@ func (p protectedV3Expected) decodeProtectedV3Wire(
 	result := protectedV3Witness{Identity: actual}
 	if rawBasis, present := fields["clock_basis"]; present {
 		var basis string
-		if json.Unmarshal(rawBasis, &basis) == nil && basis == protectedV3ShadowClockBasis {
+		if strictjson.Decode(rawBasis, &basis, limits) == nil && basis == protectedV3ShadowClockBasis {
 			result.clockBasis = basis
 		}
 	}
 	if wire, present := fields["run_start_ms"]; present {
-		if json.Unmarshal(wire, &result.RunStartMS) != nil ||
+		if strictjson.Decode(wire, &result.RunStartMS, limits) != nil ||
 			result.RunStartMS < p.gate.startMS || result.RunStartMS > verifiedAtMS {
 			return empty, nil, fmt.Errorf("invalid authenticated v3 run start")
 		}
 	}
 	var rows []json.RawMessage
-	if json.Unmarshal(fields["terminals"], &rows) != nil || rows == nil {
+	if strictjson.Decode(fields["terminals"], &rows, limits) != nil || rows == nil {
 		return empty, nil, fmt.Errorf("protected v3 terminal list is required")
 	}
 	seen := make(map[protectedV3Key]bool, len(rows))
@@ -282,19 +287,20 @@ func (p protectedV3Expected) decodeProtectedV3Fact(
 	raw []byte, runStartMS, verifiedAtMS int64,
 ) (protectedV3Fact, bool) {
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil {
+	limits := strictjson.DefaultLimits()
+	if strictjson.Decode(raw, &fields, limits) != nil {
 		return protectedV3Fact{}, false
 	}
 	var key protectedV3Key
-	if json.Unmarshal(fields["family_id"], &key.FamilyID) != nil ||
-		json.Unmarshal(fields["id"], &key.ID) != nil {
+	if strictjson.Decode(fields["family_id"], &key.FamilyID, limits) != nil ||
+		strictjson.Decode(fields["id"], &key.ID, limits) != nil {
 		return protectedV3Fact{}, false
 	}
 	unbound := protectedV3Fact{Key: key}
 	var row protectedV3WireFact
 	if !protectedV3WireKeys(fields, protectedV3WireFactKeys,
 		"exit_code", "action", "artifact", "artifact_sha256", "exception_sha256") ||
-		json.Unmarshal(raw, &row) != nil {
+		strictjson.DecodeExtensible(raw, &row, limits) != nil {
 		return unbound, false
 	}
 	unit, known := p.units[key]
@@ -353,8 +359,9 @@ func (p protectedV3Expected) decodeProtectedV3Fact(
 
 func decodeProtectedV3Object(raw []byte, dst any, required []string) bool {
 	var fields map[string]json.RawMessage
-	return json.Unmarshal(raw, &fields) == nil && protectedV3WireKeys(fields, required) &&
-		json.Unmarshal(raw, dst) == nil
+	limits := strictjson.DefaultLimits()
+	return strictjson.Decode(raw, &fields, limits) == nil &&
+		protectedV3WireKeys(fields, required) && strictjson.Decode(raw, dst, limits) == nil
 }
 
 func protectedV3WireKeys(

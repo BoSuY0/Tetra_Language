@@ -55,8 +55,8 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 	if opts.ExactMemorySlots < 1 || opts.ExactMemorySlots > limit {
 		return fmt.Errorf("--exact-memory-slots must be between 1 and %d on this host", limit)
 	}
-	if tier, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_TIER"); tier != "" {
-		return fmt.Errorf("exact memory tests require the historical tier; got %q", tier)
+	if tier, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_TIER"); tier != "full" {
+		return fmt.Errorf("exact memory tests require TETRA_MEMORY_SOAK_TIER=full; got %q", tier)
 	}
 	if len(opts.Omit) != 0 || opts.PerTestCover || opts.MaxHeavy > 4 || opts.LightRSSMiB != 0 {
 		return fmt.Errorf(

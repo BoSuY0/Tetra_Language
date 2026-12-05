@@ -41,6 +41,7 @@ func TestExactFixtureV4PreservesEveryAuthorizedLine(t *testing.T) {
 	}
 	want := map[string]bool{
 		"cli/cmd/tetra/tetra_suite_test.go":           true,
+		"compiler/compiler_suite_test.go":             true,
 		"compiler/internal/lower/lower_suite_test.go": true,
 	}
 	if !reflect.DeepEqual(changed, want) {

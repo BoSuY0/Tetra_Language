@@ -1,7 +1,7 @@
 {
   "schema": "tetra.verify.slot-manifest.v1",
-  "ignored_inputs": ["tetra", "t", "graphify-out/graph.json", ".codegraph"],
-  "full_ignored_inputs": [".codegraph-tool"],
+  "ignored_inputs": ["tetra", "t"],
+  "full_ignored_inputs": [".codegraph-tool", "graphify-out/graph.json", ".codegraph"],
   "scratch": [".cache", ".tetra_cache", "reports/surface-ui-production-audit"],
   "writable_input_exceptions": [".cache/.ignore"],
   "seeds": [

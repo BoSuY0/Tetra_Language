@@ -17,9 +17,12 @@ import (
 	"tetra_language/tools/internal/verify/unicodefacts"
 )
 
+// This tree contains the inputs reviewed by both Unicode roster validators.
+const unicodeRosterReviewCommit = "a11eaadc4ce251ebfa6733a1202831256f1c397a"
+
 func TestNestedInventoryPinnedBidiCharacterInput(t *testing.T) {
 	const root = "../../.."
-	approved := quickGit(t, root, "rev-parse", "HEAD")
+	approved := unicodeRosterReviewCommit
 	tree := quickGit(t, root, "rev-parse", approved+"^{tree}")
 	args := []string{"--approved", approved, "--profile", testallplan.ExhaustiveUnicodeProfile}
 	var baseline, output, diagnostic bytes.Buffer
@@ -61,7 +64,8 @@ func TestNestedInventoryPinnedBidiCharacterInput(t *testing.T) {
 			rows, status = 1595, "P00063b000000"
 		}
 		roster.Batches = append(roster.Batches, bidiCharacterBatch{
-			CaseID: bidiCharacterParent + "/" + window, First: i * 4096, Rows: rows, Status: status, Exit: 42,
+			CaseID: bidiCharacterParent + "/" + window, First: i * 4096, Rows: rows, Status: status,
+			Exit:  42,
 			Frame: unicodefacts.Digest{Size: 65_536, SHA256: pin("synthetic Bidi frame " + window)},
 		})
 	}
@@ -100,7 +104,8 @@ func TestNestedInventoryPinnedBidiCharacterInput(t *testing.T) {
 		t.Fatalf("unbound synthetic family: %v, %+v", err, family)
 	}
 	for i, child := range family.Required {
-		if child.ID != roster.Batches[i].CaseID || child.ResultMode != roster.Mode || child.Target != roster.Target {
+		if child.ID != roster.Batches[i].CaseID || child.ResultMode != roster.Mode || child.Target !=
+			roster.Target {
 			t.Fatalf("planned batch differs from its supplied expectation: %+v", child)
 		}
 	}

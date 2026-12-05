@@ -83,16 +83,19 @@ func runProtectedHostSmokeObservation(args []string, out, diagnostic io.Writer) 
 	return runProtectedHostSmokeWithAttester(args, out, diagnostic, nil)
 }
 
-func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer, attester githubOfflineAttester) int {
+func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
+	attester githubOfflineAttester) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprintln(out, "Usage: observe-protected-host-smoke --policy-root DIR --policy-sha256 SHA256 "+
 			"[--failure-handoff | --failure-handoff-v2]")
-		fmt.Fprintln(out, "Read one already-retained stock host-smoke role; no workload, peer, parity or passing gate.")
+		fmt.Fprintln(out,
+			"Read one already-retained stock host-smoke role; no workload, peer, parity or passing gate.")
 		return 0
 	}
 	result := protectedHostSmokeReport{
 		Schema: protectedHostSmokeReportSchema, Status: "incomplete", ObservationOnly: true,
-		Peer: "missing", Parity: "not_evaluated", Unit: protectedHostSmokeStep, Observation: "unavailable",
+		Peer: "missing", Parity: "not_evaluated", Unit: protectedHostSmokeStep,
+		Observation: "unavailable",
 	}
 	var policyPath, pin string
 	set := func(target *string) func(string) error {
@@ -106,16 +109,20 @@ func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
 	}
 	flags := flag.NewFlagSet("observe-protected-host-smoke", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	flags.Func("policy-root", "private directory holding the independent role policy", set(&policyPath))
+	flags.Func("policy-root", "private directory holding the independent role policy", set(
+		&policyPath))
 	flags.Func("policy-sha256", "independent SHA-256 of policy.json", set(&pin))
-	handoff := flags.Bool("failure-handoff", false, "include verified references for an already-qualified failure")
-	availability := flags.Bool("failure-handoff-v2", false, "include closed-index availability for a qualified failure")
+	handoff := flags.Bool("failure-handoff", false,
+		"include verified references for an already-qualified failure")
+	availability := flags.Bool("failure-handoff-v2", false,
+		"include closed-index availability for a qualified failure")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || policyPath == "" || pin == "" {
 		result.Gaps = []string{"the independent policy root and digest are required"}
 	} else if *handoff && *availability {
 		result.Gaps = []string{"select only one failure handoff version"}
 	} else {
-		observeProtectedHostSmoke(context.Background(), policyPath, pin, attester, *handoff, *availability, &result)
+		observeProtectedHostSmoke(context.Background(), policyPath, pin, attester, *handoff,
+			*availability, &result)
 	}
 	if err := json.NewEncoder(out).Encode(result); err != nil {
 		fmt.Fprintln(diagnostic, "write protected host-smoke observation failed")
@@ -127,7 +134,8 @@ func runProtectedHostSmokeWithAttester(args []string, out, diagnostic io.Writer,
 	return 2
 }
 
-func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester githubOfflineAttester,
+func observeProtectedHostSmoke(ctx context.Context, path, pin string,
+	attester githubOfflineAttester,
 	handoff, availability bool, result *protectedHostSmokeReport,
 ) {
 	unavailable := func(reason string) { result.Gaps = append(result.Gaps, reason) }
@@ -183,7 +191,8 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 	var opened []os.FileInfo
 	for _, dir := range []*os.Root{root, scratch, owner} {
 		info, err := dir.Stat(".")
-		if err != nil || slices.ContainsFunc(opened, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
+		if err != nil || slices.ContainsFunc(opened,
+			func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
 			unavailable("opened protected scopes are unavailable or share a directory")
 			return
 		}
@@ -203,7 +212,8 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 		return
 	}
 	p := expected.Plan
-	checked, err := newProtectedV3Expected(p.Identity, "canonical", p.StartMS, p.CutoffMS, p.Plan, p.Contract, p.Scope)
+	checked, err := newProtectedV3Expected(p.Identity, "canonical", p.StartMS, p.CutoffMS, p.Plan,
+		p.Contract, p.Scope)
 	if err != nil {
 		unavailable("stock role expectation is unavailable")
 		return
@@ -225,7 +235,8 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 	}
 	defer scoped.Close()
 	evidence := arm.Retained.Evidence
-	joinV1 := func(expected protectedV3Expected, witness protectedV3Witness) (protectedV3JoinedOriginals, error) {
+	joinV1 := func(expected protectedV3Expected, witness protectedV3Witness) (
+		protectedV3JoinedOriginals, error) {
 		var index retainedIndexV1
 		if !decodeRetainedOriginal(arm.Retained.Index, &index) || index.Schema != retainedIndexSchema {
 			return protectedV3JoinedOriginals{}, errors.New("authenticated stock v1 final index required")
@@ -236,7 +247,8 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 		githubShadowCustodyVerifier{attester: attester, arm: arm}, evidence.Witness, evidence.Bundle,
 		nil, joinV1, validateProtectedOwnerArtifact)
 	if err != nil || !report.Bound {
-		unavailable("protected witness, exact index custody or same-attempt originals could not be joined")
+		unavailable(
+			"protected witness, exact index custody or same-attempt originals could not be joined")
 		return
 	}
 	result.WitnessVerified = true
@@ -252,7 +264,8 @@ func observeProtectedHostSmoke(ctx context.Context, path, pin string, attester g
 			}
 			detail := &protectedHostSmokeFailureHandoff{
 				Schema: "tetra.test-all.protected-host-smoke-failure-handoff.v1", Role: "canonical",
-				Identity: policy.Role.Identity, Unit: key.ID, IndexSHA256: providerWitnessDigest(arm.Retained.Index),
+				Identity: policy.Role.Identity, Unit: key.ID, IndexSHA256: providerWitnessDigest(
+					arm.Retained.Index),
 				Originals: *refs,
 			}
 			if refs.NumberedTerminal == nil {
@@ -297,9 +310,12 @@ func protectedHostSmokeScope(cfg protectedOwnerArm) bool {
 	id, scope := cfg.Identity, cfg.Scope
 	return cfg.Projection == (protectedV3Projection{Kind: "commit"}) &&
 		id.CandidateSHA == protectedHostSmokeStockCommit && id.BaseSHA == protectedHostSmokeStockCommit &&
-		id.CandidateTree == protectedHostSmokeStockTree && id.ContractSHA256 == protectedHostSmokeContractPin &&
-		id.Profile == testallplan.FullProfile && id.Mode == "full" && id.Target == testallplan.FullPlatform &&
-		scope.ApprovedCommit == protectedHostSmokeStockCommit && scope.ApprovedTree == protectedHostSmokeStockTree &&
+		id.CandidateTree == protectedHostSmokeStockTree && id.ContractSHA256 ==
+		protectedHostSmokeContractPin &&
+		id.Profile == testallplan.FullProfile && id.Mode == "full" && id.Target ==
+		testallplan.FullPlatform &&
+		scope.ApprovedCommit == protectedHostSmokeStockCommit && scope.ApprovedTree ==
+		protectedHostSmokeStockTree &&
 		!scope.Complete && len(scope.Units) == 1 && scope.Units[0].FamilyID == "" &&
 		scope.Units[0].ID == protectedHostSmokeStep && scope.Units[0].ExceptionSHA256 == ""
 }

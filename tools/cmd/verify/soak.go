@@ -11,23 +11,24 @@ import (
 
 const soakTierVariable = "TETRA_MEMORY_SOAK_TIER"
 
-// runEnvironment changes only the new run owner's environment. Full and other
-// commands keep their existing environment, including an explicitly empty tier.
+// runEnvironment gives a new run an explicit tier. Replay still binds the
+// original environment of its retained image.
 func runEnvironment(base []string) []string {
 	result := append([]string(nil), base...)
-	for _, item := range result {
-		name, _, ok := strings.Cut(item, "=")
+	for i, item := range result {
+		name, tier, ok := strings.Cut(item, "=")
 		if ok && name == soakTierVariable {
+			if tier == "" {
+				result[i] = soakTierVariable + "=light"
+			}
 			return result
 		}
 	}
 	return append(result, soakTierVariable+"=light")
 }
 
-// Empty and absent historical records share the empty history key. On the
-// front door, absence means light; an explicitly empty value stays historical.
 func runSoakTier() string {
-	if tier, present := os.LookupEnv(soakTierVariable); present {
+	if tier := os.Getenv(soakTierVariable); tier != "" {
 		return tier
 	}
 	return "light"
@@ -63,7 +64,7 @@ func soakFormName(tier string) string {
 func selectedSoakForm(tests []selector.Test) string {
 	for _, test := range tests {
 		if test.Package == "./compiler/tests/memory" {
-			return soakFormName(os.Getenv(soakTierVariable))
+			return runSoakTier()
 		}
 	}
 	return ""
@@ -73,9 +74,8 @@ func soakBudgetDescription(tier string) string {
 	switch tier {
 	case "light", "short":
 		return "memory soak form: " + tier + " (200,000 rounds)"
-	case "":
-		return "memory soak form: historical (2,000,000 rounds); " +
-			"light and short forms have 200,000 rounds"
+	case "full":
+		return "memory soak form: full (2,000,000 rounds)"
 	default:
 		return fmt.Sprintf("memory soak form: %q; light and short forms have 200,000 rounds", tier)
 	}
@@ -89,7 +89,9 @@ func soakFormDescription(form string) string {
 	case "short":
 		return "memory soak: short, 200,000 rounds with the step-by-step observer; " +
 			"2,000,000 rounds run only on request"
-	case "historical":
+	case "full":
+		return "memory soak: full, 2,000,000 rounds with the step-by-step observer"
+	case "historical": // Older retained receipts still use this name.
 		return "memory soak: historical, 2,000,000 rounds with the step-by-step observer"
 	default:
 		return fmt.Sprintf("memory soak: unrecognized form %q", form)

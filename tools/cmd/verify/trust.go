@@ -11,8 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/mod/modfile"
+
 	verifyexec "tetra_language/tools/internal/verify/exec"
 	"tetra_language/tools/internal/verify/ledger"
+	"tetra_language/tools/internal/verify/selector"
 	"tetra_language/tools/internal/verify/trust"
 )
 
@@ -75,6 +78,96 @@ type slotTrust struct {
 	log            *ledger.Writer
 	executor       verifyexec.Executor
 	class, runKey  string
+	quickTests     []selector.Test
+}
+
+// Review only frontend and validator packages. Other packages can read trust
+// files or invoke the compiler without importing the trust package.
+func quickTrustPackages(tests []selector.Test) []string {
+	var packages []string
+	seen := map[string]bool{}
+	for _, test := range tests {
+		pkg := test.Package
+		if pkg != "./compiler/internal/frontend" && !strings.HasPrefix(pkg, "./tools/validators/") {
+			return nil
+		}
+		if !seen[pkg] {
+			packages = append(packages, pkg)
+			seen[pkg] = true
+		}
+	}
+	return packages
+}
+
+// unrelatedQuickTrust checks the production and test imports in the slot we
+// will execute. Go may update go.work.sum, so use a private work file.
+func (h slotTrust) unrelatedQuickTrust(ctx context.Context, root, cache, tmp string) bool {
+	packages := quickTrustPackages(h.quickTests)
+	if len(packages) == 0 {
+		return false
+	}
+	file := filepath.Join(root, "go.work")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	work, err := modfile.ParseWork(file, raw, nil)
+	if err != nil || len(work.Replace) != 0 {
+		return false
+	}
+	var use []*modfile.Use
+	for _, entry := range work.Use {
+		if !filepath.IsLocal(entry.Path) {
+			return false
+		}
+		use = append(use, &modfile.Use{
+			Path: filepath.Join(root, entry.Path), ModulePath: entry.ModulePath,
+		})
+	}
+	work.SetUse(use)
+	metadata, err := os.MkdirTemp(tmp, "trust-imports-")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(metadata)
+	workPath := filepath.Join(metadata, "go.work")
+	if err := os.WriteFile(workPath, modfile.Format(work.Syntax), 0o600); err != nil {
+		return false
+	}
+	if sums, err := os.ReadFile(file + ".sum"); err == nil {
+		if err := os.WriteFile(workPath+".sum", sums, 0o600); err != nil {
+			return false
+		}
+	} else if !os.IsNotExist(err) {
+		return false
+	}
+	args := []string{"list", "-mod=readonly", "-deps", "-test", "-f={{.ImportPath}}"}
+	args = append(args, packages...)
+	cmd := exec.CommandContext(ctx, h.goBinary, args...)
+	cmd.Dir = root
+	cmd.Env = append(runEnvironment(os.Environ()),
+		"GOENV=off", "GOFLAGS=", "GOWORK="+workPath, "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off",
+		"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOEXPERIMENT=nodwarf5",
+		"GOCACHE="+cache, "GOTMPDIR="+tmp,
+	)
+	listed, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, id := range strings.Fields(string(listed)) {
+		if id == "os/exec" ||
+			strings.HasPrefix(id, "tetra_language/compiler/internal/runtimeobjecttrust") {
+			return false
+		}
+		seen[id] = true
+	}
+	for _, pkg := range packages {
+		if !seen["tetra_language/"+strings.TrimPrefix(pkg, "./")] {
+			return false
+		}
+	}
+	return true
 }
 
 type workspaceMetadataDiagnostic struct {
@@ -118,6 +211,13 @@ func (h slotTrust) Prepare(ctx context.Context, path string) error {
 			return err
 		}
 	}
+	if h.unrelatedQuickTrust(ctx, path, cache, tmp) {
+		if h.log != nil {
+			_ = h.log.Append(ledger.Event{Time: time.Now(), Kind: "derived_trust",
+				Detail: "not required by the named package and test imports"})
+		}
+		return nil
+	}
 	var inputEvents []string
 	var diagnostic workspaceMetadataDiagnostic
 	d := trust.Deriver{LiveRoot: h.root,
@@ -147,6 +247,11 @@ func (h slotTrust) Prepare(ctx context.Context, path string) error {
 					stepSeconds(report.FixedPointSteps),
 					report.OutputsDigest)})
 		}}
+	if len(h.quickTests) != 0 {
+		if prepared, err := d.PrepareObserved(ctx, path); prepared || err != nil {
+			return diagnostic.annotate(err)
+		}
+	}
 	return diagnostic.annotate(d.Prepare(ctx, path))
 }
 

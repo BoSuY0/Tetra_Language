@@ -97,7 +97,8 @@ type protectedV3ShadowReport struct {
 }
 
 func verifyProtectedV3ShadowPair(ctx context.Context, pins protectedV3ShadowRolePins,
-	current, candidate protectedV3ShadowPlan, currentEvidence, candidateEvidence protectedV3ShadowEvidence,
+	current, candidate protectedV3ShadowPlan, currentEvidence,
+	candidateEvidence protectedV3ShadowEvidence,
 	verifier githubWitnessVerifier, validate func(protectedV3Key, protectedV3Fact, []byte) error,
 ) protectedV3ShadowReport {
 	return verifyProtectedV3ShadowPairWithVerifiers(ctx, pins, current, candidate,
@@ -105,11 +106,13 @@ func verifyProtectedV3ShadowPair(ctx context.Context, pins protectedV3ShadowRole
 }
 
 func verifyProtectedV3ShadowPairWithVerifiers(ctx context.Context, pins protectedV3ShadowRolePins,
-	current, candidate protectedV3ShadowPlan, currentEvidence, candidateEvidence protectedV3ShadowEvidence,
+	current, candidate protectedV3ShadowPlan, currentEvidence,
+	candidateEvidence protectedV3ShadowEvidence,
 	currentVerifier, candidateVerifier githubWitnessVerifier,
 	validate func(protectedV3Key, protectedV3Fact, []byte) error,
 ) protectedV3ShadowReport {
-	verify := func(plan protectedV3ShadowPlan, evidence protectedV3ShadowEvidence, verifier githubWitnessVerifier) (
+	verify := func(plan protectedV3ShadowPlan, evidence protectedV3ShadowEvidence,
+		verifier githubWitnessVerifier) (
 		protectedV3Report, protectedV3ShadowArmReport,
 	) {
 		arm := protectedV3ShadowArmReport{Identity: plan.Identity, Projection: plan.Projection,
@@ -127,7 +130,8 @@ func verifyProtectedV3ShadowPairWithVerifiers(ctx context.Context, pins protecte
 			return invalid(err)
 		}
 		expected.projection = plan.Projection
-		actual, err := expected.reconcileVersionedGitHubV3WithOriginals(ctx, plan.ProviderPolicy, verifier,
+		actual, err := expected.reconcileVersionedGitHubV3WithOriginals(ctx, plan.ProviderPolicy,
+			verifier,
 			evidence.Witness, evidence.Bundle, evidence.Artifacts, evidence.joinOriginals, validate)
 		arm.Status, arm.WitnessVerified, arm.Gaps = actual.Status, actual.Bound, actual.Gaps
 		arm.TerminalFailures = actual.TerminalFailures
@@ -213,7 +217,8 @@ func verifyProtectedV3ShadowPairWithVerifiers(ctx context.Context, pins protecte
 		result.MissedFailures = pair.MissedFailures
 		if left.startMS != 0 && right.startMS != 0 && left.clockBasis == protectedV3ShadowClockBasis &&
 			left.clockBasis == right.clockBasis {
-			timing := protectedV3ShadowTiming{Basis: left.clockBasis, Partial: !left.Complete || !right.Complete}
+			timing := protectedV3ShadowTiming{Basis: left.clockBasis, Partial: !left.Complete ||
+				!right.Complete}
 			first := func(signal *protectedV3ShadowSignal, key protectedV3Key, elapsed int64) {
 				if len(signal.Keys) == 0 || elapsed < signal.ElapsedMS {
 					signal.ElapsedMS, signal.Keys = elapsed, signal.Keys[:0]

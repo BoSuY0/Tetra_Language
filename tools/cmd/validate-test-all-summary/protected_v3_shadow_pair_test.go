@@ -10,7 +10,8 @@ import (
 
 type shadowPairFixtureVerifier []fixtureGitHubAuthority
 
-func (v shadowPairFixtureVerifier) verifyGitHubWitness(ctx context.Context, subject, bundle []byte) (
+func (v shadowPairFixtureVerifier) verifyGitHubWitness(ctx context.Context, subject,
+	bundle []byte) (
 	githubWitnessCertificate, githubWitnessCustody, error,
 ) {
 	for _, fixture := range v {
@@ -18,7 +19,8 @@ func (v shadowPairFixtureVerifier) verifyGitHubWitness(ctx context.Context, subj
 			return cert, custody, nil
 		}
 	}
-	return githubWitnessCertificate{}, githubWitnessCustody{}, fmt.Errorf("no test fixture for these bytes")
+	return githubWitnessCertificate{}, githubWitnessCustody{}, fmt.Errorf(
+		"no test fixture for these bytes")
 }
 
 func shadowPairCandidateFixture(t *testing.T) protectedV3Fixture {
@@ -47,7 +49,8 @@ func shadowPairArmFixture(t *testing.T, f protectedV3Fixture, projection protect
 	}
 	raw := protectedV3JSON(t, doc)
 	proof := syntheticV3WireProof(t, f, raw)
-	return plan, protectedV3ShadowEvidence{Witness: raw, Bundle: proof.bundle, Artifacts: f.files}, proof
+	return plan, protectedV3ShadowEvidence{Witness: raw, Bundle: proof.bundle, Artifacts: f.files},
+		proof
 }
 
 func shadowPairTestPins(left, right protectedV3ShadowPlan) protectedV3ShadowRolePins {
@@ -60,7 +63,8 @@ func shadowPairTestPins(left, right protectedV3ShadowPlan) protectedV3ShadowRole
 func TestProtectedV3ShadowPairReportsExactCurrentAndCandidateEvidence(t *testing.T) {
 	current := newProtectedV3Fixture(t, "canonical")
 	candidate := shadowPairCandidateFixture(t)
-	candidate.policy.SignerWorkflowURI = strings.Replace(candidate.policy.SignerWorkflowURI, "build.yml", "candidate.yml", 1)
+	candidate.policy.SignerWorkflowURI = strings.Replace(candidate.policy.SignerWorkflowURI,
+		"build.yml", "candidate.yml", 1)
 	projection := protectedV3Projection{Kind: "pull-request-merge",
 		HeadSHA: strings.Repeat("1", 40), MergeSHA: current.id.CandidateSHA}
 	joint := protectedV3Key{ID: "ownership production audit"}
@@ -82,7 +86,8 @@ func TestProtectedV3ShadowPairReportsExactCurrentAndCandidateEvidence(t *testing
 			shadowPairFixtureVerifier{leftProof, rightProof}, validateV3Fixture)
 	}
 	result := check()
-	if !result.ComparableRuns || !result.Current.WitnessVerified || !result.Candidate.WitnessVerified ||
+	if !result.ComparableRuns || !result.Current.WitnessVerified ||
+		!result.Candidate.WitnessVerified ||
 		result.Status != "incomplete" || result.Parity != "incomplete" ||
 		!slices.Contains(result.Common, protectedV3Go) ||
 		!slices.Equal(result.Added, []protectedV3Key{protectedV3Wrapper}) ||
@@ -98,7 +103,8 @@ func TestProtectedV3ShadowPairReportsExactCurrentAndCandidateEvidence(t *testing
 		t.Fatalf("wrong same-tree comparison of observed facts: %+v", result)
 	}
 	for _, basis := range []string{"", "observer-step-start-ms.v1"} {
-		right, rightEvidence, rightProof = shadowPairArmFixture(t, candidate, projection, func(doc map[string]any) {
+		right, rightEvidence, rightProof = shadowPairArmFixture(t, candidate, projection, func(
+			doc map[string]any) {
 			if basis == "" {
 				delete(doc, "clock_basis")
 			} else {
@@ -120,18 +126,22 @@ func TestProtectedV3ShadowPairReportsExactCurrentAndCandidateEvidence(t *testing
 	right, rightEvidence, rightProof = shadowPairArmFixture(t, candidate, projection, nil)
 	rightEvidence.Artifacts = nil
 	result = check()
-	if !result.ComparableRuns || result.Timing != nil || !slices.Contains(result.Missing, protectedV3Go) ||
-		!slices.Contains(result.Candidate.Unavailable, protectedV3ShadowGap{protectedV3Go, "unqualified_terminal"}) {
+	if !result.ComparableRuns || result.Timing != nil || !slices.Contains(result.Missing,
+		protectedV3Go) ||
+		!slices.Contains(result.Candidate.Unavailable, protectedV3ShadowGap{protectedV3Go,
+			"unqualified_terminal"}) {
 		t.Fatalf("a claimed artifact without retained bytes qualified: %+v", result)
 	}
-	right, rightEvidence, rightProof = shadowPairArmFixture(t, candidate, projection, func(doc map[string]any) {
+	right, rightEvidence, rightProof = shadowPairArmFixture(t, candidate, projection, func(
+		doc map[string]any) {
 		rows := doc["terminals"].([]map[string]any)
 		rows[1]["id"] = "not-an-approved-id"
 	})
 	result = check()
 	if !result.ComparableRuns || result.Status != "incomplete" ||
 		!slices.Contains(result.Missing, protectedV3Go) ||
-		!slices.Contains(result.Candidate.Gaps, "unknown or invalid protected v3 terminals were refused") {
+		!slices.Contains(result.Candidate.Gaps,
+			"unknown or invalid protected v3 terminals were refused") {
 		t.Fatalf("unknown input counted as the expected terminal: %+v", result)
 	}
 }
@@ -206,7 +216,8 @@ func TestProtectedV3ShadowPairRejectsInexactPairOrUnboundProjection(t *testing.T
 			result := verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, right),
 				left, right, leftEvidence, rightEvidence,
 				shadowPairFixtureVerifier{leftProof, rightProof}, validateV3Fixture)
-			if result.ComparableRuns || !result.Current.WitnessVerified || result.Candidate.WitnessVerified ||
+			if result.ComparableRuns || !result.Current.WitnessVerified ||
+				result.Candidate.WitnessVerified ||
 				result.Status != "incomplete" || result.Timing != nil {
 				t.Fatalf("mismatched observations qualified: %+v", result)
 			}
@@ -216,19 +227,22 @@ func TestProtectedV3ShadowPairRejectsInexactPairOrUnboundProjection(t *testing.T
 	otherProjection := projection
 	otherProjection.HeadSHA = strings.Repeat("2", 40)
 	right, rightEvidence, rightProof := shadowPairArmFixture(t, candidate, otherProjection, nil)
-	result := verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, right), left, right, leftEvidence, rightEvidence,
+	result := verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, right), left, right,
+		leftEvidence, rightEvidence,
 		shadowPairFixtureVerifier{leftProof, rightProof}, validateV3Fixture)
 	if result.ComparableRuns || !result.Candidate.WitnessVerified || result.Status != "incomplete" {
 		t.Fatalf("separately valid but different projections were compared: %+v", result)
 	}
-	result = verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, left), left, left, leftEvidence, leftEvidence,
+	result = verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, left), left, left,
+		leftEvidence, leftEvidence,
 		shadowPairFixtureVerifier{leftProof}, validateV3Fixture)
 	if result.ComparableRuns || result.Candidate.WitnessVerified || result.Status != "incomplete" {
 		t.Fatalf("one attempt was accepted as two independent arms: %+v", result)
 	}
 	advisory := newProtectedV3Fixture(t, "advisory")
 	right, rightEvidence, rightProof = shadowPairArmFixture(t, advisory, projection, nil)
-	result = verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, right), left, right, leftEvidence, rightEvidence,
+	result = verifyProtectedV3ShadowPair(t.Context(), shadowPairTestPins(left, right), left, right,
+		leftEvidence, rightEvidence,
 		shadowPairFixtureVerifier{leftProof, rightProof}, validateV3Fixture)
 	if result.ComparableRuns || result.Candidate.WitnessVerified || result.Status != "incomplete" {
 		t.Fatalf("advisory evidence entered the full/full comparison: %+v", result)
@@ -253,12 +267,18 @@ func TestProtectedV3ShadowPairRequiresIndependentRolePins(t *testing.T) {
 		{"missing role", "independent current and candidate role pins are required",
 			func(p *protectedV3ShadowRolePins) { p.Candidate = protectedV3ShadowRolePin{} }, false},
 		{"reused job", "independent role pins do not identify distinct attempts",
-			func(p *protectedV3ShadowRolePins) { p.Candidate.Identity.JobID = p.Current.Identity.JobID }, false},
-		{"different provider attempt", "attempt or provider policy does not match its independent role pin",
+			func(p *protectedV3ShadowRolePins) { p.Candidate.Identity.JobID = p.Current.Identity.JobID },
+			false},
+		{"different provider attempt",
+			"attempt or provider policy does not match its independent role pin",
 			func(p *protectedV3ShadowRolePins) { p.Candidate.Identity.RunAttempt++ }, false},
-		{"different provider role policy", "attempt or provider policy does not match its independent role pin",
-			func(p *protectedV3ShadowRolePins) { p.Current.ProviderPolicy.SourceRef = "refs/heads/other" }, false},
-		{"swapped inputs", "attempt or provider policy does not match its independent role pin", nil, true},
+		{"different provider role policy",
+			"attempt or provider policy does not match its independent role pin",
+			func(p *protectedV3ShadowRolePins) {
+				p.Current.ProviderPolicy.SourceRef = "refs/heads/other"
+			}, false},
+		{"swapped inputs", "attempt or provider policy does not match its independent role pin", nil,
+			true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expected := pins
@@ -272,7 +292,8 @@ func TestProtectedV3ShadowPairRequiresIndependentRolePins(t *testing.T) {
 			result := verifyProtectedV3ShadowPair(t.Context(), expected, x, y, xEvidence, yEvidence,
 				verifier, validateV3Fixture)
 			if result.ComparableRuns || result.ComparisonGap != tc.gap || result.Parity != "incomplete" ||
-				result.Status != "failed" || result.Current.WitnessVerified || result.Candidate.WitnessVerified ||
+				result.Status != "failed" || result.Current.WitnessVerified ||
+				result.Candidate.WitnessVerified ||
 				len(result.Current.Failures)+len(result.Candidate.Passed)+len(result.Common) != 0 ||
 				len(result.MissedFailures) != 0 || result.Timing != nil ||
 				!slices.Equal(result.UnassignedFailures,
@@ -329,12 +350,16 @@ func TestProtectedV3ShadowPairRequiresEqualCompleteApprovedPolicies(t *testing.T
 				t.Fatalf("policy change erased an independent verdict: %+v", result)
 			}
 			if tc.change == nil {
-				if !result.ComparableRuns || !slices.Equal(result.Different, []protectedV3Key{protectedV3Wrapper}) ||
-					!slices.Equal(result.MissedFailures, []protectedV3Key{protectedV3Wrapper}) || result.Timing == nil {
+				if !result.ComparableRuns || !slices.Equal(result.Different, []protectedV3Key{
+					protectedV3Wrapper}) ||
+					!slices.Equal(result.MissedFailures, []protectedV3Key{protectedV3Wrapper}) ||
+					result.Timing == nil {
 					t.Fatalf("an observed difference under identical policy was not reported: %+v", result)
 				}
-			} else if result.ComparableRuns || len(result.Different)+len(result.MissedFailures)+len(result.Common) != 0 ||
-				result.Timing != nil || result.ComparisonGap != "both arms need the same complete approved unit and exception policy" {
+			} else if result.ComparableRuns || len(result.Different)+len(result.MissedFailures)+len(
+				result.Common) != 0 ||
+				result.Timing != nil || result.ComparisonGap !=
+				"both arms need the same complete approved unit and exception policy" {
 				t.Fatalf("different or incomplete policy was passed off as observed drift: %+v", result)
 			}
 		})

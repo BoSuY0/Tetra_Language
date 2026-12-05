@@ -339,7 +339,7 @@ func runPlan(ctx context.Context, opts Options, services verify.Services,
 		if err != nil {
 			return 2, err
 		}
-		inventory.Environment["TETRA_MEMORY_SOAK_TIER"] = "unset"
+		inventory.Environment["TETRA_MEMORY_SOAK_TIER"] = "full"
 		inventory.Environment["TETRA_SURFACE2_EXHAUSTIVE_UNICODE"] = "1"
 		inventory.Environment["TETRA_BIDI_CASE_START"] = "unset"
 		inventory.Environment["TETRA_BIDI_CASE_END"] = "unset"

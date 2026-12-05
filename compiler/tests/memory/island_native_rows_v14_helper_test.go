@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"testing"
-	"time"
 
 	"tetra_language/compiler/internal/testkit"
 )
@@ -37,10 +36,8 @@ var (
 )
 
 // islandNativeRowsTraceV14 runs the native image under a fresh helper process
-// with transparent huge pages disabled. The Island trace runs when islands is
-// set. The exact global-owned trace always runs with heapBirths as the exact
-// birth and release count. A positive count measures RSS in that trace; zero
-// measures the fresh post-exec image instead and requires no huge pages.
+// with transparent huge pages disabled. One run measures the resident peaks,
+// the exact heap birth and release counts, and Island releases if requested.
 func islandNativeRowsTraceV14(
 	t *testing.T, binary string, islands bool, heapBirths uint64,
 ) islandNativeRowEvidenceV14 {
@@ -116,27 +113,11 @@ func TestIslandNativeRowsV14Helper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv(islandNativeRowsIslandsEnvV14) == "1" {
-		testkit.RequireIslandNativeReleaseV2(t, binary, 0, "")
+	islands := os.Getenv(islandNativeRowsIslandsEnvV14) == "1"
+	resident := testkit.RequireNativeReleaseAndRSS(t, binary, heap, islands)
+	if resident.AnonHuge != 0 {
+		t.Fatalf("native image has %d KiB AnonHugePages with %s", resident.AnonHuge, thp)
 	}
-	var peak, huge int64
-	if heap > 0 {
-		peak = testkit.RequireGlobalOwnedNativePeakRSSV8(t, binary, heap)
-		// The global-owned trace reports Rss and Pss only.
-		huge = -1
-	} else {
-		// A zero-heap row still runs the exact global-owned trace, so a stray
-		// heap birth or an unreleased owner fails the row instead of being
-		// assumed absent. RSS comes from the exact post-exec sampler below.
-		testkit.RequireGlobalOwnedNativeReleaseV7(t, binary, 0, 0)
-		resident := testkit.RequireNativeExactRSSV10c(t, binary, 1_600_000, 30*time.Second)
-		if len(resident.Stdout) != 0 || len(resident.Stderr) != 0 {
-			t.Fatalf("native stdout=%q stderr=%q", resident.Stdout, resident.Stderr)
-		}
-		peak, huge = resident.RSS, resident.AnonHuge
-		if huge != 0 {
-			t.Fatalf("native image has %d KiB AnonHugePages with %s", huge, thp)
-		}
-	}
-	t.Logf("V14 row evidence %s peak_rss_kib=%d anon_huge_kib=%d", thp, peak, huge)
+	t.Logf("V14 row evidence %s peak_rss_kib=%d anon_huge_kib=%d",
+		thp, resident.RSS, resident.AnonHuge)
 }

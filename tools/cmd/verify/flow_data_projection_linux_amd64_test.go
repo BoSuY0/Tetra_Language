@@ -88,7 +88,8 @@ func TestFlowDataMaterializesExactGitBlobs(t *testing.T) {
 		names = append(names, name)
 		return err
 	})
-	want := []string{".", "__rt", "__rt/rt.t4", "compiler", "compiler/selfhostrt", "compiler/selfhostrt/host.tetra",
+	want := []string{".", "__rt", "__rt/rt.t4", "compiler", "compiler/selfhostrt",
+		"compiler/selfhostrt/host.tetra",
 		"examples", "examples/example.T4", "lib", "lib/lib.t4"}
 	if err != nil || !slices.Equal(names, want) {
 		t.Fatalf("unexpected projection inventory: %v, %v", names, err)
@@ -97,7 +98,8 @@ func TestFlowDataMaterializesExactGitBlobs(t *testing.T) {
 		name := item.name + "/" + item.file
 		info, statErr := projection.Lstat(name)
 		got, readErr := projection.ReadFile(name)
-		if statErr != nil || readErr != nil || info.Mode() != 0o400 || !bytes.Equal(got, []byte(item.text)) {
+		if statErr != nil || readErr != nil || info.Mode() != 0o400 || !bytes.Equal(got, []byte(
+			item.text)) {
 			t.Fatalf("fixture projection did not retain exact data-only bytes and mode for %s", name)
 		}
 	}

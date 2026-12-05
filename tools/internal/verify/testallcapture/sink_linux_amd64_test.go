@@ -45,18 +45,22 @@ func newFixture(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.report.Close() })
-	id := testallplan.Identity{CandidateSHA: strings.Repeat("a", 40), CandidateTree: strings.Repeat("b", 40),
+	id := testallplan.Identity{CandidateSHA: strings.Repeat("a", 40), CandidateTree: strings.Repeat(
+		"b", 40),
 		AttemptID: "test-all-fixture-1", Profile: testallplan.FullProfile, Mode: "full"}
 	family := testallplan.ChildFamily{
-		ID: "merge.linux-native-reports", ParentStep: "repo test script", Protocol: "native-suites-only.v1",
-		Required: []testallplan.Child{{ID: "x64-abi", ResultMode: testallplan.ChildNativeReport, Target: "linux-x64"}},
+		ID: "merge.linux-native-reports", ParentStep: "repo test script",
+		Protocol: "native-suites-only.v1",
+		Required: []testallplan.Child{{ID: "x64-abi", ResultMode: testallplan.ChildNativeReport,
+			Target: "linux-x64"}},
 	}
 	family.RevisionSHA256, err = family.Digest()
 	if err != nil {
 		t.Fatal(err)
 	}
 	plan := testallplan.NestedPlan{
-		Plan: testallplan.Plan{Identity: id, Schema: testallplan.SchemaV3, Platform: testallplan.FullPlatform,
+		Plan: testallplan.Plan{Identity: id, Schema: testallplan.SchemaV3,
+			Platform:       testallplan.FullPlatform,
 			ContractSHA256: strings.Repeat("c", 64), RequiredSteps: testallplan.FullStepIDs()},
 		NestedInventory: testallplan.NestedInventory{Schema: testallplan.NestedInventorySchema,
 			Profile: id.Profile, Platform: testallplan.FullPlatform, ApprovedCommit: id.CandidateSHA,
@@ -64,7 +68,8 @@ func newFixture(t *testing.T) fixture {
 			Unresolved: []string{"fixture has no resolved dynamic Go roster"}},
 	}
 	f.plan = encoded(t, plan)
-	f.binding = Binding{Identity: id, PlanSHA256: digest(f.plan), ContractSHA256: plan.ContractSHA256, Target: plan.Platform}
+	f.binding = Binding{Identity: id, PlanSHA256: digest(f.plan),
+		ContractSHA256: plan.ContractSHA256, Target: plan.Platform}
 	return f
 }
 
@@ -84,14 +89,16 @@ func (f fixture) put(t *testing.T, name string, raw []byte) {
 	}
 }
 
-func (f fixture) terminal(t *testing.T, name, step string, code int, kind, mode, log string, logBytes []byte,
+func (f fixture) terminal(t *testing.T, name, step string, code int, kind, mode, log string,
+	logBytes []byte,
 	fields map[string]any,
 ) []byte {
 	t.Helper()
 	record := map[string]any{
 		"schema": "tetra.test-all.capture-terminal.v1", "candidate_sha": f.binding.CandidateSHA,
-		"candidate_tree": f.binding.CandidateTree, "attempt_id": f.binding.AttemptID, "profile": f.binding.Profile,
-		"mode": f.binding.Mode, "plan_sha256": f.binding.PlanSHA256, "step": step, "exit_code": code,
+		"candidate_tree": f.binding.CandidateTree, "attempt_id": f.binding.AttemptID,
+		"profile": f.binding.Profile,
+		"mode":    f.binding.Mode, "plan_sha256": f.binding.PlanSHA256, "step": step, "exit_code": code,
 		"kind": kind, "result_mode": mode, "disposition": "required",
 		"log": map[string]string{"status": "bound", "path": log, "sha256": digest(logBytes)},
 	}
@@ -156,7 +163,9 @@ func TestOriginalIndexJoinsWrapperBytesAndFrozenRoster(t *testing.T) {
 	const name = "shadow-capture/02-terminal.json"
 	const log = "logs/02-host-smoke-linux-x64.log"
 	const smokeName = "host-smoke.json"
-	smoke := []byte("{\n  \"target\":\"linux-x64\",\"host\":\"linux-x64\",\"cases\":[{\"ran\":true}],\"diagnostic\":\"\"\n}\n")
+	smoke := []byte(
+		"{\n  \"target\":\"linux-x64\",\"host\":\"linux-x64\",\"cases\":[{\"r" +
+			"an\":true}],\"diagnostic\":\"\"\n}\n")
 	raw := f.terminal(t, name, "host smoke linux-x64", 0, "smoke-terminal", "run", log, nil,
 		map[string]any{"target": "linux-x64", "expected_runtime": true,
 			"smoke": map[string]string{"status": "bound", "path": smokeName, "sha256": digest(smoke)}})
@@ -216,7 +225,8 @@ func TestOriginalIndexRetainsFailureAcrossMissingEvidenceAndReplay(t *testing.T)
 	const name = "shadow-capture/01-terminal.json"
 	const step = "repo test script"
 	const log = "logs/01-repo-test-script.log"
-	primary := encoded(t, map[string]any{"step": step, "exit_code": 7, "attempt_id": f.binding.AttemptID,
+	primary := encoded(t, map[string]any{"step": step, "exit_code": 7,
+		"attempt_id":    f.binding.AttemptID,
 		"candidate_sha": f.binding.CandidateSHA, "candidate_tree": f.binding.CandidateTree,
 		"plan_sha256": f.binding.PlanSHA256, "profile": f.binding.Profile, "mode": f.binding.Mode})
 	f.put(t, primaryName, primary)
@@ -246,8 +256,10 @@ func TestOriginalIndexRetainsFailureAcrossMissingEvidenceAndReplay(t *testing.T)
 		!bytes.Equal(f.stored(t, index.PrimaryFailure.Terminal.StoredAs), primary) {
 		t.Fatalf("sticky primary was not retained: %#v", index.PrimaryFailure)
 	}
-	f.terminal(t, "shadow-capture/05-terminal.json", "bootstrap", 0, "terminal", "gate", "logs/05-bootstrap.log", nil, nil)
-	if created, err := s.RecordOriginal(f.report, "shadow-capture/05-terminal.json"); created || !errors.Is(err, ErrSealed) {
+	f.terminal(t, "shadow-capture/05-terminal.json", "bootstrap", 0, "terminal", "gate",
+		"logs/05-bootstrap.log", nil, nil)
+	if created, err := s.RecordOriginal(f.report, "shadow-capture/05-terminal.json"); created ||
+		!errors.Is(err, ErrSealed) {
 		t.Fatalf("late new evidence = %t, %v", created, err)
 	}
 	_, second := f.sealed(t, s)
@@ -259,7 +271,8 @@ func TestOriginalIndexRetainsFailureAcrossMissingEvidenceAndReplay(t *testing.T)
 func TestOriginalIndexKeepsStandalonePrimaryAndMarksAbsentTerminals(t *testing.T) {
 	f := newFixture(t)
 	s := f.create(t)
-	primary := encoded(t, map[string]any{"step": "bootstrap", "exit_code": 3, "attempt_id": f.binding.AttemptID,
+	primary := encoded(t, map[string]any{"step": "bootstrap", "exit_code": 3,
+		"attempt_id":    f.binding.AttemptID,
 		"candidate_sha": f.binding.CandidateSHA, "candidate_tree": f.binding.CandidateTree,
 		"plan_sha256": f.binding.PlanSHA256, "profile": f.binding.Profile, "mode": f.binding.Mode})
 	f.put(t, primaryName, primary)
@@ -270,8 +283,10 @@ func TestOriginalIndexKeepsStandalonePrimaryAndMarksAbsentTerminals(t *testing.T
 	wrapper := findUnit(t, index, "", "bootstrap")
 	if wrapper.ExitCode != nil || wrapper.Terminal.Missing != "wrapper-terminal-not-delivered" ||
 		index.PrimaryFailure.ID != "bootstrap" || index.PrimaryFailure.ExitCode == nil ||
-		*index.PrimaryFailure.ExitCode != 3 || !bytes.Equal(f.stored(t, index.PrimaryFailure.Terminal.StoredAs), primary) {
-		t.Fatalf("loss of wrapper receipt changed sticky primary: row=%#v primary=%#v", wrapper, index.PrimaryFailure)
+		*index.PrimaryFailure.ExitCode != 3 || !bytes.Equal(f.stored(t,
+		index.PrimaryFailure.Terminal.StoredAs), primary) {
+		t.Fatalf("loss of wrapper receipt changed sticky primary: row=%#v primary=%#v", wrapper,
+			index.PrimaryFailure)
 	}
 }
 
@@ -295,9 +310,11 @@ func TestOriginalIndexRequiresPrivateOwnerAndIndependentPin(t *testing.T) {
 	if _, err := Create(f.owner, f.binding, f.plan); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("duplicate attempt acquired: %v", err)
 	}
-	f.terminal(t, "shadow-capture/08-terminal.json", "bootstrap", 0, "terminal", "gate", "logs/08-bootstrap.log", nil,
+	f.terminal(t, "shadow-capture/08-terminal.json", "bootstrap", 0, "terminal", "gate",
+		"logs/08-bootstrap.log", nil,
 		map[string]any{"exit_code": nil})
-	if created, err := s.RecordOriginal(f.report, "shadow-capture/08-terminal.json"); created || err == nil {
+	if created, err := s.RecordOriginal(f.report, "shadow-capture/08-terminal.json"); created ||
+		err == nil {
 		t.Fatalf("terminal without code = %t, %v", created, err)
 	}
 	index, _ := f.sealed(t, s)
@@ -341,7 +358,8 @@ func TestOriginalIndexPreservesObservedFailureOnStorageConflict(t *testing.T) {
 	terminal := f.terminal(t, name, "bootstrap", 4, "terminal", "gate", log, logBytes, nil)
 	f.put(t, log, logBytes)
 	store := filepath.Join(f.ownerDir, f.binding.AttemptID)
-	if err := os.WriteFile(filepath.Join(store, "sha256-"+digest(logBytes)), []byte("earlier bytes"), 0o400); err != nil {
+	if err := os.WriteFile(filepath.Join(store, "sha256-"+digest(logBytes)), []byte(
+		"earlier bytes"), 0o400); err != nil {
 		t.Fatal(err)
 	}
 	if observed, err := s.RecordOriginal(f.report, name); !observed || !errors.Is(err, ErrConflict) {
@@ -382,9 +400,11 @@ func TestOriginalIndexRedeliveryKeepsRetainedBytesAfterSourceLoss(t *testing.T) 
 	}
 	index, _ := f.sealed(t, s)
 	row := findUnit(t, index, "", "host smoke linux-x64")
-	if row.Conflict || row.ExitCode == nil || *row.ExitCode != 5 || row.Log == nil || row.Smoke == nil ||
+	if row.Conflict || row.ExitCode == nil || *row.ExitCode != 5 || row.Log == nil || row.Smoke ==
+		nil ||
 		row.Log.Missing != "" || row.Smoke.Missing != "" ||
-		!bytes.Equal(f.stored(t, row.Log.StoredAs), logBytes) || !bytes.Equal(f.stored(t, row.Smoke.StoredAs), smoke) {
+		!bytes.Equal(f.stored(t, row.Log.StoredAs), logBytes) || !bytes.Equal(f.stored(t,
+		row.Smoke.StoredAs), smoke) {
 		t.Fatalf("source loss changed retained bytes or the failure: %#v", row)
 	}
 	f.put(t, log, []byte("different bytes after seal"))
@@ -463,7 +483,8 @@ func TestOriginalIndexSealRetryRevalidatesRetainedReferences(t *testing.T) {
 			if err := os.Remove(filepath.Join(store, "sha256-"+digest(logBytes))); err != nil {
 				t.Fatal(err)
 			}
-			if hash, err := s.Seal(); hash != "" || err == nil || !strings.Contains(err.Error(), "retained evidence changed") {
+			if hash, err := s.Seal(); hash != "" || err == nil || !strings.Contains(err.Error(),
+				"retained evidence changed") {
 				t.Fatalf("seal retry with a lost retained log = %q, %v", hash, err)
 			}
 			if _, err := os.Stat(indexName); !errors.Is(err, os.ErrNotExist) {

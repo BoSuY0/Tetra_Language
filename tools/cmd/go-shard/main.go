@@ -40,6 +40,10 @@ func main() {
 	flag.DurationVar(&opts.Timeout, "timeout", 45*time.Minute, "per-build and per-shard wall deadline")
 	flag.BoolVar(&opts.TestLog, "testlog", false, "record Go test input logs")
 	flag.BoolVar(&opts.PerTestCover, "per-test-cover", false, "record coverage for each test")
+	flag.BoolVar(&opts.CacheResults, "cache-results", false, "use the Go test result cache")
+	flag.BoolVar(&opts.UseSoakScopes, "soak-scopes", false,
+		"use per-job swap accounting for standalone soaks when user systemd is available")
+	flag.IntVar(&opts.TestParallel, "test-parallel", 0, "limit parallel tests in each heavy shard")
 	flag.StringVar(&opts.WriteDurations, "write-durations", "", "write observed test durations")
 	flag.Parse()
 	opts.Patterns = flag.Args()

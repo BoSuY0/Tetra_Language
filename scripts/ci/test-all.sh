@@ -278,10 +278,15 @@ run_step() {
   log_rel="logs/${step_id}-${slug}.log"
   log_path="$report_dir/$log_rel"
   command="$*"
-  if [[ "$name" == "repo test script" && -n "$shadow_capture_nested" ]]; then
-    local -x TETRA_TEST_ALL_NESTED_TOOL="$shadow_capture_tool"
-    local -x TETRA_TEST_ALL_NESTED_REPORT="$report_dir"
-    local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+  if [[ "$name" == "repo test script" ]]; then
+    if [[ -n "$shadow_capture_nested" ]]; then
+      local -x TETRA_TEST_ALL_NESTED_TOOL="$shadow_capture_tool"
+      local -x TETRA_TEST_ALL_NESTED_REPORT="$report_dir"
+      local -x TETRA_TEST_ALL_NESTED_SCRATCH="$tmp_dir"
+    else
+      # Captured runs select fresh tests in test.sh itself.
+      local -x TETRA_TEST_FRESH=1
+    fi
   fi
 
   if [[ "$json_only" != true ]]; then

@@ -118,7 +118,8 @@ func (row flatOptionalProducerV4) matches(fn *ir.IRFunc) bool {
 	owner := alloc.OwnerTokenLocal
 	if alloc.Kind != ir.IRMakeSliceU8 || alloc.ReleasePlan != row.allocate ||
 		!alloc.HasOwnerToken || owner < 2 || owner >= fn.LocalSlots ||
-		alloc.ReleaseProducePlan != none || alloc.ReleaseTransferPlan != none || alloc.ReleaseConsumePlan != none ||
+		alloc.ReleaseProducePlan != none || alloc.ReleaseTransferPlan != none ||
+		alloc.ReleaseConsumePlan != none ||
 		alloc.OwnershipDomain != ir.IROwnershipDomainHeap ||
 		alloc.ReleaseKind != ir.IRReleaseKindWorkerSpanHeapV2 ||
 		!alloc.RequiresMemDomain || alloc.MemoryDomainLocal != fn.MemoryDomainLocal ||
@@ -320,7 +321,8 @@ func (row flatOptionalCaptureV4) matchesPath(
 	mem := func(op *ir.IRInstr) bool {
 		return op.RequiresMemDomain && op.MemoryDomainLocal == domain &&
 			op.AllocatorAuthorityLocal == authority &&
-			locals[domain].kind == flatOptionalMemDomainV4 && locals[authority].kind == flatOptionalAllocatorV4
+			locals[domain].kind == flatOptionalMemDomainV4 && locals[authority].kind ==
+			flatOptionalAllocatorV4
 	}
 	isToken := func(op *ir.IRInstr, local int) bool {
 		return op.HasOwnerToken && op.OwnerTokenLocal == local

@@ -22,10 +22,10 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 echo "== Go test =="
-go test ./compiler/... ./cli/... ./tools/...
+TETRA_MEMORY_SOAK_TIER=full go test ./compiler/... ./cli/... ./tools/...
 
 echo "== Repo test script =="
-bash scripts/ci/test.sh
+TETRA_MEMORY_SOAK_TIER=full bash scripts/ci/test.sh --fresh
 
 echo "== Bootstrap =="
 bash scripts/dev/bootstrap.sh

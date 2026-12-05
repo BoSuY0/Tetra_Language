@@ -1,11 +1,45 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"tetra_language/tools/internal/verify/selector"
+	"tetra_language/tools/internal/verify/slot"
 	"tetra_language/tools/internal/verify/trust"
 )
+
+func TestNamedSlotManifestAddsGraphsOnlyForGraphJobs(t *testing.T) {
+	graph := []string{".codegraph", ".codegraph-tool", "graphify-out/graph.json"}
+	m := slot.Manifest{
+		IgnoredInputs:     []string{"tetra", "t"},
+		FullIgnoredInputs: append(slices.Clone(graph), "full-only"),
+	}
+	for _, tc := range []struct {
+		name, pkg string
+		explicit  bool
+		include   bool
+	}{
+		{"ordinary", "./compiler/internal/buildruntime/memrt", false, false},
+		{"graph package", "./tools/knowledge_graph", false, true},
+		{"requested", "./compiler/internal/buildruntime/memrt", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			test := selector.Test{Package: tc.pkg, Name: "TestInputs"}
+			got := namedSlotManifest(m, options{GraphInputs: tc.explicit}, []selector.Test{test})
+			for _, path := range graph {
+				if slices.Contains(got.IgnoredInputs, path) != tc.include ||
+					slices.Contains(got.FullIgnoredInputs, path) == tc.include {
+					t.Fatalf("unexpected graph input %s: %+v", path, got)
+				}
+			}
+			if !slices.Contains(got.FullIgnoredInputs, "full-only") {
+				t.Fatal("lost unrelated full input")
+			}
+		})
+	}
+}
 
 func TestOnlyVerifiedStaleTrustIsEligibleForDerivation(t *testing.T) {
 	const prefix = "RTM2008 trust inventory differs: "

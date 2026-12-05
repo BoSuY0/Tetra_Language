@@ -36,7 +36,7 @@ func TestThrowingAggregateResultReleasesEveryPathV1(t *testing.T) {
 		}
 		path := args[len(args)-1]
 		peak := testkit.RequireNativeExactRSSV10c(t, path, virtualKB, 0)
-		if receipt != nil && os.Getenv("TETRA_MEMORY_SOAK_TIER") == "" {
+		if receipt != nil && soakTierV19() == "full" {
 			if err := testkit.WriteBranchArmMemoryReceiptV1(receipt[0], receipt[1], receipt[2],
 				virtualKB, residentKB, peak); err != nil {
 				t.Log("opted-in native Memory receipt was not retained")
@@ -141,7 +141,8 @@ func runThrowingAggregateRSSV1(t *testing.T, name, path string) {
 // Measure a compiled executable from the existing fresh test-process probe.
 // A direct fork from the compiler-heavy test process can report its inherited
 // pre-exec resident peak instead of the compiled program's own peak.
-func runIsolatedNativeRSSV1(t *testing.T, name, path string, virtualKB, residentKB int64, receiptArgs ...string) {
+func runIsolatedNativeRSSV1(t *testing.T, name, path string, virtualKB, residentKB int64,
+	receiptArgs ...string) {
 	t.Helper()
 	args := []string{
 		"-test.run=^TestThrowingAggregateResultReleasesEveryPathV1$", "-test.v", "--",

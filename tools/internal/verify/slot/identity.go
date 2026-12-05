@@ -16,7 +16,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"tetra_language/tools/internal/verify/filehash"
 )
+
+type binaryHashCacheKey struct{}
+
+// WithBinaryHashCache shares named binary reads within a quick request.
+// Full image and proof hashes still read every file.
+func WithBinaryHashCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, binaryHashCacheKey{}, filehash.NewMemory())
+}
 
 // CaptureLive describes an unsealed live tree. The caller must hold the tree lock.
 func CaptureLive(ctx context.Context, root string, m Manifest) (Image, error) {
@@ -285,6 +295,28 @@ func hashRecord(
 		}
 		fmt.Fprintf(&record, "%d:%s", len(target), target)
 	case info.Mode().IsRegular():
+		if cache, ok := ctx.Value(binaryHashCacheKey{}).(*filehash.Cache); ok &&
+			allowMissing && (rel == "tetra" || rel == "t") {
+			digest, _, err := cache.Digest(ctx, path)
+			if err != nil {
+				return nil, err
+			}
+			current, err := os.Lstat(path)
+			if err != nil {
+				return nil, err
+			}
+			before, err := filehash.Identity(info)
+			after, currentErr := filehash.Identity(current)
+			if err != nil || currentErr != nil || before != after {
+				return nil, fmt.Errorf("named binary changed while hashing: %s", rel)
+			}
+			content, err := hex.DecodeString(digest)
+			if err != nil {
+				return nil, err
+			}
+			record.Write(content)
+			break
+		}
 		f, err := os.Open(path)
 		if err != nil {
 			return nil, err

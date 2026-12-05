@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +76,8 @@ type quickNamedCheckedInput struct {
 	workspaceBlob                       string
 }
 
-func (b quickRunBinding) checkedNamedInput(root string, image slot.Image, entry verifyfull.TreeEntry) quickNamedCheckedInput {
+func (b quickRunBinding) checkedNamedInput(root string, image slot.Image,
+	entry verifyfull.TreeEntry) quickNamedCheckedInput {
 	if !b.ObserveNamed || len(b.Tests) != 1 {
 		return quickNamedCheckedInput{}
 	}
@@ -93,7 +95,8 @@ func (b quickRunBinding) checkedNamedInput(root string, image slot.Image, entry 
 	}
 }
 
-func (checked quickNamedCheckedInput) withWorkspace(image slot.Image, entry verifyfull.TreeEntry) quickNamedCheckedInput {
+func (checked quickNamedCheckedInput) withWorkspace(image slot.Image,
+	entry verifyfull.TreeEntry) quickNamedCheckedInput {
 	if _, writable := image.Exceptions["go.work"]; !writable && checked.identity.TupleSHA256 != "" &&
 		string(entry.Path) == "go.work" && entry.Mode == "100644" &&
 		fullObjectID.MatchString(entry.OID) && len(entry.OID) == len(checked.tree) {
@@ -113,7 +116,8 @@ func (checked quickNamedCheckedInput) attach(run string, jobs []job) {
 }
 
 func namedJobArgv(j job) []string {
-	return []string{"go", "test", "-json", "-count=1", "-p=1", "-run", j.pattern, j.packagePath}
+	return []string{"go", "test", "-json", "-count=1", "-p=" + strconv.Itoa(j.compilerWeight()),
+		"-run", j.pattern, j.packagePath}
 }
 
 func runNamedExecutor(ctx context.Context, req spec, j job, launch verifyexec.Job,
@@ -147,7 +151,8 @@ func runNamedExecutor(ctx context.Context, req spec, j job, launch verifyexec.Jo
 				}
 				if matches == 1 {
 					supplied.workspace = quickNamedWorkspaceIdentity{
-						Scope: "sealed-candidate-git-workspace-file.v1", BlobOID: checked.workspaceBlob, Size: workspace.size,
+						Scope: "sealed-candidate-git-workspace-file.v1", BlobOID: checked.workspaceBlob,
+						Size: workspace.size,
 					}
 				}
 			}
@@ -175,7 +180,8 @@ func observeQuickNamedJob(req spec, j job, launch verifyexec.Job, outcome verify
 	}
 	test := b.Tests[0]
 	if !sameTests(b.Tests, j.tests) || j.packagePath != test.Package ||
-		!slices.Equal(req.Options.Selectors, []string{test.ID()}) || !quickRunName.MatchString(test.Name) ||
+		!slices.Equal(req.Options.Selectors, []string{test.ID()}) || !quickRunName.MatchString(
+		test.Name) ||
 		test.Name == "TestMain" || rows[0].ID != test.ID() || rows[0].Proof != "" ||
 		!((rows[0].Status == "passed" && outcome.ExitCode == 0) ||
 			(rows[0].Status == "failed" && outcome.ExitCode == 1)) {
@@ -226,7 +232,8 @@ func (obs *quickNamedObservation) retain(dir string, written *os.File) error {
 	}
 	defer root.Close()
 	info, err := root.Lstat("results.jsonl")
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > quickNamedStreamLimit {
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() >
+		quickNamedStreamLimit {
 		return errors.New("quick named stream unavailable")
 	}
 	stream, err := root.Open("results.jsonl")
@@ -236,12 +243,14 @@ func (obs *quickNamedObservation) retain(dir string, written *os.File) error {
 	defer stream.Close()
 	opened, err := stream.Stat()
 	original, originalErr := written.Stat()
-	if err != nil || originalErr != nil || !os.SameFile(opened, info) || !os.SameFile(opened, original) ||
+	if err != nil || originalErr != nil || !os.SameFile(opened, info) || !os.SameFile(opened,
+		original) ||
 		opened.Size() != info.Size() || !opened.ModTime().Equal(info.ModTime()) {
 		return errors.New("quick named stream identity changed")
 	}
 	digest := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(io.NewSectionReader(stream, 0, info.Size()), digest), 1<<20)
+	reader := bufio.NewReaderSize(io.TeeReader(io.NewSectionReader(stream, 0, info.Size()), digest),
+		1<<20)
 	for {
 		line, err := reader.ReadSlice('\n')
 		if err == io.EOF && len(line) == 0 {
@@ -251,7 +260,8 @@ func (obs *quickNamedObservation) retain(dir string, written *os.File) error {
 			return errors.New("quick named event frame unavailable")
 		}
 		var event testEvent
-		if strictjson.DecodeExtensible(bytes.TrimSuffix(line, []byte{'\n'}), &event, strictjson.DefaultLimits()) != nil {
+		if strictjson.DecodeExtensible(bytes.TrimSuffix(line, []byte{'\n'}), &event,
+			strictjson.DefaultLimits()) != nil {
 			return errors.New("invalid quick named event")
 		}
 		if event.Test != "" {
@@ -290,7 +300,8 @@ func (obs *quickNamedObservation) retain(dir string, written *os.File) error {
 		return errors.New("quick named stream incomplete or changed")
 	}
 	obs.StreamSHA256 = hex.EncodeToString(digest.Sum(nil))
-	if obs.Start.Time != nil && obs.Terminal.Time != nil && !obs.Terminal.Time.Before(*obs.Start.Time) {
+	if obs.Start.Time != nil && obs.Terminal.Time != nil && !obs.Terminal.Time.Before(
+		*obs.Start.Time) {
 		obs.TimeBasis = "go-test-json-named-run-to-terminal"
 	} else {
 		obs.Start.Time, obs.Terminal.Time = nil, nil

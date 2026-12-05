@@ -33,6 +33,59 @@ func fixtureMemory() (memoryState, error) {
 	return memoryState{Available: reserveBytes + 16*1024*1024*1024}, nil
 }
 
+func TestDevelopmentShardsReuseOnlyGoTestResults(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GODEBUG", "")
+	root := t.TempDir()
+	fixtureFile(t, root, "go.mod", "module example.test/cachefixture\n\ngo 1.25.0\n")
+	fixtureFile(t, root, "empty/empty.go", "package empty\n")
+	fixtureFile(t, root, "cache_test.go", `package cachefixture
+import "testing"
+func TestFixture(t *testing.T) { t.Log("ran the fixture") }
+`)
+	for _, check := range []struct {
+		name       string
+		use, reuse bool
+	}{
+		{"cold development", true, false},
+		{"warm development", true, true},
+		{"fresh", false, false},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := Run(Options{Root: root, Out: t.TempDir(), Patterns: []string{"./..."},
+				MaxHeavy: 1, Timeout: time.Minute, CacheResults: check.use,
+				Stream: &output, memoryState: fixtureMemory})
+			if err != nil || !strings.Contains(output.String(), "ran the fixture") ||
+				strings.Contains(output.String(), "(cached)") != check.reuse {
+				t.Fatalf("case %q: %v\n%s", check.name, err, output.String())
+			}
+		})
+	}
+	err := Run(Options{CacheResults: true, WriteDurations: "durations.json"})
+	if err == nil || !strings.Contains(err.Error(), "without evidence or timing output") {
+		t.Fatalf("cached results were accepted as duration measurements: %v", err)
+	}
+	fixtureFile(t, root, "skip_test.go", `package cachefixture
+import "testing"
+func TestIllegalSkip(t *testing.T) { t.Skip("unapproved skip") }
+`)
+	out := t.TempDir()
+	err = Run(Options{Root: root, Out: out, Patterns: []string{"./..."},
+		MaxHeavy: 1, Timeout: time.Minute, CacheResults: true, Stream: io.Discard,
+		memoryState: fixtureMemory})
+	if err == nil {
+		t.Fatal("development batch accepted an unapproved skip")
+	}
+	var results runResults
+	if err := readJSON(filepath.Join(out, "results.json"), &results); err != nil ||
+		len(results.Packages) != 2 || results.Packages[1].Outcome != "skip" ||
+		!reflect.DeepEqual(results.Packages[0].Failures, []string{"unapproved skip: TestIllegalSkip"}) {
+		t.Fatalf("missing skip rejection: %v, %+v", err, results.Packages)
+	}
+}
+
 func fixtureModule(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

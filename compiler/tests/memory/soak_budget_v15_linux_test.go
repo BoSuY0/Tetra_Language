@@ -25,6 +25,23 @@ import (
 
 type soakCPUMaskV15 [16]uint64
 
+func soakMemAvailableV15() uint64 {
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == "MemAvailable:" && fields[2] == "kB" {
+			kib, err := strconv.ParseUint(fields[1], 10, 54)
+			if err == nil {
+				return kib << 10
+			}
+		}
+	}
+	return 0
+}
+
 func soakAffinityV15(mask *soakCPUMaskV15, set bool) error {
 	number := uintptr(syscall.SYS_SCHED_GETAFFINITY)
 	if set {

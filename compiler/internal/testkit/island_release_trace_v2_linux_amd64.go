@@ -118,13 +118,7 @@ func requireIslandNativeResultV2(
 	if err := syscall.PtraceSetOptions(process.Pid, syscall.PTRACE_O_TRACESYSGOOD); err != nil {
 		t.Fatal(err)
 	}
-	var births islandTraceBirthsV2
-	latest := make(map[uint64]*islandTraceBirthV2)
-	pendingMaps := make(map[uint64]uint64)
-	entry := true
-	drainStarted := false
-	var pending syscall.PtraceRegs
-	pendingFatalWrite := false
+	state := newIslandTraceStateV2(fatal)
 	signal := 0
 	exit := -1
 	for {
@@ -153,97 +147,7 @@ func requireIslandNativeResultV2(
 		if err := syscall.PtraceGetRegs(process.Pid, &registers); err != nil {
 			t.Fatal(err)
 		}
-		if entry {
-			for base, mapped := range pendingMaps {
-				var header [32]byte
-				count, err := syscall.PtracePeekData(process.Pid, uintptr(base), header[:])
-				if err != nil || count != len(header) ||
-					binary.LittleEndian.Uint64(header[:8]) != 0x00324c5349544554 {
-					continue
-				}
-				bytes := binary.LittleEndian.Uint32(header[24:28])
-				flags := binary.LittleEndian.Uint32(header[28:32])
-				if !(bytes == 32 && flags == 0 || bytes == 4096 && flags == 1) {
-					t.Fatal("Island trace saw an unknown header profile")
-				}
-				if old := latest[base]; old != nil && old.releases != 1 {
-					t.Fatal("Island backing address reused before release")
-				}
-				if drainStarted {
-					t.Fatal("Island birth followed retained shutdown drain")
-				}
-				if fatal != nil && fatal.writes != 0 {
-					fatal.birthsAfter++
-					t.Fatal("Island birth followed fatal check")
-				}
-				birth := &islandTraceBirthV2{
-					base: base, mapped: mapped, debug: flags == 1,
-					capability: binary.LittleEndian.Uint64(header[8:16]),
-					generation: binary.LittleEndian.Uint64(header[16:24]),
-				}
-				latest[base] = birth
-				births.add(birth)
-				delete(pendingMaps, base)
-			}
-			pendingFatalWrite = false
-			if fatal != nil {
-				if fatal.writes != 0 {
-					if registers.Orig_rax != syscall.SYS_EXIT_GROUP || registers.Rdi != 70 {
-						t.Fatal("Island fatal diagnostic was not followed by exit_group(70)")
-					}
-					fatal.exitGroup = true
-				} else if registers.Orig_rax == syscall.SYS_WRITE && registers.Rdi == 2 &&
-					registers.Rdx == uint64(len(islandTraceFatalMessageV2)) {
-					message := make([]byte, len(islandTraceFatalMessageV2))
-					count, err := syscall.PtracePeekData(process.Pid, uintptr(registers.Rsi), message)
-					if err != nil || count != len(message) {
-						t.Fatal("Island fatal diagnostic buffer could not be read")
-					}
-					if string(message) == islandTraceFatalMessageV2 {
-						fatal.writes++
-						pendingFatalWrite = true
-					}
-				}
-			}
-			pending = registers
-		} else {
-			if pendingFatalWrite {
-				if registers.Rax != uint64(len(islandTraceFatalMessageV2)) {
-					t.Fatal("Island fatal diagnostic write was incomplete")
-				}
-				fatal.writeComplete = true
-			}
-			if pending.Orig_rax == syscall.SYS_MMAP && int64(registers.Rax) >= 0 &&
-				pending.Rdx == 3 && pending.R10 == 34 {
-				pendingMaps[registers.Rax] = pending.Rsi
-			}
-			if registers.Rax == 0 {
-				birth := latest[pending.Rdi]
-				close := pending.Orig_rax == syscall.SYS_MUNMAP ||
-					pending.Orig_rax == syscall.SYS_MPROTECT && pending.Rdx == 0
-				if birth != nil && close {
-					if pending.Rsi != birth.mapped {
-						t.Fatal("Island close did not match birth geometry")
-					}
-					if birth.debug && pending.Orig_rax == syscall.SYS_MUNMAP {
-						if !births.canDrain() {
-							t.Fatal("retained drain preceded an Island release")
-						}
-						drainStarted = true
-						birth.drains++
-					} else {
-						if (pending.Orig_rax == syscall.SYS_MPROTECT) != birth.debug {
-							t.Fatal("Island close profile did not match birth")
-						}
-						births.release(birth)
-					}
-				}
-				if pending.Orig_rax == syscall.SYS_MUNMAP {
-					delete(pendingMaps, pending.Rdi)
-				}
-			}
-		}
-		entry = !entry
+		state.observe(t, process.Pid, registers)
 	}
 	out, err := readNativeOutput(stdout)
 	if err != nil {
@@ -253,17 +157,139 @@ func requireIslandNativeResultV2(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateIslandNativeTraceV2(births.all, exit, out, errorOut,
-		wantExit, wantStderr, fatal); err != nil {
+	state.requireResult(t, exit, out, errorOut, wantExit, wantStderr)
+}
+
+// islandTraceStateV2 observes one stopped subject. The combined release and
+// RSS check uses the same birth, close, and drain checks as the Island trace.
+type islandTraceStateV2 struct {
+	births            islandTraceBirthsV2
+	latest            map[uint64]*islandTraceBirthV2
+	pendingMaps       map[uint64]uint64
+	entry             bool
+	drainStarted      bool
+	pending           syscall.PtraceRegs
+	pendingFatalWrite bool
+	fatal             *islandTraceFatalV2
+}
+
+func newIslandTraceStateV2(fatal *islandTraceFatalV2) *islandTraceStateV2 {
+	return &islandTraceStateV2{
+		latest: make(map[uint64]*islandTraceBirthV2), pendingMaps: make(map[uint64]uint64),
+		entry: true, fatal: fatal,
+	}
+}
+
+func (state *islandTraceStateV2) observe(t *testing.T, pid int, registers syscall.PtraceRegs) {
+	t.Helper()
+	if state.entry {
+		for base, mapped := range state.pendingMaps {
+			var header [32]byte
+			count, err := syscall.PtracePeekData(pid, uintptr(base), header[:])
+			if err != nil || count != len(header) ||
+				binary.LittleEndian.Uint64(header[:8]) != 0x00324c5349544554 {
+				continue
+			}
+			bytes := binary.LittleEndian.Uint32(header[24:28])
+			flags := binary.LittleEndian.Uint32(header[28:32])
+			if !(bytes == 32 && flags == 0 || bytes == 4096 && flags == 1) {
+				t.Fatal("Island trace saw an unknown header profile")
+			}
+			if old := state.latest[base]; old != nil && old.releases != 1 {
+				t.Fatal("Island backing address reused before release")
+			}
+			if state.drainStarted {
+				t.Fatal("Island birth followed retained shutdown drain")
+			}
+			if state.fatal != nil && state.fatal.writes != 0 {
+				state.fatal.birthsAfter++
+				t.Fatal("Island birth followed fatal check")
+			}
+			birth := &islandTraceBirthV2{
+				base: base, mapped: mapped, debug: flags == 1,
+				capability: binary.LittleEndian.Uint64(header[8:16]),
+				generation: binary.LittleEndian.Uint64(header[16:24]),
+			}
+			state.latest[base] = birth
+			state.births.add(birth)
+			delete(state.pendingMaps, base)
+		}
+		state.pendingFatalWrite = false
+		if state.fatal != nil {
+			if state.fatal.writes != 0 {
+				if registers.Orig_rax != syscall.SYS_EXIT_GROUP || registers.Rdi != 70 {
+					t.Fatal("Island fatal diagnostic was not followed by exit_group(70)")
+				}
+				state.fatal.exitGroup = true
+			} else if registers.Orig_rax == syscall.SYS_WRITE && registers.Rdi == 2 &&
+				registers.Rdx == uint64(len(islandTraceFatalMessageV2)) {
+				message := make([]byte, len(islandTraceFatalMessageV2))
+				count, err := syscall.PtracePeekData(pid, uintptr(registers.Rsi), message)
+				if err != nil || count != len(message) {
+					t.Fatal("Island fatal diagnostic buffer could not be read")
+				}
+				if string(message) == islandTraceFatalMessageV2 {
+					state.fatal.writes++
+					state.pendingFatalWrite = true
+				}
+			}
+		}
+		state.pending = registers
+	} else {
+		if state.pendingFatalWrite {
+			if registers.Rax != uint64(len(islandTraceFatalMessageV2)) {
+				t.Fatal("Island fatal diagnostic write was incomplete")
+			}
+			state.fatal.writeComplete = true
+		}
+		if state.pending.Orig_rax == syscall.SYS_MMAP && int64(registers.Rax) >= 0 &&
+			state.pending.Rdx == 3 && state.pending.R10 == 34 {
+			state.pendingMaps[registers.Rax] = state.pending.Rsi
+		}
+		if registers.Rax == 0 {
+			birth := state.latest[state.pending.Rdi]
+			close := state.pending.Orig_rax == syscall.SYS_MUNMAP ||
+				state.pending.Orig_rax == syscall.SYS_MPROTECT && state.pending.Rdx == 0
+			if birth != nil && close {
+				if state.pending.Rsi != birth.mapped {
+					t.Fatal("Island close did not match birth geometry")
+				}
+				if birth.debug && state.pending.Orig_rax == syscall.SYS_MUNMAP {
+					if !state.births.canDrain() {
+						t.Fatal("retained drain preceded an Island release")
+					}
+					state.drainStarted = true
+					birth.drains++
+				} else {
+					if (state.pending.Orig_rax == syscall.SYS_MPROTECT) != birth.debug {
+						t.Fatal("Island close profile did not match birth")
+					}
+					state.births.release(birth)
+				}
+			}
+			if state.pending.Orig_rax == syscall.SYS_MUNMAP {
+				delete(state.pendingMaps, state.pending.Rdi)
+			}
+		}
+	}
+	state.entry = !state.entry
+}
+
+func (state *islandTraceStateV2) requireResult(t *testing.T, exit int, out, errorOut []byte,
+	wantExit int, wantStderr string,
+) {
+	t.Helper()
+	if err := validateIslandNativeTraceV2(state.births.all, exit, out, errorOut,
+		wantExit, wantStderr, state.fatal); err != nil {
 		t.Fatal(err)
 	}
-	if fatal != nil {
+	if state.fatal != nil {
 		t.Logf("Island fatal exit=70 births=%d births_after_fatal=0 repeated_releases=0 exit_group=70",
-			len(births.all))
+			len(state.births.all))
 		return
 	}
-	t.Log(fmt.Sprintf("Island native exit=%d births=%d released_once=%d",
-		exit, len(births.all), len(births.all)))
+	t.Logf("Island native exit=%d births=%d released_once=%d",
+		exit, len(state.births.all), len(state.births.all))
 }
 
 func validateIslandNativeTraceV2(

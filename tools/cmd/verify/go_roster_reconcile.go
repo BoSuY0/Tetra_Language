@@ -113,19 +113,36 @@ func goEnumerationPatterns(script []byte) ([]string, error) {
 	if observed {
 		closing = "      fi\n" + closing
 	}
+	freshFlags := []string{"-p=4", "-count=1", "-timeout=45m"}
 	if !ok || !strings.HasPrefix(rest, closing) || len(args) < end ||
 		!slices.Equal(args[:2], []string{"go", "test"}) ||
-		!slices.Equal(args[2:end], patterns) ||
-		!slices.Equal(args[end:], []string{"-p=4", "-count=1", "-timeout=45m"}) {
+		!slices.Equal(args[2:end], patterns) {
 		return nil, fmt.Errorf("unsupported approved canonical Go patterns or arguments")
 	}
-	if observed && !matchesObservedGoPolicy(before, args, end) {
+	if !slices.Equal(args[end:], freshFlags) && (!observed ||
+		!slices.Equal(args[end:], []string{"-p=4", `"${test_count[@]}"`, "-timeout=45m"}) ||
+		strings.Count(before, capturedGoFreshPolicy) != 1) {
+		return nil, fmt.Errorf("unsupported approved canonical Go cache policy")
+	}
+	if observed && !matchesObservedGoPolicy(before, patterns, freshFlags) {
 		return nil, fmt.Errorf("unsupported approved observed Go capture policy")
 	}
 	return args[2:end], nil
 }
 
-func matchesObservedGoPolicy(before string, args []string, patternEnd int) bool {
+const capturedGoFreshPolicy = `
+if [[ -n "$nested_tool" ]]; then
+  fresh=1
+else
+  TETRA_GO_SHARDS="${TETRA_GO_SHARDS:-1}"
+fi
+test_count=()
+if [[ "$fresh" == 1 ]]; then
+  test_count+=(-count=1)
+fi
+`
+
+func matchesObservedGoPolicy(before string, patterns, flags []string) bool {
 	const handoff = `
 nested_tool="${TETRA_TEST_ALL_NESTED_TOOL:-}"
 nested_report="${TETRA_TEST_ALL_NESTED_REPORT:-}"
@@ -172,8 +189,9 @@ observe_nested() {
   return "$code"
 }
 `
-	return strings.HasPrefix(helper, fmt.Sprintf(observedBody, strings.Join(args, " "),
-		strings.Join(args[2:patternEnd], " "), strings.Join(args[patternEnd:], " ")))
+	patternLine, flagLine := strings.Join(patterns, " "), strings.Join(flags, " ")
+	fallback := "go test " + patternLine + " " + flagLine
+	return strings.HasPrefix(helper, fmt.Sprintf(observedBody, fallback, patternLine, flagLine))
 }
 
 func checkGoRosterUniverse(

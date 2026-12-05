@@ -423,6 +423,7 @@ check_go_test_packages() {
     -u TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF \
     -u TETRA_MACOS_RUNTIME_SMOKE_REPORT \
     -u TETRA_WINDOWS_RUNTIME_SMOKE_REPORT \
+    TETRA_MEMORY_SOAK_TIER=full \
     go test ./compiler/... ./cli/... ./tools/... -count=1
 }
 

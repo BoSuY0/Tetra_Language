@@ -658,7 +658,7 @@ func pruneCache(dir, current string) error {
 }
 
 func restoreOutputs(slot, cacheDir, key string, values [][]byte) error {
-	temps := make([]string, 0, len(outputs))
+	temps := make([]string, len(outputs))
 	defer func() {
 		for _, path := range temps {
 			_ = os.Remove(path)
@@ -666,18 +666,31 @@ func restoreOutputs(slot, cacheDir, key string, values [][]byte) error {
 	}()
 	for i, name := range outputs {
 		path := filepath.Join(slot, name)
-		info, err := os.Stat(path)
+		info, err := os.Lstat(path)
 		if err != nil {
 			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("trust output is not a regular slot file: %s", name)
+		}
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		source := filepath.Join(cacheDir, key, fmt.Sprintf("output-%02d", i))
+		if bytes.Equal(current, values[i]) {
+			if err := checkCachedOutput(source, values[i]); err != nil {
+				return err
+			}
+			continue
 		}
 		tmp, err := os.CreateTemp(filepath.Dir(path), ".trust-output-")
 		if err != nil {
 			return err
 		}
 		tmpName := tmp.Name()
-		temps = append(temps, tmpName)
-		source := filepath.Join(cacheDir, key, fmt.Sprintf("output-%02d", i))
-		in, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		temps[i] = tmpName
+		in, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 		if err == nil {
 			var stat os.FileInfo
 			stat, err = in.Stat()
@@ -715,9 +728,29 @@ func restoreOutputs(slot, cacheDir, key string, values [][]byte) error {
 		}
 	}
 	for i, name := range outputs {
+		if temps[i] == "" {
+			continue
+		}
 		if err := os.Rename(temps[i], filepath.Join(slot, name)); err != nil {
 			return fmt.Errorf("%w: %v", errRestorePartial, err)
 		}
+	}
+	return nil
+}
+
+func checkCachedOutput(path string, want []byte) error {
+	in, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if info, err := in.Stat(); err != nil || !info.Mode().IsRegular() ||
+		info.Size() != int64(len(want)) {
+		return errors.New("cached output is not a bounded regular file")
+	}
+	if raw, err := io.ReadAll(io.LimitReader(in, int64(len(want))+1)); err != nil ||
+		!bytes.Equal(raw, want) {
+		return errors.New("cached trust output digest differs")
 	}
 	return nil
 }

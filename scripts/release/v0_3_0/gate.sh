@@ -289,6 +289,7 @@ check_go_test_packages() {
     -u TETRA_MACOS_RUNTIME_SMOKE_REPORT \
     -u TETRA_WINDOWS_RUNTIME_SMOKE_REPORT \
     -u TETRA_RESIDUAL_RISKS_JSON \
+    TETRA_MEMORY_SOAK_TIER=full \
     go test ./compiler/... ./cli/... ./tools/... -count=1
 }
 
@@ -1069,8 +1070,9 @@ echo "release_v0_3_0_gate: artifact mapping $release_artifact" >&2
 run_step "version preflight ($release_version required)" check_release_version
 run_step "short alias version parity" check_short_alias_version
 run_step "go test packages" check_go_test_packages
-run_step "stabilization wrapper" env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash \
-  scripts/ci/test-all.sh --stabilization --keep-going --report-dir "$artifacts_dir/test-all"
+run_step "stabilization wrapper" env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" \
+  TETRA_MEMORY_SOAK_TIER=full bash scripts/ci/test-all.sh \
+  --stabilization --keep-going --report-dir "$artifacts_dir/test-all"
 run_step "short fuzz smoke" bash scripts/dev/fuzz-nightly.sh --short --out-dir \
   "$artifacts_dir/fuzz-short"
 run_step "fuzz artifact validation" check_short_fuzz_summary

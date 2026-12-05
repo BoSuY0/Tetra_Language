@@ -35,11 +35,29 @@ type job struct {
 	pattern      string
 	estimate     time.Duration
 	checkedInput quickNamedCheckedInput
+	parallelGo   bool
+}
+
+func (j job) compilerWeight() int {
+	if j.parallelGo {
+		return 2
+	}
+	return 1
 }
 
 const quickWorkers = 4
 
 func makeJobs(tests []selector.Test, manifest slot.Manifest) ([]job, error) {
+	return planJobs(tests, manifest, false)
+}
+
+func (o options) planJobs(tests []selector.Test, manifest slot.Manifest) ([]job, error) {
+	// Keep the separate execution paths for proof, observation and reproduction.
+	group := !o.Record && !o.Mutate && !o.FailFast && o.QuickRun == nil && len(o.OwnPaths) == 0
+	return planJobs(tests, manifest, group)
+}
+
+func planJobs(tests []selector.Test, manifest slot.Manifest, groupPackages bool) ([]job, error) {
 	groups := map[string][]selector.Test{}
 	parents := map[string]bool{}
 	for _, t := range tests {
@@ -51,7 +69,9 @@ func makeJobs(tests []selector.Test, manifest slot.Manifest) ([]job, error) {
 		// A named parent already runs its named subtests. Keep both in its receipt.
 		top, _, sub := strings.Cut(t.Name, "/")
 		key := t.ID()
-		if sub && parents[t.Package+"/"+top] {
+		if groupPackages && (!sub || parents[t.Package+"/"+top]) {
+			key = "package:" + t.Package
+		} else if sub && parents[t.Package+"/"+top] {
 			key = t.Package + "/" + top
 		}
 		for _, pin := range manifest.PinGroups {
@@ -106,7 +126,13 @@ func makeJobs(tests []selector.Test, manifest slot.Manifest) ([]job, error) {
 				pattern += "/^(" + strings.Join(subs, "|") + ")$"
 			}
 		}
-		result = append(result, job{packagePath: list[0].Package, tests: list, pattern: pattern})
+		pkg := list[0].Package
+		// These packages do not launch nested compiler builds. Reserve one
+		// compiler slot for each build process Go is allowed to start.
+		parallelGo := groupPackages &&
+			(pkg == "./compiler/internal/frontend" || pkg == "./compiler/internal/buildruntime/memrt")
+		result = append(result, job{packagePath: pkg, tests: list, pattern: pattern,
+			parallelGo: parallelGo})
 	}
 	return result, nil
 }
@@ -428,9 +454,10 @@ func executeJob(ctx context.Context, req spec, dir string, s *reservedSlot, j jo
 	_ = log.Append(ledger.Event{Time: start, Kind: "start", Detail: j.packagePath + " " + j.pattern})
 	launch := verifyexec.Job{
 		RunKey: req.ID, Name: j.packagePath, Class: "interactive", Argv: argv, Dir: s.path,
-		Env: jobEnv, CompilerWeight: 1, Stdout: writer, Stderr: errFile,
+		Env: jobEnv, CompilerWeight: j.compilerWeight(), Stdout: writer, Stderr: errFile,
 	}
-	out, checkedInput, runErr := runNamedExecutor(ctx, req, j, launch, workspace, services.EffectiveExecutor())
+	out, checkedInput, runErr := runNamedExecutor(ctx, req, j, launch, workspace,
+		services.EffectiveExecutor())
 	if errors.Is(runErr, admission.ErrScopeUncertain) {
 		cancel()
 	}

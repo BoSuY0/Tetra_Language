@@ -58,7 +58,8 @@ func runQuick(root string, args []string, started time.Time, out, diagnostic io.
 	flags.SetOutput(diagnostic)
 	base := flags.String("base", "", "trusted comparison base ref")
 	head := flags.String("head", "", "candidate ref checked out without local changes")
-	observe := flags.Bool("observe-named", false, "retain a local observation for one ordinary named test")
+	observe := flags.Bool("observe-named", false,
+		"retain a local observation for one ordinary named test")
 	if err := flags.Parse(args); err != nil || *base == "" || *head == "" || flags.NArg() != 0 {
 		fmt.Fprintln(diagnostic, "usage: verify run-quick --base REF --head REF [--observe-named]")
 		return 4
@@ -78,7 +79,8 @@ func runQuick(root string, args []string, started time.Time, out, diagnostic io.
 		for _, test := range tests {
 			result.Planned = append(result.Planned, test.ID())
 		}
-		binding := &quickRunBinding{Head: plan.Head, Tree: plan.HeadTree, Tests: tests, ObserveNamed: *observe}
+		binding := &quickRunBinding{Head: plan.Head, Tree: plan.HeadTree, Tests: tests,
+			ObserveNamed: *observe}
 		opts := options{
 			Selectors: result.Planned, Budget: namedDefaultBudget, Fresh: true, QuickRun: binding,
 		}
@@ -266,7 +268,8 @@ func quickCountTestNames(path string, raw []byte, counts map[string]int) bool {
 	}
 }
 
-func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot.Image) (quickNamedCheckedInput, error) {
+func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot.Image) (
+	quickNamedCheckedInput, error) {
 	var unavailable quickNamedCheckedInput
 	if len(b.Tests) == 0 || image.RequireFull() != nil || image.GitTree != b.Tree {
 		return unavailable, fmt.Errorf("sealed capture does not match the candidate Git tree")
@@ -278,7 +281,8 @@ func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot
 	extra, err := gitRead(ctx, root, nil, "ls-files", "--others", "--ignored",
 		"--exclude-standard", "-z")
 	if err != nil || len(extra) != 0 {
-		return unavailable, fmt.Errorf("sealed capture has unpinned ignored inputs or they could not be checked")
+		return unavailable, fmt.Errorf(
+			"sealed capture has unpinned ignored inputs or they could not be checked")
 	}
 	tree, err := readRepositoryTree(ctx, root, b.Tree)
 	if err != nil {
@@ -297,7 +301,8 @@ func (b quickRunBinding) checkImage(ctx context.Context, root string, image slot
 	for _, test := range b.Tests {
 		if test.Package != id || !pkg.testFiles[test.File] ||
 			pkg.importPath != "tetra_language/"+strings.TrimPrefix(id, "./") {
-			return unavailable, fmt.Errorf("changed test file is not active in the sealed package: %s", test.File)
+			return unavailable, fmt.Errorf("changed test file is not active in the sealed package: %s",
+				test.File)
 		}
 	}
 	if scope, ok := quickModuleScopes[id]; ok {

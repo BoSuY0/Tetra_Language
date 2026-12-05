@@ -37,7 +37,29 @@ func selected(root string, opts options) ([]selector.Test, slot.Manifest, error)
 		}
 		return nil, m, err
 	}
-	return tests, m, nil
+	return tests, namedSlotManifest(m, opts, tests), nil
+}
+
+func namedSlotManifest(m slot.Manifest, opts options, tests []selector.Test) slot.Manifest {
+	graph := opts.GraphInputs
+	for _, test := range tests {
+		graph = graph || preflight.UsesKnowledgeGraph(test)
+	}
+	if !graph {
+		return m
+	}
+	ignored := append([]string{}, m.IgnoredInputs...)
+	full := make([]string, 0, len(m.FullIgnoredInputs))
+	for _, name := range m.FullIgnoredInputs {
+		switch name {
+		case ".codegraph", "graphify-out/graph.json", ".codegraph-tool":
+			ignored = append(ignored, name)
+		default:
+			full = append(full, name)
+		}
+	}
+	m.IgnoredInputs, m.FullIgnoredInputs = ignored, full
+	return m
 }
 
 func checkRequest(root string, opts options) (
@@ -46,7 +68,7 @@ func checkRequest(root string, opts options) (
 	tests, m, liveOnly, warnings, err := checkInputs(root, opts)
 	if err == nil {
 		runnable, _ := excludeLiveOnly(tests, liveOnly)
-		if err = budget(root, runnable, m, opts.Budget); err != nil {
+		if _, err = requestTimings(root, runnable, m, opts); err != nil {
 			return nil, m, liveOnly, nil, err
 		}
 	}
@@ -133,7 +155,7 @@ func classifyStaleTrust(failures []string, plan trust.Plan) (remaining, warnings
 		}
 		if strings.HasPrefix(failure, prefix) && strings.HasSuffix(message, " differs") && changed[path] {
 			warnings = append(warnings, "RTM2008 trust inventory: "+message+
-				"; trust will be derived in the sealed slot")
+				"; trust needed by the named jobs will be derived in the sealed slot")
 		} else {
 			remaining = append(remaining, failure)
 		}
@@ -142,7 +164,7 @@ func classifyStaleTrust(failures []string, plan trust.Plan) (remaining, warnings
 }
 
 func budget(root string, tests []selector.Test, m slot.Manifest, limit time.Duration) error {
-	_, err := requestTimings(root, tests, m, limit)
+	_, err := requestTimings(root, tests, m, options{Budget: limit})
 	return err
 }
 
@@ -152,7 +174,7 @@ type jobTimes struct {
 	overhead map[string]time.Duration
 }
 
-func requestTimings(root string, tests []selector.Test, m slot.Manifest, limit time.Duration) (
+func requestTimings(root string, tests []selector.Test, m slot.Manifest, opts options) (
 	jobTimes, error,
 ) {
 	tier := runSoakTier()
@@ -167,12 +189,12 @@ func requestTimings(root string, tests []selector.Test, m slot.Manifest, limit t
 			times.packages[id[:i]] = max(times.packages[id[:i]], d)
 		}
 	}
-	jobs, err := makeJobs(tests, m)
+	jobs, err := opts.planJobs(tests, m)
 	if err != nil {
 		return times, &refused{err.Error()}
 	}
 	estimate := requestSetupEstimate + times.schedule(jobs)
-	if estimate <= limit {
+	if estimate <= opts.Budget {
 		return times, nil
 	}
 	lines := make([]string, 0, len(tests))
@@ -186,7 +208,7 @@ func requestTimings(root string, tests []selector.Test, m slot.Manifest, limit t
 			t.ID(), d.Round(time.Millisecond), label, form))
 	}
 	return times, &refused{fmt.Sprintf("estimated %s exceeds budget %s (including %s setup):\n%s\n"+
-		"Raise --budget or name fewer tests.", estimate.Round(time.Millisecond), limit,
+		"Raise --budget or name fewer tests.", estimate.Round(time.Millisecond), opts.Budget,
 		requestSetupEstimate, strings.Join(lines, "\n"))}
 }
 

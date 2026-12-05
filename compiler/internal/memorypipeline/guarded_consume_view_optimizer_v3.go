@@ -255,8 +255,9 @@ type guardedViewClonePointerV3 struct {
 
 // deepCopyGuardedViewPLIRV3 copies the exact typed graph. PLIR FactKind has a
 // string JSON encoding without a matching JSON decoder, so a wire round-trip
-// would discard a valid checked program. A future unexported field or an
-// unsupported reference kind fails closed rather than retaining an alias.
+// would discard a valid checked program. Only Plan's two private collection
+// fields have a typed copier. Other unexported fields and unsupported
+// reference kinds fail closed.
 func deepCopyGuardedViewPLIRV3(value *plir.Program) (*plir.Program, []byte, error) {
 	if value == nil {
 		return nil, nil, fmt.Errorf("memorypipeline: missing V3 checked PLIR")
@@ -360,9 +361,14 @@ func deepCloneGuardedViewValueV3(
 		return copy, nil
 	case reflect.Struct:
 		copy := reflect.New(value.Type()).Elem()
+		planType := value.Type() == reflect.TypeFor[allocplan.Plan]()
 		for index := 0; index < value.NumField(); index++ {
 			field := value.Type().Field(index)
 			if field.PkgPath != "" {
+				if planType && (field.Name == "collectionFieldCleanupsV1" ||
+					field.Name == "flatOptionalCapturesV4") {
+					continue
+				}
 				return reflect.Value{}, fmt.Errorf("memorypipeline: unexported V3 PLIR field %s.%s",
 					value.Type(), field.Name)
 			}
@@ -371,6 +377,10 @@ func deepCloneGuardedViewValueV3(
 				return reflect.Value{}, err
 			}
 			copy.Field(index).Set(element)
+		}
+		if planType {
+			plan := value.Interface().(allocplan.Plan)
+			copy.Addr().Interface().(*allocplan.Plan).CopyPrivatePlanStateFrom(&plan)
 		}
 		return copy, nil
 	case reflect.Func, reflect.Chan, reflect.UnsafePointer:

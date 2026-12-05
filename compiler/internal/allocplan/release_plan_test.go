@@ -531,6 +531,36 @@ func TestReleasePlanDigestIsDeterministicAndActionSensitive(t *testing.T) {
 	}
 }
 
+func TestCopyPrivatePlanStateKeepsIndependentCollectionRecords(t *testing.T) {
+	source := func() *Plan {
+		return &Plan{
+			collectionFieldCleanupsV1: []collectionFieldCleanupV1{{function: "field"}},
+			flatOptionalCapturesV4: []flatOptionalCaptureV4{{
+				locals: FlatOptionalCaptureLocalsV4{Bindings: []string{"owner"}, Tokens: []int{3}},
+				steps:  []flatOptionalStepV4{{slot: 1}},
+				terminalSlots: [2]flatOptionalSlotsV4{{
+					cells:   map[int32]flatOptionalSlotValueV4{1: {kind: flatOptionalSlotPresentV4}},
+					members: map[string]bool{"owner": true},
+				}},
+			}},
+		}
+	}
+	original := source()
+	var clone Plan
+	clone.CopyPrivatePlanStateFrom(original)
+	if !reflect.DeepEqual(&clone, original) {
+		t.Fatal("typed copy changed the private records")
+	}
+	original.collectionFieldCleanupsV1[0].function = "changed"
+	row := &original.flatOptionalCapturesV4[0]
+	row.locals.Bindings[0], row.locals.Tokens[0], row.steps[0].slot = "changed", 0, 0
+	delete(row.terminalSlots[0].cells, 1)
+	delete(row.terminalSlots[0].members, "owner")
+	if !reflect.DeepEqual(&clone, source()) {
+		t.Fatal("mutation to the original reached the private copy")
+	}
+}
+
 func TestClonePlanDeepCopiesCanonicalReleaseContract(t *testing.T) {
 	descriptor := sampleReleaseDescriptorForTest(t)
 	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(

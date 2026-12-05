@@ -23,7 +23,8 @@ func TestRetainedV2JoinsClearedNamedGoOriginals(t *testing.T) {
 	key := protectedV3Go
 	lines := make(map[string][]byte)
 	for _, action := range []string{"pass", "fail"} {
-		lines[action] = []byte(fmt.Sprintf(" { \"Test\": %q, \"Package\": %q, \"Action\": %q } \n", name, pkg, action))
+		lines[action] = []byte(fmt.Sprintf(" { \"Test\": %q, \"Package\": %q, \"Action\": %q } \n",
+			name, pkg, action))
 	}
 	seal := func(f protectedV3Fixture, action, exit string) (retainedWriterFixture, string) {
 		t.Helper()
@@ -40,13 +41,15 @@ func TestRetainedV2JoinsClearedNamedGoOriginals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.scope.Units[protectedV3Key{FamilyID: key.FamilyID, ID: "go-package/" + pkg}] = f.scope.Units[key]
+			f.scope.Units[protectedV3Key{FamilyID: key.FamilyID, ID: "go-package/" + pkg}] =
+				f.scope.Units[key]
 		}
 		rawPlan := protectedV3JSON(t, f.plan)
 		f.id.PlanSHA256 = providerWitnessDigest(rawPlan)
 		f.witness.Identity = f.id
 		var err error
-		f.expected, err = newProtectedV3Expected(f.id, "canonical", 100, 200, rawPlan, f.contract, f.scope)
+		f.expected, err = newProtectedV3Expected(f.id, "canonical", 100, 200, rawPlan, f.contract,
+			f.scope)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +94,8 @@ func TestRetainedV2JoinsClearedNamedGoOriginals(t *testing.T) {
 			t.Fatalf("cleared writer did not seal v2 evidence: %s", &diagnostic)
 		}
 		fact := f.fact(key, action+"ed", 121)
-		fact.Artifact, fact.ArtifactSHA256 = testallcapture.CanonicalGoTerminalName(key.ID), providerWitnessDigest(lines[action])
+		fact.Artifact, fact.ArtifactSHA256 = testallcapture.CanonicalGoTerminalName(key.ID),
+			providerWitnessDigest(lines[action])
 		if action == "fail" {
 			f.witness.RetainedFailure = &fact
 		} else {
@@ -113,7 +117,8 @@ func TestRetainedV2JoinsClearedNamedGoOriginals(t *testing.T) {
 		t.Cleanup(func() { root.Close() })
 		return retainedWriterFixture{arm: retainedOwnerShadowArm{Owner: root, Expected: arm.Expected,
 				Witness: arm.Retained.Evidence.Witness, Bundle: arm.Retained.Evidence.Bundle,
-				CustodyStatement: custody.subject, CustodyAttestation: custody.bundle}, attestations: attestations},
+				CustodyStatement: custody.subject, CustodyAttestation: custody.bundle},
+				attestations: attestations},
 			filepath.Join(owner.owner, f.id.AttemptID, "sha256-"+fact.ArtifactSHA256)
 	}
 	left, terminal := seal(newProtectedV3Fixture(t, "canonical"), "fail", "1")
@@ -136,10 +141,12 @@ func TestRetainedV2JoinsClearedNamedGoOriginals(t *testing.T) {
 			})
 	}
 	result := compare()
-	if !result.ComparableRuns || !result.Current.WitnessVerified || !result.Candidate.WitnessVerified ||
+	if !result.ComparableRuns || !result.Current.WitnessVerified ||
+		!result.Candidate.WitnessVerified ||
 		result.Status != "failed" || result.Parity != "incomplete" ||
 		!slices.Equal(result.Current.StandaloneNamedFailures, []protectedV3Key{key}) ||
-		len(result.Current.Failures) != 0 || !slices.Equal(result.Candidate.Passed, []protectedV3Key{key}) ||
+		len(result.Current.Failures) != 0 || !slices.Equal(result.Candidate.Passed, []protectedV3Key{
+		key}) ||
 		slices.Contains(result.Common, key) || slices.Contains(result.Added, key) ||
 		slices.Contains(result.Different, key) || result.Timing != nil {
 		t.Fatalf("named originals did not join exactly or standalone failure became paired: %+v", result)
@@ -150,7 +157,8 @@ func TestRetainedV2JoinsClearedNamedGoOriginals(t *testing.T) {
 	result = compare()
 	if result.Status != "incomplete" || len(result.Current.StandaloneNamedFailures) != 0 ||
 		!slices.Equal(result.Candidate.Passed, []protectedV3Key{key}) ||
-		!slices.ContainsFunc(result.Current.Gaps, func(g string) bool { return strings.Contains(g, "no exact indexed original") }) {
+		!slices.ContainsFunc(result.Current.Gaps,
+			func(g string) bool { return strings.Contains(g, "no exact indexed original") }) {
 		t.Fatalf("the replayed stream substituted for a missing indexed original: %+v", result)
 	}
 }

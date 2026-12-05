@@ -36,7 +36,8 @@ type canonicalGoLeaf struct {
 }
 
 func CanonicalGoTerminalName(id string) string {
-	return "shadow-capture/canonical-go-terminals/" + digest([]byte(testallplan.GoRosterFamily+"\x00"+id)) + ".jsonl"
+	return "shadow-capture/canonical-go-terminals/" + digest([]byte(testallplan.GoRosterFamily+
+		"\x00"+id)) + ".jsonl"
 }
 
 func (s *Sink) RecordCanonicalGo(observationBytes, stream []byte, spans []CanonicalGoSpan) error {
@@ -79,7 +80,8 @@ func (s *Sink) RecordCanonicalGo(observationBytes, stream []byte, spans []Canoni
 	}
 	expected := make(map[string]bool)
 	for _, child := range family.Required {
-		if child.ResultMode == testallplan.ResultRun && child.Target == s.binding.Target && child.Artifact == "" {
+		if child.ResultMode == testallplan.ResultRun && child.Target == s.binding.Target &&
+			child.Artifact == "" {
 			expected[child.ID] = true
 		}
 	}

@@ -100,7 +100,8 @@ func (fixture surfaceFixture) executable(t *testing.T) surfaceFixtureExecutable 
 		if err != nil {
 			return surfaceFixtureExecutable{err: err}
 		}
-		surfaceFixtureBuilds.project = &surfaceFixtureProject{root: root, session: compiler.NewIncrementalBuildSession()}
+		surfaceFixtureBuilds.project = &surfaceFixtureProject{root: root,
+			session: compiler.NewIncrementalBuildSession()}
 		surfaceFixtureBuilds.links = make(map[int]surfaceFixtureExecutable)
 		// A single selected test builds only its fixture. Keep that link and
 		// omit the fixture from any later batch.
@@ -130,7 +131,8 @@ func (fixture surfaceFixture) executable(t *testing.T) surfaceFixtureExecutable 
 	}
 	path, err := surfaceFixtureBuilds.project.build(t, group, family.needsSurface)
 	for slot, member := range group {
-		surfaceFixtureBuilds.links[member.id] = surfaceFixtureExecutable{path: path, slot: byte(slot), err: err}
+		surfaceFixtureBuilds.links[member.id] = surfaceFixtureExecutable{path: path, slot: byte(slot),
+			err: err}
 	}
 	return surfaceFixtureBuilds.links[source.id]
 }

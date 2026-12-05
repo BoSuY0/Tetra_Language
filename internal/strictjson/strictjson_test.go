@@ -14,6 +14,31 @@ type strictFixture struct {
 	Name string `json:"name"`
 }
 
+func TestStreamValidatesEachDocument(t *testing.T) {
+	stream := NewStream(strings.NewReader("{\"name\":\"first\"}\n{\"name\":\"next\"}"),
+		Limits{MaxInputBytes: 16})
+	var got strictFixture
+	if err := stream.Decode(&got); err != nil || got.Name != "first" {
+		t.Fatalf("first document = %+v, %v", got, err)
+	}
+	if raw, err := stream.Next(); err != nil || string(raw) != `{"name":"next"}` {
+		t.Fatalf("second document = %q, %v", raw, err)
+	}
+	if _, err := stream.Next(); err != io.EOF {
+		t.Fatalf("end of stream = %v", err)
+	}
+	for _, invalid := range []string{`{"a":1,"a":2}`, `{"name":"too long for the limit"}`, `{"name":`} {
+		stream := NewStream(strings.NewReader(invalid), Limits{MaxInputBytes: 16})
+		if _, err := stream.Next(); err == nil {
+			t.Fatalf("accepted invalid stream document %s", invalid)
+		}
+	}
+	stream = NewStream(strings.NewReader(`{"unknown":0}`), DefaultLimits())
+	if err := stream.Decode(&got); err == nil {
+		t.Fatal("closed schema accepted an unknown field")
+	}
+}
+
 func TestValidateRejectsDuplicateKeysInvalidUTF8AndTrailingValues(t *testing.T) {
 	for _, raw := range [][]byte{
 		[]byte(`{"a":1,"a":2}`),

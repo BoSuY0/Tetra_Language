@@ -339,6 +339,7 @@ fi
 				"TETRA_TEST_ALL_CAPTURE_PLAN="+planPath,
 				"TETRA_TEST_ALL_CAPTURE_PLAN_SHA256="+pin,
 				"TETRA_TEST_ALL_CAPTURE_CONTRACT_SHA256="+expected.ContractSHA256,
+				"TETRA_GO_SHARDS=0",
 				"TETRA_TEST_GOROOT="+filepath.Join(root, "fixture-toolchain"),
 				"TETRA_CI_NATIVE_CLI="+filepath.Join(root, "bin", "native-fixture"),
 				"TETRA_FIXTURE_SCENARIO=healthy",

@@ -13,7 +13,8 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-func retainOwnerNativeValidation(report *os.Root, plan testallplan.NestedPlan, pin string, sink *testallcapture.Sink) error {
+func retainOwnerNativeValidation(report *os.Root, plan testallplan.NestedPlan, pin string,
+	sink *testallcapture.Sink) error {
 	state := captureState{Plan: plan.Plan, PlanSHA: pin, Nested: &plan.NestedInventory}
 	family := nestedFamily(state, nestedNativeFamily)
 	limits := strictjson.DefaultLimits()

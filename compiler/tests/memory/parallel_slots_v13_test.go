@@ -10,30 +10,24 @@ import (
 	"testing"
 )
 
-// The slow soaks in this package run native images for millions of rounds
-// under the exact RSS observer. One after another they need more than two
-// hours, so they run as parallel tests. Only the native run is concurrent:
-// all work a soak does in this process (building, reading reports, keeping
-// counts) holds soakProcessLockV13, so no compiler state is ever shared
-// between goroutines. At most TETRA_MEMORY_SOAK_SLOTS native runs (at least
-// 1) are in flight at once. Without the variable the host decides: a quarter
-// of the CPUs, from 1 to 8. The bounds, round counts and observers are the
-// same as in a serial run; each native run is still its own process. Each
-// slot owns a CPU and pins its native run there (soak_budget_v15_linux_test.go);
-// TETRA_MEMORY_SOAK_PIN=0 turns pinning off.
+// A soak can prepare its build while other native runs execute. The build
+// limit is independent of the native slots and follows the compiler limit.
+// Each native slot pins its observer and subject to one CPU on Linux.
 const (
 	soakSlotsEnvV13        = "TETRA_MEMORY_SOAK_SLOTS"
 	soakPinEnvV15          = "TETRA_MEMORY_SOAK_PIN"
-	maxDefaultSoakSlotsV13 = 8
+	maxDefaultSoakSlotsV13 = 12
+	maxSoakBuildsV13       = 4
 )
 
 var (
-	soakProcessLockV13 sync.Mutex
-	// soakHoldersV13 records the tests that hold soakProcessLockV13.
+	soakBuildSlotsV13     = make(chan struct{}, maxSoakBuildsV13)
+	soakAvailableBytesV13 = soakMemAvailableV15()
+	// soakHoldersV13 records the parallel leaves with a build slot.
 	soakHoldersV13 sync.Map
 	// soakSlotsV13 holds one token per slot: the CPU that slot pins to, or -1.
 	soakSlotsV13 = newSoakSlotsV15(soakSlotCountV13(
-		os.Getenv(soakSlotsEnvV13), runtime.NumCPU(),
+		os.Getenv(soakSlotsEnvV13), runtime.NumCPU(), soakAvailableBytesV13,
 	))
 )
 
@@ -50,49 +44,59 @@ func newSoakSlotsV15(count int) chan int {
 	return slots
 }
 
-// defaultSoakSlotsV13 is clamp(cpus/4, 1, 8).
-func defaultSoakSlotsV13(cpus int) int {
-	return min(max(cpus/4, 1), maxDefaultSoakSlotsV13)
+func defaultSoakSlotsV13(cpus int, available uint64) int {
+	if available == 0 {
+		return min(max(cpus/4, 1), 8)
+	}
+	// Keep room for the host and up to four compiler builds. Budget one GiB
+	// for each native subject and its observer, even if the measured RSS is small.
+	const buildHeadroom = 6 << 30
+	if available <= buildHeadroom {
+		return 1
+	}
+	byCPU := max(min(cpus, 32)*3/8, 1)
+	byMemory := max((available-buildHeadroom)>>30, 1)
+	return min(byCPU, int(min(byMemory, maxDefaultSoakSlotsV13)))
 }
 
 // soakSlotCountV13 reads TETRA_MEMORY_SOAK_SLOTS. An empty value or one
 // that is not a number gives the host default; a number below 1 gives 1.
-func soakSlotCountV13(value string, cpus int) int {
+func soakSlotCountV13(value string, cpus int, available uint64) int {
 	count, err := strconv.Atoi(value)
 	if err != nil {
-		return defaultSoakSlotsV13(cpus)
+		return defaultSoakSlotsV13(cpus, available)
 	}
 	return max(count, 1)
 }
 
-// parallelSoakV13 makes t a parallel leaf test that holds the in-process
-// lock until it ends. Only nativeSoakV13 gives the lock up. A test that calls
+// parallelSoakV13 makes t a parallel leaf test that holds a build slot while
+// it prepares its native run. Only nativeSoakV13 gives the slot up. A test that calls
 // it must not start parallel subtests of its own; a parent of parallel soak
 // leaves calls only t.Parallel.
 func parallelSoakV13(t *testing.T) {
 	t.Helper()
 	t.Parallel()
 	cpu, ready := admitReadySoakV20(t)
-	soakProcessLockV13.Lock()
+	soakBuildSlotsV13 <- struct{}{}
 	soakHoldersV13.Store(t, soakHolderV13{cpu: cpu, ready: ready})
 	t.Cleanup(func() {
 		soakHoldersV13.Delete(t)
-		soakProcessLockV13.Unlock()
+		<-soakBuildSlotsV13
 	})
 }
 
 // nativeSoakV13 runs one native soak inside a slot. When t holds the
-// in-process lock, it is released for the run and taken back afterwards,
-// also when run fails the test. The slot is returned before the lock is
-// taken back, so no goroutine ever waits for the lock while it holds a slot.
+// build slot, it is released for the run and taken back afterwards,
+// also when run fails the test. Return the native slot before borrowing
+// a build slot again so there is no circular wait.
 // run executes on an OS thread pinned to the slot's CPU, so every process it
 // starts runs there too; the thread's mask is restored before it is unlocked.
 func nativeSoakV13(t *testing.T, run func()) {
 	t.Helper()
 	value, held := soakHoldersV13.Load(t)
 	if held {
-		soakProcessLockV13.Unlock()
-		defer soakProcessLockV13.Lock()
+		<-soakBuildSlotsV13
+		defer func() { soakBuildSlotsV13 <- struct{}{} }()
 	}
 	var cpu int
 	if readySoakV20 != nil {
@@ -156,7 +160,8 @@ func TestSoakSlotAssignedMaskV13(t *testing.T) {
 }
 
 // runSoakRSSV13 is runIsolatedNativeRSSV1 inside a soak slot.
-func runSoakRSSV13(t *testing.T, name, path string, virtualKB, residentKB int64, receiptArgs ...string) {
+func runSoakRSSV13(t *testing.T, name, path string, virtualKB, residentKB int64,
+	receiptArgs ...string) {
 	t.Helper()
 	nativeSoakV13(t, func() {
 		runIsolatedNativeRSSV1(t, name, path, virtualKB, residentKB, receiptArgs...)
@@ -185,15 +190,25 @@ func TestSoakSlotsDefaultV13(t *testing.T) {
 		{value: "64", cpus: 4, want: 64},
 		{value: "99999999999999999999", cpus: 32, want: 8},
 	} {
-		if got := soakSlotCountV13(row.value, row.cpus); got != row.want {
+		if got := soakSlotCountV13(row.value, row.cpus, 0); got != row.want {
 			t.Errorf(
 				"soakSlotCountV13(%q, %d) = %d, want %d",
 				row.value, row.cpus, got, row.want,
 			)
 		}
 	}
+	for _, row := range []struct {
+		cpus, availGiB, want int
+	}{
+		{32, 20, 12}, {32, 10, 4}, {32, 5, 1}, {16, 30, 6}, {1, 30, 1},
+	} {
+		if got := defaultSoakSlotsV13(row.cpus, uint64(row.availGiB)<<30); got != row.want {
+			t.Errorf("%d CPUs and %d GiB: got %d slots, want %d",
+				row.cpus, row.availGiB, got, row.want)
+		}
+	}
 	if got, want := cap(soakSlotsV13), soakSlotCountV13(
-		os.Getenv(soakSlotsEnvV13), runtime.NumCPU(),
+		os.Getenv(soakSlotsEnvV13), runtime.NumCPU(), soakAvailableBytesV13,
 	); got != want {
 		t.Fatalf("soak slots = %d, want %d", got, want)
 	}

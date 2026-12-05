@@ -107,11 +107,9 @@ func ValidateReleasePlanV1(in ReleasePlanV1) error {
 	return nil
 }
 
-func ClonePlan(in *Plan) *Plan {
-	if in == nil {
-		return nil
-	}
-	out := *in
+// CopyPrivatePlanStateFrom clones the private collection records. The compiler
+// seal copies the rest of Plan separately and checks equality of the whole Plan.
+func (out *Plan) CopyPrivatePlanStateFrom(in *Plan) {
 	out.collectionFieldCleanupsV1 = slices.Clone(in.collectionFieldCleanupsV1)
 	out.flatOptionalCapturesV4 = slices.Clone(in.flatOptionalCapturesV4)
 	for i := range out.flatOptionalCapturesV4 {
@@ -125,6 +123,14 @@ func ClonePlan(in *Plan) *Plan {
 			slots.members = maps.Clone(slots.members)
 		}
 	}
+}
+
+func ClonePlan(in *Plan) *Plan {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.CopyPrivatePlanStateFrom(in)
 	out.IslandBorrowedParamsV10 = append(
 		[]IslandBorrowedParamSourceV10(nil), in.IslandBorrowedParamsV10...,
 	)

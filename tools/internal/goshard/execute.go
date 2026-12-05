@@ -429,6 +429,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		pattern = "^(" + strings.Join(escaped, "|") + ")$"
 	}
 	args = append(args, "-test.run="+pattern)
+	if opts.TestParallel > 0 && !job.Light {
+		args = append(args, fmt.Sprintf("-test.parallel=%d", opts.TestParallel))
+	}
 	if len(job.Omit)+len(job.External) != 0 {
 		var omitted []string
 		for _, name := range job.Omit {
@@ -510,6 +513,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if readSwap == nil {
 		readSwap = readSwapCounters
 	}
+	if job.Soak && opts.Executor == nil && opts.soakExecutor != nil {
+		opts.Executor, opts.Class = opts.soakExecutor, "cold"
+	}
 	var before, after swapCounters
 	var beforeErr, afterErr error
 	if job.Soak && opts.Executor == nil {
@@ -523,7 +529,16 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		weight = 0
 	}
 	argv := append([]string{"go"}, args...)
-	if opts.PipelineExact {
+	if opts.CacheResults {
+		// The Go command owns its result cache. These test flags are cacheable;
+		// the standalone restriction keeps cached results out of evidence.
+		argv = []string{"go", "test", "-json", "-p=1", "-vet=off",
+			"-timeout=" + opts.Timeout.String(), "-run=" + pattern, "."}
+		if opts.TestParallel > 0 && !job.Light {
+			argv = append(argv, fmt.Sprintf("-parallel=%d", opts.TestParallel))
+		}
+		argv = maskedCommand(job.Mask, argv)
+	} else if opts.PipelineExact {
 		argv = maskedCommand(job.Mask, argv)
 	}
 	if opts.exactCapture != nil && len(job.ExactMemory) != 0 {
@@ -562,6 +577,25 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 		return result
 	}
 	defer file.Close()
+	parseShardTests(file, opts, job, shardEnv, &result)
+	if job.Soak {
+		var measurementErr error
+		if opts.Executor == nil {
+			measurementErr = invalidateSwappedSoak(&result, before, after, beforeErr, afterErr)
+		} else {
+			measurementErr = invalidateScopeSwap(&result, outcome)
+		}
+		if measurementErr != nil {
+			_, _ = fmt.Fprintf(output, "%s: %v\n", job.Package.ImportPath, measurementErr)
+		}
+	}
+	sort.Strings(result.Failures)
+	return result
+}
+
+func parseShardTests(input io.Reader, opts Options, job shard, shardEnv []string,
+	result *jobResult,
+) {
 	byTest := make(map[string]testResult)
 	messages := make(map[string]string)
 	terminalCount := make(map[string]int)
@@ -578,7 +612,7 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 			proofs[name] = new(exactMemoryProof)
 		}
 	}
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 16*1024*1024)
 	for scanner.Scan() {
 		var event testEvent
@@ -681,22 +715,9 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 			result.Failures = append(result.Failures, "missing terminal result: "+name)
 		}
 	}
-	if job.Soak {
-		var measurementErr error
-		if opts.Executor == nil {
-			measurementErr = invalidateSwappedSoak(&result, before, after, beforeErr, afterErr)
-		} else {
-			measurementErr = invalidateScopeSwap(&result, outcome)
-		}
-		if measurementErr != nil {
-			_, _ = fmt.Fprintf(output, "%s: %v\n", job.Package.ImportPath, measurementErr)
-		}
-	}
 	sort.Slice(result.Tests, func(i, j int) bool {
 		return result.Tests[i].Name < result.Tests[j].Name
 	})
-	sort.Strings(result.Failures)
-	return result
 }
 
 func invalidateScopeSwap(result *jobResult, outcome verifyexec.Outcome) error {

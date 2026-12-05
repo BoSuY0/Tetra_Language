@@ -55,7 +55,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertFalse(checkout["with"]["sparse-checkout-cone-mode"])
         self.assertEqual(setup["with"]["go-version"], "1.26.5")
         for step in (defaults, memory):
-            self.assertIn("unset TETRA_MEMORY_SOAK_TIER", step["run"])
+            self.assertIn("export TETRA_MEMORY_SOAK_TIER=full", step["run"])
             self.assertNotIn("TETRA_MEMORY_SOAK_FULL", step["run"])
             self.assertIn("./compiler/tests/memory", step["run"])
         self.assertIn("-run '^TestGitHubDeepMemoryDefaults$'", defaults["run"])
@@ -92,6 +92,8 @@ class WorkflowContractTests(unittest.TestCase):
                     self.assertEqual(job["timeout-minutes"], 5)
                 elif name == "nightly-full-linux":
                     self.assertEqual(job["if"], "github.event_name == 'schedule'")
+                    step = next(s for s in job["steps"] if s.get("name") == "Run full package tests")
+                    self.assertEqual(step["env"]["TETRA_MEMORY_SOAK_TIER"], "full")
                     self.assertEqual(
                         set(job["strategy"]["matrix"]["package"]),
                         {

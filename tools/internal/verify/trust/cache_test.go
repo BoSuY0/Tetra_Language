@@ -9,9 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	"tetra_language/tools/internal/verify/evidence"
 	verifyexec "tetra_language/tools/internal/verify/exec"
+	"tetra_language/tools/internal/verify/maps"
 )
 
 type unconfinedGenerator struct{ calls int }
@@ -114,12 +118,20 @@ func TestDerivedTrustCacheUsesBoundInputDigest(t *testing.T) {
 		}
 	}
 	prepare()
+	output := filepath.Join(slot, outputs[0])
+	stamp := time.Unix(20, 0)
+	if err := os.Chtimes(output, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("INVOCATION_ID", "second-scope")
 	t.Setenv("CODEX_TOOL_CALL_ID", "second-tool-call")
 	prepare()
 	if calls != 5 || len(reports) != 2 || !reports[1].CacheHit ||
 		reports[0].InputDigest != reports[1].InputDigest {
 		t.Fatalf("calls=%d reports=%+v", calls, reports)
+	}
+	if info, err := os.Stat(output); err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatalf("restoring equal output changed its mtime: %v, %v", info, err)
 	}
 	if err := os.WriteFile(input, []byte("source-b"), 0o600); err != nil {
 		t.Fatal(err)
@@ -168,6 +180,41 @@ func TestDerivedTrustCacheUsesBoundInputDigest(t *testing.T) {
 				t.Fatalf("repaired cache did not hit: %+v", reports[len(reports)-1])
 			}
 		})
+	}
+}
+
+func TestObservedGeneratorInputsRejectChangedBytesAndNewFiles(t *testing.T) {
+	root := t.TempDir()
+	input := filepath.Join(root, "input")
+	newPath := filepath.Join(root, "absent")
+	if err := os.WriteFile(input, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	states := []evidence.PathObservation{
+		{Path: input, Operation: "open"},
+		{Path: newPath, Operation: "lookup", Errno: int(syscall.ENOENT)},
+	}
+	for i, item := range states {
+		snapshot, err := maps.SnapshotObserved(item.Path, item.Operation, item.Errno)
+		if err != nil {
+			t.Fatal(err)
+		}
+		states[i].Snapshot = snapshot
+	}
+	if err := checkObservedInputs(states); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, []byte("change"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkObservedInputs(states); err == nil || !strings.Contains(err.Error(), input) {
+		t.Fatalf("changed input was accepted: %v", err)
+	}
+	if err := os.WriteFile(newPath, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkObservedInputs(states[1:]); err == nil || !strings.Contains(err.Error(), newPath) {
+		t.Fatalf("new input was accepted: %v", err)
 	}
 }
 

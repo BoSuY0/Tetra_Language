@@ -129,9 +129,12 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 	}
 	if binding.PlanSHA256 != digest(planBytes) || binding.Identity != plan.Identity ||
 		binding.Target != testallplan.FullPlatform || plan.Platform != binding.Target ||
-		binding.ContractSHA256 != plan.ContractSHA256 || !digestPattern.MatchString(binding.ContractSHA256) ||
-		!objectPattern.MatchString(binding.CandidateSHA) || !objectPattern.MatchString(binding.CandidateTree) ||
-		len(binding.CandidateSHA) != len(binding.CandidateTree) || !attemptPattern.MatchString(binding.AttemptID) ||
+		binding.ContractSHA256 != plan.ContractSHA256 || !digestPattern.MatchString(
+		binding.ContractSHA256) ||
+		!objectPattern.MatchString(binding.CandidateSHA) || !objectPattern.MatchString(
+		binding.CandidateTree) ||
+		len(binding.CandidateSHA) != len(binding.CandidateTree) || !attemptPattern.MatchString(
+		binding.AttemptID) ||
 		plan.Schema != testallplan.SchemaV3 || plan.Profile != testallplan.FullProfile ||
 		plan.Mode != "full" || !plan.HasFullStepIDs() {
 		return nil, errors.New("plan does not match the pinned full Linux attempt")
@@ -150,7 +153,8 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 	var unsupportedFamilies []string
 	for _, family := range inv.Families {
 		if version >= 4 && attemptPattern.MatchString(family.ID) && !families[family.ID] &&
-			family.ID != nativeABIFamily && family.ID != testallplan.GoRosterFamily && family.ID != "merge.cgo-refusals" &&
+			family.ID != nativeABIFamily && family.ID != testallplan.GoRosterFamily && family.ID !=
+			"merge.cgo-refusals" &&
 			family.ParentStep == "" && family.Protocol == "" && family.Coverage == "" &&
 			family.RevisionSHA256 == "" && family.SnapshotSHA256 == "" && len(family.Inputs) == 0 &&
 			len(family.Environment) == 0 && len(family.Required) == 0 && len(family.Pending) == 0 {
@@ -232,8 +236,9 @@ func create(owner *os.Root, binding Binding, planBytes []byte, version int) (*Si
 		unsupportedFamilies: unsupportedFamilies, cgoOriginals: cgo}
 	if version == 2 || version >= 4 {
 		s.goBundle = &canonicalGoOriginals{
-			Observation: original{Name: CanonicalGoObservationName, Missing: "canonical-go-original-not-delivered"},
-			Stream:      original{Name: CanonicalGoStreamName, Missing: "canonical-go-original-not-delivered"},
+			Observation: original{Name: CanonicalGoObservationName,
+				Missing: "canonical-go-original-not-delivered"},
+			Stream: original{Name: CanonicalGoStreamName, Missing: "canonical-go-original-not-delivered"},
 		}
 		s.goLeaves = make(map[string]canonicalGoLeaf)
 	}

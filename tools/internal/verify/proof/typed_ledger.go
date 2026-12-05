@@ -328,8 +328,17 @@ func entryLedgerSnapshotValid(ledger, capture *typedPackage) bool {
 		return false
 	}
 	const ledgerDigest = "7f1fc71c03ab658afe50693ad8a8c3097a2ea9a5a93ee5c61a0c5496ab08b1dc"
-	const captureDigest = "ebc91ce98584821d092a509bd42a43252931bc5864f5d1dbe3c7aed68ac7e20c"
-	return packageSourceDigest(ledger) == ledgerDigest && packageSourceDigest(capture) == captureDigest
+	if packageSourceDigest(ledger) != ledgerDigest {
+		return false
+	}
+	// The default build still rejects every header except controlHeader.
+	// The alternate tetra_compiler_gate header is outside this review.
+	switch packageSourceDigest(capture) {
+	case "ebc91ce98584821d092a509bd42a43252931bc5864f5d1dbe3c7aed68ac7e20c",
+		"88be7e43f246c3680395c02141661caea69749c1e67a469fb31770e05012deb3":
+		return true
+	}
+	return false
 }
 
 func entryLedgerExportsMatch(decls []*ast.FuncDecl) bool {

@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/verify/admission"
 	verifyexec "tetra_language/tools/internal/verify/exec"
 )
@@ -44,7 +45,7 @@ func readKeeperControlPolicy(root, scratch, mode string, profile []byte) ([]byte
 		Schema     string   `json:"schema"`
 		Unresolved []string `json:"unresolved"`
 	}
-	if err := json.Unmarshal(profile, &state); err != nil ||
+	if err := strictjson.DecodeExtensible(profile, &state, strictjson.DefaultLimits()); err != nil ||
 		state.Schema != "tetra.verify.exact-cold.v1" || len(state.Unresolved) == 0 {
 		return nil, errors.New("keeper control requires an unresolved production profile")
 	}

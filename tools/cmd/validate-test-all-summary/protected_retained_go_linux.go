@@ -43,7 +43,8 @@ func validRetainedGoStoredRef(ref retainedOriginalRef) bool {
 }
 
 func retainedNamedGoArtifact(id string) string {
-	return captureDir + "/canonical-go-terminals/" + providerWitnessDigest([]byte(canonicalGoFamily+"\x00"+id)) + ".jsonl"
+	return captureDir + "/canonical-go-terminals/" + providerWitnessDigest([]byte(canonicalGoFamily+
+		"\x00"+id)) + ".jsonl"
 }
 
 func validRetainedNamedGo(row retainedIndexUnit) bool {
@@ -51,7 +52,8 @@ func validRetainedNamedGo(row retainedIndexUnit) bool {
 		return false
 	}
 	if row.Action == "" {
-		return !row.Conflict && row.Terminal == (retainedOriginalRef{Missing: "canonical-go-named-terminal-unavailable"})
+		return !row.Conflict && row.Terminal == (retainedOriginalRef{
+			Missing: "canonical-go-named-terminal-unavailable"})
 	}
 	return (row.Action == "pass" || row.Action == "fail") &&
 		row.Terminal.Name == retainedNamedGoArtifact(row.ID) && validRetainedGoStoredRef(row.Terminal) &&
@@ -66,7 +68,8 @@ func joinRetainedGo(ctx context.Context, root *os.Root, plan testallplan.NestedP
 		if ref.StoredAs == "" || ctx.Err() != nil {
 			return nil
 		}
-		raw, err := readBoundedRetainedOriginal(root, ref.StoredAs, int64(strictjson.DefaultLimits().MaxInputBytes))
+		raw, err := readBoundedRetainedOriginal(root, ref.StoredAs, int64(
+			strictjson.DefaultLimits().MaxInputBytes))
 		if err != nil || providerWitnessDigest(raw) != ref.SHA256 {
 			return nil
 		}
@@ -87,13 +90,15 @@ func joinRetainedGo(ctx context.Context, root *os.Root, plan testallplan.NestedP
 		line := named[row.ID]
 		if row.Action != "" && row.Action == fact.Action && row.ResultMode == testallplan.ResultRun &&
 			fact.Mode == row.ResultMode && fact.Target == row.Target && fact.Exit == nil && !row.Conflict &&
-			row.Terminal.Name == fact.Artifact && row.Terminal.SHA256 == fact.ArtifactSHA256 && len(line) != 0 {
+			row.Terminal.Name == fact.Artifact && row.Terminal.SHA256 == fact.ArtifactSHA256 && len(
+			line) != 0 {
 			if original, ok := readLine(row.Terminal); ok && bytes.Equal(original, line) {
 				result.artifacts[fact.Artifact] = original
 				return true
 			}
 		}
-		result.gaps = append(result.gaps, fmt.Sprintf("named Go fact %q has no exact indexed original", fact.Key.ID))
+		result.gaps = append(result.gaps, fmt.Sprintf("named Go fact %q has no exact indexed original",
+			fact.Key.ID))
 		return false
 	}
 	for i, fact := range witness.Facts {
@@ -101,27 +106,34 @@ func joinRetainedGo(ctx context.Context, root *os.Root, plan testallplan.NestedP
 			result.facts[i] = join(fact)
 		}
 	}
-	if f := witness.RetainedFailure; f != nil && f.Key.FamilyID == canonicalGoFamily && f.Mode == testallplan.ResultRun {
+	if f := witness.RetainedFailure; f != nil && f.Key.FamilyID == canonicalGoFamily && f.Mode ==
+		testallplan.ResultRun {
 		result.standaloneNamedFailure = join(*f)
 	}
 }
 
-func replayRetainedGo(plan testallplan.NestedPlan, pin string, observation, stream []byte) (map[string][]byte, error) {
-	expected, _ := canonicalGoRoster(captureState{Plan: plan.Plan, PlanSHA: pin, Nested: &plan.NestedInventory})
+func replayRetainedGo(plan testallplan.NestedPlan, pin string, observation, stream []byte) (
+	map[string][]byte, error) {
+	expected, _ := canonicalGoRoster(captureState{Plan: plan.Plan, PlanSHA: pin,
+		Nested: &plan.NestedInventory})
 	var observed canonicalGoReceipt
 	environment := maps.Clone(canonicalGoEnv)
 	environment["GOVERSION"] = "go1.26.5"
-	if expected == nil || strictjson.Decode(observation, &observed, strictjson.DefaultLimits()) != nil ||
+	if expected == nil || strictjson.Decode(observation, &observed, strictjson.DefaultLimits()) !=
+		nil ||
 		!sameCanonicalGoStage(*expected, observed) || !slices.Equal(observed.Argv, canonicalGoArgv) ||
-		len(observed.Unmatched) != 0 || !maps.Equal(observed.Environment, environment) || !nestedCommandExit(observed.Exit) {
+		len(observed.Unmatched) != 0 || !maps.Equal(observed.Environment, environment) ||
+		!nestedCommandExit(observed.Exit) {
 		return nil, fmt.Errorf("v2 canonical Go observation does not bind the pinned watched invocation")
 	}
 	if *observed.Exit != 0 {
 		expected.Reason = "invocation-failed"
 	}
 	facts, sum, complete := scanCanonicalGoStream(bytes.NewReader(stream))
-	if observed.Reason != expected.Reason || !observed.StreamComplete || !complete || sum != observed.RawSHA256 {
-		return nil, fmt.Errorf("v2 canonical Go stream does not match the complete invocation observation")
+	if observed.Reason != expected.Reason || !observed.StreamComplete || !complete || sum !=
+		observed.RawSHA256 {
+		return nil, fmt.Errorf(
+			"v2 canonical Go stream does not match the complete invocation observation")
 	}
 	applyCanonicalGoFacts(expected, facts)
 	finalizeCanonicalGoRows(expected)

@@ -406,7 +406,8 @@ func compareProtectedV3(canonical, advisory protectedV3Report) protectedV3Parity
 	return compareProtectedV3Reports(canonical, advisory, "advisory")
 }
 
-func compareProtectedV3Reports(canonical, advisory protectedV3Report, peerRole string) protectedV3Parity {
+func compareProtectedV3Reports(canonical, advisory protectedV3Report,
+	peerRole string) protectedV3Parity {
 	result := protectedV3Parity{Status: "incomplete",
 		CanonicalStatus: canonical.Status, AdvisoryStatus: advisory.Status}
 	fullPair := peerRole == "canonical"
@@ -487,7 +488,8 @@ func compareProtectedV3Reports(canonical, advisory protectedV3Report, peerRole s
 func diagnosticTerminalOnly(report protectedV3Report, key protectedV3Key) bool {
 	return !comparableV3State(report.Units[key].state) &&
 		(slices.Contains(report.StandaloneNamedFailures, key) ||
-			slices.ContainsFunc(report.TerminalFailures, func(f protectedV3TerminalFailure) bool { return f.Key == key }))
+			slices.ContainsFunc(report.TerminalFailures,
+				func(f protectedV3TerminalFailure) bool { return f.Key == key }))
 }
 
 func comparableV3State(state string) bool {

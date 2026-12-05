@@ -284,10 +284,10 @@ func decodeGoEnumeration(
 	if len(raw) > limits.MaxInputBytes {
 		return expansion, fmt.Errorf("Go listing exceeds the input limit")
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := strictjson.NewStream(bytes.NewReader(raw), limits)
 	for {
-		var frame json.RawMessage
-		if err := dec.Decode(&frame); err == io.EOF {
+		frame, err := dec.Next()
+		if err == io.EOF {
 			break
 		} else if err != nil {
 			return expansion, fmt.Errorf("partial Go list stdout: %w", err)

@@ -28,7 +28,8 @@ const (
 	retainedOriginalLimit = 8 << 20
 )
 
-var retainedWrapperName = regexp.MustCompile(`^shadow-capture/(?:0[1-9]|[1-9][0-9])-terminal\.json$`)
+var retainedWrapperName = regexp.MustCompile(
+	`^shadow-capture/(?:0[1-9]|[1-9][0-9])-terminal\.json$`)
 
 type retainedIndexBinding struct {
 	testallplan.Identity
@@ -100,16 +101,19 @@ func verifyOwnerRetainedPair(ctx context.Context, pins protectedV3ShadowRolePins
 		defer rightRoot.Close()
 	}
 	result := compare(left, right)
-	if leftErr != nil && result.Current.Status != "" && pins.Current.Identity == current.Expected.Plan.Identity {
+	if leftErr != nil && result.Current.Status != "" && pins.Current.Identity ==
+		current.Expected.Plan.Identity {
 		result.Current.Gaps = append(result.Current.Gaps, leftErr.Error())
 	}
-	if rightErr != nil && result.Candidate.Status != "" && pins.Candidate.Identity == candidate.Expected.Plan.Identity {
+	if rightErr != nil && result.Candidate.Status != "" && pins.Candidate.Identity ==
+		candidate.Expected.Plan.Identity {
 		result.Candidate.Gaps = append(result.Candidate.Gaps, rightErr.Error())
 	}
 	return result
 }
 
-func openRetainedShadowArm(ctx context.Context, source retainedOwnerShadowArm) (githubShadowCustodyArm, *os.Root, error) {
+func openRetainedShadowArm(ctx context.Context, source retainedOwnerShadowArm) (
+	githubShadowCustodyArm, *os.Root, error) {
 	return openRetainedShadowArmWithSmokeRefs(ctx, source, nil)
 }
 
@@ -121,8 +125,10 @@ func openRetainedShadowArmWithSmokeRefs(ctx context.Context, source retainedOwne
 		Statement: source.CustodyStatement, Attestation: source.CustodyAttestation,
 	}}
 	plan := source.Expected.Plan
-	if !shadowAttemptID.MatchString(plan.Identity.AttemptID) || !privateRetainedDirectory(source.Owner) {
-		return arm, nil, fmt.Errorf("independently scoped private owner root or expected attempt unavailable")
+	if !shadowAttemptID.MatchString(plan.Identity.AttemptID) || !privateRetainedDirectory(
+		source.Owner) {
+		return arm, nil, fmt.Errorf(
+			"independently scoped private owner root or expected attempt unavailable")
 	}
 	root, err := openNestedDir(source.Owner, plan.Identity.AttemptID)
 	if err != nil {
@@ -138,7 +144,8 @@ func openRetainedShadowArmWithSmokeRefs(ctx context.Context, source retainedOwne
 		return arm, nil, fmt.Errorf("retained final index unavailable: %w", err)
 	}
 	arm.Retained.Index = index
-	arm.Retained.Evidence.joinOriginals = func(expected protectedV3Expected, witness protectedV3Witness) (protectedV3JoinedOriginals, error) {
+	arm.Retained.Evidence.joinOriginals = func(expected protectedV3Expected,
+		witness protectedV3Witness) (protectedV3JoinedOriginals, error) {
 		return joinRetainedOriginals(ctx, root, plan.Plan, index, expected, witness, smokeRefs)
 	}
 	return arm, root, nil
@@ -185,11 +192,13 @@ func readBoundedRetainedOriginal(root *os.Root, name string, limit int64) ([]byt
 }
 
 func retainedOriginalFilename(name string) bool {
-	return fs.ValidPath(name) && name != "." && path.Base(name) == name && !strings.Contains(name, "\\")
+	return fs.ValidPath(name) && name != "." && path.Base(name) == name && !strings.Contains(name,
+		"\\")
 }
 
 func decodeRetainedOriginal(raw []byte, into any) bool {
-	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 9, MaxArrayItems: 16_000,
+	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 9,
+		MaxArrayItems: 16_000,
 		MaxObjectKeys: 20, MaxValues: 480_000, MaxStringBytes: 2048}
 	if strictjson.Decode(raw, into, limits) != nil {
 		return false
@@ -205,14 +214,18 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	id := expected.gate.identity
 	wantBinding := retainedIndexBinding{id.shadowIdentity, id.PlanSHA256, id.ContractSHA256, id.Target}
 	if !decodeRetainedOriginal(indexBytes, &index) || !index.validOriginalSections() ||
-		index.retainedIndexBinding != wantBinding || index.PlanFile != "plan.json" || len(index.Units) != len(expected.units) {
-		return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated final index does not match the pinned attempt and exact coverage")
+		index.retainedIndexBinding != wantBinding || index.PlanFile != "plan.json" || len(
+		index.Units) != len(expected.units) {
+		return protectedV3JoinedOriginals{}, fmt.Errorf(
+			"authenticated final index does not match the pinned attempt and exact coverage")
 	}
 	rawPlan, err := readRetainedOriginal(root, index.PlanFile)
 	var plan testallplan.NestedPlan
-	if err != nil || !bytes.Equal(rawPlan, planBytes) || providerWitnessDigest(rawPlan) != id.PlanSHA256 ||
+	if err != nil || !bytes.Equal(rawPlan, planBytes) || providerWitnessDigest(rawPlan) !=
+		id.PlanSHA256 ||
 		strictjson.Decode(rawPlan, &plan, strictjson.DefaultLimits()) != nil {
-		return protectedV3JoinedOriginals{}, fmt.Errorf("retained original plan does not match the independent pin")
+		return protectedV3JoinedOriginals{}, fmt.Errorf(
+			"retained original plan does not match the independent pin")
 	}
 	gaps := slices.Clone(plan.NestedInventory.Unresolved)
 	v5 := index.Schema == retainedIndexV5Schema
@@ -244,7 +257,8 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		}
 	}
 	if !slices.Equal(index.InventoryGaps, gaps) {
-		return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated final index has a different coverage declaration")
+		return protectedV3JoinedOriginals{}, fmt.Errorf(
+			"authenticated final index has a different coverage declaration")
 	}
 
 	wrapper := make(map[string]testallplan.Obligation)
@@ -253,7 +267,8 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	}
 	rows := make(map[protectedV3Key]retainedIndexUnit, len(index.Units))
 	seenNames := make(map[string]bool)
-	result := protectedV3JoinedOriginals{facts: make([]bool, len(witness.Facts)), artifacts: make(map[string][]byte),
+	result := protectedV3JoinedOriginals{facts: make([]bool, len(witness.Facts)), artifacts: make(
+		map[string][]byte),
 		gaps: extensions}
 	hasNested := false
 	for _, row := range index.Units {
@@ -265,57 +280,68 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		}
 		if _, duplicate := rows[key]; !known || duplicate || row.Target != unit.Target ||
 			row.ResultMode != unit.Mode || row.Disposition != disposition {
-			return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated index has a duplicate or unapproved unit")
+			return protectedV3JoinedOriginals{}, fmt.Errorf(
+				"authenticated index has a duplicate or unapproved unit")
 		}
 		rows[key] = row
 		if nativeIndex && key == retainedNativeABIKey {
 			if nativeFamily.ID == "" || !validRetainedNativeABI(row, unit) {
-				return protectedV3JoinedOriginals{}, fmt.Errorf("invalid %s native x64 ABI original references or unit", nativeVersion)
+				return protectedV3JoinedOriginals{}, fmt.Errorf(
+					"invalid %s native x64 ABI original references or unit", nativeVersion)
 			}
 			continue
 		}
 		if row.NativeABI != nil {
-			return protectedV3JoinedOriginals{}, fmt.Errorf("native x64 ABI originals are outside their v3 index row")
+			return protectedV3JoinedOriginals{}, fmt.Errorf(
+				"native x64 ABI originals are outside their v3 index row")
 		}
-		if index.CanonicalGo != nil && row.Family == canonicalGoFamily && row.ResultMode == testallplan.ResultRun {
+		if index.CanonicalGo != nil && row.Family == canonicalGoFamily && row.ResultMode ==
+			testallplan.ResultRun {
 			if !validRetainedNamedGo(row) {
 				return protectedV3JoinedOriginals{}, fmt.Errorf("invalid v2 named Go original reference")
 			}
 			if row.Terminal.Missing != "" || row.Conflict {
-				result.gaps = append(result.gaps, fmt.Sprintf("named Go original %q is unavailable or conflicting", row.ID))
+				result.gaps = append(result.gaps, fmt.Sprintf(
+					"named Go original %q is unavailable or conflicting", row.ID))
 			}
 			continue
 		}
 		if row.Action != "" {
-			return protectedV3JoinedOriginals{}, fmt.Errorf("terminal action is outside the supported v2 named Go rows")
+			return protectedV3JoinedOriginals{}, fmt.Errorf(
+				"terminal action is outside the supported v2 named Go rows")
 		}
 		if row.Family != "" {
 			hasNested = true
 			if row.Terminal != (retainedOriginalRef{Missing: "nested-original-not-supported"}) ||
 				row.ExitCode != nil || row.Log != nil || row.Smoke != nil || row.Conflict {
-				return protectedV3JoinedOriginals{}, fmt.Errorf("v1 nested index rows must declare unsupported originals")
+				return protectedV3JoinedOriginals{}, fmt.Errorf(
+					"v1 nested index rows must declare unsupported originals")
 			}
 			continue
 		}
 		o := wrapper[row.ID]
 		if !validIndexedWrapper(row, o) {
-			return protectedV3JoinedOriginals{}, fmt.Errorf("invalid retained references for wrapper %q", row.ID)
+			return protectedV3JoinedOriginals{}, fmt.Errorf("invalid retained references for wrapper %q",
+				row.ID)
 		}
 		for _, ref := range []*retainedOriginalRef{&row.Terminal, row.Log, row.Smoke} {
 			if ref != nil && ref.Name != "" {
 				if seenNames[ref.Name] {
-					return protectedV3JoinedOriginals{}, fmt.Errorf("original name is shared by multiple indexed references")
+					return protectedV3JoinedOriginals{}, fmt.Errorf(
+						"original name is shared by multiple indexed references")
 				}
 				seenNames[ref.Name] = true
 			}
 		}
 		if row.Conflict || row.Terminal.Missing != "" || row.Log != nil && row.Log.Missing != "" ||
 			row.Smoke != nil && row.Smoke.Missing != "" {
-			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has missing or conflicting originals", row.ID))
+			result.gaps = append(result.gaps, fmt.Sprintf(
+				"wrapper %q has missing or conflicting originals", row.ID))
 		}
 	}
 	if nativeIndex && rows[retainedNativeABIKey].NativeABI == nil {
-		return protectedV3JoinedOriginals{}, fmt.Errorf("authenticated %s index lacks its required native x64 ABI row", nativeVersion)
+		return protectedV3JoinedOriginals{}, fmt.Errorf(
+			"authenticated %s index lacks its required native x64 ABI row", nativeVersion)
 	}
 	if hasNested {
 		if v4 {
@@ -330,20 +356,26 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 	}
 	primary := index.PrimaryFailure
 	if primary.NativeABI != nil {
-		return protectedV3JoinedOriginals{}, fmt.Errorf("native x64 ABI originals are outside their v3 index row")
+		return protectedV3JoinedOriginals{}, fmt.Errorf(
+			"native x64 ABI originals are outside their v3 index row")
 	}
 	if primary.ID == "" {
-		if primary != (retainedIndexUnit{Terminal: retainedOriginalRef{Name: retainedPrimaryName, Missing: "primary-failure-not-delivered"}}) {
+		if primary != (retainedIndexUnit{Terminal: retainedOriginalRef{Name: retainedPrimaryName,
+			Missing: "primary-failure-not-delivered"}}) {
 			return protectedV3JoinedOriginals{}, fmt.Errorf("invalid absent primary failure reference")
 		}
 	} else {
 		row, known := rows[protectedV3Key{ID: primary.ID}]
-		if !known || primary.Family != "" || primary.Target != row.Target || primary.ResultMode != row.ResultMode ||
+		if !known || primary.Family != "" || primary.Target != row.Target || primary.ResultMode !=
+			row.ResultMode ||
 			primary.Disposition != testallplan.Required || row.Disposition != primary.Disposition ||
 			primary.ExitCode == nil || *primary.ExitCode < 1 || *primary.ExitCode > 255 ||
-			primary.Action != "" || primary.Log != nil || primary.Smoke != nil || primary.Terminal.Name != retainedPrimaryName ||
-			!primary.Terminal.valid() || row.ExitCode != nil && *row.ExitCode != *primary.ExitCode && !primary.Conflict {
-			return protectedV3JoinedOriginals{}, fmt.Errorf("primary failure reference does not match the approved wrapper")
+			primary.Action != "" || primary.Log != nil || primary.Smoke != nil || primary.Terminal.Name !=
+			retainedPrimaryName ||
+			!primary.Terminal.valid() || row.ExitCode != nil && *row.ExitCode != *primary.ExitCode &&
+			!primary.Conflict {
+			return protectedV3JoinedOriginals{}, fmt.Errorf(
+				"primary failure reference does not match the approved wrapper")
 		}
 		if primary.Conflict || primary.Terminal.Missing != "" {
 			result.gaps = append(result.gaps, "primary failure original missing or conflicting")
@@ -380,14 +412,16 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 		row := rows[fact.Key]
 		o := wrapper[row.ID]
 		if row.Conflict || fact.Exit == nil || row.ExitCode == nil || *fact.Exit != *row.ExitCode {
-			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has no exact retained terminal", fact.Key.ID))
+			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has no exact retained terminal",
+				fact.Key.ID))
 			continue
 		}
 		raw, ok := read(row.Terminal)
 		var record captureStep
 		if !ok || !decodeRetainedOriginal(raw, &record) ||
 			!retainedWrapperMatches(record, wantBinding, row, o) {
-			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has no exact retained terminal", fact.Key.ID))
+			result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has no exact retained terminal",
+				fact.Key.ID))
 			continue
 		}
 		smokeFailure := smokeRefs != nil && fact.Key.ID == protectedHostSmokeStep &&
@@ -408,7 +442,8 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			if o.Artifact != "" {
 				artifact, artifactOK = read(*ref)
 				artifactOK = artifactOK && diagnosticSmokeMatches(artifact,
-					smokeEvidence{target: o.Target, file: o.Artifact, runtime: o.ResultMode == testallplan.ResultRun})
+					smokeEvidence{target: o.Target, file: o.Artifact, runtime: o.ResultMode ==
+						testallplan.ResultRun})
 			}
 			if smokeFailure {
 				if logOK {
@@ -429,9 +464,11 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 				result.facts[i] = true
 				continue
 			}
-			result.terminalFailures = append(result.terminalFailures, protectedV3TerminalFailure{fact.Key, *fact.Exit})
+			result.terminalFailures = append(result.terminalFailures, protectedV3TerminalFailure{fact.Key,
+				*fact.Exit})
 		}
-		result.gaps = append(result.gaps, fmt.Sprintf("wrapper %q has no exact indexed witness artifact", fact.Key.ID))
+		result.gaps = append(result.gaps, fmt.Sprintf(
+			"wrapper %q has no exact indexed witness artifact", fact.Key.ID))
 	}
 	if f := witness.RetainedFailure; f != nil && f.Key.FamilyID == "" {
 		var record captureFailure
@@ -439,7 +476,8 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			*f.Exit == *primary.ExitCode && *f.Exit != 0 {
 			raw, ok := read(primary.Terminal)
 			result.retainedFailure = ok && decodeRetainedOriginal(raw, &record) &&
-				record.captureIdentity == (captureIdentity{Identity: wantBinding.Identity, PlanSHA: wantBinding.PlanSHA256}) &&
+				record.captureIdentity == (captureIdentity{Identity: wantBinding.Identity,
+					PlanSHA: wantBinding.PlanSHA256}) &&
 				record.Step == primary.ID && record.ExitCode == *f.Exit
 			if result.retainedFailure && smokeRefs != nil && f.Key.ID == protectedHostSmokeStep {
 				smokeRefs.PrimaryFailure = &retainedHostSmokeTerminalRef{
@@ -448,11 +486,13 @@ func joinRetainedOriginals(ctx context.Context, root *os.Root, planBytes, indexB
 			}
 		}
 		if !result.retainedFailure {
-			result.gaps = append(result.gaps, "authenticated retained failure has no exact indexed primary original")
+			result.gaps = append(result.gaps,
+				"authenticated retained failure has no exact indexed primary original")
 		}
 	}
 	if v4 {
-		joinRetainedNativeValidation(plan, wantBinding, nativeFamily, expected, rows[retainedNativeABIKey],
+		joinRetainedNativeValidation(plan, wantBinding, nativeFamily, expected,
+			rows[retainedNativeABIKey],
 			*index.NativeValidation, read, &result)
 	}
 	if v5 {
@@ -465,7 +505,8 @@ func (ref retainedOriginalRef) valid() bool {
 	if ref.Missing == "producer-reported-unavailable" {
 		return ref.Name == "" && ref.SHA256 == "" && ref.StoredAs == ""
 	}
-	if !fs.ValidPath(ref.Name) || ref.Name == "." || strings.Contains(ref.Name, "\\") || !protectedSHA256(ref.SHA256) {
+	if !fs.ValidPath(ref.Name) || ref.Name == "." || strings.Contains(ref.Name, "\\") ||
+		!protectedSHA256(ref.SHA256) {
 		return false
 	}
 	switch ref.Missing {
@@ -507,13 +548,16 @@ func retainedWrapperMatches(record captureStep, binding retainedIndexBinding,
 			got.Path == ref.Name && got.SHA256 == ref.SHA256
 	}
 	if record.Schema != captureTerminalSchema ||
-		record.captureIdentity != (captureIdentity{Identity: binding.Identity, PlanSHA: binding.PlanSHA256}) ||
+		record.captureIdentity != (captureIdentity{Identity: binding.Identity,
+			PlanSHA: binding.PlanSHA256}) ||
 		record.Step != row.ID || record.ExitCode != *row.ExitCode ||
-		record.Disposition != o.Disposition || record.ResultMode != o.ResultMode || !matchesRef(record.Log, *row.Log) {
+		record.Disposition != o.Disposition || record.ResultMode != o.ResultMode || !matchesRef(
+		record.Log, *row.Log) {
 		return false
 	}
 	if o.Artifact != "" {
-		return record.Kind == "smoke-terminal" && record.Target == o.Target && record.ExpectedRuntime != nil &&
+		return record.Kind == "smoke-terminal" && record.Target == o.Target &&
+			record.ExpectedRuntime != nil &&
 			*record.ExpectedRuntime == (o.ResultMode == testallplan.ResultRun) && record.Smoke != nil &&
 			matchesRef(*record.Smoke, *row.Smoke)
 	}
@@ -524,5 +568,6 @@ func retainedWrapperMatches(record captureStep, binding retainedIndexBinding,
 	case answer.TestAllAuditStep:
 		kind = "audit-terminal"
 	}
-	return record.Kind == kind && record.Target == "" && record.ExpectedRuntime == nil && record.Smoke == nil
+	return record.Kind == kind && record.Target == "" && record.ExpectedRuntime == nil &&
+		record.Smoke == nil
 }

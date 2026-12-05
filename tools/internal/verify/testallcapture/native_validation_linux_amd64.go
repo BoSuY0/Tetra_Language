@@ -31,11 +31,13 @@ func newNativeValidationOriginals(revision string) *nativeValidationOriginals {
 	group := &nativeValidationOriginals{
 		FamilyID: nativeABIFamily, Revision: revision, Mode: "suites-only",
 		Receipt: original{Name: nativeValidationReceiptName, Missing: "validator-receipt-unavailable"},
-		Gaps:    []string{"validator-executed-image-unavailable", "validator-launcher-identity-unavailable"},
+		Gaps: []string{"validator-executed-image-unavailable",
+			"validator-launcher-identity-unavailable"},
 	}
 	add := func(id, name, early string) {
 		group.Payloads = append(group.Payloads, nativeValidationOriginal{
-			ID: id, Payload: original{Name: "shadow-capture/nested-artifacts/" + name, Missing: "validator-payload-unavailable"},
+			ID: id, Payload: original{Name: "shadow-capture/nested-artifacts/" + name,
+				Missing: "validator-payload-unavailable"},
 			EarlyReceipt: original{Name: "shadow-capture/" + early, Missing: "early-binding-unavailable"},
 		})
 	}
@@ -43,7 +45,8 @@ func newNativeValidationOriginals(revision string) *nativeValidationOriginals {
 	for _, arch := range []string{"x86", "x64", "x32"} {
 		for _, suite := range []string{"abi", "atomic-stress", "fuzz"} {
 			id := "native/linux-" + arch + "/" + suite
-			add(id, arch+"-"+strings.TrimSuffix(suite, "-stress")+".json", "nested-"+strings.ReplaceAll(id, "/", "-")+".json")
+			add(id, arch+"-"+strings.TrimSuffix(suite, "-stress")+".json", "nested-"+strings.ReplaceAll(
+				id, "/", "-")+".json")
 		}
 	}
 	return group

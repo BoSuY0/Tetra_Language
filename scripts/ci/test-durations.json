@@ -10818,16 +10818,17 @@
       "TestBoundedLogWriterReportsPartialWriteAtLimit": 0
     },
     "tetra_language/tools/cmd/capture-task-evidence": {
-      "TestCaptureBindsCleanSourceRawRootAndDeclaredOutputs": 0.05,
-      "TestCaptureCreatesProducerOwnedPrivateRawEvidenceReceipt": 0.04,
-      "TestCaptureCreatesValidationOnlyReceiptBeforeEnvelope": 0.04,
-      "TestCaptureDoesNotCreateImplementationOwnedPrivateJSON": 0.02,
-      "TestCaptureDoesNotCreateLaterProducerPrivateJSON": 0.03,
-      "TestCaptureDoesNotCreateProducerOwnedNonPrivateJSON": 0.03,
-      "TestCaptureRejectsArtifactRetarget": 0.02,
-      "TestCaptureRemovesPrivateReceiptAfterLaterFailure": 0.04,
-      "TestLoadContractAcceptsEveryCanonicalGenericProducer": 24.2,
-      "TestLoadContractClassifiesOnlyCanonicalPrivateRawReceipt": 0.44
+      "TestCaptureBindsCleanSourceRawRootAndDeclaredOutputs": 0.02,
+      "TestCaptureCreatesProducerOwnedPrivateRawEvidenceReceipt": 0.02,
+      "TestCaptureCreatesValidationOnlyReceiptBeforeEnvelope": 0.02,
+      "TestCaptureDoesNotCreateImplementationOwnedPrivateJSON": 0.01,
+      "TestCaptureDoesNotCreateLaterProducerPrivateJSON": 0.02,
+      "TestCaptureDoesNotCreateProducerOwnedNonPrivateJSON": 0.01,
+      "TestCaptureRejectsArtifactRetarget": 0.01,
+      "TestCaptureRemovesPrivateReceiptAfterLaterFailure": 0.02,
+      "TestEvidenceContractRegistryPreservesBindingAndOwnership": 0,
+      "TestLoadContractAcceptsEveryCanonicalGenericProducer": 0.03,
+      "TestLoadContractClassifiesOnlyCanonicalPrivateRawReceipt": 0.05
     },
     "tetra_language/tools/cmd/capture-terminal-seal": {
       "TestCSE3001CaptureTerminalSealCLIExactDescriptorContract": 0,
@@ -12701,11 +12702,12 @@
       "TestValidateTargetsReportRejectsWrongOrder": 0
     },
     "tetra_language/tools/cmd/validate-task-domain": {
-      "TestAuthorityDocumentLimitExceedsCanonicalDefault": 0.24,
-      "TestLoadDomainContractAcceptsEveryCanonicalGenericTask": 23.03,
+      "TestAuthorityDocumentLimitExceedsCanonicalDefault": 0.14,
+      "TestDomainRegistryPreservesBindingAndOwnership": 0,
+      "TestLoadDomainContractAcceptsEveryCanonicalGenericTask": 0.03,
       "TestValidateTaskDomainRecomputesArtifactAndRawBindings": 0,
       "TestValidateTaskDomainRejectsRepositoryOwnedVerdictOutput": 0,
-      "TestValidateTaskDomainRejectsValidationOnlyReceiptRootMutation": 0.01
+      "TestValidateTaskDomainRejectsValidationOnlyReceiptRootMutation": 0
     },
     "tetra_language/tools/cmd/validate-techempower-report": {
       "TestRunRejectsMissingFile": 0,
@@ -13343,7 +13345,14 @@
       "TestVerifyWASMBackendPlanRequiresConcreteGateCommands": 0
     },
     "tetra_language/tools/cmd/verify-evidence-seal": {
-      "TestLoadSealContractAcceptsEveryCanonicalGenericVerifier": 22.87,
+      "TestLoadSealContractAcceptsEveryCanonicalGenericVerifier": 0.04,
+      "TestLoadSealContractRegistryInputs": 0,
+      "TestLoadSealContractRegistryInputs/duplicate_JSON_field": 0,
+      "TestLoadSealContractRegistryInputs/duplicate_task_before_row_validation": 0,
+      "TestLoadSealContractRegistryInputs/invalid_matching_row": 0,
+      "TestLoadSealContractRegistryInputs/malformed_JSON": 0,
+      "TestLoadSealContractRegistryInputs/unknown_task": 0,
+      "TestLoadSealContractRegistryInputs/unrelated_row_and_extension": 0,
       "TestVerifyRehashesEvidenceDomainVerdictAndArtifacts": 0,
       "TestVerifyRejectsRepositoryOwnedDomainVerdict": 0
     },

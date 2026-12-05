@@ -54,8 +54,10 @@ func showAuditIncident(args []string, out, diagnostic io.Writer) int {
 	var dir, receiptPath, pin, lifecycle, clock, observedAt, cutoff string
 	flags.StringVar(&dir, "incident-dir", "", "Existing absolute incident root")
 	flags.StringVar(&receiptPath, "receipt", "", "Existing grouped audit result receipt")
-	flags.StringVar(&pin, "receipt-sha256", "", "Independent digest of the exact grouped result receipt")
-	flags.StringVar(&lifecycle, "lifecycle", "", "Independently supplied open or closed incident state")
+	flags.StringVar(&pin, "receipt-sha256", "",
+		"Independent digest of the exact grouped result receipt")
+	flags.StringVar(&lifecycle, "lifecycle", "",
+		"Independently supplied open or closed incident state")
 	flags.StringVar(&clock, "time-basis", "", "Independent time source identifier")
 	flags.StringVar(&observedAt, "observed-at", "", "Time of observation on that basis (RFC3339)")
 	flags.StringVar(&cutoff, "cutoff", "", "Delivery cutoff on that basis (RFC3339)")
@@ -76,10 +78,13 @@ func showAuditIncident(args []string, out, diagnostic io.Writer) int {
 	group := auditReplayGroup{Unit: auditStep, Target: auditTarget, Symptom: auditGroupSymptom}
 	if err != nil || auditSHA(raw) != pin ||
 		strictjson.Decode(raw, &result, strictjson.DefaultLimits()) != nil ||
-		result.Schema != auditGroupResultSchema || result.Group != group || result.OriginalVerdict != "FAIL" ||
+		result.Schema != auditGroupResultSchema || result.Group != group || result.OriginalVerdict !=
+		"FAIL" ||
 		result.Original != (auditFailure{Step: auditStep, ExitCode: 1}) ||
 		!auditAttemptID.MatchString(result.OriginalAttemptID) {
-		fmt.Fprintln(diagnostic, "test-all incident unavailable: grouped audit receipt does not match its independent pin and scope")
+		fmt.Fprintln(diagnostic,
+			"test-all incident unavailable: grouped audit receipt does not match "+
+				"its independent pin and scope")
 		return 2
 	}
 	view := auditIncidentView{
@@ -111,7 +116,8 @@ func showAuditIncident(args []string, out, diagnostic io.Writer) int {
 		switch replay.Status {
 		case "passed", "failed":
 			if replay.ExitCode != nil && auditDigest.MatchString(replay.OutputSHA256) &&
-				((replay.Status == "passed" && *replay.ExitCode == 0) || (replay.Status == "failed" && *replay.ExitCode == 1)) {
+				((replay.Status == "passed" && *replay.ExitCode == 0) || (replay.Status == "failed" &&
+					*replay.ExitCode == 1)) {
 				view.DiagnosticStatus = replay.Status
 			}
 		case "incomplete":
@@ -174,7 +180,8 @@ func showAuditIncident(args []string, out, diagnostic io.Writer) int {
 		inputsBound = strictjson.Decode(raw, &inputs, limits) == nil &&
 			inputs.Schema == "tetra.verify.audit-retained-inputs.v1" &&
 			inputs.OriginalAttemptID == result.OriginalAttemptID &&
-			auditAttemptID.MatchString(inputs.DiagnosticID) && inputs.DiagnosticID != result.OriginalAttemptID &&
+			auditAttemptID.MatchString(inputs.DiagnosticID) && inputs.DiagnosticID !=
+			result.OriginalAttemptID &&
 			(result.Diagnostic == nil || inputs.DiagnosticID == result.Diagnostic.ID)
 		return inputsBound
 	})
@@ -183,7 +190,8 @@ func showAuditIncident(args []string, out, diagnostic io.Writer) int {
 		claimRef = &inputs.Claim
 	}
 	project("claim.json", claimRef, auditLogLimit, func(raw []byte) bool {
-		claimBound = strictjson.Decode(raw, &claim, limits) == nil && claim.Schema == auditGroupClaimSchema &&
+		claimBound = strictjson.Decode(raw, &claim, limits) == nil && claim.Schema ==
+			auditGroupClaimSchema &&
 			claim.Group == result.Group && claim.OriginalVerdict == result.OriginalVerdict &&
 			claim.Original.Original == result.Original && claim.DiagnosticID == inputs.DiagnosticID &&
 			claim.Original.Binding.AttemptID == result.OriginalAttemptID &&
@@ -253,7 +261,8 @@ func showAuditIncident(args []string, out, diagnostic io.Writer) int {
 		}
 	}
 	project("diagnostic-ledger.jsonl", ledger, auditLogLimit, func(raw []byte) bool {
-		return !claimBound || reflect.DeepEqual(decodeAuditReplayLedger(raw, claim.Original), &index.Replay)
+		return !claimBound || reflect.DeepEqual(decodeAuditReplayLedger(raw, claim.Original),
+			&index.Replay)
 	})
 	project("combined.log", stream, auditLogLimit, nil)
 	if err := json.NewEncoder(out).Encode(view); err != nil {

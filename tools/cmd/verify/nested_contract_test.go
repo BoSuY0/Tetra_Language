@@ -88,16 +88,21 @@ func TestNestedInventoryScopesExactAndUnicode(t *testing.T) {
 	for i := 1; i <= 36; i++ {
 		leaves = append(leaves, fmt.Sprintf("%sTestProbe/child%d", goMemoryPrefix, i))
 	}
-	light, err := soakFamily(leaves, "light", testallplan.ColdSoakProfile)
+	light, err := soakFamily(leaves, "light", "full", testallplan.ColdSoakProfile)
 	if err != nil || light.Environment[soakSwitch] != "light" || len(light.Required) != 36 {
 		t.Fatalf("light profile: %+v, %v", light, err)
 	}
-	exact, err := soakFamily(leaves, "light", testallplan.ExactMemoryProfile)
-	if err != nil || exact.Environment[soakSwitch] != "" || exact.Protocol == light.Protocol ||
-		!slices.Equal(exact.Required, light.Required) {
-		t.Fatalf("exact profile lost the explicit parameter or leaf set: %+v, %v", exact, err)
+	for _, tier := range []string{"", "full"} {
+		exact, err := soakFamily(leaves, "light", tier, testallplan.ExactMemoryProfile)
+		if err != nil || exact.Environment[soakSwitch] != tier || exact.Protocol == light.Protocol ||
+			!slices.Equal(exact.Required, light.Required) {
+			t.Fatalf("exact profile lost the explicit parameter or leaf set: %+v, %v", exact, err)
+		}
 	}
-	if _, err := soakFamily(leaves[1:], "light", testallplan.ExactMemoryProfile); err == nil {
+	if _, err := soakFamily(leaves, "light", "short", testallplan.ExactMemoryProfile); err == nil {
+		t.Fatal("short tier was accepted for the exact roster")
+	}
+	if _, err := soakFamily(leaves[1:], "light", "full", testallplan.ExactMemoryProfile); err == nil {
 		t.Fatal("partial historical roster was accepted")
 	}
 	var rules []skips.Entry

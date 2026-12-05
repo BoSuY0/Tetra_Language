@@ -28,15 +28,24 @@ The top-level policy has `schema`, `verifier`, `current` and `candidate`.
 `verifier` contains `executable_sha256`, `trusted_root_sha256` and
 `scratch_root`. Each named arm provides:
 
-| Field | Contents |
-| --- | --- |
-| `owner_root` | Absolute canonical path of the separately scoped evidence owner directory. |
-| `identity` | All [protected witness identity fields](../../tools/cmd/validate-test-all-summary/protected_v3_wire.go), including exact repository/run/job/attempt, tested commit/tree/base, observer revision, target, profile, mode and plan/contract/environment pins. |
-| `projection` | The approved v3.v2 projection: `kind` and exactly the applicable `head_sha` and `merge_sha`. |
-| `start_ms`, `cutoff_ms` | Approved observation window in Unix milliseconds. |
-| `observer` | `source_repository_uri`, `source_ref`, `source_sha`, `source_workflow_uri`, `source_workflow_sha`, `signer_workflow_uri`, `signer_workflow_sha`. |
-| `custodian` | The same source and workflow fields for the separately pinned custody authority, plus `repository_id`, `run_id`, `run_attempt`, `start_ms`, `cutoff_ms` for its attestation. The signing repository must differ from the observer's as required by SWO-300. |
-| `scope` | `approved_commit`, `approved_tree`, `complete` and `units`: the independently reviewed per-unit policy array. Each object contains `id`, `input_sha256`, `invocation_sha256`, `applicability_sha256` and, when applicable, `family_id` and `exception_sha256`. |
+- `owner_root`: Absolute canonical path of the separately scoped evidence owner directory.
+- `identity`: All [protected witness identity fields][identity-fields], including the exact
+  repository, run, job, attempt, tested commit, tree, base, observer revision,
+  target, profile, mode, and plan, contract, and environment pins.
+- `projection`: The approved v3.v2 projection: `kind` and exactly the applicable
+  `head_sha` and `merge_sha`.
+- `start_ms`, `cutoff_ms`: Approved observation window in Unix milliseconds.
+- `observer`: `source_repository_uri`, `source_ref`, `source_sha`, `source_workflow_uri`,
+  `source_workflow_sha`, `signer_workflow_uri`, `signer_workflow_sha`.
+- `custodian`: The same source and workflow fields for the separately pinned custody
+  authority, plus `repository_id`, `run_id`, `run_attempt`, `start_ms`, and `cutoff_ms`
+  for its attestation. SWO-300 requires a different signing repository from the observer's.
+- `scope`: `approved_commit`, `approved_tree`, `complete`, and `units`, the independently
+  reviewed per-unit policy array. Each object contains `id`, `input_sha256`,
+  `invocation_sha256`, `applicability_sha256`, and, when applicable, `family_id` and
+  `exception_sha256`.
+
+[identity-fields]: ../../tools/cmd/validate-test-all-summary/protected_v3_wire.go
 
 The policy, scratch, current owner, and candidate owner directories must be
 disjoint, canonical absolute directories of mode 0700 owned by the invoking

@@ -246,7 +246,8 @@ func failureTargetFact(raw json.RawMessage) (target, status string) {
 	if len(raw) == 0 {
 		return "", "absent"
 	}
-	if json.Unmarshal(raw, &target) != nil || !failureTarget.MatchString(target) {
+	if strictjson.Decode(raw, &target, strictjson.DefaultLimits()) != nil ||
+		!failureTarget.MatchString(target) {
 		return "", "invalid"
 	}
 	if target == "unknown" {

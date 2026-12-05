@@ -14,12 +14,11 @@ import (
 func TestReviewedLedgerGuards(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "compiler")
 	for _, tc := range []struct {
-		file, function string
-		method         bool
+		file, function, receiver string
 	}{
-		{"compiler_facade.go", "buildFileWithStatsOptAndSingleMemoryRouteV8", false},
-		{"compiler_incremental_session.go", "NewIncrementalBuildSession", false},
-		{"compiler_incremental_session.go", "BuildFileWithStatsOpt", true},
+		{"compiler_facade.go", "buildFileWithStatsOptAndSingleMemoryRouteV8", ""},
+		{"compiler_incremental_session.go", "NewIncrementalBuildSession", ""},
+		{"compiler_incremental_session.go", "buildIncremental", "compilerOperation"},
 	} {
 		t.Run(tc.function, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join(root, tc.file))
@@ -37,14 +36,14 @@ func TestReviewedLedgerGuards(t *testing.T) {
 				pkg := types.NewPackage("tetra_language/compiler", "compiler")
 				for _, decl := range file.Decls {
 					fn, ok := decl.(*ast.FuncDecl)
-					if !ok || fn.Name.Name != tc.function || (fn.Recv != nil) != tc.method {
+					if !ok || fn.Name.Name != tc.function || (fn.Recv != nil) != (tc.receiver != "") {
 						continue
 					}
 					var receiver *types.Var
-					if tc.method {
+					if tc.receiver != "" {
 						named := types.NewNamed(types.NewTypeName(token.NoPos, pkg,
-							"IncrementalBuildSession", nil), types.NewStruct(nil, nil), nil)
-						receiver = types.NewVar(token.NoPos, pkg, "s", types.NewPointer(named))
+							tc.receiver, nil), types.NewStruct(nil, nil), nil)
+						receiver = types.NewVar(token.NoPos, pkg, "op", named)
 					}
 					sig := types.NewSignatureType(receiver, nil, nil, nil, nil, false)
 					info.Defs[fn.Name] = types.NewFunc(fn.Pos(), pkg, fn.Name.Name, sig)

@@ -300,8 +300,10 @@ if [[ "$failed_count" -gt 0 ]]; then
 fi
 run_step "short alias version parity" check_short_alias_version
 capture_generated_artifact_state "$generated_state_before"
-run_step "go test packages" go test ./compiler/... ./cli/... ./tools/... -count=1
-run_step "full stabilization wrapper" bash scripts/ci/test-all.sh --full \
+run_step "go test packages" env TETRA_MEMORY_SOAK_TIER=full \
+  go test ./compiler/... ./cli/... ./tools/... -count=1
+run_step "full stabilization wrapper" env TETRA_MEMORY_SOAK_TIER=full \
+  bash scripts/ci/test-all.sh --full \
   --keep-going \
   --report-dir "$artifacts_dir/test-all"
 run_step "flow-only source scan" \

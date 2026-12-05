@@ -56,18 +56,21 @@ func plannedCGOOriginals(families []testallplan.ChildFamily) *cgoOriginals {
 			ids = append(ids, child.ID)
 		}
 		return &cgoOriginals{
-			FamilyID: family.ID, Revision: family.RevisionSHA256, Target: testallplan.FullPlatform, CaseIDs: ids,
+			FamilyID: family.ID, Revision: family.RevisionSHA256, Target: testallplan.FullPlatform,
+			CaseIDs:    ids,
 			Binding:    original{Name: cgoBindingName, Missing: "cgo-bundle-unavailable"},
 			Invocation: original{Name: cgoInvocationName, Missing: "cgo-bundle-unavailable"},
 			Stdout:     original{Name: cgoStdoutName, Missing: "cgo-bundle-unavailable"},
 			Gaps: []string{"named-cgo-terminals-not-retained", "child-numeric-exit-unavailable",
-				"compiler-raw-error-unavailable", "compiler-native-process-exit-unavailable", "qualification-not-evaluated"},
+				"compiler-raw-error-unavailable", "compiler-native-process-exit-unavailable",
+				"qualification-not-evaluated"},
 		}
 	}
 	return nil
 }
 
-func (s *Sink) RecordCGOOriginals(report *os.Root, bind func(binding, invocation, stdout []byte) (int, error)) error {
+func (s *Sink) RecordCGOOriginals(report *os.Root, bind func(binding, invocation,
+	stdout []byte) (int, error)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.directory == nil {

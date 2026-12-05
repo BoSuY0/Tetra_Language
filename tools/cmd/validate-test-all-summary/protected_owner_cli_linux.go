@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,35 +86,44 @@ type protectedOwnerCommandReport struct {
 	Comparison   protectedV3ShadowReport `json:"comparison"`
 }
 
-type protectedOwnerCompare func(context.Context, protectedV3ShadowRolePins, retainedOwnerShadowArm, retainedOwnerShadowArm,
-	githubCLIAttestationVerifier, func(protectedV3Key, protectedV3Fact, []byte) error) protectedV3ShadowReport
+type protectedOwnerCompare func(context.Context, protectedV3ShadowRolePins,
+	retainedOwnerShadowArm, retainedOwnerShadowArm,
+	githubCLIAttestationVerifier, func(protectedV3Key, protectedV3Fact,
+		[]byte) error) protectedV3ShadowReport
 
 func runProtectedOwnerComparison(args []string, out, diagnostic io.Writer) int {
 	return runProtectedOwnerCommand(args, out, diagnostic, verifyOwnerRetainedGitHubShadowPair)
 }
 
-func runProtectedOwnerCommand(args []string, out, diagnostic io.Writer, compare protectedOwnerCompare) int {
+func runProtectedOwnerCommand(args []string, out, diagnostic io.Writer,
+	compare protectedOwnerCompare) int {
 	flags := flag.NewFlagSet("compare-protected", flag.ContinueOnError)
 	flags.SetOutput(diagnostic)
-	policyRoot := flags.String("policy-root", "", "absolute private directory holding the independently approved policy and verifier inputs")
-	pin := flags.String("policy-sha256", "", "independently obtained SHA-256 of exact policy.json bytes")
+	policyRoot := flags.String("policy-root", "",
+		"absolute private directory holding the independently approved policy and verifier inputs")
+	pin := flags.String("policy-sha256", "",
+		"independently obtained SHA-256 of exact policy.json bytes")
 	flags.Usage = func() {
 		fmt.Fprintln(diagnostic, "Usage: compare-protected --policy-root DIR --policy-sha256 SHA256")
-		fmt.Fprintln(diagnostic, "Offline observation only. The policy and pin must come from the protected operator, outside the evidence.")
+		fmt.Fprintln(diagnostic,
+			"Offline observation only. The policy and pin must come from the "+
+				"protected operator, outside the evidence.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil || flags.NArg() != 0 {
 		return writeProtectedOwnerReport(out, diagnostic, "", protectedV3ShadowReport{
-			Status: "incomplete", Parity: "incomplete", ComparisonGap: "invalid protected comparison arguments"})
+			Status: "incomplete", Parity: "incomplete",
+			ComparisonGap: "invalid protected comparison arguments"})
 	}
 
 	result, verifiedPin := compareProtectedOwner(context.Background(), *policyRoot, *pin, compare)
 	return writeProtectedOwnerReport(out, diagnostic, verifiedPin, result)
 }
 
-func writeProtectedOwnerReport(out, diagnostic io.Writer, pin string, result protectedV3ShadowReport) int {
+func writeProtectedOwnerReport(out, diagnostic io.Writer, pin string,
+	result protectedV3ShadowReport) int {
 	report := protectedOwnerCommandReport{protectedOwnerReportSchema, pin, result}
 	if err := json.NewEncoder(out).Encode(report); err != nil {
 		fmt.Fprintln(diagnostic, "write protected observation:", err)
@@ -127,10 +135,12 @@ func writeProtectedOwnerReport(out, diagnostic io.Writer, pin string, result pro
 	return 2
 }
 
-func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare protectedOwnerCompare) (protectedV3ShadowReport, string) {
+func compareProtectedOwner(ctx context.Context, policyPath, pin string,
+	compare protectedOwnerCompare) (protectedV3ShadowReport, string) {
 	verifiedPin := ""
 	incomplete := func(reason string) (protectedV3ShadowReport, string) {
-		return protectedV3ShadowReport{Status: "incomplete", Parity: "incomplete", ComparisonGap: reason}, verifiedPin
+		return protectedV3ShadowReport{Status: "incomplete", Parity: "incomplete",
+			ComparisonGap: reason}, verifiedPin
 	}
 	if !protectedSHA256(pin) {
 		return incomplete("an independent lowercase policy SHA-256 pin is required")
@@ -149,7 +159,8 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 	if !decodeProtectedOwnerPolicy(raw, &policy) {
 		return incomplete("unsupported or invalid protected owner policy")
 	}
-	paths := []string{policyPath, policy.Verifier.ScratchRoot, policy.Current.OwnerRoot, policy.Candidate.OwnerRoot}
+	paths := []string{policyPath, policy.Verifier.ScratchRoot, policy.Current.OwnerRoot,
+		policy.Candidate.OwnerRoot}
 	for i, current := range paths {
 		if !validProtectedOwnerPath(current) {
 			return incomplete("policy, scratch and owner scopes require canonical absolute directories")
@@ -180,8 +191,10 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 		}
 	}
 	pins := protectedV3ShadowRolePins{
-		Current:   protectedV3ShadowRolePin{arms[0].Expected.Plan.Identity, arms[0].Expected.Plan.ProviderPolicy},
-		Candidate: protectedV3ShadowRolePin{arms[1].Expected.Plan.Identity, arms[1].Expected.Plan.ProviderPolicy},
+		Current: protectedV3ShadowRolePin{arms[0].Expected.Plan.Identity,
+			arms[0].Expected.Plan.ProviderPolicy},
+		Candidate: protectedV3ShadowRolePin{arms[1].Expected.Plan.Identity,
+			arms[1].Expected.Plan.ProviderPolicy},
 	}
 	a, b := pins.Current.Identity, pins.Candidate.Identity
 	if a.JobID == b.JobID || a.AttemptID == b.AttemptID || a.PlanSHA256 == b.PlanSHA256 {
@@ -189,7 +202,8 @@ func compareProtectedOwner(ctx context.Context, policyPath, pin string, compare 
 	}
 	validator := validateProtectedOwnerArtifact
 	if policy.NamedGo != nil {
-		named, err := loadProtectedOwnerNamedGo(root, *policy.NamedGo, arms[0].Expected.Plan, arms[1].Expected.Plan)
+		named, err := loadProtectedOwnerNamedGo(root, *policy.NamedGo, arms[0].Expected.Plan,
+			arms[1].Expected.Plan)
 		if err != nil {
 			return incomplete("independent named Go approval: " + err.Error())
 		}
@@ -239,24 +253,29 @@ func decodeProtectedOwnerPolicy(raw []byte, policy *protectedOwnerPolicy) bool {
 	return protectedOwnerExactConfig(raw, policy)
 }
 
-func loadProtectedOwnerVerifier(root *os.Root, pins protectedOwnerVerifier) (githubCLIAttestationVerifier, error) {
+func loadProtectedOwnerVerifier(root *os.Root, pins protectedOwnerVerifier) (
+	githubCLIAttestationVerifier, error) {
 	verifier := githubCLIAttestationVerifier{Scratch: pins.ScratchRoot,
 		ExecutableSHA256: pins.ExecutableSHA256, TrustedRootSHA256: pins.TrustedRootSHA256}
 	var err error
 	verifier.Executable, err = readBoundedRetainedOriginal(root, "gh", githubCLIVerifierLimit)
-	if err != nil || len(verifier.Executable) == 0 || providerWitnessDigest(verifier.Executable) != verifier.ExecutableSHA256 {
-		return verifier, errors.New("offline verifier bytes are absent or do not match the independent policy")
+	if err != nil || len(verifier.Executable) == 0 || providerWitnessDigest(verifier.Executable) !=
+		verifier.ExecutableSHA256 {
+		return verifier, errors.New(
+			"offline verifier bytes are absent or do not match the independent policy")
 	}
 	verifier.TrustedRoot, err = readRetainedOriginal(root, "trusted_root.jsonl")
 	if err != nil || providerWitnessDigest(verifier.TrustedRoot) != verifier.TrustedRootSHA256 ||
 		!validGitHubCLITrustedRoot(verifier.TrustedRoot) {
-		return verifier, errors.New("trusted root bytes are absent, unsupported or do not match the independent policy")
+		return verifier, errors.New(
+			"trusted root bytes are absent, unsupported or do not match the independent policy")
 	}
 	return verifier, nil
 }
 
 func decodeProtectedOwnerConfig(raw []byte, dst any) bool {
-	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 12, MaxArrayItems: 16_000,
+	limits := strictjson.Limits{MaxInputBytes: retainedOriginalLimit, MaxDepth: 12,
+		MaxArrayItems: 16_000,
 		MaxObjectKeys: 32, MaxValues: 400_000, MaxStringBytes: 4096}
 	return strictjson.Decode(raw, dst, limits) == nil
 }
@@ -271,9 +290,7 @@ func protectedOwnerExactConfig(raw []byte, value any) bool {
 		bytes []byte
 		dest  *any
 	}{{raw, &actual}, {canonical, &expected}} {
-		decoder := json.NewDecoder(bytes.NewReader(entry.bytes))
-		decoder.UseNumber()
-		if decoder.Decode(entry.dest) != nil {
+		if strictjson.DecodeUseNumber(entry.bytes, entry.dest, strictjson.DefaultLimits()) != nil {
 			return false
 		}
 	}
@@ -313,17 +330,20 @@ func openProtectedOwnerRoot(path string) (*os.Root, error) {
 	return root, nil
 }
 
-func loadProtectedOwnerExpectation(root *os.Root, role string, cfg protectedOwnerArm) (githubShadowCustodyExpectation, error) {
+func loadProtectedOwnerExpectation(root *os.Root, role string, cfg protectedOwnerArm) (
+	githubShadowCustodyExpectation, error) {
 	out := githubShadowCustodyExpectation{SourceWorkflowURI: cfg.Observer.SourceWorkflowURI,
 		SourceWorkflowSHA: cfg.Observer.SourceWorkflowSHA}
 	custodian := cfg.Custodian
 	out.Custodian = githubCLIAttestationPolicy{
 		githubWitnessPolicy: custodian.witnessPolicy(), SourceWorkflowURI: custodian.SourceWorkflowURI,
 		SourceWorkflowSHA: custodian.SourceWorkflowSHA, RepositoryID: custodian.RepositoryID,
-		RunID: custodian.RunID, RunAttempt: custodian.RunAttempt, StartMS: custodian.StartMS, CutoffMS: custodian.CutoffMS,
+		RunID: custodian.RunID, RunAttempt: custodian.RunAttempt, StartMS: custodian.StartMS,
+		CutoffMS: custodian.CutoffMS,
 	}
 	p := &out.Plan
-	p.Identity, p.Projection, p.StartMS, p.CutoffMS = cfg.Identity.protectedIdentity(), cfg.Projection, cfg.StartMS, cfg.CutoffMS
+	p.Identity, p.Projection, p.StartMS, p.CutoffMS = cfg.Identity.protectedIdentity(),
+		cfg.Projection, cfg.StartMS, cfg.CutoffMS
 	p.ProviderPolicy = cfg.Observer.witnessPolicy()
 	if !p.Projection.validFor(p.Identity) {
 		return out, fmt.Errorf("invalid independently selected Git projection")
@@ -337,8 +357,9 @@ func loadProtectedOwnerExpectation(root *os.Root, role string, cfg protectedOwne
 	if err != nil {
 		return out, fmt.Errorf("approved contract bytes unavailable")
 	}
-	p.Scope = protectedV3Scope{ApprovedCommit: cfg.Scope.ApprovedCommit, ApprovedTree: cfg.Scope.ApprovedTree,
-		Complete: cfg.Scope.Complete, Units: make(map[protectedV3Key]protectedV3Policy)}
+	p.Scope = protectedV3Scope{ApprovedCommit: cfg.Scope.ApprovedCommit,
+		ApprovedTree: cfg.Scope.ApprovedTree,
+		Complete:     cfg.Scope.Complete, Units: make(map[protectedV3Key]protectedV3Policy)}
 	for _, row := range cfg.Scope.Units {
 		key := protectedV3Key{FamilyID: row.FamilyID, ID: row.ID}
 		if _, exists := p.Scope.Units[key]; exists || !protectedSHA256(row.InputSHA256) ||
@@ -351,7 +372,8 @@ func loadProtectedOwnerExpectation(root *os.Root, role string, cfg protectedOwne
 			ApplicabilitySHA256: row.ApplicabilitySHA256, ExceptionSHA256: row.ExceptionSHA256,
 		}
 	}
-	if _, err := newProtectedV3Expected(p.Identity, "canonical", p.StartMS, p.CutoffMS, p.Plan, p.Contract, p.Scope); err != nil {
+	if _, err := newProtectedV3Expected(p.Identity, "canonical", p.StartMS, p.CutoffMS, p.Plan,
+		p.Contract, p.Scope); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -359,7 +381,8 @@ func loadProtectedOwnerExpectation(root *os.Root, role string, cfg protectedOwne
 
 func (w protectedOwnerWorkflow) witnessPolicy() githubWitnessPolicy {
 	return githubWitnessPolicy{SourceRepositoryURI: w.SourceRepositoryURI, SourceRef: w.SourceRef,
-		SourceSHA: w.SourceSHA, SignerWorkflowURI: w.SignerWorkflowURI, SignerWorkflowSHA: w.SignerWorkflowSHA}
+		SourceSHA: w.SourceSHA, SignerWorkflowURI: w.SignerWorkflowURI,
+		SignerWorkflowSHA: w.SignerWorkflowSHA}
 }
 
 func loadProtectedOwnerDelivery(arm *retainedOwnerShadowArm) []string {
@@ -397,7 +420,8 @@ func validateProtectedOwnerArtifact(key protectedV3Key, fact protectedV3Fact, ra
 		if key.FamilyID == "" && obligation.ID == key.ID && obligation.Artifact != "" &&
 			fact.Artifact == obligation.Artifact && fact.Target == obligation.Target &&
 			fact.Mode == obligation.ResultMode && fact.Outcome == "passed" {
-			return validateSmokeEvidence([]smokeEvidence{{target: obligation.Target, file: obligation.Artifact,
+			return validateSmokeEvidence([]smokeEvidence{{target: obligation.Target,
+				file:    obligation.Artifact,
 				runtime: obligation.ResultMode == testallplan.ResultRun}}, func(_ string, into any) error {
 				return strictjson.DecodeExtensible(raw, into, strictjson.DefaultLimits())
 			})

@@ -54,7 +54,8 @@ func writeFlowResult(out io.Writer, issues []flowIssue, complete bool) error {
 			issue.Line < 1 || issue.Column < 1 {
 			continue
 		}
-		result.Locations = append(result.Locations, flowLocation{Path: path, Line: issue.Line, Column: issue.Column})
+		result.Locations = append(result.Locations, flowLocation{Path: path, Line: issue.Line,
+			Column: issue.Column})
 	}
 	return json.NewEncoder(out).Encode(result)
 }

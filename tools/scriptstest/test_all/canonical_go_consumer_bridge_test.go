@@ -142,7 +142,8 @@ func TestTestAllCanonicalGoPlannerCaptureConsumer(t *testing.T) {
 				got.check(t, testallplan.GoRosterFamily, canonicalGoFixtureCase, "incomplete")
 				if status != 2 || got.Go.Exit != nil || got.Go.Stdout != "" ||
 					!strings.Contains(got.Go.Reason, "sharded") ||
-					!strings.HasPrefix(argv, "go run ./tools/cmd/go-shard ") {
+					!strings.HasPrefix(argv, "go-shard --out ") ||
+					strings.Contains(argv, "--cache-results") {
 					t.Fatalf("sharder qualified: status=%d argv=%q %+v", status, argv, got.Go)
 				}
 				return

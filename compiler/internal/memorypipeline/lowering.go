@@ -95,7 +95,8 @@ func (s *State) applyLoweringWithLoopCandidateV1(
 	if err := s.CheckFlatOptionalCapturePlanV4(); err != nil {
 		return err
 	}
-	if err := candidatePlan.BindFlatOptionalCaptureLocalsV4(evidence.FlatOptionalCapturesV4); err != nil {
+	if err := candidatePlan.BindFlatOptionalCaptureLocalsV4(evidence.FlatOptionalCapturesV4); err !=
+		nil {
 		return err
 	}
 	if err := allocplan.VerifyFlatOptionalCaptureIRV4(candidatePlan, program); err != nil {

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 //go:embed ready_memory.json
@@ -75,7 +76,7 @@ func checkReadyMemorySources(dir, expected string, exceptions ...string) error {
 
 func readyMemoryLeaves(job shard) (map[string]readyLeafEvidence, error) {
 	var groups map[string]map[string][2]uint64
-	if err := json.Unmarshal(archivedReadyMemory, &groups); err != nil {
+	if err := strictjson.Decode(archivedReadyMemory, &groups, strictjson.DefaultLimits()); err != nil {
 		return nil, err
 	}
 	var roots, exact []string

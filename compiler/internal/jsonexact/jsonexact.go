@@ -13,8 +13,8 @@
 //     MarshalJSON or MarshalText method, a map whose key has a MarshalText
 //     method, and a struct for which json.Marshal follows longer rules (two
 //     fields of one name, an embedded field that is not a plain struct, a
-//     "string" or "omitzero" option) are passed to json.Marshal, each on its
-//     own, and the text it returns is copied in. Report lists them.
+//     "string" option, or "omitzero" on a type other than a struct without an
+//     IsZero method) are passed to json.Marshal. Report lists them.
 //   - When json.Marshal would refuse the value, or the value is nested so
 //     deep that it may hold itself, the whole value is passed to json.Marshal
 //     and the caller gets its result and its error. A marshal method may

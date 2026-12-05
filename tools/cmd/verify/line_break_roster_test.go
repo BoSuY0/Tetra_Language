@@ -18,7 +18,7 @@ import (
 
 func TestNestedInventoryPinnedLineBreakInput(t *testing.T) {
 	const root = "../../.."
-	approved := quickGit(t, root, "rev-parse", "HEAD")
+	approved := unicodeRosterReviewCommit
 	tree := quickGit(t, root, "rev-parse", approved+"^{tree}")
 	args := []string{"--approved", approved, "--profile", testallplan.ExhaustiveUnicodeProfile}
 	var off, output, diagnostic bytes.Buffer
@@ -26,7 +26,8 @@ func TestNestedInventoryPinnedLineBreakInput(t *testing.T) {
 		t.Fatalf("standalone Unicode inventory exit %d: %s", rc, &diagnostic)
 	}
 	var base testallplan.NestedInventory
-	if err := json.Unmarshal(off.Bytes(), &base); err != nil || bytes.Contains(off.Bytes(), []byte("line_break_expectations")) ||
+	if err := json.Unmarshal(off.Bytes(), &base); err != nil || bytes.Contains(off.Bytes(), []byte(
+		"line_break_expectations")) ||
 		len(base.Families) != 1 || !slices.Equal(base.Unresolved, []string{unicodeBatchGap}) {
 		t.Fatalf("off inventory changed: %v, %s", err, &off)
 	}
@@ -52,7 +53,8 @@ func TestNestedInventoryPinnedLineBreakInput(t *testing.T) {
 			roster.Inputs = append(roster.Inputs, input)
 		}
 	}
-	for i, window := range []string{"00000-04095", "04096-08191", "08192-12287", "12288-16383", "16384-19337"} {
+	for i, window := range []string{"00000-04095", "04096-08191", "08192-12287", "12288-16383",
+		"16384-19337"} {
 		first, rows, status := i*4096, 4096, "P001000000000"
 		if i == 4 {
 			rows, status = 2954, "P000b8a000000"
@@ -87,7 +89,8 @@ func TestNestedInventoryPinnedLineBreakInput(t *testing.T) {
 	var got lineBreakReleaseInventory
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil || got.LineBreakExpectations == nil ||
 		len(got.Families) != 2 || !slices.Equal(got.Unresolved, []string{
-		"dynamic BidiCharacter runtime batches", "native Unicode rejection call expectations", "other release gates",
+		"dynamic BidiCharacter runtime batches", "native Unicode rejection call expectations",
+		"other release gates",
 	}) ||
 		got.Families[0].RevisionSHA256 != parent.RevisionSHA256 ||
 		!slices.Equal(got.LineBreakExpectations.Batches, roster.Batches) {
@@ -104,7 +107,8 @@ func TestNestedInventoryPinnedLineBreakInput(t *testing.T) {
 		t.Fatalf("unbound synthetic family: %v, %+v", err, family)
 	}
 	for i, child := range family.Required {
-		if child.ID != roster.Batches[i].CaseID || child.ResultMode != "run" || child.Target != base.Platform {
+		if child.ID != roster.Batches[i].CaseID || child.ResultMode != "run" || child.Target !=
+			base.Platform {
 			t.Fatalf("planned batch did not preserve its exact expected identity: %+v", child)
 		}
 	}

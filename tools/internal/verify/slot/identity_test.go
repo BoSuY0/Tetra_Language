@@ -13,7 +13,45 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestQuickBinaryHashCacheMatchesUncachedIdentity(t *testing.T) {
+	root := t.TempDir()
+	name := filepath.Join(root, "tetra")
+	stamp := time.Unix(100, 0)
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(name, "old")
+	get := func(ctx context.Context) string {
+		t.Helper()
+		digest, err := hashPaths(ctx, root, []string{"tetra"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	cache := WithBinaryHashCache(t.Context())
+	before := get(t.Context())
+	if get(cache) != before || get(cache) != before {
+		t.Fatal("caching changed the quick identity")
+	}
+	replacement := name + ".new"
+	write(replacement, "new")
+	if err := os.Rename(replacement, name); err != nil {
+		t.Fatal(err)
+	}
+	if current := get(cache); current == before || current != get(t.Context()) {
+		t.Fatal("binary replacement with the same size and mtime did not change the identity")
+	}
+}
 
 func TestParallelHashMatchesSerial(t *testing.T) {
 	root := t.TempDir()

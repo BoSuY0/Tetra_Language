@@ -201,7 +201,8 @@ func captureCanonicalGo(state captureState, operation string, args []string) err
 func canonicalGoOriginalsEnabled(state captureState) bool {
 	return os.Getenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS") == "1" &&
 		state.Plan.Schema == testallplan.SchemaV3 && state.Plan.Mode == "full" &&
-		state.Plan.Profile == testallplan.FullProfile && state.Plan.Platform == testallplan.FullPlatform &&
+		state.Plan.Profile == testallplan.FullProfile && state.Plan.Platform ==
+		testallplan.FullPlatform &&
 		captureContractSHA.MatchString(state.PlanSHA)
 }
 
@@ -339,13 +340,22 @@ func finishCanonicalGo(dir string, state captureState) error {
 	if err := captureWrite(dir, canonicalGoObservation, obs); err != nil {
 		return err
 	}
-	if !canonicalGoOriginalsEnabled(state) || scratchErr != nil || obs.Reason == "duplicate-invocation" ||
+	if !canonicalGoOriginalsEnabled(state) || scratchErr != nil || obs.Reason ==
+		"duplicate-invocation" ||
 		!captureContractSHA.MatchString(obs.RawSHA256) {
 		return nil
 	}
 	source := filepath.Join(scratch, canonicalGoClaim, canonicalGoOriginalStream)
 	if _, err := os.Lstat(source); errors.Is(err, os.ErrNotExist) {
-		return nil
+		// The owner can opt in at close without passing its options to Go tests.
+		if !obs.StreamComplete || len(obs.Unmatched) != 0 ||
+			(obs.Reason != "" && obs.Reason != "invocation-failed") {
+			return nil
+		}
+		source = filepath.Join(scratch, "canonical-go", "stdout.jsonl")
+		if _, err := os.Lstat(source); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 	}
 	return writeCanonicalGoOriginal(dir, source, obs.RawSHA256)
 }

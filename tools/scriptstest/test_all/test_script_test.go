@@ -482,11 +482,11 @@ func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/ci/test.sh [--frontend-focused | --knowledge-graph-focused]",
+		"Usage: bash scripts/ci/test.sh [--fresh] [--frontend-focused | --knowledge-graph-focused]",
 		"--frontend-focused",
 		"--knowledge-graph-focused",
-		"TETRA_GO_SHARDS=1 opts in",
-		"go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m",
+		"TETRA_GO_SHARDS=0 selects the unsharded Go tests",
+		"--fresh runs the tests without the Go result cache",
 		"go test ./compiler/internal/frontend ./compiler -run",
 		"go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m",
 	} {
@@ -535,7 +535,13 @@ echo "unexpected git command: $*" >&2
 exit 9
 `,
 		"gofmt": "#!/usr/bin/env bash\necho 'used host gofmt' >&2\nexit 41\n",
-		// go build leaves a passing tetra stub for the native evidence step.
+		"fake-go-shard": `#!/usr/bin/env bash
+set -euo pipefail
+printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: go-shard %s\n' \
+  "$GOTOOLCHAIN" "$GOEXPERIMENT" "$CGO_ENABLED" "$GOAMD64" "$*" >>"$TETRA_TEST_GO_LOG"
+if [[ "${TETRA_FAIL_FMT:-0}" == 1 ]]; then exit 19; fi
+`,
+		// go build leaves a shard stub or a passing native evidence stub.
 		"go": "#!/usr/bin/env bash\nset -euo pipefail\n" + fakeGoRootQuery + `
 printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: %s\n' \
   "${GOTOOLCHAIN-}" "${GOEXPERIMENT-}" "${CGO_ENABLED-}" "${GOAMD64-}" "$*" \
@@ -544,13 +550,15 @@ if [[ -n "${TETRA_TEST_CACHE_LOG:-}" && "$1" == run &&
       "$*" == *./tools/cmd/validate/line-length* ]]; then
   printf '%s\n' "$GOCACHE" "$GOTMPDIR" >"$TETRA_TEST_CACHE_LOG"
 fi
-if [[ "${TETRA_FAIL_FMT:-0}" == 1 && "$1" == run && "$2" == ./tools/cmd/go-shard ]]; then
-  exit 19
-fi
 if [[ "$1" == build ]]; then
+  package="${*: -1}"
   while [[ $# -gt 1 ]]; do
     if [[ "$1" == -o ]]; then
-      printf '#!/usr/bin/env bash\nexit 0\n' >"$2"
+      if [[ "$package" == ./tools/cmd/go-shard ]]; then
+        cp -- "$(command -v fake-go-shard)" "$2"
+      else
+        printf '#!/usr/bin/env bash\nexit 0\n' >"$2"
+      fi
       chmod +x "$2"
     fi
     shift
@@ -569,7 +577,7 @@ exit 0
 		root,
 		root,
 		"scripts/ci/test.sh",
-		[]string{"TETRA_TEST_GO_LOG=" + goLog, "TETRA_GO_SHARDS=1",
+		[]string{"TETRA_TEST_GO_LOG=" + goLog,
 			"TETRA_TEST_GOROOT=" + goRoot},
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -577,7 +585,7 @@ exit 0
 	}
 	assertShardCleanup := func() {
 		t.Helper()
-		paths, err := filepath.Glob(filepath.Join(root, ".cache", "go-shard-*"))
+		paths, err := filepath.Glob(filepath.Join(root, ".cache", "ci-test-*"))
 		if err != nil || len(paths) != 0 {
 			t.Fatalf("shard outputs were not cleaned: %v, %v", paths, err)
 		}
@@ -618,7 +626,8 @@ exit 0
 	}
 	for _, want := range []string{
 		"run -buildvcs=false ./tools/cmd/validate/line-length",
-		"run ./tools/cmd/go-shard --out ",
+		"build -p=4 -buildvcs=false -o ",
+		"go-shard --out ",
 		"build -buildvcs=false -o ",
 		"run -buildvcs=false ./tools/cmd/validate-linux-native-targets",
 	} {
@@ -632,6 +641,9 @@ exit 0
 	}
 	if !strings.Contains(string(rawLog), " ./... ./compiler/... ./cli/... ./tools/...\n") {
 		t.Fatalf("sharded target does not cover every workspace module:\n%s", rawLog)
+	}
+	if !strings.Contains(string(rawLog), "--cache-results") {
+		t.Fatalf("default target did not enable the Go result cache:\n%s", rawLog)
 	}
 
 	const cgoPrefix = "test ./compiler ./compiler/tests/memory -run ^("
@@ -667,7 +679,8 @@ exit 0
 	undo := newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
 		"TETRA_TEST_GO_LOG=" + undoLog,
 		"TETRA_TEST_GOROOT=" + goRoot,
-	})
+		"TETRA_GO_SHARDS=0",
+	}, "--fresh")
 	if out, err := undo.CombinedOutput(); err != nil {
 		t.Fatalf("default canonical target failed: %v\n%s", err, out)
 	}
@@ -677,8 +690,8 @@ exit 0
 	}
 	if !strings.Contains(string(undoRaw),
 		"test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m") ||
-		strings.Contains(string(undoRaw), "run ./tools/cmd/go-shard --out ") {
-		t.Fatalf("default target ran unexpected Go commands:\n%s", undoRaw)
+		strings.Contains(string(undoRaw), " :: go-shard ") {
+		t.Fatalf("unsharded fresh target ran unexpected Go commands:\n%s", undoRaw)
 	}
 
 	t.Run("bootstrap handoff", func(t *testing.T) {
@@ -695,7 +708,7 @@ exit 0
 			"TETRA_TEST_GO_LOG=" + reuseLog,
 			"TETRA_TEST_GOROOT=" + goRoot,
 			"TETRA_TEST_CACHE_LOG=" + cacheLog,
-		})
+		}, "--fresh")
 		var cachePaths []string
 		for _, entry := range cmd.Env {
 			key, value, _ := strings.Cut(entry, "=")
@@ -714,14 +727,26 @@ exit 0
 		if err != nil {
 			t.Fatal(err)
 		}
-		build := pinnedEnv("0") + " :: build -buildvcs=false -o " +
-			filepath.Join(root, ".cache", "ci-linux-native", "tetra") + " ./cli/cmd/tetra\n"
-		if want := strings.Replace(string(undoRaw), build, "", 1); want == string(undoRaw) ||
-			string(got) != want {
-			t.Fatalf("handoff should omit only the native CLI build:\nbefore:\n%s\nafter:\n%s",
-				undoRaw, got)
+		if strings.Contains(string(got), " ./cli/cmd/tetra\n") ||
+			strings.Contains(string(got), "--cache-results") ||
+			!strings.Contains(string(got), " :: go-shard --out ") {
+			t.Fatalf("fresh handoff must run shards without rebuilding the CLI:\n%s", got)
 		}
-		reportDir := filepath.Join(root, ".cache", "ci-linux-native")
+		reportDirs, err := filepath.Glob(filepath.Join(root, ".cache", "ci-linux-native", "run-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reportDir string
+		for _, dir := range reportDirs {
+			targets, err := os.ReadFile(filepath.Join(dir, "targets.json"))
+			if err == nil && string(targets) == "targets --format=json\n" {
+				reportDir = dir
+				break
+			}
+		}
+		if reportDir == "" {
+			t.Fatal("bootstrap handoff did not write native evidence")
+		}
 		wantReports := map[string]string{"targets.json": "targets --format=json\n"}
 		for _, triple := range []string{"x86", "x64", "x32"} {
 			for kind, flag := range map[string]string{

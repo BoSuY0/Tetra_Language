@@ -12,7 +12,8 @@ func TestFlowOnlyResultChannel(t *testing.T) {
 	finding := flowIssue{Path: "examples/main.t4", Line: 2, Column: 3, Message: "human diagnostic"}
 	var stdout, stderr bytes.Buffer
 	if code := runFlowOnly([]string{"--result-json", "--"}, &stdout, &stderr); code != 2 ||
-		stderr.Len() != 0 || stdout.String() != prefix+`"finding_count":0,"locations":[],"status":"incomplete"}`+"\n" {
+		stderr.Len() != 0 || stdout.String() != prefix+
+		`"finding_count":0,"locations":[],"status":"incomplete"}`+"\n" {
 		t.Fatalf("usage: exit=%d stdout=%q stderr=%q", code, &stdout, &stderr)
 	}
 	for _, tc := range []struct {
@@ -21,8 +22,10 @@ func TestFlowOnlyResultChannel(t *testing.T) {
 		want     string
 	}{
 		{nil, true, `"finding_count":0,"locations":[],"status":"complete-no-findings"}`},
-		{[]flowIssue{finding}, true, `"finding_count":1,"locations":[` + location + `],"status":"complete-findings"}`},
-		{[]flowIssue{finding}, false, `"finding_count":1,"locations":[` + location + `],"status":"incomplete"}`},
+		{[]flowIssue{finding}, true, `"finding_count":1,"locations":[` + location +
+			`],"status":"complete-findings"}`},
+		{[]flowIssue{finding}, false, `"finding_count":1,"locations":[` + location +
+			`],"status":"incomplete"}`},
 		{[]flowIssue{{Path: "/examples/main.t4", Line: 2, Column: 3}}, true,
 			`"finding_count":1,"locations":[],"status":"complete-findings"}`},
 	} {

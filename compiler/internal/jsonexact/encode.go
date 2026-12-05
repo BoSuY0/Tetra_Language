@@ -250,6 +250,8 @@ func (f *field) isEmpty(at unsafe.Pointer) bool {
 		return reflect.NewAt(f.node.typ, at).Elem().Len() == 0
 	case omitNil:
 		return *(*unsafe.Pointer)(at) == nil
+	case omitZeroStruct:
+		return reflect.NewAt(f.node.typ, at).Elem().IsZero()
 	}
 	return false
 }

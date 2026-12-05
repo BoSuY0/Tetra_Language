@@ -25,16 +25,26 @@ type lineBreakReleaseInventory struct {
 }
 
 var lineBreakSupportedInputs = []testallplan.Revision{
-	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_test.go", OID: "2650984bdcb828e53d006479a0df8c8e1f64feb3"},
-	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_runner_test.go", OID: "e22531acbf19bdf01f7b0e5579f8a2468b9e52b6"},
-	{Path: "compiler/tests/semantics/surface_text_unicode_fixture_test.go", OID: "73197d4e294e209a9adad27d5f9d9515877c8219"},
-	{Path: "compiler/tests/semantics/surface_text_unicode_facts_test.go", OID: "7503c7cd1910ecd71204299e0af0332f77b1538d"},
-	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_line_break.t4", OID: "0a7f99e0d69a6501dca6475956dca62560d16b9a"},
-	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_runner.t4", OID: "0f2c92befab019204d68a089c6abc5a8dcc3ef32"},
-	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_status.t4", OID: "c70ec62ed77fc76844b12466cb71c5a74818d1e0"},
-	{Path: "docs/contracts/surface/text-semantic-input-lock.v1.json", OID: "7c78e60d47778d4a56db9d4811d887ce5c768fea"},
-	{Path: "tools/internal/verify/unicodefacts/model.go", OID: "b4b5bef4b6564f30737d3e15a73fd92556b29378"},
-	{Path: "tools/internal/verify/unicodefacts/reconcile_linux.go", OID: "4978171cb838d4fd8c180eaf659e7473dba4d470"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_test.go",
+		OID: "2650984bdcb828e53d006479a0df8c8e1f64feb3"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_runner_test.go",
+		OID: "e22531acbf19bdf01f7b0e5579f8a2468b9e52b6"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_fixture_test.go",
+		OID: "73197d4e294e209a9adad27d5f9d9515877c8219"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_facts_test.go",
+		OID: "7503c7cd1910ecd71204299e0af0332f77b1538d"},
+	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_line_break.t4",
+		OID: "0a7f99e0d69a6501dca6475956dca62560d16b9a"},
+	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_runner.t4",
+		OID: "0f2c92befab019204d68a089c6abc5a8dcc3ef32"},
+	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_status.t4",
+		OID: "c70ec62ed77fc76844b12466cb71c5a74818d1e0"},
+	{Path: "docs/contracts/surface/text-semantic-input-lock.v1.json",
+		OID: "7c78e60d47778d4a56db9d4811d887ce5c768fea"},
+	{Path: "tools/internal/verify/unicodefacts/model.go",
+		OID: "b4b5bef4b6564f30737d3e15a73fd92556b29378"},
+	{Path: "tools/internal/verify/unicodefacts/reconcile_linux.go",
+		OID: "4978171cb838d4fd8c180eaf659e7473dba4d470"},
 	{Path: lineBreakFixture, OID: "84a43e69571a713c53066caf490139b3b2a5d7b7"},
 }
 
@@ -46,23 +56,30 @@ func addApprovedLineBreakRoster(ctx context.Context, root, file, digest string,
 	if err := readPinnedGoRosterJSON(file, digest, "LineBreak roster", &roster); err != nil {
 		return err
 	}
-	if inventory.Profile != testallplan.ExhaustiveUnicodeProfile || inventory.Platform != testallplan.FullPlatform ||
+	if inventory.Profile != testallplan.ExhaustiveUnicodeProfile || inventory.Platform !=
+		testallplan.FullPlatform ||
 		len(inventory.Families) != 1 || result.LineBreakExpectations != nil ||
 		!slices.Equal(inventory.Unresolved, []string{unicodeBatchGap}) {
 		return fmt.Errorf("LineBreak roster requires the standalone Unicode release inventory")
 	}
 	source := inventory.Families[0]
-	wantParent := testallplan.Child{ID: lineBreakParent, Target: inventory.Platform, ResultMode: testallplan.ResultRun}
+	wantParent := testallplan.Child{ID: lineBreakParent, Target: inventory.Platform,
+		ResultMode: testallplan.ResultRun}
 	if source.ID != inventory.Profile || source.ParentStep != inventory.Profile ||
 		!slices.Contains(source.Required, wantParent) ||
 		roster.Schema != lineBreakRosterSchema || roster.Profile != inventory.Profile ||
-		roster.Target != inventory.Platform || roster.Mode != wantParent.ResultMode || roster.Scope != "whole-file" ||
-		roster.ApprovedCommit != inventory.ApprovedCommit || roster.ApprovedTree != inventory.ApprovedTree ||
-		roster.ParentRevisionSHA256 != source.RevisionSHA256 || !maps.Equal(roster.Environment, source.Environment) {
+		roster.Target != inventory.Platform || roster.Mode != wantParent.ResultMode || roster.Scope !=
+		"whole-file" ||
+		roster.ApprovedCommit != inventory.ApprovedCommit || roster.ApprovedTree !=
+		inventory.ApprovedTree ||
+		roster.ParentRevisionSHA256 != source.RevisionSHA256 || !maps.Equal(roster.Environment,
+		source.Environment) {
 		return fmt.Errorf("LineBreak roster does not bind the approved parent and exact profile scope")
 	}
-	if !lineBreakRevision.MatchString(roster.CodecRevision) || !goRosterDigest.MatchString(roster.CodecSHA256) ||
-		!goRosterDigest.MatchString(roster.CheckerClosureSHA256) || !lineBreakDigest(roster.Checker, 1, 64<<20) ||
+	if !lineBreakRevision.MatchString(roster.CodecRevision) || !goRosterDigest.MatchString(
+		roster.CodecSHA256) ||
+		!goRosterDigest.MatchString(roster.CheckerClosureSHA256) || !lineBreakDigest(roster.Checker, 1,
+		64<<20) ||
 		roster.FixturePath != lineBreakFixture || !lineBreakDigest(roster.Fixture, 1, 1<<20) {
 		return fmt.Errorf("LineBreak roster lacks a pinned codec, fixture, or checker closure")
 	}
@@ -77,7 +94,8 @@ func addApprovedLineBreakRoster(ctx context.Context, root, file, digest string,
 		}
 	}
 	if !slices.Equal(roster.Inputs, inputs) {
-		return fmt.Errorf("LineBreak roster does not pin the exact source, detector, adapter and checker inputs")
+		return fmt.Errorf(
+			"LineBreak roster does not pin the exact source, detector, adapter and checker inputs")
 	}
 	raw, err := gitRead(ctx, root, nil, "show", inventory.ApprovedTree+":"+lineBreakFixture)
 	if err != nil || int64(len(raw)) != roster.Fixture.Size ||
@@ -101,7 +119,8 @@ func addApprovedLineBreakRoster(ctx context.Context, root, file, digest string,
 			!lineBreakDigest(batch.Frame, 16+int64(rows)*7, 16+(256<<10)) {
 			return fmt.Errorf("LineBreak roster has no exact expectation for planned case %q", id)
 		}
-		family.Required = append(family.Required, testallplan.Child{ID: id, Target: roster.Target, ResultMode: roster.Mode})
+		family.Required = append(family.Required, testallplan.Child{ID: id, Target: roster.Target,
+			ResultMode: roster.Mode})
 	}
 	family.RevisionSHA256, err = family.Digest()
 	if err != nil {

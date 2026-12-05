@@ -23,14 +23,19 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 	flags := flag.NewFlagSet("capture-test-all seal-originals", flag.ContinueOnError)
 	flags.SetOutput(diagnostic)
 	flags.Usage = func() {
-		fmt.Fprintln(diagnostic, "Seal wrapper originals only after the owner has taken custody and all spool writers have stopped.")
+		fmt.Fprintln(diagnostic,
+			"Seal wrapper originals only after the owner has taken custody and "+
+				"all spool writers have stopped.")
 		flags.PrintDefaults()
 	}
 	var reportDir, ownerDir, planPath string
 	var includeGo, includeNativeABI, combined, combinedCGO bool
-	binding := testallcapture.Binding{Identity: testallplan.Identity{Mode: "full", Profile: testallplan.FullProfile}}
-	flags.StringVar(&reportDir, "closed-report", "", "Absolute path to the owner's private, closed capture report")
-	flags.StringVar(&ownerDir, "owner-root", "", "Absolute path to a separate private mode-0700 output root")
+	binding := testallcapture.Binding{Identity: testallplan.Identity{Mode: "full",
+		Profile: testallplan.FullProfile}}
+	flags.StringVar(&reportDir, "closed-report", "",
+		"Absolute path to the owner's private, closed capture report")
+	flags.StringVar(&ownerDir, "owner-root", "",
+		"Absolute path to a separate private mode-0700 output root")
 	flags.StringVar(&planPath, "plan", "", "Absolute path to the independently retained exact v3 plan")
 	flags.StringVar(&binding.PlanSHA256, "plan-sha256", "", "Independent SHA-256 pin for the raw plan")
 	flags.StringVar(&binding.ContractSHA256, "contract-sha256", "", "Independent contract SHA-256 pin")
@@ -38,18 +43,23 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 	flags.StringVar(&binding.CandidateTree, "candidate-tree", "", "Independent candidate tree pin")
 	flags.StringVar(&binding.AttemptID, "attempt-id", "", "Independent attempt ID pin")
 	flags.StringVar(&binding.Target, "target", "", "Independent target pin")
-	flags.BoolVar(&includeGo, "canonical-go-originals", false, "Seal v2 with supported named canonical Go originals")
-	flags.BoolVar(&includeNativeABI, "native-x64-abi-originals", false, "Seal v3 with the one planned local x64 ABI original")
-	flags.BoolVar(&combined, "combined-go-native-originals", false, "Seal v4 with same-attempt Go, x64 ABI and native validation originals")
+	flags.BoolVar(&includeGo, "canonical-go-originals", false,
+		"Seal v2 with supported named canonical Go originals")
+	flags.BoolVar(&includeNativeABI, "native-x64-abi-originals", false,
+		"Seal v3 with the one planned local x64 ABI original")
+	flags.BoolVar(&combined, "combined-go-native-originals", false,
+		"Seal v4 with same-attempt Go, x64 ABI and native validation originals")
 	flags.BoolVar(&combinedCGO, "combined-go-native-cgo-originals", false,
-		"Seal v5 with Go and native originals plus optional cgo transport (may be incomplete; no compiler or child verdict)")
+		"Seal v5 with Go and native originals plus optional cgo transport "+
+			"(may be incomplete; no compiler or child verdict)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if flags.NArg() != 0 || (includeGo && includeNativeABI) || (combined && (includeGo || includeNativeABI)) ||
+	if flags.NArg() != 0 || (includeGo && includeNativeABI) || (combined && (includeGo ||
+		includeNativeABI)) ||
 		(combinedCGO && (includeGo || includeNativeABI || combined)) ||
 		reportDir == "" || ownerDir == "" || planPath == "" ||
 		binding.PlanSHA256 == "" || binding.ContractSHA256 == "" || binding.CandidateSHA == "" ||
@@ -62,7 +72,8 @@ func runOwnerCaptureSeal(args []string, out, diagnostic io.Writer) int {
 	if combinedCGO {
 		hash, err = sealOwnerCaptureWithCGO(reportDir, ownerDir, planPath, binding, diagnostic)
 	} else {
-		hash, err = sealOwnerCapture(reportDir, ownerDir, planPath, binding, includeGo, includeNativeABI, combined, diagnostic)
+		hash, err = sealOwnerCapture(reportDir, ownerDir, planPath, binding, includeGo,
+			includeNativeABI, combined, diagnostic)
 	}
 	if err != nil {
 		fmt.Fprintln(diagnostic, "test-all original seal unavailable:", err)
@@ -84,7 +95,8 @@ func sealOwnerCapture(reportDir, ownerDir, planPath string, binding testallcaptu
 func sealOwnerCaptureWithCGO(reportDir, ownerDir, planPath string, binding testallcapture.Binding,
 	diagnostic io.Writer,
 ) (string, error) {
-	return sealOwnerCaptureVersion(reportDir, ownerDir, planPath, binding, false, false, true, true, diagnostic)
+	return sealOwnerCaptureVersion(reportDir, ownerDir, planPath, binding, false, false, true, true,
+		diagnostic)
 }
 
 func sealOwnerCaptureVersion(reportDir, ownerDir, planPath string, binding testallcapture.Binding,
@@ -103,7 +115,8 @@ func sealOwnerCaptureVersion(reportDir, ownerDir, planPath string, binding testa
 	if err != nil {
 		return "", err
 	}
-	if strings.HasPrefix(ownerDir+"/", reportDir+"/") || strings.HasPrefix(reportDir+"/", ownerDir+"/") {
+	if strings.HasPrefix(ownerDir+"/", reportDir+"/") || strings.HasPrefix(reportDir+"/", ownerDir+
+		"/") {
 		return "", errors.New("closed report and output must be separate roots")
 	}
 	report, err := os.OpenRoot(reportDir)

@@ -19,20 +19,28 @@ line-length validator uses the same Go cache as the rest of that run.
 The Linux CI job sets `TETRA_CI_NATIVE_CLI` to the executable built by its
 own bootstrap step, which uses the same pinned build settings as the
 native evidence command. Standalone runs still build their own executable.
+Each standalone run writes the native reports to a new
+`.cache/ci-linux-native/run-*` directory.
 
 The Linux CI TOON gate also uses that bootstrap executable and hands its
 validated canonical JSON manifest to the job's docs verification step.
 TOON and docs still validate the same reports and tracked manifest bytes.
 
-Set `TETRA_GO_SHARDS=1` to run the canonical Go stage with `tools/cmd/go-shard`,
-package settings from
-`test-shards.json` and timing estimates from `test-durations.json`. It writes
-`results.json`, `tests.json`, and per-shard JSON streams under a new
-`.cache/go-shard-*` directory while the stage runs. The canonical script removes
-that directory on exit. Without the switch, the stage uses the unsharded
-`go test` command with at most four package processes. Both forms cover all four
-workspace modules, including the root module. The runner defaults to four concurrent
-jobs and uses a 3 GiB memory reserve; pass `--max-heavy` to lower the limit.
+The canonical Go stage uses `.cache/ci-bin/go-shard` with the package settings
+in `test-shards.json` and timing estimates in `test-durations.json`. It writes
+`results.json`, `tests.json`, and per-shard streams to a private directory
+under `.cache/ci-test-*`. The script removes that directory on exit. It keeps
+`.cache/ci-go-build` for the shared Go cache, unless the caller supplies `GOCACHE`.
+
+Local runs use Go's result cache. Use `--fresh` or `TETRA_TEST_FRESH=1` to run
+without that cache. CI and release runs request fresh tests. Set
+`TETRA_GO_SHARDS=0` for the unsharded Go command. Both modes cover the four
+workspace modules. An observed run keeps its existing fresh command and
+defaults to unsharded execution.
+
+The canonical script allows 16 jobs, of which at most three hold compiler
+slots. The standalone runner defaults to four jobs and keeps a 3 GiB memory
+reserve. Use `--max-heavy` to lower the limit.
 With `--max-slots=N` (at most 3) only N jobs hold a compiler slot at once and
 `--max-heavy` may go up to 16. With `--light-rss-mib`, a test shard holds no slot
 when its package's `rss_mib` (`default_rss_mib` for a package that is not listed)
@@ -48,7 +56,9 @@ only when the test, message, and observed condition match. Other skips fail the 
 native runs have a fixed 30 s limit and so need CPUs that are not crowded:
 
 - Soak shards (`soak_shards`, `soak_cpus_per_shard`, `soak_wide_cpus`) get CPUs
-  that no other job uses, and run without swap. These settings and the times in
+  that no other job uses. The canonical runner turns off swap for each soak job
+  and checks its counters when user systemd is available. On other hosts it
+  rejects measurements if the machine swap counters change. These settings and the times in
   `test-durations.json` describe the 2,000,000-round form. `light_soaks` replaces
   them when the job environment has `TETRA_MEMORY_SOAK_TIER=light`.
 - `own_cpus` is a block of CPUs for the package's other light shards. They take
@@ -58,7 +68,7 @@ native runs have a fixed 30 s limit and so need CPUs that are not crowded:
 
 For the historical Tetra memory suite on Linux amd64, pass
 `--exact-memory-slots N` to `tools/cmd/go-shard` and include
-`./compiler/tests/memory` in the packages. Leave `TETRA_MEMORY_SOAK_TIER` unset.
+`./compiler/tests/memory` in the packages. Set `TETRA_MEMORY_SOAK_TIER=full`.
 Use the pinned Go environment from `test.sh` and fresh repository-local
 `GOCACHE` and `GOTMPDIR` directories for a cold measurement.
 
@@ -366,12 +376,21 @@ is stored with the run. Use
 pass, 1 for a test failure, 2 for infrastructure or incomplete work, 3 for a
 running detached request, and 4 for a refused request.
 
-`verify run --fresh --no-retain-pass <selector>...` runs the named tests in a
-sealed Btrfs slot and verifies the image after execution. It writes the receipt
-but does not archive a passing image. It still retains a failing image for
-`verify repro` under the normal retention policy. This option cannot be used
-with `--record`, `--mutate`, `--own`, or `--run`. The passing receipt says when
-the image was omitted by request.
+Ordinary sealed named runs verify the image after execution and write a
+receipt. They retain failing images for `verify repro`. Use `--retain-pass`
+to archive a passing image for later comparison. Recording, mutation, owned
+inputs, and shared execution still keep passing images. Existing requests
+using `--fresh --no-retain-pass` remain supported.
+
+Named graph tests capture the generated indexes and the local CodeGraph tool.
+To include these files for another named test, pass `--graph-inputs`.
+
+Ordinary quick Btrfs slots can start from a read-only snapshot of the raw
+checkout. The verifier copies changed files and recreates writable scratch
+before it prepares trust. Full captures and recording use the normal copy path.
+Quick trust can reuse generator outputs if a confined run recorded all inputs
+and the inputs still match. If the namespace or observation is unavailable,
+the verifier derives trust as before.
 
 That pass cannot serve as a new image for `verify bisect`, a later `--own` run,
 or a changed-since-green failure report. The normal cleanup policy still applies
@@ -493,8 +512,10 @@ Time spent waiting for admission is not part of a process measurement.
 If the estimate exceeds the budget, request fewer tests or raise `--budget`.
 
 Both the estimate and execution place the longest estimated jobs first on
-four workers. Pin groups stay together. Selecting a parent test and a subtest
-in one job does not charge twice for the subtest. Timing estimates never
+four workers. Ordinary requests group top-level tests by package. Pin groups
+stay together and a subtest-only selector keeps its scope. When a job includes
+a parent test and one of its subtests, the estimate counts the subtest once.
+Timing estimates never
 authorize a skip, raise the hard deadline, or reserve extra compiler slots.
 
 Named selection still checks current Git paths, build constraints, and Go
@@ -508,11 +529,12 @@ The runner writes complete test events already available together and syncs
 the result file before reporting any failure in that batch. It does not wait
 for another event to fill a batch.
 
-The deep tier holds checks that run only on request, before a release. It has
-two switches. The 2,000,000-round soaks run in `bash scripts/ci/test.sh` when
-`TETRA_MEMORY_SOAK_TIER` is not set, and in
-`TETRA_MEMORY_SOAK_TIER= scripts/ci/verify run --fresh <soak tests>` with a
-`--budget` that fits them; one case takes 100 to 220 s.
+The deep tier holds checks that run only on request, before a release. Set
+`TETRA_MEMORY_SOAK_TIER=full` to run the 2,000,000-round soaks in the Go gate.
+For a named run, use
+`TETRA_MEMORY_SOAK_TIER=full scripts/ci/verify run --fresh <soak tests>` with a
+`--budget` that fits them. One case takes 100 to 220 s. If the tier is empty or
+unset, the 200,000-round light soaks run.
 `TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1` runs the two whole-file Unicode 17
 conformance tests in `compiler/tests/semantics`
 (`TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime` and

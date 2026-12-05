@@ -15,11 +15,13 @@ const (
 	retainedNativeABILeaf     = "x64-abi.json"
 	retainedNativeABITerminal = captureDir + "/nested-native-linux-x64-abi.json"
 	retainedNativeABIReport   = captureDir + "/" + nestedArtifacts + "/" + retainedNativeABILeaf
-	retainedNativeABIObserved = "exact retained native x64 ABI terminal and report verified without suites-only validation"
+	retainedNativeABIObserved = "exact retained native x64 ABI terminal and report verified " +
+		"without suites-only validation"
 )
 
 var retainedNativeABIKey = protectedV3Key{nestedNativeFamily, "native/linux-x64/abi"}
-var retainedNativeABIGaps = []string{"kernel-execution-unavailable", "complete-build-unavailable", "suites-only-validator-unbound"}
+var retainedNativeABIGaps = []string{"kernel-execution-unavailable",
+	"complete-build-unavailable", "suites-only-validator-unbound"}
 
 type retainedNativeABIRef struct {
 	Revision string              `json:"family_revision_sha256"`
@@ -60,17 +62,20 @@ func validRetainedNativeABI(row retainedIndexUnit, unit protectedV3Unit) bool {
 		abi.Report.Missing == "native-abi-report-digest-mismatch" ||
 		abi.Report.Missing == "native-abi-report-outcome-mismatch"
 	if row.Conflict != conflict ||
-		(row.ExitCode != nil && (*row.ExitCode < 0 || *row.ExitCode > 255 || *row.ExitCode == 126 || *row.ExitCode == 127)) {
+		(row.ExitCode != nil && (*row.ExitCode < 0 || *row.ExitCode > 255 || *row.ExitCode == 126 ||
+			*row.ExitCode == 127)) {
 		return false
 	}
 	if row.Terminal.Missing == "native-abi-terminal-unavailable" {
 		return row.ExitCode == nil && abi.Status == "unavailable" && abi.Launch == "unavailable" &&
-			abi.Report == (retainedOriginalRef{Name: retainedNativeABIReport, Missing: "native-abi-report-unavailable"})
+			abi.Report == (retainedOriginalRef{Name: retainedNativeABIReport,
+				Missing: "native-abi-report-unavailable"})
 	}
 	return (abi.Status == "fail" || abi.Status == "incomplete") &&
 		(abi.Launch == "unavailable" || abi.Launch == "recorded-held-file") &&
 		(abi.Launch != "recorded-held-file" || abi.Report.SHA256 != "") &&
-		(row.ExitCode != nil || (abi.Status == "incomplete" && abi.Launch == "unavailable" && abi.Report.SHA256 == ""))
+		(row.ExitCode != nil || (abi.Status == "incomplete" && abi.Launch == "unavailable" &&
+			abi.Report.SHA256 == ""))
 }
 
 func validNativeABIRef(ref retainedOriginalRef, name string) bool {
@@ -91,7 +96,8 @@ func validNativeABIRef(ref retainedOriginalRef, name string) bool {
 	return false
 }
 
-func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit, witness protectedV3Witness,
+func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit,
+	witness protectedV3Witness,
 	read func(retainedOriginalRef) ([]byte, bool), result *protectedV3JoinedOriginals,
 ) {
 	abi := row.NativeABI
@@ -103,14 +109,16 @@ func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit, 
 	raw, ok := read(row.Terminal)
 	var record retainedNativeABIRecord
 	if !ok || strictjson.Decode(raw, &record, strictjson.DefaultLimits()) != nil ||
-		record.captureIdentity != (captureIdentity{Identity: binding.Identity, PlanSHA: binding.PlanSHA256}) ||
+		record.captureIdentity != (captureIdentity{Identity: binding.Identity,
+			PlanSHA: binding.PlanSHA256}) ||
 		record.FamilyID != row.Family || record.ID != row.ID || record.RevisionSHA256 != abi.Revision ||
 		record.ResultMode != row.ResultMode || record.Target != row.Target ||
 		record.Environment == nil || len(record.Environment) != 0 ||
 		record.ExitCode == nil || *record.ExitCode != *row.ExitCode ||
 		(record.Status != "fail" && record.Status != "incomplete") ||
 		(*record.ExitCode != 0 && (record.Status != "fail" || abi.Status != "fail")) {
-		result.gaps = append(result.gaps, "native x64 ABI terminal does not match its authenticated index and plan")
+		result.gaps = append(result.gaps,
+			"native x64 ABI terminal does not match its authenticated index and plan")
 		return
 	}
 
@@ -130,7 +138,8 @@ func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit, 
 	var reportBound bool
 	if abi.Report.SHA256 != "" {
 		ref := nestedArtifact{Path: retainedNativeABIReport, SHA256: abi.Report.SHA256}
-		if record.Artifact == nil || record.NativePayload == nil || *record.Artifact != ref || *record.NativePayload != ref {
+		if record.Artifact == nil || record.NativePayload == nil || *record.Artifact != ref ||
+			*record.NativePayload != ref {
 			result.gaps = append(result.gaps, "native x64 ABI terminal does not bind its exact report")
 			return
 		}
@@ -147,7 +156,8 @@ func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit, 
 		}
 		if class == "" || record.Status != want || abi.Status != want ||
 			(abi.Launch == "recorded-held-file") != recordedHeldFile {
-			result.gaps = append(result.gaps, "native x64 ABI retained report or observed state does not match")
+			result.gaps = append(result.gaps,
+				"native x64 ABI retained report or observed state does not match")
 			return
 		}
 		reportBound = true
@@ -161,7 +171,8 @@ func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit, 
 	}
 	match := func(f protectedV3Fact) bool {
 		return f.Key == retainedNativeABIKey && f.Revision == abi.Revision &&
-			f.Mode == row.ResultMode && f.Target == row.Target && f.Action == "" && f.ExceptionSHA256 == "" &&
+			f.Mode == row.ResultMode && f.Target == row.Target && f.Action == "" && f.ExceptionSHA256 ==
+			"" &&
 			f.Outcome == outcome && f.Exit != nil && *f.Exit == *record.ExitCode &&
 			(*f.Exit != 0 && f.Artifact == "" && f.ArtifactSHA256 == "" || reportBound &&
 				f.Artifact == retainedNativeABILeaf && f.ArtifactSHA256 == abi.Report.SHA256)
@@ -177,13 +188,15 @@ func joinRetainedNativeABI(binding retainedIndexBinding, row retainedIndexUnit, 
 		factMatch = match(*witness.RetainedFailure)
 	}
 	if !factMatch {
-		result.gaps = append(result.gaps, "native x64 ABI originals have no exact authenticated witness terminal")
+		result.gaps = append(result.gaps,
+			"native x64 ABI originals have no exact authenticated witness terminal")
 		return
 	}
 	if reportBound {
 		result.gaps = append(result.gaps, retainedNativeABIObserved)
 	}
 	if *record.ExitCode != 0 {
-		result.terminalFailures = append(result.terminalFailures, protectedV3TerminalFailure{retainedNativeABIKey, *record.ExitCode})
+		result.terminalFailures = append(result.terminalFailures, protectedV3TerminalFailure{
+			retainedNativeABIKey, *record.ExitCode})
 	}
 }

@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	bidiCharacterParent        = goUnicodePrefix + "TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime"
+	bidiCharacterParent = goUnicodePrefix +
+		"TestSurfaceTextUnicode17OfficialBidiCharacterExhaustiveRuntime"
 	bidiCharacterRosterSchema  = "tetra.verify.unicode17-bidi-character-roster.v1"
 	bidiCharacterFamilyID      = "unicode17.bidi-character-runtime-batches"
 	bidiCharacterFixture       = "tools/unicodegen/testdata/17.0.0/BidiCharacterTest.txt.gz"
@@ -57,16 +58,26 @@ type bidiCharacterBatch struct {
 }
 
 var bidiCharacterSupportedInputs = []testallplan.Revision{
-	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_test.go", OID: "2650984bdcb828e53d006479a0df8c8e1f64feb3"},
-	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_runner_test.go", OID: "e22531acbf19bdf01f7b0e5579f8a2468b9e52b6"},
-	{Path: "compiler/tests/semantics/surface_text_unicode_fixture_test.go", OID: "73197d4e294e209a9adad27d5f9d9515877c8219"},
-	{Path: "compiler/tests/semantics/surface_text_unicode_facts_test.go", OID: "7503c7cd1910ecd71204299e0af0332f77b1538d"},
-	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_bidi.t4", OID: "6bcdbe46fd674d14f2fb5951187417ae81deb252"},
-	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_runner.t4", OID: "0f2c92befab019204d68a089c6abc5a8dcc3ef32"},
-	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_status.t4", OID: "c70ec62ed77fc76844b12466cb71c5a74818d1e0"},
-	{Path: "docs/contracts/surface/text-semantic-input-lock.v1.json", OID: "7c78e60d47778d4a56db9d4811d887ce5c768fea"},
-	{Path: "tools/internal/verify/unicodefacts/model.go", OID: "b4b5bef4b6564f30737d3e15a73fd92556b29378"},
-	{Path: "tools/internal/verify/unicodefacts/reconcile_linux.go", OID: "4978171cb838d4fd8c180eaf659e7473dba4d470"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_test.go",
+		OID: "2650984bdcb828e53d006479a0df8c8e1f64feb3"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_conformance_runner_test.go",
+		OID: "e22531acbf19bdf01f7b0e5579f8a2468b9e52b6"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_fixture_test.go",
+		OID: "73197d4e294e209a9adad27d5f9d9515877c8219"},
+	{Path: "compiler/tests/semantics/surface_text_unicode_facts_test.go",
+		OID: "7503c7cd1910ecd71204299e0af0332f77b1538d"},
+	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_bidi.t4",
+		OID: "6bcdbe46fd674d14f2fb5951187417ae81deb252"},
+	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_runner.t4",
+		OID: "0f2c92befab019204d68a089c6abc5a8dcc3ef32"},
+	{Path: "compiler/tests/semantics/testdata/surface_text_unicode_status.t4",
+		OID: "c70ec62ed77fc76844b12466cb71c5a74818d1e0"},
+	{Path: "docs/contracts/surface/text-semantic-input-lock.v1.json",
+		OID: "7c78e60d47778d4a56db9d4811d887ce5c768fea"},
+	{Path: "tools/internal/verify/unicodefacts/model.go",
+		OID: "b4b5bef4b6564f30737d3e15a73fd92556b29378"},
+	{Path: "tools/internal/verify/unicodefacts/reconcile_linux.go",
+		OID: "4978171cb838d4fd8c180eaf659e7473dba4d470"},
 	{Path: bidiCharacterFixture, OID: "28bbdf5492a2527bd6b3fcd18a85564ec4bb39e1"},
 }
 
@@ -78,26 +89,34 @@ func addApprovedBidiCharacterRoster(ctx context.Context, root, file, digest stri
 	if err := readPinnedGoRosterJSON(file, digest, "BidiCharacter roster", &roster); err != nil {
 		return err
 	}
-	if inventory.Profile != testallplan.ExhaustiveUnicodeProfile || inventory.Platform != testallplan.FullPlatform ||
+	if inventory.Profile != testallplan.ExhaustiveUnicodeProfile || inventory.Platform !=
+		testallplan.FullPlatform ||
 		len(inventory.Families) != 1 || result.BidiCharacterExpectations != nil ||
 		!slices.Equal(inventory.Unresolved, []string{unicodeBatchGap}) {
 		return fmt.Errorf("BidiCharacter roster requires the standalone Unicode release inventory")
 	}
 	source := inventory.Families[0]
-	parent := testallplan.Child{ID: bidiCharacterParent, Target: inventory.Platform, ResultMode: testallplan.ResultRun}
-	switches := map[string]string{unicodeSwitch: "1", "TETRA_BIDI_CASE_START": "", "TETRA_BIDI_CASE_END": ""}
+	parent := testallplan.Child{ID: bidiCharacterParent, Target: inventory.Platform,
+		ResultMode: testallplan.ResultRun}
+	switches := map[string]string{unicodeSwitch: "1", "TETRA_BIDI_CASE_START": "",
+		"TETRA_BIDI_CASE_END": ""}
 	if source.ID != inventory.Profile || source.ParentStep != inventory.Profile ||
 		!slices.Contains(source.Required, parent) ||
 		roster.Schema != bidiCharacterRosterSchema || roster.Profile != inventory.Profile ||
-		roster.Target != parent.Target || roster.Mode != parent.ResultMode || roster.Scope != unicodefacts.WholeFileScope ||
-		roster.ApprovedCommit != inventory.ApprovedCommit || roster.ApprovedTree != inventory.ApprovedTree ||
-		roster.ParentRevisionSHA256 != source.RevisionSHA256 || !maps.Equal(roster.Environment, switches) ||
+		roster.Target != parent.Target || roster.Mode != parent.ResultMode || roster.Scope !=
+		unicodefacts.WholeFileScope ||
+		roster.ApprovedCommit != inventory.ApprovedCommit || roster.ApprovedTree !=
+		inventory.ApprovedTree ||
+		roster.ParentRevisionSHA256 != source.RevisionSHA256 || !maps.Equal(roster.Environment,
+		switches) ||
 		!maps.Equal(source.Environment, switches) {
 		return fmt.Errorf("BidiCharacter roster does not bind the whole-file parent and exact variant")
 	}
-	if !bidiCharacterCodecRevision.MatchString(roster.CodecRevision) || !goRosterDigest.MatchString(roster.CodecSHA256) ||
+	if !bidiCharacterCodecRevision.MatchString(roster.CodecRevision) || !goRosterDigest.MatchString(
+		roster.CodecSHA256) ||
 		!goRosterDigest.MatchString(roster.CheckerClosureSHA256) ||
-		roster.Checker.Size < 1 || roster.Checker.Size > 64<<20 || !goRosterDigest.MatchString(roster.Checker.SHA256) {
+		roster.Checker.Size < 1 || roster.Checker.Size > 64<<20 || !goRosterDigest.MatchString(
+		roster.Checker.SHA256) {
 		return fmt.Errorf("BidiCharacter roster lacks exact codec and checker closure pins")
 	}
 	if roster.FixturePath != bidiCharacterFixture || roster.Fixture.Size != bidiCharacterFixtureSize ||
@@ -115,11 +134,13 @@ func addApprovedBidiCharacterRoster(ctx context.Context, root, file, digest stri
 		}
 	}
 	if !slices.Equal(roster.Inputs, inputs) {
-		return fmt.Errorf("BidiCharacter roster does not pin the exact source, detector, adapter and checker inputs")
+		return fmt.Errorf(
+			"BidiCharacter roster does not pin the exact source, detector, adapter and checker inputs")
 	}
 	const total, batchRows = 91_707, 4096
 	if len(roster.Batches) != (total+batchRows-1)/batchRows {
-		return fmt.Errorf("BidiCharacter roster does not cover the complete ordinary whole-file batch family")
+		return fmt.Errorf(
+			"BidiCharacter roster does not cover the complete ordinary whole-file batch family")
 	}
 	family := testallplan.ChildFamily{
 		ID: bidiCharacterFamilyID, ParentStep: source.ParentStep, Protocol: roster.Schema,
@@ -135,7 +156,8 @@ func addApprovedBidiCharacterRoster(ctx context.Context, root, file, digest stri
 			!goRosterDigest.MatchString(batch.Frame.SHA256) {
 			return fmt.Errorf("BidiCharacter roster has no exact expectation for planned case %q", id)
 		}
-		family.Required = append(family.Required, testallplan.Child{ID: id, Target: roster.Target, ResultMode: roster.Mode})
+		family.Required = append(family.Required, testallplan.Child{ID: id, Target: roster.Target,
+			ResultMode: roster.Mode})
 	}
 	revision, err := family.Digest()
 	if err != nil {

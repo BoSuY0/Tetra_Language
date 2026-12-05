@@ -41,7 +41,8 @@ func TestFlowDataManifestConsistency(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw = append(raw, '\n')
-	manifest, err := decodeFlowDataManifest(candidate, tree, fmt.Sprintf("%x", sha256.Sum256(raw)), raw)
+	manifest, err := decodeFlowDataManifest(candidate, tree, fmt.Sprintf("%x", sha256.Sum256(raw)),
+		raw)
 	if err != nil {
 		t.Fatal(err)
 	}

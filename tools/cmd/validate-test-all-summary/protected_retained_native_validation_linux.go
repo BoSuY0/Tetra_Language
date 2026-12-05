@@ -11,7 +11,8 @@ import (
 )
 
 const retainedIndexV4Schema = "tetra.test-all.original-index.v4"
-const retainedNativeValidationObserved = "exact retained suites-only validator receipt and all ten payload/early-original pairs verified without qualification"
+const retainedNativeValidationObserved = "exact retained suites-only validator receipt and " +
+	"all ten payload/early-original pairs verified without qualification"
 
 type retainedNativeValidation struct {
 	FamilyID     string                            `json:"family_id"`
@@ -75,7 +76,8 @@ func validRetainedNativeGroupRef(ref retainedOriginalRef, name string, missing .
 	}
 }
 
-func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedIndexBinding, family testallplan.ChildFamily,
+func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedIndexBinding,
+	family testallplan.ChildFamily,
 	expected protectedV3Expected, abi retainedIndexUnit, group retainedNativeValidation,
 	read func(retainedOriginalRef) ([]byte, bool), result *protectedV3JoinedOriginals,
 ) {
@@ -84,8 +86,10 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 	}
 	if family.ID != nestedNativeFamily || !supportedCaptureFamily(family) ||
 		!slices.Equal(family.Pending, nativeValidatorPending) ||
-		group.FamilyID != family.ID || group.Revision != family.RevisionSHA256 || group.Mode != "suites-only" ||
-		!slices.Equal(group.Gaps, []string{"validator-executed-image-unavailable", "validator-launcher-identity-unavailable"}) ||
+		group.FamilyID != family.ID || group.Revision != family.RevisionSHA256 || group.Mode !=
+		"suites-only" ||
+		!slices.Equal(group.Gaps, []string{"validator-executed-image-unavailable",
+			"validator-launcher-identity-unavailable"}) ||
 		len(group.Payloads) != 10 ||
 		!validRetainedNativeGroupRef(group.Receipt, captureDir+"/"+nativeValidationFile,
 			"validator-receipt-unavailable", "validator-receipt-unbound") ||
@@ -95,18 +99,22 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 		return
 	}
 	result.gaps = append(result.gaps, group.Gaps...)
-	members := []retainedNativeValidationMember{{ID: nativeTargetsID, Leaf: nativeTargetsFile, Early: nativeTargetsRecordFile}}
+	members := []retainedNativeValidationMember{{ID: nativeTargetsID, Leaf: nativeTargetsFile,
+		Early: nativeTargetsRecordFile}}
 	for _, arch := range []string{"x86", "x64", "x32"} {
 		for _, suite := range []string{"abi", "atomic-stress", "fuzz"} {
 			child, ok := nativeCaptureChild(family, arch, suite)
 			key := protectedV3Key{family.ID, child.ID}
 			unit := expected.units[key]
-			if !ok || !completeV3Unit(unit) || unit.Revision != family.RevisionSHA256 || unit.Terminal != "process" ||
-				unit.Mode != child.ResultMode || unit.Target != child.Target || unit.Artifact != child.Artifact {
+			if !ok || !completeV3Unit(unit) || unit.Revision != family.RevisionSHA256 || unit.Terminal !=
+				"process" ||
+				unit.Mode != child.ResultMode || unit.Target != child.Target || unit.Artifact !=
+				child.Artifact {
 				gap("missing independent policy for a planned native suite")
 				return
 			}
-			members = append(members, retainedNativeValidationMember{child.ID, child.Artifact, nestedRecordFile(child), child})
+			members = append(members, retainedNativeValidationMember{child.ID, child.Artifact,
+				nestedRecordFile(child), child})
 		}
 	}
 	indexedComplete := group.Receipt.StoredAs != ""
@@ -121,9 +129,11 @@ func joinRetainedNativeValidation(plan testallplan.NestedPlan, binding retainedI
 			gap("index has an unbound payload or early reference")
 			return
 		}
-		indexedComplete = indexedComplete && item.Payload.StoredAs != "" && item.EarlyReceipt.StoredAs != ""
+		indexedComplete = indexedComplete && item.Payload.StoredAs != "" &&
+			item.EarlyReceipt.StoredAs != ""
 	}
-	if (indexedComplete && group.Storage != "retained") || (!indexedComplete && group.Storage != "incomplete") {
+	if (indexedComplete && group.Storage != "retained") || (!indexedComplete && group.Storage !=
+		"incomplete") {
 		gap("indexed storage state does not match its references")
 		return
 	}
@@ -144,8 +154,10 @@ func verifyRetainedNativeValidationStorage(state captureState, family testallpla
 		gap("exact validator receipt unavailable (" + group.Receipt.Missing + ")")
 		return false
 	}
-	if strictjson.Decode(raw, &receipt, limits) != nil || receipt.nativeValidationContext != nativeContext(state, family) ||
-		receipt.ExitCode == nil || group.LauncherExit == nil || *receipt.ExitCode != *group.LauncherExit ||
+	if strictjson.Decode(raw, &receipt, limits) != nil || receipt.nativeValidationContext !=
+		nativeContext(state, family) ||
+		receipt.ExitCode == nil || group.LauncherExit == nil || *receipt.ExitCode !=
+		*group.LauncherExit ||
 		len(receipt.Payloads) != len(group.Payloads) {
 		gap("original validator receipt does not match the pinned attempt and group")
 		return false
@@ -164,7 +176,8 @@ func verifyRetainedNativeValidationStorage(state captureState, family testallpla
 		payloads[payload.ID], descriptors[payload.ID] = payload, payload.SnapshotPath
 	}
 	for _, item := range group.Payloads {
-		if payloads[item.ID].nestedArtifact != (nestedArtifact{Path: item.Payload.Name, SHA256: item.Payload.SHA256}) {
+		if payloads[item.ID].nestedArtifact != (nestedArtifact{Path: item.Payload.Name,
+			SHA256: item.Payload.SHA256}) {
 			gap("original validator receipt does not match the indexed payload roster")
 			return false
 		}
@@ -198,10 +211,13 @@ func verifyRetainedNativeValidationStorage(state captureState, family testallpla
 		} else {
 			child := members[i].Child
 			var record retainedNativeABIRecord
-			if strictjson.Decode(early, &record, limits) == nil && record.captureIdentity == state.identity() &&
+			if strictjson.Decode(early, &record, limits) == nil && record.captureIdentity ==
+				state.identity() &&
 				record.FamilyID == family.ID && record.RevisionSHA256 == family.RevisionSHA256 &&
-				record.ID == child.ID && record.Target == child.Target && record.ResultMode == child.ResultMode &&
-				record.ExitCode != nil && *record.ExitCode == 0 && (record.Status == "incomplete" || record.Status == "fail") &&
+				record.ID == child.ID && record.Target == child.Target && record.ResultMode ==
+				child.ResultMode &&
+				record.ExitCode != nil && *record.ExitCode == 0 && (record.Status == "incomplete" ||
+				record.Status == "fail") &&
 				record.Environment != nil && len(record.Environment) == 0 && record.NativePayload != nil &&
 				*record.NativePayload == ref && (record.Artifact == nil || *record.Artifact == ref) &&
 				(record.Launch == nil || child.ID == retainedNativeABIKey.ID) {

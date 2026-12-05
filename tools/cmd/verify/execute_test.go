@@ -37,6 +37,51 @@ func TestMakeJobsKeepsPinGroupTogether(t *testing.T) {
 	}
 }
 
+func TestNamedCompilerParallelismReservesSlotsAndKeepsRecordIsolated(t *testing.T) {
+	tests := []selector.Test{{Package: "./compiler/internal/buildruntime/memrt", Name: "TestA"}}
+	for _, tc := range []struct {
+		options options
+		weight  int
+		arg     string
+	}{{options{}, 2, "-p=2"}, {options{Record: true}, 1, "-p=1"}} {
+		jobs, err := tc.options.planJobs(tests, slot.Manifest{})
+		if err != nil || len(jobs) != 1 {
+			t.Fatalf("jobs=%+v, error=%v", jobs, err)
+		}
+		if jobs[0].compilerWeight() != tc.weight || namedJobArgv(jobs[0])[4] != tc.arg {
+			t.Fatalf("admission does not match Go parallelism: %v", namedJobArgv(jobs[0]))
+		}
+	}
+}
+
+func TestNamedJobsGroupPackageWithoutWideningSubtestSelection(t *testing.T) {
+	tests := []selector.Test{
+		{Package: "./p", Name: "TestA"},
+		{Package: "./p", Name: "TestA/child"},
+		{Package: "./p", Name: "TestB"},
+		{Package: "./p", Name: "TestC/only"},
+		{Package: "./q", Name: "TestD"},
+	}
+	jobs, err := (options{}).planJobs(tests, slot.Manifest{})
+	if err != nil || len(jobs) != 3 {
+		t.Fatalf("jobs=%+v error=%v", jobs, err)
+	}
+	want := map[string]int{"^(TestA|TestB)$": 3, "^(TestC)$/^(only)$": 1, "^(TestD)$": 1}
+	for _, j := range jobs {
+		if want[j.pattern] != len(j.tests) {
+			t.Fatalf("unexpected pattern or requested tests: %+v", j)
+		}
+		delete(want, j.pattern)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing patterns: %v", want)
+	}
+	jobs, err = (options{Record: true}).planJobs(tests, slot.Manifest{})
+	if err != nil || len(jobs) != 4 {
+		t.Fatalf("recording execution changed: %+v, %v", jobs, err)
+	}
+}
+
 type fakeExecutor struct {
 	output string
 	code   int

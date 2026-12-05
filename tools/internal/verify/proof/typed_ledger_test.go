@@ -14,7 +14,7 @@ import (
 
 func TestTypedEntryLedgerBoundary(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "compiler", "internal", "entryledger")
-	load := func(dir string) *typedPackage {
+	load := func(c build.Context, dir string) *typedPackage {
 		t.Helper()
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -26,7 +26,7 @@ func TestTypedEntryLedgerBoundary(t *testing.T) {
 			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 				continue
 			}
-			matched, err := build.Default.MatchFile(dir, name)
+			matched, err := c.MatchFile(dir, name)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,9 +52,16 @@ func TestTypedEntryLedgerBoundary(t *testing.T) {
 		}
 		return pkg
 	}
-	ledger, capture := load(root), load(filepath.Join(root, "capture"))
+	captureDir := filepath.Join(root, "capture")
+	ledger := load(build.Default, root)
+	capture := load(build.Default, captureDir)
 	if !entryLedgerSnapshotValid(ledger, capture) {
 		t.Fatal("entry ledger exports or audited sources changed")
+	}
+	gate := build.Default
+	gate.BuildTags = append([]string{"tetra_compiler_gate"}, gate.BuildTags...)
+	if entryLedgerSnapshotValid(ledger, load(gate, captureDir)) {
+		t.Fatal("the alternate admission header must still require a separate proof review")
 	}
 	fset := token.NewFileSet()
 	fset.AddFile("compiler.go", -1, 100)

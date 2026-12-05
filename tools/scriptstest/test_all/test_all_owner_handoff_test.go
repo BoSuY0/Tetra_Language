@@ -31,7 +31,8 @@ func TestTestAllOwnerHandoffAfterFinalWriter(t *testing.T) {
 	captureFixtureWrite(t, helper, shellScript(
 		"#!/usr/bin/env bash", "set -euo pipefail",
 		`if [[ "$1 $2" == "capture-test-all seal-originals" ]]; then`,
-		`  [[ "$3" == "--closed-report" && "$(cat "$TETRA_FIXTURE_WRITER_ORDER")" == "converter returned" ]]`,
+		"  [[ \"$3\" == \"--closed-report\" && \"$(cat "+
+			"\"$TETRA_FIXTURE_WRITER_ORDER\")\" == \"converter returned\" ]]",
 		`  test -s "$4/summary.toon"`,
 		`  test -s "$4/shadow-capture/failure.json"`,
 		`  test -s "$4/shadow-capture/nested-observation.json"`,
@@ -49,7 +50,8 @@ func TestTestAllOwnerHandoffAfterFinalWriter(t *testing.T) {
 			if !bytes.Contains(stub, marker) {
 				t.Fatal("no existing formatter dispatch seam in the fixture")
 			}
-			captureFixtureWrite(t, goPath, bytes.Replace(stub, marker, []byte(`if [[ "$1 $2" == "run ./tools/cmd/json-to-toon" ]]; then
+			captureFixtureWrite(t, goPath, bytes.Replace(stub, marker, []byte(
+				`if [[ "$1 $2" == "run ./tools/cmd/json-to-toon" ]]; then
   "$TETRA_FIXTURE_HANDOFF_CONVERTER" "${@:3}"
   printf '%s\n' 'converter returned' >"$TETRA_FIXTURE_WRITER_ORDER"
   exit 0
@@ -128,7 +130,8 @@ exec "$0-stub" "$@"`), 1), 0o755)
 					}
 				} `json:"primary_failure"`
 			}
-			if err := json.Unmarshal(captureFixtureRead(t, indexName), &index); err != nil || index.Primary.Exit != 11 {
+			if err := json.Unmarshal(captureFixtureRead(t, indexName), &index); err != nil ||
+				index.Primary.Exit != 11 {
 				t.Fatalf("sealed primary failure differs: %+v (%v)", index, err)
 			}
 			if !bytes.Equal(captureFixtureRead(t, filepath.Join(dir, index.Primary.Terminal.File)),

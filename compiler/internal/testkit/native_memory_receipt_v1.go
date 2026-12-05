@@ -64,8 +64,9 @@ func WriteBranchArmMemoryReceiptV1(dir, attempt, sourceSHA256 string, virtualKiB
 		return errors.New("native Memory original streams exceed the receipt bound")
 	}
 	receipt := branchArmMemoryReceiptV1{
-		Schema:          "tetra.native-memory.branch-arm.v1",
-		Case:            "./compiler/tests/memory/TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap",
+		Schema: "tetra.native-memory.branch-arm.v1",
+		Case: "./compiler/tests/memory/TestBranchArmOwnedAllocationDropReleasesUnde" +
+			"rAnAddressSpaceCap",
 		CallerAttemptID: attempt, Observer: "exact-smaps", ConfiguredRounds: 2_000_000,
 		GeneratedSourceSHA256: sourceSHA256,
 		SelectedSubjectName:   name, WaitedExitCode: terminal.exitCode,

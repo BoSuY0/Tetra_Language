@@ -14,8 +14,10 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-func retainOwnerCanonicalGo(report *os.Root, plan testallplan.NestedPlan, pin string, sink *testallcapture.Sink) error {
-	expected, planned := canonicalGoRoster(captureState{Plan: plan.Plan, PlanSHA: pin, Nested: &plan.NestedInventory})
+func retainOwnerCanonicalGo(report *os.Root, plan testallplan.NestedPlan, pin string,
+	sink *testallcapture.Sink) error {
+	expected, planned := canonicalGoRoster(captureState{Plan: plan.Plan, PlanSHA: pin,
+		Nested: &plan.NestedInventory})
 	if !planned {
 		return nil
 	}

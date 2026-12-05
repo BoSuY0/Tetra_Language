@@ -190,9 +190,13 @@ func TestColdGraphBaselineHasFullImageToolInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(manifest.IgnoredInputs, ".codegraph") ||
-		!slices.Contains(manifest.FullIgnoredInputs, ".codegraph-tool") {
-		t.Fatalf("full image lacks CodeGraph index or tool: %+v", manifest)
+	for _, path := range []string{".codegraph", ".codegraph-tool", "graphify-out/graph.json"} {
+		if !slices.Contains(manifest.FullIgnoredInputs, path) {
+			t.Fatalf("full image lacks graph input %s: %+v", path, manifest)
+		}
+		if slices.Contains(manifest.IgnoredInputs, path) {
+			t.Fatalf("quick image captures graph input by default: %s", path)
+		}
 	}
 	for _, leg := range inventory.Legs {
 		if leg.ID == "merge.knowledge-graph-baseline" &&

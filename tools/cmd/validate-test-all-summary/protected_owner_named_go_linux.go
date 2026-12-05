@@ -38,7 +38,8 @@ type ownerNamedGoValidator map[string]ownerNamedGoCase
 func loadProtectedOwnerNamedGo(root *os.Root, policy protectedOwnerNamedGo,
 	current, candidate protectedV3ShadowPlan,
 ) (ownerNamedGoValidator, error) {
-	if policy.Validator != protectedOwnerNamedGoValidator || !protectedSHA256(policy.ValidatorSHA256) ||
+	if policy.Validator != protectedOwnerNamedGoValidator || !protectedSHA256(
+		policy.ValidatorSHA256) ||
 		len(policy.IDs) == 0 || len(policy.IDs) > 16000 {
 		return nil, fmt.Errorf("explicit named Go validator and case policy are required")
 	}
@@ -51,7 +52,8 @@ func loadProtectedOwnerNamedGo(root *os.Root, policy protectedOwnerNamedGo,
 		if err != nil {
 			return nil, fmt.Errorf("%s approved Go roster is unavailable", role)
 		}
-		cases[i], err = ownerNamedGoApprovals([]protectedV3ShadowPlan{current, candidate}[i], raw, policy.IDs)
+		cases[i], err = ownerNamedGoApprovals([]protectedV3ShadowPlan{current, candidate}[i], raw,
+			policy.IDs)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", role, err)
 		}
@@ -76,7 +78,8 @@ func ownerNamedGoExecutableDigest() (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
-func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids []string) (ownerNamedGoValidator, error) {
+func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids []string) (
+	ownerNamedGoValidator, error) {
 	limits := strictjson.DefaultLimits()
 	var plan testallplan.NestedPlan
 	var roster testallplan.GoRoster
@@ -94,8 +97,9 @@ func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids
 		strictjson.DecodeExtensible(approved.Contract, &contract, limits) != nil {
 		return nil, fmt.Errorf("approved plan, Go roster or contract cannot be read")
 	}
-	expected, _ := canonicalGoRoster(captureState{Plan: plan.Plan, PlanSHA: approved.Identity.PlanSHA256,
-		Nested: &plan.NestedInventory})
+	expected, _ := canonicalGoRoster(captureState{Plan: plan.Plan,
+		PlanSHA: approved.Identity.PlanSHA256,
+		Nested:  &plan.NestedInventory})
 	if expected == nil {
 		return nil, fmt.Errorf("approved plan has no supported canonical Go roster")
 	}
@@ -106,9 +110,11 @@ func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids
 			break
 		}
 	}
-	if providerWitnessDigest(rawRoster) != family.SnapshotSHA256 || roster.Schema != testallplan.GoRosterSchema ||
+	if providerWitnessDigest(rawRoster) != family.SnapshotSHA256 || roster.Schema !=
+		testallplan.GoRosterSchema ||
 		roster.Protocol != family.Protocol || roster.Coverage != family.Coverage ||
-		roster.ApprovedTree != approved.Scope.ApprovedTree || roster.Tree != approved.Identity.CandidateTree ||
+		roster.ApprovedTree != approved.Scope.ApprovedTree || roster.Tree !=
+		approved.Identity.CandidateTree ||
 		roster.Profile != approved.Identity.Profile || roster.Platform != approved.Identity.Target ||
 		!maps.Equal(roster.Environment, family.Environment) || roster.Assertions == nil ||
 		!slices.Equal(roster.Patterns, []string{"./...", "./compiler/...", "./cli/...", "./tools/..."}) {
@@ -118,7 +124,8 @@ func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids
 	type revision struct{ OID, Mode, Role string }
 	revisions := make(map[string]revision, len(contract.Revisions))
 	validPin := func(path, oid string) bool {
-		return fs.ValidPath(path) && path != "." && !strings.Contains(path, "\\") && gitObjectID.MatchString(oid)
+		return fs.ValidPath(path) && path != "." && !strings.Contains(path, "\\") &&
+			gitObjectID.MatchString(oid)
 	}
 	for _, pin := range contract.Revisions {
 		if _, exists := revisions[pin.Path]; exists || !validPin(pin.Path, pin.OID) {
@@ -150,7 +157,8 @@ func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids
 	}
 	for _, pin := range roster.Assertions {
 		role := revisions[pin.Path].Role
-		if !isApproved(pin) || (role != "fixture" && role != "oracle" && role != "discovery" && role != "adapter") {
+		if !isApproved(pin) || (role != "fixture" && role != "oracle" && role != "discovery" && role !=
+			"adapter") {
 			return nil, fmt.Errorf("roster fixture or assertion input is not bound to an approved revision")
 		}
 	}
@@ -177,9 +185,11 @@ func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids
 		dir, known := canonicalGoPackageDir(row.Package)
 		_, duplicate := result[id]
 		scope, ok := approved.Scope.Units[protectedV3Key{FamilyID: canonicalGoFamily, ID: id}]
-		if duplicate || !known || !ok || pkg.ImportPath != row.Package || pkg.Directory != strings.TrimPrefix(dir, "./") ||
+		if duplicate || !known || !ok || pkg.ImportPath != row.Package || pkg.Directory !=
+			strings.TrimPrefix(dir, "./") ||
 			row.ResultMode != testallplan.ResultRun || row.Target != testallplan.FullPlatform ||
-			!strings.HasPrefix(row.Test, "Test") || len(row.Test) < 5 || row.Test == "TestMain" || !token.IsIdentifier(row.Test) ||
+			!strings.HasPrefix(row.Test, "Test") || len(row.Test) < 5 || row.Test == "TestMain" ||
+			!token.IsIdentifier(row.Test) ||
 			!strings.ContainsRune("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", rune(row.Test[4])) ||
 			path.Dir(child.Assertion) != pkg.Directory || !strings.HasSuffix(child.Assertion, "_test.go") ||
 			child.SkipReason != "" || scope.ExceptionSHA256 != "" ||
@@ -208,20 +218,25 @@ func ownerNamedGoApprovals(approved protectedV3ShadowPlan, rawRoster []byte, ids
 		if count != 1 || pinCount != 1 {
 			return nil, fmt.Errorf("case or assertion pin is missing or ambiguous for %q", id)
 		}
-		result[id] = ownerNamedGoCase{row.Package, row.Test, family.RevisionSHA256, inputs[child.Assertion], scope}
+		result[id] = ownerNamedGoCase{row.Package, row.Test, family.RevisionSHA256,
+			inputs[child.Assertion], scope}
 	}
 	return result, nil
 }
 
-func (approved ownerNamedGoValidator) validate(key protectedV3Key, fact protectedV3Fact, raw []byte) error {
+func (approved ownerNamedGoValidator) validate(key protectedV3Key, fact protectedV3Fact,
+	raw []byte) error {
 	if key.FamilyID != canonicalGoFamily {
 		return validateProtectedOwnerArtifact(key, fact, raw)
 	}
 	want, ok := approved[key.ID]
-	name := captureDir + "/canonical-go-terminals/" + providerWitnessDigest([]byte(canonicalGoFamily+"\x00"+key.ID)) + ".jsonl"
-	if !ok || fact.Key != key || fact.Mode != testallplan.ResultRun || fact.Target != testallplan.FullPlatform ||
+	name := captureDir + "/canonical-go-terminals/" + providerWitnessDigest([]byte(
+		canonicalGoFamily+"\x00"+key.ID)) + ".jsonl"
+	if !ok || fact.Key != key || fact.Mode != testallplan.ResultRun || fact.Target !=
+		testallplan.FullPlatform ||
 		fact.Exit != nil || fact.ExceptionSHA256 != "" || fact.Revision != want.FamilyRevision ||
-		fact.InputSHA256 != want.Scope.InputSHA256 || fact.InvocationSHA256 != want.Scope.InvocationSHA256 ||
+		fact.InputSHA256 != want.Scope.InputSHA256 || fact.InvocationSHA256 !=
+		want.Scope.InvocationSHA256 ||
 		fact.ApplicabilitySHA256 != want.Scope.ApplicabilitySHA256 || fact.Artifact != name ||
 		(fact.Action != "pass" && fact.Action != "fail") || fact.Outcome != fact.Action+"ed" ||
 		len(raw) == 0 || len(raw) > 1<<20 || raw[len(raw)-1] != '\n' ||

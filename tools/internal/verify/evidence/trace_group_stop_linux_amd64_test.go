@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -69,9 +70,7 @@ func TestTraceGroupStopProcTarget(t *testing.T) {
 		return
 	}
 	if os.Getenv("TETRA_GROUP_PROC_CHILD") != "" {
-		if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
-			t.Fatal(err)
-		}
+		stopGroupTraceChild(t)
 		return
 	}
 	binary, err := os.Executable()
@@ -80,10 +79,7 @@ func TestTraceGroupStopProcTarget(t *testing.T) {
 	}
 	cmd := exec.Command(binary, "-test.run=^TestTraceGroupStopProcTarget$")
 	cmd.Env = append(os.Environ(), "TETRA_GROUP_PROC_CHILD=1")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer cmd.Process.Kill()
+	release := startGroupTraceChild(t, cmd)
 	var status syscall.WaitStatus
 	if _, err := syscall.Wait4(cmd.Process.Pid, &status, syscall.WUNTRACED, nil); err != nil ||
 		!status.Stopped() {
@@ -96,9 +92,7 @@ func TestTraceGroupStopProcTarget(t *testing.T) {
 	if err := cmd.Process.Signal(syscall.SIGCONT); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	release()
 }
 
 func TestTraceGroupStopTarget(t *testing.T) {
@@ -106,9 +100,7 @@ func TestTraceGroupStopTarget(t *testing.T) {
 		return
 	}
 	if os.Getenv("TETRA_GROUP_TRACE_CHILD") != "" {
-		if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
-			t.Fatal(err)
-		}
+		stopGroupTraceChild(t)
 		return
 	}
 	binary, err := os.Executable()
@@ -117,9 +109,7 @@ func TestTraceGroupStopTarget(t *testing.T) {
 	}
 	cmd := exec.Command(binary, "-test.run=^TestTraceGroupStopTarget$")
 	cmd.Env = append(os.Environ(), "TETRA_GROUP_TRACE_CHILD=1")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	release := startGroupTraceChild(t, cmd)
 	var status syscall.WaitStatus
 	var pid int
 	for {
@@ -135,7 +125,45 @@ func TestTraceGroupStopTarget(t *testing.T) {
 	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Wait(); err != nil {
+	release()
+}
+
+func stopGroupTraceChild(t *testing.T) {
+	t.Helper()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
 		t.Fatal(err)
+	}
+	// The signal can be delivered on another Go thread. Do not let the
+	// child exit before the parent observes the stop and sends SIGCONT.
+	var ready [1]byte
+	if _, err := io.ReadFull(os.Stdin, ready[:]); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startGroupTraceChild(t *testing.T, cmd *exec.Cmd) func() {
+	t.Helper()
+	waiting, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		_ = waiting.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
+	return func() {
+		t.Helper()
+		if _, err := waiting.Write([]byte{1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -7,6 +7,18 @@
       "shards": 6,
       "rss_mib": 2304
     },
+    "tetra_language/compiler/internal/frontend": {
+      "rss_mib": 256
+    },
+    "tetra_language/tools/cmd/capture-task-evidence": {
+      "rss_mib": 128
+    },
+    "tetra_language/tools/cmd/validate-task-domain": {
+      "rss_mib": 128
+    },
+    "tetra_language/tools/cmd/verify-evidence-seal": {
+      "rss_mib": 128
+    },
     "tetra_language/compiler/tests/memory": {
       "shards": 12,
       "rss_mib": 384,

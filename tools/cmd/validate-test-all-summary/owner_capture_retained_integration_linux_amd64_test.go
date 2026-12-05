@@ -46,7 +46,8 @@ func TestOwnerCaptureSpoolToRetainedWrapperComparison(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out, diagnostic bytes.Buffer
-		if code := runTestAllCapture([]string{"terminal", report, key.ID, "0", logName}, &out, &diagnostic); code != 0 {
+		if code := runTestAllCapture([]string{"terminal", report, key.ID, "0", logName}, &out,
+			&diagnostic); code != 0 {
 			t.Fatalf("SWO-55 terminal writer exited %d: %s", code, &diagnostic)
 		}
 		args := []string{
@@ -65,7 +66,8 @@ func TestOwnerCaptureSpoolToRetainedWrapperComparison(t *testing.T) {
 		if err := json.Unmarshal(rawIndex, &index); err != nil || pin != providerWitnessDigest(rawIndex) {
 			t.Fatalf("owner seal did not emit the exact index digest: %q, %v", pin, err)
 		}
-		row := slices.IndexFunc(index.Units, func(row retainedIndexUnit) bool { return row.Family == "" && row.ID == key.ID })
+		row := slices.IndexFunc(index.Units,
+			func(row retainedIndexUnit) bool { return row.Family == "" && row.ID == key.ID })
 		nested := slices.IndexFunc(index.Units, func(row retainedIndexUnit) bool {
 			return row.Family == protectedV3Go.FamilyID && row.ID == protectedV3Go.ID
 		})
@@ -77,7 +79,8 @@ func TestOwnerCaptureSpoolToRetainedWrapperComparison(t *testing.T) {
 			index.Units[nested].Terminal != (retainedOriginalRef{Missing: "nested-original-not-supported"}) {
 			t.Fatalf("wrong sealed wrapper exit or nested availability: %+v, %+v", unit, index.Units[nested])
 		}
-		for name, ref := range map[string]retainedOriginalRef{terminalName: unit.Terminal, logName: *unit.Log} {
+		for name, ref := range map[string]retainedOriginalRef{terminalName: unit.Terminal,
+			logName: *unit.Log} {
 			original := readOwnerCaptureFixture(t, filepath.Join(report, name))
 			sum := providerWitnessDigest(original)
 			if ref != (retainedOriginalRef{Name: name, SHA256: sum, StoredAs: "sha256-" + sum}) ||
@@ -102,8 +105,10 @@ func TestOwnerCaptureSpoolToRetainedWrapperComparison(t *testing.T) {
 		}
 		t.Cleanup(func() { root.Close() })
 		return retainedWriterFixture{
-			arm: retainedOwnerShadowArm{Owner: root, Expected: arm.Expected, Witness: arm.Retained.Evidence.Witness,
-				Bundle: arm.Retained.Evidence.Bundle, CustodyStatement: statementBytes, CustodyAttestation: custody.bundle},
+			arm: retainedOwnerShadowArm{Owner: root, Expected: arm.Expected,
+				Witness: arm.Retained.Evidence.Witness,
+				Bundle:  arm.Retained.Evidence.Bundle, CustodyStatement: statementBytes,
+				CustodyAttestation: custody.bundle},
 			attestations: attestations,
 		}
 	}

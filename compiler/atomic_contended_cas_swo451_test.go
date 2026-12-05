@@ -17,7 +17,9 @@ func TestLocalLinuxX64AtomicContendedCAS(t *testing.T) {
 	}
 	const iterations = 128
 	got, err := runAtomicContendedCAS64(iterations)
-	t.Logf(`{"schema":"tetra.atomic-contended-cas.local.v1","test":%q,"target":"linux-x64","workers":%d,"iterations":%d,"expected":%d,"observed":%d}`,
+	t.Logf("{\"schema\":\"tetra.atomic-contended-cas.local.v1\",\"test\":%q,\"ta"+
+		"rget\":\"linux-x64\",\"workers\":%d,\"iterations\":%d,\"expected\":%"+
+		"d,\"observed\":%d}",
 		t.Name(), atomicContendedCASWorkers, iterations, atomicContendedCASWorkers*iterations, got)
 	if err != nil {
 		t.Fatal(err)

@@ -145,9 +145,10 @@ func TestRunSoakEnvironmentPresenceAndReceipt(t *testing.T) {
 		want string
 	}{
 		{"absent", nil, "light"},
-		{"empty", []string{soakTierVariable + "="}, ""},
+		{"empty", []string{soakTierVariable + "="}, "light"},
 		{"short", []string{soakTierVariable + "=short"}, "short"},
 		{"light", []string{soakTierVariable + "=light"}, "light"},
+		{"full", []string{soakTierVariable + "=full"}, "full"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := runEnvironment(tc.base)
@@ -353,6 +354,7 @@ func TestSoakBudgetChargesFormAndSetup(t *testing.T) {
 	test := selector.Test{Package: "./compiler/tests/memory", Name: "TestOne"}
 	for _, event := range []ledger.Event{
 		{Kind: "test_end", Test: test.ID(), Status: "passed", Seconds: 85},
+		{Kind: "test_end", Test: test.ID(), Status: "passed", Seconds: 85, SoakForm: "full"},
 		{Kind: "test_end", Test: test.ID(), Status: "passed", Seconds: 3, SoakForm: "light"},
 	} {
 		if err := ledger.RecordHistory(path, event); err != nil {
@@ -366,7 +368,8 @@ func TestSoakBudgetChargesFormAndSetup(t *testing.T) {
 	}{
 		{"light fits", "light", 50 * time.Second, false},
 		{"setup exceeds", "light", 45 * time.Second, true},
-		{"historical exceeds", "", 120 * time.Second, true},
+		{"empty is light", "", 50 * time.Second, false},
+		{"full exceeds", "full", 120 * time.Second, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(soakTierVariable, tc.tier)

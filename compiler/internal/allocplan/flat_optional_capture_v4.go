@@ -113,7 +113,8 @@ func (p *Plan) HasFlatOptionalCapturesV4() bool {
 	return p != nil && len(p.flatOptionalCapturesV4) != 0
 }
 
-func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram, prog *plir.Program) error {
+func (p *Plan) BindFlatOptionalCapturesV4(checked *semantics.CheckedProgram,
+	prog *plir.Program) error {
 	if p == nil || checked == nil || prog == nil {
 		return flatOptionalErrorV4("", "missing verified executable plan")
 	}

@@ -66,7 +66,7 @@ func TestExactPipelineKeepsNestedParentsAndUsesSpareCapacity(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("TETRA_MEMORY_SOAK_SLOTS", "")
 	t.Setenv("TETRA_MEMORY_SOAK_PIN", "1")
-	t.Setenv("TETRA_MEMORY_SOAK_TIER", "")
+	t.Setenv("TETRA_MEMORY_SOAK_TIER", "full")
 	root := t.TempDir()
 	t.Setenv("PIPELINE_FIXTURE", root)
 	fixtureFile(t, root, "go.mod", "module tetra_language/compiler\n\ngo 1.25.0\n")

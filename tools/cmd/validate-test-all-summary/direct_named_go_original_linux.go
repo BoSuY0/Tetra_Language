@@ -71,7 +71,8 @@ type directNamedGoScope struct {
 
 func (s directNamedGoScope) valid() bool {
 	pathLabel := func(value string) bool {
-		return len(value) <= 4096 && utf8.ValidString(value) && filepath.IsAbs(value) && filepath.Clean(value) == value &&
+		return len(value) <= 4096 && utf8.ValidString(value) && filepath.IsAbs(value) &&
+			filepath.Clean(value) == value &&
 			!strings.ContainsFunc(value, unicode.IsControl)
 	}
 	pkg, relative := strings.CutPrefix(s.Package, "./")
@@ -79,7 +80,8 @@ func (s directNamedGoScope) valid() bool {
 	return shadowAttemptID.MatchString(s.Attempt) && gitObjectID.MatchString(s.Candidate) &&
 		gitObjectID.MatchString(s.Tree) && len(s.Candidate) == len(s.Tree) &&
 		(s.Package == "." || (relative && goEventPackage(pkg) && !strings.ContainsRune(pkg, '@') &&
-			!strings.Contains(pkg, "...") && !strings.HasSuffix(pkg, ".go"))) && goEventPackage(s.ImportPath) &&
+			!strings.Contains(pkg, "...") && !strings.HasSuffix(pkg, ".go"))) && goEventPackage(
+		s.ImportPath) &&
 		len(s.Test) <= 128 && directNamedGoTestName.MatchString(s.Test) && s.Test != "TestMain" &&
 		s.SelectedTool.Bytes > 0 && s.SelectedTool.valid(64<<20) &&
 		pathLabel(s.Argv[0]) && s.Argv == [8]string{s.Argv[0], "test", "-json", "-count=1", "-p=1",
@@ -155,12 +157,14 @@ func directNamedGoEventFor(stdout []byte, importPath, test string) *directNamedG
 	}
 }
 
-func writeDirectNamedGoOriginal(parent *os.Root, scope directNamedGoScope, capture directNamedGoCapture) (
+func writeDirectNamedGoOriginal(parent *os.Root, scope directNamedGoScope,
+	capture directNamedGoCapture) (
 	directNamedGoPin, error,
 ) {
 	var unavailable directNamedGoPin
 	if !privateRetainedDirectory(parent) || !scope.valid() || !capture.Wait.valid() ||
-		!capture.StdoutComplete || !capture.StderrComplete || len(capture.Stdout) > directNamedGoStreamLimit ||
+		!capture.StdoutComplete || !capture.StderrComplete || len(capture.Stdout) >
+		directNamedGoStreamLimit ||
 		len(capture.Stderr) > directNamedGoStreamLimit || !directNamedGoStreamComplete(capture.Stdout) {
 		return unavailable, errors.New("direct named Go scope, wait or original bytes are unavailable")
 	}
@@ -199,7 +203,8 @@ func writeDirectNamedGoOriginal(parent *os.Root, scope directNamedGoScope, captu
 	for _, file := range []struct {
 		name string
 		data []byte
-	}{{directNamedGoStdoutName, capture.Stdout}, {directNamedGoStderrName, capture.Stderr}, {pending, raw}} {
+	}{{directNamedGoStdoutName, capture.Stdout}, {directNamedGoStderrName, capture.Stderr}, {
+		pending, raw}} {
 		f, err := root.OpenFile(file.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o400)
 		if err != nil {
 			return unavailable, err
@@ -233,7 +238,8 @@ func readDirectNamedGoOriginal(parent *os.Root, expected directNamedGoScope, pin
 	var unavailable directNamedGoReadback
 	if !privateRetainedDirectory(parent) || !expected.valid() || pin.Bytes == 0 ||
 		!pin.valid(directNamedGoReceiptLimit) {
-		return unavailable, errors.New("direct named Go requires private storage and separate scope and receipt pins")
+		return unavailable, errors.New(
+			"direct named Go requires private storage and separate scope and receipt pins")
 	}
 	root, err := openNestedDir(parent, directNamedGoDirectory)
 	if err != nil {
@@ -267,8 +273,10 @@ func readDirectNamedGoPinned(expected directNamedGoScope, pin directNamedGoPin,
 		return unavailable, errors.New("direct named Go receipt is unavailable")
 	}
 	canonical, err := json.Marshal(receipt)
-	if err != nil || !bytes.Equal(raw, append(canonical, '\n')) || receipt.Schema != directNamedGoSchema ||
-		receipt.Scope != expected || !receipt.Wait.valid() || !receipt.Stdout.valid(directNamedGoStreamLimit) ||
+	if err != nil || !bytes.Equal(raw, append(canonical, '\n')) || receipt.Schema !=
+		directNamedGoSchema ||
+		receipt.Scope != expected || !receipt.Wait.valid() || !receipt.Stdout.valid(
+		directNamedGoStreamLimit) ||
 		!receipt.Stderr.valid(directNamedGoStreamLimit) {
 		return unavailable, errors.New("direct named Go receipt does not match the exact wire or scope")
 	}
@@ -279,8 +287,10 @@ func readDirectNamedGoPinned(expected directNamedGoScope, pin directNamedGoPin,
 	}
 	named, recorded := directNamedGoEvent(stdout, expected), receipt.Terminal
 	if (named == nil) != (recorded == nil) || (named != nil &&
-		(named.Action != recorded.Action || named.Package != recorded.Package || named.Test != recorded.Test ||
-			named.Offset != recorded.Offset || named.Pin != recorded.Pin || !bytes.Equal(named.Raw, recorded.Raw))) {
+		(named.Action != recorded.Action || named.Package != recorded.Package || named.Test !=
+			recorded.Test ||
+			named.Offset != recorded.Offset || named.Pin != recorded.Pin || !bytes.Equal(named.Raw,
+			recorded.Raw))) {
 		return unavailable, errors.New("direct named Go terminal differs from its exact stdout span")
 	}
 	return directNamedGoReadback{Receipt: receipt, Stdout: stdout, Stderr: stderr}, nil

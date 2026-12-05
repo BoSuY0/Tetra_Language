@@ -57,6 +57,16 @@ func requireGlobalOwnedNativeReleaseV7(t *testing.T, path string, wantExit int,
 	if peakRSS != nil {
 		*peakRSS = max(*peakRSS, result.peakRSS)
 	}
+	result.requireBalanced(t, wantExit, wantBirths)
+	if peakRSS != nil {
+		t.Logf("exact native smaps peak Rss=%d Pss=%d KiB", *peakRSS, result.peakPSS)
+	}
+}
+
+func (result *globalNativeTraceResultV7) requireBalanced(t *testing.T, wantExit int,
+	wantBirths uint64,
+) {
+	t.Helper()
 	if result.exit != wantExit || len(result.out) != 0 || len(result.errorOut) != 0 {
 		t.Fatalf("global native result exit=%d stdout=%q stderr=%q, want exit=%d",
 			result.exit, result.out, result.errorOut, wantExit)
@@ -67,18 +77,16 @@ func requireGlobalOwnedNativeReleaseV7(t *testing.T, path string, wantExit int,
 	}
 	t.Logf("global provider births=%d releases=%d live_count=0 live_bytes=0 exit=%d",
 		result.last.births, result.last.releases, result.exit)
-	if peakRSS != nil {
-		t.Logf("exact native smaps peak Rss=%d Pss=%d KiB", *peakRSS, result.peakPSS)
-	}
 }
 
 // globalNativeTraceResultV7 is what one trace of one run observed.
 type globalNativeTraceResultV7 struct {
-	last             globalRootNativeSnapshotV7
-	seen             bool
-	exit             int
-	out, errorOut    []byte
-	peakRSS, peakPSS int64
+	last                          globalRootNativeSnapshotV7
+	seen                          bool
+	exit                          int
+	out, errorOut                 []byte
+	peakRSS, peakPSS, peakHugeKiB int64
+	rssSamples                    int
 }
 
 // balanced reports whether the run ended silently with the wanted exit status
@@ -206,6 +214,8 @@ func (trace *globalNativeTraceStateV7) sampleRSS() {
 		next := trace.resident.snapshot(trace.t, trace.pid)
 		trace.result.peakRSS = max(trace.result.peakRSS, next.RSS)
 		trace.result.peakPSS = max(trace.result.peakPSS, next.PSS)
+		trace.result.peakHugeKiB = max(trace.result.peakHugeKiB, next.AnonHuge)
+		trace.result.rssSamples++
 	}
 }
 
@@ -306,6 +316,17 @@ func globalNativeRootCounterOffsetV7(id runtimeabi.MemoryTelemetryV4CounterID) i
 // and reads the counters at each stop.
 func globalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool) globalNativeTraceResultV7 {
 	t.Helper()
+	return runGlobalNativeSyscallTraceV7(t, path, wantRSS, nil)
+}
+
+type globalNativeCombinedTraceV7 struct {
+	island *islandTraceStateV2
+}
+
+func runGlobalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool,
+	combined *globalNativeCombinedTraceV7,
+) globalNativeTraceResultV7 {
+	t.Helper()
 	child, err := startGlobalNativeTraceV7(t, path)
 	if err != nil {
 		t.Fatal(err)
@@ -357,6 +378,19 @@ func globalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool) globalN
 			var regs syscall.PtraceRegs
 			if err := syscall.PtraceGetRegs(pid, &regs); err != nil {
 				t.Fatalf("global trace registers: %v", err)
+			}
+			if combined != nil {
+				// A release fixture is one image on one thread. Reject a
+				// change of topology before there is any unobserved execution.
+				switch regs.Orig_rax {
+				case syscall.SYS_EXECVE, syscall.SYS_CLONE, syscall.SYS_FORK,
+					syscall.SYS_VFORK, 322, 435: // execveat, clone3
+					t.Fatalf("combined release and RSS trace cannot follow syscall %d",
+						regs.Orig_rax)
+				}
+				if combined.island != nil {
+					combined.island.observe(t, pid, regs)
+				}
 			}
 			trace.sampleSyscallRSS(regs, false)
 		}

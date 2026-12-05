@@ -60,11 +60,15 @@ func newTestFixture() edgeFixture {
 	const root, pkg, dependency = "/subject", "example.test/source/pkg", "math/rand"
 	const goRoot = "/toolchain"
 	variant := pkg + " [" + pkg + ".test]"
-	module := map[string]any{"Path": "example.test/source", "Main": true, "Dir": root, "GoMod": root + "/go.mod"}
+	module := map[string]any{"Path": "example.test/source", "Main": true, "Dir": root,
+		"GoMod": root + "/go.mod"}
 	owner := map[string]any{"ImportPath": pkg, "Dir": root + "/pkg", "Module": module,
-		"GoFiles": []string{"pkg.go"}, "TestGoFiles": []string{"pkg_test.go"}, "TestImports": []string{dependency}}
-	compiled := map[string]any{"ImportPath": variant, "ForTest": pkg, "Dir": root + "/pkg", "Module": module,
-		"GoFiles": []string{"pkg.go", "pkg_test.go"}, "Imports": []string{dependency}, "Deps": []string{dependency}}
+		"GoFiles": []string{"pkg.go"}, "TestGoFiles": []string{"pkg_test.go"}, "TestImports": []string{
+			dependency}}
+	compiled := map[string]any{"ImportPath": variant, "ForTest": pkg, "Dir": root + "/pkg",
+		"Module":  module,
+		"GoFiles": []string{"pkg.go", "pkg_test.go"}, "Imports": []string{dependency},
+		"Deps": []string{dependency}}
 	main := map[string]any{"ImportPath": pkg + ".test", "Dir": root + "/pkg", "Module": module,
 		"Imports": []string{variant}, "Deps": []string{variant, dependency}}
 	resolved := map[string]any{"ImportPath": dependency, "Dir": goRoot + "/src/" + dependency,
@@ -76,7 +80,8 @@ func newTestFixture() edgeFixture {
 		}
 	}
 	capture := Evidence{
-		Argv: []byte(goRoot + "/bin/go\nlist\n-mod=readonly\n-deps\n-test\n" + listingFields + "\n./pkg\n"),
+		Argv: []byte(goRoot + "/bin/go\nlist\n-mod=readonly\n-deps\n-test\n" + listingFields +
+			"\n./pkg\n"),
 		Settings: []byte("GOROOT=" + goRoot + "\nGOOS=linux\nGOARCH=amd64\nGOAMD64=v1\nCGO_ENABLED=0\n" +
 			"GOWORK=off\nGOTOOLCHAIN=local\nGOENV=off\nGOPROXY=off\nGOSUMDB=off\nGOVCS=*:off\n" +
 			"GOFLAGS=-mod=readonly\nGOEXPERIMENT=nodwarf5\n"),
@@ -84,8 +89,10 @@ func newTestFixture() edgeFixture {
 	}
 	oid := strings.Repeat("a", 40)
 	data, err := json.Marshal(scope{
-		SubjectCommit: oid, SubjectTree: oid, TestSourceBlob: oid, Module: "example.test/source", ModuleDir: root,
-		Target: "./pkg", TestFile: "pkg_test.go", Dependency: dependency, GoRoot: goRoot, ArgvSHA256: hash(capture.Argv),
+		SubjectCommit: oid, SubjectTree: oid, TestSourceBlob: oid, Module: "example.test/source",
+		ModuleDir: root,
+		Target:    "./pkg", TestFile: "pkg_test.go", Dependency: dependency, GoRoot: goRoot,
+		ArgvSHA256:     hash(capture.Argv),
 		SettingsSHA256: hash(capture.Settings), StdoutSHA256: hash(capture.Stdout),
 	})
 	if err != nil {

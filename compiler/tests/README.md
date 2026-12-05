@@ -33,6 +33,8 @@ Verification: `cd compiler && go test ./... -count=1`.
   package-private compiler entry points from the root actor suite.
 - `atomic_suite_test.go`: target atomic stress suite aggregation covers
   package-private stress iteration and check helpers.
+- `atomic_contended_cas_swo451_test.go`: runs the package-private native CAS
+  test with the stock iteration count.
 - `atomic_target_diagnostics_test.go`: target-specific atomic lowering
   diagnostics exercise package-private IR target classification and build
   helpers.
@@ -49,6 +51,10 @@ Verification: `cd compiler && go test ./... -count=1`.
   the root compiler suite but still exercises package-private helpers.
 - `compiler_incremental_session_test.go`: Surface 2 incremental-session tests
   exercise package-private compiler session state and invalidation helpers.
+- `compiler_operation_gate_test.go`: checks admission and release for
+  package-private compiler evidence entry points.
+- `compiler_operation_test.go`: starts a package-private compiler operation
+  for evidence tests and checks any release error during cleanup.
 - `compiler_release_tree_shake_test.go`: release tree-shaking coverage inspects
   package-private reachability and emitted-object state.
 - `compiler_runtime_object_security_test.go`: runtime-object tamper rejection

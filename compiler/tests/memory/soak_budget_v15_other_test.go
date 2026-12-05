@@ -14,3 +14,5 @@ func soakSlotCPUsV15(count int) []int {
 func pinSoakThreadV15(int) func() bool { return func() bool { return true } }
 
 func currentSoakThreadCPUsV15() []int { return nil }
+
+func soakMemAvailableV15() uint64 { return 0 }

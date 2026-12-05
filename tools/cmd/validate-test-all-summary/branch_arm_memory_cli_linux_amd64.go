@@ -26,7 +26,8 @@ func runBranchArmMemoryOriginal(args []string, out, diagnostic io.Writer) int {
 		fmt.Fprintln(out, "  case, caller_attempt_id, observed_soak_tier, observer, configured_rounds,")
 		fmt.Fprintln(out, "  generated_source_sha256, selected_subject_name, selected_path_sha256,")
 		fmt.Fprintln(out, "  receipt_size, receipt_sha256")
-		fmt.Fprintln(out, "Success verifies receipt bytes and scope only; it does not report a test verdict.")
+		fmt.Fprintln(out,
+			"Success verifies receipt bytes and scope only; it does not report a test verdict.")
 		return 0
 	}
 
@@ -49,7 +50,8 @@ func runBranchArmMemoryOriginal(args []string, out, diagnostic io.Writer) int {
 	pin := options["expectation-sha256"]
 	expected, ok := readBranchArmMemoryExpectation(options["expectation"], pin)
 	if !ok {
-		fmt.Fprintln(diagnostic, "Memory original unavailable: independent expectation is absent or invalid")
+		fmt.Fprintln(diagnostic,
+			"Memory original unavailable: independent expectation is absent or invalid")
 		return 2
 	}
 	observation, err := readBranchArmMemoryOriginal(options["receipt"], expected)
@@ -122,7 +124,8 @@ func readBranchArmMemoryExpectation(path, pin string) (branchArmMemoryExpectatio
 	}
 	for _, field := range fields {
 		value := values[field.name]
-		if len(value) == 0 || bytes.Equal(value, []byte("null")) || json.Unmarshal(value, field.into) != nil {
+		if len(value) == 0 || bytes.Equal(value, []byte("null")) ||
+			strictjson.Decode(value, field.into, limits) != nil {
 			return empty, false
 		}
 	}

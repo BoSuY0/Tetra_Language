@@ -72,6 +72,16 @@ func (r *RequestLease) Close() error {
 	return nil
 }
 
+// HasOtherRealRequest reports whether another owner might share this job.
+func (e *Executor) HasOtherRealRequest(id string) (bool, error) {
+	lock, err := lockState(e.cfg.StateDir)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	return e.hasRealRequests(id)
+}
+
 // RealRequestSignal is armed before it inspects the queue. It closes when a
 // real request appears or notification becomes uncertain. False positives only
 // abandon optional work.

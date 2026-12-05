@@ -151,7 +151,8 @@ func TestSealedQuickIdentityReusesCapturedCandidates(t *testing.T) {
 	}
 }
 
-func TestBtrfsCaptureLevels(t *testing.T) {
+func btrfsCaptureFixture(t *testing.T) (area, root, tree string) {
+	t.Helper()
 	base := os.Getenv("TETRA_VERIFY_SLOT_TEST_DIR")
 	if base == "" {
 		t.Skip("set TETRA_VERIFY_SLOT_TEST_DIR to an isolated Btrfs test directory")
@@ -172,7 +173,7 @@ func TestBtrfsCaptureLevels(t *testing.T) {
 	if err != nil || !safe(rel) {
 		t.Fatal("Btrfs test directory must be inside the checkout cache")
 	}
-	area, err := os.MkdirTemp(base, "slot-test-")
+	area, err = os.MkdirTemp(base, "slot-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,11 +182,15 @@ func TestBtrfsCaptureLevels(t *testing.T) {
 			t.Errorf("remove fixture: %v", err)
 		}
 	})
-	root := filepath.Join(area, "source")
+	root = filepath.Join(area, "source")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	wantTree := gitFixture(t, root)
+	return area, root, gitFixture(t, root)
+}
+
+func TestBtrfsCaptureLevels(t *testing.T) {
+	area, root, wantTree := btrfsCaptureFixture(t)
 	for _, level := range []Level{Quick, Full} {
 		t.Run(string(level), func(t *testing.T) {
 			dest := filepath.Join(area, string(level))
@@ -215,5 +220,93 @@ func TestBtrfsCaptureLevels(t *testing.T) {
 				t.Fatalf("slot accepted a write: %v", err)
 			}
 		})
+	}
+}
+
+func TestQuickSourceBaseReusesOnlyUnchangedRawFiles(t *testing.T) {
+	area, root, _ := btrfsCaptureFixture(t)
+	ctx := WithQuickSourceBase(t.Context())
+	write := func(path, value string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".git/info/exclude", ".cache/\n")
+	write(".cache/.ignore", "scratch input")
+	if err := os.Mkdir(filepath.Join(root, ".cache/verify"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := Manifest{Scratch: []string{".cache"}, WritableInputExceptions: []string{".cache/.ignore"},
+		IgnoredInputs: []string{".cache/.ignore"},
+		Seeds:         []Seed{{Path: "seed.txt", Contents: "seed inputs", Mode: 0o600}}}
+	verifyCapture := func(name string, copies int, want map[string]string) {
+		t.Helper()
+		dest := filepath.Join(area, name)
+		img, err := Capture(ctx, root, dest, m, nil, Quick)
+		if img.Created {
+			t.Cleanup(func() {
+				if err := Cleanup(context.Background(), dest, m.Scratch); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		if err != nil || !img.Sealed {
+			t.Fatalf("capture %s: %v", name, err)
+		}
+		count := -1
+		for _, p := range img.Phases {
+			if p.Name == "clone" {
+				count = p.Count
+			}
+		}
+		if count != copies {
+			t.Fatalf("%s copied %d files; want %d", name, count, copies)
+		}
+		for path, value := range want {
+			if raw, err := os.ReadFile(filepath.Join(dest, path)); err != nil || string(raw) != value {
+				t.Fatalf("%s/%s has %q, %v; want %q", name, path, raw, err, value)
+			}
+		}
+	}
+	base := filepath.Join(root, ".cache/verify/quick-source-base/image")
+	t.Cleanup(func() {
+		if _, err := os.Lstat(base); os.IsNotExist(err) {
+			return
+		}
+		if err := Cleanup(context.Background(), base, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	verifyCapture("first", 2, map[string]string{"tracked.txt": "first", "seed.txt": "seed inputs"})
+	for _, path := range []string{".git", "seed.txt", ".cache/.ignore"} {
+		if _, err := os.Lstat(filepath.Join(base, path)); !os.IsNotExist(err) {
+			t.Fatalf("raw source snapshot has %s: %v", path, err)
+		}
+	}
+	verifyCapture("repeated", 1, map[string]string{"tracked.txt": "first"})
+	write("tracked.txt", "after")
+	write("untracked.txt", "new")
+	write(".cache/.ignore", "new scratch input")
+	want := map[string]string{"tracked.txt": "after", "untracked.txt": "new",
+		".cache/.ignore": "new scratch input"}
+	verifyCapture("overlay", 3, want)
+	if err := btrfs(ctx, "property", "set", "-ts", base, "ro", "false"); err != nil {
+		t.Fatal(err)
+	}
+	extra := filepath.Join(base, "unlisted")
+	if err := os.WriteFile(extra, []byte("changed base"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := btrfs(ctx, "property", "set", "-ts", base, "ro", "true"); err != nil {
+		t.Fatal(err)
+	}
+	verifyCapture("fallback", 0, want)
+	if _, err := os.Lstat(filepath.Join(area, "fallback", "unlisted")); !os.IsNotExist(err) {
+		t.Fatalf("fell back to a modified snapshot: %v", err)
 	}
 }

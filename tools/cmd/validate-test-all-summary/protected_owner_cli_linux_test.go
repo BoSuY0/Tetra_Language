@@ -21,14 +21,16 @@ func TestProtectedOwnerCommandDispatchRefusesMissingPin(t *testing.T) {
 		main()
 		t.Fatal("validator dispatcher returned instead of exiting")
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestProtectedOwnerCommandDispatchRefusesMissingPin$", "--",
+	cmd := exec.Command(os.Args[0],
+		"-test.run=^TestProtectedOwnerCommandDispatchRefusesMissingPin$", "--",
 		"compare-protected", "--policy-root", t.TempDir())
 	raw, err := cmd.Output()
 	var exit *exec.ExitError
 	var result protectedOwnerCommandReport
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 || json.Unmarshal(raw, &result) != nil ||
 		result.Schema != protectedOwnerReportSchema || result.PolicySHA256 != "" ||
-		result.Comparison.Status != "incomplete" || !strings.Contains(result.Comparison.ComparisonGap, "independent") {
+		result.Comparison.Status != "incomplete" || !strings.Contains(result.Comparison.ComparisonGap,
+		"independent") {
 		t.Fatalf("validator dispatch did not fail closed without independent policy: %v %s", err, raw)
 	}
 }
@@ -48,7 +50,8 @@ func protectedCommandFixture(t *testing.T) ownerCommandFixture {
 		}
 		return dir
 	}
-	left := makeRetainedWriterFixture(t, newProtectedV3Fixture(t, "canonical"), retainedFixtureOptions{primary: true})
+	left := makeRetainedWriterFixture(t, newProtectedV3Fixture(t, "canonical"),
+		retainedFixtureOptions{primary: true})
 	right := makeRetainedWriterFixture(t, shadowPairCandidateFixture(t), retainedFixtureOptions{})
 	root := owner()
 	put := func(directory, name string, raw []byte) {
@@ -67,13 +70,17 @@ func protectedCommandFixture(t *testing.T) ownerCommandFixture {
 			Identity: protectedV3WireIdentity{
 				RepositoryID: id.RepositoryID, RunID: id.RunID, RunAttempt: id.RunAttempt, JobID: id.JobID,
 				ObserverSHA: id.ObserverSHA, CandidateSHA: id.CandidateSHA, CandidateTree: id.CandidateTree,
-				BaseSHA: id.BaseSHA, AttemptID: id.AttemptID, Profile: id.Profile, Mode: id.Mode, Target: id.Target,
-				PlanSHA256: id.PlanSHA256, ContractSHA256: id.ContractSHA256, EnvironmentSHA256: id.EnvironmentSHA256,
+				BaseSHA: id.BaseSHA, AttemptID: id.AttemptID, Profile: id.Profile, Mode: id.Mode,
+				Target:     id.Target,
+				PlanSHA256: id.PlanSHA256, ContractSHA256: id.ContractSHA256,
+				EnvironmentSHA256: id.EnvironmentSHA256,
 			},
 			Projection: p.Projection, StartMS: p.StartMS, CutoffMS: p.CutoffMS,
 			Observer: protectedOwnerWorkflow{
-				SourceRepositoryURI: observer.SourceRepositoryURI, SourceRef: observer.SourceRef, SourceSHA: observer.SourceSHA,
-				SourceWorkflowURI: r.arm.Expected.SourceWorkflowURI, SourceWorkflowSHA: r.arm.Expected.SourceWorkflowSHA,
+				SourceRepositoryURI: observer.SourceRepositoryURI, SourceRef: observer.SourceRef,
+				SourceSHA:         observer.SourceSHA,
+				SourceWorkflowURI: r.arm.Expected.SourceWorkflowURI,
+				SourceWorkflowSHA: r.arm.Expected.SourceWorkflowSHA,
 				SignerWorkflowURI: observer.SignerWorkflowURI, SignerWorkflowSHA: observer.SignerWorkflowSHA,
 			},
 			Custodian: protectedOwnerCustodian{
@@ -82,14 +89,17 @@ func protectedCommandFixture(t *testing.T) ownerCommandFixture {
 					SourceWorkflowURI: c.SourceWorkflowURI, SourceWorkflowSHA: c.SourceWorkflowSHA,
 					SignerWorkflowURI: c.SignerWorkflowURI, SignerWorkflowSHA: c.SignerWorkflowSHA,
 				},
-				RepositoryID: c.RepositoryID, RunID: c.RunID, RunAttempt: c.RunAttempt, StartMS: c.StartMS, CutoffMS: c.CutoffMS,
+				RepositoryID: c.RepositoryID, RunID: c.RunID, RunAttempt: c.RunAttempt, StartMS: c.StartMS,
+				CutoffMS: c.CutoffMS,
 			},
-			Scope: protectedOwnerScope{ApprovedCommit: p.Scope.ApprovedCommit, ApprovedTree: p.Scope.ApprovedTree,
-				Complete: p.Scope.Complete, Units: make([]protectedOwnerUnit, 0, len(p.Scope.Units))},
+			Scope: protectedOwnerScope{ApprovedCommit: p.Scope.ApprovedCommit,
+				ApprovedTree: p.Scope.ApprovedTree,
+				Complete:     p.Scope.Complete, Units: make([]protectedOwnerUnit, 0, len(p.Scope.Units))},
 		}
 		for key, unit := range p.Scope.Units {
 			cfg.Scope.Units = append(cfg.Scope.Units, protectedOwnerUnit{
-				FamilyID: key.FamilyID, ID: key.ID, InputSHA256: unit.InputSHA256, InvocationSHA256: unit.InvocationSHA256,
+				FamilyID: key.FamilyID, ID: key.ID, InputSHA256: unit.InputSHA256,
+				InvocationSHA256:    unit.InvocationSHA256,
 				ApplicabilitySHA256: unit.ApplicabilitySHA256, ExceptionSHA256: unit.ExceptionSHA256,
 			})
 		}
@@ -131,8 +141,10 @@ func TestProtectedOwnerCommandLoadsScopedComparisonAndFailsClosed(t *testing.T) 
 	f := protectedCommandFixture(t)
 	selected := append(slices.Clone(f.left.attestations), f.right.attestations...)
 	calls := 0
-	compare := func(ctx context.Context, pins protectedV3ShadowRolePins, left, right retainedOwnerShadowArm,
-		verifier githubCLIAttestationVerifier, validate func(protectedV3Key, protectedV3Fact, []byte) error,
+	compare := func(ctx context.Context, pins protectedV3ShadowRolePins, left,
+		right retainedOwnerShadowArm,
+		verifier githubCLIAttestationVerifier, validate func(protectedV3Key, protectedV3Fact,
+			[]byte) error,
 	) protectedV3ShadowReport {
 		calls++
 		if pins.Current.Identity != f.left.arm.Expected.Plan.Identity ||
@@ -140,7 +152,8 @@ func TestProtectedOwnerCommandLoadsScopedComparisonAndFailsClosed(t *testing.T) 
 			verifier.Scratch != f.policy.Verifier.ScratchRoot {
 			t.Fatal("wrong independent role pins or verifier inputs")
 		}
-		return verifyOwnerRetainedPair(ctx, pins, left, right, func(a, b githubShadowCustodyArm) protectedV3ShadowReport {
+		return verifyOwnerRetainedPair(ctx, pins, left, right, func(a,
+			b githubShadowCustodyArm) protectedV3ShadowReport {
 			return verifyRetainedGitHubShadowPairWithAttester(ctx, pins, a, b, selected, validate)
 		})
 	}
@@ -149,7 +162,8 @@ func TestProtectedOwnerCommandLoadsScopedComparisonAndFailsClosed(t *testing.T) 
 		var out, diagnostic bytes.Buffer
 		rc := runProtectedOwnerCommand(args, &out, &diagnostic, compare)
 		var r protectedOwnerCommandReport
-		if rc != want || json.Unmarshal(out.Bytes(), &r) != nil || r.Schema != protectedOwnerReportSchema {
+		if rc != want || json.Unmarshal(out.Bytes(), &r) != nil || r.Schema !=
+			protectedOwnerReportSchema {
 			t.Fatalf("unexpected command result: exit %d stdout %s stderr %s", rc, &out, &diagnostic)
 		}
 		return r
@@ -163,12 +177,14 @@ func TestProtectedOwnerCommandLoadsScopedComparisonAndFailsClosed(t *testing.T) 
 		!r.Comparison.Candidate.WitnessVerified || len(r.Comparison.Candidate.Passed) != 0 {
 		t.Fatalf("scoped owner observation did not preserve failure or overclaimed log proof: %+v", r)
 	}
-	if err := os.Remove(filepath.Join(filepath.Dir(f.right.index), "custody.bundle.json")); err != nil {
+	if err := os.Remove(filepath.Join(filepath.Dir(f.right.index), "custody.bundle.json")); err !=
+		nil {
 		t.Fatal(err)
 	}
 	r = read(args, 1, compare)
 	if calls != 2 || r.Comparison.Candidate.WitnessVerified || r.Comparison.Status != "failed" ||
-		!slices.Contains(r.Comparison.Candidate.Gaps, "retained custody.bundle.json is absent or unavailable") {
+		!slices.Contains(r.Comparison.Candidate.Gaps,
+			"retained custody.bundle.json is absent or unavailable") {
 		t.Fatalf("lost peer evidence rewrote verified failure: %+v", r)
 	}
 	if err := os.Remove(filepath.Join(filepath.Dir(f.left.index), "custody.bundle.json")); err != nil {
@@ -177,7 +193,8 @@ func TestProtectedOwnerCommandLoadsScopedComparisonAndFailsClosed(t *testing.T) 
 	r = read(args, 2, verifyOwnerRetainedGitHubShadowPair)
 	if r.Comparison.Current.WitnessVerified || r.Comparison.Candidate.WitnessVerified ||
 		r.Comparison.Status != "incomplete" ||
-		!slices.Contains(r.Comparison.Current.Gaps, "retained custody.bundle.json is absent or unavailable") {
+		!slices.Contains(r.Comparison.Current.Gaps,
+			"retained custody.bundle.json is absent or unavailable") {
 		t.Fatalf("the concrete path did not hold without custody inputs: %+v", r)
 	}
 
@@ -189,26 +206,33 @@ func TestProtectedOwnerCommandLoadsScopedComparisonAndFailsClosed(t *testing.T) 
 	if err := os.Remove(filepath.Join(f.root, "gh")); err != nil {
 		t.Fatal(err)
 	}
-	if r := read(args, 2, compare); !strings.Contains(r.Comparison.ComparisonGap, "offline verifier bytes") || calls != 2 {
+	if r := read(args, 2, compare); !strings.Contains(r.Comparison.ComparisonGap,
+		"offline verifier bytes") || calls != 2 {
 		t.Fatalf("unavailable pinned verifier reached evidence: %+v", r)
 	}
 	f.policy.Candidate.OwnerRoot = f.policy.Current.OwnerRoot
-	if r := read(f.args(t), 2, compare); !strings.Contains(r.Comparison.ComparisonGap, "disjoint") || calls != 2 {
+	if r := read(f.args(t), 2, compare); !strings.Contains(r.Comparison.ComparisonGap,
+		"disjoint") || calls != 2 {
 		t.Fatalf("overlapping owner scopes reached evidence: %+v", r)
 	}
 }
 
 func TestProtectedOwnerCommandValidatesOnlySupportedSmokeProof(t *testing.T) {
 	key := protectedV3Key{ID: "host smoke linux-x64"}
-	fact := protectedV3Fact{Artifact: "host-smoke.json", Target: "linux-x64", Mode: "run", Outcome: "passed"}
-	valid := []byte(`{"target":"linux-x64","host":"linux-x64","cases":[{"name":"hello","pass":true,"ran":true,"actual_exit":0}]}`)
+	fact := protectedV3Fact{Artifact: "host-smoke.json", Target: "linux-x64", Mode: "run",
+		Outcome: "passed"}
+	valid := []byte(
+		"{\"target\":\"linux-x64\",\"host\":\"linux-x64\",\"cases\":[{\"name" +
+			"\":\"hello\",\"pass\":true,\"ran\":true,\"actual_exit\":0}]}")
 	if err := validateProtectedOwnerArtifact(key, fact, valid); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateProtectedOwnerArtifact(protectedV3Key{ID: "bootstrap"}, fact, valid); err == nil {
+	if err := validateProtectedOwnerArtifact(protectedV3Key{ID: "bootstrap"}, fact, valid); err ==
+		nil {
 		t.Fatal("smoke bytes qualified as an unrelated wrapper log")
 	}
-	if err := validateProtectedOwnerArtifact(key, fact, []byte(`{"target":"linux-x64","host":"linux-x64","cases":[{"ran":true}]}`)); err == nil {
+	if err := validateProtectedOwnerArtifact(key, fact, []byte(
+		`{"target":"linux-x64","host":"linux-x64","cases":[{"ran":true}]}`)); err == nil {
 		t.Fatal("structurally bound smoke bytes substituted for approved case outcomes")
 	}
 }

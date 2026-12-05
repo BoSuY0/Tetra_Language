@@ -157,7 +157,8 @@ func scanCanonicalGoStream(input io.Reader) (canonicalGoFacts, string, bool) {
 
 func (facts canonicalGoFacts) observe(raw []byte, identities *int, offset int64) bool {
 	var event map[string]json.RawMessage
-	if strictjson.DecodeExtensible(raw, &event, strictjson.DefaultLimits()) != nil {
+	limits := strictjson.DefaultLimits()
+	if strictjson.DecodeExtensible(raw, &event, limits) != nil {
 		return false
 	}
 	values := map[string]string{}
@@ -165,7 +166,7 @@ func (facts canonicalGoFacts) observe(raw []byte, identities *int, offset int64)
 		switch key {
 		case "Action", "Package", "Test", "Output", "ImportPath":
 			var value string
-			if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &value) != nil {
+			if len(raw) == 0 || raw[0] != '"' || strictjson.Decode(raw, &value, limits) != nil {
 				return false
 			}
 			values[key] = value

@@ -17,7 +17,8 @@ import (
 func TestTestAllOwnerGoSealSelection(t *testing.T) {
 	control := t.TempDir()
 	producer := filepath.Join(control, "observe-test-all")
-	build := exec.Command("go", "build", "-p=1", "-buildvcs=false", "-o", producer, "./tools/cmd/validate-test-all-summary")
+	build := exec.Command("go", "build", "-p=1", "-buildvcs=false", "-o", producer,
+		"./tools/cmd/validate-test-all-summary")
 	build.Dir = repoRoot(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build original capture and sealer: %v\n%s", err, out)
@@ -26,7 +27,8 @@ func TestTestAllOwnerGoSealSelection(t *testing.T) {
 	captureFixtureWrite(t, helper, shellScript(
 		"#!/usr/bin/env bash", "set -euo pipefail",
 		`if [[ "$1 $2" == "capture-test-all seal-originals" ]]; then`,
-		`  [[ "$3" == --closed-report && -s "$4/summary.toon" && -s "$4/shadow-capture/canonical-go-observation.json" ]]`,
+		"  [[ \"$3\" == --closed-report && -s \"$4/summary.toon\" && -s "+
+			"\"$4/shadow-capture/canonical-go-observation.json\" ]]",
 		`  [[ ! -v TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS ]]`,
 		`  printf '%s\n' "${!#}" >"$TETRA_FIXTURE_OWNER_SEAL_ARG"`,
 		`fi`,
@@ -43,11 +45,14 @@ func TestTestAllOwnerGoSealSelection(t *testing.T) {
 				}
 			}
 			start := `if [[ "${1-} ${2-} ${3-}" == "test -json ./..." ]]; then`
-			check := start + "\n" + `  [[ ! -v TETRA_TEST_ALL_CAPTURE_OWNER_ROOT && ! -v TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS ]]`
+			check := start + "\n" +
+				"  [[ ! -v TETRA_TEST_ALL_CAPTURE_OWNER_ROOT && ! -v " +
+				"TETRA_TEST_ALL_CAPTURE_OWNER_CANONICAL_GO_ORIGINALS ]]"
 			if scenario != "v1-with-raw" {
 				check += "\n" + `  [[ ! -v TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS ]]`
 			}
-			captureFixtureWrite(t, bin, []byte(strings.Replace(canonicalGoFixtureShell, start, check, 1)), 0o755)
+			captureFixtureWrite(t, bin, []byte(strings.Replace(canonicalGoFixtureShell, start, check, 1)),
+				0o755)
 			plan := nestedFixturePlan(t, root)
 			family := goCaptureFixtureFamily(t)
 			plan.NestedInventory.Families = append(plan.NestedInventory.Families[:2], family)
@@ -109,7 +114,8 @@ func TestTestAllOwnerGoSealSelection(t *testing.T) {
 			indexDir := filepath.Join(owner, plan.AttemptID)
 			indexFile := filepath.Join(indexDir, "final-index.json")
 			if scenario == "off" {
-				for _, name := range []string{call, indexFile, filepath.Join(report, "shadow-capture/canonical-go-stdout.jsonl")} {
+				for _, name := range []string{call, indexFile, filepath.Join(report,
+					"shadow-capture/canonical-go-stdout.jsonl")} {
 					if _, err := os.Stat(name); !os.IsNotExist(err) {
 						t.Fatalf("off produced an owner call or raw retention: %v", err)
 					}
@@ -135,7 +141,8 @@ func TestTestAllOwnerGoSealSelection(t *testing.T) {
 	}
 }
 
-func checkOwnerGoSealIndex(t *testing.T, indexDir, report, indexFile, scenario, schema string, raw []byte) {
+func checkOwnerGoSealIndex(t *testing.T, indexDir, report, indexFile, scenario, schema string,
+	raw []byte) {
 	t.Helper()
 	type ref struct {
 		Name    string `json:"name"`
@@ -169,7 +176,8 @@ func checkOwnerGoSealIndex(t *testing.T, indexDir, report, indexFile, scenario, 
 		t.Fatal("owner seal changed the sticky primary")
 	}
 	if scenario == "v1-with-raw" {
-		if index.CanonicalGo != nil || !bytes.Equal(raw, captureFixtureRead(t, filepath.Join(report, "shadow-capture/canonical-go-stdout.jsonl"))) {
+		if index.CanonicalGo != nil || !bytes.Equal(raw, captureFixtureRead(t, filepath.Join(report,
+			"shadow-capture/canonical-go-stdout.jsonl"))) {
 			t.Fatal("existing raw producer opt-in incorrectly selected v2")
 		}
 	} else if index.CanonicalGo == nil {
@@ -184,7 +192,8 @@ func checkOwnerGoSealIndex(t *testing.T, indexDir, report, indexFile, scenario, 
 	}
 	found := false
 	for _, row := range index.Units {
-		if row.Family != "canonical.go" || (row.ID != canonicalGoFixtureCase && row.ID != canonicalGoFixtureCase+"Missing") {
+		if row.Family != "canonical.go" || (row.ID != canonicalGoFixtureCase && row.ID !=
+			canonicalGoFixtureCase+"Missing") {
 			continue
 		}
 		if row.Exit != nil {
@@ -200,8 +209,10 @@ func checkOwnerGoSealIndex(t *testing.T, indexDir, report, indexFile, scenario, 
 			continue
 		}
 		line := bytes.SplitAfter(raw, []byte{'\n'})[2]
-		name := fmt.Sprintf("shadow-capture/canonical-go-terminals/%x.jsonl", sha256.Sum256([]byte("canonical.go\x00"+row.ID)))
-		if row.Action != "fail" || row.Terminal.Name != name || row.Terminal.SHA != fmt.Sprintf("%x", sha256.Sum256(line)) ||
+		name := fmt.Sprintf("shadow-capture/canonical-go-terminals/%x.jsonl", sha256.Sum256([]byte(
+			"canonical.go\x00"+row.ID)))
+		if row.Action != "fail" || row.Terminal.Name != name || row.Terminal.SHA != fmt.Sprintf("%x",
+			sha256.Sum256(line)) ||
 			!bytes.Equal(line, captureFixtureRead(t, filepath.Join(indexDir, row.Terminal.File))) {
 			t.Fatalf("v2 named terminal differs from the original JSON line: %+v", row)
 		}

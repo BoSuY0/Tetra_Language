@@ -22,6 +22,9 @@ var reviewedLedgerGuards = map[string][]reviewedLedgerGuard{
 			"48f1d1518c373baa73ae4d92262546156fcba195e37212d716559ee928513763", true},
 		{"IncrementalBuildSession.BuildFileWithStatsOpt",
 			"0fd1cfd3d0a09c5329d15ae728362fea2c2577823fb32bc9aef1f8a149f8bb18", false},
+		// The incremental operation moved the same guard into this method.
+		{"compilerOperation.buildIncremental",
+			"0fd1cfd3d0a09c5329d15ae728362fea2c2577823fb32bc9aef1f8a149f8bb18", false},
 	},
 }
 

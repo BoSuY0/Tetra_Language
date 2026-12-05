@@ -85,7 +85,10 @@ func (s archivedWorkflowScope) valid() bool {
 		"LC_ALL": "C", "TZ": "UTC",
 	}
 	return s.Role == "local-advisory-named-go-with-candidate-file-proxy" &&
-		s.StorageLimit == "SWO-411 .valid requires GOPROXY=off and fixed eight argv strings; this file-only proxy and explicit buildvcs/readonly profile do not fit unchanged" &&
+		s.StorageLimit ==
+			"SWO-411 .valid requires GOPROXY=off and fixed eight argv strings; "+
+				"this file-only proxy and explicit buildvcs/readonly profile do not "+
+				"fit unchanged" &&
 		s.Subject == (archivedWorkflowSubject{Commit: "4400c33a45eafd29275450533b23bda0db74fcc5",
 			Tree: "04980a7065af518ee1fa1a8cda8b26266ce8949b"}) &&
 		s.SelectedTool == (directNamedGoPin{SHA256: toolSHA, Bytes: 15434568}) &&
@@ -96,7 +99,8 @@ func (s archivedWorkflowScope) valid() bool {
 		maps.Equal(s.Env, wantEnv)
 }
 
-func readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA string, receiptPin directNamedGoPin, out, diagnostic io.Writer) int {
+func readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA string,
+	receiptPin directNamedGoPin, out, diagnostic io.Writer) int {
 	const scopeLimit = 16 << 10
 	const waitLimit = 1024
 	const moduleDiagnostic = "go: downloading golang.org/x/mod v0.37.0\n"
@@ -116,7 +120,8 @@ func readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA string, receiptPin
 	defer unix.Close(scopeDir)
 	rawScope, err := readLocalDirectNamedGoSealedLeaf(scopeDir, filepath.Base(scopePath), scopeLimit)
 	var scope archivedWorkflowScope
-	if err != nil || providerWitnessDigest(rawScope) != scopeSHA || !decode(rawScope, &scope, scopeLimit) || !scope.valid() {
+	if err != nil || providerWitnessDigest(rawScope) != scopeSHA || !decode(rawScope, &scope,
+		scopeLimit) || !scope.valid() {
 		return unavailable("independent scope or recorded profile is invalid")
 	}
 	scopePin := directNamedGoBytes(rawScope)
@@ -136,7 +141,8 @@ func readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA string, receiptPin
 	rawReceipt, ok := read("receipt.json", receiptPin)
 	var receipt archivedWorkflowReceipt
 	if !ok || !decode(rawReceipt, &receipt, directNamedGoReceiptLimit) ||
-		receipt.Schema != "local-swo439-observation.v1" || !receipt.NotSWO411 || !receipt.PrePostMatched ||
+		receipt.Schema != "local-swo439-observation.v1" || !receipt.NotSWO411 ||
+		!receipt.PrePostMatched ||
 		receipt.Scope != scopePin || receipt.Wait.Bytes <= 0 || !receipt.Wait.valid(waitLimit) ||
 		receipt.Stdout.Bytes <= 0 || !receipt.Stdout.valid(directNamedGoStreamLimit) ||
 		receipt.Stderr != directNamedGoBytes([]byte(moduleDiagnostic)) {
@@ -145,7 +151,8 @@ func readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA string, receiptPin
 	rawWait, ok := read("observed-wait.json", receipt.Wait)
 	var wait archivedWorkflowWait
 	if !ok || !decode(rawWait, &wait, waitLimit) || string(wait.Signal) != "null" ||
-		!wait.Started || !wait.NormalExit || !wait.StdoutComplete || !wait.StderrComplete || wait.ExitCode < 0 || wait.ExitCode > 255 {
+		!wait.Started || !wait.NormalExit || !wait.StdoutComplete || !wait.StderrComplete ||
+		wait.ExitCode < 0 || wait.ExitCode > 255 {
 		return unavailable("separately recorded complete normal wait is invalid")
 	}
 	stdout, outOK := read("stdout", receipt.Stdout)
@@ -155,17 +162,21 @@ func readLocalArchivedWorkflow(ownerPath, scopePath, scopeSHA string, receiptPin
 	}
 	named := directNamedGoEventFor(stdout, scope.Package, scope.Test)
 	event := receipt.Terminal
-	if named == nil || named.Action != event.Action || named.Package != event.Package || named.Test != event.Test ||
+	if named == nil || named.Action != event.Action || named.Package != event.Package ||
+		named.Test != event.Test ||
 		named.Offset != event.Offset || named.Pin != event.Pin || !bytes.Equal(named.Raw, event.Raw) {
 		return unavailable("unique exact named terminal is unavailable")
 	}
 	report := map[string]any{
 		"schema": "tetra.verify.local-swo439-go-readback.v1", "status": "bytes_verified",
-		"scope": "previously-recorded-local-only", "recorded_subject": scope.Subject, "recorded_inputs": scope.Inputs,
-		"expected_scope": scopePin, "receipt": receiptPin, "stdout": receipt.Stdout, "stderr": receipt.Stderr,
+		"scope": "previously-recorded-local-only", "recorded_subject": scope.Subject,
+		"recorded_inputs": scope.Inputs,
+		"expected_scope":  scopePin, "receipt": receiptPin, "stdout": receipt.Stdout,
+		"stderr":   receipt.Stderr,
 		"wait_pin": receipt.Wait, "recorded_go_parent_wait": wait,
 		"named_stdout_terminal": localDirectNamedGoSpan{
-			Action: named.Action, Package: named.Package, Test: named.Test, Offset: named.Offset, Pin: named.Pin,
+			Action: named.Action, Package: named.Package, Test: named.Test, Offset: named.Offset,
+			Pin: named.Pin,
 		},
 	}
 	if json.NewEncoder(out).Encode(report) != nil {

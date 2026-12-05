@@ -121,7 +121,11 @@ int32_t __tetra_surface_v2_vulkan_device_create(int32_t *out_words, int32_t capa
         vkDestroyInstance(instance, NULL);
         return TETRA_UNSUPPORTED;
     }
-    VkCommandPoolCreateInfo pool_info = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, 0, family};
+    VkCommandPoolCreateInfo pool_info = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        .queueFamilyIndex = family,
+    };
     if (vkCreateCommandPool(device, &pool_info, NULL, &command_pool) != VK_SUCCESS || !command_pool) {
         vkDestroyDevice(device, NULL); vkDestroyInstance(instance, NULL); return TETRA_UNSUPPORTED;
     }

@@ -49,7 +49,8 @@ func runLocalFlowOnly(args []string, out, diagnostic io.Writer) int {
 		}
 		return n
 	}
-	manifestPin := directNamedGoPin{SHA256: opts["--manifest-sha256"], Bytes: length("--manifest-bytes")}
+	manifestPin := directNamedGoPin{SHA256: opts["--manifest-sha256"], Bytes: length(
+		"--manifest-bytes")}
 	waitPin := directNamedGoPin{SHA256: opts["--wait-sha256"], Bytes: length("--wait-bytes")}
 	stdoutPin := directNamedGoPin{SHA256: opts["--stdout-sha256"], Bytes: length("--stdout-bytes")}
 	stderrPin := directNamedGoPin{SHA256: opts["--stderr-sha256"], Bytes: 0}
@@ -59,13 +60,16 @@ func runLocalFlowOnly(args []string, out, diagnostic io.Writer) int {
 	if !validProtectedOwnerPath(ownerPath) || !gitObjectID.MatchString(candidate) ||
 		!gitObjectID.MatchString(tree) || len(candidate) != len(tree) ||
 		files < 0 || files > manifestPin.Bytes || dataBytes < 0 || dataBytes > flowresult.MaxDataBytes ||
-		manifestPin.Bytes <= 0 || !manifestPin.valid(1<<20) || waitPin.Bytes <= 0 || !waitPin.valid(waitLimit) ||
-		stdoutPin.Bytes <= 0 || !stdoutPin.valid(flowresult.MaxFrame) || stderrPin != directNamedGoBytes(nil) {
+		manifestPin.Bytes <= 0 || !manifestPin.valid(1<<20) || waitPin.Bytes <= 0 || !waitPin.valid(
+		waitLimit) ||
+		stdoutPin.Bytes <= 0 || !stdoutPin.valid(flowresult.MaxFrame) || stderrPin !=
+		directNamedGoBytes(nil) {
 		fmt.Fprintln(diagnostic, usage)
 		return 2
 	}
 	scope := flowresult.Projection{
-		Candidate: candidate, Tree: tree, ManifestSHA256: manifestPin.SHA256, Files: int(files), Bytes: dataBytes,
+		Candidate: candidate, Tree: tree, ManifestSHA256: manifestPin.SHA256, Files: int(files),
+		Bytes: dataBytes,
 	}
 	owner, err := openLocalDirectNamedGoDir(unix.AT_FDCWD, ownerPath, true)
 	if err != nil {
@@ -79,17 +83,21 @@ func runLocalFlowOnly(args []string, out, diagnostic io.Writer) int {
 	}
 	manifest, ok := read(owner, "manifest.json", manifestPin)
 	if !ok {
-		fmt.Fprintln(diagnostic, "Flow readback unavailable: retained manifest does not match its independent pin")
+		fmt.Fprintln(diagnostic,
+			"Flow readback unavailable: retained manifest does not match its independent pin")
 		return 2
 	}
-	decoded, err := flowresult.DecodeManifest(scope.Candidate, scope.Tree, scope.ManifestSHA256, manifest)
+	decoded, err := flowresult.DecodeManifest(scope.Candidate, scope.Tree, scope.ManifestSHA256,
+		manifest)
 	if err != nil || (len(decoded.Entries) == 0 && scope.Bytes != 0) {
-		fmt.Fprintln(diagnostic, "Flow readback unavailable: retained manifest contradicts the expected scope")
+		fmt.Fprintln(diagnostic,
+			"Flow readback unavailable: retained manifest contradicts the expected scope")
 		return 2
 	}
 	for i := 1; i < len(decoded.Entries); i++ {
 		if bytes.Compare(decoded.Entries[i-1].Path, decoded.Entries[i].Path) >= 0 {
-			fmt.Fprintln(diagnostic, "Flow readback unavailable: retained manifest paths are not strictly byte-sorted")
+			fmt.Fprintln(diagnostic,
+				"Flow readback unavailable: retained manifest paths are not strictly byte-sorted")
 			return 2
 		}
 	}
@@ -103,8 +111,10 @@ func runLocalFlowOnly(args []string, out, diagnostic io.Writer) int {
 	var wait localFlowWait
 	limits := strictjson.Limits{MaxInputBytes: waitLimit, MaxDepth: 1, MaxObjectKeys: 5, MaxValues: 6}
 	if !ok || strictjson.Decode(rawWait, &wait, limits) != nil || !wait.NormalExit ||
-		!wait.Started || !wait.StdoutComplete || !wait.StderrComplete || wait.ExitCode < 0 || wait.ExitCode > 255 {
-		fmt.Fprintln(diagnostic, "Flow readback unavailable: complete recorded normal wait does not match its pin")
+		!wait.Started || !wait.StdoutComplete || !wait.StderrComplete || wait.ExitCode < 0 ||
+		wait.ExitCode > 255 {
+		fmt.Fprintln(diagnostic,
+			"Flow readback unavailable: complete recorded normal wait does not match its pin")
 		return 2
 	}
 	canonical, err := json.Marshal(wait)
@@ -122,10 +132,12 @@ func runLocalFlowOnly(args []string, out, diagnostic io.Writer) int {
 		return 2
 	}
 	checked, err := flowresult.Check(scope, manifest, flowresult.Observation{
-		Stdout: stdout, StdoutComplete: wait.StdoutComplete, Exited: wait.NormalExit, ExitCode: wait.ExitCode,
+		Stdout: stdout, StdoutComplete: wait.StdoutComplete, Exited: wait.NormalExit,
+		ExitCode: wait.ExitCode,
 	})
 	if err != nil {
-		fmt.Fprintln(diagnostic, "Flow readback unavailable: pinned scope, frame and recorded wait do not agree")
+		fmt.Fprintln(diagnostic,
+			"Flow readback unavailable: pinned scope, frame and recorded wait do not agree")
 		return 2
 	}
 	report := struct {
@@ -145,8 +157,10 @@ func runLocalFlowOnly(args []string, out, diagnostic io.Writer) int {
 		SamplesChecked int               `json:"samples_checked"`
 	}{
 		Schema: "tetra.verify.local-flow-only-readback.v1", Scope: "previously-recorded-local-only",
-		Status: checked.Status, Candidate: scope.Candidate, Tree: scope.Tree, Files: scope.Files, ExpectedBytes: scope.Bytes,
-		Manifest: manifestPin, Wait: waitPin, Stdout: stdoutPin, Stderr: stderrPin, RecordedWait: wait,
+		Status: checked.Status, Candidate: scope.Candidate, Tree: scope.Tree, Files: scope.Files,
+		ExpectedBytes: scope.Bytes,
+		Manifest:      manifestPin, Wait: waitPin, Stdout: stdoutPin, Stderr: stderrPin,
+		RecordedWait: wait,
 		FindingCount: checked.FindingCount, SamplesChecked: len(checked.Locations),
 	}
 	if json.NewEncoder(out).Encode(report) != nil {

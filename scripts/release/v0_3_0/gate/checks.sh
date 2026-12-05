@@ -29,6 +29,7 @@ check_go_test_packages() {
     -u TETRA_MACOS_RUNTIME_SMOKE_REPORT \
     -u TETRA_WINDOWS_RUNTIME_SMOKE_REPORT \
     -u TETRA_RESIDUAL_RISKS_JSON \
+    TETRA_MEMORY_SOAK_TIER=full \
     go test ./compiler/... ./cli/... ./tools/... -count=1
 }
 check_release_state() {

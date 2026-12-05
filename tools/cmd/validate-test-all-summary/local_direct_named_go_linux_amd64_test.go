@@ -25,7 +25,8 @@ func TestLocalRetainedLeafRequiresSingleLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = unix.Close(dir) })
-	if got, err := readLocalDirectNamedGoSealedLeaf(dir, name, int64(len(want))); err != nil || !bytes.Equal(got, want) {
+	if got, err := readLocalDirectNamedGoSealedLeaf(dir, name, int64(len(want))); err != nil ||
+		!bytes.Equal(got, want) {
 		t.Fatalf("sealed original read = %q, %v", got, err)
 	}
 	if err := os.Link(path, filepath.Join(store, "duplicate")); err != nil {

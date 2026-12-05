@@ -149,11 +149,50 @@ func TestCanonicalGoRetainsBoundOriginal(t *testing.T) {
 				t.Fatal("retained or could not check an unapproved original stream")
 			}
 			var observation canonicalGoReceipt
-			if _, err := readShadowJSON(filepath.Join(result, canonicalGoObservation), &observation); err != nil {
+			if _, err := readShadowJSON(filepath.Join(result, canonicalGoObservation),
+				&observation); err != nil {
 				t.Fatal(err)
 			}
 			if tc.duplicate && observation.Reason != "duplicate-invocation" {
 				t.Fatal("the observation did not report the duplicate invocation")
+			}
+		})
+	}
+}
+
+func TestCanonicalGoOwnerRetainsOriginalAtClose(t *testing.T) {
+	raw := goFixtureEvent("start", goFixturePkg, "") +
+		goFixtureEvent("run", goFixturePkg, "TestExact") +
+		goFixtureEvent("fail", goFixturePkg, "TestExact") +
+		goFixtureEvent("fail", goFixturePkg, "")
+	for _, change := range []string{"unchanged", "replaced"} {
+		t.Run(change, func(t *testing.T) {
+			t.Setenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS", "0")
+			state, source := newCanonicalGoFixture(t, raw, "")
+			state.Plan.Schema, state.Plan.Mode = testallplan.SchemaV3, "full"
+			state.Plan.Profile, state.Plan.Platform = testallplan.FullProfile, testallplan.FullPlatform
+			state.PlanSHA = strings.Repeat("a", 64)
+			if err := captureCanonicalGo(state, "nested-go", append([]string{"1"},
+				canonicalGoArgv...)); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("TETRA_TEST_ALL_CAPTURE_GO_ORIGINALS", "1")
+			if change == "replaced" {
+				if err := os.WriteFile(source, []byte(raw+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result := t.TempDir()
+			finishErr := finishCanonicalGo(result, state)
+			original, err := os.ReadFile(filepath.Join(result, canonicalGoOriginalStream))
+			if change == "replaced" {
+				if finishErr == nil || !os.IsNotExist(err) {
+					t.Fatalf("replaced original accepted: close %v, retained read %v", finishErr, err)
+				}
+				return
+			}
+			if finishErr != nil || err != nil || string(original) != raw {
+				t.Fatalf("bound original lost: close %v, retained read %v", finishErr, err)
 			}
 		})
 	}

@@ -2,9 +2,9 @@
   "schema": "tetra.verify.test-tiers.v1",
   "state": "complete",
   "script": "scripts/ci/test.sh",
-  "script_sha256": "c6bbf431142247851adc715e259af763a74f0a5c3c9d3215126a3ab3baf1cd54",
+  "script_sha256": "22193d6ad7bfa6c6b32a14d27db4509973a01c6107f31c13c817c26f168b99b5",
   "quick_script": "scripts/ci/test-all.sh",
-  "quick_script_sha256": "b55305737c44222c4efb4a63daa2054219bfc695699cf048ee5097ef869eca40",
+  "quick_script_sha256": "d7e73c6f5e4bd3971c77c81f9ba607937542b0b87c8eb34c3707b4873ad6ebfe",
   "cold_estimate": "one sharded pass beside the other legs; measured on 2026-11-10",
   "cold_overhead_wall_seconds": 117,
   "default_cost_estimate": "unmeasured",
@@ -22,8 +22,150 @@
     "GOWORK": "auto",
     "TETRA_MEMORY_SOAK_TIER": "light"
   },
+  "exact_memory_soak_tier": "full",
   "unresolved": [],
   "approved_skips": [
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestGoRosterPinnedDependencyProvision",
+      "reason": "set TETRA_GO_ENUMERATION_TOOLCHAIN_CACHE for the pinned Go distribution",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_GO_ENUMERATION_TOOLCHAIN_CACHE"
+        ]
+      }
+    },
+    {
+      "package": "./tools/cmd/verify",
+      "test": "TestNoRetainPassSealedReceiptsAndFailureImage",
+      "reason": "set TETRA_MUTATION_TEST_DIR to a private Btrfs fixture directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestExactMeterKernelCPUCap",
+      "reason": "explicit CPU cap control: provide three CPUs on distinct physical cores",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_EXACT_CONTROL_CPU",
+          "TETRA_EXACT_CONTROL_OTHER_CPU",
+          "TETRA_EXACT_CONTROL_QUIET_CPU"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestExactMeterKernelControl",
+      "reason": "explicit meter host control: provide three CPUs on distinct physical cores",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_EXACT_CONTROL_CPU",
+          "TETRA_EXACT_CONTROL_OTHER_CPU",
+          "TETRA_EXACT_CONTROL_QUIET_CPU"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/admission",
+      "test": "TestExactScopeKernelControl",
+      "reason": "explicit host control: set TETRA_EXACT_CONTROL_CPU and TETRA_EXACT_CONTROL_OTHER_CPU",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_EXACT_CONTROL_CPU",
+          "TETRA_EXACT_CONTROL_OTHER_CPU"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchBuildClassifiesCompileFailures",
+      "reason": "run on a private Btrfs fixture",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_WATCH_BURST_FIXTURE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchDrainsOnlySavesAlreadyPendingAtRestart",
+      "reason": "run on a private Btrfs fixture",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_WATCH_BURST_FIXTURE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchReportsStaleCompilerDiagnosticAndBuildsNewSave",
+      "reason": "run on a private Btrfs fixture",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_WATCH_BURST_FIXTURE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchSaveBurstMeasurement",
+      "reason": "run on a private Btrfs fixture",
+      "when": {
+        "kind": "env_not_value",
+        "names": [
+          "TETRA_WATCH_BURST_FIXTURE"
+        ],
+        "value": "1"
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchCompileBudgetStopsBuildAndReleasesSlot",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_TEST_DIR"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/mutate",
+      "test": "TestWatchCompileBudgetStopsBuildAndReleasesSlot",
+      "reason": "set TETRA_MUTATION_TEST_DIR and TETRA_MUTATION_REPO for Btrfs integration",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_MUTATION_REPO"
+        ]
+      }
+    },
+    {
+      "package": "./tools/internal/verify/slot",
+      "test": "TestQuickSourceBaseReusesOnlyUnchangedRawFiles",
+      "reason": "set TETRA_VERIFY_SLOT_TEST_DIR to an isolated Btrfs test directory",
+      "when": {
+        "kind": "env_unset",
+        "names": [
+          "TETRA_VERIFY_SLOT_TEST_DIR"
+        ]
+      }
+    },
     {
       "package": "./cli/cmd/tetra",
       "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",

@@ -33,7 +33,8 @@ func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
 	usage := "usage: validate-test-all-summary " + command + " --owner-root ABS_DIR " +
 		"--expected-scope ABS_FILE --scope-sha256 SHA256 --receipt-bytes N --receipt-sha256 SHA256"
 	opts := map[string]string{
-		"--owner-root": "", "--expected-scope": "", "--scope-sha256": "", "--receipt-bytes": "", "--receipt-sha256": "",
+		"--owner-root": "", "--expected-scope": "", "--scope-sha256": "", "--receipt-bytes": "",
+		"--receipt-sha256": "",
 	}
 	if len(args) != 2*len(opts) {
 		fmt.Fprintln(diagnostic, usage)
@@ -47,7 +48,8 @@ func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
 		}
 		opts[args[i]] = args[i+1]
 	}
-	ownerPath, scopePath, scopeSHA := opts["--owner-root"], opts["--expected-scope"], opts["--scope-sha256"]
+	ownerPath, scopePath, scopeSHA := opts["--owner-root"], opts["--expected-scope"],
+		opts["--scope-sha256"]
 	length, err := strconv.ParseInt(opts["--receipt-bytes"], 10, 64)
 	pin := directNamedGoPin{SHA256: opts["--receipt-sha256"], Bytes: length}
 	if err != nil || length <= 0 || !pin.valid(directNamedGoReceiptLimit) ||
@@ -63,12 +65,14 @@ func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
 	}
 	expected, ok := readLocalDirectNamedGoScope(scopePath, scopeSHA)
 	if !ok {
-		fmt.Fprintln(diagnostic, "direct named Go original unavailable: independent scope is absent or invalid")
+		fmt.Fprintln(diagnostic,
+			"direct named Go original unavailable: independent scope is absent or invalid")
 		return 2
 	}
 	owner, err := openLocalDirectNamedGoDir(unix.AT_FDCWD, ownerPath, true)
 	if err != nil {
-		fmt.Fprintln(diagnostic, "direct named Go original unavailable: owner root is not a private directory")
+		fmt.Fprintln(diagnostic,
+			"direct named Go original unavailable: owner root is not a private directory")
 		return 2
 	}
 	defer unix.Close(owner)
@@ -82,7 +86,8 @@ func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
 		return readLocalDirectNamedGoLeaf(root, name, limit)
 	})
 	if err != nil {
-		fmt.Fprintln(diagnostic, "direct named Go original unavailable: receipt, scope or stream pins do not match")
+		fmt.Fprintln(diagnostic,
+			"direct named Go original unavailable: receipt, scope or stream pins do not match")
 		return 2
 	}
 	receipt := got.Receipt
@@ -97,12 +102,15 @@ func runLocalDirectNamedGo(args []string, out, diagnostic io.Writer) int {
 		Wait     directNamedGoWait       `json:"recorded_go_parent_wait"`
 		Named    *localDirectNamedGoSpan `json:"named_stdout_terminal,omitempty"`
 	}{
-		Schema: "tetra.verify.local-direct-named-go-readback.v1", Scope: "local-bytes-only", Status: "bytes_verified",
-		ScopeSHA: scopeSHA, Receipt: pin, Stdout: receipt.Stdout, Stderr: receipt.Stderr, Wait: receipt.Wait,
+		Schema: "tetra.verify.local-direct-named-go-readback.v1", Scope: "local-bytes-only",
+		Status:   "bytes_verified",
+		ScopeSHA: scopeSHA, Receipt: pin, Stdout: receipt.Stdout, Stderr: receipt.Stderr,
+		Wait: receipt.Wait,
 	}
 	if event := receipt.Terminal; event != nil {
 		report.Named = &localDirectNamedGoSpan{
-			Action: event.Action, Package: event.Package, Test: event.Test, Offset: event.Offset, Pin: event.Pin,
+			Action: event.Action, Package: event.Package, Test: event.Test, Offset: event.Offset,
+			Pin: event.Pin,
 		}
 	}
 	if json.NewEncoder(out).Encode(report) != nil {
@@ -126,7 +134,8 @@ func readLocalDirectNamedGoScope(path, sha string) (directNamedGoScope, bool) {
 	}
 	limits := strictjson.Limits{MaxInputBytes: limit, MaxDepth: 3, MaxArrayItems: 8,
 		MaxObjectKeys: 12, MaxValues: 40, MaxStringBytes: 4096}
-	if strictjson.Decode(raw, &scope, limits) != nil || !scope.valid() || !protectedOwnerExactConfig(raw, scope) {
+	if strictjson.Decode(raw, &scope, limits) != nil || !scope.valid() ||
+		!protectedOwnerExactConfig(raw, scope) {
 		return directNamedGoScope{}, false
 	}
 	return scope, true
@@ -157,7 +166,8 @@ func readLocalDirectNamedGoSealedLeaf(dir int, name string, limit int64) ([]byte
 	return readLocalDirectNamedGoLeafWithSeal(dir, name, limit, true)
 }
 
-func readLocalDirectNamedGoLeafWithSeal(dir int, name string, limit int64, sealed bool) ([]byte, error) {
+func readLocalDirectNamedGoLeafWithSeal(dir int, name string, limit int64, sealed bool) ([]byte,
+	error) {
 	if !retainedOriginalFilename(name) {
 		return nil, errors.New("invalid direct named Go leaf")
 	}
@@ -168,8 +178,10 @@ func readLocalDirectNamedGoLeafWithSeal(dir int, name string, limit int64, seale
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || (sealed && st.Mode&0o7777 != 0o400) || st.Mode&unix.S_IFMT != unix.S_IFREG ||
-		st.Uid != uint32(os.Geteuid()) || st.Mode&0o077 != 0 || st.Nlink != 1 || st.Size < 0 || st.Size > limit {
+	if unix.Fstat(fd, &st) != nil || (sealed && st.Mode&0o7777 != 0o400) || st.Mode&unix.S_IFMT !=
+		unix.S_IFREG ||
+		st.Uid != uint32(os.Geteuid()) || st.Mode&0o077 != 0 || st.Nlink != 1 || st.Size < 0 ||
+		st.Size > limit {
 		return nil, errors.New("direct named Go leaf is not a bounded, private, single-link owner file")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, st.Size+1))

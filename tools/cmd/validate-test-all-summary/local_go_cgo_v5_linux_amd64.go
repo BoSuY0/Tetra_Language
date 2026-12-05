@@ -25,7 +25,9 @@ func runLocalGoCGOV5(args []string, out, diagnostic io.Writer) int {
 		"--go-test ID --go-line-sha256 SHA256 --go-line-bytes N --cgo-stdout-sha256 SHA256"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprintln(out, usage)
-		fmt.Fprintln(out, "Compares independently supplied labels and local bytes only. No authenticated origin or test verdict.")
+		fmt.Fprintln(out,
+			"Compares independently supplied labels and local bytes only. No "+
+				"authenticated origin or test verdict.")
 		return 0
 	}
 	names := []string{"sink", "index-sha256", "plan-sha256", "attempt", "candidate", "tree",
@@ -50,32 +52,39 @@ func runLocalGoCGOV5(args []string, out, diagnostic io.Writer) int {
 	binding := retainedIndexBinding{
 		Identity: testallplan.Identity{CandidateSHA: options["candidate"], CandidateTree: options["tree"],
 			AttemptID: options["attempt"], Profile: options["profile"], Mode: options["mode"]},
-		PlanSHA256: options["plan-sha256"], ContractSHA256: options["contract-sha256"], Target: options["target"],
+		PlanSHA256: options["plan-sha256"], ContractSHA256: options["contract-sha256"],
+		Target: options["target"],
 	}
-	indexPin, goID, goPin, cgoPin := options["index-sha256"], options["go-test"], options["go-line-sha256"], options["cgo-stdout-sha256"]
+	indexPin, goID, goPin, cgoPin := options["index-sha256"], options["go-test"],
+		options["go-line-sha256"], options["cgo-stdout-sha256"]
 	goSize, sizeErr := strconv.Atoi(options["go-line-bytes"])
 	sink := options["sink"]
 	if !filepath.IsAbs(sink) || filepath.Clean(sink) != sink ||
 		!shadowAttemptID.MatchString(binding.AttemptID) ||
-		!gitObjectID.MatchString(binding.CandidateSHA) || !gitObjectID.MatchString(binding.CandidateTree) ||
+		!gitObjectID.MatchString(binding.CandidateSHA) || !gitObjectID.MatchString(
+		binding.CandidateTree) ||
 		len(binding.CandidateSHA) != len(binding.CandidateTree) ||
 		!protectedSHA256(binding.PlanSHA256) || !protectedSHA256(binding.ContractSHA256) ||
-		binding.Profile != testallplan.FullProfile || binding.Mode != "full" || binding.Target != testallplan.FullPlatform ||
+		binding.Profile != testallplan.FullProfile || binding.Mode != "full" || binding.Target !=
+		testallplan.FullPlatform ||
 		!protectedSHA256(indexPin) || !protectedSHA256(goPin) || !protectedSHA256(cgoPin) ||
 		!strings.HasPrefix(goID, "./") || len(goID) > 1024 ||
 		sizeErr != nil || goSize < 1 || goSize > retainedOriginalLimit {
-		fmt.Fprintln(diagnostic, "unsupported local v5 scope or invalid independent pins; protected conclusion: INCOMPLETE")
+		fmt.Fprintln(diagnostic,
+			"unsupported local v5 scope or invalid independent pins; protected conclusion: INCOMPLETE")
 		return 2
 	}
 	report := map[string]any{
 		"schema": "tetra.test-all.local-go-cgo-readback.v1",
 		"scope":  "local-bytes-only", "status": "unavailable", "protected_conclusion": "INCOMPLETE",
-		"scope_labels_authenticated": false, "go_terminal": "unavailable", "cgo_observation": "unavailable",
+		"scope_labels_authenticated": false, "go_terminal": "unavailable",
+		"cgo_observation":       "unavailable",
 		"cgo_children_credited": 0, "leaf_exit": "unavailable", "other_originals": "unsupported",
 	}
 	code := readLocalGoCGOV5(sink, indexPin, binding, goID, goPin, goSize, cgoPin, report)
 	if json.NewEncoder(out).Encode(report) != nil {
-		fmt.Fprintln(diagnostic, "local v5 readback report could not be written; protected conclusion: INCOMPLETE")
+		fmt.Fprintln(diagnostic,
+			"local v5 readback report could not be written; protected conclusion: INCOMPLETE")
 		return 2
 	}
 	return code
@@ -104,7 +113,8 @@ func readLocalGoCGOV5(sink, indexPin string, binding retainedIndexBinding,
 	var index retainedIndexV1
 	if err != nil || providerWitnessDigest(indexBytes) != indexPin ||
 		!decodeRetainedOriginal(indexBytes, &index) || index.Schema != retainedIndexV5Schema ||
-		!index.validOriginalSections() || index.retainedIndexBinding != binding || index.PlanFile != "plan.json" {
+		!index.validOriginalSections() || index.retainedIndexBinding != binding || index.PlanFile !=
+		"plan.json" {
 		return 2
 	}
 	planBytes, err := readRetainedOriginal(root, "plan.json")
@@ -112,7 +122,8 @@ func readLocalGoCGOV5(sink, indexPin string, binding retainedIndexBinding,
 	var plan testallplan.NestedPlan
 	if err != nil || providerWitnessDigest(planBytes) != binding.PlanSHA256 ||
 		strictjson.Decode(planBytes, &plan, limits) != nil || plan.Schema != testallplan.SchemaV3 ||
-		plan.Identity != binding.Identity || plan.ContractSHA256 != binding.ContractSHA256 || plan.Platform != binding.Target {
+		plan.Identity != binding.Identity || plan.ContractSHA256 != binding.ContractSHA256 ||
+		plan.Platform != binding.Target {
 		return 2
 	}
 	report["index_sha256"], report["plan_sha256"] = indexPin, binding.PlanSHA256
@@ -146,7 +157,8 @@ func readLocalGoCGOV5(sink, indexPin string, binding retainedIndexBinding,
 			mapped, replayErr := replayRetainedGo(plan, binding.PlanSHA256, obs, stream)
 			if line := mapped[goID]; replayErr == nil && len(line) == goSize {
 				var event struct{ Action string }
-				if json.Unmarshal(line, &event) == nil && event.Action == row.Action {
+				if strictjson.DecodeExtensible(line, &event, limits) == nil &&
+					event.Action == row.Action {
 					original, ok := read(row.Terminal, int64(goSize))
 					goMatched = ok && bytes.Equal(line, original)
 				}
@@ -154,7 +166,8 @@ func readLocalGoCGOV5(sink, indexPin string, binding retainedIndexBinding,
 		}
 	}
 	if goMatched {
-		report["go_terminal"] = map[string]any{"status": "exact_local_bytes", "test_id": goID, "sha256": goPin, "bytes": goSize}
+		report["go_terminal"] = map[string]any{"status": "exact_local_bytes", "test_id": goID,
+			"sha256": goPin, "bytes": goSize}
 	}
 	cgo := *index.CGOOriginals
 	var joined protectedV3JoinedOriginals
@@ -168,8 +181,10 @@ func readLocalGoCGOV5(sink, indexPin string, binding retainedIndexBinding,
 				observed++
 			}
 		}
-		report["cgo_observation"] = map[string]any{"status": "exact_local_group_bytes", "stdout_sha256": cgoPin,
-			"stdout_bytes": cgo.StdoutSize, "named_pairs_observed": observed, "named_pairs_unavailable": len(group.Rows) - observed}
+		report["cgo_observation"] = map[string]any{"status": "exact_local_group_bytes",
+			"stdout_sha256": cgoPin,
+			"stdout_bytes":  cgo.StdoutSize, "named_pairs_observed": observed,
+			"named_pairs_unavailable": len(group.Rows) - observed}
 		if goMatched && observed == len(group.Rows) {
 			report["status"] = "local_bytes_matched"
 			return 0

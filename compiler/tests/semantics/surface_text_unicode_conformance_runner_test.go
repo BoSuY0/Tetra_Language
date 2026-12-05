@@ -69,7 +69,8 @@ func (suite *unicodeConformanceSuite) frame(t *testing.T, first, rows int, body 
 	return append(suite.frameHeader(t, first, rows, len(body), nil), body...)
 }
 
-func (suite *unicodeConformanceSuite) frameHeader(t *testing.T, first, rows, bodyBytes int, header []byte) []byte {
+func (suite *unicodeConformanceSuite) frameHeader(t *testing.T, first, rows, bodyBytes int,
+	header []byte) []byte {
 	t.Helper()
 	if first < 0 || rows <= 0 || rows > unicodeConformanceBatchRows || rows > suite.total-first ||
 		bodyBytes == 0 || bodyBytes > unicodeConformanceBatchBytes {
@@ -256,11 +257,13 @@ func lineBreakConformanceFrame(t *testing.T, first int, cases []lineBreakCase) [
 func ordinaryLineBreakConformanceFrame(t *testing.T, first int, cases []lineBreakCase) []byte {
 	t.Helper()
 	frame := appendLineBreakConformanceRows(t, first, cases, make([]byte, unicodeConformanceHeader))
-	header := lineBreakConformanceSuite.frameHeader(t, first, len(cases), len(frame)-unicodeConformanceHeader, frame[:0])
+	header := lineBreakConformanceSuite.frameHeader(t, first, len(cases), len(frame)-
+		unicodeConformanceHeader, frame[:0])
 	return header[:len(frame)]
 }
 
-func appendLineBreakConformanceRows(t *testing.T, first int, cases []lineBreakCase, body []byte) []byte {
+func appendLineBreakConformanceRows(t *testing.T, first int, cases []lineBreakCase,
+	body []byte) []byte {
 	t.Helper()
 	for row, c := range cases {
 		if len(c.bytes) > 285 || len(c.codepoints) > 199 || len(c.breaks) != len(c.codepoints)+1 {

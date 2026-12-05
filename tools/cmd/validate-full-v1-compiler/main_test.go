@@ -1,17 +1,102 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
-func TestBuildPreActorCharacterizationIsClosedAndComplete(t *testing.T) {
-	root, err := findRepositoryRoot()
+// Phase 0 removed the old orchestrators from the active tree. This archive
+// contains the complete compiler tree, ledger and bound inputs from its parent
+// dd3700fdb23eb05ddb17d86ec2bb8fb45122d879. It is test data only.
+const historicalArchive = "testdata/full-v1-pre-phase-zero.tar.gz"
+const historicalArchiveSHA256 = "fa6f467a439bc6ada970ce693e83df88b2c5ee6aca7eb87797aee2a2d876e216"
+
+var historicalCompilerDir string
+var prepareHistoricalCompiler = sync.OnceValues(func() (string, error) {
+	raw, err := os.ReadFile(historicalArchive)
+	if err != nil {
+		return "", err
+	}
+	if bytesSHA256(raw) != historicalArchiveSHA256 {
+		return "", fmt.Errorf("historical compiler archive digest mismatch")
+	}
+	zip, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	defer zip.Close()
+	historicalCompilerDir, err = os.MkdirTemp("", "tetra-historical-compiler-")
+	if err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(historicalCompilerDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	reader := tar.NewReader(zip)
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			return historicalCompilerDir, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		name := filepath.FromSlash(strings.TrimSuffix(header.Name, "/"))
+		switch header.Typeflag {
+		case tar.TypeXGlobalHeader:
+			// git archive records the originating commit in this header.
+		case tar.TypeDir:
+			if err := root.MkdirAll(name, 0o700); err != nil {
+				return "", err
+			}
+		case tar.TypeReg:
+			file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			if err != nil {
+				return "", err
+			}
+			_, copyErr := io.Copy(file, reader)
+			if closeErr := file.Close(); copyErr != nil || closeErr != nil {
+				return "", fmt.Errorf("extract %s: copy %v, close %v", name, copyErr, closeErr)
+			}
+		default:
+			return "", fmt.Errorf("unexpected entry in historical archive: %s", name)
+		}
+	}
+})
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if historicalCompilerDir != "" {
+		if err := os.RemoveAll(historicalCompilerDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+func historicalCompilerRoot(t *testing.T) string {
+	t.Helper()
+	root, err := prepareHistoricalCompiler()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+func TestBuildPreActorCharacterizationIsClosedAndComplete(t *testing.T) {
+	root := historicalCompilerRoot(t)
 	snapshot, err := loadCompilerSnapshot(root)
 	if err != nil {
 		t.Fatal(err)
@@ -85,10 +170,7 @@ func TestBuildPreActorCharacterizationIsClosedAndComplete(t *testing.T) {
 }
 
 func TestPreActorCharacterizationRejectsSemanticMutations(t *testing.T) {
-	root, err := findRepositoryRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := historicalCompilerRoot(t)
 	snapshot, err := loadCompilerSnapshot(root)
 	if err != nil {
 		t.Fatal(err)
@@ -198,10 +280,7 @@ func TestPreActorCharacterizationRejectsSemanticMutations(t *testing.T) {
 }
 
 func TestNegativeFixtureCorpusRejectsEveryMutation(t *testing.T) {
-	root, err := findRepositoryRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := historicalCompilerRoot(t)
 	result, err := runNegativeFixtures(root)
 	if err != nil {
 		t.Fatal(err)
@@ -222,10 +301,7 @@ func TestNegativeFixtureCorpusRejectsEveryMutation(t *testing.T) {
 }
 
 func TestPreActorCharacterizationCannotPromoteFinalAggregate(t *testing.T) {
-	root, err := findRepositoryRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := historicalCompilerRoot(t)
 	snapshot, err := loadCompilerSnapshot(root)
 	if err != nil {
 		t.Fatal(err)

@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -123,10 +125,8 @@ func (b *Broker) serve() {
 	}
 }
 
-func decoder(conn *net.UnixConn) *json.Decoder {
-	d := json.NewDecoder(io.LimitReader(conn, 4096))
-	d.DisallowUnknownFields()
-	return d
+func decoder(conn *net.UnixConn) *strictjson.Stream {
+	return strictjson.NewStream(io.LimitReader(conn, 4096), strictjson.Limits{MaxInputBytes: 4096})
 }
 
 func send(conn *net.UnixConn, m message) error {

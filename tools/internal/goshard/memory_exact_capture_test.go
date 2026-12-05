@@ -114,7 +114,8 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || runtime.NumCPU() < 2 {
 		t.Skip("exact standalone planner requires Linux amd64 with a regular CPU pool")
 	}
-	modes := []string{"bound", "pipeline", "default", "prelaunch", "short", "packaging", "refuse non-exact"}
+	modes := []string{"bound", "pipeline", "default", "prelaunch", "short", "packaging",
+		"refuse non-exact"}
 	for _, mode := range modes {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
@@ -149,7 +150,8 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 				Out: out, Root: root, Config: cfg, Patterns: []string{tetraMemoryPackage}, Timeout: time.Minute,
 				RetainExactMemoryEvidence: mode != "default", ExactMemorySlots: 1, MaxHeavy: 1,
 				Env: []string{
-					"TETRA_MEMORY_SOAK_TIER=", "TETRA_MEMORY_SOAK_PIN=1", "FIXTURE_PRIVATE=not-retained",
+					"TETRA_MEMORY_SOAK_TIER=full", "TETRA_MEMORY_SOAK_PIN=1",
+					"FIXTURE_PRIVATE=not-retained",
 				},
 				Stream: io.Discard, Class: "cold",
 				memoryState: func() (memoryState, error) {
@@ -286,7 +288,8 @@ func TestExactMemoryCaptureRun(t *testing.T) {
 			bytes := readExactFixtureFile(t, filepath.Join(out, rawPath))
 			call := record.Invocation
 			if mode == "pipeline" &&
-				!slices.Equal(call.Argv[:min(4, len(call.Argv))], []string{"taskset", "-c", opts.ExactMemoryMask, "go"}) {
+				!slices.Equal(call.Argv[:min(4, len(call.Argv))], []string{"taskset", "-c",
+					opts.ExactMemoryMask, "go"}) {
 				t.Fatalf("retained invocation lacks the selected CPU: %v", call.Argv)
 			}
 			envHash := sha256.Sum256([]byte(strings.Join(submission.Env, "\x00")))
@@ -339,6 +342,7 @@ func TestExactMemoryCaptureRejectsMismatchedPayload(t *testing.T) {
 			raw := exactFixtureEvents("fail")
 			opts := Options{
 				exactCapture: capture, Class: "cold", Timeout: time.Second, Stream: io.Discard,
+				Env: []string{"TETRA_MEMORY_SOAK_TIER=full"},
 				Executor: memoryCaptureExecutor(func(job verifyexec.Job) (verifyexec.Outcome, error) {
 					start := time.Now()
 					_, err := io.WriteString(job.Stdout, raw)

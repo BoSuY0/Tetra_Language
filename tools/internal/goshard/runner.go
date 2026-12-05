@@ -74,7 +74,7 @@ func loadInputs(root string, opts Options) (durationsFile, configFile, *selectio
 		if config.SlotLaneCPUs < 0 {
 			return durations, config, nil, fmt.Errorf("invalid slot_lane_cpus")
 		}
-		if tier, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_TIER"); tier == "light" {
+		if tier, _ := lookupEnv(jobEnv(opts), "TETRA_MEMORY_SOAK_TIER"); tier == "" || tier == "light" {
 			if err := applyLightSoaks(config, durations); err != nil {
 				return durations, config, nil, err
 			}
@@ -146,6 +146,18 @@ func Run(opts Options) error {
 }
 
 func run(opts Options, liveIDs []string) (returnErr error) {
+	if opts.CacheResults && (opts.Executor != nil || opts.Class != "" || opts.RunKey != "" ||
+		len(liveIDs) != 0 || len(opts.Omit) != 0 ||
+		opts.ExactMemorySlots > 0 || opts.RetainExactMemoryEvidence ||
+		opts.MemoryEvidence != nil || opts.TestLog || opts.PerTestCover ||
+		opts.RequireCPUBudget || len(opts.PackageCPUBudgets) != 0 ||
+		opts.DefaultCPUBudgetSeconds != 0 || opts.TotalCPUBudgetSeconds != 0 ||
+		opts.WriteDurations != "") {
+		return fmt.Errorf("--cache-results is only for standalone runs without evidence or timing output")
+	}
+	if opts.TestParallel < 0 || opts.TestParallel > 0 && opts.ExactMemorySlots > 0 {
+		return fmt.Errorf("--test-parallel cannot change the exact memory layout")
+	}
 	if opts.RetainExactMemoryEvidence &&
 		(opts.ExactMemorySlots <= 0 || opts.MemoryEvidence != nil || opts.SealedPlacement != nil) {
 		return fmt.Errorf("--retain-exact-memory-evidence needs standalone --exact-memory-slots")
@@ -297,6 +309,13 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 			}
 		}
 	}
+	if opts.UseSoakScopes && opts.Executor == nil {
+		var reason string
+		opts.soakExecutor, reason = localSoakExecutor(root, out)
+		if reason != "" {
+			fmt.Fprintf(os.Stderr, "go-shard: using machine swap counters for soaks: %s\n", reason)
+		}
+	}
 	ctx := opts.Context
 	if ctx == nil {
 		ctx = context.Background()
@@ -414,6 +433,7 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	}
 	byPath := make(map[string]*packageResult)
 	var prepJobs []shard
+	var development, developmentLight []shard
 	for _, pkg := range selectedPackages {
 		results.Packages = append(results.Packages, packageResult{ImportPath: pkg.ImportPath,
 			Dir: pkg.Dir, Outcome: "pass", Tests: []testResult{}, Failures: []string{}})
@@ -427,6 +447,18 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		weight := max(settings.RSSMiB, 1024)
 		if settings.RSSMiB == 0 {
 			weight = 2048
+		}
+		if developmentBatchPackage(opts, selection, settings, results.MemoryBudget) {
+			job := shard{Package: pkg, RSSMiB: weight, ApprovedSkips: settings.ApprovedSkips}
+			if opts.LightRSSMiB > 0 && settings.RSSMiB > 0 && settings.RSSMiB < opts.LightRSSMiB {
+				// Test execution can use its measured RSS. The Go command
+				// reserves preparation memory separately.
+				job.RSSMiB = settings.RSSMiB
+				developmentLight = append(developmentLight, job)
+			} else {
+				development = append(development, job)
+			}
+			continue
 		}
 		var estimate float64
 		for name, seconds := range durations.Packages[pkg.ImportPath] {
@@ -442,6 +474,20 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	}
 	var jobs []shard
 	failed := false
+	for _, batch := range []struct {
+		jobs  []shard
+		light bool
+	}{{developmentLight, true}, {development, false}} {
+		batchFailed, err := runDevelopmentBatch(ctx, root, out, opts, batch.jobs, batch.light,
+			results.MemoryBudget, byPath, tests.Packages)
+		if err != nil && !batchFailed {
+			return err
+		}
+		if err != nil {
+			results.Failures = append(results.Failures, err.Error())
+		}
+		failed = failed || batchFailed
+	}
 	planned := make(map[string]bool)
 	planPrepared := func(item jobResult) (_ []shard, planErr error) {
 		pkg := byPath[item.Job.Package.ImportPath]

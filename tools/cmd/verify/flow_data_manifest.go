@@ -19,16 +19,19 @@ var flowDataRoots = [...]string{"examples", "lib", "__rt", "compiler/selfhostrt"
 
 type flowDataManifest flowresult.Manifest
 
-func verifyFlowDataManifest(ctx context.Context, repo, candidate, tree, pin string, raw []byte) error {
+func verifyFlowDataManifest(ctx context.Context, repo, candidate, tree, pin string,
+	raw []byte) error {
 	manifest, err := decodeFlowDataManifest(candidate, tree, pin, raw)
 	if err != nil {
 		return err
 	}
-	commit, err := gitRead(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", candidate+"^{commit}")
+	commit, err := gitRead(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", candidate+
+		"^{commit}")
 	if err != nil || string(commit) != candidate+"\n" {
 		return errors.New("Flow manifest candidate commit unavailable")
 	}
-	resolved, err := gitRead(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", candidate+"^{tree}")
+	resolved, err := gitRead(ctx, repo, nil, "rev-parse", "--verify", "--end-of-options", candidate+
+		"^{tree}")
 	if err != nil || string(resolved) != tree+"\n" {
 		return errors.New("Flow manifest candidate tree mismatch")
 	}
@@ -96,7 +99,8 @@ func (manifest flowDataManifest) match(subtrees map[string][]verifyfull.TreeEntr
 			expected = append(expected, entry)
 		}
 	}
-	slices.SortFunc(expected, func(a, b verifyfull.TreeEntry) int { return bytes.Compare(a.Path, b.Path) })
+	slices.SortFunc(expected,
+		func(a, b verifyfull.TreeEntry) int { return bytes.Compare(a.Path, b.Path) })
 	if !slices.EqualFunc(expected, manifest.Entries, func(a, b verifyfull.TreeEntry) bool {
 		return bytes.Equal(a.Path, b.Path) && a.Mode == b.Mode && a.OID == b.OID
 	}) {

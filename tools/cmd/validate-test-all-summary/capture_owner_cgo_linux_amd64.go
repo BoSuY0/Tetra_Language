@@ -15,7 +15,8 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-func retainOwnerCGOOriginals(report *os.Root, plan testallplan.NestedPlan, pin string, sink *testallcapture.Sink) error {
+func retainOwnerCGOOriginals(report *os.Root, plan testallplan.NestedPlan, pin string,
+	sink *testallcapture.Sink) error {
 	state := captureState{Plan: plan.Plan, PlanSHA: pin, Nested: &plan.NestedInventory}
 	family := nestedFamily(state, nestedCGOFamily)
 	argv := cgoCaptureArgv(family)
@@ -51,7 +52,8 @@ func retainOwnerCGOOriginals(report *os.Root, plan testallplan.NestedPlan, pin s
 			return 0, errors.New("cgo invocation does not agree with the original binding")
 		}
 		if receipt.Stdout.Path != path.Join(captureDir, "nested-artifacts", cgoOriginalStream) ||
-			receipt.Stdout.Size != len(stdout) || receipt.Stdout.SHA256 != fmt.Sprintf("%x", sha256.Sum256(stdout)) ||
+			receipt.Stdout.Size != len(stdout) || receipt.Stdout.SHA256 != fmt.Sprintf("%x",
+			sha256.Sum256(stdout)) ||
 			!readCGOEvents(stdout, nil) {
 			return 0, errors.New("cgo stdout is incomplete or differs from the bound original")
 		}

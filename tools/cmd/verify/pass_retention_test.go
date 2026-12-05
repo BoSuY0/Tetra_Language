@@ -33,6 +33,7 @@ func TestNoRetainPassOptionsAndRequest(t *testing.T) {
 		{"mutate", []string{"--fresh", "--mutate"}, "cannot be combined"},
 		{"own", []string{"--fresh", "--own", "p/p_test.go"}, "cannot be combined"},
 		{"run ID", []string{"--fresh", "--run=20261118T010203-0123456789abcdef"}, "cannot be combined"},
+		{"retain", []string{"--fresh", "--retain-pass"}, "cannot be combined"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"TestOne", "--no-retain-pass"}, tc.args...)
@@ -223,8 +224,8 @@ func TestNoRetainPassSealedReceiptsAndFailureImage(t *testing.T) {
 		name, test, wantStatus, addedPath string
 		optOut, wantImage                 bool
 	}{
-		{"default retains passing image", "TestOne", "passed", "", false, true},
-		{"omit passing image", "TestOne", "passed", "p/shared-change.txt", true, false},
+		{"retain passing image by request", "TestOne", "passed", "", false, true},
+		{"omit passing image by default", "TestOne", "passed", "p/shared-change.txt", false, false},
 		{"opt-in retains failing image", "TestBroken", "failed", "p/failure-change.txt", true, true},
 	} {
 		id := fmt.Sprintf("20261118T010203-%016x", i)
@@ -239,7 +240,7 @@ func TestNoRetainPassSealedReceiptsAndFailureImage(t *testing.T) {
 				}
 			}
 			var greenInventory []byte
-			if tc.optOut && tc.wantStatus == "passed" {
+			if !tc.wantImage && tc.wantStatus == "passed" {
 				var err error
 				greenInventory, err = os.ReadFile(imageInventory(root))
 				if err != nil {
@@ -257,7 +258,8 @@ func TestNoRetainPassSealedReceiptsAndFailureImage(t *testing.T) {
 			clean(t, source)
 			request := spec{Root: root, ID: id, Subscriber: "fixture", Manifest: &manifest, Options: options{
 				Selectors: []string{tc.test}, Fresh: true, NoRetainPass: tc.optOut,
-				NoWait: true, Budget: 2 * time.Minute,
+				RetainPass: tc.wantImage && tc.wantStatus == "passed",
+				NoWait:     true, Budget: 2 * time.Minute,
 			}}
 			var err error
 			request.Tests, _, err = selected(root, request.Options)
@@ -281,7 +283,7 @@ func TestNoRetainPassSealedReceiptsAndFailureImage(t *testing.T) {
 			r := ledger.Receipt{Schema: "tetra.verify.receipt.v1", CheckClass: "quick", Run: id,
 				Owner: request.Subscriber, Status: "incomplete", Started: time.Now()}
 			runOwner(ctx, request, dir, log, &r)
-			omitted := tc.optOut && tc.wantStatus == "passed"
+			omitted := !tc.wantImage && tc.wantStatus == "passed"
 			if !r.Sealed || r.Status != tc.wantStatus || r.PassImageOmitted != omitted ||
 				(r.RetainedImage != "") != tc.wantImage || r.ScratchInventoryDigest == "" ||
 				len(r.Results) != 1 || r.Results[0].Status != tc.wantStatus || len(r.EnforcedRules) != 0 {
@@ -313,7 +315,7 @@ func TestNoRetainPassSealedReceiptsAndFailureImage(t *testing.T) {
 				checkPassRetentionNotice(t, request, r, dir, wantChanged)
 			}
 			output, code := captureShow(t, root, id, false, false)
-			const note = "note: passing image was not retained by request"
+			const note = "note: passing image was not retained"
 			if code != ownerExitCode(tc.wantStatus) || strings.Contains(output, note) != omitted {
 				t.Fatalf("show code %d: %s", code, output)
 			}

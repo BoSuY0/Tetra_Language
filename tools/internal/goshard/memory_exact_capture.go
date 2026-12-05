@@ -177,7 +177,7 @@ func (c *exactMemoryCapture) save(plan []shard, completed []jobResult) (MemoryEv
 					c.Binary.Path == item.Job.Binary && slices.Contains(call.Argv, job.Binary) &&
 					slices.Equal(item.Job.ExactMemory, job.ExactMemory) &&
 					call.Ended != nil && call.Dir == job.Package.Dir && call.NoSwap &&
-					(call.Tier == nil || *call.Tier == "")
+					call.Tier != nil && *call.Tier == "full"
 				if bound {
 					state.apply(&row, call)
 				} else {

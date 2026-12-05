@@ -29,7 +29,8 @@ type retainedCGOOriginals struct {
 	Gaps        []string            `json:"gaps"`
 }
 
-func joinRetainedCGO(plan testallplan.NestedPlan, binding retainedIndexBinding, group retainedCGOOriginals,
+func joinRetainedCGO(plan testallplan.NestedPlan, binding retainedIndexBinding,
+	group retainedCGOOriginals,
 	read func(retainedOriginalRef, int64) ([]byte, bool), result *protectedV3JoinedOriginals,
 ) {
 	gap := func(reason string) {
@@ -141,7 +142,8 @@ func joinRetainedCGO(plan testallplan.NestedPlan, binding retainedIndexBinding, 
 		gap("retained binding, invocation or stdout does not match the pinned group")
 		return
 	}
-	gap(fmt.Sprintf("exact retained group observed (Go group wait %d), without qualification", *group.GoGroupExit))
+	gap(fmt.Sprintf("exact retained group observed (Go group wait %d), without qualification",
+		*group.GoGroupExit))
 	result.cgoNamedObservations = &protectedCGONamedObservations{
 		Identity: binding.Identity, PlanSHA256: binding.PlanSHA256, FamilyID: family.ID,
 		Revision: revision, Target: group.Target, CGOEnabled: invocation.Environment["CGO_ENABLED"],
@@ -212,7 +214,8 @@ func observeRetainedCGONames(family testallplan.ChildFamily, stdout []byte) []pr
 	return rows
 }
 
-func exactRetainedCGOEvent(line []byte, limits strictjson.Limits) (cgoStreamEvent, protectedCGONamedStatus) {
+func exactRetainedCGOEvent(line []byte, limits strictjson.Limits) (cgoStreamEvent,
+	protectedCGONamedStatus) {
 	var fields map[string]json.RawMessage
 	if strictjson.Decode(line, &fields, limits) != nil {
 		return cgoStreamEvent{}, cgoNamedIncompatible
@@ -235,7 +238,7 @@ func exactRetainedCGOEvent(line []byte, limits strictjson.Limits) (cgoStreamEven
 		{"Action", &event.Action}, {"Package", &event.Package}, {"Test", &event.Test},
 	} {
 		raw := fields[field.key]
-		if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, field.value) != nil {
+		if len(raw) == 0 || raw[0] != '"' || strictjson.Decode(raw, field.value, limits) != nil {
 			return cgoStreamEvent{}, ""
 		}
 	}

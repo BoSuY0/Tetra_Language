@@ -47,6 +47,9 @@ type Options struct {
 	LightRSSMiB             int
 	Timeout                 time.Duration
 	TestLog, PerTestCover   bool
+	CacheResults            bool // Reuse Go test results in a standalone development run.
+	TestParallel            int  // Optional per-shard limit for Go's parallel tests.
+	UseSoakScopes           bool // Prefer kernel accounting for standalone soak jobs.
 	Root                    string
 	Context                 context.Context
 	Stream                  io.Writer
@@ -64,6 +67,7 @@ type Options struct {
 	Omit         map[string][]string
 	memoryState  func() (memoryState, error)
 	swapState    func() (swapCounters, error)
+	soakExecutor verifyexec.Executor
 	exactCapture *exactMemoryCapture
 	// noSwap asks the executor to keep the job's memory out of swap.
 	noSwap bool

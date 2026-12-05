@@ -27,7 +27,8 @@ func (fixtures shadowCustodyAttestationFixtures) verifyAttestation(_ context.Con
 ) (githubWitnessCertificate, error) {
 	for _, f := range fixtures {
 		if f.policy == policy && bytes.Equal(subject, f.subject) && bytes.Equal(bundle, f.bundle) {
-			return normalizeGitHubCLIResult(f.verifiedResult, f.bundleObject, policy, providerWitnessDigest(subject))
+			return normalizeGitHubCLIResult(f.verifiedResult, f.bundleObject, policy,
+				providerWitnessDigest(subject))
 		}
 	}
 	return githubWitnessCertificate{}, fmt.Errorf("no matching offline verifier test result")
@@ -43,16 +44,19 @@ func shadowCustodyAttestation(t *testing.T, policy githubCLIAttestationPolicy,
 	cert["sourceRepositoryIdentifier"] = strconv.FormatUint(policy.RepositoryID, 10)
 	cert["sourceRepositoryURI"], cert["sourceRepositoryRef"], cert["sourceRepositoryDigest"] =
 		policy.SourceRepositoryURI, policy.SourceRef, policy.SourceSHA
-	cert["buildConfigURI"], cert["buildConfigDigest"] = policy.SourceWorkflowURI, policy.SourceWorkflowSHA
+	cert["buildConfigURI"], cert["buildConfigDigest"] = policy.SourceWorkflowURI,
+		policy.SourceWorkflowSHA
 	cert["subjectAlternativeName"], cert["buildSignerURI"], cert["buildSignerDigest"] =
 		policy.SignerWorkflowURI, policy.SignerWorkflowURI, policy.SignerWorkflowSHA
 	cert["runInvocationURI"] = fmt.Sprintf("%s/actions/runs/%d/attempts/%d",
 		policy.SourceRepositoryURI, policy.RunID, policy.RunAttempt)
 	verified.object("statement")["subject"] = []any{map[string]any{"name": "retained",
 		"digest": map[string]any{"sha256": providerWitnessDigest(subject)}}}
-	verified["verifiedTimestamps"] = []any{map[string]any{"type": "Tlog", "uri": "https://tlog.example.test",
+	verified["verifiedTimestamps"] = []any{map[string]any{"type": "Tlog",
+		"uri":       "https://tlog.example.test",
 		"timestamp": time.UnixMilli(verifiedAtMS).UTC().Format(time.RFC3339Nano)}}
-	return shadowCustodyAttestationFixture{policy, bytes.Clone(subject), protectedV3JSON(t, bundle), bundle,
+	return shadowCustodyAttestationFixture{policy, bytes.Clone(subject), protectedV3JSON(t, bundle),
+		bundle,
 		protectedV3JSON(t, []githubCLIObject{result})}
 }
 
@@ -62,7 +66,8 @@ func shadowCustodyArmFixture(t *testing.T, f protectedV3Fixture, custodyAt int64
 	t.Helper()
 	plan, evidence, _ := shadowPairArmFixture(t, f, protectedV3Projection{Kind: "commit"}, nil)
 	id := plan.Identity
-	sourceWorkflow := plan.ProviderPolicy.SourceRepositoryURI + "/.github/workflows/full.yml@refs/heads/main"
+	sourceWorkflow := plan.ProviderPolicy.SourceRepositoryURI +
+		"/.github/workflows/full.yml@refs/heads/main"
 	sourceWorkflowSHA := strings.Repeat("1", 40)
 	witness := shadowCustodyAttestation(t, githubCLIAttestationPolicy{
 		githubWitnessPolicy: plan.ProviderPolicy, SourceWorkflowURI: sourceWorkflow,
@@ -75,21 +80,26 @@ func shadowCustodyArmFixture(t *testing.T, f protectedV3Fixture, custodyAt int64
 	custodyWorkflow := custodyRepo + "/.github/workflows/custody.yml@refs/heads/main"
 	custodian := githubCLIAttestationPolicy{
 		githubWitnessPolicy: githubWitnessPolicy{
-			SourceRepositoryURI: custodyRepo, SourceRef: "refs/heads/main", SourceSHA: strings.Repeat("2", 40),
+			SourceRepositoryURI: custodyRepo, SourceRef: "refs/heads/main", SourceSHA: strings.Repeat("2",
+				40),
 			SignerWorkflowURI: custodyWorkflow, SignerWorkflowSHA: strings.Repeat("3", 40),
 		},
 		SourceWorkflowURI: custodyWorkflow, SourceWorkflowSHA: strings.Repeat("3", 40),
-		RepositoryID: id.RepositoryID + 10, RunID: id.RunID + 11, RunAttempt: 1, StartMS: 140, CutoffMS: 300,
+		RepositoryID: id.RepositoryID + 10, RunID: id.RunID + 11, RunAttempt: 1, StartMS: 140,
+		CutoffMS: 300,
 	}
 	index := []byte("retained final index for " + id.AttemptID + "\n")
 	observation := githubShadowCustodyRecord{
 		Schema: githubShadowCustodySchema, RepositoryID: id.RepositoryID, RunID: id.RunID,
 		JobID: id.JobID, RunAttempt: id.RunAttempt, ObserverSHA: id.ObserverSHA,
 		SourceRepo: plan.ProviderPolicy.SourceRepositoryURI, SourceRef: plan.ProviderPolicy.SourceRef,
-		SourceSHA: plan.ProviderPolicy.SourceSHA, SourceWorkflow: sourceWorkflow, SourceWorkflowSHA: sourceWorkflowSHA,
-		SignerWorkflow: plan.ProviderPolicy.SignerWorkflowURI, SignerWorkflowSHA: plan.ProviderPolicy.SignerWorkflowSHA,
-		WitnessSHA256: providerWitnessDigest(evidence.Witness), BundleSHA256: providerWitnessDigest(evidence.Bundle),
-		IndexSHA256: providerWitnessDigest(index),
+		SourceSHA: plan.ProviderPolicy.SourceSHA, SourceWorkflow: sourceWorkflow,
+		SourceWorkflowSHA: sourceWorkflowSHA,
+		SignerWorkflow:    plan.ProviderPolicy.SignerWorkflowURI,
+		SignerWorkflowSHA: plan.ProviderPolicy.SignerWorkflowSHA,
+		WitnessSHA256:     providerWitnessDigest(evidence.Witness),
+		BundleSHA256:      providerWitnessDigest(evidence.Bundle),
+		IndexSHA256:       providerWitnessDigest(index),
 	}
 	if change != nil {
 		change(&observation)
@@ -111,7 +121,8 @@ func TestRetainedGitHubShadowPairJoinsExactCustodyAndWitnesses(t *testing.T) {
 	pins := shadowPairTestPins(left.Expected.Plan, right.Expected.Plan)
 	result := verifyRetainedGitHubShadowPairWithAttester(t.Context(), pins, left, right,
 		append(leftAttestations, rightAttestations...), validateV3Fixture)
-	if !result.ComparableRuns || !result.Current.WitnessVerified || !result.Candidate.WitnessVerified ||
+	if !result.ComparableRuns || !result.Current.WitnessVerified ||
+		!result.Candidate.WitnessVerified ||
 		!slices.Equal(result.Current.Passed, []protectedV3Key{protectedV3Go}) ||
 		!slices.Equal(result.Candidate.Passed, []protectedV3Key{protectedV3Go}) ||
 		result.Timing == nil || result.Parity != "incomplete" || result.Status != "incomplete" {
@@ -137,10 +148,13 @@ func TestRetainedGitHubShadowPairRefusesMissingOrWrongCustody(t *testing.T) {
 		wrong  func(*githubShadowCustodyRecord)
 		at     int64
 	}{
-		{name: "missing statement", change: func(a *githubShadowCustodyArm) { a.Retained.Statement = nil }},
-		{name: "unattested statement", change: func(a *githubShadowCustodyArm) { a.Retained.Attestation = nil }},
+		{name: "missing statement",
+			change: func(a *githubShadowCustodyArm) { a.Retained.Statement = nil }},
+		{name: "unattested statement",
+			change: func(a *githubShadowCustodyArm) { a.Retained.Attestation = nil }},
 		{name: "missing index", change: func(a *githubShadowCustodyArm) { a.Retained.Index = nil }},
-		{name: "wrong index bytes", change: func(a *githubShadowCustodyArm) { a.Retained.Index = left.Retained.Index }},
+		{name: "wrong index bytes",
+			change: func(a *githubShadowCustodyArm) { a.Retained.Index = left.Retained.Index }},
 		{name: "wrong witness bytes", change: func(a *githubShadowCustodyArm) {
 			a.Retained.Evidence.Witness = left.Retained.Evidence.Witness
 		}},
@@ -150,8 +164,10 @@ func TestRetainedGitHubShadowPairRefusesMissingOrWrongCustody(t *testing.T) {
 		{name: "different repository", wrong: func(r *githubShadowCustodyRecord) { r.RepositoryID++ }},
 		{name: "different run", wrong: func(r *githubShadowCustodyRecord) { r.RunID++ }},
 		{name: "different job", wrong: func(r *githubShadowCustodyRecord) { r.JobID-- }},
-		{name: "different provider attempt", wrong: func(r *githubShadowCustodyRecord) { r.RunAttempt++ }},
-		{name: "different observer", wrong: func(r *githubShadowCustodyRecord) { r.ObserverSHA = strings.Repeat("4", 40) }},
+		{name: "different provider attempt",
+			wrong: func(r *githubShadowCustodyRecord) { r.RunAttempt++ }},
+		{name: "different observer",
+			wrong: func(r *githubShadowCustodyRecord) { r.ObserverSHA = strings.Repeat("4", 40) }},
 		{name: "different workflow", wrong: func(r *githubShadowCustodyRecord) {
 			r.SourceWorkflowSHA = strings.Repeat("4", 40)
 		}},
@@ -177,7 +193,8 @@ func TestRetainedGitHubShadowPairRefusesMissingOrWrongCustody(t *testing.T) {
 			}
 			result := verifyRetainedGitHubShadowPairWithAttester(t.Context(), pins, left, right,
 				append(slices.Clone(leftAttestations), rightAttestations...), validateV3Fixture)
-			if result.ComparableRuns || !result.Current.WitnessVerified || result.Candidate.WitnessVerified ||
+			if result.ComparableRuns || !result.Current.WitnessVerified ||
+				result.Candidate.WitnessVerified ||
 				!slices.Equal(result.Current.Failures, []protectedV3Key{protectedV3Wrapper}) ||
 				len(result.Candidate.Passed) != 0 || result.Parity != "incomplete" ||
 				result.Status != "failed" || result.Timing != nil {

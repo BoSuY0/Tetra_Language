@@ -35,6 +35,33 @@ func TestPlainValuesAreWrittenLikeJSON(t *testing.T) {
 	check[any](t)
 }
 
+type customZero struct{ Value int }
+
+func (v *customZero) IsZero() bool { return v.Value == 7 }
+
+func TestPlainStructOmitZeroIsExact(t *testing.T) {
+	type plain struct {
+		Labels [2]string
+		Rows   []int
+	}
+	type payload struct {
+		Value plain `json:"value,omitempty,omitzero"`
+	}
+	check[payload](t)
+	if report := jsonexact.ReportOf(reflect.TypeFor[payload]()); len(report) != 0 {
+		t.Fatalf("plain struct used fallback: %q", report)
+	}
+	type customPayload struct {
+		Value customZero `json:"value,omitzero"`
+	}
+	check[customPayload](t)
+	typ := reflect.TypeFor[customPayload]()
+	want := []string{"json.Marshal: " + typ.String()}
+	if report := jsonexact.ReportOf(typ); !slices.Equal(report, want) {
+		t.Fatalf("custom zero method bypassed json.Marshal: %q", report)
+	}
+}
+
 func TestFieldTagsAreReadLikeJSON(t *testing.T) {
 	check[tags](t)
 	check[skipped](t)

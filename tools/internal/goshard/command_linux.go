@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"tetra_language/tools/internal/verify/admission"
+	verifyexec "tetra_language/tools/internal/verify/exec"
 )
 
 // Kill the complete process group on timeout, including native test children.
@@ -32,4 +34,20 @@ func useExactMemoryScopes(opts *Options) error {
 	opts.Executor = executor
 	opts.Class = "cold"
 	return nil
+}
+
+func localSoakExecutor(root, out string) (verifyexec.Executor, string) {
+	legacyDir := filepath.Join(out, "soak-locks")
+	executor, err := admission.New(admission.Config{
+		StateDir:  filepath.Join(legacyDir, "verify-admission"),
+		LegacyDir: legacyDir,
+		HeavyPath: filepath.Join(root, "tools/internal/verify/admission/legacy-heavy.sh"),
+	})
+	if err != nil {
+		return nil, err.Error()
+	}
+	if reason := executor.Limitation(); reason != "" {
+		return nil, reason
+	}
+	return executor, ""
 }

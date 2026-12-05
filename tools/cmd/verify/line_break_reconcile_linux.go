@@ -43,7 +43,8 @@ func reconcileLineBreak(root string, args []string, out, diagnostic io.Writer) i
 		*rosterPath == "" || *expectedPath == "" || *bindingPath == "" || *dir == "" ||
 		!goRosterDigest.MatchString(*rosterPin) || !goRosterDigest.MatchString(*expectedPin) ||
 		!goRosterDigest.MatchString(*bindingPin) {
-		fmt.Fprintln(diagnostic, "LineBreak reconciliation unavailable: all input files and pins are required")
+		fmt.Fprintln(diagnostic,
+			"LineBreak reconciliation unavailable: all input files and pins are required")
 		return 4
 	}
 	ctx := context.Background()
@@ -94,7 +95,8 @@ func reconcileLineBreakFiles(ctx context.Context, root, approved, rosterPath, ro
 		scope.Kind != unicodefacts.WholeFileScope || scope.Target != unicodefacts.Target ||
 		custody.ExpectedSHA256 != expectedPin ||
 		custody.Binding.Scope != scope || custody.Binding.Case != c {
-		return unicodefacts.Result{}, fmt.Errorf("custody and expected scope bind different rows or scope")
+		return unicodefacts.Result{}, fmt.Errorf(
+			"custody and expected scope bind different rows or scope")
 	}
 	approvedTree, _, err := fullCommitTree(ctx, root, approved)
 	if err != nil {
@@ -118,7 +120,8 @@ func reconcileLineBreakFiles(ctx context.Context, root, approved, rosterPath, ro
 		!fullObjectID.MatchString(scope.CandidateSHA) || !fullObjectID.MatchString(scope.CandidateTree) ||
 		!goRosterDigest.MatchString(scope.SourceRevisionSHA256) ||
 		!goRosterDigest.MatchString(scope.EnvironmentSHA256) {
-		return unicodefacts.Result{}, fmt.Errorf("expected attempt does not bind the selected family scope")
+		return unicodefacts.Result{}, fmt.Errorf(
+			"expected attempt does not bind the selected family scope")
 	}
 	commit, err := gitRead(
 		ctx, root, nil, "rev-parse", "--verify", "--end-of-options", scope.CandidateSHA+"^{commit}",

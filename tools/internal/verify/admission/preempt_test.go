@@ -32,6 +32,33 @@ func waitPreempt(t *testing.T, signal <-chan struct{}) {
 	}
 }
 
+func TestHasOtherRealRequestCountsOnlyOtherLiveOwners(t *testing.T) {
+	e := preemptionExecutor(t)
+	register := func(id string) *RequestLease {
+		t.Helper()
+		marker, err := e.RegisterRealRequest(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return marker
+	}
+	check := func(want bool) {
+		t.Helper()
+		if got, err := e.HasOtherRealRequest("own"); err != nil || got != want {
+			t.Fatalf("other real request: got %t, %v; want %t", got, err, want)
+		}
+	}
+	own := register("own")
+	defer own.Close()
+	check(false)
+	other := register("other")
+	check(true)
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 func TestRealRequestSignalDetectsQueuedTickets(t *testing.T) {
 	e := preemptionExecutor(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -40,7 +40,8 @@ func DecodeManifest(candidate, tree, pin string, raw []byte) (Manifest, error) {
 	if !objectID.MatchString(candidate) || !objectID.MatchString(tree) ||
 		len(candidate) != len(tree) || len(raw) > limits.MaxInputBytes ||
 		fmt.Sprintf("%x", sha256.Sum256(raw)) != pin {
-		return manifest, errors.New("Flow manifest requires exact candidate, tree and independently matched digest")
+		return manifest, errors.New(
+			"Flow manifest requires exact candidate, tree and independently matched digest")
 	}
 	if err := strictjson.Decode(raw, &manifest, limits); err != nil {
 		return manifest, err
@@ -100,8 +101,10 @@ func Check(projection Projection, manifestBytes []byte, observation Observation)
 		len(raw) > MaxFrame || raw[len(raw)-1] != '\n' {
 		return unavailable, errors.New("Flow result capture or terminal exit is unavailable")
 	}
-	manifest, err := DecodeManifest(projection.Candidate, projection.Tree, projection.ManifestSHA256, manifestBytes)
-	if err != nil || projection.Files != len(manifest.Entries) || projection.Bytes < 0 || projection.Bytes > MaxDataBytes {
+	manifest, err := DecodeManifest(projection.Candidate, projection.Tree,
+		projection.ManifestSHA256, manifestBytes)
+	if err != nil || projection.Files != len(manifest.Entries) || projection.Bytes < 0 ||
+		projection.Bytes > MaxDataBytes {
 		return unavailable, errors.New("Flow result scope does not match the supplied projection")
 	}
 	var frame resultFrame
@@ -124,11 +127,13 @@ func Check(projection Projection, manifestBytes []byte, observation Observation)
 		}
 	case Findings:
 		if exit != 1 || frame.FindingCount == 0 {
-			return unavailable, errors.New("Flow findings result disagrees with its terminal exit or findings")
+			return unavailable, errors.New(
+				"Flow findings result disagrees with its terminal exit or findings")
 		}
 	case incomplete:
 		if exit != 1 && (exit != 2 || frame.FindingCount != 0) {
-			return unavailable, errors.New("Flow incomplete result disagrees with its terminal exit or findings")
+			return unavailable, errors.New(
+				"Flow incomplete result disagrees with its terminal exit or findings")
 		}
 	default:
 		return unavailable, errors.New("Flow result status is unsupported")

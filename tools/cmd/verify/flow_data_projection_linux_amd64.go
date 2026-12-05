@@ -94,7 +94,8 @@ func materializeFlowData(ctx context.Context, repo string, parent *os.Root,
 		blob, err := auditfacts.ReadBoundedGitBlob(ctx, gitDir, entry.OID, flowDataMaxBytes-total)
 		size := int64(len(blob))
 		if err != nil || !flowDataBlobMatches(bytes.NewReader(blob), size, entry.OID) {
-			return incomplete, errors.New("Flow data Git blob is unavailable or does not match its object ID")
+			return incomplete, errors.New(
+				"Flow data Git blob is unavailable or does not match its object ID")
 		}
 		name := string(entry.Path)
 		if err := projection.MkdirAll(path.Dir(name), 0o700); err != nil {

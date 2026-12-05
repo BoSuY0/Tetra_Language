@@ -16,7 +16,8 @@ import (
 	"tetra_language/internal/strictjson"
 )
 
-const listingFields = "-json=ImportPath,Dir,ForTest,Standard,Module,GoFiles,TestGoFiles,XTestGoFiles," +
+const listingFields = "-json=ImportPath,Dir,ForTest,Standard,Module,GoFiles,TestGoFiles,XTe" +
+	"stGoFiles," +
 	"SFiles,CgoFiles,CFiles,CXXFiles,MFiles,FFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles," +
 	"TestEmbedFiles,XTestEmbedFiles,Imports,TestImports,XTestImports,Deps,Incomplete"
 
@@ -84,22 +85,26 @@ func VerifyExternal(scopeRaw []byte, scopeSHA256 string, captured Evidence) (Ver
 	return verify(scopeRaw, scopeSHA256, captured, externalTest)
 }
 
-func VerifyMixedExternal(scopeRaw []byte, scopeSHA256 string, captured Evidence) (VerifiedEdge, error) {
+func VerifyMixedExternal(scopeRaw []byte, scopeSHA256 string, captured Evidence) (VerifiedEdge,
+	error) {
 	return verify(scopeRaw, scopeSHA256, captured, mixedExternalTest)
 }
 
-func VerifyTestOnlyExternal(scopeRaw []byte, scopeSHA256 string, captured Evidence) (VerifiedEdge, error) {
+func VerifyTestOnlyExternal(scopeRaw []byte, scopeSHA256 string, captured Evidence) (
+	VerifiedEdge, error) {
 	return verify(scopeRaw, scopeSHA256, captured, testOnlyExternalTest)
 }
 
-func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRole) (VerifiedEdge, error) {
+func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRole) (VerifiedEdge,
+	error) {
 	var none VerifiedEdge
 	if !pinned(scopeRaw, scopeSHA256, 4096) {
 		return none, errors.New("test edge scope pin mismatch")
 	}
 	var expected scope
 	external := role != inPackageTest
-	scopeFields := "module module_dir target test_file dependency go_root argv_sha256 settings_sha256 stdout_sha256"
+	scopeFields :=
+		"module module_dir target test_file dependency go_root argv_sha256 settings_sha256 stdout_sha256"
 	if external {
 		scopeFields += " edge_role source_manifest_sha256"
 	} else {
@@ -116,19 +121,22 @@ func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRol
 		if expected.EdgeRole != string(role) || !digest.MatchString(expected.SourceManifestSHA256) {
 			return none, errors.New("unsupported external test edge scope")
 		}
-	} else if !gitOID.MatchString(expected.SubjectCommit) || !gitOID.MatchString(expected.SubjectTree) ||
+	} else if !gitOID.MatchString(expected.SubjectCommit) || !gitOID.MatchString(
+		expected.SubjectTree) ||
 		!gitOID.MatchString(expected.TestSourceBlob) {
 		return none, errors.New("unsupported test edge scope")
 	}
 	target, ok := strings.CutPrefix(expected.Target, "./")
-	if !ok || !importName(target) || !importName(expected.Module) || !importName(expected.Dependency) ||
+	if !ok || !importName(target) || !importName(expected.Module) || !importName(
+		expected.Dependency) ||
 		!testFileName(expected.TestFile) ||
 		!absoluteLabel(expected.ModuleDir) || !absoluteLabel(expected.GoRoot) {
 		return none, errors.New("unsupported test edge scope")
 	}
 	if role == mixedExternalTest &&
 		(!testFileName(expected.InPackageTestFile) || expected.InPackageTestFile == expected.TestFile ||
-			!importName(expected.InPackageDependency) || expected.InPackageDependency == expected.Dependency) {
+			!importName(expected.InPackageDependency) || expected.InPackageDependency ==
+			expected.Dependency) {
 		return none, errors.New("unsupported mixed test edge scope")
 	}
 	if !pinned(captured.Argv, expected.ArgvSHA256, 4096) ||
@@ -139,20 +147,20 @@ func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRol
 	}
 	argv := []string{path.Join(expected.GoRoot, "bin/go"), "list", "-mod=readonly", "-deps", "-test",
 		listingFields, expected.Target}
-	if string(captured.Argv) != strings.Join(argv, "\n")+"\n" || !selectedSettings(captured.Settings, expected.GoRoot) {
+	if string(captured.Argv) != strings.Join(argv, "\n")+"\n" || !selectedSettings(
+		captured.Settings, expected.GoRoot) {
 		return none, errors.New("test listing argv or selected settings mismatch")
 	}
 	name := expected.Module + "/" + target
 	rows := make(map[string]listedPackage)
-	decoder := json.NewDecoder(bytes.NewReader(captured.Stdout))
+	decoder := strictjson.NewStream(bytes.NewReader(captured.Stdout), strictjson.DefaultLimits())
 	projection := strings.TrimPrefix(listingFields, "-json=")
 	if !external {
 		projection += ",Error,DepsErrors"
 	}
 	fields := strings.Split(projection, ",")
 	for {
-		var raw json.RawMessage
-		err := decoder.Decode(&raw)
+		raw, err := decoder.Next()
 		if err == io.EOF {
 			break
 		}
@@ -168,7 +176,8 @@ func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRol
 		}
 		if role == testOnlyExternalTest && row.ImportPath == name &&
 			!exactKeys(raw, strings.Fields("ImportPath Dir Module XTestGoFiles XTestImports Incomplete")) {
-			return none, errors.New("expected test-only owner without non-test or in-package source metadata")
+			return none, errors.New(
+				"expected test-only owner without non-test or in-package source metadata")
 		}
 		rows[row.ImportPath] = row
 	}
@@ -204,7 +213,8 @@ func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRol
 		declared, declaredOK := sourceNameSet(ordinary.XTestGoFiles)
 		emitted, emittedOK := sourceNameSet(compiled.GoFiles)
 		if !declaredOK || !emittedOK || !maps.Equal(declared, emitted) {
-			return none, errors.New("external variant sources differ from its owner's declared external sources")
+			return none, errors.New(
+				"external variant sources differ from its owner's declared external sources")
 		}
 		if role == mixedExternalTest {
 			if _, ok := sourceNameSet(ordinary.GoFiles, ordinary.TestGoFiles, ordinary.XTestGoFiles); !ok {
@@ -246,7 +256,8 @@ func verify(scopeRaw []byte, scopeSHA256 string, captured Evidence, role edgeRol
 	edgeError := "expected direct in-package test import edge not established"
 	if external {
 		if role == externalTest &&
-			(len(ordinary.GoFiles) == 0 || len(ordinary.TestGoFiles) != 0 || len(ordinary.TestImports) != 0) {
+			(len(ordinary.GoFiles) == 0 || len(ordinary.TestGoFiles) != 0 || len(ordinary.TestImports) !=
+				0) {
 			return none, errors.New("expected ordinary owner with external-only tests")
 		}
 		testFiles, testImports = ordinary.XTestGoFiles, ordinary.XTestImports
@@ -290,7 +301,7 @@ func pinned(raw []byte, want string, limit int) bool {
 
 func exactKeys(raw []byte, fields []string) bool {
 	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+	if strictjson.Decode(raw, &obj, strictjson.DefaultLimits()) != nil || obj == nil {
 		return false
 	}
 	for key := range obj {

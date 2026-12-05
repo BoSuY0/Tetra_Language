@@ -26,11 +26,12 @@ const (
 )
 
 type nestedTier struct {
-	Schema, State string
-	Unresolved    []string
-	Environment   map[string]string
-	ApprovedSkips []skips.Entry `json:"approved_skips"`
-	Legs          []struct {
+	Schema, State       string
+	Unresolved          []string
+	Environment         map[string]string
+	ExactMemorySoakTier string        `json:"exact_memory_soak_tier"`
+	ApprovedSkips       []skips.Entry `json:"approved_skips"`
+	Legs                []struct {
 		ID, Kind, Class, Owner string
 		Cases                  []string
 	}
@@ -42,10 +43,14 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 	approved := fs.String("approved", "", "independently approved Git commit ID")
 	profile := fs.String("profile", "", "exact inventory profile")
 	platform := fs.String("platform", testallplan.FullPlatform, "expected native host")
-	lineBreakRoster := fs.String("line-break-roster", "", "independently selected LineBreak expectation file")
-	lineBreakPin := fs.String("line-break-roster-sha256", "", "independently expected LineBreak roster SHA-256")
-	bidiRoster := fs.String("bidi-character-roster", "", "independently selected BidiCharacter expectation file")
-	bidiPin := fs.String("bidi-character-roster-sha256", "", "independently expected BidiCharacter roster SHA-256")
+	lineBreakRoster := fs.String("line-break-roster", "",
+		"independently selected LineBreak expectation file")
+	lineBreakPin := fs.String("line-break-roster-sha256", "",
+		"independently expected LineBreak roster SHA-256")
+	bidiRoster := fs.String("bidi-character-roster", "",
+		"independently selected BidiCharacter expectation file")
+	bidiPin := fs.String("bidi-character-roster-sha256", "",
+		"independently expected BidiCharacter roster SHA-256")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !fullObjectID.MatchString(*approved) {
 		fmt.Fprintln(diagnostic, "nested-inventory requires --approved SHA --profile PROFILE")
 		return 4
@@ -53,13 +58,15 @@ func printNestedInventory(root string, args []string, out, diagnostic io.Writer)
 	withLineBreak := *lineBreakRoster != "" || *lineBreakPin != ""
 	if withLineBreak && (*profile != testallplan.ExhaustiveUnicodeProfile ||
 		*lineBreakRoster == "" || *lineBreakPin == "") {
-		fmt.Fprintln(diagnostic, "LineBreak roster requires its file and SHA-256 on the Unicode release profile")
+		fmt.Fprintln(diagnostic,
+			"LineBreak roster requires its file and SHA-256 on the Unicode release profile")
 		return 4
 	}
 	withBidi := *bidiRoster != "" || *bidiPin != ""
 	if withBidi && (*profile != testallplan.ExhaustiveUnicodeProfile ||
 		*bidiRoster == "" || *bidiPin == "" || withLineBreak) {
-		fmt.Fprintln(diagnostic, "BidiCharacter roster requires only its file and SHA-256 on the Unicode release profile")
+		fmt.Fprintln(diagnostic,
+			"BidiCharacter roster requires only its file and SHA-256 on the Unicode release profile")
 		return 4
 	}
 	ctx := context.Background()
@@ -223,7 +230,8 @@ func nestedProfile(tier nestedTier, profile string) (testallplan.NestedInventory
 		}, nil
 	case testallplan.ColdSoakProfile, testallplan.ExactMemoryProfile:
 		cases := legs[testallplan.ColdSoakProfile]
-		family, err := soakFamily(cases, tier.Environment[soakSwitch], profile)
+		family, err := soakFamily(cases, tier.Environment[soakSwitch], tier.ExactMemorySoakTier,
+			profile)
 		if err != nil {
 			return empty, err
 		}
@@ -325,7 +333,8 @@ func cgoRefusalFamily(cases []string) (testallplan.ChildFamily, error) {
 
 var exactLeaf = regexp.MustCompile(`^Test[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*$`)
 
-func soakFamily(cases []string, lightTier, profile string) (testallplan.ChildFamily, error) {
+func soakFamily(cases []string, lightTier, exactTier, profile string,
+) (testallplan.ChildFamily, error) {
 	family := testallplan.ChildFamily{
 		ID: profile, ParentStep: profile,
 		Protocol:    "light-200k-vmhwm.v1",
@@ -337,7 +346,11 @@ func soakFamily(cases []string, lightTier, profile string) (testallplan.ChildFam
 		return family, fmt.Errorf("missing approved light tier or 36 named soak leaves")
 	}
 	if profile == testallplan.ExactMemoryProfile {
-		family.Environment[soakSwitch] = ""
+		// Approved trees before the explicit full tier did not have this field.
+		if exactTier != "" && exactTier != "full" {
+			return family, fmt.Errorf("unsupported exact soak tier %q", exactTier)
+		}
+		family.Environment[soakSwitch] = exactTier
 		family.Protocol = "historical-exact-2m-smaps.v1"
 	}
 	for _, id := range cases {

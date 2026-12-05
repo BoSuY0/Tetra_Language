@@ -251,6 +251,7 @@ func (draft *CaptureDraft) populate(ctx context.Context, root, dest string, m Ma
 	image := &draft.Image
 	level := image.Level
 	phase := capturePhase(image)
+	var source *sourceBase
 	if _, err := os.Lstat(dest); err == nil {
 		return fmt.Errorf("slot already exists: %s", dest)
 	} else if !os.IsNotExist(err) {
@@ -265,10 +266,16 @@ func (draft *CaptureDraft) populate(ctx context.Context, root, dest string, m Ma
 		draft.Paths, e = files(root, ignored, m.Scratch, m.WritableInputExceptions)
 		if e == nil && level == Quick {
 			draft.candidates, e = dirtyPaths(ctx, root, true)
+			if e == nil && ctx.Value(quickSourceBaseKey{}) == true {
+				source = openSourceBase(ctx, root, draft.Paths, m)
+			}
 		}
 		return e
 	}); err != nil {
 		return err
+	}
+	if source != nil {
+		defer source.lock.Close()
 	}
 	if err = phase("create_image", func() error {
 		if e := os.MkdirAll(filepath.Dir(dest), 0o700); e != nil {
@@ -277,8 +284,15 @@ func (draft *CaptureDraft) populate(ctx context.Context, root, dest string, m Ma
 		if e := CheckMetadataHeadroom(ctx, filepath.Dir(dest), check); e != nil {
 			return e
 		}
-		if e := btrfs(ctx, "subvolume", "create", dest); e != nil {
-			return e
+		if source != nil {
+			if e := source.snapshot(ctx, dest); e != nil {
+				return e
+			}
+		}
+		if source == nil || !source.reused {
+			if e := btrfs(ctx, "subvolume", "create", dest); e != nil {
+				return e
+			}
 		}
 		image.Created = true
 		return nil
@@ -291,7 +305,15 @@ func (draft *CaptureDraft) populate(ctx context.Context, root, dest string, m Ma
 			if e := os.MkdirAll(filepath.Dir(filepath.Join(dest, sub)), 0o755); e != nil {
 				return e
 			}
-			if e := btrfs(ctx, "subvolume", "create", filepath.Join(dest, sub)); e != nil {
+			path := filepath.Join(dest, sub)
+			if source != nil && source.reused {
+				// A Btrfs snapshot leaves an empty directory for each nested
+				// scratch subvolume. Start with new writable scratch as usual.
+				if e := os.Remove(path); e != nil && !os.IsNotExist(e) {
+					return e
+				}
+			}
+			if e := btrfs(ctx, "subvolume", "create", path); e != nil {
 				return e
 			}
 			createdScratch++
@@ -312,9 +334,17 @@ func (draft *CaptureDraft) populate(ctx context.Context, root, dest string, m Ma
 	}); err != nil {
 		return err
 	}
-	if err = phase("clone", func() error {
+	var cloned int
+	err = phase("clone", func() error {
+		if source != nil {
+			var err error
+			cloned, err = source.clone(ctx, root, dest, draft.Paths, m)
+			return err
+		}
 		return copyFiles(ctx, root, dest, draft.Paths)
-	}); err != nil {
+	})
+	image.Phases[len(image.Phases)-1].Count = cloned
+	if err != nil {
 		return err
 	}
 	if err = phase("git_view", func() error { return privateGit(ctx, root, dest) }); err != nil {

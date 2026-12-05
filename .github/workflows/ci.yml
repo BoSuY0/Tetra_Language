@@ -112,6 +112,7 @@ jobs:
         shell: bash
         env:
           GO_PACKAGE: ${{ matrix.package }}
+          TETRA_MEMORY_SOAK_TIER: full
         run: |
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           go test "$GO_PACKAGE" -p=4 -count=1 -timeout=3h
@@ -246,6 +247,7 @@ jobs:
         run: bash scripts/ci/test.sh
         env:
           TETRA_CI_NATIVE_CLI: ./tetra
+          TETRA_TEST_FRESH: "1"
       - name: TOON format focused gate
         id: toon_gate
         if: runner.os == 'Linux'
@@ -448,6 +450,8 @@ jobs:
         run: bash scripts/dev/bootstrap.sh
       - name: v0.4 stabilization wrapper
         shell: bash
+        env:
+          TETRA_MEMORY_SOAK_TIER: full
         run: |
           bash scripts/ci/with-headless-wayland.sh --socket wayland-test-all-stabilization-ci -- \
             bash scripts/ci/test-all.sh \
@@ -611,6 +615,9 @@ jobs:
             --report-dir reports/surface-api-stability-v1
       - name: Full tests
         shell: bash
+        env:
+          TETRA_MEMORY_SOAK_TIER: full
+          TETRA_TEST_FRESH: "1"
         run: |
           bash scripts/ci/test.sh
       - name: Docs and manifest

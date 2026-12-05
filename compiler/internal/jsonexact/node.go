@@ -44,7 +44,7 @@ const (
 	opMap
 )
 
-// omit says when a struct field tagged omitempty is left out.
+// omit says when a struct field is left out.
 type omit uint8
 
 const (
@@ -63,6 +63,7 @@ const (
 	// omitNil is for a pointer or an interface: both are nil when the first
 	// word is.
 	omitNil
+	omitZeroStruct
 )
 
 // node is the plan for one type at one kind of place. It never changes once
@@ -281,14 +282,14 @@ type planned struct {
 	offset    uintptr
 	typ       reflect.Type
 	omitEmpty bool
+	omitZero  bool
 }
 
 // buildStruct plans a struct whose fields json.Marshal writes one by one in
 // the order they are declared, those of an embedded struct in its place. A
 // struct for which json.Marshal has to choose between two fields of one name,
 // one with an embedded field that is not a plain struct, or one with an
-// option other than omitempty follows longer rules; it goes to json.Marshal
-// whole.
+// unsupported tag option goes to json.Marshal whole.
 func (n *node) buildStruct() {
 	plan, ok := plannedFields(nil, n.typ, 0)
 	taken := make(map[string]bool, len(plan))
@@ -313,11 +314,15 @@ func (n *node) buildStruct() {
 			offset: planned.offset,
 			node:   nodeOf(planned.typ, n.addressable),
 		}
-		if planned.omitEmpty {
+		if planned.omitZero {
+			n.fields[at].omit = omitZeroStruct
+		} else if planned.omitEmpty {
 			n.fields[at].omit = omitFor(planned.typ)
 		}
 	}
 }
+
+var zeroerType = reflect.TypeFor[interface{ IsZero() bool }]()
 
 // plannedFields appends the fields of typ, a struct that starts at the given
 // offset in the struct being planned. It reports false when the struct has to
@@ -354,7 +359,15 @@ func plannedFields(plan []planned, typ reflect.Type, offset uintptr) ([]planned,
 			switch option {
 			case "omitempty":
 				field.omitEmpty = true
-			case "omitzero", "string":
+			case "omitzero":
+				// Go uses the exact zero value for a struct without a
+				// custom IsZero method. Other forms still use json.Marshal.
+				if field.typ.Kind() != reflect.Struct || field.typ.Implements(zeroerType) ||
+					reflect.PointerTo(field.typ).Implements(zeroerType) {
+					return plan, false
+				}
+				field.omitZero = true
+			case "string":
 				return plan, false
 			}
 		}

@@ -113,6 +113,15 @@ func syntheticGuardedViewSealStateV3(t *testing.T) (*State, *ir.IRProgram) {
 	return state, irProgram
 }
 
+func TestGuardedViewSealRefusesUnknownPrivateState(t *testing.T) {
+	type unknown struct{ collectionFieldCleanupsV1 []int }
+	value := reflect.ValueOf(unknown{[]int{1}})
+	if _, err := deepCloneGuardedViewValueV3(value, nil); err == nil ||
+		!strings.Contains(err.Error(), "unexported V3 PLIR field") {
+		t.Fatalf("seal clone accepted an unknown private layout: %v", err)
+	}
+}
+
 func TestGuardedConsumeViewOptimizerTicketUnavailableWithoutPhysicalSealV3(t *testing.T) {
 	state := &State{
 		Plan:  &allocplan.Plan{GuardedConsumeViewCFGV3: []allocplan.GuardedConsumeViewCFGV3{{}}},

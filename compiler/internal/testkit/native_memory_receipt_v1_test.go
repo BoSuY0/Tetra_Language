@@ -23,7 +23,8 @@ func TestWriteBranchArmMemoryReceiptV1(t *testing.T) {
 	peak.terminal = nativeExactTerminalV10c{
 		exited: true, selectedPath: "/fixture/branch-arm-release-proof", filteredSameFile: true,
 	}
-	if err := WriteBranchArmMemoryReceiptV1(dir, attempt, sourceSHA256, 4_000_000, 64*1024, peak); err != nil {
+	if err := WriteBranchArmMemoryReceiptV1(dir, attempt, sourceSHA256, 4_000_000, 64*1024,
+		peak); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "branch-arm-memory-"+attempt+".json")
@@ -36,9 +37,11 @@ func TestWriteBranchArmMemoryReceiptV1(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Schema != "tetra.native-memory.branch-arm.v1" ||
-		got.Case != "./compiler/tests/memory/TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap" ||
+		got.Case !=
+			"./compiler/tests/memory/TestBranchArmOwnedAllocationDropReleasesUnderAnAddressSpaceCap" ||
 		got.CallerAttemptID != attempt || got.GeneratedSourceSHA256 != sourceSHA256 ||
-		got.ConfiguredRounds != 2_000_000 || got.ObservedSoakTier != "" || got.Observer != "exact-smaps" ||
+		got.ConfiguredRounds != 2_000_000 || got.ObservedSoakTier != "" || got.Observer !=
+		"exact-smaps" ||
 		got.ExecutedRounds != nil || got.ExecutedImageSHA256 != nil ||
 		got.WaitedExitCode != 0 || got.ObservedExecFileMatch == nil || !*got.ObservedExecFileMatch ||
 		got.SelectedSubjectName != "branch-arm-release-proof" ||
@@ -54,7 +57,8 @@ func TestWriteBranchArmMemoryReceiptV1(t *testing.T) {
 		t.Fatalf("receipt does not have private permissions: %v, %v", info, err)
 	}
 	peak.Stdout = make([]byte, branchArmMemoryStreamLimitV1)
-	if err := WriteBranchArmMemoryReceiptV1(dir, "over-cap", sourceSHA256, 4_000_000, 64*1024, peak); err == nil {
+	if err := WriteBranchArmMemoryReceiptV1(dir, "over-cap", sourceSHA256, 4_000_000, 64*1024,
+		peak); err == nil {
 		t.Fatal("writer accepted streams over its combined bound")
 	}
 	entries, err := os.ReadDir(dir)

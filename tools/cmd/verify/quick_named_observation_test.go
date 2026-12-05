@@ -22,11 +22,13 @@ func TestQuickNamedObservationRetainsExactLocalEvents(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.work"), []byte("go 1.26.5\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const output = `{"Time":"2026-11-22T09:00:00Z","Action":"start","Package":"tetra_language/p"}
-{"Time":"2026-11-22T09:00:01Z","Action":"run","Package":"tetra_language/p","Test":"TestOne"}
-{"Time":"2026-11-22T09:00:02Z","Action":"pass","Package":"tetra_language/p","Test":"TestOne","Elapsed":1}
-{"Time":"2026-11-22T09:00:03Z","Action":"pass","Package":"tetra_language/p","Elapsed":3}
-`
+	const output = "{\"Time\":\"2026-11-22T09:00:00Z\",\"Action\":\"start\",\"Package\":" +
+		"\"tetra_language/p\"}\n{\"Time\":\"2026-11-22T09:00:01Z\",\"Action\"" +
+		":\"run\",\"Package\":\"tetra_language/p\",\"Test\":\"TestOne\"}\n" +
+		"{\"Time\":\"2026-11-22T09:00:02Z\",\"Action\":\"pass\",\"Package\":" +
+		"\"tetra_language/p\",\"Test\":\"TestOne\",\"Elapsed\":1}\n" +
+		"{\"Time\":\"2026-11-22T09:00:03Z\",\"Action\":\"pass\",\"Package\":" +
+		"\"tetra_language/p\",\"Elapsed\":3}\n"
 	old := services
 	services = verify.Services{Executor: fakeExecutor{output: output}}
 	t.Cleanup(func() { services = old })
@@ -59,9 +61,12 @@ func TestQuickNamedObservationRetainsExactLocalEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if observed.Schema != "tetra.verify.quick-named-observation.v1" || observed.Run != req.ID ||
-		observed.Head != binding.Head || observed.Tree != binding.Tree || observed.PlannedID != one.ID() ||
-		observed.Directory != root || observed.LaunchSource != "local-executor-job" || observed.ExitCode != 0 ||
-		!slices.Equal(observed.Argv, []string{"go", "test", "-json", "-count=1", "-p=1", "-run", "^(TestOne)$", "./p"}) ||
+		observed.Head != binding.Head || observed.Tree != binding.Tree || observed.PlannedID !=
+		one.ID() ||
+		observed.Directory != root || observed.LaunchSource != "local-executor-job" ||
+		observed.ExitCode != 0 ||
+		!slices.Equal(observed.Argv, []string{"go", "test", "-json", "-count=1", "-p=1", "-run",
+			"^(TestOne)$", "./p"}) ||
 		len(observed.Environment) != 10 || observed.Environment["GOFLAGS"] != "-mod=readonly" ||
 		observed.Environment["GOWORK"] != filepath.Join(root, "go.work") ||
 		observed.Environment["GOTOOLCHAIN"] != "go1.26.5" ||

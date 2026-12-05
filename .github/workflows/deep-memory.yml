@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unset TETRA_MEMORY_SOAK_TIER
+          export TETRA_MEMORY_SOAK_TIER=full
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           python3 - <<'PY'
           import json
@@ -75,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unset TETRA_MEMORY_SOAK_TIER
+          export TETRA_MEMORY_SOAK_TIER=full
           go test -json -buildvcs=false -count=1 -timeout=5h \
             ./compiler/tests/memory 2>&1 | tee -a "$RUNNER_TEMP/deep-memory-test.jsonl"
       - name: Report failing test and commit

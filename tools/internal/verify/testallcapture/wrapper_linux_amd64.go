@@ -85,7 +85,8 @@ func (s *Sink) RecordOriginal(report *os.Root, name string) (bool, error) {
 	}
 	obligation := s.expected[terminal.Step]
 	if terminal.Identity != s.binding.Identity || terminal.PlanSHA256 != s.binding.PlanSHA256 ||
-		obligation.ID == "" || terminal.ExitCode == nil || *terminal.ExitCode < 0 || *terminal.ExitCode > 255 {
+		obligation.ID == "" || terminal.ExitCode == nil || *terminal.ExitCode < 0 ||
+		*terminal.ExitCode > 255 {
 		return false, errors.New("terminal does not match the attempt or a planned step")
 	}
 	next := observation{step: terminal.Step, exitCode: *terminal.ExitCode,
@@ -195,7 +196,8 @@ func matchesWrapper(name string, terminal wrapperTerminal, want testallplan.Obli
 	}
 	if want.Artifact != "" {
 		return terminal.Kind == "smoke-terminal" && terminal.Target == want.Target &&
-			terminal.ExpectedRuntime != nil && *terminal.ExpectedRuntime == (want.ResultMode == testallplan.ResultRun) &&
+			terminal.ExpectedRuntime != nil && *terminal.ExpectedRuntime == (want.ResultMode ==
+			testallplan.ResultRun) &&
 			terminal.Smoke != nil && terminal.Smoke.valid() &&
 			(terminal.Smoke.Status != "bound" || terminal.Smoke.Path == want.Artifact)
 	}
@@ -206,7 +208,8 @@ func matchesWrapper(name string, terminal wrapperTerminal, want testallplan.Obli
 	case answer.TestAllAuditStep:
 		kind = "audit-terminal"
 	}
-	return terminal.Kind == kind && terminal.Target == "" && terminal.ExpectedRuntime == nil && terminal.Smoke == nil
+	return terminal.Kind == kind && terminal.Target == "" && terminal.ExpectedRuntime == nil &&
+		terminal.Smoke == nil
 }
 
 func (ref evidenceRef) valid() bool {
@@ -310,9 +313,11 @@ func (s *Sink) checkStored(ref original) original {
 }
 
 func (s *Sink) index() finalIndex {
-	index := finalIndex{Schema: "tetra.test-all.original-index.v1", Binding: s.binding, PlanFile: planName,
-		InventoryGaps:  s.plan.NestedInventory.Unresolved,
-		PrimaryFailure: indexedUnit{Terminal: original{Name: primaryName, Missing: "primary-failure-not-delivered"}}}
+	index := finalIndex{Schema: "tetra.test-all.original-index.v1", Binding: s.binding,
+		PlanFile:      planName,
+		InventoryGaps: s.plan.NestedInventory.Unresolved,
+		PrimaryFailure: indexedUnit{Terminal: original{Name: primaryName,
+			Missing: "primary-failure-not-delivered"}}}
 	if s.goBundle != nil {
 		index.Schema = "tetra.test-all.original-index.v2"
 		index.CanonicalGo = &canonicalGoOriginals{
@@ -326,7 +331,8 @@ func (s *Sink) index() finalIndex {
 	if s.nativeValidation != nil {
 		index.Schema = "tetra.test-all.original-index.v4"
 		index.NativeValidation = s.nativeValidationIndex()
-		index.InventoryGaps = append(append([]string(nil), index.InventoryGaps...), s.unsupportedFamilies...)
+		index.InventoryGaps = append(append([]string(nil), index.InventoryGaps...),
+			s.unsupportedFamilies...)
 	}
 	if s.cgoOriginals != nil {
 		index.Schema = "tetra.test-all.original-index.v5"
@@ -335,7 +341,8 @@ func (s *Sink) index() finalIndex {
 	for _, step := range s.plan.RequiredSteps {
 		want := s.expected[step]
 		row := indexedUnit{
-			unit:     unit{ID: step, Target: want.Target, ResultMode: want.ResultMode, Disposition: want.Disposition},
+			unit: unit{ID: step, Target: want.Target, ResultMode: want.ResultMode,
+				Disposition: want.Disposition},
 			Terminal: original{Missing: "wrapper-terminal-not-delivered"}, Conflict: s.conflicts[step],
 		}
 		if row.Target == "" {
@@ -369,7 +376,8 @@ func (s *Sink) index() finalIndex {
 					ResultMode: child.ResultMode, Disposition: testallplan.Required},
 				Terminal: original{Missing: "nested-original-not-supported"},
 			}
-			if s.goBundle != nil && family.ID == testallplan.GoRosterFamily && child.ResultMode == testallplan.ResultRun {
+			if s.goBundle != nil && family.ID == testallplan.GoRosterFamily && child.ResultMode ==
+				testallplan.ResultRun {
 				row.Terminal.Missing = "canonical-go-named-terminal-unavailable"
 				if leaf, ok := s.goLeaves[child.ID]; ok {
 					row.Action, row.Terminal = leaf.action, s.checkStored(leaf.terminal)

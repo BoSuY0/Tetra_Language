@@ -79,6 +79,36 @@ func (d *Decoder) More() bool {
 	return d.validationErr == nil && d.decoder.More()
 }
 
+// Stream decodes consecutive JSON documents. The caller bounds the input
+// reader before construction. Limits apply to each document.
+type Stream struct {
+	decoder *json.Decoder
+	limits  Limits
+}
+
+func NewStream(input io.Reader, limits Limits) *Stream {
+	return &Stream{decoder: json.NewDecoder(input), limits: limits}
+}
+
+func (s *Stream) Next() (json.RawMessage, error) {
+	var frame json.RawMessage
+	if err := s.decoder.Decode(&frame); err != nil {
+		return nil, err
+	}
+	if err := Validate(frame, s.limits); err != nil {
+		return nil, err
+	}
+	return frame, nil
+}
+
+func (s *Stream) Decode(output any) error {
+	frame, err := s.Next()
+	if err != nil {
+		return err
+	}
+	return decodeClosed(frame, output)
+}
+
 func Validate(raw []byte, limits Limits) error {
 	limits = effectiveLimits(limits)
 	if limits.MaxInputBytes > 0 && len(raw) > limits.MaxInputBytes {
@@ -183,6 +213,10 @@ func Decode(raw []byte, output any, limits Limits) error {
 	if err := Validate(raw, limits); err != nil {
 		return err
 	}
+	return decodeClosed(raw, output)
+}
+
+func decodeClosed(raw []byte, output any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(output)

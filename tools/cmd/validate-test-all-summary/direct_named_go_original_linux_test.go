@@ -17,10 +17,12 @@ func TestDirectNamedGoOriginalLocalRoundtrip(t *testing.T) {
 		end  = "{\"Action\":\"fail\",\"Package\":\"" + pkg + "\"}\n"
 	)
 	scope := directNamedGoScope{
-		Attempt: "local-storage-fixture", Candidate: strings.Repeat("a", 40), Tree: strings.Repeat("b", 40),
+		Attempt: "local-storage-fixture", Candidate: strings.Repeat("a", 40), Tree: strings.Repeat("b",
+			40),
 		Package: "./number", ImportPath: pkg, Test: name, Cwd: "/fixture/subject",
 		SelectedTool: directNamedGoBytes([]byte("inert selected tool identity")),
-		Argv:         [8]string{"/fixture/tool/go", "test", "-json", "-count=1", "-p=1", "-run", "^TestNumber$", "./number"},
+		Argv: [8]string{"/fixture/tool/go", "test", "-json", "-count=1", "-p=1", "-run",
+			"^TestNumber$", "./number"},
 		GoEnvironment: directNamedGoSettings{
 			GOOS: "linux", GOARCH: "amd64", GOAMD64: "v1", CGOEnabled: "0", GOToolchain: "local",
 			GOENV: "off", GOPROXY: "off", GOSUMDB: "off", GOTelemetry: "off", GOWORK: "off",

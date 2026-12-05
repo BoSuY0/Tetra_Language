@@ -38,11 +38,13 @@ func newOwnerCaptureFixture(t *testing.T) ownerCaptureFixture {
 			t.Fatal(err)
 		}
 	}
-	id := testallplan.Identity{CandidateSHA: strings.Repeat("a", 40), CandidateTree: strings.Repeat("b", 40),
+	id := testallplan.Identity{CandidateSHA: strings.Repeat("a", 40), CandidateTree: strings.Repeat(
+		"b", 40),
 		AttemptID: "owner-control-1", Profile: testallplan.FullProfile, Mode: "full"}
 	f.plan = testallplan.NestedPlan{
-		Plan: testallplan.Plan{Schema: testallplan.SchemaV3, Identity: id, RequiredSteps: testallplan.FullStepIDs(),
-			Platform: testallplan.FullPlatform, ContractSHA256: strings.Repeat("c", 64)},
+		Plan: testallplan.Plan{Schema: testallplan.SchemaV3, Identity: id,
+			RequiredSteps: testallplan.FullStepIDs(),
+			Platform:      testallplan.FullPlatform, ContractSHA256: strings.Repeat("c", 64)},
 		NestedInventory: testallplan.NestedInventory{Schema: testallplan.NestedInventorySchema,
 			ApprovedCommit: id.CandidateSHA, ApprovedTree: id.CandidateTree, Profile: id.Profile,
 			Platform: testallplan.FullPlatform, Unresolved: []string{"fixture has no nested executions"}},
@@ -81,9 +83,12 @@ func (f ownerCaptureFixture) capture(t *testing.T, args ...string) {
 }
 
 func (f ownerCaptureFixture) args() []string {
-	return []string{"seal-originals", "--closed-report", f.report, "--owner-root", f.owner, "--plan", f.planPath,
-		"--plan-sha256", f.pin, "--candidate-sha", f.plan.CandidateSHA, "--candidate-tree", f.plan.CandidateTree,
-		"--contract-sha256", f.plan.ContractSHA256, "--attempt-id", f.plan.AttemptID, "--target", f.plan.Platform}
+	return []string{"seal-originals", "--closed-report", f.report, "--owner-root", f.owner,
+		"--plan", f.planPath,
+		"--plan-sha256", f.pin, "--candidate-sha", f.plan.CandidateSHA, "--candidate-tree",
+		f.plan.CandidateTree,
+		"--contract-sha256", f.plan.ContractSHA256, "--attempt-id", f.plan.AttemptID, "--target",
+		f.plan.Platform}
 }
 
 func (f ownerCaptureFixture) write(t *testing.T, name string, raw []byte) {
@@ -132,12 +137,14 @@ func TestOwnerCaptureSealRetainsExistingSpoolOriginals(t *testing.T) {
 		f.capture(t, "terminal", f.report, step, exit, log)
 		return fmt.Sprintf("%s/%02d-terminal.json", captureDir, n), log
 	}
-	repoRecord, lostLog := captureStep("repo test script", "7", []byte("original failing wrapper log\n"))
+	repoRecord, lostLog := captureStep("repo test script", "7", []byte(
+		"original failing wrapper log\n"))
 	bootstrapRecord, changedLog := captureStep("bootstrap", "0", []byte("original bootstrap log\n"))
 	const smokeName = "host-smoke.json"
 	smoke := []byte(`{"target":"linux-x64","host":"linux-x64","cases":[{"ran":true}]}`)
 	f.write(t, smokeName, smoke)
-	hostRecord, hostLog := captureStep("host smoke linux-x64", "0", []byte("original host smoke log\n"))
+	hostRecord, hostLog := captureStep("host smoke linux-x64", "0", []byte(
+		"original host smoke log\n"))
 	f.write(t, "logs/99-targets-json-report.log", []byte("unused report log\n"))
 	f.capture(t, "terminal", f.report, "targets json report", "0", "logs/99-targets-json-report.log")
 	f.capture(t, "finish", f.report)
@@ -151,7 +158,8 @@ func TestOwnerCaptureSealRetainsExistingSpoolOriginals(t *testing.T) {
 	if code := runTestAllCapture(f.args(), &out, &diagnostic); code != 0 {
 		t.Fatalf("seal exited %d: %s", code, diagnostic.String())
 	}
-	if got, want := diagnostic.String(), captureDir+"/02-terminal.json: unavailable\n"+bootstrapRecord+": conflict\n"; got != want {
+	if got, want := diagnostic.String(), captureDir+"/02-terminal.json: unavailable\n"+
+		bootstrapRecord+": conflict\n"; got != want {
 		t.Fatalf("diagnostic = %q, want %q", got, want)
 	}
 	attemptDir := filepath.Join(f.owner, f.plan.AttemptID)
@@ -171,9 +179,12 @@ func TestOwnerCaptureSealRetainsExistingSpoolOriginals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if index.Schema != "tetra.test-all.original-index.v1" || index.PlanSHA != f.pin ||
-		index.Attempt != f.plan.AttemptID || index.Target != f.plan.Platform || index.CandidateTree != f.plan.CandidateTree ||
-		len(index.Units) != len(f.plan.RequiredSteps) || strings.TrimSpace(out.String()) != ownerCaptureSHA(indexBytes) ||
-		!bytes.Equal(readOwnerCaptureFixture(t, filepath.Join(attemptDir, index.PlanFile)), readOwnerCaptureFixture(t, f.planPath)) {
+		index.Attempt != f.plan.AttemptID || index.Target != f.plan.Platform || index.CandidateTree !=
+		f.plan.CandidateTree ||
+		len(index.Units) != len(f.plan.RequiredSteps) || strings.TrimSpace(out.String()) !=
+		ownerCaptureSHA(indexBytes) ||
+		!bytes.Equal(readOwnerCaptureFixture(t, filepath.Join(attemptDir, index.PlanFile)),
+			readOwnerCaptureFixture(t, f.planPath)) {
 		t.Fatalf("sealed pins or digest differ from the owner inputs: %#v", index)
 	}
 	rows := make(map[string]ownerTestUnit)
@@ -192,12 +203,14 @@ func TestOwnerCaptureSealRetainsExistingSpoolOriginals(t *testing.T) {
 	if repo.Exit == nil || *repo.Exit != 7 || repo.Log.Name != lostLog ||
 		repo.Log.StoredAs != "" || repo.Log.Missing != "original-not-delivered" ||
 		index.Primary.ID != repo.ID || index.Primary.Exit == nil || *index.Primary.Exit != 7 {
-		t.Fatalf("missing source log erased or replaced the original failure: row %#v primary %#v", repo, index.Primary)
+		t.Fatalf("missing source log erased or replaced the original failure: row %#v primary %#v",
+			repo, index.Primary)
 	}
 	checkOriginal(repo.Terminal, repoRecord)
 	checkOriginal(index.Primary.Terminal, captureDir+"/primary-failure.json")
 	bootstrap := rows["bootstrap"]
-	if !bootstrap.Conflict || bootstrap.Log.StoredAs != "" || bootstrap.Log.Missing != "digest-mismatch" {
+	if !bootstrap.Conflict || bootstrap.Log.StoredAs != "" || bootstrap.Log.Missing !=
+		"digest-mismatch" {
 		t.Fatalf("changed source log was not marked conflicting: %#v", bootstrap)
 	}
 	checkOriginal(bootstrap.Terminal, bootstrapRecord)
@@ -205,7 +218,8 @@ func TestOwnerCaptureSealRetainsExistingSpoolOriginals(t *testing.T) {
 	checkOriginal(rows["host smoke linux-x64"].Log, hostLog)
 	checkOriginal(rows["host smoke linux-x64"].Smoke, smokeName)
 	for _, step := range []string{"unsafe promotion blocker suite", "targets json report"} {
-		if row := rows[step]; row.Exit != nil || row.Terminal.Missing != "wrapper-terminal-not-delivered" {
+		if row := rows[step]; row.Exit != nil || row.Terminal.Missing !=
+			"wrapper-terminal-not-delivered" {
 			t.Fatalf("unavailable or out-of-plan receipt supplied a wrapper result: %#v", row)
 		}
 	}
@@ -232,7 +246,8 @@ func TestOwnerCaptureSealRefusesUnboundInputsBeforeClaim(t *testing.T) {
 		var out, diagnostic bytes.Buffer
 		if code := runTestAllCapture(tc.args, &out, &diagnostic); code != 2 || out.Len() != 0 ||
 			!strings.Contains(diagnostic.String(), tc.want) {
-			t.Fatalf("unbound input = exit %d, stdout %q, diagnostic %q", code, out.String(), diagnostic.String())
+			t.Fatalf("unbound input = exit %d, stdout %q, diagnostic %q", code, out.String(),
+				diagnostic.String())
 		}
 		if _, err := os.Stat(filepath.Join(f.owner, f.plan.AttemptID)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unbound input created an owner claim: %v", err)

@@ -12,6 +12,8 @@ cd "$repo_root"
 # version, and downloads it once when the module cache lacks it. The formatting
 # gate uses gofmt from that same distribution.
 export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
+# Match the exact file modes expected by packaging tests.
+umask 022
 
 release_version="${TETRA_TEST_RELEASE_VERSION:-}"
 if [[ -z "$release_version" ]]; then
@@ -27,15 +29,16 @@ release_artifact="${TETRA_TEST_RELEASE_ARTIFACT:-tetra.release.v${release_slug}.
 
 usage() {
   cat <<'USAGE'
-Usage: bash scripts/ci/test.sh [--frontend-focused | --knowledge-graph-focused]
+Usage: bash scripts/ci/test.sh [--fresh] [--frontend-focused | --knowledge-graph-focused]
 
 Runs the canonical Go test suite with go1.26.5, GOEXPERIMENT=nodwarf5,
 CGO_ENABLED=0 and GOAMD64=v1, the toolchain that runtime object trust accepts:
 - gofmt -l formatting gate for tracked and untracked Go files
 - line-length validator for maintained source, scripts, docs, and CI files
 - knowledge-graph entrypoint regression tests
-- go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
-- TETRA_GO_SHARDS=1 opts in to experimental sharded tests, under .cache/go-shard-*
+- Go tests for the root, compiler, CLI, and tools modules, sharded by default
+- TETRA_GO_SHARDS=0 selects the unsharded Go tests
+- --fresh runs the tests without the Go result cache; TETRA_TEST_FRESH=1 does the same
 - the cgo refusal tests of ./compiler and ./compiler/tests/memory, with
   CGO_ENABLED=1
 - Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
@@ -56,19 +59,23 @@ USAGE
 }
 
 mode="canonical"
-if [[ $# -gt 0 ]]; then
+fresh="${TETRA_TEST_FRESH:-0}"
+while [[ $# -gt 0 ]]; do
   case "$1" in
     -h | --help)
       usage
       exit 0
       ;;
+    --fresh)
+      fresh=1
+      ;;
     --frontend-focused)
+      [[ "$mode" == canonical ]] || { echo "test.sh: select one focused target" >&2; exit 2; }
       mode="frontend-focused"
-      shift
       ;;
     --knowledge-graph-focused)
+      [[ "$mode" == canonical ]] || { echo "test.sh: select one focused target" >&2; exit 2; }
       mode="knowledge-graph-focused"
-      shift
       ;;
     *)
       echo "test.sh: unknown option $1" >&2
@@ -76,11 +83,11 @@ if [[ $# -gt 0 ]]; then
       exit 2
       ;;
   esac
-fi
+  shift
+done
 
-if [[ $# -gt 0 ]]; then
-  echo "test.sh: unexpected argument $1" >&2
-  usage >&2
+if [[ "$fresh" != 0 && "$fresh" != 1 ]]; then
+  echo "test.sh: TETRA_TEST_FRESH must be 0 or 1" >&2
   exit 2
 fi
 
@@ -101,6 +108,29 @@ observe_nested() {
     echo "warning: nested test-all capture incomplete; preserving command result" >&2
   fi
 }
+
+# A captured run keeps its existing fresh, unsharded command by default.
+if [[ -n "$nested_tool" ]]; then
+  fresh=1
+else
+  TETRA_GO_SHARDS="${TETRA_GO_SHARDS:-1}"
+fi
+test_count=()
+if [[ "$fresh" == 1 ]]; then
+  test_count+=(-count=1)
+fi
+
+mkdir -p -- "$repo_root/.cache"
+ci_tmp="$(mktemp -d "$repo_root/.cache/ci-test-XXXXXXXX")"
+cleanup_ci_tmp() {
+  rm -rf -- "$ci_tmp"
+}
+trap cleanup_ci_tmp EXIT
+export GOCACHE="${GOCACHE:-"$repo_root/.cache/ci-go-build"}"
+export GOTMPDIR="${GOTMPDIR:-"$ci_tmp/go-tmp"}"
+export TMPDIR="${TMPDIR:-"$repo_root/.cache/ci-tmp"}"
+export GOTELEMETRY=off
+mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$TMPDIR"
 
 gofmt_bin="$(go env GOROOT)/bin/gofmt"
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -130,18 +160,7 @@ if [[ -n "$unformatted" ]]; then
   exit 1
 fi
 
-line_length_cache="$repo_root/.cache/go-build-line-length"
-line_length_tmp="$repo_root/.cache/go-tmp-line-length"
-if [[ "$mode" == canonical && -n "${GOCACHE:-}" && -n "${GOTMPDIR:-}" ]]; then
-  line_length_cache="$GOCACHE"
-  line_length_tmp="$GOTMPDIR"
-else
-  mkdir -p -- "$line_length_cache" "$line_length_tmp"
-fi
-GOTELEMETRY=off \
-  GOCACHE="$line_length_cache" \
-  GOTMPDIR="$line_length_tmp" \
-  go run -buildvcs=false ./tools/cmd/validate/line-length \
+go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
 
@@ -173,8 +192,8 @@ check_linux_native_evidence() {
     report_dir="$nested_scratch/linux-native"
     mkdir -- "$report_dir"
   else
-    rm -rf "$report_dir"
-    mkdir -p "$report_dir"
+    mkdir -p -- "$report_dir"
+    report_dir="$(mktemp -d "$report_dir/run-XXXXXXXX")"
   fi
 
   if [[ -z "$tetra_bin" ]]; then
@@ -280,7 +299,7 @@ check_cgo_refusal() {
   fi
   CGO_ENABLED=1 go test ./compiler ./compiler/tests/memory \
     -run "$tests" \
-    -count=1 \
+    "${test_count[@]}" \
     -timeout=10m
 }
 
@@ -319,17 +338,25 @@ case "$mode" in
         "$nested_tool" capture-test-all nested-go-enabled "$nested_report"; then
         run_observed_canonical_go
       else
-        go test ./... ./compiler/... ./cli/... ./tools/... -p=4 -count=1 -timeout=45m
+        go test ./... ./compiler/... ./cli/... ./tools/... -p=4 "${test_count[@]}" -timeout=45m
       fi
     else
       if [[ -n "$nested_tool" ]]; then
         observe_nested nested-go-unresolved sharded
       fi
-      mkdir -p "$repo_root/.cache"
-      shard_out="$(mktemp -d "$repo_root/.cache/go-shard-XXXXXXXX")"
-      cleanup_shard() { rm -rf -- "$shard_out"; }
-      trap cleanup_shard EXIT
-      go run ./tools/cmd/go-shard --out "$shard_out" ./... ./compiler/... ./cli/... ./tools/...
+      shard_bin="$repo_root/.cache/ci-bin/go-shard"
+      mkdir -p -- "$(dirname "$shard_bin")"
+      # Go caches compilation. Keep the published binary when its bytes match.
+      go build -p=4 -buildvcs=false -o "$ci_tmp/go-shard-bin" ./tools/cmd/go-shard
+      if ! cmp -s "$ci_tmp/go-shard-bin" "$shard_bin"; then
+        mv -f -- "$ci_tmp/go-shard-bin" "$shard_bin"
+      fi
+      shard_flags=(--out "$ci_tmp/go-shard" --max-heavy=16 --max-slots=3
+        --light-rss-mib=384 --test-parallel=1 --soak-scopes)
+      if [[ "$fresh" == 0 ]]; then
+        shard_flags+=(--cache-results)
+      fi
+      "$shard_bin" "${shard_flags[@]}" ./... ./compiler/... ./cli/... ./tools/...
     fi
     check_cgo_refusal
     check_linux_native_evidence
@@ -342,10 +369,7 @@ case "$mode" in
     go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m
     ;;
   knowledge-graph-focused)
-    GOTELEMETRY=off \
-      GOCACHE="$repo_root/.cache/go-build-line-length" \
-      GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
-      go test ./tools/scriptstest/test_all \
+    go test ./tools/scriptstest/test_all \
       -run 'TestCanonicalTestScript.*FocusedTargets' \
       -count=1 \
       -timeout=5m

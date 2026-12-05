@@ -17,7 +17,10 @@ if (( $# == 2 )); then
   work="$2"
 else
   work="$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/tetra-standalone.XXXXXXXX")"
-  trap 'rm -rf -- "$work"' EXIT
+  cleanup_work() {
+    rm -rf -- "$work"
+  }
+  trap cleanup_work EXIT
 fi
 work="$(realpath -- "$work")"
 cd "$work"

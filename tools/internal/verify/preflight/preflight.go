@@ -58,8 +58,7 @@ func check(ctx context.Context, root string, tests []selector.Test, m slot.Manif
 	for _, t := range tests {
 		compilerTests = compilerTests || strings.HasPrefix(t.Package, "./compiler") ||
 			strings.HasPrefix(t.Package, "./cli") || strings.HasPrefix(t.Package, "./tools/scriptstest")
-		graphTests = graphTests || strings.Contains(t.Name, "Graphify") ||
-			strings.Contains(t.Name, "CodeGraph")
+		graphTests = graphTests || UsesKnowledgeGraph(t)
 		displayTests = displayTests || strings.Contains(t.Name, "WebGPU")
 		for _, writer := range m.UnsupportedWriters {
 			if strings.Split(t.Name, "/")[0] == writer.Test {
@@ -91,6 +90,13 @@ func check(ctx context.Context, root string, tests []selector.Test, m slot.Manif
 			"display is unavailable for the selected WebGPU test; start a display")
 	}
 	return failures
+}
+
+// UsesKnowledgeGraph identifies requests for the checkout's generated indexes.
+func UsesKnowledgeGraph(t selector.Test) bool {
+	return t.Package == "./tools/knowledge_graph" ||
+		strings.HasPrefix(t.Package, "./tools/knowledge_graph/") ||
+		strings.Contains(t.Name, "Graphify") || strings.Contains(t.Name, "CodeGraph")
 }
 
 func spaceFailure(path string, min uint64, fix string) string {

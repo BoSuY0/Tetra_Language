@@ -301,20 +301,26 @@ func TestLightSoakTierReplacesSoakLayoutAndTimes(t *testing.T) {
 			"light_soaks":{"soak_shards":1,"soak_cpus_per_shard":2,"seconds":{"TestWide":4}}}}}`)
 	fixtureFile(t, root, "durations.json", `{"schema":"tetra.test.durations.v1",
 		"packages":{"example/p":{"TestWide":900,"TestOther":7}}}`)
-	opts := Options{Config: "config.json", Durations: "durations.json", Env: []string{"A=b"}}
+	opts := Options{Config: "config.json", Durations: "durations.json",
+		Env: []string{"TETRA_MEMORY_SOAK_TIER=full"}}
 	durations, config, _, err := loadInputs(root, opts)
 	historical := config.Packages["example/p"]
 	if err != nil || historical.SoakShards != 3 || historical.SoakWide["TestWide"] != 8 ||
 		durations.Packages["example/p"]["TestWide"] != 900 {
 		t.Fatalf("2M form: %+v %v err=%v", historical, durations.Packages, err)
 	}
-	opts.Env = []string{"TETRA_MEMORY_SOAK_TIER=", "TETRA_MEMORY_SOAK_TIER=light"}
-	durations, config, _, err = loadInputs(root, opts)
-	light := config.Packages["example/p"]
-	seconds := durations.Packages["example/p"]
-	if err != nil || light.SoakShards != 1 || light.SoakCPUs != 2 || len(light.SoakWide) != 0 ||
-		seconds["TestWide"] != 4 || seconds["TestOther"] != 7 {
-		t.Fatalf("light form: %+v %v err=%v", light, seconds, err)
+	for _, env := range [][]string{
+		{}, {"TETRA_MEMORY_SOAK_TIER="},
+		{"TETRA_MEMORY_SOAK_TIER=full", "TETRA_MEMORY_SOAK_TIER=light"},
+	} {
+		opts.Env = env
+		durations, config, _, err = loadInputs(root, opts)
+		light := config.Packages["example/p"]
+		seconds := durations.Packages["example/p"]
+		if err != nil || light.SoakShards != 1 || light.SoakCPUs != 2 || len(light.SoakWide) != 0 ||
+			seconds["TestWide"] != 4 || seconds["TestOther"] != 7 {
+			t.Fatalf("light form with %v: %+v %v err=%v", env, light, seconds, err)
+		}
 	}
 	fixtureFile(t, root, "config.json", `{"schema":"tetra.test.go-shard.config.v1","packages":{
 		"example/p":{"light_soaks":{"soak_shards":1}}}}`)

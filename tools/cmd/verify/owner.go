@@ -374,9 +374,11 @@ func owner(root, id string) int {
 			var goBinary string
 			goBinary, sealErr = pinnedGo(ctx)
 			if sealErr == nil && !advisory {
-				services.PreSeal = slotTrust{root: root, goBinary: goBinary, log: log}
-				r.Warnings = append(r.Warnings, "trust is derived in the sealed slot; "+
-					"verify live stamps before committing")
+				hook := slotTrust{root: root, goBinary: goBinary, log: log}
+				if !req.Options.Record && !req.Options.Mutate && len(req.Options.OwnPaths) == 0 {
+					hook.quickTests = req.Tests
+				}
+				services.PreSeal = hook
 			}
 		}
 		if sealErr != nil {
@@ -476,6 +478,11 @@ func ownerExitCode(status string) int {
 }
 
 func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *ledger.Receipt) {
+	if !req.Options.Record && !req.Options.Mutate && req.Options.QuickRun == nil &&
+		len(req.Options.OwnPaths) == 0 {
+		ctx = slot.WithBinaryHashCache(ctx)
+		ctx = slot.WithQuickSourceBase(ctx)
+	}
 	binding := req.Options.QuickRun
 	retired := &retiredCleanups{}
 	ctx = context.WithValue(ctx, retiredCleanupKey{}, retired)
@@ -489,6 +496,8 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	if err == nil && len(tests) == 0 {
 		// Requests saved by an older verifier do not have a preflight plan.
 		tests, manifest, err = selected(req.Root, req.Options)
+	} else if err == nil {
+		manifest = namedSlotManifest(manifest, req.Options, tests)
 	}
 	if err == nil && req.Manifest != nil && !reflect.DeepEqual(*req.Manifest, manifest) {
 		err = fmt.Errorf("slot manifest changed since preflight")
@@ -783,7 +792,7 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	}
 	_ = log.Append(ledger.Event{Time: time.Now(), Kind: "execution_path", Detail: s.path})
 	setupStarted := time.Now()
-	timings, err := requestTimings(req.Root, executable, sealedManifest, req.Options.Budget)
+	timings, err := requestTimings(req.Root, executable, sealedManifest, req.Options)
 	if err != nil {
 		r.Status = "refused"
 		r.Warnings = append(r.Warnings, err.Error())
@@ -897,7 +906,7 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 			}
 		}
 	}
-	jobs, err := makeJobs(runnable, sealedManifest)
+	jobs, err := req.Options.planJobs(runnable, sealedManifest)
 	if err != nil {
 		r.Status = "refused"
 		r.Warnings = append(r.Warnings, err.Error())
@@ -923,7 +932,7 @@ func runOwner(ctx context.Context, req spec, dir string, log *ledger.Writer, r *
 	}
 	if req.shared != nil && onBtrfs && len(skipped) == 0 && len(liveIncomplete) == 0 &&
 		!req.Options.Record &&
-		!req.Options.Mutate && !req.Options.Fresh {
+		!req.Options.Mutate && !req.Options.Fresh && hasShareCandidate(req.ID, r) {
 		keys, metadataOnly, keyErr := shareKeys(ctx, req, image, sealedManifest, sealed, s.number, log)
 		if len(metadataOnly) != 0 {
 			r.Warnings = append(r.Warnings, "sharing identifies unreadable tools by metadata: "+
@@ -1077,7 +1086,7 @@ func finalizeQuickImage(ctx context.Context, req spec, source string, manifest s
 ) {
 	started := time.Now()
 	phase, action := "retention", "image retention"
-	if r.Status == "passed" && req.Options.NoRetainPass {
+	if r.Status == "passed" && omitQuickPassImage(req) {
 		phase, action = "pass_image_verification", "passing image verification"
 		if err := compose.VerifyGreenSourcePinned(ctx, source, *r, manifest); err != nil {
 			r.Status = "incomplete"
@@ -1107,6 +1116,25 @@ func finalizeQuickImage(ctx context.Context, req spec, source string, manifest s
 	}
 	_ = log.Append(ledger.TimedEvent{Time: time.Now(), Kind: phase,
 		Seconds: time.Since(started).Seconds()})
+}
+
+func hasShareCandidate(id string, r *ledger.Receipt) bool {
+	ex, ok := services.Executor.(*admission.Executor)
+	if !ok {
+		return true
+	}
+	active, err := ex.HasOtherRealRequest(id)
+	if err != nil {
+		r.Warnings = append(r.Warnings, "cannot check for concurrent runs: "+err.Error())
+		return false
+	}
+	return active
+}
+
+func omitQuickPassImage(req spec) bool {
+	o := req.Options
+	return o.NoRetainPass || !o.RetainPass && !o.Record && !o.Mutate && o.QuickRun == nil &&
+		len(o.OwnPaths) == 0 && (req.shared == nil || !req.shared.owner)
 }
 
 func reportMutationOutcome(r *ledger.Receipt, summary string, err error) {

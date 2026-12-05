@@ -81,6 +81,7 @@ func TestGoEnumerationPolicyForms(t *testing.T) {
 		{"different dispatch fallback",
 			"\n        go test ./... ./compiler/... ./cli/... ./tools/... -p=4",
 			"\n        go test ./... ./compiler/... ./cli/... ./tools/... -p=2"},
+		{"cached captured fallback", "\n  fresh=1\nelse\n", "\n  fresh=0\nelse\n"},
 		{"different scratch handoff", `nested_scratch="${TETRA_TEST_ALL_NESTED_SCRATCH:-}"`,
 			`nested_scratch="${TETRA_TEST_ALL_NESTED_REPORT:-}"`},
 		{"wrong observation sink", `local sink="$nested_scratch/canonical-go"`,

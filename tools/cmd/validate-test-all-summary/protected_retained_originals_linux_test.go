@@ -26,7 +26,8 @@ type retainedWriterFixture struct {
 	index, original, terminal string
 }
 
-func makeRetainedWriterFixture(t *testing.T, f protectedV3Fixture, options retainedFixtureOptions) retainedWriterFixture {
+func makeRetainedWriterFixture(t *testing.T, f protectedV3Fixture,
+	options retainedFixtureOptions) retainedWriterFixture {
 	t.Helper()
 	parent, reportPath := t.TempDir(), t.TempDir()
 	if err := os.Chmod(parent, 0o700); err != nil {
@@ -109,7 +110,8 @@ func makeRetainedWriterFixture(t *testing.T, f protectedV3Fixture, options retai
 			put(name, raw)
 			ran := true
 			terminal.Kind, terminal.Target, terminal.ExpectedRuntime = "smoke-terminal", fact.Target, &ran
-			terminal.Smoke = &diagnosticEvidence{Status: "bound", Path: name, SHA256: providerWitnessDigest(raw)}
+			terminal.Smoke = &diagnosticEvidence{Status: "bound", Path: name,
+				SHA256: providerWitnessDigest(raw)}
 			fact.Artifact, fact.ArtifactSHA256 = name, terminal.Smoke.SHA256
 		}
 		original = "sha256-" + fact.ArtifactSHA256
@@ -119,7 +121,8 @@ func makeRetainedWriterFixture(t *testing.T, f protectedV3Fixture, options retai
 		if options.conflict {
 			terminal.ExitCode = 1
 			putJSON(terminalName, terminal)
-			if _, err := sink.RecordOriginal(report, terminalName); !errors.Is(err, testallcapture.ErrConflict) {
+			if _, err := sink.RecordOriginal(report, terminalName); !errors.Is(err,
+				testallcapture.ErrConflict) {
 				t.Fatalf("cleared writer did not retain conflict: %v", err)
 			}
 		}
@@ -149,14 +152,18 @@ func makeRetainedWriterFixture(t *testing.T, f protectedV3Fixture, options retai
 	custody := shadowCustodyAttestation(t, arm.Expected.Custodian, statement, 175)
 	attestations[1] = custody
 	return retainedWriterFixture{
-		arm: retainedOwnerShadowArm{Owner: root, Expected: arm.Expected, Witness: arm.Retained.Evidence.Witness,
-			Bundle: arm.Retained.Evidence.Bundle, CustodyStatement: statement, CustodyAttestation: custody.bundle},
-		attestations: attestations, index: indexPath, original: filepath.Join(filepath.Dir(indexPath), original),
+		arm: retainedOwnerShadowArm{Owner: root, Expected: arm.Expected,
+			Witness: arm.Retained.Evidence.Witness,
+			Bundle:  arm.Retained.Evidence.Bundle, CustodyStatement: statement,
+			CustodyAttestation: custody.bundle},
+		attestations: attestations, index: indexPath, original: filepath.Join(filepath.Dir(indexPath),
+			original),
 		terminal: filepath.Join(filepath.Dir(indexPath), terminalOriginal),
 	}
 }
 
-func compareRetainedWriterFixtures(t *testing.T, left, right retainedWriterFixture) protectedV3ShadowReport {
+func compareRetainedWriterFixtures(t *testing.T, left,
+	right retainedWriterFixture) protectedV3ShadowReport {
 	t.Helper()
 	pins := shadowPairTestPins(left.arm.Expected.Plan, right.arm.Expected.Plan)
 	return verifyOwnerRetainedPair(t.Context(), pins, left.arm, right.arm,
@@ -165,7 +172,8 @@ func compareRetainedWriterFixtures(t *testing.T, left, right retainedWriterFixtu
 				append(slices.Clone(left.attestations), right.attestations...),
 				func(key protectedV3Key, fact protectedV3Fact, raw []byte) error {
 					if key.ID == "host smoke linux-x64" &&
-						diagnosticSmokeMatches(raw, smokeEvidence{target: fact.Target, file: fact.Artifact, runtime: true}) {
+						diagnosticSmokeMatches(raw, smokeEvidence{target: fact.Target, file: fact.Artifact,
+							runtime: true}) {
 						return nil
 					}
 					return validateV3Fixture(key, fact, raw)
@@ -173,7 +181,8 @@ func compareRetainedWriterFixtures(t *testing.T, left, right retainedWriterFixtu
 		})
 }
 
-func replaceRetainedFixtureIndex(t *testing.T, fixture *retainedWriterFixture, raw []byte, bind bool) {
+func replaceRetainedFixtureIndex(t *testing.T, fixture *retainedWriterFixture, raw []byte,
+	bind bool) {
 	t.Helper()
 	if err := os.Remove(fixture.index); err != nil {
 		t.Fatal(err)
@@ -207,13 +216,15 @@ func TestOwnerRetainedPairReadsClearedWriterWrapperOriginals(t *testing.T) {
 			want.ID = "host smoke linux-x64"
 		}
 		result := compareRetainedWriterFixtures(t, left, right)
-		if !result.ComparableRuns || !result.Current.WitnessVerified || !result.Candidate.WitnessVerified ||
+		if !result.ComparableRuns || !result.Current.WitnessVerified ||
+			!result.Candidate.WitnessVerified ||
 			result.Status != "incomplete" || result.Parity != "incomplete" ||
 			!slices.Equal(result.Current.Passed, []protectedV3Key{want}) ||
 			!slices.Equal(result.Candidate.Passed, []protectedV3Key{want}) ||
 			!slices.Contains(result.Current.Gaps, "v1 index does not retain nested originals") ||
 			result.Timing == nil || !slices.Equal(result.Timing.Current.Keys, []protectedV3Key{want}) {
-			t.Fatalf("r2 wrapper originals did not qualify exactly, or nested coverage was inferred: %+v", result)
+			t.Fatalf("r2 wrapper originals did not qualify exactly, or nested coverage was inferred: %+v",
+				result)
 		}
 		pins := shadowPairTestPins(left.arm.Expected.Plan, right.arm.Expected.Plan)
 		result = verifyOwnerRetainedGitHubShadowPair(t.Context(), pins, left.arm, right.arm,
@@ -226,7 +237,8 @@ func TestOwnerRetainedPairReadsClearedWriterWrapperOriginals(t *testing.T) {
 }
 
 func TestOwnerRetainedPairRefusesAbsentConflictingAndUnreferencedOriginals(t *testing.T) {
-	left := makeRetainedWriterFixture(t, newProtectedV3Fixture(t, "canonical"), retainedFixtureOptions{primary: true})
+	left := makeRetainedWriterFixture(t, newProtectedV3Fixture(t, "canonical"),
+		retainedFixtureOptions{primary: true})
 	for _, tc := range []struct {
 		name   string
 		opts   retainedFixtureOptions
@@ -275,7 +287,8 @@ func TestOwnerRetainedPairRefusesAbsentConflictingAndUnreferencedOriginals(t *te
 		{name: "unreferenced name", opts: retainedFixtureOptions{changeWitness: func(f *protectedV3Fact) {
 			f.Artifact = "logs/01-unrelated.log"
 		}}, gap: "no exact indexed witness artifact", bound: true},
-		{name: "wrong original exit", opts: retainedFixtureOptions{changeWitness: func(f *protectedV3Fact) {
+		{name: "wrong original exit", opts: retainedFixtureOptions{changeWitness: func(
+			f *protectedV3Fact) {
 			exit := 1
 			f.Exit, f.Outcome = &exit, "failed"
 		}}, gap: "no exact retained terminal", bound: true},
@@ -290,7 +303,8 @@ func TestOwnerRetainedPairRefusesAbsentConflictingAndUnreferencedOriginals(t *te
 				result.Status != "failed" || result.Parity != "incomplete" ||
 				!slices.Equal(result.Current.Failures, []protectedV3Key{protectedV3Wrapper}) ||
 				len(result.Candidate.Passed)+len(result.Candidate.Failures) != 0 ||
-				!slices.ContainsFunc(result.Candidate.Gaps, func(s string) bool { return strings.Contains(s, tc.gap) }) {
+				!slices.ContainsFunc(result.Candidate.Gaps,
+					func(s string) bool { return strings.Contains(s, tc.gap) }) {
 				t.Fatalf("wrong input qualified or independently proved peer failure was lost: %+v", result)
 			}
 		})
@@ -305,7 +319,8 @@ func TestOwnerRetainedPairKeepsNonPairableTerminalFailure(t *testing.T) {
 		changeWitness func(*protectedV3Fact)
 		remove        func(retainedWriterFixture) string
 	}{
-		{name: "lost declared artifact", remove: func(f retainedWriterFixture) string { return f.original }},
+		{name: "lost declared artifact",
+			remove: func(f retainedWriterFixture) string { return f.original }},
 		{name: "different declared name", changeWitness: func(f *protectedV3Fact) {
 			f.Artifact = "logs/01-other.log"
 		}},
@@ -338,7 +353,8 @@ func TestOwnerRetainedPairKeepsNonPairableTerminalFailure(t *testing.T) {
 				slices.Contains(result.Common, key) || slices.Contains(result.Missing, key) ||
 				slices.Contains(result.Added, key) || slices.Contains(result.Different, key) ||
 				slices.Contains(result.MissedFailures, key) || result.Timing != nil ||
-				!slices.Contains(result.Current.Gaps, "wrapper \"bootstrap\" has no exact indexed witness artifact") {
+				!slices.Contains(result.Current.Gaps,
+					"wrapper \"bootstrap\" has no exact indexed witness artifact") {
 				t.Fatalf("failure disappeared or qualified without its declared artifact: %+v", result)
 			}
 			if err := os.Remove(left.terminal); err != nil {

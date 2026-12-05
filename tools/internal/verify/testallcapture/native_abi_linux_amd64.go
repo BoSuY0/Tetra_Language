@@ -69,9 +69,11 @@ type nativeABIRecord struct {
 func newRetainedNativeABI(revision string) *retainedNativeABI {
 	return &retainedNativeABI{
 		terminal: original{Name: nativeABIReceipt, Missing: "native-abi-terminal-unavailable"},
-		originals: nativeABIOriginals{RevisionSHA256: revision, Status: "unavailable", LaunchStatus: "unavailable",
-			Report: original{Name: nativeABIReport, Missing: "native-abi-report-unavailable"},
-			Gaps:   []string{"kernel-execution-unavailable", "complete-build-unavailable", "suites-only-validator-unbound"}},
+		originals: nativeABIOriginals{RevisionSHA256: revision, Status: "unavailable",
+			LaunchStatus: "unavailable",
+			Report:       original{Name: nativeABIReport, Missing: "native-abi-report-unavailable"},
+			Gaps: []string{"kernel-execution-unavailable", "complete-build-unavailable",
+				"suites-only-validator-unbound"}},
 	}
 }
 
@@ -149,9 +151,12 @@ func (s *Sink) RecordNativeX64ABI(report *os.Root, outcome func([]byte, string) 
 	}
 	launch := record.Launch
 	if launch != nil && launch.Status == "observed" && launch.Reason == "" &&
-		len(launch.Argv) == 6 && slices.Equal(launch.Argv[1:], []string{"test", "--target", "x64", "--abi", "--report=json"}) &&
-		launch.Executable != nil && filepath.IsAbs(launch.Argv[0]) && launch.Executable.Path == launch.Argv[0] &&
-		launch.Executable.Size > 0 && launch.Executable.Size <= 64<<20 && digestPattern.MatchString(launch.Executable.SHA256) &&
+		len(launch.Argv) == 6 && slices.Equal(launch.Argv[1:], []string{"test", "--target", "x64",
+		"--abi", "--report=json"}) &&
+		launch.Executable != nil && filepath.IsAbs(launch.Argv[0]) && launch.Executable.Path ==
+		launch.Argv[0] &&
+		launch.Executable.Size > 0 && launch.Executable.Size <= 64<<20 && digestPattern.MatchString(
+		launch.Executable.SHA256) &&
 		launch.Executable.Observation == "opened-before-launch-hashed-after-wait" {
 		fact.originals.LaunchStatus = "recorded-held-file"
 	}

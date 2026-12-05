@@ -84,7 +84,8 @@ func TestTestAllCanonicalGoCapture(t *testing.T) {
 			argv := string(captureFixtureRead(t, actual))
 			if scenario == "sharded" {
 				if obs.Reason != "sharded" || obs.Exit != nil || obs.Raw != "" ||
-					!strings.HasPrefix(argv, "go run ./tools/cmd/go-shard --out ") ||
+					!strings.HasPrefix(argv, "go-shard --out ") ||
+					strings.Contains(argv, "--cache-results") ||
 					strings.Count(argv, "\n") != 1 {
 					t.Fatalf("sharder converted or replayed: %q %+v", argv, obs)
 				}
@@ -222,8 +223,13 @@ if [[ "${1-} ${2-} ${3-}" == "test -json ./..." ]]; then
   cat "$TETRA_FIXTURE_CANONICAL_JSON"
   exit "$TETRA_FIXTURE_CANONICAL_EXIT"
 fi
-if [[ "${1-} ${2-}" == "run ./tools/cmd/go-shard" ]]; then
-  printf 'go %s\n' "$*" >>"$TETRA_FIXTURE_CANONICAL_ARGV"
+if [[ "${1-}" == build && "${*: -1}" == ./tools/cmd/go-shard ]]; then
+  while [[ "$1" != -o ]]; do shift; done
+  cat >"$2" <<'SHARD'
+#!/usr/bin/env bash
+printf 'go-shard %s\n' "$*" >>"$TETRA_FIXTURE_CANONICAL_ARGV"
+SHARD
+  chmod +x "$2"
   exit 0
 fi
 exec "$0-nested" "$@"

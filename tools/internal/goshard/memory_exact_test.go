@@ -115,7 +115,8 @@ func TestExactMemoryExplicitWidthKeepsOtherAdmissionLimits(t *testing.T) {
 			tetraMemoryPackage: {MemorySoaks: true, SoakRSSMiB: 512},
 		}}
 	}
-	opts := Options{PipelineExact: true, ExactMemorySlots: 16, Env: []string{}}
+	opts := Options{PipelineExact: true, ExactMemorySlots: 16,
+		Env: []string{"TETRA_MEMORY_SOAK_TIER=full"}}
 	if err := configureExactMemory(root, opts, config()); err == nil {
 		t.Fatal("automatic layout admitted more than eight slots")
 	}
@@ -135,7 +136,7 @@ func TestExactMemoryExplicitWidthKeepsOtherAdmissionLimits(t *testing.T) {
 		len(setting.exactMemory["TestParent"]) != 1 {
 		t.Fatalf("explicit layout lost the width, reservation or inventory: %+v", setting)
 	}
-	opts.Env = []string{"TETRA_MEMORY_SOAK_SLOTS=8"}
+	opts.Env = append(opts.Env, "TETRA_MEMORY_SOAK_SLOTS=8")
 	if err := configureExactMemory(root, opts, config()); err == nil ||
 		!strings.Contains(err.Error(), "between 1 and 8") {
 		t.Fatalf("ignored the operator's lower slot ceiling: %v", err)
@@ -318,9 +319,13 @@ func TestExactMemoryRefusesShortcutsAndHigherLimits(t *testing.T) {
 		opts Options
 		want string
 	}{
+		{"default light tier",
+			Options{ExactMemorySlots: 1, Env: []string{}},
+			"TETRA_MEMORY_SOAK_TIER=full",
+		},
 		{"short tier",
 			Options{ExactMemorySlots: 1, Env: []string{"TETRA_MEMORY_SOAK_TIER=short"}},
-			"historical tier",
+			"TETRA_MEMORY_SOAK_TIER=full",
 		},
 		{"explicit ceiling",
 			Options{ExactMemorySlots: 2, Env: []string{"TETRA_MEMORY_SOAK_SLOTS=1"}},
@@ -362,7 +367,10 @@ func TestExactMemoryRefusesShortcutsAndHigherLimits(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.opts.Env == nil {
-				c.opts.Env = []string{}
+				c.opts.Env = []string{"TETRA_MEMORY_SOAK_TIER=full"}
+			} else if _, present := lookupEnv(c.opts.Env, "TETRA_MEMORY_SOAK_TIER"); len(c.opts.Env) != 0 &&
+				!present {
+				c.opts.Env = append(c.opts.Env, "TETRA_MEMORY_SOAK_TIER=full")
 			}
 			if err := configureExactMemory(t.TempDir(), c.opts, &configFile{}); err == nil ||
 				!strings.Contains(err.Error(), c.want) {

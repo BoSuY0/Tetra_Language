@@ -40,6 +40,8 @@ type options struct {
 	Run          string           `json:"run,omitempty"`
 	OwnPaths     []string         `json:"own_paths,omitempty"`
 	NoRetainPass bool             `json:"no_retain_pass,omitempty"`
+	RetainPass   bool             `json:"retain_pass,omitempty"`
+	GraphInputs  bool             `json:"graph_inputs,omitempty"`
 	QuickRun     *quickRunBinding `json:"advisory_quick,omitempty"`
 }
 
@@ -62,6 +64,13 @@ type spec struct {
 func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
+	if len(args) != 0 && args[0] == trust.ObserveWorkerArg {
+		if err := trust.RunObservedWorker(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "observe trust:", err)
+			return 2
+		}
+		return 0
+	}
 	if len(args) != 0 && args[0] == "_exact_keeper" {
 		return runExactKeeper(args[1:])
 	}
@@ -250,8 +259,8 @@ func readyJobHome(root string) bool {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: verify run <selector>... [--budget=120s] [--fail-fast]"+
-		" [--record] [--fresh [--no-retain-pass]] [--mutate]"+
-		" [--jsonl] [--no-wait] [--own PATH] [--run=ID]")
+		" [--record] [--fresh [--no-retain-pass]] [--retain-pass] [--mutate]"+
+		" [--jsonl] [--no-wait] [--graph-inputs] [--own PATH] [--run=ID]")
 	fmt.Fprintln(os.Stderr, "       verify full [--cold] [--maps] [--allow-long] [--mutants]"+
 		" [--detection-matrix] [--max-mutants=N] [--mutation-time=D] [--retain-memory-evidence]")
 	fmt.Fprintln(os.Stderr, "       verify accept-commit <run> [--tree REF] [--release]")
@@ -293,6 +302,10 @@ func parseOptions(args []string) (options, error) {
 			o.Fresh = true
 		case arg == "--no-retain-pass":
 			o.NoRetainPass = true
+		case arg == "--retain-pass":
+			o.RetainPass = true
+		case arg == "--graph-inputs":
+			o.GraphInputs = true
 		case arg == "--mutate":
 			o.Mutate = true
 		case arg == "--jsonl":
@@ -340,6 +353,9 @@ func parseOptions(args []string) (options, error) {
 func (o options) validatePassRetention() error {
 	if !o.NoRetainPass {
 		return nil
+	}
+	if o.RetainPass {
+		return errors.New("--retain-pass cannot be combined with --no-retain-pass")
 	}
 	if !o.Fresh {
 		return errors.New("--no-retain-pass requires --fresh")
@@ -599,7 +615,7 @@ func showReceipt(root, id string, failures, jsonl, wait, compact bool) int {
 	} else {
 		fmt.Printf("run %s: %s; image %s (%s)\n", id, r.Status, r.Image, r.ImageKind)
 		if r.PassImageOmitted && r.Status == "passed" {
-			fmt.Println("note: passing image was not retained by request")
+			fmt.Println("note: passing image was not retained; use --retain-pass to keep it")
 		}
 		if failures {
 			showFailures(dir, r.Results)
