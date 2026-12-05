@@ -1,0 +1,13 @@
+obj-m := tetra_chrdev.o
+tetra_chrdev-y := shim.o driver_tetra.o
+
+TETRA ?= tetra
+tetra_return_thunk-$(CONFIG_MITIGATION_RETHUNK) := --kernel-return-thunk
+
+quiet_cmd_tetra = TETRA   $@
+      cmd_tetra = "$(TETRA)" build --target x86_64-freestanding --code-model=kernel \
+                  --no-red-zone --no-sse $(tetra_return_thunk-y) --emit obj -o "$@" "$<"
+
+targets += driver_tetra.o
+$(obj)/driver_tetra.o: $(src)/ring.t4 $(wildcard $(TETRA)) FORCE
+	$(call if_changed,tetra)

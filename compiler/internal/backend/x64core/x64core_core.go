@@ -739,6 +739,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if _, err := opt.EffectiveTargetFeatures(); err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
 		}
+		if opt.KernelCodeModel {
+			e.Emit(0xf3, 0x0f, 0x1e, 0xfa) // endbr64
+		}
 		if fn.CExportTarget != "" && fn.Driver.Interrupt {
 			return emitInterrupt(e, abi, fn, callPatches)
 		}
@@ -1570,7 +1573,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				if err := pop(instr.ArgSlots); err != nil {
 					return err
 				}
-				code, err := x86assembly.Inline(instr.Assembly, 64)
+				code, err := x86assembly.InlineForTarget(instr.Assembly, 64, opt.KernelCodeModel)
 				if err != nil {
 					return fmt.Errorf("%s: %w", fn.Name, err)
 				}

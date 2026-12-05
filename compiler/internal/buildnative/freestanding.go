@@ -25,6 +25,11 @@ func WriteFreestanding(
 		return err
 	}
 	if opt.Emit == buildapi.EmitNativeObject && len(assembly) == 0 {
+		if opt.CodeModel == "kernel" {
+			if err := validateKernelObject(raw, opt); err != nil {
+				return err
+			}
+		}
 		return withNativeOutput(output, func(_, out string) error {
 			return os.WriteFile(out, raw, 0o644)
 		})
@@ -86,7 +91,18 @@ func WriteFreestanding(
 			members = append(members, path)
 		}
 		if opt.Emit == buildapi.EmitNativeObject {
-			return runNativeTool("", tool, append([]string{"-m", emulation, "-r", "-o", out}, members...)...)
+			args := append([]string{"-m", emulation, "-r", "-o", out}, members...)
+			if err := runNativeTool("", tool, args...); err != nil {
+				return err
+			}
+			if opt.CodeModel == "kernel" {
+				linked, err := os.ReadFile(out)
+				if err != nil {
+					return err
+				}
+				return validateKernelObject(linked, opt)
+			}
+			return nil
 		}
 		args := []string{"-m", emulation, "-static", "--no-dynamic-linker", "--build-id=none", "-o", out}
 		if inputs.script == "" {
@@ -128,12 +144,19 @@ func validateFreestandingAssembly(raw []byte, bits int, opt buildapi.BuildOption
 // at the object boundary, independently of the IR and the selected backend.
 func ValidateFreestandingCode(code []byte, bits int, opt buildapi.BuildOptions) error {
 	for offset := 0; offset < len(code); {
+		if bits == 64 && bytes.HasPrefix(code[offset:], []byte{0xf3, 0x0f, 0x1e, 0xfa}) {
+			offset += 4 // ENDBR64
+			continue
+		}
 		inst, err := x86asm.Decode(code[offset:], bits)
 		if err != nil || inst.Op == 0 || inst.Len == 0 {
 			return fmt.Errorf("cannot verify freestanding instruction at offset %#x", offset)
 		}
 		offset += inst.Len
 		op := inst.Op.String()
+		if opt.KernelReturnThunk && op == "RET" {
+			return fmt.Errorf("kernel code contains a plain return in a return-thunk build")
+		}
 		int80 := inst.Op == x86asm.INT && inst.Args[0] == x86asm.Imm(0x80)
 		if op == "SYSCALL" || op == "SYSENTER" || int80 {
 			return fmt.Errorf("freestanding code cannot issue userland system calls (%s)", op)

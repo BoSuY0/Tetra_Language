@@ -247,7 +247,8 @@ func (o *object) collectFixup(target string, r tobj.Reloc) error {
 	switch r.Kind {
 	case tobj.RelocCallRel32:
 		f.kind = callPCRelative
-	case tobj.RelocCCallRel32, tobj.RelocCGOTDisp32, tobj.RelocCAddrDisp32, tobj.RelocCAddrAbs64:
+	case tobj.RelocCCallRel32, tobj.RelocCJumpRel32, tobj.RelocCGOTDisp32,
+		tobj.RelocCAddrDisp32, tobj.RelocCAddrAbs64:
 		if r.Addend != 0 || !tobj.ValidCLinkName(r.Name) {
 			return fmt.Errorf("invalid C relocation for %q", r.Name)
 		}
@@ -314,6 +315,9 @@ func (o *object) collectFixup(target string, r tobj.Reloc) error {
 	clear(s.bytes[f.at : uint64(f.at)+width])
 	if r.Kind == tobj.RelocCCallRel32 && (f.at < 1 || s.bytes[f.at-1] != 0xe8) {
 		return fmt.Errorf("C call relocation for %q does not name a call", r.Name)
+	}
+	if r.Kind == tobj.RelocCJumpRel32 && (f.at < 1 || s.bytes[f.at-1] != 0xe9) {
+		return fmt.Errorf("C jump relocation for %q does not name a jump", r.Name)
 	}
 	if f.kind == loadGOT && (f.at < 3 ||
 		!bytes.Equal(s.bytes[f.at-3:f.at], []byte{0x48, 0x8b, 0x05})) {

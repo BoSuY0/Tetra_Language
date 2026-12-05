@@ -173,6 +173,10 @@ func render(template string, bindings []binding, bits int) (string, error) {
 }
 
 func Inline(asm *ir.InlineAssembly, bits int) ([]byte, error) {
+	return InlineForTarget(asm, bits, false)
+}
+
+func InlineForTarget(asm *ir.InlineAssembly, bits int, kernel bool) ([]byte, error) {
 	if asm == nil {
 		return nil, fmt.Errorf("missing inline assembly")
 	}
@@ -223,10 +227,46 @@ func Inline(asm *ir.InlineAssembly, bits int) ([]byte, error) {
 		end.Value < begin.Value || end.Value > uint64(len(code)) {
 		return nil, fmt.Errorf("invalid inline assembly boundaries")
 	}
-	if err := validate(code[begin.Value:end.Value], asm, bindings, bits); err != nil {
+	bodyCode := code[begin.Value:end.Value]
+	if kernel {
+		if err := rejectKernelStackAliases(bodyCode, bits); err != nil {
+			return nil, err
+		}
+	}
+	if err := validate(bodyCode, asm, bindings, bits); err != nil {
 		return nil, err
 	}
 	return code, nil
+}
+
+func rejectKernelStackAliases(code []byte, bits int) error {
+	stack := func(r x86asm.Reg) bool {
+		switch r.String() {
+		case "SP", "ESP", "RSP", "SPB", "SPL", "BP", "EBP", "RBP", "BPB", "BPL":
+			return true
+		}
+		return false
+	}
+	for len(code) != 0 {
+		inst, err := x86asm.Decode(code, bits)
+		if err != nil || inst.Op == 0 || inst.Len == 0 {
+			return fmt.Errorf("cannot verify kernel inline asm")
+		}
+		for _, arg := range inst.Args {
+			switch a := arg.(type) {
+			case x86asm.Reg:
+				if stack(a) {
+					return fmt.Errorf("kernel asm cannot alias the stack or frame register")
+				}
+			case x86asm.Mem:
+				if stack(a.Base) || stack(a.Index) {
+					return fmt.Errorf("kernel asm operands cannot address the stack directly")
+				}
+			}
+		}
+		code = code[inst.Len:]
+	}
+	return nil
 }
 
 func wrap(ops []ir.AssemblyOperand, bindings []binding, body string, bits int) string {

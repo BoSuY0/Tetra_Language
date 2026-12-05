@@ -159,6 +159,7 @@ const (
 	RelocCAddrAbs64    RelocKind = 18
 	RelocRDataAbs64    RelocKind = 19
 	RelocDataAbs64     RelocKind = 20
+	RelocCJumpRel32    RelocKind = 21
 )
 
 type Reloc struct {

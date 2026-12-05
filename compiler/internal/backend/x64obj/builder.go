@@ -119,7 +119,10 @@ func buildObjectWithDataPrefixV3(
 		functionSigs[fn.Name] = fn
 	}
 
-	e := &x64.Emitter{Freestanding: opt.Freestanding, LargeCodeModel: opt.LargeCodeModel}
+	e := &x64.Emitter{
+		Freestanding: opt.Freestanding, LargeCodeModel: opt.LargeCodeModel,
+		KernelReturnThunk: opt.KernelReturnThunk,
+	}
 	var leaPatches []LeaPatch
 	dataBlobs := append([][]byte(nil), dataPrefix...)
 	funcOffsets := make(map[string]int)
@@ -203,6 +206,11 @@ func buildObjectWithDataPrefixV3(
 
 	code := e.Buf
 	var relocs []tobj.Reloc
+	for _, at := range e.KernelReturnSites {
+		relocs = append(relocs, tobj.Reloc{
+			Kind: tobj.RelocCJumpRel32, At: uint32(at), Name: "__x86_return_thunk",
+		})
+	}
 	validatePatchOffset := func(kind string, at int) error {
 		if at < 0 || at > len(code)-4 {
 			return fmt.Errorf("invalid patch offset %d for %s", at, kind)

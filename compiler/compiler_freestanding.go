@@ -39,6 +39,9 @@ func buildFreestanding(
 	if opt.Emit != EmitExe && opt.Emit != EmitNativeObject && opt.Emit != EmitBinary {
 		return nil, fmt.Errorf("freestanding builds support --emit exe, obj, or bin")
 	}
+	if opt.KernelReturnThunk && (opt.CodeModel != "kernel" || opt.Emit != EmitNativeObject) {
+		return nil, fmt.Errorf("--kernel-return-thunk requires --code-model=kernel and --emit obj")
+	}
 	if opt.Runtime != RuntimeAuto || opt.MemoryRuntimeV2 || opt.OwnedAllocDropLowering ||
 		opt.RuntimeObjectPath != "" || opt.TrustedRuntimeBundleID != "" ||
 		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" ||
@@ -80,6 +83,8 @@ func buildFreestanding(
 	cg.DisableSmallHeap = true
 	cg.Freestanding = true
 	cg.LargeCodeModel = opt.CodeModel == "large"
+	cg.KernelCodeModel = opt.CodeModel == "kernel"
+	cg.KernelReturnThunk = opt.KernelReturnThunk
 	codegen := linux_x64.CodegenObjectLinuxX64WithOptionsAndDataPrefix
 	if tgt.Arch == ctarget.ArchX86 {
 		codegen = linux_x86.CodegenObjectLinuxX86WithOptionsAndDataPrefix

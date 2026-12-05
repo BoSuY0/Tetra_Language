@@ -987,6 +987,9 @@ func resolveExecutableBuildTarget(
 		stats, err := buildFreestanding(inputPath, outputPath, tgt, opt)
 		return nativeBuildTarget{}, true, stats, err
 	}
+	if opt.KernelReturnThunk {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf("kernel return thunks need freestanding")
+	}
 	if opt.Emit == EmitBinary || opt.CodeModel != "" || opt.NoSSE {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"--emit bin, --code-model and --no-sse require a freestanding build",
