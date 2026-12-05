@@ -631,8 +631,6 @@ func flatOptionalCaptureSourceV4(
 				{index: fact.Slot, step: 0}, {index: fact.Slot, step: 1},
 			},
 		}
-		row.takenDefault = takenObservation.Default
-		row.takenDefaultAt = frontend.FormatPos(takenObservation.Result.Value.Pos())
 		if refill := nominal.Refill; refill != nil {
 			if !row.bindConditionalRefillV4(checked, frames, program, *refill, ops, tailAt+1, byID) {
 				return row, false, disagree

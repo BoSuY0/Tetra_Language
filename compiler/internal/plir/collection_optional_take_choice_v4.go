@@ -12,8 +12,9 @@ type CollectionOptionalTakeChoiceV4 struct {
 }
 
 type CollectionOptionalTakeAlternativeV4 struct {
-	Slot              int32  `json:"slot"`
-	PutID             string `json:"put_id"`
+	Slot  int32  `json:"slot"`
+	PutID string `json:"put_id"`
+	// A verified write of none has a resident binding but no member binding.
 	MemberBindingID   string `json:"member_binding_id"`
 	MemberTokenID     string `json:"member_token_id"`
 	ResidentBindingID string `json:"resident_binding_id"`
@@ -29,12 +30,24 @@ func (moved CollectionOptionalMoveOutV4) InitialAlternative() CollectionOptional
 }
 
 func deriveNominalOptionalTakeChoiceV4(
-	fn Function, moved CollectionOptionalMoveOutV4, bindings map[string]ReleaseBindingV1,
-	extent int64,
+	fn Function, layout nominalOptionalTakeLayoutV4, moved CollectionOptionalMoveOutV4,
+	bindings map[string]ReleaseBindingV1, extent int64,
 ) (CollectionOptionalTakeChoiceV4, bool) {
 	var row CollectionOptionalTakeChoiceV4
-	put, take := fn.Ops[10], fn.Ops[15]
-	member, resident, valid := nominalOptionalFreshPresentPutV4(fn, 6, moved, bindings)
+	var member, resident ReleaseBindingV1
+	var put Operation
+	var valid bool
+	if layout.otherNone {
+		put = fn.Ops[layout.otherAt+1]
+		resident, valid = nominalOptionalEmptyPutV4(
+			fn, fn.Ops[layout.otherAt], put, bindings[moved.ResidentBindingID], bindings,
+		)
+	} else {
+		put = fn.Ops[layout.otherAt+4]
+		member, resident, valid = nominalOptionalFreshPresentPutV4(fn, layout.otherAt, moved, bindings)
+	}
+	takeAt := layout.takeAt
+	take := fn.Ops[takeAt]
 	if !valid || put.Inputs[0] != take.Inputs[0] || put.CollectionElementStoreV2.RefillV4 != nil {
 		return row, false
 	}
@@ -48,7 +61,8 @@ func deriveNominalOptionalTakeChoiceV4(
 		len(summary.ParamNames) != 1 {
 		return row, false
 	}
-	init, guard, assign, index := fn.Ops[11], fn.Ops[12], fn.Ops[13], fn.Ops[14]
+	init, guard := fn.Ops[takeAt-4], fn.Ops[takeAt-3]
+	assign, index := fn.Ops[takeAt-2], fn.Ops[takeAt-1]
 	if init.Kind != OpAssign || len(init.Inputs) != 1 || len(init.Outputs) != 1 ||
 		assign.Kind != OpAssign || len(assign.Inputs) != 1 ||
 		!slices.Equal(assign.Outputs, init.Outputs) ||
@@ -62,12 +76,14 @@ func deriveNominalOptionalTakeChoiceV4(
 	}
 	first := moved.InitialAlternative()
 	second := CollectionOptionalTakeAlternativeV4{
-		Slot: int32(slot), PutID: put.ID,
-		MemberBindingID: member.ID, MemberTokenID: member.Tokens[0].TokenValueID,
+		Slot: int32(slot), PutID: put.ID, MemberBindingID: member.ID,
 		ResidentBindingID: resident.ID, ResidentTokenID: resident.Tokens[0].TokenValueID,
 	}
+	if !layout.otherNone {
+		second.MemberTokenID = member.Tokens[0].TokenValueID
+	}
 	row.Alternatives = [2]CollectionOptionalTakeAlternativeV4{first, second}
-	firstIndex := fn.Ops[5].Inputs[1]
+	firstIndex := strconv.FormatInt(int64(first.Slot), 10)
 	switch {
 	case assign.Inputs[0] == firstIndex && init.Inputs[0] == put.Inputs[1]:
 	case init.Inputs[0] == firstIndex && assign.Inputs[0] == put.Inputs[1]:
@@ -81,14 +97,12 @@ func deriveNominalOptionalTakeChoiceV4(
 		then.Source != guard.Source || join.Source != guard.Source ||
 		!slices.Equal(entry.Succs, []string{join.ID, then.ID}) ||
 		!slices.Equal(then.Succs, []string{join.ID}) ||
-		len(entry.Ops) != 13 || !slices.Equal(then.Ops, []string{assign.ID}) ||
+		len(entry.Ops) != takeAt-2 || !slices.Equal(then.Ops, []string{assign.ID}) ||
 		assign.Block != then.ID {
 		return row, false
 	}
-	for i, op := range fn.Ops[:13] {
-		if entry.Ops[i] != op.ID || op.Block != entry.ID {
-			return row, false
-		}
+	if !nominalOptionalBlockOpsV4(entry, fn.Ops[:takeAt-2]) {
+		return row, false
 	}
 	row.GuardID, row.IndexID = guard.ID, index.ID
 	return row, true

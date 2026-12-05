@@ -75,7 +75,63 @@ func main() -> Int uses alloc, mem, capability, io:
 	requireNominalOptionalBoundedNativeV4(t, source, 4)
 }
 
+func TestNominalOptionalBoundedMixedTakeNativeV4(t *testing.T) {
+	const source = `struct Packet:
+    bytes: []u8
+func first() -> []u8 uses alloc, mem:
+    return core.make_u8(11)
+func fresh() -> []u8 uses alloc, mem:
+    return core.make_u8(23)
+func take_slot(flag: Bool) -> Int uses alloc, mem:
+    var items: [](Packet?) = core.collection_new<Packet?>(4)
+%s%s    var selected: Int = 1
+    if flag:
+        selected = 3
+    let picked: Int = selected
+    let taken: Packet? = items[picked]
+%s    var length: Int = 2
+    if let view = taken:
+        length = view.bytes.len
+    return length
+func main() -> Int uses alloc, mem, capability, io:
+    unsafe:
+        let cap: cap.io = core.cap_io()
+        return take_slot(core.fs_exists(%%q, cap))
+`
+	const present = `    let present: Packet? = Packet(bytes: first())
+    items[1] = present
+`
+	const absent = `    let absent: Packet? = none
+    items[3] = absent
+`
+	const refill = `    let incoming: Packet? = Packet(bytes: fresh())
+    items[picked] = incoming
+`
+	t.Run("take", func(t *testing.T) {
+		requireNominalOptionalSelectedNativeV4(t, fmt.Sprintf(source, present, absent, ""),
+			nominalOptionalNativePathV4{"present", 11, 2}, nominalOptionalNativePathV4{"none", 2, 2})
+	})
+	t.Run("refill", func(t *testing.T) {
+		requireNominalOptionalSelectedNativeV4(t, fmt.Sprintf(source, absent, present, refill),
+			nominalOptionalNativePathV4{"present", 11, 3}, nominalOptionalNativePathV4{"none", 2, 3})
+	})
+}
+
+type nominalOptionalNativePathV4 struct {
+	name   string
+	exit   int
+	owners uint64
+}
+
 func requireNominalOptionalBoundedNativeV4(t *testing.T, source string, owners uint64) {
+	t.Helper()
+	requireNominalOptionalSelectedNativeV4(t, source,
+		nominalOptionalNativePathV4{"left", 11, owners}, nominalOptionalNativePathV4{"right", 17, owners})
+}
+
+func requireNominalOptionalSelectedNativeV4(
+	t *testing.T, source string, noMarker, hasMarker nominalOptionalNativePathV4,
+) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("Linux x64 Memory V2")
@@ -89,20 +145,20 @@ func requireNominalOptionalBoundedNativeV4(t *testing.T, source string, owners u
 	} {
 		t.Run(route.name, func(t *testing.T) {
 			dir := t.TempDir()
-			selector := filepath.Join(dir, "select-right")
+			selector := filepath.Join(dir, "select-branch")
 			input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "take-slot")
 			if err := os.WriteFile(input, []byte(fmt.Sprintf(source, selector)), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			buildNominalOptionalCollectionNativeV4(t, input, output, route.name, route.policy)
-			t.Run("left", func(t *testing.T) {
-				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 11, owners)
+			t.Run(noMarker.name, func(t *testing.T) {
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, noMarker.exit, noMarker.owners)
 			})
-			t.Run("right", func(t *testing.T) {
+			t.Run(hasMarker.name, func(t *testing.T) {
 				if err := os.WriteFile(selector, nil, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 17, owners)
+				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, hasMarker.exit, hasMarker.owners)
 			})
 		})
 	}
@@ -379,35 +435,9 @@ func requireNominalOptionalConditionalTakeNativeV4(
 	t *testing.T, source string, presentOwners, noneOwners uint64,
 ) {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("Linux x64 Memory V2")
-	}
-	for _, route := range []struct {
-		name   string
-		policy compiler.MemoryRuntimePolicy
-	}{
-		{"auto", compiler.MemoryRuntimeAuto},
-		{"v2", compiler.MemoryRuntimeV2},
-	} {
-		t.Run(route.name, func(t *testing.T) {
-			dir := t.TempDir()
-			selector := filepath.Join(dir, "select-present")
-			input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "take-slot")
-			if err := os.WriteFile(input, []byte(fmt.Sprintf(source, selector)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			buildNominalOptionalCollectionNativeV4(t, input, output, route.name, route.policy)
-			t.Run("none", func(t *testing.T) {
-				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 3, noneOwners)
-			})
-			t.Run("present", func(t *testing.T) {
-				if err := os.WriteFile(selector, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 7, presentOwners)
-			})
-		})
-	}
+	requireNominalOptionalSelectedNativeV4(t, source,
+		nominalOptionalNativePathV4{"none", 3, noneOwners},
+		nominalOptionalNativePathV4{"present", 7, presentOwners})
 }
 
 func TestNominalOptionalConditionalObservationNativeV4(t *testing.T) {

@@ -222,7 +222,7 @@ func flatOptionalInitializationSourceV4(
 		if shape.TakenObservation != nil {
 			tail += 3
 		}
-		if len(ops) != at+tail || row.steps[0].memberAt < 0 {
+		if len(ops) != at+tail {
 			return row, false, disagree
 		}
 		op, cleanup := ops[takeAt], fn.CleanupPlan[0]
@@ -262,24 +262,30 @@ func flatOptionalInitializationSourceV4(
 		} else if fact.Choice.GuardID != "" {
 			return row, false, disagree
 		}
-		if initial.PutID != ops[row.steps[0].birthAt+1].ID {
-			return row, false, disagree
-		}
 		for i, alternative := range alternatives {
-			stepAt := slices.IndexFunc(row.steps, func(step flatOptionalStepV4) bool {
+			stepAt := slices.IndexFunc(row.steps[:firstWrites], func(step flatOptionalStepV4) bool {
 				return ops[step.birthAt+1].ID == alternative.PutID && step.slot == alternative.Slot
 			})
-			if stepAt < 0 || row.steps[stepAt].memberAt < 0 {
+			if stepAt < 0 {
 				return row, false, disagree
 			}
 			step := row.steps[stepAt]
-			member := byID[row.locals.Bindings[step.memberAt]]
 			resident := byID[row.locals.Bindings[step.guardedAt]]
-			if alternative.MemberBindingID != member.ID ||
-				alternative.MemberTokenID != member.Tokens[0].TokenValueID ||
-				alternative.ResidentBindingID != resident.ID ||
+			if alternative.ResidentBindingID != resident.ID ||
 				alternative.ResidentTokenID != resident.Tokens[0].TokenValueID {
 				return row, false, disagree
+			}
+			if step.memberAt < 0 {
+				if alternative == initial || alternative.MemberBindingID != "" ||
+					alternative.MemberTokenID != "" {
+					return row, false, disagree
+				}
+			} else {
+				member := byID[row.locals.Bindings[step.memberAt]]
+				if alternative.MemberBindingID != member.ID ||
+					alternative.MemberTokenID != member.Tokens[0].TokenValueID {
+					return row, false, disagree
+				}
 			}
 			target := flatOptionalReadTargetV4{index: alternative.Slot, step: stepAt}
 			if choice := shape.TakeChoice; choice != nil {
@@ -436,6 +442,7 @@ func (row *flatOptionalCaptureV4) bindTakenObservationV4(
 		return false
 	}
 	row.takenGuard, row.takenProjection = guard.Source, frontend.FormatPos(obs.Projection.At)
+	row.takenDefault, row.takenDefaultAt = obs.Default, frontend.FormatPos(obs.Result.Value.Pos())
 	return true
 }
 

@@ -242,7 +242,7 @@ func nominalOptionalBoundedTakeSourceV4(
 	if choice == nil || obs == nil || !nominalOptionalNameV4(obs.Guard.Value, take.Name) {
 		return NominalOptionalCollectionV4{}, false
 	}
-	written := [2]bool{}
+	written, hasMember := [2]bool{}, false
 	names := map[string]bool{shape.Root.Name: true}
 	for _, name := range []string{fn.Params[0].Name, choice.Local.Name, frozen.Name, take.Name,
 		obs.Result.Name, obs.Guard.Name, shape.Initialization[0].Local.Name,
@@ -253,14 +253,15 @@ func nominalOptionalBoundedTakeSourceV4(
 		names[name] = true
 	}
 	for _, site := range shape.Initialization {
-		if site.Producer == nil || site.Put.CompoundValue != nil {
+		if site.Put.CompoundValue != nil {
 			return NominalOptionalCollectionV4{}, false
 		}
+		hasMember = hasMember || site.Producer != nil
 		for i, slot := range choice.Slots {
 			written[i] = written[i] || slot == site.Index
 		}
 	}
-	if !written[0] || !written[1] {
+	if !hasMember || !written[0] || !written[1] {
 		return NominalOptionalCollectionV4{}, false
 	}
 	shape.Take, shape.TakeChoice, shape.TakeIndex, shape.TakenObservation = take, choice, frozen, obs

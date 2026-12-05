@@ -301,7 +301,6 @@ func (row flatOptionalCaptureV4) matchesPath(
 	choosing := choiceGuard != "" && !row.conditional
 	choosingTake := taking && choosing
 	conditionalTake := taking && row.conditional
-	takingNone := conditionalTake && !onTrue
 	if row.conditional || choosing {
 		locals[fn.SourceValueBaseLocal] = atom(flatOptionalBoolParamV4)
 	}
@@ -394,6 +393,7 @@ func (row flatOptionalCaptureV4) matchesPath(
 		}
 	}
 	plannedSlots := row.terminalSlots[path]
+	takingNone := taking && plannedSlots.moved.source.kind == flatOptionalSlotNoneV4
 	plannedRead := plannedSlots.cells[target.index]
 	for pc := 0; pc < len(fn.Instrs); pc++ {
 		op := &fn.Instrs[pc]

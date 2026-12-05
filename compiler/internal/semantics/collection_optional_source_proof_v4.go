@@ -411,7 +411,7 @@ func (p *collectionOptionalSourceProofV4) bindBoundedTakePathsV4() bool {
 		}
 		for _, site := range [2]NominalOptionalInitializationV4{selected, survivor} {
 			key, stable := p.indexKey(site.Put.Target.(*frontend.IndexExpr))
-			if !stable || !p.filled[key] || site.Producer == nil ||
+			if !stable || !p.filled[key] ||
 				p.declarations[site.Local.Name] != site.Local || !p.consumed[site.Local.Name] {
 				return false
 			}
@@ -452,7 +452,7 @@ func (p *collectionOptionalSourceProofV4) walk(body []frontend.Stmt, deferred bo
 			if index, taken := stmt.Value.(*frontend.IndexExpr); taken && p.index(index) {
 				if choice := p.nominal.TakeChoice; choice != nil && stmt == p.nominal.Take {
 					if p.nominal.Refill != nil && !p.bindBoundedTakePathsV4() {
-						return ownershipDiagnosticf(stmt.At, "nominal take requires two live residents")
+						return ownershipDiagnosticf(stmt.At, "nominal take requires two initialized slots")
 					}
 					for _, alternative := range []frontend.Expr{choice.Assign.Value, choice.Local.Value} {
 						key, _ := p.flow.collectionSlotKeyV1(p.nominal.Root.Name, alternative)

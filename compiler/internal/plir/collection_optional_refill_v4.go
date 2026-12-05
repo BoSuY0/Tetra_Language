@@ -14,34 +14,22 @@ type CollectionOptionalRefillV4 struct {
 	ResidentTokenID   string `json:"resident_token_id"`
 }
 
-func nominalOptionalRefillAtV4(fn Function) int {
-	switch len(fn.Ops) {
-	case 16:
-		return 11
-	case 19:
-		return 14
-	case 25:
-		return 20
-	default:
-		return -1
-	}
-}
-
 func deriveNominalOptionalRefillV4(
-	fn Function, at int, moved CollectionOptionalMoveOutV4, bindings map[string]ReleaseBindingV1,
+	fn Function, layout nominalOptionalTakeLayoutV4, moved CollectionOptionalMoveOutV4,
+	bindings map[string]ReleaseBindingV1,
 ) (CollectionOptionalRefillV4, bool) {
 	var row CollectionOptionalRefillV4
+	at, takeAt := layout.refillAt, layout.takeAt
 	if at < 0 || moved.ObservationGuardID == "" {
 		return row, false
 	}
-	takeAt := nominalOptionalTakeAtV4(fn)
 	take, put := fn.Ops[takeAt], fn.Ops[at]
 	member, resident, valid := nominalOptionalFreshPresentPutV4(fn, takeAt+1, moved, bindings)
 	if !valid || !slices.Equal(put.Inputs[:2], take.Inputs) {
 		return row, false
 	}
-	if takeAt == 9 {
-		empty := bindings[fn.Ops[7].ReleaseUses[0].BindingID]
+	if layout.conditional {
+		empty := bindings[fn.Ops[layout.otherAt].ReleaseUses[0].BindingID]
 		if len(empty.Tokens) != 1 || resident.ID == empty.ID ||
 			resident.Tokens[0].TokenValueID == empty.Tokens[0].TokenValueID {
 			return row, false
