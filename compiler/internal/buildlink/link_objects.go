@@ -90,11 +90,16 @@ func RejectTrustedRuntimeOnlyRelocations(obj *tobj.Object, path string) error {
 		return nil
 	}
 	for _, reloc := range obj.Relocs {
-		if reloc.Kind == tobj.RelocImportCallRel32 {
+		switch reloc.Kind {
+		case tobj.RelocImportCallRel32:
 			return fmt.Errorf(
 				"link object dynamic import relocations are trusted-runtime-only: %s",
 				path,
 			)
+		case tobj.RelocCCallRel32, tobj.RelocCGOTDisp32:
+			if !tobj.ValidCLinkName(reloc.Name) || reloc.Addend != 0 {
+				return fmt.Errorf("invalid user C relocation for %q in %s", reloc.Name, path)
+			}
 		}
 		if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
 			return fmt.Errorf(

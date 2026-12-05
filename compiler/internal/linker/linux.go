@@ -23,6 +23,21 @@ func LinkLinuxX64Userland(objects []*tobj.Object, mainName string, pie bool) (*e
 	})
 }
 
+// LinuxRawEntryObject supplies an entry point for system links without a CRT.
+func LinuxRawEntryObject(target, main string) (*tobj.Object, error) {
+	if target != "linux-x64" || main == "" {
+		return nil, fmt.Errorf("CRT-free Linux x64 entry requires a Tetra main")
+	}
+	code, at := emitEntryStubSysVUnixX64(60)
+	return &tobj.Object{
+		Target: target, Module: "__tetra_raw_entry", Code: code,
+		Symbols: []tobj.Symbol{{
+			Name: "_start", Section: tobj.SymbolSectionCodeV1, NativeExport: true,
+		}},
+		Relocs: []tobj.Reloc{{Kind: tobj.RelocCallRel32, Name: main, At: uint32(at)}},
+	}, nil
+}
+
 func LinkLinuxX32(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 	const x32SyscallBit = 0x40000000
 	return linkLinuxSysV(

@@ -480,6 +480,9 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 			"compiler: explicit codegen selection requires executable codegen",
 		)
 	}
+	if explicitSelection != nil && opt.UsesSystemLinker() {
+		return nil, fmt.Errorf("a sealed codegen selection requires the internal linker")
+	}
 	profiler := newCompilerPhaseProfiler(inputPath, outputPath, target, opt)
 	profileWritten := false
 	var build checkedBuildWorld
@@ -586,6 +589,11 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	}
 	if err := validateNativeRuntimeBeforeCodegen(build.checked, native.triple); err != nil {
 		return nil, err
+	}
+	if opt.UsesSystemLinker() {
+		if err := validateSystemLinkBuild(opt, build); err != nil {
+			return nil, err
+		}
 	}
 	if opt.EmitRuntimeHeapTelemetry {
 		if strings.TrimSpace(opt.RuntimeHeapTelemetryProgram) == "" {
@@ -971,6 +979,20 @@ func resolveExecutableBuildTarget(
 	tgt, err := ctarget.Parse(target)
 	if err != nil {
 		return nativeBuildTarget{}, false, nil, err
+	}
+	if err := opt.ValidateNativeLinkOptions(); err != nil {
+		return nativeBuildTarget{}, false, nil, err
+	}
+	if opt.UsesSystemLinker() && !ctarget.HasNativeCABI(tgt.Triple) {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"system linking is unavailable for %s", tgt.Triple,
+		)
+	}
+	if tgt.Triple != "linux-x64" && (opt.LinkerScript != "" ||
+		opt.UsesSystemLinker() && opt.Emit == EmitExe && opt.NoStdlib) {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf(
+			"linker scripts and CRT-free executable startup require linux-x64",
+		)
 	}
 	if err := validateRuntimeHeapTelemetryBuildOptions(tgt, opt); err != nil {
 		return nativeBuildTarget{}, false, nil, err

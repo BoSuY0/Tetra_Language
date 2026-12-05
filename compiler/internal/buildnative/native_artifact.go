@@ -13,36 +13,38 @@ import (
 )
 
 func WriteNativeArtifact(
-	output string, target string, mode buildapi.EmitMode, objects []*tobj.Object,
+	output string, target string, opt buildapi.BuildOptions, objects []*tobj.Object,
 ) error {
 	raw, err := nativeobj.MarshalUnits(target, objects)
 	if err != nil {
 		return err
 	}
 	return withNativeOutput(output, func(dir, out string) error {
-		if mode == buildapi.EmitNativeObject {
+		if opt.Emit == buildapi.EmitNativeObject {
 			return os.WriteFile(out, raw, 0o644)
 		}
-		inputDir := filepath.Join(dir, "input")
-		if err := os.Mkdir(inputDir, 0o700); err != nil {
+		member, err := writeNativeMember(dir, target, raw)
+		if err != nil {
 			return err
 		}
-		member := filepath.Join(inputDir, "module.o")
-		if target == "windows-x64" {
-			member = filepath.Join(inputDir, "module.obj")
-		}
-		if err := os.WriteFile(member, raw, 0o644); err != nil {
-			return err
-		}
-		switch mode {
+		switch opt.Emit {
 		case buildapi.EmitStaticLib:
 			return archiveNativeObject(dir, out, member, target)
 		case buildapi.EmitSharedLib:
-			return linkNativeSharedLibrary(dir, out, member, target, objects)
+			return linkNativeSharedLibrary(dir, out, member, target, objects, opt)
 		default:
-			return fmt.Errorf("unexpected native artifact mode %d", mode)
+			return fmt.Errorf("unexpected native artifact mode %d", opt.Emit)
 		}
 	})
+}
+
+func writeNativeMember(dir, target string, raw []byte) (string, error) {
+	inputDir := filepath.Join(dir, "input")
+	if err := os.Mkdir(inputDir, 0o700); err != nil {
+		return "", err
+	}
+	member := filepath.Join(inputDir, "module"+nativeObjectSuffix(target))
+	return member, os.WriteFile(member, raw, 0o644)
 }
 
 func withNativeOutput(output string, write func(dir, out string) error) error {
@@ -81,21 +83,70 @@ func archiveNativeObject(dir, out, member, target string) error {
 
 func linkNativeSharedLibrary(
 	dir, out, member, target string, objects []*tobj.Object,
+	opt buildapi.BuildOptions,
 ) error {
+	inputs, err := readNativeLinkInputs(opt)
+	if err != nil {
+		return err
+	}
+	if target != "linux-x64" && inputs.script != "" {
+		return fmt.Errorf("--linker-script requires an ELF target")
+	}
 	switch target {
 	case "linux-x64":
-		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
-			return runNativeTool(dir, "cc", "-shared", "-o", out, member)
+		tool := opt.Linker
+		if tool == "" {
+			tool = "cc"
+			if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+				tool = "lld"
+			}
 		}
-		return runNativeTool(dir, "ld.lld", "-m", "elf_x86_64", "-shared", "-o", out, member)
+		args := []string{"-shared", "-o", out, member}
+		if tool == "lld" {
+			tool = "ld.lld"
+		}
+		if tool == "cc" {
+			if err := requireNativeHost(target); err != nil {
+				return err
+			}
+			if opt.NoStdlib {
+				args = append(args, "-nostdlib")
+			}
+		} else {
+			args = append([]string{"-m", "elf_x86_64"}, args...)
+		}
+		return runNativeTool(dir, tool, append(args, inputs.args(tool == "cc", false)...)...)
 	case "macos-x64":
+		tool := "ld64.lld"
+		if opt.Linker == "cc" {
+			if err := requireNativeHost(target); err != nil {
+				return err
+			}
+			args := []string{"-dynamiclib", "-arch", "x86_64", "-o", out, member}
+			if opt.NoStdlib {
+				args = append(args, "-nostdlib")
+			}
+			return runNativeTool(dir, "cc", append(args, inputs.args(true, false)...)...)
+		}
+		if opt.Linker == "ld" {
+			if err := requireNativeHost(target); err != nil {
+				return err
+			}
+			tool = "ld"
+		}
 		args := []string{
 			"-dylib", "-arch", "x86_64", "-platform_version", "macos", "10.15", "10.15",
 			"-install_name", "@rpath/" + filepath.Base(out), "-o", out, member,
 		}
-		return runNativeTool(dir, "ld64.lld", args...)
+		return runNativeTool(dir, tool, append(args, inputs.args(false, false)...)...)
 	case "windows-x64":
+		if opt.Linker == "cc" || opt.Linker == "ld" {
+			return fmt.Errorf("COFF shared library emission uses lld-link")
+		}
 		args := []string{"/nologo", "/dll", "/noentry", "/noimplib", "/out:" + out, member}
+		if opt.NoStdlib {
+			args = append(args, "/nodefaultlib")
+		}
 		for _, obj := range objects {
 			for _, sym := range obj.Symbols {
 				if sym.NativeExport {
@@ -103,7 +154,7 @@ func linkNativeSharedLibrary(
 				}
 			}
 		}
-		return runNativeTool(dir, "lld-link", args...)
+		return runNativeTool(dir, "lld-link", append(args, inputs.args(false, true)...)...)
 	default:
 		return fmt.Errorf("shared library output is not supported for %s", target)
 	}

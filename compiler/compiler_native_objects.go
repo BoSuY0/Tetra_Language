@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"tetra_language/compiler/internal/buildnative"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/semantics"
 	ctarget "tetra_language/compiler/target"
@@ -49,7 +50,17 @@ func emitNativeObjectWorld(
 		stats.CompiledModules = append(stats.CompiledModules, name)
 		stats.LoweredModules = append(stats.LoweredModules, name)
 	}
-	if err := buildnative.WriteNativeArtifact(output, tgt.Triple, opt.Emit, objects); err != nil {
+	if err := verifyOrdinaryNativeObjects(objects); err != nil {
+		return nil, err
+	}
+	if tgt.OS != ctarget.OSWindows {
+		var err error
+		objects, err = scalarrt.SelectProvider(tgt.Triple, objects)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := buildnative.WriteNativeArtifact(output, tgt.Triple, opt, objects); err != nil {
 		return nil, err
 	}
 	applyBuildSourceProvenance(stats, world)

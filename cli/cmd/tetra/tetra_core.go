@@ -254,7 +254,9 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	var linkObjects multiFlag
 	fs.Var(&linkObjects, "link-object", "extra TOBJ object to link")
-	if err := fs.Parse(args); err != nil {
+	var nativeLink nativeLinkFlags
+	nativeLink.register(fs)
+	if err := fs.Parse(expandNativeLinkFlags(fs, args)); err != nil {
 		if err == flag.ErrHelp {
 			return 0
 		}
@@ -366,6 +368,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		}
 		opt.ReleaseOptimize = *release
 		opt.NoPIE = *noPIE
+		nativeLink.apply(&opt)
 		applyBuildReportOptions(
 			&opt,
 			*explain,
@@ -480,6 +483,12 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	}
 	opt.ReleaseOptimize = *release
 	opt.NoPIE = *noPIE
+	nativeLink.apply(&opt)
+	if strings.TrimSpace(*buildManifest) != "" && opt.UsesSystemLinker() {
+		writeValidationDiagnostic(stderr, *diagnostics,
+			"build --build-manifest requires the internal linker")
+		return 2
+	}
 	applyBuildReportOptions(
 		&opt,
 		*explain,

@@ -49,6 +49,12 @@ type BuildOptions struct {
 	RAMContractFile                                  string
 	Emit                                             EmitMode
 	NoPIE                                            bool
+	Linker                                           string
+	Libraries                                        []string
+	LibraryPaths                                     []string
+	NativeLinkObjects                                []string
+	LinkerScript                                     string
+	NoStdlib                                         bool
 	Runtime                                          RuntimeMode
 	RuntimeObjectPath                                string
 	TrustedRuntimeBundleID                           string

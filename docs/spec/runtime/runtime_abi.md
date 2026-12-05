@@ -64,6 +64,20 @@ Ordinary Linux x64 executables are position-independent by default.
 Use `--no-pie` to select a fixed address. Authenticated lifecycle images
 keep their fixed, verified layout.
 
+### System linking
+
+Use `-l NAME` to add a library, `-L DIR` to add a search directory, and
+`--link-obj PATH` to add a native object or archive. These flags select
+the system linker unless you select a linker with `--linker`. The
+available modes are `internal`, `cc`, `ld`, and `lld`. System
+executables use the host C startup by default. On Linux x64, use
+`--nostdlib` for Tetra's entry stub and no default libraries. Use
+`--linker-script PATH` to give an ELF linker a script.
+
+System links do not carry Tetra runtime attestations. A build that needs
+the authenticated runtime must use the internal linker. The older
+`--link-object` flag accepts internal TOBJ inputs only.
+
 ## Calling convention per target
 
 - `linux-x64`, `macos-x64`: SysV AMD64 ABI (first args in `rdi, rsi, rdx, rcx, r8, r9`)

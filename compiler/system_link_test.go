@@ -1,0 +1,105 @@
+package compiler
+
+import (
+	"debug/elf"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux AMD64 system compiler required")
+	}
+	cc, err := exec.LookPath("cc")
+	if err != nil {
+		t.Skip("system C compiler unavailable")
+	}
+	work := t.TempDir()
+	fixtures := filepath.Join("testdata", "ffi")
+	object := filepath.Join(work, "probe.o")
+	archive := filepath.Join(work, "libprobe.a")
+	compile := exec.CommandContext(t.Context(), cc, "-fPIC", "-c",
+		filepath.Join(fixtures, "system_link.c"), "-o", object)
+	compile.Env = append(compile.Environ(), "TMPDIR="+work)
+	if result, err := compile.CombinedOutput(); err != nil {
+		t.Fatalf("build C input: %v\n%s", err, result)
+	}
+	if ar, err := exec.LookPath("ar"); err == nil {
+		cmd := exec.CommandContext(t.Context(), ar, "rcs", archive, object)
+		if result, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("archive C input: %v\n%s", err, result)
+		}
+	}
+	for _, c := range []struct {
+		tool string
+		opt  BuildOptions
+	}{
+		{"cc", BuildOptions{NativeLinkObjects: []string{object}}},
+		{"ld.lld", BuildOptions{Linker: "lld",
+			Libraries: []string{"probe"}, LibraryPaths: []string{work}}},
+		{"ld", BuildOptions{Linker: "ld", NoStdlib: true,
+			NativeLinkObjects: []string{object},
+			LinkerScript:      filepath.Join(fixtures, "native_section.ld")}},
+	} {
+		t.Run(c.tool, func(t *testing.T) {
+			if _, err := exec.LookPath(c.tool); err != nil {
+				t.Skip(err)
+			}
+			opt := c.opt
+			if len(opt.Libraries) != 0 {
+				if _, err := os.Stat(archive); os.IsNotExist(err) {
+					t.Skip("system archiver unavailable")
+				}
+			}
+			opt.Jobs = 1
+			out := filepath.Join(work, c.tool+".exe")
+			stats, err := BuildFileWithStatsOpt(filepath.Join(fixtures, "system_link.tetra"),
+				out, "linux-x64", opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stats.NativeArtifactISARequirement != "opaque" {
+				t.Fatal("system-linked code must not receive a Tetra artifact attestation")
+			}
+			if result, err := exec.CommandContext(t.Context(), out).CombinedOutput(); err != nil {
+				t.Fatalf("run %s result: %v\n%s", c.tool, err, result)
+			}
+			if opt.LinkerScript != "" {
+				image, err := elf.Open(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer image.Close()
+				if image.Section(".probe") == nil {
+					t.Fatal("linker script did not add the probe section")
+				}
+			}
+		})
+	}
+}
+
+func TestSystemLinkRejectsTrustedRuntimeOptions(t *testing.T) {
+	input := filepath.Join("..", "examples", "ffi", "c_boundary.tetra")
+	output := filepath.Join(t.TempDir(), "must-not-write")
+	tests := []struct {
+		opt  BuildOptions
+		want string
+	}{
+		{BuildOptions{Linker: "cc", RuntimeObjectPath: "private.tobj"}, "authenticated"},
+		{BuildOptions{Linker: "internal", Libraries: []string{"m"}}, "system linker"},
+		{BuildOptions{Libraries: []string{"-Wl,@"}}, "invalid library name"},
+	}
+	for _, test := range tests {
+		_, err := BuildFileWithStatsOpt(input, output, "linux-x64", test.opt)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("got %v, want %q", err, test.want)
+		}
+		if _, err := os.Stat(output); !os.IsNotExist(err) {
+			t.Fatalf("rejected build must not create its output: %v", err)
+		}
+	}
+}

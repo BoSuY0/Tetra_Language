@@ -487,6 +487,19 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	if len(artifactISARequirements) == 1 {
 		artifactISARequirement = artifactISARequirements[0]
 	}
+	if opt.UsesSystemLinker() {
+		if autoRoute != autoMemoryRuntimeNone || closedReceipt != nil || explicitReceipt != nil ||
+			len(linkedObjects) != 0 {
+			return fmt.Errorf("the system linker cannot consume authenticated runtime inputs")
+		}
+		if err := linkNativeCExecutable(outputPath, native, opt, checked, objects); err != nil {
+			return err
+		}
+		if artifactISARequirement != nil {
+			*artifactISARequirement = buildnative.NativeArtifactISARequirementOpaque
+		}
+		return nil
+	}
 	var err error
 	native, err = normalizeNativeBuildTargetForLink(native, opt)
 	if err != nil {
