@@ -55,6 +55,12 @@ func buildEntryStubSysVUnixX64WithMemoryBinding(
 	binding *callabi.MemoryDomainBindingV1,
 ) (*x64.Emitter, int) {
 	e := &x64.Emitter{}
+	return e, emitSysVExitAfterMain(e, sysExit, binding)
+}
+
+func emitSysVExitAfterMain(
+	e *x64.Emitter, sysExit uint32, binding *callabi.MemoryDomainBindingV1,
+) int {
 	if binding != nil {
 		e.Emit(0x48, 0xbf) // movabs rdi, domain_handle
 		var raw [8]byte
@@ -68,7 +74,7 @@ func buildEntryStubSysVUnixX64WithMemoryBinding(
 	e.MovRdiRax()
 	e.MovEaxImm32(sysExit)
 	e.Syscall()
-	return e, callAt
+	return callAt
 }
 
 func emitRuntimeTrustEntryStubSysVUnixX64(

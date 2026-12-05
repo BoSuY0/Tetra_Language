@@ -1154,13 +1154,16 @@ func CheckX64VarargsAndAggregates(tgt ctarget.Target) error {
 		if err != nil {
 			return err
 		}
+		if got := large.Return; !got.Indirect || got.Register != "rcx" {
+			return fmt.Errorf("x64 Win64 large aggregate return = %#v, want sret in rcx", got)
+		}
 		if got := large.Params[0]; got.Class != x64abi.ABIClassMemory ||
 			!got.Indirect ||
-			got.Register != "rcx" ||
+			got.Register != "rdx" ||
 			got.SizeBytes != 16 ||
 			got.ABIBytes != 8 {
 			return fmt.Errorf(
-				"x64 Win64 large aggregate param = %#v, want by-reference pointer in rcx",
+				"x64 Win64 large aggregate param = %#v, want by-reference pointer in rdx",
 				got,
 			)
 		}

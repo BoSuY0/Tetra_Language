@@ -92,8 +92,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
-		if e.CCall != nil || e.CAddress != "" {
-			return e.ResolvedType, nil
+		if operation, ok := l.cOperations[e]; ok {
+			return operation.Result, nil
 		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return e.ResolvedType, nil
@@ -1549,12 +1549,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return l.lowerAwaitCallV1(call)
 	case *frontend.CallExpr:
-		if e.CCall != nil {
-			return l.lowerCCall(e)
-		}
-		if e.CAddress != "" {
-			l.emitCAddress(e.CAddress, e.At)
-			return 1, nil
+		if operation, ok := l.cOperations[e]; ok {
+			if operation.Address {
+				l.emitCAddress(operation.Symbol, e.At)
+				return 1, nil
+			}
+			return l.lowerCCall(e, operation)
 		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return l.lowerAggregateLiteral(e)

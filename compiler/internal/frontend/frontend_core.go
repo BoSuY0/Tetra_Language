@@ -853,19 +853,6 @@ type CallExpr struct {
 	Args         []Expr
 	ArgLabels    []string
 	ResolvedType string
-	CCall        *CCall `json:",omitempty"`
-	CAddress     string `json:",omitempty"`
-}
-
-// CCall records a checked native call shape. A callback has a receiver where
-// a named call has an external symbol.
-type CCall struct {
-	Receiver Expr
-	Symbol   string
-	Args     []string
-	Result   string
-	Variadic bool
-	Fixed    int
 }
 
 // CastCall is the internal name for 'as'. Its one type argument is the

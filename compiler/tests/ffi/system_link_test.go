@@ -1,4 +1,4 @@
-package compiler
+package compiler_test
 
 import (
 	"debug/elf"
@@ -8,6 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
@@ -19,7 +22,7 @@ func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
 		t.Skip("system C compiler unavailable")
 	}
 	work := t.TempDir()
-	fixtures := filepath.Join("testdata", "ffi")
+	fixtures := testkit.RepoPath(t, "compiler", "testdata", "ffi")
 	object := filepath.Join(work, "probe.o")
 	archive := filepath.Join(work, "libprobe.a")
 	compile := exec.CommandContext(t.Context(), cc, "-fPIC", "-c",
@@ -36,12 +39,12 @@ func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
 	}
 	for _, c := range []struct {
 		tool string
-		opt  BuildOptions
+		opt  compiler.BuildOptions
 	}{
-		{"cc", BuildOptions{NativeLinkObjects: []string{object}}},
-		{"ld.lld", BuildOptions{Linker: "lld",
+		{"cc", compiler.BuildOptions{NativeLinkObjects: []string{object}}},
+		{"ld.lld", compiler.BuildOptions{Linker: "lld",
 			Libraries: []string{"probe"}, LibraryPaths: []string{work}}},
-		{"ld", BuildOptions{Linker: "ld", NoStdlib: true,
+		{"ld", compiler.BuildOptions{Linker: "ld", NoStdlib: true,
 			NativeLinkObjects: []string{object},
 			LinkerScript:      filepath.Join(fixtures, "native_section.ld")}},
 	} {
@@ -57,7 +60,7 @@ func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
 			}
 			opt.Jobs = 1
 			out := filepath.Join(work, c.tool+".exe")
-			stats, err := BuildFileWithStatsOpt(filepath.Join(fixtures, "system_link.tetra"),
+			stats, err := compiler.BuildFileWithStatsOpt(filepath.Join(fixtures, "system_link.tetra"),
 				out, "linux-x64", opt)
 			if err != nil {
 				t.Fatal(err)
@@ -83,18 +86,18 @@ func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
 }
 
 func TestSystemLinkRejectsTrustedRuntimeOptions(t *testing.T) {
-	input := filepath.Join("..", "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
 	output := filepath.Join(t.TempDir(), "must-not-write")
 	tests := []struct {
-		opt  BuildOptions
+		opt  compiler.BuildOptions
 		want string
 	}{
-		{BuildOptions{Linker: "cc", RuntimeObjectPath: "private.tobj"}, "authenticated"},
-		{BuildOptions{Linker: "internal", Libraries: []string{"m"}}, "system linker"},
-		{BuildOptions{Libraries: []string{"-Wl,@"}}, "invalid library name"},
+		{compiler.BuildOptions{Linker: "cc", RuntimeObjectPath: "private.tobj"}, "authenticated"},
+		{compiler.BuildOptions{Linker: "internal", Libraries: []string{"m"}}, "system linker"},
+		{compiler.BuildOptions{Libraries: []string{"-Wl,@"}}, "invalid library name"},
 	}
 	for _, test := range tests {
-		_, err := BuildFileWithStatsOpt(input, output, "linux-x64", test.opt)
+		_, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", test.opt)
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Fatalf("got %v, want %q", err, test.want)
 		}

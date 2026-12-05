@@ -7,9 +7,24 @@ import (
 
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/semantics/model"
 )
 
 const cFunctionPrefix = "cfn("
+
+type COperation = model.COperation
+
+func (analysis *functionAnalysisState) recordCOperation(
+	expr *frontend.CallExpr, operation COperation,
+) {
+	if analysis == nil {
+		return
+	}
+	if analysis.cOperations == nil {
+		analysis.cOperations = make(map[*frontend.CallExpr]COperation)
+	}
+	analysis.cOperations[expr] = operation
+}
 
 func isCFunctionType(name string) bool {
 	return strings.HasPrefix(name, cFunctionPrefix) && strings.HasSuffix(name, ")")
@@ -221,7 +236,7 @@ func cCallbackReceiver(
 }
 
 func checkCCall(
-	call *frontend.CallExpr, shape frontend.CCall, fixed []string, declaredEffects []string,
+	call *frontend.CallExpr, shape COperation, fixed []string, declaredEffects []string,
 	types map[string]*TypeInfo, state *regionState, effects *effectContext,
 	analysis *functionAnalysisState, check func(frontend.Expr) (string, error),
 ) (string, int, error) {
@@ -268,7 +283,7 @@ func checkCCall(
 	if analysis != nil {
 		analysis.touchesMutableGlobals = true
 	}
-	call.CCall = &shape
+	analysis.recordCOperation(call, shape)
 	call.ResolvedType = shape.Result
 	return shape.Result, regionNone, nil
 }

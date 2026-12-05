@@ -4011,6 +4011,7 @@ func lowerCheckedFuncWithOptions(
 		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
 		canonicalRelease:           canonicalRelease,
 		aggregateDropOwners:        fn.AggregateDropOwners,
+		cOperations:                fn.COperations,
 
 		surfaceTextTemplateOrdinalsV1: fn.SurfaceTextTemplateOrdinalsV1,
 
@@ -6835,6 +6836,7 @@ type lowerer struct {
 	islandSliceOwnerTokens     map[string]int
 	islandSliceTokenInits      []ir.IRInstr
 	aggregateDropOwners        map[*frontend.DropStmt][]string
+	cOperations                map[*frontend.CallExpr]semantics.COperation
 
 	surfaceTextTemplateOrdinalsV1 map[*frontend.CallExpr]uint32
 

@@ -1,8 +1,11 @@
 extern "C":
-    func adjust(value: i32) -> i32 as external_adjust
     static bias: i32 as external_bias
 
-func main() -> Int uses link:
+extern "C":
+    func adjust(value: i32) -> i32 as external_adjust
+
+func main() -> Int
+uses link:
     unsafe:
         bias = bias + 1
         let address = &bias

@@ -26,16 +26,13 @@ func checkSurfaceLaneRawExportV1(
 		Files:       []*frontend.FileAST{file},
 		ByModule:    map[string]*frontend.FileAST{moduleName: file},
 	}
-	return CheckWorldOpt(world, CheckOptions{})
+	return CheckWorldOpt(world, CheckOptions{TargetTriple: "linux-x64"})
 }
 
-func TestCompilerOwnedSurfaceLaneRawExportKeepsExactPhysicalSignature(
-	t *testing.T,
-) {
+func TestSurfaceLaneExportUsesStandardCABI(t *testing.T) {
 	checked, err := checkSurfaceLaneRawExportV1(t, "lib.core.surface_renderer", `
 @export("tetra_surface_raster_tile_v1")
-func lane(entry_id: i32, descriptor: ptr, descriptor_bytes: i32, lane: i32, worker_local: ptr) -> i32
-uses capability, mem:
+func lane(entry_id: i32, descriptor: ptr, descriptor_bytes: i32, lane: i32, worker: ptr) -> i32:
     return 0
 `)
 	if err != nil {
@@ -52,32 +49,17 @@ uses capability, mem:
 	}
 }
 
-func TestCompilerOwnedSurfaceLaneRawExportRejectsSignatureSubstitution(
-	t *testing.T,
-) {
-	_, err := checkSurfaceLaneRawExportV1(t, "lib.core.surface_renderer", `
-@export("tetra_surface_raster_tile_v1")
-func lane(entry_id: i32, descriptor: ptr, descriptor_bytes: i64, lane: i32, worker_local: ptr) -> i32
-uses capability, mem:
-    return 0
-`)
-	if err == nil ||
-		!strings.Contains(
-			err.Error(),
-			"compiler-owned Surface lane raw export must use the exact five-slot signature",
-		) {
-		t.Fatalf("signature substitution error = %v", err)
-	}
-}
-
-func TestCompilerOwnedSurfaceLaneRawExportExceptionIsModuleAndNameClosed(
-	t *testing.T,
-) {
+func TestSurfaceLaneExportsHaveNoMemoryEffectException(t *testing.T) {
 	tests := []struct {
 		name       string
 		moduleName string
 		exportName string
 	}{
+		{
+			name:       "original export",
+			moduleName: "lib.core.surface_renderer",
+			exportName: "tetra_surface_raster_tile_v1",
+		},
 		{
 			name:       "alternate module",
 			moduleName: "app.surface_renderer",

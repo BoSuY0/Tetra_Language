@@ -169,6 +169,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	// The assembly loop below hands them to the checked function so lowering
 	// can close every allocation the aggregate still owns.
 	aggregateDropOwnersByFunc := make(map[string]map[*frontend.DropStmt][]string)
+	cOperationsByFunc := make(map[string]map[*frontend.CallExpr]COperation)
 	stringConcatExprsByFuncV12 := make(map[string]map[*frontend.BinaryExpr]bool)
 	islandCollectionStoresByFuncV12 := make(map[string]map[*frontend.AssignStmt]bool)
 	islandCollectionTakesByFuncV12 := make(map[string]map[*frontend.IndexExpr]bool)
@@ -2294,6 +2295,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					sumPayloadFactsByFuncV3[fullName] = state.sumPayloadMovesV3
 					consumeArgTemporariesByFuncV2[fullName] = state.consumeArgTemporariesV2
 					sendTypedOwnedByFuncV2[fullName] = analysis.sendTypedOwnedCallsV2
+					cOperationsByFunc[fullName] = analysis.cOperations
 					if state.borrowArgFactsV2 != nil {
 						borrowArgTemporariesByFuncV2[fullName] = state.borrowArgFactsV2.owners
 					}
@@ -2910,6 +2912,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				ReturnSlots:                 sig.ReturnSlots,
 				Effects:                     append([]string(nil), sig.Effects...),
 				TouchesMutableGlobals:       sig.TouchesMutableGlobals,
+				COperations:                 cOperationsByFunc[fullName],
 				ActorStateDescriptor: cloneActorStateDescriptorV1(
 					actorStateDescriptorsByMethod[fullName],
 				),

@@ -5302,8 +5302,7 @@ func persistent_render_lane(
             return scene.error_invalid()
         let context_ptr: ptr = persistent_load_ptr(descriptor_view, 48)
         if context_ptr == null_pointer ||
-           persistent_load_i32(descriptor_view, 56) !=
-           persistent_context_bytes() ||
+           persistent_load_i32(descriptor_view, 56) != persistent_context_bytes() ||
            persistent_load_i32(descriptor_view, 60) != 0:
             return scene.error_invalid()
         let context_view = context_ptr as *const u8
@@ -5348,11 +5347,16 @@ func persistent_render_lane(
            image_entries_len < 0 ||
            image_pixels_len < 0:
             return scene.error_invalid()
-        let words: []i32 = (persistent_load_ptr(context_view, 72) as *mut i32).slice(words_len)
-        let spans: []i32 = (persistent_load_ptr(context_view, 88) as *mut i32).slice(spans_len)
-        let tiles: []i32 = (persistent_load_ptr(context_view, 104) as *mut i32).slice(tiles_len)
-        let entries: []i32 = (persistent_load_ptr(context_view, 120) as *mut i32).slice(entries_len)
-        let pixels: []u8 = (persistent_load_ptr(context_view, 136) as *mut u8).slice(pixels_len)
+        let words_ptr = persistent_load_ptr(context_view, 72) as *mut i32
+        let spans_ptr = persistent_load_ptr(context_view, 88) as *mut i32
+        let tiles_ptr = persistent_load_ptr(context_view, 104) as *mut i32
+        let entries_ptr = persistent_load_ptr(context_view, 120) as *mut i32
+        let pixels_ptr = persistent_load_ptr(context_view, 136) as *mut u8
+        let words: []i32 = words_ptr.slice(words_len)
+        let spans: []i32 = spans_ptr.slice(spans_len)
+        let tiles: []i32 = tiles_ptr.slice(tiles_len)
+        let entries: []i32 = entries_ptr.slice(entries_len)
+        let pixels: []u8 = pixels_ptr.slice(pixels_len)
         let image_entries_ptr = persistent_load_ptr(context_view, 152) as *mut i32
         let image_pixels_ptr = persistent_load_ptr(context_view, 168) as *mut u8
         let image_entries: []i32 = image_entries_ptr.slice(image_entries_len)
@@ -5401,12 +5405,16 @@ func persistent_render_lane(
         if scratch_ptr == null_pointer || output_ptr == null_pointer:
             return scene.error_invalid()
         let clip_offset: Int = persistent_align_four(private_scratch_bytes)
-        var lane_storage: []u8 = (scratch_ptr as *mut u8).slice(lane_private_bytes)
+        let lane_storage_ptr = scratch_ptr as *mut u8
+        var lane_storage: []u8 = lane_storage_ptr.slice(lane_private_bytes)
         var lane_scratch: []u8 = lane_storage.prefix(private_scratch_bytes)
         var lane_clip_bytes: []u8 = lane_storage.window(clip_offset, clip_words * 4)
-        var lane_clips: []i32 = (lane_clip_bytes.ptr as *mut i32).slice(clip_words)
-        let output: []u8 = (output_ptr as *mut u8).slice(output_bytes)
-        let output_words: []i32 = (output_ptr as *mut i32).slice(output_bytes / 4)
+        let lane_clips_ptr = lane_clip_bytes.ptr as *mut i32
+        let output_bytes_ptr = output_ptr as *mut u8
+        let output_words_ptr = output_ptr as *mut i32
+        var lane_clips: []i32 = lane_clips_ptr.slice(clip_words)
+        let output: []u8 = output_bytes_ptr.slice(output_bytes)
+        let output_words: []i32 = output_words_ptr.slice(output_bytes / 4)
         var output_at: Int = 0
         var tile_index: Int = lane
         while tile_index < tile_count:

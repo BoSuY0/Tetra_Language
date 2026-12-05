@@ -18,13 +18,21 @@ var count_offset: i32 = 17
 
 extern "C":
     func rotate(value: Pair, delta: i8) -> Pair as tetra_rotate_pair
+
+extern "C":
     func packet(
-        value: Packet, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32
+        value: Packet,
+        a: i32,
+        b: i32,
+        c: i32,
+        d: i32,
+        e: i32,
+        f: i32
     ) -> Packet as tetra_update_packet
 
 @export("tetra_rotate_pair")
 func rotate_pair(value: Pair, delta: i8) -> Pair:
-    let count = value.count + (delta as i32) + count_offset - 17
+    let count = value.count + delta as i32 + count_offset - 17
     return Pair(weight: value.weight + 0.5, count: count)
 
 @export("tetra_pair_matches")
@@ -32,9 +40,7 @@ func pair_matches(weight: f64, count: i32) -> Bool:
     return weight == 1.75 && count == -2
 
 @export("tetra_update_packet")
-func update_packet(
-    value: Packet, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32
-) -> Packet:
+func update_packet(value: Packet, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> Packet:
     return Packet(
         tag: value.tag,
         time: value.time + 2.0,
@@ -46,7 +52,8 @@ func update_packet(
         e: value.a,
     )
 
-func main() -> Int uses link:
+func main() -> Int
+uses link:
     unsafe:
         let check = pair_matches as extern "C" fn(f64, i32) -> bool
         let result = rotate(Pair(weight: 1.25, count: 1), -3i8)

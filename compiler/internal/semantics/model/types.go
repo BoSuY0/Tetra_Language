@@ -63,6 +63,7 @@ type CheckedFunc struct {
 	ReturnSlots                 int
 	Effects                     []string
 	TouchesMutableGlobals       bool
+	COperations                 map[*frontend.CallExpr]COperation
 	ReleaseBindings             []releasecontract.ReleaseBindingV1
 	ActorStateDescriptor        *ActorStateDescriptorV1
 	// ExplicitMemoryRuntimeV2 is CheckOptions.ExplicitMemoryRuntimeV2: the
@@ -93,6 +94,18 @@ type CheckedFunc struct {
 	IslandCollectionStoresV12     map[*frontend.AssignStmt]bool
 	IslandCollectionTakesV12      map[*frontend.IndexExpr]bool
 	SurfaceTextTemplateOrdinalsV1 map[*frontend.CallExpr]uint32
+}
+
+// COperation keeps checked foreign operations separate from the frontend
+// wire contract. A callback has a receiver; a named call has a symbol.
+type COperation struct {
+	Receiver frontend.Expr
+	Symbol   string
+	Args     []string
+	Result   string
+	Variadic bool
+	Fixed    int
+	Address  bool
 }
 
 type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1

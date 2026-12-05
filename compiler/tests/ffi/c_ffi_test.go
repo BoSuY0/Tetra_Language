@@ -1,4 +1,4 @@
-package compiler
+package compiler_test
 
 import (
 	"bytes"
@@ -7,20 +7,22 @@ import (
 	"path/filepath"
 	"testing"
 
+	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 	ctarget "tetra_language/compiler/target"
 )
 
 func TestFormatCInterop(t *testing.T) {
-	path := filepath.Join("..", "examples", "ffi", "c_boundary.tetra")
+	path := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := FormatSource(source, path)
+	first, err := compiler.FormatSource(source, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := FormatSource(first, path)
+	second, err := compiler.FormatSource(first, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,13 +33,13 @@ func TestFormatCInterop(t *testing.T) {
 }
 
 func TestBuildCInteropBoundaries(t *testing.T) {
-	input := filepath.Join("..", "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
 	host, runnable := ctarget.Host()
 	for _, target := range []string{"linux-x64", "windows-x64", "macos-x64"} {
 		t.Run(target, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "c_boundary")
-			_, err := BuildFileWithStatsOpt(input, out, target, BuildOptions{
-				Emit: EmitExe, Jobs: 1, ReleaseOptimize: true,
+			_, err := compiler.BuildFileWithStatsOpt(input, out, target, compiler.BuildOptions{
+				Emit: compiler.EmitExe, Jobs: 1, ReleaseOptimize: true,
 			})
 			if err != nil {
 				t.Fatal(err)

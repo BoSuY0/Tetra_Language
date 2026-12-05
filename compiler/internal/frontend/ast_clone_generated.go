@@ -313,7 +313,6 @@ func cloneCallExpr(value CallExpr) CallExpr {
 	value.TypeArgs = cloneSyntaxSlice(value.TypeArgs, cloneTypeRef)
 	value.Args = cloneSyntaxSlice(value.Args, cloneExpr)
 	value.ArgLabels = cloneSyntaxValues(value.ArgLabels)
-	value.CCall = cloneSyntaxPtr(value.CCall, cloneCCall)
 	return value
 }
 
@@ -469,12 +468,6 @@ func cloneUnsafeStmt(value UnsafeStmt) UnsafeStmt {
 func cloneWhileStmt(value WhileStmt) WhileStmt {
 	value.Cond = cloneExpr(value.Cond)
 	value.Body = cloneSyntaxSlice(value.Body, cloneStmt)
-	return value
-}
-
-func cloneCCall(value CCall) CCall {
-	value.Receiver = cloneExpr(value.Receiver)
-	value.Args = cloneSyntaxValues(value.Args)
 	return value
 }
 

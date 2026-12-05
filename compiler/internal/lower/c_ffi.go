@@ -38,8 +38,7 @@ func cExportABI(
 	return abi, nil
 }
 
-func (l *lowerer) lowerCCall(call *frontend.CallExpr) (int, error) {
-	shape := call.CCall
+func (l *lowerer) lowerCCall(call *frontend.CallExpr, shape semantics.COperation) (int, error) {
 	abi := &ir.CCallABI{Variadic: shape.Variadic, Fixed: shape.Fixed, Indirect: shape.Receiver != nil}
 	args := 0
 	if shape.Receiver != nil {

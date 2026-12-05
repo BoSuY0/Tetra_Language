@@ -846,6 +846,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			if err := attestCompilerGeneratedNativeObject(native, textRuntime); err != nil {
 				return err
 			}
+			requireNativeProviderLayout(&native, textRuntime)
 			objects = append(objects, textRuntime)
 		}
 		if surfaceV2AssetRuntimeUsed {
@@ -856,6 +857,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			if err := attestCompilerGeneratedNativeObject(native, assetRuntime); err != nil {
 				return err
 			}
+			requireNativeProviderLayout(&native, assetRuntime)
 			objects = append(objects, assetRuntime)
 		}
 		if surfaceV2VulkanRuntimeUsed {
@@ -1431,6 +1433,22 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		*artifactISARequirement = requirement
 	}
 	return nil
+}
+
+// Pinned compiler-owned providers can contain 32-bit absolute addresses.
+// Such addresses cannot represent the Linux x64 PIE load address.
+func requireNativeProviderLayout(native *nativeBuildTarget, provider *Object) {
+	if native.triple != "linux-x64" {
+		return
+	}
+	for _, reloc := range provider.Relocs {
+		if reloc.Kind == tobj.RelocDataAbs32 || reloc.Kind == tobj.RelocFuncAddrAbs32 {
+			native.backend.link = func(output string, objects []*Object, main string) error {
+				return buildnative.LinkLinuxX64Userland(output, objects, main, false)
+			}
+			return
+		}
+	}
 }
 
 func linkNativeProductV1(

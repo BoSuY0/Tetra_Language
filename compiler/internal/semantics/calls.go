@@ -44,7 +44,8 @@ func checkCallExprWithEffects(
 		if err != nil {
 			return "", regionNone, err
 		}
-		e.CAddress, e.ResolvedType = symbol, name
+		analysis.recordCOperation(e, COperation{Address: true, Symbol: symbol, Result: name})
+		e.ResolvedType = name
 		_, err = ensureTypeInfo(name, types)
 		return name, regionNone, err
 	}
@@ -75,7 +76,8 @@ func checkCallExprWithEffects(
 			if err := requireCOperation(e.At, state, effects); err != nil {
 				return "", regionNone, err
 			}
-			e.CAddress, e.ResolvedType = symbol, foreignType
+			analysis.recordCOperation(e, COperation{Address: true, Symbol: symbol, Result: foreignType})
+			e.ResolvedType = foreignType
 			_, err := ensureTypeInfo(foreignType, types)
 			return foreignType, regionNone, err
 		}
@@ -111,7 +113,7 @@ func checkCallExprWithEffects(
 		if err := validateCValue(name, false, types); err != nil {
 			return "", regionNone, err
 		}
-		return checkCCall(e, frontend.CCall{Receiver: receiver, Result: result, Variadic: variadic},
+		return checkCCall(e, COperation{Receiver: receiver, Result: result, Variadic: variadic},
 			params, nil, types, state, effects, analysis, scalarCheck)
 	}
 	if op, receiver, args := rawOperationSource(e, locals, globals); receiver != nil {
@@ -1264,7 +1266,7 @@ func checkCallExprWithEffects(
 		if err := validateCForeignCallContext(e.At, effects, funcs); err != nil {
 			return "", regionNone, err
 		}
-		call := frontend.CCall{Symbol: sig.Extern, Result: sig.ReturnType, Variadic: sig.Variadic}
+		call := COperation{Symbol: sig.Extern, Result: sig.ReturnType, Variadic: sig.Variadic}
 		return checkCCall(e, call, sig.ParamTypes, sig.Effects, types, state, effects,
 			analysis, scalarCheck)
 	}

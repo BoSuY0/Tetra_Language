@@ -1,4 +1,4 @@
-package compiler
+package compiler_test
 
 import (
 	"bytes"
@@ -11,6 +11,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestSystemCABIRecordRoundTrips(t *testing.T) {
@@ -97,8 +100,8 @@ func TestSystemCABIValuesAndVariadics(t *testing.T) {
 				}
 			}
 			dir := t.TempDir()
-			source := filepath.Join("testdata", "ffi", "abi_values.tetra")
-			client := filepath.Join("testdata", "ffi", "abi_values.c")
+			source := testkit.RepoPath(t, "compiler", "testdata", "ffi", "abi_values.tetra")
+			client := testkit.RepoPath(t, "compiler", "testdata", "ffi", "abi_values.c")
 			object := buildABIObject(t, dir, source, target)
 			runCABIClient(t, driver, dir, object, client, target)
 		})
@@ -138,8 +141,8 @@ func buildABIObject(t *testing.T, dir, source, target string) string {
 		}
 		path += "bj"
 	}
-	if _, err := BuildFileWithStatsOpt(source, path, target, BuildOptions{
-		Emit: EmitNativeObject, Jobs: 1,
+	if _, err := compiler.BuildFileWithStatsOpt(source, path, target, compiler.BuildOptions{
+		Emit: compiler.EmitNativeObject, Jobs: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}

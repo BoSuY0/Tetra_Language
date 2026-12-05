@@ -10,32 +10,29 @@ import (
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/linker/linkcore"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func LinkLinuxX64(objects []*tobj.Object, mainName string) (*elf.Image, error) {
-	return LinkLinuxX64Userland(objects, mainName, false)
+	return linkLinuxX64(objects, mainName, linuxExecutableOptions{})
 }
 
 func LinkLinuxX64Userland(objects []*tobj.Object, mainName string, pie bool) (*elf.Image, error) {
-	return linkLinuxSysV(objects, mainName, "linux-x64", 60, pie, func(codeSize, dataSize int) int {
-		layout := elf.LinuxX64LayoutV8(codeSize, 0, dataSize, false)
-		return layout.DataOffset - layout.CodeOffset
-	})
+	return linkLinuxX64(objects, mainName, linuxExecutableOptions{pie: pie, processArguments: true})
 }
 
-// LinuxRawEntryObject supplies an entry point for system links without a CRT.
-func LinuxRawEntryObject(target, main string) (*tobj.Object, error) {
-	if target != "linux-x64" || main == "" {
-		return nil, fmt.Errorf("CRT-free Linux x64 entry requires a Tetra main")
-	}
-	code, at := emitEntryStubSysVUnixX64(60)
-	return &tobj.Object{
-		Target: target, Module: "__tetra_raw_entry", Code: code,
-		Symbols: []tobj.Symbol{{
-			Name: "_start", Section: tobj.SymbolSectionCodeV1, NativeExport: true,
-		}},
-		Relocs: []tobj.Reloc{{Kind: tobj.RelocCallRel32, Name: main, At: uint32(at)}},
-	}, nil
+type linuxExecutableOptions struct {
+	pie, processArguments bool
+}
+
+func linkLinuxX64(
+	objects []*tobj.Object, mainName string, options linuxExecutableOptions,
+) (*elf.Image, error) {
+	return linkLinuxSysV(objects, mainName, "linux-x64", 60, options,
+		func(codeSize, dataSize int) int {
+			layout := elf.LinuxX64LayoutV8(codeSize, 0, dataSize, false)
+			return layout.DataOffset - layout.CodeOffset
+		})
 }
 
 func LinkLinuxX32(objects []*tobj.Object, mainName string) (*elf.Image, error) {
@@ -45,7 +42,7 @@ func LinkLinuxX32(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 		mainName,
 		"linux-x32",
 		x32SyscallBit+60,
-		false,
+		linuxExecutableOptions{},
 		func(codeSize, dataSize int) int {
 			layout := elf.LinuxX32Layout(codeSize, dataSize)
 			return layout.DataOffset - layout.CodeOffset
@@ -135,7 +132,7 @@ func linkLinuxSysV(
 	mainName string,
 	expectedTarget string,
 	sysExit uint32,
-	pie bool,
+	options linuxExecutableOptions,
 	dataStartRelFor func(codeSize, dataSize int) int,
 ) (*elf.Image, error) {
 	for _, obj := range objects {
@@ -166,10 +163,18 @@ func linkLinuxSysV(
 			)
 		}
 	}
-	stub, stubCallAt := emitEntryStubSysVUnixX64WithMemoryBinding(
-		sysExit,
-		entryABI.binding,
-	)
+	var stub []byte
+	var stubCallAt, argumentsAt int
+	if options.processArguments {
+		record, err := linuxProcessArgumentsStorage()
+		if err != nil {
+			return nil, err
+		}
+		objects = append(append([]*tobj.Object(nil), objects...), record)
+		stub, stubCallAt, argumentsAt = buildLinuxProcessEntryStub(entryABI.binding)
+	} else {
+		stub, stubCallAt = emitEntryStubSysVUnixX64WithMemoryBinding(sysExit, entryABI.binding)
+	}
 	res, err := linkcore.LinkX64Objects(
 		objects,
 		mainName,
@@ -181,6 +186,15 @@ func linkLinuxSysV(
 	if err != nil {
 		return nil, err
 	}
+	if options.processArguments {
+		offset, ok := res.DataSymbols[runtimeabi.LinuxProcessArgumentsSymbol]
+		if !ok {
+			return nil, fmt.Errorf("missing Linux process arguments record")
+		}
+		res.DataRelocs = append(res.DataRelocs, linkcore.DataDisp32Reloc{
+			At: argumentsAt, TargetOff: offset,
+		})
+	}
 
 	if len(res.IATRelocs) != 0 {
 		return nil, fmt.Errorf("IAT relocations are not supported for %s", expectedTarget)
@@ -190,7 +204,7 @@ func linkLinuxSysV(
 		return nil, err
 	}
 	var rebase linuxPositionFixup
-	if pie {
+	if options.pie {
 		if len(res.FuncAbsRelocs) != 0 || len(res.DataAbsRelocs) != 0 {
 			return nil, fmt.Errorf("absolute 32-bit relocations require --no-pie")
 		}
@@ -251,7 +265,7 @@ func linkLinuxSysV(
 			bssStartRel = dynamicBSSStartRel
 		}
 	}
-	if pie {
+	if options.pie {
 		dataVaddr -= elf.LinuxX64BaseVaddr
 		codeVaddr -= elf.LinuxX64BaseVaddr
 		if err := rebase.apply(res.Text, int(codeVaddr), dataStartRel); err != nil {
@@ -363,7 +377,7 @@ func linkLinuxSysV(
 		BSSSize:             res.BSSSize,
 		BSSAlign:            res.BSSAlign,
 		EntryOffset:         uint64(res.EntryOffset),
-		PositionIndependent: pie,
+		PositionIndependent: options.pie,
 		DynamicImports:      dynamicImports,
 		DynamicCallRelocs:   dynamicCalls,
 	}, nil

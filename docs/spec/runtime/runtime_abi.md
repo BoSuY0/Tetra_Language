@@ -62,7 +62,8 @@ system tool. `--emit tobj` writes Tetra's internal object format.
 
 Ordinary Linux x64 executables are position-independent by default.
 Use `--no-pie` to select a fixed address. Authenticated lifecycle images
-keep their fixed, verified layout.
+keep their fixed, verified layout. Pinned Surface text and asset
+providers also require a fixed address when they use 32-bit relocations.
 
 ### System linking
 
@@ -77,6 +78,14 @@ executables use the host C startup by default. On Linux x64, use
 System links do not carry Tetra runtime attestations. A build that needs
 the authenticated runtime must use the internal linker. The older
 `--link-object` flag accepts internal TOBJ inputs only.
+
+### Linux x64 process entry
+
+At ordinary Linux x64 entry, Tetra saves `argc`, `argv`, and `envp` in a
+private record. The record contains three 64-bit words in that order.
+With the internal linker or `--nostdlib`, the entry stub reads the kernel
+stack. With C startup, it saves the values passed by the C runtime.
+The vectors and their strings remain in their original process storage.
 
 ## Calling convention per target
 

@@ -125,8 +125,8 @@ func verifyELF(path string) error {
 	eType := binary.LittleEndian.Uint16(hdr[16:18])
 	eMachine := binary.LittleEndian.Uint16(hdr[18:20])
 	entry := binary.LittleEndian.Uint64(hdr[24:32])
-	if eType != 2 {
-		return fmt.Errorf("expected ET_EXEC")
+	if eType != 2 && eType != 3 {
+		return fmt.Errorf("expected ET_EXEC or ET_DYN")
 	}
 	if eMachine != 0x3e {
 		return fmt.Errorf("expected x86_64 machine")

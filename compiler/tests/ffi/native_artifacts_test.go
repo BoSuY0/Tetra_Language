@@ -1,4 +1,4 @@
-package compiler
+package compiler_test
 
 import (
 	"bytes"
@@ -11,13 +11,16 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestNativeObjectFormats(t *testing.T) {
 	for _, target := range []string{"linux-x64", "windows-x64", "macos-x64"} {
 		t.Run(target, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "module.o")
-			buildNativeFixture(t, path, target, EmitNativeObject)
+			buildNativeFixture(t, path, target, compiler.EmitNativeObject)
 			switch target {
 			case "linux-x64":
 				checkELFRelocatable(t, path)
@@ -87,14 +90,14 @@ func TestNativeLibrariesLinkWithCC(t *testing.T) {
 		t.Skip("system C compiler unavailable")
 	}
 	work := t.TempDir()
-	program := filepath.Join("testdata", "ffi", "library_client.c")
+	program := testkit.RepoPath(t, "compiler", "testdata", "ffi", "library_client.c")
 	for _, item := range []struct {
-		emit  EmitMode
+		emit  compiler.EmitMode
 		name  string
 		magic []byte
 	}{
-		{EmitStaticLib, "libcheck.a", []byte("!<arch>\n")},
-		{EmitSharedLib, "libcheck.so", []byte("\x7fELF")},
+		{compiler.EmitStaticLib, "libcheck.a", []byte("!<arch>\n")},
+		{compiler.EmitSharedLib, "libcheck.so", []byte("\x7fELF")},
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			library := filepath.Join(work, item.name)
@@ -121,16 +124,15 @@ func TestLinuxExecutableDefaultsToPIE(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("Linux AMD64 execution required")
 	}
-	input := filepath.Join("..", "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
 	for _, c := range []struct {
 		noPIE bool
 		want  elf.Type
 	}{{false, elf.ET_DYN}, {true, elf.ET_EXEC}} {
 		t.Run(c.want.String(), func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "program")
-			if _, err := BuildFileWithStatsOpt(input, output, "linux-x64", BuildOptions{
-				Jobs: 1, NoPIE: c.noPIE,
-			}); err != nil {
+			opt := compiler.BuildOptions{Jobs: 1, NoPIE: c.noPIE}
+			if _, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", opt); err != nil {
 				t.Fatal(err)
 			}
 			file, err := elf.Open(output)
@@ -148,10 +150,10 @@ func TestLinuxExecutableDefaultsToPIE(t *testing.T) {
 	}
 }
 
-func buildNativeFixture(t *testing.T, out, target string, mode EmitMode) {
+func buildNativeFixture(t *testing.T, out, target string, mode compiler.EmitMode) {
 	t.Helper()
-	input := filepath.Join("..", "examples", "ffi", "c_boundary.tetra")
-	if _, err := BuildFileWithStatsOpt(input, out, target, BuildOptions{
+	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
+	if _, err := compiler.BuildFileWithStatsOpt(input, out, target, compiler.BuildOptions{
 		Jobs: 1, Emit: mode,
 	}); err != nil {
 		t.Fatal(err)

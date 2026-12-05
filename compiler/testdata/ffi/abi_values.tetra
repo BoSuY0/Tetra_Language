@@ -4,14 +4,29 @@ repr(C) struct Mixed:
 
 extern "C":
     func c_echo_fraction(value: f32) -> f32
+
+extern "C":
     func c_sum_values(kind: c_int, ...) -> f64
+
+extern "C":
     func c_increment(value: *mut Mixed, delta: f64) -> void
+
+extern "C":
     func c_weighted_sum(
-        a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64
+        a: f64,
+        b: f64,
+        c: f64,
+        d: f64,
+        e: f64,
+        f: f64,
+        g: f64,
+        h: f64,
+        i: f64
     ) -> f64
 
 @export("tetra_abi_scalars")
-func probe(a: f32, b: f64, value: *mut Mixed) -> i32 uses link:
+func probe(a: f32, b: f64, value: *mut Mixed) -> i32
+uses link:
     unsafe:
         let rounded = c_echo_fraction(a)
         if rounded != 2.5f32:

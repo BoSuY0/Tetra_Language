@@ -60,15 +60,16 @@ func main() -> Int uses link:
 		global.DataIndex != -1 {
 		t.Fatalf("extern static must not own compiler storage: %+v", global)
 	}
-	main := checked.Funcs[checked.MainIndex].Decl.Body[0].(*frontend.UnsafeStmt)
+	fn := checked.Funcs[checked.MainIndex]
+	main := fn.Decl.Body[0].(*frontend.UnsafeStmt)
 	pointer := main.Body[0].(*frontend.LetStmt).Value.(*frontend.CallExpr)
-	if pointer.CAddress != "c_compare" {
-		t.Fatalf("callback names %q, want c_compare", pointer.CAddress)
+	if op := fn.COperations[pointer]; !op.Address || op.Symbol != "c_compare" {
+		t.Fatalf("callback address: %+v", op)
 	}
 	sum := main.Body[2].(*frontend.ReturnStmt).Value.(*frontend.BinaryExpr)
 	call := sum.Left.(*frontend.CallExpr)
-	if call.CCall == nil || strings.Join(call.CCall.Args, ",") != "c_int,f64,i32" {
-		t.Fatalf("C variadic promotions: %+v", call.CCall)
+	if op := fn.COperations[call]; strings.Join(op.Args, ",") != "c_int,f64,i32" {
+		t.Fatalf("C variadic promotions: %+v", op)
 	}
 }
 

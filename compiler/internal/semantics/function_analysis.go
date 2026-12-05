@@ -12,6 +12,7 @@ type functionAnalysisState struct {
 	ownedStringReturnsV7 ownedStringReturnFactsV7
 
 	touchesMutableGlobals               bool
+	cOperations                         map[*frontend.CallExpr]COperation
 	returnFunctionSymbol                string
 	returnFunctionParamName             string
 	returnFunctionCaptures              []frontend.ClosureCapture

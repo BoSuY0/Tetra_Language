@@ -51,6 +51,8 @@ func linkNativeCExecutable(
 	var entry *Object
 	if opt.NoStdlib {
 		entry, err = linker.LinuxRawEntryObject(native.triple, entryName)
+	} else if native.triple == "linux-x64" {
+		entry, err = linker.LinuxCRTEntryObject(entryName)
 	} else {
 		entry, err = buildCStartup(native, entryName)
 	}

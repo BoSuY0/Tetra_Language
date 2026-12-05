@@ -2940,9 +2940,6 @@ func inferExprTypeForDecl(
 			}
 			return checkScalarCast(e, types, module, imports, infer)
 		}
-		if e.CCall != nil {
-			return e.CCall.Result, nil
-		}
 		if receiver, name := cCallbackReceiver(e, locals, globals, infer); receiver != nil {
 			_, result, _, _ := CFunctionType(name)
 			return result, nil

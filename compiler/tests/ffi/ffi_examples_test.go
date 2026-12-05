@@ -1,10 +1,13 @@
-package compiler
+package compiler_test
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestCInteropSystemLibrariesExample(t *testing.T) {
@@ -14,13 +17,10 @@ func TestCInteropSystemLibrariesExample(t *testing.T) {
 			t.Skip("SQLite development library unavailable")
 		}
 	}
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testkit.RepoRoot(t)
 	program := filepath.Join(root, "examples", "ffi", "system_libraries.tetra")
 	out := filepath.Join(t.TempDir(), "libraries")
-	if _, err := BuildFileWithStatsOpt(program, out, "linux-x64", BuildOptions{
+	if _, err := compiler.BuildFileWithStatsOpt(program, out, "linux-x64", compiler.BuildOptions{
 		Jobs: 1, Linker: "cc", Libraries: []string{"sqlite3", "m", "c"},
 	}); err != nil {
 		t.Fatal(err)
@@ -34,19 +34,20 @@ func TestCInteropSystemLibrariesExample(t *testing.T) {
 
 func TestCInteropLibraryCallbacksBothWays(t *testing.T) {
 	cc := cCompilerForABI(t)
-	fixtures := filepath.Join("..", "examples", "ffi")
+	fixtures := testkit.RepoPath(t, "examples", "ffi")
 	source := filepath.Join(fixtures, "callback_library.tetra")
 	client := filepath.Join(fixtures, "callback_client.c")
 	for _, f := range []struct {
 		suffix string
-		mode   EmitMode
-	}{{".a", EmitStaticLib}, {".so", EmitSharedLib}} {
+		mode   compiler.EmitMode
+	}{{".a", compiler.EmitStaticLib}, {".so", compiler.EmitSharedLib}} {
 		t.Run(f.suffix, func(t *testing.T) {
 			dir := t.TempDir()
 			library := filepath.Join(dir, "libcallback"+f.suffix)
-			if _, err := BuildFileWithStatsOpt(source, library, "linux-x64", BuildOptions{
-				Jobs: 1, Emit: f.mode,
-			}); err != nil {
+			if _, err := compiler.BuildFileWithStatsOpt(
+				source, library, "linux-x64", compiler.BuildOptions{
+					Jobs: 1, Emit: f.mode,
+				}); err != nil {
 				t.Fatal(err)
 			}
 			runCABIClient(t, cc, dir, library, client, "linux-x64")
@@ -55,16 +56,16 @@ func TestCInteropLibraryCallbacksBothWays(t *testing.T) {
 }
 
 func TestFormatCInteropKeywordSymbol(t *testing.T) {
-	path := filepath.Join("..", "examples", "ffi", "system_libraries.tetra")
+	path := testkit.RepoPath(t, "examples", "ffi", "system_libraries.tetra")
 	src, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	formatted, err := FormatSource(src, path)
+	formatted, err := compiler.FormatSource(src, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FormatSource(formatted, path); err != nil {
+	if _, err := compiler.FormatSource(formatted, path); err != nil {
 		t.Fatal(err)
 	}
 }
