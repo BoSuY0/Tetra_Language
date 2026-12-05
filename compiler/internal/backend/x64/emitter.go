@@ -517,6 +517,11 @@ func (e *Emitter) MovRcxFromRspDisp(disp int32) {
 	e.Emit(buf[:]...)
 }
 
+func (e *Emitter) MovRdiFromRspDisp(disp int32) {
+	e.Emit(0x48, 0x8b, 0xbc, 0x24)
+	e.Buf = binary.LittleEndian.AppendUint32(e.Buf, uint32(disp))
+}
+
 func (e *Emitter) MovRsiFromRspDisp(disp int32) {
 	e.Emit(0x48, 0x8B, 0xB4, 0x24)
 	var buf [4]byte
@@ -916,6 +921,10 @@ func (e *Emitter) CmpEbxEcx() {
 
 func (e *Emitter) CmpR8dImm8(v byte) {
 	e.Emit(0x41, 0x83, 0xF8, v)
+}
+
+func (e *Emitter) CmpR8dEcx() {
+	e.Emit(0x41, 0x39, 0xc8)
 }
 
 func (e *Emitter) SeteAl() {

@@ -142,22 +142,17 @@ ABI at the external scalar boundary, but Tetra's internal slot ABI for no-runtim
 Wider x86 internal returns remain explicit backend errors until a hidden return-area protocol is
 implemented.
 
-Native x64-family internal returns currently support direct internal register returns with 0 through
-10 slots: slot 1 in `rax`/`eax`, slot 2 in `rdx`/`edx`, slot 3 in `r8`/`r8d`, slot 4 in `r9`/`r9d`,
-slot 5 in `r10`/`r10d`, slot 6 in `r11`/`r11d`, slot 7 in `r12`/`r12d`, slot 8 in `r13`/`r13d`, slot
-9 in `r14`/`r14d`, and slot 10 in `rbx`/`ebx`. The built-in actors scheduler owns `r15` while
-runtime-backed code is executing, so internal return-slot expansion must not use `r15` as a user
-return register. Runtime surfaces that need 3-slot returns, such as `actor.recv_msg_result`, use
-that same register order; 4-slot direct returns are supported for the current typed runtime
-envelopes, 9-slot direct returns support the current eight-environment-slot `fnptr` callable payload
-slice, and 10-slot direct returns support the current enum tag plus nine-slot `fnptr` callable
-payload slice. Wider internal results use a caller-owned return buffer instead of additional
-registers: the caller reserves the exact slot count on its evaluation stack, passes a hidden
-pointer in `rdi` on SysV or `rcx` on Win64, and the callee writes slots in canonical evaluation
-order. User parameters shift by one ABI argument position while retaining their source declaration
-order. This is an internal Tetra call convention; it does not expose borrowed aggregates across an
-external FFI boundary. The backend spills incoming arguments into Tetra local slots in declaration
-order before lowering the function body.
+Native x64 code returns up to ten Tetra slots in volatile registers. The
+first six slots use `rax`, `rdx`, `r8`, `r9`, `r10`, and `r11`. The next
+four slots use the low 64 bits of `xmm0` through `xmm3`. These registers
+carry raw bits. They do not change the value type. The callee leaves
+`rbx` and `r12` through `r15` intact.
+
+For wider results, the caller reserves a buffer on its stack. It passes
+the buffer pointer in `rdi` on SysV or `rcx` on Win64, before the declared
+arguments. The callee writes the result in Tetra slot order. C exports
+use the platform C ABI. They convert between C values and Tetra slots at
+the boundary.
 
 Stack arguments begin after the register argument window:
 

@@ -154,10 +154,16 @@ func TestEmitCallReturnSlotLayout(t *testing.T) {
 			{slots: 4, regs: []string{"rax", "rdx", "r8", "r9"}},
 			{slots: 5, regs: []string{"rax", "rdx", "r8", "r9", "r10"}},
 			{slots: 6, regs: []string{"rax", "rdx", "r8", "r9", "r10", "r11"}},
-			{slots: 7, regs: []string{"rax", "rdx", "r8", "r9", "r10", "r11", "r12"}},
-			{slots: 8, regs: []string{"rax", "rdx", "r8", "r9", "r10", "r11", "r12", "r13"}},
-			{slots: 9, regs: []string{"rax", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14"}},
-			{slots: 10, regs: []string{"rax", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "rbx"}},
+			{slots: 7, regs: []string{"rax", "rdx", "r8", "r9", "r10", "r11", "xmm0"}},
+			{slots: 8, regs: []string{
+				"rax", "rdx", "r8", "r9", "r10", "r11", "xmm0", "xmm1",
+			}},
+			{slots: 9, regs: []string{
+				"rax", "rdx", "r8", "r9", "r10", "r11", "xmm0", "xmm1", "xmm2",
+			}},
+			{slots: 10, regs: []string{
+				"rax", "rdx", "r8", "r9", "r10", "r11", "xmm0", "xmm1", "xmm2", "xmm3",
+			}},
 		} {
 			t.Run(tc.name+"/"+returnSlotName(ret.slots), func(t *testing.T) {
 				e := &x64.Emitter{}
@@ -1040,14 +1046,9 @@ func emitReturnSlotPushes(e *x64.Emitter, regs []string) {
 			e.PushR10()
 		case "r11":
 			e.PushR11()
-		case "r12":
-			e.PushR12()
-		case "r13":
-			e.PushR13()
-		case "r14":
-			e.PushR14()
-		case "rbx":
-			e.PushRbx()
+		case "xmm0", "xmm1", "xmm2", "xmm3":
+			e.Emit(0x66, 0x48, 0x0f, 0x7e, 0xc0|(reg[3]-'0')<<3)
+			e.PushRax()
 		default:
 			panic(fmt.Sprintf("unknown return register %q", reg))
 		}

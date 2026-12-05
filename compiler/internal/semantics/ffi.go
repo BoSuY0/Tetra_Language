@@ -206,7 +206,8 @@ func exportedDefaultStructABIExposureForTypeVisiting(
 	}
 	switch info.Kind {
 	case TypeStruct:
-		if info.Repr != frontend.StructReprC {
+		repr, err := frontend.StructRepresentation(info.Repr)
+		if err != nil || !repr.C {
 			return exportedOpaqueABIExposure{
 				Kind:     "default-layout struct",
 				TypeName: info.Name,

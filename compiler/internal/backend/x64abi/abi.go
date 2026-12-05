@@ -3,10 +3,11 @@ package x64abi
 import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64obj"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
 )
 
-const maxCallReturnSlots = 10
+const maxCallReturnSlots = callabi.LinuxX64RegisterReturnSlotLimitV2
 
 func UsesCallerReturnBuffer(returnSlots int) bool {
 	return returnSlots > maxCallReturnSlots

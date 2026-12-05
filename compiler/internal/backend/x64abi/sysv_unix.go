@@ -94,81 +94,12 @@ func (a *SysVUnix) EmitCall(
 	stackDepth *int,
 	callPatches *[]x64obj.CallPatch,
 ) error {
-	if stackDepth == nil || callPatches == nil {
-		return fmt.Errorf("internal error: missing stackDepth/callPatches")
+	if err := validatePrivateCall(instr, stackDepth, callPatches); err != nil {
+		return err
 	}
-	if instr.Name == "" {
-		return fmt.Errorf("call is missing target name")
-	}
-	if instr.ArgSlots < 0 || instr.RetSlots < 0 {
-		return fmt.Errorf(
-			"call %q has negative ABI slots args=%d rets=%d",
-			instr.Name,
-			instr.ArgSlots,
-			instr.RetSlots,
-		)
-	}
-	if *stackDepth < instr.ArgSlots {
-		return fmt.Errorf("stack underflow in call to '%s'", instr.Name)
-	}
-	stackBefore := *stackDepth
-	*stackDepth -= instr.ArgSlots
-
-	if UsesCallerReturnBuffer(instr.RetSlots) {
-		extra := 0
-		if instr.ArgSlots > 5 {
-			extra = instr.ArgSlots - 5
-		}
-		outgoingBytes := int32(extra * 8)
-		returnBytes := int32(instr.RetSlots * 8)
-		alignBytes := int32(0)
-		if (stackBefore+extra+instr.RetSlots)%2 != 0 {
-			alignBytes = 8
-		}
-		frameBytes := outgoingBytes + alignBytes + returnBytes
-		e.SubRspImm32(frameBytes)
-
-		for i := 0; i < instr.ArgSlots; i++ {
-			srcOffset := frameBytes + int32(8*(instr.ArgSlots-1-i))
-			switch i {
-			case 0:
-				e.MovRsiFromRspDisp(srcOffset)
-			case 1:
-				e.MovRdxFromRspDisp(srcOffset)
-			case 2:
-				e.MovRcxFromRspDisp(srcOffset)
-			case 3:
-				e.MovR8FromRspDisp(srcOffset)
-			case 4:
-				e.MovR9FromRspDisp(srcOffset)
-			default:
-				e.MovRaxFromRspDisp(srcOffset)
-				e.MovMem64RspDispRax(int32(8 * (i - 5)))
-			}
-		}
-		returnOffset := outgoingBytes + alignBytes + int32(instr.ArgSlots*8)
-		e.LeaRdiRspDisp(returnOffset)
-		at := e.CallRel32()
-		*callPatches = append(*callPatches, x64obj.CallPatch{At: at, Name: instr.Name})
-		e.AddRspImm32(returnOffset)
-		*stackDepth += instr.RetSlots
+	if instr.ArgSlots > len(privateSysV.loadSlots) || UsesCallerReturnBuffer(instr.RetSlots) {
+		emitFramedPrivateCall(e, instr, stackDepth, callPatches, privateSysV)
 		return nil
-	}
-
-	extra := 0
-	if instr.ArgSlots > 6 {
-		extra = instr.ArgSlots - 6
-	}
-	if extra > 0 {
-		tempSize := int32(extra * 8)
-		e.SubRspImm32(tempSize)
-		for i := 6; i < instr.ArgSlots; i++ {
-			srcOffset := tempSize + int32(8*(instr.ArgSlots-1-i))
-			dstOffset := int32(8 * (i - 6))
-			e.MovRaxFromRspDisp(srcOffset)
-			e.MovMem64RspDispRax(dstOffset)
-		}
-		e.AddRspImm32(tempSize)
 	}
 	for i := instr.ArgSlots - 1; i >= 0; i-- {
 		switch i {
@@ -184,76 +115,18 @@ func (a *SysVUnix) EmitCall(
 			e.PopR8()
 		case 5:
 			e.PopR9()
-		default:
-			e.PopRax()
 		}
 	}
-	if extra > 0 {
-		e.SubRspImm32(int32(extra * 8))
+	padding := ((*stackDepth - instr.ArgSlots) & 1) * 8
+	if padding != 0 {
+		e.SubRspImm32(int32(padding))
 	}
-	needAlign := (*stackDepth+extra)%2 != 0
-	alignBytes := int32(0)
-	if needAlign {
-		e.SubRspImm32(8)
-		alignBytes = 8
+	*callPatches = append(*callPatches, x64obj.CallPatch{At: e.CallRel32(), Name: instr.Name})
+	if padding != 0 {
+		e.AddRspImm32(int32(padding))
 	}
-	if extra > 0 {
-		tempBaseOffset := -int32(instr.ArgSlots*8) + alignBytes
-		for i := 6; i < instr.ArgSlots; i++ {
-			tempOffset := tempBaseOffset + int32(8*(i-6))
-			dstOffset := int32(8 * (i - 6))
-			e.MovRaxFromRspDisp(tempOffset)
-			e.MovMem64RspDispRax(dstOffset)
-		}
-	}
-	at := e.CallRel32()
-	*callPatches = append(*callPatches, x64obj.CallPatch{At: at, Name: instr.Name})
-	if needAlign {
-		e.AddRspImm32(8)
-	}
-	if extra > 0 {
-		e.AddRspImm32(int32(extra * 8))
-	}
-	if instr.RetSlots > 0 {
-		e.PushRax()
-		*stackDepth++
-	}
-	if instr.RetSlots > 1 {
-		e.PushRdx()
-		*stackDepth++
-	}
-	if instr.RetSlots > 2 {
-		e.PushR8()
-		*stackDepth++
-	}
-	if instr.RetSlots > 3 {
-		e.PushR9()
-		*stackDepth++
-	}
-	if instr.RetSlots > 4 {
-		e.PushR10()
-		*stackDepth++
-	}
-	if instr.RetSlots > 5 {
-		e.PushR11()
-		*stackDepth++
-	}
-	if instr.RetSlots > 6 {
-		e.PushR12()
-		*stackDepth++
-	}
-	if instr.RetSlots > 7 {
-		e.PushR13()
-		*stackDepth++
-	}
-	if instr.RetSlots > 8 {
-		e.PushR14()
-		*stackDepth++
-	}
-	if instr.RetSlots > 9 {
-		e.PushRbx()
-		*stackDepth++
-	}
+	pushPrivateReturn(e, instr.RetSlots)
+	*stackDepth += instr.RetSlots - instr.ArgSlots
 	return nil
 }
 

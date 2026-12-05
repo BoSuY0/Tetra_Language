@@ -2099,76 +2099,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 						e.MovMem64RdiDispRax(int32((fn.ReturnSlots - 1 - i) * 8))
 					}
 				} else {
-					switch fn.ReturnSlots {
-					case 0:
-					case 1:
-						e.PopRax()
-					case 2:
-						e.PopRdx()
-						e.PopRax()
-					case 3:
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 4:
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 5:
-						e.PopR10()
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 6:
-						e.PopR11()
-						e.PopR10()
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 7:
-						e.PopR12()
-						e.PopR11()
-						e.PopR10()
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 8:
-						e.PopR13()
-						e.PopR12()
-						e.PopR11()
-						e.PopR10()
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 9:
-						e.PopR14()
-						e.PopR13()
-						e.PopR12()
-						e.PopR11()
-						e.PopR10()
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					case 10:
-						e.PopRbx()
-						e.PopR14()
-						e.PopR13()
-						e.PopR12()
-						e.PopR11()
-						e.PopR10()
-						e.PopR9()
-						e.PopR8()
-						e.PopRdx()
-						e.PopRax()
-					default:
-						return fmt.Errorf("internal error: direct return slots %d", fn.ReturnSlots)
-					}
+					x64abi.PopPrivateReturn(e, fn.ReturnSlots)
 				}
 				if opt.EmitRuntimeHeapTelemetry &&
 					fn.Name == opt.RuntimeHeapTelemetryMain {
@@ -4431,25 +4362,25 @@ func emitSliceView(
 			return err
 		}
 		failStackDepth := *stackDepth
-		e.PopRbx() // count
+		e.PopR8()  // count
 		e.PopRdx() // start
 		e.PopRcx() // source len
 		e.PopRax() // source ptr
 		e.CmpEdxImm32(0)
 		failPatches = append(failPatches, e.JlRel32())
-		e.CmpEbxImm32(0)
+		e.CmpR8dImm8(0)
 		failPatches = append(failPatches, e.JlRel32())
 		e.CmpEdxEcx()
 		failPatches = append(failPatches, e.JgRel32())
 		e.SubEcxEdx()
-		e.CmpEbxEcx()
+		e.CmpR8dEcx()
 		failPatches = append(failPatches, e.JgRel32())
 		if shift > 0 {
 			e.ShlRdxImm8(shift)
 		}
 		e.AddRaxRdx()
 		e.PushRax()
-		e.PushRbx()
+		e.PushR8()
 		push(2)
 		return patchSliceViewFailure(e, failPatches, failStackDepth, abi, importPatches)
 	case ir.IRSlicePrefix:
@@ -4457,15 +4388,15 @@ func emitSliceView(
 			return err
 		}
 		failStackDepth := *stackDepth
-		e.PopRbx() // count
+		e.PopR8()  // count
 		e.PopRcx() // source len
 		e.PopRax() // source ptr
-		e.CmpEbxImm32(0)
+		e.CmpR8dImm8(0)
 		failPatches = append(failPatches, e.JlRel32())
-		e.CmpEbxEcx()
+		e.CmpR8dEcx()
 		failPatches = append(failPatches, e.JgRel32())
 		e.PushRax()
-		e.PushRbx()
+		e.PushR8()
 		push(2)
 		return patchSliceViewFailure(e, failPatches, failStackDepth, abi, importPatches)
 	case ir.IRSliceSuffix:

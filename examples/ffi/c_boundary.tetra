@@ -4,8 +4,21 @@ repr(C) struct Pair:
     weight: f64
     count: i32
 
+repr(C, packed) struct Packet:
+    tag: u8
+    time: f64
+    count: i32
+    a: u8
+    b: u8
+    c: u8
+    d: u8
+    e: u8
+
 extern "C":
     func rotate(value: Pair, delta: i8) -> Pair as tetra_rotate_pair
+    func packet(
+        value: Packet, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32
+    ) -> Packet as tetra_update_packet
 
 @export("tetra_rotate_pair")
 func rotate_pair(value: Pair, delta: i8) -> Pair:
@@ -15,10 +28,31 @@ func rotate_pair(value: Pair, delta: i8) -> Pair:
 func pair_matches(weight: f64, count: i32) -> Bool:
     return weight == 1.75 && count == -2
 
+@export("tetra_update_packet")
+func update_packet(
+    value: Packet, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32
+) -> Packet:
+    return Packet(
+        tag: value.tag,
+        time: value.time + 2.0,
+        count: value.count + a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f,
+        a: value.e,
+        b: value.d,
+        c: value.c,
+        d: value.b,
+        e: value.a,
+    )
+
 func main() -> Int uses link:
     unsafe:
         let check = pair_matches as extern "C" fn(f64, i32) -> bool
         let result = rotate(Pair(weight: 1.25, count: 1), -3i8)
-        if check(result.weight, result.count):
-            return 0
-    return 1
+        if !check(result.weight, result.count):
+            return 1
+        let input = Packet(tag: 9, time: 1.5, count: -2, a: 1, b: 2, c: 3, d: 4, e: 5)
+        let output = packet(input, 1, 2, 3, 4, 5, 6)
+        if output.tag != 9 || output.time != 3.5 || output.count != 89:
+            return 2
+        if output.a != 5 || output.b != 4 || output.c != 3 || output.d != 2 || output.e != 1:
+            return 3
+    return 0
