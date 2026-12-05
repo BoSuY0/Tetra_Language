@@ -37,6 +37,9 @@ func AppendInstrJSONV1(dst []byte, instr *IRInstr) ([]byte, error) {
 	if instr.CAddress {
 		w.raw(`,"CAddress":true`)
 	}
+	if instr.Assembly != nil {
+		w.value(`,"Assembly":`, instr.Assembly)
+	}
 	w.int(`,"Imm":`, int64(instr.Imm))
 	w.uint(`,"Imm64":`, instr.Imm64)
 	w.int(`,"Local":`, int64(instr.Local))
@@ -316,6 +319,7 @@ type (
 		Kind                               IRInstrKind
 		CABI                               *CCallABI
 		CAddress                           bool
+		Assembly                           *InlineAssembly
 		Imm                                int32
 		Imm64                              uint64
 		Local                              int

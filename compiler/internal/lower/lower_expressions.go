@@ -1556,6 +1556,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			}
 			return l.lowerCCall(e, operation)
 		}
+		if e.Name == frontend.InlineAssemblyCall {
+			return 0, l.lowerAssembly(e)
+		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return l.lowerAggregateLiteral(e)
 		}

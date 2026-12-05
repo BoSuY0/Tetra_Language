@@ -92,6 +92,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	world = activeWorld
+	for _, file := range world.Files {
+		if len(file.GlobalAssembly) != 0 && opt.TargetTriple != "x86_64-freestanding" &&
+			opt.TargetTriple != "i386-freestanding" {
+			return nil, fmt.Errorf("%s: global_asm requires a freestanding x86 target", file.Path)
+		}
+	}
 	if err := prepareTypeAliases(world); err != nil {
 		return nil, err
 	}

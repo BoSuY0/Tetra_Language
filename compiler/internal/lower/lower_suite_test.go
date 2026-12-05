@@ -18398,6 +18398,9 @@ func TestStackEffectCoversEveryIRInstrKind(t *testing.T) {
 		if kind == ir.IRScalar {
 			instr = ir.ScalarInstruction(ir.ScalarNeg, scalar.F32, scalar.Invalid, frontend.Position{})
 		}
+		if kind == ir.IRInlineAssembly {
+			instr.Assembly = &ir.InlineAssembly{}
+		}
 		_, _, known := stackEffect(instr)
 		if !known {
 			t.Fatalf("missing stack effect for IR kind %d", kind)
@@ -18862,6 +18865,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRJmpIfZero,
 		ir.IRReturn,
 		ir.IRTrap,
+		ir.IRInlineAssembly,
 		ir.IRIslandFree,
 		ir.IRDropOwned,
 		ir.IRReleaseAllocation,

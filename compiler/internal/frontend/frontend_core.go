@@ -21,25 +21,26 @@ type Position struct {
 }
 
 type FileAST struct {
-	Path          string
-	Src           []byte
-	Module        string
-	InterfaceHash string
-	Imports       []ImportDecl
-	Capsules      []*CapsuleDecl
-	Enums         []*EnumDecl
-	Structs       []*StructDecl
-	States        []*StateDecl
-	Views         []*ViewDecl
-	Actors        []*ActorDecl
-	Protocols     []*ProtocolDecl
-	TypeAliases   []*TypeAliasDecl `json:",omitempty"`
-	TargetGuards  []TargetGuard    `json:",omitempty"`
-	Extensions    []*ExtensionDecl
-	Impls         []*ImplDecl
-	Globals       []*GlobalDecl
-	Funcs         []*FuncDecl
-	Tests         []*TestDecl
+	Path           string
+	Src            []byte
+	Module         string
+	InterfaceHash  string
+	Imports        []ImportDecl
+	Capsules       []*CapsuleDecl
+	Enums          []*EnumDecl
+	Structs        []*StructDecl
+	States         []*StateDecl
+	Views          []*ViewDecl
+	Actors         []*ActorDecl
+	Protocols      []*ProtocolDecl
+	TypeAliases    []*TypeAliasDecl `json:",omitempty"`
+	TargetGuards   []TargetGuard    `json:",omitempty"`
+	GlobalAssembly []string         `json:",omitempty"`
+	Extensions     []*ExtensionDecl
+	Impls          []*ImplDecl
+	Globals        []*GlobalDecl
+	Funcs          []*FuncDecl
+	Tests          []*TestDecl
 }
 
 type ImportDecl struct {
@@ -2517,6 +2518,20 @@ func (p *parser) parseFile() (*FileAST, error) {
 			}
 		}
 		switch p.cur.typ {
+		case TokenUnsafe:
+			if public || p.peek.typ != TokenIdent || p.peek.lit != "global_asm" {
+				return nil, p.unexpected("unsafe global_asm declaration")
+			}
+			if err := p.next(); err != nil {
+				return nil, err
+			}
+			source, err := p.parseGlobalAssembly()
+			if err != nil {
+				return nil, err
+			}
+			file.GlobalAssembly = append(file.GlobalAssembly, source)
+			seenGlobal = true
+			continue
 		case TokenSemicolon:
 			if public {
 				return nil, diagnosticErrorf(
@@ -7218,6 +7233,9 @@ func (p *parser) parseStmt() (Stmt, error) {
 	case TokenIdent:
 		if p.cur.lit == "drop" && p.peek.typ == TokenLParen {
 			return p.parseDropStmt()
+		}
+		if p.cur.lit == "asm" && p.peek.typ == TokenLParen {
+			return p.parseInlineAssembly()
 		}
 		if p.cur.lit == "defer" {
 			return p.parseDeferStmt()

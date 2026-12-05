@@ -55,6 +55,12 @@ func checkCallExprWithEffects(
 		)
 		return name, err
 	}
+	if e.Name == frontend.InlineAssemblyCall {
+		if state == nil || !state.inUnsafe() {
+			return "", regionNone, effectDiagnosticf(e.At, "asm requires an unsafe block")
+		}
+		return "void", regionNone, checkAssembly(e, locals, types, scalarCheck)
+	}
 	if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 		if e.Name == frontend.ArrayLiteralCall && len(e.Args) != 0 {
 			if caller, ok := currentCallerSignature(effects, funcs); ok {

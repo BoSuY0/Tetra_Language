@@ -4,6 +4,8 @@ package ir
 // The caller supplies the number of return slots for IRReturn.
 func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 	switch instr.Kind {
+	case IRInlineAssembly:
+		return instr.ArgSlots, instr.RetSlots, instr.Assembly != nil
 	case IRRawLoad:
 		return 1, 1, true
 	case IRRawStore, IRRawCopy:

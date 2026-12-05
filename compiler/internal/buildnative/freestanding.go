@@ -1,11 +1,15 @@
 package buildnative
 
 import (
+	"bytes"
+	"debug/elf"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/arch/x86/x86asm"
+	"tetra_language/compiler/internal/backend/x86assembly"
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/format/nativeobj"
 	"tetra_language/compiler/internal/format/tobj"
@@ -14,12 +18,13 @@ import (
 
 func WriteFreestanding(
 	output string, tgt target.Target, opt buildapi.BuildOptions, objects []*tobj.Object,
+	assembly []string,
 ) error {
 	raw, err := nativeobj.MarshalUnits(tgt.Triple, objects)
 	if err != nil {
 		return err
 	}
-	if opt.Emit == buildapi.EmitNativeObject {
+	if opt.Emit == buildapi.EmitNativeObject && len(assembly) == 0 {
 		return withNativeOutput(output, func(_, out string) error {
 			return os.WriteFile(out, raw, 0o644)
 		})
@@ -42,6 +47,18 @@ func WriteFreestanding(
 	if tgt.Arch == target.ArchX86 {
 		emulation = "elf_i386"
 	}
+	var assembled []byte
+	if len(assembly) > 0 {
+		assembled, err = x86assembly.Assemble(strings.Join(assembly, "\n"), tgt.RegisterWidthBits)
+		if err != nil {
+			return err
+		}
+		if opt.NoSSE {
+			if err := validateFreestandingAssembly(assembled, tgt.RegisterWidthBits, opt); err != nil {
+				return err
+			}
+		}
+	}
 	entry := "_start"
 	var start, kernelMain bool
 	for _, obj := range objects {
@@ -52,13 +69,24 @@ func WriteFreestanding(
 			}
 		}
 	}
-	if !start && kernelMain && len(inputs.objects) == 0 {
+	if !start && kernelMain && len(inputs.objects) == 0 && len(assembly) == 0 {
 		entry = "kernel_main"
 	}
 	return withNativeOutput(output, func(dir, out string) error {
 		member, err := writeNativeMember(dir, tgt.Triple, raw)
 		if err != nil {
 			return err
+		}
+		members := []string{member}
+		if len(assembled) != 0 {
+			path := filepath.Join(dir, "global-asm.o")
+			if err := os.WriteFile(path, assembled, 0o644); err != nil {
+				return err
+			}
+			members = append(members, path)
+		}
+		if opt.Emit == buildapi.EmitNativeObject {
+			return runNativeTool("", tool, append([]string{"-m", emulation, "-r", "-o", out}, members...)...)
 		}
 		args := []string{"-m", emulation, "-static", "--no-dynamic-linker", "--build-id=none", "-o", out}
 		if inputs.script == "" {
@@ -70,10 +98,30 @@ func WriteFreestanding(
 		if opt.Emit == buildapi.EmitBinary {
 			args = append(args, "--oformat=binary")
 		}
-		args = append(args, member)
+		args = append(args, members...)
 		// Resolve includes in linker scripts relative to the build invocation.
 		return runNativeTool("", tool, append(args, inputs.args(false, false)...)...)
 	})
+}
+
+func validateFreestandingAssembly(raw []byte, bits int, opt buildapi.BuildOptions) error {
+	obj, err := elf.NewFile(bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	for _, sec := range obj.Sections {
+		if sec.Flags&elf.SHF_EXECINSTR == 0 {
+			continue
+		}
+		code, err := sec.Data()
+		if err != nil {
+			return err
+		}
+		if err := ValidateFreestandingCode(code, bits, opt); err != nil {
+			return fmt.Errorf("global_asm section %s: %w", sec.Name, err)
+		}
+	}
+	return nil
 }
 
 // The emitter uses explicit stack frames. Also check the instruction stream
@@ -104,7 +152,9 @@ func ValidateFreestandingCode(code []byte, bits int, opt buildapi.BuildOptions) 
 					return fmt.Errorf("--no-sse prohibits register %s", r)
 				}
 			case x86asm.Mem:
-				if opt.NoRedZone && (a.Base == x86asm.RSP || a.Base == x86asm.ESP) && a.Disp < 0 {
+				stackBase := a.Base == x86asm.RSP || a.Base == x86asm.ESP
+				adjustSP := inst.Op == x86asm.LEA && inst.Args[0] == a.Base && a.Index == 0
+				if opt.NoRedZone && stackBase && a.Disp < 0 && !adjustSP {
 					return fmt.Errorf("--no-red-zone prohibits a negative stack displacement")
 				}
 			}

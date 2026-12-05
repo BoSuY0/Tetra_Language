@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/backend/x86assembly"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -859,6 +860,16 @@ func emitFunc(
 				return err
 			}
 			push(1)
+		case ir.IRInlineAssembly:
+			if err := pop(instr.ArgSlots); err != nil {
+				return err
+			}
+			code, err := x86assembly.Inline(instr.Assembly, 32)
+			if err != nil {
+				return fmt.Errorf("%s: %w", fn.Name, err)
+			}
+			e.emit(code...)
+			push(instr.RetSlots)
 		case ir.IRTrap:
 			e.emit(0x0f, 0x0b) // ud2
 			stackDepth = 0

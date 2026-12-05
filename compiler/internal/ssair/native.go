@@ -113,6 +113,8 @@ func nativeEffect(instr *ir.IRInstr) NativeEffect {
 		return EffectAtomic
 	}
 	switch instr.Kind {
+	case ir.IRInlineAssembly:
+		return EffectInlineAssembly
 	case ir.IRMmioReadI32, ir.IRMmioWriteI32:
 		return EffectVolatile
 	case ir.IRCall, ir.IRCtxSwitch:

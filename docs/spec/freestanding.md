@@ -25,3 +25,29 @@ addresses for calls and symbol addresses across sections. Freestanding
 code never uses the stack red zone. `--no-sse` (also `--soft-float`) rejects
 floating-point and vector instructions. The kernel model sets this restriction
 automatically.
+
+## Inline and module assembly
+
+`asm` is a statement inside an `unsafe` block. Use Intel syntax. An input
+uses `in(reg) value` or a named register such as `in("rax") value`. An output
+uses `out(reg) local` on a mutable local. A fixed output can use `_` to
+discard its value. `lateout` permits reuse of an input register after the
+template has finished reading its inputs. Numbered placeholders count
+only operands. For example:
+
+```tetra
+var answer: u32 = 0u32
+unsafe:
+    asm("lea {1}, [{0} + 2]", in(reg) 40u32, out(reg) answer,
+        options(nomem, nostack, preserves_flags, volatile))
+```
+
+`clobber_abi("C")` declares the volatile integer registers of the C ABI.
+Each assembly statement stays ordered with memory operations. `nomem`,
+`nostack`, and `preserves_flags` restrict the template; they do not restrict
+the code that moves operands between Tetra and registers.
+
+Use a module-level `unsafe global_asm("...")` declaration for boot code
+and standalone routines. It uses GNU assembler syntax and can define
+ELF sections and symbols. This form needs a freestanding target. Both
+forms use GNU `as` from the build host.

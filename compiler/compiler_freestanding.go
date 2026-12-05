@@ -116,7 +116,11 @@ func buildFreestanding(
 	if err := verifyOrdinaryNativeObjects(objects); err != nil {
 		return nil, err
 	}
-	if err := buildnative.WriteFreestanding(output, tgt, opt, objects); err != nil {
+	var assembly []string
+	for _, file := range world.Files {
+		assembly = append(assembly, file.GlobalAssembly...)
+	}
+	if err := buildnative.WriteFreestanding(output, tgt, opt, objects, assembly); err != nil {
 		return nil, err
 	}
 	applyBuildSourceProvenance(stats, world)

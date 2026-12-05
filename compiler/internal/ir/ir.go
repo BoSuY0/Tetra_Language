@@ -386,6 +386,7 @@ const (
 	IRRawCopy
 	// IRTrap terminates execution when a runtime invariant fails.
 	IRTrap
+	IRInlineAssembly
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -487,8 +488,9 @@ type IRBulkCopyV1 struct {
 
 type IRInstr struct {
 	Kind                               IRInstrKind
-	CABI                               *CCallABI `json:",omitempty"`
-	CAddress                           bool      `json:",omitempty"`
+	CABI                               *CCallABI       `json:",omitempty"`
+	CAddress                           bool            `json:",omitempty"`
+	Assembly                           *InlineAssembly `json:",omitempty"`
 	Imm                                int32
 	Imm64                              uint64
 	Local                              int
