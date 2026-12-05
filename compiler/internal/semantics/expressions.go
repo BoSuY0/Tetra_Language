@@ -257,6 +257,9 @@ func checkExprWithEffects(
 		}
 		return info.TypeName, regionNone, nil
 	case *frontend.FieldAccessExpr:
+		if _, ok := ImportedI32Constant(e, locals, globals); ok {
+			return "i32", regionNone, nil
+		}
 		if _, foreign := cStaticAccess(e, locals, globals); foreign {
 			if err := requireCOperation(e.At, state, effects); err != nil {
 				return "", regionNone, err

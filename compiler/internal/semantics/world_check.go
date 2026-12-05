@@ -1169,7 +1169,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 
-	if err := addImportedFunctionTypedGlobalAliases(world, checked.GlobalsByModule); err != nil {
+	if err := addImportedGlobalAliases(world, &checked); err != nil {
 		return nil, err
 	}
 

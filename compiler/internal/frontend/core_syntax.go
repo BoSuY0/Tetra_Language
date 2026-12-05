@@ -19,6 +19,7 @@ type TargetGuard struct {
 	End          Position
 	OS           string
 	Arch         string
+	ABI          string `json:",omitempty"`
 	Freestanding bool
 }
 
@@ -46,7 +47,7 @@ func (p *parser) parseTargetGuard() (TargetGuard, error) {
 		switch key.lit {
 		case "freestanding":
 			guard.Freestanding = true
-		case "target_os", "target_arch":
+		case "target_os", "target_arch", "target_abi":
 			if _, err := p.expect(TokenAssign); err != nil {
 				return guard, err
 			}
@@ -57,10 +58,13 @@ func (p *parser) parseTargetGuard() (TargetGuard, error) {
 			if len(value.str) == 0 {
 				return guard, diagnosticErrorf(value.pos, "empty @cfg value")
 			}
-			if key.lit == "target_os" {
+			switch key.lit {
+			case "target_os":
 				guard.OS = string(value.str)
-			} else {
+			case "target_arch":
 				guard.Arch = string(value.str)
+			case "target_abi":
+				guard.ABI = string(value.str)
 			}
 		default:
 			return guard, diagnosticErrorf(key.pos, "unknown @cfg key '%s'", key.lit)

@@ -34,7 +34,7 @@ type LoadOptions struct {
 type ModuleRoot struct {
 	Root        string
 	SourceRoots []string
-	// StdlibFallback only supplies lib.core imports absent from explicit roots.
+	// StdlibFallback supplies standard-library imports absent from explicit roots.
 	StdlibFallback bool
 }
 
@@ -437,7 +437,8 @@ func resolveModulePath(
 		}
 		matches = append(matches, depMatches...)
 	}
-	if len(matches) == 0 && strings.HasPrefix(module, "lib.core.") {
+	if len(matches) == 0 &&
+		(strings.HasPrefix(module, "lib.core.") || strings.HasPrefix(module, "lib.sys.")) {
 		for _, depRoot := range dependencyRoots {
 			if !depRoot.StdlibFallback {
 				continue

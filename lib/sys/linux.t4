@@ -1,0 +1,306 @@
+// Direct Linux x86-64 system calls. Results preserve Linux's negative errno.
+module lib.sys.linux
+
+pub repr(C) struct PollFD:
+    fd: i32
+    events: i16
+    revents: i16
+
+pub repr(C, packed) struct EpollEvent:
+    events: u32
+    data: u64
+
+pub repr(C) struct VfioGroupStatus:
+    argsz: u32
+    flags: u32
+
+pub repr(C) struct VfioDmaMap:
+    argsz: u32
+    flags: u32
+    vaddr: u64
+    iova: u64
+    size: u64
+
+pub repr(C) struct VfioDmaUnmap:
+    argsz: u32
+    flags: u32
+    iova: u64
+    size: u64
+
+pub const AT_FDCWD: i32 = -100
+pub const O_RDONLY: i32 = 0
+pub const O_RDWR: i32 = 2
+pub const O_NOCTTY: i32 = 0x100
+pub const O_CLOEXEC: i32 = 0x80000
+pub const PROT_READ: i32 = 1
+pub const PROT_WRITE: i32 = 2
+pub const MAP_SHARED: i32 = 1
+pub const MAP_PRIVATE: i32 = 2
+pub const MAP_ANONYMOUS: i32 = 0x20
+pub const EPOLLIN: i32 = 1
+pub const EPOLL_CTL_ADD: i32 = 1
+pub const EPOLL_CLOEXEC: i32 = 0x80000
+pub const EFD_CLOEXEC: i32 = 0x80000
+pub const EFD_NONBLOCK: i32 = 0x800
+pub const MFD_CLOEXEC: i32 = 1
+pub const VFIO_DMA_READ: i32 = 1
+pub const VFIO_DMA_WRITE: i32 = 2
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall0(number: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall1(number: u64, a1: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            in("rdi") a1,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall2(number: u64, a1: u64, a2: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            in("rdi") a1,
+            in("rsi") a2,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall3(number: u64, a1: u64, a2: u64, a3: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall4(number: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall5(number: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func syscall6(number: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64 uses io:
+    var answer: i64 = 0i64
+    unsafe:
+        asm("syscall", in("rax") number,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
+            in("r9") a6,
+            lateout("rax") answer, clobber_abi("C"), options(nostack, volatile))
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func openat(dir: i64, path: *const u8, flags: u64, mode: u32) -> i64 uses io:
+    unsafe:
+        return syscall4(257u64, dir as u64, path as u64, flags, mode as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func close(fd: i64) -> i64 uses io:
+    unsafe:
+        return syscall1(3u64, fd as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read(fd: i64, buf: *mut u8, size: usize) -> i64 uses io:
+    unsafe:
+        return syscall3(0u64, fd as u64, buf as u64, size as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write(fd: i64, buf: *const u8, size: usize) -> i64 uses io:
+    unsafe:
+        return syscall3(1u64, fd as u64, buf as u64, size as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func ioctl(fd: i64, request: u64, arg: usize) -> i64 uses io:
+    unsafe:
+        return syscall3(16u64, fd as u64, request, arg as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func mmap(
+    address: usize,
+    size: usize,
+    prot: u64,
+    flags: u64,
+    fd: i64,
+    offset: u64
+) -> i64 uses io:
+    unsafe:
+        return syscall6(9u64, address as u64, size as u64, prot, flags, fd as u64, offset)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func munmap(address: usize, size: usize) -> i64 uses io:
+    unsafe:
+        return syscall2(11u64, address as u64, size as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func pread(fd: i64, buf: *mut u8, size: usize, offset: u64) -> i64 uses io:
+    unsafe:
+        return syscall4(17u64, fd as u64, buf as u64, size as u64, offset)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func pwrite(fd: i64, buf: *const u8, size: usize, offset: u64) -> i64 uses io:
+    unsafe:
+        return syscall4(18u64, fd as u64, buf as u64, size as u64, offset)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func poll(fds: *mut PollFD, count: u32, timeout: i32) -> i64 uses io:
+    unsafe:
+        return syscall3(7u64, fds as u64, count as u64, timeout as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func epoll_create(flags: u32) -> i64 uses io:
+    unsafe:
+        return syscall1(291u64, flags as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func epoll_ctl(epfd: i64, operation: i32, fd: i64, event: *const EpollEvent) -> i64 uses io:
+    unsafe:
+        return syscall4(233u64, epfd as u64, operation as u64, fd as u64, event as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func epoll_wait(epfd: i64, events: *mut EpollEvent, count: i32, timeout: i32) -> i64 uses io:
+    unsafe:
+        return syscall4(232u64, epfd as u64, events as u64, count as u64, timeout as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func eventfd(initial: u32, flags: u32) -> i64 uses io:
+    unsafe:
+        return syscall2(290u64, initial as u64, flags as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func memfd_create(name: *const u8, flags: u32) -> i64 uses io:
+    unsafe:
+        return syscall2(319u64, name as u64, flags as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_open_control() -> i64 uses io:
+    let path = "/dev/vfio/vfio\x00"
+    unsafe:
+        return openat(AT_FDCWD as i64, path.ptr as *const u8, (O_RDWR | O_CLOEXEC) as u64, 0u32)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_open_group(path: *const u8) -> i64 uses io:
+    return openat(AT_FDCWD as i64, path, (O_RDWR | O_CLOEXEC) as u64, 0u32)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_api_version(control: i64) -> i64 uses io:
+    return ioctl(control, 0x3b64u64, 0usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_check_extension(control: i64, extension: usize) -> i64 uses io:
+    return ioctl(control, 0x3b65u64, extension)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_set_iommu(control: i64, iommu: usize) -> i64 uses io:
+    return ioctl(control, 0x3b66u64, iommu)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_group_status(group: i64, status_out: *mut VfioGroupStatus) -> i64 uses io:
+    unsafe:
+        status_out.write(VfioGroupStatus(argsz: 8u32, flags: 0u32))
+        return ioctl(group, 0x3b67u64, status_out as usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_set_container(group: i64, control: *const i32) -> i64 uses io:
+    unsafe:
+        return ioctl(group, 0x3b68u64, control as usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_device_fd(group: i64, device: *const u8) -> i64 uses io:
+    unsafe:
+        return ioctl(group, 0x3b6au64, device as usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_map_dma(control: i64, mapping: *mut VfioDmaMap) -> i64 uses io:
+    unsafe:
+        let request = mapping.read()
+        mapping.write(VfioDmaMap(argsz: 32u32, flags: request.flags, vaddr: request.vaddr,
+            iova: request.iova, size: request.size))
+        return ioctl(control, 0x3b71u64, mapping as usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func vfio_unmap_dma(control: i64, mapping: *mut VfioDmaUnmap) -> i64 uses io:
+    unsafe:
+        let request = mapping.read()
+        mapping.write(VfioDmaUnmap(argsz: 24u32, flags: 0u32, iova: request.iova, size: request.size))
+        return ioctl(control, 0x3b72u64, mapping as usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func uio_open(path: *const u8) -> i64 uses io:
+    return openat(AT_FDCWD as i64, path, (O_RDWR | O_CLOEXEC) as u64, 0u32)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func uio_map(fd: i64, map_index: u32, size: usize) -> i64 uses io:
+    return mmap(0usize, size, (PROT_READ | PROT_WRITE) as u64,
+        MAP_SHARED as u64, fd, (map_index as u64) * 4096u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func uio_interrupt_count(fd: i64, count: *mut u32) -> i64 uses io:
+    unsafe:
+        return read(fd, count as *mut u8, 4usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func uio_interrupt_control(fd: i64, enable: *const u32) -> i64 uses io:
+    unsafe:
+        return write(fd, enable as *const u8, 4usize)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func pci_config_open(path: *const u8, flags: u64) -> i64 uses io:
+    return openat(AT_FDCWD as i64, path, flags | (O_CLOEXEC as u64), 0u32)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func pci_config_read(fd: i64, buf: *mut u8, size: usize, offset: u32) -> i64 uses io:
+    if offset > 4096u32 || size > (4096u32 - offset) as usize:
+        return -22i64
+    return pread(fd, buf, size, offset as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func pci_config_write(fd: i64, buf: *const u8, size: usize, offset: u32) -> i64 uses io:
+    if offset > 4096u32 || size > (4096u32 - offset) as usize:
+        return -22i64
+    return pwrite(fd, buf, size, offset as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+// Returns a page-aligned virtual address. VFIO still must pin and map it.
+pub func dma_alloc_pages(size: usize) -> i64 uses io:
+    if size == 0usize || (size & 4095usize) != 0usize:
+        return -22i64
+    return mmap(0usize, size, (PROT_READ | PROT_WRITE) as u64,
+        (MAP_PRIVATE | MAP_ANONYMOUS) as u64, -1i64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func dma_free_pages(address: usize, size: usize) -> i64 uses io:
+    return munmap(address, size)

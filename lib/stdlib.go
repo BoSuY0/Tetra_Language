@@ -14,7 +14,7 @@ import (
 // CoreMathPath is a required source file in a standard library root.
 const CoreMathPath = "lib/core/base/math.tetra"
 
-//go:embed core
+//go:embed core sys
 var coreSources embed.FS
 
 var bundledCoreDigest = sync.OnceValues(func() ([sha256.Size]byte, error) {
@@ -86,7 +86,8 @@ func checkCoreCache(root string, want [sha256.Size]byte) error {
 	}
 	library := filepath.Join(root, "lib")
 	if checkCacheDirectory(library) == nil &&
-		checkCacheDirectory(filepath.Join(library, "core")) == nil {
+		checkCacheDirectory(filepath.Join(library, "core")) == nil &&
+		checkCacheDirectory(filepath.Join(library, "sys")) == nil {
 		if got, err := coreDigest(os.DirFS(library)); err == nil && got == want {
 			return nil
 		}
@@ -96,7 +97,7 @@ func checkCoreCache(root string, want [sha256.Size]byte) error {
 
 func coreDigest(sources fs.FS) ([sha256.Size]byte, error) {
 	h := sha256.New()
-	err := fs.WalkDir(sources, "core", func(path string, entry fs.DirEntry, err error) error {
+	hashFile := func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -110,6 +111,11 @@ func coreDigest(sources fs.FS) ([sha256.Size]byte, error) {
 		fmt.Fprintf(h, "%s\x00%d\x00", path, len(data))
 		h.Write(data)
 		return nil
-	})
-	return [sha256.Size]byte(h.Sum(nil)), err
+	}
+	for _, root := range []string{"core", "sys"} {
+		if err := fs.WalkDir(sources, root, hashFile); err != nil {
+			return [sha256.Size]byte{}, err
+		}
+	}
+	return [sha256.Size]byte(h.Sum(nil)), nil
 }

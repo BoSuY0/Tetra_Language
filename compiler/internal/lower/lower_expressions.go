@@ -63,6 +63,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 		}
 		return info.TypeName, nil
 	case *frontend.FieldAccessExpr:
+		if _, ok := semantics.ImportedI32Constant(e, l.locals, l.globals); ok {
+			return "i32", nil
+		}
 		if e.EnumType != "" {
 			return e.EnumType, nil
 		}
@@ -1102,6 +1105,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		info, ok := l.locals[e.Name]
 		if !ok {
 			if g, ok := l.globals[e.Name]; ok {
+				if g.ImportedI32 != nil {
+					l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: *g.ImportedI32, Pos: e.At})
+					return 1, nil
+				}
 				if g.ConstantTable != nil {
 					return l.lowerConstantTable(g, e.At), nil
 				}
@@ -1157,6 +1164,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return info.SlotCount, nil
 	case *frontend.FieldAccessExpr:
+		if value, ok := semantics.ImportedI32Constant(e, l.locals, l.globals); ok {
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
+			return 1, nil
+		}
 		if e.EnumType != "" {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: e.EnumOrdinal, Pos: e.At})
 			info, ok := l.types[e.EnumType]
