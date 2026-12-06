@@ -574,12 +574,7 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 			failed = true
 			return nil, nil
 		}
-		settings := cfg.settings(pkg.ImportPath)
-		if opts.standalone() && opts.TestParallel > 1 {
-			settings.RSSMiB = max(settings.RSSMiB, settings.ParallelRSSMiB)
-			settings.QuietTests = slices.Concat(settings.QuietTests, settings.ParallelQuietTests)
-			settings.groupParallelQuiet = opts.Development
-		}
+		settings := cfg.settings(pkg.ImportPath).withStandaloneParallel(opts)
 		if settings.exactMemory != nil {
 			for parent := range settings.exactMemory {
 				if !containsName(item.Listed, parent) {

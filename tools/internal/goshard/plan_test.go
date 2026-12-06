@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -186,6 +187,45 @@ func TestPinGroupWithUnknownDurationStaysInCatchAll(t *testing.T) {
 		}
 	}
 	if err := checkUnion(names, jobs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCanonicalSurfaceShardAcceptsPinnedTests(t *testing.T) {
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Config: "scripts/ci/test-shards.json", Durations: "scripts/ci/test-durations.json",
+		Development: true, TestParallel: 4,
+	}
+	durations, config, _, err := loadInputs(root, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages, err := listPackages(t.Context(), root, []string{"./compiler/tests/semantics"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := packages[0]
+	names, err := developmentNames(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config.settings(pkg.ImportPath).withStandaloneParallel(opts)
+	settings.PinGroups, err = loadPinGroups(root, pkg, names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const headless = "TestSurfaceRuntimeHeadlessTurnRoutesActions"
+	if !slices.ContainsFunc(settings.PinGroups, func(names []string) bool {
+		return len(names) > 1 && slices.Contains(names, headless)
+	}) {
+		t.Fatal("headless runtime test is no longer part of the Surface pin group")
+	}
+	if _, err := planShards(pkg, names, durations.Packages[pkg.ImportPath],
+		settings, nil, false); err != nil {
 		t.Fatal(err)
 	}
 }

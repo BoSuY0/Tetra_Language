@@ -92,10 +92,7 @@
     "tetra_language/compiler/tests/semantics": {
       "shards": 6,
       "rss_mib": 2253,
-      "parallel_rss_mib": 4096,
-      "parallel_quiet_tests": [
-        "TestSurfaceRuntimeHeadlessTurnRoutesActions"
-      ]
+      "parallel_rss_mib": 4096
     },
     "tetra_language/cli/cmd/tetra": {
       "shards": 5,

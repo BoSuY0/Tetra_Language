@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	verifyexec "tetra_language/tools/internal/verify/exec"
@@ -147,6 +148,15 @@ type packageConfig struct {
 	PinGroups          [][]string        `json:"-"`
 	exactMemory        map[string][]string
 	groupParallelQuiet bool
+}
+
+func (c packageConfig) withStandaloneParallel(opts Options) packageConfig {
+	if opts.standalone() && opts.TestParallel > 1 {
+		c.RSSMiB = max(c.RSSMiB, c.ParallelRSSMiB)
+		c.QuietTests = slices.Concat(c.QuietTests, c.ParallelQuietTests)
+		c.groupParallelQuiet = opts.Development
+	}
+	return c
 }
 
 type lightSoakConfig struct {
