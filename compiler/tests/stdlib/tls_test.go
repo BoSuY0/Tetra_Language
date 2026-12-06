@@ -114,7 +114,11 @@ func requireSystemTLS(t *testing.T) {
 func buildTLSFixture(t *testing.T, dir, file string, optimize bool) string {
 	t.Helper()
 	entry := testkit.RepoPath(t, "examples", "stdlib", file)
-	output := filepath.Join(dir, "fixture")
+	return buildSystemTLSProgram(t, entry, filepath.Join(dir, "fixture"), optimize)
+}
+
+func buildSystemTLSProgram(t *testing.T, entry, output string, optimize bool) string {
+	t.Helper()
 	options := compiler.BuildOptions{
 		Jobs: 1, Linker: "cc", Libraries: []string{"ssl", "crypto"}, ReleaseOptimize: optimize,
 	}
@@ -215,6 +219,7 @@ func issueCertificate(
 		signer, key = template, private
 	} else {
 		template.DNSNames = []string{"localhost"}
+		template.IPAddresses = []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
 		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, signer, public, key)

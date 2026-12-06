@@ -109,7 +109,23 @@ uses io, link:
         return respond(app, session, 200, "text/html; charset=utf-8", html)
     return fail(app, session, 404)
 
-// Serve a connection including pipelined requests. This blocking worker owns its pool.
+pub func serve_request(app: inout App, session: inout http.Session, pool: inout pgpool.Pool) -> Int
+uses io, link:
+    let status = http.receive_request(session)
+    if status == http.END:
+        return http.disconnect(session)
+    if status == transport.TIMEOUT:
+        return transport.TIMEOUT
+    if status != 0:
+        var code: Int = 400
+        if status == msg.LIMIT:
+            code = 431
+            if session.head.status == 0:
+                code = 413
+        return http.reject(session, code)
+    return handle(app, session, pool)
+
+// Serve a connection including pipelined requests.
 pub func serve_connection(
     app: inout App,
     session: inout http.Session,
@@ -119,19 +135,7 @@ uses io, link:
     if session.status != 0:
         return session.status
     while http.reusable(session):
-        let status = http.receive_request(session)
-        if status == http.END:
-            return http.disconnect(session)
-        if status == transport.TIMEOUT:
-            return transport.TIMEOUT
-        if status != 0:
-            var code: Int = 400
-            if status == msg.LIMIT:
-                code = 431
-                if session.head.status == 0:
-                    code = 413
-            return http.reject(session, code)
-        let sent = handle(app, session, pool)
+        let sent = serve_request(app, session, pool)
         if sent != 0:
             return sent
     return 0

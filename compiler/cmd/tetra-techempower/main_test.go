@@ -228,7 +228,11 @@ func TestDockerComposeWiresAppAndPostgres(t *testing.T) {
 		"./setup-postgres.sql:/docker-entrypoint-initdb.d/001-setup-postgres.sql:ro",
 		`POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"`,
 		"password_encryption=scram-sha-256",
+		"ssl_min_protocol_version=TLSv1.3",
+		"condition: service_completed_successfully",
 		"TETRA_TE_PG_HOST: tfb-database",
+		"TETRA_TE_PG_CA_FILE: /run/tfb-ca/ca.pem",
+		"tfb-public-ca:/run/tfb-ca:ro",
 		"TETRA_TE_PG_PASSWORD: ${TETRA_TE_PG_PASSWORD:-benchmarkdbpass}",
 		"TETRA_TE_WORKERS:",
 		"pg_isready",
@@ -254,6 +258,8 @@ func TestLocalRunScriptExportsWorkerCount(t *testing.T) {
 		`: "${TETRA_TE_PG_PASSWORD:=}"`,
 		"export TETRA_TE_WORKERS",
 		"export TETRA_TE_PG_PASSWORD",
+		"benchmarks/techempower/tetra/native/server.tetra",
+		"exec .cache/techempower/server",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("run-local.sh missing %q", want)

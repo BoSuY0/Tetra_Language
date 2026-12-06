@@ -1,0 +1,158 @@
+// Native TechEmpower entry point. Build for Linux x86-64 with cc, ssl, and crypto.
+module benchmarks.techempower.tetra.native.server
+
+import benchmarks.techempower.tetra.native.settings as settings
+import benchmarks.techempower.tetra.native.worker as worker
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const SIGINT: Int = 2
+const SIGPIPE: Int = 13
+const SIGTERM: Int = 15
+const SIGCHLD: Int = 17
+const ACTION: Int = 0
+const MASK: Int = 32
+const PIDS: Int = 40
+
+extern "C":
+    func fork() -> c_int
+
+func setup(work: inout wire.Buffer) -> Bool
+uses io:
+    unsafe:
+        let action = wire.write_ptr(work, ACTION, 32) as *mut u64
+        // A new anonymous mapping is zeroed. SIG_IGN has the value 1.
+        action.write(1u64)
+        if linux.syscall4(13u64, SIGPIPE as u64, action as u64, 0u64, 8u64) != 0i64:
+            return false
+        let mask = wire.write_ptr(work, MASK, 8) as *mut u64
+        let stop = 1u64 << (SIGINT - 1) as u64 | 1u64 << (SIGTERM - 1) as u64
+        mask.write(stop | 1u64 << (SIGCHLD - 1) as u64)
+        // SIG_BLOCK. The supervisor waits synchronously for the three signals.
+        return linux.syscall4(14u64, 0u64, mask as u64, 0u64, 8u64) == 0i64
+
+func child_setup(work: borrow wire.Buffer, parent: i64) -> Bool
+uses io:
+    // PR_SET_PDEATHSIG. Check the parent again in case it exited during fork.
+    if linux.syscall5(157u64, 1u64, SIGTERM as u64, 0u64, 0u64, 0u64) != 0i64:
+        return false
+    if linux.syscall0(110u64) != parent:
+        return false
+    unsafe:
+        let mask = wire.read_ptr(work, MASK, 8)
+        return linux.syscall4(14u64, 1u64, mask as u64, 0u64, 8u64) == 0i64
+
+func pid_at(work: inout wire.Buffer, index: Int) -> *mut i64:
+    unsafe:
+        return wire.write_ptr(work, PIDS + index * 8, 8) as *mut i64
+
+func wait_pid(pid: i64, options: u64) -> i64
+uses io:
+    var result = linux.syscall4(61u64, pid as u64, 0u64, options, 0u64)
+    while result == -linux.EINTR as i64:
+        result = linux.syscall4(61u64, pid as u64, 0u64, options, 0u64)
+    return result
+
+func stop(work: inout wire.Buffer, workers: Int) -> Int
+uses io:
+    var i: Int = 0
+    var status: Int = 0
+    while i < workers:
+        unsafe:
+            let pid = __method.read(pid_at(work, i))
+            // An unreaped child keeps its PID even if it already exited.
+            if pid > 0i64:
+                linux.syscall2(62u64, pid as u64, SIGTERM as u64)
+        i = i + 1
+    i = 0
+    while i < workers:
+        unsafe:
+            let child = __method.read(pid_at(work, i))
+            if child > 0i64 && wait_pid(child, 0u64) != child:
+                status = 1
+        i = i + 1
+    return status
+
+func watch(work: inout wire.Buffer, workers: Int) -> Int
+uses io:
+    unsafe:
+        let mask = wire.read_ptr(work, MASK, 8) as u64
+        while true:
+            let signal = linux.syscall4(128u64, mask, 0u64, 0u64, 8u64)
+            if signal == SIGINT as i64 || signal == SIGTERM as i64:
+                return 0
+            if signal == SIGCHLD as i64:
+                let dead = wait_pid(-1i64, 1u64)
+                if dead > 0i64:
+                    var i: Int = 0
+                    while i < workers:
+                        let pid = pid_at(work, i)
+                        if pid.read() == dead:
+                            pid.write(0i64)
+                            break
+                        i = i + 1
+                    settings.say(2i64, "A benchmark worker exited.\n")
+                    return 1
+                if dead < 0i64:
+                    return 1
+            else if signal != -linux.EINTR as i64:
+                return 1
+    return 1
+
+func supervise(
+    config: borrow settings.Config,
+    listener: inout net.TcpListener,
+    port: Int,
+    work: inout wire.Buffer
+) -> Int
+uses io, link:
+    let parent = linux.syscall0(39u64)
+    var started: Int = 0
+    while started < config.workers:
+        unsafe:
+            let pid: Int = fork()
+            if pid < 0:
+                stop(work, started)
+                return 1
+            if pid == 0:
+                if !child_setup(work, parent):
+                    return 1
+                if worker.run(config, listener, started) != 0:
+                    return 1
+                return 0
+            let slot = pid_at(work, started)
+            slot.write(pid as i64)
+        started = started + 1
+    net.close_listener(listener)
+    var status: Int = 1
+    if settings.report_port(port):
+        status = watch(work, started)
+    if stop(work, started) != 0:
+        return 1
+    return status
+
+func main() -> Int
+uses io, link:
+    // PR_SET_DUMPABLE: keep credentials out of application core dumps.
+    if linux.syscall5(157u64, 4u64, 0u64, 0u64, 0u64, 0u64) != 0i64:
+        return 1
+    var config = settings.load()
+    defer:
+        settings.close(config)
+    if config.status != 0:
+        settings.say(2i64, "Invalid benchmark configuration or PostgreSQL host.\n")
+        return 2
+    var listener = net.tcp_listen(config.listener, 4096, 0)
+    defer:
+        net.close_listener(listener)
+    let port = net.local_port(listener)
+    if listener.status != 0 || port <= 0 || net.nonblocking_listener(listener) != 0:
+        settings.say(2i64, "Could not bind the benchmark listener.\n")
+        return 1
+    var work = wire.allocate(PIDS + config.workers * 8)
+    defer:
+        wire.close(work)
+    if work.status != 0 || !setup(work):
+        return 1
+    return supervise(config, listener, port, work)

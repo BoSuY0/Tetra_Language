@@ -154,6 +154,15 @@ uses io, link:
         return empty(limits, true)
     return initialize(transport.accept(listener), limits, true)
 
+// Take ownership of an already accepted socket.
+pub func from_accepted(socket: net.TcpStream, limits: Limits) -> Session
+uses io, link:
+    if !valid_limits(limits):
+        var owned = socket
+        net.close(owned)
+        return empty(limits, true)
+    return initialize(transport.from_socket(socket), limits, true)
+
 pub func accept_tls(
     listener: borrow net.TcpListener,
     context: borrow tls.Context,
@@ -167,6 +176,13 @@ uses io, link:
 
 pub func reusable(session: borrow Session) -> Bool:
     return session.status == 0 && session.phase == IDLE
+
+pub func descriptor(session: borrow Session) -> Int:
+    return transport.descriptor(session.io)
+
+// Buffered bytes may include another head, even if the descriptor is not readable.
+pub func has_unread(session: borrow Session) -> Bool:
+    return session.available > session.consumed
 
 func fail(session: inout Session, status: Int) -> Int:
     session.status = status

@@ -2,6 +2,8 @@
 // Close each successful context or stream once. Do not copy open handles.
 module lib.core.tls
 
+import lib.core.wire as wire
+
 pub struct Context:
     handle: ptr
     server: Bool
@@ -82,6 +84,12 @@ extern "C":
     func SSL_set_hostflags(ssl: ptr, flags: u32) -> void
 
 extern "C":
+    func SSL_get0_param(ssl: ptr) -> ptr
+
+extern "C":
+    func X509_VERIFY_PARAM_set1_ip_asc(param: ptr, address: *const u8) -> c_int
+
+extern "C":
     func SSL_ctrl(ssl: ptr, command: c_int, argument: isize, buffer: ptr) -> isize
 
 extern "C":
@@ -119,23 +127,13 @@ func failed_stream(status: Int) -> Stream:
     let nil: ptr = 0
     return Stream(handle: nil, pending: 0, status: status)
 
-func c_string(text: borrow String) -> Bool:
-    if text.len < 2:
-        return false
-    var i: Int = 0
-    for byte in text:
-        if (byte == 0) != (i == text.len - 1):
-            return false
-        i = i + 1
-    return true
-
-func dns_name(text: borrow String) -> Bool:
-    if text.len > 254 || !c_string(text):
-        return false
+func dns_name(text: wire.View) -> Bool:
     var size: Int = 0
     var hyphen: Bool = false
     var letter: Bool = false
-    for byte in text:
+    var i: Int = 0
+    while i < text.len:
+        let byte = wire.view_byte(text, i)
         if byte == 46 || byte == 0:
             if size == 0 || hyphen:
                 return false
@@ -149,6 +147,7 @@ func dns_name(text: borrow String) -> Bool:
                 return false
             letter = letter || alpha
             size = size + 1
+        i = i + 1
     return letter
 
 func new_context(server: Bool) -> Context
@@ -173,8 +172,12 @@ uses link:
 // Pass an empty string for the system trust store, or a NUL-terminated PEM CA path.
 pub func client_context(ca_file: borrow String) -> Context
 uses io, link:
+    return client_context_bytes(wire.text_view(ca_file))
+
+pub func client_context_bytes(ca_file: wire.View) -> Context
+uses io, link:
     let nil: ptr = 0
-    if ca_file.len != 0 && !c_string(ca_file):
+    if ca_file.len != 0 && !wire.c_string(ca_file):
         return Context(handle: nil, server: false, status: INVALID)
     let ctx = new_context(false)
     if ctx.status != 0:
@@ -185,7 +188,7 @@ uses io, link:
         if ca_file.len == 0:
             loaded = SSL_CTX_set_default_verify_paths(ctx.handle)
         else:
-            loaded = SSL_CTX_load_verify_locations(ctx.handle, ca_file.ptr as *const u8, nil)
+            loaded = SSL_CTX_load_verify_locations(ctx.handle, ca_file.data, nil)
         if loaded != 1:
             SSL_CTX_free(ctx.handle)
             return Context(handle: nil, server: false, status: CONFIGURATION)
@@ -195,7 +198,7 @@ uses io, link:
 pub func server_context(certificate: borrow String, private_key: borrow String) -> Context
 uses io, link:
     let nil: ptr = 0
-    if !c_string(certificate) || !c_string(private_key):
+    if !wire.c_string(wire.text_view(certificate)) || !wire.c_string(wire.text_view(private_key)):
         return Context(handle: nil, server: true, status: INVALID)
     let ctx = new_context(true)
     if ctx.status != 0:
@@ -251,18 +254,27 @@ uses link:
 // Prepare TLS on an owned descriptor. Call handshake before application I/O.
 pub func begin_connect(ctx: borrow Context, fd: Int, hostname: borrow String) -> Stream
 uses link:
-    if ctx.server || !dns_name(hostname):
+    return begin_connect_bytes(ctx, fd, wire.text_view(hostname))
+
+// Verify DNS names with SNI, and IP literals against the certificate's IP SAN.
+pub func begin_connect_bytes(ctx: borrow Context, fd: Int, hostname: wire.View) -> Stream
+uses link:
+    if ctx.server || hostname.len > 254 || !wire.c_string(hostname):
         return failed_stream(INVALID)
     let stream = attach(ctx, fd)
     if stream.status != 0:
         return stream
     unsafe:
         let ssl = stream.handle
-        SSL_set_hostflags(ssl, 4u32)
-        let host = hostname.ptr as *const u8
-        if SSL_set1_host(ssl, host) != 1 || SSL_ctrl(ssl, 55, 0isize, host as ptr) != 1isize:
+        let host = hostname.data
+        if dns_name(hostname):
+            SSL_set_hostflags(ssl, 4u32)
+            if SSL_set1_host(ssl, host) != 1 || SSL_ctrl(ssl, 55, 0isize, host as ptr) != 1isize:
+                SSL_free(ssl)
+                return failed_stream(CONFIGURATION)
+        else if X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), host) != 1:
             SSL_free(ssl)
-            return failed_stream(CONFIGURATION)
+            return failed_stream(INVALID)
     return stream
 
 pub func begin_accept(ctx: borrow Context, fd: Int) -> Stream
@@ -316,7 +328,11 @@ uses io, link:
 // The descriptor stays open until its owner closes it.
 pub func connect(ctx: borrow Context, fd: Int, hostname: borrow String) -> Stream
 uses io, link:
-    var stream = begin_connect(ctx, fd, hostname)
+    return connect_bytes(ctx, fd, wire.text_view(hostname))
+
+pub func connect_bytes(ctx: borrow Context, fd: Int, hostname: wire.View) -> Stream
+uses io, link:
+    var stream = begin_connect_bytes(ctx, fd, hostname)
     blocking_handshake(stream)
     return stream
 

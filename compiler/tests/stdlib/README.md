@@ -2,7 +2,8 @@
 
 These tests build the Tetra programs in `examples/stdlib` with the public
 compiler API. The Linux x86-64 runtime tests cover file tools, file descriptors,
-clock and data helpers, the JSON codec, SHA-256 test vectors, and TCP and TLS over loopback.
+clock and data helpers, environment access, IPv6 resolution, the JSON codec,
+SHA-256 test vectors, and TCP and TLS over loopback.
 The TLS tests require the system OpenSSL development library and a C linker.
 The cross-target tests inspect macOS and Windows object files without running them.
 
@@ -22,6 +23,6 @@ Go's HTTP client to check the Tetra server's `100-continue` exchange.
 `TestNativePostgresPool` verifies session reuse, rollback and reset, stale
 leases, and replacement of discarded sessions against local PostgreSQL.
 `TestNativeTechEmpowerEndpoints` requires `psql` as well. It checks all six
-native benchmark routes, including committed updates, safe sorted Fortunes,
-and pipelined HTTP responses. No benchmark load or performance claim is part of
-these tests.
+routes through the native launcher, including committed updates, safe sorted
+Fortunes, and pipelined HTTP responses. It also checks concurrent idle
+connections, shutdown, and certificate validation.

@@ -8,6 +8,47 @@ pub struct Buffer:
     size: Int
     pub status: Int
 
+// The caller keeps the pointed-to bytes readable for the lifetime of this view.
+pub struct View:
+    pub data: *const u8
+    pub len: Int
+
+pub func text_view(value: borrow String) -> View:
+    unsafe:
+        return View(data: value.ptr as *const u8, len: value.len)
+
+pub func view(buffer: borrow Buffer, offset: Int, count: Int) -> View:
+    if !fits(buffer, offset, count):
+        unsafe:
+            return View(data: 0usize as *const u8, len: -1)
+    return View(data: read_ptr(buffer, offset, count), len: count)
+
+pub func valid_view(value: View) -> Bool:
+    unsafe:
+        return value.len >= 0 && (value.len == 0 || value.data as usize != 0usize)
+
+pub func view_byte(value: View, offset: Int) -> Int:
+    if offset < 0 || offset >= value.len || !valid_view(value):
+        return -1
+    unsafe:
+        return __method.read(value.data.offset(offset as isize)) as Int
+
+pub func no_nul(value: View) -> Bool:
+    if !valid_view(value):
+        return false
+    var i: Int = 0
+    while i < value.len:
+        if view_byte(value, i) == 0:
+            return false
+        i = i + 1
+    return true
+
+// Accept exactly one NUL, after one or more characters.
+pub func c_string(value: View) -> Bool:
+    return value.len >= 2 &&
+        view_byte(value, value.len - 1) == 0 &&
+        no_nul(View(data: value.data, len: value.len - 1))
+
 pub func empty() -> Buffer:
     let nil: ptr = 0
     return Buffer(base: nil, size: 0, status: -linux.EINVAL)
@@ -173,6 +214,12 @@ func copy_bytes(target: *mut u8, source: *const u8, count: Int) -> Bool:
                 next.write(__method.read(source.offset(i as isize)))
                 i = i + 1
     return true
+
+pub func put_view(buffer: inout Buffer, offset: Int, value: View) -> Bool:
+    if !fits(buffer, offset, value.len) || !valid_view(value):
+        return false
+    let target = write_ptr(buffer, offset, value.len)
+    return copy_bytes(target, value.data, value.len)
 
 // Source and destination may overlap.
 pub func copy(dst: inout Buffer, to: Int, src: borrow Buffer, from: Int, count: Int) -> Bool:

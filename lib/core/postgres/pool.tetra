@@ -136,33 +136,67 @@ pub func open(
 uses io, link:
     var pool = empty(options)
     pool.context = context
-    if !valid_config(capacity, options) || hostname.len < 2 || hostname.len > 254:
-        fail(pool, pg.INVALID)
-        return pool
+    initialize(
+        pool,
+        capacity,
+        wire.text_view(hostname),
+        wire.text_view(user),
+        wire.text_view(database),
+        password,
+        password_len
+    )
+    return pool
+
+// Copy the connection identity into the pool. The host includes its final NUL.
+pub func open_bytes(
+    capacity: Int,
+    options: pg.Options,
+    context: consume tls.Context,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View,
+    password: *const u8,
+    password_len: Int
+) -> Pool
+uses io, link:
+    var pool = empty(options)
+    pool.context = context
+    initialize(pool, capacity, hostname, user, database, password, password_len)
+    return pool
+
+func initialize(
+    pool: inout Pool,
+    capacity: Int,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View,
+    password: *const u8,
+    password_len: Int
+) -> Int
+uses io, link:
+    if !valid_config(capacity, pool.options) || hostname.len > 254 || !wire.c_string(hostname):
+        return fail(pool, pg.INVALID)
     if user.len < 1 || user.len > 1024 || database.len < 1 || database.len > 1024:
-        fail(pool, pg.INVALID)
-        return pool
+        return fail(pool, pg.INVALID)
+    if !wire.no_nul(user) || !wire.no_nul(database):
+        return fail(pool, pg.INVALID)
     if pool.context.status != 0:
-        fail(pool, pg.TLS)
-        return pool
+        return fail(pool, pg.TLS)
     pool.slots = wire.allocate(capacity * sizeof(Slot) as Int)
     pool.names = wire.allocate(hostname.len + user.len + database.len)
     if pool.slots.status != 0 || pool.names.status != 0:
-        fail(pool, pg.CAPACITY)
-        return pool
+        return fail(pool, pg.CAPACITY)
     let id = wire.write_ptr(pool.slots, 0, 8)
     if random.fill_raw(id, 8) != 8:
-        fail(pool, pg.IO)
-        return pool
+        return fail(pool, pg.IO)
     unsafe:
         let value = id as *const u64
         pool.owner = value.read()
     if pool.owner == 0u64:
-        fail(pool, pg.IO)
-        return pool
-    wire.put_text(pool.names, 0, hostname)
-    wire.put_text(pool.names, hostname.len, user)
-    wire.put_text(pool.names, hostname.len + user.len, database)
+        return fail(pool, pg.IO)
+    wire.put_view(pool.names, 0, hostname)
+    wire.put_view(pool.names, hostname.len, user)
+    wire.put_view(pool.names, hostname.len + user.len, database)
     pool.host_size = hostname.len
     pool.user_size = user.len
     pool.db_size = database.len
@@ -173,10 +207,10 @@ uses io, link:
         position = position - 1
     pool.capacity = capacity
     pool.status = 0
-    let filled = replenish(pool, hostname, user, database, password, password_len)
+    let filled = refill(pool, password, password_len)
     if filled < 0:
-        fail(pool, filled)
-    return pool
+        return fail(pool, filled)
+    return 0
 
 func matches(
     pool: borrow Pool,
@@ -205,11 +239,21 @@ uses io, link:
         return pg.INVALID
     if !matches(pool, hostname, user, database):
         return DIFFERENT_IDENTITY
+    return refill(pool, password, password_len)
+
+// Reopen vacant slots using the identity copied at open time.
+pub func refill(pool: inout Pool, password: *const u8, password_len: Int) -> Int
+uses io, link:
+    if pool.status != 0:
+        return pg.INVALID
+    let hostname = wire.view(pool.names, 0, pool.host_size)
+    let user = wire.view(pool.names, pool.host_size, pool.user_size)
+    let database = wire.view(pool.names, pool.host_size + pool.user_size, pool.db_size)
     var filled: Int = 0
     while pool.vacant >= 0:
         let position = pool.vacant
         let slot = read_slot(pool, position)
-        let connected = pg.open(
+        let connected = pg.open_bytes(
             pool.options,
             pool.context,
             hostname,

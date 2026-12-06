@@ -109,12 +109,34 @@ pub func open(
     password_len: Int
 ) -> Connection
 uses io, link:
+    return open_bytes(
+        options,
+        context,
+        wire.text_view(hostname),
+        wire.text_view(user),
+        wire.text_view(database),
+        password,
+        password_len
+    )
+
+// The host includes its final NUL. The user and database exclude it.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func open_bytes(
+    options: Options,
+    context: borrow tls.Context,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View,
+    password: *const u8,
+    password_len: Int
+) -> Connection
+uses io, link:
     var connection = closed_connection()
     if !valid_options(options):
         return connection
     if user.len <= 0 || user.len > 1024 || database.len <= 0 || database.len > 1024:
         return connection
-    if !valid_text(user) || !valid_text(database) || password_len <= 0 || password_len > 4096:
+    if !wire.no_nul(user) || !wire.no_nul(database) || password_len <= 0 || password_len > 4096:
         return connection
     unsafe:
         if password as usize == 0usize:
@@ -130,7 +152,7 @@ uses io, link:
     if !request_tls(connection):
         unusable(connection, TLS)
         return connection
-    connection.stream = tls.connect(context, net.descriptor(connection.socket), hostname)
+    connection.stream = tls.connect_bytes(context, net.descriptor(connection.socket), hostname)
     if connection.stream.status != 0:
         unusable(connection, TLS)
         return connection
@@ -212,18 +234,21 @@ func header(frame: inout wire.Buffer, offset: Int, message: u8, bytes: Int) -> v
     wire.put_u32be(frame, offset + 1, (bytes - 1) as u32)
 
 func write_cstring(frame: inout wire.Buffer, offset: Int, value: borrow String) -> Int:
-    wire.put_text(frame, offset, value)
+    return write_cstring_bytes(frame, offset, wire.text_view(value))
+
+func write_cstring_bytes(frame: inout wire.Buffer, offset: Int, value: wire.View) -> Int:
+    wire.put_view(frame, offset, value)
     let last = offset + value.len
     wire.put_byte(frame, last, 0u8)
     return last + 1
 
-func startup(connection: inout Connection, user: borrow String, database: borrow String) -> Bool
+func startup(connection: inout Connection, user: wire.View, database: wire.View) -> Bool
 uses io, link:
     wire.put_u32be(connection.frame, 4, 196608u32)
     var next = write_cstring(connection.frame, 8, "user")
-    next = write_cstring(connection.frame, next, user)
+    next = write_cstring_bytes(connection.frame, next, user)
     next = write_cstring(connection.frame, next, "database")
-    next = write_cstring(connection.frame, next, database)
+    next = write_cstring_bytes(connection.frame, next, database)
     next = write_cstring(connection.frame, next, "client_encoding")
     next = write_cstring(connection.frame, next, "UTF8")
     wire.put_byte(connection.frame, next, 0u8)

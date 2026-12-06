@@ -55,8 +55,8 @@ remain owned by P20.
   RowDescription/DataRow/CommandComplete/ReadyForQuery, Terminate, and endian
   byte-buffer helpers used to grow the stdlib-facing DB surface.
 - `compiler/internal/webrt`: HTTP server and TechEmpower endpoint handlers.
-- `benchmarks/techempower/tetra/native`: Tetra handlers for the six endpoint tests.
-- `compiler/cmd/tetra-techempower`: legacy server used by the packaged benchmark harness.
+- `benchmarks/techempower/tetra/native`: Tetra executable used by the local launcher and image.
+- `compiler/cmd/tetra-techempower`: deprecated Go server for historical comparisons.
 
 The backend API surface is summarized in `docs/user/backend_web_platform.md`.
 
@@ -89,14 +89,10 @@ Run the app from the repository root:
 benchmarks/techempower/tetra/run-local.sh
 ```
 
-The app expects a PostgreSQL instance with the TechEmpower `hello_world` schema.
-Use environment variables such as `TETRA_TE_WORKERS`, `TETRA_TE_PG_HOST`,
-`TETRA_TE_PG_PORT`, `TETRA_TE_PG_USER`, `TETRA_TE_PG_DATABASE`,
-`TETRA_TE_PG_PASSWORD`, and `TETRA_TE_PG_POOL` to tune per-core event-loop
-workers and point at the database. `TETRA_TE_PG_PASSWORD` may be empty for
-trust-auth local setups; when PostgreSQL requests password authentication,
-`compiler/internal/pgrt` supports cleartext PasswordMessage and SCRAM-SHA-256
-SASL startup flows.
+The app expects a PostgreSQL instance with the TechEmpower `hello_world`
+schema, verified TLS 1.3, and SCRAM-SHA-256. Set `TETRA_TE_PG_PASSWORD` and
+see [the benchmark README](../../benchmarks/techempower/tetra/README.md) for
+the CA, host, worker, and pool settings.
 
 For a self-contained local six-endpoint run:
 
@@ -321,8 +317,8 @@ go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzz
 
 ## PostgreSQL Authentication
 
-The DB-backed TechEmpower path now covers PostgreSQL cleartext password auth and
-SCRAM-SHA-256. The SCRAM client parses `AuthenticationSASL`,
+The native benchmark requires verified TLS 1.3 and SCRAM-SHA-256. Its client
+does not attempt cleartext password authentication. The SCRAM client parses `AuthenticationSASL`,
 `AuthenticationSASLContinue`, and `AuthenticationSASLFinal`, generates a secure
 nonce, computes the client proof with PBKDF2-HMAC-SHA-256, verifies the server
 signature before accepting startup completion, and rejects malformed messages,

@@ -2,6 +2,7 @@ package stdlib_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,6 +58,141 @@ FROM generate_series(101, 103) AS i;`
 	checkBenchmarkHTTP(t, port, query)
 	checkBenchmarkPipeline(t, port)
 	wait()
+
+	entry := testkit.RepoPath(t, "benchmarks", "techempower", "tetra", "native", "server.tetra")
+	native := buildSystemTLSProgram(t, entry, filepath.Join(dir, "benchmark"), true)
+	baseEnv := append(os.Environ(),
+		"TETRA_TE_HOST=127.0.0.1",
+		"TETRA_TE_PORT=0",
+		"TETRA_TE_WORKERS=2",
+		"TETRA_TE_TIMEOUT_MS=8000",
+		"TETRA_TE_PG_HOST=localhost",
+		"TETRA_TE_PG_TLS_NAME=127.0.0.1",
+		"TETRA_TE_PG_PORT="+strconv.Itoa(pgPort),
+		"TETRA_TE_PG_USER=tetra_db_probe",
+		"TETRA_TE_PG_DATABASE=postgres",
+		"TETRA_TE_PG_POOL=4",
+		"TETRA_TE_PG_CA_FILE="+filepath.Join(dir, "ca.pem"),
+		"TETRA_TE_PG_PASSWORD="+string(password))
+	t.Run("launcher", func(t *testing.T) {
+		query("UPDATE World SET randomNumber = id;")
+		port, stop := startBenchmarkLauncher(t, native, baseEnv)
+		checkBenchmarkHTTP(t, port, query)
+		checkBenchmarkPipeline(t, port)
+		stop()
+	})
+	t.Run("idle_keep_alive", func(t *testing.T) {
+		env := append(append([]string(nil), baseEnv...), "TETRA_TE_WORKERS=1")
+		port, stop := startBenchmarkLauncher(t, native, env)
+		holdBenchmarkConnection(t, port)
+		checkBenchmarkPipeline(t, port)
+		stop()
+	})
+	t.Run("reject_tls_identity", func(t *testing.T) {
+		env := append(append([]string(nil), baseEnv...), "TETRA_TE_PG_TLS_NAME=bad.example")
+		checkBenchmarkStartupError(t, native, env, password, 1, "verified PostgreSQL")
+	})
+	t.Run("reject_tls_authority", func(t *testing.T) {
+		badCA := "TETRA_TE_PG_CA_FILE=" + filepath.Join(dir, "wrong-ca.pem")
+		env := append(append([]string(nil), baseEnv...), badCA)
+		checkBenchmarkStartupError(t, native, env, password, 1, "verified PostgreSQL")
+	})
+	t.Run("reject_pool_smaller_than_worker_count", func(t *testing.T) {
+		env := append(append([]string(nil), baseEnv...), "TETRA_TE_PG_POOL=1")
+		checkBenchmarkStartupError(t, native, env, password, 2, "Invalid benchmark configuration")
+	})
+}
+
+func checkBenchmarkStartupError(
+	t *testing.T, path string, env []string, password []byte, code int, message string,
+) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path)
+	cmd.Env = env
+	cmd.WaitDelay = 3 * time.Second
+	log, err := cmd.CombinedOutput()
+	if bytes.Contains(log, password) {
+		t.Fatal("benchmark startup output included the password")
+	}
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code ||
+		!bytes.Contains(log, []byte(message)) {
+		t.Fatalf("wrong benchmark startup result: %v\n%s", err, log)
+	}
+}
+
+func startBenchmarkLauncher(t *testing.T, path string, env []string) (int, func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, path)
+	cmd.Env = env
+	cmd.WaitDelay = 3 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			if err := cmd.Wait(); err != nil {
+				t.Logf("benchmark launcher: %v\n%s", err, &stderr)
+			}
+		}
+	})
+	line, readErr := bufio.NewReader(stdout).ReadSlice('\n')
+	port, portErr := strconv.Atoi(strings.TrimSpace(string(line)))
+	if readErr != nil || portErr != nil || port < 1 || port > 65535 {
+		cancel()
+		waitErr := cmd.Wait()
+		t.Fatalf("benchmark port: %q, %v; launcher: %v\n%s", line, readErr, waitErr, &stderr)
+	}
+	return port, func() {
+		t.Helper()
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("benchmark shutdown: %v\n%s", err, &stderr)
+		}
+		address := fmt.Sprintf("127.0.0.1:%d", port)
+		if client, err := net.DialTimeout("tcp4", address, time.Second); err == nil {
+			client.Close()
+			t.Fatal("benchmark listener still accepts after shutdown")
+		}
+	}
+}
+
+func holdBenchmarkConnection(t *testing.T, port int) {
+	t.Helper()
+	address := fmt.Sprintf("127.0.0.1:%d", port)
+	conn, err := net.DialTimeout("tcp4", address, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	const request = "GET /plaintext HTTP/1.1\r\nHost: localhost\r\n\r\n"
+	if _, err := io.WriteString(conn, request); err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: "GET"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 32))
+	if err != nil || response.Close || string(body) != "Hello, World!" {
+		t.Fatalf("keep-alive response: %q, %v", body, err)
+	}
 }
 
 func benchmarkSQL(t *testing.T, psql, dir string, port int, password []byte, sql string) string {

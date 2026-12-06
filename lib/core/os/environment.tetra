@@ -1,0 +1,77 @@
+// Linux environment access in the system link lane. Synchronize environment changes
+// with all environment access in the process, including access by linked libraries.
+module lib.core.os.environment
+
+import lib.core.wire as wire
+
+pub const MISSING: Int = -2
+pub const TOO_LONG: Int = -7
+pub const INVALID: Int = -22
+
+extern "C":
+    func getenv(name: *const u8) -> *const u8
+
+extern "C":
+    func setenv(name: *const u8, value: *const u8, overwrite: c_int) -> c_int
+
+extern "C":
+    func unsetenv(name: *const u8) -> c_int
+
+extern "C":
+    func __errno_location() -> *const c_int
+
+func valid_name(name: wire.View) -> Bool:
+    if !wire.c_string(name):
+        return false
+    var i: Int = 0
+    while i < name.len - 1:
+        if wire.view_byte(name, i) == 61:
+            return false
+        i = i + 1
+    return true
+
+// Copy a variable into the caller's buffer, including its final NUL. Return the
+// number of bytes before that NUL. Leave the buffer unchanged on error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read(name: borrow String, output: inout wire.Buffer, offset: Int, capacity: Int) -> Int
+uses io, link:
+    let label = wire.text_view(name)
+    if !valid_name(label) || capacity <= 0 || !wire.fits(output, offset, capacity):
+        return INVALID
+    unsafe:
+        let data = getenv(label.data)
+        if data as usize == 0usize:
+            return MISSING
+        var len: Int = 0
+        while len < capacity:
+            if __method.read(data.offset(len as isize)) == 0u8:
+                wire.put_view(output, offset, wire.View(data: data, len: len + 1))
+                return len
+            len = len + 1
+    return TOO_LONG
+
+// Arguments include a final NUL. The value may be empty.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func set(name: borrow String, value: borrow String) -> Int
+uses io, link:
+    let label = wire.text_view(name)
+    let content = wire.text_view(value)
+    if !valid_name(label):
+        return INVALID
+    if !(content.len == 1 && wire.view_byte(content, 0) == 0) && !wire.c_string(content):
+        return INVALID
+    unsafe:
+        if setenv(label.data, content.data, 1) != 0:
+            return -__method.read(__errno_location())
+    return 0
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func unset(name: borrow String) -> Int
+uses io, link:
+    let label = wire.text_view(name)
+    if !valid_name(label):
+        return INVALID
+    unsafe:
+        if unsetenv(label.data) != 0:
+            return -__method.read(__errno_location())
+    return 0

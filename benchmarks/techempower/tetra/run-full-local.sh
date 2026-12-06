@@ -26,12 +26,18 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+ready=false
 for _ in $(seq 1 60); do
-  if curl -fsS "$TETRA_TE_BENCH_BASE_URL/plaintext" >/dev/null 2>&1; then
+  if curl -fsS "$TETRA_TE_BENCH_BASE_URL/db" >/dev/null 2>&1; then
+    ready=true
     break
   fi
   sleep 1
 done
+if [ "$ready" = "false" ]; then
+  echo "The native benchmark and its database did not become ready." >&2
+  exit 1
+fi
 
 TETRA_TE_BENCH_SKIP_DB=false \
 TETRA_TE_BENCH_BASE_URL="$TETRA_TE_BENCH_BASE_URL" \

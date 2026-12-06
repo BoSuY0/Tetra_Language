@@ -28,6 +28,9 @@ pub func empty() -> Connection:
         status: CLOSED,
     )
 
+pub func descriptor(connection: borrow Connection) -> Int:
+    return net.descriptor(connection.socket)
+
 pub func close(connection: inout Connection) -> Int
 uses io, link:
     tls.close(connection.stream)
@@ -36,7 +39,8 @@ uses io, link:
     connection.status = CLOSED
     return 0
 
-func open(socket: net.TcpStream) -> Connection
+// Take ownership of the socket, including when setup fails.
+pub func from_socket(socket: net.TcpStream) -> Connection
 uses io, link:
     var connection = empty()
     connection.socket = socket
@@ -58,11 +62,11 @@ uses io, link:
 
 pub func dial(address: net.SocketAddr, timeout_ms: Int) -> Connection
 uses io, link:
-    return open(net.tcp_connect(address, timeout_ms))
+    return from_socket(net.tcp_connect(address, timeout_ms))
 
 pub func accept(listener: borrow net.TcpListener) -> Connection
 uses io, link:
-    return open(net.accept(listener))
+    return from_socket(net.accept(listener))
 
 pub func deadline(connection: inout Connection, timeout_ms: Int) -> i64
 uses io:

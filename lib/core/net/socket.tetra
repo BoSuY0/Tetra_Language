@@ -43,11 +43,24 @@ pub func loopback6(port: Int) -> SocketAddr:
 pub func descriptor(stream: borrow TcpStream) -> Int:
     return stream.fd
 
+pub func listener_descriptor(listener: borrow TcpListener) -> Int:
+    return listener.fd
+
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func nonblocking(stream: borrow TcpStream) -> Int
 uses io:
+    return set_nonblocking(stream.fd)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func nonblocking_listener(listener: borrow TcpListener) -> Int
+uses io:
+    return set_nonblocking(listener.fd)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func set_nonblocking(descriptor: Int) -> Int
+uses io:
     unsafe:
-        let fd = stream.fd as u64
+        let fd = descriptor as u64
         let flags = linux.syscall3(72u64, fd, 3u64, 0u64)
         if flags < 0i64:
             return flags as Int

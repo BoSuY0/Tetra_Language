@@ -1652,10 +1652,20 @@ surface is intentionally small: it proves Tetra source can run real Linux TCP
 socket client/server syscalls and one-event epoll readiness with add/mod/delete
 interest control and readiness flag capture, but it is not yet a
 production HTTP server framework. Full event-loop abstractions, io_uring,
-per-core workers, broader socket-option coverage, and DNS remain future work.
+and broader socket-option coverage remain outside this module.
 On Linux x86-64, `lib.core.net.socket` adds blocking IPv4 and IPv6 TCP sockets
 with I/O timeouts and close-on-exec descriptors. Call `close` or `close_listener`
 on each handle. TLS and PostgreSQL use separate modules.
+
+On Linux x86-64, use `lib.core.net.resolver.resolve` in the system link lane to
+resolve a NUL-terminated host with the system resolver. Pass a separate port.
+If the numeric flag is set, the call accepts only IP literals. Use `at` to
+copy a socket address from the result, then call `close` on the result.
+
+Use `lib.core.os.environment.read` in the same lane to copy a process variable
+into a caller-owned buffer. The result excludes the final NUL. The function
+reports a missing variable separately from an empty value. Synchronize
+`set` and `unset` with other process environment access.
 
 For verifier stability: `lib.core.net` currently provides executable
 linux-x64 TCP socket open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close

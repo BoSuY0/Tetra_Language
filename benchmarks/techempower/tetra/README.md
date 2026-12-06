@@ -7,12 +7,11 @@ It is not an official upstream TechEmpower submission yet. The upstream
 FrameworkBenchmarks repository was archived in March 2026, and official
 submission/round mechanics may require a fork-specific review path.
 
-The handlers in `native/` run all six routes in Tetra with the native HTTP and
-PostgreSQL pools. `TestNativeTechEmpowerEndpoints` checks them against an
-isolated PostgreSQL cluster with TLS and SCRAM. It also checks HTTP pipelining,
-persisted updates, and HTML escaping. This is correctness evidence, not a
-performance result. The Go server is the legacy harness. The launch scripts and
-Docker image below still use it; native launcher migration is separate.
+The normal launcher and Docker image run all six routes in Tetra on Linux
+x86-64. `TestNativeTechEmpowerEndpoints` checks the executable against an
+isolated PostgreSQL cluster with TLS 1.3 and SCRAM. It checks HTTP pipelining,
+persisted updates, HTML escaping, and rejection of untrusted certificates.
+The Go server is deprecated and remains available for historical profiles.
 
 ## Endpoints
 
@@ -25,7 +24,10 @@ Docker image below still use it; native launcher migration is separate.
 
 ## Run Locally
 
-Start a PostgreSQL database with the TechEmpower `hello_world` schema, then run:
+Build the compiler with `bash scripts/dev/bootstrap.sh` if `./tetra` is absent.
+Install a C linker and the OpenSSL development libraries. Start PostgreSQL with
+the TechEmpower `hello_world` schema, TLS 1.3, and SCRAM-SHA-256. Set
+`TETRA_TE_PG_PASSWORD`, then run:
 
 ```sh
 benchmarks/techempower/tetra/run-local.sh
@@ -44,25 +46,26 @@ Useful overrides:
 TETRA_TE_HOST=127.0.0.1 \
 TETRA_TE_PORT=8080 \
 TETRA_TE_WORKERS=4 \
-TETRA_TE_PG_HOST=127.0.0.1 \
+TETRA_TE_PG_HOST=localhost \
 TETRA_TE_PG_PORT=5432 \
 TETRA_TE_PG_USER=benchmarkdbuser \
 TETRA_TE_PG_DATABASE=hello_world \
-TETRA_TE_PG_PASSWORD=benchmarkdbpass \
-TETRA_TE_PG_POOL=256 \
+TETRA_TE_PG_CA_FILE=/path/to/ca.pem \
+TETRA_TE_PG_POOL=8 \
 benchmarks/techempower/tetra/run-local.sh
 ```
 
-`TETRA_TE_WORKERS` controls how many independent nonblocking event loops bind
-the same port with `SO_REUSEPORT`. Leave it unset to use Go's current
-`GOMAXPROCS` value.
+`TETRA_TE_HOST` takes an IPv4 or IPv6 address. The executable prints the bound
+port to stdout; probe `/db` to check readiness. `TETRA_TE_WORKERS` defaults to
+four. Each worker has its own event loop and pool. `TETRA_TE_PG_POOL` is the
+total number of connections. It defaults to two per worker and must be between
+the worker count and 128. `TETRA_TE_TIMEOUT_MS` defaults to 5000.
 
-`TETRA_TE_PG_PASSWORD` is optional for trust-auth local setups. When PostgreSQL
-requests password authentication, the runtime supports cleartext
-PasswordMessage and SCRAM-SHA-256 SASL startup flows. SCRAM uses a secure client
-nonce, validates the server nonce extension, sends the client proof, and rejects
-bad server signatures. The current runtime does not implement SASLprep for
-non-ASCII credentials or SCRAM-SHA-256-PLUS channel binding.
+The client verifies the PostgreSQL certificate against `TETRA_TE_PG_HOST` by
+default. Set `TETRA_TE_PG_TLS_NAME` if the certificate names a different peer.
+Leave `TETRA_TE_PG_CA_FILE` unset to use system trust. The launcher requires a
+printable ASCII password and SCRAM-SHA-256. It does not support SCRAM-SHA-256-PLUS
+channel binding or fall back to plaintext.
 
 Quick smoke probes:
 
@@ -110,16 +113,17 @@ For a no-database smoke of only `/plaintext` and `/json`, set
 `TETRA_TE_BENCH_SKIP_DB=true`. Full TechEmpower-compatible evidence should run
 all six endpoints against PostgreSQL.
 
-For a reproducible local SCRAM-backed run without Docker, use:
+For historical comparisons with the deprecated Go server, use:
 
 ```sh
 benchmarks/techempower/tetra/run-scram-local-bench.sh
 ```
 
-This builds release binaries, starts embedded PostgreSQL 16.9 with
+This legacy runner builds Go binaries, starts embedded PostgreSQL 16.9 with
 `scram-sha-256` host authentication, seeds `World` and `Fortune`, validates all
 six endpoints semantically, and writes both a six-endpoint report and a `/db`
-Single Query matrix. Use longer durations for release gates:
+Single Query matrix. Those reports do not measure the native Tetra server.
+Use longer durations for comparisons:
 
 ```sh
 benchmarks/techempower/tetra/run-scram-local-bench.sh \
@@ -143,7 +147,7 @@ separate endpoint matrix for `/queries`, `/updates`, and `/fortunes` lives at
 both semantic and matrix JSON reports with
 `go run ./tools/cmd/validate-techempower-report --report <path>`.
 
-For Linux `perf` profiling, pass `--profile-build` to
+For Linux `perf` profiling of the legacy server, pass `--profile-build` to
 `run-scram-local-bench.sh`. This opt-in mode builds the app and benchmark helper
 without `-trimpath` or `-ldflags=-s -w`, and adds `-gcflags=all=-N -l` so
 profiles preserve Go symbols. Do not use profile-build RPS numbers as
@@ -164,10 +168,14 @@ Build the local image from the repository root:
 docker build -f benchmarks/techempower/tetra/Dockerfile -t tetra-techempower .
 ```
 
-Run it on a Docker network that can resolve the PostgreSQL host:
+Run it on a Docker network that can resolve the PostgreSQL host. Set
+`TETRA_TE_PG_PASSWORD` in the environment and mount the database CA if it is
+private:
 
 ```sh
-docker run --rm --network tfb -p 8080:8080 tetra-techempower
+docker run --rm --network tfb -p 127.0.0.1:8080:8080 \
+  -e TETRA_TE_PG_PASSWORD -e TETRA_TE_PG_CA_FILE=/run/tfb-ca/ca.pem \
+  -v /path/to/ca.pem:/run/tfb-ca/ca.pem:ro tetra-techempower
 ```
 
 Or run the compose stack:
@@ -176,15 +184,17 @@ Or run the compose stack:
 docker compose -f benchmarks/techempower/tetra/docker-compose.yml up --build
 ```
 
-Run the Compose benchmark profile after the app is healthy:
+Run the Compose benchmark job after the app is healthy:
 
 ```sh
-docker compose -f benchmarks/techempower/tetra/docker-compose.yml --profile benchmark up --build --abort-on-container-exit
+docker compose -f benchmarks/techempower/tetra/docker-compose.yml \
+  --profile benchmark run --rm tetra-benchmark
 ```
 
-The Compose database uses `POSTGRES_INITDB_ARGS` with SCRAM host/local auth and
-`password_encryption=scram-sha-256`; the app receives
-`TETRA_TE_PG_PASSWORD=benchmarkdbpass`.
+Compose generates a local CA and a certificate for `tfb-database`. The app can
+read only the public CA. PostgreSQL requires TLS 1.3 and SCRAM for TCP
+connections. Both ports bind to the host loopback address. The default Compose
+password, `benchmarkdbpass`, is for local tests only.
 
 In the 2026-05-21 local environment, Compose static validation passed but the
 stack could not be executed because `docker info` could not connect to the
