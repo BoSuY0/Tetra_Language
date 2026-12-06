@@ -168,6 +168,17 @@
     },
     {
       "package": "./cli/cmd/tetra",
+      "test": "TestBuildCommandActorKqueueWaitsForNonblockingIO",
+      "reason": "requires the native macOS x64 kqueue reactor",
+      "when": {
+        "kind": "host_os_not",
+        "os": [
+          "darwin"
+        ]
+      }
+    },
+    {
+      "package": "./cli/cmd/tetra",
       "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
       "reason": "real Linux Wayland target unavailable",
       "when": {
