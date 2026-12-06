@@ -54,7 +54,7 @@ func checkNativeAPI(
 	t *testing.T, dir, server, client string, pgPort int, password []byte, trust *x509.CertPool,
 ) {
 	t.Helper()
-	port, wait := startNativeAPIServer(t, dir, server, pgPort, password)
+	port, wait := startNativeAPIServer(t, dir, server, pgPort, 2, password)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, client)
@@ -67,7 +67,7 @@ func checkNativeAPI(
 	wait()
 }
 
-func startNativeAPIServer(t *testing.T, dir, binary string, pgPort int, password []byte,
+func startNativeAPIServer(t *testing.T, dir, binary string, pgPort, clients int, password []byte,
 ) (int, func()) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
@@ -75,7 +75,8 @@ func startNativeAPIServer(t *testing.T, dir, binary string, pgPort int, password
 	cmd := exec.CommandContext(ctx, binary)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		"TETRA_TEST_DB_PORT="+strconv.Itoa(pgPort), "TETRA_TEST_HTTP_CONNECTIONS=2")
+		"TETRA_TEST_DB_PORT="+strconv.Itoa(pgPort),
+		"TETRA_TEST_HTTP_CONNECTIONS="+strconv.Itoa(clients))
 	cmd.Stdin = bytes.NewReader(password)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

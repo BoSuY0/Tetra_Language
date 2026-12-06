@@ -16,5 +16,12 @@ the client never sends the startup packet when the peer declines TLS.
 It checks JSON requests over HTTPS, including chunked bodies and connection
 reuse, against an isolated PostgreSQL instance when available. The independent
 wire peer runs even without PostgreSQL. It validates TLS, both SCRAM proofs,
-parameter binding, and the backend query response sequence. The test also uses
+parameter binding, and the session reset after each query. The test also uses
 Go's HTTP client to check the Tetra server's `100-continue` exchange.
+
+`TestNativePostgresPool` verifies session reuse, rollback and reset, stale
+leases, and replacement of discarded sessions against local PostgreSQL.
+`TestNativeTechEmpowerEndpoints` requires `psql` as well. It checks all six
+native benchmark routes, including committed updates, safe sorted Fortunes,
+and pipelined HTTP responses. No benchmark load or performance claim is part of
+these tests.

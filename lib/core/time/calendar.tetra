@@ -1,0 +1,57 @@
+module lib.core.time.calendar
+
+pub struct DateTime:
+    pub valid: Bool
+    pub year: Int
+    pub month: Int
+    pub day: Int
+    pub weekday: Int
+    pub hour: Int
+    pub minute: Int
+    pub second: Int
+
+// Split Unix time into Gregorian UTC fields. Sunday is weekday zero.
+pub func from_unix(time: i64) -> DateTime:
+    if time < -62167219200i64 || time >= 253402300800i64:
+        return DateTime(
+            valid: false,
+            year: 0,
+            month: 0,
+            day: 0,
+            weekday: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+        )
+    var days = (time / 86400i64) as Int
+    var second = (time % 86400i64) as Int
+    if second < 0:
+        days = days - 1
+        second = second + 86400
+    // Shift to March so the leap day ends each year. Count complete 400-year cycles.
+    let shifted = days + 719468
+    var era = shifted / 146097
+    if shifted < 0:
+        era = (shifted - 146096) / 146097
+    let day_of_era = shifted - era * 146097
+    let leap_correction = day_of_era / 1460 - day_of_era / 36524 + day_of_era / 146096
+    let year_of_era = (day_of_era - leap_correction) / 365
+    var year = year_of_era + era * 400
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let march_month = (5 * day_of_year + 2) / 153
+    let day = day_of_year - (153 * march_month + 2) / 5 + 1
+    var month = march_month + 3
+    if month > 12:
+        month = month - 12
+        year = year + 1
+    let weekday = ((days + 4) % 7 + 7) % 7
+    return DateTime(
+        valid: true,
+        year: year,
+        month: month,
+        day: day,
+        weekday: weekday,
+        hour: second / 3600,
+        minute: second / 60 % 60,
+        second: second % 60,
+    )

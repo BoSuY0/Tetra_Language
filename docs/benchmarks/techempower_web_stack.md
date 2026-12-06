@@ -55,7 +55,8 @@ remain owned by P20.
   RowDescription/DataRow/CommandComplete/ReadyForQuery, Terminate, and endian
   byte-buffer helpers used to grow the stdlib-facing DB surface.
 - `compiler/internal/webrt`: HTTP server and TechEmpower endpoint handlers.
-- `compiler/cmd/tetra-techempower`: runnable benchmark server executable.
+- `benchmarks/techempower/tetra/native`: Tetra handlers for the six endpoint tests.
+- `compiler/cmd/tetra-techempower`: legacy server used by the packaged benchmark harness.
 
 The backend API surface is summarized in `docs/user/backend_web_platform.md`.
 

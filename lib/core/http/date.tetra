@@ -1,0 +1,65 @@
+// Format an HTTP Date value (IMF-fixdate). The wire value is exactly 29 bytes.
+module lib.core.http.date
+
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub const LENGTH: Int = 29
+pub const WORK_BYTES: Int = 48
+
+func digits(buffer: inout wire.Buffer, at: Int, value: Int) -> Int:
+    wire.put_byte(buffer, at, (48 + value / 10) as u8)
+    wire.put_byte(buffer, at + 1, (48 + value % 10) as u8)
+    return at + 2
+
+func name(buffer: inout wire.Buffer, at: Int, pack: borrow String, index: Int) -> Int:
+    unsafe:
+        let source = pack.ptr as *const u8
+        var i: Int = 0
+        while i < 3:
+            let byte = __method.read(source.offset((index * 3 + i) as isize))
+            wire.put_byte(buffer, at + i, byte)
+            i = i + 1
+    return at + 3
+
+pub func format(buffer: inout wire.Buffer, at: Int, seconds: i64) -> Int:
+    let date = calendar.from_unix(seconds)
+    if !date.valid || !wire.fits(buffer, at, LENGTH):
+        return -1
+    name(buffer, at, "SunMonTueWedThuFriSat", date.weekday)
+    wire.put_text(buffer, at + 3, ", ")
+    digits(buffer, at + 5, date.day)
+    wire.put_byte(buffer, at + 7, 32u8)
+    name(buffer, at + 8, "JanFebMarAprMayJunJulAugSepOctNovDec", date.month - 1)
+    wire.put_byte(buffer, at + 11, 32u8)
+    digits(buffer, at + 12, date.year / 100)
+    digits(buffer, at + 14, date.year % 100)
+    wire.put_byte(buffer, at + 16, 32u8)
+    digits(buffer, at + 17, date.hour)
+    wire.put_byte(buffer, at + 19, 58u8)
+    digits(buffer, at + 20, date.minute)
+    wire.put_byte(buffer, at + 22, 58u8)
+    digits(buffer, at + 23, date.second)
+    wire.put_text(buffer, at + 25, " GMT")
+    return LENGTH
+
+// Use a WORK_BYTES buffer. Pass -1 for the first call, then the prior success return.
+// The first LENGTH bytes keep the formatted value. Return Unix seconds or -1 on error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func refresh(buffer: inout wire.Buffer, prior: i64) -> i64
+uses io:
+    if !wire.fits(buffer, 0, WORK_BYTES):
+        return -1i64
+    let address = wire.write_ptr(buffer, 32, 16)
+    if linux.clock_gettime(0u64, address) != 0i64:
+        return -1i64
+    var seconds: i64 = 0i64
+    unsafe:
+        let clock = address as *const i64
+        seconds = clock.read()
+    if seconds < 0i64:
+        return -1i64
+    if prior != seconds && format(buffer, 0, seconds) != LENGTH:
+        return -1i64
+    return seconds

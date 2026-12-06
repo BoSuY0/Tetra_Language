@@ -1,5 +1,6 @@
 module examples.stdlib.http_message
 
+import lib.core.http.date as date
 import lib.core.http.encode as enc
 import lib.core.http.message as msg
 import lib.core.wire as wire
@@ -43,6 +44,23 @@ func response(input: inout wire.Buffer) -> Int:
     let no_body = msg.parse_response(input, end, true)
     if no_body.status != 0 || no_body.framing != msg.NONE:
         return 12
+    return 0
+
+func generated_header(input: inout wire.Buffer, output: inout wire.Buffer) -> Int:
+    let value = "Sun, 06 Nov 1994 08:49:37 GMT"
+    if date.format(output, 0, 784111777i64) != value.len:
+        return 27
+    var builder = enc.response(input, 200, 0, true)
+    if enc.add_bytes(input, builder, "Date", output, 0, value.len) != 0:
+        return 28
+    wire.put_text(output, 32, "invalid\nvalue")
+    if enc.add_bytes(input, builder, "Example", output, 32, 13) != msg.INVALID:
+        return 29
+    let end = enc.seal(input, builder)
+    let head = msg.parse_response(input, end, false)
+    let span = msg.header(input, head, "date")
+    if head.status != 0 || !msg.equals(input, span, value):
+        return 30
     return 0
 
 func request_status(input: inout wire.Buffer, text: borrow String) -> Int:
@@ -108,4 +126,7 @@ uses io:
     let b = response(input)
     if b != 0:
         return b
+    let c = generated_header(input, output)
+    if c != 0:
+        return c
     return invalid(input, output)

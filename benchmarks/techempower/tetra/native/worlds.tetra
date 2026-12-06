@@ -1,0 +1,172 @@
+module benchmarks.techempower.tetra.native.worlds
+
+import benchmarks.techempower.tetra.native.render as render
+import lib.core.crypto.random as random
+import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pgpool
+import lib.core.wire as wire
+
+pub struct State:
+    numbers: wire.Buffer
+    marks: wire.Buffer
+    bind: pg.Parameters
+    seed: u64
+    pub status: Int
+
+struct World:
+    id: Int
+    random_number: Int
+
+const WORLD_COUNT: Int = 10000
+const MARK_BYTES: Int = 20002
+
+pub func initialize() -> State
+uses io:
+    var state = State(
+        numbers: wire.allocate(32),
+        marks: wire.allocate(MARK_BYTES),
+        bind: pg.parameters(64),
+        seed: 0u64,
+        status: -1,
+    )
+    if state.numbers.status != 0 || state.marks.status != 0 || state.bind.status != 0:
+        return state
+    let dest = wire.write_ptr(state.numbers, 0, 8)
+    if random.fill_raw(dest, 8) != 8:
+        return state
+    unsafe:
+        let key = dest as *const u64
+        state.seed = key.read()
+    state.status = 0
+    return state
+
+pub func close(state: inout State) -> Int
+uses io:
+    pg.close_parameters(state.bind)
+    wire.close(state.numbers)
+    wire.close(state.marks)
+    state.status = -1
+    return 0
+
+// Use a fresh uniform integer between 1 and 10000. Reject the uneven tail before modulo.
+func world_id(state: inout State) -> Int:
+    while true:
+        state.seed = state.seed + 0x9e3779b97f4a7c15u64
+        var sample = state.seed
+        sample = (sample ^ sample >> 30) * 0xbf58476d1ce4e5b9u64
+        sample = (sample ^ sample >> 27) * 0x94d049bb133111ebu64
+        sample = sample ^ sample >> 31
+        let value = sample as u32
+        if value < 4294960000u32:
+            return (value % 10000u32) as Int + 1
+    return 1
+
+func without_repeat(state: inout State, offset: Int) -> Int:
+    while true:
+        let value = world_id(state)
+        if wire.byte_at(state.marks, offset + value) == 0:
+            wire.put_byte(state.marks, offset + value, 1u8)
+            return value
+    return 1
+
+func bind(state: inout State, value: Int) -> Bool:
+    let digits = render.integer(state.numbers, 0, value)
+    return digits > 0 && pg.add_text_bytes(state.bind, state.numbers, 0, digits) == 0
+
+func column(pool: borrow pgpool.Pool, lease: pgpool.Lease, index: Int, state: inout State) -> Int:
+    let data = pgpool.copy_column(pool, lease, index, state.numbers, 0)
+    if data.status != 0 || data.is_null:
+        return -1
+    return render.unsigned(state.numbers, data.length, WORLD_COUNT)
+
+func fetch(pool: inout pgpool.Pool, lease: pgpool.Lease, id: Int, state: inout State) -> World
+uses io, link:
+    let bad = World(id: 0, random_number: 0)
+    pg.clear_parameters(state.bind)
+    if !bind(state, id):
+        return bad
+    let sql = "SELECT id, randomNumber FROM World WHERE id=$1"
+    if pgpool.query(pool, lease, sql, state.bind) != 0 || pgpool.next_row(pool, lease) != 1:
+        return bad
+    if pgpool.column_count(pool, lease) != 2:
+        return bad
+    let world = column(pool, lease, 0, state)
+    let value = column(pool, lease, 1, state)
+    if pgpool.next_row(pool, lease) != 0 || world != id || value <= 0:
+        return bad
+    return World(id: world, random_number: value)
+
+func update(pool: inout pgpool.Pool, lease: pgpool.Lease, state: inout State, value: World) -> Bool
+uses io, link:
+    pg.clear_parameters(state.bind)
+    if !bind(state, value.random_number) || !bind(state, value.id):
+        return false
+    let sql = "UPDATE World SET randomNumber=$1 WHERE id=$2"
+    return pgpool.query(pool, lease, sql, state.bind) == 0 && pgpool.next_row(pool, lease) == 0
+
+// Normalize a decoded query count. Missing and invalid values select one query.
+pub func query_count(input: borrow wire.Buffer, size: Int) -> Int:
+    if size <= 0 || !wire.fits(input, 0, size):
+        return 1
+    var at: Int = 0
+    if wire.byte_at(input, 0) == 43:
+        at = 1
+    var count: Int = 0
+    while at < size:
+        let digit = wire.byte_at(input, at) - 48
+        if digit < 0 || digit > 9:
+            return 1
+        if count < 500:
+            count = count * 10 + digit
+        at = at + 1
+    if count < 1:
+        return 1
+    if count > 500:
+        return 500
+    return count
+
+// Serialize one row or a list. Every row is read separately from PostgreSQL.
+pub func serve(
+    pool: inout pgpool.Pool,
+    state: inout State,
+    output: inout wire.Buffer,
+    count: Int,
+    array: Bool,
+    updates: Bool
+) -> Int
+uses io, link:
+    if state.status != 0 || count <= 0 || count > 500 || !array && count != 1:
+        return -1
+    let lease = pgpool.checkout(pool)
+    if lease.status != 0:
+        return -1
+    defer:
+        pgpool.release(pool, lease)
+    if updates:
+        wire.clear(state.marks, 0, MARK_BYTES)
+    var at: Int = 0
+    if array:
+        at = render.append(output, at, "[")
+    var i: Int = 0
+    while i < count:
+        var id: Int = 0
+        if updates:
+            id = without_repeat(state, 0)
+        else:
+            id = world_id(state)
+        var data = fetch(pool, lease, id, state)
+        if data.id == 0:
+            return -1
+        if updates:
+            data.random_number = without_repeat(state, WORLD_COUNT + 1)
+            if !update(pool, lease, state, data):
+                return -1
+        if i > 0:
+            at = render.append(output, at, ",")
+        at = render.world(output, at, data.id, data.random_number)
+        if at < 0:
+            return -1
+        i = i + 1
+    if array:
+        return render.append(output, at, "]")
+    return at

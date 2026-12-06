@@ -538,6 +538,17 @@ pub func add_header(session: inout Session, name: borrow String, value: borrow S
         return STATE
     return enc.add(session.output, session.outgoing, name, value)
 
+pub func add_header_bytes(
+    session: inout Session,
+    name: borrow String,
+    value: borrow wire.Buffer,
+    start: Int,
+    size: Int
+) -> Int:
+    if session.phase != BUILDING:
+        return STATE
+    return enc.add_bytes(session.output, session.outgoing, name, value, start, size)
+
 pub func send_head(session: inout Session) -> Int
 uses io, link:
     if session.phase != BUILDING:

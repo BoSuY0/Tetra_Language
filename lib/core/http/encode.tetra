@@ -171,11 +171,11 @@ pub func response(out: inout wire.Buffer, code: Int, length: Int, keep: Bool) ->
     framing(out, builder, length, keep)
     return builder
 
-pub func add(
+func field_value_at(
     out: inout wire.Buffer,
-    builder: inout Builder,
+    builder: borrow Builder,
     name: borrow String,
-    value: borrow String
+    length: Int
 ) -> Int:
     if builder.status != 0:
         return builder.status
@@ -183,29 +183,64 @@ pub func add(
         return msg.INVALID
     if builder.fields == 128:
         return msg.LIMIT
-    for byte in value:
-        if !msg.is_field_byte(byte as Int):
-            return msg.INVALID
     let field = msg.Span(start: builder.used, size: name.len)
     if !wire.put_text(out, builder.used, name):
         return msg.LIMIT
     if msg.equal_fold(out, field, "connection") || msg.equal_fold(out, field, "host"):
         return msg.INVALID
-    let length = msg.equal_fold(out, field, "content-length")
-    if length || msg.equal_fold(out, field, "transfer-encoding"):
+    if msg.equal_fold(out, field, "content-length"):
         return msg.INVALID
-    if !wire.fits(out, builder.used + name.len, 4):
+    if msg.equal_fold(out, field, "transfer-encoding"):
+        return msg.INVALID
+    let separator = builder.used + name.len
+    if !wire.fits(out, separator, 4):
         return msg.LIMIT
-    if !wire.fits(out, builder.used + name.len + 2, value.len):
+    if length > wire.capacity(out) - separator - 4:
         return msg.LIMIT
-    if !wire.fits(out, builder.used + name.len + 2 + value.len, 2):
-        return msg.LIMIT
-    builder.used = builder.used + name.len
-    append(out, builder, ": ")
-    append(out, builder, value)
-    append(out, builder, "\r\n")
+    wire.put_text(out, separator, ": ")
+    return separator + 2
+
+func complete_field(out: inout wire.Buffer, builder: inout Builder, end: Int) -> Int:
+    wire.put_text(out, end, "\r\n")
+    builder.used = end + 2
     builder.fields = builder.fields + 1
-    return builder.status
+    return 0
+
+pub func add(
+    out: inout wire.Buffer,
+    builder: inout Builder,
+    name: borrow String,
+    value: borrow String
+) -> Int:
+    for byte in value:
+        if !msg.is_field_byte(byte as Int):
+            return msg.INVALID
+    let at = field_value_at(out, builder, name, value.len)
+    if at < 0:
+        return at
+    wire.put_text(out, at, value)
+    return complete_field(out, builder, at + value.len)
+
+pub func add_bytes(
+    out: inout wire.Buffer,
+    builder: inout Builder,
+    name: borrow String,
+    value: borrow wire.Buffer,
+    start: Int,
+    size: Int
+) -> Int:
+    if !wire.fits(value, start, size):
+        return msg.INVALID
+    var i: Int = 0
+    while i < size:
+        if !msg.is_field_byte(wire.byte_at(value, start + i)):
+            return msg.INVALID
+        i = i + 1
+    let at = field_value_at(out, builder, name, size)
+    if at < 0:
+        return at
+    wire.copy(out, at, value, start, size)
+    return complete_field(out, builder, at + size)
 
 pub func seal(out: inout wire.Buffer, builder: inout Builder) -> Int:
     if builder.sealed || builder.used == 0:

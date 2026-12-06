@@ -8,6 +8,7 @@
 // ```
 module lib.core.time
 
+import lib.core.time.calendar as calendar
 import lib.sys.linux as linux
 
 pub enum ClockError:
@@ -114,7 +115,8 @@ uses alloc, io, mem:
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func format_iso8601(utc: SystemTime, output: inout []u8) -> Int
 uses mem:
-    if utc.unix_seconds < -62167219200i64 || utc.unix_seconds >= 253402300800i64:
+    let date = calendar.from_unix(utc.unix_seconds)
+    if !date.valid:
         return -1
     let nanos = utc.nanoseconds
     if nanos < 0 || nanos >= 1000000000:
@@ -124,27 +126,9 @@ uses mem:
         size = 30
     if output.len < size:
         return -1
-    var days = (utc.unix_seconds / 86400i64) as Int
-    var second = (utc.unix_seconds % 86400i64) as Int
-    if second < 0:
-        days = days - 1
-        second = second + 86400
-    // Shift to March so the leap day ends each year. Count complete 400-year cycles.
-    let shifted = days + 719468
-    var era = shifted / 146097
-    if shifted < 0:
-        era = (shifted - 146096) / 146097
-    let day_of_era = shifted - era * 146097
-    let leap_correction = day_of_era / 1460 - day_of_era / 36524 + day_of_era / 146096
-    let year_of_era = (day_of_era - leap_correction) / 365
-    var year = year_of_era + era * 400
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
-    let march_month = (5 * day_of_year + 2) / 153
-    let day = day_of_year - (153 * march_month + 2) / 5 + 1
-    var month = march_month + 3
-    if month > 12:
-        month = month - 12
-        year = year + 1
+    let year = date.year
+    let month = date.month
+    let day = date.day
     output[0] = 48 + year / 1000
     output[1] = 48 + year / 100 % 10
     output[2] = 48 + year / 10 % 10
@@ -156,15 +140,15 @@ uses mem:
     output[8] = 48 + day / 10
     output[9] = 48 + day % 10
     output[10] = 84
-    let hours = second / 3600
+    let hours = date.hour
     output[11] = 48 + hours / 10
     output[12] = 48 + hours % 10
     output[13] = 58
-    let minutes = second / 60 % 60
+    let minutes = date.minute
     output[14] = 48 + minutes / 10
     output[15] = 48 + minutes % 10
     output[16] = 58
-    second = second % 60
+    let second = date.second
     output[17] = 48 + second / 10
     output[18] = 48 + second % 10
     if nanos != 0:

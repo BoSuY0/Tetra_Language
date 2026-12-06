@@ -7,6 +7,13 @@ It is not an official upstream TechEmpower submission yet. The upstream
 FrameworkBenchmarks repository was archived in March 2026, and official
 submission/round mechanics may require a fork-specific review path.
 
+The handlers in `native/` run all six routes in Tetra with the native HTTP and
+PostgreSQL pools. `TestNativeTechEmpowerEndpoints` checks them against an
+isolated PostgreSQL cluster with TLS and SCRAM. It also checks HTTP pipelining,
+persisted updates, and HTML escaping. This is correctness evidence, not a
+performance result. The Go server is the legacy harness. The launch scripts and
+Docker image below still use it; native launcher migration is separate.
+
 ## Endpoints
 
 - `/plaintext`
