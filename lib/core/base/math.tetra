@@ -6,20 +6,32 @@
 // ```
 module lib.core.math
 
-func add_i32(a: Int, b: Int) -> Int:
+pub struct CheckedU64:
+    pub value: u64
+    pub ok: Bool
+
+pub struct CheckedI64:
+    pub value: i64
+    pub ok: Bool
+
+pub struct CheckedI32:
+    pub value: Int
+    pub ok: Bool
+
+pub func add_i32(a: Int, b: Int) -> Int:
     return a + b
 
-func min_i32(a: Int, b: Int) -> Int:
+pub func min_i32(a: Int, b: Int) -> Int:
     if a < b:
         return a
     return b
 
-func max_i32(a: Int, b: Int) -> Int:
+pub func max_i32(a: Int, b: Int) -> Int:
     if a > b:
         return a
     return b
 
-func clamp_i32(value: Int, lo: Int, hi: Int) -> Int:
+pub func clamp_i32(value: Int, lo: Int, hi: Int) -> Int:
     if value < lo:
         return lo
     if value > hi:
@@ -27,41 +39,107 @@ func clamp_i32(value: Int, lo: Int, hi: Int) -> Int:
     return value
 
 // The unsigned result can represent the magnitude of the smallest signed integer.
-func abs_i32(value: Int) -> u32:
+pub func abs_i32(value: Int) -> u32:
     if value < 0:
         return -(value + 1) as u32 + 1u32
     return value as u32
 
-func abs_i64(value: i64) -> u64:
+pub func abs_i64(value: i64) -> u64:
     if value < 0i64:
         return -(value + 1i64) as u64 + 1u64
     return value as u64
 
-func abs_u64(value: u64) -> u64:
+pub func abs_u64(value: u64) -> u64:
     return value
 
-func min_i64(a: i64, b: i64) -> i64:
+pub func min_i64(a: i64, b: i64) -> i64:
     if a < b:
         return a
     return b
 
-func max_i64(a: i64, b: i64) -> i64:
+pub func max_i64(a: i64, b: i64) -> i64:
     if a > b:
         return a
     return b
 
-func clamp_i64(value: i64, lo: i64, hi: i64) -> i64:
+pub func clamp_i64(value: i64, lo: i64, hi: i64) -> i64:
     return min_i64(max_i64(value, lo), hi)
 
-func min_u64(a: u64, b: u64) -> u64:
+pub func min_u64(a: u64, b: u64) -> u64:
     if a < b:
         return a
     return b
 
-func max_u64(a: u64, b: u64) -> u64:
+pub func max_u64(a: u64, b: u64) -> u64:
     if a > b:
         return a
     return b
 
-func clamp_u64(value: u64, lo: u64, hi: u64) -> u64:
+pub func clamp_u64(value: u64, lo: u64, hi: u64) -> u64:
     return min_u64(max_u64(value, lo), hi)
+
+// Integer square root rounded down. Arithmetic never exceeds the 64-bit input range.
+pub func sqrt_u64(value: u64) -> u64:
+    var rest = value
+    var bit: u64 = 1u64 << 62
+    var root: u64 = 0u64
+    while bit > rest:
+        bit = bit >> 2
+    while bit != 0u64:
+        let trial = root + bit
+        root = root >> 1
+        if rest >= trial:
+            rest -= trial
+            root += bit
+        bit = bit >> 2
+    return root
+
+pub func sqrt_i64(value: i64) -> CheckedI64:
+    if value < 0i64:
+        return CheckedI64(value: 0i64, ok: false)
+    return CheckedI64(value: sqrt_u64(value as u64) as i64, ok: true)
+
+pub func sqrt_i32(value: Int) -> CheckedI32:
+    if value < 0:
+        return CheckedI32(value: 0, ok: false)
+    return CheckedI32(value: sqrt_u64(value as u64) as Int, ok: true)
+
+func power(value: u64, exponent: u64, limit: u64) -> CheckedU64:
+    var remaining = exponent
+    var base = value
+    var result: u64 = 1u64
+    while remaining != 0u64:
+        if remaining & 1u64 != 0u64:
+            if base != 0u64 && result > limit / base:
+                return CheckedU64(value: 0u64, ok: false)
+            result *= base
+        remaining = remaining >> 1
+        if remaining != 0u64:
+            if base != 0u64 && base > limit / base:
+                return CheckedU64(value: 0u64, ok: false)
+            base *= base
+    return CheckedU64(value: result, ok: true)
+
+pub func pow_u64(value: u64, exponent: u64) -> CheckedU64:
+    return power(value, exponent, 18446744073709551615u64)
+
+pub func pow_i64(value: i64, exponent: u64) -> CheckedI64:
+    let negative = value < 0i64 && exponent & 1u64 != 0u64
+    var limit: u64 = 9223372036854775807u64
+    if negative:
+        limit += 1u64
+    let result = power(abs_i64(value), exponent, limit)
+    if !result.ok:
+        return CheckedI64(value: 0i64, ok: false)
+    let magnitude = result.value
+    if negative:
+        if magnitude == 9223372036854775808u64:
+            return CheckedI64(value: -9223372036854775808i64, ok: true)
+        return CheckedI64(value: -(magnitude as i64), ok: true)
+    return CheckedI64(value: magnitude as i64, ok: true)
+
+pub func pow_i32(value: Int, exponent: u64) -> CheckedI32:
+    let result = pow_i64(value as i64, exponent)
+    if !result.ok || result.value < -2147483648i64 || result.value > 2147483647i64:
+        return CheckedI32(value: 0, ok: false)
+    return CheckedI32(value: result.value as Int, ok: true)

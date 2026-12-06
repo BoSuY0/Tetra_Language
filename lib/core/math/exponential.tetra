@@ -1,0 +1,164 @@
+// Exponential and logarithm on IEEE 754 binary64 values, with no system math calls.
+module lib.core.math.exponential
+
+func power_of_two(exponent: Int) -> f64:
+    return core.f64_from_bits((exponent + 1023) as u64 << 52)
+
+func polynomial(value: f64) -> f64:
+    // Horner form of the Taylor series through degree 15 on [-log(2)/2, log(2)/2].
+    var result: f64 = 7.647163731819816e-13
+    result = 1.1470745597729725e-11 + value * result
+    result = 1.6059043836821613e-10 + value * result
+    result = 2.08767569878681e-9 + value * result
+    result = 2.505210838544172e-8 + value * result
+    result = 2.7557319223985893e-7 + value * result
+    result = 2.755731922398589e-6 + value * result
+    result = 0.0000248015873015873 + value * result
+    result = 0.0001984126984126984 + value * result
+    result = 0.001388888888888889 + value * result
+    result = 0.008333333333333333 + value * result
+    result = 0.041666666666666664 + value * result
+    result = 0.16666666666666666 + value * result
+    result = 0.5 + value * result
+    return 1.0 + (value + value * value * result)
+
+pub func exp(value: f64) -> f64:
+    if value != value:
+        return value
+    if value > 709.782712893384:
+        return core.f64_from_bits(0x7ff0000000000000u64)
+    if value < -745.1332191019412:
+        return 0.0
+    let scaled = value * 1.4426950408889634
+    var nearest = scaled + 0.5
+    if scaled < 0.0:
+        nearest = scaled - 0.5
+    let exponent = nearest as Int
+    let scale = exponent as f64
+    let upper = value - scale * 0.693147180369123816490173
+    let fraction = polynomial(upper - scale * 1.90821492927058770002199e-10)
+    if exponent > 1023:
+        return fraction * power_of_two(exponent - 1023) * power_of_two(1023)
+    if exponent < -1022:
+        return fraction * power_of_two(exponent + 1022) * power_of_two(-1022)
+    return fraction * power_of_two(exponent)
+
+func log_fraction(value: f64) -> f64:
+    // log(m) = 2 * atanh((m-1)/(m+1)). Here abs(z) <= sqrt(2)-1 over sqrt(2)+1.
+    let z = (value - 1.0) / (value + 1.0)
+    let square = z * z
+    var sum: f64 = 1.0 / 23.0
+    var divisor: Int = 21
+    while divisor > 1:
+        sum = 1.0 / divisor as f64 + square * sum
+        divisor -= 2
+    return 2.0 * (z + z * square * sum)
+
+pub func log(value: f64) -> f64:
+    if value != value:
+        return value
+    if value == 0.0:
+        return core.f64_from_bits(0xfff0000000000000u64)
+    if value < 0.0:
+        return core.f64_from_bits(0x7ff8000000000000u64)
+    if value > 1.7976931348623157e308:
+        return value
+    var bits = core.f64_bits(value)
+    var correction: Int = 0
+    if bits >> 52 == 0u64:
+        bits = core.f64_bits(value * 18014398509481984.0)
+        correction = -54
+    var exponent = (bits >> 52) as Int - 1023 + correction
+    var fraction = core.f64_from_bits(bits & 0xfffffffffffffu64 | 0x3ff0000000000000u64)
+    if fraction > 1.4142135623730951:
+        fraction *= 0.5
+        exponent += 1
+    let scale = exponent as f64
+    let low = log_fraction(fraction) + scale * 1.90821492927058770002199e-10
+    return scale * 0.693147180369123816490173 + low
+
+func small_power(value: f64, exponent: Int) -> f64:
+    var count = exponent
+    var base = value
+    if count < 0:
+        count = -count
+        base = 1.0 / base
+    var result: f64 = 1.0
+    while count > 0:
+        if count & 1 != 0:
+            result *= base
+        count = count >> 1
+        if count != 0:
+            base *= base
+    return result
+
+func power_two_exponent(bits: u64) -> Int:
+    let fraction = bits & 0xfffffffffffffu64
+    let field = (bits >> 52) as Int
+    if field != 0:
+        if fraction == 0u64:
+            return field - 1023
+    else if fraction != 0u64 && fraction & fraction - 1u64 == 0u64:
+        var mantissa = fraction
+        var exponent: Int = -1074
+        while mantissa > 1u64:
+            mantissa = mantissa >> 1
+            exponent += 1
+        return exponent
+    return 2048
+
+func scale_power(value: f64) -> f64:
+    if value >= 1024.0:
+        return core.f64_from_bits(0x7ff0000000000000u64)
+    if value <= -1075.0:
+        return 0.0
+    let exponent = value as Int
+    if value == exponent as f64:
+        if exponent >= -1022:
+            return power_of_two(exponent)
+        return core.f64_from_bits(1u64 << exponent + 1074)
+    return exp(value * 0.6931471805599453)
+
+pub func pow(value: f64, exponent: f64) -> f64:
+    if exponent == 0.0 || value == 1.0:
+        return 1.0
+    if value != value || exponent != exponent:
+        return core.f64_from_bits(0x7ff8000000000000u64)
+    let infinity = core.f64_from_bits(0x7ff0000000000000u64)
+    let bits = core.f64_bits(value)
+    let magnitude = core.f64_from_bits(bits & 0x7fffffffffffffffu64)
+    let exponent_abs = core.f64_from_bits(core.f64_bits(exponent) & 0x7fffffffffffffffu64)
+    if exponent_abs == infinity:
+        if magnitude == 1.0:
+            return 1.0
+        if magnitude > 1.0 == exponent > 0.0:
+            return infinity
+        return 0.0
+    var integer = true
+    var odd = false
+    if exponent_abs < 9007199254740992.0:
+        let whole = exponent as i64
+        integer = whole as f64 == exponent
+        odd = integer && whole & 1i64 != 0i64
+    let negative = bits >> 63 != 0u64
+    if magnitude == 0.0 || magnitude == infinity:
+        var result: f64 = 0.0
+        if (magnitude == infinity) == exponent > 0.0:
+            result = infinity
+        if negative && odd:
+            return -result
+        return result
+    if negative && !integer:
+        return core.f64_from_bits(0x7ff8000000000000u64)
+    let binary_exponent = power_two_exponent(bits & 0x7fffffffffffffffu64)
+    if binary_exponent != 2048:
+        let power = scale_power(exponent * binary_exponent as f64)
+        if negative && odd:
+            return -power
+        return power
+    if integer && exponent_abs <= 64.0:
+        return small_power(value, exponent as Int)
+    let scaled = exp(exponent * log(magnitude))
+    if negative && odd:
+        return -scaled
+    return scaled

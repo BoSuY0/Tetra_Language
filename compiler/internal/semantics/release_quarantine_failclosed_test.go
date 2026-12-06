@@ -67,6 +67,13 @@ func failClosedStmtsMaterialize(t *testing.T, stmts []frontend.Stmt) bool {
 	)
 }
 
+func TestReleaseQuarantineFloatLiteralIsInert(t *testing.T) {
+	literal := &frontend.FloatExpr{Bits: 0x3ff0000000000000}
+	if releaseQuarantineExprContainsControlFlow(literal) || failClosedMaterializes(t, literal) {
+		t.Fatal("a float literal introduces neither control flow nor release authority")
+	}
+}
+
 func TestReleaseQuarantineControlFlowClosureFailsClosed(t *testing.T) {
 	// A closure carries its own FuncDecl body and this walker never enters it,
 	// so the closure counts as control flow whatever the body holds.

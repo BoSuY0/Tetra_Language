@@ -651,7 +651,7 @@ func releaseQuarantineExprContainsControlFlow(expr frontend.Expr) bool {
 	switch value := expr.(type) {
 	case nil:
 		return false
-	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.StringLitExpr,
+	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.FloatExpr, *frontend.StringLitExpr,
 		*frontend.BoolLitExpr, *frontend.NoneLitExpr,
 		*frontend.SomePatternExpr, *frontend.EnumCasePatternExpr:
 		// Leaves. A literal, a name and a pattern head hold no nested
@@ -914,7 +914,7 @@ func releaseQuarantineExprMaterializesLifecycle(
 	switch value := expr.(type) {
 	case nil:
 		return false
-	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.StringLitExpr,
+	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.FloatExpr, *frontend.StringLitExpr,
 		*frontend.BoolLitExpr, *frontend.NoneLitExpr,
 		*frontend.SomePatternExpr, *frontend.EnumCasePatternExpr:
 		// Leaves. Naming or reading a value allocates nothing; only the call

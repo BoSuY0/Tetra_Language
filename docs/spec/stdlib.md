@@ -1647,6 +1647,18 @@ Use `open_dir` with `close_dir` for a cursor that owns its descriptor.
 `lib.core.fs.path` converts path text to a NUL-terminated byte slice and
 returns lexical directory, name, and suffix ranges.
 
+## Transcendental math and decimal conversion
+
+`lib.core.math.real` implements `exp`, `log`, `pow`, `sin`, `cos`, and `tan` for `f32`
+and `f64` without a system math library. It reduces large trigonometric arguments
+with a fixed-point approximation of `2/pi`. `lib.core.math` provides integer square
+roots rounded down and integer powers that report overflow.
+
+`lib.core.string.parse_f64` accepts a decimal significand, an optional sign, and an
+optional decimal exponent. It rounds to the nearest binary64 value with ties to even.
+It rejects malformed text, non-finite literals, and overflow. It preserves the sign
+when a value rounds to zero.
+
 ## Owned text and command-line arguments
 
 `lib.core.string` validates UTF-8 before returning owned `String` data. Check `status`

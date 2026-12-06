@@ -1,0 +1,291 @@
+// Decimal to binary64 conversion with round-to-nearest, ties-to-even.
+module lib.core.string.decimal_float
+
+pub struct ParsedF64:
+    pub value: f64
+    pub ok: Bool
+
+struct Decimal:
+    valid: Bool
+    negative: Bool
+    scale: i64
+    significant: i64
+    small: u64
+    discarded: Bool
+
+// Each binary64 rounding midpoint has at most 768 significant decimal digits.
+const DIGITS: Int = 768
+const LIMBS: Int = 88
+
+func bad() -> ParsedF64:
+    return ParsedF64(value: 0.0, ok: false)
+
+func valid(bits: u64, negative: Bool) -> ParsedF64:
+    if negative:
+        return ParsedF64(value: core.f64_from_bits(bits | 0x8000000000000000u64), ok: true)
+    return ParsedF64(value: core.f64_from_bits(bits), ok: true)
+
+func scan(text: borrow String) -> Decimal:
+    let invalid = Decimal(
+        valid: false,
+        negative: false,
+        scale: 0i64,
+        significant: 0i64,
+        small: 0u64,
+        discarded: false,
+    )
+    var negative = false
+    var point = false
+    var exponent = false
+    var exponent_negative = false
+    var exponent_sign = false
+    var mantissa_digits = false
+    var exponent_digits = false
+    var fraction: i64 = 0i64
+    var significant: i64 = 0i64
+    var power: i64 = 0i64
+    var small: u64 = 0u64
+    var discarded = false
+    var at: Int = 0
+    for byte in text:
+        let digit = byte >= 48 && byte <= 57
+        if at == 0 && (byte == 43 || byte == 45):
+            negative = byte == 45
+        else if exponent:
+            if exponent_sign && (byte == 43 || byte == 45):
+                exponent_negative = byte == 45
+            else if digit:
+                exponent_digits = true
+                // Larger exponents cannot be canceled by any in-range string length.
+                if power < 10000000000i64:
+                    power = power * 10i64 + (byte - 48) as i64
+            else:
+                return invalid
+            exponent_sign = false
+        else if digit:
+            mantissa_digits = true
+            if point:
+                fraction += 1i64
+            if significant > 0i64 || byte != 48:
+                significant += 1i64
+                if significant <= 15i64:
+                    small = small * 10u64 + (byte - 48) as u64
+                if significant > DIGITS as i64 && byte != 48:
+                    discarded = true
+        else if byte == 46 && !point:
+            point = true
+        else if (byte == 101 || byte == 69) && mantissa_digits:
+            exponent = true
+            exponent_sign = true
+        else:
+            return invalid
+        at += 1
+    if !mantissa_digits || exponent && !exponent_digits:
+        return invalid
+    if exponent_negative:
+        power = -power
+    return Decimal(
+        valid: true,
+        negative: negative,
+        scale: power - fraction,
+        significant: significant,
+        small: small,
+        discarded: discarded,
+    )
+
+func quick(coefficient: u64, scale: Int, negative: Bool) -> ParsedF64:
+    // Both operands are exactly representable for this path. Round only once.
+    var exponent = scale
+    if exponent < 0:
+        exponent = -exponent
+    var unit: f64 = 1.0
+    while exponent > 0:
+        unit *= 10.0
+        exponent -= 1
+    var value = coefficient as f64
+    if scale < 0:
+        value /= unit
+    else:
+        value *= unit
+    return valid(core.f64_bits(value), negative)
+
+func multiply_add(words: inout []i32, used: Int, factor: u64, extra: u64) -> Int
+uses mem:
+    var carry = extra
+    var i: Int = 0
+    while i < used:
+        let value = words[i] as u32 as u64 * factor + carry
+        words[i] = value as u32 as Int
+        carry = value >> 32
+        i += 1
+    if carry != 0u64:
+        words[used] = carry as u32 as Int
+        return used + 1
+    return used
+
+func coefficient(text: borrow String, words: inout []i32, keep: Int) -> Int
+uses mem:
+    var used: Int = 0
+    var count: Int = 0
+    var chunk: u64 = 0u64
+    var radix: u64 = 1u64
+    for byte in text:
+        if byte >= 48 && byte <= 57 && (count != 0 || byte != 48):
+            chunk = 10u64 * chunk + (byte - 48) as u64
+            radix *= 10u64
+            count += 1
+            if radix == 1000000000u64:
+                used = multiply_add(words, used, radix, chunk)
+                chunk = 0u64
+                radix = 1u64
+            if count == keep:
+                break
+    if radix != 1u64:
+        used = multiply_add(words, used, radix, chunk)
+    return used
+
+func times_five(words: inout []i32, used: Int, exponent: Int) -> Int
+uses mem:
+    var size = used
+    var remaining = exponent
+    while remaining >= 13:
+        size = multiply_add(words, size, 1220703125u64, 0u64)
+        remaining -= 13
+    var factor: u64 = 1u64
+    while remaining > 0:
+        factor *= 5u64
+        remaining -= 1
+    return multiply_add(words, size, factor, 0u64)
+
+func bit_count(words: borrow []i32, used: Int) -> Int
+uses mem:
+    var top = words[used - 1] as u32
+    var count = 32 * (used - 1)
+    while top != 0u32:
+        top = top >> 1
+        count += 1
+    return count
+
+func shift_left(words: inout []i32, used: Int, shift: Int) -> Int
+uses mem:
+    if shift == 0 || used == 0:
+        return used
+    let offset = shift / 32
+    let bits = shift % 32
+    var size = used + offset
+    if bits != 0:
+        size += 1
+    var i = size - 1
+    while i >= 0:
+        let from = i - offset
+        var word: u32 = 0u32
+        if from >= 0 && from < used:
+            word = words[from] as u32 << bits
+        if bits != 0 && from > 0 && from <= used:
+            word |= words[from - 1] as u32 >> 32 - bits
+        words[i] = word as Int
+        i -= 1
+    if words[size - 1] == 0:
+        size -= 1
+    return size
+
+func compare(a: borrow []i32, a_size: Int, b: borrow []i32, b_size: Int) -> Int
+uses mem:
+    if a_size != b_size:
+        return a_size - b_size
+    var i = a_size - 1
+    while i >= 0:
+        let left = a[i] as u32
+        let right = b[i] as u32
+        if left != right:
+            if left < right:
+                return -1
+            return 1
+        i -= 1
+    return 0
+
+func subtract(a: inout []i32, a_size: Int, b: borrow []i32, b_size: Int) -> Int
+uses mem:
+    var carry: u64 = 0u64
+    var i: Int = 0
+    while i < a_size:
+        let left = a[i] as u32 as u64
+        var right = carry
+        if i < b_size:
+            right += b[i] as u32 as u64
+        a[i] = (left + 4294967296u64 - right) as u32 as Int
+        carry = 0u64
+        if left < right:
+            carry = 1u64
+        i += 1
+    var size = a_size
+    while size > 0 && a[size - 1] == 0:
+        size -= 1
+    return size
+
+func rounded(text: borrow String, number: Decimal, keep: Int, scale: Int) -> ParsedF64
+uses alloc, mem:
+    var a = core.make_i32(LIMBS)
+    var b = core.make_i32(LIMBS)
+    var a_size = coefficient(text, a, keep)
+    var b_size: Int = 1
+    b[0] = 1
+    if scale >= 0:
+        a_size = times_five(a, a_size, scale)
+    else:
+        b_size = times_five(b, b_size, -scale)
+    var exponent = bit_count(a, a_size) - bit_count(b, b_size)
+    if exponent >= 0:
+        b_size = shift_left(b, b_size, exponent)
+    else:
+        a_size = shift_left(a, a_size, -exponent)
+    if compare(a, a_size, b, b_size) < 0:
+        a_size = shift_left(a, a_size, 1)
+        exponent -= 1
+    exponent += scale
+    if exponent > 1023:
+        return bad()
+    if exponent < -1075:
+        return valid(0u64, number.negative)
+    var places: Int = 52
+    if exponent < -1022:
+        places = exponent + 1074
+    var significand: u64 = 0u64
+    var bit: Int = 0
+    while bit <= places:
+        significand = significand << 1
+        if compare(a, a_size, b, b_size) >= 0:
+            a_size = subtract(a, a_size, b, b_size)
+            significand |= 1u64
+        bit += 1
+        a_size = shift_left(a, a_size, 1)
+    let midpoint = compare(a, a_size, b, b_size)
+    if midpoint > 0 || midpoint == 0 && (number.discarded || significand & 1u64 != 0u64):
+        significand += 1u64
+    if exponent < -1022:
+        return valid(significand, number.negative)
+    let image = ((exponent + 1023) as u64 << 52) + significand - 0x10000000000000u64
+    if image == 0x7ff0000000000000u64:
+        return bad()
+    return valid(image, number.negative)
+
+// Accept decimal numbers, an optional sign, and an optional decimal exponent.
+// Reject non-finite literals and overflow. Round underflow to signed zero.
+pub func parse(text: borrow String) -> ParsedF64
+uses alloc, mem:
+    let number = scan(text)
+    if !number.valid:
+        return bad()
+    if number.significant == 0i64:
+        return valid(0u64, number.negative)
+    let order = number.scale + number.significant - 1i64
+    if order > 308i64:
+        return bad()
+    if order < -324i64:
+        return valid(0u64, number.negative)
+    if number.significant <= 15i64 && number.scale >= -22i64 && number.scale <= 22i64:
+        return quick(number.small, number.scale as Int, number.negative)
+    var keep = DIGITS
+    if number.significant < DIGITS as i64:
+        keep = number.significant as Int
+    return rounded(text, number, keep, order as Int + 1 - keep)

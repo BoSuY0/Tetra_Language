@@ -15,4 +15,6 @@ func main() -> Int:
     let invalid = math.sqrt_f64(-1.0)
     if invalid == invalid:
         return 5
+    if math.exp_f64(0.0) != 1.0 || math.log_f64(1.0) != 0.0 || math.tan_f64(0.0) != 0.0:
+        return 6
     return 0

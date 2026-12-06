@@ -838,7 +838,7 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 		return supported
 	}
 	switch v := expr.(type) {
-	case nil, *frontend.IdentExpr, *frontend.NumberExpr, *frontend.StringLitExpr,
+	case nil, *frontend.IdentExpr, *frontend.NumberExpr, *frontend.FloatExpr, *frontend.StringLitExpr,
 		*frontend.BoolLitExpr, *frontend.NoneLitExpr:
 		return true
 	case *frontend.BinaryExpr:

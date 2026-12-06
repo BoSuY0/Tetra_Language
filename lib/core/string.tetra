@@ -1,6 +1,7 @@
 // An owned UTF-8 buffer and UTF-8 decoding.
 module lib.core.string
 
+import lib.core.string.decimal_float as decimal_float
 import lib.core.string.utf8 as utf8
 
 pub struct StringBuf:
@@ -258,6 +259,10 @@ pub func parse_i64(text: borrow String) -> ParsedI64:
             return ParsedI64(value: -9223372036854775808i64, ok: true)
         return ParsedI64(value: -(number.magnitude as i64), ok: true)
     return ParsedI64(value: number.magnitude as i64, ok: true)
+
+pub func parse_f64(text: borrow String) -> decimal_float.ParsedF64
+uses alloc, mem:
+    return decimal_float.parse(text)
 
 func matches_at(bytes: borrow []u8, pattern: borrow []u8, start: Int) -> Bool
 uses mem:

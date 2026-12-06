@@ -183,26 +183,31 @@ func TestCoreTimeCrossTargetObjects(t *testing.T) {
 			if _, err := compiler.BuildFileWithStatsOpt(fixture, output, target, options); err != nil {
 				t.Fatal(err)
 			}
-			if target == "macos-x64" {
-				object, err := macho.Open(output)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer object.Close()
-				if object.Cpu != macho.CpuAmd64 || object.Type != macho.TypeObj {
-					t.Fatalf("Mac object: %+v", object.FileHeader)
-				}
-				return
-			}
-			object, err := pe.Open(output)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer object.Close()
-			if object.Machine != pe.IMAGE_FILE_MACHINE_AMD64 || object.OptionalHeader != nil {
-				t.Fatalf("Windows object: %+v", object.FileHeader)
-			}
+			requireX64Object(t, output, target)
 		})
+	}
+}
+
+func requireX64Object(t *testing.T, path string, target string) {
+	t.Helper()
+	if target == "macos-x64" {
+		object, err := macho.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer object.Close()
+		if object.Cpu != macho.CpuAmd64 || object.Type != macho.TypeObj {
+			t.Fatalf("Mac object: %+v", object.FileHeader)
+		}
+		return
+	}
+	object, err := pe.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer object.Close()
+	if object.Machine != pe.IMAGE_FILE_MACHINE_AMD64 || object.OptionalHeader != nil {
+		t.Fatalf("Windows object: %+v", object.FileHeader)
 	}
 }
 

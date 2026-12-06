@@ -1,0 +1,201 @@
+// Trigonometric functions for all finite binary64 arguments.
+module lib.core.math.trigonometry
+
+struct Reduced:
+    angle: f64
+    quadrant: Int
+
+// floor((2/pi) * 2^1344), in little-endian 24-bit limbs packed in pairs.
+// The decision tree keeps the constants portable without a memory capability.
+func pair(index: Int) -> u64:
+    if index < 14:
+        if index < 7:
+            if index < 3:
+                if index < 1:
+                    return 0x91615ee61b08u64
+                if index < 2:
+                    return 0x9af4361da9e3u64
+                return 0x6babf0cfbc20u64
+            if index < 5:
+                if index < 4:
+                    return 0x56033046fc7bu64
+                return 0x5fb11f8d5d08u64
+            if index < 6:
+                return 0x8a5292ea6bfbu64
+            return 0xf17b3d0739f7u64
+        if index < 10:
+            if index < 8:
+                return 0x7527bac7ebe5u64
+            if index < 9:
+                return 0x3f669e5fea2du64
+            return 0x27cb09b74f46u64
+        if index < 12:
+            if index < 11:
+                return 0x6d1f6d367ecfu64
+            return 0xef2f118b5a0au64
+        if index < 13:
+            return 0x97ffde05980fu64
+        return 0xbdf9283b1ff8u64
+    if index < 21:
+        if index < 17:
+            if index < 15:
+                return 0x39f49c845f8bu64
+            if index < 16:
+                return 0x3991d6398353u64
+            return 0x7026b45f7e41u64
+        if index < 19:
+            if index < 18:
+                return 0x2ebb4484e99cu64
+            return 0xa73ee88235f5u64
+        if index < 20:
+            return 0xfe1deb1cb129u64
+        return 0x2eea09d1921cu64
+    if index < 24:
+        if index < 22:
+            return 0x424dd2e00649u64
+        if index < 23:
+            return 0xc561b7246e3au64
+        return 0xfe5163abdebbu64
+    if index < 26:
+        if index < 25:
+            return 0x95993c439041u64
+        return 0xf534ddc0db62u64
+    if index < 27:
+        return 0x1529fc2757d1u64
+    return 0xa2f9836e4e44u64
+
+func limb(index: Int) -> u64:
+    if index < 0 || index >= 56:
+        return 0u64
+    let packed = pair(index / 2)
+    return packed >> (index & 1) * 24 & 0xffffffu64
+
+func reduce_large(value: f64) -> Reduced:
+    // Multiply by 2/pi at high precision. Keep the quotient modulo four and the
+    // 128 bits below the binary point. All products fit in 50 bits with carry.
+    let bits = core.f64_bits(value)
+    let significand = bits & 0xfffffffffffffu64 | 0x10000000000000u64
+    let first = significand & 0xffffffu64
+    let second = significand >> 24 & 0xffffffu64
+    let third = significand >> 48
+    let shift = 1344 - ((bits >> 52) as Int - 1075)
+    let limit = shift / 24 + 1
+    var top: u64 = 0u64
+    var middle: u64 = 0u64
+    var bottom: u64 = 0u64
+    var carry: u64 = 0u64
+    var last: u64 = 0u64
+    var earlier: u64 = 0u64
+    var index: Int = 0
+    while index <= limit:
+        let digit = limb(index)
+        let product = digit * first + last * second + earlier * third + carry
+        carry = product >> 24
+        bottom = bottom >> 24 | middle << 40
+        middle = middle >> 24 | top << 40
+        top = top >> 24 | (product & 0xffffffu64) << 40
+        earlier = last
+        last = digit
+        index += 1
+    let point = 16 + shift % 24
+    var quadrant = (top >> point & 3u64) as Int
+    var high = top << 64 - point | middle >> point
+    var low = middle << 64 - point | bottom >> point
+    var sign: f64 = 1.0
+    if high >> 63 != 0u64:
+        quadrant = quadrant + 1 & 3
+        high = ~high
+        low = ~low + 1u64
+        if low == 0u64:
+            high += 1u64
+        sign = -1.0
+    let fraction = high as f64 * 5.421010862427522e-20 + low as f64 * 2.938735877055719e-39
+    return Reduced(angle: sign * (fraction * 1.5707963267948966), quadrant: quadrant)
+
+func reduce(value: f64) -> Reduced:
+    let absolute = core.f64_from_bits(core.f64_bits(value) & 0x7fffffffffffffffu64)
+    if absolute <= 0.7853981633974483:
+        return Reduced(angle: value, quadrant: 0)
+    var result: Reduced = Reduced(angle: 0.0, quadrant: 0)
+    if absolute < 1048576.0:
+        let nearest = (absolute * 0.6366197723675814 + 0.5) as Int
+        let scale = nearest as f64
+        // The first two products are exact. The third restores the low bits of pi/2.
+        let first = absolute - scale * 1.57079632673412561416626
+        let second = first - scale * 6.07710050359346054538179e-11
+        result = Reduced(
+            angle: second - scale * 2.91273205609335603532529e-20,
+            quadrant: nearest & 3,
+        )
+    else:
+        result = reduce_large(absolute)
+    if value < 0.0:
+        result.angle = -result.angle
+        result.quadrant = -result.quadrant & 3
+    return result
+
+func sine(value: f64) -> f64:
+    let square = value * value
+    var polynomial: f64 = -8.22063524662433e-18
+    polynomial = 2.8114572543455206e-15 + square * polynomial
+    polynomial = -7.647163731819816e-13 + square * polynomial
+    polynomial = 1.6059043836821613e-10 + square * polynomial
+    polynomial = -2.505210838544172e-8 + square * polynomial
+    polynomial = 2.7557319223985893e-6 + square * polynomial
+    polynomial = -0.0001984126984126984 + square * polynomial
+    polynomial = 0.008333333333333333 + square * polynomial
+    polynomial = -0.16666666666666666 + square * polynomial
+    return value + value * square * polynomial
+
+func cosine(value: f64) -> f64:
+    let square = value * value
+    var polynomial: f64 = -1.5619206968586225e-16
+    polynomial = 4.779477332387385e-14 + square * polynomial
+    polynomial = -1.1470745597729725e-11 + square * polynomial
+    polynomial = 2.08767569878681e-9 + square * polynomial
+    polynomial = -2.755731922398589e-7 + square * polynomial
+    polynomial = 0.0000248015873015873 + square * polynomial
+    polynomial = -0.001388888888888889 + square * polynomial
+    polynomial = 0.041666666666666664 + square * polynomial
+    return 1.0 - 0.5 * square + square * square * polynomial
+
+func invalid(value: f64) -> Bool:
+    return core.f64_bits(value) & 0x7ff0000000000000u64 == 0x7ff0000000000000u64
+
+pub func sin(value: f64) -> f64:
+    if value == 0.0:
+        return value
+    if invalid(value):
+        return core.f64_from_bits(0x7ff8000000000000u64)
+    let reduced = reduce(value)
+    if reduced.quadrant == 0:
+        return sine(reduced.angle)
+    if reduced.quadrant == 1:
+        return cosine(reduced.angle)
+    if reduced.quadrant == 2:
+        return -sine(reduced.angle)
+    return -cosine(reduced.angle)
+
+pub func cos(value: f64) -> f64:
+    if invalid(value):
+        return core.f64_from_bits(0x7ff8000000000000u64)
+    let reduced = reduce(value)
+    if reduced.quadrant == 0:
+        return cosine(reduced.angle)
+    if reduced.quadrant == 1:
+        return -sine(reduced.angle)
+    if reduced.quadrant == 2:
+        return -cosine(reduced.angle)
+    return sine(reduced.angle)
+
+pub func tan(value: f64) -> f64:
+    if value == 0.0:
+        return value
+    if invalid(value):
+        return core.f64_from_bits(0x7ff8000000000000u64)
+    let reduced = reduce(value)
+    let a = sine(reduced.angle)
+    let b = cosine(reduced.angle)
+    if reduced.quadrant & 1 != 0:
+        return -b / a
+    return a / b

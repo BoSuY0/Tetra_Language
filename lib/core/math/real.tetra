@@ -1,35 +1,38 @@
 // Floating-point arithmetic and rounding.
 module lib.core.math.real
 
-func abs_f64(value: f64) -> f64:
+import lib.core.math.exponential as exponential
+import lib.core.math.trigonometry as trig
+
+pub func abs_f64(value: f64) -> f64:
     if value == 0.0:
         return 0.0
     if value < 0.0:
         return 0.0 - value
     return value
 
-func min_f64(a: f64, b: f64) -> f64:
+pub func min_f64(a: f64, b: f64) -> f64:
     if b != b || a < b:
         return a
     if a == b && a == 0.0 && 1.0 / a < 0.0:
         return a
     return b
 
-func max_f64(a: f64, b: f64) -> f64:
+pub func max_f64(a: f64, b: f64) -> f64:
     if b != b || a > b:
         return a
     if a == b && a == 0.0 && 1.0 / a > 0.0:
         return a
     return b
 
-func clamp_f64(value: f64, lo: f64, hi: f64) -> f64:
+pub func clamp_f64(value: f64, lo: f64, hi: f64) -> f64:
     if value < lo:
         return lo
     if value > hi:
         return hi
     return value
 
-func floor_f64(value: f64) -> f64:
+pub func floor_f64(value: f64) -> f64:
     if value == 0.0 || value != value || value <= -4503599627370496.0:
         return value
     if value >= 4503599627370496.0:
@@ -39,7 +42,7 @@ func floor_f64(value: f64) -> f64:
         return whole - 1.0
     return whole
 
-func ceil_f64(value: f64) -> f64:
+pub func ceil_f64(value: f64) -> f64:
     if value == 0.0 || value != value || value <= -4503599627370496.0:
         return value
     if value >= 4503599627370496.0:
@@ -52,7 +55,7 @@ func ceil_f64(value: f64) -> f64:
     return whole
 
 // Round halfway cases away from zero. Preserve the sign of a zero result.
-func round_f64(value: f64) -> f64:
+pub func round_f64(value: f64) -> f64:
     if value == 0.0 || value != value || value <= -4503599627370496.0:
         return value
     if value >= 4503599627370496.0:
@@ -67,7 +70,7 @@ func round_f64(value: f64) -> f64:
         return value * 0.0
     return whole
 
-func sqrt_f64(value: f64) -> f64:
+pub func sqrt_f64(value: f64) -> f64:
     if value < 0.0:
         let zero = value - value
         return zero / zero
@@ -95,26 +98,62 @@ func sqrt_f64(value: f64) -> f64:
         step = step + 1
     return guess * scale
 
-func abs_f32(value: f32) -> f32:
+pub func abs_f32(value: f32) -> f32:
     return abs_f64(value as f64) as f32
 
-func min_f32(a: f32, b: f32) -> f32:
+pub func min_f32(a: f32, b: f32) -> f32:
     return min_f64(a as f64, b as f64) as f32
 
-func max_f32(a: f32, b: f32) -> f32:
+pub func max_f32(a: f32, b: f32) -> f32:
     return max_f64(a as f64, b as f64) as f32
 
-func clamp_f32(value: f32, lo: f32, hi: f32) -> f32:
+pub func clamp_f32(value: f32, lo: f32, hi: f32) -> f32:
     return clamp_f64(value as f64, lo as f64, hi as f64) as f32
 
-func floor_f32(value: f32) -> f32:
+pub func floor_f32(value: f32) -> f32:
     return floor_f64(value as f64) as f32
 
-func ceil_f32(value: f32) -> f32:
+pub func ceil_f32(value: f32) -> f32:
     return ceil_f64(value as f64) as f32
 
-func round_f32(value: f32) -> f32:
+pub func round_f32(value: f32) -> f32:
     return round_f64(value as f64) as f32
 
-func sqrt_f32(value: f32) -> f32:
+pub func sqrt_f32(value: f32) -> f32:
     return sqrt_f64(value as f64) as f32
+
+pub func exp_f64(value: f64) -> f64:
+    return exponential.exp(value)
+
+pub func log_f64(value: f64) -> f64:
+    return exponential.log(value)
+
+pub func pow_f64(value: f64, exponent: f64) -> f64:
+    return exponential.pow(value, exponent)
+
+pub func sin_f64(value: f64) -> f64:
+    return trig.sin(value)
+
+pub func cos_f64(value: f64) -> f64:
+    return trig.cos(value)
+
+pub func tan_f64(value: f64) -> f64:
+    return trig.tan(value)
+
+pub func exp_f32(value: f32) -> f32:
+    return exponential.exp(value as f64) as f32
+
+pub func log_f32(value: f32) -> f32:
+    return exponential.log(value as f64) as f32
+
+pub func pow_f32(value: f32, exponent: f32) -> f32:
+    return exponential.pow(value as f64, exponent as f64) as f32
+
+pub func sin_f32(value: f32) -> f32:
+    return trig.sin(value as f64) as f32
+
+pub func cos_f32(value: f32) -> f32:
+    return trig.cos(value as f64) as f32
+
+pub func tan_f32(value: f32) -> f32:
+    return trig.tan(value as f64) as f32
