@@ -82,13 +82,10 @@ fn json_array(data: &[u8], mut digest: u64) -> Option<u64> {
         let digit = u32::from(byte).wrapping_sub(u32::from(b'0'));
         if state == 4 {
             if digit <= 9 {
-                if value == 0 {
+                if value > 99999 {
                     return None;
                 }
                 value = value * 10 + digit as i32;
-                if value > 999999 {
-                    return None;
-                }
                 continue;
             }
             digest = digest.wrapping_mul(1099511628211) ^ (sign * value + 999999) as u64;
@@ -110,8 +107,14 @@ fn json_array(data: &[u8], mut digest: u64) -> Option<u64> {
                 sign = -1;
             }
             (1..=3, _) if digit <= 9 => {
-                value = digit as i32;
-                state = 4;
+                if digit == 0 {
+                    digest = digest.wrapping_mul(1099511628211) ^ 999999;
+                    sign = 1;
+                    state = 5;
+                } else {
+                    value = digit as i32;
+                    state = 4;
+                }
             }
             _ => return None,
         }

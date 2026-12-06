@@ -191,7 +191,7 @@ def apply_sample(directory, binaries, case, repeats, data, timeout_seconds, orde
 
 
 def validate_invalid_json(directory, binaries, seconds):
-    for invalid in (b"", b"[01]", b"[1,]", b"[-]", b"[1000000]", b"[] []"):
+    for invalid in (b"", b"[01]", b"[-01]", b"[1,]", b"[-]", b"[1000000]", b"[] []"):
         for name, binary in binaries.items():
             code, digest, _, _ = measure(directory, binary, name, "json", 1, invalid, seconds)
             if code != 2 or digest:

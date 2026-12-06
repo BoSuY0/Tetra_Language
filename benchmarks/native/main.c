@@ -71,9 +71,8 @@ static bool json_array(const uint8_t *p, size_t n, uint64_t *digest) {
         uint32_t digit = (uint32_t)byte - '0';
         if (state == 4) {
             if (digit <= 9) {
-                if (value == 0) return false;
+                if (value > 99999) return false;
                 value = value * 10 + (int)digit;
-                if (value > 999999) return false;
                 continue;
             }
             *digest = (*digest * UINT64_C(1099511628211)) ^ (uint64_t)(sign * value + 999999);
@@ -91,8 +90,14 @@ static bool json_array(const uint8_t *p, size_t n, uint64_t *digest) {
             state = 3;
             sign = -1;
         } else if (state >= 1 && state <= 3 && digit <= 9) {
-            value = (int)digit;
-            state = 4;
+            if (digit == 0) {
+                *digest = (*digest * UINT64_C(1099511628211)) ^ UINT64_C(999999);
+                sign = 1;
+                state = 5;
+            } else {
+                value = (int)digit;
+                state = 4;
+            }
         } else return false;
     }
     return state == 6;
