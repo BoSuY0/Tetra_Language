@@ -40,6 +40,17 @@ func TestServeGetPutDeduplicateAndEmptyBody(t *testing.T) {
 	}
 
 	writeReq(cacheRequest{ID: 1, Command: "get", ActionID: act1[:]}, nil)
+	var out bytes.Buffer
+	if err := serve(&in, &out, store); err != nil {
+		t.Fatalf("serve initial get: %v", err)
+	}
+	if get := decodeAllResponses(t, out.Bytes())[1]; !get.Miss {
+		t.Fatalf("initial get must miss, got %+v", get)
+	}
+	// The protocol permits concurrent requests. Wait for the miss before
+	// sending a put for the same action.
+	in.Reset()
+	out.Reset()
 	writeReq(cacheRequest{
 		ID: 2, Command: "put", ActionID: act1[:],
 		OutputID: outPayload[:], BodySize: int64(len(payload)),
@@ -56,7 +67,6 @@ func TestServeGetPutDeduplicateAndEmptyBody(t *testing.T) {
 	}, nil)
 	writeReq(cacheRequest{ID: 5, Command: "close"}, nil)
 
-	var out bytes.Buffer
 	if err := serve(&in, &out, store); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
@@ -65,9 +75,6 @@ func TestServeGetPutDeduplicateAndEmptyBody(t *testing.T) {
 	hello, ok := responses[0]
 	if !ok || len(hello.KnownCommands) != 3 {
 		t.Fatalf("unexpected hello response: %+v", hello)
-	}
-	if !responses[1].Miss {
-		t.Fatalf("expected miss for id 1, got %+v", responses[1])
 	}
 	if responses[2].Err != "" || responses[2].DiskPath == "" {
 		t.Fatalf("put 2 failed: %+v", responses[2])

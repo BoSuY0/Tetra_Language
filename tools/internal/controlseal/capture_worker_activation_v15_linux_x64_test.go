@@ -149,13 +149,19 @@ func TestCSE3005CaptureWorkerActivationProcessHelperV15(t *testing.T) {
 	case "":
 		return
 	case "candidate":
+		control := os.NewFile(3, "candidate-control")
+		defer control.Close()
 		var trigger [1]byte
-		if _, err := io.ReadFull(os.NewFile(3, "candidate-control"), trigger[:]); err != nil ||
-			trigger[0] != 1 {
+		if _, err := io.ReadFull(control, trigger[:]); err != nil || trigger[0] != 1 {
 			t.Fatalf("read candidate trigger: %v", err)
 		}
 		if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
 			t.Fatal(err)
+		}
+		// Keep the child alive even if this thread reaches the read before
+		// the kernel stops the process.
+		if _, err := io.ReadFull(control, trigger[:]); err != nil || trigger[0] != 2 {
+			t.Fatalf("read candidate continuation: %v", err)
 		}
 	case "worker":
 		ready := make([]byte, ControlSealWorkerProcReadyBytesV2)
@@ -560,6 +566,9 @@ func (fixture *captureWorkerActivationFixtureV15) continueCandidate(t *testing.T
 		return
 	}
 	if err := fixture.candidate.Process.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syscall.Write(fixture.candidate.ControlFD, []byte{2}); err != nil {
 		t.Fatal(err)
 	}
 	fixture.candidateWaited = true

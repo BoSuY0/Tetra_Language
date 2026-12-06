@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -539,11 +540,15 @@ esac
 echo "unexpected git command: $*" >&2
 exit 9
 `,
-		"gofmt": "#!/usr/bin/env bash\necho 'used host gofmt' >&2\nexit 41\n",
+		"gofmt":   "#!/usr/bin/env bash\necho 'used host gofmt' >&2\nexit 41\n",
+		"findmnt": "#!/usr/bin/env bash\nprintf 'btrfs rw\\n'\n",
 		"fake-go-shard": `#!/usr/bin/env bash
 set -euo pipefail
 printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: go-shard %s\n' \
   "$GOTOOLCHAIN" "$GOEXPERIMENT" "$CGO_ENABLED" "$GOAMD64" "$*" >>"$TETRA_TEST_GO_LOG"
+if [[ -n "${TETRA_TEST_CACHE_LOG:-}" ]]; then
+  printf '%s\n' "$GOTMPDIR" "$TMPDIR" >"$TETRA_TEST_CACHE_LOG.shard"
+fi
 if [[ "${TETRA_FAIL_FMT:-0}" == 1 ]]; then exit 19; fi
 `,
 		// go build leaves a shard stub or a passing native evidence stub.
@@ -707,6 +712,27 @@ exit 0
 		strings.Contains(string(undoRaw), " :: go-shard ") {
 		t.Fatalf("unsharded fresh target ran unexpected Go commands:\n%s", undoRaw)
 	}
+
+	t.Run("standalone scratch fallback", func(t *testing.T) {
+		cacheLog := filepath.Join(root, "go-cache.log")
+		cmd := newTestAllCommand(t, root, root, "scripts/ci/test.sh", []string{
+			"TETRA_TEST_GO_LOG=" + filepath.Join(root, "go-scratch.log"),
+			"TETRA_TEST_GOROOT=" + goRoot,
+			"TETRA_TEST_CACHE_LOG=" + cacheLog,
+		})
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			return key == "TMPDIR" || key == "GOTMPDIR"
+		})
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("scratch fallback: %v\n%s", err, out)
+		}
+		dir := filepath.Join(root, ".cache", "ci-tmp", "shard-builds")
+		want := dir + "\n" + dir + "\n"
+		if got, err := os.ReadFile(cacheLog + ".shard"); err != nil || string(got) != want {
+			t.Fatalf("standalone scratch = %q, %v; want %q", got, err, want)
+		}
+	})
 
 	t.Run("bootstrap handoff", func(t *testing.T) {
 		bootstrap := filepath.Join(t.TempDir(), "bootstrap tetra")
