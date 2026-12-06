@@ -1,0 +1,172 @@
+module examples.stdlib.http_session
+
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.http.transport as transport
+import lib.core.net.socket as net
+import lib.core.wire as wire
+
+func round_trip(
+    client: inout http.Session,
+    server: inout http.Session,
+    data: inout wire.Buffer
+) -> Int
+uses io, link:
+    if http.begin_request(client, "POST", "/echo?name=one", "localhost", -1, true) != 0:
+        return 10
+    if http.send_head(client) != 0:
+        return 11
+    wire.put_text(data, 0, "firstsecond")
+    if http.send_body(client, data, 0, 5) != 0 || http.send_body(client, data, 5, 6) != 0:
+        return 12
+    if http.finish_body(client) != 0 || http.receive_request(server) != 0:
+        return 13
+    if !http.method_is(server, "POST") || !http.path_is(server, "/echo"):
+        return 14
+    let name = http.query_parameter(server, "name", false, data, 0)
+    if name != 3 || !wire.equals_text(data, 0, "one"):
+        return 15
+    let length = http.read_all(server, data, 0, 11)
+    if length != 11 || !wire.equals_text(data, 0, "firstsecond"):
+        return 16
+    if http.begin_response(server, 200, -1, true) != 0:
+        return 17
+    if http.add_header(server, "Content-Type", "text/plain") != 0 || http.send_head(server) != 0:
+        return 18
+    if http.send_body(server, data, 0, length) != 0 || http.finish_body(server) != 0:
+        return 19
+    if http.receive_response(client) != 200 ||
+       !http.header_is(client, "content-type", "text/plain"):
+        return 20
+    let reply = http.read_all(client, data, 8, 11)
+    if reply != length || !wire.equals_text(data, 8, "firstsecond"):
+        return 21
+    if !http.reusable(client) || !http.reusable(server):
+        return 22
+    return 0
+
+func head_only(
+    client: inout http.Session,
+    server: inout http.Session,
+    data: inout wire.Buffer
+) -> Int
+uses io, link:
+    if http.begin_request(client, "HEAD", "/echo", "localhost", 0, false) != 0:
+        return 23
+    if http.send_head(client) != 0 || http.finish_body(client) != 0:
+        return 24
+    if http.receive_request(server) != 0 || !http.method_is(server, "HEAD"):
+        return 25
+    if http.respond(server, 200, "text/plain", data, 11, true) != 0:
+        return 26
+    if http.receive_response(client) != 200 || http.read_all(client, data, 0, 1) != 0:
+        return 27
+    if !http.header_is(client, "Content-Length", "11") || http.reusable(client):
+        return 28
+    return 0
+
+func write_text(raw: borrow net.TcpStream, data: inout wire.Buffer, text: borrow String) -> Bool
+uses io:
+    if !wire.put_text(data, 0, text):
+        return false
+    var at: Int = 0
+    while at < text.len:
+        let sent = net.write(raw, data, at, text.len - at)
+        if sent <= 0:
+            return false
+        at = at + sent
+    return true
+
+func pipeline(listener: borrow net.TcpListener, port: Int, data: inout wire.Buffer) -> Int
+uses io, link:
+    var raw = net.tcp_connect(net.loopback4(port), 1000)
+    defer:
+        net.close(raw)
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 5, timeout_ms: 1000)
+    var server = http.accept(listener, limits)
+    defer:
+        http.close(server)
+    let head = "POST /one HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+    let chunk = "5;comment=one\r\nhello\r\n0\r\nExample: ignored\r\n\r\n"
+    let next = "GET /two HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    if !write_text(raw, data, head) || !write_text(raw, data, chunk):
+        return 30
+    if !write_text(raw, data, next) || http.receive_request(server) != 0:
+        return 31
+    if !http.path_is(server, "/one") || http.read_all(server, data, 0, 5) != 5:
+        return 32
+    if !wire.equals_text(data, 0, "hello"):
+        return 33
+    if http.respond(server, 204, "", data, 0, true) != 0 || http.receive_request(server) != 0:
+        return 34
+    if !http.path_is(server, "/two") || http.read_all(server, data, 0, 1) != 0:
+        return 35
+    return 0
+
+func bounded(
+    listener: borrow net.TcpListener,
+    port: Int,
+    data: inout wire.Buffer,
+    slow: Bool
+) -> Int
+uses io, link:
+    var raw = net.tcp_connect(net.loopback4(port), 1000)
+    defer:
+        net.close(raw)
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 5, timeout_ms: 150)
+    var server = http.accept(listener, limits)
+    defer:
+        http.close(server)
+    let head = "POST /one HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+    if !write_text(raw, data, head):
+        return 36
+    let chunk = "5\r\nhello\r\n1\r\no\r\n0\r\n\r\n"
+    let partial = "5\r\nhe"
+    if slow:
+        if !write_text(raw, data, partial):
+            return 37
+    else if !write_text(raw, data, chunk):
+        return 38
+    if http.receive_request(server) != 0:
+        return 39
+    let status = http.read_all(server, data, 0, 5)
+    var want = msg.LIMIT
+    if slow:
+        want = transport.TIMEOUT
+    if status != want || server.status != want || http.reusable(server):
+        return 40
+    return 0
+
+func main() -> Int
+uses io, link:
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 256, timeout_ms: 700)
+    var listener = net.tcp_listen(net.loopback4(0), 1, 1000)
+    defer:
+        net.close_listener(listener)
+    let port = net.local_port(listener)
+    if port <= 0:
+        return 1
+    var client = http.connect(net.loopback4(port), limits)
+    defer:
+        http.close(client)
+    var server = http.accept(listener, limits)
+    defer:
+        http.close(server)
+    var data = wire.allocate(256)
+    defer:
+        wire.close(data)
+    if client.status != 0 || server.status != 0 || data.status != 0:
+        return 2
+    let status = round_trip(client, server, data)
+    if status != 0:
+        return status
+    let head = head_only(client, server, data)
+    if head != 0:
+        return head
+    let piped = pipeline(listener, port, data)
+    if piped != 0:
+        return piped
+    let limited = bounded(listener, port, data, false)
+    if limited != 0:
+        return limited
+    return bounded(listener, port, data, true)

@@ -71,7 +71,7 @@ func TestNativePostgresTLS(t *testing.T) {
 				conn := tls.Server(raw, &tls.Config{
 					Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS13,
 				})
-				return rejectSCRAM(conn, rejection, password)
+				return authenticateSCRAM(conn, rejection, password)
 			}, func(port int) {
 				runPostgresFixture(t, fixture, port, "bad", password)
 			})
@@ -236,14 +236,14 @@ func readPgBody(conn net.Conn, expected byte) ([]byte, error) {
 	}
 	length := binary.BigEndian.Uint32(head[1:])
 	if head[0] != expected || length < 4 || length > 4096 {
-		return nil, errors.New("unexpected PostgreSQL frame during authentication")
+		return nil, fmt.Errorf("unexpected PostgreSQL frame: type %q, want %q", head[0], expected)
 	}
 	payload := make([]byte, length-4)
 	_, err := io.ReadFull(conn, payload)
 	return payload, err
 }
 
-func rejectSCRAM(conn net.Conn, rejection string, password []byte) error {
+func authenticateSCRAM(conn net.Conn, rejection string, password []byte) error {
 	var header [8]byte
 	if _, err := io.ReadFull(conn, header[:]); err != nil {
 		return err
@@ -252,8 +252,13 @@ func rejectSCRAM(conn net.Conn, rejection string, password []byte) error {
 	if length < 8 || length > 4096 || binary.BigEndian.Uint32(header[4:]) != 196608 {
 		return errors.New("expected a protocol 3.0 StartupMessage inside TLS")
 	}
-	if _, err := io.CopyN(io.Discard, conn, int64(length-8)); err != nil {
+	startup := make([]byte, length-8)
+	if _, err := io.ReadFull(conn, startup); err != nil {
 		return err
+	}
+	if !bytes.Contains(startup, []byte("user\x00tetra_db_probe\x00")) ||
+		!bytes.Contains(startup, []byte("database\x00postgres\x00")) {
+		return errors.New("missing expected StartupMessage parameters")
 	}
 	if err := sendAuthentication(conn, 10, "SCRAM-SHA-256\x00\x00"); err != nil {
 		return err
@@ -293,24 +298,36 @@ func rejectSCRAM(conn net.Conn, rejection string, password []byte) error {
 		return errors.New("invalid SCRAM client-final message")
 	}
 	transcript := strings.TrimPrefix(first, "n,,") + "," + serverFirst + "," + bare
-	if !validClientProof(password, salt, transcript, proof) {
+	verifier, valid := scramServerSignature(password, salt, transcript, proof)
+	if !valid {
 		return errors.New("SCRAM client proof did not verify")
 	}
-	verifier := "v=" + base64.StdEncoding.EncodeToString(make([]byte, 32))
-	if err := sendAuthentication(conn, 12, verifier); err != nil {
+	if rejection == "forged_verifier" {
+		verifier = base64.StdEncoding.EncodeToString(make([]byte, 32))
+	}
+	if err := sendAuthentication(conn, 12, "v="+verifier); err != nil {
 		return err
 	}
-	return expectDisconnect(conn)
+	if rejection == "forged_verifier" {
+		return expectDisconnect(conn)
+	}
+	if err := sendAuthentication(conn, 0, ""); err != nil {
+		return err
+	}
+	ready := []byte{'Z', 0, 0, 0, 5, 'I'}
+	_, err = conn.Write(ready)
+	return err
 }
 
-func validClientProof(password, salt []byte, transcript, proof64 string) bool {
+func scramServerSignature(password, salt []byte, transcript, proof64 string) (string, bool) {
 	derived, err := pbkdf2.Key(sha256.New, string(password), salt, 4096, sha256.Size)
 	if err != nil {
-		return false
+		return "", false
 	}
+	defer clear(derived)
 	decoded, err := base64.StdEncoding.Strict().DecodeString(proof64)
 	if err != nil {
-		return false
+		return "", false
 	}
 	client := hmac.New(sha256.New, derived)
 	_, _ = io.WriteString(client, "Client Key")
@@ -322,5 +339,14 @@ func validClientProof(password, salt []byte, transcript, proof64 string) bool {
 	for i := range signature {
 		signature[i] ^= key[i]
 	}
-	return hmac.Equal(signature, decoded)
+	if !hmac.Equal(signature, decoded) {
+		return "", false
+	}
+	server := hmac.New(sha256.New, derived)
+	_, _ = io.WriteString(server, "Server Key")
+	serverKey := server.Sum(nil)
+	defer clear(serverKey)
+	serverMAC := hmac.New(sha256.New, serverKey)
+	_, _ = io.WriteString(serverMAC, transcript)
+	return base64.StdEncoding.EncodeToString(serverMAC.Sum(nil)), true
 }

@@ -87,6 +87,7 @@ func TestNativeStandardLibraryData(t *testing.T) {
 		"examples/stdlib/math_real.tetra",
 		"examples/stdlib/collections.tetra",
 		"examples/stdlib/json_wire.tetra",
+		"examples/stdlib/http_message.tetra",
 		"examples/stdlib/sha256.tetra",
 	} {
 		program := build(t, path)

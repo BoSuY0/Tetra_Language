@@ -1742,6 +1742,27 @@ without allocating on the hot path. That internal API is not a new stable
 For verifier stability: callers own destination buffer capacity. Writer helpers
 return the next byte index after the encoded HTTP payload.
 
+`lib.core.http.message` and `lib.core.http.encode` parse and write bounded
+HTTP heads in caller-owned wire buffers. The parser rejects conflicting
+framing fields, unsupported transfer codings, invalid header fields, and
+obsolete line folding. Request paths use origin form or the `OPTIONS *` form.
+Header names are case-insensitive. Query lookup percent-decodes one value and
+rejects duplicate keys.
+
+On Linux x86-64, `lib.core.http.session` provides HTTP/1.1 client and origin
+server connections over TCP or TLS 1.3. Build with `--linker=cc -l ssl -l crypto`.
+For HTTPS, supply an endpoint and a DNS name for TLS host verification. Set
+`Limits` to bound the head, decoded body, and time for each message. Read and
+write fixed or chunked bodies in parts, or use the fixed-body convenience
+functions. Finish the body before reusing a session. Call `disconnect` after
+a complete exchange or `close` to abort. The application owns SIGPIPE handling
+when it uses OpenSSL. The session API does not follow redirects or resolve DNS.
+
+`examples/stdlib/https_json_client.tetra` and
+`examples/stdlib/https_json_server.tetra` exercise a JSON API backed by TLS and
+SCRAM PostgreSQL queries. The integration test also checks the server with an
+independent HTTP client and can run against a local PostgreSQL wire peer.
+
 ## `lib.core.postgres`
 
 `lib.core.postgres` is a stable executable PostgreSQL wire-frame helper module

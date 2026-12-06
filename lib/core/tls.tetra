@@ -9,6 +9,7 @@ pub struct Context:
 
 pub struct Stream:
     handle: ptr
+    pending: Int
     pub status: Int
 
 pub const INVALID: Int = -100
@@ -17,6 +18,8 @@ pub const HANDSHAKE: Int = -102
 pub const VERIFICATION: Int = -103
 pub const WANT_READ: Int = -2
 pub const WANT_WRITE: Int = -3
+const CLIENT_PENDING: Int = 1
+const SERVER_PENDING: Int = 2
 
 extern "C":
     func TLS_client_method() -> ptr
@@ -106,8 +109,11 @@ extern "C":
     func ERR_clear_error() -> void
 
 pub func closed_stream() -> Stream:
+    return failed_stream(INVALID)
+
+func failed_stream(status: Int) -> Stream:
     let nil: ptr = 0
-    return Stream(handle: nil, status: INVALID)
+    return Stream(handle: nil, pending: 0, status: status)
 
 func c_string(text: borrow String) -> Bool:
     if text.len < 2:
@@ -218,30 +224,31 @@ func attach(ctx: borrow Context, fd: Int) -> Stream
 uses link:
     let nil: ptr = 0
     if ctx.handle == nil || fd < 0:
-        return Stream(handle: nil, status: INVALID)
+        return failed_stream(INVALID)
     unsafe:
         let ssl = SSL_new(ctx.handle)
         if ssl == nil:
-            return Stream(handle: nil, status: CONFIGURATION)
+            return failed_stream(CONFIGURATION)
         let bio = BIO_new_socket(fd, 0)
         if bio == nil:
             SSL_free(ssl)
-            return Stream(handle: nil, status: CONFIGURATION)
+            return failed_stream(CONFIGURATION)
         if BIO_up_ref(bio) != 1:
             let freed = BIO_free(bio)
             SSL_free(ssl)
-            return Stream(handle: nil, status: CONFIGURATION)
+            return failed_stream(CONFIGURATION)
         SSL_set0_rbio(ssl, bio)
         SSL_set0_wbio(ssl, bio)
-        return Stream(handle: ssl, status: 0)
+        var pending = CLIENT_PENDING
+        if ctx.server:
+            pending = SERVER_PENDING
+        return Stream(handle: ssl, pending: pending, status: 0)
 
-// Use a blocking socket with caller-configured timeouts and SIGPIPE handling.
-// The descriptor stays open until its owner closes it.
-pub func connect(ctx: borrow Context, fd: Int, hostname: borrow String) -> Stream
-uses io, link:
-    let nil: ptr = 0
+// Prepare TLS on an owned descriptor. Call handshake before application I/O.
+pub func begin_connect(ctx: borrow Context, fd: Int, hostname: borrow String) -> Stream
+uses link:
     if ctx.server || !dns_name(hostname):
-        return Stream(handle: nil, status: INVALID)
+        return failed_stream(INVALID)
     let stream = attach(ctx, fd)
     if stream.status != 0:
         return stream
@@ -251,30 +258,68 @@ uses io, link:
         let host = hostname.ptr as *const u8
         if SSL_set1_host(ssl, host) != 1 || SSL_ctrl(ssl, 55, 0isize, host as ptr) != 1isize:
             SSL_free(ssl)
-            return Stream(handle: nil, status: CONFIGURATION)
+            return failed_stream(CONFIGURATION)
+    return stream
+
+pub func begin_accept(ctx: borrow Context, fd: Int) -> Stream
+uses link:
+    if !ctx.server:
+        return failed_stream(INVALID)
+    return attach(ctx, fd)
+
+// On WANT_READ or WANT_WRITE, wait on that descriptor event and retry.
+// The caller owns SIGPIPE handling. Close the stream after any other error.
+pub func handshake(stream: inout Stream) -> Int
+uses io, link:
+    let nil: ptr = 0
+    if stream.handle == nil:
+        return INVALID
+    if stream.pending == 0:
+        return 0
+    unsafe:
         ERR_clear_error()
-        let opened = SSL_connect(ssl)
-        let verified = SSL_get_verify_result(ssl) == 0isize
-        if !verified || opened != 1:
-            SSL_free(ssl)
-            if !verified:
-                return Stream(handle: nil, status: VERIFICATION)
-            return Stream(handle: nil, status: HANDSHAKE)
+        var result: Int = 0
+        if stream.pending == CLIENT_PENDING:
+            result = SSL_connect(stream.handle)
+        else:
+            result = SSL_accept(stream.handle)
+        var status: Int = 0
+        if result != 1:
+            status = -SSL_get_error(stream.handle, result)
+        if stream.pending == CLIENT_PENDING && SSL_get_verify_result(stream.handle) != 0isize:
+            return VERIFICATION
+        if result == 1:
+            stream.pending = 0
+            return 0
+        if status == WANT_READ || status == WANT_WRITE:
+            return status
+        return HANDSHAKE
+
+func blocking_handshake(stream: inout Stream) -> Int
+uses io, link:
+    if stream.status != 0:
+        return stream.status
+    let status = handshake(stream)
+    if status != 0:
+        close(stream)
+        if status == WANT_READ || status == WANT_WRITE:
+            stream.status = HANDSHAKE
+        else:
+            stream.status = status
+    return stream.status
+
+// Use a blocking socket with caller-configured timeouts and SIGPIPE handling.
+// The descriptor stays open until its owner closes it.
+pub func connect(ctx: borrow Context, fd: Int, hostname: borrow String) -> Stream
+uses io, link:
+    var stream = begin_connect(ctx, fd, hostname)
+    blocking_handshake(stream)
     return stream
 
 pub func accept(ctx: borrow Context, fd: Int) -> Stream
 uses io, link:
-    let nil: ptr = 0
-    if !ctx.server:
-        return Stream(handle: nil, status: INVALID)
-    let stream = attach(ctx, fd)
-    if stream.status != 0:
-        return stream
-    unsafe:
-        ERR_clear_error()
-        if SSL_accept(stream.handle) != 1:
-            SSL_free(stream.handle)
-            return Stream(handle: nil, status: HANDSHAKE)
+    var stream = begin_accept(ctx, fd)
+    blocking_handshake(stream)
     return stream
 
 // The caller must provide count bytes of writable storage. Zero is a verified TLS EOF.
@@ -282,7 +327,7 @@ pub func read_raw(stream: borrow Stream, output: *mut u8, count: Int) -> Int
 uses io, link:
     let nil: ptr = 0
     unsafe:
-        if stream.handle == nil || output as ptr == nil || count <= 0:
+        if stream.handle == nil || stream.pending != 0 || output as ptr == nil || count <= 0:
             return INVALID
         ERR_clear_error()
         let got = SSL_read(stream.handle, output, count)
@@ -298,7 +343,7 @@ pub func write_raw(stream: borrow Stream, input: *const u8, count: Int) -> Int
 uses io, link:
     let nil: ptr = 0
     unsafe:
-        if stream.handle == nil || input as ptr == nil || count <= 0:
+        if stream.handle == nil || stream.pending != 0 || input as ptr == nil || count <= 0:
             return INVALID
         ERR_clear_error()
         let wrote = SSL_write(stream.handle, input, count)
@@ -322,7 +367,7 @@ uses io, link:
 pub func shutdown(stream: borrow Stream) -> Int
 uses io, link:
     let nil: ptr = 0
-    if stream.handle == nil:
+    if stream.handle == nil || stream.pending != 0:
         return INVALID
     unsafe:
         ERR_clear_error()
@@ -339,4 +384,5 @@ uses link:
         unsafe:
             SSL_free(stream.handle)
         stream.handle = nil
+        stream.pending = 0
         stream.status = INVALID

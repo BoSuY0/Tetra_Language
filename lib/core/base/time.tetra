@@ -62,7 +62,7 @@ func read_clock(clock: u64) -> ClockReading
 uses alloc, io, mem:
     var storage = core.make_u8(16)
     unsafe:
-        let status = linux.syscall2(228u64, clock, storage.ptr as u64)
+        let status = linux.clock_gettime(clock, storage.ptr as *mut u8)
         let parts = storage.ptr as *const i64
         let nanos = __method.read(parts.offset(1isize)) as Int
         let value = SystemTime(unix_seconds: parts.read(), nanoseconds: nanos)

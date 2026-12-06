@@ -11,3 +11,10 @@ SCRAM-SHA-256. This part of the test requires `initdb`, `postgres`, and `pg_ctl`
 on `PATH` and an unprivileged user. A TLS test peer also checks rejection of
 weak SCRAM iterations and a forged server verifier. A separate test checks that
 the client never sends the startup packet when the peer declines TLS.
+
+`TestNativeHTTPSJSONPostgres` builds the optimized Tetra HTTP client and server.
+It checks JSON requests over HTTPS, including chunked bodies and connection
+reuse, against an isolated PostgreSQL instance when available. The independent
+wire peer runs even without PostgreSQL. It validates TLS, both SCRAM proofs,
+parameter binding, and the backend query response sequence. The test also uses
+Go's HTTP client to check the Tetra server's `100-continue` exchange.

@@ -158,13 +158,8 @@ pub func equals_text(buffer: borrow Buffer, offset: Int, value: borrow String) -
             i = i + 1
     return true
 
-// Source and destination may overlap.
-pub func copy(dst: inout Buffer, to: Int, src: borrow Buffer, from: Int, count: Int) -> Bool:
-    if !fits(dst, to, count) || !fits(src, from, count):
-        return false
+func copy_bytes(target: *mut u8, source: *const u8, count: Int) -> Bool:
     unsafe:
-        let source = read_ptr(src, from, count)
-        let target = write_ptr(dst, to, count)
         var i: Int = 0
         if target as usize > source as usize:
             i = count
@@ -178,3 +173,18 @@ pub func copy(dst: inout Buffer, to: Int, src: borrow Buffer, from: Int, count: 
                 next.write(__method.read(source.offset(i as isize)))
                 i = i + 1
     return true
+
+// Source and destination may overlap.
+pub func copy(dst: inout Buffer, to: Int, src: borrow Buffer, from: Int, count: Int) -> Bool:
+    if !fits(dst, to, count) || !fits(src, from, count):
+        return false
+    let source = read_ptr(src, from, count)
+    let target = write_ptr(dst, to, count)
+    return copy_bytes(target, source, count)
+
+pub func move_within(buffer: inout Buffer, to: Int, from: Int, count: Int) -> Bool:
+    if !fits(buffer, to, count) || !fits(buffer, from, count):
+        return false
+    let source = read_ptr(buffer, from, count)
+    let target = write_ptr(buffer, to, count)
+    return copy_bytes(target, source, count)

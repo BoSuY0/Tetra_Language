@@ -383,18 +383,50 @@ pub func clear_parameters(values: inout Parameters) -> void:
     values.used = 0
     values.count = 0
 
-// Append a text-format bind value, keeping it separate from the SQL string.
-pub func add_text(values: inout Parameters, value: borrow String) -> Int:
-    if values.status != 0 || !valid_text(value):
+func text_space(values: borrow Parameters, length: Int) -> Int:
+    if values.status != 0 || length < 0:
         return INVALID
     let available = wire.capacity(values.bytes) - values.used
-    if values.count >= 65535 || available < 4 || value.len > available - 4:
+    if values.count >= 65535 || available < 4 || length > available - 4:
         return CAPACITY
-    wire.put_u32be(values.bytes, values.used, value.len as u32)
-    wire.put_text(values.bytes, values.used + 4, value)
-    values.used = values.used + 4 + value.len
+    return 0
+
+func record_text(values: inout Parameters, length: Int) -> Int:
+    wire.put_u32be(values.bytes, values.used, length as u32)
+    values.used = values.used + 4 + length
     values.count = values.count + 1
     return 0
+
+// Append a text-format bind value, keeping it separate from the SQL string.
+pub func add_text(values: inout Parameters, value: borrow String) -> Int:
+    let status = text_space(values, value.len)
+    if status != 0:
+        return status
+    if !valid_text(value):
+        return INVALID
+    wire.put_text(values.bytes, values.used + 4, value)
+    return record_text(values, value.len)
+
+// Bind text supplied by a wire decoder. The contents must be UTF-8; NUL is not allowed.
+pub func add_text_bytes(
+    values: inout Parameters,
+    input: borrow wire.Buffer,
+    start: Int,
+    length: Int
+) -> Int:
+    let status = text_space(values, length)
+    if status != 0:
+        return status
+    if !wire.fits(input, start, length):
+        return INVALID
+    var at = start
+    let end = at + length
+    while at < end:
+        if wire.byte_at(input, at) == 0:
+            return INVALID
+        at = at + 1
+    wire.copy(values.bytes, values.used + 4, input, start, length)
+    return record_text(values, length)
 
 pub func add_null(values: inout Parameters) -> Int:
     if values.status != 0:

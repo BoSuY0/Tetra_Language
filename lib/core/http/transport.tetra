@@ -1,0 +1,250 @@
+// TCP and TLS I/O for HTTP sessions. Each operation uses an absolute deadline.
+module lib.core.http.transport
+
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Connection:
+    socket: net.TcpStream
+    stream: tls.Stream
+    work: wire.Buffer
+    secure: Bool
+    pub status: Int
+
+pub const IO: Int = -4201
+pub const TIMEOUT: Int = -4202
+pub const TLS: Int = -4203
+pub const CLOSED: Int = -4204
+
+pub func empty() -> Connection:
+    return Connection(
+        socket: net.closed_stream(),
+        stream: tls.closed_stream(),
+        work: wire.empty(),
+        secure: false,
+        status: CLOSED,
+    )
+
+pub func close(connection: inout Connection) -> Int
+uses io, link:
+    tls.close(connection.stream)
+    net.close(connection.socket)
+    wire.close(connection.work)
+    connection.status = CLOSED
+    return 0
+
+func open(socket: net.TcpStream) -> Connection
+uses io, link:
+    var connection = empty()
+    connection.socket = socket
+    if socket.status != 0:
+        connection.status = IO
+        if socket.status == -linux.EAGAIN || socket.status == -linux.ETIMEDOUT:
+            connection.status = TIMEOUT
+        // A blocking connect with SO_SNDTIMEO can return EINPROGRESS at its deadline.
+        if socket.status == -115:
+            connection.status = TIMEOUT
+        return connection
+    connection.work = wire.allocate(poll.WORK_BYTES)
+    if connection.work.status != 0 || net.nonblocking(connection.socket) != 0:
+        close(connection)
+        connection.status = IO
+        return connection
+    connection.status = 0
+    return connection
+
+pub func dial(address: net.SocketAddr, timeout_ms: Int) -> Connection
+uses io, link:
+    return open(net.tcp_connect(address, timeout_ms))
+
+pub func accept(listener: borrow net.TcpListener) -> Connection
+uses io, link:
+    return open(net.accept(listener))
+
+pub func deadline(connection: inout Connection, timeout_ms: Int) -> i64
+uses io:
+    let now = poll.now_ms(connection.work)
+    if now < 0i64:
+        return now
+    return now + timeout_ms as i64
+
+func check_time(connection: inout Connection, until: i64) -> Int
+uses io:
+    let now = poll.now_ms(connection.work)
+    if now < 0i64:
+        return IO
+    if now >= until:
+        return TIMEOUT
+    return 0
+
+func await_fd(connection: inout Connection, event: Int, until: i64) -> Int
+uses io:
+    let status = poll.until(connection.work, net.descriptor(connection.socket), event, until)
+    if status == -linux.ETIMEDOUT:
+        return TIMEOUT
+    if status != 0:
+        return IO
+    return 0
+
+func tls_event(status: Int) -> Int:
+    if status == tls.WANT_READ:
+        return poll.READ
+    if status == tls.WANT_WRITE:
+        return poll.WRITE
+    return 0
+
+func establish(connection: inout Connection, timeout_ms: Int) -> Int
+uses io, link:
+    if connection.stream.status != 0:
+        return TLS
+    let until = deadline(connection, timeout_ms)
+    if until < 0i64:
+        return IO
+    while true:
+        let time = check_time(connection, until)
+        if time < 0:
+            return time
+        let status = tls.handshake(connection.stream)
+        if status == 0:
+            connection.secure = true
+            return 0
+        let event = tls_event(status)
+        if event == 0:
+            return TLS
+        let ready = await_fd(connection, event, until)
+        if ready < 0:
+            return ready
+    return TLS
+
+pub func dial_tls(
+    address: net.SocketAddr,
+    context: borrow tls.Context,
+    hostname: borrow String,
+    timeout_ms: Int
+) -> Connection
+uses io, link:
+    var connection = dial(address, timeout_ms)
+    if connection.status != 0:
+        return connection
+    connection.stream = tls.begin_connect(context, net.descriptor(connection.socket), hostname)
+    let status = establish(connection, timeout_ms)
+    if status != 0:
+        close(connection)
+        connection.status = status
+    return connection
+
+pub func accept_tls(
+    listener: borrow net.TcpListener,
+    context: borrow tls.Context,
+    timeout_ms: Int
+) -> Connection
+uses io, link:
+    var connection = accept(listener)
+    if connection.status != 0:
+        return connection
+    connection.stream = tls.begin_accept(context, net.descriptor(connection.socket))
+    let status = establish(connection, timeout_ms)
+    if status != 0:
+        close(connection)
+        connection.status = status
+    return connection
+
+pub func read(
+    connection: inout Connection,
+    output: inout wire.Buffer,
+    at: Int,
+    count: Int,
+    until: i64
+) -> Int
+uses io, link:
+    if connection.status != 0 || count <= 0 || !wire.fits(output, at, count):
+        return IO
+    let target = wire.write_ptr(output, at, count)
+    while true:
+        let time = check_time(connection, until)
+        if time < 0:
+            return time
+        var ready: Int = 0
+        if connection.secure:
+            let got = tls.read_raw(connection.stream, target, count)
+            if got >= 0:
+                return got
+            let event = tls_event(got)
+            if event == 0:
+                return TLS
+            ready = await_fd(connection, event, until)
+        else:
+            let bytes = net.read(connection.socket, output, at, count)
+            if bytes >= 0:
+                return bytes
+            if bytes != -linux.EAGAIN:
+                return IO
+            ready = await_fd(connection, poll.READ, until)
+        if ready < 0:
+            return ready
+    return IO
+
+pub func write_all(
+    connection: inout Connection,
+    input: borrow wire.Buffer,
+    at: Int,
+    count: Int,
+    until: i64
+) -> Int
+uses io, link:
+    if connection.status != 0 || !wire.fits(input, at, count):
+        return IO
+    let end = at + count
+    var offset = at
+    while offset < end:
+        let time = check_time(connection, until)
+        if time < 0:
+            return time
+        var ready: Int = 0
+        if connection.secure:
+            let source = wire.read_ptr(input, offset, end - offset)
+            let wrote = tls.write_raw(connection.stream, source, end - offset)
+            if wrote > 0:
+                offset = offset + wrote
+                continue
+            let event = tls_event(wrote)
+            if event == 0:
+                return TLS
+            ready = await_fd(connection, event, until)
+        else:
+            let bytes = net.write(connection.socket, input, offset, end - offset)
+            if bytes > 0:
+                offset = offset + bytes
+                continue
+            if bytes != -linux.EAGAIN:
+                return IO
+            ready = await_fd(connection, poll.WRITE, until)
+        if ready < 0:
+            return ready
+    return 0
+
+// Send close_notify if this connection uses TLS. Do not wait for the peer's alert.
+pub func finish(connection: inout Connection, timeout_ms: Int) -> Int
+uses io, link:
+    if !connection.secure || connection.status != 0:
+        return 0
+    let until = deadline(connection, timeout_ms)
+    if until < 0i64:
+        return IO
+    while true:
+        let time = check_time(connection, until)
+        if time < 0:
+            return time
+        let result = tls.shutdown(connection.stream)
+        if result >= 0:
+            return 0
+        let event = tls_event(result)
+        if event == 0:
+            return TLS
+        let ready = await_fd(connection, event, until)
+        if ready < 0:
+            return ready
+    return TLS

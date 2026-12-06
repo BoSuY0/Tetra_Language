@@ -1,0 +1,50 @@
+// Poll one Linux x86-64 descriptor against an absolute monotonic deadline.
+module lib.core.net.poll
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub const READ: Int = 1
+pub const WRITE: Int = 4
+pub const WORK_BYTES: Int = 24
+
+pub func now_ms(work: inout wire.Buffer) -> i64
+uses io:
+    if !wire.fits(work, 0, 16):
+        return -linux.EINVAL as i64
+    let time = wire.write_ptr(work, 0, 16)
+    let status = linux.clock_gettime(1u64, time)
+    if status < 0i64:
+        return status
+    unsafe:
+        let seconds = time as *const i64
+        let nanos = __method.read(seconds.offset(1isize))
+        return seconds.read() * 1000i64 + nanos / 1000000i64
+
+// Return zero on a readable/writable descriptor, including hangup or socket error.
+pub func until(work: inout wire.Buffer, fd: Int, interest: Int, deadline: i64) -> Int
+uses io:
+    if fd < 0 || interest != READ && interest != WRITE || !wire.fits(work, 16, 8):
+        return -linux.EINVAL
+    let address = wire.write_ptr(work, 16, 8)
+    unsafe:
+        let number = address as *mut i32
+        let events = number.offset(1isize) as *mut i16
+        number.write(fd)
+        events.write(interest as i16)
+        while true:
+            let now = now_ms(work)
+            if now < 0i64:
+                return now as Int
+            let left = deadline - now
+            if left <= 0i64:
+                return -linux.ETIMEDOUT
+            var timeout: Int = 2147483647
+            if left < 2147483647i64:
+                timeout = left as Int
+            let result = linux.poll(address as *mut linux.PollFD, 1u32, timeout)
+            if result > 0i64:
+                return 0
+            if result < 0i64 && result != -linux.EINTR as i64:
+                return result as Int
+    return -linux.EIO

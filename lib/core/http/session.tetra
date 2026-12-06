@@ -1,0 +1,717 @@
+// Native HTTP/1.1 client and origin server sessions. Link with cc, ssl, and crypto.
+// Close each session once. Configure SIGPIPE handling in applications that use TLS.
+module lib.core.http.session
+
+import lib.core.http.encode as enc
+import lib.core.http.message as msg
+import lib.core.http.transport as transport
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+pub struct Limits:
+    pub head_bytes: Int
+    pub body_bytes: Int
+    pub timeout_ms: Int
+
+pub struct Session:
+    io: transport.Connection
+    input: wire.Buffer
+    output: wire.Buffer
+    limits: Limits
+    server: Bool
+    phase: Int
+    consumed: Int
+    available: Int
+    read_until: i64
+    write_until: i64
+    remaining: Int
+    body_budget: Int
+    body_done: Bool
+    chunk_stage: Int
+    trailer_bytes: Int
+    trailer_count: Int
+    send_continue: Bool
+    outgoing: enc.Builder
+    send_remaining: Int
+    keep: Bool
+    head_method: Bool
+    pub status: Int
+    pub head: msg.Head
+
+pub const END: Int = -4301
+pub const STATE: Int = -4302
+pub const INCOMPLETE: Int = -4303
+const NO_ROOM: Int = -4304
+const IDLE: Int = 0
+const BUILDING: Int = 1
+const SENDING: Int = 2
+const WAIT_RESPONSE: Int = 3
+const REQUEST_BODY: Int = 4
+const RESPONSE_BODY: Int = 5
+const ENDED: Int = 6
+const FAILED: Int = 7
+const CHUNK_LINE: Int = 0
+const CHUNK_DATA: Int = 1
+const CHUNK_CRLF: Int = 2
+const CHUNK_TRAILERS: Int = 3
+const MAX_CHUNK_LINE: Int = 1024
+
+pub func default_limits() -> Limits:
+    return Limits(head_bytes: 16384, body_bytes: 8388608, timeout_ms: 5000)
+
+func valid_limits(limits: Limits) -> Bool:
+    return limits.head_bytes >= 256 &&
+        limits.head_bytes <= 65536 &&
+        limits.body_bytes >= 0 &&
+        limits.timeout_ms > 0
+
+func empty(limits: Limits, server: Bool) -> Session:
+    return Session(
+        io: transport.empty(),
+        input: wire.empty(),
+        output: wire.empty(),
+        limits: limits,
+        server: server,
+        phase: ENDED,
+        consumed: 0,
+        available: 0,
+        read_until: 0i64,
+        write_until: 0i64,
+        remaining: 0,
+        body_budget: 0,
+        body_done: true,
+        chunk_stage: CHUNK_LINE,
+        trailer_bytes: 0,
+        trailer_count: 0,
+        send_continue: false,
+        outgoing: enc.empty(),
+        send_remaining: 0,
+        keep: false,
+        head_method: false,
+        status: msg.INVALID,
+        head: msg.failed(END),
+    )
+
+pub func close(session: inout Session) -> Int
+uses io, link:
+    transport.close(session.io)
+    wire.close(session.input)
+    wire.close(session.output)
+    session.phase = ENDED
+    session.status = END
+    session.head = msg.failed(END)
+    return 0
+
+// Send the TLS close alert on a complete exchange, then release the session.
+pub func disconnect(session: inout Session) -> Int
+uses io, link:
+    if session.phase != IDLE && session.phase != ENDED:
+        return STATE
+    let done = transport.finish(session.io, session.limits.timeout_ms)
+    close(session)
+    return done
+
+func initialize(connection: transport.Connection, limits: Limits, server: Bool) -> Session
+uses io, link:
+    var result = empty(limits, server)
+    result.io = connection
+    if connection.status != 0:
+        result.status = connection.status
+        return result
+    result.input = wire.allocate(limits.head_bytes + 16384)
+    result.output = wire.allocate(limits.head_bytes)
+    if result.input.status != 0 || result.output.status != 0:
+        close(result)
+        result.status = msg.LIMIT
+        return result
+    result.phase = IDLE
+    result.status = 0
+    return result
+
+pub func connect(address: net.SocketAddr, limits: Limits) -> Session
+uses io, link:
+    if !valid_limits(limits):
+        return empty(limits, false)
+    return initialize(transport.dial(address, limits.timeout_ms), limits, false)
+
+// hostname is the NUL-terminated DNS name to verify and send in SNI.
+pub func connect_tls(
+    address: net.SocketAddr,
+    context: borrow tls.Context,
+    hostname: borrow String,
+    limits: Limits
+) -> Session
+uses io, link:
+    if !valid_limits(limits):
+        return empty(limits, false)
+    let connection = transport.dial_tls(address, context, hostname, limits.timeout_ms)
+    return initialize(connection, limits, false)
+
+pub func accept(listener: borrow net.TcpListener, limits: Limits) -> Session
+uses io, link:
+    if !valid_limits(limits):
+        return empty(limits, true)
+    return initialize(transport.accept(listener), limits, true)
+
+pub func accept_tls(
+    listener: borrow net.TcpListener,
+    context: borrow tls.Context,
+    limits: Limits
+) -> Session
+uses io, link:
+    if !valid_limits(limits):
+        return empty(limits, true)
+    let connection = transport.accept_tls(listener, context, limits.timeout_ms)
+    return initialize(connection, limits, true)
+
+pub func reusable(session: borrow Session) -> Bool:
+    return session.status == 0 && session.phase == IDLE
+
+func fail(session: inout Session, status: Int) -> Int:
+    session.status = status
+    session.phase = FAILED
+    return status
+
+func smaller(first: Int, second: Int) -> Int:
+    if first < second:
+        return first
+    return second
+
+func refill(session: inout Session, floor: Int) -> Int
+uses io, link:
+    let capacity = wire.capacity(session.input)
+    let compact = session.available == capacity || session.available == session.consumed
+    if session.consumed > floor && compact:
+        let left = session.available - session.consumed
+        wire.move_within(session.input, floor, session.consumed, left)
+        session.available = floor + left
+        session.consumed = floor
+    let room = capacity - session.available
+    if room <= 0:
+        return msg.LIMIT
+    let received = transport.read(
+        session.io,
+        session.input,
+        session.available,
+        room,
+        session.read_until
+    )
+    if received > 0:
+        session.available = session.available + received
+    return received
+
+func next_head(session: inout Session) -> msg.Head
+uses io, link:
+    let unread = session.available - session.consumed
+    if unread != 0 && session.consumed != 0:
+        wire.move_within(session.input, 0, session.consumed, unread)
+    session.available = unread
+    session.consumed = 0
+    var scan: Int = 0
+    while true:
+        let examined = smaller(session.available, session.limits.head_bytes)
+        let end = msg.head_end(session.input, scan, examined)
+        if end > 0:
+            session.consumed = end
+            if session.server:
+                return msg.parse_request(session.input, end)
+            return msg.parse_response(session.input, end, session.head_method)
+        if end < 0:
+            return msg.failed(end)
+        if examined == session.limits.head_bytes:
+            return msg.failed(msg.LIMIT)
+        if examined > 3:
+            scan = examined - 3
+        let received = refill(session, 0)
+        if received < 0:
+            return msg.failed(received)
+        if received == 0:
+            if session.available == 0:
+                return msg.failed(END)
+            return msg.failed(INCOMPLETE)
+    return msg.failed(STATE)
+
+func body_finished(session: inout Session) -> Int:
+    session.body_done = true
+    if !session.server:
+        // The client never pipelines. Unexpected bytes must not become the next response.
+        if session.keep && session.consumed == session.available:
+            session.phase = IDLE
+        else:
+            session.phase = ENDED
+    return 0
+
+func prepare(session: inout Session, head: msg.Head) -> Int:
+    session.head = head
+    if head.status != 0:
+        if head.status == END:
+            session.phase = ENDED
+            session.status = END
+            return END
+        return fail(session, head.status)
+    if head.framing == msg.FIXED && head.length > session.limits.body_bytes:
+        return fail(session, msg.LIMIT)
+    session.remaining = head.length
+    session.body_budget = session.limits.body_bytes
+    session.body_done = false
+    session.chunk_stage = CHUNK_LINE
+    session.trailer_bytes = 0
+    session.trailer_count = 0
+    session.send_continue = session.server && head.expect_continue
+    if session.server:
+        session.phase = REQUEST_BODY
+        session.head_method = msg.equals(session.input, head.method, "HEAD")
+        session.keep = head.keep_alive
+    else:
+        session.phase = RESPONSE_BODY
+        session.keep = session.keep && head.keep_alive
+    if head.framing == msg.NONE || head.framing == msg.FIXED && head.length == 0:
+        session.send_continue = false
+        return body_finished(session)
+    return 0
+
+pub func receive_request(session: inout Session) -> Int
+uses io, link:
+    if !session.server || !reusable(session):
+        return STATE
+    session.read_until = transport.deadline(session.io, session.limits.timeout_ms)
+    if session.read_until < 0i64:
+        return fail(session, transport.IO)
+    let head = next_head(session)
+    return prepare(session, head)
+
+// Return the final response code, or a negative status. Informational heads are consumed here.
+pub func receive_response(session: inout Session) -> Int
+uses io, link:
+    if session.server || session.phase != WAIT_RESPONSE:
+        return STATE
+    session.read_until = transport.deadline(session.io, session.limits.timeout_ms)
+    if session.read_until < 0i64:
+        return fail(session, transport.IO)
+    var information: Int = 0
+    while information < 16:
+        let head = next_head(session)
+        if head.status != 0:
+            return prepare(session, head)
+        if head.code == 101:
+            return fail(session, msg.UNSUPPORTED)
+        if head.code >= 200:
+            let status = prepare(session, head)
+            if status != 0:
+                return status
+            return head.code
+        information = information + 1
+    return fail(session, msg.LIMIT)
+
+pub func method_is(session: borrow Session, name: borrow String) -> Bool:
+    return session.head.status == 0 && msg.equals(session.input, session.head.method, name)
+
+pub func path_is(session: borrow Session, path: borrow String) -> Bool:
+    return session.head.status == 0 && msg.equals(session.input, session.head.path, path)
+
+pub func header_is(session: borrow Session, name: borrow String, value: borrow String) -> Bool:
+    let span = msg.header(session.input, session.head, name)
+    return msg.equals(session.input, span, value)
+
+pub func copy_header(
+    session: borrow Session,
+    name: borrow String,
+    output: inout wire.Buffer,
+    at: Int
+) -> Int:
+    let span = msg.header(session.input, session.head, name)
+    if span.start < 0:
+        return msg.NOT_FOUND
+    if !wire.copy(output, at, session.input, span.start, span.size):
+        return msg.LIMIT
+    return span.size
+
+pub func query_parameter(
+    session: borrow Session,
+    name: borrow String,
+    form: Bool,
+    output: inout wire.Buffer,
+    at: Int
+) -> Int:
+    return msg.query_parameter(session.input, session.head, name, form, output, at)
+
+func send_info(session: inout Session) -> Int
+uses io, link:
+    let text = "HTTP/1.1 100 Continue\r\n\r\n"
+    wire.put_text(session.output, 0, text)
+    return transport.write_all(session.io, session.output, 0, text.len, session.read_until)
+
+func need_bytes(session: inout Session, count: Int) -> Int
+uses io, link:
+    while session.available - session.consumed < count:
+        let received = refill(session, session.head.end)
+        if received <= 0:
+            if received == 0:
+                return INCOMPLETE
+            return received
+    return 0
+
+func body_line(session: inout Session, maximum: Int) -> Int
+uses io, link:
+    while true:
+        let end = session.consumed + smaller(session.available - session.consumed, maximum)
+        let line = msg.line_end(session.input, session.consumed, end)
+        if line != msg.NOT_FOUND:
+            return line
+        if end - session.consumed == maximum:
+            return msg.LIMIT
+        let received = refill(session, session.head.end)
+        if received <= 0:
+            if received == 0:
+                return INCOMPLETE
+            return received
+    return STATE
+
+func forbidden_trailer(input: borrow wire.Buffer, name: msg.Span) -> Bool:
+    return msg.equal_fold(input, name, "content-length") ||
+        msg.equal_fold(input, name, "transfer-encoding") ||
+        msg.equal_fold(input, name, "host") ||
+        msg.equal_fold(input, name, "connection") ||
+        msg.equal_fold(input, name, "trailer")
+
+func prepare_chunk(session: inout Session) -> Int
+uses io, link:
+    while session.chunk_stage != CHUNK_DATA:
+        if session.chunk_stage == CHUNK_CRLF:
+            let status = need_bytes(session, 2)
+            if status < 0:
+                return status
+            if !wire.equals_text(session.input, session.consumed, "\r\n"):
+                return msg.INVALID
+            session.consumed = session.consumed + 2
+            session.chunk_stage = CHUNK_LINE
+        else if session.chunk_stage == CHUNK_LINE:
+            let line = body_line(session, MAX_CHUNK_LINE)
+            if line < 0:
+                return line
+            let bytes = msg.chunk_size(session.input, session.consumed, line, session.body_budget)
+            if bytes < 0:
+                return bytes
+            session.consumed = line + 2
+            if bytes == 0:
+                session.chunk_stage = CHUNK_TRAILERS
+            else:
+                session.chunk_stage = CHUNK_DATA
+                session.remaining = bytes
+        else:
+            let limit = session.limits.head_bytes - session.trailer_bytes
+            let trailer_end = body_line(session, limit)
+            if trailer_end < 0:
+                return trailer_end
+            if trailer_end == session.consumed:
+                session.consumed = trailer_end + 2
+                return body_finished(session)
+            let field = msg.read_header(session.input, session.consumed, trailer_end)
+            if field.next < 0 || forbidden_trailer(session.input, field.name):
+                return msg.INVALID
+            session.trailer_count = session.trailer_count + 1
+            if session.trailer_count > 128:
+                return msg.LIMIT
+            session.trailer_bytes = session.trailer_bytes + field.next - session.consumed
+            session.consumed = field.next
+    return 0
+
+func body_ready(session: inout Session, capacity: Int) -> Int
+uses io, link:
+    let framing = session.head.framing
+    if framing == msg.CHUNKED:
+        let status = prepare_chunk(session)
+        if status < 0 || session.body_done:
+            return status
+    if capacity == 0 && framing != msg.CLOSE_DELIMITED:
+        return NO_ROOM
+    if session.available == session.consumed:
+        let received = refill(session, session.head.end)
+        if received < 0:
+            return received
+        if received == 0:
+            if framing == msg.CLOSE_DELIMITED:
+                return body_finished(session)
+            return INCOMPLETE
+    let available = session.available - session.consumed
+    if framing != msg.CLOSE_DELIMITED:
+        return smaller(available, session.remaining)
+    if session.body_budget == 0:
+        return msg.LIMIT
+    if capacity == 0:
+        return NO_ROOM
+    return smaller(available, session.body_budget)
+
+// Return bytes read, zero at a verified end, or a negative status. The head stays available.
+pub func read_body(session: inout Session, output: inout wire.Buffer, at: Int, count: Int) -> Int
+uses io, link:
+    if session.status != 0 || !wire.fits(output, at, count):
+        return STATE
+    if session.body_done && session.head.status == 0:
+        return 0
+    if session.phase != REQUEST_BODY && session.phase != RESPONSE_BODY:
+        return STATE
+    if session.send_continue:
+        let sent = send_info(session)
+        if sent != 0:
+            return fail(session, sent)
+        session.send_continue = false
+    let ready = body_ready(session, count)
+    if ready < 0:
+        if ready == NO_ROOM:
+            return msg.LIMIT
+        return fail(session, ready)
+    if ready == 0:
+        return 0
+    let bytes = smaller(count, ready)
+    wire.copy(output, at, session.input, session.consumed, bytes)
+    session.consumed = session.consumed + bytes
+    session.body_budget = session.body_budget - bytes
+    if session.head.framing != msg.CLOSE_DELIMITED:
+        session.remaining = session.remaining - bytes
+        if session.remaining == 0:
+            if session.head.framing == msg.FIXED:
+                body_finished(session)
+            else:
+                session.chunk_stage = CHUNK_CRLF
+    return bytes
+
+// Read a whole body up to capacity. On failure, discard partial output.
+pub func read_all(session: inout Session, output: inout wire.Buffer, at: Int, capacity: Int) -> Int
+uses io, link:
+    if !wire.fits(output, at, capacity):
+        return msg.LIMIT
+    var done: Int = 0
+    while true:
+        let bytes = read_body(session, output, at + done, capacity - done)
+        if bytes == 0:
+            return done
+        if bytes < 0:
+            return bytes
+        done = done + bytes
+    return STATE
+
+// Start an outbound request. length is the fixed body size, or -1 for chunked.
+pub func begin_request(
+    session: inout Session,
+    method: borrow String,
+    target: borrow String,
+    host: borrow String,
+    length: Int,
+    keep_alive: Bool
+) -> Int:
+    if session.server || !reusable(session):
+        return STATE
+    let builder = enc.request(session.output, method, target, host, length, keep_alive)
+    if builder.status != 0:
+        return builder.status
+    let verb = msg.Span(start: 0, size: method.len)
+    if msg.equals(session.output, verb, "CONNECT"):
+        return msg.UNSUPPORTED
+    session.head_method = msg.equals(session.output, verb, "HEAD")
+    session.outgoing = builder
+    session.send_remaining = length
+    session.keep = keep_alive
+    session.phase = BUILDING
+    session.head = msg.failed(END)
+    return 0
+
+// Start the final response. An unread request body forces the connection to close.
+pub func begin_response(session: inout Session, code: Int, length: Int, keep_alive: Bool) -> Int:
+    if !session.server || session.phase != REQUEST_BODY || code < 200:
+        return STATE
+    let keep = keep_alive && session.keep && session.body_done
+    let builder = enc.response(session.output, code, length, keep)
+    if builder.status != 0:
+        return builder.status
+    session.outgoing = builder
+    session.send_remaining = length
+    if session.head_method || code == 204 || code == 304:
+        session.send_remaining = 0
+    session.keep = keep
+    session.phase = BUILDING
+    return 0
+
+pub func add_header(session: inout Session, name: borrow String, value: borrow String) -> Int:
+    if session.phase != BUILDING:
+        return STATE
+    return enc.add(session.output, session.outgoing, name, value)
+
+pub func send_head(session: inout Session) -> Int
+uses io, link:
+    if session.phase != BUILDING:
+        return STATE
+    let length = enc.seal(session.output, session.outgoing)
+    if length <= 0:
+        return fail(session, length)
+    session.write_until = transport.deadline(session.io, session.limits.timeout_ms)
+    if session.write_until < 0i64:
+        return fail(session, transport.IO)
+    let status = send_buffer(session, length)
+    if status != 0:
+        return status
+    session.phase = SENDING
+    return 0
+
+func send_buffer(session: inout Session, length: Int) -> Int
+uses io, link:
+    let status = transport.write_all(session.io, session.output, 0, length, session.write_until)
+    if status != 0:
+        return fail(session, status)
+    return 0
+
+func send_literal(session: inout Session, text: borrow String) -> Int
+uses io, link:
+    if !wire.put_text(session.output, 0, text):
+        return fail(session, msg.LIMIT)
+    return send_buffer(session, text.len)
+
+// Send a nonempty part of the body. In chunked mode, one call writes one chunk.
+pub func send_body(session: inout Session, data: borrow wire.Buffer, at: Int, count: Int) -> Int
+uses io, link:
+    if session.phase != SENDING || count <= 0 || !wire.fits(data, at, count):
+        return STATE
+    let remaining = session.send_remaining
+    if remaining >= 0 && count > remaining:
+        return msg.LIMIT
+    if remaining == -1:
+        let digits = enc.unsigned(session.output, 0, count, 16)
+        if digits < 0 || !wire.put_text(session.output, digits, "\r\n"):
+            return fail(session, msg.LIMIT)
+        let prefix = send_buffer(session, digits + 2)
+        if prefix != 0:
+            return prefix
+    let sent = transport.write_all(session.io, data, at, count, session.write_until)
+    if sent != 0:
+        return fail(session, sent)
+    if remaining >= 0:
+        session.send_remaining = remaining - count
+    if remaining == -1:
+        return send_literal(session, "\r\n")
+    return 0
+
+pub func finish_body(session: inout Session) -> Int
+uses io, link:
+    if session.phase != SENDING:
+        return STATE
+    if session.send_remaining > 0:
+        return INCOMPLETE
+    if session.send_remaining == -1:
+        let status = send_literal(session, "0\r\n\r\n")
+        if status != 0:
+            return status
+    if !session.server:
+        session.phase = WAIT_RESPONSE
+    else if session.keep:
+        session.phase = IDLE
+    else:
+        let closed = transport.finish(session.io, session.limits.timeout_ms)
+        transport.close(session.io)
+        session.phase = ENDED
+        if closed != 0:
+            return fail(session, closed)
+    return 0
+
+// Reject a request whose head or body failed validation. The connection cannot be reused.
+pub func reject(session: inout Session, code: Int) -> Int
+uses io, link:
+    if !session.server || session.phase != FAILED || code < 400 || code > 599:
+        return STATE
+    let prior = session.status
+    session.phase = REQUEST_BODY
+    session.keep = false
+    session.head_method = false
+    let started = begin_response(session, code, 0, false)
+    if started != 0:
+        return fail(session, started)
+    let sent = send_head(session)
+    if sent != 0:
+        return sent
+    let finished = finish_body(session)
+    if finished != 0:
+        return finished
+    session.status = prior
+    return 0
+
+func send_fixed(
+    session: inout Session,
+    content_type: borrow String,
+    data: borrow wire.Buffer,
+    size: Int
+) -> Int
+uses io, link:
+    if content_type.len != 0:
+        let field = add_header(session, "Content-Type", content_type)
+        if field != 0:
+            return fail(session, field)
+    let head = send_head(session)
+    if head != 0:
+        return head
+    if size > 0:
+        let bytes = send_body(session, data, 0, size)
+        if bytes != 0:
+            return bytes
+    return finish_body(session)
+
+pub func respond(
+    session: inout Session,
+    code: Int,
+    content_type: borrow String,
+    body: borrow wire.Buffer,
+    size: Int,
+    keep_alive: Bool
+) -> Int
+uses io, link:
+    if size < 0 || size != 0 && !wire.fits(body, 0, size):
+        return msg.INVALID
+    var length = size
+    if code == 204 || code == 304:
+        if size != 0:
+            return msg.INVALID
+        length = -2
+    let status = begin_response(session, code, length, keep_alive)
+    if status != 0:
+        return status
+    var send = size
+    if session.head_method:
+        send = 0
+    return send_fixed(session, content_type, body, send)
+
+// Send a fixed request and receive the final response head. Then use read_body or read_all.
+pub func request(
+    session: inout Session,
+    method: borrow String,
+    target: borrow String,
+    host: borrow String,
+    content_type: borrow String,
+    body: borrow wire.Buffer,
+    size: Int,
+    keep_alive: Bool
+) -> Int
+uses io, link:
+    if size < 0 || size != 0 && !wire.fits(body, 0, size):
+        return msg.INVALID
+    let status = begin_request(session, method, target, host, size, keep_alive)
+    if status != 0:
+        return status
+    let sent = send_fixed(session, content_type, body, size)
+    if sent != 0:
+        return sent
+    return receive_response(session)
+
+pub func get(session: inout Session, target: borrow String, host: borrow String) -> Int
+uses io, link:
+    let no_body = wire.empty()
+    return request(session, "GET", target, host, "", no_body, 0, true)
+
+pub func post(
+    session: inout Session,
+    target: borrow String,
+    host: borrow String,
+    content_type: borrow String,
+    body: borrow wire.Buffer,
+    size: Int
+) -> Int
+uses io, link:
+    return request(session, "POST", target, host, content_type, body, size, true)

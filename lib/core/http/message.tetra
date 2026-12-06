@@ -1,0 +1,676 @@
+// Bounded HTTP/1.x parsing. Spans borrow bytes from the input buffer.
+module lib.core.http.message
+
+import lib.core.wire as wire
+
+pub struct Span:
+    pub start: Int
+    pub size: Int
+
+pub struct Header:
+    pub name: Span
+    pub value: Span
+    pub next: Int
+
+pub struct Head:
+    pub status: Int
+    pub code: Int
+    pub method: Span
+    pub path: Span
+    pub query: Span
+    pub first_header: Int
+    pub last_header: Int
+    pub end: Int
+    pub framing: Int
+    pub length: Int
+    pub keep_alive: Bool
+    pub expect_continue: Bool
+
+struct ConnectionFlags:
+    close: Bool
+    keep: Bool
+    valid: Bool
+
+pub const INVALID: Int = -4101
+pub const LIMIT: Int = -4102
+pub const UNSUPPORTED: Int = -4103
+pub const NOT_FOUND: Int = -4104
+pub const NONE: Int = 0
+pub const FIXED: Int = 1
+pub const CHUNKED: Int = 2
+pub const CLOSE_DELIMITED: Int = 3
+const MAX_HEADERS: Int = 128
+
+pub func absent() -> Span:
+    return Span(start: -1, size: 0)
+
+pub func failed(status: Int) -> Head:
+    return Head(
+        status: status,
+        code: 0,
+        method: absent(),
+        path: absent(),
+        query: absent(),
+        first_header: 0,
+        last_header: 0,
+        end: 0,
+        framing: NONE,
+        length: 0,
+        keep_alive: false,
+        expect_continue: false,
+    )
+
+pub func is_token(byte: Int) -> Bool:
+    if byte >= 48 && byte <= 57 || byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122:
+        return true
+    if byte >= 35 && byte <= 39 || byte >= 94 && byte <= 96:
+        return true
+    return byte == 33 ||
+        byte == 42 ||
+        byte == 43 ||
+        byte == 45 ||
+        byte == 46 ||
+        byte == 124 ||
+        byte == 126
+
+pub func is_field_byte(byte: Int) -> Bool:
+    return byte == 9 || byte >= 32 && byte != 127 && byte <= 255
+
+func whitespace(byte: Int) -> Bool:
+    return byte == 32 || byte == 9
+
+func lower(byte: Int) -> Int:
+    if byte >= 65 && byte <= 90:
+        return byte + 32
+    return byte
+
+pub func equals(input: borrow wire.Buffer, span: Span, value: borrow String) -> Bool:
+    return span.size == value.len && wire.equals_text(input, span.start, value)
+
+pub func equal_fold(input: borrow wire.Buffer, span: Span, text: borrow String) -> Bool:
+    if span.size != text.len || !wire.fits(input, span.start, span.size):
+        return false
+    var at = span.start
+    for byte in text:
+        if lower(wire.byte_at(input, at)) != lower(byte as Int):
+            return false
+        at = at + 1
+    return true
+
+pub func hex_digit(byte: Int) -> Int:
+    if byte >= 48 && byte <= 57:
+        return byte - 48
+    let folded = lower(byte)
+    if folded >= 97 && folded <= 102:
+        return folded - 87
+    return -1
+
+func target_character(byte: Int) -> Bool:
+    if byte >= 48 && byte <= 57 || byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122:
+        return true
+    if byte >= 38 && byte <= 43 || byte >= 44 && byte <= 47:
+        return true
+    return byte == 33 ||
+        byte == 36 ||
+        byte == 58 ||
+        byte == 59 ||
+        byte == 61 ||
+        byte == 63 ||
+        byte == 64 ||
+        byte == 95 ||
+        byte == 126
+
+// Validate an origin-form target or the OPTIONS asterisk. Do not normalize the path.
+pub func valid_target(input: borrow wire.Buffer, span: Span, options: Bool) -> Bool:
+    if span.size <= 0 || !wire.fits(input, span.start, span.size):
+        return false
+    let first = wire.byte_at(input, span.start)
+    if options && first == 42 && span.size == 1:
+        return true
+    if first != 47:
+        return false
+    let end = span.start + span.size
+    var at = span.start
+    while at < end:
+        let byte = wire.byte_at(input, at)
+        if byte == 37:
+            if end - at < 3 || hex_digit(wire.byte_at(input, at + 1)) < 0:
+                return false
+            if hex_digit(wire.byte_at(input, at + 2)) < 0:
+                return false
+            at = at + 3
+        else:
+            if !target_character(byte):
+                return false
+            at = at + 1
+    return true
+
+// Scan up to limit. Return the first body offset, zero if incomplete, or INVALID.
+pub func head_end(input: borrow wire.Buffer, from: Int, limit: Int) -> Int:
+    if from < 0 || limit < from || !wire.fits(input, from, limit - from):
+        return INVALID
+    var at = from
+    while limit - at >= 4:
+        if wire.byte_at(input, at) == 13 && wire.byte_at(input, at + 1) == 10:
+            if wire.byte_at(input, at + 2) == 13 && wire.byte_at(input, at + 3) == 10:
+                return at + 4
+        at = at + 1
+    return 0
+
+// Return the offset of CR, NOT_FOUND if incomplete, or INVALID for a malformed line.
+pub func line_end(input: borrow wire.Buffer, from: Int, limit: Int) -> Int:
+    if from < 0 || limit < from || !wire.fits(input, from, limit - from):
+        return INVALID
+    var at = from
+    while at < limit:
+        let byte = wire.byte_at(input, at)
+        if byte == 13:
+            if at + 1 == limit:
+                return NOT_FOUND
+            if wire.byte_at(input, at + 1) == 10:
+                return at
+            return INVALID
+        if byte == 10:
+            return INVALID
+        at = at + 1
+    return NOT_FOUND
+
+pub func read_header(input: borrow wire.Buffer, start: Int, end: Int) -> Header:
+    let bad = Header(name: absent(), value: absent(), next: INVALID)
+    if end <= start || start < 0 || !wire.fits(input, start, end - start):
+        return bad
+    var colon = start
+    while colon < end && is_token(wire.byte_at(input, colon)):
+        colon = colon + 1
+    if colon == start || colon == end || wire.byte_at(input, colon) != 58:
+        return bad
+    var begin = colon + 1
+    while begin < end && whitespace(wire.byte_at(input, begin)):
+        begin = begin + 1
+    var last = end
+    while last > begin && whitespace(wire.byte_at(input, last - 1)):
+        last = last - 1
+    var at = begin
+    while at < last:
+        if !is_field_byte(wire.byte_at(input, at)):
+            return bad
+        at = at + 1
+    return Header(
+        name: Span(start: start, size: colon - start),
+        value: Span(start: begin, size: last - begin),
+        next: end + 2,
+    )
+
+// Pass head.first_header first, then each Header.next. NOT_FOUND marks the end.
+pub func header_at(input: borrow wire.Buffer, head: Head, offset: Int) -> Header:
+    let missing = Header(name: absent(), value: absent(), next: NOT_FOUND)
+    if head.status != 0 || offset < head.first_header || offset >= head.last_header:
+        return missing
+    let stop = line_end(input, offset, head.last_header)
+    if stop < 0:
+        return missing
+    return read_header(input, offset, stop)
+
+pub func header(input: borrow wire.Buffer, head: Head, name: borrow String) -> Span:
+    var at = head.first_header
+    while at < head.last_header:
+        let field = header_at(input, head, at)
+        if field.next < 0:
+            return absent()
+        if equal_fold(input, field.name, name):
+            return field.value
+        at = field.next
+    return absent()
+
+func number(input: borrow wire.Buffer, span: Span, maximum: Int) -> Int:
+    if span.size <= 0:
+        return INVALID
+    var result: Int = 0
+    var i: Int = 0
+    while i < span.size:
+        let digit = wire.byte_at(input, span.start + i) - 48
+        if digit < 0 || digit > 9:
+            return INVALID
+        if digit > maximum || result > (maximum - digit) / 10:
+            return LIMIT
+        result = result * 10 + digit
+        i = i + 1
+    return result
+
+func ipv4_tail(input: borrow wire.Buffer, start: Int, end: Int) -> Bool:
+    var at = start
+    var groups: Int = 0
+    while at < end:
+        let from = at
+        while at < end && wire.byte_at(input, at) != 46:
+            at = at + 1
+        let size = at - from
+        if size <= 0 || size > 3 || size != 1 && wire.byte_at(input, from) == 48:
+            return false
+        if number(input, Span(start: from, size: size), 255) < 0:
+            return false
+        groups = groups + 1
+        if at < end:
+            at = at + 1
+            if at == end:
+                return false
+    return groups == 4
+
+func valid_ipv6(input: borrow wire.Buffer, start: Int, end: Int) -> Bool:
+    if start >= end:
+        return false
+    var compressed = false
+    var groups: Int = 0
+    var at = start
+    if wire.byte_at(input, at) == 58:
+        if end - at < 2 || wire.byte_at(input, at + 1) != 58:
+            return false
+        compressed = true
+        at = at + 2
+    while at < end:
+        let from = at
+        while at < end && hex_digit(wire.byte_at(input, at)) >= 0:
+            at = at + 1
+        if at == from || at - from > 4:
+            return false
+        if at < end && wire.byte_at(input, at) == 46:
+            if !ipv4_tail(input, from, end):
+                return false
+            groups = groups + 2
+            break
+        groups = groups + 1
+        if at < end:
+            if wire.byte_at(input, at) != 58:
+                return false
+            at = at + 1
+            if at == end:
+                return false
+            if wire.byte_at(input, at) == 58:
+                if compressed:
+                    return false
+                compressed = true
+                at = at + 1
+    if compressed:
+        return groups < 8
+    return groups == 8
+
+pub func valid_authority(input: borrow wire.Buffer, span: Span) -> Bool:
+    if span.size <= 0 || span.size > 261 || !wire.fits(input, span.start, span.size):
+        return false
+    let end = span.start + span.size
+    var at = span.start
+    if wire.byte_at(input, at) == 91:
+        at = at + 1
+        while at < end && wire.byte_at(input, at) != 93:
+            at = at + 1
+        if at == end || !valid_ipv6(input, span.start + 1, at):
+            return false
+        at = at + 1
+    else:
+        var label: Int = 0
+        var dash = false
+        while at < end && wire.byte_at(input, at) != 58:
+            let byte = lower(wire.byte_at(input, at))
+            if byte == 46:
+                if label == 0 || dash:
+                    return false
+                label = 0
+                dash = false
+            else:
+                let alpha = byte >= 97 && byte <= 122
+                let digit = byte >= 48 && byte <= 57
+                let hyphen = byte == 45
+                if !alpha && !digit && !hyphen || hyphen && label == 0 || label == 63:
+                    return false
+                dash = hyphen
+                label = label + 1
+            at = at + 1
+        if at == span.start || dash || at - span.start > 254:
+            return false
+    if at == end:
+        return true
+    if wire.byte_at(input, at) != 58:
+        return false
+    let port = Span(start: at + 1, size: end - at - 1)
+    return number(input, port, 65535) > 0
+
+func connection_options(input: borrow wire.Buffer, value: Span) -> ConnectionFlags:
+    var result = ConnectionFlags(close: false, keep: false, valid: true)
+    var at = value.start
+    let end = at + value.size
+    var items: Int = 0
+    while at < end:
+        while at < end && whitespace(wire.byte_at(input, at)):
+            at = at + 1
+        let start = at
+        while at < end && is_token(wire.byte_at(input, at)):
+            at = at + 1
+        if start != at:
+            let token = Span(start: start, size: at - start)
+            if equal_fold(input, token, "content-length") || equal_fold(input, token, "host"):
+                result.valid = false
+            else if equal_fold(input, token, "transfer-encoding"):
+                result.valid = false
+            result.close = result.close || equal_fold(input, token, "close")
+            result.keep = result.keep || equal_fold(input, token, "keep-alive")
+            items = items + 1
+        while at < end && whitespace(wire.byte_at(input, at)):
+            at = at + 1
+        if at < end:
+            if wire.byte_at(input, at) != 44:
+                result.valid = false
+                return result
+            at = at + 1
+    result.valid = result.valid && items > 0
+    return result
+
+func parse_fields(
+    input: borrow wire.Buffer,
+    result: inout Head,
+    http11: Bool,
+    response: Bool,
+    head_method: Bool
+) -> Int:
+    var length: Int = -1
+    var chunked = false
+    var host = false
+    var close = false
+    var keep = false
+    var at = result.first_header
+    var count: Int = 0
+    while at < result.last_header:
+        let field = header_at(input, result, at)
+        if field.next < 0:
+            return INVALID
+        count = count + 1
+        if count > MAX_HEADERS:
+            return LIMIT
+        let name = field.name
+        let value = field.value
+        if equal_fold(input, name, "content-length"):
+            if length >= 0 || chunked:
+                return INVALID
+            length = number(input, value, 2147483647)
+            if length < 0:
+                return length
+        else if equal_fold(input, name, "transfer-encoding"):
+            if !http11 || length >= 0 || chunked:
+                return INVALID
+            if !equal_fold(input, value, "chunked"):
+                return UNSUPPORTED
+            chunked = true
+        else if !response && equal_fold(input, name, "host"):
+            if host || !valid_authority(input, value):
+                return INVALID
+            host = true
+        else if equal_fold(input, name, "connection"):
+            let flags = connection_options(input, value)
+            if !flags.valid:
+                return INVALID
+            close = close || flags.close
+            keep = keep || flags.keep
+        else if !response && equal_fold(input, name, "expect"):
+            if result.expect_continue || !http11 || !equal_fold(input, value, "100-continue"):
+                return UNSUPPORTED
+            result.expect_continue = true
+        at = field.next
+    if !response && http11 && !host:
+        return INVALID
+    result.keep_alive = !close && (http11 || keep)
+    let forbid_length = response && (result.code < 200 || result.code == 204)
+    if forbid_length && (length >= 0 || chunked):
+        return INVALID
+    if response && (head_method || forbid_length || result.code == 304):
+        result.framing = NONE
+    else if chunked:
+        result.framing = CHUNKED
+    else if length >= 0:
+        result.framing = FIXED
+        result.length = length
+    else if response:
+        result.framing = CLOSE_DELIMITED
+        result.keep_alive = false
+    return 0
+
+func version(input: borrow wire.Buffer, start: Int, end: Int) -> Int:
+    if end - start != 8:
+        return INVALID
+    if wire.equals_text(input, start, "HTTP/1.1"):
+        return 11
+    if wire.equals_text(input, start, "HTTP/1.0"):
+        return 10
+    return UNSUPPORTED
+
+// Parse a complete head ending at end. The head may be followed by body or pipeline bytes.
+pub func parse_request(input: borrow wire.Buffer, end: Int) -> Head:
+    if end < 4 || !wire.fits(input, 0, end) || !wire.equals_text(input, end - 4, "\r\n\r\n"):
+        return failed(INVALID)
+    let line = line_end(input, 0, end)
+    if line < 0:
+        return failed(INVALID)
+    var space: Int = 0
+    while space < line && is_token(wire.byte_at(input, space)):
+        space = space + 1
+    if space == 0 || space == line || wire.byte_at(input, space) != 32:
+        return failed(INVALID)
+    let method = Span(start: 0, size: space)
+    let start = space + 1
+    var stop = start
+    var query_at: Int = -1
+    while stop < line && wire.byte_at(input, stop) != 32:
+        if query_at < 0 && wire.byte_at(input, stop) == 63:
+            query_at = stop
+        stop = stop + 1
+    let target = Span(start: start, size: stop - start)
+    if stop == line || !valid_target(input, target, equals(input, method, "OPTIONS")):
+        return failed(INVALID)
+    let protocol = version(input, stop + 1, line)
+    if protocol < 0:
+        return failed(protocol)
+    if protocol != 11:
+        return failed(UNSUPPORTED)
+    var result = failed(0)
+    result.method = method
+    result.path = target
+    if query_at >= 0:
+        result.path = Span(start: start, size: query_at - start)
+        result.query = Span(start: query_at + 1, size: stop - query_at - 1)
+    result.first_header = line + 2
+    result.last_header = end - 2
+    result.end = end
+    result.status = parse_fields(input, result, true, false, false)
+    return result
+
+pub func parse_response(input: borrow wire.Buffer, end: Int, head_method: Bool) -> Head:
+    if end < 4 || !wire.fits(input, 0, end) || !wire.equals_text(input, end - 4, "\r\n\r\n"):
+        return failed(INVALID)
+    let line = line_end(input, 0, end)
+    if line < 13 || wire.byte_at(input, 8) != 32 || wire.byte_at(input, 12) != 32:
+        return failed(INVALID)
+    let protocol = version(input, 0, 8)
+    if protocol < 0:
+        return failed(protocol)
+    let status = Span(start: 9, size: 3)
+    let code = number(input, status, 599)
+    if code < 100:
+        return failed(INVALID)
+    var at: Int = 13
+    while at < line:
+        if !is_field_byte(wire.byte_at(input, at)):
+            return failed(INVALID)
+        at = at + 1
+    var result = failed(0)
+    result.code = code
+    result.first_header = line + 2
+    result.last_header = end - 2
+    result.end = end
+    result.status = parse_fields(input, result, protocol == 11, true, head_method)
+    return result
+
+func skip_space(input: borrow wire.Buffer, start: Int, end: Int) -> Int:
+    var at = start
+    while at < end && whitespace(wire.byte_at(input, at)):
+        at = at + 1
+    return at
+
+func skip_token(input: borrow wire.Buffer, start: Int, end: Int) -> Int:
+    var at = start
+    while at < end && is_token(wire.byte_at(input, at)):
+        at = at + 1
+    return at
+
+func skip_quoted(input: borrow wire.Buffer, start: Int, end: Int) -> Int:
+    var at = start + 1
+    while at < end:
+        let byte = wire.byte_at(input, at)
+        if byte == 34:
+            return at + 1
+        if byte == 92:
+            at = at + 1
+            if at >= end || !is_field_byte(wire.byte_at(input, at)):
+                return INVALID
+        else if !is_field_byte(byte):
+            return INVALID
+        at = at + 1
+    return INVALID
+
+func valid_extensions(input: borrow wire.Buffer, start: Int, end: Int) -> Bool:
+    var at = start
+    while at < end:
+        at = skip_space(input, at, end)
+        if at == end || wire.byte_at(input, at) != 59:
+            return false
+        at = skip_space(input, at + 1, end)
+        let name = skip_token(input, at, end)
+        if name == at:
+            return false
+        at = name
+        let after = skip_space(input, at, end)
+        if after < end && wire.byte_at(input, after) == 61:
+            at = skip_space(input, after + 1, end)
+            if at == end:
+                return false
+            if wire.byte_at(input, at) == 34:
+                at = skip_quoted(input, at, end)
+                if at < 0:
+                    return false
+            else:
+                let value = skip_token(input, at, end)
+                if value == at:
+                    return false
+                at = value
+    return true
+
+// Read a chunk size and validate any extensions. end does not include CRLF.
+pub func chunk_size(input: borrow wire.Buffer, start: Int, end: Int, maximum: Int) -> Int:
+    if maximum < 0 || start < 0 || end <= start || !wire.fits(input, start, end - start):
+        return INVALID
+    var result: Int = 0
+    var at = start
+    while at < end:
+        let digit = hex_digit(wire.byte_at(input, at))
+        if digit < 0:
+            break
+        if digit > maximum || result > (maximum - digit) / 16:
+            return LIMIT
+        result = result * 16 + digit
+        at = at + 1
+    if at == start || !valid_extensions(input, at, end):
+        return INVALID
+    return result
+
+func query_byte(input: borrow wire.Buffer, at: Int, end: Int, form: Bool) -> Int:
+    let byte = wire.byte_at(input, at)
+    if byte == 43 && form:
+        return 32
+    if byte != 37:
+        return byte
+    if end - at < 3:
+        return INVALID
+    let high = hex_digit(wire.byte_at(input, at + 1))
+    let low = hex_digit(wire.byte_at(input, at + 2))
+    if high < 0 || low < 0:
+        return INVALID
+    return high * 16 + low
+
+func decoded_match(input: borrow wire.Buffer, span: Span, key: borrow String, form: Bool) -> Bool:
+    var at = span.start
+    let end = at + span.size
+    for expected in key:
+        if at == end || query_byte(input, at, end, form) != expected as Int:
+            return false
+        if wire.byte_at(input, at) == 37:
+            at = at + 3
+        else:
+            at = at + 1
+    return at == end
+
+func find_query(input: borrow wire.Buffer, query: Span, key: borrow String, form: Bool) -> Span:
+    var at = query.start
+    let end = at + query.size
+    var result = absent()
+    while at < end:
+        let start = at
+        var split: Int = -1
+        while at < end && wire.byte_at(input, at) != 38:
+            if split < 0 && wire.byte_at(input, at) == 61:
+                split = at
+            at = at + 1
+        var stop = at
+        if split >= 0:
+            stop = split
+        let name = Span(start: start, size: stop - start)
+        if decoded_match(input, name, key, form):
+            if result.start >= 0:
+                return Span(start: INVALID, size: 0)
+            var value_start = at
+            if split >= 0:
+                value_start = split + 1
+            result = Span(start: value_start, size: at - value_start)
+        if at < end:
+            at = at + 1
+    return result
+
+// Percent-decode one query parameter. form also maps '+' to space. Reject duplicate keys.
+pub func query_parameter(
+    input: borrow wire.Buffer,
+    head: Head,
+    key: borrow String,
+    form: Bool,
+    output: inout wire.Buffer,
+    start: Int
+) -> Int:
+    if head.status != 0 || key.len == 0:
+        return INVALID
+    let query = head.query
+    if !wire.fits(input, query.start, query.size):
+        return NOT_FOUND
+    let value = find_query(input, query, key, form)
+    if value.start == INVALID:
+        return INVALID
+    if value.start < 0:
+        return NOT_FOUND
+    var at = value.start
+    let end = at + value.size
+    var size: Int = 0
+    while at < end:
+        let byte = query_byte(input, at, end, form)
+        if byte < 0:
+            return INVALID
+        size = size + 1
+        if wire.byte_at(input, at) == 37:
+            at = at + 3
+        else:
+            at = at + 1
+    if !wire.fits(output, start, size):
+        return LIMIT
+    at = value.start
+    var written: Int = 0
+    while at < end:
+        wire.put_byte(output, start + written, query_byte(input, at, end, form) as u8)
+        written = written + 1
+        if wire.byte_at(input, at) == 37:
+            at = at + 3
+        else:
+            at = at + 1
+    return written

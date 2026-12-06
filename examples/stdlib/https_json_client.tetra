@@ -1,0 +1,111 @@
+// Consume the native HTTPS JSON API and verify the database result.
+module examples.stdlib.https_json_client
+
+import examples.stdlib.fixture_io as fixture
+import lib.core.http.session as http
+import lib.core.json.codec as json
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+func health(session: inout http.Session, data: inout wire.Buffer, table: inout wire.Buffer) -> Int
+uses io, link:
+    if http.get(session, "/health", "localhost") != 200:
+        return 10
+    if !http.header_is(session, "content-type", "application/json"):
+        return 11
+    let size = http.read_all(session, data, 0, wire.capacity(data))
+    let document = json.parse(data, 0, size, table)
+    if document.status != 0 || document.count != 3:
+        return 12
+    let ok = json.value_at(table, 2, document.count)
+    if ok.kind != json.TRUE || !http.reusable(session):
+        return 13
+    return 0
+
+func send_item(session: inout http.Session, data: inout wire.Buffer) -> Int
+uses io, link:
+    let payload = "{\"name\":\"O'Reilly \\\"book\\\" \\u2600\"}"
+    wire.put_text(data, 0, payload)
+    let target = "/items?cop%69es=2"
+    if http.begin_request(session, "POST", target, "localhost", -1, true) != 0:
+        return 14
+    if http.add_header(session, "Content-Type", "application/json") != 0:
+        return 15
+    if http.send_head(session) != 0 || http.send_body(session, data, 0, 15) != 0:
+        return 16
+    if http.send_body(session, data, 15, payload.len - 15) != 0 || http.finish_body(session) != 0:
+        return 17
+    if http.receive_response(session) != 200:
+        return 18
+    return 0
+
+func verify(
+    session: inout http.Session,
+    data: inout wire.Buffer,
+    table: inout wire.Buffer,
+    text: inout wire.Buffer,
+    expected: borrow String
+) -> Int
+uses io, link:
+    if !http.header_is(session, "transfer-encoding", "chunked"):
+        return 19
+    let size = http.read_all(session, data, 0, wire.capacity(data))
+    let document = json.parse(data, 0, size, table)
+    if document.status != 0 || document.count != 3:
+        return 20
+    let key = json.value_at(table, 1, document.count)
+    if json.read_string(data, 0, size, key, text, 0) != 4 || !wire.equals_text(text, 0, "item"):
+        return 21
+    let item = json.value_at(table, 2, document.count)
+    let length = json.read_string(data, 0, size, item, text, 0)
+    if length != expected.len || !wire.equals_text(text, 0, expected):
+        return 22
+    return 0
+
+func main() -> Int
+uses io, link:
+    let port = fixture.number("TETRA_TEST_HTTP_PORT\x00")
+    if port <= 0:
+        return 1
+    var data = wire.allocate(4096)
+    defer:
+        wire.close(data)
+    var table = wire.allocate(4096)
+    defer:
+        wire.close(table)
+    var text = wire.allocate(4096)
+    defer:
+        wire.close(text)
+    if data.status != 0 || table.status != 0 || !fixture.ignore_sigpipe(text):
+        return 2
+    var context = tls.client_context("ca.pem\x00")
+    defer:
+        tls.close_context(context)
+    let limits = http.Limits(head_bytes: 8192, body_bytes: 4096, timeout_ms: 4000)
+    var session = http.connect_tls(net.loopback4(port), context, "localhost\x00", limits)
+    defer:
+        http.close(session)
+    if session.status != 0:
+        return 3
+    let first = health(session, data, table)
+    if first != 0:
+        return first
+    let posted = send_item(session, data)
+    if posted != 0:
+        return posted
+    let expected = "O'Reilly \"book\" ☀O'Reilly \"book\" ☀"
+    let checked = verify(session, data, table, text, expected)
+    if checked != 0:
+        return checked
+    let other = "{\"name\":\"live\"}"
+    wire.put_text(data, 0, other)
+    if http.post(session, "/items?copies=3", "localhost", "application/json", data, other.len) !=
+       200:
+        return 23
+    let final = verify(session, data, table, text, "livelivelive")
+    if final != 0:
+        return final
+    if http.disconnect(session) != 0:
+        return 24
+    return 0
