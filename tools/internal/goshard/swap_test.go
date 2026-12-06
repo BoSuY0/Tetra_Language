@@ -61,21 +61,26 @@ func TestSwapInDoesNotStopOrdinaryShard(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name    string
-		soak    bool
-		scoped  bool
-		outcome string
-		calls   int
+		name                      string
+		soak, scoped, development bool
+		outcome                   string
+		calls                     int
 	}{
-		{"ordinary", false, true, "pass", 0},
-		{"machine counters", true, false, "not_measured", 2},
-		{"job counters", true, true, "pass", 0},
+		{"ordinary", false, true, false, "pass", 0},
+		{"machine counters", true, false, false, "not_measured", 2},
+		{"job counters", true, true, false, "pass", 0},
+		{"prebuilt development soak", true, true, true, "pass", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			scope := &testSoakScope{t: t}
+			weight := 1
+			if tc.development {
+				weight = 0
+			}
+			scope := &testSoakScope{t: t, weight: weight}
 			opts := Options{
-				Timeout: time.Minute, Stream: io.Discard,
+				Timeout: time.Minute, Stream: io.Discard, Development: tc.development,
+				Env: envWith(os.Environ(), map[string]string{"TETRA_MEMORY_SOAK_TIER": "light"}),
 				swapState: func() (swapCounters, error) {
 					calls++
 					return swapCounters{In: uint64(calls)}, nil
@@ -85,7 +90,7 @@ func TestSwapInDoesNotStopOrdinaryShard(t *testing.T) {
 				opts.soakExecutor = scope
 			}
 			result := runShard(context.Background(), root, opts,
-				shard{Package: goPackage{ImportPath: "example/" + tc.name, Dir: root},
+				shard{Package: goPackage{ImportPath: "example/" + tc.name, Dir: root}, RSSMiB: 512,
 					Binary: binary, Names: []string{"TestOrdinary"}, Soak: tc.soak})
 			measured := tc.outcome == "pass"
 			if calls != tc.calls || (result.Err == nil) != measured || len(result.Failures) != 0 ||
@@ -101,11 +106,12 @@ func TestSwapInDoesNotStopOrdinaryShard(t *testing.T) {
 type testSoakScope struct {
 	t      *testing.T
 	called bool
+	weight int
 }
 
 func (e *testSoakScope) Run(ctx context.Context, job verifyexec.Job) (verifyexec.Outcome, error) {
 	e.called = true
-	if !job.NoSwap || job.Class != "cold" {
+	if !job.NoSwap || job.Class != "cold" || job.CompilerWeight != e.weight {
 		e.t.Fatalf("soak scope did not request swap isolation: %+v", job)
 	}
 	outcome, err := (verifyexec.Direct{}).Run(ctx, job)

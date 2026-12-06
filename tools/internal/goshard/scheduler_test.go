@@ -92,6 +92,35 @@ func TestDevelopmentPipelineRunsReadyTestsWhileBuildAndBatchAreBusy(t *testing.T
 	}
 }
 
+func TestDevelopmentSoaksCanRunBesideRegularSlots(t *testing.T) {
+	pkg := goPackage{ImportPath: "fixture"}
+	tests := []shard{
+		{Package: pkg, stage: pipelineRun, RSSMiB: 1, Seconds: 2},
+		{Package: pkg, stage: pipelineRun, RSSMiB: 1, Index: 1, Soak: true, Mask: []int{0}},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	soakStarted := make(chan struct{})
+	lanes := laneSet{development: &developmentSlots{builds: 1, tests: 1}}
+	results, err := dispatch(ctx, tests, 2, 0, lanes, 2<<20, fixtureMemory,
+		func(ctx context.Context, job shard) jobResult {
+			result := jobResult{Job: job}
+			if job.Soak {
+				close(soakStarted)
+				return result
+			}
+			select {
+			case <-soakStarted:
+			case <-ctx.Done():
+				result.Err = ctx.Err()
+			}
+			return result
+		}, 0, nil)
+	if err != nil || len(results) != 2 || results[0].Err != nil || results[1].Err != nil {
+		t.Fatalf("soak could not start beside the regular job: %v, %+v", err, results)
+	}
+}
+
 func TestDevelopmentAdmissionUsesCurrentMemoryHeadroom(t *testing.T) {
 	const mib = 1 << 20
 	jobs := []shard{

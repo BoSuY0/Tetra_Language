@@ -47,10 +47,11 @@ type Options struct {
 	LightRSSMiB             int
 	Timeout                 time.Duration
 	TestLog, PerTestCover   bool
-	CacheResults            bool // Reuse Go test results in a standalone development run.
-	Development             bool // Batch and pipeline standalone whole-package tests.
-	TestParallel            int  // Optional per-shard limit for Go's parallel tests.
-	UseSoakScopes           bool // Prefer kernel accounting for standalone soak jobs.
+	CacheResults            bool   // Reuse test results in a standalone development run.
+	ResultCache             string // Optional private directory for a standalone result record.
+	Development             bool   // Batch and pipeline standalone whole-package tests.
+	TestParallel            int    // Optional per-shard limit for Go's parallel tests.
+	UseSoakScopes           bool   // Prefer kernel accounting for standalone soak jobs.
 	Root                    string
 	Context                 context.Context
 	Stream                  io.Writer
@@ -244,6 +245,7 @@ type runResults struct {
 	MaxHeavy      int             `json:"max_heavy"`
 	MaxSlots      int             `json:"max_slots,omitempty"`
 	Outcome       string          `json:"outcome"`
+	Cached        bool            `json:"cached,omitempty"`
 	Packages      []packageResult `json:"packages"`
 	Shards        []shardTiming   `json:"shards,omitempty"`
 	Pipeline      []pipelineStage `json:"pipeline,omitempty"`

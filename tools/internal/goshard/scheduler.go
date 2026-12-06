@@ -388,6 +388,11 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 	var queue []shard
 	loud, pendingBuilds := 0, 0
 	startedPackages := make(map[string]bool)
+	// Soaks have their own CPU masks and RSS reservations. Do not leave
+	// those CPUs idle to reserve regular test slots for other packages.
+	regularTest := func(job shard) bool {
+		return job.stage == pipelineRun && (lanes.development == nil || !job.Soak)
+	}
 	priority := func(job shard) int {
 		if lanes.development == nil {
 			return pipelinePriority(job)
@@ -524,7 +529,7 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 							continue
 						}
 						// Leave capacity for the first jobs of packages still building.
-						if job.stage == pipelineRun && (tests >= limits.tests ||
+						if regularTest(job) && (tests >= limits.tests ||
 							pendingBuilds > 0 && runningTests[job.Package.ImportPath] > 0) {
 							continue
 						}
@@ -567,7 +572,7 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 					queue = append(queue[:i], queue[i+1:]...)
 					used += weight
 					slots += buildNeed(job)
-					if job.stage == pipelineRun {
+					if regularTest(job) {
 						tests++
 						path := job.Package.ImportPath
 						runningTests[path]++
@@ -608,7 +613,7 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 		case result := <-done:
 			running--
 			slots -= buildNeed(result.Job)
-			if result.Job.stage == pipelineRun {
+			if regularTest(result.Job) {
 				tests--
 				runningTests[result.Job.Package.ImportPath]--
 			}

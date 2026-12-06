@@ -576,7 +576,8 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if readSwap == nil {
 		readSwap = readSwapCounters
 	}
-	if job.Soak && opts.Executor == nil && opts.soakExecutor != nil {
+	localSoak := job.Soak && opts.Executor == nil && opts.soakExecutor != nil
+	if localSoak {
 		opts.Executor, opts.Class = opts.soakExecutor, "cold"
 	}
 	var before, after swapCounters
@@ -588,7 +589,11 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	// A soak measures resident memory; pages moved to swap would hide growth.
 	opts.noSwap = job.Soak
 	weight := 1
-	if job.Light {
+	// A prebuilt development soak runs on its reserved CPUs and stays
+	// under the scope's RAM and swap checks. It does not launch a Go build.
+	tier, _ := lookupEnv(shardEnv, "TETRA_MEMORY_SOAK_TIER")
+	lightSoak := localSoak && opts.Development && (tier == "" || tier == "light")
+	if job.Light || lightSoak && !opts.CacheResults {
 		weight = 0
 	}
 	argv := append([]string{"go"}, args...)

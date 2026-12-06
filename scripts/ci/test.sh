@@ -42,7 +42,10 @@ CGO_ENABLED=0 and GOAMD64=v1, the toolchain that runtime object trust accepts:
 - knowledge-graph entrypoint regression tests
 - Go tests for the root, compiler, CLI, and tools modules, sharded by default
 - TETRA_GO_SHARDS=0 selects the unsharded Go tests
-- --fresh runs the tests without the Go result cache; TETRA_TEST_FRESH=1 does the same
+- standalone runs can reuse the last Go shard results when inputs match
+- --fresh runs the tests without the Go result cache and updates saved results
+- TETRA_TEST_FRESH=1 also runs the tests without the Go result cache
+- use --fresh after changing a live service or an ignored test input
 - the cgo refusal tests of ./compiler/tests/memory, with CGO_ENABLED=1
 - Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
   checked against the release validator's required result list
@@ -147,6 +150,7 @@ cleanup_ci_tmp() {
 }
 trap cleanup_ci_tmp EXIT
 caller_gocache="${GOCACHE:-}"
+caller_gotmpdir="${GOTMPDIR:-}"
 export GOCACHE="${GOCACHE:-"$repo_root/.cache/ci-go-build"}"
 export GOTMPDIR="${GOTMPDIR:-"$ci_tmp/go-tmp"}"
 export TMPDIR="${TMPDIR:-"$default_tmpdir"}"
@@ -392,10 +396,29 @@ case "$mode" in
       fi
       shard_flags=(--out "$ci_tmp/go-shard" --development --max-heavy=16 --max-slots=4
         --light-rss-mib=384 --test-parallel=4 --soak-scopes)
+      shard_build_tmp="$GOTMPDIR"
+      if [[ -z "$nested_tool" ]]; then
+        shard_flags+=(--result-cache "$repo_root/.cache/ci-go-shard-results")
+        if [[ -z "$caller_gotmpdir" ]]; then
+          # Only the parent stays fixed. Go creates a private work dir for each build.
+          shard_build_tmp="$default_tmpdir/shard-builds"
+          mkdir -p -m 700 -- "$shard_build_tmp"
+          if [[ -L "$shard_build_tmp" || ! -O "$shard_build_tmp" ]]; then
+            echo "test.sh: shard build scratch directory must be owned by the caller" >&2
+            exit 1
+          fi
+        fi
+      fi
       if [[ "$fresh" == 0 ]]; then
         shard_flags+=(--cache-results)
       fi
-      "$shard_bin" "${shard_flags[@]}" ./... ./compiler/... ./cli/... ./tools/...
+      shard_args=("${shard_flags[@]}" ./... ./compiler/... ./cli/... ./tools/...)
+      if [[ -z "$nested_tool" ]]; then
+        # Interactive and scripted callers can have different shell depths.
+        SHLVL=1 GOTMPDIR="$shard_build_tmp" "$shard_bin" "${shard_args[@]}"
+      else
+        "$shard_bin" "${shard_args[@]}"
+      fi
     fi
     check_cgo_refusal
     cli_ready_dir="${shared_cli_ready%/*}"

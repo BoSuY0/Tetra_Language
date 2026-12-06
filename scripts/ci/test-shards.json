@@ -61,11 +61,11 @@
         "TestAggregateRuntimeRegressionShapesV1": 8
       },
       "light_soaks": {
-        "soak_shards": 2,
+        "soak_shards": 6,
         "soak_cpus_per_shard": 2,
         "seconds": {
-          "TestAggregateRuntimeRegressionShapesV1": 27.65,
-          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 2.37,
+          "TestAggregateRuntimeRegressionShapesV1": 70.7,
+          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 6.9,
           "TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap": 2.36,
           "TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap": 0.84,
           "TestRangePreheaderDropReleaseUnderAnAddressSpaceCap": 1.88,
@@ -78,7 +78,7 @@
           "TestCleanupOnlyReleaseUnderAnAddressSpaceCap": 0.86,
           "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap": 0.83,
           "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 0.82,
-          "TestAggregateReleaseLifecycleV1": 50.37
+          "TestAggregateReleaseLifecycleV1": 94.1
         }
       },
       "quiet_tests": [

@@ -160,6 +160,12 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	if opts.Development && (isolated || opts.Select != "") {
 		return fmt.Errorf("--development requires standalone whole packages without evidence")
 	}
+	if opts.ResultCache != "" &&
+		(isolated || !opts.Development || opts.Select != "" || opts.WriteDurations != "" ||
+			opts.ApproveSkip != nil) {
+		return fmt.Errorf("--result-cache requires standalone development without evidence, " +
+			"duration output, selection, or a skip callback")
+	}
 	if opts.TestParallel < 0 || opts.TestParallel > 0 && opts.ExactMemorySlots > 0 {
 		return fmt.Errorf("--test-parallel cannot change the exact memory layout")
 	}
@@ -223,7 +229,12 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	var binaryDir string
 	var retained []jobResult
 	var exactPlan []shard
+	var resultStore *resultCache
+	var cacheContext context.Context
 	defer func() {
+		if resultStore != nil {
+			defer resultStore.lock.Close()
+		}
 		if capture := opts.exactCapture; capture != nil {
 			ref, err := capture.save(exactPlan, retained)
 			if err != nil {
@@ -251,6 +262,11 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		}
 		if err := writeJSON(filepath.Join(out, "results.json"), results); err != nil {
 			returnErr = errors.Join(returnErr, err)
+		}
+		if returnErr == nil && resultStore != nil && !results.Cached {
+			if err := resultStore.save(cacheContext, results, tests); err != nil {
+				fmt.Fprintf(os.Stderr, "go-shard: result cache not saved: %v\n", err)
+			}
 		}
 	}()
 	if opts.RetainExactMemoryEvidence {
@@ -335,6 +351,13 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if opts.ResultCache != "" {
+		cacheContext = ctx
+		resultStore, err = openResultCache(ctx, root, opts)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "go-shard: result cache unavailable: %v\n", err)
+		}
+	}
 	packages, err := listPackages(ctx, root, patterns, opts)
 	if err != nil {
 		return err
@@ -379,6 +402,21 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+	}
+	if opts.ResultCache != "" {
+		if resultStore != nil {
+			if opts.CacheResults && resultStore.restore(selectedPackages, &results, &tests) {
+				return nil
+			}
+			if err := resultStore.invalidate(); err != nil {
+				fmt.Fprintf(os.Stderr, "go-shard: could not clear the old result: %v\n", err)
+				resultStore.lock.Close()
+				resultStore = nil
+			}
+		}
+		// The checkpoint uses one command path on a miss and on a fresh run.
+		// Never fall back to unaccounted Go cache hits for prebuilt soak binaries.
+		opts.CacheResults = false
 	}
 	// Restore the map after checking that all selected packages were found.
 	if selection != nil {
@@ -685,7 +723,7 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		timing := shardTiming{Package: pkg.ImportPath,
 			Index: item.Job.Index, Seconds: item.Seconds, CPUSeconds: item.CPUSeconds,
 			MemoryPeak: item.MemoryPeak, Light: item.Job.Light}
-		if opts.ExactMemorySlots > 0 {
+		if opts.ExactMemorySlots > 0 || item.Job.Soak && opts.Development {
 			timing.CPUs, timing.Swap = item.Job.Mask, item.Swap
 		}
 		if lane := item.Job.lane; lane != nil {

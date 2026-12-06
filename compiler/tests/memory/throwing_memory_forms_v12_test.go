@@ -362,7 +362,44 @@ func throwingMemoryScratchV12(t *testing.T) string {
 // The catch_none_optional_owner row that this file kept refused now runs
 // natively in TestThrowingOptionalCatchNativeV14.
 
+type throwingMemoryGroupV12 uint8
+
+const (
+	throwingEnumConstructionV12 throwingMemoryGroupV12 = iota + 1
+	throwingEnumReplacementSuccessV12
+	throwingEnumReplacementFailureV12
+	throwingOptionalFormsV12
+	throwingStringFormsV12
+	throwingOwnerFormsV12
+)
+
 func TestThrowingMemoryFormsNativeV12(t *testing.T) {
+	testThrowingMemoryFormsNativeV12(t, throwingEnumConstructionV12)
+}
+
+func TestThrowingMemoryFormsReplacementSuccessNativeV12(t *testing.T) {
+	testThrowingMemoryFormsNativeV12(t, throwingEnumReplacementSuccessV12)
+}
+
+func TestThrowingMemoryFormsReplacementFailureNativeV12(t *testing.T) {
+	testThrowingMemoryFormsNativeV12(t, throwingEnumReplacementFailureV12)
+}
+
+func TestThrowingMemoryFormsOptionalNativeV12(t *testing.T) {
+	testThrowingMemoryFormsNativeV12(t, throwingOptionalFormsV12)
+}
+
+func TestThrowingMemoryFormsStringNativeV12(t *testing.T) {
+	testThrowingMemoryFormsNativeV12(t, throwingStringFormsV12)
+}
+
+func TestThrowingMemoryFormsOwnershipNativeV12(t *testing.T) {
+	testThrowingMemoryFormsNativeV12(t, throwingOwnerFormsV12)
+}
+
+// Keep both iteration counts for a mode in one shard so they can compare peaks.
+func testThrowingMemoryFormsNativeV12(t *testing.T, group throwingMemoryGroupV12) {
+	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native throwing memory evidence requires linux-x64")
 	}
@@ -375,9 +412,11 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 		births func(int) uint64
 	}
 	type familyV12 struct {
-		name   string
-		source func(int, int) string
-		modes  []modeV12
+		name       string
+		source     func(int, int) string
+		modes      []modeV12
+		group      throwingMemoryGroupV12
+		throwGroup throwingMemoryGroupV12
 	}
 	heapModes := func(success, failure int) []modeV12 {
 		return []modeV12{
@@ -391,28 +430,33 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 	}
 	families := []familyV12{
 		{
-			name: "enum_construction",
+			name:  "enum_construction",
+			group: throwingEnumConstructionV12,
 			source: func(iterations, mode int) string {
 				return throwingHeapEnumConstructionV12(iterations, mode != 0)
 			},
 			modes: heapModes(2, 1),
 		},
 		{
-			name: "enum_replacement",
+			name:       "enum_replacement",
+			group:      throwingEnumReplacementSuccessV12,
+			throwGroup: throwingEnumReplacementFailureV12,
 			source: func(iterations, mode int) string {
 				return throwingHeapEnumReplacementV12(iterations, mode != 0)
 			},
 			modes: heapModes(4, 3),
 		},
 		{
-			name: "optional_construction",
+			name:  "optional_construction",
+			group: throwingOptionalFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingHeapOptionalConstructionV12(iterations, mode != 0)
 			},
 			modes: heapModes(2, 1),
 		},
 		{
-			name: "string_nested_generic_birth",
+			name:  "string_nested_generic_birth",
+			group: throwingStringFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingStringGenericBirthV12(iterations, mode != 0)
 			},
@@ -420,6 +464,7 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 		},
 		{
 			name:   "string_optional_generic",
+			group:  throwingOwnerFormsV12,
 			source: throwingStringPackReductionV12,
 			modes: []modeV12{
 				{name: "success", births: func(iterations int) uint64 {
@@ -434,49 +479,66 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 			},
 		},
 		{
-			name: "consume_argument_anchor",
+			name:  "consume_argument_anchor",
+			group: throwingOwnerFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingConsumeArgumentAnchorV12(iterations, mode != 0)
 			},
 			modes: heapModes(1, 0),
 		},
 		{
-			name: "owned_String_catch",
+			name:  "owned_String_catch",
+			group: throwingStringFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingOwnedStringCatchV12(iterations, mode != 0)
 			},
 			modes: heapModes(1, 1),
 		},
 		{
-			name: "optional_String_transport",
+			name:  "optional_String_transport",
+			group: throwingStringFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingOptionalStringTransportV12(iterations, mode != 0)
 			},
 			modes: heapModes(1, 1),
 		},
 		{
-			name: "optional_struct_replacement",
+			name:  "optional_struct_replacement",
+			group: throwingOptionalFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingOptionalReplacementV12(iterations, mode != 0)
 			},
 			modes: heapModes(4, 3),
 		},
 		{
-			name: "nested_direct_owner",
+			name:  "nested_direct_owner",
+			group: throwingOwnerFormsV12,
 			source: func(iterations, mode int) string {
 				return throwingNestedDirectOwnerV12(iterations, mode != 0)
 			},
 			modes: heapModes(3, 2),
 		},
 		{
-			name: "release_bearing_error",
+			name:  "release_bearing_error",
+			group: throwingEnumConstructionV12,
 			source: func(iterations, mode int) string {
 				return throwingReleaseBearingErrorV12(iterations, mode != 0)
 			},
 			modes: heapModes(2, 2),
 		},
 	}
-	scratch := throwingMemoryScratchV12(t)
+	caseDir := func(t *testing.T, _ string) string { return t.TempDir() }
+	if os.Getenv("W3_SESSION") != "" {
+		scratch := throwingMemoryScratchV12(t)
+		caseDir = func(t *testing.T, name string) string {
+			t.Helper()
+			dir, err := os.MkdirTemp(scratch, name+"-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}
+	}
 	rows := 0
 	var totalBirths uint64
 	var maxPeak, maxGrowth int64
@@ -490,6 +552,13 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 	})
 	for _, family := range families {
 		for _, mode := range family.modes {
+			modeGroup := family.group
+			if family.throwGroup != 0 && mode.value != 0 {
+				modeGroup = family.throwGroup
+			}
+			if modeGroup != group {
+				continue
+			}
 			for _, v2 := range []bool{false, true} {
 				// The 1000 and 2000 rows run in either order. The second one
 				// to finish compares the two peaks.
@@ -500,10 +569,7 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 					)
 					t.Run(name, func(t *testing.T) {
 						parallelSoakV13(t)
-						dir, err := os.MkdirTemp(scratch, family.name+"-")
-						if err != nil {
-							t.Fatal(err)
-						}
+						dir := caseDir(t, family.name)
 						input := filepath.Join(dir, "main.tetra")
 						binary := filepath.Join(dir, "program")
 						if err := os.WriteFile(

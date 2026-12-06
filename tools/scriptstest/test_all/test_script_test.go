@@ -648,7 +648,10 @@ exit 0
 		t.Fatalf("sharded target does not cover every workspace module:\n%s", rawLog)
 	}
 	if !strings.Contains(string(rawLog), "--cache-results") {
-		t.Fatalf("default target did not enable the Go result cache:\n%s", rawLog)
+		t.Fatalf("default target did not enable result reuse:\n%s", rawLog)
+	}
+	if !strings.Contains(string(rawLog), "--result-cache ") {
+		t.Fatalf("default target did not set the standalone result cache directory:\n%s", rawLog)
 	}
 
 	const cgoPrefix = "test ./compiler/tests/memory -run ^("
@@ -742,6 +745,9 @@ exit 0
 			strings.Contains(string(got), "--cache-results") ||
 			!strings.Contains(string(got), " :: go-shard --out ") {
 			t.Fatalf("fresh handoff must run shards without rebuilding the CLI:\n%s", got)
+		}
+		if !strings.Contains(string(got), "--result-cache ") {
+			t.Fatalf("fresh run did not set the standalone result cache directory:\n%s", got)
 		}
 		reportDirs, err := filepath.Glob(filepath.Join(root, ".cache", "ci-linux-native", "run-*"))
 		if err != nil {
