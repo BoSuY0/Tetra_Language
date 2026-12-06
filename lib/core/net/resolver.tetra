@@ -51,35 +51,17 @@ func failed(status: Int) -> Addresses:
 pub func empty() -> Addresses:
     return failed(INVALID)
 
-func network_word(bytes: wire.View, offset: Int) -> u32:
-    return wire.view_byte(bytes, offset) as u32 << 24 |
-        wire.view_byte(bytes, offset + 1) as u32 << 16 |
-        wire.view_byte(bytes, offset + 2) as u32 << 8 |
-        wire.view_byte(bytes, offset + 3) as u32
-
 func append(list: inout Addresses, info: AddrInfo, port: Int) -> Bool:
     if info.family != 2 && info.family != 10:
         return true
     let bytes = wire.View(data: info.address, len: info.address_len as Int)
-    if !wire.valid_view(bytes):
-        return false
-    var address = net.ipv4(0u32, port)
-    if info.family == 2 && bytes.len == 16:
-        address = net.ipv4(network_word(bytes, 4), port)
-    else if info.family == 10 && bytes.len == 28:
-        let high = network_word(bytes, 8) as u64 << 32 | network_word(bytes, 12) as u64
-        let low = network_word(bytes, 16) as u64 << 32 | network_word(bytes, 20) as u64
-        unsafe:
-            let scope = info.address.offset(24isize) as *const u32
-            address = net.ipv6(high, low, port, scope.read())
-    else:
-        return false
-    if list.len >= MAX_ADDRESSES:
+    let parsed = net.from_native_address(bytes)
+    if parsed.status != 0 || list.len >= MAX_ADDRESSES:
         return false
     unsafe:
         let size = sizeof(net.SocketAddr) as Int
         let slot = wire.write_ptr(list.items, list.len * size, size) as *mut net.SocketAddr
-        slot.write(address)
+        slot.write(net.with_port(parsed.address, port))
     list.len = list.len + 1
     return true
 

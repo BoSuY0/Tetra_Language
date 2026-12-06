@@ -116,6 +116,43 @@ func TestNativeTCPSockets(t *testing.T) {
 	})
 }
 
+func TestNativeDatagramAndUnixSockets(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("socket fixture uses Linux x86-64 syscalls")
+	}
+	program := build(t, "examples/stdlib/datagram_unix.tetra")
+	t.Run("UDP4", func(t *testing.T) { run(t, program, 0, "4") })
+	t.Run("UDP6", func(t *testing.T) {
+		probe, err := net.ListenPacket("udp6", "[::1]:0")
+		if errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL) {
+			t.Skip("IPv6 loopback is unavailable")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := probe.Close(); err != nil {
+			t.Fatal(err)
+		}
+		run(t, program, 0, "6")
+	})
+	t.Run("Unix", func(t *testing.T) {
+		dir := t.TempDir()
+		existing := filepath.Join(dir, "existing")
+		if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runFrom(t, dir, program, 0, "u")
+		content, err := os.ReadFile(existing)
+		if err != nil || string(content) != "keep" {
+			t.Fatalf("Unix bind changed an existing file: %q, %v", content, err)
+		}
+		info, err := os.Lstat(filepath.Join(dir, "local.sock"))
+		if err != nil || info.Mode()&os.ModeSocket == 0 {
+			t.Fatalf("closing the listener changed its pathname: %v", err)
+		}
+	})
+}
+
 func TestNativeFiles(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("filesystem fixture uses Linux x86-64 syscalls")

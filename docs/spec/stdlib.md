@@ -1657,6 +1657,17 @@ On Linux x86-64, `lib.core.net.socket` adds blocking IPv4 and IPv6 TCP sockets
 with I/O timeouts and close-on-exec descriptors. Call `close` or `close_listener`
 on each handle. TLS and PostgreSQL use separate modules.
 
+In the same module, `udp_bind` binds an IPv4 or IPv6 address. Use
+`udp_local_address` to get the assigned address and port. Use `udp_send_to` and
+`udp_recv_from` to exchange datagrams. The receive result gives both the full
+datagram length and the number of bytes copied. A successful empty datagram has
+length zero. Close the socket with `udp_close`.
+
+`unix_listen` and `unix_connect` take a NUL-terminated socket pathname. Use the
+stream accept, read, write, and close functions on the resulting handles. Bind
+does not replace existing entries. The caller removes the pathname when it no
+longer needs it.
+
 On Linux x86-64, use `lib.core.net.resolver.resolve` in the system link lane to
 resolve a NUL-terminated host with the system resolver. Pass a separate port.
 If the numeric flag is set, the call accepts only IP literals. Use `at` to

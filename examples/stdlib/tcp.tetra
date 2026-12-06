@@ -32,6 +32,36 @@ uses io:
         received = received + count_received
     return wire.equals_text(data, 16, message)
 
+func check_restart(
+    listener: inout net.TcpListener,
+    address: net.SocketAddr,
+    data: inout wire.Buffer
+) -> Int
+uses io:
+    var duplicate = net.tcp_listen(address, 3, 250)
+    defer:
+        net.close_listener(duplicate)
+    if duplicate.status != -98:
+        return 11
+    var client = net.tcp_connect(address, 250)
+    defer:
+        net.close(client)
+    if client.status != 0:
+        return 12
+    var peer = net.accept(listener)
+    defer:
+        net.close(peer)
+    if peer.status != 0 || net.close(peer) != 0 || net.read(client, data, 0, 1) != 0:
+        return 13
+    net.close(client)
+    net.close_listener(listener)
+    var restarted = net.tcp_listen(address, 3, 250)
+    defer:
+        net.close_listener(restarted)
+    if restarted.status != 0:
+        return 14
+    return 0
+
 func main() -> Int
 uses io:
     var data = wire.allocate(32)
@@ -70,4 +100,5 @@ uses io:
         return 9
     if net.close(client) != 0 || net.read(peer, data, 0, 1) != 0:
         return 10
-    return 0
+    net.close(peer)
+    return check_restart(listener, loopback(ipv6, port), data)
