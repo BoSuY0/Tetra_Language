@@ -109,6 +109,9 @@ func linkNativeSharedLibrary(
 			if err := requireNativeHost(target); err != nil {
 				return err
 			}
+			if opt.Linker == "" && hasLLD() {
+				args = append(args, "-fuse-ld=lld")
+			}
 			if opt.NoStdlib {
 				args = append(args, "-nostdlib")
 			}

@@ -131,16 +131,34 @@ if [[ "$fresh" == 1 ]]; then
 fi
 
 mkdir -p -- "$repo_root/.cache"
-ci_tmp="$(mktemp -d "$repo_root/.cache/ci-test-XXXXXXXX")"
+shm_avail_kb=0
+if [[ -d /dev/shm && -w /dev/shm ]] && command -v df >/dev/null 2>&1; then
+  shm_avail_kb="$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')"
+fi
+if [[ "${shm_avail_kb:-0}" -ge 2097152 && "${TETRA_CI_NO_SHM:-0}" != 1 ]]; then
+  ci_tmp="$(mktemp -d "/dev/shm/tetra-ci-test-XXXXXXXX")"
+  default_tmpdir="/dev/shm/tetra-ci-tmp-$(id -u)"
+else
+  ci_tmp="$(mktemp -d "$repo_root/.cache/ci-test-XXXXXXXX")"
+  default_tmpdir="$repo_root/.cache/ci-tmp"
+fi
 cleanup_ci_tmp() {
   rm -rf -- "$ci_tmp"
 }
 trap cleanup_ci_tmp EXIT
+caller_gocache="${GOCACHE:-}"
 export GOCACHE="${GOCACHE:-"$repo_root/.cache/ci-go-build"}"
 export GOTMPDIR="${GOTMPDIR:-"$ci_tmp/go-tmp"}"
-export TMPDIR="${TMPDIR:-"$repo_root/.cache/ci-tmp"}"
+export TMPDIR="${TMPDIR:-"$default_tmpdir"}"
 export GOTELEMETRY=off
 mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$TMPDIR"
+if [[ -z "${GOCACHEPROG:-}" && -z "$caller_gocache" && "${TETRA_GOCACHEPROG:-1}" != 0 ]]; then
+  if gocacheprog_bin="$(command -v tetra-gocacheprog 2>/dev/null)"; then
+    export GOCACHEPROG="$gocacheprog_bin"
+  elif [[ -x "${HOME:-}/.local/bin/tetra-gocacheprog" ]]; then
+    export GOCACHEPROG="$HOME/.local/bin/tetra-gocacheprog"
+  fi
+fi
 
 go_bin_dir="$(go env GOROOT)/bin"
 export PATH="$go_bin_dir:$PATH"

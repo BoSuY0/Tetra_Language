@@ -54,6 +54,16 @@ func streamDevelopment(ctx context.Context, root, out string, opts Options, jobs
 	slots = min(slots, max(1, int(budget/(uint64(rss)<<20))))
 	argv := []string{"go", "test", "-json", "-p=" + strconv.Itoa(slots),
 		"-timeout=" + opts.Timeout.String()}
+	stripBatch := len(jobs) > 0
+	for _, job := range jobs {
+		if !canStripTestSymbols(opts, job.Package) {
+			stripBatch = false
+			break
+		}
+	}
+	if stripBatch {
+		argv = append(argv, "-ldflags=-s -w")
+	}
 	if opts.TestParallel > 0 && !light {
 		argv = append(argv, "-parallel="+strconv.Itoa(opts.TestParallel))
 	}

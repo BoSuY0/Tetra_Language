@@ -185,12 +185,16 @@ func applyLightSoaks(config configFile, durations durationsFile) error {
 }
 
 type goPackage struct {
-	ImportPath   string
-	Dir          string
-	GoFiles      []string
-	CgoFiles     []string
-	TestGoFiles  []string
-	XTestGoFiles []string
+	ImportPath       string
+	Dir              string
+	GoFiles          []string
+	CgoFiles         []string
+	TestGoFiles      []string
+	XTestGoFiles     []string
+	Deps             []string
+	TestImports      []string
+	XTestImports     []string
+	UsesRuntimeTrust bool `json:"-"`
 }
 
 type testResult struct {
