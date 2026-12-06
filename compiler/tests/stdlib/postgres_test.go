@@ -79,6 +79,22 @@ func TestNativePostgresTLS(t *testing.T) {
 	}
 }
 
+func TestNativePostgresPool(t *testing.T) {
+	requireSystemTLS(t)
+	dir := t.TempDir()
+	program := buildTLSFixture(t, dir, "postgres_pool.tetra", true)
+	initdb, initErr := exec.LookPath("initdb")
+	ctl, ctlErr := exec.LookPath("pg_ctl")
+	if initErr != nil || ctlErr != nil || os.Geteuid() == 0 {
+		t.Skip("session reset and transaction rollback require a local PostgreSQL instance")
+	}
+	tlsCertificate(t, dir)
+	password := randomPassword(t)
+	defer clear(password)
+	port := startPostgres(t, dir, initdb, ctl, password)
+	runPostgresFixture(t, program, port, "pool", password)
+}
+
 func randomPassword(t *testing.T) []byte {
 	t.Helper()
 	raw := make([]byte, 24)

@@ -2,15 +2,15 @@
 module examples.stdlib.https_json_server
 
 import examples.stdlib.fixture_io as fixture
-import lib.core.http.encode as enc
+import examples.stdlib.listener_fixture as endpoint
 import lib.core.http.message as msg
 import lib.core.http.session as http
 import lib.core.json.codec as json
 import lib.core.net.socket as net
 import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pgpool
 import lib.core.tls as tls
 import lib.core.wire as wire
-import lib.sys.linux as linux
 
 struct Workspace:
     data: wire.Buffer
@@ -19,31 +19,28 @@ struct Workspace:
     reply: wire.Buffer
     bind: pg.Parameters
 
-func print_port(work: inout wire.Buffer, port: Int) -> Bool
-uses io:
-    let end = enc.unsigned(work, 0, port, 10)
-    if end < 0 || !wire.put_text(work, end, "\n"):
-        return false
-    let text = wire.read_ptr(work, 0, end + 1)
-    return linux.write(1i64, text, (end + 1) as usize) == (end + 1) as i64
-
 func plain_error(session: inout http.Session, code: Int) -> Int
 uses io, link:
     let empty = wire.empty()
     return http.respond(session, code, "", empty, 0, false)
 
-func repeat_result(serial: inout pg.Connection, work: inout Workspace, count: Int) -> Int
+func repeat_result(pool: inout pgpool.Pool, work: inout Workspace, count: Int) -> Int
 uses io, link:
     pg.clear_parameters(work.bind)
     if pg.add_text_bytes(work.bind, work.decoded, 0, count) != 0:
         return -400
     if pg.add_text_bytes(work.bind, work.decoded, 256, 1) != 0:
         return -400
-    let sql = "SELECT repeat($1::text, $2::integer)"
-    if pg.query(serial, sql, work.bind) != 0 || pg.next_row(serial) != 1:
+    let lease = pgpool.checkout(pool)
+    if lease.status != 0:
         return -503
-    let cell = pg.copy_column(serial, 0, work.data, 0)
-    if cell.status != 0 || cell.is_null || pg.next_row(serial) != 0:
+    defer:
+        pgpool.release(pool, lease)
+    let sql = "SELECT repeat($1::text, $2::integer)"
+    if pgpool.query(pool, lease, sql, work.bind) != 0 || pgpool.next_row(pool, lease) != 1:
+        return -503
+    let cell = pgpool.copy_column(pool, lease, 0, work.data, 0)
+    if cell.status != 0 || cell.is_null || pgpool.next_row(pool, lease) != 0:
         return -503
     return cell.length
 
@@ -70,7 +67,7 @@ func parameter(session: borrow http.Session, work: inout Workspace, size: Int) -
         return -1
     return length
 
-func post_item(session: inout http.Session, db: inout pg.Connection, work: inout Workspace) -> Int
+func post_item(session: inout http.Session, db: inout pgpool.Pool, work: inout Workspace) -> Int
 uses io, link:
     if !http.method_is(session, "POST"):
         return plain_error(session, 405)
@@ -103,7 +100,7 @@ uses io, link:
         return -1
     return http.finish_body(session)
 
-func route(session: inout http.Session, db: inout pg.Connection, work: inout Workspace) -> Int
+func route(session: inout http.Session, db: inout pgpool.Pool, work: inout Workspace) -> Int
 uses io, link:
     if http.path_is(session, "/items"):
         return post_item(session, db, work)
@@ -116,7 +113,7 @@ uses io, link:
 func serve(
     listener: borrow net.TcpListener,
     context: borrow tls.Context,
-    db: inout pg.Connection,
+    db: inout pgpool.Pool,
     work: inout Workspace
 ) -> Int
 uses io, link:
@@ -163,14 +160,21 @@ uses io, link:
     let bytes = fixture.read_password(password)
     if bytes <= 0:
         return 2
-    var db_tls = tls.client_context("ca.pem\x00")
-    defer:
-        tls.close_context(db_tls)
+    let db_tls = tls.client_context("ca.pem\x00")
     let storage = pg.Options(endpoint: net.loopback4(pg_port), timeout_ms: 3000, frame_bytes: 65536)
     let secret = wire.read_ptr(password, 0, bytes)
-    var db = pg.open(storage, db_tls, "localhost\x00", "tetra_db_probe", "postgres", secret, bytes)
+    var db = pgpool.open(
+        1,
+        storage,
+        db_tls,
+        "localhost\x00",
+        "tetra_db_probe",
+        "postgres",
+        secret,
+        bytes
+    )
     defer:
-        pg.close(db)
+        pgpool.close(db)
     wire.clear(password, 0, wire.capacity(password))
     if db.status != 0:
         return 3
@@ -200,7 +204,7 @@ uses io, link:
     defer:
         net.close_listener(listener)
     let api_port = net.local_port(listener)
-    if api_port <= 0 || !print_port(work.decoded, api_port):
+    if api_port <= 0 || !endpoint.print_port(work.decoded, api_port):
         return 7
     var served: Int = 0
     while served < clients:

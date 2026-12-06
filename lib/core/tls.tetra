@@ -111,6 +111,10 @@ extern "C":
 pub func closed_stream() -> Stream:
     return failed_stream(INVALID)
 
+pub func closed_context() -> Context:
+    let nil: ptr = 0
+    return Context(handle: nil, server: false, status: INVALID)
+
 func failed_stream(status: Int) -> Stream:
     let nil: ptr = 0
     return Stream(handle: nil, pending: 0, status: status)

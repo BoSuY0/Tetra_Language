@@ -1818,6 +1818,15 @@ does not pool connections. The system link lane requires OpenSSL (`ssl` and
 `crypto`). `examples/stdlib/postgres_tls.tetra` shows the connection and query
 flow, tested against a disposable PostgreSQL cluster.
 
+`lib.core.postgres.pool` opens a bounded set of sessions for one worker or
+serialized callers. `open` takes ownership of the TLS context. The pool retains
+no password. `checkout` returns a lease without waiting. After the caller reads
+the query results, `release` rolls back any open transaction and resets session
+state before sharing the connection. It discards connections with unfinished
+results or failed resets. `replenish` replaces vacant connections for the same
+endpoint, host, role, and database. `close` closes every session and invalidates
+all leases. Do not copy an open pool.
+
 ## Generated Docs Rendering Policy
 
 Generated docs render a source unit by declared module path when the file has a

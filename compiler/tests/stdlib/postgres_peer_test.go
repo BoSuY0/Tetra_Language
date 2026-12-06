@@ -63,6 +63,9 @@ func runPostgresWirePeer(
 		if err := serveRepeat(conn); err != nil {
 			return fmt.Errorf("query %d: %w", i+1, err)
 		}
+		if err := serveDiscard(conn); err != nil {
+			return fmt.Errorf("reset %d: %w", i+1, err)
+		}
 	}
 	return nil
 }
@@ -99,21 +102,17 @@ func pgFrame(dst []byte, kind byte, payload []byte) []byte {
 	return append(dst, payload...)
 }
 
-func serveRepeat(conn net.Conn) error {
+func readExtended(conn net.Conn, sql string) ([]byte, error) {
 	parse, err := readPgBody(conn, 'P')
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if string(parse) != "\x00SELECT repeat($1::text, $2::integer)\x00\x00\x00" {
-		return errors.New("the query must keep SQL separate from its parameters")
+	if string(parse) != "\x00"+sql+"\x00\x00\x00" {
+		return nil, errors.New("the query must keep SQL separate from its parameters")
 	}
 	bind, err := readPgBody(conn, 'B')
 	if err != nil {
-		return err
-	}
-	name, copies, err := boundTexts(bind)
-	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, step := range []struct {
 		kind byte
@@ -121,11 +120,45 @@ func serveRepeat(conn net.Conn) error {
 	}{{'D', "P\x00"}, {'E', "\x00\x00\x00\x00\x00"}, {'S', ""}} {
 		packet, err := readPgBody(conn, step.kind)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if string(packet) != step.data {
-			return fmt.Errorf("unexpected %q frame payload", step.kind)
+			return nil, fmt.Errorf("unexpected %q frame payload", step.kind)
 		}
+	}
+	return bind, nil
+}
+
+func commandFrames() []byte {
+	return pgFrame(pgFrame(nil, '1', nil), '2', nil)
+}
+
+func readyFrames(response []byte, tag string) []byte {
+	response = pgFrame(response, 'C', []byte(tag+"\x00"))
+	return pgFrame(response, 'Z', []byte{'I'})
+}
+
+func serveDiscard(conn net.Conn) error {
+	bind, err := readExtended(conn, "DISCARD ALL")
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(bind, make([]byte, 8)) {
+		return errors.New("expected a session reset with no parameters")
+	}
+	response := pgFrame(commandFrames(), 'n', nil)
+	_, err = conn.Write(readyFrames(response, "DISCARD ALL"))
+	return err
+}
+
+func serveRepeat(conn net.Conn) error {
+	bind, err := readExtended(conn, "SELECT repeat($1::text, $2::integer)")
+	if err != nil {
+		return err
+	}
+	name, copies, err := boundTexts(bind)
+	if err != nil {
+		return err
 	}
 	description := append([]byte{0, 1}, "repeat\x00"...)
 	description = binary.BigEndian.AppendUint32(description, 0)          // Table OID.
@@ -137,12 +170,8 @@ func serveRepeat(conn net.Conn) error {
 	result := strings.Repeat(string(name), int(copies))
 	row := binary.BigEndian.AppendUint32([]byte{0, 1}, uint32(len(result)))
 	row = append(row, result...)
-	response := pgFrame(nil, '1', nil)
-	response = pgFrame(response, '2', nil)
-	response = pgFrame(response, 'T', description)
+	response := pgFrame(commandFrames(), 'T', description)
 	response = pgFrame(response, 'D', row)
-	response = pgFrame(response, 'C', []byte("SELECT 1\x00"))
-	response = pgFrame(response, 'Z', []byte{'I'})
-	_, err = conn.Write(response)
+	_, err = conn.Write(readyFrames(response, "SELECT 1"))
 	return err
 }
