@@ -1,40 +1,38 @@
 # Tetra Language
 
-## Go workspace safety
+## Go workspace and style
 
-- Before a direct Go build, test, run, or generation command outside a repository script, create separate task-unique `GOCACHE` and `GOTMPDIR` directories under the repository root's `.cache/` directory and set both variables. Do not use `/tmp`. Repository scripts own their environment. Remove only directories created by the current task.
-- Run at most 4 `tetra build` or compiler processes at once. Each one can use about 700 MiB of RAM.
+- Before a direct Go command outside a repository script, create separate task-unique `GOCACHE`
+  and `GOTMPDIR` directories under `.cache/` and remove only those directories when done. Do not
+  use `/tmp`. Repository scripts own their environment.
+- Run at most 4 `tetra build` or compiler processes at once (~700 MiB RAM each).
+- Keep lines within 100 characters and run `gofmt` before committing. Rebuild `./tetra` with
+  `bash scripts/dev/bootstrap.sh` only when compiler or CLI Go sources changed.
+- Never run concurrent agents in the same checkout; use a separate `git worktree` from the start
+  for parallel work, and run tasks touching overlapping core packages sequentially.
 
-## Search scope
+## Search and navigation
 
-- Never pass `.cache` or the whole `docs` tree to `rg`, `grep -r`, or `find`. `.cache` holds task caches of over 100 GB, and `docs/contracts/release` holds about 12 GB of versioned snapshots.
-- Name the narrowest directory, such as `docs/spec`. The `.ignore` files hide `.cache` and the `*.vN.json` snapshots under `docs/contracts/release` from `rg`. To read a snapshot, find the latest version with `ls` and pass that one file's path.
-
-## Code intelligence
-
-- Use Graphify for broad project navigation. Use CodeGraph for Go symbols, callers, callees, call paths, impact, and affected-test candidates. For exact Tetra symbols, use `./tetra inspect symbols [PATH...] --format=json`; after compiler or CLI source changes, first rebuild the local CLI with `bash scripts/dev/bootstrap.sh`.
-- Use only current checkout-bound index results. A graph is not an exhaustive inventory or completion proof. Verify decisive claims against current source. Use a canonical manifest or filesystem enumeration for a complete target set.
-- Follow `docs/tooling/knowledge_graph_workflow.md` for the repository entry point, index roles, repair, setup, coverage states, and failure handling. Do not use stale semantic nodes to guide a change.
+- Never pass `.cache` (>100 GB) or the whole `docs` tree (`docs/contracts/release` is ~12 GB) to
+  `rg`, `grep -r`, or `find`. Name the narrowest directory (for example, `docs/spec`); for
+  versioned snapshots, list with `ls` and read only the target file.
+- Default to `rg` in the narrowest directory for local lookups. Use Graphify and CodeGraph
+  optionally for broad project navigation or Go impact analysis (see
+  `docs/tooling/knowledge_graph_workflow.md`), and `./tetra inspect symbols [PATH...] --format=json`
+  for exact Tetra symbols. Always verify decisive claims against current source.
 
 ## Validation
 
-- Run focused checks first. Use `bash scripts/ci/test.sh` for the canonical Go gate. For changes limited to knowledge-graph or repository-context tooling, use `bash scripts/ci/test.sh --knowledge-graph-focused`; add the Go gate only when Go behavior or a cross-cutting acceptance contract can change.
-- Use `bash scripts/ci/test-all.sh --quick` for cross-cutting local changes, `--full` for repository-wide completion claims or current acceptance that requires it, and `--stabilization` only for release or stabilization evidence.
-- For named Go tests, prefer `scripts/ci/verify run <test, file or package>...` over a direct `go test`: it runs them in a sealed copy of the tree with a shared build cache and a 120 s budget, and `scripts/ci/verify show <run> --failures` prints only the failures. A test listed as `skipped (proof: ...)` was proven unchanged since its last recorded pass; add `--fresh` to run it anyway. A passed run may start one background recording of its tests of 45 s or more (`TETRA_VERIFY_FOLLOW_UP=off` stops that). It does not replace the canonical gate.
-- Five packages are slow to run whole. Times from the full Go gate: `compiler/tests/memory` about 45 min, `compiler/tests/semantics` 22 min, `compiler` 17 min, `cli/cmd/tetra` 9 min, and `tools/scriptstest/release_v10` 6 min. Every other package runs whole in about 2.5 minutes or less.
-- For a focused change in a slow package, run one `go test -run '<regex>' -count=1` call that covers the tests you added or changed and the tests that reach what you touched. Find them with `rg` over that package's test files for the functions, flags, and diagnostics in your diff. Leave whole runs of these packages to the canonical Go gate.
-- The two whole-file Unicode conformance tests in `compiler/tests/semantics` (`...BidiCharacterExhaustiveRuntime`, `...LineBreakExhaustiveRuntime`) run only with `TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1`; the range tests beside them are the default sample. Run the whole-file tests before a release, or after a change to Unicode text segmentation.
-- Run a repeat or stress check as one `-count=N` call with N of 20 or less. Do not rerun a test in a shell loop to chase a flake; report the failing output.
-
-## Execution efficiency
-
-- Keep lines within the 100-character style limit on first write and run `gofmt` before commits.
-- Batch routine shell steps (`gofmt`, style checks, focused tests, `git add`/`commit`) into one
-  command instead of separate turns. Rebuild `./tetra` (`scripts/dev/bootstrap.sh`) only when
-  compiler or CLI Go sources changed since the last build.
-- Run `bash scripts/ci/preflight-fast.sh` before any full canonical gate (`scripts/ci/test.sh`,
-  `test-all.sh`) so formatting, style, and fast contract checks fail in seconds. Refresh indexes
-  (`scripts/tools/knowledge_graph.sh`) once after edits stabilize and commit before the final gate.
-- Do not poll long-running gates every minute; wait in 3-5 minute intervals or until completion.
-- Never run concurrent agents in the same checkout. Use a separate `git worktree` from the start
-  for parallel work, and run tasks touching overlapping core packages sequentially.
+- Before any heavy gate, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and
+  fast contract checks fail in seconds. Refresh indexes (`scripts/tools/knowledge_graph.sh`) once
+  after edits stabilize and commit before running the final gate.
+- Canonical Go gate: `bash scripts/ci/test.sh` (sharded by default; add `--fresh` to bypass the
+  Go result cache, or `--knowledge-graph-focused` for graph/context tooling changes). Broader
+  acceptance: `bash scripts/ci/test-all.sh --quick | --full | --stabilization`.
+- For named Go tests, `scripts/ci/verify run <targets>...` runs in a sealed copy with a shared
+  cache (`--fresh` bypasses proof skips; `verify show <run> --failures` prints failures).
+- Five packages are heavy to run whole: `compiler/tests/memory`, `compiler/tests/semantics`,
+  `compiler`, `cli/cmd/tetra`, and `tools/scriptstest/release_v10`. Target them with focused
+  `-run '<regex>'` calls during iteration and leave full runs to the canonical gate.
+- Run repeat or stress checks as one `-count=N` call (`N <= 20`), never in a shell loop; report
+  failing output instead of chasing flakes.
