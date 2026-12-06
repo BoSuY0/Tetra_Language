@@ -106,9 +106,9 @@ func TestP68FinalRXStaticRetainsCurrentProviderOverlapFixtureV3(t *testing.T) {
 	}
 	defer plan.AbortV1()
 	provider := plan.provider
-	const sourceTrimAt = 214018
-	const providerEntryAt = 262192
-	if provider == nil || len(source.Code) != 258055 || len(provider.Code) != 262302 {
+	const sourceTrimAt = 216491
+	const providerEntryAt = 265520
+	if provider == nil || len(source.Code) != 261389 || len(provider.Code) != 265630 {
 		t.Fatal("canonical provider Code geometry changed")
 	}
 	entryCount := 0
@@ -209,7 +209,7 @@ func TestP68FinalRXStaticRetainsCurrentProviderOverlapFixtureV3(t *testing.T) {
 	if tailAt < 0 {
 		t.Fatal("source Code tail is absent from trusted provider")
 	}
-	if lastNew+tailAt != 262168 {
+	if lastNew+tailAt != 265502 {
 		t.Fatalf("source Code tail position changed: %d", lastNew+tailAt)
 	}
 	lastShift := lastNew + tailAt - (len(source.Code) - 16)
@@ -303,7 +303,7 @@ func TestP68FinalRXStaticRetainsCurrentProviderOverlapFixtureV3(t *testing.T) {
 						if at != 89 || field != 90 || inst.Op != x86asm.CALL ||
 							target != sourceTrimAt || newAt != 89 ||
 							actualTarget != sourceTrimAt ||
-							newTarget != 217495 {
+							newTarget != 219968 {
 							t.Fatalf(
 								"unexpected raw PC-relative mismatch at %d: actual=%d expected=%d",
 								at,
@@ -330,7 +330,7 @@ func TestP68FinalRXStaticRetainsCurrentProviderOverlapFixtureV3(t *testing.T) {
 			work = append(work, next)
 		}
 	}
-	if len(seen) != 49524 || fields != 7652 || relocated != 924 || changed != 1 || outOfCode != 0 {
+	if len(seen) != 50051 || fields != 7967 || relocated != 926 || changed != 1 || outOfCode != 0 {
 		t.Fatalf(
 			"source PC-relative inventory changed: instruction=%d fields=%d relocated=%d raw-changed=%d "+
 				"out-of-Code=%d",

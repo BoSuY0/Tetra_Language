@@ -93,6 +93,17 @@ gdb -ex 'break main' -ex run ./app
 Use the internal linker for this build. GDB can show source lines, parameters,
 and locals. The ELF symbol table also lets `perf report` name Tetra functions.
 
+Linux x64 executables use the releasing global allocator by default. Use
+`--allocator=global` to require it. Use `--allocator=arena` only when heap
+allocations may stay live until the process exits. A freestanding build can
+use `--allocator=none` to reject heap allocation.
+
+For scoped allocation, import `lib.core.allocator`. Implement `Allocator`
+to supply a block for a callback. `GlobalAllocator` uses the global heap,
+and `Slab` uses a fixed block size and alignment. Use an `island` block when
+all storage can be released together. See
+[the allocator example](examples/core/memory/allocator.t4).
+
 ---
 
 ## Install

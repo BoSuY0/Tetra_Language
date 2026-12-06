@@ -130,7 +130,7 @@ var taskOwnerIntegratedDigestOffsetsV3 = [...]int{
 	117_767, 117_793, 117_819, 117_845,
 }
 
-var taskOwnerQueryDigestOffsetsV3 = [...]int{3_429, 3_455, 3_481, 3_507}
+var taskOwnerQueryDigestOffsetsV3 = [...]int{3_444, 3_470, 3_496, 3_522}
 
 // BuildTaskOwnerMemoryProviderV3 makes the bounded provider transformation.
 // The four complete integrated-identity literals change, and one named slot

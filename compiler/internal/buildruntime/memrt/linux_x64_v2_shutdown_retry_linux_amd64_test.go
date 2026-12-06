@@ -35,7 +35,7 @@ type shutdownArenaFaultForTest struct {
 func shutdownArenaFaultsForTest() []shutdownArenaFaultForTest {
 	return []shutdownArenaFaultForTest{
 		{"domain", linuxX64MemoryRootDomainArenaOffset, linuxX64MemoryDomainArenaBytes},
-		{"span", linuxX64MemoryRootSpanBlockArenaOffset, linuxX64MemorySpanBlockArenaBytes},
+		{"span", linuxX64MemoryRootSpanBlockArenaOffset, spanHeapArenaBytes},
 		{"page_map", linuxX64MemoryRootPageMapArenaOffset, linuxX64MemoryPageMapArenaBytes},
 		{"direct", linuxX64MemoryRootDirectMetadataOffset, linuxX64MemoryDirectMetadataArenaBytes},
 	}

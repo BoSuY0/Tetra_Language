@@ -18,11 +18,11 @@ func TestKernelNormalStackProviderCandidateV2SourceHashes(t *testing.T) {
 	}{
 		{
 			memrt.BuildLinuxX64V2FullObject,
-			"86d418f3a39d77a5f77fcf730df47404882fed8f44692f456276321a76ad6324",
+			"c58c0dcfc42bb3ef6d7c7f31d5d0d0d2481fae943c3166bb1f3153d16efb5b1a",
 		},
 		{
 			memrt.BuildLinuxX64KernelNormalStackCandidateV1,
-			"11c58a7c15629aac07ebe87dfa130c54b85b933c7371a9baa2b78262d600ab21",
+			"7ee6cda4db6db8b532df50265ae206bfeae38e059a0092518d386f6263b5901f",
 		},
 	} {
 		object, err := source.build()

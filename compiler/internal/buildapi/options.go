@@ -16,6 +16,7 @@ const (
 	MemoryRuntimeAuto MemoryRuntimePolicy = iota
 	MemoryRuntimeLegacy
 	MemoryRuntimeV2
+	MemoryRuntimeNone
 )
 
 type BuildOptions struct {

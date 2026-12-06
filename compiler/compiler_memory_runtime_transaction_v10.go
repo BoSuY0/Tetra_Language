@@ -47,6 +47,14 @@ func buildDefaultMemoryRuntimeV2V10(
 	if choice == nil || choice.RequestedPolicy != "auto" || choice.SelectedRoute != "v2" {
 		return nil, fmt.Errorf("compiler: private default candidate requires the Auto selection")
 	}
+	return buildAutoMemoryRuntimeTransaction(input, output, target, opt, selection, choice)
+}
+
+func buildAutoMemoryRuntimeTransaction(
+	input, output, target string, opt BuildOptions,
+	selection *buildnative.CodegenSelection,
+	choice *MemoryRuntimeSelectionV8,
+) (*BuildStats, error) {
 	dir, err := os.MkdirTemp(filepath.Dir(output), ".tetra-v2-build-")
 	if err != nil {
 		return nil, err
@@ -193,12 +201,12 @@ func (p *memoryDefaultPublicationV10) publish() error {
 	for target, staged := range p.reports {
 		// A refused candidate's phase report is discarded before this function.
 		if target == p.output {
-			return fmt.Errorf("compiler: a report cannot replace the private V2 executable")
+			return fmt.Errorf("compiler: a report cannot replace the private executable")
 		}
 		files[target] = staged
 	}
 	if files[p.output] == "" {
-		return fmt.Errorf("compiler: private V2 executable is absent")
+		return fmt.Errorf("compiler: private executable is absent")
 	}
 	paths := make([]string, 0, len(files))
 	for parent := range p.profileParents {
@@ -216,7 +224,7 @@ func (p *memoryDefaultPublicationV10) publish() error {
 	for target, staged := range files {
 		info, err := os.Lstat(staged)
 		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("compiler: private V2 output is not a regular file: %s", staged)
+			return fmt.Errorf("compiler: private output is not a regular file: %s", staged)
 		}
 		if info, err := os.Lstat(target); err == nil && info.IsDir() {
 			return fmt.Errorf("compiler: output destination is a directory: %s", target)

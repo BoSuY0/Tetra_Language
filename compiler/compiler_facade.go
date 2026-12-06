@@ -427,6 +427,10 @@ func resolveMemoryRuntimePolicyForBuild(opt *BuildOptions) error {
 		}
 	case MemoryRuntimeV2:
 		opt.MemoryRuntimeV2 = true
+	case MemoryRuntimeNone:
+		if opt.MemoryRuntimeV2 {
+			return fmt.Errorf("allocator none conflicts with MemoryRuntimeV2")
+		}
 	default:
 		return fmt.Errorf("invalid memory runtime policy %d", opt.MemoryRuntimePolicy)
 	}

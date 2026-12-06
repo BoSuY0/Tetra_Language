@@ -638,37 +638,10 @@ func emitMaintenanceRequireLoadedNodeCounters(e *x64.Emitter) {
 
 func emitMaintenanceReclaimSpanNode(ctx maintenanceRuntimeEmitterV1) {
 	e := ctx.e
-	e.MovRaxFromRbpDisp(workerMaintenanceLocalSpanBlockTable)
-	e.MovMem64RbpDispRax(workerMaintenanceLocalSpanCursor)
-	e.MovRaxFromRbpDisp(workerMaintenanceLocalSpanBlockCount)
-	e.ShlRaxImm8(linuxX64MemorySpanBlockRecordShift)
-	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalSpanBlockTable)
-	e.AddRaxRdx()
-	e.MovMem64RbpDispRax(workerMaintenanceLocalSpanEnd)
-	loopAt := len(e.Buf)
-	e.MovRaxFromRbpDisp(workerMaintenanceLocalSpanCursor)
-	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalSpanEnd)
-	e.Emit(0x48, 0x39, 0xd0)
-	emptyAt := e.JaeRel32()
-	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalSpanRecord)
-	e.Emit(0x48, 0x39, 0xd0)
-	skipAt := e.JzRel32()
-	e.MovRdiRax()
-	e.MovEaxFromRdiDisp(0)
-	e.TestEaxEax()
-	occupiedAt := e.JnzRel32()
-	patchMemoryRuntimeJump(e, skipAt, len(e.Buf))
-	e.MovRaxFromRbpDisp(workerMaintenanceLocalSpanCursor)
-	e.AddRaxImm32(linuxX64MemorySpanBlockRecordBytes)
-	e.MovMem64RbpDispRax(workerMaintenanceLocalSpanCursor)
-	loopNextAt := e.JmpRel32()
-	patchMemoryRuntimeJump(e, loopNextAt, loopAt)
-
-	patchMemoryRuntimeJump(e, emptyAt, len(e.Buf))
+	occupiedAt := emitSpanOtherBlocksLive(e, workerMaintenanceLocalRoot,
+		workerMaintenanceLocalSpanBlockTable)
 	emitMaintenanceReclaimEmptySpan(ctx)
-	spanReadyAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, occupiedAt, len(e.Buf))
-	patchMemoryRuntimeJump(e, spanReadyAt, len(e.Buf))
 
 	emitMaintenanceCommitLoadedNode(e)
 	emitMaintenanceDebitDomain(e)
@@ -682,6 +655,8 @@ func emitMaintenanceReclaimSpanNode(ctx maintenanceRuntimeEmitterV1) {
 		workerMaintenanceLocalSpanBlockSize,
 		workerMaintenanceLocalSpanClassIndex,
 	)
+	emitReleaseSpanBlockIndex(e, workerMaintenanceLocalRoot,
+		workerMaintenanceLocalSpanBlockTable, workerMaintenanceLocalSpanRecord)
 	e.MovRaxFromRbpDisp(workerMaintenanceLocalSpanRecord)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)

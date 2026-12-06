@@ -105,7 +105,7 @@ const (
 	allocateLocalSpanMetadataCursor
 	allocateLocalSpanMetadataEnd
 	allocateLocalSpanBlockCursor
-	allocateLocalSpanBlockEnd
+	allocateLocalSpanFreeIndex
 	allocateLocalSpanReusePayload
 	allocateLocalRemoteArena
 	allocateLocalRemoteShard
@@ -138,6 +138,8 @@ const (
 	allocateLocalRequestDomainOrdinal
 	// Remote-route scratch owned by the maintenance lane.
 	allocateLocalRemoteAuthority
+	allocateLocalSpanIndexCursor
+	allocateLocalSpanReader
 	allocateFrameBytes = 624
 )
 
@@ -215,6 +217,8 @@ func emitMemoryRuntimeAllocateV2(
 	e.MovMem64RbpDispRdx(allocateLocalDomain)
 	e.MovMem64RbpDispRcx(allocateLocalAuthority)
 	e.MovMem64RbpDispR8(allocateLocalOutput)
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(allocateLocalSpanReader)
 	relocs := []tobj.Reloc{{
 		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
 	}}
@@ -648,8 +652,19 @@ func emitAllocateLockedReturn(
 	e *x64.Emitter,
 	status runtimeabi.MemoryRuntimeV2StatusCode,
 ) {
-	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
+	emitAllocateReleaseAdmission(e)
 	emitAllocateReturn(e, status)
+}
+
+func emitAllocateReleaseAdmission(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(allocateLocalSpanReader)
+	e.TestRaxRax()
+	writer := e.JzRel32()
+	emitReleaseRegistryReader(e, allocateLocalRoot)
+	done := e.JmpRel32()
+	patchMemoryRuntimeJump(e, writer, len(e.Buf))
+	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
+	patchMemoryRuntimeJump(e, done, len(e.Buf))
 }
 
 func emitAllocateLockedOSError(e *x64.Emitter) {

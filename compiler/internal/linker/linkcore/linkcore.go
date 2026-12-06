@@ -1205,16 +1205,16 @@ func isExactMemoryRuntimeV2FullProviderV1(obj *tobj.Object) bool {
 }
 
 const (
-	exactMemoryRuntimeMaintenanceObjectSHA256V1 = "eca9e2ce87b42ceeb17c19991dd97116" +
-		"d3ef83e153debd889c0986cf71f594fc"
-	exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1 = "b1c60874ad76aba9f52b6f09f14e16f1" +
-		"ba08dc067146ba632a07282f3dc3d3b5"
-	exactMemoryRuntimeActorMaintenanceObjectSHA256V1 = "378dbf43cd48e70f850db01321e2153a4" +
-		"ee675311ca0fc789406cf38e911cd50"
-	exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1 = "f3f124ff1e97881e1fc17c3d0e34d4e7" +
-		"83eda5ef3d4a88138cc6c0cc908557c9"
-	exactMemoryRuntimeV2FullObjectSHA256V1 = "86d418f3a39d77a5f77fcf730df47404" +
-		"882fed8f44692f456276321a76ad6324"
+	exactMemoryRuntimeMaintenanceObjectSHA256V1 = "0b446ccb887639d8fb13e5c251a474885" +
+		"1916b6782db038ead41cc599b0de490"
+	exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1 = "a965ad13a13d8c70d248ad3251c8b909" +
+		"6ca7440f62a69312eaeb0f2da997f374"
+	exactMemoryRuntimeActorMaintenanceObjectSHA256V1 = "dbc42794074bce4deb0bed1d1482690c" +
+		"0fab38129183e80efe420473a0dfee7f"
+	exactMemoryRuntimeActorSurfaceMaintenanceObjectSHA256V1 = "b55a2bbfbe9c55b6af7ba697ff58858c" +
+		"5a2d4a3abf7466f387ead4dc6abfe846"
+	exactMemoryRuntimeV2FullObjectSHA256V1 = "c58c0dcfc42bb3ef6d7c7f31d5d0d0d2" +
+		"481fae943c3166bb1f3153d16efb5b1a"
 )
 
 // A digest is 64 hex characters, so an expected value of another length never

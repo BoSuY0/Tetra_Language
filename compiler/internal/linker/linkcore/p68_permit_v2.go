@@ -167,8 +167,8 @@ func validateP68ExactCompanionsV2(query, fullMemory *tobj.Object) error {
 // This pin names the complete canonical TOBJ wire from the deterministic
 // private Memory-query constructor. It is object identity, not source origin,
 // same-image placement, private-root authority or a ready permit.
-const exactP68QueryObjectSHA256V2 = "135beaaa159ed9c9a171268ea09ac55b" +
-	"4ebd5bcdf764815fddff18fa86327984"
+const exactP68QueryObjectSHA256V2 = "96124fb0779d981449558e2d3645308" +
+	"b0faabc107f50af648e72b902e4df0a99"
 
 func isExactP68QueryObjectV2(query *tobj.Object) bool {
 	if query == nil {

@@ -33,20 +33,20 @@ func TestActorChildProviderCandidateSourceWireInventoryV3(t *testing.T) {
 	if got := fmt.Sprintf(
 		"%x",
 		sha256.Sum256(fullWire),
-	); got != "86d418f3a39d77a5f77fcf730df47404882fed8f44692f456276321a76ad6324" {
+	); got != "c58c0dcfc42bb3ef6d7c7f31d5d0d0d2481fae943c3166bb1f3153d16efb5b1a" {
 		t.Fatalf("full Memory source wire changed: %s", got)
 	}
 	if got := fmt.Sprintf(
 		"%x",
 		sha256.Sum256(fragmentWire),
-	); got != "df2235381e17964749d920139fdf14abe884ddb4a8e5f2e3130c3c478fcd4cca" {
+	); got != "e3b38bed3b5b974d09766323c135e7c7e947fe2a214ca0b463bbb215654d0303" {
 		t.Fatalf("Actor child fragment wire changed: %s", got)
 	}
 	counts := map[tobj.RelocKind]int{}
 	for _, reloc := range fragment.Relocs {
 		counts[reloc.Kind]++
 	}
-	if len(fragment.Symbols) != 7 || len(fragment.Code) != 72059 ||
+	if len(fragment.Symbols) != 7 || len(fragment.Code) != 72164 ||
 		len(fragment.Data) != 1280 || fragment.BSSBytes != 536576 ||
 		counts[tobj.RelocCallRel32] != 2 || counts[tobj.RelocDataDisp32] != 14 ||
 		counts[tobj.RelocBSSDisp32] != 16 || len(fragment.Relocs) != 32 {

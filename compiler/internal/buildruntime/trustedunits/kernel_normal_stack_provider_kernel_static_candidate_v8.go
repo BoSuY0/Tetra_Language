@@ -10,8 +10,8 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 )
 
-const kernelNormalStaticV7ProviderWireSHA256V8 = "f7c7dcae25e46539ba55d569cfcb182701227f6dba155d" +
-	"4f26f59f7ec706ef0d"
+const kernelNormalStaticV7ProviderWireSHA256V8 = "f9d270f130c406be70c1be857d579906192e15f4366413" +
+	"8dc3e0c64e5f2eb597"
 
 // BuildRuntimeTrustedKernelNormalStackStaticCandidateV8 combines only the
 // closed V7 KernelCombined trim-CALL correction and the closed V4 normal-stack

@@ -607,28 +607,31 @@ func emitTelemetryAddLocalCounter(
 	subtract bool,
 ) {
 	offset := int32(counter-1) * linuxX64MemoryTelemetryCounterBytes
-	e.MovRaxFromRdiDisp(offset)
 	if valueLocal != 0 {
 		emitWorkerMovRdxFromRbpDisp(e, valueLocal)
 	} else {
 		e.MovEdxImm32(value)
 	}
 	if subtract {
-		e.Emit(0x48, 0x29, 0xd0) // sub rax, rdx
+		e.Emit(0xf0, 0x48, 0x29, 0x97) // lock sub [rdi + disp32], rdx
 	} else {
-		e.AddRaxRdx()
+		e.Emit(0xf0, 0x48, 0x01, 0x97) // lock add [rdi + disp32], rdx
 	}
-	e.MovMem64RdiDispRax(offset)
+	emitWorkerUint32(e, int(offset))
 }
 
 func emitTelemetryUpdatePeak(e *x64.Emitter) {
 	liveOffset := int32(runtimeabi.MemoryTelemetryV4CounterLiveBytes-1) * 8
 	peakOffset := int32(runtimeabi.MemoryTelemetryV4CounterPeakLiveBytes-1) * 8
 	e.MovRaxFromRdiDisp(liveOffset)
-	e.MovRdxFromRdiDisp(peakOffset)
-	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
+	e.MovR8Rax()
+	e.MovRaxFromRdiDisp(peakOffset)
+	retryAt := len(e.Buf)
+	e.Emit(0x49, 0x39, 0xc0) // cmp r8, rax
 	notPeakAt := emitAllocateJbeRel32(e)
-	e.MovMem64RdiDispRax(peakOffset)
+	e.Emit(0xf0, 0x4c, 0x0f, 0xb1, 0x87) // lock cmpxchg [rdi + disp32], r8
+	emitWorkerUint32(e, int(peakOffset))
+	patchMemoryRuntimeJump(e, e.JnzRel32(), retryAt)
 	patchMemoryRuntimeJump(e, notPeakAt, len(e.Buf))
 }
 

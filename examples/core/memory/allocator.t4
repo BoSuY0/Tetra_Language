@@ -1,0 +1,60 @@
+module examples.core.memory.allocator
+
+import lib.core.allocator as allocator
+import lib.core.capability as capability
+
+struct SmallAllocator:
+    slab: allocator.Slab
+
+extension SmallAllocator:
+    func with_block(
+        self: SmallAllocator,
+        layout: raw.Layout,
+        access: cap.mem,
+        use_block: allocator.BlockUse
+    ) -> Int throws raw.AllocateError
+    uses alloc, mem:
+        let slab: allocator.Slab = self.slab
+        return try allocator.with_block(slab, layout, access, use_block)
+
+impl SmallAllocator: allocator.Allocator
+
+func exercise() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    let global: allocator.GlobalAllocator = allocator.global_allocator()
+    let small: SmallAllocator = SmallAllocator(slab: allocator.slab(64, 16))
+    unsafe:
+        let access: cap.mem = capability.mem()
+        let layout = raw.Layout(bytes: 32, alignment: 16)
+        let callback: allocator.BlockUse = round_trip
+        let first: Int = try allocator.with_block(global, layout, access, callback)
+        let second: Int = try allocator.with_block(small, layout, access, callback)
+        return first + second - 64
+
+func round_trip(address: borrow ptr, length: Int, access: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let _stored: UInt8 = core.store_u8(address, length as UInt8, access)
+        let loaded: UInt8 = core.load_u8(address, access)
+        return loaded as Int
+
+func exercise_arena() -> Int
+uses alloc, islands, mem:
+    var result: Int = 1
+    island(128) as arena:
+        var bytes: []u8 = core.island_make_u8(arena, 1)
+        bytes[0] = 42
+        result = bytes[0] - 42
+    return result
+
+func main() -> Int
+uses alloc, capability, islands, mem:
+    if exercise_arena() != 0:
+        return 2
+    return catch exercise():
+    case raw.AllocateError.invalid_layout:
+        3
+    case raw.AllocateError.resource_exhausted:
+        4
+    case raw.AllocateError.os_error(detail):
+        detail

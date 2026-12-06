@@ -204,6 +204,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	legacyMemoryRuntime := fs.Bool(
 		"legacy-memory-runtime", false, "keep the legacy memory runtime",
 	)
+	allocator := fs.String("allocator", "", "allocator: global, arena, or none")
 	optimizationFlags := addBuildOptimizationFlags(fs)
 	var debugInfo bool
 	fs.BoolVar(&debugInfo, "g", false, "include DWARF debug information in a Linux x64 executable")
@@ -300,6 +301,10 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 			stderr, *diagnostics,
 			"build --memory-runtime-v2=true conflicts with --legacy-memory-runtime",
 		)
+		return 2
+	}
+	if err := applyAllocatorChoice(fs, *allocator, &memoryPolicy); err != nil {
+		writeValidationDiagnostic(stderr, *diagnostics, err.Error())
 		return 2
 	}
 	if *artifactsMode != "strict" && *artifactsMode != "auto" {
@@ -647,6 +652,37 @@ func memoryRuntimePolicyForBuildFlags(
 		return compiler.MemoryRuntimeV2, true
 	}
 	return compiler.MemoryRuntimeAuto, true
+}
+
+func applyAllocatorChoice(
+	fs *flag.FlagSet, value string, policy *compiler.MemoryRuntimePolicy,
+) error {
+	var explicit, oldFlag bool
+	fs.Visit(func(option *flag.Flag) {
+		switch option.Name {
+		case "allocator":
+			explicit = true
+		case "memory-runtime-v2", "legacy-memory-runtime":
+			oldFlag = true
+		}
+	})
+	if !explicit {
+		return nil
+	}
+	if oldFlag {
+		return fmt.Errorf("build --allocator conflicts with the memory runtime flags")
+	}
+	switch value {
+	case "global":
+		*policy = compiler.MemoryRuntimeV2
+	case "arena":
+		*policy = compiler.MemoryRuntimeLegacy
+	case "none":
+		*policy = compiler.MemoryRuntimeNone
+	default:
+		return fmt.Errorf("build --allocator must be global, arena, or none")
+	}
+	return nil
 }
 
 func applyMemoryRuntimeV2Option(

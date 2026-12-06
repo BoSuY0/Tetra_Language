@@ -51,7 +51,7 @@ func TestLinuxX64SurfaceMaintenanceObjectHasSealedOwnerClosure(t *testing.T) {
 		t.Fatalf("marshal Surface maintenance object: %v", err)
 	}
 	got := fmt.Sprintf("%x", sha256.Sum256(wire))
-	const want = "b1c60874ad76aba9f52b6f09f14e16f1ba08dc067146ba632a07282f3dc3d3b5"
+	const want = "a965ad13a13d8c70d248ad3251c8b9096ca7440f62a69312eaeb0f2da997f374"
 	if got != want {
 		t.Fatalf("Surface maintenance object sha256 = %s, want %s", got, want)
 	}

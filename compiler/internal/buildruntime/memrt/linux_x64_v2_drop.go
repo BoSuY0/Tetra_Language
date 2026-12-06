@@ -51,6 +51,7 @@ const (
 	dropLocalRemotePreviousTail
 	dropLocalRemoteOwnerTLS
 	dropLocalDomainOperationAcquired
+	dropLocalSpanReader
 	dropFrameBytes = 352
 )
 
@@ -176,14 +177,25 @@ func emitMemoryRuntimeDirectDropV2(
 	e.MovMem64RbpDispRcx(dropLocalAuthority)
 	e.XorEaxEax()
 	e.MovMem64RbpDispRax(dropLocalDomainOperationAcquired)
+	e.MovMem64RbpDispRax(dropLocalSpanReader)
 	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(dropLocalRoot)
 	// The hidden lifecycle control is acquired before the inputs are judged.
 	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, false, false, ctx.relocs)
 	emitDropValidateIdentityPair(ctx)
+	var alreadyAdmitted int
+	if spanEnabled && remoteEnabled {
+		alreadyAdmitted = emitTryDropSpanReader(e)
+	}
+	writerAt := len(e.Buf)
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(dropLocalSpanReader)
 	emitWorkerAcquireRegistryLock(e, dropLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, true, false, nil)
+	if spanEnabled && remoteEnabled {
+		patchMemoryRuntimeJump(e, alreadyAdmitted, len(e.Buf))
+	}
 	emitDropValidateExpectedAuthority(ctx)
 	// A failed close leaves an already-live allocation ACTIVE while its
 	// domain is CLOSING. Both halves of the drop pair must still pin that
@@ -191,7 +203,7 @@ func emitMemoryRuntimeDirectDropV2(
 	emitDropAcquireDomainOperation(ctx, true)
 	emitDropLookupMetadata(ctx)
 	if spanEnabled {
-		emitDropSpanAware(ctx, finish, remoteEnabled)
+		emitDropSpanAware(ctx, finish, remoteEnabled, writerAt)
 	} else {
 		emitDropValidateMetadata(ctx, finish, remoteEnabled)
 		if finish {
@@ -201,6 +213,37 @@ func emitMemoryRuntimeDirectDropV2(
 		}
 	}
 	return rootRelocAt
+}
+
+func emitTryDropSpanReader(e *x64.Emitter) int {
+	e.MovRaxFromRbpDisp(dropLocalDomain)
+	emitDomainMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	e.CmpRaxRdx()
+	childDomain := e.JnzRel32()
+	writerPresent := emitTryRegistryReader(e, dropLocalRoot)
+	emitWorkerLoadRootToRdi(e, dropLocalRoot)
+	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
+	notActive := e.JnzRel32()
+	e.MovEaxImm32(1)
+	e.MovMem64RbpDispRax(dropLocalSpanReader)
+	ready := e.JmpRel32()
+	patchMemoryRuntimeJump(e, notActive, len(e.Buf))
+	emitReleaseRegistryReader(e, dropLocalRoot)
+	patchMemoryRuntimeJump(e, childDomain, len(e.Buf))
+	patchMemoryRuntimeJump(e, writerPresent, len(e.Buf))
+	return ready
+}
+
+func emitDropReleaseAdmission(e *x64.Emitter) {
+	e.MovRaxFromRbpDisp(dropLocalSpanReader)
+	e.TestRaxRax()
+	writer := e.JzRel32()
+	emitReleaseRegistryReader(e, dropLocalRoot)
+	done := e.JmpRel32()
+	patchMemoryRuntimeJump(e, writer, len(e.Buf))
+	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
+	patchMemoryRuntimeJump(e, done, len(e.Buf))
 }
 
 // emitDropValidateExpectedAuthority proves the caller's (expected_domain,
@@ -717,7 +760,7 @@ func emitDropLoadCurrentTLSForTelemetry(ctx memoryRuntimeDropEmitter) {
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
 	emitDropReleaseDomainOperation(ctx)
-	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
+	emitDropReleaseAdmission(e)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, currentFSAt, len(e.Buf))
 	emitDropValidateRemoteCurrent(ctx)

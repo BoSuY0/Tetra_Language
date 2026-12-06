@@ -12,10 +12,10 @@ import (
 // digests. A module name, symbol signature or requirement profile grants no
 // private-root authority. The identity tests bind these values to the builders.
 const (
-	exactIslandConsumerObjectSHA256V2 = "b29cbe1f01b269ed9164f5f71396f226" +
-		"6c96d50624490c0e15540205a1312737"
-	exactIslandBackingObjectSHA256V1 = "0af711aa2d471b6a024d796cbbc8a027" +
-		"9b2f87ec3685b53bcf6c2b0a62f1fa67"
+	exactIslandConsumerObjectSHA256V2 = "87a1a8a9fed554fee042ed8b962dc73d0" +
+		"f37cb45216530508ec233b786663bd2"
+	exactIslandBackingObjectSHA256V1 = "1b49353074ba4b8e9ca276e5f5df6b140" +
+		"9852b58ed15a345efa15589a15cdf37"
 	exactIslandBootstrapObjectSHA256V1 = "b75cfe10dd945ee749e0280e4ac49502" +
 		"c6304dc45fb087bb92ac3b7a9440a2b3"
 )

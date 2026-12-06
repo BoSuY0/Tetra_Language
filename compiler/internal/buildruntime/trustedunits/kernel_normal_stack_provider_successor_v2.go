@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	kernelNormalFullMemoryWireV2 = "86d418f3a39d77a5f77fcf730df47404882fed8f44692f456276321a76ad6324"
-	kernelNormalServiceWireV2    = "11c58a7c15629aac07ebe87dfa130c54b85b933c7371a9baa2b78262d600ab21"
+	kernelNormalFullMemoryWireV2 = "c58c0dcfc42bb3ef6d7c7f31d5d0d0d2481fae943c3166bb1f3153d16efb5b1a"
+	kernelNormalServiceWireV2    = "7ee6cda4db6db8b532df50265ae206bfeae38e059a0092518d386f6263b5901f"
 )
 
 // BuildRuntimeTrustedKernelNormalStackProviderCandidateV2 appends the exact
@@ -35,11 +35,13 @@ func BuildRuntimeTrustedKernelNormalStackProviderCandidateV2(
 	); err != nil {
 		return RuntimeTrustedUnitV1{}, err
 	}
-	if service.Module != "__memrt_kernel_normal_stack_candidate_v1" || len(service.Code) != 6549 ||
+	if service.Module != "__memrt_kernel_normal_stack_candidate_v1" || len(service.Code) != 6579 ||
 		len(service.Data) != runtimeabi.KernelNormalStackCandidateDataBytesV1 ||
 		service.BSSBytes != 536576 || service.BSSAlign != 4096 ||
 		len(service.Relocs) != 10 || len(service.Symbols) != 4 {
-		return RuntimeTrustedUnitV1{}, fmt.Errorf("normal-stack service source sections changed")
+		return RuntimeTrustedUnitV1{}, fmt.Errorf(
+			"normal-stack service source sections changed: code bytes = %d", len(service.Code),
+		)
 	}
 	units, err := BuildRuntimeTrustedUnitsV1(full)
 	if err != nil {

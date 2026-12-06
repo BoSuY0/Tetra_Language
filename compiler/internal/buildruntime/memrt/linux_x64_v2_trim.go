@@ -89,6 +89,8 @@ func emitMemoryRuntimeTrimV2(e *x64.Emitter) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(allocateFrameBytes)
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(allocateLocalSpanReader)
 	relocs := []tobj.Reloc{{
 		Kind: tobj.RelocDataDisp32, At: uint32(emitLinuxX64MemoryRootAddress(e)),
 	}}

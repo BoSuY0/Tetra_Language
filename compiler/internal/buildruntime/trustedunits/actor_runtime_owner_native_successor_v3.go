@@ -61,7 +61,7 @@ func BuildActorTaskMemoryNativeProviderBaseV3(full *tobj.Object) (RuntimeTrusted
 	}
 	const field = 90
 	if len(source.Code) < field+4 || len(object.Code) < field+4 ||
-		!bytes.Equal(source.Code[field-1:field+4], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) ||
+		!bytes.Equal(source.Code[field-1:field+4], []byte{0xe8, 0x4d, 0x4d, 0x03, 0x00}) ||
 		!bytes.Equal(object.Code[field-1:field+4], source.Code[field-1:field+4]) {
 		return RuntimeTrustedUnitV1{}, fmt.Errorf(
 			"Actor native provider v3: exact source trim E8 field changed",

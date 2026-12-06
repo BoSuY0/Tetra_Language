@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	kernelNormalStaticV7WireSHA256V8 = "f7c7dcae25e46539ba55d569cfcb182701227f6dba155d4f26f59f7e" +
-		"c706ef0d"
+	kernelNormalStaticV7WireSHA256V8 = "f9d270f130c406be70c1be857d579906192e15f43664138dc3e0c64e5f2" +
+		"eb597"
 )
 
 func TestKernelNormalStackStaticCandidateV8ExactComposition(t *testing.T) {
@@ -77,7 +77,7 @@ func TestKernelNormalStackStaticCandidateV8ExactComposition(t *testing.T) {
 		t.Fatal("corrected prefix or exact service suffix/metadata changed")
 	}
 	if v8.Object.Code[89] != 0xe8 ||
-		int64(94)+int64(int32(binary.LittleEndian.Uint32(v8.Object.Code[90:94]))) != 233331 {
+		int64(94)+int64(int32(binary.LittleEndian.Uint32(v8.Object.Code[90:94]))) != 235804 {
 		t.Fatal("composed Kernel trim CALL did not reach the corrected target")
 	}
 	for index := range v1 {

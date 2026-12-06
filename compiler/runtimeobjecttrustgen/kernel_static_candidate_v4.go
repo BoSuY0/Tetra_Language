@@ -277,11 +277,11 @@ func validateKernelStaticCandidateV4(
 		if len(original) != len(corrected) || len(original) < 94 ||
 			!bytes.Equal(original[:90], corrected[:90]) ||
 			!bytes.Equal(original[94:], corrected[94:]) ||
-			!bytes.Equal(original[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) ||
-			!bytes.Equal(corrected[89:94], []byte{0xe8, 0x15, 0x8f, 0x03, 0x00}) {
+			!bytes.Equal(original[89:94], []byte{0xe8, 0x4d, 0x4d, 0x03, 0x00}) ||
+			!bytes.Equal(corrected[89:94], []byte{0xe8, 0xbe, 0x98, 0x03, 0x00}) {
 			return fmt.Errorf("kernel static V4: Kernel Code differs outside one trim CALL field")
 		}
-		const trimTarget = 233331
+		const trimTarget = 235804
 		if 94+int(int32(binary.LittleEndian.Uint32(corrected[90:94]))) != trimTarget {
 			return fmt.Errorf("kernel static V4: corrected trim CALL target changed")
 		}

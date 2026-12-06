@@ -84,6 +84,7 @@ const (
 	MemoryRuntimeAuto   = buildapi.MemoryRuntimeAuto
 	MemoryRuntimeLegacy = buildapi.MemoryRuntimeLegacy
 	MemoryRuntimeV2     = buildapi.MemoryRuntimeV2
+	MemoryRuntimeNone   = buildapi.MemoryRuntimeNone
 )
 
 type BuildStats = buildapi.BuildStats

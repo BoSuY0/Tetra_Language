@@ -8,6 +8,7 @@ func emitDropSpanAware(
 	ctx memoryRuntimeDropEmitter,
 	finish bool,
 	remoteEnabled bool,
+	writerAt int,
 ) {
 	e := ctx.e
 	emitDropValidateMetadataPointer(ctx)
@@ -18,6 +19,12 @@ func emitDropSpanAware(
 	emitWorkerUint32(e, int(linuxX64MemoryMetadataKindMask))
 	e.CmpEaxImm32(int32(linuxX64MemoryMetadataKindSpan))
 	spanAt := e.JzRel32()
+	e.MovRaxFromRbpDisp(dropLocalSpanReader)
+	e.TestRaxRax()
+	directWriter := e.JzRel32()
+	emitReleaseRegistryReader(e, dropLocalRoot)
+	patchMemoryRuntimeJump(e, e.JmpRel32(), writerAt)
+	patchMemoryRuntimeJump(e, directWriter, len(e.Buf))
 	emitDropValidateMetadata(ctx, finish, remoteEnabled)
 	if finish {
 		if remoteEnabled {
@@ -29,6 +36,8 @@ func emitDropSpanAware(
 	}
 	patchMemoryRuntimeJump(e, spanAt, len(e.Buf))
 	emitDropValidateSpan(ctx, finish, remoteEnabled)
+	emitDropLoadCurrentTLSForTelemetry(ctx)
+	emitDropSpanRequireOwnerForReader(ctx, finish, writerAt)
 	if finish {
 		if remoteEnabled {
 			emitDropMaybeRemote(ctx, true)
@@ -37,6 +46,29 @@ func emitDropSpanAware(
 	} else {
 		emitDropBeginSpan(ctx, remoteEnabled)
 	}
+}
+
+func emitDropSpanRequireOwnerForReader(ctx memoryRuntimeDropEmitter, finish bool, writerAt int) {
+	e := ctx.e
+	e.MovRaxFromRbpDisp(dropLocalSpanReader)
+	e.TestRaxRax()
+	writer := e.JzRel32()
+	emitDropLoadMetadataOwnerRoute(ctx)
+	e.MovRaxFromRbpDisp(dropLocalCurrentTLS)
+	emitRemoteMovRaxFromRaxDisp(e, linuxX64MemoryWorkerOwnerRouteHandleOffset)
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalOwnerRouteHandle)
+	e.CmpRaxRdx()
+	foreign := e.JnzRel32()
+	owner := e.JmpRel32()
+	if finish {
+		patchMemoryRuntimeJump(e, owner, len(e.Buf))
+		owner = emitSpanOtherBlocksLive(e, dropLocalRoot, dropLocalSpanBlockTable)
+	}
+	patchMemoryRuntimeJump(e, foreign, len(e.Buf))
+	emitReleaseRegistryReader(e, dropLocalRoot)
+	patchMemoryRuntimeJump(e, e.JmpRel32(), writerAt)
+	patchMemoryRuntimeJump(e, owner, len(e.Buf))
+	patchMemoryRuntimeJump(e, writer, len(e.Buf))
 }
 
 func emitDropValidateSpan(
@@ -291,7 +323,6 @@ func emitDropValidateSpanTokenAndState(
 
 func emitDropBeginSpan(ctx memoryRuntimeDropEmitter, remoteEnabled bool) {
 	e := ctx.e
-	emitDropLoadCurrentTLSForTelemetry(ctx)
 	emitDropSelectSpanCacheClass(ctx)
 	if remoteEnabled {
 		emitDropBeginRemoteOrContinue(ctx, true)
@@ -305,30 +336,16 @@ func emitDropBeginSpan(ctx memoryRuntimeDropEmitter, remoteEnabled bool) {
 	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateDropping))
 	e.MovMem64RdiDispRax(0)
 	emitDropReleaseDomainOperation(ctx)
-	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
+	emitDropReleaseAdmission(e)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
 func emitDropFinishSpan(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e := ctx.e
-	emitDropLoadCurrentTLSForTelemetry(ctx)
 	emitDropSelectSpanCacheClass(ctx)
-	// Scan every other block state before decommit so freeing one local
-	// block can never revoke resident pages that still contain a live
-	// neighbor.
-	occupied := emitSpanOtherRecordsOccupiedScan(
-		e,
-		dropLocalSpanBlockTable,
-		dropLocalSpanBlockRecord,
-		dropLocalSpanBlockCount,
-	)
+	occupied := emitSpanOtherBlocksLive(e, dropLocalRoot, dropLocalSpanBlockTable)
 	emitDropDecommitEmptySpan(ctx, cacheEnabled)
-	committedAt := e.JmpRel32()
-	occupiedAt := len(e.Buf)
-	for _, jump := range occupied {
-		patchMemoryRuntimeJump(e, jump, occupiedAt)
-	}
-	patchMemoryRuntimeJump(e, committedAt, occupiedAt)
+	patchMemoryRuntimeJump(e, occupied, len(e.Buf))
 	emitDropFreeSpanBlockAndReturn(ctx)
 }
 
@@ -378,6 +395,7 @@ func emitDropDecommitEmptySpan(
 func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	e := ctx.e
 	emitDropDebitCurrentDomain(ctx, true)
+	emitReleaseSpanBlockIndex(e, dropLocalRoot, dropLocalSpanBlockTable, dropLocalSpanBlockRecord)
 	e.MovRaxFromRbpDisp(dropLocalSpanBlockRecord)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)
@@ -402,6 +420,6 @@ func emitDropFreeSpanBlockAndReturn(ctx memoryRuntimeDropEmitter) {
 	emitDropDebitOwnerLive(ctx)
 	emitTelemetrySpanDropComplete(e)
 	emitDropReleaseDomainOperation(ctx)
-	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
+	emitDropReleaseAdmission(e)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }

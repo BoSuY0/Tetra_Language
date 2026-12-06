@@ -92,6 +92,30 @@ func TestMemoryRuntimeDefaultSelectionV8(t *testing.T) {
 	}
 }
 
+func TestMemoryRuntimeDefaultSelectionV8RefusesImplicitLegacyHeap(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
+	source := `func bytes_for(count: Int) -> []u8 uses alloc, mem:
+    return core.make_u8(count)
+
+func main() -> Int uses alloc, mem:
+    let bytes: []u8 = bytes_for(16)
+    return bytes[0]
+`
+	if err := os.WriteFile(input, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	options := compiler.BuildOptions{OwnedAllocDropLowering: true}
+	_, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", options)
+	if err == nil || !strings.Contains(err.Error(), "select --allocator=arena") {
+		t.Fatalf("implicit legacy heap refusal: %v", err)
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatalf("allocator refusal published output: %v", err)
+	}
+}
+
 func TestMemoryRuntimeDefaultSelectionV8ForcedRefusal(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

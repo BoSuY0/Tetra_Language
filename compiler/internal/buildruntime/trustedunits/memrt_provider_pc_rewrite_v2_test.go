@@ -48,8 +48,8 @@ func TestStandaloneStaticV2RemapsOnlyCanonicalTrimBridge(t *testing.T) {
 		!bytes.Equal(before[94:], after[94:]) {
 		t.Fatal("standalone successor changed Code outside the trim CALL displacement")
 	}
-	if !bytes.Equal(before[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) ||
-		!bytes.Equal(after[89:94], []byte{0xe8, 0x39, 0x51, 0x03, 0x00}) {
+	if !bytes.Equal(before[89:94], []byte{0xe8, 0x4d, 0x4d, 0x03, 0x00}) ||
+		!bytes.Equal(after[89:94], []byte{0xe8, 0xe2, 0x5a, 0x03, 0x00}) {
 		t.Fatalf("trim CALL bytes changed: before=%x after=%x", before[89:94], after[89:94])
 	}
 	var target int = -1
@@ -59,7 +59,7 @@ func TestStandaloneStaticV2RemapsOnlyCanonicalTrimBridge(t *testing.T) {
 		}
 	}
 	decoded := 94 + int(int32(binary.LittleEndian.Uint32(after[90:94])))
-	if target != 217495 || decoded != target {
+	if target != 219968 || decoded != target {
 		t.Fatalf("trim CALL target=%d, symbol=%d", decoded, target)
 	}
 	oldAgain, err := trustedunits.BuildRuntimeTrustedUnitsV1(provider)

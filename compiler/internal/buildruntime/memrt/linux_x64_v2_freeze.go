@@ -504,7 +504,7 @@ func freezePlanEntrySources() []freezePlanEntrySource {
 		{
 			stage:          linuxX64MemoryTeardownStageSpanBlockArena,
 			pointerOffset:  linuxX64MemoryRootSpanBlockArenaOffset,
-			length:         linuxX64MemorySpanBlockArenaBytes,
+			length:         spanHeapArenaBytes,
 			generation:     -1,
 			digestFromRoot: true,
 			identity0:      linuxX64MemoryRootSpanIssuedOffset,

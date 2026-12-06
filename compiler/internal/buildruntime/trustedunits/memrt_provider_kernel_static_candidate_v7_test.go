@@ -50,7 +50,7 @@ func TestKernelStaticCandidateV7RemapsOnlyOriginalTrimBridge(t *testing.T) {
 		}
 	}
 	before, after := oldUnits[1].Object, newUnits[1].Object
-	if len(before.Code) != 278142 || len(newUnits[1].Sites) != 73 {
+	if len(before.Code) != 281470 || len(newUnits[1].Sites) != 73 {
 		t.Fatal("frozen KernelCombined Code or privileged-site inventory changed")
 	}
 	if len(before.Code) != len(after.Code) || !bytes.Equal(before.Code[:90], after.Code[:90]) ||
@@ -67,7 +67,7 @@ func TestKernelStaticCandidateV7RemapsOnlyOriginalTrimBridge(t *testing.T) {
 		oldUnits[1].FreezeHelperCodeOffset != newUnits[1].FreezeHelperCodeOffset {
 		t.Fatal("Kernel provider sections, sites, or closed targets changed")
 	}
-	if !bytes.Equal(before.Code[89:94], []byte{0xe8, 0xa4, 0x43, 0x03, 0x00}) {
+	if !bytes.Equal(before.Code[89:94], []byte{0xe8, 0x4d, 0x4d, 0x03, 0x00}) {
 		t.Fatalf("original trim CALL changed: %x", before.Code[89:94])
 	}
 	var target, count int
@@ -79,12 +79,12 @@ func TestKernelStaticCandidateV7RemapsOnlyOriginalTrimBridge(t *testing.T) {
 	}
 	decoded := 94 + int(int32(binary.LittleEndian.Uint32(after.Code[90:94])))
 	t.Logf(
-		"original trim target=214018 corrected Kernel target=%d corrected CALL=%x",
+		"original trim target=216491 corrected Kernel target=%d corrected CALL=%x",
 		decoded,
 		after.Code[89:94],
 	)
 	if count != 1 || decoded != target || decoded != kernelStaticTrimPlacedV7 ||
-		!bytes.Equal(after.Code[89:94], []byte{0xe8, 0x15, 0x8f, 0x03, 0x00}) {
+		!bytes.Equal(after.Code[89:94], []byte{0xe8, 0xbe, 0x98, 0x03, 0x00}) {
 		t.Fatalf("corrected trim CALL target=%d symbol=%d count=%d", decoded, target, count)
 	}
 	providerAgain, err := tobj.MarshalObject(provider)

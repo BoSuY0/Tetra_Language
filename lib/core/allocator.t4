@@ -1,0 +1,89 @@
+module lib.core.allocator
+
+// Use island(capacity) to scope an Arena and its allocations.
+// The compiler prevents an island slice from escaping that scope.
+pub typealias Arena = island
+// An allocator owns the block through the call to use_block.
+// The callback borrows the address for the duration of the call.
+pub typealias BlockUse = fn(borrow ptr, Int, cap.mem) -> Int uses mem
+
+pub struct GlobalAllocator:
+    enabled: bool
+
+pub struct Slab:
+    block_bytes: Int
+    alignment: Int
+
+pub protocol Allocator:
+    func with_block(
+        self: Self,
+        layout: raw.Layout,
+        access: cap.mem,
+        use_block: BlockUse
+    ) -> Int throws raw.AllocateError
+    uses alloc, mem
+
+extension GlobalAllocator:
+    func with_block(
+        self: GlobalAllocator,
+        layout: raw.Layout,
+        access: cap.mem,
+        use_block: BlockUse
+    ) -> Int throws raw.AllocateError
+    uses alloc, mem:
+        if !self.enabled:
+            throw raw.AllocateError.invalid_layout
+        return try run_block(layout, layout.bytes, access, use_block)
+
+extension Slab:
+    func with_block(
+        self: Slab,
+        layout: raw.Layout,
+        access: cap.mem,
+        use_block: BlockUse
+    ) -> Int throws raw.AllocateError
+    uses alloc, mem:
+        if self.block_bytes > 32768 || self.alignment > 16:
+            throw raw.AllocateError.invalid_layout
+        if layout.bytes <= 0 || layout.bytes > self.block_bytes:
+            throw raw.AllocateError.invalid_layout
+        if layout.alignment <= 0 || layout.alignment > self.alignment:
+            throw raw.AllocateError.invalid_layout
+        if layout.alignment & layout.alignment - 1 != 0:
+            throw raw.AllocateError.invalid_layout
+        let block = raw.Layout(bytes: self.block_bytes, alignment: self.alignment)
+        return try run_block(block, layout.bytes, access, use_block)
+
+impl GlobalAllocator: Allocator
+
+impl Slab: Allocator
+
+func run_block(
+    layout: raw.Layout,
+    length: Int,
+    access: cap.mem,
+    use_block: BlockUse
+) -> Int throws raw.AllocateError
+uses alloc, mem:
+    unsafe:
+        let owner: raw.Allocator = core.memrt_allocator(access)
+        let allocation: raw.Allocation = try core.allocate_raw(layout, owner, access)
+        let address: ptr = core.borrow_raw(allocation)
+        let result: Int = use_block(address, length, access)
+        drop(allocation)
+        return result
+
+pub func global_allocator() -> GlobalAllocator:
+    return GlobalAllocator(enabled: true)
+
+pub func slab(block_bytes: Int, alignment: Int) -> Slab:
+    return Slab(block_bytes: block_bytes, alignment: alignment)
+
+pub func with_block<A: Allocator>(
+    allocator: A,
+    layout: raw.Layout,
+    access: cap.mem,
+    use_block: BlockUse
+) -> Int throws raw.AllocateError
+uses alloc, mem:
+    return try A.with_block(allocator, layout, access, use_block)

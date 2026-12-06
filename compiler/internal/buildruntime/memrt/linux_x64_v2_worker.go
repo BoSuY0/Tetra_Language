@@ -664,14 +664,39 @@ func emitWorkerAcquireRegistryLock(e *x64.Emitter, rootLocal int32) {
 	emitWorkerLoadRootToRdi(e, rootLocal)
 	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
 	retryAt := len(e.Buf)
-	e.XorEaxEax()
+	e.MovEaxFromRdiDisp(0)
+	e.Emit(0xa9, 0xfd, 0xff, 0xff, 0xff) // test eax, ~2: writer held or readers active
+	busyAt := e.JnzRel32()
 	e.MovR8dImm32(1)
 	e.LockCmpxchgMem32RdiPtrR8d()
 	acquiredAt := e.JzRel32()
-	e.Emit(0xf3, 0x90) // pause
+	patchMemoryRuntimeJump(e, busyAt, len(e.Buf))
+	e.Emit(0xf0, 0x83, 0x0f, 2) // lock or dword [rdi], 2: stop admitting readers
+	e.Emit(0xf3, 0x90)          // pause
 	retryJumpAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
 	patchMemoryRuntimeJump(e, acquiredAt, len(e.Buf))
+}
+
+// A reader can touch its worker's existing spans while the registry stays
+// mapped and immutable. A structural writer closes admission before it waits.
+func emitTryRegistryReader(e *x64.Emitter, rootLocal int32) int {
+	emitWorkerLoadRootToRdi(e, rootLocal)
+	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
+	retryAt := len(e.Buf)
+	e.MovEaxFromRdiDisp(0)
+	e.Emit(0xa9, 3, 0, 0, 0) // test eax, 3: writer held or waiting
+	closedAt := e.JnzRel32()
+	e.Emit(0x44, 0x8d, 0x40, 4) // lea r8d, [rax + 4]: one more reader
+	e.LockCmpxchgMem32RdiPtrR8d()
+	patchMemoryRuntimeJump(e, e.JnzRel32(), retryAt)
+	return closedAt
+}
+
+func emitReleaseRegistryReader(e *x64.Emitter, rootLocal int32) {
+	emitWorkerLoadRootToRdi(e, rootLocal)
+	e.AddRdiImm32(linuxX64MemoryRootWorkerRegistryLockOffset)
+	e.Emit(0xf0, 0x83, 0x2f, 4) // lock sub dword [rdi], 4
 }
 
 func emitWorkerReleaseRegistryLock(e *x64.Emitter, rootLocal int32) {

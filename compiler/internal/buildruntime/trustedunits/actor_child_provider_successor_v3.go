@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	actorChildFullMemoryWireSHA256V3 = "86d418f3a39d77a5f77fcf730df47404882fed8f44692f456276321a76ad" +
-		"6324"
-	actorChildFragmentWireSHA256V3 = "df2235381e17964749d920139fdf14abe884ddb4a8e5f2e3130c3c478fcd4cca"
+	actorChildFullMemoryWireSHA256V3 = "c58c0dcfc42bb3ef6d7c7f31d5d0d0d2481fae943c3166bb1f3153d16efb" +
+		"5b1a"
+	actorChildFragmentWireSHA256V3 = "e3b38bed3b5b974d09766323c135e7c7e947fe2a214ca0b463bbb215654d0303"
 	actorChildSHA256SymbolV3       = "__tetra_memrt_sha256_v1"
 	actorChildFragmentModuleV3     = "__memrt_actor_child_external_v1"
 )

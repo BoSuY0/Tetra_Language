@@ -25,6 +25,8 @@ func TestBuildCommandMemoryRuntimeDefaultSelectionV8(t *testing.T) {
 	}{
 		{name: "auto", policy: "auto", route: "v2"},
 		{name: "v2", policy: "v2", route: "v2", flags: []string{"--memory-runtime-v2"}},
+		{name: "global", policy: "v2", route: "v2", flags: []string{"--allocator=global"}},
+		{name: "arena", policy: "legacy", route: "legacy", flags: []string{"--allocator=arena"}},
 		{
 			name: "legacy", policy: "legacy", route: "legacy",
 			flags: []string{"--legacy-memory-runtime"},
@@ -67,6 +69,51 @@ func TestBuildCommandMemoryRuntimeDefaultSelectionV8(t *testing.T) {
 				t.Fatalf("native result: %v, output %q", err, result)
 			}
 		})
+	}
+}
+
+func TestBuildCommandAllocatorRejectsNoneForHostedTarget(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
+	if err := os.WriteFile(input, []byte("func main() -> Int:\n    return 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{
+		"build", "--target=linux-x64", "--allocator=none", "-o", output, input,
+	}, &stdout, &stderr)
+	want := []byte("allocator none requires a freestanding build")
+	if code == 0 || !bytes.Contains(stderr.Bytes(), want) {
+		t.Fatalf("hosted build exit=%d stdout=%q stderr=%q", code, &stdout, &stderr)
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatalf("allocator refusal published output: %v", err)
+	}
+}
+
+func TestBuildCommandAllocatorProtocolRunsNative(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native Linux x64 allocation")
+	}
+	root, err := findRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(root, "examples", "core", "memory", "allocator.t4")
+	output := filepath.Join(t.TempDir(), "program")
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{
+		"build", "--target=linux-x64", "--allocator=global", "-o", output, input,
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("build exit=%d stdout=%q stderr=%q", code, &stdout, &stderr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if result, err := exec.CommandContext(ctx, output).CombinedOutput(); err != nil {
+		t.Fatalf("native result: %v, output %q", err, result)
 	}
 }
 

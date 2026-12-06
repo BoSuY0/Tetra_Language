@@ -46,21 +46,13 @@ func TestMemoryRuntimeDefaultSelectionV10LateRefusalPublication(t *testing.T) {
 				t.Fatalf("fallback diagnostic = %v", err)
 			}
 			moves := readDefaultPublicationEventsV10(t, fd)
-			// RAM enforcement occurs after linking and report construction. Only
-			// the fresh previous-default build may publish here; V2 stays private.
+			// Both routes stay private until RAM enforcement accepts the output.
 			for _, name := range []string{
 				"program", "program.memory.json", "program.compiler-profile.json",
 			} {
-				if moves[name] > 1 {
-					t.Fatalf("failed V2 candidate published %s: %v", name, moves)
+				if moves[name] != 0 {
+					t.Fatalf("refused build published %s: %v", name, moves)
 				}
-			}
-			if moves["program"] != 1 {
-				t.Fatalf("previous-default output publication missing: %v", moves)
-			}
-			if options.EmitMemoryReport && moves["program.memory.json"] != 1 ||
-				options.EmitCompilerPhaseReport && moves["program.compiler-profile.json"] != 1 {
-				t.Fatalf("previous-default report publication missing: %v", moves)
 			}
 			private, err := filepath.Glob(filepath.Join(dir, ".tetra-v2-*"))
 			if err != nil || len(private) != 0 {

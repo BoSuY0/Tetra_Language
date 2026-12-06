@@ -2,11 +2,13 @@ package compiler
 
 import (
 	"errors"
+	"fmt"
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/internal/ramcontract"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -14,7 +16,7 @@ type MemoryRuntimeSelectionV8 = buildapi.MemoryRuntimeSelectionV8
 
 // The single-route builder retains every existing admission and trust check.
 // Auto completes one private V2 candidate and publishes only its success.
-// A refusal starts a fresh previous-default transaction.
+// A refusal permits another code generation route only if it needs no legacy heap.
 func buildFileWithStatsOptAndCodegenSelection(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
@@ -48,8 +50,23 @@ func (compilerOperation) buildFile(
 		SelectedRoute:   "unchanged-target",
 	}
 	tgt, targetErr := ctarget.Parse(target)
+	freestanding := opt.Freestanding || targetErr == nil && tgt.OS == ctarget.OSFreestanding
+	if opt.MemoryRuntimePolicy == MemoryRuntimeNone && !freestanding && targetErr == nil {
+		return nil, fmt.Errorf("allocator none requires a freestanding build")
+	}
+	if opt.MemoryRuntimePolicy == MemoryRuntimeNone {
+		opt.FailIfHeap = true
+	}
+	if freestanding {
+		if opt.MemoryRuntimePolicy == MemoryRuntimeV2 {
+			return nil, fmt.Errorf("the global allocator is unavailable in a freestanding build")
+		}
+		choice.SelectedRoute = "none"
+	}
+	var candidateError error
+	checkImplicitHeap := !opt.FailIfHeap
 	if targetErr == nil && tgt.Triple == "linux-x64" && opt.Emit == EmitExe &&
-		!opt.InterfaceOnly {
+		!opt.InterfaceOnly && !freestanding {
 		switch opt.MemoryRuntimePolicy {
 		case MemoryRuntimeV2:
 			choice.SelectedRoute = "v2"
@@ -75,18 +92,33 @@ func (compilerOperation) buildFile(
 			}
 			choice.SelectedRoute = "previous-default"
 			choice.V2Refusal = err.Error()
+			candidateError = err
+			opt.FailIfHeap = true
 		}
 	}
-	stats, err = buildFileWithStatsOptAndSingleMemoryRouteV8(
-		inputPath, outputPath, target, opt, explicitSelection,
-	)
+	if candidateError != nil {
+		stats, err = buildAutoMemoryRuntimeTransaction(
+			inputPath, outputPath, target, opt, explicitSelection, &choice,
+		)
+	} else {
+		stats, err = buildFileWithStatsOptAndSingleMemoryRouteV8(
+			inputPath, outputPath, target, opt, explicitSelection,
+		)
+	}
 	if err != nil {
+		var refusal ramcontract.EnforcementError
+		if candidateError != nil && checkImplicitHeap && errors.As(err, &refusal) &&
+			refusal.Rule == "RAM_CONTRACT_HEAP" {
+			return stats, fmt.Errorf("global allocator unavailable for %s; "+
+				"select --allocator=arena for process-lifetime storage: %w",
+				refusal.Function, candidateError)
+		}
 		return stats, err
 	}
 	if stats != nil {
 		stats.MemoryRuntimeSelection = &choice
 	}
-	if opt.Explain || opt.EmitMemoryReport {
+	if candidateError == nil && (opt.Explain || opt.EmitMemoryReport) {
 		if err := writeReport(outputPath+".memory-runtime.json", choice); err != nil {
 			return stats, err
 		}
@@ -100,6 +132,8 @@ func memoryRuntimePolicyNameV8(policy MemoryRuntimePolicy) string {
 		return "v2"
 	case MemoryRuntimeLegacy:
 		return "legacy"
+	case MemoryRuntimeNone:
+		return "none"
 	default:
 		return "auto"
 	}

@@ -483,6 +483,13 @@ func (e *Emitter) MovRaxFromRbpDisp(disp int32) {
 	e.Emit(buf[:]...)
 }
 
+func (e *Emitter) MovRcxFromRbpDisp(disp int32) {
+	e.Emit(0x48, 0x8B, 0x8D)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
 func (e *Emitter) MovRdiFromRbpDisp(disp int32) {
 	e.Emit(0x48, 0x8B, 0xBD)
 	var buf [4]byte
