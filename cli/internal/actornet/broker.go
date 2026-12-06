@@ -2,6 +2,7 @@ package actornet
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ const LegacyBrokerRoleV1 = "GO_DIAGNOSTIC_ONLY"
 type Config struct {
 	Addr       string
 	ReportPath string
+	TLS        *BrokerTLS
 }
 
 type Report struct {
@@ -58,12 +60,14 @@ type Broker struct {
 }
 
 type nodeConn struct {
-	nodeID  uint16
 	conn    net.Conn
 	writeMu sync.Mutex
 }
 
 func NewBroker(cfg Config) (*Broker, error) {
+	if cfg.TLS == nil || cfg.TLS.config == nil {
+		return nil, errors.New("actor broker requires TLS 1.3 mutual authentication")
+	}
 	if cfg.Addr == "" {
 		cfg.Addr = "127.0.0.1:0"
 	}
@@ -79,7 +83,7 @@ func NewBroker(cfg Config) (*Broker, error) {
 		done:     make(chan struct{}),
 		report: Report{
 			Runtime:    "actornet",
-			Transport:  "loopback-tcp",
+			Transport:  "mtls-tls13",
 			ListenAddr: listener.Addr().String(),
 			StartedAt:  time.Now().UTC(),
 		},
@@ -176,47 +180,72 @@ func (b *Broker) Report() Report {
 	return report
 }
 
-func (b *Broker) handleConn(conn net.Conn) {
-	defer conn.Close()
+func (b *Broker) handleConn(raw net.Conn) {
+	defer raw.Close()
+	const setupTimeout = 5 * time.Second
+	if err := raw.SetDeadline(time.Now().Add(setupTimeout)); err != nil {
+		return
+	}
+	var certifiedNode uint16
+	var sessionExpiry time.Time
+	config := b.cfg.TLS.config.Clone()
+	config.VerifyConnection = func(state tls.ConnectionState) error {
+		var err error
+		certifiedNode, sessionExpiry, err = b.cfg.TLS.verifyPeer(state)
+		return err
+	}
+	conn := tls.Server(raw, config)
+	if err := conn.Handshake(); err != nil {
+		if !isClosedConnError(err) {
+			b.recordError(fmt.Errorf("actor broker mTLS: %w", err))
+		}
+		return
+	}
 
-	var registeredNode uint16
+	registered := false
+	defer func() {
+		if registered {
+			b.unregisterNode(certifiedNode, conn)
+		}
+	}()
 	for {
 		frame, err := readFrame(conn)
 		if err != nil {
 			if !isClosedConnError(err) {
 				b.recordError(err)
 			}
-			if registeredNode != 0 {
-				b.unregisterNode(registeredNode, conn)
-			}
 			return
 		}
 
-		if frame.Type == actorwire.FrameHello {
-			node, ok := b.registerNode(frame.SourceNodeID, conn)
+		expectHello := !registered
+		if frame.SourceNodeID != certifiedNode || (frame.Type == actorwire.FrameHello) != expectHello {
+			b.rejectFrame(conn, certifiedNode, frame, actorwire.StatusDecodeError)
+			return
+		}
+		if !registered {
+			if frame.DestNodeID != certifiedNode {
+				b.rejectFrame(conn, certifiedNode, frame, actorwire.StatusDecodeError)
+				return
+			}
+			if err := conn.SetDeadline(sessionExpiry); err != nil {
+				return
+			}
+			node, ok := b.registerNode(certifiedNode, conn)
 			if !ok {
 				return
 			}
-			registeredNode = node.nodeID
-			_ = node.write(actorwire.Frame{
+			registered = true
+			if err := node.write(actorwire.Frame{
 				Type:         actorwire.FrameHelloAck,
-				SourceNodeID: frame.SourceNodeID,
-				DestNodeID:   frame.SourceNodeID,
+				SourceNodeID: certifiedNode,
+				DestNodeID:   certifiedNode,
 				SequenceID:   frame.SequenceID,
 				Status:       actorwire.StatusOK,
 				Payload:      []int32{1},
-			})
+			}); err != nil {
+				return
+			}
 			continue
-		}
-
-		if registeredNode == 0 {
-			b.rejectFrame(conn, frame.SourceNodeID, frame, actorwire.StatusDecodeError)
-			return
-		}
-		if frame.SourceNodeID != registeredNode {
-			b.rejectFrame(conn, registeredNode, frame, actorwire.StatusDecodeError)
-			b.unregisterNode(registeredNode, conn)
-			return
 		}
 
 		if err := b.routeFrame(frame); err != nil {
@@ -234,7 +263,7 @@ func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
 	if existing := b.nodes[nodeID]; existing != nil && existing.conn != conn {
 		b.report.DroppedFrames++
 		b.mu.Unlock()
-		reject := &nodeConn{nodeID: nodeID, conn: conn}
+		reject := &nodeConn{conn: conn}
 		_ = reject.write(actorwire.Frame{
 			Type:         actorwire.FrameError,
 			SourceNodeID: nodeID,
@@ -244,7 +273,7 @@ func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
 		_ = conn.Close()
 		return nil, false
 	}
-	node := &nodeConn{nodeID: nodeID, conn: conn}
+	node := &nodeConn{conn: conn}
 	b.nodes[nodeID] = node
 	b.report.ConnectedNodes = len(b.nodes)
 	b.mu.Unlock()
@@ -261,7 +290,7 @@ func (b *Broker) rejectFrame(
 	b.report.DroppedFrames++
 	b.mu.Unlock()
 
-	reject := &nodeConn{nodeID: nodeID, conn: conn}
+	reject := &nodeConn{conn: conn}
 	_ = reject.write(actorwire.Frame{
 		Type:         actorwire.FrameError,
 		SourceNodeID: nodeID,
@@ -409,6 +438,9 @@ func (node *nodeConn) write(frame actorwire.Frame) error {
 		n, err := node.conn.Write(data)
 		if err != nil {
 			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
 		}
 		data = data[n:]
 	}

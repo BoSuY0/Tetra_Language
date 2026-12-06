@@ -11,6 +11,7 @@ import (
 	buildactors "tetra_language/compiler/internal/buildruntime/actors"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/parallelrt"
+	"tetra_language/internal/surfaceipc"
 )
 
 // ---- linux_x64.go ----
@@ -1161,6 +1162,8 @@ const (
 	linuxSysBind         = 49
 	linuxSysListen       = 50
 	linuxSysSetSockOpt   = 54
+	linuxSysGetSockOpt   = 55
+	linuxSysGeteuid      = 107
 	linuxSysEpollCtl     = 233
 	linuxSysEpollWait    = 232
 	linuxSysAccept4      = 288
@@ -7008,12 +7011,13 @@ func emitSurfaceOpen(e *x64.Emitter) error {
 }
 
 func emitSurfaceOpenHostIPC(e *x64.Emitter, opt SurfaceHostIPCOptions) error {
-	// Host-required Surface mode starts from an AF_UNIX socket. The socket path
+	// Host-required Surface mode starts from an AF_UNIX SOCK_SEQPACKET socket. The socket path
 	// is validated and embedded by the builder before this runtime object is
 	// linked; later requests speak tetra.surface.host-ipc.v1 over this fd.
 	const (
 		afUnix                  = 1
-		sockStream              = 1
+		sockSeqpacket           = 5
+		sockCloexec             = 0x80000
 		surfaceHostStackLen     = 128
 		surfaceHostHeaderOff    = 0
 		surfaceHostResponseOff  = 40
@@ -7052,9 +7056,9 @@ func emitSurfaceOpenHostIPC(e *x64.Emitter, opt SurfaceHostIPCOptions) error {
 	emitMovMem32RspDispEdx(e, surfaceHostOpenWidthOff)
 	emitMovMem32RspDispEcx(e, surfaceHostOpenHgtOff)
 
-	e.MovEdiImm32(afUnix)                   // AF_UNIX
-	e.Emit(0xBE, byte(sockStream), 0, 0, 0) // mov esi, SOCK_STREAM
-	e.Emit(0x31, 0xD2)                      // xor edx, edx
+	e.MovEdiImm32(afUnix)
+	e.MovEsiImm32(sockSeqpacket | sockCloexec)
+	e.MovEdxImm32(0)
 	e.MovEaxImm32(linuxSysSocket)
 	e.Syscall()
 	e.TestEaxEax()
@@ -7078,6 +7082,9 @@ func emitSurfaceOpenHostIPC(e *x64.Emitter, opt SurfaceHostIPCOptions) error {
 	if err := x64.PatchRel32(e.Buf, connectOK, connectOKTo); err != nil {
 		return err
 	}
+	emitSurfaceHostAuthenticatePeer(e, surfaceHostFDSpill, surfaceHostResponseOff, &failCloseJumps)
+	e.MovRdxFromRspDisp(surfaceHostTitleLenOff)
+	emitSurfaceHostCheckPayloadSize(e, &failCloseJumps)
 
 	emitSurfaceHostInitRequestHeader(e, surfaceHostHeaderOff, surfaceHostOpOpen)
 	e.MovEaxFromRspDisp(surfaceHostOpenWidthOff)
@@ -7100,7 +7107,7 @@ func emitSurfaceOpenHostIPC(e *x64.Emitter, opt SurfaceHostIPCOptions) error {
 	e.MovRdiRax()
 	emitMovRsiFromRspDisp(e, surfaceHostTitlePtrOff)
 	e.MovRdxFromRspDisp(surfaceHostTitleLenOff)
-	if err := emitSurfaceHostIOFull(e, linuxSysWrite, &failCloseJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysSendto, &failCloseJumps); err != nil {
 		return err
 	}
 	if err := emitSurfaceHostReadResponse(
@@ -7364,6 +7371,7 @@ func emitSurfacePresentRGBAHostIPC(e *x64.Emitter) error {
 	emitMovMem32RspDispR8d(e, headerOff+20)
 	emitMovMem32RspDispR9d(e, headerOff+24)
 	emitMovMem32RspDispEdx(e, headerOff+28)
+	emitSurfaceHostCheckPayloadSize(e, &failJumps)
 	if err := emitSurfaceHostWriteStack(
 		e,
 		fdOff,
@@ -7378,7 +7386,7 @@ func emitSurfacePresentRGBAHostIPC(e *x64.Emitter) error {
 	e.MovRdiRax()
 	emitMovRsiFromRspDisp(e, pixelsPtrOff)
 	e.MovRdxFromRspDisp(pixelsLenOff)
-	if err := emitSurfaceHostIOFull(e, linuxSysWrite, &failJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysSendto, &failJumps); err != nil {
 		return err
 	}
 	if err := emitSurfaceHostReadResponse(e, fdOff, responseOff, &failJumps); err != nil {
@@ -7449,7 +7457,7 @@ func emitSurfacePollEventSlotHostIPC(e *x64.Emitter, slot int32) error {
 	e.MovRdiRax()
 	emitLeaRsiRspDisp(e, eventOff)
 	e.MovEdxImm32(surfaceHostEventPayloadSize)
-	if err := emitSurfaceHostIOFull(e, linuxSysRead, &failJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysRecvfrom, &failJumps); err != nil {
 		return err
 	}
 	e.MovEaxFromRspDisp(eventOff + slot*4)
@@ -7521,7 +7529,7 @@ func emitSurfacePollEventIntoHostIPC(e *x64.Emitter) error {
 	e.MovRdiRax()
 	emitMovRsiFromRspDisp(e, outPtrOff)
 	e.MovEdxImm32(surfaceHostEventPayloadSize)
-	if err := emitSurfaceHostIOFull(e, linuxSysRead, &failJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysRecvfrom, &failJumps); err != nil {
 		return err
 	}
 	e.MovEaxImm32(surfaceHostEventSlots)
@@ -7649,7 +7657,7 @@ func emitSurfacePayloadIntoHostIPC(e *x64.Emitter, op uint32, minSlots int32) er
 	e.MovRdiRax()
 	emitMovRsiFromRspDisp(e, outPtrOff)
 	e.MovEdxFromRspDisp(responseOff + 32)
-	if err := emitSurfaceHostIOFull(e, linuxSysRead, &failJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysRecvfrom, &failJumps); err != nil {
 		return err
 	}
 	e.MovEaxFromRspDisp(responseOff + 32)
@@ -7688,6 +7696,7 @@ func emitSurfaceClipboardWriteTextHostIPC(e *x64.Emitter) error {
 	emitSurfaceHostInitRequestHeader(e, headerOff, surfaceHostOpClipboardWriteText)
 	emitMovMem32RspDispEdi(e, headerOff+12)
 	emitMovMem32RspDispEdx(e, headerOff+28)
+	emitSurfaceHostCheckPayloadSize(e, &failJumps)
 	if err := emitSurfaceHostWriteStack(
 		e,
 		fdOff,
@@ -7702,7 +7711,7 @@ func emitSurfaceClipboardWriteTextHostIPC(e *x64.Emitter) error {
 	e.MovRdiRax()
 	emitMovRsiFromRspDisp(e, textPtrOff)
 	e.MovRdxFromRspDisp(textLenOff)
-	if err := emitSurfaceHostIOFull(e, linuxSysWrite, &failJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysSendto, &failJumps); err != nil {
 		return err
 	}
 	if err := emitSurfaceHostReadResponse(e, fdOff, responseOff, &failJumps); err != nil {
@@ -7781,7 +7790,7 @@ func emitSurfacePollCompositionIntoHostIPC(e *x64.Emitter) error {
 	e.MovRdiRax()
 	emitMovRsiFromRspDisp(e, outPtrOff)
 	e.MovEdxImm32(surfaceHostCompositionPayloadSize)
-	if err := emitSurfaceHostIOFull(e, linuxSysRead, &failJumps); err != nil {
+	if err := emitSurfaceHostIOFull(e, linuxSysRecvfrom, &failJumps); err != nil {
 		return err
 	}
 	e.MovEaxImm32(4)
@@ -7798,6 +7807,40 @@ func emitSurfacePollCompositionIntoHostIPC(e *x64.Emitter) error {
 	e.Leave()
 	e.Ret()
 	return nil
+}
+
+func emitSurfaceHostAuthenticatePeer(e *x64.Emitter, fdOff, credOff int32, failJumps *[]int) {
+	const solSocket, soPeercred, ucredBytes = 1, 17, 12
+	sizeOff, uidOff := credOff+ucredBytes, credOff+ucredBytes+4
+	e.MovEaxImm32(linuxSysGeteuid)
+	e.Syscall()
+	e.MovMem32RspDispEax(uidOff)
+	emitMovMem32RspDispImm32(e, byte(sizeOff), ucredBytes)
+	e.MovEaxFromRspDisp(fdOff)
+	e.MovRdiRax()
+	e.MovEsiImm32(solSocket)
+	e.MovEdxImm32(soPeercred)
+	e.Emit(0x4C, 0x8D, 0x54, 0x24, byte(credOff)) // lea r10, [rsp + credOff]
+	e.LeaR8RspDisp(sizeOff)
+	e.MovEaxImm32(linuxSysGetSockOpt)
+	e.Syscall()
+	e.TestEaxEax()
+	*failJumps = append(*failJumps, e.JnzRel32())
+	e.MovEaxFromRspDisp(sizeOff)
+	e.CmpEaxImm32(ucredBytes)
+	*failJumps = append(*failJumps, e.JnzRel32())
+	e.MovEaxFromRspDisp(credOff)
+	e.TestEaxEax()
+	*failJumps = append(*failJumps, e.JleRel32())
+	e.MovEaxFromRspDisp(credOff + 4)
+	e.MovEdxFromRspDisp(uidOff)
+	e.CmpEaxEdx()
+	*failJumps = append(*failJumps, e.JnzRel32())
+}
+
+func emitSurfaceHostCheckPayloadSize(e *x64.Emitter, failJumps *[]int) {
+	e.CmpRdxImm32(surfaceipc.MaxFrameBytes)
+	*failJumps = append(*failJumps, e.JaRel32())
 }
 
 func emitSurfaceHostInitRequestHeader(e *x64.Emitter, headerOff int32, op uint32) {
@@ -7822,7 +7865,7 @@ func emitSurfaceHostWriteStack(
 	e.MovRdiRax()
 	emitLeaRsiRspDisp(e, byte(bufOff))
 	e.MovEdxImm32(size)
-	return emitSurfaceHostIOFull(e, linuxSysWrite, failJumps)
+	return emitSurfaceHostIOFull(e, linuxSysSendto, failJumps)
 }
 
 func emitSurfaceHostReadResponse(
@@ -7835,49 +7878,54 @@ func emitSurfaceHostReadResponse(
 	e.MovRdiRax()
 	emitLeaRsiRspDisp(e, byte(responseOff))
 	e.MovEdxImm32(surfaceHostResponseSize)
-	return emitSurfaceHostIOFull(e, linuxSysRead, failJumps)
+	if err := emitSurfaceHostIOFull(e, linuxSysRecvfrom, failJumps); err != nil {
+		return err
+	}
+	e.MovEdxFromRspDisp(responseOff + 32)
+	emitSurfaceHostCheckPayloadSize(e, failJumps)
+	return nil
 }
 
 func emitSurfaceHostIOFull(e *x64.Emitter, syscall uint32, failJumps *[]int) error {
+	const msgTrunc, msgNoSignal = 0x20, 0x4000
+	flags := uint32(msgNoSignal)
+	if syscall == linuxSysRecvfrom {
+		flags = msgTrunc // Return the full record length, even if it exceeds the buffer.
+	}
+	e.MovR10dImm32(flags)
+	e.MovR8dImm32(0) // No address.
+	e.MovR9dImm32(0)
+
 	loopAt := len(e.Buf)
 	e.MovRaxRdx()
 	e.TestRaxRax()
 	doneAt := e.JzRel32()
-	e.MovEaxImm32(syscall)
-	e.Syscall()
-	e.TestEaxEax()
-	progressAt := e.JgRel32()
-	e.CmpEaxImm32(-4)
-	retryInterruptedAt := e.JzRel32()
-	e.CmpEaxImm32(-11)
-	retryAgainAt := e.JzRel32()
-	*failJumps = append(*failJumps, e.JmpRel32())
-	progressTo := len(e.Buf)
-	if err := x64.PatchRel32(e.Buf, progressAt, progressTo); err != nil {
+	e.PushRdx()
+	e.CmpRdxImm32(surfaceipc.RecordBytes + 1)
+	sizeAt := e.JbRel32()
+	e.MovEdxImm32(surfaceipc.RecordBytes)
+	retryTo := len(e.Buf)
+	if err := x64.PatchRel32(e.Buf, sizeAt, retryTo); err != nil {
 		return err
 	}
-	emitAddRsiRax(e)
-	emitSubRdxRax(e)
+	e.MovEaxImm32(syscall)
+	e.Syscall()
+	e.CmpEaxImm32(-4)
+	retryInterruptedAt := e.JzRel32()
+	e.CmpRaxRdx()
+	e.PopRdx() // Restore the remaining length without changing the flags.
+	*failJumps = append(*failJumps, e.JnzRel32())
+	e.Emit(0x48, 0x01, 0xC6) // add rsi, rax
+	e.Emit(0x48, 0x29, 0xC2) // sub rdx, rax
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, loopAt); err != nil {
 		return err
 	}
-	if err := x64.PatchRel32(e.Buf, retryInterruptedAt, loopAt); err != nil {
-		return err
-	}
-	if err := x64.PatchRel32(e.Buf, retryAgainAt, loopAt); err != nil {
+	if err := x64.PatchRel32(e.Buf, retryInterruptedAt, retryTo); err != nil {
 		return err
 	}
 	doneTo := len(e.Buf)
 	return x64.PatchRel32(e.Buf, doneAt, doneTo)
-}
-
-func emitAddRsiRax(e *x64.Emitter) {
-	e.Emit(0x48, 0x01, 0xC6)
-}
-
-func emitSubRdxRax(e *x64.Emitter) {
-	e.Emit(0x48, 0x29, 0xC2)
 }
 
 func emitSurfaceHostRequireResponseOK(

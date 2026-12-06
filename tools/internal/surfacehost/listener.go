@@ -18,48 +18,46 @@ func ListenAndServeUnix(ctx context.Context, socketPath string, backend Backend)
 	if !filepath.IsAbs(socketPath) {
 		return fmt.Errorf("surface host socket path must be absolute: %s", socketPath)
 	}
-	if err := os.MkdirAll(filepath.Dir(socketPath), 0o700); err != nil {
+	socketDir := filepath.Dir(socketPath)
+	if err := os.MkdirAll(socketDir, 0o700); err != nil {
 		return err
 	}
-	_ = os.Remove(socketPath)
-	addr := net.UnixAddr{Name: socketPath, Net: "unix"}
-	listener, err := net.ListenUnix("unix", &addr)
+	if err := validateUnixSocketDir(socketDir); err != nil {
+		return err
+	}
+	addr := net.UnixAddr{Name: socketPath, Net: "unixpacket"}
+	listener, err := net.ListenUnix(addr.Net, &addr)
 	if err != nil {
 		return fmt.Errorf("listen on Surface host socket %s: %w", socketPath, err)
 	}
 	defer listener.Close()
-	defer os.Remove(socketPath)
+	if err := os.Chmod(socketPath, 0o600); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	defer stop()
 
-	errCh := make(chan error, 1)
-	go func() {
-		<-ctx.Done()
-		errCh <- listener.Close()
-	}()
-
+	uid := uint32(os.Geteuid())
 	for {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
-			if errors.Is(ctx.Err(), context.Canceled) ||
-				errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if ctx.Err() != nil && errors.Is(err, net.ErrClosed) {
 				return nil
 			}
-			select {
-			case closeErr := <-errCh:
-				if closeErr == nil || errors.Is(closeErr, net.ErrClosed) {
-					return nil
-				}
-				return closeErr
-			default:
-			}
 			return err
+		}
+		pid, err := authenticateUnixPeer(conn, uid)
+		if err != nil {
+			_ = conn.Close()
+			continue
 		}
 		if recorder, ok := backend.(AppPIDRecorder); ok {
-			recorder.RecordAppPID(unixPeerPID(conn))
+			recorder.RecordAppPID(pid)
 		}
-		if err := ServeConn(ctx, conn, backend); err != nil {
-			conn.Close()
-			return err
-		}
+		stopConn := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		// A malformed record ends the session. The listener can still accept a new client.
+		_ = ServeConn(ctx, conn, backend)
+		stopConn()
 		_ = conn.Close()
 	}
 }

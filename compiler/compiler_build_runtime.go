@@ -635,6 +635,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
 	linuxMinimalRuntime := runtimeObjectPlan.LinuxMinimalRuntime
+	var privacyProvider *Object
 	if privacyRuntimeUsed && opt.RuntimeObjectPath == "" {
 		return fmt.Errorf(
 			("privacy broker runtime object is required for consent/token use; " +
@@ -813,6 +814,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		if err := buildruntime.ValidatePrivacyBrokerRuntimeObjectV1(rt); err != nil {
 			return err
 		}
+		privacyProvider = rt
 		rt.Module = "__privacyrt"
 		objects = append(objects, rt)
 	}
@@ -1086,6 +1088,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 				if err := buildruntime.ValidatePrivacyBrokerRuntimeObjectV1(rt); err != nil {
 					return err
 				}
+				privacyProvider = rt
 			}
 			if actorSystemReceiveUsed {
 				if err := validateActorSystemReceiveRuntimeObject(rt); err != nil {
@@ -1182,6 +1185,27 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 				mainName = "__tetra_entry"
 			}
 		}
+	}
+
+	if privacyProvider != nil && native.triple == "linux-x64" {
+		for _, inputs := range [][]*Object{objects, linkedObjectObjects(linkedObjects)} {
+			if err := buildruntime.RejectPrivatePrivacyGrantSymbols(inputs); err != nil {
+				return err
+			}
+		}
+		gate, err := buildnative.BuildCachedSelfHostRuntimeObject(
+			native.selection, embeddedPrivacyTokenLinuxX64, "<embedded privacy token gate>",
+		)
+		if err != nil {
+			return fmt.Errorf("build privacy token gate: %w", err)
+		}
+		if err := buildruntime.BindLinuxX64PrivacyTokenGate(privacyProvider, gate); err != nil {
+			return err
+		}
+		if err := attestCompilerGeneratedNativeObject(native, gate); err != nil {
+			return err
+		}
+		objects = append(objects, gate)
 	}
 
 	var programDispatchRegistry []byte
@@ -3621,6 +3645,9 @@ var embeddedActorsI386 []byte
 
 //go:embed selfhostrt/time_ilp32.tetra
 var embeddedTimeILP32 []byte
+
+//go:embed selfhostrt/privacy_token_linux_x64.tetra
+var embeddedPrivacyTokenLinuxX64 []byte
 
 //go:embed selfhostrt/surface_v2_linux_x64.tetra
 var embeddedSurfaceV2LinuxX64 []byte

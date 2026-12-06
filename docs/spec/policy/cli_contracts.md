@@ -32,7 +32,8 @@ Command records:
   - Behavior: check release metadata, source files, or project structure.
   - Structured output: `--format=json`; `--format=toon`.
 - `actor-net`:
-  - Behavior: run the loopback TCP broker used by distributed actor smokes.
+  - Behavior: run the TLS 1.3 diagnostic actor broker. See the [CLI contract](../cli_contracts.md)
+    for required certificate, CA, and revocation files.
   - Structured output: optional `--report <path>` JSON runtime report.
 - `project`:
   - Behavior: inspect, sync, or edit discovered `Capsule.t4` dependencies.
@@ -208,8 +209,8 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   accepted only as a compatibility alias by Eco package commands and is not a separate manifest
   format entry.
 - `doctor --format=json` and `doctor --format=toon` emit top-level `status` plus named checks.
-- `actor-net --report <path>` emits an `actornet` loopback broker report with runtime identity,
-  transport, listen address, connection counts, routed frame counts, dropped frame counts,
+- `actor-net --report <path>` emits an `actornet` broker report with transport `mtls-tls13`,
+  runtime identity, listen address, connection counts, routed and dropped frame counts,
   decode-error counts, and optional last error. It is broker evidence only; production distributed
   actor promotion still requires the executable `tetra.actors.distributed-runtime.v1` report
   accepted by `tools/cmd/validate-distributed-actor-runtime`.

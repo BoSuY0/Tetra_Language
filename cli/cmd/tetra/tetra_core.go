@@ -38,11 +38,16 @@ import (
 func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("actor-net", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	addr := fs.String("addr", "127.0.0.1:0", "loopback address to listen on")
+	addr := fs.String("addr", "127.0.0.1:0", "TLS address to listen on")
 	report := fs.String("report", "", "optional JSON runtime report path")
+	tlsCert := fs.String("tls-cert", "", "server certificate chain (PEM)")
+	tlsKey := fs.String("tls-key", "", "server private key (PEM)")
+	clientCA := fs.String("client-ca", "", "trusted client CA bundle (PEM)")
+	clientCRL := fs.String("client-crl", "", "signed client CRL bundle (PEM or DER)")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
-			fmt.Fprintln(stdout, "usage: tetra actor-net [--addr 127.0.0.1:PORT] [--report PATH]")
+			fmt.Fprintln(stdout, "usage: tetra actor-net --tls-cert PATH --tls-key PATH "+
+				"--client-ca PATH --client-crl PATH [--addr HOST:PORT] [--report PATH]")
 			return 0
 		}
 		return 2
@@ -52,9 +57,15 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 
+	auth, err := actornet.LoadBrokerTLS(*tlsCert, *tlsKey, *clientCA, *clientCRL)
+	if err != nil {
+		fmt.Fprintf(stderr, "actor-net: %v\n", err)
+		return 2
+	}
 	broker, err := actornet.NewBroker(actornet.Config{
 		Addr:       *addr,
 		ReportPath: *report,
+		TLS:        auth,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "actor-net: %v\n", err)

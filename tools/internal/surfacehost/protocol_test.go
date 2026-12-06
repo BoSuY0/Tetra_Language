@@ -3,6 +3,7 @@ package surfacehost
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"testing"
@@ -63,6 +64,22 @@ func TestReadRequestRejectsBadMagic(t *testing.T) {
 	}
 	if !errors.Is(err, ErrBadMagic) {
 		t.Fatalf("error = %v, want ErrBadMagic", err)
+	}
+}
+
+func TestProtocolRejectsPayloadLengthAboveLimit(t *testing.T) {
+	request := make([]byte, requestHeaderSize)
+	binary.LittleEndian.PutUint32(request, Magic)
+	binary.LittleEndian.PutUint32(request[28:], maxFrameBytes+1)
+	if _, err := ReadRequest(bytes.NewReader(request)); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("oversize request length: got %v, want %v", err, ErrFrameTooLarge)
+	}
+
+	response := make([]byte, responseHeaderSize)
+	binary.LittleEndian.PutUint32(response, Magic)
+	binary.LittleEndian.PutUint32(response[32:], maxFrameBytes+1)
+	if _, err := ReadResponse(bytes.NewReader(response)); !errors.Is(err, ErrFrameTooLarge) {
+		t.Fatalf("oversize response length: got %v, want %v", err, ErrFrameTooLarge)
 	}
 }
 

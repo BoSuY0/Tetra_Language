@@ -3,6 +3,7 @@ package actornet
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -28,9 +29,9 @@ func TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport(t *testing.T) {
 	})
 	defer stop()
 
-	node1 := dialTestNode(t, broker.Addr())
+	node1 := dialTestNode(t, broker.Addr(), 1)
 	defer node1.Close()
-	node2 := dialTestNode(t, broker.Addr())
+	node2 := dialTestNode(t, broker.Addr(), 2)
 	defer node2.Close()
 
 	writeTestFrame(t, node1, actorwire.Frame{
@@ -80,9 +81,9 @@ func TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport(t *testing.T) {
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatalf("decoding report: %v", err)
 	}
-	if report.Runtime != "actornet" || report.Transport != "loopback-tcp" {
+	if report.Runtime != "actornet" || report.Transport != "mtls-tls13" {
 		t.Fatalf(
-			"report identity = %q/%q, want actornet/loopback-tcp",
+			"report identity = %q/%q, want actornet/mtls-tls13",
 			report.Runtime,
 			report.Transport,
 		)
@@ -112,7 +113,7 @@ func TestBrokerReportsNodeDownForMissingDestination(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	node1 := dialTestNode(t, broker.Addr())
+	node1 := dialTestNode(t, broker.Addr(), 1)
 	defer node1.Close()
 
 	writeTestFrame(t, node1, actorwire.Frame{
@@ -151,7 +152,7 @@ func TestBrokerMissingDestinationNodeDownDoesNotRetryOrReconnect(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	node1 := dialTestNode(t, broker.Addr())
+	node1 := dialTestNode(t, broker.Addr(), 1)
 	defer node1.Close()
 
 	writeTestFrame(t, node1, actorwire.Frame{
@@ -220,7 +221,7 @@ func TestBrokerRejectsDuplicateNodeWithFrameError(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	primary := dialTestNode(t, broker.Addr())
+	primary := dialTestNode(t, broker.Addr(), 7)
 	defer primary.Close()
 	writeTestFrame(t, primary, actorwire.Frame{
 		Type:         actorwire.FrameHello,
@@ -232,7 +233,7 @@ func TestBrokerRejectsDuplicateNodeWithFrameError(t *testing.T) {
 		t.Fatalf("primary hello ack = %+v, want hello_ack ok", got)
 	}
 
-	duplicate := dialTestNode(t, broker.Addr())
+	duplicate := dialTestNode(t, broker.Addr(), 7)
 	defer duplicate.Close()
 	writeTestFrame(t, duplicate, actorwire.Frame{
 		Type:         actorwire.FrameHello,
@@ -255,7 +256,7 @@ func TestBrokerRejectsForgedSourceNode(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	source := dialTestNode(t, broker.Addr())
+	source := dialTestNode(t, broker.Addr(), 1)
 	defer source.Close()
 	writeTestFrame(t, source, actorwire.Frame{
 		Type:         actorwire.FrameHello,
@@ -267,7 +268,7 @@ func TestBrokerRejectsForgedSourceNode(t *testing.T) {
 		t.Fatalf("source hello ack = %+v, want hello_ack ok", got)
 	}
 
-	dest := dialTestNode(t, broker.Addr())
+	dest := dialTestNode(t, broker.Addr(), 2)
 	defer dest.Close()
 	writeTestFrame(t, dest, actorwire.Frame{
 		Type:         actorwire.FrameHello,
@@ -342,7 +343,7 @@ func TestBrokerRecordsMalformedFrameDecodeErrors(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			conn := dialTestNode(t, broker.Addr())
+			conn := dialTestNode(t, broker.Addr(), 1)
 			raw := encodeTestFrameRaw(t, actorwire.Frame{
 				Type:         actorwire.FrameSendI32,
 				SourceNodeID: 1,
@@ -378,8 +379,8 @@ func TestBrokerTreatsClosedDestinationWriteAsDroppedFrame(t *testing.T) {
 
 	broker := &Broker{
 		nodes: map[uint16]*nodeConn{
-			1: {nodeID: 1, conn: sourceWriter},
-			2: {nodeID: 2, conn: destWriter},
+			1: {conn: sourceWriter},
+			2: {conn: destWriter},
 		},
 	}
 
@@ -426,7 +427,7 @@ func TestClosedConnectionErrorsIncludePeerReset(t *testing.T) {
 }
 
 func TestBrokerCloseWithoutCancelStopsServeWatcher(t *testing.T) {
-	broker, err := NewBroker(Config{Addr: "127.0.0.1:0"})
+	broker, err := NewBroker(Config{TLS: mustActorTestPKI(t).broker})
 	if err != nil {
 		t.Fatalf("NewBroker: %v", err)
 	}
@@ -456,7 +457,7 @@ func TestBrokerCloseReopenWithoutGoroutineLeak(t *testing.T) {
 	const cycles = 5
 
 	for cycle := 0; cycle < cycles; cycle++ {
-		broker, err := NewBroker(Config{Addr: "127.0.0.1:0"})
+		broker, err := NewBroker(Config{TLS: mustActorTestPKI(t).broker})
 		if err != nil {
 			t.Fatalf("cycle %d NewBroker: %v", cycle, err)
 		}
@@ -466,7 +467,7 @@ func TestBrokerCloseReopenWithoutGoroutineLeak(t *testing.T) {
 		}()
 
 		waitForBrokerServeWatchers(t, baseline+1)
-		node := dialTestNode(t, broker.Addr())
+		node := dialTestNode(t, broker.Addr(), 1)
 		writeTestFrame(t, node, actorwire.Frame{
 			Type:         actorwire.FrameHello,
 			SourceNodeID: 1,
@@ -501,6 +502,9 @@ func TestBrokerCloseReopenWithoutGoroutineLeak(t *testing.T) {
 
 func startTestBroker(t *testing.T, cfg Config) (*Broker, func()) {
 	t.Helper()
+	if cfg.TLS == nil {
+		cfg.TLS = mustActorTestPKI(t).broker
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	broker, err := NewBroker(cfg)
 	if err != nil {
@@ -555,9 +559,11 @@ func countBrokerServeWatchers() int {
 	)
 }
 
-func dialTestNode(t *testing.T, addr string) net.Conn {
+func dialTestNode(t *testing.T, addr string, nodeID uint16) net.Conn {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	conn, err := tls.DialWithDialer(
+		&net.Dialer{Timeout: 2 * time.Second}, "tcp", addr, mustActorTestPKI(t).clientTLS(nodeID),
+	)
 	if err != nil {
 		t.Fatalf("dialing %s: %v", addr, err)
 	}

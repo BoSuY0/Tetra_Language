@@ -16,7 +16,7 @@ func TestBrokerCloseClosesUnregisteredConnections(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			broker, stop := startTestBroker(t, Config{})
 			defer stop()
-			conn := dialTestNode(t, broker.Addr())
+			conn := dialTestNode(t, broker.Addr(), 1)
 			defer conn.Close()
 			if partial {
 				if _, err := conn.Write([]byte{1}); err != nil {
@@ -48,7 +48,7 @@ func TestBrokerCloseClosesUnregisteredConnections(t *testing.T) {
 }
 
 func TestBrokerRejectsConnectionTrackingAfterClose(t *testing.T) {
-	broker, err := NewBroker(Config{})
+	broker, err := NewBroker(Config{TLS: mustActorTestPKI(t).broker})
 	if err != nil {
 		t.Fatal(err)
 	}

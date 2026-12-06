@@ -58,6 +58,18 @@ synthetic events, browser canvas, or pre-rendered frames.
 
 Protocol name: `tetra.surface.host-ipc.v1`.
 
+On Linux, connect with `AF_UNIX` and `SOCK_SEQPACKET`. Each endpoint checks
+`SO_PEERCRED` before it exchanges frames. The peer must run as the same
+effective user. Put the socket in a directory that this user owns and that
+other users cannot write to. The host creates the socket with mode `0600`
+and refuses to replace an existing path.
+
+Send each header in one record. Send the payload in 64 KiB records, with a
+shorter final record when necessary. The payload limit is 64 MiB in either
+direction. A truncated record ends the connection.
+Each connection owns at most one open surface. The host closes that surface
+if the connection ends before the client closes it.
+
 All integers are little-endian. The request header is:
 
 ```text

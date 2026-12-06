@@ -1,0 +1,190 @@
+module __rt.privacy_token
+
+repr(C) struct TokenWords:
+    a: i32
+    b: i32
+    c: i32
+    d: i32
+
+repr(C, align(64)) struct ConsentSlot:
+    token: TokenWords
+    grant: TokenWords
+    pid: i64
+    tid: i64
+    expires: i64
+
+repr(C) struct Timespec:
+    seconds: i64
+    nanoseconds: i64
+
+const TOKEN_LIMIT: i32 = 4096
+const TOKEN_LIFETIME_SECONDS: i32 = 300
+const TOKEN_UNKNOWN: i32 = 0x5201
+const SYS_GETPID: i32 = 39
+const SYS_GETTID: i32 = 186
+const SYS_CLOCK_GETTIME: i32 = 228
+const SYS_GETRANDOM: i32 = 318
+
+extern "C":
+    func slot_storage() -> *mut u8 as tetra_privacy_gate_storage_abi
+
+extern "C":
+    func read_grant(out: *mut TokenWords) -> void as tetra_privacy_gate_read_abi uses io
+
+extern "C":
+    func consume_grant(a: i32, b: i32, c: i32, d: i32) -> i32 as tetra_privacy_gate_consume_abi
+
+func system_call(number: i32, a: usize, b: usize, c: usize) -> i64
+uses io:
+    var result: i64 = 0i64
+    unsafe:
+        asm(
+            "syscall",
+            in("rax", number as i64),
+            in("rdi", a),
+            in("rsi", b),
+            in("rdx", c),
+            lateout("rax", result),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )
+    return result
+
+func zero_token() -> TokenWords:
+    return TokenWords(a: 0, b: 0, c: 0, d: 0)
+
+func same_token(x: TokenWords, y: TokenWords) -> bool:
+    return x.a ^ y.a | x.b ^ y.b | x.c ^ y.c | x.d ^ y.d == 0
+
+func monotonic_seconds(storage: *mut u8) -> i64
+uses io, link:
+    unsafe:
+        let reading = storage.offset(8isize) as *mut Timespec
+        let status = system_call(SYS_CLOCK_GETTIME, 1usize, reading as usize, 0usize)
+        if status != 0i64:
+            return -1i64
+        let time = reading.read()
+        return time.seconds
+
+func random_token(storage: *mut u8) -> TokenWords
+uses io, link:
+    unsafe:
+        let buffer = storage.offset(8isize) as *mut TokenWords
+        let address = buffer as usize
+        var bytes_read = system_call(SYS_GETRANDOM, address, 16usize, 0usize)
+        while bytes_read == -4i64:
+            bytes_read = system_call(SYS_GETRANDOM, address, 16usize, 0usize)
+        if bytes_read != 16i64:
+            return zero_token()
+        let token = buffer.read()
+        buffer.write(zero_token())
+        return token
+
+func lock_slots(storage: *mut u8) -> bool:
+    var prior = 0
+    unsafe:
+        asm(
+            "mov eax, 1; xchg dword ptr [rdi], eax",
+            in("rdi", storage),
+            lateout("eax", prior),
+            options(nostack, volatile)
+        )
+    return prior == 0
+
+func unlock_slots(storage: *mut u8) -> void:
+    unsafe:
+        // Aligned stores have release ordering on x86-64.
+        asm("mov dword ptr [rdi], 0", in("rdi", storage), options(nostack, volatile))
+
+func bind_grant(storage: *mut u8, grant: TokenWords, pid: i64, tid: i64, now: i64) -> TokenWords
+uses io, link:
+    let token = random_token(storage)
+    if same_token(token, zero_token()):
+        return zero_token()
+    unsafe:
+        let slots = storage.offset(64isize) as *mut ConsentSlot
+        var vacant = -1
+        var i = 0
+        while i < TOKEN_LIMIT:
+            let current = slots.offset(i as isize)
+            let slot = current.read()
+            if slot.expires <= now:
+                if vacant < 0:
+                    vacant = i
+            else if same_token(slot.token, token) || same_token(slot.grant, grant):
+                return zero_token()
+            i = i + 1
+        if vacant < 0:
+            return zero_token()
+        let entry = slots.offset(vacant as isize)
+        entry.write(
+            ConsentSlot(
+                token: token,
+                grant: grant,
+                pid: pid,
+                tid: tid,
+                expires: now + TOKEN_LIFETIME_SECONDS as i64,
+            )
+        )
+    return token
+
+func take_grant(storage: *mut u8, token: TokenWords, pid: i64, tid: i64, now: i64) -> TokenWords
+uses link:
+    unsafe:
+        let slots = storage.offset(64isize) as *mut ConsentSlot
+        var i = 0
+        while i < TOKEN_LIMIT:
+            let current = slots.offset(i as isize)
+            var slot = current.read()
+            let in_scope = slot.expires > now && slot.pid == pid && slot.tid == tid
+            if in_scope && same_token(slot.token, token):
+                // Keep the grant reserved until expiry. Erase the bearer token now.
+                slot.token = zero_token()
+                current.write(slot)
+                return slot.grant
+            i = i + 1
+    return zero_token()
+
+@export("__tetra_privacy_token_current_v1")
+func token_current() -> TokenWords
+uses io, link:
+    let pid = system_call(SYS_GETPID, 0usize, 0usize, 0usize)
+    let tid = system_call(SYS_GETTID, 0usize, 0usize, 0usize)
+    if pid <= 0i64 || tid <= 0i64:
+        return zero_token()
+    unsafe:
+        let storage = slot_storage()
+        if !lock_slots(storage):
+            return zero_token()
+        let buffer = storage.offset(8isize) as *mut TokenWords
+        // The broker authorizes the original grant for the subject, purpose, and sink.
+        read_grant(buffer)
+        let grant = buffer.read()
+        buffer.write(zero_token())
+        let now = monotonic_seconds(storage)
+        var token = zero_token()
+        if !same_token(grant, zero_token()) && now >= 0i64:
+            token = bind_grant(storage, grant, pid, tid, now)
+        unlock_slots(storage)
+        return token
+
+@export("__tetra_privacy_token_consume_v1")
+func token_consume(a: i32, b: i32, c: i32, d: i32) -> i32
+uses io, link:
+    let pid = system_call(SYS_GETPID, 0usize, 0usize, 0usize)
+    let tid = system_call(SYS_GETTID, 0usize, 0usize, 0usize)
+    let token = TokenWords(a: a, b: b, c: c, d: d)
+    if pid <= 0i64 || tid <= 0i64 || same_token(token, zero_token()):
+        return TOKEN_UNKNOWN
+    unsafe:
+        let storage = slot_storage()
+        if !lock_slots(storage):
+            return TOKEN_UNKNOWN
+        let now = monotonic_seconds(storage)
+        var grant = zero_token()
+        if now >= 0i64:
+            grant = take_grant(storage, token, pid, tid, now)
+        unlock_slots(storage)
+        if same_token(grant, zero_token()):
+            return TOKEN_UNKNOWN
+        return consume_grant(grant.a, grant.b, grant.c, grant.d)

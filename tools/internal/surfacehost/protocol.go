@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+
+	"tetra_language/internal/surfaceipc"
 )
 
 const (
@@ -14,9 +17,14 @@ const (
 	requestHeaderSize  = 32
 	responseHeaderSize = 36
 	eventPayloadSize   = 36
+	maxFrameBytes      = surfaceipc.MaxFrameBytes
 )
 
-var ErrBadMagic = errors.New("bad Tetra Surface host IPC magic")
+var (
+	ErrBadMagic      = errors.New("bad Tetra Surface host IPC magic")
+	ErrFrameTooLarge = errors.New("Surface host IPC payload exceeds frame limit")
+	ErrInvalidRecord = errors.New("invalid Surface host IPC record")
+)
 
 type Op uint32
 
@@ -68,6 +76,9 @@ type Event struct {
 }
 
 func WriteRequest(w io.Writer, req Request) error {
+	if len(req.Payload) > maxFrameBytes {
+		return ErrFrameTooLarge
+	}
 	header := make([]byte, requestHeaderSize)
 	binary.LittleEndian.PutUint32(header[0:4], Magic)
 	binary.LittleEndian.PutUint32(header[4:8], uint32(req.Op))
@@ -77,30 +88,24 @@ func WriteRequest(w io.Writer, req Request) error {
 	binary.LittleEndian.PutUint32(header[20:24], uint32(req.Height))
 	binary.LittleEndian.PutUint32(header[24:28], uint32(req.Stride))
 	binary.LittleEndian.PutUint32(header[28:32], uint32(len(req.Payload)))
-	if _, err := w.Write(header); err != nil {
+	if err := writeRecords(w, header); err != nil {
 		return err
 	}
-	if len(req.Payload) > 0 {
-		_, err := w.Write(req.Payload)
-		return err
-	}
-	return nil
+	return writeRecords(w, req.Payload)
 }
 
 func ReadRequest(r io.Reader) (Request, error) {
 	header := make([]byte, requestHeaderSize)
-	if _, err := io.ReadFull(r, header); err != nil {
+	if err := readRecords(r, header); err != nil {
 		return Request{}, err
 	}
 	if got := binary.LittleEndian.Uint32(header[0:4]); got != Magic {
 		return Request{}, fmt.Errorf("%w: request got 0x%08x", ErrBadMagic, got)
 	}
 	payloadLen := binary.LittleEndian.Uint32(header[28:32])
-	payload := make([]byte, payloadLen)
-	if payloadLen > 0 {
-		if _, err := io.ReadFull(r, payload); err != nil {
-			return Request{}, err
-		}
+	payload, err := readPayload(r, payloadLen)
+	if err != nil {
+		return Request{}, err
 	}
 	return Request{
 		Op:        Op(binary.LittleEndian.Uint32(header[4:8])),
@@ -114,6 +119,9 @@ func ReadRequest(r io.Reader) (Request, error) {
 }
 
 func WriteResponse(w io.Writer, resp Response) error {
+	if len(resp.Payload) > maxFrameBytes {
+		return ErrFrameTooLarge
+	}
 	header := make([]byte, responseHeaderSize)
 	binary.LittleEndian.PutUint32(header[0:4], Magic)
 	binary.LittleEndian.PutUint32(header[4:8], uint32(resp.Op))
@@ -124,30 +132,24 @@ func WriteResponse(w io.Writer, resp Response) error {
 	binary.LittleEndian.PutUint32(header[24:28], uint32(resp.Value2))
 	binary.LittleEndian.PutUint32(header[28:32], uint32(resp.Value3))
 	binary.LittleEndian.PutUint32(header[32:36], uint32(len(resp.Payload)))
-	if _, err := w.Write(header); err != nil {
+	if err := writeRecords(w, header); err != nil {
 		return err
 	}
-	if len(resp.Payload) > 0 {
-		_, err := w.Write(resp.Payload)
-		return err
-	}
-	return nil
+	return writeRecords(w, resp.Payload)
 }
 
 func ReadResponse(r io.Reader) (Response, error) {
 	header := make([]byte, responseHeaderSize)
-	if _, err := io.ReadFull(r, header); err != nil {
+	if err := readRecords(r, header); err != nil {
 		return Response{}, err
 	}
 	if got := binary.LittleEndian.Uint32(header[0:4]); got != Magic {
 		return Response{}, fmt.Errorf("%w: response got 0x%08x", ErrBadMagic, got)
 	}
 	payloadLen := binary.LittleEndian.Uint32(header[32:36])
-	payload := make([]byte, payloadLen)
-	if payloadLen > 0 {
-		if _, err := io.ReadFull(r, payload); err != nil {
-			return Response{}, err
-		}
+	payload, err := readPayload(r, payloadLen)
+	if err != nil {
+		return Response{}, err
 	}
 	return Response{
 		Op:        Op(binary.LittleEndian.Uint32(header[4:8])),
@@ -159,6 +161,57 @@ func ReadResponse(r io.Reader) (Response, error) {
 		Value3:    int32(binary.LittleEndian.Uint32(header[28:32])),
 		Payload:   payload,
 	}, nil
+}
+
+func readPayload(r io.Reader, payloadLen uint32) ([]byte, error) {
+	if payloadLen > maxFrameBytes {
+		return nil, ErrFrameTooLarge
+	}
+	payload := make([]byte, payloadLen)
+	if err := readRecords(r, payload); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
+	}
+	return payload, nil
+}
+
+func readRecords(r io.Reader, data []byte) error {
+	conn, packet := r.(*net.UnixConn)
+	if !packet {
+		_, err := io.ReadFull(r, data)
+		return err
+	}
+	if conn.LocalAddr().Network() != "unixpacket" {
+		return ErrInvalidRecord
+	}
+	for len(data) > 0 {
+		size := min(len(data), surfaceipc.RecordBytes)
+		if err := readUnixRecord(conn, data[:size]); err != nil {
+			return err
+		}
+		data = data[size:]
+	}
+	return nil
+}
+
+func writeRecords(w io.Writer, data []byte) error {
+	if conn, ok := w.(*net.UnixConn); ok && conn.LocalAddr().Network() != "unixpacket" {
+		return ErrInvalidRecord
+	}
+	for len(data) > 0 {
+		size := min(len(data), surfaceipc.RecordBytes)
+		n, err := w.Write(data[:size])
+		if err != nil {
+			return err
+		}
+		if n != size {
+			return io.ErrShortWrite
+		}
+		data = data[size:]
+	}
+	return nil
 }
 
 func EncodeEvent(event Event) []byte {

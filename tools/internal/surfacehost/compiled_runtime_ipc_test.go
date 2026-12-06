@@ -60,7 +60,7 @@ uses surface, mem, alloc:
 		t.Fatalf("write probe source: %v", err)
 	}
 
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := net.Listen("unixpacket", socketPath)
 	if err != nil {
 		t.Fatalf("listen fake surface host: %v", err)
 	}
@@ -149,7 +149,7 @@ uses surface, mem, alloc:
 		t.Fatalf("write sync probe source: %v", err)
 	}
 
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := net.Listen("unixpacket", socketPath)
 	if err != nil {
 		t.Fatalf("listen fake surface host: %v", err)
 	}
@@ -255,7 +255,7 @@ uses surface, mem, alloc:
 		t.Fatalf("write text probe source: %v", err)
 	}
 
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := net.Listen("unixpacket", socketPath)
 	if err != nil {
 		t.Fatalf("listen fake surface host: %v", err)
 	}
@@ -349,7 +349,7 @@ uses surface:
 		t.Fatalf("write scalar event probe source: %v", err)
 	}
 
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := net.Listen("unixpacket", socketPath)
 	if err != nil {
 		t.Fatalf("listen fake surface host: %v", err)
 	}
@@ -435,7 +435,7 @@ func TestCompiledSurfaceWindowCounterReachesPresentAgainstFakeHost(t *testing.T)
 	)
 	binaryPath := filepath.Join(dir, "surface-window-counter")
 
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := net.Listen("unixpacket", socketPath)
 	if err != nil {
 		t.Fatalf("listen fake surface host: %v", err)
 	}
@@ -525,7 +525,7 @@ func shortSocketDir(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" {
-		base = "/tmp"
+		base = os.TempDir()
 	}
 	dir, err := os.MkdirTemp(base, "tetra-ipc-")
 	if err != nil {

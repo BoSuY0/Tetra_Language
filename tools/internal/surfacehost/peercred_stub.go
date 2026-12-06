@@ -2,8 +2,13 @@
 
 package surfacehost
 
-import "net"
+import (
+	"errors"
+	"net"
+)
 
-func unixPeerPID(conn *net.UnixConn) int {
-	return 0
-}
+var errUnixIPCUnsupported = errors.New("authenticated Surface host IPC requires Linux")
+
+func validateUnixSocketDir(string) error                      { return errUnixIPCUnsupported }
+func authenticateUnixPeer(*net.UnixConn, uint32) (int, error) { return 0, errUnixIPCUnsupported }
+func readUnixRecord(*net.UnixConn, []byte) error              { return errUnixIPCUnsupported }

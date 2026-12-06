@@ -34,6 +34,11 @@ type ReadWriter interface {
 
 func ServeConn(ctx context.Context, rw ReadWriter, backend Backend) error {
 	var connectionHandle uint32
+	defer func() {
+		if connectionHandle != 0 {
+			_ = backend.Close(connectionHandle)
+		}
+	}()
 	responses := make(chan Response, 128)
 	writerDone := make(chan error, 1)
 	go func() {
@@ -77,9 +82,13 @@ func ServeConn(ctx context.Context, rw ReadWriter, backend Backend) error {
 			}
 			return err
 		}
-		if connectionHandle != 0 && req.Op != OpOpen {
-			req.Handle = connectionHandle
+		if connectionHandle != 0 && req.Op == OpOpen {
+			return fmt.Errorf("Surface host connection already has an open surface")
 		}
+		if connectionHandle == 0 && req.Op != OpOpen && req.Op != OpNowMS {
+			return fmt.Errorf("Surface host connection has no open surface")
+		}
+		req.Handle = connectionHandle
 		resp := handleRequest(req, backend)
 		if req.Op == OpOpen && resp.Status == 0 && resp.Value0 > 0 {
 			connectionHandle = uint32(resp.Value0)

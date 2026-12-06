@@ -5,6 +5,8 @@ package actornet
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -47,6 +49,47 @@ func combinedOutputContinuingEvidenceStops(command *exec.Cmd) ([]byte, error) {
 	return output.Bytes(), err
 }
 
+// The legacy native actor wire tests use a loopback-only adapter until the compiled runtime
+// gains an authenticated node client. The broker itself never accepts plaintext.
+func startNativeActorTestRelay(t *testing.T, brokerAddr string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := mustActorTestPKI(t).clientTLS(1)
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		_ = listener.Close()
+		<-done
+	})
+	go func() {
+		defer close(done)
+		app, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer app.Close()
+		peer, err := tls.DialWithDialer(
+			&net.Dialer{Timeout: time.Second}, "tcp", brokerAddr, config,
+		)
+		if err != nil {
+			t.Errorf("connect test adapter to broker: %v", err)
+			return
+		}
+		copied := make(chan struct{})
+		go func() {
+			defer close(copied)
+			_, _ = io.Copy(app, peer)
+			_ = app.Close()
+		}()
+		_, _ = io.Copy(peer, app)
+		_ = peer.Close()
+		<-copied
+	}()
+	return listener.Addr().String()
+}
+
 func TestLinuxRuntimeConnectsToLoopbackBroker(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 executable smoke only")
@@ -55,7 +98,7 @@ func TestLinuxRuntimeConnectsToLoopbackBroker(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	_, portRaw, err := net.SplitHostPort(broker.Addr())
+	_, portRaw, err := net.SplitHostPort(startNativeActorTestRelay(t, broker.Addr()))
 	if err != nil {
 		t.Fatalf("split broker address: %v", err)
 	}
@@ -109,7 +152,7 @@ func TestLinuxRuntimeNodeConnectReturnsZeroWithRegisteredPeer(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	_, portRaw, err := net.SplitHostPort(broker.Addr())
+	_, portRaw, err := net.SplitHostPort(startNativeActorTestRelay(t, broker.Addr()))
 	if err != nil {
 		t.Fatalf("split broker address: %v", err)
 	}
@@ -118,7 +161,7 @@ func TestLinuxRuntimeNodeConnectReturnsZeroWithRegisteredPeer(t *testing.T) {
 		t.Fatalf("parse broker port: %v", err)
 	}
 
-	peer := dialTestNode(t, broker.Addr())
+	peer := dialTestNode(t, broker.Addr(), 2)
 	defer peer.Close()
 	writeTestFrame(t, peer, actorwire.Frame{
 		Type:         actorwire.FrameHello,
@@ -251,7 +294,7 @@ func TestLinuxRuntimeRoutesRemoteHandleSendToBroker(t *testing.T) {
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 
-	_, portRaw, err := net.SplitHostPort(broker.Addr())
+	_, portRaw, err := net.SplitHostPort(startNativeActorTestRelay(t, broker.Addr()))
 	if err != nil {
 		t.Fatalf("split broker address: %v", err)
 	}
@@ -259,7 +302,7 @@ func TestLinuxRuntimeRoutesRemoteHandleSendToBroker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse broker port: %v", err)
 	}
-	peer := dialTestNode(t, broker.Addr())
+	peer := dialTestNode(t, broker.Addr(), 2)
 	defer peer.Close()
 	writeTestFrame(t, peer, actorwire.Frame{
 		Type:         actorwire.FrameHello,

@@ -37,9 +37,15 @@ release-covered tooling around that workflow, not optional safety levels.
   - **Structured output:** `--format=json`; `--format=toon`.
 
 - **Command:** `actor-net`
-  - **Primary behavior:** Run the loopback TCP broker used by Linux-x64 distributed actor runtime
-    smokes.
+  - **Primary behavior:** Run the diagnostic actor broker with TLS 1.3 mutual authentication.
+  - **Required options:** `--tls-cert`, `--tls-key`, `--client-ca`, and `--client-crl`.
+    The broker rejects plaintext connections.
   - **Structured output:** Optional `--report <path>` JSON runtime report.
+
+  A client certificate identifies one node with URI SAN `urn:tetra:actor-node:<id>` or DNS SAN
+  `tetra-node-<id>`. If a certificate has no SAN, use common name `tetra-node-<id>`.
+  The node ID in each frame must match the certificate. Each issuing CA must supply a current,
+  signed full CRL. Restart the broker after replacing the CRL bundle to revoke active connections.
 
 - **Command:** `project`
   - **Primary behavior:** Inspect, sync, or edit local dependencies for a discovered `Capsule.t4`
@@ -269,8 +275,8 @@ TOON mirror or input.
   manifest format entry.
 - `doctor --format=json` and `doctor --format=toon` emit top-level `status`
   plus named checks.
-- `actor-net --report <path>` emits an `actornet` loopback broker report with
-  runtime identity, transport, listen address, connection counts, routed frame
+- `actor-net --report <path>` emits an `actornet` broker report with transport `mtls-tls13`,
+  runtime identity, listen address, connection counts, routed frame
   counts, dropped frame counts, decode-error counts, and optional last error.
   It is broker evidence only; production distributed actor promotion still
   requires the executable `tetra.actors.distributed-runtime.v1` report accepted

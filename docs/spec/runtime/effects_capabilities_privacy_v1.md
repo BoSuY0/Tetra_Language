@@ -133,16 +133,22 @@ four Tetra scalar slots. It is affine/move-only, non-Sendable, and cannot enter 
 async storage, FFI, exports, serializers, remote messages, fork, or exec inheritance. All-zero is
 invalid. There is no sentinel, integer conversion, one-slot representation, or token arithmetic.
 
-`core.consent_token()` calls the exact external broker symbol
+`core.consent_token()` uses the broker ABI symbol
 `__tetra_privacy_token_current_v1` (`0 -> 4` slots). A `consent(token)` clause passes the four opaque
 slots to `__tetra_privacy_token_consume_v1` (`4 -> 1` slots) at function entry. The consume result is
-zero only for success; `0x5201..0x520f` are stable TD-008-SP1 denials. The compiler does not mint,
-simulate, sign, or auto-authorize a token. A privacy-using build must link one exact provider object
+zero only for success; `0x5201..0x520f` are stable TD-008-SP1 denials. The compiler does not grant
+consent. A privacy-using build must link one exact provider object
 with both call symbols and exact signatures. The same object must expose the immutable 32-byte RData
 symbols `__tetra_privacy_purpose_registry_sha256_v1` and
 `__tetra_privacy_sink_policy_sha256_v1`; their non-overlapping bytes must equal the active purpose
 and sink registry digests. Missing, duplicate, mutable, overlapping, out-of-bounds, or stale broker
 bindings fail the build before code emission.
+
+On Linux x64, the compiled token gate wraps an already authorized grant with a 128-bit ID from
+`getrandom`. It binds the ID to the current process and thread, expires it after at most five
+minutes, and removes it atomically before it calls the broker to check the grant. The broker remains
+responsible for subject, purpose, and sink authorization. Without a grant, the gate returns the
+invalid all-zero token.
 
 The reference policy domain reserves audit credit before lookup and never invokes a sink after a
 denial. An expiry observed while a token is ISSUED atomically transitions it to EXPIRED and publishes
