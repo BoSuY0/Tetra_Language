@@ -303,7 +303,7 @@ reclamation and false readiness are forbidden.
 ### macOS reactor validation
 
 The native `kqueue` test is **external CI pending**. Use `runs-on: macos-15-intel`
-from the [GitHub-hosted runner list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+from the [GitHub-hosted runner list][github-runners].
 From the checkout on that runner, run:
 
 ```bash
@@ -315,6 +315,8 @@ GOCACHE="$cache/build" GOTMPDIR="$cache/gotmp" TMPDIR="$cache/tmp" \
 ```
 
 Cross-compilation and the Mach-O and call ABI checks can run on Linux x64.
+
+[github-runners]: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 
 ## Message Model
 
