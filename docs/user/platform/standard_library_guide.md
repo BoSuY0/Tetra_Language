@@ -705,8 +705,14 @@ the documented MMIO operation shape, or broad host permission grants.
 `lib.core.collections` exposes a narrow stable generic collection-view surface plus the older
 `[]i32` helper scans. `collections.Vec<T>` wraps a caller-owned `[]T`, and
 `collections.HashMap<K,V>` wraps caller-owned parallel key/value slices. These views do not allocate
-storage internally, resize, sort, mutate the underlying slices, provide iterator objects, or
-implement generic hashing and equality protocols.
+storage internally, resize, mutate the underlying slices, or provide iterator objects. Use
+`collections.sort_by` to sort a copyable slice in place, or `lib.core.collections.order` for
+sorting with an `Ord` implementation.
+
+Use `lib.core.collections.vector`, `.deque`, `.hash`, and `.btree` for growing containers. Their
+storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases their backing slices.
+The growing containers do not accept elements with owned storage such as `String`. See
+`examples/stdlib/production_collections.tetra`.
 
 P7 adds an internal runtime/storage-planning model for region-aware `Vec`, `StringBuilder`,
 `HashMap`, `ByteBuffer`, and `ArenaBuffer` evidence, but that model lives under
@@ -938,22 +944,16 @@ boundary. This module promises deterministic endpoint policy helpers only.
 
 ### Networking Runtime Boundary
 
-`lib.core.networking` remains endpoint policy only. It is intentionally separate from the
-Tetra-source transport/database surface for the TechEmpower-compatible web stack: the current
-`lib.core.net` is a stable linux-x64 TCP socket client/server I/O slice. The current
-`lib.core.net` slice provides real linux-x64 TCP socket
-open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close helpers,
-`SO_REUSEPORT`/`TCP_NODELAY`, plus epoll add/mod/delete and wait-one readiness, including
-`epoll_wait_one_into` fd/flags capture and event flag predicates, while full event-loop
-abstractions, broader socket-option APIs, and full PostgreSQL access and pooling belong behind
-future `lib.core.net` expansion and higher-level `lib.core.postgres` driver layers above the current
-startup/simple-query/prepared-frame byte-buffer helpers. Importing `lib.core.networking` is
-therefore safe for configuration defaults, but it must not be used as evidence that the current
-stdlib can run a production TCP server, parse full HTTP header maps or request bodies, or talk to a
-database. HTTP String and byte-buffer request-line routing, request-head framing, and response
-byte-buffer helpers
-are available separately through `lib.core.http`; JSON response byte-buffer
-helpers are available separately through `lib.core.json`.
+Use `lib.core.networking` for endpoint policy and `lib.core.net` for Linux x86-64 TCP and epoll.
+`lib.core.net.socket` also handles IPv6, UDP, and Unix sockets. `lib.core.net.resolver` looks up
+addresses with the system resolver.
+
+Use `lib.core.http.session` to send and receive HTTP/1.1 messages over TCP or TLS. Use
+`lib.core.json.codec` for JSON and `lib.core.json.stream` to read it from a `Reader`.
+`lib.core.postgres.client` opens TLS 1.3 sessions, authenticates with SCRAM-SHA-256, and executes
+parameterized queries. `lib.core.postgres.pool` reuses and resets sessions. Build the TLS examples
+with a system C linker and OpenSSL. See `examples/stdlib/https_json_client.tetra` and
+`examples/stdlib/https_json_server.tetra` for the client and server.
 
 For `lib.core.net`, loopback bind/connect ports must be in `0..65535`; `0` remains the
 ephemeral-port sentinel, while negative and above-range ports return `-1` before the runtime
@@ -981,6 +981,17 @@ capability boundary; this module only promises the interface helpers listed abov
 The modules with `capability`, `io`, `mem`, or `mmio` effects do not grant host permission by import
 alone. The calling function still declares matching `uses` effects and obtains any required
 capability token through the documented unsafe boundary.
+
+## Native Threads and Channels
+
+On Linux x86-64, use `lib.core.sync.thread` with the system C linker and `pthread`. Link
+`lib.core.sync.locks`, `.primitives`, and `.mpsc` with `atomic`. Keep shared storage live until all
+threads join. Close each handle after its callers finish.
+
+Use `mpsc.value_channel` to send `i32`, `u8`, `u16`, or `bool` by value. Use `mpsc.channel` to send
+references to caller-owned data. Keep each referenced message live until the receiver finishes
+using it. The channel does not transfer ownership of that data. See
+`examples/stdlib/synchronization.tetra`.
 
 ## Testing Status Helpers
 
