@@ -473,7 +473,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 			return fmt.Errorf("x64 backend: function '%s' has invalid slots", fn.Name)
 		}
-		if err := ir.RejectSynchronousAsyncFallbackV1("x64", fn); err != nil {
+		if err := validateStackfulAwait(abi, opt, fn); err != nil {
 			return err
 		}
 		features, err := opt.EffectiveTargetFeatures()
@@ -1130,7 +1130,13 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if last && branch {
 					native.phiOutputs(&body.Blocks[block])
 				}
+				patchStart := len(*callPatches)
 				direct := native.emitPrivateCall(machineOp, abi, callPatches)
+				if direct && stackfulAwaitNeedsTurn(instr) {
+					if err := bindStackfulAwait(e, instr, callPatches, patchStart); err != nil {
+						return err
+					}
+				}
 				var err error
 				if !direct {
 					direct, err = native.emitDirect(machineOp, localSlotOffset, emitScalarTrap, emitIndexTrap)
@@ -1742,11 +1748,17 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if saveActorScratch {
 					native.actorScratch(true)
 				}
+				patchStart := len(*callPatches)
 				if err := abi.EmitCall(e, instr, &stackDepth, callPatches); err != nil {
 					return err
 				}
 				if saveActorScratch {
 					native.actorScratch(false)
+				}
+				if stackfulAwaitNeedsTurn(instr) {
+					if err := bindStackfulAwait(e, instr, callPatches, patchStart); err != nil {
+						return err
+					}
 				}
 			case ir.IRLabel:
 				if instr.Label < 0 {

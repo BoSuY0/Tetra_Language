@@ -9,6 +9,7 @@ import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 	semanticsmodel "tetra_language/compiler/internal/semantics/model"
 	ctarget "tetra_language/compiler/target"
@@ -47,6 +48,7 @@ type CheckOptions struct {
 	EnableILP32NativeScalars    bool
 	TargetTriple                string
 	CanonicalAggregateReleaseV1 bool
+	StackfulAwait               bool
 	// ExplicitMemoryRuntimeV2 is true only when the build explicitly selected
 	// the V2 memory runtime, never for the auto memory-runtime route. It is
 	// copied into every CheckedFunc and admits the PLIR conditional consume
@@ -2761,7 +2763,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						frontend.FormatPos(fn.Pos),
 					)
 				}
-				if checked.FuncSigs[fullName].Async {
+				if checked.FuncSigs[fullName].Async && !runtimeabi.HasNativeActorAsync(opt.TargetTriple) {
 					return nil, fmt.Errorf(
 						"%s: main must not be async",
 						frontend.FormatPos(fn.Pos),
@@ -2982,7 +2984,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err := validateConsumeArgTemporaryContractsV2(&checked); err != nil {
 		return nil, err
 	}
-	if err := validateAsyncOwnedSuspensionBoundaryV2(&checked); err != nil {
+	if err := validateAsyncOwnedSuspensionBoundaryV2(&checked, opt.StackfulAwait); err != nil {
 		return nil, err
 	}
 	if err := validateGlobalOwnedProcessRootContractsV7(&checked); err != nil {

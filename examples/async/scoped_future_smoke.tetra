@@ -1,0 +1,16 @@
+module examples.async.scoped_future_smoke
+
+import lib.core.async as async_lib
+
+async func main() -> Int
+uses tasks:
+    let scope = core.task_scope_open(-1)
+    let future = core.start_async(scope, async_lib.pair_sum(20, 22))
+    let result = await future
+    if core.task_scope_close(scope) != 0:
+        return 1
+    match result:
+    case FutureResult<Int>.ready(sum):
+        return sum
+    case _:
+        return 2

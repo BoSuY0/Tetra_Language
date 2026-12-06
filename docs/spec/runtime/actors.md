@@ -220,6 +220,7 @@ reclamation and false readiness are forbidden.
   and resumed actors when both queues contain work.
 - Cooperative: actors yield only when:
   - explicitly calling `core.yield()`,
+  - entering a direct `await` or parking in `core.wait_fd()` on Linux x64,
   - blocked in `core.recv()`, `core.recv_until(deadline)`, or `core.recv_msg_until(deadline)`,
   - waiting in `core.task_join_i32()`, `core.task_join_result_i32()`,
     `core.task_join_until_i32(task, deadline)`, or `core.select2_i32(task, deadline)`,
@@ -238,6 +239,37 @@ reclamation and false readiness are forbidden.
   before another actor can use the same worker.
 - `core.send()` wakes actors blocked in `core.recv()`; sleeping actors wake only through their
   deadline or task-group cancellation.
+- In a standalone Linux or macOS x64 builtin image, `lib.core.net.wait_ready(fd, interests,
+  deadline, cap)` parks the actor until `epoll` or `kqueue` reports I/O. Set `interests` to `1`
+  for read, `4` for write, or `5` for both. The descriptor must be nonblocking. Keep it open
+  until the call returns. The deadline uses the monotonic actor clock. Use `-1` to wait without
+  a deadline. The result includes readiness bits: read (`1`), write (`4`), error (`8`), and
+  hangup (`16`). System errors return negative error numbers for the target. A timeout returns
+  `-110`. Cancellation returns `-125`.
+- In a standalone Linux or macOS x64 builtin image, `await f(args)` suspends the calling actor
+  before it enters `f`. On resume, the call uses the same actor stack and preserves the usual
+  argument and result layout. If `f` waits for I/O, another actor can use that worker. A direct
+  `await` does not start a separate task. The compiler still rejects suspension with live release
+  authority that needs a task scope.
+- `core.task_scope_open(deadline)` opens one `TaskScope` for the current actor. Use `-1` for no
+  deadline or pass a deadline from `core.deadline_ms()`. A task in that scope can open its own
+  scope. An ancestor's cancellation or deadline also applies to its descendants.
+- `core.start_async(scope, f(args))` starts a separate task and returns `Future<T>`. The compiler
+  copies sendable value arguments to a nonthrowing task. On Linux, a worker can steal the task
+  before it starts. macOS runs the reactor and the scheduler on one thread.
+  `await future` returns `FutureResult<T>`: `ready(value)`, `canceled`, `timed_out`, or
+  `unavailable`. A refused start or a stale handle returns `unavailable`. The same actor can
+  await a ready future again while its scope is open.
+- `core.select(first, second, ...)` parks the actor and returns the zero-based index of a future
+  that can complete its wait. If several can complete together, it returns the lowest index.
+  Use `await` on that future to get its result. `core.join_all(first, second, ...)` waits for all
+  its futures and returns a tuple of results in argument order. Start the tasks before joining.
+- `core.task_scope_cancel(scope)` requests cooperative cancellation. A task can check
+  `core.task_is_canceled()`. Cancellation wakes a task from sleep or an I/O readiness wait.
+  `core.task_scope_close(scope)` waits for its children to exit and releases their result
+  storage. When an owner exits or stops, the runtime cancels and drains its open scope.
+  An actor cannot await a future from another actor's scope.
+
 - Task-group cancellation has a scoped cooperative wake matrix: `core.recv_until(deadline)` returns
   `actor.recv_result_i32 { value: 0, error: 1 }`; `core.recv_msg_until(deadline)` returns
   `actor.recv_msg_result { value: 0, tag: 0, error: 1 }`; `core.task_join_result_i32(task)`,
@@ -268,6 +300,21 @@ reclamation and false readiness are forbidden.
   completed task actors, not a production mailbox payload-destructor ABI or a claim that
   non-consuming
   poll drops payloads or reclaims task slots.
+
+### macOS reactor validation
+
+The native `kqueue` test is **external CI pending**. From the checkout on a GitHub Actions
+macOS x64 runner, run:
+
+```bash
+mkdir -p .cache
+cache="$(mktemp -d "$PWD/.cache/kqueue.XXXXXXXX")"
+mkdir "$cache/build" "$cache/gotmp" "$cache/tmp"
+GOCACHE="$cache/build" GOTMPDIR="$cache/gotmp" TMPDIR="$cache/tmp" \
+  go test ./cli/cmd/tetra -run '^TestBuildCommandActorKqueueWaitsForNonblockingIO$' -v -count=1
+```
+
+Cross-compilation and the Mach-O and call ABI checks can run on Linux x64.
 
 ## Message Model
 

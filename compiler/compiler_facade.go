@@ -1326,6 +1326,9 @@ func loadCheckedBuildWorldProfiled(
 	// build sets it for an auto route only after this check. Only that choice
 	// admits the conditional consume join release (decision D-02a).
 	checkOptions.ExplicitMemoryRuntimeV2 = opt.MemoryRuntimeV2 && target == "linux-x64"
+	checkOptions.StackfulAwait = runtimeabi.HasNativeActorAsync(target) && opt.Emit == EmitExe &&
+		!opt.InterfaceOnly && !opt.Freestanding && opt.RuntimeObjectPath == "" &&
+		(opt.Runtime == RuntimeAuto || opt.Runtime == RuntimeBuiltin)
 	checkOptions.PlanCollectionFieldResultsV1 = checkOptions.ExplicitMemoryRuntimeV2 &&
 		opt.Emit == EmitExe && !opt.InterfaceOnly
 	checked, err := semantics.CheckWorldOpt(world, checkOptions)

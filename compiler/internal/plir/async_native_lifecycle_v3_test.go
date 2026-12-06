@@ -392,6 +392,7 @@ func TestAsyncNativeLifecycleCorpusV3(t *testing.T) {
 				t.Fatalf("LoadWorld: %v", err)
 			}
 			checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{
+				TargetTriple:                "linux-x64",
 				RequireMain:                 true,
 				CanonicalAggregateReleaseV1: true,
 			})

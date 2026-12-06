@@ -2509,37 +2509,7 @@ func smokeExpectedTargetDiagnostic(name string, tgt ctarget.Target) string {
 		}
 	}
 	if tgt.Triple == "linux-x64" {
-		switch name {
-		case "async_smoke", "core_async_smoke":
-			// The smoke builds with explicit --memory-runtime-v2, where
-			// async suspension refuses at check time (ASYNCV2001, see
-			// docs/architecture/async_owned_suspension_successor_v2.md).
-			return "ASYNCV2001 async suspension"
-		// core_serialization_smoke and core_crypto_smoke used to stand
-		// here. Both build and run to their expected exit on linux-x64
-		// now that the canonical release lowering speaks for a call
-		// between an owner's birth and the function's exits; they are
-		// ordinary supported cases and pinning them as unsupported made
-		// the smoke report a regression the moment that landed.
-		//
-		// core_collections_smoke left the list for the same reason. Its
-		// `main` reads an owner back after handing it to a call that
-		// does not consume it, and passes the structs it got to four
-		// readers; the canonical lowering now speaks for both, and the
-		// program builds and exits 42 on linux-x64.
-		//
-		// core_component_smoke left it once the canonical lowering
-		// spoke for the aggregate sink -- a `consume` struct parameter
-		// whose one owned allocation field dies in the callee, which is
-		// what lib.core.surface.present is. Its own `main` is pure
-		// arithmetic over Size and Rect and returns 42 by construction.
-		// It is not run here: --run is false on every linux-x64 smoke
-		// this repository drives, and a program that links
-		// lib.core.surface blocks at process start on a host with no
-		// surface backend -- a separate gap, and not this case's.
-		default:
-			return ""
-		}
+		return ""
 	}
 	if tgt.Triple != "macos-x64" && tgt.Triple != "windows-x64" {
 		return ""
@@ -2549,7 +2519,9 @@ func smokeExpectedTargetDiagnostic(name string, tgt ctarget.Target) string {
 	}
 	switch name {
 	case "async_smoke", "core_async_smoke":
-		return "ASYNCV1001 target \"" + tgt.Triple + "\""
+		if tgt.Triple == "windows-x64" {
+			return "main must not be async"
+		}
 	case "actor_sleep_pingpong", "task_smoke", "time_sleep_smoke",
 		"task_sleep_deadline_smoke", "task_join_wait_smoke",
 		"task_group_cancel_smoke", "task_group_lifecycle_smoke",

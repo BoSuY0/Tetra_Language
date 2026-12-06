@@ -13,9 +13,12 @@ const asyncOwnedNativeProofBoundaryV2 = "missing proof: protected P68 continuati
 // validateAsyncOwnedSuspensionBoundaryV2 runs after the existing semantic
 // checks. Their type, effect and borrow diagnostics remain authoritative.
 // Compiler frame metadata cannot authorize the missing native Task route.
-func validateAsyncOwnedSuspensionBoundaryV2(checked *CheckedProgram) error {
+func validateAsyncOwnedSuspensionBoundaryV2(checked *CheckedProgram, stackful bool) error {
 	for _, fn := range checked.Funcs {
 		if !fn.ExplicitMemoryRuntimeV2 || !fn.Async || fn.Decl == nil {
+			continue
+		}
+		if stackful && canSuspendPlainStack(fn, checked.FuncSigs[fn.Name]) {
 			continue
 		}
 		if err := checkAsyncSuspensionStmtsV2(fn.Name, fn.Decl.Body); err != nil {
@@ -23,6 +26,27 @@ func validateAsyncOwnedSuspensionBoundaryV2(checked *CheckedProgram) error {
 		}
 	}
 	return nil
+}
+
+// Plain continuations keep their existing stack and worker. Moving or
+// unwinding an owned value at a Task boundary still requires a checked
+// terminal cleanup and release plan.
+func canSuspendPlainStack(fn CheckedFunc, sig FuncSig) bool {
+	if len(fn.ReleaseBindings) != 0 || sig.ReturnReleaseDescriptor != nil ||
+		sig.ThrowReleaseDescriptor != nil {
+		return false
+	}
+	for _, descriptor := range sig.ParamReleaseDescriptors {
+		if descriptor != nil {
+			return false
+		}
+	}
+	for _, effect := range fn.Effects {
+		if effect == "alloc" || effect == "mem" || effect == "island" || effect == "islands" {
+			return false
+		}
+	}
+	return true
 }
 
 func checkAsyncSuspensionStmtsV2(name string, stmts []frontend.Stmt) error {
@@ -114,10 +138,7 @@ func checkAsyncSuspensionExprV2(name string, expr frontend.Expr) error {
 		// does not grant a capture or function-type release ABI exception.
 		return nil
 	case *frontend.AwaitExpr:
-		return fmt.Errorf(
-			"%s: ASYNCV2001 async suspension in %q on explicit --memory-runtime-v2: %s",
-			frontend.FormatPos(e.At), name, asyncOwnedNativeProofBoundaryV2,
-		)
+		return asyncOwnedBoundaryError(name, e.At)
 	case *frontend.TryExpr:
 		children = []frontend.Expr{e.X}
 	case *frontend.UnaryExpr:
@@ -125,6 +146,9 @@ func checkAsyncSuspensionExprV2(name string, expr frontend.Expr) error {
 	case *frontend.BinaryExpr:
 		children = []frontend.Expr{e.Left, e.Right}
 	case *frontend.CallExpr:
+		if IsFutureCombinator(e.Name) {
+			return asyncOwnedBoundaryError(name, e.At)
+		}
 		children = e.Args
 	case *frontend.StructLitExpr:
 		for _, field := range e.Fields {
@@ -151,4 +175,9 @@ func checkAsyncSuspensionExprV2(name string, expr frontend.Expr) error {
 		)
 	}
 	return checkAsyncSuspensionExprsV2(name, children)
+}
+
+func asyncOwnedBoundaryError(name string, pos frontend.Position) error {
+	return fmt.Errorf("%s: ASYNCV2001 async suspension in %q on explicit --memory-runtime-v2: %s",
+		frontend.FormatPos(pos), name, asyncOwnedNativeProofBoundaryV2)
 }

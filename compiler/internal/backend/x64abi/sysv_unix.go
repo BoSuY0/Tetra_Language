@@ -18,6 +18,7 @@ type SysVUnix struct {
 	SysMadvise        uint32
 	SysMapShadowStack uint32
 	ShadowStackSwitch bool
+	StackfulAwait     bool
 }
 
 func LinuxSysV() *SysVUnix {
@@ -30,6 +31,7 @@ func LinuxSysV() *SysVUnix {
 		SysMadvise:        28,
 		SysMapShadowStack: 453,
 		ShadowStackSwitch: true,
+		StackfulAwait:     true,
 	}
 }
 
@@ -47,12 +49,13 @@ func LinuxX32SysV() *SysVUnix {
 
 func MacSysV() *SysVUnix {
 	return &SysVUnix{
-		SysExit:     0x2000001,
-		SysWrite:    0x2000004,
-		SysMmap:     0x20000C5,
-		SysMunmap:   0x2000049,
-		SysMprotect: 0x200000A,
-		SysMadvise:  0x200004B,
+		SysExit:       0x2000001,
+		SysWrite:      0x2000004,
+		SysMmap:       0x20000C5,
+		SysMunmap:     0x2000049,
+		SysMprotect:   0x200000A,
+		SysMadvise:    0x200004B,
+		StackfulAwait: true,
 	}
 }
 

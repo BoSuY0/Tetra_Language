@@ -9,12 +9,23 @@ const actorGuardPageBytes = 4096
 
 // Return the writable stack base. The inaccessible pages stay part of the
 // reservation until the scheduler releases the complete actor stack.
-func emitMapGuardedLinuxStack(
+func emitMapGuardedActorStack(
 	e *x64.Emitter, stackBytes int32, sysMmap, mapFlags uint32, failed *[]int,
 ) error {
+	macABI := x64abi.MacSysV()
+	darwin := sysMmap == macABI.SysMmap
+	abi := x64abi.LinuxSysV()
+	if darwin {
+		abi = macABI
+	}
 	emitMmapAnonProtect(e, stackBytes+2*actorGuardPageBytes, sysMmap, mapFlags, 0)
+	if darwin {
+		if err := emitNormalizeDarwinError(e); err != nil {
+			return err
+		}
+	}
 	if failed == nil {
-		if err := emitRequireActorMapping(e); err != nil {
+		if err := emitRequireUnixActorMapping(e, darwin); err != nil {
 			return err
 		}
 	} else {
@@ -26,13 +37,13 @@ func emitMapGuardedLinuxStack(
 	e.MovRdiRax()
 	e.MovEaxImm32(uint32(stackBytes))
 	e.MovRsiRax()
-	e.MovEdxImm32(3)  // PROT_READ | PROT_WRITE
-	e.MovEaxImm32(10) // mprotect
+	e.MovEdxImm32(3) // PROT_READ | PROT_WRITE
+	e.MovEaxImm32(abi.SysMprotect)
 	e.Syscall()
 	e.TestRaxRax()
 	writable := e.JzRel32()
 	if failed == nil {
-		if err := emitActorStackMapFailure(e); err != nil {
+		if err := emitUnixActorStackMapFailure(e, darwin); err != nil {
 			return err
 		}
 	} else {
@@ -40,7 +51,7 @@ func emitMapGuardedLinuxStack(
 		e.AddRaxImm32(-actorGuardPageBytes)
 		e.MovRdiRax()
 		size := uint32(stackBytes + 2*actorGuardPageBytes)
-		emitUnmapActorExtent(e, x64abi.LinuxSysV().SysMunmap, size)
+		emitUnmapActorExtent(e, abi.SysMunmap, size)
 		*failed = append(*failed, e.JmpRel32())
 	}
 	if err := x64.PatchRel32(e.Buf, writable, len(e.Buf)); err != nil {
@@ -51,16 +62,29 @@ func emitMapGuardedLinuxStack(
 }
 
 func emitRequireActorMapping(e *x64.Emitter) error {
+	return emitRequireUnixActorMapping(e, false)
+}
+
+func emitRequireUnixActorMapping(e *x64.Emitter, darwin bool) error {
 	e.TestRaxRax()
 	mapped := e.JgeRel32()
-	if err := emitActorStackMapFailure(e); err != nil {
+	if err := emitUnixActorStackMapFailure(e, darwin); err != nil {
 		return err
 	}
 	return x64.PatchRel32(e.Buf, mapped, len(e.Buf))
 }
 
 func emitActorStackMapFailure(e *x64.Emitter) error {
-	return emitFatalActorDiagnostic(e, "tetra: cannot map actor runtime memory\n", 71)
+	return emitUnixActorStackMapFailure(e, false)
+}
+
+func emitUnixActorStackMapFailure(e *x64.Emitter, darwin bool) error {
+	const message = "tetra: cannot map actor runtime memory\n"
+	if darwin {
+		abi := x64abi.MacSysV()
+		return emitFatalUnixActorDiagnostic(e, message, 71, abi.SysWrite, abi.SysExit)
+	}
+	return emitFatalActorDiagnostic(e, message, 71)
 }
 
 func emitUnmapActorExtent(e *x64.Emitter, sysMunmap, length uint32) {

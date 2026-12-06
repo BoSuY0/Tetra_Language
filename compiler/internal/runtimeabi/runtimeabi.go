@@ -93,6 +93,35 @@ func RequiredActorLifecycleSymbols() []string {
 	}
 }
 
+const (
+	ActorWaitFDSymbol         = "__tetra_actor_wait_fd"
+	ActorAwaitTurnSymbol      = "__tetra_actor_await_turn"
+	ActorScopeOpenSymbol      = "__tetra_actor_scope_open"
+	ActorScopeCancelSymbol    = "__tetra_actor_scope_cancel"
+	ActorScopeCloseSymbol     = "__tetra_actor_scope_close"
+	ActorFutureStartSymbol    = "__tetra_actor_future_start"
+	ActorFutureArgumentSymbol = "__tetra_actor_future_argument"
+	ActorFutureCompleteSymbol = "__tetra_actor_future_complete"
+	ActorFutureWaitSymbol     = "__tetra_actor_future_wait"
+	ActorFutureSelectSymbol   = "__tetra_actor_future_select"
+	MaxFutureSlots            = 1024
+)
+
+func HasNativeActorAsync(target string) bool {
+	return target == "linux-x64" || target == "macos-x64"
+}
+
+func IsActorFutureSymbol(name string) bool {
+	switch name {
+	case ActorScopeOpenSymbol, ActorScopeCancelSymbol, ActorScopeCloseSymbol,
+		ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureCompleteSymbol,
+		ActorFutureWaitSymbol, ActorFutureSelectSymbol:
+		return true
+	default:
+		return false
+	}
+}
+
 func RequiredActorSystemReceiveSymbols() []string {
 	return []string{
 		"__tetra_actor_recv_system_begin",
@@ -375,8 +404,18 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 0, ReturnSlots: actorRefSlots}, true
 	case "__tetra_actor_sender":
 		return Signature{ParamSlots: 0, ReturnSlots: actorRefSlots}, true
-	case "__tetra_actor_yield_now":
+	case "__tetra_actor_yield_now", ActorAwaitTurnSymbol:
 		return Signature{ParamSlots: 0, ReturnSlots: 1}, true
+	case ActorScopeOpenSymbol:
+		return Signature{ParamSlots: 1, ReturnSlots: 2}, true
+	case ActorScopeCancelSymbol, ActorScopeCloseSymbol:
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
+	case ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureSelectSymbol:
+		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
+	case ActorFutureCompleteSymbol:
+		return Signature{ParamSlots: 2, ReturnSlots: 0}, true
+	case ActorFutureWaitSymbol:
+		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
 	case "__tetra_actor_status":
 		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 1}, true
 	case "__tetra_actor_status_raw":
@@ -443,6 +482,8 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
 	case "__tetra_task_result_get":
 		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
+	case ActorWaitFDSymbol:
+		return Signature{ParamSlots: 4, ReturnSlots: 1}, true
 	case "__tetra_time_now_ms":
 		return Signature{ParamSlots: 0, ReturnSlots: 1}, true
 	case "__tetra_sleep_ms":

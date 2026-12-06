@@ -29,11 +29,6 @@ func CodegenObjectLinuxX64WithOptionsAndDataPrefix(
 	if err := islandv2.ValidateCodegenTarget("linux-x64", funcs); err != nil {
 		return nil, err
 	}
-	for _, fn := range funcs {
-		if err := ir.RejectSynchronousAsyncFallbackV1("linux-x64", fn); err != nil {
-			return nil, err
-		}
-	}
 	if !opt.DisableSmallHeap {
 		opt.EnableSmallHeap = true
 	}

@@ -2,11 +2,13 @@ package actorsrt
 
 import (
 	"fmt"
+	"strings"
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	buildactors "tetra_language/compiler/internal/buildruntime/actors"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const (
@@ -49,6 +51,9 @@ type LinuxSchedulerOptions struct {
 	ActorLimit    int
 	Workers       int
 	WorkerMemory  bool
+	WaitIO        bool
+	StackfulAwait bool
+	ScopedFutures bool
 }
 
 type actorClockMode byte
@@ -59,22 +64,40 @@ const (
 	actorClockDeterministic
 )
 
-// BindLinuxActorScheduler closes the compiler-owned scheduler bridges before placement.
-func BindLinuxActorScheduler(scheduler *tobj.Object, input []*tobj.Object) error {
+// BindActorScheduler closes the compiler-owned scheduler bridges before placement.
+func BindActorScheduler(scheduler *tobj.Object, input []*tobj.Object, target string) error {
 	remaining := map[string]int{
-		actorReactorStart: 1, actorRunABI: 1, actorDrainStoppedABI: 3,
-		actorTrimStacksABI: 1, actorReleaseStackABI: 1, actorPumpNetworkABI: 1,
-		actorWorkerPrepare: 1, actorWorkerLaunch: 1, actorWorkerAbort: 1,
+		actorRunABI: 1, actorDrainStoppedABI: 1,
+		actorSuspendIOABI: 2, actorSpawnFutureABI: 1,
+		actorTrimStacksABI: 2, actorReleaseStackABI: 1, actorPumpNetworkABI: 1,
+	}
+	switch target {
+	case "linux-x64":
+		remaining[actorReactorStart] = 1
+		remaining[actorWorkerPrepare] = 1
+		remaining[actorWorkerLaunch] = 1
+		remaining[actorWorkerAbort] = 1
+	case "macos-x64":
+		remaining[actorDarwinSyscall] = 4
+	default:
+		return fmt.Errorf("no native actor scheduler for %s", target)
 	}
 	isPrivate := func(name string) bool {
+		if runtimeabi.IsActorFutureSymbol(strings.TrimSuffix(name, "_linux")) &&
+			strings.HasSuffix(name, "_linux") {
+			return true
+		}
 		if _, ok := remaining[name]; ok {
 			return true
 		}
 		switch name {
+		case actorReactorStart, actorWorkerPrepare, actorWorkerLaunch, actorWorkerAbort,
+			actorDarwinSyscall:
+			return true
 		case actorReactorEntry, actorReactorBoot, actorMainStack,
 			actorClockInit, actorClockRead, actorClockStop,
 			actorSchedulerLoop, actorSaveTurn, actorEnterRuntime, actorLeaveRuntime,
-			actorWorkerEntry, actorPublishSlot:
+			actorWorkerEntry, actorPublishSlot, actorWaitFDLinux, actorScopeExitLinux:
 			return true
 		default:
 			return false
@@ -203,16 +226,24 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 	if opt.Workers < 0 || opt.Workers > linuxMaxActorWorkers {
 		return nil, fmt.Errorf("actor worker count must be 0 to %d", linuxMaxActorWorkers)
 	}
-	workers := linuxActorWorkers{limit: opt.Workers, memory: opt.WorkerMemory}
+	if opt.WaitIO && (!opt.Integrated || opt.Owned || opt.Deterministic || !opt.Monotonic) {
+		return nil, fmt.Errorf("I/O readiness requires the standalone monotonic Linux actor runtime")
+	}
+	if (opt.StackfulAwait || opt.ScopedFutures) && (!opt.Integrated || opt.Owned) {
+		return nil, fmt.Errorf("stackful await requires the standalone Linux actor runtime")
+	}
+	workers := linuxActorWorkers{limit: opt.Workers, memory: opt.WorkerMemory, waitIO: opt.WaitIO}
 	if !opt.Integrated || opt.Deterministic || opt.Owned || opt.SurfaceHost.enabled() {
 		if opt.Workers > 1 {
 			return nil, fmt.Errorf("parallel actors require the standalone Linux actor runtime")
 		}
-		workers = linuxActorWorkers{limit: 1}
+		workers = linuxActorWorkers{limit: 1, waitIO: opt.WaitIO}
 	}
 	if workers.limit == 1 {
 		workers.memory = false
 	}
+	workers.stackfulAwait = opt.StackfulAwait
+	workers.scopedFutures = opt.ScopedFutures
 	clock := actorClockDisabled
 	if opt.Monotonic && opt.Deterministic {
 		return nil, fmt.Errorf("actor scheduler cannot use both monotonic and deterministic time")
@@ -241,7 +272,9 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 
 // The Tetra clock exports use SysV. The old scheduler also calls this shim
 // from native contexts that do not keep the SysV stack alignment.
-func emitActorClockCall(e *x64.Emitter, name string, patches *[]callPatch) error {
+func emitActorClockCall(
+	e *x64.Emitter, name string, sysExit uint32, patches *[]callPatch,
+) error {
 	e.PushRdi()
 	e.PushRbp()
 	e.MovRbpRsp()
@@ -259,7 +292,7 @@ func emitActorClockCall(e *x64.Emitter, name string, patches *[]callPatch) error
 	ok := e.JgeRel32()
 	// Kernel timer failures cannot fall back to virtual time.
 	e.MovEdiImm32(70)
-	e.MovEaxImm32(231) // exit_group
+	e.MovEaxImm32(sysExit)
 	e.Syscall()
 	e.Emit(0x0f, 0x0b)
 	return x64.PatchRel32(e.Buf, ok, len(e.Buf))

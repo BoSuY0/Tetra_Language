@@ -31,7 +31,7 @@ func (s *actorStackFault) install(mmap, flags uint32, leas *[]leaPatch) error {
 		e.MovRaxR15()
 		e.MovMem64RdiDispRax(0)
 	}
-	if err := emitMapGuardedLinuxStack(e, alternateBytes, mmap, flags, nil); err != nil {
+	if err := emitMapGuardedActorStack(e, alternateBytes, mmap, flags, nil); err != nil {
 		return err
 	}
 	e.SubRspImm32(32)
@@ -143,13 +143,19 @@ func emitActorGuardAddressCheck(e *x64.Emitter, stackBytes int32) []int {
 }
 
 func emitFatalActorDiagnostic(e *x64.Emitter, message string, status uint32) error {
+	return emitFatalUnixActorDiagnostic(e, message, status, 1, 231)
+}
+
+func emitFatalUnixActorDiagnostic(
+	e *x64.Emitter, message string, status, sysWrite, sysExit uint32,
+) error {
 	e.MovEdiImm32(2)
 	address := e.LeaRsiRipDisp()
 	e.MovEdxImm32(uint32(len(message)))
-	e.MovEaxImm32(1) // write
+	e.MovEaxImm32(sysWrite)
 	e.Syscall()
 	e.MovEdiImm32(status)
-	e.MovEaxImm32(231) // exit_group
+	e.MovEaxImm32(sysExit)
 	e.Syscall()
 	e.Emit(0x0f, 0x0b)
 	if err := x64.PatchRel32(e.Buf, address, len(e.Buf)); err != nil {

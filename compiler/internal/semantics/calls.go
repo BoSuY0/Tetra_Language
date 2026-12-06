@@ -55,6 +55,16 @@ func checkCallExprWithEffects(
 		)
 		return name, err
 	}
+	if e.Name == "core.start_async" {
+		return checkFutureStart(e, funcs, types, state, effects, scalarCheck)
+	}
+	if IsFutureCombinator(e.Name) {
+		result, err := checkFutureComposition(e, types, state, effects, scalarCheck)
+		if err == nil {
+			state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
+		}
+		return result, regionNone, err
+	}
 	if e.Name == frontend.InlineAssemblyCall {
 		if state == nil || !state.inUnsafe() {
 			return "", regionNone, effectDiagnosticf(e.At, "asm requires an unsafe block")
@@ -1400,21 +1410,22 @@ func checkCallExprWithEffects(
 	}
 	isAwaitCall := state != nil && state.allowAwaitDepth > 0 &&
 		state.allowAwaitCall == e
+	isFutureStart := state != nil && state.allowFutureStartCall == e
 	if sig.Async {
-		if !isAwaitCall {
+		if !isAwaitCall && !isFutureStart {
 			return "", regionNone, fmt.Errorf(
 				"%s: call to async function '%s' requires await",
 				frontend.FormatPos(e.At),
 				resolved,
 			)
 		}
-		if !state.async {
+		if isAwaitCall && !state.async {
 			return "", regionNone, fmt.Errorf(
 				"%s: await is only allowed in async functions",
 				frontend.FormatPos(e.At),
 			)
 		}
-	} else if isAwaitCall {
+	} else if isFutureStart || isAwaitCall && (isTryCall || FutureResultName(sig.ReturnType) == "") {
 		return "", regionNone, fmt.Errorf(
 			"%s: await expects an async function call",
 			frontend.FormatPos(e.At),

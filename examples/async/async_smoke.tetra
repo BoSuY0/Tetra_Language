@@ -5,5 +5,5 @@ async func caller() -> Int:
     let value: Int = await answer()
     return value
 
-func main() -> Int:
-    return 42
+async func main() -> Int:
+    return await caller()

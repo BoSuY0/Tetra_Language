@@ -1641,6 +1641,7 @@ type regionState struct {
 	async                       bool
 	allowAwaitDepth             int
 	allowAwaitCall              *frontend.CallExpr
+	allowFutureStartCall        *frontend.CallExpr
 	returnRegion                int
 	returnRegionSet             bool
 	returnRegionSummary         ReturnRegionSummary

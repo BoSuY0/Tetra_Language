@@ -14,6 +14,10 @@ const (
 	machoFiletypeExecute  = 2
 	machoCmdSegment64     = 0x19
 	machoCmdMain          = 0x80000028
+	machoCmdUnixThread    = 0x5
+	machoX86ThreadState64 = 4
+	machoX86ThreadCount64 = 42
+	machoX86RegisterRIP   = 16
 	machoPageSize         = 0x1000
 	machoBaseAddr         = 0x100000000
 )
@@ -25,6 +29,7 @@ const (
 	MachOFiletypeExecute  = machoFiletypeExecute
 	MachOCmdSegment64     = machoCmdSegment64
 	MachOCmdMain          = machoCmdMain
+	MachOCmdUnixThread    = machoCmdUnixThread
 )
 
 type DataReloc struct {
@@ -45,7 +50,7 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	if img == nil {
 		return fmt.Errorf("missing Mach-O image")
 	}
-	if img.EntryTextOff > uint32(len(img.Text)) {
+	if uint64(img.EntryTextOff) >= uint64(len(img.Text)) {
 		return fmt.Errorf("entry offset out of range")
 	}
 
@@ -58,8 +63,8 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	textCmdSize := segmentCmdSize + sectionSize
 	rdataCmdSize := segmentCmdSize + sectionSize
 	dataCmdSize := segmentCmdSize + sectionSize
-	mainCmdSize := 24
-	sizeofcmds := textCmdSize + rdataCmdSize + dataCmdSize + mainCmdSize
+	threadCmdSize := 16 + machoX86ThreadCount64*4
+	sizeofcmds := segmentCmdSize + textCmdSize + rdataCmdSize + dataCmdSize + threadCmdSize
 
 	headerSize := 32 + sizeofcmds
 	textFileOff := alignUp(headerSize, machoPageSize)
@@ -98,8 +103,6 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 		}
 	}
 
-	entryOff := uint64(textFileOff) + uint64(img.EntryTextOff)
-
 	var buf bytes.Buffer
 	if err := writeMachOU32(&buf, machoMagic64); err != nil {
 		return err
@@ -113,7 +116,7 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	if err := writeMachOU32(&buf, machoFiletypeExecute); err != nil {
 		return err
 	}
-	if err := writeMachOU32(&buf, 4); err != nil {
+	if err := writeMachOU32(&buf, 5); err != nil {
 		return err
 	}
 	if err := writeMachOU32(&buf, uint32(sizeofcmds)); err != nil {
@@ -127,13 +130,18 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	}
 
 	if err := writeSegment64(
+		&buf, "__PAGEZERO", segmentCmdSize, 0, machoBaseAddr, 0, 0, 0, 0, 0,
+	); err != nil {
+		return err
+	}
+	if err := writeSegment64(
 		&buf,
 		"__TEXT",
 		textCmdSize,
-		textVMAddr,
-		uint64(textFileSize),
-		uint64(textFileOff),
-		uint64(textFileSize),
+		machoBaseAddr,
+		uint64(rdataFileOff),
+		0,
+		uint64(rdataFileOff),
 		0x5,
 		0x5,
 		1,
@@ -207,16 +215,7 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 		return err
 	}
 
-	if err := writeMachOU32(&buf, machoCmdMain); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, uint32(mainCmdSize)); err != nil {
-		return err
-	}
-	if err := writeMachOU64(&buf, entryOff); err != nil {
-		return err
-	}
-	if err := writeMachOU64(&buf, 0); err != nil {
+	if err := writeUnixThread64(&buf, threadCmdSize, textVMAddr+uint64(img.EntryTextOff)); err != nil {
 		return err
 	}
 
@@ -247,6 +246,26 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 
 	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
 		return err
+	}
+	return nil
+}
+
+func writeUnixThread64(w *bytes.Buffer, size int, entry uint64) error {
+	// LC_MAIN requires dyld. A standalone image must supply a thread state.
+	header := []uint32{
+		machoCmdUnixThread, uint32(size), machoX86ThreadState64, machoX86ThreadCount64,
+	}
+	for _, word := range header {
+		if err := writeMachOU32(w, word); err != nil {
+			return err
+		}
+	}
+	var registers [machoX86ThreadCount64 / 2]uint64
+	registers[machoX86RegisterRIP] = entry
+	for _, register := range registers {
+		if err := writeMachOU64(w, register); err != nil {
+			return err
+		}
 	}
 	return nil
 }

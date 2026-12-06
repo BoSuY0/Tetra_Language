@@ -768,11 +768,20 @@ func checkExprWithEffects(
 		}
 		call, ok := e.X.(*frontend.CallExpr)
 		if !ok {
-			return "", regionNone, fmt.Errorf(
-				"%s: await expects an async function call",
-				frontend.FormatPos(e.At),
+			name, _, err := checkExprWithEffects(
+				e.X, locals, globals, funcs, types, module, imports, state, effects, analysis,
 			)
+			if err != nil {
+				return "", regionNone, err
+			}
+			result, err := checkFutureAwait(name, e.At, types, effects)
+			if err == nil {
+				e.FutureResultType = result
+				state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
+			}
+			return result, regionNone, err
 		}
+		previous := state.allowAwaitCall
 		state.allowAwaitDepth++
 		state.allowAwaitCall = call
 		tname, regionID, err := checkCallExprWithEffects(
@@ -788,9 +797,16 @@ func checkExprWithEffects(
 			analysis,
 		)
 		state.allowAwaitDepth--
-		state.allowAwaitCall = nil
+		state.allowAwaitCall = previous
 		if err == nil {
 			state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
+			if !funcs[call.Name].Async && FutureResultName(tname) != "" {
+				result, err := checkFutureAwait(tname, e.At, types, effects)
+				if err == nil {
+					e.FutureResultType = result
+				}
+				return result, regionNone, err
+			}
 		}
 		return tname, regionID, err
 	case *frontend.StructLitExpr:

@@ -214,7 +214,8 @@ func CollectTimeRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, f
 				name = builtin
 			}
 			switch name {
-			case "core.time_now_ms", "core.sleep_ms", "core.sleep_until", "core.deadline_ms", "core.timer_ready":
+			case "core.time_now_ms", "core.sleep_ms", "core.sleep_until",
+				"core.deadline_ms", "core.timer_ready", "core.wait_fd":
 				mark(e.At)
 			}
 			for _, arg := range e.Args {

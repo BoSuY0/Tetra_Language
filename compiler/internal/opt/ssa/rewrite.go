@@ -459,7 +459,7 @@ func markSelfTailCalls(fn *ssair.NativeFunction) {
 		}
 		call, ret := &b.Instructions[n-2], &b.Instructions[n-1]
 		in := fn.Encoding(call)
-		if in.Kind != ir.IRCall || in.Name != source.Name || in.CABI != nil ||
+		if in.Kind != ir.IRCall || in.Name != source.Name || in.CABI != nil || in.HasAsyncSuspendPoint ||
 			fn.Encoding(ret).Kind != ir.IRReturn || len(call.Uses) != source.ParamSlots ||
 			len(call.Defs) != 1 || len(ret.Uses) != 1 || call.Defs[0] != ret.Uses[0] {
 			continue

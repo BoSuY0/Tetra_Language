@@ -1,5 +1,3 @@
-module __rt.actor_scheduler
-
 // Linux actor timers use absolute monotonic deadlines.
 repr(C) struct Timespec:
     seconds: i64
@@ -33,6 +31,7 @@ const SYS_EXIT_GROUP: i32 = 231
 const SYS_MPROTECT: i32 = 10
 const SYS_MUNMAP: i32 = 11
 const SYS_RT_SIGPROCMASK: i32 = 14
+const SYS_FCNTL: i32 = 72
 const SYS_FUTEX: i32 = 202
 const SYS_SCHED_GETAFFINITY: i32 = 204
 const SYS_CLOCK_GETTIME: i32 = 228
@@ -48,65 +47,8 @@ const TFD_CLOEXEC: i32 = 0x80000
 const FD_NONBLOCK: i32 = 0x800
 const TFD_TIMER_ABSTIME: i32 = 1
 const EINTR: i32 = -4
-const NS_PER_MS: i32 = 1000000
-const NS_PER_SEC: i32 = 1000000000
-const LAST_DEADLINE_MS: i32 = 2147483646
-const NO_DEADLINE: i32 = 2147483647
-// Slot and scheduler fields shared with the native context switch bridge.
-const ACTOR_SLOT_BYTES: i32 = 512
-const ACTOR_COUNT_OFFSET: i32 = 12
-const CURRENT_ACTOR_OFFSET: i32 = 24
-const PENDING_MESSAGE_OFFSET: i32 = 56
-const GROUP_STATE_OFFSET: i32 = 68
-const CLOSE_GROUP_OFFSET: i32 = 100
-const TIME_MS_OFFSET: i32 = 112
-const RECEIVE_SCRATCH_OFFSET: i32 = 256
-const TURN_LOCK_OFFSET: i32 = 352
-const WORKER_EPOCH_OFFSET: i32 = 356
-const TURN_TABLE_OFFSET: i32 = 360
-const WORKER_COUNT_OFFSET: i32 = 368
-const ACTIVE_COUNT_OFFSET: i32 = 372
-const IDLE_COUNT_OFFSET: i32 = 376
-const STOP_WORKERS_OFFSET: i32 = 380
-const CLOCK_MODE_OFFSET: i32 = 384
-const POOL_LIMIT_OFFSET: i32 = 388
-const PARKED_LIST: i32 = 392
-const JOIN_LIST: i32 = 400
-const READY_COUNT_OFFSET: i32 = 408
-const NEAREST_WAKE_OFFSET: i32 = 412
-const PARKED_DIRTY_OFFSET: i32 = 416
-const WORK_CHANGED_OFFSET: i32 = 420
-const RETAINED_STACKS_OFFSET: i32 = 424
-const JOIN_DIRTY_OFFSET: i32 = 428
-const POOL_CONFIG_OFFSET: i32 = 432
-const DEADLINE_DIRTY_OFFSET: i32 = 436
+const REACTOR_INLINE: bool = false
 const CPU_MASK_OFFSET: i32 = 512
-const CLOSING_OFFSET: i32 = 4952
-const CLOCK_STATE_OFFSET: i32 = 4968
-const CLOCK_MODE_MONOTONIC: i32 = 1
-const CLOCK_MODE_DETERMINISTIC: i32 = 2
-const STATUS_OFFSET: i32 = 8
-const GROUP_OFFSET: i32 = 76
-const WAIT_KIND_OFFSET: i32 = 392
-const WAKE_AT_OFFSET: i32 = 424
-const WAIT_TARGET_OFFSET: i32 = 428
-const EXECUTING_OFFSET: i32 = 432
-const ACTOR_WORKER_OFFSET: i32 = 436
-const LIST_PREVIOUS_OFFSET: i32 = 440
-const LIST_NEXT_OFFSET: i32 = 444
-const LIST_OWNER_OFFSET: i32 = 448
-const STACK_RETAINED_OFFSET: i32 = 452
-const PARKED_WAKE_OFFSET: i32 = 456
-const STATUS_READY: i32 = 1
-const STATUS_BLOCKED: i32 = 2
-const STATUS_DONE: i32 = 3
-const STATUS_SLEEPING: i32 = 4
-const STATUS_WAITING: i32 = 5
-const STATUS_STARTING: i32 = 7
-const STATUS_STOPPING: i32 = 8
-const STATUS_RECLAIMABLE: i32 = 9
-const GROUP_CANCELED: i32 = 2
-const WAIT_SYSTEM: i32 = 2
 const TID_OFFSET: i32 = 8
 const COMMAND_OFFSET: i32 = 12
 const DEADLINE_OFFSET: i32 = 16
@@ -131,6 +73,11 @@ const INTERRUPT_MASK: i32 = 0x4002
 const EPOLL_CONTROL: i32 = 1
 const EPOLL_TIMER: i32 = 2
 const EPOLL_SIGNAL: i32 = 3
+const EPOLL_ADD: i32 = 1
+const EPOLL_DELETE: i32 = 2
+const EPOLL_ONESHOT: i32 = 0x40000000
+const FD_GET_FLAGS: i32 = 3
+const FD_DUP_CLOEXEC: i32 = 1030
 const REQUEST_TIMER: i32 = 1
 const REQUEST_STOP: i32 = 2
 const WORKER_SCHEDULER_OFFSET: i32 = 8
@@ -142,44 +89,18 @@ const WORKER_TLS_OFFSET: i32 = 56
 const WORKER_MAP_OFFSET: i32 = 64
 const WORKER_SIGNAL_OFFSET: i32 = 72
 const WORKER_ARGS_OFFSET: i32 = 96
-const WORKER_NEW_LIST: i32 = 192
-const WORKER_RESUME_LIST: i32 = 200
-const WORKER_TABLE_OFFSET: i32 = 5312
-const WORKER_BYTES: i32 = 256
-const MAX_WORKERS: i32 = 64
 const WORKER_ALT_OFFSET: i32 = 73728
 const WORKER_MAP_BYTES: i32 = 143360
-const TURN_BYTES: i32 = 128
-const TURN_PENDING: i32 = 0
-const TURN_CLOSE: i32 = 8
-const TURN_SCRATCH: i32 = 16
-const RECEIVE_SCRATCH_BYTES: i32 = 96
-const GUARD_BYTES: i32 = 4096
-const RETAINED_STACK_LIMIT: i32 = 8
 const THREAD_STACK_BYTES: i32 = 65536
 const NORMAL_STACK_MAP_BYTES: i32 = 73728
 
+// Platform functions
 extern "C":
     func start_reactor(
         args: *mut CloneArgs,
         size: usize,
         state: *mut u8
     ) -> i64 as tetra_actor_start_reactor_abi uses io, link
-
-extern "C":
-    func run_actor(index: i32) -> void as tetra_actor_run_abi uses link
-
-extern "C":
-    func drain_stopped_actor(index: i32) -> void as tetra_actor_drain_stopped_abi uses link
-
-extern "C":
-    func trim_stacks() -> void as tetra_actor_trim_stacks_abi uses io, link
-
-extern "C":
-    func release_stack(index: i32) -> void as tetra_actor_release_stack_abi uses io, link
-
-extern "C":
-    func pump_network() -> i32 as tetra_actor_pump_network_abi uses io, link
 
 extern "C":
     func prepare_worker(worker: *mut u8) -> i32 as tetra_actor_prepare_worker_abi uses io, link
@@ -426,6 +347,22 @@ func exit_process(code: i32) -> void
 uses io:
     let _failed = call_linux(SYS_EXIT_GROUP, code as usize, 0usize, 0usize, 0usize)
 
+func map_future_frame(bytes: i32) -> i64
+uses io:
+    let address = map_thread_stack(bytes)
+    if address < 0i64:
+        return address
+    let result = call_linux(SYS_MPROTECT, address as usize, bytes as usize, 3usize, 0usize)
+    if result < 0i64:
+        unmap_future_frame(address as usize, bytes)
+        return result
+    return address
+
+func unmap_future_frame(address: usize, bytes: i32) -> void
+uses io:
+    if call_linux(SYS_MUNMAP, address, bytes as usize, 0usize, 0usize) < 0i64:
+        exit_process(70)
+
 @export("__tetra_actor_reactor_entry")
 func reactor_entry(state: *mut u8) -> i32
 uses io, link:
@@ -446,7 +383,13 @@ uses io, link:
             if ready != 1i64:
                 exit_process(70)
                 return 70
-            let tag = event.read().data as i32
+            let ready_event = event.read()
+            let receipt = ready_event.data
+            if receipt > 0xffffffffu64:
+                let scheduler = state.offset(-(CLOCK_STATE_OFFSET as isize))
+                publish_io(scheduler, receipt, ready_event.events as i32)
+                continue
+            let tag = receipt as i32
             if tag == EPOLL_CONTROL:
                 if read_reactor_fd(control, storage, 8) != 0:
                     exit_process(70)
@@ -681,29 +624,37 @@ uses io, link:
         let result = state.offset(RESULT_OFFSET as isize) as *const i32
         return result.read()
 
-func read_field(base: *mut u8, offset: i32) -> i32
-uses link:
+func watch_fd(clock: *mut u8, fd: i32, interests: i32, tag: u64) -> i32
+uses io, link:
+    let duplicate = call_linux(SYS_FCNTL, fd as usize, FD_DUP_CLOEXEC as usize, 3usize, 0usize)
+    if duplicate < 0i64:
+        return duplicate as i32
+    let watched = duplicate as usize
+    let flags = call_linux(SYS_FCNTL, watched, FD_GET_FLAGS as usize, 0usize, 0usize)
+    if flags < 0i64 || flags as i32 & FD_NONBLOCK == 0:
+        let _closed_flags = call_linux(SYS_CLOSE, watched, 0usize, 0usize, 0usize)
+        return -22
     unsafe:
-        let field = base.offset(offset as isize) as *const i32
-        return field.read()
+        let event = scratch(clock) as *mut EpollEvent
+        event.write(EpollEvent(events: (interests | EPOLL_ONESHOT) as u32, data: tag))
+        let poller = read_field(clock, EPOLL_FD_OFFSET) as usize
+        let status = call_linux(SYS_EPOLL_CTL, poller, EPOLL_ADD as usize, watched, event as usize)
+        if status < 0i64:
+            let _closed_watch = call_linux(SYS_CLOSE, watched, 0usize, 0usize, 0usize)
+            return status as i32
+    return duplicate as i32
 
-func write_field(base: *mut u8, offset: i32, value: i32) -> void
-uses link:
-    unsafe:
-        let field = base.offset(offset as isize) as *mut i32
-        field.write(value)
+func unwatch_fd(clock: *mut u8, fd: i32) -> void
+uses io, link:
+    let poller = read_field(clock, EPOLL_FD_OFFSET) as usize
+    let _deleted = call_linux(SYS_EPOLL_CTL, poller, EPOLL_DELETE as usize, fd as usize, 0usize)
+    let _closed = call_linux(SYS_CLOSE, fd as usize, 0usize, 0usize, 0usize)
 
-func read_address(base: *mut u8, offset: i32) -> *mut u8
-uses link:
-    unsafe:
-        let field = base.offset(offset as isize) as *const u64
-        return field.read() as *mut u8
-
-func write_address(base: *mut u8, offset: i32, value: usize) -> void
-uses link:
-    unsafe:
-        let field = base.offset(offset as isize) as *mut u64
-        field.write(value as u64)
+func publish_io(scheduler: *mut u8, tag: u64, events: i32) -> void
+uses io, link:
+    acquire_turn_lock(scheduler)
+    publish_io_ready(scheduler, tag, events)
+    release_turn_lock(scheduler)
 
 func worker_row(scheduler: *mut u8, id: i32) -> *mut u8
 uses link:
@@ -840,38 +791,6 @@ uses io, link:
             let _released = unmap_worker_stacks(mapping)
         id = id + 1
 
-func copy_word(dst: *mut u8, dst_offset: i32, src: *mut u8, src_offset: i32) -> void
-uses link:
-    unsafe:
-        let from_word = src.offset(src_offset as isize) as *const u64
-        let to_word = dst.offset(dst_offset as isize) as *mut u64
-        to_word.write(from_word.read())
-
-func turn_row(scheduler: *mut u8, index: i32) -> *mut u8
-uses link:
-    let table = read_address(scheduler, TURN_TABLE_OFFSET)
-    unsafe:
-        return table.offset((index * TURN_BYTES) as isize)
-
-func restore_turn(scheduler: *mut u8, index: i32, fresh: bool) -> void
-uses link:
-    let turn = turn_row(scheduler, index)
-    if fresh:
-        var offset: i32 = 0
-        while offset < TURN_BYTES:
-            unsafe:
-                let word = turn.offset(offset as isize) as *mut u64
-                word.write(0u64)
-            offset = offset + 8
-    write_field(scheduler, CURRENT_ACTOR_OFFSET, index)
-    copy_word(scheduler, PENDING_MESSAGE_OFFSET, turn, TURN_PENDING)
-    write_field(scheduler, CLOSE_GROUP_OFFSET, read_field(turn, TURN_CLOSE))
-    var scratch_offset: i32 = 0
-    while scratch_offset < RECEIVE_SCRATCH_BYTES:
-        let target = RECEIVE_SCRATCH_OFFSET + scratch_offset
-        copy_word(scheduler, target, turn, TURN_SCRATCH + scratch_offset)
-        scratch_offset = scratch_offset + 8
-
 @export("__tetra_actor_save_turn")
 func save_turn(worker: *mut u8) -> void
 uses link:
@@ -897,6 +816,9 @@ uses io, link:
     restore_turn(scheduler, read_field(worker, WORKER_INDEX_OFFSET), false)
     if status == STATUS_STOPPING || status == STATUS_DONE || status == STATUS_RECLAIMABLE:
         return 1
+    if has_frame(read_address(actor, FUTURE_FRAME_OFFSET)):
+        let now = refresh_scope_clock(scheduler)
+        record_future_cancellation(read_address(scheduler, 0), actor, now)
     return 0
 
 @export("__tetra_actor_leave_runtime")
@@ -907,463 +829,6 @@ uses io, link:
     publish_changes(scheduler)
     release_turn_lock(scheduler)
 
-func actor_row(table: *mut u8, index: i32) -> *mut u8
-uses link:
-    unsafe:
-        return table.offset((index * ACTOR_SLOT_BYTES) as isize)
-
-func group_canceled(scheduler: *mut u8, row: *mut u8) -> bool
-uses link:
-    let group = read_field(row, GROUP_OFFSET)
-    if group < 1 || group > 8:
-        return false
-    return read_field(scheduler, GROUP_STATE_OFFSET + (group - 1) * 4) == GROUP_CANCELED
-
-func waiting_task_ready(scheduler: *mut u8, table: *mut u8, row: *mut u8, count: i32) -> bool
-uses link:
-    let index = read_field(row, WAIT_TARGET_OFFSET)
-    if index < 0 || index >= count:
-        return false
-    let target = actor_row(table, index)
-    let status = read_field(target, STATUS_OFFSET)
-    if status == STATUS_DONE || status == STATUS_RECLAIMABLE:
-        return true
-    return status != STATUS_WAITING && group_canceled(scheduler, target)
-
-func is_parked(status: i32) -> bool:
-    return status == STATUS_BLOCKED || status == STATUS_SLEEPING || status == STATUS_WAITING
-
-func actor_runnable(
-    scheduler: *mut u8,
-    table: *mut u8,
-    row: *mut u8,
-    count: i32,
-    status: i32,
-    now: i32
-) -> bool
-uses link:
-    if status == STATUS_READY || status == STATUS_STARTING:
-        return true
-    if !is_parked(status):
-        return false
-    let wake = read_field(row, WAKE_AT_OFFSET)
-    if (wake > 0 || status == STATUS_SLEEPING) && wake <= now:
-        return true
-    if status == STATUS_WAITING:
-        return waiting_task_ready(scheduler, table, row, count)
-    return group_canceled(scheduler, row)
-
-// Each actor is on at most one list. Links store slot indices plus one,
-// and list heads are offsets in the scheduler or one of its worker rows.
-// The turn lock protects status and list membership as one operation.
-func remove_actor(scheduler: *mut u8, table: *mut u8, row: *mut u8) -> void
-uses link:
-    let list = read_field(row, LIST_OWNER_OFFSET)
-    if list == 0:
-        return
-    let previous = read_field(row, LIST_PREVIOUS_OFFSET)
-    let next = read_field(row, LIST_NEXT_OFFSET)
-    if previous == 0:
-        write_field(scheduler, list, next)
-    else:
-        write_field(actor_row(table, previous - 1), LIST_NEXT_OFFSET, next)
-    if next == 0:
-        write_field(scheduler, list + 4, previous)
-    else:
-        write_field(actor_row(table, next - 1), LIST_PREVIOUS_OFFSET, previous)
-    write_field(row, LIST_OWNER_OFFSET, 0)
-    if list >= WORKER_TABLE_OFFSET:
-        let ready = read_field(scheduler, READY_COUNT_OFFSET)
-        write_field(scheduler, READY_COUNT_OFFSET, ready - 1)
-    else:
-        let wake = read_field(row, PARKED_WAKE_OFFSET)
-        if wake != NO_DEADLINE && wake == read_field(scheduler, NEAREST_WAKE_OFFSET):
-            write_field(scheduler, DEADLINE_DIRTY_OFFSET, 1)
-            write_field(scheduler, WORK_CHANGED_OFFSET, 1)
-
-func append_actor(scheduler: *mut u8, table: *mut u8, index: i32, list: i32) -> void
-uses link:
-    let row = actor_row(table, index)
-    let tail = read_field(scheduler, list + 4)
-    write_field(row, LIST_OWNER_OFFSET, list)
-    write_field(row, LIST_PREVIOUS_OFFSET, tail)
-    write_field(row, LIST_NEXT_OFFSET, 0)
-    if tail == 0:
-        write_field(scheduler, list, index + 1)
-    else:
-        write_field(actor_row(table, tail - 1), LIST_NEXT_OFFSET, index + 1)
-    write_field(scheduler, list + 4, index + 1)
-
-func worker_list(worker: i32, queue: i32) -> i32:
-    return WORKER_TABLE_OFFSET + worker * WORKER_BYTES + queue
-
-func enqueue_actor(scheduler: *mut u8, table: *mut u8, index: i32, workers: i32) -> void
-uses link:
-    let row = actor_row(table, index)
-    let owner = read_field(row, ACTOR_WORKER_OFFSET)
-    var list = worker_list(index % workers, WORKER_NEW_LIST)
-    if owner > 0:
-        list = worker_list(owner - 1, WORKER_RESUME_LIST)
-    if read_field(row, LIST_OWNER_OFFSET) == list:
-        return
-    remove_actor(scheduler, table, row)
-    append_actor(scheduler, table, index, list)
-    let ready = read_field(scheduler, READY_COUNT_OFFSET)
-    write_field(scheduler, READY_COUNT_OFFSET, ready + 1)
-    write_field(scheduler, WORK_CHANGED_OFFSET, 1)
-
-@export("__tetra_actor_publish_slot")
-func publish_slot(scheduler: *mut u8, row: *mut u8) -> void
-uses io, link:
-    let status = read_field(row, STATUS_OFFSET)
-    let current = read_field(scheduler, WORKER_COUNT_OFFSET)
-    if status == STATUS_STARTING:
-        let limit = read_field(scheduler, POOL_CONFIG_OFFSET)
-        let actors = read_field(scheduler, ACTOR_COUNT_OFFSET)
-        if limit > current && actors > current:
-            grow_actor_pool(scheduler, limit, actors)
-    let workers = read_field(scheduler, WORKER_COUNT_OFFSET)
-    if workers <= 1 || read_field(row, EXECUTING_OFFSET) != 0:
-        return
-    let table = read_address(scheduler, 0)
-    var offset: usize = 0usize
-    unsafe:
-        offset = row as usize - table as usize
-    let index = (offset / ACTOR_SLOT_BYTES as usize) as i32
-    if status == STATUS_STARTING:
-        let retained = read_field(row, STACK_RETAINED_OFFSET)
-        if retained != 0:
-            let total = read_field(scheduler, RETAINED_STACKS_OFFSET)
-            write_field(scheduler, RETAINED_STACKS_OFFSET, total - 1)
-            write_field(row, STACK_RETAINED_OFFSET, 0)
-    enqueue_actor(scheduler, table, index, workers)
-
-func add_deadline(scheduler: *mut u8, wake: i32) -> void
-uses link:
-    if wake < read_field(scheduler, NEAREST_WAKE_OFFSET):
-        write_field(scheduler, NEAREST_WAKE_OFFSET, wake)
-        write_field(scheduler, WORK_CHANGED_OFFSET, 1)
-
-func park_actor(scheduler: *mut u8, table: *mut u8, index: i32, status: i32) -> void
-uses link:
-    var list = PARKED_LIST
-    if status == STATUS_WAITING:
-        list = JOIN_LIST
-        write_field(scheduler, JOIN_DIRTY_OFFSET, 1)
-    let row = actor_row(table, index)
-    var wake = read_field(row, WAKE_AT_OFFSET)
-    if wake == 0 && status != STATUS_SLEEPING:
-        wake = NO_DEADLINE
-    write_field(row, PARKED_WAKE_OFFSET, wake)
-    append_actor(scheduler, table, index, list)
-    add_deadline(scheduler, wake)
-
-func seed_actor_queues(scheduler: *mut u8, count: i32) -> void
-uses link:
-    let table = read_address(scheduler, 0)
-    let workers = read_field(scheduler, WORKER_COUNT_OFFSET)
-    var index = 0
-    while index < count:
-        let row = actor_row(table, index)
-        let status = read_field(row, STATUS_OFFSET)
-        if is_parked(status):
-            park_actor(scheduler, table, index, status)
-        else if status == STATUS_READY || status == STATUS_STARTING || status == STATUS_STOPPING:
-            enqueue_actor(scheduler, table, index, workers)
-        index = index + 1
-    write_field(scheduler, PARKED_DIRTY_OFFSET, 1)
-
-func finish_actor(scheduler: *mut u8, row: *mut u8, index: i32) -> void
-uses io, link:
-    if read_field(scheduler, JOIN_LIST) != 0:
-        write_field(scheduler, JOIN_DIRTY_OFFSET, 1)
-        write_field(scheduler, WORK_CHANGED_OFFSET, 1)
-    if read_field(row, STACK_RETAINED_OFFSET) != 0:
-        return
-    let total = read_field(scheduler, RETAINED_STACKS_OFFSET)
-    if total < RETAINED_STACK_LIMIT:
-        write_field(row, STACK_RETAINED_OFFSET, 1)
-        write_field(scheduler, RETAINED_STACKS_OFFSET, total + 1)
-    else:
-        unsafe:
-            release_stack(index)
-
-// Scan only the parked lists when a deadline or a cancellation can make
-// a parked actor runnable. Ordinary sends publish the target directly.
-func promote_parked(
-    scheduler: *mut u8,
-    table: *mut u8,
-    count: i32,
-    workers: i32,
-    now: i32,
-    list: i32,
-    closing: bool
-) -> void
-uses link:
-    var slot = read_field(scheduler, list)
-    while slot != 0:
-        let index = slot - 1
-        let row = actor_row(table, index)
-        slot = read_field(row, LIST_NEXT_OFFSET)
-        let status = read_field(row, STATUS_OFFSET)
-        let system = status == STATUS_BLOCKED && read_field(row, WAIT_KIND_OFFSET) == WAIT_SYSTEM
-        if closing && system:
-            write_field(row, STATUS_OFFSET, STATUS_READY)
-            write_field(row, WAIT_KIND_OFFSET, 0)
-            enqueue_actor(scheduler, table, index, workers)
-        else if actor_runnable(scheduler, table, row, count, status, now):
-            write_field(row, STATUS_OFFSET, STATUS_READY)
-            enqueue_actor(scheduler, table, index, workers)
-        else:
-            add_deadline(scheduler, read_field(row, PARKED_WAKE_OFFSET))
-
-func refresh_queues(scheduler: *mut u8, table: *mut u8, count: i32, workers: i32, now: i32) -> void
-uses link:
-    let due = read_field(scheduler, NEAREST_WAKE_OFFSET) <= now
-    let rebuild = due || read_field(scheduler, DEADLINE_DIRTY_OFFSET) != 0
-    let canceled = read_field(scheduler, PARKED_DIRTY_OFFSET) != 0
-    let joined = read_field(scheduler, JOIN_DIRTY_OFFSET) != 0
-    if rebuild:
-        write_field(scheduler, DEADLINE_DIRTY_OFFSET, 0)
-        write_field(scheduler, NEAREST_WAKE_OFFSET, NO_DEADLINE)
-    if rebuild || canceled:
-        write_field(scheduler, PARKED_DIRTY_OFFSET, 0)
-        promote_parked(scheduler, table, count, workers, now, PARKED_LIST, false)
-    if rebuild || canceled || joined:
-        write_field(scheduler, JOIN_DIRTY_OFFSET, 0)
-        promote_parked(scheduler, table, count, workers, now, JOIN_LIST, false)
-
-func take_actor(scheduler: *mut u8, table: *mut u8, list: i32, from_tail: bool) -> i32
-uses io, link:
-    var head_offset = list
-    if from_tail:
-        head_offset = list + 4
-    var slot = read_field(scheduler, head_offset)
-    while slot != 0:
-        let index = slot - 1
-        let row = actor_row(table, index)
-        remove_actor(scheduler, table, row)
-        let status = read_field(row, STATUS_OFFSET)
-        if status == STATUS_READY || status == STATUS_STARTING:
-            return index
-        if status == STATUS_STOPPING || status == STATUS_DONE:
-            unsafe:
-                drain_stopped_actor(index)
-            finish_actor(scheduler, row, index)
-        slot = read_field(scheduler, head_offset)
-    return -1
-
-func next_queued_actor(scheduler: *mut u8, table: *mut u8, worker: i32, workers: i32) -> i32
-uses io, link:
-    let local = worker_list(worker, WORKER_NEW_LIST)
-    let resumed = worker_list(worker, WORKER_RESUME_LIST)
-    // Alternate the two local lists when both contain work.
-    let flip = resumed + 8
-    var first = resumed
-    var second = local
-    if read_field(scheduler, flip) == 0:
-        write_field(scheduler, flip, 1)
-    else:
-        first = local
-        second = resumed
-        write_field(scheduler, flip, 0)
-    let head = take_actor(scheduler, table, first, false)
-    if head >= 0:
-        return head
-    let other = take_actor(scheduler, table, second, false)
-    if other >= 0:
-        return other
-    if read_field(scheduler, READY_COUNT_OFFSET) == 0:
-        return -1
-    var step = 1
-    while step < workers:
-        let donor = (worker + step) % workers
-        // A fresh actor can start on any worker. A saved stack, shadow stack
-        // and worker-local allocation state stay on the worker that ran it.
-        let stolen = take_actor(scheduler, table, worker_list(donor, WORKER_NEW_LIST), true)
-        if stolen >= 0:
-            return stolen
-        step = step + 1
-    return -1
-
-func next_single_actor(scheduler: *mut u8, table: *mut u8, count: i32, cursor: i32, now: i32) -> i32
-uses link:
-    var index = cursor
-    var remaining = count
-    while remaining > 0:
-        remaining = remaining - 1
-        index = index + 1
-        if index == count:
-            index = 0
-        let row = actor_row(table, index)
-        if read_field(row, EXECUTING_OFFSET) != 0:
-            continue
-        let status = read_field(row, STATUS_OFFSET)
-        if status == STATUS_STOPPING:
-            unsafe:
-                drain_stopped_actor(index)
-            continue
-        if actor_runnable(scheduler, table, row, count, status, now):
-            return index
-    return -1
-
-func next_deadline(table: *mut u8, count: i32) -> i32
-uses link:
-    var nearest = NO_DEADLINE
-    var index = 0
-    while index < count:
-        let row = actor_row(table, index)
-        if is_parked(read_field(row, STATUS_OFFSET)):
-            let wake = read_field(row, WAKE_AT_OFFSET)
-            if wake > 0 && wake < nearest:
-                nearest = wake
-        index = index + 1
-    return nearest
-
-func wake_system_waiters(table: *mut u8, count: i32) -> bool
-uses link:
-    var woke = false
-    var index = 0
-    while index < count:
-        let row = actor_row(table, index)
-        let blocked = read_field(row, STATUS_OFFSET) == STATUS_BLOCKED
-        if blocked && read_field(row, WAIT_KIND_OFFSET) == WAIT_SYSTEM:
-            write_field(row, STATUS_OFFSET, STATUS_READY)
-            write_field(row, WAIT_KIND_OFFSET, 0)
-            woke = true
-        index = index + 1
-    return woke
-
-func run_turn(
-    scheduler: *mut u8,
-    table: *mut u8,
-    index: i32,
-    worker: i32,
-    worker_local: bool
-) -> void
-uses io, link:
-    unsafe:
-        let row = actor_row(table, index)
-        if worker_local:
-            let fresh = read_field(row, STATUS_OFFSET) == STATUS_STARTING
-            restore_turn(scheduler, index, fresh)
-            write_field(row, ACTOR_WORKER_OFFSET, worker + 1)
-            let active = read_field(scheduler, ACTIVE_COUNT_OFFSET)
-            write_field(scheduler, ACTIVE_COUNT_OFFSET, active + 1)
-        run_actor(index)
-        var status = read_field(row, STATUS_OFFSET)
-        if worker_local:
-            let remaining = read_field(scheduler, ACTIVE_COUNT_OFFSET)
-            write_field(scheduler, ACTIVE_COUNT_OFFSET, remaining - 1)
-            let workers = read_field(scheduler, WORKER_COUNT_OFFSET)
-            if workers > 1:
-                if status == STATUS_STOPPING:
-                    drain_stopped_actor(index)
-                    status = STATUS_DONE
-                if status == STATUS_DONE || status == STATUS_RECLAIMABLE:
-                    finish_actor(scheduler, row, index)
-                else if status == STATUS_READY:
-                    enqueue_actor(scheduler, table, index, workers)
-                else if is_parked(status):
-                    park_actor(scheduler, table, index, status)
-                if remaining == 1:
-                    write_field(scheduler, WORK_CHANGED_OFFSET, 1)
-                publish_changes(scheduler)
-                return
-        if status == STATUS_DONE || status == STATUS_RECLAIMABLE:
-            trim_stacks()
-
-func timer_wait_ms(deadline: i32, now: i32) -> i32:
-    if deadline == NO_DEADLINE:
-        return -1
-    if deadline <= now:
-        return 0
-    return deadline - now
-
-func run_scheduler(scheduler: *mut u8, clock_mode: i32, worker_local: bool, worker: i32) -> void
-uses io, link:
-    unsafe:
-        let table_slot = scheduler as *const u64
-        let table = table_slot.read() as *mut u8
-        let clock = scheduler.offset(CLOCK_STATE_OFFSET as isize)
-        var cursor = -1
-        while true:
-            if worker_local:
-                acquire_turn_lock(scheduler)
-                if read_field(scheduler, STOP_WORKERS_OFFSET) != 0:
-                    release_turn_lock(scheduler)
-                    return
-            let count = read_field(scheduler, ACTOR_COUNT_OFFSET)
-            let workers = read_field(scheduler, WORKER_COUNT_OFFSET)
-            let parallel = workers > 1
-            var now = read_field(scheduler, TIME_MS_OFFSET)
-            let read_time = !parallel || read_field(scheduler, NEAREST_WAKE_OFFSET) != NO_DEADLINE
-            if read_time && clock_mode == CLOCK_MODE_MONOTONIC:
-                now = clock_read(clock)
-                if now < 0:
-                    exit_process(70)
-                    return
-                write_field(scheduler, TIME_MS_OFFSET, now)
-            var index = -1
-            if parallel:
-                refresh_queues(scheduler, table, count, workers, now)
-                index = next_queued_actor(scheduler, table, worker, workers)
-                publish_changes(scheduler)
-            else:
-                index = next_single_actor(scheduler, table, count, cursor, now)
-            if index >= 0:
-                cursor = index
-                run_turn(scheduler, table, index, worker, worker_local)
-                if worker_local:
-                    release_turn_lock(scheduler)
-                continue
-            if parallel && read_field(scheduler, JOIN_DIRTY_OFFSET) != 0:
-                release_turn_lock(scheduler)
-                continue
-            if parallel && read_field(scheduler, DEADLINE_DIRTY_OFFSET) != 0:
-                release_turn_lock(scheduler)
-                continue
-            if worker == 0 && pump_network() != 0:
-                if worker_local:
-                    publish_changes(scheduler)
-                    release_turn_lock(scheduler)
-                continue
-            var deadline = NO_DEADLINE
-            if parallel:
-                deadline = read_field(scheduler, NEAREST_WAKE_OFFSET)
-                let ready = read_field(scheduler, READY_COUNT_OFFSET) != 0
-                let active = read_field(scheduler, ACTIVE_COUNT_OFFSET) != 0
-                if worker != 0 || ready || active:
-                    park_worker(scheduler, worker, timer_wait_ms(deadline, now))
-                    continue
-            else:
-                deadline = next_deadline(table, count)
-            if deadline != NO_DEADLINE:
-                if clock_mode == CLOCK_MODE_DETERMINISTIC:
-                    write_field(scheduler, TIME_MS_OFFSET, deadline)
-                if worker_local:
-                    release_turn_lock(scheduler)
-                if clock_mode == CLOCK_MODE_DETERMINISTIC:
-                    continue
-                if clock_mode != CLOCK_MODE_MONOTONIC || clock_wait(clock, deadline) < 0:
-                    exit_process(70)
-                    return
-                continue
-            write_field(scheduler, CLOSING_OFFSET, 1)
-            var woke = false
-            if parallel:
-                promote_parked(scheduler, table, count, workers, now, PARKED_LIST, true)
-                woke = read_field(scheduler, READY_COUNT_OFFSET) != 0
-            else:
-                woke = wake_system_waiters(table, count)
-            if worker_local:
-                if !woke:
-                    write_field(scheduler, STOP_WORKERS_OFFSET, 1)
-                publish_work(scheduler)
-                release_turn_lock(scheduler)
-            if !woke:
-                return
-
 @export("__tetra_actor_worker_entry")
 func worker_entry(worker: *mut u8) -> void
 uses io, link:
@@ -1371,18 +836,3 @@ uses io, link:
     let clock_mode = read_field(scheduler, CLOCK_MODE_OFFSET)
     let id = read_field(worker, WORKER_ID_OFFSET)
     run_scheduler(scheduler, clock_mode, true, id)
-
-@export("__tetra_actor_scheduler_loop")
-func scheduler_loop(scheduler: *mut u8, clock_mode: i32, worker_local: i32, workers: i32) -> void
-uses io, link:
-    write_field(scheduler, WORKER_COUNT_OFFSET, 1)
-    write_field(scheduler, CLOCK_MODE_OFFSET, clock_mode)
-    write_field(scheduler, NEAREST_WAKE_OFFSET, NO_DEADLINE)
-    if worker_local != 0:
-        var limit = workers
-        if limit == 0:
-            limit = MAX_WORKERS
-        write_field(scheduler, POOL_CONFIG_OFFSET, limit)
-    run_scheduler(scheduler, clock_mode, worker_local != 0, 0)
-    if worker_local != 0:
-        join_actor_pool(scheduler)

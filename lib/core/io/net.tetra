@@ -1,5 +1,5 @@
 // Stable core Linux TCP networking helpers.
-// Effects: io, mem
+// Effects: io, mem, runtime
 // Runtime boundary: real linux-x64 TCP socket client/server helpers backed by
 // socket/bind/connect/listen/accept4/read/recv/write/send/epoll/fcntl/setsockopt/close syscalls.
 // Full event-loop abstractions, DNS, TLS, and database protocols remain
@@ -118,6 +118,12 @@ uses io, mem:
 func epoll_create(io_cap: cap.io) -> Int
 uses io:
     return core.net_epoll_create(io_cap)
+
+// Wait for events without reserving an OS worker. The descriptor must be
+// nonblocking and must stay open until the call returns.
+func wait_ready(fd: Int, interests: Int, deadline: Int, io_cap: cap.io) -> Int
+uses io, runtime:
+    return core.wait_fd(fd, interests, deadline, io_cap)
 
 func epoll_ctl_add_read(epfd: Int, fd: Int, io_cap: cap.io) -> Int
 uses io:

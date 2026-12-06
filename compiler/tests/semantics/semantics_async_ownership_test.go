@@ -10,7 +10,6 @@ import (
 	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/backend/linux_x32"
 	"tetra_language/compiler/internal/backend/linux_x86"
-	"tetra_language/compiler/internal/backend/macos_x64"
 	"tetra_language/compiler/internal/backend/wasm32_wasi"
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/backend/windows_x64"
@@ -115,20 +114,12 @@ func main() -> Int:
 		target string
 		emit   func([]compiler.IRFunc) error
 	}{
-		{"linux-x64", func(funcs []compiler.IRFunc) error {
-			_, err := compiler.CodegenObjectLinuxX64(funcs)
-			return err
-		}},
 		{"linux-x32", func(funcs []compiler.IRFunc) error {
 			_, err := linux_x32.CodegenObjectLinuxX32(funcs)
 			return err
 		}},
 		{"linux-x86", func(funcs []compiler.IRFunc) error {
 			_, err := linux_x86.CodegenObjectLinuxX86(funcs)
-			return err
-		}},
-		{"macos-x64", func(funcs []compiler.IRFunc) error {
-			_, err := macos_x64.CodegenObjectMacOSX64(funcs)
 			return err
 		}},
 		{"windows-x64", func(funcs []compiler.IRFunc) error {

@@ -6743,6 +6743,10 @@ func basicScalarFuncEligible(fn ir.IRFunc) bool {
 		switch instr.Kind {
 		case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero:
 			return false
+		case ir.IRLocalAddr:
+			// A call can read or write a whole frame record through this address.
+			// Scalar liveness cannot see accesses to its adjacent slots.
+			return false
 		case ir.IRReturn:
 			return i == len(fn.Instrs)-1
 		}

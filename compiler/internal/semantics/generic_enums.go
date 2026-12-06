@@ -77,6 +77,10 @@ func (ctx *genericStructContext) rewriteEnumPatternType(
 	if err := ctx.rewriteTypeRef(&ref, module, imports); err != nil {
 		return err
 	}
+	if resolved, handled, err := resolveActorTaskBuiltinTypeRefV1(&ref, module, imports); handled {
+		*name = resolved
+		return err
+	}
 	*name = ref.Name
 	return nil
 }

@@ -16,6 +16,8 @@ var actorTaskBuiltinGenericArityV1 = map[string]int{
 	"ReceiveResult":          1,
 	"SendResult":             1,
 	"Task":                   1,
+	"Future":                 1,
+	"FutureResult":           1,
 	"TaskEntry":              2,
 	"TaskScopeOpenResult":    0,
 	"TaskPayloadSpawnResult": 2,
@@ -39,6 +41,13 @@ func resolveActorTaskBuiltinTypeRefV1(
 		return "", false, nil
 	}
 	base := strings.TrimSpace(ref.Name)
+	if generic, _, ok := splitGenericTypeNameV1(base); ok && len(ref.TypeArgs) == 0 &&
+		isActorTaskBuiltinGenericBaseV1(generic) {
+		// Enum qualifiers carry their arguments in the name instead of TypeArgs.
+		parsed := typeRefFromGenericTypeName(ref.At, base)
+		ref = &parsed
+		base = generic
+	}
 	arity, ok := actorTaskBuiltinGenericArityV1[base]
 	if !ok {
 		if base == "TaskScope" || base == "Instant" {
@@ -107,7 +116,8 @@ func ensureBuiltinActorTaskTypeInfoV1(
 			return nil, true, err
 		}
 	}
-	if base == "ActorRef" || base == "ActorEntry" || base == "Task" || base == "TaskEntry" {
+	if base == "ActorRef" || base == "ActorEntry" || base == "Task" ||
+		base == "TaskEntry" || base == "Future" {
 		info := opaqueActorTaskTypeInfoV1(name, base, args)
 		types[name] = info
 		return info, true, nil
@@ -138,6 +148,9 @@ func opaqueActorTaskTypeInfoV1(name, base string, args []string) *TypeInfo {
 		slots = 2
 		affine = true
 		hiddenLifetimeParams = 1
+	case "Future":
+		hiddenLifetimeParams = 1
+		scopeSubordinate = true
 	}
 	return &TypeInfo{
 		Name:                 name,
@@ -192,6 +205,11 @@ func actorTaskResultTypeInfoV1(
 		cases = []actorTaskCaseSpecV1{
 			{name: "opened", payloads: []string{"TaskScope"}},
 			{name: "failed", payloads: []string{"TaskScopeOpenFailure"}},
+		}
+	case "FutureResult":
+		cases = []actorTaskCaseSpecV1{
+			{name: "ready", payloads: []string{args[0]}},
+			{name: "canceled"}, {name: "timed_out"}, {name: "unavailable"},
 		}
 	case "TaskPayloadSpawnResult":
 		cases = []actorTaskCaseSpecV1{

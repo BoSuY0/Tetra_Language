@@ -33,8 +33,11 @@ const (
 )
 
 type linuxActorWorkers struct {
-	limit  int
-	memory bool
+	limit         int
+	memory        bool
+	waitIO        bool
+	stackfulAwait bool
+	scopedFutures bool
 }
 
 func emitBindLinuxMainActorWorker(e *x64.Emitter) error {

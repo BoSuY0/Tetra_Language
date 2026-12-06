@@ -11,7 +11,10 @@ import (
 
 	compiler "tetra_language/compiler"
 
+	"tetra_language/compiler/internal/backend/macos_x64"
 	"tetra_language/compiler/internal/format/macho"
+	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/testkit"
 )
 
@@ -40,17 +43,62 @@ func TestBuildMachOHeaders(t *testing.T) {
 	if info.fileType != macho.MachOFiletypeExecute {
 		t.Fatalf("bad file type: 0x%x", info.fileType)
 	}
-	if info.entryOff == 0 {
-		t.Fatalf("missing entry offset")
+	text := findMachOSection(t, info.sections, "__TEXT", "__text")
+	if info.entry < text.addr || info.entry-text.addr >= text.size {
+		t.Fatalf("entry %#x is outside __text at %#x", info.entry, text.addr)
 	}
-	if info.ncmds != 4 {
-		t.Fatalf("load command count = %d, want 4", info.ncmds)
+	if info.ncmds != 5 {
+		t.Fatalf("load command count = %d, want 5", info.ncmds)
 	}
-	findMachOSection(t, info.sections, "__TEXT", "__text")
 	findMachOSection(t, info.sections, "__TEXT", "__const")
 	findMachOSection(t, info.sections, "__DATA", "__data")
 	if len(info.sections) != 3 {
 		t.Fatalf("section count = %d, want 3", len(info.sections))
+	}
+}
+
+func TestMachOAsyncObjectCallsTheActorScheduler(t *testing.T) {
+	program, err := compiler.Parse([]byte(`
+async func worker(value: Int) -> Int:
+    return value
+
+async func caller() -> Int:
+    return await worker(42)
+
+func main() -> Int:
+    return 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := compiler.Check(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lowered, err := compiler.Lower(checked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, err := macos_x64.CodegenObjectMacOSX64(lowered.Funcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if object.Target != "macos-x64" {
+		t.Fatalf("object target = %q", object.Target)
+	}
+	var scheduler, worker bool
+	for _, symbol := range object.Symbols {
+		if symbol.Name == "worker" && symbol.HasSignature {
+			worker = symbol.ParamSlots == 1 && symbol.ReturnSlots == 1
+		}
+	}
+	for _, relocation := range object.Relocs {
+		if relocation.Name == runtimeabi.ActorAwaitTurnSymbol {
+			scheduler = relocation.Kind == tobj.RelocCallRel32 && relocation.Addend == 0
+		}
+	}
+	if !scheduler || !worker {
+		t.Fatalf("expected a SysV scheduler call and worker entry: call=%t entry=%t", scheduler, worker)
 	}
 }
 
@@ -234,7 +282,7 @@ fun main(): i32 {
 		t.Fatalf("read macho: %v", err)
 	}
 	info := parseMachOInfo(t, data)
-	if info.entryOff == 0 {
+	if info.entry == 0 {
 		t.Fatalf("missing entry offset")
 	}
 }
@@ -267,7 +315,7 @@ type machoInfo struct {
 	cpuType  uint32
 	fileType uint32
 	ncmds    uint32
-	entryOff uint64
+	entry    uint64
 	sections []machoSection
 }
 
@@ -285,7 +333,7 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 		t.Fatalf("truncated load commands")
 	}
 	off := 32
-	var entryOff uint64
+	var entry uint64
 	var sections []machoSection
 
 	for i := 0; i < int(ncmds); i++ {
@@ -328,7 +376,15 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 				t.Fatalf("missing segment name")
 			}
 		case macho.MachOCmdMain:
-			entryOff = binary.LittleEndian.Uint64(data[off+8:])
+			t.Fatal("standalone Mach-O entry requires a thread command")
+		case macho.MachOCmdUnixThread:
+			const flavor64, count64, ripRegister = 4, 42, 16
+			if cmdsize != 16+count64*4 ||
+				binary.LittleEndian.Uint32(data[off+8:]) != flavor64 ||
+				binary.LittleEndian.Uint32(data[off+12:]) != count64 {
+				t.Fatal("invalid x64 Mach-O thread state")
+			}
+			entry = binary.LittleEndian.Uint64(data[off+16+ripRegister*8:])
 		}
 		off += int(cmdsize)
 	}
@@ -338,7 +394,7 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 		cpuType:  cpuType,
 		fileType: fileType,
 		ncmds:    ncmds,
-		entryOff: entryOff,
+		entry:    entry,
 		sections: sections,
 	}
 }

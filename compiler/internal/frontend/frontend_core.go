@@ -840,8 +840,9 @@ func (e *TryExpr) Pos() Position {
 }
 
 type AwaitExpr struct {
-	At Position
-	X  Expr
+	At               Position
+	X                Expr
+	FutureResultType string `json:",omitempty"`
 }
 
 func (e *AwaitExpr) exprNode() {}

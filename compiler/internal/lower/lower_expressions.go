@@ -95,6 +95,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
+		if e.Name == "core.start_async" || semantics.IsFutureCombinator(e.Name) {
+			return e.ResolvedType, nil
+		}
 		if operation, ok := l.cOperations[e]; ok {
 			return operation.Result, nil
 		}
@@ -194,6 +197,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.CatchExpr:
 		return e.ResultType, nil
 	case *frontend.AwaitExpr:
+		if e.FutureResultType != "" {
+			return e.FutureResultType, nil
+		}
 		call, ok := e.X.(*frontend.CallExpr)
 		if !ok {
 			return "", fmt.Errorf("%s: await expects an async function call", frontend.FormatPos(e.At))
@@ -1557,6 +1563,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return callSuccessSlots, nil
 	case *frontend.AwaitExpr:
+		if e.FutureResultType != "" {
+			return l.lowerFutureWait(e, e.FutureResultType)
+		}
 		call, ok := e.X.(*frontend.CallExpr)
 		if !ok {
 			return 0, fmt.Errorf("%s: await expects an async function call", frontend.FormatPos(e.At))
@@ -2099,6 +2108,16 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return slots, err
 	}
 	switch e.Name {
+	case "core.start_async":
+		return l.lowerFutureStart(e)
+	case "core.select", "core.join_all":
+		return l.lowerFutureComposition(e)
+	case "core.task_scope_open":
+		return l.lowerScopeCall(e, runtimeabi.ActorScopeOpenSymbol, 1, 2)
+	case "core.task_scope_cancel":
+		return l.lowerScopeCall(e, runtimeabi.ActorScopeCancelSymbol, 2, 1)
+	case "core.task_scope_close":
+		return l.lowerScopeCall(e, runtimeabi.ActorScopeCloseSymbol, 2, 1)
 	case "core.surface_inspector_enabled":
 		if len(e.Args) != 0 {
 			return 0, fmt.Errorf(
@@ -3948,6 +3967,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				Pos:      e.At,
 			},
 		)
+		return 1, nil
+	case "core.wait_fd":
+		if total != 4 {
+			return 0, fmt.Errorf("%s: wait_fd expects four argument slots", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{
+			Kind: ir.IRCall, Name: runtimeabi.ActorWaitFDSymbol,
+			ArgSlots: 4, RetSlots: 1, Pos: e.At,
+		})
 		return 1, nil
 	case "core.net_epoll_wait_one":
 		if total != 3 {

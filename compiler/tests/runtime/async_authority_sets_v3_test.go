@@ -70,6 +70,7 @@ func TestAsyncAuthoritySetShapesV3(t *testing.T) {
 			t.Fatalf("row %d LoadWorld: %v", index+1, err)
 		}
 		checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{
+			TargetTriple:                "linux-x64",
 			RequireMain:                 true,
 			CanonicalAggregateReleaseV1: true,
 		})

@@ -50,6 +50,9 @@ func CollectActorEntries(
 				}
 			case "core.actor_node_connect", "core.actor_node_status":
 				used = true
+			case "core.start_async":
+				used = true
+				spawnCount++
 			case "core.task_spawn_i32":
 				used = true
 				spawnCount++
@@ -109,7 +112,8 @@ func CollectActorEntries(
 				"core.sleep_ms",
 				"core.sleep_until",
 				"core.deadline_ms",
-				"core.timer_ready":
+				"core.timer_ready",
+				"core.wait_fd":
 				used = true
 			case "core.task_join_i32", ("core.task_join_result_" +
 				"i32"), ("core.task_join_until_i" +
@@ -400,6 +404,7 @@ func CollectActorRuntimeUsagePosition(
 			}
 			switch name {
 			case "core.spawn",
+				"core.wait_fd",
 
 				"core.send",
 				"core.send_msg",

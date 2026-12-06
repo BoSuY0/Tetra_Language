@@ -1,13 +1,10 @@
 package actorsrt
 
-import (
-	"tetra_language/compiler/internal/backend/x64"
-	"tetra_language/compiler/internal/backend/x64abi"
-)
+import "tetra_language/compiler/internal/backend/x64"
 
-func emitEnterLinuxActorScheduler(
+func emitEnterActorScheduler(
 	e *x64.Emitter, clock actorClockMode, workerLocal, turnLock bool,
-	workerLimit int, patches *[]callPatch,
+	workerLimit int, sysExit uint32, patches *[]callPatch,
 ) error {
 	e.PushRbp()
 	e.MovRbpRsp()
@@ -33,7 +30,7 @@ func emitEnterLinuxActorScheduler(
 
 	emitSendTypedOwnedProcessDrainV2(e)
 	if clock == actorClockMonotonic {
-		if err := emitActorClockCall(e, actorClockStop, patches); err != nil {
+		if err := emitActorClockCall(e, actorClockStop, sysExit, patches); err != nil {
 			return err
 		}
 	}
@@ -42,9 +39,10 @@ func emitEnterLinuxActorScheduler(
 }
 
 // Keep the stack switch and existing mailbox operations below the Tetra scheduler.
-func emitLinuxActorSchedulerBridges(
+func emitActorSchedulerBridges(
 	e *x64.Emitter,
 	emitFunc func(string, func() error) error,
+	sysMunmap uint32,
 	shadowStack bool,
 	workerLocal bool,
 	turnLock bool,
@@ -125,7 +123,7 @@ func emitLinuxActorSchedulerBridges(
 	}
 	if err := emitFunc(actorTrimStacksABI, func() error {
 		e.PushRbx()
-		if err := emitTrimDoneActorStacks(e, x64abi.LinuxSysV().SysMunmap, shadowStack); err != nil {
+		if err := emitTrimDoneActorStacks(e, sysMunmap, shadowStack); err != nil {
 			return err
 		}
 		e.PopRbx()
@@ -141,8 +139,7 @@ func emitLinuxActorSchedulerBridges(
 		e.MovRaxFromRdiDisp(actorStackInitRspOff)
 		e.TestRaxRax()
 		alreadyReleased := e.JzRel32()
-		if err := emitReleaseDoneActorStack(e, x64abi.LinuxSysV().SysMunmap,
-			shadowStack); err != nil {
+		if err := emitReleaseDoneActorStack(e, sysMunmap, shadowStack); err != nil {
 			return err
 		}
 		if err := x64.PatchRel32(e.Buf, alreadyReleased, len(e.Buf)); err != nil {

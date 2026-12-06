@@ -6074,20 +6074,21 @@ func TestBuildCorePostgresResultSmoke(t *testing.T) {
 	}
 }
 
-// This smoke proves that the executable backend rejects an unreachable async
-// declaration. It is not evidence for a native suspend/resume adapter.
-func TestBuildCoreWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
+func TestBuildCoreAsyncSmoke(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
 	root := projectRoot(t)
-	requireBuildFileErrorContains(
+	stdout, exitCode := buildAndRunFile(
 		t,
 		filepath.Join(root, "examples", "async", "core_async_smoke.tetra"),
-		`ASYNCV1001 target "linux-x64" has no authenticated suspend/resume adapter`,
 	)
+	if stdout != "" || exitCode != 42 {
+		t.Fatalf("core async smoke output = %q (exit %d), want empty output and exit 42",
+			stdout, exitCode)
+	}
 }
 
 func TestBuildCoreSyncSmoke(t *testing.T) {
@@ -7113,22 +7114,35 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
 		filepath.FromSlash("compiler_async_interface_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_optional_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_memory_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_resource_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_throw_resource_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_resource_wrapper_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_throw_resource_wrapper_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_generic_resource_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_throw_generic_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
+	} {
+		runExample("async-native", name, func(t *testing.T) {
+			stdout, exitCode := buildAndRunFile(
+				t,
+				filepath.Join(root, "examples", "microservices", name),
+			)
+			if stdout != "" || exitCode != 0 {
+				t.Fatalf("%s output = %q (exit %d), want empty output and exit 0",
+					name, stdout, exitCode)
+			}
+		})
+	}
+	for _, name := range []string{
+		filepath.FromSlash("compiler_async_memory_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_throw_memory_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_optional_memory_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_generic_memory_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_enum_memory_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_slice_memory_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_async_slice_lane_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
 	} {
 		runExample("async-refusal", name, func(t *testing.T) {
 			requireExecutableAsyncAdapterError(
@@ -7232,7 +7246,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 			stdout, exitCode := buildAndRunFileWithOptions(
 				t,
 				filepath.Join(root, "examples", "microservices", name),
-				BuildOptions{Runtime: RuntimeSelfHost},
+				BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
 			)
 			if stdout != "" {
 				t.Fatalf("%s stdout mismatch: %q", name, stdout)
@@ -13952,20 +13966,21 @@ func TestBuildEnumPayloadSmokeFile(t *testing.T) {
 	}
 }
 
-// This smoke proves that the executable backend rejects an unreachable async
-// declaration. It is not evidence for a native suspend/resume adapter.
-func TestBuildWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
+func TestBuildAsyncSmoke(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
 	root := projectRoot(t)
-	requireBuildFileErrorContains(
+	stdout, exitCode := buildAndRunFile(
 		t,
 		filepath.Join(root, "examples", "async", "async_smoke.tetra"),
-		`ASYNCV1001 target "linux-x64" has no authenticated suspend/resume adapter`,
 	)
+	if stdout != "" || exitCode != 42 {
+		t.Fatalf("async smoke output = %q (exit %d), want empty output and exit 42",
+			stdout, exitCode)
+	}
 }
 
 func TestBuildTaskSmoke(t *testing.T) {

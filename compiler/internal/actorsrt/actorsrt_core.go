@@ -11,6 +11,7 @@ import (
 	buildactors "tetra_language/compiler/internal/buildruntime/actors"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/parallelrt"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/internal/surfaceipc"
 )
 
@@ -341,13 +342,15 @@ func buildSysVUnixX64WithOptions(
 	}
 
 	realClock := clockMode == actorClockMonotonic
+	darwin := sysMmap == x64abi.MacSysV().SysMmap
+	sysExit := actorProcessExitSyscall(darwin)
 	workerLocal := nativePolicy && shadowStackSwitch
 	turnLock := workerLocal && !ownedMailbox
 	e := &x64.Emitter{}
 	funcOffsets := make(map[string]int)
 	var callPatches []callPatch
 	var leaPatches []leaPatch
-	if turnLock && workers.limit != 1 {
+	if turnLock && (workers.limit != 1 || workers.waitIO) {
 		linuxActorQueueEmitters.Store(e, &callPatches)
 		defer linuxActorQueueEmitters.Delete(e)
 	}
@@ -400,12 +403,23 @@ func buildSysVUnixX64WithOptions(
 		return nil, err
 	}
 	if nativePolicy {
-		if err := emitLinuxActorSchedulerBridges(
-			e, emitFunc, shadowStackSwitch, workerLocal, turnLock, &callPatches,
+		if err := emitActorSchedulerBridges(
+			e, emitFunc, sysMunmap, shadowStackSwitch, workerLocal, turnLock, &callPatches,
 		); err != nil {
 			return nil, err
 		}
-		if err := emitLinuxActorWorkerBootstrap(e, emitFunc, workers, &callPatches); err != nil {
+		if darwin {
+			err := emitFunc(actorDarwinSyscall, func() error { return emitDarwinActorSyscall(e) })
+			if err != nil {
+				return nil, err
+			}
+		} else if err := emitLinuxActorWorkerBootstrap(e, emitFunc, workers, &callPatches); err != nil {
+			return nil, err
+		}
+		if err := emitLinuxActorIO(e, emitFunc, workers.waitIO, &callPatches); err != nil {
+			return nil, err
+		}
+		if err := emitLinuxActorFutures(e, emitFunc, workers.scopedFutures, &callPatches); err != nil {
 			return nil, err
 		}
 	}
@@ -421,6 +435,15 @@ func buildSysVUnixX64WithOptions(
 	); err != nil {
 		return nil, err
 	}
+	if workers.stackfulAwait {
+		// Publish the suspended continuation on the current actor's ready queue.
+		// The public entry acquires the scheduler turn lock before switching.
+		if err := emitFunc(runtimeabi.ActorAwaitTurnSymbol, func() error {
+			return emitActorYieldNow(e, &callPatches)
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := emitFunc(
 		"__tetra_actor_memory_snapshot",
 		func() error { return emitActorMemorySnapshot(e) },
@@ -429,13 +452,13 @@ func buildSysVUnixX64WithOptions(
 	}
 	if err := emitFunc(
 		"__tetra_actor_exit",
-		func() error { return emitActorExit(e, &callPatches) },
+		func() error { return emitActorExit(e, workers.scopedFutures, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
 	if err := emitFunc(
 		"__tetra_actor_trampoline",
-		func() error { return emitActorTrampoline(e, turnLock, &callPatches) },
+		func() error { return emitActorTrampoline(e, turnLock, workers.scopedFutures, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
@@ -713,7 +736,7 @@ func buildSysVUnixX64WithOptions(
 	emitClocked := func(name string, body func() error) error {
 		return emitFunc(name, func() error {
 			if realClock {
-				if err := emitActorClockCall(e, actorClockRead, &callPatches); err != nil {
+				if err := emitActorClockCall(e, actorClockRead, sysExit, &callPatches); err != nil {
 					return err
 				}
 			}
@@ -1104,7 +1127,7 @@ func buildSysVUnixX64WithOptions(
 	if err := ownedMailboxV2.appendFunctions(emitFunc); err != nil {
 		return nil, err
 	}
-	if nativePolicy {
+	if nativePolicy && !darwin {
 		if err := emitFunc(actorReactorStart, func() error {
 			return emitActorStartReactor(e, workerLocal, &callPatches)
 		}); err != nil {
@@ -2370,6 +2393,22 @@ func emitMmapAnonProtect(
 	e.Syscall()
 }
 
+func actorProcessExitSyscall(darwin bool) uint32 {
+	if darwin {
+		return x64abi.MacSysV().SysExit
+	}
+	return 231 // Linux exit_group.
+}
+
+func emitCheckUnixActorMapping(e *x64.Emitter, darwin bool) error {
+	if darwin {
+		if err := emitNormalizeDarwinError(e); err != nil {
+			return err
+		}
+	}
+	return emitRequireUnixActorMapping(e, darwin)
+}
+
 func emitTrimDoneActorStacks(
 	e *x64.Emitter,
 	sysMunmap uint32,
@@ -2457,7 +2496,7 @@ func emitReleaseDoneActorStack(
 		frameBytes = 48
 	}
 	guard := int32(0)
-	if sysMunmap == x64abi.LinuxSysV().SysMunmap {
+	if sysMunmap == x64abi.LinuxSysV().SysMunmap || sysMunmap == x64abi.MacSysV().SysMunmap {
 		guard = actorGuardPageBytes
 	}
 	e.AddRaxImm32(-stackSize - guard + frameBytes)
@@ -2520,6 +2559,8 @@ func emitEntry(
 	// Allocate scheduler + actor slots.
 	headerBytes := int32(schedSize)
 	realClock := clockMode == actorClockMonotonic
+	darwin := sysMmap == x64abi.MacSysV().SysMmap
+	sysExit := actorProcessExitSyscall(darwin)
 	workerLocal := nativePolicy && shadowStackSwitch
 	if workerLocal {
 		headerBytes = linuxReactorWorkerOff + linuxWorkerBytes
@@ -2533,10 +2574,8 @@ func emitEntry(
 		bytes += reservedSlots * linuxActorTurnBytes
 	}
 	emitMmapAnon(e, bytes, sysMmap, mapFlags)
-	if sysMmap == x64abi.LinuxSysV().SysMmap {
-		if err := emitRequireActorMapping(e); err != nil {
-			return err
-		}
+	if err := emitCheckUnixActorMapping(e, darwin); err != nil {
+		return err
 	}
 	e.MovR15Rax()
 	if workerLocal {
@@ -2584,17 +2623,15 @@ func emitEntry(
 		if stackFault != nil {
 			e.Emit(0xbe, 0x01, 0x00, 0x00, 0x00) // mov esi, 1: own interrupt signals
 		}
-		if err := emitActorClockCall(e, actorClockInit, callPatches); err != nil {
+		if err := emitActorClockCall(e, actorClockInit, sysExit, callPatches); err != nil {
 			return err
 		}
 	}
 
 	// Message pool
 	emitMmapAnon(e, int32(mailboxBytes), sysMmap, mapFlags)
-	if sysMmap == x64abi.LinuxSysV().SysMmap {
-		if err := emitRequireActorMapping(e); err != nil {
-			return err
-		}
+	if err := emitCheckUnixActorMapping(e, darwin); err != nil {
+		return err
 	}
 	e.MovRdiR15()
 	e.MovMem64RdiDispRax(schedMsgBaseOff)
@@ -2612,10 +2649,8 @@ func emitEntry(
 
 	// Runtime-owned system event pool, physically separate from user messages.
 	emitMmapAnon(e, systemEventPoolSize, sysMmap, mapFlags)
-	if sysMmap == x64abi.LinuxSysV().SysMmap {
-		if err := emitRequireActorMapping(e); err != nil {
-			return err
-		}
+	if err := emitCheckUnixActorMapping(e, darwin); err != nil {
+		return err
 	}
 	e.MovRdiR15()
 	e.MovMem64RdiDispRax(schedSystemEventBaseOff)
@@ -2679,8 +2714,8 @@ func emitEntry(
 	e.MovMem64RdiDispRax(actorRspOff)
 	e.MovMem64RdiDispRax(actorStackInitRspOff)
 	if nativePolicy {
-		return emitEnterLinuxActorScheduler(
-			e, clockMode, workerLocal, workerLocal && owned == nil, workerLimit, callPatches,
+		return emitEnterActorScheduler(
+			e, clockMode, workerLocal, workerLocal && owned == nil, workerLimit, sysExit, callPatches,
 		)
 	}
 	e.MovMem32RdiDispImm32(actorStatusOff, statusRunning)
@@ -3389,9 +3424,18 @@ func emitActorYieldNow(e *x64.Emitter, callPatches *[]callPatch) error {
 	return nil
 }
 
-func emitActorExit(e *x64.Emitter, callPatches *[]callPatch) error {
+func emitActorExit(e *x64.Emitter, scopedFutures bool, callPatches *[]callPatch) error {
 	// Argument: exitCode in edi.
 	// actor.exitCode = edi; drain pending mailbox nodes; actor.status = done; yield.
+	if scopedFutures {
+		e.PushRbp()
+		e.MovRbpRsp()
+		e.Emit(0x48, 0x83, 0xe4, 0xf0) // and rsp, -16
+		e.PushRdi()
+		emitLinuxActorSchedulerCall(e, actorScopeExitLinux, 0, callPatches)
+		e.PopRdi()
+		e.Leave()
+	}
 	e.MovEdxEdi()
 	actorPtrInRax(e)
 	e.MovRdiRax()
@@ -4103,22 +4147,50 @@ func emitLoadNodeDownStatusFromRspFrameDispToEax(e *x64.Emitter, statusDisp int3
 	}
 }
 
-func emitActorTrampoline(e *x64.Emitter, turnLock bool, callPatches *[]callPatch) error {
+func emitActorTrampoline(
+	e *x64.Emitter, turnLock, scopedFutures bool, callPatches *[]callPatch,
+) error {
 	// entryID := currentActor.entryID
 	actorPtrInRax(e)
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(actorEntryIDOff)
+	if scopedFutures {
+		e.MovRdxFromRdiDisp(actorFutureFrameOff)
+	}
 	e.MovEdiEax()
 	if turnLock {
 		e.PushRdi()
+		if scopedFutures {
+			e.PushRdx()
+		}
 		emitLinuxActorWorkerHook(e, actorLeaveRuntime, callPatches)
+		if scopedFutures {
+			e.PopRdx()
+		}
 		e.PopRdi()
+	}
+	var skipDispatch int
+	if scopedFutures {
+		e.TestRdxRdx()
+		plain := e.JzRel32()
+		e.MovRdiRdx()
+		e.MovRaxFromRdiDisp(actorFutureEntryOff)
+		e.Emit(0xff, 0xd0) // call rax
+		skipDispatch = e.JmpRel32()
+		if err := x64.PatchRel32(e.Buf, plain, len(e.Buf)); err != nil {
+			return err
+		}
 	}
 	at := e.CallRel32()
 	*callPatches = append(
 		*callPatches,
 		callPatch{at: at, name: "__tetra_actor_dispatch"},
 	)
+	if scopedFutures {
+		if err := x64.PatchRel32(e.Buf, skipDispatch, len(e.Buf)); err != nil {
+			return err
+		}
+	}
 	// exit(code)
 	e.MovEdiEax()
 	if turnLock {
@@ -4670,28 +4742,13 @@ func emitTaskCheckpoint(e *x64.Emitter) error {
 }
 
 func emitTaskCancellationStatus(e *x64.Emitter) error {
-	e.MovEaxR14d()
-	e.TestEaxEax()
-	hasGroupAt := e.JnzRel32()
-	e.Ret()
-
-	hasGroupTo := len(e.Buf)
-	if err := x64.PatchRel32(e.Buf, hasGroupAt, hasGroupTo); err != nil {
+	if err := emitCurrentTaskGroupCanceledCheck(e, func() {
+		e.MovEaxImm32(1)
+		e.Ret()
+	}); err != nil {
 		return err
 	}
-	e.MovEdiEax()
-	groupStatePtrFromEdi(e)
-	e.MovEaxFromRdiDisp(0)
-	e.CmpEaxImm32(taskGroupCanceled)
-	canceledAt := e.JzRel32()
 	e.XorEaxEax()
-	e.Ret()
-
-	canceledTo := len(e.Buf)
-	if err := x64.PatchRel32(e.Buf, canceledAt, canceledTo); err != nil {
-		return err
-	}
-	e.MovEaxImm32(1)
 	e.Ret()
 	return nil
 }
@@ -4700,6 +4757,8 @@ func emitCurrentTaskGroupCanceledCheck(
 	e *x64.Emitter,
 	emitCanceledReturn func(),
 ) error {
+	emitCurrentFutureCancellation(e)
+	futureCanceledAt := e.JnzRel32()
 	e.MovEaxR14d()
 	e.TestEaxEax()
 	noGroupAt := e.JzRel32()
@@ -4708,6 +4767,9 @@ func emitCurrentTaskGroupCanceledCheck(
 	e.MovEaxFromRdiDisp(0)
 	e.CmpEaxImm32(taskGroupCanceled)
 	notCanceledAt := e.JnzRel32()
+	if err := x64.PatchRel32(e.Buf, futureCanceledAt, len(e.Buf)); err != nil {
+		return err
+	}
 	emitCanceledReturn()
 
 	continueTo := len(e.Buf)
@@ -6028,6 +6090,11 @@ func emitSpawn(
 	if err := x64.PatchRel32(e.Buf, reclaimableAt, reclaimableTo); err != nil {
 		return err
 	}
+	// A legacy actor wait can observe completion without closing its scope.
+	// Only the owning scope can release a future's result and return its slot.
+	e.MovRaxFromRdiDisp(actorFutureFrameOff)
+	e.TestRaxRax()
+	skipCandidateAts = append(skipCandidateAts, e.JnzRel32())
 	e.MovEaxFromRdiDisp(actorGenerationOff)
 	e.CmpEaxImm32(actorGenerationMax)
 	skipCandidateAts = append(skipCandidateAts, e.JaeRel32())
@@ -6206,6 +6273,11 @@ func emitSpawnSlotInit(
 	e.MovMem32RdiDispImm32(actorWakeAtOff, 0)
 	e.MovMem32RdiDispImm32(actorWaitTargetOff, 0)
 	e.MovMem32RdiDispImm32(actorWorkerOff, 0)
+	e.MovMem64RdiDispRax(actorFutureWaitSetOff)
+	e.MovMem64RdiDispRax(actorFutureFrameOff)
+	e.MovMem64RdiDispRax(actorScopeFieldsOff)
+	e.MovMem64RdiDispRax(actorScopeFieldsTail)
+	e.MovMem32RdiDispImm32(actorFutureCanceledOff, 0)
 	e.MovMem32RdiDispImm32(actorMailboxCountOff, 0)
 	emitInitActorByteCountersInRdi(e, mailboxDepth)
 	emitInitActorSystemMailboxInRdi(e)
@@ -8456,6 +8528,9 @@ func emitRecv(e *x64.Emitter, callPatches *[]callPatch) error {
 	haveMsgAt := e.JnzRel32()
 
 	// Empty: block and yield.
+	if err := emitFutureReceiveCanceled(e, false); err != nil {
+		return err
+	}
 	clearCurrentActorWakeAt(e)
 	e.MovMem32RdiDispImm32(actorWaitKindOff, actorWaitKindUser)
 	e.MovMem32RdiDispImm32(actorStatusOff, statusBlocked)
@@ -8528,6 +8603,9 @@ func emitRecvMsg(e *x64.Emitter, callPatches *[]callPatch) error {
 	haveMsgAt := e.JnzRel32()
 
 	// Empty: block and yield.
+	if err := emitFutureReceiveCanceled(e, true); err != nil {
+		return err
+	}
 	clearCurrentActorWakeAt(e)
 	e.MovMem32RdiDispImm32(actorWaitKindOff, actorWaitKindUser)
 	e.MovMem32RdiDispImm32(actorStatusOff, statusBlocked)
@@ -8586,6 +8664,18 @@ func emitRecvMsg(e *x64.Emitter, callPatches *[]callPatch) error {
 	e.AddRspImm32(8)
 	e.Ret()
 	return nil
+}
+
+func emitFutureReceiveCanceled(e *x64.Emitter, message bool) error {
+	e.MovEaxFromRdiDisp(actorFutureCanceledOff)
+	e.TestEaxEax()
+	pending := e.JzRel32()
+	e.XorEaxEax()
+	if message {
+		e.XorEdxEdx()
+	}
+	e.Ret()
+	return x64.PatchRel32(e.Buf, pending, len(e.Buf))
 }
 
 func emitRecvPoll(e *x64.Emitter, callPatches *[]callPatch) error {
@@ -10284,12 +10374,8 @@ func emitInitActorStack(
 	leaPatches *[]leaPatch,
 	failed *[]int,
 ) error {
-	if sysMmap == x64abi.LinuxSysV().SysMmap {
-		if err := emitMapGuardedLinuxStack(e, stackSize, sysMmap, mapFlags, failed); err != nil {
-			return err
-		}
-	} else {
-		emitMmapAnon(e, stackSize, sysMmap, mapFlags)
+	if err := emitMapGuardedActorStack(e, stackSize, sysMmap, mapFlags, failed); err != nil {
+		return err
 	}
 	frameBytes := int32(56)
 	if shadowStackSwitch {
@@ -10358,6 +10444,8 @@ func emitFillActorStackFrameInRcx(
 // ---- linux_x64_emit_tasks.go ----
 
 func emitTaskCanceledCheck(e *x64.Emitter, emitCanceledReturn func()) error {
+	emitCurrentFutureCancellation(e)
+	futureCanceledAt := e.JnzRel32()
 	actorGroupPtrFromR12ToRdi(e)
 	e.MovEaxFromRdiDisp(0)
 	e.TestEaxEax()
@@ -10367,6 +10455,9 @@ func emitTaskCanceledCheck(e *x64.Emitter, emitCanceledReturn func()) error {
 	e.MovEaxFromRdiDisp(0)
 	e.CmpEaxImm32(taskGroupCanceled)
 	notCanceledAt := e.JnzRel32()
+	if err := x64.PatchRel32(e.Buf, futureCanceledAt, len(e.Buf)); err != nil {
+		return err
+	}
 	emitCanceledReturn()
 
 	continueTo := len(e.Buf)
@@ -12627,7 +12718,7 @@ func emitActorYieldWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
 }
 
 func emitActorExitWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
-	return emitActorExit(e, callPatches)
+	return emitActorExit(e, false, callPatches)
 }
 
 func emitActorTrampolineWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {

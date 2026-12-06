@@ -828,6 +828,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
 		},
+		"core.wait_fd": {
+			ParamTypes:        []string{"i32", "i32", "i32", capIO.Name},
+			ParamSlots:        4,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
 		"core.net_set_nonblocking": {
 			ParamTypes:        []string{"i32", capIO.Name},
 			ParamSlots:        2,
@@ -1232,6 +1239,42 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ParamSlots:        0,
 			ReturnType:        taskGroupInfo.Name,
 			ReturnSlots:       taskGroupInfo.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.task_scope_open": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "TaskScope",
+			ReturnSlots:       2,
+			ReturnRegionParam: regionNone,
+		},
+		"core.task_scope_cancel": {
+			ParamTypes:        []string{"TaskScope"},
+			ParamSlots:        2,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.task_scope_close": {
+			ParamTypes:        []string{"TaskScope"},
+			ParamSlots:        2,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		// This signature identifies the intrinsic in dependency summaries.
+		// The operand's checked async call determines its argument and result layout.
+		"core.start_async": {
+			ReturnType:        "void",
+			ReturnRegionParam: regionNone,
+		},
+		"core.select": {
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.join_all": {
+			ReturnType:        "void",
 			ReturnRegionParam: regionNone,
 		},
 		"core.task_group_close": {
@@ -2992,6 +3035,20 @@ func inferExprTypeForDecl(
 			}
 			return sig.ReturnType, nil
 		}
+		if e.Name == "core.start_async" && len(e.Args) == 2 {
+			name, err := inferExprTypeForDecl(e.Args[1], locals, globals, funcs, types, module, imports)
+			if err != nil {
+				return "", err
+			}
+			future := "Future<" + name + ">"
+			_, err = ensureTypeInfo(future, types)
+			return future, err
+		}
+		if IsFutureCombinator(e.Name) {
+			return futureCompositionType(e, types, func(arg frontend.Expr) (string, error) {
+				return inferExprTypeForDecl(arg, locals, globals, funcs, types, module, imports)
+			})
+		}
 		if builtin, ok := ResolveBuiltinAlias(e.Name); ok &&
 			builtin == "core.collection_new" {
 			if len(e.TypeArgs) != 1 {
@@ -3140,29 +3197,22 @@ func inferExprTypeForDecl(
 		return sig.ReturnType, nil
 	case *frontend.AwaitExpr:
 		call, ok := e.X.(*frontend.CallExpr)
-		if !ok {
-			return "", fmt.Errorf("await expects an async function call")
-		}
-		resolved := ""
-		if builtin, ok := ResolveBuiltinAlias(call.Name); ok {
-			resolved = builtin
-		} else if _, ok := funcs[call.Name]; ok {
-			resolved = call.Name
-		} else {
-			name, err := resolveCallName(call.Name, module, imports, call.At)
-			if err != nil {
-				return "", err
+		if ok {
+			target, err := resolveKnownCallName(call.Name, funcs, module, imports, call.At)
+			if err == nil && funcs[target].Async {
+				return funcs[target].ReturnType, nil
 			}
-			resolved = name
 		}
-		sig, ok := funcs[resolved]
-		if !ok {
-			return "", fmt.Errorf("unknown function '%s'", resolved)
+		name, err := inferExprTypeForDecl(e.X, locals, globals, funcs, types, module, imports)
+		if err != nil {
+			return "", err
 		}
-		if !sig.Async {
-			return "", fmt.Errorf("await expects an async function call")
+		result := FutureResultName(name)
+		if result == "" {
+			return "", fmt.Errorf("await expects an async function call or Future")
 		}
-		return sig.ReturnType, nil
+		_, err = ensureTypeInfo(result, types)
+		return result, err
 	default:
 		return "", fmt.Errorf("unsupported expression for type inference")
 	}
@@ -3495,6 +3545,8 @@ func builtinEffects(name string) []string {
 		effects = []string{"io", "mmio"}
 	case "core.fs_exists":
 		effects = []string{"io"}
+	case "core.wait_fd":
+		effects = []string{"io", "runtime"}
 	case "core.net_socket_tcp4",
 		"core.net_bind_tcp4_loopback",
 		"core.net_connect_tcp4_loopback",
@@ -3563,6 +3615,9 @@ func builtinEffects(name string) []string {
 		effects = []string{"runtime"}
 	case "core.yield":
 		effects = []string{"actors", "runtime"}
+	case "core.task_scope_open", "core.task_scope_cancel", "core.task_scope_close",
+		"core.start_async", "core.select", "core.join_all":
+		effects = []string{"tasks"}
 	case "core.task_group_open",
 		"core.task_group_close",
 		"core.task_group_cancel",

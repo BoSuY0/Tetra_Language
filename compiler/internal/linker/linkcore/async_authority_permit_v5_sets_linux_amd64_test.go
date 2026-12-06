@@ -88,6 +88,7 @@ func asyncAuthoritySetOriginV5(
 		t.Fatalf("%s LoadWorld: %v", row.function, err)
 	}
 	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{
+		TargetTriple:                "linux-x64",
 		RequireMain:                 true,
 		CanonicalAggregateReleaseV1: true,
 	})
@@ -192,6 +193,7 @@ func TestAsyncAuthoritySetSameProgramBindingV5(t *testing.T) {
 			t.Fatalf("row %d LoadWorld: %v", index+1, err)
 		}
 		checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{
+			TargetTriple:                "linux-x64",
 			RequireMain:                 true,
 			CanonicalAggregateReleaseV1: true,
 		})
@@ -212,6 +214,7 @@ func TestAsyncAuthoritySetSameProgramBindingV5(t *testing.T) {
 		// C's Task source leaf needs the V2 memory runtime; recheck with it so
 		// the attempt reaches the structural decision, not the flag gate.
 		if _, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{
+			TargetTriple:                "linux-x64",
 			RequireMain:                 true,
 			CanonicalAggregateReleaseV1: true,
 			ExplicitMemoryRuntimeV2:     true,

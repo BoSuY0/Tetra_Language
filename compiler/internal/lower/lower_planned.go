@@ -517,6 +517,9 @@ func lowerWithVerifiedPlanIncrementalCore(
 		}
 		recordFunc(wrapper.Module, irFunc)
 	}
+	if err := lowerFutureEntries(prog.Funcs, checked, recordFunc); err != nil {
+		return nil, err
+	}
 	if err := VerifyProgram(&prog); err != nil {
 		return nil, err
 	}

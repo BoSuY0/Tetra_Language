@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
@@ -578,6 +579,22 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	}
 	actorStateUsed, actorStatePos := collectActorStateRuntimeUsagePosition(checked)
 	actorRuntimeUsed, actorRuntimePos := collectActorRuntimeUsagePosition(checked)
+	runtimeInputs := append(append([]*Object(nil), objects...), linkedObjectObjects(linkedObjects)...)
+	stackfulAwait := objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorAwaitTurnSymbol)
+	waitIO := objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorWaitFDSymbol)
+	scopedFutures := false
+	for _, object := range runtimeInputs {
+		for _, reloc := range object.Relocs {
+			if runtimeabi.IsActorFutureSymbol(reloc.Name) {
+				scopedFutures = true
+				break
+			}
+		}
+		if scopedFutures {
+			break
+		}
+	}
+	actorRuntimeUsed = actorRuntimeUsed || stackfulAwait || scopedFutures || waitIO
 	actorSystemReceiveUsed, actorSystemReceivePos := collectActorSystemReceiveRuntimeUsagePosition(
 		checked,
 	)
@@ -585,6 +602,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	taskGroupsUsed := collectTaskGroupRuntimeUsage(checked)
 	typedTasksUsed, typedTaskMaxSlots := collectTypedTaskRuntimeUsage(checked)
 	timeRuntimeUsed, timeRuntimePos := collectTimeRuntimeUsagePosition(checked)
+	timeRuntimeUsed = timeRuntimeUsed || scopedFutures || waitIO
 	filesystemRuntimeUsed, filesystemRuntimePos := collectFilesystemRuntimeUsagePosition(checked)
 	netRuntimeUsage := collectNetRuntimeUsageProfile(checked)
 	netRuntimeUsed := netRuntimeUsage.used
@@ -903,6 +921,16 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	ordinaryDynamicProduct := native.triple == "linux-x64" && !opt.MemoryRuntimeV2 &&
 		(objectsHaveLinuxDynamicImportsV1(objects) ||
 			objectsHaveLinuxDynamicImportsV1(linkedObjectObjects(linkedObjects)))
+	builtinScheduler := opt.Runtime == RuntimeAuto || opt.Runtime == RuntimeBuiltin
+	nativeAsync := stackfulAwait || scopedFutures || waitIO
+	darwinScheduler := native.triple == "macos-x64" && nativeAsync
+	if nativeAsync && (!builtinScheduler || !runtimeabi.HasNativeActorAsync(native.triple) ||
+		opt.RuntimeObjectPath != "" || ordinaryDynamicProduct) {
+		return fmt.Errorf("async actors require the standalone Linux or macOS x64 builtin runtime")
+	}
+	if darwinScheduler && lower.CheckedSendTypedOwnedMailboxNeedV2(checked) {
+		return fmt.Errorf("macOS x64 async actors do not support owned mailbox payloads")
+	}
 	if coreRuntimeUsed {
 		runtimeObjectHandled := false
 		if timeOnlyRuntime {
@@ -994,7 +1022,11 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 				distributedActorsUsed:  distributedActorsUsed,
 				actorSpawnCount:        actorSpawnCount,
 			}
-			runtimeMode, err := selectRuntimeModeForNativeTarget(native.triple, opt.Runtime, usage)
+			requestedRuntime := opt.Runtime
+			if nativeAsync {
+				requestedRuntime = RuntimeBuiltin
+			}
+			runtimeMode, err := selectRuntimeModeForNativeTarget(native.triple, requestedRuntime, usage)
 			if err != nil {
 				return err
 			}
@@ -1050,14 +1082,23 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 							ActorLimit:    opt.ActorLimit,
 							Workers:       opt.ActorWorkers,
 							WorkerMemory:  opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects),
+							WaitIO:        waitIO,
+							StackfulAwait: stackfulAwait,
+							ScopedFutures: scopedFutures,
 						}
 						if opt.SurfaceHostRequired {
 							scheduler.SurfaceHost.SocketPath = opt.SurfaceHostSocketPath
 						}
 						rt, err = actorsrt.BuildLinuxX64Scheduler(actorEntries, scheduler)
 						if err == nil {
-							input := append(append([]*Object(nil), objects...), linkedObjectObjects(linkedObjects)...)
-							schedulerObject, err = buildEmbeddedActorSchedulerObject(native, input)
+							schedulerObject, err = buildEmbeddedActorSchedulerObject(native, runtimeInputs)
+						}
+					} else if darwinScheduler {
+						rt, err = actorsrt.BuildMacOSX64Scheduler(
+							actorEntries, opt.DeterministicClock, waitIO, stackfulAwait, scopedFutures,
+						)
+						if err == nil {
+							schedulerObject, err = buildEmbeddedActorSchedulerObject(native, runtimeInputs)
 						}
 					} else {
 						rt, err = native.backend.actorRuntime(actorEntries)
@@ -1246,9 +1287,11 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		objects = append(objects, dispatchObject)
 	}
 
+	// Darwin's standalone scheduler has no Linux Kernel/Memory binding.
+	// Preserve every requirement derived from user and linked objects.
 	generatedRequirements := compilerGeneratedObjectRequirementsV1(
 		(actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed) &&
-			!ordinaryDynamicProduct,
+			!ordinaryDynamicProduct && !darwinScheduler,
 		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed ||
 			surfaceTextRuntimeUsed,
 		(opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)) ||
@@ -2042,6 +2085,20 @@ func objectsReferencePrivacyBrokerV1(objects []*Object) bool {
 		}
 		for _, reloc := range object.Relocs {
 			if _, ok := required[reloc.Name]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func objectsReferenceRuntimeSymbol(objects []*Object, name string) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, reloc := range object.Relocs {
+			if reloc.Name == name {
 				return true
 			}
 		}
@@ -3629,13 +3686,23 @@ func buildEmbeddedSelfHostTimeRuntimeObject(
 }
 
 func buildEmbeddedActorSchedulerObject(native nativeBuildTarget, input []*Object) (*Object, error) {
+	adapter := embeddedActorSchedulerLinuxX64
+	if native.triple == "macos-x64" {
+		adapter = embeddedActorSchedulerMacOSX64
+	}
+	declarations, functions, ok := bytes.Cut(adapter, []byte("// Platform functions\n"))
+	module, shared, hasModule := bytes.Cut(embeddedActorScheduler, []byte("\n"))
+	if !ok || !hasModule {
+		return nil, fmt.Errorf("invalid embedded actor scheduler source for %s", native.triple)
+	}
+	source := bytes.Join([][]byte{module, declarations, shared, functions}, []byte("\n"))
 	scheduler, err := buildnative.BuildCachedSelfHostRuntimeObject(
-		native.selection, embeddedActorSchedulerLinuxX64, "<embedded actor scheduler linux-x64>",
+		native.selection, source, "<embedded actor scheduler "+native.triple+">",
 	)
 	if err != nil {
 		return nil, err
 	}
-	if err := actorsrt.BindLinuxActorScheduler(scheduler, input); err != nil {
+	if err := actorsrt.BindActorScheduler(scheduler, input, native.triple); err != nil {
 		return nil, err
 	}
 	return scheduler, nil
@@ -3672,8 +3739,14 @@ var embeddedActorsI386 []byte
 //go:embed selfhostrt/time_ilp32.tetra
 var embeddedTimeILP32 []byte
 
+//go:embed selfhostrt/actor_scheduler.tetra
+var embeddedActorScheduler []byte
+
 //go:embed selfhostrt/actor_scheduler_linux_x64.tetra
 var embeddedActorSchedulerLinuxX64 []byte
+
+//go:embed selfhostrt/actor_scheduler_macos_x64.tetra
+var embeddedActorSchedulerMacOSX64 []byte
 
 //go:embed selfhostrt/privacy_token_linux_x64.tetra
 var embeddedPrivacyTokenLinuxX64 []byte

@@ -1222,6 +1222,43 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	}
 	switch e := expr.(type) {
 	case *frontend.CallExpr:
+		if semantics.IsFutureCombinator(e.Name) {
+			for _, arg := range e.Args {
+				b.walkExpr(arg, "")
+			}
+			target := runtimeabi.ActorFutureSelectSymbol
+			if e.Name == "core.join_all" {
+				target = runtimeabi.ActorFutureWaitSymbol
+			}
+			op := Operation{
+				Kind: OpCall, Source: sourceString(e.At), CallTarget: target,
+				CallDispatch: CallDispatchExternal,
+			}
+			if targetName != "" {
+				op.Outputs = []string{targetName}
+			}
+			start := len(b.ops)
+			b.addOperation(op)
+			b.bindAsyncSuspendPointV1(start)
+			break
+		}
+		if e.Name == "core.start_async" && len(e.Args) == 2 {
+			if call, ok := e.Args[1].(*frontend.CallExpr); ok {
+				b.walkExpr(e.Args[0], "")
+				for _, arg := range call.Args {
+					b.walkExpr(arg, "")
+				}
+				op := Operation{
+					Kind: OpCall, Source: sourceString(e.At), CallTarget: runtimeabi.ActorFutureStartSymbol,
+					CallDispatch: CallDispatchExternal,
+				}
+				if targetName != "" {
+					op.Outputs = []string{targetName}
+				}
+				b.addOperation(op)
+				break
+			}
+		}
 		e = b.walkConsumeArgTemporariesV2(e)
 		name := e.Name
 		if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
@@ -1323,7 +1360,22 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		}
 	case *frontend.AwaitExpr:
 		start := len(b.ops)
-		b.walkExpr(e.X, targetName)
+		if e.FutureResultType != "" {
+			b.walkExpr(e.X, "")
+			op := Operation{
+				Kind: OpCall, Source: sourceString(e.At), CallTarget: runtimeabi.ActorFutureWaitSymbol,
+				CallDispatch: CallDispatchExternal,
+			}
+			if input := exprPath(e.X); input != "" {
+				op.Inputs = []string{input}
+			}
+			if targetName != "" {
+				op.Outputs = []string{targetName}
+			}
+			b.addOperation(op)
+		} else {
+			b.walkExpr(e.X, targetName)
+		}
 		b.bindAsyncSuspendPointV1(start)
 	case *frontend.StructLitExpr:
 		fieldTargets := b.structLiteralAllocationFieldTargets(e, targetName)
