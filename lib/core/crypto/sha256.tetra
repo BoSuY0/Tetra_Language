@@ -1,6 +1,7 @@
 // SHA-256 (FIPS 180-4), HMAC-SHA-256, and single-block PBKDF2-HMAC-SHA-256.
 module lib.core.crypto.sha256
 
+import lib.core.crypto.scratch as scratch
 import lib.core.wire as wire
 
 struct State:
@@ -158,14 +159,6 @@ func transform(state: inout State, block: *const u8, work: *mut u8) -> void:
         state.g = state.g + g
         state.h = state.h + h
 
-func clear(address: *mut u8, size: Int) -> void:
-    unsafe:
-        var i: Int = 0
-        while i < size:
-            let dest = address.offset(i as isize)
-            dest.write(0u8)
-            i = i + 1
-
 func store_word(output: *mut u8, at: Int, word: u32) -> void:
     unsafe:
         let address = output.offset(at as isize) as *mut u32
@@ -185,7 +178,7 @@ func finish(
             transform(state, input.offset(offset as isize), work)
             offset = offset + 64
         let last = work.offset(BLOCK as isize)
-        clear(last, 64)
+        scratch.clear(last, 64)
         let remaining = bytes - offset
         var i: Int = 0
         while i < remaining:
@@ -196,7 +189,7 @@ func finish(
         marker.write(0x80u8)
         if remaining >= 56:
             transform(state, last as *const u8, work)
-            clear(last, 64)
+            scratch.clear(last, 64)
         let bit_len = prefix_bytes as u64 + bytes as u64 << 3
         store_word(last, 56, (bit_len >> 32) as u32)
         store_word(last, 60, bit_len as u32)
@@ -249,15 +242,7 @@ func mac(pads: borrow Pads, input: *const u8, bytes: Int, output: *mut u8, work:
         finish(outer, 64, digest as *const u8, DIGEST_BYTES, output, work)
 
 func valid_span(address: usize, length: Int, work: usize) -> Bool:
-    if length < 0:
-        return false
-    if length == 0:
-        return true
-    if address == 0usize || address + length as usize < address:
-        return false
-    if address < work:
-        return length as usize <= work - address
-    return address - work >= WORK_BYTES as usize
+    return scratch.separate(address, length, work, WORK_BYTES)
 
 // Inputs and the 32-byte output must be valid for the call and outside the work buffer.
 // The output may overlap the input. A failure writes no output.
@@ -277,7 +262,7 @@ pub func digest(
         prepare(work)
         var state = initial()
         finish(state, 0, input, length, output, work)
-        clear(work, WORK_BYTES)
+        scratch.clear(work, WORK_BYTES)
     return true
 
 pub func hmac(
@@ -300,7 +285,7 @@ pub func hmac(
         prepare(work)
         let pads = seed(key, key_len, work)
         mac(pads, input, length, output, work)
-        clear(work, WORK_BYTES)
+        scratch.clear(work, WORK_BYTES)
     return true
 
 // Derive one 32-byte key. Use the same pointer and workspace rules as digest.
@@ -349,5 +334,5 @@ pub func pbkdf2(
                 mixed.write(mixed.read() ^ __method.read(current.offset(i as isize)))
                 i = i + 1
             iteration = iteration + 1
-        clear(work, WORK_BYTES)
+        scratch.clear(work, WORK_BYTES)
     return true

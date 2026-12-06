@@ -1714,6 +1714,18 @@ JSON byte-buffer serialization helpers live in `lib.core.json`.
 For verifier stability: `lib.core.networking` remains endpoint policy only and
 is not an alias for sockets.
 
+## Native digests and key derivation
+
+`lib.core.crypto.random` fills a byte range from Linux `getrandom`.
+`lib.core.crypto.sha256` and `lib.core.crypto.sha512` provide native digests and
+HMAC. Allocate each module's `WORK_BYTES` for its scratch buffer, separate from
+the input and output. The helpers zero that buffer after a successful call.
+
+`lib.core.crypto.hkdf` provides HKDF-SHA-256 extract, expand, and derive
+operations. Use an empty salt when no salt is available. Expand accepts the
+32-byte key from extract and derives up to 8160 bytes. Use distinct info values
+when you derive keys for different uses.
+
 ## `lib.core.json`
 
 `lib.core.json` is a stable executable JSON helper module covered by

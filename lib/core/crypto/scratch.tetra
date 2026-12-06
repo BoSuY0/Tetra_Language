@@ -1,0 +1,24 @@
+// Bounded raw spans used by native cryptographic primitives.
+module lib.core.crypto.scratch
+
+pub func valid(address: usize, length: Int) -> Bool:
+    if length < 0:
+        return false
+    return length == 0 || address != 0usize && address + length as usize >= address
+
+pub func separate(a: usize, a_len: Int, b: usize, b_len: Int) -> Bool:
+    if !valid(a, a_len) || !valid(b, b_len):
+        return false
+    if a_len == 0 || b_len == 0:
+        return true
+    if a < b:
+        return a_len as usize <= b - a
+    return b_len as usize <= a - b
+
+pub func clear(address: *mut u8, count: Int) -> void:
+    unsafe:
+        var i: Int = 0
+        while i < count:
+            let byte = address.offset(i as isize)
+            byte.write(0u8)
+            i = i + 1

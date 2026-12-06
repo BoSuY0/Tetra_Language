@@ -1,0 +1,308 @@
+// SHA-512 (FIPS 180-4) and HMAC-SHA-512, in the native Linux x86-64 lane.
+module lib.core.crypto.sha512
+
+import lib.core.crypto.scratch as scratch
+import lib.core.wire as wire
+
+struct State:
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+    e: u64
+    f: u64
+    g: u64
+    h: u64
+
+pub const DIGEST_BYTES: Int = 64
+pub const WORK_BYTES: Int = 1472
+const BLOCK_BYTES: Int = 128
+const BLOCK: Int = 640
+const INNER: Int = 768
+const ROUND_WORDS: Int = 832
+
+// Fractional parts of the cube roots of the first 80 primes (FIPS 180-4, section 4.2.3).
+func prepare(work: *mut u8) -> void:
+    unsafe:
+        let table = work.offset(ROUND_WORDS as isize) as *mut u64
+        __method.write(table.offset(0isize), 0x428a2f98d728ae22u64)
+        __method.write(table.offset(1isize), 0x7137449123ef65cdu64)
+        __method.write(table.offset(2isize), 0xb5c0fbcfec4d3b2fu64)
+        __method.write(table.offset(3isize), 0xe9b5dba58189dbbcu64)
+        __method.write(table.offset(4isize), 0x3956c25bf348b538u64)
+        __method.write(table.offset(5isize), 0x59f111f1b605d019u64)
+        __method.write(table.offset(6isize), 0x923f82a4af194f9bu64)
+        __method.write(table.offset(7isize), 0xab1c5ed5da6d8118u64)
+        __method.write(table.offset(8isize), 0xd807aa98a3030242u64)
+        __method.write(table.offset(9isize), 0x12835b0145706fbeu64)
+        __method.write(table.offset(10isize), 0x243185be4ee4b28cu64)
+        __method.write(table.offset(11isize), 0x550c7dc3d5ffb4e2u64)
+        __method.write(table.offset(12isize), 0x72be5d74f27b896fu64)
+        __method.write(table.offset(13isize), 0x80deb1fe3b1696b1u64)
+        __method.write(table.offset(14isize), 0x9bdc06a725c71235u64)
+        __method.write(table.offset(15isize), 0xc19bf174cf692694u64)
+        __method.write(table.offset(16isize), 0xe49b69c19ef14ad2u64)
+        __method.write(table.offset(17isize), 0xefbe4786384f25e3u64)
+        __method.write(table.offset(18isize), 0xfc19dc68b8cd5b5u64)
+        __method.write(table.offset(19isize), 0x240ca1cc77ac9c65u64)
+        __method.write(table.offset(20isize), 0x2de92c6f592b0275u64)
+        __method.write(table.offset(21isize), 0x4a7484aa6ea6e483u64)
+        __method.write(table.offset(22isize), 0x5cb0a9dcbd41fbd4u64)
+        __method.write(table.offset(23isize), 0x76f988da831153b5u64)
+        __method.write(table.offset(24isize), 0x983e5152ee66dfabu64)
+        __method.write(table.offset(25isize), 0xa831c66d2db43210u64)
+        __method.write(table.offset(26isize), 0xb00327c898fb213fu64)
+        __method.write(table.offset(27isize), 0xbf597fc7beef0ee4u64)
+        __method.write(table.offset(28isize), 0xc6e00bf33da88fc2u64)
+        __method.write(table.offset(29isize), 0xd5a79147930aa725u64)
+        __method.write(table.offset(30isize), 0x6ca6351e003826fu64)
+        __method.write(table.offset(31isize), 0x142929670a0e6e70u64)
+        __method.write(table.offset(32isize), 0x27b70a8546d22ffcu64)
+        __method.write(table.offset(33isize), 0x2e1b21385c26c926u64)
+        __method.write(table.offset(34isize), 0x4d2c6dfc5ac42aedu64)
+        __method.write(table.offset(35isize), 0x53380d139d95b3dfu64)
+        __method.write(table.offset(36isize), 0x650a73548baf63deu64)
+        __method.write(table.offset(37isize), 0x766a0abb3c77b2a8u64)
+        __method.write(table.offset(38isize), 0x81c2c92e47edaee6u64)
+        __method.write(table.offset(39isize), 0x92722c851482353bu64)
+        __method.write(table.offset(40isize), 0xa2bfe8a14cf10364u64)
+        __method.write(table.offset(41isize), 0xa81a664bbc423001u64)
+        __method.write(table.offset(42isize), 0xc24b8b70d0f89791u64)
+        __method.write(table.offset(43isize), 0xc76c51a30654be30u64)
+        __method.write(table.offset(44isize), 0xd192e819d6ef5218u64)
+        __method.write(table.offset(45isize), 0xd69906245565a910u64)
+        __method.write(table.offset(46isize), 0xf40e35855771202au64)
+        __method.write(table.offset(47isize), 0x106aa07032bbd1b8u64)
+        __method.write(table.offset(48isize), 0x19a4c116b8d2d0c8u64)
+        __method.write(table.offset(49isize), 0x1e376c085141ab53u64)
+        __method.write(table.offset(50isize), 0x2748774cdf8eeb99u64)
+        __method.write(table.offset(51isize), 0x34b0bcb5e19b48a8u64)
+        __method.write(table.offset(52isize), 0x391c0cb3c5c95a63u64)
+        __method.write(table.offset(53isize), 0x4ed8aa4ae3418acbu64)
+        __method.write(table.offset(54isize), 0x5b9cca4f7763e373u64)
+        __method.write(table.offset(55isize), 0x682e6ff3d6b2b8a3u64)
+        __method.write(table.offset(56isize), 0x748f82ee5defb2fcu64)
+        __method.write(table.offset(57isize), 0x78a5636f43172f60u64)
+        __method.write(table.offset(58isize), 0x84c87814a1f0ab72u64)
+        __method.write(table.offset(59isize), 0x8cc702081a6439ecu64)
+        __method.write(table.offset(60isize), 0x90befffa23631e28u64)
+        __method.write(table.offset(61isize), 0xa4506cebde82bde9u64)
+        __method.write(table.offset(62isize), 0xbef9a3f7b2c67915u64)
+        __method.write(table.offset(63isize), 0xc67178f2e372532bu64)
+        __method.write(table.offset(64isize), 0xca273eceea26619cu64)
+        __method.write(table.offset(65isize), 0xd186b8c721c0c207u64)
+        __method.write(table.offset(66isize), 0xeada7dd6cde0eb1eu64)
+        __method.write(table.offset(67isize), 0xf57d4f7fee6ed178u64)
+        __method.write(table.offset(68isize), 0x6f067aa72176fbau64)
+        __method.write(table.offset(69isize), 0xa637dc5a2c898a6u64)
+        __method.write(table.offset(70isize), 0x113f9804bef90daeu64)
+        __method.write(table.offset(71isize), 0x1b710b35131c471bu64)
+        __method.write(table.offset(72isize), 0x28db77f523047d84u64)
+        __method.write(table.offset(73isize), 0x32caab7b40c72493u64)
+        __method.write(table.offset(74isize), 0x3c9ebe0a15c9bebcu64)
+        __method.write(table.offset(75isize), 0x431d67c49c100d4cu64)
+        __method.write(table.offset(76isize), 0x4cc5d4becb3e42b6u64)
+        __method.write(table.offset(77isize), 0x597f299cfc657e2au64)
+        __method.write(table.offset(78isize), 0x5fcb6fab3ad6faecu64)
+        __method.write(table.offset(79isize), 0x6c44198c4a475817u64)
+
+func initial() -> State:
+    return State(
+        a: 0x6a09e667f3bcc908u64,
+        b: 0xbb67ae8584caa73bu64,
+        c: 0x3c6ef372fe94f82bu64,
+        d: 0xa54ff53a5f1d36f1u64,
+        e: 0x510e527fade682d1u64,
+        f: 0x9b05688c2b3e6c1fu64,
+        g: 0x1f83d9abfb41bd6bu64,
+        h: 0x5be0cd19137e2179u64,
+    )
+
+func rotate(x: u64, count: Int) -> u64:
+    return x >> count | x << 64 - count
+
+func transform(state: inout State, block: *const u8, work: *mut u8) -> void:
+    unsafe:
+        let words = work as *mut u64
+        let rounds = work.offset(ROUND_WORDS as isize) as *const u64
+        var i: Int = 0
+        while i < 16:
+            let source = block.offset((8 * i) as isize) as *const u64
+            let target = words.offset(i as isize)
+            target.write(bswap64(source.read()))
+            i = i + 1
+        while i < 80:
+            let old15 = __method.read(words.offset((i - 15) as isize))
+            let old2 = __method.read(words.offset((i - 2) as isize))
+            let small0 = rotate(old15, 1) ^ rotate(old15, 8) ^ old15 >> 7
+            let small1 = rotate(old2, 19) ^ rotate(old2, 61) ^ old2 >> 6
+            let old16 = __method.read(words.offset((i - 16) as isize))
+            let old7 = __method.read(words.offset((i - 7) as isize))
+            let derived = words.offset(i as isize)
+            derived.write(old16 + small0 + old7 + small1)
+            i = i + 1
+        var a = state.a
+        var b = state.b
+        var c = state.c
+        var d = state.d
+        var e = state.e
+        var f = state.f
+        var g = state.g
+        var h = state.h
+        i = 0
+        while i < 80:
+            let sigma1 = rotate(e, 14) ^ rotate(e, 18) ^ rotate(e, 41)
+            let choose = e & f ^ ~e & g
+            let constant = __method.read(rounds.offset(i as isize))
+            let t1 = h + sigma1 + choose + constant + __method.read(words.offset(i as isize))
+            let sigma0 = rotate(a, 28) ^ rotate(a, 34) ^ rotate(a, 39)
+            let majority = a & b ^ a & c ^ b & c
+            let t2 = sigma0 + majority
+            h = g
+            g = f
+            f = e
+            e = d + t1
+            d = c
+            c = b
+            b = a
+            a = t1 + t2
+            i = i + 1
+        state.a = state.a + a
+        state.b = state.b + b
+        state.c = state.c + c
+        state.d = state.d + d
+        state.e = state.e + e
+        state.f = state.f + f
+        state.g = state.g + g
+        state.h = state.h + h
+
+func store(output: *mut u8, at: Int, word: u64) -> void:
+    unsafe:
+        let address = output.offset(at as isize) as *mut u64
+        address.write(bswap64(word))
+
+func finish(
+    state: inout State,
+    prefix: Int,
+    input: *const u8,
+    length: Int,
+    output: *mut u8,
+    work: *mut u8
+) -> void:
+    unsafe:
+        var offset: Int = 0
+        while length - offset >= BLOCK_BYTES:
+            transform(state, input.offset(offset as isize), work)
+            offset = offset + BLOCK_BYTES
+        let last = work.offset(BLOCK as isize)
+        scratch.clear(last, BLOCK_BYTES)
+        let remaining = length - offset
+        var i: Int = 0
+        while i < remaining:
+            let dest = last.offset(i as isize)
+            dest.write(__method.read(input.offset((offset + i) as isize)))
+            i = i + 1
+        let marker = last.offset(remaining as isize)
+        marker.write(0x80u8)
+        if remaining >= 112:
+            transform(state, last as *const u8, work)
+            scratch.clear(last, BLOCK_BYTES)
+        let bits = prefix as u64 + length as u64 << 3
+        store(last, 120, bits)
+        transform(state, last as *const u8, work)
+        store(output, 0, state.a)
+        store(output, 8, state.b)
+        store(output, 16, state.c)
+        store(output, 24, state.d)
+        store(output, 32, state.e)
+        store(output, 40, state.f)
+        store(output, 48, state.g)
+        store(output, 56, state.h)
+
+func key_pad(key: *const u8, key_len: Int, work: *mut u8) -> *mut u8:
+    unsafe:
+        var normalized = key
+        var length = key_len
+        if key_len > BLOCK_BYTES:
+            let hashed = work.offset(INNER as isize)
+            var state = initial()
+            finish(state, 0, key, key_len, hashed, work)
+            normalized = hashed as *const u8
+            length = DIGEST_BYTES
+        let pad = work.offset(BLOCK as isize)
+        var i: Int = 0
+        while i < BLOCK_BYTES:
+            var value: u8 = 0u8
+            if i < length:
+                value = __method.read(normalized.offset(i as isize))
+            let byte = pad.offset(i as isize)
+            // The upper half of the bit length is zero because length is an Int.
+            byte.write(value ^ 0x36u8)
+            i = i + 1
+        return pad
+
+func run_hmac(
+    key: *const u8,
+    key_len: Int,
+    input: *const u8,
+    length: Int,
+    output: *mut u8,
+    work: *mut u8
+) -> void:
+    unsafe:
+        let pad = key_pad(key, key_len, work)
+        var inner = initial()
+        transform(inner, pad as *const u8, work)
+        var i: Int = 0
+        while i < BLOCK_BYTES:
+            let byte = pad.offset(i as isize)
+            byte.write(byte.read() ^ 0x6au8)
+            i = i + 1
+        var outer = initial()
+        transform(outer, pad as *const u8, work)
+        let hashed = work.offset(INNER as isize)
+        finish(inner, BLOCK_BYTES, input, length, hashed, work)
+        finish(outer, BLOCK_BYTES, hashed as *const u8, DIGEST_BYTES, output, work)
+
+// Input and output can overlap each other and must be separate from the workspace.
+// The caller provides readable input and a writable 64-byte output.
+pub func digest(
+    input: *const u8,
+    length: Int,
+    output: *mut u8,
+    workspace: inout wire.Buffer
+) -> Bool:
+    unsafe:
+        let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+        let base = work as usize
+        if base == 0usize || !scratch.separate(input as usize, length, base, WORK_BYTES):
+            return false
+        if !scratch.separate(output as usize, DIGEST_BYTES, base, WORK_BYTES):
+            return false
+        prepare(work)
+        var state = initial()
+        finish(state, 0, input, length, output, work)
+        scratch.clear(work, WORK_BYTES)
+    return true
+
+pub func hmac(
+    key: *const u8,
+    key_len: Int,
+    input: *const u8,
+    length: Int,
+    output: *mut u8,
+    workspace: inout wire.Buffer
+) -> Bool:
+    unsafe:
+        let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+        let base = work as usize
+        if base == 0usize || !scratch.separate(key as usize, key_len, base, WORK_BYTES):
+            return false
+        if !scratch.separate(input as usize, length, base, WORK_BYTES):
+            return false
+        if !scratch.separate(output as usize, DIGEST_BYTES, base, WORK_BYTES):
+            return false
+        prepare(work)
+        run_hmac(key, key_len, input, length, output, work)
+        scratch.clear(work, WORK_BYTES)
+    return true

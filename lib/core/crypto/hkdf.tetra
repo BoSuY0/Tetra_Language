@@ -1,0 +1,102 @@
+// HKDF-SHA-256 (RFC 5869). Derive separate keys with distinct info values.
+module lib.core.crypto.hkdf
+
+import lib.core.crypto.scratch as scratch
+import lib.core.crypto.sha256 as sha
+import lib.core.wire as wire
+
+pub const KEY_BYTES: Int = 32
+pub const MAX_OUTPUT_BYTES: Int = 8160
+const INFO: Int = 64
+const MAX_INFO_BYTES: Int = 2147483582
+
+func valid_info(info: wire.View, workspace: borrow wire.Buffer) -> Bool:
+    if info.len > MAX_INFO_BYTES:
+        return false
+    unsafe:
+        let work = wire.read_ptr(workspace, 0, sha.WORK_BYTES) as usize
+        return work != 0usize &&
+            scratch.separate(info.data as usize, info.len, work, sha.WORK_BYTES)
+
+// An empty salt is permitted. The output may overlap the input key or salt.
+pub func extract(
+    salt: wire.View,
+    input_key: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    workspace: inout wire.Buffer
+) -> Bool:
+    let target = wire.write_ptr(output, at, KEY_BYTES)
+    return sha.hmac(salt.data, salt.len, input_key.data, input_key.len, target, workspace)
+
+// Accept the 32-byte key produced by extract. Scratch storage is zeroed before release.
+pub func expand(
+    key: wire.View,
+    info: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    length: Int,
+    workspace: inout wire.Buffer
+) -> Bool
+uses io:
+    if key.len != KEY_BYTES || length < 0 || length > MAX_OUTPUT_BYTES:
+        return false
+    if !wire.fits(output, at, length) || !valid_info(info, workspace):
+        return false
+    unsafe:
+        let out = wire.read_ptr(output, at, length) as usize
+        let work = wire.read_ptr(workspace, 0, sha.WORK_BYTES) as usize
+        if !scratch.separate(key.data as usize, key.len, work, sha.WORK_BYTES):
+            return false
+        if !scratch.separate(out, length, work, sha.WORK_BYTES):
+            return false
+    if length == 0:
+        return true
+    let counter_at = INFO + info.len
+    var stage = wire.allocate(counter_at + 1)
+    defer:
+        wire.clear(stage, 0, wire.capacity(stage))
+        wire.close(stage)
+    if stage.status != 0:
+        return false
+    wire.put_view(stage, 0, key)
+    wire.put_view(stage, INFO, info)
+    let secret = wire.read_ptr(stage, 0, KEY_BYTES)
+    var input = INFO
+    var written: Int = 0
+    var block: Int = 1
+    while written < length:
+        wire.put_byte(stage, counter_at, block as u8)
+        let input_len = counter_at + 1 - input
+        let data = wire.read_ptr(stage, input, input_len)
+        let digest = wire.write_ptr(stage, KEY_BYTES, KEY_BYTES)
+        if !sha.hmac(secret, KEY_BYTES, data, input_len, digest, workspace):
+            return false
+        var count = length - written
+        if count > KEY_BYTES:
+            count = KEY_BYTES
+        wire.copy(output, at + written, stage, KEY_BYTES, count)
+        written = written + count
+        block = block + 1
+        input = KEY_BYTES
+    return true
+
+pub func derive(
+    salt: wire.View,
+    input_key: wire.View,
+    info: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    length: Int,
+    workspace: inout wire.Buffer
+) -> Bool
+uses io:
+    if !valid_info(info, workspace):
+        return false
+    var key = wire.allocate(KEY_BYTES)
+    defer:
+        wire.clear(key, 0, KEY_BYTES)
+        wire.close(key)
+    if key.status != 0 || !extract(salt, input_key, key, 0, workspace):
+        return false
+    return expand(wire.view(key, 0, KEY_BYTES), info, output, at, length, workspace)

@@ -3,7 +3,7 @@
 These tests build the Tetra programs in `examples/stdlib` with the public
 compiler API. The Linux x86-64 runtime tests cover file tools, file descriptors,
 clock and data helpers, environment access, IPv6 resolution, the JSON codec,
-SHA-256 test vectors, Unix sockets, and TCP, UDP, and TLS over loopback.
+SHA-256 and SHA-512 digests, HMAC, HKDF, Unix sockets, and TCP, UDP, and TLS over loopback.
 The TLS tests require the system OpenSSL development library and a C linker.
 The cross-target tests inspect macOS and Windows object files without running them.
 
