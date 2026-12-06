@@ -32,6 +32,18 @@ func TestMain(m *testing.M) {
 
 func buildAndRunSurfaceScene(t *testing.T, src string) (string, int) {
 	t.Helper()
+	return buildAndRunSurfaceSceneWithAllocator(t, src, compiler.MemoryRuntimeAuto)
+}
+
+func buildAndRunSurfaceSceneOnArena(t *testing.T, src string) (string, int) {
+	t.Helper()
+	return buildAndRunSurfaceSceneWithAllocator(t, src, compiler.MemoryRuntimeLegacy)
+}
+
+func buildAndRunSurfaceSceneWithAllocator(
+	t *testing.T, src string, policy compiler.MemoryRuntimePolicy,
+) (string, int) {
+	t.Helper()
 	root := t.TempDir()
 	session := compiler.NewIncrementalBuildSession()
 	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": src})
@@ -42,8 +54,9 @@ func buildAndRunSurfaceScene(t *testing.T, src string) (string, int) {
 		out,
 		"linux-x64",
 		compiler.BuildOptions{
-			DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
-			Jobs:            1,
+			DependencyRoots:     []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
+			Jobs:                1,
+			MemoryRuntimePolicy: policy,
 		},
 	); err != nil {
 		t.Fatalf("build Surface scene runtime program: %v", err)

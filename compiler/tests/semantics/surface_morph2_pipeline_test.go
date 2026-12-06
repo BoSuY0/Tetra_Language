@@ -86,7 +86,7 @@ uses alloc, mem:
         return 6
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Morph 2 canonical CPU pipeline mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

@@ -117,7 +117,7 @@ func TestOwnedStringMatchResultV17Native(t *testing.T) {
 
 // TestOwnedStringMatchResultV17Refusals keeps results that are not a plain
 // owned String refused on the explicit V2 lane. Where the default lane builds
-// the row (onDefault), it picks the previous runtime and runs to a zero exit.
+// the row (onDefault), the default requires an explicit arena, which exits with zero.
 // The throwing row fails the default lane's allocplan verifier on the catch
 // arm's copy, as it did before this change, so only its V2 refusal is pinned.
 func TestOwnedStringMatchResultV17Refusals(t *testing.T) {
@@ -191,19 +191,15 @@ func main() -> Int uses alloc, mem:
 			if !test.onDefault {
 				return
 			}
-			stats, err := compiler.BuildFileWithStatsOpt(input, binary, "linux-x64",
-				compiler.BuildOptions{Jobs: 1, EmitMemoryReport: true})
+			requireAutoAllocatorRefusal(t, test.source, want)
+			_, err = compiler.BuildFileWithStatsOpt(input, binary, "linux-x64",
+				compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy})
 			if err != nil {
-				t.Fatalf("default build: %v", err)
-			}
-			if stats.MemoryRuntimeSelection == nil ||
-				stats.MemoryRuntimeSelection.SelectedRoute != "previous-default" {
-				t.Fatalf("default route = %+v, want previous-default",
-					stats.MemoryRuntimeSelection)
+				t.Fatalf("explicit arena build: %v", err)
 			}
 			if output, err := testkit.NativeCombinedOutput(binary); err != nil ||
 				len(output) != 0 {
-				t.Fatalf("default run: error=%v output=%q", err, output)
+				t.Fatalf("explicit arena run: error=%v output=%q", err, output)
 			}
 		})
 	}

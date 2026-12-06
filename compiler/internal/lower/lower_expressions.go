@@ -198,8 +198,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.CatchExpr:
 		return e.ResultType, nil
 	case *frontend.AwaitExpr:
-		if e.FutureResultType != "" {
-			return e.FutureResultType, nil
+		if result := l.futureWaitTypes[e]; result != "" {
+			return result, nil
 		}
 		call, ok := e.X.(*frontend.CallExpr)
 		if !ok {
@@ -1571,8 +1571,8 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return callSuccessSlots, nil
 	case *frontend.AwaitExpr:
-		if e.FutureResultType != "" {
-			return l.lowerFutureWait(e, e.FutureResultType)
+		if result := l.futureWaitTypes[e]; result != "" {
+			return l.lowerFutureWait(e, result)
 		}
 		call, ok := e.X.(*frontend.CallExpr)
 		if !ok {

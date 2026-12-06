@@ -11,6 +11,7 @@ const (
 	Init       = "__tetra_fault_init"
 	Index      = "tetra_trace_index"
 	Origin     = "tetra_trace_origin"
+	Syscall    = "tetra_trace_syscall"
 	Report     = "__tetra_report_failure"
 	Bounds     = "__tetra_fault_bounds"
 	Alloc      = "__tetra_fault_alloc"
@@ -96,6 +97,17 @@ func Build() (*tobj.Object, error) {
 	if err := x64.PatchRel32(e.Buf, originAt, origin); err != nil {
 		return nil, err
 	}
+	e.Ret()
+	// Convert the System V arguments to the Linux syscall register order.
+	symbol(Syscall, 7, 1)
+	e.MovEaxEdi()
+	e.MovRdiRsi()
+	e.Emit(0x48, 0x89, 0xd6) // mov rsi, rdx
+	e.Emit(0x48, 0x89, 0xca) // mov rdx, rcx
+	e.Emit(0x4d, 0x89, 0xc2) // mov r10, r8
+	e.Emit(0x4d, 0x89, 0xc8) // mov r8, r9
+	e.MovR9FromRspDisp(8)
+	e.Syscall()
 	e.Ret()
 	for _, trap := range []struct {
 		name   string

@@ -302,8 +302,9 @@ reclamation and false readiness are forbidden.
 
 ### macOS reactor validation
 
-The native `kqueue` test is **external CI pending**. From the checkout on a GitHub Actions
-macOS x64 runner, run:
+The native `kqueue` test is **external CI pending**. Use `runs-on: macos-15-intel`
+from the [GitHub-hosted runner list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+From the checkout on that runner, run:
 
 ```bash
 mkdir -p .cache
@@ -391,7 +392,9 @@ or resource isolation.
   The default limit is 65,536 slots, including the main actor. Use `--actor-limit` to
   set a smaller limit. The legacy `maxActors = 128` limit leaves capacity for 127 child actors.
   Linux commits the reserved slot pages on use and maps each normal stack with two
-  inaccessible guard pages. If a stack reservation fails or the actor limit is reached,
+  inaccessible guard pages. The standalone scheduler reserves 128 KiB per stack. The
+  scheduler for dynamically linked Linux executables reserves 2 MiB per stack for calls
+  into native libraries. If a stack reservation fails or the actor limit is reached,
   `__tetra_actor_spawn` returns the raw handle value `-1` without issuing a slot.
   A completed actor remains `done` until
   `__tetra_actor_wait` or `__tetra_actor_wait_until` observes its result; only then does the runtime

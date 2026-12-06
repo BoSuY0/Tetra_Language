@@ -22,6 +22,7 @@ import (
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/buildruntime"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	lowerpkg "tetra_language/compiler/internal/lower"
@@ -32,6 +33,7 @@ import (
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/testkit"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/evidencestop"
 	"time"
 )
 
@@ -1033,7 +1035,9 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{
+		Runtime: RuntimeBuiltin, ActorLimit: 128, DeterministicClock: true,
+	})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -1266,7 +1270,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{Runtime: RuntimeBuiltin},
+		BuildOptions{Runtime: RuntimeBuiltin, ActorLimit: 128, DeterministicClock: true},
 		2*time.Second,
 	)
 	if timedOut {
@@ -1745,6 +1749,7 @@ uses actors, runtime:
 		src,
 		BuildOptions{
 			Runtime:         RuntimeBuiltin,
+			ActorLimit:      128,
 			DependencyRoots: []ModuleRoot{{Root: projectRoot(t)}},
 		},
 		2*time.Second,
@@ -1866,6 +1871,7 @@ uses actors, runtime:
 		src,
 		BuildOptions{
 			Runtime:         RuntimeBuiltin,
+			ActorLimit:      128,
 			DependencyRoots: []ModuleRoot{{Root: projectRoot(t)}},
 		},
 		2*time.Second,
@@ -1948,6 +1954,7 @@ uses actors, runtime:
 		src,
 		BuildOptions{
 			Runtime:         RuntimeBuiltin,
+			ActorLimit:      128,
 			DependencyRoots: []ModuleRoot{{Root: projectRoot(t)}},
 		},
 		2*time.Second,
@@ -2938,7 +2945,10 @@ uses actors, runtime:
     return 0
 `
 	stdout, exitCode := buildAndRunWithOptions(
-		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+		t, src, BuildOptions{
+			Runtime: RuntimeBuiltin, ActorLimit: 128, ActorMailboxDepth: 256,
+			ActorMailboxBytes: 65536, DeterministicClock: true,
+		},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -2987,7 +2997,7 @@ func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
 		"nonzero actor entry returns become the same user-visible `done`",
 		"public `lib.core.actors` lifecycle wrapper surface is present",
 		"not supervision, restart",
-		"Missing-node/node_down is status/failure evidence only",
+		"missing-node/node_down is status/failure evidence only",
 		"`node_down`",
 		"does not imply automatic retry, reconnect, restart,",
 		"supervision, or delivery retry",
@@ -3485,9 +3495,6 @@ func TestCanonicalSelfHostRuntimeSources(t *testing.T) {
 		path       string
 		wantModule string
 	}{
-		{filepath.Join("..", "__rt", "actors_sysv.tetra"), "__rt.actors_sysv"},
-		{filepath.Join("..", "__rt", "actors_i386.tetra"), "__rt.actors_i386"},
-		{filepath.Join("..", "__rt", "actors_win64.tetra"), "__rt.actors_win64"},
 		{filepath.Join("selfhostrt", "actors_sysv.tetra"), "__rt.actors_sysv"},
 		{filepath.Join("selfhostrt", "actors_i386.tetra"), "__rt.actors_i386"},
 		{filepath.Join("selfhostrt", "actors_win64.tetra"), "__rt.actors_win64"},
@@ -3518,18 +3525,23 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 		target    string
 		supported bool
 	}{
-		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64", true},
-		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64", false},
-		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32", true},
-		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64", false},
+		{"sysv-linux", "actors_sysv.tetra", "linux-x64", true},
+		{"sysv-macos", "actors_sysv.tetra", "macos-x64", false},
+		{"sysv-linux-x32", "actors_sysv.tetra", "linux-x32", true},
+		{"win64", "actors_win64.tetra", "windows-x64", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			objPath := filepath.Join(tmp, "runtime.tobj")
-			_, err := BuildFileWithStatsOpt(
-				tt.src,
+			raw, err := os.ReadFile(filepath.Join("selfhostrt", tt.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestFiles(t, tmp, map[string]string{filepath.Join("__rt", tt.src): string(raw)})
+			_, err = BuildFileWithStatsOpt(
+				filepath.Join(tmp, "__rt", tt.src),
 				objPath,
 				tt.target,
 				BuildOptions{Emit: EmitLibrary},
@@ -3679,55 +3691,17 @@ func TestActorDispatchStateInitializationMatchesRuntimeStoreABI(t *testing.T) {
 
 func TestGeneratedActorGlueIsVerifiedBeforeNativeCodegen(t *testing.T) {
 	t.Parallel()
-	checked := &semantics.CheckedProgram{
-		Funcs: []semantics.CheckedFunc{
-			{
-				Name: "stateful",
-				ActorState: map[string]semantics.ActorStateField{
-					"count": {Name: "count", Slot: 0, TypeName: "Int", Mutable: true, Init: 1},
-				},
-			},
-		},
-	}
-
 	codegenCalled := false
-	native := nativeBuildTarget{
-		triple: "linux-x64",
-		backend: nativeExecutableBackend{
-			actorRuntime: func(actorEntries []string) (*Object, error) {
-				symbolNames := append([]string{}, requiredActorRuntimeSymbols()...)
-				symbolNames = append(symbolNames, requiredActorStateRuntimeSymbols()...)
-				symbolNames = append(symbolNames, "__tetra_actor_main_entry_id")
-				symbols := make([]Symbol, 0, len(symbolNames))
-				for _, name := range symbolNames {
-					symbols = append(symbols, Symbol{Name: name})
-				}
-				return &Object{Symbols: symbols}, nil
-			},
-			link: func(outputPath string, objects []*Object, mainName string) error {
-				return nil
-			},
-		},
-		codegen: func(funcs []IRFunc, dataPrefix [][]byte) (*Object, error) {
-			for _, fn := range funcs {
-				if fn.Name == "__tetra_actor_dispatch" {
-					codegenCalled = true
-				}
-			}
+	runtimeObject := &Object{Symbols: []Symbol{{Name: "__tetra_actor_main_entry_id"}}}
+	_, _, err := buildruntime.BuildActorGlueObject(
+		runtimeObject, "linux-x64", []string{"main", ""}, nil,
+		func([]IRFunc, [][]byte) (*Object, error) {
+			codegenCalled = true
 			return &Object{}, nil
 		},
-	}
-
-	err := linkNativeExecutable(
-		filepath.Join(t.TempDir(), "out"),
-		native,
-		BuildOptions{},
-		checked,
-		nil,
-		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), `call is missing target name`) {
-		t.Fatalf("linkNativeExecutable error = %v, want generated IR verifier error", err)
+		t.Fatalf("actor glue error = %v, want generated IR verifier error", err)
 	}
 	if codegenCalled {
 		t.Fatalf("generated actor glue reached native codegen before verifier")
@@ -13065,7 +13039,8 @@ func TestBuildSliceBoundsCheck(t *testing.T) {
 	src := ("fun main(): i32 uses alloc, mem {\n  var xs: []i32 = " +
 		"make_i32(2)\n  xs[2] = 1\n  return 0\n}\n")
 	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
+	if !strings.HasPrefix(stdout, "tetra: bounds trap\n  at main +0x") ||
+		!strings.Contains(stdout, "\n  at _start +0x") {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 1 {
@@ -29384,11 +29359,15 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path)
 	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := testkit.RunCommandContinuingEvidenceStops(cmd); err != nil {
+	_, err := evidencestop.RetryLaunch(func() (struct{}, error) {
+		out.Reset()
+		cmd := exec.CommandContext(ctx, path)
+		cmd.Stdout = &out
+		cmd.Stderr = &out
+		return struct{}{}, testkit.RunCommandContinuingEvidenceStops(cmd)
+	})
+	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			t.Fatalf("target binary timed out after 2s: %s output=%q", path, out.String())
 		}
@@ -29410,7 +29389,7 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 		}
 		t.Fatalf("run binary: %v", err)
 	}
-	return out.String(), cmd.ProcessState.ExitCode()
+	return out.String(), 0
 }
 
 func findIRFunc(t *testing.T, funcs []IRFunc, name string) IRFunc {

@@ -60,7 +60,7 @@ uses alloc, mem:
         return 8
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Surface 2 animated DisplayList mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

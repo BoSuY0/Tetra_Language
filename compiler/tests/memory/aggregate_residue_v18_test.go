@@ -150,7 +150,7 @@ func TestAggregateResidueV18OverwriteRowsKeepRSSFlat(t *testing.T) {
 // An enum local whose representation differs between the arms of a branch,
 // one call-bound root and one constructor leaf, keeps a typed v2 refusal:
 // the join would need the verifier to group a root generation with a leaf
-// generation. The default lane falls back with the forced-legacy exit.
+// generation. The default allocator refuses it; an explicit arena still works.
 func TestAggregateResidueV18MixedRootLeafJoinKeepsRefusal(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct{ name, body, owner string }{
@@ -174,14 +174,11 @@ func TestAggregateResidueV18MixedRootLeafJoinKeepsRefusal(t *testing.T) {
 			if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 				return
 			}
-			auto, stats := buildGuardedSumPolicyV14(t, "auto", source, compiler.MemoryRuntimeAuto)
-			if stats.MemoryRuntimeSelection.SelectedRoute == "v2" {
-				t.Fatalf("default selection = %#v", stats.MemoryRuntimeSelection)
-			}
-			legacy, _ := buildGuardedSumPolicyV14(t, "legacy", source,
+			requireAutoAllocatorRefusal(t, source, row.owner)
+			arena, _ := buildGuardedSumPolicyV14(t, "arena", source,
 				compiler.MemoryRuntimeLegacy)
-			if got, want := guardedSumExitV14(t, auto), guardedSumExitV14(t, legacy); got != want {
-				t.Fatalf("auto exit = %d, legacy exit = %d", got, want)
+			if got := guardedSumExitV14(t, arena); got != 0 {
+				t.Fatalf("explicit arena exit = %d, want 0", got)
 			}
 		})
 	}

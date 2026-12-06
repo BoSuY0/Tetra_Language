@@ -15,6 +15,8 @@ type actorStackFault struct {
 	e           *x64.Emitter
 	workerLocal bool
 	trace       bool
+	stackBytes  int32
+	frameBytes  int32
 	patches     *[]callPatch
 	relocs      []tobj.Reloc
 }
@@ -101,9 +103,8 @@ func (s *actorStackFault) handler() error {
 	e.TestRaxRax()
 	checkWorker = append(checkWorker, e.JzRel32())
 
-	// initRsp lies 48 bytes below the top of the writable stack.
-	e.AddRaxImm32(-stackSize - actorGuardPageBytes + 48)
-	checkWorker = append(checkWorker, emitActorGuardAddressCheck(e, stackSize)...)
+	e.AddRaxImm32(-s.stackBytes - actorGuardPageBytes + s.frameBytes)
+	checkWorker = append(checkWorker, emitActorGuardAddressCheck(e, s.stackBytes)...)
 	if err := s.fail(4, "tetra: actor stack guard page fault\n"); err != nil {
 		return err
 	}

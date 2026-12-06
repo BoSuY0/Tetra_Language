@@ -3,6 +3,7 @@ package compiler_test
 import (
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -11,7 +12,7 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
-func TestCoreSurface2SmokeDefaultBuildAndRunV1(t *testing.T) {
+func TestCoreSurface2SmokeRequiresExplicitArenaAndRunsV1(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -23,8 +24,14 @@ func TestCoreSurface2SmokeDefaultBuildAndRunV1(t *testing.T) {
 		"core_surface2_smoke.tetra",
 	)
 	output := filepath.Join(t.TempDir(), "core-surface2-smoke")
-	if err := compiler.BuildFile(entry, output, "linux-x64"); err != nil {
-		t.Fatalf("BuildFile: %v", err)
+	if err := compiler.BuildFile(entry, output, "linux-x64"); err == nil ||
+		!strings.Contains(err.Error(), "select --allocator=arena") {
+		t.Fatalf("default build = %v; want an explicit allocator diagnostic", err)
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", compiler.BuildOptions{
+		Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
+	}); err != nil {
+		t.Fatalf("explicit arena build: %v", err)
 	}
 	if combined, exitCode := testkit.RunBinaryCombined(t, output); exitCode != 42 || combined != "" {
 		t.Fatalf("native result = exit %d/output %q, want exit 42/empty", exitCode, combined)

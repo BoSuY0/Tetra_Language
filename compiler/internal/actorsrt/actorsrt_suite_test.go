@@ -2,17 +2,16 @@ package actorsrt
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"testing"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/buildruntime"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/selfhostrt"
 )
 
 func TestLinuxActorSchedulerSwitchPivotsShadowStack(t *testing.T) {
@@ -3184,57 +3183,37 @@ func cloneActorRuntimeBoundaryReport(report ActorRuntimeBoundaryReport) ActorRun
 
 // ---- runtime_source_parity_test.go ----
 
-func TestSelfhostActorRuntimeSourcesMatchCanonicalRT(t *testing.T) {
+func TestEmbeddedActorRuntimeUsesCanonicalSources(t *testing.T) {
 	root := repoRootFromActorsRTTest(t)
-	canonicalDir := filepath.Join(root, "__rt")
-	selfhostDir := filepath.Join(root, "compiler", "selfhostrt")
-
-	canonical, err := filepath.Glob(filepath.Join(canonicalDir, "actors_*.tetra"))
-	if err != nil {
-		t.Fatalf("glob canonical actor runtime files: %v", err)
+	mirrors, err := filepath.Glob(filepath.Join(root, "__rt", "actors_*.tetra"))
+	if err != nil || len(mirrors) != 0 {
+		t.Fatalf("old runtime source mirrors: %v (%v)", mirrors, err)
 	}
-	if len(canonical) == 0 {
-		t.Fatalf("no canonical actor runtime files found under %s", canonicalDir)
-	}
-	sort.Strings(canonical)
-
-	for _, canonicalPath := range canonical {
-		name := filepath.Base(canonicalPath)
-		selfhostPath := filepath.Join(selfhostDir, name)
-		t.Run(name, func(t *testing.T) {
-			canonicalRaw, err := os.ReadFile(canonicalPath)
+	dir := filepath.Join(root, "compiler", "selfhostrt")
+	for _, tc := range []struct{ target, name string }{
+		{"linux-x32", "actors_sysv.tetra"}, {"macos-x64", "actors_sysv.tetra"},
+		{"linux-x86", "actors_i386.tetra"}, {"windows-x64", "actors_win64.tetra"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			want, err := os.ReadFile(filepath.Join(dir, tc.name))
 			if err != nil {
 				t.Fatalf("read canonical runtime source: %v", err)
 			}
-			selfhostRaw, err := os.ReadFile(selfhostPath)
-			if err != nil {
-				t.Fatalf("read selfhost runtime source: %v", err)
-			}
-			if !bytes.Equal(canonicalRaw, selfhostRaw) {
-				canonicalSum := sha256.Sum256(canonicalRaw)
-				selfhostSum := sha256.Sum256(selfhostRaw)
-				t.Fatalf(
-					"selfhost actor runtime source drift for %s: __rt sha256=%x selfhostrt sha256=%x",
-					name,
-					canonicalSum,
-					selfhostSum,
-				)
+			got, _, err := selfhostrt.CompatibilityActors(tc.target)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("embedded runtime differs from %s: %v", tc.name, err)
 			}
 		})
 	}
-
-	selfhost, err := filepath.Glob(filepath.Join(selfhostDir, "actors_*.tetra"))
+	shared, err := os.ReadFile(filepath.Join(dir, "actor_scheduler.tetra"))
 	if err != nil {
-		t.Fatalf("glob selfhost actor runtime files: %v", err)
+		t.Fatal(err)
 	}
-	canonicalNames := map[string]bool{}
-	for _, path := range canonical {
-		canonicalNames[filepath.Base(path)] = true
-	}
-	for _, path := range selfhost {
-		name := filepath.Base(path)
-		if !canonicalNames[name] {
-			t.Fatalf("selfhost actor runtime source %s has no canonical __rt peer", name)
+	_, body, _ := bytes.Cut(shared, []byte("\n"))
+	for _, target := range []string{"linux-x64", "macos-x64"} {
+		source, _, err := selfhostrt.Scheduler(target)
+		if err != nil || len(body) == 0 || bytes.Count(source, body) != 1 {
+			t.Fatalf("%s must embed exactly one shared scheduler body: %v", target, err)
 		}
 	}
 }
@@ -3242,8 +3221,6 @@ func TestSelfhostActorRuntimeSourcesMatchCanonicalRT(t *testing.T) {
 func TestActorRuntimePOCSourcesRemainHistoricalReferences(t *testing.T) {
 	root := repoRootFromActorsRTTest(t)
 	historical := []string{
-		filepath.Join("__rt", "actors_poc_sysv.tetra"),
-		filepath.Join("__rt", "actors_poc_win64.tetra"),
 		filepath.Join("compiler", "selfhostrt", "actors_poc_sysv.tetra"),
 		filepath.Join("compiler", "selfhostrt", "actors_poc_win64.tetra"),
 	}
@@ -3262,6 +3239,7 @@ func TestActorRuntimePOCSourcesRemainHistoricalReferences(t *testing.T) {
 	productionSelectionFiles := []string{
 		filepath.Join("compiler", "compiler_build_runtime.go"),
 		filepath.Join("compiler", "internal", "actorsrt", "actorsrt_core.go"),
+		filepath.Join("compiler", "selfhostrt", "source.go"),
 	}
 	for _, rel := range productionSelectionFiles {
 		t.Run(rel, func(t *testing.T) {

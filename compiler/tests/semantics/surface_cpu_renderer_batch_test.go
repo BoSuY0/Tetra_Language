@@ -197,6 +197,7 @@ uses alloc, capability, io, mem` + extraEffect + `:
 	entry := filepath.Join(project.root, "app", "main.t4")
 	opts := compiler.BuildOptions{
 		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}}, Jobs: 1,
+		MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
 	}
 	if _, err := project.session.BuildFileWithStatsOpt(entry, out, "linux-x64", opts); err != nil {
 		return "", fmt.Errorf("build Surface batch starting at fixture %d: %w", sources[0].id, err)

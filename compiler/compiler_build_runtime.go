@@ -3721,7 +3721,7 @@ func buildEmbeddedFaultRuntime(native nativeBuildTarget) ([]*Object, error) {
 	for i := range reporter.Relocs {
 		ref := &reporter.Relocs[i]
 		if ref.Kind == tobj.RelocCCallRel32 &&
-			(ref.Name == faultabi.Index || ref.Name == faultabi.Origin) {
+			(ref.Name == faultabi.Index || ref.Name == faultabi.Origin || ref.Name == faultabi.Syscall) {
 			ref.Kind = tobj.RelocCallRel32
 		}
 	}

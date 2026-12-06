@@ -1360,7 +1360,7 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 		}
 	case *frontend.AwaitExpr:
 		start := len(b.ops)
-		if e.FutureResultType != "" {
+		if b.fn.FutureWaitTypes[e] != "" {
 			b.walkExpr(e.X, "")
 			op := Operation{
 				Kind: OpCall, Source: sourceString(e.At), CallTarget: runtimeabi.ActorFutureWaitSymbol,

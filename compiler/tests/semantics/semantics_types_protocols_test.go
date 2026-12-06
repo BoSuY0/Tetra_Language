@@ -2665,6 +2665,7 @@ func TestManifestBuiltinsExposeCanonicalSafetyEffectsAndPolicies(t *testing.T) {
 		"actors": true, "alloc": true, "budget": true, "capability": true,
 		"control": true, "io": true, "islands": true, "link": true,
 		"mem": true, "mmio": true, "privacy": true, "runtime": true, "surface": true,
+		"tasks": true,
 	}
 	for _, builtin := range manifest.Builtins {
 		for _, effect := range builtin.Effects {

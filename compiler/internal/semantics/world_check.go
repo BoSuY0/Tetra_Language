@@ -181,6 +181,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	// The assembly loop below hands them to the checked function so lowering
 	// can close every allocation the aggregate still owns.
 	aggregateDropOwnersByFunc := make(map[string]map[*frontend.DropStmt][]string)
+	futureWaitTypesByFunc := make(map[string]map[*frontend.AwaitExpr]string)
 	cOperationsByFunc := make(map[string]map[*frontend.CallExpr]COperation)
 	stringConcatExprsByFuncV12 := make(map[string]map[*frontend.BinaryExpr]bool)
 	islandCollectionStoresByFuncV12 := make(map[string]map[*frontend.AssignStmt]bool)
@@ -2301,6 +2302,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						aggregateDropOwnersByFunc[fullName] =
 							state.aggregateDropOwners
 					}
+					if len(state.futureWaitTypes) != 0 {
+						futureWaitTypesByFunc[fullName] = state.futureWaitTypes
+					}
 					stringConcatExprsByFuncV12[fullName] = state.stringConcatExprsV12
 					islandCollectionStoresByFuncV12[fullName] = state.islandCollectionStoresV12
 					islandCollectionTakesByFuncV12[fullName] = state.islandCollectionTakesV12
@@ -2929,6 +2933,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					actorStateDescriptorsByMethod[fullName],
 				),
 				AggregateDropOwners: aggregateDropOwnersByFunc[fullName],
+				FutureWaitTypes:     futureWaitTypesByFunc[fullName],
 
 				SumPayloadMatchMovesV3: sumMatchPayloadMovesV3(sumPayloadFactsByFuncV3[fullName]),
 				SumPayloadIfLetMovesV3: sumIfLetPayloadMovesV3(sumPayloadFactsByFuncV3[fullName]),

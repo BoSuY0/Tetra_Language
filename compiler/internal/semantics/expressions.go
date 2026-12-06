@@ -776,7 +776,7 @@ func checkExprWithEffects(
 			}
 			result, err := checkFutureAwait(name, e.At, types, effects)
 			if err == nil {
-				e.FutureResultType = result
+				state.futureWaitTypes[e] = result
 				state.invalidateBorrowedRegionsAfterAwait(e.At, locals, types)
 			}
 			return result, regionNone, err
@@ -803,7 +803,7 @@ func checkExprWithEffects(
 			if !funcs[call.Name].Async && FutureResultName(tname) != "" {
 				result, err := checkFutureAwait(tname, e.At, types, effects)
 				if err == nil {
-					e.FutureResultType = result
+					state.futureWaitTypes[e] = result
 				}
 				return result, regionNone, err
 			}

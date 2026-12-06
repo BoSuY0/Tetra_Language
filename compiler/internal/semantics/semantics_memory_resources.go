@@ -1672,6 +1672,7 @@ type regionState struct {
 	// is a frozen wire contract, so the answer travels to lowering on the
 	// checked function instead of on the statement.
 	aggregateDropOwners map[*frontend.DropStmt][]string
+	futureWaitTypes     map[*frontend.AwaitExpr]string
 	// collectionTakeExprs records indexed reads that move owned element
 	// authority out of a canonical collection. The frontend AST is a pinned
 	// wire contract, so this checked fact stays beside the normal region state.
@@ -1767,6 +1768,7 @@ func newRegionState(scopes *scopeInfo) *regionState {
 		islandNameByID[id] = name
 	}
 	return &regionState{
+		futureWaitTypes:                make(map[*frontend.AwaitExpr]string),
 		nominalOptionalRootV4:          nominalOptionalRoot,
 		localScopes:                    localScopes,
 		localScopeSets:                 localScopeSets,

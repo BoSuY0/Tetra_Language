@@ -168,21 +168,24 @@ uses alloc, mem, surface:
 	if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stats, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1})
-	if err != nil {
-		t.Fatalf("build public Vulkan probe: %v", err)
+	_, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1})
+	if err == nil || !strings.Contains(err.Error(), "select --allocator=arena") ||
+		!strings.Contains(err.Error(), "proved foreign-TLS") {
+		t.Fatalf("default Vulkan build = %v; want an explicit allocator and TLS diagnostic", err)
 	}
-	if stats.MemoryRuntimeSelection == nil ||
-		stats.MemoryRuntimeSelection.SelectedRoute != "previous-default" ||
-		!strings.Contains(stats.MemoryRuntimeSelection.V2Refusal, "proved foreign-TLS") {
-		t.Fatalf("Vulkan default selection = %#v; want authenticated fallback",
-			stats.MemoryRuntimeSelection)
+	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
+		t.Fatalf("default Vulkan refusal published an executable: %v", statErr)
 	}
 	_, err = BuildFileWithStatsOpt(src, filepath.Join(dir, "forced-v2"), "linux-x64",
 		BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeV2})
 	if err == nil || !strings.Contains(err.Error(), "proved foreign-TLS") ||
 		strings.Contains(err.Error(), "lower:") {
 		t.Fatalf("forced V2 Vulkan boundary = %v; want check-time TLS refusal", err)
+	}
+	if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{
+		Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeLegacy,
+	}); err != nil {
+		t.Fatalf("build public Vulkan probe with explicit arena: %v", err)
 	}
 	_, exitCode := runBinary(t, out)
 	if exitCode != 42 {
@@ -364,7 +367,9 @@ func TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64
 	if err := os.WriteFile(src, []byte(surfaceV2TextRenderProgram(font)), 0o644); err != nil {
 		t.Fatalf("write text renderer integration source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1, TrustedRuntimeBundleID: "surface-v2-core"}); err != nil {
+	if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{
+		Jobs: 1, TrustedRuntimeBundleID: "surface-v2-core", MemoryRuntimePolicy: MemoryRuntimeLegacy,
+	}); err != nil {
 		t.Fatalf("build Surface v2 text renderer integration: %v", err)
 	}
 	assertSurfaceV2StaticExecutable(t, out)
@@ -480,7 +485,9 @@ uses alloc, capability, mem, runtime, surface:
 			if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
 				t.Fatalf("write persistent Surface presenter integration source: %v", err)
 			}
-			if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1}); err != nil {
+			if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{
+				Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeLegacy,
+			}); err != nil {
 				t.Fatalf("build persistent Surface presenter integration: %v", err)
 			}
 			binary, err := os.ReadFile(out)

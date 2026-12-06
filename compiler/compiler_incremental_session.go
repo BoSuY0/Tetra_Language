@@ -3,6 +3,7 @@ package compiler
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/entryledger"
@@ -55,6 +57,8 @@ type incrementalWebEntry struct {
 type incrementalNativeEntry struct {
 	buildState *incrementalWebBuildState
 }
+
+var errIncrementalNeedsReleasingAllocator = errors.New("incremental build needs a releasing heap")
 
 type incrementalInputs struct {
 	world        *World
@@ -178,6 +182,9 @@ func (op compilerOperation) buildIncremental(
 			previous,
 		)
 		if err != nil {
+			if errors.Is(err, errIncrementalNeedsReleasingAllocator) {
+				return op.buildFile(inputPath, outputPath, target, opt, nil)
+			}
 			return stats, err
 		}
 		if s.nativeEntries == nil {
@@ -229,6 +236,9 @@ func (op compilerOperation) buildIncremental(
 }
 
 func nativeIncrementalSessionOptionsSupported(opt BuildOptions) bool {
+	if opt.MemoryRuntimePolicy != MemoryRuntimeAuto && opt.MemoryRuntimePolicy != MemoryRuntimeLegacy {
+		return false
+	}
 	return opt.Emit == EmitExe &&
 		!opt.IslandsDebug &&
 		!opt.DebugInfo &&
@@ -443,6 +453,9 @@ func buildLinuxX64IncrementalSession(
 	if err != nil {
 		return nil, nil, fmt.Errorf("incremental memory: %w", err)
 	}
+	if opt.MemoryRuntimePolicy == MemoryRuntimeAuto && incrementalPlanUsesHeap(memoryState.Plan) {
+		return nil, nil, errIncrementalNeedsReleasingAllocator
+	}
 	var previousLowering *lower.ProgramResult
 	if previous != nil {
 		previousLowering = previous.lowering
@@ -473,6 +486,9 @@ func buildLinuxX64IncrementalSession(
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("incremental lower validation: %w", err)
+	}
+	if opt.MemoryRuntimePolicy == MemoryRuntimeAuto && incrementalPlanUsesHeap(memoryState.Plan) {
+		return nil, nil, errIncrementalNeedsReleasingAllocator
 	}
 	linkedObjects, err := prepareLinkedObjects(
 		world,
@@ -562,6 +578,21 @@ func buildLinuxX64IncrementalSession(
 		publicHashes:    publicHashes,
 		nativePlan:      captureIncrementalNativePlan(plan, memoryPlanContext),
 	}, nil
+}
+
+// The legacy ABI can be reused implicitly only if neither the allocation plan
+// nor the verified lowering uses the heap.
+func incrementalPlanUsesHeap(plan *allocplan.Plan) bool {
+	for _, fn := range plan.Functions {
+		for _, a := range fn.Allocations {
+			for _, storage := range []allocplan.StorageClass{a.Storage, a.ActualLoweringStorage} {
+				if storage == allocplan.StorageHeap || storage == allocplan.StorageLargeMmap {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func nativeMemoryPlanReuseContext(state *memorypipeline.State) (string, error) {

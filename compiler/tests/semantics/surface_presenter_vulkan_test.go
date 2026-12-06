@@ -150,7 +150,7 @@ uses alloc, mem, surface:
         return 14
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan presenter dispatch contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -239,7 +239,7 @@ uses alloc, mem, surface:
         return 8
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Vulkan presenter affine-blurred-shadow CPU fallback mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

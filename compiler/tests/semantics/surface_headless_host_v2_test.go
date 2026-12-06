@@ -62,7 +62,7 @@ uses alloc, mem:
         return 7
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("headless Host ABI v2 direct pipeline mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

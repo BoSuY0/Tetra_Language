@@ -1156,7 +1156,7 @@ func (p *tracePolicy) checkCacheRename(pid, oldDir int, oldAddress uintptr,
 }
 
 func (p *tracePolicy) stageFunction(pid int, frame uint64) bool {
-	return p.inFunction(pid, frame, "tetra_language/compiler.buildDefaultMemoryRuntimeV2V10")
+	return p.inFunction(pid, frame, "tetra_language/compiler.buildAutoMemoryRuntimeTransaction")
 }
 
 func (p *tracePolicy) isStageRoot(pid int, frame uint64, path string) bool {

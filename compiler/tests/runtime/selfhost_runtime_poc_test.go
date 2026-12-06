@@ -25,8 +25,8 @@ func TestSelfHostActorsRuntimePoC(t *testing.T) {
 	if tgt.Triple == "windows-x64" {
 		rtName = "actors_poc_win64.tetra"
 	}
-	rtSrc := filepath.Join("..", "..", "..", "__rt", rtName)
-	if _, err := os.Stat(rtSrc); err != nil {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "compiler", "selfhostrt", rtName))
+	if err != nil {
 		t.Fatalf("missing runtime source: %v", err)
 	}
 
@@ -43,6 +43,13 @@ func TestSelfHostActorsRuntimePoC(t *testing.T) {
 	}
 
 	tmp := t.TempDir()
+	rtSrc := filepath.Join(tmp, "__rt", rtName)
+	if err := os.Mkdir(filepath.Dir(rtSrc), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rtSrc, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	rtObj := filepath.Join(tmp, "actors_rt_poc.tobj")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		rtSrc,

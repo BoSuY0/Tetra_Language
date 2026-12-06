@@ -14,7 +14,7 @@ func main() -> Int:
         return 2
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 correlated presentation contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -45,7 +45,7 @@ uses alloc, mem, surface:
         return 5
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("configured Host ABI v2 window create mutated invalid input: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -97,7 +97,7 @@ uses alloc, mem:
         return 10
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 window spec mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -165,7 +165,7 @@ uses alloc, mem:
         return 9
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 FramePacket section contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -240,7 +240,7 @@ uses alloc, mem:
         return 13
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 canonical DisplayList/damage serialization mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -306,7 +306,7 @@ uses alloc, mem:
         return 6
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 resource section mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -345,7 +345,7 @@ uses alloc, mem:
         return 7
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 canonical metrics serialization mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -420,7 +420,7 @@ uses alloc, mem:
         return 19
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 event packet contract mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}
@@ -456,7 +456,7 @@ uses alloc, mem:
         return 6
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Host ABI v2 lifecycle event drain mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

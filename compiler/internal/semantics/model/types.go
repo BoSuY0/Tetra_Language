@@ -77,6 +77,8 @@ type CheckedFunc struct {
 	// A drop that closes a single allocation has no entry: DropStmt.OwnerPath
 	// already describes it.
 	AggregateDropOwners map[*frontend.DropStmt][]string
+	// FutureWaitTypes records awaits on a value. Keep it out of the frozen AST.
+	FutureWaitTypes map[*frontend.AwaitExpr]string `json:"-"`
 
 	SumPayloadMatchMovesV3 map[*frontend.MatchCase]*OwnedSumPayloadArmV3
 	SumPayloadIfLetMovesV3 map[*frontend.IfLetStmt]*OwnedSumPayloadArmV3

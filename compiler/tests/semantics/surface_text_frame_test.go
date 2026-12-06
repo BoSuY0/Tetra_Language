@@ -238,7 +238,7 @@ uses alloc, mem, surface:
     return 42
 `
 
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("canonical scene text-frame pipeline mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

@@ -11,6 +11,7 @@ func main() -> Int
 uses runtime:
     var group: task.group = core.task_group_open()
     let task: task.i32 = core.task_spawn_group_i32(group, "worker")
+    let start: Int = core.time_now_ms()
     let _delay: Int = core.sleep_ms(2)
     group = core.task_group_cancel(group)
     let result: task.result_i32 = core.task_join_result_i32(task)
@@ -20,6 +21,6 @@ uses runtime:
     if result.error != 1:
         return 20 + result.error
     let now: Int = core.time_now_ms()
-    if now != 2:
-        return 40 + now
+    if now - start < 2:
+        return 40
     return result.error

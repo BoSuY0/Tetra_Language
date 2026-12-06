@@ -124,7 +124,7 @@ func TestInstructionVerifiersRefuseWithoutRegisteredDecoderV1(t *testing.T) {
 	_, err = trustedunits.BuildRuntimeTrustedUnitsStandaloneStaticV2(provider)
 	requireNoDecoderRefusalV1(t, "standalone static V2 provider replay", err)
 
-	kernelNoDecoderRefusal := "kernel static candidate V7: source instruction at 51741 changed: " +
+	kernelNoDecoderRefusal := "kernel static candidate V7: source instruction at 51079 changed: " +
 		x64decode.ErrNoDecoder.Error()
 	_, err = trustedunits.BuildRuntimeTrustedUnitsKernelStaticCandidateV7(provider)
 	requireNoDecoderRefusalV1(t, "kernel static candidate V7 provider replay", err)

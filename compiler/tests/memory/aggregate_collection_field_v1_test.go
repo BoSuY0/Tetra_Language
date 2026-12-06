@@ -889,6 +889,7 @@ func TestAggregateCollectionFieldDefaultLaneV1(t *testing.T) {
 `
 	for _, test := range []struct {
 		name, source, wantV2 string
+		needsReleasingHeap   bool
 	}{
 		{
 			name: "boundary_consume_parameter",
@@ -949,7 +950,8 @@ func step() -> Int uses alloc, mem:
 func main() -> Int uses alloc, mem:
     return step()
 `,
-			wantV2: aggregateCollectionDeferV1,
+			wantV2:             aggregateCollectionDeferV1,
+			needsReleasingHeap: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -967,13 +969,18 @@ func main() -> Int uses alloc, mem:
 			if v2Err == nil || !strings.Contains(v2Err.Error(), test.wantV2) {
 				t.Fatalf("v2 build error = %v, want %q", v2Err, test.wantV2)
 			}
+			if test.needsReleasingHeap {
+				requireAutoAllocatorRefusal(t, test.source, test.wantV2)
+				return
+			}
+			output := filepath.Join(dir, "program")
 			if _, err := compiler.BuildFileWithStatsOpt(
 				sourcePath,
-				filepath.Join(dir, "default"),
+				output,
 				"linux-x64",
 				compiler.BuildOptions{Jobs: 1},
 			); err != nil {
-				t.Fatalf("default build: %v", err)
+				t.Fatalf("heap-free default build: %v", err)
 			}
 		})
 	}

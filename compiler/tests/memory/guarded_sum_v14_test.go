@@ -146,6 +146,27 @@ func buildGuardedSumPolicyV14(t *testing.T, name, source string,
 	return binary, stats
 }
 
+func requireAutoAllocatorRefusal(t *testing.T, source, cause string) {
+	t.Helper()
+	dir := t.TempDir()
+	input, binary := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
+	if err := os.WriteFile(input, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := compiler.BuildFileWithStatsOpt(input, binary, "linux-x64", compiler.BuildOptions{
+		Jobs: 1, EmitMemoryReport: true,
+	})
+	const hint = "select --allocator=arena for process-lifetime storage"
+	if err == nil || !strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), cause) {
+		t.Fatalf("default allocator error = %v; want %q and %q", err, hint, cause)
+	}
+	for _, path := range []string{binary, binary + ".memory-runtime.json"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("refused default allocator published %s (stat: %v)", path, err)
+		}
+	}
+}
+
 func guardedSumExitV14(t *testing.T, binary string) int {
 	t.Helper()
 	err := testkit.RunNative(binary)

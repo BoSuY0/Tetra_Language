@@ -271,16 +271,11 @@ func step(i: Int) -> Int uses alloc, mem:
 			if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 				return
 			}
-			auto, stats := buildGuardedSumPolicyV14(t, "auto", source,
-				compiler.MemoryRuntimeAuto)
-			if stats.MemoryRuntimeSelection.SelectedRoute == "v2" {
-				t.Fatalf("default selection = %#v", stats.MemoryRuntimeSelection)
-			}
-			legacy, _ := buildGuardedSumPolicyV14(t, "legacy", source,
+			requireAutoAllocatorRefusal(t, source, row.want)
+			arena, _ := buildGuardedSumPolicyV14(t, "arena", source,
 				compiler.MemoryRuntimeLegacy)
-			if got, want := guardedSumExitV14(t, auto), guardedSumExitV14(t, legacy); got != want ||
-				got != 0 {
-				t.Fatalf("auto exit = %d, legacy exit = %d, want both 0", got, want)
+			if got := guardedSumExitV14(t, arena); got != 0 {
+				t.Fatalf("explicit arena exit = %d, want %d", got, 0)
 			}
 		})
 	}

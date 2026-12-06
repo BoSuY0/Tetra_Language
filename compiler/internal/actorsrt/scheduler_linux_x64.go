@@ -47,6 +47,7 @@ func emitActorSchedulerBridges(
 	emitFunc func(string, func() error) error,
 	sysMunmap uint32,
 	shadowStack bool,
+	stackBytes int32,
 	workerLocal bool,
 	turnLock bool,
 	patches *[]callPatch,
@@ -189,7 +190,7 @@ func emitActorSchedulerBridges(
 	}
 	if err := emitFunc(actorTrimStacksABI, func() error {
 		e.PushRbx()
-		if err := emitTrimDoneActorStacks(e, sysMunmap, shadowStack); err != nil {
+		if err := emitTrimDoneActorStacks(e, sysMunmap, shadowStack, stackBytes); err != nil {
 			return err
 		}
 		e.PopRbx()
@@ -205,7 +206,7 @@ func emitActorSchedulerBridges(
 		e.MovRaxFromRdiDisp(actorStackInitRspOff)
 		e.TestRaxRax()
 		alreadyReleased := e.JzRel32()
-		if err := emitReleaseDoneActorStack(e, sysMunmap, shadowStack); err != nil {
+		if err := emitReleaseDoneActorStack(e, sysMunmap, shadowStack, stackBytes); err != nil {
 			return err
 		}
 		if err := x64.PatchRel32(e.Buf, alreadyReleased, len(e.Buf)); err != nil {

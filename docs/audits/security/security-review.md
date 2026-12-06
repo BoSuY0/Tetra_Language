@@ -3,9 +3,27 @@
 Status: V1-101 design and contract review for the frozen TD-008-SP1 security
 and privacy architecture.
 
-This review records the controls and migration blockers visible in the current
-branch. It is not a release signoff, penetration test, certification, or claim
-that the runtime already implements the frozen architecture.
+The findings below record the V1-101 baseline. They do not represent a release
+signoff, penetration test, or certification.
+
+## Phase 5 regression evidence
+
+The Linux x64 runtime addresses the four reported failure modes:
+
+- `SEC-001`: the broker rejects plaintext and untrusted clients. TLS 1.3
+  authenticates the client, binds its node ID to the certificate, and applies
+  the configured revocation list. See `TestBrokerRequiresMutualTLS` and
+  `TestBrokerBindsRegistrationToCertificate`.
+- `SEC-002`: both Surface readers reject excess payload length before
+  allocation. See `TestProtocolRejectsPayloadLengthAboveLimit`.
+- `SEC-003`: the compiled privacy gate uses Linux randomness and consumes a
+  scoped grant at most once. See `TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce`.
+- `SEC-004`: the Linux actor and Surface adapters use Unix sequence packets
+  with peer credential checks. See `TestSurfaceHostSocketRequiresPacketRecordsAndMatchingPeer`
+  and `TestBrokerLauncherSeqpacketRequiresKernelCredentials`.
+
+These checks cover the runtime paths above. They do not certify the full TD-008-SP1
+deployment, key management, local IPC profile inventory, or audit storage.
 
 ## Executive summary
 
@@ -15,7 +33,7 @@ one-shot runtime privacy broker, and TLS 1.3 mutual authentication for actor
 transport. V1-101 materializes that path as strict machine-readable contracts
 and an independent validator.
 
-The current runtime remains incompatible with that path in three important
+At V1-101 the runtime remained incompatible with that path in three important
 places. The actor broker is an unauthenticated loopback TCP prototype, the
 surface protocol allocates peer-declared payload lengths before applying a
 profile cap, and `core.consent_token` lowers to a constant sentinel rather than
@@ -134,7 +152,7 @@ phase creates and independently verifies the canonical
 `reports/v1_0/quality/security-model.json`. A local `passed` field, file
 presence, or named reviewer string is not release approval.
 
-## Residual risks
+## Residual risks at V1-101
 
 - SEC-001 through SEC-004 remain open until the production runtime paths are
   replaced and exercised end to end.
@@ -155,7 +173,7 @@ presence, or named reviewer string is not release approval.
 - No claim is made for Windows, macOS, WASI, or browser parity; the frozen
   physical local IPC ABI is Linux x86-64.
 
-## Review conclusion
+## V1-101 review conclusion
 
 The V1-101 model directly represents TD-008-SP1 and rejects the known unsafe
 substitutions at its contract boundary. The current runtime is not yet

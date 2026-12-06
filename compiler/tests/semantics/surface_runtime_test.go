@@ -282,7 +282,7 @@ uses alloc, capability, mem, surface:
         return 250
     return 42
 `
-	stdout, code := buildAndRunSurfaceScene(t, src)
+	stdout, code := buildAndRunSurfaceSceneOnArena(t, src)
 	if code != 42 {
 		t.Fatalf("Surface runtime headless turn mismatch: stdout=%q exit=%d", stdout, code)
 	}

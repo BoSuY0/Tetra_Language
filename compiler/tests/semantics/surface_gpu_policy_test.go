@@ -35,7 +35,7 @@ func main() -> Int:
         return 11
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Surface GPU policy mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

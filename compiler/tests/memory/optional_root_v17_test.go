@@ -217,11 +217,11 @@ func TestOptionalRootV17KeepsRefusals(t *testing.T) {
 
 // A heap enum root moved whole on some path and then reset to none has no
 // proof of the generation the reset still holds. Explicit v2 refuses it with
-// a stable diagnostic, and the default lane falls back with the legacy exit.
+// a stable diagnostic. The default allocator refuses it; an explicit arena still works.
 func TestOptionalRootV17RefusesResetAfterWholeMove(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("native fallback evidence requires linux-x64")
+		t.Skip("native allocator evidence requires linux-x64")
 	}
 	for _, row := range []struct{ name, step string }{
 		{"one_arm_move", `func step(i: Int) -> Int uses alloc, mem:
@@ -261,13 +261,10 @@ func TestOptionalRootV17RefusesResetAfterWholeMove(t *testing.T) {
 				!strings.Contains(err.Error(), want) {
 				t.Fatalf("explicit v2 build error = %v", err)
 			}
-			auto, stats := buildGuardedSumPolicyV14(t, "auto", source, compiler.MemoryRuntimeAuto)
-			if stats.MemoryRuntimeSelection.SelectedRoute != "previous-default" {
-				t.Fatalf("default selection = %#v", stats.MemoryRuntimeSelection)
-			}
-			legacy, _ := buildGuardedSumPolicyV14(t, "legacy", source, compiler.MemoryRuntimeLegacy)
-			if got, want := guardedSumExitV14(t, auto), guardedSumExitV14(t, legacy); got != want {
-				t.Fatalf("auto exit = %d, legacy exit = %d", got, want)
+			requireAutoAllocatorRefusal(t, source, want)
+			arena, _ := buildGuardedSumPolicyV14(t, "arena", source, compiler.MemoryRuntimeLegacy)
+			if got := guardedSumExitV14(t, arena); got != 0 {
+				t.Fatalf("explicit arena exit = %d, want 0", got)
 			}
 		})
 	}

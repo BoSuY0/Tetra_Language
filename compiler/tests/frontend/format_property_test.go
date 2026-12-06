@@ -130,7 +130,6 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 	roots := []string{
 		filepath.Join(repoRoot, "examples"),
 		filepath.Join(repoRoot, "lib"),
-		filepath.Join(repoRoot, "__rt"),
 		filepath.Join(repoRoot, "compiler", "selfhostrt"),
 	}
 	for _, root := range roots {

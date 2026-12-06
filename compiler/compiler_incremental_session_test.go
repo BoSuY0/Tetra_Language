@@ -3,10 +3,48 @@ package compiler
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"tetra_language/compiler/internal/testkit"
 )
+
+func TestLinuxX64IncrementalSessionSelectsReleasingAllocatorForHeap(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native Linux x64 allocator")
+	}
+	dir := t.TempDir()
+	entry, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
+	const source = `func bytes(n: Int) -> []u8 uses alloc, mem:
+    return core.make_u8(n)
+
+func main() -> Int uses alloc, mem:
+    var data: []u8 = bytes(4096)
+    data[0] = 42u8
+    let value: Int = data[0] as Int
+    drop(data)
+    return value
+`
+	if err := os.WriteFile(entry, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []MemoryRuntimePolicy{MemoryRuntimeAuto, MemoryRuntimeV2} {
+		session := NewIncrementalBuildSession()
+		stats, err := session.BuildFileWithStatsOpt(entry, output, "linux-x64", BuildOptions{
+			Jobs: 1, MemoryRuntimePolicy: policy,
+		})
+		if err != nil {
+			t.Fatalf("policy %v: %v", policy, err)
+		}
+		selection := stats.MemoryRuntimeSelection
+		if selection == nil || selection.SelectedRoute != "v2" {
+			t.Fatalf("policy %v did not select global: %v", policy, selection)
+		}
+		if stdout, exit := testkit.RunBinary(t, output); exit != 42 || stdout != "" {
+			t.Fatalf("policy %v: native exit = %d, output = %q", policy, exit, stdout)
+		}
+	}
+}
 
 func TestWASMWebIncrementalSessionReusesOnlyVerifiedUnchangedSlices(t *testing.T) {
 	t.Parallel()

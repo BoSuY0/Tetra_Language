@@ -1128,9 +1128,7 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 			Cases:       cases,
 		}
 	case *frontend.AwaitExpr:
-		return &frontend.AwaitExpr{
-			At: e.At, X: cloneExpr(e.X, subst), FutureResultType: e.FutureResultType,
-		}
+		return &frontend.AwaitExpr{At: e.At, X: cloneExpr(e.X, subst)}
 	case *frontend.CallExpr:
 		args := make([]frontend.Expr, 0, len(e.Args))
 		for _, arg := range e.Args {

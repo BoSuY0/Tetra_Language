@@ -40,7 +40,10 @@ fi
 
 mkdir -p -- "$repo_root/.cache"
 tmp_dir="$(mktemp -d "$repo_root/.cache/ci-preflight-XXXXXXXX")"
-trap 'rm -rf -- "$tmp_dir"' EXIT
+cleanup_ci_tmp() {
+  rm -rf -- "$tmp_dir"
+}
+trap cleanup_ci_tmp EXIT
 export GOCACHE="${GOCACHE:-"$repo_root/.cache/ci-go-build"}"
 export GOTMPDIR="${GOTMPDIR:-"$tmp_dir/go-tmp"}"
 export TMPDIR="${TMPDIR:-"$repo_root/.cache/ci-tmp"}"

@@ -23,6 +23,17 @@ extern "C":
 extern "C":
     func trace_origin() -> usize as tetra_trace_origin uses link
 
+extern "C":
+    func trace_syscall(
+        number: i32,
+        first: usize,
+        second: usize,
+        third: usize,
+        fourth: usize,
+        fifth: usize,
+        sixth: usize
+    ) -> i64 as tetra_trace_syscall uses io, link
+
 func load32(address: usize) -> u32
 uses link:
     unsafe:
@@ -45,22 +56,13 @@ func outside(base: usize, length: usize, address: usize, bytes: usize) -> bool:
     return address < base || bytes > length || address - base > length - bytes
 
 func write_bytes(address: usize, length: usize) -> void
-uses io:
+uses io, link:
     var cursor = address
     var left = length
     while left > 0usize:
         var result = 0i64
         unsafe:
-            asm(
-                "syscall",
-                in("rax", SYS_WRITE as i64),
-                in("rdi", 2usize),
-                in("rsi", cursor),
-                in("rdx", left),
-                lateout("rax", result),
-                clobber_abi("C"),
-                options(nostack, volatile)
-            )
+            result = trace_syscall(SYS_WRITE, 2usize, cursor, left, 0usize, 0usize, 0usize)
         if result > 0i64 && result as usize <= left:
             cursor = cursor + result as usize
             left = left - result as usize
@@ -102,33 +104,21 @@ uses io, link:
     store_word(scratch + REMOTE as usize + 8usize, size)
     var result = 0i64
     unsafe:
-        asm(
-            "syscall",
-            in("rax", SYS_PROCESS_VM_READV as i64),
-            in("rdi", pid),
-            in("rsi", scratch + LOCAL as usize),
-            in("rdx", 1usize),
-            in("r10", scratch + REMOTE as usize),
-            in("r8", 1usize),
-            in("r9", 0usize),
-            lateout("rax", result),
-            clobber_abi("C"),
-            options(nostack, volatile)
+        result = trace_syscall(
+            SYS_PROCESS_VM_READV,
+            pid,
+            scratch + LOCAL as usize,
+            1usize,
+            scratch + REMOTE as usize,
+            1usize,
+            0usize
         )
     return result == size as i64
 
 func get_pid() -> usize
-uses io:
-    var result = 0usize
+uses io, link:
     unsafe:
-        asm(
-            "syscall",
-            in("rax", SYS_GETPID as i64),
-            lateout("rax", result),
-            clobber_abi("C"),
-            options(nostack, volatile)
-        )
-    return result
+        return trace_syscall(SYS_GETPID, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize) as usize
 
 func find_record(index: usize, address: usize) -> usize
 uses link:
@@ -273,10 +263,12 @@ uses io, link:
             write_label(index, 12usize)
         write_trace(index, scratch)
     unsafe:
-        asm(
-            "syscall\nud2",
-            in("rax", SYS_EXIT_GROUP as i64),
-            in("rdi", status as usize),
-            clobber_abi("C"),
-            options(nostack, volatile)
+        let _exit = trace_syscall(
+            SYS_EXIT_GROUP,
+            status as usize,
+            0usize,
+            0usize,
+            0usize,
+            0usize,
+            0usize
         )

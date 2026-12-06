@@ -270,6 +270,7 @@ uses alloc, capability, mem:
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
 		Jobs:                   1,
 		OwnedAllocDropLowering: true,
+		MemoryRuntimePolicy:    compiler.MemoryRuntimeLegacy,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}

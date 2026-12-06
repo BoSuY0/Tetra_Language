@@ -127,7 +127,8 @@ uses alloc, io, mem:
 `
 
 func TestCompiledTetraHostPacketV2IsConsumedWithoutCopiesOrEnrichment(t *testing.T) {
-	raw := compileAndRunPacket(t, "surface_host_v2", compiledHostPacketSource)
+	raw := compileAndRunPacket(t, "surface_host_v2", compiledHostPacketSource,
+		compiler.MemoryRuntimeLegacy)
 	decoded, err := frame.DecodeHostPacket(raw)
 	if err != nil {
 		t.Fatalf("DecodeHostPacket compiled Tetra packet: %v", err)
@@ -143,8 +144,10 @@ func TestCompiledTetraHostPacketV2IsConsumedWithoutCopiesOrEnrichment(t *testing
 }
 
 func TestCompiledTetraFramePacketIsConsumedLosslesslyWithoutFilenameBranching(t *testing.T) {
-	first := compileAndRunPacket(t, "surface_morph_rendered_studio_shell.tetra", compiledPacketSource)
-	second := compileAndRunPacket(t, "unrelated_surface_source", compiledPacketSource)
+	first := compileAndRunPacket(t, "surface_morph_rendered_studio_shell.tetra",
+		compiledPacketSource, compiler.MemoryRuntimeAuto)
+	second := compileAndRunPacket(t, "unrelated_surface_source",
+		compiledPacketSource, compiler.MemoryRuntimeAuto)
 	if !bytes.Equal(first, second) {
 		t.Fatal("canonical packet changed when only the source filename changed")
 	}
@@ -168,6 +171,7 @@ func TestCompiledTetraFramePacketIsConsumedLosslesslyWithoutFilenameBranching(t 
 		t,
 		"other_window",
 		strings.Replace(compiledPacketSource, "arena_init_for_window(words, text_bytes, 77)", "arena_init_for_window(words, text_bytes, 78)", 1),
+		compiler.MemoryRuntimeAuto,
 	)
 	otherWindow, err := frame.Decode(otherWindowRaw)
 	if err != nil {
@@ -318,7 +322,9 @@ func equalWords(left, right []int32) bool {
 	return true
 }
 
-func compileAndRunPacket(t *testing.T, sourcePathHint, source string) []byte {
+func compileAndRunPacket(
+	t *testing.T, sourcePathHint, source string, policy compiler.MemoryRuntimePolicy,
+) []byte {
 	t.Helper()
 	root := repositoryRoot(t)
 	dir := filepath.Join(t.TempDir(), sourcePathHint)
@@ -332,8 +338,9 @@ func compileAndRunPacket(t *testing.T, sourcePathHint, source string) []byte {
 	}
 	out := filepath.Join(dir, "packet-producer")
 	if _, err := compiler.BuildFileWithStatsOpt(entry, out, "linux-x64", compiler.BuildOptions{
-		DependencyRoots: []compiler.ModuleRoot{{Root: root}},
-		Jobs:            1,
+		DependencyRoots:     []compiler.ModuleRoot{{Root: root}},
+		Jobs:                1,
+		MemoryRuntimePolicy: policy,
 	}); err != nil {
 		t.Fatalf("build compiled Tetra packet producer: %v", err)
 	}

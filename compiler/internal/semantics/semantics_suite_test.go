@@ -691,7 +691,7 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 	typeSlots := map[string]int{
 		"actor.monitor":         1,
 		"actor.node":            2,
-		"actor.system_recv_raw": 8,
+		"actor.system_recv_raw": 9,
 	}
 	for name, wantSlots := range typeSlots {
 		info := types[name]
@@ -711,7 +711,7 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 	}{
 		{name: "status", typ: "i32", slots: 1},
 		{name: "kind", typ: "i32", slots: 1},
-		{name: "subject", typ: "actor", slots: 1},
+		{name: "subject", typ: "actor", slots: 2},
 		{name: "monitor", typ: "actor.monitor", slots: 1},
 		{name: "node", typ: "actor.node", slots: 2},
 		{name: "reason_kind", typ: "i32", slots: 1},
@@ -781,7 +781,7 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 			if !ok {
 				t.Fatalf("missing builtin signature")
 			}
-			if sig.ParamSlots != tt.paramSlots || sig.ReturnSlots != 8 ||
+			if sig.ParamSlots != tt.paramSlots || sig.ReturnSlots != 9 ||
 				sig.ReturnType != "actor.system_recv_raw" {
 				t.Fatalf(
 					("signature = params:%d returns:%d type:%s, want params:%d retur" +
@@ -790,7 +790,7 @@ func TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots(t *testi
 					sig.ReturnSlots,
 					sig.ReturnType,
 					tt.paramSlots,
-					8,
+					9,
 				)
 			}
 			if !reflect.DeepEqual(sig.ParamTypes, tt.params) {

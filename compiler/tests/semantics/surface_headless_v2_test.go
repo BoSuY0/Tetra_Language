@@ -95,7 +95,7 @@ uses alloc, mem:
         return 11
     return 42
 `
-	stdout, exitCode := buildAndRunSurfaceScene(t, src)
+	stdout, exitCode := buildAndRunSurfaceSceneOnArena(t, src)
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("deterministic headless Host ABI v2 mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

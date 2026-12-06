@@ -63,13 +63,17 @@ func buildAutoMemoryRuntimeTransaction(
 	publication := &memoryDefaultPublicationV10{
 		dir: dir, output: filepath.Clean(output), reports: make(map[string]string),
 	}
-	if err := os.Mkdir(filepath.Join(dir, "reports"), 0o700); err != nil {
+	if err := os.Mkdir(publication.reportDirectory(), 0o700); err != nil {
 		return nil, err
 	}
 	stats, err := buildFileWithStatsOptAndSingleMemoryRouteV8(
 		input, output, target, opt, selection, memoryDefaultBuildV10{publication},
 	)
 	if err != nil {
+		// The last route can publish its cleanup profile, but never its candidate outputs.
+		if choice.SelectedRoute == "previous-default" && opt.EmitCompilerPhaseReport {
+			publication.publishFailureProfile(compilerPhaseProfilePath(output, opt))
+		}
 		return nil, err
 	}
 	if opt.Explain || opt.EmitMemoryReport {
@@ -133,6 +137,14 @@ func (p *memoryDefaultPublicationV10) retainCache(
 	return nil
 }
 
+func (p *memoryDefaultPublicationV10) reportDirectory() string {
+	name := "reports"
+	if filepath.Base(p.output) == name {
+		name = ".reports"
+	}
+	return filepath.Join(p.dir, name)
+}
+
 func (p *memoryDefaultPublicationV10) reportPath(path string) string {
 	if p == nil {
 		return path
@@ -141,9 +153,36 @@ func (p *memoryDefaultPublicationV10) reportPath(path string) string {
 	if staged, ok := p.reports[path]; ok {
 		return staged
 	}
-	staged := filepath.Join(p.dir, "reports", fmt.Sprintf("%x", sha256.Sum256([]byte(path))))
+	staged := filepath.Join(p.reportDirectory(), fmt.Sprintf("%x", sha256.Sum256([]byte(path))))
 	p.reports[path] = staged
 	return staged
+}
+
+func (p *memoryDefaultPublicationV10) publishFailureProfile(path string) {
+	path = filepath.Clean(strings.TrimSpace(path))
+	staged := p.reports[path]
+	if staged == "" {
+		return
+	}
+	outDir, err := filepath.EvalSymlinks(filepath.Dir(p.output))
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	profileDir, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return
+	}
+	out, outErr := filepath.Abs(filepath.Join(outDir, filepath.Base(p.output)))
+	profile, profileErr := filepath.Abs(filepath.Join(profileDir, filepath.Base(path)))
+	if outErr != nil || profileErr != nil || out == profile {
+		return
+	}
+	if raw, err := os.ReadFile(staged); err == nil {
+		_ = writeReportBytes(path, raw)
+	}
 }
 
 func (p *memoryDefaultPublicationV10) profilePath(path string) string {
@@ -192,7 +231,7 @@ func (p *memoryDefaultPublicationV10) publish() error {
 	}
 	files := make(map[string]string, len(entries)+len(p.reports))
 	for _, entry := range entries {
-		if entry.Name() == "reports" {
+		if entry.Name() == filepath.Base(p.reportDirectory()) {
 			continue
 		}
 		target := filepath.Join(filepath.Dir(p.output), entry.Name())
