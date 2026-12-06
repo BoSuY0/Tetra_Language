@@ -372,8 +372,8 @@ case "$mode" in
       if ! cmp -s "$ci_tmp/go-shard-bin" "$shard_bin"; then
         mv -f -- "$ci_tmp/go-shard-bin" "$shard_bin"
       fi
-      shard_flags=(--out "$ci_tmp/go-shard" --max-heavy=16 --max-slots=4
-        --light-rss-mib=384 --test-parallel=6 --soak-scopes)
+      shard_flags=(--out "$ci_tmp/go-shard" --development --max-heavy=16 --max-slots=4
+        --light-rss-mib=384 --test-parallel=4 --soak-scopes)
       if [[ "$fresh" == 0 ]]; then
         shard_flags+=(--cache-results)
       fi

@@ -319,6 +319,23 @@ func TestQuietTestIsAShardOfItsOwn(t *testing.T) {
 	}
 }
 
+func TestDevelopmentGroupsParallelQuietTests(t *testing.T) {
+	names := []string{"TestA", "TestB", "TestC", "TestStrict"}
+	cfg := packageConfig{QuietTests: names, ParallelQuietTests: names[:3], groupParallelQuiet: true}
+	results, err := planShards(goPackage{}, names, map[string]float64{
+		"TestA": 3, "TestB": 2, "TestC": 1,
+	}, cfg, nil, false)
+	if err != nil || len(results) != 3 {
+		t.Fatalf("quiet shards: %+v, %v", results, err)
+	}
+	strict, first, second := results[0], results[1], results[2]
+	if !strict.Quiet || !reflect.DeepEqual(strict.Names, []string{"TestStrict"}) ||
+		!first.Quiet || !second.Quiet || first.Seconds != second.Seconds ||
+		shardTestParallel(Options{TestParallel: 6}, second) != 1 {
+		t.Fatalf("unexpected quiet placement: %+v", results)
+	}
+}
+
 func TestLightSoakTierReplacesSoakLayoutAndTimes(t *testing.T) {
 	root := t.TempDir()
 	fixtureFile(t, root, "config.json", `{"schema":"tetra.test.go-shard.config.v1","packages":{

@@ -17,6 +17,7 @@ const (
 	pipelineBuild
 	pipelineVet
 	pipelineBuildOnly
+	pipelineDevelopment
 )
 
 func pipelinePriority(job shard) int {

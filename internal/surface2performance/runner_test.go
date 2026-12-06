@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"flag"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"testing"
-	"tetra_language/internal/surface2buildmanifest"
 	"time"
+
+	"tetra_language/internal/surface2buildmanifest"
 )
 
 func TestParseLinuxAuxvClockTicksIsBoundedAndFailClosed(t *testing.T) {
@@ -456,13 +460,40 @@ func TestSurfacePerfSmokeRejectsPackageMutationDuringMeasuredProcess(t *testing.
 	if runtime.GOOS != "linux" {
 		t.Skip("Surface 2 raw sampler is Linux-only")
 	}
-	root := t.TempDir()
-	binary := filepath.Join(root, "app")
-	sleepBinary, err := os.ReadFile("/bin/sleep")
+	if args := flag.Args(); len(args) == 2 && args[0] == "surface-perf-mutation-child" {
+		conn, err := net.DialTimeout("unix", args[1], 10*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		var ack [1]byte
+		if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 1 {
+			t.Fatalf("mutation acknowledgement: %v, %v", ack, err)
+		}
+		// Keep the process live for the sampler's next 10 ms interval.
+		time.Sleep(50 * time.Millisecond)
+		return
+	}
+	socket := "@tetra-surface-mutation-" + strconv.Itoa(os.Getpid())
+	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(binary, sleepBinary, 0o755); err != nil {
+	defer listener.Close()
+	root := t.TempDir()
+	binary := filepath.Join(root, "app")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfBinary, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, selfBinary, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	asset := filepath.Join(root, "asset.bin")
@@ -477,11 +508,17 @@ func TestSurfacePerfSmokeRejectsPackageMutationDuringMeasuredProcess(t *testing.
 	}
 	mutation := make(chan error, 1)
 	go func() {
-		if !waitForRunningExecutable(binary, 2*time.Second) {
-			mutation <- os.ErrDeadlineExceeded
+		// The measured process stays alive until the asset is changed.
+		conn, err := listener.Accept()
+		if err != nil {
+			mutation <- err
 			return
 		}
-		mutation <- os.WriteFile(asset, []byte("after"), 0o644)
+		defer conn.Close()
+		if err = os.WriteFile(asset, []byte("after"), 0o644); err == nil {
+			_, err = conn.Write([]byte{1})
+		}
+		mutation <- err
 	}()
 	var stdout, stderr bytes.Buffer
 	code := Run([]string{
@@ -489,11 +526,14 @@ func TestSurfacePerfSmokeRejectsPackageMutationDuringMeasuredProcess(t *testing.
 		"--interval", "10ms", "--out", out, "--pair-id", "mutated-package-1",
 		"--run-index", "1", "--workload-id", "studio-1280x800", "--phase", "startup",
 		"--variant", "surface", "--dataset-sha256", strings.Repeat("a", 64),
-		"--font-sha256", strings.Repeat("b", 64), "--action-trace", actionTrace, "--width", "1280", "--height", "800",
-		"--release", "--", "0.3",
+		"--font-sha256", strings.Repeat("b", 64), "--action-trace", actionTrace,
+		"--width", "1280", "--height", "800",
+		"--release", "--", "-test.run=^TestSurfacePerfSmokeRejectsPackageMutationDuringMeasuredProcess$",
+		"--", "surface-perf-mutation-child", listener.Addr().String(),
 	}, &stdout, &stderr)
+	_ = listener.Close()
 	if err := <-mutation; err != nil {
-		t.Fatal(err)
+		t.Fatalf("fixture asset mutation: %v; sampler: %s", err, stderr.String())
 	}
 	if code == 0 || !strings.Contains(stderr.String(), "package changed") {
 		t.Fatalf("package mutation code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
@@ -502,25 +542,6 @@ func TestSurfacePerfSmokeRejectsPackageMutationDuringMeasuredProcess(t *testing.
 	if err != nil || string(raw) != "keep" {
 		t.Fatalf("package mutation replaced output: %q %v", raw, err)
 	}
-}
-
-func waitForRunningExecutable(target string, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		entries, _ := os.ReadDir("/proc")
-		for _, entry := range entries {
-			name := entry.Name()
-			if name == "" || name[0] < '0' || name[0] > '9' {
-				continue
-			}
-			resolved, err := os.Readlink(filepath.Join("/proc", name, "exe"))
-			if err == nil && resolved == target {
-				return true
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	return false
 }
 
 func TestSurfacePerfSmokeRequiresBuildManifestForEveryRawRun(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/internal/evidencestop"
 )
 
 type globalRootNativeSnapshotV7 struct {
@@ -123,9 +124,11 @@ func startGlobalNativeTraceV7(t *testing.T, program string) (*globalNativeTraceC
 		stdout.Close()
 		t.Fatal(err)
 	}
-	process, err := os.StartProcess(program, []string{program}, &os.ProcAttr{
-		Env: os.Environ(), Files: []*os.File{os.Stdin, stdout, stderr},
-		Sys: &syscall.SysProcAttr{Ptrace: true},
+	process, err := evidencestop.RetryLaunch(func() (*os.Process, error) {
+		return os.StartProcess(program, []string{program}, &os.ProcAttr{
+			Env: os.Environ(), Files: []*os.File{os.Stdin, stdout, stderr},
+			Sys: &syscall.SysProcAttr{Ptrace: true},
+		})
 	})
 	if err != nil {
 		stdout.Close()

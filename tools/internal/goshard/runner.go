@@ -150,14 +150,15 @@ func Run(opts Options) error {
 }
 
 func run(opts Options, liveIDs []string) (returnErr error) {
-	if opts.CacheResults && (opts.Executor != nil || opts.Class != "" || opts.RunKey != "" ||
-		len(liveIDs) != 0 || len(opts.Omit) != 0 ||
-		opts.ExactMemorySlots > 0 || opts.RetainExactMemoryEvidence ||
-		opts.MemoryEvidence != nil || opts.TestLog || opts.PerTestCover ||
+	isolated := !opts.standalone() || len(liveIDs) != 0 || len(opts.Omit) != 0 ||
+		opts.PipelineExact || opts.RetainExactMemoryEvidence || opts.TestLog || opts.PerTestCover ||
 		opts.RequireCPUBudget || len(opts.PackageCPUBudgets) != 0 ||
-		opts.DefaultCPUBudgetSeconds != 0 || opts.TotalCPUBudgetSeconds != 0 ||
-		opts.WriteDurations != "") {
+		opts.DefaultCPUBudgetSeconds != 0 || opts.TotalCPUBudgetSeconds != 0
+	if opts.CacheResults && (isolated || opts.WriteDurations != "") {
 		return fmt.Errorf("--cache-results is only for standalone runs without evidence or timing output")
+	}
+	if opts.Development && (isolated || opts.Select != "") {
+		return fmt.Errorf("--development requires standalone whole packages without evidence")
 	}
 	if opts.TestParallel < 0 || opts.TestParallel > 0 && opts.ExactMemorySlots > 0 {
 		return fmt.Errorf("--test-parallel cannot change the exact memory layout")
@@ -262,6 +263,12 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	durations, cfg, selection, err := loadInputs(root, opts)
 	if err != nil {
 		return err
+	}
+	if opts.Development && cfg.SlotLaneCPUs != 0 {
+		return fmt.Errorf("--development cannot be used with slot_lane_cpus")
+	}
+	if opts.CacheResults && selection == nil && cfg.SlotLaneCPUs == 0 {
+		opts.Development = true
 	}
 	var externalByDir map[string][]sealedLiveTest
 	if liveIDs != nil {
@@ -441,7 +448,7 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	}
 	byPath := make(map[string]*packageResult)
 	var prepJobs []shard
-	var development, developmentLight []shard
+	var development []shard
 	for _, pkg := range selectedPackages {
 		results.Packages = append(results.Packages, packageResult{ImportPath: pkg.ImportPath,
 			Dir: pkg.Dir, Outcome: "pass", Tests: []testResult{}, Failures: []string{}})
@@ -456,16 +463,13 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		if settings.RSSMiB == 0 {
 			weight = 2048
 		}
-		if developmentBatchPackage(opts, selection, settings, results.MemoryBudget) {
-			job := shard{Package: pkg, RSSMiB: weight, ApprovedSkips: settings.ApprovedSkips}
-			if opts.LightRSSMiB > 0 && settings.RSSMiB > 0 && settings.RSSMiB < opts.LightRSSMiB {
-				// Test execution can use its measured RSS. The Go command
-				// reserves preparation memory separately.
-				job.RSSMiB = settings.RSSMiB
-				developmentLight = append(developmentLight, job)
-			} else {
-				development = append(development, job)
+		if opts.Development && developmentBatchPackage(opts, settings, results.MemoryBudget) {
+			names, err := developmentNames(pkg)
+			if err != nil {
+				return fmt.Errorf("inventory %s: %w", pkg.ImportPath, err)
 			}
+			development = append(development, shard{Package: pkg, Names: names,
+				RSSMiB: settings.RSSMiB, ApprovedSkips: settings.ApprovedSkips})
 			continue
 		}
 		var estimate float64
@@ -482,25 +486,11 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	}
 	var jobs []shard
 	failed := false
-	for _, batch := range []struct {
-		jobs  []shard
-		light bool
-	}{{developmentLight, true}, {development, false}} {
-		batchFailed, err := runDevelopmentBatch(ctx, root, out, opts, batch.jobs, batch.light,
-			results.MemoryBudget, byPath, tests.Packages)
-		if err != nil && !batchFailed {
-			return err
-		}
-		if err != nil {
-			results.Failures = append(results.Failures, err.Error())
-		}
-		failed = failed || batchFailed
-	}
 	planned := make(map[string]bool)
 	planPrepared := func(item jobResult) (_ []shard, planErr error) {
 		pkg := byPath[item.Job.Package.ImportPath]
 		defer func() {
-			if opts.PipelineExact && planErr != nil {
+			if (opts.PipelineExact || opts.Development) && planErr != nil {
 				pkg.Outcome = "fail"
 				pkg.Failures = append(pkg.Failures, planErr.Error())
 			}
@@ -550,6 +540,7 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 		if opts.standalone() && opts.TestParallel > 1 {
 			settings.RSSMiB = max(settings.RSSMiB, settings.ParallelRSSMiB)
 			settings.QuietTests = slices.Concat(settings.QuietTests, settings.ParallelQuietTests)
+			settings.groupParallelQuiet = opts.Development
 		}
 		if settings.exactMemory != nil {
 			for parent := range settings.exactMemory {
@@ -624,16 +615,15 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 	}
 	var completed []jobResult
 	var runErr error
-	if opts.PipelineExact {
+	if opts.Development {
+		var observed map[string]*developmentOutput
+		completed, observed, runErr = runDevelopmentPipeline(ctx, root, out, binaryDir, opts,
+			cfg, &results, prepJobs, development, memory, planPrepared)
+		failed = checkDevelopmentBatch(root, opts, development, observed, byPath, tests.Packages) ||
+			failed
+	} else if opts.PipelineExact {
 		completed, runErr = runExactPipeline(ctx, root, out, binaryDir, opts, &results,
 			prepJobs, memory, planPrepared, initialCPU, cfg.exactCPUSet)
-		for _, job := range prepJobs {
-			if !planned[job.Package.ImportPath] {
-				pkg := byPath[job.Package.ImportPath]
-				pkg.Outcome = "fail"
-				pkg.Failures = append(pkg.Failures, "package preparation did not complete")
-			}
-		}
 	} else {
 		prepared, prepErr := prepareAll(ctx, root, out, binaryDir, opts, prepJobs,
 			results.MemoryBudget, memory)
@@ -676,6 +666,15 @@ func run(opts Options, liveIDs []string) (returnErr error) {
 				}
 				return runShard(ctx, out, opts, job)
 			}, opts.TotalCPUBudgetSeconds)
+	}
+	if opts.PipelineExact || opts.Development {
+		for _, job := range prepJobs {
+			if !planned[job.Package.ImportPath] {
+				pkg := byPath[job.Package.ImportPath]
+				pkg.Outcome = "fail"
+				pkg.Failures = append(pkg.Failures, "package preparation did not complete")
+			}
+		}
 	}
 	if opts.MemoryEvidence != nil || opts.exactCapture != nil {
 		retained = completed

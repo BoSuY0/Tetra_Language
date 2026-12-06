@@ -296,6 +296,8 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 	if opts.PipelineExact {
 		mask = job.Mask
 		listWeight = min(listWeight, 1)
+	} else if opts.Development {
+		mask = job.Mask
 	}
 	vetFlag, parallel := "-vet=off", 1
 	if buildSlots > 0 {
@@ -382,6 +384,9 @@ type testEvent struct {
 }
 
 func shardTestParallel(opts Options, job shard) int {
+	if job.Quiet && len(job.Names) > 1 {
+		return 1
+	}
 	if job.Light {
 		return 0
 	}

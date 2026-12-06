@@ -34,6 +34,84 @@ func TestScheduleLongestFirstAndBudget(t *testing.T) {
 	}
 }
 
+func TestDevelopmentPipelineRunsReadyTestsWhileBuildAndBatchAreBusy(t *testing.T) {
+	makeJob := func(name string, stage pipelineJob, seconds float64) shard {
+		return shard{Package: goPackage{ImportPath: name}, stage: stage, Seconds: seconds, RSSMiB: 1}
+	}
+	prepare := makeJob("first", pipelineBuild, 60)
+	batch := makeJob("batch", pipelineDevelopment, 0)
+	next := makeJob("second", pipelineBuild, 10)
+	long, short := makeJob("long", pipelineRun, 30), makeJob("short", pipelineRun, 20)
+	batchStarted, buildStarted, tested := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	wait := func(ctx context.Context, ch <-chan struct{}) error {
+		select {
+		case <-ch:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	const budget = 3 << 20
+	memory := func() (memoryState, error) {
+		return memoryState{Available: reserveBytes + budget}, nil
+	}
+	lanes := laneSet{development: &developmentSlots{builds: 1, tests: 1}}
+	results, err := dispatch(ctx, []shard{prepare, batch}, 4, 0, lanes, budget, memory,
+		func(ctx context.Context, job shard) (result jobResult) {
+			result.Job = job
+			switch job.Package.ImportPath {
+			case "first":
+				result.Err = wait(ctx, batchStarted)
+			case "batch":
+				close(batchStarted)
+				result.Err = wait(ctx, tested)
+			case "second":
+				close(buildStarted)
+				result.Err = wait(ctx, tested)
+			case "long":
+				result.Err = wait(ctx, buildStarted)
+				close(tested)
+			default:
+				select {
+				case <-tested:
+				default:
+					t.Error("short test ran before the long test finished")
+				}
+			}
+			return
+		}, 0, func(result jobResult) ([]shard, error) {
+			if result.Job.Package.ImportPath == "first" {
+				return []shard{short, next, long}, result.Err
+			}
+			return nil, result.Err
+		})
+	if err != nil || len(results) != 5 {
+		t.Fatalf("development pipeline ran %d jobs: %v", len(results), err)
+	}
+}
+
+func TestDevelopmentAdmissionUsesCurrentMemoryHeadroom(t *testing.T) {
+	const mib = 1 << 20
+	jobs := []shard{
+		{Package: goPackage{ImportPath: "large"}, Seconds: 10, RSSMiB: 2},
+		{Package: goPackage{ImportPath: "small"}, Seconds: 1, RSSMiB: 1},
+	}
+	available := reserveBytes + mib
+	lanes := laneSet{development: &developmentSlots{builds: 1, tests: 2}}
+	memory := func() (memoryState, error) { return memoryState{Available: available}, nil }
+	results, err := dispatch(context.Background(), jobs, 2, 0, lanes, 3*mib, memory,
+		func(_ context.Context, job shard) jobResult { return jobResult{Job: job} }, 0,
+		func(_ jobResult) ([]shard, error) {
+			available += mib
+			return nil, nil
+		})
+	if err != nil || len(results) != 2 || results[0].Job.Package.ImportPath != "small" {
+		t.Fatalf("admission did not wait for available memory: %+v, %v", results, err)
+	}
+}
+
 func TestScheduleAggregateCPUBudgetStopsNewShards(t *testing.T) {
 	jobs := []shard{
 		{Index: 1, RSSMiB: 1}, {Index: 2, RSSMiB: 1}, {Index: 3, RSSMiB: 1},

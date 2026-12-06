@@ -48,6 +48,7 @@ type Options struct {
 	Timeout                 time.Duration
 	TestLog, PerTestCover   bool
 	CacheResults            bool // Reuse Go test results in a standalone development run.
+	Development             bool // Batch and pipeline standalone whole-package tests.
 	TestParallel            int  // Optional per-shard limit for Go's parallel tests.
 	UseSoakScopes           bool // Prefer kernel accounting for standalone soak jobs.
 	Root                    string
@@ -139,11 +140,12 @@ type packageConfig struct {
 	OwnCPUs int `json:"own_cpus"`
 	// LightSoaks replaces the soak layout and test times above, which describe
 	// the 2,000,000-round form, in a run whose TETRA_MEMORY_SOAK_TIER is "light".
-	LightSoaks    *lightSoakConfig  `json:"light_soaks"`
-	Env           map[string]string `json:"env"`
-	ApprovedSkips []string          `json:"approved_skips"`
-	PinGroups     [][]string        `json:"-"`
-	exactMemory   map[string][]string
+	LightSoaks         *lightSoakConfig  `json:"light_soaks"`
+	Env                map[string]string `json:"env"`
+	ApprovedSkips      []string          `json:"approved_skips"`
+	PinGroups          [][]string        `json:"-"`
+	exactMemory        map[string][]string
+	groupParallelQuiet bool
 }
 
 type lightSoakConfig struct {

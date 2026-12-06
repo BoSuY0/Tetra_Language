@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -57,8 +58,29 @@ func TestDevelopmentShardsReuseOnlyGoTestResults(t *testing.T) {
 	fixtureFile(t, root, "go.mod", "module example.test/cachefixture\n\ngo 1.25.0\n")
 	fixtureFile(t, root, "empty/empty.go", "package empty\n")
 	fixtureFile(t, root, "cache_test.go", `package cachefixture
-import "testing"
+import ("fmt"; "os"; "testing")
+func TestMain(m *testing.M) { os.Exit(m.Run()) }
 func TestFixture(t *testing.T) { t.Log("ran the fixture") }
+func Testhelper() {}
+func FuzzSeed(f *testing.F) {
+	f.Add("seed")
+	f.Fuzz(func(t *testing.T, input string) {})
+}
+func Example() {
+	fmt.Println("fixture example")
+	// Output: fixture example
+}
+func Example_playable() {}
+`)
+	fixtureFile(t, root, "external_test.go", `package cachefixture_test
+import "testing"
+func TestExternal(t *testing.T) {}
+`)
+	fixtureFile(t, root, "excluded_test.go", `//go:build not_a_fixture_tag
+
+package cachefixture
+import "testing"
+func TestExcluded(t *testing.T) {}
 `)
 	for _, check := range []struct {
 		name       string
@@ -70,12 +92,20 @@ func TestFixture(t *testing.T) { t.Log("ran the fixture") }
 	} {
 		t.Run(check.name, func(t *testing.T) {
 			var output bytes.Buffer
-			err := Run(Options{Root: root, Out: t.TempDir(), Patterns: []string{"./..."},
+			out := t.TempDir()
+			err := Run(Options{Root: root, Out: out, Patterns: []string{"./..."}, Development: true,
 				MaxHeavy: 1, Timeout: time.Minute, CacheResults: check.use,
 				Stream: &output, memoryState: fixtureMemory})
 			if err != nil || !strings.Contains(output.String(), "ran the fixture") ||
 				strings.Contains(output.String(), "(cached)") != check.reuse {
 				t.Fatalf("case %q: %v\n%s", check.name, err, output.String())
+			}
+			var inventory testsFile
+			want := []string{"Example", "FuzzSeed", "TestExternal", "TestFixture"}
+			err = readJSON(filepath.Join(out, "tests.json"), &inventory)
+			if got := inventory.Packages["example.test/cachefixture"]; err != nil ||
+				!reflect.DeepEqual(got, want) {
+				t.Fatalf("test inventory: %v, got %v, want %v", err, got, want)
 			}
 		})
 	}
@@ -99,6 +129,32 @@ func TestIllegalSkip(t *testing.T) { t.Skip("unapproved skip") }
 		len(results.Packages) != 2 || results.Packages[1].Outcome != "skip" ||
 		!reflect.DeepEqual(results.Packages[0].Failures, []string{"unapproved skip: TestIllegalSkip"}) {
 		t.Fatalf("missing skip rejection: %v, %+v", err, results.Packages)
+	}
+}
+
+func TestFreshDevelopmentRejectsVetAndMissingTests(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	out := t.TempDir()
+	root := fixtureModule(t)
+	fixtureFile(t, root, "bypass/bypass_test.go", `package bypass
+import ("os"; "testing")
+func TestMain(m *testing.M) { os.Exit(0) }
+func TestUnrun(t *testing.T) {}
+`)
+	opts := Options{Root: root, Out: out, Patterns: []string{"./badvet", "./bypass"},
+		MaxHeavy: 2, Timeout: time.Minute, Development: true, Stream: io.Discard,
+		memoryState: fixtureMemory}
+	if err := Run(opts); err == nil {
+		t.Fatal("development accepted an invalid or incomplete package run")
+	}
+	var result runResults
+	if err := readJSON(filepath.Join(out, "results.json"), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Packages) != 2 || result.Packages[0].Outcome != "fail" ||
+		result.Packages[1].Outcome != "fail" ||
+		!slices.Contains(result.Packages[1].Failures, "missing terminal result: TestUnrun") {
+		t.Fatalf("development failures: %+v", result.Packages)
 	}
 }
 
