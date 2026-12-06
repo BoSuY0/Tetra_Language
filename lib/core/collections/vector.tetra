@@ -13,7 +13,7 @@ pub struct Iter:
 pub struct BinaryHeap<T>:
     items: []T
     len: Int
-    less: fn(T, T) -> Bool
+    less: fn(borrow T, borrow T) -> Bool
 
 // Keep the byte count in range for the largest admitted scalar, i32.
 pub const MAX_CAPACITY: Int = 536870911
@@ -144,7 +144,7 @@ uses mem:
     iterator.index += 1
     return vec.items[index]
 
-pub func new_heap<T>(less: fn(T, T) -> Bool) -> BinaryHeap<T>
+pub func new_heap<T>(less: fn(borrow T, borrow T) -> Bool) -> BinaryHeap<T>
 uses alloc, mem:
     let items = core.slice_new<T>(0)
     return BinaryHeap<T>(items: items, len: 0, less: less)
@@ -172,7 +172,7 @@ uses alloc, mem:
     heap.len += 1
     return true
 
-func sift_up<T>(items: inout []T, last: Int, value: T, less: fn(T, T) -> Bool) -> Int
+func sift_up<T>(items: inout []T, last: Int, value: T, less: fn(borrow T, borrow T) -> Bool) -> Int
 uses mem:
     var index = last
     while index > 0:

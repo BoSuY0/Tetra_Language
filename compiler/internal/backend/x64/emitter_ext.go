@@ -222,6 +222,25 @@ func (e *Emitter) MovRsiRdx() {
 	e.Emit(0x48, 0x89, 0xD6)
 }
 
+func (e *Emitter) MovRdxRdi() {
+	e.Emit(0x48, 0x89, 0xFA)
+}
+
+func (e *Emitter) MovRaxFromRsiDisp(disp int32) {
+	if disp == 0 {
+		e.Emit(0x48, 0x8B, 0x06)
+	} else {
+		e.Emit(0x48, 0x8B, 0x86)
+		var buf [4]byte
+		binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+		e.Emit(buf[:]...)
+	}
+}
+
+func (e *Emitter) MovMem64RsiPtrR8() {
+	e.Emit(0x4C, 0x89, 0x06)
+}
+
 func (e *Emitter) MovR8Rdi() {
 	e.Emit(0x49, 0x89, 0xF8)
 }

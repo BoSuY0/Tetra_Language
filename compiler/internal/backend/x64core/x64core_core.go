@@ -2275,6 +2275,18 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
 					return err
 				}
+			case ir.IRCollectionSwap:
+				if !instr.RequiresMemDomain || !fn.RequiresMemDomain ||
+					instr.MemoryDomainLocal != fn.MemoryDomainLocal ||
+					instr.AllocatorAuthorityLocal != fn.AllocatorAuthorityLocal {
+					return fmt.Errorf("x64 backend: collection swap lacks its memory binding")
+				}
+				if err := pop(4); err != nil {
+					return err
+				}
+				if err := emitCollectionSwap(e, instr, stackDepth, abi, importPatches); err != nil {
+					return err
+				}
 			case ir.IRCollectionTakeV1:
 				if err := emitCollectionTakeV1(
 					e,

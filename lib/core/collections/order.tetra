@@ -30,18 +30,23 @@ impl UInt16: Ord
 
 impl Bool: Ord
 
-pub func sift_down<T>(items: inout []T, end: Int, start: Int, less: fn(T, T) -> Bool) -> Int
+pub func sift_down<T>(
+    items: inout []T,
+    end: Int,
+    start: Int,
+    less: fn(borrow T, borrow T) -> Bool
+) -> Int
 uses mem:
     return collections.sift_down<T>(items, end, start, less)
 
-pub func sort_by<T>(items: inout []T, less: fn(T, T) -> Bool) -> Int
+pub func sort_by<T>(items: inout []T, less: fn(borrow T, borrow T) -> Bool) -> Int
 uses mem:
     return collections.sort_by<T>(items, less)
 
 pub func sort<T: Ord>(items: inout []T) -> Int
 uses mem:
-    let before: fn(T, T) -> Bool = ordered_less
+    let before: fn(borrow T, borrow T) -> Bool = ordered_less
     return sort_by<T>(items, before)
 
-func ordered_less<T: Ord>(left: T, right: T) -> Bool:
+func ordered_less<T: Ord>(left: borrow T, right: borrow T) -> Bool:
     return T.less(left, right)

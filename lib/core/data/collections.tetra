@@ -114,7 +114,12 @@ uses mem:
         index = index + 1
     return fallback
 
-func sift_down<T>(items: inout []T, end: Int, start: Int, less: fn(T, T) -> Bool) -> Int
+func sift_down<T>(
+    items: inout []T,
+    end: Int,
+    start: Int,
+    less: fn(borrow T, borrow T) -> Bool
+) -> Int
 uses mem:
     if start < 0 || start >= end || end > items.len:
         return -1
@@ -125,15 +130,13 @@ uses mem:
             child += 1
         if !less(items[root], items[child]):
             break
-        let parent: T = items[root]
-        items[root] = items[child]
-        items[child] = parent
+        core.collection_swap(items, root, child)
         root = child
     return root
 
-// Sort copyable elements in place. The comparator must define a strict weak order.
+// Sort initialized elements in place. The comparator borrows its two elements.
 // Heap sort uses constant space and O(n log n) comparisons, including on sorted input.
-func sort_by<T>(items: inout []T, less: fn(T, T) -> Bool) -> Int
+func sort_by<T>(items: inout []T, less: fn(borrow T, borrow T) -> Bool) -> Int
 uses mem:
     var start = items.len / 2
     var end = items.len
@@ -142,9 +145,7 @@ uses mem:
             start -= 1
         else:
             end -= 1
-            let maximum: T = items[0]
-            items[0] = items[end]
-            items[end] = maximum
+            core.collection_swap(items, 0, end)
         sift_down<T>(items, end, start, less)
     return items.len
 
@@ -152,5 +153,5 @@ func sort_i32(items: inout []i32) -> Int
 uses mem:
     return sort_by<Int>(items, less_i32)
 
-func less_i32(a: Int, b: Int) -> Bool:
+func less_i32(a: borrow Int, b: borrow Int) -> Bool:
     return a < b

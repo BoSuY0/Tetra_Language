@@ -2,7 +2,7 @@ module examples.stdlib.collections
 
 import lib.core.collections as collections
 
-func descending(a: Int, b: Int) -> Bool:
+func descending(a: borrow Int, b: borrow Int) -> Bool:
     return a > b
 
 func main() -> Int

@@ -9,7 +9,7 @@ import lib.core.collections.vector as vector
 var previous_key: Int = -1
 var seen_keys: Int = 0
 
-func less(left: Int, right: Int) -> Bool:
+func less(left: borrow Int, right: borrow Int) -> Bool:
     return left < right
 
 func clustered(key: Int) -> u64:

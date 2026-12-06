@@ -286,6 +286,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       2,
 			ReturnRegionParam: regionNone,
 		},
+		"core.collection_swap": {
+			ParamTypes:        []string{"slice", "i32", "i32"},
+			ParamOwnership:    []string{"inout"},
+			ParamSlots:        4,
+			ReturnType:        "void",
+			ReturnRegionParam: regionNone,
+		},
 		"core.slice_new": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
@@ -2309,6 +2316,7 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		return "core.secret_unseal_i32", true
 	case "core.__alloc_bytes_internal",
 		"core.collection_new",
+		"core.collection_swap",
 		"core.slice_new", "core.slice_prefix", "core.slice_pack", "core.slice_unpack",
 		"core.bool_to_i32", "core.i32_to_bool",
 		"core.make_u8",
@@ -3616,6 +3624,8 @@ func builtinEffects(name string) []string {
 	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal",
 		"core.collection_new", "core.slice_new":
 		effects = []string{"alloc", "mem"}
+	case "core.collection_swap":
+		effects = []string{"mem"}
 	case "core.memrt_allocator", "core.allocate_raw", "core.free_raw":
 		effects = []string{"mem"}
 	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":

@@ -738,12 +738,15 @@ func bindGenericType(
 			return nil
 		}
 		for i := range param.Params {
-			if err := bindGenericType(param.Params[i], actualParams[i], typeParams, subst); err != nil {
+			actual := genericCallbackValueType(actualParams[i])
+			if err := bindGenericType(param.Params[i], actual, typeParams, subst); err != nil {
 				return err
 			}
 		}
 		if param.Return != nil {
-			return bindGenericType(*param.Return, actualReturn, typeParams, subst)
+			return bindGenericType(
+				*param.Return, genericCallbackValueType(actualReturn), typeParams, subst,
+			)
 		}
 	case frontend.TypeRefOptional:
 		if param.Elem == nil {
@@ -774,6 +777,18 @@ func bindGenericType(
 		}
 	}
 	return nil
+}
+
+// Infer T from the value type. Callable compatibility checks still compare
+// the ownership modes from the complete signatures after substitution.
+func genericCallbackValueType(name string) string {
+	if mode, rest, ok := strings.Cut(name, " "); ok {
+		switch mode {
+		case "borrow", "consume", "inout":
+			return strings.TrimSpace(rest)
+		}
+	}
+	return name
 }
 
 func bindGenericNamedTypeArgs(

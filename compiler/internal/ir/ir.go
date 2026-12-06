@@ -394,6 +394,8 @@ const (
 	IRTrap
 	IRInlineAssembly
 	IRDeviceOperation
+	// IRCollectionSwap exchanges two initialized records, including their owner tokens.
+	IRCollectionSwap
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

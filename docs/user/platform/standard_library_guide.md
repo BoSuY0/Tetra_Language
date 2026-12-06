@@ -706,8 +706,13 @@ the documented MMIO operation shape, or broad host permission grants.
 `[]i32` helper scans. `collections.Vec<T>` wraps a caller-owned `[]T`, and
 `collections.HashMap<K,V>` wraps caller-owned parallel key/value slices. These views do not allocate
 storage internally, resize, mutate the underlying slices, or provide iterator objects. Use
-`collections.sort_by` to sort a copyable slice in place, or `lib.core.collections.order` for
-sorting with an `Ord` implementation.
+`collections.sort_by` for an in-place sort with a comparator that borrows two elements. Use
+`lib.core.collections.order.sort` if the element implements `Ord`.
+
+On Linux x86-64 with Memory Runtime V2, the sort can move initialized `String` values and flat
+records with heap-owned fields. `core.collection_swap` moves their release records with them.
+It requires an `inout` slice and stops the program if an index is invalid or either owned
+element is empty. See `examples/stdlib/owned_sort.tetra`.
 
 Use `lib.core.collections.vector`, `.deque`, `.hash`, and `.btree` for growing containers. Their
 storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases their backing slices.

@@ -1293,6 +1293,13 @@ func checkCallExprWithEffects(
 			resolved,
 		)
 	}
+	if resolved == collectionSwapBuiltin && len(e.Args) == len(sig.ParamTypes) {
+		var err error
+		sig, err = collectionSwapSignature(e, sig, locals, globals, funcs, types, module, imports, state)
+		if err != nil {
+			return "", regionNone, err
+		}
+	}
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
 	}

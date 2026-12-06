@@ -62,7 +62,8 @@ func localBlocks(fn *ssair.NativeFunction) (map[int]int, bool) {
 				for k := 0; k < in.ArgSlots; k++ {
 					slots[in.Local+k] = escaped
 				}
-			case ir.IRCollectionMakeV1, ir.IRCollectionLoadV1, ir.IRCollectionTakeV1, ir.IRCollectionPutV1,
+			case ir.IRCollectionMakeV1, ir.IRCollectionLoadV1, ir.IRCollectionTakeV1,
+				ir.IRCollectionPutV1, ir.IRCollectionSwap,
 				ir.IRMemoryRawAllocateV1, ir.IRMemoryRawBorrowV1, ir.IRMemorySliceU8BorrowV1,
 				ir.IRMemoryRawFreeV1, ir.IRReleaseAllocation, ir.IRDropOwned, ir.IRCtxSwitch,
 				ir.IRRegionEnter, ir.IRRegionReset, ir.IRRegionMakeSliceU8, ir.IRRegionMakeSliceU16,

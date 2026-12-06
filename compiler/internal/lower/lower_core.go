@@ -172,6 +172,7 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRCollectionLoadV1, cost: 1},
 	{kind: ir.IRCollectionTakeV1, cost: 1},
 	{kind: ir.IRCollectionPutV1, cost: 1},
+	{kind: ir.IRCollectionSwap, cost: 1},
 	{kind: ir.IRIslandNew, cost: 1},
 	{kind: ir.IRIslandMakeSliceU8, cost: 1},
 	{kind: ir.IRIslandMakeSliceU16, cost: 1},
