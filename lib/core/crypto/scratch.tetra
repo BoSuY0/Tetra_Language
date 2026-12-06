@@ -22,3 +22,31 @@ pub func clear(address: *mut u8, count: Int) -> void:
             let byte = address.offset(i as isize)
             byte.write(0u8)
             i = i + 1
+
+// Copy count readable bytes to a separate writable span.
+pub func copy(output: *mut u8, input: *const u8, count: Int) -> void:
+    unsafe:
+        var i: Int = 0
+        while i < count:
+            let offset = i as isize
+            __method.write(output.offset(offset), __method.read(input.offset(offset)))
+            i = i + 1
+
+// The buffers are separate or input and output start at the same address.
+pub func xor_stream(input: *const u8, output: *mut u8, stream: *const u8, count: Int) -> void:
+    unsafe:
+        let source = input as *const u64
+        let target = output as *mut u64
+        let key = stream as *const u64
+        var word: Int = 0
+        while word < count / 8:
+            let index = word as isize
+            let encrypted = __method.read(source.offset(index)) ^ __method.read(key.offset(index))
+            __method.write(target.offset(index), encrypted)
+            word = word + 1
+        var byte = word * 8
+        while byte < count:
+            let at = byte as isize
+            let low = __method.read(input.offset(at)) ^ __method.read(stream.offset(at))
+            __method.write(output.offset(at), low)
+            byte = byte + 1

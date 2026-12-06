@@ -1,0 +1,126 @@
+// AES-256-GCM with full tags and 96-bit nonces (NIST SP 800-38D).
+module lib.core.crypto.aes256_gcm
+
+import lib.core.crypto.aead as aead
+import lib.core.crypto.aes256 as aes
+import lib.core.crypto.ghash as ghash
+import lib.core.crypto.scratch as scratch
+import lib.core.wire as wire
+
+struct State:
+    hash: ghash.State
+    tag_mask: ghash.Word
+
+pub const WORK_BYTES: Int = 304
+const COUNTER: Int = 240
+const STREAM: Int = 256
+const TAIL: Int = 272
+const TAG: Int = 288
+
+func set_counter(block: *mut u8, number: u32) -> void:
+    unsafe:
+        let low = block.offset(12isize) as *mut u32
+        low.write(bswap32(number))
+
+func initialize(params: aead.Parameters, work: *mut u8) -> State:
+    unsafe:
+        let block = work.offset(COUNTER as isize)
+        let stream = work.offset(STREAM as isize)
+        let schedule = work as *const u8
+        aes.expand(params.key.data, work)
+        scratch.clear(block, aes.BLOCK_BYTES)
+        aes.encrypt(schedule, block as *const u8, stream)
+        let hash = ghash.initial(ghash.load(stream as *const u8))
+        scratch.copy(block, params.nonce.data, aead.NONCE_BYTES)
+        set_counter(block, 1u32)
+        aes.encrypt(schedule, block as *const u8, stream)
+        return State(hash: hash, tag_mask: ghash.load(stream as *const u8))
+
+func crypt(input: wire.View, output: *mut u8, work: *mut u8) -> void:
+    unsafe:
+        let block = work.offset(COUNTER as isize)
+        let stream = work.offset(STREAM as isize)
+        let schedule = work as *const u8
+        let state = block as *const u8
+        let keys = stream as *const u8
+        var offset: Int = 0
+        var counter: u32 = 2u32
+        // A length bounded by Int uses fewer than 2^28 counter blocks.
+        while offset < input.len:
+            set_counter(block, counter)
+            aes.encrypt(schedule, state, stream)
+            var count = input.len - offset
+            if count > aes.BLOCK_BYTES:
+                count = aes.BLOCK_BYTES
+            let at = offset as isize
+            scratch.xor_stream(input.data.offset(at), output.offset(at), keys, count)
+            counter = counter + 1u32
+            offset = offset + count
+
+func authenticate(
+    state: inout State,
+    aad: wire.View,
+    cipher: wire.View,
+    work: *mut u8,
+    tag: *mut u8
+) -> void:
+    unsafe:
+        let tail = work.offset(TAIL as isize)
+        ghash.absorb_padded(state.hash, aad, tail)
+        ghash.absorb_padded(state.hash, cipher, tail)
+        let hash = ghash.finish(state.hash, aad.len, cipher.len)
+        let high = state.tag_mask.high ^ hash.high
+        let low = state.tag_mask.low ^ hash.low
+        ghash.store(tag, ghash.Word(high: high, low: low))
+
+// Append the tag to the ciphertext. Never reuse a nonce with the same key.
+pub func seal(
+    params: aead.Parameters,
+    plaintext: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    workspace: inout wire.Buffer
+) -> Bool:
+    if plaintext.len < 0 || plaintext.len > aead.MAX_MESSAGE_BYTES:
+        return false
+    let length = plaintext.len + aead.TAG_BYTES
+    let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+    let out = wire.write_ptr(output, at, length)
+    if !aead.valid(params, plaintext, out, length, work, WORK_BYTES):
+        return false
+    defer:
+        scratch.clear(work, WORK_BYTES)
+    unsafe:
+        var state = initialize(params, work)
+        crypt(plaintext, out, work)
+        let cipher = wire.View(data: out as *const u8, len: plaintext.len)
+        authenticate(state, params.aad, cipher, work, out.offset(plaintext.len as isize))
+    return true
+
+// Authenticate before writing any output. The input includes the full tag.
+pub func open(
+    params: aead.Parameters,
+    input: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    workspace: inout wire.Buffer
+) -> Bool:
+    if input.len < aead.TAG_BYTES:
+        return false
+    let length = input.len - aead.TAG_BYTES
+    let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+    let out = wire.write_ptr(output, at, length)
+    if !aead.valid(params, input, out, length, work, WORK_BYTES):
+        return false
+    defer:
+        scratch.clear(work, WORK_BYTES)
+    unsafe:
+        var state = initialize(params, work)
+        let tag = work.offset(TAG as isize)
+        let received = input.data.offset(length as isize)
+        let cipher = wire.View(data: input.data, len: length)
+        authenticate(state, params.aad, cipher, work, tag)
+        if !aead.equal_tag(received, tag as *const u8):
+            return false
+        crypt(cipher, out, work)
+    return true

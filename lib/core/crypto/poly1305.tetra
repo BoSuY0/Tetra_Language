@@ -84,11 +84,7 @@ pub func absorb_padded(state: inout State, data: wire.View, tail: *mut u8) -> vo
         if remaining == 0:
             return
         scratch.clear(tail, 16)
-        var i: Int = 0
-        while i < remaining:
-            let dest = tail.offset(i as isize)
-            dest.write(__method.read(data.data.offset((offset + i) as isize)))
-            i = i + 1
+        scratch.copy(tail, data.data.offset(offset as isize), remaining)
         block(state, tail as *const u8)
 
 func write_tag(state: borrow State, output: *mut u8) -> void:

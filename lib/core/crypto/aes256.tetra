@@ -1,0 +1,116 @@
+// AES-256 encryption (FIPS 197). Byte lanes run in parallel without table lookups.
+module lib.core.crypto.aes256
+
+pub const SCHEDULE_BYTES: Int = 240
+pub const BLOCK_BYTES: Int = 16
+
+func double_lanes(value: u64) -> u64:
+    let high = value >> 7 & 0x101010101010101u64
+    return (value & 0x7f7f7f7f7f7f7f7fu64) << 1 ^ high * 0x1bu64
+
+func multiply(a: u64, b: u64) -> u64:
+    var x = a
+    var y = b
+    var output: u64 = 0u64
+    var bit: Int = 0
+    while bit < 8:
+        let mask = (y & 0x101010101010101u64) * 0xffu64
+        output = output ^ x & mask
+        x = double_lanes(x)
+        y = y >> 1
+        bit = bit + 1
+    return output
+
+func square(x: u64) -> u64:
+    // Square in GF(2^8) with the polynomial x^8 + x^4 + x^3 + x + 1.
+    // Each term is the square of one bit position in all eight byte lanes.
+    let m = 0x101010101010101u64
+    return x & m ^
+        (x >> 1 & m) * 4u64 ^
+        (x >> 2 & m) * 16u64 ^
+        (x >> 3 & m) * 64u64 ^
+        (x >> 4 & m) * 0x1bu64 ^
+        (x >> 5 & m) * 0x6cu64 ^
+        (x >> 6 & m) * 0xabu64 ^
+        (x >> 7 & m) * 0x9au64
+
+func rotate_lanes(value: u64, bits: Int) -> u64:
+    let lanes = 0x101010101010101u64
+    let lower = (1u64 << bits) - 1u64
+    let low_mask = lower * lanes
+    let high_mask = (0xffu64 ^ lower) * lanes
+    return value << bits & high_mask | value >> 8 - bits & low_mask
+
+func substitute(x: u64) -> u64:
+    // Invert each lane by raising it to power 254. A zero lane stays zero.
+    let p2 = square(x)
+    let p3 = multiply(p2, x)
+    let p12 = square(square(p3))
+    let p15 = multiply(p12, p3)
+    let p240 = square(square(square(square(p15))))
+    let inverse = multiply(multiply(p240, p12), p2)
+    let first = inverse ^ rotate_lanes(inverse, 1) ^ rotate_lanes(inverse, 2)
+    let second = rotate_lanes(inverse, 3) ^ rotate_lanes(inverse, 4)
+    return first ^ second ^ 0x6363636363636363u64
+
+func column(a: u32, b: u32, c: u32, d: u32) -> u64:
+    return (a & 0xffu32 | b & 0xff00u32 | c & 0xff0000u32 | d & 0xff000000u32) as u64
+
+func rotate_column(x: u64) -> u64:
+    return x >> 8 & 0xffffff00ffffffu64 | (x & 0xff000000ffu64) << 24
+
+func mix_columns(x: u64) -> u64:
+    let next = rotate_column(x)
+    let third = rotate_column(next)
+    let last = rotate_column(third)
+    return next ^ third ^ last ^ double_lanes(x ^ next)
+
+// Expand a 32-byte key into SCHEDULE_BYTES writable bytes. The buffers are separate.
+pub func expand(key: *const u8, schedule: *mut u8) -> void:
+    unsafe:
+        let key_words = key as *const u32
+        let words = schedule as *mut u32
+        var i: Int = 0
+        while i < 8:
+            let value = __method.read(key_words.offset(i as isize))
+            __method.write(words.offset(i as isize), value)
+            i = i + 1
+        var rcon: u32 = 1u32
+        while i < 60:
+            var previous = __method.read(words.offset((i - 1) as isize))
+            if i % 8 == 0:
+                let rotated = previous >> 8 | previous << 24
+                previous = substitute(rotated as u64) as u32 ^ rcon
+                rcon = double_lanes(rcon as u64) as u32
+            else if i % 8 == 4:
+                previous = substitute(previous as u64) as u32
+            let older = __method.read(words.offset((i - 8) as isize))
+            __method.write(words.offset(i as isize), older ^ previous)
+            i = i + 1
+
+// Encrypt one 16-byte block with the expanded schedule. The block may be in place.
+pub func encrypt(schedule: *const u8, input: *const u8, output: *mut u8) -> void:
+    unsafe:
+        let round_keys = schedule as *const u64
+        let source = input as *const u64
+        var low = source.read() ^ round_keys.read()
+        var high = __method.read(source.offset(1isize)) ^ __method.read(round_keys.offset(1isize))
+        var round: Int = 1
+        while round <= 14:
+            let s0 = substitute(low)
+            let s1 = substitute(high)
+            let a = s0 as u32
+            let b = (s0 >> 32) as u32
+            let c = s1 as u32
+            let d = (s1 >> 32) as u32
+            low = column(a, b, c, d) | column(b, c, d, a) << 32
+            high = column(c, d, a, b) | column(d, a, b, c) << 32
+            if round < 14:
+                low = mix_columns(low)
+                high = mix_columns(high)
+            low = low ^ __method.read(round_keys.offset((2 * round) as isize))
+            high = high ^ __method.read(round_keys.offset((2 * round + 1) as isize))
+            round = round + 1
+        let target = output as *mut u64
+        target.write(low)
+        __method.write(target.offset(1isize), high)

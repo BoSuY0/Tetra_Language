@@ -1,0 +1,65 @@
+// GHASH for GCM. Field operations use a fixed sequence with no lookup tables.
+module lib.core.crypto.ghash
+
+import lib.core.crypto.scratch as scratch
+import lib.core.wire as wire
+
+pub struct Word:
+    pub high: u64
+    pub low: u64
+
+pub struct State:
+    key: Word
+    value: Word
+
+pub func load(input: *const u8) -> Word:
+    unsafe:
+        let words = input as *const u64
+        return Word(high: bswap64(words.read()), low: bswap64(__method.read(words.offset(1isize))))
+
+pub func store(output: *mut u8, word: Word) -> void:
+    unsafe:
+        let words = output as *mut u64
+        words.write(bswap64(word.high))
+        __method.write(words.offset(1isize), bswap64(word.low))
+
+pub func initial(key: Word) -> State:
+    return State(key: key, value: Word(high: 0u64, low: 0u64))
+
+func block(state: inout State, input: Word) -> void:
+    var x_high = state.value.high ^ input.high
+    var x_low = state.value.low ^ input.low
+    var v_high = state.key.high
+    var v_low = state.key.low
+    var high: u64 = 0u64
+    var low: u64 = 0u64
+    var bit: Int = 0
+    while bit < 128:
+        let use_word = 0u64 - (x_high >> 63)
+        high = high ^ v_high & use_word
+        low = low ^ v_low & use_word
+        x_high = x_high << 1 | x_low >> 63
+        x_low = x_low << 1
+        let reduction = 0u64 - (v_low & 1u64)
+        v_low = v_low >> 1 | v_high << 63
+        v_high = v_high >> 1 ^ 0xe100000000000000u64 & reduction
+        bit = bit + 1
+    state.value = Word(high: high, low: low)
+
+// Each associated-data or ciphertext field is padded independently.
+pub func absorb_padded(state: inout State, data: wire.View, tail: *mut u8) -> void:
+    unsafe:
+        var offset: Int = 0
+        while data.len - offset >= 16:
+            block(state, load(data.data.offset(offset as isize)))
+            offset = offset + 16
+        let remaining = data.len - offset
+        if remaining > 0:
+            scratch.clear(tail, 16)
+            scratch.copy(tail, data.data.offset(offset as isize), remaining)
+            block(state, load(tail as *const u8))
+
+pub func finish(state: inout State, aad_len: Int, cipher_len: Int) -> Word:
+    let lengths = Word(high: aad_len as u64 << 3, low: cipher_len as u64 << 3)
+    block(state, lengths)
+    return state.value

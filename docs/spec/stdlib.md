@@ -1726,11 +1726,12 @@ operations. Use an empty salt when no salt is available. Expand accepts the
 32-byte key from extract and derives up to 8160 bytes. Use distinct info values
 when you derive keys for different uses.
 
-`lib.core.crypto.chacha20_poly1305` seals and opens messages with a 32-byte key
-and a 12-byte nonce. Never reuse a nonce with the same key. Seal appends a
-16-byte tag. Open checks the tag and all associated data before writing any
-plaintext. Exact in-place input and output are permitted. Keep the key, nonce,
-associated data, and scratch buffer outside the output.
+`lib.core.crypto.chacha20_poly1305` and `lib.core.crypto.aes256_gcm` seal and open
+messages with a 32-byte key and a 12-byte nonce. Never reuse a nonce with the
+same key. Seal appends a 16-byte tag. Open checks the tag and all associated
+data before writing any plaintext. Exact in-place input and output are
+permitted. Keep the key, nonce, associated data, and scratch buffer outside the
+output.
 
 ## `lib.core.json`
 

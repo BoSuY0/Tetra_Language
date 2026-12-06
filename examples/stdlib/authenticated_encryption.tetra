@@ -1,12 +1,13 @@
 // Exercise authenticated encryption with caller-provided key, nonce, and message.
-module examples.stdlib.chacha20_poly1305
+module examples.stdlib.authenticated_encryption
 
 import lib.core.crypto.aead as aead
+import lib.core.crypto.aes256_gcm as gcm
 import lib.core.crypto.chacha20_poly1305 as chacha
 import lib.core.wire as wire
 import lib.sys.linux as linux
 
-const HEADER: Int = 48
+const HEADER: Int = 49
 const LIMIT: Int = 4096
 
 func read_frame(data: inout wire.Buffer) -> Int
@@ -59,12 +60,30 @@ uses io:
         offset = offset + result as Int
     return true
 
+func transform(
+    aes: Bool,
+    opening: Bool,
+    params: aead.Parameters,
+    input: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    workspace: inout wire.Buffer
+) -> Bool:
+    if aes && opening:
+        return gcm.open(params, input, output, at, workspace)
+    if aes:
+        return gcm.seal(params, input, output, at, workspace)
+    if opening:
+        return chacha.open(params, input, output, at, workspace)
+    return chacha.seal(params, input, output, at, workspace)
+
 func verify(
     data: borrow wire.Buffer,
     at: Int,
     length: Int,
     params: aead.Parameters,
-    workspace: inout wire.Buffer
+    workspace: inout wire.Buffer,
+    aes: Bool
 ) -> Int
 uses io:
     let boxed_len = length + aead.TAG_BYTES
@@ -76,41 +95,41 @@ uses io:
     if box.status != 0 || restored.status != 0:
         return 1
     let plaintext = wire.view(data, at, length)
-    if !chacha.seal(params, plaintext, box, 0, workspace):
+    if !transform(aes, false, params, plaintext, box, 0, workspace):
         return 2
-    if !emit(box, boxed_len) || !all_bytes(workspace, chacha.WORK_BYTES, 0):
+    if !emit(box, boxed_len) || !all_bytes(workspace, wire.capacity(workspace), 0):
         return 3
     let boxed = wire.view(box, 0, boxed_len)
-    if !chacha.open(params, boxed, restored, 0, workspace):
+    if !transform(aes, true, params, boxed, restored, 0, workspace):
         return 4
     if !equal(data, at, restored, length):
         return 5
     fill(restored, length + 1, 0xa5u8)
     let last = wire.byte_at(box, boxed_len - 1)
     wire.put_byte(box, boxed_len - 1, (last ^ 1) as u8)
-    if chacha.open(params, boxed, restored, 0, workspace):
+    if transform(aes, true, params, boxed, restored, 0, workspace):
         return 6
-    if !all_bytes(restored, length + 1, 0xa5) || !all_bytes(workspace, chacha.WORK_BYTES, 0):
+    if !all_bytes(restored, length + 1, 0xa5) || !all_bytes(workspace, wire.capacity(workspace), 0):
         return 7
     wire.put_byte(box, boxed_len - 1, last as u8)
     if length > 0:
         let first = wire.byte_at(box, 0)
         wire.put_byte(box, 0, (first ^ 1) as u8)
-        if chacha.open(params, boxed, restored, 0, workspace):
+        if transform(aes, true, params, boxed, restored, 0, workspace):
             return 15
         wire.put_byte(box, 0, first as u8)
     if params.aad.len > 0:
         var altered = params
         altered.aad.len = altered.aad.len - 1
-        if chacha.open(altered, boxed, restored, 0, workspace):
+        if transform(aes, true, altered, boxed, restored, 0, workspace):
             return 16
     if !all_bytes(restored, length + 1, 0xa5):
         return 17
-    if length > 0 && chacha.open(params, boxed, box, 1, workspace):
+    if length > 0 && transform(aes, true, params, boxed, box, 1, workspace):
         return 8
-    if !chacha.open(params, boxed, box, 0, workspace) || !equal(data, at, box, length):
+    if !transform(aes, true, params, boxed, box, 0, workspace) || !equal(data, at, box, length):
         return 9
-    if !chacha.seal(params, wire.view(box, 0, length), box, 0, workspace):
+    if !transform(aes, false, params, wire.view(box, 0, length), box, 0, workspace):
         return 10
     if wire.byte_at(box, boxed_len - 1) != last:
         return 11
@@ -119,7 +138,7 @@ uses io:
 func main() -> Int
 uses io:
     var input = wire.allocate(LIMIT)
-    var workspace = wire.allocate(chacha.WORK_BYTES)
+    var workspace = wire.allocate(gcm.WORK_BYTES)
     defer:
         wire.close(input)
         wire.close(workspace)
@@ -137,4 +156,5 @@ uses io:
         nonce: wire.view(input, aead.KEY_BYTES, aead.NONCE_BYTES),
         aad: wire.view(input, HEADER, aad_len),
     )
-    return verify(input, HEADER + aad_len, msg_len, params, workspace)
+    let offset = HEADER + aad_len
+    return verify(input, offset, msg_len, params, workspace, wire.byte_at(input, 48) == 97)
