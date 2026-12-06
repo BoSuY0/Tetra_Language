@@ -247,6 +247,9 @@ func TestLoopCurrentOwnerNativeSourceObjectsV1Mutations(t *testing.T) {
 		{"build-tag", func(r *tx) func() {
 			return setForTestV1(&r.plan.BuildTag, r.plan.BuildTag+"changed")
 		}},
+		{"cache-tag", func(r *tx) func() {
+			return setForTestV1(&r.plan.ObjectCacheTag, r.plan.ObjectCacheTag+"changed")
+		}},
 		{"compiled-as-objectless", func(r *tx) func() {
 			return setMapEntryForTestV1(r.plan.ObjectlessModules, r.plan.Modules[0], true)
 		}},

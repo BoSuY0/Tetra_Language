@@ -2485,7 +2485,7 @@ func planNativeModuleBuildWithReuseCore(
 	if err != nil {
 		return moduleBuildPlan{}, nil, err
 	}
-	buildTag = releaseReachabilityCacheTag(buildTag, releaseReachable)
+	objectCacheTag := releaseReachabilityCacheTag(buildTag, releaseReachable)
 	objectsByModule := make(map[string]*Object, len(modules))
 	memoryPlanDigests := map[string]string{}
 	memoryLoweringDigests := map[string]string{}
@@ -2567,7 +2567,7 @@ func planNativeModuleBuildWithReuseCore(
 			obj, hit, err := cache.LoadCachedObjectForCodegenVariant(
 				world.Root,
 				target,
-				buildTag,
+				objectCacheTag,
 				module,
 				srcHash,
 				depHash,
@@ -2598,6 +2598,7 @@ func planNativeModuleBuildWithReuseCore(
 		MemoryLoweringDigests:     memoryLoweringDigests,
 		ObjectRequirementProfiles: objectRequirementProfiles,
 		BuildTag:                  buildTag,
+		ObjectCacheTag:            objectCacheTag,
 		TargetTriple:              selection.TargetTriple(),
 		CodegenCacheVariant:       selection.CacheVariant(),
 		ObjectsByModule:           objectsByModule,
@@ -3025,7 +3026,7 @@ func compileNativeModulePlanWithCodegenSelectionCore(
 				if err := cache.StoreCachedObjectForCodegenVariant(
 					world.Root,
 					native.triple,
-					plan.BuildTag,
+					plan.ObjectCacheTag,
 					selection.CacheVariant(),
 					obj,
 				); err != nil {

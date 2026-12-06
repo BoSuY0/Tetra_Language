@@ -29,6 +29,7 @@ type ModuleBuildPlan struct {
 	MemoryLoweringDigests     map[string]string
 	ObjectRequirementProfiles map[string]tobj.ObjectRequirementProfileV1
 	BuildTag                  string
+	ObjectCacheTag            string
 	TargetTriple              string
 	CodegenCacheVariant       cache.CodegenCacheVariant
 	ObjectsByModule           map[string]*tobj.Object

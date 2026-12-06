@@ -132,7 +132,7 @@ func (p *memoryDefaultPublicationV10) retainCache(
 			return fmt.Errorf("compiler: successful candidate cache object is absent: %s", module)
 		}
 		p.cache = append(p.cache, memoryDefaultCacheWriteV10{
-			root, target, plan.BuildTag, selection.CacheVariant(), object,
+			root, target, plan.ObjectCacheTag, selection.CacheVariant(), object,
 		})
 	}
 	return nil

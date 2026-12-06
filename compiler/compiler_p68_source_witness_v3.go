@@ -150,6 +150,9 @@ func prepareCheckedSourceCoreV1(
 	if err != nil {
 		return nil, err
 	}
+	if plan.ObjectCacheTag != releaseReachabilityCacheTag(buildTag, reachable) {
+		return nil, fmt.Errorf("P68 object cache tag changed")
+	}
 	jobByModule := make(map[string]moduleBuildJob, len(plan.ToCompile))
 	knownModules := make(map[string]bool, len(modules))
 	for _, moduleName := range modules {
