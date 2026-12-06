@@ -25,3 +25,16 @@
 - For a focused change in a slow package, run one `go test -run '<regex>' -count=1` call that covers the tests you added or changed and the tests that reach what you touched. Find them with `rg` over that package's test files for the functions, flags, and diagnostics in your diff. Leave whole runs of these packages to the canonical Go gate.
 - The two whole-file Unicode conformance tests in `compiler/tests/semantics` (`...BidiCharacterExhaustiveRuntime`, `...LineBreakExhaustiveRuntime`) run only with `TETRA_SURFACE2_EXHAUSTIVE_UNICODE=1`; the range tests beside them are the default sample. Run the whole-file tests before a release, or after a change to Unicode text segmentation.
 - Run a repeat or stress check as one `-count=N` call with N of 20 or less. Do not rerun a test in a shell loop to chase a flake; report the failing output.
+
+## Execution efficiency
+
+- Keep lines within the 100-character style limit on first write and run `gofmt` before commits.
+- Batch routine shell steps (`gofmt`, style checks, focused tests, `git add`/`commit`) into one
+  command instead of separate turns. Rebuild `./tetra` (`scripts/dev/bootstrap.sh`) only when
+  compiler or CLI Go sources changed since the last build.
+- Run `bash scripts/ci/preflight-fast.sh` before any full canonical gate (`scripts/ci/test.sh`,
+  `test-all.sh`) so formatting, style, and fast contract checks fail in seconds. Refresh indexes
+  (`scripts/tools/knowledge_graph.sh`) once after edits stabilize and commit before the final gate.
+- Do not poll long-running gates every minute; wait in 3-5 minute intervals or until completion.
+- Never run concurrent agents in the same checkout. Use a separate `git worktree` from the start
+  for parallel work, and run tasks touching overlapping core packages sequentially.

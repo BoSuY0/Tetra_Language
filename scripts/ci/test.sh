@@ -12,6 +12,10 @@ cd "$repo_root"
 # version, and downloads it once when the module cache lacks it. The formatting
 # gate uses gofmt from that same distribution.
 export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
+# In git worktrees (.git is a file), Go VCS stamping can fail with exit status 128.
+if [[ -f "$repo_root/.git" && " ${GOFLAGS:-} " != *" -buildvcs="* ]]; then
+  export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-buildvcs=false"
+fi
 # Match the exact file modes expected by packaging tests.
 umask 022
 
