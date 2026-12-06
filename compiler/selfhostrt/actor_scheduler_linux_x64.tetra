@@ -32,6 +32,9 @@ const SYS_MPROTECT: i32 = 10
 const SYS_MUNMAP: i32 = 11
 const SYS_RT_SIGPROCMASK: i32 = 14
 const SYS_FCNTL: i32 = 72
+const SYS_GETSOCKOPT: i32 = 55
+const SYS_GETEUID: i32 = 107
+const SYS_GETPPID: i32 = 110
 const SYS_FUTEX: i32 = 202
 const SYS_SCHED_GETAFFINITY: i32 = 204
 const SYS_CLOCK_GETTIME: i32 = 228
@@ -73,11 +76,44 @@ const INTERRUPT_MASK: i32 = 0x4002
 const EPOLL_CONTROL: i32 = 1
 const EPOLL_TIMER: i32 = 2
 const EPOLL_SIGNAL: i32 = 3
+const EPOLL_NODE: i32 = 4
 const EPOLL_ADD: i32 = 1
 const EPOLL_DELETE: i32 = 2
+const EPOLL_MODIFY: i32 = 3
 const EPOLL_ONESHOT: i32 = 0x40000000
 const FD_GET_FLAGS: i32 = 3
 const FD_DUP_CLOEXEC: i32 = 1030
+const FD_SET_FLAGS: i32 = 4
+const FD_SET_DESCRIPTOR_FLAGS: i32 = 2
+const ACTOR_NODE_FD: i32 = 3
+const ACTOR_NET_FD_OFFSET: i32 = 116
+const ACTOR_NODE_ID_OFFSET: i32 = 120
+const ACTOR_NET_STATUS_OFFSET: i32 = 124
+const NODE_EPOCH_OFFSET: i32 = 2304
+const NODE_EPOCH_MASK: i32 = 65535
+const NODE_LEFT: i32 = 65536
+const NODE_GENERATION_OFFSET: i32 = 1792
+const REMOTE_ACTOR_REF: i32 = 0x18000000
+const NODE_FRAME_BYTES: i32 = 60
+const NODE_FRAME_MAGIC: i32 = 0x52444154
+const MAX_NODE: i32 = 127
+const SOL_SOCKET: i32 = 1
+const SO_TYPE: i32 = 3
+const SO_PEERCRED: i32 = 17
+const SO_DOMAIN: i32 = 39
+const SYS_SENDTO: i32 = 44
+const SEND_NO_SIGNAL: i32 = 0x4000
+// The reactor's clone arguments are dead before the first actor turn.
+const NODE_SEQUENCE: i32 = 40
+const NODE_REQUEST_SEQ: i32 = 44
+const NODE_REQUEST_OWNER: i32 = 48
+const NODE_REQUEST_TARGET: i32 = 52
+const NODE_REQUEST_RESULT: i32 = 56
+const NODE_REQUEST_READY: i32 = 64
+const NODE_ENTRY_COUNT: i32 = 68
+const NODE_ENTRY_LIST: i32 = 72
+const NODE_MAX_ENTRIES: i32 = 14
+const WAIT_REMOTE_SPAWN: i32 = 7
 const REQUEST_TIMER: i32 = 1
 const REQUEST_STOP: i32 = 2
 const WORKER_SCHEDULER_OFFSET: i32 = 8
@@ -363,6 +399,450 @@ uses io:
     if call_linux(SYS_MUNMAP, address, bytes as usize, 0usize, 0usize) < 0i64:
         exit_process(70)
 
+func node_socket_option(storage: *mut u8, option: i32, bytes: i32) -> i64
+uses io, link:
+    var status = -1i64
+    write_field(storage, 16, bytes)
+    unsafe:
+        let length = storage.offset(16isize)
+        asm(
+            "syscall",
+            in("rax", SYS_GETSOCKOPT as i64),
+            in("rdi", ACTOR_NODE_FD as usize),
+            in("rsi", SOL_SOCKET as usize),
+            in("rdx", option as usize),
+            in("r10", storage as usize),
+            in("r8", length as usize),
+            lateout("rax", status),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )
+    if read_field(storage, 16) != bytes:
+        return -1i64
+    return status
+
+func verified_node_epoch(storage: *mut u8, node: i32) -> i32
+uses io, link:
+    if node_socket_option(storage, SO_TYPE, 4) != 0i64 || read_field(storage, 0) != 5:
+        return 0
+    if node_socket_option(storage, SO_DOMAIN, 4) != 0i64 || read_field(storage, 0) != 1:
+        return 0
+    if node_socket_option(storage, SO_PEERCRED, 12) != 0i64:
+        return 0
+    let pid = call_linux(SYS_GETPPID, 0usize, 0usize, 0usize, 0usize)
+    let uid = call_linux(SYS_GETEUID, 0usize, 0usize, 0usize, 0usize)
+    let peer_uid = read_field(storage, 4) as u32 as i64
+    if pid <= 0i64 || read_field(storage, 0) as i64 != pid || peer_uid != uid:
+        return 0
+    let fd = ACTOR_NODE_FD as usize
+    let flags = call_linux(SYS_FCNTL, fd, FD_GET_FLAGS as usize, 0usize, 0usize)
+    if flags < 0i64:
+        return 0
+    let new_flags = (flags as i32 | FD_NONBLOCK) as usize
+    if call_linux(SYS_FCNTL, fd, FD_SET_FLAGS as usize, new_flags, 0usize) < 0i64:
+        return 0
+    if call_linux(SYS_FCNTL, fd, FD_SET_DESCRIPTOR_FLAGS as usize, 1usize, 0usize) < 0i64:
+        return 0
+    unsafe:
+        // Request one more byte so an oversized packet cannot look valid.
+        let capacity = (NODE_FRAME_BYTES + 1) as usize
+        let bytes = call_linux(SYS_READ, fd, storage as usize, capacity, 0usize)
+        if bytes != NODE_FRAME_BYTES as i64:
+            return 0
+    return node_welcome_epoch(storage, node)
+
+func node_welcome_epoch(storage: *mut u8, node: i32) -> i32
+uses link:
+    if read_field(storage, 0) != NODE_FRAME_MAGIC || read_field(storage, 4) != 0x20001:
+        return 0
+    if read_field(storage, 8) != node | node << 16 || read_field(storage, 12) != 1:
+        return 0
+    if read_field(storage, 16) != 0x10000 || read_field(storage, 24) != 0:
+        return 0
+    let epoch = read_field(storage, 28)
+    if epoch < 1 || epoch > 65535:
+        return 0
+    return epoch
+
+@export("__tetra_actor_adopt_node")
+func adopt_actor_node(scheduler: *mut u8, node: i32) -> i32
+uses io, link:
+    if node < 1 || node > MAX_NODE || read_field(scheduler, ACTOR_NET_FD_OFFSET) != 0:
+        return -1
+    if read_field(scheduler, CLOCK_MODE_OFFSET) != CLOCK_MODE_MONOTONIC:
+        return -1
+    if read_field(scheduler, POOL_CONFIG_OFFSET) == 0:
+        return -1
+    let mapping = map_future_frame(GUARD_BYTES)
+    if mapping < 0i64:
+        return -1
+    var epoch = 0
+    unsafe:
+        epoch = verified_node_epoch(mapping as *mut u8, node)
+    unmap_future_frame(mapping as usize, GUARD_BYTES)
+    if epoch == 0:
+        return -1
+    unsafe:
+        let clock = scheduler.offset(CLOCK_STATE_OFFSET as isize)
+        if arm_node_watch(clock, EPOLL_ADD) < 0:
+            return -1
+        var offset = CLONE_ARGS_OFFSET
+        while offset < WORKER_SCRATCH_OFFSET:
+            write_field(clock, offset, 0)
+            offset = offset + 4
+    write_field(scheduler, ACTOR_NET_FD_OFFSET, ACTOR_NODE_FD)
+    write_field(scheduler, ACTOR_NODE_ID_OFFSET, node)
+    write_field(scheduler, ACTOR_NET_STATUS_OFFSET, 0)
+    write_field(scheduler, ACTOR_NET_RELAY_OFFSET, 1)
+    write_field(scheduler, NODE_EPOCH_OFFSET + node * 4, epoch)
+    return 0
+
+@export("__tetra_actor_resume_node")
+func resume_actor_node(scheduler: *mut u8, packet: *mut u8) -> i32
+uses link:
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) != 1:
+        return 0
+    let node = read_field(scheduler, ACTOR_NODE_ID_OFFSET)
+    if node < 1 || node > MAX_NODE:
+        return 0
+    let epoch = node_welcome_epoch(packet, node)
+    if epoch <= read_field(scheduler, NODE_EPOCH_OFFSET + node * 4):
+        return 0
+    var peer = 1
+    while peer <= MAX_NODE:
+        write_field(scheduler, NODE_EPOCH_OFFSET + peer * 4, 0)
+        peer = peer + 1
+    write_field(scheduler, NODE_EPOCH_OFFSET + node * 4, epoch)
+    write_field(scheduler, ACTOR_NET_STATUS_OFFSET, 0)
+    return 1
+
+func accept_node_epoch(scheduler: *mut u8, source: i32, epoch: i32, departed: bool) -> bool
+uses link:
+    let offset = NODE_EPOCH_OFFSET + source * 4
+    let known = read_field(scheduler, offset)
+    let previous = known & NODE_EPOCH_MASK
+    if epoch < previous || epoch == previous && known & NODE_LEFT != 0:
+        return false
+    var state = epoch
+    if departed:
+        state = state | NODE_LEFT
+    write_field(scheduler, offset, state)
+    return true
+
+@export("__tetra_actor_node_membership")
+func update_node_membership(scheduler: *mut u8, packet: *mut u8) -> i32
+uses link:
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) == 0:
+        return 0
+    let ids = read_field(packet, 8) as u32
+    let source = (ids & 0xffffu32) as i32
+    let node = read_field(scheduler, ACTOR_NODE_ID_OFFSET)
+    if (ids >> 16) as i32 != node || source == node || source < 1 || source > MAX_NODE:
+        return 0
+    if read_field(packet, 16) != 1 << 16 || read_field(packet, 24) != 0:
+        return 0
+    let epoch = read_field(packet, 28)
+    if epoch < 1 || epoch > NODE_EPOCH_MASK:
+        return 0
+    let departed = read_field(packet, 4) == 0xb0001
+    if accept_node_epoch(scheduler, source, epoch, departed):
+        return 1
+    return 0
+
+@export("__tetra_actor_node_delivery_failed")
+func node_delivery_failed(scheduler: *mut u8, packet: *mut u8) -> i32
+uses io, link:
+    let source = read_field(packet, 8) & 0xffff
+    if source == read_field(scheduler, ACTOR_NODE_ID_OFFSET):
+        write_field(scheduler, ACTOR_NET_STATUS_OFFSET, 1)
+        return 1
+    if read_field(packet, 20) == 3:
+        return receive_node_spawn_reply(scheduler, packet)
+    return 1
+
+@export("__tetra_actor_decode_node_sender")
+func decode_node_sender(scheduler: *mut u8, packet: *mut u8) -> u64
+uses link:
+    let source = read_field(packet, 8) & 0xffff
+    let target = read_field(packet, 16) & 0xffff
+    if source < 1 || source > MAX_NODE || target >= read_field(scheduler, ACTOR_COUNT_OFFSET):
+        return 0u64
+    let row = actor_row(read_address(scheduler, 0), target)
+    let status = read_field(row, STATUS_OFFSET)
+    if status == STATUS_DONE || status == STATUS_STOPPING || status == STATUS_RECLAIMABLE:
+        return 0u64
+    let offset = NODE_EPOCH_OFFSET + source * 4
+    let known = read_field(scheduler, offset)
+    var epoch = known
+    var id = 1u32
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) != 0:
+        let identity = read_field(packet, 24) as u32
+        if (identity & 0xffffu32) as i32 != read_field(row, GENERATION_OFFSET):
+            return 0u64
+        epoch = (identity >> 16) as i32
+        id = read_field(packet, 12) as u32
+        if epoch == 0 || (id >> 16) as i32 > MAX_NODE || id & 0xffffu32 == 0u32:
+            return 0u64
+        if !accept_node_epoch(scheduler, source, epoch, false):
+            return 0u64
+    else:
+        if epoch == 0:
+            epoch = 1
+        write_field(scheduler, offset, epoch)
+        write_field(scheduler, NODE_GENERATION_OFFSET, 1)
+    let high = REMOTE_ACTOR_REF | source << 16 | epoch
+    return high as u64 << 32 | id as u64
+
+func send_node_packet(packet: *mut u8) -> bool
+uses io:
+    var sent = -1i64
+    unsafe:
+        asm(
+            "syscall",
+            in("rax", SYS_SENDTO as i64),
+            in("rdi", ACTOR_NODE_FD as usize),
+            in("rsi", packet as usize),
+            in("rdx", NODE_FRAME_BYTES as usize),
+            in("r10", SEND_NO_SIGNAL as usize),
+            in("r8", 0usize),
+            in("r9", 0usize),
+            lateout("rax", sent),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )
+    return sent == NODE_FRAME_BYTES as i64
+
+func is_exported_entry(state: *mut u8, entry: i32) -> bool
+uses link:
+    let count = read_field(state, NODE_ENTRY_COUNT)
+    var slot = 0
+    while slot < count:
+        if read_field(state, NODE_ENTRY_LIST + slot * 4) == entry:
+            return true
+        slot = slot + 1
+    return false
+
+@export("__tetra_actor_export_node_entry")
+func export_node_entry(scheduler: *mut u8, entry: i32) -> i32
+uses link:
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) == 0 || entry == 0:
+        return -1
+    if read_field(read_address(scheduler, 0), 4) == entry:
+        return -1
+    unsafe:
+        let state = scheduler.offset(CLOCK_STATE_OFFSET as isize)
+        if is_exported_entry(state, entry):
+            return 0
+        let count = read_field(state, NODE_ENTRY_COUNT)
+        if count >= NODE_MAX_ENTRIES:
+            return -2
+        write_field(state, NODE_ENTRY_LIST + count * 4, entry)
+        write_field(state, NODE_ENTRY_COUNT, count + 1)
+        return 0
+
+func can_spawn_node_entry(scheduler: *mut u8) -> bool
+uses link:
+    if read_field(scheduler, ACTOR_COUNT_OFFSET) <= MAX_NODE:
+        return true
+    let table = read_address(scheduler, 0)
+    var slot = 1
+    while slot <= MAX_NODE:
+        let row = actor_row(table, slot)
+        if read_field(row, STATUS_OFFSET) == STATUS_RECLAIMABLE:
+            if read_field(row, GENERATION_OFFSET) < 65535:
+                return true
+        slot = slot + 1
+    return false
+
+extern "C":
+    func spawn_node_entry(entry: i32) -> u32 as tetra_actor_spawn_node_entry_abi uses link
+
+@export("__tetra_actor_spawn_node_request")
+func receive_node_spawn(scheduler: *mut u8, packet: *mut u8) -> i32
+uses io, link:
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) == 0:
+        return 0
+    let node = read_field(scheduler, ACTOR_NODE_ID_OFFSET)
+    let ids = read_field(packet, 8) as u32
+    let source = (ids & 0xffffu32) as i32
+    if source < 1 || source > MAX_NODE || (ids >> 16) as i32 != node:
+        return 0
+    if read_field(packet, 16) != 0 || read_field(packet, 24) != 0:
+        return 0
+    let entry = read_field(packet, 20)
+    var id = 0xffffffffu32
+    unsafe:
+        let state = scheduler.offset(CLOCK_STATE_OFFSET as isize)
+        if is_exported_entry(state, entry) && can_spawn_node_entry(scheduler):
+            id = spawn_node_entry(entry)
+    var result = 0
+    var generation = 0
+    var slot = 0
+    if id == 0xffffffffu32:
+        result = 1
+    else:
+        generation = (id & 0xffffu32) as i32
+        slot = (id >> 16) as i32
+    write_field(packet, 4, 0x40001)
+    write_field(packet, 8, node | source << 16)
+    write_field(packet, 16, slot | 2 << 16)
+    write_field(packet, 20, 0)
+    write_field(packet, 24, result)
+    write_field(packet, 28, generation)
+    write_field(packet, 32, read_field(scheduler, NODE_EPOCH_OFFSET + node * 4))
+    var word = 36
+    while word < NODE_FRAME_BYTES:
+        write_field(packet, word, 0)
+        word = word + 4
+    if !send_node_packet(packet) && result == 0:
+        let row = actor_row(read_address(scheduler, 0), slot)
+        write_field(row, STATUS_OFFSET, STATUS_STOPPING)
+        publish_slot(scheduler, row)
+    return 1
+
+@export("__tetra_actor_spawn_node_reply")
+func receive_node_spawn_reply(scheduler: *mut u8, packet: *mut u8) -> i32
+uses io, link:
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) == 0:
+        return 0
+    unsafe:
+        let state = scheduler.offset(CLOCK_STATE_OFFSET as isize)
+        let sequence = read_field(state, NODE_REQUEST_SEQ)
+        let source = read_field(packet, 8) & 0xffff
+        if sequence == 0 || read_field(packet, 12) != sequence:
+            return 0
+        if source != read_field(state, NODE_REQUEST_TARGET):
+            return 0
+        let owner_id = read_field(state, NODE_REQUEST_OWNER) as u32
+        let owner = (owner_id >> 16) as i32
+        let table = read_address(scheduler, 0)
+        let row = actor_row(table, owner)
+        if actor_id(row, owner) != owner_id ||
+           read_field(row, WAIT_KIND_OFFSET) != WAIT_REMOTE_SPAWN:
+            return 0
+        if read_field(row, STATUS_OFFSET) != STATUS_BLOCKED:
+            return 0
+        let result = node_spawn_result(scheduler, packet, source)
+        write_frame_word(state, NODE_REQUEST_RESULT, result)
+        write_field(state, NODE_REQUEST_READY, 1)
+        write_field(row, WAIT_KIND_OFFSET, 0)
+        write_field(row, WAKE_AT_OFFSET, 0)
+        write_field(row, STATUS_OFFSET, STATUS_READY)
+        publish_slot(scheduler, row)
+        return 1
+
+func node_spawn_result(scheduler: *mut u8, packet: *mut u8, source: i32) -> u64
+uses link:
+    let slots = read_field(packet, 16) as u32 >> 16
+    let slot = read_field(packet, 16) & 0xffff
+    let epoch = read_field(packet, 32)
+    let generation = read_field(packet, 28)
+    if read_field(packet, 24) != 0 || slots != 2u32 || slot > MAX_NODE:
+        return 0xffffffffu64
+    if generation < 1 || generation > 65535 || epoch < 1 || epoch > 65535:
+        return 0xffffffffu64
+    if !accept_node_epoch(scheduler, source, epoch, false):
+        return 0xffffffffu64
+    let high = REMOTE_ACTOR_REF | source << 16 | epoch
+    let low = slot << 16 | generation
+    return high as u64 << 32 | low as u32 as u64
+
+func node_spawn_packet(source: i32, target: i32, sequence: i32, entry: i32) -> bool
+uses io, link:
+    let address = map_future_frame(GUARD_BYTES)
+    if address < 0i64:
+        return false
+    var sent = false
+    unsafe:
+        let packet = address as *mut u8
+        write_field(packet, 0, NODE_FRAME_MAGIC)
+        write_field(packet, 4, 0x30001)
+        write_field(packet, 8, source | target << 16)
+        write_field(packet, 12, sequence)
+        write_field(packet, 20, entry)
+        sent = send_node_packet(packet)
+    unmap_future_frame(address as usize, GUARD_BYTES)
+    return sent
+
+func node_request_pending(state: *mut u8, table: *mut u8) -> bool
+uses link:
+    if read_field(state, NODE_REQUEST_SEQ) == 0:
+        return false
+    let pending = read_field(state, NODE_REQUEST_OWNER) as u32
+    let slot = (pending >> 16) as i32
+    let owner = actor_row(table, slot)
+    if actor_id(owner, slot) != pending:
+        return false
+    let status = read_field(owner, STATUS_OFFSET)
+    return status != STATUS_DONE && status != STATUS_STOPPING && status != STATUS_RECLAIMABLE
+
+@export("__tetra_actor_spawn_node_async")
+func spawn_node_async(scheduler: *mut u8, target: i32, entry: i32) -> u64
+uses io, link:
+    let source = read_field(scheduler, ACTOR_NODE_ID_OFFSET)
+    if target < 1 || target > MAX_NODE || target == source || entry == 0:
+        return 0xffffffffu64
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) == 0:
+        return 0xffffffffu64
+    if read_field(scheduler, ACTOR_NET_STATUS_OFFSET) != 0:
+        return 0xffffffffu64
+    unsafe:
+        let state = scheduler.offset(CLOCK_STATE_OFFSET as isize)
+        let current = read_field(scheduler, CURRENT_ACTOR_OFFSET)
+        let table = read_address(scheduler, 0)
+        let row = actor_row(table, current)
+        if node_request_pending(state, table):
+            return 0xffffffffu64
+        let previous = read_field(state, NODE_SEQUENCE)
+        let now = clock_read(state)
+        if previous == 2147483647 || now < 0 || now > LAST_DEADLINE_MS - 3000:
+            return 0xffffffffu64
+        let sequence = previous + 1
+        if !node_spawn_packet(source, target, sequence, entry):
+            return 0xffffffffu64
+        write_field(state, NODE_SEQUENCE, sequence)
+        write_field(state, NODE_REQUEST_SEQ, sequence)
+        write_field(state, NODE_REQUEST_OWNER, actor_id(row, current) as i32)
+        write_field(state, NODE_REQUEST_TARGET, target)
+        write_field(state, NODE_REQUEST_READY, 0)
+        write_field(row, WAIT_KIND_OFFSET, WAIT_REMOTE_SPAWN)
+        write_field(row, WAKE_AT_OFFSET, now + 3000)
+        write_field(row, STATUS_OFFSET, STATUS_BLOCKED)
+        suspend_io()
+        var result = 0xffffffffu64
+        if read_field(state, NODE_REQUEST_READY) == 1:
+            result = read_frame_word(state, NODE_REQUEST_RESULT)
+        write_field(state, NODE_REQUEST_SEQ, 0)
+        write_field(row, WAIT_KIND_OFFSET, 0)
+        write_field(row, WAKE_AT_OFFSET, 0)
+        return result
+
+func arm_node_watch(clock: *mut u8, operation: i32) -> i32
+uses io, link:
+    unsafe:
+        let event = scratch(clock) as *mut EpollEvent
+        event.write(EpollEvent(events: (1 | EPOLL_ONESHOT) as u32, data: EPOLL_NODE as u64))
+        let poller = read_field(clock, EPOLL_FD_OFFSET) as usize
+        let fd = ACTOR_NODE_FD as usize
+        return call_linux(SYS_EPOLL_CTL, poller, operation as usize, fd, event as usize) as i32
+
+func wake_node_receivers(clock: *mut u8, events: i32) -> void
+uses io, link:
+    unsafe:
+        let scheduler = clock.offset(-(CLOCK_STATE_OFFSET as isize))
+        acquire_turn_lock(scheduler)
+        if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) == 1:
+            let _work = pump_network()
+            // EPOLLERR or EPOLLHUP ends the local relay connection.
+            if events & 24 != 0 || arm_node_watch(clock, EPOLL_MODIFY) < 0:
+                let _closed = call_linux(SYS_CLOSE, ACTOR_NODE_FD as usize, 0usize, 0usize, 0usize)
+                write_field(scheduler, ACTOR_NET_RELAY_OFFSET, 0)
+                write_field(scheduler, ACTOR_NET_FD_OFFSET, 0)
+                write_field(scheduler, ACTOR_NET_STATUS_OFFSET, 1)
+            publish_changes(scheduler)
+            publish_work(scheduler)
+        release_turn_lock(scheduler)
+
 @export("__tetra_actor_reactor_entry")
 func reactor_entry(state: *mut u8) -> i32
 uses io, link:
@@ -409,6 +889,8 @@ uses io, link:
                     if number == SIGINT || number == SIGTERM:
                         exit_process(128 + number)
                         return 128 + number
+            else if tag == EPOLL_NODE:
+                wake_node_receivers(state, ready_event.events as i32)
         return 0
 
 func register_reactor_fd(state: *mut u8, poller: i32, fd: i32, tag: i32) -> i32

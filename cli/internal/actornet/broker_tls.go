@@ -185,11 +185,17 @@ func (auth *BrokerTLS) verifyPeer(state tls.ConnectionState) (uint16, time.Time,
 }
 
 func (auth *BrokerTLS) checkChainCRLs(chain []*x509.Certificate, now time.Time) (time.Time, error) {
+	return checkPeerChainCRLs(auth.crls, chain, now, "actor client")
+}
+
+func checkPeerChainCRLs(
+	crls map[string][]*x509.RevocationList, chain []*x509.Certificate, now time.Time, peer string,
+) (time.Time, error) {
 	expires := chain[len(chain)-1].NotAfter
 	for i, cert := range chain[:len(chain)-1] {
 		issuer := chain[i+1]
 		var latest *x509.RevocationList
-		for _, list := range auth.crls[string(issuer.RawSubject)] {
+		for _, list := range crls[string(issuer.RawSubject)] {
 			if !bytes.Equal(list.AuthorityKeyId, issuer.SubjectKeyId) ||
 				list.CheckSignatureFrom(issuer) != nil {
 				continue
@@ -197,15 +203,15 @@ func (auth *BrokerTLS) checkChainCRLs(chain []*x509.Certificate, now time.Time) 
 			if latest == nil || list.Number.Cmp(latest.Number) > 0 {
 				latest = list
 			} else if list.Number.Cmp(latest.Number) == 0 && !bytes.Equal(list.Raw, latest.Raw) {
-				return time.Time{}, errors.New("conflicting CRLs for actor client certificate issuer")
+				return time.Time{}, fmt.Errorf("conflicting CRLs for %s certificate issuer", peer)
 			}
 		}
 		if latest == nil || now.Before(latest.ThisUpdate) || !now.Before(latest.NextUpdate) {
-			return time.Time{}, errors.New("actor client certificate issuer has no current signed CRL")
+			return time.Time{}, fmt.Errorf("%s certificate issuer has no current signed CRL", peer)
 		}
 		for _, revoked := range latest.RevokedCertificateEntries {
 			if cert.SerialNumber.Cmp(revoked.SerialNumber) == 0 {
-				return time.Time{}, errors.New("revoked actor client certificate")
+				return time.Time{}, fmt.Errorf("revoked %s certificate", peer)
 			}
 		}
 		if cert.NotAfter.Before(expires) {

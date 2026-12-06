@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sort"
 	"sync"
 	"syscall"
 	"time"
@@ -43,8 +44,9 @@ type Broker struct {
 	cfg      Config
 	listener net.Listener
 
-	mu    sync.Mutex
-	nodes map[uint16]*nodeConn
+	mu     sync.Mutex
+	nodes  map[uint16]*nodeConn
+	epochs [actorwire.MaxNodeID + 1]uint16
 	// conns holds every accepted connection, whether or not it has finished a
 	// handshake. Close needs the whole set: a client that never said hello is
 	// absent from nodes, and Wait would sit on its worker until the peer
@@ -61,7 +63,16 @@ type Broker struct {
 
 type nodeConn struct {
 	conn    net.Conn
+	epoch   uint16
+	relay   bool
+	ready   bool // guarded by Broker.mu
+	expires time.Time
 	writeMu sync.Mutex
+}
+
+type Member struct {
+	NodeID uint16
+	Epoch  uint16
 }
 
 func NewBroker(cfg Config) (*Broker, error) {
@@ -176,8 +187,24 @@ func (b *Broker) Report() Report {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	report := b.report
-	report.ConnectedNodes = len(b.nodes)
+	report.ConnectedNodes = b.connectedNodesLocked()
 	return report
+}
+
+// Members returns the registered sessions in node order.
+func (b *Broker) Members() []Member {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	members := make([]Member, 0, len(b.nodes))
+	for id, node := range b.nodes {
+		if node.ready {
+			members = append(members, Member{NodeID: id, Epoch: node.epoch})
+		}
+	}
+	sort.Slice(members, func(i, j int) bool {
+		return members[i].NodeID < members[j].NodeID
+	})
+	return members
 }
 
 func (b *Broker) handleConn(raw net.Conn) {
@@ -217,8 +244,9 @@ func (b *Broker) handleConn(raw net.Conn) {
 			return
 		}
 
-		expectHello := !registered
-		if frame.SourceNodeID != certifiedNode || (frame.Type == actorwire.FrameHello) != expectHello {
+		if frame.SourceNodeID != certifiedNode ||
+			(!registered && frame.Type != actorwire.FrameHello) ||
+			(registered && !actorwire.IsPeerFrame(frame.Type)) {
 			b.rejectFrame(conn, certifiedNode, frame, actorwire.StatusDecodeError)
 			return
 		}
@@ -230,31 +258,34 @@ func (b *Broker) handleConn(raw net.Conn) {
 			if err := conn.SetDeadline(sessionExpiry); err != nil {
 				return
 			}
-			node, ok := b.registerNode(certifiedNode, conn)
+			node, ok := b.registerNode(certifiedNode, conn, frame.Tag == actorwire.RelayHelloTag,
+				sessionExpiry)
 			if !ok {
 				return
 			}
 			registered = true
-			if err := node.write(actorwire.Frame{
+			if err := b.welcomeNode(certifiedNode, node, actorwire.Frame{
 				Type:         actorwire.FrameHelloAck,
 				SourceNodeID: certifiedNode,
 				DestNodeID:   certifiedNode,
 				SequenceID:   frame.SequenceID,
 				Status:       actorwire.StatusOK,
-				Payload:      []int32{1},
+				Payload:      []int32{int32(node.epoch)},
 			}); err != nil {
 				return
 			}
 			continue
 		}
 
-		if err := b.routeFrame(frame); err != nil {
+		if err := b.routeFrame(frame, conn); err != nil {
 			b.recordError(err)
 		}
 	}
 }
 
-func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
+func (b *Broker) registerNode(
+	nodeID uint16, conn net.Conn, relay bool, expiry time.Time,
+) (*nodeConn, bool) {
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -273,11 +304,69 @@ func (b *Broker) registerNode(nodeID uint16, conn net.Conn) (*nodeConn, bool) {
 		_ = conn.Close()
 		return nil, false
 	}
-	node := &nodeConn{conn: conn}
+	if b.epochs[nodeID] == ^uint16(0) {
+		b.report.DroppedFrames++
+		b.mu.Unlock()
+		return nil, false
+	}
+	b.epochs[nodeID]++
+	node := &nodeConn{conn: conn, epoch: b.epochs[nodeID], relay: relay, expires: expiry}
 	b.nodes[nodeID] = node
-	b.report.ConnectedNodes = len(b.nodes)
 	b.mu.Unlock()
 	return node, true
+}
+
+func (b *Broker) connectedNodesLocked() int {
+	var count int
+	for _, node := range b.nodes {
+		if node.ready {
+			count++
+		}
+	}
+	return count
+}
+
+func (b *Broker) peersLocked(except uint16) map[uint16]*nodeConn {
+	peers := make(map[uint16]*nodeConn, len(b.nodes)-1)
+	for id, node := range b.nodes {
+		if id != except && node.ready {
+			peers[id] = node
+		}
+	}
+	return peers
+}
+
+func (b *Broker) welcomeNode(id uint16, node *nodeConn, welcome actorwire.Frame) error {
+	// The node is routable before the welcome is visible to its client, but
+	// every other writer must wait for the welcome to finish.
+	node.writeMu.Lock()
+	b.mu.Lock()
+	node.ready = true
+	peers := b.peersLocked(id)
+	b.mu.Unlock()
+	err := node.writeLocked(welcome)
+	node.writeMu.Unlock()
+	if err != nil {
+		return err
+	}
+	for peerID, peer := range peers {
+		if !peer.relay || !node.relay {
+			continue
+		}
+		writeMembership(node, id, peerID, peer.epoch, actorwire.FrameMemberUp)
+		writeMembership(peer, peerID, id, node.epoch, actorwire.FrameMemberUp)
+	}
+	return nil
+}
+
+func writeMembership(node *nodeConn, dest, source, epoch uint16, kind actorwire.FrameType) {
+	if node.relay {
+		if err := node.write(actorwire.Frame{
+			Type: kind, SourceNodeID: source, DestNodeID: dest, Payload: []int32{int32(epoch)},
+		}); err != nil {
+			_ = node.conn.Close()
+		}
+	}
 }
 
 func (b *Broker) rejectFrame(
@@ -304,27 +393,47 @@ func (b *Broker) rejectFrame(
 
 func (b *Broker) unregisterNode(nodeID uint16, conn net.Conn) {
 	b.mu.Lock()
-	if existing := b.nodes[nodeID]; existing != nil && existing.conn == conn {
-		delete(b.nodes, nodeID)
-		b.report.ConnectedNodes = len(b.nodes)
+	node := b.nodes[nodeID]
+	if node == nil || node.conn != conn {
+		b.mu.Unlock()
+		return
 	}
+	var peers map[uint16]*nodeConn
+	if node.relay && node.ready && !b.closed {
+		peers = b.peersLocked(nodeID)
+	}
+	delete(b.nodes, nodeID)
 	b.mu.Unlock()
+	for id, peer := range peers {
+		writeMembership(peer, id, nodeID, node.epoch, actorwire.FrameMemberDown)
+	}
 }
 
-func (b *Broker) routeFrame(frame actorwire.Frame) error {
+func (b *Broker) routeFrame(frame actorwire.Frame, session net.Conn) error {
 	b.mu.Lock()
 	dest := b.nodes[frame.DestNodeID]
 	source := b.nodes[frame.SourceNodeID]
-	if dest == nil {
+	if source == nil || !source.ready || source.conn != session {
+		b.report.DroppedFrames++
+		b.mu.Unlock()
+		return errors.New("actor frame arrived after its session closed")
+	}
+	if dest == nil || !dest.ready || dest.relay != source.relay ||
+		(source.relay && actorwire.IsSend(frame.Type) && uint16(uint32(frame.Status)>>16) != dest.epoch) {
 		b.report.DroppedFrames++
 		b.mu.Unlock()
 		if source != nil {
+			var kind int32
+			if source.relay {
+				kind = int32(frame.Type)
+			}
 			err := source.write(actorwire.Frame{
 				Type:         actorwire.FrameNodeDown,
 				SourceNodeID: frame.DestNodeID,
 				DestNodeID:   frame.SourceNodeID,
 				SequenceID:   frame.SequenceID,
 				ActorID:      frame.ActorID,
+				Tag:          kind,
 				Status:       actorwire.StatusNodeUnavailable,
 			})
 			if b.handleClosedRouteWrite(frame.SourceNodeID, source.conn, err, false) {
@@ -336,6 +445,14 @@ func (b *Broker) routeFrame(frame actorwire.Frame) error {
 	}
 	b.report.RoutedFrames++
 	b.mu.Unlock()
+	if dest.relay && actorwire.IsSend(frame.Type) {
+		// Replace the checked target epoch with the authenticated sender
+		// epoch. The target actor's generation stays in the low half.
+		frame.Status = int32(uint32(source.epoch)<<16 | uint32(frame.Status)&0xffff)
+	}
+	if dest.relay && frame.Type == actorwire.FrameSpawnAck && len(frame.Payload) == 2 {
+		frame.Payload[1] = int32(source.epoch)
+	}
 	if err := dest.write(frame); err != nil {
 		b.rollbackRoutedFrame()
 		if b.handleClosedRouteWrite(frame.DestNodeID, dest.conn, err, true) {
@@ -364,15 +481,12 @@ func (b *Broker) handleClosedRouteWrite(
 		return false
 	}
 	b.mu.Lock()
-	if existing := b.nodes[nodeID]; existing != nil && existing.conn == conn {
-		delete(b.nodes, nodeID)
-	}
 	if countDrop {
 		b.report.DroppedFrames++
 	}
-	b.report.ConnectedNodes = len(b.nodes)
 	b.mu.Unlock()
 	_ = conn.Close()
+	b.unregisterNode(nodeID, conn)
 	return true
 }
 
@@ -428,14 +542,29 @@ func (b *Broker) writeReportLocked() error {
 }
 
 func (node *nodeConn) write(frame actorwire.Frame) error {
+	node.writeMu.Lock()
+	defer node.writeMu.Unlock()
+	return node.writeLocked(frame)
+}
+
+func (node *nodeConn) writeLocked(frame actorwire.Frame) error {
+	deadline := time.Now().Add(2 * time.Second)
+	if !node.expires.IsZero() && node.expires.Before(deadline) {
+		deadline = node.expires
+	}
+	if err := node.conn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	return writeFrame(node.conn, frame)
+}
+
+func writeFrame(conn io.Writer, frame actorwire.Frame) error {
 	data, err := actorwire.EncodeFrame(frame)
 	if err != nil {
 		return err
 	}
-	node.writeMu.Lock()
-	defer node.writeMu.Unlock()
 	for len(data) > 0 {
-		n, err := node.conn.Write(data)
+		n, err := conn.Write(data)
 		if err != nil {
 			return err
 		}

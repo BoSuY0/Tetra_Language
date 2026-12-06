@@ -1,0 +1,107 @@
+module examples.actors.supervision.restart_tree
+
+import lib.core.actors.supervisor as supervisor
+
+var order: Int = 0
+var branch_starts: Int = 0
+var attempts: Int = 0
+
+func idle() -> Int
+uses actors:
+    return core.recv()
+
+func fail() -> Int:
+    return 9
+
+func start(ordinal: Int) -> actor
+uses actors:
+    order = order * 10 + ordinal + 1
+    if ordinal == 1:
+        return core.spawn("fail")
+    return core.spawn("idle")
+
+func transient(_ordinal: Int) -> supervisor.RestartPolicy:
+    return supervisor.RestartPolicy.transient
+
+func start_leaf(_ordinal: Int) -> actor
+uses actors:
+    return core.spawn("fail")
+
+func branch() -> Int
+uses actors, io, runtime:
+    let _ready = core.recv()
+    let settings = supervisor.Settings(
+        strategy: supervisor.SupervisorStrategy.one_for_one,
+        parent: core.sender(),
+        child_count: 1,
+        max_restarts: 0,
+        window_ms: 1000,
+        shutdown_ms: 500,
+    )
+    return supervisor.run(settings, start_leaf, transient)
+
+func start_branch(_ordinal: Int) -> actor
+uses actors:
+    branch_starts = branch_starts + 1
+    let child = core.spawn("branch")
+    let _start = core.send(child, 1)
+    return child
+
+func delayed_fail() -> Int
+uses io, runtime:
+    let _slept = core.sleep_ms(8)
+    return 9
+
+func finish_normally() -> Int:
+    return 0
+
+func timed_restart(_ordinal: Int) -> actor
+uses actors:
+    attempts = attempts + 1
+    if attempts < 6:
+        return core.spawn("delayed_fail")
+    return core.spawn("finish_normally")
+
+func check(strategy: supervisor.SupervisorStrategy, limit: Int, expected: Int) -> Bool
+uses actors, io, runtime:
+    order = 0
+    let settings = supervisor.Settings(
+        strategy: strategy,
+        parent: core.self(),
+        child_count: 3,
+        max_restarts: limit,
+        window_ms: 1000,
+        shutdown_ms: 500,
+    )
+    let status = supervisor.run(settings, start, transient)
+    return status == 65 && order == expected
+
+func main() -> Int
+uses actors, io, runtime:
+    if !check(supervisor.SupervisorStrategy.one_for_one, 1, 1232):
+        return 1
+    if !check(supervisor.SupervisorStrategy.rest_for_one, 2, 12323):
+        return 2
+    if !check(supervisor.SupervisorStrategy.one_for_all, 3, 123123):
+        return 3
+    let settings = supervisor.Settings(
+        strategy: supervisor.SupervisorStrategy.one_for_one,
+        parent: core.self(),
+        child_count: 1,
+        max_restarts: 1,
+        window_ms: 1000,
+        shutdown_ms: 500,
+    )
+    if supervisor.run(settings, start_branch, transient) != 65 || branch_starts != 2:
+        return 4
+    let window = supervisor.Settings(
+        strategy: supervisor.SupervisorStrategy.one_for_one,
+        parent: core.self(),
+        child_count: 1,
+        max_restarts: 1,
+        window_ms: 4,
+        shutdown_ms: 500,
+    )
+    if supervisor.run(window, timed_restart, transient) != 0 || attempts != 6:
+        return 5
+    return 0

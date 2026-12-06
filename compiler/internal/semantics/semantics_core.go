@@ -1419,6 +1419,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
 		},
+		"core.actor_export": {
+			ParamTypes:        []string{"str"},
+			ParamSlots:        strInfo.SlotCount,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
 		"core.actor_node_status": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
@@ -1562,6 +1569,27 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		"core.actor_stop": {
 			ParamTypes:        []string{"actor", actorExitReasonInfo.Name},
 			ParamSlots:        actorInfo.SlotCount + actorExitReasonInfo.SlotCount,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.actor_reap": {
+			ParamTypes:        []string{"actor"},
+			ParamSlots:        actorInfo.SlotCount,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.actor_supervisor_child": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "actor",
+			ReturnSlots:       actorInfo.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.actor_supervisor_set": {
+			ParamTypes:        []string{"i32", "actor"},
+			ParamSlots:        1 + actorInfo.SlotCount,
 			ReturnType:        "i32",
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
@@ -2276,6 +2304,7 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		"core.actor_dispatch",
 		"core.actor_main_entry_id",
 		"core.actor_node_connect",
+		"core.actor_export",
 		"core.actor_node_status",
 		"core.spawn_remote",
 		"core.actor_status",
@@ -2283,6 +2312,9 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		"core.actor_wait",
 		"core.actor_wait_until",
 		"core.actor_stop",
+		"core.actor_reap",
+		"core.actor_supervisor_child",
+		"core.actor_supervisor_set",
 		"core.actor_exit_reason",
 		"core.actor_link",
 		"core.actor_unlink",
@@ -3665,6 +3697,9 @@ func builtinEffects(name string) []string {
 		"core.actor_wait",
 		"core.actor_wait_until",
 		"core.actor_stop",
+		"core.actor_reap",
+		"core.actor_supervisor_child",
+		"core.actor_supervisor_set",
 		"core.actor_exit_reason",
 
 		"core.actor_link",
@@ -3675,7 +3710,7 @@ func builtinEffects(name string) []string {
 
 			"it"):
 		effects = []string{"actors"}
-	case "core.actor_node_connect", "core.actor_node_status", "core.spawn_remote":
+	case "core.actor_node_connect", "core.actor_node_status", "core.spawn_remote", "core.actor_export":
 		effects = []string{"actors", "runtime"}
 	case "core.consent_token", "core.secret_seal_i32", "core.secret_unseal_i32":
 		effects = []string{"privacy"}
@@ -5877,7 +5912,7 @@ func baseTypes() map[string]*TypeInfo {
 		[]FieldInfo{
 			{Name: "status", TypeName: "i32"},
 			{Name: "kind", TypeName: "i32"},
-			{Name: "subject", TypeName: "actor", SlotCount: 1},
+			{Name: "subject", TypeName: "actor", SlotCount: actorRefSlots},
 			{Name: "monitor", TypeName: "actor.monitor"},
 			{Name: "node", TypeName: "actor.node", SlotCount: 2},
 			{Name: "reason_kind", TypeName: "i32"},

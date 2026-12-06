@@ -27,9 +27,11 @@ func CollectActorEntries(
 				name = builtin
 			}
 			switch name {
-			case "core.spawn":
+			case "core.spawn", "core.actor_export":
 				used = true
-				spawnCount++
+				if name == "core.spawn" {
+					spawnCount++
+				}
 				if len(e.Args) == 1 {
 					if lit, ok := e.Args[0].(*frontend.StringLitExpr); ok {
 						name := string(lit.Value)
@@ -427,6 +429,9 @@ func CollectActorRuntimeUsagePosition(
 				"core.actor_wait_until",
 
 				"core.actor_stop",
+				"core.actor_reap",
+				"core.actor_supervisor_child",
+				"core.actor_supervisor_set",
 				"core.actor_exit_reason",
 				"core.actor_link",
 				"core.actor_unlink",

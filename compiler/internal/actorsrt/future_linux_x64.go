@@ -13,6 +13,7 @@ const (
 	actorScopeFieldsOff    = 488
 	actorScopeFieldsTail   = 496
 	actorFutureCanceledOff = 504
+	actorLastSenderHighOff = 508
 	actorFutureEntryOff    = 32
 )
 

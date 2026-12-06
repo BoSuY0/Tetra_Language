@@ -33,14 +33,27 @@ const JOIN_DIRTY_OFFSET: i32 = 428
 const POOL_CONFIG_OFFSET: i32 = 432
 const DEADLINE_DIRTY_OFFSET: i32 = 436
 const IO_WAITER_COUNT_OFFSET: i32 = 440
+const ACTOR_NET_RELAY_OFFSET: i32 = 444
 const STOPPED_SCOPE_LIST: i32 = 448
+const SYSTEM_RESERVED_OFFSET: i32 = 4944
 const CLOSING_OFFSET: i32 = 4952
 const CLOCK_STATE_OFFSET: i32 = 4968
 const CLOCK_MODE_MONOTONIC: i32 = 1
 const CLOCK_MODE_DETERMINISTIC: i32 = 2
 const STATUS_OFFSET: i32 = 8
+const EXIT_CODE_OFFSET: i32 = 36
+const TASK_RESULT_COUNT_OFFSET: i32 = 40
+const SUPERVISOR_CHILD_OFFSET: i32 = 44
 const GROUP_OFFSET: i32 = 76
 const GENERATION_OFFSET: i32 = 184
+const TRAP_EXIT_OFFSET: i32 = 188
+const LINK_COUNT_OFFSET: i32 = 200
+const LINK_LOW_OFFSET: i32 = 204
+const LINK_HIGH_OFFSET: i32 = 236
+const LOCAL_ACTOR_REF: i32 = 0x10000000
+const MAX_LINKS: i32 = 8
+const SUPERVISOR_ACTIVE_OFFSET: i32 = 268
+const ACTOR_SYSTEM_RESERVED_OFFSET: i32 = 292
 const WAIT_KIND_OFFSET: i32 = 392
 const WAKE_AT_OFFSET: i32 = 424
 const WAIT_TARGET_OFFSET: i32 = 428
@@ -121,6 +134,16 @@ extern "C":
 
 extern "C":
     func drain_stopped_actor(index: i32) -> void as tetra_actor_drain_stopped_abi uses link
+
+extern "C":
+    func queue_link_exit(
+        index: i32,
+        source: u32,
+        reason: i32
+    ) -> void as tetra_actor_queue_link_exit_abi uses link
+
+extern "C":
+    func reserve_link_credit(index: i32) -> i32 as tetra_actor_reserve_link_abi uses link
 
 extern "C":
     func trim_stacks() -> void as tetra_actor_trim_stacks_abi uses io, link
@@ -274,6 +297,189 @@ uses link:
 func actor_id(row: *mut u8, index: i32) -> u32
 uses link:
     return index as u32 << 16 | read_field(row, GENERATION_OFFSET) as u32
+
+func release_link_credit(scheduler: *mut u8, row: *mut u8) -> void
+uses link:
+    let credits = read_field(row, ACTOR_SYSTEM_RESERVED_OFFSET)
+    let total = read_frame_word(scheduler, SYSTEM_RESERVED_OFFSET)
+    if credits > 0 && total > 0u64:
+        write_field(row, ACTOR_SYSTEM_RESERVED_OFFSET, credits - 1)
+        write_frame_word(scheduler, SYSTEM_RESERVED_OFFSET, total - 1u64)
+
+func detach_local_link(peer: *mut u8, source: u32) -> bool
+uses link:
+    let count = read_field(peer, LINK_COUNT_OFFSET)
+    if count <= 0 || count > MAX_LINKS:
+        return false
+    var slot = 0
+    while slot < count:
+        let low = LINK_LOW_OFFSET + slot * 4
+        let high = LINK_HIGH_OFFSET + slot * 4
+        if read_field(peer, low) as u32 == source && read_field(peer, high) == LOCAL_ACTOR_REF:
+            let last = (count - 1) * 4
+            write_field(peer, low, read_field(peer, LINK_LOW_OFFSET + last))
+            write_field(peer, high, read_field(peer, LINK_HIGH_OFFSET + last))
+            write_field(peer, LINK_COUNT_OFFSET, count - 1)
+            return true
+        slot = slot + 1
+    return false
+
+func has_local_link(row: *mut u8, count: i32, id: u32) -> bool
+uses link:
+    var slot = 0
+    while slot < count:
+        let low = LINK_LOW_OFFSET + slot * 4
+        let high = LINK_HIGH_OFFSET + slot * 4
+        if read_field(row, low) as u32 == id && read_field(row, high) == LOCAL_ACTOR_REF:
+            return true
+        slot = slot + 1
+    return false
+
+func append_local_link(row: *mut u8, count: i32, id: u32) -> void
+uses link:
+    write_field(row, LINK_LOW_OFFSET + count * 4, id as i32)
+    write_field(row, LINK_HIGH_OFFSET + count * 4, LOCAL_ACTOR_REF)
+    write_field(row, LINK_COUNT_OFFSET, count + 1)
+
+@export("__tetra_actor_supervisor_child_local")
+func supervisor_child(scheduler: *mut u8, ordinal: i32) -> u64
+uses link:
+    let index = read_field(scheduler, CURRENT_ACTOR_OFFSET)
+    let source = actor_row(read_address(scheduler, 0), index)
+    var id = actor_id(source, index)
+    if ordinal >= 0 && ordinal < MAX_LINKS:
+        if read_field(source, SUPERVISOR_ACTIVE_OFFSET) != 0:
+            let stored = read_field(source, SUPERVISOR_CHILD_OFFSET + ordinal * 4) as u32
+            if stored != 0u32:
+                id = stored
+    return LOCAL_ACTOR_REF as u64 << 32 | id as u64
+
+// Live supervisors use the result words as scratch until their task returns.
+@export("__tetra_actor_supervisor_set_local")
+func supervisor_set(scheduler: *mut u8, ordinal: i32, id: u32, high: i32) -> i32
+uses link:
+    if ordinal < 0 || ordinal >= MAX_LINKS || high != LOCAL_ACTOR_REF:
+        return -1
+    let index = read_field(scheduler, CURRENT_ACTOR_OFFSET)
+    let table = read_address(scheduler, 0)
+    let source = actor_row(table, index)
+    if read_field(source, TASK_RESULT_COUNT_OFFSET) != 0:
+        return -1
+    let offset = SUPERVISOR_CHILD_OFFSET + ordinal * 4
+    if id == actor_id(source, index):
+        if read_field(source, SUPERVISOR_ACTIVE_OFFSET) != 0:
+            write_field(source, offset, 0)
+        return 0
+    let peer_index = (id >> 16) as i32
+    if peer_index >= read_field(scheduler, ACTOR_COUNT_OFFSET):
+        return -1
+    let peer = actor_row(table, peer_index)
+    if actor_id(peer, peer_index) != id:
+        return -1
+    let status = read_field(peer, STATUS_OFFSET)
+    if status != STATUS_DONE && status != STATUS_RECLAIMABLE:
+        let links = read_field(source, LINK_COUNT_OFFSET)
+        if links < 0 || links > MAX_LINKS || !has_local_link(source, links, id):
+            return -1
+    if read_field(source, SUPERVISOR_ACTIVE_OFFSET) == 0:
+        var slot = 0
+        while slot < MAX_LINKS:
+            write_field(source, SUPERVISOR_CHILD_OFFSET + slot * 4, 0)
+            slot = slot + 1
+        write_field(source, SUPERVISOR_ACTIVE_OFFSET, 1)
+    write_field(source, offset, id as i32)
+    return 0
+
+@export("__tetra_actor_link_local")
+func link_local(scheduler: *mut u8, id: u32, high: i32) -> i32
+uses link:
+    let peer_index = (id >> 16) as i32
+    if high != LOCAL_ACTOR_REF || peer_index >= read_field(scheduler, ACTOR_COUNT_OFFSET):
+        return -1
+    let table = read_address(scheduler, 0)
+    let peer = actor_row(table, peer_index)
+    if actor_id(peer, peer_index) != id:
+        return -1
+    let index = read_field(scheduler, CURRENT_ACTOR_OFFSET)
+    if index == peer_index:
+        return 0
+    let source = actor_row(table, index)
+    let status = read_field(peer, STATUS_OFFSET)
+    unsafe:
+        if status == STATUS_DONE || status == STATUS_RECLAIMABLE:
+            if read_field(source, TRAP_EXIT_OFFSET) == 0:
+                return -1
+            if reserve_link_credit(index) != 0:
+                return -2
+            queue_link_exit(index, id, read_field(peer, EXIT_CODE_OFFSET))
+            return 0
+    let source_count = read_field(source, LINK_COUNT_OFFSET)
+    let peer_count = read_field(peer, LINK_COUNT_OFFSET)
+    if source_count < 0 || source_count > MAX_LINKS || peer_count < 0 || peer_count > MAX_LINKS:
+        return -1
+    let source_id = actor_id(source, index)
+    let have_source = has_local_link(source, source_count, id)
+    let have_peer = has_local_link(peer, peer_count, source_id)
+    if have_source || have_peer:
+        if have_source && have_peer:
+            return 0
+        return -1
+    if source_count == MAX_LINKS || peer_count == MAX_LINKS:
+        return -2
+    unsafe:
+        if reserve_link_credit(index) != 0:
+            return -2
+        if reserve_link_credit(peer_index) != 0:
+            release_link_credit(scheduler, source)
+            return -2
+    append_local_link(source, source_count, id)
+    append_local_link(peer, peer_count, source_id)
+    return 0
+
+// Own the scheduler state until each reverse link has been removed.
+@export("__tetra_actor_finish_links")
+func finish_links(scheduler: *mut u8, index: i32) -> void
+uses io, link:
+    let table = read_address(scheduler, 0)
+    let source = actor_row(table, index)
+    let links = read_field(source, LINK_COUNT_OFFSET)
+    let reason = read_field(source, EXIT_CODE_OFFSET)
+    if links <= 0:
+        return
+    if links > MAX_LINKS:
+        exit_process(70)
+        return
+    let id = actor_id(source, index)
+    let count = read_field(scheduler, ACTOR_COUNT_OFFSET)
+    write_field(source, LINK_COUNT_OFFSET, 0)
+    var slot = 0
+    while slot < links:
+        let low = read_field(source, LINK_LOW_OFFSET + slot * 4) as u32
+        let high = read_field(source, LINK_HIGH_OFFSET + slot * 4)
+        slot = slot + 1
+        release_link_credit(scheduler, source)
+        let peer_index = (low >> 16) as i32
+        if high != LOCAL_ACTOR_REF || peer_index >= count || peer_index == index:
+            continue
+        let peer = actor_row(table, peer_index)
+        if actor_id(peer, peer_index) != low || !detach_local_link(peer, id):
+            continue
+        let status = read_field(peer, STATUS_OFFSET)
+        let terminal = status == STATUS_DONE || status == STATUS_RECLAIMABLE
+        if terminal || status == STATUS_STOPPING:
+            release_link_credit(scheduler, peer)
+            continue
+        if read_field(peer, TRAP_EXIT_OFFSET) != 0:
+            // Transfer the peer's reserved credit to its EXIT event.
+            unsafe:
+                queue_link_exit(peer_index, id, reason)
+            continue
+        release_link_credit(scheduler, peer)
+        if reason != 0:
+            write_field(peer, EXIT_CODE_OFFSET, reason)
+            // A running peer still owns its stack until it leaves its turn.
+            write_field(peer, STATUS_OFFSET, STATUS_STOPPING)
+            publish_slot(scheduler, peer)
 
 func read_frame_word(frame: *mut u8, offset: i32) -> u64
 uses link:
@@ -1104,7 +1310,10 @@ uses io, link:
                     release_turn_lock(scheduler)
                 continue
             var deadline = NO_DEADLINE
-            let waiting_io = read_field(scheduler, IO_WAITER_COUNT_OFFSET) > 0
+            let root_status = read_field(table, STATUS_OFFSET)
+            let root_live = root_status != STATUS_DONE && root_status != STATUS_RECLAIMABLE
+            let waiting_node = root_live && read_field(scheduler, ACTOR_NET_RELAY_OFFSET) != 0
+            let waiting_io = waiting_node || read_field(scheduler, IO_WAITER_COUNT_OFFSET) > 0
             if parallel:
                 deadline = read_field(scheduler, NEAREST_WAKE_OFFSET)
                 let ready = read_field(scheduler, READY_COUNT_OFFSET) != 0

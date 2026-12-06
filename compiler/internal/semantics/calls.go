@@ -2138,7 +2138,7 @@ func checkCallExprWithEffects(
 			return "", regionNone, err
 		}
 	}
-	if resolved == "core.spawn" {
+	if resolved == "core.spawn" || resolved == "core.actor_export" {
 		if len(e.Args) != 1 {
 			return "", regionNone, fmt.Errorf(
 				"%s: spawn expects 1 argument",

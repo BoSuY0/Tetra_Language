@@ -95,6 +95,9 @@ func RequiredActorLifecycleSymbols() []string {
 
 const (
 	ActorWaitFDSymbol         = "__tetra_actor_wait_fd"
+	ActorExportNodeEntry      = "__tetra_actor_export"
+	ActorSupervisorChild      = "__tetra_actor_supervisor_child"
+	ActorSupervisorSet        = "__tetra_actor_supervisor_set"
 	ActorAwaitTurnSymbol      = "__tetra_actor_await_turn"
 	ActorScopeOpenSymbol      = "__tetra_actor_scope_open"
 	ActorScopeCancelSymbol    = "__tetra_actor_scope_cancel"
@@ -121,6 +124,10 @@ func IsActorFutureSymbol(name string) bool {
 		return false
 	}
 }
+
+// ActorSystemSubjectHighSlot exposes the upper half of the packed subject.
+// The earlier scratch-slot indices retain their meanings.
+const ActorSystemSubjectHighSlot = 7
 
 func RequiredActorSystemReceiveSymbols() []string {
 	return []string{
@@ -418,6 +425,8 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
 	case "__tetra_actor_status":
 		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 1}, true
+	case ActorExportNodeEntry:
+		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
 	case "__tetra_actor_status_raw":
 		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 2}, true
 	case "__tetra_actor_wait":
@@ -426,6 +435,12 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: actorRefSlots + 1, ReturnSlots: 2}, true
 	case "__tetra_actor_stop":
 		return Signature{ParamSlots: actorRefSlots + 1, ReturnSlots: 1}, true
+	case "__tetra_actor_reap":
+		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 1}, true
+	case ActorSupervisorChild:
+		return Signature{ParamSlots: 1, ReturnSlots: actorRefSlots}, true
+	case ActorSupervisorSet:
+		return Signature{ParamSlots: 1 + actorRefSlots, ReturnSlots: 1}, true
 	case "__tetra_actor_exit_reason":
 		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 1}, true
 	case "__tetra_actor_link":

@@ -1074,7 +1074,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 					if native.triple == "linux-x64" {
 						scheduler := actorsrt.LinuxSchedulerOptions{
 							Integrated:    !ordinaryDynamicProduct,
-							Monotonic:     timeRuntimeUsed && !opt.DeterministicClock,
+							Monotonic:     (timeRuntimeUsed || distributedActorsUsed) && !opt.DeterministicClock,
 							Deterministic: opt.DeterministicClock,
 							Owned:         lower.CheckedSendTypedOwnedMailboxNeedV2(checked),
 							Mailbox:       opt.ActorMailboxBytes,

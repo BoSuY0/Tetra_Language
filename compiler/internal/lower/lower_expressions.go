@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"tetra_language/compiler/actorwire"
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
@@ -295,7 +296,14 @@ func (l *lowerer) lowerActorSystemReceiveCall(
 	)
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base, Pos: e.At})
 	for slot := 0; slot < rawSlots-1; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(slot), Pos: e.At})
+		physical := slot
+		if l.actorRefSlots() == 2 && slot > 1 {
+			physical--
+			if slot == 2 {
+				physical = runtimeabi.ActorSystemSubjectHighSlot
+			}
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(physical), Pos: e.At})
 		l.emit(
 			ir.IRInstr{
 				Kind:     ir.IRCall,
@@ -1763,6 +1771,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if info := l.types[leftType]; info != nil && info.Kind == semantics.TypeActor &&
+			(e.Op == frontend.TokenEqEq || e.Op == frontend.TokenBangEq) {
+			return l.lowerActorIdentityComparison(e, leftSlots, rightSlots)
+		}
 		if leftSlots != 1 || rightSlots != 1 {
 			return 0, fmt.Errorf("%s: binary operands must each use one slot", frontend.FormatPos(e.At))
 		}
@@ -1778,6 +1790,33 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	default:
 		return 0, lowerUnsupportedError(expr.Pos(), "unsupported expression kind %T", expr)
 	}
+}
+
+// Compare the whole reference. Matching its slot alone would confuse an
+// expired incarnation or an actor on another node with the current actor.
+func (l *lowerer) lowerActorIdentityComparison(
+	e *frontend.BinaryExpr, leftSlots, rightSlots int,
+) (int, error) {
+	if leftSlots != l.actorRefSlots() || rightSlots != leftSlots {
+		return 0, fmt.Errorf("%s: invalid actor reference layout", frontend.FormatPos(e.At))
+	}
+	base := l.allocScratchSlots(2 * leftSlots)
+	for index := 2*leftSlots - 1; index >= 0; index-- {
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + index, Pos: e.At})
+	}
+	for index := 0; index < leftSlots; index++ {
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base + index, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base + leftSlots + index, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
+		if index > 0 {
+			l.emit(ir.IRInstr{Kind: ir.IRMulI32, Pos: e.At})
+		}
+	}
+	if e.Op == frontend.TokenBangEq {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
+	}
+	return 1, nil
 }
 
 func (l *lowerer) lowerAwaitCallV1(call *frontend.CallExpr) (int, error) {
@@ -2262,7 +2301,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_asset_probe", 10)
 	case "core.surface_v2_asset_decode":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_asset_decode", 14)
-	case "core.spawn":
+	case "core.spawn", "core.actor_export":
 		if len(e.Args) != 1 {
 			return 0, fmt.Errorf(
 				"%s: spawn expects 1 argument",
@@ -2287,17 +2326,21 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(name))
 		id := int32(h.Sum32())
+		symbol, result := "__tetra_actor_spawn", actorSlots
+		if e.Name == "core.actor_export" {
+			symbol, result = runtimeabi.ActorExportNodeEntry, 1
+		}
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: id, Pos: e.At})
 		l.emit(
 			ir.IRInstr{
 				Kind:     ir.IRCall,
-				Name:     "__tetra_actor_spawn",
+				Name:     symbol,
 				ArgSlots: 1,
-				RetSlots: actorSlots,
+				RetSlots: result,
 				Pos:      e.At,
 			},
 		)
-		return actorSlots, nil
+		return result, nil
 	case "core.spawn_remote":
 		if len(e.Args) != 2 {
 			return 0, fmt.Errorf(
@@ -2724,6 +2767,12 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		nonNegativeLabel := l.newLabel()
 		mismatchLabel := l.newLabel()
 		endLabel := l.newLabel()
+		localOnly := l.target == "linux-x64" && !l.typedActorWirePayload(info)
+		var nextMessage int
+		if localOnly {
+			nextMessage = l.newLabel()
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: nextMessage, Pos: e.At})
+		}
 		l.emit(
 			ir.IRInstr{
 				Kind:     ir.IRCall,
@@ -2736,6 +2785,13 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: tagBase, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRSubI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base, Pos: e.At})
+		if localOnly {
+			l.emit(ir.IRInstr{Kind: ir.IRCall, Name: "__tetra_actor_sender", RetSlots: 2, Pos: e.At})
+			high := l.allocScratchSlots(1)
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: high, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: e.At})
+			l.branchIfRemoteActor(high, nextMessage, e.At)
+		}
 
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
@@ -2815,6 +2871,12 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.Args[1].Pos()),
 			)
 		}
+		localOnly := l.target == "linux-x64" && !l.typedActorWirePayload(info)
+		var remoteTarget int
+		if localOnly {
+			remoteTarget = l.newLabel()
+			l.branchIfRemoteActor(targetLocal+1, remoteTarget, e.At)
+		}
 		msgBase := l.allocScratchSlots(info.SlotCount)
 		msgSlots, err := l.lowerExpr(e.Args[1])
 		if err != nil {
@@ -2892,6 +2954,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: beginFailedLabel, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: beginResult, Pos: e.At})
+		if localOnly {
+			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: remoteTarget, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: -3, Pos: e.At})
+		}
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
 		return 1, nil
 	case "core.self":
@@ -4707,18 +4774,31 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			},
 		)
 		return 1, nil
-	case "core.actor_exit_reason":
+	case "core.actor_supervisor_child", "core.actor_supervisor_set":
+		actorSlots := l.actorRefSlots()
+		symbol, arguments, results := runtimeabi.ActorSupervisorChild, 1, actorSlots
+		if e.Name == "core.actor_supervisor_set" {
+			symbol, arguments, results = runtimeabi.ActorSupervisorSet, 1+actorSlots, 1
+		}
+		if total != arguments {
+			return 0, fmt.Errorf("%s: invalid supervisor arguments", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{
+			Kind: ir.IRCall, Name: symbol, ArgSlots: arguments, RetSlots: results, Pos: e.At,
+		})
+		return results, nil
+	case "core.actor_exit_reason", "core.actor_reap":
 		actorSlots := l.actorRefSlots()
 		if total != actorSlots {
 			return 0, fmt.Errorf(
-				"%s: actor_exit_reason expects 1 argument",
-				frontend.FormatPos(e.At),
+				"%s: %s expects 1 argument",
+				frontend.FormatPos(e.At), strings.TrimPrefix(e.Name, "core."),
 			)
 		}
 		l.emit(
 			ir.IRInstr{
 				Kind:     ir.IRCall,
-				Name:     "__tetra_actor_exit_reason",
+				Name:     "__tetra_" + strings.TrimPrefix(e.Name, "core."),
 				ArgSlots: actorSlots,
 				RetSlots: 1,
 				Pos:      e.At,
@@ -5162,6 +5242,33 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		return sig.ReturnSlots, nil
 	}
+}
+
+// The wire has 32-bit value slots. A type with references or with an
+// invariant not described by the wire stays in the local mailbox lane.
+func (l *lowerer) typedActorWirePayload(info *semantics.TypeInfo) bool {
+	for _, variant := range info.EnumCases {
+		for _, name := range variant.PayloadTypes {
+			payload := l.types[name]
+			if payload == nil || payload.Opaque {
+				return false
+			}
+			switch payload.Kind {
+			case semantics.TypeI32, semantics.TypeU32, semantics.TypeI8, semantics.TypeU8,
+				semantics.TypeI16, semantics.TypeU16, semantics.TypeBool, semantics.TypeF32:
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (l *lowerer) branchIfRemoteActor(high, remoteLabel int, at frontend.Position) {
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: high, Pos: at})
+	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: actorwire.LocalActorRefHigh, Pos: at})
+	l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: at})
+	l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: remoteLabel, Pos: at})
 }
 
 // ---- lower_lets_match.go ----

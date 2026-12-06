@@ -1,6 +1,7 @@
 package actornet
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -22,6 +23,7 @@ type actorTestPKI struct {
 	broker  *BrokerTLS
 	roots   *x509.CertPool
 	clients map[uint16]tls.Certificate
+	crl     []byte
 }
 
 var getActorTestPKI = sync.OnceValues(buildActorTestPKI)
@@ -88,7 +90,7 @@ func buildActorTestPKI() (*actorTestPKI, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &actorTestPKI{broker: broker, roots: roots, clients: clients}, nil
+	return &actorTestPKI{broker: broker, roots: roots, clients: clients, crl: crl}, nil
 }
 
 func issueActorTestCert(tmpl *x509.Certificate, issuer tls.Certificate) (tls.Certificate, error) {
@@ -125,6 +127,44 @@ func (pki *actorTestPKI) clientTLS(nodeID uint16) *tls.Config {
 		config.Certificates = []tls.Certificate{cert}
 	}
 	return config
+}
+
+func TestNodeTLSRegistersNewMembershipEpoch(t *testing.T) {
+	pki := mustActorTestPKI(t)
+	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
+	defer stop()
+	node, err := newNodeTLS(pki.clients[2], pki.roots, pki.crl, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	first, welcome, err := node.dial(ctx, broker.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if welcome.Payload[0] != 1 {
+		t.Errorf("first authenticated epoch = %d, want 1", welcome.Payload[0])
+	}
+	_ = first.Close()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for len(broker.Members()) != 0 {
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatal("closed actor session remained registered")
+		}
+	}
+	second, welcome, err := node.dial(ctx, broker.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	members := broker.Members()
+	if welcome.Payload[0] != 2 || len(members) != 1 || members[0] != (Member{NodeID: 2, Epoch: 2}) {
+		t.Fatalf("resumed welcome: %#v, membership: %#v", welcome, members)
+	}
 }
 
 func TestBrokerRequiresMutualTLS(t *testing.T) {

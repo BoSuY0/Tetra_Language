@@ -379,8 +379,8 @@ func TestBrokerTreatsClosedDestinationWriteAsDroppedFrame(t *testing.T) {
 
 	broker := &Broker{
 		nodes: map[uint16]*nodeConn{
-			1: {conn: sourceWriter},
-			2: {conn: destWriter},
+			1: {conn: sourceWriter, ready: true},
+			2: {conn: destWriter, ready: true},
 		},
 	}
 
@@ -390,7 +390,7 @@ func TestBrokerTreatsClosedDestinationWriteAsDroppedFrame(t *testing.T) {
 		DestNodeID:   2,
 		SequenceID:   91,
 		Payload:      []int32{4},
-	})
+	}, sourceWriter)
 	if err != nil {
 		t.Fatalf("routeFrame closed destination error = %v, want nil", err)
 	}

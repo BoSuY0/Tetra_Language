@@ -1,0 +1,49 @@
+enum WireMessage:
+    case ping(i32)
+    case pong(i32)
+
+func finish(result: i32) -> i32
+uses actors:
+    // The root's local reference has slot zero and generation one.
+    unsafe:
+        let _finished = core.send(core.actor_ref_local(1, 0x10000000), result)
+    return result
+
+func worker() -> i32
+uses actors, runtime:
+    let value = core.recv()
+    let sender = core.sender()
+    let monitor = core.actor_monitor(sender)
+    let _trap = core.actor_set_trap_exit(1)
+    if core.actor_link(sender) != 0:
+        return finish(11)
+    let _echo = core.send(sender, value + 1)
+    let tagged = core.recv_msg()
+    let _tagged = core.send_msg(sender, tagged.value + 1, tagged.tag + 1)
+    match core.recv_typed<WireMessage>():
+    case WireMessage.ping(number):
+        if core.send_typed(sender, WireMessage.pong(number + 1)) != 0:
+            return finish(13)
+    case WireMessage.pong(_number):
+        return finish(12)
+    let deadline = core.deadline_ms(2000)
+    let down = core.actor_recv_system_until(deadline)
+    let exit = core.actor_recv_system_until(deadline)
+    if down.status != 0 || down.kind != 3 || down.monitor != monitor || down.subject != sender:
+        return finish(14)
+    if exit.status != 0 || exit.kind != 1 || exit.subject != sender || exit.reason_kind != 5:
+        return finish(15)
+    return finish(0)
+
+func private_worker() -> i32:
+    return 0
+
+func main() -> i32
+uses actors, io, runtime:
+    if core.actor_node_connect(2, 0) != 0 || core.actor_export("worker") != 0:
+        return 1
+    print("ready\n")
+    let result = core.recv_until(core.deadline_ms(5000))
+    if result.error != 0 || core.actor_node_status(1) != 1:
+        return 2
+    return result.value

@@ -1,0 +1,50 @@
+enum WireMessage:
+    case ping(i32)
+    case pong(i32)
+
+enum LocalMessage:
+    case record(LocalRecord)
+
+struct LocalRecord:
+    value: i32
+
+func worker() -> i32:
+    return 0
+
+func private_worker() -> i32:
+    return 0
+
+func main() -> i32
+uses actors, io, runtime:
+    if core.actor_node_connect(1, 0) != 0:
+        return 1
+    print("ready\n")
+    let deadline = core.deadline_ms(2000)
+    while core.actor_node_status(2) != 0:
+        if core.time_now_ms() > deadline:
+            return 2
+        let _wait = core.sleep_ms(5)
+    let private = core.spawn_remote(2, "private_worker")
+    if core.send(private, 42) != -3:
+        return 3
+    let peer = core.spawn_remote(2, "worker")
+    if core.send_typed(peer, LocalMessage.record(LocalRecord(value: 9))) != -3:
+        return 11
+    if core.send(peer, 41) != 41:
+        return 4
+    if core.recv() != 42 || core.sender() != peer:
+        return 5
+    if core.send_msg(peer, 20, 7) != 20:
+        return 6
+    let tagged = core.recv_msg()
+    if tagged.value != 21 || tagged.tag != 8 || core.sender() != peer:
+        return 7
+    if core.send_typed(peer, WireMessage.ping(90)) != 0:
+        return 8
+    match core.recv_typed<WireMessage>():
+    case WireMessage.pong(number):
+        if number == 91 && core.sender() == peer:
+            return 0
+        return 9
+    case WireMessage.ping(_number):
+        return 10

@@ -13,6 +13,7 @@ const (
 
 	MaxNodeID       = 127
 	MaxPayloadSlots = 8
+	RelayHelloTag   = 1
 
 	FrameMagicOffset      = 0
 	FrameVersionOffset    = 4
@@ -39,6 +40,9 @@ const (
 	actorRefNodeEpochShift = 32
 	actorRefSlotShift      = 16
 	actorRefField16Mask    = uint64(0xffff)
+
+	// LocalActorRefHigh is the high ABI word of an opaque local actor reference.
+	LocalActorRefHigh = 1 << (actorRefVersionShift - 32)
 )
 
 var (
@@ -75,6 +79,8 @@ const (
 	FrameSendTyped
 	FrameNodeDown
 	FrameError
+	FrameMemberUp
+	FrameMemberDown
 )
 
 const (
@@ -379,11 +385,22 @@ func isKnownFrameType(frameType FrameType) bool {
 		FrameSendMsg,
 		FrameSendTyped,
 		FrameNodeDown,
-		FrameError:
+		FrameError,
+		FrameMemberUp,
+		FrameMemberDown:
 		return true
 	default:
 		return false
 	}
+}
+
+func IsSend(frameType FrameType) bool {
+	return frameType == FrameSendI32 || frameType == FrameSendMsg || frameType == FrameSendTyped
+}
+
+// IsPeerFrame excludes control frames issued by the broker or the local relay.
+func IsPeerFrame(frameType FrameType) bool {
+	return IsSend(frameType) || frameType == FrameSpawnReq || frameType == FrameSpawnAck
 }
 
 func validateNodeID(nodeID uint16) error {

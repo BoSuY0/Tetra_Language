@@ -599,7 +599,7 @@ func validateBudgetSpawnContext(
 	workerArg := -1
 	contextName := ""
 	switch resolved {
-	case "core.spawn":
+	case "core.spawn", "core.actor_export":
 		workerArg = 0
 		contextName = "spawn target"
 	case "core.spawn_remote":

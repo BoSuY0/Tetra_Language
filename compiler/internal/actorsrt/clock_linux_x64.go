@@ -18,11 +18,27 @@ const (
 	actorClockInit       = "__tetra_actor_clock_init"
 	actorClockRead       = "__tetra_actor_clock_read"
 	actorClockStop       = "__tetra_actor_clock_stop"
+	actorAdoptNode       = "__tetra_actor_adopt_node"
+	actorResumeNode      = "__tetra_actor_resume_node"
+	actorDecodeSender    = "__tetra_actor_decode_node_sender"
+	actorNodeMembership  = "__tetra_actor_node_membership"
+	actorNodeDelivery    = "__tetra_actor_node_delivery_failed"
+	actorExportNode      = "__tetra_actor_export_node_entry"
+	actorNodeRequest     = "__tetra_actor_spawn_node_request"
+	actorNodeReply       = "__tetra_actor_spawn_node_reply"
+	actorNodeSpawnAsync  = "__tetra_actor_spawn_node_async"
+	actorSpawnNodeEntry  = "tetra_actor_spawn_node_entry_abi"
 	actorReactorStart    = "tetra_actor_start_reactor_abi"
 	actorReactorEntry    = "__tetra_actor_reactor_entry"
 	actorReactorBoot     = "__tetra_actor_reactor_boot"
 	actorMainStack       = "__tetra_actor_main_stack"
 	actorSchedulerLoop   = "__tetra_actor_scheduler_loop"
+	actorFinishLinks     = "__tetra_actor_finish_links"
+	actorLinkLocal       = "__tetra_actor_link_local"
+	actorSupervisorLocal = "__tetra_actor_supervisor_child_local"
+	actorSupervisorStore = "__tetra_actor_supervisor_set_local"
+	actorQueueLinkExit   = "tetra_actor_queue_link_exit_abi"
+	actorReserveLink     = "tetra_actor_reserve_link_abi"
 	actorSaveTurn        = "__tetra_actor_save_turn"
 	actorEnterRuntime    = "__tetra_actor_enter_runtime"
 	actorLeaveRuntime    = "__tetra_actor_leave_runtime"
@@ -67,13 +83,16 @@ const (
 // BindActorScheduler closes the compiler-owned scheduler bridges before placement.
 func BindActorScheduler(scheduler *tobj.Object, input []*tobj.Object, target string) error {
 	remaining := map[string]int{
-		actorRunABI: 1, actorDrainStoppedABI: 1,
+		actorRunABI: 1, actorDrainStoppedABI: 1, actorQueueLinkExit: 2, actorReserveLink: 3,
 		actorSuspendIOABI: 2, actorSpawnFutureABI: 1,
 		actorTrimStacksABI: 2, actorReleaseStackABI: 1, actorPumpNetworkABI: 1,
 	}
 	switch target {
 	case "linux-x64":
 		remaining[actorReactorStart] = 1
+		remaining[actorPumpNetworkABI] = 2
+		remaining[actorSpawnNodeEntry] = 1
+		remaining[actorSuspendIOABI] = 3
 		remaining[actorWorkerPrepare] = 1
 		remaining[actorWorkerLaunch] = 1
 		remaining[actorWorkerAbort] = 1
@@ -92,11 +111,15 @@ func BindActorScheduler(scheduler *tobj.Object, input []*tobj.Object, target str
 		}
 		switch name {
 		case actorReactorStart, actorWorkerPrepare, actorWorkerLaunch, actorWorkerAbort,
-			actorDarwinSyscall:
+			actorDarwinSyscall, actorSpawnNodeEntry:
 			return true
 		case actorReactorEntry, actorReactorBoot, actorMainStack,
-			actorClockInit, actorClockRead, actorClockStop,
-			actorSchedulerLoop, actorSaveTurn, actorEnterRuntime, actorLeaveRuntime,
+			actorClockInit, actorClockRead, actorClockStop, actorAdoptNode, actorResumeNode,
+			actorDecodeSender, actorExportNode, actorNodeRequest, actorNodeReply, actorNodeSpawnAsync,
+			actorNodeMembership, actorNodeDelivery,
+			actorSchedulerLoop, actorFinishLinks, actorLinkLocal,
+			actorSupervisorLocal, actorSupervisorStore,
+			actorSaveTurn, actorEnterRuntime, actorLeaveRuntime,
 			actorWorkerEntry, actorPublishSlot, actorWaitFDLinux, actorScopeExitLinux:
 			return true
 		default:

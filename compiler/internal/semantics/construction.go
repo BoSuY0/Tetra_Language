@@ -416,6 +416,8 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 			return false
 		}
 		switch info.Kind {
+		case TypeActor:
+			return true
 		case TypeI32,
 			TypeI64,
 			TypeU32,
@@ -430,7 +432,6 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 			TypeBool,
 			TypePtr,
 			TypeCap,
-			TypeActor,
 			TypeEnum:
 			return info.SlotCount == 1
 		default:

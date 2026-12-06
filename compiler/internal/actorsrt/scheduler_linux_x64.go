@@ -1,6 +1,9 @@
 package actorsrt
 
-import "tetra_language/compiler/internal/backend/x64"
+import (
+	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/runtimeabi"
+)
 
 func emitEnterActorScheduler(
 	e *x64.Emitter, clock actorClockMode, workerLocal, turnLock bool,
@@ -109,13 +112,76 @@ func emitActorSchedulerBridges(
 	}
 	if err := emitFunc(actorDrainStoppedABI, func() error {
 		e.PushRbx()
+		e.PushRdi() // Keep the stopped slot across mailbox and relation handling.
 		e.MovEaxEdi()
 		actorPtrFromEaxToRdi(e)
 		emitSendTypedOwnedStoppingDrainV2(e)
 		emitDrainActorMailboxInRdi(e)
 		emitDrainActorSystemMailboxInRdi(e)
 		e.MovMem32RdiDispImm32(actorStatusOff, statusDone)
+		e.MovEaxFromRspDisp(0)
+		if err := emitDeliverMonitorDownForActorSlotInEax(e); err != nil {
+			return err
+		}
+		e.PopRsi()
+		e.MovRdiR15()
+		*patches = append(*patches, callPatch{at: e.CallRel32(), name: actorFinishLinks})
 		e.PopRbx()
+		e.Ret()
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := emitFunc(actorQueueLinkExit, func() error {
+		e.PushRbx()
+		e.MovEaxEdi()
+		e.MovR8dEdx()
+		e.Emit(0x41, 0x89, 0xf2) // mov r10d, esi
+		actorPtrFromEaxToRdi(e)
+		emitQueueLinkedExit(e)
+		e.PopRbx()
+		e.Ret()
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := emitFunc(actorReserveLink, func() error {
+		e.PushRbx()
+		e.MovEaxEdi()
+		actorPtrFromEaxToRdi(e)
+		emitReserveSystemEventCreditForActorPtrInRdi(e)
+		e.PopRbx()
+		e.Ret()
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := emitFunc(actorSpawnNodeEntry, func() error {
+		e.PushRbx()
+		e.PushR14()
+		e.SubRspImm32(8)
+		e.Emit(0x45, 0x31, 0xf6) // xor r14d, r14d: root task group
+		*patches = append(*patches, callPatch{at: e.CallRel32(), name: "__tetra_actor_spawn"})
+		e.AddRspImm32(8)
+		e.PopR14()
+		e.PopRbx()
+		e.Ret()
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := emitFunc(runtimeabi.ActorSupervisorChild, func() error {
+		emitLinuxActorSchedulerCall(e, actorSupervisorLocal, 1, patches)
+		e.MovRdxRax()
+		e.Emit(0x48, 0xc1, 0xea, 0x20) // shr rdx, 32
+		e.Emit(0x89, 0xc0)             // mov eax, eax
+		e.Ret()
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := emitFunc(runtimeabi.ActorSupervisorSet, func() error {
+		emitLinuxActorSchedulerCall(e, actorSupervisorStore, 3, patches)
 		e.Ret()
 		return nil
 	}); err != nil {

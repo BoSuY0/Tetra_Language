@@ -2387,6 +2387,112 @@ uses actors, runtime:
 	}
 }
 
+func TestActorMonitorDeliversExactIdentityAfterExitAndStop(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	src := `
+func finish() -> Int:
+    return 17
+
+func wait_for_stop() -> Int
+uses actors:
+    return core.recv()
+
+func main() -> Int
+uses actors, io, runtime:
+    let exited = core.spawn("finish")
+    let _waited = core.actor_wait(exited)
+    let _already_done = core.actor_stop(exited, 59)
+    let late_monitor = core.actor_monitor(exited)
+    let down = core.actor_recv_system_until(core.deadline_ms(500))
+    if down.status != 0 || down.kind != 2:
+        return 1
+    if down.monitor != late_monitor:
+        return 2
+    if down.subject != exited:
+        return 8
+    if down.reason_code != 17:
+        return 9
+    let stopped = core.spawn("wait_for_stop")
+    if stopped == exited || stopped == core.self():
+        return 3
+    let active_monitor = core.actor_monitor(stopped)
+    if core.actor_stop(stopped, 23) != 0:
+        return 4
+    let stop_down = core.actor_recv_system_until(core.deadline_ms(500))
+    if stop_down.status != 0 || stop_down.kind != 2:
+        return 5
+    if stop_down.monitor != active_monitor || stop_down.subject != stopped:
+        return 6
+    if stop_down.reason_code != 23 || core.actor_recv_system_poll().status != 1:
+        return 7
+    return 0
+`
+	for _, workers := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d_workers", workers), func(t *testing.T) {
+			stdout, exit, timedOut := buildAndRunWithOptionsTimeout(t, src, BuildOptions{
+				Runtime: RuntimeBuiltin, ActorWorkers: workers,
+			}, 4*time.Second)
+			if timedOut || exit != 0 || stdout != "" {
+				t.Fatalf("monitor delivery: exit=%d timeout=%t output=%q", exit, timedOut, stdout)
+			}
+		})
+	}
+}
+
+func TestTrappedActorReceivesExitAndCanReuseLinkCredit(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	src := `
+func worker() -> Int
+uses actors:
+    return core.recv()
+
+func main() -> Int
+uses actors, io, runtime:
+    let _trapped = core.actor_set_trap_exit(1)
+    var iteration = 0
+    while iteration < 20:
+        let peer = core.spawn("worker")
+        let mode = iteration % 3
+        if mode == 2:
+            let _wake_late = core.send(peer, 0)
+            let _terminal = core.actor_wait(peer)
+        if core.actor_link(peer) != 0:
+            return 1
+        var reason = 0
+        if mode == 0:
+            let _sent = core.send(peer, 0)
+        if mode == 1:
+            reason = 23
+            if core.actor_stop(peer, reason) != 0:
+                return 2
+        let event = core.actor_recv_system_until(core.deadline_ms(500))
+        if event.status != 0 || event.kind != 1:
+            return 3
+        if event.subject != peer || event.reason_code != reason:
+            return 4
+        iteration = iteration + 1
+    if core.actor_recv_system_poll().status != 1:
+        return 5
+    return 0
+`
+	for _, workers := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d_workers", workers), func(t *testing.T) {
+			stdout, exit, timedOut := buildAndRunWithOptionsTimeout(t, src, BuildOptions{
+				Runtime: RuntimeBuiltin, ActorWorkers: workers,
+			}, 5*time.Second)
+			if timedOut || exit != 0 || stdout != "" {
+				t.Fatalf("trapped exit delivery: exit=%d timeout=%t output=%q", exit, timedOut, stdout)
+			}
+		})
+	}
+}
+
 func TestActorUnlinkStopsAbnormalExitPropagationBuildAndRun(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

@@ -54,7 +54,8 @@ func CollectDistributedActorRuntimeUsagePosition(
 				name = builtin
 			}
 			switch name {
-			case "core.actor_node_connect", "core.spawn_remote", "core.actor_node_status":
+			case "core.actor_node_connect", "core.spawn_remote", "core.actor_node_status",
+				"core.actor_export":
 				mark(e.At)
 			}
 			for _, arg := range e.Args {

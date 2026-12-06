@@ -3,9 +3,11 @@
 package actornet
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -88,6 +90,199 @@ func startNativeActorTestRelay(t *testing.T, brokerAddr string) string {
 		<-copied
 	}()
 	return listener.Addr().String()
+}
+
+func TestNativeActorNodeAttachesThroughVerifiedPacketSocket(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 executable smoke only")
+	}
+	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
+	defer stop()
+	pki := mustActorTestPKI(t)
+	node, err := newNodeTLS(pki.clients[1], pki.roots, pki.crl, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "node")
+	if err := os.WriteFile(input, []byte(`
+func main() -> Int
+uses actors, io, runtime:
+    if core.actor_node_connect(1, 0) != 0:
+        return 17
+    print("ready\n")
+    let value = core.recv()
+    let _response = core.send(core.sender(), value + 1)
+    return 0
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := compiler.BuildFile(input, output, "linux-x64"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	result, err := combinedOutputContinuingEvidenceStops(exec.CommandContext(ctx, output))
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 17 {
+		t.Fatalf("expected rejection without the inherited socket: %v (%q)", err, result)
+	}
+	finished, diagnostics := startSecureNativeNode(t, ctx, output, node, broker)
+	peer, err := newNodeTLS(pki.clients[2], pki.roots, pki.crl, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _, err := peer.dial(ctx, broker.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if err := session.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	member, err := readFrame(session)
+	if err != nil || member.Type != actorwire.FrameMemberUp || member.SourceNodeID != 1 ||
+		len(member.Payload) != 1 || member.Payload[0] != 1 {
+		t.Fatalf("broker membership = %#v (%v)", member, err)
+	}
+	if err := writeFrame(session, actorwire.Frame{
+		Type: actorwire.FrameSendI32, SourceNodeID: 2, DestNodeID: 1, Payload: []int32{41},
+		SequenceID: 1, Status: 0x10001,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := readFrame(session)
+	if err != nil || reply.SourceNodeID != 1 || reply.DestNodeID != 2 ||
+		reply.Type != actorwire.FrameSendI32 || len(reply.Payload) != 1 || reply.Payload[0] != 42 {
+		t.Fatalf("native actor reply = %#v (%v)", reply, err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatalf("actor node: %v (%q)", err, diagnostics)
+	}
+	if got := broker.Report().AcceptedConnections; got != 2 {
+		t.Fatalf("accepted broker sessions = %d, want 2", got)
+	}
+}
+
+func TestNativeActorNodeObservesBrokerReconnect(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 executable smoke only")
+	}
+	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
+	defer stop()
+	pki := mustActorTestPKI(t)
+	node, err := newNodeTLS(pki.clients[1], pki.roots, pki.crl, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "node")
+	if err := os.WriteFile(input, []byte(`
+func main() -> Int
+uses actors, io, runtime:
+    if core.actor_node_connect(1, 0) != 0:
+        return 1
+    print("ready\n")
+    let deadline = core.deadline_ms(3000)
+    var disconnected = false
+    while core.time_now_ms() < deadline:
+        let _slept = core.sleep_ms(10)
+        let state = core.actor_node_status(1)
+        if state == 1:
+            disconnected = true
+        if disconnected && state == 0:
+            return 0
+    return 2
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := compiler.BuildFile(input, output, "linux-x64"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	finished, diagnostics := startSecureNativeNode(t, ctx, output, node, broker)
+	broker.mu.Lock()
+	current := broker.nodes[1]
+	broker.mu.Unlock()
+	if current == nil {
+		t.Fatal("authenticated node was not registered")
+	}
+	_ = current.conn.Close()
+	if err := <-finished; err != nil {
+		t.Fatalf("actor did not observe disconnection and reconnect: %v (%q)", err, diagnostics)
+	}
+	if got := broker.Report().AcceptedConnections; got != 2 {
+		t.Fatalf("accepted broker sessions = %d, want one initial session and one reconnect", got)
+	}
+}
+
+func TestNativeActorNodesSpawnExchangeAndObserveMembership(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 executable smoke only")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"receiver", "sender"} {
+		source := filepath.Join("..", "..", "..", "examples", "actors", "distributed", name+".tetra")
+		if _, err := compiler.BuildFileWithStatsOpt(
+			source, filepath.Join(dir, name), "linux-x64", compiler.BuildOptions{Jobs: 1},
+		); err != nil {
+			t.Fatalf("build %s: %v", name, err)
+		}
+	}
+	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
+	defer stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	pki := mustActorTestPKI(t)
+	start := func(id uint16, name string) (<-chan error, *bytes.Buffer) {
+		node, err := newNodeTLS(pki.clients[id], pki.roots, pki.crl, "127.0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return startSecureNativeNode(t, ctx, filepath.Join(dir, name), node, broker)
+	}
+	received, receiverLog := start(2, "receiver")
+	sent, senderLog := start(1, "sender")
+	if err := <-sent; err != nil {
+		t.Fatalf("sender: %v (%q)", err, senderLog)
+	}
+	if err := <-received; err != nil {
+		t.Fatalf("receiver: %v (%q)", err, receiverLog)
+	}
+}
+
+func startSecureNativeNode(
+	t *testing.T, ctx context.Context, output string, node *NodeTLS, broker *Broker,
+) (<-chan error, *bytes.Buffer) {
+	t.Helper()
+	child := exec.CommandContext(ctx, output)
+	var diagnostics bytes.Buffer
+	child.Stderr = &diagnostics
+	stdout, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- RunNode(ctx, node, broker.Addr(), child) }()
+	// RunNode can fail before Start, in which case it has no child to close stdout.
+	ready := make(chan string, 1)
+	go func() {
+		line, _ := bufio.NewReader(stdout).ReadString('\n')
+		ready <- line
+	}()
+	t.Cleanup(func() { _ = stdout.Close() })
+	select {
+	case line := <-ready:
+		if line != "ready\n" {
+			t.Fatalf("node readiness = %q", line)
+		}
+	case err := <-finished:
+		t.Fatalf("node exited before readiness: %v (%q)", err, &diagnostics)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	return finished, &diagnostics
 }
 
 func TestLinuxRuntimeConnectsToLoopbackBroker(t *testing.T) {

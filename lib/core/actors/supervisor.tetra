@@ -10,9 +10,13 @@
 // ```
 module lib.core.actors.supervisor
 
+pub typealias ChildFactory = fn(Int) -> actor uses actors
+pub typealias ChildPolicy = fn(Int) -> RestartPolicy
+
 pub enum SupervisorStrategy:
     case one_for_one
     case rest_for_one
+    case one_for_all
 
 pub enum RestartPolicy:
     case permanent
@@ -23,12 +27,34 @@ pub enum RestartDecision:
     case restart
     case retire
 
-pub func strategy_code_v1(strategy: SupervisorStrategy) -> Int:
+pub struct Settings:
+    strategy: SupervisorStrategy
+    parent: actor
+    child_count: Int
+    max_restarts: Int
+    window_ms: Int
+    shutdown_ms: Int
+
+// Each word stores two monotonic millisecond timestamps. This history uses
+// value slots, so restarting a child needs no heap allocation in its parent.
+struct History:
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+    e: u64
+    f: u64
+    g: u64
+    h: u64
+
+func strategy_code_v1(strategy: SupervisorStrategy) -> Int:
     match strategy:
     case SupervisorStrategy.one_for_one:
         return 1
     case SupervisorStrategy.rest_for_one:
         return 2
+    case SupervisorStrategy.one_for_all:
+        return 3
 
 pub func restart_policy_code_v1(policy: RestartPolicy) -> Int:
     match policy:
@@ -55,6 +81,204 @@ pub func restart_decision_v1(policy: RestartPolicy, normal_exit: Bool) -> Restar
 // the generated registry supplies the immutable packaged bytes.
 func restart_factory_shape_v1(config: borrow []u8) -> Int:
     return 1
+
+func child_ordinal(child: actor, live: Int, count: Int) -> Int
+uses actors:
+    var ordinal = 0
+    while ordinal < count:
+        if live & 1 << ordinal != 0 && core.actor_supervisor_child(ordinal) == child:
+            return ordinal
+        ordinal = ordinal + 1
+    return -1
+
+func history_word(history: History, word: Int) -> u64:
+    if word == 0:
+        return history.a
+    if word == 1:
+        return history.b
+    if word == 2:
+        return history.c
+    if word == 3:
+        return history.d
+    if word == 4:
+        return history.e
+    if word == 5:
+        return history.f
+    if word == 6:
+        return history.g
+    return history.h
+
+func history_at(history: History, index: Int) -> Int:
+    let packed = history_word(history, index / 2)
+    if index & 1 == 0:
+        return packed as i32
+    return (packed >> 32) as i32
+
+func history_record(history: History, index: Int, time: Int) -> History:
+    let word = index / 2
+    var packed = history_word(history, word)
+    if index & 1 == 0:
+        packed = packed & 0xffffffff00000000u64 | time as u64
+    else:
+        packed = packed & 0xffffffffu64 | time as u64 << 32
+    var result = history
+    if word == 0:
+        result.a = packed
+    else if word == 1:
+        result.b = packed
+    else if word == 2:
+        result.c = packed
+    else if word == 3:
+        result.d = packed
+    else if word == 4:
+        result.e = packed
+    else if word == 5:
+        result.f = packed
+    else if word == 6:
+        result.g = packed
+    else:
+        result.h = packed
+    return result
+
+func stop_child(child: actor, shutdown_ms: Int) -> Bool
+uses actors, io, runtime:
+    let _unlinked = core.actor_unlink(child)
+    let _stop = core.actor_stop(child, 0)
+    let waited = core.actor_wait_until(child, core.deadline_ms(shutdown_ms))
+    match waited.status:
+    case actor.status.exited_normal:
+        return core.actor_reap(child) == 0
+    case actor.status.exited_error:
+        return core.actor_reap(child) == 0
+    case _:
+        return false
+
+func stop_ordinal(ordinal: Int, shutdown_ms: Int) -> Bool
+uses actors, io, runtime:
+    let child = core.actor_supervisor_child(ordinal)
+    if child == core.self():
+        return false
+    let cleared = core.actor_supervisor_set(ordinal, core.self())
+    return cleared == 0 && stop_child(child, shutdown_ms)
+
+func finish(settings: Settings, live: Int, status: Int) -> Int
+uses actors, io, runtime:
+    var stopped = true
+    var ordinal = settings.child_count - 1
+    while ordinal >= 0:
+        let active = live & 1 << ordinal != 0
+        if active && !stop_ordinal(ordinal, settings.shutdown_ms):
+            stopped = false
+        ordinal = ordinal - 1
+    if !stopped:
+        return 70
+    return status
+
+// Run in a dedicated supervisor actor. The factory returns a new local actor.
+// A child can run a supervisor and use this actor as its parent.
+// Status 64 means admission failed; 65 means the restart window is full;
+// 70 means the runtime could not finish shutting down a child.
+pub func run(settings: Settings, start: ChildFactory, policy: ChildPolicy) -> Int
+uses actors, io, runtime:
+    let count = settings.child_count
+    let limit = settings.max_restarts
+    if count < 1 || count > 8 || limit < 0 || limit > 16:
+        return 64
+    if settings.window_ms <= 0 || settings.shutdown_ms <= 0:
+        return 64
+    let self = core.self()
+    if settings.parent != self && count == 8:
+        return 64
+    var existing = 0
+    while existing < count:
+        if core.actor_supervisor_child(existing) != self:
+            return 64
+        existing = existing + 1
+    let _trap = core.actor_set_trap_exit(1)
+    var live = 0
+    var start_mask = (1 << count) - 1
+    var initial = true
+    var starts = History(a: 0u64, b: 0u64, c: 0u64, d: 0u64, e: 0u64, f: 0u64, g: 0u64, h: 0u64)
+    var recorded = 0
+    var next_start = 0
+    let strategy = strategy_code_v1(settings.strategy)
+    while live != 0 || start_mask != 0:
+        if !initial && start_mask != 0:
+            var available = limit
+            let now = core.time_now_ms()
+            var sample = 0
+            while sample < recorded:
+                if now - history_at(starts, sample) < settings.window_ms:
+                    available = available - 1
+                sample = sample + 1
+            var bits = start_mask
+            while bits != 0:
+                available = available - 1
+                bits = bits & bits - 1
+            if available < 0:
+                return finish(settings, live, 65)
+        var ordinal = 0
+        while ordinal < count:
+            let bit = 1 << ordinal
+            if start_mask & bit != 0:
+                let child = start(ordinal)
+                if child == self || child_ordinal(child, live, count) >= 0:
+                    return finish(settings, live, 64)
+                if core.actor_status_raw(child).result != 0:
+                    return finish(settings, live, 64)
+                if core.actor_link(child) != 0:
+                    if !stop_child(child, settings.shutdown_ms):
+                        return finish(settings, live, 70)
+                    return finish(settings, live, 64)
+                if core.actor_supervisor_set(ordinal, child) != 0:
+                    if !stop_child(child, settings.shutdown_ms):
+                        return finish(settings, live, 70)
+                    return finish(settings, live, 64)
+                live = live | bit
+                if !initial:
+                    starts = history_record(starts, next_start, core.time_now_ms())
+                    next_start = (next_start + 1) % limit
+                    if recorded < limit:
+                        recorded = recorded + 1
+            ordinal = ordinal + 1
+        initial = false
+        start_mask = 0
+        let event = core.actor_recv_system()
+        if event.status != 0:
+            return finish(settings, live, 70)
+        if event.kind != 1:
+            continue
+        if event.subject == settings.parent:
+            return finish(settings, live, event.reason_code)
+        let failed = child_ordinal(event.subject, live, count)
+        if failed < 0:
+            continue
+        let cleared = core.actor_supervisor_set(failed, self)
+        if cleared != 0 || core.actor_reap(event.subject) != 0:
+            return finish(settings, live, 70)
+        let failed_bit = 1 << failed
+        live = live & ~failed_bit
+        if restart_decision_v1(policy(failed), event.reason_code == 0) == RestartDecision.retire:
+            continue
+        var first = failed
+        var end = failed + 1
+        if strategy == 2:
+            end = count
+        if strategy == 3:
+            first = 0
+            end = count
+        start_mask = failed_bit
+        ordinal = end - 1
+        while ordinal >= first:
+            let stop_bit = 1 << ordinal
+            if live & stop_bit != 0:
+                if !stop_ordinal(ordinal, settings.shutdown_ms):
+                    return finish(settings, live, 70)
+                live = live & ~stop_bit
+                if restart_policy_code_v1(policy(ordinal)) != 3:
+                    start_mask = start_mask | stop_bit
+            ordinal = ordinal - 1
+    return 0
 
 test "supervisor strategies and policies are closed":
     var valid: Bool = strategy_code_v1(SupervisorStrategy.one_for_one) == 1

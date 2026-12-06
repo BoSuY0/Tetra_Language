@@ -475,8 +475,57 @@ Future extensions:
 
 ## Distributed Runtime Promotion Surface
 
-`actors.distributed-runtime` is current for Linux-x64. The supported production slice uses the
-builtin Linux-x64 actor runtime plus `actornet` loopback TCP broker to exercise distributed node
+### Authenticated Linux x64 nodes
+
+Use `tetra actor-net` with a TLS certificate, private key, client CA, and signed client CRL.
+Use `tetra actor-net node` to start each compiled Linux x64 node with its own certificate and
+verify the broker's name, CA, and signed CRL. The node ID comes from the client certificate.
+Inside the program, call `core.actor_node_connect(node_id, 0)` to adopt the authenticated
+sequence-packet socket. This route has no plaintext fallback. Use `core.actor_export("worker")`
+to allow remote spawn of a synchronous zero-argument actor entry.
+
+Build the [receiver](../../../examples/actors/distributed/receiver.tetra) and
+[sender](../../../examples/actors/distributed/sender.tetra) before running the receiver first:
+
+```sh
+./tetra build examples/actors/distributed/receiver.tetra -o receiver --target linux-x64
+./tetra build examples/actors/distributed/sender.tetra -o sender --target linux-x64
+./tetra actor-net --addr 127.0.0.1:9443 --tls-cert broker.pem --tls-key broker.key \
+  --client-ca client-ca.pem --client-crl client-crl.pem
+./tetra actor-net node --addr 127.0.0.1:9443 --server-name broker.example \
+  --tls-cert node-2.pem --tls-key node-2.key --broker-ca broker-ca.pem \
+  --broker-crl broker-crl.pem -- ./receiver
+./tetra actor-net node --addr 127.0.0.1:9443 --server-name broker.example \
+  --tls-cert node-1.pem --tls-key node-1.key --broker-ca broker-ca.pem \
+  --broker-crl broker-crl.pem -- ./sender
+```
+
+`core.actor_node_status(id)` reports `0` for an active member and `1` for an unavailable member.
+Departures notify registered remote links and monitors. The relay reconnects to the same broker
+with a delay from 100 ms to 5 s. It does not replay a delivery it has already attempted. Session
+epochs are local to the broker process; if a reconnect does not advance the epoch, restart the
+node. This also invalidates its old actor references. Send success reports local queue admission.
+The receiving node checks the epoch and actor generation and enforces its mailbox limits.
+
+The current wire supports node IDs and actor slots up to 127, up to eight 32-bit scalar payload
+slots, and one in-flight remote spawn per node. Typed messages with references, owned data, or
+other local payloads stay in the local mailbox. Remote links and monitors observe node departure;
+they do not subscribe to the exit of an individual remote actor on a live node.
+
+### Local supervision
+
+`lib.core.actors.supervisor.run(settings, factory, policy)` runs a restart tree in a compiled
+Linux x64 program. The factory starts the child at the supplied ordinal. The policy returns
+`permanent`, `transient`, or `temporary` for that ordinal. The settings specify a restart
+strategy, restart limit and window, shutdown deadline, and parent actor. Pass `core.self()` for
+the root supervisor.
+[The example](../../../examples/actors/supervision/restart_tree.tetra) runs all three strategies
+and a nested supervisor.
+
+### Release compatibility evidence
+
+The legacy `actors.distributed-runtime` gate uses the builtin Linux-x64 actor runtime plus the
+`actornet` loopback TCP broker to exercise distributed node
 identity, remote actor handles, network mailbox send/receive for i32, tagged, and typed messages,
 missing-node failure/status propagation, and compatibility with existing cooperative task
 cancel/join handles.
@@ -514,7 +563,8 @@ cancel/join handles.
   - **Promotion requirement:** add target runtime, smoke, validator, docs, and package gate before
     any support claim
 
-Missing-node/node_down is status/failure evidence only. When the loopback broker reports a missing
+In the legacy positive-port route, missing-node/node_down is status/failure evidence only.
+When the loopback broker reports a missing
 destination with `node_down`, the Linux-x64 runtime can surface that as
 `core.actor_node_status(...) == 1` after the network pump observes the frame. This does not imply
 automatic retry, reconnect, restart, supervision, or delivery retry; later delivery attempts are

@@ -61,7 +61,7 @@ func TestBrokerRejectsConnectionTrackingAfterClose(t *testing.T) {
 	if broker.trackConnection(server) {
 		t.Fatal("accepted a worker after shutdown")
 	}
-	if _, ok := broker.registerNode(1, server); ok {
+	if _, ok := broker.registerNode(1, server, false, time.Time{}); ok {
 		t.Fatal("registered a node after shutdown")
 	}
 	if err := broker.Serve(context.Background()); err != nil {
