@@ -1,0 +1,57 @@
+// Shared buffer contract for 256-bit keys, 96-bit nonces, and full 128-bit tags.
+module lib.core.crypto.aead
+
+import lib.core.crypto.scratch as scratch
+import lib.core.wire as wire
+
+pub struct Parameters:
+    pub key: wire.View
+    pub nonce: wire.View
+    pub aad: wire.View
+
+pub const KEY_BYTES: Int = 32
+pub const NONCE_BYTES: Int = 12
+pub const TAG_BYTES: Int = 16
+pub const MAX_MESSAGE_BYTES: Int = 2147483631
+
+func outside(part: wire.View, out: usize, count: Int, work: usize, size: Int) -> Bool:
+    unsafe:
+        let address = part.data as usize
+        return scratch.separate(address, part.len, out, count) &&
+            scratch.separate(address, part.len, work, size)
+
+// Only exact in-place input/output is permitted. The caller owns all raw spans.
+pub func valid(
+    params: Parameters,
+    input: wire.View,
+    output: *mut u8,
+    length: Int,
+    workspace: *mut u8,
+    size: Int
+) -> Bool:
+    if params.key.len != KEY_BYTES || params.nonce.len != NONCE_BYTES:
+        return false
+    unsafe:
+        let out = output as usize
+        let work = workspace as usize
+        let src = input.data as usize
+        if out == 0usize || work == 0usize || !scratch.separate(out, length, work, size):
+            return false
+        if !scratch.separate(src, input.len, work, size):
+            return false
+        if src != out && !scratch.separate(src, input.len, out, length):
+            return false
+        return outside(params.key, out, length, work, size) &&
+            outside(params.nonce, out, length, work, size) &&
+            outside(params.aad, out, length, work, size)
+
+pub func equal_tag(a: *const u8, b: *const u8) -> Bool:
+    unsafe:
+        var diff: u8 = 0u8
+        var i: Int = 0
+        while i < TAG_BYTES:
+            let left = __method.read(a.offset(i as isize))
+            let right = __method.read(b.offset(i as isize))
+            diff = diff | left ^ right
+            i = i + 1
+        return diff == 0u8

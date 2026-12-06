@@ -1,0 +1,144 @@
+// Poly1305 for AEAD blocks padded to 16 bytes, using five 26-bit limbs.
+module lib.core.crypto.poly1305
+
+import lib.core.crypto.scratch as scratch
+import lib.core.wire as wire
+
+pub struct State:
+    r0: u64
+    r1: u64
+    r2: u64
+    r3: u64
+    r4: u64
+    h0: u64
+    h1: u64
+    h2: u64
+    h3: u64
+    h4: u64
+    pad0: u64
+    pad1: u64
+    pad2: u64
+    pad3: u64
+
+func load(data: *const u8, at: Int) -> u64:
+    unsafe:
+        let value = data.offset(at as isize) as *const u32
+        return value.read() as u64
+
+// The caller provides 32 readable key bytes and uses this key only once.
+pub func initial(key: *const u8) -> State:
+    return State(
+        r0: load(key, 0) & 0x3ffffffu64,
+        r1: load(key, 3) >> 2 & 0x3ffff03u64,
+        r2: load(key, 6) >> 4 & 0x3ffc0ffu64,
+        r3: load(key, 9) >> 6 & 0x3f03fffu64,
+        r4: load(key, 12) >> 8 & 0xfffffu64,
+        h0: 0u64,
+        h1: 0u64,
+        h2: 0u64,
+        h3: 0u64,
+        h4: 0u64,
+        pad0: load(key, 16),
+        pad1: load(key, 20),
+        pad2: load(key, 24),
+        pad3: load(key, 28),
+    )
+
+func block(state: inout State, bytes: *const u8) -> void:
+    let mask = 0x3ffffffu64
+    // Every AEAD block presented here is 16 bytes after zero padding.
+    let h0 = state.h0 + (load(bytes, 0) & mask)
+    let h1 = state.h1 + (load(bytes, 3) >> 2 & mask)
+    let h2 = state.h2 + (load(bytes, 6) >> 4 & mask)
+    let h3 = state.h3 + (load(bytes, 9) >> 6 & mask)
+    let h4 = state.h4 + (load(bytes, 12) >> 8 | 1u64 << 24)
+    let r0 = state.r0
+    let r1 = state.r1
+    let r2 = state.r2
+    let r3 = state.r3
+    let r4 = state.r4
+    let s1 = r1 * 5u64
+    let s2 = r2 * 5u64
+    let s3 = r3 * 5u64
+    let s4 = r4 * 5u64
+    let d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+    let d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2 + (d0 >> 26)
+    let d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3 + (d1 >> 26)
+    let d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4 + (d2 >> 26)
+    let d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0 + (d3 >> 26)
+    let reduced = (d0 & mask) + (d4 >> 26) * 5u64
+    state.h0 = reduced & mask
+    state.h1 = (d1 & mask) + (reduced >> 26)
+    state.h2 = d2 & mask
+    state.h3 = d3 & mask
+    state.h4 = d4 & mask
+
+// Absorb an entire associated-data or ciphertext span. tail is 16 writable bytes.
+pub func absorb_padded(state: inout State, data: wire.View, tail: *mut u8) -> void:
+    unsafe:
+        var offset: Int = 0
+        while data.len - offset >= 16:
+            block(state, data.data.offset(offset as isize))
+            offset = offset + 16
+        let remaining = data.len - offset
+        if remaining == 0:
+            return
+        scratch.clear(tail, 16)
+        var i: Int = 0
+        while i < remaining:
+            let dest = tail.offset(i as isize)
+            dest.write(__method.read(data.data.offset((offset + i) as isize)))
+            i = i + 1
+        block(state, tail as *const u8)
+
+func write_tag(state: borrow State, output: *mut u8) -> void:
+    let mask = 0x3ffffffu64
+    var h1 = state.h1
+    var h2 = state.h2 + (h1 >> 26)
+    h1 = h1 & mask
+    var h3 = state.h3 + (h2 >> 26)
+    h2 = h2 & mask
+    var h4 = state.h4 + (h3 >> 26)
+    h3 = h3 & mask
+    var h0 = state.h0 + (h4 >> 26) * 5u64
+    h4 = h4 & mask
+    h1 = h1 + (h0 >> 26)
+    h0 = h0 & mask
+    let g0 = h0 + 5u64
+    let g1 = h1 + (g0 >> 26)
+    let g2 = h2 + (g1 >> 26)
+    let g3 = h3 + (g2 >> 26)
+    let g4 = h4 + (g3 >> 26) - (1u64 << 26)
+    let use_reduced = (g4 >> 63) - 1u64
+    // Select h - (2^130 - 5) only when the subtraction did not borrow.
+    h0 = h0 & ~use_reduced | g0 & mask & use_reduced
+    h1 = h1 & ~use_reduced | g1 & mask & use_reduced
+    h2 = h2 & ~use_reduced | g2 & mask & use_reduced
+    h3 = h3 & ~use_reduced | g3 & mask & use_reduced
+    h4 = h4 & ~use_reduced | g4 & use_reduced
+    let word_mask = 0xffffffffu64
+    let word0 = ((h0 | h1 << 26) & word_mask) + state.pad0
+    let word1 = ((h1 >> 6 | h2 << 20) & word_mask) + state.pad1 + (word0 >> 32)
+    let word2 = ((h2 >> 12 | h3 << 14) & word_mask) + state.pad2 + (word1 >> 32)
+    let word3 = ((h3 >> 18 | h4 << 8) & word_mask) + state.pad3 + (word2 >> 32)
+    unsafe:
+        let out = output as *mut u32
+        out.write(word0 as u32)
+        __method.write(out.offset(1isize), word1 as u32)
+        __method.write(out.offset(2isize), word2 as u32)
+        __method.write(out.offset(3isize), word3 as u32)
+
+// Append the AEAD length block, then write the full 16-byte tag.
+pub func finish(
+    state: inout State,
+    tail: *mut u8,
+    aad_len: Int,
+    cipher_len: Int,
+    tag: *mut u8
+) -> void:
+    unsafe:
+        let lengths = tail as *mut u64
+        lengths.write(aad_len as u64)
+        __method.write(lengths.offset(1isize), cipher_len as u64)
+        block(state, tail as *const u8)
+    write_tag(state, tag)

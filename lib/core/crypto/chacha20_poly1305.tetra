@@ -1,0 +1,191 @@
+// ChaCha20-Poly1305 for the Linux x86-64 lane (RFC 8439).
+module lib.core.crypto.chacha20_poly1305
+
+import lib.core.crypto.aead as aead
+import lib.core.crypto.poly1305 as poly
+import lib.core.crypto.scratch as scratch
+import lib.core.wire as wire
+
+pub const WORK_BYTES: Int = 224
+const STATE_BYTES: Int = 64
+const BLOCK: Int = 128
+const TAIL: Int = 192
+const TAG: Int = 208
+
+func initialize(params: aead.Parameters, work: *mut u8) -> void:
+    unsafe:
+        let words = work as *mut u32
+        words.write(0x61707865u32)
+        __method.write(words.offset(1isize), 0x3320646eu32)
+        __method.write(words.offset(2isize), 0x79622d32u32)
+        __method.write(words.offset(3isize), 0x6b206574u32)
+        let key = params.key.data as *const u32
+        let nonce = params.nonce.data as *const u32
+        var i: Int = 0
+        while i < 8:
+            let word = __method.read(key.offset(i as isize))
+            __method.write(words.offset((i + 4) as isize), word)
+            i = i + 1
+        i = 0
+        while i < 3:
+            let nonce_word = __method.read(nonce.offset(i as isize))
+            __method.write(words.offset((i + 13) as isize), nonce_word)
+            i = i + 1
+
+func rotate_left(value: u32, bits: Int) -> u32:
+    return value << bits | value >> 32 - bits
+
+func quarter(words: *mut u32, a: isize, b: isize, c: isize, d: isize) -> void:
+    unsafe:
+        let pa = words.offset(a)
+        let pb = words.offset(b)
+        let pc = words.offset(c)
+        let pd = words.offset(d)
+        var x = pa.read()
+        var y = pb.read()
+        var z = pc.read()
+        var w = pd.read()
+        x = x + y
+        w = rotate_left(w ^ x, 16)
+        z = z + w
+        y = rotate_left(y ^ z, 12)
+        x = x + y
+        w = rotate_left(w ^ x, 8)
+        z = z + w
+        y = rotate_left(y ^ z, 7)
+        pa.write(x)
+        pb.write(y)
+        pc.write(z)
+        pd.write(w)
+
+func generate(work: *mut u8, counter: u32) -> *mut u8:
+    unsafe:
+        let state = work as *mut u32
+        __method.write(state.offset(12isize), counter)
+        let mixed = work.offset(STATE_BYTES as isize) as *mut u32
+        var i: Int = 0
+        while i < 16:
+            let word = __method.read(state.offset(i as isize))
+            __method.write(mixed.offset(i as isize), word)
+            i = i + 1
+        i = 0
+        while i < 10:
+            quarter(mixed, 0isize, 4isize, 8isize, 12isize)
+            quarter(mixed, 1isize, 5isize, 9isize, 13isize)
+            quarter(mixed, 2isize, 6isize, 10isize, 14isize)
+            quarter(mixed, 3isize, 7isize, 11isize, 15isize)
+            quarter(mixed, 0isize, 5isize, 10isize, 15isize)
+            quarter(mixed, 1isize, 6isize, 11isize, 12isize)
+            quarter(mixed, 2isize, 7isize, 8isize, 13isize)
+            quarter(mixed, 3isize, 4isize, 9isize, 14isize)
+            i = i + 1
+        let block = work.offset(BLOCK as isize)
+        let out = block as *mut u32
+        i = 0
+        while i < 16:
+            let index = i as isize
+            let sum = __method.read(state.offset(index)) + __method.read(mixed.offset(index))
+            __method.write(out.offset(index), sum)
+            i = i + 1
+        return block
+
+func apply(input: *const u8, output: *mut u8, count: Int, stream: *mut u8) -> void:
+    unsafe:
+        let source = input as *const u64
+        let target = output as *mut u64
+        let key = stream as *const u64
+        var word: Int = 0
+        while word < count / 8:
+            let index = word as isize
+            let encrypted = __method.read(source.offset(index)) ^ __method.read(key.offset(index))
+            __method.write(target.offset(index), encrypted)
+            word = word + 1
+        var byte = word * 8
+        while byte < count:
+            let at = byte as isize
+            let low = __method.read(input.offset(at)) ^ __method.read(stream.offset(at))
+            __method.write(output.offset(at), low)
+            byte = byte + 1
+
+func crypt(input: wire.View, output: *mut u8, work: *mut u8) -> void:
+    unsafe:
+        var offset: Int = 0
+        var counter: u32 = 1u32
+        while offset < input.len:
+            let block = generate(work, counter)
+            var count = input.len - offset
+            if count > STATE_BYTES:
+                count = STATE_BYTES
+            let at = offset as isize
+            apply(input.data.offset(at), output.offset(at), count, block)
+            counter = counter + 1u32
+            offset = offset + count
+
+func authenticate(
+    mac: inout poly.State,
+    aad: wire.View,
+    cipher: wire.View,
+    work: *mut u8,
+    tag: *mut u8
+) -> void:
+    unsafe:
+        let tail = work.offset(TAIL as isize)
+        poly.absorb_padded(mac, aad, tail)
+        poly.absorb_padded(mac, cipher, tail)
+        poly.finish(mac, tail, aad.len, cipher.len, tag)
+
+// Append the tag to the ciphertext. Never reuse a nonce with the same key.
+pub func seal(
+    params: aead.Parameters,
+    plaintext: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    workspace: inout wire.Buffer
+) -> Bool:
+    if plaintext.len < 0 || plaintext.len > aead.MAX_MESSAGE_BYTES:
+        return false
+    let length = plaintext.len + aead.TAG_BYTES
+    let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+    let out = wire.write_ptr(output, at, length)
+    if !aead.valid(params, plaintext, out, length, work, WORK_BYTES):
+        return false
+    defer:
+        scratch.clear(work, WORK_BYTES)
+    unsafe:
+        initialize(params, work)
+        let key = generate(work, 0u32) as *const u8
+        var mac = poly.initial(key)
+        crypt(plaintext, out, work)
+        let cipher = wire.View(data: out as *const u8, len: plaintext.len)
+        authenticate(mac, params.aad, cipher, work, out.offset(plaintext.len as isize))
+    return true
+
+// Authenticate before writing any output. The input includes the full tag.
+pub func open(
+    params: aead.Parameters,
+    input: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    workspace: inout wire.Buffer
+) -> Bool:
+    if input.len < aead.TAG_BYTES:
+        return false
+    let length = input.len - aead.TAG_BYTES
+    let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+    let out = wire.write_ptr(output, at, length)
+    if !aead.valid(params, input, out, length, work, WORK_BYTES):
+        return false
+    defer:
+        scratch.clear(work, WORK_BYTES)
+    unsafe:
+        initialize(params, work)
+        let key = generate(work, 0u32) as *const u8
+        var mac = poly.initial(key)
+        let received = input.data.offset(length as isize)
+        let tag = work.offset(TAG as isize)
+        let cipher = wire.View(data: input.data, len: length)
+        authenticate(mac, params.aad, cipher, work, tag)
+        if !aead.equal_tag(received, tag as *const u8):
+            return false
+        crypt(cipher, out, work)
+    return true
