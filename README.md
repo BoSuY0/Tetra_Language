@@ -97,6 +97,7 @@ Linux x64 executables use the releasing global allocator by default. Use
 `--allocator=global` to require it. Use `--allocator=arena` only when heap
 allocations may stay live until the process exits. A freestanding build can
 use `--allocator=none` to reject heap allocation.
+`tetra run` accepts `--allocator=global` and `--allocator=arena`.
 
 For scoped allocation, import `lib.core.allocator`. Implement `Allocator`
 to supply a block for a callback. `GlobalAllocator` uses the global heap,

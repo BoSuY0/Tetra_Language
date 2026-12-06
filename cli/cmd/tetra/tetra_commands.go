@@ -3749,20 +3749,25 @@ func surfaceAppTemplateMetadataV2(name string, spec surfaceAppTemplateSpec, targ
 }
 
 func surfaceAppReadmeV2(name string, spec surfaceAppTemplateSpec) string {
+	var allocator, allocatorNote string
+	if spec.Kind == "studio" {
+		allocator = " --allocator=arena"
+		allocatorNote = "\n\nOn Linux, Studio uses the arena for its native Host and Vulkan adapters."
+	}
 	return fmt.Sprintf(`# %s
 
 Surface 2 template: %s
 
 This project uses static `+"`init/update/view`"+`, canonical `+"`ResolvedScene`"+`
-and typed `+"`Morph 2`"+` recipes.
+and typed `+"`Morph 2`"+` recipes.%s
 
 `+"```bash"+`
 tetra check .
-tetra build --target linux-x64 .
-tetra run --target linux-x64 .
+tetra build --target linux-x64%s .
+tetra run --target linux-x64%s .
 tetra build --target wasm32-web .
 `+"```"+`
-`, name, spec.Kind)
+`, name, spec.Kind, allocatorNote, allocator, allocator)
 }
 
 func surfaceAppTemplateTestSource() string {

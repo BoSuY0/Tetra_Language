@@ -191,6 +191,9 @@ func TestBuildCommandRejectsWebStudioWithoutCallABIAdapterBeforeAtomicOutput(t *
 func buildStudioReleaseForTest(t *testing.T, appDir, target, output string, evidence bool) {
 	t.Helper()
 	args := []string{"build", "--release", "--target", target, "-o", output}
+	if target == "linux-x64" {
+		args = append(args, "--allocator=arena")
+	}
 	if evidence {
 		args = append(args, "--emit-memory-report", "--emit-alloc-report")
 	}
@@ -16995,7 +16998,11 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 	stdout.Reset()
 	stderr.Reset()
 	hostOutput := filepath.Join(dir, "surface-"+kind)
-	args := []string{"build", "--target", target, "-o", hostOutput, appDir}
+	args := []string{"build", "--target", target, "-o", hostOutput}
+	if kind == "studio" && target == "linux-x64" {
+		args = append(args, "--allocator=arena")
+	}
+	args = append(args, appDir)
 	if code = memo.run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("host build %s exit code = %d, stdout=%q stderr=%q",
 			kind, code, stdout.String(), stderr.String())
@@ -17096,8 +17103,12 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 				}
 			})
 			var runStdout, runStderr bytes.Buffer
+			args := []string{"run", "--target", target}
+			if target == "linux-x64" {
+				args = append(args, "--allocator=arena")
+			}
 			code := runCLIWithDeps(
-				[]string{"run", "--target", target, appDir}, dir,
+				append(args, appDir), dir,
 				cliDeps{buildFile: memo.compile}, &runStdout, &runStderr,
 			)
 			if code != 0 {

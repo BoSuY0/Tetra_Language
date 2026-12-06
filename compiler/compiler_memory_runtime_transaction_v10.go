@@ -70,7 +70,8 @@ func buildAutoMemoryRuntimeTransaction(
 		input, output, target, opt, selection, memoryDefaultBuildV10{publication},
 	)
 	if err != nil {
-		// The last route can publish its cleanup profile, but never its candidate outputs.
+		// A source failure can publish its cleanup profile. A refusal after linking
+		// keeps the entire candidate private.
 		if choice.SelectedRoute == "previous-default" && opt.EmitCompilerPhaseReport {
 			publication.publishFailureProfile(compilerPhaseProfilePath(output, opt))
 		}
@@ -159,6 +160,9 @@ func (p *memoryDefaultPublicationV10) reportPath(path string) string {
 }
 
 func (p *memoryDefaultPublicationV10) publishFailureProfile(path string) {
+	if _, err := os.Lstat(p.nativePath(p.output)); !os.IsNotExist(err) {
+		return
+	}
 	path = filepath.Clean(strings.TrimSpace(path))
 	staged := p.reports[path]
 	if staged == "" {

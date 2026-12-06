@@ -115,6 +115,13 @@ func TestBuildCommandAllocatorProtocolRunsNative(t *testing.T) {
 	if result, err := exec.CommandContext(ctx, output).CombinedOutput(); err != nil {
 		t.Fatalf("native result: %v, output %q", err, result)
 	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{
+		"run", "--target=linux-x64", "--allocator=global", "-o", output, input,
+	}, &stdout, &stderr); code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("run exit=%d stdout=%q stderr=%q", code, &stdout, &stderr)
+	}
 }
 
 func TestBuildCommandMemoryRuntimeDefaultSelectionV8Conflict(t *testing.T) {

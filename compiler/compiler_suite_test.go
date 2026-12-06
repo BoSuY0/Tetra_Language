@@ -28411,7 +28411,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{ActorWorkers: 1},
 		250*time.Millisecond,
 	)
 	if timedOut {

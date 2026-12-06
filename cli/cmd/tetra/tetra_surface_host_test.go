@@ -447,7 +447,9 @@ func TestSurfaceStudioRealNiriCompositorCloseLifecycle(t *testing.T) {
 	binary := filepath.Join(dir, "studio-close")
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"build", "--target", "linux-x64", "-o", binary, appDir}, &stdout, &stderr); code != 0 {
+	if code := runCLI([]string{
+		"build", "--target", "linux-x64", "--allocator=arena", "-o", binary, appDir,
+	}, &stdout, &stderr); code != 0 {
 		t.Fatalf("build Studio exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	command := exec.Command(binary)
@@ -546,7 +548,9 @@ func TestSurfaceStudioRealWaylandCompact200PercentAccessibility(t *testing.T) {
 	binary := filepath.Join(dir, "studio-compact")
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"build", "--release", "--target", "linux-x64", "-o", binary, appDir}, &stdout, &stderr); code != 0 {
+	if code := runCLI([]string{
+		"build", "--release", "--target", "linux-x64", "--allocator=arena", "-o", binary, appDir,
+	}, &stdout, &stderr); code != 0 {
 		t.Fatalf("build Studio exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	state := []byte{'T', 'S', '2', 'S', 2, 0, 0, 1, 0, 1, 0, 0, 0, 55, 0, 0, byte(len(canonicalStudioEditorText)), 0, 0, 0}
@@ -704,7 +708,9 @@ func TestSurfaceStudioRealHyprlandShortcutsClipboardAccessibilityAndClose(t *tes
 	binary := filepath.Join(dir, "studio-compact-hyprland")
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"build", "--release", "--target", "linux-x64", "-o", binary, appDir}, &stdout, &stderr); code != 0 {
+	if code := runCLI([]string{
+		"build", "--release", "--target", "linux-x64", "--allocator=arena", "-o", binary, appDir,
+	}, &stdout, &stderr); code != 0 {
 		t.Fatalf("build Studio exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	state := []byte{'T', 'S', '2', 'S', 2, 0, 0, 1, 0, 1, 0, 0, 0, 55, 0, 0, byte(len(canonicalStudioEditorText)), 0, 0, 0}
@@ -1150,7 +1156,9 @@ func TestSurfaceStudioRealOrcaNavigatesAndActivatesCommandPalette(t *testing.T) 
 	binary := filepath.Join(dir, "studio-orca")
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"build", "--release", "--target", "linux-x64", "-o", binary, appDir}, &stdout, &stderr); code != 0 {
+	if code := runCLI([]string{
+		"build", "--release", "--target", "linux-x64", "--allocator=arena", "-o", binary, appDir,
+	}, &stdout, &stderr); code != 0 {
 		t.Fatalf("build Studio exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 
@@ -1372,7 +1380,9 @@ func TestSurfaceStudioRealWaylandATSPIActionPacesAnimation(t *testing.T) {
 	binary := filepath.Join(dir, "studio-motion")
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"build", "--target", "linux-x64", "-o", binary, appDir}, &stdout, &stderr); code != 0 {
+	if code := runCLI([]string{
+		"build", "--target", "linux-x64", "--allocator=arena", "-o", binary, appDir,
+	}, &stdout, &stderr); code != 0 {
 		t.Fatalf("build Studio exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 

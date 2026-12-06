@@ -727,7 +727,7 @@ func applyAllocatorChoice(
 		return nil
 	}
 	if oldFlag {
-		return fmt.Errorf("build --allocator conflicts with the memory runtime flags")
+		return fmt.Errorf("%s --allocator conflicts with the memory runtime flags", fs.Name())
 	}
 	switch value {
 	case "global":
@@ -737,7 +737,7 @@ func applyAllocatorChoice(
 	case "none":
 		*policy = compiler.MemoryRuntimeNone
 	default:
-		return fmt.Errorf("build --allocator must be global, arena, or none")
+		return fmt.Errorf("%s --allocator must be global, arena, or none", fs.Name())
 	}
 	return nil
 }
@@ -912,6 +912,7 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
+	allocator := fs.String("allocator", "", "allocator: global or arena")
 	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	var linkObjects multiFlag
 	fs.Var(&linkObjects, "link-object", "extra TOBJ object to link")
@@ -922,6 +923,15 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 		return 2
 	}
 	if !validateDiagnosticsMode(stderr, *diagnostics) {
+		return 2
+	}
+	memoryPolicy := compiler.MemoryRuntimeAuto
+	if err := applyAllocatorChoice(fs, *allocator, &memoryPolicy); err != nil {
+		writeValidationDiagnostic(stderr, *diagnostics, err.Error())
+		return 2
+	}
+	if memoryPolicy == compiler.MemoryRuntimeNone {
+		writeValidationDiagnostic(stderr, *diagnostics, "run does not support --allocator=none")
 		return 2
 	}
 	input := ""
@@ -943,6 +953,10 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 	}
 	tgt, ok := parseBuildTargetOrReport(rawTarget, *diagnostics, stderr)
 	if !ok {
+		return 2
+	}
+	if memoryPolicy == compiler.MemoryRuntimeV2 && tgt.Triple != "linux-x64" {
+		writeValidationDiagnostic(stderr, *diagnostics, "run --allocator=global requires linux-x64")
 		return 2
 	}
 	isWASI := tgt.Triple == "wasm32-wasi"
@@ -1028,6 +1042,8 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 	opt.ActorMailboxDepth = *mailboxDepth
 	opt.ActorLimit = *actorLimit
 	opt.ActorWorkers = *actorWorkers
+	opt.MemoryRuntimePolicy = memoryPolicy
+	opt.MemoryRuntimeV2 = memoryPolicy == compiler.MemoryRuntimeV2
 	if _, err := cli.deps.buildFile(input, output, tgt.Triple, opt); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1

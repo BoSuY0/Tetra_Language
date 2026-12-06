@@ -313,17 +313,11 @@ func collectRawPerformance(executable, packagePath, buildManifestPath string, ar
 		_ = cmd.Wait()
 		return rawPerformanceReport{}, errors.New("measured executable did not enter an isolated process group")
 	}
-	runtimePath, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	runtimePath, runtimeSHA, err := bindRuntimeExecutable(ctx, pid, info)
 	if err != nil {
 		killProcessGroup(pid)
 		_ = cmd.Wait()
 		return rawPerformanceReport{}, fmt.Errorf("bind runtime executable: %w", err)
-	}
-	runtimeSHA, err := sha256File(runtimePath)
-	if err != nil {
-		killProcessGroup(pid)
-		_ = cmd.Wait()
-		return rawPerformanceReport{}, err
 	}
 	if runtimeSHA != requestedSHA {
 		killProcessGroup(pid)
@@ -1000,15 +994,63 @@ func readProcessPSSBytes(pid int) uint64 {
 	return 0
 }
 
+func bindRuntimeExecutable(
+	ctx context.Context, pid int, requested os.FileInfo,
+) (path, sha string, err error) {
+	sampler, err := os.Stat("/proc/self/exe")
+	if err != nil {
+		return "", "", err
+	}
+	procExe := fmt.Sprintf("/proc/%d/exe", pid)
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	for {
+		file, err := os.Open(procExe)
+		if err != nil {
+			return "", "", err
+		}
+		info, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return "", "", err
+		}
+		if !os.SameFile(info, sampler) || os.SameFile(info, requested) {
+			defer file.Close()
+			path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", file.Fd()))
+			if err != nil {
+				return "", "", err
+			}
+			sha, err := sha256Reader(file)
+			return path, sha, err
+		}
+		file.Close()
+		// Linux closes the Go exec status pipe before publishing the new image.
+		// Wait only while procfs still shows the sampler's own executable.
+		select {
+		case <-ctx.Done():
+			return "", "", ctx.Err()
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
 func sha256File(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("open hash input %s: %w", path, err)
 	}
 	defer file.Close()
+	sum, err := sha256Reader(file)
+	if err != nil {
+		return "", fmt.Errorf("hash %s: %w", path, err)
+	}
+	return sum, nil
+}
+
+func sha256Reader(file io.Reader) (string, error) {
 	hasher := sha256.New()
 	if _, err := io.Copy(hasher, file); err != nil {
-		return "", fmt.Errorf("hash %s: %w", path, err)
+		return "", err
 	}
 	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
