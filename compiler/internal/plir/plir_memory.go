@@ -1144,7 +1144,7 @@ func directViewLengthConst(expr frontend.Expr) (int64, bool) {
 		name = target
 	}
 	switch {
-	case strings.HasPrefix(name, "core.slice_borrow_") || name == "core.string_borrow":
+	case strings.HasPrefix(name, "core.slice_borrow_") || stringBorrowBuiltin(name):
 		if len(call.Args) != 1 {
 			return 0, false
 		}

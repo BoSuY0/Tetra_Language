@@ -2789,7 +2789,8 @@ func isExplicitBorrowBuiltin(name string) bool {
 	if target, ok := ResolveBuiltinAlias(name); ok {
 		name = target
 	}
-	if name == "core.string_borrow" || name == "core.borrow_raw" {
+	if name == "core.string_borrow" || name == "core.string_view_u8_unchecked" ||
+		name == "core.borrow_raw" {
 		return true
 	}
 	return strings.HasPrefix(name, "core.slice_borrow_")

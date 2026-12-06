@@ -3535,11 +3535,17 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		l.emit(instr)
 		return 2, nil
+	case "core.f64_bits", "core.f64_from_bits":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: %s expects one scalar slot", frontend.FormatPos(e.At), e.Name)
+		}
+		// Both types pass the bits unchanged in one 64-bit scalar slot.
+		return 1, nil
 	case "core.slice_borrow_u8",
 		"core.slice_borrow_u16",
 		"core.slice_borrow_i32",
 		"core.slice_borrow_bool",
-		"core.string_borrow":
+		"core.string_borrow", "core.string_view_u8_unchecked":
 		if total != 2 {
 			return 0, fmt.Errorf(
 				"%s: %s expects one view source argument",

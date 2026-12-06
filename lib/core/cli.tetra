@@ -9,6 +9,23 @@ pub struct Arg:
     start: Int
     length: Int
 
+pub struct Parser:
+    cursor: ArgCursor
+    short_at: Int
+    short_end: Int
+
+pub struct Token:
+    pub kind: Int
+    pub name: Arg
+    pub attached: Arg
+
+pub const END: Int = 0
+pub const ARGUMENT: Int = 1
+pub const LONG_FLAG: Int = 2
+pub const SHORT_FLAG: Int = 3
+pub const MALFORMED: Int = -1
+pub const MISSING_VALUE: Int = -2
+
 pub func start() -> ArgCursor:
     return ArgCursor(offset: 0, options: true)
 
@@ -61,3 +78,70 @@ uses mem:
             return false
         at = at + 1
     return true
+
+// Parse arguments after argv[0]. Use the same input and length for the lifetime of this parser.
+pub func parse(input: borrow []u8, length: Int) -> Parser
+uses mem:
+    return Parser(cursor: after_program(input, length), short_at: 0, short_end: 0)
+
+func no_value() -> Arg:
+    return Arg(kind: END, start: 0, length: 0)
+
+func short_flag(parser: inout Parser) -> Token:
+    let at = parser.short_at
+    parser.short_at += 1
+    let name = Arg(kind: SHORT_FLAG, start: at, length: 1)
+    return Token(kind: SHORT_FLAG, name: name, attached: no_value())
+
+// Return the next argument or flag name without '-' or '--'. An attached long flag
+// value (including an empty value) has kind ARGUMENT. Short flags can form a group.
+pub func next_token(parser: inout Parser, input: borrow []u8, length: Int) -> Token
+uses mem:
+    if length > input.len || parser.short_end > length:
+        return Token(kind: MALFORMED, name: no_value(), attached: no_value())
+    if parser.short_at < parser.short_end:
+        return short_flag(parser)
+    let arg = next(parser.cursor, input, length)
+    if arg.kind != flag():
+        return Token(kind: arg.kind, name: arg, attached: no_value())
+    let start = arg.start + 1
+    let end = arg.start + arg.length
+    if input[start] != 45:
+        parser.short_at = start
+        parser.short_end = end
+        return short_flag(parser)
+    let first = start + 1
+    var split = first
+    while split < end && input[split] != 61:
+        split += 1
+    if split == first:
+        return Token(kind: MALFORMED, name: arg, attached: no_value())
+    let name = Arg(kind: LONG_FLAG, start: first, length: split - first)
+    if split == end:
+        return Token(kind: LONG_FLAG, name: name, attached: no_value())
+    let value = Arg(kind: ARGUMENT, start: split + 1, length: end - split - 1)
+    return Token(kind: LONG_FLAG, name: name, attached: value)
+
+// Call immediately after reading a flag that takes a value. Consume its attached value,
+// the rest of the short flag group, or the next argument. Leave '--' for next_token.
+pub func take_value(parser: inout Parser, token: Token, input: borrow []u8, length: Int) -> Arg
+uses mem:
+    let missing = Arg(kind: MISSING_VALUE, start: 0, length: 0)
+    if token.kind != LONG_FLAG && token.kind != SHORT_FLAG:
+        return missing
+    if token.kind == LONG_FLAG && token.attached.kind == ARGUMENT:
+        return token.attached
+    if token.kind == SHORT_FLAG && parser.short_at < parser.short_end:
+        if parser.short_end > length || length > input.len:
+            return Arg(kind: MALFORMED, start: 0, length: 0)
+        var at = parser.short_at
+        if input[at] == 61:
+            at += 1
+        parser.short_at = parser.short_end
+        return Arg(kind: ARGUMENT, start: at, length: parser.short_end - at)
+    var trial = ArgCursor(offset: parser.cursor.offset, options: false)
+    let value = next(trial, input, length)
+    if value.kind == END || equals(input, value, "--"):
+        return missing
+    parser.cursor.offset = trial.offset
+    return value

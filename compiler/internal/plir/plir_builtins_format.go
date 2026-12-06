@@ -156,7 +156,7 @@ func sliceCopyIntoBuiltin(name string) bool {
 }
 
 func stringBorrowBuiltin(name string) bool {
-	return name == "core.string_borrow"
+	return name == "core.string_borrow" || name == "core.string_view_u8_unchecked"
 }
 
 func stringCopyBuiltin(name string) bool {

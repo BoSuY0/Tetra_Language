@@ -27,10 +27,17 @@ pub struct ParsedI64:
     value: i64
     ok: Bool
 
+pub struct TextResult:
+    pub value: String
+    pub status: Int
+
 struct Decimal:
     magnitude: u64
     negative: Bool
     valid: Bool
+
+pub const INVALID_UTF8: Int = -1
+pub const TOO_LONG: Int = -2
 
 pub func new() -> StringBuf
 uses alloc, mem:
@@ -52,6 +59,32 @@ uses alloc, mem:
         i = i + 1
     return output
 
+func copy_valid(bytes: borrow []u8) -> String
+uses alloc, mem:
+    unsafe:
+        let text = core.string_view_u8_unchecked(bytes)
+        return core.string_copy(text)
+
+func invalid_text(status: Int) -> TextResult
+uses alloc, mem:
+    let empty = core.string_copy("")
+    return TextResult(value: empty, status: status)
+
+// Copy a complete UTF-8 sequence into an owned String.
+pub func from_utf8(bytes: borrow []u8) -> TextResult
+uses alloc, mem:
+    if invalid_utf8_at(bytes) >= 0:
+        return invalid_text(INVALID_UTF8)
+    let text = copy_valid(bytes)
+    return TextResult(value: text, status: 0)
+
+pub func to_string(text: borrow StringBuf) -> TextResult
+uses alloc, mem:
+    if text.len < 0 || text.len > text.storage.len:
+        return invalid_text(TOO_LONG)
+    let bytes = core.slice_prefix_u8(text.storage, text.len)
+    return from_utf8(bytes)
+
 pub func utf8_width(bytes: borrow []u8, start: Int) -> Int
 uses mem:
     unsafe:
@@ -67,6 +100,33 @@ uses mem:
             return index
         index = index + width
     return -1
+
+pub func valid_text(text: borrow String) -> Bool:
+    unsafe:
+        let bytes = text.ptr as *const u8
+        var index: Int = 0
+        while index < text.len:
+            let width = utf8.width(bytes, text.len, index)
+            if width == 0:
+                return false
+            index += width
+    return true
+
+pub func concat(left: borrow String, right: borrow String) -> TextResult
+uses alloc, mem:
+    if right.len > 2147483647 - left.len:
+        return invalid_text(TOO_LONG)
+    if !valid_text(left) || !valid_text(right):
+        return invalid_text(INVALID_UTF8)
+    let joined = concat_valid(left, right)
+    return TextResult(value: joined, status: 0)
+
+func concat_valid(left: borrow String, right: borrow String) -> String
+uses alloc, mem:
+    var output = core.make_u8(left.len + right.len)
+    write_str_at(output, 0, left)
+    write_str_at(output, left.len, right)
+    return copy_valid(output)
 
 pub func capacity(text: borrow StringBuf) -> Int:
     return text.storage.len
@@ -92,18 +152,19 @@ uses alloc, mem:
 // Return false if the suffix is malformed or does not fit. Reserve more space to grow.
 pub func push_str(text: inout StringBuf, suffix: borrow String) -> Bool
 uses mem:
-    if suffix.len > text.storage.len - text.len:
+    if suffix.len > text.storage.len - text.len || !valid_text(suffix):
         return false
-    let start = text.len
-    var index: Int = 0
-    for byte in suffix:
-        text.storage[start + index] = byte
-        index = index + 1
-    let invalid = invalid_utf8_at(core.slice_window_u8(text.storage, start, index))
-    if invalid >= 0:
-        return false
-    text.len = start + index
+    write_str_at(text.storage, text.len, suffix)
+    text.len += suffix.len
     return true
+
+func write_str_at(output: inout []u8, start: Int, text: borrow String) -> Int
+uses mem:
+    var at = start
+    for byte in text:
+        output[at] = byte
+        at += 1
+    return at
 
 pub func push_utf8(text: inout StringBuf, suffix: borrow []u8) -> Bool
 uses mem:
@@ -224,6 +285,11 @@ uses alloc, mem:
         return 0
     if pattern.len > bytes.len:
         return -1
+    let table = failure_table(pattern)
+    return find_from(bytes, pattern, table, 0)
+
+func failure_table(pattern: borrow []u8) -> []i32
+uses alloc, mem:
     var table = core.make_i32(pattern.len)
     var matched: Int = 0
     var i: Int = 1
@@ -234,8 +300,12 @@ uses alloc, mem:
             matched = matched + 1
         table[i] = matched
         i = i + 1
-    matched = 0
-    i = 0
+    return table
+
+func find_from(bytes: borrow []u8, pattern: borrow []u8, table: borrow []i32, start: Int) -> Int
+uses mem:
+    var matched: Int = 0
+    var i = start
     while i < bytes.len:
         while matched > 0 && bytes[i] != pattern[matched]:
             matched = table[matched - 1]
@@ -245,6 +315,121 @@ uses alloc, mem:
                 return i + 1 - matched
         i = i + 1
     return -1
+
+// Split into byte ranges. A negative next offset marks the final part. With an empty
+// delimiter, return one character at a time. Malformed bytes count as one byte each.
+pub func next_split(bytes: borrow []u8, delimiter: borrow []u8, start: Int) -> Line
+uses alloc, mem:
+    if start < 0 || start > bytes.len:
+        return Line(text: Range(start: bytes.len, end: bytes.len), next: -1)
+    if delimiter.len == 0:
+        if start == bytes.len:
+            return Line(text: Range(start: start, end: start), next: -1)
+        var width = utf8_width(bytes, start)
+        if width == 0:
+            width = 1
+        let boundary = start + width
+        if boundary == bytes.len:
+            return Line(text: Range(start: start, end: boundary), next: -1)
+        return Line(text: Range(start: start, end: boundary), next: boundary)
+    let rest = core.slice_suffix_u8(bytes, start)
+    let index = find(rest, delimiter)
+    if index < 0:
+        return Line(text: Range(start: start, end: bytes.len), next: -1)
+    let end = start + index
+    return Line(text: Range(start: start, end: end), next: end + delimiter.len)
+
+func copy_span(out: inout []u8, offset: Int, src: borrow []u8, start: Int, end: Int) -> Int
+uses mem:
+    var at = offset
+    var i = start
+    while i < end:
+        out[at] = src[i]
+        at += 1
+        i += 1
+    return at
+
+func count_characters(input: borrow []u8) -> i64
+uses mem:
+    var count: i64 = 0i64
+    var i: Int = 0
+    while i < input.len:
+        i += utf8_width(input, i)
+        count += 1i64
+    return count
+
+func fill_empty(output: inout []u8, input: borrow []u8, replacement: borrow []u8) -> Int
+uses mem:
+    var used: Int = 0
+    var i: Int = 0
+    while i <= input.len:
+        var j: Int = 0
+        while j < replacement.len:
+            output[used] = replacement[j]
+            used += 1
+            j += 1
+        if i == input.len:
+            break
+        let end = i + utf8_width(input, i)
+        while i < end:
+            output[used] = input[i]
+            used += 1
+            i += 1
+    return used
+
+// Replace every non-overlapping match. An empty pattern matches each character boundary.
+pub func replace(input: borrow []u8, pattern: borrow []u8, replacement: borrow []u8) -> TextResult
+uses alloc, mem:
+    if invalid_utf8_at(input) >= 0 || invalid_utf8_at(pattern) >= 0:
+        return invalid_text(INVALID_UTF8)
+    if invalid_utf8_at(replacement) >= 0:
+        return invalid_text(INVALID_UTF8)
+    let size = replaced_size(input, pattern, replacement.len)
+    if size > 2147483647i64:
+        return invalid_text(TOO_LONG)
+    let changed = replace_valid(input, pattern, replacement, size as Int)
+    return TextResult(value: changed, status: 0)
+
+func replaced_size(input: borrow []u8, pattern: borrow []u8, replacement_length: Int) -> i64
+uses alloc, mem:
+    if pattern.len == 0:
+        let boundaries = count_characters(input) + 1i64
+        return input.len as i64 + boundaries * replacement_length as i64
+    let table = failure_table(pattern)
+    let increment = replacement_length as i64 - pattern.len as i64
+    var size = input.len as i64
+    var at: Int = 0
+    while at < input.len:
+        let found = find_from(input, pattern, table, at)
+        if found < 0:
+            break
+        at = found + pattern.len
+        size += increment
+    return size
+
+func replace_valid(
+    input: borrow []u8,
+    pattern: borrow []u8,
+    replacement: borrow []u8,
+    size: Int
+) -> String
+uses alloc, mem:
+    var output = core.make_u8(size)
+    if pattern.len == 0:
+        fill_empty(output, input, replacement)
+        return copy_valid(output)
+    let table = failure_table(pattern)
+    var used: Int = 0
+    var at: Int = 0
+    while at < input.len:
+        let match_start = find_from(input, pattern, table, at)
+        if match_start < 0:
+            used = copy_span(output, used, input, at, input.len)
+            break
+        used = copy_span(output, used, input, at, match_start)
+        used = copy_span(output, used, replacement, 0, replacement.len)
+        at = match_start + pattern.len
+    return copy_valid(output)
 
 func whitespace(scalar: Int) -> Bool:
     if scalar >= 9 && scalar <= 13 || scalar == 32 || scalar == 133 || scalar == 160:

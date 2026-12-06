@@ -208,7 +208,7 @@ func IsSliceCopyBuiltinName(name string) bool {
 }
 
 func IsBorrowOrViewBuiltinName(name string) bool {
-	return name == "core.string_borrow" ||
+	return name == "core.string_borrow" || name == "core.string_view_u8_unchecked" ||
 		name == "core.string_window" ||
 		name == "core.string_prefix" ||
 		name == "core.string_suffix" ||

@@ -1647,6 +1647,18 @@ Use `open_dir` with `close_dir` for a cursor that owns its descriptor.
 `lib.core.fs.path` converts path text to a NUL-terminated byte slice and
 returns lexical directory, name, and suffix ranges.
 
+## Owned text and command-line arguments
+
+`lib.core.string` validates UTF-8 before returning owned `String` data. Check `status`
+on the result of `from_utf8`, `to_string`, `concat`, or `replace`. `next_split` returns
+byte ranges into the input. `StringBuf` writes fail if the buffer is full; use
+`copy_with_capacity` to grow it.
+
+`lib.core.os.argv.arguments` returns owned UTF-8 strings, including the program name and
+empty arguments. On malformed UTF-8 or an I/O error it returns an empty list. Use
+`lib.core.os.args` to read the original bytes. `lib.core.cli` parses long flags, short flag
+groups, attached values, and `--`. Call `take_value` only for a flag that expects a value.
+
 ## Native processes
 
 `lib.core.process` runs an executable path with explicit arguments. It uses the
