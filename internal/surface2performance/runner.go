@@ -337,15 +337,6 @@ func collectRawPerformance(executable, packagePath, buildManifestPath string, ar
 		err error
 	}
 	var actionResults chan interactiveActionResult
-	if workload.Phase == "interaction" {
-		actionResults = make(chan interactiveActionResult, 1)
-		go func() {
-			ack, driveErr := driveInteractiveActionTrace(actionCommandWrite, actionReceiptRead, actionTrace, workload.ActionTraceSHA256)
-			actionCommandWrite.Close()
-			actionReceiptRead.Close()
-			actionResults <- interactiveActionResult{ack: ack, err: driveErr}
-		}()
-	}
 	if warmupDuration > 0 {
 		warmup := time.NewTimer(warmupDuration)
 		select {
@@ -377,7 +368,19 @@ func collectRawPerformance(executable, packagePath, buildManifestPath string, ar
 		if !ok || rss == 0 {
 			return
 		}
+		startActions := workload.Phase == "interaction" && len(points) == 0
 		points = append(points, rawPerformancePoint{UnixNano: time.Now().UnixNano(), ProcessCount: count, RSSBytes: rss, PSSBytes: pss, UserCPUTicks: user, SystemCPUTicks: system})
+		// A short trace can close the target before the sampler sees it.
+		// Record one live sample before sending the first action.
+		if startActions {
+			actionResults = make(chan interactiveActionResult, 1)
+			go func(results chan<- interactiveActionResult) {
+				ack, driveErr := driveInteractiveActionTrace(actionCommandWrite, actionReceiptRead, actionTrace, workload.ActionTraceSHA256)
+				actionCommandWrite.Close()
+				actionReceiptRead.Close()
+				results <- interactiveActionResult{ack: ack, err: driveErr}
+			}(actionResults)
+		}
 	}
 	sample()
 	termination := rawTerminationNatural
@@ -430,15 +433,15 @@ sampling:
 			}
 		}
 	}
-	if workload.Phase == "interaction" && targetAck == nil {
+	if len(points) == 0 {
+		return rawPerformanceReport{}, errors.New("measured process exited before a live RSS sample was observed")
+	}
+	if actionResults != nil {
 		actionResult := <-actionResults
 		if actionResult.err != nil {
 			return rawPerformanceReport{}, fmt.Errorf("interactive target action channel: %w", actionResult.err)
 		}
 		targetAck = &actionResult.ack
-	}
-	if len(points) == 0 {
-		return rawPerformanceReport{}, errors.New("measured process exited before a live RSS sample was observed")
 	}
 	finalPackageIdentity, err := identifyRawPackage(packagePath)
 	if err != nil {

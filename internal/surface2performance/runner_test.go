@@ -275,7 +275,6 @@ func TestSurfacePerfInteractiveActionTargetHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 		if step.Kind == "close" {
-			time.Sleep(20 * time.Millisecond)
 			return
 		}
 	}
