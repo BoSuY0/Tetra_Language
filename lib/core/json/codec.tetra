@@ -1,0 +1,540 @@
+// A JSON document backed by input bytes and a caller-owned token table.
+module lib.core.json.codec
+
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+
+pub struct ParseResult:
+    status: Int
+    offset: Int
+    count: Int
+
+// Keep input and the token table unchanged while using these offsets.
+pub struct JsonValue:
+    kind: Int
+    start: Int
+    end: Int
+    next: Int
+
+struct Parser:
+    offset: Int
+    count: Int
+
+struct TokenTable:
+    words: *mut i32
+    capacity: Int
+
+pub const ARRAY: Int = 1
+pub const OBJECT: Int = 2
+pub const STRING: Int = 3
+pub const NUMBER: Int = 4
+pub const TRUE: Int = 5
+pub const FALSE: Int = 6
+pub const NULL: Int = 7
+pub const SYNTAX: Int = -1
+pub const CAPACITY: Int = -2
+pub const DEPTH: Int = -3
+
+func peek(input: *const u8, offset: Int) -> u8:
+    unsafe:
+        return __method.read(input.offset(offset as isize))
+
+func append_byte(output: *mut u8, offset: Int, value: u8) -> Int:
+    unsafe:
+        let target = output.offset(offset as isize)
+        target.write(value)
+    return offset + 1
+
+func record(tokens: TokenTable, index: Int, value: JsonValue) -> Int:
+    unsafe:
+        let base = tokens.words.offset((index * 4) as isize)
+        let start = base.offset(1isize)
+        let end = base.offset(2isize)
+        let next = base.offset(3isize)
+        base.write(value.kind)
+        start.write(value.start)
+        end.write(value.end)
+        next.write(value.next)
+    return 0
+
+func read_token(tokens: *const i32, index: Int) -> Int:
+    unsafe:
+        return __method.read(tokens.offset(index as isize))
+
+func disjoint(first: usize, length: Int, second: usize, capacity: Int) -> Bool:
+    if length == 0 || capacity == 0:
+        return true
+    if first <= second:
+        return second - first >= length as usize
+    return first - second >= capacity as usize
+
+// Supply live buffers of the specified size. The token table uses four i32s per value.
+// Object keys are string values immediately before their values.
+pub func parse_raw(input: *const u8, length: Int, table: *mut i32, words: Int) -> ParseResult:
+    if length <= 0:
+        return ParseResult(status: SYNTAX, offset: 0, count: 0)
+    unsafe:
+        if input as usize == 0usize:
+            return ParseResult(status: SYNTAX, offset: 0, count: 0)
+        if words < 0 || words > 0x1fffffff || words != 0 && table as usize == 0usize:
+            return ParseResult(status: CAPACITY, offset: 0, count: 0)
+        if !disjoint(input as usize, length, table as usize, words * 4):
+            return ParseResult(status: CAPACITY, offset: 0, count: 0)
+    let tokens = TokenTable(words: table, capacity: words / 4)
+    var cursor = Parser(offset: 0, count: 0)
+    let status = parse_value(cursor, input, length, tokens, 0)
+    if status < 0:
+        return ParseResult(status: status, offset: cursor.offset, count: 0)
+    cursor.offset = skip_space(input, cursor.offset, length)
+    if cursor.offset != length:
+        return ParseResult(status: SYNTAX, offset: cursor.offset, count: 0)
+    return ParseResult(status: 0, offset: cursor.offset, count: cursor.count)
+
+pub func value_raw(tokens: *const i32, words: Int, index: Int, count: Int) -> JsonValue:
+    unsafe:
+        if tokens as usize == 0usize || index < 0 || index >= count || count > words / 4:
+            return JsonValue(kind: 0, start: 0, end: 0, next: 0)
+    if words > 0x1fffffff:
+        return JsonValue(kind: 0, start: 0, end: 0, next: 0)
+    let base = index * 4
+    return JsonValue(
+        kind: read_token(tokens, base),
+        start: read_token(tokens, base + 1),
+        end: read_token(tokens, base + 2),
+        next: read_token(tokens, base + 3),
+    )
+
+func skip_space(input: *const u8, start: Int, length: Int) -> Int:
+    var offset = start
+    while offset < length:
+        let byte = peek(input, offset)
+        if byte != 32 && byte != 9 && byte != 10 && byte != 13:
+            return offset
+        offset = offset + 1
+    return offset
+
+func parse_value(
+    cursor: inout Parser,
+    input: *const u8,
+    length: Int,
+    tokens: TokenTable,
+    depth: Int
+) -> Int:
+    cursor.offset = skip_space(input, cursor.offset, length)
+    if cursor.offset == length:
+        return SYNTAX
+    let first = peek(input, cursor.offset)
+    if first == 34:
+        return parse_string(cursor, input, length, tokens)
+    if (first == 91 || first == 123) && depth == 128:
+        return DEPTH
+    if cursor.count >= tokens.capacity:
+        return CAPACITY
+    let slot = cursor.count
+    let start = cursor.offset
+    cursor.count = cursor.count + 1
+    var status: Int = 0
+    var kind: Int = 0
+    if first == 91 || first == 123:
+        kind = ARRAY
+        if first == 123:
+            kind = OBJECT
+        status = parse_container(cursor, input, length, tokens, depth + 1, kind == OBJECT)
+    else if first == 116:
+        status = parse_literal(cursor, input, length, "true")
+        kind = TRUE
+    else if first == 102:
+        status = parse_literal(cursor, input, length, "false")
+        kind = FALSE
+    else if first == 110:
+        status = parse_literal(cursor, input, length, "null")
+        kind = NULL
+    else if first == 45 || first >= 48 && first <= 57:
+        status = parse_number(cursor, input, length)
+        kind = NUMBER
+    else:
+        return SYNTAX
+    if status < 0:
+        return status
+    return record(
+        tokens,
+        slot,
+        JsonValue(kind: kind, start: start, end: cursor.offset, next: cursor.count)
+    )
+
+func parse_container(
+    cursor: inout Parser,
+    input: *const u8,
+    length: Int,
+    tokens: TokenTable,
+    depth: Int,
+    object: Bool
+) -> Int:
+    cursor.offset = cursor.offset + 1
+    var close: Int = 93
+    if object:
+        close = 125
+    cursor.offset = skip_space(input, cursor.offset, length)
+    if cursor.offset < length && peek(input, cursor.offset) == close:
+        cursor.offset = cursor.offset + 1
+        return 0
+    while cursor.offset < length:
+        if object:
+            if peek(input, cursor.offset) != 34:
+                return SYNTAX
+            let key = parse_string(cursor, input, length, tokens)
+            if key < 0:
+                return key
+            cursor.offset = skip_space(input, cursor.offset, length)
+            if cursor.offset == length || peek(input, cursor.offset) != 58:
+                return SYNTAX
+            cursor.offset = cursor.offset + 1
+        let child = parse_value(cursor, input, length, tokens, depth)
+        if child < 0:
+            return child
+        cursor.offset = skip_space(input, cursor.offset, length)
+        if cursor.offset == length:
+            return SYNTAX
+        let separator = peek(input, cursor.offset)
+        if separator == close:
+            cursor.offset = cursor.offset + 1
+            return 0
+        if separator != 44:
+            return SYNTAX
+        cursor.offset = cursor.offset + 1
+        cursor.offset = skip_space(input, cursor.offset, length)
+    return SYNTAX
+
+func parse_literal(
+    cursor: inout Parser,
+    input: *const u8,
+    length: Int,
+    literal: borrow String
+) -> Int:
+    for byte in literal:
+        if cursor.offset == length || peek(input, cursor.offset) != byte:
+            return SYNTAX
+        cursor.offset = cursor.offset + 1
+    return 0
+
+func decimal(byte: u8) -> Bool:
+    return byte >= 48 && byte <= 57
+
+func digits(cursor: inout Parser, input: *const u8, length: Int) -> Int:
+    let start = cursor.offset
+    while cursor.offset < length && decimal(peek(input, cursor.offset)):
+        cursor.offset = cursor.offset + 1
+    return cursor.offset - start
+
+func parse_number(cursor: inout Parser, input: *const u8, length: Int) -> Int:
+    if peek(input, cursor.offset) == 45:
+        cursor.offset = cursor.offset + 1
+    if cursor.offset == length:
+        return SYNTAX
+    if peek(input, cursor.offset) == 48:
+        cursor.offset = cursor.offset + 1
+    else if digits(cursor, input, length) == 0:
+        return SYNTAX
+    if cursor.offset < length && peek(input, cursor.offset) == 46:
+        cursor.offset = cursor.offset + 1
+        if digits(cursor, input, length) == 0:
+            return SYNTAX
+    if cursor.offset < length:
+        let byte = peek(input, cursor.offset)
+        if byte == 69 || byte == 101:
+            cursor.offset = cursor.offset + 1
+            if cursor.offset < length:
+                let sign = peek(input, cursor.offset)
+                if sign == 43 || sign == 45:
+                    cursor.offset = cursor.offset + 1
+            if digits(cursor, input, length) == 0:
+                return SYNTAX
+    return 0
+
+func parse_string(cursor: inout Parser, input: *const u8, length: Int, tokens: TokenTable) -> Int:
+    if cursor.count >= tokens.capacity:
+        return CAPACITY
+    let slot = cursor.count
+    let start = cursor.offset
+    cursor.offset = cursor.offset + 1
+    while cursor.offset < length:
+        let byte = peek(input, cursor.offset)
+        if byte == 34:
+            cursor.offset = cursor.offset + 1
+            cursor.count = cursor.count + 1
+            return record(
+                tokens,
+                slot,
+                JsonValue(kind: STRING, start: start, end: cursor.offset, next: cursor.count)
+            )
+        if byte < 32:
+            return SYNTAX
+        if byte == 92:
+            let status = parse_escape(cursor, input, length)
+            if status < 0:
+                return status
+        else if byte < 128:
+            cursor.offset = cursor.offset + 1
+        else:
+            let width = utf8.width(input, length, cursor.offset)
+            if width == 0:
+                return SYNTAX
+            cursor.offset = cursor.offset + width
+    return SYNTAX
+
+func hex(byte: Int) -> Int:
+    if byte >= 48 && byte <= 57:
+        return byte - 48
+    let lower = byte | 32
+    if lower >= 97 && lower <= 102:
+        return lower - 87
+    return -1
+
+func hex_quad(cursor: inout Parser, input: *const u8, length: Int) -> Int:
+    var value: Int = 0
+    var i: Int = 0
+    while i < 4 && cursor.offset < length:
+        let digit = hex(peek(input, cursor.offset))
+        if digit < 0:
+            return -1
+        value = value * 16 + digit
+        cursor.offset = cursor.offset + 1
+        i = i + 1
+    if i != 4:
+        return -1
+    return value
+
+// Read a JSON escape and return its Unicode scalar, or SYNTAX.
+func parse_escape(cursor: inout Parser, input: *const u8, length: Int) -> Int:
+    cursor.offset = cursor.offset + 1
+    if cursor.offset == length:
+        return SYNTAX
+    let byte = peek(input, cursor.offset)
+    cursor.offset = cursor.offset + 1
+    if byte == 34 || byte == 92 || byte == 47:
+        return byte as Int
+    if byte == 98:
+        return 8
+    if byte == 102:
+        return 12
+    if byte == 110:
+        return 10
+    if byte == 114:
+        return 13
+    if byte == 116:
+        return 9
+    if byte != 117:
+        return SYNTAX
+    let high = hex_quad(cursor, input, length)
+    if high < 0 || high >= 56320 && high <= 57343:
+        return SYNTAX
+    if high < 55296:
+        return high
+    if high >= 57344:
+        return high
+    let start = cursor.offset
+    if length - start < 6 || peek(input, start) != 92 || peek(input, start + 1) != 117:
+        return SYNTAX
+    cursor.offset = start + 2
+    let low = hex_quad(cursor, input, length)
+    if low < 56320 || low > 57343:
+        return SYNTAX
+    return 65536 + (high - 55296) * 1024 + low - 56320
+
+// Serialize a validated subtree, preserving its string escapes and number spelling.
+// Return the byte count or a negative status. On CAPACITY, discard partial output.
+pub func compact_raw(
+    input: *const u8,
+    length: Int,
+    value: JsonValue,
+    output: *mut u8,
+    capacity: Int
+) -> Int:
+    if value.kind == 0 || value.start < 0 || value.end > length || value.start >= value.end:
+        return SYNTAX
+    unsafe:
+        if input as usize == 0usize:
+            return SYNTAX
+        if capacity <= 0 || output as usize == 0usize:
+            return CAPACITY
+        let start = input.offset(value.start as isize)
+        if !disjoint(start as usize, value.end - value.start, output as usize, capacity):
+            return CAPACITY
+    var index = value.start
+    var used: Int = 0
+    var quoted = false
+    var escape = false
+    while index < value.end:
+        let byte = peek(input, index)
+        index = index + 1
+        let blank = byte == 32 || byte == 9 || byte == 10 || byte == 13
+        if quoted || !blank:
+            if used == capacity:
+                return CAPACITY
+            used = append_byte(output, used, byte)
+        if quoted:
+            if escape:
+                escape = false
+            else if byte == 92:
+                escape = true
+            else if byte == 34:
+                quoted = false
+        else if byte == 34:
+            quoted = true
+    return used
+
+// Token offsets are relative to the document at start. Keep both buffers live and unchanged.
+pub func parse(
+    input: borrow wire.Buffer,
+    start: Int,
+    length: Int,
+    tokens: inout wire.Buffer
+) -> ParseResult:
+    let source = wire.read_ptr(input, start, length)
+    let bytes = wire.capacity(tokens)
+    let table = wire.write_ptr(tokens, 0, bytes)
+    unsafe:
+        return parse_raw(source, length, table as *mut i32, bytes / 4)
+
+pub func value_at(tokens: borrow wire.Buffer, index: Int, count: Int) -> JsonValue:
+    let bytes = wire.capacity(tokens)
+    let area = wire.read_ptr(tokens, 0, bytes)
+    unsafe:
+        return value_raw(area as *const i32, bytes / 4, index, count)
+
+pub func write_compact(
+    input: borrow wire.Buffer,
+    start: Int,
+    length: Int,
+    value: JsonValue,
+    output: inout wire.Buffer,
+    at: Int
+) -> Int:
+    if !wire.fits(output, at, 0):
+        return CAPACITY
+    let source = wire.read_ptr(input, start, length)
+    let available = wire.capacity(output) - at
+    let target = wire.write_ptr(output, at, available)
+    return compact_raw(source, length, value, target, available)
+
+func hex_digit(value: Int) -> u8:
+    if value < 10:
+        return (48 + value) as u8
+    return (87 + value) as u8
+
+func quoted_length(input: *const u8, length: Int, capacity: Int) -> Int:
+    if capacity < 2:
+        return CAPACITY
+    var result: Int = 2
+    var offset: Int = 0
+    while offset < length:
+        let byte = peek(input, offset)
+        var width: Int = 1
+        var size: Int = 1
+        if byte < 32:
+            size = 6
+        else if byte == 34 || byte == 92:
+            size = 2
+        else if byte >= 128:
+            width = utf8.width(input, length, offset)
+            if width == 0:
+                return SYNTAX
+            size = width
+        if size > capacity - result:
+            return CAPACITY
+        result = result + size
+        offset = offset + width
+    return result
+
+// Serialize UTF-8 as a JSON string. Return the bytes written, or a negative status.
+// Input and output must be disjoint. An error leaves output unchanged.
+pub func write_string(
+    input: borrow wire.Buffer,
+    start: Int,
+    length: Int,
+    output: inout wire.Buffer,
+    at: Int
+) -> Int:
+    if !wire.fits(input, start, length):
+        return SYNTAX
+    if !wire.fits(output, at, 0):
+        return CAPACITY
+    let source = wire.read_ptr(input, start, length)
+    let size = quoted_length(source, length, wire.capacity(output) - at)
+    if size < 0:
+        return size
+    let dest = wire.write_ptr(output, at, size)
+    unsafe:
+        if !disjoint(source as usize, length, dest as usize, size):
+            return CAPACITY
+    var used = append_byte(dest, 0, 34u8)
+    var offset: Int = 0
+    while offset < length:
+        let byte = peek(source, offset)
+        if byte < 32:
+            used = append_byte(dest, used, 92u8)
+            used = append_byte(dest, used, 117u8)
+            used = append_byte(dest, used, 48u8)
+            used = append_byte(dest, used, 48u8)
+            used = append_byte(dest, used, hex_digit(byte as Int / 16))
+            used = append_byte(dest, used, hex_digit(byte as Int % 16))
+        else:
+            if byte == 34 || byte == 92:
+                used = append_byte(dest, used, 92u8)
+            used = append_byte(dest, used, byte)
+        offset = offset + 1
+    return append_byte(dest, used, 34u8)
+
+// Decode a string token relative to the original document. On error, discard partial output.
+pub func read_string(
+    input: borrow wire.Buffer,
+    start: Int,
+    length: Int,
+    value: JsonValue,
+    output: inout wire.Buffer,
+    at: Int
+) -> Int:
+    if value.kind != STRING || value.start < 0 || value.end > length || value.end <= value.start:
+        return SYNTAX
+    if value.end - value.start < 2 || !wire.fits(input, start, length):
+        return SYNTAX
+    if !wire.fits(output, at, 0):
+        return CAPACITY
+    let begin = start + value.start
+    let bytes = value.end - value.start
+    let source = wire.read_ptr(input, begin, bytes)
+    let end = bytes - 1
+    if peek(source, 0) != 34 || peek(source, end) != 34:
+        return SYNTAX
+    let capacity = wire.capacity(output) - at
+    let dest = wire.write_ptr(output, at, capacity)
+    unsafe:
+        if !disjoint(source as usize, bytes, dest as usize, capacity):
+            return CAPACITY
+    var cursor = Parser(offset: 1, count: 0)
+    var used: Int = 0
+    while cursor.offset < end:
+        let byte = peek(source, cursor.offset)
+        if byte < 32 || byte == 34:
+            return SYNTAX
+        if byte == 92:
+            let scalar = parse_escape(cursor, source, end)
+            if scalar < 0:
+                return SYNTAX
+            unsafe:
+                let target = dest.offset(used as isize)
+                let size = utf8.encode(scalar, target, capacity - used)
+                if size == 0:
+                    return CAPACITY
+                used = used + size
+        else:
+            let width = utf8.width(source, end, cursor.offset)
+            if width == 0:
+                return SYNTAX
+            if width > capacity - used:
+                return CAPACITY
+            let finish = cursor.offset + width
+            while cursor.offset < finish:
+                used = append_byte(dest, used, peek(source, cursor.offset))
+                cursor.offset = cursor.offset + 1
+    return used

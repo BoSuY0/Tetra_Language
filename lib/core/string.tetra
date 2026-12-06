@@ -1,6 +1,8 @@
 // An owned UTF-8 buffer and UTF-8 decoding.
 module lib.core.string
 
+import lib.core.string.utf8 as utf8
+
 pub struct StringBuf:
     storage: []u8
     pub len: Int
@@ -52,42 +54,8 @@ uses alloc, mem:
 
 pub func utf8_width(bytes: borrow []u8, start: Int) -> Int
 uses mem:
-    if start < 0 || start >= bytes.len:
-        return 0
-    let first = bytes[start] as Int
-    if first < 128:
-        return 1
-    var width: Int = 0
-    var lower: Int = 128
-    var upper: Int = 191
-    if first >= 194 && first <= 223:
-        width = 2
-    else if first >= 224 && first <= 239:
-        width = 3
-        if first == 224:
-            lower = 160
-        if first == 237:
-            upper = 159
-    else if first >= 240 && first <= 244:
-        width = 4
-        if first == 240:
-            lower = 144
-        if first == 244:
-            upper = 143
-    else:
-        return 0
-    if width > bytes.len - start:
-        return 0
-    let second = bytes[start + 1] as Int
-    if second < lower || second > upper:
-        return 0
-    var i: Int = 2
-    while i < width:
-        let next = bytes[start + i] as Int
-        if next < 128 || next > 191:
-            return 0
-        i = i + 1
-    return width
+    unsafe:
+        return utf8.width(bytes.ptr as *const u8, bytes.len, start)
 
 // Return the byte offset of the first malformed sequence, or -1 for valid UTF-8.
 pub func invalid_utf8_at(bytes: borrow []u8) -> Int
@@ -163,33 +131,15 @@ uses mem:
 
 pub func push_char(text: inout StringBuf, scalar: Int) -> Bool
 uses mem:
-    if scalar < 0 || scalar > 1114111 || scalar >= 55296 && scalar <= 57343:
-        return false
-    var width: Int = 1
-    if scalar >= 65536:
-        width = 4
-    else if scalar >= 2048:
-        width = 3
-    else if scalar >= 128:
-        width = 2
-    if width > text.storage.len - text.len:
-        return false
-    let start = text.len
-    var i = width - 1
-    var remaining = scalar
-    while i > 0:
-        text.storage[start + i] = 128 + remaining % 64
-        remaining = remaining / 64
-        i = i - 1
-    if width == 2:
-        remaining = remaining + 192
-    else if width == 3:
-        remaining = remaining + 224
-    else if width == 4:
-        remaining = remaining + 240
-    text.storage[start] = remaining
-    text.len = start + width
-    return true
+    unsafe:
+        let available = text.storage.len - text.len
+        if available <= 0:
+            return false
+        let base = text.storage.ptr as *mut u8
+        let dest = base.offset(text.len as isize)
+        let width = utf8.encode(scalar, dest, available)
+        text.len = text.len + width
+        return width != 0
 
 // Return width zero at the end of the input or at a malformed sequence.
 pub func next_char(bytes: borrow []u8, start: Int) -> Character

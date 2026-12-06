@@ -1,0 +1,72 @@
+// UTF-8 scalar validation shared by slices and native wire buffers.
+module lib.core.string.utf8
+
+// The caller supplies length readable bytes. Return zero for a malformed scalar.
+pub func width(bytes: *const u8, length: Int, start: Int) -> Int:
+    if start < 0 || start >= length:
+        return 0
+    unsafe:
+        if bytes as usize == 0usize:
+            return 0
+        let first = __method.read(bytes.offset(start as isize)) as Int
+        if first < 128:
+            return 1
+        var size: Int = 0
+        var lower: Int = 128
+        var upper: Int = 191
+        if first >= 194 && first <= 223:
+            size = 2
+        else if first >= 224 && first <= 239:
+            size = 3
+            if first == 224:
+                lower = 160
+            if first == 237:
+                upper = 159
+        else if first >= 240 && first <= 244:
+            size = 4
+            if first == 240:
+                lower = 144
+            if first == 244:
+                upper = 143
+        else:
+            return 0
+        if size > length - start:
+            return 0
+        let second = __method.read(bytes.offset((start + 1) as isize)) as Int
+        if second < lower || second > upper:
+            return 0
+        var i: Int = 2
+        while i < size:
+            let next = __method.read(bytes.offset((start + i) as isize)) as Int
+            if next < 128 || next > 191:
+                return 0
+            i = i + 1
+        return size
+
+// Supply a writable range of capacity bytes. Return zero without writing on failure.
+pub func encode(scalar: Int, output: *mut u8, capacity: Int) -> Int:
+    if scalar < 0 || scalar > 1114111 || scalar >= 55296 && scalar <= 57343:
+        return 0
+    var size: Int = 1
+    var prefix: Int = 0
+    if scalar >= 65536:
+        size = 4
+        prefix = 240
+    else if scalar >= 2048:
+        size = 3
+        prefix = 224
+    else if scalar >= 128:
+        size = 2
+        prefix = 192
+    unsafe:
+        if capacity < size || output as usize == 0usize:
+            return 0
+        var i = size - 1
+        var payload = scalar
+        while i > 0:
+            let byte = output.offset(i as isize)
+            byte.write((128 | payload & 63) as u8)
+            payload = payload >> 6
+            i = i - 1
+        output.write((prefix | payload) as u8)
+    return size

@@ -1710,6 +1710,13 @@ part of the stable `lib.core.json` Tetra-source surface.
 For verifier stability: callers own destination buffer capacity. Writer helpers
 return the next byte index after the encoded JSON payload.
 
+`lib.core.json.value` parses one document into `JsonValue` tokens backed by the
+input bytes and a caller-owned table. `lib.core.json.codec` provides the same
+parser for bounded wire buffers, including programs linked with system TLS.
+Keep the document and token buffers unchanged while using the token offsets.
+The codec can serialize a validated subtree, decode string escapes, and escape
+UTF-8 text to write a JSON string. The caller sets input and token limits.
+
 ## `lib.core.http`
 
 `lib.core.http` is a stable executable HTTP/1.1 helper module covered by

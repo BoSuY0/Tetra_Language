@@ -1,24 +1,12 @@
-// A JSON document backed by input bytes and a caller-owned token table.
+// Slice API for the native JSON codec.
 module lib.core.json.value
 
-import lib.core.string as utf8
+import lib.core.json.codec as codec
 
-pub struct ParseResult:
-    status: Int
-    offset: Int
-    count: Int
+pub typealias ParseResult = codec.ParseResult
+pub typealias JsonValue = codec.JsonValue
 
-// Keep input and the token table unchanged while using these offsets.
-pub struct JsonValue:
-    kind: Int
-    start: Int
-    end: Int
-    next: Int
-
-struct Parser:
-    offset: Int
-    count: Int
-
+// Keep the existing slice API tags. Tetra constants cannot alias imported constants.
 pub const ARRAY: Int = 1
 pub const OBJECT: Int = 2
 pub const STRING: Int = 3
@@ -30,292 +18,27 @@ pub const SYNTAX: Int = -1
 pub const CAPACITY: Int = -2
 pub const DEPTH: Int = -3
 
-// Each value uses four i32s. Object keys are string values immediately before their values.
+// Each value uses four i32s. Object keys appear immediately before their values.
 pub func parse(input: borrow []u8, length: Int, tokens: inout []i32) -> ParseResult
 uses mem:
     if length < 0 || length > input.len:
         return ParseResult(status: SYNTAX, offset: 0, count: 0)
-    var cursor = Parser(offset: 0, count: 0)
-    let status = parse_value(cursor, input, length, tokens, 0)
-    if status < 0:
-        return ParseResult(status: status, offset: cursor.offset, count: 0)
-    cursor.offset = skip_space(input, cursor.offset, length)
-    if cursor.offset != length:
-        return ParseResult(status: SYNTAX, offset: cursor.offset, count: 0)
-    return ParseResult(status: 0, offset: cursor.offset, count: cursor.count)
+    unsafe:
+        return codec.parse_raw(input.ptr as *const u8, length, tokens.ptr as *mut i32, tokens.len)
 
 pub func value_at(tokens: borrow []i32, index: Int, count: Int) -> JsonValue
 uses mem:
-    if index < 0 || index >= count || count > tokens.len / 4:
-        return JsonValue(kind: 0, start: 0, end: 0, next: 0)
-    let base = index * 4
-    return JsonValue(
-        kind: tokens[base],
-        start: tokens[base + 1],
-        end: tokens[base + 2],
-        next: tokens[base + 3],
-    )
+    unsafe:
+        return codec.value_raw(tokens.ptr as *const i32, tokens.len, index, count)
 
-func skip_space(input: borrow []u8, start: Int, length: Int) -> Int
-uses mem:
-    var offset = start
-    while offset < length:
-        let byte = input[offset]
-        if byte != 32 && byte != 9 && byte != 10 && byte != 13:
-            return offset
-        offset = offset + 1
-    return offset
-
-func parse_value(
-    cursor: inout Parser,
-    input: borrow []u8,
-    length: Int,
-    tokens: inout []i32,
-    depth: Int
-) -> Int
-uses mem:
-    cursor.offset = skip_space(input, cursor.offset, length)
-    if cursor.offset == length:
-        return SYNTAX
-    let first = input[cursor.offset]
-    if first == 34:
-        return parse_string(cursor, input, length, tokens)
-    if (first == 91 || first == 123) && depth == 128:
-        return DEPTH
-    if cursor.count >= tokens.len / 4:
-        return CAPACITY
-    let base = cursor.count * 4
-    tokens[base + 1] = cursor.offset
-    cursor.count = cursor.count + 1
-    var status: Int = 0
-    var kind: Int = 0
-    if first == 91 || first == 123:
-        kind = ARRAY
-        if first == 123:
-            kind = OBJECT
-        status = parse_container(cursor, input, length, tokens, depth + 1, kind == OBJECT)
-    else if first == 116:
-        status = parse_literal(cursor, input, length, "true")
-        kind = TRUE
-    else if first == 102:
-        status = parse_literal(cursor, input, length, "false")
-        kind = FALSE
-    else if first == 110:
-        status = parse_literal(cursor, input, length, "null")
-        kind = NULL
-    else if first == 45 || first >= 48 && first <= 57:
-        status = parse_number(cursor, input, length)
-        kind = NUMBER
-    else:
-        return SYNTAX
-    if status < 0:
-        return status
-    tokens[base] = kind
-    tokens[base + 2] = cursor.offset
-    tokens[base + 3] = cursor.count
-    return 0
-
-func parse_container(
-    cursor: inout Parser,
-    input: borrow []u8,
-    length: Int,
-    tokens: inout []i32,
-    depth: Int,
-    object: Bool
-) -> Int
-uses mem:
-    cursor.offset = cursor.offset + 1
-    var close: Int = 93
-    if object:
-        close = 125
-    cursor.offset = skip_space(input, cursor.offset, length)
-    if cursor.offset < length && input[cursor.offset] == close:
-        cursor.offset = cursor.offset + 1
-        return 0
-    while cursor.offset < length:
-        if object:
-            if input[cursor.offset] != 34:
-                return SYNTAX
-            let key = parse_string(cursor, input, length, tokens)
-            if key < 0:
-                return key
-            cursor.offset = skip_space(input, cursor.offset, length)
-            if cursor.offset == length || input[cursor.offset] != 58:
-                return SYNTAX
-            cursor.offset = cursor.offset + 1
-        let child = parse_value(cursor, input, length, tokens, depth)
-        if child < 0:
-            return child
-        cursor.offset = skip_space(input, cursor.offset, length)
-        if cursor.offset == length:
-            return SYNTAX
-        let separator = input[cursor.offset]
-        if separator == close:
-            cursor.offset = cursor.offset + 1
-            return 0
-        if separator != 44:
-            return SYNTAX
-        cursor.offset = cursor.offset + 1
-        cursor.offset = skip_space(input, cursor.offset, length)
-    return SYNTAX
-
-func parse_literal(
-    cursor: inout Parser,
-    input: borrow []u8,
-    length: Int,
-    literal: borrow String
-) -> Int
-uses mem:
-    for byte in literal:
-        if cursor.offset == length || input[cursor.offset] != byte:
-            return SYNTAX
-        cursor.offset = cursor.offset + 1
-    return 0
-
-func decimal(byte: u8) -> Bool:
-    return byte >= 48 && byte <= 57
-
-func digits(cursor: inout Parser, input: borrow []u8, length: Int) -> Int
-uses mem:
-    let start = cursor.offset
-    while cursor.offset < length && decimal(input[cursor.offset]):
-        cursor.offset = cursor.offset + 1
-    return cursor.offset - start
-
-func parse_number(cursor: inout Parser, input: borrow []u8, length: Int) -> Int
-uses mem:
-    if input[cursor.offset] == 45:
-        cursor.offset = cursor.offset + 1
-    if cursor.offset == length:
-        return SYNTAX
-    if input[cursor.offset] == 48:
-        cursor.offset = cursor.offset + 1
-    else if digits(cursor, input, length) == 0:
-        return SYNTAX
-    if cursor.offset < length && input[cursor.offset] == 46:
-        cursor.offset = cursor.offset + 1
-        if digits(cursor, input, length) == 0:
-            return SYNTAX
-    if cursor.offset < length:
-        let byte = input[cursor.offset]
-        if byte == 69 || byte == 101:
-            cursor.offset = cursor.offset + 1
-            if cursor.offset < length:
-                let sign = input[cursor.offset]
-                if sign == 43 || sign == 45:
-                    cursor.offset = cursor.offset + 1
-            if digits(cursor, input, length) == 0:
-                return SYNTAX
-    return 0
-
-func parse_string(cursor: inout Parser, input: borrow []u8, length: Int, tokens: inout []i32) -> Int
-uses mem:
-    if cursor.count >= tokens.len / 4:
-        return CAPACITY
-    let base = cursor.count * 4
-    let start = cursor.offset
-    cursor.offset = cursor.offset + 1
-    while cursor.offset < length:
-        let byte = input[cursor.offset]
-        if byte == 34:
-            cursor.offset = cursor.offset + 1
-            cursor.count = cursor.count + 1
-            tokens[base] = STRING
-            tokens[base + 1] = start
-            tokens[base + 2] = cursor.offset
-            tokens[base + 3] = cursor.count
-            return 0
-        if byte < 32:
-            return SYNTAX
-        if byte == 92:
-            let status = parse_escape(cursor, input, length)
-            if status < 0:
-                return status
-        else if byte < 128:
-            cursor.offset = cursor.offset + 1
-        else:
-            let width = utf8.utf8_width(input, cursor.offset)
-            if width == 0 || width > length - cursor.offset:
-                return SYNTAX
-            cursor.offset = cursor.offset + width
-    return SYNTAX
-
-func hex(byte: Int) -> Int:
-    if byte >= 48 && byte <= 57:
-        return byte - 48
-    let lower = byte | 32
-    if lower >= 97 && lower <= 102:
-        return lower - 87
-    return -1
-
-func hex_quad(cursor: inout Parser, input: borrow []u8, length: Int) -> Int
-uses mem:
-    var value: Int = 0
-    var i: Int = 0
-    while i < 4 && cursor.offset < length:
-        let digit = hex(input[cursor.offset])
-        if digit < 0:
-            return -1
-        value = value * 16 + digit
-        cursor.offset = cursor.offset + 1
-        i = i + 1
-    if i != 4:
-        return -1
-    return value
-
-func parse_escape(cursor: inout Parser, input: borrow []u8, length: Int) -> Int
-uses mem:
-    cursor.offset = cursor.offset + 1
-    if cursor.offset == length:
-        return SYNTAX
-    let byte = input[cursor.offset]
-    cursor.offset = cursor.offset + 1
-    if byte == 34 || byte == 92 || byte == 47 || byte == 98 || byte == 102:
-        return 0
-    if byte == 110 || byte == 114 || byte == 116:
-        return 0
-    if byte != 117:
-        return SYNTAX
-    let high = hex_quad(cursor, input, length)
-    if high < 0 || high >= 56320 && high <= 57343:
-        return SYNTAX
-    if high < 55296 || high >= 56320:
-        return 0
-    let start = cursor.offset
-    if length - start < 6 || input[start] != 92 || input[start + 1] != 117:
-        return SYNTAX
-    cursor.offset = start + 2
-    let low = hex_quad(cursor, input, length)
-    if low < 56320 || low > 57343:
-        return SYNTAX
-    return 0
-
-// Serialize a validated subtree, preserving its string escapes and number spelling.
-// Return the byte count or a negative status. On CAPACITY, discard partial output.
+// Keep the validated subtree unchanged. On CAPACITY, discard any partial output.
 pub func write_compact(input: borrow []u8, value: JsonValue, output: inout []u8) -> Int
 uses mem:
-    if value.kind == 0 || value.start < 0 || value.end > input.len || value.start >= value.end:
-        return SYNTAX
-    var index = value.start
-    var used: Int = 0
-    var quoted = false
-    var escape = false
-    while index < value.end:
-        let byte = input[index]
-        index = index + 1
-        let blank = byte == 32 || byte == 9 || byte == 10 || byte == 13
-        if quoted || !blank:
-            if used == output.len:
-                return CAPACITY
-            output[used] = byte
-            used = used + 1
-        if quoted:
-            if escape:
-                escape = false
-            else if byte == 92:
-                escape = true
-            else if byte == 34:
-                quoted = false
-        else if byte == 34:
-            quoted = true
-    return used
+    unsafe:
+        return codec.compact_raw(
+            input.ptr as *const u8,
+            input.len,
+            value,
+            output.ptr as *mut u8,
+            output.len
+        )
