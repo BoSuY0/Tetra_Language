@@ -12,6 +12,7 @@
 // ```
 module lib.core.crypto
 
+import lib.core.crypto.random as random
 import lib.sys.linux as linux
 
 func interface_strength() -> Int:
@@ -49,16 +50,6 @@ func fill_random(output: inout []u8, start: Int, count: Int) -> Int
 uses io, mem:
     if start < 0 || start > output.len || count < 0 || count > output.len - start:
         return -linux.EINVAL
-    var done: Int = 0
     unsafe:
         let base = output.ptr as *mut u8
-        while done < count:
-            let address = base.offset((start + done) as isize)
-            let result = linux.syscall3(318u64, address as u64, (count - done) as u64, 0u64)
-            if result != -linux.EINTR as i64:
-                if result < 0i64:
-                    return result as Int
-                if result == 0i64:
-                    return -linux.EIO
-                done = done + result as Int
-    return done
+        return random.fill_raw(base.offset(start as isize), count)

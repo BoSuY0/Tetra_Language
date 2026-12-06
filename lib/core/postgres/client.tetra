@@ -1,0 +1,592 @@
+// PostgreSQL protocol 3.0 over verified TLS. The system link lane needs ssl and crypto.
+module lib.core.postgres.client
+
+import lib.core.crypto.sha256 as sha
+import lib.core.net.socket as net
+import lib.core.postgres.scram as scram
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+pub struct Options:
+    pub endpoint: net.SocketAddr
+    pub timeout_ms: Int
+    pub frame_bytes: Int
+
+pub struct Connection:
+    socket: net.TcpStream
+    stream: tls.Stream
+    frame: wire.Buffer
+    phase: Int
+    transaction: Int
+    columns: Int
+    describes_rows: Bool
+    row_end: Int
+    pub status: Int
+
+pub struct Parameters:
+    bytes: wire.Buffer
+    used: Int
+    count: Int
+    pub status: Int
+
+pub struct Cell:
+    pub status: Int
+    pub is_null: Bool
+    pub length: Int
+
+struct Field:
+    at: Int
+    length: Int
+    next: Int
+
+pub const INVALID: Int = -3001
+pub const IO: Int = -3002
+pub const TLS: Int = -3003
+pub const AUTHENTICATION: Int = -3004
+pub const PROTOCOL: Int = -3005
+pub const SERVER_ERROR: Int = -3006
+pub const CAPACITY: Int = -3007
+const HEADER_BYTES: Int = 5
+const MAX_FRAME: Int = 8388608
+const MAX_CONTROL_MESSAGES: Int = 4096
+const CLOSED: Int = 0
+const READY: Int = 1
+const WAIT_PARSE: Int = 2
+const WAIT_BIND: Int = 3
+const WAIT_DESCRIPTION: Int = 4
+const WAIT_ROWS: Int = 5
+const WAIT_READY: Int = 6
+const DRAIN_ERROR: Int = 7
+
+func empty() -> Connection:
+    return Connection(
+        socket: net.closed_stream(),
+        stream: tls.closed_stream(),
+        frame: wire.empty(),
+        phase: CLOSED,
+        transaction: 0,
+        columns: 0,
+        describes_rows: false,
+        row_end: 0,
+        status: INVALID,
+    )
+
+// Close an open connection once. Do not copy an open connection or parameter buffer.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func close(connection: inout Connection) -> void
+uses io, link:
+    tls.close(connection.stream)
+    net.close(connection.socket)
+    wire.close(connection.frame)
+    connection.phase = CLOSED
+    connection.transaction = 0
+    connection.row_end = 0
+    connection.status = INVALID
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func unusable(connection: inout Connection, reason: Int) -> Int
+uses io, link:
+    close(connection)
+    connection.status = reason
+    return reason
+
+// Supply password bytes already prepared for PostgreSQL SCRAM. Printable ASCII needs no
+// preparation. This function never attempts plaintext or weaker authentication.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func open(
+    options: Options,
+    context: borrow tls.Context,
+    hostname: borrow String,
+    user: borrow String,
+    database: borrow String,
+    password: *const u8,
+    password_len: Int
+) -> Connection
+uses io, link:
+    var connection = empty()
+    if options.timeout_ms <= 0 || options.frame_bytes < 8192 || options.frame_bytes > MAX_FRAME:
+        return connection
+    if user.len <= 0 || user.len > 1024 || database.len <= 0 || database.len > 1024:
+        return connection
+    if !valid_text(user) || !valid_text(database) || password_len <= 0 || password_len > 4096:
+        return connection
+    unsafe:
+        if password as usize == 0usize:
+            return connection
+    connection.socket = net.tcp_connect(options.endpoint, options.timeout_ms)
+    if connection.socket.status != 0:
+        connection.status = IO
+        return connection
+    connection.frame = wire.allocate(options.frame_bytes)
+    if connection.frame.status != 0:
+        unusable(connection, CAPACITY)
+        return connection
+    if !request_tls(connection):
+        unusable(connection, TLS)
+        return connection
+    connection.stream = tls.connect(context, net.descriptor(connection.socket), hostname)
+    if connection.stream.status != 0:
+        unusable(connection, TLS)
+        return connection
+    if !startup(connection, user, database):
+        unusable(connection, IO)
+        return connection
+    let auth = authenticate(connection, password, password_len)
+    if auth != 0:
+        unusable(connection, auth)
+        return connection
+    let ready = complete_startup(connection)
+    if ready != 0:
+        unusable(connection, ready)
+        return connection
+    connection.phase = READY
+    connection.status = 0
+    return connection
+
+func valid_text(value: borrow String) -> Bool:
+    for byte in value:
+        if byte == 0:
+            return false
+    return true
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func request_tls(connection: inout Connection) -> Bool
+uses io:
+    wire.put_u32be(connection.frame, 0, 8u32)
+    wire.put_u32be(connection.frame, 4, 80877103u32)
+    var sent: Int = 0
+    while sent < 8:
+        let wrote = net.write(connection.socket, connection.frame, sent, 8 - sent)
+        if wrote <= 0:
+            return false
+        sent = sent + wrote
+    if net.read(connection.socket, connection.frame, 0, 1) != 1:
+        return false
+    return wire.byte_at(connection.frame, 0) == 83
+
+func send(connection: borrow Connection, bytes: Int) -> Bool
+uses io, link:
+    var sent: Int = 0
+    while sent < bytes:
+        let head = wire.read_ptr(connection.frame, sent, bytes - sent)
+        let result = tls.write_raw(connection.stream, head, bytes - sent)
+        if result <= 0 || result > bytes - sent:
+            return false
+        sent = sent + result
+    return true
+
+func receive(connection: inout Connection, at: Int, bytes: Int) -> Bool
+uses io, link:
+    var received: Int = 0
+    while received < bytes:
+        let tail = wire.write_ptr(connection.frame, at + received, bytes - received)
+        let result = tls.read_raw(connection.stream, tail, bytes - received)
+        if result <= 0 || result > bytes - received:
+            return false
+        received = received + result
+    return true
+
+// Read one complete frame, leaving its five-byte header in the buffer.
+func read_frame(connection: inout Connection) -> Int
+uses io, link:
+    if !receive(connection, 0, HEADER_BYTES):
+        return IO
+    let length = wire.u32be_at(connection.frame, 1)
+    if length < 4i64:
+        return PROTOCOL
+    if length >= wire.capacity(connection.frame) as i64:
+        return CAPACITY
+    let body = length as Int - 4
+    if !receive(connection, HEADER_BYTES, body):
+        return IO
+    return body
+
+func header(frame: inout wire.Buffer, offset: Int, message: u8, bytes: Int) -> void:
+    wire.put_byte(frame, offset, message)
+    wire.put_u32be(frame, offset + 1, (bytes - 1) as u32)
+
+func write_cstring(frame: inout wire.Buffer, offset: Int, value: borrow String) -> Int:
+    wire.put_text(frame, offset, value)
+    let last = offset + value.len
+    wire.put_byte(frame, last, 0u8)
+    return last + 1
+
+func startup(connection: inout Connection, user: borrow String, database: borrow String) -> Bool
+uses io, link:
+    wire.put_u32be(connection.frame, 4, 196608u32)
+    var next = write_cstring(connection.frame, 8, "user")
+    next = write_cstring(connection.frame, next, user)
+    next = write_cstring(connection.frame, next, "database")
+    next = write_cstring(connection.frame, next, database)
+    next = write_cstring(connection.frame, next, "client_encoding")
+    next = write_cstring(connection.frame, next, "UTF8")
+    wire.put_byte(connection.frame, next, 0u8)
+    let bytes = next + 1
+    wire.put_u32be(connection.frame, 0, bytes as u32)
+    return send(connection, bytes)
+
+func cstring_end(frame: borrow wire.Buffer, start: Int, end: Int) -> Int:
+    var i = start
+    while i < end:
+        if wire.byte_at(frame, i) == 0:
+            return i
+        i = i + 1
+    return -1
+
+func has_scram(frame: borrow wire.Buffer, payload: Int) -> Bool:
+    if payload < 6:
+        return false
+    let end = HEADER_BYTES + payload
+    var i = HEADER_BYTES + 4
+    var found = false
+    while i < end:
+        let stop = cstring_end(frame, i, end)
+        if stop < 0:
+            return false
+        if stop == i:
+            return found && stop + 1 == end
+        if stop - i == 13 && wire.equals_text(frame, i, "SCRAM-SHA-256"):
+            found = true
+        i = stop + 1
+    return false
+
+func auth_code(connection: borrow Connection, payload: Int) -> Int:
+    let message = wire.byte_at(connection.frame, 0)
+    if message == 69:
+        return AUTHENTICATION
+    if message != 82 || payload < 4:
+        return PROTOCOL
+    let code = wire.u32be_at(connection.frame, HEADER_BYTES)
+    if code > 12i64 || code < 0i64:
+        return PROTOCOL
+    return code as Int
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func authenticate(connection: inout Connection, secret: *const u8, bytes: Int) -> Int
+uses io, link:
+    let offer = read_frame(connection)
+    if offer < 0:
+        return offer
+    if auth_code(connection, offer) != 10 || !has_scram(connection.frame, offer):
+        return AUTHENTICATION
+    var work = wire.allocate(scram.WORK_BYTES)
+    defer:
+        wire.clear(work, 0, scram.WORK_BYTES)
+        wire.close(work)
+    var crypto_work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.clear(crypto_work, 0, sha.WORK_BYTES)
+        wire.close(crypto_work)
+    if work.status != 0 || crypto_work.status != 0:
+        return CAPACITY
+    let length_at = write_cstring(connection.frame, HEADER_BYTES, "SCRAM-SHA-256")
+    let first_at = length_at + 4
+    if !scram.start(work, connection.frame, first_at):
+        return IO
+    wire.put_u32be(connection.frame, length_at, scram.FIRST_BYTES as u32)
+    let initial_bytes = first_at + scram.FIRST_BYTES
+    header(connection.frame, 0, 112u8, initial_bytes)
+    if !send(connection, initial_bytes):
+        return IO
+    let challenge = read_frame(connection)
+    if challenge < 0:
+        return challenge
+    if auth_code(connection, challenge) != 11:
+        return AUTHENTICATION
+    let reply = scram.respond(
+        secret,
+        bytes,
+        work,
+        crypto_work,
+        connection.frame,
+        HEADER_BYTES + 4,
+        challenge - 4,
+        HEADER_BYTES
+    )
+    if reply < 0:
+        return AUTHENTICATION
+    header(connection.frame, 0, 112u8, HEADER_BYTES + reply)
+    if !send(connection, HEADER_BYTES + reply):
+        return IO
+    let final_message = read_frame(connection)
+    if final_message < 0:
+        return final_message
+    if auth_code(connection, final_message) != 12:
+        return AUTHENTICATION
+    if !scram.verify(work, connection.frame, HEADER_BYTES + 4, final_message - 4):
+        return AUTHENTICATION
+    let accepted = read_frame(connection)
+    if accepted < 0:
+        return accepted
+    if accepted != 4 || auth_code(connection, accepted) != 0:
+        return AUTHENTICATION
+    return 0
+
+func update_transaction(connection: inout Connection, bytes: Int) -> Bool:
+    if bytes != 1:
+        return false
+    let status = wire.byte_at(connection.frame, HEADER_BYTES)
+    if status != 73 && status != 84 && status != 69:
+        return false
+    connection.transaction = status
+    return true
+
+func complete_startup(connection: inout Connection) -> Int
+uses io, link:
+    var n: Int = 0
+    while n < MAX_CONTROL_MESSAGES:
+        let payload = read_frame(connection)
+        if payload < 0:
+            return payload
+        let message = wire.byte_at(connection.frame, 0)
+        if message == 90:
+            if !update_transaction(connection, payload) || connection.transaction != 73:
+                return PROTOCOL
+            return 0
+        if message == 69:
+            return SERVER_ERROR
+        if message != 78 && message != 83 && (message != 75 || payload != 8):
+            return PROTOCOL
+        n = n + 1
+    return PROTOCOL
+
+// 'I' means idle, 'T' means a transaction is open, and 'E' means failed transaction.
+pub func transaction_status(connection: borrow Connection) -> Int:
+    if connection.phase != READY:
+        return INVALID
+    return connection.transaction
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func parameters(capacity: Int) -> Parameters
+uses io:
+    if capacity < 0 || capacity > MAX_FRAME:
+        return Parameters(bytes: wire.empty(), used: 0, count: 0, status: INVALID)
+    var size = capacity
+    if size == 0:
+        size = 1
+    let storage = wire.allocate(size)
+    var status: Int = 0
+    if storage.status != 0:
+        status = CAPACITY
+    return Parameters(bytes: storage, used: 0, count: 0, status: status)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func close_parameters(values: inout Parameters) -> void
+uses io:
+    wire.close(values.bytes)
+    values.used = 0
+    values.count = 0
+    values.status = INVALID
+
+pub func clear_parameters(values: inout Parameters) -> void:
+    wire.clear(values.bytes, 0, values.used)
+    values.used = 0
+    values.count = 0
+
+// Append a text-format bind value, keeping it separate from the SQL string.
+pub func add_text(values: inout Parameters, value: borrow String) -> Int:
+    if values.status != 0 || !valid_text(value):
+        return INVALID
+    let available = wire.capacity(values.bytes) - values.used
+    if values.count >= 65535 || available < 4 || value.len > available - 4:
+        return CAPACITY
+    wire.put_u32be(values.bytes, values.used, value.len as u32)
+    wire.put_text(values.bytes, values.used + 4, value)
+    values.used = values.used + 4 + value.len
+    values.count = values.count + 1
+    return 0
+
+pub func add_null(values: inout Parameters) -> Int:
+    if values.status != 0:
+        return INVALID
+    if values.count >= 65535 || !wire.put_u32be(values.bytes, values.used, 0xffffffffu32):
+        return CAPACITY
+    values.used = values.used + 4
+    values.count = values.count + 1
+    return 0
+
+// Start the unnamed Parse/Bind/Describe/Execute/Sync exchange. Consume the result with
+// next_row before starting another statement. Use $1, $2, ... in the SQL.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func query(connection: inout Connection, sql: borrow String, values: borrow Parameters) -> Int
+uses io, link:
+    if connection.phase != READY || values.status != 0 || sql.len <= 0 || !valid_text(sql):
+        return INVALID
+    // All five frames go in one write. Check the total before mutating connection state.
+    let total = sql.len as i64 + values.used as i64 + 44i64
+    if total > wire.capacity(connection.frame) as i64:
+        return CAPACITY
+    let parse = sql.len + 9
+    header(connection.frame, 0, 80u8, parse)
+    wire.put_byte(connection.frame, 5, 0u8)
+    let oids = write_cstring(connection.frame, 6, sql)
+    wire.put_u16be(connection.frame, oids, 0u16)
+    let bind = values.used + 13
+    header(connection.frame, parse, 66u8, bind)
+    wire.clear(connection.frame, parse + 5, 4)
+    wire.put_u16be(connection.frame, parse + 9, values.count as u16)
+    wire.copy(connection.frame, parse + 11, values.bytes, 0, values.used)
+    wire.put_u16be(connection.frame, parse + 11 + values.used, 0u16)
+    let describe_at = parse + bind
+    header(connection.frame, describe_at, 68u8, 7)
+    wire.put_byte(connection.frame, describe_at + 5, 80u8)
+    wire.put_byte(connection.frame, describe_at + 6, 0u8)
+    let execute_at = describe_at + 7
+    header(connection.frame, execute_at, 69u8, 10)
+    wire.clear(connection.frame, execute_at + 5, 5)
+    header(connection.frame, execute_at + 10, 83u8, 5)
+    if !send(connection, total as Int):
+        return unusable(connection, IO)
+    connection.phase = WAIT_PARSE
+    connection.columns = 0
+    connection.describes_rows = false
+    connection.row_end = 0
+    return 0
+
+func describe_rows(connection: inout Connection, bytes: Int) -> Bool:
+    if bytes < 2:
+        return false
+    let columns = wire.u16be_at(connection.frame, HEADER_BYTES)
+    let end = HEADER_BYTES + bytes
+    var at = HEADER_BYTES + 2
+    var i: Int = 0
+    while i < columns:
+        let name = cstring_end(connection.frame, at, end)
+        if name < 0 || end - name < 19:
+            return false
+        // The result format for each column must be text, as requested by Bind.
+        if wire.u16be_at(connection.frame, name + 17) != 0:
+            return false
+        at = name + 19
+        i = i + 1
+    if at != end:
+        return false
+    connection.columns = columns
+    connection.describes_rows = true
+    return true
+
+func field(frame: borrow wire.Buffer, from: Int, end: Int) -> Field:
+    if end - from < 4:
+        return Field(at: 0, length: -2, next: -1)
+    let size = wire.u32be_at(frame, from)
+    let at = from + 4
+    if size == 4294967295i64:
+        return Field(at: at, length: -1, next: at)
+    if size < 0i64 || size > (end - at) as i64:
+        return Field(at: 0, length: -2, next: -1)
+    return Field(at: at, length: size as Int, next: at + size as Int)
+
+func validate_row(connection: borrow Connection, bytes: Int) -> Bool:
+    if bytes < 2 || !connection.describes_rows:
+        return false
+    if wire.u16be_at(connection.frame, HEADER_BYTES) != connection.columns:
+        return false
+    let end = HEADER_BYTES + bytes
+    var at = HEADER_BYTES + 2
+    var i: Int = 0
+    while i < connection.columns:
+        let cell = field(connection.frame, at, end)
+        if cell.next < 0:
+            return false
+        at = cell.next
+        i = i + 1
+    return at == end
+
+func accept_control(connection: inout Connection, message: Int, bytes: Int) -> Bool:
+    if connection.phase == WAIT_PARSE:
+        if message != 49 || bytes != 0:
+            return false
+        connection.phase = WAIT_BIND
+        return true
+    if connection.phase == WAIT_BIND:
+        if message != 50 || bytes != 0:
+            return false
+        connection.phase = WAIT_DESCRIPTION
+        return true
+    if connection.phase == WAIT_DESCRIPTION:
+        if message == 84:
+            if !describe_rows(connection, bytes):
+                return false
+        else if message != 110 || bytes != 0:
+            return false
+        connection.phase = WAIT_ROWS
+        return true
+    if connection.phase == WAIT_ROWS:
+        if message == 67 && bytes >= 2:
+            let end = HEADER_BYTES + bytes
+            if cstring_end(connection.frame, HEADER_BYTES, end) != end - 1:
+                return false
+        else if message != 73 || bytes != 0 || connection.describes_rows:
+            return false
+        connection.phase = WAIT_READY
+        return true
+    return false
+
+// Return 1 for a row and 0 at completion. A SERVER_ERROR result drains to ReadyForQuery;
+// a transport or protocol failure closes the connection. A row lasts until the next call.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func next_row(connection: inout Connection) -> Int
+uses io, link:
+    if connection.phase == CLOSED || connection.phase == READY:
+        return INVALID
+    connection.row_end = 0
+    var n: Int = 0
+    while n < MAX_CONTROL_MESSAGES:
+        n = n + 1
+        let bytes = read_frame(connection)
+        if bytes < 0:
+            return unusable(connection, bytes)
+        let message = wire.byte_at(connection.frame, 0)
+        // Notifications, notices and parameter changes can be sent between query frames.
+        if message == 65 || message == 78 || message == 83:
+            continue
+        if message == 90:
+            let failed = connection.phase == DRAIN_ERROR
+            let can_finish = failed || connection.phase == WAIT_READY
+            if !can_finish || !update_transaction(connection, bytes):
+                return unusable(connection, PROTOCOL)
+            connection.phase = READY
+            if failed:
+                return SERVER_ERROR
+            return 0
+        if connection.phase == DRAIN_ERROR:
+            return unusable(connection, PROTOCOL)
+        if message == 69:
+            connection.phase = DRAIN_ERROR
+            continue
+        if message == 68 && connection.phase == WAIT_ROWS:
+            if !validate_row(connection, bytes):
+                return unusable(connection, PROTOCOL)
+            connection.row_end = HEADER_BYTES + bytes
+            return 1
+        if !accept_control(connection, message, bytes):
+            return unusable(connection, PROTOCOL)
+    return unusable(connection, PROTOCOL)
+
+pub func column_count(connection: borrow Connection) -> Int:
+    if connection.row_end == 0:
+        return INVALID
+    return connection.columns
+
+// Copy one text result into the caller's output. A null result writes nothing.
+pub func copy_column(
+    connection: borrow Connection,
+    index: Int,
+    output: inout wire.Buffer,
+    at: Int
+) -> Cell:
+    if connection.row_end == 0 || index < 0 || index >= connection.columns:
+        return Cell(status: INVALID, is_null: false, length: 0)
+    let end = connection.row_end
+    var pos = HEADER_BYTES + 2
+    var i: Int = 0
+    while i < index:
+        let prior = field(connection.frame, pos, end)
+        pos = prior.next
+        i = i + 1
+    let value = field(connection.frame, pos, end)
+    if value.length == -1:
+        return Cell(status: 0, is_null: true, length: 0)
+    if !wire.copy(output, at, connection.frame, value.at, value.length):
+        return Cell(status: CAPACITY, is_null: false, length: value.length)
+    return Cell(status: 0, is_null: false, length: value.length)

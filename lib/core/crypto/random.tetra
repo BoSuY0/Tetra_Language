@@ -1,0 +1,24 @@
+module lib.core.crypto.random
+
+import lib.sys.linux as linux
+
+// The caller owns count writable bytes. Discard the buffer on error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func fill_raw(output: *mut u8, count: Int) -> Int
+uses io:
+    if count < 0:
+        return -linux.EINVAL
+    var done: Int = 0
+    unsafe:
+        if count > 0 && output as usize == 0usize:
+            return -linux.EINVAL
+        while done < count:
+            let address = output.offset(done as isize)
+            let result = linux.syscall3(318u64, address as u64, (count - done) as u64, 0u64)
+            if result != -linux.EINTR as i64:
+                if result < 0i64:
+                    return result as Int
+                if result == 0i64:
+                    return -linux.EIO
+                done = done + result as Int
+    return done

@@ -40,6 +40,7 @@ pub const O_NOFOLLOW: i32 = 0x20000
 pub const O_CLOEXEC: i32 = 0x80000
 pub const EINTR: i32 = 4
 pub const EIO: i32 = 5
+pub const EAGAIN: i32 = 11
 pub const EINVAL: i32 = 22
 pub const PROT_READ: i32 = 1
 pub const PROT_WRITE: i32 = 2

@@ -1652,8 +1652,10 @@ surface is intentionally small: it proves Tetra source can run real Linux TCP
 socket client/server syscalls and one-event epoll readiness with add/mod/delete
 interest control and readiness flag capture, but it is not yet a
 production HTTP server framework. Full event-loop abstractions, io_uring,
-per-core workers, broader socket-option coverage, TLS, DNS, and
-PostgreSQL/database APIs remain future runtime/library work.
+per-core workers, broader socket-option coverage, and DNS remain future work.
+On Linux x86-64, `lib.core.net.socket` adds blocking IPv4 and IPv6 TCP sockets
+with I/O timeouts and close-on-exec descriptors. Call `close` or `close_listener`
+on each handle. TLS and PostgreSQL use separate modules.
 
 For verifier stability: `lib.core.net` currently provides executable
 linux-x64 TCP socket open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close
@@ -1777,6 +1779,16 @@ proves source-first DB endpoint rows and honest local runtime/PostgreSQL
 measurement evidence only; it records no official TechEmpower result, no
 external production database claim, no production database benchmark claim, no
 measured speed comparison claim, and no source-level full driver API promotion.
+
+On Linux x86-64, `lib.core.postgres.client` provides a separate Tetra driver for
+a single connection. It verifies the TLS host and trust chain, requires TLS 1.3
+and SCRAM-SHA-256, and uses PostgreSQL extended queries for text and null
+parameters. Supply prepared password bytes and a TLS context from `lib.core.tls`.
+Use `next_row` to read results or drain to the next ready state. Call `close` on
+the connection and `close_parameters` on each parameter buffer. This module
+does not pool connections. The system link lane requires OpenSSL (`ssl` and
+`crypto`). `examples/stdlib/postgres_tls.tetra` shows the connection and query
+flow, tested against a disposable PostgreSQL cluster.
 
 ## Generated Docs Rendering Policy
 

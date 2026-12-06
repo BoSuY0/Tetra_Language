@@ -1,0 +1,133 @@
+// RFC 4648 base64 with canonical padding. Whitespace is an error.
+module lib.core.base64
+
+pub const INVALID: Int = -22
+pub const CAPACITY: Int = -28
+
+func symbol(value: Int) -> u8:
+    if value < 26:
+        return (65 + value) as u8
+    if value < 52:
+        return (97 + value - 26) as u8
+    if value < 62:
+        return (48 + value - 52) as u8
+    if value == 62:
+        return 43u8
+    return 47u8
+
+func digit(byte: u8) -> Int:
+    if byte >= 65u8 && byte <= 90u8:
+        return byte as Int - 65
+    if byte >= 97u8 && byte <= 122u8:
+        return byte as Int - 97 + 26
+    if byte >= 48u8 && byte <= 57u8:
+        return byte as Int - 48 + 52
+    if byte == 43u8:
+        return 62
+    if byte == 47u8:
+        return 63
+    return -1
+
+pub func encoded_length(length: Int) -> Int:
+    if length < 0 || length > 1610612733:
+        return INVALID
+    return (length + 2) / 3 * 4
+
+func disjoint(src: usize, bytes: Int, dst: usize, output: Int) -> Bool:
+    if bytes == 0 && output == 0:
+        return true
+    if src == 0usize || dst == 0usize:
+        return false
+    if src + bytes as usize < src || dst + output as usize < dst:
+        return false
+    return src + bytes as usize <= dst || dst + output as usize <= src
+
+// Input and output storage must be valid and disjoint. Write no NUL terminator.
+pub func encode(input: *const u8, bytes: Int, output: *mut u8, capacity: Int) -> Int:
+    let length = encoded_length(bytes)
+    if length < 0 || capacity < 0:
+        return INVALID
+    if length > capacity:
+        return CAPACITY
+    unsafe:
+        if !disjoint(input as usize, bytes, output as usize, length):
+            return INVALID
+        var read: Int = 0
+        var written: Int = 0
+        while read < bytes:
+            let a = __method.read(input.offset(read as isize)) as Int
+            var b: Int = 0
+            var c: Int = 0
+            let have_b = bytes - read >= 2
+            let have_c = bytes - read >= 3
+            if have_b:
+                b = __method.read(input.offset((read + 1) as isize)) as Int
+            if have_c:
+                c = __method.read(input.offset((read + 2) as isize)) as Int
+            let first = output.offset(written as isize)
+            let second = first.offset(1isize)
+            let third = first.offset(2isize)
+            let fourth = first.offset(3isize)
+            first.write(symbol(a >> 2))
+            second.write(symbol((a & 3) << 4 | b >> 4))
+            if have_b:
+                third.write(symbol((b & 15) << 2 | c >> 6))
+            else:
+                third.write(61u8)
+            if have_c:
+                fourth.write(symbol(c & 63))
+            else:
+                fourth.write(61u8)
+            read = read + 3
+            written = written + 4
+    return length
+
+// Discard any partial output on INVALID. A capacity failure writes nothing.
+pub func decode(input: *const u8, bytes: Int, output: *mut u8, capacity: Int) -> Int:
+    if bytes < 0 || bytes % 4 != 0 || capacity < 0:
+        return INVALID
+    if bytes == 0:
+        return 0
+    unsafe:
+        let base = input as usize
+        if base == 0usize || base + bytes as usize < base:
+            return INVALID
+        var length = bytes / 4 * 3
+        if __method.read(input.offset((bytes - 1) as isize)) == 61u8:
+            length = length - 1
+            if __method.read(input.offset((bytes - 2) as isize)) == 61u8:
+                length = length - 1
+        if length > capacity:
+            return CAPACITY
+        if !disjoint(input as usize, bytes, output as usize, length):
+            return INVALID
+        var read: Int = 0
+        var written: Int = 0
+        while read < bytes:
+            let group = input.offset(read as isize)
+            let a = digit(group.read())
+            let b = digit(__method.read(group.offset(1isize)))
+            let c = digit(__method.read(group.offset(2isize)))
+            let d = digit(__method.read(group.offset(3isize)))
+            if a < 0 || b < 0:
+                return INVALID
+            let remaining = length - written
+            if remaining == 1:
+                if c != -1 || d != -1 || b & 15 != 0:
+                    return INVALID
+            else if remaining == 2:
+                if c < 0 || d != -1 || c & 3 != 0:
+                    return INVALID
+            else if c < 0 || d < 0:
+                return INVALID
+            let dest = output.offset(written as isize)
+            dest.write((a << 2 | b >> 4) as u8)
+            if remaining >= 2:
+                let next = dest.offset(1isize)
+                next.write((b << 4 | c >> 2) as u8)
+            if remaining >= 3:
+                let last = dest.offset(2isize)
+                last.write((c << 6 | d) as u8)
+            read = read + 4
+            written = written + 3
+        return length

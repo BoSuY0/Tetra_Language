@@ -105,6 +105,10 @@ extern "C":
 extern "C":
     func ERR_clear_error() -> void
 
+pub func closed_stream() -> Stream:
+    let nil: ptr = 0
+    return Stream(handle: nil, status: INVALID)
+
 func c_string(text: borrow String) -> Bool:
     if text.len < 2:
         return false

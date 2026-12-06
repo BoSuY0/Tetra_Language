@@ -1,0 +1,180 @@
+// Bounded byte storage for native wire protocols in the ordinary system link lane.
+module lib.core.wire
+
+import lib.sys.linux as linux
+
+pub struct Buffer:
+    base: ptr
+    size: Int
+    pub status: Int
+
+pub func empty() -> Buffer:
+    let nil: ptr = 0
+    return Buffer(base: nil, size: 0, status: -linux.EINVAL)
+
+// Close each successful buffer once. Do not copy an open buffer.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func allocate(size: Int) -> Buffer
+uses io:
+    let nil: ptr = 0
+    if size <= 0:
+        return empty()
+    let protection = (linux.PROT_READ | linux.PROT_WRITE) as u64
+    let flags = (linux.MAP_PRIVATE | linux.MAP_ANONYMOUS) as u64
+    let result = linux.mmap(0usize, size as usize, protection, flags, -1i64, 0u64)
+    if result < 0i64:
+        return Buffer(base: nil, size: 0, status: result as Int)
+    unsafe:
+        return Buffer(base: result as ptr, size: size, status: 0)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func close(buffer: inout Buffer) -> Int
+uses io:
+    let nil: ptr = 0
+    if buffer.base == nil:
+        return 0
+    unsafe:
+        let result = linux.munmap(buffer.base as usize, buffer.size as usize)
+        if result == 0i64:
+            buffer.base = nil
+            buffer.size = 0
+            buffer.status = -linux.EINVAL
+        return result as Int
+
+pub func capacity(buffer: borrow Buffer) -> Int:
+    return buffer.size
+
+pub func fits(buffer: borrow Buffer, offset: Int, count: Int) -> Bool:
+    let nil: ptr = 0
+    if buffer.base == nil || offset < 0 || offset > buffer.size || count < 0:
+        return false
+    return count <= buffer.size - offset
+
+// A raw pointer is valid only while its buffer is open. Null denotes an invalid range.
+pub func read_ptr(buffer: borrow Buffer, offset: Int, count: Int) -> *const u8:
+    unsafe:
+        if !fits(buffer, offset, count):
+            return 0usize as *const u8
+        let base = buffer.base as *const u8
+        return base.offset(offset as isize)
+
+pub func write_ptr(buffer: inout Buffer, offset: Int, count: Int) -> *mut u8:
+    unsafe:
+        if !fits(buffer, offset, count):
+            return 0usize as *mut u8
+        let base = buffer.base as *mut u8
+        return base.offset(offset as isize)
+
+pub func byte_at(buffer: borrow Buffer, offset: Int) -> Int:
+    if !fits(buffer, offset, 1):
+        return -1
+    unsafe:
+        let address = buffer.base as *const u8
+        return __method.read(address.offset(offset as isize)) as Int
+
+pub func clear(buffer: inout Buffer, offset: Int, count: Int) -> Bool:
+    if !fits(buffer, offset, count):
+        return false
+    unsafe:
+        let address = write_ptr(buffer, offset, count)
+        var i: Int = 0
+        while i < count:
+            let next = address.offset(i as isize)
+            next.write(0u8)
+            i = i + 1
+    return true
+
+pub func put_byte(buffer: inout Buffer, offset: Int, byte: u8) -> Bool:
+    if !fits(buffer, offset, 1):
+        return false
+    unsafe:
+        let target = write_ptr(buffer, offset, 1)
+        target.write(byte)
+    return true
+
+pub func put_u16be(buffer: inout Buffer, offset: Int, value: u16) -> Bool:
+    if !fits(buffer, offset, 2):
+        return false
+    unsafe:
+        let target = write_ptr(buffer, offset, 2)
+        target.write((value >> 8) as u8)
+        let last = target.offset(1isize)
+        last.write(value as u8)
+    return true
+
+pub func put_u32be(buffer: inout Buffer, offset: Int, value: u32) -> Bool:
+    if !fits(buffer, offset, 4):
+        return false
+    unsafe:
+        let target = write_ptr(buffer, offset, 4)
+        let b = target.offset(1isize)
+        let c = target.offset(2isize)
+        let d = target.offset(3isize)
+        target.write((value >> 24) as u8)
+        b.write((value >> 16) as u8)
+        c.write((value >> 8) as u8)
+        d.write(value as u8)
+    return true
+
+pub func u16be_at(buffer: borrow Buffer, offset: Int) -> Int:
+    if !fits(buffer, offset, 2):
+        return -1
+    unsafe:
+        let source = read_ptr(buffer, offset, 2)
+        return source.read() as Int << 8 | __method.read(source.offset(1isize)) as Int
+
+// This signed result can also represent the out-of-bounds sentinel -1.
+pub func u32be_at(buffer: borrow Buffer, offset: Int) -> i64:
+    if !fits(buffer, offset, 4):
+        return -1i64
+    unsafe:
+        let source = read_ptr(buffer, offset, 4)
+        let a = source.read() as i64 << 24
+        let b = __method.read(source.offset(1isize)) as i64 << 16
+        let c = __method.read(source.offset(2isize)) as i64 << 8
+        return a | b | c | __method.read(source.offset(3isize)) as i64
+
+pub func put_text(buffer: inout Buffer, offset: Int, value: borrow String) -> Bool:
+    if !fits(buffer, offset, value.len):
+        return false
+    unsafe:
+        let target = write_ptr(buffer, offset, value.len)
+        var i: Int = 0
+        for byte in value:
+            let next = target.offset(i as isize)
+            next.write(byte as u8)
+            i = i + 1
+    return true
+
+pub func equals_text(buffer: borrow Buffer, offset: Int, value: borrow String) -> Bool:
+    if !fits(buffer, offset, value.len):
+        return false
+    unsafe:
+        let source = read_ptr(buffer, offset, value.len)
+        var i: Int = 0
+        for byte in value:
+            if __method.read(source.offset(i as isize)) != byte as u8:
+                return false
+            i = i + 1
+    return true
+
+// Source and destination may overlap.
+pub func copy(dst: inout Buffer, to: Int, src: borrow Buffer, from: Int, count: Int) -> Bool:
+    if !fits(dst, to, count) || !fits(src, from, count):
+        return false
+    unsafe:
+        let source = read_ptr(src, from, count)
+        let target = write_ptr(dst, to, count)
+        var i: Int = 0
+        if target as usize > source as usize:
+            i = count
+            while i > 0:
+                i = i - 1
+                let word = target.offset(i as isize)
+                word.write(__method.read(source.offset(i as isize)))
+        else:
+            while i < count:
+                let next = target.offset(i as isize)
+                next.write(__method.read(source.offset(i as isize)))
+                i = i + 1
+    return true

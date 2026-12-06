@@ -2,6 +2,12 @@
 
 These tests build the Tetra programs in `examples/stdlib` with the public
 compiler API. The Linux x86-64 runtime tests cover file tools, file descriptors,
-clock and data helpers, and TLS over loopback with ephemeral certificates.
+clock and data helpers, SHA-256 test vectors, and TCP and TLS over loopback.
 The TLS tests require the system OpenSSL development library and a C linker.
 The cross-target tests inspect macOS and Windows object files without running them.
+
+The native PostgreSQL test starts a disposable local cluster with TLS 1.3 and
+SCRAM-SHA-256. This part of the test requires `initdb`, `postgres`, and `pg_ctl`
+on `PATH` and an unprivileged user. A TLS test peer also checks rejection of
+weak SCRAM iterations and a forged server verifier. A separate test checks that
+the client never sends the startup packet when the peer declines TLS.

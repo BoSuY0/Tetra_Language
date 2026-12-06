@@ -6,12 +6,14 @@ import (
 	"debug/macho"
 	"debug/pe"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -84,10 +86,32 @@ func TestNativeStandardLibraryData(t *testing.T) {
 		"examples/stdlib/data.tetra",
 		"examples/stdlib/math_real.tetra",
 		"examples/stdlib/collections.tetra",
+		"examples/stdlib/sha256.tetra",
 	} {
 		program := build(t, path)
 		run(t, program, 0, "")
 	}
+}
+
+func TestNativeTCPSockets(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("socket fixture uses Linux x86-64 syscalls")
+	}
+	program := build(t, "examples/stdlib/tcp.tetra")
+	t.Run("IPv4", func(t *testing.T) { run(t, program, 0, "4") })
+	t.Run("IPv6", func(t *testing.T) {
+		probe, err := net.Listen("tcp6", "[::1]:0")
+		if errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL) {
+			t.Skip("IPv6 loopback is unavailable")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := probe.Close(); err != nil {
+			t.Fatal(err)
+		}
+		run(t, program, 0, "6")
+	})
 }
 
 func TestNativeFiles(t *testing.T) {

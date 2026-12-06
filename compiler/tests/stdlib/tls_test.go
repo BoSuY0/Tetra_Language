@@ -28,21 +28,9 @@ import (
 )
 
 func TestSystemTLS13Interoperability(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("system TLS socket fixture uses the Linux x86-64 ABI")
-	}
-	if pkgConfig, err := exec.LookPath("pkg-config"); err == nil {
-		if err := exec.CommandContext(t.Context(), pkgConfig, "--exists", "openssl").Run(); err != nil {
-			t.Skip("OpenSSL development libraries are required")
-		}
-	}
+	requireSystemTLS(t)
 	dir := t.TempDir()
-	entry := testkit.RepoPath(t, "examples", "stdlib", "tls_socket.tetra")
-	output := filepath.Join(dir, "tls_socket")
-	options := compiler.BuildOptions{Jobs: 1, Linker: "cc", Libraries: []string{"ssl", "crypto"}}
-	if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", options); err != nil {
-		t.Fatal(err)
-	}
+	output := buildTLSFixture(t, dir, "tls_socket.tetra", false)
 	serverCert, roots := tlsCertificate(t, dir)
 	t.Run("client", func(t *testing.T) {
 		var requests atomic.Int32
@@ -109,6 +97,31 @@ func TestSystemTLS13Interoperability(t *testing.T) {
 		}
 		checkTLSFixture(t, cmd)
 	})
+}
+
+func requireSystemTLS(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("system TLS socket fixture uses the Linux x86-64 ABI")
+	}
+	if pkgConfig, err := exec.LookPath("pkg-config"); err == nil {
+		if err := exec.CommandContext(t.Context(), pkgConfig, "--exists", "openssl").Run(); err != nil {
+			t.Skip("OpenSSL development libraries are required")
+		}
+	}
+}
+
+func buildTLSFixture(t *testing.T, dir, file string, optimize bool) string {
+	t.Helper()
+	entry := testkit.RepoPath(t, "examples", "stdlib", file)
+	output := filepath.Join(dir, "fixture")
+	options := compiler.BuildOptions{
+		Jobs: 1, Linker: "cc", Libraries: []string{"ssl", "crypto"}, ReleaseOptimize: optimize,
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", options); err != nil {
+		t.Fatal(err)
+	}
+	return output
 }
 
 func dial(t *testing.T, address string) *net.TCPConn {
