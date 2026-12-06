@@ -10,29 +10,29 @@ import (
 	"tetra_language/compiler/internal/ir"
 )
 
-func validateCollectionSwapLayout(instr ir.IRInstr) error {
+func validateFlatHeapCollectionLayout(instr ir.IRInstr) error {
 	if instr.CollectionStride > math.MaxInt32 || instr.CollectionOptionalV4 != nil ||
 		instr.CollectionEnumV7 != nil || instr.CollectionNestedV7 != nil ||
 		len(instr.CollectionIslandLeavesV12) != 0 {
-		return fmt.Errorf("x64 backend: collection swap requires a flat heap element")
+		return fmt.Errorf("x64 backend: collection movement requires a flat heap element")
 	}
 	if err := validateCollectionElementLayoutV1(instr); err != nil {
 		return err
 	}
 	values := uint64(instr.ArgSlots) * 8
 	if values+uint64(len(instr.CollectionLiveOffsets))*16 != uint64(instr.CollectionStride) {
-		return fmt.Errorf("x64 backend: collection swap record size mismatch")
+		return fmt.Errorf("x64 backend: collection record size mismatch")
 	}
 	for i, slot := range instr.CollectionSlotOffsets {
 		if slot != uint32(i)*8 {
-			return fmt.Errorf("x64 backend: collection swap value slot mismatch")
+			return fmt.Errorf("x64 backend: collection value slot mismatch")
 		}
 	}
 	for i, offset := range instr.CollectionValueOffsets {
 		token := uint32(values) + uint32(i)*16
 		if uint64(offset)+16 > values || instr.CollectionTokenOffsets[i] != token ||
 			instr.CollectionLiveOffsets[i] != token+8 {
-			return fmt.Errorf("x64 backend: collection swap ownership lane mismatch")
+			return fmt.Errorf("x64 backend: collection ownership lane mismatch")
 		}
 	}
 	return nil
@@ -45,7 +45,7 @@ func emitCollectionSwap(
 	abi x64abi.ABI,
 	imports *[]x64obj.ImportPatch,
 ) error {
-	if err := validateCollectionSwapLayout(instr); err != nil {
+	if err := validateFlatHeapCollectionLayout(instr); err != nil {
 		return err
 	}
 	e.PopRdi()

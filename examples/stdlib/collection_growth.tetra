@@ -1,0 +1,65 @@
+module examples.stdlib.collection_growth
+
+import lib.core.collections.storage as storage
+
+struct Row:
+    key: Int
+    text: String
+    payload: []u8
+
+func grow_strings() -> Int
+uses alloc, mem:
+    var values: []String = core.collection_new<String>(0)
+    let initial: []String = storage.reallocate<String>(values, 0, 4)
+    values = initial
+    let first: String = core.string_copy("one")
+    let second: String = core.string_copy("four")
+    let tail: String = core.string_copy("leave the tail")
+    values[0] = first
+    values[1] = second
+    values[3] = tail
+    var bigger: []String = storage.reallocate<String>(values, 2, 8)
+    if bigger[0].len != 3 || bigger[1].len != 4 || values[3].len != 14:
+        return 1
+    // Move one record in each direction, then reuse the vacated slot.
+    core.collection_transfer(values, 0, bigger, 0, 1)
+    core.collection_transfer(bigger, 0, values, 0, 1)
+    if bigger[0].len != 3 || bigger[1].len != 4:
+        return 2
+    let replacement: String = core.string_copy("new")
+    values[0] = replacement
+    values = bigger
+    if values.len != 8 || values[0].len != 3 || values[1].len != 4:
+        return 3
+    return 0
+
+func make_payload(key: Int) -> []u8
+uses alloc, mem:
+    var bytes = core.make_u8(1)
+    bytes[0] = key as u8
+    return bytes
+
+func move_rows() -> Int
+uses alloc, mem:
+    var rows: []Row = core.collection_new<Row>(3)
+    for i in 0..<3:
+        let row: Row = Row(key: i, text: core.string_copy("row"), payload: make_payload(i))
+        rows[i] = row
+    var bigger: []Row = core.collection_new<Row>(5)
+    core.collection_transfer(bigger, 1, rows, 0, 3)
+    // An empty range can begin one past the end of either backing.
+    core.collection_transfer(bigger, 5, rows, 3, 0)
+    drop(rows)
+    for index in 1..<4:
+        if bigger[index].key != index - 1 || bigger[index].text.len != 3:
+            return 4
+        if bigger[index].payload[0] != index - 1:
+            return 4
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    let result = grow_strings()
+    if result != 0:
+        return result
+    return move_rows()

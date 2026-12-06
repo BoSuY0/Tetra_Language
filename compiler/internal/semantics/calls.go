@@ -1293,9 +1293,12 @@ func checkCallExprWithEffects(
 			resolved,
 		)
 	}
-	if resolved == collectionSwapBuiltin && len(e.Args) == len(sig.ParamTypes) {
+	if (resolved == collectionSwapBuiltin || resolved == collectionTransferBuiltin) &&
+		len(e.Args) == len(sig.ParamTypes) {
 		var err error
-		sig, err = collectionSwapSignature(e, sig, locals, globals, funcs, types, module, imports, state)
+		sig, err = collectionMoveSignature(
+			e, resolved, sig, locals, globals, funcs, types, module, imports, state,
+		)
 		if err != nil {
 			return "", regionNone, err
 		}

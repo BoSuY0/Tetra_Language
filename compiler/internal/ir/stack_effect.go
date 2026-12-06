@@ -77,6 +77,8 @@ func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 		return 3, 0, true
 	case IRCollectionSwap:
 		return 4, 0, true
+	case IRCollectionTransfer:
+		return 7, 0, true
 	case IRIndexStoreI32, IRIndexStoreU8, IRIndexStoreU16:
 		return 4, 0, true
 	case IRIslandMakeSliceU8, IRIslandMakeSliceU16, IRIslandMakeSliceI32:

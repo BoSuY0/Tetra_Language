@@ -6,11 +6,14 @@ import (
 	"tetra_language/compiler/internal/frontend"
 )
 
-const collectionSwapBuiltin = "core.collection_swap"
+const (
+	collectionSwapBuiltin     = "core.collection_swap"
+	collectionTransferBuiltin = "core.collection_transfer"
+)
 
-// CollectionSwapWidth returns the size of one record, including its owner
+// CollectionRecordWidth returns the size of one record, including its owner
 // tokens. A plain scalar slice has no per-element release state.
-func CollectionSwapWidth(name string, types map[string]*TypeInfo) (width uint32, managed bool) {
+func CollectionRecordWidth(name string, types map[string]*TypeInfo) (width uint32, managed bool) {
 	elem, ok := sliceElemName(name)
 	if !ok {
 		return 0, false
@@ -40,8 +43,9 @@ func CollectionSwapWidth(name string, types map[string]*TypeInfo) (width uint32,
 	return layout.Stride, true
 }
 
-func collectionSwapSignature(
+func collectionMoveSignature(
 	call *frontend.CallExpr,
+	builtin string,
 	sig FuncSig,
 	locals map[string]LocalInfo,
 	globals map[string]GlobalInfo,
@@ -55,18 +59,27 @@ func collectionSwapSignature(
 	if err != nil {
 		return FuncSig{}, err
 	}
-	width, managed := CollectionSwapWidth(name, types)
+	width, managed := CollectionRecordWidth(name, types)
 	if width == 0 {
 		return FuncSig{}, fmt.Errorf(
-			"%s: collection_swap has no supported element layout for '%s'",
-			frontend.FormatPos(call.At), name,
+			"%s: %s has no supported element layout for '%s'",
+			frontend.FormatPos(call.At), builtin, name,
+		)
+	}
+	if builtin == collectionTransferBuiltin && !managed {
+		return FuncSig{}, ownershipDiagnosticf(
+			call.At, "collection_transfer requires heap-owned collection elements",
 		)
 	}
 	if managed && !stateCanonicalReleaseV1(state) {
 		return FuncSig{}, ownershipDiagnosticf(
-			call.At, "owned collection_swap requires memory runtime v2",
+			call.At, "owned %s requires memory runtime v2", builtin,
 		)
 	}
-	sig.ParamTypes = []string{name, "i32", "i32"}
+	sig.ParamTypes = append([]string(nil), sig.ParamTypes...)
+	sig.ParamTypes[0] = name
+	if builtin == collectionTransferBuiltin {
+		sig.ParamTypes[2] = name
+	}
 	return sig, nil
 }

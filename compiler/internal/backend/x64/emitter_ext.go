@@ -226,6 +226,17 @@ func (e *Emitter) MovRdxRdi() {
 	e.Emit(0x48, 0x89, 0xFA)
 }
 
+func (e *Emitter) MovRdxR11()          { e.Emit(0x4C, 0x89, 0xDA) }
+func (e *Emitter) MovRcxR8()           { e.Emit(0x4C, 0x89, 0xC1) }
+func (e *Emitter) CmpEcxR10d()         { e.Emit(0x44, 0x39, 0xD1) }
+func (e *Emitter) MovEcxR10d()         { e.Emit(0x44, 0x89, 0xD1) }
+func (e *Emitter) MovR8Rsi()           { e.Emit(0x49, 0x89, 0xF0) }
+func (e *Emitter) MovR9Rdi()           { e.Emit(0x49, 0x89, 0xF9) }
+func (e *Emitter) MovRdiR9()           { e.Emit(0x4C, 0x89, 0xCF) }
+func (e *Emitter) SubRaxRsi()          { e.Emit(0x48, 0x29, 0xF0) }
+func (e *Emitter) RepMovsq()           { e.Emit(0xF3, 0x48, 0xA5) }
+func (e *Emitter) ClearDirectionFlag() { e.Emit(0xFC) }
+
 func (e *Emitter) MovRaxFromRsiDisp(disp int32) {
 	if disp == 0 {
 		e.Emit(0x48, 0x8B, 0x06)

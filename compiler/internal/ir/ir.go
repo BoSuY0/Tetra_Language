@@ -396,6 +396,8 @@ const (
 	IRDeviceOperation
 	// IRCollectionSwap exchanges two initialized records, including their owner tokens.
 	IRCollectionSwap
+	// IRCollectionTransfer takes initialized records into vacant, disjoint storage.
+	IRCollectionTransfer
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

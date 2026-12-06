@@ -1,0 +1,10 @@
+// Backing allocation for collections that own elements.
+module lib.core.collections.storage
+
+// Allocate a backing of the requested capacity and move the initialized prefix.
+// The caller keeps the old backing and can release it independently.
+pub func reallocate<T>(source: inout []T, used: Int, capacity: Int) -> []T
+uses alloc, mem:
+    var destination: []T = core.collection_new<T>(capacity)
+    core.collection_transfer(destination, 0, source, 0, used)
+    return destination

@@ -2148,7 +2148,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	}
 	switch e.Name {
 	case "core.collection_swap":
-		return l.lowerCollectionSwap(e)
+		return l.lowerCollectionMove(e, ir.IRCollectionSwap)
+	case "core.collection_transfer":
+		return l.lowerCollectionMove(e, ir.IRCollectionTransfer)
 	case "core.start_async":
 		return l.lowerFutureStart(e)
 	case "core.select", "core.join_all":

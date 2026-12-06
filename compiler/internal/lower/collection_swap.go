@@ -6,21 +6,35 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-func (l *lowerer) lowerCollectionSwap(call *frontend.CallExpr) (int, error) {
-	if len(call.Args) != 3 {
-		return 0, lowerUnsupportedError(call.At, "collection_swap needs a slice and two indexes")
+func (l *lowerer) lowerCollectionMove(call *frontend.CallExpr, kind ir.IRInstrKind) (int, error) {
+	transfer := kind == ir.IRCollectionTransfer
+	count := 3
+	if transfer {
+		count = 5
+	}
+	if len(call.Args) != count {
+		return 0, lowerUnsupportedError(call.At, "invalid operand count for %s", call.Name)
 	}
 	name, err := l.inferExprType(call.Args[0])
 	if err != nil {
 		return 0, err
 	}
-	width, managed := semantics.CollectionSwapWidth(name, l.types)
-	if width == 0 {
-		return 0, lowerUnsupportedError(call.At, "unsupported collection_swap layout for %q", name)
+	width, managed := semantics.CollectionRecordWidth(name, l.types)
+	if width == 0 || transfer && !managed {
+		return 0, lowerUnsupportedError(call.At, "unsupported %s layout for %q", call.Name, name)
+	}
+	if transfer {
+		source, err := l.inferExprType(call.Args[2])
+		if err != nil {
+			return 0, err
+		}
+		if source != name {
+			return 0, lowerUnsupportedError(call.At, "%s requires matching slices", call.Name)
+		}
 	}
 	for i, arg := range call.Args {
 		want, slots := "i32", 1
-		if i == 0 {
+		if i == 0 || transfer && i == 2 {
 			want, slots = name, 2
 		}
 		actual, err := l.lowerExprAs(arg, want)
@@ -28,16 +42,16 @@ func (l *lowerer) lowerCollectionSwap(call *frontend.CallExpr) (int, error) {
 			return 0, err
 		}
 		if actual != slots {
-			return 0, lowerUnsupportedError(arg.Pos(), "invalid collection_swap operand slots")
+			return 0, lowerUnsupportedError(arg.Pos(), "invalid operand slots for %s", call.Name)
 		}
 	}
 	if managed {
 		if l.canonicalRelease == nil || l.memoryDomainLocal < 0 ||
 			l.allocatorAuthorityLocal < 0 {
-			return 0, lowerUnsupportedError(call.At, "owned collection_swap needs a memory binding")
+			return 0, lowerUnsupportedError(call.At, "owned %s needs a memory binding", call.Name)
 		}
 		instr := ir.IRInstr{
-			Kind:                    ir.IRCollectionSwap,
+			Kind:                    kind,
 			Pos:                     call.At,
 			RequiresMemDomain:       true,
 			MemoryDomainLocal:       l.memoryDomainLocal,

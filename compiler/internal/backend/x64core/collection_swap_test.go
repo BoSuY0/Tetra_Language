@@ -18,7 +18,7 @@ func TestCollectionSwapLayout(t *testing.T) {
 			CollectionLiveOffsets:  []uint32{24},
 		}
 	}
-	if err := validateCollectionSwapLayout(element()); err != nil {
+	if err := validateFlatHeapCollectionLayout(element()); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []struct {
@@ -35,7 +35,7 @@ func TestCollectionSwapLayout(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			in := element()
 			row.change(&in)
-			if err := validateCollectionSwapLayout(in); err == nil {
+			if err := validateFlatHeapCollectionLayout(in); err == nil {
 				t.Fatalf("accepted %s", row.name)
 			}
 		})

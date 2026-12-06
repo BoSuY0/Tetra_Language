@@ -714,6 +714,12 @@ records with heap-owned fields. `core.collection_swap` moves their release recor
 It requires an `inout` slice and stops the program if an index is invalid or either owned
 element is empty. See `examples/stdlib/owned_sort.tetra`.
 
+`lib.core.collections.storage.reallocate` allocates a new backing and moves the initialized
+prefix of a collection with flat heap-owned records. The caller can release the old backing
+separately.
+`core.collection_transfer` checks both ranges and rejects overlap, an empty source record, or
+a live destination record before it changes either backing.
+
 Use `lib.core.collections.vector`, `.deque`, `.hash`, and `.btree` for growing containers. Their
 storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases their backing slices.
 The growing containers do not accept elements with owned storage such as `String`. See
